@@ -163,6 +163,56 @@ def limitar_fios_de_algebra() -> None:
         os.environ.setdefault(v, "1")
 
 
+_FIOS_DO_OPENBLAS: list | None = None        # [(ler, mudar)] de cada OpenBLAS do numpy e do scipy; lido uma vez
+
+
+def _controles_do_openblas() -> list:
+    """As funções que leem e mudam o número de fios do OpenBLAS que veio no pacote do numpy e no do scipy (cada um traz o
+    seu). Vazio se não for esse o pacote instalado: aí vale o número de fios que estiver."""
+    global _FIOS_DO_OPENBLAS
+    if _FIOS_DO_OPENBLAS is not None:
+        return _FIOS_DO_OPENBLAS
+    import ctypes
+    import importlib.util
+    saida = []
+    for pacote in ("numpy", "scipy"):
+        raiz = os.path.dirname(importlib.util.find_spec(pacote).origin)
+        pasta = raiz + ".libs"
+        for nome in sorted(os.listdir(pasta)) if os.path.isdir(pasta) else ():
+            if "openblas" not in nome.lower():
+                continue
+            try:
+                lib = ctypes.CDLL(os.path.join(pasta, nome))         # já carregada pelo pacote: a mesma
+            except OSError:
+                continue
+            for sufixo in ("64_", ""):
+                ler = getattr(lib, f"scipy_openblas_get_num_threads{sufixo}", None)
+                mudar = getattr(lib, f"scipy_openblas_set_num_threads{sufixo}", None)
+                if ler is not None and mudar is not None:
+                    ler.restype, mudar.argtypes, mudar.restype = ctypes.c_int, [ctypes.c_int], None
+                    saida.append((ler, mudar))
+                    break
+    _FIOS_DO_OPENBLAS = saida
+    return saida
+
+
+@contextlib.contextmanager
+def um_fio_de_algebra():
+    """PG.61: um fio de álgebra linear enquanto dura a conta, no processo que for. Em sistemas pequenos (a treliça de um
+    bloco) os fios do OpenBLAS gastam mais tempo se esperando do que somando (3 a 5 vezes mais lento num bloco de 9
+    estacas), e o último algarismo muda com o número de fios: com um só, o resultado é o mesmo em qualquer máquina, no
+    processo principal ou num processo de trabalho."""
+    controles = _controles_do_openblas()
+    antes = [ler() for ler, _ in controles]
+    for _, mudar in controles:
+        mudar(1)
+    try:
+        yield
+    finally:
+        for (_, mudar), n in zip(controles, antes):
+            mudar(n)
+
+
 def _kernel32():
     """kernel32 com os tipos declarados: sem eles o ctypes passa o HANDLE de 64 bits como int de 32 e a chamada falha
     em silêncio (CI de 24/11/2026: GetPriorityClass devolvia 0)."""

@@ -39,6 +39,7 @@ from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
 from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
+from estructo.modelo.consolos import Consolo, FamiliaConsolo
 from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
 from estructo.modelo.protensao_lajes import (construir_cabo, construir_linha_cotagem, construir_perfil, construir_rpu,
@@ -92,6 +93,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                          for j, d in enumerate(pavimento.get("desenhos", []))],
             "furos_viga": [construir_furo_viga(f, construtor(f"furos_viga[{j}]"))
                            for j, f in enumerate(pavimento.get("furos_viga", []))],
+            "consolos": [_construir(Consolo, x, f"{caminho}.consolos[{j}]")          # P.12e1c
+                         for j, x in enumerate(pavimento.get("consolos", []))],
             "volumetria": [construir_volumetria(o, construtor(f"volumetria[{j}]"))
                            for j, o in enumerate(pavimento.get("volumetria", []))],
             "escadas": [construir_escada(x, construtor(f"escadas[{j}]"))
@@ -284,6 +287,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "perfis_cabos": [construir_perfil(x, lambda c, d, cam, i=i, k=k: _construir(
                                      c, d, f"edificios[{i}].perfis_cabos[{k}]"))
                                  for k, x in enumerate(e.get("perfis_cabos", []))],
+                # P.12e1c: arquivo anterior sem o campo abre sem famílias de consolo
+                "familias_consolo": [_construir(FamiliaConsolo, x, f"edificios[{i}].familias_consolo[{k}]")
+                                     for k, x in enumerate(e.get("familias_consolo", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

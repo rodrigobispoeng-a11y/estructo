@@ -61,7 +61,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     elementos = list(e.get("pilares", []))
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
-                     "vigas_alavanca", "cortinas", "sondagens"):
+                     "vigas_alavanca", "cortinas", "sondagens", "consolos"):
             elementos += pav.get(nome, [])
     for x in elementos:
         x.pop("revisao", None)
@@ -72,15 +72,17 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     for chave in FORA_DA_ASSINATURA:
         e.pop(chave, None)
     from estructo.modelo.pre_moldado import PRE_MOLDADA, sem_dados_inativos
+    e = dados["edificio"] = sem_dados_inativos(e)
     if e.get("tipo_estrutura") != PRE_MOLDADA:               # PRE.3: o hash do moldado no local não muda
-        e = dados["edificio"] = sem_dados_inativos(e)
         dados["criterios"] = [c for c in dados["criterios"] if not c["chave"].startswith("pre_moldados_")]
     e["pavimentos"] = [sem_desenho(p) for p in e.get("pavimentos", [])]   # cortes da planta são desenho
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
-                     "vigas_alavanca", "cortinas", "sondagens"):
+                     "vigas_alavanca", "cortinas", "sondagens", "consolos"):
             pav[nome] = sorted(pav.get(nome, []), key=lambda d: d["id"])
+        if not pav["consolos"]:                              # P.12e1c: o hash do edifício sem consolo não muda
+            del pav["consolos"]
     return _numeros(dados)
 
 

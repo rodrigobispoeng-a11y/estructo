@@ -13,6 +13,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtGui import QFontMetricsF
 from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QPen
+from PySide6.QtGui import QPolygonF
 from PySide6.QtGui import QTransform
 from PySide6.QtWidgets import QGraphicsPathItem
 from estructo import planta as pl
@@ -22,6 +23,9 @@ from estructo.modelo.elementos import FONTE_PADRAO
 from estructo_ui.desenho2d.anotacoes import SIMBOLO_NIVEL_PLANTA_MM
 from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.planta.comum import (Z_ROTULO)
+
+
+ALTURA_TITULO_PILAR_MM = 9.0         # no papel: nome e medidas do pilar, à direita dele, que o título do consolo não cobre
 
 
 class LancamentoDesenhosMixin:
@@ -382,6 +386,64 @@ class LancamentoDesenhosMixin:
             raiz.setData(6, cor.name().upper())
         self.itens_desenho.setdefault(d.id, []).append(raiz)
 
+    def _desenhar_hospedados(self) -> None:
+        """Furos em vigas e consolos: o que fica preso a um pilar ou viga da planta."""
+        self.contornos_furo_viga = {}
+        self._desenhar_furos_viga()
+        self._desenhar_consolos()
+
+    def _desenhar_consolos(self) -> None:
+        """P.12e1c: o contorno do consolo na face do pilar ou da viga e o título (nome e medidas) junto da ponta, em 2 mm no
+        papel, fora do título do pilar. Vai em `itens_desenho`, como o furo."""
+        from estructo.modelo import consolos as cs
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
+        if pav is None or not pav.consolos or not self.visivel_no_modelo("Pilar"):
+            return
+        familias = {f.id: f for f in self.edificio.familias_consolo}
+        pilares = {q.id for q in self.edificio.pilares}
+        cor_titulo = self.cor_parte("Consolo", "titulo")
+        titulo_visivel = self.parte_visivel("Consolo", "titulo")
+        fonte = QFont(FONTE_PADRAO)
+        fonte.setStyleHint(QFont.StyleHint.SansSerif)
+        fonte.setPointSizeF(10.0)
+        metricas = QFontMetricsF(fonte)
+        altura_mm = pl.ALTURAS_TEXTO_MM["consolo"]
+        folga = pl.altura_no_modelo(altura_mm / 2, self.escala_vista)
+        for c in pav.consolos:
+            onde = cs.lugar(self.edificio, pav, c)
+            if onde is None:
+                continue
+            familia = familias[c.familia_id]
+            contorno = onde.contorno(familia)
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in contorno]))
+            caminho.closeSubpath()
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "consolo")
+            raiz.setZValue(Z_ROTULO)
+            raiz.setPen(self.caneta_parte("Consolo", "contorno", QColor(self.cor_parte("Consolo", "contorno"))))
+            self.contornos_furo_viga[c.id] = [tuple(q) for q in contorno]
+            itens = [raiz]
+            x, y = min(contorno[1:3], key=lambda q: (round(q[1], 4), -q[0]))       # o canto de baixo da ponta
+            para_tras = onde.direcao[0] < -0.5                      # à esquerda do pilar: o título termina na ponta
+            if para_tras:
+                x = min(q[0] for q in contorno)
+            elif onde.direcao[0] > 0.5 and c.hospedeiro_id in pilares:
+                x, y = min(q[0] for q in contorno) + folga, y - pl.altura_no_modelo(ALTURA_TITULO_PILAR_MM, self.escala_vista)
+            for n, linha in enumerate((c.nome, familia.titulo()) if titulo_visivel else ()):
+                t = TextoCad(linha, raiz)
+                t.setFont(fonte)
+                t.setBrush(QColor(cor_titulo))
+                t.setData(7, cor_titulo)
+                t.setTransform(QTransform().translate(0.0, n * metricas.lineSpacing()))
+                k = self._anotacao(t, altura_mm, t.font())
+                t.setPos(x - (t.boundingRect().width() * k + folga if para_tras else 0.0), y - folga)
+                t.setData(5, "texto_furo")
+                itens.append(t)
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas
         ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026), justificadas à esquerda
@@ -402,7 +464,6 @@ class LancamentoDesenhosMixin:
         metricas = QFontMetricsF(fonte)
         altura_mm = pl.ALTURAS_TEXTO_MM["furo_viga"]
         folga = pl.altura_no_modelo(altura_mm / 2, self.escala_vista)       # 1 mm no papel entre o furo e o texto
-        self.contornos_furo_viga = {}
         for furo in getattr(pav, "furos_viga", ()):
             if not getattr(furo, "em_planta", True):      # furo só do detalhe da viga (editor de armaduras, 22/11)
                 continue

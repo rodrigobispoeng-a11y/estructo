@@ -143,8 +143,9 @@ class _Folha(pd._Det):
         self.ao_centro(vd.N_TEXTOS, letra, (x + s * 0.2, y - 0.3))
 
 
-def documento(r) -> dd.DocumentoDesenho:
-    """O desenho completo do consolo calculado (`concreto.consolo.ResultadoConsolo`)."""
+def documento(r, vezes: int = 1) -> dd.DocumentoDesenho:
+    """O desenho completo do consolo calculado (`concreto.consolo.ResultadoConsolo`). `vezes`: consolos iguais, que a tabela
+    de ferros soma."""
     f = _Folha(ESCALA, ESCALA, pd.ESTILOS[pd.MODELO_LANCE])
     pos = list(enumerate(itens(r), 1))
     base = _elevacao(f, r)
@@ -160,7 +161,7 @@ def documento(r) -> dd.DocumentoDesenho:
         _corte_b(f, r, coluna)
         coluna += max(4.0, f.sec(d.pilar + d.comprimento)) + 1.8
     _solda(f, r, (0.0, base - 0.9))
-    _tabela(f, d.nome, pos, (coluna, _topo(r)))
+    _tabela(f, d.nome if vezes == 1 else f"{d.nome} (x{vezes})", pos, (coluna, _topo(r)), vezes)
     f.texto(vd.N_TITULO, r.dados.nome, (0.0, _topo(r) + 1.1), vd.T_TITULO)
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=r.dados.nome, escala=ESCALA,
                               niveis=[dd.NivelDesenho(n, t) for n, t in vd.NIVEIS], objetos=f.objetos)
@@ -425,9 +426,9 @@ def _solda(f: _Folha, r, canto) -> None:
     f.texto(vd.N_TEXTOS, "E7018", (x + 0.8, y0 - 0.75 - 0.3), pd.T)
 
 
-def _tabela(f: _Folha, nome: str, pos, canto) -> None:
+def _tabela(f: _Folha, nome: str, pos, canto, vezes: int = 1) -> None:
     """A tabela de ferros e o resumo pelo módulo único (`tabela_aco`)."""
-    posicoes = [ferros.Posicao(nome, n, "50A", i.phi, i.n, i.comprimento) for n, i in pos]
+    posicoes = [ferros.Posicao(nome, n, "50A", i.phi, i.n * vezes, i.comprimento) for n, i in pos]
     t = tabela_aco.desenho([(nome, ferros.tabela_ferros(posicoes))], ferros.resumo_aco(posicoes), f.pt(canto), ESCALA)
     for linha in t.linhas:
         f._add(vd.N_TEXTOS, primitiva=linha)

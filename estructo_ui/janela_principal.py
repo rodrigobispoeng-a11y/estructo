@@ -39,6 +39,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.modelo.pre_moldado import e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -873,13 +874,48 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return
         self.mostrar_janela_consistencia()
 
-    def mostrar_janela_consistencia(self) -> None:
+    def mostrar_janela_consistencia(self, linha: int = 0) -> None:
         """Janela pequena por cima da planta, como a do TQS V26: a lista, «<<», «>>» e «Sair»."""
         from estructo_ui.janelas.janela_consistencia import JanelaConsistencia
         if self.janela_consistencia is None or not shiboken6.isValid(self.janela_consistencia):
             self.janela_consistencia = JanelaConsistencia(self)
             self.janela_consistencia.irPara.connect(self.ir_para_ocorrencia)
-        self.janela_consistencia.mostrar(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count()))
+            self.janela_consistencia.corrigir.connect(self.corrigir_apoio)
+        self.janela_consistencia.mostrar([*(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count())),
+                                          *self._itens_dos_apoios()], linha)
+
+    def _itens_dos_apoios(self) -> list:
+        """PRE.5a: os apoios das vigas pré-moldadas fora da cota ou sem consolo, com as correções. Só na abertura da
+        janela: a conta lê os vãos de todas as vigas, e a validação de cada comando não a paga."""
+        from estructo.modelo import apoios_pre_moldados as ap
+        from estructo_ui.janelas.janela_consistencia import PAPEL_CORRECOES
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return []
+        conferencia = ap.Conferencia(e, self.projeto.criterios)
+        itens = []
+        for _codigo, texto, apoios in ap.mensagens(conferencia.pendencias):
+            item = QListWidgetItem(icone("aviso"), texto)
+            item.setToolTip("Apoio da viga pré-moldada")
+            item.setData(Qt.ItemDataRole.UserRole,
+                         (apoios[0].pavimento_id, tuple(dict.fromkeys((apoios[0].viga_id, *(a.apoio_id for a in apoios))))))
+            item.setData(PAPEL_CORRECOES, [c for a in apoios for c in conferencia.correcoes(a)])
+            itens.append(item)
+        return itens
+
+    def corrigir_apoio(self, correcao, em_todos: bool = False) -> bool:
+        """PRE.5a: a correção escolhida na consistência (ou a de mesmo nome em cada apoio da lista), num comando só."""
+        from estructo.modelo import apoios_pre_moldados as ap
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return False
+        try:
+            feito = self._executar_dominio(ap.Conferencia(e, self.projeto.criterios).corrigir(correcao, em_todos))
+        except ComandoRecusado as recusa:                 # o modelo mudou com a janela aberta
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            feito = False
+        self.mostrar_janela_consistencia(self.janela_consistencia.lista.currentRow() if self.janela_consistencia else 0)
+        return feito
 
     def minimizar_ribbon(self, sim: bool | None = None) -> None:
         """Ctrl+F1 ou duplo clique numa aba (D.2R): o ribbon fica só com a linha de abas."""
@@ -2576,7 +2612,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
-                              pav.cortinas, pav.sondagens,    # P.6i2, P.6h1, P.17f
+                              pav.cortinas, pav.sondagens, pav.consolos,    # P.6i2, P.6h1, P.17f, P.12e1c
                               pav.paredes, pav.piscinas,      # PS.3b
                               pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
                               pav.cargas_cobertura):          # 23/11/2026: as cargas soltas se escolhem
@@ -2815,6 +2851,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                    ((o, self._pavimento_do_objeto(o)) for o in objetos)],
                                        objetos[0].nome)
                 return
+        from estructo.modelo.consolos import Consolo
+        if objetos and all(isinstance(o, Consolo) for o in objetos):              # P.12e1c
+            adaptadores = [jel.AtributosConsolo(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
+                           ((o, self._pavimento_do_objeto(o)) for o in objetos)]
+            self.inspector.mostrar(jel.descricao_consolo(adaptadores), adaptadores, objetos[0].nome)
+            return
         from estructo.modelo.cortinas import CortinaEstacas
         if objetos and all(isinstance(o, CortinaEstacas) for o in objetos):      # P.6h1
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
@@ -2879,7 +2921,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
                                              *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
-                                             *pav.cortinas, *pav.sondagens,     # P.6i2, P.6h1, P.17f
+                                             *pav.cortinas, *pav.sondagens, *pav.consolos,     # P.6i2, P.6h1, P.17f, P.12e1c
                                              *pav.paredes, *pav.piscinas)):     # PS.3b
                     return pav
         return None
@@ -2925,7 +2967,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
-            self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
+            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0]), objetos, pav), objetos,
+                                   pares[0][1].nome)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
@@ -4388,6 +4431,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.vista3d.widget import Vista3D
         estilo = self.projeto.estilo_3d if self.projeto is not None else EstiloVisualizacao()
         Vista3D.estilo_projeto = copy.deepcopy(estilo)
+        from estructo.geometria import solidos_pecas
+        solidos_pecas.criterios_do_projeto = tuple(self.projeto.criterios) if self.projeto is not None else ()
         for vista in self._vistas_3d():
             if vista.cena.estilo != estilo:
                 vista.cena.definir_estilo(Vista3D.estilo_projeto)
@@ -4976,6 +5021,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
+                if chave == "pre_moldados" and not e_pre_moldado(e):       # PRE.4
+                    continue
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
                 if chave == "piscinas":           # PS.3b: as piscinas de cada pavimento
@@ -5140,7 +5187,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                         bool(f.desatualizada))                                  # SF.1
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
-                          tuple(f.status for f in e.folhas)))
+                          tuple(f.status for f in e.folhas),
+                          e_pre_moldado(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
         return tuple(chave)
 
     def _e_variante(self, e) -> bool:
@@ -6209,7 +6257,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
+            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "consolo", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
                                 "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio", "reservatorio_concreto",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas

@@ -13,6 +13,7 @@ from contextlib import contextmanager
 
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo import pecas_pre_moldadas
 
 
 def estribos_no_gabarito(projeto, edificio) -> bool:
@@ -110,6 +111,8 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                 desenhar = _desenho_protendida(vp, viga, gabarito, protensao)
             else:
                 desenhar = _desenho_armada(vp, gabarito)
+            if viga is not None and pecas_pre_moldadas.secao_nao_calculada(edificio, viga):
+                desenhar = _com_tarja_da_secao(desenhar)
             feitas.append((viga, vp, desenhar))
             avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
         plantas.append((pav, feitas))
@@ -141,6 +144,17 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
         feitas.append((v, vp, _desenho_armada(vp, gabarito)))
         avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
     return feitas
+
+
+def _com_tarja_da_secao(desenhar):
+    """PRE.4b (D-2787): o detalhe da viga calculada como retângulo b × h leva a tarja «SEÇÃO NÃO CALCULADA»."""
+    from estructo.desenho.tarja_igualado import tarjar_secao_nao_calculada
+
+    def com_tarja(nome):
+        doc = desenhar(nome)
+        tarjar_secao_nao_calculada(doc)
+        return doc
+    return com_tarja
 
 
 def _desenho_armada(vp, gabarito):

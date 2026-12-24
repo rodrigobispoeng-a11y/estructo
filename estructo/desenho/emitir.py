@@ -166,8 +166,10 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
                 uma(k, f)
         # EM.16: o processo principal, parado à espera, pega as últimas folhas da fila que nenhum processo começou
         feitas_aqui = {}
-        while paralelo.n >= 2 and (t := paralelo.pegar(refazer is not None)) is not None:
-            feitas_aqui[id(t[0])] = _gravar_aqui(projeto, edificio, refazer, *t[1])
+        from estructo.desenho import folha as fl
+        with fl.memoria():                           # EM.31: os sólidos da tabela de consumo uma vez para todas
+            while paralelo.n >= 2 and (t := paralelo.pegar(refazer is not None)) is not None:
+                feitas_aqui[id(t[0])] = _gravar_aqui(projeto, edificio, refazer, *t[1])
         prontas = 0
         for k in sorted(por_folha):                  # na ordem da lista, como a emissão de uma folha por vez
             arquivos, avisos, emitida, futuro = por_folha[k]
@@ -203,6 +205,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
 MINIMO_DE_FOLHAS_POR_PROCESSO = 2
 _PROJETO_DO_PROCESSO = None
 _DESENHO_DO_PROCESSO = None             # EM.16: a conta do refazer dos desenhos da tela (`desenho_no_processo`)
+_ESTRUTURA_DO_PROCESSO: dict = {}       # EM.31: os sólidos da obra (`folha.da_estrutura`), os mesmos em todas as plantas
 _ENTRADA_DO_PROCESSO = None             # EM.19: a marca do modelo da emissão (`planta_folha.entrada_do_modelo`)
 
 
@@ -322,11 +325,14 @@ class ProcessosProntos:
     lidos do zero em cada um. Abrem numa linha à parte (cada `spawn` prende quem o pede por ~0,2 s). Servem a uma
     emissão; quem os abriu chama `fechar`, com ou sem ela."""
 
+    _adianta = None                         # EM.32: a linha do `adiantar`; `_adiantadas`, os futuros que ela enviou
+
     def __init__(self, n: int, com_legenda: bool = False) -> None:
         import tempfile
         import threading
         self.n, self._executor, self._parar = int(n), None, threading.Event()
         self._com_legenda = com_legenda
+        self._adiantadas = []
         # criada aqui e apagada no `fechar`: o processo encerrado no meio do aquecimento não apagaria a dele
         self._pasta = tempfile.mkdtemp(prefix="estructo-aquecer-")
         self._linha = threading.Thread(target=self._abrir, name="processos-da-emissao", daemon=True)
@@ -351,9 +357,61 @@ class ProcessosProntos:
             from estructo.desenho import detalhes_tipicos as dt
             dt.legenda_do_escritorio()
 
+    def adiantar(self, projeto, edificio, desenho, conta_da_entrada) -> None:
+        """EM.32 (24/12/2026, 1ª emissão depois de atualizar o programa): com a janela «Emitir» na tela, os processos já
+        refazem as plantas, cortes e notas cuja marca não é a do modelo de agora (OBRA-7: ~35 s de processador) e deixam
+        as trocas na pasta deles; a emissão usa as de mesma entrada (`_chave_das_trocas`) e refaz só o que faltar.
+        `desenho`: o `desenho_no_processo` da emissão; `conta_da_entrada(projeto, edificio)`: a marca do modelo, contada
+        no processo (`planta_folha.entrada_do_modelo` prende a tela por ~0,4 s na OBRA-7). Quem chama não mexe no
+        projeto até `parar_de_adiantar`."""
+        import threading
+        self._adianta = threading.Thread(target=self._adiantar, args=(projeto, edificio, desenho, conta_da_entrada),
+                                         name="desenhos-da-emissao", daemon=True)
+        self._adianta.start()
+
+    def _adiantar(self, projeto, edificio, desenho, conta_da_entrada) -> None:
+        import os
+        import pickle
+        self._linha.join()
+        if self._executor is None or self._parar.is_set():
+            return
+        folhas = [f for f in edificio.folhas if _vai_ao_processo(f, edificio)]
+        no_processo = _refeitos_no_processo(edificio, folhas)
+        if not no_processo:
+            return
+        arquivo = os.path.join(self._pasta, "obra.pickle")
+        try:
+            with open(arquivo, "wb") as saida:
+                pickle.dump(_sem_documentos(projeto), saida, protocol=pickle.HIGHEST_PROTOCOL)
+            carga = (arquivo, desenho, conta_da_entrada, _estado_da_janela(projeto))
+            for f in folhas:
+                if self._parar.is_set():
+                    return
+                if f.id in no_processo:
+                    self._adiantadas.append(self._executor.submit(
+                        _adiantar_no_processo, carga, edificio.id, f, _itens_da_folha(edificio, f),
+                        tuple(no_processo[f.id]), [v for v in edificio.vistas_folha if v.folha_id == f.id]))
+        except (OSError, RuntimeError):     # processo caído, disco cheio: a emissão refaz tudo, como sem adiantar
+            pass
+
+    def parar_de_adiantar(self) -> None:
+        """O que não começou fica para a emissão. O executor já pôs algumas tarefas na fila dos processos e elas não se
+        cancelam: cada uma olha o arquivo `PARAR` antes de começar."""
+        import contextlib
+        import os
+        if self._adianta is None:
+            return
+        self._parar.set()
+        with contextlib.suppress(OSError):
+            open(os.path.join(self._pasta, PARAR), "w").close()
+        self._adianta.join()
+        for futuro in self._adiantadas:
+            futuro.cancel()
+
     def executor(self):
         """O executor aberto, ou None se um processo caiu ou não abriu."""
         self._linha.join()
+        self.parar_de_adiantar()
         e = self._executor
         if e is None or getattr(e, "_broken", False) or getattr(e, "_shutdown_thread", False):
             return None
@@ -366,6 +424,7 @@ class ProcessosProntos:
         from estructo import processos_trabalho as pt
         self._parar.set()
         self._linha.join()
+        self.parar_de_adiantar()
         if self._executor is not None:
             processos = list((getattr(self._executor, "_processes", None) or {}).values())
             pt.encerrar_processos(self._executor)
@@ -459,7 +518,14 @@ def _iniciar_processo(arquivo, desenho=None, entrada=None, estado=None) -> None:
     _ler_a_obra(arquivo, desenho, entrada, estado)
 
 
+PARAR = "parar"                         # EM.32: o arquivo que manda parar de adiantar
+_PASTA_DO_PROCESSO = None               # EM.32: onde os processos aquecidos deixam as trocas adiantadas
+ESPERA_DA_ADIANTADA_S = 30.0
+
+
 def _iniciar_aquecido(pasta) -> None:
+    global _PASTA_DO_PROCESSO
+    _PASTA_DO_PROCESSO = pasta
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
     import contextlib
@@ -505,6 +571,7 @@ def _gravar_no_aquecido(carga, *args):
 def _ler_a_obra(arquivo, desenho, entrada, estado=None) -> None:
     global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO
     _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO = desenho, entrada
+    _ESTRUTURA_DO_PROCESSO.clear()
     if estado is not None:
         # EM.27: a biblioteca de detalhes típicos e as unidades que a janela liga. Sem elas o detalhe típico gravado num
         # processo saía sem o tipo de linha e a camada da legenda (e certo quando era o principal que gravava a folha)
@@ -522,8 +589,93 @@ def _ler_a_obra(arquivo, desenho, entrada, estado=None) -> None:
     gc.freeze()
 
 
-def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, documentos=(), refazer_ids=(),
-                        vistas=()):
+def _chave_das_trocas(edificio, folha, documentos, ids, vistas, entrada) -> str | None:
+    """EM.32: o resumo de tudo o que o `_refazer_aqui` desta folha lê: a marca do modelo com a vista e a folha de cada
+    desenho (`planta_folha.chave_de_entrada`), os documentos da folha como estão e a conta do refazer."""
+    import hashlib
+    import json
+    import pickle
+
+    from estructo.desenho import planta_folha as plf
+    leves = {d.id: d for d in map(_leve, documentos)}
+    chaves = [(v.id, v.documento_id, plf.chave_de_entrada(entrada, leves[v.documento_id], v, folha))
+              for v in vistas if v.documento_id in set(ids) and v.documento_id in leves]
+    if not chaves or any(c[2] is None for c in chaves):
+        return None
+    h = hashlib.sha1(repr((edificio.id, folha.id, chaves)).encode("utf-8"))
+    h.update(pickle.dumps(_DESENHO_DO_PROCESSO))
+    for d in leves.values():
+        h.update(json.dumps([d.id, d.tipo, d.pavimento_id, d.aplicacao], sort_keys=True, default=repr).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _em_dia(edificio, folha, documentos, ids, vistas, entrada) -> bool:
+    from estructo.desenho import planta_folha as plf
+    leves = {d.id: d for d in map(_leve, documentos)}
+    return all(plf.refeito_com_a_marca(leves[v.documento_id], plf.chave_de_entrada(entrada, leves[v.documento_id], v, folha))
+               for v in vistas if v.documento_id in set(ids) and v.documento_id in leves)
+
+
+def _adiantar_no_processo(carga, edificio_id, folha, documentos, ids, vistas) -> None:
+    """EM.32: refaz os desenhos da folha e deixa (trocas, falhas) na pasta dos processos, pela chave da entrada."""
+    global _OBRA_LIDA, _ENTRADA_DO_PROCESSO
+    import os
+    import pickle
+    if os.path.exists(os.path.join(_PASTA_DO_PROCESSO, PARAR)):
+        return
+    if _OBRA_LIDA != carga[0]:
+        _ler_a_obra(*carga)
+        _OBRA_LIDA = carga[0]
+    edificio = _obra_da_folha(edificio_id, folha, documentos, vistas)
+    if callable(_ENTRADA_DO_PROCESSO):
+        _ENTRADA_DO_PROCESSO = _ENTRADA_DO_PROCESSO(_PROJETO_DO_PROCESSO, edificio)
+    chave = _chave_das_trocas(edificio, folha, documentos, ids, vistas, _ENTRADA_DO_PROCESSO)
+    if chave is None or _em_dia(edificio, folha, documentos, ids, vistas, _ENTRADA_DO_PROCESSO):
+        return
+    destino = os.path.join(_PASTA_DO_PROCESSO, chave)
+    open(destino + ".fazendo", "w").close()
+    try:
+        falhas = []
+        trocas = _refazer_na_obra(edificio, folha, ids, falhas)
+        with open(destino + ".parte", "wb") as saida:
+            pickle.dump((trocas, falhas), saida, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(destino + ".parte", destino + ".trocas")
+    finally:
+        os.remove(destino + ".fazendo")
+
+
+def _trocas_adiantadas(edificio, folha, documentos, ids, vistas) -> tuple | None:
+    """EM.32: (trocas, falhas) desta folha com a mesma entrada, deixadas com a janela «Emitir» aberta, ou None. A que
+    outro processo ainda faz é esperada (ele começou antes: acaba antes do que refazer aqui)."""
+    import os
+    import pickle
+    import time
+    if _PASTA_DO_PROCESSO is None or not os.path.exists(os.path.join(_PASTA_DO_PROCESSO, PARAR)):
+        return None
+    chave = _chave_das_trocas(edificio, folha, documentos, ids, vistas, _ENTRADA_DO_PROCESSO)
+    if chave is None:
+        return None
+    destino = os.path.join(_PASTA_DO_PROCESSO, chave)
+    fim = time.monotonic() + ESPERA_DA_ADIANTADA_S
+    while os.path.exists(destino + ".fazendo") and time.monotonic() < fim:
+        time.sleep(0.02)
+    try:
+        with open(destino + ".trocas", "rb") as lido:
+            return pickle.load(lido)
+    except (OSError, EOFError, pickle.UnpicklingError):
+        return None
+
+
+def _refazer_na_obra(edificio, folha, ids, falhas) -> list:
+    # EM.31 (24/12/2026): na 1ª emissão depois de atualizar o programa todas as plantas são refeitas, e cada uma montava
+    # os sólidos do edifício inteiro para a tabela de consumo (OBRA-7: ~0,8 s por planta)
+    from estructo.desenho import folha as fl
+    with fl.memoria(estrutura=_ESTRUTURA_DO_PROCESSO):
+        return _refazer_aqui(_PROJETO_DO_PROCESSO, edificio, folha, ids, _ENTRADA_DO_PROCESSO, falhas)
+
+
+def _obra_da_folha(edificio_id, folha, documentos, vistas):
+    """O edifício deste processo com os documentos e as vistas da `folha`, como estavam no envio."""
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
     # EM.20: os documentos são só os da folha, como estavam no envio (os de antes saem com a tarefa anterior)
     from estructo.modelo.documentos_sob_demanda import ListaDocumentos
@@ -531,11 +683,25 @@ def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, document
     list.extend(lista, documentos)
     edificio.documentos = lista
     # SF.5: e as vistas dela: o refazer da tela pode ter mudado o lugar de uma depois de o projeto ir aos processos
-    edificio.vistas_folha = [v for v in edificio.vistas_folha if v.folha_id != alvo.id] + list(vistas)
+    edificio.vistas_folha = [v for v in edificio.vistas_folha if v.folha_id != folha.id] + list(vistas)
+    return edificio
+
+
+def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, documentos=(), refazer_ids=(),
+                        vistas=()):
+    edificio = _obra_da_folha(edificio_id, alvo, documentos, vistas)
     # EM.16: refaz os desenhos da tela da folha e confere a folha depois
     falhas = []
-    trocas = (_refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids, _ENTRADA_DO_PROCESSO, falhas)
-              if refazer_ids else [])
+    trocas = []
+    if refazer_ids:
+        prontas = _trocas_adiantadas(edificio, alvo, documentos, refazer_ids, vistas)
+        if prontas is None:
+            trocas = _refazer_na_obra(edificio, alvo, refazer_ids, falhas)
+        else:
+            from estructo.modelo import comandos as cm
+            trocas, falhas = prontas
+            for dif in trocas:
+                cm.aplicar(edificio, dif)
     travada, antes = _conferir(edificio, alvo, criterios)
     if travada:
         return [], [travada], trocas, True, falhas
@@ -605,8 +771,9 @@ def _refazer_aqui(projeto, edificio, folha, ids, entrada=None, falhas=None) -> l
             continue
         if dxf is None:
             continue
-        if not plf.mesmo_desenho(doc, dxf):
-            dif = plf.trocar_dxf(edificio, doc.id, dxf, entrada=chave)
+        contada = []
+        if not plf.mesmo_desenho(doc, dxf, contada=contada):
+            dif = plf.trocar_dxf(edificio, doc.id, dxf, entrada=chave, assinatura=contada[0] if contada else None)
         elif chave is not None:
             dif = plf.marcar_entrada(edificio, doc.id, chave)
         else:

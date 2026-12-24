@@ -101,7 +101,7 @@ def test_estribos_tracejados_no_ritmo_do_calcpunc(p5, doc):
     assert obtido == pytest.approx(esperado + continuas, rel=1e-6)
 
 
-def test_sem_sobreposicoes_na_escala_padrao():
+def test_sem_sobreposicoes_na_escala_padrao(puncao_laje_borda_na_face_d490):
     """Pedido do Eng. Rodrigo (22/11/2026): armaduras, textos e linhas de chamada sem sobreposição. Os 9 pilares da
     laje lisa (cantos, bordas e interno), com carga moderada e com carga alta (estribos estreitos, 8 cm), na escala
     padrão 1:15: nenhum texto sobre linha e nenhum texto encostado em outro (puncao_colisoes)."""
@@ -112,6 +112,18 @@ def test_sem_sobreposicoes_na_escala_padrao():
         assert len(detalhados) == 9
         for r in detalhados:
             assert pd.colisoes(r, 15) == [], (carga, r.nome)
+
+
+def test_sem_sobreposicoes_com_o_contorno_aberto():
+    """O mesmo com a regra da D-2736, padrão do programa (na carga alta, os cantos ficam sem solução e sem detalhe)."""
+    detalhados = []
+    for carga in (3.0, 8.0):
+        proj, ed, tipo = caso(carga=carga)
+        res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+        detalhados += [r for r in res if r.detalhamento is not None]
+    assert len(detalhados) >= 9
+    for r in detalhados:
+        assert pd.colisoes(r, 15) == [], r.nome
 
 
 def test_conferencia_de_colisoes_acha_sobreposicao():

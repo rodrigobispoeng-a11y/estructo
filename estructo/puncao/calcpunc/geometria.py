@@ -210,15 +210,17 @@ def contorno_retangular(b: float, h: float, r: float, livres: frozenset[str] = f
 PASSO_CORTE = 2.0                        # cm, da procura dos cortes de `cortar_no_bordo`
 
 
-def cortar_no_bordo(contorno: Contorno, laje: list[Ponto], b: float, h: float) -> Contorno:
+def cortar_no_bordo(contorno: Contorno, laje: list[Ponto], b: float, h: float, teto: float = math.inf,
+                    vazios: tuple = ()) -> Contorno:
     """Estructo SE.4c (D-2815): as partes do contorno dentro da laje e longe de cada bordo pelo menos a meia dimensão do pilar b × h
-    perpendicular a ele. `laje`: os vértices do contorno dela, no sistema do pilar, com qualquer forma."""
+    perpendicular a ele, até o máximo de `teto` (D-2736). `laje`: os vértices do contorno dela, no sistema do pilar, com qualquer
+    forma; `vazios`: os dos vazios cercados por lajes, com a mesma regra."""
     lados = []
-    for (xa, ya), (xb, yb) in zip(laje, [*laje[1:], laje[0]]):
+    for (xa, ya), (xb, yb) in (ab for anel in (laje, *vazios) for ab in zip(anel, [*anel[1:], anel[0]])):
         comp = math.hypot(xb - xa, yb - ya)
         if comp > EPS:
             ux, uy = (xb - xa) / comp, (yb - ya) / comp
-            lados.append((xa, ya, ux, uy, comp, (abs(uy) * b + abs(ux) * h) / 2.0))
+            lados.append((xa, ya, ux, uy, comp, min((abs(uy) * b + abs(ux) * h) / 2.0, teto)))
 
     def fica(p: Peca, t: float) -> bool:
         x, y = p.ponto(t)
@@ -252,6 +254,21 @@ def cortar_no_bordo(contorno: Contorno, laje: list[Ponto], b: float, h: float) -
         if inicio is not None:
             pecas.append(p.trecho(inicio, 1.0))
     return Contorno(pecas)
+
+
+def distancia_ao_bordo(laje: list[Ponto], lado: str, vazios: tuple = ()) -> float | None:
+    """Coordenada (cm, do centro do pilar) do primeiro bordo da laje ou de um vazio na direção de `lado`; None se não houver."""
+    eixo = 0 if lado in (pm.ESQUERDA, pm.DIREITA) else 1
+    sinal = -1.0 if lado in (pm.ESQUERDA, pm.INFERIOR) else 1.0
+    achados = []
+    for anel in (laje, *vazios):
+        for a, b in zip(anel, [*anel[1:], anel[0]]):
+            va, vb = a[1 - eixo], b[1 - eixo]
+            if (va > 0.0) != (vb > 0.0):
+                c = a[eixo] - va * (b[eixo] - a[eixo]) / (vb - va)
+                if c * sinal > EPS:
+                    achados.append(c)
+    return min(achados, key=abs) if achados else None
 
 
 def contorno_circular(diametro: float, r: float) -> Contorno:

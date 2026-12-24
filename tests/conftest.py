@@ -669,6 +669,23 @@ def bordas_antes_da_s5d5(monkeypatch):
 
 
 @pytest.fixture
+def puncao_laje_borda_na_face_d490(monkeypatch):
+    """A punção da laje lisa abre o contorno perto do bordo como o TQS desde a D-2736. Os testes escritos para a borda livre na face do pilar (D-490)
+    usam esta fixture, sem mudar o oráculo: o padrão de `puncao_laje_contorno_aberto` vira «Não» (valor dado no projeto continua valendo)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "puncao_laje_contorno_aberto" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=False)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
 def rho_da_puncao_pela_minima(monkeypatch):
     """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
     17.3 (D-490). Os testes com eles usam esta fixture, sem mudar o oráculo: o padrão de `puncao_rho_pelas_barras` vira

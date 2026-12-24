@@ -1379,23 +1379,49 @@ def _sem_excecao_de_eixo(viga) -> None:
                                   "tire a exceção antes")
 
 
-def _articulacoes_da_parte(viga, comprimento: float) -> list[dict]:
-    """As articulações da viga, com o engaste parcial das pontas (`fixidez_*`) escrito como articulação: a ponta pode
-    deixar de ser ponta ao unir."""
-    saida = [dict(a) for a in viga.articulacoes or [] if isinstance(a, dict)]
-    for f, s, lado in ((viga.fixidez_inicio, 0.0, "inicio"), (viga.fixidez_fim, comprimento, "fim")):
-        if 0.0 < (f or 0.0) < 1.0:
-            saida.append({"s": s, "lado": lado, "flexao": f})
-    return saida
+TOL_DA_PONTA = 1e-3                     # m, entre a articulação e a ponta da viga
 
 
-def _articulacoes_divididas(viga, posicao: float) -> tuple[list[dict], list[dict]]:
-    """PRE.6a: cada articulação fica na parte da viga em que está; no corte, a do fim é da primeira e a do início, da segunda."""
+def _com_o_engaste(articulacoes, s: float, lado: str, engaste: float) -> list[dict]:
+    """PRE.6a: as articulações com o engaste parcial da ponta (`fixidez_*`) escrito na de (s, lado), para quando a ponta deixa
+    de ser ponta da viga. Um fator de flexão já dado ali vale mais que ele."""
+    saida = [dict(a) for a in articulacoes or [] if isinstance(a, dict)]
+    if not 0.0 < (engaste or 0.0) < 1.0:
+        return saida
+    for a in saida:
+        if a.get("lado", "inicio") == lado and abs(float(a.get("s", 0.0)) - s) <= TOL_DA_PONTA:
+            a.setdefault("flexao", engaste)
+            return saida
+    return [*saida, {"s": s, "lado": lado, "flexao": engaste}]
+
+
+def _apoio_no_corte(edificio, pav, viga, corte) -> Callable[[tuple[float, float]], bool]:
+    """Diz se um ponto do eixo está no mesmo apoio que o corte: um pilar ou outra viga da planta."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    pilares = [c for p in edificio.pilares if (lance := p.lance(pav.id)) is not None
+               and pg.ponto_no_poligono(corte, c := contorno_do_pilar(p, lance)) != pg.FORA]
+
+    def na_viga(outra, p) -> bool:
+        return any(pg.distancia_ponto_segmento(p, m, n) <= outra.b / 2 + pg.TOL for m, n in zip(outra.pontos, outra.pontos[1:]))
+    vigas = [v for v in pav.vigas if v.id != viga.id and na_viga(v, corte)]
+    return lambda p: any(pg.ponto_no_poligono(p, c) != pg.FORA for c in pilares) or any(na_viga(v, p) for v in vigas)
+
+
+def _articulacoes_divididas(edificio, pav, viga, posicao: float) -> tuple[list[dict], list[dict]]:
+    """PRE.6a: cada articulação fica na parte da viga em que está. No apoio do corte, mesmo com o corte fora do centro dele, a do
+    fim é da ponta nova da primeira e a do início, da ponta da segunda."""
     partes: tuple[list[dict], list[dict]] = ([], [])
-    for a in viga.articulacoes or []:
+    if not viga.articulacoes:
+        return partes
+    no_apoio = _apoio_no_corte(edificio, pav, viga, el.ponto_na_viga(viga, posicao)[0])
+    total = _comprimento(viga.pontos)
+    for a in viga.articulacoes:
         s = float(a.get("s", 0.0))
-        segunda = a.get("lado", "inicio") == "inicio" if abs(s - posicao) <= pg.TOL else s > posicao
-        partes[segunda].append({**a, "s": round(s - posicao, 6)} if segunda else dict(a))
+        if abs(s - posicao) <= TOL_DA_PONTA or no_apoio(el.ponto_na_viga(viga, min(max(s, 0.0), total))[0]):
+            segunda = a.get("lado", "inicio") == "inicio"
+            partes[segunda].append({**a, "s": 0.0 if segunda else round(posicao, 6)})
+        else:
+            partes[s > posicao].append({**a, "s": round(s - posicao, 6)} if s > posicao else dict(a))
     return partes
 
 
@@ -1432,13 +1458,13 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     nova.id, nova.nome, nova.pontos = el._novo_id(), nome_novo, depois
     nova.engaste_inicio, nova.deslocamento_titulo, nova.deslocamento_dimensao = False, None, None
     nova.revisao = 0
-    primeiras, nova.articulacoes = _articulacoes_divididas(viga, posicao)
-    nova.fixidez_inicio = 0.0
     sem_dente = {}
     if viga.dente_so_nas_pontas:                         # PRE.4b: o corte não é ponta da viga original
         nova.dente_inicio_c = nova.dente_inicio_h = 0.0
         sem_dente = {"dente_fim_c": 0.0, "dente_fim_h": 0.0}
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    primeiras, nova.articulacoes = _articulacoes_divididas(edificio, pav, viga, posicao)
+    nova.fixidez_inicio = 0.0
     alterados = list(alterar(edificio, ident, pontos=antes, engaste_fim=False, articulacoes=primeiras,
                              fixidez_fim=0.0, **sem_dente).alterados)
     for furo in pav.furos_viga:
@@ -1525,14 +1551,16 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
               "engaste_fim": ponta_sai_fim if depois else fica.engaste_fim,
               "apoios": list(dict.fromkeys(i for i in (*fica.apoios, *sai.apoios) if i not in (fica.id, sai.id)))}
     if any(v.articulacoes or v.fixidez_inicio or v.fixidez_fim for v in (fica, sai)):      # PRE.6a: a que sai as perdia
-        dela = _articulacoes_da_parte(sai, ls)
+        partes = [(fica.articulacoes, fica.fixidez_inicio, fica.fixidez_fim, lf),
+                  (sai.articulacoes, sai.fixidez_inicio, sai.fixidez_fim, ls)]
         if invertida:
-            dela = [{**a, "s": round(ls - float(a.get("s", 0.0)), 6), "lado": "fim" if a.get("lado", "inicio") == "inicio" else "inicio"}
-                    for a in dela]
-        da_primeira, da_segunda, corte = ((_articulacoes_da_parte(fica, lf), dela, lf) if depois
-                                          else (dela, _articulacoes_da_parte(fica, lf), ls))
-        campos |= {"articulacoes": da_primeira + [{**a, "s": round(float(a.get("s", 0.0)) + corte, 6)} for a in da_segunda],
-                   "fixidez_inicio": 0.0, "fixidez_fim": 0.0}
+            viradas = [{**a, "s": round(ls - float(a.get("s", 0.0)), 6),
+                        "lado": "fim" if a.get("lado", "inicio") == "inicio" else "inicio"} for a in sai.articulacoes or []]
+            partes[1] = (viradas, sai.fixidez_fim, sai.fixidez_inicio, ls)
+        (arts1, ini1, fim1, corte), (arts2, ini2, fim2, _l) = partes if depois else partes[::-1]
+        campos |= {"articulacoes": _com_o_engaste(arts1, corte, "fim", fim1)
+                   + [{**a, "s": round(float(a.get("s", 0.0)) + corte, 6)} for a in _com_o_engaste(arts2, 0.0, "inicio", ini2)],
+                   "fixidez_inicio": ini1, "fixidez_fim": fim2}
     dentes = [((v.dente_inicio_c, v.dente_inicio_h), (v.dente_fim_c, v.dente_fim_h), v.dente_so_nas_pontas)
               for v in (fica, sai)]
     if invertida:

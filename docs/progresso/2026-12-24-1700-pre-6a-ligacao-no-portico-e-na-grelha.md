@@ -14,7 +14,7 @@
 
 **Dispensa do ADR:** regra 21 das instruções do projeto (Eng. Rodrigo, 23/12/2026): decisão com padrão igual ao do TQS é adotada sem consultar.
 
-**Revisão independente:** a 1ª rodada achou a viga contínua no pilar com mais de 1 m do apoio à face; corrigido, com teste de 1,2 a 3,6 m.
+**Revisão independente:** a 1ª rodada achou a viga contínua no pilar com mais de 1 m do apoio à face; a 2ª, a articulação trocada ao unir e perdida ao dividir fora do centro do pilar. Corrigidas, com teste:
 
 **Pendências**
 - D-2836: flecha e vibração usam a combinação toda articulada; e a articulação ignorada na grelha moldada no local com pilar largo.

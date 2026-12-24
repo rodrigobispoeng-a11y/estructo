@@ -25,11 +25,13 @@ def solidarizada(viga) -> bool:
     return viga.capa_ligacao != SOLTA
 
 
-def _informado(viga, s: float, face: float, lado: str, comprimento: float) -> dict:
-    """Os fatores dados pelo usuário na ponta da peça junto do apoio que vai de `s` à `face` de onde ela sai."""
+def _informado(viga, s: float, face: float, lado: str, comprimento: float, apoios) -> dict:
+    """Os fatores dados pelo usuário na ponta da peça junto do apoio que vai de `s` à `face` de onde ela sai.
+    A articulação vale só no mais perto dela entre os `apoios` da viga com ligação desse lado."""
     perto_do_apoio = PERTO + abs(face - s)
     perto = [(abs(float(a.get("s", 0.0)) - s), i, a) for i, a in enumerate(viga.articulacoes or [])
-             if isinstance(a, dict) and a.get("lado", "inicio") == lado and abs(float(a.get("s", 0.0)) - s) <= perto_do_apoio]
+             if isinstance(a, dict) and a.get("lado", "inicio") == lado and abs(float(a.get("s", 0.0)) - s) <= perto_do_apoio
+             and min(apoios, key=lambda x: abs(float(a.get("s", 0.0)) - x)) == s]
     achado = dict(min(perto, key=lambda x: x[:2])[2]) if perto else {}
     na_ponta = s <= PERTO if lado == "inicio" else s >= comprimento - PERTO
     f = float((viga.fixidez_inicio if lado == "inicio" else viga.fixidez_fim) or 0.0) if na_ponta else 0.0
@@ -56,7 +58,7 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
     for viga, entrada, recebem, auxiliar in pc.entradas_da_planta(*achada):
         entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
         no_plano = math.cos(entrada.inclinacao) if entrada.inclinacao else 1.0
-        lista = saida[viga.id] = []
+        achadas = []
         for p, q, *_corte in pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar):
             balanco = pc._em_balanco(entrada, p, q)
             for ponta, lado, de_la in ((p, "inicio", pc.DEPOIS), (q, "fim", pc.ANTES)):
@@ -67,7 +69,9 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
                 else:
                     s = ponta.apoio.centro
                 face = max(s, ponta.apoio.s1) if lado == "inicio" else min(s, ponta.apoio.s0)
-                lista.append(_ligacao(viga, s * no_plano, face * no_plano, lado, entrada.comprimento * no_plano, balanco, vertical, lateral))
+                achadas.append((s * no_plano, face * no_plano, lado, balanco))
+        saida[viga.id] = [_ligacao(viga, s, face, lado, entrada.comprimento * no_plano, [x[0] for x in achadas if x[2] == lado],
+                                   balanco, vertical, lateral) for s, face, lado, balanco in achadas]
     return saida
 
 
@@ -84,8 +88,9 @@ def barra_da_ponta(intervalos, ligacao: dict):
     return chave if fora <= PERTO else None
 
 
-def _ligacao(viga, s: float, face: float, lado: str, comprimento: float, balanco: bool, vertical: float, lateral: float) -> dict:
-    dado = _informado(viga, s, face, lado, comprimento)
+def _ligacao(viga, s: float, face: float, lado: str, comprimento: float, apoios, balanco: bool, vertical: float,
+             lateral: float) -> dict:
+    dado = _informado(viga, s, face, lado, comprimento, apoios)
     art = {"s": s, "face": face, "lado": lado, **{k: dado[k] for k in ("torcao", "translacao") if k in dado}}
     if not solidarizada(viga):
         return {**art, "flexao": 0.0, "flexao_lateral": 0.0, ROTULA_NO_PESO: False}

@@ -1,0 +1,498 @@
+"""Armadura da viga pré-moldada por peça (PRE.16c, D-2821), na seção real da peça. Sem Qt.
+
+A peça trabalha biapoiada (D-2821): de cada combinação sai o diagrama do vão somado à reta que zera os momentos nos eixos
+dos apoios; na viga já articulada no pórtico nada muda, na contínua o momento do vão aumenta. Verificações:
+- flexão no ELU com a seção real (17.2.2 da NBR 6118), x/d ≤ 0,45 (14.6.4.3), momento mínimo e 0,15 % (17.3.5.2.1);
+- saque e transporte: a peça suspensa pelas duas alças, com o fck dessa idade, peso × coeficiente dinâmico × γf;
+- abertura de fissuras na combinação frequente (17.3.3.2), quando ela vem com os esforços;
+- cortante pelo modelo I (17.4.2.2) na alma, em três faixas: 20 %, 60 % e 20 % do trecho entre as pontas;
+- pontas: `ponta_pre_moldada`; aba que recebe laje (T e L invertidos): `aba_de_apoio`.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+from dataclasses import dataclass, field
+
+from estructo.concreto import ancoragem as anc
+from estructo.geometria import secoes_pecas as sp
+from estructo.geometria.secoes import _poligono
+from estructo.pilares import peca_unica as pu
+from estructo.vigas import cortante as ct
+from estructo.vigas import detalhamento as dt
+from estructo.vigas import els
+from estructo.vigas import flexao as fx
+from estructo.vigas import ponta_pre_moldada as pt
+
+BITOLAS_BAIXO = (10.0, 12.5, 16.0, 20.0, 25.0)
+BITOLAS_CIMA = (10.0, 12.5, 16.0, 20.0)
+BITOLAS_ESTRIBO = (5.0, 6.3, 8.0, 10.0, 12.5)
+ESPACAMENTOS = (30.0, 25.0, 20.0, 17.5, 15.0, 12.5, 10.0, 7.5, 5.0)      # cm
+PHI_PELE = PHI_CONSTRUTIVA = 6.3
+ENTRE_BARRAS_DA_MESA = 0.15                          # m, entre barras longitudinais nas mesas largas
+FAIXA_DA_PONTA = 0.20                                # fração do trecho com os estribos da ponta
+XD_MAX = 0.45                                        # 14.6.4.3, até C50
+CAMADAS = 3
+BARRA_MAXIMA_CM = 1200
+FYD_CM2 = 50.0 / 1.15                                # kN/cm²
+ESTRIBO_MINIMO = 0.03                                # m, altura do estribo fechado na mesa
+
+
+class PecaNaoCoberta(ValueError):
+    """A peça não tem armadura por este cálculo; a mensagem diz por quê."""
+
+
+class PecaNaoAtende(ValueError):
+    """A peça que nenhum arranjo deste cálculo arma: sai só a geometria, com a tarja."""
+
+
+# --- esforços ---------------------------------------------------------------------------------------
+def biapoiados(diagramas, x0: float, sa: float, sb: float) -> list[tuple[list, list, list]]:
+    """[(x desde a ponta da peça, M, V)] de cada diagrama entre os eixos dos apoios `sa` e `sb`, com o momento zerado
+    neles. `x0`: a ponta da peça no eixo da viga."""
+    vao, saida = sb - sa, []
+    for d in diagramas:
+        ma, mb = d.valor("m", sa, "dir"), d.valor("m", sb, "esq")
+        inclinacao = (mb - ma) / vao
+        pontos = [(sa, "dir")] + [(x, lado) for x in sorted({x for x in d.x if sa + 1e-6 < x < sb - 1e-6})
+                                  for lado in ("esq", "dir")] + [(sb, "esq")]
+        saida.append(([x - x0 for x, _l in pontos],
+                      [d.valor("m", x, lado) - ma - inclinacao * (x - sa) for x, lado in pontos],
+                      [d.valor("v", x, lado) - inclinacao for x, lado in pontos]))
+    return saida
+
+
+def cortante_maximo(diagramas, de: float, ate: float) -> float:
+    """|V| máximo entre `de` e `ate` (m, da ponta da peça), linear entre os pontos."""
+    maior = 0.0
+    for xs, _m, vs in diagramas:
+        for x in (max(de, xs[0]), min(ate, xs[-1])):
+            k = min(max(bisect.bisect_right(xs, x) - 1, 0), len(xs) - 2)
+            dx = xs[k + 1] - xs[k]
+            maior = max(maior, abs(vs[k] + (vs[k + 1] - vs[k]) * ((x - xs[k]) / dx if dx > 0.0 else 0.0)))
+        maior = max([maior, *(abs(v) for x, v in zip(xs, vs) if de <= x <= ate)])
+    return maior
+
+
+# --- seção ------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Secao:
+    """A seção do corpo da peça na caixa b × h (u da esquerda, v do fundo, em m), com a alma e as mesas."""
+    contorno: tuple
+    b: float
+    h: float
+    alma: tuple[float, float]       # u0, u1
+    cima: tuple[float, float]       # mesa de cima (a alma, sem mesa)
+    h_cima: float                   # altura da parte reta da mesa; h inteiro sem mesa
+    baixo: tuple[float, float]
+    h_baixo: float
+    misula_cima: float = 0.0
+    misula_baixo: float = 0.0
+    forma: str = sp.RETANGULAR
+
+    @property
+    def bw(self) -> float:
+        return self.alma[1] - self.alma[0]
+
+    @property
+    def aba_que_apoia(self) -> float:
+        """m, a maior aba embaixo no T e no L invertidos, que recebe a laje; zero nas outras."""
+        if self.forma not in (sp.T_INVERTIDO, sp.L_INVERTIDO):
+            return 0.0
+        return max(self.alma[0] - self.baixo[0], self.baixo[1] - self.alma[1])
+
+
+def secao_da_peca(contorno, forma: str) -> Secao:
+    """Lê a alma e as mesas no contorno (`secoes_pecas.contorno`), pelas larguras em cada altura."""
+    if forma == sp.CALHA:
+        raise PecaNaoCoberta("a seção calha ainda não tem armadura por peça")
+    u0, v0 = min(u for u, _v in contorno), min(v for _u, v in contorno)
+    pontos = tuple((round(u - u0, 6), round(v - v0, 6)) for u, v in contorno)
+    b, h = max(u for u, _v in pontos), max(v for _u, v in pontos)
+    alturas = sorted({v for _u, v in pontos})
+
+    def largura(v):
+        us = []
+        for (ua, va), (ub, vb) in zip(pontos, (*pontos[1:], pontos[0])):
+            if (va - v) * (vb - v) < 0.0:
+                us.append(ua + (ub - ua) * (v - va) / (vb - va))
+        return min(us), max(us)
+    faixas = []                                     # (v0, v1, largura) das partes retas
+    for va, vb in zip(alturas, alturas[1:]):
+        p, q = largura(va + 1e-7), largura(vb - 1e-7)
+        if abs(p[0] - q[0]) < 1e-4 and abs(p[1] - q[1]) < 1e-4:
+            faixas.append((va, vb, p))
+    alma = min(faixas, key=lambda x: (round(x[2][1] - x[2][0], 6), x[0] - x[1]))
+    baixo, cima = faixas[0], faixas[-1]
+    com_baixo, com_cima = baixo is not alma, cima is not alma
+    return Secao(pontos, b, h, alma[2], cima[2], cima[1] - cima[0] if com_cima else h, baixo[2],
+                 baixo[1] - baixo[0] if com_baixo else h, cima[0] - alma[1] if com_cima else 0.0,
+                 alma[0] - baixo[1] if com_baixo else 0.0, forma)
+
+
+def _comprimido(contorno, h: float, em_cima: bool):
+    """`comprimido(y)` de `pilares.peca_unica.flexao_simples`: a parte da seção até y da face comprimida."""
+    pontos = contorno if em_cima else tuple((u, h - v) for u, v in contorno)[::-1]
+
+    def f(y):
+        if y >= h:
+            y = h
+        faixa = sp.acima_de(pontos, h - y) if y > 1e-9 else ()
+        if len(faixa) < 3:
+            return 0.0, 0.0
+        soma = momento = 0.0
+        for (ua, va), (ub, vb) in zip(faixa, (*faixa[1:], faixa[0])):
+            cruz = ua * vb - ub * va
+            soma += cruz / 2.0
+            momento += (va + vb) * cruz / 6.0
+        return abs(soma), h - momento / soma if soma else 0.0
+    return f
+
+
+# --- dados e resultado --------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class DadosViga:
+    secao: Secao
+    comprimento: float              # m
+    dentes: tuple                   # (comprimento, altura) ou None em cada ponta
+    larguras: tuple[tuple[float, float], tuple[float, float]]      # em cada ponta: no dente e na suspensão, m
+    elu: list                       # `biapoiados`
+    freq: list
+    vao: float                      # m, entre os eixos dos apoios
+    peso: float                     # kN/m
+    alca: float                     # m, da alça à ponta
+    fck: float
+    fck_saque: float
+    cobrimento: float
+    dinamico: float = 1.5
+    gama_f: float = 1.3
+    gama_n: float = 1.2
+    fracao_h: float = 0.165
+    s_dente: float = 0.05
+    wk_lim: float = 0.3
+    agregado: str = "granito"
+    brita: float = 19.0             # mm
+    torcao: float = 0.0             # kN·m, de cálculo
+
+
+@dataclass(frozen=True)
+class FaixaEstribo:
+    s0: float
+    s1: float
+    quantidade: int
+    espacamento_cm: float
+    vsd: float
+    asw: float                      # cm²/m necessário
+
+
+@dataclass(frozen=True)
+class EstriboDaMesa:
+    """Estribo da mesa de cima ou da de baixo, com um espaçamento só na peça."""
+    onde: str                       # "cima" ou "baixo"
+    phi: float
+    espacamento_cm: float
+    quantidade: int
+    as_nec: float = 0.0             # cm²/m, na aba que recebe laje
+
+
+@dataclass
+class VigaArmada:
+    dados: DadosViga
+    baixo: dt.Arranjo
+    cima: dt.Arranjo
+    pele: dt.Pele | None
+    construtivas: tuple             # ((u, v), ...) m, das mesas
+    estribo_mm: float
+    faixas: list[FaixaEstribo]
+    mesas: list[EstriboDaMesa]
+    pontas: tuple[pt.PontaArmada, pt.PontaArmada]
+    d: float                        # m
+    msd: float
+    mrd: float
+    m_saque: tuple[float, float]    # (negativo na alça, positivo no meio), de cálculo
+    mrd_saque: tuple[float, float]
+    wk: float | None
+    avisos: list[str] = field(default_factory=list)
+
+
+def _arranjo(n: int, phi: float, largura: float, c: float, phi_t: float, brita: float) -> dt.Arranjo | None:
+    try:
+        r = dt.arranjar(n, phi, largura * 100.0, c * 100.0, phi_t, brita)
+    except dt.ErroDetalhamento:
+        return None
+    return r
+
+
+def _na_mesa(r: dt.Arranjo, altura: float, inteira: float) -> bool:
+    """As camadas ficam na parte reta da mesa; na alma, até a metade da altura."""
+    fundo = max(b.prof + b.phi / 20.0 for b in r.barras) / 100.0
+    return r.camadas <= CAMADAS and fundo <= (altura if altura < inteira - 1e-6 else inteira / 2.0) + 1e-9
+
+
+def _minimo_de_barras(largura: float, c: float) -> int:
+    return max(2, math.ceil((largura - 2.0 * c) / ENTRE_BARRAS_DA_MESA - 1e-6) + (1 if largura > 0.25 else 0))
+
+
+def _niveis(arranjos, h: float, comprimida_em_cima: bool) -> list[tuple[float, float]]:
+    """[(profundidade desde a face comprimida m, área m²)] das barras de baixo e de cima."""
+    baixo, cima = arranjos
+    saida = []
+    for r, em_cima in ((baixo, False), (cima, True)):
+        for b in r.barras:
+            prof = b.prof / 100.0
+            saida.append((prof if em_cima == comprimida_em_cima else h - prof, pt.area(b.phi) * 1e-4))
+    return saida
+
+
+def armar(d: DadosViga) -> VigaArmada:
+    """A armadura mais leve que passa; o estribo mais grosso recua as barras e a conta é refeita."""
+    phi_t = BITOLAS_ESTRIBO[0]
+    while True:
+        r = _com_estribo(d, phi_t)
+        if r.estribo_mm <= phi_t + 1e-9:
+            return r
+        phi_t = r.estribo_mm
+
+
+def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
+    s, c = d.secao, d.cobrimento
+    area, _uc, vc, inercia, *_ = _poligono(list(s.contorno))
+    fctk_sup = 1.3 * anc.fctm(d.fck) * 1000.0
+    minimo = 0.8 * fctk_sup * inercia / vc                      # Md,mín, com a fibra de baixo tracionada
+    msd = max((max(m) for _x, m, _v in d.elu), default=0.0)
+    negativo, positivo = (d.dinamico * d.gama_f * m for m in pu.momentos_no_saque(d.peso, d.comprimento, d.alca))
+    em_cima, em_baixo = _comprimido(s.contorno, s.h, True), _comprimido(s.contorno, s.h, False)
+    as_min = 0.0015 * area * 1e4
+    m_freq = max((max(m) for _x, m, _v in d.freq), default=None) if d.freq else None
+
+    def candidatos(largura, altura, bitolas):
+        saida = []
+        for phi in bitolas:
+            for n in range(_minimo_de_barras(largura, c), 25):
+                r = _arranjo(n, phi, largura, c, phi_t, d.brita)
+                if r is None or not _na_mesa(r, altura, s.h):
+                    break
+                saida.append(r)
+        return sorted(saida, key=lambda r: (round(r.area, 4), r.n))
+    de_baixo = [r for r in candidatos(s.baixo[1] - s.baixo[0], s.h_baixo, BITOLAS_BAIXO) if r.area >= as_min]
+    melhor, motivo = None, "as barras de baixo não cabem na seção"
+    for cima in candidatos(s.cima[1] - s.cima[0], s.h_cima, BITOLAS_CIMA):
+        if melhor is not None and cima.area + (de_baixo[0].area if de_baixo else 0.0) >= melhor[0]:
+            break
+        for baixo in de_baixo:
+            if melhor is not None and cima.area + baixo.area >= melhor[0]:
+                break
+            if (baixo.area + cima.area) * FYD_CM2 * s.h < max(msd, minimo):     # nem com o braço de h inteiro
+                continue
+            arranjos = (baixo, cima)
+            compressao, tracao_cima = _niveis(arranjos, s.h, True), _niveis(arranjos, s.h, False)
+            mrd, x = pu.flexao_simples(em_cima, s.h, compressao, d.fck)
+            if mrd < max(msd, minimo):
+                motivo = f"MSd = {max(msd, minimo):.0f} kN·m não cabe na seção"
+                continue
+            util = s.h - baixo.prof_cg / 100.0
+            if msd > 0.0 and _x_do_momento(em_cima, s.h, compressao, d.fck, msd, x) > XD_MAX * util:
+                motivo = "a linha neutra passa de 0,45·d"
+                continue
+            saque_p = pu.flexao_simples(em_cima, s.h, compressao, d.fck_saque)[0]
+            saque_n = pu.flexao_simples(em_baixo, s.h, tracao_cima, d.fck_saque)[0]
+            if saque_n < negativo:
+                motivo = "o içamento pede mais armadura em cima"
+                break                                # é a armadura de cima que falta
+            if saque_p < positivo:
+                continue
+            wk = _fissuras(d, baixo, cima, m_freq)
+            if wk is not None and wk > d.wk_lim + 1e-9:
+                motivo = f"abertura de fissuras maior que {d.wk_lim:.1f} mm"
+                continue
+            melhor = (cima.area + baixo.area, baixo, cima, mrd, (saque_n, saque_p), wk)
+            break
+    if melhor is None:
+        raise PecaNaoAtende(motivo)
+    _a, baixo, cima, mrd, saque, wk = melhor
+    util = s.h - baixo.prof_cg / 100.0
+    avisos = [] if m_freq is not None else ["sem combinação frequente: a abertura de fissuras não foi verificada"]
+    pontas = _pontas(d, baixo, util, phi_t)
+    apoio = aba_de_apoio(d) if s.aba_que_apoia > 0.0 else None
+    adotado, faixas = _estribos(d, util, pontas, phi_t, apoio)
+    mesas = _estribos_das_mesas(d, pontas, apoio)
+    area_pele = dt.armadura_pele(s.bw * 100.0, s.h * 100.0)
+    pele = None
+    if area_pele is not None:
+        recuo = lambda r, m, mis: max(max(b.prof for b in r.barras), (m + mis) * 100.0 if m < s.h - 1e-6 else 0.0)      # noqa: E731
+        pele = dt.armar_pele(area_pele, PHI_PELE, s.bw * 100.0, c * 100.0, phi_t, recuo(cima, s.h_cima, s.misula_cima),
+                             s.h * 100.0 - recuo(baixo, s.h_baixo, s.misula_baixo))
+    if d.torcao > 1e-6:
+        avisos += _torcao(d, util)
+    return VigaArmada(d, baixo, cima, pele, _construtivas(d, phi_t), adotado, faixas, mesas, pontas, util, max(msd, minimo),
+                      mrd, (negativo, positivo), saque, wk, avisos)
+
+
+def _x_do_momento(comprimido, h: float, barras, fck: float, msd: float, x_max: float) -> float:
+    """A linha neutra com o momento solicitante: o concreto comprimido sozinho equilibra MSd (CONSERVADOR: sem o aço
+    comprimido), limitada à da seção na ruína."""
+    funda = max(p for p, _a in barras)
+    fcd = 0.85 * min(fck, 50.0) / anc.GAMA_C * 1000.0
+    baixo, cima = 0.0, x_max
+    for _ in range(40):
+        x = (baixo + cima) / 2.0
+        area, centro = comprimido(pu.LAMBDA * x)
+        if area * fcd * (funda - centro) < msd:
+            baixo = x
+        else:
+            cima = x
+    return cima
+
+
+def _fissuras(d: DadosViga, baixo, cima, m_freq: float | None) -> float | None:
+    if m_freq is None:
+        return None
+    if m_freq <= 0.0:
+        return 0.0
+    s, conc = d.secao, fx.concreto(d.fck)
+    mesa = s.cima[1] - s.cima[0]
+    sec = (fx.secao(s.bw * 100.0, s.h * 100.0, mesa * 100.0, s.h_cima * 100.0) if mesa > s.bw + 1e-6
+           else fx.secao(s.bw * 100.0, s.h * 100.0))
+    es = 21000.0
+    h = s.h * 100.0
+    arm = els.Armadura(baixo.area, h - baixo.prof_cg, cima.area, cima.prof_cg, baixo.phi, max(b.prof for b in baixo.barras),
+                       h - min(b.prof for b in baixo.barras))
+    r = els.fissuracao(sec, True, arm, m_freq * 100.0, conc, es / (els.modulo(d.fck, d.agregado).ecs / 10.0), es,
+                       els.ETA1["CA-50"], d.wk_lim)
+    return r.wk
+
+
+# --- estribos ---------------------------------------------------------------------------------------
+def _pontas(d: DadosViga, baixo, util: float, phi_t: float) -> tuple:
+    saida = []
+    for k, dente in enumerate(d.dentes):
+        metade = (0.0, d.comprimento / 2.0) if k == 0 else (d.comprimento / 2.0, d.comprimento)
+        reacao = max([cortante_maximo(d.elu, *metade)]
+                     + [abs(v[0 if k == 0 else -1]) for _x, _m, v in d.elu])
+        cort = ct.dimensionar(d.secao.bw * 100.0, util * 100.0, fx.concreto(d.fck), reacao)
+        n = baixo.por_camada[0]
+        try:
+            saida.append(pt.dimensionar(pt.DadosPonta(
+                reacao, d.larguras[k][0], d.larguras[k][1], d.secao.h, util, dente, d.fck, d.cobrimento, phi_t, d.gama_n,
+                d.fracao_h, d.s_dente, cort.a_l / cort.d, (n, baixo.phi))))
+        except pt.PontaNaoAtende as erro:
+            raise PecaNaoAtende(f"ponta {'inicial' if k == 0 else 'final'}: {erro}") from erro
+    return tuple(saida)
+
+
+def trecho_corrente(d: DadosViga, pontas) -> tuple[float, float]:
+    """(início, fim) m, entre os estribos das pontas."""
+    s0, s1 = pontas[0].fim_dos_verticais, d.comprimento - pontas[1].fim_dos_verticais
+    if s1 - s0 < 0.30:
+        raise PecaNaoCoberta("a peça é curta demais para as armaduras das duas pontas")
+    return s0, s1
+
+
+def _espacamento(asw_m: float, phi: float, s_max: float) -> float | None:
+    """O maior espaçamento da lista (cm) com 2 ramos, a partir de 7,5 cm."""
+    return next((s for s in ESPACAMENTOS if s <= s_max + 1e-9 and s >= 7.5 and 2 * pt.area(phi) * 100.0 / s >= asw_m - 1e-9),
+                None)
+
+
+def _estribos(d: DadosViga, util: float, pontas, phi_min: float, apoio) -> tuple[float, list[FaixaEstribo]]:
+    s0, s1 = trecho_corrente(d, pontas)
+    q = FAIXA_DA_PONTA * (s1 - s0)
+    conc, dados = fx.concreto(d.fck), []
+    for a, b in ((s0, s0 + q), (s0 + q, s1 - q), (s1 - q, s1)):
+        v = cortante_maximo(d.elu, a, b)
+        r = ct.dimensionar(d.secao.bw * 100.0, util * 100.0, conc, v)
+        if not r.ok:
+            raise PecaNaoAtende(f"biela da alma: VSd = {v:.0f} kN, maior que VRd2 = {r.vrd2:.0f} kN")
+        dados.append((a, b, v, max(r.asw_calc * 100.0 + (apoio.suspensao if apoio else 0.0), r.asw_min * 100.0), r.s_max))
+    for phi in BITOLAS_ESTRIBO:
+        if phi < phi_min - 1e-9:
+            continue
+        espacamentos = [_espacamento(asw, phi, s_max) for _a, _b, _v, asw, s_max in dados]
+        if all(espacamentos):
+            return phi, [FaixaEstribo(a, b, math.ceil((b - a) * 100.0 / s - 1e-6), s, v, asw)
+                         for (a, b, v, asw, _m), s in zip(dados, espacamentos)]
+    raise PecaNaoAtende("os estribos da alma não cabem com 2 ramos")
+
+
+@dataclass(frozen=True)
+class AbaDeApoio:
+    """A aba que recebe a laje, como consolo por metro (D-2821)."""
+    carga: float                    # kN/m
+    a: float
+    d: float
+    tirante: float                  # cm²/m
+    suspensao: float                # cm²/m, na alma
+    tau_wd: float
+    tau_wu: float
+
+
+def aba_de_apoio(d: DadosViga) -> AbaDeApoio:
+    """Carga = 2·Vmáx/vão, toda na mesma aba e a dois terços dela (CONSERVADOR); tirante no topo da aba com
+    (0,1 + a/d)·Fd/fyd + Hd/fyd (NBR 9062, 7.3), no mínimo 0,15 % da aba; a mesma carga vai suspensa para a alma."""
+    s = d.secao
+    carga = 2.0 * cortante_maximo(d.elu, 0.0, d.comprimento) / d.vao * d.gama_n
+    util = s.h_baixo - d.cobrimento - 0.005
+    a = 2.0 / 3.0 * s.aba_que_apoia + d.cobrimento + 0.0025
+    razao = max(a / util, 0.5)
+    fator = 0.1 + razao if razao <= 1.0 else razao / 0.85
+    para_cm2 = 10.0 / pt.FYD_MAX
+    tirante = max((fator + d.fracao_h) * carga * para_cm2, 0.0015 * s.h_baixo * 1e4)
+    tau_wd = carga / util / 1000.0
+    tau_wu = 0.18 * pt.INDIRETA * d.fck / anc.GAMA_C / math.hypot(0.9, razao)
+    if tau_wd > tau_wu:
+        raise PecaNaoAtende(f"biela da aba: {tau_wd:.2f} MPa, maior que {tau_wu:.2f} MPa")
+    return AbaDeApoio(carga, a, util, tirante, carga * para_cm2, tau_wd, tau_wu)
+
+
+def _estribos_das_mesas(d: DadosViga, pontas, apoio) -> list[EstriboDaMesa]:
+    s, saida = d.secao, []
+    comprimento = d.comprimento - sum(x[0] for x in d.dentes if x)
+    for onde, mesa, total in (("cima", s.cima, d.comprimento), ("baixo", s.baixo, comprimento)):
+        if mesa[1] - mesa[0] <= s.bw + 1e-6:
+            continue
+        reta = s.h_cima if onde == "cima" else s.h_baixo
+        if not mesa_com_misula(s, onde) and reta - 2.0 * d.cobrimento < ESTRIBO_MINIMO - 1e-9:
+            raise PecaNaoCoberta("a mesa é fina demais para o estribo dela")
+        nec = apoio.tirante if apoio is not None and onde == "baixo" else 0.0
+        for phi in BITOLAS_ESTRIBO:
+            e = next((x for x in ESPACAMENTOS if x <= 20.0 and x >= 7.5 and pt.area(phi) * 100.0 / x >= nec - 1e-9), None)
+            if e is not None:
+                break
+        else:
+            raise PecaNaoAtende("a armadura da aba que recebe a laje não cabe")
+        saida.append(EstriboDaMesa(onde, phi, e, math.ceil((total - 2.0 * d.cobrimento) * 100.0 / e - 1e-6) + 1, nec))
+    return saida
+
+
+def mesa_com_misula(s: Secao, onde: str) -> bool:
+    """A mesa simétrica com mísula leva o estribo que acompanha a mísula e cruza na alma; as outras, o retangular."""
+    mesa, misula = (s.cima, s.misula_cima) if onde == "cima" else (s.baixo, s.misula_baixo)
+    return misula > 1e-6 and abs((mesa[0] + mesa[1]) - (s.alma[0] + s.alma[1])) < 1e-4
+
+
+def _construtivas(d: DadosViga, phi_t: float) -> tuple:
+    """As barras dos cantos dos estribos das mesas que não têm barra calculada (o canto do lado de dentro, em cada aba)."""
+    s, r = d.secao, d.cobrimento + phi_t / 1000.0 + PHI_CONSTRUTIVA / 2000.0
+    saida = []
+    for mesa, altura, em_cima in ((s.cima, s.h_cima, True), (s.baixo, s.h_baixo, False)):
+        if mesa[1] - mesa[0] <= s.bw + 1e-6:
+            continue
+        v = s.h - altura + r if em_cima else altura - r
+        limite = s.h - r if em_cima else r
+        if abs(v - limite) < 0.03:                                  # mesa fina: as barras calculadas já fazem o canto
+            continue
+        for lado, u in ((0, mesa[0] + r), (1, mesa[1] - r)):
+            if abs(mesa[lado] - s.alma[lado]) > 1e-6:
+                saida.append((u, v))
+    return tuple(saida)
+
+
+def _torcao(d: DadosViga, util: float) -> list[str]:
+    """A torção que o pórtico deu entra só como aviso acima de 5 % do TRd2 da alma (D-2821)."""
+    from estructo.vigas import torcao as tc
+    s, conc = d.secao, fx.concreto(d.fck)
+    c1 = d.cobrimento * 100.0 + 1.5
+    r = tc.dimensionar(s.bw * 100.0, s.h * 100.0, conc, d.torcao * 100.0, 45.0, c1)
+    if d.torcao * 100.0 <= 0.05 * r.trd2:
+        return []
+    return [f"torção de {d.torcao:.1f} kN·m na viga não entra na armadura da peça: articule a ligação ou confira à parte"]

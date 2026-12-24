@@ -49,13 +49,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       1.50, 1.0, 4.0, "adimensional", "D-2781 (NBR 9062:2017, 5.3.2.2)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_gama_f", "Pré-moldados: γf das situações transitórias", _G,
                       1.30, 1.0, 2.0, "adimensional", "NBR 9062:2017, 5.3.2.1; D-2820", _ESC, _DIM),
-    DefinicaoCriterio("pre_moldados_escala_armadura", "Pré-moldados: escala da elevação no desenho de armadura do pilar, 1:N",
+    DefinicaoCriterio("pre_moldados_escala_armadura", "Pré-moldados: escala da elevação no desenho de armadura da peça, 1:N",
                       _G, 50.0, 10.0, 100.0, "adimensional", "D-2820", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_escala_armadura_secao",
-                      "Pré-moldados: escala da seção no desenho de armadura do pilar, 1:N", _G,
+                      "Pré-moldados: escala da seção no desenho de armadura da peça, 1:N", _G,
                       25.0, 5.0, 100.0, "adimensional", "D-2820", _ESC, _DIM),
-    DefinicaoCriterio("pre_moldados_forma_com_armadura", "Pré-moldados: fôrma do pilar ao lado da armadura", _G,
+    DefinicaoCriterio("pre_moldados_forma_com_armadura", "Pré-moldados: fôrma da peça ao lado da armadura", _G,
                       True, 0.0, 0.0, "adimensional", "D-2820", _ESC, _DIM, tipo="sim/não"),
+    # PRE.16c (D-2821): pontas da viga
+    DefinicaoCriterio("pre_moldados_hd_apoio", "Pré-moldados: força horizontal no apoio da viga, fração da reação vertical", _G,
+                      0.165, 0.08, 1.0, "adimensional", "D-2821 (NBR 9062:2017, 7.3.9)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_estribo_dente", "Pré-moldados: espaçamento dos estribos no dente da viga", _G,
+                      0.05, 0.03, 0.15, "dimensao_secao", "D-2821", _ESC, _DIM),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

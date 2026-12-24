@@ -68,6 +68,7 @@ class Peca:
     cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
+    no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
 
     @property
     def comprimento(self) -> float:
@@ -342,7 +343,8 @@ def _cortar(viga, pavimento_id: str, entrada, pilares, folga: float, auxiliar: f
             balanco=_em_balanco(entrada, p, q),
             furos=tuple((f.s - x0, f.largura, f.altura, f.topo, f.circular) for f in entrada.furos if x0 < f.s < x1),
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
-            dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL)))
+            dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL),
+            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None))
     return saida
 
 
@@ -530,8 +532,9 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
                                 f"{_nomes(dobradas)}. Divida a viga na dobra ou marque-a como moldada no local."))
     sem_calculo = [p.nome for p in lista if any(p.dentes) or p.com_capa or any(t.secao for t in p.trechos)]
     if sem_calculo:
-        saida.append(("PRE-11", "o cálculo do edifício ainda usa a seção retangular b × h, sem o dente nem a capa (e sem o "
-                                f"peso dela), nestas peças; não use a armadura nem as flechas delas: {_nomes(sem_calculo)}."))
+        saida.append(("PRE-11", "os esforços e as flechas do edifício ainda usam a seção retangular b × h, sem o dente nem a "
+                                "capa (e sem o peso dela), nestas peças; não use as flechas delas, nem a armadura do detalhe "
+                                f"com a tarja «SEÇÃO NÃO CALCULADA»: {_nomes(sem_calculo)}."))
     de_fora = [p.nome for p in lista if p.dentes_de_fora]
     if de_fora:
         saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "

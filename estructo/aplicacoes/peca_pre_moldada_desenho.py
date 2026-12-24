@@ -223,7 +223,7 @@ def _alcas(f, peca, relativa: float) -> None:
                                      for a in (math.pi * n / 8 for n in range(9))])
         nome, para_dentro = "Alça de içamento", 1.0 if s < c / 2 else -1.0
         if (1.0 - 2.0 * relativa) * c > 2.4 * sd.LARGURA_LETRA * sd.TEXTO_MM * f.mm * len(nome):
-            f.texto(N_COTA, nome, (s + para_dentro * 2.2 * r, topo + 0.8 * f.t),
+            f.texto(N_COTA, nome, (s + para_dentro * 2.8 * r, topo + 0.8 * f.t),
                     alinhar="esquerda" if para_dentro > 0.0 else "direita")
 
 
@@ -565,7 +565,7 @@ def _lista_por_pavimento(f, grupo, pavimentos: dict, x: float, topo: float) -> f
         for k in range(0, len(nomes), LISTA_LINHAS):
             coluna = nomes[k:k + LISTA_LINHAS]
             marcar = 5.0 * mm
-            largura = max((4.0 + letra * len(titulo)) * mm, (4.0 + letra * max(map(len, coluna))) * mm + marcar)
+            largura = max((5.0 + letra * len(titulo)) * mm, (4.0 + letra * max(map(len, coluna))) * mm + marcar)
             ys = [topo - LINHA_MM * n * mm for n in range(len(coluna) + 2)]
             for y in ys:
                 f.prim(N_DADOS, "Linha", [(x, y), (x + largura, y)])

@@ -322,14 +322,40 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     return lut
 
 
-TEXTO_LEGENDA = 15   # pt da legenda de cores: fixo (VE.17)
+TEXTO_LEGENDA = 15   # pt da legenda de cores antes do 1º quadro; não segue o «Texto» (VE.17)
+# VE.32: medidas da legenda em fração da altura da área gráfica
+LETRA_LEGENDA, LARGURA_LEGENDA, COLUNA_LEGENDA = 0.025, 0.24, 0.045
+
+
+def ajustar_legendas(ren) -> None:
+    """VE.32 (Eng. Rodrigo, 24/12/2026: «muito pequena em relação à tela»): a barra de cores com dois terços da altura da área gráfica, e a largura e
+    a letra na mesma proporção, em qualquer janela e resolução. Antes parava em 560 pixels, um terço da altura numa tela de alta resolução.
+    Chamada no começo de cada quadro."""
+    altura, janela = ren.GetSize()[1], ren.GetRenderWindow()
+    if altura <= 1 or janela is None:
+        return
+    largura, letra = round(LARGURA_LEGENDA * altura), max(8, round(LETRA_LEGENDA * altura * 72.0 / janela.GetDPI()))
+    atores = ren.GetActors2D()
+    atores.InitTraversal()
+    for _ in range(atores.GetNumberOfItems()):
+        a = atores.GetNextActor2D()
+        if a is None or not a.IsA("vtkScalarBarActor"):
+            continue
+        if (a.GetMaximumWidthInPixels(), a.GetLabelTextProperty().GetFontSize()) != (largura, letra):
+            a.SetWidth(1.0)                     # quem manda é o máximo em pixels
+            a.SetMaximumWidthInPixels(largura)
+            a.SetMaximumHeightInPixels(altura)
+            a.SetBarRatio(COLUNA_LEGENDA / LARGURA_LEGENDA)
+            a.SetVerticalTitleSeparation(round(0.013 * altura))
+            for tp in (a.GetTitleTextProperty(), a.GetLabelTextProperty()):
+                tp.SetFontSize(letra)
 
 
 def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = None, subtitulo: str = ""):
     """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas. Com
     `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)». `subtitulo`: segunda linha do título.
     VE.17 (Eng. Rodrigo, 20/12/2026): o deslizante «Texto» muda só os valores dos diagramas; a legenda (faixas e
-    rótulos) fica no tamanho fixo `TEXTO_LEGENDA`, o que ela tinha com o texto padrão (11 + 4). `texto` fica na
+    rótulos) não o segue: o tamanho sai da altura da janela (`ajustar_legendas`, VE.32). `texto` fica na
     assinatura para as chamadas antigas e não é usado."""
     from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     barra = vtkScalarBarActor()
@@ -1634,6 +1660,7 @@ class VistaEsforcos(VistaAnalitica3D):
 
     def _antes_do_quadro(self, ren, _evento) -> None:
         """VE.29: os valores num desenho só escolhem de novo os que cabem quando a câmera ou a janela mudam."""
+        ajustar_legendas(ren)
         atores = ren.GetActors2D()
         atores.InitTraversal()
         for _ in range(atores.GetNumberOfItems()):
@@ -1752,8 +1779,17 @@ class VistaEsforcos(VistaAnalitica3D):
                 if a is not None:
                     a.SetVisibility(False)
 
+    molas_visiveis = True
+
+    def ver_molas_do_solo(self, ver: bool) -> None:
+        """SE.7d: o símbolo das molas do solo; vale também para os próximos redesenhos das camadas."""
+        self.molas_visiveis = ver
+        for a in self._atores_analiticos.get("molas_solo", []):
+            a.SetVisibility(ver)
+
     def redesenhar_analitico(self) -> None:
         super().redesenhar_analitico()
+        self.ver_molas_do_solo(self.molas_visiveis)
         if self._rotulo is not None:
             self.renderer.ren.RemoveActor(self._rotulo)
             self._rotulo = None
@@ -2802,6 +2838,7 @@ class VisualizadorEsforcos(QWidget):
         self._atores = {}
         self._atores_sao_diagramas = False
         reacoes = self._resultado_no_solo() if self.acao_reacoes_solo.isChecked() else None
+        self.vista.ver_molas_do_solo(reacoes is None)       # SE.7d: as setas das reações no lugar das molas
         if reacoes is not None:                 # SE.7c: no lugar dos diagramas, sobre as barras
             tirar_guardadas()
             self._atores = {"reacoes_solo": ef.atores_reacoes(self._molas, reacoes.reacoes, 0.04 * self._diagonal_do_modelo(),
@@ -3122,7 +3159,7 @@ class VisualizadorEsforcos(QWidget):
         c = self._combinacao()
         self.titulo_dados.setText(f"{nome} • {c.nome} • {len(barras)} barra(s)")
         chaves = [k for k in ve.GRANDEZAS if k != "D"]
-        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras),
+        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras), tipos=("pilar", "viga", "laje", "estaca"),
                             avaliador=self._avaliador) for k in chaves}
         cab = ["Trecho", "s (m)"] + [f"{k} ({apresentar(0.0, k)[1]})" for k in chaves]
         self.tabela.setColumnCount(len(cab))

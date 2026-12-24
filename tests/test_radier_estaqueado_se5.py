@@ -40,7 +40,7 @@ def _lido(proj, ed):
     proc = SimpleNamespace(snapshot=snap, resultados=resultados, combinacoes=combs)
     pav = ed.pavimentos[0]
     laje = pav.lajes[0]
-    molas = re.do_radier(proj, ed, pav, laje, pav.cota)
+    molas = re.do_radier(proj, ed, pav, laje, pav.cota, re.cargas_usadas(snap))
     return ra.ler_solo(proc, laje, KV, estacas=molas), re.ler(proc, laje, molas), snap
 
 

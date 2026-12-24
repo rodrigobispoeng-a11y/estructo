@@ -79,6 +79,39 @@ def test_reacoes_do_solo_e_tabela_da_estaca(janela):
     assert "reacoes_solo" not in j._atores and j._atores
 
 
+def test_tabela_de_esforcos_da_estaca(janela):
+    """Sem as reações ligadas, a tabela lista os esforços da estaca; a maior normal no PP é a carga ÷ 4 (menos a mola da cabeça)."""
+    from estructo import unidades as un
+    from tests.test_portico_molas_reacoes_se3e import PESO
+    j = janela
+    j.combinacao.setCurrentIndex(next(i for i in range(j.combinacao.count()) if tuple(j.combinacao.itemData(i)) == ("caso", "PP")))
+    j.escolher(pf.elemento_da_estaca(j.edificio.pavimentos[0].blocos[0], 0))
+    normais = [_numero(x[2]) for x in _tabela(j)]
+    assert normais and max(map(abs, normais)) == pytest.approx(
+        un.de_interna((1000.0 + PESO) / 4, "forca", un.unidade_de_apresentacao("forca")), rel=0.02)
+
+
+def test_mola_do_solo_em_ziguezague(janela):
+    """SE.7d: cada nó de estaca tem uma mola horizontal e uma vertical presas nele, e some com «Molas» desligado ou com as setas das reações."""
+    from estructo_ui.vista3d import analitico as an
+    segs = an.mola_do_solo((1.0, 2.0, -3.0), 0.5)
+    dos_fios = [s for s in segs if s[0] == (1.0, 2.0, -3.0)]
+    assert len(dos_fios) == 2 and all(p[1] == 2.0 for s in segs for p in s)
+    assert max(p[0] for s in segs for p in s) == pytest.approx(2.1) and min(p[2] for s in segs for p in s) == pytest.approx(-4.1)      # 2,2 · 0,5 m
+    j = janela
+
+    molas, = j.vista._atores_analiticos["molas_solo"]
+    assert molas.GetMapper().GetInput().GetNumberOfCells() == len(j._molas) * len(segs) and molas.GetVisibility()
+    j.acao_reacoes_solo.setChecked(True)
+    j.acoes_camadas["apoios"].setChecked(False)
+    j.acoes_camadas["apoios"].setChecked(True)
+    assert not j.vista._atores_analiticos["molas_solo"][0].GetVisibility()
+    j.acao_reacoes_solo.setChecked(False)
+    assert j.vista._atores_analiticos["molas_solo"][0].GetVisibility()
+    j.acoes_apoios["mola"].setChecked(False)
+    assert "molas_solo" not in j.vista._atores_analiticos
+
+
 def test_coeficientes_sob_o_cursor(janela):
     j = janela
     no_id, (n, k) = next(iter(j._molas.items()))

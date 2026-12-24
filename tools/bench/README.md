@@ -24,7 +24,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `medir_interface.py` | operações da interface numa obra grande, cada uma com cProfile próprio | `medir_interface.py <obra.estr> <saida>` |
 | `medir_gerar_detalhamento.py` | «Gerar detalhamento» pela janela, sem as perspectivas: tempo, CPU do principal e etapas (`GLOBAL=1` prepara a obra; `CRONOS=`, `PYSPY=`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta> QT_QPA_PLATFORM=xcb xvfb-run -a python medir_gerar_detalhamento.py <raiz> <obra.estr> <saida.estr>` |
 | `comparar_estr.py` | duas obras com o detalhamento gerado: folhas, documentos (com os DXF guardados) e vistas, sem os ids sorteados | `comparar_estr.py <raiz> <a.estr> <b.estr>` |
-| `gama_z_cargas.py` | γz, FAVt, α e deslocamentos por piso do modelo de cargas especiais, para comparar com o PORALF e o .RSX do TQS (D-2600) | `python -m tools.bench.gama_z_cargas [--tipos 16] [--pasta-tqs PASTA]` |
+| `gama_z_cargas.py` | γz, FAVt, α e deslocamentos por piso do modelo de cargas especiais, para comparar com o PORALF e o .RSX do TQS (D-2600) | `python -m tools.bench.gama_z_cargas [--tipos 16] [--pasta-tqs PASTA] [--vento-dinamico]` |
 | `deslocamentos_servico_cargas.py` | deslocamentos de serviço do vento e da grelha elástica do modelo de cargas × PORALF e .RSX do TQS (D-2603) | `python -m tools.bench.deslocamentos_servico_cargas --portico` ou `--grelha "Tipo 1" --gre G --rsx R` |
 | `dinamica_tqs.py` | DIN.5: massa, modos, ξ e acelerações de pico que a análise dinâmica do TQS gravou (D-2761) | `python -m tools.bench.dinamica_tqs PASTA_DO_EDIFICIO` |
 | `lajes_linha_a_linha_tqs.py` | seções, cargas e flecha fissurada linha a linha nos modelos de seis lajes (EST-OP-LAJES…) × TQS (D-2632) | `python -m tools.bench.lajes_linha_a_linha_tqs PASTA "Piso 1" --nl PASTA/FOR0003N` |
@@ -105,5 +105,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
 - `grelha_do_tipo_pg74.py`: as grelhas da transferência nos processos do global com e sem a grelha única dos andares iguais do tipo, e a maior diferença entre as duas (PG.74; `MODO=com`/`sem` mede um lado só).
+- `intervalos_grelha_pg76.py`: gerar a grelha de uma planta com as linhas da malha no núcleo em Rust ou na referência em Python, com tempo e hash (PG.76).
+- `momentos_lajes_pg78.py`: momentos das lajes de uma obra com a leitura das estações no núcleo em Rust e na referência em Python, tempo de cada uma e igualdade (PG.78).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).

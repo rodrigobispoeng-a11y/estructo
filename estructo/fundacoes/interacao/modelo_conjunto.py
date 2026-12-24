@@ -17,7 +17,7 @@ import numpy as np
 
 from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.fundacoes.interacao import capacidade, discretizada
+from estructo.fundacoes.interacao import capacidade, discretizada, fundacoes_rasas
 from estructo.fundacoes.recalques import LIMITE_DISTORCAO, _centro_pilar
 from estructo.modelo.blocos import contorno_na_planta
 
@@ -26,6 +26,7 @@ PESO_PROPRIO = "PP"                       # o caso do pórtico cujo coeficiente 
 ESFORCOS = ("n", "vx", "vy", "mx", "my", "ux", "uy", "recalque")
 ATENDE = "Atende"
 BASE_DO_PORTICO = "portico_molas_dos_blocos"
+RECALQUE_LIMITE, DIFERENCIAL_LIMITE = 0.025, 0.020       # m, os padrões dos critérios (D-2861)
 INFORMATIVOS = ("DESAPRUMO",)             # avisos do pórtico que só contam o que foi feito
 ISOLADA = "Estaca isolada ou em um único alinhamento"     # começo do aviso da estaca calculada sozinha (`fundacalc.calculo`)
 
@@ -115,6 +116,9 @@ class ModeloConjunto:
         self._gaiolas: dict = {}                                    # {bloco: os dados do dimensionamento}, de `calcular`
         self.lugares: dict[str, Lugar] = {}                         # {bloco: `Lugar`}, de `calcular`
         self.distorcao_limite = LIMITE_DISTORCAO
+        self.recalque_limite, self.diferencial_limite = RECALQUE_LIMITE, DIFERENCIAL_LIMITE      # m, dos critérios
+        self.rasas = fundacoes_rasas.Rasas()                        # SE.10: sapatas e radier, só para a bacia de recalques
+        self.fator_vertical: dict[str, float] = {}                  # {modelo: fator sobre o CRV}
 
     @property
     def modelos(self) -> tuple[str, ...]:
@@ -269,11 +273,16 @@ def _elemento(edificio, pav, bloco, e, fundacao, carga, modelo: ModeloConjunto) 
                     e.carga if carga is None else carga, carga is not None, mbl.peso_do_bloco(bloco), cap, tuple(estacas), tuple(avisos))
 
 
+def tem_blocos(edificio) -> bool:
+    """Se há bloco com pilar e estacas: sem ele o pórtico da interação é o próprio pórtico do edifício."""
+    return any(b.pilares and b.estacas for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ())
+
+
 def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     """Processa a interação. `resolver(projeto, edificio)` dá o `PorticoResolvido` (padrão: o guardado do mesmo modelo ou um novo).
-    ValueError sem bloco com pilar e estacas."""
-    if not any(b.pilares and b.estacas for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()):
-        raise ValueError("O edifício não tem blocos sobre estacas ligados a pilares.")
+    ValueError sem bloco com pilar e estacas, sapata nem radier."""
+    if not tem_blocos(edificio) and not fundacoes_rasas.tem(edificio):
+        raise ValueError("O edifício não tem blocos sobre estacas, sapatas nem radier ligados a pilares.")
     if resolver is None:
         from estructo.execucao_global import portico_para_consulta
 
@@ -303,7 +312,11 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))
-    modelo.distorcao_limite = 1.0 / float(valor_efetivo("fundacoes_distorcao_limite", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    distorcao, recalque, diferencial = (float(valor_efetivo(k, projeto.criterios, edificio.norma, edificio=edificio.id).valor) for k in
+                                        ("fundacoes_distorcao_limite", "fundacoes_recalque_limite", "fundacoes_recalque_diferencial_limite"))
+    modelo.distorcao_limite, modelo.recalque_limite, modelo.diferencial_limite = 1.0 / distorcao, recalque / 1000.0, diferencial / 1000.0
+    modelo.fator_vertical = {m: mbl.fatores(projeto, edificio, m)[0] for m in fundacoes}
+    modelo.rasas = fundacoes_rasas.do_edificio(projeto, edificio, portico, completas)
     por_id = {p.id: p for p in edificio.pilares}
     for pav, b in blocos:
         pilares = [por_id[i] for i in b.pilares if i in por_id]

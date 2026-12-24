@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
 from estructo.modelo import pecas_pre_moldadas
+from estructo.modelo.pre_moldado import e_pre_moldado
 
 
 def estribos_no_gabarito(projeto, edificio) -> bool:
@@ -51,13 +52,31 @@ def _portico_das_vigas(projeto, edificio, avisos: list):
         return None
 
 
-def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True, recusadas: list | None = None):
+def _por_peca(projeto, edificio, processadas: dict, plantas: list, recusadas: list, avisos: list) -> list:
+    """Os desenhos das vigas pré-moldadas armadas por peça (PRE.16c, D-2821). As vigas que saem neles, e as que não atendem,
+    deixam `plantas` e `recusadas` (alteradas aqui), com os avisos do dimensionamento da seção b × h delas."""
+    from estructo.aplicacoes import viga_pre_moldada_armadura as va
+    from estructo.aplicacoes import viga_pre_moldada_desenho as vpd
+    armadas, novos, tratadas = va.armar_vigas(projeto, edificio, processadas)
+    fora = [(pav, v) for pav in edificio.pavimentos for v in pav.vigas if v.id in tratadas]
+    dos_avisos = tuple(f"{pav.nome} {v.nome}: " for pav, v in fora)
+    avisos[:] = [a for a in avisos if not a.startswith(dos_avisos)] if dos_avisos else avisos
+    avisos += novos + [f"{pav.nome} {v.nome}: impossível dimensionar ({tratadas[v.id]})" for pav, v in fora if tratadas[v.id]]
+    plantas[:] = [(pav, [x for x in feitas if x[0] is None or x[0].id not in tratadas]) for pav, feitas in plantas]
+    recusadas[:] = [x for x in recusadas if x[1].id not in tratadas]
+    recusadas += [(pav, v, tratadas[v.id]) for pav, v in fora if tratadas[v.id]]
+    return vpd.documentos(edificio, armadas, getattr(projeto, "criterios", ()) or ())
+
+
+def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True, recusadas: list | None = None,
+                  processadas: dict | None = None):
     """[(pavimento, [(viga do modelo ou None, viga processada, desenhar(nome) -> documento)])], avisos: as vigas
     dimensionadas de cada planta, em ordem natural. `grelhas`: {id do pavimento: ProcessamentoGrelha} do
     processamento global, com as vigas já dimensionadas; a planta que falta é processada aqui e guardada nele.
     `pavimentos` (ids): só essas plantas (o «Refazer pelo cálculo» de um detalhe, revisão do editor de 27/11/2026);
     `servico=False` não calcula as flechas, que o detalhe não usa (o ELS fica para o processamento global).
-    `recusadas`: recebe (pavimento, viga do modelo, motivo) das vigas que o dimensionamento recusou (07/12/2026)."""
+    `recusadas`: recebe (pavimento, viga do modelo, motivo) das vigas que o dimensionamento recusou (07/12/2026).
+    `processadas`: recebe {id da viga: (processamento do pavimento, viga processada)}, recusadas inclusive (PRE.16c)."""
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.vigas import processamento as pr
     plantas, avisos = [], []
@@ -88,6 +107,8 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
         feitas = []
         from estructo.modelo import elementos as el
         for vp in sorted(proc.vigas.values(), key=lambda x: chave_natural(x.nome)):
+            if processadas is not None:
+                processadas[getattr(vp, "viga_id", None)] = (proc, vp)
             v_mod = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)), None)
             if v_mod is not None and el.protendida_fora_da_emissao(v_mod, pav):
                 avisos.append(f"{pav.nome} {vp.nome}: protendida sem desenho e sem cabos do TQS, fora das folhas "
@@ -96,6 +117,10 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
             if not vp.ok:
                 v_tqs = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)
                               and getattr(v, "armadura_tqs", None)), None)
+                # 17/12/2026 (OBRA-15): a protendida não sai pelo desenho do TQS (só a passiva, sem os cabos); vai para a
+                # tarja «IMPOSSÍVEL DIMENSIONAR» com o aviso, como as outras, em vez de sumir das folhas sem aviso
+                if v_tqs is not None and el.viga_protendida_no_detalhe(v_tqs):
+                    v_tqs = None
                 if v_tqs is not None:            # T.10b: a viga do TQS que o Estructo não dimensiona sai com o desenho
                     feitas += _do_tqs_sem_esforcos(projeto, edificio, pav, [v_tqs], vp.erro, gabarito, avisos)
                     continue
@@ -137,7 +162,10 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
     from estructo.vigas import processamento as pr
     feitas = []
     for v in sorted(vigas, key=lambda x: chave_natural(x.nome)):
-        if not getattr(v, "armadura_tqs", None) or el.viga_protendida_no_detalhe(v):
+        if not getattr(v, "armadura_tqs", None):
+            continue
+        if el.viga_protendida_no_detalhe(v):      # 17/12/2026: a protendida sem esforços não sai, mas fica avisada
+            avisos.append(f"{pav.nome} {v.nome}: viga protendida sem detalhe ({motivo})")
             continue
         try:
             vp = pr.viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo)
@@ -229,8 +257,17 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     from estructo.desenho.tarja_igualado import tarjar
     from estructo.aplicacoes import tipico_furo_vigas as tfv
     recusadas: list = []
-    plantas, avisos = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico, recusadas)
+    pre_moldado = e_pre_moldado(edificio)
+    processadas: dict = {}
+    # a peça pré-moldada é desenhada por grupo do edifício todo: refazer um detalhe precisa das vigas de todas as plantas
+    plantas, avisos = _dimensionadas(projeto, edificio, grelhas, None if pre_moldado else pavimentos, servico, recusadas,
+                                     processadas)
     docs = []
+    if pre_moldado:
+        docs = _por_peca(projeto, edificio, processadas, plantas, recusadas, avisos)
+        if pavimentos is not None:
+            plantas = [x for x in plantas if x[0].id in pavimentos]
+            recusadas = [x for x in recusadas if x[0].id in pavimentos]
     impossiveis: dict = {}                          # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026), por pavimento
     for pav, viga, motivo in recusadas:
         impossiveis.setdefault(pav.id, []).append(imp.de_viga(viga, motivo, pav.id, edificio=edificio))
@@ -269,8 +306,16 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             cabeca = (viga.igualado if viga is not None else "") or proprio_id
             if cabeca != proprio_id:
                 vc, dc = por_id.get(cabeca, (None, None))
-                if vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
-                                  != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                if vc is not None and getattr(vp, "igualada_no_tqs", False):
+                    # D-1764 (Eng. Rodrigo, 18/12/2026): a protendida igualada no TQS («detalhamento fora do projeto»)
+                    # sai no detalhe da primeira, com a passiva do desenho do grupo e o cabo da primeira, mesmo que
+                    # os números do cálculo de cada uma (perdas, alongamentos) mudem o desenho próprio
+                    if (dtl.assinatura_documento(dc, vc.nome, apoios)
+                            != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                        avisos.append(f"{pav.nome} {vp.nome}: igualada no TQS; sai no detalhe da primeira do grupo, "
+                                      "embora o detalhe próprio difira (confira cabos e protensão, D-1764)")
+                elif vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
+                                    != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
                     avisos.append(f"{pav.nome} {vp.nome}: igualada, mas não tem mais o mesmo detalhe da primeira do "
                                   "grupo; sai no detalhe próprio")
                     cabeca = proprio_id
@@ -286,6 +331,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             marcar_multiplicador(doc)
             feitos.append(doc)
             for vp, _d in membros[1:]:
+                if getattr(vp, "igualada_no_tqs", False):
+                    continue      # D-1764: «detalhamento fora do projeto» no TQS; sai só no título do grupo
                 tarjar(proprios[id(vp)], nome)
                 feitos.append(proprios[id(vp)])
         docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome)) + tipicos

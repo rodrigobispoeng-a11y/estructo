@@ -205,7 +205,7 @@ def test_tensoes_e_bacia_nas_abas(app):
     assert linha(j.tabela_tensoes, 0)[2] == un.formatar_numero(t.trechos[0].atrito / KN_POR_TF, 2)
     j.abas.setCurrentWidget(j.bacia)
     b = ba.calcular(j.modelo)
-    assert linha(j.bacia.pilares, 0)[:3] == ["P1", "B1", un.formatar_numero(1000 * b.pilares[0].ponto.w, 1)] and j.bacia.distorcoes.rowCount() == 0
+    assert linha(j.bacia.pilares, 0)[:3] == ["P1", "B1 (bloco)", un.formatar_numero(1000 * b.pilares[0].ponto.w, 1)] and j.bacia.distorcoes.rowCount() == 0
     assert j.bacia.mapa.maximo == pytest.approx(1000 * b.maximo)
     j.combinacao.setCurrentIndex(j.combinacao.findData("ELU2"))
     assert "Na ELU2" in j.bacia.texto.text() and j.bacia.mapa.maximo == pytest.approx(1000 * ba.calcular(j.modelo, "ELU2").maximo)

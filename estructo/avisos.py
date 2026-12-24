@@ -28,6 +28,7 @@ LAJES_PROTENDIDAS = "lajes protendidas"           # LP.8b: colisão dos cabos co
 INCENDIO = "incêndio"                            # INC.3: situação de incêndio (NBR 15200)
 RADIER = "radier"                                # SE.4b: `fundacoes.radier_resultados`
 PRE_MOLDADOS = "pré-moldados"                    # PRE.3: fck transitório e cobrimento das peças (`modelo.pre_moldado`)
+RECALQUES = "recalques da fundação"              # SE.10: a bacia do edifício (`fundacoes.interacao.central`)
 BROCAS = "estacas broca"                         # BR.3: broca pela reação e pela sondagem (FundaCalc)
 
 
@@ -210,6 +211,7 @@ FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (BROCAS, "estructo.fundacoes.estacas.broca_carga", "avisos_de_brocas"),   # BR.3
                          (INCENDIO, "estructo.incendio.relatorio", "avisos_de_incendio"),     # INC.3
                          (RADIER, "estructo.fundacoes.radier_resultados", "avisos_de_radiers"),
+                         (RECALQUES, "estructo.fundacoes.interacao.central", "avisos_de_recalques"),  # SE.10
                          (MUROS, "estructo.fundacoes.muros.central", "avisos_de_muros"),      # P.6c8d1
                          (ANALISE, "estructo.analitico.central", "avisos_de_analise"))
 

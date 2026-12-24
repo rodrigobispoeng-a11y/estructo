@@ -42,6 +42,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                     "janela pede a parede ou o valor"),
                      "carga_regiao": ("Carga em região da laje", "clique os vértices da região dentro da laje e Enter; "
                                       "a janela pede o valor por área"),
+                     "reservatorio_concreto": ("Reservatório", "clique onde fica o canto externo de baixo, à esquerda; Esc "
+                                               "cancela"),            # RS.4
                      "adicional_laje": ("Adicional em laje", "clique dentro da laje; a janela pede o valor por área, "
                                         "que vale na laje inteira"),
                      "reservatorio": ("Reservatório", "clique no centro da caixa d'água; a janela pede o modelo "

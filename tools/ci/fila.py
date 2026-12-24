@@ -1110,6 +1110,17 @@ def _um_a_um(api: Api, fila: list[dict], main: str, um_a_um: set[int] | None, ve
                     log(f"#{n}: a fila não pode trazer a main (o ramo muda um workflow); a frente traz a main")
                     continue
                 if e.status == 422:
+                    # 422 também vem quando o ramo mudou entre a leitura e o update-branch (expected_head_sha antigo):
+                    # em 24/12/2026 a fila trouxe a main para o #2135 e a volta seguinte, com o head velho, pôs
+                    # `fila-conflito` sem conflito. Só é conflito se o head é o mesmo e o GitHub não diz que mescla.
+                    atual = api.pr(n)
+                    if atual["head"]["sha"] != sha:
+                        log(f"#{n}: o ramo mudou enquanto a fila trazia a main ({sha[:7]} -> "
+                            f"{atual['head']['sha'][:7]}); fica para a próxima volta")
+                        continue
+                    if atual.get("mergeable") is True:
+                        log(f"#{n}: update-branch recusado (422), mas o GitHub diz que mescla; fica para a próxima volta")
+                        continue
                     api.rotular(n, ROTULO_CONFLITO)
                     api.comentar(n, "Fila de mesclagem: a main não entra neste ramo sem conflito. Resolva o conflito "
                                     f"(mesclar a main no ramo), tire o rótulo `{ROTULO_CONFLITO}` e o PR volta à fila.")

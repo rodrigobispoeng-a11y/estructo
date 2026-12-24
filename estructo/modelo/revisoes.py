@@ -71,6 +71,10 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
         x.update(limpo)
     for chave in FORA_DA_ASSINATURA:
         e.pop(chave, None)
+    from estructo.modelo.pre_moldado import PRE_MOLDADA, sem_dados_inativos
+    if e.get("tipo_estrutura") != PRE_MOLDADA:               # PRE.3: o hash do moldado no local não muda
+        e = dados["edificio"] = sem_dados_inativos(e)
+        dados["criterios"] = [c for c in dados["criterios"] if not c["chave"].startswith("pre_moldados_")]
     e["pavimentos"] = [sem_desenho(p) for p in e.get("pavimentos", [])]   # cortes da planta são desenho
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):

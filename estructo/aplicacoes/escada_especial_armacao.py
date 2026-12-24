@@ -34,8 +34,15 @@ class SemArranjo(ValueError):
 
 @dataclass(frozen=True)
 class Apoio:
-    largura: float               # m
+    """O apoio de uma ponta, no sentido do lance. O padrão é o da janela: a face na ponta e o topo no piso dela. No modelo
+    (K.9d5) a viga pode entrar no lance (`dentro`: a ponta no eixo da viga) e ter o topo abaixo do piso (`rebaixo`)."""
+    largura: float               # m; na laje, o que há dela para fora da ponta
     altura: float                # m
+    dentro: float = 0.0          # m do apoio dentro do lance
+    rebaixo: float = 0.0         # m, do piso da ponta ao topo do apoio
+    laje: bool = False
+    nome: str = ""
+    corta: bool = False          # pilar e muro: seguem abaixo do que o corte mostra
 
 
 APOIO_LAJE, APOIO_VIGA = Apoio(0.30, 0.60), Apoio(0.40, 0.90)
@@ -62,9 +69,19 @@ class Barra:
 class Armacao:
     escada: an.EscadaEspecial
     resultado: di.Resultado
-    apoio: Apoio
+    apoio: Apoio                 # o do pé; o do topo é o mesmo quando `apoio_topo` não vem
     barras: list[Barra] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    apoio_topo: Apoio | None = None
+    direita: bool = False        # o giro: o cálculo é feito com ele para a esquerda e a planta sai espelhada
+
+    def apoios(self, ln: Lance) -> tuple[Apoio | None, Apoio | None]:
+        """(no começo, no fim) do lance; None onde há patamar."""
+        return (None if ln.patamar_antes else self.apoio, None if ln.patamar_depois else self.apoio_topo or self.apoio)
+
+    def dentro(self, ln: Lance) -> tuple[float, float]:
+        """m, em planta, do lance dentro dos apoios do começo e do fim."""
+        return tuple(a.dentro if a else 0.0 for a in self.apoios(ln))
 
     def nova(self, familia, vista, face, direcao, bitola, espacamento, pontos, posicoes, *, quantidade=None, comprimento=None,
              grupos=1, faixa_cm=()) -> Barra | None:
@@ -152,60 +169,124 @@ def _ma_aderencia(z: float, topo: float, altura: float) -> bool:
     return z - (topo - altura) > 0.30 + 1e-9 if altura < 0.60 else topo - z < 0.30 - 1e-9
 
 
-def _no_apoio(ln_pt, sinal: int, piso: float, ap: Apoio, c: float, comp: float, fi: float, recuo: float, nome: str) -> list:
+def _no_apoio(ln_pt, sinal: int, piso: float, ap: Apoio, c: float, comp: float, fi: float, recuo: float, nome: str,
+              andado: float = 0.0) -> list:
     """Da face do apoio (s, z) para dentro: reta na horizontal e a perna, para baixo se couber, senão para cima. `comp`: ℓb com
-    boa aderência; na má, a reta vale 0,7 e a perna, vertical, vale inteira (9.3.1 e 9.3.2.1)."""
+    boa aderência; na má, a reta vale 0,7 e a perna, vertical, vale inteira (9.3.1 e 9.3.2.1). `andado`: m em planta que a barra
+    já andou da face até `ln_pt`, contados como a reta."""
     s, z = ln_pt
-    reto = ap.largura - c - fi / 2000 - recuo
-    perna = max(comp - reto * (0.7 if _ma_aderencia(z, piso, ap.altura) else 1.0), 10 * fi / 1000)
+    reto = ap.largura - c - fi / 2000 - recuo - andado
+    perna = max(comp - (reto + andado) * (0.7 if _ma_aderencia(z, piso, ap.altura) else 1.0), 10 * fi / 1000)
     x = s + sinal * reto
-    if z - perna >= piso - ap.altura + c:
-        return [(x, z), (x, z - perna)]
-    if z + perna <= piso - c:
-        return [(x, z), (x, z + perna)]
+    if reto > 0 and piso - ap.altura + c + fi / 2000 - 1e-9 <= z <= piso - c:
+        if z - perna >= piso - ap.altura + c:
+            return [(x, z), (x, z - perna)]
+        if z + perna <= piso - c:
+            return [(x, z), (x, z + perna)]
     raise SemArranjo(f"{nome}: a ancoragem da barra ø{fi:g} não cabe no apoio de {100 * ap.largura:g} × {100 * ap.altura:g} cm; "
                      "aumente o apoio")
 
 
-def _resto(comp: float, limite: float, lado: float, fi: float, nome: str) -> tuple[float, float]:
+def _resto(comp: float, limite: float, lado: float, fi: float, nome: str, lugar: str = "patamar") -> tuple[float, float]:
     """(reta, perna) de um trecho horizontal com `limite` m até a borda livre; `lado`: a perna máxima. Perna de pelo menos 10·φ,
     se couber."""
     reta = min(comp, limite)
     falta = comp - reta
     if falta > lado + 1e-9:
-        raise SemArranjo(f"{nome}: a barra ø{fi:g} não ancora no patamar; aumente o patamar")
+        raise SemArranjo(f"{nome}: a barra ø{fi:g} não ancora " + ("na laje de apoio" if lugar != "patamar" else
+                                                                  "no patamar; aumente o patamar"))
     return reta, min(lado, max(falta, 10 * fi / 1000)) if falta > 1e-9 else 0.0
 
 
-def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: float, ap: Apoio, c: float, alta: bool = False) -> list:
-    """A barra do lance, a `a` da face no lance e a `ap_` no patamar. `lb` com boa aderência; `alta`: má no patamar."""
+def quina_da_laje(ln: Lance, ap: Apoio) -> float:
+    """m, em planta, da ponta do lance até onde o fundo dele encontra o fundo da laje de apoio; negativo se a laje desce mais."""
+    return (ln.h * ln.u - ap.altura - ap.rebaixo) / ln.tg
+
+
+def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: float, apoios: tuple, c: float,
+                   alta: bool = False, lb_nec: tuple | None = None, usadas: list | None = None) -> list:
+    """A barra do lance, a `a` da face no lance e a `ap_` no patamar. `apoios`: o do começo e o do fim (None: patamar). `lb`
+    com boa aderência; `alta`: má no patamar. A laje de apoio recebe a barra como o patamar, com a espessura dela.
+    `lb_nec`: o ℓb,nec (9.4.2.5) em cada apoio, usado só onde ℓb inteiro não cabe; `usadas` recebe o nome do apoio."""
     tg, u, h, L, H, q = ln.tg, ln.u, ln.h, ln.L, ln.H, ln.quina
     inf = face == "inferior"
     b0 = -(h - a) * u if inf else -a * u                   # a reta da barra: z = b0 + s·tg
     recuo = 0.0 if not inf else 0.03
 
-    def ponta(pat: float, piso: float, sinal: int, s_face: float) -> list:
+    def ponta(pat: float, piso: float, sinal: int, s_face: float, ap: Apoio | None) -> list:
+        try:
+            return com(lb, pat, piso, sinal, s_face, ap)
+        except SemArranjo:
+            nec = lb_nec[0 if sinal < 0 else 1] if ap and lb_nec else lb
+            if nec >= lb - 1e-9:
+                raise
+            saida = com(nec, pat, piso, sinal, s_face, ap)
+            if usadas is not None:
+                usadas.append(ap.nome or ("pé" if sinal < 0 else "topo"))
+            return saida
+
+    def na_vertical(lb: float, ap: Apoio, piso: float) -> list:
+        """No pé: a barra desce a rampa até junto da face de fora e dobra para baixo dentro da viga; ℓb conta do topo dela."""
+        x = max(ap.dentro - ap.largura, 0.0) + c + fi / 2000
+        z = b0 + x * tg
+        fim = min(z, piso - ap.rebaixo) - lb
+        solto = -h * u + (x + c) * tg > -ap.rebaixo         # ali o fundo do lance já está acima do topo da viga
+        if solto or x > ap.dentro - c - fi / 2000 or fim < piso - ap.rebaixo - ap.altura + c:
+            raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} passa por cima do apoio {ap.nome} de {100 * ap.largura:g} × "
+                             f"{100 * ap.altura:g} cm; suba ou aumente o apoio")
+        return [(x, fim), (x, z)]
+
+    def com(lb: float, pat: float, piso: float, sinal: int, s_face: float, ap: Apoio | None) -> list:
         """Da ponta para dentro do lance (o último ponto é sobre a reta do lance)."""
-        if not pat:
-            f = (s_face, b0 + s_face * tg)
-            return _no_apoio(f, sinal, piso, ap, c, lb, fi, recuo, ln.nome)[::-1] + [f]
+        if not pat and not ap.laje:
+            s = s_face - sinal * ap.dentro
+            f, topo = (s, b0 + s * tg), piso - ap.rebaixo - c - fi / 2000
+            andado, fundo = 0.0, piso - ap.rebaixo - ap.altura + c + fi / 2000
+            if sinal > 0 and f[1] < fundo:                 # viga baixa no topo: a barra segue a rampa até entrar por cima do fundo dela
+                andado = (fundo - f[1]) / tg
+                f = (s + andado, fundo)
+            if f[1] > topo:
+                if sinal > 0:
+                    raise SemArranjo(f"{ln.nome}: a armadura de cima passa por cima do apoio {ap.nome}; suba o apoio")
+                andado = (f[1] - topo) / tg                # no pé, a rampa desce até caber embaixo do topo da viga
+                f = (s - andado, topo)
+                if f[0] < 0:                               # a rampa sairia do concreto antes de chegar à viga
+                    return na_vertical(lb, ap, piso)
+            try:
+                return _no_apoio(f, sinal, piso - ap.rebaixo, ap, c, lb, fi, recuo, ln.nome, andado)[::-1] + [f]
+            except SemArranjo:
+                if sinal > 0 or not andado:
+                    raise
+                return na_vertical(lb, ap, piso)
+        lugar, esp, dq = "patamar", h, q
+        if not pat:                                        # no pé o lance não perde o canto de baixo: a quina é a ponta
+            lugar, pat, esp, piso = "laje de apoio", ap.largura, ap.altura, piso - ap.rebaixo
+            dq = max(quina_da_laje(ln, ap), 0.0) if sinal > 0 else 0.0
         # no patamar: a face que a barra encontra. Reentrante embaixo no fim do lance e em cima no começo
         reentra = inf == (sinal > 0)
-        z = piso - ap_ if (inf and reentra) or (not inf and not reentra) else piso - h + ap_
+        z = piso - ap_ if inf == reentra else piso - esp + ap_
         s = (z - b0) / tg
-        s_quina = s_face + (q if inf else 0.0)
-        andado = abs(s - s_quina) * u if reentra else 0.0
-        comp = max(lb / (0.7 if alta else 1.0) - andado, 10 * fi / 1000)
+        if ap and sinal < 0 and b0 > piso - (c + fi / 2000) * u + 1e-9:       # no pé, a laje rebaixada: a barra não cobre o canto dela
+            raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} passa por cima da laje de apoio {ap.nome}; suba a laje")
+        if ap and sinal > 0 and z < H - h * u + c + fi / 2000 - 1e-9:   # no topo, por baixo do fundo do lance
+            raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} entra na laje de apoio {ap.nome} por baixo do lance; suba a laje")
+        s_quina = s_face + (dq if inf else 0.0)
+        andado = sinal * (s - s_quina) * u if reentra else 0.0
+        if andado < 0:                                     # a dobra antes da quina: ℓb só conta dela em diante
+            andado /= u
+        falta = max(0.0, -sinal * (s - s_face)) if ap and not reentra else 0.0        # a dobra ainda no lance: ℓb conta da laje
+        comp = max(lb / (0.7 if alta or esp > 0.30 else 1.0) - andado, 10 * fi / 1000) + falta
         limite = sinal * (s_face + sinal * (pat - c - fi / 2000) - s)
         if limite < 0:                                     # a dobra cairia fora do concreto
-            raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} não dobra dentro do patamar; aumente o patamar")
-        reta, perna = _resto(comp, limite, h - 2 * ap_, fi, ln.nome)
+            raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} não dobra dentro " + ("da laje de apoio" if lugar != "patamar" else
+                                                                               "do patamar; aumente o patamar"))
+        reta, perna = _resto(comp, limite, esp - 2 * ap_, fi, ln.nome, lugar)
         x = s + sinal * reta
         pts = [(s, z), (x, z)]
         if perna > 1e-6:
-            pts.append((x, z + (-perna if z > piso - h / 2 else perna)))
+            pts.append((x, z + (-perna if z > piso - esp / 2 else perna)))
         return pts[::-1]
-    return ponta(ln.patamar_antes, 0.0, -1, 0.0) + ponta(ln.patamar_depois, H, 1, L)[::-1]
+    return ponta(ln.patamar_antes, 0.0, -1, 0.0, apoios[0]) + ponta(ln.patamar_depois, H, 1, L, apoios[1])[::-1]
 
 
 def barra_curta(pontos: list, no_pe: bool, comp: float) -> list:
@@ -239,6 +320,7 @@ def barra_do_patamar(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: 
 def _laje(arm: Armacao) -> None:
     e, r, par = arm.escada, arm.resultado, arm.resultado.parametros
     c, b, h, heli = par.cobrimento, e.largura, e.espessura, e.tipo == "Helicoidal"
+    reduzidas: list = []
     for ln in lances(e):
         trans = r.malha(ln.nome, 2, "inferior")
         ft = trans.bitola
@@ -260,7 +342,9 @@ def _laje(arm: Armacao) -> None:
                     ap_ = c + (max(ft, r.malha(pat, 2, chega).bitola) + fi / 2) / 1000
                 elif pat:
                     ap_ = c + fi / 2000
-                pts = barra_do_lance(ln, face, a, ap_, fi, _lb(e.fck, fi, False), arm.apoio, c, alta=h > 0.30)
+                lb = _lb(e.fck, fi, False)
+                pts = barra_do_lance(ln, face, a, ap_, fi, lb, arm.apoios(ln), c, alta=h > 0.30, usadas=reduzidas,
+                                     lb_nec=_lb_nec(arm, ln, x, fi, lb))
                 # (nome, forma, fração do lance e o que passa dela): inteira ou as duas pontas
                 partes = [(nome, pts, 1.0, 0.0)]
                 if curta:
@@ -281,10 +365,23 @@ def _laje(arm: Armacao) -> None:
                              faixa_cm=(min(comps), max(comps)))
         # estribos na perpendicular à rampa; na helicoidal, o espaçamento vale na borda de fora
         comp = math.hypot((e.raio + b / 2) * e.degraus * e.piso / e.raio, ln.H) if heli else ln.L * ln.u
+        comp *= max(1 - sum(arm.dentro(ln)) / ln.L, 0.0)                       # os estribos ficam entre as faces dos apoios
         n = 1 + math.ceil((comp - 2 * RECUO_ESTRIBO) / trans.espacamento - 1e-6)
         _estribo(arm, ln.nome, ft, trans.espacamento, n, b - 2 * c, h - 2 * c)
+    if reduzidas:
+        arm.avisos.append(f"ancoragem em {', '.join(dict.fromkeys(reduzidas))} pela armadura necessária ali (9.4.2.5): a inteira não "
+                          "cabe no apoio")
     if e.tipo != "Helicoidal":
         _patamar(arm)
+
+
+def _lb_nec(arm: Armacao, ln: Lance, x: di.Malha, fi: float, lb: float) -> tuple | None:
+    """ℓb,nec (9.4.2.5) da barra ø`fi` da malha `x` nos apoios do começo e do fim do lance; None sem as As por fila."""
+    r = arm.resultado
+    if (ln.nome, x.face) not in r.necessarias:
+        return None
+    return tuple(max(lb * min(1.0, di.as_no_apoio(r, ln.nome, x.face, k == 1, d / ln.L) / x.area), 0.3 * lb, 10 * fi / 1000, 0.10)
+                 for k, d in enumerate(arm.dentro(ln)))
 
 
 def _estribo(arm: Armacao, vista: str, fi: float, s: float, n: int, bw: float, hw: float, grupos: int = 1) -> None:
@@ -417,10 +514,10 @@ def _ligacao(arm: Armacao) -> None:
              (), quantidade=n * e.degraus, grupos=e.degraus)
 
 
-def armar(r: di.Resultado, apoio: Apoio | None = None) -> Armacao:
+def armar(r: di.Resultado, apoio: Apoio | None = None, apoio_topo: Apoio | None = None) -> Armacao:
     if not r.ok:
         raise SemArranjo("O cálculo não atende: " + "; ".join(r.recusas))
     com_viga = r.escada.tipo in an.COM_VIGA
-    arm = Armacao(r.escada, r, apoio or (APOIO_VIGA if com_viga else APOIO_LAJE))
+    arm = Armacao(r.escada, r, apoio or (APOIO_VIGA if com_viga else APOIO_LAJE), apoio_topo=apoio_topo)
     (_com_viga if com_viga else _laje)(arm)
     return arm

@@ -41,6 +41,7 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
 from estructo.lajes.colapso import PAPEL as PAPEL_COLAPSO
 from estructo.modelo.elementos import DesenhoPlanta
+from estructo.geometria.basicas import trechos_cruzam as _cruzam
 
 _LOG = logging.getLogger(__name__)
 
@@ -505,9 +506,9 @@ def _afastar_titulos_dos_pilares(objetos, estribos, nomes, mm: float) -> None:
 
         def livre(c, outros=outros):
             c = (c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga)
-            return not any(_segmento_corta_caixa(p, q, c) for p, q in faixas) and not any(
+            return not any(_seg_no_retangulo(p, q, c) for p, q in faixas) and not any(
                 _caixas_se_tocam(c, t) for t in outros)
-        if not any(_segmento_corta_caixa(p, q, (x0 - folga, y0 - folga, x1 + folga, y1 + folga)) for p, q in faixas):
+        if not any(_seg_no_retangulo(p, q, (x0 - folga, y0 - folga, x1 + folga, y1 + folga)) for p, q in faixas):
             continue
         # o pilar do título: o de vértice mais perto da caixa dele
         pts = min(pilares, key=lambda c: min(math.hypot(q[0] - x0, q[1] - y1) for q in c))
@@ -539,6 +540,9 @@ def _seg_no_retangulo(a, b, r) -> bool:
         if t0 > t1:
             return False
     return True
+
+
+_segmento_corta_caixa = _seg_no_retangulo      # o nome usado nos testes das lajes
 
 
 def _posicionar_chamadas_dos_estribos(objetos, escala: int, processadas=()) -> None:
@@ -625,13 +629,6 @@ def _posicionar_chamadas_dos_estribos(objetos, escala: int, processadas=()) -> N
         # sem colisão, de preferência junto da linha da faixa (no prolongamento dela antes de afastar)
         f.chamada = min(cand, key=lambda nc: (colisoes(nc[1]), nc[0],
                                               math.dist((nc[1][0], nc[1][1] - alto / 2), meio_f)))[1]
-
-
-def _cruzam(a, b, c, d) -> bool:
-    """Os segmentos ab e cd se cruzam?"""
-    def lado(p, q, r):
-        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    return lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0
 
 
 SIMBOLO_FAIXA_ALCANCE_MM = 20.0      # papel: até onde o hexágono do estribo da faixa maciça procura lugar (D-2610)
@@ -2045,13 +2042,13 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
         caixas = [inflar(c) for c in caixas]
         s_out = fixos_segs + [s_ for g in ferros if g is not f for s_ in outros[id(g)][0]]
         c_out = fixos_caixas + [c for g in ferros if g is not f for c in outros[id(g)][1]]
-        total = peso_linhas * sum(1 for c in caixas for p, q in s_out if _segmento_corta_caixa(p, q, c))
+        total = peso_linhas * sum(1 for c in caixas for p, q in s_out if _seg_no_retangulo(p, q, c))
         total += 20 * sum(1 for c in caixas for o in c_out if _caixas_se_tocam(c, o))
-        total += sum(1 for p, q in segs for o in c_out if _segmento_corta_caixa(p, q, o))
+        total += sum(1 for p, q in segs for o in c_out if _seg_no_retangulo(p, q, o))
         # e com ele mesmo: a linha da faixa (e as setas) cruzando a chamada, e textos dele se tocando
         lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
                for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
-        total += 5 * sum(1 for c in caixas for p, q in lin if _segmento_corta_caixa(p, q, c))
+        total += 5 * sum(1 for c in caixas for p, q in lin if _seg_no_retangulo(p, q, c))
         total += 20 * sum(1 for i, c in enumerate(caixas) for o in caixas[i + 1:] if _caixas_se_tocam(c, o))
         # a linha da faixa dele cruzando as linhas de faixa dos outros e o contorno dos furos
         lin_out = [s_ for g in ferros if g is not f for s_ in outros[id(g)][2]] + vazios
@@ -2287,7 +2284,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
                for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
         cham = [_caixa_do_texto(t, mm) for t in rep.textos if t.texto and (" N" in t.texto or "C/" in t.texto
                                                                            or "C=" in t.texto)]
-        return sum(1 for c in cham for p, q in lin if _segmento_corta_caixa(p, q, c))
+        return sum(1 for c in cham for p, q in lin if _seg_no_retangulo(p, q, c))
 
     def parceiros(f, gf=None) -> set:
         """Com quem os textos do ferro encostam (outros ferros, títulos da fôrma, ele mesmo)."""
@@ -2551,7 +2548,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
                 # o texto não cruza linha nenhuma (só a linha de chamada pode cruzar barras), e a linha mais curta
                 cruz = sum(1 for q in gf[1] for p_, q_ in fixos_segs + [s_ for g in ferros if g is not f
                                                                       for s_ in geo[id(g)][0]]
-                           if _segmento_corta_caixa(p_, q_, q))
+                           if _seg_no_retangulo(p_, q_, q))
                 if melhor is None or (cruz, n, c) < melhor[:3]:
                     melhor = (cruz, n, c, guardar(f), ponto, ax)
         repor(f, base)
@@ -2586,7 +2583,6 @@ PASSADAS_TEXTO_LINHA = 3
 FOLGA_ENCOSTO_REAL_MM = 0.2           # o texto encolhido como no teste `colisao_textos`: encosto de verdade
 PESO_ENCOSTO_REAL = 10
 BLOQUEADORES_TEXTO_LINHA = 4          # ferros que se movem para abrir lugar a uma chamada
-CANDIDATOS_ABRIR_LUGAR = 12
 ALCANCE_OPCOES_M = 3.0                # m em volta do ferro: o que as opções dele podem alcançar
 PESO_LINHA_DE_OUTRO = 3
 AFASTAMENTOS_CHAMADA_REFORCO_MM = (5.0, 8.0, 11.0)
@@ -3461,12 +3457,12 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
     def choques(f) -> int:
         """Linhas transversais sobre a chamada de `f` e chamadas (e títulos) sob as linhas de `f`."""
         def sobre(ls, c, k):
-            return sum(1 for p, q in ls if abs(p[1 - k] - q[1 - k]) > 1e-9 and _segmento_corta_caixa(p, q, c))
+            return sum(1 for p, q in ls if abs(p[1 - k] - q[1 - k]) > 1e-9 and _seg_no_retangulo(p, q, c))
         n = 0
         if f in centradas:
             n += sum(sobre(linhas(g), caixa(f), eixo(f)) for g in ferros if g is not f) + sobre(linhas(f)[1:], caixa(f), eixo(f))
         n += sum(sobre(linhas(f), caixa(g), eixo(g)) for g in centradas if g is not f)
-        n += sum(1 for c in titulos for p, q in linhas(f)[:1] if _segmento_corta_caixa(p, q, c))
+        n += sum(1 for c in titulos for p, q in linhas(f)[:1] if _seg_no_retangulo(p, q, c))
         if f in centradas:                     # nem texto sobre texto
             c = caixa(f)
             n += sum(1 for o in [caixa(g) for g in centradas if g is not f] + list(titulos) if _caixas_se_tocam(c, o))
@@ -3553,26 +3549,6 @@ def _caixa_da_anotacao(a, mm):
     das chamadas de canto e das faixas estreitas usavam a caixa centrada e deixavam a chamada sobre o «20/20»."""
     q = _caixa_texto(a, mm, False)
     return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
-
-
-def _segmento_corta_caixa(p, q, cx) -> bool:
-    """O segmento p–q passa dentro do retângulo `cx` (Liang–Barsky)."""
-    x0, y0, x1, y1 = cx
-    t0, t1 = 0.0, 1.0
-    dx, dy = q[0] - p[0], q[1] - p[1]
-    for pp, qq in ((-dx, p[0] - x0), (dx, x1 - p[0]), (-dy, p[1] - y0), (dy, y1 - p[1])):
-        if abs(pp) < 1e-15:
-            if qq < 0:
-                return False
-            continue
-        r = qq / pp
-        if pp < 0:
-            t0 = max(t0, r)
-        else:
-            t1 = min(t1, r)
-        if t0 > t1:
-            return False
-    return True
 
 
 def _caixas_se_tocam(a, b) -> bool:

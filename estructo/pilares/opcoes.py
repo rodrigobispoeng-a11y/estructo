@@ -27,7 +27,6 @@ ES_TQS = 2100.0 * 98.0665
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
 # D-2062: opções do critério `pilares_estribo_por_bitola`
 ESTRIBO_TABELA = "Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)"
-ESTRIBO_NORMA = "Só a norma (φℓ/4, menor consumo)"
 
 
 @dataclass(frozen=True)

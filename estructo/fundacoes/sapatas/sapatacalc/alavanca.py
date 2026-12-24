@@ -730,11 +730,6 @@ def todas_verificacoes(res, lv):
     return out
 
 
-def estado_geral(res, lv):
-    estados = [k['estado'] for k in todas_verificacoes(res, lv) if not k.get('fora_do_escopo')]
-    return max(estados, key=ESTADOS.index) if estados else 'Não verificado'
-
-
 # ------------------------------------------------------------------ pré-dimensionamento
 
 

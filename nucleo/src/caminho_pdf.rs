@@ -203,3 +203,183 @@ pub fn caminho_pdf(caminhos: Vec<(Bound<'_, PyBytes>, Bound<'_, PyBytes>)>, k: f
     }
     Ok(Some(s))
 }
+
+/// O padrão da linha andando pela polilinha, como o `_LineTypeRenderer` compilado do ezdxf (`acc/linetypes.pyx`).
+struct Tracos<'a> {
+    padrao: &'a [f64],
+    atual: usize,
+    resta: f64,
+    cheio: bool,
+}
+
+impl Tracos<'_> {
+    fn virar(&mut self) {
+        self.atual = (self.atual + 1) % self.padrao.len();
+        self.resta = self.padrao[self.atual];
+        self.cheio = !self.cheio;
+    }
+
+    /// Um pedaço que cabe no traço (ou vão) em curso.
+    fn pedaco(&mut self, l: f64, saida: &mut Vec<f64>) {
+        self.resta -= l;
+        saida.push(if self.cheio { l } else { -l });
+        if self.resta < 1e-12 {
+            self.virar();
+        }
+    }
+
+    /// Os pedaços do comprimento: traço positivo, vão negativo.
+    fn andar(&mut self, mut l: f64, saida: &mut Vec<f64>) {
+        while l > self.resta {
+            l -= self.resta;
+            self.pedaco(self.resta, saida);
+        }
+        if l > 0.0 {
+            self.pedaco(l, saida);
+        }
+    }
+}
+
+fn traco(s: &mut String, a: P, b: P, k: f64) {
+    s.push_str("\nn ");
+    ponto(s, a, k, 'm');
+    s.push(' ');
+    ponto(s, b, k, 'l');
+    s.push_str(" S");
+}
+
+type Matriz = (f64, f64, f64, f64, f64, f64);
+
+/// Leva o ponto ao papel com x' = x·a + y·c + e, y' = x·b + y·d + f.
+fn no_papel(p: P, m: &Matriz) -> P {
+    (p.0 * m.0 + p.1 * m.2 + m.4, p.0 * m.1 + p.1 * m.3 + m.5)
+}
+
+fn cabe(v: &[P], k: f64) -> bool {
+    v.iter().all(|p| (p.0 * k).is_finite() && (p.1 * k).is_finite())
+}
+
+/// Traço e vão alternados, nenhum negativo e com algum comprimento.
+fn padrao_bom(t: &[f64]) -> bool {
+    t.is_empty() || (t.len() % 2 == 0 && t.iter().all(|x| *x >= 0.0) && t.iter().sum::<f64>() > 1e-9)
+}
+
+/// Os traços dos pontos `v` no padrão, cada um «n x y m x y l S» depois de uma quebra de linha.
+fn tracejar(s: &mut String, v: &[P], padrao: &[f64], k: f64) {
+    let mut t = Tracos { padrao, atual: 0, resta: padrao[0], cheio: true };
+    let mut pedacos = Vec::new();
+    for w in v.windows(2) {
+        let (mut p, q) = (w[0], w[1]);
+        if perto(p.0, q.0) && perto(p.1, q.1) {
+            traco(s, p, q, k);
+            continue;
+        }
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let inverso = 1.0 / (dx * dx + dy * dy).sqrt();
+        let (ux, uy) = (dx * inverso, dy * inverso);
+        pedacos.clear();
+        t.andar((dx * dx + dy * dy).sqrt(), &mut pedacos);
+        for &x in &pedacos {
+            let q = (p.0 + ux * x.abs(), p.1 + uy * x.abs());
+            if x > 0.0 {
+                traco(s, p, q, k);
+            }
+            p = q;
+        }
+    }
+}
+
+/// A polilinha reta com os pontos já no papel: fechada, cheia (caminho e S) ou tracejada, depois de uma quebra de linha.
+fn polilinha(s: &mut String, v: &mut Vec<P>, fechada: bool, padrao: &[f64], k: f64) {
+    let igual = |p: f64, q: f64| (q - p).abs() <= (1e-10 * q).abs() || (q - p).abs() <= (1e-10 * p).abs();
+    let (ini, fim) = (v[0], v[v.len() - 1]);
+    if fechada && !(igual(ini.0, fim.0) && igual(ini.1, fim.1)) {
+        v.push(ini);
+    }
+    if padrao.is_empty() {
+        let mut caminho = String::new();
+        sub(&mut caminho, v, &vec![LINHA; v.len() - 1], k, 0.01, &mut Vec::new());
+        s.push('\n');
+        s.push_str(&caminho);
+        s.push_str("\nS");
+    } else {
+        tracejar(s, v, padrao, k);
+    }
+}
+
+struct Polilinha {
+    pontos: Vec<P>,
+    fechada: bool,
+    caneta: String,
+    padrao: Vec<f64>,
+}
+
+/// Um bloco só de polilinhas retas (a cubeta da planta), para sair no papel em cada inserção com uma chamada: levar os
+/// pontos ao papel, fechar, dividir no padrão da linha e escrever os operadores, igual texto a texto ao ezdxf e ao
+/// `_FundoReportLab` (EM.30, 24/12/2026; teste tests/test_linhas_em_lote_em30.py).
+#[pyclass(frozen)]
+pub struct BlocoDePolilinhas {
+    linhas: Vec<Polilinha>,
+}
+
+#[pymethods]
+impl BlocoDePolilinhas {
+    /// `linhas`: [([(x, y)...], fechada, operadores da caneta, padrão da linha ou vazio)].
+    #[new]
+    fn nova(linhas: Vec<(Vec<P>, bool, String, Vec<f64>)>) -> PyResult<Self> {
+        if linhas.iter().any(|l| l.0.len() < 2 || !padrao_bom(&l.3)) {
+            return Err(PyValueError::new_err("polilinha sem pontos ou padrão de linha sem traço e vão"));
+        }
+        Ok(BlocoDePolilinhas {
+            linhas: linhas
+                .into_iter()
+                .map(|(pontos, fechada, caneta, padrao)| Polilinha { pontos, fechada, caneta, padrao })
+                .collect(),
+        })
+    }
+
+    /// Os operadores do bloco inserido com a matriz `m` (`no_papel`), vezes `k`; None: a referência decide.
+    fn no_papel(&self, m: Matriz, k: f64) -> Option<String> {
+        let mut s = String::new();
+        for l in &self.linhas {
+            let mut v: Vec<P> = l.pontos.iter().map(|p| no_papel(*p, &m)).collect();
+            if !cabe(&v, k) {
+                return None;
+            }
+            if !s.is_empty() {
+                s.push('\n');
+            }
+            s.push_str(&l.caneta);
+            polilinha(&mut s, &mut v, l.fechada, &l.padrao, k);
+        }
+        Some(s)
+    }
+}
+
+/// Os operadores da reta `a` → `b` no papel, como o `draw_line` do ezdxf no `_FundoReportLab`; None: a referência decide.
+#[pyfunction]
+pub fn reta_pdf(caneta: &str, a: P, b: P, padrao: Vec<f64>, m: Matriz, k: f64) -> Option<String> {
+    let v = [no_papel(a, &m), no_papel(b, &m)];
+    if !cabe(&v, k) || !padrao_bom(&padrao) {
+        return None;
+    }
+    let mut s = String::from(caneta);
+    if padrao.is_empty() {
+        traco(&mut s, v[0], v[1], k);
+    } else {
+        tracejar(&mut s, &v, &padrao, k);
+    }
+    Some(s)
+}
+
+/// Os operadores da polilinha reta no papel (`BlocoDePolilinhas` de uma só); None: a referência decide.
+#[pyfunction]
+pub fn polilinha_pdf(caneta: &str, pontos: Vec<P>, fechada: bool, padrao: Vec<f64>, m: Matriz, k: f64) -> Option<String> {
+    let mut v: Vec<P> = pontos.iter().map(|p| no_papel(*p, &m)).collect();
+    if v.len() < 2 || !cabe(&v, k) || !padrao_bom(&padrao) {
+        return None;
+    }
+    let mut s = String::from(caneta);
+    polilinha(&mut s, &mut v, fechada, &padrao, k);
+    Some(s)
+}

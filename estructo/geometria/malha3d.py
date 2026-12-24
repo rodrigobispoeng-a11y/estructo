@@ -24,6 +24,7 @@ from estructo.geometria.triangulacao import (  # noqa: F401 (triangular: reexpor
     triangular_aneis,
     triangular_tela,
 )
+from estructo.geometria.basicas import anel_aberto as _aberto
 
 ANGULO_QUINA = 20.0           # graus: mudança de direção a partir da qual o vértice é dobra (aresta vertical)
 COS_ANGULO_QUINA = math.cos(math.radians(ANGULO_QUINA))
@@ -35,13 +36,6 @@ class Malha:
     triangulos: np.ndarray    # (T, 3) int64, anti-horários vistos de fora
     arestas: np.ndarray       # (A, 2) int64
     elemento: np.ndarray      # (T,) int64: índice do prisma de cada triângulo na lista recebida
-
-
-def _aberto(anel) -> list[tuple[float, float]]:
-    pts = [tuple(map(float, p)) for p in anel]
-    if len(pts) > 1 and pts[0] == pts[-1]:
-        pts.pop()
-    return pts
 
 
 def _aneis(prisma) -> list[list[tuple[float, float]]]:

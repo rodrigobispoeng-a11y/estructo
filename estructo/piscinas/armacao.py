@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from estructo.concreto import ancoragem as anc
 from estructo.piscinas import analise as an
 from estructo.piscinas import dimensionamento as dp
+from estructo.geometria.basicas import caixa as _caixa
 
 TOL = 1e-6
 ACO = {500.0: "CA-50", 600.0: "CA-60", 250.0: "CA-25"}
@@ -148,11 +149,6 @@ def _colineares(p, q) -> bool:
     ux, uy = p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]
     vx, vy = q.p1[0] - q.p0[0], q.p1[1] - q.p0[1]
     return abs(ux * vy - uy * vx) <= 1e-9 * math.hypot(ux, uy) * math.hypot(vx, vy)
-
-
-def _caixa(contorno) -> tuple[float, float, float, float]:
-    xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def caixa_de_armacao(ent: an.EntradaPiscina, lj: an.LajeCalc) -> tuple[float, float, float, float]:

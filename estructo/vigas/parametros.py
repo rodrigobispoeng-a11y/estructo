@@ -11,7 +11,6 @@ from dataclasses import dataclass
 # ---------------------------------------------------------------- seções
 
 RETANGULAR, SECAO_T = "retangular", "T"
-NOME_SECAO = {RETANGULAR: "Retangular", SECAO_T: "Seção T (mesa superior)"}
 
 # ---------------------------------------------------------------- aços
 

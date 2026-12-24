@@ -93,21 +93,6 @@ HIPOTESES = [
 
 
 # ============================================================================= fórmulas
-def diametro_espiral(D, cobrimento, phi_espiral_mm):
-    """Diâmetro do eixo do fio da espiral (m): D − 2c − Øt (face externa do fio a c da face da
-    estaca; mesma geometria de `viga_coroamento.raio_barras_estaca`, que usa r_s = D/2 − c − Øt − Ø/2)."""
-    return D - 2. * cobrimento - phi_espiral_mm / 1000.
-
-
-def comprimento_volta(d_espiral, passo):
-    """Comprimento de uma volta da hélice (m): √((π·d)² + p²) — a hipotenusa da volta desenvolvida
-    (π·d na horizontal, o passo p na vertical)."""
-    return math.hypot(math.pi * d_espiral, passo)
-
-
-def comprimento_espiral(comprimento_armado, d_espiral, passo):
-    """Comprimento da hélice da espiral (m): n_voltas·√((π·d)² + p²), n_voltas = L_armado/p."""
-    return comprimento_armado / passo * comprimento_volta(d_espiral, passo)
 
 
 def area_segmento(R, h):

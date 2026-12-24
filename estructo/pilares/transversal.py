@@ -183,20 +183,12 @@ def barras_sem_protecao(barras, *, phi_t_mm: float, tol: float = 1e-6) -> list[i
     return sorted(precisa)
 
 
-def dimensoes_retangulo(secao) -> tuple[float, float]:
-    ext = secao.extremos()
-    return float(ext[:, 0].max() - ext[:, 0].min()), float(ext[:, 1].max() - ext[:, 1].min())
-
-
 def altura_util(h: float, cobrimento: float, phi_t_mm: float, phi_l_mm: float) -> float:
     """d = h − (c + φt + φℓ/2), com a barra de canto (aproximação usual para o pilar)."""
     return h - (cobrimento + (phi_t_mm + phi_l_mm / 2.0) / 1000.0)
 
 
-
 # ------------------------------------------------------------------ U.10c2: torção (17.5) e estribo do lance
-
-THETA_MODELO_I = 45.0          # graus: com o modelo I da cortante, a torção também usa θ = 45° (17.7.2.1)
 
 
 @dataclass(frozen=True)

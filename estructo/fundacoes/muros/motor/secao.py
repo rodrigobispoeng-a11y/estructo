@@ -138,24 +138,11 @@ def secao(section, typology, soil):
                 solo=poligonos_solo(section, typology, soil))
 
 
-def secao_trecho(segment):
-    """Atalho para um trecho validado por `project.validate`."""
-    return secao(segment['section'], segment['typology'], segment['soil'])
-
-
 # ----------------------------------------------------------------------------- espelhamento
 def espelhar(pontos, x_eixo=0.0):
     """Reflete os pontos em torno da reta x = x_eixo (x' = 2·x_eixo - x) e inverte a ordem para
     manter o sentido anti-horário."""
     return [(2 * x_eixo - x, y) for x, y in reversed(pontos)]
-
-
-def espelhar_secao(geo, x_eixo):
-    """Cópia espelhada do resultado de `secao` (útil para desenhar o aterro à esquerda)."""
-    concreto = {k: poligono(espelhar(p['pontos'], x_eixo)) for k, p in geo['concreto'].items()}
-    return dict(tipologia=geo['tipologia'], concreto=concreto,
-                concreto_total=composto(concreto.values()),
-                solo={k: poligono(espelhar(p['pontos'], x_eixo)) for k, p in geo['solo'].items()})
 
 
 # ----------------------------------------------------------------------------- altura do muro (UX, D-63)

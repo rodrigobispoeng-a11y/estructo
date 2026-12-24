@@ -64,10 +64,6 @@ def malha(tubulao, topo: float) -> tuple[list, list, list]:
     return vert, tris, ares
 
 
-def tubulao_do_pilar(pavimento, pilar_id: str):
-    return next((t for t in getattr(pavimento, "tubuloes", ()) if isinstance(t.pilares, list) and pilar_id in t.pilares), None)
-
-
 def _com_os_pilares(tubulao, base: str, nome: str, pilares, geometria_ok: bool, edificio, pavimento) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     p, caminho = [], f"{base}.pilares"

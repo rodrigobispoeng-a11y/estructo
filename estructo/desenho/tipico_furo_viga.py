@@ -47,7 +47,6 @@ DESCRICAO = ("Desenhado no Estructo (DT.5, D-1319): reforço de furo horizontal 
 B, H, C = 20.0, 60.0, 3.0           # viga e cobrimento
 D = 12.0                            # diâmetro do furo
 X_FURO = 2 * H + D / 2              # centro do furo: a borda a 2h da face do apoio (x = 0)
-Y_FURO = H / 2
 LB = 32.0                           # barra de reforço além de cada borda do furo (40 φ8, 9.4.2.4)
 AFAST_BARRA = 2.5                   # barra de reforço até o furo (V5)
 AFAST_ESTRIBO = 2.0                 # estribo de suspensão até o furo (V5: 2 cm)
@@ -460,9 +459,6 @@ def _cortes(m: Medidas) -> tuple:
     """(início, fim, letra em cima) dos dois símbolos do corte A-A."""
     cima = (15.5, 18.5) if m.cadeia_sup else (2.0, 5.0)      # acima da cadeia de cima e da cota ao apoio
     return ((m.h + cima[0] * MM, m.h + cima[1] * MM, True), (-7.5 * MM, -10.5 * MM, False))
-
-
-_CORTES = _cortes(Medidas())
 
 
 def _barras_cortadas(v: Variante = CIRCULAR, m: Medidas | None = None) -> list:

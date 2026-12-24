@@ -360,7 +360,8 @@ def _deslocamento_apoios(seg, ap):
     """Check do deslocamento da fase com apoios (P5.5; D-147/D-153): só a viga com apoios (o
     método (a) não se aplica), combinação frequente, δ = máx|y| da estaca; status de
     `deslocamento.status_deslocamento`. Formato de `deslocamento.deslocamento_trecho`."""
-    d, sv = ap['deslocamento'], ap['servico']
+    d = ap['deslocamento']
+    sv = d['servico']
     cc = seg['criteria']['cortina']
     limite, st = d['limite'], d['status']
     lim_txt = f"H/{1 / cc['desloc_limite']:.0f}"

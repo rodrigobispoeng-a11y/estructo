@@ -37,6 +37,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.geometria import poligonos as pg
 from estructo.puncao.calcpunc import calculo as calc
 from estructo.puncao.calcpunc import detalhamento as dt
@@ -526,7 +527,9 @@ def _barras_de_viga_no_pilar(snap, nos: set[str], vigas: frozenset[str]) -> list
                       and any(x.motivo == "trecho_rigido_viga" for x in b.origem)
                       for n, o in ((b.no_i, b.no_j), (b.no_j, b.no_i)) if n in nos}
     for b in snap.barras:
-        if b.tipo != "grelha_viga" or not any(o.elemento_id in vigas for o in b.origem):
+        # PRE.6b: a peça pré-moldada chega ao pilar pela barra rígida, que tem o esforço dela
+        assentada = b.tipo == "elo_rigido" and any(o.motivo == MOTIVO_APOIO_DA_PECA for o in b.origem)
+        if not (b.tipo == "grelha_viga" or assentada) or not any(o.elemento_id in vigas for o in b.origem):
             continue
         saida += [(b.id, k) for k, no in ((0, b.no_i), (6, b.no_j)) if no in nos]
     return saida

@@ -105,10 +105,6 @@ class ResumoLaje:
         return self._pior(lambda a: a.face == "superior")
 
     @property
-    def cortante_max(self) -> float | None:
-        return max((a.cortante for a in self.armaduras if a.cortante is not None), default=None)
-
-    @property
     def ok(self) -> bool:
         return self.erro is None and all(a.ok for a in self.armaduras)
 
@@ -405,10 +401,6 @@ class ResumoCortina:
     @property
     def ficha_max(self) -> float | None:
         return max((t.ficha for t in self.trechos if t.ficha is not None), default=None)
-
-    @property
-    def comprimento_estaca_max(self) -> float | None:
-        return max((t.comprimento_estaca for t in self.trechos if t.comprimento_estaca is not None), default=None)
 
 
 def _texto_armadura_estaca(a: dict) -> str:

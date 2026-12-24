@@ -12,4 +12,4 @@
 - **Testes:** `tests/test_reservatorio_rs1.py`, `rs2`, `rs3_calculadora` e `rs5_grelha`.
 - **Roteiros:** `tools/tqs_ponte/reservatorios_no_tqs.py` e `tools/bench/reservatorio_tqs.py`.
 - **Pedido do Eng. Rodrigo (24/12):** plantas de armadura do fundo e da tampa em 1:25 (antes 1:50).
-- **Pendências:** ok visual do Eng. Rodrigo.
+- **Pendências:** nenhuma; ok visual do Eng. Rodrigo em 24/12/2026.

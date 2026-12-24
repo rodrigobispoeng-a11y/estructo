@@ -546,9 +546,9 @@ def _secao_do_lance(d, ln) -> None:
 # ------------------------------------------------------------------------------------------------------------ patamar
 def _planta_do_patamar(d, face, ox, oy) -> None:
     """A planta do patamar com as barras de uma face, deslocada de (ox, oy) em relação à planta geral."""
-    arm, f, t = d.arm, d.f, d.t
+    arm = d.arm
     e, em_u = arm.escada, arm.escada.tipo == "Em U"
-    b, L1, c = e.largura, e.degraus * e.piso, arm.resultado.parametros.cobrimento
+    b, L1 = e.largura, e.degraus * e.piso
     px, py = (e.patamar, 2 * b + e.vao_central) if em_u else (b, b)
     x0, y0 = L1 + ox, -b / 2 + oy
     x1, y1 = x0 + px, y0 + py
@@ -565,7 +565,6 @@ def _planta_do_patamar(d, face, ox, oy) -> None:
         d.forma("Linha", [(x0, y1 + e.piso), (x1, y1 + e.piso)])
     barras = [x for x in arm.da_vista("Patamar") if x.face == face]
     d1, d2 = [x for x in barras if x.direcao == 1], [x for x in barras if x.direcao == 2]
-    y_meio, x_meio = [], []
     for x in d1:
         ln = ea.lances(e)[1 if x.familia.endswith("Lance 2") else 0]
         ss = [p[0] for p in x.pontos]
@@ -808,7 +807,7 @@ def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "") -> dd.Docum
             x = cx[2] + vao
             baixo = min(baixo, cx[1])
     elif not com_viga:
-        b, L1 = e.largura, e.degraus * e.piso
+        L1 = e.degraus * e.piso
         x = planta[2] + vao
         for face, titulo in (("inferior", "PATAMAR, ARMADURA INFERIOR"), ("superior", "PATAMAR, ARMADURA SUPERIOR")):
             n0 = len(f.objetos)

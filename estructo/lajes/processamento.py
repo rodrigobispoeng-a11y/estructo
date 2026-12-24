@@ -338,8 +338,12 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                 if volvente else None)
     for lp in res.lajes.values():
         if lp.partes and lp.erro is None:            # D-2914: o momento negativo onde os lados e a continuidade não chegam
-            novos = mr.negativos_internos(lp, es.negativos_nos_pontos(proc, lp.laje_id, torcao, bases), par, malha, dobra_viga, [
-                q for q in res.lajes.values() if q is not lp and q.armacao is not None])
+            try:
+                novos = mr.negativos_internos(lp, es.negativos_nos_pontos(proc, lp.laje_id, torcao, bases), par, malha, dobra_viga, [
+                    q for q in res.lajes.values() if q is not lp and q.armacao is not None])
+            except ValueError as erro:               # o momento não cabe na laje com armadura simples: não sai incompleta
+                lp.erro, lp.armacao, lp.partes = f"{lp.nome}: negativo interno: {erro}", None, []
+                continue
             lp.armacao.avisos += novos
             lp.avisos += novos
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
@@ -407,7 +411,11 @@ def _macica_recortada(lp, lida, edificio, pav, ocorrencia, recortadas, juntas, p
     internos = [p.nome for p in ls.pilares_internos(edificio, pav, caixa) if pg.ponto_no_poligono(p.centro, c.pts) == pg.DENTRO]
     if internos:
         raise pn.ErroPainel(f"{lp.nome}: pilar sem viga dentro da laje de contorno recortado ({', '.join(internos)}) fica para depois (D-2914)")
-    mr.armar(lp, lida, c, par, ler, media, **como)
+    try:
+        mr.armar(lp, lida, c, par, ler, media, **como)
+    except (pn.ErroPainel, ValueError):
+        lp.armacao, lp.partes = None, []             # recusada no meio (momento que não cabe): nada pela metade
+        raise
     if lp.faixas_editadas:
         lp.avisos.append("faixas de esforços editadas não valem na laje de contorno recortado (D-2914)")
 

@@ -802,7 +802,7 @@ def fechar_continuidade(lp) -> None:
 # ------------------------------------------------------------------------------------------------ negativos internos
 
 def _barras_de_cima(lajes) -> dict:
-    """{direção: [(t, a, b, espaçamento)]} das barras de cima das `lajes`."""
+    """{direção: [(t, a, b, espaçamento, As cm²/m, faixa)]} das barras de cima das `lajes`."""
     saida: dict = {"x": [], "y": []}
     for lp in lajes:
         for pos in lp.armacao.posicoes:
@@ -813,9 +813,15 @@ def _barras_de_cima(lajes) -> dict:
                 ku, kt = (0, 1) if d == "x" else (1, 0)
                 a, b = sorted((f.eixo[0][ku], f.eixo[-1][ku]))
                 t0, t1, n = f.inicio[kt], f.fim[kt], f.quantidade
-                saida[d] += [(*q, pos.espacamento) for q in f.barras] or [
-                    ((t0 + t1) / 2 if n == 1 else t0 + i * (t1 - t0) / (n - 1), a, b, pos.espacamento) for i in range(n)]
+                s = pos.espacamento or 0.20
+                dela = (s, dm.area_barra(pos.bitola) / s, id(f))
+                saida[d] += [(*q, *dela) for q in f.barras] or [
+                    ((t0 + t1) / 2 if n == 1 else t0 + i * (t1 - t0) / (n - 1), a, b, *dela) for i in range(n)]
     return saida
+
+
+def _cm2(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
 
 
 def _no_apoio(c: Contorno, p) -> bool:
@@ -835,22 +841,29 @@ def momento_sem_armadura(h: float, fck: float) -> float:
     return h * h / 6 * 0.85 * anc.fctd(fck, 1.2 * anc.GAMA_C) * 1000.0
 
 
-def _zonas_descobertas(c: Contorno, d: str, linhas: dict, barras: list, limite: float, malha: float, alcance: float) -> list:
-    """[[(t, u0, u1, m, largura)]]: em cada linha da grelha na direção `d`, os trechos com negativo acima do `limite` que têm algum
-    ponto sem barra em cima; os de linhas seguidas a menos de `alcance` um do outro (as barras se encontrariam) ficam na mesma zona."""
+def _existente(barras: list, u: float) -> float:
+    """cm²/m das barras (já só as da linha) que passam no ponto `u`, cada faixa uma vez."""
+    return sum({f: as_ for a, b, as_, f in barras if a - 1e-3 <= u <= b + 1e-3}.values())
+
+
+def _zonas_descobertas(c: Contorno, d: str, linhas: dict, barras: list, limite: float, malha: float, alcance: float, necessaria) -> list:
+    """[[(t, u0, u1, m, largura, falta, sem barra?)]]: em cada linha da grelha na direção `d`, os trechos com negativo acima do `limite`
+    em que o As das barras de cima não chega ao de `necessaria(m)`, com a maior falta (cm²/m); os de linhas seguidas a menos de `alcance` um do outro (as barras se encontrariam) ficam na mesma zona."""
     trechos = []
     for (d_, t), pontos in sorted(linhas.items()):
         if d_ != d:
             continue
-        perto = [(a, b) for tb, a, b, s in barras if abs(tb - t) <= s / 2 + 0.01]
+        perto = [(a, b, as_, f) for tb, a, b, s, as_, f in barras if abs(tb - t) <= s / 2 + 0.01]
         atual: list = []
         for u, m, w in [*pontos, (math.inf, 0.0, 0.0)]:
             if m > limite and (not atual or u - atual[-1][0] <= malha + 1e-3):
                 atual.append((u, m, w))
                 continue
-            soltos = [q for q in atual if not any(a - 1e-3 <= q[0] <= b + 1e-3 for a, b in perto) and not _no_apoio(c, _pt(d, q[0], t))]
+            soltos = [(*q, necessaria(q[1]) - e, e) for q in atual if not _no_apoio(c, _pt(d, q[0], t))
+                      for e in [_existente(perto, q[0])] if necessaria(q[1]) > 1.02 * e]
             if soltos:
-                trechos.append((t, soltos[0][0], soltos[-1][0], max(q[1] for q in soltos), soltos[0][2]))
+                trechos.append((t, soltos[0][0], soltos[-1][0], max(q[1] for q in soltos), soltos[0][2], max(q[3] for q in soltos),
+                                any(q[4] <= 0 for q in soltos)))
             atual = [(u, m, w)] if m > limite else []
     zonas: list = []
     for q in trechos:
@@ -871,15 +884,23 @@ def negativos_internos(lp, linhas: dict, par, malha: float, dobra_viga_cm: int, 
     aco = "CA-60" if par.fyk >= 600 else "CA-50"
     for d in ("x", "y"):
         alcance = 2 * (1.5 * h + anc.lb(par.fck, min(par.bitolas), aco) / 1000.0)
-        for zona in _zonas_descobertas(c, d, linhas, _barras_de_cima([lp, *outras])[d], limite, malha, alcance):
+        d0 = par.altura_util(h, min(par.bitolas), d) if par.camadas_tqs else h - par.cobrimento - min(par.bitolas) / 2000
+
+        def necessaria(m, d0=d0):
+            return dm.as_flexao(m, h, d0, par.fck_flexao, par.fyk_flexao)
+        for zona in _zonas_descobertas(c, d, linhas, _barras_de_cima([lp, *outras])[d], limite, malha, alcance, necessaria):
             u0, u1 = min(q[1] for q in zona), max(q[2] for q in zona)          # um comprimento só na zona
             md, phi = max(q[3] for q in zona), min(par.bitolas)
             t0, t1 = zona[0][0] - zona[0][4] / 2, zona[-1][0] + zona[-1][4] / 2
             o = "y" if d == "x" else "x"
+            falta, sem_barra = max(q[5] for q in zona), any(q[6] for q in zona)
             for _ in range(2):
                 dn = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000
                 cam = dm._camada(dm.NEGATIVA_INTERNA, d, dm.SUPERIOR, md, h, dn, rho_min_tabela(par.fck) * h * 1e4, "Tabela 19.1: ρs ≥ ρmín",
                                  min(2 * h, 0.20), h * 1000 / 8, par)
+                if not sem_barra:                      # já há barras em toda a zona: as novas completam o As que falta
+                    cam.as_calc, cam.as_min, cam.regra_min = falta * d0 / dn, 0.0, f"completa as barras que já passam ({_cm2(cam.as_calc - falta)} cm²/m)"
+                    cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_calc, cam.s_max, h * 1000 / 8, par, cam.face)
                 if cam.bitola == phi:
                     break
                 phi = cam.bitola

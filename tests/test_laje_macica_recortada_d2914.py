@@ -347,19 +347,26 @@ def test_nome_da_laje_afastado_dos_textos_nao_sai_do_contorno():
     assert livre[1:] == pytest.approx((0.5, 0.0))
 
 
-@pytest.mark.parametrize("pts, com_viga", [
-    (EM_L, None), (EM_L, [0, 1, 3, 4, 5]), (EM_L, [0, 1, 2, 4, 5]),
-    ([(0.0, 0.0), (5.0, 0.0), (3.0, 4.0), (0.0, 4.0)], [0, 2, 3])], ids=["L", "L sem V3", "L sem V4", "lado livre inclinado"])
-def test_todo_momento_negativo_da_grelha_tem_barra_em_cima(pts, com_viga):
+ABA_CURTA = [(0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (3.0, 4.0), (3.0, 5.2), (0.0, 5.2)]      # o negativo do topo alcança o canto
+EM_Z = [(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (7.0, 2.0), (7.0, 6.0), (3.0, 6.0), (3.0, 4.0), (0.0, 4.0)]
+
+
+@pytest.mark.parametrize("pts, com_viga, h", [
+    (EM_L, None, 0.12), (EM_L, [0, 1, 3, 4, 5], 0.12), (EM_L, [0, 1, 2, 4, 5], 0.12), (ABA_CURTA, None, 0.15), (EM_Z, None, 0.15),
+    ([(0.0, 0.0), (5.0, 0.0), (3.0, 4.0), (0.0, 4.0)], [0, 2, 3], 0.12)],
+    ids=["L", "L sem V3", "L sem V4", "L de aba curta", "Z", "lado livre inclinado"])
+def test_todo_momento_negativo_da_grelha_tem_aco_em_cima(pts, com_viga, h):
     """No canto reentrante e junto da borda livre inclinada o negativo passa dos lados. Aqui a envoltória é lida ponto a ponto, sem o
-    código das zonas, e todo ponto de momento acima do que o concreto de 12 cm resiste sozinho tem de estar sobre uma barra de cima.
+    código das zonas, e todo ponto de momento acima do que o concreto de 12 cm resiste sozinho tem de estar sobre barras de cima com o As dele: flexão simples no bloco retangular de 17.2.2, As = b·0,8x·0,85·fcd/fyd, com
+    d = h − 2,5 cm − 0,63/2 e Md = 0,85·fcd·0,8x·(d − 0,4x).
     À mão, com fck 30 (NBR 6118 24.5): fctk,inf = 0,7 × 0,3 × 30^(2/3) = 2,0275 MPa; σ = 0,85 × 2,0275/1,68 = 1,0258 MPa;
-    W = 0,12²/6 = 0,0024 m³ → 2,462 kN·m/m."""
+    W = 0,12²/6 = 0,0024 m³ → 2,462 kN·m/m (com 15 cm, (15/12)² vezes)."""
     from estructo.lajes import esforcos as es
     from estructo.vigas import processamento as vpr
-    proj, ed, cob = _caso(pts, com_viga)
+    proj, ed, cob = _caso(pts, com_viga, h=h)
     proc = vpr.resolver_grelha(proj, ed, cob.id)
     lp = next(iter(lpr.processar_pavimento(proj, ed, cob.id, proc=proc).lajes.values()))
+    assert lp.erro is None
     par = lp.dimensionamento.parametros
     assert par.fck == 30 and mr.momento_sem_armadura(0.12, 30.0) == pytest.approx(2.462, abs=0.001)
     barras = []
@@ -368,9 +375,13 @@ def test_todo_momento_negativo_da_grelha_tem_barra_em_cima(pts, com_viga):
             k, n = (0 if f.direcao == "x" else 1), f.quantidade
             iguais = [(f.inicio[1 - k] + (f.fim[1 - k] - f.inicio[1 - k]) * i / max(n - 1, 1), *sorted((f.eixo[0][k], f.eixo[1][k])))
                       for i in range(n)]
-            barras += [(f.direcao, *q, p) for q in f.barras or iguais]
+            barras += [(f.direcao, *q, p, id(f)) for q in f.barras or iguais]
     elu = [c for c in proc.combinacoes if c.finalidade == es.cb.ELU]
-    maior = 0.0
+    maior, sigma, d_util, limite = 0.0, 0.85 * 30000.0 / 1.4, h - 0.025 - 0.0063 / 2, 2.462 * (h / 0.12) ** 2
+
+    def as_a_mao(m):
+        y = d_util - math.sqrt(d_util ** 2 - 2 * m / sigma)                 # 0,8x
+        return y * sigma / (500000.0 / 1.15) * 1e4
     for b in proc.snapshot.barras:
         d = es._direcao(b) if b.tipo == "grelha_laje" else None
         if d is None or not b.largura_tributaria:
@@ -382,11 +393,19 @@ def test_todo_momento_negativo_da_grelha_tem_barra_em_cima(pts, com_viga):
             borda = min(math.dist(q[:2], [v + max(0.0, min(1.0, ((q[0] - s.a[0]) * (s.b[0] - s.a[0]) + (q[1] - s.a[1]) * (s.b[1] - s.a[1]))
                                                            / s.comprimento ** 2)) * (w - v) for v, w in zip(s.a, s.b)])
                         for s in lp.partes[0].contorno.lados)
-            if m <= 2.462 or borda < 0.101:                     # dentro da viga de 20 cm: vale o momento da face
+            if m <= limite or borda < 0.101:                     # dentro da viga de 20 cm: vale o momento da face
                 continue
             maior = max(maior, m)
             u, t = (q[0], q[1]) if d == "x" else (q[1], q[0])
-            assert any(d == d_ and abs(t - t_) <= p.espacamento + 0.01 and a - 0.01 <= u <= e + 0.01 for d_, t_, a, e, p in barras), (d, q[:2], m)
+            ha = {i: math.pi * p.bitola ** 2 / 400 / p.espacamento for d_, t_, a, e, p, i in barras
+                  if d == d_ and abs(t - t_) <= p.espacamento / 2 + 0.012 and a - 0.01 <= u <= e + 0.01}
+            assert sum(ha.values()) >= 0.98 * as_a_mao(m), (d, q[:2], m, ha)
     assert maior > 5.0
     internas = [c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_INTERNA]
     assert internas and all(c.ok and c.as_efetiva >= c.as_calc for c in internas)
+
+
+def test_momento_que_nao_cabe_recusa_a_laje_inteira():
+    """Na mesma laje com 12 cm o momento do canto não cabe com armadura simples: sai a recusa, sem armadura pela metade."""
+    lp = _processar(*_caso(ABA_CURTA, h=0.12))
+    assert "não cabe" in lp.erro and lp.armacao is None and not lp.partes

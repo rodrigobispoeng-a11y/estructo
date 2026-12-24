@@ -17,6 +17,7 @@ import math
 from .geometry import validate_polygon, outline, columns_overlap
 from .rules import BITOLAS
 
+FINALIDADES = ('geral', 'favoravel', 'deslizamento')
 NATURES = ('Característica', 'De cálculo')
 SHAPES = ('Retangular', 'Circular', 'Poligonal')
 SCHEMA_VERSION = 4
@@ -263,8 +264,7 @@ def validate(project):
         if case.get('nature') not in NATURES:
             raise ValueError('Natureza da combinação inválida.')
         number(case, 'self_weight_factor', 0)
-        if 'finalidade' in case:   # opcional; ausente = 'geral' (combinacoes.FINALIDADES)
-            from .combinacoes import FINALIDADES
+        if 'finalidade' in case:   # opcional; ausente = 'geral' (FINALIDADES)
             if case['finalidade'] not in FINALIDADES:
                 raise ValueError(f"Finalidade da combinação inválida (use {', '.join(FINALIDADES)}).")
         if 'wind_principal' in case and type(case['wind_principal']) is not bool:   # 0.7.24; ausente = False

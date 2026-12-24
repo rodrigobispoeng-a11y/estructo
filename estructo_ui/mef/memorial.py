@@ -5,8 +5,12 @@ from __future__ import annotations
 import html
 
 from estructo import unidades as un
+from estructo.mef import malha_solidos as ms
 from estructo.mef import modelo as mo
-from estructo_ui.mef.paineis import numero
+from estructo_ui.mef.paineis import elementos, numero
+
+FORMULACAO_SOLIDOS = ("<p>Sólidos em hexaedros de oito nós com modos incompatíveis (Wilson e Taylor), a formulação do elemento sólido do "
+                      "SAP2000.</p>")
 
 
 def tabela(cab, linhas) -> str:
@@ -19,13 +23,22 @@ def _g(v: float, grandeza: str, casas: int = 2) -> str:
     return un.formatar_grandeza(v, grandeza, casas, com_unidade=True)
 
 
+def _onde_age(m: mo.Modelo, h: mo.Hidrostatica) -> str:
+    if h.a:
+        return f"linha dos pontos {h.a} a {h.b}"
+    return f"S{h.solido}, {ms.nome_da_face(m, h.solido, h.face).lower()}" if h.solido else f"área A{h.area}"
+
+
 def _entrada(m: mo.Modelo, figura: str, elementos: str = "") -> str:
     p = [f"<h1>{html.escape(m.nome)}</h1><p>Análise pelo método dos elementos finitos, fora do modelo do edifício. "
          f"Tipo: {html.escape(mo.TIPOS[m.tipo])}{', estado plano de deformação' if m.deformacao_plana else ''}.</p>",
          elementos or "<p>Barras de pórtico com " + ("" if m.cortante_barras else "a deformação por cortante desprezada" if m.barras else "")
          + ("deformação por cortante (Timoshenko)" if m.cortante_barras else "")
          + "; cascas planas de quatro nós, com membrana de rotação no plano (Wilson, 2002, cap. 9) e placa de "
-         "Kirchhoff-Mindlin discreto (Batoz e Ben Tahar, 1982; Katili, 1993), as formulações do SAP2000.</p>",
+         "Kirchhoff-Mindlin discreto (Batoz e Ben Tahar, 1982; Katili, 1993), as formulações do SAP2000.</p>"
+         + (FORMULACAO_SOLIDOS if m.solidos else "")
+         + ("<p>Combinações em segunda ordem geométrica (P-Δ): equilíbrio na posição deslocada, com a força normal de cada uma. A "
+            "rigidez é a dos materiais como informados, sem redução pela fissuração.</p>" if m.p_delta and not elementos else ""),
          "<h2>1 Modelo</h2>", figura, "<h3>Materiais</h3>",
          tabela(("Material", "E (MPa)", "ν", "γ", "fck (MPa)"),
                 [(x.nome, numero(x.e, 0), numero(x.nu, 2), _g(x.gama, "peso_especifico"), numero(x.fck, 0) if x.fck else "")
@@ -42,10 +55,17 @@ def _entrada(m: mo.Modelo, figura: str, elementos: str = "") -> str:
             ("Espessura", "Material", "t", "Placa"), [(e.nome, e.material, _g(e.t, "dimensao_secao", 1),
                                                       "espessa" if e.espessa else "fina") for e in m.espessuras
                                                      if e.nome in usadas])]
+    if m.solidos:
+        p += ["<h3>Sólidos</h3>", tabela(("Sólido", "Material", "Altura", "Vazios"), [
+            (f"S{s.id}", s.material, f"{numero(abs(s.altura), 3)} m", str(len(s.furos))) for s in m.solidos])]
     p += ["<h2>2 Ações e combinações</h2>", tabela(
         ("Caso", "Tipo", "Peso próprio", "ψ0", "ψ1", "ψ2"),
         [(c.nome, c.tipo, numero(c.peso_proprio, 2), *((numero(v, 2) for v in c.psi) if c.tipo == mo.VARIAVEL else ("",) * 3))
          for c in m.casos])]
+    if m.hidrostaticas:
+        p += ["<h3>Pressão hidrostática e empuxo</h3>", tabela(("Caso", "Onde", "Nível (Z)", "Peso específico", "Largura"), [
+            (h.caso, _onde_age(m, h), f"{numero(h.nivel, 2)} m", _g(h.gama, "peso_especifico"),
+             f"{numero(h.largura, 2)} m" if h.a else "") for h in m.hidrostaticas])]
     if m.combinacoes:
         p.append(tabela(("Combinação", "Tipo", *(c.nome for c in m.casos)),
                         [(c.nome, c.tipo, *(numero(c.fatores.get(k.nome, 0.0), 2) for k in m.casos)) for c in m.combinacoes]))
@@ -88,6 +108,33 @@ def gravar_ultima(janela, caminho: str) -> str:
     return gravar_pdf(pags, imagens, caminho, "Análise por elementos finitos", m.nome)
 
 
+def gravar_modos(janela, caminho: str) -> str:
+    """Memorial dos modos de vibração: o modelo, a massa, as frequências e a forma do modo à vista."""
+    from estructo.mef import modal as md
+    from estructo_ui.exportar_calculadora import gravar_pdf
+    from estructo_ui.mef import vibracao as vb
+    r, pg = janela.modal, janela.pg_vibracao
+    m, modo = r.modelo, pg.modo()
+    vista = janela.vista_livre if m.tipo == mo.ESPACIAL else janela.vista_plano
+    pg.animar.setChecked(False)
+    vista.mostrar_modelo(m, None, {"vinculos"}, janela.texto_valor)
+    imagens = {"figura:modelo": vista.imagem()}
+    janela.redesenhar_modo()
+    imagens["figura:modo"] = vista.imagem()
+    figura = "<p align='center'><img src='{}' width='600'></p>"
+    k = r.casos.index(modo)
+    p = ["<h2>3 Modos de vibração</h2>", "<p>K·φ = ω²·M·φ, com a rigidez da análise e a massa das cargas verticais dos casos abaixo, "
+         "concentrada nos nós. A participação é a parte da massa que cada modo mobiliza em cada direção.</p>",
+         tabela(("Caso", "Fator na massa"), [(c, numero(f, 2)) for c, f in md.fatores_de_massa(m).items()])]
+    (titulo, cab, linhas), _forma = vb.tabelas(r, modo)
+    p += [f"<h3>{titulo}</h3>", tabela(cab, linhas), figura.format("figura:modo"),
+          f"<p align='center'>{modo}: {numero(r.frequencias[k], 2)} Hz, T = {numero(1 / r.frequencias[k], 3)} s</p>"]
+    p += [f"<p><b>Aviso:</b> {html.escape(a)}</p>" for a in r.avisos]
+    pags = [("Modelo", f"<html><body>{_entrada(m, figura.format('figura:modelo'))}</body></html>"),
+            ("Modos de vibração", f"<html><body>{''.join(p)}</body></html>")]
+    return gravar_pdf(pags, imagens, caminho, "Análise por elementos finitos", m.nome)
+
+
 def gravar(janela, caminho: str) -> str:
     from estructo_ui.exportar_calculadora import gravar_pdf
     m, r = janela.resultado.modelo, janela.resultado
@@ -107,8 +154,8 @@ def gravar(janela, caminho: str) -> str:
     if not atual:
         janela.redesenhar()
     nome = pg.nome.currentText()
-    p = [f"<h2>3 Resultados: {html.escape(nome)}</h2>", f"<p>Malha com {len(r.malha.nos)} nós, {len(r.quads)} elementos de "
-         f"área e {len(r.malha.trechos)} trechos de barra.</p>", fig_res]
+    p = [f"<h2>3 Resultados: {html.escape(nome)}</h2>", f"<p>Malha com {len(r.malha.nos)} nós, "
+         f"{elementos(r.malha)} e {len(r.malha.trechos)} trechos de barra.</p>", fig_res]
     legenda = []
     if pg.grandeza.currentData() and len(r.quads):
         legenda.append(pg.grandeza.currentText())

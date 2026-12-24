@@ -24,12 +24,16 @@ from estructo import unidades as un
 from estructo.mef import analise as an
 from estructo.mef import csfm
 from estructo.mef import malha as mm
+from estructo.mef import malha_solidos as ms
+from estructo.mef import modal as md
 from estructo.mef import modelo as mo
+from estructo.mef import solidos_lote as sl
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, SEM_RESULTADO, CabecalhoFerramenta, FaixaEstado, aplicar_estilo, botao_principal,
     campo_numero)
 from estructo_ui.mef import armado as ar
 from estructo_ui.mef import paineis as pn
+from estructo_ui.mef import vibracao as vb
 from estructo_ui.mef.vista import LIVRE, PLANO, VistaMEF
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -37,8 +41,10 @@ MAX_DESFAZER = 80
 LINHAS_TABELA = 2000
 FILTRO = "Modelo de elementos finitos (*.emef)"
 TITULOS_VTK = {"s1": "Tensão S11", "s2": "Tensão S22", "s12": "Tensão S12", "smax": "Principal máx.",
-               "smin": "Principal mín.", "vm": "von Mises", "solo": "Pressão", "u": "Deslocamento"}
-MODELAGEM, VINCULOS, CARGAS, ARMADURAS, MALHA, COMBINACOES, RESULTADOS, ULTIMA = range(8)
+               "smin": "Principal mín.", "vm": "von Mises", "solo": "Pressão", "u": "Deslocamento",
+               **{g: v[0] for g, v in an.GRANDEZAS_SOLIDO.items() if g in sl.TENSOES}}
+MODELAGEM, VINCULOS, CARGAS, ARMADURAS, MALHA, COMBINACOES, RESULTADOS, VIBRACAO, ULTIMA = range(9)
+TIPOS_SELECAO = ("ponto", "barra", "area", "solido")
 ESTILO_FAIXA = """
 QToolButton[papel="ferramenta"] { padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; }
 QToolButton[papel="ferramenta"]:hover { background: palette(midlight); }
@@ -57,6 +63,8 @@ class CalculadoraMEF(QWidget):
         self.fechada = False                                  # as vistas não voltam depois de encerradas
         self.armado: csfm.ResultadoArmado | None = None       # último cálculo da carga última
         self._passo: csfm.EstadoArmado | None = None
+        self.modal: md.ResultadoModal | None = None           # último cálculo dos modos de vibração
+        self._cortado: tuple | None = None                    # (resultado, corte, resultado só com os elementos que ficam)
         self.resultado_a_vista = False
         self._leitura: dict | None = None                     # último nó lido no resultado
         self.selecao: set[tuple[str, int]] = set()
@@ -66,8 +74,9 @@ class CalculadoraMEF(QWidget):
         self._salvo = pickle.dumps(self.modelo)
         self._atualizando = True
 
-        self.estado, self.estado_ultima = FaixaEstado(), FaixaEstado()
+        self.estado, self.estado_ultima, self.estado_modos = FaixaEstado(), FaixaEstado(), FaixaEstado()
         self.estado_ultima.hide()
+        self.estado_modos.hide()
         self.vista_plano, self.vista_livre = VistaMEF(PLANO), VistaMEF(LIVRE)
         self.vistas = (self.vista_plano, self.vista_livre)
         for v in self.vistas:
@@ -86,8 +95,9 @@ class CalculadoraMEF(QWidget):
         self.pg_malha, self.pg_combinacoes, self.pg_resultados = (pn.PaginaMalha(self), pn.PaginaCombinacoes(self),
                                                                   pn.PaginaResultados(self))
         self.pg_armaduras, self.pg_ultima = ar.PaginaArmaduras(self), ar.PaginaUltima(self)
+        self.pg_vibracao = vb.PaginaVibracao(self)
         self.paginas = (self.pg_modelagem, self.pg_vinculos, self.pg_cargas, self.pg_armaduras, self.pg_malha,
-                        self.pg_combinacoes, self.pg_resultados, self.pg_ultima)
+                        self.pg_combinacoes, self.pg_resultados, self.pg_vibracao, self.pg_ultima)
         self.pilha = QStackedWidget()
         for p in self.paginas:
             r = QScrollArea()
@@ -112,6 +122,7 @@ class CalculadoraMEF(QWidget):
         cd.setSpacing(6)
         cd.addWidget(self.estado)
         cd.addWidget(self.estado_ultima)
+        cd.addWidget(self.estado_modos)
         cd.addWidget(meio, 1)
         self.divisor = QSplitter()
         self.divisor.addWidget(self.pilha)
@@ -197,6 +208,7 @@ class CalculadoraMEF(QWidget):
         b.setCheckable(marcavel)
         b.setMinimumSize(78, 66)
         b.setAccessibleName(texto.replace("\n", " "))
+        self._botoes[texto] = b
         if f is not None:
             b.clicked.connect(lambda *_: f())
         return b
@@ -206,6 +218,7 @@ class CalculadoraMEF(QWidget):
         self.faixa.setStyleSheet(ESTILO_FAIXA)
         self.faixa.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.ferramentas: dict[str, list[QToolButton]] = {}
+        self._botoes: dict[str, QToolButton] = {}             # pelo texto
         self._grupo = QButtonGroup(self)
         self._grupo.setExclusive(False)
 
@@ -226,7 +239,8 @@ class CalculadoraMEF(QWidget):
                  fer("area", "Área\nlivre", "mef_area", "Contorno ponto a ponto; duplo clique ou botão direito fecha"),
                  fer("abertura_ret", "Abertura\nretangular", "mef_abertura_ret", "Furo por dois cantos"),
                  fer("abertura", "Abertura\nlivre", "mef_abertura", "Furo de contorno qualquer")),
-                (self._bt("Replicar", "mef_replicar", "Copia a seleção com um passo em X, Y e Z", self.replicar),
+                (self._bt("Extrudar", "mef_extrudar", "Transforma as áreas da seleção em sólidos, com a altura escolhida", self.extrudar),
+                 self._bt("Replicar", "mef_replicar", "Copia a seleção com um passo em X, Y e Z", self.replicar),
                  self._bt("Apagar", "apagar", "Apaga a seleção (Delete)", self.apagar),
                  self._bt("Materiais\ne seções", "materiais", "Materiais, seções das barras e espessuras", self.editar_propriedades)),
                 (self._bt("Desfazer", "desfazer", "Desfaz a última mudança (Ctrl+Z)", self.desfazer),
@@ -250,7 +264,12 @@ class CalculadoraMEF(QWidget):
                  fer("carga_linha", "Linear em\nlinha", "mef_carga_linear",
                      "Carga linear da lateral entre dois pontos clicados, numa borda ou linha de área"),
                  self._bt("De superfície", "mef_carga_area", "Aplica a carga da lateral às áreas da seleção",
-                          lambda: self.pg_cargas._superficie())), ver())),
+                          lambda: self.pg_cargas._superficie())),
+                (fer("agua_linha", "Água na\nlinha", "mef_agua_linha",
+                     "Pressão hidrostática da lateral entre dois pontos clicados; empurra para a direita de quem vai do primeiro ao "
+                     "segundo"),
+                 self._bt("Água nas\náreas", "mef_agua", "Aplica a pressão hidrostática da lateral às áreas ou faces da seleção",
+                          lambda: self.pg_cargas._agua())), ver())),
             ("Armaduras", (
                 (fer("armadura", "Barra\nde aço", "mef_armadura", "Clique nas duas pontas; bitola, quantidade e repetições na lateral"),
                  self._bt("Armar\náreas", "mef_armar_area", "Barras nas duas direções nas áreas da seleção, ou em todas",
@@ -270,6 +289,11 @@ class CalculadoraMEF(QWidget):
                                                           ("My", "Momento", "Momento fletor My, do lado tracionado"))),
                 (self._bt("Reações", "reacoes", "Reações nos apoios", lambda: self.pg_resultados.reacoes.toggle()),
                  self._bt("Tabelas", "mef_tabela", "Reações, deslocamentos, esforços e tensões em tabelas", self.alternar_tabelas),
+                 self._bt("Exportar\nCSV", "tabela_cargas", "Grava as tabelas em CSV", self.exportar_csv)), ver())),
+            ("Vibração", (
+                (self._bt("Calcular\nmodos", "mef_modos", "Frequências e formas dos modos de vibração (F5)", self.calcular_modos),
+                 self._bt("Animar", "mef_animar", "Põe o modo escolhido em movimento", self.pg_vibracao.animar.toggle)),
+                (self._bt("Tabelas", "mef_tabela", "Frequências, participação das massas e formas em tabelas", self.alternar_tabelas),
                  self._bt("Exportar\nCSV", "tabela_cargas", "Grava as tabelas em CSV", self.exportar_csv)), ver())),
             ("Carga última", (
                 (self._bt("Calcular\ncarga última", "mef_ultima", "Aumenta a carga da combinação até o limite do concreto armado (F5)",
@@ -314,7 +338,7 @@ class CalculadoraMEF(QWidget):
         self.numeros = {}
         col = QVBoxLayout()
         col.setSpacing(0)
-        for k, t in (("pontos", "Números dos pontos"), ("barras", "Números das barras"), ("areas", "Números das áreas")):
+        for k, t in (("pontos", "Números dos pontos"), ("barras", "Números das barras"), ("areas", "Números das áreas e dos sólidos")):
             c = QCheckBox(t)
             c.toggled.connect(lambda *_: self.redesenhar())
             self.numeros[k] = c
@@ -322,8 +346,9 @@ class CalculadoraMEF(QWidget):
         linha.addLayout(col)
 
     # ------------------------------------------------------------------ edição do modelo
-    def editar(self, f, so_combinacoes: bool = False) -> None:
-        """Aplica `f(modelo)` com desfazer. `so_combinacoes`: a mudança não pede novo cálculo."""
+    def editar(self, f, so_combinacoes: bool = False, so_massa: bool = False) -> None:
+        """Aplica `f(modelo)` com desfazer. `so_combinacoes`: a mudança não pede novo cálculo, a não ser com o P-Δ; `so_massa`: só
+        os modos de vibração pedem."""
         antes = pickle.dumps(self.modelo)
         f(self.modelo)
         if pickle.dumps(self.modelo) == antes:
@@ -331,23 +356,32 @@ class CalculadoraMEF(QWidget):
         self._desfazer.append(antes)
         del self._desfazer[:-MAX_DESFAZER]
         self._refazer.clear()
-        self._modelo_mudou(so_combinacoes)
+        self._modelo_mudou(so_combinacoes, so_massa)
 
-    def _modelo_mudou(self, so_combinacoes: bool = False) -> None:
+    def _modelo_mudou(self, so_combinacoes: bool = False, so_massa: bool = False) -> None:
         m = self.modelo
-        existe = {("ponto", p.id) for p in m.pontos} | {("barra", b.id) for b in m.barras} | {("area", a.id) for a in m.areas}
+        existe = {(t, x.id) for t in TIPOS_SELECAO for x in self._lista(t)}
+        existe |= {("face", (s.id, f)) for s in m.solidos for f in ms.faces(m, s.id)}
         self.selecao &= existe
-        if so_combinacoes and self.resultado is not None and self.estado.estado == ATUALIZADO:
+        if self.modal is not None and not so_combinacoes and self.estado_modos.estado == ATUALIZADO:
+            self.estado_modos.definir(DESATUALIZADO, "o modelo mudou depois do último cálculo; clique em Calcular (F5)")
+        if so_massa:
+            pass
+        elif so_combinacoes and not m.p_delta and self.resultado is not None and self.estado.estado == ATUALIZADO:
             self.resultado.modelo.combinacoes = pickle.loads(pickle.dumps(m.combinacoes))
         elif self.resultado is not None and self.estado.estado != DESATUALIZADO:
             self.estado.definir(DESATUALIZADO, "o modelo mudou depois do último cálculo; clique em Calcular (F5)")
-        if self.armado is not None and self.estado_ultima.estado == ATUALIZADO:
+        if self.armado is not None and not so_massa and self.estado_ultima.estado == ATUALIZADO:
             self._ultima_velha("o modelo mudou depois do último cálculo; clique em Calcular (F5)")
         self._atualizando = True
         for p in self.paginas:
             p.atualizar()
         for k in (ARMADURAS, ULTIMA):                             # o concreto armado é do modelo 2D no plano
             self.faixa.setTabVisible(k, m.tipo == mo.PLANO)
+        for nome, visivel in (("agua_linha", m.tipo == mo.PLANO), ("Água nas\náreas", m.tipo != mo.PLANO),
+                              ("Extrudar", m.tipo == mo.ESPACIAL)):
+            for b in self.ferramentas.get(nome) or [self._botoes[nome]]:
+                b.setVisible(visivel)
         self._atualizando = False
         e3d = m.tipo == mo.ESPACIAL
         if self.vista_livre.isHidden() == e3d:
@@ -355,9 +389,14 @@ class CalculadoraMEF(QWidget):
             self.div_vistas.setSizes([500, 600])
         self._plano_da_vista()
         areas = sum(not a.abertura for a in m.areas)
-        self.contagem.setText(f"{len(m.pontos)} pontos · {len(m.barras)} barras · {areas} áreas · m, {pn.unidade('forca')}")
+        solidos = f" · {len(m.solidos)} sólidos" if m.solidos else ""
+        self.contagem.setText(f"{len(m.pontos)} pontos · {len(m.barras)} barras · {areas} áreas{solidos} · m, {pn.unidade('forca')}")
         self.titulo_lb.setText(m.nome + (f"  ·  {Path(self.arquivo).name}" if self.arquivo else ""))
         self.redesenhar()
+
+    def _lista(self, tipo: str) -> list:
+        m = self.modelo
+        return {"ponto": m.pontos, "barra": m.barras, "area": m.areas, "solido": m.solidos}[tipo]
 
     def desfazer(self) -> None:
         self._trocar(self._desfazer, self._refazer)
@@ -462,6 +501,11 @@ class CalculadoraMEF(QWidget):
                     return
                 a, b = (m.ponto_em(p) for p in pontos)
                 m.cargas_linha.append(mo.CargaLinha(self.pg_cargas.caso.currentText(), a, b, qa, qb))
+            elif ferramenta == "agua_linha":
+                a, b = (m.ponto_em(p) for p in pontos)
+                caso = self.pg_cargas.caso.currentText()
+                m.hidrostaticas = [h for h in m.hidrostaticas if not (h.caso == caso and h.a and {h.a, h.b} == {a, b})] \
+                    + [self.pg_cargas.agua(a=a, b=b)]
         self.editar(f)
 
     def nos_pontos(self, f) -> None:
@@ -473,31 +517,89 @@ class CalculadoraMEF(QWidget):
 
     def vincular(self, gl) -> None:
         self.pg_vinculos.definir_graus(gl)
-        if any(t == "ponto" for t, _ in self.selecao):
-            self.nos_pontos(lambda p: setattr(p, "vinculo", tuple(gl)))
-        else:
-            self.avisar("Graus marcados para o apoio em linha. Para um apoio em pontos, selecione os pontos antes.")
+        faces, pontos = self.faces_da_selecao(), {i for t, i in self.selecao if t == "ponto"}
+        if not faces and not pontos:
+            self.avisar("Graus marcados para o apoio em linha. Para um apoio em pontos ou faces de sólido, selecione-os antes.")
+            return
+
+        def f(m):
+            for p in m.pontos:
+                if p.id in pontos:
+                    p.vinculo = tuple(gl)
+            self._nas_faces(m, faces, gl=tuple(gl[:3]))
+        self.editar(f)
+
+    def faces_da_selecao(self) -> set[tuple[int, int]]:
+        return {i for t, i in self.selecao if t == "face"}
+
+    @staticmethod
+    def _nas_faces(m, faces, **muda) -> None:
+        """Muda o apoio das faces de sólido; o que fica sem grau preso e sem mola sai."""
+        ja = {(v.solido, v.face): v for v in m.vinculos_face}
+        for f in sorted(faces):
+            v = ja.setdefault(f, mo.VinculoFace(*f))
+            for k, x in muda.items():
+                setattr(v, k, x)
+        m.vinculos_face = [v for v in ja.values() if any(v.gl) or v.mola > 0]
 
     def liberar(self) -> None:
-        def f(p):
-            p.vinculo, p.molas = mo.LIVRE, (0.0,) * 6
-        self.nos_pontos(f)
+        faces = self.faces_da_selecao()
+        if faces:
+            self.editar(lambda m: self._nas_faces(m, faces, gl=(False,) * 3, mola=0.0))
+        if not faces or any(t == "ponto" for t, _ in self.selecao):
+            def f(p):
+                p.vinculo, p.molas = mo.LIVRE, (0.0,) * 6
+            self.nos_pontos(f)
 
     def apagar(self) -> None:
         if self.faixa.currentIndex() == ARMADURAS and self.pg_armaduras.tabela.selectedIndexes():
             self.pg_armaduras.remover()                       # o que está realçado é a barra da tabela
             return
         if self.selecao and not self.resultado_a_vista:
-            por = {t: [i for q, i in self.selecao if q == t] for t in ("ponto", "barra", "area")}
-            # apagar uma barra ou área pela janela de seleção leva os pontos dela só se nada mais os usa
+            por = {t: [i for q, i in self.selecao if q == t] for t in TIPOS_SELECAO}
+            # apagar uma barra, área ou sólido pela janela de seleção leva os pontos dele só se nada mais os usa
             usados = {p for b in self.modelo.barras if b.id not in por["barra"] for p in (b.i, b.j)} \
-                | {p for a in self.modelo.areas if a.id not in por["area"] for p in a.pontos}
-            pontos = por["ponto"] if not (por["barra"] or por["area"]) else [p for p in por["ponto"] if p not in usados]
-            self.editar(lambda m: m.apagar(pontos, por["barra"], por["area"]))
+                | {p for a in self.modelo.areas if a.id not in por["area"] for p in a.pontos} \
+                | {p for s in self.modelo.solidos if s.id not in por["solido"]
+                   for c in (s.pontos, *s.furos, self.modelo.pontos_do_topo(s)) for p in c}
+            so_pontos = not (por["barra"] or por["area"] or por["solido"])
+            pontos = por["ponto"] if so_pontos else [p for p in por["ponto"] if p not in usados]
+            self.editar(lambda m: m.apagar(pontos, por["barra"], por["area"], por["solido"]))
+
+    def extrudar(self) -> None:
+        if not any(t == "area" for t, _ in self.selecao):
+            self.avisar("Selecione as áreas que viram sólidos.")
+            return
+        d = QDialog(self)
+        d.setWindowTitle("Extrudar áreas em sólidos")
+        f = QFormLayout(d)
+        altura = campo_numero(-1e3, 1e3, 0.5, 3, "m")
+        f.addRow("Altura", altura)
+        f.addRow(pn.nota("Na normal da área: para cima na área horizontal; negativa vai para o outro lado. O material é o da "
+                         "espessura, e as aberturas viram vazios."))
+        bs = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bs.accepted.connect(d.accept)
+        bs.rejected.connect(d.reject)
+        f.addRow(bs)
+        if d.exec() == QDialog.DialogCode.Accepted:
+            self.extrudar_selecao(altura.value())
+        d.deleteLater()
+
+    def extrudar_selecao(self, altura: float) -> None:
+        areas = {i for t, i in self.selecao if t == "area"}
+        novos: list = []
+        antes = pickle.dumps(self.modelo)
+        try:
+            self.editar(lambda m: novos.extend(m.extrudar(areas, altura)))
+        except mo.ModeloInvalido as erro:
+            self.modelo = pickle.loads(antes)
+            self.avisar(str(erro))
+            return
+        self._selecionar({("solido", s.id) for s in novos}, False)
 
     def replicar(self) -> None:
-        if not any(t in ("barra", "area") for t, _ in self.selecao):
-            self.avisar("Selecione as barras e áreas que quer copiar.")
+        if not any(t in ("barra", "area", "solido") for t, _ in self.selecao):
+            self.avisar("Selecione as barras, áreas e sólidos que quer copiar.")
             return
         d = QDialog(self)
         d.setWindowTitle("Replicar a seleção")
@@ -521,9 +623,8 @@ class CalculadoraMEF(QWidget):
         d.deleteLater()
 
     def copiar_selecao(self, passo, vezes: int, cargas: bool = True, apoios: bool = False) -> None:
-        barras = {i for t, i in self.selecao if t == "barra"}
-        areas = {i for t, i in self.selecao if t == "area"}
-        self.editar(lambda m: m.replicar(barras, areas, passo, vezes, cargas, apoios))
+        barras, areas, solidos = ({i for t, i in self.selecao if t == q} for q in ("barra", "area", "solido"))
+        self.editar(lambda m: m.replicar(barras, areas, passo, vezes, cargas, apoios, solidos))
 
     def editar_propriedades(self) -> None:
         d = pn.DialogoPropriedades(self.modelo, self)
@@ -531,10 +632,10 @@ class CalculadoraMEF(QWidget):
             self.aplicar_propriedades(*d.saida, d.trocas())
         d.deleteLater()                                       # senão fica preso à janela até o programa fechar
 
-    def aplicar_propriedades(self, materiais, secoes, espessuras, trocas=({}, {})) -> None:
-        """`trocas`: nome antigo → novo das seções e das espessuras renomeadas."""
+    def aplicar_propriedades(self, materiais, secoes, espessuras, trocas=({}, {}, {})) -> None:
+        """`trocas`: nome antigo → novo das seções, das espessuras e dos materiais renomeados."""
         def f(m):
-            for troca, donos, campo in ((trocas[0], m.barras, "secao"), (trocas[1], m.areas, "espessura")):
+            for troca, donos, campo in zip(trocas, (m.barras, m.areas, m.solidos), ("secao", "espessura", "material")):
                 for d in donos:
                     setattr(d, campo, troca.get(getattr(d, campo), getattr(d, campo)))
             m.materiais, m.secoes, m.espessuras = materiais, secoes, espessuras
@@ -552,9 +653,7 @@ class CalculadoraMEF(QWidget):
         self.pg_modelagem.selecao_mudou()
 
     def selecionar_tudo(self) -> None:
-        m = self.modelo
-        self._selecionar({("ponto", p.id) for p in m.pontos} | {("barra", b.id) for b in m.barras}
-                         | {("area", a.id) for a in m.areas}, False)
+        self._selecionar({(t, x.id) for t in TIPOS_SELECAO for x in self._lista(t)}, False)
 
     # ------------------------------------------------------------------ desenho
     def texto_valor(self, v: float, grandeza: str) -> str:
@@ -563,9 +662,15 @@ class CalculadoraMEF(QWidget):
 
     def _aba_mudou(self, k: int) -> None:
         self.pilha.setCurrentIndex(k)
-        self.estado.setVisible(k != ULTIMA)
+        self.estado.setVisible(k not in (ULTIMA, VIBRACAO))
         self.estado_ultima.setVisible(k == ULTIMA)
+        self.estado_modos.setVisible(k == VIBRACAO)
+        self.pg_vibracao.animar.setChecked(False)
         self._leitura = None
+        for v in self.vistas:
+            v.por_face = k in (VINCULOS, CARGAS)
+        if k not in (VINCULOS, CARGAS):
+            self.selecao = {x for x in self.selecao if x[0] != "face"}
         if not self._tem_resultado():
             self.abas_tabelas.hide()
         self.usar("selecionar")
@@ -586,6 +691,9 @@ class CalculadoraMEF(QWidget):
         if self.faixa.currentIndex() == ULTIMA and self.armado is not None:
             self.redesenhar_ultima()
             return
+        if self.faixa.currentIndex() == VIBRACAO and self.modal is not None:
+            self.redesenhar_modo()
+            return
         self.resultado_a_vista = False
         for v in self.vistas:
             if not v.isHidden():
@@ -597,12 +705,43 @@ class CalculadoraMEF(QWidget):
         if self._atualizando or r is None or not (forcar or self.faixa.currentIndex() == RESULTADOS):
             return
         self.resultado_a_vista = True
-        op = self.opcoes()
+        op, inteiro = self.opcoes(), r
+        r = self.com_corte(r)
+        op["vinculos"] &= r is inteiro                        # sem os apoios soltos do pedaço que saiu
         for v in self.vistas:
             if not v.isHidden():
                 v.mostrar_resultado(r, self.pg_resultados.nome.currentText(), op, self.texto_valor)
         self._ler(self._leitura)
         if not self.abas_tabelas.isHidden():
+            self._encher_tabelas()
+
+    def com_corte(self, r: an.Resultado) -> an.Resultado:
+        """O resultado sem os sólidos do lado de cá do plano de corte da lateral."""
+        corte = self.pg_resultados.corte()
+        if r.solidos is None or corte is None:
+            return r
+        if self._cortado is None or self._cortado[0] is not r or self._cortado[1] != corte:
+            eixo, fracao, inverter = corte
+            x = r.malha.nos[r.malha.hexas, eixo].mean(axis=1)
+            lo, hi = r.malha.nos[:, eixo].min(), r.malha.nos[:, eixo].max()
+            fica = (x >= lo + fracao * (hi - lo)) != inverter
+            self._cortado = r, corte, r.solidos.corte(r, fica) if fica.any() else r
+        return self._cortado[2]
+
+    def redesenhar_modo(self) -> None:
+        r, pg = self.modal, self.pg_vibracao
+        if self._atualizando or r is None or self.faixa.currentIndex() != VIBRACAO:
+            return
+        self.resultado_a_vista = True
+        nome = pg.modo()
+        op = {"campo": "u" if pg.cores.isChecked() else None, "face": None, "titulo": "Deslocamento\n(relativo)", "para_tela": 1.0,
+              "faixa": (0.0, 1.0), "deformada": pg.amplitude(r, nome), "malha": pg.malha.isChecked(),
+              "indeformada": pg.indeformada.isChecked(), "diagrama": None, "escala_diagrama": 1.0, "reacoes": False,
+              "principais": False, "isolinhas": False, "extremos": False, "vinculos": True}
+        for v in self.vistas:
+            if not v.isHidden():
+                v.mostrar_resultado(r, nome, op, self.texto_valor)
+        if not self.abas_tabelas.isHidden() and not pg.animar.isChecked():
             self._encher_tabelas()
 
     def opcoes(self) -> dict:
@@ -700,6 +839,8 @@ class CalculadoraMEF(QWidget):
     def _ler(self, lt: dict | None) -> None:
         pg, r = self.pg_resultados, self.resultado
         self._leitura = lt
+        if self.faixa.currentIndex() == VIBRACAO:
+            return
         if self.faixa.currentIndex() == ULTIMA:
             self.vista_plano.marcar_leitura(lt)
             self.pg_ultima.leitura.setText("Clique no concreto para ler os valores no nó mais próximo." if lt is None or
@@ -713,11 +854,13 @@ class CalculadoraMEF(QWidget):
             return
         nome, face = pg.nome.currentText(), pg.face.currentData()
         x, y, z = (pn.numero(v, 3) for v in lt["xyz"])
-        linhas = [f"<b>Área {lt['area']}</b>, nó em X = {x}, Y = {y}, Z = {z} m", f"{nome}, face {face}", ""]
+        solido = r.solidos is not None
+        linhas = [f"<b>{'Sólido' if solido else 'Área'} {lt['area']}</b>, nó em X = {x}, Y = {y}, Z = {z} m",
+                  nome if solido else f"{nome}, face {face}", ""]
         for g in pg._grandezas():
             if g:
                 k, u = pn.na_tela(g)
-                linhas.append(f"{an.GRANDEZAS[g][0]}: <b>{pn.numero(float(r.campo(g, nome, face)[lt['no']]) * k, 3)}</b> {u}")
+                linhas.append(f"{r.grandezas[g][0]}: <b>{pn.numero(float(r.campo(g, nome, face)[lt['no']]) * k, 3)}</b> {u}")
         pg.leitura.setText("<br>".join(linhas))
 
     # ------------------------------------------------------------------ cálculo
@@ -734,7 +877,7 @@ class CalculadoraMEF(QWidget):
                 falso = type("M", (), {"malha": g})
                 v._ator("malha", cena.arestas(falso, g.nos), (0.90, 0.92, 0.94), 1.0, 0.8, frente=True)
                 v.pedir_desenho()
-        texto = f"{len(g.nos)} nós, {len(g.quads)} elementos de área e {len(g.trechos)} trechos de barra."
+        texto = f"{len(g.nos)} nós, {pn.elementos(g)} e {len(g.trechos)} trechos de barra."
         if len(g.quads):
             texto += f" Pior ângulo interno: {pn.numero(_pior_angulo(g), 0)}°."
         self.pg_malha.resumo.setText(" ".join([texto, *g.avisos]))
@@ -770,10 +913,40 @@ class CalculadoraMEF(QWidget):
         self.redesenhar()
         return True
 
+    def calcular_modos(self) -> bool:
+        from estructo_ui.janelas import em_segundo_plano
+        self._confirmar_campo()
+        self.pg_malha._mudou()
+        if self.faixa.currentIndex() != VIBRACAO:
+            self.faixa.setCurrentIndex(VIBRACAO)
+        self.pg_vibracao.animar.setChecked(False)
+        copia, n = pickle.loads(pickle.dumps(self.modelo)), int(self.pg_vibracao.quantos.value())
+        try:
+            r = em_segundo_plano.executar(lambda: md.calcular(copia, n), "Procurando os modos de vibração…", self,
+                                          titulo="Modos de vibração")
+        except mo.ModeloInvalido as erro:
+            self.estado_modos.definir(FALHA, str(erro))
+            self.modal = None
+            self.pg_vibracao.novo_resultado()
+            self.redesenhar()
+            return False
+        self.modal = r
+        soma = r.participacao.sum(axis=0)
+        eixos = [k for k in range(3) if r.massa[k] > 0]
+        self.estado_modos.definir(ATUALIZADO, " ".join([
+            f"{len(r.casos)} modos; o primeiro tem {pn.numero(r.frequencias[0], 2)} Hz (T = {pn.numero(1 / r.frequencias[0], 3)} s). "
+            f"Massa de {pn.numero(r.massa[eixos[0]], 2)} t; participam " + ", ".join(
+                f"{pn.numero(100 * soma[k], 0)} % em {'XYZ'[k]}" for k in eixos) + ".", *r.avisos]))
+        self.pg_vibracao.novo_resultado()
+        self.redesenhar()
+        return True
+
     def calcular(self) -> bool:
-        """O Calcular (F5): a análise linear; na aba da carga última, a carga última."""
+        """O Calcular (F5): a análise dos casos e combinações; nas abas da carga última e da vibração, o cálculo delas."""
         if self.faixa.currentIndex() == ULTIMA:
             return self.calcular_ultima()
+        if self.faixa.currentIndex() == VIBRACAO:
+            return self.calcular_modos()
         from estructo_ui.janelas import em_segundo_plano
         self._confirmar_campo()
         self.pg_malha._mudou()
@@ -785,9 +958,13 @@ class CalculadoraMEF(QWidget):
             self.estado.definir(FALHA, str(erro))
             return False
         self.resultado, self._leitura = r, None
+        p_delta = []
+        if r.amplificacao:
+            pior = max(r.amplificacao, key=r.amplificacao.get)
+            p_delta = [f"P-Δ nas combinações: os deslocamentos crescem até {pn.numero(r.amplificacao[pior], 2)} vezes ({pior})."]
         self.estado.definir(ATUALIZADO, " ".join([
-            f"{len(r.malha.nos)} nós, {len(r.quads)} elementos de área, {len(r.malha.trechos)} trechos de barra, "
-            f"{len(r.casos)} casos e {len(copia.combinacoes)} combinações.", *r.avisos]))
+            f"{len(r.malha.nos)} nós, {pn.elementos(r.malha)}, {len(r.malha.trechos)} trechos de barra, "
+            f"{len(r.casos)} casos e {len(copia.combinacoes)} combinações.", *p_delta, *r.avisos]))
         self._atualizando = True
         self.pg_resultados.atualizar()
         self._atualizando = False
@@ -812,7 +989,7 @@ class CalculadoraMEF(QWidget):
                 linhas.append([*(num(v, 2) for v in r.malha.nos[n]),
                                *(num(un.em_apresentacao(f[n, k], "forca" if k < 3 else "momento"), 3) for k in gl)])
             total = f[r.apoiados].sum(axis=0)
-            linhas.append(["Soma" + (" (sem o apoio elástico)" if any(a.mola > 0 for a in m.areas) else ""), "", "", *(num(un.em_apresentacao(total[k], "forca"), 3) if k < 3 else "" for k in gl)])
+            linhas.append(["Soma" + (" (sem o apoio elástico)" if any(a.mola > 0 for a in (*m.areas, *m.vinculos_face)) else ""), "", "", *(num(un.em_apresentacao(total[k], "forca"), 3) if k < 3 else "" for k in gl)])
             saida.append(("Reações", ("X (m)", "Y (m)", "Z (m)", *(f"{'FM'[k // 3]}{'XYZ'[k % 3]} ({uf if k < 3 else um})"
                                                                   for k in gl)), linhas))
             u = r.deslocamentos(nome)
@@ -839,16 +1016,21 @@ class CalculadoraMEF(QWidget):
             pg = self.pg_resultados
             gs = [g for g in pg._grandezas() if g and not g.startswith("u") and g != "vm"] + ["vm"]
             face = pg.face.currentData()
+            letra, dono, elementos = ("S", r.malha.solido, r.solidos.hexas) if r.solidos else ("A", r.malha.area, r.quads)
+            nos_de = [(a, np.unique(elementos[dono == a])) for a in np.unique(dono)]
             linhas = []
             for g in gs:
                 k, u = pn.na_tela(g)
                 c = r.campo(g, nome, face) * k
-                for a in np.unique(r.malha.area):
-                    q = np.unique(r.quads[r.malha.area == a])
+                for a, q in nos_de:
                     i, s = q[c[q].argmin()], q[c[q].argmax()]
-                    linhas.append([f"A{a}", an.GRANDEZAS[g][0], u, num(c[i], 3), _onde(r, i), num(c[s], 3), _onde(r, s)])
-            saida.append(("Tensões e esforços nas áreas", ("Área", "Grandeza", "Unidade", "Mínimo", "em (m)", "Máximo", "em (m)"),
+                    linhas.append([f"{letra}{a}", r.grandezas[g][0], u, num(c[i], 3), _onde(r, i), num(c[s], 3), _onde(r, s)])
+            saida.append(("Tensões nos sólidos" if r.solidos else "Tensões e esforços nas áreas",
+                          ("Sólido" if r.solidos else "Área", "Grandeza", "Unidade", "Mínimo", "em (m)", "Máximo", "em (m)"),
                           linhas))
+        if r.amplificacao:
+            saida.append(("Segunda ordem (P-Δ)", ("Combinação", "Deslocamento ÷ primeira ordem"),
+                          [[c, num(v, 3)] for c, v in r.amplificacao.items()]))
         return saida
 
     def _encher_tabelas(self) -> None:
@@ -883,13 +1065,15 @@ class CalculadoraMEF(QWidget):
         if self.faixa.currentIndex() == ULTIMA:
             k = min(self.pg_ultima.passo.value(), len(self.armado.fatores) - 1)
             return f"{self.armado.combinacao} × {pn.numero(self.armado.fatores[k], 2)}", ar.tabelas(self.armado, k)
+        if self.faixa.currentIndex() == VIBRACAO:
+            return self.pg_vibracao.modo(), vb.tabelas(self.modal, self.pg_vibracao.modo())
         nome = self.pg_resultados.nome.currentText()
         return nome, self.tabelas(nome)
 
     def _tem_resultado(self, atual: bool = False) -> bool:
         """Há resultado na aba atual (`atual`: e é o do modelo como está)."""
-        ultima = self.faixa.currentIndex() == ULTIMA
-        r, e = (self.armado, self.estado_ultima) if ultima else (self.resultado, self.estado)
+        r, e = {ULTIMA: (self.armado, self.estado_ultima), VIBRACAO: (self.modal, self.estado_modos)}.get(
+            self.faixa.currentIndex(), (self.resultado, self.estado))
         return r is not None and (not atual or e.estado == ATUALIZADO)
 
     def alternar_tabelas(self) -> None:
@@ -909,10 +1093,12 @@ class CalculadoraMEF(QWidget):
         if not self._pode_largar():
             return False
         self.modelo, self.arquivo, self.resultado, self._leitura = m, arquivo, None, None
+        self.modal = self._cortado = None
+        self.pg_vibracao.novo_resultado()
         self._largar_ultima()
         self._desfazer, self._refazer, self.selecao = [], [], set()
         self._salvo = pickle.dumps(m)
-        for e in (self.estado, self.estado_ultima):
+        for e in (self.estado, self.estado_ultima, self.estado_modos):
             e.definir(SEM_RESULTADO, "clique em Calcular (F5)")
         self.abas_tabelas.hide()
         if m.tipo == mo.ESPACIAL and m.pontos:
@@ -978,7 +1164,8 @@ class CalculadoraMEF(QWidget):
         if not caminho:
             return None
         try:
-            return (memorial.gravar_ultima if self.faixa.currentIndex() == ULTIMA else memorial.gravar)(self, caminho)
+            return {ULTIMA: memorial.gravar_ultima, VIBRACAO: memorial.gravar_modos}.get(self.faixa.currentIndex(), memorial.gravar)(
+                self, caminho)
         except OSError as erro:
             QMessageBox.warning(self, "Elementos finitos", f"Não foi possível gravar o PDF: {erro}")
             return None
@@ -1007,6 +1194,7 @@ class CalculadoraMEF(QWidget):
             evento.ignore()
             return
         self.fechada = True
+        self.pg_vibracao.animar.setChecked(False)
         for v in self.vistas:
             v.encerrar()
         super().closeEvent(evento)

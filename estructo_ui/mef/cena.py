@@ -1,6 +1,6 @@
 """MF.3: o que se vê no modelo e nos resultados da calculadora de elementos finitos, como geometria do VTK. Sem Qt.
 
-Cada camada (barras, áreas, vínculos, cargas, malha, campo, diagramas…) é um `vtkPolyData` só, montado com numpy: a cena
+Cada camada (barras, áreas, sólidos, vínculos, cargas, malha, campo, diagramas…) é um `vtkPolyData` só, montado com numpy: a cena
 inteira sai em poucas chamadas de desenho, e as duas vistas (a do plano e a 3D) usam as mesmas geometrias. Mudar de caso,
 de combinação ou de grandeza só troca os valores e os pontos; a topologia fica.
 """
@@ -255,8 +255,113 @@ def bordas(m: mo.Modelo, abertura: bool = False) -> vtkPolyData:
     return poli(p, [[*c, c[0]] for c in cs])
 
 
+def faces_dos_solidos(m: mo.Modelo) -> list[tuple[int, int, np.ndarray, list[np.ndarray]]]:
+    """(sólido, face, contorno (n, 3), vazios) de cada face; o sólido que ainda não tem forma fica de fora."""
+    saida = []
+    for s in m.solidos:
+        try:
+            base, furos, d = m.prisma(s)
+        except mo.ModeloInvalido:
+            continue
+        saida += [(s.id, mo.BASE, base, furos), (s.id, mo.TOPO, base + d, [f + d for f in furos])]
+        lados = [(a, b) for c in (base, *furos) for a, b in zip(c, np.roll(c, -1, axis=0))]
+        saida += [(s.id, mo.LADO + k, np.array([a, b, b + d, a + d]), []) for k, (a, b) in enumerate(lados)]
+    return saida
+
+
+def triangulos(faces) -> tuple[np.ndarray, np.ndarray]:
+    """((n, 3, 3) triângulos das faces de `faces_dos_solidos`, (n,) índice da face de cada um)."""
+    tri, dono = [], []
+    for k, (_s, _f, c, furos) in enumerate(faces):
+        if len(c) == 4 and not furos and _f >= mo.LADO:
+            t = c[[[0, 1, 2], [0, 2, 3]]]
+        else:
+            t = _triangulos_da_face(c, furos)
+        tri.append(t)
+        dono += [k] * len(t)
+    return np.concatenate(tri) if tri else np.zeros((0, 3, 3)), np.array(dono, int)
+
+
+def _triangulos_da_face(c: np.ndarray, furos) -> np.ndarray:
+    from shapely import Polygon, constrained_delaunay_triangles
+
+    from estructo.mef.malha import eixos_da_area
+    r = eixos_da_area(c)
+    uv = [(x - c[0]) @ r[:2].T for x in (c, *furos)]
+    tri = [np.array(t.exterior.coords)[:3] for t in constrained_delaunay_triangles(Polygon(uv[0], uv[1:])).geoms]
+    return c[0] + np.array(tri).reshape(-1, 3, 2) @ r[:2]
+
+
+def raio_nos_triangulos(o, d, tri: np.ndarray) -> np.ndarray:
+    """Distância do raio (origem `o`, direção `d`) a cada triângulo (n, 3, 3); infinita onde não o fura (Möller e Trumbore,
+    1997)."""
+    if not len(tri):
+        return np.zeros(0)
+    e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    h = np.cross(d, e2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f = 1.0 / np.einsum("ij,ij->i", e1, h)
+        s = o - tri[:, 0]
+        u = f * np.einsum("ij,ij->i", s, h)
+        q = np.cross(s, e1)
+        v = f * (q @ d)
+        t = f * np.einsum("ij,ij->i", e2, q)
+        fura = (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9) & np.isfinite(t)
+    return np.where(fura, t, np.inf)
+
+
+def faces_cheias(tri: np.ndarray) -> vtkPolyData:
+    return poli(tri.reshape(-1, 3), faces=np.arange(3 * len(tri)).reshape(-1, 3))
+
+
+def bordas_dos_solidos(faces) -> vtkPolyData:
+    return poli(np.concatenate([c for *_x, c, _v in faces]) if faces else np.zeros((0, 3)),
+                _aneis([len(c) for *_x, c, _v in faces]))
+
+
+def _aneis(tamanhos) -> list[list[int]]:
+    saida, n = [], 0
+    for t in tamanhos:
+        saida.append([*range(n, n + t), n])
+        n += t
+    return saida
+
+
+def _amostra_da_face(c: np.ndarray, furos, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(pontos de uma grade n × n dentro da face, normal dela pela ordem do contorno)."""
+    from estructo.mef.malha import _dentro, eixos_da_area
+    r = eixos_da_area(c)
+    uv = (c - c[0]) @ r[:2].T
+    q = _grade(uv, n)
+    dentro = _dentro(q, uv)
+    for f in furos:
+        dentro &= ~_dentro(q, (f - c[0]) @ r[:2].T)
+    return c[0] + q[dentro] @ r[:2], r[2]
+
+
+def _grade(uv: np.ndarray, n: int) -> np.ndarray:
+    lo, hi = uv.min(axis=0), uv.max(axis=0)
+    g = (np.arange(n) + 0.5) / n
+    return np.array([(x, y) for x in lo[0] + g * (hi - lo)[0] for y in lo[1] + g * (hi - lo)[1]])
+
+
+def _face(m: mo.Modelo, solido: int, face: int, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(amostra de pontos, normal para fora do sólido) da face; vazia se a face não existe mais."""
+    faces = [x for x in faces_dos_solidos(m) if x[0] == solido]
+    achada = [x for x in faces if x[1] == face]
+    if not achada:
+        return np.zeros((0, 3)), np.zeros(3)
+    p, normal = _amostra_da_face(*achada[0][2:], n)
+    if not len(p):
+        return p, normal
+    tri, _d = triangulos(faces)                                 # do lado de fora, um raio fura a pele um número par de vezes
+    o = p[len(p) // 2] + 1e-4 * normal
+    fora = np.count_nonzero(np.isfinite(t := raio_nos_triangulos(o, normal + 1e-5, tri)) & (t > 0)) % 2 == 0
+    return p, normal if fora else -normal
+
+
 def rotulos(m: mo.Modelo, quais) -> Textos:
-    """Numeração: `quais` contém "pontos", "barras" e "areas"."""
+    """Numeração: `quais` contém "pontos", "barras" e "areas" (com os sólidos)."""
     p, t = [], []
     if "pontos" in quais:
         p += [q.xyz for q in m.pontos]
@@ -267,6 +372,8 @@ def rotulos(m: mo.Modelo, quais) -> Textos:
     if "areas" in quais:
         p += [np.mean([m.ponto(k).xyz for k in a.pontos], axis=0) for a in m.areas if not a.abertura]
         t += [f"A{a.id}" for a in m.areas if not a.abertura]
+        p += [np.mean([m.ponto(k).xyz for k in s.pontos], axis=0) + m.prisma(s)[2] / 2 for s in m.solidos]
+        t += [f"S{s.id}" for s in m.solidos]
     return com_textos(p or np.zeros((0, 3)), t)
 
 
@@ -319,6 +426,13 @@ def vinculos(m: mo.Modelo, s: float) -> tuple[vtkPolyData, vtkPolyData]:
         if a.mola > 0 and not a.abertura:
             for p in _amostra(m, a, 5):
                 molas.mola(p, (0, 0, 1.0), 0.9 * s)
+    for v in m.vinculos_face:
+        pts, fora = _face(m, v.solido, v.face, 4)
+        for p in pts:
+            if any(v.gl):
+                _simbolo(j, p, (*v.gl, False, False, False), m.tipo, 0.7 * s)
+            if v.mola > 0:
+                molas.mola(p, -fora, 0.9 * s)
     return j.polydata(), molas.polydata()
 
 
@@ -328,9 +442,7 @@ def _amostra(m: mo.Modelo, a: mo.Area, n: int) -> np.ndarray:
     c = np.array([m.ponto(k).xyz for k in a.pontos])
     r = eixos_da_area(c)
     uv = (c - c[0]) @ r[:2].T
-    lo, hi = uv.min(axis=0), uv.max(axis=0)
-    g = (np.arange(n) + 0.5) / n
-    q = np.array([(x, y) for x in lo[0] + g * (hi - lo)[0] for y in lo[1] + g * (hi - lo)[1]])
+    q = _grade(uv, n)
     q = q[_dentro(q, uv)]
     return c[0] + q @ r[:2]
 
@@ -381,20 +493,56 @@ def cargas(m: mo.Modelo, caso: str, s: float, texto) -> tuple[vtkPolyData, Texto
             p.append(x)
             t.append(texto(float(np.linalg.norm(q)), "forca_por_comprimento"))
 
-    ar = [c for c in m.cargas_area if c.caso == caso]
-    ma = maior(c.q for c in ar)
-    for c in ar:
-        q = np.array(c.q, float) / ma * 0.5 * s
-        am = _amostra(m, m.area(c.area), 5)
+    ar = [(np.array(c.q, float), _amostra(m, m.area(c.area), 5)) for c in m.cargas_area if c.caso == caso]
+    ar += [(np.array(c.q, float), _face(m, c.solido, c.face, 5)[0]) for c in m.cargas_face if c.caso == caso]
+    agua = [_agua(m, c) for c in m.hidrostaticas if c.caso == caso]
+    ma = maior([q for q, _p in ar] + [q for v, _p in agua for q in v])
+    for v, am in agua:
+        for q, x in zip(v / ma * s, am):
+            if np.linalg.norm(q) > 0.02 * s:
+                j.seta(x - q, x, ponta=min(0.16 * s, 0.6 * float(np.linalg.norm(q))))
+        if len(am) and v.any():
+            k = int(np.linalg.norm(v, axis=1).argmax())
+            p.append(am[k] - v[k] / ma * 1.05 * s)
+            t.append(texto(float(np.linalg.norm(v[k])), "pressao"))
+    for q, am in ar:
+        c, q = q, q / ma * 0.5 * s
         for x in am:
             j.seta(x - q, x, ponta=0.10 * s)
         if len(am):
             p.append(am[len(am) // 2] - q * 1.1)
-            t.append(texto(float(np.linalg.norm(c.q)), "pressao"))
+            t.append(texto(float(np.linalg.norm(c)), "pressao"))
     return j.polydata(), com_textos(p or np.zeros((0, 3)), t)
 
 
+def _agua(m: mo.Modelo, c: mo.Hidrostatica) -> tuple[np.ndarray, np.ndarray]:
+    """(pressão com direção, kN/m² (n, 3); pontos (n, 3)) de uma pressão hidrostática, até o ponto mais fundo."""
+    if c.a:
+        a, b = (np.array(m.ponto(k).xyz, float) for k in (c.a, c.b))
+        d = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+        pts, normal = a + np.linspace(0, 1, 11)[:, None] * (b - a), np.array([d[2], 0.0, -d[0]])
+    elif c.solido:
+        pts, fora = _face(m, c.solido, c.face, 7)
+        normal = -fora
+    else:
+        from estructo.mef.malha import eixos_da_area
+        x = np.array([m.ponto(k).xyz for k in m.area(c.area).pontos], float)
+        pts, normal = _amostra(m, m.area(c.area), 7), eixos_da_area(x)[2]
+    p = np.atleast_1d(c.pressao(pts[:, 2] if len(pts) else np.zeros(0)))
+    return p[:, None] * normal * (-1.0 if c.inverter else 1.0), pts
+
+
 # ------------------------------------------------------------------------------------------------ resultados
+
+def quads_a_vista(g) -> np.ndarray:
+    """As faces de elemento que se veem, nos nós da malha: as das áreas, ou a pele dos sólidos."""
+    return g.pele_quads if len(g.hexas) else g.quads
+
+
+def dono_a_vista(g) -> np.ndarray:
+    """O id da área ou do sólido de cada uma."""
+    return g.pele_dono if len(g.hexas) else g.area
+
 
 def deslocar(r: an.Resultado, nome: str, fator: float) -> np.ndarray:
     """Pontos da malha na posição deformada; na envoltória, os da malha sem deformação."""
@@ -416,7 +564,7 @@ def superficie(r: an.Resultado, xyz: np.ndarray) -> vtkPolyData:
 
 
 def arestas(r: an.Resultado, xyz: np.ndarray) -> vtkPolyData:
-    return poli(xyz if len(r.malha.quads) else np.zeros((0, 3)), r.malha.arestas)
+    return poli(xyz if len(quads_a_vista(r.malha)) else np.zeros((0, 3)), r.malha.arestas)
 
 
 def barras_malha(r: an.Resultado, xyz: np.ndarray) -> vtkPolyData:
@@ -507,9 +655,9 @@ def principais(r: an.Resultado, nome: str, face: str, xyz: np.ndarray) -> vtkPol
     if not len(r.quads) or len(r.envoltoria(nome)) > 1:
         return poli(np.zeros((0, 3)))
     s1, s2, d1, d2 = r.principais(nome, face)
-    c = xyz[r.malha.quads].mean(axis=1)
-    lado = np.sqrt(np.linalg.norm(np.cross(xyz[r.malha.quads[:, 2]] - xyz[r.malha.quads[:, 0]],
-                                           xyz[r.malha.quads[:, 3]] - xyz[r.malha.quads[:, 1]]), axis=1) / 2)
+    x = xyz[quads_a_vista(r.malha)]
+    c = x.mean(axis=1)
+    lado = np.sqrt(np.linalg.norm(np.cross(x[:, 2] - x[:, 0], x[:, 3] - x[:, 1]), axis=1) / 2)
     top = max(float(np.percentile(np.abs(np.concatenate([s1, s2])), 98)), 1e-9)
     p, sinal = [], []
     for s, d in ((s1, d1), (s2, d2)):

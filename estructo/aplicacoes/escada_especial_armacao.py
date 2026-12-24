@@ -145,11 +145,18 @@ def _lb(fck: float, fi: float, alta: bool) -> float:
     return el.lb_cm(fck, fi) / 100.0 / (0.7 if alta else 1.0)
 
 
+def _ma_aderencia(z: float, topo: float, altura: float) -> bool:
+    """Trecho horizontal na cota `z` de uma peça com o topo em `topo`, 9.3.1: má fora dos 30 cm de baixo nas peças de menos de
+    60 cm, e nos 30 cm de cima nas outras."""
+    return z - (topo - altura) > 0.30 + 1e-9 if altura < 0.60 else topo - z < 0.30 - 1e-9
+
+
 def _no_apoio(ln_pt, sinal: int, piso: float, ap: Apoio, c: float, comp: float, fi: float, recuo: float, nome: str) -> list:
-    """Da face do apoio (s, z) para dentro: reta na horizontal e a perna, para baixo se couber, senão para cima."""
+    """Da face do apoio (s, z) para dentro: reta na horizontal e a perna, para baixo se couber, senão para cima. `comp`: ℓb com
+    boa aderência; na má, a reta vale 0,7 e a perna, vertical, vale inteira (9.3.1 e 9.3.2.1)."""
     s, z = ln_pt
     reto = ap.largura - c - fi / 2000 - recuo
-    perna = max(comp - reto, 10 * fi / 1000)
+    perna = max(comp - reto * (0.7 if _ma_aderencia(z, piso, ap.altura) else 1.0), 10 * fi / 1000)
     x = s + sinal * reto
     if z - perna >= piso - ap.altura + c:
         return [(x, z), (x, z - perna)]
@@ -159,14 +166,18 @@ def _no_apoio(ln_pt, sinal: int, piso: float, ap: Apoio, c: float, comp: float, 
                      "aumente o apoio")
 
 
-def _resto(comp: float, limite: float, lado: float) -> tuple[float, float]:
-    """(reta, perna) de um trecho horizontal com `limite` m até a borda livre; `lado`: a perna máxima."""
+def _resto(comp: float, limite: float, lado: float, fi: float, nome: str) -> tuple[float, float]:
+    """(reta, perna) de um trecho horizontal com `limite` m até a borda livre; `lado`: a perna máxima. Perna de pelo menos 10·φ,
+    se couber."""
     reta = min(comp, limite)
-    return reta, min(lado, max(0.0, comp - reta))
+    falta = comp - reta
+    if falta > lado + 1e-9:
+        raise SemArranjo(f"{nome}: a barra ø{fi:g} não ancora no patamar; aumente o patamar")
+    return reta, min(lado, max(falta, 10 * fi / 1000)) if falta > 1e-9 else 0.0
 
 
-def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: float, ap: Apoio, c: float) -> list:
-    """A barra do lance, a `a` da face no lance e a `ap_` no patamar."""
+def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: float, ap: Apoio, c: float, alta: bool = False) -> list:
+    """A barra do lance, a `a` da face no lance e a `ap_` no patamar. `lb` com boa aderência; `alta`: má no patamar."""
     tg, u, h, L, H, q = ln.tg, ln.u, ln.h, ln.L, ln.H, ln.quina
     inf = face == "inferior"
     b0 = -(h - a) * u if inf else -a * u                   # a reta da barra: z = b0 + s·tg
@@ -183,9 +194,9 @@ def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: fl
         s = (z - b0) / tg
         s_quina = s_face + (q if inf else 0.0)
         andado = abs(s - s_quina) * u if reentra else 0.0
-        comp = max(lb - andado, 10 * fi / 1000)
+        comp = max(lb / (0.7 if alta else 1.0) - andado, 10 * fi / 1000)
         limite = abs(s_face + sinal * (pat - c - fi / 2000) - s)
-        reta, perna = _resto(comp, limite, h - 2 * ap_)
+        reta, perna = _resto(comp, limite, h - 2 * ap_, fi, ln.nome)
         x = s + sinal * reta
         pts = [(s, z), (x, z)]
         if perna > 1e-6:
@@ -208,6 +219,8 @@ def barra_do_patamar(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: 
     s_quina = s_face + (q if inf else 0.0)
     comp = max(lb - (abs(s - s_quina) if reentra else 0.0), 10 * fi / 1000)
     s1 = s - sinal * comp / u
+    if not c <= s1 <= L - c:
+        raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} do patamar não ancora no lance; aumente o lance")
     borda = s_face + sinal * (pat - c - fi / 2000)
     return [(borda, z + (1 if inf else -1) * (h - 2 * ap_)), (borda, z), (s, z), (s1, b0 + s1 * tg)]
 
@@ -233,7 +246,7 @@ def _laje(arm: Armacao) -> None:
                     ap_ = c + (max(ft, r.malha(pat, 2, chega).bitola) + fi / 2) / 1000
                 elif pat:
                     ap_ = c + fi / 2000
-                pts = barra_do_lance(ln, face, a, ap_, fi, _lb(e.fck, fi, face == "superior" and h > 0.30), arm.apoio, c)
+                pts = barra_do_lance(ln, face, a, ap_, fi, _lb(e.fck, fi, False), arm.apoio, c, alta=h > 0.30)
                 if not heli:
                     arm.nova(nome, ln.nome, face, 1, fi, s, pts, onde)
                     continue
@@ -275,7 +288,7 @@ def _patamar(arm: Armacao) -> None:
                     ap_ = c + (r.malha("Patamar", 2, face).bitola + fi / 2) / 1000
                 else:
                     ap_ = c + fi / 2000
-                lb = _lb(e.fck, fi, face == "superior" and h > 0.30)
+                lb = _lb(e.fck, fi, h > 0.30)
 
                 def no_lance(ln):
                     a = c + (r.malha(ln.nome, 2, face).bitola + fi / 2) / 1000
@@ -289,7 +302,9 @@ def _patamar(arm: Armacao) -> None:
                 elif not em_u:
                     grupos = [(no_lance(l1), onde, "Lance 1")]
                 else:
-                    g1, g3 = [v for v in onde if v < b / 2], [v for v in onde if v > b / 2 + e.vao_central]
+                    lado = c + fi / 2000                    # só entra no lance a barra que tem cobrimento na borda dele
+                    g1 = [v for v in onde if v <= b / 2 - lado + 1e-9]
+                    g3 = [v for v in onde if v >= b / 2 + e.vao_central + lado - 1e-9]
                     grupos = [(no_lance(l1), g1, "Lance 1"), (livre, [v for v in onde if v not in g1 and v not in g3], ""),
                               (no_lance(l2), g3, "Lance 2")]
                 for pts, vs, entra in grupos:
@@ -312,7 +327,7 @@ def _com_viga(arm: Armacao) -> None:
 
     def corrida(prof: float, fi: float, recuo: float) -> list:
         f0, f1 = (0.0, z0 - prof * u), (L, z0 + L * tg - prof * u)
-        lb = _lb(e.fck, fi, prof < hv - 0.30)
+        lb = _lb(e.fck, fi, False)
         return (_no_apoio(f0, -1, 0.0, ap, cv, lb, fi, recuo, "Viga")[::-1] + [f0, f1]
                 + _no_apoio(f1, 1, H, ap, cv, lb, fi, recuo, "Viga"))
 
@@ -337,10 +352,13 @@ def _com_viga(arm: Armacao) -> None:
     zi = -h + c + (dg.bitola_estribo + dg.bitola_inf / 2) / 1000
     ponta = bv / 2 + l - c
     if e.tipo == "Balanço":
-        # entra na viga até a face de trás e desce ℓb abaixo do topo dela no lado mais baixo do piso
-        x0 = -bv / 2 + cv + (fe + dg.bitola / 2) / 1000
-        perna = min(e.espelho - a + _lb(e.fck, dg.bitola, False), e.espelho + hv * u - cv - fe / 1000 - a - e.piso * tg)
-        if perna < e.espelho - a + 10 * dg.bitola / 1000:
+        # entra na viga até a face de trás, por dentro das barras longitudinais, e desce até ℓb abaixo do topo dela no lado mais
+        # baixo do piso, no que couber; ℓb conta da face da viga, com a reta em má aderência
+        long_ = max(v.bitola_sup, v.bitola_inf, v.bitola_lat if v.n_lat else 0.0)
+        x0 = -bv / 2 + cv + (fe + long_ + dg.bitola / 2) / 1000
+        lb = _lb(e.fck, dg.bitola, False)
+        perna = min(e.espelho - a + lb, e.espelho + hv * u - cv - fe / 1000 - a - e.piso * tg)
+        if perna < e.espelho - a + 10 * dg.bitola / 1000 or 0.7 * (bv / 2 - x0) + perna < lb:
             raise SemArranjo("Degrau: a armadura não ancora na altura da viga; aumente a viga")
         sup, inf = [(ponta, -a), (x0, -a), (x0, -a - perna)], [(x0, zi), (ponta, zi)]
         lados = 1

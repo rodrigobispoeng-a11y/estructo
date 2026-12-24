@@ -55,10 +55,54 @@ def test_barra_de_baixo_do_primeiro_lance_a_mao():
     assert z1 < 153 - 2.5 - d2 - fi / 2 + 1e-9
     perna, reta, rampa, no_patamar = _trechos(b)
     assert reta == pytest.approx(30 - 2.5 - fi / 2 - 3, abs=0.01)
-    assert perna == pytest.approx(max(_lb(b.bitola) - reta, 10 * fi), abs=0.01)
+    # o apoio tem 60 cm e a reta fica nos 30 cm de cima: má aderência (9.3.1), vale 0,7; a perna, vertical, vale inteira
+    assert -z0 < 30
+    assert perna == pytest.approx(max(_lb(b.bitola) - 0.7 * reta, 10 * fi), abs=0.01)
     assert rampa == pytest.approx(s1 * U, abs=0.01)
     assert no_patamar == pytest.approx(max(_lb(b.bitola) - (s1 - quina) * U, 10 * fi), abs=0.01)
     assert b.comprimento_cm == sum(math.ceil(x - 1e-6) for x in (perna, reta, rampa, no_patamar))
+
+
+@pytest.mark.parametrize("tipo", ["Helicoidal", "Em L", "Em U", "Balanço", "Viga central"])
+def test_ancoragem_em_todos_os_apoios(tipo):
+    """Em cada ponta que entra num apoio, 0,7·reta (nos 30 cm de cima; os apoios têm 60 e 90 cm) + perna ≥ ℓb."""
+    arm = armacao(tipo)
+    L = {ln.nome: ln for ln in ea.lances(arm.escada)} if tipo not in an.COM_VIGA else {}
+    n = 0
+    for b in arm.barras:
+        if b.vista not in ("Lance", "Lance 1", "Lance 2", "Viga") or b.familia == "estribo":
+            continue
+        ln = L.get(b.vista)
+        t = _trechos(b)
+        for ponta, reta, z, piso, apoio in ((t[0], t[1], b.pontos[1][1], 0.0, not (ln and ln.patamar_antes)),
+                                            (t[-1], t[-2], b.pontos[-2][1], arm.escada.espelho * arm.escada.degraus if not ln else ln.H,
+                                             not (ln and ln.patamar_depois))):
+            if apoio:
+                n += 1
+                assert (0.7 if piso - z < 0.30 else 1.0) * reta + ponta >= _lb(b.bitola) - 0.01, (b.vista, b.familia)
+    assert n >= 4
+
+
+@pytest.mark.parametrize("vao", [0.15, 0.40, 0.50])
+def test_barras_do_patamar_do_u_com_cobrimento_na_borda_do_lance(vao):
+    """O vão central muda onde a malha do patamar cai; quem entra no lance tem 2,5 cm até a borda dele."""
+    r = armacao("Em U").resultado
+    arm = ea.armar(dataclasses.replace(r, escada=dataclasses.replace(r.escada, vao_central=vao)))
+    for b in arm.da_vista("Patamar"):
+        folga = 0.025 + b.bitola / 2000 - 1e-9
+        for v in b.posicoes:
+            if b.familia.endswith("Lance 1"):
+                assert 0.6 - v >= folga
+            if b.familia.endswith("Lance 2"):
+                assert v - (0.6 + vao) >= folga
+
+
+def test_patamar_curto_e_recusado():
+    """Patamar de 30 cm: 26 cm de reta e 7 de gancho não chegam a ℓb da barra de cima (38 cm com ø10)."""
+    r = armacao("Em U").resultado
+    malhas = [dataclasses.replace(m, bitola=10.0) if (m.trecho, m.direcao, m.face) == ("Lance 1", 1, "superior") else m for m in r.malhas]
+    with pytest.raises(ea.SemArranjo, match="patamar"):
+        ea.armar(dataclasses.replace(r, malhas=malhas, escada=dataclasses.replace(r.escada, patamar=0.30)))
 
 
 def test_barra_livre_do_patamar_e_estribo_a_mao():
@@ -157,8 +201,13 @@ def test_viga_e_degrau_cobrem_o_calculo(tipo):
     assert (est.quantidade - 1) * est.espacamento >= vao - 2 * ea.RECUO_ESTRIBO - 1e-6
     sup = _barra(arm, "Degrau", "degrau superior")
     assert (sup.bitola, sup.quantidade) == (dg.bitola, 16 * dg.n)
-    if tipo == "Balanço":                                     # atravessa a viga e desce ℓb a partir da face do engaste
-        assert sum(_trechos(sup)) - 120 + 2.5 + 0.05 * sup.bitola >= _lb(sup.bitola) - 0.01
+    if tipo == "Balanço":                                     # atravessa a viga (má aderência) e desce, ℓb da face do engaste
+        reta, perna = _trechos(sup)
+        assert 0.7 * (reta - 120 + 2.5) + perna >= _lb(sup.bitola)
+        x0 = 100 * min(p[0] for p in sup.pontos)              # a perna passa por dentro das barras da viga, sem bater
+        for b in arm.da_vista("Viga"):
+            if b.familia in ("viga superior", "viga inferior"):
+                assert min(abs(x0 - 100 * y) for y in b.posicoes) >= (b.bitola + sup.bitola) / 20 - 1e-6
 
 
 @pytest.mark.parametrize("tipo", list(ESCADAS))

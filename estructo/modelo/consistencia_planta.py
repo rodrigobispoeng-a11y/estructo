@@ -649,7 +649,7 @@ def escadas_mal_apoiadas(edificio, pav) -> list[tuple[str, str]]:
             saida.append(("C-09", e.id))
         elif e.tipo == "Balanço" and not (tem("Início", ("Pilar",)) and tem("Fim", ("Pilar",))):
             saida.append(("C-10", e.id))
-        elif e.tipo in ("Lisa", "Plissada") and tem("Início", ("Laje",)) and edificio.modelo_estrutural != "VI":
+        elif e.tipo not in ("Espinha de peixe", "Balanço") and tem("Início", ("Laje",)) and edificio.modelo_estrutural != "VI":
             saida.append(("C-11", e.id))
     return saida
 

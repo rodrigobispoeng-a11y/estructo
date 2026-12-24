@@ -1827,6 +1827,8 @@ def _figuras_escadas(pavimento, camada: str) -> list[Figura]:
             continue
         lado = float(e.largura) / 4                     # o título a um quarto da largura, fora da seta
         posicao = ((x0 + x1) / 2 - uy * lado, (y0 + y1) / 2 + ux * lado)
+        if esc.muda_de_direcao(e):                      # K.9d4
+            posicao = esc.eg.lugar_do_titulo(e)
         saida.append(Figura(escada.id, "Escada", escada.nome, (contorno,), camada=camada,
                             eixo=((float(x0), float(y0)), (float(x1), float(y1))), titulo=escada.nome,
                             posicao_rotulo=posicao, arestas=linhas))

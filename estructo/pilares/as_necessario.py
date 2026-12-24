@@ -25,6 +25,7 @@ import math
 from dataclasses import dataclass, replace
 
 BITOLA_MIN_MM = 3.0        # a `Barra` aceita bitolas a partir de 3 mm (verificação de unidade)
+SECOES_NA_BUSCA = 12       # as mais solicitadas do arranjo escolhido, na bisseção
 TOL_RELATIVA = 1e-3        # bisseção até 0,1 % do As do arranjo
 
 
@@ -74,12 +75,27 @@ def as_necessario(escolha, tol: float = TOL_RELATIVA) -> AsNecessario:
     f_piso = (BITOLA_MIN_MM / phi_min) ** 2
     if not secoes or a_arr <= 0.0:
         return AsNecessario(as_min, 0.0, a_arr)
-    # o caso comum: o As,mín já passa em todas as seções → o mínimo governa (uma só verificação)
     f_min = max(as_min / a_arr, f_piso)
     if f_min >= 1.0:             # o arranjo escolhido (que passa) já está no mínimo
         return AsNecessario(as_min, min(as_min, a_arr), a_arr)
-    if _passa(secao_escalada(sec, f_min), secoes):
+    # P.15d3b (desempenho): a busca só com as seções mais solicitadas e, no fim, todas de uma vez. O resultado é o mesmo da
+    # busca com todas: menos aço que o das mais solicitadas também não passa em todas, e o achado é verificado em todas
+    por_uso = [v.secao for v in sorted(escolha.resultado.verificadas, key=lambda v: -getattr(v, "aproveitamento", 0.0))]
+    n = SECOES_NA_BUSCA
+    while True:
+        f = _menor_fator(sec, por_uso[:n], f_min, tol)
+        if n >= len(por_uso) or f == 1.0 or _passa(secao_escalada(sec, f), por_uso[n:]):
+            break
+        n *= 4
+    if f == f_min:               # o caso comum: o As,mín passa em todas as seções e governa
         return AsNecessario(as_min, max(as_min, f_piso * a_arr), a_arr)
+    return AsNecessario(as_min, f * a_arr, a_arr)
+
+
+def _menor_fator(sec, secoes, f_min: float, tol: float) -> float:
+    """O menor fator de área com que a seção passa em todas as `secoes`, por bisseção de `f_min` a 1 (que passa)."""
+    if _passa(secao_escalada(sec, f_min), secoes):
+        return f_min
     lo, hi = f_min, 1.0          # lo não passa; hi (o arranjo escolhido) passa
     while hi - lo > tol:
         f = 0.5 * (lo + hi)
@@ -87,7 +103,7 @@ def as_necessario(escolha, tol: float = TOL_RELATIVA) -> AsNecessario:
             hi = f
         else:
             lo = f
-    return AsNecessario(as_min, hi * a_arr, a_arr)
+    return hi
 
 
 BITOLA_MAX_MM = 50.0       # a `Barra` aceita bitolas até 50 mm: o fator da bisseção para em (50/φ)²

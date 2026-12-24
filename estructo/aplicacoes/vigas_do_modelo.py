@@ -179,8 +179,17 @@ def _com_tarja_da_secao(desenhar):
 
 
 def _desenho_armada(vp, gabarito):
-    return lambda nome: vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito,
-                                     sem_calculo=getattr(vp, "erro_calculo", None) is not None)
+    sem_calculo = getattr(vp, "erro_calculo", None) is not None
+
+    def desenhar(nome):
+        doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito, sem_calculo=sem_calculo)
+        if not sem_calculo and vp.armacao.origem != "TQS":       # P.15d3a: a armadura importada não é a do cálculo
+            from estructo.aplicacoes import conferencia_viga as cv
+            exigido = cv.exigencias(doc, vp.dimensionamento, vp.armacao)
+            if exigido:
+                doc.aplicacao["exigido"] = exigido
+        return doc
+    return desenhar
 
 
 _SEM_CABOS = [False]

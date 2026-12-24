@@ -188,6 +188,12 @@ class Pavimento:
     # 60 % a menos), como o redutor por piso do TQS, informado pelo engenheiro (opcional; NBR 6120:2019, 6.12);
     # None = sem redução (`analitico.sobrecarga_reduzida`)
     redutor_sobrecarga: float | None = None
+    # TR.2 (VI.12, D-2741): ações indiretas do piso, vazias por padrão (`analitico.temperatura`): (variação uniforme,
+    # face de cima − face de baixo) em °C, positiva = aquecimento; o segundo caso é alternativo ao primeiro. A retração
+    # é a temperatura equivalente em módulo (°C), sempre encurtamento
+    temperatura: tuple[float, float] | None = None
+    temperatura_2: tuple[float, float] | None = None
+    retracao: float | None = None
     # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha (TER, SUP, HALL, COB, ATC), editável na lista de
     # pavimentos; vazia = a do nome (`sigla_do_pavimento`)
     sigla: str = ""
@@ -776,6 +782,9 @@ class Projeto:
     # M.2 (ADR-0008, 6; D-160): registro dos pedidos da IA pelo MCP, só acrescentado; cada linha é um dicionário JSON
     # (data, cliente, nível, ferramenta, parâmetros, resultado, ids, revisão), para a trilha de auditoria (7.5)
     registro_ia: list[dict] = field(default_factory=list)
+    # N.4e (D-105): objetos paramétricos guardados no projeto (viajam no arquivo dele): {"categoria", "definicao"}, na
+    # forma de `biblioteca_parametrica.dados_dos_itens`; muda por `SubstituirObjetosDoProjeto` (tela)
+    objetos_parametricos: list[dict] = field(default_factory=list)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1

@@ -382,7 +382,7 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
                                   gama, v, gama * v))
         onde = "em projeção horizontal"
         if inclinada:
-            area, onde = area * esc.um_sobre_cos(r), "na área inclinada, D-1676"
+            area, onde = esc.area_inclinada(r), "na área inclinada, D-1676"
         for c in _validas(r):
             s.parcelas.append(Parcela(_caso(edificio, c), escada.id, r.nome,
                                       f"{descricao_da_carga(c)} ({onde})", c.valor, area,

@@ -101,7 +101,7 @@ def montar(sap: Sap, e: E, m: an.Malha, casos: list[str], fina: bool) -> None:
                     certo(s.AreaObj.SetLoadUniform(f"a{k}", c, valor, direcao, False, "Global"), "carga na área")
     if m.viga:
         b = p[casos[0]].elementos[0]
-        certo(s.PropFrame.SetGeneral("VIGA", "C", e.viga_h, e.viga_b, b.a, 0.0, 0.0, b.j, b.iz, b.iy, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), "seção")
+        certo(s.PropFrame.SetGeneral("VIGA", "C", e.viga_h, e.viga_b, b.a, 0.0, 0.0, b.jt, b.iz, b.iy, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), "seção")
         for k, (i, j) in enumerate(zip(m.viga, m.viga[1:])):
             certo(s.FrameObj.AddByPoint(f"n{i}", f"n{j}", "", "VIGA", f"b{k}"), "barra")
             for c in casos:

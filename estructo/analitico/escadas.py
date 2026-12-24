@@ -53,6 +53,7 @@ class PontaEscada:
     fator: float = 0.5
     patamares: tuple[tuple[str, float], ...] = ()   # (laje do patamar solto, fração do total dela) nesta ponta
     especial: bool = False                # K.9d4: a carga da ponta é a reação da análise em cascas, não uma fração
+    rampa: bool = False                   # D-2912: a ponta de uma laje em rampa (`rampas.pes`); `escada_id` é o da laje
 
 
 def _grelhas(edificio) -> list[tuple[float, str, int, int]]:

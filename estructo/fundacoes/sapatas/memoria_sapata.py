@@ -19,6 +19,7 @@ import re
 from types import SimpleNamespace as NS
 
 from estructo import memoria as me
+from estructo.memoria_enxuta import combinacoes_curtas
 
 KN_POR_TF = 9.80665
 NORMA_SOLO = "NBR 6122:2022, 7.6.2"
@@ -41,14 +42,29 @@ def texto_do_motor(t: str, atende: bool | None = None) -> str:
     «×» quando não: a comparação fica, sem afirmar o que não vale)."""
     def conv(m, fator, unidade):
         return f"{float(m.group(1)) / fator:.2f} {unidade}"
-    t = me.limpar(t)
+    t = _comparacoes(me.limpar(t), atende)           # antes da conversão: os dois números na unidade do motor
     t = re.sub(r"(-?\d+(?:\.\d+)?) ?kN·m", lambda m: conv(m, KN_POR_TF, "tf·m"), t)
     t = re.sub(r"(-?\d+(?:\.\d+)?) ?kN/m(?![²\w])", lambda m: conv(m, KN_POR_TF, "tf/m"), t)
     t = re.sub(r"(-?\d+(?:\.\d+)?) ?kN(?![·/\w])", lambda m: conv(m, KN_POR_TF, "tf"), t)
     t = re.sub(r"(-?\d+(?:\.\d+)?) ?kPa", lambda m: conv(m, KN_POR_TF, "tf/m²"), t)
-    t = t.replace("≤?", "≤" if atende else "×").replace("≥?", "≥" if atende else "×")
     return re.sub(r"(?<![\d.])(\d+)\.(\d+)(?![.\d])", lambda m: m.group(0) if _e_item(t[:m.start()])
                   and not _com_unidade(t[m.end():]) else f"{m.group(1)},{m.group(2)}", t)
+
+
+def _comparacoes(t: str, atende: bool | None) -> str:
+    """RE.1: o sinal pelos dois números da comparação («VSd = 56,16 tf > VRd1 = 39,81 tf» na seção que atende com
+    estribos); sem os dois números na mesma unidade, ou iguais no arredondamento, pela situação."""
+    def sinal(m):
+        a, b = float(m.group(1)), float(m.group(5))
+        unidade, outra = m.group(2).strip(), re.match(r"\s?([^\s;,.()]*)", t[m.end():]).group(1)
+        if a == b or (unidade and unidade != outra):
+            return m.group(0)
+        menor = m.group(3) == "≤?"
+        ok = a < b if menor else a > b
+        return f"{m.group(1)}{m.group(2)}{('≤' if ok else '>') if menor else ('≥' if ok else '<')}{m.group(4)}{m.group(5)}"
+    t = re.sub(r"(?<![\d.])(-?\d+(?:\.\d+)?)([^\d≤≥;=]{0,8})(≤\?|≥\?)(\s*(?:(?!-?\d)[^=≤≥;()]*(?:\([^()]*\)[^=≤≥;()]*)*= ?)?)(-?\d+(?:\.\d+)?)(?![\d.]*[·Ø/])",
+               sinal, t)
+    return t.replace("≤?", "≤" if atende else "×").replace("≥?", "≥" if atende else "×")
 
 
 def _com_unidade(depois: str) -> bool:
@@ -103,7 +119,7 @@ def _dados(edificio, sp, pav, s) -> me.Secao:
              ("Concreto e aço", f"fck = {_br(mat.fck, 0)} MPa; fyk = {_br(mat.fyk, 0)} MPa"),
              ("Cobrimento nominal", f"{_br(cob * 100, 1)} cm"),
              ("Modelo", "motor do SapataCalc (rígida: CEB-70 e bielas; flexível: placa), solo de contato rígido"),
-             ("Combinações", ", ".join(c.nome for c in sp.combinacoes) or "—")]
+             ("Combinações", combinacoes_curtas(", ".join(c.nome for c in sp.combinacoes)) or "—")]
     return me.Secao("Dados da sapata", [me.ChaveValor(pares)])
 
 
@@ -206,6 +222,13 @@ def _itens_do_motor(sp) -> list[me.Secao]:
     return _secoes_de(sp.resultado.motor["verificacoes"])
 
 
+def _indice(item: str, detalhe: str) -> float | None:
+    """RE.1: a armadura superior não tem comparação que ordene as combinações: governa o maior momento negativo."""
+    if item != "Armadura superior (tração no topo)":
+        return None
+    return max((abs(float(x)) for x in re.findall(r"momento negativo (-?\d+(?:\.\d+)?)", detalhe)), default=0.0)
+
+
 def _secoes_de(verificacoes) -> list[me.Secao]:
     """[(combinação, item, estado, atende, detalhe, fonte)] do motor → uma seção por item (`_itens_do_motor`)."""
     por_item: dict[str, dict[tuple, list[str]]] = {}
@@ -222,7 +245,7 @@ def _secoes_de(verificacoes) -> list[me.Secao]:
         for (detalhe, atende), combs in sorted(resultados.items(), key=lambda kv: (kv[0][1] is not False,
                                                                                     kv[0][1] is not None)):
             blocos.append(me.Verificacao(item, None, None, "", ref, _situacao(atende), combinacao=", ".join(combs),
-                                         calculo=texto_do_motor(detalhe, atende)))
+                                         calculo=texto_do_motor(detalhe, atende), indice=_indice(item, detalhe)))
         if fontes[item]:
             blocos.append(me.Paragrafo(f"Fonte do motor: {texto_do_motor(fontes[item], True)}", completo=True))
         secoes.append(me.Secao(item, blocos))
@@ -249,7 +272,7 @@ def memoria_da_sapata(edificio, sp) -> me.Memoria:
     for aviso in (r.motor["envoltoria"].get("avisos") or []):
         m.secoes[0].blocos.append(me.Aviso(texto_do_motor(aviso)))
     if any(v.situacao == me.NAO_VERIFICADO for v in m.verificacoes()):
-        m.pendencias.append(f"Sapata {sp.nome}: há verificação sem dado para concluir (ver a memória).")
+        m.pendencias.append("há verificação sem dado para concluir (ver a memória).")
     return m
 
 
@@ -418,7 +441,7 @@ def memoria_da_sapata_do_equilibrio(edificio, ap) -> me.Memoria | None:
     for aviso in (motor["envoltoria"].get("avisos") or []):
         m.secoes[0].blocos.append(me.Aviso(texto_do_motor(aviso)))
     if any(v.situacao == me.NAO_VERIFICADO for v in m.verificacoes()):
-        m.pendencias.append(f"{m.elemento}: há verificação sem dado para concluir (ver a memória).")
+        m.pendencias.append("há verificação sem dado para concluir (ver a memória).")
     return m
 
 

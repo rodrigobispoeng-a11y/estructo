@@ -638,18 +638,31 @@ def _rigidez_so_iy(el: Elemento, antigo: Elemento, rg: _Rigidez) -> _Rigidez | N
     return novo
 
 
-def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
+def _chave_da_rigidez(el: Elemento, nos) -> bytes:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
                           el.offset_i, el.offset_j, el.n_geo, el.kg_consistente, tuple(nos[el.i]), tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
-    chave = _resumo(chave)
+    return _resumo(chave)
+
+
+def _rigidez_do_elemento(el: Elemento, nos, chave: bytes | None = None) -> _Rigidez:
+    chave = chave or _chave_da_rigidez(el, nos)
     rg = _MEMORIA_RIGIDEZ.get(chave)
     if rg is None:
         rg = _Rigidez(el, nos)
-        if len(_MEMORIA_RIGIDEZ) >= _limite(MEMORIA_RIGIDEZ_MAX):
-            _MEMORIA_RIGIDEZ.clear()
-        _MEMORIA_RIGIDEZ[chave] = rg
+        _guardar(_MEMORIA_RIGIDEZ, _limite(MEMORIA_RIGIDEZ_MAX), chave, rg)
     return rg
+
+
+def _guardar(memoria: dict, maximo: int, chave: bytes, valor) -> None:
+    if len(memoria) >= maximo:
+        memoria.clear()
+    memoria[chave] = valor
+
+
+def _especial(el: Elemento) -> bool:
+    """O elemento com GL liberado, mola na ponta ou P-Δ, cuja rigidez as pilhas não fazem."""
+    return bool(any(el.lib_i) or any(el.lib_j) or el.n_geo or any(el.mola_giro or ()) or el.molas_ponta)
 
 
 class PilhasDeRigidez:
@@ -669,7 +682,7 @@ class PilhasDeRigidez:
         for a in range(0, n, LOTE_GRANDE):
             self._lote(elementos[a:a + LOTE_GRANDE], a, pontos)
         for m, el in enumerate(elementos):
-            if (any(el.lib_i) or any(el.lib_j) or el.n_geo or any(el.mola_giro or ()) or el.molas_ponta):
+            if _especial(el):
                 rg = self.especiais[m] = _Rigidez(el, nos)
                 self.k[m], self.kg[m] = rg.k, rg.kg
 
@@ -745,19 +758,70 @@ def montar_e_reduzir(p: Problema, pilhas: PilhasDeRigidez) -> tuple:
     return mola, acop, preso, inativo, T, ind, Kr, livre
 
 
+def _chave_do_elemento(el: Elemento, nos) -> bytes:
+    return pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
+                         el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
+                         el.engaste_j, el.imposta, tuple(nos[el.i]),
+                         tuple(nos[el.j])),
+                        protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
-    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
-                          el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
-                          el.engaste_j, el.imposta, tuple(nos[el.i]),
-                          tuple(nos[el.j])),
-                         protocol=pickle.HIGHEST_PROTOCOL)
+    chave = _chave_do_elemento(el, nos)
     d = _MEMORIA_ELEMENTOS.get(chave)
     if d is None:
         d = _Dados(el, nos, _rigidez_do_elemento(el, nos))
-        if len(_MEMORIA_ELEMENTOS) >= MEMORIA_ELEMENTOS_MAX:
-            _MEMORIA_ELEMENTOS.clear()
-        _MEMORIA_ELEMENTOS[chave] = d
+        _guardar(_MEMORIA_ELEMENTOS, MEMORIA_ELEMENTOS_MAX, chave, d)
     return d
+
+
+LOTE_MINIMO = 16                 # elementos novos: abaixo disso um a um
+
+
+def _rigidez_em_lote(elementos: list, nos) -> list[_Rigidez]:
+    """PG.80: o `_Rigidez` de cada elemento (nenhum `_especial`), das `PilhasDeRigidez`: os mesmos números, bit a bit. As
+    matrizes são cópias, para uma barra guardada não segurar as pilhas de todas."""
+    saida = []
+    for a in range(0, len(elementos), LOTE_DOS_DADOS):
+        ps = PilhasDeRigidez(elementos[a:a + LOTE_DOS_DADOS], nos)
+        for m, L in enumerate(ps.L):
+            rg = _Rigidez.__new__(_Rigidez)
+            rg.L, rg.rot, rg.t, rg.gl = L, ps.rot[m].copy(), ps.t[m].copy(), ps.gl[m].copy()
+            for v in (rg.rot, rg.t, rg.gl):
+                v.setflags(write=False)
+            rg.k = rg.kx = rg.kc = ps.k[m].copy()
+            rg.e, rg.c, rg.m = _E_INTEIRA, _C_INTEIRA, _M_INTEIRA
+            rg.kg = ps.kg[m].copy()
+            saida.append(rg)
+    return saida
+
+
+LOTE_DOS_DADOS = 2000            # elementos por pilha: ~8 MB de cada vez
+
+
+def _cargas_em_lote(elementos: list, rigidezes: list) -> list[_Dados]:
+    """PG.80: o `_Dados` de cada elemento só com carga uniforme e sem GL liberado, com `_cargas_locais` e `globais` em
+    pilhas: `np.matmul` faz para cada um o mesmo produto do `@` (conferido no teste), e `_engastamento` vai por coluna."""
+    saida = []
+    for a in range(0, len(elementos), LOTE_DOS_DADOS):
+        els, rgs = elementos[a:a + LOTE_DOS_DADOS], rigidezes[a:a + LOTE_DOS_DADOS]
+        q = np.matmul(np.stack([rg.rot for rg in rgs]), np.array([el.q for el in els], dtype=float)[:, :, None])[:, :, 0]
+        L, L2 = np.array([rg.L for rg in rgs]), np.array([rg.L ** 2 for rg in rgs])          # o `**` do Python
+        qx, qy, qz = q[:, 0], q[:, 1], q[:, 2]
+        f = np.zeros((len(els), 12))
+        f[:, 0] = f[:, 6] = qx * L / 2
+        f[:, 1] = f[:, 7] = qy * L / 2
+        f[:, 2] = f[:, 8] = qz * L / 2
+        f[:, 4], f[:, 5] = -qz * L2 / 12, qy * L2 / 12
+        f[:, 10], f[:, 11] = qz * L2 / 12, -qy * L2 / 12
+        fg = np.matmul(np.stack([rg.t for rg in rgs]).transpose(0, 2, 1), f[:, :, None])[:, :, 0]
+        for m, (el, rg) in enumerate(zip(els, rgs)):
+            fm = f[m].copy()                          # cópias, como as da rigidez
+            fm.setflags(write=False)
+            d = _Dados(el, None, rg, fm)
+            d._globais = (rg.kg, fg[m].copy())
+            saida.append(d)
+    return saida
 
 
 def _montar(p: Problema, dados: list | None = None, guardada: "MontagemGuardada | None" = None):
@@ -1157,8 +1221,38 @@ def deslocamentos_varios(problemas, metodo: str = "auto") -> list:
 
 
 def dados_dos_elementos(p: Problema) -> list:
-    """Os `_Dados` de cada elemento do problema, na ordem."""
-    return [_dados_do_elemento(el, p.nos) for el in p.elementos]
+    """Os `_Dados` de cada elemento do problema, na ordem. PG.80 (24/12/2026): os que não estão na memória saem em lote
+    (a rigidez dos comuns e as cargas uniformes); os outros, um a um, como `_dados_do_elemento`."""
+    nos = p.nos
+    chaves = [_chave_do_elemento(el, nos) for el in p.elementos]
+    dados = [_MEMORIA_ELEMENTOS.get(c) for c in chaves]
+    novos: dict = {}                                    # chave → o primeiro elemento com ela
+    for k, (c, d) in enumerate(zip(chaves, dados)):
+        if d is None:
+            novos.setdefault(c, k)
+    if len(novos) < LOTE_MINIMO:
+        return [d if d is not None else _dados_do_elemento(el, nos) for el, d in zip(p.elementos, dados)]
+    els = {c: p.elementos[k] for c, k in novos.items()}
+    da_rigidez = {c: _chave_da_rigidez(el, nos) for c, el in els.items()}
+    rigidez = {cr: _MEMORIA_RIGIDEZ.get(cr) for cr in da_rigidez.values()}
+    fazer = {da_rigidez[c]: el for c, el in els.items() if rigidez[da_rigidez[c]] is None and not _especial(el)}
+    for cr, rg in zip(fazer, _rigidez_em_lote(list(fazer.values()), nos)):
+        rigidez[cr] = rg
+        _guardar(_MEMORIA_RIGIDEZ, _limite(MEMORIA_RIGIDEZ_MAX), cr, rg)
+    feitos, uniformes = {}, []
+    for c, el in els.items():
+        rg = rigidez[da_rigidez[c]]
+        if rg is None:
+            rg = _rigidez_do_elemento(el, nos, da_rigidez[c])
+        if (len(rg.c) or el.pontuais or any(el.engaste) or el.engaste_j is not None or el.imposta is not None):
+            feitos[c] = _Dados(el, nos, rg)
+        else:
+            uniformes.append((c, el, rg))
+    for (c, _el, _rg), d in zip(uniformes, _cargas_em_lote([u[1] for u in uniformes], [u[2] for u in uniformes])):
+        feitos[c] = d
+    for c in novos:
+        _guardar(_MEMORIA_ELEMENTOS, MEMORIA_ELEMENTOS_MAX, c, feitos[c])
+    return [d if d is not None else feitos[c] for c, d in zip(chaves, dados)]
 
 
 def resolver(p: Problema, metodo: str = "auto", dados: list | None = None) -> Resultado:

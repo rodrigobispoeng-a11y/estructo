@@ -33,9 +33,16 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 
 ## Conferido nos exemplos (SE.9, 24/12/2026)
 
+- Bloco flexível (exemplo de três estacas, 11 × 11 divisões): grelha de barras com a largura da faixa, metade no bordo, e a altura do bloco; torção ÷ 4;
+  G = 0,4·E; pilar e estacas ligados por braços muito rígidos aos nós dentro da seção; até 12 estacas; divisões dadas pelo usuário (D-2880).
 - Várias sondagens: média ponderada pelo inverso da distância; na estaca, das grandezas do solo de cada metro.
 - Estaca: Aoki e Velloso com o NSPT do próprio metro no atrito e na ponta; a carga desce pelo atrito primeiro; recalque da ponta por Mindlin até o
   indeslocável da sondagem; E pela faixa do NSPT da leitura no fim de cada camada; encurtamento do fuste somado.
+- Ponta em carga: recebe o que passa da resistência lateral, em 6 anéis de áreas iguais. Acima da ruptura, a carga é cortada e o recalque, aumentado.
+- CRV da sapata pelo recalque: centro da área flexível, camadas de 1 m contadas da base até o fim da sondagem, média dos CRV dos furos.
+- Método do CRV da sapata no `CRITSISE.DAT`, primeira das três linhas parecidas: campo 1 = 1 valores padronizados (campo 2: tipo de solo, SPT ou
+  tensão), 2 placa, 3 recalque (campo 6: 1 valor típico, 2 Schmertmann, 3 Teixeira e Godoy, 4 Schultze e Sherif, 5 Parry, 6 Boussinesq, 7 Rausch,
+  8 e 9 edométrico).
 - CRV do nó: a força que ele passa ao solo ÷ o recalque dele. CRH: n_h·z·diâmetro·1 m, z a partir da cabeça.
 - Sapata e tubulão: por padrão, tensão básica do solo (com a largura, na areia; no tubulão, a do quadrado de mesma área) e a tabela de CRV por
   tensão. CRH da sapata igual ao CRV.
@@ -57,7 +64,3 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 
 A aba «Fundações e solo» da janela da interação reúne o que no SISEs fica nos editores de sapatas, estacas, tubulões e sondagens: a lista das fundações, a sondagem de
 cada uma (D-2890) e a linha das tabelas de coeficientes por camada (D-2891).
-
-## Ainda sem confirmar
-
-A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto): SE.9c.

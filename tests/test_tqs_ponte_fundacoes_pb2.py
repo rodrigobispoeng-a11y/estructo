@@ -388,3 +388,12 @@ def test_bloco_fora_da_malha_vai_com_distancias_fornecidas():
     d2 = ida.pacote(_edificio())
     b2 = next(f for f in d2["plantas"][0]["fundacoes"] if f["nome"] == "B1")
     assert b2["formato"] == 0 and dict(mt.fundacao("P0", b2)[9])["pileCapDistMode"] == 0
+
+
+def test_sapata_de_altura_constante_vai_com_o_topo_igual_a_base():
+    """D-2943: medido no LDF da OBRA-10 (220 × 220 na base e no topo, altura e rodapé 40)."""
+    e = _edificio()
+    s = e.pavimentos[0].sapatas[0]
+    s.altura_borda = s.altura
+    f = ida.pacote(e)["plantas"][0]["fundacoes"][0]
+    assert f["rodape"] == f["altura"] and f["topo"] == f["base"] == [150.0, 120.0]

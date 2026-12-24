@@ -66,7 +66,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     for x in elementos:
         x.pop("revisao", None)
         for d in (x, *(x.get("estacas") or ())):               # SE.7b: o hash de quem não escolheu sondagem nem linha de tabela não muda
-            if d.get("sondagem") == "":
+            if isinstance(d, dict) and d.get("sondagem") == "":   # as do muro são um dicionário só
                 del d["sondagem"]
         for c in x.get("camadas") or ():
             if isinstance(c, dict) and c.get("linhas") == {}:

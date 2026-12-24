@@ -1,4 +1,4 @@
-"""Exemplos de validação para carregar em Projeto e obra (item 8.63, pedido do engenheiro em 2026-11-03). Sem Streamlit.
+"""Exemplos de validação dos testes do motor da cortina (item 8.63 do MuroCalc).
 
 Só os números de ENTRADA dos casos que os testes de validação já usam (geometria, solos, cargas), com nome genérico e a
 citação curta da fonte; nada de nomes de obra, cliente, carimbo, textos ou figuras das fontes. Cada exemplo traz o

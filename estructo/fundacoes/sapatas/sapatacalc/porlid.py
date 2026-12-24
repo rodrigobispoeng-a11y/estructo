@@ -68,7 +68,6 @@ import re
 from dataclasses import dataclass, asdict
 
 TF_KN = 9.80665  # kN por tf (gravidade padrão, exata por definição) — padrão
-TF_KN_TQS = 10.0  # kN por tf quando as cargas foram lançadas no TQS como kN/10 (prática usual)
 LINHAS_CABECALHO = 10  # linhas não vazias em que o cabeçalho é procurado
 REQUERIDOS = ('Fz', 'Fx', 'Fy', 'Mx', 'My')
 OPCIONAIS = ('Mz',)
@@ -173,15 +172,6 @@ def caso_do_titulo(titulo: str) -> str:
     if tipo == 'base':
         return CASO_BASE
     return titulo
-
-
-def tipo_do_caso(chave: str) -> str:
-    if chave == CASO_BASE:
-        return 'base'
-    for palavra, (prefixo, _) in TIPOS_COM_ANGULO.items():
-        if chave.startswith(prefixo + '_'):
-            return palavra
-    return tipo_do_titulo(chave)
 
 
 def rotulo_caso(chave: str) -> str:

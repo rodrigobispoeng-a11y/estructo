@@ -264,6 +264,10 @@ def test_valor_no_cursor_marcas_e_opcoes(janela):
     j.escolher_tipo("Em L")
     assert j.calcular()
     j.vista.desenhar_agora()
+    barra = j.vista._atores["legenda"][0]
+    ren = j.vista.renderer.ren
+    ren.GetRenderWindow().Render()              # VE.32: a legenda desta tela segue a altura da área gráfica
+    assert barra.GetMaximumHeightInPixels() == ren.GetSize()[1] and barra.GetMaximumWidthInPixels() == round(0.24 * ren.GetSize()[1])
     k = len(j.malha.cascas) // 2
     x, y = (round(v) for v in j.vista.pixel_do_ponto(j.vista._centro(k)))
     assert j.vista.elemento_no_pixel(x, y) == k

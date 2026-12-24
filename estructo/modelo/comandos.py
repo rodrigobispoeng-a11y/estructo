@@ -1572,10 +1572,12 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
                      apagados=(apagado,))
 
 
-def _lados_da_viga(viga) -> tuple[float, float]:
-    """Deslocamentos das duas faces em relação ao eixo, pela normal à esquerda do sentido (mesma convenção de
-    `geometria.solidos.faixa_viga`): (direita, esquerda)."""
-    b, e = float(viga.b), float(viga.excentricidade)
+def _lados_da_viga(viga, trecho: int) -> tuple[float, float]:
+    """Deslocamentos das duas faces do trecho em relação ao eixo, pela normal à esquerda do sentido (mesma convenção de
+    `geometria.solidos.faixa_viga`): (direita, esquerda). A largura e a excentricidade do trecho valem sobre as da viga."""
+    from estructo.modelo.trechos_viga import secao_do_trecho
+    secao = secao_do_trecho(viga, trecho)
+    b, e = secao["b"], secao["exc"]
     if viga.alinhamento == "Face superior":
         return (-b + e, e)
     if viga.alinhamento == "Face inferior":
@@ -1596,17 +1598,17 @@ def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
         raise ComandoRecusado(f"{viga.nome} não é uma viga")
     _sem_excecao_de_eixo(viga)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
-    trechos = [(a, b) for a, b in zip(pontos, pontos[1:]) if math.dist(a, b) > pg.TOL]
+    trechos = [(k, a, b) for k, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.dist(a, b) > pg.TOL]
     if not trechos:
         raise ComandoRecusado("viga sem eixo")
     px, py = map(float, ponto_viga)
 
     def dist_trecho(t):
-        (ax, ay), (bx, by) = t
+        _k, (ax, ay), (bx, by) = t
         dx, dy = bx - ax, by - ay
         u = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
         return math.hypot(px - ax - u * dx, py - ay - u * dy)
-    (ax, ay), (bx, by) = min(trechos, key=dist_trecho)
+    indice, (ax, ay), (bx, by) = min(trechos, key=dist_trecho)
     comp = math.hypot(bx - ax, by - ay)
     d = ((bx - ax) / comp, (by - ay) / comp)
     n = (-d[1], d[0])
@@ -1617,7 +1619,7 @@ def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
     if abs(d[0] * (ry - qy) - d[1] * (rx - qx)) / ca > math.sin(ANGULO_PARALELO):
         raise ComandoRecusado("a face escolhida não é paralela à viga")
     t_clique = (px - ax) * n[0] + (py - ay) * n[1]
-    face = min(_lados_da_viga(viga), key=lambda s_: abs(s_ - t_clique))
+    face = min(_lados_da_viga(viga, indice), key=lambda s_: abs(s_ - t_clique))
     t_alvo = (qx - ax) * n[0] + (qy - ay) * n[1]
     delta = t_alvo - face
     if abs(delta) <= pg.TOL:

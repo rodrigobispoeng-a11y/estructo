@@ -75,6 +75,8 @@ def secoes_com_trecho(viga, indice: int, **campos) -> list[dict]:
     for k in ("dfs", "exc"):
         if abs(valores[k] - float(da_viga[k])) > 1e-9:
             entrada[k] = valores[k]
+    if (_entrada(viga, indice) or {}).get("inercia"):       # D-1622: a inércia própria do trecho não muda com a seção
+        entrada["inercia"] = copy.deepcopy(_entrada(viga, indice)["inercia"])
     outras = [copy.deepcopy(t) for t in (viga.secoes_trecho or []) if not (isinstance(t, dict)
                                                                            and t.get("trecho") == indice)]
     if len(entrada) > 1:

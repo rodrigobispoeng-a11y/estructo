@@ -4838,8 +4838,9 @@ class _Gerador:
             j = lado == "fim"
             if f >= 1.0 or any(abs((s1 if j else s0) - x) <= TOL_PONTA_PILAR for _k, s0, s1 in intervalos):
                 continue
-            face = next(((z0 if j else z1) for z0, z1, s, _no in self.zonas.get(v.id, ()) if abs(min(max(s, z0), z1) - x) <= pg.TOL), x)
-            de, ate = min(x, face) - lig.NO_APOIO, max(x, face) + lig.NO_APOIO
+            # a ponta desenhada junto da face é prolongada: o nó `s` do apoio fica além de x (D-2031, D-2426)
+            trecho = next(((z0 if j else z1, s) for z0, z1, s, _no in self.zonas.get(v.id, ()) if abs(min(max(s, z0), z1) - x) <= pg.TOL), (x,))
+            de, ate = min(x, *trecho) - lig.NO_APOIO, max(x, *trecho) + lig.NO_APOIO
             achadas = [(abs((s1 if j else s0) - x), k) for k, s0, s1 in intervalos if de <= (s1 if j else s0) <= ate]
             if not achadas:
                 self.aviso("K3-ARTICULACAO-SEM-TRECHO", f"{v.nome}: articulação em s = {x:.2f} m sem trecho de viga nessa ponta; "

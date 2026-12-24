@@ -203,3 +203,45 @@ def test_grelha_fator_no_pilar_de_qualquer_largura(largura):
     assert m_depois == pytest.approx(0.5 * el_depois, rel=1e-6)
     m_antes, m_depois = _momentos_no_p2(largura, [_a(3.0, "fim", 0.0), _a(3.0, "inicio", 0.0)])
     assert math.hypot(m_antes, m_depois) == pytest.approx(0.0, abs=1e-6)
+
+
+def _momentos_das_pontas(proj, ed, cob, x=3.0):
+    """Momento das pontas de viga que chegam ao pilar de centro x, na ordem do eixo X."""
+    from estructo.analitico import cargas as cg
+    from estructo.analitico import grelha
+    from estructo.analitico.solver import snapshot as ss
+    snap = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, cob.id, 1), cob.id, 1)
+    assert snap.erros == []
+    r, nos = ss.resolver_snapshot(snap, snap.casos[0].id), {n.id: n.x for n in snap.nos}
+    vigas = [b for b in snap.barras if b.tipo == "grelha_viga"]
+    antes = [b for b in vigas if max(nos[b.no_i], nos[b.no_j]) <= x + 0.02]
+    depois = [b for b in vigas if min(nos[b.no_i], nos[b.no_j]) >= x - 0.02]
+    chega = max(antes, key=lambda b: nos[b.no_j], default=None)
+    sai = min(depois, key=lambda b: nos[b.no_i], default=None)
+    return [r.esforcos[b.id][gl] for b, gl in ((chega, 10), (sai, 4)) if b is not None]
+
+
+@pytest.mark.parametrize("largura, corte", [(1.0, 2.55), (1.0, 3.45), (0.6, 2.72), (0.25, 2.9), (0.25, 3.1), (0.25, 3.0)])
+def test_grelha_da_viga_dividida_perto_da_face(largura, corte):
+    """A parte que termina junto da face é prolongada até o fim do trecho rígido, e a articulação dela vai junto."""
+    for f in (1.0, 0.0):
+        proj, ed, cob, v = _edificio(largura)
+        v.articulacoes = [_a(3.0, "fim", f), _a(3.0, "inicio", f)]
+        _dividir(ed, v, corte)
+        momentos = _momentos_das_pontas(proj, ed, cob)
+        assert len(momentos) == 2
+        assert (max(map(abs, momentos)) < 1e-6) if f == 0.0 else (min(map(abs, momentos)) > 1e-3)
+
+
+@pytest.mark.parametrize("largura", [0.25, 0.6])
+@pytest.mark.parametrize("no_fim", [True, False])
+def test_grelha_da_viga_desenhada_ate_a_face(largura, no_fim):
+    achados = {}
+    for f in (1.0, 0.5, 0.0):
+        proj, ed, cob, v = _edificio(largura)
+        face = 3.0 - largura / 2 if no_fim else 3.0 + largura / 2
+        v.pontos = [(0.0, 0.0), (face, 0.0)] if no_fim else [(face, 0.0), (7.0, 0.0)]
+        v.articulacoes = [_a(face if no_fim else 0.0, "fim" if no_fim else "inicio", f)]
+        (achados[f],) = _momentos_das_pontas(proj, ed, cob)
+    assert abs(achados[1.0]) > 1e-3 and achados[0.0] == pytest.approx(0.0, abs=1e-6)
+    assert achados[0.5] == pytest.approx(0.5 * achados[1.0], rel=1e-6)

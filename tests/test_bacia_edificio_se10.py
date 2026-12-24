@@ -262,10 +262,11 @@ def _coluna(t, c):
     return [t.item(i, c).text() for i in range(t.rowCount())]
 
 
-def test_janela_sem_blocos_abre_na_bacia():
+def test_janela_sem_blocos_abre_nas_sapatas():
     ed, projeto, m = com_sapatas([900.0, 300.0], bloco=False)
     _app, j = _janela(ed, projeto, m)
-    assert j.abas.currentWidget() is j.bacia and j.tabela_blocos.rowCount() == 0 and j.botao_relatorio.isEnabled() and not j.botao_agregar.isEnabled()
+    assert j.fundacoes.currentWidget() is j.tabela_sapatas and j.tabela_blocos.rowCount() == 0 and j.botao_relatorio.isEnabled() and j.botao_agregar.isEnabled()     # SE.3f
+    j.abas.setCurrentWidget(j.bacia)
     assert _coluna(j.bacia.pilares, 1) == ["S1 (sapata)", "S2 (sapata)"] and _coluna(j.bacia.distorcoes, 0) == ["P1 e P2"]
     assert "Inclinação do conjunto: 1/" in j.bacia.texto.text() and "das sapatas" in j.bacia.texto.text()
     j.grab()
@@ -293,8 +294,8 @@ def test_relatorio_com_a_bacia_do_edificio(tmp_path, bloco):
     ed, projeto, m = com_sapatas([300.0, 600.0], bloco=bloco)
     folhas = ri.gerar_pdf(projeto, ed, m, tmp_path / "r.pdf", "24/12/2026")
     texto = " ".join(" ".join(p.extract_text() for p in PdfReader(tmp_path / "r.pdf").pages).split())
-    assert folhas >= 2 and ("3" if bloco else "2") + ". Bacia de recalques do edifício" in texto and "S2 (sapata)" in texto
-    assert ("2. Blocos sobre estacas" in texto) == bloco and "20 mm de diferença" in texto and "TQS" not in texto
+    assert folhas >= 2 and ("4" if bloco else "3") + ". Bacia de recalques do edifício" in texto and "S2 (sapata)" in texto
+    assert ("2. Blocos sobre estacas" in texto) == bloco and ("3" if bloco else "2") + ". Sapatas" in texto and "20 mm de diferença" in texto and "TQS" not in texto
 
 
 def test_no_global_so_com_sapatas():

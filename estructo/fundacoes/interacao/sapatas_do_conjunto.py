@@ -114,7 +114,7 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
         d, casos = next(iter(modelo._sapatas.values()))[s.id][0].dados, []
         for m in modelo.modelos:
             malha = modelo.malha_da_sapata(s.id, m)
-            u, v = (malha.locais - malha.locais.max(axis=0) / 2.0).T
+            u, v = d.base.locais(malha.nos[malha.pilares:, :2]).T         # os eixos da malha são os do 1º lado do contorno
             for c in combinacoes:
                 q = modelo.tensoes_na_sapata(s.id, c.nome, m)
                 forcas = q * malha.areas
@@ -122,9 +122,10 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
                 w = recalques.get((s.id, c.nome, m), max(n, 0.0) / (d.base.area * malha.crv))
                 casos.append(CasoDaSapata(c.nome, m, vento, n, mx, my, float(q.max()), float(q.min()), float(malha.areas[q < 0.0].sum() / malha.areas.sum()),
                                           bases.verificar(d.base, d.solo, n, mx, my, w, modelo.recalque_limite, vento=vento)))
+        divisoes = malha.divisoes if abs(u[1] - u[0]) > abs(v[1] - v[0]) else malha.divisoes[::-1]
         avisos = d.avisos if d.reaterro is not None else ("sem a cota de apoio Df: as tensões não contam o peso do reaterro", *d.avisos)
         saida.append(ElementoSapata(s.id, s.nome, pav.nome, tuple(nomes[p] for p in d.pilares), d.rigida, float(s.altura), float(s.altura_borda), d.peso,
-                                    d.reaterro, d.sondagem, d.base, d.solo, malha.divisoes, tuple(casos), tuple(dict.fromkeys(avisos))))
+                                    d.reaterro, d.sondagem, d.base, d.solo, divisoes, tuple(casos), tuple(dict.fromkeys(avisos))))
     return sorted(saida, key=lambda e: _numero_natural(e.nome))
 
 

@@ -25,6 +25,7 @@ from estructo.fundacoes.interacao.bloco_flexivel import G_E
 from estructo.modelo import tubuloes as mt
 
 ESTACA, MALHA = "estaca", "malha_do_bloco"         # os tipos de barra
+CANTO = "sapata_canto"                    # o motivo dos braços da sapata que a vista desenha
 MODELOS = {mbl.MINIMO: "molas mínimas", mbl.MAXIMO: "molas máximas"}
 POISSON = 0.2                             # NBR 6118, 8.2.9
 _V_REF = (0.0, 1.0, 0.0)                  # x local para cima, y local = X e z local = Y
@@ -113,6 +114,15 @@ class _Fuste:
                 {b: tuple((k @ u).tolist()) for b, k, u in zip(ids, self._k, locais)}, {b: tuple(u.tolist()) for b, u in zip(ids, locais)})
 
 
+def _cantos(malha) -> set[int]:
+    """Os braços de cada pilar da sapata aos quatro cantos dos nós ligados a ele: os que a vista desenha."""
+    saida = set()
+    for p in range(malha.pilares):
+        ligados = [(k, malha.locais[b.j - malha.pilares]) for k, b in enumerate(malha.barras) if b.rigida and b.i == p]
+        saida.update(max(ligados, key=lambda t: su * t[1][0] + sv * t[1][1])[0] for su in (-1.0, 1.0) for sv in (-1.0, 1.0) if ligados)
+    return saida
+
+
 class _Malha:
     """SE.3c: a malha do bloco flexível no snapshot; SE.3f: a da sapata, com as `molas` [nó da malha, (X, Y, Z)]. `prontos`: os nós que já estão no
     pórtico, na ordem da malha: a base e as cabeças dos fustes, no bloco; as bases dos pilares, na sapata."""
@@ -123,12 +133,13 @@ class _Malha:
                     for k, (x, y, z) in enumerate(malha.nos[len(prontos):])]
         todos = [*prontos, *self.nos]
         self.material, self.secoes, self.barras, self._contas = f"{self.chave}-M", {}, [], []
+        cantos = set() if molas is None else _cantos(malha)
         for k, b in enumerate(malha.barras):
             ident, i, j = f"{self.chave}-B{k}", todos[b.i], todos[b.j]
             comprimento = math.dist(malha.nos[b.i], malha.nos[b.j])
             if b.rigida:
                 if comprimento > 1e-6:
-                    self.barras.append(_barra(ident, "elo_rigido", i.id, j.id, origem))
+                    self.barras.append(_barra(ident, "elo_rigido", i.id, j.id, _origem(elemento, CANTO) if k in cantos else origem))
                 continue
             a, iy, iz, jt = b.propriedades
             s = self.secoes.setdefault((b.largura, b.altura), ct.SecaoAnalitica(f"{self.chave}-S{len(self.secoes)}", "Retangular", a, iy, iz, 0.0, 0.0, jt, True,

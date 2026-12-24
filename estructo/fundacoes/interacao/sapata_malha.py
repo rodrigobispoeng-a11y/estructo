@@ -10,7 +10,6 @@ A malha é condensada nos seis graus do nó de cada pilar (estática, exata no m
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from functools import lru_cache
 

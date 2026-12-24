@@ -236,3 +236,16 @@ def test_reacoes_do_solo_no_portico_com_a_fundacao():
     assert np.array(list(res["Variável"].reacoes.values()))[:, :3].sum(axis=0) == pytest.approx((-25.0, 0.0, 0.0), abs=0.01)
     s = ed.pavimentos[0].sapatas[0]
     assert pf.nomes(ed)[s.id] == "S1" and {v.no for v in snap.vinculos} == set(res["PP"].reacoes)
+
+
+@pytest.mark.parametrize("inicio, sentido", [(1, 1), (2, 1), (0, -1), (3, -1)])
+def test_contorno_por_qualquer_canto(inicio, sentido):
+    """A base e a tensão são as mesmas com o contorno começando em outro canto ou no sentido horário."""
+    cantos = [(-1.2, -0.8), (1.2, -0.8), (1.2, 0.8), (-1.2, 0.8)][::sentido]
+    casos = []
+    for contorno in ([(-1.2, -0.8), (1.2, -0.8), (1.2, 0.8), (-1.2, 0.8)], cantos[inicio:] + cantos[:inicio]):
+        ed, projeto = modelo(profundidade=0.6, contorno=contorno)
+        [e] = mc.calcular(projeto, ed, resolver(FORCAS), sapatas=True).sapatas_no_solo
+        casos.append(e.casos[0])
+    a, b = casos
+    assert (b.n, b.mx, b.my, b.tensao) == pytest.approx((a.n, a.mx, a.my, a.tensao), rel=1e-6, abs=1e-4)      # My é zero, a menos do arredondamento

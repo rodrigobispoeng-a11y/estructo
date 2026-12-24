@@ -176,6 +176,10 @@ class ModeloConjunto:
         """A `sapata_malha.Malha` com as molas do `modelo`."""
         return self._sapatas[modelo][sapata][0].malha
 
+    def dados_da_sapata(self, sapata: str):
+        """O `molas_sapatas.DadosSapata`: contorno, pilares e solo."""
+        return next(iter(self._sapatas.values()))[sapata][0].dados
+
     def tensoes_na_sapata(self, sapata: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
         """kPa em cada nó da malha, compressão positiva, com o peso da sapata e do reaterro."""
         chave = ("tensões", sapata, combinacao, modelo)

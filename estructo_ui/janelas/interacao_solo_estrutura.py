@@ -1,7 +1,7 @@
 """SE.7: janela «Interação solo-estrutura» (Análise › Modelos › Fundação e solo).
 
 O fluxo é o do programa de referência: os critérios (sondagens, voltas das reações e fatores das molas), o processamento do modelo conjunto
-e os resultados de cada bloco sobre estacas e de cada tubulão (cargas, capacidade ou tensão na base, recalque, molas do solo, esforços com
+e os resultados de cada bloco sobre estacas, tubulão e sapata em malha (cargas, capacidade ou tensão na base, recalque, molas do solo, esforços com
 envoltória, armadura e diagramas em elevação) e a bacia de recalques do edifício inteiro, com sapatas, tubulões e radier. A
 fundação só entra no pórtico do edifício quando o engenheiro a agrega. Forças na unidade do projeto (tf no perfil TQS). O cálculo é
 `estructo.fundacoes.interacao.modelo_conjunto`, fora da linha da interface. Não é modal.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 
+import numpy as np
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSpinBox,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -43,11 +45,13 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import bacia as ba
 from estructo.fundacoes.interacao import capacidade
 from estructo.fundacoes.interacao import modelo_conjunto as mc
+from estructo.fundacoes.interacao import sapatas_do_conjunto as sac
 from estructo.fundacoes.interacao import tensoes as te
 from estructo.fundacoes.interacao import tubuloes_do_conjunto as tuc
 from estructo_ui.janelas.bacia_recalques import PainelBacia
 from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
 from estructo_ui.janelas import esforcos_fundacao as ef
+from estructo_ui.janelas.mapa_sapata import MapaSapata
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
@@ -81,6 +85,10 @@ def _pressao(v: float) -> str:
 
 def _e_tubulao(e) -> bool:
     return isinstance(e, tuc.ElementoTubulao)
+
+
+def _e_sapata(e) -> bool:
+    return isinstance(e, sac.ElementoSapata)
 
 
 def criterios_com(projeto, edificio, valores: dict[str, float]) -> list:
@@ -137,10 +145,10 @@ class JanelaInteracao(QDialog):
         col.setContentsMargins(0, 0, 0, 0)
         botoes = QHBoxLayout()
         self.botao_processar = self._botao("processarInteracao", "processar_global", "Processar\no conjunto",
-                                           "Aplica os critérios e resolve o edifício com as estacas, os tubulões e as molas do solo")
+                                           "Aplica os critérios e resolve o edifício com as estacas, os tubulões, as sapatas e as molas do solo")
         self.botao_processar.clicked.connect(self.processar)
         self.botao_agregar = self._botao("agregarInteracao", "interacao_solo", "Agregar\nao pórtico",
-                                         "Ligado: o pórtico do edifício passa a usar estas fundações, com as molas do solo a cada metro, em "
+                                         "Ligado: o pórtico do edifício passa a usar estas fundações, com as molas do solo, em "
                                          "todos os cálculos. Desligado: a base volta à de antes.")
         self.botao_agregar.setCheckable(True)
         self.botao_agregar.clicked.connect(self._agregar)
@@ -152,7 +160,7 @@ class JanelaInteracao(QDialog):
         botoes.addWidget(self.botao_relatorio)
         col.addLayout(botoes)
         self.botao_portico = self._botao("porticoInteracao", "somente_fundacao", "Ver no pórtico espacial",
-                                         "Abre o pórtico com os blocos, as estacas e as molas do solo: diagramas, deslocamentos e reações do solo")
+                                         "Abre o pórtico com as fundações e as molas do solo: diagramas, deslocamentos e reações do solo")
         self.botao_portico.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.botao_portico.setMinimumSize(312, 48)
         self.botao_portico.clicked.connect(lambda: self.no_portico())
@@ -255,7 +263,10 @@ class JanelaInteracao(QDialog):
         self.fundacoes.setObjectName("fundacoesInteracao")
         self.fundacoes.addTab(self.tabela_blocos, "Blocos sobre estacas")
         self.fundacoes.addTab(self.tabela_tubuloes, "Tubulões")
-        self.fundacoes.setTabVisible(1, False)
+        self.tabela_sapatas = self._tabela("sapatasInteracao")
+        self.fundacoes.addTab(self.tabela_sapatas, "Sapatas")
+        for i in (1, 2):
+            self.fundacoes.setTabVisible(i, False)
         cima.addWidget(self.fundacoes)
         self.titulo_estacas.setStyleSheet("font-weight:600;")
         w = QWidget()
@@ -284,9 +295,11 @@ class JanelaInteracao(QDialog):
         linha.addStretch(1)
         col.addLayout(linha)
         self.abas = QTabWidget()
-        self.figura = FiguraFuste()
+        self.figura, self.mapa, self.pilha = FiguraFuste(), MapaSapata(), QStackedWidget()
+        self.pilha.addWidget(self.figura)
+        self.pilha.addWidget(self.mapa)
         self.tabela_extremos, self.tabela_molas = self._tabela("extremosInteracao"), self._tabela("crvCrhInteracao")
-        self.abas.addTab(self.figura, "Diagramas em elevação")
+        self.abas.addTab(self.pilha, "Diagramas em elevação")
         self.abas.addTab(self.tabela_extremos, "Maiores esforços e deslocamentos")
         self.abas.addTab(self.tabela_molas, "Molas do solo (CRV e CRH)")
         aba = QWidget()
@@ -314,7 +327,7 @@ class JanelaInteracao(QDialog):
         divisor.addWidget(baixo)
         divisor.setSizes([230, 580])
         self.fundacoes.currentChanged.connect(self._trocou_bloco)
-        for tabela in (self.tabela_blocos, self.tabela_tubuloes):
+        for tabela in (self.tabela_blocos, self.tabela_tubuloes, self.tabela_sapatas):
             tabela.itemSelectionChanged.connect(self._trocou_bloco)
             tabela.itemDoubleClicked.connect(self._na_planta)
         self.tabela_estacas.itemSelectionChanged.connect(self._detalhe)
@@ -367,7 +380,7 @@ class JanelaInteracao(QDialog):
             campo.setValue(tela[chave])
         for campo in campos:
             campo.blockSignals(False)
-        self.botao_agregar.setEnabled(mc.tem_fundacao_profunda(self.edificio))   # sapata e radier não mudam o pórtico
+        self.botao_agregar.setEnabled(mc.muda_o_portico(self.edificio))         # o radier não muda o pórtico
         self.botao_agregar.setChecked(round(self._valor(BASE_PORTICO)) == mbl.DISCRETIZADA)
 
     def valores(self) -> dict[str, float]:
@@ -395,18 +408,20 @@ class JanelaInteracao(QDialog):
     def _estado(self, texto: str = "", cor: str = "") -> None:
         if not texto and self.modelo is not None:
             m = self.modelo
-            todos = (*m.elementos, *m.tubuloes)
+            todos = (*m.elementos, *m.tubuloes, *m.sapatas_no_solo)
             n, fora, total = sum(e.situacao != mc.ATENDE for e in todos), len(m.fora), len(todos)
-            um, varios, limite = (("O bloco", "blocos", "à carga admissível") if not m.tubuloes else
-                                  ("O tubulão", "tubulões", "à tensão admissível") if not m.elementos else ("", "blocos e tubulões", "ao solo"))
-            if not total and not fora and not mc.tem_fundacao_profunda(self.edificio) and m.rasas:
-                texto, cor = "Edifício sem blocos sobre estacas nem tubulões.", "verde_ok"
+            tipos = [t for t, tem in ((("O bloco", "blocos", "à carga admissível"), m.elementos), (("O tubulão", "tubulões", "à tensão admissível"), m.tubuloes),
+                                      (("A sapata", "sapatas", "à tensão admissível"), m.sapatas_no_solo)) if tem]
+            um, varios, limite = tipos[0] if len(tipos) == 1 else ("", "fundações", "ao solo")
+            artigo = "As" if varios in ("sapatas", "fundações") else "Os"
+            if not total and not fora and not mc.muda_o_portico(self.edificio) and m.rasas:
+                texto, cor = "Edifício sem fundação que mude o pórtico: só a bacia de recalques.", "verde_ok"
             elif not total:
-                texto, cor = "Nenhum bloco ou tubulão ficou com as molas do solo: veja os avisos.", "ambar"
+                texto, cor = "Nenhuma fundação ficou com as molas do solo: veja os avisos.", "ambar"
             elif n:
                 texto, cor = (f"{n} de {total} {varios} não " + ("atende." if n == 1 else "atendem.")) if total > 1 else f"{um or 'A fundação'} não atende.", "vermelho"
             else:
-                texto, cor = (f"Os {total} {varios} atendem {limite} e ao recalque." if total > 1 else f"{um} atende {limite} e ao recalque."), "verde_ok"
+                texto, cor = (f"{artigo} {total} {varios} atendem {limite} e ao recalque." if total > 1 else f"{um} atende {limite} e ao recalque."), "verde_ok"
                 if fora or self.modelo.avisos:
                     cor = "ambar"
                     texto += " Falta conferir: " + " e ".join(
@@ -421,7 +436,7 @@ class JanelaInteracao(QDialog):
         elif not texto:
             texto = "Confira os critérios e clique em Processar o conjunto."
         self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.rasas) and not self.valores() and not self._vencido)
-        self.botao_portico.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes) and not self.valores() and not self._vencido)
+        self.botao_portico.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes or self.modelo.sapatas_no_solo) and not self.valores() and not self._vencido)
         self.estado.setText(texto)
         # a função não guarda a janela: um ciclo rótulo-janela faria a coleta de lixo destruir a janela fora de ordem
         pintar(self.estado, lambda nome=cor or "ambar": f"font-weight:600; color:{getattr(CORES, nome)};")
@@ -474,9 +489,10 @@ class JanelaInteracao(QDialog):
         partes = ["Fundações agregadas ao pórtico: processe o edifício (F5) para levar o efeito às armaduras." if agregado else
                   "Fundações fora do pórtico do edifício: a base dos pilares segue os critérios."]
         if self.modelo is not None:
-            pesos = [n for n, tem in (("o peso do bloco", self.modelo.elementos), ("o do tubulão" if self.modelo.elementos else "o peso do tubulão", self.modelo.tubuloes)) if tem]
-            if pesos:
-                partes.append(f"Os esforços incluem {' e '.join(pesos)}; não incluem " + ("o peso das estacas nem " if self.modelo.elementos else "") + "a majoração da 2ª ordem global.")
+            tipos = [n for n, tem in (("do bloco", self.modelo.elementos), ("do tubulão", self.modelo.tubuloes), ("da sapata", self.modelo.sapatas_no_solo)) if tem]
+            if tipos:
+                pesos = " e o ".join((", o ".join(tipos[:-1]), tipos[-1])) if len(tipos) > 1 else tipos[0]
+                partes.append(f"Os esforços incluem o peso {pesos}; não incluem " + ("o peso das estacas nem " if self.modelo.elementos else "") + "a majoração da 2ª ordem global.")
             if self.modelo.sapatas:
                 partes.append(f"No pórtico, {self.modelo.sapatas} " + ("sapata fica" if self.modelo.sapatas == 1 else "sapatas ficam")
                               + " com a base dos critérios.")
@@ -487,7 +503,7 @@ class JanelaInteracao(QDialog):
         for campo in (self.combinacao, self.molas):
             campo.blockSignals(True)
             campo.clear()
-        linhas, tubuloes, avisos, por_aviso = [], [], [], {}
+        linhas, tubuloes, sapatas, avisos, por_aviso = [], [], [], [], {}
         if m is not None:
             for e in m.elementos:
                 linhas.append(((e.nome, ", ".join(e.pilares),
@@ -504,9 +520,16 @@ class JanelaInteracao(QDialog):
                 for a in (*(f"{x.texto} ({x.referencia})" for x in e.faltas), *e.avisos):
                     por_aviso.setdefault(a, []).append(e.nome)
             nomes = {b.id: b.nome for pav in self.edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+            for e in m.sapatas_no_solo:
+                sapatas.append(self._linha_da_sapata(e))
+                for a in e.avisos:
+                    por_aviso.setdefault(a, []).append(e.nome)
+            das_sapatas = {s.id: s.nome for pav in self.edificio.pavimentos for s in getattr(pav, "sapatas", ()) or ()}
             dos_tubuloes = {t.id: t.nome for pav in self.edificio.pavimentos for t in getattr(pav, "tubuloes", ()) or ()}
             for ident, texto in m.fora:
-                if ident in dos_tubuloes:
+                if ident in das_sapatas:
+                    sapatas.append(((das_sapatas[ident], *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
+                elif ident in dos_tubuloes:
                     tubuloes.append(((dos_tubuloes[ident], *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
                 else:
                     linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
@@ -532,17 +555,18 @@ class JanelaInteracao(QDialog):
         u = un.unidade_de_apresentacao("pressao")
         self._preencher(self.tabela_tubuloes, ("Tubulão", "Pilares", "Fuste / base (cm)\n× comprimento", f"σ máx.\n({u})", f"σ adm.\n({u})", "σ/σadm", "Base\ncomprimida", "Recalque\n(mm)", "Situação"),
                         tubuloes, (0, 1, 2, 8))
+        self._preencher(self.tabela_sapatas, ("Sapata", "Pilares", "Dimensões\n(cm)", f"σ máx.\n({u})", f"σ adm.\n({u})", "σ/σadm", "Base\ncomprimida", "Recalque\n(mm)", "Situação"),
+                        sapatas, (0, 1, 2, 8))
         self.fundacoes.blockSignals(True)
-        self.fundacoes.setTabVisible(1, bool(tubuloes))
-        self.fundacoes.setTabVisible(0, bool(linhas) or not tubuloes)
-        if tubuloes and not linhas:
-            self.fundacoes.setCurrentIndex(1)
-        elif not tubuloes:
-            self.fundacoes.setCurrentIndex(0)
+        cheias = [i for i, lista in enumerate((linhas, tubuloes, sapatas)) if lista] or [0]
+        for i in range(3):
+            self.fundacoes.setTabVisible(i, i in cheias)
+        if self.fundacoes.currentIndex() not in cheias:
+            self.fundacoes.setCurrentIndex(cheias[0])
         self.fundacoes.blockSignals(False)
         self.avisos.setText("\n\n".join(f"{a[0].upper()}{a[1:]}" for a in avisos))
         self.titulo_avisos.setVisible(bool(avisos))
-        if m is not None and m.rasas and not m.elementos and not m.tubuloes:
+        if m is not None and m.rasas and not m.elementos and not m.tubuloes and not m.sapatas_no_solo:
             self.abas.setCurrentWidget(self.bacia)
         self._estado()
         self._rodape()
@@ -554,8 +578,74 @@ class JanelaInteracao(QDialog):
         return None if dado == "" else dado
 
     def _fundacao(self):
-        """O bloco ou o tubulão escolhido na aba à vista."""
-        return self._escolhido(self.tabela_tubuloes if self.fundacoes.currentIndex() == 1 else self.tabela_blocos)
+        """O bloco, o tubulão ou a sapata da aba à vista."""
+        return self._escolhido((self.tabela_blocos, self.tabela_tubuloes, self.tabela_sapatas)[max(self.fundacoes.currentIndex(), 0)])
+
+    @staticmethod
+    def _linha_da_sapata(e) -> tuple:
+        pior, f, u, b = e.pior, un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("pressao"), e.base
+        t = pior.tensao
+        altura = _n(100 * e.altura, 0) if abs(e.altura - e.altura_borda) < 1e-9 else f"{_n(100 * e.altura_borda, 0)}/{_n(100 * e.altura, 0)}"
+        return ((e.nome, ", ".join(e.pilares), f"{_n(100 * b.bx, 0)} × {_n(100 * b.by, 0)} × {altura}", _pressao(t) if t is not None else "—",
+                 _pressao(pior.verificacao.admissivel), _n(pior.aproveitamento, 2) if t is not None else "—", f"{_n(100 * e.comprimida, 0)} %", _n(1000 * e.recalque, 1),
+                 e.situacao), e, CORES.verde_ok if e.situacao == mc.ATENDE else CORES.vermelho,
+                f"Pavimento {e.pavimento}. Sapata {'rígida' if e.rigida else 'flexível'}, em malha de {e.divisoes[0]} × {e.divisoes[1]} divisões. Solo: {e.sondagem}. "
+                f"Peso da sapata {_forca(e.peso)} {f}" + (f", do reaterro {_forca(e.reaterro)} {f}" if e.reaterro else "") + f". Tensão admissível {_pressao(e.solo.tensao)} {u} "
+                f"por {e.solo.regra}, 15 % maior nas combinações com vento. CRV {_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. Dois cliques mostram a "
+                "sapata na planta.")
+
+    def _casos_da_sapata(self, e) -> None:
+        f, mom, u = (un.unidade_de_apresentacao(k) for k in ("forca", "momento", "pressao"))
+        varios, linhas = len(self.modelo.modelos) > 1, []
+        for c in e.casos:
+            t = c.verificacao.tensoes
+            linhas.append(((c.combinacao, *([NOME_MODELO[c.modelo].capitalize()] if varios else []), _forca(c.n), *(_n(un.em_apresentacao(m, "momento"), 2) for m in (c.mx, c.my)),
+                            _pressao(c.tensao) if t else "—", _pressao(c.minima), _pressao(c.verificacao.admissivel), f"{_n(100 * t.comprimida, 0)} %" if t else "0 %",
+                            _n(1000 * c.verificacao.recalque, 1), "Atende" if c.atende else "Não atende"), 0, CORES.verde_ok if c.atende else CORES.vermelho,
+                           ("A base não se equilibra: tração ou resultante fora dela." if not t else
+                            f"Molas tracionadas em {_n(100 * c.tracionada, 0)} % da área: σ máx. e a base comprimida são as do solo que só comprime." if c.tracionada else "")))
+        self.titulo_estacas.setText(f"Sapata {e.nome} nas combinações características")
+        self._preencher(self.tabela_estacas, ("Combinação", *(["Molas"] if varios else []), f"N no fundo\n({f})", f"Mx no fundo\n({mom})", f"My no fundo\n({mom})", f"σ máx.\n({u})",
+                                              f"σ mín.\n({u})", f"σ adm.\n({u})", "Base\ncomprimida", "Recalque\n(mm)", "Situação"), linhas)
+
+    def _abas_da_fundacao(self, sapata: bool) -> None:
+        """A sapata não tem fuste: no lugar dos diagramas em elevação, a tensão em planta."""
+        self.pilha.setCurrentWidget(self.mapa if sapata else self.figura)
+        self.abas.setTabText(0, "Tensões em planta" if sapata else "Diagramas em elevação")
+        if sapata and self.abas.currentIndex() in (1, self.abas.indexOf(self.aba_armadura)):
+            self.abas.setCurrentIndex(0)
+        for i in (1, self.abas.indexOf(self.aba_armadura)):
+            self.abas.setTabVisible(i, not sapata)
+        self.plano.setEnabled(not sapata)
+
+    def _sapata_em_planta(self, e) -> None:
+        nome, m, u = self.combinacao.currentData(), self.modelo, un.unidade_de_apresentacao("forca_por_comprimento")
+        minimas, maximas = sac.envoltoria_dos_nos(m, e.id, nome, self.molas.currentData())
+        casos = [m.malha_da_sapata(e.id, k) for k in m.modelos]
+        self.mapa.mostrar(e, m.dados_da_sapata(e.id), casos[0], maximas, f"Sapata {e.nome}: " + (
+            f"tensão no solo na {nome}" if nome else "maior tensão no solo em cada ponto, envoltória de serviço (característica)"))
+        nomes = [f" {NOME_MODELO[k]}" if len(casos) > 1 else "" for k in m.modelos]
+        nos, linhas = casos[0].nos[casos[0].pilares:], []
+
+        def k(v: float) -> str:
+            return _n(un.em_apresentacao(v, "forca_por_comprimento"), 0)
+        molas = [c.molas() for c in casos]
+        um = np.allclose(minimas, maximas)
+        for i, (x, y, _z) in enumerate(nos):
+            linhas.append(((str(i + 1), _n(100 * x, 0), _n(100 * y, 0), _n(casos[0].areas[i], 3), *(k(a[i, 2]) for a in molas), *(k(a[i, 0]) for a in molas),
+                            *([_pressao(maximas[i])] if um else [_pressao(minimas[i]), _pressao(maximas[i])])), None, None, ""))
+        t = un.unidade_de_apresentacao("pressao")
+        self._preencher(self.tabela_molas, ("Nó", "X (cm)", "Y (cm)", "Área (m²)", *(f"CRV{n} ({u})" for n in nomes), *(f"CRH{n} ({u})" for n in nomes),
+                                            *([f"σ ({t})"] if um else [f"σ mín. ({t})", f"σ máx. ({t})"])), linhas, ())
+
+    def _tensoes_da_sapata(self, e) -> None:
+        c, u = e.pior, un.unidade_de_apresentacao("pressao")
+        self.texto_tensoes.setText(
+            f"<b>Sapata {e.nome}</b>, {'rígida' if e.rigida else 'flexível'}, com o fundo na cota {_n(e.base.cota, 2)} m. "
+            + (f"Tensão no solo de até {_pressao(c.tensao)} {u} na {c.combinacao}, a que governa" if c.tensao is not None else
+               f"Na {c.combinacao} a base não se equilibra: tração ou resultante fora dela")
+            + f". Admissível: {_pressao(e.solo.tensao)} {u}, por {e.solo.regra}. O peso da sapata e o do reaterro entram na tensão.")
+        self._preencher(self.tabela_tensoes, ("Memória do CRV e da tensão admissível",), [((m,), None, None, "") for m in e.solo.memoria], (0,))
 
     @staticmethod
     def _linha_do_tubulao(e) -> tuple:
@@ -584,8 +674,9 @@ class JanelaInteracao(QDialog):
 
     def _trocou_bloco(self, *_a) -> None:
         e, f = self._fundacao(), un.unidade_de_apresentacao("forca")
-        if _e_tubulao(e):
-            self._bases_do_tubulao(e)
+        self._abas_da_fundacao(_e_sapata(e))
+        if _e_tubulao(e) or _e_sapata(e):
+            (self._bases_do_tubulao if _e_tubulao(e) else self._casos_da_sapata)(e)
             self._detalhe()
             self._da_aba()
             return
@@ -619,8 +710,8 @@ class JanelaInteracao(QDialog):
             self.texto_tensoes.setText("")
             self._preencher(self.tabela_tensoes, (), [])
             return
-        if _e_tubulao(e):
-            self._tensoes_do_tubulao(e)
+        if _e_tubulao(e) or _e_sapata(e):
+            (self._tensoes_do_tubulao if _e_tubulao(e) else self._tensoes_da_sapata)(e)
             return
         nome = self.combinacao.currentData()
         t, u = te.da_estaca(self.modelo, e.id, i, nome, self.molas.currentData()), un.unidade_de_apresentacao("pressao")
@@ -660,7 +751,7 @@ class JanelaInteracao(QDialog):
 
     def _armadura(self) -> None:
         e, i = self._fundacao(), self._escolhido(self.tabela_estacas)
-        if e is None or i is None:
+        if e is None or i is None or _e_sapata(e):
             self.texto_armadura.setText("")
             self._preencher(self.tabela_armadura, (), [])
             return
@@ -703,8 +794,12 @@ class JanelaInteracao(QDialog):
         e, i = self._fundacao(), self._escolhido(self.tabela_estacas)
         if e is None or i is None or self.combinacao.currentIndex() < 0:
             self.figura.limpar()
+            self.mapa.limpar()
             for t in (self.tabela_extremos, self.tabela_molas):
                 self._preencher(t, (), [])
+            return
+        if _e_sapata(e):
+            self._sapata_em_planta(e)
             return
         m, modelo, finalidades = self.modelo, self.molas.currentData(), self._finalidades()
         if finalidades is None:
@@ -758,7 +853,9 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
             raise ValueError("esta janela é de outro projeto, que não está mais aberto.")
 
         def conta():
-            modelo = mc.guardado(mc.chave(projeto, edificio)) or mc.calcular(projeto, edificio)
+            modelo = mc.guardado(mc.chave(projeto, edificio))
+            if modelo is None or not modelo.completo:              # o do global deixa as sapatas do edifício só com elas na base dos critérios
+                modelo = mc.calcular(projeto, edificio, sapatas=True)
             if (modelo.elementos or modelo.rasas) and any(c.finalidade == cb.CARACTERISTICA for c in modelo.combinacoes):
                 ba.dos_pilares(modelo)                            # os avisos e o estado da janela já saem prontos
             return modelo
@@ -778,7 +875,7 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
         if principal.projeto is projeto:
             principal.abrir_visualizador_esforcos(ef.PREFIXO + mbl.MINIMO, "N")
 
-    planta = {b.id: pav.id for pav in edificio.pavimentos for lista in ("blocos", "tubuloes") for b in getattr(pav, lista, ()) or ()}
+    planta = {b.id: pav.id for pav in edificio.pavimentos for lista in ("blocos", "tubuloes", "sapatas") for b in getattr(pav, lista, ()) or ()}
     ir = getattr(principal, "ir_para_aviso", None)
     janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=resolver,
                              ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None, no_portico=no_portico)

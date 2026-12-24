@@ -525,16 +525,9 @@ def _cortina_corte(d: dict, nome: str, motivo: str, elemento_id: str, pavimento_
     corte = cd.documento_corte(d, nome)
     f = sd._Folha(corte.escala)
     cx = dd.caixa(corte, so_visiveis=False)
-    if d["tipologia"] == "Secante":
-        n_p = int(d["n_estacas"]) - cd._armadas(d)
-        tipologia = (f"SECANTE - {cd._armadas(d)} SECUNDÁRIAS ø{sd.texto_cm(d['D'])} + {n_p} PRIMÁRIAS "
-                     f"ø{sd.texto_cm(d.get('Dp', d['D']))} (SEM ARMADURA) C/{sd.texto_cm(d['s'])}")
-    else:
-        tipologia = (f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(d['D'])} "
-                     f"C/{sd.texto_cm(d['s'])}")
     k = corte.escala / 1000.0
     cd._titulo(f, cx[0], cx[3] + cd.ACIMA_TITULO_MM * k, f"{nome} CORTE TÍPICO", f"(ESCALA 1:{corte.escala})",
-               tipologia)
+               cd.texto_tipologia(d))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} ESTACAS", escala=corte.escala,
                               niveis=list(corte.niveis), objetos=list(corte.objetos) + list(f.objetos),
                               aplicacao={"tipo": TIPO, "elemento": "cortina", "elemento_id": elemento_id,

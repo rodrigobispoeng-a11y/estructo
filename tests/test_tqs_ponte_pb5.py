@@ -59,17 +59,17 @@ def test_secao_e_dfs_por_trecho_vao_pela_api_sem_aviso_de_mao():
     assert v["trechos"] == [{"trecho": 0, "b": 20.0, "h": 50.0, "dfs": 0.0},
                             {"trecho": 1, "b": 20.0, "h": 60.0, "dfs": 10.0}]
     ops, avisos = mt.plano(pac)
-    assert ("viga_trechos", "Tipo", "V1", ((0.0, 0.0), (400.0, 0.0), (400.0, 300.0)), ((1, 20.0, 60.0, 10.0),)) in ops
+    assert ("viga_trechos", "Tipo", "V1", ((0.0, 0.0), (400.0, 0.0), (400.0, 300.0)), ((1, 20.0, 60.0, 10.0, 0.0),)) in ops
     assert not any("à mão" in a and "V1" in a for a in [*avisos, *pac["avisos"]])
 
 
 def test_trechos_do_tqs_casados_pelo_meio_com_os_nos_das_intersecoes():
     pontos = ((0.0, 0.0), (400.0, 0.0), (400.0, 300.0))
     nos = [(0.0, 0.0), (400.0, 0.0), (400.0, 150.0), (400.0, 300.0)]
-    assert mt.geometria_por_no(pontos, ((1, 20.0, 60.0, 10.0),), nos) == [(1, 20.0, 60.0, 10.0), (2, 20.0, 60.0, 10.0)]
+    assert mt.geometria_por_no(pontos, ((1, 20.0, 60.0, 10.0, 0.0),), nos) == [(1, 20.0, 60.0, 10.0, 0.0), (2, 20.0, 60.0, 10.0, 0.0)]
     # guardada no outro sentido pelo TQS: os mesmos trechos físicos
-    assert mt.geometria_por_no(pontos, ((1, 20.0, 60.0, 10.0),), nos[::-1]) == [(0, 20.0, 60.0, 10.0),
-                                                                                (1, 20.0, 60.0, 10.0)]
+    assert mt.geometria_por_no(pontos, ((1, 20.0, 60.0, 10.0, 0.0),), nos[::-1]) == [(0, 20.0, 60.0, 10.0, 0.0),
+                                                                                (1, 20.0, 60.0, 10.0, 0.0)]
 
 
 def test_carga_em_trecho_vira_carga_linear_partida_no_vertice():

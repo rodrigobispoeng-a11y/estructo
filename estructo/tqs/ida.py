@@ -187,12 +187,15 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
         # (`tools/tqs_ponte/montar_no_tqs.py`, hipóteses D-1172)
         trechos = []
         if tem_desnivel_por_trecho(v) or getattr(v, "secoes_trecho", None):
-            from estructo.modelo.elementos import dfs_do_trecho
+            from estructo.modelo.elementos import dfs_do_trecho, excentricidade_do_trecho
             por = {t["trecho"]: t for t in v.secoes_trecho or [] if isinstance(t, dict) and "trecho" in t}
+            centro = solidos.deslocamento_do_centroide(v.b, v.alinhamento, v.excentricidade)
             for i in range(max(len(v.pontos) - 1, 1)):
                 t = por.get(i, {})
+                # D-2927: do eixo que vai ao TQS (o centroide da viga) ao centro do trecho, positivo à direita como o «EXC»
+                exc = _cm(centro - solidos.deslocamento_do_centroide(float(t.get("b", v.b)), v.alinhamento, excentricidade_do_trecho(v, i)))
                 trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
-                                "dfs": _cm(dfs_do_trecho(v, i)),
+                                "dfs": _cm(dfs_do_trecho(v, i)), **({"exc": exc} if exc else {}),
                                 # D-1622: inércia própria do trecho (BeamInertia do trecho no TQS), cm como no LDF
                                 **({"inercia": dict(t["inercia"])} if t.get("inercia") else {})})
         cargas = []

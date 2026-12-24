@@ -59,6 +59,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2927
   - [x] PRE.6h «Mover face» e «Ajustar face» pela face do trecho clicado, com largura ou excentricidade própria
     Feito em 24/12/2026: D-2927
+  - [ ] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (código e testes prontos; falta a rodada EST-EXC no notebook, D-2927)
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios

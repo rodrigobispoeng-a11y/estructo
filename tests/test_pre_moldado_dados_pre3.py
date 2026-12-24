@@ -161,6 +161,7 @@ def test_variante_mostra_a_diferenca():
 def test_categoria_na_central_de_criterios():
     assert cr.da_categoria("Pré-moldados") == ["pre_moldados_fck_saque", "pre_moldados_fck_levantamento",
                                                "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_altura_aparelho",
+                                               "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
                                                "pre_moldados_escala_forma"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]

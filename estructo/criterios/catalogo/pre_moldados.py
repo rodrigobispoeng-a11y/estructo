@@ -24,6 +24,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.02, 0.0, 0.10, "dimensao_secao", "D-2786 (NBR 9062:2017, 3.1)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_altura_aparelho", "Pré-moldados: altura do aparelho de apoio sob a viga", _G,
                       0.01, 0.0, 0.10, "dimensao_secao", "D-2830", _ESC, _DIM),
+    # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
+    DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
+                      1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_consolo_hk_min", "Pré-moldados: força horizontal mínima no consolo, fração da vertical", _G,
+                      0.165, 0.0, 1.0, "adimensional", "D-2252 e D-2833", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_comprimento_maximo", "Pré-moldados: comprimento máximo da peça", _G,
                       16.0, 3.0, 60.0, "comprimento", "D-2786 (fabricação e transporte)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_peso_maximo", "Pré-moldados: peso máximo da peça", _G,

@@ -558,8 +558,8 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
                                 f"{_nomes(de_fora)}. Reduza o comprimento ou a altura do dente."))
     com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos))
     if com_consolo:
-        saida.append(("PRE-15", "os consolos contam no peso da peça, mas ainda não saem no desenho de fôrma dela, não são "
-                                f"dimensionados e não entram no cálculo do edifício: {_nomes(com_consolo)}."))
+        saida.append(("PRE-15", "os consolos contam no peso da peça, mas ainda não saem no desenho de fôrma dela, e o cálculo do "
+                                f"pilar não conta a excentricidade da carga neles: {_nomes(com_consolo)}."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

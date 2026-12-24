@@ -490,7 +490,8 @@ class TelaInicialMixin:
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
     TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
-                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas"}
+                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas",
+                          "Consolo": "consolos"}
 
     def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
         """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do

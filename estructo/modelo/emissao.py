@@ -81,6 +81,7 @@ CATEGORIAS = {
     "armadura_piscina": ("piscinas", "piscina", "a"), "forma_piscina": ("fôrmas de piscina", "fôrma de piscina", "a"), "piscina": ("piscinas", "piscina", "a"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
     "corte_edificio": ("cortes", "corte", "o"),
+    "armadura_consolo": ("consolos", "consolo", "o"),
     "forma_pre_moldado": ("peças pré-moldadas", "peça pré-moldada", "a"),
     "planta_cargas": ("reações na tabela geral de cargas", "reações na tabela geral de cargas", "a"),
 }

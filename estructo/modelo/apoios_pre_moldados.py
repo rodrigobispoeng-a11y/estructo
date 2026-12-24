@@ -47,6 +47,7 @@ class Assento:
     consolo_id: str = ""
     saliencia: float = 0.0          # comprimento dele a partir da face
     dente: float = 0.0              # comprimento do dente da peça neste apoio
+    s_centro: float = 0.0           # m, do apoio ao longo do eixo da viga
     faces: tuple = ()               # ponto do eixo da peça em cada face em que cabe um consolo
 
     @property
@@ -294,7 +295,7 @@ class Conferencia:
             usados.add(novos[-1][0].nome)
         quais = " e ".join(c.nome for c, _f in novos)
         return [Correcao(CONSOLO, f"{quais} no {a.apoio}, família {familia.nome} ({familia.titulo()} cm), com o topo do concreto "
-                         f"{_nivel(rebaixo)}; o dimensionamento dele ainda não é feito no modelo", "", (), a.chave, tuple(novos))]
+                         f"{_nivel(rebaixo)}", "", (), a.chave, tuple(novos))]
 
     def _recebe_moldada_no_local(self, pav, pilar) -> bool:
         """O topo do pilar que também recebe viga moldada no local não desce sozinho: ela ficaria sem apoio."""
@@ -417,7 +418,7 @@ def _da_viga(x: _Leitura, folga: float, aparelho: float) -> list[list[Assento]]:
                 face + (dente[1] if dente else altura), float(pilar.desnivel_topo) if pilar is not None else None, aparelho,
                 tuple(achado[0]) if achado else tuple(viga.pontos[0]), lado, ponta, na_face, face, altura,
                 auxiliar + pc._topo(viga, entrada, centro) + entrada.secao(centro)[1], a.largura, folga, indices,
-                dente=dente[0] if dente else 0.0, faces=_face(eixo, entrada, a, lado)))
+                dente=dente[0] if dente else 0.0, s_centro=a.centro, faces=_face(eixo, entrada, a, lado)))
         saida.append(dele)
     return saida
 

@@ -71,7 +71,7 @@ class EstacaNoGrupo:
     avisos: tuple[str, ...] = ()
 
 
-def _conferir_topo(topo: float) -> None:
+def conferir_topo(topo: float) -> None:
     if topo < 0.0:
         raise ValueError("A cabeça fica acima da boca do furo: informe a cota da cabeça abaixo do terreno.")
 
@@ -104,7 +104,7 @@ def _molas_horizontais(perfil: Perfil, topo: float, zs: np.ndarray, largura: flo
     return [reacao((a + b) / 2.0) * (b - a) for a, b in _influencia(zs)]
 
 
-def _dados(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, fck: float | None):
+def dados_da_estaca(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, fck: float | None):
     return ce.DadosEstacaIsolada(nome=perfil.nome, tipo=tipo, diametro=diametro, topo=topo, ponta=topo + comprimento, fck=fck,
                                  nivel_agua=perfil.nivel_agua, camadas=list(perfil.camadas), spt=list(perfil.spt))
 
@@ -147,10 +147,10 @@ def estacas_do_grupo(perfil: Perfil, tipo: str, diametro: float, topo: float, co
     if n <= 0.0:
         raise ValueError("O bloco precisa de carga vertical de compressão.")
     pos = [tuple(map(float, p)) for p in pos]
-    _conferir_topo(topo)
+    conferir_topo(topo)
     _conferir_distancias(pos, vizinhas, diametro)
     par = par or pm.Parametros()
-    res = ce.calcular(_dados(perfil, tipo, diametro, topo, comprimento, fck), par)
+    res = ce.calcular(dados_da_estaca(perfil, tipo, diametro, topo, comprimento, fck), par)
     atrito, rp, total = rec.transferencia(res)
     if total <= 0.0:
         raise ValueError("O NSPT é zero em toda a estaca: sem resistência não há como repartir a carga no solo.")
@@ -201,7 +201,7 @@ def tubulao(perfil: Perfil, fuste: float, base: float, topo: float, comprimento:
         raise ValueError("A base do tubulão não pode ser menor que o fuste.")
     if comprimento <= 0.0:
         raise ValueError("Informe o comprimento do tubulão.")
-    _conferir_topo(topo)
+    conferir_topo(topo)
     par = par or pm.Parametros()
     kv = rasas.base_circular(perfil, base, topo + comprimento, metodo, **opcoes).kv
     zs = dividir(comprimento, passo)

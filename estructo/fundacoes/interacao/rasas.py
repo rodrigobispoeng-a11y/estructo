@@ -41,10 +41,11 @@ CRV_POR_SOLO = {
     "Cascalho grosso com pouca areia": (15.0, 20.0), "Cascalho grosso com pouca areia, compactado": (20.0, 25.0),
 }
 # K30 de Terzaghi (1955), kgf/cm³, valor proposto. Areia: (N máximo do estado, seca ou úmida, submersa); argila: (N máximo, K30).
-# A tabela original começa na argila rija: abaixo dela vale o mesmo 2,4, com aviso (hipótese D-2791)
+# A argila segue as faixas de NSPT de uso corrente nos programas (rija 4,8 e dura 9,6), que ficam uma classe acima do texto de
+# Terzaghi pelos nomes da NBR 6484; a tabela dele começa na rija: abaixo dela vale 2,4, com aviso (D-2791)
 K30_AREIA = ((8, 1.3, 0.8), (18, 4.2, 2.6), (math.inf, 16.0, 9.6))
-K30_ARGILA = ((19, 2.4), (30, 4.8), (math.inf, 9.6))      # rija, muito rija e dura, NSPT da NBR 6484:2020
-N_ARGILA_RIJA = 10.5
+K30_ARGILA = ((10, 2.4), (19, 4.8), (math.inf, 9.6))
+N_ARGILA_RIJA, N_ARGILA_DURA_TERZAGHI = 10.5, 30.5
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ def crv_do_solo(solo: str) -> float:
 
 
 def k30_terzaghi(granular: bool, n: float, submerso: bool = False) -> float:
-    """kN/m³: K30 da placa pelo estado do solo no NSPT `n` (Terzaghi, 1955)."""
+    """kN/m³: K30 da placa pelo estado do solo no NSPT `n` (valores de Terzaghi, 1955; faixas da D-2791)."""
     n = math.floor(n + 0.5)
     if granular:
         return next(sub if submerso else seco for lim, seco, sub in K30_AREIA if n <= lim) * KGF_CM3
@@ -87,7 +88,7 @@ def camadas_elasticas(perfil: Perfil, modulo: str = TEIXEIRA_GODOY) -> tuple[lis
     return camadas, rocha
 
 
-def _no_bulbo(perfil: Perfil, prof: float, b: float, l: float) -> tuple[float, str]:
+def no_bulbo(perfil: Perfil, prof: float, b: float, l: float) -> tuple[float, str]:
     """(N médio até 2 vezes o menor lado abaixo da base, solo na base)."""
     n, _lidas = kv_nspt.n_medio([(z, max(fm.N_MIN, min(v, fm.N_MAX))) for z, v in perfil.spt], prof,
                                 prof + fm.BULBO * min(b, l))
@@ -114,13 +115,13 @@ def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = RECA
     if metodo == TENSAO:
         avisos = []
         if tensao is None:
-            n, _solo = _no_bulbo(perfil, prof, b, l)
+            n, _solo = no_bulbo(perfil, prof, b, l)
             tensao = kv_nspt.tensao_admissivel_nspt(n)
         if tensao > kv_nspt.SIGMA_MAX_TABELA * kv_nspt.KGF_CM2:
             avisos.append("tensão admissível acima da última linha da tabela: CRV extrapolado")
         return Crv(kv_nspt.kv_tabela(tensao), metodo, (f"σadm = {fm._n(tensao / kv_nspt.KGF_CM2, 2)} kgf/cm²",), tuple(avisos))
     if metodo == PLACA:
-        n, solo = _no_bulbo(perfil, prof, b, l)
+        n, solo = no_bulbo(perfil, prof, b, l)
         classe = co.classe(solo)
         if classe is None:
             raise ValueError(f"{solo}: o ensaio de placa vale para areia e argila.")
@@ -131,6 +132,8 @@ def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = RECA
             k30 = k30_terzaghi(granular, n, submerso)
             if not granular and n < N_ARGILA_RIJA:
                 avisos.append("argila abaixo de rija: fora da tabela de Terzaghi (1955), K30 extrapolado")
+            elif not granular and n < N_ARGILA_DURA_TERZAGHI:
+                avisos.append("K30 da argila pela faixa de NSPT do critério: o dobro do que Terzaghi (1955) dá à mesma consistência")
         return Crv(crv_da_placa(k30, b, l, granular), metodo,
                    (f"K30 = {fm._n(k30 / KGF_CM3, 2)} kgf/cm³", f"N médio = {fm._n(n, 1)}, {solo}"), tuple(avisos))
     if metodo == RECALQUE:
@@ -167,9 +170,14 @@ def por_ponto(perfil: Perfil, b: float, l: float, prof: float, pontos, modulo: s
     return q / st.campo_recalques(np.abs(np.asarray(pontos, dtype=float)), b, l, q, camadas, prof, limite)
 
 
+def lado_equivalente(diametro: float) -> float:
+    """O lado (m) do quadrado de mesma área do círculo."""
+    return diametro * math.sqrt(math.pi) / 2.0
+
+
 def base_circular(perfil: Perfil, diametro: float, prof: float, metodo: str = RECALQUE, **opcoes) -> Crv:
     """CRV da base circular (tubulão): a do quadrado de mesma área."""
-    lado = diametro * math.sqrt(math.pi) / 2.0
+    lado = lado_equivalente(diametro)
     return calcular(perfil, lado, lado, prof, metodo, **opcoes)
 
 

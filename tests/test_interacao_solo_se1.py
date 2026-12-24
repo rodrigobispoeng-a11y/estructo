@@ -46,14 +46,14 @@ def test_ensaio_de_placa_terzaghi_a_mao():
 
 
 def test_k30_pelo_estado_do_solo():
-    """Terzaghi (1955): areia média 4,2 e submersa 2,6 kgf/cm³; argila rija (N 11 a 19) 2,4, muito rija
-    (20 a 30) 4,8 e dura 9,6; N = 12 na areia argilosa."""
+    """Terzaghi (1955): areia média 4,2 e submersa 2,6 kgf/cm³; argila pelas faixas do critério (D-2791):
+    até N 10, 2,4; rija (11 a 19), 4,8; dura, 9,6; N = 12 na areia argilosa."""
     r = rasas.calcular(furo(), 3.0, 3.0, 1.0, rasas.PLACA)
     assert r.kv == pytest.approx(4.2 * KGF * 0.3025)
     assert rasas.calcular(furo(nivel_agua=2.0), 3.0, 3.0, 1.0, rasas.PLACA).kv == pytest.approx(2.6 * KGF * 0.3025)
     argila = rasas.calcular(furo(solo="Argila"), 1.0, 1.0, 1.0, rasas.PLACA)
-    assert argila.kv == pytest.approx(2.4 * KGF * 0.30) and not argila.avisos
-    assert [rasas.k30_terzaghi(False, n) / KGF for n in (19, 20, 30, 31)] == pytest.approx([2.4, 4.8, 4.8, 9.6])
+    assert argila.kv == pytest.approx(4.8 * KGF * 0.30) and "dobro" in argila.avisos[0]
+    assert [rasas.k30_terzaghi(False, n) / KGF for n in (10, 11, 19, 20)] == pytest.approx([2.4, 4.8, 4.8, 9.6])
     mole = rasas.calcular(furo(solo="Argila", n=4), 1.0, 1.0, 1.0, rasas.PLACA)
     assert mole.kv == pytest.approx(2.4 * KGF * 0.30) and "extrapolado" in mole.avisos[0]
 

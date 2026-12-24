@@ -1804,6 +1804,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if isinstance(obj, el.Escada) and obj.lado_viga in el.LADOS_VIGA_ESCADA:
             # K.10c: com pé → topo mantido, o espelho troca a esquerda e a direita (a viga do balanço vai junto)
             obj.lado_viga = "Direito" if obj.lado_viga == "Esquerdo" else "Esquerdo"
+        if isinstance(obj, el.Escada) and obj.giro in el.GIROS_ESCADA:            # K.9d4
+            obj.giro = "Direita" if obj.giro == "Esquerda" else "Esquerda"
     elif isinstance(obj, Muro):        # P.6c1: o espelho troca esquerda e direita; o aterro vai junto com a linha
         obj.pontos = [ponto(p) for p in obj.pontos]
         obj.lado_aterro = "Direito" if obj.lado_aterro == "Esquerdo" else "Esquerdo"
@@ -2139,7 +2141,8 @@ def _excecoes_junto(obj, transformar: Callable[[Any], None]) -> None:
         return
     novas = {}
     for k, campos in obj.excecoes.items():
-        geo = {n: v for n, v in campos.items() if n in CAMPOS_GEOMETRIA} if isinstance(campos, dict) else {}
+        geo = ({n: v for n, v in campos.items() if n in (*CAMPOS_GEOMETRIA, "giro", "lado_viga")}      # K.9d4: o lado também
+               if isinstance(campos, dict) else {})
         if not geo:
             novas[k] = campos
             continue

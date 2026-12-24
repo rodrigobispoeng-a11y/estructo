@@ -87,6 +87,9 @@ def _caixa(v):
 
 
 def _projecao_escada(esc):
+    from estructo.modelo import escadas as es
+    if es.muda_de_direcao(esc):             # K.9d4: em L e em U o segundo ponto só dá a direção
+        return tuple(es.contorno(esc))
     (x0, y0), (x1, y1) = esc.pontos[0], esc.pontos[-1]
     L = math.hypot(x1 - x0, y1 - y0)
     nx, ny = -(y1 - y0) / L * esc.largura / 2, (x1 - x0) / L * esc.largura / 2
@@ -344,6 +347,9 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
         esc = esc_m.get(i)
         if esc is None or len(esc.pontos) < 2:
             continue
+        if esc.tipo == "Helicoidal":        # K.9d4: o arco poria uma reta da malha do fundo em cada ponto dele
+            raise an.PiscinaInvalida(f"{piscina.nome}: escada {esc.nome} helicoidal não vira carga no fundo; lance a carga dela "
+                                     "como enchimento")
         dh = abs(float(esc.desnivel_inicio) - float(esc.desnivel_fim))
         cargas.append((_projecao_escada(esc), an.GAMA_CONCRETO * (dh / 2 + float(esc.espelho) / 2)))
     emp = edificio.empuxo

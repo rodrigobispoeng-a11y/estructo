@@ -29,13 +29,15 @@ CATEGORIAS = ("Gerais", "Análise", "Vigas", "Pilares", "Lajes", "Fundações", 
               "Plotagem",
               # P.8a (regra geral de 13/11/2026): categorias novas para tudo o que é configurável
               "Interface", "Aparência", "Modelagem", "Muros", "Escadas", "Layout", "Emissão", "Preferências do usuário",
-              "Piscinas", "Reservatórios")   # PS.1 (28/11/2026)
+              "Piscinas", "Reservatórios",   # PS.1 (28/11/2026) e RS.1 (23/12/2026)
+              "Pré-moldados")   # PRE.3 (24/12/2026)
 # P.8a: a árvore da Central mostra as categorias dentro de grupos, nesta ordem. Toda categoria está em um só grupo.
 GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Projeto e norma", ("Gerais",)),
     ("Interface e aparência", ("Interface", "Aparência")),
     ("Modelagem e análise", ("Modelagem", "Análise")),
-    ("Elementos", ("Vigas", "Pilares", "Lajes", "Fundações", "Muros", "Escadas", "Piscinas", "Reservatórios")),
+    ("Elementos", ("Vigas", "Pilares", "Lajes", "Fundações", "Muros", "Escadas", "Piscinas", "Reservatórios",
+                   "Pré-moldados")),
     ("Desenho e detalhamento", ("Formas", "Armações", "Desenho")),
     ("Layout e emissão", ("Layout", "Plotagem", "Emissão")),
     ("Preferências do usuário", ("Preferências do usuário",)),
@@ -87,6 +89,7 @@ ETAPA_DO_RESULTADO = {
     "combinações de ações": 3,
     "análise global (esforços)": 4,
     "estabilidade global (γz)": 4,
+    "NLFG do pórtico": 5,              # depois do detalhamento: não invalida a análise
     "efeitos de 2ª ordem": 4,
     "dimensionamento de vigas": 5,
     "dimensionamento de pilares": 5,

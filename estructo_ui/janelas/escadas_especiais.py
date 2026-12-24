@@ -141,9 +141,9 @@ class JanelaEscadasEspeciais(QWidget):
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo("Análise elástica linear em elementos finitos de casca, com a seção bruta · armaduras pela "
-                               "NBR 6118:2023 · não vinculada ao modelo",
-                               f"m · {self.u_forca} · {self.u_mom}"))
+        self.info = FaixaInfo("Análise elástica linear em elementos finitos de casca, com a seção bruta · armaduras pela "
+                              "NBR 6118:2023 · não vinculada ao modelo", f"m · {self.u_forca} · {self.u_mom}")
+        cc.addWidget(self.info)
         cc.addWidget(self.estado)
         cc.addWidget(self.divisor, 1)
         raiz = QVBoxLayout(self)
@@ -382,6 +382,32 @@ class JanelaEscadasEspeciais(QWidget):
             apoio_pe="Engastado" if heli else self.apoio_pe.currentText(),
             apoio_topo="Engastado" if heli else self.apoio_topo.currentText(),
             patamar_apoiado=tipo in ("Em L", "Em U") and self.patamar_apoiado.isChecked())
+
+    def definir_dados(self, e: an.EscadaEspecial, nome: str = "", inclinada: bool = False) -> None:
+        """K.9d4: abre com a escada `nome` do modelo. É uma cópia: o que mudar aqui não volta para o modelo. `inclinada`: as
+        cargas do modelo valem na área inclinada dos lances (D-1676) e aqui já vêm por m² em planta."""
+        self.escolher_tipo(e.tipo)
+        self._montando = True
+        for campo, valor in ((self.largura, e.largura), (self.espessura, e.espessura), (self.piso, e.piso),
+                             (self.espelho, e.espelho), (self.degraus, e.degraus), (self.degraus_2, e.degraus_2 or 1),
+                             (self.raio, e.raio), (self.patamar, e.patamar), (self.vao_central, e.vao_central),
+                             (self.revestimento, un.de_interna(e.revestimento, "pressao", self.u_area)),
+                             (self.acidental, un.de_interna(e.acidental, "pressao", self.u_area)), (self.fck, e.fck)):
+            if valor or campo in (self.vao_central, self.revestimento, self.acidental):
+                if isinstance(campo, QDoubleSpinBox) and abs(round(valor, campo.decimals()) - valor) > 1e-6:
+                    campo.setDecimals(4)                        # o piso e o espelho que fecham o lance não arredondam
+                campo.setValue(valor)
+        self.apoio_pe.setCurrentText(e.apoio_pe)
+        self.apoio_topo.setCurrentText(e.apoio_topo)
+        self.patamar_apoiado.setChecked(e.patamar_apoiado)
+        self._montando = False
+        if nome:
+            self.setWindowTitle(f"Escadas especiais: {nome} (do modelo)")
+            self.info.texto.setText(f"{nome}, copiada do modelo: o que mudar aqui não altera o modelo · análise elástica "
+                                    "linear em cascas, com a seção bruta · armaduras pela NBR 6118:2023"
+                                    + (" · revestimento e acidental da área inclinada dos lances, já por m² em planta"
+                                       if inclinada else ""))
+        self._entrada_mudou(enquadrar=True)
 
     def _entrada_mudou(self, *_a, enquadrar: bool = False) -> None:
         """A geometria acompanha os campos em cinza; os resultados saem da tela até o Calcular."""

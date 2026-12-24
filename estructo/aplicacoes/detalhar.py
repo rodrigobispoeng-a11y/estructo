@@ -774,6 +774,8 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
 def _exigido_sem_ids(v):
     """O As pedido pelo cálculo (P.15d2, `conferencia_armadura`) sem os IDs dos ferros: o que cada um tem de cobrir, na
     ordem do desenho."""
+    if isinstance(v, list):
+        return [_exigido_sem_ids(x) for x in v]
     if not isinstance(v, dict):
         return v
     return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "estribos") and isinstance(x, dict)

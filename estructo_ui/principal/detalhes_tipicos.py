@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QInputDialog
+from estructo.modelo import elementos as el
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo_ui import volumetria as vol_ui
@@ -234,6 +235,8 @@ class DetalhesTipicosMixin:
         if escada is None:
             self.statusBar().showMessage("Selecione uma escada na planta para detalhar", 5000)
             return False
+        if escada.tipo in el.TIPOS_ESCADA_GIRO:         # K.9d4: cálculo em cascas e detalhe na janela delas
+            return self._abrir_escada_que_gira(e, pav, escada)
         gravados = ea.documentos_da_escada(e, escada.id)
         try:
             doc = copy.deepcopy(gravados[0]) if gravados else ea.novo(ea.dados_da_escada(e, pav, escada))
@@ -245,6 +248,19 @@ class DetalhesTipicosMixin:
                               gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_escada = janela
+        return True
+
+    def _abrir_escada_que_gira(self, e, pav, escada) -> bool:
+        """K.9d4: a escada em L, em U ou helicoidal do modelo na janela das escadas especiais, com os dados dela."""
+        from estructo.cargas.somatorios import escada_na_area_inclinada
+        from estructo.escadas_especiais import no_modelo as nm
+        inclinada = escada_na_area_inclinada(self.projeto, e)
+        try:
+            dados = nm.do_modelo(escada, *nm.cargas_por_area(escada, inclinada), fck=float(e.fck_do_pavimento(pav)))
+        except (TypeError, ValueError, ZeroDivisionError) as erro:
+            self.statusBar().showMessage(f"{escada.nome}: {erro}", 8000)
+            return False
+        self.abrir_escadas_especiais(dados, escada.nome, inclinada)
         return True
 
     def abrir_alavanca(self) -> bool:

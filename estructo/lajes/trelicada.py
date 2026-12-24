@@ -1495,7 +1495,7 @@ def _fora_da_borda(contorno, k: int, s0: float, s1: float, lim, vigotas, tol: fl
 
 def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), folga_min: float = 0.05,
                                 contorno=None, degraus: bool = False, pontas: bool = False,
-                                ate_a_viga: bool = False) -> list:
+                                ate_a_viga: bool = False, precisao: float = 0.002) -> list:
     """VI.10b9 (achado C12, D-1280): nervuras de travamento da treliçada pelo desenho dos blocos, como o .GRE do TQS
     (as 53 treliçadas das três obras reais, V22): cada faixa sem bloco ao longo da vigota vira uma barra transversal na
     linha do meio dela, com a largura da faixa. `direcao`: a das vigotas («x» ou «y»). Por coluna de blocos (fileira
@@ -1511,7 +1511,10 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     contorno), o bloco de canto da fileira do degrau, juntado à coluna do retângulo vizinho, deixava uma «faixa» sobre
     a viga do canto reentrante. Na OBRA-3 L309 essa barra (x = 2,075, de y = −2,524 a −2,36) apoiava a vigota de
     y = −2,36 no nó do canto das vigas e dava V = 18,8 kN na ponta dela (ELU), contra 8 kN das vizinhas; o .GRE do TQS
-    da R02 não tem barra ali e a vigota tem 0,574 tf característico (CTNM), como as vizinhas."""
+    da R02 não tem barra ali e a vigota tem 0,574 tf característico (CTNM), como as vizinhas.
+
+    D-2706: com `degraus`, faces de bloco a menos de `precisao` (a dos nós da grelha) são a mesma face: o desalinhamento
+    de milésimos de milímetro entre as fileiras não é degrau."""
     k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
     kt = 1 - k
     colunas: list = []                             # [(t0, t1, [(s0, s1), ...])]
@@ -1529,6 +1532,10 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     if not colunas:
         return []
     colunas.sort(key=lambda col: col[0])
+    if degraus:
+        faces = _faces_iguais([v for col in colunas for b in col[2] for v in b], precisao)
+        for col in colunas:
+            col[2] = [(faces[s0], faces[s1]) for s0, s1 in col[2]]
     a0 = min(s0 for col in colunas for s0, _ in col[2])
     a1 = max(s1 for col in colunas for _, s1 in col[2])
     faixas = []                                    # por coluna: lista de (s0, s1) descobertos
@@ -1573,6 +1580,16 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
             for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
                 saida.append((c, b, lm))
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))
+
+
+def _faces_iguais(valores, precisao: float) -> dict:
+    """D-2706: valor → a face que o representa: a primeira (menor) do grupo que cabe em `precisao`."""
+    saida, face = {}, -math.inf
+    for v in sorted(set(valores)):
+        if v - face > precisao:
+            face = v
+        saida[v] = face
+    return saida
 
 
 def _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas: bool = False,

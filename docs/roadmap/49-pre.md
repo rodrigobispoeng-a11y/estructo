@@ -48,6 +48,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [ ] PRE.6b Reação no consolo e na aba por barra rígida, a 0,6667 do comprimento
   - [ ] PRE.6c Calculadora da ligação (αR, classe, My,lim e fator f) e avisos
   - [ ] PRE.6d Seção de catálogo, capa (rigidez e peso) e fck da peça na análise
+  - [ ] PRE.6e Articulação e engaste da ponta no apoio certo ao dividir, unir e espelhar vigas; articulação na grelha moldada no local com pilar largo (D-2836)
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios

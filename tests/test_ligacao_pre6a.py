@@ -292,34 +292,6 @@ def test_pilar_largo_tambem_articula(largura, na_face):
             assert 3 * (8 - largura) ** 2 / 8 * 0.98 <= maior <= 3 * 8 ** 2 / 8 * 1.01
 
 
-@pytest.mark.parametrize("corte", [7.85, 8.0, 8.0004, 8.15])
-def test_dividir_no_pilar_fora_do_centro_guarda_as_duas_ligacoes(corte):
-    p, e = portico()
-    v = _viga(e)
-    v.capa_h = 0.05
-    v.articulacoes = [{"s": 8.0, "lado": "fim", "flexao": 0.5}, {"s": 8.0, "lado": "inicio", "flexao": 0.6}]
-    comandos.aplicar(e, comandos.dividir_viga(e, v.id, corte, "V2"))
-    a, b = e.pavimentos[1].vigas
-    assert a.articulacoes == [{"s": pytest.approx(corte), "lado": "fim", "flexao": 0.5}]
-    assert b.articulacoes == [{"s": 0.0, "lado": "inicio", "flexao": 0.6}]
-
-
-def test_unir_com_articulacao_e_engaste_na_mesma_ponta():
-    """O fator de flexão da articulação vale mais que o engaste da ponta; sem ele, o engaste completa a articulação."""
-    p, e = portico(pontos=((0.0, 0.0), (8.0, 0.0)))
-    v = _viga(e)
-    v.fixidez_inicio, v.fixidez_fim = 0.4, 0.4
-    v.articulacoes = [{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": 8.0, "lado": "fim", "flexao_lateral": 0.0}]
-    w = el.Viga("V2", b=0.20, h=0.60, pontos=[(16.0, 0.0), (8.0, 0.0)], fixidez_inicio=0.3, fixidez_fim=0.7,
-                articulacoes=[{"s": 8.0, "lado": "fim", "flexao": 0.2}])
-    e.pavimentos[1].vigas.append(w)
-    comandos.aplicar(e, comandos.unir_vigas(e, v.id, w.id))
-    u, = e.pavimentos[1].vigas
-    assert u.articulacoes == [{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": 8.0, "lado": "fim", "flexao_lateral": 0.0, "flexao": 0.4},
-                              {"s": 8.0, "lado": "inicio", "flexao": 0.2}]
-    assert (u.fixidez_inicio, u.fixidez_fim) == (0.4, 0.3)
-
-
 def test_o_fator_nao_vaza_para_o_pilar_vizinho():
     p, e = portico(xs=(0.0, 5.0, 7.1, 16.0))
     for lance in e.pilares[1].lances:
@@ -328,24 +300,6 @@ def test_o_fator_nao_vaza_para_o_pilar_vizinho():
     _viga(e).articulacoes = [{"s": 7.1, "lado": "inicio", "flexao": 0.8}]
     achadas = _lig(p, e)
     assert achadas[(7.1, "inicio")][0] == 0.8 and achadas[(5.0, "inicio")][0] == 0.0
-
-
-def test_dividir_e_unir_levam_a_articulacao_do_apoio_certo():
-    p, e = portico()
-    v = _viga(e)
-    v.articulacoes = [{"s": 0.0, "lado": "inicio", "flexao": 0.8}, {"s": 8.0, "lado": "fim", "flexao": 0.5},
-                      {"s": 8.0, "lado": "inicio", "flexao": 0.6}]
-    v.fixidez_fim = 0.4
-    comandos.aplicar(e, comandos.dividir_viga(e, v.id, 8.0, "V2"))
-    a, b = e.pavimentos[1].vigas
-    assert a.articulacoes == [{"s": 0.0, "lado": "inicio", "flexao": 0.8}, {"s": 8.0, "lado": "fim", "flexao": 0.5}]
-    assert b.articulacoes == [{"s": 0.0, "lado": "inicio", "flexao": 0.6}]
-    assert (a.fixidez_inicio, a.fixidez_fim, b.fixidez_inicio, b.fixidez_fim) == (0.0, 0.0, 0.0, 0.4)
-    comandos.aplicar(e, comandos.unir_vigas(e, a.id, b.id))
-    unida, = e.pavimentos[1].vigas
-    assert {(x["s"], x["lado"]): x["flexao"] for x in unida.articulacoes} == {
-        (0.0, "inicio"): 0.8, (8.0, "fim"): 0.5, (8.0, "inicio"): 0.6}
-    assert (unida.fixidez_inicio, unida.fixidez_fim) == (0.0, 0.4)
 
 
 def test_grelha_do_modelo_articula_o_peso_e_engasta_o_resto():

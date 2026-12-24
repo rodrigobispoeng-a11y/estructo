@@ -8,13 +8,13 @@
 - Balanço sem ligação na montagem (PRE-07) passa a erro grave.
 - Corrigido no Modelo VI: a barra de viga dividida pelos nós da laje repetia a articulação, a mola ou o momento imposto da ponta em cada pedaço; agora só o pedaço do apoio fica com ela. Vale também para a
   viga moldada no local com articulação: obra dessas já processada no Modelo VI precisa ser processada de novo, e o programa não pede sozinho.
-- Corrigido em dividir e unir vigas: a articulação e o engaste da ponta vão para a parte do apoio certo; antes repetiam o da viga inteira ou se perdiam.
 
 **Oráculos** (`tests/test_ligacao_pre6a.py`): viga de 8 m com molas nas pontas, 3f/(2 + f)·qL²/12, e pórtico plano com pilares flexíveis, pela equação dos giros; à mão, no teste.
 
 **Dispensa do ADR:** regra 21 das instruções do projeto (Eng. Rodrigo, 23/12/2026): decisão com padrão igual ao do TQS é adotada sem consultar.
 
-**Revisão independente:** a 1ª rodada achou a viga contínua no pilar com mais de 1 m do apoio à face; a 2ª, a articulação trocada ao unir e perdida ao dividir fora do centro do pilar. Corrigidas, com teste:
+**Revisão independente:** a 1ª rodada achou a viga contínua no pilar com mais de 1 m do apoio à face; corrigido, com teste de 1,2 a 3,6 m, e conferido na 2ª. A 2ª e a 3ª reprovaram só uma correção extra em
+dividir e unir vigas; ela saiu desta fatia, os dois comandos ficaram como eram e o assunto virou a PRE.6e.
 
 **Pendências**
 - D-2836: flecha e vibração usam a combinação toda articulada; e a articulação ignorada na grelha moldada no local com pilar largo.

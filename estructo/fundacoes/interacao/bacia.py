@@ -49,6 +49,7 @@ class Bacia:
     distorcoes: tuple[PiorDistorcao, ...]                           # da maior para a menor
     limite: float                         # da distorção angular
     combinacao: str | None                # None: a envoltória das características
+    servico: bool = True                  # False: combinação de ELU, que não se compara com o limite da distorção
 
     @property
     def maximo(self) -> float:
@@ -95,7 +96,7 @@ def _pilares(modelo, combinacao: str, molas: str) -> list[RecalquePilar]:
 
 def calcular(modelo, combinacao: str | None = None, molas: str | None = None) -> Bacia:
     """Do `ModeloConjunto`, numa combinação (pelo nome) ou na envoltória das características; `molas` None: os dois modelos."""
-    from estructo.fundacoes.blocos.cargas import CARACTERISTICA
+    from estructo.fundacoes.blocos.cargas import CARACTERISTICA, ELU
     if not modelo.elementos:
         raise ValueError("Nenhum bloco ficou com as molas do solo: não há bacia de recalques.")
     nomes = [combinacao] if combinacao is not None else [c.nome for c in modelo.combinacoes if c.finalidade == CARACTERISTICA]
@@ -119,7 +120,8 @@ def calcular(modelo, combinacao: str | None = None, molas: str | None = None) ->
                 if (d.a, d.b) not in piores or d.beta > piores[(d.a, d.b)].distorcao.beta:
                     piores[(d.a, d.b)] = PiorDistorcao(nome[d.a], nome[d.b], d, c, m)
         modelo._guardados[chave] = Bacia(xs, ys, w, cota, tuple(maiores.values()), tuple(sorted(piores.values(), key=lambda p: -p.distorcao.beta)),
-                                         modelo.distorcao_limite, combinacao)
+                                         modelo.distorcao_limite, combinacao,
+                                         all(c.finalidade != ELU for c in modelo.combinacoes if c.nome == combinacao))
     return modelo._guardados[chave]
 
 

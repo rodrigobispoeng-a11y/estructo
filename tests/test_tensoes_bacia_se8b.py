@@ -8,6 +8,7 @@ from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.interacao import bacia as ba
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import tensoes as te
+from estructo.modelo import Criterio
 from tests.test_modelo_conjunto_se7 import quatro, resolver
 from tests.test_portico_blocos_vizinhos_se3d import edificio, furo
 from tests.test_portico_molas_reacoes_se3e import PESO
@@ -68,6 +69,9 @@ def test_estaca_tracionada_so_no_atrito():
     assert e.estacas[i].nk_min < 0.0
     t = te.da_estaca(m, e.id, i)
     assert t.ponta.valor == 0.0 and all(x.atrito < 0.0 for x in t.trechos)
+    ruptura = sum(x.ruptura * math.pi * D * (x.ate - x.de) for x in t.trechos)
+    # a das molas, com uma leitura do SPT por metro contado da cabeça (D-2796), que não está num metro inteiro da sondagem
+    assert ruptura == pytest.approx(0.7 * m.lugares[e.id].fonte.lateral, rel=1e-6)
     assert sum(x.atrito * math.pi * D * (x.ate - x.de) for x in t.trechos) == pytest.approx(e.estacas[i].nk_min, rel=1e-6)
 
 
@@ -119,3 +123,17 @@ def test_curvas_de_nivel():
         (x, y), _q = segmentos[0]
         em_x = [np.interp(x, b.xs, linha) for linha in b.w]
         assert 1000 * np.interp(y, b.ys, em_x) == pytest.approx(nivel, rel=1e-6)
+
+
+def test_distorcao_entre_dois_blocos():
+    """Dois blocos de uma estaca a 3 m: β = |w1 − w2| ÷ 3 na combinação que dá o maior, com w das cabeças; o limite é o do critério."""
+    ed, projeto = edificio([furo("SP-01", 3.0, 10)], 3.0)
+    projeto.criterios.append(Criterio("fundacoes_distorcao_limite", 1000.0, "edifício", ed.id))
+    m = mc.calcular(projeto, ed, resolver({"PP": [(0.0, 400.0), (0.0, 50.0)], "Variável": [(0.0, 100.0), (0.0, 0.0)]}))
+    w = [float(m.esforcos(e.id, "CAR1")[0].recalque[0]) for e in m.elementos]
+    [d] = ba.calcular(m).distorcoes
+    assert (d.combinacao, d.distorcao.distancia) == ("CAR1", pytest.approx(3.0)) and {d.a, d.b} == {"P1", "P2"}
+    assert d.distorcao.dw == pytest.approx(abs(w[0] - w[1]), rel=1e-6) and d.distorcao.beta == pytest.approx(abs(w[0] - w[1]) / 3.0, rel=1e-6)
+    assert ba.calcular(m).limite == pytest.approx(1 / 1000) and d.distorcao.ok == (d.distorcao.beta <= 1 / 1000)
+    elu = ba.calcular(m, "ELU1")
+    assert ba.calcular(m).servico and not elu.servico and elu.distorcoes[0].distorcao.dw > d.distorcao.dw

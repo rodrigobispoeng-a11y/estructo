@@ -2,8 +2,10 @@
 
 O nó de baixo de cada trecho do fuste leva o atrito do trecho inteiro (`profundas.estacas_do_grupo`): a força que o trecho passa ao solo é a
 diferença das normais, n[k] − n[k+1], e o atrito unitário é ela ÷ (U·h). O último nó junta o atrito do último trecho e a ponta: como em toda a
-interação, primeiro o atrito, até a ruptura dele, e o resto na ponta, qp = resto ÷ Ap (D-2796). A ruptura é a do método da capacidade, no perfil
-médio das sondagens. A segurança é a da carga admissível (NBR 6122:2022, 8.2.1.2): a parcela mobilizada só mostra como o solo trabalha.
+interação, primeiro o atrito, até a ruptura dele, e o resto na ponta, qp = resto ÷ Ap (D-2796). A ruptura é a das molas, pelo método da
+capacidade no perfil médio com uma leitura por metro contado da cabeça, que pode diferir alguns por cento da usada na carga admissível; na tração,
+com o fator do atrito negativo da capacidade. A segurança é a da carga admissível (NBR 6122:2022, 8.2.1.2): a parcela mobilizada só mostra como o
+solo trabalha.
 
 Concreto: seção cheia, elástica e sem fissura, σ = N/Ac ± M/W, com a resultante dos momentos dos dois planos.
 """
@@ -19,8 +21,8 @@ class Trecho:
     """O atrito num trecho do fuste."""
     de: float                             # m abaixo da cabeça
     ate: float
-    atrito: float                         # kPa, o maior em módulo; positivo segura a estaca comprimida
-    ruptura: float                        # kPa
+    atrito: float                         # kPa, o mais mobilizado; positivo segura a estaca comprimida
+    ruptura: float                        # kPa; na tração, já com o fator do atrito
     combinacao: str
     modelo: str
 
@@ -85,8 +87,10 @@ def envoltoria(fonte, casos) -> Tensoes:
     atritos, ruptura = np.array(atritos), ruptura_do_atrito(fonte, z)
     trechos = []
     for k in range(len(z) - 1):
-        i = int(np.argmax(np.abs(atritos[:, k])))
-        trechos.append(Trecho(float(z[k]), float(z[k + 1]), float(atritos[i, k]), float(ruptura[k]), *casos[i][:2]))
+        v = atritos[:, k]
+        limite = ruptura[k] * np.where(v < 0.0, fonte.par.fator_atrito_tracao, 1.0)
+        i = int(np.argmax(np.abs(v) / limite if ruptura[k] > 0.0 else np.abs(v)))
+        trechos.append(Trecho(float(z[k]), float(z[k + 1]), float(v[i]), float(limite[i]), *casos[i][:2]))
 
     def extremo(v, qual) -> Extremo:
         i, k = np.unravel_index(int(qual(v)), v.shape)

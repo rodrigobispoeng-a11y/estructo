@@ -133,7 +133,9 @@ class PainelBacia(QWidget):
                                           *(["Molas"] if varios else []), "Situação"),
                         [((f"{d.a} e {d.b}", n(d.distorcao.distancia, 2), n(1000.0 * d.distorcao.dw, 1),
                            "zero" if d.distorcao.um_sobre is None else f"1/{n(d.distorcao.um_sobre, 0)}", d.combinacao,
-                           *molas_(d.modelo), "Atende" if d.distorcao.ok else "Não atende"), None, CORES.verde_ok if d.distorcao.ok else CORES.vermelho, "")
+                           *molas_(d.modelo), ("Atende" if d.distorcao.ok else "Não atende") if b.servico else "—"), None,
+                          (CORES.verde_ok if d.distorcao.ok else CORES.vermelho) if b.servico else None,
+                          "" if b.servico else "O limite é de serviço: não se compara com uma combinação de ELU")
                          for d in b.distorcoes], (0, 4, 5, 6))
 
 

@@ -232,7 +232,9 @@ def _interacao_agregada(projeto, edificio, com_blocos):
     if round(float(base)) != mc.mbl.DISCRETIZADA:
         return None, []
     try:
-        return mc.calcular(projeto, edificio), []
+        m = mc.calcular(projeto, edificio)
+        return m, [f"Interação solo-estrutura, pórtico: {a}" for a in m.avisos] + [
+            f"{e.nome}: na interação solo-estrutura, {e.situacao[0].lower()}{e.situacao[1:]}" for e in m.elementos if e.situacao != mc.ATENDE]
     except Exception as erro:            # noqa: BLE001 (o pórtico que não resolve não tira os outros detalhes)
         return None, [f"Estacas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
 
@@ -809,7 +811,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")}
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros")}     # `numeros`: os da locação (SE.8b)
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -992,6 +994,18 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
+            elif _outras_estacas(d, docs):
+                if d.verificacao == vf.GERADA:
+                    res.divididos.append(d.nome)
+                    apagados += _entradas_apagar(edificio, d)
+                else:
+                    res.desatualizados.append(d.nome)
+                    res.avisos.append(f"{d.nome}: editado ou verificado; as estacas dele agora estão nos outros detalhes, apague-o para não contar o "
+                                      "aço duas vezes")
+                    if not d.desatualizado:
+                        depois = copy.deepcopy(d)
+                        depois.desatualizado = True
+                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
                 res.avisos.append(f"{d.nome}: nenhum estribo é mais necessário; a planta saiu do projeto")
                 apagados += _entradas_apagar(edificio, d)
@@ -1005,6 +1019,13 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     return res
+
+
+def _outras_estacas(doc, docs) -> bool:
+    """SE.8b: o detalhe das estacas dos blocos sem correspondente («Estacas Ø40») quando as estacas do edifício saíram agora em outros («Ø40A»,
+    «Ø40B»): cada geração traz todas as estacas."""
+    from estructo.desenho.locacao_estacas import e_detalhe_de_estaca
+    return e_detalhe_de_estaca(doc) and any(e_detalhe_de_estaca(d) and d.pavimento_id == doc.pavimento_id for d in docs)
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

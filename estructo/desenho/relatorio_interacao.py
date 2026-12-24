@@ -142,7 +142,7 @@ def _mapa_da_bacia(modelo, b, largura: float, alto: float = 250.0):
     for segmentos in curvas.values():
         for p, q in segmentos:
             d.add(Line(*t(p), *t(q), strokeColor=HexColor(mp.COR_SECUNDARIA), strokeWidth=0.6))
-    caixas, recalque = [], {p.ponto.pilar_id: p.ponto.w for p in b.pilares}
+    caixas, nomes, recalque = [], [], {p.ponto.pilar_id: p.ponto.w for p in b.pilares}
     for e in modelo.elementos:
         lugar = modelo.lugares[e.id]
         pts = [t(q) for q in lugar.contorno]
@@ -150,13 +150,16 @@ def _mapa_da_bacia(modelo, b, largura: float, alto: float = 250.0):
         xs, ys = zip(*pts)
         caixas.append((min(xs) - 14, min(ys) - 14, max(xs) + 14, max(ys) + 8))
         for i, nome, x, y in lugar.pilares:
+            nomes.append((t((x, y))[0] - 22, min(ys) - 12, t((x, y))[0] + 22, min(ys)))
             rotulo(t((x, y))[0], min(ys) - 9.0, f"{nome}: {_n(1000 * recalque[i])}", negrito)
-    for nivel, segmentos in curvas.items():                        # um valor por curva, fora dos blocos e dos outros valores
-        for p, q in segmentos[::max(1, len(segmentos) // 12)]:
+    postos: list = []
+    for nivel, segmentos in curvas.items():                        # um valor por curva: fora dos blocos ou, se ela não sai deles, dentro
+        partes = segmentos[::max(1, len(segmentos) // 12)]
+        for (p, q), caixas_ in [(s, caixas + postos) for s in partes] + [(s, nomes + postos) for s in partes]:
             x, y = ((a + c) / 2 for a, c in zip(t(p), t(q)))
-            if margem + 12 < x < largura - margem - 12 and 8 < y < alto - 8 and not any(a - 12 < x < c + 12 and v - 6 < y < w + 6 for a, v, c, w in caixas):
+            if margem + 12 < x < largura - margem - 12 and 8 < y < alto - 8 and not any(a - 12 < x < c + 12 and v - 6 < y < w + 6 for a, v, c, w in caixas_):
                 rotulo(x, y - 2.5, _n(nivel, casas), normal)
-                caixas.append((x - 10, y - 5, x + 10, y + 5))
+                postos.append((x - 10, y - 5, x + 10, y + 5))
                 break
     return d
 
@@ -212,7 +215,7 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         h += [PageBreak(), p("3. Bacia de recalques", "h1"),
               p(f"Curvas de igual recalque do terreno, em mm, na cota {_n(b.cota, 2)} m, a média das pontas: a soma do que cada estaca causa, com as cargas das "
                 "combinações características (envoltória). Ao lado do nome do pilar, o recalque do bloco no eixo dele, com o encurtamento da estaca e os "
-                "fatores das molas."), _mapa_da_bacia(modelo, b, largura - 12), Spacer(1, 6), p("Recalque dos pilares", "h2"),
+                "fatores das molas."), Spacer(1, 6), _mapa_da_bacia(modelo, b, largura - 12), Spacer(1, 6), p("Recalque dos pilares", "h2"),
               tabela(["Pilar", "Bloco", "Recalque (mm)", "Combinação", *coluna],
                      [[x.ponto.nome, x.ponto.elemento, _n(1000 * x.ponto.w), x.combinacao, *molas(x.modelo)] for x in sorted(b.pilares, key=lambda x: -x.ponto.w)],
                      (20, 20, 20, 20, 20)[:4 + len(coluna)])]

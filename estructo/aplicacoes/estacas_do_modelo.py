@@ -133,6 +133,17 @@ def _pelo_conjunto(conjunto, bloco):
     return [(i, res, a.resultado if a.adotada is not None else None, par) for i, a in enumerate(armaduras)]
 
 
+def _encurtadas(edificio, bloco, criterios, conjunto) -> list[str]:
+    """O aviso da estaca que para na rocha sã, mais curta que a do modelo, que é a da planta de locação e da tabela «FUNDAÇÃO»."""
+    from estructo.unidades import formatar_numero as n
+    padrao = float(_valor("estacas_comprimento", criterios, edificio, bloco.id))
+    comp = conjunto.estaca_calculada(bloco.id)[0].geometria.comprimento
+    pedido = max(float(e.comprimento or padrao) for e in bloco.estacas)
+    return [] if comp > pedido - 0.01 else [
+        f"{bloco.nome}: as estacas param na rocha sã, com {n(comp, 2)} m no detalhe; a planta de locação e a tabela «FUNDAÇÃO» têm {n(pedido, 2)} m: "
+        "corrija o comprimento no bloco"]
+
+
 def documentos_por_armacao(edificio, pavimentos, criterios=(), escala: float = ESCALA, conjunto=None) -> tuple[list, list[str]]:
     """10/12/2026 (OBRA-7, folha 002 da entrega: «ESTACAS Ø40», «Ø60A», «Ø60B»): as estacas dos blocos de todos os
     `pavimentos` num detalhe por ARMAÇÃO (diâmetro, tipo e as mesmas posições de aço do FundaCalc), não por
@@ -152,12 +163,16 @@ def documentos_por_armacao(edificio, pavimentos, criterios=(), escala: float = E
     grupos: dict[tuple, _Armacao] = {}
     avisos, memoria = [], {}
     for b in (b for pav in pavimentos for b in sorted(getattr(pav, "blocos", []) or [], key=lambda b: chave_natural(b.nome)) if b.estacas):
+        estacas_, novos, motivo = None, [], "fora da interação solo-estrutura" if conjunto is not None else ""
         if b.id in dentro:
-            estacas_, novos = _pelo_conjunto(conjunto, b), []
-        else:
+            try:
+                estacas_, novos = _pelo_conjunto(conjunto, b), _encurtadas(edificio, b, criterios, conjunto)
+            except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+                motivo = f"sem a armadura da interação solo-estrutura ({erro})"
+        if estacas_ is None:
             estacas_, novos = _pelo_fundacalc(edificio, b, criterios, par, disponiveis, memoria)
-            if conjunto is not None:
-                novos.append(f"{b.nome}: fora da interação solo-estrutura; estacas armadas pela carga admissível")
+            if motivo:
+                novos.append(f"{b.nome}: {motivo}; estacas armadas pela carga admissível")
         avisos += novos
         for i, res, ra, p in estacas_:
             d, comp = res.estaca.dimensao_cm / 100.0, res.geometria.comprimento

@@ -1,13 +1,18 @@
 """SE.8b: na prancha, a armadura das estacas pela interação solo-estrutura, os números da locação e a estaca que não dimensiona."""
+import copy
+
 import pytest
 
 from estructo.analitico import molas_blocos as mbl
 from estructo.aplicacoes import detalhar as dt
 from estructo.aplicacoes import estacas_do_modelo as em
 from estructo.desenho import documento as dd
+from estructo.desenho import verificacao as vf
 from estructo.fundacoes.estacas import detalhe as de
 from estructo.fundacoes.interacao import modelo_conjunto as mc
-from tests.test_modelo_conjunto_se7 import quatro
+from estructo.modelo.sondagens import CamadaSolo
+from tests.test_modelo_conjunto_se7 import quatro, resolver
+from tests.test_portico_blocos_vizinhos_se3d import edificio, furo
 
 MOMENTO = {"PP": [(120.0, 700.0)], "Variável": [(0.0, 100.0)]}
 
@@ -94,3 +99,55 @@ def test_portico_que_nao_resolve_nao_tira_as_estacas(monkeypatch):
     monkeypatch.setattr(mc, "calcular", falha)
     docs, avisos = dt._blocos(projeto, ed)
     assert any(d.nome == "Estacas Ø40" for d in docs) and any("pórtico hipostático" in a and "carga admissível" in a for a in avisos)
+
+
+def test_armacao_que_se_divide_tira_o_detalhe_antigo():
+    """«Ø40» gerado sai quando as estacas passam a «Ø40A» e «Ø40B», e o contrário; o editado fica, marcado ⚠, com aviso."""
+    ed, projeto, m = quatro(MOMENTO)
+    um, _a = em.documentos_por_armacao(ed, pavimentos(ed))
+    dois, _a = em.documentos_por_armacao(ed, pavimentos(ed), conjunto=m)
+    assert len(um) == 1 < len(dois)
+    for antes, depois in ((um, dois), (dois, um)):
+        ed.documentos = copy.deepcopy(antes)
+        r = dt.detalhar(projeto, ed, ("blocos",), docs=copy.deepcopy(depois))
+        assert sorted(r.novos) == [d.nome for d in depois] and sorted(r.divididos) == [d.nome for d in antes] and r.sem_elemento == []
+        assert {a.id for a in r.diferenca.apagados} >= {d.id for d in ed.documentos}
+    ed.documentos = copy.deepcopy(um)
+    ed.documentos[0].verificacao = vf.EDITADA
+    r = dt.detalhar(projeto, ed, ("blocos",), docs=copy.deepcopy(dois))
+    assert r.desatualizados == ["Estacas Ø40"] and not r.diferenca.apagados and "duas vezes" in r.avisos[-1]
+
+
+def test_numeros_da_locacao_nao_sao_calculo():
+    ed, _projeto, _m = quatro()
+    [novo], _a = em.documentos_por_armacao(ed, pavimentos(ed))
+    antigo = copy.deepcopy(novo)
+    del antigo.aplicacao["numeros"]
+    assert dt.mesmo_calculo(antigo, novo) and dt.mesmo_desenho(antigo, novo)
+
+
+def test_estaca_encurtada_pela_rocha_avisa():
+    sondagem = furo("SP-01", 3.0, 10)
+    sondagem.camadas = [CamadaSolo(0.0, 7.0, "Areia", "Areia"), CamadaSolo(7.0, 20.0, "Rocha sã", "Rocha sã")]
+    ed, projeto = edificio([sondagem])
+    m = mc.calcular(projeto, ed, resolver({"PP": [(0.0, 200.0)], "Variável": [(0.0, 0.0)]}))
+    assert m.elementos[0].comprimento == pytest.approx(5.5)
+    _docs, [aviso] = em.documentos_por_armacao(ed, pavimentos(ed), projeto.criterios, conjunto=m)
+    assert "5,50 m no detalhe" in aviso and "8,50 m" in aviso and "FUNDAÇÃO" in aviso
+
+
+def test_falha_na_armadura_de_um_bloco_nao_tira_os_detalhes(monkeypatch):
+    ed, _projeto, m = quatro()
+
+    def falha(*_a):
+        raise ValueError("sem combinações de ELU")
+    monkeypatch.setattr(m, "armadura", falha)
+    [d], [aviso] = em.documentos_por_armacao(ed, pavimentos(ed), conjunto=m)
+    assert d.nome == "Estacas Ø40" and "sem combinações de ELU" in aviso and "carga admissível" in aviso
+
+
+def test_bloco_que_nao_atende_avisa(monkeypatch):
+    ed, projeto, m = quatro({"PP": [(0.0, 9000.0)], "Variável": [(0.0, 0.0)]}, modelo=mbl.DISCRETIZADA)
+    monkeypatch.setattr(mc, "calcular", lambda *_a: m)
+    _c, avisos = dt._interacao_agregada(projeto, ed, pavimentos(ed))
+    assert any(a.startswith("B1: na interação solo-estrutura, não atende: carga") for a in avisos)

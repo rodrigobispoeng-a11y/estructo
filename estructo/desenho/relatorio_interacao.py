@@ -1,5 +1,5 @@
-"""SE.8a: relatório da interação solo-estrutura em PDF: critérios, síntese por bloco e, de cada bloco, as cargas das estacas, a armadura do
-fuste, os diagramas da estaca mais carregada e a listagem das molas e dos esforços a cada metro. Sem Qt; reportlab (BSD).
+"""SE.8a: relatório da interação solo-estrutura em PDF: critérios, síntese por bloco, bacia de recalques e, de cada bloco, as cargas das
+estacas, as tensões, a armadura do fuste, os diagramas da estaca mais carregada e a listagem das molas e dos esforços a cada metro. Sem Qt; reportlab (BSD).
 
 Usa o padrão editorial do memorial (`memorial_pdf`) e a unidade de apresentação do projeto. Os números são os do `ModeloConjunto`.
 """
@@ -13,8 +13,10 @@ from estructo import unidades as un
 from estructo.analitico import molas_blocos as mbl
 from estructo.desenho import memorial_pdf as mp
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.fundacoes.interacao import bacia as ba
 from estructo.fundacoes.interacao import capacidade
 from estructo.fundacoes.interacao import modelo_conjunto as mc
+from estructo.fundacoes.interacao import tensoes as te
 
 SONDAGENS = ("média ponderada das duas mais próximas", "média ponderada de todas", "média simples de todas", "a mais próxima")
 LIMITES = ("Os esforços incluem o peso do bloco. Não incluem o peso próprio das estacas nem a majoração da 2ª ordem global (D-2797). A carga "
@@ -117,10 +119,64 @@ def _diagramas(modelo, e, i: int, largura: float):
     return d
 
 
+def _mapa_da_bacia(modelo, b, largura: float, alto: float = 250.0):
+    """As curvas de igual recalque do terreno, os blocos e os pilares com o recalque deles, em mm."""
+    from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+    from reportlab.lib.colors import HexColor
+    normal, negrito = mp.fontes()
+    x0, x1, y0, y1 = float(b.xs[0]), float(b.xs[-1]), float(b.ys[0]), float(b.ys[-1])
+    esc = min(largura / (x1 - x0), alto / (y1 - y0))
+    alto = esc * (y1 - y0)
+    margem = (largura - esc * (x1 - x0)) / 2.0
+    d = Drawing(largura, alto)
+
+    def t(q):
+        return margem + (q[0] - x0) * esc, (q[1] - y0) * esc
+
+    def rotulo(x, y, texto, fonte):
+        w = 4.0 * len(texto) + 4.0
+        d.add(Rect(x - w / 2, y - 2.0, w, 8.5, fillColor=HexColor("#FFFFFF"), strokeColor=None))
+        d.add(String(x, y, texto, fontName=fonte, fontSize=7, textAnchor="middle", fillColor=HexColor(mp.COR_TEXTO)))
+    d.add(Rect(margem, 0, esc * (x1 - x0), alto, fillColor=None, strokeColor=HexColor(mp.COR_FIO), strokeWidth=0.6))
+    curvas, casas = ba.curvas(b)
+    for segmentos in curvas.values():
+        for p, q in segmentos:
+            d.add(Line(*t(p), *t(q), strokeColor=HexColor(mp.COR_SECUNDARIA), strokeWidth=0.6))
+    caixas, recalque = [], {p.ponto.pilar_id: p.ponto.w for p in b.pilares}
+    for e in modelo.elementos:
+        lugar = modelo.lugares[e.id]
+        pts = [t(q) for q in lugar.contorno]
+        d.add(Polygon([c for q in pts for c in q], fillColor=None, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=1.0))
+        xs, ys = zip(*pts)
+        caixas.append((min(xs) - 14, min(ys) - 14, max(xs) + 14, max(ys) + 8))
+        for i, nome, x, y in lugar.pilares:
+            rotulo(t((x, y))[0], min(ys) - 9.0, f"{nome}: {_n(1000 * recalque[i])}", negrito)
+    for nivel, segmentos in curvas.items():                        # um valor por curva, fora dos blocos e dos outros valores
+        for p, q in segmentos[::max(1, len(segmentos) // 12)]:
+            x, y = ((a + c) / 2 for a, c in zip(t(p), t(q)))
+            if margem + 12 < x < largura - margem - 12 and 8 < y < alto - 8 and not any(a - 12 < x < c + 12 and v - 6 < y < w + 6 for a, v, c, w in caixas):
+                rotulo(x, y - 2.5, _n(nivel, casas), normal)
+                caixas.append((x - 10, y - 5, x + 10, y + 5))
+                break
+    return d
+
+
+def _tensoes(modelo, e) -> list[list[str]]:
+    """Por estaca: o concreto, o trecho de atrito mais mobilizado e a ponta, nas combinações características."""
+    saida = []
+    for i, s in enumerate(e.estacas):
+        t = te.da_estaca(modelo, e.id, i)
+        x = max(t.trechos, key=lambda x: x.mobilizado)
+        saida.append([s.nome, _n(t.concreto_min.valor / 1000), _n(t.concreto_max.valor / 1000), _n(un.em_apresentacao(abs(x.atrito), "pressao"), 2),
+                      _n(100 * x.mobilizado, 0), f"{_n(e.cota - x.de, 2)} a {_n(e.cota - x.ate, 2)}", _n(un.em_apresentacao(t.ponta.valor, "pressao"), 1),
+                      _n(100 * t.ponta_mobilizada, 0)])
+    return saida
+
+
 def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
     f, fm = un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("forca_por_comprimento")
-    mom = un.unidade_de_apresentacao("momento")
+    mom, up = un.unidade_de_apresentacao("momento"), un.unidade_de_apresentacao("pressao")
     est = {**est, "celula": est["celula"].clone("celula8", fontSize=8, leading=9.5), "corpo": est["corpo"].clone("corpo10", fontSize=10, leading=13.5)}
 
     def tabela(colunas, linhas, pesos, esquerda=False):
@@ -148,7 +204,25 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     if modelo.sapatas:
         avisos.append(f"Sapatas do edifício, com a base dos critérios e fora deste relatório: {modelo.sapatas}.")
     h += [Spacer(1, 6)] + [p(f"{a[0].upper()}{a[1:]}", "nota") for a in avisos]
-    for k, e in enumerate(modelo.elementos, start=3):
+    if modelo.elementos:
+        b = ba.calcular(modelo)
+        nomes = {mbl.MINIMO: "mínimas", mbl.MAXIMO: "máximas"}
+        molas = (lambda m: [nomes[m]]) if len(modelo.modelos) > 1 else (lambda _m: [])
+        coluna = ["Molas"] if len(modelo.modelos) > 1 else []
+        h += [PageBreak(), p("3. Bacia de recalques", "h1"),
+              p(f"Curvas de igual recalque do terreno, em mm, na cota {_n(b.cota, 2)} m, a média das pontas: a soma do que cada estaca causa, com as cargas das "
+                "combinações características (envoltória). Ao lado do nome do pilar, o recalque do bloco no eixo dele, com o encurtamento da estaca e os "
+                "fatores das molas."), _mapa_da_bacia(modelo, b, largura - 12), Spacer(1, 6), p("Recalque dos pilares", "h2"),
+              tabela(["Pilar", "Bloco", "Recalque (mm)", "Combinação", *coluna],
+                     [[x.ponto.nome, x.ponto.elemento, _n(1000 * x.ponto.w), x.combinacao, *molas(x.modelo)] for x in sorted(b.pilares, key=lambda x: -x.ponto.w)],
+                     (20, 20, 20, 20, 20)[:4 + len(coluna)])]
+        if b.distorcoes:
+            h += [p(f"Distorção angular entre pilares vizinhos (limite 1/{_n(1.0 / b.limite, 0)})", "h2"),
+                  tabela(["Pilares", "Distância (m)", "Diferença (mm)", "Distorção", "Combinação", *coluna, "Situação"],
+                         [[f"{x.a} e {x.b}", _n(x.distorcao.distancia, 2), _n(1000 * x.distorcao.dw), "zero" if x.distorcao.um_sobre is None else
+                           f"1/{_n(x.distorcao.um_sobre, 0)}", x.combinacao, *molas(x.modelo), "Atende" if x.distorcao.ok else "Não atende"] for x in b.distorcoes],
+                         (18, 14, 15, 14, 14, *([11] if coluna else []), 14))]
+    for k, e in enumerate(modelo.elementos, start=4):
         k_arm, i = modelo.armadura_que_governa(e.id), e.estacas.index(e.pior)
         a, dela = modelo.armadura(e.id, k_arm), [modelo.armadura(e.id, j) for j in range(len(e.estacas))]
         h += [PageBreak(), p(f"{k}. Bloco {e.nome}", "h1"),
@@ -162,6 +236,11 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
               tabela(["Estaca", "X (cm)", "Y (cm)", f"Nk máx. ({f})", "Combinação", f"Nk mín. ({f})", "Recalque (mm)"],
                      [[s.nome, _n(100 * s.x, 0), _n(100 * s.y, 0), _f(s.nk_max), s.combinacao, _f(s.nk_min), _n(1000 * s.recalque)] for s in e.estacas],
                      (10, 12, 12, 16, 18, 16, 16)),
+              p("Tensões características nas estacas", "h2"),
+              tabela(["Estaca", "Concreto mín. (MPa)", "Concreto máx. (MPa)", f"Atrito ({up})", "Atrito mobilizado (%)", "No trecho (cotas em m)",
+                      f"Ponta ({up})", "Ponta mobilizada (%)"], _tensoes(modelo, e), (10, 12, 12, 11, 13, 18, 11, 13)),
+              p("Concreto: seção sem fissura, compressão positiva. Atrito: o do trecho mais mobilizado em relação à ruptura; com molas lineares pode passar de "
+                "100 %, e a segurança é a da carga admissível.", "nota"),
               p("Armadura do fuste das estacas", "h2"),
               tabela(["Estaca", "Barras e estribos", "As (cm²)", "Taxa (%)", "Flexão", "Cisalhamento", "Situação"],
                      [[s.nome, d.texto, *((_n(d.adotada.as_cm2, 2), _n(d.resultado.taxa, 2)) if d.adotada else ("—", "—")), _n(d.resultado.uso_flexao, 2),

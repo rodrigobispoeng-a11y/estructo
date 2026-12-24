@@ -216,8 +216,25 @@ def _blocos(projeto, edificio, proc=None):
         avisos += a
     # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc; 10/12/2026 (OBRA-7): um detalhe por armação, de todos os
     # pavimentos, no primeiro (vai à folha da locação das estacas, `gerar_folhas._estacas_na_folha`)
-    de, ae = em.documentos_por_armacao(edificio, com_blocos, getattr(projeto, "criterios", ()) or ())
-    return docs + de, avisos + ae
+    conjunto, ac = _interacao_agregada(projeto, edificio, com_blocos)
+    de, ae = em.documentos_por_armacao(edificio, com_blocos, getattr(projeto, "criterios", ()) or (), conjunto=conjunto)
+    return docs + de, avisos + ac + ae
+
+
+def _interacao_agregada(projeto, edificio, com_blocos):
+    """SE.8b: (`ModeloConjunto`, avisos) quando a fundação está agregada ao pórtico: a armadura das estacas da prancha é a dos esforços dela.
+    Senão, ou quando não dá para calcular (com aviso), None: as estacas saem pela carga admissível."""
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    if not any(b.pilares and b.estacas for pav in com_blocos for b in pav.blocos):
+        return None, []
+    base = valor_efetivo(mc.BASE_DO_PORTICO, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor
+    if round(float(base)) != mc.mbl.DISCRETIZADA:
+        return None, []
+    try:
+        return mc.calcular(projeto, edificio), []
+    except Exception as erro:            # noqa: BLE001 (o pórtico que não resolve não tira os outros detalhes)
+        return None, [f"Estacas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
 
 
 def _brocas(projeto, edificio):

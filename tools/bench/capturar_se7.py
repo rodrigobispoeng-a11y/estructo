@@ -3,7 +3,7 @@
 capturar_se7.py <raiz do repo> <projeto .estr> <pasta de saída>
 
 Acrescenta duas sondagens inventadas ao pavimento dos blocos e o vento (35 m/s), processa pelo botão da janela com as molas mínimas pela metade e as máximas em
-dobro e grava a janela no botão da faixa, nas quatro abas e no tema escuro, em escala 2. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
+dobro e grava a janela no botão da faixa, nas seis abas e no tema escuro, em escala 2. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
 import os
 import sys
 import time
@@ -57,6 +57,11 @@ if __name__ == "__main__":
     janela.abas.setCurrentIndex(3)
     capturar("6-armadura")
     print(f"armadura do 1º bloco em {time.perf_counter() - t:.2f} s", flush=True)
+    t = time.perf_counter()
+    for nome in ("tensoes", "bacia"):
+        janela.abas.setCurrentIndex(janela.abas.currentIndex() + 1)
+        capturar("7-tensoes" if nome == "tensoes" else "8-bacia")
+    print(f"tensões e bacia em {time.perf_counter() - t:.2f} s", flush=True)
     t = time.perf_counter()
     folhas = janela.gravar_relatorio(os.path.join(saida, "relatorio.pdf"))
     print(f"relatório de {folhas} folhas em {time.perf_counter() - t:.2f} s", flush=True)

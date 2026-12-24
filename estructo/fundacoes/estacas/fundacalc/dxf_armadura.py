@@ -33,6 +33,7 @@ ALT_TITULO = 4.0
 Y_TOPO_ARMADURA = -45.0     # mm de papel: o topo da armadura (arranque) na elevação; o nível do fundo do bloco/viga fica
                             # `arranque` abaixo (Estructo, P.6h3: a cortina alinha o corte típico por esse nível)
 ALT_COTA = 2.2         # texto das cotas, igual aos demais textos de 2,2 mm
+ENTRE_QUAIS = 3.7      # entre as linhas com as estacas do detalhe
 D_SECAO = 40.0         # diâmetro da seção transversal desenhada (mm de papel)
 ARRANQUE_PHI = 40      # arranque para o bloco: 40·φl
 X_ALTURA = 80.0        # cm: altura vencida pela diagonal do enrijecedor
@@ -330,7 +331,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
               qtd_estacas: int = 1, obra: str = "", escala: int = ESCALA_PADRAO,
               com_tabelas: bool = True, apoio: str = "BLOCO",
               cota_topo: float = 0.0, titulos: bool = True, enxuto: bool = False,
-              ponta: str | None = None) -> bytes:
+              ponta: str | None = None, letra: str = "", quais: tuple[str, ...] = ()) -> bytes:
     """DXF da armação da estaca verificada em `ra` (resultado de armadura.verificar), com a
     disposição da prancha de referência: níveis, seção e estribo à esquerda; elevação com
     hachura de solo; chamadas, enrijecedor e observações à direita; ponta e anéis embaixo.
@@ -347,7 +348,10 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     09/12/2026: «elimine a indicação de espaçador plástico e notas sobre estribos, fck, cobrimento, etc»).
 
     Estructo (10/12/2026, locação das estacas da OBRA-7): `ponta` = o texto do nível da ponta no lugar da cota («VAR.»,
-    estacas de mesma armação e comprimentos diferentes num detalhe só, o comprimento de cada uma na tabela da locação)."""
+    estacas de mesma armação e comprimentos diferentes num detalhe só, o comprimento de cada uma na tabela da locação).
+
+    Estructo (SE.8b): com mais de uma armação no mesmo diâmetro, `letra` vai no título («ESTACAS Ø40A») e `quais`, as linhas com as estacas
+    deste detalhe, embaixo da quantidade."""
     if not ra.aplicavel:
         raise ValueError(ra.motivo or "Estaca sem armadura a detalhar.")
     qtd_estacas = max(int(qtd_estacas), 1)
@@ -383,9 +387,12 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
         info = f"FundaCalc v{pm.VERSAO} - {date.today():%d/%m/%Y}"
         f.texto((f"OBRA: {obra.upper()} - " if obra.strip() else "") + info, (xc, 8.5), 2.0,
                 A.MIDDLE_CENTER)
-        f.texto(f"ESTACAS Ø{_n(dt.d)}", (xe - solo, -18), 4.0, A.MIDDLE_LEFT, camada=TITULOS)
-        f.texto(f"ESCALA 1/{escala}", (xe - solo, -23), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
-        f.texto(f"x{qtd_estacas}", (xe - solo, -27.5), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+        sobe = ENTRE_QUAIS * max(len(quais) - 1, 0)       # a primeira linha das estacas cabe acima das cotas do topo
+        f.texto(f"ESTACAS Ø{_n(dt.d)}{letra}", (xe - solo, sobe - 18), 4.0, A.MIDDLE_LEFT, camada=TITULOS)
+        f.texto(f"ESCALA 1/{escala}", (xe - solo, sobe - 23), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+        f.texto(f"x{qtd_estacas}", (xe - solo, sobe - 27.5), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+        for k, linha in enumerate(quais):
+            f.texto(linha, (xe - solo, sobe - 31.2 - k * ENTRE_QUAIS), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
 
     # ------------------------------------------------------------ fuste, solo e níveis
     if interrompe:                        # trecho longo de concreto simples interrompido

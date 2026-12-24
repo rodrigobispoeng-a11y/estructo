@@ -78,7 +78,6 @@ class MapaRadier(QWidget):
         self.radier = None
 
     def mostrar(self, r, chave: str, combinacao: str = "") -> None:
-        import numpy as np
         self.radier = r
         self.titulo, self.grandeza, resto, fator = rr.MAPAS[chave]
         self.unidade = unidade(self.grandeza, resto)
@@ -86,6 +85,11 @@ class MapaRadier(QWidget):
         self.z = z * (fator * valor(1.0, self.grandeza))
         nos = [v * fator * valor(1.0, self.grandeza) for *_p, v in rr.pontos_do_mapa(r, chave, combinacao)]
         self.minimo, self.maximo = max(0.0, min(nos)) if chave in rr.POR_COMBINACAO else 0.0, max(nos)
+        self._colorir()
+
+    def _colorir(self) -> None:
+        """A imagem de `z` na rampa, do `minimo` ao `maximo`."""
+        import numpy as np
         t = np.clip((self.z - self.minimo) / max(self.maximo - self.minimo, 1e-12), 0.0, 1.0)
         pos = np.linspace(0.0, 1.0, len(RAMPA))
         cor = np.stack([np.interp(t, pos, [c[k] for c in RAMPA]) for k in range(3)] + [np.where(np.isnan(self.z), 0.0, 255.0)], axis=-1)
@@ -122,6 +126,7 @@ class MapaRadier(QWidget):
             return
         alt, larg = (n * self.passo for n in self.z.shape)
         p.drawImage(QRectF(self._tela(self.x0, self.y0 + alt), self._tela(self.x0 + larg, self.y0)), self._imagem)
+        self._sobre_o_mapa(p)
         p.setPen(QPen(QColor(CORES.texto), 1.4))
         for c in self.radier.contornos:
             p.drawPolygon(QPolygonF([self._tela(*q) for q in c]))
@@ -133,6 +138,9 @@ class MapaRadier(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             self._rotulo(p, q.boundingRect(), nome)
         self._legenda(p)
+
+    def _sobre_o_mapa(self, p: QPainter) -> None:
+        """O que vai entre as cores e os contornos."""
 
     def _rotulo(self, p: QPainter, caixa: QRectF, nome: str) -> None:
         """O nome num cartão branco embaixo do pilar, para se ler em qualquer cor do mapa."""

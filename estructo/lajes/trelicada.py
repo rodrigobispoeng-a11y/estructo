@@ -1115,7 +1115,7 @@ def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, la
             continue
         trechos = [(-math.inf, math.inf) if lim is None else lim]
         for s0, s1, t0, t1 in caixas:
-            if s0 >= c + b / 2 - 1e-6 or s1 <= c - b / 2 + 1e-6:
+            if s0 >= c + b / 2 - DESALINHO or s1 <= c - b / 2 + DESALINHO:
                 continue
             antes = max((v for v in vigotas if v <= t0 + 1e-6), default=t0)
             depois = min((v for v in vigotas if v >= t1 - 1e-6), default=t1)
@@ -1125,7 +1125,7 @@ def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, la
     for m in macicos:
         linhas = []
         for c, b, lim in m["transversais"]:
-            na_faixa = [cn for cn, bn, ln in nervuras if abs(cn - c) < (b + bn) / 2 - 1e-6
+            na_faixa = [cn for cn, bn, ln in nervuras if abs(cn - c) < (b + bn) / 2 - DESALINHO
                         and (ln is None or (ln[0] <= lim[0] + 1e-6 and ln[1] >= lim[1] - 1e-6))]
             linhas += na_faixa or [c]
             if not na_faixa:
@@ -1536,10 +1536,10 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     for _t0, _t1, blocos in colunas:
         livres, fim = [], a0
         for s0, s1 in sorted(blocos):
-            if s0 - fim >= folga_min - 1e-9:
+            if s0 - fim >= folga_min - DESALINHO:
                 livres.append((fim, s0))
             fim = max(fim, s1)
-        if a1 - fim >= folga_min - 1e-9:
+        if a1 - fim >= folga_min - DESALINHO:
             livres.append((fim, a1))
         faixas.append(livres)
     if degraus:
@@ -1561,7 +1561,7 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
                 usados.add((j, par))
                 grupo.append(j)
                 j += 1
-            if s1 - s0 < folga_min - 1e-9:
+            if s1 - s0 < folga_min - DESALINHO:
                 continue
             c, b = round((s0 + s1) / 2, 9), s1 - s0
             if grupo[0] == 0 and grupo[-1] == len(colunas) - 1:

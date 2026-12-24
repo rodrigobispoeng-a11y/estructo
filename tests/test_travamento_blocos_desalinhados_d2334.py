@@ -50,3 +50,30 @@ def test_degrau_de_verdade_continua():
     blocos = _blocos(lambda i, p: 0.005 if (i, p) == (0, 0) else 0.0, "x")
     saida = tl.travamentos_dos_enchimentos(blocos, "x", VIGOTAS, 0.05, degraus=True, pontas=True, ate_a_viga=True)
     assert [(round(c, 6), round(b, 6), lim) for c, b, lim in saida] == [(0.0025, 0.005, (-math.inf, 0.50)), *ESPERADO]
+
+
+@pytest.mark.parametrize("degraus", [True, False])
+def test_faixa_com_a_folga_minima_nao_some(degraus):
+    """Faixa de 5 cm (a folga mínima) entre 2,00 e 2,05: o bloco da fileira do meio começa 15 µm antes. Continua uma transversal
+    só, de 5 cm, no centro 2,025, em todas as fileiras."""
+    def fileira(y0, x):
+        return [SimpleNamespace(contorno=[(a, y0), (b, y0), (b, y0 + 0.4), (a, y0 + 0.4)]) for a, b in ((0.0, 2.0), (x, 4.0))]
+    blocos = [*fileira(0.05, 2.05), *fileira(0.55, 2.05 - 15e-6), *fileira(1.05, 2.05)]
+    saida = tl.travamentos_dos_enchimentos(blocos, "x", VIGOTAS, 0.05, degraus=degraus, pontas=True, ate_a_viga=True)
+    assert [(round(c, 4), round(b, 4), lim) for c, b, lim in saida] == [(2.025, 0.05, None)]
+
+
+def test_nervura_da_calha_encostada_nao_tira_a_transversal_do_macico():
+    """Nervura da calha de 2,6 a 2,7 m (centro 2,65), encostada na transversal do maciço, de 2,4 a 2,6 (centro 2,50): com a
+    nervura 15 µm antes, continuam as duas; sobreposta de 5 cm, a do maciço sai (D-2544)."""
+    def restam(c):
+        m = [{"transversais": [(2.5, 0.2, (0.5, 1.0))]}]
+        return tl.nervuras_da_calha([(c, 0.1, None)], m, (), "x", 0.1)[1], m[0]["limite"]
+    assert restam(2.65 - 15e-6) == ([(2.5, 0.2, (0.5, 1.0))], (2.5, 2.5))
+    assert restam(2.60) == ([], (2.60, 2.60))
+
+
+def test_nervura_da_calha_encostada_na_do_shaft_segue_inteira():
+    """A nervura do shaft vai de 2,7 a 2,8 m e a da calha de 2,6 a 2,7: só se encostam, com 15 µm de erro."""
+    shaft = [[(2.7 - 15e-6, 0.5), (2.8, 0.5), (2.8, 1.0), (2.7 - 15e-6, 1.0)]]
+    assert tl.nervuras_da_calha([(2.65, 0.1, None)], [], shaft, "x", 0.1, VIGOTAS)[0] == [(2.65, 0.1, None)]

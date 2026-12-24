@@ -231,6 +231,8 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
     linha_tqs = (getattr(viga_modelo, "protensao_tqs", None) or {}).get("linha")
     if linha_tqs:              # D-1339: a linha da tabela de protensão do TQS (PRO####T), como ele a escreveu
         info["tabela"] = [ptab.linha_do_tqs(linha_tqs, info["tabela"][0])]
+    # W.8b: o que o IFC leva em cada cordoalha: P0 médio (kN), μ e o encunhamento (mm) do cálculo
+    info["cordoalha"] = {"p0": float(r.perdas.p0_medio), "mu": float(r.par.mu), "encunhamento": float(r.par.encunhamento)}
     try:                       # W.8: cordoalhas e ancoragens em 3D («Ferros em 3D» do editor)
         info["modelo_3d"] = cabos.modelo_3d(det, a)
     except (ValueError, IndexError, KeyError) as erro:

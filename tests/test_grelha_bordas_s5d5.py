@@ -117,12 +117,16 @@ def test_borda_de_023_em_duas_linhas():
     assert secoes[_barra_em(s, "x", 0.1575, 1.5).secao_id].iy == pytest.approx(0.115 * 0.16 ** 3 / 12, rel=1e-9)
 
 
-def test_padrao_f_04_separa_borda_de_019():
-    """Borda de 0,19 (fileiras a partir de 0,29): com f = 0,4 (padrão, D-1057), 0,19/0,168 = 1,13 → 2 linhas de 0,095,
-    em 0,1475 e 0,2425; com f = 0,5 seria uma só (0,19 < 0,21)."""
+@pytest.mark.parametrize("criterio,linhas", [(None, [0.195, 0.665]), (0.4, [0.1475, 0.2425])])
+def test_borda_de_019(criterio, linhas):
+    """Borda de 0,19 (fileiras a partir de 0,29): por padrão uma linha só, em 0,10 + 0,19/2, como o TQS V26 nas bordas de
+    0,165 a 0,205 do EST-OP-LAJES-JUSS (D-2632), e a vigota seguinte em 0,665; com f = 0,4 (a hipótese antiga, D-1057),
+    0,19/0,168 = 1,13 → 2 linhas de 0,095."""
     proj, ed, cob, _laje = _trelicada([(a + 0.03, b + 0.03) for a, b in FILEIRAS])
+    if criterio:
+        proj.criterios.append(Criterio("grelha_trelicada_largura_faixa_borda", criterio, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
-    assert _linhas(s, "x")[:2] == pytest.approx([0.1475, 0.2425])
+    assert _linhas(s, "x")[:2] == pytest.approx(linhas)
 
 
 def test_capa_na_sobra_sai():

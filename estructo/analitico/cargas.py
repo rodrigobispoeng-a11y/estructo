@@ -1773,11 +1773,22 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
             q = gama * sec.area + gama_ench * (d["intereixo"] - bw) * alma * d["largura"] / d["intereixo"]
         elif d.get("b", 0.0) > 0.0 and d.get("h", 0.0) > 0.0:
             q = gama * d["b"] * d["h"]
+        elif sec is not None and sec.forma == "T_justaposta":
+            # D-2632: a T leva a carga por metro quadrado da vigota corrente (bloco incluído) na mesa dela; o retângulo, γ·b·h
+            q = _q_da_vigota_corrente(r, gama, gama_ench) * d["mesa"] if d["mesa"] > d["bw"] + 1e-6 \
+                else gama * d["bw"] * d["h"]
         else:
             return None                      # seção sem as medidas: o somatório espalhado, como antes
         saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, laje.id, ocorrencia), "PP", b.id, (0.0, 0.0, -q),
                                    origem))
     return saida
+
+
+def _q_da_vigota_corrente(r, gama: float, gama_ench: float) -> float:
+    """D-2632: PP (kN/m²) da vigota corrente da treliçada pela seção da D-2331, com o enchimento, no intereixo dela."""
+    f, capa = r.nervura.forma, float(r.nervura.capa)
+    bloco = f.vazio_superior_x
+    return gama * capa + f.altura * (gama * (f.intereixo_x - bloco) + gama_ench * bloco) / f.intereixo_x
 
 
 def _pp_da_trelicada_com_o_total(projeto, edificio, geo, laje, r, pp, totais, s):
@@ -2299,6 +2310,8 @@ def _larguras_da_malha_trelicada(projeto, edificio, snap, barras, r=None) -> dic
             larguras[b.id] = dims["largura"]
         elif dims.get("b", 0.0) > 0.0 and "bw" not in dims:
             larguras[b.id] = dims["b"]
+        elif forma == "T_justaposta":
+            larguras[b.id] = dims["mesa"]     # D-2632: a mesa da T, ou a largura do retângulo (mesa = bw)
         else:
             return None                       # seção sem a largura: fica a regra da D-59
     return larguras
@@ -2440,6 +2453,10 @@ def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):
     fator = _fator_total_nervurada(projeto, edificio, laje)
     secoes = {x.id: (x.forma, dict(x.dimensoes)) for x in snap.secoes}
     barras = {b.id: b for b in snap.barras}
+    if any(secoes.get(barras[i].secao_id, ("",))[0] == "T_justaposta" for i, _f in partes):
+        # D-2632: com vigotas justapostas todas as barras levam a mesma carga por largura (EST-OP-LAJES-JUS2, seis lajes)
+        soma = sum(f for _i, f in partes)
+        return [(i, f * fator / soma) for i, f in partes]
     bordas, vigotas = {}, {}
     for i, f in partes:
         forma, d = secoes.get(barras[i].secao_id, ("", {}))

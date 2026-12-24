@@ -119,11 +119,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", 1.0, 0.0, 2.0, "adimensional", "critério de modelo (D-2761)",
                       ("escritório", "edifício"), ("análise global (esforços)",)),
     DefinicaoCriterio("vento_dinamica_massa_variavel", "Vento dinâmico: fração das cargas variáveis na massa dos modos",
-                      "Análise global", 0.3, 0.0, 2.0, "adimensional", "critério de modelo (D-2761)",
+                      "Análise global", 1.0, 0.0, 2.0, "adimensional", "critério de modelo (D-2761)",
                       ("escritório", "edifício"), ("análise global (esforços)",)),
     DefinicaoCriterio("vento_dinamica_s3_conforto", "Vento dinâmico: fator S3 das acelerações de conforto (vento de um ano)",
                       "Análise global", 0.54, 0.3, 1.2, "adimensional", "NBR 6123:2023, 9.6.2",
                       ("escritório", "edifício"), ("análise global (esforços)",)),
+    # DIN.5: «linha» como o TQS (rodada EST-OP-DIN-16): ξ maior, a favor da segurança em planta larga
+    DefinicaoCriterio("vento_dinamica_xi_largura", "Vento dinâmico: fator ξ com o edifício como linha (largura zero e altura "
+                      "total) ou com a largura da fachada e a altura acima do terreno", "Análise global", "linha", 0.0, 0.0,
+                      "adimensional", "NBR 6123:2023, 9.4.3 (D-2761)", ("escritório", "edifício"),
+                      ("análise global (esforços)",), tipo="escolha", opcoes=("linha", "fachada")),
     # DIN.4: ferramenta de estudo do conforto, ao lado da seção 9; precisa da análise dinâmica ligada
     DefinicaoCriterio("vento_sintetico", "Vento dinâmico: vento sintético no tempo (11 harmônicos), pela correlação das "
                       "rajadas na altura", "Análise global", "não", 0.0, 0.0, "adimensional", "Franco, 1993 (D-2762)",
@@ -1742,6 +1747,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vento_dinamica_massa_permanente": ("Análise",),
     "vento_dinamica_massa_variavel": ("Análise",),
     "vento_dinamica_s3_conforto": ("Análise",),
+    "vento_dinamica_xi_largura": ("Análise",),
     "vento_sintetico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),

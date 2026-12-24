@@ -209,7 +209,7 @@ def areas_dos_pisos(cotas, larguras, base: float) -> tuple[list[float], float]:
 
 
 def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_inicial, zeta: float,
-                     s3_conforto: float, uso: str) -> RespostaDoCaso | None:
+                     s3_conforto: float, uso: str, xi_linha: bool = False) -> RespostaDoCaso | None:
     achado = modo_da_direcao(m, caso.angulo)
     if achado is None:
         return None
@@ -223,9 +223,11 @@ def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_in
     niveis = [vd.Nivel(max(cotas[k] - base, z0 if areas[k] > 0.0 else 0.0), caso.forcas.ca * areas[k], m.massas[k],
                        c * modo.pisos[k][0] + s * modo.pisos[k][1]) for k in pisos]
     h = cotas[-1] - base
-    l1 = sum(areas) / h
+    # D-2761: o ξ do edifício como linha (ℓ1/h = 0) e com a altura desde a base, ou com a fachada e a altura acima do terreno
+    h_xi, l1 = ((cotas[-1] - cotas[0], 0.0) if xi_linha
+                else (h, sum(areas) / h))
     conforto, projeto = (vd.resposta(niveis, modo.frequencia, vd.velocidade_de_projeto(v.v0, v.s1, s3), v.categoria,
-                                     zeta, h, l1) for s3 in (s3_conforto, v.s3))
+                                     zeta, h_xi, l1) for s3 in (s3_conforto, v.s3))
     # aceleração do piso nas duas direções globais: a do modo × a forma em X e em Y. No vento oblíquo ao modo a massa
     # generalizada é a do modo inteiro, Σm·(φx² + φy²), e não só a projeção na direção do vento (a mesma no vento alinhado)
     maior = max(range(len(niveis)), key=lambda i: abs(niveis[i].x))
@@ -286,6 +288,7 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
         casos, _av = vt.casos_do_edificio(projeto, edificio)
     zeta = float(_v(projeto, edificio, "vento_dinamica_amortecimento")) / 100.0
     s3 = float(_v(projeto, edificio, "vento_dinamica_s3_conforto"))
+    xi_linha = str(_v(projeto, edificio, "vento_dinamica_xi_largura")) == "linha"
     sintetico = str(_v(projeto, edificio, "vento_sintetico"))
     uso = "comercial" if edificio.uso in COMERCIAIS else "residencial"
     m = modos_do_edificio(projeto, edificio, snap)
@@ -295,7 +298,7 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
         if caso.angulo in vistos:
             continue
         vistos.add(caso.angulo)
-        r = resposta_do_caso(edificio, m, caso, cota.get(round(caso.angulo, 9)), zeta, s3, uso)
+        r = resposta_do_caso(edificio, m, caso, cota.get(round(caso.angulo, 9)), zeta, s3, uso, xi_linha)
         if r is None:
             avisos.append(f"DIN-SEM-MODO: {vt.nome_do_caso(caso.angulo, 0)}: nenhum dos {len(m.modos)} modos calculados "
                           "tem massa na direção do vento; peça mais modos")

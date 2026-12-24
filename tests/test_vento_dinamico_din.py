@@ -150,6 +150,7 @@ def test_resposta_do_edificio_pelo_modelo_discreto():
     """As forças e a aceleração saem de 9.4.3 com as áreas de influência à mão: o balanço tem a fachada da seção (0,40 m no
     vento de X), pisos a 3 e 6 m: A = 0,4·3 = 1,2 e 0,4·1,5 = 0,6 m², Ca = 1,2; categoria II, V0 = 40."""
     proj, ed, snap = _modelo()
+    proj.criterios.append(Criterio("vento_dinamica_xi_largura", "fachada", "edifício", ed.id))
     casos, _av = vt.casos_do_edificio(proj, ed)
     d = dv.calcular(proj, ed, snap, casos)
     r = next(k for k in d.casos if k.angulo == 0.0)
@@ -269,3 +270,24 @@ def test_resumo_mostra_as_aceleracoes():
     assert f"{r.aceleracao_x:.3f}".replace(".", ",") in pag and r.percepcao in pag and "Flexão em X" in pag
     assert "O pórtico usa as forças estáticas" in pag and "TQS" not in pag
     assert "Não calculadas" in re_.conforto_ao_vento(NS(edificio=ed, projeto=proj), None)
+
+
+def test_xi_do_edificio_como_linha():
+    """DIN.5 (padrão): ξ com ℓ1/h = 0 e a altura total; entre alturas, linear. No modelo pequeno, sem cota
+    inicial, só a largura muda."""
+    proj, ed, snap = _modelo()
+    casos, _av = vt.casos_do_edificio(proj, ed)
+    r = next(k for k in dv.calcular(proj, ed, snap, casos).casos if k.angulo == 0.0)
+    assert r.projeto.xi == pytest.approx(vd.fator_xi("II", 0.02, 27.6 / (r.frequencia * 1800.0), 6.0, 0.0))
+    # linear na altura: a média de 50 e 100 m a 75 m
+    x = 0.03
+    meio = [vd.fator_xi("II", 0.02, x, h, 0.0) for h in (50, 75, 100)]
+    assert meio[1] == pytest.approx((meio[0] + meio[2]) / 2)
+
+
+def test_xi_e_aceleracao_da_rodada_de_20_pavimentos():
+    """Rodada EST-OP-DIN-16 (24/12/2026): frequências 0,31807 e 0,33212 Hz, 57 m, categoria II, V0 45, S3 0,54, ζ 2 %: ξ lido
+    1,7099 e 1,6908 (medida externa; a leitura dos ábacos tem ~1 %)."""
+    vp = vd.velocidade_de_projeto(45.0, 1.0, 0.54)
+    for f, lido in ((0.31807, 1.7099), (0.33212, 1.6908)):
+        assert vd.fator_xi("II", 0.02, vp / (f * 1800.0), 57.0, 0.0) == pytest.approx(lido, rel=0.01)

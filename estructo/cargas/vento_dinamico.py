@@ -13,7 +13,7 @@ fórmulas, nenhum texto da norma. m, t, s, Hz, kN, kN/m², m/s².
   (S3 = 0,54); limite 0,01·kc·f^(−0,445) m/s², kc = 4,08 (residencial) ou 6,12 (comercial), de 0,06 a 1 Hz.
 
 Interpolação de ξ (D-2760; 9.4.3 manda interpolar e não diz como): Vp/(f·L) linear entre os pontos da curva; ℓ1/h linear
-entre as três larguras de cada altura (acima da maior, vale a da maior); ln h entre as alturas (abaixo de 25 m, a de 25 m,
+entre as três larguras de cada altura (acima da maior, vale a da maior); h linear entre as alturas (abaixo de 25 m, a de 25 m,
 a maior; acima de 200 m a seção 9 não se aplica); ζ com ξ² linear em 1/ζ (a parcela ressonante varia com 1/ζ, Davenport),
 que também extrapola abaixo de 1 %; acima de 2 % vale a de 2 %, a favor da segurança. Fora do eixo: abaixo de 0,01 vale
 0,01; acima de 0,15 a reta dos últimos pontos, com aviso.
@@ -72,7 +72,7 @@ def _no_eixo(x: float, ys: np.ndarray) -> float:
 
 def _entre_alturas(h: float, valor) -> float:
     hs = sorted(LARGURAS)
-    return float(np.interp(math.log(max(h, 1e-9)), [math.log(k) for k in hs], [valor(k) for k in hs]))
+    return float(np.interp(h, hs, [valor(k) for k in hs]))
 
 
 def fator_xi(categoria: str, zeta: float, x: float, h: float, l1: float, modo: int = 1) -> float:

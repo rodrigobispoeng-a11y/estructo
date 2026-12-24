@@ -1255,9 +1255,12 @@ def processar(projeto, edificio_id: str = "", grupos: list[str] | None = None) -
     if estranhos:
         raise ComandoRecusado(f"grupos desconhecidos: {', '.join(map(str, estranhos))} (use {', '.join(GRUPOS_IA)})")
     escolhidos = list(dict.fromkeys(["grelhas", "portico", *escolhidos]))    # sempre entram, como no Dimensionar
-    r = (_PROCESSADOR.get() or eg.executar)(projeto, e, tuple(escolhidos))
+    da_tela = _PROCESSADOR.get()
+    r = (da_tela or eg.executar)(projeto, e, tuple(escolhidos))
     if r is None:
         raise ComandoRecusado("o engenheiro cancelou o processamento na janela de andamento")
+    if da_tela is None:                       # SF.7: a tela já registra o global dela
+        eg.registrar(projeto, e, escolhidos, r)
     _ultimo(projeto)[e.id] = (prc.assinaturas(e, projeto.criterios), r, tuple(escolhidos))
     return resumo_do_global(e, r, {p.id: p.nome for p in e.pavimentos})
 

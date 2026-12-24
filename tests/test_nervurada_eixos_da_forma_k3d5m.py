@@ -21,7 +21,7 @@ from estructo.lajes import processamento as lpr
 from estructo.modelo import Criterio
 from tests.test_fatia_laje_nervurada import caso
 
-pytestmark = pytest.mark.usefixtures("vigas_sem_mesa_na_nervurada")
+pytestmark = pytest.mark.usefixtures("vigas_sem_mesa_na_nervurada", "borda_da_nervurada_em_t_antes_d2640")
 
 EIXOS_Y = [round(0.255 + 0.61 * j, 3) for j in range(10)]
 
@@ -47,7 +47,7 @@ def test_barras_nos_eixos_da_forma(faixa_borda):
     assert [round(n.coord, 3) for n in lp.nervurada.nervuras["y"]] == EIXOS_Y
 
 
-@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
+@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333", "nervuras_sem_faixas_antes_d2641")
 def test_faixa_de_borda_vai_para_a_nervura_de_borda():
     lp, _laje = _processar(1.0)
     faixas = lp.momentos.faixas["y"]

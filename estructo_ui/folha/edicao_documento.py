@@ -232,6 +232,7 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         # «Calculadoras» da aba Geral do EAG; pedido do Eng. Rodrigo, 13/12/2026); as calculadoras são as nossas
         GrupoRibbon("Calculadoras", (g("calc_viga", "Flexão, cortante e torção", "viga"),
                                      g("calc_flexao_composta", "Flexão composta", "verificar_secao"),
+                                     g("calc_furo", "Furo em viga", "furo_viga"),
                                      *((g("calc_protendida", "Viga protendida", "cabos"),) if protendida else ()))),
     )),) if tipo_documento == "armadura_viga" else ()
     abas = (armaduras, *viga, desenhar, modificar)
@@ -360,6 +361,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  "impor_bitola": self.impor_bitola,
                  "calc_viga": lambda: self.abrir_calculadora_da_viga("viga"),
+                 "calc_furo": lambda: self.abrir_calculadora_da_viga("furo"),
                  "calc_flexao_composta": lambda: self.abrir_calculadora_da_viga("flexao_composta"),
                  "calc_protendida": lambda: self.abrir_calculadora_da_viga("protendida"),
                  **self.acoes_laje(),
@@ -1044,6 +1046,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     # (método da janela principal que abre a calculadora, atributo da janela aberta)
     CALCULADORAS_DA_VIGA = {"viga": ("abrir_calculadora_viga", "_calculadora_viga"),
                             "flexao_composta": ("abrir_secao_obliqua", "_secao_obliqua"),
+                            "furo": ("abrir_calculadora_furo_viga", "_calculadora_furo_viga"),
                             "protendida": ("abrir_calculadora_vpro", "")}
 
     def abrir_calculadora_da_viga(self, qual: str) -> bool:
@@ -1059,7 +1062,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         viga = self._viga_das_calculadoras()
         if viga is not None and janela is not None and hasattr(janela, "preencher_secao"):
             fck = self.fck_do_detalhe()
-            if qual == "viga":
+            if qual in ("viga", "furo"):
                 janela.preencher_secao(viga.b, viga.h, fck, getattr(viga, "cobrimento", None))
             else:
                 janela.preencher_secao(viga.b, viga.h, fck)

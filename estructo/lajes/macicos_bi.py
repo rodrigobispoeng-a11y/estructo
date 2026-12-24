@@ -132,10 +132,12 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=()) -> Furos
     bw = {d: max((t.b for t in trechos if t.nervura and t.direcao == d), default=0.0) for d in DIRECOES}
     saida = FurosDaLaje(fora=molduras(contornos, nervuras, bw, cubetas, macicos)[1])
     furos = [caixa(c) for c in contornos]
+    # D-2640: a faixa junto da viga é a linha de fora; a que fica entre ela e a 1ª nervura (cubetas tiradas pelo furo) também é tira
+    fora = {d: (min(cs), max(cs)) for d in DIRECOES if (cs := [c for e, c in linhas if e == d])}
     do_furo: set = set()                             # id dos trechos maciços que viram tira
     for t in trechos:
         ns = nervuras[t.direcao]
-        if t.nervura or not ns or not ns[0] < t.coord < ns[-1] or any(_dentro(t, c) for c in macicos):
+        if t.nervura or not ns or not fora[t.direcao][0] < t.coord < fora[t.direcao][1] or any(_dentro(t, c) for c in macicos):
             continue                                 # a faixa junto da viga e o capitel têm a regra deles
         do_furo.add(id(t))
         t0, t1 = t.coord - t.b / 2, t.coord + t.b / 2

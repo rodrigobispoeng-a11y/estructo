@@ -37,7 +37,7 @@ def test_planta_com_as_grelhas_de_cima_entregues_igual_a_de_antes(monkeypatch):
     geradas = []
     gerar = grelha.gerar
     monkeypatch.setattr(grelha, "gerar", lambda pj, e, pid, *a, **kw: geradas.append(pid) or gerar(pj, e, pid, *a, **kw))
-    com = eg._pavimento_no_processo(ed.id, piso.id, None, ((cima, k, nivel) + tuple(pronta),))
+    com = eg._pavimento_no_processo(ed.id, piso.id, None, ((cima, k, nivel, pronta),))
     assert cima not in geradas and piso.id in geradas
     assert "K4-NASCENDO-DESCIDA" in _codigos(com)
     assert _carga_no_piso(com, p3, "Permanente") == pytest.approx(40.0, abs=1e-3)
@@ -65,5 +65,5 @@ def test_planta_espera_as_grelhas_de_cima():
     falha.set_exception(RuntimeError("não monta"))
     assert not mandadas
     cima.set_result(("gc", {"b": 2}))
-    assert mandadas == [("E", "P", ("g", {"a": 1}), (("C", 1, 0, "gc", {"b": 2}),))]
+    assert mandadas == [("E", "P", ("g", {"a": 1}), (("C", 1, 0, ("gc", {"b": 2})),))]
     assert externo.result() == "feito"

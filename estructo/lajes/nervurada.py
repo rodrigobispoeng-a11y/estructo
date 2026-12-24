@@ -107,6 +107,8 @@ import numpy as np
 
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import faixas as fxs
+from estructo.lajes import negativos_bi as nb
 from estructo.lajes import trechos_uni as tu
 from estructo.lajes import trelicada as tl
 from estructo.vigas import cortante as ct
@@ -367,11 +369,14 @@ def caber_na_faixa(e: EstriboNervura, limite: float) -> None:
 
 
 def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, cobrimento: float, fck: float,
-                      escolha: str = RAMOS_AUTOMATICO, bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN) -> None:
+                      escolha: str = RAMOS_AUTOMATICO, bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN,
+                      trecho: str = TRECHO_V) -> None:
     """D-2610: os estribos da faixa maciça `n` nos trechos em que V > VRd1, no máximo um conjunto por metade dela (os da mesma metade
     juntam-se num só). Uma barra embaixo: grampo de 1 ramo. Mais barras: estribo fechado, se os dois ramos ficam à distância da
-    18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo. `limites`: (de, até) em que cabe estribo, m."""
-    b, sec = n.faixa, SecaoNervura(n.direcao, n.faixa, n.faixa, h, h / 2, n.faixa, n.faixa, h)
+    18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo. `limites`: (de, até) em que cabe estribo, m. `trecho`: o critério das
+    nervuras; fora do TRECHO_V, os estribos começam no limite (a faixa junto da viga, D-2640)."""
+    b = n.b_barras or n.faixa
+    sec = SecaoNervura(n.direcao, b, b, h, h / 2, b, b, h)
     if not perfil:                                   # sem as estações: a faixa inteira não é conhecida, só avisa
         n.avisos.append(f"VSd = {n.v:.2f} kN > VRd1 = {n.vrd1:.2f} kN (19.4.1) sem o cortante ao longo da faixa: "
                         "armadura transversal não calculada")
@@ -382,6 +387,8 @@ def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, c
         lado = "a" if de + ate <= u0 + u1 + 1e-9 else "b"
         a, z, v = lados.get(lado, (de, ate, vmax))
         lados[lado] = (min(a, de), max(z, ate), max(v, vmax))
+    if trecho != TRECHO_V:
+        lados = {lado: (min(a, z), max(a, z), v) for lado, a, z, v in regioes_com_estribo(perfil, n.vrd1, *limites)}
     for lado, (de, ate, vmax) in lados.items():
         ini, fim = (de, ate) if lado == "a" else (ate, de)
 
@@ -519,11 +526,12 @@ class SecaoNervura:
     area_por_metro: float
     minima_alma: bool = False      # D-2555: o negativo com a mínima de bw × h (unidirecional)
     bw_minima: float = 0.0         # m, D-2617: a largura da mínima do positivo (a média da nervura inclinada); 0: a `bw`
+    md_min_negativo: float = 0.0   # kN·m por nervura, D-2642: Md,mín com a mesa tracionada; 0: a mínima da Tabela 19.1
 
     def como_vigota(self) -> tl.SecaoVigota:
         """Para os negativos pelo mesmo motor da treliçada (D-448)."""
         return tl.SecaoVigota(self.bw, self.bw_inferior, self.h, self.hf, self.bf, self.intereixo,
-                              self.area_por_metro, self.minima_alma)
+                              self.area_por_metro, self.minima_alma, self.md_min_negativo)
 
 
 @dataclass
@@ -550,7 +558,12 @@ class NervuraDim:
     no_furo: tuple = (False, False)       # a ponta fica na face do furo: a barra dobra ali
     negativo: Arranjo | None = None       # barras de cima da linha maciça junto do furo
     md_neg: float = 0.0
+    # D-2640, só na faixa maciça junto da viga: a largura de baixo, onde ficam as barras, e o eixo da nervura da fôrma dentro dela (m)
+    b_barras: float = 0.0
+    eixo: float | None = None
     so_cortante: bool = False             # D-2618: a tira maciça da linha do pilar; a flexão dela está nas nervuras vizinhas
+    grupo: fxs.Agrupamento | None = None  # D-2641: a faixa de nervuras iguais que deu o Md (kN·m por nervura)
+    md_proprio: float = 0.0               # kN·m, D-2641: o momento da nervura sozinha
 
     @property
     def rotulo(self) -> str:
@@ -599,6 +612,7 @@ class DimensionamentoNervurada:
     com_furo: bool = False           # D-2616: bidirecional com furo, cada nervura com o momento dela
     # D-2558: {lado: [(t0, t1, m)]} do negativo do capitel que encosta no apoio (m, kN·m/m); as faixas das pontas dele não entram
     negativos_capitel: dict = field(default_factory=dict)
+    negativos_faixas: dict = field(default_factory=dict)      # D-2643: {lado: negativos_bi.NegativoApoio}
 
     def faixas_macicas(self, direcao: str) -> list:
         """As faixas maciças da unidirecional com barras na `direcao` (D-2552)."""
@@ -606,9 +620,10 @@ class DimensionamentoNervurada:
 
     def faixas_no_apoio(self, lado: str) -> list:
         """As faixas maciças que chegam ao apoio do `lado` fora do capitel (D-2558): as que levam o negativo dele. A tira
-        maciça da linha do pilar (D-2618) só leva o cortante, e o negativo é o das nervuras."""
+        maciça da linha do pilar (D-2618) só leva o cortante, e o negativo é o das nervuras; o mesmo na faixa junto da viga da
+        bidirecional (D-2640), a que tem `eixo`."""
         d, ponta = lado[0], int(lado[1])
-        return [n for n in self.faixas_macicas(d) if n.pontas[ponta] is None and not n.so_cortante
+        return [n for n in self.faixas_macicas(d) if n.pontas[ponta] is None and not n.so_cortante and n.eixo is None
                 and not any(t0 - 1e-6 <= n.coord <= t1 + 1e-6 for t0, t1, _m in self.negativos_capitel.get(lado, ()))]
 
     @property
@@ -635,11 +650,10 @@ class FaixaEstribos:
         return self.nervuras * self.estribo.linhas * self.estribo.quantidade
 
 
-def perfil_cortante(proc, painel, direcao: str) -> dict:
-    """{coordenada da nervura: [(u, |V| em kN)]}: envoltória de ELU ao longo das barras da `direcao`, com a posição u na direção da
+def cortantes_das_barras(proc, painel, direcao: str) -> dict:
+    """{coordenada da nervura: [[(u, |V| em kN)] de cada barra]}: envoltória de ELU das barras da `direcao`, com a posição u na direção da
     nervura, entre as faces das vigas. D-2614: o V da própria barra, e não o por metro vezes uma largura só da linha: junto de pilar e
-    capitel a malha tem mais linhas, e a largura tributária muda ao longo dela. D-2618: onde a linha não tem barra (a do pilar, entre um
-    pilar e outro) o V é zero, e não o interpolado entre as duas pontas."""
+    capitel a malha tem mais linhas, e a largura tributária muda ao longo dela."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes import esforcos as es
@@ -650,32 +664,59 @@ def perfil_cortante(proc, painel, direcao: str) -> dict:
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     f0, f1 = painel.faces(direcao)
     k = 0 if direcao == "x" else 1
-    env: dict = {}
-    extensoes: dict = {}
+    out: dict = {}
     for b in barras:
-        t = es._alinhamento(snap, b, direcao, painel)
-        us = []
+        pts = []
         for e in cm.estacoes(snap, b.id):
             u = cm.ponto_da_estacao(snap, e)[k]
             if not f0 - 1e-6 <= u <= f1 + 1e-6:
                 continue
             vz = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[2]) for caso in casos}
-            v = max((abs(sum(f * vz[caso] for caso, f in c.parcelas)) for c in elu), default=0.0)
-            chave = (t, round(u, 4))
-            env[chave] = max(env.get(chave, 0.0), v)
-            us.append(chave[1])
-        if us:
-            extensoes.setdefault(t, []).append((min(us), max(us)))
-    for t, trechos in extensoes.items():
-        fim = None
-        for a, b_ in sorted(trechos):
-            if fim is not None and a - fim > 1e-3:
-                env[(t, round(fim + 1e-4, 4))] = env[(t, round(a - 1e-4, 4))] = 0.0
-            fim = b_ if fim is None else max(fim, b_)
+            pts.append((round(u, 4), max((abs(sum(f * vz[caso] for caso, f in c.parcelas)) for c in elu), default=0.0)))
+        if pts:
+            out.setdefault(es._alinhamento(snap, b, direcao, painel), []).append(sorted(pts))
+    return out
+
+
+def perfil_cortante(barras: dict) -> dict:
+    """{coordenada da nervura: [(u, |V| em kN)]} de `cortantes_das_barras`: no nó, o maior das barras que chegam nele. D-2618: onde a linha
+    não tem barra (a do pilar, entre um pilar e outro) o V é zero, e não o interpolado entre as duas pontas."""
     out: dict = {}
-    for (t, u), v in env.items():
-        out.setdefault(t, []).append((u, v))
-    return {t: sorted(lst) for t, lst in out.items()}
+    for t, trechos in barras.items():
+        env: dict = {}
+        for pts in trechos:
+            for u, v in pts:
+                env[u] = max(env.get(u, 0.0), v)
+        fim = None
+        for a, b in sorted((pts[0][0], pts[-1][0]) for pts in trechos):
+            if fim is not None and a - fim > 1e-3:
+                env[round(fim + 1e-4, 4)] = env[round(a - 1e-4, 4)] = 0.0
+            fim = b if fim is None else max(fim, b)
+        out[t] = sorted(env.items())
+    return out
+
+
+def cortantes_na_face(barras: list, capitel: tuple, macico: tuple) -> tuple[float, float]:
+    """D-2619: o maior |V| (kN), de cada lado, entre a face do `capitel` (u0, u1) e a da primeira cubeta, o fim do `macico` (D-2613), nas
+    `barras` [[(u, V)]] da nervura que ficam fora do capitel (o meio delas). O TQS começa ali a faixa de cisalhamento, e o cortante pode
+    mudar no nó antes da cubeta. Lado em que o maciço é o próprio capitel: zero, o perfil da nervura já tem essas barras."""
+    meios = [(0.5 * (pts[0][0] + pts[-1][0]), pts) for pts in barras]
+    antes = [v for w, pts in meios if w <= capitel[0] for u, v in pts if u >= macico[0] - 1e-6]
+    depois = [v for w, pts in meios if w >= capitel[1] for u, v in pts if u <= macico[1] + 1e-6]
+    return (max(antes, default=0.0) if macico[0] < capitel[0] - 1e-6 else 0.0,
+            max(depois, default=0.0) if macico[1] > capitel[1] + 1e-6 else 0.0)
+
+
+def elevar_nas_faces(perfil: list, proprio: list, faces: list) -> list:
+    """D-2619: o `perfil` [(u, V)] da nervura com o V das `faces` [(u, V)] no lugar do `proprio` dela, se maior: o que as linhas vizinhas
+    e o furo somam ao perfil continua somado."""
+    if not proprio or not faces:
+        return perfil
+    us, vs = [p[0] for p in proprio], [p[1] for p in proprio]
+    acrescimo: dict = {}
+    for u, v in faces:
+        acrescimo[u] = max(acrescimo.get(u, 0.0), v - float(np.interp(u, us, vs)))
+    return [(u, v + acrescimo.get(u, 0.0)) for u, v in perfil]
 
 
 def caixa_do_capitel(contorno) -> tuple[float, float, float, float]:
@@ -1581,6 +1622,41 @@ def alinhamento_em_cubeta(nervura, direcao: str, coord: float) -> bool:
     return False
 
 
+def _limites_da_borda(nervura, painel, direcao: str, coord: float, vigas=(), aberturas=()) -> tuple[float, float, bool] | None:
+    """(de, até, cubeta acima?) em m do concreto maciço em volta da nervura de borda em `coord`, da face da viga à face de baixo da primeira
+    fileira de cubetas; None: não é borda, ou não é bidirecional. Argumentos de `largura_macica_na_borda`."""
+    from estructo.modelo.enchimentos import contorno_da_cubeta
+    if nervura.forma.tipo != "bidirecional" or not nervura.vazios:
+        return None
+    if abs(nervura.angulo / 90.0 - round(nervura.angulo / 90.0)) > 1e-6:
+        return None
+    outra, k = ("y", 1) if direcao == "x" else ("x", 0)
+    faces = painel.faces(outra)
+    g0, g1 = painel.faces(direcao)
+    arestas = []                                              # paralelas à nervura e ao lado dela: a face da viga nesse trecho
+    for c in vigas:
+        for p, q in zip(c, [*c[1:], c[0]]):
+            trecho = min(max(p[1 - k], q[1 - k]), g1) - max(min(p[1 - k], q[1 - k]), g0)
+            if abs(p[k] - q[k]) <= 1e-6 and trecho > 1e-3:
+                arestas.append((p[k], trecho))
+    limites = []
+    for face, antes in zip(faces, (True, False)):
+        lado = [(u, t) for u, t in arestas if (u <= coord) is antes]
+        # D-2640: a do painel supõe a viga centrada no eixo; só vale sem a aresta da viga ao longo da nervura
+        perto = [u for u, _t in lado] + ([] if any(t > (g1 - g0) / 2 for _u, t in lado) else [face])
+        limites.append(max(perto) if antes else min(perto))
+    f0, f1 = limites
+    lados = [(min(q[k] for q in c), max(q[k] for q in c)) for c in
+             [*(contorno_da_cubeta(nervura.forma, nervura.angulo, v, "inferior") for v in nervura.vazios), *aberturas]]
+    if any(a - 1e-6 < coord < b + 1e-6 for a, b in lados):
+        return None
+    abaixo = [b for _a, b in lados if b <= coord]
+    acima = [a for a, _b in lados if a >= coord]
+    if bool(abaixo) == bool(acima):
+        return None
+    return max([f0, *abaixo]), min([f1, *acima]), bool(acima)
+
+
 def largura_macica_na_borda(nervura, painel, direcao: str, coord: float, vigas=(), aberturas=(), largura: float | None = None,
                             intereixo: float = 0.0) -> float:
     """D-2612: m, a menor largura maciça em volta da nervura de borda em `coord` (as que correm na `direcao`), da face da viga à face
@@ -1588,34 +1664,40 @@ def largura_macica_na_borda(nervura, painel, direcao: str, coord: float, vigas=(
     excentricidade); `aberturas`: contornos de furos e shafts, que contam como cubeta. 0: não é borda, ou não é bidirecional.
     `largura` (m, a tributária da linha): o limite; com fileiras de cubetas retiradas, menos o que dela entra na cubeta, até meio
     `intereixo` da linha (D-2613)."""
-    from estructo.modelo.enchimentos import contorno_da_cubeta
-    if nervura.forma.tipo != "bidirecional" or not nervura.vazios:
+    limites = _limites_da_borda(nervura, painel, direcao, coord, vigas, aberturas)
+    if limites is None:
         return 0.0
-    if abs(nervura.angulo / 90.0 - round(nervura.angulo / 90.0)) > 1e-6:
-        return 0.0
-    outra, k = ("y", 1) if direcao == "x" else ("x", 0)
-    f0, f1 = painel.faces(outra)
-    g0, g1 = painel.faces(direcao)
-    for c in vigas:
-        for p, q in zip(c, [*c[1:], c[0]]):
-            # aresta paralela à nervura e ao lado dela: a face da viga nesse trecho
-            if abs(p[k] - q[k]) > 1e-6 or min(max(p[1 - k], q[1 - k]), g1) - max(min(p[1 - k], q[1 - k]), g0) <= 1e-3:
-                continue
-            f0, f1 = (max(f0, p[k]), f1) if p[k] <= coord else (f0, min(f1, p[k]))
-    lados = [(min(q[k] for q in c), max(q[k] for q in c)) for c in
-             [*(contorno_da_cubeta(nervura.forma, nervura.angulo, v, "inferior") for v in nervura.vazios), *aberturas]]
-    if any(a - 1e-6 < coord < b + 1e-6 for a, b in lados):
-        return 0.0
-    abaixo = [b for _a, b in lados if b <= coord]
-    acima = [a for a, _b in lados if a >= coord]
-    if bool(abaixo) == bool(acima):
-        return 0.0
-    de, ate = max([f0, *abaixo]), min([f1, *acima])
+    de, ate, acima = limites
     if largura is None:
         return ate - de
     livre, solta = (ate - coord, coord - de) if acima else (coord - de, ate - coord)
     # a viga a mais de um intereixo (fileiras retiradas): a faixa maciça tem outras linhas, e a desta entra na cubeta do outro lado
     return min(ate - de, largura - (max(0.0, intereixo / 2.0 - livre) if solta > intereixo else 0.0))
+
+
+@dataclass(frozen=True)
+class FaixaDaBorda:
+    """D-2640: a faixa maciça entre a viga e a primeira fileira de cubetas: `coord` (m), o meio da largura de baixo; `b`, a largura média
+    (a da grelha e da mínima); `b_barras`, a de baixo, onde as barras cabem; `eixo`, o da nervura da fôrma dentro dela."""
+    coord: float
+    b: float
+    b_barras: float
+    eixo: float
+
+
+def faixa_da_borda(nervura, painel, direcao: str, coord: float, vigas=(), aberturas=()) -> FaixaDaBorda | None:
+    """D-2640: a faixa maciça da nervura de borda em `coord`. None quando não é borda, quando a viga está a mais de um intereixo (fileiras
+    de cubetas retiradas: a faixa tem outras linhas) ou quando sobra menos que a nervura."""
+    from estructo.modelo.formas_nervura import secao_da_nervura
+    limites = _limites_da_borda(nervura, painel, direcao, coord, vigas, aberturas)
+    s = secao_da_nervura(nervura.forma, direcao_da_forma(nervura, direcao), nervura.capa)
+    if limites is None or s is None:
+        return None
+    de, ate, acima = limites
+    if (coord - de if acima else ate - coord) > s.largura_mesa or ate - de < s.bw_inferior - 1e-6:
+        return None
+    # só o lado da cubeta é inclinado: metade da diferença entre a largura média e a de baixo da nervura
+    return FaixaDaBorda((de + ate) / 2.0, ate - de + (s.bw_medio - s.bw_inferior) / 2.0, ate - de, coord)
 
 
 def eixos_das_nervuras(nervura, direcao: str, intereixo: float) -> list[float]:
@@ -1660,10 +1742,44 @@ def _as_para(md: float, sec: SecaoNervura, d_linha: float, fck: float, fyk: floa
     return (float(r.as_calc) if md > 1e-9 else 0.0), as_min
 
 
+def md_minimo(sec: SecaoNervura, fck: float, fyk: float = 500.0, negativo: bool = False) -> float:
+    """kN·m na nervura: Md,mín = 0,8·W0·fctk,sup da seção T (NBR 6118:2023, 17.3.5.2.1), com a largura da mínima (D-2617). `negativo`: W0 da
+    fibra de cima, a mesa tracionada (D-2642)."""
+    md = -1e-3 if negativo else 0.0
+    return float(fx.dimensionar_md(max(sec.bw_minima, sec.bw), sec.h, 0.1 * sec.h, fck, md, fyk, sec.bf, sec.hf).md_min) / 100.0
+
+
+def agrupar_nervuras(linhas: list, direcao: str, intereixo: float, pm1: float, pm2: float, regra_demais: str,
+                     piso: float) -> list[tuple[list, fxs.Agrupamento]]:
+    """D-2641: as faixas de nervuras iguais, como as FAP do TQS. `linhas`: (id, coordenada, Md da nervura, chave), a chave com o trecho e
+    a passagem pelo capitel. As nervuras vizinhas (até 1,5 intereixo) de mesma chave formam uma faixa, todas com o mesmo peso e cada
+    uma com pelo menos `piso` (Md,mín) na média. Devolve [(ids, agrupamento)]."""
+    abertas: dict = {}
+    grupos: list = []
+    for q in sorted(linhas, key=lambda q: q[1]):
+        g = abertas.get(q[3])
+        if g is None or q[1] - g[-1][1] > 1.5 * intereixo:
+            g = abertas[q[3]] = []
+            grupos.append(g)
+        g.append(q)
+    saida = []
+    for g in grupos:                       # a faixa única leva M̄, como no TQS, com qualquer `regra_demais`
+        a = fxs.agrupar([fxs.Faixa(direcao, c, 1.0, md) for _i, c, md, _k in g], pm1, pm2, regra_demais, piso)
+        a.media_na_zona_unica = True
+        saida.append(([q[0] for q in g], a))
+    return saida
+
+
+def md_da_nervura(g: fxs.Agrupamento, coord: float) -> float:
+    """kN·m: o Md da nervura em `coord` na faixa dela: M̄, ou Mmáx na zona do máximo."""
+    return g.md_zona_max if g.unica or any(abs(f.coord - coord) < 1e-9 for f in g.zona_max) else g.md_demais
+
+
 def escolher_arranjo(md: float, sec: SecaoNervura, fck: float, cobrimento: float, phi_abaixo: float = 0.0,
-                     bitolas=BITOLAS_PADRAO, maximo: int = 2, fyk: float = 500.0) -> tuple[Arranjo, float, float, float]:
+                     bitolas=BITOLAS_PADRAO, maximo: int = 2, fyk: float = 500.0,
+                     minima: float = 0.0) -> tuple[Arranjo, float, float, float]:
     """(arranjo, As calc, As mín, d) da nervura: o de menor área que atende As (calculada com o d do próprio arranjo);
-    entre áreas iguais, menos barras."""
+    entre áreas iguais, menos barras. `minima` (cm²): piso da As mín (a da faixa maciça da borda, D-2640)."""
     candidatos = []
     for n in range(1, maximo + 1):
         for phi in sorted(bitolas):
@@ -1672,6 +1788,7 @@ def escolher_arranjo(md: float, sec: SecaoNervura, fck: float, cobrimento: float
             if dl >= sec.h - sec.hf / 2:
                 continue
             as_c, as_m = _as_para(md, sec, dl, fck, fyk)
+            as_m = max(as_m, minima)
             if arr.area >= max(as_c, as_m) - 1e-9:
                 candidatos.append((arr.area, n, arr, as_c, as_m, sec.h - dl))
     if not candidatos:
@@ -1687,7 +1804,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 macico_m_neg_lim: float = MACICO_M_NEG_LIM, pilares=(),
                 larguras_faixas: dict | None = None, trechos: list | None = None,
                 estribo_trecho: str = TRECHO_V, largura_borda=None, aberturas=(),
-                furos=None) -> DimensionamentoNervurada:
+                furos=None, borda_macica=None) -> DimensionamentoNervurada:
     """Nervuras das duas direções e negativos de borda. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida
     (cortante; None: sem verificação, com aviso). `continuas`: direção → pontas contínuas (largura colaborante).
     `larguras_faixas` (unidirecional, D-2552): coordenada da linha da grelha → largura da faixa maciça das pontas.
@@ -1695,7 +1812,9 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
     `largura_borda(direção, coordenada, largura tributária, intereixo)` (D-2612): a largura maciça em volta da nervura junto da
     viga, m. `aberturas`: contornos dos furos, que limitam a região maciça do cortante (D-2613).
     `furos` (bidirecional, D-2616): `macicos_bi.FurosDaLaje`; a nervura cortada e as tiras maciças em volta do furo têm cada uma o
-    esforço delas, e as outras nervuras também, sem a redistribuição do agrupamento."""
+    esforço delas, e as outras nervuras também, sem a redistribuição do agrupamento.
+    `borda_macica(direção, coordenada, interrompida por furo?)` (bidirecional, D-2640): a `FaixaDaBorda` da nervura junto da viga, que passa
+    a ser dimensionada como retângulo; None: a seção T da nervura."""
     if nervura is None:
         raise ErroNervurada("laje nervurada sem a fôrma")
     uni = nervura.forma.tipo != "bidirecional"
@@ -1711,6 +1830,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         secoes = {baixo: replace(s, bf=s.bw, minima_alma=par.uni_minima_alma)}               # como o TQS: retângulo bw × h, sem a mesa
     else:
         secoes = {d: secao(nervura, painel, d, continuas.get(d, 0), par.nervura_minima_media) for d in ("x", "y")}
+        if par.nervura_md_min_negativo:
+            secoes = {d: replace(s, md_min_negativo=md_minimo(s, par.fck, par.fyk, negativo=True)) for d, s in secoes.items()}
         baixo = painel.direcao_principal
     res = DimensionamentoNervurada(painel, secoes, ordem=(baixo, "y" if baixo == "x" else "x"), unidirecional=uni,
                                    com_furo=furos is not None)
@@ -1731,14 +1852,17 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
     phi_abaixo = 0.0
     for d in res.ordem[:1] if uni else res.ordem:
         sec = secoes[d]
-        perfis = perfil_cortante(proc, painel, d) if proc is not None else {}
+        barras_v = cortantes_das_barras(proc, painel, d) if proc is not None else {}
+        perfis = perfil_cortante(barras_v)
         vs = {t: max(v for _u, v in pts) for t, pts in perfis.items()}                # kN
         g0, g1 = painel.faces(d)
         faixas = sorted(mom.faixas.get(d, []), key=lambda f: f.coord)
         f0, f1 = painel.faces("y" if d == "x" else "x")
         faixas = [f for f in faixas if f0 - 1e-6 < f.coord < f1 + 1e-6]
         # D-2552 e D-2616: na unidirecional e na laje com furo, cada nervura com o Md dela
-        g = None if uni or furos is not None else mom.agrupamentos.get(d)
+        # D-2641: na bidirecional o agrupamento é o das nervuras, depois de separar as faixas junto das vigas
+        agrupadas = par.nervuras_agrupadas_tqs and not uni
+        g = None if uni or furos is not None or agrupadas else mom.agrupamentos.get(d)
         zona = {id(f) for f in g.zona_max} if g is not None and g.faixas else None
         do_trecho: dict = {}                                  # D-2558: a faixa de cada trecho de nervura, com o esforço dele
         if trechos is not None:
@@ -1820,10 +1944,35 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     extra_perfil.setdefault(id(r), []).append((parte, perfil_f))
             faixas = reais
         lista = []
+
+        def do_furo(f):                                       # D-2616: (M, V) da linha maciça que passa para a nervura
+            return extra_furo.get(f.coord, (0.0, 0.0)) if id(f) not in do_trecho else (0.0, 0.0)
+
+        def md_de(f):
+            return m_da(f) * f.largura + extra_md.get(id(f), 0.0) + do_furo(f)[0]
+        bordas = {id(f): borda_macica(d, coord_de.get(id(f), f.coord), id(f) in do_trecho)
+                  if borda_macica is not None and not trechos_macicos(caixas[d], d, coord_de.get(id(f), f.coord)) else None for f in faixas}
+        md_grupo: dict = {}                                   # D-2641: nervura → (Md da faixa dela, a faixa)
+        if agrupadas:
+            meio = sec.intereixo / 2
+            linhas = []
+            for f in faixas:
+                c = coord_de.get(id(f), f.coord)
+                if bordas[id(f)] is not None or (eixos and not eixos[0] + meio < c < eixos[-1] - meio):
+                    continue                                  # junto da viga: cada uma com o momento dela
+                t = do_trecho.get(id(f))
+                linhas.append((id(f), c, md_de(f), (None if t is None else (round(t.u0, 3), round(t.u1, 3)),
+                                                    # as que cruzam o capitel ficam à parte só na 2ª direção, como no TQS
+                                                    d != res.ordem[0] and bool(trechos_macicos(caixas[d], d, c)))))
+            base = mom.agrupamentos[d]
+            for ids, a in agrupar_nervuras(linhas, d, sec.intereixo, base.pm1, base.pm2, base.regra_demais,
+                                           md_minimo(sec, par.fck_flexao, par.fyk_flexao)):
+                for i, q in zip(ids, a.faixas):
+                    md_grupo[i] = (md_da_nervura(a, q.coord), a)
         for f in faixas:
-            m = m_da(f)
-            m_furo, v_furo = extra_furo.get(f.coord, (0.0, 0.0)) if id(f) not in do_trecho else (0.0, 0.0)     # D-2616
-            md = m * f.largura + extra_md.get(id(f), 0.0) + m_furo
+            v_furo = do_furo(f)[1]
+            md_proprio = md_de(f)
+            md, grupo = md_grupo.get(id(f), (md_proprio, None))
             arr, as_c, as_m, dd = escolher_arranjo(md, sec, par.fck_flexao, par.cobrimento, phi_abaixo, bitolas, maximo,
                                                    par.fyk_flexao)
             v = vs.get(round(f.coord, 4), 0.0) + extra_v.get(id(f), 0.0) + v_furo
@@ -1840,12 +1989,33 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             if macicos and proc is not None:
                 # D-502: dentro da região maciça o cortante é da região; a nervura conta da face dela para fora
                 meia = sec.intereixo / 2.0
-                macicos = [macico_ate_as_cubetas(vazios, dd, d, coord - meia, coord + meia, q, (g0, g1)) for q in macicos]
+                do_capitel, macicos = macicos, [macico_ate_as_cubetas(vazios, dd, d, coord - meia, coord + meia, q, (g0, g1))
+                                                for q in macicos]
                 # o V nas faces da região, interpolado entre as estações
                 perfil = somar_perfis([(1.0, perfil)], [u for q in macicos for u in q if g0 <= u <= g1])
                 perfil = [(u, vv) for u, vv in perfil if not _dentro(u, macicos)]
+                # D-2619: na face da região, o V da barra que sai do capitel, como o TQS; só nas faces do próprio trecho
+                da_linha = barras_v.get(round(f.coord, 4), [])
+                nas_faces = [(u, vv) for q, m_ in zip(do_capitel, macicos) for u, vv in zip(m_, cortantes_na_face(da_linha, q, m_))
+                             if t is None or t.u0 - 1e-6 <= u <= t.u1 + 1e-6]
+                perfil = elevar_nas_faces(perfil, perfis.get(round(f.coord, 4), []), nas_faces)
                 v = max((vv for _u, vv in perfil), default=0.0)
-            n = NervuraDim(d, coord, f.largura + extra_larg.get(id(f), 0.0), md, f.combinacao, v, dd, as_c, as_m, arr)
+            largura = f.largura + extra_larg.get(id(f), 0.0)
+            borda = bordas[id(f)]
+            if borda is not None:
+                pontas = tu.pontas(t, furos.apoios if trechos is None else trechos, painel, par.cobrimento) if t is not None else \
+                    ((None, None), (False, False))
+                try:
+                    n = _faixa_macica(painel, d, borda.coord, borda.b, largura, md, f.combinacao, v, par, bitolas, phi_abaixo, perfil,
+                                      (estribo_ramos, estribo_bitolas, estribo_s_min, estribo_trecho), pontas[0], borda.b_barras)
+                    n.pontas, n.no_furo, n.eixo = *pontas, borda.eixo
+                    lista.append(n)
+                    res.avisos += [f"faixa maciça junto da viga em {d}, {'y' if d == 'x' else 'x'} = {n.coord:.2f} m: {a}" for a in n.avisos]
+                    continue
+                except ErroNervurada:                         # não cabem barras a 8 cm na largura dela: as da nervura, com a mesma mínima
+                    arr, as_c, as_m, dd = escolher_arranjo(md, sec, par.fck_flexao, par.cobrimento, phi_abaixo, bitolas, maximo,
+                                                           par.fyk_flexao, dm.rho_min_tabela(par.fck) * borda.b * painel.h * 1e4)
+            n = NervuraDim(d, coord, largura, md, f.combinacao, v, dd, as_c, as_m, arr, grupo=grupo, md_proprio=md_proprio)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
             if n.v > n.vrd1 + 1e-9 and t is None and not macicos and largura_borda is not None:
                 # D-2612: junto da viga a seção é maciça até a 1ª cubeta; se ela atende sem estribo, a nervura não o leva
@@ -1961,8 +2131,9 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     if res.nervuras[d]:
                         res.negativos.append(negativo_das_faixas(painel, lado, d, mom, par, borda=True))
                     continue
-                res.negativos.append(tl.negativo(painel, lado, d, mom.negativo.get(lado, 0.0),
-                                                 secoes[d].como_vigota(), par, borda=True))
+                por_faixa = nb.camadas(res, lado, [mom.faixas.get(lado)], par) if par.nervura_negativo_faixas and not uni else None
+                res.negativos += por_faixa or [tl.negativo(painel, lado, d, mom.negativo.get(lado, 0.0), secoes[d].como_vigota(), par,
+                                                           borda=True)]
     for c in res.negativos:
         res.avisos += [f"{c.papel} {c.lado}: {a}" for a in c.avisos]
     return res
@@ -1984,7 +2155,7 @@ def dimensionar_faixas_macicas(painel, mom, direcao: str, larguras: dict, par: d
                                bitolas, phi_abaixo: float, estribo: tuple = ESTRIBO_PADRAO) -> list:
     """D-2552: as faixas maciças das pontas das nervuras (retângulo b × h com barras na `direcao`), apoiadas nas barras
     das nervuras (`phi_abaixo`, mm). As barras ficam distribuídas em b: o arranjo de menor área com 8 ≤ s ≤ 20 cm."""
-    perfis = perfil_cortante(proc, painel, direcao) if proc is not None else {}
+    perfis = perfil_cortante(cortantes_das_barras(proc, painel, direcao)) if proc is not None else {}
     saida = []
     for f in sorted(mom.faixas.get(direcao, []), key=lambda q: q.coord):
         b = next((v for c, v in larguras.items() if abs(c - f.coord) < 1e-3), 0.0)
@@ -1996,12 +2167,13 @@ def dimensionar_faixas_macicas(painel, mom, direcao: str, larguras: dict, par: d
     return saida
 
 
-def _arranjo_da_faixa(painel, direcao: str, b: float, md: float, par: dm.ParametrosLaje, bitolas, phi_abaixo: float):
-    """(arranjo, As calc, As mín, d) do retângulo b × h com as barras distribuídas em b."""
+def _arranjo_da_faixa(painel, direcao: str, b: float, md: float, par: dm.ParametrosLaje, bitolas, phi_abaixo: float,
+                      b_barras: float = 0.0):
+    """(arranjo, As calc, As mín, d) do retângulo b × h com as barras distribuídas em b, ou em `b_barras` (D-2640)."""
     sec = SecaoNervura(direcao, b, b, painel.h, painel.h / 2, b, b, painel.h)
     candidatos = []
     for phi in sorted(bitolas):
-        livre = max(b - 2 * par.cobrimento - phi / 1000.0, 0.0)
+        livre = max((b_barras or b) - 2 * par.cobrimento - phi / 1000.0, 0.0)
         n0 = 1 if livre < LIVRE_1_BARRA else 1 + math.ceil(livre / S_MAX_FAIXA - 1e-9)
         arr0 = Arranjo(n0, phi)
         as_c, as_m = _as_para(md, sec, arr0.d_linha(par.cobrimento, phi_abaixo), par.fck_flexao, par.fyk_flexao)
@@ -2019,11 +2191,11 @@ def _arranjo_da_faixa(painel, direcao: str, b: float, md: float, par: dm.Paramet
 
 def _faixa_macica(painel, direcao: str, coord: float, b: float, largura: float, md: float, combinacao: str, v: float,
                   par: dm.ParametrosLaje, bitolas, phi_abaixo: float, cortantes: list = (),
-                  estribo: tuple = ESTRIBO_PADRAO, pontas: tuple = (None, None)) -> NervuraDim:
+                  estribo: tuple = ESTRIBO_PADRAO, pontas: tuple = (None, None), b_barras: float = 0.0) -> NervuraDim:
     """`pontas`: onde a faixa acaba (m), None no apoio. `cortantes`: [(u, |V|)] em kN ao longo da faixa; `estribo`: (ramos, bitolas, s mínimo) dos critérios das nervuras."""
-    arr, as_c, as_m, d = _arranjo_da_faixa(painel, direcao, b, md, par, bitolas, phi_abaixo)
-    r = NervuraDim(direcao, coord, largura, md, combinacao, v, d, as_c, as_m, arr, faixa=b)
-    r.vrd1 = tl.vrd1(b, d, arr.area, par.fck)
+    arr, as_c, as_m, d = _arranjo_da_faixa(painel, direcao, b, md, par, bitolas, phi_abaixo, b_barras)
+    r = NervuraDim(direcao, coord, largura, md, combinacao, v, d, as_c, as_m, arr, faixa=b, b_barras=b_barras, b_cortante=b_barras)
+    r.vrd1 = tl.vrd1(b_barras or b, d, arr.area, par.fck)
     if v > r.vrd1 + 1e-9:
         limites = tuple(face if p is None else p for p, face in zip(pontas, painel.faces(direcao)))
         estribos_da_faixa(r, painel.h, list(cortantes), limites, par.cobrimento, par.fck, *estribo)
@@ -2069,7 +2241,8 @@ def _parar_nos_furos(painel, direcao: str, lista: list, contornos, cobrimento: f
     saida = []
     for n in lista:
         de, ate = (g if p is None else p for g, p in zip((g0, g1), n.pontas))
-        achado = mb.fora_dos_furos(contornos, direcao, n.coord, MEIA_LARGURA_BARRAS, de, ate, cobrimento)
+        meia = max(MEIA_LARGURA_BARRAS, n.b_barras / 2 - cobrimento)      # D-2640: na faixa da borda as barras ocupam a largura dela
+        achado = mb.fora_dos_furos(contornos, direcao, n.coord, meia, de, ate, cobrimento)
         if achado is None or (n.pontas == (None, None) and achado != (de, ate, False, False)):
             if n.pontas != (None, None) and ate - de < CURTA:
                 continue
@@ -2235,16 +2408,19 @@ def _reta_da_barra(n: NervuraDim, a: float, b: float, trechos: list, alto: int) 
 
 
 def _barras_da_faixa(saida: list, n: NervuraDim, arr: Arranjo, papel: str, face: str, a: float, b: float, trechos: list,
-                     cobrimento: float) -> None:
-    """D-2552: as barras de `arr` distribuídas na largura da faixa maciça `n`, de a a b, nas posições de `saida`."""
+                     cobrimento: float, vizinha: bool = False) -> None:
+    """D-2552: as barras de `arr` distribuídas na largura da faixa maciça `n`, de a a b, nas posições de `saida`. `vizinha`: há laje antes
+    do apoio inicial; na faixa junto da viga a barra desenhada é então outra, para as duas não parecerem um ferro só (D-2640)."""
     d = n.direcao
-    s = espacamento_na_faixa(n.faixa, arr.n, arr.phi, cobrimento) or n.faixa
+    larg = n.b_barras or n.faixa
+    s = espacamento_na_faixa(larg, arr.n, arr.phi, cobrimento) or larg
     t0 = n.coord - s * (arr.n - 1) / 2
 
     def na(u, v):
         return (u, v) if d == "x" else (v, u)
     u = a + (0.3 if face == dm.INFERIOR else 0.7) * (b - a)
-    faixa = am.Faixa([na(a, n.coord), na(b, n.coord)], na(u, t0), na(u, 2 * n.coord - t0), arr.n, "", d, d,
+    rep = n.coord if not n.b_barras or arr.n < 2 else t0 + s * (arr.n // 2 - (1 if vizinha else 0))
+    faixa = am.Faixa([na(a, rep), na(b, rep)], na(u, t0), na(u, 2 * n.coord - t0), arr.n, "", d, d,
                      parcial=True)
     pos = next((q for q in saida if not q.por_nervura and (q.papel, q.face, q.direcao, q.bitola, q.trechos)
                 == (papel, face, d, arr.phi, trechos) and abs(q.espacamento - s) < 1e-6), None)
@@ -2276,7 +2452,7 @@ def armar_positivos(dim: DimensionamentoNervurada, cobrimento: float, dobra_extr
         frac = 0.2 if i == 0 else 0.8
         for n in dim.faixas_macicas(d):                      # D-2552: barras distribuídas na largura da faixa
             na_, nb, tr = _reta_da_barra(n, a, b, trechos, alto)
-            _barras_da_faixa(saida, n, n.arranjo, dm.INFERIOR, dm.INFERIOR, na_, nb, tr, cobrimento)
+            _barras_da_faixa(saida, n, n.arranjo, dm.INFERIOR, dm.INFERIOR, na_, nb, tr, cobrimento, bool(apa.vizinha_id))
             if n.negativo is not None:                       # D-2558: barras de cima junto do furo
                 dobra = [alto if f else 0 for f in n.no_furo]
                 _barras_da_faixa(saida, n, n.negativo, PAPEL_MACICO_NEG, dm.SUPERIOR, na_, nb,

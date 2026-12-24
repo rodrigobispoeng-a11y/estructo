@@ -184,6 +184,7 @@ def test_grelha_das_nervuras_contra_a_placa_ortotropa():
 
 
 # --- cadeia: processamento, posições e desenho ----------------------------------------------------------------------
+@pytest.mark.usefixtures("borda_da_nervurada_em_t_antes_d2640")
 def test_processamento_nervuras_e_posicoes():
     from estructo.lajes import processamento as lpr
     proj, ed, cob = caso()
@@ -253,6 +254,7 @@ def test_continuidade_entre_nervuradas():
     assert px.trechos[2] == 0 and px.trechos[0] > 0
 
 
+@pytest.mark.usefixtures("borda_da_nervurada_em_t_antes_d2640")
 def test_chamada_c_nerv_e_cubetas_na_planta():
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.desenho import ferro_desenho as fd

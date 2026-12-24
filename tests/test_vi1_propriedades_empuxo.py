@@ -142,3 +142,17 @@ def test_agua_nao_reduz_o_empuxo_horizontal_total(gamma, acrescimo, phi, h, frac
     seco = empuxo_ativo(gamma, phi, h)["total"]["Eh"]
     com_agua = empuxo_ativo(gamma, phi, h, nivel_agua=fracao_na * h, gamma_sat=gamma_sat)["total"]["Eh"]
     assert com_agua >= seco * (1 - 1e-12)
+
+
+@pytest.mark.parametrize("na", [0.0, 1e-13, 1e-12, 2e-12])
+def test_na_no_pe_do_plano_e_o_solo_seco(na):
+    """D-2750, contraexemplo da rodada longa (γ = 14, φ' = 37°, H = 1 m, NA a 1e-12 m do pé): sem altura de água o empuxo
+    é o do solo seco, ½·Ka·γ·H² (Das, cap. 7), com Ka = tg²(45° − 37°/2). O motor perdia a última fatia do diagrama."""
+    exato = 0.5 * math.tan(math.radians(45 - 37 / 2)) ** 2 * 14.0
+    r = empuxo_ativo(14.0, 37.0, 1.0, nivel_agua=na, gamma_sat=14.0)["total"]["Eh"]
+    assert math.isclose(r, exato, rel_tol=1e-13)
+
+
+def test_na_no_pe_do_plano_nao_exige_gama_saturado():
+    """D-2750: NA no pé (dentro da tolerância geométrica de 1e-12 m) não tem solo submerso."""
+    assert empuxo_ativo(14.0, 37.0, 1.0, nivel_agua=1e-12)["total"]["Eh"] == empuxo_ativo(14.0, 37.0, 1.0)["total"]["Eh"]

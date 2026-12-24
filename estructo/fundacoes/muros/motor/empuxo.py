@@ -263,6 +263,8 @@ def empuxo_ativo(gamma, phi, H, q=0., metodo='Rankine', beta=0., delta=0., theta
         if not -1e-9 <= nivel_agua <= H + 1e-9:
             raise ValueError("O nível d'água deve ficar entre o pé e o topo do plano de empuxo.")
         z_w = H - min(max(nivel_agua, 0.), H)
+        if H - z_w <= _TOL:                     # NA no pé do plano (D-2750): sem camada submersa de espessura nula, que
+            z_w = H                             # tirava o último ponto do diagrama e exigia γsat sem haver água
         for k in cam:
             if k['z1'] > z_w + _TOL and not (k['gamma_sat'] or 0) > 0:
                 raise ValueError("Abaixo do nível d'água informe γsat (da camada).")

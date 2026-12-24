@@ -35,6 +35,7 @@ o γz também vem com aviso (15.5.3).
 from __future__ import annotations
 
 import math
+import weakref
 from dataclasses import dataclass, replace
 
 from estructo.analitico import combinacoes as cm
@@ -420,12 +421,32 @@ def empuxos(snap: ct.AnalysisSnapshot, casos) -> set[str]:
     return {c for c in pedidos if c == em.EMPUXO or so_empuxo.get(c, False)}
 
 
+_HORIZONTAIS: dict = {}                  # PG.57: id do snapshot → (referência fraca, {caso: é horizontal?})
+
+
 def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:
     """Casos com carga horizontal e sem vertical (desaprumo e vento): as ações horizontais da 2ª ordem global.
     D-2451 (VI.11d3c, 22/12/2026): o empuxo de terra fica de fora, como no TQS (o PORALF conta só o vento no CHor e no
     M1, e a transferência às vigas multiplica só os casos de vento pelo MultH): não entra no M1 do γz nem é majorado
-    por 0,95·γz; o deslocamento dele entra no ΔM com as cargas verticais (`gama_z`)."""
+    por 0,95·γz; o deslocamento dele entra no ΔM com as cargas verticais (`gama_z`).
+    PG.57 (23/12/2026): a resposta de cada caso fica guardada enquanto o snapshot (imutável) vive: cada viga perguntava
+    de novo pelos três pórticos (OBRA-7: 408 vigas × 3 × 770 mil cargas)."""
     casos = list(casos)
+    item = _HORIZONTAIS.get(id(snap))
+    if item is None or item[0]() is not snap:
+        for k in [k for k, (r, _d) in list(_HORIZONTAIS.items()) if r() is None]:
+            _HORIZONTAIS.pop(k, None)
+        item = _HORIZONTAIS[id(snap)] = (weakref.ref(snap), {})
+    sabidos = item[1]
+    faltam = [c for c in casos if c not in sabidos]
+    if faltam:
+        sim = _horizontais_do_snapshot(snap, faltam)
+        sabidos.update((c, c in sim) for c in faltam)
+    return {c for c in casos if sabidos[c]}
+
+
+def _horizontais_do_snapshot(snap: ct.AnalysisSnapshot, casos: list) -> set[str]:
+    """A conta de `horizontais`, varrendo as cargas."""
     fora = empuxos(snap, casos)
     saida = set()
     for caso in casos:

@@ -49,8 +49,9 @@ def test_regra_pura_buraco_no_meio_da_coluna():
     m = tl.macicos_dos_enchimentos(_blocos(), "x", (0.635, 1.055, 1.475), 0.13)
     assert len(m) == 1
     m = m[0]
-    assert m["longitudinais"] == pytest.approx([0.735, 0.845, 0.955])
-    assert m["b"] == pytest.approx(0.11)
+    # buraco de 33 cm: o TQS V26 divide o maciço de 33 em 2 (EST-OP-LAJES-JUSS, D-2632), não em 3 (hipótese da D-1413)
+    assert m["longitudinais"] == pytest.approx([0.7625, 0.9275])
+    assert m["b"] == pytest.approx(0.165)
     assert [t[0] for t in m["transversais"]] == pytest.approx([0.70 + D / 2, 1.0, 1.30 - D / 2])
     assert [t[1] for t in m["transversais"]] == pytest.approx([D, 0.60 - 2 * D, D])
     assert all(t[2] == pytest.approx((0.635, 1.055)) for t in m["transversais"])
@@ -77,13 +78,13 @@ def test_grelha_com_o_macico_do_buraco():
     s = _gerar(proj, ed, cob)
     assert s.erros == []
     secoes = {x.id: x for x in s.secoes}
-    for y in (0.735, 0.845, 0.955):
+    for y in (0.7625, 0.9275):
         b = _barra_em(s, "x", y, 1.0)
-        assert secoes[b.secao_id].iy == pytest.approx(0.11 * 0.16 ** 3 / 12, rel=1e-9)
+        assert secoes[b.secao_id].iy == pytest.approx(0.165 * 0.16 ** 3 / 12, rel=1e-9)
         xs = [p[0] for bb in _de_tipo(s, "grelha_laje") if _direcao(s, bb) == "x"
               and abs(_pontos(s, bb)[0][1] - y) < 1e-6 for p in _pontos(s, bb)]
         assert min(xs) == pytest.approx(0.70 + D / 2) and max(xs) == pytest.approx(1.30 - D / 2)
-    assert 0.11 * 0.16 ** 3 / 12 == pytest.approx(3.7547e-5, rel=1e-4)
+    assert 0.165 * 0.16 ** 3 / 12 == pytest.approx(5.632e-5, rel=1e-4)
     t = _barra_em(s, "y", 1.0, 0.845)
     assert secoes[t.secao_id].iy == pytest.approx((0.60 - 2 * D) * 0.13 ** 3 / 12, rel=1e-9)
 

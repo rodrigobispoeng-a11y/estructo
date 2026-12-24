@@ -44,6 +44,7 @@ class _Regiao:
     v1: float
     area_m: float      # m²/m
     c: float           # m, CG à face
+    total: float = float("inf")    # m²: o aço das barras todas da faixa maciça (D-2640)
 
     def cobre(self, x: float, y: float) -> bool:
         u, v = (x, y) if self.direcao == "x" else (y, x)
@@ -72,7 +73,8 @@ def _regioes(lp) -> list[_Regiao]:
             vs = (f.inicio[1 - k], f.fim[1 - k])
             meio = pos.espacamento / 2
             saida.append(_Regiao(lp.laje_id, pos.face, pos.direcao, min(us), max(us), min(vs) - meio, max(vs) + meio,
-                                 area, c))
+                                 area, c, f.quantidade * dm.area_barra(pos.bitola) * 1e-4
+                                 if lp.nervurada is not None and f.parcial and not pos.por_nervura else float("inf")))
     return saida
 
 
@@ -134,7 +136,8 @@ def armaduras_das_lajes(proc_lajes, snapshot) -> tuple[dict[str, eg.ArmaduraBarr
                 faces[face] = (0.0, cand[0].c if cand else 0.0)
                 continue
             menor = min(no_ponto, key=lambda r: r.area_m)
-            faces[face] = (menor.area_m * largura, menor.c)
+            # D-2640: a linha da faixa junto da viga pode levar largura maior que a das barras; o aço dela é o que existe
+            faces[face] = (min(menor.area_m * largura, menor.total), menor.c)
         (ai, ci), (as_, cs) = faces[dm.INFERIOR], faces[dm.SUPERIOR]
         if ai <= 0.0 and as_ <= 0.0:
             continue                 # sem aço detalhado na barra: fica com a taxa mínima do critério

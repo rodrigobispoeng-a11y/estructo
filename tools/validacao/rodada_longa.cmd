@@ -14,7 +14,9 @@ set OPENBLAS_NUM_THREADS=1
 set ESTRUCTO_HIPOTESE_PERFIL=longa
 if not exist logs mkdir logs
 echo Rodada longa, semente %SEMENTE%
-%PY% -m pytest -q -m propriedade --hypothesis-profile=longa --hypothesis-seed=%SEMENTE% --hypothesis-show-statistics -p no:cacheprovider > logs\rodada-longa-%SEMENTE%.txt 2>&1
+rem faulthandler_timeout: o limite de 10 min por teste do pytest.ini é da suíte do dia a dia; aqui há propriedade de mais
+rem de 10 min (20 000 exemplos) e o processo era encerrado no meio da conta (D-2750)
+%PY% -m pytest -q -o faulthandler_timeout=3600 -m propriedade --hypothesis-profile=longa --hypothesis-seed=%SEMENTE% --hypothesis-show-statistics -p no:cacheprovider > logs\rodada-longa-%SEMENTE%.txt 2>&1
 set RESULTADO=%ERRORLEVEL%
 %PY% -m tools.validacao.cobertura_normativa --saida logs\cobertura-normativa.md
 type logs\rodada-longa-%SEMENTE%.txt | findstr /R /C:"passed" /C:"failed" /C:"error"

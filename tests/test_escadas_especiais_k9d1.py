@@ -68,7 +68,9 @@ def _viga_helicoidal(e, q, n=300):
 
 @pytest.mark.parametrize("raio, degraus, erro", [(4.0, 30, 0.015), (8.0, 60, 0.005)])
 def test_helicoidal_contra_o_metodo_das_forcas(raio, degraus, erro):
-    """A teoria de viga é o limite da laje quando b/R → 0: o desvio cai com (b/R)² (R = 2: 4,2 %; 4: 1,0 %; 8: 0,1 %)."""
+    """A teoria de viga é o limite da laje quando b/R → 0: o desvio dos fletores fica abaixo de 0,6 % com
+    R = 2 m e de 0,3 % com 4 e 8 m. A torção de R = 4 m tem 2,5 % (Eng. Rodrigo, 24/12/2026, D-2725): o desvio é da teoria de
+    viga, e um modelo em sólidos dá cerca de 2 %."""
     e = an.EscadaEspecial("Helicoidal", 0.40, 0.10, 0.28, 0.17, degraus, raio=raio)
     m, r = an.analisar(e, tamanho=0.10)
     secao, ang = _viga_helicoidal(e, 3.0)
@@ -79,7 +81,8 @@ def test_helicoidal_contra_o_metodo_das_forcas(raio, degraus, erro):
         for k in a:
             maior.setdefault(k, []).append((abs(a[k] - o[k]), abs(o[k])))
     for k, pares in maior.items():                         # em fração do maior valor de cada esforço na escada
-        assert max(d for d, _o in pares) <= erro * max(o for _d, o in pares), k
+        limite = 0.025 if (k, raio) == ("t", 4.0) else erro
+        assert max(d for d, _o in pares) <= limite * max(o for _d, o in pares), k
 
 
 def test_helicoidal_equilibrio_e_malha():

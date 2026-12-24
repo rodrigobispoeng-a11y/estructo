@@ -26,6 +26,7 @@ mod deslocamentos;
 mod flexao;
 mod grelha;
 mod hachuras;
+mod lajes;
 mod paralelo;
 mod rotulos;
 mod elu;
@@ -653,6 +654,8 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(flexao::flexao_linha_neutra, m)?)?;
     m.add_function(wrap_pyfunction!(grelha::grelha_dentro, m)?)?;
     m.add_function(wrap_pyfunction!(grelha::grelha_intervalos, m)?)?;
+    m.add_function(wrap_pyfunction!(lajes::laje_picos, m)?)?;
+    m.add_function(wrap_pyfunction!(lajes::pilar_menor_livre, m)?)?;
     m.add_function(wrap_pyfunction!(sapata::sapata_peso_poligono, m)?)?;
     m.add_function(wrap_pyfunction!(sapata::sapata_peso_retangulo, m)?)?;
     m.add_function(wrap_pyfunction!(sapata::sapata_area_secao, m)?)?;

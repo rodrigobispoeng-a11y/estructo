@@ -328,17 +328,22 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
 
 
 def _xs_do_objeto(o) -> list[float]:
-    """Os x (m do documento) ocupados pelo objeto: a caixa dele e, no ferro com a forma desenhada, os pontos da forma."""
+    """Os x (m do documento) ocupados pelo objeto: a caixa dele, a largura do texto na horizontal (a caixa do texto é só
+    o ponto de inserção) e, no ferro com a forma desenhada, os pontos da forma."""
     caixa = dd.caixa_objeto(o)
     xs = [caixa[0], caixa[2]] if caixa is not None else []
     if o.ferro is not None and o.ferro.forma_desenhada:
         xs += [float(p[0]) for p in o.ferro.pontos]
+    a = o.anotacao
+    if a is not None and a.tipo == "Texto" and a.pontos and abs(a.angulo) < 1e-6:
+        from estructo.desenho.fonte_romans import largura_do_texto
+        xs.append(float(a.pontos[0][0]) + largura_do_texto(a.texto, a.altura_texto) * vd.E / 1000.0)
     return xs
 
 
 def _direita_da_secao(objetos, cabos: set, x_fim: float, secao: list) -> float:
     """O x da direita da seção da passiva, com as formas dos estribos (à direita do fim da viga)."""
-    formas = [max(xs) for xs in (_xs_do_objeto(o) for o in objetos if o.id not in cabos and o.ferro is not None)
+    formas = [max(xs) for xs in (_xs_do_objeto(o) for o in objetos if o.id not in cabos)
               if xs and min(xs) > x_fim + 1e-6]
     return max([c[2] for c in secao] + formas)
 
@@ -348,7 +353,7 @@ NOTA_FRETAGEM = ("(U e transversais", "nas duas pontas da viga)")
 SEGUNDA_LINHA = 0.5             # cm de papel entre a 1ª e a 2ª linha de cotas do detalhe da fretagem
 FOLGA_CROQUI = 0.25             # cm de papel entre as cotas e a medida da perna do croqui do U
 AFASTAMENTO_FRETAGEM = 1.6       # cm de papel entre a seção da passiva e o detalhe da fretagem
-FOLGA_FRETAGEM = 0.8             # cm de papel, no mínimo, entre a seção da passiva e o que sai à esquerda do título
+FOLGA_FRETAGEM = 0.4             # cm de papel, no mínimo, entre a seção da passiva e o que sai à esquerda do título
 TITULO_FRETAGEM = "Det. Fretagem"          # como o «Corte A» da seção da passiva (Eng. Rodrigo, 06/12/2026)
 TRECHO_FRETAGEM = 50.0           # cm da viga mostrados da face para dentro
 

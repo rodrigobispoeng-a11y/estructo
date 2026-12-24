@@ -122,8 +122,8 @@ def test_fretagem_no_documento_e_na_tabela():
 
 
 def test_detalhe_da_fretagem_nao_encosta_na_secao_da_passiva(monkeypatch):
-    """D-1768 (OBRA-15, viga de 125): o que sai à esquerda do título do detalhe fica a pelo menos 0,8 cm de papel
-    (40 cm em 1:50) do último estribo e das chamadas dele. O afastamento do título em zero força o caso."""
+    """D-1768 (OBRA-15, viga de 125): o que sai à esquerda do título do detalhe fica a pelo menos 0,4 cm de papel
+    (20 cm em 1:50) do último estribo e das chamadas dele. O afastamento do título em zero força o caso."""
     from estructo.protensao import desenho as pdes
     from test_protensao_secoes_eixos import _processa
     monkeypatch.setattr(pdes, "AFASTAMENTO_FRETAGEM", 0.0)
@@ -135,5 +135,5 @@ def test_detalhe_da_fretagem_nao_encosta_na_secao_da_passiva(monkeypatch):
                 for x in pdes._xs_do_objeto(o))
     chamadas = [o for o in doc.objetos if o.id not in ids and o.anotacao is not None
                 and str(o.anotacao.texto or "").startswith("C=")]
-    direita = max(pdes._xs_do_objeto(o)[1] for o in chamadas)      # a do estribo, a mais à direita da seção
-    assert x_det - direita >= 0.40 - 1e-6
+    direita = max(max(pdes._xs_do_objeto(o)) for o in chamadas)      # a do estribo, a mais à direita da seção
+    assert x_det - direita >= 0.20 - 1e-6

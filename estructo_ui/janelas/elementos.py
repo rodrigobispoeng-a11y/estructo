@@ -1584,7 +1584,7 @@ def descricao_consolo(adaptadores) -> DescricaoObjeto:
     elif no_pilar == {False}:
         lugar = (Propriedade("posicao", "Posição ao longo da viga", "Posição", NUMERO, grandeza="comprimento", minimo=0.0, casas=2),
                  Propriedade("lado", "Lado da viga", "Posição", ESCOLHA, opcoes=_opcoes(_LADOS_CONSOLO)))
-    return DescricaoObjeto("Consolo", "consolo", (
+    return DescricaoObjeto("Consolo", "consolo_lancar", (
         Propriedade("nome", "Nome", "Identificação", TEXTO),
         Propriedade("dono", "Pilar ou viga", "Identificação", CALCULADO, calcular=lambda o: o.get("dono")),
         Propriedade("familia_id", "Família", "Consolo", ESCOLHA, opcoes=familias,

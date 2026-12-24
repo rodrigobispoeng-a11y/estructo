@@ -130,7 +130,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "NBR 6123:2023, 9.4.3 (D-2761)", ("escritório", "edifício"),
                       ("análise global (esforços)",), tipo="escolha", opcoes=("linha", "fachada")),
     # DIN.6: «força estática» como o TQS (rodada EST-OP-DIN-16F): forças por piso a 0,1 %; «fachada» segue 9.4.3 à risca
-    DefinicaoCriterio("vento_dinamica_area", "Vento dinâmico: área de influência de cada piso tirada da força estática dele, "
+    DefinicaoCriterio("vento_dinamica_area", "Vento dinâmico: nas forças, área de influência de cada piso tirada da força estática dele, "
                       "com a altura desde o piso mais baixo, ou da fachada acima do terreno", "Análise global",
                       "força estática", 0.0, 0.0, "adimensional", "NBR 6123:2023, 9.4.3 (D-2761)", ("escritório", "edifício"),
                       ("análise global (esforços)",), tipo="escolha", opcoes=("força estática", "fachada")),
@@ -1856,6 +1856,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vento_dinamica_massa_variavel": ("Análise",),
     "vento_dinamica_s3_conforto": ("Análise",),
     "vento_dinamica_xi_largura": ("Análise",),
+    "vento_dinamica_area": ("Análise",),
     "vento_sintetico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),

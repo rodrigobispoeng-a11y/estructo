@@ -5,6 +5,8 @@
   o total ficava 0,9 % menor e o primeiro piso com vento, 29 %.
 - **Mudança:** critério novo `vento_dinamica_area` («força estática», padrão, como o TQS; «fachada», a leitura anterior). O limite de 200 m de 9.1 usa a
   mesma altura do ξ.
+- **Revisão independente:** as acelerações tinham mudado com o critério (0,1885 para 0,1869 m/s²); agora usam sempre a fachada, com teste. O
+  Resumo estrutural diz de onde sai a área das forças.
 - **Resultado:** forças por piso a 0,1 % do TQS, totais a 0,04 %; M1 11.743 × 11.739 tf·m; γz e FAVt a 0,001.
 - **Diferença mantida:** com as forças ligadas, o TQS infla as acelerações de conforto em 1,628 (usa a carga já ampliada). O Eng. Rodrigo
   mandou manter as da norma (D-2761).

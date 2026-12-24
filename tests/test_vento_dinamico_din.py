@@ -188,11 +188,23 @@ def test_area_pela_forca_estatica_a_mao():
         # flutuante: X̂ = m·x·q0·Σ(Ca·A·(z/10)^p·x)/Σ(m·x²)·ξ, com q0·Ca·A·(z/10)^p = 0,4761·F·(z/10)^(0,15 − 0,17)
         x = [p[0] for p in r_modo(proj, ed, snap, r)]
         m = [3.0 / 9.80665, 6.0 / 9.80665, 3.0 / 9.80665]
-        z0 = 0.25 * 3.0 / 10.0
-        base = casos[0].forcas.na_base * z0 ** -0.02 * x[0]
+        base = casos[0].forcas.na_base * 0.3 ** -0.02 * x[0]      # a meia faixa da base com a cota do 1º piso
         soma = 0.4761 * (base + estatica[1] * 0.3 ** -0.02 * x[1] + estatica[2] * 0.6 ** -0.02 * x[2])
         k = soma / sum(a * b * b for a, b in zip(m, x)) * r.projeto.xi
         assert r.projeto.flutuantes[1:] == pytest.approx((k * m[1] * x[1], k * m[2] * x[2]), rel=1e-6)
+
+
+def test_aceleracoes_nao_mudam_com_a_area_das_forcas():
+    """Decisão do Eng. Rodrigo (24/12/2026): as acelerações são as da norma, com a fachada, nas duas opções; as forças mudam."""
+    saida = {}
+    for opcao in ("fachada", "força estática"):
+        proj, ed, snap = _modelo(dv.FORCAS)
+        proj.criterios.append(Criterio("vento_dinamica_area", opcao, "edifício", ed.id))
+        casos, _av = vt.casos_do_edificio(proj, ed)
+        saida[opcao] = next(k for k in dv.calcular(proj, ed, snap, casos).casos if k.angulo == 0.0)
+    a, b = saida.values()
+    assert a.aceleracao_x == b.aceleracao_x and a.conforto == b.conforto
+    assert a.projeto.forcas != b.projeto.forcas
 
 
 def r_modo(proj, ed, snap, r):

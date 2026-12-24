@@ -70,6 +70,22 @@ def test_desenhar_vincular_carregar_e_calcular(j):
     assert j.estado.estado == DESATUALIZADO
 
 
+def test_campo_escondido_do_2d_nao_vira_carga(j):
+    """O valor digitado em Y no 3D fica no campo escondido do 2D e não pode ir para a carga."""
+    j.modelo.nova_barra((0, 0, 0), (6, 0, 0))
+    pg = j.pg_cargas
+    _texto(pg.q[1], -3.0)
+    _texto(pg.q[2], -2.0)
+    _texto(pg.f[1], 4.0)
+    _texto(pg.f[0], 1.0)
+    j.selecao = {("barra", 1), ("ponto", 2)}
+    assert j.modelo.tipo == mo.PLANO
+    pg._linear()
+    pg._pontual()
+    assert j.modelo.cargas_barra[-1].q[1] == 0.0 and j.modelo.cargas_barra[-1].q[2] == pytest.approx(-2.0 * un.KN_POR_TF)
+    assert j.modelo.cargas_ponto[-1].f[1] == 0.0 and j.modelo.cargas_ponto[-1].f[0] == pytest.approx(un.KN_POR_TF)
+
+
 def test_area_com_abertura_e_leitura(j):
     v = j.vista_plano
     j.usar("area_ret")

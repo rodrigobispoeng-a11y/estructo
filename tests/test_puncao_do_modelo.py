@@ -553,3 +553,22 @@ def test_fsd_desconta_o_cortante_da_viga_pelo_trecho_rigido():
     assert v_vigas > 0.0 and r_total > v_vigas
     esf = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0), vigas={viga.id})
     assert esf[0].f == pytest.approx(r_total - v_vigas, rel=1e-6)
+
+
+def test_memorial_do_pilar_com_vigas_nas_duas_direcoes_nao_reprova():
+    """AUD (24/12/2026): com vigas nas duas direções a verificação é informativa (D54, D-491) e a punção «Atende»; o
+    memorial trazia τSd > τRd como «NÃO ATENDE» e levava a reprovação para a síntese."""
+    from estructo import memoria as me
+    from estructo.puncao import memoria_puncao as mp
+    from dataclasses import replace
+    p5, _ = _com_vigas(VIGA_X, VIGA_Y)
+    # com as vigas no nó do pilar a laje quase não descarrega nele: a força que passa de τRd1 e τRd2 é posta à mão
+    e = p5.entrada
+    p5.resultado = r = dm.calc.calcular(replace(e, carregamentos=[replace(e.carregamentos[0], fk=300.0)]))
+    assert r.c.tau_sd > r.tau_rd2
+    assert r.c1.tau_sd > r.tau_rd1 and r.nao_armado and p5.ok        # o caso que reprovava no papel
+    m = mp.memoria(p5)
+    assert m.falhas() == [] and m.situacao != me.NAO_ATENDE
+    c1 = next(s for s in m.secoes if s.titulo.startswith("Contorno C′"))
+    v = next(b for b in c1.blocos if isinstance(b, me.Verificacao))
+    assert v.situacao == me.RESSALVA and v.solicitante == pytest.approx(r.c1.tau_sd)      # os números continuam à vista

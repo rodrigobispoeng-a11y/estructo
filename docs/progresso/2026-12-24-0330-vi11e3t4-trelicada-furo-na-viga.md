@@ -8,5 +8,5 @@
 Nenhum valor de oráculo mudou.
 Revisão independente: reprovada na primeira rodada (ferro do balanço só de um lado na laje isolada, partes fundidas com a vigota de momento nulo, vizinha
 da recusada sem aviso, tira larga sem armadura); tudo corrigido e com teste. Laje recortada fica com aviso.
-Pendência: VI.11e3u, a maciça com furo (malha e reforço somados) contra o TQS.
-Testes: `test_trelicada_furo_na_viga_d2735.py`.
+VI.11e3u: maciça com furo conferida com o TQS, malha e reforço somados (tabela no D-1142); sem mudança no cálculo.
+Pendências: armadura dupla no balanço da vigota cortada; treliçada recortada com furo (sem caso no TQS).

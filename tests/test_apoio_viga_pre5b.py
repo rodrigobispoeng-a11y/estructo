@@ -184,3 +184,16 @@ def test_aviso_do_consolo_so_quando_ha():
     assert "PRE-15" in dict(pc.avisos(e))
     e.pavimentos[1].consolos.clear()
     assert "PRE-15" not in dict(pc.avisos(e))
+
+
+def test_consolo_novo_cabe_na_viga_de_apoio_em_todas_as_repeticoes():
+    """V1 com fundo a 60 cm e, na 2ª repetição, a 70: vale o de 60, e o consolo tem 60 − 41 = 19 cm nas duas leituras."""
+    from estructo.modelo import pavimento_tipo as pt
+    p, e, v = vao(0.61, repeticoes=2)
+    pav = e.pavimentos[1]
+    pav.vigas.append(el.Viga("V2", b=0.20, h=0.40, pontos=[(4.0, 0.0), (4.0, 5.0)]))
+    v.excecoes = {pt.chave(pav.id, e.instancias_de(pav.id)[1].indice): {"dfs": 0.10}}
+    c = ap.Conferencia(e)
+    dela = [a for a in c.pendencias if a.viga == "V2" and a.apoio == "V1"]
+    alturas = {round(f.altura, 4) for a in dela for x in c.correcoes(a) if x.nome == ap.CONSOLO for _c, f in x.criados}
+    assert len(dela) == 2 and alturas == {0.19}

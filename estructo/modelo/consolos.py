@@ -1,7 +1,7 @@
 """Consolos lançados no modelo (P.12e1c, D-2831). Sem Qt.
 
 O consolo pertence a uma família do edifício (as medidas) e fica hospedado num pilar ou numa viga da planta, a que
-acompanha: no pilar, pela direção em relação ao ângulo dele e pelo afastamento do centro da face; na viga, pela posição ao
+acompanha: no pilar, pela direção em relação ao ângulo dele e pelo afastamento do centro da seção; na viga, pela posição ao
 longo do eixo e pelo lado. Medidas em m; `rebaixo` é a distância do nível da planta ao topo do concreto do consolo,
 positiva para baixo (convenção do `dfs`).
 """
@@ -173,7 +173,7 @@ def no_ponto(edificio, pavimento, ponto, alcance: float = 0.10, centrar: bool = 
         for dist, ang, afast in faces:
             if direcao is not None and math.cos(ang) * direcao[0] + math.sin(ang) * direcao[1] < math.cos(math.radians(46.0)):
                 continue
-            if (dist <= alcance or dentro) and (melhor is None or dist < melhor[0]):
+            if (dist <= alcance or dentro) and (melhor is None or dist < melhor[0]) and _alcanca(secao, ang, afast, dist, ponto):
                 melhor = (dist, {"hospedeiro_id": pilar.id, "direcao": math.remainder(ang - pilar.angulo, math.tau),
                                  "afastamento": round(afast, 6)})
     if melhor is not None:
@@ -196,6 +196,13 @@ def no_ponto(edificio, pavimento, ponto, alcance: float = 0.10, centrar: bool = 
                 t = centro - direcao[0] * uy + direcao[1] * ux
             melhor = (fora, {"hospedeiro_id": viga.id, "posicao": round(s, 4), "lado": ESQUERDA if t >= centro else DIREITA})
     return melhor[1] if melhor else None
+
+
+def _alcanca(secao, angulo: float, afastamento: float, dist: float, ponto) -> bool:
+    """A face clicada é a que o consolo encontra, saindo do centro: no L e no U, a face de dentro pode ficar atrás (D-2831)."""
+    onde = _no_pilar(secao, angulo, afastamento, 2e-3)
+    u = (math.cos(angulo), math.sin(angulo))
+    return onde is not None and abs((ponto[0] - onde.face[0]) * u[0] + (ponto[1] - onde.face[1]) * u[1]) <= dist + 1e-3
 
 
 def largura_livre(edificio, pavimento, lugar_: dict[str, Any]) -> float:
@@ -304,14 +311,25 @@ def validar_consolo(edificio, pavimento, c: Consolo, base: str) -> list:
         return [Problema(ERRO, f"{base}.hospedeiro_id", f"{nome}: fora do {dono.nome} ({pavimento.nome}): {motivo}.",
                          f"consolo-fora:{c.id}")]
     if viga is not None:
-        topo = float(viga.dfs)
+        from estructo.geometria.solidos import _desnivel_auxiliar
+        topo = _desnivel_auxiliar(edificio, pavimento.id, viga) + float(viga.dfs)
         if c.rebaixo < topo - 1e-4 or c.rebaixo + familia.altura > topo + float(viga.h) + 1e-4:
             p.append(Problema(AVISO, f"{base}.rebaixo", f"{nome}: o consolo ({familia.altura * 100:.0f} cm na face) sai da "
                               f"altura da {viga.nome}.", f"consolo-altura:{c.id}"))
+    elif _abaixo_da_base(edificio, pilar, pavimento, c.rebaixo + familia.altura):
+        p.append(Problema(AVISO, f"{base}.rebaixo", f"{nome}: o consolo passa da base do {pilar.nome}, que nasce nesta planta.",
+                          f"consolo-base:{c.id}"))
     elif _largura_da_face(secao_do_pilar(edificio, pilar, pavimento.id), onde, familia.b) is False:
         p.append(Problema(AVISO, f"{base}.afastamento", f"{nome}: a largura do consolo passa da face do {pilar.nome}.",
                           f"consolo-face:{c.id}"))
     return p
+
+
+def _abaixo_da_base(edificio, pilar, pavimento, fundo: float) -> bool:
+    from estructo.geometria.solidos import solidos_do_pilar
+    if pilar.nasce_pavimento_id != pavimento.id:
+        return False
+    return pavimento.cota - fundo < min((s.z0 for s in solidos_do_pilar(edificio, pilar)), default=-math.inf) - 1e-4
 
 
 def _largura_da_face(secao, onde: Lugar, b: float) -> bool:

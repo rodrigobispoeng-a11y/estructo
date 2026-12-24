@@ -654,6 +654,7 @@ def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
 def solidos_do_consolo(edificio, consolo, pavimento_id: str) -> list[Prisma]:
     """P.12e1c: o consolo como malha do perfil trapezoidal, encostado na face do pilar ou da viga, em cada ocorrência."""
     from estructo.modelo import consolos as cs
+    from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.muros import volume_da_malha
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     familia = next((f for f in edificio.familias_consolo if f.id == consolo.familia_id), None)
@@ -662,7 +663,15 @@ def solidos_do_consolo(edificio, consolo, pavimento_id: str) -> list[Prisma]:
         onde = cs.lugar(edificio, pav, consolo) if pav is not None and familia is not None else None
         if onde is None or familia.volume <= 0.0:
             return saida
+        dono = next(x for x in (*edificio.pilares, *pav.vigas) if x.id == consolo.hospedeiro_id)
+        base = onde
         for inst in _instancias(edificio, pavimento_id):
+            onde = base
+            if pt.chave(pavimento_id, inst.indice) in (dono.excecoes or {}):       # a repetição em que o dono é outro
+                vista = pt._edificio_da_ocorrencia(edificio, pavimento_id, inst.indice)
+                onde = cs.lugar(vista, next(p for p in vista.pavimentos if p.id == pavimento_id), consolo)
+                if onde is None:
+                    continue
             topo = inst.cota - float(consolo.rebaixo)
             vert, tris, ares = cs.malha(familia, onde, topo)
             if volume_da_malha(vert, tris) < 0:

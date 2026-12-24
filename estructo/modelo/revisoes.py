@@ -81,6 +81,8 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "vigas_alavanca", "cortinas", "sondagens", "consolos"):
             pav[nome] = sorted(pav.get(nome, []), key=lambda d: d["id"])
+        if not pav["consolos"]:                              # P.12e1c: o hash do edifício sem consolo não muda
+            del pav["consolos"]
     return _numeros(dados)
 
 

@@ -1178,6 +1178,12 @@ def apoios_da_copia(apoios, mapa: dict[str, str], manter: Iterable[str] = ()) ->
     return saida
 
 
+def _com_consolos(edificio, ids) -> list[str]:
+    """P.12e1c: o consolo é copiado com o pilar ou a viga dele."""
+    ids = list(ids)
+    return list(dict.fromkeys([*ids, *(c.id for _p, c in cs.hospedados(edificio, ids))]))
+
+
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None, assentar: bool = True) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
@@ -1186,7 +1192,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
     da laje delas (a da laje copiada junto já vai inteira com ela)."""
     from estructo.modelo import enchimentos as en
     cubetas, ids = en.separar(ids)
-    ids = list(dict.fromkeys([*ids, *(c.id for _p, c in cs.hospedados(edificio, ids))]))   # P.12e1c: o consolo vai junto
+    ids = _com_consolos(edificio, ids)
     origem = [localizar(edificio, i) for i in ids]
     mapa = {obj.id: el._novo_id() for _, _, _, obj in origem}
     usados: dict[tuple[str, str], list[str]] = {}
@@ -1962,11 +1968,17 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     if not ids:
         return Diferenca(f"Espelhar {len(das_cubetas)} elemento(s)", edificio.id, alterados=das_cubetas)
     if not apagar_originais:
+        # o consolo escolhido sem o dono não tem para onde ir e fica de fora da cópia
+        donos = set(ids)
+        ids = [i for i in _com_consolos(edificio, ids) if not isinstance(o := localizar(edificio, i)[3], cs.Consolo)
+               or o.hospedeiro_id in donos]
+        if not ids:
+            raise ComandoRecusado("o consolo se espelha junto com o pilar ou a viga dele")
         dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
-        dif = _consolos_espelhados(edificio, ids, dif, a, b)
+        _consolos_espelhados(edificio, ids, dif, _refletor(a, b)[2])
         _assentar_copias(edificio, list(ids), list(dif.criados), refletir)
         dif = _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
                                                   criados=dif.criados), refletir)
@@ -1996,25 +2008,12 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
                                                   alterados=tuple(alterados)), refletir)
 
 
-def _consolos_espelhados(edificio, ids, dif: Diferenca, a, b) -> Diferenca:
-    """P.12e1c: os consolos copiados com o pilar ou a viga passam para o lado refletido; o escolhido sem o dono não tem
-    para onde ir e sai da cópia."""
-    if not any(e.tipo == "Consolo" for e in dif.criados):
-        return dif
-    donos = {e.id: e.objeto for e in dif.criados if e.tipo in ("Pilar", "Viga")}
-    originais = [localizar(edificio, i)[3] for i in dict.fromkeys(ids)]
-    originais = [o for o in originais if isinstance(o, (el.Pilar, el.Viga))]
-    de = dict(zip((e.id for e in dif.criados if e.tipo in ("Pilar", "Viga")), originais))
-    criados = []
+def _consolos_espelhados(edificio, ids, dif: Diferenca, giro) -> None:
+    """P.12e1c: os consolos copiados com o pilar ou a viga passam para o lado refletido."""
+    copias = {e.id: (localizar(edificio, i)[3], e.objeto) for i, e in zip(ids, dif.criados)}
     for e in dif.criados:
         if e.tipo == "Consolo":
-            if e.objeto.hospedeiro_id not in donos:
-                continue
-            cs.espelhar_junto(e.objeto, de[e.objeto.hospedeiro_id], donos[e.objeto.hospedeiro_id], _refletor(a, b)[2])
-        criados.append(e)
-    if not criados:
-        raise ComandoRecusado("o consolo se espelha junto com o pilar ou a viga dele")
-    return dataclasses_replace(dif, criados=tuple(criados))
+            cs.espelhar_junto(e.objeto, *copias[e.objeto.hospedeiro_id], giro)
 
 
 def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> None:
@@ -2187,6 +2186,7 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
     def rodar(p):
         return (cx + c_ * (p[0] - cx) - s_ * (p[1] - cy), cy + s_ * (p[0] - cx) + c_ * (p[1] - cy))
     if not apagar_originais:
+        ids = _com_consolos(edificio, ids)
         dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, angulo)

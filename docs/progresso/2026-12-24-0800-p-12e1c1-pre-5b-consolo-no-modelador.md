@@ -11,6 +11,9 @@
 **Testes:** `tests/test_consolo_modelo_p12e1c.py`, `tests/test_consolo_tela_p12e1c.py` e `tests/test_apoio_viga_pre5b.py`, com posições, cotas e pesos à mão. Em
 `tests/test_apoio_viga_pre5a.py`, dois casos passaram a esperar também o «Criar consolo», que não existia.
 
+**Revisão independente:** reprovou na primeira passada por três erros: concreto e fôrma do consolo em dobro (ou zerados) quando a viga com dente o cobre; cota copiada no espelho
+amarrada no vértice errado; e laje presa copiada fora do painel. Corrigidos, com seis achados menores.
+
 **Capturas:** `docs/capturas/p-12e1c-planta.png`, `p-12e1c-janela.png`, `pre-5b-consistencia.png` e `pre-5b-3d.png`.
 
 **Pendências**

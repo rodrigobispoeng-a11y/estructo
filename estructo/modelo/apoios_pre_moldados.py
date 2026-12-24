@@ -265,7 +265,9 @@ class Conferencia:
             from estructo.geometria.solidos import _desnivel_auxiliar
             if pc._pre_moldada(dona) and dona.secao_peca in (L_INVERTIDO, T_INVERTIDO):
                 return []                               # assenta na aba (PRE.5c)
-            limite = _desnivel_auxiliar(x.vista, x.pav.id, dona) + float(dona.dfs) + float(dona.h) - rebaixo
+            # o consolo é um só em todas as repetições da planta: vale o fundo mais alto da viga de apoio
+            limite = min(_desnivel_auxiliar(y.vista, y.pav.id, v) + float(v.dfs) + float(v.h) for y in self._leituras
+                         if y.pav.id == x.pav.id for v in y.pav.vigas if v.id == dona.id) - rebaixo
             if limite < ALTURA_MINIMA_CONSOLO:
                 return []
         usados = {c.nome for c, _f in x.consolos} | {c.nome for pav, pares in self._criados if pav == x.pav.id for c, _f in pares}

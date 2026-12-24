@@ -1580,7 +1580,7 @@ def descricao_consolo(adaptadores) -> DescricaoObjeto:
     no_pilar = {a.no_pilar for a in adaptadores}
     lugar = ()
     if no_pilar == {True}:
-        lugar = (Propriedade("afastamento", "Afastamento do centro da face", "Posição", NUMERO, grandeza="dimensao_secao", casas=1),)
+        lugar = (Propriedade("afastamento", "Afastamento do centro do pilar", "Posição", NUMERO, grandeza="dimensao_secao", casas=1),)
     elif no_pilar == {False}:
         lugar = (Propriedade("posicao", "Posição ao longo da viga", "Posição", NUMERO, grandeza="comprimento", minimo=0.0, casas=2),
                  Propriedade("lado", "Lado da viga", "Posição", ESCOLHA, opcoes=_opcoes(_LADOS_CONSOLO)))

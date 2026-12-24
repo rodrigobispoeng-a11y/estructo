@@ -103,7 +103,7 @@ class JanelaConsolo(QDialog):
         for campo, rotulo in MEDIDAS:
             form.addRow(rotulo, self.campos[campo])
         form.addRow("Topo abaixo do nível", self.rebaixo)
-        form.addRow("Afastamento do centro da face" if self._no_pilar else "Posição ao longo da viga", self.posicao)
+        form.addRow("Afastamento do centro do pilar" if self._no_pilar else "Posição ao longo da viga", self.posicao)
         corpo.addLayout(form)
         self.croqui = CroquiConsolo()
         corpo.addWidget(self.croqui, 1)

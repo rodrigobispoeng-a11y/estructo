@@ -216,3 +216,75 @@ def test_consolo_muda_o_detalhamento_e_nao_a_analise():
     h.executar(cmd.alterar(e, c.familia_id, h_ponta=0.25))
     assert pr.assinaturas_da_analise(e) == analise
     assert pr.assinatura_do_detalhamento(e) != detalhe and calcular_hash(p, e) != revisao
+
+
+def _pilares_da_planta(e, pav):
+    from estructo.desenho.quantitativos_planta import quantitativos_por_elemento
+    linhas = [q for q in quantitativos_por_elemento(e) if q.elemento_id in {c.id for c in pav.consolos}]
+    return sum(q.concreto for q in linhas), sum(q.forma for q in linhas)
+
+
+@pytest.mark.parametrize("b,rebaixo", ((0.20, 0.61), (0.20, 0.10), (0.40, 0.10)))
+def test_quantitativo_nao_depende_da_viga_que_cobre_o_consolo(b, rebaixo):
+    """0,048 m³; fôrma: duas laterais 2 · 0,12 + ponta 0,40 · 0,20 + fundo 0,40 · √(0,40² + 0,20²) = 0,4989 m²."""
+    _p, e, pav, _h, c = com_consolo(b=b)
+    c.rebaixo = rebaixo
+    assert _pilares_da_planta(e, pav) == (pytest.approx(0.048), pytest.approx(0.4989, abs=1e-4))
+
+
+def test_hash_sem_consolo_nao_muda():
+    from estructo.modelo import revisoes as rv
+    p, e = portico()
+    limpo = rv._sem_revisao(rv.conteudo(p, e))["edificio"]
+    assert all("consolos" not in x for x in limpo["pavimentos"]) and "familias_consolo" not in limpo
+
+
+def test_consolo_acompanha_a_excecao_da_repeticao():
+    """Viga 40 cm mais larga só na 2ª repetição: a face passa de y = 0,10 para 0,30."""
+    from estructo.modelo import pavimento_tipo as pt
+    _p, e, pav, _h, c = com_consolo(repeticoes=2)
+    v = pav.vigas[0]
+    c.hospedeiro_id, c.posicao, c.lado, c.rebaixo = v.id, 4.0, "Esquerda", 0.10
+    i, j = (x.indice for x in e.instancias_de(pav.id))
+    v.excecoes = {pt.chave(pav.id, j): {"b": 0.60}}
+    assert [round(s.caixa[1], 4) for s in so.solidos_do_elemento(e, c.id)] == [0.10, 0.30]
+
+
+def test_aviso_de_altura_com_nivel_auxiliar_e_base_do_pilar():
+    from estructo.modelo import NivelAuxiliar
+    p, e, pav, _h, c = com_consolo()
+    pav.niveis_auxiliares = [NivelAuxiliar(1, 1.0)]
+    v = pav.vigas[0]
+    v.nivel_auxiliar = 1
+    c.hospedeiro_id, c.posicao, c.lado, c.rebaixo = v.id, 4.0, "Esquerda", 1.10
+    assert not [x for x in validar(p) if "sai da altura" in x.mensagem]
+    c.rebaixo = 0.10
+    assert [x for x in validar(p) if "sai da altura" in x.mensagem]
+
+
+def test_clique_na_face_de_dentro_do_u_nao_salta_para_a_outra_aba():
+    u = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.8, 1.0), (0.8, 0.2), (0.2, 0.2), (0.2, 1.0), (0.0, 1.0))
+    c = cs.pg.centroide(u)
+    assert not cs._alcanca(u, 0.0, 0.7 - c[1], 0.01, (0.21, 0.7))      # daria na face x = 1,00
+    assert cs._alcanca(u, 0.0, 0.7 - c[1], 0.01, (1.01, 0.7))
+
+
+@pytest.mark.parametrize("comando,destino", (
+    (lambda e, i: cmd.espelhar(e, i, (2.0, 0.0), (2.0, 1.0)), {(4.2, -0.2), (3.8, -0.2)}),
+    (lambda e, i: cmd.girar(e, i, (2.0, 0.0), math.pi, apagar_originais=False), {(4.2, 0.2), (3.8, 0.2)})))
+def test_cota_copiada_com_o_pilar_mede_o_vertice_certo(comando, destino):
+    """P1 40 × 40 em (0; 0), cota na base (y = −0,20): refletida em x = 2 fica em y = −0,20; girada de 180°, em +0,20."""
+    from estructo.desenho.cotas import mapa_de_ancoras
+    from estructo.modelo import DesenhoPlanta
+    _p, e, pav, h, _c = com_consolo()
+    p1 = e.pilares[0]
+    mapa = {k: q for k, q in mapa_de_ancoras(e, pav).items() if k.startswith(p1.id + "|")}
+    chave = lambda q: min(mapa, key=lambda k: math.dist(mapa[k], q))      # noqa: E731
+    pontos = [(-0.2, -0.2), (0.2, -0.2)]
+    cota = DesenhoPlanta("Cota linear", "CT1", pontos=[*pontos, (0.0, -0.7)], ancoras=[chave(q) for q in pontos])
+    h.executar(cmd.criar(e, cota, pav.id))
+    h.executar(comando(e, [p1.id, cota.id]))
+    nova = pav.desenhos[-1]
+    depois = mapa_de_ancoras(e, pav)
+    assert nova.id != cota.id and {tuple(round(v, 6) for v in depois[k]) for k in nova.ancoras if k} == destino
+    assert len(pav.consolos) == 2

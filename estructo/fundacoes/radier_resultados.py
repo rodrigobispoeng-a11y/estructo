@@ -79,6 +79,7 @@ def verificacoes(r) -> list[Verificacao]:
          Verificacao("Solo", "Distorção entre pilares", s.distorcao * 1000.0, ra.DISTORCAO_LIMITE * 1000.0, "", "‰", "Skempton e MacDonald, 1956",
                      s.distorcao <= ra.DISTORCAO_LIMITE, "",
                      " e ".join(z for z in s.par_distorcao if z) + f"; recalque de {_br(s.recalque_min * 1000, 1)} a {_br(s.recalque_max * 1000, 1)} mm")]
+    v += _das_estacas(r)
     v += [_armadura(r, face, d) for face in ra.FACES for d in ("x", "y")]
     v.append(Verificacao("Fissuração", "Abertura de fissuras", r.wk, r.wk_lim, "", "mm", f"{NBR}, 17.3.3.2 e Tabela 13.4", r.wk <= r.wk_lim + 1e-9,
                          "frequente", "" if r.wk else "sem fissuras: momento abaixo do de fissuração"))
@@ -86,13 +87,26 @@ def verificacoes(r) -> list[Verificacao]:
         c = r.cortante
         v.append(Verificacao("Força cortante", "Cortante sem armadura", c.v, c.vrd1, "forca_por_comprimento", "", f"{NBR}, 19.4.1", c.taxa <= 1.0 + 1e-9, "ELU",
                              f"em x = {_br(c.x)} m, y = {_br(c.y)} m, fora da região de punção"))
-    for p in r.puncao:
-        v.append(_puncao(p))
+    v += [_puncao(p) for p in r.puncao]
+    v += [_puncao(e.puncao, "estaca ") for e in r.estacas if e.puncao is not None]
     v += [Verificacao("Não verificado", me.limpar(t), None, None, "", "", "", None) for t in r.nao_verificado]
     return v
 
 
-def _puncao(p) -> Verificacao:
+def _das_estacas(r) -> list[Verificacao]:
+    """SE.5: a estaca mais carregada e, quando há, a mais tracionada, cada uma contra a admissível dela."""
+    com = [e for e in r.estacas if e.taxa is not None]
+    if not com:
+        return []
+    pior = max(com, key=lambda e: e.taxa)
+    carga = pior.cargas[pior.comb_taxa]
+    parcela = max(r.parcela_estacas.values(), default=0.0)
+    texto = f"{pior.nome}{', tracionada' if carga < 0.0 else ''}; as {len(r.estacas)} estacas levam até {_br(parcela * 100.0, 0)}% da carga"
+    return [Verificacao("Estacas", "Carga na estaca", abs(carga), abs(carga) / pior.taxa if pior.taxa else pior.mola.admissivel, "forca", "",
+                        "NBR 6122:2022", pior.ok, pior.comb_taxa, texto)]
+
+
+def _puncao(p, quem: str = "") -> Verificacao:
     """O contorno que decide: C (compressão), C′ sem armadura ou o C″ além da armadura."""
     x = p.resultado
     pares = [("contorno C", x.c.tau_sd, x.tau_rd2, "19.5.3.1")]
@@ -105,7 +119,7 @@ def _puncao(p) -> Verificacao:
             pares.append(("contorno C″", x.armadura.contornos[-1].tau_sd, x.tau_rd1, "19.5.3.4"))
     onde, sd, rd, item = max(pares, key=lambda z: z[1] / z[2])
     texto = [onde, "com armadura de punção" if p.detalhamento is not None else "sem armadura"] + [str(e) for e in p.erros]
-    return Verificacao("Punção", f"Punção {p.nome}", sd, rd, "", "MPa", f"{NBR}, {item}", p.ok, "ELU", "; ".join(texto))
+    return Verificacao("Punção", f"Punção {quem}{p.nome}", sd, rd, "", "MPa", f"{NBR}, {item}", p.ok, "ELU", "; ".join(texto))
 
 
 def minuscula(nome: str) -> str:
@@ -138,14 +152,19 @@ def avisos_de_radiers(projeto, edificio, proc) -> list:
 
 def _ponto(r, v):
     if v.grupo == "Punção":
-        return next((p.centro for p in r.puncao if f"Punção {p.nome}" == v.nome), None)
+        return next((p.centro for q, ps in (("", r.puncao), ("estaca ", [e.puncao for e in r.estacas if e.puncao is not None])) for p in ps
+                     if f"Punção {q}{p.nome}" == v.nome), None)
+    if v.grupo == "Estacas":
+        return next(((e.mola.x, e.mola.y) for e in r.estacas if v.observacao.startswith((f"{e.nome};", f"{e.nome},"))), None)
     return (r.cortante.x, r.cortante.y) if v.grupo == "Força cortante" else None
 
 
 # --- memória de cálculo ------------------------------------------------------------------------------------------------
-_CONTA = {"pressao": (KN_POR_TF, "tf/m²"), "momento": (KN_POR_TF, "tf·m/m"), "forca_por_comprimento": (KN_POR_TF, "tf/m")}
+_CONTA = {"pressao": (KN_POR_TF, "tf/m²"), "momento": (KN_POR_TF, "tf·m/m"), "forca_por_comprimento": (KN_POR_TF, "tf/m"),
+          "forca": (KN_POR_TF, "tf")}
 _EXPRESSAO = {"Tensão no solo": "σk = reação da mola/área do nó ≤ σadm (1,15·σadm com vento)", "Área com tração na mola": "nenhuma mola tracionada",
-              "Distorção entre pilares": "δ/L ≤ 1/500", "Abertura de fissuras": "wk ≤ wk,lim", "Cortante sem armadura": "vSd ≤ vRd1"}
+              "Distorção entre pilares": "δ/L ≤ 1/500", "Abertura de fissuras": "wk ≤ wk,lim", "Cortante sem armadura": "vSd ≤ vRd1",
+              "Carga na estaca": "Pk ≤ Padm"}
 
 
 def _bloco(v: Verificacao) -> me.Verificacao:
@@ -181,14 +200,19 @@ def memoria(r) -> me.Memoria:
         ("Concreto", f"fck = {_br(r.fck, 0)} MPa; volume {_br(r.volume)} m³"),
         ("Coeficiente de mola do solo", f"kv = {_br(r.kv / KN_POR_TF, 0)} tf/m³"),
         ("Tensão admissível σadm", me.NAO_INFORMADO if s.admissivel is None else f"{_br(s.admissivel / KN_POR_TF)} tf/m² ({s.origem})"),
+        *([("Estacas", f"{len(r.estacas)}, ø {', '.join(sorted({_br(e.mola.diametro * 100, 0) for e in r.estacas}))} cm")] if r.estacas else []),
         ("Pilares", ", ".join(nome for _i, nome, _p in r.pilares) or "—"),
         ("Aço", f"{_br(r.peso_aco, 0)} kg, {_br(r.peso_aco / r.volume, 1)} kg/m³, sem perdas e sem a armadura de punção"),
-        ("Modelo", "malha de barras da laje com uma mola do solo em cada nó, junto com o pórtico")]), _figura(r)]))
+        ("Modelo", "malha de barras da laje com uma mola do solo em cada nó, junto com o pórtico" + ("; molas das estacas somadas às do solo" if r.estacas else ""))]), _figura(r)]))
     do_grupo = {g: [_bloco(v) for v in vs if v.grupo == g] for g in dict.fromkeys(v.grupo for v in vs)}
     medias = [[c, _br(max(n.tensao[c] for n in s.nos) / KN_POR_TF), _br(min(n.tensao[c] for n in s.nos) / KN_POR_TF), _br(t / KN_POR_TF),
                _br(max(n.recalque[c] for n in s.nos) * 1000.0, 1)] for c, t in s.media.items()]
     m.secoes.append(me.Secao("Solo (NBR 6122:2022, 7.6)", [
         *do_grupo["Solo"], me.Tabela(["Combinação", "σ máx (tf/m²)", "σ mín (tf/m²)", "σ média (tf/m²)", "Recalque máx (mm)"], medias, completo=True)]))
+    if r.estacas:
+        m.secoes.append(me.Secao("Estacas (NBR 6122:2022)", [
+            me.Paragrafo("Molas das estacas somadas às do solo sob o radier. A carga de cada estaca sai do deslocamento da cabeça dela nas combinações "
+                         "características."), *do_grupo.get("Estacas", []), _tabela_parcelas(r), _tabela_estacas(r)]))
     m.secoes.append(me.Secao("Flexão e armaduras (17.2.2 e 17.3.5.2.1)", [
         me.Paragrafo("Momentos na face dos pilares, com a torção pela regra de Wood e Armer. Malha corrida pela armadura mínima nas duas faces e nas duas "
                      "direções; reforços intercalados só onde o momento passa do que a malha resiste."),
@@ -198,15 +222,16 @@ def memoria(r) -> me.Memoria:
         *do_grupo["Fissuração"]]))
     if "Força cortante" in do_grupo:
         m.secoes.append(me.Secao("Força cortante (19.4.1)", do_grupo["Força cortante"]))
-    for p in r.puncao:
+    for quem, p in (*(("", p) for p in r.puncao), *(("estaca ", e.puncao) for e in r.estacas if e.puncao is not None)):
         # o mesmo passo a passo da punção das lajes; os esforços são os da base do pilar no pórtico
         for z in mpu.memoria(p).secoes:
             if z.titulo.startswith("Colapso"):
                 continue
-            m.secoes.append(me.Secao(f"Punção {p.nome}: {'esforços na base (ELU)' if z.titulo.startswith('Esforços') else z.titulo}", z.blocos))
+            titulo = z.titulo if not z.titulo.startswith("Esforços") else "reação na cabeça (ELU)" if quem else "esforços na base (ELU)"
+            m.secoes.append(me.Secao(f"Punção {quem}{p.nome}: {titulo}", z.blocos))
         if not p.ok:
-            m.secoes[-1].blocos.append(_bloco(_puncao(p)))
-        if p.resultado.colapso is not None:
+            m.secoes[-1].blocos.append(_bloco(_puncao(p, quem)))
+        if p.resultado.colapso is not None and not quem:
             # D-2818: o valor sai como informação; o radier apoia no solo e não cai com a ruptura local
             m.secoes[-1].blocos.append(me.Paragrafo(
                 f"Armadura contra colapso progressivo ({NBR}, 19.5.4): As,ccp = {_br(p.resultado.colapso.as_nec)} cm². Valor informativo: o "
@@ -216,6 +241,26 @@ def memoria(r) -> me.Memoria:
         m.pendencias.append(f"Radier {r.nome}: tensão no solo não verificada, sem tensão admissível.")
     m.secoes[0].blocos += [me.Aviso(me.limpar(a)) for a in dict.fromkeys(r.avisos)]
     return m
+
+
+def _tabela_parcelas(r) -> me.Tabela:
+    s = r.solo
+    linhas = []
+    for c, parte in r.parcela_estacas.items():
+        nas, no_solo = sum(e.cargas[c] for e in r.estacas), s.media[c] * s.area
+        linhas.append([c, _br(nas / KN_POR_TF, 1), _br(no_solo / KN_POR_TF, 1), _br(parte * 100.0, 1), _br((1.0 - parte) * 100.0, 1)])
+    return me.Tabela(["Combinação", "Nas estacas (tf)", "No solo (tf)", "Estacas (%)", "Solo (%)"], linhas, completo=True)
+
+
+def _tabela_estacas(r) -> me.Tabela:
+    linhas = []
+    for e in r.estacas:
+        m = e.mola
+        linhas.append([e.nome, _br(m.diametro * 100, 0), _br(m.comprimento) if m.comprimento else "—", _br(m.kv / KN_POR_TF, 0), _br(m.kh / KN_POR_TF, 0),
+                       _br(e.carga_minima / KN_POR_TF, 1), _br(e.carga_maxima / KN_POR_TF, 1), "—" if m.admissivel is None else _br(m.admissivel / KN_POR_TF, 1),
+                       _br(max(e.recalques.values()) * 1000.0, 1), _br(max(e.horizontais.values()) / KN_POR_TF, 2)])
+    return me.Tabela(["Estaca", "ø (cm)", "L (m)", "CRV (tf/m)", "CRH (tf/m)", "P mín (tf)", "P máx (tf)", "P adm (tf)", "Recalque (mm)", "H (tf)"], linhas,
+                     completo=True)
 
 
 def _tabela_malhas(r) -> me.Tabela:

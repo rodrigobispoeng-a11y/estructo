@@ -272,6 +272,7 @@ class _Gerador:
         self.g11 = self.p("grelha_apoio_laje_pilar_independente") >= 0.5
         self.nos: dict[str, dict] = {}
         self.barras: list[ct.BarraAnalitica] = []
+        self._ids_barras: set[str] = set()
         self.secoes: dict[str, ct.SecaoAnalitica] = {}
         self._largura_malha: dict[str, float] = {}        # D-1085: barra de laje → b da rigidez (espaçamento da malha)
         self.vinculos: dict[str, ct.Vinculo] = {}
@@ -343,6 +344,12 @@ class _Gerador:
         if ni == nj:
             return
         ident = ct.id_curto("B", tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in origem], ni, nj)
+        if ident in self._ids_barras:
+            # D-2706: duas linhas da mesma laje a menos da precisão dos nós dão duas barras entre os mesmos nós; com o
+            # mesmo id, os esforços de uma cobriam os da outra e o nó ficava sem equilíbrio
+            repeticao = sum(b.no_i == ni and b.no_j == nj for b in self.barras)
+            ident = ct.id_curto("B", ident, repeticao)
+        self._ids_barras.add(ident)
         self.barras.append(ct.BarraAnalitica(
             ident, tipo, ni, nj, (0.0, 0.0, 1.0), secao, material, self.p("P17_formulacao"), lib_i, lib_j, None, None,
             None, None, ((CONJUNTO, (1.0, fi, fi, fj)),), "", tuple(origem),

@@ -136,3 +136,48 @@ def dimensionar(escada, apoios, cobrimento: float, fck: float, bitola_estribo: f
 def barras(area: float, phi: float, minimo: int = 2) -> int:
     """Menor número de barras de ø phi (mm) com área ≥ area (cm²), pelo menos `minimo`."""
     return max(minimo, math.ceil(area / pm.area_barra(phi) - 1e-9))
+
+
+# --- K.10k2: ligação do degrau com a viga na espinha de peixe sem espelho (D-2722) ----------------------------------
+CARGA_DEGRAU = 2.5           # kN, força concentrada na posição mais desfavorável do degrau isolado (NBR 6120)
+AS_LIG_MIN = 1.5             # cm²/m, o mínimo da armadura de ligação entre mesa e alma (NBR 6118:2023, 18.3.7)
+ATRITO_JUNTA = 0.6           # μ da junta lisa (EN 1992-1-1, 6.2.5); a coesão e a compressão da junta ficam fora
+
+
+@dataclass(frozen=True)
+class ResultadoLigacao:
+    """A ligação de um degrau, pelos dois ramos dos U: `as_*` em cm² por degrau."""
+    md: float                # kN·m, tombamento do degrau em torno do eixo da viga
+    vd: float                # kN, componente do peso no plano inclinado da junta
+    z: float                 # m, braço entre o ramo tracionado e a borda comprimida da junta
+    as_m: float              # cm², no ramo tracionado, do tombamento
+    as_v: float              # cm², nos dois ramos, do deslizamento
+    as_min: float            # cm², nos dois ramos
+
+    @property
+    def as_calc_ramo(self) -> float:
+        return self.as_m + self.as_v / 2.0
+
+    @property
+    def as_ramo(self) -> float:
+        """cm² de cada ramo, somados os U do degrau."""
+        return max(self.as_calc_ramo, self.as_min / 2.0)
+
+
+def ligacao(escada, cobrimento: float, fck: float, bitola: float, gama: float = 25.0,
+            fyk: float = 500.0) -> ResultadoLigacao:
+    """D-2722: o degrau da espinha sem espelho preso à viga pela junta inclinada (b_v × p/cos α) do triângulo de ligação.
+    - tombamento: o maior entre a acidental em metade da largura e a força de 2,5 kN na ponta do degrau, sem descontar
+      as permanentes, que aliviam (CONSERVADORA);
+    - deslizamento na junta: V = P·sen α, atrito-cisalhamento só com a armadura (CONSERVADORA);
+    - mínimo: máx(0,2·fctm/fywk·b_v; 1,5 cm²/m) no comprimento da junta (NBR 6118:2023, 17.4.1.1.1 e 18.3.7)."""
+    b, bv, p, e = float(escada.largura), float(escada.viga_b), float(escada.piso), float(escada.espelho)
+    u = math.hypot(p, e) / p
+    fyd = min(fyk, 500.0) / 1.15 / 10.0                                   # kN/cm²
+    g_rev, q, _padrao = cargas_lancadas(escada)
+    md = GAMA_F * max(q * p * (b / 2.0) * (b / 4.0), CARGA_DEGRAU * b / 2.0)
+    z = 0.9 * (bv - float(cobrimento) - bitola / 2000.0)
+    peso = gama * (es.espessura_do_degrau(escada) * b * p + bv * e * p / 2.0) + g_rev * b * p
+    vd = GAMA_F * (peso + max(q * b * p, CARGA_DEGRAU)) * (e / p) / u
+    taxa = max(0.2 * vf.concreto(max(20.0, fck)).fctm / min(fyk, 500.0) * bv * 1e4, AS_LIG_MIN)          # cm²/m
+    return ResultadoLigacao(md, vd, z, md / z / fyd, vd / (ATRITO_JUNTA * fyd), taxa * p * u)

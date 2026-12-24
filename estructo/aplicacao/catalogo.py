@@ -178,6 +178,8 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
                  espelho=_cm(obj.espelho), piso=_cm(obj.piso), modelo=obj.tipo)
     elif tipo == "ObjetoVolumetria":
         r.update(forma=obj.tipo, origem=list(obj.origem), angulo=_graus(obj.angulo), cota_base=obj.cota_base)
+        if obj.operacao:                                 # N.5
+            r.update(operacao=obj.operacao, solidos=[o.nome for o in obj.operandos])
     elif tipo == "BlocoEstacas":
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura, estacas=len(obj.estacas),
                  pilares=list(obj.pilares))
@@ -1146,6 +1148,23 @@ def desagrupar_volumetria(edificio, ids: list[str]):
     return vol.desagrupar_volumetria(edificio, ids)
 
 
+@registrar("combinar_volumetria", MODELAGEM,
+           "Operação booleana entre sólidos de volumetria da mesma planta: `operacao` é «União», «Diferença» (o primeiro "
+           "de `ids` menos os demais) ou «Interseção». Fica um sólido só, com o nome do primeiro (ou `nome`); "
+           "`separar_volumetria` devolve os originais.")
+def combinar_volumetria(edificio, ids: list[str], operacao: str, nome: str = ""):
+    from estructo.modelo import volumetria as vol
+    return vol.combinar_volumetria(edificio, ids, operacao, nome)
+
+
+@registrar("separar_volumetria", MODELAGEM,
+           "Desfaz a operação booleana: cada sólido composto de `ids` volta a ser os sólidos de que nasceu, na posição "
+           "atual dele.")
+def separar_volumetria(edificio, ids: list[str]):
+    from estructo.modelo import volumetria as vol
+    return vol.separar_volumetria(edificio, ids)
+
+
 @registrar("inserir_parametrico", MODELAGEM,
            "Insere um objeto paramétrico de volumetria (definição JSON: nome, parâmetros e partes, com expressões em m "
            "e graus) no ponto, num só desfazer; os sólidos ficam agrupados.",
@@ -1578,6 +1597,20 @@ def _biblioteca_do_escritorio():
         raise ComandoRecusado("a biblioteca de detalhes típicos do escritório não está aberta (abra o Estructo; a pasta "
                               "das bibliotecas fica nas Configurações)")
     return bib
+
+
+@registrar("listar_objetos_parametricos", LEITURA,
+           "Objetos paramétricos de volumetria guardados no projeto e os exemplos de fábrica, com a definição que o "
+           "`inserir_parametrico` recebe (parâmetros em m ou graus, com os limites).")
+def listar_objetos_parametricos(projeto) -> list[dict]:
+    from estructo.modelo import biblioteca_parametrica as bp
+    try:
+        do_projeto = bp.do_projeto(projeto)
+    except bp.ArquivoInvalido:                # objeto que não lê no arquivo: a janela avisa; aqui ficam os exemplos
+        do_projeto = bp.BibliotecaParametrica()
+    bibliotecas = (("projeto", do_projeto), ("exemplo", bp.exemplos()))
+    return [{"nome": i["definicao"]["nome"], "origem": origem, **i} for origem, b in bibliotecas
+            for i in bp.dados_dos_itens(b)]
 
 
 @registrar("listar_detalhes_tipicos", LEITURA,

@@ -234,6 +234,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
                       "Sapatas", 500.0, 100.0, 2000.0, "adimensional",
                       "Skempton & MacDonald (1956); Bjerrum (1963); D-725", _B_ESC, ("bacia de recalques",)),
+    # SE.10 (24/12/2026, D-2861): 25 mm é o recalque limite do TQS nos tubulões e, com os 20 mm de diferença, o de Terzaghi & Peck
+    DefinicaoCriterio("fundacoes_recalque_limite", "Fundações: recalque admissível de sapatas e tubulões (mm)",
+                      "Sapatas", 25.0, 5.0, 200.0, "adimensional",
+                      "Terzaghi & Peck (1967); D-2861", _B_ESC, ("bacia de recalques",)),
+    DefinicaoCriterio("fundacoes_recalque_diferencial_limite",
+                      "Fundações: recalque diferencial admissível entre pilares vizinhos (mm)",
+                      "Sapatas", 20.0, 2.0, 200.0, "adimensional",
+                      "Terzaghi & Peck (1967); D-2861", _B_ESC, ("bacia de recalques",)),
     # Fatia «placa sobre molas» (escolha do Eng. Rodrigo de 28/11/2026): a sapata flexível pela placa do SapataCalc,
     # com as molas calibradas pela sondagem mais próxima (D-750); «sempre base rígida» é o cálculo anterior
     DefinicaoCriterio("sapatas_modelo_contato", "Sapatas: modelo de contato com o solo", "Sapatas",
@@ -273,6 +281,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)
     "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
+    "fundacoes_recalque_limite": ("Fundações",),                       # D-2861
+    "fundacoes_recalque_diferencial_limite": ("Fundações",),           # D-2861
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
     "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
     "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366

@@ -28,11 +28,11 @@ from dataclasses import dataclass, field
 ATENDE, COM_AVISOS, NAO_ATENDE, SEM_DIMENSIONAMENTO = "Atende", "Atende com avisos", "Não atende", "Sem dimensionamento"
 ORDEM_SITUACAO = (NAO_ATENDE, SEM_DIMENSIONAMENTO, COM_AVISOS, ATENDE)        # do pior ao melhor
 
-VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, MUROS, CORTINAS = (
-    "vigas", "pilares", "lajes", "sapatas", "blocos", "muros", "cortinas")
+VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, MUROS, CORTINAS, PISCINAS, ESCADAS = (
+    "vigas", "pilares", "lajes", "sapatas", "blocos", "muros", "cortinas", "piscinas", "escadas")
 TITULOS = {VIGAS: "Vigas", PILARES: "Pilares", LAJES: "Lajes", SAPATAS: "Sapatas", BLOCOS: "Blocos sobre estacas",
-           MUROS: "Muros de arrimo", CORTINAS: "Cortinas"}
-ORDEM_GRUPOS = (VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, MUROS, CORTINAS)
+           MUROS: "Muros de arrimo", CORTINAS: "Cortinas", PISCINAS: "Piscinas", ESCADAS: "Escadas"}
+ORDEM_GRUPOS = (VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, MUROS, CORTINAS, PISCINAS, ESCADAS)
 
 NAO_CONFERIDO, CONFERIDO, RESULTADO_MUDOU = "Não conferido", "Conferido", "Conferido antes; o resultado mudou"
 
@@ -136,7 +136,7 @@ def _vigas(edificio, r, nomes) -> tuple[list, list]:
                     a.piorar(NAO_ATENDE, "cortante")
                 if not all(t.torcao is None or t.torcao.ok for t in d.cortante):
                     a.piorar(NAO_ATENDE, "torção")
-                if not all(f.ok_borda and (f.armadura is None or f.armadura.ok) for f in d.furos):
+                if not all(f.ok_borda and not f.corta_barra and (f.armadura is None or f.armadura.ok) for f in d.furos):
                     a.piorar(NAO_ATENDE, "furos")
                 for f in vp.flechas:
                     if not f.ok:
@@ -273,6 +273,23 @@ def _cortinas(edificio, r) -> list:
     return saida
 
 
+def _resumidos(chave: str, resumos: dict, nomes: dict) -> list:
+    """R.9: piscinas e escadas, pelos resumos que o detalhamento guardou (`resumos_piscinas_escadas`)."""
+    saida = []
+    for ident, x in resumos.items():
+        a = _Acumulador(chave, ident, x.nome, nomes.get(x.pavimento_id, ""), pavimento_id=x.pavimento_id)
+        if x.erro:
+            a.piorar(SEM_DIMENSIONAMENTO, x.erro)
+        elif not x.ok:
+            a.piorar(NAO_ATENDE, "não atende: " + ", ".join(dict.fromkeys(v.nome.lower() for v in x.reprovadas)))
+        for aviso in x.avisos:
+            a.piorar(COM_AVISOS, aviso)
+        a.valores = (tuple((v.parte, v.nome, v.detalhe, v.estado, v.eta) for v in x.verificacoes),
+                     tuple((b.posicao, b.texto, b.as_nec, b.as_ef) for b in x.armaduras))
+        saida.append(a)
+    return saida
+
+
 def _lajes(edificio, r) -> list:
     """R.4: com o processamento das lajes guardado pelo detalhamento (`ResultadoGlobal.lajes`), a situação de cada laje
     pelas armaduras (As,nec ≤ As,ef) e os avisos; sem ele (resultado antigo), só a lista das lajes detalhadas."""
@@ -312,7 +329,8 @@ def _lajes(edificio, r) -> list:
 def _grupo_da_etapa(etapa: str) -> str | None:
     e = etapa.lower()
     for chave, prefixo in ((VIGAS, "vigas"), (PILARES, "pilares"), (LAJES, "lajes"), (SAPATAS, "sapatas"),
-                           (BLOCOS, "blocos"), (MUROS, "muros"), (CORTINAS, "cortinas"), (VIGAS, "grelhas")):
+                           (BLOCOS, "blocos"), (MUROS, "muros"), (CORTINAS, "cortinas"), (PISCINAS, "piscinas"),
+                           (ESCADAS, "escadas"), (VIGAS, "grelhas")):
         if e.startswith(prefixo):
             return chave
     return None
@@ -342,6 +360,9 @@ def grupos(edificio, r, central=None) -> list[GrupoConferido]:
         por_grupo[MUROS] = _muros(edificio, r)
     if r.cortinas:
         por_grupo[CORTINAS] = _cortinas(edificio, r)
+    for chave in (PISCINAS, ESCADAS):
+        if getattr(r, chave, None):
+            por_grupo[chave] = _resumidos(chave, getattr(r, chave), nomes)
     for passo, grupo in ((eg.PORTICO, PILARES), (eg.PILARES, PILARES), (eg.SAPATAS, SAPATAS), (eg.BLOCOS, BLOCOS),
                          (eg.VIGAS, VIGAS)):
         if passo in r.erros:

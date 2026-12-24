@@ -28,6 +28,7 @@ APLICACAO = "viga_peca"
 T = pdt.T
 SUB = pd.SUBTITULO_MM / 10.0
 N_CONTORNO, N_DENTRO = pd.N_SECAO, pdt.N_NA_SECAO
+N_ESTRIBO = pdt.N_INDICACAO          # os estribos e laços na elevação, mais finos que as barras
 ENTRE_LINHAS = 1.35                 # entre as barras extraídas
 ENTRE_EMENDADAS = 0.95              # entre os dois pedaços da barra emendada
 LINHA_TEXTO = 0.32
@@ -87,7 +88,8 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
     S = round(pc._criterio("pre_moldados_escala_armadura_secao", edificio, criterios))
     primeiro, quantos = membros[0], sum(m.peca.quantidade for m in membros)
     d = pdt._Det(E, S, pdt.ESTILOS[pdt.MODELO_LANCE])
-    _Prancha(d, primeiro).desenhar(marca, quantos)
+    com_estribos = pc._criterio("pre_moldados_estribos_na_elevacao", edificio, criterios) >= 0.5
+    _Prancha(d, primeiro, com_estribos).desenhar(marca, quantos)
     _notas(d, primeiro)
     com_forma = bool(pc._criterio("pre_moldados_forma_com_armadura", edificio, criterios))
     if com_forma:
@@ -145,8 +147,9 @@ def _notas(d, p: va.PecaArmada) -> None:
 
 # --- prancha ----------------------------------------------------------------------------------------
 class _Prancha:
-    def __init__(self, d, p: va.PecaArmada):
+    def __init__(self, d, p: va.PecaArmada, estribos_na_elevacao: bool = True):
         self.d, self.p, self.a = d, p, p.armada
+        self.estribos_na_elevacao = estribos_na_elevacao
         self.c = self.a.dados
         self.k = 100.0 / d.E                            # cm de papel por m
         self.pos = Posicoes()
@@ -235,6 +238,8 @@ class _Prancha:
                 x0 = self.x(desde + inicio)
                 for y in sorted({round(v, 4) for _u, v in barras}):
                     d.poli(N_DENTRO, _dobrada(x0, x0 + reto / d.E, y * k, e / d.E, f / d.E, em_cima))
+        if self.estribos_na_elevacao:
+            self._estribos_na_elevacao()
         y = H + alca + 0.35
         self.com_chamada = False
         for f in a.faixas:
@@ -244,6 +249,32 @@ class _Prancha:
             self._cota_da_faixa(s0 + cob, self.comprimento - s1 - cob, -0.45 - 0.75 * j, f"N{pos.numero}", m.quantidade,
                                 m.espacamento_cm, -1.0)
         return y + 0.85 + (0.4 if self.com_chamada else 0.0)
+
+    def _estribos_na_elevacao(self) -> None:
+        """Cada estribo das faixas, das mesas e das pontas num traço em pé, e cada camada dos laços num traço deitado
+        (PRE.16f, D-2824)."""
+        a, k, cob, H = self.a, self.k, self.c.cobrimento, self.altura
+
+        def em_pe(posicoes, v0, v1):
+            for s in posicoes:
+                self.d.linha(N_ESTRIBO, (self.x(s), v0 * k), (self.x(s), v1 * k))
+        for f in a.faixas:
+            em_pe(_ao_longo(f.s0, f.s1, f.quantidade), cob, H - cob)
+        for m, _pos in self.mesas:
+            s0, s1 = (0.0, 0.0) if m.onde == "cima" else self.corpo
+            vs = [v for _u, v in _linha_da_mesa(self.c, m.onde)[0]]
+            em_pe(_ao_longo(s0 + cob, self.comprimento - s1 - cob, m.quantidade), min(vs), max(vs))
+        for ponta, final in zip(a.pontas, (False, True)):
+            def da_ponta(s, final=final):
+                return self.comprimento - s if final else s
+            dente = ponta.dados.dente
+            for v, fundo in ((ponta.estribos, H - dente[1] if dente else 0.0), (ponta.suspensao, 0.0)):
+                if v is not None:
+                    em_pe([da_ponta(s) for s in _ao_longo(v.s0, v.s1, v.quantidade, v.nas_duas_pontas)], fundo + cob, H - cob)
+            for laco, desde in ((ponta.costura, 0.0), (ponta.tirante, 0.0), (ponta.adicionais, dente[0] if dente else 0.0)):
+                for v in laco.y if laco else ():
+                    self.d.linha(N_ESTRIBO, *((self.x(da_ponta(s)), v * k)
+                                             for s in (desde + cob, desde + cob + laco.perna_cm / 100.0)))
 
     def _cota_da_faixa(self, s0, s1, y, nome, n, s, lado) -> None:
         d = self.d
@@ -586,6 +617,14 @@ class _Prancha:
 
 
 # --- formas -----------------------------------------------------------------------------------------
+def _ao_longo(s0: float, s1: float, n: int, nas_duas_pontas: bool = False) -> list[float]:
+    """As posições de `n` estribos iguais no trecho: nas pontas dele ou a meio passo delas, para duas faixas vizinhas não
+    porem dois no mesmo lugar."""
+    if nas_duas_pontas and n > 1:
+        return [s0 + (s1 - s0) * i / (n - 1) for i in range(n)]
+    return [s0 + (s1 - s0) * (i + 0.5) / n for i in range(n)]
+
+
 def _projecao(laco) -> float:
     return LACO * min(laco.largura_cm / 15.0, 1.4)
 

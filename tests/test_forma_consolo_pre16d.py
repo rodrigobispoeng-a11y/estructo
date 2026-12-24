@@ -135,9 +135,11 @@ def test_pilar_em_l_visto_de_baixo_e_da_direita():
     for lance in e.pilares[0].lances:
         lance.poligono = [(-0.4, -0.4), (0.4, -0.4), (0.4, -0.1), (-0.1, -0.1), (-0.1, 0.4), (-0.4, 0.4)]
     doc = documento(e)
+    da_3d = next(o.anotacao.pontos[0][0] for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "Vista 3D")
     em_pe = [o.nivel for o in doc.objetos if o.anotacao is None and o.primitiva is not None
              and len(o.primitiva.pontos) == 2 and abs(o.primitiva.pontos[0][1] - o.primitiva.pontos[1][1]) > 0.05
-             and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-6 and o.nivel in (pd.N_SECAO, pd.N_AUXILIAR)]
+             and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-6 and o.nivel in (pd.N_SECAO, pd.N_AUXILIAR)
+             and o.primitiva.pontos[0][0] < da_3d]                  # a vista 3D tem teste próprio (PRE.16f)
     assert em_pe.count(pd.N_SECAO) == 1 and em_pe.count(pd.N_AUXILIAR) > 5
     assert cotas(doc).count("30") == 2 and cotas(doc).count("50") == 2
 

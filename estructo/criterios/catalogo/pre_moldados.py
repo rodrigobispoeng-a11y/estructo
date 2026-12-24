@@ -73,6 +73,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 7.4 e 7.5; D-2823", _ESC, _DIM, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_estribo_dente", "Pré-moldados: espaçamento dos estribos no dente da viga", _G,
                       0.05, 0.03, 0.15, "dimensao_secao", "D-2821", _ESC, _DIM),
+    # PRE.16f (D-2824)
+    DefinicaoCriterio("pre_moldados_vista_3d", "Pré-moldados: vista 3D com alças e centro de gravidade no desenho de fôrma", _G,
+                      True, 0.0, 0.0, "adimensional", "D-2824", _ESC, _DIM, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_estribos_na_elevacao",
+                      "Pré-moldados: estribos e laços um a um na elevação armada da viga", _G,
+                      True, 0.0, 0.0, "adimensional", "D-2824", _ESC, _DIM, tipo="sim/não"),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

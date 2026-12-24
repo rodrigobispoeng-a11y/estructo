@@ -17,7 +17,7 @@ from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_SECAO, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.titulos import TITULO_DETALHE_MM
-from estructo.geometria import arestas_peca, consolo_na_peca
+from estructo.geometria import arestas_peca, consolo_na_peca, vista_3d_peca
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo.elementos import DesenhoPlanta
 from estructo.unidades import KN_POR_TF
@@ -46,6 +46,9 @@ LARGURAS_MM = (37.0, 16.0, 25.0, 25.0, 25.0, 25.0)
 CABECALHO_MM, LINHA_MM = 9.6, 5.0
 COTA_DA_PONTA = 2.0                  # a altura da ponta do consolo, entre ele e a cadeia do comprimento (t)
 PASSO_NIVEL = 6.0                    # entre as colunas dos níveis que ficam perto demais (t)
+VISTA_3D = 8.0                       # entre as outras vistas e a vista 3D (t)
+VISTA_3D_MIN_MM = 70.0               # largura mínima da vista 3D da viga curta, que passa da ponta da peça
+CENTRO_MM = 1.3                      # raio do símbolo do centro de gravidade
 LISTA_LINHAS = 12                    # peças por coluna na lista de montagem
 
 
@@ -73,7 +76,8 @@ def documento_do_grupo(edificio, grupo, criterios=(), ordem: int = 0, marca: str
                 else pc.pontos_do_pilar(edificio, peca.comprimento, criterios))
     nomes = {p.id: p.nome + (f" ({len(edificio.instancias_de(p.id))}×)" if len(edificio.instancias_de(p.id)) > 1 else "")
              for p in edificio.pavimentos}
-    return _documento(grupo, escala, da_secao, icamento, nomes, ordem, marca or peca.nome, com_titulo)
+    em_3d = pc._criterio("pre_moldados_vista_3d", edificio, criterios) >= 0.5
+    return _documento(grupo, escala, da_secao, icamento, nomes, ordem, marca or peca.nome, com_titulo, em_3d)
 
 
 def lista_de_nomes(nomes) -> list[str]:
@@ -93,10 +97,10 @@ def _cm(v: float) -> str:
 
 
 def _documento(grupo, escala: int, da_secao: int, icamento, pavimentos: dict, ordem: int,
-               marca: str, com_titulo: bool) -> dd.DocumentoDesenho:
+               marca: str, com_titulo: bool, em_3d: bool = True) -> dd.DocumentoDesenho:
     f = sd._Folha(escala)
     peca, k = grupo.peca, escala / da_secao
-    (_viga if peca.elemento == pc.VIGA else _pilar)(f, grupo, k, icamento)
+    (_viga if peca.elemento == pc.VIGA else _pilar)(f, grupo, k, icamento, em_3d)
     _quadro(f, grupo, pavimentos)
     if com_titulo:
         _titulo(f, grupo, marca, escala, da_secao)
@@ -129,8 +133,8 @@ def _titulo(f, grupo, marca: str, escala: int, da_secao: int) -> None:
 
 
 # --- viga -------------------------------------------------------------------------------------------
-def _viga(f, grupo, k: float, alca: float) -> None:
-    """Elevação em cima (origem no fundo da ponta inicial), planta e, embaixo, a seção."""
+def _viga(f, grupo, k: float, alca: float, em_3d: bool = True) -> None:
+    """Elevação em cima (origem no fundo da ponta inicial), planta e, embaixo, a seção e a vista 3D."""
     peca, t = grupo.peca, f.t
     largura, altura = max(x.u1 for x in peca.trechos), max(x.v1 for x in peca.trechos)
     fim = peca.comprimento
@@ -165,10 +169,51 @@ def _viga(f, grupo, k: float, alca: float) -> None:
     x0 = 0.0
     for letra, trecho, _s in secoes:
         x0 = _secao(f, trecho, x0, titulo - (COTA_2 + 3.5) * t, k, f"CORTE {letra}-{letra}" if len(secoes) > 1 else "")
+    if em_3d and not peca.dobras:
+        x0 += (VISTA_3D - 6.0) * t
+        _titulo_da_vista(f, "VISTA 3D", titulo, x0)
+        _vista_3d(f, peca, x0, titulo - 2.0 * t, (alca * fim, (1.0 - alca) * fim),
+                  largura=max(fim - x0, VISTA_3D_MIN_MM * f.mm))
 
 
-def _titulo_da_vista(f, texto: str, y: float) -> None:
-    f.texto(N_SUBTITULO, texto, (0.0, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+def _titulo_da_vista(f, texto: str, y: float, x: float = 0.0) -> None:
+    f.texto(N_SUBTITULO, texto, (x, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+
+
+# --- vista 3D ---------------------------------------------------------------------------------------
+def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = None, altura: float | None = None) -> None:
+    """A peça em 3D, sem escala, com as alças e o centro de gravidade: o canto de cima à esquerda em (`x0`, `topo`), reduzida
+    para caber na `largura` ou na `altura` (D-2824)."""
+    v3, t = vista_3d_peca, f.t
+    linhas = v3.linhas(peca)
+    xs, ys = zip(*(p for linha in linhas for p in linha))
+    k = min(1.0, *(q / (max(z) - min(z)) for q, z in ((largura, xs), (altura, ys)) if q))
+    proj = v3.projecao(peca)
+
+    def na_folha(p):
+        return x0 + (p[0] - min(xs)) * k, topo + (p[1] - max(ys)) * k
+    for a, b in linhas:
+        f.prim(N_SECAO, "Linha", [na_folha(a), na_folha(b)])
+    r = ALCA_MM * f.mm / k                                 # a alça e o símbolo têm tamanho de papel
+    for s in alcas:
+        x = _trecho_em(peca, s)
+        meia_volta = [(r * math.cos(a), r * math.sin(a)) for a in (math.pi * n / 8 for n in range(9))]
+        meio = (x.u0 + x.u1) / 2
+        pontos = ([v3.ponto(peca, s + i, meio, x.v0 - j) for i, j in meia_volta] if peca.elemento == pc.PILAR
+                  else [v3.ponto(peca, s + i, meio, x.v1 + j) for i, j in meia_volta])
+        f.prim(N_ALCA, "Polilinha", [na_folha(proj(p)) for p in pontos])
+    s, u, v = v3.centro_de_gravidade(peca)
+    x, y = na_folha(proj(v3.ponto(peca, s, u, v)))
+    r = CENTRO_MM * f.mm
+    f.prim(N_AUXILIAR, "Círculo", [(x, y)], raio=r)
+    f.prim(N_AUXILIAR, "Linha", [(x - 1.6 * r, y), (x + 1.6 * r, y)])
+    f.prim(N_AUXILIAR, "Linha", [(x, y - 1.6 * r), (x, y + 1.6 * r)])
+    fundo = topo - (max(ys) - min(ys)) * k
+    notas = ["Centro de gravidade:", f"{_cm(s)} cm da {'base' if peca.elemento == pc.PILAR else 'ponta esquerda'}"]
+    if peca.elemento == pc.VIGA:
+        notas.append(f"{_cm(v)} cm do fundo")
+    for n, nota in enumerate(notas):
+        f.texto(N_COTA, nota, (x0, fundo - (2.0 + LINHA * n) * t), alinhar="esquerda")
 
 
 def _corrente(f, posicoes, y: float, sinal: float, afastamento: float) -> None:
@@ -246,7 +291,7 @@ def _trecho_em(peca, s: float):
 
 
 # --- pilar ------------------------------------------------------------------------------------------
-def _pilar(f, grupo, k: float, icamento: tuple[float, float]) -> None:
+def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True) -> None:
     """O pilar em pé: vista 1 (largura b), vista 2 (altura h) e os cortes à direita. A base fica em y = 0. O consolo sai nas
     duas vistas, tracejado atrás do pilar, cotado do lado em que aparece, com o nível do topo (PRE.16d, D-2822)."""
     peca, t = grupo.peca, f.t
@@ -291,6 +336,10 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float]) -> None:
     y = fim
     for letra, trecho, _marcas, dele in secoes:
         y = _corte_do_pilar(f, trecho, x, y, k, letra, dele)
+    if em_3d:
+        x = f.caixa()[2] + VISTA_3D * t
+        f.texto(N_COTA, "Vista 3D", (x, fim + 3.2 * t), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+        _vista_3d(f, peca, x, fim, (icamento[0], fim - icamento[0]), altura=fim)
 
 
 def _lados_dos_consolos(consolos, eixo: str, largura: float, padrao: float) -> tuple[float, float, dict]:

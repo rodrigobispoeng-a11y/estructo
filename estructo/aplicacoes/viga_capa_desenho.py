@@ -175,11 +175,13 @@ class _Desenho(vd._Viga):
 
     def _notas(self) -> list[str]:
         c = self.capa
+        dentro = max(a.largura for a in c.apoios) <= self.ent.alma(self.ent.b) + 1e-6
         return ["Armadura colocada na obra, depois da montagem das peças e antes da concretagem da capa",
                 f"Concreto da capa: fck {_n(c.fck)} MPa; aço CA-50; cobrimento {_n(self.par.cobrimento * 100.0)} cm",
                 f"Junta entre a peça e o pilar: graute ou concreto com fck de pelo menos {_n(cn.FCK_GRAUTE)} MPa",
                 "As barras atravessam o pilar em bainha grauteada ou luva; as das pontas ancoram dentro dele",
-                "Os estribos são os da peça: as barras passam por dentro deles"]
+                "Os estribos são os da peça: as barras passam por dentro deles" if dentro else
+                "Os estribos são os da peça: as barras fora deles se amarram na armadura transversal da capa"]
 
 
 def _n(v: float) -> str:

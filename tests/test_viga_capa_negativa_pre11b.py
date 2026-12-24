@@ -56,6 +56,14 @@ def test_tracao_da_capa_sem_momento_negativo():
     assert cn.tracao_na_ponta(xs, ms, 8.0, False, 0.30, 0.60, 30.0) is None
 
 
+def test_tracao_da_capa_com_momento_negativo_no_vao_inteiro():
+    """De −300 a −200 kN·m em 2 m, sem anular: pela junta passa só a diferença. x = 0,12475 e z = 0,5501 m com 300 kN·m;
+    (300 − 200)/0,5501 = 181,8 kN em 2 m. Na outra ponta, a menor, a junta não é pedida."""
+    xs, ms = [0.0, 1.0, 2.0], [-300.0, -250.0, -200.0]
+    assert cn.tracao_na_ponta(xs, ms, 2.0, False, 0.30, 0.60, 30.0) == (pytest.approx(181.8, abs=0.1), pytest.approx(2.0))
+    assert cn.tracao_na_ponta(xs, ms, 2.0, True, 0.30, 0.60, 30.0) is None
+
+
 def test_junta_no_trecho_negativo_manda_no_estribo():
     """τSd = 328,1/(1,135 × 0,30) = 0,9636 MPa, acima do trecho positivo. fck 25: com ρ = 0,002 + 0,003·k,
     0,9·k·434,78·ρ + (0,3 + 0,3·k)·1,2825 = 0,9636, ou 1,1739·k² + 1,1674·k − 0,5789 = 0, k = 0,3632, ρ = 0,0030896 e
@@ -145,6 +153,28 @@ def test_dente_reduz_a_altura_da_ligacao():
     sem = meio(*_engastada(q=20.0, xs=(0.0, 6.0, 12.0)))
     assert com["d"] == pytest.approx(sem["d"] - 0.15, abs=0.01)
     assert com["adotada"] >= com["necessaria"] > sem["necessaria"]
+
+
+@pytest.mark.parametrize("q", [14.0, 14.5])
+def test_dente_com_a_armadura_minima_governando(q):
+    """Dente de 25 cm: a mínima da viga quase basta na ligação, e a majoração tem de passar dela para mudar a armadura."""
+    dentes = dict(dente_inicio_c=0.25, dente_fim_c=0.25, dente_inicio_h=0.25, dente_fim_h=0.25)
+    docs, _avisos = detalhar.gerar(*_engastada(q=q, **dentes), ("vigas",))
+    doc, = _capas(docs)
+    assert all(a["adotada"] >= a["necessaria"] for a in doc.aplicacao["apoios"])
+
+
+def test_vao_curto_entre_longos():
+    """No vão de 2 m o momento é negativo de ponta a ponta."""
+    docs, avisos = detalhar.gerar(*_engastada(q=35.0, xs=(0.0, 9.0, 11.0, 18.0)), ("vigas",))
+    assert _capas(docs) and not any("ligação com a capa" in a for a in avisos)
+
+
+def test_ponta_articulada_nao_pede_para_articular():
+    p, e = _engastada(q=40.0, xs=(0.0, 6.0))
+    e.pavimentos[1].vigas[0].articulacoes = [{"s": 0.0, "lado": "inicio", "flexao": 0.0}]
+    docs, avisos = detalhar.gerar(p, e, ("vigas",))
+    assert _capas(docs) and not any("momento positivo" in a for a in avisos)
 
 
 def test_capa_fina_nao_recebe_as_barras():

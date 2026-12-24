@@ -69,14 +69,16 @@ def armar(projeto, edificio, viga, pecas, vp, phi_t: float) -> CapaArmada:
     par = pr.parametros_armacao(projeto, edificio, viga)
     res, arm, avisos, fator = vp.dimensionamento, vp.armacao, [], 1.0
     for _ in range(TENTATIVAS):
-        apoios, falta = _conferir(edificio, viga, pecas, vp, res, arm, par, phi_t)
-        if falta <= 1.0:
+        apoios, pedido = _conferir(viga, pecas, vp, res, arm, par, phi_t)
+        if pedido <= 0.0:
             break
-        fator *= falta * FOLGA
+        fator = max(fator, pedido) * FOLGA
         res = dm.dimensionar_viga(vp.entrada, _majorado(vp.esforco, fator), vp.dimensionamento.parametros)
         arm = am.armar_viga(res, par)
     else:
         raise pv.PecaNaoAtende("a armadura da capa não basta na ligação com o pilar")
+    if not apoios:
+        raise pv.PecaNaoCoberta("a ligação só tem momento positivo, e a capa não arma esse lado")
     if fator > 1.0 and getattr(viga, "edicoes_armadura", None):
         avisos.append("a armadura de cima editada não basta na ligação com o pilar e foi refeita pelo cálculo")
     pav = next(p for p in edificio.pavimentos if any(v.id == viga.id for v in p.vigas))
@@ -85,6 +87,8 @@ def armar(projeto, edificio, viga, pecas, vp, phi_t: float) -> CapaArmada:
     so_de_cima.numerar()
     por_barra = {arm.marca(b): so_de_cima.marca(b) for b in so_de_cima.barras}
     apoios = [replace(a, posicoes=tuple((x, y, phi, por_barra[n]) for x, y, phi, n in a.posicoes)) for a in apoios]
+    # os da viga saem com o detalhe por viga: os da armadura de cima (ancoragem, cobertura) vêm para cá
+    avisos += dict.fromkeys(a for a in [*arm.avisos, *am.cobertura(arm.barras, res)] if am.SUPERIOR in a)
     avisos += _avisos(edificio, viga, pav, pecas, vp, res, apoios)
     return CapaArmada(viga.id, pav.id, res, so_de_cima, apoios, list(pecas), _altura_da_peca(pecas), float(edificio.fck_do_pavimento(pav)),
                       phi_t, avisos)
@@ -100,23 +104,25 @@ def _majorado(esforco, fator: float):
                                             for d in esforco.diagramas))
 
 
-def _conferir(edificio, viga, pecas, vp, res, arm, par, phi_t: float) -> tuple[list[ApoioDaCapa], float]:
-    """(os apoios com momento negativo, a maior razão entre a armadura necessária e a adotada)."""
+def _conferir(viga, pecas, vp, res, arm, par, phi_t: float) -> tuple[list[ApoioDaCapa], float]:
+    """(os apoios com momento negativo, quanto majorar o momento da viga para o cálculo dela pedir a armadura que falta; 0 = nada falta).
+    A razão é com a armadura calculada, e não com a adotada: com a mínima governando, só passa a mudar acima dela."""
     ent, fck_peca = res.entrada, res.parametros.fck
     h_peca, topo = _altura_da_peca(pecas), ent.h
     corpo = max((t for p in pecas for t in p.trechos), key=lambda t: t.s1 - t.s0)
     faixas = faixas_da_capa(viga, corpo.poligono)
     largura = min(min(f[1] - f[0] for f in faixas), ent.largura_das_barras(ent.b, False))
     c = res.parametros.cobrimento * 100.0
-    vibrador, saida, falta = par.vibrador_na(am.SUPERIOR), [], 0.0
+    vibrador, saida, pedido = par.vibrador_na(am.SUPERIOR), [], 0.0
     # os momentos são sempre os da viga, sem a majoração
-    do_calculo = {f.rotulo: abs(f.resultado.md) / 100.0 for f in vp.dimensionamento.flexao if not f.resultado.positivo}
+    negativos = {f.rotulo: f.resultado for f in vp.dimensionamento.flexao if not f.resultado.positivo}
     for a in ent.apoios:
         na_face = max((-d.valor("m", s, lado) for d in vp.esforco.do_tipo(ELU) for s, lado in ((a.s0, "esq"), (a.s1, "dir"))
                        if ent.s_inicio - 1e-6 <= s <= ent.s_fim + 1e-6), default=0.0)
         if na_face <= 1e-3:
             continue
-        msd = max(na_face, do_calculo.get(f"Apoio {a.nome}", 0.0))
+        calculo = negativos.get(f"Apoio {a.nome}")
+        msd = max(na_face, abs(calculo.md) / 100.0 if calculo else 0.0)
         barras = [b for b in arm.barras if b.face == am.SUPERIOR and b.s0 - 1e-6 <= a.centro <= b.s1 + 1e-6]
         barras.sort(key=lambda b: (b.papel != am.PRINCIPAL, -(b.s1 - b.s0)))
         uma_a_uma = [b for b in barras for _ in range(b.qtd)]
@@ -125,7 +131,8 @@ def _conferir(edificio, viga, pecas, vp, res, arm, par, phi_t: float) -> tuple[l
         try:
             r = dt.arranjar(len(uma_a_uma), max(b.phi for b in uma_a_uma), largura * 100.0, c, phi_t, par.brita, vibrador)
         except dt.ErroDetalhamento as erro:
-            raise pv.PecaNaoAtende(f"as barras da capa no apoio {a.nome} não cabem na largura dela ({erro})") from erro
+            raise pv.PecaNaoAtende(f"as barras da capa no apoio {a.nome} não cabem na largura dela ({erro}): "
+                                   "alargue a alma da peça ou a da capa") from erro
         if max(p.prof + p.phi / 20.0 for p in r.barras) > (topo - h_peca) * 100.0 + 1e-6:
             raise pv.PecaNaoAtende(f"as barras negativas do apoio {a.nome} não cabem na capa, em {r.camadas} "
                                    f"{'camada' if r.camadas == 1 else 'camadas'}: aumente a altura ou a largura dela")
@@ -143,8 +150,9 @@ def _conferir(edificio, viga, pecas, vp, res, arm, par, phi_t: float) -> tuple[l
             raise pv.PecaNaoAtende(f"ligação no apoio {a.nome}: MSd = {msd:.0f} kN·m passa do que a seção resiste sem aço comprimido, com "
                                    f"d = {d * 100:.0f} cm")
         saida.append(ApoioDaCapa(a.nome, msd, alma, d, fck, f.area, adotada, posicoes, largura))
-        falta = max(falta, f.area / adotada)
-    return saida, falta
+        if f.area > adotada:
+            pedido = max(pedido, f.area / (calculo.as_calc if calculo and calculo.as_calc > 0.0 else adotada))
+    return saida, pedido
 
 
 def _na_ligacao(pecas, apoio, ent, h_peca: float) -> tuple[float, float]:
@@ -169,8 +177,9 @@ def _avisos(edificio, viga, pav, pecas, vp, res, apoios) -> list[str]:
         pior = max(excedidas, key=lambda s: s.wk)
         saida.append(f"abertura de fissuras na capa, {pior.rotulo}: {pior.wk:.2f} mm, maior que {pior.resultado.wk_lim:.1f} mm".replace(".", ","))
     maior = max((max(d.m) for d in vp.esforco.do_tipo(ELU)), default=0.0)
-    positivo = [(max(d.valor("m", s, lado) for d in vp.esforco.do_tipo(ELU)), a.nome) for a in ent.apoios
-                for s, lado in ((a.s0, "esq"), (a.s1, "dir")) if ent.s_inicio - 1e-6 <= s <= ent.s_fim + 1e-6]
+    # o da face e o do eixo: na ponta articulada, só o da face passa de zero, e a ligação não leva momento
+    positivo = [(max(min(d.valor("m", s, lado), d.valor("m", a.centro, lado)) for d in vp.esforco.do_tipo(ELU)), a.nome)
+                for a in ent.apoios for s, lado in ((a.s0, "esq"), (a.s1, "dir")) if ent.s_inicio - 1e-6 <= s <= ent.s_fim + 1e-6]
     m, nome = max(positivo, default=(0.0, ""))
     if m > POSITIVO_QUE_AVISA * maior:
         saida.append(f"momento positivo de {m:.0f} kN·m na ligação do apoio {nome}, e nenhuma barra de baixo atravessa a junta: articule a "

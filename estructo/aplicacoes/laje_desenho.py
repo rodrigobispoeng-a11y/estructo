@@ -3838,30 +3838,34 @@ def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, parte
         k = 0 if horizontal else 1
         lo, hi = sorted((a[k], b[k]))
         v = a[1 - k]
-        for du in np.arange(lo - w - 1.0, hi + w + 1.0, 0.1):
-            for dv in np.arange(-1.5, 1.5001, 0.05):
-                if horizontal:
-                    ex, ey = float(du), float(v + dv)
-                else:
-                    ex, ey = float(v + dv), float(du)
-                alvo_p = min((a, b), key=lambda q: math.dist(q, (ex, ey)))
-                if horizontal:
-                    ax = 0.0 if alvo_p[0] < ex else 1.0
-                    caixa = (ex, ey, ex + w, ey + h) if ax == 0.0 else (ex - w, ey, ex, ey + h)
-                    ini = (ex - 0.5 * mm, ey + h / 2) if ax == 0.0 else (ex + 0.5 * mm, ey + h / 2)
-                else:
-                    ax = 0.0 if alvo_p[1] < ey else 1.0
-                    caixa = (ex - h, ey, ex, ey + w) if ax == 0.0 else (ex - h, ey - w, ex, ey)
-                    ini = (ex - h / 2, ey - 0.5 * mm) if ax == 0.0 else (ex - h / 2, ey + 0.5 * mm)
-                cx = inflar(caixa)
-                cortes = _cortes(O, cx)
-                if cortes >= max(atual, 1) or _toques(OB, cx) or _segmento_em_caixas((ini, alvo_p), OB):
-                    continue
-                n = math.dist(ini, alvo_p)
-                if n > LINHA_DE_CHAMADA_MAX_MM * mm:
-                    continue
-                if melhor is None or (cortes, n) < melhor[0]:
-                    melhor = ((cortes, n), [ex, ey], ax)
+        # todos os lugares de uma vez: o ponto `u` ao longo da barra e `t` através dela
+        u, t = (m.ravel() for m in np.meshgrid(np.arange(lo - w - 1.0, hi + w + 1.0, 0.1), v + np.arange(-1.5, 1.5001, 0.05),
+                                               indexing="ij"))
+        ua, ub = a[k], b[k]
+        ta, tb = a[1 - k], b[1 - k]
+        perto_a = np.hypot(ua - u, ta - t) <= np.hypot(ub - u, tb - t)
+        ur, tr = np.where(perto_a, ua, ub), np.where(perto_a, ta, tb)
+        comeca = ur < u                                            # o texto começa no ponto; senão, acaba nele
+        u0, u1 = np.where(comeca, u, u - w), np.where(comeca, u + w, u)
+        t0, t1 = (t, t + h) if horizontal else (t - h, t)
+        ui, ti = np.where(comeca, u - 0.5 * mm, u + 0.5 * mm), (t0 + t1) / 2
+        n = np.hypot(ui - ur, ti - tr)
+        cx = np.array(inflar((u0, t0, u1, t1) if horizontal else (t0, u0, t1, u1))).T
+        ok = np.nonzero((n <= LINHA_DE_CHAMADA_MAX_MM * mm) & ~_toques_matriz(cx, OB).any(axis=1))[0]
+        zona = (cx[ok].min(axis=0)[:2], cx[ok].max(axis=0)[2:]) if len(ok) else None
+        if zona is not None:
+            perto = ((np.minimum(O[:, 0], O[:, 2]) <= zona[1][0]) & (np.maximum(O[:, 0], O[:, 2]) >= zona[0][0])
+                     & (np.minimum(O[:, 1], O[:, 3]) <= zona[1][1]) & (np.maximum(O[:, 1], O[:, 3]) >= zona[0][1]))
+            cortes = _cortes_matriz(O[perto], cx[ok]).sum(axis=0)
+            for m in np.lexsort((n[ok], cortes)):
+                q = ok[m]
+                if cortes[m] >= max(atual, 1):
+                    break
+                ini, alvo_p = ((ui[q], ti[q]), (ur[q], tr[q])) if horizontal else ((ti[q], ui[q]), (tr[q], ur[q]))
+                if not _segmento_em_caixas((ini, alvo_p), OB):
+                    ponto = [float(u[q]), float(t[q])]
+                    melhor = (None, ponto if horizontal else ponto[::-1], 0.0 if comeca[q] else 1.0)
+                    break
         if melhor is None:
             continue
         f.chamada_externa = melhor[1]
@@ -3869,6 +3873,73 @@ def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, parte
         f.alinhamento_chamada_externa = melhor[2]
         b_, l_, cham, larg = partes(f)
         estado[id(f)] = (b_ + l_, cham + larg)
+
+
+def _tirar_chamadas_sobre_textos(objetos, mm) -> None:
+    """VI.11e3t3 (D-2733): a chamada que, depois de todas as passadas, continua em cima de outro texto (faixas curtas junto do
+    furo na viga: tira, nervura e faixa da viga lado a lado) vai para o lugar livre mais perto, com linha de chamada
+    (`_chamadas_com_linha_de_chamada`). Uma de cada vez, a barra mais curta primeiro: a outra do par pode ficar onde está.
+    A chamada centrada não sai do meio do ferro, mesmo sobreposta (Eng. Rodrigo, 22/12/2026)."""
+    import numpy as np
+
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL
+    escala, folga = mm * 1000.0, FOLGA_CHAMADA_ESTREITA_MM * mm
+    fundo = (N_ENCHIMENTO, N_TARJA_IMPOSSIVEL)
+
+    def e_chamada(t) -> bool:
+        return " N" in t.texto or "C/" in t.texto or "C=" in t.texto
+
+    def geometria(g):
+        """(linhas, caixas dos textos, quais são da chamada) do ferro como está agora."""
+        rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+        ts = [t for t in rep.textos if t.texto]
+        return _geometria_desenhada(rep, mm)[0], [_caixa_do_texto(t, mm) for t in ts], [e_chamada(t) for t in ts]
+    segs_fixos, caixas_fixas, geo, moveis = [], [], {}, []
+    for o in objetos:
+        if o.nivel in fundo:
+            continue
+        pr, a, g = o.primitiva, o.anotacao, o.ferro
+        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in pr.pontos]
+            segs_fixos += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
+        if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
+            caixas_fixas.append(_caixa_da_anotacao(a, mm))
+        if g is None or g.so_relacao:
+            continue
+        try:
+            geo[id(g)] = geometria(g)
+        except Exception as erro:                 # noqa: BLE001 — ferro de outro formato
+            _recusada("chamadas sobre textos", erro)
+            continue
+        if (g.chamada is None and g.chamada_externa is None and g.chamada_abaixo_mm is None and len(g.pontos) >= 2
+                and not fd.e_estribo(g) and not getattr(g, "faixa_obliqua", False)
+                and not getattr(g, "chamada_centrada", False)):
+            moveis.append(g)
+    encolhe = np.array([1.0, 1.0, -1.0, -1.0]) * FOLGA_ENCOSTO_REAL_MM * mm
+
+    def sobre_texto(f) -> bool:
+        outras = np.array([q for i, g in geo.items() if i != id(f) for q in g[1]] + caixas_fixas).reshape(-1, 4) + encolhe
+        _s, caixas, chama = geo[id(f)]
+        return any(_toques(outras, np.array(q) + encolhe) for q, c in zip(caixas, chama) if c)
+
+    def partes(f):
+        rep = fd.representacao(f, escala, fd.FORMATO_LAJE)
+        barra, lin = ([s_ for pr in prs if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
+                       for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
+                      for prs in (rep.eixo, rep.faixa))
+        caixas = [(inflar(_caixa_do_texto(t, mm)), e_chamada(t)) for t in rep.textos if t.texto]
+        return barra, lin, [q for q, c in caixas if c], [q for q, c in caixas if not c]
+
+    def inflar(q):
+        return (q[0] - folga, q[1] - folga, q[2] + folga, q[3] + folga)
+    for f in sorted(moveis, key=lambda g: math.dist(*_reta(g))):
+        if not sobre_texto(f):
+            continue
+        outros = [g for i, g in geo.items() if i != id(f)]
+        _chamadas_com_linha_de_chamada([f], {}, segs_fixos + [s_ for g in outros for s_ in g[0]],
+                                       caixas_fixas + [q for g in outros for q in g[1]], partes, inflar, mm)
+        geo[id(f)] = geometria(f)
 
 
 def _laje_3d(lp, edificio=None) -> dict:
@@ -4311,6 +4382,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     if not _TEXTOS_RAPIDOS:
         _resolver_choques_finais(objetos, mm)
         _afastar_textos_das_linhas(objetos, mm)
+        _tirar_chamadas_sobre_textos(objetos, mm)
         _afastar_faixas_das_barras(objetos, mm)
     # D-2611: a faixa curta da nervura afastada do apoio fica no lugar, e só o hexágono dela é posto de novo, com linha de chamada
     afastados = [o for o in objetos if o.ferro is not None and id(o.ferro) in estribos_afastados]

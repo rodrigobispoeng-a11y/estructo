@@ -142,12 +142,12 @@ def _lados_do_furo(painel, d: str, na_viga) -> tuple:
 
 
 def interromper(posicoes: list, painel, furo, cobrimento: float, painel_do_furo=None,
-                dobra_viga_cm: int = DOBRA_VIGA_CM) -> tuple[list, dict, list]:
+                dobra_viga_cm: int = DOBRA_VIGA_CM, ponta_solta: bool = False) -> tuple[list, dict, list]:
     """Item 1: corta no `furo` (x0, y0, x1, y1) as barras das `posicoes` (PosicaoLaje) que o atravessam. Devolve as
     posições novas (as de antes, com as faixas refeitas, e os tocos), as interrompidas por (face, direção) → [(n, φ,
     a, b)] (a e b: o trecho reto das barras cortadas) e os avisos. `painel_do_furo`: o da laje maciça que tem o furo (as
-    posições podem ser de uma vizinha), com as regras da D-2732; sem ele (nervurada e treliçada, que tratam a viga encostada por conta
-    própria), as da D-508."""
+    posições podem ser de uma vizinha) ou da nervurada (D-2733), com as regras da D-2732; sem ele (treliçada, que trata a viga encostada
+    por conta própria), as da D-508. `ponta_solta`: a barra de cima que só perde a ponta conta em parte (`_fracao_da_ponta`)."""
     pf = painel_do_furo or painel
     na_viga = pn.lados_na_viga(pf, furo) if painel_do_furo is not None else ()
     novas, cortadas, avisos = [], {}, []
@@ -184,7 +184,10 @@ def interromper(posicoes: list, painel, furo, cobrimento: float, painel_do_furo=
                     faixas.append(_faixa(d, a, b, grupo, pos.espacamento, f.lado, f.chave, u))
             # a que acaba até a face do furo só perde a ponta (o cobrimento): não há barra interrompida a repor (D-2732)
             if painel_do_furo is None or a < hu1 - 1e-3 and b > hu0 + 1e-3:
-                cortadas.setdefault((pos.face, d), []).append((len(dentro), pos.bitola, a, b))
+                n = len(dentro)
+                if ponta_solta and pos.face == dm.SUPERIOR:
+                    n *= _fracao_da_ponta(pf, d, a, b, hu0, hu1)
+                cortadas.setdefault((pos.face, d), []).append((n, pos.bitola, a, b))
             # os tocos: da ponta original (com a dobra dela) até a face do furo menos c. O negativo de borda dos lados
             # x1 e y1 guarda os trechos a partir da viga, que fica em b (`aplicacoes.laje_desenho`): invertidos
             invertido = pos.papel == dm.NEGATIVA_BORDA and f.lado in ("x1", "y1")
@@ -226,6 +229,18 @@ def interromper(posicoes: list, painel, furo, cobrimento: float, painel_do_furo=
             novas.append(pos)
         novas += tocos
     return _juntar_tocos(novas), cortadas, avisos
+
+
+def _fracao_da_ponta(painel, d: str, a: float, b: float, hu0: float, hu1: float) -> float:
+    """D-2733: a parte do aço de uma barra de cima (de `a` a `b`) a repor quando só a ponta solta dela cai no furo (`hu0` a `hu1`). O
+    momento negativo cai do apoio até a ponta da barra pelo menos tão depressa quanto uma reta: o que a barra ainda resistia na face do
+    furo é a parte perdida / o comprimento a partir da face do apoio. 1,0 na barra que passa do furo ou que não vem de um apoio."""
+    g0, g1 = painel.faces(d)
+    if a < g0 and b < hu1 and hu0 > g0 + 1e-6:
+        return min((b - hu0) / (b - g0), 1.0)
+    if b > g1 and a > hu0 and hu1 < g1 - 1e-6:
+        return min((hu1 - a) / (g1 - a), 1.0)
+    return 1.0
 
 
 def _juntar_tocos(posicoes: list) -> list:

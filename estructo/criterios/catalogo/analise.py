@@ -784,9 +784,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # motor da calculadora de molas; desligado por padrão, como no TQS (a mola só entra quando o engenheiro a dá)
     DefinicaoCriterio("portico_molas_dos_blocos",
                       "Pórtico: base nas molas dos blocos sobre estacas pela sondagem mais próxima (0 não; 1 estacas no "
-                      "meio elástico, Mindlin; 2 estacas com a ponta presa, E·A/L)",
-                      "Pórtico espacial", 0.0, 0.0, 2.0, "adimensional",
-                      "critério de modelo (interação solo-estrutura, hipótese D-2740)", ("escritório", "edifício"),
+                      "meio elástico, Mindlin; 2 estacas com a ponta presa, E·A/L; 3 fundação discretizada: estacas com molas a "
+                      "cada metro)",
+                      "Pórtico espacial", 0.0, 0.0, 3.0, "adimensional",
+                      "critério de modelo (interação solo-estrutura, hipóteses D-2740 e D-2795)", ("escritório", "edifício"),
                       _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)

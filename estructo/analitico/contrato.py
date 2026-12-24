@@ -179,6 +179,8 @@ class Vinculo:
     a_conferir: bool
     origem: tuple[OrigemAnalitica, ...]
     mola_regra: MolaLigacao | None = None        # mola de rigidez a calcular com o material no G04 (G7, G11)
+    # SE.3b: termos cruzados (GL a, GL b, rigidez), a ≠ b, simétricos, na unidade de `molas`; vazio fica fora do hash
+    acopladas: tuple[tuple[str, str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -417,7 +419,7 @@ def _canonico(valor: Any) -> Any:
     if isinstance(valor, float):
         return arred(valor)
     if isinstance(valor, dict):
-        return {k: _canonico(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
+        return {k: _canonico(v) for k, v in valor.items() if k not in _FORA_DO_HASH and (v or k not in _SO_COM_VALOR)}
     if isinstance(valor, (list, tuple)):
         return [_canonico(v) for v in valor]
     return valor
@@ -428,6 +430,7 @@ _CAMPOS: dict = {}
 
 # chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
 _FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
+_SO_COM_VALOR = frozenset({"acopladas"})         # SE.3b: vazio não entra, e o hash dos modelos sem ele não muda
 
 
 def _canonico_direto(valor: Any) -> Any:
@@ -442,9 +445,11 @@ def _canonico_direto(valor: Any) -> Any:
         from dataclasses import fields
         nomes = _CAMPOS[tipo] = tuple(f.name for f in fields(valor))
     if nomes is not None:
-        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k not in _FORA_DO_HASH}
+        return {k: _canonico_direto(getattr(valor, k)) for k in nomes
+                if k not in _FORA_DO_HASH and (k not in _SO_COM_VALOR or getattr(valor, k))}
     if isinstance(valor, dict):
-        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
+        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items()
+                if k not in _FORA_DO_HASH and (v or k not in _SO_COM_VALOR)}
     if isinstance(valor, (list, tuple)):
         return [_canonico_direto(v) for v in valor]
     return valor

@@ -985,17 +985,17 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
         ks = [0.0] * 6
         for gl, valor in v.molas:
             ks[ct.GLS.index(gl)] += float(valor)
+        termos = [(ct.GLS.index(a), ct.GLS.index(b), float(valor)) for a, b, valor in v.acopladas]      # SE.3b
         if v.mola_regra is not None and v.mola_regra.coeficientes:     # D-183: k = E × coeficiente
             e_mola = mods[v.mola_regra.material_id][0]
-            termos = []
             for a, b, coef in v.mola_regra.coeficientes:
                 ia, ib = ct.GLS.index(a), ct.GLS.index(b)
                 if ia == ib:
                     ks[ia] += e_mola * coef
                 else:
                     termos.append((ia, ib, e_mola * coef))
-            if termos:
-                acopladas[k] = tuple(termos)
+        if termos:
+            acopladas[k] = tuple(termos)
         if any(ks):
             molas[k] = tuple(ks)
     ativos = {indice[n.id]: tuple(n.gl_ativos) for n in nos_ordem if not all(n.gl_ativos)}

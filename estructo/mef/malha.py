@@ -88,7 +88,7 @@ class MalhaGerada:
         return k[np.argsort(s[k], kind="stable")]
 
 
-def eixos_da_area(pts: np.ndarray, nome: str = "área") -> np.ndarray:
+def eixos_da_area(pts: np.ndarray, nome: str = "área", dica: str = "; divida-a em triângulos") -> np.ndarray:
     """Eixos locais 1, 2 e 3 (linhas) da área de contorno `pts`, os do SAP2000: o eixo 2 sobe (projeção de Z no plano)
     ou, na área horizontal, é o +Y; o eixo 1 é horizontal; 3 = 1 × 2. O 3 da área inclinada aponta para cima, para a face
     +3 ser sempre a de cima; na vertical, o eixo 1 aponta para +X (ou +Y). Contorno fora de um plano é recusado."""
@@ -100,7 +100,7 @@ def eixos_da_area(pts: np.ndarray, nome: str = "área") -> np.ndarray:
     n /= np.linalg.norm(n)
     diag = np.ptp(pts, axis=0).max()
     if np.abs((pts - pts[0]) @ n).max() > max(1e-4 * diag, TOL):
-        raise ModeloInvalido(f"{nome}: os pontos do contorno não estão num plano; divida-a em triângulos")
+        raise ModeloInvalido(f"{nome}: os pontos do contorno não estão num plano{dica}")
     if abs(n[2]) > 1.0 - 1e-9:
         return np.eye(3)
     e2 = np.array([0.0, 0.0, 1.0]) - n[2] * n
@@ -117,6 +117,9 @@ def _area2(p) -> float:
     p = np.asarray(p, float)
     x, y = p[:, 0], p[:, 1]
     return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+
+TRECHOS_P_DELTA = 8       # por barra, no mínimo: com 1, a carga crítica da biapoiada sai 22 % acima da de Euler
 
 
 def _dentro(q: np.ndarray, pol: np.ndarray) -> np.ndarray:
@@ -731,7 +734,7 @@ def _dividir_barras(m: Modelo, xyz, g: MalhaGerada) -> None:
             raise ModeloInvalido(f"Barra {b.id}: comprimento nulo")
         ks = g.nos_no_segmento(a, c)
         s = (g.nos[ks] - a) @ (c - a) / L
-        alvo = L / m.malha.divisoes_barra
+        alvo = L / max(m.malha.divisoes_barra, TRECHOS_P_DELTA if m.p_delta else 1)
         seq: list[tuple[int, float]] = [(int(ks[0]), float(s[0]))]
         for k, sk in zip(ks[1:], s[1:]):
             s0 = seq[-1][1]

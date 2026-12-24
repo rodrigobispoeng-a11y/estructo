@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from estructo.mef import malha as mm
-from estructo.mef.modelo import BASE, ESPACIAL, LADO, PLACA, TOPO, Area, Modelo, ModeloInvalido, VinculoLinha
+from estructo.mef.modelo import BASE, LADO, PLACA, TOPO, Area, Modelo, ModeloInvalido, VinculoLinha
 
 MAXIMO_SOLIDOS = 15000                                    # 20 s e 2,2 GB na fatoração; acima disso a malha é recusada
 _FACES = np.array([(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])     # normal para fora
@@ -51,7 +51,7 @@ def _referencia(m: Modelo) -> tuple[np.ndarray, list]:
 
 def _planta(m: Modelo, r: np.ndarray, prismas: list, h: float) -> mm.MalhaGerada:
     """A malha em planta, com as linhas de todos os contornos e os pontos do modelo que caem nos sólidos."""
-    from shapely import Polygon, get_rings, set_precision, union_all
+    from shapely import LineString, Polygon, get_rings, set_precision, union_all
     uniao = set_precision(union_all([Polygon(c[0], c[1:]) for c, _a, _b in prismas]), 1e-6)
     p = Modelo(tipo=PLACA)
     p.malha.tamanho, p.malha.divisoes_barra = h, 1
@@ -70,6 +70,13 @@ def _planta(m: Modelo, r: np.ndarray, prismas: list, h: float) -> mm.MalhaGerada
         for c in cs:
             ids = [ponto(q) for q in c]
             p.vinculos_linha += [VinculoLinha(a, b, ()) for a, b in zip(ids, ids[1:] + ids[:1])]
+    if abs(r[2, 2]) < 1e-9:                                                  # extrusão na horizontal: o nível da água é uma reta em planta
+        x0, _y0, x1, _y1 = uniao.bounds
+        for y in {h.nivel for h in m.hidrostaticas if h.solido}:
+            corta = LineString([(x0 - 1, y), (x1 + 1, y)]).intersection(uniao)
+            for t in getattr(corta, "geoms", [corta]):
+                if t.length > 10 * mm.TOL:
+                    p.vinculos_linha.append(VinculoLinha(*(ponto(np.array(t.coords[k])) for k in (0, -1)), ()))
     dentro = uniao.buffer(2 * mm.TOL)
     from shapely import points
     for q in {tuple(np.round(np.asarray(x.xyz) @ r[:2].T, 9)) for x in m.pontos}:
@@ -96,8 +103,6 @@ def _niveis(m: Modelo, r: np.ndarray, prismas: list, h: float) -> np.ndarray:
 def gerar(m: Modelo) -> mm.MalhaGerada:
     """A malha dos sólidos (`hexas`, `solido`) e das barras que se ligam neles."""
     from shapely import Polygon, contains_xy
-    if m.tipo != ESPACIAL:
-        raise ModeloInvalido("sólidos são do modelo 3D; troque o tipo de análise")
     if any(not a.abertura for a in m.areas):
         raise ModeloInvalido("o modelo tem áreas e sólidos juntos, que não se ligam: extrude as áreas ou apague-as")
     h = float(m.malha.tamanho)

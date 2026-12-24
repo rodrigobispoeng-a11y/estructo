@@ -265,7 +265,7 @@ class Combinacao:
 @dataclass
 class Malha:
     tamanho: float = 0.25                      # m, lado máximo do elemento de área
-    divisoes_barra: int = 8                    # trechos mínimos por barra (só para a deformada e os diagramas)
+    divisoes_barra: int = 8                    # trechos mínimos por barra (deformada, diagramas e massa dos modos; com o P-Δ, ao menos 8)
 
 
 @dataclass
@@ -316,11 +316,14 @@ class Modelo:
         """(contorno (n, 3), vazios, vetor da base ao topo) do sólido."""
         from estructo.mef.malha import eixos_da_area
         base, *furos = (np.array([self.ponto(k).xyz for k in c], float) for c in (s.pontos, *s.furos))
-        return base, furos, s.altura * eixos_da_area(base, f"Sólido {s.id}")[2]
+        return base, furos, s.altura * eixos_da_area(base, f"Sólido {s.id}", "")[2]
 
     def pontos_do_topo(self, s: Solido) -> list[int]:
-        """Ids dos pontos do modelo sobre os vértices do topo (os que existem)."""
-        base, furos, d = self.prisma(s)
+        """Ids dos pontos do modelo sobre os vértices do topo (os que existem; nenhum se o contorno não fecha uma base plana)."""
+        try:
+            base, furos, d = self.prisma(s)
+        except ModeloInvalido:
+            return []
         alvo = np.concatenate([base, *furos]) + d
         return [p.id for p in self.pontos if np.abs(alvo - p.xyz).max(axis=1).min() <= 1e-4]
 
@@ -342,6 +345,36 @@ class Modelo:
         x, y, z = (float(v) for v in xyz)
         self.pontos.append(Ponto(_proximo(self.pontos), x, y, z))
         return self.pontos[-1].id
+
+    def mover_ponto(self, k: int, xyz) -> None:
+        """Muda a posição do ponto; o topo dos sólidos que têm nele um vértice da base vai junto. Recusa, sem mudar nada, o ponto do topo e
+        a posição que tira a base do plano."""
+        antes = {p.id: p.xyz for p in self.pontos}
+        topos = {}
+        for s in self.solidos:
+            base, furos, d = self.prisma(s)
+            topos[s.id] = [next((p.id for p in self.pontos if max(abs(np.array(p.xyz) - v)) <= 1e-4), None)
+                           for v in np.concatenate([base, *furos]) + d]
+            if k in topos[s.id]:
+                raise ModeloInvalido(f"o ponto {k} é do topo do sólido {s.id}: mova o ponto da base, que leva o do topo junto")
+
+        def por(i, v) -> None:
+            p = self.ponto(i)
+            p.x, p.y, p.z = (float(c) for c in v)
+        try:
+            por(k, xyz)
+            for _ in self.solidos:                               # um sólido em cima do outro: a mudança sobe por eles
+                for s in self.solidos:
+                    base, furos, d = self.prisma(s)
+                    for i, v in zip(topos[s.id], np.concatenate([base, *furos]) + d):
+                        if i is not None:
+                            por(i, v)
+            for s in self.solidos:
+                self.prisma(s)
+        except ModeloInvalido:
+            for i, v in antes.items():
+                por(i, v)
+            raise
 
     def nova_barra(self, a, b, secao: str | None = None) -> Barra | None:
         i, j = self.ponto_em(a), self.ponto_em(b)
@@ -531,7 +564,8 @@ class Modelo:
             for nome, tipo in _LISTAS.items():
                 d[nome] = [_objeto(tipo, item) for item in d.get(nome, [])]
             d["malha"] = _objeto(Malha, d.get("malha", {}))
-            d["armado"] = _objeto(ConcretoArmado, d.get("armado", {}))
+            # o arquivo de antes do arrancamento abre como foi calculado, sem ele
+            d["armado"] = _objeto(ConcretoArmado, {"arrancamento": False, **d["armado"]} if d.get("armado") else {})
             return _objeto(cls, d)
         except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as erro:
             raise ModeloInvalido("o arquivo não é um modelo de elementos finitos do Estructo") from erro

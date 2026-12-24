@@ -242,6 +242,38 @@ def test_parede_em_balanco_em_segunda_ordem():
     assert r.amplificacao["C"] > 1.4
 
 
+def test_um_trecho_pedido_nao_deixa_passar_da_carga_de_euler():
+    """Com 1 trecho por barra, a biapoiada só cairia a 1,22 vez a carga de Euler: o P-Δ divide a barra por conta própria."""
+    L = 6.0
+    m = _com_p_delta(_modelo(mo.PLANO))
+    b = m.nova_barra((0, 0, 0), (0, 0, L))
+    m.ponto(b.i).vinculo, m.ponto(b.j).vinculo = mo.ARTICULADO, (True,) + (False,) * 5
+    m.cargas_ponto = [mo.CargaPonto("Q", b.j, (0, 0, -1.05 * math.pi ** 2 * EI / L ** 2, 0, 0, 0))]
+    m.cargas_barra = [mo.CargaBarra("Q", b.id, (0.1, 0, 0))]
+    m.malha.divisoes_barra = 1
+    with pytest.raises(mo.ModeloInvalido, match="carga crítica"):
+        an.calcular(m)
+
+
+def test_ampliacao_mostra_o_lateral_mesmo_com_viga_flexivel():
+    """Dois balanços ligados por viga rotulada: o topo amplia por 3·(tg(kL) − kL)/(kL)³ (Timoshenko e Gere, 1.12), com 5 kN de vento e a carga
+    dividida entre os pilares; a flecha da viga, muito maior, não esconde isso."""
+    L, P, q, vao = 5.0, 1500.0, 15.0, 14.0
+    m = _com_p_delta(_modelo(mo.PLANO))
+    for x in (0, vao):
+        m.nova_barra((x, 0, 0), (x, 0, L))
+        m.ponto(m.ponto_em((x, 0, 0))).vinculo = mo.ENGASTE
+        m.cargas_ponto.append(mo.CargaPonto("Q", m.ponto_em((x, 0, L)), (2.5, 0, -P, 0, 0, 0)))
+    v = m.nova_barra((0, 0, L), (vao, 0, L))
+    v.rotula_i = v.rotula_j = True
+    m.cargas_barra = [mo.CargaBarra("Q", v.id, (0, 0, -q))]
+    r = an.calcular(m)
+    kl = L * math.sqrt((P + q * vao / 2) / EI)
+    u = np.abs(r.deslocamentos("C")).max(axis=0)
+    assert u[2] > 3 * u[0]
+    assert r.amplificacao["C"] == pytest.approx(3 * (math.tan(kl) - kl) / kl ** 3, rel=0.01)
+
+
 def test_combinacao_nova_pede_novo_calculo():
     m = _com_p_delta(_modelo(mo.PLANO))
     m.nova_barra((0, 0, 0), (0, 0, 3))

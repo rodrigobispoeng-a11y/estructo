@@ -110,9 +110,8 @@ def test_muro_de_gravidade_com_agua():
     m.hidrostaticas = [mo.Hidrostatica("Q", 2.3, solido=s.id, face=mo.LADO + 3), mo.Hidrostatica("Inclinada", 2.3, solido=s.id, face=mo.LADO + 1)]
     r = an.calcular(m)
     F = 10 * 2.3 ** 2 / 2 * 4
-    # na direção Y dos sólidos, o nível não é um nível da malha: a integração por elemento é aproximada
-    assert r.carga_total[[0, 2, 4], 0] == pytest.approx([F, 0, F * 2.3 / 3], rel=0.01, abs=1e-9)
-    assert r.carga_total[[0, 2], 1] == pytest.approx([-F, -F * 1.3 / 3], rel=0.01)
+    assert r.carga_total[[0, 2, 4], 0] == pytest.approx([F, 0, F * 2.3 / 3], rel=1e-6, abs=1e-9)
+    assert r.carga_total[[0, 2], 1] == pytest.approx([-F, -F * 1.3 / 3], rel=1e-6)
     _equilibrado(r)
 
 
@@ -277,3 +276,72 @@ def test_recusas():
     m.malha.tamanho, m.vinculos_face = 0.5, []
     with pytest.raises(mo.ModeloInvalido, match="apoio"):
         an.calcular(m)
+
+
+def test_dois_materiais_a_face_entre_eles_nao_esta_a_vista():
+    """Bloco e pilar de materiais diferentes: cada face de resultado é a mesma face da malha, inteira ou cortada, e σz no topo é a carga."""
+    m = _modelo(nu_=0.0, h=0.25)
+    m.materiais.append(mo.Material("N", 40000.0, 0.0, 25.0))
+    m.novo_solido(_ret(0, 0, 1, 1), 0.5)
+    p = m.novo_solido(_ret(.25, .25, .75, .75, .5), 0.5, "N")
+    m.vinculos_face = [mo.VinculoFace(1, mo.BASE, (True, True, True))]
+    m.cargas_face = [mo.CargaFace("Q", p.id, mo.TOPO, (0, 0, -1000.0))]
+    r = an.calcular(m)
+    c = r.solidos.corte(r, r.malha.nos[r.malha.hexas].mean(axis=1)[:, 1] < 0.5)
+    for x in (r, c):
+        assert (x.no[x.quads] == x.malha.pele_quads).all()
+    topo = r.quads[(r.malha.nos[r.malha.pele_quads][:, :, 2] > 1 - 1e-9).all(axis=1)]
+    assert r.campo("sz", "Q")[topo].mean() == pytest.approx(-1000, rel=0.03)
+
+
+def test_momento_em_no_so_de_solido_e_recusado():
+    m = _modelo()
+    m.novo_solido(_ret(0, 0, 1, 1), 1.0)
+    m.vinculos_face = [mo.VinculoFace(1, mo.BASE, (True, True, True))]
+    k = m.ponto_em((0, 0, 1))
+    m.cargas_ponto = [mo.CargaPonto("Q", k, (0, 0, -1.0, 50.0, 0, 0))]
+    with pytest.raises(mo.ModeloInvalido, match="momento no ponto"):
+        an.calcular(m)
+    m.cargas_ponto = []
+    m.ponto(k).molas = (0, 0, 0, 0, 100.0, 0)
+    with pytest.raises(mo.ModeloInvalido, match="mola de giro"):
+        an.calcular(m)
+
+
+@pytest.mark.parametrize("tipo", (mo.PLANO, mo.PLACA))
+def test_solido_fora_do_3d_e_recusado(tipo):
+    m = _modelo()
+    m.novo_solido(_ret(0, 0, 1, 1), 1.0)
+    m.tipo = tipo
+    with pytest.raises(mo.ModeloInvalido, match="3D"):
+        an.calcular(m)
+
+
+def test_mover_ponto_da_base_leva_o_topo():
+    m = _modelo()
+    m.novo_solido(_ret(0, 0, 1, 1), 1.0)
+    m.novo_solido(_ret(0, 0, 1, 1, 1.0), 0.5)                      # em cima do primeiro
+    k = m.ponto_em((1, 1, 0))
+    n = len(m.pontos)
+    m.mover_ponto(k, (1.4, 1.2, 0))
+    assert len(m.pontos) == n and {p.xyz[:2] for p in m.pontos if p.x > 1} == {(1.4, 1.2)}
+    assert sorted(p.z for p in m.pontos if p.x > 1) == [0, 1, 1.5]
+    antes = m.para_texto()
+    for i, xyz in ((k, (1.4, 1.2, 0.1)), (m.ponto_em((1.4, 1.2, 1)), (2, 2, 1))):       # fora do plano; ponto do topo
+        with pytest.raises(mo.ModeloInvalido):
+            m.mover_ponto(i, xyz)
+        assert m.para_texto() == antes
+    m.ponto(k).z = 0.1                                               # arquivo com a base torta: ainda se apaga
+    m.apagar(solidos=[1, 2])
+    assert not m.solidos
+
+
+@pytest.mark.parametrize("nivel", (0.3, 1.1))
+def test_lamina_rasa_em_solido_extrudado_na_horizontal(nivel):
+    """Malha de 0,5 m e água rasa: γ·h²/2·b e o momento γ·h³/6·b, exatos porque o nível é linha da malha."""
+    m = _modelo(h=0.5)
+    s = m.novo_solido([(0, 0, 0), (1, 0, 0), (1, 0, 3), (0, 0, 3)], 2.0)
+    m.vinculos_face = [mo.VinculoFace(s.id, mo.LADO, (True, True, True))]
+    m.hidrostaticas = [mo.Hidrostatica("Q", nivel, solido=s.id, face=mo.LADO + 3)]
+    r = an.calcular(m)
+    assert r.carga_total[[0, 4], 0] == pytest.approx([10 * nivel ** 2, 10 * nivel ** 3 / 3], rel=1e-6)

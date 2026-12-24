@@ -372,8 +372,11 @@ def rotulos(m: mo.Modelo, quais) -> Textos:
     if "areas" in quais:
         p += [np.mean([m.ponto(k).xyz for k in a.pontos], axis=0) for a in m.areas if not a.abertura]
         t += [f"A{a.id}" for a in m.areas if not a.abertura]
-        p += [np.mean([m.ponto(k).xyz for k in s.pontos], axis=0) + m.prisma(s)[2] / 2 for s in m.solidos]
-        t += [f"S{s.id}" for s in m.solidos]
+        por: dict = {}
+        for s, _f, c, _v in faces_dos_solidos(m):
+            por.setdefault(s, []).append(c.mean(axis=0))
+        p += [np.mean(c[:2], axis=0) for c in por.values()]             # o meio entre a base e o topo
+        t += [f"S{s}" for s in por]
     return com_textos(p or np.zeros((0, 3)), t)
 
 
@@ -496,15 +499,15 @@ def cargas(m: mo.Modelo, caso: str, s: float, texto) -> tuple[vtkPolyData, Texto
     ar = [(np.array(c.q, float), _amostra(m, m.area(c.area), 5)) for c in m.cargas_area if c.caso == caso]
     ar += [(np.array(c.q, float), _face(m, c.solido, c.face, 5)[0]) for c in m.cargas_face if c.caso == caso]
     agua = [_agua(m, c) for c in m.hidrostaticas if c.caso == caso]
-    ma = maior([q for q, _p in ar] + [q for v, _p in agua for q in v])
-    for v, am in agua:
+    ma = maior([q for q, _p in ar] + [q for v, *_ in agua for q in v])
+    for v, am, fundo in agua:
         for q, x in zip(v / ma * s, am):
             if np.linalg.norm(q) > 0.02 * s:
                 j.seta(x - q, x, ponta=min(0.16 * s, 0.6 * float(np.linalg.norm(q))))
         if len(am) and v.any():
             k = int(np.linalg.norm(v, axis=1).argmax())
             p.append(am[k] - v[k] / ma * 1.05 * s)
-            t.append(texto(float(np.linalg.norm(v[k])), "pressao"))
+            t.append(texto(fundo, "pressao"))
     for q, am in ar:
         c, q = q, q / ma * 0.5 * s
         for x in am:
@@ -515,21 +518,23 @@ def cargas(m: mo.Modelo, caso: str, s: float, texto) -> tuple[vtkPolyData, Texto
     return j.polydata(), com_textos(p or np.zeros((0, 3)), t)
 
 
-def _agua(m: mo.Modelo, c: mo.Hidrostatica) -> tuple[np.ndarray, np.ndarray]:
-    """(pressão com direção, kN/m² (n, 3); pontos (n, 3)) de uma pressão hidrostática, até o ponto mais fundo."""
+def _agua(m: mo.Modelo, c: mo.Hidrostatica) -> tuple[np.ndarray, np.ndarray, float]:
+    """(pressão com direção, kN/m² (n, 3); pontos (n, 3); pressão no ponto mais fundo) de uma pressão hidrostática."""
     if c.a:
         a, b = (np.array(m.ponto(k).xyz, float) for k in (c.a, c.b))
         d = (b - a) / max(np.linalg.norm(b - a), 1e-9)
         pts, normal = a + np.linspace(0, 1, 11)[:, None] * (b - a), np.array([d[2], 0.0, -d[0]])
+        contorno = pts
     elif c.solido:
         pts, fora = _face(m, c.solido, c.face, 7)
         normal = -fora
+        contorno = np.concatenate([x[2] for x in faces_dos_solidos(m) if x[:2] == (c.solido, c.face)] or [np.zeros((0, 3))])
     else:
         from estructo.mef.malha import eixos_da_area
-        x = np.array([m.ponto(k).xyz for k in m.area(c.area).pontos], float)
-        pts, normal = _amostra(m, m.area(c.area), 7), eixos_da_area(x)[2]
+        contorno = np.array([m.ponto(k).xyz for k in m.area(c.area).pontos], float)
+        pts, normal = _amostra(m, m.area(c.area), 7), eixos_da_area(contorno)[2]
     p = np.atleast_1d(c.pressao(pts[:, 2] if len(pts) else np.zeros(0)))
-    return p[:, None] * normal * (-1.0 if c.inverter else 1.0), pts
+    return p[:, None] * normal * (-1.0 if c.inverter else 1.0), pts, float(np.max(c.pressao(contorno[:, 2]), initial=0.0))
 
 
 # ------------------------------------------------------------------------------------------------ resultados

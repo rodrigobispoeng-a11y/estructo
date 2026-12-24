@@ -665,11 +665,15 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
     sig = np.take_along_axis(sig, np.abs(sig).argmax(axis=2)[..., None], axis=2)[..., 0] if sig.size else sig.reshape(len(us), 0)
     cq = g.quads[~pl.placa]
     no, pos = np.unique(cq, return_inverse=True)
-    if m.armado.enrijecimento and not m.armado.arrancamento:
+    if m.armado.enrijecimento:
         poucas = sorted({b.dono for (b, _p, _q), v in zip(pl.segmentos, np.abs(sig[-1])) if (b.rho_ef or 0.0) < pl.rho_critica
                          and v > 0.5 * pl.aco.fyd})
-        if poucas:
-            avisos.append(f"Armadura {', '.join(map(str, poucas[:8]))}{'…' if len(poucas) > 8 else ''} com menos aço que o preciso para "
+        quais = f"Armadura {', '.join(map(str, poucas[:8]))}{'…' if len(poucas) > 8 else ''}"
+        if poucas and m.armado.arrancamento:
+            avisos.append(f"{quais} calculada pelo arrancamento, por ter pouco aço para distribuir as fissuras. Vale para estribo; se for barra "
+                          "principal isolada, a carga última pode sair cerca de 10 % maior que sem essa opção (Armaduras): use a menor.")
+        elif poucas:
+            avisos.append(f"{quais} com menos aço que o preciso para "
                           "distribuir as fissuras: sem o arrancamento da barra (livro do CSFM, 6.4.3), a carga última pode sair de 15 a "
                           "20 % acima da real. Ligue essa opção em Armaduras.")
     P = [float(e[0]) for e in estados]

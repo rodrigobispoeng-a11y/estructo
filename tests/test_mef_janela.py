@@ -477,3 +477,39 @@ def test_material_renomeado_acompanha_no_solido(j):
     with pytest.raises(ValueError):
         d.ler()
     d.deleteLater()
+
+
+def test_coordenada_que_entorta_o_solido_e_recusada_na_tela(j):
+    j.abrir_modelo(ex.bloco_estacas())
+    antes = j.modelo.para_texto()
+    base = j.modelo.solidos[0].pontos[0]
+    j._selecionar({("ponto", base)}, False)
+    w = type("Campo", (), {"value": lambda s: 0.2, "setValue": lambda s, v: None})()
+    j.pg_modelagem._mover(base, "z", w)
+    assert j.modelo.para_texto() == antes and "plano" in j.cursor_lb.text()
+    j.modelo.ponto(base).z = 0.2                               # arquivo com a base torta: desenha, numera e apaga
+    j.numeros["areas"].setChecked(True)
+    j._selecionar({("solido", s.id) for s in j.modelo.solidos}, False)
+    j.apagar()
+    assert not j.modelo.solidos
+
+
+def test_leitura_do_no_certo_com_dois_materiais(j):
+    m = ex.bloco_estacas()
+    m.materiais.append(mo.concreto(50))
+    m.solidos[1].material = m.materiais[-1].nome
+    j.abrir_modelo(m)
+    assert j.calcular()
+    v = j.vista_livre
+    q = j.resultado.malha.pele_quads
+    k = int(np.argmax(v._xyz_r[q].mean(axis=1)[:, 2]))            # uma face do topo do pilar
+    lt = v.ler(*v.na_janela(v._xyz_r[q[k]].mean(axis=0)[None])[0])
+    assert np.allclose(j.resultado.malha.nos[j.resultado.no[lt["no"]]], lt["xyz"])
+
+
+def test_arquivo_de_antes_do_arrancamento_abre_sem_ele():
+    import json
+    d = json.loads(ex.consolo().para_texto())
+    del d["modelo"]["armado"]["arrancamento"]
+    assert not mo.Modelo.de_texto(json.dumps(d)).armado.arrancamento
+    assert mo.Modelo.de_texto(ex.consolo().para_texto()).armado.arrancamento

@@ -420,9 +420,7 @@ class PaginaModelagem(Pagina):
             for k, e in enumerate("xyz"):
                 w = campo_numero(-1e5, 1e5, getattr(p, e), 3, "m")
                 w.setEnabled(not (m.tipo == mo.PLANO and k == 1 or m.tipo == mo.PLACA and k == 2))
-                w.editingFinished.connect(lambda w=w, e=e, i=p.id: self.j.editar(
-                    lambda q: setattr(q.ponto(i), e, w.value())) if abs(w.value() - getattr(self.j.modelo.ponto(i), e)) > 5e-4
-                    else None)
+                w.editingFinished.connect(lambda w=w, e=e, i=p.id: self._mover(i, e, w))
                 self.form.addRow(e.upper(), w)
         if por["barra"]:
             ids = set(por["barra"])
@@ -449,6 +447,16 @@ class PaginaModelagem(Pagina):
             self.form.addRow("Material", self._escolha([x.nome for x in m.materiais], {s.material for s in so}, lambda v: [
                 setattr(s, "material", v) for s in self.j.modelo.solidos if s.id in ids_s]))
             self.form.addRow("Altura", QLabel(" · ".join(dict.fromkeys(f"{numero(abs(s.altura), 3)} m" for s in so))))
+
+    def _mover(self, i: int, eixo: str, w) -> None:
+        p = self.j.modelo.ponto(i)
+        if abs(w.value() - getattr(p, eixo)) <= 5e-4:
+            return
+        try:
+            self.j.editar(lambda m: m.mover_ponto(i, tuple(w.value() if e == eixo else getattr(p, e) for e in "xyz")))
+        except mo.ModeloInvalido as erro:
+            w.setValue(getattr(p, eixo))
+            self.j.avisar(str(erro)[0].upper() + str(erro)[1:])
 
     def _escolha(self, nomes, atuais, aplicar) -> QComboBox:
         cb = QComboBox()
@@ -764,7 +772,8 @@ class PaginaMalha(Pagina):
         self.coluna.addWidget(self.resumo)
         self.coluna.addWidget(nota("A malha respeita os contornos, as aberturas, os pontos, as barras e as linhas de apoio e de "
                                    "carga; áreas vizinhas ficam com os mesmos nós na borda comum. Área retangular ganha uma "
-                                   "grade regular; a de outra forma, quadriláteros livres. O Calcular gera a malha sozinho."))
+                                   "grade regular; a de outra forma, quadriláteros livres. O Calcular gera a malha sozinho. "
+                                   "Com o P-Δ ligado, cada barra tem ao menos 8 trechos."))
         self.fim()
         self.tamanho.editingFinished.connect(self._mudou)
         self.divisoes.editingFinished.connect(self._mudou)

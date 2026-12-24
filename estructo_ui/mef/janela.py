@@ -576,7 +576,7 @@ class CalculadoraMEF(QWidget):
         altura = campo_numero(-1e3, 1e3, 0.5, 3, "m")
         f.addRow("Altura", altura)
         f.addRow(pn.nota("Na normal da área: para cima na área horizontal; negativa vai para o outro lado. O material é o da "
-                         "espessura, e as aberturas viram vazios."))
+                         "espessura, e as aberturas viram vazios. As cargas da área não passam para o sólido."))
         bs = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bs.accepted.connect(d.accept)
         bs.rejected.connect(d.reject)
@@ -588,7 +588,8 @@ class CalculadoraMEF(QWidget):
     def extrudar_selecao(self, altura: float) -> None:
         areas = {i for t, i in self.selecao if t == "area"}
         novos: list = []
-        antes = pickle.dumps(self.modelo)
+        antes, m = pickle.dumps(self.modelo), self.modelo
+        tinha = any(c.area in areas for c in (*m.cargas_area, *m.hidrostaticas)) or any(a.mola for a in m.areas if a.id in areas)
         try:
             self.editar(lambda m: novos.extend(m.extrudar(areas, altura)))
         except mo.ModeloInvalido as erro:
@@ -596,6 +597,8 @@ class CalculadoraMEF(QWidget):
             self.avisar(str(erro))
             return
         self._selecionar({("solido", s.id) for s in novos}, False)
+        if tinha:
+            self.avisar("As cargas, a pressão de água e o apoio elástico das áreas saíram com elas: aplique-os nas faces dos sólidos.")
 
     def replicar(self) -> None:
         if not any(t in ("barra", "area", "solido") for t, _ in self.selecao):

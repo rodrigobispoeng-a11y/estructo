@@ -30,7 +30,7 @@ from estructo.mef import cascas_lote as cl
 from estructo.mef import malha as mm
 from estructo.mef import malha_solidos as ms
 from estructo.mef import solidos_lote as sl
-from estructo.mef.modelo import ATIVOS, CARGAS, ELS, ELU, GL, PLACA, PLANO, Hidrostatica, Modelo, ModeloInvalido
+from estructo.mef.modelo import ATIVOS, CARGAS, ELS, ELU, ESPACIAL, GL, PLACA, PLANO, Hidrostatica, Modelo, ModeloInvalido
 
 ESTACOES = 5                    # seções por trecho de barra nos diagramas
 PASSOS_2A = 25                  # soluções por combinação na segunda ordem
@@ -73,8 +73,8 @@ class Solidos:
     def corte(self, r: "Resultado", fica: np.ndarray) -> "Resultado":
         """O resultado só com os elementos `fica`, com a pele deles à vista."""
         k = np.flatnonzero(fica)
-        p = ms.pele(self.hexas[k])
         g = replace(r.malha, hexas=r.malha.hexas[k], solido=r.malha.solido[k])
+        p = ms.pele(g.hexas)                                # pela malha: a face entre dois materiais não está à vista
         return replace(r, malha=g, quads=ms.faces_dos_elementos(self.hexas[k])[p],
                        solidos=replace(self, hexas=self.hexas[k], centro=self.centro[k]))
 
@@ -289,6 +289,7 @@ def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
         gira = np.zeros(n, bool)
         gira[[k for t in g.trechos for k in (t.i, t.j)]] = True
         ativo[~gira, 3:] = False
+        _momentos_sem_giro(m, g, gira)
     ativo = ativo.ravel()
     F = np.zeros((6 * n, len(casos)))
     lote, eixos, gama, grupo = _lote(m, g)
@@ -314,6 +315,18 @@ def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
     kl = apoiada[il][:, il]
     return Montagem(m, g, casos, lote, eixos, grupo, barras, pontas, K, F, trecho_q, trecho_dq, preso, mola, ativo, il,
                     ((kl + kl.T) / 2).tocsr(), solidos, K_solo)
+
+
+def _momentos_sem_giro(m: Modelo, g: mm.MalhaGerada, gira: np.ndarray) -> None:
+    """O nó só de sólidos não tem rotação: um momento ou uma mola de giro nele sumiriam sem aviso."""
+    solto = {p for p, k in g.no_do_ponto.items() if not gira[k]}
+    for c in m.cargas_ponto:
+        if c.ponto in solto and any(c.f[3:]):
+            raise ModeloInvalido(f"há um momento no ponto {c.ponto}, que só toca sólido e não tem rotação: use um binário de forças, ou ligue ali uma "
+                                 "barra que entre no sólido")
+    for p in m.pontos:
+        if p.id in solto and any(p.molas[3:]):
+            raise ModeloInvalido(f"há uma mola de giro no ponto {p.id}, que só toca sólido e não tem rotação")
 
 
 def _solidos(m: Modelo, g: mm.MalhaGerada) -> sl.LoteSolidos | None:
@@ -393,8 +406,7 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
             proprias.append(c.nome)
             F, u, interna = (np.column_stack(par) for par in ((F, r.F), (u, r.u), (interna, r.interna)))
             trecho_f, q, dq = (np.concatenate(par, axis=2) for par in ((trecho_f, r.trecho_f), (q, r.q), (dq, r.dq)))
-            um = np.abs(u1 @ fat).reshape(n, 6)[:, :3].max()
-            amplificacao[c.nome] = float(np.abs(r.u).reshape(n, 6)[:, :3].max() / um) if um > 0 else 1.0
+            amplificacao[c.nome] = _amplificacao(u1 @ fat, r.u)
 
     R = np.where(s.preso[:, None], interna - F, 0.0) - np.where(s.ativo, s.mola, 0.0)[:, None] * u
     apoiados = np.flatnonzero((s.preso | (s.mola > 0) & s.ativo).reshape(n, 6).any(axis=1))
@@ -422,6 +434,14 @@ class _Ordem2:
     trecho_f: np.ndarray
     q: np.ndarray
     dq: np.ndarray
+
+
+def _amplificacao(u1: np.ndarray, u2: np.ndarray) -> float:
+    """O maior, entre X, Y e Z, dos deslocamentos máximos de segunda ordem sobre os de primeira: a flecha das vigas não esconde o
+    deslocamento lateral. Fica de fora a direção que quase não se move (menos de 1 % da que mais se move)."""
+    a, b = (np.abs(u).reshape(-1, 6)[:, :3].max(axis=0) for u in (u1, u2))
+    conta = (a > 0.01 * b.max()) & (a > 0)
+    return float((b[conta] / a[conta]).max()) if conta.any() else 1.0
 
 
 def _segunda_ordem(s: Montagem, nome: str, fat: np.ndarray, u: np.ndarray) -> _Ordem2:
@@ -503,7 +523,7 @@ def _esforcos(s: Montagem, u: np.ndarray) -> dict:
             n = np.cross(x[:, 1] - x[:, 0], x[:, 3] - x[:, 0])
             n /= np.linalg.norm(n, axis=1)[:, None]
             solo[q] = v.mola * np.einsum("ni,nkic->nkc", n, u.reshape(-1, 6, nc)[q][:, :, :3])
-    d.update(no=unicos % len(g.nos), quads=ms.faces_dos_elementos(hexas)[ms.pele(hexas)],
+    d.update(no=unicos % len(g.nos), quads=ms.faces_dos_elementos(hexas)[ms.pele(g.hexas)],
              solidos=Solidos(hexas, (media @ cantos).reshape(len(unicos), 6, nc), t.mean(axis=1), solo))
     return d
 
@@ -522,6 +542,8 @@ def conferir(m: Modelo) -> None:
     """Os erros que dá para apontar antes de gerar a malha."""
     if not m.barras and not m.solidos and not any(not a.abertura for a in m.areas):
         raise ModeloInvalido("desenhe ao menos uma barra ou uma área")
+    if m.solidos and m.tipo != ESPACIAL:
+        raise ModeloInvalido("sólidos são do modelo 3D; troque o tipo de análise")
     if not m.casos:
         raise ModeloInvalido("crie ao menos um caso de carga")
     for x in m.materiais:

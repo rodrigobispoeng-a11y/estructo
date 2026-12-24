@@ -3148,6 +3148,35 @@ _CANDIDATOS_TITULO_LAJE = tuple(sorted(((fx, fy) for fx in (0.5, 0.35, 0.65, 0.2
                                        key=lambda t: (abs(t[0] - 0.5) + abs(t[1] - 0.5), t)))
 
 
+def _cabe_no_contorno(caixa, pts) -> bool:
+    """A caixa (x0, y0, x1, y1) inteira dentro do contorno `pts`: os quatro cantos dentro e nenhum vértice dele na caixa."""
+    from estructo.geometria import poligonos as pg
+    x0, y0, x1, y1 = caixa
+    return (all(pg.ponto_no_poligono(q, pts) == pg.DENTRO for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+            and not any(x0 < q[0] < x1 and y0 < q[1] < y1 for q in pts))
+
+
+def _largura_do_titulo_da_laje(nome: str, mm: float) -> float:
+    """A largura (m) reservada para o nome e o «h=» da laje."""
+    return max(0.6 * NOME_MM * len(nome), 0.6 * DIM_MM * 4) * mm
+
+
+def _caixa_do_titulo_da_laje(base, larg: float, mm: float) -> tuple:
+    """A caixa do nome e do «h=» da laje, com o nome escrito a partir de `base` e a largura `larg` (m)."""
+    return base[0], base[1] - 1.6 * NOME_MM * mm, base[0] + larg, base[1] + NOME_MM * mm
+
+
+def _base_do_titulo_da_laje(contorno, base, larg: float, mm: float) -> tuple:
+    """Onde escrever o nome da laje: em `base` (o centro da caixa), se o título cabe ali dentro do contorno; senão, na laje em «L»
+    ou «U», em volta do ponto do título da fôrma (pedido do Eng. Rodrigo, 24/12/2026: o título dentro do contorno da laje)."""
+    from estructo import planta as pl
+    pts = [tuple(map(float, q)) for q in contorno]
+    if len(pts) < 3 or _cabe_no_contorno(_caixa_do_titulo_da_laje(base, larg, mm), pts):
+        return base
+    c = pl.ponto_do_titulo_da_laje(pts)
+    return c[0] - larg / 2, c[1] + 0.3 * NOME_MM * mm
+
+
 def _textos_como_segmentos(f, mm) -> list:
     """Os textos da barra (chamada e comprimentos) como segmentos ao longo da linha de base, do meio ± meia largura
     (a chamada do ferro curto passa da barra: D-960)."""
@@ -4301,6 +4330,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     papeis: dict = {}                    # FR.5a (D-1168): objeto → [laje, papel, lado] para a conferência das lajes
     barras_todas: list = []              # barras, faixas e textos de todas as lajes: o nome da laje sai delas (D-960)
     titulos_pendentes: list = []
+    contornos = {laje.id: [tuple(map(float, q)) for q in laje.contorno] for laje in pavimento.lajes if len(laje.contorno) >= 3}
     for lp in processadas:
         p = lp.painel
         xs += [p.x0, p.x1]
@@ -4308,7 +4338,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
         # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
-        larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm
+        larg = _largura_do_titulo_da_laje(lp.nome, mm)
+        contorno = contornos.get(lp.laje_id, ())
+        base = _base_do_titulo_da_laje(contorno, base, larg, mm)
         pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
             [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
 
@@ -4316,9 +4348,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         folga_v = 0.05 + (0.40 if getattr(lp, "reforcos_aberturas", None) or getattr(lp, "nervuras_armadas", None)
                           else 0.0)
 
-        def _livre(b, barras=(), larg=larg, folga_v=folga_v):
-            """0 = livre; senão o número de conflitos (abertura conta como impossível)."""
-            x0, x1, y0, y1 = b[0], b[0] + larg, b[1] - 1.6 * NOME_MM * mm, b[1] + NOME_MM * mm
+        def _livre(b, barras=(), larg=larg, folga_v=folga_v, contorno=contorno):
+            """0 = livre; senão o número de conflitos (abertura e fora do contorno contam como impossível)."""
+            x0, y0, x1, y1 = _caixa_do_titulo_da_laje(b, larg, mm)
+            if contorno and not _cabe_no_contorno((x0, y0, x1, y1), contorno):
+                return 10 ** 6
             if any(x0 < max(q[0] for q in v) + folga_v and x1 > min(q[0] for q in v) - folga_v
                    and y0 < max(q[1] for q in v) + folga_v and y1 > min(q[1] for q in v) - folga_v
                    for v in pav_vazios):
@@ -4501,7 +4535,8 @@ def documento_forma(edificio, pavimento, escala: int = E) -> dd.DocumentoDesenho
             continue
         xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        base = (cx - 0.3 * NOME_MM * mm * len(laje.nome), cy)
+        base = _base_do_titulo_da_laje(laje.contorno, (cx - 0.3 * NOME_MM * mm * len(laje.nome), cy),
+                                       _largura_do_titulo_da_laje(laje.nome, mm), mm)
         objetos.append(_texto(N_NOME, laje.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(laje.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
                               DIM_MM))

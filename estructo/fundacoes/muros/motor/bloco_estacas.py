@@ -99,9 +99,6 @@ _TOL = 1e-9
 # (D-55, D-193) desligam com a fixture `bloco_antes_867` (oráculos intactos)
 MODELO_COROAMENTO = True
 
-FONTE_RIGIDEZ = 'NBR 6118:2026, 22.7.1 (bloco rígido: h ≥ (a − ap)/3)'
-FONTE_TIRANTE = ('NBR 6118:2026, 22.7.2.1 e 22.3.1; Montoya, Meseguer & Morán, Hormigón Armado '
-                 '(encepados rígidos, z = 0,85d); EHE-08, 58.4.1.2.1.1; Blévot & Frémy (1967)')
 FONTE_BIELA = ('NBR 6118:2026, 22.3.2 (fcd1 = 0,85·αv2·fcd nos nós CCC; fcd3 = 0,72·αv2·fcd nos '
                'nós CCT); Blévot & Frémy (1967): σ = R/(A·sen²θ)')
 FONTE_PUNCAO = ('NBR 6118:2026, 22.7.2.2 (bloco flexível: verificar a punção), 19.5.3.1 (τRd2, '
@@ -303,28 +300,6 @@ def faixa_corridas(linha, b, B, a):
     vai de 0 a b e a do tardoz de B − b a B; cada borda recua `a` (`afastamento_corridas`)."""
     ini = 0. if linha == 'frente' else B - b
     return ini + a, ini + b - a
-
-
-def estribos_modelo_I(VSd, bw, d, fck, fyk, gamma_c, gamma_s):
-    """Item 8.59 (D-193): estribos verticais pelo modelo I da NBR 6118:2026, 17.4.2.2 (flexão simples, σcp = 0):
-        VRd2 = 0,27·αv2·fcd·bw·d, αv2 = 1 − fck/250;
-        Vc = Vc0 = 0,6·fctd·bw·d;  Vsw = VSd − Vc;  Asw/s = Vsw/(0,9·d·fywd), fywd = fyk/γs ≤ 435 MPa;
-        mínimo Asw/s ≥ 0,2·fct,m/fywk·bw (17.4.1.1.1).
-    kN, m, MPa. Devolve {VRd2, Vc, Asw_s (m²/m), Asw_s_min, resolve (VSd ≤ VRd2), texto}."""
-    fcd = fck / gamma_c * 1000.
-    av2 = 1. - fck / 250.
-    VRd2 = .27 * av2 * fcd * bw * d
-    Vc = .6 * _D.fctd(min(fck, 60.), gamma_c) * 1000. * bw * d
-    fywd = min(fyk / gamma_s, 435.) * 1000.
-    Asw = max(VSd - Vc, 0.) / (.9 * d * fywd)
-    Asw_min = .2 * _D.fctm(fck) / fyk * bw
-    nec = max(Asw, Asw_min)
-    resolve = VSd <= VRd2 + 1e-9
-    texto = (f"Com estribos (modelo I, NBR 6118:2026, 17.4.2.2): VSd = {_n(_U.vt(VSd, 'forca'), _U.ct(2))} ≤ VRd2 = {_n(_U.vt(VRd2, 'forca'), _U.ct(2))} {_U.ut('forca')}; Vc = {_n(_U.vt(Vc, 'forca'), _U.ct(2))} {_U.ut('forca')}; "
-             f"Asw/s ≥ {_D._cm2(nec)} cm²/m na faixa de {_n(bw)} m (cálculo {_D._cm2(Asw)}, mínimo {_D._cm2(Asw_min)}). "
-             "" if resolve else
-             f"Nem com estribos: VSd = {_n(_U.vt(VSd, 'forca'), _U.ct(2))} > VRd2 = {_n(_U.vt(VRd2, 'forca'), _U.ct(2))} {_U.ut('forca')} (biela, 17.4.2.2): aumentar h ou a largura.")
-    return dict(VRd2=VRd2, Vc=Vc, Asw_s=Asw, Asw_s_min=Asw_min, resolve=resolve, texto=texto)
 
 
 # ---------------------------------------------------------------- estribos do bloco (item 8.60, D-193)

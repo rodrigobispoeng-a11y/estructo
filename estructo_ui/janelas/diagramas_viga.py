@@ -28,6 +28,9 @@ from estructo import unidades as un
 from estructo.vigas import diagramas as dg
 from estructo_ui.tema import CORES, tema_atual
 from estructo_ui.tema.qt import pintar
+from estructo.vigas.diagramas_dxf import unidade
+from estructo.vigas.diagramas_dxf import na_unidade as na_tela
+from estructo.vigas.diagramas_dxf import _fmt
 
 PALETA_CLARO = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
 PALETA_ESCURO = ("#6E9BFF", "#FF7A6B", "#2CC0AE", "#C99BF2", "#F5B041", "#C9D2DC", "#4FD8B0", "#A9B4BF")
@@ -61,22 +64,6 @@ NOME_PROT = {"Cabo": "Elevação do cabo médio", "Mp": "Momento da protensão (
 COMBO_DO_SIGMA = {"σqp": "qp", "σfreq": "freq", "σato": "ato"}
 EXAGERO_PADRAO = 3.0                         # protendida: altura do diagrama escolhido / altura da elevação do cabo
 CORES_COMBO = {"ato": "#8E44AD", "qp": "#1E7F78", "freq": "#D98E04", "rara": "#C0392B"}
-
-
-def _fmt(v: float, casas: int = 2) -> str:
-    v = round(v, casas)
-    return un.formatar_numero(v if v != 0 else 0.0, casas)
-
-
-def unidade(chave: str) -> str:
-    tipo = dg.GRANDEZAS[chave][1]
-    return "cm" if tipo == "comprimento" else un.unidade_de_apresentacao(tipo)
-
-
-def na_tela(chave: str, valor: float) -> float:
-    """Valor interno (kN, kN·m, m) na unidade de apresentação (w em cm, como o TQS)."""
-    tipo = dg.GRANDEZAS[chave][1]
-    return valor * 100.0 if tipo == "comprimento" else un.de_interna(valor, tipo, un.unidade_de_apresentacao(tipo))
 
 
 def _tracejada(tipo: str) -> bool:

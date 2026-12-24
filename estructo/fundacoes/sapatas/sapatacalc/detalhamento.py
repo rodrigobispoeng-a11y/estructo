@@ -25,12 +25,30 @@ def tirante(F, x_reacao, x_no, d):
                 limitado=dx < d/rules.TG_BIELA[1])
 
 
+def pressao_linear(N, largura, e):
+    """(α, β, t0, t1): q(t) = α + β·t (kN/m, t a partir do centro) só de compressão em [t0, t1], com resultante N em e.
+    Até |e| = b/6, o trapézio N/b + 12·N·e·t/b³ na largura toda; daí em diante a ponta levanta e fica o triângulo de
+    comprimento 3·(b/2 − |e|) junto à borda carregada, com q = 2·N/[3·(b/2 − |e|)] nela (o solo não traciona)."""
+    if abs(e) <= largura/6:
+        return N/largura, 12*N*e/largura**3, -largura/2, largura/2
+    c = max(3*(largura/2-abs(e)), 1e-6*largura)      # resultante na borda ou fora dela: carga na borda
+    sinal = 1 if e > 0 else -1
+    borda, pe = sinal*largura/2, sinal*(largura/2-c)
+    beta = sinal*2*N/c**2
+    return -beta*pe, beta, min(pe, borda), max(pe, borda)
+
+
 def resultante_linear(N, largura, e, a0, a1):
-    """Força e centro de pressões de q(t) = N/b + 12·N·e·t/b³ em [a0, a1] (t a partir do centro)."""
-    al, be = N/largura, 12*N*e/largura**3
-    F = al*(a1-a0)+be*(a1**2-a0**2)/2
-    S = al*(a1**2-a0**2)/2+be*(a1**3-a0**3)/3
-    return F, (S/F if abs(F) > EPS else (a0+a1)/2)
+    """Força e centro de pressões de `pressao_linear` em [a0, a1] (t a partir do centro)."""
+    al, be, t0, t1 = pressao_linear(N, largura, e)
+    r0, r1 = max(a0, t0), min(a1, t1)
+    if r1 <= r0:
+        return 0., (a0+a1)/2
+    # integrais em u = t − r0, onde q = q0 + β·u: sem perda de algarismos no triângulo curto
+    q0, u = al+be*r0, r1-r0
+    F = q0*u+be*u**2/2
+    S = q0*u**2/2+be*u**3/3
+    return F, (r0+S/F if abs(F) > EPS else (a0+a1)/2)
 
 
 def tensoes_nos(Nd, area_pilar, area_contato, tg_min, mat):

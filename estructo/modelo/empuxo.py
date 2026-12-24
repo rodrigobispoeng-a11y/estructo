@@ -59,8 +59,6 @@ class Empuxo:
 
 
 CAMPOS_EMPUXO = tuple(f.name for f in fields(Empuxo))
-ROTULOS_EMPUXO = {"metodo": "método do empuxo", "gama": "γ", "gama_sat": "γsat", "phi": "φ'", "coesao": "c'",
-                  "delta": "δ", "sobrecarga": "sobrecarga q", "nivel_agua": "nível d'água"}
 
 
 def _numero(v) -> bool:

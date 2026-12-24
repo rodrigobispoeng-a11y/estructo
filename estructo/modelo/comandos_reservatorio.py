@@ -36,12 +36,6 @@ def renomear_barras(barras: dict, de: list[str], para: list[str]) -> dict:
     return saida
 
 
-def nomes_das_pecas(pavimento, pis) -> list[str]:
-    """Paredes na ordem canônica (de cima, de baixo, verticais, divisórias horizontais), a laje de fundo e a tampa."""
-    lajes = [lj.nome for lj in pavimento.lajes if lj.id in pis.lajes]
-    return [p.nome for p in _na_ordem([p for p in pavimento.paredes if p.id in pis.paredes])] + lajes + ["Tampa"]
-
-
 def _na_ordem(paredes: list) -> list:
     """As paredes na ordem de `modelos_reservatorio.gerar`: a de cima, a de baixo, as verticais da esquerda para a direita
     e as divisórias horizontais de baixo para cima."""

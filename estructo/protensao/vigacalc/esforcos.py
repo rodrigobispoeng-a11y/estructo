@@ -15,15 +15,13 @@ qualquer posição, com x medido a partir da extremidade esquerda da viga.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 G, Q = "g", "q"
 TIPOS = {G: "Permanente (g)", Q: "Variável (q)"}
 VAO, APOIO = "vao", "apoio"
 SECOES = {VAO: "Momento positivo máximo (vão)", APOIO: "Momento negativo (apoio)"}
 SIMPLES, ENGASTE, PILAR, LIVRE = "apoio", "engaste", "pilar", "livre"
-EXTREMIDADES = {SIMPLES: "Apoio simples", ENGASTE: "Engaste perfeito",
-                PILAR: "Pilar (engaste elástico)", LIVRE: "Livre (balanço)"}
 PONTOS = 800                      # divisões de um tramo para os diagramas e a deformada
 _GAUSS = ((-math.sqrt(0.6), 5 / 9), (0.0, 8 / 9), (math.sqrt(0.6), 5 / 9))
 _TOL = 1e-9
@@ -166,11 +164,6 @@ class Diagramas:
     reacoes: list[float]          # tf, por nó (0 na ponta livre)
     desloc: list[float]           # deslocamento vertical dos nós (EI = 1, para cima), tf·m³
     faixas: list[tuple[int, int]]  # índices (início, fim) de cada tramo em x
-
-    @property
-    def m_nos(self) -> list[float]:
-        """Momento em cada nó (tf·m, com sinal)."""
-        return [self.m[a] for a, _ in self.faixas] + [self.m[self.faixas[-1][1]]]
 
     @property
     def ra(self) -> float:
@@ -481,28 +474,12 @@ class Esforcos:
     def elasticos(self) -> tuple[Diagramas, Diagramas]:
         return self.eg or self.dg, self._soma_casos(self.eqs or self.qs, self.carregados)
 
-    def m_elastico(self) -> list[float]:
-        g, q = self.elasticos
-        return _soma(g.m, q.m)
-
     @property
     def x(self) -> list[float]:
         return self.dg.x
 
     def m_total(self) -> list[float]:
         return _soma(self.dg.m, self.dq.m)
-
-    def v_total(self) -> list[float]:
-        return _soma(self.dg.v, self.dq.v)
-
-    def m_comb(self, psi: float) -> list[float]:
-        """Combinação de serviço com os momentos elásticos (sem redistribuição)."""
-        g, q = self.elasticos
-        return [a + psi * b for a, b in zip(g.m, q.m)]
-
-    def desloc_comb(self, psi: float) -> list[float]:
-        g, q = self.elasticos
-        return [a + psi * b for a, b in zip(g.desloc, q.desloc)]
 
     # ---- envoltórias (ELU)
     def _envoltoria(self, attr: str, maximo: bool) -> list[float]:
@@ -526,12 +503,6 @@ class Esforcos:
 
     def v_min(self) -> list[float]:
         return self._envoltoria("v", False)
-
-    def reacoes_max(self) -> list[float]:
-        return self._envoltoria("reacoes", True)
-
-    def reacoes_tot(self) -> list[float]:
-        return (self.dg + self._soma_casos(self.qs, list(range(self.n)))).reacoes
 
     # ---- a seção do Mk
     @property
@@ -769,63 +740,6 @@ def _interp(xs: list[float], ys: list[float], x: float, direita: bool = False) -
     return ys[-1]
 
 
-def _modulo_v(r: Esforcos) -> list[float]:
-    return [max(abs(a), abs(b)) for a, b in zip(r.v_max(), r.v_min())]
-
-
-def cortante_junto_aos_apoios(r: Esforcos, k: int, d: float, larguras: list[float]
-                              ) -> float:
-    """Maior |V| do tramo k para os estribos com as reduções de 17.4.1.2.1 (apoios diretos):
-    a cortante fica constante do apoio até d/2 da face, e a de cada carga pontual a ≤ 2d do
-    eixo de um apoio é multiplicada por a/(2d) no trecho entre o apoio e a carga. d e larguras
-    (uma por nó, largura do apoio) em m. Sem efeito nas bielas (VRd2)."""
-    m = r.modelo
-    nos = m.nos
-
-    def perto(x: float) -> float | None:
-        dists = [abs(x - nos[j]) for j in range(m.n + 1) if m.apoiado(j)]
-        a = min(dists) if dists else None
-        return a if a is not None and a <= 2 * d + _TOL else None
-
-    pont = [Pontual(c.x, c.p * (a / (2 * d) if (a := perto(c.x)) is not None else 1.0),
-                    c.tipo) for c in m.pontuais]
-    reduzidas = [c.x for c in m.pontuais if perto(c.x) is not None]
-    m2 = replace(m, pontuais=pont)
-    eg, eqs = _casos(m2)
-    red = Esforcos(m2, redistribuir(eg, m2, r.delta), [redistribuir(q, m2, r.delta)
-                                                       for q in eqs], k, r.alternar)
-    x0, x1 = nos[k], nos[k + 1]
-    lim = [0.0, 0.0]                     # distância do eixo a partir da qual se toma V
-    for lado, j in ((0, k), (1, k + 1)):
-        if m.apoiado(j):
-            lim[lado] = larguras[j] / 2 + d / 2
-    if lim[0] + lim[1] >= x1 - x0:       # trecho curto: as duas reduções se sobrepõem
-        meio = (x0 + x1) / 2
-        lim = [meio - x0, x1 - meio]
-
-    def faixa(e: Esforcos) -> tuple[list[float], list[float]]:
-        a, b = e.dg.faixas[k]
-        return e.x[a:b + 1], _modulo_v(e)[a:b + 1]
-
-    xo, vo = faixa(r)
-    xr, vr = faixa(red)
-    # trechos entre cada apoio e a carga reduzida mais afastada dele (até 2d)
-    alc_e = max([x for x in reduzidas if x0 < x < x0 + 2 * d + _TOL] + [x0])
-    alc_d = min([x for x in reduzidas if x1 - 2 * d - _TOL < x < x1] + [x1])
-    pontos = sorted({x for x in xo + xr + [alc_e, alc_d]
-                     if x0 + lim[0] - _TOL <= x <= x1 - lim[1] + _TOL}
-                    | {x0 + lim[0], x1 - lim[1]})
-
-    def valor(x: float) -> float:
-        if x <= alc_e + _TOL and m.apoiado(k):
-            return _interp(xr, vr, x)
-        if x >= alc_d - _TOL and m.apoiado(k + 1):
-            return _interp(xr, vr, x, direita=True)
-        return max(_interp(xo, vo, x), _interp(xo, vo, x, direita=True))
-
-    return max(valor(x) for x in pontos)
-
-
 # ---------------------------------------------------------------- viga de um tramo
 
 
@@ -874,91 +788,5 @@ def deformada(x: list[float], m: list[float], y0: float = 0.0, y1: float = 0.0
     return [-(yi + y0 + c1 * (xi - x[0])) for yi, xi in zip(y, x)]
 
 
-def beta_equivalente(r: Esforcos, psi2: float) -> tuple[float, float]:
-    """(β, Ma) da combinação quase permanente: a maior flecha elástica do tramo (em módulo; no
-    balanço a ponta pode subir) vale β·Ma·ℓ²/EI, com Ma = Mqp na seção do Mk (tf·m). Com carga
-    uniforme, β é o da tabela."""
-    mqp = r.m_comb(psi2)
-    ma = abs(mqp[r.i_sec])
-    if ma == 0:
-        raise ErroCargas("Sem momento quase permanente na seção para calcular a flecha.")
-    a, b = r.faixa
-    nos = r.desloc_comb(psi2)
-    y = deformada(r.x[a:b + 1], mqp[a:b + 1], nos[r.k], nos[r.k + 1])
-    return max(abs(v) for v in y) / (ma * r.vao ** 2), ma
-
-
 GRAVIDADE = 9.81                  # m/s²
-
-
-def _forma_modal(m: Modelo, psi1: float, alternada: bool
-                 ) -> tuple[list[tuple[list[float], list[float], list[float]]],
-                            list[tuple[float, float]]]:
-    """Deformada estática da combinação frequente g + ψ1·q (EI = 1), com o sentido das cargas
-    alternado de um tramo para o outro quando pedido: por tramo (x, y para baixo, w) e as
-    cargas pontuais (x, P), com o sinal de cada uma."""
-    nos = m.nos
-    sinal = [-1.0 if alternada and i % 2 else 1.0 for i in range(m.n)]
-
-    def fator(tipo: str) -> float:
-        return 1.0 if tipo == G else psi1
-
-    tramos = [Tramo(t.vao, sinal[i] * (t.g + psi1 * t.q)) for i, t in enumerate(m.tramos)]
-    pont = [Pontual(c.x, sinal[m.tramo_de(c.x)] * c.p * fator(c.tipo)) for c in m.pontuais]
-    distr = []
-    for d in m.distribuidas:
-        for i in range(m.n):
-            x1, x2 = max(d.x1, nos[i]), min(d.x2, nos[i + 1])
-            if x2 - x1 > _TOL:
-                f = sinal[i] * fator(d.tipo)
-
-                def w(x: float, d=d) -> float:
-                    return d.w1 + (d.w2 - d.w1) * (x - d.x1) / (d.x2 - d.x1)
-
-                distr.append(Distribuida(x1, x2, f * w(x1), f * w(x2)))
-    m2 = replace(m, tramos=tramos, pontuais=pont, distribuidas=distr)
-    g, _ = _casos(m2)
-    trechos = []
-    for i in range(m.n):
-        a, b = g.faixas[i]
-        xs = g.x[a:b + 1]
-        ys = deformada(xs, g.m[a:b + 1], g.desloc[i], g.desloc[i + 1])
-        ws = [tramos[i].g + sum(d.w1 + (d.w2 - d.w1) * (x - d.x1) / (d.x2 - d.x1)
-                                for d in distr if d.x1 - _TOL <= x <= d.x2 + _TOL)
-              for x in xs]
-        trechos.append((xs, ys, ws))
-    return trechos, [(c.x, c.p) for c in pont]
-
-
-def frequencia_natural(m: Modelo, k: int, psi1: float, flecha: float) -> tuple[float, bool]:
-    """Primeira frequência natural (Hz) pelo quociente de Rayleigh, com as massas da combinação
-    frequente (23.3 e 11.8.3.1): ω² = g·Σ(w·y)/Σ(w·y²), na deformada estática das cargas no
-    mesmo sentido e na deformada com o sentido alternado de um tramo para o outro (o modo da
-    viga contínua); vale a menor. A rigidez sai da flecha imediata da combinação frequente no
-    tramo k (m), igual em todos os tramos. Devolve (f, se a forma alternada governa)."""
-    if flecha <= 0:
-        raise ErroCargas("Sem flecha para estimar a frequência natural.")
-    resultados = []
-    ei = None
-    for alternada in ((False, True) if m.n > 1 else (False,)):
-        trechos, pont = _forma_modal(m, psi1, alternada)
-        if ei is None:
-            ei = max(abs(y) for y in trechos[k][1]) / flecha
-        num = den = 0.0
-        for xs, ys, ws in trechos:
-            for i in range(1, len(xs)):
-                h = xs[i] - xs[i - 1]
-                num += h * (ws[i] * ys[i] + ws[i - 1] * ys[i - 1]) / 2.0
-                den += h * (abs(ws[i]) * ys[i] ** 2 + abs(ws[i - 1]) * ys[i - 1] ** 2) / 2.0
-        for x, p in pont:
-            xs, ys, _ = trechos[m.tramo_de(x)]
-            y = _interp(xs, ys, x)
-            num += p * y
-            den += abs(p) * y * y
-        if den <= 0:
-            raise ErroCargas("Sem massa na combinação frequente para a frequência natural.")
-        # y real = y/EI: ω² = g·(num/EI)/(den/EI²) = g·EI·num/den
-        resultados.append((math.sqrt(GRAVIDADE * ei * abs(num) / den) / (2.0 * math.pi),
-                           alternada))
-    return min(resultados)
 

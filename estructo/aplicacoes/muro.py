@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 from estructo.concreto import ancoragem as anc
 from estructo.desenho.ferros import massa_linear
 from estructo.modelo import muros as mu
+from estructo.fundacoes.muros.motor.ancoragem import boa_aderencia
+from estructo.fundacoes.muros.motor.ancoragem import perna_gancho_estribo
 
 BARRA_COMERCIAL = 12.0              # m (como o MuroCalc e o SapataCalc)
 PONTA_GANCHO = {"45": 4.0, "90": 8.0}   # NBR 6118:2023, 9.4.2.3: ponta reta das barras, em Ø
@@ -168,18 +170,6 @@ def arred(x: float) -> float:
     return math.ceil(x * 100.0 - 1e-6) / 100.0
 
 
-def boa_aderencia(inclinacao_graus: float, z: float | None = None, h: float | None = None) -> bool:
-    """NBR 6118:2023, 9.3.1: boa com inclinação > 45°; horizontal em h < 60 cm até 30 cm da face inferior; h ≥ 60 cm a
-    30 cm ou mais abaixo da face superior. Posição desconhecida: má (a favor da segurança)."""
-    if inclinacao_graus > 45.0 + _TOL:
-        return True
-    if z is None or h is None:
-        return False
-    if h < 0.60 - _TOL:
-        return z <= 0.30 + _TOL
-    return h - z >= 0.30 - _TOL
-
-
 def lb_minimo(lb: float, phi_mm: float) -> float:
     """NBR 6118:2023, 9.4.2.5 (m): ℓb,mín = máx(0,3·ℓb; 10Ø; 100 mm)."""
     return max(0.3 * lb, 10.0 * phi_mm / 1000.0, 0.10)
@@ -216,12 +206,6 @@ def pino_estribo(phi_mm: float, aco: str) -> float | None:
     else:
         f = {"CA-25": 5.0, "CA-50": 8.0}.get(aco)
     return None if f is None else f * phi_mm / 1000.0
-
-
-def perna_gancho_estribo(phi_mm: float, tipo: str = "90") -> float:
-    """NBR 6118:2023, 9.4.6.1 (m): ponta reta do gancho do estribo, máx(10Ø; 7 cm) a 90°, máx(5Ø; 5 cm) a 45°."""
-    phi = phi_mm / 1000.0
-    return max(10.0 * phi, 0.07) if tipo == "90" else max(5.0 * phi, 0.05)
 
 
 def traspasse_tracao(lb: float, lb_nec: float, phi_mm: float) -> float:

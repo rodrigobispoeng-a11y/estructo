@@ -40,13 +40,10 @@ Por trecho e consolidado (a soma dos trechos), para o comprimento L de cada trec
 Fora do escopo (D-48): escavação, reaterro, lastro de concreto magro, escoramento, juntas,
 cura e transporte — não são quantificados.
 
-Exportação: `tabelas` (listas de linhas com números), `para_csv` (';' e vírgula decimal, UTF-8 com
-BOM, para o Excel pt-BR) e `para_xlsx` (pandas + openpyxl, planilhas Resumo, Por trecho, Aço por
-bitola, Drenagem, Pendências e Hipóteses).
+`tabelas`: listas de linhas com números (Resumo, Por trecho, Aço por bitola, Drenagem, Pendências e Hipóteses).
 """
 from __future__ import annotations
 
-import io
 import math
 import re
 
@@ -580,44 +577,3 @@ def _tabelas_cortina(q, cort):
     chaves = list(dict.fromkeys(k for l in lin for k in l))     # mesmas colunas em todas as linhas
     lin = [{k: l.get(k) for k in chaves} for l in lin]
     return {'Cortina por trecho': lin, 'Cortina posições': pos}
-
-
-def dataframe(q, nome):
-    import pandas as pd
-    return pd.DataFrame(tabelas(q)[nome])
-
-
-def para_csv(q, nome='Por trecho'):
-    """CSV de uma tabela (`tabelas(q)`): separador ';', vírgula decimal, UTF-8 com BOM (abre
-    direto no Excel pt-BR). Devolve bytes."""
-    df = dataframe(q, nome)
-    texto = df.to_csv(sep=';', decimal=',', index=False, lineterminator=chr(13) + chr(10))
-    return texto.encode('utf-8-sig')
-
-
-def xlsx_disponivel():
-    try:
-        import openpyxl  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
-def para_xlsx(q):
-    """Pasta de trabalho XLSX (bytes) com as planilhas de `tabelas(q)`; requer `openpyxl`
-    (`xlsx_disponivel`). Larguras de coluna ajustadas, cabeçalho em negrito, números como
-    números."""
-    import pandas as pd
-    from openpyxl.styles import Font
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine='openpyxl') as w:
-        for nome, linhas in tabelas(q).items():
-            df = pd.DataFrame(linhas)
-            df.to_excel(w, sheet_name=nome, index=False)
-            ws = w.sheets[nome]
-            for c in ws[1]:
-                c.font = Font(bold=True)
-            for col in ws.columns:
-                larg = max(len(str(c.value)) if c.value is not None else 0 for c in col)
-                ws.column_dimensions[col[0].column_letter].width = min(max(10, larg + 2), 110)
-    return buf.getvalue()

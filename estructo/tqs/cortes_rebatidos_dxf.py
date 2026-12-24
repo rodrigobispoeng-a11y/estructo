@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+from estructo.geometria.basicas import caixa as _caixa
+
 
 CAMADA = "SECVIGA"
 CM = 0.01
@@ -44,11 +46,6 @@ def _polilinhas(caminho) -> list[list[tuple[float, float]]]:
         if len(unicos) >= 3 and len(pts) >= MINIMO_VERTICES:
             saida.append(pts)
     return saida
-
-
-def _caixa(pts):
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def _tocam(a, b, folga=FOLGA_GRUPO) -> bool:

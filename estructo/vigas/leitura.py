@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 import weakref
 
+from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import snapshot as ss
@@ -130,7 +131,48 @@ def estacoes_da_viga(snap: ct.AnalysisSnapshot, eixos_das_barras: dict, barras: 
         pontos += da_barra[::-1] if sinal < 0 else da_barra
     if any(q[0] < p[0] - TOL_S for p, q in zip(pontos, pontos[1:])):
         raise ErroLeitura(f"Barras da viga {viga_id} sobrepostas ao longo do eixo.")
+    if eixo is not None:
+        pontos = _ate_o_eixo_do_apoio(pontos, bracos_da_peca(snap, barras, viga_id, eixo))
     return pontos, geometria
+
+
+def bracos_da_peca(snap: ct.AnalysisSnapshot, barras, viga_id: str, eixo) -> list[tuple]:
+    """PRE.6b: [(s do eixo do apoio, s do ponto em que a peça assenta, lado, barra rígida)] da viga pré-moldada, em ordem de s.
+    «inicio»: a peça sai do apoio; «fim»: chega a ele. No pórtico a ligação é o offset da ponta, e a barra rígida é None."""
+    saida = []
+    for p in adp.pontas_assentadas(snap, viga_id, barras):
+        no_comeco = (p.ponta == "i") == (_origem(p.barra, viga_id).sentido >= 0)
+        saida.append((posicao_no_eixo(eixo, p.apoio)[0], posicao_no_eixo(eixo, p.fora)[0], "inicio" if no_comeco else "fim", p.rigida))
+    return sorted(saida, key=lambda x: (x[0], x[2] == "inicio"))
+
+
+def _ate_o_eixo_do_apoio(pontos: list, bracos) -> list:
+    """PRE.6b (D-2838): a peça pré-moldada para no ponto em que assenta. Entre ele e o eixo do apoio o diagrama fica com o valor
+    do ponto de apoio, do lado do vão: interpolar de uma peça à outra, ou ler a ponta que passa do apoio, daria um cortante
+    menor do que o da peça junto ao apoio."""
+    for s_apoio, s, lado, _b in bracos:
+        if lado == "inicio" and s > s_apoio + TOL_S:
+            k = max((i for i, p in enumerate(pontos) if p[0] <= s + TOL_S and p[0] > s_apoio + TOL_S), default=None)
+            de = next((i for i, p in enumerate(pontos) if p[0] > s_apoio + TOL_S), None)
+            if k is None or de is None:
+                continue
+            while k > de and _mesmo_ponto(pontos, k):           # a primeira estação da barra que sai do ponto de apoio
+                k -= 1
+            pontos = [*pontos[:de], (round(s_apoio, 9), *pontos[k][1:]), *pontos[k:]]
+        elif lado == "fim" and s < s_apoio - TOL_S:
+            k = min((i for i, p in enumerate(pontos) if p[0] >= s - TOL_S and p[0] < s_apoio - TOL_S), default=None)
+            ate = max((i for i, p in enumerate(pontos) if p[0] < s_apoio - TOL_S), default=None)
+            if k is None or ate is None:
+                continue
+            while k < ate and _mesmo_ponto(pontos, k + 1):
+                k += 1
+            pontos = [*pontos[:k + 1], (round(s_apoio, 9), *pontos[k][1:]), *pontos[ate + 1:]]
+    return pontos
+
+
+def _mesmo_ponto(pontos, k: int) -> bool:
+    """As estações k − 1 e k são da mesma barra e do mesmo ponto (os dois lados de uma carga concentrada)."""
+    return k > 0 and abs(pontos[k][0] - pontos[k - 1][0]) <= TOL_S and pontos[k][1] is pontos[k - 1][1]
 
 
 def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot],

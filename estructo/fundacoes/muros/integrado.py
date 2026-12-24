@@ -253,7 +253,7 @@ def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
     """P.6c9b (D-34 do MuroCalc): combinações de ELU com o γ de cada caso permanente escolhido à parte, favorável
     (γg,fav) ou desfavorável (γg), e as variáveis fora, ou uma principal com γq e as demais com γq·ψ0 ou fora (NBR
     8681:2003, 5.1.3 e 5.1.3.1; NBR 6118:2023, 11.7.1, tabela 11.1 e 11.8.2). Os casos de desaprumo ficam só nas
-    combinações do gerador (o muro não depende deles). O gerador (`combinacoes.combinacoes`) dá o mesmo
+    combinações do gerador (o muro não depende deles). O caso do usuário entra com o tipo e o ψ0 dele (D-469). O gerador (`combinacoes.combinacoes`) dá o mesmo
     γ a todas as permanentes juntas; na base do muro o peso do aterro sobre o talão e o empuxo agem em sentidos
     contrários, e o motor isolado envolve cada grupo à parte (D-34: "permanentes agrupadas" no γ, mas favorável ou
     desfavorável por grupo). Estas somam-se às do gerador na envoltória; os casos sem tipo ficam de fora (o gerador
@@ -261,15 +261,17 @@ def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
     parte, com o γ desfavorável ou o favorável, e um caso de temperatura por vez, principal (γ) ou não (γ·ψ0), ou nenhum."""
     from estructo.analitico.temperatura import TIPO_RETRACAO, TIPO_TEMPERATURA
     indiretas = [c for c in casos if getattr(c, "tipo", "") in (TIPO_RETRACAO, TIPO_TEMPERATURA)]
+    proprios = {c.id: c for c in casos if not isinstance(c, str) and getattr(c, "tipo", "")}
     casos = [c if isinstance(c, str) else c.id for c in casos]
-    tipos = cm.TIPO_DO_CASO
+    tipos = {**cm.TIPO_DO_CASO, **{k: c.tipo for k, c in proprios.items()}}
     perm = [c for c in casos if tipos.get(c) == cb.PERMANENTE]
     var = [c for c in casos if tipos.get(c) == cb.VARIAVEL]
+    psi0 = {c: (getattr(proprios.get(c), "psi", None) or psi_variavel)[0] for c in var}
     opcoes_var = [()]
     for q1 in var:
         outras = [c for c in var if c != q1]
         for ligadas in itertools.product((False, True), repeat=len(outras)):
-            opcoes_var.append(((q1, coef.gama_q),) + tuple((c, coef.gama_q * psi_variavel[0])
+            opcoes_var.append(((q1, coef.gama_q),) + tuple((c, coef.gama_q * psi0[c])
                                                           for c, sim in zip(outras, ligadas) if sim))
     saida = []
     for gs in itertools.product((coef.gama_g, coef.gama_g_favoravel), repeat=len(perm)):
@@ -283,14 +285,14 @@ def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
         if c.tipo == TIPO_RETRACAO:
             retracao = [((c.id, g),) if g else () for g in (coef.gama_retracao_favoravel, coef.gama_retracao)]
         else:
-            psi0 = (c.psi or cm.PSI_TEMPERATURA)[0]
-            termicas += [((c.id, coef.gama_temperatura),), ((c.id, coef.gama_temperatura * psi0),)]
+            psi0_t = (c.psi or cm.PSI_TEMPERATURA)[0]
+            termicas += [((c.id, coef.gama_temperatura),), ((c.id, coef.gama_temperatura * psi0_t),)]
     if not indiretas:
         return saida
     pares = [(b, r + t) for b in saida for r in retracao for t in termicas
              # as duas variáveis principais ao mesmo tempo não: com γ cheio na temperatura, a outra fica com ψ0 ou fora
              if not (t and _temperatura_principal(t, coef) and _variavel_principal(b, var, coef))]
-    pares += [(_sem_principal(b, var, psi_variavel), r + t) for b in saida for r in retracao for t in termicas
+    pares += [(_sem_principal(b, psi0, coef), r + t) for b in saida for r in retracao for t in termicas
               if t and _temperatura_principal(t, coef) and _variavel_principal(b, var, coef)]
     vistas, todas = set(), []
     for b, extra in pares:
@@ -310,11 +312,10 @@ def _variavel_principal(b, variaveis, coef) -> bool:
     return any(c in variaveis and abs(f - coef.gama_q) < 1e-9 for c, f in b.parcelas)
 
 
-def _sem_principal(b, variaveis, psi_variavel):
+def _sem_principal(b, psi0: dict[str, float], coef):
     """A mesma combinação com a variável principal rebaixada a γq·ψ0 (a principal é a temperatura)."""
-    maior = max(f for c, f in b.parcelas if c in variaveis)
-    return replace(b, parcelas=tuple((c, f * psi_variavel[0] if c in variaveis and f == maior else f)
-                                     for c, f in b.parcelas))
+    principal = next(c for c, f in b.parcelas if c in psi0 and abs(f - coef.gama_q) < 1e-9)
+    return replace(b, parcelas=tuple((c, f * psi0[c] if c == principal else f) for c, f in b.parcelas))
 
 
 @dataclass(frozen=True)
@@ -441,7 +442,7 @@ def estabilidade_integrada(projeto, edificio, muro, modelos: list[ModeloDoMuro])
         raise
     except ValueError as erro:
         return es.ResultadoEstabilidade(erro=str(erro))
-    hip = tuple(h for h in es.hipoteses(muro) if not h.startswith("muro isolado")) + (ESTABILIDADE_INTEGRADO,)
+    hip = es.hipoteses_do_integrado(muro) + (ESTABILIDADE_INTEGRADO,)
     return es.ResultadoEstabilidade(tuple(etapas), hipoteses=hip)
 
 

@@ -392,3 +392,22 @@ def test_estilo_cor_e_opacidade_por_tipo(renderer):
     assert (rgba[:, 3] == 153).all()
     with pytest.raises(ValueError):
         cena.definir_transparencia([laje], opacidade=0.0)
+
+
+@pytest.mark.parametrize("tamanho", [(1000, 700), (420, 900), (900, 260)])
+@pytest.mark.parametrize("direcao", [(0, -1, 0), (1, -1, 0.6), (0.2, -0.3, 1)])
+@pytest.mark.parametrize("ortogonal", [False, True])
+def test_enquadrar_mostra_a_caixa_inteira_na_vista(renderer, tamanho, direcao, ortogonal):
+    """Os 8 cantos da caixa, projetados pela própria câmera do VTK no campo padrão de 30°, ficam dentro da vista."""
+    r = renderer
+    r.janela.SetSize(*tamanho)
+    assert r.proporcao() == pytest.approx(tamanho[0] / tamanho[1])
+    cena = Cena3D(r)
+    for caixa in ((0, 0, 0, 1, 1, 20), (0, 0, 0, 20, 1, 1), (0, 0, 0, 5, 4, 3)):
+        cena.camera = Camera((0, 0, 0), direcao, ortogonal=ortogonal, campo_visao=math.radians(30))
+        cena.enquadrar(caixa=caixa)
+        m = r.ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(tamanho[0] / tamanho[1], -1, 1)
+        m = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
+        cantos = [(x, y, z, 1) for x in caixa[::3] for y in caixa[1::3] for z in caixa[2::3]]
+        q = np.array(cantos, float) @ m.T
+        assert np.abs(q[:, :2] / q[:, 3:]).max() <= 1.0

@@ -43,11 +43,6 @@ def secao_do_trecho(viga, indice: int) -> dict[str, float]:
             "dfs": float(t.get("dfs", viga.dfs)), "exc": float(t.get("exc", viga.excentricidade))}
 
 
-def comprimento_do_trecho(viga, indice: int) -> float:
-    a, b = viga.pontos[indice], viga.pontos[indice + 1]
-    return math.dist(tuple(a), tuple(b))
-
-
 def secoes_com_trecho(viga, indice: int, **campos) -> list[dict]:
     """A lista `secoes_trecho` nova com os `campos` (b, h, dfs, exc; m) no trecho `indice`. Valor igual ao da viga não
     fica guardado (o trecho volta a seguir a viga); o trecho que fica igual à viga sai da lista."""

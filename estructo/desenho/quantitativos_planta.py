@@ -38,7 +38,7 @@ from estructo.geometria import poligonos as pg
 
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Muros e cortinas")
 GRUPO_DO_TIPO = {"Pilar": "Pilares", "Consolo": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Escada": "Escadas", "Sapata": "Fundações",
-                 "Bloco": "Fundações", "VigaAlavanca": "Fundações", "Muro": "Muros e cortinas",
+                 "Bloco": "Fundações", "Tubulão": "Fundações", "VigaAlavanca": "Fundações", "Muro": "Muros e cortinas",
                  "Cortina": "Muros e cortinas"}
 
 
@@ -304,6 +304,8 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str, solidos=None) -> Qua
             nomes["Fundações"] = "Sapatas"
         elif tipos == {"Bloco"}:
             nomes["Fundações"] = "Blocos"
+        elif tipos == {"Tubulão"}:
+            nomes["Fundações"] = "Tubulões"
     return Quantitativo(nome, int(getattr(pav, "repeticoes", 1) or 1), linhas,
                         _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]), nomes)
 

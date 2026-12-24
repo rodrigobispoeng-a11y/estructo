@@ -546,9 +546,9 @@ def _secao_do_lance(d, ln) -> None:
 # ------------------------------------------------------------------------------------------------------------ patamar
 def _planta_do_patamar(d, face, ox, oy) -> None:
     """A planta do patamar com as barras de uma face, deslocada de (ox, oy) em relação à planta geral."""
-    arm, f, t = d.arm, d.f, d.t
+    arm = d.arm
     e, em_u = arm.escada, arm.escada.tipo == "Em U"
-    b, L1, c = e.largura, e.degraus * e.piso, arm.resultado.parametros.cobrimento
+    b, L1 = e.largura, e.degraus * e.piso
     px, py = (e.patamar, 2 * b + e.vao_central) if em_u else (b, b)
     x0, y0 = L1 + ox, -b / 2 + oy
     x1, y1 = x0 + px, y0 + py
@@ -565,7 +565,6 @@ def _planta_do_patamar(d, face, ox, oy) -> None:
         d.forma("Linha", [(x0, y1 + e.piso), (x1, y1 + e.piso)])
     barras = [x for x in arm.da_vista("Patamar") if x.face == face]
     d1, d2 = [x for x in barras if x.direcao == 1], [x for x in barras if x.direcao == 2]
-    y_meio, x_meio = [], []
     for x in d1:
         ln = ea.lances(e)[1 if x.familia.endswith("Lance 2") else 0]
         ss = [p[0] for p in x.pontos]
@@ -645,9 +644,7 @@ def _corte_da_viga(d) -> None:
                     f.prim(ed.N_FERRO, "Linha", [(s, z), (s + perna * tg / u, z - perna / u)])
     est = next(b for b in arm.da_vista("Viga") if b.familia == "estribo")
     cv, hv = par.cobrimento_viga, e.viga_h
-    ini, fim = ea.RECUO_ESTRIBO / u + hv * tg / u, L - ea.RECUO_ESTRIBO / u
-    base = lambda s: (s, z0 + s * tg - hv * u)
-    p0, p1, n_ = base(ini), base(fim), (-tg / u, 1 / u)
+    (p0, p1), n_ = linha_dos_estribos_da_viga(e), (-tg / u, 1 / u)
     with f.no_conjunto(f"N{est.marca}"):
         k = 1 + math.ceil(math.dist(p0, p1) / est.espacamento - 1e-6)
         for i in range(k):
@@ -657,6 +654,25 @@ def _corte_da_viga(d) -> None:
         d._faixa(p0, p1, (p0[0] + v[0] * D, p0[1] + v[1] * D), (p1[0] + v[0] * D, p1[1] + v[1] * D), v,
                  f"N{est.marca} ø {est.bitola:g} C/{100 * est.espacamento:g}")
     _fora(d, ([b for b in da_viga if b.face == "superior"], [b for b in da_viga if b.face != "superior"]))
+
+
+def linha_dos_estribos_da_viga(e) -> tuple[tuple[float, float], tuple[float, float]]:
+    """O pé do primeiro e o do último estribo, no fundo da viga (s, z); também os do 3D (K.9d7)."""
+    tg = e.espelho / e.piso
+    u, z0 = math.hypot(1.0, tg), ea.topo_da_viga(e, 0.0)
+    return tuple((s, z0 + s * tg - e.viga_h * u) for s in ((ea.RECUO_ESTRIBO + e.viga_h * tg) / u,
+                                                           e.degraus * e.piso - ea.RECUO_ESTRIBO / u))
+
+
+def estribos_do_degrau(arm) -> list[float]:
+    """m, para a direita de quem sobe a partir do eixo da viga: onde ficam os estribos de um degrau; também os do 3D (K.9d7)."""
+    e = arm.escada
+    est = next(b for b in arm.da_vista("Degrau") if b.familia == "estribo")
+    central = e.tipo == "Viga central"
+    lados, ponta = (1, -1) if central else (1,), e.largura / 2 if central else e.viga_b / 2 + e.largura
+    n = est.quantidade // est.grupos // len(lados)
+    p0, p1 = e.viga_b / 2 + ea.RECUO_ESTRIBO, ponta - arm.resultado.parametros.cobrimento - est.bitola / 2000
+    return [sg * (p0 + (p1 - p0) * i / max(1, n - 1)) for sg in lados for i in range(n)]
 
 
 def _secao_do_degrau(d) -> None:
@@ -692,15 +708,11 @@ def _secao_do_degrau(d) -> None:
         z = -c - lig.bitola / 2000
         d.barra(lig, [(x, z + y * u) for x, y in lig.pontos])
     # estribos do degrau
-    lados = (1, -1) if e.tipo == "Viga central" else (1,)
-    por_lado = est_d.quantidade // est_d.grupos // len(lados)
-    a = c + est_d.bitola / 2000
-    for sg in lados:
-        p0, p1 = bv / 2 + ea.RECUO_ESTRIBO, abs(xb) - c - est_d.bitola / 2000
-        with f.no_conjunto(f"N{est_d.marca}"):
-            for i in range(por_lado):
-                x = sg * (p0 + (p1 - p0) * i / max(1, por_lado - 1))
-                f.prim(ed.N_FERRO, "Linha", [(x, -a), (x, -h + a)])
+    onde, a = estribos_do_degrau(arm), c + est_d.bitola / 2000
+    por_lado = sum(x > 0 for x in onde)
+    with f.no_conjunto(f"N{est_d.marca}"):
+        for x in onde:
+            f.prim(ed.N_FERRO, "Linha", [(x, -a), (x, -h + a)])
     k0, k1 = (bv / 2 + ea.RECUO_ESTRIBO, -h), (abs(xb) - c, -h)
     with f.no_conjunto(f"N{est_d.marca}"):
         rot = f"{por_lado} N{est_d.marca} C/{100 * est_d.espacamento:g}"
@@ -795,7 +807,7 @@ def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "") -> dd.Docum
             x = cx[2] + vao
             baixo = min(baixo, cx[1])
     elif not com_viga:
-        b, L1 = e.largura, e.degraus * e.piso
+        L1 = e.degraus * e.piso
         x = planta[2] + vao
         for face, titulo in (("inferior", "PATAMAR, ARMADURA INFERIOR"), ("superior", "PATAMAR, ARMADURA SUPERIOR")):
             n0 = len(f.objetos)

@@ -1,4 +1,4 @@
-"""K.9d6 (D-2803): as barras das escadas em L, em U e helicoidal em 3D, a partir do detalhe (`aplicacoes.escada_especial_desenho`).
+"""K.9d6 e K.9d7 (D-2803 e D-2804): as barras das escadas especiais em 3D, a partir do detalhe (`aplicacoes.escada_especial_desenho`).
 Sem Qt.
 
 As formas, as quantidades e as posições são as gravadas no documento; nada é recalculado. Sistema local, o do motor
@@ -9,11 +9,13 @@ a direita, y troca de sinal.
   largura (a de cima e a de baixo do lance, a do patamar que entra nele): no 3D a seguinte encosta ao lado da que já está lá.
 - Na helicoidal a barra corre no raio dela, a uma distância constante da face: a rampa é mais em pé na borda de dentro. Nos apoios segue
   reta, na tangente da ponta.
+- Com viga (degrau em balanço e viga central), as barras da viga correm no plano da subida e as dos degraus, na largura. A do degrau que
+  cairia em cima de uma da viga anda no piso; o U da ligação e o estribo da viga andam ao longo dela.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 from estructo.aplicacoes import escada_especial_armacao as ea
@@ -54,16 +56,14 @@ def armacao_do_documento(doc) -> ea.Armacao:
     if not isinstance(dados, dict) or not ap.get("pecas"):
         raise ValueError("documento da escada sem os dados da aplicação (refaça o detalhe)")
     e = an.EscadaEspecial(**dados["escada"])
-    if e.tipo in an.COM_VIGA:
-        raise ValueError(f"as barras da escada «{e.tipo}» ainda não têm a vista em 3D")
     return ea.Armacao(e, SimpleNamespace(parametros=di.Parametros(**dados["parametros"])), ea.Apoio(**dados["pe"]),
                       [ea.Barra(**p) for p in ap["pecas"]], apoio_topo=ea.Apoio(**dados["topo"]), direita=dados.get("giro") == "Direita")
 
 
 def colocar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
     """(barras, hospedeiros, contatos) no sistema local da escada."""
-    barras, hosp, contatos = (_helicoidal if arm.escada.tipo == "Helicoidal" else _com_patamar)(arm, nome)
-    return barras, hosp, contatos
+    tipo = arm.escada.tipo
+    return (_helicoidal if tipo == "Helicoidal" else _com_viga if tipo in an.COM_VIGA else _com_patamar)(arm, nome)
 
 
 # ------------------------------------------------------------------------------------------------- barras lado a lado
@@ -161,13 +161,15 @@ def _estribos(arm: ea.Armacao, ln: ea.Lance) -> list[tuple]:
     return [(peca, i + 1, s0 + (s1 - s0) * t, z0 + (z1 - z0) * t) for i, t in enumerate(f)]
 
 
-def _estribo_livre(s: float, z: float, ramos, formas, bitola: float, tg: float) -> tuple[float, float]:
-    """O pé (s, z) do estribo, corrido na rampa até `CORRE` se um dos ramos dele, a `ramos` do pé, corta uma barra (a do patamar que entra
-    no lance cruza a linha dos estribos). Sem lugar, fica no do detalhe."""
+def _estribo_livre(s: float, z: float, partes, bitola: float, tg: float, lim=(-math.inf, math.inf),
+                   folga: float = -1e-5) -> tuple[float, float]:
+    """O pé (s, z) do estribo, corrido na rampa até `CORRE`, com s em `lim`, se um ramo dele corta uma barra. `partes`: [(ramo, formas das
+    barras que passam nele)], o ramo em pontos (s, z) a partir do pé. Sem lugar, fica no do detalhe."""
     for i in range(round(CORRE / PASSO) + 1):
         for ds in ((i * PASSO, -i * PASSO) if i else (0.0,)):
-            pontos = [(s + ds + a, z + ds * tg + d) for a, d in ramos]
-            if all(_distancia((q, q), pts) >= (bitola + fi) / 2000 - 1e-5 for q in pontos for pts, fi in formas):
+            if lim[0] - 1e-9 <= s + ds <= lim[1] + 1e-9 and all(
+                    _distancia([(s + ds + a, z + ds * tg + d) for a, d in ramo], pts) >= (bitola + fi) / 2000 + folga
+                    for ramo, formas in partes for pts, fi in formas):
                 return s + ds, z + ds * tg
     return s, z
 
@@ -279,7 +281,7 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
         for p, k, s, z in _estribos(arm, ln):
             fora = c + p.bitola / 2000 - ENCOSTA
             meia, d0, d1 = b / 2 - fora, fora, h - fora
-            s, z = _estribo_livre(s, z, [(d * n_[0], d * n_[1]) for d in (d0, d1)], formas, p.bitola, ln.tg)
+            s, z = _estribo_livre(s, z, [([(d * n_[0], d * n_[1])] * 2, formas) for d in (d0, d1)], p.bitola, ln.tg)
             barras.append(_barra(nome, p, k, [lugar.ponto(s + d * n_[0], v, z + d * n_[1])
                                               for d, v in ((d0, -meia), (d0, meia), (d1, meia), (d1, -meia))], True, pino=canto))
 
@@ -297,7 +299,6 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
 
 
 def _nomear(hosp: list, nome: str) -> list:
-    from dataclasses import replace
     return [replace(x, id=nome if k == 0 else f"{nome}-{k + 1}") for k, x in enumerate(hosp)]
 
 
@@ -406,3 +407,106 @@ def _helicoidal(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
     apoios = pe.prismas([a0], -b / 2, b / 2, c) + topo.prismas([[(s - L, z) for s, z in a1]], -b / 2, b / 2, c)
     laje = hp.MalhaDeVista("", tuple(map(tuple, vert)), tuple(map(tuple, tris)), tuple(map(tuple, ares)), cobrimento=c)
     return barras, _nomear([laje, *apoios], nome), contatos
+
+
+# --------------------------------------------------------------------------------------- degrau em balanço e viga central
+def _com_viga(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
+    """x na subida, y para a esquerda com 0 no eixo da viga. O degrau em balanço sai para a direita de quem sobe, como na planta."""
+    e, par = arm.escada, arm.resultado.parametros
+    c, cv, p, esp, h, bv, hv, nd = par.cobrimento, par.cobrimento_viga, e.piso, e.espelho, e.espessura, e.viga_b, e.viga_h, e.degraus
+    tg, L, H, z0 = esp / p, nd * p, nd * esp, ea.topo_da_viga(e, 0.0)
+    u, central = math.hypot(1.0, tg), e.tipo == "Viga central"
+    da_viga = [b for b in arm.da_vista("Viga") if b.familia != "estribo"]
+    do_degrau = [b for b in arm.da_vista("Degrau") if b.familia in ("degrau superior", "degrau inferior")]
+    est_v, est_d = (next(b for b in arm.da_vista(v) if b.familia == "estribo") for v in ("Viga", "Degrau"))
+    lig = next((b for b in arm.barras if b.familia == "degrau ligação"), None)
+    contagem: dict = {}
+
+    # as barras da viga, por dentro dos estribos e dos U
+    def na_viga(b, y):
+        m = bv / 2 - cv - (max(est_v.bitola, lig.bitola if lig else 0.0) + b.bitola / 2) / 1000
+        return _Barra(b, tuple(map(tuple, b.pontos)), y, -m, m)
+    longas = [na_viga(b, y) for b in da_viga for y in (b.posicoes if b.familia != "viga lateral" else (-bv, bv))]
+    na_subida: list = []
+    if not central:                                        # e fora das pernas dos degraus, que descem encostadas nas do canto (sem folga)
+        sup = next(d for d in do_degrau if d.face == "superior")
+        (y, _z0), (_y, _z1) = sup.pontos[-2:]
+        linha = [((k + 0.5) * p + v, (k + 1) * esp + z) for k in range(nd) for v in sorted(sup.posicoes) for z in (_z0, _z1)]
+        na_subida.append((_Barra(replace(sup, bitola=sup.bitola - 2000 * FOLGA), tuple(linha), -y, -y, -y), -y))
+    n_pernas = len(na_subida)
+    _lado_a_lado(longas, na_subida)
+    del na_subida[:n_pernas]
+    barras, contatos = _numerar(nome, na_subida, lambda q, v: [(s, v, z) for s, z in q.pontos], contagem)
+    ids_viga = [x.id for x in barras]
+
+    degraus = []
+    for k in range(nd):
+        for b in do_degrau:
+            lado = c + (est_d.bitola + b.bitola / 2) / 1000
+            pts = tuple((-x, (k + 1) * esp + z) for x, z in b.pontos)
+            degraus += [_Barra(b, pts, (k + 0.5) * p + v, k * p + lado, (k + 1) * p - lado) for v in sorted(b.posicoes)]
+    na_largura: list = []
+    _lado_a_lado(degraus, na_largura, na_subida)
+    novas, pares = _numerar(nome, na_largura, lambda q, v: [(v, y, z) for y, z in q.pontos], contagem)
+    barras += novas
+    contatos |= pares
+    ids_degrau = [x.id for x in novas]
+
+    # o que corta os ramos na largura (a barra do degrau vista de lado: um ponto, ou a perna dela) e os da face da viga
+    n_ = (-tg / u, 1 / u)
+    de_lado = [(((v, min(z for _y, z in q.pontos)), (v, max(z for _y, z in q.pontos))), q.peca.bitola) for q, v in na_largura]
+    na_face = [(((v, q.pontos[0][1]),) * 2, q.peca.bitola) for q, v in na_largura]
+
+    if lig is not None:                                    # os U, do topo da placa para dentro da viga, na perpendicular dela
+        perna, n, r = -lig.pontos[0][1], lig.quantidade // lig.grupos, c + lig.bitola / 2000
+        meia = lig.pontos[-1][0]
+        desce = [(0.0, 0.0), (-perna * n_[0], -perna * n_[1])]
+        for k in range(nd):
+            T, perto = (k + 1) * esp, [(q, f) for q, f in de_lado if k * p < q[0][0] < (k + 1) * p]
+            for i in range(n):
+                s, _z = _estribo_livre(k * p + r + (p - 2 * r) * i / max(1, n - 1), T - r, [(desce, perto)], lig.bitola, 0.0,
+                                       (k * p + r, (k + 1) * p - r), ENCOSTA)
+                (s0, zt), (s1, zb) = ((s + a, T - r + d) for a, d in desce)
+                barras.append(_barra(nome, lig, k * n + i + 1, [(s1, -meia, zb), (s0, -meia, zt), (s0, meia, zt), (s1, meia, zb)]))
+                na_face.append((((s0, zt), (s1, zb)), lig.bitola))
+        ids_lig = [x.id for x in barras if x.marca == lig.marca]
+        contatos |= {frozenset((i, j)) for i in ids_lig for j in (*ids_viga, *ids_degrau)}
+    contatos |= {frozenset((i, j)) for i in ids_viga for j in ids_degrau}
+
+    fora = cv + est_v.bitola / 2000 - ENCOSTA
+    d0, d1, meia = fora, hv - fora, bv / 2 - fora
+    baixo, cima = ((d * n_[0], d * n_[1]) for d in (d0, d1))
+    p0, p1 = des.linha_dos_estribos_da_viga(e)
+    canto = min(b.bitola for b in da_viga)
+    for i in range(est_v.quantidade):
+        t = i / max(1, est_v.quantidade - 1)
+        s, z = (a + (b - a) * t for a, b in zip(p0, p1))
+        s, z = _estribo_livre(s, z, [((baixo, baixo), de_lado), ((cima, cima), de_lado), ((baixo, cima), na_face)], est_v.bitola, tg,
+                              folga=ENCOSTA)
+        barras.append(_barra(nome, est_v, i + 1, [(s + a, y, z + d) for (a, d), y in ((baixo, -meia), (baixo, meia), (cima, meia), (cima, -meia))],
+                             True, pino=canto))
+    fora = c + est_d.bitola / 2000 - ENCOSTA
+    canto = min(b.bitola for b in do_degrau)
+    ys = des.estribos_do_degrau(arm)
+    for k in range(nd):
+        s0, s1, zb, zt = k * p + fora, (k + 1) * p - fora, (k + 1) * esp - h + fora, (k + 1) * esp - fora
+        for i, x in enumerate(ys):
+            barras.append(_barra(nome, est_d, k * len(ys) + i + 1, [(s0, -x, zb), (s1, -x, zb), (s1, -x, zt), (s0, -x, zt)], True, pino=canto))
+
+    # concreto: na largura da viga, ela com os degraus em cima; ao lado, as placas. Os apoios na largura toda
+    placas = [[(k * p, (k + 1) * esp - h), ((k + 1) * p, (k + 1) * esp - h), ((k + 1) * p, (k + 1) * esp), (k * p, (k + 1) * esp)]
+              for k in range(nd)]
+    viga = [[(0.0, z0 - hv * u), (L, z0 + L * tg - hv * u), (L, z0 + L * tg), (0.0, z0)]]
+    for k in range(nd):                                    # a cunha entre a viga e a placa, onde a viga passa por baixo dela
+        fim = min(p, ((k + 1) * esp - h - z0) / tg - k * p)
+        if fim > 1e-6:
+            viga.append([(k * p, z0 + k * esp), (k * p + fim, z0 + k * esp + fim * tg), (k * p + fim, (k + 1) * esp - h), (k * p, (k + 1) * esp - h)])
+    eixo = _Lugar(0.0, 0.0, (1.0, 0.0), (0.0, 1.0), 0.0)
+    ya, yb = (-e.largura / 2, e.largura / 2) if central else (-bv / 2 - e.largura, bv / 2)
+    hosp = eixo.prismas([*viga, *placas], -bv / 2, bv / 2, cv)
+    for y0, y1 in ((ya, -bv / 2), (bv / 2, yb)):
+        if y1 - y0 > 1e-6:
+            hosp += [x for placa in placas for x in eixo.prismas([placa], y0, y1, c)]
+    for ap in (des._apoio(0.0, -1, 0.0, arm.apoio), des._apoio(L, 1, H, arm.apoio)):
+        hosp += eixo.prismas([ap], ya, yb, cv)
+    return barras, _nomear(hosp, nome), contatos

@@ -1769,7 +1769,7 @@ def _subsecao_fase(e, fx, k):
     else:
         b.append(M._par('Apoios ativos: nenhum (cortina em balanço).'))
     dia = rs.get('diagramas') or {}
-    dp, de = dia.get('pressoes'), dia.get('esforcos')
+    dp = dia.get('pressoes')
     pp = []
     if dp:
         zf = dp.get('z_fundo') or e['cota_escavacao']

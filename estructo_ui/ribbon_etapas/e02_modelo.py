@@ -163,6 +163,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                               # sapatas especiais, fatia 3 (27/11/2026): corrida sob parede
                               _p("fundacoes.sapata_corrida", "Sapata corrida", "sapata_corrida",
                                  palavras=("corrida", "sapata sob parede", "parede")),
+                              _p("fundacoes.tubulao", "Tubulão", "tubulao",              # SE.6b1
+                                 palavras=("tubulão", "fuste", "base alargada")),
                               _p("fundacoes.viga_alavanca", "Viga alavanca", "viga_alavanca",  # P.6i2
                                  palavras=("viga de equilíbrio", "divisa")),
                               _p("fundacoes.estacas", "Inserir estacas", "estacas"),

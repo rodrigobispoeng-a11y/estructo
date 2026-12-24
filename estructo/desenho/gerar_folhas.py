@@ -28,7 +28,7 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("escadas", "Armaduras de escadas"),
     ("contencoes", "Armaduras de contenções"),
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
-    ("pre_moldados", "Fôrmas das peças pré-moldadas"),      # PRE.4: só no edifício pré-moldado
+    ("pre_moldados", "Peças pré-moldadas (fôrma e armadura)"),      # PRE.4: só no edifício pré-moldado
     ("cortes", "Cortes do edifício"),                  # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
 )
 PRE_MOLDADOS = "pre_moldados"
@@ -130,6 +130,12 @@ def _conteudo(doc, categoria: str) -> str:
     return conteudo_do_documento(doc, categoria)
 
 
+def _pecas_com_a_forma_ao_lado(edificio) -> set[str]:
+    """PRE.16b: as peças cuja prancha de armadura já traz a fôrma; o desenho de fôrma sozinho não se repete na folha."""
+    aps = [d.aplicacao for d in edificio.documentos if isinstance(getattr(d, "aplicacao", None), dict)]
+    return {nome for ap in aps if ap.get("forma_ao_lado") for nome in ap.get("pecas", ())}
+
+
 def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora."""
     from estructo.desenho import arvore_detalhes as ad
@@ -138,8 +144,11 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     ids = {p.id for p in edificio.pavimentos}
     com_vista = {v.documento_id for v in edificio.vistas_folha}
     grupos: dict[str, list] = {}
+    com_forma = _pecas_com_a_forma_ao_lado(edificio) if categoria == PRE_MOLDADOS else set()
     for d in edificio.documentos:
         pasta = ad.pasta_efetiva(d)
+        if d.tipo == "forma_pre_moldado" and com_forma.issuperset(d.aplicacao.get("pecas") or ("",)):
+            continue
         if not _da_categoria(d, categoria, pasta) or d.id in com_vista or tj.fora_do_projeto(d):
             continue
         pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or d.pavimento_id not in ids else d.pavimento_id

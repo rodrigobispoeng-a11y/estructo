@@ -26,6 +26,7 @@ MOTIVO = "estaca_radier"
 MOTIVO_LIGACAO = "estaca_radier_malha"       # barra RIGID do nó da estaca ao cruzamento da malha
 CARGA = "estaca_radier_carga:"            # parâmetro do snapshot: kN na estaca com que a mola dela foi refeita (SE.5d)
 FONTE_DA_CARGA = "carga da estaca no radier (SE.5d)"
+INERCIA = "portico_radier_estacas_inercia"
 TOLERANCIA = 0.01                         # da carga de cada estaca, entre duas voltas
 _MEMORIA: dict = {}                       # as últimas contas: a grelha, o pórtico e o dimensionamento pedem as mesmas estacas
 _MAXIMO = 48                              # por radier, as fontes e uma conta por conjunto de cargas
@@ -170,6 +171,21 @@ def do_radier(projeto, edificio, pav, laje, z: float, cargas: dict[str, float] |
     crv, crh = fatores(projeto, edificio)
     usadas = {e.id: cargas[e.id] for e in laje.estacas if e.id in (cargas or {}) and e.id in fontes}
     return _guardado((dados, crv, crh, tuple(usadas.items())), lambda: _molas(laje, tipo, fontes, lados, usadas, crv, crh))
+
+
+def pela_sondagem(laje) -> bool:
+    """Alguma estaca da laje tem a mola pela sondagem, e não digitada."""
+    return any(not e.mola_vertical for e in laje.estacas)
+
+
+def inercias(projeto, edificio, pavimento_id: str, ocorrencia: int) -> dict[str, float]:
+    """SE.5f (D-2851): {id da laje: redutor da inércia à flexão no pórtico} dos radiers da planta com estacas pela sondagem. Nesses o TQS usa a
+    placa do SISEs, com a inércia bruta; nas outras lajes sobre base elástica, a redução das lajes (`inercia_lajes`)."""
+    from estructo.criterios import valor_efetivo
+    from estructo.modelo import pavimento_tipo as pt
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    return {laje.id: float(valor_efetivo(INERCIA, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+            for laje in pav.lajes if pela_sondagem(pt.ler(laje, pavimento_id, ocorrencia))}
 
 
 def _guardado(chave, conta):

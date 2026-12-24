@@ -149,13 +149,13 @@ def test_suspensao_nao_renumera_a_viga_do_tqs(monkeypatch):
     pecas = len(vp.armacao.estribos)
     carga = am.CargaIndireta("V9", 2.5, 80.0, 0.14, 0.40)
     monkeypatch.setattr(pr, "cargas_indiretas", lambda _proc: {v.id: [carga]})
-    pr._suspensoes(proc)
+    pr.suspensoes(proc, proj, edf)
     assert vp.armacao.marcas == antes and len(vp.armacao.estribos) == pecas
     assert any("suspensão: a do desenho do TQS" in a and "V9" in a for a in vp.avisos)
     # a mesma armação sem a origem do TQS ganha as peças da suspensão (grampos, D-405) e é renumerada (o que trocava
     # as marcas)
     vp.armacao = replace(vp.armacao, origem="", marcas=dict(antes))
-    pr._suspensoes(proc)
+    pr.suspensoes(proc, proj, edf)
     assert len(vp.armacao.estribos) + len(vp.armacao.grampos) > pecas
     assert vp.armacao.marcas != antes
 

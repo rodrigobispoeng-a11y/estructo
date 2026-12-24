@@ -41,6 +41,52 @@ def muro():
     return ed, m, mc.calcular_muro(None, ed, m)
 
 
+def test_os_termos_da_conta_vao_a_tf_com_o_resultado():
+    """Revisão do código (24/12/2026): o motor escreve a unidade só no fim da conta; os termos ficavam em kN com o resultado
+    em tf («1,00·12,45 = 1,27 tf·m/m»). À mão, dividindo por 9,80665: 12,45 → 1,27; 134,66 → 13,73; 107,73 → 10,99 e
+    13,73 − 10,99·0,267 = 10,80; 239,01 → 24,37; 670,0 → 68,32; 114,3 → 11,66; 130,4 → 13,30; 101,40 → 10,34 (·tg 20° = 3,76)."""
+    from estructo.fundacoes.muros.memoria_muro import texto_pt
+    casos = {
+        "Md = γn·M = 1,00·12,45 = 12,45 kN·m/m (x)": "Md = γn·M = 1,00·1,27 = 1,27 tf·m/m (x)",
+        "V − q·(Ø/2 + d/2) = 134,66 − 107,73·(0,150 + 0,117) = 105,91 kN; na face: 118,50 kN":
+            "V − q·(Ø/2 + d/2) = 13,73 − 10,99·(0,150 + 0,117) = 10,80 tf; na face: 12,08 tf",
+        "VSd = 239,01 ≤? VRd3 = 445,32 e VRd2 = 1671,00 kN; Asw/s = 12,47 ≥ 11,59 cm²/m":
+            "VSd = 24,37 ≤ VRd3 = 45,41 e VRd2 = 170,39 tf; Asw/s = 12,47 ≥ 11,59 cm²/m",
+        "d = 42,30 cm → VRd2 = 670,0, Vc = 114,3, Vsw = 130,4, VRd3 = 244,7 kN":
+            "d = 42,30 cm → VRd2 = 68,32, Vc = 11,66, Vsw = 13,30, VRd3 = 24,95 tf",
+        "N·tg(k1·φ') = 101,40·tg(1,000·20,0°) = 36,91 kN/m": "N·tg(k1·φ') = 10,34·tg(1,000·20,0°) = 3,76 tf/m",
+        "qu = 10,00 + 20,00 + 30,00 = 60,00 kPa; FS = qu/σmáx = 60,00/30,00 = 2,00":
+            "qu = 1,02 + 2,04 + 3,06 = 6,12 tf/m²; FS = qu/σmáx = 6,12/3,06 = 2,00",
+        "VSd = 100,0 kN ≤? VRd3 = Vc0 + Vsw = 80,0 + 40,0 = 120,0 kN":
+            "VSd = 10,20 tf ≤ VRd3 = Vc0 + Vsw = 8,16 + 4,08 = 12,24 tf",
+        "nh = 2200 kN/m³; EI = 83662 kN·m²/estaca": "nh = 224,34 tf/m³; EI = 8531,15 tf·m²/estaca",
+        # uma vez só cada número, e o que não é força fica
+        "VSd = 90,00 > VRd2 = 80,00 kN (biela)": "VSd = 9,18 > VRd2 = 8,16 tf (biela)",
+        "L = 6,00 + 1,00 = 7,00 m; VRd1 = τRd·k·(1,2 + 40ρ1)·b·d": "L = 6,00 + 1,00 = 7,00 m; VRd1 = τRd·k·(1,2 + 40ρ1)·b·d",
+    }
+    for motor, memoria in casos.items():
+        assert texto_pt(motor, True) == memoria
+
+
+@pytest.mark.parametrize("estacas", (False, True))
+def test_a_conta_do_momento_da_base_fecha_na_memoria(estacas):
+    """Em toda linha «Md = γn·M = a·b = c» da memória do muro, a·b dá c (arredondamento de 0,01)."""
+    import re
+
+    from estructo.fundacoes.muros import central as mc
+    from estructo.fundacoes.muros import memoria_muro as mm
+    from estructo.modelo import muros as mu
+    from tests.test_muro_p6c8a import _caso
+    ed, m = _caso(**({"estacas": mu.EstacasMuro(compressao=300.0, horizontal=60.0)} if estacas else {}))
+    mem = mm.memoria_do_muro(ed, m, mc.calcular_muro(None, ed, m))
+    texto = " ".join(b.texto for s in mem.secoes for b in s.blocos if isinstance(b, me.Paragrafo))
+    achados = re.findall(r"γn·M = ([\d,]+)·([\d,]+) = ([\d,]+) tf·m/m", texto)
+    assert len(achados) >= 2
+    for a, b, c in achados:
+        a, b, c = (float(x.replace(",", ".")) for x in (a, b, c))
+        assert a * b == pytest.approx(c, abs=0.011)
+
+
 @pytest.fixture(scope="module")
 def cortina():
     import sys

@@ -18,6 +18,8 @@ import numpy as np
 from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import capacidade, discretizada
+from estructo.fundacoes.recalques import LIMITE_DISTORCAO, _centro_pilar
+from estructo.modelo.blocos import contorno_na_planta
 
 PESO_DO_BLOCO = "Peso do bloco"
 PESO_PROPRIO = "PP"                       # o caso do pórtico cujo coeficiente o peso do bloco segue
@@ -90,6 +92,15 @@ class Extremo:
     modelo: str
 
 
+@dataclass(frozen=True)
+class Lugar:
+    """O bloco na planta e o solo dele, para as tensões e a bacia de recalques."""
+    fonte: object                         # `interacao.fonte.Fonte`: a estaca no perfil médio das sondagens
+    contorno: tuple[tuple[float, float], ...]                       # m, no edifício
+    pilares: tuple[tuple[str, str, float, float], ...]              # (id, nome, x, y)
+    secoes: tuple[tuple[tuple[float, float], ...], ...]             # a seção de cada pilar; vazia quando não se sabe
+
+
 class ModeloConjunto:
     """O resultado de `calcular`. `modelos`: os de molas calculados; só o de mínimas quando os fatores dos dois são iguais."""
 
@@ -102,6 +113,8 @@ class ModeloConjunto:
         self._fundacoes = fundacoes                                 # {modelo: {bloco: (fundação, {caso: deslocamentos do nó})}}
         self._guardados: dict = {}
         self._gaiolas: dict = {}                                    # {bloco: os dados do dimensionamento}, de `calcular`
+        self.lugares: dict[str, Lugar] = {}                         # {bloco: `Lugar`}, de `calcular`
+        self.distorcao_limite = LIMITE_DISTORCAO
 
     @property
     def modelos(self) -> tuple[str, ...]:
@@ -115,11 +128,19 @@ class ModeloConjunto:
         """De cada estaca do bloco na combinação (pelo nome)."""
         chave = (bloco, combinacao, modelo)
         if chave not in self._guardados:
-            fundacao, casos = self._fundacoes[modelo][bloco]
-            c = next(c for c in self.combinacoes if c.nome == combinacao)
-            u = sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
-            self._guardados[chave] = fundacao.subestrutura.esforcos(u)
+            self._guardados[chave] = self._fundacoes[modelo][bloco][0].subestrutura.esforcos(self.deslocamentos(bloco, combinacao, modelo))
         return self._guardados[chave]
+
+    def deslocamentos(self, bloco: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
+        """Os seis do nó do bloco na combinação (m e rad), com o peso dele."""
+        casos = self._fundacoes[modelo][bloco][1]
+        c = next(c for c in self.combinacoes if c.nome == combinacao)
+        return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
+
+    def recalque_em(self, bloco: str, ponto, combinacao: str, modelo: str = mbl.MINIMO) -> float:
+        """Recalque (m) do bloco rígido no `ponto` (x, y), em m no edifício."""
+        no, u = self._fundacoes[modelo][bloco][0].subestrutura.no, self.deslocamentos(bloco, combinacao, modelo)
+        return float(-u[2] - (ponto[1] - no[1]) * u[3] + (ponto[0] - no[0]) * u[4])
 
     def _casos(self, bloco: str, estaca: int, finalidades, modelo: str | None):
         return [(c.nome, m, self.esforcos(bloco, c.nome, m)[estaca]) for m in (self.modelos if modelo is None else (modelo,))
@@ -139,6 +160,10 @@ class ModeloConjunto:
             self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, max(s.nk_max for s in suas), min(s.nk_min for s in suas), opcoes["comprimento"],
                                                                 bitolas=opcoes["bitolas"], barras_min=opcoes["barras_min"])
         return self._guardados[chave]
+
+    def estaca_calculada(self, bloco: str):
+        """(`Resultado`, parâmetros) do motor das estacas: a geometria e o concreto da estaca do bloco, para o detalhe da armadura."""
+        return self._gaiolas[bloco][:2]
 
     def armadura_que_governa(self, bloco: str) -> int:
         """A estaca de mais armadura no bloco e, com a mesma, a de maior aproveitamento; a que não dimensiona vem antes."""
@@ -215,6 +240,14 @@ def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
     return s.deslocamentos((0.0, 0.0, -peso, -y * peso, x * peso, 0.0))
 
 
+def _secao(edificio, pilar, pavimento: str) -> tuple:
+    from estructo.modelo.blocos import secao_do_pilar
+    try:
+        return tuple(tuple(map(float, q)) for q in secao_do_pilar(edificio, pilar, pavimento))
+    except (ValueError, KeyError, TypeError, IndexError):
+        return ()
+
+
 def _elemento(edificio, pav, bloco, e, fundacao, carga, modelo: ModeloConjunto) -> Elemento:
     from estructo.fundacoes.estacas.detalhe import TIPO_DO_NOME
     dd, f = e.dados, e.fonte
@@ -270,7 +303,13 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))
-    for _pav, b in blocos:
+    modelo.distorcao_limite = 1.0 / float(valor_efetivo("fundacoes_distorcao_limite", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    por_id = {p.id: p for p in edificio.pilares}
+    for pav, b in blocos:
+        pilares = [por_id[i] for i in b.pilares if i in por_id]
+        modelo.lugares[b.id] = Lugar(todas[b.id].fonte, tuple(contorno_na_planta(b)),
+                                     tuple((p.id, p.nome, *_centro_pilar(edificio, p, pav.id)) for p in pilares),
+                                     tuple(_secao(edificio, p, pav.id) for p in pilares))
         comprimento, por, barras = (valor_efetivo(k, projeto.criterios, edificio.norma, edificio=edificio.id, elemento=b.id).valor for k in
                                     ("estacas_armadura_comprimento_min", "estacas_armadura_por", "estacas_armadura_barras_min"))
         modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, {"comprimento": float(comprimento), "bitolas": bitolas,

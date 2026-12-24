@@ -233,8 +233,9 @@ def _estacas_do_radier(projeto, edificio, pav, laje, z: float, snap, resultados,
         cargas = _da_grelha({c: np.array([e.na_cabeca(xyz, r.deslocamentos[n.id])[4]]) for c, r in resultados.items()}, combs)
         cabeca, fonte = z - float(laje.rebaixo) - float(laje.espessura) + dada.embutimento, None
         try:
-            fonte, _a = fonte_no_ponto(furos, (e.x, e.y), criterio, cabeca, TIPO_DO_NOME[str(tipo)], e.diametro, dada.comprimento or float(padrao_l),
+            fonte, avisos = fonte_no_ponto(furos, (e.x, e.y), criterio, cabeca, TIPO_DO_NOME[str(tipo)], e.diametro, dada.comprimento or float(padrao_l),
                                        par=padrao.parametros(e.diametro))
+            faltas += [f"{e.nome}: {a}" for a in avisos]
         except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
             faltas.append(f"a carga da estaca {e.nome} entra na bacia como se fosse no solo debaixo do radier ({erro if furos else 'sem sondagem'})")
         comprimento = dada.comprimento or float(padrao_l) if fonte is None else fonte.comprimento

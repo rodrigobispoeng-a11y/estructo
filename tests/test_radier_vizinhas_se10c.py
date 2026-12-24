@@ -9,8 +9,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from estructo.analitico import combinacoes as cm
+from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import bacia as ba
-from estructo.fundacoes.interacao import bases, perfis, radier_vizinhas
+from estructo.fundacoes.interacao import bases, fundacoes_rasas, perfis, radier_vizinhas
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.modelo import sapatas as sm
 from tests.test_portico_blocos_vizinhos_se3d import furo
@@ -248,6 +250,37 @@ def test_radier_e_bloco_sobre_estacas():
     assert ponta > 1e-5 and depois["P1"] - antes["P1"] == pytest.approx(ponta, rel=0.01)
     das_estacas = ba.do_terreno(m, nos, ba.cargas(m, [("CAR1", m.modelos[0])]), -0.6)[0]
     assert depois["X"] == pytest.approx(0.01 + das_estacas[int(np.argmin(np.hypot(*(nos - (10.0, 5.0)).T)))], rel=1e-9)
+
+
+@pytest.mark.parametrize("modelo", ("VI", "IV"))
+def test_solo_que_desce_por_igual_leva_o_radier_junto(modelo):
+    """1 mm no solo e nas pontas: a laje desce 1 mm sem se deformar, com estaca fora do cruzamento da malha e a mola do solo por nó (BEL)."""
+    from estructo.modelo.elementos import EstacaRadier
+    projeto, ed = edificio(modelo, estacas=[EstacaRadier("E1", x=3.3, y=3.4, diametro=0.4, comprimento=8.0, mola_vertical=50000.0)])
+    ed.pavimentos[0].lajes[0].base_elastica_kv, ed.pavimentos[0].lajes[0].base_elastica = 0.0, 5000.0
+    [r] = mc.calcular(projeto, ed).rasas.radiers
+    assert r.placa.solo == pytest.approx(np.full(len(r.nos), 5000.0), rel=1e-9) if modelo == "IV" else r.placa.solo.min() == pytest.approx(5000.0)
+    assert r.placa.acomodar(np.full((1, len(r.nos)), 1e-3), np.full((1, 1), 1e-3))[0] == pytest.approx(1e-3, rel=5e-3)
+
+
+def test_dois_radiers_um_no_outro():
+    """Cada um recebe só o que o outro causa. Sem placa, o radier acompanha o solo."""
+    campos = []
+    for k, (x0, pressao) in enumerate(((0.0, 100.0), (8.0, 200.0))):
+        fonte, nos, _areas = fonte_retangular(lambda u, v, p=pressao: p + 0.0 * u)
+        base = replace(fonte.base, x=fonte.base.x + x0)
+        fonte.base, nos = base, nos + (x0, 0.0)
+        borda = tuple((base.x + sx * 3.0, base.y + sy * 2.0) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)))
+        campos.append(fundacoes_rasas.CampoRadier(f"r{k}", f"R{k}", "f", -0.6, (borda,), nos, {"C": np.full(len(nos), pressao / 15000.0)},
+                                                  ((f"p{k}", f"P{k}", base.x, base.y),), ((),), fonte))
+    m = mc.ModeloConjunto((), [], [cm.CombinacaoAnalise("C", cb.CARACTERISTICA, (("PP", 1.0),))], {"portico": {}}, 0, [])
+    m.rasas = fundacoes_rasas.Rasas(radiers=campos)
+    b = recalque(ba.calcular(m))
+    for eu, outro, pressao in ((0, 1, 100.0), (1, 0, 200.0)):
+        r = campos[eu]
+        no = r.nos[r.mais_perto(r.pilares[0][2:])]
+        assert b[f"P{eu}"] == pytest.approx(pressao / 15000.0 + float(campos[outro].fonte.causado(["C"], [no])[0, 0]), rel=1e-9)
+        assert b[f"P{eu}"] > pressao / 15000.0
 
 
 # --- avisos ---------------------------------------------------------------------------------------------------------------

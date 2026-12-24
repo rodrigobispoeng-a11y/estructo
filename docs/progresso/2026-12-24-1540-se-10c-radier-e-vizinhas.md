@@ -8,3 +8,6 @@
 - O REC-05 fica só para o radier sem sondagem que sirva. O par de pilares dentro do radier vai à Central quando há outra fundação no edifício.
 - Junta a SE.5d (#2173), de que o cálculo das estacas do radier depende.
 - Pendente: SE.10b (tubulões, depois da SE.6b) e SE.10d (a mesma bacia no visualizador de esforços).
+- Revisor: aprovado na 1ª rodada, sem erro de cálculo. Dos menores: o aviso da laje que não fecha vem sempre da envoltória, os avisos da sondagem das estacas do
+  radier chegam à janela, e testes novos (solo que desce por igual, dois radiers, mola por nó).
+- Capturas: `docs/capturas/SE.10c-*.png` (`tools/bench/capturar_se10c.py`), sem e com o efeito, em areia com kv de 8.000 kN/m³: sapatas de 4,5 para 8,0 mm.

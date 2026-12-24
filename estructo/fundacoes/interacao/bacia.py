@@ -156,13 +156,13 @@ def radiers_sem_interacao(modelo) -> list[tuple[str, str]]:
     if not radier_com_vizinhas(modelo):
         return []
     try:
-        dos_pilares(modelo)                                         # diz se a laje solta do edifício fecha
+        sem_rigidez = _recalques(modelo, None, None).sem_rigidez
     except ValueError:                                              # sem combinação característica
-        pass
+        sem_rigidez = []
     return [(r.id, f"{r.nome}: a bacia não conta o recalque que o radier causa nas outras fundações ({r.motivo}). O recalque e a distorção junto dele "
              "podem ser maiores que os calculados") for r in modelo.rasas.radiers if r.fonte is None] + [
         (r.id, f"{r.nome}: o recalque que as outras fundações causam no radier entra sem a rigidez dele ({erro})")
-        for r, erro in modelo._guardados.get("radiers_sem_rigidez", ())]
+        for r, erro in sem_rigidez]
 
 
 def _nos_radiers(modelo, pontos, recalques, w) -> None:
@@ -189,6 +189,7 @@ class _Recalques:
         self.das_bases = np.array([[a.cargas[c][0] for a in apoios] for c, _m in casos])
         self.fatores = np.array([modelo.fator_vertical.get(m, 1.0) for _c, m in casos])[:, None]
         self.nas_bases = self.nos_blocos = None
+        self.sem_rigidez: list = []                                 # [(radier, motivo)]: a laje solta do edifício não fecha
         self.nos_radiers = [np.array([r.recalques[c] for c, _m in casos]) for r in modelo.rasas.radiers]
         if apoios:
             self.nas_bases = bases.recalques(self.bases, self.solos, self.das_bases) / self.fatores
@@ -200,7 +201,7 @@ class _Recalques:
 
     def _com_os_radiers(self) -> None:
         """SE.10c (D-2862): o que cada radier causa nas outras fundações e o que recebe delas."""
-        modelo, sem_rigidez = self.modelo, []
+        modelo = self.modelo
         if self.bases:
             self.nas_bases = self.nas_bases + np.array([self.causado_pelos_radiers(b.malha(), b.cota).mean(axis=1) for b in self.bases]).T
         nos_blocos = self.nos_blocos or {}
@@ -216,9 +217,8 @@ class _Recalques:
                 try:
                     w = r.placa.acomodar(w, pontas)
                 except ValueError as erro:
-                    sem_rigidez.append((r, str(erro)))
+                    self.sem_rigidez.append((r, str(erro)))
             self.nos_radiers[i] = self.nos_radiers[i] + w
-        modelo._guardados["radiers_sem_rigidez"] = sem_rigidez
 
     def _no_solo_do_radier(self, radier, pontos, cota: float) -> np.ndarray:
         """O que as outras fundações causam nos `pontos` debaixo do `radier`."""

@@ -78,6 +78,14 @@ class CargasPlantaMixin:
         titulo = self.rotulos.get(laje_id)
         if titulo is None or not titulo.isVisible():
             return None, None
+        if titulo.data(3):                                # VI.10e4: rampa: embaixo da dimensão, no sentido do título
+            local = titulo.boundingRect()
+            meio = local.center().x()
+            for filho in filhos_desenhados(titulo):
+                if filho.isVisible():
+                    local = local.united(filho.mapRectToParent(filho.boundingRect()))
+            p, ang = titulo.mapToScene(QPointF(meio, local.bottom())), math.radians(titulo.data(3))
+            return (p.x() + math.sin(ang) * 0.9 * folga, p.y() - math.cos(ang) * 0.9 * folga), "centro"
         caixa = titulo.sceneBoundingRect()
         for filho in filhos_desenhados(titulo):           # dimensão, desnível: o que estiver visível embaixo
             if filho.isVisible():
@@ -94,6 +102,17 @@ class CargasPlantaMixin:
             if caixa.top() - perto <= m.bottom() <= caixa.top() + 1e-9 and m.left() <= centro <= m.right():
                 caixa = caixa.united(m)
         return (centro, caixa.top() - 0.9 * folga), "centro"   # y para cima: top() é a borda de baixo
+
+    def _fora_dos_circulos_das_vigas(self, ponto, texto: str, pav, folga: float):
+        """VI.10e4: no patamar curto o «CD» encosta no círculo do desnível da viga de baixo: anda para a esquerda dele."""
+        meia, x, y = len(texto) * 0.85 * folga / 2, ponto[0], ponto[1]
+        for viga in pav.vigas:
+            rotulo = self.rotulos.get(viga.id)
+            for filho in filhos_desenhados(rotulo) if rotulo is not None else ():
+                r = filho.sceneBoundingRect() if filho.data(1) == "circulo_desnivel" and filho.isVisible() else None
+                if r is not None and r.top() < y + folga / 2 and r.bottom() > y - folga / 2 and x < r.left() < x + meia:
+                    x = r.left() - folga / 4 - meia
+        return x, y
 
     def _desenhar_cargas(self, antes=()) -> None:
         """M3 (12/12/2026, Eng. Rodrigo: comando abaixo de 100 ms): no redesenho por partes (`CenaPlanta.gravados`),
@@ -248,18 +267,22 @@ class CargasPlantaMixin:
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
                 ponto, alinhar = self._ponto_texto_carga_laje(laje.id, folga)
+                if ponto is not None and laje.id in getattr(self, "_patamares_marca_acima", ()):
+                    ponto = self._fora_dos_circulos_das_vigas(ponto, cp.rotulo_area(inteiras), pav, folga)
                 if ponto is None:      # título escondido: junto da borda de baixo, à direita (como era até 22/11)
                     ponto, alinhar = (max(xs) - folga, min(ys) + 2.5 * folga), "direita"
                 sid = ci.id_da_carga(laje.id, "cargas", [k for k, c in enumerate(laje.cargas)
                                                          if not getattr(c, "regiao", None)])
-                chave = ("area", sid, tuple(map(_valor, inteiras)), tuple(ponto), alinhar)
+                titulo = self.rotulos.get(laje.id)
+                ang = math.radians(titulo.data(3) or 0.0) if titulo is not None and alinhar == "centro" else 0.0
+                chave = ("area", sid, tuple(map(_valor, inteiras)), tuple(ponto), alinhar, ang)
                 if max(xs) - min(xs) > 0 and not self._repor_carga(chave):
                     marca = self._marca_carga()
                     raiz = QGraphicsPathItem()
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    texto = self._texto_carga(cp.rotulo_area(inteiras), ponto, 0.0, cores["texto"], raiz,
+                    texto = self._texto_carga(cp.rotulo_area(inteiras), ponto, ang, cores["texto"], raiz,
                                               alinhar=alinhar)
                     escolhivel(raiz, sid, [texto])
                     self._gravar_carga(chave, marca, sid)

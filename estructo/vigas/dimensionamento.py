@@ -26,6 +26,7 @@ import bisect
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.geometria import nucleo
 from estructo.normas import materiais_6118 as pm6118
 from estructo.vigas import acao_local as al
 from estructo.vigas import cortante as ct
@@ -741,6 +742,9 @@ def md_desnivel_no_vao(entrada: VigaEntrada, s0: float, s1: float) -> float:
     return max((md for s, md in entrada.desnivel_laje if s0 - a <= s <= s1 + a), default=0.0)
 
 
+_JANELAS_RS = getattr(nucleo.modulo(), "viga_janelas_decaladas", None)       # PG.81
+
+
 def envoltoria_decalada(env: Envoltoria, entrada: VigaEntrada, a_l: dict[int, float]) -> EnvoltoriaDecalada:
     """Desloca cada ponto ξ do diagrama de M de aℓ do seu vão (o maior, no centro de um apoio comum a dois vãos) no
     sentido desfavorável (18.3.2.3.1): Mdec,máx(x) = máx M_máx(ξ) com |ξ − x| ≤ aℓ(ξ); o mínimo, igual. Calculada nos
@@ -765,9 +769,13 @@ def envoltoria_decalada(env: Envoltoria, entrada: VigaEntrada, a_l: dict[int, fl
                 valores += [y for _, y in _no_intervalo(xs, ys, lo, hi)]
         return max(valores) if maior else min(valores)
 
+    def serie(ys: tuple[float, ...], maior: bool) -> tuple[float, ...]:
+        if _JANELAS_RS is not None and (r := _JANELAS_RS(xs, ys, faixas, gx, maior)) is not None:
+            return tuple(r)
+        return tuple(janela(x, ys, maior) for x in gx)
+
     gx = sorted(grade)
-    return EnvoltoriaDecalada(tuple(gx), tuple(janela(x, env.m_max, True) for x in gx),
-                              tuple(janela(x, env.m_min, False) for x in gx))
+    return EnvoltoriaDecalada(tuple(gx), serie(env.m_max, True), serie(env.m_min, False))
 
 
 # ---------------------------------------------------------------- seções de cálculo e dimensionamento

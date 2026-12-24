@@ -511,6 +511,7 @@ class DesenhoPlantaMixin:
             self.figuras = pl.afastar_titulos_de_lajes(self.figuras, self.escala_vista)
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
         self._secoes_postas = []        # seções de vigas levadas para o outro lado (`_secao_da_viga_do_outro_lado`)
+        self._patamares_marca_acima = set()     # patamares de rampa com a marca de nível em cima do título
         self._lajes_circulo_ao_lado = set()     # lajes pequenas com o círculo do desnível ao lado do nome
         refeitos = yield from self._desenhar_as_figuras_em_passos(fonte, partes, contexto if gravar else None)
         if gravar:
@@ -1458,6 +1459,8 @@ class DesenhoPlantaMixin:
         """Linhas (u, z) do elemento visto além do plano (J.1p): os lados e, onde o pilar continua, a aresta trocada
         pelo símbolo de interrupção (zigue-zague de amplitude e, um pouco além dos lados, como no exemplo do Eng.
         Rodrigo de 09/11/2026)."""
+        if x.poligono:                                       # VI.10e4: a rampa em vista
+            return [[*x.poligono, x.poligono[0]]]
         u0, u1, z0, z1 = x.u0, x.u1, x.z0, x.z1
         largura = u1 - u0
 
@@ -1849,6 +1852,15 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "direcao_vigotas")
             itens.append(linhas)
+        if f.descida and self.parte_visivel("Laje", "rampa_interrupcao"):       # VI.10e4: a seta de descida da rampa de escada
+            caminho = QPainterPath()
+            for a, b in f.descida:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setPen(self.caneta_parte("Laje", "rampa_interrupcao"))
+            linhas.setData(1, "seta_rampa")
+            itens.append(linhas)
         if f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}):
             caminho = QPainterPath()
             for a, b in self._arestas_laje[f.elemento_id]:
@@ -2072,6 +2084,8 @@ class DesenhoPlantaMixin:
         """Onde ficam as marcas de nível da laje (m): as gravadas, ou a automática abaixo do título."""
         if f.marcas_nivel is not None:
             return tuple(f.marcas_nivel)
+        if f.pontas_rampa:                                   # VI.10e4: uma no pé e outra no topo, para dentro da rampa
+            return f.marcas_da_rampa(pl.altura_no_modelo(pl.LARGURA_NIVEL_LAJE_MM, self.escala_vista))
         x, y = f.posicao_rotulo
         y -= pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM, self.escala_vista)
         titulo = self.rotulos.get(f.elemento_id) if f.desnivel is not None else None
@@ -2088,7 +2102,10 @@ class DesenhoPlantaMixin:
         if f.elemento_id in getattr(self, "_lajes_circulo_ao_lado", ()) and \
                 pg_ponto_no_poligono((x + largura, y), f.contornos[0]) == pg_FORA:
             x -= largura / 2
-        return ((x, y),)
+        ponto = pl.marca_acima_no_patamar(f, (x, y), self.figuras, self.escala_vista)
+        if ponto != (x, y):
+            self.__dict__.setdefault("_patamares_marca_acima", set()).add(f.elemento_id)
+        return (ponto,)
 
     def _marcas_nivel(self, f: pl.Figura, fonte: QFont) -> None:
         """Marca de nível do topo da laje (círculo com cruz, traço e o nível em cima), independente do título
@@ -2104,13 +2121,15 @@ class DesenhoPlantaMixin:
             marca.setData(1, "marca_nivel")
             ident = pl.id_da_marca_nivel(f.elemento_id, k)
             marca.setData(4 if f.camada == "ativo" else 5, ident)
-            texto = TextoCad(self._nivel(f.nivel), marca)
+            texto = TextoCad(self._nivel(f.nivel_em(pos, pl.altura_no_modelo(pl.LARGURA_NIVEL_LAJE_MM, self.escala_vista))), marca)
             texto.setFont(fonte_nivel)
             texto.setBrush(QColor(cores["titulo"]))
             texto.setPos(TEXTO_NIVEL_X, -texto.boundingRect().height() - 1)
             texto.setData(1, "nivel")
             marca.setPath(_simbolo_de_nivel(0.0, 0.0, texto.boundingRect().width()))
             self._anotacao(marca, pl.ALTURAS_TEXTO_MM["nivel"], fonte_nivel)
+            if f.pontas_rampa:                               # VI.10e4: no sentido da rampa, como o título
+                marca.setRotation(-f.angulo_rotulo)
             marca.setPos(*pos)
             self.cena.addItem(marca)
             if f.camada == "ativo":
@@ -2735,7 +2754,7 @@ class DesenhoPlantaMixin:
                     item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina", "protendida",
-                                    "protendida_listras", "rampa", "rampa_interrupcao"):   # cores fixas
+                                    "protendida_listras", "rampa", "rampa_interrupcao", "seta_rampa"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)

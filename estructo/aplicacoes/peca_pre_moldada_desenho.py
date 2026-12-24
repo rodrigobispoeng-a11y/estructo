@@ -185,10 +185,11 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
     """A peça em 3D, sem escala, com as alças e o centro de gravidade: o canto de cima à esquerda em (`x0`, `topo`), reduzida
     para caber na `largura` ou na `altura` (D-2824)."""
     v3, t = vista_3d_peca, f.t
-    linhas = v3.linhas(peca)
+    vista = v3.Vista(peca)
+    linhas = vista.linhas()
     xs, ys = zip(*(p for linha in linhas for p in linha))
     k = min(1.0, *(q / (max(z) - min(z)) for q, z in ((largura, xs), (altura, ys)) if q))
-    proj = v3.projecao(peca)
+    proj = vista.projecao
 
     def na_folha(p):
         return x0 + (p[0] - min(xs)) * k, topo + (p[1] - max(ys)) * k
@@ -201,7 +202,8 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
         meio = (x.u0 + x.u1) / 2
         pontos = ([v3.ponto(peca, s + i, meio, x.v0 - j) for i, j in meia_volta] if peca.elemento == pc.PILAR
                   else [v3.ponto(peca, s + i, meio, x.v1 + j) for i, j in meia_volta])
-        f.prim(N_ALCA, "Polilinha", [na_folha(proj(p)) for p in pontos])
+        for a, b in vista.visiveis(itertools.pairwise(pontos)):
+            f.prim(N_ALCA, "Linha", [na_folha(a), na_folha(b)])
     s, u, v = v3.centro_de_gravidade(peca)
     x, y = na_folha(proj(v3.ponto(peca, s, u, v)))
     r = CENTRO_MM * f.mm

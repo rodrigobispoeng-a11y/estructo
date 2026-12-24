@@ -268,9 +268,13 @@ class _Prancha:
             def da_ponta(s, final=final):
                 return self.comprimento - s if final else s
             dente = ponta.dados.dente
-            for v, fundo in ((ponta.estribos, H - dente[1] if dente else 0.0), (ponta.suspensao, 0.0)):
-                if v is not None:
-                    em_pe([da_ponta(s) for s in _ao_longo(v.s0, v.s1, v.quantidade, v.nas_duas_pontas)], fundo + cob, H - cob)
+            recuo = cob if dente else 0.0                   # a suspensão começa na face do rebaixo, com o cobrimento
+            v = ponta.suspensao
+            if v is not None:
+                passo = v.espacamento_cm / 100.0
+                em_pe([da_ponta(v.s0 + recuo + passo * i) for i in range(v.quantidade)], cob, H - cob)
+            v = ponta.estribos
+            em_pe([da_ponta(max(s, cob)) for s in _ao_longo(v.s0, v.s1, v.quantidade)], (H - dente[1] if dente else 0.0) + cob, H - cob)
             for laco, desde in ((ponta.costura, 0.0), (ponta.tirante, 0.0), (ponta.adicionais, dente[0] if dente else 0.0)):
                 for v in laco.y if laco else ():
                     self.d.linha(N_ESTRIBO, *((self.x(da_ponta(s)), v * k)
@@ -617,11 +621,9 @@ class _Prancha:
 
 
 # --- formas -----------------------------------------------------------------------------------------
-def _ao_longo(s0: float, s1: float, n: int, nas_duas_pontas: bool = False) -> list[float]:
-    """As posições de `n` estribos iguais no trecho: nas pontas dele ou a meio passo delas, para duas faixas vizinhas não
-    porem dois no mesmo lugar."""
-    if nas_duas_pontas and n > 1:
-        return [s0 + (s1 - s0) * i / (n - 1) for i in range(n)]
+def _ao_longo(s0: float, s1: float, n: int) -> list[float]:
+    """As posições de `n` estribos iguais no trecho, a meio passo das pontas dele, para duas faixas vizinhas não porem dois no
+    mesmo lugar."""
     return [s0 + (s1 - s0) * (i + 0.5) / n for i in range(n)]
 
 

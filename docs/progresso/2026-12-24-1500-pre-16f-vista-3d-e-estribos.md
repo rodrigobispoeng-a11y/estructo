@@ -4,5 +4,7 @@
   estribo e cada camada de laço.
 - **Critérios novos:** «vista 3D com alças e centro de gravidade no desenho de fôrma» e «estribos e laços um a um na elevação armada da viga», os dois ligados.
 - **Conferência:** arestas visíveis de uma caixa e de um pilar redondo e centros de gravidade à mão (`tests/test_vista_3d_peca_pre16f.py`).
-- **Pendências:** D-2824 (viga que dobra em planta sai sem a vista 3D).
+- **Revisão:** a primeira rodada reprovou: centro de gravidade sem o consolo da lateral da viga e estribo da suspensão na face do dente; também a quina riscada onde o
+  consolo continua a face do pilar e o consolo aberto no pilar redondo. Corrigido com teste.
+- **Pendências:** D-2824 (viga que dobra em planta sai sem a vista 3D; alças da viga calha).
 - **Capturas:** `docs/capturas/pre-16f-viga.png` e `docs/capturas/pre-16f-pilar.png`.

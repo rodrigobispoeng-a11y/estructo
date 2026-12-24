@@ -78,29 +78,131 @@ def solidos(peca) -> list[tuple]:
     """[(vértices, triângulos, arestas)] da peça e de cada consolo dela."""
     eixo = _Reto(_em_pe(peca))
     saida = [_malha(eixo, [(t.s0, t.s1, _na_grade(t.poligono)) for t in peca.trechos])]
-    for c in _consolos(peca):
-        triangulos = [(f[0], a, b) for f in FACES_CONSOLO for a, b in zip(f[1:], f[2:])]
-        saida.append(([(*p, z) for p, z in consolo_na_peca._vertices(c)], triangulos, ARESTAS_CONSOLO))
-    return saida
+    triangulos = [(f[0], a, b) for f in FACES_CONSOLO for a, b in zip(f[1:], f[2:])]
+    return saida + [(vertices, triangulos, ARESTAS_CONSOLO) for vertices in _vertices_dos_consolos(peca)]
 
 
 def _consolos(peca) -> list:
     return consolo_na_peca.do_pilar(peca) if _em_pe(peca) else []
 
 
+def _na_lateral(peca) -> list[tuple]:
+    """Os consolos na lateral da viga: (s do eixo, u da face, lado, topo, b, comprimento, altura na ponta, mísula)."""
+    if _em_pe(peca):
+        return []
+    saida = []
+    for s, lado, rebaixo, b, c, h_ponta, h_misula in peca.consolos:
+        trecho = next((t for t in peca.trechos if t.s0 - NA_FRENTE <= s <= t.s1 + NA_FRENTE), peca.trechos[-1])
+        saida.append((s, trecho.u1 if lado > 0.0 else trecho.u0, math.copysign(1.0, lado), trecho.v1 - rebaixo, b, c, h_ponta,
+                      h_misula))
+    return saida
+
+
+def _vertices_dos_consolos(peca) -> list[list]:
+    """Os dez vértices de cada consolo, na ordem de `consolo_na_peca._vertices`."""
+    saida = [[(*p, z) for p, z in consolo_na_peca._vertices(c)] for c in _consolos(peca)]
+    for s, face, lado, topo, b, c, h_ponta, h_misula in _na_lateral(peca):
+        planta = [(s + i * b / 2, face + lado * d) for i, d in ((-1, 0.0), (-1, c), (1, c), (1, 0.0))]
+        baixo = topo - h_ponta - h_misula
+        saida.append([(*p, topo) for p in planta] + [(*p, z) for p, z in zip(planta, (baixo, topo - h_ponta, topo - h_ponta, baixo))]
+                     + [(*planta[0], baixo), (*planta[3], baixo)])
+    return saida
+
+
 # --- linhas visíveis ---------------------------------------------------------------------------------
+class Vista:
+    """A peça projetada, para tirar das linhas o que o concreto encobre."""
+
+    def __init__(self, peca) -> None:
+        self.peca, self.projecao = peca, projecao(peca)
+        self.segmentos, triangulos = [], []
+        for vertices, tris, arestas in solidos(peca):
+            vertices, tris = np.asarray(vertices, float), np.asarray(tris, int)
+            pts = vertices @ self.projecao.matriz.T
+            self.segmentos += [(vertices[a], vertices[b]) for a, b in _arestas_do_desenho(vertices, pts, tris, arestas)]
+            triangulos.append(pts[tris])
+        self.encobre = _Encobre(np.concatenate(triangulos))
+
+    def linhas(self) -> list[tuple]:
+        """[((x0, y0), (x1, y1))] em m na folha: as arestas que se veem, com os furos da viga na face da frente."""
+        no_plano, encontros = [], []
+        for c in _consolos(self.peca):
+            no_plano += _no_mesmo_plano(c, self.peca.comprimento)
+            encontros += _encontro_com_o_pilar(c)
+        segmentos = self.segmentos
+        for tirar in no_plano:
+            segmentos = [resto for x in segmentos for resto in _sem_o_trecho(*x, *tirar)]
+        return self.visiveis([*segmentos, *encontros, *_furos(self.peca)])
+
+    def visiveis(self, segmentos) -> list[tuple]:
+        """As partes de cada segmento (dois pontos da peça, em m) que se veem, na folha."""
+        m = self.projecao.matriz
+        return [(tuple(map(float, p[:2])), tuple(map(float, q[:2]))) for a, b in segmentos
+                for p, q in self.encobre.visivel(m @ np.asarray(a, float), m @ np.asarray(b, float))]
+
+
 def linhas(peca) -> list[tuple]:
-    """[((x0, y0), (x1, y1))] em m na folha: as arestas que se veem, com os furos da viga na face da frente."""
-    proj = projecao(peca)
-    segmentos, triangulos = [], []
-    for vertices, tris, arestas in solidos(peca):
-        pts = np.asarray(vertices, float) @ proj.matriz.T
-        tris = np.asarray(tris, int)
-        segmentos += [(pts[a], pts[b]) for a, b in _arestas_do_desenho(np.asarray(vertices, float), pts, tris, arestas)]
-        triangulos.append(pts[tris])
-    segmentos += [(proj.matriz @ np.array(a), proj.matriz @ np.array(b)) for a, b in _furos(peca)]
-    planos = _Encobre(np.concatenate(triangulos))
-    return [(tuple(map(float, p[:2])), tuple(map(float, q[:2]))) for a, b in segmentos for p, q in planos.visivel(a, b)]
+    return Vista(peca).linhas()
+
+
+def _no_mesmo_plano(c, fim: float) -> list[tuple]:
+    """Os trechos de aresta entre a face do pilar e a do consolo que a continua no mesmo plano: ali não há linha, como nas
+    vistas da fôrma (D-2822). De lado, a quina do pilar; em cima, o consolo que nasce no topo dele."""
+    fora = np.array([math.cos(c.direcao), math.sin(c.direcao)])
+    secao = [np.asarray(p, float) for p in c.secao]
+    saida = []
+    for p in c.face:
+        for k, q in enumerate(secao):
+            if math.dist(p, q) > NA_FRENTE:
+                continue
+            for r in (secao[k - 1], secao[(k + 1) % len(secao)]):
+                lado = (r - q) / max(math.dist(r, q), 1e-12)
+                if lado @ fora < -1.0 + 1e-6:              # o lado do pilar vem na direção do consolo
+                    saida.append(((*p, c.base), (*p, c.topo)))
+    if abs(c.topo - fim) <= NA_FRENTE:
+        saida.append(((*c.face[0], c.topo), (*c.face[1], c.topo)))
+    return saida
+
+
+def _sem_o_trecho(a, b, p, q) -> list[tuple]:
+    """O segmento a-b sem a parte que coincide com p-q, da mesma reta."""
+    a, b, p, q = (np.asarray(x, float) for x in (a, b, p, q))
+    comprimento = float(np.linalg.norm(b - a))
+    if comprimento < NA_FRENTE:
+        return [(a, b)]
+    d = (b - a) / comprimento
+    t0, t1 = sorted(((p - a) @ d, (q - a) @ d))
+    if any(np.linalg.norm(x - a - ((x - a) @ d) * d) > NA_FRENTE for x in (p, q)):
+        return [(a, b)]
+    if min(t1, comprimento) - max(t0, 0.0) <= NA_FRENTE:
+        return [(a, b)]
+    return [(a + d * x, a + d * y) for x, y in ((0.0, t0), (t1, comprimento)) if y - x > NA_FRENTE]
+
+
+def _encontro_com_o_pilar(c) -> list[tuple]:
+    """A linha em que o topo, o fundo e os lados do consolo entram na face que não é plana (pilar redondo, quina)."""
+    from shapely.geometry import LineString, Polygon
+    if math.dist(c.planta[0], c.face[0]) <= NA_FRENTE and math.dist(c.planta[3], c.face[1]) <= NA_FRENTE:
+        return []
+    fora = (math.cos(c.direcao), math.sin(c.direcao))
+    meio = tuple((a + b) / 2 for a, b in zip(*c.face))
+    baixo = c.base
+
+    def frente(p) -> float:
+        return (p[0] - meio[0]) * fora[0] + (p[1] - meio[1]) * fora[1]
+
+    def fundo(p):                                          # a mísula sobe da face até a ponta
+        return (*p, baixo + c.h_misula * min(max(frente(p) / c.comprimento, 0.0), 1.0))
+    contorno = LineString([*c.secao, c.secao[0]]).intersection(Polygon(c.planta))
+    saida = []
+    for parte in getattr(contorno, "geoms", [contorno]):
+        pts = list(parte.coords) if parte.length > NA_FRENTE else []
+        for p, q in zip(pts, pts[1:]):
+            saida += [((*p, c.topo), (*q, c.topo)), (fundo(p), fundo(q))]
+        for p in (pts[0], pts[-1]) if pts else ():
+            if min(math.dist(p, x) for x in c.face) <= NA_FRENTE:
+                saida.append((fundo(p), (*p, c.topo)))
+    return saida
 
 
 def _arestas_do_desenho(vertices, pts, tris, arestas) -> list[tuple[int, int]]:
@@ -201,5 +303,8 @@ def centro_de_gravidade(peca) -> tuple[float, float, float]:
         for volume, s, d in ((c.b * c.comprimento * c.h_ponta, c.topo - c.h_ponta / 2, c.comprimento / 2),
                              (c.b * c.comprimento * c.h_misula / 2, c.topo - c.h_ponta - c.h_misula / 3, c.comprimento / 3)):
             partes.append((volume, s, (x0 + x1) / 2 + fora[0] * d, (y0 + y1) / 2 + fora[1] * d))
+    for s, face, lado, topo, b, c, h_ponta, h_misula in _na_lateral(peca):
+        partes.append((b * c * h_ponta, s, face + lado * c / 2, topo - h_ponta / 2))
+        partes.append((b * c * h_misula / 2, s, face + lado * c / 3, topo - h_ponta - h_misula / 3))
     total = sum(p[0] for p in partes)
     return tuple(sum(p[0] * p[k] for p in partes) / total for k in (1, 2, 3))

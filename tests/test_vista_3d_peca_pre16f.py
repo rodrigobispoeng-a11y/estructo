@@ -100,11 +100,11 @@ def test_vista_na_forma_da_viga_e_do_pilar(monkeypatch):
     viga, pilar = docs[-1], docs[0]
     assert {"VISTA 3D", "283,6 cm da ponta esquerda", "35,4 cm do fundo"} <= set(_textos(viga))
     assert {"Vista 3D", "230 cm da base"} <= set(_textos(pilar))
-    alcas = sum(o.nivel == pd.N_ALCA for o in viga.objetos)
     x1 = pd.caixa(viga)[2]
     _sem("pre_moldados_vista_3d", monkeypatch)
     sem = pd.documentos(e)[-1]
-    assert "VISTA 3D" not in _textos(sem) and alcas - sum(o.nivel == pd.N_ALCA for o in sem.objetos) == 2
+    assert "VISTA 3D" not in _textos(sem)
+    assert sum(o.nivel == pd.N_ALCA for o in viga.objetos) - sum(o.nivel == pd.N_ALCA for o in sem.objetos) >= 2 * 8
     assert x1 == pytest.approx(pd.caixa(sem)[2])             # a vista cabe embaixo da peça
 
 
@@ -127,7 +127,62 @@ def test_cada_estribo_e_cada_laco_na_elevacao(com_dente, monkeypatch):
 
 
 def test_posicoes_dos_estribos():
-    """Dez estribos em 1 m: a meio passo das pontas; na suspensão, um em cada ponta do trecho."""
+    """Dez estribos em 1 m: a meio passo das pontas do trecho."""
     xs = vd._ao_longo(1.0, 2.0, 10)
     assert (xs[0], xs[-1]) == pytest.approx((1.05, 1.95)) and xs[1] - xs[0] == pytest.approx(0.10)
-    assert vd._ao_longo(0.0, 0.16, 5, True) == pytest.approx([0.0, 0.04, 0.08, 0.12, 0.16])
+
+
+@pytest.mark.parametrize("dentes", ((True, True), (True, False), (False, False)))
+def test_estribos_e_lacos_respeitam_o_cobrimento(dentes, monkeypatch):
+    """Cada traço a pelo menos 2,5 cm de todas as faces, também na face em pé do dente."""
+    from shapely.geometry import LineString, Polygon
+    e, peca = _viga(*dentes)
+    a = pv.armar(_dados(dentes=tuple((0.25, 0.35) if x else None for x in dentes)))
+    tracos = []
+    original = vd._Prancha._estribos_na_elevacao
+
+    def espiar(self):
+        antes = len(self.d.objetos)
+        original(self)
+        tracos.extend([(x / self.d.m, y / self.d.m) for x, y in o.primitiva.pontos] for o in self.d.objetos[antes:])
+        baixo, cima = self._contorno()
+        tracos.append((Polygon(baixo + cima[::-1]), self.k))
+    monkeypatch.setattr(vd._Prancha, "_estribos_na_elevacao", espiar)
+    vd.documento(e, [va.PecaArmada(peca, a)])
+    concreto, k = tracos.pop()
+    assert len(tracos) > 40
+    dentro = concreto.buffer(-0.025 * k + 1e-6, join_style="mitre")
+    assert all(dentro.buffer(1e-6).covers(LineString(t)) for t in tracos)
+
+
+def test_consolo_na_lateral_da_viga_entra_no_centro_de_gravidade():
+    """Retangular 30 × 60 × 7,56: 1,3608 em (3,78; 0,15; 0,30); consolo à esquerda, no topo, com o eixo a 1,50: 0,032 em (0,50; 0,50)
+    e a mísula, 0,016 em (0,4333; 0,3333)."""
+    from dataclasses import replace
+    _e, peca = _viga()
+    trecho = replace(peca.trechos[0], s1=7.56, u1=0.30, v1=0.60, area=0.18, contorno=())
+    com = replace(peca, trechos=(trecho,), consolos=((1.5, 1.0, 0.0, 0.40, 0.40, 0.20, 0.20),))
+    assert com.volume == pytest.approx(1.4088)
+    esperado = [(1.3608 * a + 0.032 * b + 0.016 * c) / 1.4088 for a, b, c in
+                ((3.78, 1.5, 1.5), (0.15, 0.50, 0.30 + 0.40 / 3), (0.30, 0.50, 0.40 - 0.20 / 3))]
+    assert v3.centro_de_gravidade(com) == pytest.approx(esperado, abs=1e-6)
+    assert len(v3.linhas(com)) > len(v3.linhas(replace(com, consolos=())))
+
+
+def test_consolo_da_largura_do_pilar_nao_risca_a_quina():
+    """A face da frente do pilar continua na do consolo: a quina da direita para no topo e no fundo dele."""
+    peca = peca_de(edificio((MISULA, DIREITA, 0.0, 0.61)))
+    x = v3.projecao(peca)(v3.ponto(peca, 0.0, 0.40, 0.0))[0]
+    em_pe = [p for p in v3.linhas(peca) if abs(p[0][0] - x) < 1e-6 and abs(p[1][0] - x) < 1e-6]
+    esperado = (4.60 - 0.40) * math.cos(v3.ELEVACAO)
+    assert _comprimento(em_pe) == pytest.approx(esperado, abs=1e-3)
+
+
+def test_consolo_em_pilar_redondo_fecha_no_cilindro():
+    """Consolo de 20 na frente do cilindro de 50: o topo dele encontra o pilar num arco de corda 20 cm."""
+    e = edificio((RETO, -CIMA, 0.0, 0.61))
+    for lance in e.pilares[0].lances:
+        lance.poligono = [(0.25 * math.cos(k * math.pi / 32), 0.25 * math.sin(k * math.pi / 32)) for k in range(64)]
+    c, = v3._consolos(peca_de(e))
+    no_topo = [x for x in v3._encontro_com_o_pilar(c) if x[0][2] == x[1][2] == c.topo]
+    assert _comprimento(no_topo) == pytest.approx(0.5 * math.asin(0.10 / 0.25), abs=1e-3)

@@ -29,6 +29,7 @@ from itertools import pairwise
 from estructo import memoria as me
 from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
+from estructo.vigas import peca_flecha as pf
 
 NORMA = "NBR 6118:2023"
 CATEGORIA = "Vigas"
@@ -66,6 +67,7 @@ def _dados(vp, d) -> me.Secao:
 # viga saem numa tabela cada (uma linha por seção ou vão); o passo que não atende abre embaixo com a conta
 COLUNAS_FLEXAO = ("Seção", "Md (tf·m)", "d (cm)", "x/d", "As,calc (cm²)", "As,mín (cm²)", "As + As′ (cm²)",
                   "As,máx (cm²)")
+COLUNAS_FLECHA_DA_PECA = ("Peça", "L (m)", "Sozinha (limite), cm", "Solidarizada (limite), cm", "Final (limite), cm")
 COLUNAS_FLECHA = ("Vão", "ℓ (m)", "ai (cm)", "αf", "a (cm)", "Limite (cm)")
 
 
@@ -225,6 +227,25 @@ def _flecha(f) -> me.Secao:
     return me.Secao(f"{nome}: flecha (17.3.2.1 e 13.3)", [me.ChaveValor(pares), v], resumo=resumo)
 
 
+def _flecha_da_peca(nome: str, f) -> me.Secao:
+    """NBR 9062:2017, 5.4.2 e tabela 8: a flecha da peça pré-moldada em cada fase (`peca_flecha`, D-2929); no resumo, o limite entre parênteses."""
+    def cm(v):
+        return _br(v * 100.0)
+    parcelas = [("Vão", f"L = {_br(f.vao)} m, entre os eixos dos apoios"),
+                ("Montagem, na peça sozinha", f"{cm(f.montagem)} cm, αf = {_br(f.alfas[0])} (peso da peça, da laje e da capa)"),
+                ("Demais permanentes", f"{cm(f.permanentes)} cm, αf = {_br(f.alfas[1])}"),
+                ("Variável, quase permanente", f"{cm(f.variaveis)} cm, αf = {_br(f.alfas[2])}")]
+    fases = [me.Verificacao(f"Flecha: {x.nome}", x.flecha * 100.0, x.limite * 100.0, "cm", "NBR 9062:2017 5.4.2, tabela 8", _situacao(x.ok),
+                            combinacao="quase permanente", expressao=f"a ≤ L/{x.den}",
+                            calculo=f"a = {cm(x.flecha)} cm {'≤' if x.ok else '>'} L/{x.den} = {cm(x.limite)} cm") for x in f.fases]
+    blocos = [me.ChaveValor(parcelas), *fases]
+    if f.contraflecha > 0.0:
+        blocos.append(me.Aviso(f"Contraflecha que leva todas as fases ao limite: {cm(f.contraflecha)} cm (até L/300 na fabricação)"))
+    por_nome = {x.nome: f"{cm(x.flecha)} ({cm(x.limite)})" for x in f.fases}
+    resumo = (COLUNAS_FLECHA_DA_PECA, [nome, _br(f.vao), *(por_nome.get(n, "-") for n in (pf.SOZINHA, pf.SOLIDARIZADA, pf.FINAL))])
+    return me.Secao(f"{nome}: flecha por fases", blocos, resumo=resumo)
+
+
 def _regra_wk(secoes) -> str:
     """D-2250: a maior das duas expressões (padrão, como o TQS) ou a menor (17.3.3.2)."""
     r = next((s.resultado for s in secoes if s.resultado is not None), None)
@@ -317,8 +338,10 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
         if len(mesmos) > 1:
             rot += f", trecho {mesmos.index(t) + 1}"
         m.secoes.append(_cortante(t, rot))
-    m.secoes += [_flecha(f) for f in vp.flechas]
-    if not vp.flechas:
+    da_peca = getattr(vp, "flechas_da_peca", ())
+    # PRE.11c: na peça pré-moldada, as fases; a final é a mesma de `vp.flechas`
+    m.secoes += [_flecha_da_peca(nome_, f) for nome_, f in da_peca] if da_peca else [_flecha(f) for f in vp.flechas]
+    if not vp.flechas and not da_peca:
         m.pendencias.append("flechas não calculadas no processamento (sem combinação quase permanente ou sem grelha)")
     fis = getattr(vp, "fissuracao", None)
     if fis is not None and (fis.secoes or fis.avisos):

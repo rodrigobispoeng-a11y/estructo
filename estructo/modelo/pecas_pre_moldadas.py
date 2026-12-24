@@ -834,7 +834,7 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     sem_calculo = [p.nome for p in lista if p.com_capa]
     if sem_calculo:
         saida.append(("PRE-11", "peças com capa: a armadura da peça conta com o saque, o içamento, a montagem e a ligação com a capa. Com "
-                                "engaste na ligação, a armadura negativa da capa sai em desenho próprio. Faltam as flechas por etapa: "
+                                "engaste na ligação, a armadura negativa da capa sai em desenho próprio. As flechas por fase saem na memória da viga, depois do detalhamento: "
                                 f"{_nomes(sem_calculo)}."))
     de_fora = [p.nome for p in lista if p.dentes_de_fora]
     if de_fora:

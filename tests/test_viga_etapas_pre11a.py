@@ -216,4 +216,4 @@ def test_peca_com_capa_sai_por_peca_com_as_etapas():
     assert doc.aplicacao["ligacao"]["tau"] > 0.0
     assert any("rugosa" in t for t in _textos(doc)) and any("armadura da capa" in a for a in avisos)
     assert any(f.tipo == "estribo" and f.comprimento_cm > 2 * (25 + 55) for f in _ferros(doc))
-    assert "flechas por etapa" in dict(pc.avisos(e))["PRE-11"]
+    assert "flechas por fase" in dict(pc.avisos(e))["PRE-11"]

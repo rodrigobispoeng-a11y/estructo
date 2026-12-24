@@ -6,6 +6,7 @@ dos apoios; na viga já articulada no pórtico nada muda, na contínua o momento
 - saque, transporte e içamento: a peça suspensa pelas duas alças, com o fck de cada idade, peso × coeficiente dinâmico × γf;
 - montagem: a peça sozinha com o peso próprio, o da laje e o da capa, e a ligação dela com a capa (`peca_etapas`, PRE.11a);
 - abertura de fissuras na combinação frequente (17.3.3.2), quando ela vem com os esforços;
+- flecha por fases, só como aviso (`peca_flecha`, PRE.11c);
 - cortante pelo modelo I (17.4.2.2) na alma, em três faixas: 20 %, 60 % e 20 % do trecho entre as pontas;
 - pontas: `ponta_pre_moldada`; aba que recebe laje (T e L invertidos): `aba_de_apoio`.
 """
@@ -25,6 +26,7 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
 from estructo.vigas import peca_etapas as pe
+from estructo.vigas import peca_flecha as pf
 from estructo.vigas import ponta_pre_moldada as pt
 
 BITOLAS_BAIXO = (10.0, 12.5, 16.0, 20.0, 25.0)
@@ -198,6 +200,7 @@ class DadosViga:
     capa: pe.Capa | None = None
     # PRE.11b (D-2928): em cada ponta com engaste, (largura, altura útil, fck) da seção em que a armadura da capa trabalha
     negativas: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+    flecha: pf.DadosFlecha | None = None                            # PRE.11c (D-2929)
 
     @property
     def acima(self) -> float:
@@ -251,6 +254,7 @@ class VigaArmada:
     avisos: list[str] = field(default_factory=list)
     etapas: tuple[pe.Etapa, ...] = ()
     ligacao: pe.LigacaoComCapa | None = None
+    flecha: pf.FlechaDaPeca | None = None
 
 
 def _arranjo(n: int, phi: float, largura: float, c: float, phi_t: float, brita: float) -> dt.Arranjo | None:
@@ -378,9 +382,10 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
         pele = dt.armar_pele(area_pele, PHI_PELE, s.bw * 100.0, c * 100.0, phi_t, recuo(cima, s.h_cima, s.misula_cima),
                              s.h * 100.0 - recuo(baixo, s.h_baixo, s.misula_baixo))
     etapas = _etapas(d, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem)
-    avisos += _da_montagem(d, ligacao) + _tirantes_da_norma(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
+    flecha = pf.calcular(d, baixo, cima)
+    avisos += pf.avisos(flecha) + _da_montagem(d, ligacao) + _tirantes_da_norma(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
     return VigaArmada(d, baixo, cima, pele, _construtivas(d, phi_t), adotado, faixas, mesas, pontas, util, max(msd, minimo),
-                      mrd, (negativo, positivo), saque, wk, avisos, etapas, ligacao)
+                      mrd, (negativo, positivo), saque, wk, avisos, etapas, ligacao, flecha)
 
 
 def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem) -> tuple:

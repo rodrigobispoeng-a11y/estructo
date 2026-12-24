@@ -3562,7 +3562,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 6000)
             return False
-        if not self._executar_dominio(alterar(e, pis.id, {"cortes": [*pis.cortes, corte]})):
+        if not self._executar_dominio(alterar(e, pis.id, cortes=[*pis.cortes, corte])):
             return False
         self.statusBar().showMessage(f"Corte {corte['nome']}-{corte['nome']} na {pis.nome}; o detalhe sai com ele",
                                      6000)
@@ -6107,7 +6107,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return janela
 
     def abrir_interacao_solo(self, calcular=None):
-        """SE.7: a interação solo-estrutura dos blocos sobre estacas (critérios, processamento e resultados)."""
+        """SE.7: a interação solo-estrutura (critérios, processamento e resultados) e a bacia de recalques do edifício."""
         from estructo_ui.janelas import interacao_solo_estrutura
         e = self._edificio_de_trabalho()
         if e is None:

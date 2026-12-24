@@ -358,7 +358,7 @@ class _Viga:
                 yp = y0 + a / E
                 self.d.linha(N_ELEVACAO, (self.X(b.s0), yp), (self.X(b.s1), yp))
             return
-        y = (self.yb(0.5 * (b.s0 + b.s1)) + (c + b.phi / 20) / E if b.face == am.INFERIOR
+        y = (self.H + am._nivel_da_barra(b, self.ent) / E + (c + b.phi / 20) / E if b.face == am.INFERIOR
              else self.yt_min(b.s0, b.s1) - (c + b.phi / 20) / E)        # D-798: sob o topo mais baixo
         sinal = 1.0 if b.face == am.INFERIOR else -1.0
         x0, x1 = self.X(b.s0), self.X(b.s1)
@@ -555,6 +555,8 @@ class _Viga:
                                              for v in (p[4], p[5])})
             for k, ln in enumerate(linhas):
                 y = ys[k]
+                self._chamadas_de_dentro = [self._caixa_da_chamada(o, ys[k + 1]) for o in linhas[k + 1]
+                                            if self._chamada_em_duas(o)] if k + 1 < n else []
                 for b in ln:
                     with self.d.no_conjunto(*self.chave(b)):        # a barra rebatida e os textos dela
                         self._rebatida(b, y, face == am.SUPERIOR)
@@ -754,6 +756,8 @@ class _Viga:
         if any(ap.s0 - 1e-6 <= p <= ap.s1 + 1e-6 and (p < PONTA_AMARRADA or p > L - PONTA_AMARRADA)
                for ap in extremos for p in (b.s0, b.s1)):
             return
+        if b.face == am.INFERIOR and am.dobrada_no_degrau_do_fundo(b, self.ent):
+            return None                                   # D-2705: a perna na face oposta do apoio já posiciona a barra
         opcoes = []
         for s in (b.s0, b.s1):
             if s < PONTA_AMARRADA or s > L - PONTA_AMARRADA:
@@ -899,6 +903,14 @@ class _Viga:
             w, fundo = pd.comprimento_linha(q + [c]), CHAMADA_INF
         return meio - w / 2, meio + w / 2, fundo
 
+    def _caixa_da_chamada(self, b: am.BarraViga, y: float) -> tuple:
+        """Caixa da chamada em duas linhas do positivo curto da fila de dentro, desenhado depois do da fila de fora: o valor do
+        trecho reto da fila de fora desvia dela (V305 da OBRA-3, «C=98» sobre «216», 24/12/2026)."""
+        x0, x1, fundo = self._faixa_chamada(b)
+        w = x1 - x0
+        meio = self._meio_da_chamada(b, y, False, self.X(b.s0), self.X(b.s1), w)
+        return meio - w / 2 - 0.05, meio + w / 2 + 0.05, y - fundo - 0.03, y - 0.08, "cham"
+
     def _rebatida(self, b: am.BarraViga, y: float, cima: bool) -> None:
         d, n = self.d, self.arm.marca(b)
         x0, x1 = self.X(b.s0), self.X(b.s1)
@@ -934,7 +946,7 @@ class _Viga:
             def bate(xc):
                 return any(o[4] == "cham" and xc - lw / 2 - 0.05 < o[1] and o[0] < xc + lw / 2 + 0.05
                            and y + RETO_TEXTO - 0.02 < o[3] and o[2] < y + RETO_TEXTO + T + 0.02
-                           for o in self.ocupado if len(o) > 4)
+                           for o in self.ocupado + getattr(self, "_chamadas_de_dentro", []) if len(o) > 4)
             if bate(xm):
                 passo_x = 0.1
                 cands = [xm + sx * i * passo_x for i in range(1, 80) for sx in (1, -1)]
@@ -1135,6 +1147,11 @@ class _Viga:
                         tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), py + R_PONTO * math.sin(t)))
                                                 for t in ang], padrao_hachura="Sólida"))
             ym = (ya + yb_) / 2
+            # D-2705: a camada no meio da altura (barra de baixo da viga mais rasa) tem a chamada dela ali: a da pele vai para
+            # o lugar livre mais perto
+            folga = T_ROT_CORTE + 0.06
+            ym = min([ym] + [y + s * folga for y in grupos for s in (1, -1)],
+                     key=lambda y: (any(abs(y - g) < folga - 1e-9 for g in grupos), abs(y - ym)))
             for py in alturas_pele:              # as chamadas da pele convergem num ponto antes do texto (V256)
                 d.linha(N_COTA_PONTA, (e1 - r, py), (xr - 0.11, ym))
             d.palavras(N_TEXTOS_ARMACAO, [f"{n}x2", f"ø {texto_bitola(pele.phi)}"], (xr, ym - ROT_CORTE_BASE),

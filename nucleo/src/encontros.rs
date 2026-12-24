@@ -89,7 +89,7 @@ impl From<clipper::Erro> for Recusa {
 // ------------------------------------------------------------------------------------------------- aritmética do Python
 
 /// `sum(...)` de floats do CPython 3.12+ (começa no inteiro 0; Neumaier, `builtin_sum_impl`). Vazia: 0.
-fn soma_py<I: Iterator<Item = f64>>(mut it: I) -> f64 {
+pub(crate) fn soma_py<I: Iterator<Item = f64>>(mut it: I) -> f64 {
     let Some(primeiro) = it.next() else { return 0.0 };
     let mut f = 0.0 + primeiro; // `0 + x`: o int 0 vira 0.0 (0 + -0.0 = 0.0)
     let mut c = 0.0f64;
@@ -109,7 +109,7 @@ fn soma_py<I: Iterator<Item = f64>>(mut it: I) -> f64 {
 }
 
 /// `round(x, n)` do Python (dtoa correta, empate para o par; a formatação do Rust é exata e faz o mesmo).
-fn arredondar(x: f64, n: usize) -> f64 {
+pub(crate) fn arredondar(x: f64, n: usize) -> f64 {
     if !x.is_finite() {
         return x;
     }

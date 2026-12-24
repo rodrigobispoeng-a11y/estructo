@@ -789,8 +789,7 @@ def _plano_feixe(ctx, face, bar, L, ts_orig, dados, dim):
     for fm in fams:
         fm['ts_ok'] = []
         for T in fm['ts']:
-            ok = fm['lo_ok'] <= T <= fm['hi_ok'] if 'lo_ok' in fm else \
-                dados['lo'] + faixa / 2. + ctx.cs <= T <= dados['hi'] - faixa / 2. - ctx.cs
+            ok = dados['lo'] + faixa / 2. + ctx.cs <= T <= dados['hi'] - faixa / 2. - ctx.cs
             if ok:
                 fm['ts_ok'].append(T)
             centros.append((T, fm['n'] if ok else 0, ok, fm['s']))

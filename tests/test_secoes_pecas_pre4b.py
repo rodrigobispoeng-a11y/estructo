@@ -279,7 +279,7 @@ def test_relatorio_e_aviso_dizem_a_secao():
 def test_detalhe_de_armadura_leva_a_tarja():
     from estructo.aplicacoes import vigas_do_modelo as vm
     from estructo.desenho import tarja_igualado as tj
-    for forma, tarja in (("I", True), ("Retangular", False)):
+    for forma, tarja in (("Calha", True), ("I", False), ("Retangular", False)):      # I: armada por peça na PRE.16c
         p, e, _v = viga(forma, 0.40, 0.80)
         docs, avisos = vm.documentos(p, e)
         assert [d.nivel(tj.N_TARJA_SECAO) is not None for d in docs if d.nome == "V1"] == [tarja], avisos

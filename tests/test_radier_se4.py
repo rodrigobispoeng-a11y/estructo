@@ -39,8 +39,9 @@ def _edificio(modelo: str, contorno, pilares, vigas, h: float, kv: float) -> tup
 
 @pytest.fixture(scope="module", params=["IV", "VI"])
 def quadrado(request):
-    proj, ed = _edificio(request.param, [(0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0)], [(1.0, 1.0), (5.0, 1.0), (1.0, 4.0), (5.0, 4.0)],
-                         [[(1.0, 1.0), (5.0, 1.0)], [(1.0, 4.0), (5.0, 4.0)], [(1.0, 1.0), (1.0, 4.0)], [(5.0, 1.0), (5.0, 4.0)]], 0.40, 20000.0)
+    # centrado na origem da malha: as linhas também ficam simétricas
+    proj, ed = _edificio(request.param, [(-3.0, -2.5), (3.0, -2.5), (3.0, 2.5), (-3.0, 2.5)], [(-2.0, -1.5), (2.0, -1.5), (-2.0, 1.5), (2.0, 1.5)],
+                         [[(-2.0, -1.5), (2.0, -1.5)], [(-2.0, 1.5), (2.0, 1.5)], [(-2.0, -1.5), (-2.0, 1.5)], [(2.0, -1.5), (2.0, 1.5)]], 0.40, 20000.0)
     ed.pavimentos[0].lajes[0].base_elastica_tensao_admissivel = 0.0
     return ra.do_edificio(proj, ed)[0]
 
@@ -53,8 +54,8 @@ def test_equilibrio_do_radier_nos_dois_modelos(quadrado):
     total = r.solo.media["CAR1"] * r.solo.area
     assert 25.0 * (sem_vigas + 0.10 * 12.4) <= total <= 25.0 * (sem_vigas + 0.10 * 14.0)
     assert r.volume == pytest.approx(12.0)
-    # D-2810: a faixa de borda conta; só ficam fora os nós sob os pilares
-    assert 0.95 * 30.0 <= r.solo.area <= 30.0 + 1e-6
+    # D-2810: a faixa de borda conta
+    assert 0.98 * 30.0 <= r.solo.area <= 30.0 + 1e-6
     # duas simetrias: sem distorção
     assert r.solo.distorcao < 1e-5
     assert r.solo.recalque_max == pytest.approx(r.solo.maxima / 20000.0)
@@ -71,8 +72,11 @@ def test_puncao_leva_a_normal_do_pilar(quadrado):
 
 @pytest.fixture(scope="module")
 def faixa():
-    """Faixa de radier de 12 × 1,40 m com um pilar no meio: o peso próprio só recalca, o momento vem da carga do pilar."""
-    proj, ed = _edificio("IV", [(0.0, 0.0), (L, 0.0), (L, B), (0.0, B)], [(L / 2, B / 2)], [[(L / 2 - 2.0, B / 2), (L / 2 + 2.0, B / 2)]], H, KV)
+    """Faixa de radier de 12 × 1,40 m com um pilar no meio: o peso próprio só recalca, o momento vem da carga do pilar. Os bordos ficam a meia
+    malha das linhas: quatro linhas de 35 cm somam a largura toda (sobre a linha, o bordo não tem barra, D-2817)."""
+    y0 = -0.175
+    y = y0 + B / 2
+    proj, ed = _edificio("IV", [(0.0, y0), (L, y0), (L, y0 + B), (0.0, y0 + B)], [(L / 2, y)], [[(L / 2 - 2.0, y), (L / 2 + 2.0, y)]], H, KV)
     return ra.do_edificio(proj, ed)[0]
 
 
@@ -89,9 +93,9 @@ def test_viga_infinita_sobre_base_elastica(faixa):
     linha = [n for n in r.solo.nos if abs(abs(n.x - L / 2) - perto) < 1e-6]    # a média na largura, como a viga
     w = sum(n.recalque["CAR1"] * n.area for n in linha) / sum(n.area for n in linha) - peso
     teorico = p * lam / (2.0 * k) * math.exp(-lam * perto) * (math.cos(lam * perto) + math.sin(lam * perto))
-    # 10 %: o nó sob o pilar não tem mola (3 % da reação do pico) e a malha tem cortante e flexão transversal, que a viga não tem
+    # 10 %: a malha tem cortante e flexão transversal, que a viga não tem
     assert w == pytest.approx(teorico, rel=0.10)
-    # momento da largura toda na linha de nós antes do pilar; o nó sem mola dá 3 % e o |mxy| de Wood e Armer só soma: até 15 % acima
+    # momento da largura toda na linha de nós antes do pilar; o |mxy| de Wood e Armer só soma: até 15 % acima
     no = max(z.s1 for z in r.trechos if z.direcao == "x" and z.s1 < L / 2 - 0.2 - 1e-6)
     x = L / 2 - no
     lido = sum(z.m["inferior"] * z.largura for z in r.trechos if z.direcao == "x" and abs(z.s1 - no) < 1e-6)
@@ -221,3 +225,16 @@ def test_cobrimento_em_contato_com_o_solo():
     ed = Edificio("Radier", "Residencial")
     ed.caa = "III"
     assert ra.cobrimento(ed) == pytest.approx(0.040)
+
+
+def test_momento_da_faixa_entre_o_pico_e_a_media():
+    """D-2464 no radier: linhas de 1 m com picos 100, 500 e 100 e piso 150: média (150 + 500 + 150)/3 = 266,7; vale 0,8 × 500 = 400. Com todas
+    em 500 a média é o pico."""
+    par = ParametrosLaje(fck=30.0, cobrimento=0.03, bitolas=ra.BITOLAS)
+    laje = SimpleNamespace(espessura=0.50, contorno=[(0.0, 0.0), (10.0, 0.0), (10.0, 3.0), (0.0, 3.0)])
+    def faixa(picos):
+        linhas = [ra.Trecho("x", 0.5 + i, 4.5, 5.0, 1.0, {"inferior": m, "superior": 0.0}) for i, m in enumerate(picos)]
+        assert ra._media_das_linhas(linhas, "inferior", 150.0) == pytest.approx(sum(max(m, 150.0) for m in picos) / 3.0)
+        return [r.md for r in ra.armar(linhas, laje, par, 0.80)[1]]
+    assert faixa((100.0, 500.0, 100.0)) == pytest.approx([400.0])
+    assert faixa((500.0, 500.0, 500.0)) == pytest.approx([500.0])

@@ -76,13 +76,24 @@ def area_de_influencia(lados) -> float:
     return a * b
 
 
-def lados_ate_a_borda(lados, nos, contorno) -> list[tuple[float, float, float]]:
-    """SE.4 (D-2810): o nó vizinho no contorno não tem mola, então a faixa de solo da borda é toda do último nó da malha: a barra que
-    chega ao contorno conta inteira, não pela metade. A soma das áreas volta a ser a da laje. `lados` = [(cos, sen, comprimento, outro
-    nó)]; `nos`: nó → (x, y)."""
-    def no_contorno(n):
-        return any(pg.distancia_ponto_segmento(nos[n], a, b) <= pg.TOL for a, b in zip(contorno, contorno[1:] + contorno[:1]))
-    return [(ux, uy, 2.0 * c if no_contorno(outro) else c) for ux, uy, c, outro in lados]
+def lados_ate_a_borda(lados, na_borda, grau) -> list[tuple[float, float, float]]:
+    """SE.4 (D-2810): o nó vizinho na borda, ponta de linha, não tem mola: a faixa de solo dali é toda do último nó da malha, e a barra
+    que chega nele conta inteira, não pela metade. A soma das áreas é a da laje. `lados` = [(cos, sen, comprimento, outro nó)];
+    `na_borda`: nó → está no contorno; `grau`: nó → {laje: barras}."""
+    return [(ux, uy, 2.0 * c if na_borda[outro] and max(grau[outro].values()) < 3 else c) for ux, uy, c, outro in lados]
+
+
+def solo_no_mestre(molas, ponto) -> tuple[tuple, tuple]:
+    """SE.4a2 (D-2817): (molas, acopladas) no nó mestre, em `ponto`, das molas verticais do solo dos nós ligados a ele por elo rígido.
+    `molas` = [(x, y, k)]. Pequenos giros: w = UZ + RX·dy − RY·dx; K = Σ k·aᵀa com a = (1, dy, −dx)."""
+    gls, soma = ("UZ", "RX", "RY"), defaultdict(float)
+    for x, y, k in molas:
+        a = (1.0, y - ponto[1], ponto[0] - x)
+        for i in range(3):
+            for j in range(i, 3):
+                soma[gls[i], gls[j]] += k * a[i] * a[j]
+    return (tuple((g, soma[g, g]) for g in gls if soma[g, g] > 1e-9),
+            tuple((*par, v) for par, v in soma.items() if par[0] != par[1] and abs(v) > 1e-9))
 
 
 LIVRE = (False,) * 6
@@ -4940,8 +4951,9 @@ class _Gerador:
         """BE.1 (D-2090, medido no FOR0001M.GRE da 01-TOPO-FUND1 da OBRA-7, TQS V26): laje sobre base elástica («BEL k,
         kx, ky» na dimensão da laje do LDF; `Laje.base_elastica`). O TQS põe uma mola vertical de valor k (tf/m) em CADA
         nó de cruzamento da malha da laje (151 nós «RRE000» com 500 tf/m, borda ou meio, sem área de influência), e
-        nenhuma nos nós de ponta (contorno, face do pilar, ponta plastificada), dentro de pilar (P507, P508 e P510 nascem
-        na laje: a malha para nas faces) nem nos que já têm apoio (G11). A carga
+        nenhuma nos nós de ponta (contorno, face do pilar, ponta plastificada) nem nos que já têm apoio (G11). SE.4a2 (D-2817,
+        FOR0002M.GRE do EST-RADIER): têm mola também o cruzamento sobre o bordo livre, menos os cantos, e o que cai dentro do pilar
+        que nasce na laje; e não há barra ao longo do bordo. A carga
         que vai ao solo pelas molas não desce às vigas nem aos pilares (GREFOR.LST: «Lajes cujo carregamento não foi
         distribuído para as vigas»). kx e ky não entram na grelha (giro e translação no plano livres no .GRE)."""
         com_bel = {}
@@ -4973,32 +4985,47 @@ class _Gerador:
                         lados[n].append(((xj - xi) / comp, (yj - yi) / comp, comp, b.no_j if n == b.no_i else b.no_i))
             else:
                 de_outro |= {b.no_i, b.no_j}
-        polis = [poli for _p, poli, _c in self.pilares]
-        for pilar in self._nascendo:                       # nascem na laje/viga desta planta (P507, P508, P510)
-            polis += [list(pr.contorno) for pr in solidos.solidos_do_pilar(self.ed, pilar)
-                      if abs(pr.z0 - self.z) <= pg.TOL]
-        com_mola = set()
+        com_mola, no_solo, molas = set(), set(), []
         em_planta = {n: self.nos[n]["xyz"][:2] for n in grau}
+        na_borda = {n: any(len(c) >= 3 and pg.ponto_no_poligono(xy, c) == pg.BORDA for _l, _k, c in com_bel.values())
+                    for n, xy in em_planta.items()}
         for no in sorted(grau):
             if no in de_outro or ct.id_curto("V", no) in self.vinculos:
                 continue
             dono, n = max(grau[no].items(), key=lambda x: (x[1], x[0]))
             if n < 3:                                      # ponta de linha (contorno, face, trecho plastificado)
                 continue
-            xy = self.nos[no]["xyz"][:2]
-            if any(pg.ponto_no_poligono(xy, poli) != pg.FORA for poli in polis):
-                continue                  # dentro do pilar que nasce na laje: o TQS não tem nó de malha ali
             laje, k, contorno = com_bel[dono]
-            if len(contorno) >= 3 and pg.ponto_no_poligono(xy, contorno) != pg.DENTRO:
-                continue                  # no contorno (o bordo livre que cai numa linha da malha): sem mola no TQS
+            if len(contorno) >= 3 and pg.ponto_no_poligono(em_planta[no], contorno) == pg.FORA:
+                continue
             if dono in kv_laje:
-                k = kv_laje[dono] * area_de_influencia(lados_ate_a_borda(lados[no], em_planta, contorno))
+                k = kv_laje[dono] * area_de_influencia(lados_ate_a_borda(lados[no], na_borda, grau))
                 if k <= 0.0:
                     continue
+            molas.append((no, dono, k))
+        fator = dict.fromkeys(com_bel, 1.0)
+        for dono, kv in kv_laje.items():                   # junto do pilar, o nó que falta conta nos dois sentidos: nunca acima da área da laje
+            laje, _k, contorno = com_bel[dono]
+            area = pg.area(contorno) - sum(pg.area([tuple(map(float, q[:2])) for q in f]) for f in getattr(laje, "furos", None) or ())
+            total = sum(k for _n, d, k in molas if d == dono)
+            fator[dono] = min(1.0, kv * area / total) if total > 0.0 and area > 0.0 else 1.0
+        for no, dono, k in molas:
+            laje = com_bel[dono][0]
+            k *= fator[dono]
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "apoio", None, self.k, 1, MOTIVO_BASE_ELASTICA)
             ident = ct.id_curto("V", no)
             self.vinculos[ident] = ct.Vinculo(ident, no, (False,) * 6, (("UZ", k),), "kN/m", False, (origem,))
             com_mola.add(dono)
+            no_solo.add(no)
+        # SE.4a2 (D-2817): sem barra ao longo do bordo livre, como o TQS; os cruzamentos do bordo ficam, na ponta das linhas que chegam
+        presos = de_outro | {v.no for v in self.vinculos.values()} - no_solo
+        self.barras = [b for b in self.barras if not (
+            b.tipo == "grelha_laje" and (b.origem[0].elemento_id if b.origem else "") in com_mola
+            and all(na_borda[n] and n not in presos for n in (b.no_i, b.no_j))
+            and self._no_bordo(b, com_bel[b.origem[0].elemento_id][2]))]
+        usados = {n for b in self.barras for n in (b.no_i, b.no_j)}
+        for n in [n for n in grau if n not in usados]:
+            self.nos.pop(n)                                # o canto, que só tinha as duas barras do bordo
         for dono in sorted(com_bel):
             laje, k, _c = com_bel[dono]
             if dono in com_mola and dono in kv_laje:
@@ -5012,6 +5039,11 @@ class _Gerador:
             else:
                 self.aviso("K3-BASE-ELASTICA-SEM-NO", f"{laje.nome}: laje sobre base elástica sem nó de malha livre; "
                            "molas não aplicadas (D-2090)", laje.id)
+
+    def _no_bordo(self, barra, contorno) -> bool:
+        """A barra corre ao longo de um lado do contorno."""
+        pontas = [self.nos[n]["xyz"][:2] for n in (barra.no_i, barra.no_j)]
+        return any(all(pg.distancia_ponto_segmento(p, a, b) <= pg.TOL for p in pontas) for a, b in zip(contorno, contorno[1:] + contorno[:1]))
 
     def _kv_base_elastica(self, laje, r) -> float | None:
         """BE.4 (D-2092): kv (kN/m³) da laje sobre base elástica, na ordem: digitado (`base_elastica_kv`); pela tensão

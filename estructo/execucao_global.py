@@ -639,6 +639,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         voltar_portico()
     except Cancelado:
         r.cancelado = True
+        voltar_portico()                         # PG.64: os relatórios dos pilares já calculados leem o pórtico
     finally:
         if gravando_vigas is not None:
             gravando_vigas.join()

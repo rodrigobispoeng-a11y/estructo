@@ -89,3 +89,14 @@ def test_fundacao_que_nao_le_o_portico_mostra_o_erro_no_passo_dela(monkeypatch, 
     proj, ed = _caso()
     r = eg.executar(proj, ed, GRUPOS, processos=2)
     assert r.erros == {eg.SAPATAS: "ação sem apoio"} and r.pilares.portico[0] is not None
+
+
+def test_cancelar_antes_das_fundacoes_devolve_o_portico(monkeypatch, sem_memoria_em_disco):
+    """Cancelar com o pórtico fora da memória: os pilares já calculados ficam na tela, e os relatórios deles o leem."""
+    monkeypatch.setattr(eg, "_soltar_portico", lambda portico, arquivo: portico is not None and bool(arquivo))
+    proj, ed = _caso()
+    vistos = []
+    r = eg.executar(proj, ed, GRUPOS, vistos.append, processos=2,
+                    cancelar=lambda: any(a.passo == eg.PILARES and a.estado == "ok" for a in vistos))
+    assert r.cancelado and r.pilares is not None and r.pilares.portico[0] is not None
+    assert r.pilares.portico[0].casos and r.pilares.portico.favt_dos_porticos is not None

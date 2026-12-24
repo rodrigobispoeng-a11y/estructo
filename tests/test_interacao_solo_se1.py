@@ -199,7 +199,12 @@ def test_equilibrio_com_momentos_e_vizinhas():
     so = grupo(pos, 2000.0)
     assert sum(e.carga for e in perto) == pytest.approx(2000.0)
     assert np.mean([e.recalque for e in perto]) > np.mean([e.recalque for e in so])
-    assert perto[1].carga < so[1].carga                    # as do lado da vizinha aliviam
+    # vizinha no eixo de simetria: N e os dois momentos nulos já dão as quatro cargas iguais (P1 = P2, P0 = P3 e ΣP·x = 0)
+    assert [e.carga for e in perto] == pytest.approx([500.0] * 4)
+    # na diagonal sobra o modo que a estática não fixa: a vizinha alivia a estaca do lado dela e a oposta, e as outras duas recebem
+    canto = [e.carga for e in grupo(pos, 2000.0, vizinhas=[(1.8, 1.8, 800.0)])]
+    assert canto[0] == pytest.approx(canto[2]) and canto[1] == pytest.approx(canto[3])
+    assert canto[2] < 499.0 and canto[1] == pytest.approx(1000.0 - canto[2])
 
 
 def test_estaca_tracionada_e_momento_sem_braco():

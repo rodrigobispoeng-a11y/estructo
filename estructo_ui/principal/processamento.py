@@ -453,7 +453,10 @@ class ProcessamentoMixin:
                                                          for vp in pp.vigas.values()])
             grelhas = {p.nome: self.processamentos_vigas[p.id].snapshot.diagnosticos
                        for p in e.pavimentos if p.id in self.processamentos_vigas}
-            av.montar_central(self.projeto, e, {av.ANALISE: ca.diagnosticos_do_global(grelhas)}, self.central, modelo=False)
+            resolvido = getattr(r.pilares, "portico", None)
+            portico = resolvido[0].diagnosticos if resolvido is not None else ()
+            av.montar_central(self.projeto, e, {av.ANALISE: ca.diagnosticos_do_global(grelhas, portico)}, self.central,
+                              modelo=False)
         if r.pilares is not None:
             self.processamentos_pilares[e.id] = r.pilares
             # RR.5: as frentes do modelo acabaram de ser refeitas (atualizar_central acima) e o modelo não mudou

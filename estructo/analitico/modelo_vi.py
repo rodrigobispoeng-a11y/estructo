@@ -31,6 +31,7 @@ import numpy as np
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.analitico import grelha as gr
+from estructo.analitico.articulacao import ponta_interna
 from estructo.fundacoes import radier_estacas as res
 from estructo.modelo import pavimento_tipo as pt
 
@@ -635,9 +636,7 @@ class _Montagem:
                     mods = tuple((cj, (fa, fy / self.divisor_face, fz / self.divisor_face, fj))
                                  for cj, (fa, fy, fz, fj) in mods)
                 saida.append(replace(b, id=ident, no_i=na, no_j=nb, modificadores=mods,
-                                     liberacoes_i=b.liberacoes_i if primeiro else (False,) * 6,
-                                     liberacoes_j=b.liberacoes_j if ultimo else (False,) * 6,
-                                     mola_i=b.mola_i if primeiro else None, mola_j=b.mola_j if ultimo else None))
+                                     **({} if primeiro else ponta_interna("i")), **({} if ultimo else ponta_interna("j"))))
                 lista.append((ta, tb, ident))
             self.pedacos_laje[b.id] = (comp, lista)
         self.novas = saida
@@ -674,10 +673,8 @@ class _Montagem:
                 ident = ct.id_curto("B", b.id, "vi", k)
                 self.pedacos[b.id][1].append((ta, tb, ident))
                 saida.append(replace(b, id=ident, no_i=na, no_j=nb, offset_i=oa, offset_j=ob, origem=origem,
-                                     liberacoes_i=b.liberacoes_i if k == 0 else (False,) * 6,
-                                     liberacoes_j=b.liberacoes_j if k == len(pontos) - 2 else (False,) * 6,
-                                     mola_i=b.mola_i if k == 0 else None,
-                                     mola_j=b.mola_j if k == len(pontos) - 2 else None))
+                                     **({} if k == 0 else ponta_interna("i")),
+                                     **({} if k == len(pontos) - 2 else ponta_interna("j"))))
         self.barras = saida
 
 

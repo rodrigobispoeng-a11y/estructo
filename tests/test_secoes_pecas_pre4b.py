@@ -252,18 +252,18 @@ def test_prancha_cota_a_secao(forma, b, h, _area):
     _p, e, _v = viga(forma, b, h, **DENTES)
     doc = _doc(e)
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
-    assert "Dente nas duas pontas (comprimento × altura): 20 × 40 cm" in textos
+    assert f"{forma} {b * 100:g} × {h * 100:g}" in textos                    # o nome da seção embaixo dela
     assert {f"{b * 100:g}", f"{h * 100:g}", "12", "10", "20", "716", "756"} <= set(_cotas(doc))
-    assert sum(x.startswith("CORTE") for x in textos) == 2
+    assert not any(x.startswith("CORTE") for x in textos)      # uma seção só: o dente já sai cotado na elevação
 
 
 def test_corte_da_viga_visto_do_inicio_para_o_fim():
-    """A aba da direita sai à direita do corte."""
+    """A seta do corte aponta para o início da viga, como no TQS: a aba da direita sai à esquerda."""
     _p, e, _v = viga("L invertido", 0.50, 0.60)
     corte = max((o.primitiva for o in _doc(e).objetos if o.nivel == pd.N_SECAO and o.primitiva is not None
-                 and o.primitiva.fechada), key=lambda q: q.pontos[0][0])
+                 and o.primitiva.fechada), key=lambda q: -min(y for _x, y in q.pontos))
     x0 = min(x for x, _y in corte.pontos)
-    assert {round(x - x0, 4) for x, y in corte.pontos if y > 0.3} == {0.0, 0.12}
+    assert {round(x - x0, 4) for x, y in corte.pontos if y > max(q for _p, q in corte.pontos) - 0.1} == {0.76, 1.0}      # 1:25: o dobro
 
 
 def test_relatorio_e_aviso_dizem_a_secao():

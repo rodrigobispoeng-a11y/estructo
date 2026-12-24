@@ -4,7 +4,8 @@
 elementos com erro, etc.» Aqui se junta, a partir do `execucao_global.ResultadoGlobal`, tudo o que não fechou, numa
 lista só, por elemento, sem cálculo próprio (só lê o que cada processamento já validado devolveu):
 
-- ERRO: passo que não rodou (pórtico que não monta, grelha que não resolve), elemento com erro de cálculo (viga não
+- ERRO: passo que não rodou (pórtico que não monta, grelha que não resolve), planta ou esforço que ficou fora do pórtico
+  (pilares e fundações com carga a menos), elemento com erro de cálculo (viga não
   dimensionada, lance de pilar sem arranjo, sapata ou bloco com erro, muro com erro) e elemento que não atende;
 - SEM DIMENSIONAMENTO: elemento que sai do detalhamento com a armação de partida ou sem detalhe;
 - AVISO: os demais avisos do detalhamento (armadura mínima adotada, hipóteses), para conferência.
@@ -21,6 +22,13 @@ ORDEM_GRAVIDADE = (ERRO, SEM_DIMENSIONAMENTO, AVISO)
 # avisos do detalhamento que dizem que o elemento ficou sem o cálculo (as aplicações escrevem assim)
 _SEM_CALCULO = ("sem o dimensionamento", "sem a armadura dimensionada", "armação de partida", "não detalhad",
                 "não dimensionad", "não verificada", "grelha não resolvida", "não atende")
+
+
+# avisos do pórtico que tiram carga ou esforço de pilares, vigas e fundações (auditoria de 24/12/2026): o dimensionamento
+# sai «atende» com menos carga que a real, então são erro, não mensagem de andamento
+_FORA = "lajes fora do pórtico"
+_CARGA_A_MENOS = (_FORA, "sem a transferência das grelhas", "sem o hiperestático de protensão",
+                  "sem o pórtico enrijecido", "sem a envoltória do VTN")
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,8 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
         add(ERRO, "Processamento", "", "", "cancelado pelo usuário: os passos que não terminaram ficaram sem resultado")
     for passo, erro in r.erros.items():
         add(ERRO, eg.TITULOS.get(passo, "Processamento"), "", "", erro)
+    for local, texto in _cargas_a_menos(r, nomes.values()):
+        add(ERRO, "Pórtico", local, "", texto)
     for pav_id, erro in r.erros_vigas.items():
         add(ERRO, "Vigas", nomes.get(pav_id, pav_id), "", f"grelha não resolvida ({erro}); vigas, lajes e punção da "
             "planta sem dimensionamento")
@@ -120,6 +130,22 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
         add(g, etapa, local, elemento, resto)
     chave = {g: k for k, g in enumerate(ORDEM_GRAVIDADE)}
     return sorted(saida, key=lambda o: (chave[o.gravidade], o.etapa, o.local, o.elemento))
+
+
+def _cargas_a_menos(r, pavimentos) -> list[tuple[str, str]]:
+    """[(planta ou «», mensagem)] do que ficou fora do pórtico; a planta repetida (várias ocorrências) sai uma vez."""
+    avisos = list(r.avisos_portico or [])
+    for proc in (r.pilares, r.sapatas, r.blocos):         # os avisos do pórtico vão também em cada um deles
+        avisos += [str(a) for a in getattr(proc, "avisos", None) or ()]
+    saida: dict = {}
+    for a in avisos:
+        if not any(t in a for t in _CARGA_A_MENOS):
+            continue
+        planta = next((n for n in sorted(pavimentos, key=len, reverse=True) if f"planta {n}, {_FORA}" in a), "")
+        texto = a if not planta else (f"a grelha não resolve ({a.partition('não resolve (')[2].partition('); ')[0]}): pilares, "
+                                      "vigas e fundações dimensionados sem a carga das lajes desta planta")
+        saida.setdefault((planta, texto if planta else texto.partition(" (")[0]), texto)
+    return [(planta, texto) for (planta, _chave), texto in saida.items()]
 
 
 def _local_e_elemento(texto: str, pavimentos) -> tuple[str, str]:

@@ -35,6 +35,7 @@ lances (níveis, cotas, seção), mesmo arranjo e as mesmas posições.
 """
 from __future__ import annotations
 
+import gc
 import math
 from dataclasses import replace
 from typing import NamedTuple
@@ -838,10 +839,12 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
 
 
 def _soltar_indices(snap) -> None:
-    """PG.65: os índices de um pórtico grande (o pequeno fica com os dele, que custam pouco e servem depois)."""
+    """PG.65: os índices de um pórtico grande (o pequeno fica com os dele, que custam pouco e servem depois). PG.68: com a
+    coleta de ciclos, porque a 2ª ordem em matrizes roda com o coletor parado (PG.71) e deixa ~1 GB à espera dele."""
     from estructo.aplicacoes.portico_em_etapas import grande
     if snap is not None and grande(snap):
         snap.soltar_indices()
+        gc.collect()
 
 
 def soltar_contas_do_portico(portico) -> dict | None:
@@ -1168,7 +1171,7 @@ def _altura_util_cm() -> float:
 def documentos(edificio, resultados: dict | None = None, esforcos=None,
                estribos_traspasse: str = TRASPASSE_CONSTANTE, detalhe: dict | None = None,
                arranque: dict | None = None, so_do_detalhe: str | None = None,
-               so_pilares: frozenset | None = None) -> tuple[list, list[str]]:
+               fora=frozenset(), so_pilares: frozenset | None = None) -> tuple[list, list[str]]:
     """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
     dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
     de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
@@ -1181,8 +1184,9 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     seção, pé-direito e armadura) saem num detalhe só («P1=P2»); desligado, um detalhe por pilar. `arranque`: a
     junção do arranque com o primeiro lance (`arranque_junto`, `opcoes_de_arranque`). `so_do_detalhe`: o nome de um
     detalhe («P1», «P1=P2 Lances 1 - 6»): só o pilar ou o grupo dele é desenhado («Refazer pelo cálculo», revisão do
-    editor de 27/11/2026; antes desenhava todos os pilares do edifício para refazer um). `so_pilares`: só estes
-    pilares (nomes; G.9, o pavimento isolado), com os igualados a eles (`detalhar.pilares_do_pavimento`).
+    editor de 27/11/2026; antes desenhava todos os pilares do edifício para refazer um). `fora`: ids dos pilares já desenhados
+    por peça inteira (PRE.16b). `so_pilares`: só estes pilares (nomes; G.9, o pavimento isolado), com os igualados a eles
+    (`detalhar.pilares_do_pavimento`).
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
     from estructo.desenho.tarja_igualado import tarjar
@@ -1192,7 +1196,7 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     recusados: list = []
     from estructo.pilares import armacao_modelo as am
     with am.tracionadas_guardadas():                 # PG.25: o equilíbrio das seções uma vez por lance
-        feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados, so_pilares)
+        feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados, fora, so_pilares)
     chaves = {p.id: assinatura(lances, arranjos, nivel_base, arm) for p, lances, arranjos, nivel_base, _c, arm in feitos}
     grupos: dict[tuple, list] = {}
     for p, lances, arranjos, nivel_base, cob, arm in feitos:
@@ -1302,7 +1306,7 @@ def _guardar_exigido(docs, lances, arm, pilares, resultados: dict) -> None:
 
 def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str = TRASPASSE_CONSTANTE,
              arranque: dict | None = None, recusados: list | None = None,
-             so_pilares: frozenset | None = None) -> tuple[list, list[str]]:
+             fora=frozenset(), so_pilares: frozenset | None = None) -> tuple[list, list[str]]:
     """[(pilar, lances, arranjos, nível da base, cobrimento, armação)] em ordem natural e os avisos (ver `documentos`).
     `recusados`: recebe (pilar, motivo) dos pilares que o dimensionamento recusou (algum lance com ERRO na Central,
     07/12/2026); eles não saem com a armação de partida."""
@@ -1311,6 +1315,8 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
         getattr(edificio, "pilares", []))
     feitos, avisos = [], []
     for p in sorted(pilares, key=lambda p: chave_natural(p.nome)):
+        if p.id in fora:
+            continue
         if getattr(p, "apoio_na_planta", False):
             continue                     # IP.1 (D-1370): apoio elástico na planta, sem lance: nada a detalhar
         if getattr(p, "estaca_broca", False):

@@ -7,7 +7,7 @@ edifício e os apoios de cada ponta, medidos na linha do lance (a viga que entra
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, astuple, replace
+from dataclasses import astuple, replace
 from functools import lru_cache
 
 from estructo.aplicacoes import escada_apoios as eap
@@ -226,10 +226,18 @@ def documento(edificio, pavimento, e, inclinada: bool = False):
     doc = des.documento(arm, nome=e.nome)
     doc.multiplicador = vezes
     marcar_multiplicador(doc)
-    doc.aplicacao.update({"escada_id": e.id, "dados": {"escada": asdict(esc), "parametros": asdict(r.parametros), "pe": asdict(pe),
-                                                       "topo": asdict(topo), "giro": e.giro}, "verificacoes": verificacoes(r)})
+    doc.aplicacao.update({"escada_id": e.id, "verificacoes": verificacoes(r)})
     doc.aplicacao["objetos"] = [o.id for o in doc.objetos]
     return doc, [*avisos, *dos_apoios, *(f"{e.nome}: {x}" for x in (*flechas, *r.avisos, *arm.avisos))]
+
+
+def mesma_geometria(dados: dict, e) -> bool:
+    """A escada `e` do modelo ainda tem a forma do detalhe (K.9d6)? As cargas e os apoios não entram."""
+    campos = ("tipo", "largura", "espessura", "piso", "espelho", "degraus", "degraus_2", "patamar", "vao_central", "raio")
+    if eg.problemas(e) or dados.get("giro") != e.giro:
+        return False
+    hoje, antes = nm.do_modelo(e), dados.get("escada") or {}
+    return hoje.tipo == antes.get("tipo") and all(abs(getattr(hoje, c) - antes.get(c, math.inf)) < 1e-4 for c in campos[1:])
 
 
 def contorno_e_corte(e) -> tuple[list, list, list]:

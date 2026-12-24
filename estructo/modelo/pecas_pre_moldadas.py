@@ -18,6 +18,7 @@ from estructo.unidades import KN_POR_TF
 VIGA, PILAR = "viga", "pilar"
 TOL = 1e-4                          # m
 GIRO_MINIMO = 0.05                  # graus; abaixo disso o eixo é reto
+BALANCO_SOLTO = "PRE-07"            # impede o processamento, como no TQS (ADR-0022): sem a ligação, é mecanismo
 LISTA_MAXIMA = 12                   # nomes por aviso
 MESMO_NIVEL = 1e-3                  # m; diferença de cota que ainda é encaixe (D-2830)
 JUNTO_DO_TOPO = 0.05                # m, do topo do pilar ao fundo da viga que assenta nele
@@ -70,6 +71,7 @@ class Peca:
     eixo_quebrado: bool = False     # pilar inclinado com um desvio por lance: o comprimento sai pelo eixo reto
     dentes: tuple = (None, None)    # viga: (comprimento, altura desde o topo) do dente em cada ponta
     dentes_de_fora: bool = False    # dente pedido que não cabe na peça e ficou de fora
+    cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
@@ -610,7 +612,7 @@ def vaos_da_viga(viga, entrada, recebem, folga: float, auxiliar: float) -> list[
 
 def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: float, consolos=()) -> list[Peca]:
     from estructo.geometria.secoes_pecas import altura_da_capa
-    from estructo.modelo.elementos import nome_exibido
+    from estructo.modelo.elementos import NA_MONTAGEM, nome_exibido
     entrada = com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
     pontas = vaos_da_viga(viga, entrada, recebem, folga, auxiliar)
     nome, dobras = nome_exibido(viga), _dobras(entrada)
@@ -621,7 +623,7 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
             _no_canto(trechos_no_eixo(viga, entrada, x0, x1, dentes)), dentes=dentes, dentes_de_fora=de_fora,
             com_capa=altura_da_capa(viga) > 0.0,
             folgas=(p.folga, q.folga), vao_livre=q.s - p.s if p.na_face and q.na_face else None,
-            balanco=_em_balanco(entrada, p, q),
+            balanco=viga.capa_ligacao != NA_MONTAGEM and _em_balanco(entrada, p, q),
             furos=tuple((f.s - x0, f.largura, f.altura, f.topo, f.circular) for f in entrada.furos if x0 < f.s < x1),
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
             consolos=tuple((s - x0, *resto) for s, *resto in consolos if x0 <= s <= x1),
@@ -739,7 +741,8 @@ def _do_pilar(edificio, pilar) -> Peca | None:
                 consolos += [((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta, f.h_misula)
                              for s in solidos_do_consolo(edificio, c, pav.id)]
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(sorted(consolos)), sem_embutimento=na_fundacao and embutimento <= TOL,
+                cota_base=None if k != 1.0 else z0, consolos=tuple(sorted(consolos)),
+                sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 
 
@@ -754,6 +757,22 @@ def _na_forma(pilar, prisma, inclinado: bool) -> tuple:
         contorno = _contorno_vertical(p, p.lance(prisma.pavimento_id))
     c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
     return tuple(((x - pilar.x) * c + (y - pilar.y) * s, -(x - pilar.x) * s + (y - pilar.y) * c) for x, y in contorno)
+
+
+FURO_DA_ALCA = 0.20             # afastamento mínimo entre o furo de levantamento e a alça, m (D-2820)
+
+
+def pontos_do_pilar(edificio, comprimento: float, criterios=()) -> tuple[float, float]:
+    """(distância das alças às pontas, distância do furo de levantamento ao topo), m, pelos critérios (D-2820). O furo fica
+    sempre na metade de cima e, na peça curta, abaixo da alça, a `FURO_DA_ALCA` dela. As duas de 5 em 5 cm."""
+    def v(chave):
+        return _criterio("pre_moldados_" + chave, edificio, criterios)
+    furo = min(max(v("furo_pilar") * comprimento, v("furo_pilar_min")), v("furo_pilar_max"))
+    alca = round(v("alca_pilar") * comprimento / 0.05) * 0.05
+    furo = round(min(furo, 0.45 * comprimento) / 0.05) * 0.05
+    if abs(furo - alca) < FURO_DA_ALCA - 1e-9:
+        furo = alca + FURO_DA_ALCA
+    return round(alca, 3), round(furo, 3)
 
 
 # --- grupos e avisos --------------------------------------------------------------------------------
@@ -794,8 +813,8 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
         saida.append(("PRE-06", f"peças mais pesadas que o máximo de {_numero(pmax / KN_POR_TF)} tf: "
                                 f"{_nomes(pesadas)}."))
     if balancos:
-        saida.append(("PRE-07", "peças em balanço, cortadas na face do apoio, sem ligação que as segure: "
-                                f"{_nomes(balancos)}. Passe a viga sobre o pilar ou marque-a como moldada no local."))
+        saida.append((BALANCO_SOLTO, "peças em balanço, cortadas na face do apoio, sem ligação que as segure na montagem: "
+                                f"{_nomes(balancos)}. Passe a viga sobre o pilar ou marque-a como «Solidarizada na montagem» ou moldada no local."))
     if soltos:
         saida.append(("PRE-08", "pilares sem o comprimento embutido no cálice (campo «Altura da fundação»); a peça sai "
                                 f"mais curta que a real: {_nomes(soltos)}."))

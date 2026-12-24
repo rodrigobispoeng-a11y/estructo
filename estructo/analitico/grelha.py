@@ -48,6 +48,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.fundacoes import kv_nspt
+from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
                                        trechos_do_pilar)
@@ -236,7 +237,9 @@ class _Gerador:
         insts = edificio.instancias()
         idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
+        # PG.74: o que o gerador ler da ocorrência ou da cota tem de entrar em `grelha_repetida.assinatura`
         self.k = ocorrencia
+        self._ligacoes_pre: dict | None = None
         self.z = self.inst.cota - desnivel_do_nivel(self.pav, nivel)
         self.par: dict[str, ct.Parametro] = {}
         for chave in _CRITERIOS:
@@ -4573,8 +4576,38 @@ class _Gerador:
                                lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE, fi=fi)
             if self.p("grelha_excentricidade_trechos") >= 0.5:
                 self.degraus_da_viga(v, r, eixo, k0, abscissas)
-            self.engaste_parcial_nos_pilares(v, eixo, k0)
-            self.articulacoes_em_trecho(v, eixo, k0)
+            if not self.engastar_a_peca(v, k0):
+                self.engaste_parcial_nos_pilares(v, eixo, k0)
+                self.articulacoes_em_trecho(v, eixo, k0)
+
+    def ligacoes_da_peca(self, v) -> list[dict] | None:
+        """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
+        if self._ligacoes_pre is None:
+            self._ligacoes_pre = lig.ligacoes(self.ed, self.pav.id, self.k, self.projeto.criterios)
+        return self._ligacoes_pre.get(v.id)
+
+    def engastar_a_peca(self, v, k0: int) -> bool:
+        """PRE.6a (ADR-0022): as ligações da viga pré-moldada nas pontas das barras, na mesma regra da AT.2c: fator 0 é
+        rótula, entre 0 e 1 é o momento imposto; e a marca da ponta que gira livre no caso do peso próprio. A barra é a que
+        começa ou termina mais perto do apoio, também com o nó da ponta fora do eixo do pilar largo. False: moldada no local."""
+        ligacoes = self.ligacoes_da_peca(v)
+        if ligacoes is None:
+            return False
+        intervalos = self._barras_da_viga(v, k0)
+        for a in ligacoes if intervalos else ():
+            k = lig.barra_da_ponta(intervalos, a)
+            if k is None:
+                self.erro("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
+                          "viga nessa ponta; confira o apoio dela (PRE.6a)", v.id)
+                continue
+            p, f, b = "i" if a["lado"] == "inicio" else "j", articulacao.fatores(a)[0], self.barras[k]
+            campos = {f"rotula_caso_{p}": True} if a.get(lig.ROTULA_NO_PESO) and f > 0.0 else {}
+            if f <= 0.0:
+                campos[f"liberacoes_{p}"] = tuple(x or gl == 4 for gl, x in enumerate(getattr(b, f"liberacoes_{p}")))
+            elif f < 1.0:
+                campos[f"momento_imposto_{p}"] = (ct.arred(f),)
+            self.barras[k] = replace(b, **campos)
+        return True
 
     def _barras_da_viga(self, v, k0: int) -> list[tuple[int, float, float]]:
         return [(k, *self.barras[k].origem[0].intervalo) for k in range(k0, len(self.barras))
@@ -6026,8 +6059,15 @@ def carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: 
     chave = ("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)
     item = guardados.get(chave)
     if item is None or item[0] is not edificio:
-        snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
-                                      pavimento_id, ocorrencia)
+        from estructo.analitico import grelha_repetida as gr
+        k = gr.representante(projeto, edificio, pavimento_id, ocorrencia, nivel, guardados)
+        if k != ocorrencia:                      # PG.74: igual à de um andar de baixo do tipo
+            base = carregada(projeto, edificio, pavimento_id, k)
+            snap = gr.copia(base, ocorrencia, gr.cota(edificio, pavimento_id, ocorrencia))
+            guardados[("repetida", id(snap))] = (snap, base)
+        else:
+            snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                          pavimento_id, ocorrencia)
         item = guardados[chave] = (edificio, snap)
     return item[1]
 
@@ -6042,7 +6082,11 @@ def resolvido(snap, caso: str, **kw):
     item = guardados.get(chave)
     if item is None or item[0] is not snap:
         r = None
-        if not snap.erros:
+        origem = guardados.get(("repetida", id(snap)))
+        if origem is not None and origem[0] is snap:         # PG.74: os números são os da grelha de origem
+            from estructo.analitico import grelha_repetida as gr
+            r = gr.do_resultado(resolvido(origem[1], caso, **kw), snap)
+        elif not snap.erros:
             # RR.24: a mesma grelha por outro caminho, só com outros avisos do gerador (a descida dos pilares que
             # nascem pela grelha das vigas e pela transferência), já resolvida: os mesmos números. O hash sem os
             # avisos só se calcula quando há outra grelha já resolvida com as mesmas contagens (a prévia)
@@ -6125,7 +6169,8 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
 def _da_grelha(chave) -> bool:
     """Chave do contexto de uma grelha carregada, resolvida ou do que sai dela (`esquecer_grelhas`)."""
     return type(chave) is tuple and bool(chave) and chave[0] in ("grelha", "resolvido", "resolvido_calculo",
-                                                                 "sem_avisos", "transferencia")
+                                                                 "sem_avisos", "transferencia", "repetida",
+                                                                 "assinaturas")
 
 
 def esquecer_grelhas() -> None:
@@ -6156,6 +6201,8 @@ def contexto_no_arquivo(edificio, caminho: str) -> None:
     guardados = getattr(_MESAS, "guardados", None) or {}
     itens, eu = [], id(edificio)
     for k, v in guardados.items():
+        if k[0] == "assinaturas":                # PG.74: com os sólidos dos andares; refazem-se se alguém pedir
+            continue
         if type(v) is tuple and v and type(v[0]) is type(edificio):
             if v[0] is not edificio:
                 continue
@@ -6178,7 +6225,7 @@ def contexto_do_arquivo(edificio, caminho: str) -> None:
     for k, v in itens:
         if type(v) is tuple and v and type(v[0]) is str and v[0] == _EDIFICIO:
             v = (edificio, *v[1:])
-        if k[0] in ("resolvido", "sem_avisos"):
+        if k[0] in ("resolvido", "sem_avisos", "repetida"):
             k = (k[0], id(v[0]), *k[2:])
         guardados.setdefault(_trocar_na_chave(k, _EDIFICIO, id(edificio)), v)
 

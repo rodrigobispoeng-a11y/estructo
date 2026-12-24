@@ -41,7 +41,7 @@ LIMITES_FLECHA = {
     500: ("ℓ/500 ≤ 10 mm (alvenaria, caixilhos e revestimentos)", 1.0),
 }
 # coeficiente de aderência η1 da barra tracionada (9.3.2.1)
-# CA-60 com 1,0 (liso), a hipótese conservadora de `concreto.ancoragem` (D-572); o app usava 1,4 (entalhado)
+# CA-60 com 1,4 (entalhado, o do escritório), de `concreto.ancoragem` (D-572)
 ETA1 = {a: anc.ETA1[a] for a in ("CA-50", "CA-60")}
 # carga uniforme: a = β·Ma·ℓ²/EI, com Ma o momento do vão (ou do engaste no balanço) (D23)
 BETA = {

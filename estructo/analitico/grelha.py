@@ -69,6 +69,11 @@ GL_GRELHA = (False, False, True, True, True, False)
 MOTIVO_BASE_ELASTICA = "apoio_base_elastica"      # BE.1 (D-2090): mola do solo sob a laje (BEL do TQS)
 
 
+# m (D-2945): o nó do apoio G11 é o da face do pilar; no pilar girado, com a planta gravada em cm de 4 a 6 casas, ele pode
+# ficar alguns micrômetros fora dela (P36 da OBRA-10 limpa: 1,004 µm), e a corda do pilar não era achada
+NO_NA_FACE = 1e-5
+
+
 def area_de_influencia(lados) -> float:
     """BE.4 (D-2092): área de influência (m²) de um nó da malha da laje: metade das barras de cada uma das duas
     famílias de linhas que chegam ao nó, multiplicadas (nó interno de malha s × s: s²; na borda, a metade).
@@ -4235,7 +4240,7 @@ class _Gerador:
                 medidas = []
                 for t, largura, h in rente:
                     largura = self._largura_g11_faixa_macica(no, a, t, poli, largura)
-                    corda = next((t1 for t0, t1 in _dentro(a, t, poli, borda=True) if abs(t0) <= 1e-6), 0.0)
+                    corda = next((t1 for t0, t1 in _dentro(a, t, poli, borda=True) if abs(t0) <= NO_NA_FACE), 0.0)
                     if corda <= pg.TOL:
                         break
                     d = min(corda, self.p("grelha_g11_fator_espessura") * h) if h > pg.TOL else corda
@@ -4260,7 +4265,7 @@ class _Gerador:
             t, largura, h = achadas[0]
             largura = self._largura_g11_faixa_macica(no, a, t, poli, largura)
             trechos = _dentro(a, t, poli, borda=sobre_a_face)
-            corda = next((t1 for t0, t1 in trechos if abs(t0) <= 1e-6), 0.0)
+            corda = next((t1 for t0, t1 in trechos if abs(t0) <= NO_NA_FACE), 0.0)
             if corda <= pg.TOL:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem corda do pilar na direção da barra; mola "
                            "sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
@@ -5796,10 +5801,13 @@ def _linhas_de(minimo: float, maximo: float, origem: float, e: float) -> list[fl
     return saida
 
 
+MOTIVO_MURO, MOTIVO_MURO_ISOLADO = MOTIVOS_MURO = ("apoio_muro_grelha", "apoio_muro_isolado")
+
+
 def _motivo_muro(m) -> str:
     """Motivo do apoio de muro na grelha: integrado (S.7d, vai ao topo do muro no pórtico) ou não (S.7e2, vai ao
     cálculo isolado do muro)."""
-    return "apoio_muro_grelha" if m.integrado else "apoio_muro_isolado"
+    return MOTIVO_MURO if m.integrado else MOTIVO_MURO_ISOLADO
 
 
 def _faixa(a, b, largura) -> list[tuple[float, float]]:

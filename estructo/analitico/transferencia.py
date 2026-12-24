@@ -46,7 +46,7 @@ from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
-from estructo.fundacoes.radier_estacas import tem_estaca
+from estructo.fundacoes.radier_estacas import inercias, tem_estaca
 from estructo.normas import materiais_6118 as m6118
 
 MOTIVO = "transferencia_grelha"
@@ -108,6 +108,20 @@ ALEM_DA_PONTA = 1.0            # m: nó da grelha além da ponta da viga do pór
 DESNIVEL_TOPO_MAXIMO = 3.0     # m: o topo do pilar que morre fica até um pé-direito da cota da planta (T.10h)
 
 
+def topos_dos_muros(snap: ct.AnalysisSnapshot) -> dict[tuple[str, int], list[str]]:
+    """S.7d: {(muro, ocorrência): nós do topo do fuste} dos muros integrados do pórtico."""
+    nos = {n.id: n for n in snap.nos} if snap.cascas else {}
+    por_muro = defaultdict(set)
+    for c in snap.cascas:
+        if c.trabalho == "muro_fuste" and c.origem:
+            por_muro[(c.origem[0].elemento_id, c.origem[0].ocorrencia)] |= set(c.nos)
+    saida = {}
+    for chave, do_muro in por_muro.items():
+        z = max(nos[n].z for n in do_muro)
+        saida[chave] = sorted(n for n in do_muro if abs(nos[n].z - z) <= 1e-6)
+    return saida
+
+
 class _Portico:
     """Pontos de aplicação no pórtico: barras de viga por (viga, ocorrência) e nós de pilar por (pilar, cota)."""
 
@@ -129,15 +143,7 @@ class _Portico:
             for o in n.origem:
                 if o.motivo != "vi_no_laje_lisa":        # D-2593: nó da laje no centro do pilar, sem lance
                     self.pilar_nos[o.elemento_id].append(n)
-        # S.7d: nós do topo do fuste de cada muro, por ocorrência
-        por_muro = defaultdict(set)
-        for c in snap.cascas:
-            if c.trabalho == "muro_fuste" and c.origem:
-                por_muro[(c.origem[0].elemento_id, c.origem[0].ocorrencia)] |= set(c.nos)
-        self.topo_muro = {}
-        for chave, nos in por_muro.items():
-            z = max(self.nos[n].z for n in nos)
-            self.topo_muro[chave] = sorted(n for n in nos if abs(self.nos[n].z - z) <= 1e-6)
+        self.topo_muro = topos_dos_muros(snap)            # S.7d
 
     def no_muro(self, muro_id, ocorrencia, x):
         """Nó do topo do muro mais próximo de x em planta, ou None."""
@@ -496,7 +502,7 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
         # igual) que reduzir a grelha com o mestre de cada pilar (o elo rígido não se reduz e a redução não muda nós
         # nem tipos), sem refazer a redução e o hash da grelha inteira por pilar
         if chave not in reduzidas:
-            reduzidas[chave] = ml.reduzida(g, *ml.reducoes(projeto, edificio))     # IP.2g (D-1375): rigidez da mola
+            reduzidas[chave] = ml.reduzida(g, *ml.reducoes(projeto, edificio), inercias(projeto, edificio, *chave))     # IP.2g (D-1375): rigidez da mola
         # IP.2h (D-1376): o mesmo nó mestre da mola, com a mesa rígida na seção do pilar
         gm, no_g = ml.com_mestre(reduzidas[chave], (no_pt.x, no_pt.y), ml.raio_do_pilar(pilar))
         if no_g is None:

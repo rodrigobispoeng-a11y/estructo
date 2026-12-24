@@ -297,6 +297,9 @@ class _Ctx:
         self.estacas = m.estacas
         est = self.arr.estribo_bloco if m.estacas is not None else None
         self.fe = est.diametro / 1000.0 if est is not None else 0.0
+        # corridas da base: no bloco sobre estacas, as da viga longitudinal (`corrida_bloco`); senão, a distribuição
+        self.corrida = (self.arr.corrida_bloco if m.estacas is not None else None) or self.arr.distribuicao
+        self.fdb = self.corrida.diametro / 1000.0
         self.cb = self.cs + self.fe
         # D-386 item 5: o cobrimento é a distância da face à barra (NBR 6118:2023 7.4.7.2), na normal da face inclinada
         # do fuste; o recuo horizontal é d/cos θ = d·√(1 + i²) (no app, d)
@@ -374,7 +377,7 @@ def ancoragem_fuste_base(ctx: _Ctx) -> dict:
         return dict(ok=None, geometria=None, motivo=f"Ø{_bitola(phi_mm)} sem pino na Tab. 9.1")
     r = D / 2 + phi / 2
     x_barra = ctx.x_aterro(ctx.hb, ctx.cs + phi / 2)
-    y_pe = ctx.cb + ctx.fd + fbb + phi / 2
+    y_pe = ctx.cb + ctx.fdb + fbb + phi / 2
     lv = ctx.hb - y_pe - r
     if ctx.lint:
         sentido, lado = 1.0, "talão"
@@ -414,7 +417,7 @@ def _zona_u_inferior(ctx: _Ctx, phi: float) -> float:
     no 3D) fica perto demais dele: a parte em planta de a_h + (Ø + Ø_i)/2 descontado o desnível do pé até o eixo do U
     (no L-EXT a vertical e o ramo do U estão no mesmo x: desnível 0), + Ø; a_h de 18.3.2.2 (D-386 item 3)."""
     fb = ctx.arr.base_inferior.diametro / 1000.0
-    dy = (ctx.fd + (fb + phi) / 2) if ctx.lint else 0.0
+    dy = (ctx.fdb + (fb + phi) / 2) if ctx.lint else 0.0
     return math.sqrt(max(0.0, (_folga_livre(phi) + (phi + fb) / 2) ** 2 - dy ** 2)) + phi
 
 
@@ -470,7 +473,7 @@ def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
     bb = ctx.arr.base_inferior.diametro / 1000.0
     a_anc = ancoragem_fuste_base(ctx)
     xb = ctx.x_aterro(hb, ctx.cs + phi / 2)
-    y_pe = ctx.cb + ctx.fd + bb + phi / 2
+    y_pe = ctx.cb + ctx.fdb + bb + phi / 2
     # item 8.77 do app: a barra que chega ao topo dobra a 90° e segue até o cobrimento da face livre
     y_tt, x_tt = H - ctx.cl - phi / 2, ctx.a + ctx.cl + phi / 2
     rr_t = ctx.pino(phi_mm) / 2 + phi / 2
@@ -515,7 +518,7 @@ def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
                             f"{_br(a_anc['pe_disponivel'] * 100)} cm na base (aumentar h da base ou usar Ø menor).")
     else:
         info = None
-        y_fim = ctx.cs + ctx.fd + bb
+        y_fim = ctx.cs + ctx.fdb + bb
 
         def topo_base(y_topo):
             return [(xb, y_topo), (xb, y_fim)], []
@@ -572,7 +575,7 @@ def _fuste_livre(ctx: _Ctx, L: float, posicoes: list) -> None:
     else:
         s, ts, av = _verticais_meio_passo(ctx, L, s, phi_mm)
     ctx.avisos += [f"fuste face livre: {x}" for x in av]
-    y_ponta_reta = ctx.cs + ctx.fd + bb                 # apoiada na malha inferior
+    y_ponta_reta = ctx.cs + ctx.fdb + bb                 # apoiada na malha inferior
     lb = ctx.lb(phi_mm, True)
     D = ctx.pino(phi_mm)
     rr = D / 2 + phi / 2
@@ -691,7 +694,7 @@ def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
     fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
     x0 = max(px + ctx.cs + phi / 2, ctx.cs + fi + fs + phi / 2)
     x1 = min(px + w - ctx.cs - phi / 2, ctx.B - ctx.cs - fi - fs - phi / 2)
-    y0, y1 = -hd + ctx.cs + phi / 2, hb - ctx.cs - fs - ctx.fd - phi / 2
+    y0, y1 = -hd + ctx.cs + phi / 2, hb - ctx.cs - fs - ctx.fdb - phi / 2
     if x1 - x0 < 4.0 * rr + _TOL:
         ctx.pend.append("Dente: largura pequena demais para o estribo fechado (cobrimento, Ø e pino adotados).")
         return
@@ -722,10 +725,10 @@ def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
 # ------------------------------------------------------------------------------------------------- distribuição
 
 def _linhas(ctx: _Ctx, papel: str, desc: str, face: str, pontos: list, L: float, c_ext: float, boa: bool,
-            posicoes: list) -> None:
+            posicoes: list, bar=None) -> None:
     """Barras longitudinais, uma linha por ponto da seção, de c a L − c (pontas livres); linha maior que a barra de
     12 m em peças com traspasse ℓ0t (9.5.2.2.1, α0t = 2,0)."""
-    bar = ctx.arr.distribuicao
+    bar = bar or ctx.arr.distribuicao
     phi_mm, s = bar.diametro, bar.espacamento
     if not pontos:
         return
@@ -770,23 +773,28 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
             [(ctx.a + ctx.cl + fL + fd / 2, y) for y in ys], L, ctx.cl, False, posicoes)
     fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
     cb = ctx.cb
-    x0 = cb + fi + fs + fd / 2
+    s_b, fd_b = ctx.corrida.espacamento, ctx.fdb
+    x0 = cb + fi + fs + fd_b / 2
     if not ctx.compat:
         # D-386 item 1: a primeira e a última linha da base depois das dobras dos dois U (fora do arco)
         r_i = ctx.pino(ctx.arr.base_inferior.diametro) / 2 + fi / 2
         r_s = ctx.pino(ctx.arr.base_superior.diametro) / 2 + fs / 2
         x0 = max(x0, cb + fi / 2 + r_i + FOLGA_CORDA, cb + fi + fs / 2 + r_s + FOLGA_CORDA)
-    nb = int(math.floor((B - 2 * x0) / s + 1e-9)) + 1
-    xs = [x0 + k * s for k in range(max(nb, 0))]
+    nb = int(math.floor((B - 2 * x0) / s_b + 1e-9)) + 1
+    xs = [x0 + k * s_b for k in range(max(nb, 0))]
     if not ctx.compat and xs and (B - x0) - xs[-1] > 1e-3:
         # regra do Eng. Rodrigo (16/11/2026): sempre um ferro de amarração na quina; se o espaçamento não termina na
         # quina, entra uma linha a mais (nas duas faces: dois ferros extras, a mesma bitola) junto à dobra do U
         xs.append(B - x0)
-    yb, yt = cb + fi + fd / 2, hb - cb - fs - fd / 2
-    _linhas(ctx, "dist_base_inferior", "Distribuição da base, face inferior", "inferior", [(x, yb) for x in xs], L,
-            ctx.cs, boa_aderencia(0.0, yb, hb), posicoes)
-    _linhas(ctx, "dist_base_superior", "Distribuição da base, face superior", "superior", [(x, yt) for x in xs], L,
-            ctx.cs, boa_aderencia(0.0, yt, hb), posicoes)
+        if ctx.corrida is not ctx.arr.distribuicao:
+            # corridas do bloco: o mesmo número, por igual de quina a quina (a barra da quina ficava colada à vizinha)
+            xs = [x0 + k * (B - 2 * x0) / (len(xs) - 1) for k in range(len(xs))]
+    yb, yt = cb + fi + fd_b / 2, hb - cb - fs - fd_b / 2
+    nome = "Corrida do bloco" if ctx.corrida is not ctx.arr.distribuicao else "Distribuição da base"
+    _linhas(ctx, "dist_base_inferior", f"{nome}, face inferior", "inferior", [(x, yb) for x in xs], L,
+            ctx.cs, boa_aderencia(0.0, yb, hb), posicoes, ctx.corrida)
+    _linhas(ctx, "dist_base_superior", f"{nome}, face superior", "superior", [(x, yt) for x in xs], L,
+            ctx.cs, boa_aderencia(0.0, yt, hb), posicoes, ctx.corrida)
     m = ctx.m
     if m.dente and ctx.arr.dente is not None:
         hd, w, px = float(m.dente_altura), float(m.dente_largura), float(m.dente_posicao)
@@ -810,11 +818,13 @@ DMAX_FEIXE = DMAX_AGREGADO
 
 
 def eixos_estacas(L: float, s: float) -> list[float]:
-    """Eixos das estacas de uma linha ao longo de um trecho de pontas livres de comprimento L (m): n = máx(1, ⌊L/s⌋),
-    centradas no trecho, com as das pontas a s/2 da borda quando L é múltiplo de s (o arranjo uniforme do binário do
-    MuroCalc, `estacas_isolado`). Hipótese do primeiro corte (P.6c10): as duas linhas nas mesmas estações."""
-    n = max(1, int(math.floor(L / s + 1e-9)))
-    return [L / 2.0 + (k - (n - 1) / 2.0) * s for k in range(n)]
+    """Eixos das estacas de uma linha ao longo de um trecho de pontas livres de comprimento L (m): n = máx(1, ⌈L/s⌉), a
+    L/n uma da outra e a L/(2n) das pontas. O cálculo admite uma estaca a cada s em cada linha (binário por metro do
+    MuroCalc): com ⌊L/s⌋ (até 24/12/2026) cada estaca de um trecho que não é múltiplo de s levava até o dobro da carga
+    calculada; o espaçamento real nunca passa de s. Hipótese do primeiro corte (P.6c10): as duas linhas nas mesmas
+    estações."""
+    n = max(1, int(math.ceil(L / s - 1e-9)))
+    return [(k + 0.5) * L / n for k in range(n)]
 
 
 def _plano_feixe(ctx: _Ctx, L: float) -> dict | None:
@@ -921,6 +931,9 @@ def detalhar_trecho(d: MuroDados, L: float, nome: str = "T1") -> DetalheTrecho:
                             "emenda não detalhada")
     avisos = ctx.avisos + [a for p in posicoes for a in p.avisos]
     est = eixos_estacas(L, float(d.muro.estacas.espacamento)) if d.muro.estacas is not None else []
+    if len(est) > 1 and est[1] - est[0] < 2.5 * float(d.muro.estacas.diametro) - _TOL:
+        avisos.append(f"estacas a {_br(est[1] - est[0], 2)} m ao longo do trecho, menos de 2,5·Ø: aumentar o espaçamento "
+                      "das estacas do muro")
     return DetalheTrecho(nome=nome, comprimento=L, posicoes=posicoes, avisos=avisos, pendencias=ctx.pend, estacas=est)
 
 

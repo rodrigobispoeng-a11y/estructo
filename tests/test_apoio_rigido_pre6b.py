@@ -7,6 +7,7 @@ Na aba do T invertido de 60 × 60 com alma de 20, a aba tem 20 cm: a peça assen
 reação R no meio do vão torce o T com R · 0,2333, metade para cada pilar.
 """
 import copy
+import math
 
 import pytest
 
@@ -477,12 +478,9 @@ def test_laje_no_pilar_do_meio_vai_ao_consolo_do_lado_dela():
     assert c[1].reacao == pytest.approx(16.8 + antes, rel=0.02) and c[2].reacao + c[3].reacao >= 1.4 * (24.0 + 139.2 / 2) * 0.97
 
 
-@pytest.mark.parametrize("dx", (0.0, 0.10, 0.20))
-def test_consolos_do_pilar_do_meio_levam_cada_um_a_sua_laje(dx):
-    """Dois vãos iguais de 8 m com laje de 12 cm e 2 kN/m² nos dois: cada peça leva 3 · 8 + 5 · 8 · 2,9 = 140 kN, e cada consolo do pilar
-    do meio, 1,4 · 140/2 = 98 kN, onde quer que caia a linha da malha dentro do pilar (a planta andando `dx`). A linha dentro do pilar
-    conta nos dois consolos: o excesso, a favor da segurança, chega a metade quando caem duas linhas nele."""
-    from estructo.aplicacoes import consolos_do_modelo as cdm
+def _continua_com_laje(dx=0.0, giro=0.0, b_pilar=None):
+    """Duas vigas contínuas de dois vãos de 8 m, em y = 0 e 6 m, com consolos, e laje de 12 cm + 2 kN/m² nos dois vãos; a planta anda `dx`
+    e gira `giro` graus."""
     p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
     pav = e.pavimentos[1]
     for q, cs in [(q, [c for c in pav.consolos if c.hospedeiro_id == q.id]) for q in list(e.pilares)]:
@@ -499,11 +497,41 @@ def test_consolos_do_pilar_do_meio_levam_cada_um_a_sua_laje(dx):
         laje = el.Laje(f"L{i + 1}", contorno=[(x, 0.0), (x + 8.0, 0.0), (x + 8.0, 6.0), (x, 6.0)], espessura=0.12)
         laje.cargas.append(el.CargaAplicada("Permanente", 2.0))
         pav.lajes.append(laje)
+    cos, sen = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+
+    def novo_ponto(a, b):
+        return cos * a - sen * b + dx, sen * a + cos * b
+
     for q in e.pilares:
-        q.x += dx
+        (q.x, q.y), q.angulo = novo_ponto(q.x, q.y), math.radians(giro)
+        for lance in q.lances if b_pilar else ():
+            lance.b = b_pilar
     for x in pav.vigas:
-        x.pontos = [(a + dx, b) for a, b in x.pontos]
+        x.pontos = [novo_ponto(*a) for a in x.pontos]
     for x in pav.lajes:
-        x.contorno = [(a + dx, b) for a, b in x.contorno]
+        x.contorno = [novo_ponto(*a) for a in x.contorno]
+    return p, e
+
+
+@pytest.mark.parametrize("dx", (0.0, 0.10, 0.20))
+def test_consolos_do_pilar_do_meio_levam_cada_um_a_sua_laje(dx):
+    """Dois vãos iguais: cada peça leva 3 · 8 + 5 · 8 · 2,9 = 140 kN, e cada consolo do pilar do meio, 1,4 · 140/2 = 98 kN, onde quer que
+    caia a linha da malha dentro do pilar. A linha dentro do pilar conta nos dois consolos: o excesso, a favor da segurança, chega a
+    metade quando caem duas linhas nele."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    p, e = _continua_com_laje(dx)
     r = {x.consolo.nome: x.reacao for x in cdm.calcular(p, e, {})}
     assert r["C2"] >= 98.0 and r["C3"] >= 98.0 and max(r["C2"], r["C3"]) < 98.0 * 1.6
+
+
+@pytest.mark.parametrize("giro", (0.0, 15.0, 30.0, 45.0, 60.0))
+def test_peca_articulada_nao_ganha_engaste_da_laje_no_pilar(giro):
+    """Planta girada, pilares de 1,00 × 0,40 e ligação articulada: o momento da viga é nulo nos pontos de apoio, a 0,50 + 0,4 · 2/3 =
+    0,7667 do eixo do pilar. A linha oblíqua da laje que cruza a viga a 1 cm da face do pilar não pode escorar a ponta da peça nele: o
+    par com a barra rígida seria um engaste, e tiraria positivo do vão."""
+    p, e = _continua_com_laje(giro=giro, b_pilar=1.0)
+    proc = _processada(p, e)
+    for v in e.pavimentos[1].vigas:
+        for m in (c for c in dg.montar(proc, v.id).grandezas["M"].curvas if c.tipo == "ELU"):
+            pontos = [(s, y) for s, y in zip(m.s, m.valores) if (s <= 7.234 or s >= 8.766)]
+            assert min(y for _s, y in pontos) > -0.06 * max(y for _s, y in pontos), (v.nome, giro)

@@ -1761,6 +1761,7 @@ class _Gerador:
         canto = {lado: k for lado, face, ext, apoio, delta in (("a", t0, ta, apoio_a, delta_a),
                                                                ("b", t1, tb, apoio_b, delta_b))
                  if apoio == "viga" and delta is None
+                 if not self.alem_do_apoio_da_peca(viga_a if lado == "a" else viga_b, (p0[0] + ext * d[0], p0[1] + ext * d[1]))
                  for k in (self.canto_do_pilar_no_toco(p0, d, face, ext),) if k is not None}
         if "a" in canto:
             toco_a = False
@@ -1984,6 +1985,8 @@ class _Gerador:
         meia = r_v.b / 2 / n
         lim = (ext, ext + meia) if sentido > 0 else (ext - meia, ext)
         q_ext = (p0[0] + ext * d[0], p0[1] + ext * d[1])
+        if self.alem_do_apoio_da_peca(viga_id, q_ext):
+            return
         melhor = None
         for pilar, poli, cc in self.pilares:
             if pg.ponto_no_poligono(q_ext, poli) != pg.FORA:
@@ -4596,6 +4599,16 @@ class _Gerador:
         """PRE.6b: a peça pré-moldada tem ponto de apoio conhecido no apoio em `s` (num dos `lados`, ou em qualquer um)."""
         return any(a[lig.APOIO] is not None and abs(a["s"] - s) <= lig.NO_APOIO and (not lados or a["lado"] in lados)
                    for a in self.ligacoes_da_planta().get(v.id, ()))
+
+    def alem_do_apoio_da_peca(self, viga_id: str, ponto) -> bool:
+        """PRE.6b (D-2837): o `ponto` do eixo está entre o apoio e o ponto em que a peça pré-moldada assenta. Ali a laje não se liga ao
+        pilar por barra curta ou rígida: o par com a barra rígida da peça a engastaria, e ela gira no ponto de apoio."""
+        ligacoes = [a for a in self.ligacoes_da_planta().get(viga_id, ()) if a[lig.APOIO] is not None]
+        eixo = next((e for v, _r, e in self.vigas if v.id == viga_id), None) if ligacoes else None
+        if eixo is None:
+            return False
+        s = _abscissa(eixo, ponto)
+        return any(min(a["s"], a[lig.APOIO]) - pg.TOL <= s <= max(a["s"], a[lig.APOIO]) + lig.JUNTO for a in ligacoes)
 
     def cadeias_da_peca(self, v, eixo, pontos, ligacoes) -> list[list]:
         """PRE.6b (ADR-0022, D-2837): os `pontos` = [s, nó, rótula] da viga partidos em peças, cada uma do seu ponto de apoio,

@@ -20,7 +20,7 @@ carga além do apoio, M · L²/(16 · E · I).
 
 **Revisão independente:** a 1ª rodada achou o consolo sem os esforços horizontais do pórtico (72,8 contra 95,6 kN no exemplo) e a punção sem o desconto da viga que chega pela barra rígida. Corrigidos, com testes. A 2ª achou o consolo
 15 % abaixo da peça articulada quando a outra ponta dela assenta no topo do pilar, no eixo; corrigido, com o oráculo de 77,05 kN. A 3ª achou o mesmo defeito, de até 7 %, com a viga desenhada só até a face desse pilar; corrigido com o
-reparo que o revisor já tinha testado, e com teste. A 4ª achou o consolo do pilar do meio sem a laje dele (75,3 contra 98 kN) quando a linha da malha cai fora do eixo: a linha na largura do pilar passou a contar nos dois consolos, com teste.
+reparo que o revisor já tinha testado, e com teste. A 4ª achou o consolo do pilar do meio sem a laje dele (75,3 contra 98 kN) quando a linha da malha cai fora do eixo: a linha na largura do pilar passou a contar nos dois consolos, com teste. Dela saiu também a planta girada com pilar largo, em que uma barra curta de laje escorava a ponta da peça no pilar e a engastava: corrigido, com teste.
 
 **Pendências**
 - Conferir no EST-PRE-01: a mola P1 fora da ponta assentada, os 15 %, a carga do trecho rígido e a faixa de laje dentro do pilar.

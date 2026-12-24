@@ -251,7 +251,9 @@ class EnchimentosMixin:
         """U (MOD-22): tira o último vértice sem sair do comando. Viga, bordo, abertura e laje; desde 11/11/2026 também a
         Linha e a Polilinha (o último segmento sai e o ponto volta ao início dele), as formas e as anotações de vários
         cliques (o último clique sai)."""
-        if self.comando in ("viga", "muro", "parede", "corte_piscina", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
+        if self.comando == "rampa" and self.fluxo_escada is not None:
+            self.fluxo_escada("desfazer", None)           # VI.10e6: a janela conduz (pode voltar à planta do pé)
+        elif self.comando in ("viga", "muro", "parede", "corte_piscina", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
             if not self.pontos_viga:
                 return False
             self.pontos_viga.pop()
@@ -344,6 +346,11 @@ class EnchimentosMixin:
             if self.pontos_viga:
                 caminho.moveTo(*self.pontos_viga[0])
                 caminho.lineTo(*self.ponto_cursor)
+        elif self.comando == "rampa" and self.pontos_viga and self.ponto_cursor is not None:       # VI.10e6
+            pts = self.forma_da_rampa([tuple(q) for q in self.pontos_viga], tuple(self.ponto_cursor))
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in pts]))
+            if len(pts) > 2:
+                caminho.closeSubpath()
         elif self.comando == "escada" and self.pontos_viga and self.ponto_cursor is not None:
             a, b = self.pontos_viga[0], self.ponto_cursor   # K.9b3: o lance com a largura da barra, e a linha de subida
             comp = math.dist(a, b)

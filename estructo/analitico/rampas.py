@@ -186,8 +186,8 @@ def grupo(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
 
 def ligacoes_perdidas(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, str]:
     """{id da rampa: motivo} da rampa que a grelha não representa: o patamar que não se junta ou a viga da planta que cruza a
-    rampa noutra cota (na grelha plana a rampa apoia nela)."""
-    saida = _ler_grupo(edificio, pavimento_id, ocorrencia)[1]
+    rampa noutra cota (na grelha plana a rampa apoia nela), e da que tem uma ponta no ar (VI.10e6)."""
+    do_grupo, saida = _ler_grupo(edificio, pavimento_id, ocorrencia)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     for x in pav.lajes:
         r = pt.ler(x, pavimento_id, ocorrencia)
@@ -203,7 +203,24 @@ def ligacoes_perdidas(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[
                 c = Polygon(_contorno(r)).intersection(Polygon(q)).centroid
                 if abs(desnivel_no_ponto(r, c.x, c.y) - float(getattr(v, "dfs", 0.0) or 0.0)) > float(v.h):
                     saida.setdefault(r.id, f"{v.nome} cruza a rampa noutra cota e, na grelha, a rampa apoia nela")
+        soltas = _pontas_no_ar(edificio, pav, r, ocorrencia, do_grupo) if r.id not in saida else []
+        if soltas:
+            saida[r.id] = f"o {' e o '.join(soltas)} não {'encostam' if len(soltas) > 1 else 'encosta'} em viga, laje ou pilar do nível dele"
     return saida
+
+
+def _pontas_no_ar(edificio, pav, r, ocorrencia: int, do_grupo: dict[str, int]) -> list[str]:
+    """["pé", "topo"] das pontas sem apoio em linha que não encostam em nada do que está na grelha da rampa."""
+    from estructo.analitico.escadas import _dist_poligono
+    e = extremos(r)
+    apoiadas = list(getattr(r, "rampa_apoiada", None) or ()) + [False, False]
+    livres = [(nome, ponto) for nome, (ponto, _d), ap in zip(("pé", "topo"), e, apoiadas) if not ap]
+    if not livres:
+        return []
+    vizinhos = [q for x in (pt.ler(y, pav.id, ocorrencia) for y in (*pav.lajes, *pav.vigas)) if x.id != r.id
+                and (not _nivel(x) or x.id in do_grupo) for q in _partes(x) if len(q) >= 3]
+    vizinhos += [q for q in _pilares_na_planta(edificio, pav.id) if len(q) >= 3]
+    return [nome for nome, ponto in livres if not any(_dist_poligono(q, [ponto]) <= TOL_PLANTA for q in vizinhos)]
 
 
 def juntas(edificio, pavimento_id: str, ocorrencia: int = 1) -> frozenset:

@@ -20,6 +20,7 @@ O vínculo é vivo: `dfs` e `altura` do muro (`nivel_topo`, `nivel_base`) e `des
 pés-direitos dos pavimentos e roda: nos comandos de domínio que criam ou alteram o elemento e em `comandos.aplicar`
 (também no desfazer e refazer); na troca dos dados do edifício (a janela que muda cotas e pés-direitos,
 `SubstituirEdificio`); na abertura do arquivo (`arquivo_provisorio.de_dicionario`, por onde passa também o SQLite).
+Na laje em rampa (VI.10e6, D-2915) os dois níveis mandam na lista `rampa`, que se remapeia em proporção entre o pé e o topo.
 Nível None: o campo continua dado do usuário, como antes (arquivo antigo sem os campos abre igual).
 
 Pavimento que se repete (H.3): o valor da ocorrência 1 fica no próprio elemento; a ocorrência em que o valor derivado é
@@ -52,6 +53,8 @@ NIVEIS_DO_TIPO = {
     "Escada": (("nivel_inicio", "desnivel_inicio"), ("nivel_fim", "desnivel_fim")),
     # P.6h1: cortina de estacas (topo da viga de coroamento = topo do terreno contido; fundo da escavação)
     "CortinaEstacas": (("nivel_topo", "dfs"), ("nivel_escavacao", "altura_escavacao")),
+    # VI.10e6 (D-2915): pé e topo da rampa; os dois mandam na lista de desníveis por vértice
+    "Laje": (("nivel_inicio", "rampa"), ("nivel_fim", "rampa")),
 }
 # campos do par topo/fundo dos elementos «de contenção» (muro e cortina): (nível do fundo, campo da altura)
 FUNDO_DO_TIPO = {"Muro": ("nivel_base", "altura"), "CortinaEstacas": ("nivel_escavacao", "altura_escavacao")}
@@ -149,6 +152,8 @@ def desnivel_auxiliar(edificio, pavimento_id: str, numero: int | None) -> float:
 
 def vinculados(obj: Any) -> list[tuple[str, str, NivelVinculado]]:
     """[(campo do nível, campo derivado, nível)] dos níveis definidos no elemento."""
+    if getattr(obj, "rampa", True) == []:                 # a laje plana (quase todas) não tem níveis de pé e topo
+        return []
     return [(n, d, getattr(obj, n)) for n, d in NIVEIS_DO_TIPO.get(_tipo(obj), ())
             if getattr(obj, n, None) is not None]
 
@@ -175,6 +180,11 @@ def cotas_na_ocorrencia(edificio, obj: Any, pavimento_id: str, indice: int = 1) 
             saida[chave] = (cota(nivel, edificio, pavimento_id, indice) if nivel is not None
                             else round(plano - float(getattr(visto, campo)), CASAS))
         return saida
+    if _tipo(obj) == "Laje":
+        if not visto.rampa:
+            raise ValueError(f"{obj.nome} não é uma rampa")
+        return {chave: cota(nivel, edificio, pavimento_id, indice) if nivel is not None else round(plano - float(d), CASAS)
+                for chave, nivel, d in (("inicio", obj.nivel_inicio, max(visto.rampa)), ("fim", obj.nivel_fim, min(visto.rampa)))}
     raise ValueError(f"{_tipo(obj)} não tem níveis vinculados")
 
 
@@ -192,12 +202,22 @@ def derivados_na_ocorrencia(edificio, obj: Any, pavimento_id: str, indice: int =
             saida["dfs"] = round(plano - c["topo"], CASAS)
         if getattr(obj, nivel_fundo) is not None:
             saida[campo_altura] = round(c["topo"] - c["base"], CASAS)
+    elif _tipo(obj) == "Laje":
+        from estructo.modelo.rampas_lancamento import novos_desniveis
+        saida["rampa"] = novos_desniveis(obj, plano - c["inicio"], plano - c["fim"])       # ValueError: pé acima do topo
     else:
         if obj.nivel_inicio is not None:
             saida["desnivel_inicio"] = round(plano - c["inicio"], CASAS)
         if obj.nivel_fim is not None:
             saida["desnivel_fim"] = round(plano - c["fim"], CASAS)
     return saida
+
+
+def _igual(a: Any, b: Any, tol: float) -> bool:
+    """O mesmo valor derivado: número com número ou lista de desníveis com lista (rampa)."""
+    if isinstance(b, list):
+        return isinstance(a, list) and len(a) == len(b) and all(_finito(x) and abs(x - y) <= tol for x, y in zip(a, b))
+    return _finito(a) and abs(float(a) - b) <= tol
 
 
 def sincronizar_elemento(edificio, obj: Any, pavimento_id: str) -> bool:
@@ -215,8 +235,7 @@ def sincronizar_elemento(edificio, obj: Any, pavimento_id: str) -> bool:
     mudou = False
     primeiro = valores[0]
     for campo, v in primeiro.items():
-        atual = getattr(obj, campo)
-        if not (_finito(atual) and abs(float(atual) - v) <= 1e-12):
+        if not _igual(getattr(obj, campo), v, 1e-12):
             setattr(obj, campo, v)
             mudou = True
     excecoes = obj.excecoes if isinstance(obj.excecoes, dict) else {}
@@ -225,7 +244,7 @@ def sincronizar_elemento(edificio, obj: Any, pavimento_id: str) -> bool:
         chave = pt.chave(pav.id, k)
         exc = dict(novas.get(chave, {}))
         for campo, v in vk.items():
-            if abs(v - primeiro[campo]) > TOL_COTA:
+            if not _igual(v, primeiro[campo], TOL_COTA):
                 exc[campo] = v
             else:
                 exc.pop(campo, None)
@@ -241,7 +260,8 @@ def sincronizar_elemento(edificio, obj: Any, pavimento_id: str) -> bool:
 
 def _com_niveis(edificio):
     for pav in edificio.pavimentos:
-        for obj in (*getattr(pav, "muros", ()), *getattr(pav, "escadas", ()), *getattr(pav, "cortinas", ())):
+        for obj in (*getattr(pav, "muros", ()), *getattr(pav, "escadas", ()), *getattr(pav, "cortinas", ()),
+                    *(x for x in pav.lajes if vinculados(x))):
             yield pav, obj
 
 
@@ -259,6 +279,7 @@ def _texto_cota(v: float) -> str:
 
 ROTULOS_NIVEL = {"nivel_topo": "do topo", "nivel_base": "da base", "nivel_escavacao": "do fundo da escavação", "nivel_inicio": "onde a escada nasce",
                  "nivel_fim": "onde a escada morre"}
+ROTULOS_NIVEL_RAMPA = {"nivel_inicio": "do pé da rampa", "nivel_fim": "do topo da rampa"}
 
 
 def validar_niveis(edificio, obj: Any, pavimento_id: str, base: str) -> list:
@@ -275,7 +296,7 @@ def validar_niveis(edificio, obj: Any, pavimento_id: str, base: str) -> list:
         if nv is None:
             continue
         algum = True
-        rotulo = ROTULOS_NIVEL[campo]
+        rotulo = (ROTULOS_NIVEL_RAMPA if _tipo(obj) == "Laje" else ROTULOS_NIVEL)[campo]
         if not isinstance(nv, NivelVinculado) or not _finito(nv.desnivel) or not (
                 nv.pavimento is None or isinstance(nv.pavimento, str)) or not (
                 nv.auxiliar is None or (isinstance(nv.auxiliar, int) and not isinstance(nv.auxiliar, bool))):
@@ -314,6 +335,10 @@ def validar_niveis(edificio, obj: Any, pavimento_id: str, base: str) -> list:
                 p.append(Problema(ERRO, f"{base}.nivel_escavacao", f"{nome}{onde}: o fundo da escavação (cota "
                                                                    f"{_texto_cota(c['base'])}) tem de ficar abaixo do "
                                                                    f"topo (cota {_texto_cota(c['topo'])})."))
+        elif _tipo(obj) == "Laje":
+            if c["inicio"] >= c["fim"] - TOL_COTA:
+                p.append(Problema(ERRO, f"{base}.nivel_inicio", f"{nome}{onde}: o pé da rampa (cota {_texto_cota(c['inicio'])}) "
+                                                                f"tem de ficar abaixo do topo (cota {_texto_cota(c['fim'])})."))
         elif c["inicio"] >= c["fim"] - TOL_COTA:
             p.append(Problema(ERRO, f"{base}.nivel_inicio", f"{nome}{onde}: o nível onde a escada nasce (cota "
                                                             f"{_texto_cota(c['inicio'])}) tem de ficar abaixo do nível "
@@ -326,7 +351,7 @@ def validar_niveis(edificio, obj: Any, pavimento_id: str, base: str) -> list:
 
 def vincular_niveis(edificio, ident: str, **niveis: Any):
     """Comando de domínio (nome estável, parâmetros serializáveis, PLANEJAMENTO 10.1): define os níveis do muro
-    (`nivel_topo`, `nivel_base`) ou da escada (`nivel_inicio`, `nivel_fim`), cada um um dicionário {"pavimento": id ou
+    (`nivel_topo`, `nivel_base`) ou da escada e da rampa (`nivel_inicio`, `nivel_fim`), cada um um dicionário {"pavimento": id ou
     None, "desnivel": m} ou None (sem vínculo). Devolve a `Diferenca` (o `Historico` executa, valida e desfaz); os
     campos derivados saem já sincronizados."""
     from estructo.modelo import comandos as cmd
@@ -334,6 +359,8 @@ def vincular_niveis(edificio, ident: str, **niveis: Any):
     permitidos = {n for n, _ in NIVEIS_DO_TIPO.get(tipo, ())}
     if not permitidos:
         raise cmd.ComandoRecusado(f"{tipo} não tem níveis vinculados")
+    if tipo == "Laje" and not _obj.rampa:
+        raise cmd.ComandoRecusado(f"{_obj.nome} não é uma rampa: laje plana não tem pé nem topo")
     estranhos = set(niveis) - permitidos
     if estranhos:
         raise cmd.ComandoRecusado(f"níveis que o {tipo.lower()} não tem: {sorted(estranhos)}")

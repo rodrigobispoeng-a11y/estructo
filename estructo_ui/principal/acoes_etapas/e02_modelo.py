@@ -30,6 +30,7 @@ ACOES = (
     ("editar.mover", "mover_selecao"),
     ("lajes.bordo", "iniciar_bordo"),
     ("lajes.escada", "iniciar_escada"),
+    ("lajes.rampa", "iniciar_rampa"),  # VI.10e6
     ("pilares.inclinado", "iniciar_pilar_inclinado"),  # D-576
     ("modelagem.abertura", lambda j: j.iniciar_abertura()),
     ("editar.copiar", "copiar_selecao"),

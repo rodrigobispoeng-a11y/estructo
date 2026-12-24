@@ -355,6 +355,7 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
     """C-03. K.9a (D-112): a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela cota dele (como
     o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes. O fundo da piscina e do reservatório no solo
     se apoia no terreno, e o do reservatório suspenso, na falta de vigas, nos encontros das paredes (RS.4, D-2683)."""
+    from estructo.modelo.rampas_lancamento import tem_apoio
     fundos = {i for p in getattr(pav, "piscinas", None) or () for i in p.lajes
               if not p.elevada or getattr(p, "uso", "") == "Reservatório"}
     pelas_vigas = _lajes_pelas_vigas(pav)
@@ -376,7 +377,7 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
             continue
         if isinstance(sobre_viga, Exception):
             raise sobre_viga
-        if sobre_viga:
+        if sobre_viga or lj.rampa and tem_apoio(pav, lj):     # VI.10e6: a rampa apoia nas pontas, na cota de cada uma
             continue
         saida.append(lj.id)
     return saida
@@ -535,14 +536,16 @@ def titulos_sobre_vazio(pav) -> list[tuple[str, tuple[float, float]]]:
     não pode ficar sobre um furo da própria laje nem sobre uma abertura (shaft) da planta. Na borda do vazio também
     conta como sobre ele (hipótese conservadora, DUVIDAS D-69). Devolve (ID da laje, posição do título)."""
     from estructo.modelo.contorno_lajes import posicao_do_titulo
-    vazios_da_planta = [list(map(tuple, ab.contorno)) for ab in pav.aberturas if len(ab.contorno) >= 3]
+    vazios_da_planta = [(ab.laje_id, list(map(tuple, ab.contorno))) for ab in pav.aberturas if len(ab.contorno) >= 3]
     saida = []
     for lj in pav.lajes:
         if len(lj.contorno) < 3 and lj.ponto_titulo is None:
             continue
         ponto = tuple(posicao_do_titulo(lj))
         furos = [list(map(tuple, f)) for f in lj.furos if len(f) >= 3]
-        if any(pg.ponto_no_poligono(ponto, v) != pg.FORA for v in furos + vazios_da_planta):
+        # VI.10e6: a rampa passa pelo vão aberto noutra laje
+        vazios = [v for dona, v in vazios_da_planta if not lj.rampa or dona == lj.id]
+        if any(pg.ponto_no_poligono(ponto, v) != pg.FORA for v in furos + vazios):
             saida.append((lj.id, ponto))
     return saida
 

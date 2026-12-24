@@ -772,6 +772,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (FOR*M.GRE e FOR0001.POR do TQS V26 na obra-padrão, D-2327)",
                       ("escritório", "edifício"), _GLOBAL),
+    # VI.11e3t3 (24/12/2026, D-2734): no .GRE do TQS V26 da EST-OP-LAJES-FBO a mesa vai da face da viga até o furo da laje
+    # (0,20 com o furo a 20 cm, nenhuma com ele encostado), no vão inteiro e nos dois lados; 0 = só o furo no meio da barra
+    DefinicaoCriterio("portico_mesa_ate_o_furo",
+                      "Pórtico e grelha: mesa da viga limitada pelo furo da laje no vão (1 sim, como o TQS; 0 só o furo "
+                      "no meio da barra)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR*M.GRE e RELGER do TQS V26 na obra-padrão, D-2734)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-1964 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 o bloco com dois ou mais pilares é UM apoio, no centro do
     # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
     DefinicaoCriterio("portico_bloco_no_unico",
@@ -1838,6 +1846,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_flexao_sem_meio_vazio": ("Análise", "Vigas"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_menor_aba": ("Análise", "Vigas"),
+    "portico_mesa_ate_o_furo": ("Análise", "Vigas"),
     "portico_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),

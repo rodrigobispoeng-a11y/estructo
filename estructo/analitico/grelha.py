@@ -2094,7 +2094,9 @@ class _Gerador:
             # OBRA-8 vai de 37,674 a 38,837 pela faixa de baixo, y = 50,704 de 36,447 a 37,198 pela da direita
             lo_f, hi_f = nv.get("fileiras_com_forma", {}).get(d, (-math.inf, math.inf)) if todas else \
                 (-math.inf, math.inf)
-            uteis = [cel for cel in celulas if lo_f < cel[k] < hi_f]
+            uteis = [cel for cel in celulas if lo_f < cel[k] < hi_f and     # D-2733: a tira da moldura no lugar da linha
+                     not any(a < cel[0] < b and c < cel[1] < z
+                             for a, b, c, z in nv.get("molduras", {}).get("ao_longo", {}).get(d, ()))]
             if todas and self.p("grelha_nervurada_celula_borda_sem_linha") >= 0.5:
                 # D-2414 (FOR0004M.GRE do TQS da obra-padrão, Piso 2, L9 Atex): a célula da fileira de ponta sem fôrma
                 # (faixa maciça de borda) com o centro DENTRO da faixa da viga de borda (1,3 cm além da face) não
@@ -2630,7 +2632,11 @@ class _Gerador:
             if (e, c) in m.nos:
                 dados["nos"][(d, perto)] = m.nos[(e, c)]
         for t, trechos in m.cortadas.items():
-            dados["cortadas"][(dv, na_malha(dv, t))] = trechos
+            perto = na_malha(dv, t)
+            if perto is not None and abs(perto - t) < 0.02:             # a nervura da borda dentro da viga não tem linha
+                dados["cortadas"].setdefault((dv, perto), []).extend(trechos)
+        for k, trechos in m.pontas.items():                        # D-2733: a faixa da ponta que o furo interrompe
+            dados["cortadas"].setdefault((outra, (min, max)[k](linhas[outra])), []).extend(trechos)
         self._nerv["macicos_uni"] = dados
 
     def molduras_da_bidirecional(self, linhas, limites, vazios) -> None:
@@ -2642,19 +2648,48 @@ class _Gerador:
         nervuras = {d: [c for c in linhas[d] if self.larga(d, c) is None and self.faixa_de_borda(d, c) is None
                         and abs((c - nv["origem"][d]) / nv["intereixo"][d]
                                 - round((c - nv["origem"][d]) / nv["intereixo"][d])) < 1e-6] for d in ("y", "x")}
+        # D-2733: a faixa maciça junto de cada viga, que o furo perto dela corta ou divide
+        bordas = {d: (min(((c, b) for c, b in fx.items() if c < min(nervuras[d], default=-math.inf)), default=None),
+                      max(((c, b) for c, b in fx.items() if c > max(nervuras[d], default=math.inf)), default=None))
+                  for d in ("y", "x") for fx in [nv.get("faixas_borda", {}).get(d, {})]}
+        faces = {d: tuple(None if q is None else q[0] + k * q[1] / 2 for k, q in zip((-1, 1), bordas[d])) for d in bordas}
         boas, _fora = mb.molduras(vazios, nervuras, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, nv["bases"],
-                                  [mb.caixa(c) for c in nv["capiteis"]])
+                                  [mb.caixa(c) for c in nv["capiteis"]], faces)
         if not boas:
             return
-        dados = nv["molduras"] = {"larguras": {}, "nos": {}, "cortadas": {}, "caixas": [m.caixa for m in boas]}
+        dados = nv["molduras"] = {"larguras": {}, "nos": {}, "cortadas": {}, "caixas": [m.caixa for m in boas],
+                                 "ao_longo": {"y": [], "x": []}}
         for m in boas:
             for d, c, de, ate, b in m.tiras:
                 c = next((v for v in linhas[d] if abs(v - c) < 1e-6), c)
                 linhas[d] = sorted(set(linhas[d]) | {c})
                 limites.setdefault((d, c), []).append((de, ate))
                 dados["larguras"].setdefault((d, c), []).append((de, ate, b, False))
+                # D-2733: na célula sem cubeta ao lado da moldura, a tira que segue por ela é a linha ao longo dela
+                dados["ao_longo"][d].append((c - b / 2, c + b / 2, de, ate) if d == "y" else (de, ate, c - b / 2, c + b / 2))
             for d, c, de, ate in m.cortadas:
                 dados["cortadas"].setdefault((d, c), []).append((de, ate))
+        self._bordas_nos_furos(boas, bordas, faces, linhas, dados["cortadas"])
+
+    def _bordas_nos_furos(self, molduras, bordas, faces, linhas, cortadas) -> None:
+        """D-2733: a faixa maciça junto da viga para nas tiras do furo encostado nela; com o furo afastado, a parte entre ele e a viga
+        corre inteira e só a outra para. Vários furos junto da mesma viga: a parte da viga vai até o mais perto dela."""
+        nas_faixas = self._nerv["faixas_borda"]
+        for d in ("y", "x"):
+            for i in (0, 1):
+                aqui = [b for m in molduras for b in m.bordas if b[:2] == (d, i)]
+                if not aqui:
+                    continue
+                (c, w), sinal, afastado = bordas[d][i], (1, -1)[i], min(b[2] for b in aqui)
+                if 0.01 < afastado < w - 0.01:
+                    nas_faixas[d].pop(c)
+                    viga = round(faces[d][i] + sinal * afastado / 2, 9)
+                    resto = round(faces[d][i] + sinal * (afastado + w) / 2, 9)
+                    nas_faixas[d].update({viga: afastado, resto: w - afastado})
+                    linhas[d] = sorted(set(linhas[d]) - {c} | {viga, resto})
+                    c = resto
+                if afastado < w - 0.01:
+                    cortadas.setdefault((d, c), []).extend(b[3:] for b in aqui if b[2] < w - 0.01)
 
     def no_macico_uni(self, direcao, c, t) -> tuple[float, bool] | None:
         """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional e na

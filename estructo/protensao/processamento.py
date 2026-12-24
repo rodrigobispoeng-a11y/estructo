@@ -159,7 +159,17 @@ def nivel_padrao(caa: str) -> int:
     return 1 if caa in ("I", "II") else 2
 
 
-PSI_DO_USO = {"Garagem": (0.7, 0.6), "Comercial": (0.6, 0.4)}   # NBR 6118:2023, tabela 11.2 (o VigaCalc: els.USOS)
+def psi_das_variaveis(projeto, edificio, casos=()) -> tuple[float, float]:
+    """D-2870: (ψ1, ψ2) da viga protendida: os critérios `psi1_variavel` e `psi2_variavel`, como na grelha e no pórtico
+    (`combinacoes.coeficientes_do_projeto`; NBR 6118:2023, tabela 11.2). Hipótese conservadora: o VigaCalc junta todas as
+    variáveis numa só, então valem os maiores ψ1 e ψ2 entre os critérios e os casos variáveis com ψ próprio (D-469)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    psi1, psi2 = (float(cr.valor_efetivo(k, crit, getattr(edificio, "norma", ""),
+                                         edificio=getattr(edificio, "id", None)).valor)
+                  for k in ("psi1_variavel", "psi2_variavel"))
+    proprios = [c.psi for c in casos if getattr(c, "tipo", "") == cb.VARIAVEL and getattr(c, "psi", None) is not None]
+    return max([psi1, *(p[1] for p in proprios)]), max([psi2, *(p[2] for p in proprios)])
 
 
 ATIVA_DO_CRITERIO = {"Inicial": "ini", "Final": "fim", "Ambas": "ambas"}
@@ -179,11 +189,11 @@ class ParametrosEstructo(pc.Parametros):
         return min(self.frac_fptk * self.fptk, 0.80 * self.fptk, 0.88 * self.fpyk)
 
 
-def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Parametros:
+def parametros_da_viga(edificio, viga, projeto=None, pavimento=None, casos=()) -> pc.Parametros:
     """Padrões do VigaCalc (`interface/pagina_protensao.CAMPOS`): β = 80 %, ativa na ponta inicial, cabo a 4 cm das
     faces, contracurva a 10 % do vão, fckj = 25 MPa aos 7 dias, U = 75 %, encunhamento 6 mm, μ = 0,05, perdas
     diferidas calculadas, 70 % de g no ato, nível pela CAA, compressão em serviço 0,60 fck, ancoragem no centroide,
-    trecho reto de 50 cm a partir da face. ψ1/ψ2 pelo uso do edifício.
+    trecho reto de 50 cm a partir da face. ψ1/ψ2 dos critérios e dos `casos` da grelha (`psi_das_variaveis`).
     Desde 23/11/2026 os valores vêm da Central de critérios («protensao_*», por escritório, edifício, pavimento ou
     viga), com estes padrões."""
     from estructo import criterios as cr
@@ -193,7 +203,7 @@ def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Param
         return cr.valor_efetivo(f"protensao_{k}", crit, getattr(edificio, "norma", ""), edificio=getattr(edificio, "id", None),
                                 pavimento=getattr(pavimento, "id", None), elemento=getattr(viga, "id", None)).valor
     caa = getattr(edificio, "caa_projeto", "II")
-    psi1, psi2 = PSI_DO_USO.get(getattr(edificio, "uso", ""), (0.4, 0.3))
+    psi1, psi2 = psi_das_variaveis(projeto, edificio, casos)
     nivel = nivel_padrao(caa) if v("nivel") == "Pela CAA" else int(v("nivel"))
     num = {k: float(v(k)) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade", "encunhamento",
                                      "mu", "frac_g_ato", "comp_servico", "raio_minimo")}
@@ -261,17 +271,18 @@ def natureza_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo
 def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
                 parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None,
                 mesa: tuple[float, float] | None = None, secao: fx.Secao | None = None,
-                esforco_elu: EsforcoViga | None = None, elu: tuple | None = None) -> ProtensaoDaViga:
+                esforco_elu: EsforcoViga | None = None, elu: tuple | None = None, casos=()) -> ProtensaoDaViga:
     """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
     Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
-    eixo. `esforco_elu`: os esforços da viga no pórtico, para o ELU (D-2530); `elu`: a envoltória deles já lida."""
+    eixo. `esforco_elu`: os esforços da viga no pórtico, para o ELU (D-2530); `elu`: a envoltória deles já lida.
+    `casos`: os casos da grelha, pelos ψ próprios (D-2870)."""
     m, s0 = modelo_da_viga(entrada, esf_natureza)
     if esforco_elu is not None:
         elu = envoltoria_elu(esforco_elu, s0)
     if parametros is not None:
         par = parametros
     else:
-        par = parametros_da_viga(edificio, viga, projeto, pavimento)
+        par = parametros_da_viga(edificio, viga, projeto, pavimento, casos)
         par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
     b, h = entrada.b * 100.0, entrada.h * 100.0
     if secao is not None:                       # o recálculo dos Diagramas: a mesma seção do processamento
@@ -418,7 +429,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
                                        edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
                                        projeto=projeto,
                                        mesa=mesa_da_protendida(proc, projeto, edificio, v, vp.entrada),
-                                       esforco_elu=vp.esforco if do_portico else None)
+                                       esforco_elu=vp.esforco if do_portico else None, casos=proc.snapshot.casos)
             vp.protensao.natureza_elu = natureza_elu
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)

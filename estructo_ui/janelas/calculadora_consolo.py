@@ -7,8 +7,9 @@ critérios. À direita, as armaduras, as verificações do consolo e as da almof
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.concreto import consolo as cs
@@ -20,7 +21,10 @@ from estructo_ui.ferramenta_isolada import (ATUALIZADO, DESATUALIZADO, FALHA, Ca
 from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiConsolo
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
+from estructo_ui.tema.qt import icone_claro
 from estructo_ui.textos_tela import nas_unidades_da_tela
+
+VISTA_3D = (0.9, -1.0, 0.55)             # «Ferros em 3D» abre de frente para a ponta, um pouco de cima
 
 
 def _tabela(nome: str) -> QTableWidget:
@@ -40,6 +44,7 @@ class CalculadoraConsolo(QWidget):
         self.setWindowTitle("Calculadora de consolo")
         self.resize(1400, 880)
         self.resultado: cs.ResultadoConsolo | None = None
+        self.janela_3d = None
         self.u_forca = un.unidade_de_apresentacao("forca")
         d = cs.DadosConsolo()
         p = d.almofada
@@ -191,6 +196,16 @@ class CalculadoraConsolo(QWidget):
         divisor.setSizes([450, 950])
 
         cabecalho = CabecalhoFerramenta("Calculadora de consolo")
+        self.botao_3d = QPushButton("Ferros em 3D")
+        self.botao_3d.setObjectName("botaoFerros3d")
+        self.botao_3d.setIcon(icone_claro("vista3d"))
+        self.botao_3d.setToolTip("Abre as armaduras do último cálculo no visualizador 3D, com o concreto translúcido, a almofada "
+                                 "e os avisos de colisão")
+        self.botao_3d.setProperty("papel", "secundario")
+        self.botao_3d.setMinimumHeight(40)
+        self.botao_3d.setIconSize(QSize(20, 20))
+        self.botao_3d.clicked.connect(lambda *_: self.abrir_3d())
+        cabecalho.adicionar_acao(self.botao_3d)
         cabecalho.adicionar_acao(self.calcular_bt)
         self.exportador = Exportador(self, "Calculadora de consolo",
                                      documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
@@ -306,3 +321,30 @@ class CalculadoraConsolo(QWidget):
         """A elevação, os cortes, as formas das barras e a tabela de ferros."""
         from estructo.aplicacoes import consolo_desenho
         return [consolo_desenho.documento(self.resultado)] if self.resultado is not None else []
+
+    def abrir_3d(self):
+        """As armaduras do último cálculo em «Ferros em 3D» (P.12e1d), a mesma janela das vigas e dos pilares."""
+        if self.resultado is None or self.estado.estado != ATUALIZADO:
+            self.erro.setText("⚠ Clique em Calcular antes de abrir os ferros em 3D.")
+            return None
+        from estructo.colisao import consolo_3d
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        if self.janela_3d is not None:
+            self.janela_3d.close()
+        r = self.resultado
+        barras, hospedeiros, contatos = consolo_3d.barras_consolo(r)
+        j = JanelaArmaduras3D(barras, hospedeiros, titulo=r.dados.nome, parent=self, contatos=contatos,
+                              pecas=consolo_3d.almofada(r))
+        j.motivo_sem_aceitar = "As barras vêm do cálculo: corrija nos dados da calculadora"
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        j.destroyed.connect(lambda *_, j=j: self._fechou_3d(j))
+        self.janela_3d = j
+        j.show()
+        j.vista.orientar(VISTA_3D)
+        j.raise_()
+        j.activateWindow()
+        return j
+
+    def _fechou_3d(self, j) -> None:
+        if self.janela_3d is j:
+            self.janela_3d = None

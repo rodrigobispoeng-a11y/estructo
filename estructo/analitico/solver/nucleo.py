@@ -109,6 +109,8 @@ class Elemento:
     # LP.4c: o momento na ponta j quando a curvatura livre varia LINEAR ao longo da barra (P·e linear entre os nós,
     # como o «ENGAST» do TQS: My nas pontas e o cortante Fz = −(My_i + My_j)/L); None = constante (`engaste`)
     engaste_j: tuple[float, float, float] | None = None
+    # TR.1: deformação livre imposta (`contrato.DeformacaoImposta`): (ε0 axial, vetor global da curvatura livre em 1/m)
+    imposta: tuple[float, tuple[float, float, float]] | None = None
     # D-2010 (VI.10d8h): mola de giro na flexão em torno do y local nas pontas (kN·m/rad; 0 = ligação rígida), em
     # série com a barra: o giro da ponta da barra é um GL interno, condensado como as liberações
     mola_giro: tuple[float, float] = (0.0, 0.0)
@@ -387,6 +389,15 @@ def _cargas_locais(el: Elemento, L: float, rot: np.ndarray) -> np.ndarray:
             f[2] += d[1] / L
             f[7] += d[2] / L
             f[8] -= d[1] / L
+    if el.imposta is not None:
+        # TR.1: barra engastada nas pontas com ε0 e κ0 livres: N0 = −E·A·ε0 e M0 = −E·I·κ0 (G·J na torção), constantes;
+        # as forças das pontas são (−N0, −M0) em i e (N0, M0) em j, e f é o negativo delas
+        eps, curv = el.imposta
+        k0 = r @ np.asarray(curv, float)
+        s0 = -np.array([el.e * el.a * eps, el.g * el.jt * k0[0], el.e * el.iy * k0[1], el.e * el.iz * k0[2]])
+        f = f.copy()
+        f[[0, 3, 4, 5]] += s0
+        f[[6, 9, 10, 11]] -= s0
     f.setflags(write=False)
     return f
 
@@ -587,7 +598,8 @@ def dados_trocando_rigidez(el: Elemento, antigo: Elemento, d: "_Dados", nos) -> 
     posição; com os mesmos nós, eixo, offsets e cargas (a grelha não linear só muda a inércia), a geometria e as
     cargas locais de `d` valem para `el` (as mesmas contas dariam as mesmas tuplas e vetores) e só a rigidez se refaz.
     Os mesmos `_Dados(el, nos, _Rigidez(el, nos))`, bit a bit."""
-    if (el.i, el.j, el.v_ref, el.offset_i, el.offset_j, el.q, el.pontuais, el.engaste, el.engaste_j) == \
+    if el.imposta is None and antigo.imposta is None and \
+            (el.i, el.j, el.v_ref, el.offset_i, el.offset_j, el.q, el.pontuais, el.engaste, el.engaste_j) == \
             (antigo.i, antigo.j, antigo.v_ref, antigo.offset_i, antigo.offset_j, antigo.q, antigo.pontuais,
              antigo.engaste, antigo.engaste_j):
         rg = d.rigidez
@@ -735,7 +747,7 @@ def montar_e_reduzir(p: Problema, pilhas: PilhasDeRigidez) -> tuple:
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
                           el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
-                          el.engaste_j, tuple(nos[el.i]),
+                          el.engaste_j, el.imposta, tuple(nos[el.i]),
                           tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
     d = _MEMORIA_ELEMENTOS.get(chave)

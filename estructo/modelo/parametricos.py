@@ -12,6 +12,7 @@ Unidades: m e graus nas expressões de ângulo da parte (o que o usuário escrev
 from __future__ import annotations
 
 import ast
+import copy
 import math
 import operator
 import uuid
@@ -19,12 +20,15 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from estructo.geometria import poligonos as pg
-from estructo.modelo.volumetria import ObjetoVolumetria, problemas_volumetria
+from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.volumetria import COMPOSTO, ObjetoVolumetria, problemas_volumetria
 
-FORMAS = ("Caixa", "Cilindro", "Cone", "Revolução", "Seção", "Varredura")
-SECOES = ("Retangular", "I", "T", "L")
+TRELICA = "Treliça"                      # N.7: uma parte que monta a treliça inteira (modelo.trelicas_cobertura)
+FORMAS = ("Caixa", "Cilindro", "Cone", "Revolução", "Seção", "Varredura", TRELICA)
+CATALOGO = "Perfil de catálogo"         # N.8: a medida "perfil" é o nome no catálogo (modelo.perfis_metalicos)
+SECOES = ("Retangular", "I", "T", "L", CATALOGO)
 DIMENSOES_DA_SECAO = {"Retangular": ("b", "h"), "I": ("b", "h", "tf", "tw"), "T": ("b", "h", "tf", "tw"),
-                      "L": ("b", "h", "t")}
+                      "L": ("b", "h", "t"), CATALOGO: ("perfil",)}
 DIMENSOES_DA_FORMA = {"Caixa": ("largura", "profundidade", "altura"), "Cilindro": ("raio", "altura"),
                       "Cone": ("raio", "raio_topo", "altura"), "Revolução": ("angulo_revolucao_graus",),
                       "Seção": ("altura",), "Varredura": ()}
@@ -78,6 +82,8 @@ def _valor(no, valores: dict[str, float]) -> float:
         return float(no.value)
     if isinstance(no, ast.Name):
         if no.id in valores:
+            if isinstance(valores[no.id], str):
+                raise ValueError(f"{no.id} é uma escolha da lista, não um número")
             return float(valores[no.id])
         if no.id in CONSTANTES:
             return CONSTANTES[no.id]
@@ -101,6 +107,15 @@ def _valor(no, valores: dict[str, float]) -> float:
     raise ValueError("só números, parâmetros, + − × ÷ ** % e as funções " + ", ".join(FUNCOES))
 
 
+def medida(expressao, valores: dict) -> float | str:
+    """O valor da dimensão: o texto, se ela é só o nome de um parâmetro de lista (N.8) ou de um perfil do catálogo; senão a
+    conta da expressão."""
+    nome = expressao.strip() if isinstance(expressao, str) else ""
+    if isinstance(valores.get(nome), str):
+        return valores[nome]
+    return nome if nome in pf.catalogo() else avaliar(expressao, valores)
+
+
 # --- seções -----------------------------------------------------------------------------------
 def contorno_da_secao(secao: str, d: dict[str, float]) -> list[tuple[float, float]]:
     """Contorno anti-horário da seção (m), com o centro da caixa envolvente na origem. Retangular b × h com chanfro
@@ -108,6 +123,8 @@ def contorno_da_secao(secao: str, d: dict[str, float]) -> list[tuple[float, floa
     mesa em cima); L com abas b (em x) e h (em y) de espessura t. ValueError se a seção não fecha."""
     if secao not in SECOES:
         raise ValueError(f"seção desconhecida: {secao}")
+    if secao == CATALOGO:
+        return pf.contorno(pf.perfil(d.get("perfil", "")))
     for chave in DIMENSOES_DA_SECAO[secao]:
         if not (isinstance(d.get(chave), (int, float)) and d[chave] > 0):
             raise ValueError(f"{chave} da seção {secao} deve ser positivo")
@@ -147,11 +164,13 @@ def contorno_da_secao(secao: str, d: dict[str, float]) -> list[tuple[float, floa
 # --- definição ----------------------------------------------------------------------------------
 @dataclass
 class Parametro:
+    """`lista` (N.8): o valor é um dos textos de `perfis_metalicos.opcoes(lista)`; vazia, é número."""
     nome: str
-    valor: float
+    valor: float | str
     minimo: float | None = None
     maximo: float | None = None
     descricao: str = ""
+    lista: str = ""
 
 
 @dataclass
@@ -161,7 +180,10 @@ class ParteParametrica:
     (dx, dy, dz) do ponto de inserção da parte, o ângulo em graus e a replicação (n, passo x, passo y, passo z).
     Varredura (N.4d, D-107): `caminho` em pares de expressões x; y (local) e a seção pela `secao` com as medidas dela
     (u na largura, centrada no caminho; v na altura, a partir de 0) ou, se o `perfil` vier preenchido, pelos pares
-    u; v do perfil, como escritos."""
+    u; v do perfil, como escritos.
+    Treliça (N.7, D-2711): `secao` é o tipo (`trelicas_cobertura.TIPOS`) e as dimensões são as de `medidas_do_tipo`; a
+    posição é a do apoio inicial e cada peça vira um sólido com o papel dela (banzo, montante ou diagonal) no atributo
+    "Peça", que segue para o IFC."""
     nome: str
     forma: str = "Caixa"
     secao: str = "Retangular"
@@ -184,7 +206,7 @@ class DefinicaoParametrica:
     descricao: str = ""
 
 
-def valores_da_definicao(definicao: DefinicaoParametrica, valores: dict[str, float] | None) -> dict[str, float]:
+def valores_da_definicao(definicao: DefinicaoParametrica, valores: dict | None) -> dict[str, float | str]:
     """Os padrões com os valores dados por cima, conferidos contra os limites. ValueError com o parâmetro."""
     nomes = {p.nome for p in definicao.parametros}
     valores = dict(valores or {})
@@ -195,6 +217,12 @@ def valores_da_definicao(definicao: DefinicaoParametrica, valores: dict[str, flo
     for p in definicao.parametros:
         if not isinstance(p.nome, str) or not p.nome.isidentifier() or p.nome in FUNCOES or p.nome in CONSTANTES:
             raise ValueError(f"nome de parâmetro inválido: {p.nome}")
+        if p.lista:
+            v = valores.get(p.nome, p.valor)
+            if v not in pf.opcoes(p.lista):
+                raise ValueError(f"{p.nome}: {v} não está na lista ({p.lista})")
+            saida[p.nome] = v
+            continue
         v = avaliar(valores.get(p.nome, p.valor), {})
         if (p.minimo is not None and v < p.minimo) or (p.maximo is not None and v > p.maximo):
             raise ValueError(f"{p.nome} = {v:g} fora dos limites [{p.minimo}, {p.maximo}]")
@@ -209,11 +237,30 @@ def _inteiro(expr, valores, nome: str) -> int:
     return int(round(v))
 
 
+def _pecas_da_trelica(parte: ParteParametrica, valores: dict[str, float]) -> list[dict[str, Any]]:
+    """Campos de cada peça da treliça (N.7): varredura do contorno em elevação na largura da seção. O caminho corre no
+    sentido de −y, então o u da seção cresce com o x local."""
+    from estructo.modelo import trelicas_cobertura as tc
+    if parte.caminho or parte.perfil:
+        raise ValueError("a treliça não usa caminho nem perfil")
+    dims = {k: medida(v, valores) for k, v in parte.dimensoes.items()}
+    if dims.get("geometria", pf.QUADRADO) == pf.REAIS:
+        return [{"tipo": COMPOSTO, "operacao": "União", "nome": p.papel,
+                 "atributos": {"Peça": p.papel, "Perfil": p.perfil, "Massa (kg)": f"{p.massa:.2f}".replace(".", ",")},
+                 "operandos": [ObjetoVolumetria(nome=f"Chapa {k}", tipo="Varredura", secao=contorno,
+                                                caminho=[(0.0, y1), (0.0, y0)], material=parte.material)
+                               for k, (contorno, y0, y1) in enumerate(p.chapas, start=1)]}
+                for p in tc.pecas_reais(parte.secao, dims)]
+    return [{"tipo": "Varredura", "nome": papel, "atributos": {"Peça": papel}, "secao": contorno,
+             "caminho": [(0.0, lado / 2), (0.0, -lado / 2)]}
+            for papel, lado, contorno in tc.pecas(parte.secao, dims)]
+
+
 def _campos_da_parte(parte: ParteParametrica, valores: dict[str, float]) -> dict[str, Any]:
     """Campos de forma do `ObjetoVolumetria` da parte (sem posição)."""
     if parte.forma not in FORMAS:
         raise ValueError(f"forma desconhecida: {parte.forma}")
-    dims = {k: avaliar(v, valores) for k, v in parte.dimensoes.items()}
+    dims = {k: medida(v, valores) for k, v in parte.dimensoes.items()}
     faltam = [k for k in DIMENSOES_DA_FORMA[parte.forma] if k not in dims and k != "angulo_revolucao_graus"]
     if parte.caminho and parte.forma != "Varredura":
         raise ValueError("o caminho só vale na varredura")
@@ -240,8 +287,18 @@ def _campos_da_parte(parte: ParteParametrica, valores: dict[str, float]) -> dict
             pts = contorno_da_secao(parte.secao, dims)
             v0 = min(v for _, v in pts)
             secao = [(u, v - v0) for u, v in pts]
-        return {"tipo": "Varredura", "caminho": caminho, "secao": secao}
-    return {"tipo": "Extrusão", "contorno": contorno_da_secao(parte.secao, dims), "altura": dims["altura"]}
+        return {"tipo": "Varredura", "caminho": caminho, "secao": secao,
+                **({} if parte.perfil else _do_catalogo(parte, dims, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:]))))}
+    return {"tipo": "Extrusão", "contorno": contorno_da_secao(parte.secao, dims), "altura": dims["altura"],
+            **_do_catalogo(parte, dims, dims["altura"])}
+
+
+def _do_catalogo(parte: ParteParametrica, dims: dict, comprimento: float) -> dict[str, Any]:
+    """Os atributos do perfil de catálogo (nada nas outras seções)."""
+    if parte.secao != CATALOGO:
+        return {}
+    p = pf.perfil(dims["perfil"])
+    return {"atributos": {"Perfil": p.nome, "Massa (kg)": f"{p.massa * comprimento:.2f}".replace(".", ",")}}
 
 
 def instanciar(definicao: DefinicaoParametrica, valores: dict[str, float] | None = None, origem=(0.0, 0.0),
@@ -258,30 +315,37 @@ def instanciar(definicao: DefinicaoParametrica, valores: dict[str, float] | None
         if not isinstance(parte.nome, str) or not parte.nome.strip():
             raise ValueError("toda parte precisa de nome")
         try:
-            campos = _campos_da_parte(parte, vals)
+            pecas = (_pecas_da_trelica(parte, vals) if parte.forma == TRELICA
+                     else [{"nome": parte.nome, **_campos_da_parte(parte, vals)}])
             px, py, pz = (avaliar(v, vals) for v in parte.posicao)
             a = math.radians(avaliar(parte.angulo_graus, vals))
             n1, n2 = _inteiro(parte.replicar[0], vals, "replicar"), _inteiro(parte.replicar2[0], vals, "replicar2")
-            if len(saida) + n1 * n2 > MAXIMO_DE_PARTES:
-                raise ValueError(f"mais de {MAXIMO_DE_PARTES} partes numa inserção")
+            if len(saida) + n1 * n2 * len(pecas) > MAXIMO_DE_PARTES:
+                cabem = (MAXIMO_DE_PARTES - len(saida)) // len(pecas)
+                raise ValueError(f"mais de {MAXIMO_DE_PARTES} partes numa inserção (cabem {cabem} cópias)")
             p1 = [avaliar(v, vals) for v in parte.replicar[1:]]
             p2 = [avaliar(v, vals) for v in parte.replicar2[1:]]
             for j in range(n2):
                 for k in range(n1):
                     lx, ly, lz = (px + k * p1[0] + j * p2[0], py + k * p1[1] + j * p2[1], pz + k * p1[2] + j * p2[2])
-                    obj = ObjetoVolumetria(nome=parte.nome, origem=(ox + lx * cos_t - ly * sen_t,
-                                                                    oy + lx * sen_t + ly * cos_t),
-                                           cota_base=cota_base + lz, angulo=angulo + a, material=parte.material,
-                                           opacidade=float(parte.opacidade), **campos)
-                    problemas = problemas_volumetria(obj)
-                    if problemas:
-                        raise ValueError("; ".join(m for _, m in problemas))
-                    saida.append(obj)
+                    for campos in pecas:
+                        obj = ObjetoVolumetria(origem=(ox + lx * cos_t - ly * sen_t, oy + lx * sen_t + ly * cos_t),
+                                               cota_base=cota_base + lz, angulo=angulo + a, material=parte.material,
+                                               opacidade=float(parte.opacidade), **copy.deepcopy(campos))
+                        problemas = problemas_volumetria(obj)
+                        if problemas:
+                            raise ValueError("; ".join(m for _, m in problemas))
+                        saida.append(obj)
         except ValueError as erro:
             raise ValueError(f"parte {parte.nome}: {erro}") from erro
     if not saida:
         raise ValueError("a definição não tem partes")
     return saida
+
+
+def massa_de_aco(objetos) -> float:
+    """Soma, em kg, das massas dos perfis de catálogo dos sólidos."""
+    return sum(float(o.atributos["Massa (kg)"].replace(",", ".")) for o in objetos if "Massa (kg)" in o.atributos)
 
 
 # --- JSON (biblioteca, arquivo e o caminho da IA) -------------------------------------------------
@@ -355,10 +419,12 @@ COMANDOS = {"inserir_parametrico": inserir_parametrico}
 @dataclass
 class Insercao:
     """O objeto escolhido na biblioteca para o próximo clique: a definição (JSON de `para_json`), os valores dos
-    parâmetros e o ângulo (rad). Fica guardado enquanto o comando corre (a tela escolhe, o clique insere)."""
+    parâmetros, o ângulo (rad) e a altura da base (m) acima do piso da planta ou, no 3D,
+    acima do ponto clicado. Fica guardado enquanto o comando corre (a tela escolhe, o clique insere)."""
     definicao: dict[str, Any]
     valores: dict[str, float] = field(default_factory=dict)
     angulo: float = 0.0
+    cota_base: float = 0.0
 
 
 _insercao: Insercao | None = None
@@ -379,7 +445,8 @@ def objetos_da_insercao(ponto, cota_base: float = 0.0) -> list[ObjetoVolumetria]
         return []
     try:
         d = de_json(_insercao.definicao)
-        return instanciar(d, _insercao.valores, (float(ponto[0]), float(ponto[1])), _insercao.angulo, cota_base)
+        return instanciar(d, _insercao.valores, (float(ponto[0]), float(ponto[1])), _insercao.angulo,
+                          cota_base + _insercao.cota_base)
     except (ValueError, TypeError, IndexError, AttributeError):
         return []
 
@@ -388,6 +455,48 @@ def inserir_no_ponto(edificio, pavimento_id: str, ponto, cota_base: float = 0.0)
     """A diferença do `inserir_parametrico` com a inserção ativa no ponto; None sem inserção."""
     if _insercao is None:
         return None
-    return inserir_parametrico(edificio, pavimento_id, _insercao.definicao, ponto, _insercao.angulo, cota_base,
+    return inserir_parametrico(edificio, pavimento_id, _insercao.definicao, ponto, _insercao.angulo,
+                               cota_base + _insercao.cota_base,
                                _insercao.valores)
 
+
+# --- treliça por dois pontos (N.7b) ---------------------------------------------------------------
+_ultima_trelica: Insercao | None = None
+
+
+def parametro_do_vao(definicao: DefinicaoParametrica) -> str:
+    """O parâmetro que é o vão da treliça (a definição cabe entre dois pontos), ou "" se não há."""
+    nomes = {p.nome for p in definicao.parametros}
+    vaos = {str(p.dimensoes.get("vao", "")).strip() for p in definicao.partes if p.forma == TRELICA}
+    return next(iter(vaos)) if len(vaos) == 1 and vaos <= nomes else ""
+
+
+def lembrar_trelica(insercao: Insercao | None) -> None:
+    """A última treliça inserida por dois pontos: é a da prévia e a que a janela abre escolhida na próxima vez."""
+    global _ultima_trelica
+    _ultima_trelica = insercao
+
+
+def ultima_trelica() -> Insercao:
+    if _ultima_trelica is not None:
+        return _ultima_trelica
+    from estructo.modelo import trelicas_cobertura as tc
+    return Insercao(para_json(tc.definicoes()[0]))
+
+
+def vao_e_angulo(p0, p1) -> tuple[float, float]:
+    """Distância (m) e direção (rad) do primeiro ao segundo apoio."""
+    dx, dy = float(p1[0]) - float(p0[0]), float(p1[1]) - float(p0[1])
+    return math.hypot(dx, dy), math.atan2(dy, dx)
+
+
+def trelica_entre_pontos(p0, p1, cota_base: float = 0.0) -> list[ObjetoVolumetria]:
+    """Prévia: a última treliça com o vão e a direção dos dois pontos; vazio se ela não monta com esse vão."""
+    ins = ultima_trelica()
+    vao, angulo = vao_e_angulo(p0, p1)
+    try:
+        d = de_json(ins.definicao)
+        return instanciar(d, {**ins.valores, parametro_do_vao(d): vao}, (float(p0[0]), float(p0[1])), angulo,
+                          cota_base + ins.cota_base)
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return []

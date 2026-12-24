@@ -131,5 +131,5 @@ def test_adicionar_nome_unico_categoria_nova_e_remover():
 def test_importar_junta_com_sufixo():
     destino = bp.exemplos()
     nomes = bp.importar(destino, bp.exemplos())
-    assert nomes == ["Mesa (2)", "Reservatório cilíndrico (2)", "Pilar metálico I (2)", "Guarda-corpo (2)"]
-    assert len(destino.itens) == 8
+    assert nomes[:4] == ["Mesa (2)", "Reservatório cilíndrico (2)", "Pilar metálico I (2)", "Guarda-corpo (2)"]
+    assert len(destino.itens) == 2 * len(nomes) == 2 * len(bp.exemplos().itens)

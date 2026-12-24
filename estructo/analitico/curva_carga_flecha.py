@@ -6,6 +6,7 @@ real das vigas e das lajes (L.6g/L.6j, D-825/D-827), e o deslocamento de um nó 
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, replace
 
 from estructo.analitico import els_grelha as eg
@@ -48,6 +49,14 @@ def curva_carga_flecha(proc, projeto, edificio, no_id: str | None = None, ocorre
     qp = hp.qp_de_flecha(proc.combinacoes, projeto, edificio)
     if qp is None:
         raise ValueError("sem combinação quase permanente")
+    variantes = hp.variantes_de_flecha(proc.combinacoes)                  # TR.2 (D-2742)
+    if len(variantes) > 1:
+        curvas = []
+        for v in variantes:
+            p = copy.copy(proc)
+            p.combinacoes = v
+            curvas.append(curva_carga_flecha(p, projeto, edificio, no_id, ocorrencia, etapas))
+        return max(curvas, key=lambda c: c.pontos[-1].flecha)
     arm = vp.armaduras_das_lajes(proc, projeto, edificio, ocorrencia)
     for viga_id, armacao, dimensionamento, _ent in vp._dados_das_vigas(proc):
         arm.update(sv.armaduras_da_grelha(proc.snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia))

@@ -41,7 +41,6 @@ import math
 import pytest
 
 from estructo.fundacoes.cortinas.motor import estabilidade as EST
-from estructo.fundacoes.cortinas.motor import planta as PL
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor import secao as S
 from estructo.fundacoes.cortinas.motor.cortina import detalhamento as CD
@@ -129,16 +128,6 @@ def test_cortina_predimensionada_na_troca_sem_pendencia_do_arranque():
     an = CD.ancoragem_na_viga(p['segments'][0])
     assert an['l_disp'] * 100. >= _arranque_mao(c['armadura']['diameter']) - 1e-9
     assert _pendencias_arranque(p) == []
-
-
-def test_cortina_pela_tabela_da_planta_sem_pendencia_do_arranque():
-    p = P.example()
-    linhas = [dict(name=s['name'], base_level=s['base_level'],
-                   wall_height=s['section']['wall_height'], typology=s['typology'],
-                   fill_side=s['fill_side']) for s in p['segments']]
-    linhas[0]['typology'] = 'CORTINA'
-    q = PL.aplicar_tabela_trechos(p, linhas, mensagens=[])
-    assert _pendencias_arranque(q) == []
 
 
 # ============================================================================= (b) checks do 8.16

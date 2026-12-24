@@ -536,6 +536,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.barra.aplicar.connect(self._devolver_propriedades)     # 18h43: o OK devolve à lateral
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
+        self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -1289,6 +1290,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.inspector.limpar(itens[0].text(), "Clique duas vezes para abrir os dados deste item.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+        self.mostrar_resultado_da_selecao(itens)
 
     # --- seleção cruzada com as vistas 3D (I.4) ------------------------------------------------
     def _vistas_3d(self) -> list:

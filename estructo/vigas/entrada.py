@@ -102,6 +102,25 @@ class Mesa:
 
 
 @dataclass(frozen=True)
+class SecaoDaPeca:
+    """PRE.6d (D-2923): a seção que resiste na viga pré-moldada, a menor de todos os trechos, em m. `VigaEntrada.b` e `secoes`
+    ficam com a caixa da peça (até o topo da capa), que é a do desenho."""
+    bw: float | None          # alma; None = a peça é a própria caixa
+    b_fundo: float            # largura para as barras de baixo
+    b_topo: float             # e para as de cima
+    w_inf: float              # m³, módulo de resistência da seção bruta
+    w_sup: float
+    area: float               # m²
+    fck_topo: float = 0.0     # MPa, do concreto do local na mesa comprimida; 0 = o da peça
+    fck_capa: float = 0.0     # idem, em volta das barras de cima, quando há capa
+    acima: float = 0.0        # m, da capa acima do topo da peça
+    mesa_fundo: float = 0.0   # m, espessura da mesa de baixo com a largura inteira
+    envolve_fundo: float = 0.0  # m, espessura do concreto em volta das barras, na largura da face
+    envolve_topo: float = 0.0
+    paredes: int = 1          # 2 na calha: `bw` é a soma delas
+
+
+@dataclass(frozen=True)
 class VigaEntrada:
     viga_id: str
     nome: str
@@ -150,6 +169,23 @@ class VigaEntrada:
     # sentido do eixo, topo = quanto o topo da laje fica abaixo do topo da viga (negativo: acima); a espessura é a da
     # laje maciça ou a capa da nervurada/treliçada, como o TQS desenha. Só desenho: o cálculo usa `mesas`
     lajes_lado: tuple = ()
+    peca: SecaoDaPeca | None = None           # PRE.6d
+
+    def alma(self, b: float) -> float:
+        """m, a largura que resiste: a caixa `b` ou a alma da peça pré-moldada."""
+        return b if self.peca is None or self.peca.bw is None else min(b, self.peca.bw)
+
+    def envolvimento(self, b: float, embaixo: bool) -> tuple[float, float]:
+        """(m além da alma, m de espessura) do concreto que envolve as barras da face tracionada (17.3.3.2)."""
+        if self.peca is None or self.peca.bw is None:
+            return 0.0, 0.0
+        return self.largura_das_barras(b, embaixo) - self.alma(b), self.peca.envolve_fundo if embaixo else self.peca.envolve_topo
+
+    def largura_das_barras(self, b: float, embaixo: bool) -> float:
+        """m, a largura em que cabem as barras da face."""
+        if self.peca is None or self.peca.bw is None:
+            return b
+        return min(b, self.peca.b_fundo if embaixo else self.peca.b_topo)
 
     def lajes_em(self, s: float) -> tuple[tuple[str, float, float], ...]:
         """((lado, topo, espessura), ...) em m das lajes encostadas no trecho que contém s (o mais perto, se s cai fora

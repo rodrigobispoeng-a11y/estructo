@@ -33,6 +33,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+from estructo.modelo.pre_moldado import cobrimento_da_peca, fck_do_pilar, fck_final_da_peca
 from estructo.pilares.contrato import EsforcoPilar, LancePilar
 from estructo.pilares.opcoes import OpcoesPilar
 
@@ -83,10 +84,13 @@ def para_eixos_da_secao(e: EsforcoPilar, rotacao: float) -> EsforcoPilar:
 
 
 def cobrimento_do_pilar(edificio, pilar) -> float:
-    """m: o do pilar; senão o do usuário no edifício para "viga/pilar"; senão o nominal da Tabela 7.2 pela CAA e pela
-    edição do edifício (`normas.durabilidade_6118`, como o `modelo.blocos.cobrimento_do_bloco`)."""
+    """m: o do pilar (ou da viga); senão o da peça pré-moldada (PRE.6d); senão o do usuário no edifício para "viga/pilar";
+    senão o nominal da Tabela 7.2 pela CAA e pela edição do edifício (`normas.durabilidade_6118`, como o `modelo.blocos.cobrimento_do_bloco`)."""
     if pilar.cobrimento is not None:
         return float(pilar.cobrimento)
+    tipo = "Viga" if hasattr(pilar, "secao_peca") else "Pilar"
+    if fck_final_da_peca(edificio, pilar, tipo) is not None:
+        return cobrimento_da_peca(edificio, tipo.lower()) / 1000.0
     usuario = getattr(edificio, "cobrimentos_usuario", {}).get("viga/pilar")
     if usuario is not None:
         return float(usuario) / 1000.0
@@ -149,7 +153,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     pav = next((p for p in edificio.pavimentos if p.id == planta), None)
     if pav is None:
         raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
-    fck = opcoes.fck_calculo(pilar.fck or edificio.fck_do_pavimento(pav, pilares=True))   # D-2431
+    fck = opcoes.fck_calculo(fck_do_pilar(edificio, pilar, pav))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento

@@ -149,69 +149,6 @@ def espelhar(pontos, x_eixo=0.0):
 TOL_ALTURA = 1e-6      # m: "solo no topo" = h_solo igual à altura antiga do muro
 
 
-def acompanhar_altura(segmento, h_novo):
-    """Muda a altura do muro (section.wall_height) do trecho e faz as alturas medidas da face
-    inferior da base acompanharem (altera `segmento` no lugar; devolve a lista de mensagens do
-    que foi ajustado, vazia se nada mudou além de h_muro). Regra de UX, não normativa (só mantém o
-    projeto coerente com a geometria), aceita pelo engenheiro em 2026-10-26 — docs/DUVIDAS.md D-63:
-    - h_solo no topo do muro (igual à altura antiga, ± 1 µm) acompanha a nova altura, para cima ou
-      para baixo; h_solo abaixo do topo só é reduzido se passar da nova altura (limitado a ela),
-      nunca aumentado — aterro mais baixo que o muro é caso legítimo e é preservado;
-    - camadas do aterro (medidas do topo para baixo, soma = h_solo): a variação de h_solo vai
-      para a camada do TOPO (aumenta, ou é consumida do topo para baixo — o solo é "cortado" por
-      cima; camada que chega a zero sai da lista);
-    - na CORTINA as camadas não dependem de h_solo (item 8.40e, D-162): não mudam;
-    - nível d'água: no topo do aterro (= h_solo antigo) continua no topo; acima do novo h_solo é
-      limitado a ele; abaixo não muda;
-    - h_frente acima da nova altura é limitado a ela.
-    Valores não ficam negativos; a validação (murocalc.project.validate) continua decidindo o
-    resto (ex. folga do dreno no tardoz < h_muro)."""
-    sec, so = segmento['section'], segmento['soil']
-    h_antigo = sec['wall_height']
-    h_novo = float(h_novo)
-    sec['wall_height'] = h_novo
-    msgs = []
-
-    def f2(v):
-        return f'{v:.2f}'.replace('.', ',')
-
-    hs = so['h_soil']
-    if abs(hs - h_antigo) <= TOL_ALTURA:
-        hs_novo = h_novo
-    else:
-        hs_novo = min(hs, h_novo)
-    if abs(hs_novo - hs) > TOL_ALTURA:
-        so['h_soil'] = hs_novo
-        msgs.append(f'h solo {f2(hs)} → {f2(hs_novo)} m')
-        delta = hs_novo - hs                  # < 0: corta do topo; > 0: engrossa a camada do topo
-        camadas = so.get('layers') or []
-        if camadas and segmento.get('typology') != 'CORTINA':
-            if delta > 0:
-                camadas[0]['thickness'] = round(camadas[0]['thickness'] + delta, 9)
-            else:
-                falta = -delta
-                while camadas and falta > TOL_ALTURA:
-                    t = camadas[0]['thickness']
-                    if t <= falta + TOL_ALTURA:
-                        falta -= t
-                        camadas.pop(0)
-                    else:
-                        camadas[0]['thickness'] = round(t - falta, 9)
-                        falta = 0.
-            so['layers'] = camadas
-            msgs.append('camada do topo ajustada')
-        na = so.get('water_level')
-        if na is not None:
-            if abs(na - hs) <= TOL_ALTURA or na > hs_novo:
-                so['water_level'] = hs_novo
-                msgs.append(f'NA {f2(na)} → {f2(hs_novo)} m')
-    hf = so.get('h_front') or 0.
-    if hf > h_novo:
-        so['h_front'] = h_novo
-        msgs.append(f'h frente {f2(hf)} → {f2(h_novo)} m')
-    return msgs
-
-
 # ----------------------------------------------------------------------------- troca de tipologia
 def cm_para_baixo(v):
     """Arredonda ao centímetro para baixo (o round evita 0,6 virar 0,59 por erro de ponto flutuante)."""

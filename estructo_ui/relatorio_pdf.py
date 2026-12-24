@@ -26,6 +26,8 @@ from PySide6.QtGui import (
     QPainter,
     QPdfWriter,
     QPen,
+    QTextBlockFormat,
+    QTextCursor,
     QTextDocument,
 )
 
@@ -147,11 +149,11 @@ def _repetir_cabecalhos(doc: QTextDocument) -> None:
             if isinstance(filho, QTextTable) and filho.rows() > 2:
                 cel = filho.cellAt(0, 0)
                 fmt_cel = cel.format()
-                # cabeçalho escuro de `relatorios_resultados._tabela` (th com fundo); 1 linha só (com rowspan, nada)
-                if fmt_cel.background().color().name().upper() == rc.CABECALHO.upper() and all(
-                        filho.cellAt(0, j).rowSpan() == 1 for j in range(filho.columns())):
+                # cabeçalho escuro de `relatorios_resultados._tabela` (th com fundo), de uma ou de duas linhas (RE.1)
+                altura = max(filho.cellAt(0, j).rowSpan() for j in range(filho.columns()))
+                if fmt_cel.background().color().name().upper() == rc.CABECALHO.upper() and altura <= 2:
                     tf = filho.format()
-                    tf.setHeaderRowCount(1)
+                    tf.setHeaderRowCount(altura)
                     filho.setFormat(tf)
 
 
@@ -178,14 +180,17 @@ def _cabecalho_e_rodape(p: QPainter, folha: Folha, esquerda: str, direita: str, 
 
 
 def _desenhar_paginas(p: QPainter, escritor: QPdfWriter, folha: Folha, doc: QTextDocument, primeira: bool,
-                      moldura: Callable[[int], None] | None, contador: list[int]) -> None:
+                      moldura: Callable[[int], None] | None, contador: list[int],
+                      continua: bool = False) -> None:
+    """`continua`: a primeira folha do documento é a que já está aberta (a da seção anterior)."""
     h = folha.altura_pagina
     for i in range(doc.pageCount()):
-        if not (primeira and i == 0):
-            escritor.newPage()
-        contador[0] += 1
-        if moldura is not None:
-            moldura(contador[0])
+        if not (continua and i == 0):
+            if not (primeira and i == 0):
+                escritor.newPage()
+            contador[0] += 1
+            if moldura is not None:
+                moldura(contador[0])
         p.save()
         p.translate(folha.conteudo.left(), folha.conteudo.top())
         p.scale(folha.escala, folha.escala)
@@ -193,6 +198,59 @@ def _desenhar_paginas(p: QPainter, escritor: QPdfWriter, folha: Folha, doc: QTex
         p.setClipRect(QRectF(0, i * h, LARGURA, h))
         doc.drawContents(p, QRectF(0, i * h, LARGURA, h))
         p.restore()
+
+
+ESPACO_ENTRE_SECOES = PX_POR_PT * 14         # entre uma seção e a que continua na mesma folha
+SOBRA_MINIMA = 0.7                           # a seção que não cabe inteira só começa até 70 % da altura da folha
+
+
+def _fim_do_conteudo(doc: QTextDocument) -> float:
+    """Onde acaba o conteúdo do documento (px da página, contando as folhas de cima)."""
+    layout = doc.documentLayout()
+    bloco = doc.lastBlock()
+    while bloco.isValid() and not bloco.text().strip():
+        bloco = bloco.previous()
+    fim = layout.blockBoundingRect(bloco).bottom() if bloco.isValid() else 0.0
+    return max([fim, *(layout.frameBoundingRect(q).bottom() for q in doc.rootFrame().childFrames())])
+
+
+def _comecar_em(doc: QTextDocument, y: float) -> None:
+    """Desce o começo do documento para `y` na primeira folha, com um parágrafo vazio dessa altura (o Qt não aplica a
+    margem de cima do primeiro parágrafo)."""
+    cursor = QTextCursor(doc)
+    cursor.movePosition(QTextCursor.MoveOperation.Start)
+    cursor.insertBlock()
+    cursor.movePosition(QTextCursor.MoveOperation.Start)
+    formato = QTextBlockFormat()
+    formato.setLineHeight(y, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
+    cursor.setBlockFormat(formato)
+
+
+def _voltar_ao_topo(doc: QTextDocument) -> None:
+    """Tira o parágrafo de `_comecar_em`."""
+    cursor = QTextCursor(doc)
+    cursor.movePosition(QTextCursor.MoveOperation.Start)
+    cursor.deleteChar()
+
+
+def _titulo_solto(doc: QTextDocument, altura: float) -> bool:
+    """Um título no pé da folha com a tabela dele na folha seguinte, ou a tabela partida com pouco mais que o título das
+    colunas no pé da folha."""
+    layout = doc.documentLayout()
+    quadros = [layout.frameBoundingRect(q) for q in doc.rootFrame().childFrames()]
+    if any(int(q.top() // altura) != int((q.bottom() - 1) // altura) and altura - q.top() % altura < PX_POR_PT * 75
+           for q in quadros):
+        return True
+    tabelas = sorted(q.top() for q in quadros)
+    bloco = doc.begin()
+    while bloco.isValid():
+        if bloco.text().strip() and QTextCursor(bloco).currentTable() is None:
+            fim = layout.blockBoundingRect(bloco).bottom()
+            seguinte = next((t for t in tabelas if t >= fim - 1), None)
+            if seguinte is not None and seguinte - fim < altura / 4 and int(seguinte // altura) != int((fim - 1) // altura):
+                return True
+        bloco = bloco.next()
+    return False
 
 
 @dataclass
@@ -204,11 +262,12 @@ class Resultado:
 def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: str, edificio: str, rodape: str,
              recurso=None, capa_html: str | None = None,
              sumario: Callable[[dict[str, int] | None], str] | None = None,
-             como_na_tela: bool = False) -> Resultado:
+             como_na_tela: bool = False, seguidas=()) -> Resultado:
     """Grava o PDF. `paginas`: [(chave da seção, HTML da tela)]; cada uma começa em folha nova. Com `capa_html`, a
     capa sai na 1ª folha sem cabeçalho; com `sumario(folhas)`, o sumário sai depois da capa com a folha de cada seção
     (chamado uma vez com None para medir, outra com as folhas). `como_na_tela` (PL.4): as cores e o estilo da página
-    ficam (os relatórios no layout do TQS), só os atalhos e a navegação saem."""
+    ficam (os relatórios no layout do TQS), só os atalhos e a navegação saem. `seguidas` (RE.1): as seções que continuam
+    na folha da anterior quando sobra espaço nela, sem deixar título separado da tabela."""
     escritor = _escritor(caminho, f"{titulo} — {edificio}")
     folha = folha_de(escritor)
     estilo = estilo_de_impressao(folha)
@@ -225,9 +284,24 @@ def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: 
         inicio += doc_sumario.pageCount()
     folhas: dict[str, int] = {}
     n = inicio
+    lugares: set[str] = set()               # as seções que começam na folha da anterior
+    livre = 0.0                             # onde acaba o conteúdo da última folha
     for chave, d in docs:
-        folhas[chave] = n + 1
-        n += d.pageCount()
+        y = livre + ESPACO_ENTRE_SECOES
+        if chave in seguidas and n > inicio:
+            cabe = y + _fim_do_conteudo(d) <= folha.altura_pagina
+            if cabe or y <= SOBRA_MINIMA * folha.altura_pagina:
+                _comecar_em(d, y)
+                if _titulo_solto(d, folha.altura_pagina):
+                    _voltar_ao_topo(d)
+                else:
+                    lugares.add(chave)
+        fim, paginas_d = _fim_do_conteudo(d), d.pageCount()
+        folhas[chave] = n if chave in lugares else n + 1
+        if chave in lugares:
+            n -= 1                          # a primeira folha dela é a última da anterior
+        n += paginas_d
+        livre = fim - (paginas_d - 1) * folha.altura_pagina
     total = n
     if sumario is not None:
         doc_sumario = documento(rc.para_impressao(sumario(folhas), estilo=estilo), folha, contexto, recurso)
@@ -249,8 +323,8 @@ def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: 
         def moldura(numero: int) -> None:
             _cabecalho_e_rodape(p, folha, esquerda, "", rodape, numero, total)
 
-        for d in ([doc_sumario] if doc_sumario is not None else []) + [d for _c, d in docs]:
-            _desenhar_paginas(p, escritor, folha, d, primeira, moldura, contador)
+        for chave, d in ([("", doc_sumario)] if doc_sumario is not None else []) + docs:
+            _desenhar_paginas(p, escritor, folha, d, primeira, moldura, contador, continua=chave in lugares)
             primeira = False
     finally:
         p.end()
@@ -262,7 +336,8 @@ def exportar_relatorio_completo(caminho: str, contexto, opcoes: rc.Opcoes | None
     """O relatório completo do edifício (capa, sumário, capítulos e anexo) num PDF."""
     opcoes = opcoes or rc.Opcoes()
     secoes = rc.roteiro(contexto, opcoes)
-    paginas = [(s.numero, rc.para_impressao(rc.pagina_da_secao(s, contexto), s.numero, sufixo=s.situacao))
+    notas: dict[str, str] = {}
+    paginas = [(s.numero, rc.para_impressao(rc.pagina_da_secao(s, contexto, opcoes.nivel, notas), s.numero, sufixo=s.situacao))
                for s in secoes]
     nome = getattr(contexto.edificio, "nome", "") or "Edifício"
     revisao = ""
@@ -273,7 +348,8 @@ def exportar_relatorio_completo(caminho: str, contexto, opcoes: rc.Opcoes | None
     r = exportar(caminho, contexto, paginas, titulo=opcoes.titulo, edificio=nome,
                  rodape=f"{opcoes.titulo} · Rev. {revisao or '--'} · {data}", recurso=recurso,
                  capa_html=rc.capa(contexto, opcoes, data, revisao),
-                 sumario=lambda folhas: rc.sumario(secoes, folhas))
+                 sumario=lambda folhas: rc.sumario(secoes, folhas),
+                 seguidas={s.numero for s in secoes if s.nivel == 2} if opcoes.nivel != rc.COMPLETO else ())
     # R.7b: marcadores (sumário lateral) com a capa, o sumário e cada seção na folha onde começa
     from estructo.pdf_marcadores import Marcador, gravar_marcadores
     folhas = dict(r.secoes)

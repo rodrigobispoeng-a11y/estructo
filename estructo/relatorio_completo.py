@@ -24,6 +24,7 @@ import re
 from dataclasses import dataclass, field
 from html import escape
 
+from estructo import memoria_enxuta as mx
 from estructo import relatorios_resultados as rr
 from estructo import resultados_grupos as rgp
 
@@ -121,8 +122,9 @@ def roteiro(ctx, opcoes: Opcoes | None = None) -> list[Secao]:
 
 
 # --------------------------------------------------------------------------------------------- páginas
-def pagina_ocorrencias(ctx) -> str:
-    """O anexo com a lista da aba Ocorrências (mesma classificação: erro, sem dimensionamento, aviso)."""
+def pagina_ocorrencias(ctx, nivel: str = COMPLETO) -> str:
+    """O anexo com a lista da aba Ocorrências (mesma classificação: erro, sem dimensionamento, aviso). Fora do Completo
+    (RE.1), uma linha por elemento com todos os avisos dele, e os elementos com o mesmo texto juntos."""
     from estructo import relatorio_global as rg
     lista = rg.ocorrencias(ctx.edificio, ctx.resultado) if ctx.resultado is not None else []
     cor = {rg.ERRO: rr.COR["erro"], rg.SEM_DIMENSIONAMENTO: rr.COR["sem"], rg.AVISO: rr.COR["aviso"]}
@@ -136,15 +138,59 @@ def pagina_ocorrencias(ctx) -> str:
         "</span>" for g in rg.ORDEM_GRAVIDADE if n[g]) + "</p>")
     linhas = [[f"<span style='color:{cor[o.gravidade]}; font-weight:600'>{escape(o.gravidade)}</span>",
                escape(o.etapa), escape(o.local), escape(o.elemento or "—"), escape(o.mensagem)] for o in lista]
+    if nivel != COMPLETO:
+        linhas = [[f"<span style='color:{cor[g]}; font-weight:600'>{escape(g)}</span>", escape(etapa), escape(local),
+                   escape(", ".join(quais)), "<br>".join(escape(t) for t in textos)]
+                  for quais, (g, etapa, local, textos) in _ocorrencias_juntas(lista)]
     corpo.append(rr._tabela(["Gravidade", "Etapa", "Local", "Elemento", "Mensagem"], linhas,
-                            ["left", "left", "left", "center", "left"]))
+                            ["left", "left", "left", "center", "left"], larguras=[16, 12, 14, 11, 47]))
     return rr._pagina("".join(corpo))
 
 
-def pagina_da_secao(secao: Secao, ctx) -> str:
+def _ocorrencias_juntas(lista) -> list:
+    por_elemento: dict[tuple, list[str]] = {}
+    for o in lista:
+        por_elemento.setdefault((o.gravidade, o.etapa, o.local, o.elemento or "—"), []).append(o.mensagem)
+    return mx.juntar_por_texto((el, (g, etapa, local, tuple(mx.avisos_juntos(dict.fromkeys(textos)))))
+                               for (g, etapa, local, el), textos in por_elemento.items())
+
+
+_MEMORIA_LAJE = re.compile(r"<h2>Memória de cálculo</h2>.*?(?=<h2>|</body>|$)", re.S)
+_NOTA_MEMORIA = re.compile(r'<p class="nota">A memória abaixo é a mesma.*?</p>', re.S)
+_NOTA = re.compile(r'<p class="nota">.*?</p>', re.S)
+_LISTA = re.compile(r"(?:<h2>Avisos \(\d+\)</h2>)(<ul[^>]*>)(.*?)</ul>", re.S)
+
+
+def enxugar(html: str, numero: str, notas: dict[str, str]) -> str:
+    """RE.1: a página do elemento fora do Completo. A memória corrida das lajes fica no Completo (a tabela de armaduras já
+    traz Md, d, As e o arranjo de cada camada), as notas iguais às de outro elemento saem uma vez (`notas`: texto →
+    seção) e os avisos com número na tabela saem numa linha."""
+    html = _NOTA_MEMORIA.sub("", _MEMORIA_LAJE.sub("", html))
+    vistas: list[str] = []
+
+    def nota(m):
+        onde = notas.setdefault(m.group(0), numero)
+        if onde == numero:
+            return m.group(0)
+        if onde in vistas:
+            return ""
+        vistas.append(onde)
+        return f'<p class="nota">Notas: ver {onde}.</p>'
+
+    def lista(m):
+        itens = re.findall(r"<li>(.*?)</li>", m.group(2), re.S)
+        juntos = mx.avisos_juntos(itens)
+        return (f"<h2>Avisos ({len(juntos)})</h2>{m.group(1)}" + "".join(f"<li>{t.rstrip('.')}.</li>" for t in juntos)
+                + "</ul>")
+    return _LISTA.sub(lista, _NOTA.sub(nota, html))
+
+
+def pagina_da_secao(secao: Secao, ctx, nivel: str = COMPLETO, notas: dict[str, str] | None = None) -> str:
     if secao.endereco == "ocorrencias":
-        return pagina_ocorrencias(ctx)
+        return pagina_ocorrencias(ctx, nivel)
     html = rr.pagina(secao.endereco, ctx)
+    if nivel != COMPLETO and secao.nivel == 2:
+        html = enxugar(html, secao.numero, notas if notas is not None else {})
     if secao.endereco == "inicio":       # no papel o capítulo é a validação (o edifício já está no cabeçalho)
         html = re.sub(r"<h1>.*?</h1>", "<h1>Validação por grupo</h1>", html, count=1, flags=re.S)
         html = html.replace("<h2>Validação por grupo</h2>", "", 1).replace("<h2>Edifício</h2>",

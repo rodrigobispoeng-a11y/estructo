@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 import re
 
+from estructo.geometria import nucleo
 from estructo.modelo.elementos import DesenhoPlanta
 from estructo.desenho.colisao_textos import ret_x_segmento as _ret_x_seg
 from estructo.desenho.colisao_textos import ret_x_ret as _ret_x_ret
@@ -435,6 +436,8 @@ def _mover_quebra(pts, d, e):
             pass                                       # chamada reta: só o fim anda (o trecho inclina um pouco)
     return novos
 
+_OBSTACULOS_RS = getattr(nucleo.modulo(), "obstaculos_do_texto", None)      # PG.83
+
 
 def afastar(det) -> int:
     """Tira as chamadas de cima dos textos e os textos das chamadas de cima das linhas (DT.2d). Para cada chamada:
@@ -486,8 +489,12 @@ def afastar(det) -> int:
             rets = _textos_da(x, det.escala, folga)
             return sum(1 for r in rets for s in perto(r, segs_hachura) if _ret_x_seg(r, *s))
 
+        no_nucleo = None if _OBSTACULOS_RS is None else _OBSTACULOS_RS(segs_fixos, [_encolhido(o, folga) for o in rets_fixos])
+
         def textos_ruins(x):
             rets = _textos_da(x, det.escala, folga)
+            if no_nucleo is not None and (n := no_nucleo.tocados(rets)) is not None:
+                return n
             return sum(1 for r in rets for s in perto(r, segs_fixos) if _ret_x_seg(r, *s)) + sum(
                 1 for r in rets for o in rets_fixos if _ret_x_ret(r, _encolhido(o, folga)))
 

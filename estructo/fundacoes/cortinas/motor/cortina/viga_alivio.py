@@ -62,10 +62,6 @@ HIPOTESE = ('Contribuição da viga de coroamento (item 8.94; D-224, hipóteses 
             'mobilização do passivo é conferida com a viga.')
 
 
-def _n(v, casas=2):
-    return f'{v:.{casas}f}'.replace('.', ',')
-
-
 # ============================================================================= funções puras
 def rigidez_viga(b, h, fck, alpha_E, fator, L, vinculo='biapoiada'):
     """Rigidez da viga de coroamento como mola por metro de cortina (kN/m/m) — ver o cabeçalho.

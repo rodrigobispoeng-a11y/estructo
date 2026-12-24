@@ -24,7 +24,10 @@ Seções da memória de cada lance (a numeração do PDF aponta o passo exato qu
 """
 from __future__ import annotations
 
+import re
+
 from estructo import memoria as me
+from estructo.modelo.pre_moldado import fck_do_pilar
 from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
 
@@ -73,6 +76,9 @@ def _verificacao_arranjo(v) -> me.Verificacao:
     calculo = f"{s_val} = {_br(valor, casas)}{u} {op} {lim}"
     if v.item == "17.3.5.3.2" and "emenda" in v.porque:
         calculo = f"2·As (emenda) = {_br(valor, casas)}{u} {op} {lim}"
+    taxa = re.search(r"([\d.]+)%·Ac", v.porque) if v.item == "17.3.5.3.2" else None
+    if taxa:                                   # a do critério `pilares_taxa_maxima` (D-2065)
+        expr = expr.replace("0,08", _br(float(taxa[1]) / 100, 3).rstrip("0"))
     return me.Verificacao(nome, sol, res, unidade, f"{NORMA}, {item}", _situacao(v.ok), expressao=expr,
                           calculo=calculo, construtiva=not item.startswith("17."))
 
@@ -429,7 +435,7 @@ def memorias_do_processamento(edificio, proc, opcoes_de=None, gama_c: float = 1.
 
         def fck(la, p=p):
             pav = pavs.get(la.lance_id.partition("#")[0])
-            return p.fck or (edificio.fck_do_pavimento(pav, pilares=True) if pav is not None else edificio.fck_pilares)
+            return fck_do_pilar(edificio, p, pav) if pav is not None else p.fck or edificio.fck_pilares
         saida.append(memoria_do_pilar(pp, fck=fck, cobrimento=cobrimento_do_pilar(edificio, p),
                                       opcoes=((lambda la, pid=pp.pilar_id: opcoes_de(pid, la.lance_id.partition("#")[0]))
                                               if opcoes_de else None),

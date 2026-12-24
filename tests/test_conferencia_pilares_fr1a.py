@@ -193,7 +193,7 @@ def test_secao_do_memorial(projeto):
     assert [ln[0] for ln in pil] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
     assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 2          # FR-PIL-07 e 10 (FR.2a liga o 08, FR.2c1 o 09)
     assert all("D-10" not in ln[3] and "FR.2" not in ln[3] for ln in tab.linhas)   # nada interno no memorial
-    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6", "P7", "P10", "P11"] * 2   # 06 e 08
+    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6, P7, P10, P11"] * 2   # 06 e 08, juntos (RE.1)
 
 
 def test_memorial_pdf_traz_a_conferencia(projeto, tmp_path):

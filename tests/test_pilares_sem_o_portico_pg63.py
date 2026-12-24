@@ -1,5 +1,6 @@
 """PG.63 (24/12/2026): o pórtico sai do processo principal enquanto os lances e a LISPIL são calculados e volta do arquivo
-para as fundações (OBRA-7: 5 GB parados na memória durante os pilares). Oráculo: o mesmo global com o pórtico na memória."""
+no fim (OBRA-7: 5 GB parados na memória durante os pilares). PG.64: as fundações leem as ações na base calculadas junto
+com os esforços dos pilares, sem o pórtico. Oráculo: o mesmo global com o pórtico na memória."""
 import copy
 import gc
 import weakref
@@ -21,11 +22,13 @@ def sem_memoria_em_disco(monkeypatch):
 
 
 def _global(monkeypatch, caso, soltar: bool):
-    """(resultado, pórticos ainda vivos quando os lances começam, contas do FAVt guardadas pelos pilares)."""
+    """(resultado, pórticos ainda vivos quando os lances e quando as sapatas começam, contas do FAVt guardadas pelos
+    pilares)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.fundacoes.sapatas import processamento as ps
     from estructo.pilares import dimensionamento as dm
     vistos, vivos, contas = [], [], []
-    esforcos, lances = pm.esforcos_do_dimensionamento, dm.dimensionar_pilares
+    esforcos, lances, sapatas = pm.esforcos_do_dimensionamento, dm.dimensionar_pilares, ps.processar
 
     def esforcos_(projeto, edificio, portico):
         vistos.append(weakref.ref(portico[0]))
@@ -33,15 +36,18 @@ def _global(monkeypatch, caso, soltar: bool):
         contas.append(portico.favt_dos_porticos)
         return saida
 
-    def lances_(*a, **k):
-        gc.collect()
-        vivos.append(sum(v() is not None for v in vistos))
-        return lances(*a, **k)
+    def contar(f):
+        def contada(*a, **k):
+            gc.collect()
+            vivos.append(sum(v() is not None for v in vistos))
+            return f(*a, **k)
+        return contada
     proj, ed = copy.deepcopy(caso)
     with monkeypatch.context() as m:
         m.setattr(eg, "_soltar_portico", lambda portico, arquivo: soltar and portico is not None and bool(arquivo))
         m.setattr(pm, "esforcos_do_dimensionamento", esforcos_)
-        m.setattr(dm, "dimensionar_pilares", lances_)
+        m.setattr(dm, "dimensionar_pilares", contar(lances))
+        m.setattr(ps, "processar", contar(sapatas))
         r = eg.executar(proj, ed, GRUPOS, processos=2)
     assert not r.erros and not r.erros_vigas
     return r, vivos, contas[0]
@@ -51,8 +57,8 @@ def test_pilares_e_fundacoes_iguais_com_o_portico_fora_da_memoria(monkeypatch, s
     caso = _caso()
     fica, vivos_fica, _ = _global(monkeypatch, caso, False)
     sai, vivos_sai, contas_sai = _global(monkeypatch, caso, True)
-    assert vivos_fica == [1] and vivos_sai == [0]
-    assert sai.pilares.portico.favt_dos_porticos is contas_sai       # as fundações não repetem as contas do FAVt
+    assert vivos_fica == [1, 1] and vivos_sai == [0, 0]
+    assert sai.pilares.portico.favt_dos_porticos is contas_sai       # o pórtico volta com as contas do FAVt
     assert repr(sai.pilares.resultados) == repr(fica.pilares.resultados)
     assert repr(sai.pilares.esforcos) == repr(fica.pilares.esforcos) and sai.pilares.avisos == fica.pilares.avisos
     assert sai.lispil and repr(sai.lispil) == repr(fica.lispil)
@@ -71,3 +77,26 @@ def test_com_p_delta_o_portico_fica(monkeypatch, sem_memoria_em_disco):
     proj, ed = _caso()
     r = eg.executar(proj, ed, GRUPOS, processos=2)
     assert not r.erros and not pedidos and r.sapatas is not None
+
+
+def test_fundacao_que_nao_le_o_portico_mostra_o_erro_no_passo_dela(monkeypatch, sem_memoria_em_disco):
+    from estructo.fundacoes.sapatas import processamento as ps
+
+    def falhar(*_a):
+        raise ValueError("ação sem apoio")
+    monkeypatch.setattr(ps, "acoes_do_portico", falhar)
+    monkeypatch.setattr(eg, "_soltar_portico", lambda portico, arquivo: portico is not None and bool(arquivo))
+    proj, ed = _caso()
+    r = eg.executar(proj, ed, GRUPOS, processos=2)
+    assert r.erros == {eg.SAPATAS: "ação sem apoio"} and r.pilares.portico[0] is not None
+
+
+def test_cancelar_antes_das_fundacoes_devolve_o_portico(monkeypatch, sem_memoria_em_disco):
+    """Cancelar com o pórtico fora da memória: os pilares já calculados ficam na tela, e os relatórios deles o leem."""
+    monkeypatch.setattr(eg, "_soltar_portico", lambda portico, arquivo: portico is not None and bool(arquivo))
+    proj, ed = _caso()
+    vistos = []
+    r = eg.executar(proj, ed, GRUPOS, vistos.append, processos=2,
+                    cancelar=lambda: any(a.passo == eg.PILARES and a.estado == "ok" for a in vistos))
+    assert r.cancelado and r.pilares is not None and r.pilares.portico[0] is not None
+    assert r.pilares.portico[0].casos and r.pilares.portico.favt_dos_porticos is not None

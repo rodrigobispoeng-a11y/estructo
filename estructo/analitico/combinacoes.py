@@ -1430,30 +1430,47 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
     for r_ in resultados.values():
         _confere(snap, r_)
         eixos.update(r_.eixos)
+    # PG.64 (24/12/2026): só as reações e as barras que chegam aos nós dos blocos, na mesma ordem de soma de `combinar`
+    # (antes, cada combinação somava os deslocamentos e os esforços do pórtico inteiro)
+    nos = frozenset(bloco.values())
+    barras: dict = {no: [] for no in nos}
+    for b in snap.barras if nos else ():
+        if b.tipo != "elo_rigido":
+            for no in {b.no_i, b.no_j} & nos:
+                barras[no].append(b)
+    nodais: dict = {no: [] for no in nos}
+    for q in snap.cargas_nodais if nos else ():
+        if q.no in nos:
+            nodais[q.no].append(q)
+    ids = {b.id for bs in barras.values() for b in bs}
+    todas = {**bases, **bloco}
     for c in combs:
         cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
-        comb = combinar(resultados, cc)
-        r = dict(comb.reacoes)
+        usados, _conjunto, _avisos = _conferir_superposicao(resultados, cc)
+        fat = [f for _n, f in cc.parcelas]
+        r = _soma([x.reacoes for x in usados], fat)
+        esforcos = _soma([{k: x.esforcos[k] for k in ids if k in x.esforcos} for x in usados], fat)
         for no in bloco.values():
-            r[no] = _forca_do_elo(snap, comb, eixos, no, cc)
-        todas = {**bases, **bloco}
+            r[no] = _forca_do_elo(snap, esforcos, eixos, no, cc, barras[no], nodais[no])
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
                          for p, no in sorted(todas.items())}
     return saida
 
 
-def _forca_do_elo(snap, comb: ResultadoCombinado, eixos_barras: dict, no: str, c: CombinacaoAnalise) -> tuple[float, ...]:
+def _forca_do_elo(snap, esforcos: dict, eixos_barras: dict, no: str, c: CombinacaoAnalise, barras, nodais
+                  ) -> tuple[float, ...]:
     """D-1964: força (global, no nó) que o trecho rígido até o apoio único do bloco aplica no nó da base do pilar, pelo
     equilíbrio do nó: F = Σ(força da ponta de cada barra sobre o nó, trocada de sinal) − cargas nodais, com o momento da
     ponta deslocada pelo offset levado ao nó (M + o × F; Beer e Johnston, *Vector Mechanics for Engineers*, 3.17). É o
-    que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`)."""
+    que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`). `barras` e `nodais`: as
+    barras (sem os elos) e as cargas nodais do nó, na ordem do snapshot; `esforcos`: os combinados dessas barras."""
     nd = snap.no(no)
     f = [0.0] * 6
-    for b in snap.barras:
-        if b.tipo == "elo_rigido" or no not in (b.no_i, b.no_j) or b.id not in comb.esforcos:
+    for b in barras:
+        if b.id not in esforcos:
             continue
         lado = "i" if b.no_i == no else "j"
-        e = comb.esforcos[b.id][0:6] if lado == "i" else comb.esforcos[b.id][6:12]
+        e = esforcos[b.id][0:6] if lado == "i" else esforcos[b.id][6:12]
         eixos = eixos_barras[b.id]
         fg, mg = _global(e[0:3], eixos), _global(e[3:6], eixos)
         pt_ = _ponta(snap, b, lado)
@@ -1463,8 +1480,8 @@ def _forca_do_elo(snap, comb: ResultadoCombinado, eixos_barras: dict, no: str, c
             f[k] += fg[k]
             f[3 + k] += m[k]
     fatores = dict(c.parcelas)
-    for q in snap.cargas_nodais:
-        if q.no == no and q.caso in fatores:
+    for q in nodais:
+        if q.caso in fatores:
             for k in range(3):
                 f[k] -= fatores[q.caso] * q.forca[k]
                 f[3 + k] -= fatores[q.caso] * q.momento[k]

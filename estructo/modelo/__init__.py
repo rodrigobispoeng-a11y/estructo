@@ -739,10 +739,14 @@ class RegiaoDurabilidade:
 
 @dataclass
 class Incendio:
-    """Situação de incêndio (ENT-10). A verificação ainda não existe e isso fica declarado."""
+    """Situação de incêndio (ENT-10); a verificação é a de `estructo.incendio` (INC.3)."""
     trrf: int = 0                  # min; 0 = não informado
     origem_trrf: str = ""          # ex.: "NBR 14432, tabela A.1, grupo A-2, altura 23 m"
-    metodo: str = "Tabular (NBR 15200) — verificação ainda não implementada"
+    metodo: str = "Verificar (NBR 15200)"
+
+    def __post_init__(self) -> None:
+        if self.metodo == "Tabular (NBR 15200) — verificação ainda não implementada":     # projetos até 23/12/2026
+            self.metodo = "Verificar (NBR 15200)"
 
 
 @dataclass

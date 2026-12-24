@@ -19,7 +19,7 @@ borda, com aviso (D-443).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 TOL = 1e-6
 LADOS = ("y0", "y1", "x0", "x1")
@@ -127,12 +127,14 @@ def _sobre(a, b, p, q) -> float:
 
 
 def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
-           cobrimento_borda: float | None = None, furos: list | None = None, pilares: list | None = None) -> Painel:
+           cobrimento_borda: float | None = None, furos: list | None = None, pilares: list | None = None,
+           furo_na_viga: bool = False) -> Painel:
     """O painel da `laje` (já lida na ocorrência, `pavimento_tipo.ler`) com as vigas do `pavimento` nos lados.
     `cobrimento_viga(viga) -> m`. L.10n5 (D-504): com `cobrimento_borda` (laje lisa nervurada), o lado sem viga vira
     borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c).
     L.7c4 (D-508): `furos` (contornos, m: os furos da laje e as aberturas do pavimento nela) entram no painel quando
-    retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro.
+    retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro. D-2732: com
+    `furo_na_viga` o furo que encosta na face da viga (ou entra na largura dela, até o eixo) também entra, cortado na face.
     TR.4c (D-1440): o lado sobre várias vigas em seguida é apoio (OBRA-9 L202, OBRA-2 L112); com `pilares`
     (polígonos das seções na planta) a folga entre duas vigas dentro de um pilar também conta."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
@@ -145,7 +147,7 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
         raise ErroPainel(f"{laje.nome}: laje com furo fica para a solução de bordas e furos (L.7c)")
     x0, x1 = xs
     y0, y1 = ys
-    retangulos = tuple(_furo_retangular(laje.nome, f, (x0, y0, x1, y1)) for f in (furos or ()))
+    retangulos = tuple(_furo_retangular(laje.nome, f, (x0, y0, x1, y1), furo_na_viga) for f in (furos or ()))
     lados = {"y0": ((x0, y0), (x1, y0)), "y1": ((x0, y1), (x1, y1)), "x0": ((x0, y0), (x0, y1)),
              "x1": ((x1, y0), (x1, y1))}
     apoios = {}
@@ -180,11 +182,38 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
                              viz.id if viz is not None else "", viz.nome if viz is not None else "",
                              _acao_local(v))
     pn = Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim, retangulos)
+    if furo_na_viga:
+        retangulos = tuple(_na_face(pn, r) for r in retangulos)
+        pn = replace(pn, furos=retangulos)
     for r in retangulos:
         fx0, fx1, fy0, fy1 = *pn.faces("x"), *pn.faces("y")
-        if r[0] < fx0 + 0.05 - TOL or r[2] > fx1 - 0.05 + TOL or r[1] < fy0 + 0.05 - TOL or r[3] > fy1 - 0.05 + TOL:
+        if r[2] <= r[0] + TOL or r[3] <= r[1] + TOL:
+            raise ErroPainel(f"{laje.nome}: furo todo dentro da largura da viga (D-2732)")
+        na_viga = lados_na_viga(pn, r) if furo_na_viga else ()
+        folgas = {"x0": r[0] - fx0, "x1": fx1 - r[2], "y0": r[1] - fy0, "y1": fy1 - r[3]}
+        perto = [lado for lado, folga in folgas.items() if folga < 0.05 - TOL and lado not in na_viga]
+        if perto and furo_na_viga:
+            raise ErroPainel(f"{laje.nome}: furo a menos de 5 cm da face da viga ou na borda livre: encoste o furo na viga ou afaste-o "
+                             "(D-508, D-2732)")
+        if perto:
             raise ErroPainel(f"{laje.nome}: furo encostado na viga ou na borda fica para depois (D-508)")
     return pn
+
+
+def lados_na_viga(pn: Painel, furo) -> tuple:
+    """D-2732: os lados do painel em que o `furo` (x0, y0, x1, y1) encosta na face da viga."""
+    (fx0, fx1), (fy0, fy1) = pn.faces("x"), pn.faces("y")
+    toca = {"x0": furo[0] <= fx0 + TOL_CONTORNO, "x1": furo[2] >= fx1 - TOL_CONTORNO,
+            "y0": furo[1] <= fy0 + TOL_CONTORNO, "y1": furo[3] >= fy1 - TOL_CONTORNO}
+    return tuple(lado for lado in LADOS if toca[lado] and not pn.apoios[lado].livre)
+
+
+def _na_face(pn: Painel, furo) -> tuple:
+    """O `furo` com os lados que encostam na viga postos na face dela."""
+    (fx0, fx1), (fy0, fy1) = pn.faces("x"), pn.faces("y")
+    na_viga = lados_na_viga(pn, furo)
+    return tuple(face if lado in na_viga else v for lado, face, v in
+                 zip(("x0", "y0", "x1", "y1"), (fx0, fy0, fx1, fy1), furo))
 
 
 # 08/12/2026 (treliçadas das obras reais): o contorno importado do TQS tem ruído de décimo de milímetro (OBRA-2
@@ -230,14 +259,16 @@ def _valores(vs, tol: float = TOL_CONTORNO) -> list:
     return [sum(g) / len(g) for g in grupos]
 
 
-def _furo_retangular(nome: str, contorno, caixa) -> tuple:
-    """(x0, y0, x1, y1) do furo retangular alinhado aos eixos dentro da `caixa` da laje; outro formato: erro."""
+def _furo_retangular(nome: str, contorno, caixa, no_contorno: bool = False) -> tuple:
+    """(x0, y0, x1, y1) do furo retangular alinhado aos eixos dentro da `caixa` da laje (`no_contorno`: pode chegar até ela);
+    outro formato: erro."""
     pts = [tuple(map(float, p)) for p in contorno]
     xs, ys = sorted({round(p[0], 6) for p in pts}), sorted({round(p[1], 6) for p in pts})
     if len(xs) != 2 or len(ys) != 2 or len({(round(p[0], 6), round(p[1], 6)) for p in pts}) != 4:
         raise ErroPainel(f"{nome}: só o furo retangular alinhado aos eixos entra nesta versão (D-508)")
     r = (xs[0], ys[0], xs[1], ys[1])
-    if r[0] <= caixa[0] or r[2] >= caixa[2] or r[1] <= caixa[1] or r[3] >= caixa[3]:
+    folga = -TOL_CONTORNO if no_contorno else 0.0
+    if r[0] <= caixa[0] + folga or r[2] >= caixa[2] - folga or r[1] <= caixa[1] + folga or r[3] >= caixa[3] - folga:
         raise ErroPainel(f"{nome}: furo fora da laje ou no contorno dela (D-508)")
     return r
 

@@ -102,9 +102,9 @@ def viga_t_eurocode() -> mo.Modelo:
 
 def viga_t_ensaiada(estribo: float = 12.0) -> mo.Modelo:
     """Seção 6.2: vigas TA9 (estribos Ø 12), TA10 (Ø 10), TA11 (Ø 8) e TA12 (Ø 6) c/ 11,3 cm de Leonhardt e Walther (1963), com
-    duas cargas a 1,25 m dos apoios. Carga total no ensaio: 700, 714, 684 e 540 kN; no CSFM do livro, com a mesa de 67 cm
-    e sem o modelo de arrancamento (M4): 762, 719, 636 e 531 kN. O aço é o das barras de flexão (400/536 MPa); o dos
-    estribos tem de 405 a 435 MPa. Referência: 100 kN."""
+    duas cargas a 1,25 m dos apoios. Carga total no ensaio: 700, 714, 684 e 540 kN; no CSFM do livro, com a mesa de 67 cm,
+    762, 719, 642 e 487 kN (M1, com o modelo de arrancamento, como aqui) e 762, 719, 636 e 531 kN (M4, sem ele). O aço é o das
+    barras de flexão (400/536 MPa); o dos estribos tem de 405 a 435 MPa. Referência: 100 kN."""
     nome = {12.0: "TA9", 10.0: "TA10", 8.0: "TA11", 6.0: "TA12"}.get(estribo, f"Ø {estribo:.0f}")
     m = _modelo(f"Viga T ensaiada {nome}", 26.5, 28000.0,
                 {"Alma 16 cm": 0.16, "Mesa 67 cm": 0.67, "Chapa": 0.16, "Chapa da mesa": 0.67},
@@ -123,12 +123,39 @@ def viga_t_ensaiada(estribo: float = 12.0) -> mo.Modelo:
     return m
 
 
+# viga: (estribo Ø, ramos, fc, fy, ft, εu do aço dos estribos)
+HUBER = {"R500m351": (6.0, 1, 38.0, 569.0, 638.0, 0.031), "R500m352": (4.0, 2, 36.0, 653.0, 712.0, 0.049)}
+
+
+def viga_pouco_estribo(corpo: str = "R500m351") -> mo.Modelo:
+    """Seção 6.4: vigas R500m351 e R500m352 de Huber (2016), 15 × 50 cm, vão de 2,8 m com a carga no meio, 4 Ø 16 e estribos c/ 20
+    de um lado, com taxa de 0,09 % e 0,08 %, e c/ 10 do outro. Cortante último no ensaio: 106 e 109 kN; no CSFM do livro, com 10
+    elementos na altura, 98 e 103 kN com o arrancamento da barra (M1) e 146 e 137 kN sem o concreto entre fissuras (M3), sempre
+    com ruptura dos estribos no primeiro. O modelo tem um aço só, o dos estribos; o das barras de flexão é de 550/594 MPa. As
+    barras de cima (2 Ø 10) são hipótese. Referência: 100 kN de carga, 50 kN de cortante."""
+    phi, ramos, fc, fy, ft, eu = HUBER[corpo]
+    m = _modelo(f"Viga com pouco estribo {corpo}", fc, 32000.0, {"e = 15 cm": 0.15, "Chapa": 0.15},
+                mo.ConcretoArmado(1.0, 1.0, 1.0, fy, ft, eu))
+    m.nova_area(_ret(-.2, 0, 3.0, .5), "e = 15 cm")
+    _apoio(m, -.075, .075, 0, True, .03)
+    _apoio(m, 2.725, 2.875, 0, False, .03)
+    _carga(m, 1.325, 1.475, .5, 100.0, .03)
+    _barra(m, -.18, .04, 2.98, .04, 16.0, 4)
+    _barra(m, -.18, .465, 2.98, .465, 10.0, 2)
+    _barra(m, 0, .03, 0, .475, phi, ramos, 6, .2)
+    _barra(m, 1.4, .03, 1.4, .475, phi, ramos, 14, .1)
+    m.malha.tamanho = 0.05
+    return m
+
+
 def dente_gerber() -> mo.Modelo:
     """Dente Gerber 2-DL3 ensaiado na Universidade de Hasselt (viga 35 × 100 cm, dente de 50 cm; armadura horizontal 2 Ø 16,
     suspensão de 301 mm² em Ø 8 e diagonal 3 Ø 16 pelo canto; fc = 51,3 MPa; reação última 524 kN com 32 cm do apoio à
     suspensão). O artigo não dá a posição de cada barra nem a armadura do vão: são hipóteses deste modelo, com aço médio
-    580/690 MPa. A reação do dente é metade da carga. Referência: 200 kN de carga, 100 kN no dente."""
-    m = _modelo("Dente Gerber", 51.3, 35000.0, {"e = 35 cm": 0.35, "Chapa": 0.35}, mo.ConcretoArmado(1.0, 1.0, 1.0, 580.0, 690.0, 0.05))
+    580/690 MPa. A reação do dente é metade da carga. Vem sem o modelo de arrancamento, com 576 kN (10 % acima do ensaio); com ele, 636 kN
+    (D-2654). Referência: 200 kN de carga, 100 kN no dente."""
+    m = _modelo("Dente Gerber", 51.3, 35000.0, {"e = 35 cm": 0.35, "Chapa": 0.35},
+                mo.ConcretoArmado(1.0, 1.0, 1.0, 580.0, 690.0, 0.05, arrancamento=False))
     m.nova_area([(-.15, 0, .5), (.25, 0, .5), (.25, 0, 0), (3.75, 0, 0), (3.75, 0, 1), (-.15, 0, 1)], "e = 35 cm")
     _apoio(m, -.1, .1, .5, True, .05)
     _apoio(m, 3.4, 3.6, 0, False, .05)
@@ -191,5 +218,6 @@ def consolo_duplo(corpo: str = "S1") -> mo.Modelo:
 EXEMPLOS = (("Viga-parede com abertura (livro do CSFM, 5.2)", viga_parede_schlaich),
             ("Viga T biapoiada (livro do CSFM, 5.3)", viga_t_eurocode),
             ("Viga T ensaiada TA9 (livro do CSFM, 6.2)", viga_t_ensaiada),
+            ("Viga ensaiada com pouco estribo R500m351 (livro do CSFM, 6.4)", viga_pouco_estribo),
             ("Consolo duplo ensaiado S1 (livro do CSFM, 6.5)", consolo_duplo),
             ("Dente Gerber ensaiado", dente_gerber))

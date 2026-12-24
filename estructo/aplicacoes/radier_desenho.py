@@ -11,6 +11,7 @@ from estructo.aplicacoes import laje_desenho as ld
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes import trelicada_desenho as td
 from estructo.desenho import documento as dd
+from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.fundacoes import radier as ra
 from estructo.fundacoes import radier_armacao as rar
 from estructo.lajes.painel import Apoio, Painel
@@ -20,6 +21,8 @@ TIPO_DOCUMENTO = "armadura_fundacao"
 ROTULOS = {ra.INFERIOR: "Armadura inferior", ra.SUPERIOR: "Armadura superior"}
 FOLHAS = {ra.INFERIOR: "radier_inferior", ra.SUPERIOR: "radier_superior"}      # `gerar_folhas.SUFIXOS_FOLHA`
 ESCALA_CORTE = 25
+NIVEL_PILAR = 1                           # do detalhe de punção (`puncao_desenho.NIVEL_DA_CAMADA`)
+TRACOS_DA_ESTACA = 20                     # do círculo tracejado
 ESCALAS_PUNCAO, LADO_PUNCAO = (20, 25), 0.26      # m no papel: dois detalhes na altura da A1, e não um por folha
 
 
@@ -90,6 +93,29 @@ def _faixas_livres(objetos, escala: int) -> None:
         f.faixa, prontas[id(f)] = melhor[1:]
 
 
+def _circulo_tracejado(x: float, y: float, diametro: float) -> list:
+    passo = 2.0 * math.pi / TRACOS_DA_ESTACA
+    return [Primitiva("Arco", [(x, y)], raio=diametro / 2.0, inicio=k * passo, varredura=0.6 * passo) for k in range(TRACOS_DA_ESTACA)]
+
+
+def _estaca_no_detalhe(doc, diametro: float) -> None:
+    """SE.5b: no detalhe de punção, a estaca como ela é, no lugar do quadrado de mesmo perímetro da conta."""
+    quadrado = [o for o in doc.objetos if o.nivel == NIVEL_PILAR and o.primitiva is not None]
+    doc.objetos = [o for o in doc.objetos if not any(o is q for q in quadrado)]
+    doc.objetos += [dd.ObjetoDesenho(NIVEL_PILAR, primitiva=p) for p in _circulo_tracejado(0.0, 0.0, diametro)]
+
+
+def _estacas(r, escala: int) -> list:
+    """SE.5b: as estacas na planta de armação, o círculo tracejado sob o radier e o nome ao lado."""
+    mm, saida = escala / 1000.0, []
+    for e in r.estacas:
+        m = e.mola
+        saida += [dd.ObjetoDesenho(nivel=ld.N_FORMA, primitiva=ld._de_viga_ou_pilar(p)) for p in _circulo_tracejado(m.x, m.y, m.diametro)]
+        a = 0.36 * m.diametro
+        saida.append(ld._texto(ld.N_ROTULO, e.nome, (m.x + a + 0.8 * mm, m.y - a - 2.8 * mm), 2.0))
+    return saida
+
+
 def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None = None) -> dd.DocumentoDesenho:
     """A planta de armação da `face` do radier `r` (`fundacoes.radier.Radier`)."""
     posicoes = [p for p in r.posicoes if p.face == face]
@@ -107,6 +133,7 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None 
                 _no_lugar_da_media(f, faixa, 1 if p.direcao == "x" else 0)
         if p.papel == rar.MALHA and f.marca not in malhas[p.direcao]:
             malhas[p.direcao].append(f.marca)
+    doc.objetos += _estacas(r, doc.escala)
     _faixas_livres(doc.objetos, doc.escala)
     doc.nome = f"{pav.nome} - Radier {r.nome} - {ROTULOS[face]}"
     for o in doc.objetos:
@@ -172,13 +199,18 @@ def corte(pav, r, malhas: dict, escala: int = ESCALA_CORTE) -> dd.DocumentoDesen
     return doc
 
 
+def _puncoes(r) -> list:
+    return [*r.puncao, *(e.puncao for e in r.estacas if e.puncao is not None)]
+
+
 def _pilares_iguais(r) -> list[list]:
-    """Os pilares com armadura de punção, juntos os do mesmo detalhe (a pior solicitação não muda o desenho)."""
+    """Os pilares e as estacas com armadura de punção, juntos os do mesmo detalhe (a pior solicitação não muda o desenho)."""
     from estructo.aplicacoes import puncao_desenho as pd
     grupos: dict = {}
-    for p in r.puncao:
+    diametros = {e.mola.id: e.mola.diametro for e in r.estacas}
+    for p in _puncoes(r):
         if p.detalhamento is not None:
-            grupos.setdefault(repr((pd.dados(p), round(p.angulo or 0.0, 4))), []).append(p)
+            grupos.setdefault(repr((pd.dados(p), round(p.angulo or 0.0, 4), diametros.get(p.pilar_id))), []).append(p)
     return list(grupos.values())
 
 
@@ -186,7 +218,7 @@ def _escala_da_puncao(proc, escala: int) -> int:
     """Uma escala só para os detalhes de punção dos radiers (pedido de 22/11/2026): a do critério, ou a primeira menor em que nenhum toma a folha
     inteira (no radier alto as linhas de estribos vão longe)."""
     from estructo.aplicacoes import puncao_desenho as pd
-    armados = [p for r in proc.radiers.values() for p in r.puncao if p.detalhamento is not None]
+    armados = [p for r in proc.radiers.values() for p in _puncoes(r) if p.detalhamento is not None]
 
     def cabe(p, e: int) -> bool:
         x0, y0, x1, y1 = dd.caixa(pd.documento(p, e, p.nome))
@@ -214,6 +246,9 @@ def documentos(projeto, edificio, proc) -> tuple[list, list[str]]:
         for grupo in _pilares_iguais(r):
             nomes = ", ".join(p.nome for p in grupo)
             doc = pd.documento(replace(grupo[0], nome=nomes), escala_puncao, f"{r.nome} - Punção {nomes}")
+            estaca = next((e.mola for e in r.estacas if e.mola.id == grupo[0].pilar_id), None)
+            if estaca is not None:
+                _estaca_no_detalhe(doc, estaca.diametro)
             _aplicacao(doc, pav, r, pilares=[p.pilar_id for p in grupo])
             if len(grupo) > 1:
                 doc.multiplicador = len(grupo)

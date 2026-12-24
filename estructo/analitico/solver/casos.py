@@ -31,6 +31,7 @@ class ResolvedorDeCasos:
         self._snap = None
         self._cargas = None
         self._estrutura = None
+        self._rigidez = None                             # (conjunto, articulado) da estrutura guardada
 
     def _fora_do_comum(self, snap, caso: str) -> bool:
         return (len(snap.barras) < self._minimo or bool(set(self._kw) - {"agregado", "metodo"}) or bool(snap.cascas)
@@ -43,11 +44,12 @@ class ResolvedorDeCasos:
         if self._snap is not snap:
             self._estrutura = None
             self._snap, self._cargas = snap, _por_caso(snap)
-        conjunto = next((c.conjunto_id for c in snap.casos if c.id == caso), None)
-        if self._estrutura is None or self._estrutura.conjunto != conjunto:
+        # PRE.6a: o peso próprio com as pontas da viga pré-moldada articuladas tem outra matriz no mesmo conjunto
+        rigidez = next(((c.conjunto_id, c.articulado) for c in snap.casos if c.id == caso), None)
+        if self._estrutura is None or self._rigidez != rigidez:
             if self._estrutura is not None:              # a anterior sai antes da nova
                 self._estrutura.sair()
-                self._estrutura = None
+            self._estrutura, self._rigidez = None, rigidez
             self._estrutura = _Estrutura(snap, caso, **self._kw)
         cargas = self._estrutura.cargas(caso, self._cargas.get(caso) or _vazio())
         if cargas is None:

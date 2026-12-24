@@ -142,6 +142,23 @@ def test_caso_com_temperatura_e_hiperestatico_sem_mulaxi(monkeypatch, tmp_path, 
     assert not list(tmp_path.glob("*.grupo*"))
 
 
+def test_caso_articulado_vai_noutro_grupo(portico):  # noqa: F811
+    """PRE.6a (#2144): o caso resolvido com as pontas da viga articuladas tem outra matriz no mesmo conjunto de rigidez."""
+    vigas = [b.id for b in portico.barras if b.tipo != "elo_rigido" and b.origem[0].motivo == "trecho_viga"][:4:2]
+    snap = ct.com_hash(replace(
+        portico, barras=tuple(replace(b, rotula_caso_i=True) if b.id in vigas else b for b in portico.barras),
+        casos=tuple(replace(c, articulado=c.id == "Todas") for c in portico.casos)))
+    grupos = [ids for _sem, ids in vt.grupos_de_casos(snap)]
+    assert ["Todas"] in grupos and len(grupos) == len(vt.grupos_de_casos(portico)) + 1
+    um_a_um = cs.ResolvedorDeCasos(minimo=0)
+    for ids in grupos:
+        prontos = cs.resolver_preparados(pickle.loads(pickle.dumps(cs.preparar(snap, ids, minimo=0))))
+        for c in ids:
+            _iguais(prontos[c], ss.resolver_snapshot(snap, c))
+            _iguais(um_a_um(snap, c), prontos[c])
+    assert any(ss.resolver_snapshot(snap, "Todas").esforcos[b] != ss.resolver_snapshot(portico, "Todas").esforcos[b] for b in vigas)
+
+
 def test_pivos_da_lu_nao_deixam_a_copia():
     n = 400
     k = sp.diags([-1.0, 2.0 + 1e-3, -1.0], [-1, 0, 1], shape=(n, n)).tocsc()

@@ -152,6 +152,64 @@ def galeria() -> mo.Modelo:
     return _fim(m)
 
 
+def pilar_esbelto() -> mo.Modelo:
+    """Dois pilares engastados na base e articulados na viga do topo, com vento: a segunda ordem (P-Δ) pesa."""
+    m = mo.Modelo("Pórtico esbelto com P-Δ", mo.PLANO, p_delta=True)
+    m.secoes = [mo.SecaoBarra("Pilar 25 × 40", "C30", "retangular", {"b": 0.25, "h": 0.40}),
+                mo.SecaoBarra("Viga 20 × 60", "C30", "retangular", {"b": 0.20, "h": 0.60})]
+    m.casos.append(mo.Caso("Vento", mo.VARIAVEL, 0.0, (0.6, 0.3, 0.0)))
+    for x in (0, 6):
+        m.nova_barra((x, 0, 0), (x, 0, 7), "Pilar 25 × 40")
+        m.ponto(m.ponto_em((x, 0, 0))).vinculo = mo.ENGASTE
+    v = m.nova_barra((0, 0, 7), (6, 0, 7), "Viga 20 × 60")
+    v.rotula_i = v.rotula_j = True
+    for x in (0, 6):
+        m.cargas_ponto += [mo.CargaPonto("Permanente", m.ponto_em((x, 0, 7)), (0, 0, -350.0, 0, 0, 0)),
+                           mo.CargaPonto("Variável", m.ponto_em((x, 0, 7)), (0, 0, -100.0, 0, 0, 0))]
+    m.cargas_barra.append(mo.CargaBarra("Vento", m.barras[0].id, (3.0, 0, 0)))
+    return _fim(m)
+
+
+def reservatorio() -> mo.Modelo:
+    m = mo.Modelo("Reservatório com água", mo.ESPACIAL)
+    m.espessuras = [mo.Espessura("Parede 20 cm", "C30", 0.20), mo.Espessura("Fundo 25 cm", "C30", 0.25)]
+    m.casos.append(mo.Caso("Água", mo.VARIAVEL, 0.0, (1.0, 1.0, 1.0)))
+    a, b, h = 5.0, 3.5, 2.8
+    fundo = m.nova_area([(0, 0, 0), (a, 0, 0), (a, b, 0), (0, b, 0)], "Fundo 25 cm")
+    m.hidrostaticas.append(mo.Hidrostatica("Água", 2.5, area=fundo.id, inverter=True))
+    # o eixo 3 das paredes aponta para −Y ou +X; a água empurra para fora
+    for (x0, y0), (x1, y1), fora in (((0, 0), (a, 0), (0, -1)), ((a, 0), (a, b), (1, 0)), ((a, b), (0, b), (0, 1)),
+                                     ((0, b), (0, 0), (-1, 0))):
+        p = m.nova_area([(x0, y0, 0), (x1, y1, 0), (x1, y1, h), (x0, y0, h)], "Parede 20 cm")
+        m.hidrostaticas.append(mo.Hidrostatica("Água", 2.5, area=p.id, inverter=fora in ((0, 1), (-1, 0))))
+    for x in (0, a):
+        for y in (0, b):
+            m.ponto(m.ponto_em((x, y, 0))).vinculo = mo.ARTICULADO
+    m.malha.tamanho = 0.25
+    return _fim(m)
+
+
+def bloco_estacas() -> mo.Modelo:
+    """Bloco sobre quatro estacas em sólidos: a carga desce do pilar às estacas por dentro do volume."""
+    m = mo.Modelo("Bloco sobre quatro estacas", mo.ESPACIAL)
+
+    def quadrado(x, y, z, lx, ly):
+        return [(x - lx / 2, y - ly / 2, z), (x + lx / 2, y - ly / 2, z), (x + lx / 2, y + ly / 2, z), (x - lx / 2, y + ly / 2, z)]
+    m.novo_solido(quadrado(0, 0, 0, 1.8, 1.8), 0.7)
+    pilar = m.novo_solido(quadrado(0, 0, 0.7, 0.6, 0.3), 0.6)
+    for x in (-0.6, 0.6):
+        for y in (-0.6, 0.6):
+            e = m.novo_solido(quadrado(x, y, 0, 0.3, 0.3), -0.5)
+            m.vinculos_face.append(mo.VinculoFace(e.id, mo.TOPO, (True, True, True)))
+    a = 0.6 * 0.3
+    m.cargas_face = [mo.CargaFace("Permanente", pilar.id, mo.TOPO, (0, 0, -1500.0 / a)),
+                     mo.CargaFace("Variável", pilar.id, mo.TOPO, (0, 0, -500.0 / a))]
+    m.malha.tamanho = 0.10
+    return _fim(m)
+
+
 EXEMPLOS = (("Viga biapoiada", viga_biapoiada), ("Pórtico plano", portico_plano), ("Treliça", trelica),
             ("Viga-parede com abertura", viga_parede), ("Consolo curto", consolo), ("Laje com abertura", laje),
-            ("Galeria enterrada (deformação plana)", galeria), ("Edifício 3D com parede", nucleo))
+            ("Galeria enterrada (deformação plana)", galeria), ("Edifício 3D com parede", nucleo),
+            ("Pórtico esbelto com P-Δ", pilar_esbelto), ("Reservatório com água", reservatorio),
+            ("Bloco sobre estacas em sólidos", bloco_estacas))

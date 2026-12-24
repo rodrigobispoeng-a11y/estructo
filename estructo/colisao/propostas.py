@@ -30,6 +30,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo.colisao import barra3d as b3
+from estructo.colisao import hospedeiro as hp
 from estructo.colisao import ocorrencias as oc
 
 NOMES = {"deslocar": "colisao.deslocar_barra", "recuar": "colisao.recuar_barra", "encurtar": "colisao.encurtar_ponta",
@@ -304,11 +305,12 @@ class SessaoColisao:
         self.verificar()
 
     def verificar(self) -> list:
-        lista = oc.verificar(self.barras, self.hospedeiros, self.contatos)
-        nos = oc.nos_viga_pilar(self.barras, self.hospedeiros) if self.hospedeiros else []
+        prismas = hp.prismas(self.hospedeiros)
+        lista = oc.verificar(self.barras, prismas, self.contatos)
+        nos = oc.nos_viga_pilar(self.barras, prismas) if prismas else []
         # o nó explica os C1 dos seus cruzamentos dentro do pilar: mostra o nó e esconde só esses C1 (se o nó não foi
         # recusado). O C3 de uma barra com C5 continua na lista (resolver o C5 primeiro é escolha do engenheiro).
-        hosp = {h.id: h for h in self.hospedeiros}
+        hosp = {h.id: h for h in prismas}
         escondidos = set()
         for n in nos:
             if _chave(n) in self.recusados:
@@ -321,8 +323,8 @@ class SessaoColisao:
         if self.foco:
             lista = [o for o in lista if self.foco & set(o.ids)]
             nos = [n for n in nos if any(self.foco & set(p) for p in n.cruzamentos)]
-        self.itens = [(n, propor(n, self.barras, self.hospedeiros)) for n in nos] + \
-                     [(o, propor(o, self.barras, self.hospedeiros)) for o in lista]
+        self.itens = [(n, propor(n, self.barras, prismas)) for n in nos] + \
+                     [(o, propor(o, self.barras, prismas)) for o in lista]
         return self.itens
 
     def pendentes(self, classe: str | None = None, elemento: str | None = None) -> list:

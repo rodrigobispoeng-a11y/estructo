@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.mef import analise as an
+from estructo.mef import malha_solidos as ms
 from estructo.mef import modelo as mo
 from estructo_ui.ferramenta_isolada import SecaoRecolhivel, campo_numero, secao_formulario
 from estructo_ui.tema.qt import icone
@@ -22,6 +23,10 @@ def numero(v: float, casas: int = 3) -> str:
 
 def unidade(grandeza: str) -> str:
     return un.unidade_de_apresentacao(grandeza)
+
+
+def elementos(g) -> str:
+    return f"{len(g.hexas)} elementos sólidos" if len(g.hexas) else f"{len(g.quads)} elementos de área"
 
 
 def ler(w, grandeza: str) -> float:
@@ -54,6 +59,7 @@ def nota(texto: str) -> QLabel:
 
 
 ORIGEM = Qt.ItemDataRole.UserRole
+INICIAL = ORIGEM + 1                                  # o nome com que a linha entrou, mesmo depois de renomeada
 
 
 class Tabela(QTableWidget):
@@ -83,6 +89,7 @@ class Tabela(QTableWidget):
         for r, linha in enumerate(linhas):
             self._por(r, linha)
             self.item(r, 0).setData(ORIGEM, linha[0])
+            self.item(r, 0).setData(INICIAL, linha[0])
         self._enchendo = False
 
     def _por(self, r: int, linha) -> None:
@@ -113,7 +120,7 @@ class Tabela(QTableWidget):
 
     def origens(self) -> list[tuple[str | None, str]]:
         """(nome com que a linha entrou na tabela, None na linha nova; nome atual)."""
-        return [(self.item(r, 0).data(ORIGEM), self.item(r, 0).text().strip()) for r in range(self.rowCount())]
+        return [(self.item(r, 0).data(INICIAL), self.item(r, 0).text().strip()) for r in range(self.rowCount())]
 
     def acrescentar(self, linha) -> None:
         self._enchendo = True
@@ -244,9 +251,9 @@ class DialogoPropriedades(QDialog):
                 cb.setCurrentText(atual)
                 cb.blockSignals(False)
 
-    def trocas(self) -> tuple[dict[str, str], dict[str, str]]:
-        """Nome antigo → atual das seções e das espessuras que continuam na tabela."""
-        return tuple({a: b for a, b in t.origens() if a is not None} for t in (self.secoes, self.espessuras))
+    def trocas(self) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+        """Nome antigo → atual das seções, das espessuras e dos materiais que continuam na tabela."""
+        return tuple({a: b for a, b in t.origens() if a is not None} for t in (self.secoes, self.espessuras, self.materiais))
 
     def _conferir_uso(self, mats, secs, esps) -> None:
         nomes = {x.nome for x in mats}
@@ -254,10 +261,11 @@ class DialogoPropriedades(QDialog):
             if x.material not in nomes:
                 raise ValueError(f"«{x.nome}» usa o material «{x.material}», que foi removido; escolha outro")
         for troca, usos, nome in zip(self.trocas(), ({b.secao for b in self.modelo.barras},
-                                                     {a.espessura for a in self.modelo.areas if not a.abertura}),
-                                     ("seção", "espessura")):
+                                                     {a.espessura for a in self.modelo.areas if not a.abertura},
+                                                     {s.material for s in self.modelo.solidos}),
+                                     ("a seção", "a espessura", "o material dos sólidos")):
             for u in sorted(usos - set(troca)):
-                raise ValueError(f"a {nome} «{u}» está em uso no modelo e não pode ser removida; cancele e troque-a antes")
+                raise ValueError(f"{nome} «{u}» está em uso no modelo e não pode sair da tabela; cancele e troque-o antes")
 
     def _confirmar(self) -> None:
         try:
@@ -325,6 +333,9 @@ class PaginaModelagem(Pagina):
         self.medios = QCheckBox("Cortante das placas pelos momentos médios")
         self.medios.setToolTip("Desligado: V13 e V23 por elemento, como no SAP2000. Ligado: mais perto do valor exato junto da borda "
                                "apoiada, onde o do SAP2000 fica até 12 % abaixo")
+        self.p_delta = QCheckBox("Segunda ordem (P-Δ) nas combinações")
+        self.p_delta.setToolTip("O equilíbrio na posição deslocada, com a força normal de cada combinação. A redução de rigidez pela fissuração "
+                                "(NBR 6118, 15.7.3) fica por conta do módulo E dos materiais")
         self.plano = QComboBox()
         for t, k in self.PLANOS:
             self.plano.addItem(t, k)
@@ -337,7 +348,8 @@ class PaginaModelagem(Pagina):
                               "No plano, bastam as duas coordenadas dele.")
         self.secao, self.espessura = QComboBox(), QComboBox()
         self.sec_analise = secao_formulario("Tipo de análise", "◱", ((None, self.tipo), (None, self.deformacao),
-                                                                    (None, self.cortante), (None, self.medios)))
+                                                                    (None, self.cortante), (None, self.medios),
+                                                                    (None, self.p_delta)))
         self.sec_plano = secao_formulario("Plano de trabalho", "▦", (("Plano", self.plano), ("Cota", self.cota),
                                                                     ("Grade", self.passo), ("Coordenada", self.coord)))
         self.coluna.addWidget(self.sec_analise)
@@ -355,6 +367,7 @@ class PaginaModelagem(Pagina):
         self.deformacao.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "deformacao_plana", v)))
         self.cortante.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "cortante_barras", v)))
         self.medios.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "cortante_dos_medios", v)))
+        self.p_delta.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "p_delta", v)))
         self.plano.currentIndexChanged.connect(lambda *_: janela.mudar_plano())
         self.cota.valueChanged.connect(lambda *_: janela.mudar_plano())
         self.passo.valueChanged.connect(lambda *_: janela.mudar_plano())
@@ -369,7 +382,8 @@ class PaginaModelagem(Pagina):
         for w, f in ((self.tipo, lambda: self.tipo.setCurrentIndex(self.tipo.findData(m.tipo))),
                      (self.deformacao, lambda: self.deformacao.setChecked(m.deformacao_plana)),
                      (self.cortante, lambda: self.cortante.setChecked(m.cortante_barras)),
-                     (self.medios, lambda: self.medios.setChecked(m.cortante_dos_medios))):
+                     (self.medios, lambda: self.medios.setChecked(m.cortante_dos_medios)),
+                     (self.p_delta, lambda: self.p_delta.setChecked(m.p_delta))):
             w.blockSignals(True)
             f()
             w.blockSignals(False)
@@ -393,21 +407,20 @@ class PaginaModelagem(Pagina):
         while self.form.rowCount():
             self.form.removeRow(0)
         m, sel = self.j.modelo, self.j.selecao
-        por = {t: [k for q, k in sorted(sel) if q == t] for t in ("ponto", "barra", "area")}
+        por = {t: [k for q, k in sorted(sel) if q == t] for t in ("ponto", "barra", "area", "solido", "face")}
         if not sel:
             self.form.addRow(nota("Clique num elemento ou arraste uma janela para selecionar. Ctrl soma à seleção."))
             return
-        plural = {"ponto": ("ponto", "pontos"), "barra": ("barra", "barras"), "area": ("área", "áreas")}
+        plural = {"ponto": ("ponto", "pontos"), "barra": ("barra", "barras"), "area": ("área", "áreas"),
+                  "solido": ("sólido", "sólidos"), "face": ("face de sólido", "faces de sólido")}
         resumo = ", ".join(f"{len(v)} {plural[t][len(v) > 1]}" for t, v in por.items() if v)
         self.form.addRow(QLabel(f"<b>{resumo}</b>"))
-        if len(por["ponto"]) == 1 and not por["barra"] and not por["area"]:
+        if len(sel) == 1 and por["ponto"]:
             p = m.ponto(por["ponto"][0])
             for k, e in enumerate("xyz"):
                 w = campo_numero(-1e5, 1e5, getattr(p, e), 3, "m")
                 w.setEnabled(not (m.tipo == mo.PLANO and k == 1 or m.tipo == mo.PLACA and k == 2))
-                w.editingFinished.connect(lambda w=w, e=e, i=p.id: self.j.editar(
-                    lambda q: setattr(q.ponto(i), e, w.value())) if abs(w.value() - getattr(self.j.modelo.ponto(i), e)) > 5e-4
-                    else None)
+                w.editingFinished.connect(lambda w=w, e=e, i=p.id: self._mover(i, e, w))
                 self.form.addRow(e.upper(), w)
         if por["barra"]:
             ids = set(por["barra"])
@@ -426,6 +439,24 @@ class PaginaModelagem(Pagina):
             cb = self._escolha([e.nome for e in m.espessuras], {a.espessura for a in m.areas if a.id in ids_a},
                                lambda v: [setattr(a, "espessura", v) for a in self.j.modelo.areas if a.id in ids_a])
             self.form.addRow("Espessura", cb)
+        if m.tipo == mo.ESPACIAL and ids_a:
+            self.form.addRow(botao("Extrudar em sólidos…", "mef_extrudar", "Transforma as áreas em sólidos", self.j.extrudar))
+        if por["solido"]:
+            ids_s = set(por["solido"])
+            so = [s for s in m.solidos if s.id in ids_s]
+            self.form.addRow("Material", self._escolha([x.nome for x in m.materiais], {s.material for s in so}, lambda v: [
+                setattr(s, "material", v) for s in self.j.modelo.solidos if s.id in ids_s]))
+            self.form.addRow("Altura", QLabel(" · ".join(dict.fromkeys(f"{numero(abs(s.altura), 3)} m" for s in so))))
+
+    def _mover(self, i: int, eixo: str, w) -> None:
+        p = self.j.modelo.ponto(i)
+        if abs(w.value() - getattr(p, eixo)) <= 5e-4:
+            return
+        try:
+            self.j.editar(lambda m: m.mover_ponto(i, tuple(w.value() if e == eixo else getattr(p, e) for e in "xyz")))
+        except mo.ModeloInvalido as erro:
+            w.setValue(getattr(p, eixo))
+            self.j.avisar(str(erro)[0].upper() + str(erro)[1:])
 
     def _escolha(self, nomes, atuais, aplicar) -> QComboBox:
         cb = QComboBox()
@@ -445,9 +476,10 @@ class PaginaVinculos(Pagina):
         for k, c in enumerate(self.gl):
             g.addWidget(c, k // 3, k % 3)
         self.coluna.addWidget(secao_formulario("Graus de liberdade presos", "⊥", (
-            (None, grade), (None, botao("Aplicar aos pontos da seleção", "mef_articulado",
-                                        "Prende os graus marcados nos pontos escolhidos", self._aplicar)),
-            (None, nota("O apoio em linha usa estes mesmos graus: escolha «Apoio em linha» e clique nas duas pontas.")))))
+            (None, grade), (None, botao("Aplicar à seleção", "mef_articulado",
+                                        "Prende os graus marcados nos pontos e nas faces de sólido escolhidos", self._aplicar)),
+            (None, nota("O apoio em linha usa estes mesmos graus: escolha «Apoio em linha» e clique nas duas pontas. "
+                        "Num sólido, clique na face; dela só as translações se prendem.")))))
         self.molas = [campo("forca", 0.0, 1, 0.0) for _ in range(3)] + [campo("momento", 0.0, 1, 0.0) for _ in range(3)]
         for k, w in enumerate(self.molas):
             w.setSuffix(f" {unidade('forca')}/m" if k < 3 else f" {unidade('momento')}/rad")
@@ -457,9 +489,9 @@ class PaginaVinculos(Pagina):
                          self._aplicar_molas)),))
         self.coluna.addWidget(self.sec_molas)
         self.kv = campo("peso_especifico", 0.0, 1, 0.0)
-        self.coluna.addWidget(secao_formulario("Apoio elástico das áreas", "≋", (
-            ("Coeficiente", self.kv), (None, botao("Aplicar às áreas da seleção", "mef_mola_area",
-                                                   "Base elástica de Winkler na normal da área (0 tira)", self._aplicar_kv)))))
+        self.coluna.addWidget(secao_formulario("Apoio elástico de áreas e faces", "≋", (
+            ("Coeficiente", self.kv), (None, botao("Aplicar à seleção", "mef_mola_area", "Base elástica de Winkler na normal das áreas e das "
+                                                   "faces de sólido escolhidas (0 tira)", self._aplicar_kv)))))
         self.lista = QTableWidget(0, 3)
         self.lista.setHorizontalHeaderLabels(("De", "Até", "Presos"))
         self.lista.verticalHeader().setVisible(False)
@@ -467,7 +499,7 @@ class PaginaVinculos(Pagina):
         self.lista.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.lista.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.lista.setMinimumHeight(130)
-        self.coluna.addWidget(secao_formulario("Apoios em linha", "⊻", (
+        self.coluna.addWidget(secao_formulario("Apoios em linhas e faces", "⊻", (
             (None, self.lista), (None, botao("Remover o apoio escolhido", "apagar", acao=self._remover)))))
         self.fim()
 
@@ -487,16 +519,22 @@ class PaginaVinculos(Pagina):
 
     def _aplicar_kv(self) -> None:
         k = ler(self.kv, "peso_especifico")
-        ids = {i for t, i in self.j.selecao if t == "area"}
-        if not ids:
-            self.j.avisar("Selecione ao menos uma área.")
+        ids, faces = {i for t, i in self.j.selecao if t == "area"}, self.j.faces_da_selecao()
+        if not ids and not faces:
+            self.j.avisar("Selecione ao menos uma área ou face de sólido.")
             return
-        self.j.editar(lambda m: [setattr(a, "mola", k) for a in m.areas if a.id in ids and not a.abertura])
+
+        def f(m):
+            for a in m.areas:
+                if a.id in ids and not a.abertura:
+                    a.mola = k
+            self.j._nas_faces(m, faces, mola=k)
+        self.j.editar(f)
 
     def _remover(self) -> None:
-        r = self.lista.currentRow()
+        r, n = self.lista.currentRow(), len(self.j.modelo.vinculos_linha)
         if r >= 0:
-            self.j.editar(lambda m: m.vinculos_linha.pop(r))
+            self.j.editar(lambda m: m.vinculos_linha.pop(r) if r < n else m.vinculos_face.pop(r - n))
 
     def atualizar(self) -> None:
         m = self.j.modelo
@@ -504,10 +542,15 @@ class PaginaVinculos(Pagina):
             c.setVisible(mo.ATIVOS[m.tipo][k])
             linha = self.sec_molas.layout_conteudo.itemAt(0).layout()
             linha.setRowVisible(self.molas[k], mo.ATIVOS[m.tipo][k])
-        self.lista.setRowCount(len(m.vinculos_linha))
-        for r, v in enumerate(m.vinculos_linha):
-            nomes = " ".join(n for n, p, a in zip(mo.GL, v.gl, mo.ATIVOS[m.tipo]) if p and a)
-            for c, t in enumerate((f"ponto {v.a}", f"ponto {v.b}", nomes)):
+        def presos(v) -> str:
+            return " ".join(n for n, p, a in zip(mo.GL, v.gl, mo.ATIVOS[m.tipo]) if p and a)
+        linhas = [(f"ponto {v.a}", f"ponto {v.b}", presos(v)) for v in m.vinculos_linha]
+        for v in m.vinculos_face:
+            mola = f"{numero(un.em_apresentacao(v.mola, 'peso_especifico'), 0)} {unidade('peso_especifico')}" if v.mola else ""
+            linhas.append((f"sólido {v.solido}", ms.nome_da_face(m, v.solido, v.face), " ".join(filter(None, (presos(v), mola)))))
+        self.lista.setRowCount(len(linhas))
+        for r, linha in enumerate(linhas):
+            for c, t in enumerate(linha):
                 self.lista.setItem(r, c, QTableWidgetItem(t))
 
 
@@ -543,14 +586,26 @@ class PaginaCargas(Pagina):
         self.varia.toggled.connect(self._mostrar_fim)
         self.p = [campo("pressao") for _ in range(3)]
         self.sec_area = secao_formulario("Carga de superfície", "▤", tuple(zip(("pX", "pY", "pZ"), self.p)) + (
-            (None, botao("Aplicar às áreas da seleção", "mef_carga_area", "Substitui a carga do caso nas áreas escolhidas",
+            (None, botao("Aplicar à seleção", "mef_carga_area", "Substitui a carga do caso nas áreas e faces de sólido escolhidas",
                          self._superficie)),))
-        for w in (self.sec_pontual, self.sec_linear, self.sec_area):
+        self.nivel = campo_numero(-1e4, 1e4, 3.0, 2, "m")
+        self.nivel.setToolTip("Cota Z da superfície; acima dela não há pressão")
+        self.gama = campo("peso_especifico", 10.0, 2, 0.0)
+        self.gama.setToolTip("Da água, ou do solo vezes o coeficiente de empuxo K")
+        self.largura = campo_numero(0.01, 1e3, 1.0, 2, "m")
+        self.largura.setToolTip("Faixa da parede que a linha representa")
+        self.inverter = QCheckBox("Inverter o sentido")
+        self.bt_agua = botao("Aplicar à seleção", "mef_agua", "Substitui a pressão do caso nas áreas e faces de sólido escolhidas", self._agua)
+        self.nota_agua = nota("")
+        self.sec_agua = secao_formulario("Pressão hidrostática e empuxo", "≈", (
+            ("Nível (Z)", self.nivel), ("Peso específico", self.gama), ("Largura", self.largura), (None, self.inverter), (None, self.bt_agua),
+            (None, self.nota_agua)))
+        for w in (self.sec_pontual, self.sec_linear, self.sec_area, self.sec_agua):
             self.coluna.addWidget(w)
         self.coluna.addWidget(self.sec_casos)
         self.coluna.addWidget(secao_formulario("Limpar", "⌫", (
             (None, botao("Tirar as cargas do caso na seleção", "apagar", acao=self._limpar)),
-            (None, botao("Tirar todas as cargas lineares em linha do caso", "apagar", acao=self._limpar_linhas))), aberta=False))
+            (None, botao("Tirar as cargas e pressões em linha do caso", "apagar", acao=self._limpar_linhas))), aberta=False))
         self.fim()
         self._mostrar_fim(False)
 
@@ -570,12 +625,13 @@ class PaginaCargas(Pagina):
         return ids
 
     def _trocar(self, lista: str, chave: str, ids: set[int], nova) -> None:
-        c = self.caso.currentText()
+        self.j.editar(lambda m: self._por(m, lista, lambda x: getattr(x, chave), ids, nova))
 
-        def f(m):
-            v = [x for x in getattr(m, lista) if not (x.caso == c and getattr(x, chave) in ids)]
-            setattr(m, lista, v + ([nova(c, i) for i in sorted(ids)] if nova else []))
-        self.j.editar(f)
+    def _por(self, m, lista: str, chave, ids: set, nova) -> None:
+        """Troca as cargas do caso cuja `chave` está em `ids` pelas de `nova(caso, id)` (None só tira)."""
+        c = self.caso.currentText()
+        setattr(m, lista, [x for x in getattr(m, lista) if not (x.caso == c and chave(x) in ids)]
+                + ([nova(c, i) for i in sorted(ids)] if nova else []))
 
     def _pontual(self) -> None:
         f = tuple(ler(w, "forca" if k < 3 else "momento") for k, w in enumerate(self.f))
@@ -589,8 +645,33 @@ class PaginaCargas(Pagina):
 
     def _superficie(self) -> None:
         q = tuple(ler(w, "pressao") for w in self.p)
-        if ids := self._ids("area", "ao menos uma área") & {a.id for a in self.j.modelo.areas if not a.abertura}:
-            self._trocar("cargas_area", "area", ids, (lambda c, i: mo.CargaArea(c, i, q)) if any(q) else None)
+        if alvo := self._areas_e_faces():
+            def f(m):
+                self._por(m, "cargas_area", lambda x: x.area, alvo[0], (lambda c, i: mo.CargaArea(c, i, q)) if any(q) else None)
+                self._por(m, "cargas_face", lambda x: (x.solido, x.face), alvo[1],
+                          (lambda c, i: mo.CargaFace(c, *i, q)) if any(q) else None)
+            self.j.editar(f)
+
+    def _areas_e_faces(self) -> tuple[set, set] | None:
+        areas = {i for t, i in self.j.selecao if t == "area"} & {a.id for a in self.j.modelo.areas if not a.abertura}
+        faces = self.j.faces_da_selecao()
+        if areas or faces:
+            return areas, faces
+        self.j.avisar("Selecione ao menos uma área ou face de sólido.")
+        return None
+
+    def agua(self, **onde) -> mo.Hidrostatica:
+        return mo.Hidrostatica(self.caso.currentText(), self.nivel.value(), ler(self.gama, "peso_especifico"),
+                               inverter=self.inverter.isChecked(), largura=self.largura.value(), **onde)
+
+    def _agua(self) -> None:
+        tem = self.gama.value() > 0
+        if alvo := self._areas_e_faces():
+            def f(m):
+                self._por(m, "hidrostaticas", lambda x: 0 if x.solido else x.area, alvo[0], (lambda c, i: self.agua(area=i)) if tem else None)
+                self._por(m, "hidrostaticas", lambda x: (x.solido, x.face), alvo[1],
+                          (lambda c, i: self.agua(solido=i[0], face=i[1])) if tem else None)
+            self.j.editar(f)
 
     def _limpar(self) -> None:
         c, sel = self.caso.currentText(), self.j.selecao
@@ -600,11 +681,18 @@ class PaginaCargas(Pagina):
             m.cargas_barra = [x for x in m.cargas_barra if x.caso != c or ("barra", x.barra) not in sel]
             m.cargas_area = [x for x in m.cargas_area if x.caso != c or ("area", x.area) not in sel]
             m.cargas_linha = [x for x in m.cargas_linha if x.caso != c or not {("ponto", x.a), ("ponto", x.b)} <= sel]
+            m.cargas_face = [x for x in m.cargas_face if x.caso != c or ("face", (x.solido, x.face)) not in sel]
+            m.hidrostaticas = [x for x in m.hidrostaticas if x.caso != c or not (
+                x.a and {("ponto", x.a), ("ponto", x.b)} <= sel or ("area", x.area) in sel or ("face", (x.solido, x.face)) in sel)]
         self.j.editar(f)
 
     def _limpar_linhas(self) -> None:
         c = self.caso.currentText()
-        self.j.editar(lambda m: setattr(m, "cargas_linha", [x for x in m.cargas_linha if x.caso != c]))
+
+        def f(m):
+            m.cargas_linha = [x for x in m.cargas_linha if x.caso != c]
+            m.hidrostaticas = [x for x in m.hidrostaticas if x.caso != c or not x.a]
+        self.j.editar(f)
 
     def _novo_caso(self) -> None:
         nomes = {c.nome for c in self.j.modelo.casos}
@@ -663,6 +751,13 @@ class PaginaCargas(Pagina):
             for k, w in enumerate(ws):
                 f.setRowVisible(w, mo.ATIVOS[m.tipo][k])
         self._mostrar_fim(self.varia.isChecked())
+        f, plano = self.sec_agua.layout_conteudo.itemAt(0).layout(), m.tipo == mo.PLANO
+        f.setRowVisible(self.largura, plano)
+        f.setRowVisible(self.bt_agua, not plano)
+        self.nota_agua.setText(
+            "Ferramenta «Água na linha»: clique nas duas pontas da face molhada. A pressão empurra para a direita de quem vai da primeira "
+            "à segunda." if plano else "Nas áreas, empurra no sentido do eixo 3 (para cima na laje); na face do sólido, para dentro dele. As "
+            "setas mostram o sentido.")
 
 
 class PaginaMalha(Pagina):
@@ -677,7 +772,8 @@ class PaginaMalha(Pagina):
         self.coluna.addWidget(self.resumo)
         self.coluna.addWidget(nota("A malha respeita os contornos, as aberturas, os pontos, as barras e as linhas de apoio e de "
                                    "carga; áreas vizinhas ficam com os mesmos nós na borda comum. Área retangular ganha uma "
-                                   "grade regular; a de outra forma, quadriláteros livres. O Calcular gera a malha sozinho."))
+                                   "grade regular; a de outra forma, quadriláteros livres. O Calcular gera a malha sozinho. "
+                                   "Com o P-Δ ligado, cada barra tem ao menos 8 trechos."))
         self.fim()
         self.tamanho.editingFinished.connect(self._mudou)
         self.divisoes.editingFinished.connect(self._mudou)
@@ -703,8 +799,8 @@ class PaginaCombinacoes(Pagina):
                          "Últimas normais e as de serviço, com e sem cada variável, e os ψ dos casos (substitui as atuais)", janela.gerar_combinacoes)),
             (None, self.tabela), (None, botao("Nova combinação", "novo", acao=self._nova)),
             (None, botao("Remover a escolhida", "apagar", acao=self.tabela.remover_atual)))))
-        self.coluna.addWidget(nota("Cada coluna é o fator do caso. As combinações saem por superposição dos casos: mudar um "
-                                   "fator não pede novo cálculo da estrutura."))
+        self.nota = nota("")
+        self.coluna.addWidget(self.nota)
         self.fim()
 
     def _nova(self) -> None:
@@ -731,6 +827,9 @@ class PaginaCombinacoes(Pagina):
 
     def atualizar(self) -> None:
         m = self.j.modelo
+        self.nota.setText("Cada coluna é o fator do caso. " + (
+            "Com o P-Δ ligado, cada combinação tem a sua solução: mudar um fator pede novo cálculo." if m.p_delta else
+            "As combinações saem por superposição dos casos: mudar um fator não pede novo cálculo da estrutura."))
         cols = (("Combinação", "texto"), ("Tipo", (mo.ELU, mo.ELS)), *((c.nome, "numero") for c in m.casos))
         if cols != self.tabela.colunas:
             self.tabela.colunas = cols
@@ -749,9 +848,12 @@ APRESENTACAO = {"kN/m²": ("resistencia", 1e-3, ""), "kN/m": ("forca_por_comprim
                 "kN·m/m": ("momento", 1.0, "/m"), "m": ("mm", 1000.0, "")}
 
 
+GRANDEZAS = {**an.GRANDEZAS_SOLIDO, **an.GRANDEZAS}
+
+
 def na_tela(grandeza: str) -> tuple[float, str]:
     """(fator do valor interno para o da tela, unidade)."""
-    u = an.GRANDEZAS[grandeza][1]
+    u = GRANDEZAS[grandeza][1]
     if grandeza == "solo":
         return un.em_apresentacao(1.0, "pressao"), unidade("pressao")
     if u == "m":
@@ -785,11 +887,21 @@ class PaginaResultados(Pagina):
         self.auto.setChecked(True)
         self.minimo, self.maximo = campo_numero(-1e9, 1e9, 0, 3), campo_numero(-1e9, 1e9, 1, 3)
         self.coluna.addWidget(secao_formulario("Caso ou combinação", "Σ", ((None, self.nome),)))
-        self.sec_areas = secao_formulario("Áreas", "▦", (
+        self.sec_areas = secao_formulario("Áreas e sólidos", "▦", (
             ("Grandeza", self.grandeza), ("Face", self.face), (None, self.principais), (None, self.isolinhas),
             (None, self.malha), (None, self.auto), ("Mínimo", self.minimo), ("Máximo", self.maximo)))
+        self.eixo_corte = QComboBox()
+        for texto, k in (("Sem corte", None), ("Perpendicular a X", 0), ("Perpendicular a Y", 1), ("Perpendicular a Z", 2)):
+            self.eixo_corte.addItem(texto, k)
+        self.posicao_corte = QSlider(Qt.Orientation.Horizontal)
+        self.posicao_corte.setRange(0, 100)
+        self.posicao_corte.setValue(50)
+        self.outro_lado = QCheckBox("Ver o outro lado")
+        self.sec_corte = secao_formulario("Corte dos sólidos", "◫", (
+            ("Plano", self.eixo_corte), ("Posição", self.posicao_corte), (None, self.outro_lado)))
         self.sec_barras = secao_formulario("Barras", "╱", (("Diagrama", self.diagrama),))
         self.coluna.addWidget(self.sec_areas)
+        self.coluna.addWidget(self.sec_corte)
         self.coluna.addWidget(self.sec_barras)
         self.coluna.addWidget(secao_formulario("Deformada e apoios", "∿", (
             ("Ampliação", self.deformada), ("", self.fator), (None, self.indeformada), (None, self.reacoes),
@@ -801,11 +913,12 @@ class PaginaResultados(Pagina):
         sec.layout_conteudo.addWidget(self.leitura)
         self.coluna.addWidget(sec)
         self.fim()
-        for w in (self.nome, self.grandeza, self.face, self.diagrama):
+        for w in (self.nome, self.grandeza, self.face, self.diagrama, self.eixo_corte):
             w.currentIndexChanged.connect(lambda *_: self._mudou())
-        for w in (self.malha, self.indeformada, self.reacoes, self.principais, self.isolinhas, self.vinculos, self.auto):
+        for w in (self.malha, self.indeformada, self.reacoes, self.principais, self.isolinhas, self.vinculos, self.auto,
+                  self.outro_lado):
             w.toggled.connect(lambda *_: self._mudou())
-        for w in (self.deformada, self.minimo, self.maximo):
+        for w in (self.deformada, self.minimo, self.maximo, self.posicao_corte):
             w.valueChanged.connect(lambda *_: self._mudou())
         self._mudou()
 
@@ -820,12 +933,22 @@ class PaginaResultados(Pagina):
         """Só a tensão depende da face, e no plano as duas são iguais."""
         g = self.grandeza.currentData()
         f = self.sec_areas.layout_conteudo.itemAt(0).layout()
-        f.setRowVisible(self.face, self.j.modelo.tipo != mo.PLANO)
-        self.face.setEnabled(bool(g) and an.GRANDEZAS[g][2] or self.principais.isChecked())
+        m = self._modelo()
+        f.setRowVisible(self.face, m.tipo != mo.PLANO and not m.solidos)
+        self.face.setEnabled(bool(g) and GRANDEZAS[g][2] or self.principais.isChecked())
+
+    def _modelo(self) -> mo.Modelo:
+        """O do resultado à vista; sem resultado, o da janela."""
+        return self.j.resultado.modelo if self.j.resultado is not None else self.j.modelo
+
+    def corte(self) -> tuple[int, float, bool] | None:
+        """(eixo, fração do tamanho, ver o outro lado) do plano de corte dos sólidos."""
+        k = self.eixo_corte.currentData()
+        return None if k is None else (k, self.posicao_corte.value() / 100.0, self.outro_lado.isChecked())
 
     def atualizar(self) -> None:
         r = self.j.resultado
-        m = self.j.modelo
+        m = self._modelo()
         nomes = r.nomes() if r else []
         if [self.nome.itemText(k) for k in range(self.nome.count())] != nomes:
             atual = self.nome.currentText()
@@ -841,13 +964,14 @@ class PaginaResultados(Pagina):
             self.grandeza.blockSignals(True)
             self.grandeza.clear()
             for g in gs:
-                self.grandeza.addItem("Sem cor" if g is None else an.GRANDEZAS[g][0], g)
+                self.grandeza.addItem("Sem cor" if g is None else GRANDEZAS[g][0], g)
             padrao = "m1" if m.tipo == mo.PLACA else "vm" if m.tipo == mo.ESPACIAL else "s1"
             self.grandeza.setCurrentIndex(gs.index(atual if atual in gs else padrao))
             self.grandeza.blockSignals(False)
         tem = bool(m.barras)
         self.sec_barras.setVisible(tem)
-        self.sec_areas.setVisible(any(not a.abertura for a in m.areas))
+        self.sec_areas.setVisible(bool(m.solidos) or any(not a.abertura for a in m.areas))
+        self.sec_corte.setVisible(bool(m.solidos))
         if r and tem and not len(r.quads) and self.diagrama.currentData() is None:
             self.diagrama.blockSignals(True)
             self.diagrama.setCurrentIndex(self.diagrama.findData("My"))
@@ -858,7 +982,10 @@ class PaginaResultados(Pagina):
         self._face()
 
     def _grandezas(self) -> list:
-        m = self.j.modelo
+        m = self._modelo()
+        if m.solidos:
+            solo = ["solo"] if any(v.mola > 0 for v in m.vinculos_face) else []
+            return [*an.sl.TENSOES, "smax", "smin", "vm", *solo, "u", "ux", "uy", "uz", None]
         membrana = ["s1", "s2", "s12", "smax", "smin", "vm", "n1", "n2", "n12"]
         placa = ["m1", "m2", "m12", "q1", "q2"]
         solo = ["solo"] if any(a.mola for a in m.areas) else []

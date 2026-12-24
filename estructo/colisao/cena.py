@@ -25,6 +25,7 @@ import numpy as np
 
 from estructo.cena3d import CaixaCorte, Camera
 from estructo.colisao import barra3d as b3
+from estructo.colisao import hospedeiro as hp
 from estructo.colisao import ocorrencias as oc
 from estructo.geometria.solidos import SolidoMalha
 from estructo.geometria.triangulacao import triangular
@@ -169,7 +170,10 @@ def tubo(b: b3.Barra3D, lados: int = LADOS, envolvente: bool = False) -> Malha:
 
 # --- hospedeiro e marcador -------------------------------------------------------------------------------------------
 def malha_hospedeiro(h) -> Malha:
-    """Prisma do hospedeiro (`hospedeiro.Prisma`) em coordenadas globais, com as arestas de contorno."""
+    """Prisma do hospedeiro (`hospedeiro.Prisma`) em coordenadas globais, com as arestas de contorno; a malha de vista, como está."""
+    if isinstance(h, hp.MalhaDeVista):
+        return Malha(np.asarray(h.vertices, dtype=np.float64), np.asarray(h.triangulos, dtype=np.int64),
+                     np.asarray(h.arestas, dtype=np.int64).reshape(-1, 2))
     contorno = [tuple(map(float, p)) for p in h.contorno]
     area2 = sum(contorno[i][0] * contorno[(i + 1) % len(contorno)][1] - contorno[(i + 1) % len(contorno)][0] *
                 contorno[i][1] for i in range(len(contorno)))

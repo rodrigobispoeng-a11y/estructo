@@ -119,8 +119,8 @@ def grupos_de_casos(snap: ct.AnalysisSnapshot, casos=None) -> list[tuple[bool, l
     grupos: dict = {}
     for c in snap.casos:
         if casos is None or c.id in casos:
-            grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id), []).append(c.id)
-    return [(sem_mulaxi, ids) for (sem_mulaxi, _conjunto), ids in grupos.items()]
+            grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id, c.articulado), []).append(c.id)
+    return [(sem_mulaxi, ids) for (sem_mulaxi, _conjunto, _articulado), ids in grupos.items()]
 
 
 def sem_mulaxi_para_resolver(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:

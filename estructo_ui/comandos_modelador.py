@@ -24,6 +24,7 @@ COMANDOS_PONTO_MODELADOR = {
     "nervura_linha": ("InserirNervura", "", 2),           # Lajes › Inserir nervuras: início e fim da nervura
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
+    "estaca_radier": ("EstacaRadier", "", 1),             # Lajes › Inserir estaca (SE.5b): o ponto dentro do radier
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
@@ -57,6 +58,7 @@ DICAS = {
                        "a fôrma, a capa e o ângulo da origem, com os enchimentos redistribuídos"),
     "radier": ("Radier", "clique dois cantos opostos do radier na planta de fundação (a espessura vem dos critérios "
                "de modelagem)"),
+    "estaca_radier": ("Inserir estaca", "clique dentro do radier onde vai a estaca (os dados são os da última estaca dele)"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular",
@@ -65,7 +67,7 @@ COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", 
                     "broca": "fundacoes.estaca_broca", "capitel": "lajes.capiteis",
                     "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
-                    "radier": "lajes.radier"}
+                    "radier": "lajes.radier", "estaca_radier": "lajes.estaca_radier"}
 
 
 def campos_chamada_detalhe(desenhos) -> dict:
@@ -126,6 +128,8 @@ class ComandosModelador:
         r.definir_acao("lajes.nervuras", lambda: self.iniciar_ponto("nervura_linha"))
         r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
+        r.definir_acao("lajes.estaca_radier", lambda: self.iniciar_ponto("estaca_radier"))
+        r.definir_acao("lajes.estacas_radier", self.estacas_do_radier)
         # lote 5: Modelo
         r.definir_acao("modelagem.editar_eixos", self.editar_eixos)
         r.definir_acao("modelagem.furos", lambda: j._mostrar_menu(self.menu_furos(), "modelagem.furos"))
@@ -167,7 +171,7 @@ class ComandosModelador:
             return self.inserir_estaca(planta, tuple(pontos[0]))
         if tipo == "EstacaBroca":
             return self.inserir_broca(planta, tuple(pontos[0]))
-        if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier"):
+        if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier", "EstacaRadier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo == "ArticularTrecho":
             return self.articular_trecho(planta, tuple(pontos[0]))
@@ -293,12 +297,18 @@ class ComandosModelador:
         if pav is None:
             return False
         rotulo = {"Capitel": "Capitéis", "CapitelPoligonal": "Capitel poligonal", "InserirNervura": "Inserir nervuras",
-                  "CopiarNervura": "Copiar formas de nervura", "Radier": "Radier"}[tipo]
+                  "CopiarNervura": "Copiar formas de nervura", "Radier": "Radier", "EstacaRadier": "Inserir estaca"}[tipo]
         if tipo == "Radier":
             esp = cr.valor_efetivo("modelagem_radier_espessura", self.j.projeto.criterios, e.norma, edificio=e.id).valor
             padroes = self.j.projeto.padroes_titulo if self.j.projeto else []
             nome = proximo_titulo(padrao_do_tipo(padroes, "Laje"), [lj.nome for lj in pav.lajes])
             return self.executar(rotulo, lambda: cmd.lancar_radier(e, pav.id, pontos[0], pontos[1], esp, nome))
+        if tipo == "EstacaRadier":
+            laje = self.laje_no_ponto(pav, pontos[0])
+            if laje is None:
+                self.avisar(f"{rotulo}: clique dentro do radier")
+                return False
+            return self.executar(rotulo, lambda: cmd.inserir_estaca_radier(e, laje.id, pontos[0]))
         # capitel e nervura: a laje que contém o meio dos dois cliques (um canto no eixo serve a quatro lajes)
         ref = pontos[0] if tipo == "CopiarNervura" else ((pontos[0][0] + pontos[1][0]) / 2,
                                                          (pontos[0][1] + pontos[1][1]) / 2)
@@ -319,6 +329,33 @@ class ComandosModelador:
             self.avisar(f"{rotulo}: o segundo clique precisa ser na laje de destino")
             return False
         return self.executar(rotulo, lambda: cmd.copiar_forma_nervura(e, laje.id, [destino.id]))
+
+    # --- Lajes › Estacas do radier (SE.5b) -----------------------------------------------------------------------------
+    def pedir_estacas(self, edificio, laje):
+        """Gancho dos testes: a janela «Estacas do radier»; devolve a lista de `EstacaRadier` ou None (cancelada)."""
+        from estructo import criterios as cr
+        from estructo_ui.janelas.estacas_radier import JanelaEstacasRadier
+        comprimento = cr.valor_efetivo("estacas_comprimento", self.j.projeto.criterios, edificio.norma, edificio=edificio.id, elemento=laje.id).valor
+        janela = JanelaEstacasRadier(edificio, laje, float(comprimento), self.j)
+        return janela.estacas() if janela.exec() else None
+
+    def estacas_do_radier(self) -> bool:
+        """A laje escolhida ou, sem escolha, a única do pavimento sobre base elástica."""
+        from estructo.fundacoes.kv_nspt import no_solo
+        from estructo.modelo import comandos_modelador as cmd
+        planta = self.planta()
+        e = planta.edificio if planta is not None else self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        lajes = [lj for p in e.pavimentos for lj in p.lajes if lj.id in self.j._selecao_3d]
+        if not lajes and planta is not None:
+            daqui = next((p.lajes for p in e.pavimentos if p.id == planta.pavimento_ativo), [])
+            lajes = [lj for lj in daqui if lj.estacas or no_solo(lj)]
+        if len(lajes) != 1:
+            self.avisar("Estacas do radier: escolha a laje do radier primeiro", 5000)
+            return False
+        estacas = self.pedir_estacas(e, lajes[0])
+        return estacas is not None and self.executar("Estacas do radier", lambda: cmd.definir_estacas_radier(e, lajes[0].id, estacas))
 
     def vinculacoes_das_lajes(self) -> bool:
         from estructo.modelo import consultas_planta as cq

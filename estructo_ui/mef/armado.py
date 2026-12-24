@@ -62,12 +62,16 @@ class PaginaArmaduras(Pagina):
             ("gama_c", 1, 3, 1.4, 2, ""), ("gama_s", 1, 3, 1.15, 2, ""), ("alfa_c", 0.5, 1, 0.85, 2, ""),
             ("fyk", 100, 1500, 500, 0, "MPa"), ("ftk", 100, 2000, 540, 0, "MPa"), ("eps_uk", 1, 200, 50, 1, "‰"))}
         self.enrijecimento = QCheckBox("Concreto entre fissuras (enrijecimento)")
+        self.arrancamento = QCheckBox("Arrancamento da barra com pouco aço")
+        self.arrancamento.setToolTip("Barra com taxa abaixo da que distribui as fissuras (estribo fino, em geral): abre uma fissura só e rompe "
+                                     "com menos alongamento. Desligado, ela entra sem o concreto e a carga última sai maior")
         rot = {"gama_c": "γc", "gama_s": "γs", "alfa_c": "αc", "fyk": "fyk", "ftk": "ftk", "eps_uk": "εuk"}
         self.coluna.addWidget(secao_formulario("Aço e coeficientes", "γ", (
-            *((rot[k], w) for k, w in self.parametros.items()), (None, self.enrijecimento))))
+            *((rot[k], w) for k, w in self.parametros.items()), (None, self.enrijecimento), (None, self.arrancamento))))
         for w in self.parametros.values():
             w.valueChanged.connect(lambda *_: self._parametros())
-        self.enrijecimento.toggled.connect(lambda *_: self._parametros())
+        for w in (self.enrijecimento, self.arrancamento):
+            w.toggled.connect(lambda *_: self._parametros())
         self.fim()
 
     def nova(self, p, q) -> None:
@@ -123,7 +127,8 @@ class PaginaArmaduras(Pagina):
         d = {k: w.value() for k, w in self.parametros.items()}
         d["eps_uk"] /= 1000.0
         d["ftk"] = max(d["ftk"], d["fyk"])
-        self.j.editar(lambda m: setattr(m, "armado", mo.ConcretoArmado(**d, enrijecimento=self.enrijecimento.isChecked())))
+        self.j.editar(lambda m: setattr(m, "armado", mo.ConcretoArmado(**d, enrijecimento=self.enrijecimento.isChecked(),
+                                                                                arrancamento=self.arrancamento.isChecked())))
 
     def _encher(self) -> None:
         self.tabela.blockSignals(True)
@@ -138,6 +143,8 @@ class PaginaArmaduras(Pagina):
             if abs(w.value() - v) > 1e-9:
                 w.setValue(v)
         self.enrijecimento.setChecked(a.enrijecimento)
+        self.arrancamento.setChecked(a.arrancamento)
+        self.arrancamento.setEnabled(a.enrijecimento)
         self._encher()
 
 

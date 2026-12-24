@@ -99,3 +99,29 @@ def test_puncao_como_a_do_tqs(tqs):
     proj, ed, portico = tqs
     (r,) = ra.do_edificio(proj, ed, portico)
     assert [p.resultado.c1.tau_sd for p in r.puncao] == pytest.approx([0.44, 0.43, 0.42, 0.42, 0.45, 0.45], rel=0.06)
+
+
+ESTACAS_TQS = {"E1": (3.43, 1.07, 8.4744), "E3": (3.5, 6.0, 8.7341), "E4": (8.5, 1.0, 8.3836), "E5": (8.5, 3.5, 6.8917), "E6": (8.5, 6.0, 8.3431)}
+
+
+def test_carga_das_estacas_no_est_radier_est():
+    """SE.5c (D-2819): o mesmo radier com estacas de 5000 tf/m, processado no TQS em 24/12/2026 (EST-RADIER-EST, FOR0002M.RSX, caso 1: peso próprio,
+    permanente e variável). x, y e reação em tf. A E2, no nó (3,5; 3,5) da malha, ficou sem a mola dela no TQS: aqui ela não entra, para comparar
+    os mesmos modelos. Tolerância de 2 %, a dos esforços da obra-padrão."""
+    from types import SimpleNamespace
+
+    from estructo.fundacoes import radier_estacas as re
+    from estructo.modelo.elementos import EstacaRadier
+    proj, ed = _projeto()
+    pav = ed.pavimentos[0]
+    laje = pav.lajes[0]
+    laje.estacas = [EstacaRadier(n, x=x, y=y, comprimento=10.0, mola_vertical=5000.0 * TF) for n, (x, y, _r) in ESTACAS_TQS.items()]
+    snap, resultados, combs = pm.portico_resolvido(proj, ed, "radier")[:3]
+    lidas = re.ler(SimpleNamespace(snapshot=snap, resultados=resultados, combinacoes=combs), laje, re.do_radier(proj, ed, pav, laje, pav.cota))
+    for e in lidas:
+        assert e.cargas["CAR1"] / TF == pytest.approx(ESTACAS_TQS[e.nome][2], rel=0.02), e.nome
+    # E5: ligada a (8,4; 3,5), (8,75; 3,5), (8,4; 3,15) e (8,4; 3,85)
+    nos = {n.id: (round(n.x, 2), round(n.y, 2)) for n in snap.nos}
+    ligados = {nos[b.no_j if nos[b.no_i] == (8.5, 3.5) else b.no_i] for b in snap.barras
+               if b.tipo == "elo_rigido" and (8.5, 3.5) in (nos[b.no_i], nos[b.no_j])}
+    assert ligados == {(8.4, 3.5), (8.75, 3.5), (8.4, 3.15), (8.4, 3.85)}

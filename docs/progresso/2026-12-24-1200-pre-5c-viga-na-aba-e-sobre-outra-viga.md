@@ -22,3 +22,5 @@ apoio em cima do pilar; a correção é a que o revisor propôs e ensaiou, sem q
 
 **Pendências**
 - PRE.6: excentricidade da reação na aba. PRE.11: aba, suspensão e torção da viga que recebe outra. PRE.2: ponta da viga sobre o topo de outra no TQS.
+
+**Aprovação visual:** o Eng. Rodrigo aprovou em 24/12/2026 (05h01 UTC) as duas capturas.

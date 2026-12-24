@@ -16,6 +16,9 @@ grelha em K3-SEM-APOIO. Lido como no cálculo manual da escada em U/L com patama
 armada longitudinalmente, viga quebrada lance–patamar–lance apoiada nas pontas de fora; Guerrin, «Tratado de concreto
 armado», escadas): o patamar sai da grelha do nível (`patamares_soltos`) e o lance que chega nele leva às pontas de
 fora o lance inteiro e uma parte igual do patamar por lance que chega (`PontaEscada.fator`, `PontaEscada.patamares`).
+K.9d4 (D-2801): as escadas em L, em U e helicoidal não são vigas biapoiadas. As pontas delas (pé, topo e, com apoio nele,
+o patamar) levam as reações da análise em cascas (`PontaEscada.especial`, `escadas_especiais.no_modelo`): a vertical e os
+momentos de eixo horizontal na grelha da cota; o empuxo e o momento de eixo vertical direto no pórtico (`cargas`).
 Com dois lances iguais é a reação da viga quebrada (metade do total em cada ponta de fora); hipótese, D-1428.
 """
 from __future__ import annotations
@@ -49,6 +52,7 @@ class PontaEscada:
     # BOT.4 (D-1428): fração do total do lance nesta ponta (metade; 0 na ponta sobre o patamar solto e 1 na de fora)
     fator: float = 0.5
     patamares: tuple[tuple[str, float], ...] = ()   # (laje do patamar solto, fração do total dela) nesta ponta
+    especial: bool = False                # K.9d4: a carga da ponta é a reação da análise em cascas, não uma fração
 
 
 def _grelhas(edificio) -> list[tuple[float, str, int, int]]:
@@ -63,6 +67,25 @@ def _grelhas(edificio) -> list[tuple[float, str, int, int]]:
     return saida
 
 
+def _grelha_na_cota(grelhas, z: float) -> tuple[str, int, int] | None:
+    return min(((abs(zg - z), (p, k, n)) for zg, p, k, n in grelhas if abs(zg - z) <= TOL_COTA), default=(None, None))[1]
+
+
+def _pontas_da_que_gira(escada, r, pavimento_id: str, inst, grelhas) -> list[PontaEscada]:
+    """K.9d4: o pé, o topo e, com apoio nele, o patamar; escada inválida não tem ponta (a validação acusa)."""
+    from estructo.modelo import escadas_giro as eg
+    try:
+        if eg.problemas(r):
+            return []
+        linhas = eg.pontas(r)
+        pe, direcao = inst.cota - float(r.desnivel_inicio), tuple(esc.direcao(r))
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return []
+    return [PontaEscada(escada.id, r.nome, escada.revisao, pavimento_id, inst.indice, nome, linha, pe + dz,
+                        _grelha_na_cota(grelhas, pe + dz), 0.0, direcao, especial=True)
+            for nome, (linha, dz) in linhas.items() if nome != "patamar" or eg.apoio_no_patamar(r)]
+
+
 def pontas(edificio, pelos_patamares: bool = True) -> list[PontaEscada]:
     """As duas pontas de cada escada de cada ocorrência, com a grelha da cota de cada uma (ou None). BOT.4 (D-1428): a
     ponta sobre um patamar solto (`patamares_soltos`) fica com fator 0 e a de fora do mesmo lance com 1 e a parte do
@@ -75,6 +98,9 @@ def pontas(edificio, pelos_patamares: bool = True) -> list[PontaEscada]:
                 r = pt.ler(escada, pav.id, inst.indice)
                 if esc.viga_inclinada(edificio, escada, pav.id, inst.indice) is not None:
                     continue                 # S.8a: o balanço com pilares nas pontas é barra do pórtico, não ponta
+                if esc.muda_de_direcao(r):
+                    saida += _pontas_da_que_gira(escada, r, pav.id, inst, grelhas)
+                    continue
                 try:
                     q = esc.contorno(r)
                 except (TypeError, ValueError, ZeroDivisionError, IndexError):
@@ -91,8 +117,7 @@ def pontas(edificio, pelos_patamares: bool = True) -> list[PontaEscada]:
                 for nome, linha, desnivel in (("pé", linhas[0], r.desnivel_inicio),
                                               ("topo", linhas[1], r.desnivel_fim)):
                     z = inst.cota - float(desnivel)
-                    alvo = min(((abs(zg - z), (p, k, n)) for zg, p, k, n in grelhas if abs(zg - z) <= TOL_COTA),
-                               default=(None, None))[1]
+                    alvo = _grelha_na_cota(grelhas, z)
                     braco = sum(faixa) / 2 if faixa is not None and esc.tipo(r) == "Balanço" else 0.0
                     saida.append(PontaEscada(escada.id, r.nome, escada.revisao, pav.id, inst.indice, nome,
                                              (tuple(linha[0]), tuple(linha[1])), z, alvo, braco,
@@ -109,6 +134,8 @@ def _pelos_patamares(edificio, saida: list[PontaEscada]) -> list[PontaEscada]:
     contornos: dict[tuple[str, int], dict[str, list]] = {}
     sobre: dict[int, str] = {}                  # índice da ponta -> laje do patamar solto em que ela chega
     for i, p in enumerate(saida):
+        if p.especial:
+            continue
         chave = (p.pavimento_id, p.ocorrencia)
         if chave not in contornos:
             soltos = patamares_soltos(edificio, *chave)
@@ -191,7 +218,7 @@ def patamares_soltos(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[s
     if not lajes:
         return {}
     pontas_da_planta = [p for p in pontas(edificio, pelos_patamares=False)
-                        if p.pavimento_id == pav.id and p.ocorrencia == ocorrencia]
+                        if p.pavimento_id == pav.id and p.ocorrencia == ocorrencia and not p.especial]
     saida: dict[str, int] = {}
     pilares = None
     for n, do_nivel in sorted(lajes.items()):

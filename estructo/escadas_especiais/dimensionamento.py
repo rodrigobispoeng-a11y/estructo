@@ -54,6 +54,8 @@ S_MIN, PASSO = 0.10, 0.025       # m
 BORDA_MAX = 4                    # barras a mais por borda e face
 S_ESTRIBO_VIGA = 7.0             # cm, o menor espaçamento dos estribos da viga
 ELEMENTOS_ALVO = 2500
+S_MIN_FINAS = 0.075              # m, com a bitola limitada pela ancoragem (K.9d5)
+LOTE_DE_PONTOS = 8               # pontos conferidos entre uma envoltória e a seguinte
 S_CORRIDAS = 0.33                # m, entre as barras de cima que correm (20.1, fora dos maiores momentos), e até 2·h
 ECONOMIA_MIN = 0.10              # do aço de cima do lance, para valer a pena cortar
 ES = 210000.0                    # MPa (8.3.5)
@@ -70,6 +72,7 @@ class Parametros:
     t0: float = 1.0                  # meses, início da carga de longa duração
     limite_flecha: int = 250         # Tabela 13.3
     estribo_viga: float = 6.3
+    bitola_max: float = 0.0          # mm, das barras em malha dos lances e do patamar; 0 = sem limite (K.9d5)
 
     def validar(self) -> None:
         for nome in ("cobrimento", "cobrimento_viga", "fyk", "wk_limite", "t0", "limite_flecha"):
@@ -185,6 +188,7 @@ class Resultado:
     viga: Viga | None = None
     avisos: list[str] = field(default_factory=list)
     recusas: list[str] = field(default_factory=list)
+    necessarias: dict = field(default_factory=dict)      # (lance, face) → cm²/m da pior faixa de cada fila, do pé ao topo (K.9d5)
 
     @property
     def ok(self) -> bool:
@@ -289,19 +293,19 @@ def _as(pontos, h: float, d: float, fck: float, fyk: float) -> float:
     return pior
 
 
-def _uniformes(as_nec: float, h: float, bitolas, s_max: float):
+def _uniformes(as_nec: float, h: float, bitolas, s_max: float, s_min: float = S_MIN):
     """(bitola, espaçamento) que atendem `as_nec`, da menor área para a maior."""
-    s_ = np.arange(S_MIN, s_max + 1e-9, PASSO)
+    s_ = np.arange(s_min, s_max + 1e-9, PASSO)
     op = [(fi, round(float(s), 4)) for fi in bitolas if fi <= 1000 * h / 8 + 1e-9 for s in s_
           if area_barra(fi) / s >= as_nec - 1e-9]
     return sorted(op, key=lambda x: (area_barra(x[0]) / x[1], -x[1]))
 
 
-def _extras(falta: float, faixa: float, bitola: float, h: float) -> tuple[int, float] | None:
+def _extras(falta: float, faixa: float, bitola: float, h: float, maxima: float = math.inf) -> tuple[int, float] | None:
     """(número, bitola) das barras a mais numa borda para `falta` cm²/m nos `faixa` m dela; a menor área."""
     if falta <= 1e-9:
         return 0, bitola
-    op = [(n * area_barra(fi), n, fi) for fi in BITOLAS_LONG if bitola <= fi <= 1000 * h / 8 + 1e-9
+    op = [(n * area_barra(fi), n, fi) for fi in BITOLAS_LONG if bitola <= fi <= min(1000 * h / 8, maxima) + 1e-9
           for n in range(1, BORDA_MAX + 1) if n * area_barra(fi) >= falta * faixa - 1e-9]
     return min(op)[1:] if op else None
 
@@ -373,11 +377,39 @@ def aproveitamento_da_secao(secao: SecaoConcreto, pontos) -> float:
 
 
 def _resiste(secao: SecaoConcreto, pontos: list) -> bool:
-    """Todos os pontos dentro da superfície resistente. O que reprova vai para a frente da lista: é o que reprova a próxima."""
-    for i, (n, m, ml) in enumerate(pontos):
-        if elu.aproveitamento_n_constante(secao, -n, m, ml) > 1.0:
-            pontos.insert(0, pontos.pop(i))
-            return False
+    """Todos os pontos dentro da superfície resistente. O que reprova vai para a frente da lista: é o que reprova a próxima.
+    A região resistente é convexa: cada ponto conferido dá um ponto da superfície, e o que cai dentro da envoltória dos já
+    achados passa sem conta nova (K.9d5)."""
+    from scipy.spatial import ConvexHull, QhullError
+    p = np.array(pontos, float).reshape(-1, 3)
+    escala = np.maximum(np.abs(p).max(axis=0, initial=0.0), 1e-9)
+    falta, resistentes = list(range(len(p))), []
+    if len(p) > LOTE_DE_PONTOS:                            # a normal sozinha, nos dois extremos: a envoltória parte do eixo
+        for n in (p[:, 0].min(), p[:, 0].max()):
+            for m, ml in ((1e-3, 0.0), (-1e-3, 0.0), (0.0, 1e-3)):
+                uso = elu.aproveitamento_n_constante(secao, -n, m, ml)
+                if 0.0 < uso <= 1.0:
+                    resistentes += [(n, m, ml), (n, m / uso, ml / uso)]
+    while falta:
+        k = min(LOTE_DE_PONTOS, len(falta))
+        for i in falta[:k]:
+            n, m, ml = pontos[i]
+            uso = elu.aproveitamento_n_constante(secao, -n, m, ml)
+            if uso > 1.0:
+                pontos.insert(0, pontos.pop(i))
+                return False
+            f = 1.0 / uso if uso > 1e-6 else 1.0
+            resistentes.append((n, m * f, ml * f))
+        falta = falta[k:]
+        if not falta:
+            break
+        try:
+            eq = ConvexHull(np.array(resistentes) / escala).equations
+        except (QhullError, ValueError):                   # ainda num plano ou poucos
+            continue
+        dentro = (p[falta] / escala @ eq[:, :3].T + eq[:, 3] <= -1e-6).all(axis=1)
+        falta = [i for i, ok in zip(falta, dentro) if not ok]
+        falta.sort(key=lambda i: -np.abs(p[i] / escala).max())          # os mais afastados abrem mais a envoltória
     return True
 
 
@@ -423,15 +455,28 @@ def _maior_vao(passa) -> tuple[int, int] | None:
     return max(pares, key=lambda q: q[1] - q[0], default=None)
 
 
-def _da_fila(f: _Faixas, i: int) -> list[tuple]:
-    return _pontos(_Faixas({"superior": f.m["superior"][:, i]}, f.n[:, i], None, None), "superior", slice(None))
+def _da_fila(f: _Faixas, i: int, face: str = "superior") -> list[tuple]:
+    return _pontos(_Faixas({face: f.m[face][:, i]}, f.n[:, i], None, None), face, slice(None))
 
 
-def necessarias_por_fila(e, par, m, trecho: str, bitola: float, transversal: float, el_elu) -> list[float]:
-    """cm²/m em cima, a da pior faixa de cada fila de elementos do lance."""
+def as_no_apoio(r: Resultado, trecho: str, face: str, no_topo: bool, dentro: float) -> float:
+    """cm²/m que a barra longitudinal precisa ancorar no apoio do lance: a da flexo-tração das filas até a face (`dentro`: fração
+    do lance dentro do apoio) e, embaixo, mais a da cortante, aℓ/d·VSd com aℓ = 1,5·d (18.3.2.4 b e 19.4.1), e pelo menos 1/3 da do
+    vão (18.3.2.4 c)."""
+    nec = r.necessarias[trecho, face]
+    n = 1 + math.ceil(dentro * len(nec) - 1e-9)
+    pior = max(nec[-n:] if no_topo else nec[:n])
+    if face == "superior":
+        return pior
+    v = next(c.vsd for c in r.cortantes if (c.trecho, c.direcao) == (trecho, 1))
+    return max(pior + 1.5 * v / (r.parametros.fyk / 10 / 1.15), max(nec) / 3)
+
+
+def necessarias_por_fila(e, par, m, trecho: str, bitola: float, transversal: float, el_elu, face: str = "superior") -> list[float]:
+    """cm²/m na `face`, a da pior faixa de cada fila de elementos do lance."""
     f = _faixas(m, m.faixas[m.nomes.index(trecho)], el_elu, 1, 2 * e.espessura)
     d = e.espessura - par.cobrimento - (transversal + bitola / 2) / 1000
-    return [_as(_da_fila(f, i), e.espessura, d, e.fck, par.fyk) for i in range(f.n.shape[1])]
+    return [_as(_da_fila(f, i, face), e.espessura, d, e.fck, par.fyk) for i in range(f.n.shape[1])]
 
 
 def _nas_ligacoes(sup: Malha, passa: list[bool]) -> list[bool]:
@@ -593,6 +638,8 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
             fi2 = novo[1] if volta <= 4 else max(fi2, novo[1])                             # sem alternar entre duas bitolas
         r.malhas += longs + trans
         if lance:
+            for x in longs:
+                r.necessarias[trecho, x.face] = necessarias_por_fila(e, par, m, trecho, x.bitola, fi2, el_elu, x.face)
             r.aproveitamento[trecho] = aproveitamento_da_secao(secao_do_lance(e, par, *longs, fi2), pontos)
             if longs[1].corte:
                 n, (a, b) = len(secoes) - 1, longs[1].corte
@@ -619,6 +666,8 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
     """[inferior, superior] de menor área que atende as faixas do miolo e das bordas, as fissuras e, com `pontos`, a seção
     inteira. As barras transversais dos lances são estribos fechados: as duas faces iguais. None: recusa registrada."""
     h, fck, fyk = e.espessura, e.fck, par.fyk
+    maxima, s_min = par.bitola_max or math.inf, S_MIN_FINAS if par.bitola_max else S_MIN
+    bitolas = [fi for fi in bitolas if fi <= maxima] or list(bitolas[:1])
     f_elu, f_freq = faixas
     nf = f_elu.n.shape[-1]
     lance = trecho in an.SECIONAVEIS
@@ -638,13 +687,13 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
             nec = [max(_as(grupos[x][0][k], h, d, fck, fyk) for x in faces) for k in range(3)]
             if d <= h / 2 or not all(map(math.isfinite, nec)):
                 continue
-            for _fi, s in _uniformes(max(nec[0], minima), h, (fi,), s_max):
+            for _fi, s in _uniformes(max(nec[0], minima), h, (fi,), s_max, s_min):
                 area = area_barra(fi) / s
-                ex = [_extras(nec[k] - area, r.faixa, fi, h) for k in (1, 2)]
+                ex = [_extras(nec[k] - area, r.faixa, fi, h, maxima) for k in (1, 2)]
                 if None in ex:
                     continue
                 fe = max(x[1] for x in ex)
-                ex = [_extras(nec[k] - area, r.faixa, fe, h) for k in (1, 2)]
+                ex = [_extras(nec[k] - area, r.faixa, fe, h, maxima) for k in (1, 2)]
                 x = Malha(trecho, direcao, faces[0], fi, s, nec[0], (nec[1], nec[2]), minima, (ex[0][0], ex[1][0]), fe)
                 if not cabem(comprimento, x, r.faixa) or estribo and any(x.extras):      # estribos com um espaçamento só
                     continue
@@ -669,19 +718,19 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
             if pontos is None:
                 return [inf[0], sup[0]]
             fila = [tuple(p) for p in pontos]
-            for a, b in _pares(e, inf, sup, _custo):
+            for a, b in _pares(e, inf, sup, _custo, maxima):
                 if _resiste(secao_do_lance(e, par, a, b, fi_fora), fila):
                     return [a, cortar(a, b, sup, fi_fora, fila) if cortar else b]
-    r.recusas.append(f"{trecho}: nenhuma armadura até ø{bitolas[-1]:g} c/10 na direção {direcao} atende; aumente a espessura")
+    r.recusas.append(f"{trecho}: nenhuma armadura até ø{bitolas[-1]:g} c/{100 * s_min:g} na direção {direcao} atende; aumente a espessura")
     return None
 
 
-def _pares(e, inf, sup, custo):
+def _pares(e, inf, sup, custo, maxima=math.inf):
     """Pares (inferior, superior) por área crescente; além do pedido pelas faixas, com barras a mais nas quatro quinas."""
     def com_mais(op):
         return [Malha(**{**x.__dict__, "extras": (n, n), "bitola_extra": fe}) for x in op[:12] for n in range(max(x.extras), BORDA_MAX + 1)
                 for fe in ({x.bitola_extra} if n == max(x.extras) else
-                           {f for f in BITOLAS_LONG if x.bitola_extra <= f <= 1000 * e.espessura / 8})]
+                           {f for f in BITOLAS_LONG if x.bitola_extra <= f <= min(1000 * e.espessura / 8, maxima)})]
     pares = [(a, b) for a in com_mais(inf) for b in com_mais(sup) if a.extras == b.extras or min(a.extras + b.extras) == 0]
     return sorted((p for p in pares if all(cabem(e.largura, x, 2 * e.espessura) for x in p)), key=lambda p: (round(custo(p[0]) + custo(p[1]), 6), p[0].bitola, p[1].bitola))[:400]
 

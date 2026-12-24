@@ -32,6 +32,7 @@ from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
+from estructo.fundacoes import kv_nspt
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
@@ -753,7 +754,7 @@ class _Gerador:
             return None
         return r[:3]
 
-    def rigidez_da_laje(self, pilar, no, ocorrencia, origem) -> bool:
+    def rigidez_da_laje(self, pilar, no, ocorrencia, origem, plano: bool = False) -> bool:
         """IP.2i (D-1377): base do pilar que nasce em laje na rigidez 3 × 3 (UZ, RX, RY) que a laje dá ao ponto, com os
         termos acoplados (`mola_laje.rigidez_no_ponto`), como a laje do Modelo VI do TQS, que está no pórtico inteira e
         não só pela diagonal. A rigidez vai como mola de coeficientes (k = E × coef, D-183) com o material do pilar no
@@ -780,8 +781,8 @@ class _Gerador:
         gls = ("UZ", "RX", "RY")
         coef = tuple((gls[i], gls[j], k[i][j] / e) for i in range(3) for j in range(i, 3))
         regra = ct.MolaLigacao("laje_IP2i", 0.0, 1.0, False, coeficientes=coef, material_id=mat)
-        self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (False,) * 6, (), "kN/m e kN·m/rad", False, origem,
-                                        mola_regra=regra))
+        self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (plano, plano, False, False, False, plano), (), "kN/m e kN·m/rad", False,
+                                        origem, mola_regra=regra))
         self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base na rigidez acoplada da laje (Z {k[0][0]:.0f} kN/m, "
                    f"giros {k[1][1]:.0f} e {k[2][2]:.0f} kN·m/rad e os termos cruzados, da grelha da planta) e presa no "
                    "plano por faixas da laje (hipóteses D-1371, D-1372 e D-1377)", pilar.id)
@@ -875,6 +876,12 @@ class _Gerador:
             self.erro("U11D-LAMINAS", f"{pilar.nome}: {exc}", pilar.id)
             return []
 
+    def nasce_em_laje_no_solo(self, pilar, ponto) -> bool:
+        """SE.4: a laje em que o pilar nasce está sobre base elástica (radier)?"""
+        pav = next((pv for pv in self.ed.pavimentos if pv.id == pilar.nasce_pavimento_id), None)
+        return any(kv_nspt.no_solo(laje) and pg.ponto_no_poligono(ponto, [tuple(q[:2]) for q in laje.contorno]) != pg.FORA
+                   for laje in (pav.lajes if pav is not None else ()))
+
     def vinculo_da_base(self, pilar, no, ocorrencia) -> None:
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, ocorrencia, 1, "base_pilar"),)
         if pilar.nasce_em == "Viga":
@@ -888,21 +895,23 @@ class _Gerador:
             # se apoia nesses pilares fica solto (OBRA-10: ático com 82 m no PP e γz 4,3).
             # IP.2c (D-1372): com o critério `portico_mola_da_laje`, a base fica nas molas que a laje dá ao ponto (UZ, RX
             # e RY tirados da grelha da planta, `mola_laje`), como a laje do Modelo VI do TQS; sem elas, o apoio vertical
-            acoplada = self.rigidez_da_laje(pilar, no, ocorrencia, origem)
+            # SE.4 (D-2812): na laje sobre base elástica o solo prende a base no plano (com o giro vertical), como a fundação dos outros pilares
+            plano = self.nasce_em_laje_no_solo(pilar, self.xyz(no)[:2])
+            acoplada = self.rigidez_da_laje(pilar, no, ocorrencia, origem, plano)
             if acoplada:
                 return
             molas = self.molas_da_laje(pilar.nasce_pavimento_id, ocorrencia, self.xyz(no)[:2],
                                        raio=ml_raio(pilar))       # IP.2h (D-1376): mesa rígida na seção
             if molas is not None:
                 kz, krx, kry = molas
-                self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (False,) * 6,
+                self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (plano, plano, False, False, False, plano),
                                                 (("RX", krx), ("RY", kry), ("UZ", kz)), "kN/m e kN·m/rad", False,
                                                 origem))
                 self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base nas molas da laje (Z {kz:.0f} kN/m, giros "
                            f"{krx:.0f} e {kry:.0f} kN·m/rad, da grelha da planta) e presa no plano por faixas da laje "
                            "(hipóteses D-1371 e D-1372)", pilar.id)
                 return
-            restricoes = (False, False, True, False, False, False)
+            restricoes = (plano, plano, True, False, False, plano)
             self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, restricoes, (), "kN/m", False, origem))
             self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base apoiada na vertical (a laje recebe a normal "
                        "na grelha), presa no plano por faixas da laje e com os giros livres (hipótese D-1371)", pilar.id)

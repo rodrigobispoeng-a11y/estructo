@@ -193,31 +193,37 @@ def _linha_dos_estribos(por_id: dict, ex: dict, id_: str, e: dict) -> LinhaConfe
     varios = sum(o["rotulo"] == e["rotulo"] and o["papel"] == e["papel"] for o in ex["estribos"].values()) > 1
     trecho = f" de {e['s0']:.2f} a {e['s1']:.2f} m".replace(".", ",") if varios else ""
     nome = f"{e['rotulo']}, {NOME_PAPEL.get(e['papel'], e['papel'])}{trecho} (cm²/m por ramo)"
+    vazio = 100 * max(e["por_ramo"], area_barra_cm2(e.get("bitola", 0.0)) / e["s_max"])        # sem estribo nenhum
     por_marca = {por_id[i].marca: o for i, o in ex["estribos"].items() if i in por_id}
-    faixas = []
+    faixas, eixo = [], ex.get("eixo", 0)          # no pilar (`conferencia_pilar`) a faixa corre em y
     for i, f in por_id.items():
         o = ex["estribos"].get(i) or (por_marca.get(f.marca) if i not in ex["outros"] else None)
         if f.faixa is None or o is None or o["papel"] != e["papel"] or o["ramos"] < e["ramos"]:
             continue
         s, area = float(f.faixa[2]), area_barra_cm2(f.bitola)
-        x0, x1 = sorted((f.faixa[0][0], f.faixa[1][0]))
+        x0, x1 = sorted((f.faixa[0][eixo], f.faixa[1][eixo]))
         n = fdz.quantidade_total(f) / o["por_posicao"]
         taxa = area / (100 * s)
         if x1 - x0 > s:                           # menos estribos que o espaçamento diz
-            taxa = min(taxa, area * n / (100 * (x1 - x0)))
-        faixas.append((x0 - s / 2 - 1e-6, x1 + s / 2 + 1e-6, taxa, max(e["por_ramo"], area / e["s_max"]), f))
+            # a faixa do pilar fecha com um espaço a mais que os estribos (o das pontas)
+            taxa = min(taxa, area * (n + e.get("espaco_da_ponta", 0)) / (100 * (x1 - x0)))
+        req = area / e["s_max"]
+        if f.bitola < e.get("phi_min", 0.0):          # bitola que o cálculo recusou: não serve em espaçamento nenhum
+            req = area_barra_cm2(e["phi_min"]) / min(e["s_max"], 100 * s)
+        req = max(e["por_ramo"], req)
+        faixas.append((x0 - s / 2 - 1e-6, x1 + s / 2 + 1e-6, taxa, req, f, i == id_))
     cortes = sorted({e["s0"], e["s1"]} | {x for fx in faixas for x in fx[:2] if e["s0"] < x < e["s1"]})
     pior = None
     for a, b in zip(cortes, cortes[1:]):
         meio = (a + b) / 2
-        melhor = max((fx for fx in faixas if fx[0] <= meio <= fx[1]), key=lambda fx: fx[2] / fx[3], default=None)
+        melhor = max((fx for fx in faixas if fx[0] <= meio <= fx[1]), key=lambda fx: (fx[2] / fx[3], fx[5]), default=None)
         if melhor is None:
-            return LinhaConferencia(id_, nome, "— trecho sem estribos", 0.0, 100 * e["por_ramo"])
+            return LinhaConferencia(id_, nome, "— trecho sem estribos", 0.0, vazio)
         if pior is None or melhor[2] / melhor[3] < pior[2] / pior[3]:
             pior = melhor
     if pior is None:
-        return LinhaConferencia(id_, nome, "— sem barras", 0.0, 100 * e["por_ramo"])
-    _a, _b, taxa, req, f = pior
+        return LinhaConferencia(id_, nome, "— sem barras", 0.0, vazio)
+    _a, _b, taxa, req, f, _dele = pior
     return LinhaConferencia(id_, nome, arranjo_texto(fdz.quantidade_total(f), f.bitola, float(f.faixa[2])), 100 * taxa,
                             100 * req)
 

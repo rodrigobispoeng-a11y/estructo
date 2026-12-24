@@ -273,7 +273,8 @@ def explicar(c: CombinacaoAnalise) -> str:
 def resolver_casos(snap: ct.AnalysisSnapshot, **kw) -> dict[str, ss.ResultadoSnapshot]:
     """Todos os casos do snapshot; o hiperestático de protensão sem o MULAXI (D-2023, `vtn.resolver_casos`)."""
     from estructo.analitico import vtn as vt
-    return vt.resolver_casos(snap, lambda s, caso: ss.resolver_snapshot(s, caso, **kw))
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    return vt.resolver_casos(snap, ResolvedorDeCasos(**kw))        # PG.60: a estrutura montada uma vez por conjunto
 
 
 def _soma(dicts, fatores) -> dict:
@@ -990,20 +991,28 @@ def deslocamentos_em_vetores(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoS
                 continue
     if not aceitos:
         return [], [], np.zeros((0, 3), dtype=np.float64)
-    xs_, xi_, p2_, p3_, Ls, dens, ds, eiz, eiy = [], [], [], [], [], [], [], [], []
-    for _bid, ests, (L, den, d, ez, ey, _u, _p) in aceitos:
-        a, b_, c_, d_ = _estacoes_da_barra(snap, ests, L)
+    xs_, xi_, p2_, p3_ = [], [], [], []
+    for _bid, ests, preparo in aceitos:
+        a, b_, c_, d_ = _estacoes_da_barra(snap, ests, preparo[0])
         xs_ += a
         xi_ += b_
         p2_ += c_
         p3_ += d_
-        Ls.append(L)
-        dens.append(den)
-        ds.append(d[:12])
-        eiz.append(ez)
-        eiy.append(ey)
+    uvw = _deslocamentos_dos_preparos(aceitos, *(np.array(v, dtype=np.float64) for v in (xs_, xi_, p2_, p3_)))
+    return [a[0] for a in aceitos], [len(a[1]) for a in aceitos], uvw
+
+
+def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
+    """A conta de `deslocamentos_em_vetores` com os preparos das barras feitos: `aceitos` = [(barra_id, estações (só o
+    número delas conta), `_preparo_deslocamento`)] e x, x/L, (x/L)², (x/L)³ de todas as estações delas, em fila (as
+    potências pelo `**` do Python). PG.60: o γz em vetores guarda as estações em matriz."""
+    import numpy as np
+    Ls = [a[2][0] for a in aceitos]
+    dens = [a[2][1] for a in aceitos]
+    ds = [a[2][2][:12] for a in aceitos]
+    eiz = [a[2][3] for a in aceitos]
+    eiy = [a[2][4] for a in aceitos]
     quem = np.repeat(np.arange(len(aceitos), dtype=np.intp), [len(a[1]) for a in aceitos])
-    x, xi, p2, p3 = (np.array(v, dtype=np.float64) for v in (xs_, xi_, p2_, p3_))
     L = np.array(Ls, dtype=np.float64)[quem]
     den = np.array(dens, dtype=np.float64)[quem]
     D = np.array(ds, dtype=np.float64).reshape(-1, 12)[quem]
@@ -1072,7 +1081,7 @@ def deslocamentos_em_vetores(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoS
     u = ti[:, 0] + (tj[:, 0] - ti[:, 0]) * xi
     v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + particular(1) / EIz
     w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + particular(2) / EIy
-    return [a[0] for a in aceitos], [len(a[1]) for a in aceitos], np.stack([u, v, w], axis=1)
+    return np.stack([u, v, w], axis=1)
 
 
 def deslocamentos_nas_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, barra_id: str,
@@ -1115,6 +1124,19 @@ def _memo_do_caso(snap, r) -> dict | None:
     if g is None or g[0] is not snap or g[1] is not r:
         g = memo[chave] = (snap, r, {})
     return g[2]
+
+
+def guardado_no_bloco(snap, fazer):
+    """PG.60: o que `fazer(snap)` devolve, guardado enquanto o `deslocamentos_guardados()` de fora durar (um por
+    snapshot); fora dele, feito a cada chamada."""
+    memo = _DESLOCAMENTOS
+    if memo is None:
+        return fazer(snap)
+    chave = (id(snap), "γz")
+    g = memo.get(chave)
+    if g is None or g[0] is not snap:
+        g = memo[chave] = (snap, fazer(snap))
+    return g[1]
 
 
 def _deslocamento_do_caso(snap, r, est: Estacao):

@@ -88,7 +88,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
         sobre = f" sobre {n} estaca{'s' if n != 1 else ''}" if n else ""
         return f"Bloco{sobre}, {_n(a)} × {_n(b)} m, altura {_cm(obj.altura)} cm"
     if tipo == "Escada":
-        return (f"Escada {str(getattr(obj, 'tipo', '')).lower()}, largura {_n(obj.largura)} m, "
+        from estructo.modelo.escadas_giro import rotulo
+        return (f"Escada {rotulo(str(getattr(obj, 'tipo', '')))}, largura {_n(obj.largura)} m, "
                 f"espelho {_cm(obj.espelho)} cm, piso {_cm(obj.piso)} cm").replace("  ", " ")
     if tipo == "Muro":
         return f"Muro de arrimo, altura {_n(obj.altura)} m, base {_n(obj.largura_base)} m"

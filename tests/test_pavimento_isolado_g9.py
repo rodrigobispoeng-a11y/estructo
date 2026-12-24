@@ -168,6 +168,7 @@ def test_completar_mantem_o_resto_do_edificio(rodadas):
     _fund, ter, cob = ed.pavimentos
     antes, r = copy.copy(inteiro), copy.copy(isolado)
     antes.sapatas = "sapatas do global"
+    antes.piscinas, antes.escadas = {"p": "piscina do global"}, {"e": "escada do global"}
     lj, pl = dt.ROTULOS["lajes"], dt.ROTULOS["pilares"]
     antes.avisos_detalhes = [f"{lj}: Cobertura L1: velho", f"{lj}: Térreo L1: fica", f"{pl}: P1: velho", f"{pl}: P6: fica",
                              f"{dt.ROTULOS['sapatas']}: S1: fica"]
@@ -175,6 +176,7 @@ def test_completar_mantem_o_resto_do_edificio(rodadas):
     eg.completar(ed, r, antes)
     assert r.sapatas == "sapatas do global" and set(r.lajes) == {ter.id, cob.id}
     assert r.lajes[cob.id] is isolado.lajes[cob.id] and r.pilares is isolado.pilares
+    assert r.piscinas == antes.piscinas and r.escadas == antes.escadas      # R.9: ficam nos Relatórios
     assert [a.split(": ", 1)[1] for a in r.avisos_detalhes] == ["Térreo L1: fica", "P6: fica", "S1: fica",
                                                                  "Cobertura L1: novo"]
     assert set(r.tipos_detalhados) == set(inteiro.tipos_detalhados)

@@ -97,6 +97,8 @@ class ResultadoGlobal:
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
+    piscinas: dict = field(default_factory=dict)         # id da piscina → ResumoPiscina (R.9, idem)
+    escadas: dict = field(default_factory=dict)          # id da escada → ResumoEscada (R.9, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
     duracao: dict = field(default_factory=dict)          # passo → segundos
     cancelado: bool = False
@@ -162,15 +164,15 @@ def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | 
 
 def completar(edificio, r: ResultadoGlobal, anterior: ResultadoGlobal) -> None:
     """G.9: o resultado do pavimento isolado recebe do último global do mesmo modelo (`anterior`) o que ele não refez: as
-    fundações, os pilares não pedidos, as lajes das outras plantas e os avisos dos detalhes que ficaram como estavam.
-    Assim os Relatórios continuam os do edifício inteiro. Quem chama garante que o modelo é o mesmo."""
+    fundações, os pilares não pedidos, as lajes das outras plantas, as piscinas, as escadas e os avisos dos detalhes que
+    ficaram como estavam. Assim os Relatórios continuam os do edifício inteiro. Quem chama garante que o modelo é o mesmo."""
     import re
 
     from estructo.aplicacoes import detalhar as dt
     for c in ("pilares", "sapatas", "blocos", "brocas"):
         if getattr(r, c) is None:
             setattr(r, c, getattr(anterior, c))
-    for c in ("lispil", "muros", "cortinas", "lajes"):
+    for c in ("lispil", "muros", "cortinas", "lajes", "piscinas", "escadas"):
         setattr(r, c, {**getattr(anterior, c), **getattr(r, c)})
     r.erros = {**{p: e for p, e in anterior.erros.items() if p not in r.passos}, **r.erros}
     nomes = {p.id: p.nome for p in edificio.pavimentos}
@@ -1537,7 +1539,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                     am.guardar_tracionadas(list(lances.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
                                 grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes,
-                                pavimentos=pavimentos)
+                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
                 falhas.append(tipo)

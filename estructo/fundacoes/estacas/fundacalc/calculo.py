@@ -280,10 +280,6 @@ class ResultadoGrupo:
     def padm_por_estaca(self) -> float:
         return self.padm_grupo / self.n
 
-    @property
-    def tracao_por_estaca(self) -> float:
-        return self.tracao_grupo / self.n
-
 
 @dataclass
 class Resultado:

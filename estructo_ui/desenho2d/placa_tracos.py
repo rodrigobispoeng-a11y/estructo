@@ -182,10 +182,6 @@ class _Lote:
     def fins(self) -> list:
         return self.pedacos
 
-    def desfazer_ultimo(self) -> None:
-        for lista in (self.pedacos, self.matrizes, self.tracos, self.preenchimentos, self.donos):
-            lista.pop()
-
     def juntar(self, dono, caminho: QPainterPath, matriz, traco, preenchimento) -> None:
         dados = QByteArray()
         fluxo = QDataStream(dados, self._ESCRITA)

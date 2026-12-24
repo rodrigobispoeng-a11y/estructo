@@ -163,14 +163,6 @@ def sobrecarga_equivalente(q, beta=0., theta=0.):
     return q * math.cos(b) * math.cos(t) / math.cos(t - b)
 
 
-def profundidade_fenda(gamma, ka, c, q=0.):
-    """Profundidade da fenda de tração z_c (m) do Rankine em solo c'–φ' (Das, cap. 7):
-    σ(z) = Ka·(γz + q) − 2c'·√Ka = 0  →  z_c = (2c'/√Ka − q)/γ, nunca negativa."""
-    if c <= 0:
-        return 0.
-    return max((2. * c / math.sqrt(ka) - q) / gamma, 0.)
-
-
 
 # ----------------------------------------------------------------------------- diagrama
 def _integrar(pontos):

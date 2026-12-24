@@ -72,10 +72,6 @@ class ProtensaoNoPilar:
     faces: dict[str, int] = field(default_factory=dict)              # faces com laje cruzadas por direção
     avisos: list[str] = field(default_factory=list)
 
-    @property
-    def tem_cabos(self) -> bool:
-        return bool(self.cabos)
-
     def dentro(self, direcao: str) -> list[CaboNoPilar]:
         """Os cabos da direção que passam por dentro do pilar."""
         return [c for c in self.cabos if c.direcao == direcao and c.distancia <= 1e-9]

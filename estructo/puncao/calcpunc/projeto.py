@@ -39,8 +39,6 @@ DIRECAO_DO_TRATAMENTO = {SO_X: "x", SO_Y: "y"}
 P_CABO = 12.0                           # tf
 SIGMA_CP_MIN_ATIVA = 1.0                # MPa
 
-COLS_CARGAS = ["Nome", "Fk (tf)", "Mxk (tf·m)", "Myk (tf·m)"]
-COLS_FUROS = ["Largura (cm)", "Altura (cm)", "x do centro (cm)", "y do centro (cm)"]
 
 OBRA_EXEMPLO = {"obra": "", "cliente": "", "local": "", "empresa": "", "responsavel": "",
                 "registro": ""}
@@ -487,19 +485,6 @@ def projeto_para_dict(obra: dict, crit: pm.Criterios, pilares: list[dict],
     if importacao:
         d["importacao_tqs"] = copy.deepcopy(importacao)
     return d
-
-
-def importacao_de_dict(d) -> dict | None:
-    """O bloco `importacao_tqs` do arquivo (D51), ou None: ausente (arquivos antigos) ou fora
-    do formato, que é ignorado sem impedir a abertura do projeto."""
-    bloco = d.get("importacao_tqs") if isinstance(d, dict) else None
-    if not isinstance(bloco, dict) or not isinstance(bloco.get("pilares"), list):
-        return None
-    try:
-        json.dumps(bloco)
-    except (TypeError, ValueError, RecursionError):
-        return None
-    return copy.deepcopy(bloco)
 
 
 def _versao(texto) -> tuple[int, ...] | None:

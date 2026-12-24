@@ -54,7 +54,6 @@ class Material:
 
 CONCRETO = Material()
 ACO = Material(cor=(0.56, 0.57, 0.58), rugosidade=0.35, metalico=1.0, especular=0.5)
-CHAO = Material(cor=(0.30, 0.30, 0.29), rugosidade=0.95, especular=0.2)
 PAPEIS = ("concreto", "piso", "aco")       # papel de cada malha: o preset escolhe o material
 
 
@@ -87,7 +86,6 @@ class Preset:
 
 
 LUZ_ENCOBERTO = (1.0, 1.0, 1.0)             # radiância do céu encoberto (o fundo estoura em branco na exposição fixa)
-LUZ_PREENCHIMENTO = (0.22, 0.30, 0.42)      # estúdio: céu frio de todas as direções (painel macio)
 FUNDO_ESCURO = (0.06, 0.46)                 # degradê do canto de cima à esquerda ao de baixo à direita (cinza 0 a 1)
 
 

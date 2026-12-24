@@ -83,58 +83,6 @@ def triangular(faces):
     return out
 
 
-def triangular_faces(vertices, faces):
-    """Como `triangular`, mas faces planas NÃO convexas (as tampas do solo da vista 3D, item 8.61) por orelhas (ear
-    clipping — O'Rourke, Computational Geometry in C, §1.6), projetadas no plano coordenado de maior componente da normal
-    (Newell). Face convexa: o leque de sempre (mesmos triângulos)."""
-    v = np.asarray(vertices, dtype=float)
-    out = []
-    for f in faces:
-        if len(f) <= 3:
-            out.append(list(f))
-            continue
-        p = v[f]
-        nrm = np.zeros(3)
-        for k in range(len(f)):
-            a, b = p[k], p[(k + 1) % len(f)]
-            nrm += [(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])]
-        eixo = int(np.argmax(np.abs(nrm)))
-        i_, j_ = (eixo + 1) % 3, (eixo + 2) % 3                    # ordem cíclica: a área projetada tem o sinal de nrm[eixo]
-        q = p[:, [i_, j_]] * np.array([1., 1. if nrm[eixo] > 0 else -1.])   # anti-horário no plano projetado
-
-        def cruz(o, a, b):
-            return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-        n = len(f)
-        if all(cruz(q[k], q[(k + 1) % n], q[(k + 2) % n]) >= -1e-12 for k in range(n)):
-            out += [[f[0], f[k], f[k + 1]] for k in range(1, n - 1)]
-            continue
-        idx = list(range(n))
-        guarda = 0
-        while len(idx) > 3 and guarda < 10 * n * n:
-            guarda += 1
-            m = len(idx)
-            for k in range(m):
-                a, b, c = idx[k - 1], idx[k], idx[(k + 1) % m]
-                area = cruz(q[a], q[b], q[c])
-                if area < -1e-12:
-                    continue
-                if area <= 1e-12:                # vértice colinear: sai sem triângulo
-                    idx.pop(k)
-                    break
-                if any(cruz(q[a], q[b], q[r]) >= -1e-12 and cruz(q[b], q[c], q[r]) >= -1e-12 and cruz(q[c], q[a], q[r]) >= -1e-12
-                       for r in idx if r not in (a, b, c) and not np.allclose(q[r], q[a]) and not np.allclose(q[r], q[b])
-                       and not np.allclose(q[r], q[c])):
-                    continue
-                out.append([f[a], f[b], f[c]])
-                idx.pop(k)
-                break
-            else:
-                break
-        if len(idx) == 3 and abs(cruz(q[idx[0]], q[idx[1]], q[idx[2]])) > 1e-12:
-            out.append([f[idx[0]], f[idx[1]], f[idx[2]]])
-    return out
-
-
 def volume_poliedro(vertices, faces):
     """Volume com sinal de um poliedro fechado de faces orientadas (> 0 se as normais apontam para
     fora). Teorema da divergência (Gauss) com F = r/3: V = 1/3 ∮ r·n dA, que, somado sobre os
@@ -152,27 +100,6 @@ def volume_poliedro(vertices, faces):
         return 0.0
     a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
     return float(np.einsum('ij,ij->i', a, np.cross(b, c)).sum() / 6.0)
-
-
-def verificar_malha(faces):
-    """{'fechada', 'orientada', 'arestas_ruins'}. Fechada (2-variedade sem borda): toda aresta
-    não orientada pertence a exatamente duas faces. Orientada de forma consistente: cada aresta
-    dirigida (a, b) aparece uma única vez e a oposta (b, a) também (faces vizinhas percorrem a
-    aresta comum em sentidos contrários)."""
-    dirigidas = {}
-    for f in faces:
-        for k in range(len(f)):
-            e = (f[k], f[(k + 1) % len(f)])
-            dirigidas[e] = dirigidas.get(e, 0) + 1
-    nao_orient = {}
-    for (a, b), c in dirigidas.items():
-        chave = (min(a, b), max(a, b))
-        nao_orient[chave] = nao_orient.get(chave, 0) + c
-    ruins = sorted(e for e, c in nao_orient.items() if c != 2)
-    fechada = not ruins
-    orientada = fechada and all(c == 1 and dirigidas.get((b, a)) == 1
-                                for (a, b), c in dirigidas.items())
-    return dict(fechada=fechada, orientada=orientada, arestas_ruins=ruins)
 
 
 # ----------------------------------------------------------------------------- planta
@@ -809,6 +736,4 @@ def para_json(geo):
 
 # nomes antigos (privados) mantidos por compatibilidade — itens 3.2/3.3 usavam estes
 _direcao = direcao
-_normal_aterro = normal_aterro
-_plano_canto = plano_canto
 _extrudar = extrudar

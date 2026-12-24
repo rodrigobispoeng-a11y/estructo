@@ -90,13 +90,6 @@ def _nome_base(nome: str) -> str:
     return (nome or "").split(" ")[0].strip().upper()
 
 
-def erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, str]:
-    """Pedido de 25/11/2026: os elementos detalhados da folha que têm erro, {nome do detalhe: motivo}. Erro é (1) o
-    desenho em conflito na folha (fora da prancha, sobreposto ou no carimbo, que trava a emissão) e (2) erro ou erro
-    grave da Central de avisos no elemento do detalhe (pelo id ligado ao detalhe ou, sem ele, pelo nome do elemento)."""
-    return {n: m for n, (m, _i) in _erros_dos_elementos(edificio, folha, criterios).items()}
-
-
 def _erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, tuple[str, str | None]]:
     """{nome do detalhe: (motivo, id do elemento com o erro de verificação ou None no conflito na folha)}."""
     from estructo import avisos as av

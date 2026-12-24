@@ -552,6 +552,8 @@ def verificar_edificio(projeto, edificio, resultado, *, checar: Callable[[], Non
         proc = resultado.lajes.get(pid)
         ativas = _protendidas(plantas[pid]) if proc is not None and pid in plantas else set()
         for lp in sorted(proc.lajes.values(), key=lambda x: chave_natural(x.nome)) if proc is not None else ():
+            if getattr(lp, "radier", False):              # fundação: fora da verificação, como sapatas e blocos
+                continue
             e = _laje(lp, lajes.get((pid, lp.laje_id)), pid, trrf, cr)
             if lp.laje_id in ativas and not e.pendencia:
                 e = replace(e, pendencia="laje protendida: o c1 das armaduras ativas não é verificado")

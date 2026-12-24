@@ -384,6 +384,11 @@ def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nome
         ms += mbl.memorias_do_processamento(edificio, procs["blocos"], pavimento_id)
     elif procs.get("salvos"):
         ms += _salvas(procs, ("blocos",), pavimento_id)
+    if procs.get("radier") is not None:                # SE.4b
+        from estructo.fundacoes import radier_resultados as rr
+        ms += rr.memorias_do_processamento(procs["radier"], pavimento_id)
+    elif procs.get("salvos"):
+        ms += _salvas(procs, ("radier",), pavimento_id)
     if nomes is not None:
         nomes = set(nomes)
         ms = [m for m in ms if nome_curto(m) in nomes or m.elemento_id in nomes]
@@ -404,7 +409,7 @@ def memorias_de_contencoes(edificio, processamentos, pavimento_id: str = "", ids
 
 # --- M.7 (28/11/2026): o memorial pela janela de Relatórios, por grupo e por elemento ----------------------------------
 _PREFIXOS_GRUPO = (("Pilar ", "pilares"), ("Viga alavanca ", "sapatas"), ("Viga ", "vigas"), ("Laje ", "lajes"),
-                   ("Sapata ", "sapatas"), ("Bloco ", "blocos"), ("Muro ", "muros"), ("Cortina ", "cortinas"),
+                   ("Sapata ", "sapatas"), ("Bloco ", "blocos"), ("Radier ", "radier"), ("Muro ", "muros"), ("Cortina ", "cortinas"),
                    ("Piscina ", "piscinas"), ("Escada ", "escadas"))
 
 
@@ -461,7 +466,7 @@ def memorias_do_grupo(edificio, processamentos, chave: str, projeto=None, elemen
         ms = memorias_de_vigas(edificio, processamentos)
     elif chave == "lajes":
         ms = memorias_de_lajes(edificio, processamentos, projeto=projeto)
-    elif chave in ("sapatas", "blocos"):
+    elif chave in ("sapatas", "blocos", "radier"):
         ms = memorias_de_fundacoes(edificio, processamentos)
     elif chave in ("muros", "cortinas"):
         ms = memorias_de_contencoes(edificio, processamentos)

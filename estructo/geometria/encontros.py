@@ -491,6 +491,88 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
     return saida
 
 
+class CantosGuardados:
+    """IU.F164 (24/12/2026, defeito achado na PRE.4c): as vigas esticadas por `fechar_cantos` de todas as da cena,
+    postas em dia a cada comando. A viga desenhada vai até a face de fora do canto, além do sólido dela: os vizinhos do
+    recorte procurados pelo sólido deixavam no 3D o recorte de um pilar apagado que só tocava o canto, e a viga ou a
+    laje que só tocava o canto de uma viga desfeito por outra. `trocar` refaz só as vigas que tocam as mudadas: o canto
+    de uma viga só depende das que tocam a caixa dela em planta e dos trechos do mesmo elemento (`_cantos_do_grupo`)."""
+
+    def __init__(self, por_elemento) -> None:
+        self._grupos: dict[tuple, dict[str, list[Prisma]]] = {}     # (pavimento, ocorrência) → elemento → trechos
+        self._esticadas: dict[str, Prisma] = {}                     # id do prisma → viga esticada
+        for ident, lista in por_elemento.items():
+            self._por(ident, lista)
+        for grupo in self._grupos.values():
+            self._esticadas.update(_cantos_do_grupo(tuple(p for ps in grupo.values() for p in ps))[0])
+
+    def _por(self, ident: str, lista) -> None:
+        from estructo.geometria.solidos_pecas import e_da_peca
+        for p in lista:
+            if p.tipo == "Viga" and _pontas(p) and not e_da_peca(p):      # a peça pré-moldada não fecha canto (PRE.4c)
+                self._grupos.setdefault((p.pavimento_id, p.ocorrencia), {}).setdefault(ident, []).append(p)
+
+    def esticar(self, prismas) -> list[Prisma]:
+        """Os prismas como o recorte os usa: as vigas com o canto fechado, os outros iguais."""
+        return [self._esticadas.get(p.id, p) for p in prismas]
+
+    def trocar(self, antes: dict[str, list[Prisma]], depois: dict[str, list[Prisma]]) -> list[Prisma]:
+        """Põe os elementos mudados (`antes` e `depois`, por elemento) e devolve as vigas dos OUTROS elementos cujo
+        canto mudou, esticadas como estavam e como ficaram."""
+        mexidas: dict[tuple, list[Prisma]] = {}
+        for lado in (antes, depois):
+            for lista in lado.values():
+                for p in lista:
+                    if p.tipo == "Viga":
+                        mexidas.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
+        if not mexidas:
+            return []
+        for ident, lista in antes.items():
+            for p in lista:
+                if p.tipo == "Viga":
+                    self._grupos.get((p.pavimento_id, p.ocorrencia), {}).pop(ident, None)
+                    self._esticadas.pop(p.id, None)
+        for ident, lista in depois.items():
+            self._por(ident, lista)
+        mudaram: list[Prisma] = []
+        contas: dict[str, tuple] = {}               # pavimento → (planta, resultado): a mesma nas repetições dele
+        for chave, vigas in mexidas.items():
+            grupo = [(ident, p) for ident, ps in self._grupos.get(chave, {}).items() for p in ps]
+            z = grupo[0][1].z0 if grupo else 0.0
+            planta = ([p.contorno for p in vigas],
+                      [(ident, p.contorno, round(p.z0 - z, 7), round(p.z1 - z, 7)) for ident, p in grupo])
+            conta = contas.get(chave[0])
+            if conta is None or conta[0] != planta:
+                conta = contas[chave[0]] = (planta, _cantos_perto(grupo, vigas))
+            for k, contorno in conta[1]:
+                ident, p = grupo[k]
+                velha = self._esticadas.get(p.id, p)
+                if ident not in depois and velha.contorno == (p.contorno if contorno is None else contorno):
+                    continue                        # a viga de outro elemento ficou com o mesmo canto
+                self._esticadas.pop(p.id, None)
+                nova = p if contorno is None else replace(p, contorno=contorno)
+                if nova is not p:
+                    self._esticadas[p.id] = nova
+                if ident not in depois:
+                    mudaram += [velha, nova]
+        return mudaram
+
+
+def _cantos_perto(grupo: list[tuple[str, Prisma]], vigas) -> list[tuple[int, tuple | None]]:
+    """(posição no grupo, contorno esticado ou None) dos trechos que tocam as `vigas`: a conta com os que tocam esses
+    trechos, e os irmãos deles, dá o mesmo canto que o grupo inteiro."""
+    refazer = _que_tocam(grupo, vigas)
+    perto = {grupo[k][0] for k in _que_tocam(grupo, [grupo[k][1] for k in refazer])}
+    novas = dict(_cantos_do_grupo.__wrapped__(tuple(p for ident, p in grupo if ident in perto))[0])
+    return [(k, novas[grupo[k][1].id].contorno if grupo[k][1].id in novas else None) for k in refazer]
+
+
+def _que_tocam(grupo: list[tuple[str, Prisma]], vigas) -> list[int]:
+    """Posições no grupo dos trechos cuja caixa em planta toca a de uma das `vigas` (elas mesmas inclusive)."""
+    caixas = [_caixa_guardada(q) for q in vigas]
+    return [k for k, (_ident, p) in enumerate(grupo) if any(_caixas_tocam(_caixa_guardada(p), c) for c in caixas)]
+
+
 # J.7: (chave, resultado) dos últimos recortes; as várias vistas 3D pedem o mesmo. EM.5 (11/12/2026): um guardado para o
 # edifício inteiro (`somente` None) e outro para a edição (`somente`): a edição da vista 3D (até uma troca só de
 # documento, `somente` vazio) apagava o do edifício, e a planta de fôrmas exportada para a folha (quantitativos da

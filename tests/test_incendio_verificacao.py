@@ -203,6 +203,10 @@ def test_laje_protendida_fica_sem_verificacao():
     r = N(vigas={}, lajes={pav.id: N(lajes={"L": _laje_macica()})}, pilares=None)
     e = vi.verificar_edificio(proj, ed, r).elementos[0]
     assert e.situacao == vi.NAO_VERIFICADO and "protendida" in e.motivo
+    radier = _laje_macica()
+    radier.radier = True
+    r.lajes[pav.id].lajes = {"L": radier}
+    assert not vi.verificar_edificio(proj, ed, r).elementos             # radier é fundação
     pav.rpus, pav.cabos_laje = [], [CaboLaje(pontos=[(0.0, 2.0), (4.0, 2.0)])]
     assert vi._protendidas(pav) == {"L", "M"}
 

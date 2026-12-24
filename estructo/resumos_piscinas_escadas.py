@@ -8,6 +8,7 @@ e `.escadas`): a malha de cascas da piscina não fica na memória. Nada é recal
   wk/wk,lim de cada face, VSd/VRd1 de cada superfície);
 - escada lisa: As,nec/As,ef com a barra do DETALHE (a da rotina de escadas do escritório, D-541), VSd/VRd1 e flecha;
 - espinha de peixe e balanço: a viga da escada (D-575): As, As ≤ As,máx, biela, cortante com torção e estribos;
+- em L, em U e helicoidal: a laje de cada trecho pelo cálculo em cascas do detalhe (K.9d5), com As, wk, cortante, seção e flecha;
 - os outros tipos saem armados por arranjo, sem esforços: o resumo diz «sem cálculo».
 
 Unidades internas (kN, m, kPa; cm²/m ou cm² nas armaduras; mm nas fissuras).
@@ -295,7 +296,47 @@ def _parametros_preservados(edificio, escada_id: str):
     return None
 
 
-def resumo_da_escada(edificio, pavimento, escada) -> ResumoEscada:
+def _da_que_gira(edificio, pavimento, escada, inclinada: bool, base: dict) -> ResumoEscada:
+    """A escada em L, em U ou helicoidal, com o cálculo em cascas que armou o detalhe (K.9d5, guardado por `dimensionar`)."""
+    from estructo.aplicacoes import escada_especial_modelo as em
+    from estructo.modelo import escadas_giro as eg
+    problemas = eg.problemas(escada)
+    if problemas:
+        raise ValueError(problemas[0][1])
+    esc, par, avisos = em.dados(edificio, pavimento, escada, inclinada)
+    base = {**base, "h": esc.espessura}
+    r = em.dimensionar(esc, par)
+    recusas, _flechas = em.recusas_e_flechas(r)
+    if recusas:
+        ver = tuple(VerificacaoRel("Escada", "Dimensionamento", NAO_ATENDE, None, x, "NBR 6118:2023, 17.2.2") for x in recusas)
+        return ResumoEscada(**base, verificacoes=ver, avisos=tuple(avisos))
+    pe, topo, dos_apoios = em.apoios(edificio, pavimento, escada)
+    r, arm, motivo = em.armar(r, pe, topo)
+    if arm is None:
+        return ResumoEscada(**base, avisos=(*avisos, *dos_apoios), erro=motivo)
+    nomes = {"As (cm²/m)": ("Flexão", "As,nec", "As,ef", "cm²/m", 2), "wk (mm)": ("Abertura de fissuras", "wk", "limite", "mm", 3),
+             "V (kN/m)": ("Cortante", "VSd", "VRd1", "kN/m", 1), "Md/MRd": ("Seção inteira", "Md/MRd", "limite", "", 3),
+             "flecha (cm)": ("Flecha", "a", "limite", "cm", 2)}
+    ver = []
+    for v in em.verificacoes(r):
+        nome, s_, r_, un, casas = nomes[v["grandeza"]]
+        s, lim = v["solicitante"], v["resistente"]
+        ver.append(VerificacaoRel(v["nome"], nome, _estado(s <= lim * (1 + 1e-3)), _razao(s, lim),
+                                  f"{s_} = {_br(s, casas)} ≤? {r_} = {_br(lim, casas)} {un}".rstrip(), f"NBR 6118:2023, {v['item']}"))
+    armaduras = []
+    for x in r.malhas:
+        posicao = "Transversal" if x.direcao == 2 else "Principal" if x.face == "inferior" else "Negativo"
+        onde = f"{posicao}, {x.trecho.lower()}" + (f", {x.face}" if x.direcao == 2 else "")
+        nec = max(x.as_miolo, x.as_minima)
+        armaduras.append(ArmaduraRel(onde, _barra(x.bitola, x.espacamento), nec, x.area, nec <= x.area * (1 + 1e-3), x.wk, par.wk_limite))
+    armaduras.sort(key=lambda a: (("Principal", "Negativo", "Transversal").index(a.posicao.partition(",")[0]), -(a.razao or 0.0)))
+    hip = ("Análise elástica linear em elementos finitos de casca, com os apoios indeslocáveis e a seção bruta.",
+           f"Revestimento {_br(esc.revestimento, 1)} kN/m² e acidental {_br(esc.acidental, 1)} kN/m², em planta.")
+    return ResumoEscada(**base, verificacoes=tuple(ver), armaduras=tuple(armaduras), hipoteses=hip,
+                        avisos=(*avisos, *dos_apoios, *r.avisos, *arm.avisos))
+
+
+def resumo_da_escada(edificio, pavimento, escada, inclinada: bool = False) -> ResumoEscada:
     """O resumo da escada do modelo, com os dados do detalhe (`escada_aplicacao.dados_da_escada`) e, no detalhe editado
     ou verificado, com as barras dele. `ForaDoArranjo` (ValueError) quando a escada não tem detalhe."""
     from estructo.aplicacoes import escada_apoios as eap
@@ -304,6 +345,8 @@ def resumo_da_escada(edificio, pavimento, escada) -> ResumoEscada:
     tipo = es.tipo(escada)
     base = {"escada_id": escada.id, "nome": escada.nome, "pavimento_id": pavimento.id, "tipo": tipo,
             "largura": float(escada.largura)}
+    if es.muda_de_direcao(escada):
+        return _da_que_gira(edificio, pavimento, escada, inclinada, base)
     apoios, _avisos = eap.apoios_no_corte(edificio, pavimento, escada)
     cob, fck = el.cobrimento_da_escada(edificio), float(edificio.fck_do_pavimento(pavimento))
     par = _parametros_preservados(edificio, escada.id)
@@ -313,7 +356,7 @@ def resumo_da_escada(edificio, pavimento, escada) -> ResumoEscada:
     return r
 
 
-def resumos_das_escadas(edificio, pavimento) -> dict[str, ResumoEscada]:
+def resumos_das_escadas(edificio, pavimento, inclinada: bool = False) -> dict[str, ResumoEscada]:
     """id → resumo das escadas do pavimento, menos as de piscina (degraus maciços no fundo, carga da piscina, D-819)."""
     from estructo.modelo import escadas as es
     da_piscina = {i for pis in getattr(pavimento, "piscinas", None) or [] for i in pis.escadas}
@@ -322,7 +365,7 @@ def resumos_das_escadas(edificio, pavimento) -> dict[str, ResumoEscada]:
         if e.id in da_piscina:
             continue
         try:
-            saida[e.id] = resumo_da_escada(edificio, pavimento, e)
+            saida[e.id] = resumo_da_escada(edificio, pavimento, e, inclinada)
         except (ValueError, KeyError, ZeroDivisionError) as erro:      # fora do arranjo ou dado inválido: só este elemento
             saida[e.id] = ResumoEscada(e.id, e.nome, pavimento.id, es.tipo(e), erro=str(erro))
     return saida

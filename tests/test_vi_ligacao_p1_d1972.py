@@ -51,7 +51,8 @@ def _caso(regra=1.0, ligacao=1.0):
         piso.vigas.append(el.Viga(nome, b=b, h=0.50, pontos=pts))
     piso.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)], espessura=0.12))
     proj = Projeto(edificios=[ed])
-    proj.criterios = [Criterio("portico_vi_laje_pilar_p1", ligacao, "edifício", ed.id)]
+    proj.criterios = [Criterio("portico_vi_laje_pilar_p1", ligacao, "edifício", ed.id),
+                      Criterio("portico_vi_p1_modulo_tangente", 0.0, "edifício", ed.id)]    # D-2628 tem o próprio teste
     if regra is not None:                                        # None: o padrão do catálogo (D-1937)
         proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", regra, "edifício", ed.id))
     return proj, ed, piso

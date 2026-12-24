@@ -128,13 +128,13 @@ TRELICADAS = {"L1": 0.0, "L2": 90.0}          # painel (x 0–5, y 0–5) com vi
 PAVPLUS = "L5"                                 # painel x 10–15, y 0–5
 
 
-def _blocos_como_ponte(contorno, forma, angulo, vigas, pilares) -> list:
+def _blocos_como_ponte(contorno, forma, angulo, vigas, pilares, vaos=None) -> list:
     """S.5d4: os blocos da treliçada na mesma arrumação do modelo do TQS da rodada S.5d (gerador puro da PONTE,
     `formas_trelicada.formas`): entre as faces das vigas, ⌊(largura − nervura) / (bloco + nervura)⌋ fileiras com a sobra
     dividida nas duas bordas (faixa maciça de borda igual dos dois lados); ao longo da vigota, peças do comprimento do
     bloco a partir da face, a última cortada e descartada se ficar com até 5 cm; a peça que invade pilar é recortada
     (ou sai). Assim a comparação com o TQS parte da mesma fôrma (o `distribuir` do Estructo encosta a primeira fileira
-    na viga)."""
+    na viga). `vaos` {fileira: m} (VI.11e5): o vão maciço das vigotas justapostas depois dela, no lugar da nervura."""
     from estructo.modelo.elementos import VazioLaje
     xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -152,12 +152,16 @@ def _blocos_como_ponte(contorno, forma, angulo, vigas, pilares) -> list:
     l0, l1, t0, t1 = (fx0, fx1, fy0, fy1) if ao_longo_x else (fy0, fy1, fx0, fx1)
     larg = max(forma.vazio_inferior_x, forma.vazio_superior_x)
     ln = forma.intereixo_x - larg
-    k = int((t1 - t0 - ln + 1e-9) // (larg + ln))
-    sobra = (t1 - t0) - k * larg - (k - 1) * ln
+    vaos = vaos or {}
+    a_mais = sum(g - ln for g in vaos.values())
+    k = int((t1 - t0 - ln - a_mais + 1e-9) // (larg + ln))
+    if vaos and max(vaos) > k - 2:
+        raise ValueError(f"vão maciço depois da fileira {max(vaos)}: só cabem {k} fileiras")
+    sobra = (t1 - t0) - k * larg - (k - 1) * ln - a_mais
     caixas_p = [caixa(p) for p in pilares]
     saida = []
     for i in range(k):
-        a = t0 + sobra / 2 + i * (larg + ln)
+        a = t0 + sobra / 2 + i * (larg + ln) + sum(g - ln for j, g in vaos.items() if j < i)
         b = a + larg
         s = l0
         while s < l1 - 0.005:

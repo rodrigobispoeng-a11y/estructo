@@ -30,7 +30,8 @@ COBRIMENTO_ACEITO = 0.015        # m, como nas lajes (D-554 item 4)
 CURVA = 0.002                    # m
 ENCOSTADAS = 0.004               # m livres entre duas barras paralelas: até aqui, uma se apoia na outra
 PASSO, DESVIO = 0.002, 0.05      # m: quanto a barra anda por vez, e no máximo, para não cruzar as da outra direção
-PASSO_ARCO = math.radians(3.0)   # a barra da helicoidal em planta: flecha de menos de 1 mm até 2,9 m de raio
+CORRE = 0.03                     # m: quanto o estribo corre na rampa para não cortar uma barra
+PASSO_ARCO, FLECHA = math.radians(3.0), 0.0007    # a barra da helicoidal em planta: 3°, ou menos para a flecha da corda (m) no raio de fora
 PERTO = 0.03                     # m: nó do arco mais perto que isto de uma dobra não deixaria lugar para ela
 TRECHOS_DO_ESTRIBO = 8           # na helicoidal, os ramos de cima e de baixo do estribo acompanham a face
 
@@ -89,19 +90,25 @@ def _lado_a_lado(novas: list[_Barra], postas: list, outras=()) -> None:
 
         def choques(v):
             return [(vj, _passo(b, a)) for a, vj in postas if abs(v - vj) < _passo(b, a) - 1e-7 and cruzam(b, a)]
-        v, testar, vistos = None, [v0], set()
-        while testar and v is None:                        # do mais perto para o mais longe; cada choque propõe os dois lados dele
-            testar.sort(key=lambda x: abs(x - v0))
-            x = testar.pop(0)
-            lados = [y for vj, passo in choques(x) for y in (vj - passo, vj + passo)]
-            if any(_distancia(((x, z), (x, z)), pts) < soma - 1e-5 for z, soma, pts in atravessam):
-                lados += [x - PASSO, x + PASSO] if abs(x - v0) < DESVIO else []
-            elif not lados:
-                v = x
-            for y in lados:
-                if b.lo - 1e-9 <= y <= b.hi + 1e-9 and round(y, 7) not in vistos:
-                    vistos.add(round(y, 7))
-                    testar.append(y)
+
+        def lugar(cruzamentos):                            # do mais perto para o mais longe; cada choque propõe os dois lados dele
+            testar, vistos = [v0], set()
+            while testar:
+                testar.sort(key=lambda x: abs(x - v0))
+                x = testar.pop(0)
+                lados = [y for vj, passo in choques(x) for y in (vj - passo, vj + passo)]
+                if any(_distancia(((x, z), (x, z)), pts) < soma - 1e-5 for z, soma, pts in cruzamentos):
+                    lados += [x - PASSO, x + PASSO] if abs(x - v0) < DESVIO else []
+                elif not lados:
+                    return x
+                for y in lados:
+                    if b.lo - 1e-9 <= y <= b.hi + 1e-9 and round(y, 7) not in vistos:
+                        vistos.add(round(y, 7))
+                        testar.append(y)
+            return None
+        v = lugar(atravessam)
+        if v is None and atravessam:                       # as da outra direção tomam toda a volta: ao menos fora das paralelas
+            v = lugar(())
         postas.append((b, v0 if v is None else v))         # sem lugar: fica no do detalhe e o choque aparece
 
 
@@ -152,6 +159,17 @@ def _estribos(arm: ea.Armacao, ln: ea.Lance) -> list[tuple]:
     n = peca.quantidade
     f = [i / (n - 1) if n > 1 else 0.5 for i in range(n)]
     return [(peca, i + 1, s0 + (s1 - s0) * t, z0 + (z1 - z0) * t) for i, t in enumerate(f)]
+
+
+def _estribo_livre(s: float, z: float, ramos, formas, bitola: float, tg: float) -> tuple[float, float]:
+    """O pé (s, z) do estribo, corrido na rampa até `CORRE` se um dos ramos dele, a `ramos` do pé, corta uma barra (a do patamar que entra
+    no lance cruza a linha dos estribos). Sem lugar, fica no do detalhe."""
+    for i in range(round(CORRE / PASSO) + 1):
+        for ds in ((i * PASSO, -i * PASSO) if i else (0.0,)):
+            pontos = [(s + ds + a, z + ds * tg + d) for a, d in ramos]
+            if all(_distancia((q, q), pts) >= (bitola + fi) / 2000 - 1e-5 for q in pontos for pts, fi in formas):
+                return s + ds, z + ds * tg
+    return s, z
 
 
 # -------------------------------------------------------------------------------------------------------- em L e em U
@@ -254,9 +272,14 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
     for ln, lugar in ((l1, lugar1), (l2, lugar2)):
         n_ = (-ln.tg / ln.u, 1 / ln.u)
         canto = min(p.bitola for p in arm.da_vista(ln.nome) if p.familia != "estribo")
+        # as barras do plano do lance que passam na largura dele, no sistema (s, z) do lance
+        eixo, sinal, ini, centro, z0 = ("x", 1.0, 0.0, 0.0, 0.0) if ln is l1 else ("x", -1.0, L1, b + e.vao_central, l1.H) if em_u else \
+            ("y", 1.0, b / 2, L1 + b / 2, l1.H)
+        formas = {(tuple((sinal * (x - ini), z - z0) for x, z in q.pontos), q.peca.bitola) for q, v in postas[eixo] if abs(v - centro) < b / 2}
         for p, k, s, z in _estribos(arm, ln):
             fora = c + p.bitola / 2000 - ENCOSTA
             meia, d0, d1 = b / 2 - fora, fora, h - fora
+            s, z = _estribo_livre(s, z, [(d * n_[0], d * n_[1]) for d in (d0, d1)], formas, p.bitola, ln.tg)
             barras.append(_barra(nome, p, k, [lugar.ponto(s + d * n_[0], v, z + d * n_[1])
                                               for d, v in ((d0, -meia), (d0, meia), (d1, meia), (d1, -meia))], True, pino=canto))
 
@@ -279,9 +302,11 @@ def _nomear(hosp: list, nome: str) -> list:
 
 
 # --------------------------------------------------------------------------------------------------------- helicoidal
-def _no_raio(peca: ea.Barra, r: float, e, ln: ea.Lance, alem: float) -> list[tuple[float, float]]:
+def _no_raio(peca: ea.Barra, r: float, arm: ea.Armacao, ln: ea.Lance, alem: float) -> list[tuple[float, float]]:
     """A forma da barra (s, z) no raio `r`, com s ainda medido no eixo. A distância à face do lance é a do detalhe, na perpendicular da
-    rampa daquele raio: a linha da rampa sobe ou desce e a dobra anda na horizontal, ou na vertical se o trecho vizinho é a perna."""
+    rampa daquele raio: a linha da rampa sobe ou desce e a dobra anda na horizontal, ou na vertical se o trecho vizinho é a perna.
+    A face da viga de apoio é reta: no raio de fora fica mais perto da ponta do lance. A barra de baixo só larga a rampa dentro da viga."""
+    e = arm.escada
     pts = [tuple(p) for p in peca.pontos]
     k = max((i for i in range(len(pts) - 1) if abs((pts[i + 1][1] - pts[i][1]) - (pts[i + 1][0] - pts[i][0]) * ln.tg) < 1e-5),
             key=lambda i: math.dist(pts[i], pts[i + 1]))
@@ -295,7 +320,17 @@ def _no_raio(peca: ea.Barra, r: float, e, ln: ea.Lance, alem: float) -> list[tup
             s = corte + (s - corte) * fator
             pts[i] = (s, b1 + s * ln.tg)
         elif abs(pts[viz][1] - z) < 1e-9:
-            pts[i] = ((z - b1) / ln.tg, z)
+            s1, no_topo = (z - b1) / ln.tg, i > k
+            apoio, entra = arm.apoios(ln)[no_topo], arm.dentro(ln)[no_topo]
+            if peca.face == "inferior" and apoio and not apoio.laje:
+                sinal, ponta = (1.0, ln.L) if no_topo else (-1.0, 0.0)
+                antes = max(0.0, sinal * (ponta - sinal * entra - s))          # o que o detalhe já dobra antes da face, no eixo
+                face = ponta - sinal * (e.raio * math.asin(min(entra / r, 1.0)) + antes)
+                s1 = sinal * max(sinal * s1, sinal * face)
+            dz = b1 + s1 * ln.tg - z
+            pts[i] = (s1, z + dz)
+            for j in (range(i + 1, len(pts)) if no_topo else range(i)):        # o trecho dentro da viga e a perna acompanham
+                pts[j] = (pts[j][0], pts[j][1] + dz)
         else:
             pts[i] = (s, b1 + s * ln.tg)
     return pts
@@ -307,6 +342,8 @@ def _helicoidal(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
     (ln,) = ea.lances(e)
     c, b, h, R, L = par.cobrimento, e.largura, e.espessura, e.raio, ln.L
     g = -1.0 if arm.direita else 1.0
+
+    passo = min(PASSO_ARCO, math.sqrt(8 * FLECHA / (R + b / 2)))
 
     def mundo(s, r, z):
         fi = min(max(s, 0.0), L) / R
@@ -320,7 +357,7 @@ def _helicoidal(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
         for (s0, z0), (s1, z1) in zip(pts, pts[1:]):
             a0, a1 = max(min(s0, s1), 0.0), min(max(s0, s1), L)
             if a1 - a0 > 1e-9:
-                n = max(1, math.ceil((a1 - a0) / R / PASSO_ARCO - 1e-9))
+                n = max(1, math.ceil((a1 - a0) / R / passo - 1e-9))
                 ss = [a0 + (a1 - a0) * i / n for i in range(n + 1)]
                 ss = [s for s in (ss if s1 > s0 else ss[::-1]) if min(abs(s - x) for x in dobras) > PERTO]
                 saida += [(s, z0 + (z1 - z0) * (s - s0) / (s1 - s0)) for s in ss]
@@ -336,7 +373,7 @@ def _helicoidal(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
 
     def por(q, v):
         alem = di.comprimento_alem_do_corte(e, par, q.peca.bitola, estribo.bitola)
-        return curva(_no_raio(q.peca, R - v, e, ln, alem), R - v)
+        return curva(_no_raio(q.peca, R - v, arm, ln, alem), R - v)
     postas: list = []
     _lado_a_lado(lista, postas)
     barras, contatos = _numerar(nome, postas, por, {}, so_choque=True)

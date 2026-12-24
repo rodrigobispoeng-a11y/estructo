@@ -6,6 +6,7 @@ h = 0,18: em planta o ponto a um ângulo φ do pé, no raio r, é (r·sen φ; R 
 """
 import math
 from collections import Counter
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -119,6 +120,37 @@ def test_helicoidal_a_distancia_constante_da_face(casos):
                 assert meio[:, 2] == pytest.approx(C_HELI * fi - prof * math.hypot(1.0, C_HELI / r[0]), abs=2e-6)
 
 
+def test_helicoidal_barra_de_baixo_so_larga_a_rampa_dentro_da_viga(casos):
+    """A viga entra 10 cm no lance e a face dela é reta: x = 0,10 em qualquer raio. Até lá a barra fica a 2,5 cm + ø do estribo do fundo,
+    z = c·φ − h·√(1 + (c/r)²), medidos na perpendicular da rampa."""
+    _ed, doc, c = casos("Helicoidal")
+    ft = _peca(doc, familia="estribo")["bitola"]
+    p = _peca(doc, familia="inferior")
+    for b in (x for x in c.barras if x.marca == p["marca"]):
+        pts = np.array(b.pontos)
+        pts = np.vstack([a + (q - a) * np.linspace(0, 1, 50)[:, None] for a, q in zip(pts, pts[1:])])
+        pts = pts[pts[:, 0] > 0.10]
+        r = np.hypot(pts[:, 0], pts[:, 1] - R)
+        incl = np.hypot(1.0, C_HELI / r)
+        livre = (pts[:, 2] - C_HELI * np.arctan2(pts[:, 0], R - pts[:, 1]) + 0.18 * incl) / incl - b.bitola / 2000
+        assert livre.min() > 0.025 + ft / 1000 - 2e-3                    # a corda de 3° passa a menos de 1 mm do arco
+
+
+@pytest.mark.parametrize("h, encostos", [(0.12, 18), (0.18, 4), (0.20, 12)])
+def test_escada_em_l_de_outras_espessuras_com_as_paralelas_lado_a_lado(h, encostos):
+    """Os choques que sobram são só entre barras das duas direções, no patamar (D-2803): nunca uma barra em cima da paralela dela."""
+    proj, ed = edificio("L")
+    ed.pavimentos[1].escadas[0].espessura = h
+    (doc,), _avisos = dtl.gerar(proj, ed, ("escadas",))
+    c = co.do_documento(doc)
+    direcao = {b.id: np.subtract(*np.array(b.pontos)[[-1, 0], :2]) for b in c.barras if b.uso != "estribo"}
+    achados = oc.verificar(c.barras, c.hospedeiros, c.contatos)
+    assert len(achados) <= encostos
+    for o in achados:
+        a, b = (direcao[i] / np.linalg.norm(direcao[i]) for i in o.ids)
+        assert abs(a @ b) < 1e-6
+
+
 def test_helicoidal_comprimentos_e_vista(casos):
     """A barra que corre mede em média o que o detalhe diz (os trechos dele são arredondados para cima). Nas bordas a conta do detalhe tem os
     trechos dentro dos apoios, 24 cm somados, iguais em todos os raios: na de dentro (r/R = 0,6) eles encurtam uns 10 cm."""
@@ -136,12 +168,12 @@ def test_barra_curta_da_helicoidal_passa_do_corte_o_mesmo_em_todos_os_raios():
     """Barra de cima do pé, cortada a 1/4 do lance e com 0,50 m além dele, medidos na rampa: em todo raio ela anda 0,50 m depois do corte."""
     from estructo.aplicacoes import escada_especial_armacao as ea
     ln = ea.Lance("Lance", 16, 0.28, 0.18, 0.18)
-    e = type("E", (), {"raio": 1.4})()
+    arm = SimpleNamespace(escada=SimpleNamespace(raio=1.4))
     b0 = -0.035 * ln.u
     fim = ln.L / 4 + 0.50 / ln.u
     peca = ea.Barra(1, "superior pé", "Lance", "superior", 1, 10.0, 0.15, 1, 0, ((0.0, b0 - 0.2), (0.0, b0), (fim, b0 + fim * ln.tg)))
     for r in (0.85, 1.4, 1.95):
-        s = ee._no_raio(peca, r, e, ln, 0.50)[-1][0]
+        s = ee._no_raio(peca, r, arm, ln, 0.50)[-1][0]
         assert (s - ln.L / 4) / ln.L * math.hypot(ln.L * r / 1.4, ln.H) == pytest.approx(0.50)
 
 
@@ -207,3 +239,27 @@ def test_escada_com_viga_recusa_com_mensagem():
     doc.aplicacao = {"tipo": "escada_especial"}
     with pytest.raises(ValueError, match="refaça o detalhe"):
         co.do_documento(doc)
+
+
+def test_patamar_em_l_calculado_com_a_altura_util_sobre_as_barras_do_lance_2(monkeypatch):
+    """12 + 4 espelhos: a direção 1 do patamar, embaixo, assenta sobre as do 2º lance: d = h − c − ø(lance 2) − ø/2. Com quase só flexão,
+    As cresce como o inverso de d."""
+    from estructo.escadas_especiais import dimensionamento as di
+    original, vistos = di._escolher, []
+
+    def escolher(e, par, r, trecho, direcao, faixas, fi_fora, *a, **k):
+        saida = original(e, par, r, trecho, direcao, faixas, fi_fora, *a, **k)
+        if trecho == "Patamar" and direcao == 1:
+            lance2 = max(max(x.bitola, x.bitola_extra if any(x.extras) else 0.0) for x in r.malhas if x.trecho == "Lance 2" and x.direcao == 1)
+            assert a[-1] == lance2
+            sem = original(e, par, r, trecho, direcao, faixas, fi_fora, *a[:-1], 0.0, **k)
+            vistos.append((e, par, fi_fora, lance2, sem[0], saida[0]))
+        return saida
+    monkeypatch.setattr(di, "_escolher", escolher)
+    proj, ed = edificio("L")
+    ed.pavimentos[1].escadas[0].degraus_lance1 = 12
+    dtl.gerar(proj, ed, ("escadas",))
+    e, par, fora, lance2, sem, com = vistos[-1]
+    assert lance2 > fora and sem.bitola == com.bitola
+    d0, d1 = (e.espessura - par.cobrimento - (f + com.bitola / 2) / 1000 for f in (fora, lance2))
+    assert max(com.as_bordas) / max(sem.as_bordas) == pytest.approx(d0 / d1, abs=0.01) and max(com.as_bordas) > max(sem.as_bordas)

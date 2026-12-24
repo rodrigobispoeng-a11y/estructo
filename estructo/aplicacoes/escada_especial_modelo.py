@@ -236,8 +236,8 @@ def mesma_geometria(dados: dict, e) -> bool:
     campos = ("tipo", "largura", "espessura", "piso", "espelho", "degraus", "degraus_2", "patamar", "vao_central", "raio")
     if eg.problemas(e) or dados.get("giro") != e.giro:
         return False
-    hoje, antes = nm.do_modelo(e), dados["escada"]
-    return hoje.tipo == antes["tipo"] and all(abs(getattr(hoje, c) - antes[c]) < 1e-4 for c in campos[1:])
+    hoje, antes = nm.do_modelo(e), dados.get("escada") or {}
+    return hoje.tipo == antes.get("tipo") and all(abs(getattr(hoje, c) - antes.get(c, math.inf)) < 1e-4 for c in campos[1:])
 
 
 def contorno_e_corte(e) -> tuple[list, list, list]:

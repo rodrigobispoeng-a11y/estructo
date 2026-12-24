@@ -2,7 +2,7 @@
 
 Regiões com classe de agressividade (CAA); cobrimento nominal vem da norma com o item; o
 usuário pode substituir por elemento com justificativa. TRRF informado com a origem; a
-verificação em incêndio ainda não existe, e a janela diz isso.
+verificação em incêndio é a do processamento global (`estructo.incendio`, INC.3).
 """
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from estructo.modelo import ERRO, Incendio, Projeto, RegiaoDurabilidade, validar
 from estructo.normas import durabilidade_6118 as d
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
-from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 from estructo_ui.textos_tela import sem_codigos
@@ -126,8 +125,7 @@ class JanelaDurabilidade(QDialog):
         form.addRow("TRRF exigido", self.trrf)
         form.addRow("Origem do TRRF", self.origem_trrf)
         form.addRow("Método de verificação", self.metodo)
-        form.addRow(faixa_aviso("A verificação em situação de incêndio ainda não está implementada: o Estructo "
-                                "não confere dimensões mínimas nem distância ao eixo (NBR 15200)."))
+        form.addRow(self._nota_incendio())
         coluna.addWidget(grupo_f)
         # D.2B.6: com a funcionalidade Incêndio desligada o bloco sai da tela; o que estava no
         # projeto fica como está (incendio() devolve o valor do arquivo sem alteração).
@@ -154,6 +152,16 @@ class JanelaDurabilidade(QDialog):
         if projeto.regioes:
             self.tabela.selectRow(0)
         self._atualizar()
+
+    @staticmethod
+    def _nota_incendio() -> QLabel:
+        nota = QLabel("O processamento global confere as dimensões e a distância do eixo das barras à face de vigas, "
+                      "lajes e pilares para o TRRF informado. O resultado sai em Relatórios › Situação de incêndio e na "
+                      "Central de avisos; revestimento, faces expostas e método dos pilares ficam nos critérios "
+                      "«Incêndio».")
+        nota.setWordWrap(True)
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
+        return nota
 
     # --- conversão ---------------------------------------------------------------------
     @staticmethod

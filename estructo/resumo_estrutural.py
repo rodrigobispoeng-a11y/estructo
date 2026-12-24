@@ -686,8 +686,8 @@ def _armaduras(ctx, c) -> str:
 def _incendio(ctx, c) -> str:
     inc = getattr(ctx.projeto, "incendio", None)
     trrf = int(getattr(inc, "trrf", 0) or 0)
-    return "<p>A estrutura não foi verificada em situação de incêndio.</p>" + (
-        _kv([("TRRF informado (min)", str(trrf))]) if trrf else "")
+    from estructo.incendio.relatorio import resumo_html
+    return resumo_html(getattr(ctx.resultado, "incendio", None), trrf)
 
 
 COLUNAS = ("Pilares", "Vigas", "Lajes", "Fundações", "Outros")

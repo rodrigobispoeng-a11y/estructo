@@ -110,6 +110,8 @@ def roteiro(ctx, opcoes: Opcoes | None = None) -> list[Secao]:
             for p in sorted(ctx.edificio.pavimentos, key=lambda p: -p.cota):
                 if p.id in procs and procs[p.id].vigas:
                     capitulo(f"Relatório geral de vigas — {p.nome}", f"geral/vigas/{p.id}")
+    if getattr(ctx.resultado, "incendio", None) is not None:              # INC.3
+        capitulo("Situação de incêndio", "incendio")
     if opcoes.ocorrencias and ctx.resultado is not None:
         saida.append(Secao("A", "Anexo A — Ocorrências do processamento", "ocorrencias", 1))
     return saida

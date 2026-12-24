@@ -44,7 +44,8 @@ def test_global_completo_registra_e_o_plano_fica_em_dia():
     assert _em_dia(proj, ed) == set(ESFORCOS_E_ARMADURAS)
     motivos = {i.chave: i.motivo for i in montar_plano(ed, ed.processamento, GLOBAL, CHAVES, "", proj.criterios).itens}
     assert all(motivos[c] == f"em dia (processado em {ed.processamento.data})" for c in ESFORCOS_E_ARMADURAS)
-    assert {motivos[c] for c in ("incendio", "metalicas", "outros")} == {"ainda sem execução"}
+    assert {motivos[c] for c in ("metalicas", "outros")} == {"ainda sem execução"}
+    assert motivos["incendio"] == "refeita a cada processamento"
     assert montar_plano(ed, ed.processamento, PAVIMENTO, CHAVES, ed.pavimentos[0].id, proj.criterios).pode_rodar
     # o mesmo global de novo não muda o registro (não pede salvar)
     assert eg.registrar(proj, ed, ESFORCOS_E_ARMADURAS, _resultado(ed, ESFORCOS_E_ARMADURAS)) is False

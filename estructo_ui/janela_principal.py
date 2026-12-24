@@ -7061,11 +7061,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         e = self._edificio_selecionado()
         if e is None:
             return False
+        from estructo.execucao_global import trrf_do_projeto
         from estructo.processamento import GLOBAL, PAVIMENTO
         from estructo_ui.janelas.processamento import JanelaProcessamento
         pav_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
         self.janela_processamento = janela = JanelaProcessamento(e, PAVIMENTO if so_pavimento else GLOBAL, pav_id, self,
-                                                                      self.projeto.criterios if self.projeto else ())
+                                                                      self.projeto.criterios if self.projeto else (),
+                                                                      trrf_do_projeto(self.projeto))
         aceito = bool(janela.exec())
         self.janela_processamento = None
         if not aceito:

@@ -27,13 +27,14 @@ COLUNAS = ("Grupo", "Situação", "Motivo")
 
 class JanelaProcessamento(QDialog):
     def __init__(self, edificio: Edificio, escopo: str = GLOBAL, pavimento_id: str = "",
-                 pai: QWidget | None = None, criterios=()) -> None:
+                 pai: QWidget | None = None, criterios=(), trrf: int | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaProcessamento")
         self.setWindowTitle(f"Processamento — {edificio.nome}")
         self.resize(900, 700)
         self.edificio = edificio
         self.criterios = tuple(criterios)      # critérios do projeto entram na comparação (D-16)
+        self.trrf = trrf                       # INC.3: 0 = o plano avisa que o incêndio não roda
         # uma vez só: a janela é modal, o modelo não muda com ela aberta (obra grande: 0,2 s por conta)
         self._da_analise = assinaturas_da_analise(edificio, self.criterios)
         coluna = QVBoxLayout(self)
@@ -120,7 +121,7 @@ class JanelaProcessamento(QDialog):
 
     def plano(self) -> Plano:
         return montar_plano(self.edificio, self.edificio.processamento, self.escopo(), self.grupos(),
-                            self.planta.currentData() or "", self.criterios, self._da_analise)
+                            self.planta.currentData() or "", self.criterios, self._da_analise, self.trrf)
 
     def descricao(self) -> str:
         """Linha do painel Processamento ao confirmar."""

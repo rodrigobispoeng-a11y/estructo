@@ -17,8 +17,8 @@ DICAS = {
                          + SEM_PROJETO,
     "projeto.durabilidade": "Classe de agressividade e cobrimentos do edifício (NBR 6118, item 7.4), por tipo de "
                             "elemento.",
-    "projeto.incendio": "Requisitos de resistência ao fogo do edifício (NBR 15200): TRRF e as dimensões mínimas "
-                        "que o dimensionamento confere.",
+    "projeto.incendio": "Requisitos de resistência ao fogo do edifício (NBR 15200): TRRF que o processamento "
+                        "global confere em vigas, lajes e pilares.",
     "projeto.funcionalidades": "Liga e desliga as frentes do programa neste projeto (protensão, geotecnia, "
                                "volumetria...). As desligadas somem do ribbon.",
     "projeto.criterios": "Abre a Central de critérios: todas as opções de cálculo e de desenho do projeto, por "

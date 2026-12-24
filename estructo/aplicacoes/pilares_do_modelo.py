@@ -691,8 +691,9 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         from estructo.analitico import grelha as _grelha
         _grelha.esquecer_grelhas()
     from estructo.analitico import molas_blocos
-    try:                                   # SE.3e: antes das ações horizontais, também para a estabilidade global
-        snap = molas_blocos.com_reacoes(projeto, edificio, snap)
+    from estructo.fundacoes import radier_estacas
+    try:                                   # SE.3e e SE.5d: antes das ações horizontais, também para a estabilidade global
+        snap = radier_estacas.com_reacoes(projeto, edificio, molas_blocos.com_reacoes(projeto, edificio, snap))
         transferido = (snap, falha)
     except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
         avisos.append(f"{quem} com as molas das estacas pela carga admissível, sem as reações do pórtico ({str(erro)[:120]})")

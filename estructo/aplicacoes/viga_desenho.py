@@ -110,6 +110,7 @@ COTA_ALEM, COTA_SOBRE_BARRA = 0.18, 0.40   # cota da ponta solta (exemplo V256 d
 # afastamento do texto das cotas (Eng. Rodrigo, 23/11/2026 12h53, regra de 22/11 «texto nunca colado na linha»): 1 mm
 # de papel entre o texto e a linha da cota e entre o texto e a barra; antes 0,6 mm da linha (0,34 = 0,08 + 0,2 + 0,06)
 AFASTA_COTA = ec.DETALHE.afastamento_texto_mm / 10
+COTA_ENTRE_BARRAS = 0.30            # linha da cota abaixo da barra, com o valor ainda antes da fila de fora (D-2704)
 CHAMADA_PONTA = 0.10                # a chamada da cota da ponta começa a 1 mm da barra (V256)
 PONTA_AMARRADA = 0.05               # m: ponta a menos disso da extremidade da viga está amarrada nela (sem cota)
 SETA = 0.35                         # símbolo do corte (028: seta de 0,35 × 0,24 e rabo de 0,3)
@@ -603,7 +604,7 @@ class _Viga:
                     dx, dy = x1 - x0, y1 - y0
                     L = math.hypot(dx, dy)
                     rot = math.degrees(math.atan2(dy, dx))
-                    nx, ny = (dy / L, -dx / L) if dy < 0 else (dy / L, -dx / L)   # para fora (embaixo do trecho)
+                    nx, ny = dy / L, -dx / L   # para fora (embaixo do trecho)
                     cx, cy = (x0 + x1) / 2 + nx * (0.1 + T / 2), (y0 + y1) / 2 + ny * (0.1 + T / 2)
                     c, sn = math.cos(math.radians(rot)), math.sin(math.radians(rot))
                     d.texto(N_TEXTOS_ARMACAO, inc, (cx - c * w / 2 + sn * T / 2, cy - sn * w / 2 - c * T / 2), T, rot)
@@ -784,6 +785,7 @@ class _Viga:
                 cand = [c for c in cand if c > self.H + 2.7]
             else:
                 cand += [y - CHAMADA_INF - 0.2, y - CHAMADA_INF - 0.55, y - CHAMADA_INF - 0.9]
+                cand.append(y - COTA_ENTRE_BARRAS)          # ao lado da chamada, antes da barra da fila de fora
                 cand = [c for c in cand if c < -1.3]
             def caixas(yc):
                 # a geometria real da cota (`_cota` → `pd._Det.cota` → `estilos_cota.em_tracos`): o valor com a
@@ -818,7 +820,9 @@ class _Viga:
                             continue                       # chamadas na mesma face do pilar se sobrepõem
                         if c[0] < o[1] and o[0] < c[1] and c[2] < o[3] and o[2] < c[3]:
                             texto = len(o) == 4 or o[4] in ("cham", "reto", "costela", "dobrada")
-                            n += 10 if k == 0 or texto else 1
+                            # a linha da cota em cima da linha de outra barra some nela (V5 dos extremos, D-2704)
+                            sobre_barra = k == 1 and len(o) > 4 and isinstance(o[4], int)
+                            n += 10 if k == 0 or texto or sobre_barra else 1
                 return n
 
             # a primeira posição sem choque; sem nenhuma livre, a de menos choques (a ordem desempata)

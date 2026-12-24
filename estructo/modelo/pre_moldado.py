@@ -205,4 +205,5 @@ def avisos_da_central(projeto, edificio) -> list:
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
         + apoios.avisos(edificio, criterios)
-    return [Aviso(codigo, ERRO_GRAVE if codigo in apoios.IMPEDEM else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]
+    impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
+    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]

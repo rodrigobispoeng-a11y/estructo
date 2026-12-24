@@ -2720,6 +2720,15 @@ def _escada(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="escada")
 
 
+def _escada_especial(doc) -> Colocacao:
+    """K.9d6 (D-2803): escadas em L, em U e helicoidal, pelas barras gravadas no detalhe."""
+    from estructo.colisao import escada_especial_3d as ee
+    barras, hosp, contatos = ee.colocar(ee.armacao_do_documento(doc), str(doc.nome or "escada"))
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False,
+                     origem="escada_especial")
+
+
 # --- cortina de estacas (P.6h8e, pedido do Eng. Rodrigo de 28/11/2026: «quero verificar o 3D de armaduras da cortina») --
 def _mover(barras, hosp, contatos, dx: float, dy: float, dz: float, prefixo: str):
     """As barras e o concreto de uma peça da cortina levados ao lugar do trecho (só translação: todas as peças têm X ao
@@ -3039,7 +3048,8 @@ def _dados_estaca_do_trecho(d: dict) -> dict | None:
 
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca,
-              "laje": _laje, "escada": _escada, "cortina": _cortina}
+              "laje": _laje, "escada": _escada, "escada_especial": _escada_especial,
+              "cortina": _cortina}
 
 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")

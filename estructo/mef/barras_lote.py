@@ -12,6 +12,8 @@ Ordem local: ux, uy, uz, θx, θy, θz na ponta i e na j; x ao longo da barra, z
 """
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 
 _XY = np.array([1, 5, 7, 11])
@@ -46,8 +48,11 @@ class LoteBarras:
             a, b, p, q = 12 * c / L ** 2, 6 * c / L * sinal, (4 + fi) * c, (2 - fi) * c
             m = np.array([[a, b, -a, b], [b, p, -b, q], [-a, -b, a, -b], [b, q, -b, p]]).transpose(2, 0, 1)
             k[:, ix[:, None], ix] = m
-        self.k = k
         self.solto = solto
+        self._condensar(k)
+
+    def _condensar(self, k: np.ndarray) -> None:
+        self.k, solto = k, self.solto
         # liberações condensadas: S leva os GL do nó aos da barra, com os liberados valendo o que anula a força neles
         self.com = np.flatnonzero(solto.any(axis=1))
         ks, s = k[self.com], solto[self.com].astype(float)
@@ -56,6 +61,19 @@ class LoteBarras:
         self.kc = k.copy()
         self.kc[self.com] = ks - ks @ self.inv @ ks
         self.kc[self.com] *= (1 - s)[:, :, None] * (1 - s)[:, None, :]
+
+    def com_normal(self, n: np.ndarray) -> "LoteBarras":
+        """As mesmas barras com a rigidez geométrica da força normal `n` (tração positiva), a matriz consistente de
+        `nucleo.rigidez_geometrica`."""
+        L = self.L
+        s = n / L
+        kg = np.zeros_like(self.k)
+        for ix, sinal in ((_XY, 1.0), (_XZ, -1.0)):
+            a, b, p, q = 1.2 * s, sinal * n / 10, 2 * n * L / 15, -n * L / 30
+            kg[:, ix[:, None], ix] = np.array([[a, b, -a, b], [b, p, -b, q], [-a, -b, a, -b], [b, q, -b, p]]).transpose(2, 0, 1)
+        novo = copy.copy(self)
+        novo._condensar(self.k + kg)
+        return novo
 
     def engastamento(self, q: np.ndarray, dq: np.ndarray | None = None) -> np.ndarray:
         """Forças nodais equivalentes (n, 12, casos), locais e já com as liberações, da carga local que vai de `q` na

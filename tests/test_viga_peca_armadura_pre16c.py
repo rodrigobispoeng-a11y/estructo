@@ -118,12 +118,23 @@ def test_refazer_pelo_calculo_com_a_grelha_guardada(processado):
 
 def test_vaos_iguais_no_mesmo_desenho_e_diferentes_em_outro():
     p, e = _edificio((0.0, 6.0, 12.0))
-    docs, avisos = detalhar.gerar(p, e, ("vigas",))
-    assert any("biapoiadas" in a and "V1-1, V1-2" in a for a in avisos)          # o pórtico é contínuo no pilar do meio
+    docs, _av = detalhar.gerar(p, e, ("vigas",))
     assert [(d.nome, d.multiplicador) for d in docs] == [("V1-1=V1-2", 2)] and "2X" in _textos(docs[0])
     p, e = _edificio((0.0, 6.0, 13.0))
     docs, _av = detalhar.gerar(p, e, ("vigas",))
     assert [(d.nome, d.aplicacao["marca"]) for d in docs] == [("V1-1", "VP1"), ("V1-2", "VP2")]
+
+
+def test_aviso_de_momento_na_ligacao():
+    """A viga solta sai articulada do pórtico (PRE.6a) e não há o que avisar; a engastada na montagem leva momento no pilar do
+    meio, e a peça continua armada como biapoiada, com o aviso."""
+    p, e = _edificio((0.0, 6.0, 12.0))
+    _docs, avisos = detalhar.gerar(p, e, ("vigas",))
+    assert not any("biapoiadas" in a for a in avisos)
+    p, e = _edificio((0.0, 6.0, 12.0), capa_ligacao=el.NA_MONTAGEM)
+    next(c for c in p.criterios if c.chave == "pre_moldados_engaste_vigas").valor = 1.0
+    _docs, avisos = detalhar.gerar(p, e, ("vigas",))
+    assert any("biapoiadas" in a and "V1-1, V1-2" in a for a in avisos)
 
 
 def test_peca_fora_do_calculo_fica_no_detalhe_por_viga():

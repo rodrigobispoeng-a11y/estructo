@@ -116,27 +116,59 @@ def test_puncao_da_estaca_como_circular(estaqueado):
 
 def test_memoria_e_verificacoes(estaqueado):
     nomes = [v.nome for v in rr.verificacoes(estaqueado)]
-    assert "Carga na estaca" in nomes and "Punção estaca E1" in nomes
+    # SE.5b: só a estaca mais solicitada à punção vai à lista; a tabela das estacas traz a razão de todas
+    pior = max(estaqueado.estacas, key=lambda e: rr.verificacao_da_puncao(e.puncao).razao).nome
+    assert "Carga na estaca" in nomes and [n for n in nomes if n.startswith("Punção estaca")] == [f"Punção estaca {pior}"]
     [secao] = [s for s in rr.memoria(estaqueado).secoes if s.titulo.startswith("Estacas")]
     assert len(secao.blocos[-1].linhas) == 6
 
 
-def test_forca_horizontal_vai_as_estacas():
-    """Sem mola horizontal nas estacas o solo prende X e Y, como no TQS (D-2811); com ela, nada fica preso no plano (D-2819)."""
-    for kh, preso in ((0.0, True), (3000.0, False)):
-        _solo, _e, snap = _lido(*_projeto([(-2.4, -1.9, {"mola_horizontal": kh}), (2.4, 1.9, {"mola_horizontal": kh})]))
-        solo = [v for v in snap.vinculos if any(o.motivo == MOTIVO_BASE_ELASTICA for o in v.origem)]
-        assert {v.restricoes for v in solo} == {(preso, preso, False, False, False, False)}
-        assert sum(dict(v.molas).get("UX", 0.0) for v in solo) == pytest.approx(2.0 * kh)
+def test_no_proprio_da_estaca_e_solo_que_prende():
+    """Medido no EST-RADIER-EST e no EST-RADIER-EST-H (24/12/2026, D-2819): nó na posição da estaca, com quatro barras RIGID aos cruzamentos em volta;
+    o solo fica com as molas dele e prende X e Y com ou sem mola horizontal nas estacas; a estaca com mola horizontal não é presa."""
+    for kh in (0.0, 3000.0):
+        solo, estacas, snap = _lido(*_projeto([(-2.4, -1.9, {"mola_horizontal": kh}), (2.4, 1.9, {"mola_horizontal": kh})]))
+        do_solo = {v.no: v for v in snap.vinculos if any(o.motivo == MOTIVO_BASE_ELASTICA for o in v.origem)}
+        assert {v.restricoes for v in do_solo.values()} == {(True, True, False, False, False, False)}
+        nas_estacas = [v for v in snap.vinculos if re.tem_estaca(v)]
+        assert len(nas_estacas) == 2 and all(v.no not in do_solo for v in nas_estacas)
+        assert {v.restricoes[0] for v in nas_estacas} == {kh == 0.0}
+        assert [dict(v.molas)["UZ"] for v in nas_estacas] == pytest.approx([KE, KE])
+        assert sum(dict(v.molas).get("UX", 0.0) for v in nas_estacas) == pytest.approx(2.0 * kh)
+        assert sorted((e.no[0], e.no[1]) for e in estacas) == [(-2.4, -1.9), (2.4, 1.9)]
+        for v in nas_estacas:
+            elos = [b for b in snap.barras if v.no in (b.no_i, b.no_j)]
+            assert len(elos) == 4 and {b.material_id for b in elos} == {"C30_RIGID"}
+            assert all((b.no_j if b.no_i == v.no else b.no_i) in do_solo for b in elos)
+        assert solo.area <= 30.0 + 1e-6
+
+
+def test_cruzamentos_da_estaca():
+    """Malha de 0,35 m com nós em x, y = 0; 0,35; 0,70: os quatro mais perto; no nó, só ele; longe da malha, o mais perto."""
+    nos = [(f"{i}{j}", (0.35 * i, 0.35 * j, 0.0)) for i in range(3) for j in range(3)]
+    assert set(re.cruzamentos_da_estaca(0.10, 0.50, nos, 0.35)) == {"01", "11", "02", "12"}
+    assert set(re.cruzamentos_da_estaca(0.45, 0.35, nos, 0.35)) == {"11", "21", "10", "12"}          # na linha: como a E5 do EST-RADIER-EST
+    assert re.cruzamentos_da_estaca(0.351, 0.351, nos, 0.35) == ["11"]
+    assert re.cruzamentos_da_estaca(1.60, 0.70, nos, 0.35) == ["22"]
+
+
+def test_estaca_a_milimetros_do_cruzamento():
+    """Achado da revisão: a barra RIGID de 6 mm virava falso mecanismo. Até 2 cm a estaca fica no cruzamento, com a excentricidade."""
+    proj, ed = _projeto([(0.706, 0.0, {"mola_horizontal": 3000.0})])
+    ed.pavimentos[0].lajes[0].base_elastica_horizontal = (500.0, 500.0)
+    _solo, [e], snap = _lido(proj, ed)
+    assert not [b for b in snap.barras if b.origem and b.origem[0].motivo == re.MOTIVO_LIGACAO] and e.cargas["CAR1"] > 0.0
 
 
 def test_equilibrio_horizontal_nas_estacas():
-    """100 kN em x no topo do P1: as estacas, únicas presas no plano, somam 100 kN; o binário de tombamento não muda a soma vertical, zero."""
+    """100 kN em x no topo do P1, com kx e ky do solo desprezíveis (0,001 kN/m por nó, o que solta o solo no plano): as estacas somam 100 kN; o
+    binário de tombamento não muda a soma vertical, zero."""
     from dataclasses import replace
 
     from estructo.analitico import contrato as ct
     from estructo.analitico.solver.snapshot import resolver_snapshot
     proj, ed = _projeto([(x, y, {"mola_horizontal": 3000.0}) for x in (-2.4, 2.4) for y in (-1.9, 1.9)])
+    ed.pavimentos[0].lajes[0].base_elastica_horizontal = (0.001, 0.001)
     _solo, estacas, snap = _lido(proj, ed)
     topo = max(snap.nos, key=lambda n: (n.z, -n.x, -n.y))
     caso = snap.casos[0].id

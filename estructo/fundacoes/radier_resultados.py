@@ -2,7 +2,8 @@
 campos dos mapas em cores. Só lê o resultado, não calcula esforço nem armadura. Sem Qt; kN, m, kPa por dentro."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 
 from estructo import memoria as me
 from estructo.fundacoes import radier as ra
@@ -87,10 +88,16 @@ def verificacoes(r) -> list[Verificacao]:
         c = r.cortante
         v.append(Verificacao("Força cortante", "Cortante sem armadura", c.v, c.vrd1, "forca_por_comprimento", "", f"{NBR}, 19.4.1", c.taxa <= 1.0 + 1e-9, "ELU",
                              f"em x = {_br(c.x)} m, y = {_br(c.y)} m, fora da região de punção"))
-    v += [_puncao(p) for p in r.puncao]
-    v += [_puncao(e.puncao, "estaca ") for e in r.estacas if e.puncao is not None]
+    v += [verificacao_da_puncao(p) for p in r.puncao]
+    v += [verificacao_da_puncao(e.puncao, "estaca ") for e in _puncao_que_conta(r)]
     v += [Verificacao("Não verificado", me.limpar(t), None, None, "", "", "", None) for t in r.nao_verificado]
     return v
+
+
+def _puncao_que_conta(r) -> list:
+    """As estacas que não passam na punção ou, passando todas, a mais solicitada: a tabela das estacas traz a razão de cada uma."""
+    com = [e for e in r.estacas if e.puncao is not None]
+    return [e for e in com if not e.puncao.ok] or com and [max(com, key=lambda e: verificacao_da_puncao(e.puncao).razao)]
 
 
 def _das_estacas(r) -> list[Verificacao]:
@@ -106,7 +113,7 @@ def _das_estacas(r) -> list[Verificacao]:
                         "NBR 6122:2022", pior.ok, pior.comb_taxa, texto)]
 
 
-def _puncao(p, quem: str = "") -> Verificacao:
+def verificacao_da_puncao(p, quem: str = "") -> Verificacao:
     """O contorno que decide: C (compressão), C′ sem armadura ou o C″ além da armadura."""
     x = p.resultado
     pares = [("contorno C", x.c.tau_sd, x.tau_rd2, "19.5.3.1")]
@@ -177,10 +184,15 @@ def _bloco(v: Verificacao) -> me.Verificacao:
                           calculo=calculo)
 
 
+def _circulo(m, lados: int = 24) -> list:
+    return [(m.x + m.diametro / 2.0 * math.cos(2.0 * math.pi * k / lados), m.y + m.diametro / 2.0 * math.sin(2.0 * math.pi * k / lados)) for k in range(lados)]
+
+
 def _figura(r) -> me.Figura:
-    f = me.Figura(f"Radier {r.nome}: contorno, pilares e reforços da armadura inferior", largura_mm=120.0)
+    f = me.Figura(f"Radier {r.nome}: contorno, pilares{", estacas" if r.estacas else ""} e reforços da armadura inferior", largura_mm=120.0)
     f.poligonos = [list(c) for c in r.contornos] + [list(poli) for *_i, poli in r.pilares]
-    f.textos = [(*pg.centroide(poli), nome) for _i, nome, poli in r.pilares]
+    f.poligonos += [_circulo(e.mola) for e in r.estacas]
+    f.textos = [(*pg.centroide(poli), nome) for _i, nome, poli in r.pilares] + [(e.mola.x, e.mola.y - 0.9 * e.mola.diametro, e.nome) for e in r.estacas]
     for z in r.reforcos:
         if z.face == ra.INFERIOR:
             t = sum(z.t) / 2.0
@@ -222,15 +234,16 @@ def memoria(r) -> me.Memoria:
         *do_grupo["Fissuração"]]))
     if "Força cortante" in do_grupo:
         m.secoes.append(me.Secao("Força cortante (19.4.1)", do_grupo["Força cortante"]))
-    for quem, p in (*(("", p) for p in r.puncao), *(("estaca ", e.puncao) for e in r.estacas if e.puncao is not None)):
+    for quem, p in (*(("", p) for p in r.puncao), *(("estaca ", e.puncao) for e in _puncao_que_conta(r))):
         # o mesmo passo a passo da punção das lajes; os esforços são os da base do pilar no pórtico
         for z in mpu.memoria(p).secoes:
             if z.titulo.startswith("Colapso"):
                 continue
             titulo = z.titulo if not z.titulo.startswith("Esforços") else "reação na cabeça (ELU)" if quem else "esforços na base (ELU)"
-            m.secoes.append(me.Secao(f"Punção {quem}{p.nome}: {titulo}", z.blocos))
+            titulo = titulo.replace("face do pilar", "face da estaca") if quem else titulo
+            m.secoes.append(me.Secao(f"Punção {quem}{p.nome}: {titulo}", [_dados_da_estaca(b, r, p) for b in z.blocos] if quem else z.blocos))
         if not p.ok:
-            m.secoes[-1].blocos.append(_bloco(_puncao(p, quem)))
+            m.secoes[-1].blocos.append(_bloco(verificacao_da_puncao(p, quem)))
         if p.resultado.colapso is not None and not quem:
             # D-2818: o valor sai como informação; o radier apoia no solo e não cai com a ruptura local
             m.secoes[-1].blocos.append(me.Paragrafo(
@@ -241,6 +254,21 @@ def memoria(r) -> me.Memoria:
         m.pendencias.append(f"Radier {r.nome}: tensão no solo não verificada, sem tensão admissível.")
     m.secoes[0].blocos += [me.Aviso(me.limpar(a)) for a in dict.fromkeys(r.avisos)]
     return m
+
+
+def _dados_da_estaca(bloco, r, p):
+    """Os «Dados» da punção falam em pilar retangular: na estaca, o diâmetro e o quadrado de mesmo perímetro com que ela entra na conta."""
+    if not isinstance(bloco, me.ChaveValor):
+        return bloco
+    d = next(e.mola.diametro for e in r.estacas if e.puncao is p)
+    pares = []
+    for chave, texto in bloco.pares:
+        if chave == "Pilar":
+            chave, texto = "Estaca", f"{p.nome}: ø {_br(d * 100, 0)} cm, na conta o quadrado de mesmo perímetro, {_br(math.pi * d * 25.0, 1)} cm de lado"
+        elif chave == "Laje":
+            chave = "Radier acima da cabeça"
+        pares.append((chave, texto.replace("Pilar", "Estaca").replace("Estaca interno", "Estaca interna")))
+    return replace(bloco, pares=pares)
 
 
 def _tabela_parcelas(r) -> me.Tabela:
@@ -258,8 +286,9 @@ def _tabela_estacas(r) -> me.Tabela:
         m = e.mola
         linhas.append([e.nome, _br(m.diametro * 100, 0), _br(m.comprimento) if m.comprimento else "—", _br(m.kv / KN_POR_TF, 0), _br(m.kh / KN_POR_TF, 0),
                        _br(e.carga_minima / KN_POR_TF, 1), _br(e.carga_maxima / KN_POR_TF, 1), "—" if m.admissivel is None else _br(m.admissivel / KN_POR_TF, 1),
-                       _br(max(e.recalques.values()) * 1000.0, 1), _br(max(e.horizontais.values()) / KN_POR_TF, 2)])
-    return me.Tabela(["Estaca", "ø (cm)", "L (m)", "CRV (tf/m)", "CRH (tf/m)", "P mín (tf)", "P máx (tf)", "P adm (tf)", "Recalque (mm)", "H (tf)"], linhas,
+                       _br(max(e.recalques.values()) * 1000.0, 1), _br(max(e.horizontais.values()) / KN_POR_TF, 2),
+                       "—" if e.puncao is None else _br(verificacao_da_puncao(e.puncao).razao)])
+    return me.Tabela(["Estaca", "ø (cm)", "L (m)", "CRV (tf/m)", "CRH (tf/m)", "P mín (tf)", "P máx (tf)", "P adm (tf)", "Recalque (mm)", "H (tf)", "Punção τSd/τRd"], linhas,
                      completo=True)
 
 
@@ -327,4 +356,4 @@ def grade_do_mapa(r, chave: str, combinacao: str = "", colunas: int = 240):
 
 
 __all__ = ["MAPAS", "ORIGEM", "POR_COMBINACAO", "Verificacao", "avisos_de_radiers", "barras", "grade_do_mapa", "memoria", "memorias_do_processamento",
-           "pontos_do_mapa", "verificacoes"]
+           "pontos_do_mapa", "verificacao_da_puncao", "verificacoes"]

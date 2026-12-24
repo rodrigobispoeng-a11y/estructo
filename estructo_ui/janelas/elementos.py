@@ -155,6 +155,12 @@ AJUDA_CAPA = ("Concreto moldado no local sobre a peça, que a solidariza com a l
               "o peso dela.</b>")
 
 
+AJUDA_LIGACAO = ("Quando a ligação passa a transmitir momento. <b>Solidarizada:</b> articulada no peso próprio e, nas outras "
+                 "cargas, com o engaste da ponta (Articular trecho) ou o padrão dos critérios. <b>Não solidarizada:</b> articulada "
+                 "em tudo. <b>Solidarizada na montagem:</b> com o engaste também no peso próprio; o balanço precisa dela. "
+                 "Conforme a capa: solidarizada quando há capa.")
+
+
 def _medida_da_peca(chave: str, rotulo: str, ajuda: str = "", **extra) -> Propriedade:
     return Propriedade(chave, rotulo, _G_PECA, NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=ajuda, **extra)
 
@@ -189,6 +195,7 @@ def _propriedades_da_peca() -> tuple:
                         obrigatorio=False),
         _medida_da_peca("capa_alma_b", "Capa: largura sob a mesa", "Largura do concreto entre a face de cima da peça "
                         "e a mesa. Em branco, a largura dessa face.", obrigatorio=False),
+        Propriedade("capa_ligacao", "Ligação com o apoio", _G_PECA, ESCOLHA, opcoes=_opcoes(el.LIGACAO_PRE), ajuda=AJUDA_LIGACAO),
     )
 
 

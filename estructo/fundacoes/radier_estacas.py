@@ -19,10 +19,13 @@ from estructo.fundacoes.interacao import capacidade as cap
 from estructo.fundacoes.interacao import discretizada as dz
 from estructo.fundacoes.interacao import padrao, perfis, profundas
 from estructo.fundacoes.interacao.fonte import DISTANCIAS, fonte_no_ponto
+from estructo.geometria import poligonos as pg
 
 MOTIVO = "estaca_radier"
+MOTIVO_LIGACAO = "estaca_radier_malha"       # barra RIGID do nó da estaca ao cruzamento da malha
 _MEMORIA: dict = {}                       # as últimas contas: a grelha, o pórtico e o dimensionamento pedem as mesmas estacas
 _MAXIMO = 16
+NO_CRUZAMENTO = 0.02       # m: até aqui a estaca fica no próprio cruzamento, com a excentricidade; barra RIGID de milímetros parece mecanismo ao solver
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ class EstacaMola:
     x: float                              # m, no edifício
     y: float
     diametro: float
-    comprimento: float                    # m; 0 = molas informadas, sem o fuste
+    comprimento: float                    # m; 0 = não informado, com as molas digitadas
     braco: float                          # m, do eixo da laje para baixo até a cabeça
     engastada: bool
     kv: float                             # kN/m, na cabeça
@@ -109,6 +112,19 @@ def motivo(estaca_id: str) -> str:
     return f"{MOTIVO}:{estaca_id}"
 
 
+def tem_estaca(v) -> bool:
+    return any(o.motivo.startswith(MOTIVO + ":") for o in v.origem)
+
+
+def cruzamentos_da_estaca(x: float, y: float, nos: list, espacamento: float) -> list[str]:
+    """D-2819: os cruzamentos [(id, (x, y, z))] a que a estaca em (x, y) se liga: os quatro mais perto, como o TQS (FOR0002M.GRE do EST-RADIER-EST),
+    até 2 espaçamentos da malha (o mais perto, sempre). Estaca no próprio cruzamento: só ele."""
+    perto = sorted((round(math.dist(p[:2], (x, y)), 6), p, n) for n, p in nos)[:4]
+    if perto[0][0] <= NO_CRUZAMENTO:
+        return [perto[0][2]]
+    return [n for k, (d, _p, n) in enumerate(perto) if not k or d <= 2.0 * espacamento]
+
+
 def ids_no_vinculo(v, laje_id: str) -> list[str]:
     return [o.motivo.split(":", 1)[1] for o in v.origem if o.elemento_id == laje_id and o.motivo.startswith(MOTIVO + ":")]
 
@@ -120,6 +136,12 @@ def do_radier(projeto, edificio, pav, laje, z: float) -> tuple[EstacaMola, ...]:
     from estructo.fundacoes.estacas import detalhe as de
     if not laje.estacas:
         return ()
+    for e in laje.estacas:
+        for a in (a for a in pav.aberturas if a.laje_id == laje.id and len(a.contorno) > 2):
+            c = [tuple(q) for q in a.contorno]
+            if pg.ponto_no_poligono((e.x, e.y), c) != pg.FORA or min(
+                    pg.distancia_ponto_segmento((e.x, e.y), p, q) for p, q in zip(c, c[1:] + c[:1])) < e.diametro / 2.0 - pg.TOL:
+                raise ValueError(f"{e.nome}: a estaca cai na abertura {a.nome}")
 
     def criterio(chave):
         return valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pav.id, elemento=laje.id).valor
@@ -160,7 +182,7 @@ def _calcular(laje, z: float, tipo: str, padrao_l: float, media: str, furos) -> 
                      capacidade=c, informada=e.carga_admissivel or None,
                      sondagens="" if f is None else " e ".join(p.nome for p, _w in f.perfis))
         if e.mola_vertical:
-            saida.append(EstacaMola(comprimento=0.0, kv=e.mola_vertical, kh=e.mola_horizontal, **dados))
+            saida.append(EstacaMola(comprimento=e.comprimento, kv=e.mola_vertical, kh=e.mola_horizontal, **dados))
             continue
         vizinhas = [(o.x - e.x, o.y - e.y, fontes[o.id][2].solo, fontes[o.id][0]) for o in laje.estacas if o is not e and o.id in fontes]
         abaixo = _bulbo(f, e, lados) if len(laje.estacas) > 1 else 0.0
@@ -264,4 +286,4 @@ def lado_equivalente(diametro: float) -> float:
     return math.pi * diametro / 4.0
 
 
-__all__ = ["MOTIVO", "EstacaMola", "EstacaResultado", "do_radier", "ids_no_vinculo", "lado_equivalente", "ler", "motivo", "parcela_das_estacas"]
+__all__ = ["MOTIVO", "MOTIVO_LIGACAO", "EstacaMola", "EstacaResultado", "cruzamentos_da_estaca", "do_radier", "ids_no_vinculo", "lado_equivalente", "ler", "motivo", "parcela_das_estacas", "tem_estaca"]

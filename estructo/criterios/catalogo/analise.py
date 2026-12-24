@@ -94,6 +94,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "o TQS; não, no pé dos pilares, direto à reação)",
                       "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2351 (padrão como o TQS)",
                       ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
+    # VI.11d2s10 (D-2627): no FOR0001.POR do TQS a meia faixa acima de cada piso entra nos nós dos pilares do lance de cima
+    # (Cobertura sob um Ático recuado: a parte do Ático só nos 4 pilares dele), com o centro na fachada da planta de cima
+    DefinicaoCriterio("vento_faixa_de_cima_no_pe", "Vento: a meia faixa acima do piso entra no pé dos pilares que nascem "
+                      "nele, no centro da fachada de cima (sim, como o TQS; não, nos pilares que chegam ao piso)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2627 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
     DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
@@ -774,6 +780,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1964, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # P.12e6 (decisão do Eng. Rodrigo de 13/12/2026): interação solo-estrutura simplificada nos blocos sobre estacas, pelo
+    # motor da calculadora de molas; desligado por padrão, como no TQS (a mola só entra quando o engenheiro a dá)
+    DefinicaoCriterio("portico_molas_dos_blocos",
+                      "Pórtico: base nas molas dos blocos sobre estacas pela sondagem mais próxima (0 não; 1 estacas no "
+                      "meio elástico, Mindlin; 2 estacas com a ponta presa, E·A/L)",
+                      "Pórtico espacial", 0.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (interação solo-estrutura, hipótese D-2740)", ("escritório", "edifício"),
+                      _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
     DefinicaoCriterio("portico_mola_da_laje",
@@ -1180,8 +1194,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d4, D-1057)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_largura_faixa_borda", "Grelha: largura máxima de cada linha da faixa maciça de "
-                      "borda da treliçada, em fração do intereixo", "Modelo de grelha", 0.4, 0.05, 5.0, "adimensional",
-                      "critério de modelo (S.5d4/S.5d5, D-1057: hipótese que reproduz as três rodadas do TQS V26)",
+                      "borda da treliçada, em fração do intereixo (0: dividida como as vigotas de um vão maciço)",
+                      "Modelo de grelha", 0.0, 0.0, 5.0, "adimensional",
+                      "critério de modelo (D-2632, antes D-1057: 12 larguras de borda do .GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # VI.11z32 (D-2360, 19/12/2026): o .GRE do TQS V26 dá à ponta da faixa I/200, o divisor especial da treliçada do
     # NERVURA.DAT (obra-padrão, Piso 2: seção 13, 2,731e-7 = 0,16 · 0,16³/12/200, nas 8 pontas; as duas rodadas da
@@ -1245,6 +1260,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
                       "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11e3f, D-2553: FOR0004M.GRE do Piso 2 do modelo de lajes especiais)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_sobra_no_furo", "Grelha: vigota com a borda lateral do furo dentro dela partida em "
+                      "duas barras, a que o furo corta e a sobra que passa ao lado dele, e a vigota do outro lado com a mesa "
+                      "inteira (1 = sim, como o TQS; 0 = só a vigota cortada e a mesa até o furo)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11e4b, D-2631: FOR0004M.GRE do Piso 2 do EST-OP-LAJES-UNF)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_degraus", "Grelha: nervura de travamento da treliçada partida nos "
                       "degraus do início e do fim dos blocos das outras colunas, cada degrau seguindo onde está livre "
@@ -1684,6 +1705,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "desaprumo_no_portico": ("Análise",),
     "vento_base_no_primeiro_piso": ("Análise",),
+    "vento_faixa_de_cima_no_pe": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_trecho_viga_no_pilar_na_viga": ("Análise", "Vigas"),
@@ -1806,6 +1828,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
     "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_bloco_no_unico": ("Análise", "Pilares", "Fundações"),
+    "portico_molas_dos_blocos": ("Análise", "Pilares", "Fundações"),
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_flexao_sem_meio_vazio": ("Análise", "Vigas"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
@@ -1874,6 +1897,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
+    "grelha_trelicada_sobra_no_furo": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_correlacao_kv": ("Análise", "Lajes"),
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),

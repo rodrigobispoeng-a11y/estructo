@@ -181,7 +181,7 @@ def arquivos_da_pasta(pasta: str | Path | None) -> dict[str, list[Path]]:
 
 def registro_vazio(reg) -> bool:
     """O registro do processamento sem nada: nem revisão, nem fôrmas, avisos, grupos processados ou conferências."""
-    return not (reg.existe or reg.formas or reg.avisos or reg.grupos_processados or reg.conferencias)
+    return not (reg.existe or reg.formas or reg.grupos or reg.avisos or reg.grupos_processados or reg.conferencias)
 
 
 def levantar(edificio, pasta: str | Path | None = None, caminho_projeto: str | Path | None = None) -> Levantamento:

@@ -60,7 +60,10 @@ class Cordoalha3D:
     forca_p0: float               # kN por cordoalha
     pavimento_id: str
     ocorrencia: int
-    laje_id: str = ""             # a laje sob o meio do cabo (o elemento que o contém, no IFC)
+    laje_id: str = ""             # a laje sob o meio do cabo (o elemento que o contém, no IFC); W.8b: ou a viga
+    descricao: str = "Cabo de protensão de laje"    # W.8b: a Description no IFC
+    mu: float | None = None       # W.8b: atrito e acomodação (m) próprios (viga); None = os do `Cabos3D`
+    acomodacao: float | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,7 @@ class Ancoragem3D:
     pavimento_id: str
     ocorrencia: int
     laje_id: str = ""
+    deitada: bool = False         # W.8b (viga): a direção maior da placa na horizontal
 
 
 @dataclass
@@ -348,10 +352,16 @@ def base_em_pe(direcao) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return A, B, U
 
 
+def base_da_placa(an: Ancoragem3D) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(A, B, U) da placa: em pé, ou deitada (o giro de 90° em torno do cabo: a na horizontal, b na vertical)."""
+    A, B, U = base_em_pe(an.direcao)
+    return (B, -A, U) if an.deitada else (A, B, U)
+
+
 def malhas_da_ancoragem(an: Ancoragem3D) -> list[tuple[str, np.ndarray, np.ndarray]]:
     """(material, vértices m no mundo, triângulos) das peças da ancoragem (`ancoragem_3d.pecas_locais`, cm locais)."""
     from estructo.protensao import ancoragem_3d as a3
-    A, B, U = base_em_pe(an.direcao)
+    A, B, U = base_da_placa(an)
     o = np.asarray(an.origem, dtype=np.float64)
     saida = []
     for mat, v, t in a3.pecas_locais(an.tipo):

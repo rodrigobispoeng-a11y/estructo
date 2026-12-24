@@ -257,14 +257,23 @@ def _materiais(segment):
     return m['fck'], m['fyk'], m['gamma_c'], m['gamma_s']
 
 
+def _as_fuste(segment, fu, t, d, M):
+    """A flexão da face do aterro do fuste com γn·M de ELU; com tração das peças no topo (P.6c9d), à flexotração."""
+    fck, fyk, gc, gs = _materiais(segment)
+    gn = _D.gamma_n_balanco(t)
+    nt = fu['combinacoes']['ELU'].get('N_tracao', 0.)
+    if nt > 0.:
+        return _D.flexotracao(gn * M, gn * nt, 1., t, d, _D._d_livre(segment, t), fck, fyk, gc, gs)
+    return _D.flexao_simples(gn * M, 1., d, fck, fyk, gc, gs)
+
+
 def as_nec_engaste(segment, esforcos):
     """As,nec (m²/m) no engaste do fuste (y = h): máx(As de flexão com γn·M de ELU; ρmín·b·t)
     — o mesmo do item 4.6 (dimensionamento._fuste). None se a seção é insuficiente."""
     fck, fyk, gc, gs = _materiais(segment)
     a0 = esforcos['fuste']['combinacoes']['ELU']['amostras'][0]
     g0 = esforcos['fuste']['geometria'][0]
-    Md = _D.gamma_n_balanco(g0['t']) * max(a0['M'], 0.)
-    fl = _D.flexao_simples(Md, 1., g0['d'], fck, fyk, gc, gs)
+    fl = _as_fuste(segment, esforcos['fuste'], g0['t'], g0['d'], max(a0['M'], 0.))
     if fl['As'] is None:
         return None
     return max(fl['As'], _D.rho_min(fck, fyk, gc, gs) * g0['t'])
@@ -564,8 +573,7 @@ def corte_barras_fuste(segment, esforcos=None, fracao_curta=.5, passo=.01, n_bus
         M = max(Ms)
         if min(Ms) < -_TOL:
             return math.inf                   # face livre tracionada: não cortar (D-36)
-        Md = _D.gamma_n_balanco(t_de(yp)) * max(M, 0.)
-        fl = _D.flexao_simples(Md, 1., _ES.d_fuste(segment, yp), fck, fyk, gc, gs)
+        fl = _as_fuste(segment, fu, t_de(yp), _ES.d_fuste(segment, yp), max(M, 0.))
         return math.inf if fl['As'] is None else fl['As']
 
     def calc_dec(y):
@@ -610,16 +618,19 @@ def corte_barras_fuste(segment, esforcos=None, fracao_curta=.5, passo=.01, n_bus
 
     def cortante_ok(y):
         if y not in memo_v:
-            Vd = _D.gamma_n_balanco(t_de(y)) * max(abs(vm[0]) for vm in _ES.esforcos_fuste_combinacao(fu, y, 'ELU', False))
-            memo_v[y] = not Vd > _D.vrd1_laje(_ES.d_fuste(segment, y), As_l, fck, gc)['VRd1'] + 1e-9
+            gn = _D.gamma_n_balanco(t_de(y))
+            Vd = gn * max(abs(vm[0]) for vm in _ES.esforcos_fuste_combinacao(fu, y, 'ELU', False))
+            scp = -gn * fu['combinacoes']['ELU'].get('N_tracao', 0.) / t_de(y)              # P.6c9d
+            memo_v[y] = not Vd > _D.vrd1_laje(_ES.d_fuste(segment, y), As_l, fck, gc, sigma_cp=scp)['VRd1'] + 1e-9
         return memo_v[y]
 
     def fissuracao_ok(y):
         if y not in memo_w:
             Mf = max(vm[1] for vm in _ES.esforcos_fuste_combinacao(fu, y, 'FREQUENTE', False))
             ok = True
-            if Mf > _TOL:
-                w = _D._fissuracao(Mf, 1., _ES.d_fuste(segment, y), t_de(y), bar_l, m)['wk']
+            nt = fu['combinacoes']['FREQUENTE'].get('N_tracao', 0.)                         # P.6c9d
+            if Mf > _TOL or nt > 0.:
+                w = _D._fissuracao(Mf, 1., _ES.d_fuste(segment, y), t_de(y), bar_l, m, nt, _D._d_livre(segment, t_de(y)))['wk']
                 ok = not w > _D.WK_LIMITE[m['exposure_class']] + 1e-9
             memo_w[y] = ok
         return memo_w[y]

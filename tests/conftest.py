@@ -378,7 +378,9 @@ def pilares_materiais_classe_antes_d2431():
     antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
     (test_pilares_materiais_kgf_tqs_d2431)."""
     mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    mp2 = _padrao_antigo("pilares_secao_malha_tqs", False)          # D-2626: a malha tem o próprio teste
     yield
+    mp2.undo()
     mp.undo()
 
 
@@ -907,6 +909,14 @@ def carga_laje_tributaria_no_teste_d2324(monkeypatch):
 
 
 @pytest.fixture
+def borda_da_nervurada_em_t_antes_d2640(monkeypatch):
+    """VI.11e3o1 (D-2640): os oráculos escritos com a nervura junto da viga em T e as barras no eixo dela usam esta fixture, sem mudar o
+    oráculo. A regra do TQS tem o próprio teste (test_laje_nervurada_borda_retangular_d2640)."""
+    _padrao_antigo("lajes_nervurada_borda_retangular", False, monkeypatch)
+    yield
+
+
+@pytest.fixture
 def faixa_nervurada_na_base_antes_d2333(monkeypatch):
     """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
     (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de
@@ -1038,4 +1048,28 @@ def resto_uniforme_antes_d2421(monkeypatch):
     usam esta fixture, sem mudar o oráculo: o padrão de `grelha_resto_nervurada_pela_largura_tqs` volta a «não». A regra
     tem o próprio teste (test_grelha_resto_nervurada_d2421)."""
     _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False, monkeypatch)
+    yield
+
+
+@pytest.fixture
+def nervuras_sem_faixas_antes_d2641(monkeypatch):
+    """VI.11e3o (D-2641): os oráculos escritos com o momento das nervuras agrupado pelas linhas da grelha (a junto da viga na mesma média)
+    usam esta fixture, sem mudar o oráculo. A regra do TQS tem o próprio teste (test_laje_nervurada_faixas_d2641)."""
+    _padrao_antigo("lajes_nervurada_faixas_tqs", False, monkeypatch)
+    yield
+
+
+@pytest.fixture(scope="module")
+def nervuras_sem_faixas_antes_d2641_modulo():
+    """Como `nervuras_sem_faixas_antes_d2641`, para as lajes processadas uma vez por arquivo."""
+    mp = _padrao_antigo("lajes_nervurada_faixas_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def negativo_do_lado_antes_d2643(monkeypatch):
+    """VI.11e3r (D-2643): os oráculos escritos com um negativo só em todo o lado da bidirecional usam esta fixture, sem mudar o oráculo. A
+    regra do TQS, por faixa, tem o próprio teste (test_laje_nervurada_negativo_faixas_d2643)."""
+    _padrao_antigo("lajes_nervurada_negativo_faixas_tqs", False, monkeypatch)
     yield

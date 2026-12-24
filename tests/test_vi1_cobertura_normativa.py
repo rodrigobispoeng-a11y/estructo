@@ -5,6 +5,7 @@ os casos vêm das formas de citação que o código do Estructo usa de fato.
 """
 from __future__ import annotations
 
+import io
 import textwrap
 
 import pytest
@@ -126,3 +127,24 @@ def test_relatorio_do_repositorio_roda_e_acha_a_nbr_6118():
     resumo = {r["norma"]: r for r in rel.resumo_por_norma()}
     assert resumo["NBR 6118"]["itens"] > 50
     assert ("NBR 6118", "14.6.2.2") in rel.itens_citados()    # mesa colaborante, citada nas vigas
+
+
+def test_resumo_sai_no_console_cp1252_do_runner(monkeypatch, tmp_path):
+    """D-2750: no Windows o console do runner é cp1252, sem a seta do resumo; o passo do relatório caía toda noite."""
+    console = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", console)
+    monkeypatch.setattr(cn, "montar", lambda raiz: cn.Relatorio())
+    assert cn.main(["--saida", str(tmp_path / "r.md")]) == 0
+    assert (tmp_path / "r.md").exists()
+
+
+@pytest.mark.parametrize("arquivo", [".github/workflows/validacao-longa.yml", "tools/validacao/rodada_longa.cmd"])
+def test_rodada_longa_nao_usa_o_limite_de_10_min_por_teste(arquivo):
+    """D-2750: com o faulthandler_timeout de 600 s do pytest.ini, as propriedades de mais de 10 min derrubavam os
+    processos. A linha do pytest da rodada longa tem de trazer o próprio limite, maior que o do pytest.ini."""
+    import re
+    linhas = [l for l in (cn.RAIZ / arquivo).read_text(encoding="utf-8").splitlines()
+              if "-m pytest" in l and "--hypothesis-profile=longa" in l]
+    assert len(linhas) == 1
+    m = re.search(r"-o faulthandler_timeout=(\d+)", linhas[0])
+    assert m and int(m.group(1)) > 600

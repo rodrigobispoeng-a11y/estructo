@@ -28,7 +28,9 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
 
 Eixos locais: e3 = normal pela regra da mão direita na ordem dos nós (1-2-3-4), e1 = direção média dos lados 1→2 e
 4→3 projetada no plano, e2 = e3 × e1. Quadrilátero empenado acima de EMPENAMENTO_MAXIMO (fração da maior diagonal) é
-recusado: a casca é plana (ADR-0012).
+recusado: a casca é plana (ADR-0012). K.9d1: com `empenada=True` (helicoide), até EMPENAMENTO_ACEITO, o elemento fica no
+plano médio e cada nó liga à projeção dele por um braço rígido na normal, u_p = u + θ × d (MacNeal, *Finite Elements:
+Their Design and Performance*, 1994; a correção usual do quadrilátero plano).
 
 Esforços por unidade de comprimento, eixos locais (ADR-0001: kN, m): nx, ny, nxy (membrana), mx, my, mxy (mx > 0
 traciona a face +z), qx, qy (cortante transversal); "eixos" traz e1, e2, e3 (9 números, globais) para levar os
@@ -42,6 +44,7 @@ import numpy as np
 
 FATOR_DRILLING = 1e-3
 EMPENAMENTO_MAXIMO = 1e-3      # distância de um nó ao plano médio / maior diagonal
+EMPENAMENTO_ACEITO = 0.05      # a mesma medida, com o braço rígido de `Casca.empenada` (K.9d1)
 KAPPA = 5.0 / 6.0              # fator de cortante transversal (Reissner-Mindlin)
 _G = 1.0 / np.sqrt(3.0)
 GAUSS = ((-_G, -_G), (_G, -_G), (_G, _G), (-_G, _G))      # pesos 1
@@ -60,6 +63,7 @@ class Casca:
     f_flexao: float = 1.0                   # flexão e cortante transversal
     kh: float = 0.0                         # S.7b2: apoio elástico (Winkler) no plano, kN/m³, em u e v locais
     kv: float = 0.0                         # S.7b2: apoio elástico normal, kN/m³, em w local
+    empenada: bool = False                  # K.9d1: aceita o quadrilátero empenado, com o braço rígido nó → plano médio
 
 
 def eixos(x: np.ndarray) -> np.ndarray:
@@ -90,7 +94,8 @@ class _Local:
         self.r = eixos(x)
         centro = x.mean(axis=0)
         diag = max(np.linalg.norm(x[2] - x[0]), np.linalg.norm(x[3] - x[1]))
-        if np.max(np.abs((x - centro) @ self.r[2])) > EMPENAMENTO_MAXIMO * diag:
+        fora = (x - centro) @ self.r[2]
+        if np.max(np.abs(fora)) > (EMPENAMENTO_ACEITO if c.empenada else EMPENAMENTO_MAXIMO) * diag:
             raise ValueError("casca empenada: os quatro nós não estão num plano (ADR-0012)")
         self.xy = (x - centro) @ self.r[:2].T                 # 4 × 2, coordenadas locais
         e, nu, t = float(c.e), float(c.nu), float(c.t)
@@ -136,6 +141,11 @@ class _Local:
         t6 = np.zeros((6, 6))
         t6[:3, :3] = t6[3:, 3:] = self.r
         self.t = np.kron(np.eye(4), t6)                       # global → local
+        if c.empenada:                                        # d = −h·e3: u_p = u − h·θy, v_p = v + h·θx
+            braco = np.eye(24)
+            for k, h in enumerate(fora):
+                braco[6 * k, 6 * k + 4], braco[6 * k + 1, 6 * k + 3] = -h, h
+            self.t = braco @ self.t
         self.gl = [6 * no + m for no in c.nos for m in range(6)]
 
     def forcas(self, pressao, carga) -> np.ndarray:
@@ -223,6 +233,7 @@ def local(c: Casca, nos) -> _Local:
     """`_Local(c, nos)` guardado pelo conteúdo (mesma conta, mesmo resultado)."""
     import pickle
     chave = pickle.dumps((c.nos, c.e, c.nu, c.t, c.pressao, c.carga, c.f_membrana, c.f_flexao, c.kh, c.kv,
+                          c.empenada,
                           tuple(tuple(nos[k]) for k in c.nos)), protocol=pickle.HIGHEST_PROTOCOL)
     loc = _MEMORIA_LOCAIS.get(chave)
     if loc is None:

@@ -1,6 +1,6 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.21 • 05/12/2026 • Documento único e evolutivo**
+**Versão 0.22 • 24/12/2026 • Documento único e evolutivo**
 
 Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; a importação de edifício detalhado do TQS, com **[v0.19]**; o plano de validação independente do TQS, com **[v0.20]**; as automatizações das plantas de fôrmas pedidas em 05/12/2026 (acréscimo de 05/12), com **[v0.21]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
@@ -71,7 +71,8 @@ recursos disponíveis. A tabela de comparação, recurso a recurso, está em
 - Todo recurso marcado no Pleno entra no escopo final; os opcionais do TQS (protensão, sísmica)
   viram funcionalidades opcionais. O que só existe no Advanced ou em outro pacote fica além da meta,
   sem bloquear a equivalência. É o caso dos pilares e vigas metálicos e dos pilares mistos (decisão de 09/11/2026: atualização futura, depois do software implantado, junto com estruturas de madeira), da fluência e retração na análise, do Alvest, das paredes de
-  concreto e dos pré-moldados.
+  concreto e dos pré-moldados. [v0.22] O edifício pré-moldado ganhou frente própria (ROADMAP fase PRE,
+  `docs/analise/PRE-MOLDADO-ESCOPO.md`) e continua fora da meta de equivalência.
 - Recursos que passam a ter gate:
   - análise de conforto;
   - empuxo;
@@ -1356,5 +1357,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.19 | 16/11/2026 | Importação de edifício detalhado do TQS: entrega RT (2), seção 13.8, gate G11T, backlog, riscos R13 a R16, decisão D-10, ROADMAP fase T; título automático e cotagem automática (entre eixos de pilares e acumulada) das plantas de fôrmas e de locação (13.4, ROADMAP G.16 e G.17) |
 | 0.20 | 26/11/2026 | Validação independente do TQS (19.5, `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`, ROADMAP fase VI, gate G-VI proposto): camadas C1 a C10, classes de fonte, pairwise de critérios, propriedades invariantes, mutação e piloto em Lean 4 |
 | 0.21 | 05/12/2026 | Acréscimo de 05/12: automatizações das plantas de fôrmas (13.4): cotagem automática reforçada (ROADMAP G.17a a G.17c) e títulos de fôrma replicados em todos os pavimentos, apagáveis um a um (ROADMAP G.18) |
+| 0.22 | 24/12/2026 | Edifício pré-moldado como frente própria, fora da meta de equivalência (1.3, `docs/analise/PRE-MOLDADO-ESCOPO.md`, ROADMAP fase PRE) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

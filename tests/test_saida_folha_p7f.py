@@ -161,10 +161,16 @@ def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
 def _fluxo(bruto: bytes) -> bytes | None:
     import base64
     import zlib
-    bruto = bruto.strip()
+    texto = bruto.strip()
+    if not texto.endswith(b"~>"):       # EM.30: a página sai só com Flate; o arquivo da fonte embutida (M.8) também
+        try:
+            fluxo = zlib.decompressobj().decompress(bruto)
+        except zlib.error:
+            return None
+        return None if fluxo[:4] == b"\x00\x01\x00\x00" else fluxo
     try:
-        return zlib.decompress(base64.a85decode(bruto[:-2] if bruto.endswith(b"~>") else bruto))
-    except (ValueError, zlib.error):  # M.8: o arquivo da fonte embutida (só Flate, binário) não é conteúdo de página
+        return zlib.decompress(base64.a85decode(texto[:-2]))
+    except (ValueError, zlib.error):
         return None
 
 

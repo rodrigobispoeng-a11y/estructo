@@ -190,8 +190,8 @@ def tipo_da_barra(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> str:
     """Grelha: o tipo do snapshot; pórtico: pilar se a barra for vertical (mais de 45° com o plano), senão viga."""
     if b.tipo in vg.TIPO_DA_BARRA:
         return vg.TIPO_DA_BARRA[b.tipo]
-    if b.tipo == "estaca":                    # SE.7c: o pórtico com a fundação
-        return b.tipo
+    if b.tipo in ("estaca", "malha_do_bloco"):         # SE.7c e SE.3c: o pórtico com a fundação
+        return "estaca"
     ni, nj = nos[b.no_i], nos[b.no_j]
     dz = abs(nj.z - ni.z)
     dh = math.hypot(nj.x - ni.x, nj.y - ni.y)

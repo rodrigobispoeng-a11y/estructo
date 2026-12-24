@@ -895,6 +895,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 10.0, "adimensional",
                       "critério de modelo (interação solo-estrutura, hipóteses D-2797 e D-2850)", ("escritório", "edifício"),
                       _GLOBAL),
+    # SE.3c: as duas escolhas do SISEs para o bloco e, à parte, a da D-211
+    DefinicaoCriterio("portico_bloco_das_estacas",
+                      "Fundação discretizada: bloco sobre estacas rígido ou flexível, em malha de barras (só no contorno retangular)",
+                      "Pórtico espacial", "rígido", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.7.1 e 22.7.2.2 (o bloco flexível pede a análise da distribuição dos esforços); hipótese D-2880",
+                      ("escritório", "edifício", "elemento"), _GLOBAL, tipo="escolha",
+                      opcoes=("rígido", "flexível", "flexível se a altura for menor que a do bloco rígido (D-211)")),
     # SE.5f (D-2851): a placa do SISEs tem a inércia bruta; as outras lajes sobre base elástica, a redução `inercia_lajes`
     DefinicaoCriterio("portico_radier_estacas_inercia",
                       "Radier com estacas pela sondagem: redução da inércia à flexão no pórtico (1: inércia bruta, como o SISEs do TQS)",
@@ -2000,6 +2007,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_molas_dos_blocos": ("Análise", "Pilares", "Fundações"),
     "portico_molas_sondagens": ("Análise", "Pilares", "Fundações"),
     "portico_molas_iteracoes": ("Análise", "Pilares", "Fundações"),
+    "portico_bloco_das_estacas": ("Análise", "Pilares", "Fundações"),
     "portico_radier_estacas_inercia": ("Análise", "Pilares", "Fundações"),
     "portico_molas_vertical_minimo": ("Análise", "Pilares", "Fundações"),
     "portico_molas_vertical_maximo": ("Análise", "Pilares", "Fundações"),

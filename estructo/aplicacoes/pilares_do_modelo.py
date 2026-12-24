@@ -633,8 +633,13 @@ def fechar_primeira_volta(projeto, edificio, saida, extras, enrijecido=_POR_FAZE
 def _normal_na_transferencia(projeto, edificio) -> bool:
     """D-2335: critério `grelha_transferencia_normal_portico` (1, como o TQS) com algum pilar que nasce em viga e a
     carga dele na grelha da transferência (`grelha_transferencia_pilar_nascendo_viga`, D-1934) pela normal do pórtico
-    (`grelha_transicao_normal_portico`, D-1055)."""
+    (`grelha_transicao_normal_portico`, D-1055).
+    PG.59 (24/12/2026): falso no Modelo VI, em que não há grelha de transferência a refazer: as lajes estão no pórtico,
+    com o pilar nelas (`modelo_vi.transferir_vi` não usa `normais`), e a 2ª volta montava e resolvia o mesmo pórtico
+    (mesmo hash na OBRA-7, ~800 s)."""
     from estructo import criterios as cr
+    if getattr(edificio, "modelo_estrutural", "IV") == "VI":
+        return False
     if not any(getattr(p, "nasce_em", "") == "Viga" for p in edificio.pilares):
         return False
 

@@ -12,5 +12,5 @@
 cinco conjuntos de medidas; no IFC, as barras dentro da largura dos degraus e da viga.
 
 **Pendências**
-- Ok visual do Eng. Rodrigo. Capturas `docs/capturas/K9d7-*.png`, por `tools/bench/capturar_k9d7.py`.
+- Visual aprovado pelo Eng. Rodrigo em 24/12/2026. Capturas `docs/capturas/K9d7-*.png`, por `tools/bench/capturar_k9d7.py`.
 - Já existia: na espinha de peixe do modelo, um dos U da ligação do último degrau sai 3 cm da face da viga de chegada, com 6 cm de barra fora do concreto (a vista acusa). É do detalhe da D-2722.

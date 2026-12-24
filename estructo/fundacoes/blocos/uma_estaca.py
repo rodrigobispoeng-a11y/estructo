@@ -104,7 +104,8 @@ def armar(bloco: Bloco, nd: float, par: ParametrosUmaEstaca = ParametrosUmaEstac
     lx, ly, h, c = 100 * (x1 - x0), 100 * (y1 - y0), 100 * bloco.altura, 100 * bloco.cobrimento
     f = fendilhamento(bloco, nd, par)
     ax_, ay_ = _mais_proximo(lx - 2 * c), _mais_proximo(ly - 2 * c)
-    n1 = Peca("estribo horizontal", f.bitola, f.quantidade, f.espacamento, (ax_, ay_, ax_, ay_, ganchos_n1(f.bitola)))
+    n1 = Peca("estribo horizontal", f.bitola, f.quantidade, f.espacamento, (ax_, ay_, ax_, ay_, ganchos_n1(f.bitola)),
+              as_req=f.as_nec / 2.0)               # por ramo: os dois ramos levam a tração
     h3 = _mais_proximo(h - par.desconto_n3)
     h2 = _mais_proximo(h3 - par.desconto_n2)
     # largura dos estribos verticais por dentro do N1: b − 2c − 2·φN1 − φv (D-436: dá 62 na 005, com N1 ø6.3, e 61

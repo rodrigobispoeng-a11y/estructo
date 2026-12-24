@@ -24,7 +24,7 @@ def test_criterios_de_conforto():
     lim = esc.limites_de_conforto()
     assert lim == pytest.approx({"blondel_min": 0.63, "blondel_max": 0.65, "espelho_min": 0.16, "espelho_max": 0.18,
                                  "piso_min": 0.28, "piso_max": 0.32, "modulo_piso": 0.05})
-    assert {*esc.CRITERIOS_CONFORTO, "escadas_empuxo_no_portico"} == set(cr.da_categoria("Escadas"))   # K.9d4: o empuxo
+    assert {*esc.CRITERIOS_CONFORTO, "escadas_empuxo_no_portico", "rampa_carga_do_pe"} == set(cr.da_categoria("Escadas"))   # K.9d4: o empuxo
 
 
 def test_escolhe_o_que_atende():

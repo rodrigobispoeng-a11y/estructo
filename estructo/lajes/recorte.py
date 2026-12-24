@@ -291,13 +291,16 @@ def painel_da_caixa(pavimento, laje, pts, cobrimento_viga, lambda_lim: float) ->
     return pn.Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim)
 
 
-def retangulo_da_vigota(subs, direcao: str, c: float):
-    """O painel do retângulo em que a vigota da coordenada transversal `c` está (o primeiro, na divisa); None fora."""
+def retangulos_da_vigota(subs, direcao: str, c: float) -> list:
+    """Os painéis dos retângulos em que a linha da coordenada transversal `c` tem vigota: um, ou um de cada lado da reentrância na
+    laje em U. Na divisa de dois retângulos vizinhos (vãos que se sobrepõem), só o primeiro."""
+    saida: list = []
     for p in subs:
         t0, t1 = (p.y0, p.y1) if direcao == "x" else (p.x0, p.x1)
-        if t0 - 1e-6 <= c <= t1 + 1e-6:
-            return p
-    return None
+        u0, u1 = p.eixos(direcao)
+        if t0 - 1e-6 <= c <= t1 + 1e-6 and all(u1 <= q.eixos(direcao)[0] + 1e-6 or u0 >= q.eixos(direcao)[1] - 1e-6 for q in saida):
+            saida.append(p)
+    return saida
 
 
 def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0, intereixo: float = 0.0,
@@ -308,8 +311,7 @@ def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0, intereix
     em_pilar = {ch[2][0] for ch in chanfros if len(ch) > 2 and ch[2] is not None}
     saida = {}
     for c in coords:
-        p = retangulo_da_vigota(subs, direcao, c)
-        if p is not None:
+        for p in retangulos_da_vigota(subs, direcao, c):
             f0, f1 = p.faces(direcao)
             # D-1393: a vigota sozinha na faixa mais estreita que o intereixo (o degrau do contorno) o TQS mede de eixo a
             # eixo das vigas (OBRA-3 L304, faixa de 32,5 cm: VT304A de 178 cm = 7 + 164 + 7)
@@ -319,9 +321,10 @@ def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0, intereix
                          for lado in (la, lb)) if chanfros else False
             ap = 0.0 if intereixo > 0 and t1 - t0 < intereixo - 1e-6 and not degrau else apoio
             # TR.2b: no pilar (canto da laje dentro dele, OBRA-10 L101 × P13) o apoio é só o fixo: VT101A 171 = 151 + 20
-            saida[round(c, 4)] = [(round(f0, 4), round(f1, 4),
-                                   tl.apoio_na_viga(p.apoios[la].b, ap, p.apoios[la].viga_id not in em_pilar),
-                                   tl.apoio_na_viga(p.apoios[lb].b, ap, p.apoios[lb].viga_id not in em_pilar))]
+            saida.setdefault(round(c, 4), []).append((
+                round(f0, 4), round(f1, 4),
+                tl.apoio_na_viga(p.apoios[la].b, ap, p.apoios[la].viga_id not in em_pilar),
+                tl.apoio_na_viga(p.apoios[lb].b, ap, p.apoios[lb].viga_id not in em_pilar)))
     return saida
 
 

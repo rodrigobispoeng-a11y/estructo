@@ -123,6 +123,12 @@ def extra_da_marca(tabela, fonte: str = "") -> tuple:
     return tabela, fonte or _aplicacao().font().toString()
 
 
+def entrada(projeto, edificio, extra=None):
+    """EM.32: a marca do modelo (`planta_folha.entrada_do_modelo`) contada num processo de trabalho da emissão."""
+    from estructo.desenho import planta_folha as plf
+    return plf.entrada_do_modelo(projeto, edificio, extra)
+
+
 def _com_a_fonte(app, fonte: str) -> None:
     """A fonte da janela (`QFont.toString`) no aplicativo do processo de trabalho."""
     if fonte and app.font().toString() != fonte:

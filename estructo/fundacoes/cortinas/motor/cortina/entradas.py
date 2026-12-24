@@ -32,8 +32,6 @@ TOL = 1e-9
 S_RAZAO_ESPACADA = 1.5        # s inicial = 1,5·D nas espaçadas (vão livre 0,5·D) — prática, D-112
 FOLGA_JUSTAPOSTA = .02        # m, s = D + 2 cm (mesma folga do pré-dimensionamento, D-100 hip. 3)
 S_RAZAO_SECANTE = .75         # s inicial = 0,75·(D + Dp)/2 nas secantes (e = 1/4 do Ø médio) — D-112
-PASSO_FICHA = .05             # m, ficha imposta inicial arredondada a 5 cm para cima
-GAMA_SAT_INICIAL = 20.        # kN/m³ (mesmo valor inicial do NA do muro, D-11; não normativo)
 TIPOS = P.CORTINA_TIPOS
 NOMES_TIPO = {'ESPACADA': 'espaçada', 'JUSTAPOSTA': 'justaposta', 'SECANTE': 'secante'}
 
@@ -70,86 +68,6 @@ def s_inicial(tipo, D, Dp=None):
     if tipo == 'JUSTAPOSTA':
         return _cm_cima(D + FOLGA_JUSTAPOSTA)
     return _cm_baixo(S_RAZAO_SECANTE * (D + Dp) / 2)
-
-
-def trocar_tipo(cortina, tipo):
-    """Troca o tipo do bloco `cortina` NO LUGAR e põe o s inicial do tipo novo (D-112); D, Dp e o
-    resto ficam. A viga acompanha se Dp (secante) passar de b. Devolve as mensagens."""
-    antes = cortina['tipo']
-    cortina['tipo'] = tipo
-    if tipo == antes:
-        return []
-    D, Dp = diametros(cortina)
-    cortina['s'] = s_inicial(tipo, D, Dp)
-    msgs = [f'Tipo {NOMES_TIPO[antes]} → {NOMES_TIPO[tipo]}: s = {_n(cortina["s"])} m '
-            f'({_regra_s(tipo)}; valor inicial editável, D-112).']
-    return msgs + acompanhar_diametro(cortina)
-
-
-def _regra_s(tipo):
-    return {'ESPACADA': '1,5·D, vão livre 0,5·D', 'JUSTAPOSTA': 'D + 2 cm',
-            'SECANTE': '0,75 do Ø médio, sobreposição de 1/4 do Ø'}[tipo]
-
-
-def acompanhar_diametro(cortina):
-    """D ou Dp maior que a largura b da viga de coroamento: b = max(D, Dp) + 0,20 m (D-78); a viga
-    nunca diminui. Altera NO LUGAR; devolve as mensagens."""
-    D, Dp = diametros(cortina)
-    Dmax = max(D, Dp)
-    v = cortina['viga']
-    if v['b'] >= Dmax - TOL:
-        return []
-    v['b'] = round(Dmax + P.VIGA_FOLGA_PADRAO, 9)
-    return [f'Viga de coroamento: b passou a {_n(v["b"])} m (max(D, Dp) + 0,20 m; a cabeça da estaca '
-            f'fica dentro da viga, D-78).']
-
-
-def ficha_inicial(ficha_calculada, H):
-    """Comprimento inicial da ficha imposta (m, a partir do fundo): a calculada ao 5 cm para cima;
-    sem ela, H (D-112)."""
-    if ficha_calculada is not None and ficha_calculada > TOL:
-        return round(math.ceil(round(ficha_calculada / PASSO_FICHA, 6)) * PASSO_FICHA, 4)
-    return float(H)
-
-
-def na_contido_inicial(segment):
-    """Cota do NA do lado contido ao ligar: topo do terreno contido (D-112, o mais desfavorável)."""
-    return round(P.cota_topo_cortina(segment), 9)
-
-
-def na_escavado_inicial(segment):
-    """Cota do NA do lado escavado ao ligar: fundo da escavação (base_level; D-112)."""
-    return float(segment['base_level'])
-
-
-def ligar_na(segment):
-    """NA informado exige γsat (project.validate): γsat inicial se faltar. Item 8.53d: em cada solo da tabela."""
-    if segment['soil'].get('gamma_sat') is None:
-        segment['soil']['gamma_sat'] = GAMA_SAT_INICIAL
-    for k in segment['cortina'].get('solos') or ():
-        if k.get('gamma_sat') is None:
-            k['gamma_sat'] = GAMA_SAT_INICIAL
-
-
-def ligar_vedacao(segment):
-    """Vedação de concreto projetado: fck >= classe mínima da CAA do trecho (Tab. 7.1), nunca
-    reduzido. Altera NO LUGAR."""
-    ve = segment['cortina']['vedacao']
-    if ve['tipo'] == 'concreto_projetado':
-        ve['fck'] = max(ve['fck'], P.FCK_MIN[segment['materials']['exposure_class']])
-
-
-def vao_ou_sobreposicao(cortina):
-    """Grandeza geométrica entre estacas vizinhas para mostrar ao lado do s (com o s INFORMADO):
-    ESPACADA vão livre s − D; JUSTAPOSTA folga s − D; SECANTE sobreposição e = (D + Dp)/2 − s.
-    Devolve {nome, rotulo, valor (m)}."""
-    D, Dp = diametros(cortina)
-    s = cortina['s']
-    if cortina['tipo'] == 'SECANTE':
-        return dict(nome='sobreposicao', rotulo='sobreposição e', valor=(D + Dp) / 2 - s)
-    if cortina['tipo'] == 'JUSTAPOSTA':
-        return dict(nome='folga', rotulo='folga s − D', valor=s - D)
-    return dict(nome='vao_livre', rotulo='vão livre s − D', valor=s - D)
 
 
 def s_de(cortina, valor):

@@ -247,14 +247,6 @@ def livre_barras(b, c, phi_t_mm, n, phi_mm, ramos=2):
     return min((v - u for u, v in zip(x, x[1:])), default=math.inf) - phi_mm / 1000.
 
 
-def folga_barras_ramos(b, c, phi_t_mm, n, phi_mm):
-    """Menor folga livre (m) entre uma barra e os ramos internos de 4 ramos, nas posições reais; 0 = barra encostada no ramo, como no canto."""
-    pt, phi = phi_t_mm / 1000., phi_mm / 1000.
-    x0, w = c + pt / 2., b - 2. * c - pt
-    return min(abs(x - (x0 + w * k / 3.)) - (phi + pt) / 2.
-               for x in posicoes_barras(b, c, phi_t_mm, n, phi_mm, 4) for k in (1, 2))
-
-
 def raio_gancho(phi_t_mm, fyk):
     """Raio do eixo da dobra do estribo (m): pino da Tab. 9.1 da NBR 6118:2026 / 2 + Øt/2, como no detalhamento."""
     phi = phi_t_mm / 1000.
@@ -290,11 +282,6 @@ def folga_gancho(b, c, phi_t_mm, n, phi_mm, ramos, rr):
         for perna in (xc - pt, xc + pt):
             folga = min([folga] + [abs(x - perna) - (phi + pt) / 2. for x in xs] + [abs(r - perna) - pt for r in outros])
     return folga
-
-
-def espacamento_livre_long(b, c, phi_t_mm, n, phi_mm):
-    """Espaçamento livre horizontal (m) entre n barras Ø numa camada: (b − 2c − 2Øt − n·Ø)/(n − 1)."""
-    return (b - 2. * c - 2. * phi_t_mm / 1000. - n * phi_mm / 1000.) / (n - 1)
 
 
 def raio_barras_estaca(D, cobrimento, phi_espiral_mm, phi_mm):

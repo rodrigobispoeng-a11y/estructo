@@ -25,7 +25,6 @@ from dataclasses import dataclass
 import numpy as np
 
 Ponto3 = tuple[float, float, float]
-MODOS_MEDICAO = ("Distância", "Ponto único", "Ângulo", "Inclinação")
 PONTOS_POR_MODO = {"Distância": 2, "Ponto único": 1, "Ângulo": 3, "Inclinação": 2}
 
 

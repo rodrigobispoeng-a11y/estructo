@@ -40,7 +40,6 @@ _CIRCULO = 3  # R10: x, y, raio (letras dos blocos de enchimento nas plantas ARP
 # Campos do cabeçalho do Ferro Inteligente (deslocamentos dentro do bloco de dados).
 _POS_POSICAO = 0x54  # conferido na V1/V8 do Mod-Padrão contra o desenho do TQS
 _POS_TIPO = 0x50
-_POS_ORDEM = 0x4C  # ordem de criação no desenho
 _POS_QUANTIDADE = 0x58
 _POS_MULTIPLICADOR = 0x5C
 _POS_BITOLA = 0x60

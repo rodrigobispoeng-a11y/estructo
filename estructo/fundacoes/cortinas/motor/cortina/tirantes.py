@@ -470,49 +470,6 @@ def verificar_longarina(segment, linha, k, Rd_m, L, n_vaos, secao):
             _ck(f'{nome}: cortante', _est(ef['V'] <= rv['VRd2'] + 1e-9), ef['V'], rv['VRd2'], det_v, 'NBR 6118:2026, 17.4.2.2', elemento='tirante', grupo_tirante='estrutura')]
 
 
-def instalar_linha(fases, k, linha):
-    """Item 8.53b (D-183): a linha entra na etapa k e segue nas seguintes; quem já a tem fica como está."""
-    for f in fases[k:]:
-        f.setdefault('apoios', [])
-        if not any(a.get('linha') == linha for a in f['apoios']):
-            f['apoios'].append(dict(tipo='tirante', linha=int(linha)))
-
-
-def tirar_linha(fases, k, linha):
-    """A linha sai da etapa k em diante: é a retirada na obra. Nas anteriores, fica."""
-    for f in fases[k:]:
-        f['apoios'] = [a for a in f.get('apoios') or [] if a.get('linha') != linha]
-
-
-def linhas_da_etapa(cortina, k):
-    """Números das linhas que entram na etapa k: as que ela tem, e a anterior não."""
-    fs = cortina.get('fases') or []
-    tem = {a.get('linha') for a in fs[k].get('apoios') or [] if a.get('linha')}
-    antes = {a.get('linha') for a in fs[k - 1].get('apoios') or [] if a.get('linha')} if k else set()
-    return sorted(tem - antes)
-
-
-def gravar_linhas_da_etapa(cortina, k, novas, origem):
-    """Grava as linhas da etapa k vindas da tabela. `novas`: as linhas; `origem`: o número de cada uma, ou None se é nova. A linha que sumiu da tabela é apagada, e as seguintes são renumeradas em todas as etapas; a nova vai para o fim e entra da etapa k em diante."""
-    linhas = cortina.setdefault('linhas_tirante', [])
-    fs = cortina.get('fases') or []
-    for n_, l in zip(origem, novas):
-        if n_ is not None:
-            linhas[n_ - 1] = l
-    fora = sorted(set(linhas_da_etapa(cortina, k)) - {n_ for n_ in origem if n_ is not None}, reverse=True)
-    for n_ in fora:
-        del linhas[n_ - 1]
-        for f in fs:
-            f['apoios'] = [a for a in f.get('apoios') or [] if a.get('linha') != n_]
-            for a in f['apoios']:
-                if a.get('linha') and a['linha'] > n_:
-                    a['linha'] -= 1
-    for n_, l in zip(origem, novas):
-        if n_ is None:
-            linhas.append(l)
-            instalar_linha(fs, k, len(linhas))
-
-
 def gerar_fases(segment, folga=None):
     """Fases por linha, na ordem das profundidades: escava até `folga` abaixo da linha, instala a linha, e a última fase escava até o fundo com todas (NBR 11682:2009, 8.3 g: descer só depois de protender os níveis de cima).
     Linha cuja escavação passa de H entra na fase final. Fases editáveis; os demais campos vêm dos padrões das fases novas."""

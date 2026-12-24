@@ -19,7 +19,6 @@ FONTE_LAJE = 'Haste: placa (Domingues, 1997). Talão: laje isostática (Molitern
 FONTE_T = 'NBR 6118:2026, 14.6.2.2, 17.2, 17.4 (modelo I), 18.3'
 N_NIVEIS = 11
 FAIXA_USUAL = (.4, .85)       # espaçamento/H: dos exemplos de Moliterno (3,00/7,00 e 4,00/5,65) e Domingues (3,50/4,20), não é limite: só aviso (D-176)
-COBRIMENTO_RASGO = .03
 
 
 def ativo(segment):

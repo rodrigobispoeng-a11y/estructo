@@ -37,8 +37,6 @@ FRACAO_DA_MEMORIA_LIVRE = 0.6
 VARIAVEIS_FIOS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
                   "NUMEXPR_NUM_THREADS")
 
-BELOW_NORMAL_PRIORITY_CLASS = 0x00004000   # Windows, SetPriorityClass (D-560, até 28/11/2026)
-NICE_ABAIXO_DO_NORMAL = 10                 # POSIX (CI fora do Windows)
 # D-980 (Eng. Rodrigo, 28/11/2026, cartão «Prioridade ociosa»: «sem comprometer completamente o uso do PC durante o
 # processamento»): os processos de trabalho rodam na prioridade ociosa, só com o processador que os outros programas
 # deixam livre; com a máquina parada, o tempo é o mesmo. A linha de cálculo do processo principal segue na normal (ela

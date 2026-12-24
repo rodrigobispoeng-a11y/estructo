@@ -1703,16 +1703,5 @@ def arranjos_escolhidos(project):
     return {k: float(v) for k, v in (m.get('arranjos') or {}).items() if k in CHAVES_ARRANJO and v}
 
 
-def opcoes_arranjo(a, cover):
-    """Arranjos equivalentes de uma malha do detalhe (det['armaduras'][chave], áreas em cm²):
-    um por bitola de rules.BITOLAS, com a mesma As exigida, a mesma largura e o mesmo espaçamento
-    máximo. Devolve [] quando a malha não tem largura registrada."""
-    if not a or a.get('req') is None or not a.get('largura'):
-        return []
-    req = a['req']*1e-4
-    return [dict(dz.arranjo(req, a['largura'], a['h_arr'], cover, phi), largura=a['largura'])
-            for phi in rules.bitolas()]
-
-
 def _publico(a):
     return {k: (cm2(v) if k in ('req', 'calc', 'minimo', 'As') else v) for k, v in a.items()}

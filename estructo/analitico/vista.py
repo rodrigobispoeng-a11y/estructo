@@ -142,7 +142,9 @@ def eixos_locais(barra: ct.BarraAnalitica, a: Vetor, b: Vetor) -> tuple[Vetor, V
 
 def tipo_do_traco(barra: ct.BarraAnalitica) -> str:
     if barra.tipo == "elo_rigido":
-        return "elo"
+        return "bloco" if any(o.motivo == "bloco" for o in barra.origem) else "elo"      # SE.7c: o bloco sobre estacas
+    if barra.tipo == "estaca":
+        return "estaca"
     if barra.tipo == "grelha_laje":
         return "laje"
     if barra.tipo == "grelha_viga":
@@ -274,6 +276,8 @@ def rotulos(cena: CenaAnalitica, nomes: dict[str, str], tipos=("pilar", "viga", 
         if t.tipo not in tipos or t.elemento_id in ocultos or t.elemento_id not in nomes:
             continue
         nivel = round(min(t.a[2], t.b[2]), 3) if t.tipo == "pilar" else round((t.a[2] + t.b[2]) / 2, 3)
+        if t.tipo == "estaca":
+            nivel = 0.0                       # um rótulo por estaca
         grupos.setdefault((t.tipo, t.elemento_id, nivel), []).append(t)
     saida = []
     for (tipo, elemento, _n), tracos in sorted(grupos.items()):

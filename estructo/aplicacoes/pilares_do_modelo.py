@@ -35,6 +35,7 @@ lances (níveis, cotas, seção), mesmo arranjo e as mesmas posições.
 """
 from __future__ import annotations
 
+import gc
 import math
 from dataclasses import replace
 from typing import NamedTuple
@@ -840,10 +841,12 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
 
 
 def _soltar_indices(snap) -> None:
-    """PG.65: os índices de um pórtico grande (o pequeno fica com os dele, que custam pouco e servem depois)."""
+    """PG.65: os índices de um pórtico grande (o pequeno fica com os dele, que custam pouco e servem depois). PG.68: com a
+    coleta de ciclos, porque a 2ª ordem em matrizes roda com o coletor parado (PG.71) e deixa ~1 GB à espera dele."""
     from estructo.aplicacoes.portico_em_etapas import grande
     if snap is not None and grande(snap):
         snap.soltar_indices()
+        gc.collect()
 
 
 def soltar_contas_do_portico(portico) -> dict | None:

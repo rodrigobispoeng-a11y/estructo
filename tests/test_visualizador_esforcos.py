@@ -449,7 +449,7 @@ def test_faixa_enxuta_menus_que_ficam_abertos_e_grupos_do_contexto(qtbot):
     from estructo_ui.janelas.visualizador_esforcos import MenuFixo
     j, p, b = _janela(qtbot)
     faixa = j.findChild(QScrollArea, "faixaBotoesEsforcos")
-    assert len(faixa.findChildren(QToolButton)) <= 32                   # eram 61 (contando os das opções)
+    assert len(faixa.findChildren(QToolButton)) <= 34   # eram 61, contando os das opções; SE.7c: + 2, só com a fundação
     m = j.menu_elementos.defaultAction().menu()
     assert isinstance(m, MenuFixo)
     desmarcar = next(a for a in m.actions() if a.text() == "Desmarcar todos")

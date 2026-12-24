@@ -13,8 +13,9 @@ A memória não calcula: escreve as verificações que o motor fez, cada uma com
 
 O texto do motor já vem em português (vírgula decimal); `texto_pt` passa as forças para tf (tf na tela, decisão do
 Eng. Rodrigo): kN → tf, kN·m → tf·m, kN/m → tf/m, kPa → tf/m², pelo fator 9,80665; quando a comparação tem a unidade
-só no lado direito («VSd = 43,22 ≤? VRd1 = 110,99 kN/m»), o lado esquerdo é convertido junto. As tensões no concreto
-(MPa) e as aberturas (mm) ficam como estão.
+só no lado direito («VSd = 43,22 ≤? VRd1 = 110,99 kN/m»), o lado esquerdo é convertido junto, e os termos da conta que o
+motor escreve sem unidade («Md = γn·M = 1,00·12,45 = 12,45 kN·m/m») também (`_CONTAS`), para a conta fechar em tf. As
+tensões no concreto (MPa) e as aberturas (mm) ficam como estão.
 """
 from __future__ import annotations
 
@@ -27,10 +28,27 @@ KN_POR_TF = 9.80665
 ESTADOS = {"Atende": me.ATENDE, "Não atende": me.NAO_ATENDE}
 NAO_APLICAVEL = "Não aplicável"
 _UNIDADES = {"kN·m/m": "tf·m/m", "kN·m": "tf·m", "kN/m²": "tf/m²", "kN/m": "tf/m", "kN/estaca": "tf/estaca",
-             "kN": "tf", "kPa": "tf/m²"}
+             "kN": "tf", "kPa": "tf/m²", "kN/m³": "tf/m³", "kN·m²": "tf·m²", "kN·m/estaca": "tf·m/estaca",
+             "kN·m²/estaca": "tf·m²/estaca", "kN/m/m": "tf/m/m"}
 _NUM = r"(?<![\d,.])(-?\d+(?:,\d+)?)"
-_UNI = r"(kN·m/m|kN·m|kN/m²|kN/m|kN/estaca|kN|kPa)(?![\w²/·])"
+_UNI = r"(kN·m²/estaca|kN·m/estaca|kN·m/m|kN·m²|kN·m|kN/m/m|kN/m³|kN/m²|kN/m|kN/estaca|kN|kPa)(?![\w²/·])"
 _OP = r"(\s*(?:≤\?|≥\?|<=|>=|≤|≥|<|>)\s*(?:[^\s\d;()][^\s;()]*\s*=\s*)?)"   # «≤? VRd1 = »
+_FORCA = r"(?:VSd|VRd[123]|Vc0?|Vsw|Md|Vd|G|C|E_A1?)"
+_X = r"(?<![\d,.])-?\d+(?:,\d+)?"
+# as contas em que o motor põe a unidade só no fim: o trecho achado e quais dos números dele são força, momento ou pressão
+_CONTAS = tuple((re.compile(p), quais) for p, quais in (
+    (rf"γn·M = {_X}·{_X}(?= = )", (1,)),                                          # «1,00·12,45 = 12,45 kN·m/m»
+    (rf"\(Ø/2 \+ d/2\) = {_X} − {_X}(?=·\()", (-2, -1)),                          # «V − q·(Ø/2 + d/2) = 134,66 − 107,73·(…»
+    (rf"sen²θ\) = {_X}(?=/\()", (-1,)),                                           # σ da biela: R/((t/2)·sen²θ)
+    (rf"tg\(k1·φ'\) = {_X}(?=·tg)", (-1,)),                                       # atrito
+    (rf"k2·c'·B = {_X}·{_X}(?=·)", (-1,)),                                        # coesão
+    (rf"(?:q·ψ1|frente·D|kh·D) = {_X}(?=·{_X} = )", (-1,)),
+    (rf"5·p_d·l/8 = 5·{_X}(?=·)", (-1,)),                                         # vedação da cortina
+    (rf"FS = [^=;\d]\S* = {_X}/{_X}(?= = )", (-2, -1)),                           # qu/σ, E_p,disp/E_p,mob, F_máx/T
+    (rf"{_X}(?: \+ {_X})+(?= = {_X} ?{_UNI})", None),                              # parcelas: «a + b + c = X kPa»
+    (rf"{_X}(?= / {_X} ?{_UNI})", None),                                          # «σmáx / σmín kPa»
+    # «VRd2 = a, Vc = b, VRd3 = c kN»; o termo antes de «≤»/«>» com a unidade logo depois já é da regra do `_OP`
+    (rf"(?:{_FORCA} = {_X}(?:, | e | ≤\?? | > ))*{_FORCA} = {_X}(?:, | e )(?={_FORCA} = {_X} ?{_UNI})", None)))
 PARTES_MURO = {"fuste": "Fuste", "ponta": "Base: ponta", "talão": "Base: talão", "talao": "Base: talão",
                "base": "Base: detalhamento e distribuição", "bloco": "Bloco sobre estacas", "estaca": "Estacas",
                "estacas": "Estacas", "dente": "Dente"}
@@ -48,10 +66,26 @@ def _tf(numero: str) -> str:
     return _br(float(numero.replace(",", ".")) / KN_POR_TF)
 
 
+def _contas_em_tf(t: str) -> str:
+    """Os termos de força, momento e pressão sem unidade das contas do motor (`_CONTAS`) em tf, para a conta fechar com o
+    resultado, que tem a unidade."""
+    for padrao, quais in _CONTAS:
+        def troca(m, quais=quais):
+            texto = m.group(0)
+            numeros = [x for x in re.finditer(_NUM, texto) if texto[:x.start()][-1:] in ("", " ", "·", "/", "(")]
+            for x in reversed(numeros if quais is None else [numeros[i] for i in quais]):
+                texto = texto[:x.start()] + _tf(x.group(1)) + texto[x.end():]
+            return texto
+        t = padrao.sub(troca, t)
+    # o solo à frente do dente vem sem unidade: «(…; solo à frente γ = 18,0, φ' = 30,0°, c' = 0,0; …»
+    return re.sub(rf"(solo à frente γ = )({_X})(, φ' = {_X}°, c' = )({_X})",
+                  lambda m: f"{m[1]}{_tf(m[2])} tf/m³{m[3]}{_tf(m[4])} tf/m²", t)
+
+
 def texto_pt(t: str, atende: bool | None = None) -> str:
     """O texto de conta do motor (já com vírgula decimal) com as forças em tf e o «≤?» resolvido pela situação («≤»
     quando atende, «×» quando não: a comparação fica, sem afirmar o que não vale)."""
-    t = _limpo(t)
+    t = _contas_em_tf(_limpo(t))
     # «a ≤? b kN/m»: o lado esquerdo sem unidade é da mesma grandeza do direito
     t = re.sub(_NUM + _OP + _NUM + r" ?" + _UNI, lambda m: f"{_tf(m.group(1))}{m.group(2)}{m.group(3)} {m.group(4)}", t)
     t = re.sub(_NUM + r" ?" + _UNI, lambda m: f"{_tf(m.group(1))} {_UNIDADES[m.group(2)]}", t)

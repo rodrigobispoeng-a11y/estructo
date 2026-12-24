@@ -79,7 +79,9 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
         return pavimento                    # _construir acusa o erro
     def construtor(sub: str):
         return lambda c, d, cam: _construir(c, d, f"{caminho}.{sub}")
-    return {**pavimento,
+    # TR.2 (D-2741): os pares de temperatura em tupla, como no modelo (o JSON devolve lista)
+    pares = {c: tuple(pavimento[c]) for c in ("temperatura", "temperatura_2") if isinstance(pavimento.get(c), list)}
+    return {**pavimento, **pares,
             "vigas": [construir_viga(v, construtor(f"vigas[{j}]")) for j, v in enumerate(pavimento.get("vigas", []))],
             "lajes": [construir_laje(lj, construtor(f"lajes[{j}]")) for j, lj in enumerate(pavimento.get("lajes", []))],
             "aberturas": [construir_abertura(a, construtor(f"aberturas[{j}]"))

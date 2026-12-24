@@ -44,7 +44,7 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
-from estructo.analitico import contrato as ct
+from estructo.analitico import contrato as ct, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
@@ -163,7 +163,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                             diag)                                                          # D-834
     if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
         cargas = cargas_em_tres_casas_tf(cargas)
-    return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+    carregada = _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+    return temperatura.na_grelha(projeto, edificio, carregada, pav)                          # TR.2 (D-2741)
 
 
 def _com_area_sem_pilares(projeto, edificio, s, laje_id: str, totais: dict) -> dict:
@@ -615,10 +616,11 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
     from estructo.analitico.cortina_portico import cargas_das_cortinas
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
-    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
-                       usuario=_casos_do_usuario(projeto, edificio),
-                       excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,
-                       empuxos=sorted({c.caso for c in empuxos}))
+    carregado = _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
+                            usuario=_casos_do_usuario(projeto, edificio),
+                            excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,
+                            empuxos=sorted({c.caso for c in empuxos}))
+    return temperatura.no_portico(projeto, edificio, carregado)                              # TR.2 (D-2741)
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------

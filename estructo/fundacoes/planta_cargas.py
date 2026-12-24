@@ -44,6 +44,8 @@ TITULO_VTN = " - VTN"
 # casos do Estructo → nome curto e título do TQS
 CURTOS = {"PP": ("PP", "Peso Próprio"), "Permanente": ("PERM", "Cargas permanentes"),
           "Variável": ("ACID", "Cargas acidentais"), "Variável reduzida": ("ACID_R", "Cargas acidentais - Reduzidas"),
+          "Temperatura 1": ("TEMP1", "Temperatura (1)"), "Temperatura 2": ("TEMP2", "Temperatura (2)"),
+          "Retração": ("RETR", "Retração"),                                                    # TR.2 (D-2742)
           "Empuxo": ("EMPU", "Empuxo"), "Peso do aterro": ("ATER", "Peso do aterro"),
           "Sobrecarga no aterro": ("SATER", "Sobrecarga no aterro"),
           "Hiperestático de protensão": ("HIPER", "Hiperestático de protensão"),
@@ -138,8 +140,8 @@ def _fator(f: float) -> str:
 
 
 def _classe(parcelas, tipos) -> str:
-    """PERM (só permanentes), PERMACID (com variáveis verticais) ou ACIDCOMB (com vento ou desaprumo), como o TQS."""
-    if any(tipos.get(k) in ("vento", "desaprumo") for k, _f in parcelas):
+    """PERM (só permanentes), PERMACID (com variáveis verticais) ou ACIDCOMB (com vento, desaprumo ou temperatura), como o TQS."""
+    if any(tipos.get(k) in ("vento", "desaprumo", "temperatura") for k, _f in parcelas):
         return "ACIDCOMB"
     if any(tipos.get(k) in ("variável", "variável reduzida") for k, _f in parcelas):
         return "PERMACID"
@@ -224,10 +226,20 @@ def casos_da_planta(snap, combs, gama_f: float, psi2_padrao: float, com_vtn: boo
         elu2 = [c for c in elu2 if any(k == sr.CASO for k, _f in c.parcelas)]
     else:
         elu2 = []
+    # COMBFLU com as indiretas, como o TQS (PORFOR.LST da EST-TEMP-SONDA, D-2742): a retração × 1 e ψ2 da temperatura, uma
+    # combinação por caso de temperatura; na de incêndio (excepcional) as duas ficam fora (NBR 6118:2023, tabela 11.1)
+    retr = tuple((c, 1.0) for c in simples if tipos[c] == "retração")
+    termicas = [((c, psi2[c]),) for c in simples if tipos[c] == "temperatura" and psi2[c] > 0] or [()]
     fogo = _situacao_quase_permanente(snap, tipos, psi2, "FOGO")
     grupos = {"ELU1": [c.parcelas for c in elu1], "ELU2": [c.parcelas for c in elu2],
-              "FOGO": [fogo], "COMBFLU": [fogo]}
+              "FOGO": [fogo], "COMBFLU": [fogo + retr + t for t in termicas]}
     nomes_situacao = {"FOGO": "PERMVAR", "COMBFLU": "COMBFLU"}
+
+    posicao = {"retração": 1, "variável": 2, "variável reduzida": 2, "temperatura": 3}     # a ordem do texto no TQS
+    if termicas != [()] or retr:
+        for lst in grupos.values():
+            lst[:] = [tuple(sorted(p, key=lambda x: posicao.get(tipos.get(x[0]), 0 if "perm" in tipos.get(x[0], "")
+                                                                else 4))) for p in lst]
 
     def bloco_combinacoes(vtn):
         sv = SUFIXO_VTN if vtn else ""

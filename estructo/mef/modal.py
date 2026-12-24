@@ -127,7 +127,7 @@ def calcular(m: Modelo, n_modos: int = 12, malha: mm.MalhaGerada | None = None) 
     u /= t.reshape(-1, k)[maior, np.arange(k)]
     zero = np.zeros((len(g.trechos), 3, k))
     return ResultadoModal(m, g, [f"Modo {i + 1}" for i in range(k)], u.reshape(n, 6, k), np.zeros((n, 6, k)), np.zeros(0, int),
-                          **an._esforcos_areas(m, g, s.lote, s.eixos, u, s.grupo),
+                          **an._esforcos(s, u),
                           trecho_f=an._forcas_trechos(s.barras, s.pontas, zero, zero, u), trecho_q=zero, trecho_dq=zero,
                           eixos_barra=s.barras.r if s.barras is not None else np.zeros((0, 3, 3)), equilibrio=np.zeros((6, k)),
                           carga_total=np.zeros((6, k)), avisos=list(g.avisos), frequencias=np.sqrt(np.maximum(w2, 0.0)) / (2 * math.pi),

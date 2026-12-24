@@ -47,13 +47,31 @@ class MalhaGerada:
     no_do_ponto: dict[int, int] = field(default_factory=dict)   # id do ponto → nó
     eixos: dict[int, np.ndarray] = field(default_factory=dict)  # id da área → linhas e1, e2, e3
     avisos: list[str] = field(default_factory=list)
+    hexas: np.ndarray = field(default_factory=lambda: np.zeros((0, 8), int))       # sólidos: base anti-horária e topo
+    solido: np.ndarray = field(default_factory=lambda: np.zeros(0, int))           # id do sólido de cada um
+
+    @cached_property
+    def _pele(self) -> tuple[np.ndarray, np.ndarray]:
+        from estructo.mef import malha_solidos as ms
+        k = ms.pele(self.hexas)
+        return ms.faces_dos_elementos(self.hexas)[k], k // 6
+
+    @property
+    def pele_quads(self) -> np.ndarray:
+        """As faces de elemento sólido à vista, com a normal para fora."""
+        return self._pele[0]
+
+    @property
+    def pele_dono(self) -> np.ndarray:
+        return self.solido[self._pele[1]]
 
     @cached_property
     def arestas(self) -> np.ndarray:
-        """Lados dos elementos, sem repetir (n, 2)."""
-        if not len(self.quads):
+        """Lados dos elementos (dos sólidos, os à vista), sem repetir (n, 2)."""
+        q = np.concatenate([self.quads, self.pele_quads]) if len(self.hexas) else self.quads
+        if not len(q):
             return np.zeros((0, 2), int)
-        a, b = self.quads.ravel(), np.roll(self.quads, -1, axis=1).ravel()
+        a, b = q.ravel(), np.roll(q, -1, axis=1).ravel()
         n = len(self.nos)
         chave = np.unique(np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b))
         return np.column_stack([chave // n, chave % n])
@@ -473,6 +491,9 @@ def _malha_grande() -> ModeloInvalido:
 
 # ------------------------------------------------------------------------------------------------ o modelo inteiro
 def gerar(m: Modelo) -> MalhaGerada:
+    if m.solidos:
+        from estructo.mef import malha_solidos as ms
+        return ms.gerar(m)
     h = float(m.malha.tamanho)
     if not h > 0 or m.malha.divisoes_barra < 1:
         raise ModeloInvalido("o tamanho do elemento e as divisões da barra têm de ser positivos")
@@ -729,6 +750,7 @@ def _sem_nos_soltos(m: Modelo, g: MalhaGerada) -> MalhaGerada:
     """Pontos do modelo que não tocam barra nem área saem da malha, com aviso (carga neles é erro)."""
     usado = np.zeros(len(g.nos), bool)
     usado[g.quads.ravel()] = True
+    usado[g.hexas.ravel()] = True
     for t in g.trechos:
         usado[[t.i, t.j]] = True
     if usado.all():
@@ -741,7 +763,7 @@ def _sem_nos_soltos(m: Modelo, g: MalhaGerada) -> MalhaGerada:
         g.avisos.append("Pontos fora da estrutura, ignorados: " + ", ".join(map(str, soltos)) + ".")
     novo = np.cumsum(usado) - 1
     g.nos = g.nos[usado]
-    g.quads = novo[g.quads]
+    g.quads, g.hexas = novo[g.quads], novo[g.hexas]
     for t in g.trechos:
         t.i, t.j = int(novo[t.i]), int(novo[t.j])
     g.no_do_ponto = {k: int(novo[n]) for k, n in g.no_do_ponto.items() if usado[n]}

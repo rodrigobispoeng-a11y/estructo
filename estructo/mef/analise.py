@@ -18,7 +18,7 @@ depende da malha (como no SAP2000); a análise avisa. Para engastar, prolongue a
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import scipy.sparse as sp
@@ -28,7 +28,9 @@ from estructo.analitico.solver import nucleo as nu
 from estructo.mef import barras_lote as bl
 from estructo.mef import cascas_lote as cl
 from estructo.mef import malha as mm
-from estructo.mef.modelo import ATIVOS, CARGAS, ELS, ELU, GL, PLACA, PLANO, Modelo, ModeloInvalido
+from estructo.mef import malha_solidos as ms
+from estructo.mef import solidos_lote as sl
+from estructo.mef.modelo import ATIVOS, CARGAS, ELS, ELU, GL, PLACA, PLANO, Hidrostatica, Modelo, ModeloInvalido
 
 ESTACOES = 5                    # seções por trecho de barra nos diagramas
 PASSOS_2A = 25                  # soluções por combinação na segunda ordem
@@ -50,6 +52,31 @@ GRANDEZAS = {
     "u": ("Deslocamento total", "m", False), "ux": ("Deslocamento UX", "m", False),
     "uy": ("Deslocamento UY", "m", False), "uz": ("Deslocamento UZ", "m", False),
 }
+
+# grandezas dos sólidos, nos eixos globais
+_TENSOES_3D = {"sx": "SXX", "sy": "SYY", "sz": "SZZ", "txy": "SXY", "tyz": "SYZ", "tzx": "SZX"}
+GRANDEZAS_SOLIDO = {
+    **{k: (f"Tensão {n}", "kN/m²", False) for k, n in _TENSOES_3D.items()},
+    "smax": ("Tensão principal máxima", "kN/m²", False), "smin": ("Tensão principal mínima", "kN/m²", False),
+    "vm": ("Tensão de von Mises", "kN/m²", False), "solo": GRANDEZAS["solo"], **{k: GRANDEZAS[k] for k in ("u", "ux", "uy", "uz")},
+}
+
+
+@dataclass
+class Solidos:
+    """Resultado dos sólidos. Os nós de resultado são um por nó da malha e material: a média não atravessa a troca de material."""
+    hexas: np.ndarray                                        # (k, 8) nos nós de resultado
+    tensoes: np.ndarray                                      # (nós de resultado, 6, casos)
+    centro: np.ndarray                                       # (k, 6, casos)
+    solo: np.ndarray                                         # (nós da malha, casos), pressão no apoio elástico
+
+    def corte(self, r: "Resultado", fica: np.ndarray) -> "Resultado":
+        """O resultado só com os elementos `fica`, com a pele deles à vista."""
+        k = np.flatnonzero(fica)
+        p = ms.pele(self.hexas[k])
+        g = replace(r.malha, hexas=r.malha.hexas[k], solido=r.malha.solido[k])
+        return replace(r, malha=g, quads=ms.faces_dos_elementos(self.hexas[k])[p],
+                       solidos=replace(self, hexas=self.hexas[k], centro=self.centro[k]))
 
 
 @dataclass
@@ -80,6 +107,11 @@ class Resultado:
     avisos: list[str] = field(default_factory=list)
     proprias: list[str] = field(default_factory=list)        # combinações com solução própria (P-Δ), nas colunas depois dos casos
     amplificacao: dict[str, float] = field(default_factory=dict)       # maior deslocamento sobre o de primeira ordem
+    solidos: Solidos | None = None                           # com eles, `no` e `quads` são os da pele
+
+    @property
+    def grandezas(self) -> dict:
+        return GRANDEZAS if self.solidos is None else GRANDEZAS_SOLIDO
 
     # ------------------------------------------------------------------ escolha do caso ou da combinação
     def nomes(self) -> list[str]:
@@ -121,6 +153,16 @@ class Resultado:
         if grandeza in ("u", "ux", "uy", "uz"):
             d = (self.u @ f)[self.no, :3]
             return np.linalg.norm(d, axis=1) if grandeza == "u" else d[:, "xyz".index(grandeza[1])]
+        if self.solidos is not None:
+            if grandeza == "solo":
+                return (self.solidos.solo @ f)[self.no]
+            t = self.solidos.tensoes @ f
+            if grandeza in sl.TENSOES:
+                return t[:, sl.TENSOES.index(grandeza)]
+            if grandeza == "vm":
+                x, y, z, xy, yz, zx = t.T
+                return np.sqrt(((x - y) ** 2 + (y - z) ** 2 + (z - x) ** 2) / 2 + 3 * (xy ** 2 + yz ** 2 + zx ** 2))
+            return np.linalg.eigvalsh(_tensor(t))[:, 2 if grandeza == "smax" else 0]
         if grandeza == "solo":
             w = np.einsum("gi,gi->g", (self.u @ f)[self.no, :3], self.normal)
             return -self.kv * w * np.where(self.normal[:, 2] < -1e-9, -1.0, 1.0)
@@ -134,6 +176,9 @@ class Resultado:
 
     def principais(self, nome: str, face: str = SUPERIOR) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """No centro de cada elemento: (σ máx, σ mín, direção global da máxima, direção global da mínima)."""
+        if self.solidos is not None:
+            w, v = np.linalg.eigh(_tensor((self.solidos.centro @ self.fatores(nome))[ms.pele(self.malha.hexas) // 6]))
+            return w[:, 2], w[:, 0], v[:, :, 2], v[:, :, 0]
         e = self.esf_centro @ self.fatores(nome)
         sx, sy, txy = _tensoes(e, self.t[self.quads[:, 0]], FACES[face])
         c, r = (sx + sy) / 2, np.hypot((sx - sy) / 2, txy)
@@ -174,6 +219,11 @@ class Resultado:
         s = (np.array([self.malha.trechos[k].s0 for k in ks])[:, None] + x[ks]).ravel()
         um_so = len(self.envoltoria(nome)) == 1
         return s, {e: y[0, ks].ravel() if um_so else y[:, ks].reshape(2, -1) for e, y in v.items()}
+
+
+def _tensor(t: np.ndarray) -> np.ndarray:
+    x, y, z, xy, yz, zx = t.T
+    return np.array([[x, xy, zx], [xy, y, yz], [zx, yz, z]]).transpose(2, 0, 1)
 
 
 def _tensoes(e: np.ndarray, t: np.ndarray, face: float):
@@ -219,6 +269,8 @@ class Montagem:
     ativo: np.ndarray
     il: np.ndarray
     kl: sp.csr_matrix
+    solidos: sl.LoteSolidos | None = None
+    K_solo: sp.csr_matrix | None = None                      # apoio elástico nas faces dos sólidos, já dentro de K
 
 
 def _espalhar(gl: np.ndarray, k: np.ndarray, n: int) -> sp.csr_matrix:
@@ -232,7 +284,12 @@ def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
     g = malha or mm.gerar(m)
     n, casos = len(g.nos), [c.nome for c in m.casos]
     col = {c: k for k, c in enumerate(casos)}
-    ativo = np.tile(ATIVOS[m.tipo], n)
+    ativo = np.tile(ATIVOS[m.tipo], (n, 1))
+    if len(g.hexas):                                                      # nó só de sólidos não tem rotação
+        gira = np.zeros(n, bool)
+        gira[[k for t in g.trechos for k in (t.i, t.j)]] = True
+        ativo[~gira, 3:] = False
+    ativo = ativo.ravel()
     F = np.zeros((6 * n, len(casos)))
     lote, eixos, gama, grupo = _lote(m, g)
     barras = _barras(m, g)
@@ -242,6 +299,10 @@ def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
     pontas = np.array([(t.i, t.j) for t in g.trechos], int).reshape(-1, 2)
     if barras is not None:
         K = K + _espalhar(_gls(pontas), _girar(barras.kc, barras.r), 6 * n)
+    solidos, K_solo = _solidos(m, g), None
+    if solidos is not None:
+        K_solo = _apoio_elastico_das_faces(m, g)
+        K = K + _espalhar(_gls3(g.hexas), solidos.rigidez(), 6 * n) + K_solo + _giro_das_barras_no_solido(g, solidos)
     trecho_q, trecho_dq = _cargas(m, g, col, F, lote, gama, barras, pontas)
     preso, mola = _apoios(m, g, n)
     preso &= ativo
@@ -252,7 +313,60 @@ def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
     il = np.flatnonzero(livre)
     kl = apoiada[il][:, il]
     return Montagem(m, g, casos, lote, eixos, grupo, barras, pontas, K, F, trecho_q, trecho_dq, preso, mola, ativo, il,
-                    ((kl + kl.T) / 2).tocsr())
+                    ((kl + kl.T) / 2).tocsr(), solidos, K_solo)
+
+
+def _solidos(m: Modelo, g: mm.MalhaGerada) -> sl.LoteSolidos | None:
+    if not len(g.hexas):
+        return None
+    mat = {s.id: m.material(s.material) for s in m.solidos}
+    return sl.LoteSolidos(g.nos[g.hexas], *(np.array([v(mat[k]) for k in g.solido.tolist()])
+                                            for v in (lambda x: x.e * 1000.0, lambda x: x.nu)))
+
+
+def _giro_das_barras_no_solido(g: mm.MalhaGerada, lote: sl.LoteSolidos) -> sp.csr_matrix:
+    """D-2655: o nó do sólido não tem rotação. A da barra que chega nele prende-se ao giro médio do sólido, ω = ½·rot(u) no centro dos
+    elementos do nó, com a rigidez G·V de cada um (a penalidade da rotação no plano de Hughes e Brezzi, 1989). O momento entra no
+    sólido como binários na região desses elementos, em equilíbrio; giro de corpo rígido não gera esforço."""
+    n = 6 * len(g.nos)
+    nos = np.unique([k for t in g.trechos for k in (t.i, t.j)]).astype(int)
+    e, canto = np.nonzero(np.isin(g.hexas, nos))
+    if not len(e):
+        return sp.csr_matrix((n, n))
+    d = lote.derivadas_no_centro()[e]
+    b = np.zeros((len(e), 3, 27))
+    for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):                         # ω_i = ½·(∂u_k/∂x_j − ∂u_j/∂x_k)
+        b[:, i, k:24:3], b[:, i, j:24:3], b[:, i, 24 + i] = d[:, j] / 2, -d[:, k] / 2, -1.0
+    rigidez = (lote.e / (2 * (1 + lote.nu)) * lote.det.sum(axis=1))[e]
+    gls = np.concatenate([_gls3(g.hexas[e]), 6 * g.hexas[e, canto][:, None] + np.arange(3, 6)], axis=1)
+    return _espalhar(gls, b.transpose(0, 2, 1) @ b * rigidez[:, None, None], n)
+
+
+def _gls3(nos: np.ndarray) -> np.ndarray:
+    return (6 * nos[:, :, None] + np.arange(3)).reshape(len(nos), 3 * nos.shape[1])
+
+
+def _pontos_da_face(x: np.ndarray):
+    """Dos quadriláteros (n, 4, 3) no espaço, em cada ponto de Gauss: (N (4,), normal vezes o elemento de área (n, 3))."""
+    for xi, eta in cl.GAUSS:
+        n, d = cl._forma(xi, eta)
+        a = np.einsum("ij,njk->nik", d, x)
+        yield n, np.cross(a[:, 0], a[:, 1])
+
+
+def _apoio_elastico_das_faces(m: Modelo, g: mm.MalhaGerada) -> sp.csr_matrix:
+    """kv·∫(N·n)ᵀ(N·n) dA nas faces com mola, só na direção da normal."""
+    K = sp.csr_matrix((6 * len(g.nos),) * 2)
+    for v in m.vinculos_face:
+        if v.mola > 0:
+            q = ms.quads_da_face(m, g, v.solido, v.face)
+            k = np.zeros((len(q), 12, 12))
+            for n, da in _pontos_da_face(g.nos[q]):
+                area = np.linalg.norm(da, axis=1)[:, None]
+                b = np.einsum("a,nd->nad", n, da / area).reshape(len(q), 12)
+                k += v.mola * area[..., None] * b[:, :, None] * b[:, None, :]
+            K = K + _espalhar(_gls3(q), k, K.shape[0])
+    return K
 
 
 def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
@@ -285,15 +399,17 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
     R = np.where(s.preso[:, None], interna - F, 0.0) - np.where(s.ativo, s.mola, 0.0)[:, None] * u
     apoiados = np.flatnonzero((s.preso | (s.mola > 0) & s.ativo).reshape(n, 6).any(axis=1))
     solo = _forca_do_solo(s.lote, g, s.eixos, u)
+    if s.K_solo is not None:
+        solo = solo + _resultante(-(s.K_solo @ u), g.nos)
     total, reacoes = _resultante(F, g.nos), _resultante(R, g.nos)
     equilibrio = total + reacoes + solo
     if proprias:                                                         # as cargas giram com a estrutura: só as forças
         equilibrio[3:, len(s.casos):] = 0.0
     return Resultado(m, g, s.casos, u.reshape(n, 6, -1), R.reshape(n, 6, -1), apoiados,
-                     **_esforcos_areas(m, g, s.lote, s.eixos, u, s.grupo),
+                     **_esforcos(s, u),
                      trecho_f=trecho_f, trecho_q=q, trecho_dq=dq,
                      eixos_barra=barras.r if barras is not None else np.zeros((0, 3, 3)),
-                     equilibrio=equilibrio, carga_total=total, avisos=list(g.avisos) + _barras_na_area(m, g),
+                     equilibrio=equilibrio, carga_total=total, avisos=list(g.avisos) + _barras_na_area(m, g) + _barras_no_solido(g),
                      proprias=proprias, amplificacao=amplificacao)
 
 
@@ -327,6 +443,10 @@ def _segunda_ordem(s: Montagem, nome: str, fat: np.ndarray, u: np.ndarray) -> _O
         if s.lote is not None:
             ul = np.einsum("mij,mbj->mbi", s.eixos, u.reshape(-1, 6)[s.g.quads].reshape(-1, 8, 3)).reshape(-1, 24, 1)
             KG = KG + _geometrica_das_areas(s.lote, s.g.quads, s.lote.esforcos(ul)[:, :, :3, 0], n)
+        if s.solidos is not None:
+            t = s.solidos.tensoes(u[_gls3(s.g.hexas)][..., None])[..., 0]
+            kg = s.solidos.geometrica(t)
+            KG = KG + sum(_espalhar(6 * s.g.hexas + d, kg, n) for d in range(3))
         kl = (s.kl + KG[il][:, il]).tocsr()
         novo = np.zeros(n)
         try:
@@ -360,9 +480,47 @@ def _geometrica_das_areas(lote: cl.Lote, quads: np.ndarray, membrana: np.ndarray
     return sum(_espalhar(6 * quads + d, kg, n) for d in range(3))
 
 
+def _esforcos(s: Montagem, u: np.ndarray) -> dict:
+    """Os campos de `Resultado` das áreas e dos sólidos."""
+    d = _esforcos_areas(s.m, s.g, s.lote, s.eixos, u, s.grupo)
+    if s.solidos is None:
+        return d
+    g, nc = s.g, u.shape[1]
+    mat = {n: i for i, n in enumerate(dict.fromkeys(x.material for x in s.m.solidos))}
+    de = {x.id: mat[x.material] for x in s.m.solidos}
+    chave = g.hexas + len(g.nos) * np.array([de[k] for k in g.solido.tolist()])[:, None]
+    unicos, inv = np.unique(chave, return_inverse=True)
+    t = s.solidos.tensoes(u[_gls3(g.hexas)])
+    cantos = np.einsum("ng,mgec->mnec", sl.EXTRAPOLAR, t).reshape(inv.size, -1)
+    media = sp.coo_matrix((1.0 / np.bincount(inv.ravel())[inv.ravel()], (inv.ravel(), np.arange(inv.size))),
+                          shape=(len(unicos), inv.size)).tocsr()
+    hexas = inv.reshape(g.hexas.shape)
+    solo = np.zeros((len(g.nos), nc))
+    for v in s.m.vinculos_face:
+        if v.mola > 0:
+            q = ms.quads_da_face(s.m, g, v.solido, v.face)
+            x = g.nos[q]
+            n = np.cross(x[:, 1] - x[:, 0], x[:, 3] - x[:, 0])
+            n /= np.linalg.norm(n, axis=1)[:, None]
+            solo[q] = v.mola * np.einsum("ni,nkic->nkc", n, u.reshape(-1, 6, nc)[q][:, :, :3])
+    d.update(no=unicos % len(g.nos), quads=ms.faces_dos_elementos(hexas)[ms.pele(hexas)],
+             solidos=Solidos(hexas, (media @ cantos).reshape(len(unicos), 6, nc), t.mean(axis=1), solo))
+    return d
+
+
+def _barras_no_solido(g: mm.MalhaGerada) -> list[str]:
+    dos_solidos = set(g.hexas.ravel().tolist())
+    dentro = {t.barra for t in g.trechos if t.i in dos_solidos and t.j in dos_solidos}
+    ids = dict.fromkeys(t.barra for t in g.trechos if t.barra not in dentro and (t.i in dos_solidos or t.j in dos_solidos))
+    if not ids:
+        return []
+    return [f"Barra {', '.join(map(str, ids))}: termina na face do sólido e a ligação passa o momento só na região dos elementos em volta, "
+            "conforme a malha. Para engastar, prolongue a barra para dentro do sólido."]
+
+
 def conferir(m: Modelo) -> None:
     """Os erros que dá para apontar antes de gerar a malha."""
-    if not m.barras and not any(not a.abertura for a in m.areas):
+    if not m.barras and not m.solidos and not any(not a.abertura for a in m.areas):
         raise ModeloInvalido("desenhe ao menos uma barra ou uma área")
     if not m.casos:
         raise ModeloInvalido("crie ao menos um caso de carga")
@@ -375,6 +533,11 @@ def conferir(m: Modelo) -> None:
             raise ModeloInvalido(f"espessura «{x.nome}»: a espessura deve ser positiva")
     for x in m.secoes:
         m.material(x.material)
+    for x in m.solidos:
+        m.material(x.material)
+    for v in m.vinculos_face:
+        if v.mola < 0:
+            raise ModeloInvalido(f"sólido {v.solido}: mola negativa")
     for a in m.areas:
         if a.mola < 0:
             raise ModeloInvalido(f"área {a.id}: mola negativa")
@@ -400,7 +563,7 @@ def conferir(m: Modelo) -> None:
             raise ModeloInvalido("pressão hidrostática: o peso específico deve ser positivo")
         if c.area and m.tipo == PLANO:
             raise ModeloInvalido("pressão hidrostática no plano X × Z: aplique na linha molhada, não na área")
-        if not c.area and m.tipo != PLANO:
+        if c.a and m.tipo != PLANO:
             raise ModeloInvalido("pressão hidrostática em linha é só do modelo no plano X × Z; no 3D, aplique na área")
 
 
@@ -500,11 +663,31 @@ def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) ->
                 if q.q[d]:
                     somar(g.quads[k], d, col[q.caso], w[k] * q.q[d])
         for q in m.hidrostaticas:
-            if q.area:
+            if q.area and not q.solido:
                 k = np.flatnonzero(g.area == q.area)
                 f = _pressao_na_area(lote, g, k, q)
                 for d in range(3):
                     somar(g.quads[k], d, col[q.caso], f * g.eixos[q.area][2][d])
+    if len(g.hexas):
+        peso = _solidos(m, g).pesos() * np.array([m.material(m.solido(k).material).gama for k in g.solido.tolist()])[:, None]
+        for c in m.casos:
+            if c.peso_proprio:
+                somar(g.hexas, 2, col[c.nome], -peso * c.peso_proprio)
+        for q in (*m.cargas_face, *(h for h in m.hidrostaticas if h.solido)):
+            f = ms.quads_da_face(m, g, q.solido, q.face)
+            if not len(f):
+                raise ModeloInvalido(f"a carga na face «{ms.nome_da_face(m, q.solido, q.face)}» do sólido {q.solido} não tem onde agir: a face está "
+                                     "toda encostada em outro sólido")
+            x = g.nos[f]
+            v = np.zeros((len(f), 4, 3))
+            for n, da in _pontos_da_face(x):
+                if isinstance(q, Hidrostatica):
+                    t = -(q.pressao(x[:, :, 2] @ n) * (-1.0 if q.inverter else 1.0))[:, None] * da        # para dentro
+                else:
+                    t = np.linalg.norm(da, axis=1)[:, None] * np.array(q.q)
+                v += n[None, :, None] * t[:, None]
+            for d in range(3):
+                somar(f, d, col[q.caso], v[:, :, d])
     for q in m.cargas_ponto:
         if q.ponto in g.no_do_ponto:
             for d in range(6):
@@ -581,7 +764,7 @@ def _carga_linha(g: mm.MalhaGerada, onde: str, a, b, qa, qb, c: int, pontas, q_g
             coberto[min(i, j)] = True
             q_global[k, :, c] += v[i]
             dq_global[k, :, c] += v[j] - v[i]
-    if len(g.quads) and len(nos) > 1:
+    if len(g.arestas) and len(nos) > 1:
         n = len(g.nos)
         par = np.sort(np.column_stack([nos[:-1], nos[1:]]), axis=1) @ (n, 1)
         area = ~coberto & np.isin(par, g.arestas @ (n, 1))
@@ -635,12 +818,19 @@ def _apoios(m: Modelo, g: mm.MalhaGerada, n: int) -> tuple[np.ndarray, np.ndarra
         if not len(nos):
             raise ModeloInvalido(f"o apoio em linha entre os pontos {v.a} e {v.b} não toca nenhuma barra nem área")
         preso[nos] |= np.array(v.gl)
+    for v in m.vinculos_face:
+        q = ms.quads_da_face(m, g, v.solido, v.face)
+        if not len(q):
+            raise ModeloInvalido(f"o apoio na face «{ms.nome_da_face(m, v.solido, v.face)}» do sólido {v.solido} não tem onde agir: a face está "
+                                 "toda encostada em outro sólido")
+        preso[np.unique(q), :3] |= np.array(v.gl)
     return preso.ravel(), np.where(preso, 0.0, mola).ravel()
 
 
 def _partes_soltas(m: Modelo, g: mm.MalhaGerada, K, preso, mola) -> None:
     n = len(g.nos)
     ligados = [g.quads[:, [k, k + 1]] for k in range(3)] if len(g.quads) else []
+    ligados += [g.hexas[:, [0, k]] for k in range(1, 8)] if len(g.hexas) else []
     if g.trechos:
         ligados.append(np.array([(t.i, t.j) for t in g.trechos]))
     ar = np.concatenate(ligados)
@@ -650,6 +840,9 @@ def _partes_soltas(m: Modelo, g: mm.MalhaGerada, K, preso, mola) -> None:
     if len(g.quads):
         kv = np.array([m.area(k).mola > 0 for k in g.area])
         apoiado[rot[g.quads[kv].ravel()]] = True
+    for v in m.vinculos_face:
+        if v.mola > 0:
+            apoiado[rot[ms.quads_da_face(m, g, v.solido, v.face).ravel()]] = True
     for c in np.flatnonzero(~apoiado):
         p = g.nos[np.flatnonzero(rot == c)[0]]
         raise ModeloInvalido("o modelo não tem nenhum apoio" if nc == 1 else

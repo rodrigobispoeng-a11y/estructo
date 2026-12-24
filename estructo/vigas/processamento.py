@@ -35,6 +35,8 @@ from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
 from estructo.vigas.esforcos import EsforcoViga
 from estructo.modelo import elementos as el
+from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo.ligacao_calculada import conferir_armadura
 from estructo.modelo.pre_moldado import fck_final_da_peca
 
 
@@ -58,6 +60,7 @@ class VigaProcessada:
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
     avisos: list[str] = field(default_factory=list)
+    ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
 
     @property
     def ok(self) -> bool:
@@ -72,7 +75,7 @@ class VigaProcessada:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
-                                     fissuracao=self.fissuracao)
+                                     fissuracao=self.fissuracao, ligacao=self.ligacao)
 
 
 @dataclass
@@ -84,6 +87,7 @@ class ProcessamentoGrelha:
     combinacoes: list
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -564,6 +568,10 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         return
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        if secao_peca.trabalha_como_peca(edificio, v) and lig.solidarizada(v):
+            if proc.ligacoes is None:
+                proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())
+            vp.ligacao = conferir_armadura(proc.ligacoes.get(v.id, ()), vp.entrada, vp.dimensionamento, vp.armacao.barras)          # PRE.6c
         _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
 
 

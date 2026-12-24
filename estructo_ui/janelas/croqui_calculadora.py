@@ -941,6 +941,92 @@ class CroquiConsolo(Croqui):
         return linhas
 
 
+class CroquiLigacao(Croqui):
+    """PRE.6c: a ponta da viga no consolo do pilar, com a armadura de cima que o atravessa, o centro de giro, La, h e d. Só desenha os
+    dados de `concreto.ligacao_viga_pilar`; o consolo é ilustrativo."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiLigacao")
+        self.setMinimumHeight(280)
+        self.margem = 34.0
+        self.margem_direita = 74.0
+        self.margem_baixo = 40.0
+        self.dados = None
+
+    def definir(self, dados) -> None:
+        self.dados = dados
+        self.update()
+
+    def valido(self) -> bool:
+        d = self.dados
+        return d is not None and min(d.b, d.h, d.vao, d.lef) > 0 and 0 < d.d_linha < d.h
+
+    def medidas(self) -> tuple[float, float, float, float]:
+        """(lado do pilar, La, comprimento do consolo, trecho desenhado da viga) em cm. O lado do pilar sai de L, Lef e La."""
+        d = self.dados
+        lado = 100 * ((d.vao - d.lef) - 2 * d.la)
+        la = d.la * 100
+        return (lado if 15 <= lado <= 200 else 40.0), la, max(1.6 * la, 15.0), max(1.6 * d.h * 100, 2.6 * la)
+
+    @property
+    def metalico(self) -> bool:
+        return self.dados.tipologia == 6
+
+    def caixa(self) -> QRectF | None:
+        if not self.valido():
+            return None
+        lado, _la, _cons, trecho = self.medidas()
+        h = self.dados.h * 100
+        return QRectF(-lado - 0.45 * trecho, -0.85 * h, lado + 1.45 * trecho, 2.1 * h)
+
+    def desenhar(self, p: QPainter) -> None:
+        d = self.dados
+        lado, la, cons, trecho = self.medidas()
+        h, dl = d.h * 100, d.d_linha * 100
+        y0, y1, folga = -0.7 * h, 1.2 * h, 2.0
+        for s, x0 in ((1, 0.0), (-1, -lado)):
+            fim = trecho if s > 0 else 0.4 * trecho
+            self.concreto(p, [(x0 + s * folga, 0), (x0 + s * fim, 0), (x0 + s * fim, h), (x0 + s * folga, h)], hachura=False)
+        pilar = [(-lado, y0), (0, y0), (0, y1), (-lado, y1)]
+        if not self.metalico:
+            pilar = [(-lado, y0), (0, y0), (0, -0.5 * h), (cons, -0.28 * h), (cons, -1.5), (0, -1.5), (0, y1), (-lado, y1),
+                     (-lado, -1.5), (-lado - cons, -1.5), (-lado - cons, -0.28 * h), (-lado, -0.5 * h)]
+        self.concreto(p, pilar)
+        p.setPen(QPen(self.cor("texto"), 1.2))
+        p.setBrush(QBrush(self.cor("texto_secundario")))
+        if self.metalico:
+            p.drawRect(QRectF(self.tela(-lado - cons, 0.42 * h), self.tela(cons, 0.27 * h)))
+        else:
+            for x in (la, -lado - la):
+                p.drawRect(QRectF(self.tela(x - 0.18 * cons, 0.0), self.tela(x + 0.18 * cons, -1.5)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        y = h - dl
+        p.setPen(QPen(QColor(COR_ACO), 2.6))
+        p.drawLine(self.tela(-lado - 0.4 * trecho, y), self.tela(0.75 * trecho, y))
+        giro = self.tela(la, 0.0 if not self.metalico else 0.345 * h)
+        p.setPen(QPen(self.cor("petroleo"), 2.0))
+        p.drawEllipse(giro, 5.0, 5.0)
+        # o momento negativo na ponta da viga
+        arco = QRectF(self.tela(0.36 * trecho, 0.78 * h), self.tela(0.36 * trecho + 0.42 * h, 0.36 * h))
+        p.drawArc(arco, -60 * 16, 220 * 16)
+        ponta = arco.center() + QPointF(arco.width() / 2 * math.cos(math.radians(160)), -arco.height() / 2 * math.sin(math.radians(160)))
+        p.drawLine(ponta, ponta + QPointF(-3, -8))
+        p.drawLine(ponta, ponta + QPointF(8, -4))
+        self.rotulo(p, arco.center(), "M", alinhamento=Qt.AlignmentFlag.AlignHCenter)
+        if la > 0:
+            self.cota(p, (0, -0.28 * h), (la, -0.28 * h), f"La {_f(la, 1)}", afastamento=-(0.55 * h * self.esc))
+        self.cota(p, (trecho, 0), (trecho, h), f"h = {_f(h, 1)}", afastamento=-44)
+        self.cota(p, (trecho, 0), (trecho, y), f"d = {_f(h - dl, 1)}", afastamento=-14)
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if not self.valido():
+            return []
+        d = self.dados
+        barras = (f"━ {d.n_dentro} ø{d.phi_dentro:g} pelo pilar" + (f" + {d.n_fora} ø{d.phi_fora:g} ao lado" if d.n_fora else "")).replace(".", ",")
+        return [("○ centro de giro · cotas em cm · consolo ilustrativo", "texto"), (barras, "vermelho")]
+
+
 class CroquiBloco(Croqui):
     """07/12/2026 (Eng. Rodrigo): bloco sobre estacas da calculadora, vivo com os campos de geometria (sem calcular).
     Corte ao longo de x (bloco h, estacas abaixo com o embutimento, pilar acima) e planta acima (contorno, estacas

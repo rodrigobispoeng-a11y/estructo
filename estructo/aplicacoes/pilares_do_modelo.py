@@ -691,12 +691,9 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         from estructo.analitico import grelha as _grelha
         _grelha.esquecer_grelhas()
     from estructo.analitico import molas_blocos
-    from estructo.fundacoes import radier_estacas
-    try:                                   # SE.3e e SE.5d: antes das ações horizontais, também para a estabilidade global
-        snap = radier_estacas.com_reacoes(projeto, edificio, molas_blocos.com_reacoes(projeto, edificio, snap))
-        transferido = (snap, falha)
-    except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
-        avisos.append(f"{quem} com as molas das estacas pela carga admissível, sem as reações do pórtico ({str(erro)[:120]})")
+    snap, av = molas_blocos.refeitas(projeto, edificio, snap, quem)      # antes das ações horizontais, também para a estabilidade global
+    avisos += av
+    transferido = (snap, falha)
     from estructo.analitico import vento
     # D-368: só com o critério ligado; PG.60: sem o hash do pórtico só com o vento (sai o do pórtico pronto, abaixo)
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap, _hash=False)

@@ -9,6 +9,9 @@ from dataclasses import replace
 import pytest
 
 from estructo.analitico import contrato as ct
+from estructo.analitico import grelha as gr
+from estructo.analitico import mola_laje
+from estructo.aplicacoes import pilares_do_modelo as pm
 from estructo.fundacoes import radier as ra
 from estructo.fundacoes import radier_estacas as re
 from estructo.fundacoes import radier_resultados as rr
@@ -132,3 +135,62 @@ def test_fator_do_portico_nas_molas_pela_sondagem():
     [e] = re.do_radier(proj, ed, pav, pav.lajes[0], 0.0)
     assert [n.kz for n in e.fuste.nos] == pytest.approx([2.0 * n.kz for n in antes.fuste.nos])
     assert antes.kv < e.kv < 2.0 * antes.kv                       # o encurtamento do fuste não muda
+
+
+MODELOS = {"fora do nó": ([(-2.17, -1.57), (2.17, 1.57), (0.3, 0.2)], {}), "no cruzamento, sob pilar e mista": ([(0.0, 0.0), (-1.0, -1.0), (2.3, -1.7)], {}),
+           "com kx e ky": ([(0.0, 0.0), (-1.0, -1.0), (2.3, -1.7)], {"base_elastica_horizontal": (3000.0, 2000.0)})}
+
+
+@pytest.mark.parametrize("modelo", ["IV", "VI"])
+@pytest.mark.parametrize("caso", list(MODELOS))
+def test_so_a_parcela_das_estacas_muda_no_vinculo(caso, modelo, monkeypatch):
+    """O modelo refeito é, vínculo a vínculo, o que sairia montado do começo com as molas novas. Estacas curtas em solo fraco: a mola cai muito."""
+    posicoes, campos = MODELOS[caso]
+    proj, ed = _com_sondagem(posicoes, comprimento=4.0)
+    ed.modelo_estrutural = modelo
+    laje = ed.pavimentos[0].lajes[0]
+    laje.espessura, laje.base_elastica_kv = 3.0, 300.0
+    for k, v in campos.items():
+        setattr(laje, k, v)
+    if "mista" in caso:
+        laje.estacas[0].mola_vertical, laje.estacas[0].mola_horizontal = 50000.0, 2000.0
+
+    def modelos():
+        return pm.portico_resolvido(proj, ed, "x")[0], gr.gerar(proj, ed, ed.pavimentos[0].id)
+    a = modelos()[modelo == "IV"]
+    usadas = re.cargas_usadas(a)
+    assert len(usadas) == sum(not e.mola_vertical for e in laje.estacas)
+    original = re.do_radier
+    antes, depois = original(proj, ed, ed.pavimentos[0], laje, 0.0), original(proj, ed, ed.pavimentos[0], laje, 0.0, usadas)
+    assert min(d.kv / s.kv for s, d in zip(antes, depois)) < 0.5
+    monkeypatch.setattr(re, "com_reacoes", lambda _p, _e, s: s)
+    monkeypatch.setattr(re, "cargas_na_grelha", lambda *_a: ({}, ""))
+    monkeypatch.setattr(re, "do_radier", lambda p, e, pav, la, z, cargas=None: original(p, e, pav, la, z, usadas))
+    b = modelos()[modelo == "IV"]
+    va, vb = ({v.no: v for v in s.vinculos} for s in (a, b))
+    assert va.keys() == vb.keys()
+    for no, v in va.items():
+        ka, kb = (gr.matriz_das_molas(z.molas, z.acopladas) for z in (v, vb[no]))
+        assert v.restricoes == vb[no].restricoes and abs(ka - kb).max() <= 1e-9 * max(1.0, abs(kb).max())
+
+
+def test_modelo_iv_base_do_pilar_e_radier_com_as_mesmas_molas():
+    """Achado da revisão: a mola da laje na base dos pilares do pórtico saía da grelha com a carga admissível. Radier rígido à mão, vertical: a mola no
+    centro é ΣK das estacas mais kv·A."""
+    proj, ed = _com_sondagem([(-2.0, -1.5), (2.0, -1.5), (-2.0, 1.5), (2.0, 1.5)], comprimento=4.0)
+    ed.modelo_estrutural = "IV"
+    laje = ed.pavimentos[0].lajes[0]
+    laje.espessura, laje.base_elastica_kv = 3.0, 300.0
+    [r] = ra.do_edificio(proj, ed)
+    kz = mola_laje.molas_no_ponto(proj, ed, ed.pavimentos[0].id, 1, (0.0, 0.0))[0]
+    assert kz == pytest.approx(sum(e.mola.kv for e in r.estacas) + 300.0 * r.solo.area, rel=0.03)
+    assert sum(e.mola.kv for e in r.estacas) < 0.5 * sum(e.kv for e in re.do_radier(proj, ed, ed.pavimentos[0], laje, 0.0))
+
+
+def test_radier_repetido_fica_com_a_admissivel():
+    proj, ed = _com_sondagem(SEIS)
+    snap = _lido(proj, ed)[2]
+    v = next(v for v in snap.vinculos if re.tem_estaca(v))
+    outra = replace(v, origem=tuple(replace(o, ocorrencia=2) for o in v.origem))
+    with pytest.raises(ValueError, match="pavimento repetido"):
+        re.com_reacoes(proj, ed, replace(snap, vinculos=(*snap.vinculos, outra)))

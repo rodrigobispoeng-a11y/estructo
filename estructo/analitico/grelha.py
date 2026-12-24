@@ -5145,13 +5145,19 @@ class _Gerador:
         """SE.5 (D-2819), como o TQS (FOR0002M.GRE do EST-RADIER-EST): a estaca tem nó próprio na posição lançada, só com as molas dela, ligado por
         barras RIGID aos cruzamentos da malha em volta, que continuam com a mola do solo. No próprio cruzamento, as molas dela somam à do solo."""
         from estructo.fundacoes import radier_estacas as res
+        cargas: dict = {}
+        if self.ed.modelo_estrutural != "VI":        # SE.5d (D-2850); no Modelo VI, com as reações do pórtico
+            cargas, aviso = res.cargas_na_grelha(self.projeto, self.ed, self.pav.id, self.k)
+            self.par.update({res.CARGA + e: ct.Parametro(res.CARGA + e, q, res.FONTE_DA_CARGA) for e, q in cargas.items()})
+            if aviso:
+                self.aviso("SE5-ESTACAS", aviso, self.pav.id)
         for dono in sorted(com_mola):
             laje, _k, _c = com_bel[dono]
             r = pt.ler(laje, self.pav.id, self.k)
             if not r.estacas:
                 continue
             try:
-                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z)
+                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z, cargas)
             except ValueError as erro:
                 self.erro("SE5-ESTACAS", f"{laje.nome}: estacas do radier sem as molas ({erro})", laje.id)
                 continue

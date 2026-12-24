@@ -11,6 +11,7 @@ Eixos: a barra da malha fica no meio da espessura, e a cabeça, `espessura`/2 �
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -24,9 +25,12 @@ from estructo.geometria import poligonos as pg
 MOTIVO = "estaca_radier"
 MOTIVO_LIGACAO = "estaca_radier_malha"       # barra RIGID do nó da estaca ao cruzamento da malha
 CARGA = "estaca_radier_carga:"            # parâmetro do snapshot: kN na estaca com que a mola dela foi refeita (SE.5d)
+FONTE_DA_CARGA = "carga da estaca no radier (SE.5d)"
 TOLERANCIA = 0.01                         # da carga de cada estaca, entre duas voltas
 _MEMORIA: dict = {}                       # as últimas contas: a grelha, o pórtico e o dimensionamento pedem as mesmas estacas
-_MAXIMO = 16
+_MAXIMO = 48                              # por radier, as fontes e uma conta por conjunto de cargas
+_NA_GRELHA = threading.local()            # `ativo`: a grelha pedida por `cargas_na_grelha`, com a carga admissível
+_CARGAS_DAS_GRELHAS: dict = {}
 NO_CRUZAMENTO = 0.02       # m: até aqui a estaca fica no próprio cruzamento, com a excentricidade; barra RIGID de milímetros parece mecanismo ao solver
 
 
@@ -108,8 +112,9 @@ class EstacaResultado:
 
     @property
     def fora_da_mola(self) -> float:
-        """Quanto a carga final se afasta da que deu a mola pela sondagem (fração dela); 0 com molas digitadas."""
-        return self.carga_vertical / self.mola.carga_da_mola - 1.0 if self.mola.carga_da_mola else 0.0
+        """Quanto a carga final se afasta da que deu a mola pela sondagem (fração dela); 0 com molas digitadas e na estaca tracionada, que fica de
+        propósito com a mola da carga admissível."""
+        return self.carga_vertical / self.mola.carga_da_mola - 1.0 if self.mola.carga_da_mola and self.carga_vertical > 0.0 else 0.0
 
     @property
     def ok(self) -> bool:
@@ -224,7 +229,7 @@ def cargas_usadas(snapshot) -> dict[str, float]:
 
 
 def com_reacoes(projeto, edificio, snap):
-    """SE.5d (D-2850): `snap` (o pórtico do Modelo VI ou a grelha da planta, já carregados) com as molas pela sondagem refeitas com a carga que cada
+    """SE.5d (D-2850): `snap` (o pórtico do Modelo VI ou, por `cargas_na_grelha`, a grelha da planta no Modelo IV, já carregados) com as molas pela sondagem refeitas com a carga que cada
     estaca recebe nele, permanentes mais variáveis característicos, como na SE.3e. A primeira volta parte das molas com a carga admissível; as
     outras, da volta anterior, até nenhuma carga mudar mais que `TOLERANCIA`. O número delas é o do critério `portico_molas_iteracoes`. A estaca
     que o radier traciona fica com a carga admissível. Sem estaca pela sondagem, o próprio `snap`."""
@@ -242,6 +247,8 @@ def com_reacoes(projeto, edificio, snap):
     casos = es.casos_verticais(snap) if voltas else []
     if not casos:
         return snap
+    if len({(laje_id, oc) for (_i, laje_id), oc in apoios.items()}) > len({laje_id for _i, laje_id in apoios}):
+        raise ValueError("radier estaqueado em pavimento repetido")          # a carga é guardada por estaca, uma só vez
     plantas = {laje.id: (pav, laje) for pav in edificio.pavimentos for laje in getattr(pav, "lajes", None) or ()}
     onde = {}                                        # (índice do vínculo, laje) → (nó, ids das estacas)
     lajes = {}                                       # laje → os argumentos de `do_radier`
@@ -278,9 +285,49 @@ def com_reacoes(projeto, edificio, snap):
             delta[fora, :] = delta[:, fora] = 0.0
             molas, acopladas = gr.molas_da_matriz(gr.matriz_das_molas(v.molas, v.acopladas) + delta, gls)
             vinculos[i] = replace(v, molas=molas, acopladas=acopladas)
-    parametros = tuple(ct.Parametro(CARGA + k, q, "carga da estaca no radier (SE.5d)") for k, q in sorted(cargas.items()))
+    parametros = tuple(ct.Parametro(CARGA + k, q, FONTE_DA_CARGA) for k, q in sorted(cargas.items()))
     novo = replace(snap, vinculos=tuple(vinculos), parametros=snap.parametros + parametros)
     return ct.com_hash(novo) if snap.hash else novo
+
+
+def cargas_na_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int) -> tuple[dict[str, float], str]:
+    """Modelo IV: ({id da estaca: kN}, aviso) das estacas pela sondagem na grelha da planta, por `com_reacoes`, com os pilares pela descida das
+    grelhas de cima. A normal do pórtico não serve: a base dos pilares dele sai desta grelha. Todos os que montam a grelha (a planta, a mola
+    da laje na base do pórtico, a transferência) recebem as mesmas molas. Vazio com molas digitadas ou zero voltas."""
+    from estructo.analitico import cargas as cg
+    from estructo.analitico import grelha, mola_laje
+    from estructo.analitico import pilares_nascendo as pn
+    from estructo.criterios import valor_efetivo
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    if getattr(_NA_GRELHA, "ativo", False) or not any(not e.mola_vertical for laje in pav.lajes for e in laje.estacas) \
+            or float(valor_efetivo("portico_molas_iteracoes", projeto.criterios, edificio.norma, edificio=edificio.id).valor) < 0.5:
+        return {}, ""
+    chave = (grelha._hash_sem_ids_dos_criterios(projeto, edificio), pavimento_id, ocorrencia)
+    if chave in _CARGAS_DAS_GRELHAS:
+        return _CARGAS_DAS_GRELHAS[chave]
+
+    def carregada(pav_id, k):
+        s = cg.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, pav_id, k), pav_id, k)
+        s = pn.com_pilares_nascendo(projeto, edificio, s, pav_id, k, de_cima)
+        if s.erros:
+            raise ValueError(f"a grelha não monta ({s.erros[0]})")
+        return s
+
+    def de_cima(pav_id, k):
+        s = carregada(pav_id, k)
+        return s, {c.id: grelha.resolvido(s, c.id) for c in s.casos}
+    antes, _NA_GRELHA.ativo = getattr(mola_laje._ESTADO, "ativo", False), True
+    mola_laje._ESTADO.ativo = True                   # o pórtico das mesas não pede a mola desta laje
+    try:
+        saida = cargas_usadas(com_reacoes(projeto, edificio, carregada(pavimento_id, ocorrencia))), ""
+    except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+        saida = {}, f"molas das estacas pela carga admissível, sem a carga de cada uma no radier ({str(erro)[:120]})"
+    finally:
+        _NA_GRELHA.ativo, mola_laje._ESTADO.ativo = False, antes
+    while len(_CARGAS_DAS_GRELHAS) >= _MAXIMO:
+        _CARGAS_DAS_GRELHAS.pop(next(iter(_CARGAS_DAS_GRELHAS)))
+    _CARGAS_DAS_GRELHAS[chave] = saida
+    return saida
 
 
 def _bulbo(f, e, lados) -> float:
@@ -377,4 +424,4 @@ def lado_equivalente(diametro: float) -> float:
     return math.pi * diametro / 4.0
 
 
-__all__ = ["MOTIVO", "MOTIVO_LIGACAO", "EstacaMola", "EstacaResultado", "cargas_usadas", "com_reacoes", "cruzamentos_da_estaca", "do_radier", "ids_no_vinculo", "lado_equivalente", "ler", "motivo", "parcela_das_estacas", "tem_estaca"]
+__all__ = ["MOTIVO", "MOTIVO_LIGACAO", "EstacaMola", "EstacaResultado", "cargas_na_grelha", "cargas_usadas", "com_reacoes", "cruzamentos_da_estaca", "do_radier", "ids_no_vinculo", "lado_equivalente", "ler", "motivo", "parcela_das_estacas", "tem_estaca"]

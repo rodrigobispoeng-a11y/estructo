@@ -272,9 +272,6 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
     snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia, normais)
     if snap.erros:
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
-    if edificio.modelo_estrutural != "VI":             # SE.5d: no Modelo VI o radier está no pórtico
-        from estructo.fundacoes import radier_estacas
-        snap = radier_estacas.com_reacoes(projeto, edificio, snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio),

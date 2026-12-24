@@ -492,6 +492,11 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < total and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "recalques", None) is not None:            # SE.10
+            av.montar_central(self.projeto, e, {av.RECALQUES: r.recalques}, self.central, modelo=modelo_mudou)
+            self._marcar_recalques(e)
+        elif av.RECALQUES in self.central.por_origem and not self._recalques_valem(e):
+            self.central.registrar(av.RECALQUES, [])              # a lista é da interação solo-estrutura de um modelo que mudou
         if getattr(r, "brocas", None) is not None and r.brocas.brocas:
             # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
             av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central, modelo=modelo_mudou)
@@ -530,6 +535,26 @@ class ProcessamentoMixin:
             self._estado(estado, mensagens[-1] if len(mensagens) == 1 else f"Processamento {'do pavimento' if r.pavimento else 'global'} concluído")
         if not r.cancelado:
             self._gravar_resultados(e)
+
+    def registrar_recalques(self, e, modelo) -> None:
+        """SE.10: os avisos da bacia de recalques, da janela da interação solo-estrutura para a Central do edifício dela."""
+        from estructo import avisos as av
+        self._marcar_recalques(e)
+        if self.central_edificio_id != e.id:
+            return
+        av.montar_central(self.projeto, e, {av.RECALQUES: modelo}, self.central, modelo=False)
+        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
+        self._atualizar_marcadores()
+
+    def _marcar_recalques(self, e) -> None:
+        """O modelo de que saiu a lista de recalques da Central: enquanto ele não muda, a lista vale."""
+        from estructo.fundacoes.interacao import modelo_conjunto as mc
+        self.chaves_recalques = {**getattr(self, "chaves_recalques", {}), e.id: mc.chave(self.projeto, e)}
+
+    def _recalques_valem(self, e) -> bool:
+        from estructo.fundacoes.interacao import modelo_conjunto as mc
+        chave = getattr(self, "chaves_recalques", {}).get(e.id)
+        return chave is not None and chave == mc.chave(self.projeto, e)
 
     def _gravar_resultados(self, e=None) -> bool:
         """U.15p (D-1040): as memórias do último processamento no arquivo «.resultados» ao lado do projeto, com a
@@ -1115,7 +1140,8 @@ class ProcessamentoMixin:
         fora = [p.nome for p in escolhidos if p.nasce_pavimento_id != pav.id]
         if fora:
             return avisar(f"{', '.join(fora)} não nasce{'m' if len(fora) > 1 else ''} nesta planta")
-        for lista, nome in ((pav.blocos, "bloco"), (getattr(pav, "sapatas", []), "sapata")):   # P.6i2: e sapatas
+        for lista, nome in ((pav.blocos, "bloco"), (getattr(pav, "sapatas", []), "sapata"),
+                            (getattr(pav, "tubuloes", []), "tubulão")):
             ocupados = {i for b in lista for i in b.pilares}
             com = [p.nome for p in escolhidos if p.id in ocupados]
             if com:
@@ -1389,6 +1415,80 @@ class ProcessamentoMixin:
                                      "(Enter repete)".replace(".", ","), 6000)
         return True
 
+    def lancar_tubulao(self, aceitar=None) -> bool:
+        """SE.6b1: Fundações › Tubulão: a janela pede a geometria; a planta, o pilar; Enter ou o botão direito inserem (`concluir_tubulao`)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo_ui.tubuloes.lancamento import DialogoTubulao
+        self._encerrar_espera_de_selecao(silencioso=True)
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar o tubulão", 4000)
+            return False
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        dialogo = DialogoTubulao(getattr(self, "_valores_tubulao", None), self)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        self._valores_tubulao = dialogo.valores()
+        self._tubulao_por_selecao = dict(self._valores_tubulao)
+        self._ultimo_comando = "fundacoes.tubulao"
+        for p in self._plantas():
+            p.ativar_selecionar()
+            p.confirma_selecao = True
+        self.mostrar_dica("fundacoes.tubulao", "Selecione o pilar do tubulão e tecle Enter ou o botão direito. Esc cancela.")
+        self.statusBar().showMessage("Tubulão: selecione o pilar e tecle Enter", 6000)
+        planta.canvas.setFocus()
+        return True
+
+    def concluir_tubulao(self) -> bool:
+        """Enter ou botão direito: o tubulão sob o pilar (ou no centro dos pilares) da seleção, pelo comando `criar`."""
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        from estructo.modelo.tubuloes import tubulao_sob_pilares
+        valores = getattr(self, "_tubulao_por_selecao", None)
+        escolha = self._pilares_para_fundacao("fundacoes.tubulao") if valores is not None else None
+        if escolha is None:
+            return False
+        e, pav, pilares = escolha
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Tubulao"), [x.nome for x in pav.tubuloes])
+        try:
+            tubulao = tubulao_sob_pilares(e, pav.id, [p.id for p in pilares], nome=nome, **valores)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Tubulão: {erro}", 6000)
+            self.mostrar_dica("fundacoes.tubulao", f"{str(erro)[0].upper()}{str(erro)[1:]}. Esc cancela.")
+            return False
+        if not self._executar_dominio(criar(e, tubulao, pav.id)):
+            return False
+        self._encerrar_espera_de_selecao(silencioso=True)
+        self._planta_de_trabalho().selecionar({tubulao.id})
+        self.statusBar().showMessage(f"{tubulao.nome} lançado: fuste {tubulao.fuste * 100:.0f} cm, base {tubulao.base * 100:.0f} cm "
+                                     "(Enter repete)", 6000)
+        return True
+
+    def editar_tubulao(self, ident: str, aceitar=None) -> bool:
+        """Dois cliques no tubulão: a janela do lançamento preenchida; Aplicar muda a geometria pelo comando `alterar`."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.modelo import comandos as cm
+        from estructo_ui.tubuloes.lancamento import CAMPOS, DialogoTubulao
+        e, _pav, tubulao = self._achar_na_fundacao("tubuloes", ident)
+        if tubulao is None:
+            return False
+        dialogo = DialogoTubulao({c: getattr(tubulao, c) for c in CAMPOS}, self, editar=tubulao.nome)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        try:
+            dif = cm.alterar(e, ident, **dialogo.valores())
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(f"{tubulao.nome}: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{tubulao.nome} alterado", 6000)
+        return True
+
     def lancar_viga_alavanca(self, aceitar=None) -> bool:
         """P.6i2: Fundações › Viga alavanca: a janela pede a seção; a planta pede a sapata de divisa e o equilíbrio
         (outra sapata ou um pilar); Enter ou o botão direito inserem (`concluir_viga_alavanca`)."""
@@ -1543,11 +1643,12 @@ class ProcessamentoMixin:
             self._associar_pilares = False
             if not silencioso:
                 self.statusBar().showMessage("Associar pilares cancelado", 3000)
-        for attr, texto in (("_sapata_por_selecao", "Sapata"), ("_viga_alavanca_por_selecao", "Viga alavanca")):
+        for attr, texto in (("_sapata_por_selecao", "Sapata"), ("_viga_alavanca_por_selecao", "Viga alavanca"),
+                            ("_tubulao_por_selecao", "Tubulão")):
             if getattr(self, attr, None) is not None:   # P.6i2
                 setattr(self, attr, None)
                 if not silencioso:
-                    self.statusBar().showMessage(f"{texto} cancelada", 3000)
+                    self.statusBar().showMessage(f"{texto} cancelad{'o' if texto == 'Tubulão' else 'a'}", 3000)
         self._encerrar_viga_entre_pilares(silencioso)
         for p in self._plantas():
             p.confirma_selecao = False

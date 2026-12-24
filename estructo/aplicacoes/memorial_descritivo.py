@@ -45,7 +45,8 @@ def contagem_de_elementos(edificio) -> list[tuple[str, int]]:
     pavs = edificio.pavimentos
     tipos = (("Pilares", len(edificio.pilares)), ("Vigas", sum(len(p.vigas) for p in pavs)),
              ("Lajes", sum(len(p.lajes) for p in pavs)), ("Escadas", sum(len(p.escadas) for p in pavs)),
-             ("Sapatas", sum(len(p.sapatas) for p in pavs)), ("Blocos sobre estacas", sum(len(p.blocos) for p in pavs)),
+             ("Sapatas", sum(len(p.sapatas) for p in pavs)), ("Tubulões", sum(len(p.tubuloes) for p in pavs)),
+             ("Blocos sobre estacas", sum(len(p.blocos) for p in pavs)),
              ("Muros de arrimo", sum(len(p.muros) for p in pavs)),
              ("Cortinas de estacas", sum(len(p.cortinas) for p in pavs)))
     return [(n, k) for n, k in tipos if k]

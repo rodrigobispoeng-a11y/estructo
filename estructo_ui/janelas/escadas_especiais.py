@@ -5,13 +5,13 @@
 (ADR-0012, hipóteses na D-2723 e na D-2724): a tela monta a entrada, converte unidades e pinta.
 
 K.9d3b: «Dimensionar» (F6) calcula as armaduras (`dimensionamento`, D-2726) e abre a aba «Armaduras», com o detalhe
-(`aplicacoes.escada_especial_desenho`, D-2727) e as verificações; «Detalhe DXF» e «Memorial PDF» como nas outras calculadoras.
+(`aplicacoes.escada_especial_desenho`, D-2727) e as verificações; «Ferros em 3D» (K.9d7), «Detalhe DXF» e «Memorial PDF» como nas outras calculadoras.
 """
 from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -54,6 +54,7 @@ from estructo_ui.ferramenta_isolada import (
     secao_formulario,
 )
 from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.tema.qt import icone_claro
 from estructo_ui.vista3d.cascas import CORES_EIXOS, VistaCascas
 
 TIPOS_NA_TELA = {"Helicoidal": "Helicoidal", "Em L": "Em L com patamar", "Em U": "Em U com patamar",
@@ -135,6 +136,16 @@ class JanelaEscadasEspeciais(QWidget):
         self.dimensionar_bt.setShortcut("F6")
         self.dimensionar_bt.setToolTip("Calcula as armaduras com a acidental por partes e uma malha mais fina; leva alguns segundos (F6)")
         self.dimensionar_bt.clicked.connect(self.dimensionar)
+        self.botao_3d = QPushButton("Ferros em 3D")
+        self.botao_3d.setObjectName("botaoFerros3d")
+        self.botao_3d.setIcon(icone_claro("vista3d"))
+        self.botao_3d.setIconSize(QSize(20, 20))
+        self.botao_3d.setProperty("papel", "secundario")
+        self.botao_3d.setMinimumHeight(40)
+        self.botao_3d.setToolTip("Abre as armaduras do último dimensionamento no visualizador 3D, com o concreto translúcido e os avisos de colisão")
+        self.botao_3d.clicked.connect(lambda *_: self.abrir_3d())
+        self.janela_3d = None
+        cabecalho.adicionar_acao(self.botao_3d)
         cabecalho.adicionar_acao(self.dimensionar_bt)
         cabecalho.adicionar_acao(self.calcular_bt)
         self.exportador = Exportador(self, "Escadas especiais", documentos=self.documentos_do_detalhe,
@@ -589,6 +600,34 @@ class JanelaEscadasEspeciais(QWidget):
             raise ea.SemArranjo("Clique em Dimensionar (F6) antes de exportar o detalhe." if self.dimensionado is None else
                                 "Este dimensionamento não tem detalhe: " + self.sem_detalhe.text())
         return [self.documento]
+
+    def abrir_3d(self):
+        """K.9d7: as barras do detalhe em «Ferros em 3D», a mesma janela das vigas e dos pilares."""
+        try:
+            (doc,) = self.documentos_do_detalhe()
+            from estructo.colisao import colocacao as co
+            c = co.do_documento(doc)
+        except ValueError as erro:
+            texto = "Clique em Dimensionar (F6) antes de abrir os ferros em 3D." if self.dimensionado is None else str(erro)
+            self.erro.setText(f"⚠ {texto}")
+            return None
+        self.erro.setText("")
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        if self.janela_3d is not None:
+            self.janela_3d.close()
+        j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=doc.nome, parent=self, contatos=c.contatos)
+        j.motivo_sem_aceitar = "As barras vêm do cálculo: corrija nos dados da calculadora"
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        j.destroyed.connect(lambda *_, j=j: self._fechou_3d(j))
+        self.janela_3d = j
+        j.show()
+        j.raise_()
+        j.activateWindow()
+        return j
+
+    def _fechou_3d(self, j) -> None:
+        if self.janela_3d is j:
+            self.janela_3d = None
 
     def _preencher_verificacoes(self, r: di.Resultado, arm, falta: str) -> bool:
         n = un.formatar_numero

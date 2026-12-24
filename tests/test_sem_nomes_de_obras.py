@@ -1,5 +1,5 @@
 """S3/S4 (revisão do código, 10/12/2026): o repositório é público e não leva nome de cliente nem código de pasta de obra.
-As obras reais aparecem só pelo rótulo OBRA-n (OBRA-1 a OBRA-13; a correspondência fica no material privado).
+As obras reais aparecem só pelo rótulo OBRA-n (OBRA-1 a OBRA-15; a correspondência fica no material privado).
 
 O teste guarda só o resumo (SHA-256 truncado) de cada nome, para não repetir aqui o que ele proíbe: cada palavra (e
 cada par de palavras seguidas) dos arquivos de texto do git é resumida e comparada. Código de pasta de obra do
@@ -17,7 +17,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 _PROIBIDOS = {"ad6558e947aa934d", "0b5e6ba2efd1319e", "404f6e9004f77a35", "9958e11971f455a4", "adb7278ceaf3321d",
               "ba6238dbc4b682d8", "18abd690fcbb175e", "d02d9e2931954487",
               "6e41f9ea0e189258", "e0c63e5dfe5a921d", "c3ae47e0938eb7f4", "e9a04892762eb6d4", "9d150a4962186e2f",
-              "d508584738d38341"}
+              "d508584738d38341", "148d20ee35f7135c"}
 _CODIGO_PASTA = re.compile(r"\bE2\d{4}-[A-Z]")
 _PALAVRA = re.compile(r"[a-zà-ÿ]+")
 
@@ -47,7 +47,7 @@ def _achados(nome: str, texto: str):
 
 
 def test_resumos_conferem_com_a_regra():
-    assert _resumo("obra") not in _PROIBIDOS and len(_PROIBIDOS) == 14
+    assert _resumo("obra") not in _PROIBIDOS and len(_PROIBIDOS) == 15
 
 
 def test_nenhum_nome_de_obra_de_cliente_no_repositorio():

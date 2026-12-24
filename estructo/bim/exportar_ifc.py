@@ -42,6 +42,7 @@ CLASSES = {
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
     "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
+    "Tubulão": ("IfcFooting", "CAISSON_FOUNDATION", "Pset_FootingCommon"),
     "Bloco": ("IfcFooting", "PILE_CAP", "Pset_FootingCommon"),
     "Estaca": ("IfcPile", "BORED", "Pset_PileCommon"),
     "Escada": ("IfcStair", "NOTDEFINED", "Pset_StairCommon"),
@@ -547,7 +548,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
-        if p.tipo in ("Sapata", "Bloco", "Estaca", "VigaAlavanca"):
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca"):
             return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
         da_peca = fck_final_da_peca(edificio, objetos.get(p.elemento_id), p.tipo)        # PRE.4c
         if da_peca is not None:
@@ -869,6 +870,9 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
     if tipo == "escada":
         local = _caixa_hospedeiros(c.hospedeiros)
         altura = float(local[1][2]) if local is not None else None
+        lado = _direita_da_subida(doc)
+        if lado:                               # K.9d7: as barras com y = 0 no eixo da subida; a posição é a do lado direito dela
+            c = replace(c, barras=[replace(b, pontos=tuple((x, y + lado, z) for x, y, z in b.pontos)) for b in c.barras])
     for p in gravada["elementos"]:
         eid = p["id"]
         if eid in feitos or eid not in solidos:
@@ -909,6 +913,15 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                           "diferente da do detalhe)")
         feitos.add(eid)
     return True
+
+
+def _direita_da_subida(doc) -> float:
+    """m do eixo da subida ao lado direito, nas escadas com viga (espinha de peixe e balanço): o 3D delas tem y = 0 no eixo, e o das outras,
+    no lado direito (`posicao_detalhe`)."""
+    from estructo.aplicacoes import escada_aplicacao as ea
+    from estructo.modelo import escadas as esc
+    escada = ea.dados(doc).escada
+    return float(escada.largura) / 2 if esc.faixa_da_viga(escada) else 0.0
 
 
 def _forma_do_detalhe(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, doc) -> bool:

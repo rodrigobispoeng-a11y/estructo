@@ -18,11 +18,11 @@ use std::sync::{Mutex, OnceLock};
 
 type LacoNumpy = unsafe extern "C" fn(*mut *mut c_char, *const isize, *const isize, *mut c_void);
 /// `cblas_ddot` da OpenBLAS de inteiros de 64 bits que acompanha o numpy.
-type CblasDdot = unsafe extern "C" fn(i64, *const f64, i64, *const f64, i64) -> f64;
+pub(crate) type CblasDdot = unsafe extern "C" fn(i64, *const f64, i64, *const f64, i64) -> f64;
 
 /// O bloco de até 128 valores da soma par a par do numpy, com 8 acumuladores.
 #[inline(always)]
-fn soma_do_bloco(a: &[f64]) -> f64 {
+pub(crate) fn soma_do_bloco(a: &[f64]) -> f64 {
     let n = a.len();
     if n < 8 {
         let mut res = 0.0f64;
@@ -72,7 +72,7 @@ unsafe fn soma_par_a_par_avx2(a: &[f64]) -> f64 {
 /// `float(x.sum())` de um vetor float64 contíguo: a identidade 0,0 mais a soma par a par.
 /// `AVX2`: quem chama já conferiu que o processador tem AVX2.
 #[inline(always)]
-fn soma_numpy<const AVX2: bool>(a: &[f64]) -> f64 {
+pub(crate) fn soma_numpy<const AVX2: bool>(a: &[f64]) -> f64 {
     #[cfg(target_arch = "x86_64")]
     if AVX2 {
         // SAFETY: só as versões `…_avx2`, chamadas depois da conferência do processador, usam AVX2 = true
@@ -83,7 +83,7 @@ fn soma_numpy<const AVX2: bool>(a: &[f64]) -> f64 {
 
 /// `np.maximum(a, b)` e `np.minimum(a, b)` sem NaN.
 #[inline(always)]
-fn np_max(a: f64, b: f64) -> f64 {
+pub(crate) fn np_max(a: f64, b: f64) -> f64 {
     if a >= b {
         a
     } else {
@@ -91,7 +91,7 @@ fn np_max(a: f64, b: f64) -> f64 {
     }
 }
 #[inline(always)]
-fn np_min(a: f64, b: f64) -> f64 {
+pub(crate) fn np_min(a: f64, b: f64) -> f64 {
     if a <= b {
         a
     } else {
@@ -101,7 +101,7 @@ fn np_min(a: f64, b: f64) -> f64 {
 
 /// `np.clip(x, lo, hi)` sem NaN.
 #[inline(always)]
-fn np_clip(x: f64, lo: f64, hi: f64) -> f64 {
+pub(crate) fn np_clip(x: f64, lo: f64, hi: f64) -> f64 {
     let m = if x > lo { x } else { lo };
     if m < hi {
         m

@@ -1588,6 +1588,60 @@ class AtributosVigaAlavanca(AtributosSapata):
         return {k: v for k, v in alteracoes.items() if k not in ("ligacao", "comprimento")}
 
 
+# SE.6b1: tubulão no painel, pelo comando `alterar`
+def _tubulao(o):
+    from estructo.modelo.tubuloes import geometria
+    try:
+        return geometria(o.obj)
+    except (TypeError, ValueError):
+        return None
+
+
+def _do_tubulao(campo: str, casas: int, sufixo: str):
+    def ler(o):
+        t = _tubulao(o)
+        return "—" if t is None else f"{getattr(t, campo):.{casas}f}{sufixo}".replace(".", ",")
+    return ler
+
+
+DESCRICAO_TUBULAO = DescricaoObjeto("Tubulão", "tubulao", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("pilares", "Pilares", "Identificação", CALCULADO, calcular=lambda o: o.get("pilares")),
+    Propriedade("fuste", "Fuste (diâmetro)", "Geometria", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1),
+    Propriedade("base", "Base (diâmetro)", "Geometria", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1),
+    Propriedade("comprimento", "Comprimento", "Geometria", NUMERO, grandeza="comprimento", minimo=0.0, minimo_inclusivo=False, casas=2,
+                ajuda="Do topo do fuste ao fundo da base."),
+    Propriedade("altura_base", "Altura da base", "Geometria", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1,
+                ajuda="Do início do alargamento ao fundo, com o rodapé."),
+    Propriedade("rodape", "Rodapé", "Geometria", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
+    Propriedade("beta", "Ângulo β da base", "Geometria", CALCULADO, calcular=_do_tubulao("beta", 1, "°"),
+                ajuda="Pelo menos 60° (NBR 6122:2022, 8.2.3.6.1)."),
+    Propriedade("desnivel_topo", "DFS (desnível do topo)", "Geometria", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_DESNIVEL,
+                figura="desnivel"),
+    Propriedade("escavacao", "Escavação", "Solo", ESCOLHA, opcoes=_opcoes(("Manual", "Mecânica"))),
+    Propriedade("tensao_admissivel", "σadm (tensão admissível)", "Solo", NUMERO, grandeza="pressao", minimo=0.0, minimo_inclusivo=False,
+                casas=1, obrigatorio=False, ajuda="Na cota da base. Vazio: pela sondagem."),
+    Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=_do_tubulao("volume", 3, " m³")),
+))
+
+
+class AtributosTubulao(AtributosSapata):
+    tipo_titulo = "Tubulao"
+    lista = "tubuloes"
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.tubuloes] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "pilares":
+            nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
+            return ", ".join(nomes.get(i, i) for i in self.obj.pilares) or "—"
+        return getattr(self.obj, chave, padrao)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in ("pilares", "beta", "volume")}
+
+
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)
 DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
     Propriedade("nome", "Nome", "Identificação", TEXTO),

@@ -122,8 +122,9 @@ class CubetaLaje:
 
 
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
-FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
-NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "VigaAlavanca": "Viga alavanca"}
+FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "Tubulao", "VigaAlavanca")
+NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "Tubulao": "Tubulão",
+                     "VigaAlavanca": "Viga alavanca"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -149,7 +150,7 @@ FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "V
                    "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas",   # Só cargas: 20h52
                    "editar.filtro_cotas": "Cotas e textos"}                                      # 20/12/2026
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
-                   "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
+                   "Fundações": ("Sapata", "Bloco", "Estaca", "Tubulão", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
 
 
@@ -1072,7 +1073,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if ed is None or not hasattr(planta, "arranjo_na_fundacao"):
                 continue
             pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None)
-            if pav is None or not (getattr(pav, "blocos", None) or getattr(pav, "sapatas", None)):
+            if pav is None or not (getattr(pav, "blocos", None) or getattr(pav, "sapatas", None) or getattr(pav, "tubuloes", None)):
                 continue
             novos = planta.arranjo_na_fundacao()
             if not novos:
@@ -2613,7 +2614,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                              pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
+                              pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.tubuloes, pav.vigas_alavanca,
                               pav.cortinas, pav.sondagens, pav.consolos,    # P.6i2, P.6h1, P.17f, P.12e1c
                               pav.paredes, pav.piscinas,      # PS.3b
                               pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
@@ -2867,8 +2868,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                    [jel.AtributosCortina(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
                                    objetos[0].nome)
             return
-        from estructo.modelo.elementos import Sapata, VigaAlavanca
+        from estructo.modelo.elementos import Sapata, Tubulao, VigaAlavanca
         for classe, descricao, atributos in ((Sapata, jel.DESCRICAO_SAPATA, jel.AtributosSapata),        # P.6i3b
+                                             (Tubulao, jel.DESCRICAO_TUBULAO, jel.AtributosTubulao),       # SE.6b1
                                              (VigaAlavanca, jel.DESCRICAO_VIGA_ALAVANCA, jel.AtributosVigaAlavanca)):
             if objetos and all(isinstance(o, classe) for o in objetos):
                 self.inspector.mostrar(descricao, [atributos(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
@@ -2922,7 +2924,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pav in e.pavimentos:
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
-                                             *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
+                                             *pav.blocos, *pav.muros, *pav.sapatas, *pav.tubuloes, *pav.vigas_alavanca,
                                              *pav.cortinas, *pav.sondagens, *pav.consolos,     # P.6i2, P.6h1, P.17f, P.12e1c
                                              *pav.paredes, *pav.piscinas)):     # PS.3b
                     return pav
@@ -3299,6 +3301,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return self.concluir_associar_pilares()     # Associar pilares: o Enter ou o botão direito abrem a janela
         if getattr(self, "_sapata_por_selecao", None) is not None:
             return self.concluir_sapata()               # P.6i2
+        if getattr(self, "_tubulao_por_selecao", None) is not None:
+            return self.concluir_tubulao()              # SE.6b1
         if getattr(self, "_viga_alavanca_por_selecao", None) is not None:
             return self.concluir_viga_alavanca()        # P.6i2
         if self.barra_opcoes.ativo:
@@ -3558,7 +3562,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 6000)
             return False
-        if not self._executar_dominio(alterar(e, pis.id, {"cortes": [*pis.cortes, corte]})):
+        if not self._executar_dominio(alterar(e, pis.id, cortes=[*pis.cortes, corte])):
             return False
         self.statusBar().showMessage(f"Corte {corte['nome']}-{corte['nome']} na {pis.nome}; o detalhe sai com ele",
                                      6000)
@@ -6103,7 +6107,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return janela
 
     def abrir_interacao_solo(self, calcular=None):
-        """SE.7: a interação solo-estrutura dos blocos sobre estacas (critérios, processamento e resultados)."""
+        """SE.7: a interação solo-estrutura (critérios, processamento e resultados) e a bacia de recalques do edifício."""
         from estructo_ui.janelas import interacao_solo_estrutura
         e = self._edificio_de_trabalho()
         if e is None:

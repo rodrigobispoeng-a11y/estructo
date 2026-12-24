@@ -2477,6 +2477,23 @@ def _prismas_yz(nome, polis, y0: float, y1: float, c: float, papel: str = "laje"
             for pol in polis for parte in _fatias_convexas(pol)]
 
 
+def _sem_ponta_curta(linha, bitola: float) -> list:
+    """K.9d7: a barra lateral que passa poucos milímetros da mudança de direção não tem lugar para a dobra (e a vista inteira era recusada):
+    sem o vértice, ela vai reta até a ponta."""
+    pts = [q for k, q in enumerate(linha) if k == 0 or math.dist(q, linha[k - 1]) > 1e-9]
+    r = b3.raio_dobra(b3.Barra3D("", ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), bitola))
+
+    def curta(a, b, c) -> bool:
+        """A ponta a–b, antes do vértice b, é menor que o recuo da dobra."""
+        d1, d2 = math.atan2(b[1] - a[1], b[0] - a[0]), math.atan2(c[1] - b[1], c[0] - b[0])
+        return math.dist(a, b) < r * math.tan(abs(math.remainder(d2 - d1, math.tau)) / 2.0)
+    if len(pts) > 2 and curta(*pts[:3]):
+        del pts[1]
+    if len(pts) > 2 and curta(*pts[:-4:-1]):
+        del pts[-2]
+    return pts
+
+
 def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     """Espinha de peixe e balanço no 3D (P.4e3d2e2; hipóteses na D-554), x = s, y na largura (0 no eixo da linha de
     subida, + à esquerda, como `escadas.faixa_da_viga`), z do corte A-A, pela armação de `escada_viga.armar` (D-543):
@@ -2543,7 +2560,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
             for linha in g["pele"]["linhas"]:
                 j += 1
                 bid = f"N{pl.marca}#{j}"
-                barras.append(b3.Barra3D(bid, tuple((s_, y, z) for s_, z in linha), bitola=float(pl.bitola),
+                barras.append(b3.Barra3D(bid, tuple((s_, y, z) for s_, z in _sem_ponta_curta(linha, float(pl.bitola))), bitola=float(pl.bitola),
                                          aco="50A", marca=pl.marca, elemento=arm.nome, uso="longitudinal",
                                          papel="longitudinal", cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
                 # na vaga vizinha das barras de fora das famílias: em contato, como as famílias entre si

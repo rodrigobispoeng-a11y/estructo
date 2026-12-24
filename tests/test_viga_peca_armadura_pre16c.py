@@ -190,3 +190,24 @@ def test_faixa_curta_de_estribos_leva_chamada(com_dente, macico):
     _sem_forma(p)
     doc, = detalhar.gerar(p, e, ("vigas",))[0]
     assert doc.aplicacao["tipo"] == "viga_peca" and pdt.sobreposicoes(doc) == []
+
+
+@pytest.mark.parametrize("vao, forma, b, h", [(5.99, "Retangular", 0.20, 0.70), (8.0, "I", 0.40, 0.80), (13.0, "Retangular", 0.30, 0.90)])
+def test_negativas_acima_da_peca_e_as_outras_abaixo(vao, forma, b, h):
+    """Eng. Rodrigo, 24/12/2026: a armadura negativa sai acima do gabarito, como nas vigas em concreto armado. Na peça de 13 m as
+    barras emendadas seguem a mesma regra. O fundo da peça fica em y = 0 e o topo, na altura dela."""
+    p, e = _edificio((0.0, vao), b, h, secao_peca=forma)
+    _sem_forma(p)
+    doc = detalhar.gerar(p, e, ("vigas",))[0][0]
+    peca = _pecas(e)[0]
+    retas = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "reto"]
+    acima = [f for f in retas if min(y for _x, y in f.pontos) > peca.trechos[0].v1]
+    abaixo = [f for f in retas if max(y for _x, y in f.pontos) < 0.0]
+    assert acima and abaixo and len(acima) + len(abaixo) == len(retas)
+    assert 1 in {f.marca for f in acima} and 1 not in {f.marca for f in abaixo}
+    dobras_para_baixo = [f for f in acima if len(f.pontos) > 2]
+    assert dobras_para_baixo and all(f.pontos[0][1] <= max(y for _x, y in f.pontos) for f in dobras_para_baixo)
+    faixa = next(o.anotacao for o in doc.objetos if o.anotacao is not None and "C/" in o.anotacao.texto
+                 and o.anotacao.texto.startswith("N") and o.anotacao.pontos[0][1] > 0.0)
+    assert faixa.pontos[0][1] < min(y for f in acima for _x, y in f.pontos)      # os estribos entre a peça e as negativas
+    assert pdt.sobreposicoes(doc) == []

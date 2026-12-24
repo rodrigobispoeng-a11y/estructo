@@ -31,6 +31,7 @@ KGF_CM2 = 98.0665                 # kPa por kgf/cm²
 KGF_CM3 = 9806.65                 # kN/m³ por kgf/cm³
 TABELA, BOWLES = "Tabela do escritório", "Bowles (120·σadm)"
 N5, TEIXEIRA = "N/5 (kgf/cm²)", "Teixeira (50 + 10·N kPa)"
+N4 = "N/4 (kgf/cm²)"               # base do tubulão, a do programa de referência (D-2842)
 # (σadm kgf/cm², kv kgf/cm³): vértices da tabela do escritório (Morrison, 1993)
 _TABELA = ((0.0, 0.0), (0.50, 1.30), (2.00, 4.00), (4.00, 8.00))
 SIGMA_MAX_TABELA = 3.95           # última linha da tabela
@@ -57,9 +58,9 @@ def tensao_admissivel_teixeira(n: float) -> float:
 
 
 def tensao_admissivel_nspt(n: float, regra: str = N5) -> float:
-    """kPa pelo NSPT médio: «N/5» = σadm = N/5 kgf/cm², a prática do escritório (Eng. Rodrigo, 12/12/2026); ou
-    Teixeira (1996)."""
-    return tensao_admissivel_teixeira(n) if regra == TEIXEIRA else float(n) / 5.0 * KGF_CM2
+    """kPa pelo NSPT médio: «N/5» = σadm = N/5 kgf/cm², a prática do escritório (Eng. Rodrigo, 12/12/2026);
+    «N/4», a da base do tubulão no programa de referência; ou Teixeira (1996)."""
+    return tensao_admissivel_teixeira(n) if regra == TEIXEIRA else float(n) / (4.0 if regra == N4 else 5.0) * KGF_CM2
 
 
 def kv_por_nspt(n: float, correlacao: str = BOWLES, fs: float = FS_BOWLES) -> float:

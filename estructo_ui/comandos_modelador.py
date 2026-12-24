@@ -626,9 +626,9 @@ class ComandosModelador:
     def cota_fundacao(self) -> bool:
         from estructo.modelo import comandos_modelador as cmd
         e = self.j._edificio_de_trabalho()
-        ids = [i for i in self.j._selecao_3d if e is not None and self.j._tipo_do_id(e, i) in ("BlocoEstacas", "Sapata")]
+        ids = [i for i in self.j._selecao_3d if e is not None and self.j._tipo_do_id(e, i) in ("BlocoEstacas", "Sapata", "Tubulao")]
         if not ids:
-            self.avisar("Fixar cota: escolha os blocos ou as sapatas", 5000)
+            self.avisar("Fixar cota: escolha os blocos, as sapatas ou os tubulões", 5000)
             return False
         pedido = self.pedir_cota_fundacao()
         if pedido is None:
@@ -1313,6 +1313,7 @@ class ComandosModelador:
                 ids |= {x.id for x in pav.lajes} | {x.id for x in getattr(pav, "escadas", ())}
             if "Fundações" in categorias:
                 ids |= {x.id for x in getattr(pav, "blocos", ())} | {x.id for x in getattr(pav, "sapatas", ())}
+                ids |= {x.id for x in getattr(pav, "tubuloes", ())}
             if "Furos" in categorias:
                 ids |= {x.id for x in getattr(pav, "aberturas", ())}
         return frozenset(ids)

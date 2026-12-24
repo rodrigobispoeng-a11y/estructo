@@ -32,7 +32,7 @@ from estructo.modelo.pre_moldado import PreMoldado
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
 from estructo.modelo.elementos import CotagemPlanta, construir_grupo_titulos
 from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
-from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_empuxo, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
+from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_empuxo, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_tubulao, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
@@ -113,6 +113,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                           for j, x in enumerate(pavimento.get("sondagens", []))],
             "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
                         for j, x in enumerate(pavimento.get("sapatas", []))],
+            "tubuloes": [construir_tubulao(x, construtor(f"tubuloes[{j}]"))        # SE.6b1
+                         for j, x in enumerate(pavimento.get("tubuloes", []))],
             "vigas_alavanca": [construir_viga_alavanca(x, construtor(f"vigas_alavanca[{j}]"))
                                for j, x in enumerate(pavimento.get("vigas_alavanca", []))],
             "cargas_pontuais": [construir_carga_pontual(x, construtor(f"cargas_pontuais[{j}]"))   # D-461

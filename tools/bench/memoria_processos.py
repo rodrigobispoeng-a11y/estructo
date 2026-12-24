@@ -3,7 +3,8 @@
     python tools/bench/memoria_processos.py <saida.csv> [--passo 1.0] [--teto 13500] -- <comando...>
 
 No Linux soma o PSS (a memória partilhada pelo fork conta uma vez só); no Windows, o «private bytes» de cada processo
-(precisa do psutil). Cada linha: segundos, total em MB, livre no sistema em MB e `pid=MB` de cada processo. Ao fim,
+(precisa do psutil). PG.67: o «private bytes» conta também o que se reserva e nunca se usa (a SuperLU reserva 3,4 GB para o
+fator do pórtico da OBRA-7 e usa 0,5), por isso no Windows sai também o pico do working set. Cada linha: segundos, total em MB, livre no sistema em MB e `pid=MB` de cada processo. Ao fim,
 imprime o pico, quando foi e quem o compunha. `--teto` (MB) encerra o comando que passar dele, antes de o sistema matar
 outra coisa. Com LINHA_DO_TEMPO (tools/bench/linha_do_tempo) no ambiente, os pids e os segundos se casam."""
 import argparse
@@ -39,18 +40,24 @@ def _arvore_linux(raiz: int) -> dict[int, float]:
     return saida
 
 
+EM_USO = [0.0]                   # PG.67, Windows: o maior working set somado
+
+
 def _arvore_psutil(raiz: int) -> dict[int, float]:
     import psutil
-    saida = {}
+    saida, em_uso = {}, 0.0
     try:
         principal = psutil.Process(raiz)
         for p in [principal, *principal.children(recursive=True)]:
             try:
-                saida[p.pid] = p.memory_info().private / 2**20
+                m = p.memory_info()
+                saida[p.pid] = m.private / 2**20
+                em_uso += m.rss / 2**20
             except (psutil.Error, AttributeError):
                 pass
     except psutil.Error:
         pass
+    EM_USO[0] = max(EM_USO[0], em_uso)
     return saida
 
 
@@ -94,6 +101,8 @@ def main() -> int:
     codigo = proc.wait()
     print(f"pico {pico[0]:.0f} MB aos {pico[1]:.0f} s; menor memória livre {menor_livre:.0f} MB; fim {time.time() - t0:.0f} s; "
           f"código {codigo}")
+    if EM_USO[0]:
+        print(f"pico em uso (working set, com as bibliotecas contadas em cada processo) {EM_USO[0]:.0f} MB")
     print("no pico: " + ", ".join(f"{p}={v:.0f}" for p, v in sorted(pico[2].items(), key=lambda x: -x[1]) if v >= 20))
     return codigo
 

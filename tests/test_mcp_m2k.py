@@ -75,3 +75,19 @@ def test_proposta_na_planta_da_fundacao_e_desfazer(exe):  # noqa: F811
     assert len(fund.blocos) == 1 and h.origem(dif) == "IA: Claude" and h.chaves_desfazer[-1] == (e.id, fund.id)
     h.desfazer()
     assert fund.blocos == []
+
+
+def test_tubulao_proposta_aceite_e_desfazer(exe):  # noqa: F811
+    proj, e, tipo, _sessao, h = exe
+    fund, p1 = _pav(e, "Fundação"), _pilar(e, "P1")
+    sessao = ss.Sessao(proj, historico=h, cliente="Claude")
+    pedido = {"pavimento_id": fund.id, "pilares": [p1.id], "fuste": 100.0, "base": 200.0, "comprimento": 6.0}
+    r = _executar(sessao, "criar_tubulao", pedido)
+    assert r["resultado"] == ss.PROPOSTA and fund.tubuloes == []
+    sessao.aceitar(r["proposta"])
+    t = fund.tubuloes[0]
+    assert (t.nome, t.fuste, t.base, t.altura_base, t.pilares) == ("T1", 1.0, 2.0, pytest.approx(1.10), [p1.id])
+    h.desfazer()
+    assert fund.tubuloes == []
+    r = _executar(sessao, "criar_tubulao", pedido | {"pavimento_id": tipo.id})
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO and "não nasce nesta planta" in r["motivo"]

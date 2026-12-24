@@ -44,6 +44,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "Escada": "escadas",           # K.9b: lances de escada
           "BlocoEstacas": "blocos",      # Q.2b: blocos sobre estacas
           "Sapata": "sapatas",           # P.6i1: sapatas
+          "Tubulao": "tubuloes",         # SE.6b1: tubulões
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
@@ -348,6 +349,7 @@ FORA_DA_COPIA = {
     # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
     "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica"},
     "Sapata": {"origem", "angulo", "pilares"},         # P.6i1: como o bloco
+    "Tubulao": {"origem", "angulo", "pilares"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
@@ -696,7 +698,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
                           el.CargaCobertura, el.CargaReservatorio, el.CargaEmpuxo, Parede, el.AlinhamentoAlvenaria)):
         # 07/12/2026: parede de piscina e alinhamento de alvenaria também andam (Mover, Copiar)
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
-    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
+    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata, el.Tubulao)):   # N.3, Q.2b, P.6i1: só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
     elif isinstance(obj, pl.RegiaoProtensaoUniforme):    # LP.1a: Copiar RPU do editor de lajes protendidas
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
@@ -1238,7 +1240,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         elif isinstance(novo, pl.RegiaoTransferenciaEsforcos):
             # LP.1a: a RTE copiada com as RPUs dela divide os esforços entre as cópias; senão, entre as mesmas RPUs
             novo.divisao = {mapa.get(k, k): v for k, v in novo.divisao.items()}
-        elif isinstance(novo, (el.BlocoEstacas, el.Sapata)):
+        elif isinstance(novo, (el.BlocoEstacas, el.Sapata, el.Tubulao)):
             # Q.2b1 (revisão): um pilar só nasce num bloco; a cópia leva só os pilares copiados junto, com os ids novos
             # (P.6i1: a sapata também)
             novo.pilares = [mapa[i] for i in novo.pilares if i in mapa]
@@ -1928,6 +1930,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.origem = ponto(obj.origem)
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.contorno = [(u, -v) for u, v in reversed(obj.contorno)]
+    elif isinstance(obj, el.Tubulao):
+        obj.origem = ponto(obj.origem)
+        obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
     elif isinstance(obj, el.BlocoEstacas):
         # Q.2b: Ref·R(α) = R(2θ − α)·diag(1, −1): a origem refletida, o ângulo 2θ − α e o local espelhado em v
         # (contorno e cabeças das estacas v → −v, na ordem inversa para o contorno seguir anti-horário; azimute β → −β)
@@ -2074,7 +2079,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
                           el.CargaCobertura, el.CargaReservatorio, el.CargaEmpuxo, Parede,
                           el.AlinhamentoAlvenaria)):     # K.9b1, P.6c1, P.6h1, D-461, D-464, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
-    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
+    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata, el.Tubulao)):   # N.3, Q.2b, P.6i1: a origem gira
         obj.origem = ponto(obj.origem)
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
@@ -2454,7 +2459,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
         elif isinstance(depois, el.Laje):
             depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
             depois = en.sem_cubetas(depois, cubetas)   # P.14: cubetas da mesma laje no mesmo Delete
-        elif isinstance(depois, (el.BlocoEstacas, el.Sapata)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
+        elif isinstance(depois, (el.BlocoEstacas, el.Sapata, el.Tubulao)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     # revisão PS.3b, B9: a parede, a laje, a escada ou o enchimento apagado sai da piscina que o agrupa (a piscina

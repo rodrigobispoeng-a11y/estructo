@@ -2,6 +2,7 @@
 
 Areia uniforme; estacas ø40 de 8,5 m (blocos da SE.3d, 84 kN). Cargas só nos topos dos pilares, isostáticos: a reação é a carga."""
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -388,16 +389,19 @@ def test_radier_e_sapatas_no_modelo_iv_com_vento(tmp_path):
     [r] = m.rasas.radiers
     from estructo import avisos as av
     from estructo.desenho import relatorio_interacao as ri
+    assert r.fonte is not None and "REC-05" not in {a.codigo for a in av.montar_central(projeto, ed, {av.RECALQUES: m}, modelo=False).avisos()}
+    m.rasas.radiers = [replace(r, fonte=None, motivo="sem sondagem")]                  # SE.10c: o aviso só sai quando falta o solo do radier
+    m._guardados.clear()
     [a] = [a for a in av.montar_central(projeto, ed, {av.RECALQUES: m}, modelo=False).avisos() if a.codigo == "REC-05"]
-    assert a.elemento_id == r.id and "uns nos outros" in a.mensagem
+    assert a.elemento_id == r.id and "nas outras fundações (sem sondagem)" in a.mensagem
     from pypdf import PdfReader
     ri.gerar_pdf(projeto, ed, m, tmp_path / "r.pdf", "24/12/2026")
-    assert "uns nos outros" in " ".join(" ".join(p.extract_text() for p in PdfReader(tmp_path / "r.pdf").pages).split())
+    assert "nas outras fundações (sem sondagem)" in " ".join(" ".join(p.extract_text() for p in PdfReader(tmp_path / "r.pdf").pages).split())
     m.rasas.apoios, guardados = [], m.rasas.apoios
     assert not ba.radiers_sem_interacao(m)                           # só o radier: nada a avisar
     m.rasas.apoios = guardados
     _app, j = _janela(ed, projeto, m)
-    assert "uns nos outros" in j.avisos.text()
+    assert "nas outras fundações (sem sondagem)" in j.avisos.text()
     for nome in iguais:                                              # só o vento muda: o radier recalca o mesmo
         assert r.recalques[nome] == pytest.approx(r.recalques["CAR1"])
 

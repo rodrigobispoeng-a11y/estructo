@@ -8,8 +8,8 @@ Pilares: o recalque do bloco rígido no eixo do pilar, com as molas do modelo; e
 das molas. A distorção angular entre vizinhos é a dessa mesma combinação e do mesmo modelo, contra o critério `fundacoes_distorcao_limite`.
 
 Sapatas (SE.10, D-2860): somam no terreno o que cada base causa no fundo dela (`bases.bacia`). Entre os tipos, o bloco recebe o recalque que as
-bases causam na cota das pontas dele, e a base, o que as estacas causam na cota dela. O radier entra com o recalque dos nós dele, sem interação com
-as outras fundações. Os fatores das molas dividem o recalque das bases. A distorção e a diferença são entre os pilares vizinhos do edifício todo, de
+bases causam na cota das pontas dele, e a base, o que as estacas causam na cota dela. O radier entra com o recalque dos nós dele no modelo mais o que as
+outras fundações causam nele, e recalca as outras (SE.10c, `radier_vizinhas`, D-2862). Os fatores das molas dividem o recalque das bases. A distorção e a diferença são entre os pilares vizinhos do edifício todo, de
 qualquer tipo de fundação, sem descontar a inclinação do conjunto.
 
 O programa de referência ajusta uma superfície do 3º grau em x e y, que não reproduz os recalques dele próprio (D-2799): aqui é a soma física.
@@ -111,11 +111,7 @@ def do_terreno(modelo, pontos, cargas_: np.ndarray, cota: float) -> np.ndarray:
     for e in modelo.elementos:
         fonte = modelo.lugares[e.id].fonte
         for s in e.estacas:
-            q = np.maximum(cargas_[:, j], 0.0)
-            na_ponta = q * fonte.pela_ponta(q)
-            d = np.maximum(np.hypot(pontos[:, 0] - s.x, pontos[:, 1] - s.y), e.diametro / 2.0)
-            pelo_atrito, pela_ponta = fonte.recalques_ao_longe(d, cota)
-            saida += np.outer(q - na_ponta, pelo_atrito) + np.outer(na_ponta, pela_ponta)
+            saida += fonte.no_terreno((s.x, s.y), e.diametro, cargas_[:, j], pontos, cota)
             j += 1
     return saida
 
@@ -145,27 +141,41 @@ def _malha(modelo) -> tuple[np.ndarray, np.ndarray]:
     return np.linspace(x0, x1, n + 1), np.linspace(y0, y1, n + 1)
 
 
+def radier_com_vizinhas(modelo) -> bool:
+    """Se há radier e outra fundação no edifício: um recalca com o outro (D-2862)."""
+    return bool(modelo.rasas.radiers) and len(modelo.elementos) + len(modelo.rasas.apoios) + len(modelo.rasas.radiers) > 1
+
+
+def avisos_das_bases(modelo) -> list[tuple[str, str]]:
+    """[(nome da fundação, aviso)] das bases no solo; os do radier, só quando ele recalca outra fundação."""
+    return [(a.nome, t) for a in (*modelo.rasas.apoios, *(modelo.rasas.radiers if radier_com_vizinhas(modelo) else ())) for t in a.avisos]
+
+
 def radiers_sem_interacao(modelo) -> list[tuple[str, str]]:
-    """[(id do radier, aviso)] quando há outra fundação no edifício (D-2860)."""
-    outras = len(modelo.elementos) + len(modelo.rasas.apoios) + len(modelo.rasas.radiers) > 1
-    return [(r.id, f"{r.nome}: a bacia não conta o recalque que o radier e as outras fundações causam uns nos outros. O recalque e a distorção junto dele "
-             "podem ser maiores que os calculados") for r in modelo.rasas.radiers] if outras else []
+    """[(id do radier, aviso)] dos que, com outra fundação no edifício, ficam com parte do efeito mútuo fora da conta (D-2862)."""
+    if not radier_com_vizinhas(modelo):
+        return []
+    try:
+        dos_pilares(modelo)                                         # diz se a laje solta do edifício fecha
+    except ValueError:                                              # sem combinação característica
+        pass
+    return [(r.id, f"{r.nome}: a bacia não conta o recalque que o radier causa nas outras fundações ({r.motivo}). O recalque e a distorção junto dele "
+             "podem ser maiores que os calculados") for r in modelo.rasas.radiers if r.fonte is None] + [
+        (r.id, f"{r.nome}: o recalque que as outras fundações causam no radier entra sem a rigidez dele ({erro})")
+        for r, erro in modelo._guardados.get("radiers_sem_rigidez", ())]
 
 
-def _nos_radiers(modelo, pontos, casos) -> np.ndarray:
-    """O recalque dos radiers nos pontos dentro deles, [caso, ponto]; fora, zero."""
+def _nos_radiers(modelo, pontos, recalques, w) -> None:
+    """Troca em `w`, [caso, ponto], os pontos dentro dos radiers pelo recalque deles; `recalques`: de cada radier, [caso, nó]."""
     from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
-    saida = np.zeros((len(casos), len(pontos)))
-    for r in modelo.rasas.radiers:
+    for r, dos_nos in zip(modelo.rasas.radiers, recalques):
         dentro = np.array([pg.ponto_no_poligono(p, r.contornos[0]) != pg.FORA and all(pg.ponto_no_poligono(p, f) != pg.DENTRO for f in r.contornos[1:])
                            for p in pontos])
         if dentro.any():
-            w = np.array([r.recalques[c] for c, _m in casos]).T
             alvo = np.asarray(pontos)[dentro]
-            v = LinearNDInterpolator(r.nos, w)(alvo) if len(r.nos) > 3 else np.full((len(alvo), len(casos)), np.nan)
-            v = np.where(np.isnan(v), NearestNDInterpolator(r.nos, w)(alvo), v)
-            saida[:, dentro] += v.T
-    return saida
+            v = LinearNDInterpolator(r.nos, dos_nos.T)(alvo) if len(r.nos) > 3 else np.full((len(alvo), len(w)), np.nan)
+            v = np.where(np.isnan(v), NearestNDInterpolator(r.nos, dos_nos.T)(alvo), v)
+            w[:, dentro] = v.T
 
 
 class _Recalques:
@@ -179,11 +189,50 @@ class _Recalques:
         self.das_bases = np.array([[a.cargas[c][0] for a in apoios] for c, _m in casos])
         self.fatores = np.array([modelo.fator_vertical.get(m, 1.0) for _c, m in casos])[:, None]
         self.nas_bases = self.nos_blocos = None
+        self.nos_radiers = [np.array([r.recalques[c] for c, _m in casos]) for r in modelo.rasas.radiers]
         if apoios:
             self.nas_bases = bases.recalques(self.bases, self.solos, self.das_bases) / self.fatores
             if modelo.elementos:
                 self.nas_bases += np.array([do_terreno(modelo, b.malha(), self.das_estacas, b.cota).mean(axis=1) for b in self.bases]).T
                 self.nos_blocos = {e.id: self.causado_pelas_bases([(s.x, s.y) for s in e.estacas], e.cota - e.comprimento) for e in modelo.elementos}
+        if radier_com_vizinhas(modelo):
+            self._com_os_radiers()
+
+    def _com_os_radiers(self) -> None:
+        """SE.10c (D-2862): o que cada radier causa nas outras fundações e o que recebe delas."""
+        modelo, sem_rigidez = self.modelo, []
+        if self.bases:
+            self.nas_bases = self.nas_bases + np.array([self.causado_pelos_radiers(b.malha(), b.cota).mean(axis=1) for b in self.bases]).T
+        nos_blocos = self.nos_blocos or {}
+        self.nos_blocos = {e.id: nos_blocos.get(e.id, 0.0) + self.causado_pelos_radiers([(s.x, s.y) for s in e.estacas], e.cota - e.comprimento)
+                           for e in modelo.elementos} or None
+        for i, r in enumerate(modelo.rasas.radiers):
+            w = self._no_solo_do_radier(r, r.nos, r.cota)
+            if r.placa is not None:
+                pontas = np.zeros((len(self.casos), len(r.estacas)))
+                for cota in {e.ponta for e in r.estacas}:
+                    daqui = [j for j, e in enumerate(r.estacas) if e.ponta == cota]
+                    pontas[:, daqui] = self._no_solo_do_radier(r, np.array([(r.estacas[j].x, r.estacas[j].y) for j in daqui]), cota)
+                try:
+                    w = r.placa.acomodar(w, pontas)
+                except ValueError as erro:
+                    sem_rigidez.append((r, str(erro)))
+            self.nos_radiers[i] = self.nos_radiers[i] + w
+        modelo._guardados["radiers_sem_rigidez"] = sem_rigidez
+
+    def _no_solo_do_radier(self, radier, pontos, cota: float) -> np.ndarray:
+        """O que as outras fundações causam nos `pontos` debaixo do `radier`."""
+        w = self.causado_pelos_radiers(pontos, cota, menos=radier)
+        if self.modelo.elementos:
+            w += do_terreno(self.modelo, pontos, self.das_estacas, cota)
+        return w + self.causado_pelas_bases(pontos, cota) if self.bases else w
+
+    def causado_pelos_radiers(self, pontos, cota: float | None = None, menos=None) -> np.ndarray:
+        saida = np.zeros((len(self.casos), len(pontos)))
+        for r in self.modelo.rasas.radiers:
+            if r is not menos and r.fonte is not None:
+                saida += r.fonte.causado([c for c, _m in self.casos], pontos, cota)
+        return saida
 
     def causado_pelas_bases(self, pontos, cota: float | None = None) -> np.ndarray:
         return bases.bacia(self.bases, self.solos, self.das_bases, pontos, cota) / self.fatores
@@ -203,8 +252,8 @@ class _Recalques:
                 u, v = a.base.locais([(x, y)])[0]
                 saida.append(RecalquePilar(i, nome, x, y, a.base.cota, float(self.nas_bases[k, j] + a.pelo_giro(c, u, v) / self.fatores[k, 0]),
                                            a.id, a.nome, a.tipo))
-        return saida + [RecalquePilar(i, nome, x, y, r.cota, r.em((x, y), c), r.id, r.nome, fundacoes_rasas.RADIER)
-                        for r in modelo.rasas.radiers for i, nome, x, y in r.pilares]
+        return saida + [RecalquePilar(i, nome, x, y, r.cota, float(w[k, r.mais_perto((x, y))]), r.id, r.nome, fundacoes_rasas.RADIER)
+                        for r, w in zip(modelo.rasas.radiers, self.nos_radiers) for i, nome, x, y in r.pilares]
 
 
 def _conjunto(por_caso) -> Conjunto | None:
@@ -284,7 +333,9 @@ def calcular(modelo, combinacao: str | None = None, molas: str | None = None) ->
         if r.bases:
             w += r.causado_pelas_bases(pontos)
         if modelo.rasas.radiers:
-            w += _nos_radiers(modelo, pontos, r.casos)
+            if radier_com_vizinhas(modelo):
+                w += r.causado_pelos_radiers(pontos)
+            _nos_radiers(modelo, pontos, r.nos_radiers, w)
         return Bacia(xs, ys, w.max(axis=0).reshape(len(ys), len(xs)), cota, p.pilares, p.distorcoes, modelo.distorcao_limite, combinacao,
                      p.conjunto, modelo.diferencial_limite, modelo.recalque_limite,
                      all(c.finalidade != ELU for c in modelo.combinacoes if c.nome == combinacao))
@@ -322,11 +373,11 @@ def explicacao(modelo, b) -> str:
     if modelo.rasas.apoios:
         partes.append("das sapatas (no fundo de cada uma)")
     if modelo.rasas.radiers:
-        partes.append("do radier (debaixo dele)")
+        partes.append("do radier (debaixo dele, o da laje)")
     return ("o mapa é o recalque do terreno, em mm: " + (", ".join(partes[:-1]) + " e " if len(partes) > 1 else "") + partes[-1]
             + ". No pilar, o recalque da fundação dele, com o efeito das vizinhas" + (" e o encurtamento da estaca." if modelo.elementos else "."))
 
 
-__all__ = ["Bacia", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "do_terreno",
+__all__ = ["Bacia", "avisos_das_bases", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "do_terreno",
            "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes",
-           "radiers_sem_interacao", "resumo"]
+           "radier_com_vizinhas", "radiers_sem_interacao", "resumo"]

@@ -176,6 +176,11 @@ def verificar(base: Base, s: SoloDaBase, n: float, mx: float, my: float, recalqu
     return Verificacao(t, s.tensao * (contato.FATOR_VENTO if vento else 1.0), recalque, limite)
 
 
+def camadas_abaixo(m: _Meio, abaixo: float) -> tuple[st.CamadaSolo, ...]:
+    """As que encolhem de `abaixo` metros sob a base para baixo."""
+    return m.camadas if abaixo <= 0.0 else tuple(replace(c, topo=max(c.topo, m.prof + abaixo)) for c in m.camadas if c.base > m.prof + abaixo + 1e-9)
+
+
 def _forma(base: Base, s: SoloDaBase, pontos, cota: float | None = None) -> np.ndarray:
     """Recalque (m) em cada ponto com 1 kPa na base, na `cota` abaixo dela (padrão, e acima dela: a do fundo): o que encolhe o solo daí para baixo."""
     abaixo = 0.0 if cota is None else max(base.cota - cota, 0.0)
@@ -185,7 +190,7 @@ def _forma(base: Base, s: SoloDaBase, pontos, cota: float | None = None) -> np.n
     w = np.zeros(len(locais))
     for m in s.meios:
         # longe da carga, a solução na camada finita dá levantamento, artefato dela: vale zero, como no recalque das sapatas
-        camadas = m.camadas if abaixo <= 0.0 else tuple(replace(c, topo=max(c.topo, m.prof + abaixo)) for c in m.camadas if c.base > m.prof + abaixo + 1e-9)
+        camadas = camadas_abaixo(m, abaixo)
         if camadas:
             w += m.peso * np.maximum(st.recalque_retangulo(locais, *cantos, 1.0, camadas, m.prof, m.limite), 0.0) / m.medio
         elif not m.camadas and abaixo <= 0.0:
@@ -205,4 +210,4 @@ def recalques(bases, solos, cargas) -> np.ndarray:
     return bacia(bases, solos, cargas, pontos).reshape(-1, len(bases), DIVISOES ** 2).mean(axis=2)
 
 
-__all__ = ["Base", "SoloDaBase", "Tensoes", "Verificacao", "bacia", "recalques", "solo", "tensoes", "verificar"]
+__all__ = ["Base", "SoloDaBase", "Tensoes", "Verificacao", "bacia", "camadas_abaixo", "recalques", "solo", "tensoes", "verificar"]

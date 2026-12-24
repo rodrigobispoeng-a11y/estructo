@@ -213,9 +213,8 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     avisos += [f"{nome}: fora da bacia de recalques, {motivo}." for _i, nome, motivo in modelo.rasas.fora] + list(modelo.rasas.avisos)
     avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(modelo)]
     por_aviso: dict = {}
-    for a in modelo.rasas.apoios:
-        for texto in a.avisos:
-            por_aviso.setdefault(texto, {})[a.nome] = None
+    for nome, texto in ba.avisos_das_bases(modelo):
+        por_aviso.setdefault(texto, {})[nome] = None
     avisos += [f"{', '.join(quem)}: {texto}." for texto, quem in por_aviso.items()]
     h += [Spacer(1, 6)] + [p(f"{a[0].upper()}{a[1:]}", "nota") for a in avisos]
     if modelo.elementos or modelo.rasas:

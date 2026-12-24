@@ -474,10 +474,9 @@ class JanelaInteracao(QDialog):
                 linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
                 avisos.append(texto)
             avisos += [f"Pórtico: {a}" for a in m.avisos]
-            for a in m.rasas.apoios:
-                for t in a.avisos:
-                    if a.nome not in por_aviso.setdefault(t, []):
-                        por_aviso[t].append(a.nome)
+            for nome, t in ba.avisos_das_bases(m):
+                if nome not in por_aviso.setdefault(t, []):
+                    por_aviso[t].append(nome)
             avisos += [f"{nome}: fora da bacia de recalques, {motivo}" for _i, nome, motivo in m.rasas.fora] + list(m.rasas.avisos)
             avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(m)]
             avisos += [f"{', '.join(nomes_)}: {a}" for a, nomes_ in por_aviso.items()]

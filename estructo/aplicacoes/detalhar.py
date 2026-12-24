@@ -726,7 +726,19 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    return _sem_ids({k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")})
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")}
+    if a.get("exigido"):
+        a["exigido"] = _exigido_sem_ids(a["exigido"])
+    return _sem_ids(a)
+
+
+def _exigido_sem_ids(v):
+    """O As pedido pelo cálculo (P.15d2, `conferencia_armadura`) sem os IDs dos ferros: o que cada um tem de cobrir, na
+    ordem do desenho."""
+    if not isinstance(v, dict):
+        return v
+    return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "barras", "estribos") and isinstance(x, dict)
+                else _exigido_sem_ids(x)) for k, x in v.items() if k not in ("desenhados", "outros")}
 
 
 def mesmo_desenho(a, b) -> bool:

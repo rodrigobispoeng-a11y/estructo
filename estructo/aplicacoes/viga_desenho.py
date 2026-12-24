@@ -437,7 +437,7 @@ class _Viga:
         return (e, a, b, y)
 
     def interno_de(self, e: am.EstriboViga) -> am.EstriboViga | None:
-        """D-406: o estribo interno do conjunto de 6 ramos do externo `e` (mesmo trecho), ou None."""
+        """D-406 e D-1768: o estribo interno do conjunto de 6 (ou 4) ramos do externo `e` (mesmo trecho), ou None."""
         if e.papel != "externo":
             return None
         return next((x for x in self.arm.estribos if x.papel == "interno" and x.vao == e.vao
@@ -1049,15 +1049,16 @@ class _Viga:
         k = (1 if est.em_c else est.por_posicao) if est is not None else 1        # D-413: as 2 peças em C fazem 1
         if est is not None:                    # o estribo na seção é do conjunto do estribo (23/11/2026)
             d.conjunto = chave_conjunto(*self.chave(est, self.interno_de(est)))
-        if est is not None and est.papel == "externo":   # 6 ramos: externo (1–6) + internos (2–4, 3–5) (D-406)
-            k = 3
-            passo = (e1 - e0) / 5
+        if est is not None and est.papel == "externo":   # 6 ramos: externo (1–6) + internos (2–4, 3–5) (D-406);
+            k = est.ramos // 2                           # 4 ramos: externo (1–4) + interno (2–3) (D-1768)
+            passo = (e1 - e0) / (est.ramos - 1)
+            casas = am.passo_interno(est.ramos)
             if est.aberto:
                 d.poli(N_NA_SECAO, _u_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc, GANCHO_U))
             else:
                 d.poli(N_NA_SECAO, _retangulo_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc))
-            for i in (1, 2):
-                d.poli(N_NA_SECAO, _retangulo_arredondado(e0 + i * passo, yb + self.sec(ce), e0 + (i + 2) * passo,
+            for i in range(1, k):
+                d.poli(N_NA_SECAO, _retangulo_arredondado(e0 + i * passo, yb + self.sec(ce), e0 + (i + casas) * passo,
                                                          y_topo - self.sec(ce), rc))
         elif est is not None and est.aberto:       # U aberto em cima com os ganchos para dentro (D-407)
             d.poli(N_NA_SECAO, _u_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc, GANCHO_U))
@@ -1237,7 +1238,8 @@ class _Viga:
         w, h = self.sec(e.b), self.sec(e.h)
         interno = self.interno_de(e)
         if interno is not None:
-            formas = [(e, w, 0.0)] + [(interno, self.sec(interno.b), (i + 1) * w / 5) for i in range(2)]
+            formas = [(e, w, 0.0)] + [(interno, self.sec(interno.b), (i + 1) * w / (e.ramos - 1))
+                                      for i in range(interno.por_posicao)]
         else:
             k = 1 if e.aberto or e.em_c else max(1, e.por_posicao)
             formas = [(e, w, i * 0.5 * w) for i in range(k)]

@@ -28,6 +28,7 @@ from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
 from estructo.colisao import realista as rl
 from estructo.desenho.ferros import aco_da_bitola
+from estructo.vigas.armacao import passo_interno
 
 VERSAO = 1
 
@@ -525,7 +526,8 @@ def _ramos(e, c: float, t: float, bw: float, verts=(), arm=None) -> list[tuple[f
         rs = [ya + (yb - ya) * i / (e.ramos - 1) for i in range(e.ramos)]
         esq, dir_ = rs, rs
     if e.papel == "interno":
-        return [(esq[1], dir_[3]), (esq[2], dir_[4])]
+        p = passo_interno(e.ramos)                  # 6 ramos: 2–4 e 3–5; 4 ramos do TQS: 2–3 (D-1768)
+        return [(esq[i], dir_[i + p]) for i in range(1, e.ramos // 2)]
     meio = e.ramos // 2
     return [(esq[i], dir_[i + meio]) for i in range(e.ramos - meio)]
 

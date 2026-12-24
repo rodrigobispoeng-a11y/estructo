@@ -34,6 +34,19 @@ class Perfil:
         return self.cota_boca - cota
 
 
+def do_edificio(edificio) -> list[Perfil]:
+    """Os furos lançados no edifício que têm camadas classificadas e NSPT."""
+    from estructo.modelo.sondagens import cota_da_boca
+    saida = []
+    for pav in edificio.pavimentos:
+        for s in getattr(pav, "sondagens", ()) or ():
+            camadas = tuple(CamadaSolo(float(c.topo), float(c.base), c.tipo) for c in s.camadas if c.tipo)
+            spt = tuple((float(z), float(n)) for z, n in s.nspt if n is not None)
+            if camadas and spt:
+                saida.append(Perfil(s.nome, camadas, spt, s.x, s.y, cota_da_boca(s, pav.cota), s.nivel_agua))
+    return saida
+
+
 def pesos(perfis, ponto, criterio: str = DUAS, nome: str = "") -> list[tuple[Perfil, float]]:
     """Os furos que valem no ponto (x, y) com os pesos, de soma 1. ValueError sem sondagem ou sem a escolhida."""
     if criterio not in CRITERIOS:

@@ -134,3 +134,11 @@ def test_encurtamento_com_a_cabeca_enterrada():
 def test_ponto_acima_do_terreno_da_vizinha():
     f = fonte(furo(cota_boca=-10.0))
     assert f.recalques([1.5], cota=-8.0)[0] == pytest.approx(f.recalques([1.5], cota=-10.0)[0])
+
+
+def test_curva_ao_longe_igual_a_conta_direta():
+    """De 0,4 m a 200 m: nas distâncias sorteadas, a menos de 1e-5 do que a estaca causa a 1 m, no atrito e na ponta."""
+    f = fonte(furo())
+    d = np.exp(np.random.default_rng(3).uniform(np.log(0.4), np.log(200.0), 200))
+    direto, curva, a_1m = (np.array(x) for x in (f.recalques(d, -8.0), f.recalques_ao_longe(d, -8.0), f.recalques([1.0], -8.0)))
+    assert np.abs(curva - direto).max(axis=1) == pytest.approx([0.0, 0.0], abs=1e-5 * a_1m.min())

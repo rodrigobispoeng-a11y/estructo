@@ -789,6 +789,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 0.0, 0.0, 3.0, "adimensional",
                       "critério de modelo (interação solo-estrutura, hipóteses D-2740 e D-2795)", ("escritório", "edifício"),
                       _GLOBAL),
+    # SE.3d: as cinco opções do TQS, menos o furo escolhido, que pede tela
+    DefinicaoCriterio("portico_molas_sondagens",
+                      "Pórtico: sondagens da fundação discretizada (0 média ponderada das duas mais próximas; 1 média ponderada de "
+                      "todas; 2 média simples de todas; 3 a mais próxima)",
+                      "Pórtico espacial", 0.0, 0.0, 3.0, "adimensional",
+                      "critério de modelo (interação solo-estrutura, hipóteses D-2790 e D-2795)", ("escritório", "edifício"),
+                      _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
     DefinicaoCriterio("portico_mola_da_laje",
@@ -1830,6 +1837,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_bloco_no_unico": ("Análise", "Pilares", "Fundações"),
     "portico_molas_dos_blocos": ("Análise", "Pilares", "Fundações"),
+    "portico_molas_sondagens": ("Análise", "Pilares", "Fundações"),
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_flexao_sem_meio_vazio": ("Análise", "Vigas"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),

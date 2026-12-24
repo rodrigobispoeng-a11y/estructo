@@ -10,6 +10,7 @@ import math
 from dataclasses import replace
 
 import numpy as np
+from scipy.interpolate import CubicSpline
 
 from estructo.fundacoes import molas as fm
 from estructo.fundacoes.estacas import calculadora as ce
@@ -20,6 +21,7 @@ from estructo.fundacoes.interacao.perfis import Perfil
 
 FATIA = 0.10                             # m, do atrito
 ANEIS = 40                               # da ponta
+DISTANCIAS = np.geomspace(0.15, 300.0, 241)   # m, da curva do recalque ao longe
 
 
 def nspt(perfil: Perfil, prof: float) -> float:
@@ -94,6 +96,7 @@ class Fonte:
         area = np.diff(borda ** 2)
         self._ponta = (area / area.sum(), 2.0 / 3.0 * np.diff(borda ** 3) / area)
         self._memoria: dict = {}
+        self._curvas: dict = {}
 
     def solo_na(self, meio: float, fim: float, grandeza) -> np.ndarray:
         """Média ponderada de `grandeza(solo, n)` nos furos: o solo na profundidade `meio` e o NSPT na `fim`."""
@@ -129,6 +132,14 @@ class Fonte:
                 fuste = soma(*self._fuste.T, x or self.res.geometria.d / 2.0) if len(self._fuste) else 0.0
                 self._memoria[(x, round(prof, 6), round(fundo, 6))] = (fuste, soma(peso, self.ponta, raio if x == 0.0 else np.full(ANEIS, x)))
         return tuple(np.array([self._memoria[k] for k in chaves]).T)
+
+    def recalques_ao_longe(self, distancias, cota: float, fundo: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+        """Os `recalques` fora do eixo, interpolados numa curva em log da distância: um edifício tem milhares de distâncias entre
+        blocos. Difere da conta direta menos de 0,001 % do que a estaca causa a 1 m; além de 300 m vale o de 300 m."""
+        chave = (round(cota, 6), round(fundo, 6))
+        if chave not in self._curvas:
+            self._curvas[chave] = CubicSpline(np.log(DISTANCIAS), np.array(self.recalques(DISTANCIAS, cota, fundo)), axis=1)
+        return tuple(self._curvas[chave](np.log(np.clip(distancias, DISTANCIAS[0], DISTANCIAS[-1]))))
 
     def encurtamento(self) -> tuple[float, float]:
         """m/kN do fuste, da cabeça à ponta: com a carga toda no atrito e com ela toda na ponta."""

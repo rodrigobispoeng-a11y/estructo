@@ -140,10 +140,10 @@ def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float
     # o bulbo do grupo desce ao menos este múltiplo da menor largura do bloco
     fundo = 0.0 if len(pos) == 1 else fonte.ponta + fonte.par.indeslocavel_grupo * (min(np.ptp(xs), np.ptp(ys)) + fonte.res.geometria.d)
 
-    def matriz(f: Fonte, eixos, base: float) -> np.ndarray:
-        d = np.array([[math.dist(p, q) for q in eixos] for p in pos])
-        return np.array(f.recalques(d.ravel(), fonte.cota_boca - fonte.ponta, base)).reshape(2, *d.shape)
-    fl, fp = matriz(fonte, pos, fundo)
+    def matriz(calculo, eixos, base: float) -> np.ndarray:
+        d = np.hypot(*(np.subtract.outer(np.array(pos)[:, i], np.array(eixos)[:, i]) for i in (0, 1)))
+        return np.array(calculo(d.ravel(), fonte.cota_boca - fonte.ponta, base)).reshape(2, *d.shape)
+    fl, fp = matriz(fonte.recalques, pos, fundo)
     no_atrito, na_ponta = fonte.encurtamento()
     fl[np.diag_indices(len(pos))] += no_atrito
     fp[np.diag_indices(len(pos))] += na_ponta
@@ -155,7 +155,7 @@ def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float
         q = np.array([g[2] for g in grupo])
         s = f.pela_ponta(q)
         # o indeslocável do bloco vale também para o que a vizinha causa nele
-        ml, mp = matriz(f, [g[:2] for g in grupo], max(fundo, fonte.indeslocavel) + f.cota_boca - fonte.cota_boca)
+        ml, mp = matriz(f.recalques_ao_longe, [g[:2] for g in grupo], max(fundo, fonte.indeslocavel) + f.cota_boca - fonte.cota_boca)
         externo += ml @ (q * (1.0 - s)) + mp @ (q * s)
     # w = fl·min(P; Rl) + fp·max(P − Rl; 0): linear enquanto não muda o conjunto das pontas em carga
     em_carga, lateral = np.zeros(len(pos), dtype=bool), fonte.lateral
@@ -163,7 +163,7 @@ def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float
         flex = np.where(em_carga, fp, fl)
         parcela_fixa = (fl - fp)[:, em_carga].sum(axis=1) * lateral
         cargas, recalques = cargas_no_bloco_rigido(flex, pos, n, mx, my, externo + parcela_fixa)
-        trocam = np.flatnonzero((cargas > lateral) != em_carga)
+        trocam = np.flatnonzero((cargas > lateral * (1.0 + 1e-9)) != em_carga)     # a folga: carga igual à lateral não alterna
         if not len(trocam):
             return cargas, recalques, fl[0, 0]
         if volta > len(pos):             # uma por vez, para não alternar

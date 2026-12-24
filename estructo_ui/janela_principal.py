@@ -5103,7 +5103,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.referencias_externas import rotulo_na_arvore as _rotulo_ref
         chave = [self.nome_do_projeto()]
         for e in self.projeto.edificios:
-            chave.append((e.id, e.nome, e_pre_moldado(e), e.variante_de, e.variante.get("descricao", ""),
+            chave.append((e.id, e.nome, e.variante_de, e.variante.get("descricao", ""),
                           tuple((p.id, p.nome) for p in e.pilares),
                           tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
                                  tuple((v.id, v.nome) for v in pav.vigas),
@@ -5115,7 +5115,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                         bool(f.desatualizada))                                  # SF.1
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
-                          tuple(f.status for f in e.folhas)))
+                          tuple(f.status for f in e.folhas),
+                          e_pre_moldado(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
         return tuple(chave)
 
     def _e_variante(self, e) -> bool:

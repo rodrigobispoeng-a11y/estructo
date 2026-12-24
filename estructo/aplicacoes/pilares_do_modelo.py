@@ -42,6 +42,7 @@ from typing import NamedTuple
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo.pre_moldado import fck_final_da_peca
 from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
                                       armar_pilar, juntar_arranque)
 
@@ -273,8 +274,9 @@ def prolongamento_de_partida(fck: float, phi_mm: float, aco: str = "CA-50") -> f
 
 
 def _fck(edificio, pilar) -> float:
-    if pilar.fck is not None:
-        return float(pilar.fck)
+    fck = fck_final_da_peca(edificio, pilar, "Pilar") or pilar.fck                    # PRE.6d (D-2920)
+    if fck is not None:
+        return float(fck)
     fcks = [edificio.fck_do_pavimento(p, pilares=True) for p in edificio.pavimentos
             if any(la.pavimento_id == p.id for la in pilar.lances)]
     return float(min(fcks))

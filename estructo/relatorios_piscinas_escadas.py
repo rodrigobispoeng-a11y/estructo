@@ -20,13 +20,13 @@ COR, barra, selo, _tabela, _pagina, _notas = rr.COR, rr.barra, rr.selo, rr._tabe
 _n, _g, _u, _pct = rr._n, rr._g, rr._u, rr._pct
 
 
-_KN_M2 = re.compile(r"(-?\d+(?:,\d+)?) kN/m²")
+_KN_M2 = re.compile(rr._NUM + r" kN/m²")
 _DUVIDA = re.compile(r" ?\(D-\d+(?: item \d+)?(?:, CONSERVADOR)?\)")
 
 
 def _tela(t: str) -> str:
     """O texto na unidade da tela, também as cargas por área, e sem as referências internas (`rr._texto_de_tela`)."""
-    t = _KN_M2.sub(lambda m: f"{_g(float(m.group(1).replace(',', '.')), 'pressao')} {_u('pressao')}", t)
+    t = _KN_M2.sub(lambda m: f"{_g(float(rr._sem_milhar(m.group(1))), 'pressao')} {_u('pressao')}", t)
     return rr._texto_de_tela(_DUVIDA.sub("", t))
 
 

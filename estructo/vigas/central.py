@@ -15,7 +15,8 @@ o motivo de não ter sido dimensionada). `avisos_de_vigas` traduz isso no format
   - VIG-10 região do furo que não resiste pelo modelo de dois banzos (13.2.5.1, V.6c4b1);
   - VIG-11 furo que corta a armadura longitudinal da viga (13.2.5.1 d, V.6c4b2);
 - AVISO (serve, mas pede atenção): VIG-06, os avisos do dimensionamento, das flechas e da fissuração, juntos numa linha por viga,
-  sem os que já saíram como ERRO.
+  sem os que já saíram como ERRO; VIG-12, a armadura de cima da viga pré-moldada diferente da usada na calculadora da
+  ligação com o pilar (NBR 9062, PRE.6c).
 
 Erro grave fica só com a consistência do modelo (`avisos.avisos_de_consistencia`). O marcador vai no meio do eixo da
 viga, na planta do pavimento.
@@ -40,6 +41,7 @@ class ResultadoVigaEdificio:
     erro: str | None = None           # motivo de não ter sido dimensionada
     fissuracao: FissuracaoViga | None = None
     vibracao: VibracaoViga | None = None
+    ligacao: tuple[str, ...] = ()     # PRE.6c: a armadura de cima não é a da ligação calculada
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -142,6 +144,8 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
             textos += [a for a in vb.avisos if not a.startswith("Frequência natural de")]
             if not vb.modal:
                 textos.append(AVISO_MODAL)
+        for texto in r.ligacao:
+            novo("VIG-12", av.AVISO, texto)
         unicos = list(dict.fromkeys(textos))
         if unicos:
             novo("VIG-06", av.AVISO, " ".join(unicos))

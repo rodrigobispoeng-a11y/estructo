@@ -152,15 +152,15 @@ def camadas(barras) -> int:
     return len({round(y / 8.0) for _x, y, _phi in barras}) if barras else 0
 
 
-def verificar_viga(trrf: int, b: float, continua: bool, barras, revestimento: float = 0.0, *,
+def verificar_viga(trrf: int, b: float, continua: bool, barras, revestimento: float = 0.0, *, alma: float | None = None,
                    canto_maior: bool = False, acrescimo_lateral: bool = True,
                    interpolar: bool = True) -> tuple[Verificacao, ...]:
     """Um vão retangular (8.2.1), com aquecimento em três faces. `b` em mm, `barras` da face inferior (`c1_medio`).
     `canto_maior`: a barra de canto tem uma bitola a mais que a necessária (dispensa o acréscimo lateral).
     `acrescimo_lateral` False: não cobra os 10 mm da barra de canto (critério, D-2773). `interpolar`: o c1
-    entre duas larguras da tabela (critério, D-2777)."""
+    entre duas larguras da tabela (critério, D-2777). `alma`: mm, a parede mais fina da peça pré-moldada (D-2923)."""
     tab = "Tabela 5" if continua else "Tabela 4"
-    be = b + 2.0 * revestimento
+    be = (alma or b) + 2.0 * revestimento
     m = inc.viga(trrf, be, continua, interpolar)
     saida = [Verificacao("b", be, m.b, tab), Verificacao("bw", be, float(inc.VIGA_BW_MIN[trrf]), tab)]
     if barras:
@@ -203,6 +203,7 @@ def _viga(vp, pav_id: str, trrf: int, cr: Criterios) -> list[ElementoIncendio]:
     internos = [v for v in en.vaos if not v.balanco]
     continua = len(en.vaos) > 1 or cr.vao_unico_continuo
     rev = cr.revestimento(VIGAS)
+    alma = en.peca.bw / en.peca.paredes * _MM if en.peca is not None and en.peca.bw else None
     saida = []
     for v in en.vaos:
         rotulo = f"Vão {v.indice}"
@@ -212,13 +213,13 @@ def _viga(vp, pav_id: str, trrf: int, cr: Criterios) -> list[ElementoIncendio]:
         balanco = v not in internos
         for c in ([] if balanco else cortes.get(rotulo, [])):
             barras = [(p.x * 10.0, p.y * 10.0, p.phi) for p in c.barras if p.y < c.h / 2.0]
-            vs = verificar_viga(trrf, c.bw * 10.0, continua, barras, rev,
+            vs = verificar_viga(trrf, c.bw * 10.0, continua, barras, rev, alma=alma,
                                 canto_maior=_canto_maior(barras, as_calc.get(rotulo, math.inf)),
                                 acrescimo_lateral=cr.acrescimo_lateral, interpolar=cr.interpolar)
             if not verifs or _folga(vs) < _folga(verifs):
                 verifs = vs
         if not verifs:
-            verifs = verificar_viga(trrf, b * _MM, continua, (), rev, interpolar=cr.interpolar)
+            verifs = verificar_viga(trrf, b * _MM, continua, (), rev, interpolar=cr.interpolar, alma=alma)
             if balanco:
                 notas.append("Balanço: a armadura de tração fica em cima, fora da face exposta; vale a largura.")
         pendencia = "" if balanco or any(x.grandeza == "c1" for x in verifs) else "vão sem barras no corte"

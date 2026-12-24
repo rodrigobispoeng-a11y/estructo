@@ -129,15 +129,15 @@ def tarjar_sem_cabos(doc: dd.DocumentoDesenho, caixa: tuple | None = None) -> bo
                       caixa=caixa)
 
 
-# --- tarja «SEÇÃO NÃO CALCULADA» (PRE.4b, D-2787) -------------------------------------------------------------------
-# A viga pré-moldada de seção I, T, L ou calha, ou com dente na ponta, ainda é calculada como retângulo b × h: a armadura
-# dela não serve e o detalhe diz isso por cima, até a PRE.11.
+# --- tarja «DETALHE NÃO EXECUTIVO» (PRE.4b, D-2787) -------------------------------------------------------------------
+# O detalhe por viga desenha a caixa b × h, sem a seção I, T, L ou calha, o dente nem a capa da peça pré-moldada. Desde a PRE.6d a
+# armadura sai da seção real, mas o desenho não serve para a fábrica: vale o detalhe por peça, quando a peça o tem.
 N_TARJA_SECAO = 196
-NOME_NIVEL_SECAO = "Tarja SEÇÃO NÃO CALCULADA"
-TEXTO_SECAO = "SEÇÃO NÃO CALCULADA"
+NOME_NIVEL_SECAO = "Tarja DETALHE NÃO EXECUTIVO"
+TEXTO_SECAO = "DETALHE NÃO EXECUTIVO"
 
 
-def tarjar_secao_nao_calculada(doc: dd.DocumentoDesenho) -> bool:
+def tarjar_nao_executivo(doc: dd.DocumentoDesenho) -> bool:
     if doc.nivel(N_TARJA_SECAO) is not None:
         return False
     return _por_tarja(doc, N_TARJA_SECAO, NOME_NIVEL_SECAO, TEXTO_SECAO, angulo=ANGULO_IMPOSSIVEL)

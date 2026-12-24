@@ -150,3 +150,10 @@ def test_o_total_de_cada_caso_nao_muda(cargas):
     _t1, total1 = cargas[None]
     for caso in ("PP", "Permanente", "Variável"):
         assert total1[caso] == pytest.approx(total0[caso], rel=1e-9), caso
+
+
+def test_linhas_a_meio_milimetro_sao_a_mesma():
+    """O ruído da conta não separa a linha (0,2145 e 0,2145 + 1e-12 arredondam para lados diferentes)."""
+    from estructo.analitico.cargas import _linhas_comuns
+    r = _linhas_comuns([0.2145, 0.2145 + 1e-12, 0.2145 - 1e-12, 0.216])
+    assert len(set(r.values())) == 2 and r[0.2145] == r[0.2145 + 1e-12] == r[0.2145 - 1e-12] != r[0.216]

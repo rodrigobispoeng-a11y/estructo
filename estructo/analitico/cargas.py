@@ -1942,6 +1942,17 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
     return largura
 
 
+def _linhas_comuns(valores, tol: float = 5e-4) -> dict:
+    """{valor: representante}: valores a menos de `tol` do anterior são a mesma linha (arredondar separaria um empate de
+    3 casas pelo ruído da conta)."""
+    saida, ult, rep = {}, None, None
+    for v in sorted(set(valores)):
+        if ult is None or v - ult > tol:
+            rep = v
+        saida[v], ult = rep, v
+    return saida
+
+
 def _dividir_nos_cruzamentos(snap, secoes, nos, por_id, largura: dict, direcao: dict, celulas: set) -> None:
     """Na área em que duas barras maciças (faixa de borda, célula sem fôrma, tira da moldura do furo) se cruzam, cada uma
     leva a metade da carga: a = b·(1 − Σb_cruz/(2L)), nunca abaixo da metade. A mesma regra da unidirecional (D-2558), da
@@ -1950,8 +1961,12 @@ def _dividir_nos_cruzamentos(snap, secoes, nos, por_id, largura: dict, direcao: 
     nervura. D-2498 (24/12/2026, FOR0003M.GRE do modelo de geometria, Piso 1): a faixa que passa num pilar é uma só, e a
     célula que vai da faixa de borda a um pilar conta até o eixo da viga (0,819 m no P2 e no P11). Muda `largura` no
     lugar."""
-    no_pilar = {n for b in snap.barras if b.tipo == "elo_rigido" for n in (b.no_i, b.no_j)} | {
-        v.no for v in snap.vinculos}                   # ponta presa ao pilar: pelo elo ou pela mola dele
+    elos: dict = defaultdict(set)                      # nó → nós ligados a ele por elo rígido
+    for b in snap.barras:
+        if b.tipo == "elo_rigido":
+            elos[b.no_i].add(b.no_j)
+            elos[b.no_j].add(b.no_i)
+    no_pilar = set(elos) | {v.no for v in snap.vinculos}   # ponta presa ao pilar: pelo elo ou pela mola dele
     na_nervura, eixos_nerv = set(), defaultdict(list)
     for b in snap.barras:
         sec = secoes.get(b.secao_id)
@@ -1961,17 +1976,20 @@ def _dividir_nos_cruzamentos(snap, secoes, nos, por_id, largura: dict, direcao: 
             k = 0 if abs(pj[0] - pi[0]) >= abs(pj[1] - pi[1]) else 1
             eixos_nerv[k].append((pi[1 - k], min(pi[k], pj[k]), max(pi[k], pj[k])))
     linhas: dict = defaultdict(list)
+    eixo = [_linhas_comuns(nos[por_id[i].no_i][1 - k] for i in largura if (direcao[i] == "x") == (k == 0))
+            for k in (0, 1)]
     for i in largura:
         k = 0 if direcao[i] == "x" else 1
         ni, nj = sorted((por_id[i].no_i, por_id[i].no_j), key=lambda n: nos[n][k])
-        linhas[(i in celulas, k, round(nos[ni][1 - k], 3), round(largura[i], 6))].append((nos[ni][k], nos[nj][k], ni, nj, i))
+        chave = (i in celulas, k, eixo[k][nos[por_id[i].no_i][1 - k]], round(largura[i], 6))
+        linhas[chave].append((nos[ni][k], nos[nj][k], ni, nj, i))
     trechos = []                                       # [célula?, direção, coordenada, u0, u1, b, barras, nó 0, nó 1]
     for (cel, k, c, w), q in sorted(linhas.items()):
         novo = True
         for u0, u1, ni, nj, i in sorted(q):
             ult = trechos[-1] if not novo else None
             if ult is not None and (u0 - ult[4] < 1e-3 and not (cel and ni in na_nervura)
-                                    or not cel and ni in no_pilar and ult[8] in no_pilar):
+                                    or not cel and elos.get(ni, set()) & elos.get(ult[8], set())):
                 ult[4], ult[8] = max(ult[4], u1), nj
                 ult[6].append(i)
             else:
@@ -1987,9 +2005,10 @@ def _dividir_nos_cruzamentos(snap, secoes, nos, por_id, largura: dict, direcao: 
             t[3] = min([t[3]] + [e[1] for e in lados if t[3] - e[1] < t[5]])
         if t[8] in no_pilar and any(abs(f - t[4]) < t[5] for f in faixas):
             t[4] = max([t[4]] + [e[2] for e in lados if e[2] - t[4] < t[5]])
-    for _cel, k, c, u0, u1, w, ids, _n0, _n1 in trechos:
-        cruza = sum(q[5] for q in trechos if q[1] != k and u0 - 1e-3 <= q[2] <= u1 + 1e-3
-                    and q[3] - 1e-3 <= c <= q[4] + 1e-3)
+    for cel, k, c, u0, u1, w, ids, _n0, _n1 in trechos:
+        # a célula partida no próprio cruzamento conta a metade dele em cada trecho
+        cruza = sum(q[5] * (0.5 if cel and min(abs(q[2] - u0), abs(q[2] - u1)) < 1e-3 else 1.0) for q in trechos
+                    if q[1] != k and u0 - 1e-3 <= q[2] <= u1 + 1e-3 and q[3] - 1e-3 <= c <= q[4] + 1e-3)
         for i in ids:
             largura[i] = w * max(1.0 - cruza / (2.0 * (u1 - u0)), 0.5)
 
@@ -2007,6 +2026,7 @@ def _capitel_dentro_do_pilar(snap, geo, capitel: dict) -> dict:
             k = 0 if abs(pj[0] - pi[0]) >= abs(pj[1] - pi[1]) else 1
             chega[b.no_i].append((b.id, k))
             chega[b.no_j].append((b.id, k))
+    linha = _linhas_comuns(v for n in chega for v in nos[n][:2])
     pontas: dict = defaultdict(list)                   # (nó do pilar, direção, linha) → [(posição, barra)]
     for b in snap.barras:
         if b.tipo != "elo_rigido":
@@ -2014,7 +2034,7 @@ def _capitel_dentro_do_pilar(snap, geo, capitel: dict) -> dict:
         for n, pilar in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
             for bid, k in chega.get(n, ()):
                 if abs(nos[n][1 - k] - nos[pilar][1 - k]) > 1e-3:
-                    pontas[(pilar, k, round(nos[n][1 - k], 3))].append((nos[n][k], bid))
+                    pontas[(pilar, k, linha[nos[n][1 - k]])].append((nos[n][k], bid))
     extra: dict = defaultdict(float)
     for (pilar, k, _c), q in sorted(pontas.items()):
         if len(q) != 2:

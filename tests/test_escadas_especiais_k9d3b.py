@@ -105,6 +105,13 @@ def test_patamar_curto_e_recusado():
         ea.armar(dataclasses.replace(r, malhas=malhas, escada=dataclasses.replace(r.escada, patamar=0.30)))
 
 
+def test_dobra_fora_do_patamar_e_recusada():
+    """h = 24 cm e patamar de 30 cm: a barra de baixo só chega à face de cima ≈ 8 cm depois da borda livre."""
+    r = armacao("Em U").resultado
+    with pytest.raises(ea.SemArranjo, match="não dobra"):
+        ea.armar(dataclasses.replace(r, escada=dataclasses.replace(r.escada, espessura=0.24, patamar=0.30)))
+
+
 def test_barra_livre_do_patamar_e_estribo_a_mao():
     """Em U, patamar na direção 2: 2,60 m entre bordas livres, com um gancho da altura da laje em cada ponta."""
     arm = armacao("Em U")

@@ -195,7 +195,9 @@ def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: fl
         s_quina = s_face + (q if inf else 0.0)
         andado = abs(s - s_quina) * u if reentra else 0.0
         comp = max(lb / (0.7 if alta else 1.0) - andado, 10 * fi / 1000)
-        limite = abs(s_face + sinal * (pat - c - fi / 2000) - s)
+        limite = sinal * (s_face + sinal * (pat - c - fi / 2000) - s)
+        if limite < 0:                                     # a dobra cairia fora do concreto
+            raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} não dobra dentro do patamar; aumente o patamar")
         reta, perna = _resto(comp, limite, h - 2 * ap_, fi, ln.nome)
         x = s + sinal * reta
         pts = [(s, z), (x, z)]

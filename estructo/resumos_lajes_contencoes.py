@@ -437,7 +437,7 @@ def _trecho(t) -> TrechoCortinaRel:
             and isinstance(c.get("limite"), (int, float))]
     desl = (an.get("resumo") or {}).get("deslocamento") or {}
     return TrechoCortinaRel(
-        t.nome, float(t.comprimento), int(t.n_estacas), float(t.s_real),
+        t.nome, float(t.comprimento), int(t.n_proprias), float(t.s_real),
         float(t.ficha) if t.ficha is not None else None,
         float(t.comprimento_estaca) if t.comprimento_estaca is not None else None,
         _texto_armadura_estaca(t.armadura), float(t.Md) if t.Md is not None else None,

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.fundacoes.cortinas.motor import project as mp
 from estructo.fundacoes.cortinas.motor.cortina import armadura_auto as maa
@@ -83,6 +83,12 @@ class TrechoDimensionado:
     avisos: tuple[str, ...] = ()
     analise: dict = field(repr=False, compare=False, default_factory=dict)
     detalhe: dict = field(repr=False, compare=False, default_factory=dict)
+    cantos_em: tuple[str, ...] = ()       # trechos vizinhos que contam uma estaca de canto deste (`_cantos`)
+
+    @property
+    def n_proprias(self) -> int:
+        """Estacas que a prancha e o relatório contam neste trecho: a do canto é uma só, num dos dois (D-456)."""
+        return self.n_estacas - len(self.cantos_em)
 
 
 @dataclass(frozen=True)
@@ -345,6 +351,22 @@ def _avisos_do_app(r: dict) -> list[str]:
     return [a for g in st.values() if isinstance(g, dict) for a in g.get("avisos") or ()]
 
 
+def _cantos(trechos, fechada: bool) -> tuple[TrechoDimensionado, ...]:
+    """Cada estaca de canto num trecho só: o de pé mais fundo e, no mesmo pé, o de Md maior; iguais, o que chega ao
+    canto. A estaca comum tem de servir aos dois trechos (D-120 do MuroCalc)."""
+    def exigencia(t):
+        return (-round(t.cota_pe, 6) if t.cota_pe is not None else -math.inf, round(t.Md or 0.0, 6))
+    n = len(trechos)
+    fora = [[] for _ in trechos]
+    for i in range(n if fechada else n - 1):
+        j = (i + 1) % n
+        dono, outro = (j, i) if exigencia(trechos[j]) > exigencia(trechos[i]) else (i, j)
+        if trechos[outro].n_estacas - len(fora[outro]) < 2:      # trecho curto: fica com ao menos uma estaca
+            dono, outro = outro, dono
+        fora[outro].append(trechos[dono].nome)
+    return tuple(replace(t, cantos_em=tuple(f)) for t, f in zip(trechos, fora))
+
+
 def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
     """A ficha, a armadura e o detalhamento de cada trecho da `cortina`; erro no resultado em vez de exceção quando o
     dado não serve (a Central de avisos mostra)."""
@@ -400,4 +422,4 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
                                            cobrimento=a["cobrimento"]),
             Md=res.get("Md"), Vd=res.get("Vd"), estado=_estado(r), falhas=falhas,
             avisos=tuple(_avisos_do_app(r)) + tuple(det.get("avisos") or ()), analise=r, detalhe=det))
-    return ResultadoCortina(tuple(trechos), projeto_app=p, avisos=tuple(avisos), hipoteses=hip)
+    return ResultadoCortina(_cantos(trechos, p["alignment"]["closed"]), projeto_app=p, avisos=tuple(avisos), hipoteses=hip)

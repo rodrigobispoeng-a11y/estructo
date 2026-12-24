@@ -746,14 +746,16 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
     tr = tl.escolher_trelica(trelicas, lida.nervura.forma.altura)
     res = tl.DimensionamentoTrelicada(lp.painel, dv, sec, tr)
     for sp in subs:
-        cs = [c for c in coords if rc.retangulo_da_vigota(subs, dv, c) is sp]
+        cs = [c for c in coords if any(p is sp for p in rc.retangulos_da_vigota(subs, dv, c))]
         if not cs:
             continue
+        u0, u1 = sp.eixos(dv)                          # na laje em U a linha tem uma vigota em cada perna: aqui, só a deste retângulo
+        aqui = {round(c, 4): [t for t in trechos[round(c, 4)] if u0 < (t[0] + t[1]) / 2 < u1] for c in cs}
         vizinhas = _vizinhas_de_outro_retangulo(cs, coords, trechos)
         bases = tl.larguras_das_linhas(proc.snapshot, lp.laje_id, dv, tl.larguras_das_vigotas(cs, sec.intereixo, vizinhas))
         mom = es.momentos(proc, sp, malha, *agrupamento, bases=bases, bases_em_cima=False)
         parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
-                               {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio,
+                               aqui, negativos_de_borda=False, apoio=apoio,
                                cubetas=lp.cubetas, vizinhas=vizinhas, shafts=shafts)
         res.vigotas += parte.vigotas
         res.avisos += [a for a in parte.avisos if a not in res.avisos]

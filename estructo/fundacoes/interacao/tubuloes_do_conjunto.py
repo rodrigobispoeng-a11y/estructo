@@ -149,11 +149,11 @@ def na_bacia(edificio, modelo, tubuloes) -> list:
     """SE.10b: cada tubulão como `fundacoes_rasas.Apoio` da bacia do edifício. A carga vem de `ModeloConjunto.no_fundo`, por combinação e modelo de
     molas; os avisos já saem com o tubulão."""
     from estructo.fundacoes.interacao import fundacoes_rasas as fr
-    from estructo.modelo.tubuloes import contorno_na_planta
+    from estructo.modelo.tubuloes import circulo
     saida = []
     for pav, t in tubuloes:
         d = modelo._dados_tubuloes[t.id]
-        saida.append(fr.Apoio(t.id, t.nome, fr.TUBULAO, pav.id, d.base, d.solo, {}, tuple(tuple(map(float, q)) for q in contorno_na_planta(t)),
+        saida.append(fr.Apoio(t.id, t.nome, fr.TUBULAO, pav.id, d.base, d.solo, {}, tuple(tuple(map(float, q)) for q in circulo(t, d.geometria.base)),
                               *fr._pilares(edificio, pav.id, t.pilares)))
     return saida
 

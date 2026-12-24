@@ -17,7 +17,7 @@ A regra é a do G3 (nenhum acerto falso; na dúvida, recalcula):
   grelhas e vigas os leem; a punção, que os lê, não fica nesta memória);
 - o pórtico guardado é o MESMO arquivo que o processamento usou: com processos, ele já volta do processo dele por
   arquivo (PG.55) e esse arquivo passa à memória; sem processos, o pórtico só é guardado se o pickle dele voltar igual
-  (`repr` igual ao do original e pickle estável, `_pickle_que_volta_igual`);
+  (conteúdo igual ao do original e pickle estável, `_pickle_que_volta_igual`);
 - as vigas de cada planta só são guardadas se o pickle voltar igual (a mesma regra), planta a planta; uma planta com
   erro, um pórtico com erro ou uma rodada cancelada não guardam nada;
 - qualquer leitura que falhe (arquivo ausente, truncado, de outro formato ou de outra chave) recalcula;
@@ -29,6 +29,7 @@ pórtico da OBRA-7 tem ~1,4 GB).
 """
 from __future__ import annotations
 
+import copyreg
 import hashlib
 import os
 import pickle
@@ -298,19 +299,65 @@ def _cabe(empacotado: int) -> bool:
 def _pickle_que_volta_igual(valor, maximo: int | None = None, cabe_na_memoria: bool = False) -> bytes | None:
     """O pickle de `valor` para guardar, ou None (não guardar; também acima de `maximo` bytes ou, com `cabe_na_memoria`,
     sem memória livre para a conferência: na OBRA-7 a máquina está no limite). A ida e volta tem de dar o mesmo objeto:
-    o `repr` do que volta igual ao do original (a regra do G3) e o pickle estável (o do que volta do pickle guardado é
-    ele mesmo, byte a byte). Guarda-se o pickle do que voltou: o do original pode diferir só em qual texto igual é o mesmo objeto (o pickle
-    lembra objetos repetidos pela identidade, e os nomes dos campos voltam internados), o que não muda nenhum valor."""
+    o conteúdo do que volta igual ao do original (`_mesmo_conteudo`) e o pickle estável (o do que volta do pickle
+    guardado é ele mesmo, byte a byte). Guarda-se o pickle do que voltou: o do original pode diferir só em qual texto
+    igual é o mesmo objeto (o pickle lembra objetos repetidos pela identidade, e os nomes dos campos voltam
+    internados), o que não muda nenhum valor."""
     dados = pickle.dumps(valor, protocol=5)
     if (maximo is not None and len(dados) > maximo) or (cabe_na_memoria and not _cabe(len(dados))):
         return None
     volta = pickle.loads(dados)
     del dados
-    if _repr(volta) != _repr(valor):
+    if not _mesmo_conteudo(volta, valor):
         return None
     guardar = pickle.dumps(volta, protocol=5)
     del volta
     return guardar if pickle.dumps(pickle.loads(guardar), protocol=5) == guardar else None
+
+
+class _Resumo:
+    """Arquivo só de escrita que guarda o SHA-256 do que recebe, sem os bytes."""
+
+    def __init__(self) -> None:
+        self._h = hashlib.sha256()
+
+    def write(self, dados) -> int:
+        self._h.update(dados)
+        return memoryview(dados).nbytes
+
+    def valor(self) -> bytes:
+        return self._h.digest()
+
+
+def _armacao_com_todas_as_marcas(armacao):
+    """O pickle da armação leva só as marcas de peças que ainda existem nela; aqui entram também os números de todas.
+    Os atributos vão em ordem de nome: a armação que volta do pickle recebe as marcas por último (`__setstate__`)."""
+    return type(armacao), (), (sorted(armacao.__getstate__().items()), list(armacao.marcas.values()))
+
+
+def _resumo_sem_identidade(valor) -> bytes:
+    """O SHA-256 do `_pickle_sem_identidade`: depende só dos valores exatos, dos tipos e da ordem."""
+    from estructo.vigas.armacao import ArmacaoViga
+    resumo = _Resumo()
+    p = pickle.Pickler(resumo, protocol=5)
+    p.fast = True
+    p.dispatch_table = {**copyreg.dispatch_table, ArmacaoViga: _armacao_com_todas_as_marcas}
+    p.dump(valor)
+    return resumo.valor()
+
+
+def _mesmo_conteudo(a, b) -> bool:
+    """Os dois têm os mesmos valores, tipos e ordem. PG.72 (24/12/2026): pelos bytes do pickle sem identidade; o `repr`
+    das vigas da OBRA-7 escrevia cada número por extenso (~2 min na nuvem, com a trava do Python) e ainda abria os
+    diagramas compactados. O que o pickle deixa de fora são só memórias de conta, que o `repr` também não mostra (as
+    marcas da armação entram à parte). Bytes diferentes (matriz com outro arranjo na memória) ou estrutura com ciclo:
+    decide o `repr`, a regra de antes (G3)."""
+    try:
+        if _resumo_sem_identidade(a) == _resumo_sem_identidade(b):
+            return True
+    except Exception:                    # noqa: BLE001 (ciclo: o repr decide)
+        pass
+    return _repr(a) == _repr(b)
 
 
 def _repr(valor) -> str:

@@ -111,3 +111,52 @@ def test_sem_acao_horizontal(portico, monkeypatch):
     rapido, antes = _dos_dois_jeitos(monkeypatch, lambda: dp.gama_z(snap, resultados, c))
     assert repr(rapido) == repr(antes)
     assert any("S6-GAMA-Z-SEM-HORIZONTAL" in a for a in rapido.avisos)
+
+
+@pytest.mark.parametrize("cargas", ["parciais", "com momento"])
+def test_deslocamentos_do_caso_em_matriz(portico, monkeypatch, cargas):
+    """PG.71: os deslocamentos de cada caso nos pontos do γz saem das matrizes, bit a bit os da conta barra a barra
+    (`combinacoes._preparos_em_bloco`), com as mesmas barras recusadas."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import gama_z_em_vetores as gv
+    from estructo.analitico.solver.tabela import Tabela, _indice
+    import numpy as np
+    snap, _r, _c = portico
+    snap = _com_cargas(snap, momento=cargas == "com momento")
+    resultados = _resolver(snap)
+    for r in resultados.values():                # em matriz qualquer que seja o tamanho do pórtico
+        if not isinstance(r.locais, Tabela):
+            chaves = list(r.locais)
+            object.__setattr__(r, "locais", Tabela(_indice(chaves), np.array([r.locais[k] for k in chaves]), False))
+    g = gv.CargasDoGamaZ(snap)
+    g.pontos_de([k for k in resultados][:1])     # duas filas de pontos
+    g.pontos_de(resultados)
+    recusadas = 0
+    for r in resultados.values():
+        for f in range(len(g.fila)):
+            recusa, uvw = g._do_caso_em_matriz(r, f)
+            with monkeypatch.context() as m:
+                m.setattr(gv.CargasDoGamaZ, "_do_caso_em_matriz", lambda *a: None)
+                g.desl.clear()
+                quais, ref = g._do_caso(r, f)
+            assert g.fila[f][0][recusa].tolist() == quais.tolist()
+            assert uvw.tobytes() == ref.tobytes() and ref.any()
+            recusadas += len(quais)
+    assert len(g.fila) == 2 and (recusadas > 0 or cargas == "parciais")
+
+
+@pytest.mark.parametrize("ligado", [True, False])
+def test_coletor_volta_ao_estado_de_antes(ligado):
+    import gc
+
+    from estructo.analitico import gama_z_em_vetores as gv
+    antes, vistos = gc.isenabled(), []
+    f = gv._sem_coletor(lambda x: vistos.append(gc.isenabled()) or 1 / x)
+    try:
+        (gc.enable if ligado else gc.disable)()
+        assert f(2) == 0.5 and gc.isenabled() is ligado
+        with pytest.raises(ZeroDivisionError):
+            f(0)
+        assert gc.isenabled() is ligado and vistos == [False, False]
+    finally:
+        (gc.enable if antes else gc.disable)()

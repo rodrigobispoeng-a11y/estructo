@@ -7,6 +7,7 @@
 - **Critérios novos:** fck de saque das vigas (0,50) e coeficiente da montagem (1,20).
 - **Muda em obra existente:** o fck de saque da viga em branco sobe de 0,30 para 0,50 do final. A viga sem capa pode ganhar estribo ou barra se a montagem mandar.
 - **Testes:** `tests/test_viga_etapas_pre11a.py`, com contas à mão; os números de saque da viga em `test_pre_moldado_dados_pre3.py` seguem o critério novo.
+- **Revisão:** aprovada na 2ª rodada; a 1ª achou a armadura mínima sem a capa, o cortante na alça final, o estribo do dente sem a junta e a ponta engrossada.
 - **Captura:** `docs/capturas/pre-11a-folha.png`.
 - **Dúvidas:** D-2925 e D-2926.
 - **Falta na PRE.11:** armadura negativa da capa, flecha em três fases e posição das alças.

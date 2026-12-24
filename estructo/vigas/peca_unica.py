@@ -386,14 +386,14 @@ def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, sa
 
 
 def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.LigacaoComCapa:
-    """A combinação que mais pede da junta: a compressão da capa no maior momento, na distância até o apoio mais perto."""
+    """A combinação que mais pede da junta: a compressão da capa no maior momento, na distância até o apoio mais perto ou a ponta da peça."""
     if d.capa.altura - d.cobrimento < pe.ESTRIBO_NA_CAPA - 1e-9:
         raise PecaNaoCoberta("a capa é fina demais para receber os estribos da peça")
     meio = sum(d.secao.alma) / 2.0                  # os estribos das pontas têm a largura da parte engrossada
     maior = max(d.secao.bw, *(b for par in d.larguras for b in par))
     u0, u1 = meio - maior / 2.0, meio + maior / 2.0
     if any(f[0] > u0 + 1e-6 or f[1] < u1 - 1e-6 for f in d.capa.faixas):
-        raise PecaNaoCoberta("a capa é mais estreita que a alma, e os estribos da peça sairiam dela")
+        raise PecaNaoCoberta("a capa é mais estreita que a alma ou que a parte engrossada das pontas, e os estribos da peça sairiam dela")
     util, b, pior = d.altura - baixo.prof_cg / 100.0, d.capa.contato(d.secao.cima), None
     for xs, ms, _vs in d.elu:
         m, av = pe.distancia_ao_momento_nulo(xs, ms, d.comprimento)

@@ -77,6 +77,13 @@ def test_cortante_suspenso_igual_nas_duas_metades():
     assert pe.cortante_suspensa(10.0, 3.01, alca, 1.51, 3.01) == pytest.approx(9.03)
 
 
+def test_espacamento_maximo_com_a_biela_carregada():
+    """Montagem de 1,2 × 130 × 4 = 624 kN: acima de 0,67·VRd2 = 0,67 × 0,27 × 0,888 × 20 000 × 0,3 × 0,45 = 434 kN, s ≤ 0,3 × 45 = 13,5 cm."""
+    d = _com_capa(g=130.0)
+    assert pv._estribo_das_fases(d, 0.45, 0.3, 0.0, 4.0)[1] == pytest.approx(13.5)
+    assert pv._estribo_das_fases(d, 0.45, 0.3, 2.0, 4.0)[1] == math.inf
+
+
 def test_junta_acaba_na_ponta_da_peca():
     """Apoios 0,20 m além da peça de 7,6 m: do meio à ponta, 3,8 m, e não 4,0."""
     assert pe.distancia_ao_momento_nulo([-0.2, 3.8, 7.8], [0.0, 10.0, 0.0], 7.6) == pytest.approx((10.0, 3.8))

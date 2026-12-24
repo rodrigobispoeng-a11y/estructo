@@ -7,3 +7,8 @@
 - **Conferência:** contas à mão nos testes; com a viga 20 × 70 da obra de referência, os estribos saem iguais aos do TQS (8, 23 e 8 c/12,5, C = 175).
 - **Mudou num teste:** a viga I deixa de levar a tarja «SEÇÃO NÃO CALCULADA», porque agora é armada pela seção real; a calha continua com ela.
 - **Pendências:** D-2821 (hipóteses e o que falta conferir no TQS).
+- **Revisão:** três rodadas. As duas primeiras reprovaram: laços do dente fora da alma da viga I, suspensão e torção da aba, estribos no apoio sem
+  recorte e no trecho engrossado, torção do pórtico com o cortante e emendas na mesma seção. Tudo corrigido com teste. A terceira aprovou o cálculo e
+  pediu um acerto de desenho na faixa curta de estribos, também feito e testado.
+- **Captura:** `docs/capturas/pre-16c-folha.png`.
+- **PRE.16a e PRE.16b:** aprovadas pelo Eng. Rodrigo em 24/12/2026 («Visual ok»).

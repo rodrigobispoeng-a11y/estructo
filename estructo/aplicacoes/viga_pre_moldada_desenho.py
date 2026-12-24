@@ -32,6 +32,7 @@ LINHA_TEXTO = 0.32
 INCLINACAO = 0.23                   # subida do lado de cima do estribo aberto, fração da largura
 LACO = 0.35                         # projeção da largura do laço, em perspectiva
 QUEBRA = 0.12
+CHAMADA_DA_FAIXA = 0.8               # da linha de cota à chamada da faixa curta de estribos
 CAUDA_CM = 10.0                     # ponta do estribo da mesa dentro da alma
 COLUNA = 1.6                        # entre a peça e a fôrma e entre os grupos
 
@@ -228,14 +229,14 @@ class _Prancha:
                 for y in sorted({round(v, 4) for _u, v in barras}):
                     d.poli(N_DENTRO, _dobrada(x0, x0 + reto / d.E, y * k, e / d.E, f / d.E, em_cima))
         y = H + alca + 0.35
-        faixas = [f for f in a.faixas]
-        for f in faixas:
+        self.com_chamada = False
+        for f in a.faixas:
             self._cota_da_faixa(f.s0, f.s1, y, f"N{self.estribos[f.largura].numero}", f.quantidade, f.espacamento_cm, 1.0)
         for j, (m, pos) in enumerate(self.mesas):
             s0, s1 = (0.0, 0.0) if m.onde == "cima" else self.corpo
             self._cota_da_faixa(s0 + cob, self.comprimento - s1 - cob, -0.45 - 0.75 * j, f"N{pos.numero}", m.quantidade,
                                 m.espacamento_cm, -1.0)
-        return y + 0.85
+        return y + 0.85 + (0.4 if self.com_chamada else 0.0)
 
     def _cota_da_faixa(self, s0, s1, y, nome, n, s, lado) -> None:
         d = self.d
@@ -250,6 +251,15 @@ class _Prancha:
             if pdt.largura(linhas[0]) > livre:
                 linhas = [f"C/{texto_bitola(s)}", f"{nome} {n}"]
             medida = f"({round((s1 - s0) * 100)})"
+            if lado > 0.0 and max(pdt.largura(t) for t in (*linhas, medida)) > livre:
+                # faixa curta: o texto numa chamada, por cima da faixa vizinha e para o meio da peça
+                texto, alto = f"{nome} {n} C/{texto_bitola(s)} {medida}", y + CHAMADA_DA_FAIXA
+                sinal = 1.0 if meio < self.x(self.comprimento) / 2 else -1.0
+                ate = meio + sinal * (pdt.largura(texto) + 0.15)
+                d.poli(pdt.N_TEXTOS, [(meio, y), (meio, alto), (ate, alto)])
+                d.texto(pdt.N_TEXTOS, texto, (min(meio, ate) + 0.08, alto + 0.06), T)
+                self.com_chamada = True
+                return
             if lado < 0.0:
                 self._centrado(f"{linhas[0]} {medida}" if len(linhas) == 1 else linhas[1], meio, y + 0.08)
                 return

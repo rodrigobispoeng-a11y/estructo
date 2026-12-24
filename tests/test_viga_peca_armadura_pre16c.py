@@ -169,8 +169,7 @@ def test_emenda_em_vao_pouco_maior_que_a_barra(forma, b, h, vao):
     p, e = _edificio((0.0, vao), b, h, secao_peca=forma, **{k: 0.0 for k in DENTES})
     _sem_forma(p)
     docs, avisos = detalhar.gerar(p, e, ("vigas",))
-    if docs[0].aplicacao["tipo"] != "viga_peca":
-        pytest.skip(str(avisos))
+    assert docs[0].aplicacao["tipo"] == "viga_peca", avisos
     assert max(f.comprimento_cm for f in _ferros(docs[0])) <= 1200
     assert pdt.sobreposicoes(docs[0]) == []
 
@@ -182,3 +181,12 @@ def test_estribo_do_trecho_engrossado_na_prancha():
     estribos = {f.comprimento_cm for f in _ferros(doc) if f.tipo == "estribo"}
     assert {180, 236} <= estribos      # ø 6,3: 2 × (7 + 75) + 16,3 na alma de 12 e 2 × (35 + 75) + 16,3 no trecho de 40
     assert pdt.sobreposicoes(doc) == []
+
+
+@pytest.mark.parametrize("com_dente", [True, False])
+@pytest.mark.parametrize("macico", [0.45, 0.50, 0.60, 0.70, 0.80])
+def test_faixa_curta_de_estribos_leva_chamada(com_dente, macico):
+    p, e = _edificio((0.0, 8.0), 0.40, 0.80, secao_peca="I", peca_macico=macico, **({} if com_dente else {k: 0.0 for k in DENTES}))
+    _sem_forma(p)
+    doc, = detalhar.gerar(p, e, ("vigas",))[0]
+    assert doc.aplicacao["tipo"] == "viga_peca" and pdt.sobreposicoes(doc) == []

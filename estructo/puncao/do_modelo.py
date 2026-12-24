@@ -890,8 +890,9 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
         for f in fora:
             avisos.append(f"{pilar.nome}: face {f} com viga não cabe como borda livre na posição; o C′ passa por ela "
                           "(CalcPunc D43)")
-    if cp_pilar.circular and pos != "interno":
-        raise ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
+    aberto = trat.regra == "sem viga" and _sim(_crit(projeto, edificio, "puncao_laje_contorno_aberto", pav.id))
+    if cp_pilar.circular and pos != "interno" and not aberto:
+        raise ErroPuncao(f"{pilar.nome}: pilar circular perto do bordo só com o contorno aberto e sem viga (D-2738)")
     cp_pilar.posicao = pos
     ids_vigas = frozenset(v.id for v in vigas_no_pilar(pav, poli))
     esf = girar_esforcos(esforcos_do_pilar(proc, pilar.id, centro, ids_vigas), ang)
@@ -922,7 +923,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
         avisos.append(pt.texto(prot, pilar.nome))
         avisos.extend(f"{pilar.nome}: {a}" for a in prot.avisos)
     borda, vazios = None, ()
-    if trat.regra == "sem viga" and not cp_pilar.circular and _sim(_crit(projeto, edificio, "puncao_laje_contorno_aberto", pav.id)):
+    if aberto:
         borda, vazios = contorno_da_laje(pav, laje, centro, ang) or (None, ())
     if borda is not None:
         avisos.append(f"{pilar.nome}: contorno em volta do pilar, aberto perto do bordo da laje a meia dimensão do pilar e no máximo a 1,5d (hipótese "

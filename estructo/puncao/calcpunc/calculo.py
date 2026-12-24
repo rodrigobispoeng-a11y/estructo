@@ -801,7 +801,7 @@ def calcular(entrada: Entrada) -> Resultado:
     p, laje, arm, crit = entrada.pilar, entrada.laje, entrada.armadura, entrada.criterios
     alertas: list[str] = []
     erros: list[str] = []
-    if p.circular and p.tipo != pm.INTERNO:
+    if p.circular and p.tipo != pm.INTERNO and entrada.contorno_laje is None:        # com o contorno da laje, VI.11e6b (D-2736)
         raise ValueError("pilar circular só pode ser interno nesta versão (a NBR 6118 não dá "
                          "regras para pilar circular de borda ou de canto)")
     notas = []                            # informação sem alerta

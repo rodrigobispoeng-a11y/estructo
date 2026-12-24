@@ -81,6 +81,8 @@ def conferir(resultado, phi: float = 0.75) -> ConferenciaACI:
                                                "implementado (D-1242)", phi=phi)
     d = resultado.d * 10.0                                   # mm
     tipo = p.tipo
+    if p.circular and p.livres:
+        return ConferenciaACI(NAO_VERIFICAVEL, "pilar circular perto do bordo: b0 do ACI não implementado (D-2738)", phi=phi)
     if p.circular:
         b0 = math.pi * (p.diametro * 10.0 + d)               # 22.6.4.1, interno (o motor só aceita circular interno)
         beta = 1.0

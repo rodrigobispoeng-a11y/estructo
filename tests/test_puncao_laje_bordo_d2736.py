@@ -2,11 +2,13 @@
 (`tools/obra_padrao_puncao_tqs.py`), laje de 22 cm, d = 18,5 cm, C30, doze pilares em três recuos."""
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import pytest
 
 from estructo.puncao.calcpunc import calculo as calc
+from estructo.puncao.calcpunc import detalhamento as dt
 from estructo.puncao.calcpunc import geometria as geo
 from estructo.puncao.calcpunc import parametros as pp
 from tools import obra_padrao_puncao_tqs as obra
@@ -163,3 +165,49 @@ def test_abertura_longe_do_bordo_nao_muda_a_regra_do_pilar_interno():
                 furos=[geo.Furo(50.0, 0.0, 40.0, 40.0)])
     a, b = calc.calcular(calc.Entrada(**base)), calc.calcular(calc.Entrada(**base, contorno_laje=longe))
     assert (b.c.tau_sd, b.c1.tau_sd) == pytest.approx((a.c.tau_sd, a.c1.tau_sd))
+
+
+def test_detalhe_do_pilar_circular_perto_do_bordo():
+    """VI.11e6b (D-2738): ø 50 com a face de baixo no bordo (P3 do Piso 1). Nenhum alinhamento para o bordo a menos de 2d da face, nenhuma perna fora da
+    laje ou no cobrimento, e em cada linha as barras do cálculo. A 45° o bordo fica a 25·√2 − 25 = 10,4 cm da face: sem alinhamento."""
+    e = _entrada("Piso 1", "P3")
+    e.pilar.posicao, e.laje.cobrimento = "borda_inferior", 2.5
+    r = calc.calcular(e)
+    det = dt.detalhar(r)
+    assert r.precisa_armadura and det.alinhamentos and det.n_detalhado >= r.armadura.n
+    folga = 2.5 + r.armadura.phi / 20.0
+    for a in det.alinhamentos:
+        livre = 25.0 / -a.uy - 25.0 if a.uy < -1e-9 else math.inf
+        assert livre >= 2 * D - 1e-6
+        assert all(q.y >= -25.0 + folga - 1e-6 for q in a.pernas)
+    assert min(det.pernas_por_linha) >= r.armadura.n
+    acima = [a for a in det.alinhamentos if a.uy >= -1e-9]
+    assert all(len(a.pernas) == r.armadura.n_linhas for a in acima)
+
+
+def test_circular_perto_do_bordo_sem_o_contorno_da_laje_continua_recusado():
+    pilar = calc.Pilar("P", 50.0, 50.0, 50.0, "borda_inferior")
+    with pytest.raises(ValueError, match="circular"):
+        calc.calcular(calc.Entrada(pilar, calc.Laje(h=22.0, dx=D, fck=30.0, rho_x=0.3, rho_y=0.3), [calc.Carregamento("1", 10.0, 0.0, 0.0)]))
+
+
+def test_contorno_c_sem_momento_como_o_tqs():
+    """VI.11e6d (D-2737): com `momento_em_C` desligado o contorno C fechado tem só FSd ÷ (u0·d): P7 do Piso 1, 1,52 MPa no TQS."""
+    e = _entrada("Piso 1", "P7")
+    e.criterios = dataclasses.replace(e.criterios, momento_em_C=False)
+    assert calc.calcular(e).c.tau_sd == pytest.approx(TQS["Piso 1", "P7"][4], abs=0.0105)
+
+
+def test_circular_perto_do_bordo_pelo_modelo():
+    """VI.11e6b: o P3 e o P11 do Piso 1 saem do modelo com o contorno aberto, na posição de borda e com o contorno C só com a força (D-2737)."""
+    from estructo.puncao import do_modelo as dm
+    from estructo.vigas import processamento as vp
+    proj = obra.projeto_puncao()
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+    proc = vp.resolver_grelha(proj, ed, pav.id)
+    for nome, posicao in (("P3", "borda_inferior"), ("P11", "borda_superior")):
+        r = dm.puncao_do_pilar(proj, ed, pav.id, next(p for p in ed.pilares if p.nome == nome), proc)
+        assert r.resultado.c.verificacoes == []
+        assert r.resultado.c1.u_completo < 3.1416 * (50.0 + 4 * r.resultado.d) - 1.0
+        assert r.posicao == posicao

@@ -514,13 +514,13 @@ class _Gerador:
                     pav_aux, k_aux, n_aux, vigas_aux = aux
                     # só o pilar em que alguma viga do nível chega (como o TQS: nó próprio só onde a viga apoia)
                     if z0 + pg.TOL < z_aux < z1 - pg.TOL and any(
-                            self.estacoes_nos_pilares(eixo, r, [(pilar, "", poligono)]) for r, eixo in vigas_aux):
+                            self.estacoes_nos_pilares(eixo, r, [(pilar, "", corte_em(z_aux))]) for r, eixo in vigas_aux):
                         meio = self.no(*em(z_aux), z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
                         if meio != de:
                             barra_pilar(de, meio, s_de, s_meio)
                         de, s_de = meio, s_meio
-                        self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, poligono))
+                        self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, corte_em(z_aux)))
                         self.p1_no_do_auxiliar[meio] = topo
                 if de != topo:
                     barra_pilar(de, topo, s_de, comprimento)

@@ -663,7 +663,8 @@ def momentos_entre_os_furos(g, faces) -> dict:
     partes: dict = {}
     n, antes = 0, None
     for f in g.faixas:
-        chave = tuple(t0 - 1e-6 <= f.coord <= t1 + 1e-6 for t0, t1 in faces)
+        # antes, dentro ou depois de cada furo: as partes não se juntam quando a vigota cortada, sem momento, não está em `g`
+        chave = tuple((f.coord > t0 - 1e-6) + (f.coord > t1 + 1e-6) for t0, t1 in faces)
         n += chave != antes
         partes.setdefault(n, []).append(f)
         antes = chave
@@ -692,6 +693,27 @@ def balancos_no_furo(mom, painel, direcao: str, pontas, minimo: float = 0.50) ->
                     and all(f is not q for q, _v in saida.get(lado, ())):
                 saida.setdefault(lado, []).append((f, vao))
     return saida
+
+
+def balancos_no_recorte(contorno, painel, direcao: str, pontas, minimo: float = 0.50) -> list[str]:
+    """D-2735: avisos das vigotas em balanço que nascem numa viga do recorte (`contorno` da laje recortada; None: retangular), e não na face
+    da caixa dela: ali o ferro de cima até o furo ainda não é detalhado."""
+    if not contorno:
+        return []
+    k = 0 if direcao == "x" else 1
+    e0, e1 = painel.eixos(direcao)
+    avisos = []
+    for borda, sentido, _meio, t0, t1, *_r in pontas:
+        t = (t0 + t1) / 2
+        cruza = [a[k] + (t - a[1 - k]) * (b[k] - a[k]) / (b[1 - k] - a[1 - k])
+                 for a, b in zip(contorno, [*contorno[1:], contorno[0]]) if (a[1 - k] - t) * (b[1 - k] - t) < 0]
+        apoio = max((c for c in cruza if c < borda), default=e0) if sentido > 0 else min((c for c in cruza if c > borda), default=e1)
+        if abs(apoio - (e0 if sentido > 0 else e1)) > 0.05 and abs(borda - apoio) > minimo:
+            texto = (f"vigota cortada pelo furo em balanço da viga do recorte ({direcao} = {apoio:.2f} m) até ele: conferir e detalhar à mão "
+                     f"o ferro de cima ({abs(borda - apoio):.2f} m)")
+            if texto not in avisos:
+                avisos.append(texto)
+    return avisos
 
 
 def larguras_das_vigotas(coords, intereixo: float, vizinhas=()) -> dict:

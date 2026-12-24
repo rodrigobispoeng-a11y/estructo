@@ -392,17 +392,20 @@ def _balancos_da_trelicada(res, par, submultiplo: bool, minimo: int, fracao: flo
             continue
         d, k = lp.trelicada.direcao, 0 if lp.trelicada.direcao == "x" else 1
         shafts = _furos_da_macica(edificio, pav, pt.ler(por_id[lp.laje_id], pav.id, ocorrencia), ocorrencia)
-        for lado, linhas in tl.balancos_no_furo(lp.momentos, lp.painel, d, tl.pontas_nos_furos(lp.cubetas, d, shafts)).items():
+        pontas = tl.pontas_nos_furos(lp.cubetas, d, shafts)
+        lp.avisos += tl.balancos_no_recorte(lp.contorno_recortado, lp.painel, d, pontas)
+        for lado, linhas in tl.balancos_no_furo(lp.momentos, lp.painel, d, pontas).items():
             ap, vao = lp.painel.apoios[lado], max(v for _f, v in linhas)
             lb = res.lajes.get(ap.vizinha_id) if ap.vizinha_id else None
-            achada = next((p for q, la in ((lp, lado), (lb, pn.oposto(lado))) if q is not None and q.armacao is not None
+            # a posição pode ter também as barras iguais do lado oposto: vale a faixa deste
+            achada = next(((p, f) for q, la in ((lp, lado), (lb, pn.oposto(lado))) if q is not None and q.armacao is not None
                            for p in q.armacao.posicoes if p.papel in (dm.NEGATIVA_BORDA, dm.NEGATIVA_CONTINUIDADE)
-                           and p.direcao == d and any(f.chave == la for f in p.faixas)), None)
+                           and p.direcao == d for f in p.faixas if f.chave == la), None)
             if achada is not None:
-                pos = dataclasses.replace(achada, trechos=list(achada.trechos),
-                                          faixas=[dataclasses.replace(f) for f in achada.faixas if f.chave in (lado, pn.oposto(lado))][:1])
+                pos = dataclasses.replace(achada[0], trechos=list(achada[0].trechos), faixas=[dataclasses.replace(achada[1])])
             elif lb is None or lb.painel is None:
-                lp.avisos.append(f"{lado}: vigota em balanço de {_br2(vao)} m até o furo sem o negativo (a vizinha não foi detalhada)")
+                lp.avisos.append(f"{lado}: vigota em balanço de {_br2(vao)} m até o furo sem o negativo "
+                                 + ("(a vizinha não foi detalhada)" if ap.vizinha_id else "(o negativo de borda está desligado)"))
                 continue
             else:
                 try:
@@ -412,6 +415,10 @@ def _balancos_da_trelicada(res, par, submultiplo: bool, minimo: int, fracao: flo
                 except tl.ErroTrelicada as erro:
                     lp.erro = (f"vigota cortada pelo furo fica em balanço de {_br2(vao)} m: {erro}; aumente a altura, apoie a borda do "
                                "furo numa viga ou use faixa maciça ao lado dele")
+                    for la, outra in lp.painel.apoios.items():        # o negativo comum com a vizinha estava guardado nesta laje
+                        viz = res.lajes.get(outra.vizinha_id) if outra.vizinha_id else None
+                        if viz is not None and any(c.papel == dm.NEGATIVA_CONTINUIDADE and c.lado == la for c in lp.dimensionamento.camadas):
+                            viz.avisos.append(f"{pn.oposto(la)}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
                     break
                 lp.dimensionamento.camadas.append(cam)
                 lp.avisos += [f"{cam.papel} {lado}: {a}" for a in cam.avisos]
@@ -419,7 +426,8 @@ def _balancos_da_trelicada(res, par, submultiplo: bool, minimo: int, fracao: flo
                                             dobra_no_vao=False)
             f, inicio = pos.faixas[0], lado in ("x0", "y0")
             face = lp.painel.faces(d)[0 if inicio else 1]
-            fim = face + (vao - par.cobrimento) * (1 if inicio else -1)
+            # 5 mm além do cobrimento: a barra que acaba no próprio limite contaria como cortada pelo furo, e o reforço a repunha
+            fim = face + (vao - par.cobrimento - 0.005) * (1 if inicio else -1)
             i = max((0, -1), key=lambda j: f.eixo[j][k] * (1 if inicio else -1))        # a ponta dentro desta laje
             falta = (fim - f.eixo[i][k]) * (1 if inicio else -1)
             if achada is not None and falta <= 0.01:

@@ -6,5 +6,7 @@
 - Balanço que pede armadura dupla (L1 e L4, 4,25 m) recusa a laje com o motivo; o TQS arma.
 
 Nenhum valor de oráculo mudou.
-Pendência: conferência da maciça (Cobertura) com o TQS (VI.11e3t).
+Revisão independente: reprovada na primeira rodada (ferro do balanço só de um lado na laje isolada, partes fundidas com a vigota de momento nulo, vizinha
+da recusada sem aviso, tira larga sem armadura); tudo corrigido e com teste. Laje recortada fica com aviso.
+Pendência: VI.11e3u, a maciça com furo (malha e reforço somados) contra o TQS.
 Testes: `test_trelicada_furo_na_viga_d2735.py`.

@@ -67,7 +67,12 @@ def armar(proc, paineis, direcao: str, cubetas, furos, par, largura: float) -> l
             p, q = (p.x, p.y), (q.x, q.y)
             barras.append((b.id, p[1 - k], min(p[k], q[k]), max(p[k], q[k])))
     grupos: dict = {}              # a mesma tira física → as barras em que ela se divide
-    for t in tl.tiras_dos_shafts(cubetas, direcao, furos, largura):
+    nos_blocos = {(*v, *q) for *_p, v, q in tl.pontas_nos_furos(cubetas, direcao, furos)}      # D-2735: uma barra por tira
+    tiras = tl.tiras_dos_shafts(cubetas, direcao, furos, largura, nos_blocos=nos_blocos)
+    if nos_blocos:                 # com o critério da D-2553 desligado, a grelha tem as da D-2545
+        tiras += [t for t in tl.tiras_dos_shafts(cubetas, direcao, furos, largura)
+                  if all(abs(t["eixo"] - q["eixo"]) > 2e-3 or t["vao"] != q["vao"] for q in tiras)]
+    for t in tiras:
         ids = [i for i, c, a, z in barras if abs(c - t["eixo"]) < 2e-3
                and t["vao"][0] - 0.05 < (a + z) / 2 < t["vao"][1] + 0.05]
         if ids:

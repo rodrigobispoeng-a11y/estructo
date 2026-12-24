@@ -1007,48 +1007,56 @@ def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
     número delas conta), `_preparo_deslocamento`)] e x, x/L, (x/L)², (x/L)³ de todas as estações delas, em fila (as
     potências pelo `**` do Python). PG.60: o γz em vetores guarda as estações em matriz."""
     import numpy as np
-    Ls = [a[2][0] for a in aceitos]
-    dens = [a[2][1] for a in aceitos]
-    ds = [a[2][2][:12] for a in aceitos]
-    eiz = [a[2][3] for a in aceitos]
-    eiy = [a[2][4] for a in aceitos]
-    quem = np.repeat(np.arange(len(aceitos), dtype=np.intp), [len(a[1]) for a in aceitos])
-    L = np.array(Ls, dtype=np.float64)[quem]
-    den = np.array(dens, dtype=np.float64)[quem]
-    D = np.array(ds, dtype=np.float64).reshape(-1, 12)[quem]
+
+    def vetor(valores):
+        return np.array(valores, dtype=np.float64)
+
+    def cargas(lista_de):
+        """(barra, ordem na barra) e as cargas de todas as barras, barra a barra."""
+        quais = [(g, j) for g, a in enumerate(aceitos) for j in range(len(a[2][lista_de]))]
+        dono, ordem = np.array(quais, dtype=np.intp).reshape(-1, 2).T
+        return dono, ordem, [q for a in aceitos for q in a[2][lista_de]]
+    du, ju, qu = cargas(5)
+    dc, jc, qc = cargas(6)
+    return _deslocamentos_em_matriz(
+        np.array([len(a[1]) for a in aceitos], dtype=np.int64), vetor([a[2][0] for a in aceitos]),
+        vetor([a[2][1] for a in aceitos]), vetor([a[2][2][:12] for a in aceitos]).reshape(-1, 12),
+        vetor([a[2][3] for a in aceitos]), vetor([a[2][4] for a in aceitos]),
+        (du, ju, vetor([q[0] for q in qu]), vetor([q[1] for q in qu]), vetor([q[2] for q in qu]).reshape(-1, 3)),
+        (dc, jc, vetor([q[0] for q in qc]), vetor([q[1] for q in qc]).reshape(-1, 3)), x, xi, p2, p3)
+
+
+def _deslocamentos_em_matriz(cont, Ls, dens, ds, eiz, eiy, unif, pont, x, xi, p2, p3):
+    """`_deslocamentos_dos_preparos` com os preparos em matrizes (PG.71): por barra, o número de estações, L, 6·L³, os 12
+    deslocamentos locais, E·Iz e E·Iy; `unif` = (barra, ordem na barra, começo, fim, q local) e `pont` = (barra, ordem na
+    barra, posição, força local) das cargas, barra a barra e na ordem de cada uma."""
+    import numpy as np
+    quem = np.repeat(np.arange(len(cont), dtype=np.intp), cont)
+    L, den, D = Ls[quem], dens[quem], ds[quem]
     ti, gi, tj, gj = D[:, 0:3], D[:, 3:6], D[:, 6:9], D[:, 9:12]
-    EIz = np.array(eiz, dtype=np.float64)[quem]
-    EIy = np.array(eiy, dtype=np.float64)[quem]
+    EIz, EIy = eiz[quem], eiy[quem]
 
     # VE.11 (16/12/2026): as cargas de cada nível j (a j-ésima carga de cada barra que a tem) só nas estações das
     # barras que a têm, e a função de Green de cada parcela feita uma vez para as duas direções (antes, cada nível
     # percorria todas as estações de todas as barras e montava as tabelas da carga barra a barra em Python, duas vezes:
     # a grelha da 06-LAZER da OBRA-7 levava ~1 s só nisto na 1ª troca para D). Mesmas contas, na mesma ordem, em cada
     # estação: ((w·meia)·q)·G e a soma de Gauss como antes; o «+» de cada carga na ordem dela.
-    cont = np.array([len(a[1]) for a in aceitos], dtype=np.int64)
-    inicio = np.zeros(len(aceitos), dtype=np.int64)
+    inicio = np.zeros(len(cont), dtype=np.int64)
     np.cumsum(cont[:-1], out=inicio[1:])
 
-    def estacoes_de(gs):
-        """Os índices (na fila de todas as estações) das estações das barras `gs`, barra a barra, na ordem."""
-        c = cont[gs]
-        desl = np.repeat(inicio[gs] - np.concatenate(([0], np.cumsum(c)[:-1])), c)
-        return desl + np.arange(int(c.sum()))
-
-    def nivel(lista_de, j):
-        gs = [g for g, a in enumerate(aceitos) if len(a[2][lista_de]) > j]
-        g_np = np.array(gs, dtype=np.intp)
-        return gs, estacoes_de(g_np), cont[g_np]
+    def nivel(dono, ordem, j):
+        """(cargas do nível, estações das barras delas, barra a barra, e quantas são as de cada uma)."""
+        k = np.flatnonzero(ordem == j)
+        c = cont[dono[k]]
+        desl = np.repeat(inicio[dono[k]] - np.concatenate(([0], np.cumsum(c)[:-1])), c)
+        return k, desl + np.arange(int(c.sum())), c
 
     tot1, tot2 = np.zeros_like(x), np.zeros_like(x)
-    nu = max(len(a[2][5]) for a in aceitos)
-    for j in range(nu):
-        gs, idx, c = nivel(5, j)
-        cargas = [aceitos[g][2][5][j] for g in gs]
-        aj = np.repeat(np.array([q[0] for q in cargas], dtype=np.float64), c)
-        bj = np.repeat(np.array([q[1] for q in cargas], dtype=np.float64), c)
-        q1 = np.repeat(np.array([q[2][1] for q in cargas], dtype=np.float64), c)
-        q2 = np.repeat(np.array([q[2][2] for q in cargas], dtype=np.float64), c)
+    dono, ordem, a, b, q = unif
+    for j in range(int(ordem.max()) + 1 if len(ordem) else 0):
+        k, idx, c = nivel(dono, ordem, j)
+        aj, bj = np.repeat(a[k], c), np.repeat(b[k], c)
+        q1, q2 = np.repeat(q[k, 1], c), np.repeat(q[k, 2], c)
         xj, Lj, denj = x[idx], L[idx], den[idx]
         for lo, hi in ((aj, np.where(xj < bj, xj, bj)), (np.where(xj > aj, xj, aj), bj)):
             tem = hi > lo
@@ -1064,23 +1072,17 @@ def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
                 soma = np.where((cc != 0.0) & np.isfinite(cc), soma + cc, soma)
                 antes = tot[idx]
                 tot[idx] = np.where(tem, antes + soma, antes)
-    npt = max(len(a[2][6]) for a in aceitos)
-    for j in range(npt):
-        gs, idx, c = nivel(6, j)
-        cargas = [aceitos[g][2][6][j] for g in gs]
-        pj = np.repeat(np.array([q[0] for q in cargas], dtype=np.float64), c)
-        gr = _green_vetor(x[idx], pj, L[idx], den[idx])
-        for tot, k in ((tot1, 1), (tot2, 2)):
-            fj = np.repeat(np.array([q[1][k] for q in cargas], dtype=np.float64), c)
-            tot[idx] = tot[idx] + fj * gr
-
-    def particular(k):
-        return tot1 if k == 1 else tot2
+    dono, ordem, p, forca = pont
+    for j in range(int(ordem.max()) + 1 if len(ordem) else 0):
+        k, idx, c = nivel(dono, ordem, j)
+        gr = _green_vetor(x[idx], np.repeat(p[k], c), L[idx], den[idx])
+        for tot, i in ((tot1, 1), (tot2, 2)):
+            tot[idx] = tot[idx] + np.repeat(forca[k, i], c) * gr
 
     n1, n2, n3, n4 = 1 - 3 * p2 + 2 * p3, L * (xi - 2 * p2 + p3), 3 * p2 - 2 * p3, L * (-p2 + p3)
     u = ti[:, 0] + (tj[:, 0] - ti[:, 0]) * xi
-    v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + particular(1) / EIz
-    w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + particular(2) / EIy
+    v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + tot1 / EIz
+    w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + tot2 / EIy
     return np.stack([u, v, w], axis=1)
 
 
@@ -1091,6 +1093,57 @@ def deslocamentos_nas_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.Resultad
     _confere(snap, resultado)
     _preparo_deslocamento(snap, resultado, _barra(snap, barra_id))
     return deslocamentos_em_bloco(snap, resultado, [(barra_id, ests)]).get(barra_id, [])
+
+
+def deslocamentos_das_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, ests) -> list[tuple]:
+    """PG.73 (24/12/2026, flechas da OBRA-7): [`deslocamento_na_estacao` de cada estação de `ests`], de barras quaisquer e na
+    ordem dada, pela conta em vetores (`deslocamentos_em_vetores`), com os mesmos números e o mesmo tipo (`numpy.float64`,
+    que o `sum()` do Python não compensa). Barra recusada ou resultado em float do Python: estação a estação, como antes,
+    com o mesmo erro."""
+    import numpy as np
+    _confere(snap, resultado)
+    por_barra: dict = {}
+    for k, e in enumerate(ests):
+        por_barra.setdefault(e.barra, []).append(k)
+    if all(type(v) is np.float64 for b in por_barra for v in resultado.locais.get(b, (None,))):
+        # lista (não tupla): as estações são montadas aqui e não voltam, nada fica guardado por elas no índice
+        grupos = [(b, tuple(ests[k] for k in ks)) for b, ks in por_barra.items()]
+        ids, _contagens, uvw = deslocamentos_em_vetores(snap, resultado, grupos)
+        guardadas = _indice(snap).get("estacoes_desl", {})
+        for _b, g in grupos:
+            guardadas.pop(id(g), None)
+        if len(ids) == len(por_barra):
+            linhas = np.empty((len(ests), 3), dtype=np.float64)
+            linhas[[k for ks in por_barra.values() for k in ks]] = uvw
+            return [tuple(linha) for linha in linhas]
+    return [deslocamento_na_estacao(snap, resultado, e) for e in ests]
+
+
+def pontos_da_barra(snap: ct.AnalysisSnapshot, barra_id: str, ests) -> list[tuple]:
+    """PG.73: [`ponto_da_estacao` de cada estação] da mesma barra, com o mesmo tipo de número: em vetor
+    (`pontos_das_estacoes`) quando as coordenadas são float do Python."""
+    if ests and all(type(e.x) is float for e in ests) and all(type(v) is float for v in ponto_da_estacao(snap, ests[0])):
+        return pontos_das_estacoes(snap, barra_id, ests)
+    return [ponto_da_estacao(snap, e) for e in ests]
+
+
+def esforco_nas_combinacoes(snap: ct.AnalysisSnapshot, resultados, combinacoes, grupos, componente: int,
+                            preparo: dict | None = None) -> list[list[float]]:
+    """PG.73 (24/12/2026, aço das lajes da OBRA-7): para cada combinação, Σ f·S do `componente` (0 a 5: N, Vy, Vz, T, My,
+    Mz) em cada estação dos `grupos` [(barra_id, estações)], em fila: o mesmo número de
+    `sum(f * float(esforcos_na_estacao(...)[componente]) for caso, f in c.parcelas)`, com os esforços de cada caso em bloco
+    (`esforcos_em_bloco`) e a soma compensada do Python em vetor (`_soma_python`). `preparo`: ver `esforcos_em_bloco`."""
+    preparo = {} if preparo is None else preparo
+    casos = sorted({caso for c in combinacoes for caso, _f in c.parcelas})
+    s = {caso: esforcos_em_bloco(snap, resultados[caso], grupos, preparo)[:, componente] for caso in casos}
+    saida = []
+    for c in combinacoes:
+        if c.parcelas and _so_floats(f for _caso, f in c.parcelas):
+            saida.append(_soma_python([f * s[caso] for caso, f in c.parcelas]).tolist())
+        else:
+            n = sum(len(e) for _b, e in grupos)
+            saida.append([sum(f * float(s[caso][k]) for caso, f in c.parcelas) for k in range(n)])
+    return saida
 
 
 # PG.31 (11/12/2026): dentro de `deslocamentos_guardados()` (a 2ª ordem global, γz e FAVt de cada combinação de ELU),
@@ -1430,30 +1483,47 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
     for r_ in resultados.values():
         _confere(snap, r_)
         eixos.update(r_.eixos)
+    # PG.64 (24/12/2026): só as reações e as barras que chegam aos nós dos blocos, na mesma ordem de soma de `combinar`
+    # (antes, cada combinação somava os deslocamentos e os esforços do pórtico inteiro)
+    nos = frozenset(bloco.values())
+    barras: dict = {no: [] for no in nos}
+    for b in snap.barras if nos else ():
+        if b.tipo != "elo_rigido":
+            for no in {b.no_i, b.no_j} & nos:
+                barras[no].append(b)
+    nodais: dict = {no: [] for no in nos}
+    for q in snap.cargas_nodais if nos else ():
+        if q.no in nos:
+            nodais[q.no].append(q)
+    ids = {b.id for bs in barras.values() for b in bs}
+    todas = {**bases, **bloco}
     for c in combs:
         cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
-        comb = combinar(resultados, cc)
-        r = dict(comb.reacoes)
+        usados, _conjunto, _avisos = _conferir_superposicao(resultados, cc)
+        fat = [f for _n, f in cc.parcelas]
+        r = _soma([x.reacoes for x in usados], fat)
+        esforcos = _soma([{k: x.esforcos[k] for k in ids if k in x.esforcos} for x in usados], fat)
         for no in bloco.values():
-            r[no] = _forca_do_elo(snap, comb, eixos, no, cc)
-        todas = {**bases, **bloco}
+            r[no] = _forca_do_elo(snap, esforcos, eixos, no, cc, barras[no], nodais[no])
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
                          for p, no in sorted(todas.items())}
     return saida
 
 
-def _forca_do_elo(snap, comb: ResultadoCombinado, eixos_barras: dict, no: str, c: CombinacaoAnalise) -> tuple[float, ...]:
+def _forca_do_elo(snap, esforcos: dict, eixos_barras: dict, no: str, c: CombinacaoAnalise, barras, nodais
+                  ) -> tuple[float, ...]:
     """D-1964: força (global, no nó) que o trecho rígido até o apoio único do bloco aplica no nó da base do pilar, pelo
     equilíbrio do nó: F = Σ(força da ponta de cada barra sobre o nó, trocada de sinal) − cargas nodais, com o momento da
     ponta deslocada pelo offset levado ao nó (M + o × F; Beer e Johnston, *Vector Mechanics for Engineers*, 3.17). É o
-    que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`)."""
+    que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`). `barras` e `nodais`: as
+    barras (sem os elos) e as cargas nodais do nó, na ordem do snapshot; `esforcos`: os combinados dessas barras."""
     nd = snap.no(no)
     f = [0.0] * 6
-    for b in snap.barras:
-        if b.tipo == "elo_rigido" or no not in (b.no_i, b.no_j) or b.id not in comb.esforcos:
+    for b in barras:
+        if b.id not in esforcos:
             continue
         lado = "i" if b.no_i == no else "j"
-        e = comb.esforcos[b.id][0:6] if lado == "i" else comb.esforcos[b.id][6:12]
+        e = esforcos[b.id][0:6] if lado == "i" else esforcos[b.id][6:12]
         eixos = eixos_barras[b.id]
         fg, mg = _global(e[0:3], eixos), _global(e[3:6], eixos)
         pt_ = _ponta(snap, b, lado)
@@ -1463,8 +1533,8 @@ def _forca_do_elo(snap, comb: ResultadoCombinado, eixos_barras: dict, no: str, c
             f[k] += fg[k]
             f[3 + k] += m[k]
     fatores = dict(c.parcelas)
-    for q in snap.cargas_nodais:
-        if q.no == no and q.caso in fatores:
+    for q in nodais:
+        if q.caso in fatores:
             for k in range(3):
                 f[k] -= fatores[q.caso] * q.forca[k]
                 f[3 + k] -= fatores[q.caso] * q.momento[k]

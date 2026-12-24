@@ -342,7 +342,7 @@ FORA_DA_COPIA = {
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
-    "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
+    "Laje": {"contorno", "furos", "estacas", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
@@ -679,6 +679,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         for carga in getattr(obj, "cargas", []):                # D-468: a região da carga anda com a laje
             if getattr(carga, "regiao", None):
                 carga.regiao = [(x + dx, y + dy) for x, y in carga.regiao]
+        for e in obj.estacas:                      # SE.5: as estacas do radier andam com ele
+            e.x, e.y = e.x + dx, e.y + dy
         if obj.ponto_titulo is not None:          # J.3c: laje só com o título
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
         if obj.nervura is not None:               # P.14: cubetas e capitéis andam com a laje
@@ -765,6 +767,7 @@ def _assentar_no_painel(edificio, pav_id: str, laje, ponto, ignorar: Iterable[st
     laje.cargas_lineares = [c for c in laje.cargas_lineares if len(c.pontos) < 2
                             or el._linha_sobre_a_laje(c.pontos, laje.contorno, laje.furos)]
     laje.cargas = [c for c in laje.cargas if not getattr(c, "regiao", None) or not el._problema_da_regiao(laje, c.regiao)]
+    laje.estacas = [e for e in laje.estacas if pg.ponto_no_poligono((e.x, e.y), laje.contorno) == pg.DENTRO]
     return True
 
 
@@ -1116,6 +1119,8 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
                     for carga in depois.cargas:              # D-468: os vértices da região dentro da caixa também
                         if getattr(carga, "regiao", None):
                             carga.regiao = esticar(carga.regiao)
+                    for e in depois.estacas:                 # SE.5
+                        [(e.x, e.y)] = esticar([(e.x, e.y)])
                 if any(pg.problemas_poligono(a) or abs(pg.area_assinada(a)) <= pg.TOL for a in aneis if len(a) >= 3):
                     raise ComandoRecusado(f"{obj.nome}: o contorno ficaria com lados cruzados ou sem área")
                 if isinstance(obj, el.Laje) and len(depois.contorno) >= 3:   # K.4d (D-111): parede fora da laje é erro
@@ -1888,6 +1893,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         for carga in getattr(obj, "cargas", []):                # D-468
             if getattr(carga, "regiao", None):
                 carga.regiao = [ponto(p) for p in carga.regiao]
+        for e in obj.estacas:                                   # SE.5
+            e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, (el.Abertura,)):
@@ -2057,6 +2064,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         for carga in getattr(obj, "cargas", []):                # D-468
             if getattr(carga, "regiao", None):
                 carga.regiao = [ponto(p) for p in carga.regiao]
+        for e in obj.estacas:                                   # SE.5
+            e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
@@ -2226,7 +2235,16 @@ FATOR_ESCALA_MINIMO = 1e-3
 _COTAS_ESCALA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
 
 
-CAMPOS_GEOMETRIA = ("x", "y", "angulo", "pontos", "contorno", "furos", "ponto_titulo", "cargas_lineares")
+CAMPOS_GEOMETRIA = ("x", "y", "angulo", "pontos", "contorno", "furos", "ponto_titulo", "cargas_lineares", "estacas")
+
+
+def _por_geometria(obj, geo: dict) -> None:
+    """Põe em `obj` a geometria de uma exceção; a lida do arquivo traz as estacas do radier em dicionários."""
+    for n, v in geo.items():
+        v = copy.deepcopy(v)
+        if n == "estacas" and isinstance(obj, el.Laje):
+            v = [el.EstacaRadier(**e) if isinstance(e, dict) else e for e in v]
+        setattr(obj, n, v)
 
 
 def _transformar_excecoes(antes, depois, centro, angulo: float, dx: float, dy: float) -> None:
@@ -2240,8 +2258,7 @@ def _transformar_excecoes(antes, depois, centro, angulo: float, dx: float, dy: f
             novas[k] = copy.deepcopy(campos)
             continue
         tmp = copy.deepcopy(antes)
-        for n, v in geo.items():
-            setattr(tmp, n, copy.deepcopy(v))
+        _por_geometria(tmp, geo)
         if angulo:
             _girar_objeto(tmp, centro, angulo)
         _transladar(tmp, dx, dy)
@@ -2264,8 +2281,7 @@ def _excecoes_junto(obj, transformar: Callable[[Any], None]) -> None:
             continue
         tmp = copy.deepcopy(obj)
         tmp.excecoes = {}
-        for n, v in geo.items():
-            setattr(tmp, n, copy.deepcopy(v))
+        _por_geometria(tmp, geo)
         transformar(tmp)
         novas[k] = {**campos, **{n: copy.deepcopy(getattr(tmp, n)) for n in geo}}
     obj.excecoes = novas

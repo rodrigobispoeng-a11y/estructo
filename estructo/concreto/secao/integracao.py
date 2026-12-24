@@ -12,11 +12,12 @@ Conferência: `esforcos_por_fibras` (malha de quadrados), que tem de convergir p
 """
 from __future__ import annotations
 
+from array import array
 from dataclasses import dataclass
 
 import numpy as np
 
-from estructo.concreto.secao.geometria import SecaoConcreto
+from estructo.concreto.secao.geometria import Barra, SecaoConcreto
 from estructo.concreto.secao.materiais import DIAGRAMA_ESTADIO_II, Aco
 
 _GL = {k: np.polynomial.legendre.leggauss(k) for k in (8, 16)}
@@ -90,10 +91,22 @@ def _entradas_guardadas() -> int:
 def _conteudo(secao: SecaoConcreto) -> bytes | None:
     import pickle
     try:
+        barras = list(secao.barras)
+        # PG.70: as barras comuns entram por três vetores de números e pelos aços diferentes (cada um uma vez)
+        if all(type(b) is Barra and type(b.x) is float and type(b.y) is float and type(b.bitola_mm) is float
+               for b in barras):
+            acos: dict = {}
+            for b in barras:
+                acos.setdefault(id(b.aco), (len(acos), b.aco))
+            if len(acos) < 256:
+                qual = bytes(acos[id(b.aco)][0] for b in barras)
+                barras = (array("d", [v for b in barras for v in (b.x, b.y, b.bitola_mm)]).tobytes(), qual,
+                          [a for _, a in acos.values()])
         return pickle.dumps((type(secao), secao.concreto, bool(secao.descontar_concreto_nas_barras),
-                             int(secao.divisoes_malha), [np.asarray(a) for a in secao.contornos],
-                             [np.asarray(a) for a in secao.furos],
-                             list(secao.barras)), protocol=pickle.HIGHEST_PROTOCOL)
+                             int(secao.divisoes_malha),
+                             [(a.dtype.str, a.shape, a.tobytes()) for a in map(np.asarray, secao.contornos)],
+                             [(a.dtype.str, a.shape, a.tobytes()) for a in map(np.asarray, secao.furos)],
+                             barras), protocol=pickle.HIGHEST_PROTOCOL)
     except Exception:                    # noqa: BLE001 (conteúdo que não serializa: dados só desta seção)
         return None
 

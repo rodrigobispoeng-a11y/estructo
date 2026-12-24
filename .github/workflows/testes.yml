@@ -210,8 +210,10 @@ jobs:
     # 2 partes (11/12/2026): com 4, os pré-testes (quase sempre a suíte inteira: ~1190 de ~1250 arquivos) ocupavam a
     # maior parte dos 20 jobs hospedados e as partes do lote começavam até 24 min atrasadas. 60 min: cada parte roda
     # ~metade da suíte. 3 partes (24/12/2026): a suíte cresceu e a meia suíte passou de 60 min (pré-testes do #2094 e do
-    # #2095 cortados a 42–70 %, sem falha; #2074 levou 44 min); os minutos de runner são os mesmos, só em 3 jobs
-    timeout-minutes: 60
+    # #2095 cortados a 42–70 %, sem falha; #2074 levou 44 min); os minutos de runner são os mesmos, só em 3 jobs.
+    # 90 min (24/12/2026): com 1839 arquivos afetados o terço passou de 60 min outra vez (#2102: partes 1 e 3 cortadas
+    # a 46 %, sem falha; cada sexto leva ~40 min e a coleta do segundo, ~10 min); o lote já tem 90
+    timeout-minutes: 90
     strategy:
       fail-fast: true
       matrix:

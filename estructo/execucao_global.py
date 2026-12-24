@@ -43,18 +43,21 @@ from dataclasses import dataclass, field
 
 PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS = "portico", "vigas", "pilares", "sapatas", "blocos"
 BROCAS = "brocas"                                # BR.3: estacas broca pela reação (FundaCalc)
+RADIER = "radier"                                # SE.4b: radier sobre base elástica
 DETALHAR = "detalhamento"
+INCENDIO = "incendio"                            # INC.3: verificação pela NBR 15200, com o que os outros passos deixaram
 TITULOS = {PORTICO: "Pórtico espacial", VIGAS: "Grelhas e vigas", PILARES: "Pilares", SAPATAS: "Sapatas",
-           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", DETALHAR: "Detalhamento"}
+           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", RADIER: "Radier", DETALHAR: "Detalhamento",
+           INCENDIO: "Situação de incêndio"}
 # grupos do plano (estructo.processamento.CHAVES) → passos desta execução
 DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pilares": (PORTICO, PILARES),
-            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS)}
-ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, DETALHAR)
+            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS, RADIER)}
+ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, DETALHAR, INCENDIO)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
 DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "brocas", "muros", "cortinas", "piscinas"),
+                     "fundacoes": ("sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
@@ -87,6 +90,7 @@ class ResultadoGlobal:
     sapatas: object = None                               # ProcessamentoSapatas
     blocos: object = None                                # ProcessamentoBlocos
     brocas: object = None                                # broca_carga.ProcessamentoBrocas (BR.3)
+    radiers: object = None                               # radier.ProcessamentoRadiers (SE.4b)
     lispil: dict = field(default_factory=dict)           # PL.3b: (pilar, lance) → (LanceLispil, opções)
     avisos_portico: list = field(default_factory=list)
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
@@ -97,6 +101,7 @@ class ResultadoGlobal:
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
+    incendio: object = None                              # incendio.verificacao.ResultadoIncendio (INC.3; None: não rodou)
     piscinas: dict = field(default_factory=dict)         # id da piscina → ResumoPiscina (R.9, idem)
     escadas: dict = field(default_factory=dict)          # id da escada → ResumoEscada (R.9, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
@@ -114,27 +119,45 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "muros", "cortinas", "piscinas", "lajes", "puncao",
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
              "cabos_lajes", "consolos", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
 
-def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]:
+def _tem_radier(edificio) -> bool:
+    from estructo.fundacoes import radier
+    return bool(radier.lajes_radier(edificio))
+
+
+def passos_do_plano(edificio, grupos, detalhar: bool = False, trrf: int = 0) -> tuple[str, ...]:
     """Os passos que rodam para os grupos escolhidos, só os que o edifício tem (planta sem vigas, edifício sem
     pilares ou sem sapatas/blocos ficam fora). `detalhar`: o passo de detalhamento no fim, quando algum grupo
-    escolhido tem detalhe."""
+    escolhido tem detalhe. `trrf` (min, do projeto): sem ele não há o que verificar em incêndio e o passo fica fora."""
     tem = {VIGAS: any(p.vigas for p in edificio.pavimentos),
            PILARES: bool(edificio.pilares),
            SAPATAS: any(getattr(p, "sapatas", None) for p in edificio.pavimentos),
            BLOCOS: any(getattr(p, "blocos", None) for p in edificio.pavimentos),
-           BROCAS: any(getattr(p, "estaca_broca", False) for p in edificio.pilares)}
+           BROCAS: any(getattr(p, "estaca_broca", False) for p in edificio.pilares),
+           RADIER: _tem_radier(edificio)}
     escolhidos = {s for g in grupos for s in DO_GRUPO.get(g, ())}
     passos = [s for s in ORDEM if s in escolhidos and (s == PORTICO or tem[s])]
-    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS}) and not edificio.pilares:
+    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS, RADIER}) and not edificio.pilares:
         passos.remove(PORTICO)                   # sem pilares não há pórtico a montar
     if detalhar and tipos_a_detalhar(grupos):
         passos.append(DETALHAR)
+    if "incendio" in grupos and trrf and set(passos) & {VIGAS, PILARES}:
+        passos.append(INCENDIO)                  # por último: as barras das lajes saem no detalhamento
     return tuple(passos)
+
+
+def trrf_do_projeto(projeto) -> int:
+    """O TRRF (min) a verificar; 0 com a funcionalidade Incêndio desligada, sem o tempo informado ou com a escolha de
+    não verificar."""
+    from estructo.normas.durabilidade_6118 import NAO_VERIFICAR_INCENDIO
+    inc = getattr(projeto, "incendio", None)
+    if inc is None or "incendio" not in (getattr(projeto, "funcionalidades", None) or ()):
+        return 0
+    return 0 if inc.metodo == NAO_VERIFICAR_INCENDIO else int(inc.trrf or 0)
 
 
 def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | None = None) -> bool | None:
@@ -151,7 +174,7 @@ def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | 
         return None
     detalhou = r.detalhes is not None and r.detalhes_aplicados and DETALHAR not in r.erros
     feitos, falharam = {"formas", "grelhas", "portico"}, set()
-    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO):
+    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO) - {prc.INCENDIO}:
         tipos = set(DETALHES_DO_GRUPO.get(g, ()))
         if set(DO_GRUPO.get(g, ())) & set(r.erros) or tipos & set(r.tipos_com_falha):
             falharam.add(g)
@@ -174,6 +197,13 @@ def completar(edificio, r: ResultadoGlobal, anterior: ResultadoGlobal) -> None:
             setattr(r, c, getattr(anterior, c))
     for c in ("lispil", "muros", "cortinas", "lajes", "piscinas", "escadas"):
         setattr(r, c, {**getattr(anterior, c), **getattr(r, c)})
+    if r.incendio is None:
+        r.incendio = anterior.incendio
+    elif anterior.incendio is not None:              # INC: o elemento refeito entra no lugar do antigo; os outros ficam
+        def chave(e):
+            return e.grupo, e.pavimento_id, e.elemento_id, e.local
+        r.incendio.elementos = list({**{chave(e): e for e in anterior.incendio.elementos},
+                                     **{chave(e): e for e in r.incendio.elementos}}.values())
     r.erros = {**{p: e for p, e in anterior.erros.items() if p not in r.passos}, **r.erros}
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     pilares = dt.pilares_do_pavimento(edificio, {r.pavimento})
@@ -220,7 +250,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     if processos > 1:
         pt.limitar_fios_de_algebra()               # um fio de álgebra linear por processo de trabalho (D-560)
     chave_portico = chave_do_portico(projeto, edificio)     # IU.F10: o modelo como entrou (o pórtico é dele)
-    passos = passos_do_plano(edificio, grupos, detalhar)
+    passos = passos_do_plano(edificio, grupos, detalhar, trrf_do_projeto(projeto))
     r = ResultadoGlobal(passos, pavimento=pavimento)
     # PG.56 (14/12/2026, item 4 do 3º ranking): o pórtico e as vigas do último global voltam da memória em disco se o
     # modelo, o programa e o modo da rodada forem os mesmos (`memoria_global`, regra do G3: nenhum acerto falso)
@@ -288,6 +318,27 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             paralelo_portico = None
         r.duracao[PORTICO] = time.monotonic() - inicio_portico
         avisar(PORTICO, 1, 1, r.erros.get(PORTICO, "concluído"), "erro" if PORTICO in r.erros else "ok")
+
+    acoes: dict = {}                               # PG.64: {passo da fundação: o que ela lê do pórtico}
+    contas_do_portico = None                       # PG.64: (arquivo, contas do FAVt) do pórtico que saiu nos pilares
+
+    def voltar_portico():
+        """PG.64: o pórtico que saiu do processo principal nos pilares volta do arquivo dele."""
+        nonlocal portico, contas_do_portico
+        if contas_do_portico is None:
+            return
+        (caminho, contas), contas_do_portico = contas_do_portico, None
+        portico = _portico_do_arquivo(caminho, apagar=False)
+        pm.retomar_contas_do_portico(portico, contas)
+        if r.pilares is not None:
+            r.pilares.portico = portico
+
+    def portico_da_fundacao(passo):
+        """O pórtico para o passo da fundação, ou None se o que ela lê dele já está em `acoes`."""
+        if passo in acoes:
+            return None
+        voltar_portico()
+        return portico
 
     def _da_memoria(passo, k) -> bool:
         """PG.56: o passo PORTICO ou VIGAS pelo que ficou guardado do último global (verdadeiro: pronto, pular)."""
@@ -541,7 +592,18 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == DETALHAR:
                 if gravando_vigas is not None:        # PG.56: o detalhamento pode mexer nas vigas
                     gravando_vigas.join()
+                voltar_portico()
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
+            elif passo == INCENDIO:
+                avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
+                voltar_portico()                     # as combinações sem vento são as do pórtico
+                try:
+                    from estructo.incendio import verificacao as vi
+                    r.incendio = vi.verificar_edificio(projeto, edificio, r, checar=checar)
+                except Cancelado:
+                    raise
+                except Exception as erro:            # noqa: BLE001
+                    r.erros[passo] = str(erro)
             elif PORTICO in r.erros:
                 r.erros[passo] = f"pórtico não resolvido ({r.erros[PORTICO]})"
             elif passo == PILARES:
@@ -549,7 +611,6 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     checar()
                     avisar(passo, feitos, total, f"Dimensionando os lances de pilar ({feitos} de {total})")
                 avisar(passo, 0, 0, "Segunda ordem global e esforços dos lances")
-                fora, contas = False, None
                 try:
                     esforcos, av_pilares, p_delta = pm.esforcos_do_dimensionamento(projeto, edificio, portico)
                     # PG.63: o pórtico (5 GB na OBRA-7 depois da 2ª ordem) sai do processo principal enquanto os lances e a
@@ -559,7 +620,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     so_combinacoes = (None, None, *portico[2:4])      # o que a LISPIL lê do pórtico
                     fora = not p_delta and _soltar_portico(portico, reler)
                     if fora:
-                        contas = pm.soltar_contas_do_portico(portico)
+                        # PG.64: as fundações também só leem as ações na base; com a 2ª ordem já feita, saem aqui e o
+                        # pórtico só volta no fim (OBRA-7: 2,9 GB a menos no processo principal enquanto os blocos calculam)
+                        acoes = _acoes_nas_fundacoes(projeto, edificio, portico, passos)
+                        checar()
+                        contas_do_portico = (reler, pm.soltar_contas_do_portico(portico))
                         portico = None
                         _pt.soltar_memorias_de_conta()
                     r.pilares = pp.montar(edificio, processar_esforcos(projeto, edificio, esforcos, processos=processos,
@@ -580,30 +645,33 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception:                # noqa: BLE001 (a página monta o que faltar ao abrir)
                         r.lispil.clear()
-                if fora:
-                    portico = _portico_do_arquivo(reler, apagar=False)
-                    pm.retomar_contas_do_portico(portico, contas)
-                    if r.pilares is not None:
-                        r.pilares.portico = portico
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
                 try:
-                    r.sapatas = ps.processar(projeto, edificio, portico=portico, pilares=r.pilares,
-                                             processos=processos)
+                    r.sapatas = ps.processar(projeto, edificio, portico=portico_da_fundacao(passo), pilares=r.pilares,
+                                             processos=processos, acoes=acoes.get(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BLOCOS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo dos blocos sobre estacas")
                 try:
-                    r.blocos = pb.processar(projeto, edificio, portico=portico, pilares=r.pilares,
-                                             processos=processos)
+                    r.blocos = pb.processar(projeto, edificio, portico=portico_da_fundacao(passo), pilares=r.pilares,
+                                             processos=processos, acoes=acoes.get(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BROCAS:
                 avisar(passo, 0, 0, "Reação na base e carga admissível das estacas broca (FundaCalc)")
                 try:
                     from estructo.fundacoes.estacas import broca_carga as bcg
-                    r.brocas = bcg.processar(projeto, edificio, portico=portico)
+                    r.brocas = bcg.processar(projeto, edificio, portico=portico_da_fundacao(passo),
+                                             acoes=acoes.get(passo))
+                except Exception as erro:            # noqa: BLE001
+                    r.erros[passo] = str(erro)
+            elif passo == RADIER:
+                avisar(passo, 0, 0, "Tensão no solo, recalque, flexão, cortante e punção do radier")
+                try:
+                    from estructo.fundacoes import radier
+                    r.radiers = radier.processar(projeto, edificio, portico=portico)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio
@@ -615,8 +683,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                                                              for k, e in r.erros_vigas.items())
             avisar(passo, 1, 1, texto, "erro" if falhou else "ok")
         resultado_portico()
+        voltar_portico()
     except Cancelado:
         r.cancelado = True
+        voltar_portico()                         # PG.64: os relatórios dos pilares já calculados leem o pórtico
     finally:
         if gravando_vigas is not None:
             gravando_vigas.join()
@@ -1295,6 +1365,23 @@ def _soltar_portico(portico, arquivo) -> bool:
     return livre is not None and livre < max(MEMORIA_PARA_FLECHAS_MB, VEZES_O_PORTICO * os.path.getsize(arquivo) / 2**20)
 
 
+def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
+    """PG.64 (24/12/2026): {passo: o que ele lê do pórtico} das fundações do plano, com o pórtico ainda na memória e a 2ª
+    ordem dos pilares já feita (a mesma conta, que cada fundação repetia depois de reler o pórtico). A que falha fica de
+    fora: o passo dela relê o pórtico e o erro sai nele, como antes."""
+    from estructo.fundacoes.blocos import processamento as pb
+    from estructo.fundacoes.estacas import broca_carga as bcg
+    from estructo.fundacoes.sapatas import processamento as ps
+    saida = {}
+    for passo, modulo in ((SAPATAS, ps), (BLOCOS, pb), (BROCAS, bcg)):
+        if passo in passos:
+            try:
+                saida[passo] = modulo.acoes_do_portico(projeto, edificio, portico)
+            except Exception:                    # noqa: BLE001 (o passo da fundação repete a conta e mostra o erro)
+                pass
+    return saida
+
+
 class GrelhaPronta:
     """PG.57 (23/12/2026): o par (grelha carregada, {caso: resultado}) de um processo de trabalho, empacotado até quem o
     usa o desempacotar (`grelha, resultados = pronta`). O processo principal guarda as grelhas da transferência até o fim
@@ -1560,7 +1647,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                     am.guardar_tracionadas(list(lances.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
                                 grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes,
-                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas)
+                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas, radiers=r.radiers)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
                 falhas.append(tipo)

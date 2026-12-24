@@ -633,7 +633,9 @@ def calcular_varios(bloco: Bloco, cargas, passo: float | None = None, d_linha: f
     ids = {p.id for p in bloco.pilares}
     comps = sorted({(p, k) for c in cargas for p, es in c.esforcos.items() if p in ids
                     for k, v in enumerate((es.Vx, es.Vy, es.N, es.Mx, es.My, es.T)) if abs(v) > 0})
+    s.K = None                               # PG.66: os carregamentos usam só a reduzida
     U, chaves = so.unitarios(s, comps, any(c.com_peso_proprio for c in cargas))
+    s.soltar_rigidez()
     ru = so.resultado_unitarios(s, U, chaves)
     reac_u = so.reacoes_unitarias(s, U)
     cache: dict = {}

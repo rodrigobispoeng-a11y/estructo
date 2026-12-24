@@ -421,6 +421,12 @@ class AnalysisSnapshot:
         da metade da memória de cada cópia."""
         return {c: self.__dict__[c] for c in self.__dataclass_fields__}
 
+    def soltar_indices(self) -> None:
+        """PG.65: esquece os índices e as contas guardados na instância (os que o `__getstate__` deixa de fora); quem
+        precisar os refaz iguais. No pórtico da OBRA-7 a 2ª ordem dos pilares deixava perto de 1 GB em cada um dos três."""
+        for c in [c for c in self.__dict__ if c not in self.__dataclass_fields__]:
+            del self.__dict__[c]
+
     def no(self, ident: str) -> NoAnalitico:
         # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
         # 22/11/2026, travamento ao dimensionar: a busca linear em cada estação de cada barra custava minutos

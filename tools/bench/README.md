@@ -33,6 +33,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |
 | `sig_estr.py` | assinatura das folhas, lajes, cabos, RPUs e vigas de um .estr (resultado igual) | `sig_estr.py <raiz> <.estr> <saída.json>` |
 | `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>`; `PREPARO_ESPERAR=1 PREPARO_SO=1 TIPOS='locação\|fôrmas'` prepara e mede só essas folhas (~1 min) | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
+| `eventos_folha.py` | quem pede cada pintura ao abrir uma folha: os eventos do Qt em ordem, e o custo de cada família de fonte (GD.29); no Windows em janela real, na nuvem com xvfb | `eventos_folha.py <raiz> <.estr>` |
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
@@ -95,5 +96,9 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `portico_memoria.py`: memória do pórtico do global passo a passo, pico, tamanho empacotado e vivo, e o hash de todos os números dele, para comparar dois ramos (só Linux; `PYTHONHASHSEED=0 LER=<grelhas.pk> portico_memoria.py <raiz> <obra.estr> [saida.json]`; PG.57).
 - `casos_juntos_pg60.py`, `gama_z_em_vetores_pg60.py`, `montar_volta_pg60.py`: tempo e igualdade bit a bit das etapas do pórtico grande (casos de carga, 2ª ordem, montagem), a partir dos arquivos intermediários do `portico_em_etapas` guardados numa rodada do global (PG.60).
 - `blocos_tarefas_pg61.py`: os blocos de uma obra grande sem refazer o global: `guardar` tira do pórtico os argumentos de cada bloco, `calcular` mede e dá o hash dos resultados, `comparar` acha a maior diferença entre os números de dois ramos (PG.61, PG.62).
+- `lances_pg70.py`: os lances de pilar e a listagem por bitola de uma obra grande sem refazer o pórtico: `capturar` guarda os esforços dos lances, `rodar` faz tudo com o tempo de cada etapa e de cada lance, `amostra` faz um lance a cada k num processo só (para o perfil), `comparar` confere os textos dos resultados de dois ramos (PG.70).
+- `segunda_ordem_pg71.py`: a 2ª ordem global e os esforços dos lances de pilar com o pórtico lido do arquivo, com o tempo de cada parte; `comparar` exige os esforços iguais bit a bit (PG.71).
+- `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
+- `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).

@@ -23,4 +23,4 @@
   Corrigido, com teste dos dois casos. A 2ª aprovou; as ressalvas leves (alcance da conferência e avisos) foram corrigidas depois dela, e o
   que já existia antes foi para a D-2705.
 - Captura: `docs/capturas/cal17-positivo-no-apoio.png` (edifício de ensaio).
-- Pendência: ok visual do Eng. Rodrigo (muda prancha).
+- Aprovação visual: o Eng. Rodrigo aprovou em 24/12/2026 (13h30 UTC) as seis capturas de antes e depois.

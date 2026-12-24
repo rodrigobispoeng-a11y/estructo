@@ -77,6 +77,7 @@ class Peca:
     nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
+    alca: float | None = None       # viga: a distância digitada das alças às pontas (PRE.11d)
 
     @property
     def comprimento(self) -> float:
@@ -102,7 +103,8 @@ class Peca:
                                       tuple((mm(x), mm(y)) for x, y in t.contorno)) for t in self.trechos),
                 tuple((mm(s), mm(b), mm(h), mm(z), c) for s, b, h, z, c in self.furos), mm(self.embutimento),
                 tuple((mm(s), round(giro, 1)) for s, giro in self.dobras),
-                tuple((mm(s), round(direcao, 3), *map(mm, resto)) for s, direcao, *resto in self.consolos))
+                tuple((mm(s), round(direcao, 3), *map(mm, resto)) for s, direcao, *resto in self.consolos),
+                None if self.alca is None else mm(self.alca))
 
 
 @dataclass
@@ -637,7 +639,7 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
             consolos=tuple((s - x0, *resto) for s, *resto in consolos if x0 <= s <= x1),
             dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL),
-            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None))
+            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None, alca=viga.alca_ponta))
     return saida
 
 
@@ -785,6 +787,19 @@ def pontos_do_pilar(edificio, comprimento: float, criterios=()) -> tuple[float, 
     return round(alca, 3), round(furo, 3)
 
 
+ALCA_IGUALA, ALCA_MAXIMA = (math.sqrt(2.0) - 1.0) / 2.0, 0.40      # frações do comprimento; a máxima é a do critério
+
+
+def alca_da_viga(edificio, peca: Peca, criterios=()) -> tuple[float, str]:
+    """(distância das alças às pontas em m, de onde ela veio), PRE.11d e D-2970: a digitada na viga; a que iguala o momento na alça e o do
+    meio, q·a²/2 = q·L²/8 − q·L·a/2, de centímetro em centímetro; ou a fração dos critérios."""
+    if peca.alca is not None:
+        return min(peca.alca, ALCA_MAXIMA * peca.comprimento), "digitada"
+    if _criterio("pre_moldados_alca_viga_iguala", edificio, criterios) >= 0.5:
+        return round(ALCA_IGUALA * peca.comprimento, 2), "iguala os momentos"
+    return _criterio("pre_moldados_alca_viga", edificio, criterios) * peca.comprimento, "fração dos critérios"
+
+
 # --- grupos e avisos --------------------------------------------------------------------------------
 def grupos(lista) -> list[GrupoPecas]:
     """As peças de fôrma igual juntas, na ordem da primeira."""
@@ -840,6 +855,10 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if de_fora:
         saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "
                                 f"{_nomes(de_fora)}. Reduza o comprimento ou a altura do dente."))
+    alcas = [p.nome for p in lista if p.alca is not None and p.alca > ALCA_MAXIMA * p.comprimento + TOL]
+    if alcas:
+        saida.append(("PRE-20", f"a distância digitada da alça à ponta passa de {ALCA_MAXIMA * 100:.0f} % do comprimento; as alças ficaram nesse limite: "
+                                f"{_nomes(alcas)}."))
     com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos))
     if com_consolo:
         saida.append(("PRE-15", "o cálculo do pilar não conta a excentricidade da carga nos consolos, e o consolo na lateral da "

@@ -67,7 +67,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 
 **D. Dimensionar a peça (concreto armado)**
 
-- [ ] PRE.11 Viga: saque, içamento, montagem e uso final; cortante na interface com a capa; armadura negativa da capa; flecha em três
+- [x] PRE.11 Viga: saque, içamento, montagem e uso final; cortante na interface com a capa; armadura negativa da capa; flecha em três
   fases; posição das alças
   - [x] PRE.11a Saque, içamento e montagem com a peça sozinha, uso final com a capa e a ligação entre as duas (cortante na junta)
     Feito em 24/12/2026: D-2925 e D-2926; a peça com capa e ponta articulada sai por peça, sem a tarja
@@ -75,7 +75,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2928; desenho próprio da obra, e a viga com engaste sai por peça, sem a tarja
   - [x] PRE.11c Flecha em três fases (peça sozinha, composta e final)
     Feito em 24/12/2026: D-2929; a final por fases toma o lugar da flecha da grelha na Central, nos relatórios e na memória
-  - [ ] PRE.11d Posição das alças: a que iguala os momentos ou a digitada, e a conferência do tombamento lateral
+  - [x] PRE.11d Posição das alças: a que iguala os momentos ou a digitada, e a conferência do tombamento lateral
+    Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
 - [ ] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
 - [ ] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
   etapas, momento do consolo e estribos junto de consolo e embutimento

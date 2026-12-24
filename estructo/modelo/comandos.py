@@ -1482,6 +1482,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm ligações diferentes: iguale a ligação antes de unir")
+    if a.alca_ponta != b.alca_ponta:
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm as alças em distâncias diferentes: iguale a distância antes de unir")
     fica, sai = (b, a) if _numero_do_titulo(b.nome) < _numero_do_titulo(a.nome) else (a, b)
     pf = [tuple(map(float, q)) for q in fica.pontos]
     ps = [tuple(map(float, q)) for q in sai.pontos]

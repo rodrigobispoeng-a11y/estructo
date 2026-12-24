@@ -111,3 +111,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `momentos_lajes_pg78.py`: momentos das lajes de uma obra com a leitura das estações no núcleo em Rust e na referência em Python, tempo de cada uma e igualdade (PG.78).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).
+- `capturar_pre11d.py`: captura a fôrma da viga em L invertido com as alças, o painel da viga e a página do memorial do içamento (PRE.11d).

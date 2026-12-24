@@ -62,6 +62,7 @@ class VigaProcessada:
     avisos: list[str] = field(default_factory=list)
     ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
     flechas_da_peca: tuple = ()                    # PRE.11c: ((nome da peça, `peca_flecha.FlechaDaPeca`), ...), do detalhe por peça
+    icamentos_da_peca: tuple = ()                  # PRE.11d: ((nome da peça, `peca_icamento.Icamento`), ...)
 
     @property
     def ok(self) -> bool:

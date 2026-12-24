@@ -72,7 +72,7 @@ def documento_do_grupo(edificio, grupo, criterios=(), ordem: int = 0, marca: str
     escala = round(pc._criterio("pre_moldados_escala_forma", edificio, criterios))
     da_secao = round(pc._criterio("pre_moldados_escala_secao", edificio, criterios))
     peca = grupo.peca
-    icamento = (pc._criterio("pre_moldados_alca_viga", edificio, criterios) if peca.elemento == pc.VIGA
+    icamento = (pc.alca_da_viga(edificio, peca, criterios)[0] / peca.comprimento if peca.elemento == pc.VIGA
                 else pc.pontos_do_pilar(edificio, peca.comprimento, criterios))
     nomes = {p.id: p.nome + (f" ({len(edificio.instancias_de(p.id))}×)" if len(edificio.instancias_de(p.id)) > 1 else "")
              for p in edificio.pavimentos}
@@ -199,7 +199,7 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
     for s in alcas:
         x = _trecho_em(peca, s)
         meia_volta = [(r * math.cos(a), r * math.sin(a)) for a in (math.pi * n / 8 for n in range(9))]
-        meio = (x.u0 + x.u1) / 2
+        meio = (x.u0 + x.u1) / 2 if peca.elemento == pc.PILAR else v3.lugar_da_alca(peca, x)
         pontos = ([v3.ponto(peca, s + i, meio, x.v0 - j) for i, j in meia_volta] if peca.elemento == pc.PILAR
                   else [v3.ponto(peca, s + i, meio, x.v1 + j) for i, j in meia_volta])
         for a, b in vista.visiveis(itertools.pairwise(pontos)):
@@ -283,9 +283,12 @@ def _alcas_em_planta(f, peca, relativa: float, y: float) -> None:
     c, r = peca.comprimento, ALCA_MM * f.mm
     for s in (relativa * c, (1.0 - relativa) * c):
         trecho = _trecho_em(peca, s)
-        meio = y + (trecho.u0 + trecho.u1) / 2
+        lugar = vista_3d_peca.lugar_da_alca(peca, trecho)
+        meio = y + lugar
         f.prim(N_ALCA, "Polilinha", [(s - r, meio - 0.3 * r), (s + r, meio - 0.3 * r), (s + r, meio + 0.3 * r),
                                      (s - r, meio + 0.3 * r)], fechada=True)
+        if s > c / 2 and abs(lugar - (trecho.u0 + trecho.u1) / 2) > 0.005:      # fora do meio da largura: cotada na ponta (PRE.11d)
+            f.cota((c, y + trecho.u0), (c, meio), (1.0, 0.0), COTA_1 * f.t, lugar - trecho.u0)
 
 
 def _trecho_em(peca, s: float):

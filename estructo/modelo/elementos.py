@@ -731,6 +731,8 @@ class Viga:
     capa_alma_b: float | None = None
     # PRE.6a (ADR-0022): quando a ligação da peça com o apoio passa a transmitir momento (`modelo.ligacoes_pre_moldadas`)
     capa_ligacao: str = LIGACAO_PRE[0]
+    # PRE.11d (D-2970): distância das alças de içamento às pontas de cada peça, em m; None = a dos critérios
+    alca_ponta: float | None = None
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None
@@ -814,7 +816,7 @@ class Viga:
 
 # PRE.4b: os campos da peça e o valor de fábrica de cada um
 VIGA_PECA = {f.name: f.default for f in fields(Viga)
-             if f.name == "secao_peca" or f.name.startswith(("peca_", "dente_", "capa_"))}
+             if f.name == "secao_peca" or f.name.startswith(("peca_", "dente_", "capa_", "alca_"))}
 
 
 def viga_protendida(viga) -> bool:
@@ -2597,6 +2599,8 @@ def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
     ruins = [f for f in medidas if not _finito(getattr(viga, f)) or getattr(viga, f) < 0.0]
     if ruins:
         return [Problema(ERRO, f"{base}.{f}", f"{nome}: medida da peça pré-moldada inválida.") for f in ruins]
+    if viga.alca_ponta is not None and not _positivo(viga.alca_ponta):
+        p.append(Problema(ERRO, f"{base}.alca_ponta", f"{nome}: a distância da alça à ponta deve ser maior que zero."))
     if _positivo(viga.b) and _positivo(viga.h):
         try:
             sp.validar(sp.da_viga(viga), float(viga.b), float(viga.h))

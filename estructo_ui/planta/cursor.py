@@ -435,11 +435,11 @@ class CursorSnapsMixin:
             return None
         quadro, item = None, topo
         while item is not None:
-            if self.rotulos.get(ident) is item or item.data(1) == "furo_viga":
+            if self.rotulos.get(ident) is item or item.data(1) in ("furo_viga", "consolo"):
                 quadro = item
                 break
             item = _pai_do_item(item)
-        if quadro is None or (quadro.data(1) == "furo_viga" and not isinstance(topo, QGraphicsSimpleTextItem)):
+        if quadro is None or (quadro.data(1) in ("furo_viga", "consolo") and not isinstance(topo, QGraphicsSimpleTextItem)):
             return None                                 # no furo, só o texto é título (o X é o furo)
         # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): a caixa enquadra só o título (P1, V4, L1), sem a dimensão (seção, h=12)
         # nem o desnível, como no TQS; no furo de viga, o quadro é o grupo dos textos dele

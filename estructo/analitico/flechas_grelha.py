@@ -29,6 +29,7 @@ perspectiva, com isolinhas e escala de cor», «deformada nas lajes»). Sem Qt; 
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 
@@ -360,6 +361,14 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     if proc is None:
         proc = pr.processar_pavimento(projeto, edificio, pavimento_id, ocorrencia, servico=False)
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    variantes = hp.variantes_de_flecha(proc.combinacoes)                  # TR.2 (D-2742)
+    if len(variantes) > 1:
+        partes = []
+        for v in variantes:
+            p = copy.copy(proc)
+            p.combinacoes = v
+            partes.append(calcular(projeto, edificio, pavimento_id, ocorrencia, p))
+        return _envoltoria(partes, proc)
     qp = hp.qp_de_flecha(proc.combinacoes, projeto, edificio)
     if qp is None:
         raise ValueError("a grelha não tem combinação quase permanente para a flecha")
@@ -458,6 +467,28 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
                 fl.avisos.append(f"{vp.nome} ({titulo}): flecha não calculada ({erro})")
         fl.verificacoes[chave] = Verificacao(chave, titulo, den, descricao, comb.nome, w, lajes, vigas, campos)
     return fl
+
+
+def _envoltoria(partes: list, proc) -> FlechasGrelha:
+    """TR.2 (D-2742): as flechas de cada quase permanente (uma por caso de temperatura) numa só: em cada verificação, a
+    pior de cada laje e de cada vão de viga; o campo desenhado (`w`) é o da combinação com a maior relação flecha/limite
+    entre as lajes, e o de cada laje (`campos`) é o da combinação que a governa."""
+    from dataclasses import replace
+    saida = replace(partes[0], verificacoes={}, processamento=proc,
+                    avisos=list(dict.fromkeys(a for p in partes for a in p.avisos)))
+    for chave in partes[0].verificacoes:
+        vs = [p.verificacoes[chave] for p in partes]
+        uso = [max((f.at / f.lim for f in v.lajes if f.lim), default=max(v.w.values(), default=0.0)) for v in vs]
+        rege = vs[uso.index(max(uso))]
+        lajes, campos = [], {}
+        for iguais in zip(*(v.lajes for v in vs)):
+            k = max(range(len(vs)), key=lambda i: iguais[i].at)
+            lajes.append(iguais[k])
+            campos[iguais[k].laje_id] = vs[k].campos[iguais[k].laje_id]
+        vigas = [max(iguais, key=lambda f: f.at) for iguais in zip(*(v.vigas for v in vs))]
+        saida.verificacoes[chave] = replace(rege, lajes=lajes, vigas=vigas, campos=campos)
+    saida.avisos.append(f"flecha: a pior de {len(partes)} combinações quase permanentes, uma por caso de temperatura")
+    return saida
 
 
 def linha_entre_pontos(fl: FlechasGrelha, a, b, n: int = 200, chave: str | None = None) -> dict:

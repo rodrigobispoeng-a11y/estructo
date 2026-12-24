@@ -46,7 +46,7 @@ def test_volume_por_tipo(tipo, volume):
 
 def test_validacao_do_tipo():
     proj, _ed, _tipo, e1 = _com_escada()
-    e1.tipo = "Helicoidal"
+    e1.tipo = "Caracol"                     # K.9d4: a helicoidal passou a existir no modelo
     assert any("tipo de escada" in p.mensagem for p in validar(proj) if p.severidade == ERRO)
     e1.tipo, e1.viga_b = "Balanço", 0.0
     assert any("b e h positivos" in p.mensagem for p in validar(proj) if p.severidade == ERRO)

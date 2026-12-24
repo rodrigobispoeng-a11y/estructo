@@ -193,8 +193,11 @@ def test_lancador_do_grupo_abre_a_central_filtrada(qtbot, monkeypatch):
     jp.trocar_etapa(4)
     jp.ribbon.setCurrentIndex(2)   # Estabilidade
     jp.ribbon.lancadores[("Estabilidade", "Estabilidade")].click()
-    assert abertas[-1] == ("Central de critérios — Estabilidade",
-                           ["inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos"])
+    # os do pórtico não linear vêm depois (NLFG.2)
+    assert abertas[-1] == ("Central de critérios — Estabilidade", [
+        "inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos", "nlfg_compr_viga", "nlfg_compr_pilar",
+        "nlfg_curva_obliqua", "nlfg_momento_por_gama_f3", "nlfg_voltas_rigidez", "nlfg_multiplicador_vigas",
+        "nlfg_multiplicador_pilares", "nlfg_fluencia", "nlfg_desaprumo_x", "nlfg_desaprumo_y", "nlfg_momento_minimo"])
     jp.registro.executar("projeto.criterios_alterados")
     assert abertas[-1] == ("Central de critérios", [])
 

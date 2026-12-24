@@ -3,7 +3,7 @@ só ativos onde há viga.
 
 Casos montados à mão (sem cálculo novo):
 - a ajuda do «Modelo» traz a figura `escada_tipos.svg` (lisa e plissada em corte longitudinal, espinha de peixe e
-  balanço em corte transversal), no tamanho do próprio SVG (360 × 300, não achatada em 360 × 170);
+  balanço em corte transversal), no tamanho do próprio SVG (360 × 430, não achatada em 360 × 170);
 - lisa e plissada: viga_b, viga_h, os desníveis da viga e «Degraus» (com/sem espelho, que o domínio ignora fora da
   espinha e do balanço) desligados, e lado da viga e posição dos degraus também;
 - espinha de peixe: os da viga ligados; lado da viga e posição dos degraus (só do balanço) desligados;
@@ -56,11 +56,11 @@ def test_figura_dos_tipos_na_ajuda_do_modelo(qtbot):
     p = next(x for x in jel.DESCRICAO_ESCADA.propriedades if x.chave == "tipo")
     assert p.figura == "escada_tipos"
     assert not QImage(str(figura_ajuda("escada_tipos"))).isNull()
-    assert tamanho_figura("escada_tipos") == (360, 300)
+    assert tamanho_figura("escada_tipos") == (360, 430)          # K.9d4: a terceira fila, com as plantas em L, em U e helicoidal
     dica = texto_ajuda(p)
-    assert "escada_tipos.svg" in dica and "width='360' height='300'" in dica
+    assert "escada_tipos.svg" in dica and "width='360' height='430'" in dica
     texto = figura_ajuda("escada_tipos").read_text(encoding="utf-8")
-    for nome in ("Lisa", "Plissada", "Espinha de peixe", "Balanço"):
+    for nome in ("Lisa", "Plissada", "Espinha de peixe", "Balanço", "Em L", "Em U", "Helicoidal"):
         assert f">{nome}</text>" in texto
     # as figuras antigas também saem no tamanho delas (a do muro é 360 × 230)
     assert tamanho_figura("muro_secao") == (360, 230) and tamanho_figura("desnivel")[0] > 0

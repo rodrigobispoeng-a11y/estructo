@@ -39,6 +39,7 @@ import weakref
 from dataclasses import dataclass, replace
 
 from estructo.analitico import combinacoes as cm
+from estructo.analitico import gama_z_em_vetores as gv
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
@@ -277,12 +278,23 @@ def fator_modulo_tf_tqs(snap: ct.AnalysisSnapshot) -> float:
     return 1.0 / FATOR_KGF_TQS if ligado else 1.0
 
 
+def _nodais_gz(snap, fatores, v_de):
+    """[(fator, nó, força)] das cargas nodais dos casos da combinação (S.7d)."""
+    return [(fatores[x.caso], x.no, v_de(x.caso, x.forca)) for x in snap.cargas_nodais if x.caso in fatores]
+
+
 def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c: cm.CombinacaoAnalise,
            pavimentos: int | None = None, deslocamentos: cm.CombinacaoAnalise | None = None) -> GamaZ:
     """γz da combinação de ELU (ver o cabeçalho). `deslocamentos`: outra combinação dos casos só para os deslocamentos
     do ΔM (as cargas seguem os fatores de `c`); é o FAVt do relatório de estabilidade (S.11c2,
     `estabilidade.favt`). Sem ela, cargas e deslocamentos são os de `c`."""
     cu = deslocamentos if deslocamentos is not None else c
+    if len(snap.cargas) + len(snap.cargas_concentradas) >= gv.MINIMO:      # PG.60: obra grande, em vetores
+        r = gv.somas(snap, resultados, c, cu)
+        if r is not None:
+            h, d, m1, dm, lineares, avisos_comb = r
+            avisos = _avisos_gz(avisos_comb, pavimentos)
+            return _sem_horizontal(c, avisos) if h < 1e-12 else _fechar_gz(snap, c, d, m1, dm, lineares, avisos)
     # PG.35 (11/12/2026): só os deslocamentos dos nós pedidos, na ordem da soma de `combinar` (antes, a grelha inteira
     # somada a cada combinação: deslocamentos, reações, esforços e cascas), e as pontas das barras guardadas no snapshot
     desl_no, avisos_comb = cm.deslocamentos_nodais(resultados, cu)
@@ -306,7 +318,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     for x in snap.cargas_concentradas:
         if x.caso in fatores and x.barra_id in barras:
             termos.append((fatores[x.caso], x.barra_id, (x.posicao, x.posicao), _v(x.caso, x.forca), True))
-    nodais = [(fatores[x.caso], x.no, _v(x.caso, x.forca)) for x in snap.cargas_nodais if x.caso in fatores]     # S.7d
+    nodais = _nodais_gz(snap, fatores, _v)
     hx = sum(f * v[0] for f, _n, v in nodais)
     hy = sum(f * v[1] for f, _n, v in nodais)
     for f, bid, trecho, v, conc in termos:
@@ -316,12 +328,9 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         hx += f * v[0] * comp
         hy += f * v[1] * comp
     h = math.hypot(hx, hy)
-    avisos = list(avisos_comb)
-    if pavimentos is not None and pavimentos < 4:
-        avisos.append("S6-GAMA-Z-PAVIMENTOS: γz é para estruturas de pelo menos 4 andares (15.5.3)")
+    avisos = _avisos_gz(avisos_comb, pavimentos)
     if h < 1e-12:
-        return GamaZ(c.nome, (0.0, 0.0), 0.0, 0.0, None,
-                     tuple(avisos + ["S6-GAMA-Z-SEM-HORIZONTAL: combinação sem ação horizontal"]))
+        return _sem_horizontal(c, avisos)
     d = (hx / h, hy / h)
     m1 = dm = 0.0
     eixos_de = next(iter(resultados.values())).eixos
@@ -391,8 +400,25 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         if v[2]:
             u = desl_no(no)
             dm += f * -v[2] * (u[0] * d[0] + u[1] * d[1])
+    return _fechar_gz(snap, c, d, m1, dm, len(lineares), avisos)
+
+
+def _avisos_gz(da_combinacao, pavimentos) -> list[str]:
+    avisos = list(da_combinacao)
+    if pavimentos is not None and pavimentos < 4:
+        avisos.append("S6-GAMA-Z-PAVIMENTOS: γz é para estruturas de pelo menos 4 andares (15.5.3)")
+    return avisos
+
+
+def _sem_horizontal(c, avisos) -> GamaZ:
+    return GamaZ(c.nome, (0.0, 0.0), 0.0, 0.0, None,
+                 tuple(avisos + ["S6-GAMA-Z-SEM-HORIZONTAL: combinação sem ação horizontal"]))
+
+
+def _fechar_gz(snap, c, d, m1, dm, lineares: int, avisos) -> GamaZ:
+    """O γz e os avisos com M1 e ΔM somados (`lineares`: nº de barras com o deslocamento linear entre as pontas)."""
     if lineares:
-        avisos.append(f"S6-GAMA-Z-LINEAR: {len(lineares)} barra(s) com o deslocamento linear entre as pontas no ΔM "
+        avisos.append(f"S6-GAMA-Z-LINEAR: {lineares} barra(s) com o deslocamento linear entre as pontas no ΔM "
                       "(trecho P1 ou Iyz, fora do S.4b)")
     dm *= fator_modulo_tf_tqs(snap)          # D-2600
     if m1 <= M1_MINIMO:

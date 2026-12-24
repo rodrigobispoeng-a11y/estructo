@@ -121,7 +121,7 @@ def modelo(res, arm) -> dict:
         xa, xb = _entre_pernas(pecas, _cm(b.s0), _cm(b.s1), b.phi)
         for lado, y in ((1.0, c + t + b.phi / 20.0), (-1.0, bw - c - t - b.phi / 20.0)):
             for k in range(n):
-                z = z0 + lo + (hi - lo) * (k + 1) / (n + 1)
+                z = z0 + (b.alturas[k] if b.alturas else lo + (hi - lo) * (k + 1) / (n + 1))      # D-2701
                 pecas.append({"id": f"N{marca}:pele:{len(pecas)}", "marca": marca,
                               "pontos": [(xa, y, z), (xb, y, z)], "phi": b.phi, "aco": arm.aco,
                               "uso": "longitudinal", "papel": "longitudinal", "lado": [0.0, lado, 0.0]})

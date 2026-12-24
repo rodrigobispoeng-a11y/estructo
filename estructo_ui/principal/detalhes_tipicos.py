@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QInputDialog
+from estructo.modelo import elementos as el
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo_ui import volumetria as vol_ui
@@ -234,6 +235,8 @@ class DetalhesTipicosMixin:
         if escada is None:
             self.statusBar().showMessage("Selecione uma escada na planta para detalhar", 5000)
             return False
+        if escada.tipo in el.TIPOS_ESCADA_GIRO:         # K.9d4: cálculo em cascas e detalhe na janela delas
+            return self._abrir_escada_que_gira(e, pav, escada)
         gravados = ea.documentos_da_escada(e, escada.id)
         try:
             doc = copy.deepcopy(gravados[0]) if gravados else ea.novo(ea.dados_da_escada(e, pav, escada))
@@ -245,6 +248,21 @@ class DetalhesTipicosMixin:
                               gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_escada = janela
+        return True
+
+    def _abrir_escada_que_gira(self, e, pav, escada) -> bool:
+        """K.9d4: a escada em L, em U ou helicoidal do modelo na janela das escadas especiais, com os dados dela."""
+        from estructo.cargas.somatorios import escada_na_area_inclinada
+        from estructo.aplicacoes import escada_especial_modelo as em
+        inclinada = escada_na_area_inclinada(self.projeto, e)
+        try:
+            dados, parametros, _avisos = em.dados(e, pav, escada, inclinada)
+            pe, topo, _avisos = em.apoios(e, pav, escada)
+            armar = parametros, pe, topo, escada.giro
+        except (TypeError, ValueError, ZeroDivisionError) as erro:
+            self.statusBar().showMessage(f"{escada.nome}: {erro}", 8000)
+            return False
+        self.abrir_escadas_especiais(dados, escada.nome, inclinada, armar)
         return True
 
     def abrir_alavanca(self) -> bool:
@@ -534,11 +552,12 @@ class DetalhesTipicosMixin:
     def dicas_extras(self) -> dict[str, str]:
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
-        ids = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+        ids = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "consolo": "vigas.consolo", "dividir_viga": "vigas.dividir",
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
                "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
+               "reservatorio_concreto": "piscinas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
@@ -612,6 +631,9 @@ class DetalhesTipicosMixin:
             return
         if type(obj).__name__ == "VigaAlavanca":
             self.editar_viga_alavanca(ident)             # P.6i3b
+            return
+        if type(obj).__name__ == "Consolo":
+            self.editar_consolo(ident)                   # P.12e1c
             return
         if type(obj).__name__ == "CargaPontual":
             self.editar_carga_pontual(ident)             # D-461: a janela da carga, preenchida

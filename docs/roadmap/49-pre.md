@@ -32,6 +32,12 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: quatro campos no painel da viga, laje recortada pela peça e pela capa, IFC e viewer; D-2789
 - [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
   cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
+  - [x] PRE.5a Cota da viga no apoio, sem o consolo: a consistência acha a viga fora da cota no topo do pilar e a corrige (mover a viga, dente Gerber ou
+    topo do pilar), e diz o nível do consolo que falta
+    Feito em 24/12/2026: D-2830
+  - [x] PRE.5b Com o consolo da P.12e1c1: viga sobre consolo na cota, «criar consolo» e «acertar o consolo», e o consolo no peso da peça
+    Feito em 24/12/2026: D-2832
+  - [ ] PRE.5c Viga sobre a aba de um L ou T invertido e sobre o topo de outra viga: a peça deixa de ser cortada na face; rever se a cota errada vira erro
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
   excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
   ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)

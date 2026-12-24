@@ -39,6 +39,7 @@ from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
 from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
+from estructo.modelo.consolos import Consolo, FamiliaConsolo
 from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
 from estructo.modelo.protensao_lajes import (construir_cabo, construir_linha_cotagem, construir_perfil, construir_rpu,
@@ -80,7 +81,9 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
         return pavimento                    # _construir acusa o erro
     def construtor(sub: str):
         return lambda c, d, cam: _construir(c, d, f"{caminho}.{sub}")
-    return {**pavimento,
+    # TR.2 (D-2741): os pares de temperatura em tupla, como no modelo (o JSON devolve lista)
+    pares = {c: tuple(pavimento[c]) for c in ("temperatura", "temperatura_2") if isinstance(pavimento.get(c), list)}
+    return {**pavimento, **pares,
             "vigas": [construir_viga(v, construtor(f"vigas[{j}]")) for j, v in enumerate(pavimento.get("vigas", []))],
             "lajes": [construir_laje(lj, construtor(f"lajes[{j}]")) for j, lj in enumerate(pavimento.get("lajes", []))],
             "aberturas": [construir_abertura(a, construtor(f"aberturas[{j}]"))
@@ -90,6 +93,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                          for j, d in enumerate(pavimento.get("desenhos", []))],
             "furos_viga": [construir_furo_viga(f, construtor(f"furos_viga[{j}]"))
                            for j, f in enumerate(pavimento.get("furos_viga", []))],
+            "consolos": [_construir(Consolo, x, f"{caminho}.consolos[{j}]")          # P.12e1c
+                         for j, x in enumerate(pavimento.get("consolos", []))],
             "volumetria": [construir_volumetria(o, construtor(f"volumetria[{j}]"))
                            for j, o in enumerate(pavimento.get("volumetria", []))],
             "escadas": [construir_escada(x, construtor(f"escadas[{j}]"))
@@ -218,6 +223,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if "registro_ia" in bruto and not (isinstance(bruto["registro_ia"], list)       # M.2: linhas do registro da IA
                                       and all(isinstance(x, dict) for x in bruto["registro_ia"])):
         raise ArquivoInvalido("registro_ia: esperada lista de registros")
+    if "objetos_parametricos" in bruto and not (isinstance(bruto["objetos_parametricos"], list)       # N.4e
+                                               and all(isinstance(x, dict) for x in bruto["objetos_parametricos"])):
+        raise ArquivoInvalido("objetos_parametricos: esperada lista de objetos")
     if "funcionalidades" in bruto and not (isinstance(bruto["funcionalidades"], list)
                                           and all(isinstance(f, str) for f in bruto["funcionalidades"])):
         raise ArquivoInvalido("funcionalidades: esperada lista de textos")
@@ -279,6 +287,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "perfis_cabos": [construir_perfil(x, lambda c, d, cam, i=i, k=k: _construir(
                                      c, d, f"edificios[{i}].perfis_cabos[{k}]"))
                                  for k, x in enumerate(e.get("perfis_cabos", []))],
+                # P.12e1c: arquivo anterior sem o campo abre sem famílias de consolo
+                "familias_consolo": [_construir(FamiliaConsolo, x, f"edificios[{i}].familias_consolo[{k}]")
+                                     for k, x in enumerate(e.get("familias_consolo", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

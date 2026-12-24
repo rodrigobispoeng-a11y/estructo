@@ -40,6 +40,7 @@ CLASSES = {
     "VigaAlavanca": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
     "Laje": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
+    "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
     "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
     "Bloco": ("IfcFooting", "PILE_CAP", "Pset_FootingCommon"),
     "Estaca": ("IfcPile", "BORED", "Pset_PileCommon"),

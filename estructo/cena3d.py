@@ -560,6 +560,11 @@ class Cena3D:
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):
                         afetados.add(obj.laje_id)
+        # RS.4: a tampa segue as paredes e o fundo do reservatório
+        afetados |= {pis.id for pav in self.edificio.pavimentos for pis in getattr(pav, "piscinas", ())
+                     if not afetados.isdisjoint((*pis.paredes, *pis.lajes))}
+        from estructo.modelo.consolos import hospedados
+        afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
         antes = {ident: self.por_elemento.get(ident, []) for ident in afetados}
         cantos, indice = self._cantos, self._indice_vizinhos
         if cantos is None or indice is None:

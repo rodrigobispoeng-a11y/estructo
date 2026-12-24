@@ -70,6 +70,18 @@ def test_cortante_da_peca_suspensa():
     assert v(0.0, 8.0, 3.0) == pytest.approx(30.0)                       # aqui manda o balanço
 
 
+def test_cortante_suspenso_igual_nas_duas_metades():
+    """L = 3,01 m, alças a 0,2·L: 10 × (1,505 − 0,602) = 9,03 kN dos dois lados."""
+    alca = 0.2 * 3.01
+    assert pe.cortante_suspensa(10.0, 3.01, alca, 0.0, 1.5) == pytest.approx(9.03)
+    assert pe.cortante_suspensa(10.0, 3.01, alca, 1.51, 3.01) == pytest.approx(9.03)
+
+
+def test_junta_acaba_na_ponta_da_peca():
+    """Apoios 0,20 m além da peça de 7,6 m: do meio à ponta, 3,8 m, e não 4,0."""
+    assert pe.distancia_ao_momento_nulo([-0.2, 3.8, 7.8], [0.0, 10.0, 0.0], 7.6) == pytest.approx((10.0, 3.8))
+
+
 def test_tombamento_lateral():
     assert pe.tombamento(8.0, 0.30, 0.50) is None                        # 27 e 44
     assert pe.tombamento(10.0, 0.20, 0.50) is None                       # 50 e 125, nos limites
@@ -151,6 +163,28 @@ def test_fissura_soma_as_tensoes_das_duas_fases():
     rho = r.baixo.area / (30 * (prof + 0.75 * phi))
     base = phi / (12.5 * 2.25) * sigma / 21000
     assert r.wk == pytest.approx(max(base * (4 / rho + 45), base * 3 * sigma / (fctm / 10)), rel=0.02)
+
+
+def test_armadura_minima_conta_a_capa():
+    """0,15 % de 0,15 + 0,30 × 0,10 + 1,50 × 0,10 = 0,33 m²: 4,95 cm²."""
+    capa = pe.Capa(((0.0, 0.3, 0.5, 0.6), (-0.6, 0.9, 0.6, 0.7)), 25.0)
+    assert pv.armar(_com_capa(q=12.0, g=6.0, capa=capa)).baixo.area >= 4.95
+
+
+def test_dente_leva_o_estribo_da_junta():
+    """Peça 35 × 60 com dente de 25 × 35, 5 m de vão e 420 kN·m: no dente, As ≥ (As/s da junta) × 0,25."""
+    s = pv.secao_da_peca(((0.0, 0.0), (0.35, 0.0), (0.35, 0.6), (0.0, 0.6)), "")
+    capa = pe.Capa(((0.0, 0.35, 0.6, 0.7),), 25.0)
+    r = pv.armar(_dados(s, q=134.4, vao=5.0, fck_levantamento=28.0, montagem=pv.biapoiados([_uniforme(8.0, 5.0)], 0.0, 0.0, 5.0), capa=capa))
+    assert r.ligacao.asw > 0.0
+    for p in r.pontas:
+        assert 2 * p.estribos.quantidade * pv.pt.area(p.estribos.phi) >= r.ligacao.asw * 0.25 - 1e-6
+
+
+def test_capa_mais_estreita_que_a_ponta_engrossada():
+    """Alma de 30 com pontas de 40 cm, capa de 30."""
+    with pytest.raises(pv.PecaNaoCoberta, match="estreita"):
+        pv.armar(_com_capa(larguras=((0.4, 0.4), (0.4, 0.4)), engrossada=(1.2, 1.2)))
 
 
 def test_capa_que_nao_recebe_os_estribos():

@@ -108,7 +108,7 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                      "vigas": [m.peca.elemento_id for m in membros], "comprimento": round(primeiro.peca.comprimento, 6),
                      "flexao": {"msd": round(a.msd, 2), "mrd": round(a.mrd, 2), "wk": a.wk},
                      "etapas": [{"nome": e.nome, "fck": e.fck, "msd": [round(v, 2) for v in e.msd], "mrd": [round(v, 2) for v in e.mrd],
-                                 "vsd": round(e.vsd, 2), "vrd2": round(e.vrd2, 2)} for e in a.etapas],
+                                 "vsd": round(e.vsd, 2)} for e in a.etapas],
                      "ligacao": {"tau": round(a.ligacao.tau_sd, 3), "limite": round(a.ligacao.limite, 3),
                                  "asw": round(a.ligacao.asw, 3), "fck": a.ligacao.fck} if a.ligacao else None,
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],

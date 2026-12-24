@@ -292,7 +292,7 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
         no_final, fck_final = pe.comprimido_composto(em_cima, s.h, d.capa), min(d.fck, d.capa.fck)
     H, acima = d.altura, d.acima
     na_montagem = d.gama_montagem * max((max(m) for _x, m, _v in d.montagem), default=0.0)
-    as_min = 0.0015 * area * 1e4
+    as_min = 0.0015 * (area + (d.capa.area if d.capa else 0.0)) * 1e4      # 17.3.5.2.1, na seção que resiste
     m_freq = max((max(m) for _x, m, _v in d.freq), default=None) if d.freq else None
 
     def candidatos(largura, altura, bitolas):
@@ -371,19 +371,17 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
 
 def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem) -> tuple:
     """A peça sozinha em cada fase, com a armadura escolhida (PRE.11a)."""
-    s, util = d.secao, d.secao.h - baixo.prof_cg / 100.0
+    s = d.secao
     v_alcas = d.dinamico * d.gama_f * pe.cortante_suspensa(d.peso, d.comprimento, d.alca, 0.0, d.comprimento)
 
-    def etapa(nome, fck, msd, mrd, vsd):
-        return pe.Etapa(nome, fck, msd, mrd, vsd, pe.estribo_do_cortante(vsd, s.bw, util, fck)[1])
-    saida = [etapa(pe.SAQUE, d.fck_saque, (negativo, positivo), saque, v_alcas)]
+    saida = [pe.Etapa(pe.SAQUE, d.fck_saque, (negativo, positivo), saque, v_alcas)]
     if d.fck_levantamento is not None:
         mrd = (pu.flexao_simples(em_baixo, s.h, _niveis((baixo, cima), s.h, False), d.fck_levantamento)[0],
                pu.flexao_simples(em_cima, s.h, _niveis((baixo, cima), s.h, True), d.fck_levantamento)[0])
-        saida.append(etapa(pe.ICAMENTO, d.fck_levantamento, (negativo, positivo), mrd, v_alcas))
+        saida.append(pe.Etapa(pe.ICAMENTO, d.fck_levantamento, (negativo, positivo), mrd, v_alcas))
         if d.montagem:
-            saida.append(etapa(pe.MONTAGEM, d.fck_levantamento, (0.0, na_montagem), mrd,
-                               d.gama_montagem * cortante_maximo(d.montagem, 0.0, d.comprimento)))
+            saida.append(pe.Etapa(pe.MONTAGEM, d.fck_levantamento, (0.0, na_montagem), mrd,
+                                  d.gama_montagem * cortante_maximo(d.montagem, 0.0, d.comprimento)))
     return tuple(saida)
 
 
@@ -391,12 +389,14 @@ def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.Ligacao
     """A combinação que mais pede da junta: a compressão da capa no maior momento, na distância até o apoio mais perto."""
     if d.capa.altura - d.cobrimento < pe.ESTRIBO_NA_CAPA - 1e-9:
         raise PecaNaoCoberta("a capa é fina demais para receber os estribos da peça")
-    u0, u1 = d.secao.alma
+    meio = sum(d.secao.alma) / 2.0                  # os estribos das pontas têm a largura da parte engrossada
+    maior = max(d.secao.bw, *(b for par in d.larguras for b in par))
+    u0, u1 = meio - maior / 2.0, meio + maior / 2.0
     if any(f[0] > u0 + 1e-6 or f[1] < u1 - 1e-6 for f in d.capa.faixas):
         raise PecaNaoCoberta("a capa é mais estreita que a alma, e os estribos da peça sairiam dela")
     util, b, pior = d.altura - baixo.prof_cg / 100.0, d.capa.contato(d.secao.cima), None
     for xs, ms, _vs in d.elu:
-        m, av = pe.distancia_ao_momento_nulo(xs, ms)
+        m, av = pe.distancia_ao_momento_nulo(xs, ms, d.comprimento)
         if m <= 0.0 or av <= 0.0:
             continue
         x = _x_do_momento(no_final, util, fck, m, util)
@@ -522,12 +522,12 @@ def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, b
         raise pt.PontaNaoAtende(f"biela da alma no apoio: VSd = {reacao:.0f} kN, maior que VRd2 = {cort.vrd2:.0f} kN")
     da_aba = 2.0 * apoio.suspensao if apoio else 0.0
     metade = d.comprimento / 2.0
-    das_fases = _estribo_das_fases(d, util, larguras[1], *((0.0, metade) if k == 0 else (metade, d.comprimento)))
+    das_fases, _s = _estribo_das_fases(d, util, larguras[1], *((0.0, metade) if k == 0 else (metade, d.comprimento)))
     asw = max(max(cort.asw_calc, cort.asw_min) * 100.0, das_fases) + da_aba
     asw = max(asw, da_capa)
     return pt.dimensionar(pt.DadosPonta(
         reacao, larguras[0], larguras[1], d.secao.h, util, d.dentes[k], d.fck, d.cobrimento, phi_t, d.gama_n, d.fracao_h,
-        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma))
+        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma, da_capa))
 
 
 def trecho_corrente(d: DadosViga, pontas) -> tuple[float, float]:
@@ -567,13 +567,13 @@ def _estribos(d: DadosViga, util: float, pontas, phi_min: float, apoio, ligacao=
         r = ct.dimensionar((min(largura, d.capa.largura) if d.capa else largura) * 100.0, (util + d.acima) * 100.0, fraco, v)
         if not r.ok:
             raise PecaNaoAtende(f"biela da alma: VSd = {v:.0f} kN, maior que VRd2 = {r.vrd2:.0f} kN")
-        das_fases = _estribo_das_fases(d, util, largura, a, b)
+        das_fases, s_fases = _estribo_das_fases(d, util, largura, a, b)
         if (largura - 2.0 * d.cobrimento) * 100.0 - phi_min / 10.0 > r.st_max + 1e-6:
             raise PecaNaoCoberta(f"a largura da alma pede estribos de mais de 2 ramos (st até {r.st_max:.0f} cm)")
         # a carga da aba desce toda pelo ramo do lado dela: cada ramo leva metade do cortante e a suspensão inteira
         dados.append((a, b, v, max(max(r.asw_calc * 100.0, das_fases) + (2.0 * apoio.suspensao if apoio else 0.0),
                                    ct.dimensionar(largura * 100.0, util * 100.0, conc, v).asw_min * 100.0, ligacao.asw if ligacao else 0.0),
-                      min(r.s_max, S_MAX_D * util * 100.0) if d.capa else r.s_max, largura))
+                      min(r.s_max, S_MAX_D * util * 100.0, s_fases) if d.capa else min(r.s_max, s_fases), largura))
     for phi in BITOLAS_ESTRIBO:
         if phi < phi_min - 1e-9:
             continue
@@ -584,21 +584,23 @@ def _estribos(d: DadosViga, util: float, pontas, phi_min: float, apoio, ligacao=
     raise PecaNaoAtende("os estribos da alma não cabem com 2 ramos")
 
 
-def _estribo_das_fases(d: DadosViga, util: float, largura: float, de: float, ate: float) -> float:
-    """cm²/m, o maior dos estribos que a peça sozinha pede entre `de` e `ate`, em cada fase (PRE.11a)."""
+def _estribo_das_fases(d: DadosViga, util: float, largura: float, de: float, ate: float) -> tuple[float, float]:
+    """(cm²/m, espaçamento máximo em cm): o maior dos estribos que a peça sozinha pede entre `de` e `ate`, em cada fase (PRE.11a)."""
     if d.fck_levantamento is None:
-        return 0.0
+        return 0.0, math.inf
     alcas = d.dinamico * d.gama_f * pe.cortante_suspensa(d.peso, d.comprimento, d.alca, de, ate)
     fases = [(pe.SAQUE, alcas, d.fck_saque), (pe.ICAMENTO, alcas, d.fck_levantamento)]
     if d.montagem:
         fases.append((pe.MONTAGEM, d.gama_montagem * cortante_maximo(d.montagem, de, ate), d.fck_levantamento))
-    maior = 0.0
+    maior, s_max = 0.0, math.inf
     for nome, v, fck in fases:
         asw, vrd2 = pe.estribo_do_cortante(v, largura, util, fck)
         if v > vrd2:
             raise PecaNaoAtende(f"biela da alma, {nome}: VSd = {v:.0f} kN, maior que VRd2 = {vrd2:.0f} kN")
         maior = max(maior, asw)
-    return maior
+        if v > 0.67 * vrd2:                                 # 18.3.3.2
+            s_max = min(0.3 * util * 100.0, 20.0)
+    return maior, s_max
 
 
 @dataclass(frozen=True)

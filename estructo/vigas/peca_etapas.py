@@ -32,6 +32,10 @@ class Capa:
         return self.faixas[-1][3] - self.faixas[0][2]
 
     @property
+    def area(self) -> float:
+        return sum((u1 - u0) * (v1 - v0) for u0, u1, v0, v1 in self.faixas)
+
+    @property
     def largura(self) -> float:
         """m, a menor largura: limita a alma da seção composta."""
         return min(f[1] - f[0] for f in self.faixas)
@@ -78,11 +82,11 @@ def modulo_inferior(da_peca: tuple[float, float, float], h_peca: float, capa: Ca
 # --- cortante nas fases ------------------------------------------------------------------------------
 def cortante_suspensa(q: float, comprimento: float, alca: float, de: float, ate: float) -> float:
     """kN, o maior |V| entre `de` e `ate` (m, da ponta) da peça suspensa por duas alças a `alca` das pontas."""
-    def v(x, lado):                                      # entre as alças, q·(L/2 − x); fora delas, q·x
+    def v(x):                                            # fora das alças, q·x; entre elas, q·(L/2 − x); nelas, o maior
         x = min(x, comprimento - x)
-        return q * (x if x < alca or (x == alca and lado) else abs(comprimento / 2.0 - x))
-    pontos = {de, ate, *(x for x in (alca, comprimento - alca) if de <= x <= ate)}
-    return max(v(x, lado) for x in pontos for lado in (0, 1))
+        fora, dentro = q * x, q * abs(comprimento / 2.0 - x)
+        return max(fora, dentro) if abs(x - alca) < 1e-9 else fora if x < alca else dentro
+    return max(v(x) for x in (de, ate, *(a for a in (alca, comprimento - alca) if de <= a <= ate)))
 
 
 def estribo_do_cortante(vsd: float, bw: float, d: float, fck: float) -> tuple[float, float]:
@@ -144,10 +148,11 @@ def ligar(fmd: float, av: float, b: float, fck: float) -> LigacaoComCapa:
     return LigacaoComCapa(fmd, av, b, tau, limite, taxa_necessaria(tau, fck) if tau < limite else 0.0, fck)
 
 
-def distancia_ao_momento_nulo(xs, ms) -> tuple[float, float]:
-    """(M máximo, av): do ponto do maior momento ao apoio mais perto (o diagrama é o da peça biapoiada)."""
+def distancia_ao_momento_nulo(xs, ms, comprimento: float) -> tuple[float, float]:
+    """(M máximo, av): do ponto do maior momento ao apoio mais perto (o diagrama é o da peça biapoiada) ou, se o apoio fica além dela, à
+    ponta da peça, onde a junta acaba. `xs` medidos da ponta inicial."""
     k = max(range(len(ms)), key=lambda i: ms[i])
-    return ms[k], min(xs[k] - xs[0], xs[-1] - xs[k])
+    return ms[k], min(xs[k] - max(xs[0], 0.0), min(xs[-1], comprimento) - xs[k])
 
 
 # --- resultado --------------------------------------------------------------------------------------
@@ -158,8 +163,7 @@ class Etapa:
     fck: float
     msd: tuple[float, float]        # kN·m: (em cima, embaixo)
     mrd: tuple[float, float]
-    vsd: float                      # kN, o maior
-    vrd2: float
+    vsd: float                      # kN, o maior; a biela é conferida trecho a trecho, na largura de cada um
 
 
 def tombamento(comprimento: float, largura: float, h: float) -> str | None:

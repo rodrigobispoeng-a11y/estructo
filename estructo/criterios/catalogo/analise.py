@@ -11,6 +11,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("analise_divisoes_barra", "Estações por barra nos esforços e envoltórias", "Análise global",
                       10.0, 1.0, 100.0, "adimensional", "opção de modelo (S.4a; vigas pediram 10)", ("escritório", "edifício"),
                       _GLOBAL),
+    DefinicaoCriterio("analise_deslocamento_absurdo", "Aviso na Central: laje ou viga que desce mais que isto só com o peso "
+                      "próprio, em relação ao ponto dela que menos desce (0 = sem aviso)", "Análise global", 0.05, 0.0, 1.0,
+                      "comprimento", "opção de modelo (D-2911)", ("escritório", "edifício"), _GLOBAL),
     # S.4c: grelha com a rigidez fissurada (Branson); armadura sem detalhamento (hipótese conservadora, D-189)
     DefinicaoCriterio("grelha_nl_taxa_minima", "Grelha não linear: taxa de armadura das vigas sem detalhamento (face tracionada)",
                       "Análise global", 0.0015, 0.0005, 0.05, "adimensional", "17.3.5.2.1 (mínimo absoluto); D-189",
@@ -1841,6 +1844,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_divisoes_barra": ("Análise",),
+    "analise_deslocamento_absurdo": ("Análise", "Lajes", "Vigas"),
     "grelha_nl_taxa_minima": ("Análise",),
     "grelha_nl_taxa_minima_lajes": ("Análise",),
     "grelha_nl_distancia_armadura": ("Análise",),

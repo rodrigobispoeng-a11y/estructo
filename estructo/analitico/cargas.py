@@ -45,7 +45,7 @@ from collections import defaultdict
 from dataclasses import replace
 
 from estructo.analitico import apoio_da_peca as adp
-from estructo.analitico import contrato as ct, temperatura
+from estructo.analitico import contrato as ct, rampas, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
@@ -72,8 +72,10 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     nivel = next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0)
 
+    das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)          # D-2910
+
     def do_nivel(x) -> bool:
-        return getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) == nivel
+        return rampas.nivel_na_grelha(pt.ler(x, pavimento_id, ocorrencia), das_rampas) == nivel
     totais = _totais(s)
     cargas, diag = [], []
     geo = _Geometria(snap)
@@ -468,9 +470,10 @@ def _sobre_laje(edificio, grelha, ponto) -> bool:
     """O ponto fica numa laje da grelha (planta, ocorrência, nível)."""
     pav_id, k, nivel = grelha
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    das_rampas = rampas.grupo(edificio, pav_id, k)
     for laje in pav.lajes:
         r = pt.ler(laje, pav_id, k)
-        if getattr(r, "nivel_auxiliar", 0) == nivel and len(r.contorno) >= 3 and \
+        if rampas.nivel_na_grelha(r, das_rampas) == nivel and len(r.contorno) >= 3 and \
                 pg.ponto_no_poligono(ponto, [tuple(map(float, q)) for q in r.contorno]) != pg.FORA:
             return True
     return False
@@ -482,11 +485,12 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
     cota da ponta (de qualquer planta). A ponta de uma escada desta planta sem grelha na cota fica fora, com aviso."""
     from estructo.analitico import escadas as ae
     saida: list[ct.CargaBarra] = []
-    pontas = ae.pontas(edificio)
+    pontas = [*ae.pontas(edificio), *rampas.pes(projeto, edificio)]
     if not pontas:
         return saida
     barras = [b for b in snap.barras if b.tipo == "grelha_laje"]
     somas: dict[tuple[str, int], dict] = {}
+    das_rampas = {p.escada_id for p in pontas if p.rampa}
     for p in pontas:
         da_planta = (p.pavimento_id, p.ocorrencia, 0) == grelha
         if p.grelha is None:
@@ -494,16 +498,24 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                 diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível auxiliar "
                                            f"na cota {p.z:.3f} m do {p.ponta}; a reação da escada nele fica fora do "
                                            "modelo", p.escada_id))
+            elif da_planta and p.rampa:
+                diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível auxiliar "
+                                           f"na cota {p.z:.3f} m do {p.ponta} da rampa; a carga dele fica fora do modelo "
+                                           "(D-2912)", p.escada_id))
             elif da_planta:
                 diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível "
                                            f"auxiliar na cota {p.z:.3f} m do {p.ponta}; a metade do lance que iria a "
                                            "ele fica fora do modelo", p.escada_id))
             continue
-        if p.grelha != grelha or (p.fator == 0.0 and not p.patamares):
+        if rampas.grelha_da_ponta(edificio, p) != grelha or (p.fator == 0.0 and not p.patamares):
             continue                   # BOT.4 (D-1428): a ponta sobre o patamar solto não leva nada
         chave = (p.pavimento_id, p.ocorrencia)
         if chave not in somas:
-            somas[chave] = _totais(som.somar(projeto, edificio, *chave))
+            somatorio = som.somar(projeto, edificio, *chave)
+            somas[chave] = _totais(somatorio)
+            for q in somatorio.parcelas:              # D-2912: a carga linear e a de região da rampa também vão ao pé
+                if getattr(q, "parte", "") and q.elemento_id in das_rampas:
+                    somas[chave][(q.elemento_id, q.caso)] = somas[chave].get((q.elemento_id, q.caso), 0.0) + q.total
         if p.especial:
             saida += _reacao_da_escada_especial(edificio, geo, grelha, barras, vigas, p, somas[chave], diag, concentradas)
             continue
@@ -526,8 +538,10 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             diag.append(ct.Diagnostico("aviso", "K9-ESCADA-LONGE", f"{p.nome}: o {p.ponta} não fica sobre viga nem laje "
                                        "desta grelha; a metade vai às barras mais próximas (resultante e momentos "
                                        "preservados, D-111)", p.escada_id))
-        diag.append(ct.Diagnostico("aviso", "K9-ESCADA-APOIO", f"{p.nome}: metade do peso e das cargas do lance no "
-                                   f"{p.ponta}, sem a escada no modelo de barras (D-114, até o K.3d)", p.escada_id))
+        diag.append(ct.Diagnostico("aviso", "K9-ESCADA-APOIO", f"{p.nome}: metade do peso e das cargas "
+                                   + (f"da rampa no {p.ponta}, que na planta dela é apoio rígido (D-2912)" if p.rampa else
+                                      f"do lance no {p.ponta}, sem a escada no modelo de barras (D-114, até o K.3d)"),
+                                   p.escada_id))
         if p.braco_torcao and partes and concentradas is not None:
             # K.9b5 (D-116, resposta de 12/11/2026 09h41): a viga do balanço leva a carga excêntrica; na ponta, a metade
             # da carga Q/2 a um braço t da viga dá o momento (Q/2)·t em torno da linha de subida (r × F, com r da viga

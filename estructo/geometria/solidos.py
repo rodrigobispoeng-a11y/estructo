@@ -413,6 +413,59 @@ def _prisma_inclinado(edificio, pilar, lance, pav_id: str, indice: int, z0: floa
                        volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0))
 
 
+@dataclass(frozen=True)
+class RampaNaVista(SolidoMalha):
+    """VI.10e4: a laje de rampa (D-2910) inclinada: topo no `plano` z = a·x + b·y + c e fundo `vertical` m abaixo dele."""
+    cor: tuple | None = None        # a do estilo, como as outras lajes
+    plano: tuple = field(default=(0.0, 0.0, 0.0), kw_only=True)
+    vertical: float = field(default=0.0, kw_only=True)
+
+    def cotas_em(self, x: float, y: float) -> tuple[float, float]:
+        """(fundo, topo) no ponto da planta."""
+        a, b, c = self.plano
+        topo = a * x + b * y + c
+        return topo - self.vertical, topo
+
+
+def tem_rampa(laje) -> bool:
+    """A laje é rampa na planta ou na exceção de alguma repetição."""
+    return bool(laje.rampa) or any("rampa" in x for x in (laje.excecoes or {}).values())
+
+
+def na_inclinacao(edificio, laje, p: Prisma) -> Prisma:
+    """O prisma da laje, ou a malha inclinada dele quando ela é rampa na ocorrência. A espessura do modelo é a
+    perpendicular à rampa: na vertical, h / cos α (como a laje do lance, D-115)."""
+    from estructo.analitico import rampas
+    from estructo.geometria.triangulacao import triangular
+    from estructo.modelo import pavimento_tipo as pt
+    r = pt.ler(laje, p.pavimento_id, p.ocorrencia)
+    pav = next(x for x in edificio.pavimentos if x.id == p.pavimento_id)
+    extremos = rampas.extremos_no_desenho(pav, r, p.ocorrencia)
+    if not extremos:
+        return p
+    d0, dx, dy = (rampas._no_plano(extremos, *q) for q in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+    a, b, c = d0 - dx, d0 - dy, p.z1 - d0
+    vertical = (p.z1 - p.z0) * math.sqrt(1.0 + a * a + b * b)
+    pts, tampa = triangular(p.contorno, p.furos)
+    n = len(pts)
+    topo = [(float(x), float(y), a * x + b * y + c) for x, y in pts]
+    vertices = [(x, y, z - vertical) for x, y, z in topo] + topo
+    triangulos = [(i, k, j) for i, j, k in tampa] + [(n + i, n + j, n + k) for i, j, k in tampa]
+    lados: dict[tuple, int] = {}
+    for i, j, k in tampa:
+        for m in ((i, j), (j, k), (k, i)):
+            lados[m] = lados.get(m, 0) + 1
+    arestas = []
+    for i, j in lados:                              # o lado de um triângulo só é borda: contorno ou furo
+        if (j, i) not in lados:
+            triangulos += [(i, j, n + j), (i, n + j, n + i)]
+            arestas += [(i, j), (n + i, n + j), (i, n + i)]
+    zs = [v[2] for v in vertices]
+    return RampaNaVista(p.id, p.elemento_id, p.tipo, p.pavimento_id, p.ocorrencia, p.contorno, p.furos, min(zs), max(zs),
+                        vertices=tuple(vertices), triangulos=tuple(triangulos), arestas=tuple(arestas),
+                        volume_exato=p.area_base * vertical, plano=(a, b, c), vertical=vertical)
+
+
 def _desnivel_auxiliar(edificio, pavimento_id: str, obj) -> float:
     """K.9a (D-112): desnível (m, positivo para baixo) do nível auxiliar do elemento; 0 no nível da planta."""
     from estructo.modelo import desnivel_do_nivel
@@ -1012,8 +1065,10 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
     """P.14b: a laje como a vista 3D a desenha. Maciça (ou nervurada sem vazios): igual a `solidos_da_laje`. Com
     vazios: a capa (topo − capa ao topo, o contorno inteiro) e as nervuras (do fundo ao fundo da capa, o contorno menos
     as pegadas dos vazios), mais os prismas dos vazios (`solidos_dos_enchimentos`). O peso próprio continua pelo
-    `solidos_da_laje` menos o volume dos vazios (`cargas.somatorios`); isto é só desenho."""
+    `solidos_da_laje` menos o volume dos vazios (`cargas.somatorios`); isto é só desenho. VI.10e4: a rampa sai inclinada."""
     base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
+    if tem_rampa(laje):
+        base = [na_inclinacao(edificio, laje, p) for p in base]
     estacas = _estacas_do_radier(laje, base)
     vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
     if not vazios:

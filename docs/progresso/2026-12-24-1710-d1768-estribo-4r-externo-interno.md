@@ -1,4 +1,4 @@
-# 24/12/2026 — D-1768: estribo de 4 ramos do TQS com externo e interno
+## 24/12/2026 — D-1768: estribo de 4 ramos do TQS com externo e interno
 
 - Item: importação da armadura das vigas do TQS (OBRA-15, protendidas).
 - O que mudou: o estribo de 4 ramos com o lado de cima sobreposto entra como um externo fechado (N) e um interno (N + 1),

@@ -189,9 +189,9 @@ class ArranjoPoligonal:
             (f" (eixos a até {self.espacamento_mm:.0f} mm)" if self.espacamento_mm else "")
 
     def barras(self, secao, *, cobrimento: float, estribo_mm: float, aco=None):
-        from estructo.concreto.secao import Barra
+        from estructo.concreto.secao import Aco, Barra
         d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(self.bitola_mm) / 2.0
-        kw = {} if aco is None else {"aco": aco}
+        kw = {"aco": Aco() if aco is None else aco}      # um aço só para todas as barras (PG.70)
         out = []
         aneis = _aneis(secao)
         if len(aneis) != len(self.intermediarias):
@@ -247,9 +247,9 @@ class ArranjoCircular:
         return self.diametro / 2.0 - cobrimento - mm_para_m(estribo_mm) - mm_para_m(self.bitola_mm) / 2.0
 
     def barras(self, secao, *, cobrimento: float, estribo_mm: float, aco=None):
-        from estructo.concreto.secao import Barra
+        from estructo.concreto.secao import Aco, Barra
         r = self.raio(cobrimento=cobrimento, estribo_mm=estribo_mm)
-        kw = {} if aco is None else {"aco": aco}
+        kw = {"aco": Aco() if aco is None else aco}      # um aço só para todas as barras (PG.70)
         return [Barra(r * math.cos(2.0 * math.pi * k / self.n), r * math.sin(2.0 * math.pi * k / self.n),
                       self.bitola_mm, **kw) for k in range(self.n)]
 
@@ -306,8 +306,29 @@ def n_encontros(secao, bitola_mm: float, *, cobrimento: float, estribo_mm: float
     return tot
 
 
+_CATALOGOS: dict = {}
+_CATALOGOS_MAX = 256
+
+
 def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: float = 5.0,
                        dmax_agregado_mm: float = 19.0) -> list[ArranjoPoligonal]:
+    """`_catalogo_poligonal` guardado pelos argumentos exatos (PG.70): só depende do contorno, e a busca de cada bitola,
+    a troca do estribo e a uniformização entre os lances pediam o mesmo catálogo de novo."""
+    from estructo.pilares.verificacao import chave_dos_aneis
+    bitolas = tuple(bitolas)
+    chave = (chave_dos_aneis(secao), repr((bitolas, cobrimento, estribo_mm, dmax_agregado_mm)))
+    cat = _CATALOGOS.get(chave)
+    if cat is None:
+        cat = tuple(_catalogo_poligonal(secao, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm,
+                                        dmax_agregado_mm=dmax_agregado_mm))
+        if len(_CATALOGOS) >= _CATALOGOS_MAX:
+            _CATALOGOS.clear()
+        _CATALOGOS[chave] = cat
+    return list(cat)
+
+
+def _catalogo_poligonal(secao, *, bitolas, cobrimento: float, estribo_mm: float,
+                        dmax_agregado_mm: float) -> list[ArranjoPoligonal]:
     """Arranjos que cabem, em ordem de peso: para cada bitola, distância-alvo de mín(2·bmín; 400 mm) para baixo em
     passos de 25 mm até o espaçamento livre mínimo da 18.4.2.2 (máx(20 mm; φ; 1,2·dmáx)) entre barras da mesma
     aresta. Empate de área: menos barras, depois bitola maior."""

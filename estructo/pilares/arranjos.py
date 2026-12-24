@@ -72,7 +72,7 @@ class ArranjoRetangular:
     def barras(self, b: float, h: float, *, cobrimento: float, estribo_mm: float, aco=None):
         """Barras na seção b (em x) × h (em y) centrada na origem: eixo a c + φt + φ/2 das faces, cada uma com o seu φ;
         as intermediárias de cada face ficam igualmente espaçadas entre os eixos dos cantos."""
-        from estructo.concreto.secao import Barra
+        from estructo.concreto.secao import Aco, Barra
 
         def recuo(phi):
             return cobrimento + mm_para_m(estribo_mm) + mm_para_m(phi) / 2.0
@@ -85,7 +85,7 @@ class ArranjoRetangular:
         cantos = [(float(x), float(y), self.phi_canto) for y in (-ay, ay) for x in (-ax, ax)]
         meio_x = [(float(x), y, self.bitola_mm) for y in (-(h / 2.0 - di), h / 2.0 - di) for x in xs[1:-1]]
         meio_y = [(x, float(y), self.bitola_mm) for x in (-(b / 2.0 - di), b / 2.0 - di) for y in ys[1:-1]]
-        kw = {} if aco is None else {"aco": aco}
+        kw = {"aco": Aco() if aco is None else aco}      # um aço só para todas as barras (PG.70)
         return [Barra(x, y, phi, **kw) for x, y, phi in cantos + meio_x + meio_y]
 
 

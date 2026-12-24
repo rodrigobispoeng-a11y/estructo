@@ -17,14 +17,16 @@ from estructo.unidades import mm_para_m
 def area_assinada(pontos) -> float:
     p = np.asarray(pontos, dtype=float)
     x, y = p[:, 0], p[:, 1]
-    return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    q = np.concatenate((p[1:], p[:1]))           # o vértice seguinte (`np.roll(p, -1, axis=0)`, mais barato: PG.70)
+    return 0.5 * float(np.sum(x * q[:, 1] - q[:, 0] * y))
 
 
 def _orientado(pontos, anti_horario: bool) -> np.ndarray:
     p = np.asarray(pontos, dtype=float)
     if len(p) < 3:
         raise ValueError("contorno com menos de três vértices")
-    if np.allclose(p[0], p[-1]):
+    # fechado: a conta do `np.allclose` (rtol 1e-5, atol 1e-8), em escalares (PG.70)
+    if all(abs(a - b) <= 1e-8 + 1e-5 * abs(b) for a, b in zip(p[0].tolist(), p[-1].tolist())):
         p = p[:-1]
     a = area_assinada(p)
     if abs(a) < 1e-14:

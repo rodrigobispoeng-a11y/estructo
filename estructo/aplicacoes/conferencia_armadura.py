@@ -276,6 +276,9 @@ def conferir_documento(doc) -> list[LinhaConferencia]:
     if app.get("tipo") == "viga":
         from estructo.aplicacoes import conferencia_viga
         return conferencia_viga.conferir(doc, app["exigido"])
+    if doc.tipo == "armadura_pilar":                  # no lance isolado só o 1º guarda os dados da aplicação
+        from estructo.aplicacoes import conferencia_pilar
+        return conferencia_pilar.conferir(doc, app["exigido"])
     return []
 
 
@@ -293,6 +296,9 @@ def _elemento_do_detalhe(edificio, doc) -> tuple[str | None, str | None]:
         pav = next((p for p in edificio.pavimentos if any(v.id == app["viga_id"] for v in p.vigas)), None)
         return (app["viga_id"], pav.id) if pav is not None else (None, doc.pavimento_id or None)
     nome = ((app.get("dados") or {}).get("nome") or doc.nome or "").split("=")[0]
+    if doc.tipo == "armadura_pilar":
+        nome = nome.split(" Lance")[0]
+        return next((p.id for p in edificio.pilares if p.nome == nome), None), doc.pavimento_id or None
     colecao = {"bloco": "blocos"}.get(app.get("tipo"), "sapatas")
     for pav in sorted(edificio.pavimentos, key=lambda p: p.id != doc.pavimento_id):      # o do detalhe primeiro
         for e in getattr(pav, colecao, []) or []:

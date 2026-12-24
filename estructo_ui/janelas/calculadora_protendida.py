@@ -26,6 +26,8 @@ from estructo_ui.ferramenta_isolada import (
     aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.janelas import cenas_calculadoras as cenas
+from estructo_ui.janelas.esquema_3d import ComEsquema3D, Esquema3D
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 NOMES_COMBO = {"ato": "Ato", "qp": "Quase perm.", "freq": "Frequente", "rara": "Rara"}
@@ -44,7 +46,7 @@ def _combo(nome: str, opcoes, atual, rotulos=None) -> QComboBox:
     return c
 
 
-class DiagramaTensoes(QWidget):
+class DiagramaTensoes(ComEsquema3D, QWidget):
     """Seção com o cabo e o centroide e, ao lado, o diagrama linear das tensões de cada combinação (topo e fundo),
     com a faixa admissível sombreada e o valor nas fibras; fora do limite em vermelho."""
 
@@ -238,6 +240,12 @@ class JanelaCalculadoraProtendida(QDialog):
         coluna = QVBoxLayout(form)
         coluna.setContentsMargins(0, 0, 6, 0)
         coluna.setSpacing(10)
+        # P.12f2: o esquema em 3D cotado acompanha os campos junto com a seção do diagrama
+        self.esquema = Esquema3D(lambda: cenas.laje_protendida(self.dados(), self.espacamento.valor()) if laje
+                                 else cenas.viga_protendida(self.dados()))
+        self.diagrama = DiagramaTensoes()
+        self.diagrama.espelho = self.esquema
+        coluna.addWidget(cartao(self.esquema, "Esquema"))
         self.secoes: dict[str, SecaoRecolhivel] = {}
         for titulo_s, simbolo, aberta, linhas in (
                 ("Faixa de 1 m da laje" if laje else "Seção transversal", "⬡", True, linhas_secao),
@@ -273,7 +281,6 @@ class JanelaCalculadoraProtendida(QDialog):
 
         self.saida = QTextBrowser()
         self.saida.setObjectName("resultadoCalculadoraProtendida")
-        self.diagrama = DiagramaTensoes()
         self.ind_cordoalhas = CartaoIndicador("Cordoalhas", "≈")
         self.ind_passiva = CartaoIndicador("Armadura passiva", "⫽⫽")
         self.ind_situacao = CartaoIndicador("Situação", "✓")

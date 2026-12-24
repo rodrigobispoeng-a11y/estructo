@@ -64,6 +64,8 @@ def test_zero_voltas_e_tracao():
     novo = mbl.com_reacoes(projeto, ed, s)
     assert list(mbl.cargas_usadas(novo)) == [ed.pavimentos[0].blocos[1].id]
     assert any("reação de tração" in a for a in _avisos(novo))
+    pouca = carregado(projeto, ed, {"PP": [(0.0, -10.0), (0.0, 150.0)]})        # menos que o peso do bloco: também é tração do pórtico
+    assert list(mbl.cargas_usadas(mbl.com_reacoes(projeto, ed, pouca))) == [ed.pavimentos[0].blocos[1].id]
     criterio(projeto, ed, "portico_molas_iteracoes", 0)
     assert mbl.com_reacoes(projeto, ed, s) is s
     ed, _p, projeto = _edificio(QUATRO, modelo=0)
@@ -146,6 +148,24 @@ def test_molas_minimas_e_maximas():
     m = [max(max(abs(e["mx"][0]).max(), abs(e["mx"][1]).max()) for e in x) for x in (um, dois)]
     assert m[1] / m[0] == pytest.approx(4.0 ** 0.2, rel=0.12)
     assert not math.isnan(m[0])
+
+
+def test_estaca_unica_excentrica_com_fatores():
+    """A mola de torção do critério não muda com o fator: a matriz do apoio menos ela é a da estaca, com um giro livre (em torno do eixo dela)
+    e nenhum autovalor negativo."""
+    ed, _p, projeto = _edificio([(0.10, 0.10)], modelo=3)
+    criterio(projeto, ed, "portico_mola_base_torcao", 10.0)
+    criterio(projeto, ed, "portico_molas_horizontal_maximo", 4.0)
+    s, _f = mbl.modelo_com_fatores(projeto, ed, portico.gerar(projeto, ed), mbl.MAXIMO)
+    [v] = s.vinculos
+    k = np.diag([dict(v.molas)[gl] for gl in ct.GLS])
+    for a, b, x in v.acopladas:
+        i, j = ct.GLS.index(a), ct.GLS.index(b)
+        k[i, j] = k[j, i] = x
+    assert not any(v.restricoes)
+    k[5, 5] -= 10.0
+    valores = np.linalg.eigvalsh(k)
+    assert abs(valores[0]) < 1e-6 * valores[-1] and valores[1] > 1.0
 
 
 def test_portico_resolvido_leva_as_reacoes():

@@ -271,13 +271,15 @@ def esforcos_das_estacas(projeto, edificio, snapshot, resultados) -> dict[str, d
             for bloco, (i, f) in fundacoes_do_snapshot(projeto, edificio, snapshot).items()}
 
 
-def _com_rigidez(v, k: np.ndarray, uma_estaca: bool):
-    """O vínculo discretizado `v` com a rigidez `k`. O giro em torno do eixo vertical da estaca única continua o que era."""
+def _com_rigidez(v, k: np.ndarray, uma_estaca: bool, antes: float | None = None):
+    """O vínculo discretizado `v` com a rigidez `k`. Na estaca única, o giro em torno do eixo vertical é o do critério, que `v` já tem somado
+    ao dela: `antes` é essa parcela na rigidez de onde `v` veio (a mesma de `k`, por padrão)."""
     molas = {gl: float(k[a, a]) for a, gl in enumerate(ct.GLS)}
     preso = v.restricoes[5] and uma_estaca
     if uma_estaca:
         molas.pop("RZ")
-        molas |= {gl: m for gl, m in v.molas if gl == "RZ"}
+        giro = 0.0 if antes is None else float(k[5, 5]) - antes
+        molas |= {gl: m + giro for gl, m in v.molas if gl == "RZ"}
     limite = 1e-9 * float(np.abs(k).max())
     cruzadas = tuple((ct.GLS[a], ct.GLS[c], float(k[a, c])) for a in range(6) for c in range(a + 1, 6) if abs(k[a, c]) > limite
                      and not (preso and c == 5))
@@ -322,9 +324,9 @@ def com_reacoes(projeto, edificio, snap):
         nucleo.esquecer_fatores()                # a volta seguinte tem outra rigidez
         novas, antes, tracionados = {}, tracionados, set()
         for i, _pav, b in apoios:
-            n = sum(r[snap.vinculos[i].no][2] for r in reacoes) + _peso_do_bloco(b)
+            n = sum(r[snap.vinculos[i].no][2] for r in reacoes)
             if n > 0.0:
-                novas[b.id] = n / len(b.estacas)
+                novas[b.id] = (n + _peso_do_bloco(b)) / len(b.estacas)
             else:
                 tracionados.add(b.id)
         mudou = max((abs(q / cargas[i] - 1.0) for i, q in novas.items() if i in cargas), default=0.0)
@@ -358,16 +360,17 @@ def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
     fundacoes = fundacoes_do_snapshot(projeto, edificio, snapshot, modelo)
     if not fundacoes or fatores(projeto, edificio, modelo) == fatores(projeto, edificio):
         return snapshot, fundacoes
-    vinculos = list(snapshot.vinculos)
-    for i, f in fundacoes.values():
-        vinculos[i] = _com_rigidez(vinculos[i], f.subestrutura.k, len(f.subestrutura.estacas) == 1)
+    vinculos, antes = list(snapshot.vinculos), fundacoes_do_snapshot(projeto, edificio, snapshot)
+    for bloco, (i, f) in fundacoes.items():
+        vinculos[i] = _com_rigidez(vinculos[i], f.subestrutura.k, len(f.subestrutura.estacas) == 1, float(antes[bloco][1].subestrutura.k[5, 5]))
     return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes
 
 
 def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict[str, list[dict]]:
     """SE.3e: {id do bloco: [{esforço: (mínimo, máximo) ao longo do fuste} de cada estaca]}, nas `combinacoes` (todas as do pórtico, por
     padrão) e nos dois modelos, de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com todos os fatores iguais aos do
-    pórtico, não resolve nada de novo. `portico`: o `PorticoResolvido`."""
+    pórtico, não resolve nada de novo. `portico`: o `PorticoResolvido`. Não traz o peso do bloco nem o das estacas, que não são carga do
+    pórtico, nem a majoração da 2ª ordem global (D-2797)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.interacao import discretizada as dz
     snap, resultados, todas = portico[:3]
@@ -399,9 +402,7 @@ def _vinculo_discretizado(gerador, pav, b, membros, i: int, memoria: dict) -> st
         raise ValueError("rigidez axial informada na estaca")
     v = gerador.vinculos[i]
     r = discretizada(gerador.projeto, gerador.ed, pav, b, gerador.xyz(v.no), memoria)
-    if len(b.estacas) == 1 and "RZ" in dict(v.molas):          # o do critério mais o das estacas, nulo sem excentricidade
-        v = replace(v, molas=tuple((gl, m + float(r.subestrutura.k[5, 5]) if gl == "RZ" else m) for gl, m in v.molas))
-    gerador.vinculos[i] = _com_rigidez(v, r.subestrutura.k, len(b.estacas) == 1)
+    gerador.vinculos[i] = _com_rigidez(v, r.subestrutura.k, len(b.estacas) == 1, 0.0)
     return _texto_do_bloco(b, r, gerador.vinculos[i])
 
 

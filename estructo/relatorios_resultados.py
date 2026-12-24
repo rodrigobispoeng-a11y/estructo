@@ -586,6 +586,11 @@ def _mais_solicitados(ctx: Contexto) -> str:
 A_CONFERIR_MAX = 12            # linhas de «O que conferir primeiro» na página inicial; o resto fica no grupo
 
 
+def motivo_curto(nome: str, motivo: str) -> str:
+    """O motivo na unidade da tela, sem o código da Central nem o nome do elemento (que já está ao lado)."""
+    return _texto_de_tela(re.sub(rf"^(?:[A-Z]+(?:-[A-Z]+)*-\d+[a-z]?: )?(?:{re.escape(nome)}: )?", "", motivo))
+
+
 def _a_conferir(ctx: Contexto) -> str:
     """R.10: o que não atende, o que ficou sem dimensionamento e os avisos que pedem decisão, do pior ao melhor."""
     itens = sorted(((g, el) for g in ctx.grupos for el in g.elementos if el.situacao != rgp.ATENDE),
@@ -594,9 +599,7 @@ def _a_conferir(ctx: Contexto) -> str:
         return ""
     juntos: dict[tuple, list] = {}               # os elementos do mesmo local com os mesmos motivos numa linha só
     for g, el in itens:
-        # sem o código da Central nem o nome do elemento, que já tem coluna
-        motivos = tuple(_texto_de_tela(re.sub(rf"^(?:[A-Z]+(?:-[A-Z]+)*-\d+[a-z]?: )?(?:{re.escape(el.nome)}: )?", "", m))
-                        for m in el.motivos)
+        motivos = tuple(motivo_curto(el.nome, m) for m in el.motivos)
         juntos.setdefault((el.situacao, el.local or g.titulo, motivos), []).append(el)
     linhas = []
     for (situacao, local, motivos), elementos in list(juntos.items())[:A_CONFERIR_MAX]:

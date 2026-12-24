@@ -136,7 +136,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco", "grelha_trelicada_furo_no_bloco", "grelha_trelicada_sobra_no_furo",
-              "grelha_trelicada_tira_do_shaft",
+              "grelha_trelicada_tira_do_shaft", "grelha_trelicada_nervura_do_shaft",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
               "grelha_trelicada_travamento_folga_min", "grelha_trelicada_travamento_degraus",
@@ -2477,6 +2477,12 @@ class _Gerador:
                     dados["macicos"] = macicos
             todos, da_calha = dados.get("travamentos", ()), []
             do_macico = [t for m in macicos for t in m["transversais"]]
+            como_tqs = self.p("grelha_trelicada_nervura_do_shaft") >= 0.5
+            if como_tqs:                    # CT.10 (D-2546): ligada às vigotas e ao lado da nervura da calha
+                dados["nervura_shaft_rebaixada"] = dados.get("transversal_bloco") is not None
+                nervuras = tl.nervuras_do_shaft_na_malha(
+                    nervuras, [t for t in todos if dados["nervura_shaft_rebaixada"] and abs(t[1] - 2 * n.forma.calha) <= 0.005],
+                    dv, posicoes or ())
             if dados.get("transversal_bloco") is not None and todos:
                 # CT.6 (D-2544): a nervura da calha existe fora do buraco (com ou sem maciço) e segue inteira
                 da_calha, do_macico = tl.nervuras_da_calha(
@@ -2499,6 +2505,9 @@ class _Gerador:
                     dados["partidas"] = tl.vigotas_partidas(posicoes or (), pontas)
                     dados["travamentos"] = tl.travamentos_nas_partidas(dados["travamentos"], dados["partidas"])
                     dados["furos_nos_blocos"] = {(v, l) for *_p, v, l in pontas}
+            if como_tqs and nervuras:
+                nervuras, dados["travamentos"] = tl.faixas_na_nervura_do_shaft(
+                    nervuras, dados.get("travamentos", ()), aberturas, dv)
             if tiras:
                 self.tiras_junto_dos_shafts(dados, tl, tiras, dv, aberturas, nervuras, r.contorno)
             if borda and cubetas:
@@ -2704,7 +2713,9 @@ class _Gerador:
                 if direcao != dv and pg.ponto_no_poligono(m, rr) != pg.FORA:
                     k = 0 if direcao == "y" else 1
                     b = max(q[k] for q in rr) - min(q[k] for q in rr)
-                    return self.secao(b, r.espessura), fj, 1.0
+                    h = r.espessura - (self.p("grelha_trelicada_reducao_transversal_borda")
+                                       if nv.get("nervura_shaft_rebaixada") else 0.0)       # D-2546: a altura das transversais
+                    return self.secao(b, h), fj, 1.0
             ao_longo = m[1] if direcao == "x" else m[0]
             bt = self.transversal_de_borda(direcao, ao_longo)
             if bt is None:

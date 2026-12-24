@@ -15,6 +15,8 @@ DICAS = {
     "ferramentas.limpar_edificio": 'Apaga do edifício os resultados do processamento, os desenhos de armação e, se marcadas, as folhas emitidas. A janela mostra quanto há de cada e confirma.',
     "ferramentas.estilos_planta": "Estilos da planta: cores, espessuras e textos de cada elemento na tela.",
     "ferramentas.blocos": "Biblioteca de blocos de detalhes (símbolos e desenhos padrão) do escritório.",
+    "calculadora.mef": "Análise por elementos finitos 2D e 3D, fora do modelo: desenhe barras, paredes e lajes, vincule, "
+                       "carregue e veja esforços e tensões.",
     "calculadora.viga": "Calculadora de seção de viga: flexão, cisalhamento e fissuração, fora do modelo.",
     "calculadora.viga_protendida": "Calculadora de viga protendida (monocordoalha engraxada): com a viga protendida "
                                    "escolhida na planta, puxa geometria e esforços do modelo; sem ela, viga avulsa "
@@ -33,8 +35,12 @@ DICAS = {
     "calculadora.laje": "Calculadora de laje maciça retangular sobre vigas (grelha e armadura das lajes), fora do modelo.",
     "calculadora.chumbamento": "Calculadora de chumbamento químico de barras da viga em concreto existente (ancoragem "
                                "por aderência da NBR 6118, procedimento França 9406), fora do modelo.",
+    "calculadora.consolo": "Calculadora de consolo curto ou muito curto com almofada de elastômero (NBR 9062), fora do "
+                           "modelo.",
     "calculadora.furo_viga": "Calculadora de furo em viga: dispensa da verificação, seção com o furo e reforço (NBR 6118, "
                              "13.2.5.1), fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
+    "calculadora.escada_especial": "Escada helicoidal, em L ou em U com patamar, em balanço ou com viga central: esforços "
+                                   "e deslocamentos por elementos finitos de casca, fora do modelo e sem armaduras.",
 }

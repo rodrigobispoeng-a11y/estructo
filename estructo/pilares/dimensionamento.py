@@ -562,5 +562,7 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     def opcoes(pilar, planta):
         return opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id, pavimento=planta,
                                     elemento=pilar.id)
-    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo, processos=processos,
-                               andamento=andamento)
+    from estructo.processos_trabalho import sem_copiar_o_principal
+    with sem_copiar_o_principal():                # PG.59
+        return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo, processos=processos,
+                                   andamento=andamento)

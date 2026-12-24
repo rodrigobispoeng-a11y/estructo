@@ -6024,6 +6024,39 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
+    def abrir_portico_nao_linear(self, calcular=None):
+        """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
+        processa antes. `calcular`: troca o cálculo (testes)."""
+        from estructo.analitico.nlfg import Cancelado
+        from estructo_ui.janelas import portico_nao_linear as pn
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if calcular is None:
+            base = self.base_do_nlfg(e)
+            if base is None:
+                r = self.processar_global(pn.GRUPOS, "Pórtico não linear", e)
+                if r is None or r.cancelado:
+                    return None
+                base = self.base_do_nlfg(e)
+            if base is None:
+                self.statusBar().showMessage("Pórtico não linear: o processamento não deu os pilares, as vigas e o "
+                                             "pórtico; veja os erros dele", 8000)
+                return None
+            calcular = pn.calculo(self, e, *base)
+        try:
+            janela = pn.abrir(self, e, calcular)
+        except Cancelado:
+            self.statusBar().showMessage("Pórtico não linear cancelado", 5000)
+            return None
+        except Exception as erro:          # pórtico que não resolve: a mensagem vai para a barra
+            self.lista_processamento.addItem(f"Pórtico não linear: {erro}")
+            self.statusBar().showMessage(f"Pórtico não linear: {str(erro)[:140]}", 8000)
+            return None
+        self.janela_nlfg = janela
+        return janela
+
     def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
         deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
@@ -7077,16 +7110,19 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.painel_processamento.raise_()
         # 22/11/2026 (pedido do Eng. Rodrigo): o plano aceito roda na janela de andamento (pórtico, grelhas e vigas,
         # pilares e fundações; os demais grupos ainda não têm execução e ficam anotados na descrição do plano). O
-        # pavimento isolado roda as vigas e os pilares escolhidos com o global (pórtico e grelhas do edifício inteiro, da
-        # memória quando o modelo não mudou).
+        # pavimento isolado (G.9) processa e detalha as lajes, as vigas e os pilares escolhidos dele, com os esforços do
+        # edifício inteiro (pórtico e grelhas da memória quando o modelo não mudou).
         if escopo == GLOBAL:
             self.processar_global(grupos, "Processamento global", e, detalhar=True)
         else:
             from estructo.processamento import DO_PAVIMENTO, SOMENTE_ESFORCOS
             escolhidos = tuple(g for g in DO_PAVIMENTO if g in grupos)
-            r = self.processar_global((*SOMENTE_ESFORCOS, *escolhidos), "Processamento do pavimento", e)
-            if r is not None and "vigas" in escolhidos and pav_escolhido not in r.vigas and pav_escolhido not in r.erros_vigas:
-                self.lista_processamento.addItem("O pavimento escolhido não tem vigas para processar")
+            planta = next(p for p in e.pavimentos if p.id == pav_escolhido)
+            r = self.processar_global((*SOMENTE_ESFORCOS, *escolhidos), f"Processamento do pavimento {planta.nome}", e,
+                                      detalhar=True, pavimento=pav_escolhido)
+            for g in ("lajes", "vigas"):
+                if r is not None and g in escolhidos and not getattr(planta, g):
+                    self.lista_processamento.addItem(f"O pavimento {planta.nome} não tem {g} para processar")
         # P.13c: a Central do processamento; a execução (G05) passa o resultado das frentes de cálculo a
         # `avisos.montar_central` e a grava no registro com `avisos.gravar_no_registro`
         self.painel_central.show()
@@ -7227,7 +7263,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return True
         return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
                                          "processamentos_blocos", "processamentos_radier", "relatorios_estabilidade",
-                                         "assinaturas_global")
+                                         "assinaturas_global", "globais_nlfg")
                    for k in (getattr(self, nome, None) or {}))
 
     def _limpar_resultados_da_sessao(self, e) -> bool:
@@ -7241,7 +7277,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         havia = self._resultados_na_sessao(e)
         ids = {e.id} | {p.id for p in e.pavimentos}
         for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                     "processamentos_blocos", "processamentos_radier", "relatorios_estabilidade", "assinaturas_global"):
+                     "processamentos_blocos", "processamentos_radier", "relatorios_estabilidade", "assinaturas_global",
+                     "globais_nlfg"):
             guardados = getattr(self, nome, None)
             if isinstance(guardados, dict):
                 for chave in [k for k in guardados if k in ids]:

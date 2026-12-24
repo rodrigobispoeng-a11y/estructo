@@ -842,7 +842,7 @@ class ResultadoViga:
     def ok(self) -> bool:
         return all(s.resultado.ok and (s.ligacao is None or s.ligacao.ok) for s in self.flexao) and all(
             t.cortante.ok and (t.torcao is None or t.torcao.ok) for t in self.cortante) and all(
-            f.ok_borda and (f.armadura is None or f.armadura.ok) for f in self.furos)
+            f.ok_borda and not f.corta_barra and f.resiste for f in self.furos)
 
 
 def _validar(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> None:
@@ -1879,6 +1879,4 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     if not entrada.furos:
         return res
     verif = fur.armar(res, fur.verificar(res))
-    extra = tuple(a for a in (v.aviso() for v in verif) if a)
-    extra += tuple(a for v in verif if v.armadura is not None for a in v.armadura.avisos)
-    return replace(res, furos=verif, avisos=res.avisos + extra)
+    return replace(res, furos=verif, avisos=res.avisos + fur.avisos_dos_furos(verif))

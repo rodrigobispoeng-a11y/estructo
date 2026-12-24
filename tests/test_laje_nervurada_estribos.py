@@ -8,7 +8,8 @@ código do Estructo:
    - fywd ≤ 250 + (435 − 250)·(0,26 − 0,15)/0,20 = 351,75 MPa (19.4.2) < 600/1,15 = 521,7 → 351,75 MPa;
    - Asw/s = (25 − 17,60)/(0,9·0,225·351 750) = 1,039 cm²/m; mínima 0,2·2,8966/600·9 cm·100 = 0,869 cm²/m (17.4.1.1.1);
    - s ≤ 0,196/1,039 = 18,9 cm e s ≤ 0,6·d = 13,5 cm (18.3.3.2, VSd ≤ 0,67·VRd2) → s = 13 cm (cm inteiro para baixo);
-   - perna h − 2c = 21 cm; gancho de 135°: máx(5φ; 5 cm) + 2,5φ = 6,25 cm (9.4.6.1) → C = 21 + 2·6,25 = 33,5 → 34 cm.
+   - perna h − 2c = 21 cm; aberto como nos desenhos do TQS (D-2547): gancho 5, base bw − 2c = 4, perna 21 e aba 15 → C = 45 cm;
+     com ganchos de 135° (a opção do critério): máx(5φ; 5 cm) + 2,5φ = 6,25 cm (9.4.6.1) → C = 21 + 2·6,25 = 33,5 → 34 cm.
 2. Região: da face até onde V volta a VRd1, interpolado entre as estações (perfil sintético, conta à mão no teste).
 3. Quantidade: o 1º a s/2 da face; n = teto((L − s/2)/s) + 1.
 """
@@ -53,7 +54,9 @@ def test_estribo_da_nervura_oraculo_manual():
     assert e.asw_min == pytest.approx(0.2 * fctm / 600.0 * 9.0 * 100.0, rel=1e-3)
     assert e.s == pytest.approx(0.13)
     assert e.s_max == pytest.approx(0.135)
-    assert (e.altura_cm, e.largura_cm, e.comprimento_cm) == (21, 0, 34)
+    assert (e.altura_cm, e.largura_cm, e.lados_cm, e.comprimento_cm) == (21, 0, [5, 4, 21, 15], 45)
+    e.forma = nv.FORMA_GANCHOS
+    assert e.comprimento_cm == 34
     assert e.ok and not e.avisos
     # 3: L = 0,68 m; o 1º a 6,5 cm: teto((0,68 − 0,065)/0,13) + 1 = 5 + 1 = 6
     assert e.quantidade == math.ceil((0.68 - 0.065) / 0.13) + 1 == 6
@@ -61,8 +64,10 @@ def test_estribo_da_nervura_oraculo_manual():
 
 def test_estribo_de_dois_ramos_e_bielas():
     e = nv.dimensionar_estribos(25.0, SEC, 0.225, 30.0, 0.025, 2, bitolas=(5.0,))
-    # 2 ramos fechado: 4 × 21 (bw − 2c = 9 − 5 = 4 cm); C = 2·(4 + 21) + 2·6,25 = 62,5 → 63
-    assert (e.largura_cm, e.altura_cm, e.comprimento_cm) == (4, 21, 63)
+    # 2 ramos: 4 × 21 (bw − 2c = 9 − 5 = 4 cm); aberto (D-2547): 15 + 21 + 4 + 21 + 15 = 76; fechado: 2·(4 + 21) + 2·6,25 = 62,5 → 63
+    assert (e.largura_cm, e.altura_cm, e.lados_cm, e.comprimento_cm) == (4, 21, [15, 21, 4, 21, 15], 76)
+    e.forma = nv.FORMA_GANCHOS
+    assert e.comprimento_cm == 63
     assert e.s == pytest.approx(0.13)          # o smáx governa
     # VSd acima de VRd2: aviso das bielas
     forte = nv.dimensionar_estribos(120.0, SEC, 0.225, 30.0, 0.025, 1, bitolas=(5.0, 6.3))
@@ -120,8 +125,22 @@ def test_processamento_com_estribos_e_memoria():
             en = next(x for x in n.estribos if x.lado == fe.lado)
             assert abs(e.fim - e.inicio) >= abs(en.fim - en.inicio) - 1e-9
     texto = me.texto(me.memoria_laje(lp))
-    assert "19.4.2" in texto and "VRd2" in texto and "1 ramo (grampo)" in texto
+    assert "19.4.2" in texto and "VRd2" in texto and "1 ramo (gancho em U e aba)" in texto
     assert not any("ficam para a próxima fatia" in a for a in lp.avisos)
+
+
+def test_ganchos_de_135_no_desenho_e_na_memoria():
+    """D-2547: com a outra forma escolhida, a memória da nervura e a faixa da planta dão o mesmo comprimento."""
+    from estructo.lajes import processamento as lpr
+    from estructo.modelo import Criterio
+    proj, ed, cob = caso(carga=12.0)
+    proj.criterios.append(Criterio("lajes_nervurada_estribo_forma", nv.FORMA_GANCHOS, "edifício", ed.id))
+    nd = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id].nervurada
+    das_nervuras = [e for ns in nd.nervuras.values() for n in ns for e in n.estribos]
+    assert das_nervuras and nd.faixas_estribos
+    assert {e.forma for e in (*das_nervuras, *(f.estribo for f in nd.faixas_estribos))} == {nv.FORMA_GANCHOS}
+    # 1 ramo ø 5.0: perna + 2 · 6,25 cm
+    assert {e.comprimento_cm - e.altura_cm for e in das_nervuras if e.ramos == 1 and e.phi == 5.0} == {13}
 
 
 def test_estribos_na_planta_de_cisalhamento_sem_sobreposicao():

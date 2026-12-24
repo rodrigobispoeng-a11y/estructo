@@ -101,6 +101,13 @@ def _texto_barras(barras) -> str:
     return " + ".join(f"{q}&nbsp;φ&nbsp;{phi:g}".replace(".", ",") for phi, q in sorted(soma.items(), reverse=True)) or "—"
 
 
+def _pele_na_secao(pele: list) -> list:
+    """As barras de pele da seção com mais delas (no meio de cada barra): os pedaços de um lado e do outro de um furo
+    não somam (D-2701)."""
+    secoes = [[b for b in pele if b.s0 <= (x.s0 + x.s1) / 2 <= b.s1] for x in pele]
+    return max(secoes, key=lambda bs: sum(b.qtd for b in bs), default=[])
+
+
 def _espaco(barras, bw: float, par, brita: float) -> float | None:
     """ah: o espaço livre entre as barras da camada mais cheia (`detalhamento.arranjar`), em cm."""
     from estructo.vigas import detalhamento as dt
@@ -227,7 +234,7 @@ def vaos_da_viga(vp, suspensas=(), brita: float = 19.0) -> list[Vao]:
                 and x.s1 > v.s0 + 1e-6]
         origem = v.apoio_esq.centro if v.apoio_esq is not None else v.s0
         saida.append(Vao(v.indice, v.efetivo(h), b, h, bf if bf > b + 1e-6 else 0.0, secao, sup, inf,
-                         _texto_barras(pele), meio_sf.resultado.x if meio_sf is not None else None,
+                         _texto_barras(_pele_na_secao(pele)), meio_sf.resultado.x if meio_sf is not None else None,
                          (meio_sf.s - origem) * CM if meio_sf is not None else None, esq, meio, dir_,
                          _cisalhamento(t, v, suspensas) if t is not None else [],
                          _torcao(t, res, b, h) if t is not None else None,

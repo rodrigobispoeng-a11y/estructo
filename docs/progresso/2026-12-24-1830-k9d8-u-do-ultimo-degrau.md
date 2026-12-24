@@ -11,4 +11,4 @@ pouco lugar, em que a perna encurta; o corte sem frestas. Varredura de 328 combi
 **Revisão independente:** achou que, em medidas extremas, o detalhe saía sem os U embora eles coubessem com a perna menor. Corrigido, com teste.
 
 **Pendências**
-- Ok visual do Eng. Rodrigo. Capturas `docs/capturas/D2805-*.png`, por `tools/bench/capturar_d2805.py`.
+- Visual aprovado pelo Eng. Rodrigo em 24/12/2026. Capturas `docs/capturas/D2805-*.png`, por `tools/bench/capturar_d2805.py`.

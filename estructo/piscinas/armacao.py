@@ -53,6 +53,8 @@ class Trecho:
     # fileiras desenhadas no corte desta superfície; difere de `quantidade` na parte da parede contínua cujas
     # horizontais são as da parte vizinha (quantidade 0: a barra conta uma vez só, na dona da fileira)
     fileiras: int | None = None
+    # RS.5: a barra cortada numa abertura da tampa: (início, fim) da barra e da faixa dela, em planta (m); None = inteira
+    corte: tuple | None = None
 
     @property
     def desenhadas(self) -> int:

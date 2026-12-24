@@ -1876,7 +1876,55 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         def ponto(c):
             return [c, ya] if d == "x" else [xa, c]
         f.meio_chamada, f.meio_reta, f.vao_chamada = ponto(m0), ponto(m0), (e - b / 2) - lo
+    elif pos.papel == dm.NEGATIVA_BORDA and getattr(faixa, "parcial", False) and faixa.lado:
+        # D-2643: a parte da barra sobre a viga de borda (e 4 mm de papel além da face), em fração do trecho reto
+        k, ponta = 0 if d == "x" else 1, int(faixa.lado[1])
+        (a, b), face = sorted(((xa, ya)[k], (xb, yb)[k])), painel.faces(d)[ponta]
+        fr = (face - a) / (b - a) + (1 - 2 * ponta) * 4 * escala / 1000 / (b - a)
+        f.trecho_na_viga = (0.0, fr) if ponta == 0 else (fr, 1.0)
+    if getattr(faixa, "junto_da_viga", False):
+        _ferro_junto_da_viga(f, faixa, pos, painel, d, escala)
     return f
+
+
+JUNTO_DA_VIGA_FAIXA_M = 0.05       # da face da viga transversal à linha da distribuição da faixa junto da viga
+JUNTO_DA_VIGA_FOLGA_MM = 1.0       # papel, da faixa transversal (que ela cruza no canto) ao começo da chamada
+
+
+def _ferro_junto_da_viga(f, faixa, pos, painel, d: str, escala: int) -> None:
+    """D-2643: a faixa maciça junto da viga tem as barras contadas («4 N2 ø 8 C/9 C=120»), sem a largura «(L)». A barra
+    desenhada é a de dentro da laje, e a chamada corre numa linha entre ela e a viga, sobre o concreto da faixa, para
+    dentro da laje a partir da faixa transversal do canto; a linha da distribuição fica junto da viga que a barra cruza
+    ou, na continuidade, na outra laje."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm, k = escala / 1000.0, 0 if d == "x" else 1
+    f0, f1 = painel.faces("y" if d == "x" else "x")
+    v0, v1 = sorted((faixa.inicio[1 - k], faixa.fim[1 - k]))
+    embaixo = (v0 + v1) / 2 < (f0 + f1) / 2                      # a faixa do lado de coordenada menor da laje
+    v, atual = v1 if embaixo else v0, faixa.eixo[0][1 - k]
+    f.pontos = [(q[0], q[1] + v - atual) if k == 0 else (q[0] + v - atual, q[1]) for q in f.pontos]
+    # a chamada do lado da viga: a normal de leitura é +y na barra em x e −x na barra em y
+    f.lado_chamada_laje = (-1.0 if embaixo else 1.0) * (1.0 if d == "x" else -1.0)
+    alt = fd._altura("texto.corrente")
+    if v1 - v0 + pos.espacamento / 2 < (alt + 1.0) * mm:            # não cabe até a viga
+        f.lado_chamada_laje = -f.lado_chamada_laje
+    ponta = int((faixa.lado or faixa.chave or d + "0")[1])
+    face, sg = painel.faces(d)[ponta], 1.0 if ponta == 0 else -1.0                    # sg: para dentro da laje
+    comeco = face + sg * ((v1 - v0) + pos.espacamento + JUNTO_DA_VIGA_FOLGA_MM * mm)
+    w = largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm
+
+    def em(u, t=v):
+        return [u, t] if k == 0 else [t, u]
+    f.meio_chamada, f.vao_chamada, f.chamada_uma_linha = em(comeco + sg * w / 2), 1e9, False
+    a, b = sorted((faixa.eixo[0][k], faixa.eixo[-1][k]))
+    # o comprimento do trecho reto logo depois da barra de canto (mais para dentro passa a faixa das nervuras); o da barra
+    # em x começa depois do texto da barra em y, que fica no mesmo canto
+    alem = largura_do_texto("99", alt) / 2 + 0.5 + (alt + fd.AFASTAMENTO_TEXTO_LAJE_MM + 0.7 if d == "x" else 0.0)
+    f.meio_reta = em(comeco + sg * (alem * mm - pos.espacamento / 2 - JUNTO_DA_VIGA_FOLGA_MM * mm))
+    u = face + sg * JUNTO_DA_VIGA_FAIXA_M if pos.papel == dm.NEGATIVA_BORDA else (a + b) / 2 - sg * 0.3 * (b - a)
+    f.faixa = [em(u, v0), em(u, v1)] + list(f.faixa[2:])
+    f.faixa_estreita, f.largura_da_faixa_na_planta = True, False           # as passadas dos textos a mantêm no lugar
 
 
 def _ferro_do_furo(f, faixa, pos, d: str) -> None:
@@ -2104,6 +2152,9 @@ CHAMADA_CHANFRO_M = 0.25      # TR.2b: a chamada do negativo do chanfro além da
 def _fracoes_da_faixa(f, fracoes, mm):
     """Onde a linha da faixa pode cruzar o ferro: com a chamada centrada, fora do meio (22/12/2026: na continuidade, o
     meio é a viga comum, e a linha sumia entre as faces dela)."""
+    na_viga = getattr(f, "trecho_na_viga", None)                 # D-2643: a linha não vai para cima da viga de borda
+    if na_viga:
+        fracoes = tuple(x for x in fracoes if not na_viga[0] <= x <= na_viga[1])
     if not getattr(f, "chamada_centrada", False):
         return fracoes
     from estructo.desenho import ferro_desenho as fd
@@ -2111,7 +2162,8 @@ def _fracoes_da_faixa(f, fracoes, mm):
     uma_linha = largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), fd._altura("texto.corrente")) * mm \
         <= math.dist(*_reta(f))
     # e junto da ponta, fora da chamada; no ferro curto de borda a ponta está sobre a viga
-    return tuple(x for x in fracoes if abs(x - 0.5) > 0.1) + ((0.05, 0.95) if uma_linha else ())
+    fracoes = tuple(x for x in fracoes if abs(x - 0.5) > 0.1) + ((0.05, 0.95) if uma_linha else ())
+    return tuple(x for x in fracoes if not na_viga or not na_viga[0] <= x <= na_viga[1])
 
 
 def _faixa_cruzando_em(f, k: int, u: float) -> tuple[list, list]:
@@ -3103,7 +3155,7 @@ def _centrar_chamadas_longas(ferros, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     for f in ferros:
-        if f.meio_chamada is None or f.vao_chamada is None or f.vao_chamada == 0.0:
+        if f.meio_chamada is None or f.vao_chamada is None or f.vao_chamada == 0.0 or not f.largura_da_faixa_na_planta:
             continue                    # vão zero: duas linhas fora do meio de propósito (região maciça, D-502)
         reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
         if f.chamada_uma_linha or largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
@@ -3409,7 +3461,9 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
         def barra(t, f=f, k=k):
             dv = t - _reta(f)[0][1 - k]
             f.pontos = [[q[0], q[1] + dv] if k == 0 else [q[0] + dv, q[1]] for q in f.pontos]
-        menor(f, faixa, [lo + (hi - lo) * i / BARRAS_FORA_DA_CHAMADA for i in range(1, BARRAS_FORA_DA_CHAMADA)], fx[0][k])
+        na_viga = getattr(f, "trecho_na_viga", None) or (2.0, 2.0)
+        menor(f, faixa, [lo + (hi - lo) * i / BARRAS_FORA_DA_CHAMADA for i in range(1, BARRAS_FORA_DA_CHAMADA)
+                         if not na_viga[0] <= i / BARRAS_FORA_DA_CHAMADA <= na_viga[1]], fx[0][k])
         t0, t1 = sorted((fx[0][1 - k], fx[1][1 - k]))
         n = int(fx[3] or 0)
         if n >= 5 and f.chamada is None and not getattr(f, "por_nervura", False):
@@ -3424,7 +3478,9 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
 def _centrar_chamadas_no_ferro(ferros, mm, titulos=()) -> None:
     """Todas as plantas de lajes: a chamada fica centrada no trecho reto, mesmo que outra barra ou linha a cruze
     (Eng. Rodrigo, 22/12/2026: «texto do ferro centralizado em relação ao ferro, mesmo que cause sobreposição»). A
-    linha da faixa da própria barra e as barras que podem mudar de lugar saem de baixo dela."""
+    linha da faixa da própria barra e as barras que podem mudar de lugar saem de baixo dela. A da faixa junto da viga fica
+    fora (D-2643): centrada, ela cairia sobre a da outra direção, que cruza a barra no canto."""
+    ferros = [f for f in ferros if f.largura_da_faixa_na_planta]
     for f in ferros:                           # a continuidade curta, em duas linhas numa das metades: também no meio
         if f.meio_chamada is not None and f.vao_chamada:
             f.meio_chamada = f.meio_reta = f.vao_chamada = None
@@ -3629,7 +3685,8 @@ def _posicionar_chamadas_das_faixas_estreitas(objetos, mm) -> None:
 
     from estructo.desenho import ferro_desenho as fd
     ferros = [o.ferro for o in objetos if o.ferro is not None]
-    alvo = [f for f in ferros if getattr(f, "faixa_estreita", False) and f.faixa and len(f.pontos) >= 2]
+    alvo = [f for f in ferros if getattr(f, "faixa_estreita", False) and f.faixa and len(f.pontos) >= 2
+            and f.largura_da_faixa_na_planta]             # a junto da viga já tem o lugar dela (D-2643)
     if not alvo:
         return
     escala = mm * 1000.0

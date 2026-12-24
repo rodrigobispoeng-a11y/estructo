@@ -2483,7 +2483,12 @@ class VisualizadorEsforcos(QWidget):
         """O resultado da combinação escolhida; None na envoltória."""
         from estructo.analitico import combinacoes as cm
         dados = self.combinacao.currentData()
-        return cm.combinar(self.dados[1], self._combinacao()) if self._molas and dados and dados[0] != "env" else None
+        if not self._molas or not dados or dados[0] == "env":
+            return None
+        g = self.__dict__.get("_combinado")           # guardado: o cursor pede a cada movimento
+        if g is None or g[0] is not self.dados or g[1] != dados:
+            g = self._combinado = (self.dados, dados, cm.combinar(self.dados[1], self._combinacao()))
+        return g[2]
 
     def _cursor_andou(self, interator, _evento) -> None:
         """Os coeficientes das molas do nó de estaca sob o cursor."""
@@ -2550,17 +2555,27 @@ class VisualizadorEsforcos(QWidget):
     def carregar(self) -> None:
         chave = self.modelo.currentData() or ""
         if chave not in self._cache:
-            self._cache[chave] = self._calcular(chave)
+            try:
+                self._cache[chave] = self._calcular(chave)
+            except Exception as erro:
+                if self.dados is None or not ef.e_da_fundacao(chave):
+                    raise
+                # SE.7c: sem a fundação (falta a sondagem, por exemplo): a lista volta ao modelo que está na tela
+                self.modelo.blockSignals(True)
+                self.modelo.setCurrentIndex(max(0, self.modelo.findData(self._chave_aberta)))
+                self.modelo.blockSignals(False)
+                self.titulo_dados.setText(f"Pórtico com a fundação não calculado: {erro}")
+                return
             from estructo_ui import coleta_lixo
             coleta_lixo.congelar_resultados()     # VE.14: árvore sem ciclos; sai das coletas depois da completa
-        self.dados = self._cache[chave]
+        self.dados, self._chave_aberta = self._cache[chave], chave
         # IU.F7 (05/12/2026): um avaliador por modelo resolvido; os esforços dos casos nas estações ficam nele e a
         # troca de combinação ou de grandeza não refaz a conta (4 s → 0,3 s no edifício do Eng. Rodrigo)
         if chave not in self._avaliadores:
             self._avaliadores[chave] = (ve.avaliador(self.dados[0], self.dados[1]), set())
         self._avaliador, self._aquecidas = self._avaliadores[chave]
         snap, _res, combs, _av = self.dados
-        da_fundacao = ef.e_da_fundacao(chave)
+        da_fundacao, antes = ef.e_da_fundacao(chave), self.combinacao.currentData()
         self._molas = ef.molas(snap) if da_fundacao else {}
         if not da_fundacao:
             for a in (self.acao_so_fundacao, self.acao_reacoes_solo):
@@ -2576,7 +2591,9 @@ class VisualizadorEsforcos(QWidget):
             self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
         for c in snap.casos:
             self.combinacao.addItem(f"Caso {c.id}", ("caso", c.id))
-        self.combinacao.setCurrentIndex(0)
+        # SE.7c: a mesma combinação ao comparar as molas mínimas com as máximas
+        self.combinacao.setCurrentIndex(next((i for i in range(self.combinacao.count()) if self.combinacao.itemData(i) == antes), 0)
+                                        if da_fundacao and antes is not None else 0)
         self.combinacao.blockSignals(False)
         pav = va.chave_da_grelha(chave)[0] if self._chave_da_grelha() else None
         for c in (self.piso_inicial, self.piso_final):          # grelha: um pavimento só

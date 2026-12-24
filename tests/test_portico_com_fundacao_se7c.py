@@ -12,6 +12,7 @@ from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import portico_com_fundacao as pf
 from tests.test_modelo_conjunto_se7 import quatro, resolver
 from tests.test_portico_blocos_vizinhos_se3d import edificio, furo
+from tests.test_portico_molas_dos_blocos_p12e6 import QUATRO, _edificio
 from tests.test_portico_molas_reacoes_se3e import PESO
 
 FORCAS = {"PP": [(0.0, 1000.0)], "Variável": [(35.0, 200.0)]}
@@ -73,6 +74,18 @@ def test_igual_ao_portico_resolvido_com_todas_as_barras_e_molas(modelo):
         assert r.esforcos[b] == pytest.approx(f, abs=1e-7 * esc), b
         assert np.allclose(np.array(r.eixos[b]), np.array(d.eixos[b]))
         assert r.locais[b] == pytest.approx(d.locais[b], abs=1e-9)
+
+
+@pytest.mark.parametrize("casos", [{"excentricidade": 0.25, "angulo": 30.0}, {"dois": True}])
+def test_igual_ao_direto_no_bloco_girado_excentrico_e_com_dois_pilares(casos):
+    ed, _p, projeto = _edificio(QUATRO, modelo=0, **casos)
+    n = 2 if "dois" in casos else 1
+    snap, res, _c, _a = montado(ed, projeto, forcas={"PP": [(0.0, 500.0)] * n, "Variável": [(35.0, 200.0), (-10.0, 90.0)][:n]})
+    d = direto(snap, res["Variável"])["Variável"]
+    _perto(res["Variável"].deslocamentos, d.deslocamentos)
+    esc = max(abs(v) for f in d.esforcos.values() for v in f)
+    for b, f in d.esforcos.items():
+        assert res["Variável"].esforcos[b] == pytest.approx(f, abs=1e-6 * esc)
 
 
 def test_igual_ao_direto_na_estaca_unica():

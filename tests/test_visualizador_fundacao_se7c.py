@@ -90,6 +90,25 @@ def test_coeficientes_sob_o_cursor(janela):
     assert "Mola X" in texto and "Mola Z" in texto and "Reação do solo" in texto
 
 
+def test_sem_sondagem_volta_ao_modelo_da_tela(qtbot):
+    """Achado da revisão: a lista ficava no pórtico com a fundação, com os diagramas do comum."""
+    from estructo_ui.janelas.visualizador_esforcos import resolver_modelo
+    ed, projeto, _m = quatro(fatores=MOLAS)
+    ed.pavimentos[0].sondagens.clear()
+    j = VisualizadorEsforcos(projeto, ed, "", "N", resolver=resolver_modelo, em_segundo_plano=False)
+    qtbot.addWidget(j)
+    j.modelo.setCurrentIndex(2)
+    assert j.modelo.currentData() == "" and "não calculado" in j.titulo_dados.text() and not j._molas
+
+
+def test_mesma_combinacao_nas_molas_maximas(janela):
+    j = janela
+    _escolher(j, "ELU2")
+    j.acao_reacoes_solo.setChecked(True)
+    j.modelo.setCurrentIndex(2)
+    assert tuple(j.combinacao.currentData()) == ("comb", "ELU2") and j._atores["reacoes_solo"]
+
+
 def test_portico_comum_nao_muda(janela):
     j = janela
     j.acao_reacoes_solo.setChecked(True)

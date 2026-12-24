@@ -152,6 +152,12 @@ class JanelaParametricos(QDialog):
         self.angulo.setObjectName("anguloParametrico")
         self.angulo.textChanged.connect(lambda _t: self._conferir())
         angulo.addWidget(self.angulo)
+        angulo.addWidget(QLabel("Altura da base (m)"))
+        self.altura_base = QLineEdit("0")
+        self.altura_base.setObjectName("alturaBaseParametrico")
+        self.altura_base.setToolTip("Na planta, acima do piso do pavimento ativo; no 3D, acima do ponto clicado")
+        self.altura_base.textChanged.connect(lambda _t: self._conferir())
+        angulo.addWidget(self.altura_base)
         angulo.addStretch(1)
         dir_.addLayout(angulo)
         self.aviso = QLabel(" ".join(t for t in (self.erro_projeto, self.erro_escritorio) if t))
@@ -296,7 +302,7 @@ class JanelaParametricos(QDialog):
         else:
             try:
                 angulo = math.radians(pm.avaliar(self.angulo.text(), {}))
-                objetos = pm.instanciar(d, self.valores(), angulo=angulo)
+                objetos = pm.instanciar(d, self.valores(), angulo=angulo, cota_base=pm.avaliar(self.altura_base.text(), {}))
                 volume = sum(gv.volume(o) for o in objetos)
                 texto = f"{len(objetos)} sólidos, volume {_num(round(volume, 4))} m³ (não estrutural)" + self._inclinacao(d)
             except ValueError as erro:
@@ -320,7 +326,8 @@ class JanelaParametricos(QDialog):
         d = self.definicao_atual()
         if d is None or self._conferir() is None:
             return False
-        self.escolhido = pm.Insercao(pm.para_json(d), self.valores(), math.radians(pm.avaliar(self.angulo.text(), {})))
+        self.escolhido = pm.Insercao(pm.para_json(d), self.valores(), math.radians(pm.avaliar(self.angulo.text(), {})),
+                                     pm.avaliar(self.altura_base.text(), {}))
         self.accept()
         return True
 

@@ -7,6 +7,8 @@
 - A janela agora desenha o objeto escolhido com os valores da tela: a treliça de frente, os demais em isométrica.
 - Uma parte da definição pode ter a forma «Treliça»; os modelos se copiam e se editam como os outros. No IFC, cada peça leva
   o papel dela (banzo, montante ou diagonal) no atributo «Peça».
+- A janela pede a altura da base (vale para todo objeto paramétrico): acima do piso na planta, acima do ponto clicado
+  no 3D.
 - Escalar um grupo de volumetria não o desmonta mais: as cotas acompanham, em volta do ponto mais baixo do grupo.
 - Revisor independente: reprovado na primeira rodada (teste do IFC com o módulo errado e a escala do grupo), corrigido com
   testes, junto com os achados médios e baixos.

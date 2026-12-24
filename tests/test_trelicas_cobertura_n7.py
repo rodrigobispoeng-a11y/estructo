@@ -20,6 +20,7 @@ from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import biblioteca_parametrica as bp
 from estructo.modelo import parametricos as pm
 from estructo.modelo import trelicas_cobertura as tc
+from estructo.modelo import volumetria as vol
 
 DEFINICOES = {d.nome: d for d in tc.definicoes()}
 BASE = {"vao": 12.0, "altura_inicial": 1.0, "altura_final": 2.0, "montantes": 7, "paineis": 6, "lado_banzo": 0.1,
@@ -264,6 +265,29 @@ def test_janela_mostra_o_desenho_e_a_inclinacao(qtbot, tmp_path):
     valor["montantes"].setText("1")
     assert "Não monta" in j.resumo.text() and not j.botao_inserir.isEnabled() and j.previa.faces == antes
     assert j.selecionar("Mesa") and "inclinação" not in j.resumo.text() and not j.previa.arestas
+
+
+def test_altura_acima_do_piso_vai_ate_a_insercao(qtbot, tmp_path):
+    """Pavimento na cota 3, altura 4,5 m: a base da treliça fica em 7,5 m."""
+    from estructo_ui import volumetria_parametricos as vp
+    j = vp.JanelaParametricos(tmp_path / vp.NOME_ARQUIVO)
+    qtbot.addWidget(j)
+    assert j.selecionar("Treliça Fink")
+    j.altura_base.setText("abc")
+    assert not j.botao_inserir.isEnabled()
+    j.altura_base.setText("4,5")
+    assert j.inserir() and j.escolhido.cota_base == pytest.approx(4.5)
+    e = Edificio("Galpão", pavimentos=[Pavimento("Cobertura", 3.0, 5.0)])
+    pm.definir_insercao(j.escolhido)
+    try:
+        previa = pm.objetos_da_insercao((1.0, 2.0))
+        criados = [x.objeto for x in pm.inserir_no_ponto(e, e.pavimentos[0].id, (1.0, 2.0)).criados]
+        no_topo = [x.objeto for x in vol.criar_pelo_3d(e, vol.PARAMETRICO, [(1.0, 2.0, 5.0)]).criados]
+    finally:
+        pm.definir_insercao(None)
+    for objs in (previa, criados):
+        assert min(gv.cotas(o, 3.0)[0] for o in objs) == pytest.approx(7.5)
+    assert min(gv.cotas(o, 3.0)[0] for o in no_topo) == pytest.approx(9.5)      # clique no 3D na cota 5: 5 + 4,5
 
 
 def test_previa_de_frente_mostra_todas_as_partes(qtbot):

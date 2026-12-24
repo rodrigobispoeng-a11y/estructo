@@ -31,6 +31,7 @@ class ResolvedorDeCasos:
         self._snap = None
         self._cargas = None
         self._estrutura = None
+        self._rigidez = None                             # (conjunto, articulado) da estrutura guardada
 
     def __call__(self, snap, caso: str):
         if len(snap.barras) < self._minimo or set(self._kw) - {"agregado", "metodo"} or snap.cascas \
@@ -41,9 +42,10 @@ class ResolvedorDeCasos:
         if self._snap is not snap:
             self._estrutura = None
             self._snap, self._cargas = snap, _por_caso(snap)
-        conjunto = next((c.conjunto_id for c in snap.casos if c.id == caso), None)
-        if self._estrutura is None or self._estrutura.conjunto != conjunto:
-            self._estrutura = None                       # a anterior sai antes da nova
+        # PRE.6a: o peso próprio com as pontas da viga pré-moldada articuladas tem outra matriz no mesmo conjunto
+        rigidez = next(((c.conjunto_id, c.articulado) for c in snap.casos if c.id == caso), None)
+        if self._estrutura is None or self._rigidez != rigidez:
+            self._estrutura, self._rigidez = None, rigidez           # a anterior sai antes da nova
             self._estrutura = _Estrutura(snap, caso, **self._kw)
         r = self._estrutura.resolver(caso, self._cargas.get(caso) or _vazio())
         return r if r is not None else ss.resolver_snapshot(snap, caso, **self._kw)

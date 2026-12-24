@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo.concreto.ancoragem import fctd
-from estructo.normas.materiais_6118 import PESO_ESPECIFICO_CONCRETO_ARMADO
+from estructo.normas.materiais_6118 import PESO_ESPECIFICO_CONCRETO_ARMADO, ecs
 from estructo.unidades import mm_para_m
 
 GAMA_C, GAMA_S, ES = 1.4, 1.15, 210_000.0          # 12.4.1 e 8.3.5 da NBR 6118
@@ -83,7 +83,7 @@ def flexao_simples(comprimido, h: float, barras, fck: float, fyk: float = 500.0)
 
 def modulo_da_fase(fck: float) -> float:
     """Ecs (MPa) da 8.2.8 da NBR 6118, com αE = 1, também para o concreto da fase abaixo de C20."""
-    return min(0.8 + 0.2 * fck / 80.0, 1.0) * 5600.0 * math.sqrt(fck)
+    return ecs(fck)
 
 
 def tensao_no_aco(m: float, b: float, h: float, barras, fck: float) -> float:

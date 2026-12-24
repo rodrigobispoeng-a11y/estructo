@@ -81,7 +81,7 @@ class Subestrutura:
     def __init__(self, estacas, no: tuple[float, float, float], z: float):
         if not estacas:
             raise ValueError("A fundação não tem estacas.")
-        self.estacas = tuple(estacas)
+        self.estacas, self.no = tuple(estacas), tuple(no)
         if any(max(max(n.kh, n.kr) for n in e.fuste.nos) <= 0.0 or max(n.kz for n in e.fuste.nos) <= 0.0 for e in estacas):
             raise ValueError("Há fuste sem mola vertical ou horizontal do solo: a fundação não se sustenta.")
         self._braco = max(1.0, *(float(np.hypot(e.x - no[0], e.y - no[1])) for e in estacas))

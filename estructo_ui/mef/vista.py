@@ -34,7 +34,7 @@ FAIXAS = 12
 CAPTURA_PX, ESCOLHA_PX, ARRASTO_PX = 12, 8, 4
 # ferramentas: cada uma pede um número de pontos (0 = até fechar com o botão direito, duplo clique ou Enter)
 FERRAMENTAS = {"selecionar": None, "ponto": 1, "barra": 2, "area_ret": 2, "area": 0, "abertura_ret": 2, "abertura": 0,
-               "vinculo_linha": 2, "carga_linha": 2, "armadura": 2}
+               "vinculo_linha": 2, "carga_linha": 2, "agua_linha": 2, "armadura": 2}
 COR_BARRA, COR_AREA, COR_BORDA = (0.55, 0.78, 0.98), (0.42, 0.58, 0.72), (0.78, 0.86, 0.93)
 COR_ABERTURA, COR_SELECAO, COR_VINCULO = (0.65, 0.65, 0.65), (1.0, 0.62, 0.15), (0.45, 0.85, 0.50)
 COR_CARGA, COR_TEXTO, COR_GRADE = (0.98, 0.80, 0.35), (0.93, 0.94, 0.95), (0.42, 0.46, 0.50)
@@ -62,7 +62,7 @@ def _grandeza(t: str) -> float:
 
 class VistaMEF(QWidget):
     pontosDefinidos = Signal(str, object)          # ferramenta, lista de pontos (x, y, z)
-    selecaoPedida = Signal(object, bool)           # {("ponto" | "barra" | "area", id)}, somar à seleção
+    selecaoPedida = Signal(object, bool)           # {("ponto" | "barra" | "area" | "solido", id) | ("face", (sólido, face))}, somar
     cursorMudou = Signal(str)
     leituraPedida = Signal(object)                 # ponto do resultado sob o clique (dict) ou None
 
@@ -104,7 +104,9 @@ class VistaMEF(QWidget):
         self.modelo: mo.Modelo | None = None
         self.resultado: an.Resultado | None = None
         self.selecao: set[tuple[str, int]] = set()
+        self.por_face = False                                 # o clique num sólido escolhe a face, não o sólido
         self._xyz = np.zeros((0, 3))
+        self._faces, self._tri = [], cena.triangulos([])      # faces dos sólidos e os triângulos delas
         self._atores: dict[str, vtkActor | vtkActor2D] = {}
         self._campo: tuple | None = None
         self._legenda_atores: list = []
@@ -265,10 +267,14 @@ class VistaMEF(QWidget):
         "armaduras"."""
         self.modelo = m
         self._xyz = np.array([p.xyz for p in m.pontos] or np.zeros((0, 3)), float)
+        self._faces = cena.faces_dos_solidos(m)
+        self._tri = cena.triangulos(self._faces)
         self._limpar_resultado()
         self.resultado = None
         s = self._tamanho_simbolo()
         self._ator("areas", cena.areas(m), COR_AREA, opacidade=0.55)
+        self._ator("solidos", cena.faces_cheias(self._tri[0]), COR_AREA, opacidade=0.55, luz=self.modo == LIVRE)
+        self._ator("bordas_s", cena.bordas_dos_solidos(self._faces), COR_BORDA, 1.4, frente=True)
         self._ator("bordas", cena.bordas(m), COR_BORDA, 1.4, frente=True)
         self._ator("aberturas", cena.bordas(m, True), COR_ABERTURA, 1.4, frente=True)
         self._ator("barras", cena.barras(m), COR_BARRA, 3.0, frente=True)
@@ -309,6 +315,9 @@ class VistaMEF(QWidget):
         por = {t: {k for q, k in selecao if q == t} for t in ("ponto", "barra", "area")}
         self._ator("sel_barras", cena.barras(m, por["barra"]), COR_SELECAO, 5.0, frente=True)
         self._ator("sel_areas", cena.areas(m, por["area"]), COR_SELECAO, opacidade=0.45, frente=True)
+        k = [i for i, f in enumerate(self._faces) if ("solido", f[0]) in selecao or ("face", f[:2]) in selecao]
+        self._ator("sel_solidos", cena.faces_cheias(self._tri[0][np.isin(self._tri[1], k)]), COR_SELECAO, opacidade=0.45,
+                   frente=True)
         self._ator("sel_pontos", cena.poli([p.xyz for p in m.pontos if p.id in por["ponto"]] or np.zeros((0, 3)),
                                            vertices=True), COR_SELECAO, frente=True, ponto=11)
         self.pedir_desenho()
@@ -378,7 +387,9 @@ class VistaMEF(QWidget):
         s = self._tamanho_simbolo()
         xyz = cena.deslocar(r, nome, op["deformada"])
         self._xyz_r = xyz
+        self._faces = cena.faces_dos_solidos(m)
         self.ocultar("cargas", "cargas_t", "rotulos", "pontos", "barras", "rotulas", "areas", "sel_areas", "sel_barras",
+                     "solidos", "sel_solidos", "bordas_s",
                      "sel_pontos", "bordas", "aberturas", "grade", "leitura", "armaduras", "sel_armaduras")
         if op["vinculos"]:
             ap, molas = cena.vinculos(m, s)
@@ -388,9 +399,12 @@ class VistaMEF(QWidget):
             self.ocultar("vinculos", "molas")
         if op["indeformada"] and op["deformada"]:
             self._ator("bordas", cena.bordas(m), COR_BORDA, 1.0, 0.5)
+            self._ator("bordas_s", cena.bordas_dos_solidos(self._faces), COR_BORDA, 1.0, 0.5)
             self._ator("indeformada", cena.barras_malha(r, r.malha.nos), COR_BORDA, 1.0, 0.5)
         else:
             self.ocultar("indeformada")
+            if not op["deformada"]:
+                self._ator("bordas_s", cena.bordas_dos_solidos(self._faces), COR_BORDA, 1.4, frente=True)
         self._ator("barras_r", cena.barras_malha(r, xyz), COR_BARRA, 3.0, frente=True)
         self._mostrar_campo(r, nome, op, xyz)
         if op.get("aco"):
@@ -497,9 +511,15 @@ class VistaMEF(QWidget):
             self._ator("isolinhas", f.GetOutput(), (0.25, 0.26, 0.28), 1.0, frente=True)
         else:
             self.ocultar("isolinhas")
-        ks = [int(v.argmax()), int(v.argmin())]
+        vistos = np.unique(r.quads)                           # num sólido, o valor de dentro só aparece com o corte
+        ks = [int(vistos[v[vistos].argmax()]), int(vistos[v[vistos].argmin()])]
         casas = 0 if max(abs(lo), abs(hi)) >= 1000 else 1 if max(abs(lo), abs(hi)) >= 100 else 2 if \
             max(abs(lo), abs(hi)) >= 1 else 4
+        if not op.get("extremos", True):
+            self.ocultar("extremos", "extremos_t")
+            if self.modo == LIVRE or r.modelo.tipo != mo.ESPACIAL:
+                self._legenda(lo, hi, op["titulo"], casas)
+            return
         self._ator("extremos", cena.poli(xyz[r.no[ks]], vertices=True), (1, 1, 1), frente=True, ponto=8)
         self._textos("extremos_t", cena.com_textos(xyz[r.no[ks]], [f"  {t} {formatar_numero(v[k], casas)}"
                                                                    for t, k in zip(("máx.", "mín."), ks)]), (1, 1, 1), 14)
@@ -560,31 +580,15 @@ class VistaMEF(QWidget):
         if r is None or not len(r.quads):
             return None
         o, d = self.raio(x, y)
-        p = self._xyz_r[r.malha.quads]
-        melhor = None
-        for a, b, c in ((0, 1, 2), (0, 2, 3)):
-            e1, e2 = p[:, b] - p[:, a], p[:, c] - p[:, a]             # Möller e Trumbore (1997)
-            h = np.cross(d, e2)
-            det = np.einsum("ij,ij->i", e1, h)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                f = 1.0 / det
-                s = o - p[:, a]
-                u = f * np.einsum("ij,ij->i", s, h)
-                q = np.cross(s, e1)
-                v = f * (q @ d)
-                t = f * np.einsum("ij,ij->i", e2, q)
-            ok = np.flatnonzero((u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9) & np.isfinite(t))
-            if len(ok):
-                k = ok[t[ok].argmin()]
-                if melhor is None or t[k] < melhor[0]:
-                    melhor = (float(t[k]), int(k))
-        if melhor is None:
+        quads = cena.quads_a_vista(r.malha)
+        p = self._xyz_r[quads]
+        t = np.minimum(*(cena.raio_nos_triangulos(o, d, p[:, c]) for c in ([0, 1, 2], [0, 2, 3])))
+        k = int(t.argmin())
+        if not np.isfinite(t[k]):
             return None
-        t, k = melhor
-        ponto = o + t * d
-        n = int(np.linalg.norm(p[k] - ponto, axis=1).argmin())
-        return {"no": int(r.quads[k, n]), "elemento": k, "area": int(r.malha.area[k]),
-                "xyz": tuple(r.malha.nos[r.malha.quads[k, n]].tolist())}
+        n = int(np.linalg.norm(p[k] - (o + t[k] * d), axis=1).argmin())
+        return {"no": int(r.quads[k, n]), "elemento": k, "area": int(cena.dono_a_vista(r.malha)[k]),
+                "xyz": tuple(r.malha.nos[quads[k, n]].tolist())}
 
     def marcar_leitura(self, lt: dict | None) -> None:
         if lt is None or self.resultado is None:
@@ -670,7 +674,7 @@ class VistaMEF(QWidget):
             k = int(d.argmin())
             if d[k] <= CAPTURA_PX:
                 return self._xyz[k].copy(), "ponto"
-            if self.modelo.barras or self.modelo.areas:
+            if self.modelo.barras or self.modelo.areas or self._faces:
                 seg = self._segmentos()
                 a, b = self.na_janela(seg[:, 0]), self.na_janela(seg[:, 1])
                 dm = np.hypot(*((a + b) / 2 - (x, y)).T)
@@ -688,13 +692,14 @@ class VistaMEF(QWidget):
         return p, ""
 
     def _segmentos(self) -> np.ndarray:
-        """Barras e lados das áreas (n, 2, 3)."""
+        """Barras e lados das áreas e das faces dos sólidos (n, 2, 3)."""
         m = self.modelo
         x = {p.id: p.xyz for p in m.pontos}
         s = [(x[b.i], x[b.j]) for b in m.barras]
         for a in m.areas:
             s += [(x[p], x[q]) for p, q in zip(a.pontos, a.pontos[1:] + a.pontos[:1])]
-        return np.array(s, float).reshape(-1, 2, 3)
+        lados = [np.stack([c, np.roll(c, -1, axis=0)], axis=1) for *_x, c, _v in self._faces]
+        return np.concatenate([np.array(s, float).reshape(-1, 2, 3), *lados])
 
     # ------------------------------------------------------------------ gestos (pixels do VTK, origem embaixo)
     def _ligar(self) -> None:
@@ -893,6 +898,14 @@ class VistaMEF(QWidget):
             uv = (o + t * dr - c[0]) @ r[:2].T
             if _dentro(uv[None], (c - c[0]) @ r[:2].T)[0] and (achado is None or (t - (1e-6 if a.abertura else 0)) < achado[0]):
                 achado = (t - (1e-6 if a.abertura else 0), a.id)
+        t = cena.raio_nos_triangulos(o, dr, self._tri[0])
+        if len(t):
+            fora = ~self._no_plano(o + np.where(np.isfinite(t), t, 0.0)[:, None] * dr)
+            t[fora] = np.inf
+            k = int(t.argmin())
+            if np.isfinite(t[k]) and (achado is None or t[k] < achado[0]):
+                f = self._faces[self._tri[1][k]]
+                return ("face", f[:2]) if self.por_face else ("solido", f[0])
         return ("area", achado[1]) if achado else None
 
     def na_caixa(self, x0, y0, x1, y1) -> set[tuple[str, int]]:
@@ -916,7 +929,12 @@ class VistaMEF(QWidget):
                 q = [pos[p] for p in ps]
                 if aqui[q].all() and (dentro[q].all() or toca and (dentro[q].any() or any(cruza(px[a], px[b]) for a, b in zip(q, q[1:] + q[:1])))):
                     saida.add((tipo, k))
-        return saida
+        por: dict = {}                                        # sólido ou face → vértices na janela, só os do plano de trabalho
+        for s, f, c, _v in self._faces:
+            q, no = self.na_janela(c), self._no_plano(c)
+            if no.all():
+                por.setdefault(("face", (s, f)) if self.por_face else ("solido", s), []).append(((q >= lo) & (q <= hi)).all(axis=1))
+        return saida | {k for k, v in por.items() if (np.concatenate(v).any() if toca else np.concatenate(v).all())}
 
     def _caixa(self, x0, y0, x1, y1) -> None:
         w, h = self.janela.GetSize()

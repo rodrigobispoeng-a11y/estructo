@@ -12,6 +12,9 @@ DICAS = {
                                      "árvore do edifício e os dados do elemento escolhido.",
     "analise.estabilidade": "Estabilidade global com o vento: γz e α de cada caso, FAVt e γz de cada combinação, "
                             "gráfico polar por ângulo e a explicação de cada número (15.5.2 e 15.5.3).",
+    "analise.interacao_solo": "Interação solo-estrutura dos blocos sobre estacas: molas do solo pela sondagem, edifício resolvido com "
+                              "as estacas, capacidade, recalque e diagramas de cada fuste. A fundação só entra no pórtico do edifício "
+                              "quando você a agrega.",
     "analise.nlfg": "Pórtico não linear físico e geométrico (NLFG): cada combinação de ELU com a rigidez da armadura "
                     "detalhada e o equilíbrio na posição deformada. Mostra a rigidez que sobra em cada pilar e viga e "
                     "os que não passam.",

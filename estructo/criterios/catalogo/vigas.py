@@ -586,6 +586,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       tipo="escolha",
                       opcoes=("10φ além da face (18.3.2.4.1)", "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)",
                               "30φ além da face (como o TQS)")),
+    # CAL.17 (D-2704): positivos contínuos sobre o apoio interno com momento positivo
+    DefinicaoCriterio("vigas_positivo_continuo_no_apoio",
+                      "Vigas: onde o momento é positivo no apoio interno, as barras de baixo que chegam a ele (também as "
+                      "cortadas) passam para o vão vizinho, contínuas ou emendadas sobre o eixo, até 12 m e sem sair do concreto "
+                      "no degrau do fundo (na raiz de balanço, fica o reforço do balanço)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4.1, último parágrafo (contínuas ou emendadas sobre o apoio), 18.3.2.3.1 e "
+                      "9.5.2.2.1 (ℓ0t, α0t = 2); o TQS leva a armadura inteira do vão às duas faces do apoio (D-2704)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.12 (D-2003): ancoragem das barras de baixo no apoio extremo pelo trecho reto, o resto em grampos
     DefinicaoCriterio("vigas_ancoragem_reta_no_apoio",
                       "Vigas: no apoio extremo, o trecho reto das barras de baixo dentro do apoio alcança o ℓb,nec com "

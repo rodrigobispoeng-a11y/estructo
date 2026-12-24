@@ -869,6 +869,9 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
     if tipo == "escada":
         local = _caixa_hospedeiros(c.hospedeiros)
         altura = float(local[1][2]) if local is not None else None
+        lado = _direita_da_subida(doc)
+        if lado:                               # K.9d7: as barras com y = 0 no eixo da subida; a posição é a do lado direito dela
+            c = replace(c, barras=[replace(b, pontos=tuple((x, y + lado, z) for x, y, z in b.pontos)) for b in c.barras])
     for p in gravada["elementos"]:
         eid = p["id"]
         if eid in feitos or eid not in solidos:
@@ -909,6 +912,15 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                           "diferente da do detalhe)")
         feitos.add(eid)
     return True
+
+
+def _direita_da_subida(doc) -> float:
+    """m do eixo da subida ao lado direito, nas escadas com viga (espinha de peixe e balanço): o 3D delas tem y = 0 no eixo, e o das outras,
+    no lado direito (`posicao_detalhe`)."""
+    from estructo.aplicacoes import escada_aplicacao as ea
+    from estructo.modelo import escadas as esc
+    escada = ea.dados(doc).escada
+    return float(escada.largura) / 2 if esc.faixa_da_viga(escada) else 0.0
 
 
 def _forma_do_detalhe(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, doc) -> bool:

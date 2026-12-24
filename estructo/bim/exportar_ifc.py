@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
+from estructo.estilo3d import CORES_EXTRA
 from estructo.modelo.ids import ordem_estavel
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -38,6 +39,7 @@ CLASSES = {
     "Viga": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
     "VigaAlavanca": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
     "Laje": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),
+    "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
     "Bloco": ("IfcFooting", "PILE_CAP", "Pset_FootingCommon"),
     "Estaca": ("IfcPile", "BORED", "Pset_PileCommon"),
@@ -270,7 +272,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             # extrusão a partir do fundo do sólido, em coordenadas do andar (z relativo à cota do pavimento)
             base = f.createIfcAxis2Placement3D(ponto(0, 0, float(p.z0) - cota), None, None)
             solido = f.createIfcExtrudedAreaSolid(perfil, base, eixo_z, altura)
-            f.createIfcStyledItem(solido, [estilo], None)
+            f.createIfcStyledItem(solido, [_estilo_malha(f, CORES_EXTRA["Capa"], 1.0, estilos_malha) if p.tipo == "Capa"
+                                           else estilo], None)
             forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
                 corpo, "Body", "SweptSolid", [solido])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
@@ -278,6 +281,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         nome = nomes.get(p.elemento_id) or p.tipo
         if p.tipo in MATERIAL_DO_TIPO:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
+        elif p.tipo == "Capa":
+            nome = f"{nome} capa"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)
@@ -532,14 +537,20 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     chama (o viewer, 04/12/2026, que as monta uma vez para o 3D e para o IFC embutido)."""
     from estructo.bim.dxf_3d import nomes_dos_elementos
     from estructo.cena3d import Cena3D
+    from estructo.modelo.pre_moldado import fck_final_da_peca
     cena = Cena3D()
     cena.carregar(edificio)
     plantas = {pav.id: pav for pav in edificio.pavimentos}
+
+    objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas))}
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
         if p.tipo in ("Sapata", "Bloco", "Estaca", "VigaAlavanca"):
             return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
+        da_peca = fck_final_da_peca(edificio, objetos.get(p.elemento_id), p.tipo)        # PRE.4c
+        if da_peca is not None:
+            return da_peca
         pav = plantas.get(p.pavimento_id)
         try:
             return float(edificio.fck_do_pavimento(pav, pilares=p.tipo == "Pilar"))
@@ -729,7 +740,7 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         # no 3D leva as estacas com o mesmo elemento, então a caixa é só a do próprio elemento
         grupos: dict = {}
         for p in solidos[eid]:
-            if p.tipo != "Estaca":
+            if p.tipo not in ("Estaca", "Capa"):
                 grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
         colocadas = 0
         for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):

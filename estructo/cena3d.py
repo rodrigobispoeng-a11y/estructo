@@ -16,7 +16,8 @@ from typing import Iterable, Protocol
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
 from estructo.geometria.encontros import IndiceVizinhos, recortar_encontros
 from estructo.prioridade import resposta_do_comando
-from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
+from estructo.geometria.solidos import Prisma, solidos_do_elemento
+from estructo.geometria.solidos_pecas import das_vigas, solidos_do_edificio, vigas_perto     # PRE.4c
 from estructo.geometria.volumetria import solidos_volumetria_do_edificio, solidos_volumetria_do_elemento
 
 Vetor = tuple[float, float, float]
@@ -561,10 +562,14 @@ class Cena3D:
         indice = self._indice_vizinhos
         if indice is None:
             indice = IndiceVizinhos(self.por_elemento)
+        # PRE.4c: a ponta da viga pré-moldada fica na face do apoio; mudou o apoio, a peça vizinha também muda
+        simples = {ident: solidos_do_elemento(self.edificio, ident) for ident in afetados}
+        mexidos = antigos + [p for prismas in simples.values() for p in prismas]
+        pecas = das_vigas(self.edificio, afetados | vigas_perto(self.edificio, mexidos))
         for ident in afetados:
             # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
             # uma criação o elemento já não existe e sai; no de uma remoção, volta)
-            novos = (solidos_do_elemento(self.edificio, ident)
+            novos = (pecas.get(ident) or simples[ident]
                      or solidos_volumetria_do_elemento(self.edificio, ident))     # N.2: objeto de volumetria
             if novos:
                 # fluidez (11/12/2026): o elemento alterado fica no lugar dele na ordem dos prismas (antes saía e
@@ -574,6 +579,12 @@ class Cena3D:
             else:
                 self.por_elemento.pop(ident, None)
             indice.trocar(ident, novos or ())
+        for ident, novos in pecas.items():
+            if ident not in afetados and novos != self.por_elemento.get(ident, []):
+                antigos += self.por_elemento.get(ident, [])
+                self.por_elemento[ident] = novos
+                indice.trocar(ident, novos)
+                afetados.add(ident)
         self._indice_vizinhos = indice
         novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica

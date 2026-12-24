@@ -18,6 +18,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from estructo.estilo3d import CORES_EXTRA
 from estructo_ui import tema
 
 COR_ACO = "#C0392B"          # barras: vermelho do aço, igual nos dois temas (como no editor de armaduras)
@@ -640,7 +641,7 @@ class FiguraElemento(Croqui):
 
     TIPOS = ("pilar", "viga")
     CAMPOS = ("b", "h", "forma", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
-              "peca_hi", "peca_mi", "peca_macico", "peca_lado")
+              "peca_hi", "peca_mi", "peca_macico", "peca_lado", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b")
 
     def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
         super().__init__(pai)
@@ -669,7 +670,10 @@ class FiguraElemento(Croqui):
         b, h = m
         if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
             h = b
-        return QRectF(0, 0, b, h)
+        x = [u for poligono in self._capa(b, h) for u, _v in poligono]
+        y = [v for poligono in self._capa(b, h) for _u, v in poligono]
+        esquerda, direita = min([0.0, *x]), max([b, *x])
+        return QRectF(esquerda, 0, direita - esquerda, max([h, *y]))
 
     def desenhar(self, p: QPainter) -> None:
         b, h = self._medidas()
@@ -689,9 +693,30 @@ class FiguraElemento(Croqui):
             p.drawLine(self.tela(-b * 0.15, h / 2), self.tela(b * 1.15, h / 2))
         else:
             self.concreto(p, self._secao_da_viga(b, h))
+            p.setPen(QPen(self.cor("texto"), 1.2))
+            p.setBrush(QColor.fromRgbF(*CORES_EXTRA["Capa"]))
+            for poligono in self._capa(b, h):
+                p.drawPolygon(QPolygonF([self.tela(*q) for q in poligono]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
         self.cota(p, (0, 0), (b, 0), f"b = {_f(b)}", afastamento=-16)
         self.cota(p, (0, 0), (0, h), f"h = {_f(h)}", afastamento=18)
 
+
+    def _capa(self, b: float, h: float) -> list[list[tuple[float, float]]]:
+        """PRE.4c: o concreto moldado no local sobre a peça, com as cores do 3D."""
+        v = {c: self.valores.get(c) for c in ("capa_h", "capa_b", "capa_alma_h", "capa_alma_b")}
+        if self.tipo != "viga" or self.valores.get("moldada_no_local") is True or any(
+                x is not None and not isinstance(x, (int, float)) for x in v.values()):
+            return []
+        us = [x for x, y in self._secao_da_viga(b, h) if y > h - 1e-6]
+        mesa = max((v["capa_h"] or 0.0) * 100, 0.0)
+        total, centro, face = max((v["capa_alma_h"] or 0.0) * 100, mesa), (min(us) + max(us)) / 2, max(us) - min(us)
+        saida = []
+        for largura, y0, y1 in ((v["capa_alma_b"], h, h + total - mesa), (v["capa_b"], h + total - mesa, h + total)):
+            meia = (face if largura is None else largura * 100) / 2
+            if y1 - y0 > 1e-6 and meia > 0:
+                saida.append([(centro - meia, y0), (centro + meia, y0), (centro + meia, y1), (centro - meia, y1)])
+        return saida
 
     def _secao_da_viga(self, b: float, h: float) -> list[tuple[float, float]]:
         """PRE.4b: a seção da peça pré-moldada, vista do início para o fim da viga; retangular enquanto não couber."""

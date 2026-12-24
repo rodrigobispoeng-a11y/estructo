@@ -114,6 +114,11 @@ def validar(sec: SecaoPeca, b: float, h: float) -> None:
         raise SecaoInvalida("as mesas e as mísulas não cabem na altura da viga", "hs" if hs else "hi")
 
 
+def altura_da_capa(viga) -> float:
+    """m, do concreto moldado no local sobre a peça: da face de cima dela ao topo da mesa (D-2788)."""
+    return max(float(getattr(viga, "capa_alma_h", None) or 0.0), float(getattr(viga, "capa_h", 0.0)))
+
+
 def acima_de(pontos, v: float) -> tuple[tuple[float, float], ...]:
     """A parte da seção acima de `v`: o dente que sobra do rebaixo na ponta (Sutherland-Hodgman, um semiplano)."""
     saida = []

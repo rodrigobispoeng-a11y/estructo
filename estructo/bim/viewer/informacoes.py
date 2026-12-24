@@ -96,7 +96,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
 
 
 def _fck(edificio, obj, tipo: str, pavimento) -> float:
-    proprio = getattr(obj, "fck", None) if obj is not None else None
+    from estructo.modelo.pre_moldado import fck_final_da_peca
+    proprio = fck_final_da_peca(edificio, obj, tipo) or getattr(obj, "fck", None) if obj is not None else None
     if proprio:
         return float(proprio)
     if tipo in ("Sapata", "Bloco", "Estaca", "VigaAlavanca", "Muro"):
@@ -123,7 +124,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
     saida = {}
     for chave, prismas in pecas_por_chave.items():
         eid, _, pav_id = chave.partition("|")
-        p0 = prismas[0]
+        p0 = next((p for p in prismas if p.tipo != "Capa"), prismas[0])        # PRE.4c: a peça, não a capa dela
         primeira = min(p.ocorrencia for p in prismas)
         uma = [p for p in prismas if p.ocorrencia == primeira]
         xs = [c for p in uma for c in (p.caixa[0], p.caixa[3])]
@@ -134,8 +135,11 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
         pav = pavs.get(pav_id)
         repeticoes = int(getattr(pav, "repeticoes", 1) or 1) if pav is not None else 1
         q = quant.get((pav_id, eid))
-        concreto = sum(p.volume for p in uma)
+        capa = sum(p.volume for p in uma if p.tipo == "Capa")
+        concreto = sum(p.volume for p in uma) - capa
         linhas_q = [("Volume de concreto", f"{_n(concreto, 3)} m³")]
+        if capa > 0.0:
+            linhas_q.append(("Capa moldada no local", f"{_n(capa, 3)} m³"))
         if q is not None and q.forma > 1e-9:
             linhas_q.append(("Área de fôrma", f"{_n(q.forma)} m²"))
         if repeticoes > 1:

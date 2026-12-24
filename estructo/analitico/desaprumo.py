@@ -289,7 +289,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     do ΔM (as cargas seguem os fatores de `c`); é o FAVt do relatório de estabilidade (S.11c2,
     `estabilidade.favt`). Sem ela, cargas e deslocamentos são os de `c`."""
     cu = deslocamentos if deslocamentos is not None else c
-    if len(snap.cargas) + len(snap.cargas_concentradas) >= gv.MINIMO:      # PG.59: obra grande, em vetores
+    if len(snap.cargas) + len(snap.cargas_concentradas) >= gv.MINIMO:      # PG.60: obra grande, em vetores
         r = gv.somas(snap, resultados, c, cu)
         if r is not None:
             h, d, m1, dm, lineares, avisos_comb = r

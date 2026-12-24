@@ -219,7 +219,7 @@ def resolver_casos(snap: ct.AnalysisSnapshot, **kw) -> dict[str, ss.ResultadoSna
     """Todos os casos do snapshot; o hiperestático de protensão sem o MULAXI (D-2023, `vtn.resolver_casos`)."""
     from estructo.analitico import vtn as vt
     from estructo.analitico.solver.casos import ResolvedorDeCasos
-    return vt.resolver_casos(snap, ResolvedorDeCasos(**kw))        # PG.59: a estrutura montada uma vez por conjunto
+    return vt.resolver_casos(snap, ResolvedorDeCasos(**kw))        # PG.60: a estrutura montada uma vez por conjunto
 
 
 def _soma(dicts, fatores) -> dict:
@@ -950,7 +950,7 @@ def deslocamentos_em_vetores(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoS
 def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
     """A conta de `deslocamentos_em_vetores` com os preparos das barras feitos: `aceitos` = [(barra_id, estações (só o
     número delas conta), `_preparo_deslocamento`)] e x, x/L, (x/L)², (x/L)³ de todas as estações delas, em fila (as
-    potências pelo `**` do Python). PG.59: o γz em vetores guarda as estações em matriz."""
+    potências pelo `**` do Python). PG.60: o γz em vetores guarda as estações em matriz."""
     import numpy as np
     Ls = [a[2][0] for a in aceitos]
     dens = [a[2][1] for a in aceitos]
@@ -1072,7 +1072,7 @@ def _memo_do_caso(snap, r) -> dict | None:
 
 
 def guardado_no_bloco(snap, fazer):
-    """PG.59: o que `fazer(snap)` devolve, guardado enquanto o `deslocamentos_guardados()` de fora durar (um por
+    """PG.60: o que `fazer(snap)` devolve, guardado enquanto o `deslocamentos_guardados()` de fora durar (um por
     snapshot); fora dele, feito a cada chamada."""
     memo = _DESLOCAMENTOS
     if memo is None:

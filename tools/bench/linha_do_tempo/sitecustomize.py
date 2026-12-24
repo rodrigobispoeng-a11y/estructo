@@ -25,7 +25,7 @@ if os.environ.get("LINHA_DO_TEMPO"):
         "estructo.analitico.transferencia": ("transferir_edificio",),      # RR.21
         "estructo.aplicacoes.pilares_do_modelo": ("portico_resolvido",),   # RR.24: as partes do pórtico
         "estructo.lajes.hiperestatico": ("portico_com_hiperestatico",),
-        # PG.59: as etapas do pórtico grande e cada caso de carga
+        # PG.60: as etapas do pórtico grande e cada caso de carga
         "estructo.aplicacoes.portico_em_etapas": ("_resolver", "_montar_segunda", "_juntar", "_fechar"),
         "estructo.analitico.cargas": ("carregar_portico",),
         # EM.26: a emissão das folhas

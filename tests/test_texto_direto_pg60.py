@@ -1,4 +1,4 @@
-"""PG.59 (24/12/2026): o texto canônico dos itens escrito direto, sem os dicionários e o `json`. Oráculo: a conta de
+"""PG.60 (24/12/2026): o texto canônico dos itens escrito direto, sem os dicionários e o `json`. Oráculo: a conta de
 antes (`_canonico_direto` + `_ajustar` + `json.dumps`), item a item, com os campos que saem do texto quando vazios."""
 from __future__ import annotations
 

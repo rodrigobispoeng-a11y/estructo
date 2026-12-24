@@ -962,7 +962,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
     (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI). As cargas do pórtico nas vigas divididas
     passam aos pedaços. `mapas` (dict, opcional) recebe, por (planta, ocorrência, nível), o nó do pórtico de cada nó da
-    grelha que entrou. `_hash=False` (PG.59, uso interno): sem o hash, para um snapshot intermediário."""
+    grelha que entrou. `_hash=False` (PG.60, uso interno): sem o hash, para um snapshot intermediário."""
     f_laje = _criterio(projeto, edificio, "inercia_lajes")
     m = _Montagem(snap, f_laje)
     m.ponta_face = _criterio(projeto, edificio, "grelha_comprimento_plastificado_trelicada")
@@ -1254,7 +1254,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         vi = replace(vi, **{k: tuple(sorted(v, key=lambda c: c.id))
                             for k, v in _cargas_nos_pedacos(vi, pedacos).items()})
     vi = _com_hiperestatico_das_rpus(projeto, edificio, vi)
-    # PG.59: os passos intermediários sem o hash (`hash=""` desde `incorporar_lajes`); sai um só, o do pórtico pronto
+    # PG.60: os passos intermediários sem o hash (`hash=""` desde `incorporar_lajes`); sai um só, o do pórtico pronto
     t = tr.transferir(vi, grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
                            "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "

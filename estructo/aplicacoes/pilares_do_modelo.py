@@ -634,7 +634,7 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
     """D-2335: critério `grelha_transferencia_normal_portico` (1, como o TQS) com algum pilar que nasce em viga e a
     carga dele na grelha da transferência (`grelha_transferencia_pilar_nascendo_viga`, D-1934) pela normal do pórtico
     (`grelha_transicao_normal_portico`, D-1055).
-    PG.59 (24/12/2026): falso no Modelo VI, em que não há grelha de transferência a refazer: as lajes estão no pórtico,
+    PG.60 (24/12/2026): falso no Modelo VI, em que não há grelha de transferência a refazer: as lajes estão no pórtico,
     com o pilar nelas (`modelo_vi.transferir_vi` não usa `normais`), e a 2ª volta montava e resolvia o mesmo pórtico
     (mesmo hash na OBRA-7, ~800 s)."""
     from estructo import criterios as cr
@@ -690,7 +690,7 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         from estructo.analitico import grelha as _grelha
         _grelha.esquecer_grelhas()
     from estructo.analitico import vento
-    # D-368: só com o critério ligado; PG.59: sem o hash do pórtico só com o vento (sai o do pórtico pronto, abaixo)
+    # D-368: só com o critério ligado; PG.60: sem o hash do pórtico só com o vento (sai o do pórtico pronto, abaixo)
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap, _hash=False)
     avisos += av_h
     from estructo.analitico import sobrecarga_reduzida as sr

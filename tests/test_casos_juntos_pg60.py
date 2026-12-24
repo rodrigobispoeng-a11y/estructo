@@ -1,4 +1,4 @@
-"""PG.59 (24/12/2026): os casos do mesmo modelo com a estrutura montada uma vez (`solver.casos`). Oráculo: o
+"""PG.60 (24/12/2026): os casos do mesmo modelo com a estrutura montada uma vez (`solver.casos`). Oráculo: o
 `resolver_snapshot` de cada caso, que monta tudo de novo; os números têm de sair iguais bit a bit."""
 import struct
 from dataclasses import fields, replace

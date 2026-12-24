@@ -1,7 +1,7 @@
-"""PG.59 (24/12/2026): tempo e igualdade dos casos do pórtico grande com a estrutura montada uma vez (`solver.casos`)
+"""PG.60 (24/12/2026): tempo e igualdade dos casos do pórtico grande com a estrutura montada uma vez (`solver.casos`)
 contra o `resolver_snapshot` de cada um.
 
-    python tools/bench/casos_juntos_pg59.py <volta1 ou volta2 guardada> [quantos casos conferir]
+    python tools/bench/casos_juntos_pg60.py <volta1 ou volta2 guardada> [quantos casos conferir]
 
 O arquivo é o que `portico_em_etapas` grava na pasta temporária («volta1», «volta2»): copiar enquanto o global roda."""
 import os

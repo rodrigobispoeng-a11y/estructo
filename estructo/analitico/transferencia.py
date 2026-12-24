@@ -314,7 +314,7 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=ordem))
     novo = replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
                    parametros=parametros, cargas_nodais=nodais)
-    if portico.hash:                                    # PG.59: pórtico intermediário sem hash sai sem hash
+    if portico.hash:                                    # PG.60: pórtico intermediário sem hash sai sem hash
         novo = ct.com_hash(novo)
     return Transferencia(novo, balanco, tuple(diag), tuple(sorted(nos_muros, key=lambda c: c.id)), tuple(fora))
 

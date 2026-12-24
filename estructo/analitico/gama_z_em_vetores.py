@@ -1,10 +1,10 @@
-"""As somas do γz (`desaprumo.gama_z`) em vetores, para o pórtico grande (PG.59, 24/12/2026).
+"""As somas do γz (`desaprumo.gama_z`) em vetores, para o pórtico grande (PG.60, 24/12/2026).
 
 A 2ª ordem global da OBRA-7 percorria em Python, a cada combinação e a cada caso do FAVt, as 770 mil cargas do pórtico
 e os 3 pontos de Gauss de cada uma. Aqui as cargas viram matrizes uma vez, cada ponto (barra, x) tem os deslocamentos
 de cada caso feitos uma vez, e cada combinação só soma.
 
-Mesma conta, na mesma ordem: resultado igual bit a bit (`tests/test_gama_z_em_vetores_pg59.py`). As somas ao longo das
+Mesma conta, na mesma ordem: resultado igual bit a bit (`tests/test_gama_z_em_vetores_pg60.py`). As somas ao longo das
 cargas são sequenciais (`np.add.accumulate`, não o `np.sum`, que soma aos pares); a soma dos três termos da rotação aos
 eixos globais é a do `sum()` do Python, que só compensa o `float` exato (`_soma`); as potências de x/L, pelo `**` do Python."""
 from __future__ import annotations

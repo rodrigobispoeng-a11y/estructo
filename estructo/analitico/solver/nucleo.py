@@ -640,10 +640,10 @@ def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
 
 
 class PilhasDeRigidez:
-    """PG.59 (24/12/2026): o que `_Rigidez` dá de todos os elementos, em matrizes (uma linha por elemento): `L`, `rot`
+    """PG.60 (24/12/2026): o que `_Rigidez` dá de todos os elementos, em matrizes (uma linha por elemento): `L`, `rot`
     (3 × 3), `t`, `gl`, `k` e `kg`. As contas são as de `_geometria`, `rigidez_local` e `_Rigidez`, na mesma ordem, por
     coluna ou com o `np.matmul` das pilhas (o mesmo produto do BLAS para cada elemento): os mesmos números, bit a bit
-    (teste da PG.59). `especiais`: {elemento: `_Rigidez`} dos que têm GL liberado, mola na ponta ou P-Δ, feitos um a
+    (teste da PG.60). `especiais`: {elemento: `_Rigidez`} dos que têm GL liberado, mola na ponta ou P-Δ, feitos um a
     um. No pórtico da OBRA-7 (190 mil elementos) um a um levava 15 s por conjunto de rigidez."""
 
     def __init__(self, elementos: list, nos) -> None:
@@ -716,7 +716,7 @@ class PilhasDeRigidez:
 
 
 def montar_e_reduzir(p: Problema, pilhas: PilhasDeRigidez) -> tuple:
-    """PG.59: K montada e reduzida (`_rigidez` e `_reducao`, sem as cargas) de um problema só de barras, das `pilhas`:
+    """PG.60: K montada e reduzida (`_rigidez` e `_reducao`, sem as cargas) de um problema só de barras, das `pilhas`:
     (molas, acoplados, presos, inativos, T, índices, Kr, livres). Solta `pilhas.kg`, que só serve aqui."""
     n = len(p.nos)
     global _MAIOR_PROBLEMA
@@ -1174,7 +1174,7 @@ class Resolvido:
 
 def solucao(kl, Kr, Fr, T, ind, livre, preso, inativo, mola, acop, metodo: str, positiva: bool) -> tuple:
     """(deslocamentos globais, reações, método usado) do sistema já montado e reduzido (`_reducao`; `kl` = os GL livres
-    de `Kr`, None sem nenhum). PG.59: a parte do `resolver` que os casos do mesmo modelo repetem (`casos`)."""
+    de `Kr`, None sem nenhum). PG.60: a parte do `resolver` que os casos do mesmo modelo repetem (`casos`)."""
     ur = np.zeros(len(ind))
     usado = metodo
     if kl is not None:

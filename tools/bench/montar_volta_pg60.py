@@ -1,6 +1,6 @@
-"""PG.59: tempo de montar o pórtico grande (transferência das grelhas, vento e desaprumo) e o hash dele, sem o global.
+"""PG.60: tempo de montar o pórtico grande (transferência das grelhas, vento e desaprumo) e o hash dele, sem o global.
 
-Uso: python tools/bench/montar_volta_pg59.py <obra.estr> <…_volta1> <…_contexto>
+Uso: python tools/bench/montar_volta_pg60.py <obra.estr> <…_volta1> <…_contexto>
 Os dois arquivos são os que `aplicacoes/portico_em_etapas.py` grava na pasta temporária durante o global de uma obra em
 duas voltas (copie-os enquanto ele roda): o pórtico carregado e as grelhas resolvidas. Confere o hash com o da volta 1."""
 from __future__ import annotations

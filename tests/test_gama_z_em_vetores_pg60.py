@@ -1,4 +1,4 @@
-"""PG.59 (24/12/2026): as somas do γz em vetores (`gama_z_em_vetores`). Oráculo: o laço em Python de `desaprumo.gama_z`,
+"""PG.60 (24/12/2026): as somas do γz em vetores (`gama_z_em_vetores`). Oráculo: o laço em Python de `desaprumo.gama_z`,
 que segue no código para as obras pequenas, comparado bit a bit (o `repr` do float é exato)."""
 from __future__ import annotations
 

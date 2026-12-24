@@ -1,6 +1,6 @@
-"""PG.59: tempo da 2ª ordem global (γz) do pórtico guardado, em vetores e pelo laço em Python, e a igualdade bit a bit.
+"""PG.60: tempo da 2ª ordem global (γz) do pórtico guardado, em vetores e pelo laço em Python, e a igualdade bit a bit.
 
-Uso: python tools/bench/gama_z_em_vetores_pg59.py <…_volta1> <…_volta1-principal> [combinações pelo laço, padrão 2]
+Uso: python tools/bench/gama_z_em_vetores_pg60.py <…_volta1> <…_volta1-principal> [combinações pelo laço, padrão 2]
 Os dois arquivos são os que `aplicacoes/portico_em_etapas.py` grava na pasta temporária durante o global (copie-os
 enquanto ele roda). A comparação usa o mesmo processo e as mesmas combinações: casos verticais e um de vento."""
 from __future__ import annotations

@@ -32,7 +32,7 @@ def test_segunda_volta_reaproveita_e_da_o_mesmo_portico(monkeypatch):
 
 
 def test_modelo_vi_nao_tem_segunda_volta():
-    """PG.59 (24/12/2026): no Modelo VI o pilar que nasce em viga já está no pórtico com as lajes; a transferência não usa
+    """PG.60 (24/12/2026): no Modelo VI o pilar que nasce em viga já está no pórtico com as lajes; a transferência não usa
     a normal da 1ª volta. O pórtico remontado com normais quaisquer é o mesmo (hash), e por isso há uma volta só."""
     proj, ed, _piso, _cob, p3, _vt = _transicao()
     ed.modelo_estrutural = "VI"

@@ -82,7 +82,7 @@ CRITERIO_HIPERESTATICO = "portico_hiperestatico_sem_mulaxi"
 
 def portico_sem_mulaxi(snap: ct.AnalysisSnapshot, hash_: str | None = None) -> ct.AnalysisSnapshot | None:
     """D-2023: o snapshot com a área dos pilares (lances e lâminas) × 1 no conjunto das verticais, para o hiperestático
-    de protensão; None com o critério desligado ou sem pilar com o MULAXI (nada muda). `hash_` (PG.59): o nome dele, no
+    de protensão; None com o critério desligado ou sem pilar com o MULAXI (nada muda). `hash_` (PG.60): o nome dele, no
     lugar do hash do conteúdo."""
     if _par(snap, CRITERIO_HIPERESTATICO, 0.0) < 0.5:
         return None
@@ -103,7 +103,7 @@ def portico_sem_mulaxi(snap: ct.AnalysisSnapshot, hash_: str | None = None) -> c
 
 def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict:
     """Os casos do snapshot (todos ou `casos`) por `resolver_caso(snap, caso)`; o hiperestático de protensão das
-    verticais no `portico_sem_mulaxi` (D-2023), com o hash do snapshot para a superposição. PG.59: os casos da mesma
+    verticais no `portico_sem_mulaxi` (D-2023), com o hash do snapshot para a superposição. PG.60: os casos da mesma
     rigidez vão em sequência a `resolver_caso` (que guarda o que eles dividem); a saída fica na ordem do snapshot."""
     pedidos = [c for c in snap.casos if casos is None or c.id in casos]
     grupos: dict = {}
@@ -111,7 +111,7 @@ def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict
         grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id), []).append(c.id)
     saida = {}
     for (sem_mulaxi, _conjunto), ids in grupos.items():
-        # o nome no lugar do hash do conteúdo (PG.59: 20 s na OBRA-7), que ninguém lê: o do resultado é o do snapshot
+        # o nome no lugar do hash do conteúdo (PG.60: 20 s na OBRA-7), que ninguém lê: o do resultado é o do snapshot
         sem = portico_sem_mulaxi(snap, f"{snap.hash}-sem-mulaxi") if sem_mulaxi else None
         for caso in ids:
             r = resolver_caso(snap if sem is None else sem, caso)

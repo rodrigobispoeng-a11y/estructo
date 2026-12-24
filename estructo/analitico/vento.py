@@ -306,7 +306,7 @@ def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot,
                       _hash: bool = True) -> tuple[ct.AnalysisSnapshot, list[str]]:
     """Desaprumo (S.6, θa dos critérios) e vento no snapshot, quando o critério `analise_acoes_horizontais` está
     ligado (D-368: desligado até a comparação com o TQS); desligado devolve o snapshot como veio.
-    `_hash=False` (PG.59, uso interno): o snapshot mudado sai com o hash vazio, para quem ainda vai mexer nele."""
+    `_hash=False` (PG.60, uso interno): o snapshot mudado sai com o hash vazio, para quem ainda vai mexer nele."""
     if not ligado(projeto, edificio):
         return snap, []
     casos, av = casos_do_edificio(projeto, edificio)

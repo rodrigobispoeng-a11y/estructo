@@ -530,7 +530,7 @@ def _ajustar(nome: str, d) -> None:
             d.pop("psi", None)
 
 
-# PG.59 (24/12/2026): o texto do item escrito direto, sem montar os dicionários de `_canonico_direto` e passá-los ao
+# PG.60 (24/12/2026): o texto do item escrito direto, sem montar os dicionários de `_canonico_direto` e passá-los ao
 # `json` (o hash era 62 % da montagem do pórtico da OBRA-7: 1,1 milhão de itens). O mesmo texto do `_json`: as chaves em
 # ordem, o float pelo `float.__repr__` do arredondado, a string pelo mesmo escape do `json`; tipo que não é destes vai
 # por `_json(_canonico_direto(...))`, como antes (teste contra `_texto_canonico_original`).

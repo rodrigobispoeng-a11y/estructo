@@ -78,7 +78,7 @@ class Tabela(Mapping):
 
 
 def de_matriz(chaves, linhas: np.ndarray):
-    """PG.59: o `compactar({chave: tuple(linha)})` das linhas (`numpy.float64`) sem fazer as tuplas."""
+    """PG.60: o `compactar({chave: tuple(linha)})` das linhas (`numpy.float64`) sem fazer as tuplas."""
     chaves = list(chaves)
     if len(chaves) < MINIMO:
         return {c: tuple(v) for c, v in zip(chaves, linhas)}

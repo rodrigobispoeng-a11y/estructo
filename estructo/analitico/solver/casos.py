@@ -1,4 +1,4 @@
-"""PG.59 (24/12/2026): os casos de carga do mesmo modelo com a estrutura montada uma vez. Sem Qt.
+"""PG.60 (24/12/2026): os casos de carga do mesmo modelo com a estrutura montada uma vez. Sem Qt.
 
 `snapshot.resolver_snapshot` monta o problema inteiro a cada caso: eixos, propriedades, elementos e rigidez de todas as
 barras, a matriz global e a redução dos apoios. No pórtico da OBRA-7 (186 mil elementos, 645 mil graus de liberdade)

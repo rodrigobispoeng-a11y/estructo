@@ -21,7 +21,7 @@ from estructo.lajes import processamento as lpr
 from estructo.modelo import Criterio
 from tests.test_fatia_laje_nervurada import caso
 
-pytestmark = pytest.mark.usefixtures("vigas_sem_mesa_na_nervurada")
+pytestmark = pytest.mark.usefixtures("vigas_sem_mesa_na_nervurada", "borda_da_nervurada_em_t_antes_d2640")
 
 EIXOS_Y = [round(0.255 + 0.61 * j, 3) for j in range(10)]
 

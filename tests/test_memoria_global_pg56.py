@@ -242,3 +242,15 @@ def test_detalhes_aplicados_pelo_global_nao_mudam_a_chave(memoria):
     andamento = []
     eg.executar(proj, ed, eg.DIMENSIONAR["pilares"] + ("lajes",), detalhar=True, aviso=andamento.append)
     assert {a.passo for a in andamento if "último processamento" in a.texto} == {eg.PORTICO, eg.VIGAS}
+
+
+def test_processos_mortos_nao_prendem_a_planta_que_espera_a_grelha():
+    """PG.57: a grelha cai com os processos mortos (Cancelar, falta de memória) e o aviso roda na linha de controle do
+    executor com a trava dele presa: mandar a planta dali travava o programa. A planta fica com o mesmo erro."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    ex = ProcessPoolExecutor(1)
+    planta = eg._planta_depois_da_grelha(ex, "E", "P", ex.submit(os._exit, 1))
+    assert isinstance(planta.exception(timeout=30), BrokenProcessPool)
+    ex.shutdown(wait=True)

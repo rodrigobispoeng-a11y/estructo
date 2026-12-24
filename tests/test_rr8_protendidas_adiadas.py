@@ -39,7 +39,7 @@ def test_planta_que_nao_refaz_calcula_na_grelha_que_ficou(monkeypatch):
     from estructo import execucao_global as eg
     chamadas = _espiao(monkeypatch)
 
-    def falha(ex, projeto, edificio, portico, refazer, trocar, vigas, grelhas, checar):
+    def falha(ex, projeto, edificio, portico, refazer, trocar, vigas, grelhas, checar, arquivo=None):
         saida = {}
         for pid in refazer:
             f = Future()

@@ -1828,6 +1828,13 @@ class ProcessamentoMixin:
             CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
         return self._calculadora_furo_viga
 
+    def abrir_conversor_unidades(self):
+        """P.12e3: conversor de unidades, em janela própria. Nada entra no projeto."""
+        from estructo_ui.janelas.conversor_unidades import ConversorUnidades
+        self._conversor_unidades = ConversorUnidades()
+        self._conversor_unidades.show()
+        return self._conversor_unidades
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

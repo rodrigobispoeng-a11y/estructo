@@ -37,5 +37,6 @@ DICAS = {
                                "por aderência da NBR 6118, procedimento França 9406), fora do modelo.",
     "calculadora.furo_viga": "Calculadora de furo em viga: dispensa da verificação, seção com o furo e reforço (NBR 6118, "
                              "13.2.5.1), fora do modelo.",
+    "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
 }

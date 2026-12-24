@@ -18,6 +18,11 @@ Nós na mesma linha transversal (até 1 cm) dividem a célula em partes iguais. 
 passa em sr (provado no teste). Todos os nós na mesma linha transversal (I = 0): força dividida pelas larguras e a
 torção F·(sr − s̄) como momento em torno de Z, dividido igualmente entre os nós.
 
+Piso com planta diferente da de cima (D-2627, critério `vento_faixa_de_cima_no_pe`, como o TQS): a meia faixa de cima
+do piso vai ao pé dos lances que nascem nele e a resultante fica no centro da fachada da planta de cima; a meia faixa
+de baixo segue nos topos dos lances que chegam, com a planta do próprio piso. Com «não», a força inteira do piso vai
+aos topos dos lances que chegam (D-366). Com os mesmos nós e a mesma extensão as duas regras coincidem.
+
 Casos: com excentricidade, dois por direção («Vento 90° +e» e «Vento 90° -e», D-367, decisão do Eng. Rodrigo de
 27/11/2026: 8 casos com os ângulos padrão); sem excentricidade, um («Vento 90°»). Tipo «vento» (ψ0 = 0,6, ψ1 = 0,3,
 ψ2 = 0, NBR 6118:2023, tabela 11.2), conjunto ELU_horizontal, como o desaprumo (S.6).
@@ -66,6 +71,11 @@ def _extensao(pontos, angulo):
     tx, ty = _transversal(angulo)
     s = [x * tx + y * ty for x, y in pontos]
     return (min(s), max(s)) if s else None
+
+
+def _mesma_extensao(a, b) -> bool:
+    return (a is None and b is None) or (a is not None and b is not None
+                                         and all(abs(p - q) <= 1e-6 for p, q in zip(a, b)))
 
 
 def larguras_das_faixas(edificio, angulo: float) -> list[float]:
@@ -138,6 +148,23 @@ def _nos_dos_pisos(snap: ct.AnalysisSnapshot, cotas, recebe) -> dict[int, list[t
     return {k: sorted(v.values(), key=_pela_posicao) for k, v in achados.items()}     # A2: soma pela posição
 
 
+def _nos_dos_pes(snap: ct.AnalysisSnapshot, cotas, recebe) -> dict[int, list[tuple[ct.NoAnalitico, str]]]:
+    """{índice do piso: [(nó de pé de lance de pilar que nasce no piso, id do pilar)]} (D-2627)."""
+    nos = {n.id: n for n in snap.nos}
+    achados: dict[int, dict[str, tuple[ct.NoAnalitico, str]]] = {}
+    for b in snap.barras:
+        if b.tipo != "portico" or not b.origem or b.origem[0].elemento_id not in recebe:
+            continue
+        a, c = nos[b.no_i], nos[b.no_j]
+        if abs(a.z - c.z) < 1e-6:
+            continue
+        pe = a if a.z < c.z else c
+        k = min(range(len(cotas)), key=lambda i: abs(cotas[i] - pe.z))
+        if abs(cotas[k] - pe.z) <= TOL_COTA:
+            achados.setdefault(k, {})[pe.id] = (pe, b.origem[0].elemento_id)
+    return {k: sorted(v.values(), key=_pela_posicao) for k, v in achados.items()}
+
+
 def _nos_da_base(snap: ct.AnalysisSnapshot, cota: float, recebe) -> list[tuple[ct.NoAnalitico, str]]:
     """Nós de pé dos lances de pilar que nascem na cota do piso mais baixo (D-366: a meia faixa de baixo vai ao pé do
     lance, como no .POR do TQS V22); nenhum: os nós dos vínculos dos pilares que recebem vento."""
@@ -192,10 +219,13 @@ def distribuir(posicoes, forca: float, extensao: tuple[float, float], alvo: floa
 
 
 def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
-              base_no_primeiro_piso: bool = False) -> tuple[ct.AnalysisSnapshot, list[str]]:
+              base_no_primeiro_piso: bool = False,
+              faixa_de_cima_no_pe: bool = False) -> tuple[ct.AnalysisSnapshot, list[str]]:
     """O snapshot com um caso por `CasoDeVento` (cargas nodais nos nós de topo dos lances de pilar de cada piso e, a meia
     faixa da base, no pé dos lances da cota mais baixa). `base_no_primeiro_piso` (D-2351, critério
-    `vento_base_no_primeiro_piso`, como o TQS V26): a meia faixa da base soma-se à força do 1º piso."""
+    `vento_base_no_primeiro_piso`, como o TQS V26): a meia faixa da base soma-se à força do 1º piso.
+    `faixa_de_cima_no_pe` (D-2627, critério `vento_faixa_de_cima_no_pe`, como o TQS): a meia faixa acima de cada piso
+    vai ao pé dos lances que nascem nele, com a extensão da planta de cima."""
     if not casos:
         return snap, []
     inst = edificio.instancias()
@@ -203,6 +233,7 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
     todos = {p.id for p in edificio.pilares}
     marcados = {p.id for p in edificio.pilares if getattr(p, "recebe_vento", True)}
     pisos = _nos_dos_pisos(snap, cotas, marcados or todos)
+    pes = _nos_dos_pes(snap, cotas, marcados or todos) if faixa_de_cima_no_pe else {}
     existentes = {k.id for k in snap.casos}
     exc = float(edificio.vento.excentricidade) / 100.0
     novos_casos, nodais, avisos = list(snap.casos), list(snap.cargas_nodais), []
@@ -241,18 +272,28 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
                               f"{piso.forca:.2f} kN fora do pórtico")
                 continue
             ext = _extensao(_pontos(edificio, inst[k]), caso.angulo)
-            pos = [n.x * tx + n.y * ty for n, _p in nos]
-            if ext is None:
-                ext = (min(pos), max(pos))
-            e = exc * (ext[1] - ext[0])            # 6.1.4: e pela largura da planta do próprio piso (D-366)
-            alvo = 0.5 * (ext[0] + ext[1]) + caso.sinal * e
-            forcas, mz = distribuir(pos, piso.forca, ext, alvo)
-            for (no, pilar), f in zip(nos, forcas):
+            partes = [(piso.forca, nos, ext)]
+            if faixa_de_cima_no_pe and piso.de_cima > 1e-9 and pes.get(k) and k + 1 < len(inst):
+                ext_cima = _extensao(_pontos(edificio, inst[k + 1]), caso.angulo)
+                if [n.id for n, _p in pes[k]] != [n.id for n, _p in nos] or not _mesma_extensao(ext, ext_cima):
+                    partes = [(piso.forca - piso.de_cima, nos, ext), (piso.de_cima, pes[k], ext_cima)]
+            no_piso: dict[str, list] = {}          # nó: [nó, pilar, força, momento]; as duas partes somam no mesmo nó
+            for forca, nos_parte, ext_parte in partes:
+                pos = [n.x * tx + n.y * ty for n, _p in nos_parte]
+                if ext_parte is None:
+                    ext_parte = (min(pos), max(pos))
+                e = exc * (ext_parte[1] - ext_parte[0])        # 6.1.4: e pela largura da planta da parte (D-366)
+                alvo = 0.5 * (ext_parte[0] + ext_parte[1]) + caso.sinal * e
+                forcas, mz = distribuir(pos, forca, ext_parte, alvo)
+                for (no, pilar), f in zip(nos_parte, forcas):
+                    soma = no_piso.setdefault(no.id, [no, pilar, 0.0, 0.0])
+                    soma[2] += f
+                    soma[3] += -mz / len(nos_parte)
+            for no, pilar, f, m in no_piso.values():
                 origem = (ct.OrigemAnalitica(pilar, 0, "carga", None, inst[k].indice, 1, "vento"),)
                 # momento de Z de uma força F·d em s·t: (t × d)z·s·F = −s·F; o que sobra vai como momento nodal
                 nodais.append(ct.CargaNodal(ct.id_curto("CV", caso.nome, no.id), caso.nome, no.id,
-                                            (ct.arred(f * dx), ct.arred(f * dy), 0.0),
-                                            (0.0, 0.0, ct.arred(-mz / len(nos))), origem))
+                                            (ct.arred(f * dx), ct.arred(f * dy), 0.0), (0.0, 0.0, ct.arred(m)), origem))
     return ct.com_hash(replace(snap, casos=tuple(novos_casos), cargas_nodais=tuple(nodais))), avisos
 
 
@@ -267,13 +308,19 @@ def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.
         return snap, []
     casos, av = casos_do_edificio(projeto, edificio)
     snap, avisos = desaprumo_do_edificio(projeto, edificio, snap, casos)
-    snap, av2 = com_vento(snap, edificio, casos, base_no_primeiro_piso(projeto, edificio))
+    snap, av2 = com_vento(snap, edificio, casos, base_no_primeiro_piso(projeto, edificio),
+                          faixa_de_cima_no_pe(projeto, edificio))
     return snap, avisos + av + av2
 
 
 def base_no_primeiro_piso(projeto, edificio) -> bool:
     """D-2351: o critério `vento_base_no_primeiro_piso` (padrão sim, como o TQS)."""
     return bool(_valor(projeto, edificio, "vento_base_no_primeiro_piso"))
+
+
+def faixa_de_cima_no_pe(projeto, edificio) -> bool:
+    """D-2627: o critério `vento_faixa_de_cima_no_pe` (padrão sim, como o TQS)."""
+    return bool(_valor(projeto, edificio, "vento_faixa_de_cima_no_pe"))
 
 
 def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: list[CasoDeVento]):
@@ -313,6 +360,7 @@ __all__ = [
     "com_vento",
     "desaprumo_do_edificio",
     "distribuir",
+    "faixa_de_cima_no_pe",
     "larguras_das_faixas",
     "ligado",
     "nome_do_caso",

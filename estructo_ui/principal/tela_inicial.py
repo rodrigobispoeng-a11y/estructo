@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import copy
 import time
+from contextlib import contextmanager
+
 import shiboken6
 from PySide6.QtCore import QTimer
 from PySide6.QtCore import Qt
@@ -694,8 +696,34 @@ class TelaInicialMixin:
         from estructo.desenho import folha as fl
         # GD.13 (14/12/2026): a aba nasce com as caixas dos documentos já contadas (comandos anteriores e as fatias de
         # `_caixas_em_fatias`, enquanto a tela está parada)
-        with fl.memoria(self.chave_memoria_folhas()):
-            return self._abrir_folha(edificio, folha, folha_id)
+        aba = None
+        with self._uma_pintura_ao_abrir(lambda: aba), fl.memoria(self.chave_memoria_folhas()):
+            aba = self._abrir_folha(edificio, folha, folha_id)
+        return aba
+
+    @contextmanager
+    def _uma_pintura_ao_abrir(self, aba_da_folha):
+        """GD.28 (24/12/2026): a folha pintada uma vez ao abrir. O Qt pedia a pintura da janela no meio da montagem da
+        aba, antes de assentar os tamanhos (`LayoutRequest`) e as mudanças da cena, e estes pediam outra: a planta
+        inteira duas vezes (até ~70 ms a mais nas fôrmas grandes da OBRA-7). Aqui a área das abas não pinta enquanto a
+        aba se monta; o que ficou na fila se resolve antes, e ela pinta no fim, já no lugar.
+        `aba_da_folha()`: a aba aberta (None se a montagem falhou), lida depois do bloco."""
+        from PySide6.QtCore import QCoreApplication, QEvent
+        abas = self.abas_centrais
+        if not abas.updatesEnabled():           # já dentro de outra montagem: quem a começou pinta no fim
+            yield
+            return
+        abas.setUpdatesEnabled(False)
+        try:
+            yield
+            aba = aba_da_folha()
+            if aba is not None:
+                for _ in range(2):              # assentar um tamanho pode pedir outro
+                    QCoreApplication.sendPostedEvents(None, QEvent.Type.PolishRequest)
+                    QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+                QCoreApplication.sendPostedEvents(aba.vista.cena, QEvent.Type.MetaCall)
+        finally:
+            abas.setUpdatesEnabled(True)
 
     def _abrir_folha(self, edificio, folha, folha_id):
         from estructo_ui.folha.vista_folha import AbaFolha

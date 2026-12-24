@@ -218,7 +218,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-2600 (EST-OP-CARGAS-16B, FOR0001.POR/.RSX e PORALF do TQS): o TQS guarda E em tf/m² com 1 tf = 10 kN (C30 com
     # Secante+10%: 29 522 MPa → 2,952E6) e as cargas em tf de 9,80665 kN; os deslocamentos dele são 1,0197 × os do E da 8.2.8
     DefinicaoCriterio("segunda_ordem_modulo_tf_tqs",
-                      "Estabilidade: γz, FAVt e P-Δ com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
+                      "Estabilidade: γz, FAVt, P-Δ e NLFG com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-2603 (EST-OP-CARGAS-16B, PORTELS.POR, PORALF.LST e GRELHANL.DAT do TQS): o mesmo módulo em tf/m² a 10 kN por tf nos

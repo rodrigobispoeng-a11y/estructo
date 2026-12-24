@@ -261,16 +261,18 @@ def curvaturas(secao, n: float, mx: float, my: float) -> tuple[float, float] | N
 
 
 def rigidez_da_barra(sec: SecaoArmada, secao, esforco, eixos, ei_c: tuple[float, float], iyz: bool,
-                     crit: CriteriosNLFG) -> tuple[float, float | None] | None:
+                     crit: CriteriosNLFG, fator: float = 1.0) -> tuple[float, float | None] | None:
     """(EIy, EIz) da barra nos eixos locais (EIz None na viga: a lateral fica a do modelo), com `esforco` = (N tração +, My, Mz) de cálculo no meio dela; None quando o
-    equilíbrio não fecha. `secao`: a de `_secao_da_rigidez`."""
-    n, my_l, mz_l = -esforco[0], esforco[1], esforco[2]
+    equilíbrio não fecha. `secao`: a de `_secao_da_rigidez`. `fator` (D-2744): 1,0197 põe os esforços na curva a 10 kN por
+    tf, como o TQS (tensões em tf/m² a 10 kN, esforços em tf de 9,80665 kN); a EI sai na mesma base da EIc do modelo."""
+    n, my_l, mz_l = (fator * q for q in (-esforco[0], esforco[1], esforco[2]))
+    nulo_abaixo = fator * M_NULO
     a, b = _versores(sec, eixos)
     y, z = np.array(eixos[1], dtype=float), np.array(eixos[2], dtype=float)
     vetor = my_l * y + mz_l * z
     if sec.tipo == VIGA:
         mx = -float(vetor @ a)
-        if abs(mx) < M_NULO:
+        if abs(mx) < nulo_abaixo:
             return ei_c[0], None
         if crit.curva_obliqua:
             c = curvaturas(secao, n, mx, 0.0)
@@ -292,7 +294,7 @@ def rigidez_da_barra(sec: SecaoArmada, secao, esforco, eixos, ei_c: tuple[float,
     else:
         m = (my_l, mz_l)
         g_m = g if crit.momento_por_gama_f3 else 1.0
-        nulo = [abs(q) < M_NULO for q in m]
+        nulo = [abs(q) < nulo_abaixo for q in m]
         if all(nulo):
             return ei_c
         c = curvaturas(secao, n / g, -float(vetor @ a) / g_m, -float(vetor @ b) / g_m)
@@ -462,6 +464,7 @@ class _Preparo:
     eixos: dict
     elasticos: dict                               # caso → esforços do pórtico linear
     f_kg: float
+    fator_tf: float                               # `desaprumo.fator_modulo_tf_tqs`: 1,0197 como o TQS, 1 sem ele
     memo: dict = field(default_factory=dict)
 
 
@@ -503,7 +506,8 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
     # matriz geométrica consistente sempre: a corda perderia parte do efeito dentro de cada pedaço
     snap2 = replace(snap2, parametros=tuple(x for x in snap2.parametros if x.chave != "p_delta_matriz_consistente")
                     + (ct.Parametro("p_delta_matriz_consistente", 1.0, "NLFG"),))
-    f_kg = dp.fator_modulo_tf_tqs(snap2) / crit.gama_f3          # D-1961 e D-2600, como o P-Δ
+    fator_tf = dp.fator_modulo_tf_tqs(snap2)
+    f_kg = fator_tf / crit.gama_f3                               # D-1961 e D-2600, como o P-Δ
     linear = cm.resolver_casos(snap2)
     final = snap2
     if elastico is not None:
@@ -514,7 +518,7 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
         if sem_mulaxi:
             linear.update(vt.resolver_casos(final, ss.resolver_snapshot, sem_mulaxi))
     p = _Preparo(crit, snap2, final, armadas, ei_1, iyz, next(iter(linear.values())).eixos,
-                 {c: r.esforcos for c, r in linear.items()}, f_kg)
+                 {c: r.esforcos for c, r in linear.items()}, f_kg, fator_tf)
     del linear
     saida: list[ResultadoCombinacao] = []
     for r, novos in _combinacoes(p, list(combinacoes), processos, andamento, cancelar or (lambda: False)):
@@ -605,7 +609,7 @@ def _uma_combinacao(p: _Preparo, comb) -> tuple[ResultadoCombinacao, list[str]]:
         for _volta in range(crit.voltas_rigidez):
             nova, falhas = {}, []
             for bid, (a, sr) in armadas.items():
-                ei = rigidez_da_barra(a, sr, _meio(esf[bid]), eixos[bid], ei_1[bid], p.iyz[bid], crit)
+                ei = rigidez_da_barra(a, sr, _meio(esf[bid]), eixos[bid], ei_1[bid], p.iyz[bid], crit, p.fator_tf)
                 if ei is None:
                     falhas.append(bid)
                 else:
@@ -627,7 +631,7 @@ def _uma_combinacao(p: _Preparo, comb) -> tuple[ResultadoCombinacao, list[str]]:
                       "ficaram com a rigidez do pórtico: " + ", ".join(_rotulo(snap2, barra_de[b]) for b in falhas[:6])
                       + (" e outras" if len(falhas) > 6 else ""))
     r.esforcos = {b: tuple(map(float, v)) for b, v in esf.items()}
-    g = crit.gama_f3 if crit.nlg else 1.0
+    g = (crit.gama_f3 if crit.nlg else 1.0) / p.fator_tf          # os deslocamentos com o módulo a 10 kN por tf
     r.deslocamentos = {n: tuple(float(x) / g for x in v) for n, v in desl.items()}
     if crit.verificar:
         for bid, (a, _sr) in armadas.items():

@@ -10,4 +10,7 @@
 - **Revisão independente:** reprovou a primeira versão (depois de um global cancelado, com erro ou só de um grupo, a janela abria com os
   pilares do modelo antigo). Agora só vale o último global que deu pilares, vigas e pórtico, com a assinatura do modelo de hoje; os três
   cenários estão no teste.
+- **Conversão do tf como o TQS:** os esforços entram na curva N-M-1/r e os deslocamentos saem a 10 kN por tf, pelo critério
+  `segunda_ordem_modulo_tf_tqs` (já valia na matriz geométrica). Na mesma unidade a EI fica em 0,996 (pilares) e 1,001 (vigas) da do TQS; os
+  esforços finais da comparação da D-2744 não mudam.
 - **Pendente:** ok visual do Eng. Rodrigo; tempo num edifício grande não medido.

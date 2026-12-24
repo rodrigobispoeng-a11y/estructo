@@ -81,6 +81,19 @@ def test_pilar_elastico_contra_a_viga_coluna(gama_f3):
     assert c.deslocamentos[topo][0] == pytest.approx((base - 8.4 * L) / 560.0, rel=1e-4)
 
 
+def test_conversao_do_tf_do_tqs_no_equilibrio():
+    """D-2744: com o módulo a 10 kN por tf a coluna tem EI/1,0197, no momento e no deslocamento: v = (M_base − H·L)/N."""
+    f = 10.0 / 9.80665
+    s, _ = _modelo(M=0.0)
+    s = replace(s, hash="", parametros=(*s.parametros, ct.Parametro("segunda_ordem_modulo_tf_tqs", 1.0, "teste")))
+    c = nlfg.analisar(s, [COMB], lambda _s, _b, _o: None, nlfg.CriteriosNLFG()).combinacoes[0]
+    k = math.sqrt(560.0 * f / (1.1 * EI))
+    base = max(abs(e[g]) for e in c.esforcos.values() for g in (4, 5, 10, 11))
+    assert base == pytest.approx(8.4 * math.tan(k * L) / k, rel=1e-4)
+    topo = max(s.nos, key=lambda n: n.z).id
+    assert c.deslocamentos[topo][0] == pytest.approx((base - 8.4 * L) / 560.0, rel=1e-4)
+
+
 def test_carga_acima_da_critica_e_instavel():
     s, _ = _modelo(P=1.05 * math.pi ** 2 * EI / (4 * L * L) / 1.4, M=0.0)
     r = nlfg.analisar(s, [COMB], lambda _s, _b, _o: None, nlfg.CriteriosNLFG(gama_f3=1.0))
@@ -106,6 +119,11 @@ def test_ei_da_viga_a_mao():
     # o sentido tem de ser o do `combinacoes`: viga biapoiada com carga para baixo traciona embaixo
     assert _sentido_da_viga() == (1 if certos[0] is eis[0] else -1)
     assert nlfg.rigidez_da_barra(a, sr, (0.0, 0.5, 0.0), eixos, (6e4, 1e4), False, crit) == (6e4, None)
+    # como o TQS: o momento em tf de 9,80665 kN entra na curva a 10 kN por tf, e a EI sai nessa base
+    f, sinal = 10.0 / 9.80665, 1.0 if certos[0] is eis[0] else -1.0
+    tf = nlfg.rigidez_da_barra(a, sr, (0.0, sinal * m / f, 0.0), eixos, (6e4, 1e4), False, crit, f)
+    assert tf[0] == pytest.approx(m * x / 1e-3, rel=2e-3)
+    assert nlfg.rigidez_da_barra(a, sr, (0.0, 0.97, 0.0), eixos, (6e4, 1e4), False, crit, f) == (6e4, None)
 
 
 def _sentido_da_viga() -> int:

@@ -35,6 +35,7 @@ def caso():
     return proj, ed, cob
 
 
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")    # a linha sobre a face passava até o canto de cima
 def test_barra_sobre_a_face_ate_o_canto_do_pilar():
     proj, ed, cob = caso()
     s = gr.gerar(proj, ed, cob.id)

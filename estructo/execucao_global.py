@@ -671,7 +671,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 avisar(passo, 0, 0, "Tensão no solo, recalque, flexão, cortante e punção do radier")
                 try:
                     from estructo.fundacoes import radier
-                    pronto = acoes.pop(passo, None)          # PG.74: calculado antes de o pórtico sair, ou com ele de volta
+                    pronto = acoes.pop(passo, None)          # PG.75: calculado antes de o pórtico sair, ou com ele de volta
                     r.radiers = pronto if pronto is not None else radier.processar(projeto, edificio, portico=portico_da_fundacao(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
@@ -1369,7 +1369,7 @@ def _soltar_portico(portico, arquivo) -> bool:
 def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
     """PG.64 (24/12/2026): {passo: o que ele lê do pórtico} das fundações do plano, com o pórtico ainda na memória e a 2ª
     ordem dos pilares já feita (a mesma conta, que cada fundação repetia depois de reler o pórtico). A que falha fica de
-    fora: o passo dela relê o pórtico e o erro sai nele, como antes. PG.74: o radier lê a laje inteira dentro do pórtico, não
+    fora: o passo dela relê o pórtico e o erro sai nele, como antes. PG.75: o radier lê a laje inteira dentro do pórtico, não
     só a base dos pilares; como leva poucos segundos com a 2ª ordem pronta, sai daqui já dimensionado (sem isso, o passo dele
     recebia o pórtico vazio e resolvia outro: 601 s e o pico do global na OBRA-7)."""
     from estructo.fundacoes.blocos import processamento as pb

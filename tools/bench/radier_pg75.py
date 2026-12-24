@@ -1,7 +1,7 @@
-"""O passo «Radier» do global de uma obra grande, com o pórtico lido do arquivo (PG.74, 24/12/2026).
+"""O passo «Radier» do global de uma obra grande, com o pórtico lido do arquivo (PG.75, 24/12/2026).
 
-    PYTHONHASHSEED=0 python tools/bench/radier_pg74.py rodar <raiz do código> <obra.estr> <portico.pk> <saida.pk> [perfil]
-    python tools/bench/radier_pg74.py comparar <a.pk> <b.pk>
+    PYTHONHASHSEED=0 python tools/bench/radier_pg75.py rodar <raiz do código> <obra.estr> <portico.pk> <saida.pk> [perfil]
+    python tools/bench/radier_pg75.py comparar <a.pk> <b.pk>
 
 `portico.pk` é o arquivo do pórtico do global (o roteiro do PG.64 o guarda). Escreve o tempo e a memória de cada parte do
 passo e guarda o texto de cada radier; `comparar` exige os textos iguais. `perfil`: as funções mais caras, pelo cProfile."""

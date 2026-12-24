@@ -1,4 +1,4 @@
-"""PG.74 (24/12/2026): com o pórtico fora do processo principal nos pilares (PG.63), o passo do radier recebia o pórtico vazio e resolvia outro
+"""PG.75 (24/12/2026): com o pórtico fora do processo principal nos pilares (PG.63), o passo do radier recebia o pórtico vazio e resolvia outro
 (OBRA-7: 601 s e o pico de memória do global). Oráculo: o mesmo global com o pórtico na memória."""
 import copy
 

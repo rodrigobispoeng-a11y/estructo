@@ -691,11 +691,13 @@ class _InversaEsparsa:
     @classmethod
     def inversa(cls, E):
         from scipy.sparse.linalg import splu
+
+        from estructo.analitico.solver.nucleo import pivos_da_lu
         try:
             f = splu(E, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
         except RuntimeError:                                 # singular
             return None
-        pivos = f.U.diagonal()
+        pivos = pivos_da_lu(f)
         return cls(E, f) if pivos.min() > PIVO_MINIMO * pivos.max() else None
 
     def __matmul__(self, R):

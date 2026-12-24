@@ -46,6 +46,7 @@ from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import tensoes as te
 from estructo_ui.janelas.bacia_recalques import PainelBacia
 from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
+from estructo_ui.janelas import esforcos_fundacao as ef
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
@@ -84,8 +85,10 @@ def criterios_com(projeto, edificio, valores: dict[str, float]) -> list:
 
 
 class JanelaInteracao(QDialog):
-    def __init__(self, projeto, edificio, pai: QWidget | None = None, *, configurar=None, calcular=None, ir_para=None):
-        """`configurar(critérios)`: aplica a lista nova no projeto. `calcular()`: o `ModeloConjunto`. `ir_para(bloco)`: mostra na planta."""
+    def __init__(self, projeto, edificio, pai: QWidget | None = None, *, configurar=None, calcular=None, ir_para=None, no_portico=None):
+        """`configurar(critérios)`: aplica a lista nova no projeto. `calcular()`: o `ModeloConjunto`. `ir_para(bloco)`: mostra na planta.
+        `no_portico()`: abre o pórtico com a fundação no visualizador de esforços."""
+        self.no_portico = no_portico
         super().__init__(pai)
         self.projeto, self.edificio, self.configurar, self.calcular, self.ir_para = projeto, edificio, configurar, calcular, ir_para
         self.modelo = None
@@ -139,6 +142,13 @@ class JanelaInteracao(QDialog):
         botoes.addWidget(self.botao_agregar)
         botoes.addWidget(self.botao_relatorio)
         col.addLayout(botoes)
+        self.botao_portico = self._botao("porticoInteracao", "somente_fundacao", "Ver no pórtico espacial",
+                                         "Abre o pórtico com os blocos, as estacas e as molas do solo: diagramas, deslocamentos e reações do solo")
+        self.botao_portico.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.botao_portico.setMinimumSize(312, 48)
+        self.botao_portico.clicked.connect(lambda: self.no_portico())
+        self.botao_portico.setVisible(self.no_portico is not None)
+        col.addWidget(self.botao_portico)
         self.estado = QLabel()
         self.estado.setObjectName("estadoInteracao")
         self.estado.setWordWrap(True)
@@ -393,6 +403,7 @@ class JanelaInteracao(QDialog):
         elif not texto:
             texto = "Confira os critérios e clique em Processar o conjunto."
         self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.rasas) and not self.valores() and not self._vencido)
+        self.botao_portico.setEnabled(self.modelo is not None and bool(self.modelo.elementos) and not self.valores() and not self._vencido)
         self.estado.setText(texto)
         # a função não guarda a janela: um ciclo rótulo-janela faria a coleta de lixo destruir a janela fora de ordem
         pintar(self.estado, lambda nome=cor or "ambar": f"font-weight:600; color:{getattr(CORES, nome)};")
@@ -673,9 +684,13 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
         if principal.projeto is projeto:
             principal._configurar(SubstituirCriterios(projeto, criterios, projeto.norma))
 
+    def no_portico():
+        if principal.projeto is projeto:
+            principal.abrir_visualizador_esforcos(ef.PREFIXO + mbl.MINIMO, "N")
+
     planta = {b.id: pav.id for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
     ir = getattr(principal, "ir_para_aviso", None)
     janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=resolver,
-                             ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None)
+                             ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None, no_portico=no_portico)
     janela.show()
     return janela

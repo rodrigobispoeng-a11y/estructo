@@ -120,6 +120,7 @@ class Ferro:
     # L.10n7b (D-507): o U curto da borda livre da maciça não leva os comprimentos dos trechos na planta (a perna e as
     # abas, de poucos cm, se sobrepunham); ficam cotados no detalhe típico «BORDA LIVRE»
     medidas_na_planta: bool = True
+    largura_da_faixa_na_planta: bool = True   # D-2643: False = sem o «(L)» (a chamada já diz as barras contadas)
     # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o ferro desenhado na elevação é a VISTA de outro,
     # a cópia cotada acima ou abaixo (`vinculo` = id dela). A vista não conta na tabela; mexer numa leva a outra junto
     vinculo: str = ""
@@ -1112,7 +1113,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         afs = AFASTAMENTO_TEXTO_LAJE_MM if getattr(f, "lado_texto_faixa", 1.0) >= 0 else -(AFASTAMENTO_TEXTO_LAJE_MM + alt)
         meio = (ponta[0] - lx[0] * recuo + nrm[0] * afs * mm,
                 ponta[1] - lx[1] * recuo + nrm[1] * afs * mm)
-        if not e_estribo(f) and fx.comprimento >= 0.005:       # uma barra só: sem o «(0)», que não diz nada (D-2558)
+        if not e_estribo(f) and fx.comprimento >= 0.005 and f.largura_da_faixa_na_planta:       # uma barra só: sem o «(0)», que não diz nada (D-2558)
             textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))

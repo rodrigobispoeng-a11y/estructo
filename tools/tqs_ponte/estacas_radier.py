@@ -1,4 +1,4 @@
-r"""SE.5g (D-2852): insere no Modelador do TQS as estacas do radier do pacote de ida e confere as molas delas na grelha processada.
+r"""SE.5g (D-2853): insere no Modelador do TQS as estacas do radier do pacote de ida e confere as molas delas na grelha processada.
 
 O pacote Python do TQS só lê e move a estaca de radier (`SlabFoundationPile`), não a cria. O Modelador a cria pelos comandos Lajes › Radier ›
 «Dados de estacas» (uma janela) e «Inserir estacas» (pontos e Enter), acionados aqui pela «Ponte Claude», em segundo plano, como as RPUs em
@@ -115,7 +115,7 @@ def conferir(edificio: Path, ests) -> list[str]:
             x, y, kz = e["ponto"][0] / 100.0, e["ponto"][1] / 100.0, e["molas"][0]
             no = next((v for xn, yn, v in molas if math.hypot(xn - x, yn - y) < NO_CRUZAMENTO), None)
             if no is None or not any(math.isclose(k, kz, rel_tol=2e-3, abs_tol=0.01) for k in no):
-                avisos.append(f"{planta}, {e['nome']}: a mola de {kz:g} tf/m não está na grelha do TQS; confira a estaca no Modelador (D-2852)")
+                avisos.append(f"{planta}, {e['nome']}: a mola de {kz:g} tf/m não está na grelha do TQS; confira a estaca no Modelador (D-2853)")
             elif len(no) > 1:
                 avisos.append(f"{planta}, {e['nome']}: a estaca caiu num cruzamento da malha do TQS, que ignora a mola dela no cálculo; desloque-a "
                               "alguns centímetros e processe de novo (D-2819)")

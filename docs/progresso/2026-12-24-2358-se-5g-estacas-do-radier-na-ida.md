@@ -5,4 +5,4 @@
   antes de salvar. Se a inserção falha, o edifício não é processado.
 - **Depois de processar:** a grelha é lida e sai aviso da estaca sem mola ou em cima de um cruzamento da malha, que o TQS ignora (D-2819).
 - **Comparado no TQS:** grelha e reações iguais às do edifício com as estacas inseridas à mão.
-- **Testes:** `tests/test_tqs_ponte_estacas_radier_se5g.py`. Dúvida: D-2852.
+- **Testes:** `tests/test_tqs_ponte_estacas_radier_se5g.py`. Dúvida: D-2853.

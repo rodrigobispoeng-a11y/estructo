@@ -56,7 +56,7 @@ def projeto_radier_bordo() -> Projeto:
 
 
 def projeto_radier_estacas(horizontal: float = 0.0) -> Projeto:
-    """SE.5g (D-2852): o radier estaqueado do EST-RADIER-EST, com seis estacas de 40 cm e 12 m e 5000 tf/m, para a ida ao TQS. A E2 fica num
+    """SE.5g (D-2853): o radier estaqueado do EST-RADIER-EST, com seis estacas de 40 cm e 12 m e 5000 tf/m, para a ida ao TQS. A E2 fica num
     cruzamento da malha de propósito. Com `horizontal` (tf/m), as duas últimas têm 50 cm e molas em X e Y."""
     proj = projeto_radier(nome="RADIER-IDA")
     pontos = ((3.43, 1.07), (3.5, 3.5), (3.5, 6.0), (8.5, 1.0), (8.5, 3.5), (8.5, 6.0))

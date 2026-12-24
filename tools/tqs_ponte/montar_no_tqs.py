@@ -756,7 +756,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 ops.append(("laje_base_elastica", p["nome"], lj["nome"],
                             *(float(x) for x in lj["base_elastica"][:3])))
             if lj.get("estacas"):
-                # SE.5g (D-2852): a API não cria estaca de radier; `estacas_radier.py` as insere pelo comando do Modelador
+                # SE.5g (D-2853): a API não cria estaca de radier; `estacas_radier.py` as insere pelo comando do Modelador
                 ops.append(("estacas_radier", p["nome"], lj["nome"], tuple(lj["estacas"])))
             if lj.get("nivel_auxiliar"):
                 ops.append(("pax", p["nome"], "laje", lj["nome"], int(lj["nivel_auxiliar"])))
@@ -2268,7 +2268,7 @@ def _fechado(pontos) -> list:
 
 
 def inserir_estacas(B, nome: str, pasta_tqs: str, ests: list[tuple]) -> str | None:
-    """SE.5g (D-2852): as estacas do radier, pelo comando do Modelador, com o modelo já salvo e fechado. Devolve o erro, que segura o
+    """SE.5g (D-2853): as estacas do radier, pelo comando do Modelador, com o modelo já salvo e fechado. Devolve o erro, que segura o
     processamento: sem as estacas o TQS calcularia o radier só no solo."""
     try:
         import estacas_radier
@@ -2283,7 +2283,7 @@ def inserir_estacas(B, nome: str, pasta_tqs: str, ests: list[tuple]) -> str | No
         return None
     except Exception as falha:                       # noqa: BLE001 — o edifício já está montado
         return (f"estacas do radier não inseridas ({falha}). Insira-as no Modelador (Lajes, Radier, Dados de estacas e Inserir estacas) "
-                "e processe pelo gerenciador (D-2852)")
+                "e processe pelo gerenciador (D-2853)")
 
 
 def conferir_estacas(pasta_tqs: str, ests: list[tuple]) -> list[str]:

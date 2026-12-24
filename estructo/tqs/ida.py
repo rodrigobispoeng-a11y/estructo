@@ -263,7 +263,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             if ests := _estacas_do_radier(edificio, projeto, pav, laje, avisos, estacas_enviadas):
                 lajes[-1]["estacas"] = ests
         elif laje.estacas:
-            avisos.append(f"{pav.nome}, {laje.nome}: as {len(laje.estacas)} estacas não vão ao TQS, porque a laje não está sobre base elástica (D-2852)")
+            avisos.append(f"{pav.nome}, {laje.nome}: as {len(laje.estacas)} estacas não vão ao TQS, porque a laje não está sobre base elástica (D-2853)")
     # PB.8e (D-1256, rodada 1): a API só cria carga concentrada por ponto; o TQS não a liga ao pilar «NAS COMPAT» (sai
     # CON da viga de apoio, só no caso G) e, na OBRA-2, a CON da V802 no nó do P108 derrubou o FXEXTME. Fica no Estructo
     nascem = _pilares_que_nascem_em_viga(edificio, pav)
@@ -394,7 +394,7 @@ def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[floa
 
 
 def _estacas_do_radier(edificio, projeto, pav, laje, avisos: list[str], enviadas: set[str]) -> list[dict[str, Any]]:
-    """SE.5g (D-2852): as estacas do radier para o comando «Inserir estacas» do Modelador (Lajes, Radier), em cm e tf/m: posição, diâmetro,
+    """SE.5g (D-2853): as estacas do radier para o comando «Inserir estacas» do Modelador (Lajes, Radier), em cm e tf/m: posição, diâmetro,
     comprimento, altura dentro da laje e molas na cabeça [Z, X, Y] (0 = «Não»), as mesmas da análise do Estructo. `enviadas`: ids já
     postos em outra parte da laje (a ida divide a laje nas vigas, D-510). Sem `projeto` (a volta, que só compara a geometria) as molas pela
     sondagem não são calculadas e vão None."""
@@ -413,16 +413,16 @@ def _estacas_do_radier(edificio, projeto, pav, laje, avisos: list[str], enviadas
             calculadas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar), cargas)
         except ValueError as erro:
             avisos.append(f"{onde}: as {len(minhas)} estacas do radier não vão ao TQS, por falta das molas ({erro}); insira-as lá (Lajes, "
-                          "Radier; D-2852)")
+                          "Radier; D-2853)")
             return []
         if aviso:
             avisos.append(f"{onde}: {aviso}")
         molas |= {e.id: (e.kv, e.kh) for e in calculadas if e.id in molas}
         comprimentos |= {e.id: e.comprimento for e in calculadas if e.id in molas and e.comprimento}
         avisos.append(f"{onde}: as molas das estacas pela sondagem vão ao TQS como valores na cabeça de cada uma; sem o SISEs, o TQS mantém a "
-                      "inércia reduzida das lajes no radier, e o Estructo usa a bruta (D-2851, D-2852)")
+                      "inércia reduzida das lajes no radier, e o Estructo usa a bruta (D-2851, D-2853)")
     if any(e.engastada for e in minhas):
-        avisos.append(f"{onde}: a estaca do radier no TQS só tem molas de translação; as de cabeça engastada vão sem a rigidez ao giro (D-2852)")
+        avisos.append(f"{onde}: a estaca do radier no TQS só tem molas de translação; as de cabeça engastada vão sem a rigidez ao giro (D-2853)")
     padrao = float(valor_efetivo("estacas_comprimento", projeto.criterios if projeto is not None else (), edificio.norma,
                                  edificio=edificio.id, pavimento=pav.id, elemento=laje.id).valor)
     enviadas |= {e.id for e in minhas}

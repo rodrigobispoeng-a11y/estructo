@@ -1,4 +1,4 @@
-"""SE.5g (D-2852): as estacas do radier vão ao TQS pelo comando do Modelador e a grelha processada é conferida.
+"""SE.5g (D-2853): as estacas do radier vão ao TQS pelo comando do Modelador e a grelha processada é conferida.
 
 Oráculos à mão: 9,80665 kN = 1 tf; estaca em (−2,17; −1,57) m vai em (−217; −157) cm; mola de 49 033,25 kN/m = 5000 tf/m."""
 from __future__ import annotations
@@ -71,7 +71,7 @@ def test_molas_pela_sondagem_sao_as_da_analise():
 def test_sem_sondagem_nem_mola_avisa_e_nao_envia():
     pac, _, _ = _pacote([(-2.17, -1.57, {"mola_vertical": 0.0})])
     assert not _estacas(pac)
-    assert any("não vão ao TQS" in a and "D-2852" in a for a in pac["avisos"])
+    assert any("não vão ao TQS" in a and "D-2853" in a for a in pac["avisos"])
 
 
 def test_engastada_e_sem_base_elastica_avisam():
@@ -197,5 +197,5 @@ def test_falha_na_insercao_segura_o_processamento(monkeypatch):
                 self.file = type("F", (), {"SuppressMessages": lambda s, n: None, "Open": lambda s, n: 1})()
     monkeypatch.syspath_prepend(str(PASTA))
     erro = mt.inserir_estacas(B, "EST-X", r"C:\TQS\EST-X", [("Tipo", "L1", [])])
-    assert "não inseridas" in erro and "D-2852" in erro
+    assert "não inseridas" in erro and "D-2853" in erro
     sys.modules.pop("estacas_radier", None)

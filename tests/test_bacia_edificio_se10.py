@@ -367,7 +367,7 @@ def test_radier_da_grelha_na_combinacao_do_portico():
     assert {k: float(v[0]) for k, v in fundacoes_rasas._da_grelha(casos, combs).items()} == {"CAR1": 3.0, "CAR2": 3.0, "CAR3": 2.0}
 
 
-def test_radier_e_sapatas_no_modelo_iv_com_vento():
+def test_radier_e_sapatas_no_modelo_iv_com_vento(tmp_path):
     from estructo.execucao_global import portico_para_consulta
     from estructo.modelo import sapatas as sm
     from tools.obra_padrao_radier_tqs import projeto_radier
@@ -386,6 +386,18 @@ def test_radier_e_sapatas_no_modelo_iv_com_vento():
     iguais = [c.nome for c in m.combinacoes if c.finalidade == cb.CARACTERISTICA and parcelas[c.nome] == parcelas["CAR1"]]
     assert "CAR2" in iguais
     [r] = m.rasas.radiers
+    from estructo import avisos as av
+    from estructo.desenho import relatorio_interacao as ri
+    [a] = [a for a in av.montar_central(projeto, ed, {av.RECALQUES: m}, modelo=False).avisos() if a.codigo == "REC-05"]
+    assert a.elemento_id == r.id and "uns nos outros" in a.mensagem
+    from pypdf import PdfReader
+    ri.gerar_pdf(projeto, ed, m, tmp_path / "r.pdf", "24/12/2026")
+    assert "uns nos outros" in " ".join(" ".join(p.extract_text() for p in PdfReader(tmp_path / "r.pdf").pages).split())
+    m.rasas.apoios, guardados = [], m.rasas.apoios
+    assert not ba.radiers_sem_interacao(m)                           # só o radier: nada a avisar
+    m.rasas.apoios = guardados
+    _app, j = _janela(ed, projeto, m)
+    assert "uns nos outros" in j.avisos.text()
     for nome in iguais:                                              # só o vento muda: o radier recalca o mesmo
         assert r.recalques[nome] == pytest.approx(r.recalques["CAR1"])
 

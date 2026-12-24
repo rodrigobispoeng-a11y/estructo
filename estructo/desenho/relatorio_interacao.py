@@ -211,6 +211,7 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         h += [Spacer(1, 4), p("Admissível: a de compressão. Nk/Adm.: o maior entre a compressão e, com Nk mín. negativo, a tração.", "nota")]
     avisos = [f"Pórtico: {a}" for a in modelo.avisos] + [t for _i, t in modelo.fora]
     avisos += [f"{nome}: fora da bacia de recalques, {motivo}." for _i, nome, motivo in modelo.rasas.fora] + list(modelo.rasas.avisos)
+    avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(modelo)]
     por_aviso: dict = {}
     for a in modelo.rasas.apoios:
         for texto in a.avisos:

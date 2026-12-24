@@ -479,6 +479,7 @@ class JanelaInteracao(QDialog):
                     if a.nome not in por_aviso.setdefault(t, []):
                         por_aviso[t].append(a.nome)
             avisos += [f"{nome}: fora da bacia de recalques, {motivo}" for _i, nome, motivo in m.rasas.fora] + list(m.rasas.avisos)
+            avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(m)]
             avisos += [f"{', '.join(nomes_)}: {a}" for a, nomes_ in por_aviso.items()]
             self.combinacao.addItems([n for n, _f in ENVOLTORIAS])
             for c in m.combinacoes:

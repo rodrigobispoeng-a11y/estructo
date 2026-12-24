@@ -145,6 +145,13 @@ def _malha(modelo) -> tuple[np.ndarray, np.ndarray]:
     return np.linspace(x0, x1, n + 1), np.linspace(y0, y1, n + 1)
 
 
+def radiers_sem_interacao(modelo) -> list[tuple[str, str]]:
+    """[(id do radier, aviso)] quando há outra fundação no edifício (D-2860)."""
+    outras = len(modelo.elementos) + len(modelo.rasas.apoios) + len(modelo.rasas.radiers) > 1
+    return [(r.id, f"{r.nome}: a bacia não conta o recalque que o radier e as outras fundações causam uns nos outros. O recalque e a distorção junto dele "
+             "podem ser maiores que os calculados") for r in modelo.rasas.radiers] if outras else []
+
+
 def _nos_radiers(modelo, pontos, casos) -> np.ndarray:
     """O recalque dos radiers nos pontos dentro deles, [caso, ponto]; fora, zero."""
     from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
@@ -321,4 +328,5 @@ def explicacao(modelo, b) -> str:
 
 
 __all__ = ["Bacia", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "do_terreno",
-           "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes", "resumo"]
+           "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes",
+           "radiers_sem_interacao", "resumo"]

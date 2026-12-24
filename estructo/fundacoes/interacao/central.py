@@ -23,6 +23,8 @@ def avisos_de_recalques(projeto, edificio, modelo) -> list:
     nomes = {b.id: b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
     for ident, motivo in modelo.fora:
         por("REC-04", f"{nomes.get(ident, 'Bloco')}: fora da bacia de recalques ({motivo.rstrip('.').removeprefix(f'bloco {nomes.get(ident)}: ')}).", ident)
+    for ident, texto in ba.radiers_sem_interacao(modelo):
+        por("REC-05", f"{texto}.", ident)
     try:
         b = ba.dos_pilares(modelo)
     except ValueError:                                              # sem fundação com molas ou sem combinação característica

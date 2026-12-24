@@ -8,7 +8,7 @@ import copy
 
 import pytest
 
-from estructo.modelo import Edificio, Pavimento, comandos
+from estructo.modelo import ERRO, Edificio, Pavimento, comandos
 from estructo.modelo import elementos as el
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.elementos import CargaAplicada
@@ -35,7 +35,7 @@ def _unir(ed):
     a, b = ed.pavimentos[0].vigas
     comandos.aplicar(ed, comandos.unir_vigas(ed, a.id, b.id))
     (v,) = ed.pavimentos[0].vigas
-    assert not [p for p in el.validar_viga(v, "v") if "erro" in str(p.gravidade).lower()]
+    assert not [p for p in el.validar_viga(v, "v") if p.severidade == ERRO]
     return v
 
 
@@ -180,3 +180,57 @@ def test_excecao_de_secao_volta_ao_unir_so_se_igual():
     v9.excecoes = {}
     with pytest.raises(ComandoRecusado, match="exceções de seção"):
         _unir(ed)
+
+
+@pytest.mark.parametrize("base, excecao, passa", [
+    (dict(alinhamento="Face superior"), {"h": 0.5}, False), (dict(alinhamento="Face superior"), {"b": 0.3}, False),
+    ({}, {"excentricidade": 0.05}, False), ({}, {"alinhamento": "Face superior"}, False), ({}, {"h": 0.5}, True), ({}, {"b": 0.3}, True)])
+def test_unir_sentidos_contrarios_com_excecao_igual(base, excecao, passa):
+    """A V2 vem desenhada ao contrário: o lado dela troca, e a mesma exceção não daria a mesma faixa em planta."""
+    from estructo.modelo.pavimento_tipo import resolver
+    ed = _edificio(_v("V1", PT[:2], **base), _v("V2", PT[:0:-1], **base))
+    pav = ed.pavimentos[0].id
+    for v in ed.pavimentos[0].vigas:
+        v.excecoes = {f"{pav}#2": dict(excecao)}
+    if not passa:
+        with pytest.raises(ComandoRecusado, match="sentidos contrários"):
+            _unir(ed)
+        return
+    antes = _fotografar([resolver(v, pav, 2) for v in ed.pavimentos[0].vigas], AO_LONGO)
+    _iguais(antes, [resolver(_unir(ed), pav, 2)], AO_LONGO)
+
+
+@pytest.mark.parametrize("ordem", [("V1", "V2"), ("V2", "V1")])
+def test_unir_inclinada_com_desnivel_por_trecho_recusa(ordem):
+    ed = _edificio(_v(ordem[0], PT[:2], dfs_fim=0.0), _v(ordem[1], PT[1:], secoes_trecho=[{"trecho": 0, "b": 0.14, "h": 0.4, "dfs": 0.1}]))
+    with pytest.raises(ComandoRecusado, match="desnível por trecho"):
+        _unir(ed)
+
+
+def test_unir_excecao_de_nivel_so_numa_recusa():
+    ed = _edificio(_v("V1", PT[:2]), _v("V2", PT[1:]))
+    ed.pavimentos[0].vigas[1].excecoes = {f"{ed.pavimentos[0].id}#2": {"nivel_auxiliar": 1}}
+    with pytest.raises(ComandoRecusado, match="exceções de peça, capa ou nível"):
+        _unir(ed)
+
+
+def test_eixo_com_canto_e_desfazer():
+    """Eixo em L, de (0; 0) a (4; 0) e a (4; 6): corte a 6 m do início, 2 m depois do canto. Desfazer devolve o modelo."""
+    ed = _edificio(_v(pontos=[(0.0, 0.0), (4.0, 0.0), (4.0, 6.0)], **VARIAVEL))
+    original = copy.deepcopy(ed.pavimentos[0].vigas[0])
+    onde = [(1.5, 0.0), (3.0, 0.0), (4.0, 1.0), (4.0, 3.0), (4.0, 5.0)]
+    antes = _fotografar([original], onde)
+    dif = comandos.dividir_viga(ed, original.id, 6.0, "V9")
+    assert ed.pavimentos[0].vigas == [original]
+    comandos.aplicar(ed, dif)
+    _iguais(antes, ed.pavimentos[0].vigas, onde)
+    comandos.reverter(ed, dif)
+    assert ed.pavimentos[0].vigas == [original]
+
+
+def test_inclinada_com_desnivel_repetido_no_trecho():
+    """A entrada do trecho que repete o desnível do início não vale na outra parte nem na viga espelhada."""
+    ed = _edificio(_v(dfs_fim=1.0, secoes_trecho=[{"trecho": 1, "b": 0.2, "h": 0.6, "dfs": 0.0}]))
+    v = _dividir(ed, 3.0)[1]
+    assert v.secoes_trecho == [{"trecho": 1, "b": 0.2, "h": 0.6}]
+    assert not [p for p in el.validar_viga(v, "v") if p.severidade == ERRO]

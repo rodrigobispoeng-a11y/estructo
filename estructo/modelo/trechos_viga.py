@@ -282,6 +282,11 @@ def _entradas(viga) -> dict[int, dict]:
     return {t["trecho"]: t for t in viga.secoes_trecho or [] if isinstance(t, dict) and "trecho" in t}
 
 
+def _sem_desnivel(entrada: dict) -> dict:
+    """A entrada do trecho da viga inclinada: o desnível é o da viga, e o repetido no trecho deixaria de valer na outra parte."""
+    return {k: v for k, v in entrada.items() if k != "dfs"}
+
+
 def _numeradas(entradas) -> list[dict]:
     return [dict(copy.deepcopy(t), trecho=i) for i, t in enumerate(entradas) if t]
 
@@ -319,6 +324,8 @@ def ao_dividir(viga, corte: float, antes, depois) -> tuple[dict, dict]:
     desnível do topo no corte, na viga inclinada, e as cargas em trecho."""
     pts = [tuple(map(float, p)) for p in viga.pontos]
     total, entradas = pg.comprimento(pts), _entradas(viga)
+    if viga.dfs_fim is not None:
+        entradas = {i: _sem_desnivel(t) for i, t in entradas.items()}
     campos = []
     for eixo, s0, s1 in ((antes, 0.0, corte), (depois, corte, total)):
         acum = [s0 + s for s in _abscissas_dos_vertices(eixo)]
@@ -354,8 +361,14 @@ def ao_unir(fica, sai, depois: bool, invertida: bool) -> tuple[dict, bool]:
     if fica.nivel_auxiliar != sai.nivel_auxiliar:
         raise ComandoRecusado(f"{nomes} estão em níveis diferentes da planta: iguale o nível antes de unir")
     lado = {"Direita": "Esquerda", "Esquerda": "Direita"}[sai.peca_lado] if invertida else sai.peca_lado
-    if any(getattr(fica, c) != getattr(sai, c) for c in CAMPOS_DA_PECA) or fica.secao_peca.startswith("L") and fica.peca_lado != lado:
+    da_peca = CAMPOS_DA_PECA[:1] if fica.secao_peca == sai.secao_peca == "Retangular" else CAMPOS_DA_PECA
+    if any(getattr(fica, c) != getattr(sai, c) for c in da_peca) or fica.secao_peca.startswith("L") and fica.peca_lado != lado:
         raise ComandoRecusado(f"{nomes} têm seções de peça diferentes: iguale a seção antes de unir")
+    if (fica.dfs_fim is not None or sai.dfs_fim is not None) and any(
+            abs(float(t.get("dfs", v.dfs)) - v.dfs) > 1e-9 for v in (fica, sai) for t in _entradas(v).values()):
+        raise ComandoRecusado(f"{nomes}: uma é inclinada e a outra tem desnível por trecho; iguale o desnível antes de unir")
+    if invertida:
+        _sem_excecao_de_lado(fica, nomes)
     lf, ls = (pg.comprimento([tuple(map(float, p)) for p in v.pontos]) for v in (fica, sai))
 
     n, proprias = numero_de_trechos(sai), _entradas(sai)
@@ -371,7 +384,8 @@ def ao_unir(fica, sai, depois: bool, invertida: bool) -> tuple[dict, bool]:
         if t.get("inercia"):
             entrada["inercia"] = t["inercia"]
         da_que_sai.append(entrada if len(entrada) > 2 or (b, h) != (fica.b, fica.h) else None)
-    da_que_fica = [{k: v for k, v in e.items() if k != "trecho"} if (e := _entradas(fica).get(i)) else None
+    fora = {"trecho"} if fica.dfs_fim is None and sai.dfs_fim is None else {"trecho", "dfs"}
+    da_que_fica = [{k: v for k, v in e.items() if k not in fora} if (e := _entradas(fica).get(i)) else None
                    for i in range(numero_de_trechos(fica))]
     if invertida:
         da_que_sai.reverse()
@@ -386,6 +400,20 @@ def ao_unir(fica, sai, depois: bool, invertida: bool) -> tuple[dict, bool]:
     da_sai = _cargas_ao_contrario(copy.deepcopy(sai.cargas), ls) if invertida else copy.deepcopy(sai.cargas)
     campos["cargas"] = _cargas_unidas(*(((fica.cargas, lf), (da_sai, ls)) if depois else ((da_sai, ls), (fica.cargas, lf))))
     return campos, muda
+
+
+def _sem_excecao_de_lado(viga, nomes: str) -> None:
+    """Vigas desenhadas em sentidos contrários: a face e a excentricidade trocam de lado, e a exceção de seção, igual nas duas,
+    daria outro lugar ou outra seção à que entra ao contrário. Só passa com o eixo no meio da seção, na viga e na exceção."""
+    from estructo.modelo.comandos import ComandoRecusado
+    for ocorrencia, campos in (viga.excecoes or {}).items():
+        if not {*CAMPOS_DA_SECAO} & set(campos):
+            continue
+        for lado, exc in ((viga.alinhamento, viga.excentricidade),
+                          (campos.get("alinhamento", viga.alinhamento), campos.get("excentricidade", viga.excentricidade))):
+            if lado != "Eixo" or abs(exc or 0.0) > 1e-9:
+                raise ComandoRecusado(f"{nomes} têm sentidos contrários e exceção de seção fora do eixo na ocorrência {ocorrencia}: "
+                                      "tire a exceção antes de unir")
 
 
 def fechar_uniao(campos: dict, encontro: int | None) -> dict:
@@ -418,7 +446,8 @@ def ao_espelhar(viga) -> None:
     por ocorrência. O lado em planta não muda: a ordem inversa e o espelho se anulam."""
     def trocar(o, pontos) -> None:
         n = max(len(pontos) - 1, 0)
-        o.secoes_trecho = sorted((dict(t, trecho=n - 1 - t["trecho"]) if isinstance(t, dict) and "trecho" in t else t
+        limpa = _sem_desnivel if o.dfs_fim is not None else dict
+        o.secoes_trecho = sorted((dict(limpa(t), trecho=n - 1 - t["trecho"]) if isinstance(t, dict) and "trecho" in t else t
                                   for t in o.secoes_trecho or []), key=lambda t: t.get("trecho", 0) if isinstance(t, dict) else 0)
         o.cargas = _cargas_ao_contrario(o.cargas, pg.comprimento([tuple(map(float, p)) for p in pontos]))
         if o.dfs_fim is not None:
@@ -431,7 +460,9 @@ def ao_espelhar(viga) -> None:
             continue
         o = SimpleNamespace(**{c: exc.get(c, antes[c]) for c in campos})
         trocar(o, exc.get("pontos") or viga.pontos)
-        mudam = {*campos} & set(exc) | ({"dfs", "dfs_fim"} if {"dfs", "dfs_fim"} & set(exc) and (o.dfs_fim is not None or antes["dfs_fim"] is not None) else set())
+        mudam = {*campos} & set(exc)
+        if {"dfs", "dfs_fim"} & mudam and (o.dfs_fim is not None or antes["dfs_fim"] is not None):
+            mudam |= {"dfs", "dfs_fim"}
         exc.update({c: getattr(o, c) for c in mudam})
 
 
@@ -446,13 +477,17 @@ def sem_excecao_para_dividir(viga) -> None:
 
 
 def sem_excecao_para_unir(a, b) -> None:
-    """A exceção de seção, desnível ou carga vale na viga inteira: só passa a que é igual nas duas vigas, iguais também fora
-    dela."""
+    """A exceção vale na viga inteira: a de seção ou desnível só passa se for igual nas duas vigas, iguais também fora dela e sem
+    seção por trecho nem inclinação; a de peça, capa ou nível, se for igual nas duas."""
     from estructo.modelo.comandos import ComandoRecusado
 
-    def da_secao(v) -> dict:
-        return {o: x for o, c in (v.excecoes or {}).items() if (x := {k: c[k] for k in CAMPOS_DA_SECAO if k in c})}
-    de_a, de_b = da_secao(a), da_secao(b)
+    def so(v, nomes) -> dict:
+        return {o: x for o, c in (v.excecoes or {}).items() if (x := {k: c[k] for k in nomes if k in c})}
+    da_peca = (*CAMPOS_DA_PECA, "peca_lado", "nivel_auxiliar", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b", "capa_ligacao")
+    if so(a, da_peca) != so(b, da_peca):
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm exceções de peça, capa ou nível diferentes: iguale as exceções antes de unir")
+    de_a, de_b = so(a, CAMPOS_DA_SECAO), so(b, CAMPOS_DA_SECAO)
     if (de_a or de_b) and (de_a != de_b or any(getattr(a, c) != getattr(b, c) for c in CAMPOS_DA_SECAO)
+                           or a.secoes_trecho or a.dfs_fim is not None
                            or any({"dfs_fim", "secoes_trecho", "cargas"} & set(x) for x in de_a.values())):
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm exceções de seção, desnível ou carga por ocorrência: tire as exceções antes de unir")

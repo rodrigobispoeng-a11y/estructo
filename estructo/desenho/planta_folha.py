@@ -236,9 +236,10 @@ def dxf_do_texto(texto: str):
     """O DXF do texto guardado (`_texto_dxf`), um documento ezdxf novo a cada chamada."""
     import ezdxf
 
+    from estructo.desenho import leitura_dxf
     from estructo.prioridade import de_baixa_prioridade
     conteudo = zlib.decompress(base64.b64decode(texto)).decode("utf-8")
-    return ezdxf.read(_FluxoQueCede(conteudo) if de_baixa_prioridade() else io.StringIO(conteudo))
+    return ezdxf.read(_FluxoQueCede(conteudo)) if de_baixa_prioridade() else leitura_dxf.ler(conteudo)      # EM.30
 
 
 CAIXA_FIXA = "ESTRUCTO_CAIXA"      # 07/12/2026: a caixa do desenho dita por quem o fez (o quadro do template)

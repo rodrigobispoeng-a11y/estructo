@@ -234,7 +234,7 @@ def main() -> None:
     p.add_argument("--fina", action="store_true", help="Shell-Thin no lugar de Shell-Thick")
     p.add_argument("--malha", type=float, default=1.0, help="multiplica o tamanho do elemento")
     a = p.parse_args()
-    pasta = Path(a.pasta)
+    pasta = Path(a.pasta).resolve()                          # o solver do SAP2000 roda noutra pasta
     pasta.mkdir(parents=True, exist_ok=True)
     marca = f"{'fina' if a.fina else 'espessa'}-{a.malha:g}".replace(".", "_")       # o SAP2000 corta o nome no ponto
     sap, saida = Sap(), {}

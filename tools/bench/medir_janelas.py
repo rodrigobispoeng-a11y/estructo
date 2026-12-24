@@ -23,7 +23,7 @@ METODOS = [
     ("abrir_calculadora_sapata", ()), ("abrir_calculadora_bloco", ()), ("abrir_calculadora_estaca", ()),
     ("abrir_conversor_unidades", ()), ("abrir_calculadora_puncao", ()), ("abrir_calculadora_escada", ()), ("abrir_calculadora_muro", ()),
     ("abrir_calculadora_alavanca", ()), ("abrir_calculadora_chumbamento", ()), ("abrir_calculadora_vpro", ()),
-    ("abrir_calculadora_furo_viga", ()),
+    ("abrir_calculadora_furo_viga", ()), ("abrir_calculadora_consolo", ()),
     ("mostrar_somatorio_cargas", ()), ("mostrar_janela_consistencia", ()),
 ]   # resultados de vigas/pilares/fundações: sem o global, o botão processa (não é abertura de janela)
 

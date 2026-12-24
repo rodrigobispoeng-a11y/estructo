@@ -307,6 +307,9 @@ def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.
     if not ligado(projeto, edificio):
         return snap, []
     casos, av = casos_do_edificio(projeto, edificio)
+    from estructo.analitico import dinamica_vento as dv
+    _dinamica, casos, av_din = dv.do_projeto(projeto, edificio, snap, casos)       # DIN.3: só com o critério ligado
+    av = av + av_din
     snap, avisos = desaprumo_do_edificio(projeto, edificio, snap, casos)
     snap, av2 = com_vento(snap, edificio, casos, base_no_primeiro_piso(projeto, edificio),
                           faixa_de_cima_no_pe(projeto, edificio))

@@ -49,11 +49,11 @@ def test_toda_aba_tem_comando_grande():
 
 
 def test_ambiente_acompanha_etapa_e_aba(janela):
-    assert janela.barra_topo.ambiente.text() == "Modelo › Modelo"
+    assert janela.barra_topo.ambiente.text() == "Modelo"
     janela.ribbon.setCurrentIndex(3)
     assert janela.barra_topo.ambiente.text() == "Modelo › Lajes"
     janela.trocar_etapa(4)
-    assert janela.barra_topo.ambiente.text() == "Análise › Modelos"
+    assert janela.barra_topo.ambiente.text() == "Análise"
 
 
 def test_paineis_nas_areas_do_conceito_a(janela):

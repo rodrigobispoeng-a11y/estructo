@@ -383,6 +383,8 @@ def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[floa
                                     "; a laje vai ao TQS sem base elástica (D-2093)"))
     if k <= 0.0:
         return None
+    if laje.estacas:
+        avisos.append(f"{pav.nome}, {laje.nome}: as {len(laje.estacas)} estacas do radier não vão ao TQS; insira-as lá (Lajes, Radier; D-2819)")
     return [_tf(k), _tf(kx), _tf(ky)]
 
 

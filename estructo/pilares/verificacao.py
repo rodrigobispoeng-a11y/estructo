@@ -34,7 +34,7 @@ class Verificacao:
 def _casco(pontos: np.ndarray, colineares: bool = False) -> np.ndarray:
     """Contorno convexo (cadeia monotônica de Andrew), anti-horário; com `colineares`, mantém os pontos sobre as
     arestas."""
-    p = sorted(map(tuple, pontos))
+    p = sorted(map(tuple, pontos.tolist() if isinstance(pontos, np.ndarray) else pontos))   # floats do Python (PG.70)
     if len(p) < 3:
         return np.array(p)
 
@@ -75,7 +75,11 @@ def _vizinhas_no_perimetro(barras) -> list[tuple[int, int]]:
     if len(xy) < 3:
         return [(0, 1)] if len(xy) == 2 else []
     casco = _casco(xy, colineares=True)
-    idx = [int(np.argmin(np.hypot(xy[:, 0] - p[0], xy[:, 1] - p[1]))) for p in casco]
+    # cada ponto do casco é uma das barras: a primeira na posição dele (a de distância zero; PG.70, sem o laço de distâncias)
+    primeira: dict = {}
+    for k, p in enumerate(xy.tolist()):
+        primeira.setdefault(tuple(p), k)
+    idx = [primeira[tuple(p)] for p in casco.tolist()]
     return [(idx[i], idx[(i + 1) % len(idx)]) for i in range(len(idx))]
 
 
@@ -112,6 +116,55 @@ def _vizinhas_nos_aneis(secao, barras, alcance: float) -> list[tuple[int, int]] 
     return pares
 
 
+def chave_dos_aneis(secao) -> tuple:
+    """Os contornos e os furos da seção pelo conteúdo exato (tipo, forma e bytes), para guardar o que só depende deles."""
+    return tuple(tuple((a.dtype.str, a.shape, a.tobytes()) for a in aneis) for aneis in (secao.contornos, secao.furos))
+
+
+_FORMAS: dict = {}
+_FORMAS_MAX = 256
+
+
+def _forma(secao) -> tuple[bool, float, float]:
+    """(convexa e cheia, bmín, Ac) do contorno da seção. PG.70: guardado pelo conteúdo dos anéis, porque a busca do
+    arranjo verifica centenas de armaduras no mesmo contorno."""
+    chave = chave_dos_aneis(secao)
+    r = _FORMAS.get(chave)
+    if r is None:
+        casco = _casco(secao.extremos())
+        x, y = casco[:, 0], casco[:, 1]
+        ac = secao.area
+        convexa = (not secao.furos and len(secao.contornos) == 1
+                   and 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) <= ac * (1.0 + 1e-9))
+        if convexa:
+            bmin = menor_dimensao(secao)
+        else:
+            from estructo.pilares.arranjo_poligonal import menor_espessura
+            bmin = menor_espessura(secao)
+        if len(_FORMAS) >= _FORMAS_MAX:
+            _FORMAS.clear()
+        r = _FORMAS[chave] = (convexa, bmin, ac)
+    return r
+
+
+def _menor_livre(barras) -> tuple[float, tuple | None]:
+    """Menor espaçamento livre (mm) entre quaisquer duas barras e o primeiro par que o tem. PG.70: a distância só é
+    calculada quando as projeções em x e em y permitem um valor menor (folga de 1e-6 mm para o arredondamento)."""
+    livre_min, par = math.inf, None
+    d = [(b.x, b.y, b.bitola_mm) for b in barras]
+    for i, (xi, yi, pi) in enumerate(d):
+        for j in range(i + 1, len(d)):
+            xj, yj, pj = d[j]
+            dx, dy, meio = xi - xj, yi - yj, (pi + pj) / 2.0
+            alcance = livre_min + meio + 1e-6
+            if abs(dx) * 1000.0 > alcance or abs(dy) * 1000.0 > alcance:
+                continue
+            livre = math.hypot(dx, dy) * 1000.0 - meio
+            if livre < livre_min:
+                livre_min, par = livre, (i, j)
+    return livre_min, None if par is None else (barras[par[0]], barras[par[1]])
+
+
 def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
                       circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
                       tol_vertice: float | None = None, aproveitamento: bool = True,
@@ -131,18 +184,9 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
         raise ValueError("seção sem barras")
     # seção convexa e cheia: bmín = menor largura do contorno convexo e vizinhas no contorno convexo das barras (U.10a);
     # L, U, vazadas e outras não convexas (U.10b2c): bmín = menor espessura e vizinhas ao longo de cada anel
-    casco = _casco(secao.extremos())
-    x, y = casco[:, 0], casco[:, 1]
-    convexa = (not secao.furos and len(secao.contornos) == 1
-               and 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) <= secao.area * (1.0 + 1e-9))
-    ac = secao.area
+    convexa, bmin, ac = _forma(secao)
     as_ = secao.area_aco
     fyd = min(b.aco.fyd for b in barras)
-    if convexa:
-        bmin = menor_dimensao(secao)
-    else:
-        from estructo.pilares.arranjo_poligonal import menor_espessura
-        bmin = menor_espessura(secao)
     phi_max = max(b.bitola_mm for b in barras)
     phi_min = min(b.bitola_mm for b in barras)
     out = []
@@ -162,13 +206,7 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
                            f"maior bitola {phi_max:g} mm ≤ bmín/8 = {bmin * 1000.0 / 8.0:.1f} mm"))
 
     # espaçamento livre mínimo entre quaisquer duas barras
-    livre_min, par = math.inf, None
-    for i in range(len(barras)):
-        for j in range(i + 1, len(barras)):
-            a, b = barras[i], barras[j]
-            livre = math.hypot(a.x - b.x, a.y - b.y) * 1000.0 - (a.bitola_mm + b.bitola_mm) / 2.0
-            if livre < livre_min:
-                livre_min, par = livre, (a, b)
+    livre_min, par = _menor_livre(barras)
     if par is not None:
         lim = max(20.0, max(par[0].bitola_mm, par[1].bitola_mm), 1.2 * dmax_agregado_mm)
         out.append(Verificacao("18.4.2.2 (livre mín)", livre_min >= lim - 1e-9, livre_min, lim,
@@ -195,8 +233,10 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
                if tol_vertice is None else tol_vertice)
         xy = np.array([(b.x, b.y) for b in barras])
         vert = [v for c in list(secao.contornos) + list(secao.furos) for v in c]     # furos: face interna (U.10b2c)
-        sem = [v for v in vert if float(np.min(np.hypot(xy[:, 0] - v[0], xy[:, 1] - v[1]))) > tol]
-        out.append(Verificacao("18.4.2.2 (vértices)", not sem, len(vert) - len(sem), len(vert),
+        v_ = np.array(vert)
+        perto = np.hypot(xy[:, 0] - v_[:, :1], xy[:, 1] - v_[:, 1:]).min(axis=1)
+        sem = perto[perto > tol]
+        out.append(Verificacao("18.4.2.2 (vértices)", not len(sem), len(vert) - len(sem), len(vert),
                                f"{len(vert) - len(sem)} de {len(vert)} vértices com barra a até {tol * 1000:.0f} mm"))
 
     for nome, n, mx, my in (esforcos if aproveitamento else ()):

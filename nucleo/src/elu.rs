@@ -190,6 +190,18 @@ struct Memoria {
     ruina: HashMap<(u64, u64), (f64, f64, f64)>,
     t: HashMap<(u64, u64), Option<f64>>,
     faixa: HashMap<u64, Faixa>,
+    /// PG.70: planos uniformes (φ = 0) já perguntados à referência em Python, por ε0. O t = 3 é o mesmo plano em todas
+    /// as direções, e cada direção de cada seção voltava ao Python por ele.
+    uniforme: HashMap<u64, (f64, f64, f64)>,
+    /// PG.70: a varredura do último N do `razao_ao_contorno` (o +Md e o −Md de uma faixa vêm com o mesmo N).
+    contorno: Option<(u64, Option<Contorno>)>,
+}
+
+/// Amostra da curva Mx-My num N vista do centro dela: os ângulos das direções da varredura e o centro (Mx, My).
+#[derive(Clone)]
+struct Contorno {
+    ang: Vec<f64>,
+    centro: (f64, f64),
 }
 
 /// Chave de um float como o dicionário do Python a vê (0,0 e −0,0 são a mesma chave).
@@ -290,12 +302,25 @@ impl EluNucleo {
         plano(a, b)
     }
 
-    fn resultantes(&self, p: [f64; 3]) -> Result<(f64, f64, f64), Volta> {
+    fn resultantes(&self, mem: &mut Memoria, p: [f64; 3]) -> Result<(f64, f64, f64), Volta> {
+        let sem_giro = p[1] == 0.0 && p[2] == 0.0;
+        if sem_giro {
+            if let Some(r) = mem.uniforme.get(&k(p[0])) {
+                return Ok(*r);
+            }
+        }
         if let Some(r) = self.secao.get().resultantes_inclinado(p[0], p[1], p[2]) {
             return Ok(r);
         }
-        Python::attach(|py| self.uniforme_py.call1(py, (p[0], p[1], p[2])).and_then(|o| o.extract(py)))
-            .map_err(|_| Volta::Tudo)
+        let r = Python::attach(|py| self.uniforme_py.call1(py, (p[0], p[1], p[2])).and_then(|o| o.extract(py)))
+            .map_err(|_| Volta::Tudo)?;
+        if sem_giro {
+            if mem.uniforme.len() > MEMORIA_MAX {
+                mem.uniforme.clear();
+            }
+            mem.uniforme.insert(k(p[0]), r);
+        }
+        Ok(r)
     }
 
     /// `_ruina(secao, θ, t)` com a memória.
@@ -307,7 +332,7 @@ impl EluNucleo {
             return Err(Volta::Tudo);
         }
         let f = self.faixa(mem, th)?;
-        let r = self.resultantes(self.plano(&f, th, t))?;
+        let r = self.resultantes(mem, self.plano(&f, th, t))?;
         if mem.ruina.len() > MEMORIA_MAX {
             mem.ruina.clear();
         }
@@ -369,6 +394,7 @@ impl EluNucleo {
         mem: &mut Memoria,
         n: f64,
         beta: f64,
+        centro: (f64, f64),
         d: &[f64],
         kk: usize,
     ) -> Result<Option<(f64, f64)>, Volta> {
@@ -387,9 +413,9 @@ impl EluNucleo {
             let ps = [self.plano(&f0, th, t), self.plano(&f1, th + h, t), self.plano(&f0, th, t + ht)];
             let mut f = [(0.0f64, 0.0f64); 3];
             for (i, p) in ps.iter().enumerate() {
-                let r = self.resultantes(*p)?;
-                // _direcao(r.mx − cmx, r.my − cmy) com o centro (0, 0)
-                f[i] = (r.0 - n, resto((r.1 - 0.0).atan2(r.2 - 0.0) - beta, DOIS_PI));
+                let r = self.resultantes(me, *p)?;
+                // _direcao(r.mx − cmx, r.my − cmy)
+                f[i] = (r.0 - n, resto((r.1 - centro.0).atan2(r.2 - centro.1) - beta, DOIS_PI));
             }
             Ok((
                 f[0],
@@ -445,38 +471,47 @@ impl EluNucleo {
         Ok(None)
     }
 
-    /// Um aproveitamento (o corpo do laço de `aproveitamentos_em_ordem`), com a varredura (ângulos) já feita.
-    fn um(&self, mem: &mut Memoria, n: f64, ang: &[f64], mx: f64, my: f64) -> Result<f64, Volta> {
-        let m = crate::py_hypot(mx, my);
-        let beta = if m > 0.0 { mx.atan2(my) } else { 0.0 };
-        // _theta_para_direcao com o centro (0, 0)
+    /// `_theta_para_direcao`: (θ, t) do ponto da curva na direção β vista do `centro`, com os ângulos `ang` da varredura;
+    /// None = ForaDaCurva.
+    fn theta_para_direcao(
+        &self,
+        mem: &mut Memoria,
+        n: f64,
+        beta: f64,
+        centro: (f64, f64),
+        ang: &[f64],
+    ) -> Result<Option<(f64, f64)>, Volta> {
         let nm = self.ths.len() - 1;
         let mut giro = 0.0f64;
         for kk in 0..nm {
             giro += resto(ang[kk + 1] - ang[kk], DOIS_PI);
         }
         if (giro.abs() - DOIS_PI).abs() > 1e-6 {
-            return Ok(f64::INFINITY);
+            return Ok(None);
         }
         let d: Vec<f64> = ang.iter().map(|&a| resto(a - beta, DOIS_PI)).collect();
-        let mut achado = None;
         for kk in 0..nm {
             if d[kk].abs() < 1e-12 {
-                match self.t_para_normal(mem, self.ths[kk], n)? {
-                    Some(t) => achado = Some((self.ths[kk], t)),
-                    None => return Err(Volta::Momento),
-                }
-                break;
+                return match self.t_para_normal(mem, self.ths[kk], n)? {
+                    Some(t) => Ok(Some((self.ths[kk], t))),
+                    None => Err(Volta::Momento),
+                };
             }
             if d[kk] * d[kk + 1] < 0.0 && (d[kk] - d[kk + 1]).abs() < std::f64::consts::PI {
-                match self.direcao_por_newton(mem, n, beta, &d, kk)? {
-                    Some(r) => achado = Some(r),
-                    None => return Err(Volta::Momento), // brentq do SciPy: fica com o Python
-                }
-                break;
+                return match self.direcao_por_newton(mem, n, beta, centro, &d, kk)? {
+                    Some(r) => Ok(Some(r)),
+                    None => Err(Volta::Momento), // brentq do SciPy: fica com o Python
+                };
             }
         }
-        let (th, t) = match achado {
+        Ok(None)
+    }
+
+    /// Um aproveitamento (o corpo do laço de `aproveitamentos_em_ordem`), com a varredura (ângulos) já feita.
+    fn um(&self, mem: &mut Memoria, n: f64, ang: &[f64], mx: f64, my: f64) -> Result<f64, Volta> {
+        let m = crate::py_hypot(mx, my);
+        let beta = if m > 0.0 { mx.atan2(my) } else { 0.0 };
+        let (th, t) = match self.theta_para_direcao(mem, n, beta, (0.0, 0.0), ang)? {
             Some(r) => r,
             None => return Ok(f64::INFINITY),
         };
@@ -494,7 +529,12 @@ impl EluNucleo {
         if !(n_min < n && n < n_max) {
             return Ok(None);
         }
-        let mut ang = Vec::with_capacity(self.ths.len());
+        Ok(self.curva(mem, n)?.map(|ms| ms.iter().map(|m| (m.0 - 0.0).atan2(m.1 - 0.0)).collect()))
+    }
+
+    /// Os (Mx, My) de `_varredura(secao, n)`; None = ForaDaCurva.
+    fn curva(&self, mem: &mut Memoria, n: f64) -> Result<Option<Vec<(f64, f64)>>, Volta> {
+        let mut ms = Vec::with_capacity(self.ths.len());
         for i in 0..self.ths.len() {
             let th = self.ths[i];
             let t = match self.t_para_normal(mem, th, n)? {
@@ -502,9 +542,51 @@ impl EluNucleo {
                 None => return Ok(None),
             };
             let r = self.ruina(mem, th, t)?;
-            ang.push((r.1 - 0.0).atan2(r.2 - 0.0));
+            ms.push((r.1, r.2));
         }
-        Ok(Some(ang))
+        Ok(Some(ms))
+    }
+
+    /// `_razao_ao_contorno(secao, n, mx, my)` (PG.70: as faixas dos pilares-parede, 15.9.3).
+    fn razao(&self, mem: &mut Memoria, n: f64, mx: f64, my: f64) -> Result<f64, Volta> {
+        let guardado = match &mem.contorno {
+            Some((chave, c)) if *chave == k(n) => Some(c.clone()),
+            _ => None,
+        };
+        let contorno = match guardado {
+            Some(c) => c,
+            None => {
+                let c = self.curva(mem, n)?.map(|ms| {
+                    // v[1][:-1].mean(axis=0): a soma do numpy ao longo das linhas é na ordem delas
+                    let q = ms.len() - 1;
+                    let mut soma = ms[0];
+                    for m in &ms[1..q] {
+                        soma.0 += m.0;
+                        soma.1 += m.1;
+                    }
+                    let centro = (soma.0 / q as f64, soma.1 / q as f64);
+                    let ang = ms.iter().map(|m| (m.0 - centro.0).atan2(m.1 - centro.1)).collect();
+                    Contorno { ang, centro }
+                });
+                mem.contorno = Some((k(n), c.clone()));
+                c
+            }
+        };
+        let c = match contorno {
+            Some(c) => c,
+            None => return Ok(f64::INFINITY),
+        };
+        let (dx, dy) = (mx - c.centro.0, my - c.centro.1);
+        let dm = crate::py_hypot(dx, dy);
+        if dm == 0.0 {
+            return Ok(0.0);
+        }
+        let (th, t) = match self.theta_para_direcao(mem, n, dx.atan2(dy), c.centro, &c.ang)? {
+            Some(r) => r,
+            None => return Ok(f64::INFINITY),
+        };
+        let r = self.ruina(mem, th, t)?;
+        Ok(dm / crate::py_hypot(r.1 - c.centro.0, r.2 - c.centro.1))
     }
 }
 
@@ -548,6 +630,11 @@ impl EluNucleo {
     /// trava de novo só durante a chamada, sem segurar a memória da seção.
     fn aproveitamentos(&self, py: Python<'_>, n: f64, momentos: Vec<(f64, f64)>, parar: f64) -> (i32, Vec<f64>) {
         crate::soltar(py, crate::LONGO, || self.aproveitamentos_cru(n, &momentos, parar))
+    }
+
+    /// `_razao_ao_contorno(secao, n, mx, my)`; None = a conta fica com a referência em Python.
+    fn razao_ao_contorno(&self, py: Python<'_>, n: f64, mx: f64, my: f64) -> Option<f64> {
+        crate::soltar(py, crate::LONGO, || self.razao(&mut self.mem.lock().unwrap(), n, mx, my).ok())
     }
 }
 

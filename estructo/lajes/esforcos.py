@@ -84,33 +84,36 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                        barras=len(barras))
     for c in elu:
         cm.conferir(proc.resultados, c)                # as mesmas recusas da superposição (PG.2: sem somar)
-    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     picos: dict = {}                                   # (chave, alinhamento) → Faixa
     compr: dict = {}                                   # (direção, alinhamento) → m de barras (D-2465)
     da_linha: dict = {}                                # (direção, alinhamento) → maior M+ de barra, kN·m (D-2644)
     na_face: dict = {}                                 # (lado, alinhamento) → maior M− de barra na face (CT.9)
     em_cima: dict = {}                                 # (lado, alinhamento) → {distância ao eixo: maior m em cima}
+    lidas = []
     for b in barras:
         d = _direcao(b)
-        largura = float(b.largura_tributaria)
-        base = (bases or {}).get(b.id, largura)
-        em_cima_b = base if bases_em_cima else largura
         transversal = _alinhamento(snap, b, d, painel)
         lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
         if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
             continue          # TR.2 (D-1392): o painel de um trecho da treliçada recortada só lê as linhas dele
-        ests = cm.estacoes(snap, b.id)
-        pa, pb = cm.ponto_da_estacao(snap, ests[0]), cm.ponto_da_estacao(snap, ests[-1])
+        lidas.append((b, d, transversal, cm.estacoes(snap, b.id)))
+    # PG.73: ΣMy de cada combinação (superposição) em todas as estações das barras, em bloco (mesmo valor bit a bit)
+    mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, ests) for b, _d, _t, ests in lidas], 4) \
+        if lidas else []
+    inicio = 0
+    for b, d, transversal, ests in lidas:
+        largura = float(b.largura_tributaria)
+        base = (bases or {}).get(b.id, largura)
+        em_cima_b = base if bases_em_cima else largura
+        pontos = cm.pontos_da_barra(snap, b.id, ests)
+        pa, pb = pontos[0], pontos[-1]
         compr[(d, transversal)] = compr.get((d, transversal), 0.0) + abs(pb[0] - pa[0] if d == "x" else pb[1] - pa[1])
-        # PG.17: os esforços de cada caso em todas as estações da barra de uma vez (mesmo valor bit a bit)
-        por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
         mxy = [torcao.nas_estacoes(b.id, c, ests) if torcao is not None else None for c in elu]
-        for k_e, e in enumerate(ests):
-            p = cm.ponto_da_estacao(snap, e)
-            # My de cada caso uma vez; as combinações são lineares (superposição)
-            my = {caso: float(por_caso[caso][k_e][4]) for caso in casos}
+        meus = [my[inicio:inicio + len(ests)] for my in mys]
+        inicio += len(ests)
+        for k_e, p in enumerate(pontos):
             for k_c, c in enumerate(elu):
-                mb = -sum(f * my[caso] for caso, f in c.parcelas)
+                mb = -meus[k_c][k_e]
                 m = mb / base
                 t = mxy[k_c][k_e] if torcao is not None else 0.0
                 pos, neg = (mb + t) / base, (t - mb) / em_cima_b      # face de baixo e de cima (D-2466)

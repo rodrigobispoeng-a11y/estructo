@@ -16,7 +16,7 @@ from typing import Iterable, Protocol
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
 from estructo.geometria.encontros import CantosGuardados, IndiceVizinhos, recortar_encontros
 from estructo.prioridade import resposta_do_comando
-from estructo.geometria.solidos import Prisma, solidos_do_elemento
+from estructo.geometria.solidos import Prisma, solidos_do_elemento, tem_rampa
 from estructo.geometria.solidos_pecas import com_as_pecas, das_vigas, ocupado, solidos_do_edificio, vigas_perto     # PRE.4c
 from estructo.geometria.volumetria import solidos_volumetria_do_edificio, solidos_volumetria_do_elemento
 
@@ -594,6 +594,9 @@ class Cena3D:
         # RS.4: a tampa segue as paredes e o fundo do reservatório
         afetados |= {pis.id for pav in self.edificio.pavimentos for pis in getattr(pav, "piscinas", ())
                      if not afetados.isdisjoint((*pis.paredes, *pis.lajes))}
+        # D-2913: a ponta da rampa de escada segue o topo do patamar em que chega
+        afetados |= {x.id for pav in self.edificio.pavimentos for x in pav.lajes if tem_rampa(x)
+                     and any(y.id in afetados for y in pav.lajes)}
         from estructo.modelo.consolos import hospedados
         afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
         antes = {ident: self.por_elemento.get(ident, []) for ident in afetados}

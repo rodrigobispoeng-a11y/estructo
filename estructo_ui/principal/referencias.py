@@ -416,6 +416,9 @@ class ReferenciasExternasMixin:
         try:
             if folha_ids is None or pedido_ia is not None:
                 prontos = emt.processos_prontos(e, self._processos_da_emissao())
+                if prontos is not None:
+                    # EM.32: e já refazem as plantas que não são do modelo e do programa de agora
+                    prontos.adiantar(self.projeto, e, self._desenho_no_processo(), self._conta_da_entrada())
             return self._emitir_folhas(e, pasta, folha_ids, formatos, sem_revisao, data, pedido_ia, prontos)
         finally:
             if prontos is not None:
@@ -434,6 +437,8 @@ class ReferenciasExternasMixin:
                 janela.pedido_da_ia(*pedido_ia)
             if not self.executar_janela_emitir(janela):
                 return None
+            if prontos is not None:
+                prontos.parar_de_adiantar()         # daqui em diante o projeto pode mudar (textos das lajes)
             pasta, folha_ids, formatos = janela.pasta.text().strip(), janela.escolhidas(), janela.formatos()
             sem_revisao = janela.sem_revisao.isChecked()
             subpasta = janela.subpasta.isChecked()
@@ -519,6 +524,14 @@ class ReferenciasExternasMixin:
         return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"),
                                  fonte=QApplication.font().toString(),
                                  pasta_fontes=getattr(self.preferencias, "pasta_fontes_shx", ""))
+
+    def _conta_da_entrada(self):
+        """EM.32: a conta da marca do modelo (`_entrada_do_modelo`) para um processo de trabalho da emissão."""
+        import functools
+
+        from estructo_ui.principal import desenhos_da_folha as ddf
+        return functools.partial(ddf.entrada, extra=ddf.extra_da_marca(
+            pref.ler_tabelas_camadas(self.configuracoes).get("formas")))
 
     def _entrada_do_modelo(self, edificio, so_estrutura: bool = False) -> str:
         """EM.19: a marca do modelo de onde as plantas, cortes e notas das folhas são refeitos, com a tabela de camadas
@@ -855,48 +868,51 @@ class ReferenciasExternasMixin:
             self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
 
         def trocar(doc, dxf, chave):
-            if not plf.mesmo_desenho(doc, dxf):
-                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, entrada=chave))
+            contada = []
+            if not plf.mesmo_desenho(doc, dxf, contada=contada):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, entrada=chave, assinatura=contada[0] if contada else None))
             elif chave is not None:
                 difs.append(plf.marcar_entrada(edificio, doc.id, chave))
-        for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
-            if v.documento_id in excluir or v.documento_id not in refaz:
-                continue
-            doc = docs.get(v.documento_id)
-            folha = folhas.get(v.folha_id)
-            chave = plf.chave_de_entrada(entrada, doc, v, folha) if doc is not None else None
-            if plf.refeito_com_a_marca(doc, chave):
-                continue
-            if doc is not None and doc.tipo == plf.TIPO_NOTAS:
-                # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
-                from estructo.desenho import template_escritorio as te
-                dxf = te.notas(edificio, v.escala)
-                if dxf is not None:
-                    trocar(doc, dxf, chave)
-                continue
-            if doc is not None and doc.tipo in plf.TIPOS_DO_EDIFICIO:
-                # SF.3 (23/12/2026): os cortes do edifício e a locação geral também seguem o modelo (só a planta e o
-                # corte esquemático eram refeitos, e a folha «Cortes» saía com o desenho do «Gerar detalhamento»)
-                from estructo_ui.principal import desenhos_da_folha as ddf
+        from estructo.desenho import folha as fl
+        with fl.memoria():      # EM.31: só leitura; os sólidos da tabela de consumo uma vez para todas as plantas
+            for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
+                if v.documento_id in excluir or v.documento_id not in refaz:
+                    continue
+                doc = docs.get(v.documento_id)
+                folha = folhas.get(v.folha_id)
+                chave = plf.chave_de_entrada(entrada, doc, v, folha) if doc is not None else None
+                if plf.refeito_com_a_marca(doc, chave):
+                    continue
+                if doc is not None and doc.tipo == plf.TIPO_NOTAS:
+                    # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
+                    from estructo.desenho import template_escritorio as te
+                    dxf = te.notas(edificio, v.escala)
+                    if dxf is not None:
+                        trocar(doc, dxf, chave)
+                    continue
+                if doc is not None and doc.tipo in plf.TIPOS_DO_EDIFICIO:
+                    # SF.3 (23/12/2026): os cortes do edifício e a locação geral também seguem o modelo (só a planta e o
+                    # corte esquemático eram refeitos, e a folha «Cortes» saía com o desenho do «Gerar detalhamento»)
+                    from estructo_ui.principal import desenhos_da_folha as ddf
+                    try:
+                        dxf = ddf.refeito(self.projeto, edificio, folha, v, doc)
+                    except (ValueError, KeyError) as erro:
+                        falhou(v.folha_id, doc, erro)
+                        continue
+                    if dxf is not None:
+                        trocar(doc, dxf, chave)
+                    continue
+                if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
+                    continue
                 try:
-                    dxf = ddf.refeito(self.projeto, edificio, folha, v, doc)
+                    dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala,
+                                                  getattr(folha, "locacao", ""))[0] if plf.e_planta(doc)
+                           else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
                 except (ValueError, KeyError) as erro:
                     falhou(v.folha_id, doc, erro)
                     continue
-                if dxf is not None:
-                    trocar(doc, dxf, chave)
-                continue
-            if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
-                continue
-            try:
-                dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala,
-                                              getattr(folha, "locacao", ""))[0] if plf.e_planta(doc)
-                       else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
-            except (ValueError, KeyError) as erro:
-                falhou(v.folha_id, doc, erro)
-                continue
-            # EM.15 (14/12/2026): a planta igual à guardada é conferida sem separar a tabela; separa só quem troca
-            trocar(doc, dxf, chave)
+                # EM.15 (14/12/2026): a planta igual à guardada é conferida sem separar a tabela; separa só quem troca
+                trocar(doc, dxf, chave)
         # SF.5: a tabela geral de cargas, pelas reações do último global (com as opções guardadas no edifício)
         from estructo.desenho import tabela_cargas_folha as tcf
         for doc, folha_id in tcf.tabelas_nas_folhas(edificio, set(folha_ids or ())):

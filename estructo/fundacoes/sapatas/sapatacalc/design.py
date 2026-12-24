@@ -894,7 +894,6 @@ def puncao_busca(carga, campo, d, B, L, mat, rho, n=80, d_em=None):
 
 # ---------------------------------------------------------------- armadura transversal (0.7.0)
 
-PHI_ESTRIBOS = (5., 6.3, 8., 10., 12.5, 16.)    # mm, bitolas comerciais aceitas para estribos
 ESPACAMENTO_MIN_ESTRIBO = .05                  # m: menor espaçamento prático entre estribos e ramos
 N_MIN_CONTORNOS = 3                            # 19.5.3.3: «preferencialmente três ou mais linhas»
 
@@ -1206,14 +1205,6 @@ def armadura_puncao(carga, campo, d, h, B, L, mat, rho, c1, phi_t, cover, borda=
     out['motivo'] = '; '.join(motivos)
     out['ok'] = ok_phi and out['ok_c3'] and out['ok_s'] and out['ok_c2']
     return out
-
-
-def descricao_arranjo(a):
-    """Texto curto do arranjo da armadura de punção (memorial, desenho e detalhes)."""
-    if a.get('distribuicao') == 'radial':
-        return f"{a['linhas']} linhas radiais"
-    return (f"distribuição retangular: {a['mx']} linhas em cada face paralela a x, {a['my']} em cada face "
-            f"paralela a y e {a['n']} por canto")
 
 
 # ---------------------------------------------------------------- malha única de estribos (0.7.2)

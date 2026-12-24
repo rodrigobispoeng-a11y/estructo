@@ -97,3 +97,36 @@ def test_centroide_fora_da_laje():
     r = 0.4 * math.sqrt(2) / (1 + math.sqrt(2))
     assert min(pg.distancia_ponto_segmento(p, a, b)
                for a, b in zip(contorno, contorno[1:] + contorno[:1])) == pytest.approx(r, abs=0.005)
+
+
+def _titulos_dentro(doc, contorno) -> int:
+    """Quantos nomes de laje e «h=» o documento tem, todos com a caixa do texto inteira dentro do contorno."""
+    from estructo.aplicacoes import laje_desenho as ld
+    mm = doc.escala / 1000.0
+    textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel == ld.N_NOME]
+    for t in textos:
+        assert all(pg.ponto_no_poligono(q, contorno) == pg.DENTRO for q in ld._caixa_texto(t, mm, False)), (doc.nome, t.texto)
+    return len(textos)
+
+
+@pytest.mark.parametrize("reentrancia", ["em cima", "de lado"])
+def test_titulo_dentro_do_contorno_da_laje_em_u(reentrancia):
+    """Pedido do Eng. Rodrigo (24/12/2026): na treliçada em U o nome e o «h=» saíam no vão da reentrância, fora da laje."""
+    from estructo.aplicacoes import cabos_laje_desenho as cld
+    from estructo.aplicacoes import laje_desenho as ld
+    from test_trelicada_recortada_tr2 import _u_trelicada
+    proj, ed, tipo, laje = _u_trelicada(3.0)
+    if reentrancia == "de lado":                 # a mesma laje deitada (x ↔ y), com as vigotas em y
+        for e in (*ed.pilares, *tipo.vigas, laje):
+            for campo in ("pontos", "contorno"):
+                if getattr(e, campo, None):
+                    setattr(e, campo, [(y, x) for x, y in getattr(e, campo)])
+            if hasattr(e, "x"):
+                e.x, e.y = e.y, e.x
+        laje.nervura.angulo = 90.0
+    contorno = [tuple(p) for p in laje.contorno]
+    docs, _avisos = ld.documentos(proj, ed)
+    plantas = [d for d in docs if d.nome.endswith(("positiva", "negativa"))]
+    assert len(plantas) == 2
+    for doc in (*plantas, ld.documento_forma(ed, tipo), cld.documento(ed, tipo)):
+        assert _titulos_dentro(doc, contorno) == 2, doc.nome

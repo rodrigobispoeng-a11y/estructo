@@ -350,6 +350,8 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         if len(partes) > 1:                            # PV.1: quantitativos de um pavimento
             pav = next((x for x in getattr(ctx.edificio, "pavimentos", ()) if x.id == partes[1]), None)
             t.append((f"Quantitativos {pav.nome if pav else partes[1]}", endereco))
+    elif partes[0] == "pecas":                         # PRE.4
+        t.append(("Peças pré-moldadas", endereco))
     elif partes[0] == "avaliacao":                     # FR.9b
         t.append(("Avaliação prévia", endereco))
     elif partes[0] == "comparar":
@@ -381,6 +383,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         if len(partes) > 1:                            # PV.1: o pavimento escolhido na árvore
             return pagina_materiais_do_pavimento(ctx, partes[1])
         return pagina_materiais(ctx)
+    if partes[0] == "pecas":                           # PRE.4 (só geometria)
+        from estructo.relatorio_pecas import pagina as pagina_pecas
+        return pagina_pecas(ctx)
     if partes[0] == "avaliacao":                       # FR.9b (picos só com processamento; taxa e semelhança sem)
         from estructo.avaliacao_previa import pagina_avaliacao
         return pagina_avaliacao(ctx)
@@ -388,7 +393,7 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         materiais = ("<p><a href='estructo:materiais'>Resumo de plantas e materiais</a> (concreto, fôrmas, aço, cordoalhas e "
                      "custo estimado; não depende do processamento)</p>"
                      "<p><a href='estructo:avaliacao'>Avaliação prévia</a> (taxa de aço × quantitativo preliminar e "
-                     "pavimentos semelhantes; os picos pedem o processamento)</p>"
+                     "pavimentos semelhantes; os picos pedem o processamento)</p>" + _linha_das_pecas(ctx.edificio)
                      if getattr(ctx, "edificio", None) is not None else "")
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>" + materiais)
@@ -443,6 +448,17 @@ def _conferencia(ctx: Contexto, g) -> str:
     return f'<span style="color:{COR["secundario"]}">Não conferido</span>'
 
 
+def _linha_das_pecas(edificio) -> str:
+    """PRE.4: o relatório das peças, só no edifício pré-moldado."""
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    if not e_pre_moldado(edificio):
+        return ""
+    return f"<p><a href='estructo:pecas'>Peças pré-moldadas</a> ({CONTEUDO_PECAS})</p>"
+
+
+CONTEUDO_PECAS = "comprimento real, folgas, volume e peso de cada peça; não depende do processamento"
+
+
 def pagina_inicio(ctx: Contexto) -> str:
     e = ctx.edificio
     linhas = []
@@ -478,6 +494,8 @@ def pagina_inicio(ctx: Contexto) -> str:
         ['<a href="estructo:avaliacao">Avaliação prévia</a>',                                 # FR.9b
          'Picos de esforço por pavimento, taxa de aço × quantitativo preliminar e pavimentos semelhantes para '
          'reaproveitar a armação'],
+        *([['<a href="estructo:pecas">Peças pré-moldadas</a>', CONTEUDO_PECAS.capitalize()]]
+          if _linha_das_pecas(e) else []),                                                   # PRE.4
         ['<a href="acao:pdf_completo/">Relatório completo em PDF</a>',                        # R.7
          'Capa, sumário, os grupos com a página de cada elemento, os resumos e as ocorrências num PDF A4']],
         ["left", "left"]))

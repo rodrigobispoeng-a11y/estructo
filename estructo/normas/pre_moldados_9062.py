@@ -1,8 +1,11 @@
-"""Pré-moldados pela NBR 9062:2017: cobrimento e resistência mínima nas situações transitórias (PRE.3). Sem Qt.
+"""Pré-moldados pela NBR 9062:2017: cobrimento e resistência mínima nas situações transitórias (PRE.3),
+tolerâncias de fabricação (PRE.4). Sem Qt.
 
 Leitura da norma por item em `docs/normas/ficha-9062-2017.md`. Unidades: mm (cobrimento) e MPa (resistência).
 """
 from __future__ import annotations
+
+import math
 
 from estructo.normas import durabilidade_6118 as dur
 
@@ -16,6 +19,14 @@ FCK_MINIMO_TRANSITORIO = 15.0      # 8.2.2.2 e 9.2.5.3: saque, manuseio, transpo
 FCK_MINIMO_REDUCAO = 40.0          # 9.2.1.1: classe a partir da qual o pré-fabricado reduz mais 5 mm
 REDUCAO_PRE_FABRICADO = 5.0        # 9.2.1.1, além do Δc = 5 mm
 PISO_PRE_FABRICADO = {LAJE: 15.0, VIGA: 20.0, PILAR: 20.0}      # 9.2.1.1, concreto armado
+# tabela 2 (5.2.2): tolerância de fabricação das peças lineares, em mm
+TOLERANCIAS_COMPRIMENTO = ((5.0, 10.0), (10.0, 15.0), (math.inf, 20.0))      # (até, em m; ± mm)
+TOLERANCIA_SECAO = (-5.0, 10.0)
+
+
+def tolerancia_comprimento(comprimento: float) -> float:
+    """± mm no comprimento da peça linear (tabela 2)."""
+    return next(t for ate, t in TOLERANCIAS_COMPRIMENTO if comprimento <= ate + 1e-9)
 
 
 def cobrimento_minimo(caa: str, elemento: str, norma: str, fabricacao: str = PRE_MOLDADO, fck: float = 0.0,

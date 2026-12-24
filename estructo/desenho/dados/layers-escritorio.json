@@ -613,6 +613,10 @@
    "quadro": "FUROVIGA",
    "titulo": "TEXTO_FURO"
   },
+  "Consolo": {
+   "contorno": "PILARES",
+   "titulo": "NOMEPIL"
+  },
   "Volumetria": {
    "projecao": "PROJEÇÃO"
   },

@@ -512,10 +512,28 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
     for guardada, resultado in ultimos:
         if (guardada[1] is None) == (chave[1] is None) and guardada == chave:
             return {k: list(v) for k, v in resultado.items()}
-    saida = _recortar_encontros(chave[0], somente)
+    saida = _com_as_pecas(chave[0], somente)
     with _TRAVA_ULTIMO:
         _ULTIMO[:] = [x for x in _ULTIMO if (x[0][1] is None) != (chave[1] is None)] + [(chave, saida)]
     return {k: list(v) for k, v in saida.items()}
+
+
+def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
+    """PRE.4c: as vigas pré-moldadas da vista (malhas) e a capa delas têm os encontros à parte (`solidos_pecas.recortar`).
+    P.12e1c: o consolo sai inteiro; a viga assenta nele, muitas vezes com um dente que o prisma dela não mostra."""
+    from estructo.geometria import solidos_pecas as sv
+    consolos = [p for p in prismas if p.tipo == "Consolo"]
+    if consolos:
+        saida = _com_as_pecas(tuple(p for p in prismas if p.tipo != "Consolo"), somente)
+        for p in consolos:
+            if somente is None or p.elemento_id in somente:
+                saida.setdefault(p.elemento_id, []).append(p)
+        return saida
+    if not sv.tem_pecas(prismas):
+        return _recortar_encontros(prismas, somente)
+    saida = _recortar_encontros(tuple(p for p in prismas if not sv.e_da_peca(p)), somente)
+    sv.recortar(saida, prismas, somente)
+    return saida
 
 
 @functools.lru_cache(maxsize=50000)

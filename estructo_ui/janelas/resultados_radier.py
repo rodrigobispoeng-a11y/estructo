@@ -102,7 +102,6 @@ class MapaRadier(QWidget):
         self.radier = None
 
     def mostrar(self, r, chave: str, combinacao: str = "") -> None:
-        import numpy as np
         self.radier, self.combinacao = r, combinacao
         self.cargas_nas_estacas = chave in rr.POR_COMBINACAO
         self.titulo, self.grandeza, resto, fator = rr.MAPAS[chave]

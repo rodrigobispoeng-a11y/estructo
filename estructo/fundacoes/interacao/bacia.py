@@ -153,7 +153,7 @@ def _nos_radiers(modelo, pontos, casos) -> np.ndarray:
         dentro = np.array([pg.ponto_no_poligono(p, r.contornos[0]) != pg.FORA and all(pg.ponto_no_poligono(p, f) != pg.DENTRO for f in r.contornos[1:])
                            for p in pontos])
         if dentro.any():
-            w = np.array([r.na(c) for c, _m in casos]).T
+            w = np.array([r.recalques[c] for c, _m in casos]).T
             alvo = np.asarray(pontos)[dentro]
             v = LinearNDInterpolator(r.nos, w)(alvo) if len(r.nos) > 3 else np.full((len(alvo), len(casos)), np.nan)
             v = np.where(np.isnan(v), NearestNDInterpolator(r.nos, w)(alvo), v)
@@ -192,10 +192,9 @@ class _Recalques:
             saida += [RecalquePilar(i, nome, x, y, e.cota, modelo.recalque_em(e.id, (x, y), c, m) + extra[0] + extra[1] * x + extra[2] * y,
                                     e.id, e.nome, BLOCO) for i, nome, x, y in modelo.lugares[e.id].pilares]
         for j, a in enumerate(modelo.rasas.apoios):
-            gx, gy = a.giro(c)
             for i, nome, x, y in a.pilares:
                 u, v = a.base.locais([(x, y)])[0]
-                saida.append(RecalquePilar(i, nome, x, y, a.base.cota, float(self.nas_bases[k, j] + (gx * u + gy * v) / self.fatores[k, 0]),
+                saida.append(RecalquePilar(i, nome, x, y, a.base.cota, float(self.nas_bases[k, j] + a.pelo_giro(c, u, v) / self.fatores[k, 0]),
                                            a.id, a.nome, a.tipo))
         return saida + [RecalquePilar(i, nome, x, y, r.cota, r.em((x, y), c), r.id, r.nome, fundacoes_rasas.RADIER)
                         for r in modelo.rasas.radiers for i, nome, x, y in r.pilares]

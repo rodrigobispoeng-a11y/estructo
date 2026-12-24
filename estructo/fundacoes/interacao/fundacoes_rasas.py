@@ -1,7 +1,7 @@
 """SE.10: as sapatas e os radiers do edifício prontos para a bacia de recalques, com as cargas das combinações do pórtico. Sem Qt.
 
 - Sapata: base rígida no solo com o CRV da sondagem (`interacao.bases`). A carga é a do pórtico, a da viga alavanca, o peso da sapata e, com a
-  Df informada, o do reaterro. O giro da base pelo momento, com a mola linear, muda o recalque no eixo de cada pilar dela.
+  Df informada, o do reaterro. O giro da base pelo momento muda o recalque no eixo de cada pilar dela; o solo só comprime (`sapatas.contato`).
 - Sapata corrida: a carga da parede, trecho a trecho; sem pilar, só entra no terreno.
 - Radier: o recalque dos nós dele no pórtico (Modelo VI) ou na grelha da planta (Modelo IV). Não recalca as outras fundações nem recebe delas (D-2860).
 
@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.fundacoes.interacao import bases, perfis
+from estructo.fundacoes.sapatas import contato
 
 SAPATA, TUBULAO, RADIER = "sapata", "tubulão", "radier"
 
@@ -40,6 +41,19 @@ class Apoio:
         b = self.base
         return 12.0 * mx / (self.solo.kv * b.bx ** 3 * b.by), 12.0 * my / (self.solo.kv * b.bx * b.by ** 3)
 
+    def pelo_giro(self, combinacao: str, u: float, v: float) -> float:
+        """Quanto o ponto (m, eixos da base) recalca além de N ÷ (A · CRV). Com a resultante fora da base não há equilíbrio com o solo que só
+        comprime: vale a base toda apoiada, e sai aviso."""
+        n, mx, my = self.cargas[combinacao]
+        if n <= 0.0:
+            return 0.0
+        try:
+            q = contato.resolver(self.base.bx, self.base.by, n, mx / n, my / n)
+        except ValueError:
+            gx, gy = self.giro(combinacao)
+            return gx * u + gy * v
+        return (q.a + q.b * u + q.c * v - n / self.base.area) / self.solo.kv
+
 
 @dataclass(frozen=True)
 class CampoRadier:
@@ -55,11 +69,8 @@ class CampoRadier:
 
     def em(self, ponto, combinacao: str) -> float:
         """O do nó mais perto."""
-        return float(self.na(combinacao)[np.argmin(np.hypot(*(self.nos - ponto).T))])
+        return float(self.recalques[combinacao][np.argmin(np.hypot(*(self.nos - ponto).T))])
 
-    def na(self, combinacao: str) -> np.ndarray:
-        """Na grelha da planta, cujas combinações não são as do pórtico, o da combinação dela que mais recalca."""
-        return self.recalques[combinacao] if combinacao in self.recalques else max(self.recalques.values(), key=lambda w: float(w.mean()))
 
 
 @dataclass
@@ -93,6 +104,7 @@ def _pilares(edificio, pavimento_id: str, ids) -> tuple[tuple, tuple]:
 
 
 def _da_sapata(projeto, edificio, pav, s, combs, acoes, tipos, alavancas, furos, criterio) -> list[Apoio]:
+    from estructo.fundacoes.blocos.cargas import CARACTERISTICA
     from estructo.fundacoes.sapatas import cargas as sc
     from estructo.fundacoes.sapatas import processamento as sp
     from estructo.modelo import sapatas as sm
@@ -118,6 +130,10 @@ def _da_sapata(projeto, edificio, pav, s, combs, acoes, tipos, alavancas, furos,
     if not any(p in d for d in acoes.values() for p in s.pilares):
         raise ValueError("nenhum pilar com carga do pórtico")
     solo = bases.solo(base, furos, criterio)
+    fora = [c.nome for c in combs if c.finalidade == CARACTERISTICA for n, mx, my in [cargas[c.nome]]
+            if n <= 0.0 or max(abs(mx) / bx, abs(my) / by) >= n / 2.0]
+    if fora:
+        avisos += (f"com tração ou a carga fora da base ({', '.join(fora[:3])}{' e outras' if len(fora) > 3 else ''}): o recalque do pilar não vale",)
     return [Apoio(s.id, s.nome, SAPATA, pav.id, base, solo, cargas, contorno, *_pilares(edificio, pav.id, s.pilares), avisos + solo.avisos)]
 
 
@@ -132,7 +148,10 @@ def _da_corrida(edificio, pav, s, combs, peso: float, cota: float, contorno, fur
         q = s.carga_linear if s.carga_linear is not None else sm.carga_das_paredes_acima(edificio, pav.id, a, b, s.largura_parede)
         if q is None:
             raise ValueError("sem a carga da parede")
-        base = bases.Base(s.nome, (a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, cota, comprimento, largura,
+        x, y = (a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0
+        if len(trechos) == 1:                                      # a parede pode não estar no meio da base
+            x, y = pg.centroide(list(contorno))
+        base = bases.Base(s.nome, x, y, cota, comprimento, largura,
                           math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])))
         n = q * comprimento + peso * comprimento / total
         solo = bases.solo(base, furos, criterio)
@@ -140,17 +159,24 @@ def _da_corrida(edificio, pav, s, combs, peso: float, cota: float, contorno, fur
     return saida
 
 
+def _da_grelha(por_caso: dict, combs) -> dict:
+    """Os recalques dos casos da grelha da planta nas combinações do pórtico, para o par radier e sapata estar na mesma combinação (os nomes se
+    repetem nas duas e as parcelas não). O caso que a grelha não tem, como o vento, não recalca o radier."""
+    saida = {c.nome: sum(f * por_caso[k] for k, f in c.parcelas if k in por_caso) for c in combs if any(k in por_caso for k, _f in c.parcelas)}
+    zeros = np.zeros_like(next(iter(por_caso.values())))
+    return {c.nome: saida.get(c.nome, zeros) for c in combs}
+
+
 def _do_radier(projeto, edificio, pav, laje, portico, combs) -> CampoRadier:
     from estructo.analitico.grelha import MOTIVO_BASE_ELASTICA
     from estructo.fundacoes import radier as ra
-    from estructo.fundacoes.blocos.cargas import CARACTERISTICA
     from estructo.geometria import poligonos as pg
     from estructo.modelo import desnivel_do_nivel
     snap, resultados = portico[:2]
     if edificio.modelo_estrutural != "VI":
         from estructo.vigas import processamento as vp
         proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
-        snap, resultados, combs = proc.snapshot, proc.resultados, [c for c in proc.combinacoes if c.finalidade == CARACTERISTICA]
+        snap, resultados = proc.snapshot, proc.resultados
     ids = [v.no for v in snap.vinculos if any(o.motivo == MOTIVO_BASE_ELASTICA and o.elemento_id == laje.id for o in v.origem)]
     if not ids or not combs:
         raise ValueError("sem molas do solo no modelo")
@@ -162,7 +188,7 @@ def _do_radier(projeto, edificio, pav, laje, portico, combs) -> CampoRadier:
     dentro = [i for i, p in enumerate(achados) if pg.ponto_no_poligono(p[2:], contornos[0]) != pg.FORA]
     return CampoRadier(laje.id, laje.nome, pav.id, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar) - float(laje.espessura),
                        tuple(tuple(tuple(map(float, q[:2])) for q in c) for c in contornos), np.array([xy[i] for i in ids]),
-                       {c.nome: sum(f * por_caso[k] for k, f in c.parcelas) for c in combs},
+                       _da_grelha(por_caso, combs),
                        tuple(achados[i] for i in dentro), tuple(secoes[i] for i in dentro))
 
 
@@ -178,6 +204,8 @@ def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
     saida = Rasas()
     erros = (ValueError, KeyError, ZeroDivisionError, IndexError)
     combs = list(combinacoes)
+    if not combs:
+        saida.fora = [(s.id, s.nome, "o edifício não tem combinações") for pav in edificio.pavimentos for s in getattr(pav, "sapatas", ()) or ()]
     if combs and any(getattr(pav, "sapatas", ()) for pav in edificio.pavimentos):
         furos = perfis.do_edificio(edificio)
         criterio = mbl.SONDAGENS[round(float(valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor))]

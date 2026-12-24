@@ -10,3 +10,6 @@
 - Contornos das fundações visíveis no mapa também no tema escuro (valia para o radier).
 - Exemplo com 3 blocos e 8 sapatas: mapa em 0,6 s. Capturas: `docs/capturas/SE.10-*.png` (`tools/bench/capturar_se10.py`).
 - Pendente (SE.10b): tubulões, depois da SE.6b, e a mesma bacia no visualizador de esforços.
+- Revisor: reprovado na 1ª rodada. Corrigidos, com teste: no Modelo IV com vento, o radier e a sapata do mesmo par vinham de combinações diferentes com o
+  mesmo nome; os avisos do global sumiam da Central num processamento parcial; o bloco fora do cálculo não chegava à Central; a base com parte levantada
+  recalcava menos que com o contato só de compressão; a corrida com a parede fora do meio ficava deslocada; e edifício sem combinação característica.

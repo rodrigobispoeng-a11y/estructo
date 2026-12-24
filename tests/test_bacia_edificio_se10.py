@@ -307,3 +307,117 @@ def test_no_global_so_com_sapatas():
     r = eg.ResultadoGlobal((eg.SAPATAS,))
     eg._recalques_do_edificio(projeto, ed, portico, r)
     assert r.recalques is None                                       # com blocos, só pela janela da interação
+
+
+# --- achados da revisão ---------------------------------------------------------------------------------------------------
+def test_associada_girada_com_momentos_e_horizontais(monkeypatch):
+    """Base de 4 × 2 m girada 30° com dois pilares: a flexão composta refeita nos eixos do edifício, w = (N/A + g·p)/CRV, com I·g = M."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    ed, projeto = edificio([furo("SP-01", 3.0, 10)])
+    fund, p1 = ed.pavimentos[0], ed.pilares[0]
+    fund.blocos.clear()
+    p2, pontos, bx, by, giro = _pilar(ed, "P2", 5.0, fund), ((1.0, 0.4), (-0.6, -0.5)), 4.0, 2.0, math.radians(30.0)
+    (p1.x, p1.y), (p2.x, p2.y) = pontos
+    fund.sapatas.append(Sapata("S1", tipo="Associada", angulo=giro, altura=H, altura_borda=H, pilares=[p1.id, p2.id],
+                               contorno=[(-bx / 2, -by / 2), (bx / 2, -by / 2), (bx / 2, by / 2), (-bx / 2, by / 2)]))
+    esf = {p1.id: Esforcos(800.0, 20.0, -15.0, 30.0, -40.0, 0.0), p2.id: Esforcos(500.0, -10.0, 25.0, -20.0, 10.0, 0.0)}
+    monkeypatch.setattr(cm, "acoes_na_fundacao", lambda _s, _r, combs, *_a, **_k: {c.nome: esf for c in combs})
+    m = mc.calcular(projeto, ed, resolver({"PP": [(0.0, 1.0)] * 2, "Variável": [(0.0, 0.0)] * 2}))
+    [a] = m.rasas.apoios
+    area, n = bx * by, 1300.0 + 25.0 * bx * by * H
+    mx = sum(e.N * x + e.My + e.Vx * H for e, (x, _y) in zip(esf.values(), pontos))
+    my = sum(e.N * y - e.Mx + e.Vy * H for e, (_x, y) in zip(esf.values(), pontos))
+    c, s = math.cos(giro), math.sin(giro)
+    r = np.array([[c, -s], [s, c]])
+    g = np.linalg.solve(r @ np.diag([by * bx ** 3 / 12.0, bx * by ** 3 / 12.0]) @ r.T, [mx, my])
+    esperado = {f"P{i + 1}": (n / area + float(g @ np.array(p))) / a.solo.kv for i, p in enumerate(pontos)}
+    assert recalque(ba.calcular(m, "CAR1")) == pytest.approx(esperado, rel=1e-6)
+
+
+def test_base_com_parte_levantada():
+    """Carga a 1/3 do lado: o contato é um triângulo de 3·(B/2 − e), com 2·N/(B·3·(B/2 − e)) na borda; o pilar está na linha da carga."""
+    n, desvio = 600.0, 0.7
+    _ed, _p, m = com_sapatas([n], bloco=False, desvio=desvio)
+    [a] = m.rasas.apoios
+    e = n * desvio / (n + PP)
+    trecho = 3.0 * (B / 2.0 - e)
+    borda = 2.0 * (n + PP) / (B * trecho)
+    assert trecho < B
+    esperado = borda * (1.0 - (B / 2.0 - desvio) / trecho) / a.solo.kv
+    assert recalque(ba.calcular(m))["P1"] == pytest.approx(esperado, rel=1e-6)
+    assert not any("fora da base" in t for t in a.avisos)
+    _ed, _p, m = com_sapatas([-300.0], bloco=False)
+    assert any("tração" in t for t in m.rasas.apoios[0].avisos) and recalque(ba.calcular(m))["P1"] == 0.0
+
+
+def test_corrida_com_a_parede_fora_do_meio_da_base():
+    ed, projeto, _m = com_sapatas([600.0], bloco=False)
+    ed.pavimentos[0].sapatas.append(Sapata("SC1", tipo="Corrida", origem=(3.0, 0.0), altura=0.30, altura_borda=0.30, carga_linear=80.0,
+                                           contorno=[(-0.1, -3.0), (0.9, -3.0), (0.9, 3.0), (-0.1, 3.0)]))
+    m = mc.calcular(projeto, ed, resolver({"PP": [(0.0, 600.0)], "Variável": [(0.0, 0.0)]}))
+    assert (m.rasas.apoios[1].base.x, m.rasas.apoios[1].base.y) == pytest.approx((3.4, 0.0))
+
+
+def test_radier_da_grelha_na_combinacao_do_portico():
+    """Modelo IV: a CAR2 do pórtico tem a variável e o vento; a da grelha, com o mesmo nome, só as permanentes. Valem as parcelas do pórtico."""
+    casos = {"PP": np.array([2.0]), "Variável": np.array([1.0])}
+    combs = [cm.CombinacaoAnalise("CAR1", cb.CARACTERISTICA, (("PP", 1.0), ("Variável", 1.0))),
+             cm.CombinacaoAnalise("CAR2", cb.CARACTERISTICA, (("PP", 1.0), ("Variável", 1.0), ("Vento", 0.6))),
+             cm.CombinacaoAnalise("CAR3", cb.CARACTERISTICA, (("PP", 1.0),))]
+    assert {k: float(v[0]) for k, v in fundacoes_rasas._da_grelha(casos, combs).items()} == {"CAR1": 3.0, "CAR2": 3.0, "CAR3": 2.0}
+
+
+def test_radier_e_sapatas_no_modelo_iv_com_vento():
+    from estructo.execucao_global import portico_para_consulta
+    from estructo.modelo import sapatas as sm
+    from tools.obra_padrao_radier_tqs import projeto_radier
+    projeto = projeto_radier()
+    ed = projeto.edificios[0]
+    ed.modelo_estrutural, ed.vento.v0 = "IV", 40.0
+    fund = ed.pavimentos[0]
+    fund.lajes[0].contorno = [(0.0, 0.0), (8.0, 0.0), (8.0, 7.0), (0.0, 7.0)]
+    for p in ed.pilares[4:]:
+        fund.sapatas.append(sm.sapata_sob_pilares(ed, fund.id, [p.id], "Isolada", dimensoes=(1.6, 1.6), nome=f"S{p.nome}"))
+    f = furo("SP-01", 0.0, 10, fund.cota)
+    fund.sondagens.append(f)
+    m = mc.calcular(projeto, ed)
+    assert not m.rasas.fora and len(m.rasas.apoios) == 2 and len(m.rasas.radiers) == 1
+    parcelas = {c.nome: {k: g for k, g in c.parcelas if not k.startswith("Vento")} for c in portico_para_consulta(projeto, ed)[2]}
+    iguais = [c.nome for c in m.combinacoes if c.finalidade == cb.CARACTERISTICA and parcelas[c.nome] == parcelas["CAR1"]]
+    assert "CAR2" in iguais
+    [r] = m.rasas.radiers
+    for nome in iguais:                                              # só o vento muda: o radier recalca o mesmo
+        assert r.recalques[nome] == pytest.approx(r.recalques["CAR1"])
+
+
+def test_sem_caracteristica_avisa_e_nao_quebra():
+    from estructo import avisos as av
+    ed, projeto, _m = com_sapatas([600.0], bloco=False)
+    completo = resolver({"PP": [(0.0, 600.0)], "Variável": [(0.0, 0.0)]})(projeto, ed)
+    m = mc.calcular(projeto, ed, lambda _p, _e: (*completo[:2], [c for c in completo[2] if c.finalidade == cb.ELU], []))
+    assert not av.montar_central(projeto, ed, {av.RECALQUES: m}, modelo=False).avisos()
+    _app, j = _janela(ed, projeto, m)
+    assert "características" in j.bacia.texto.text() and "características" in j.estado.text()
+    m = mc.calcular(projeto, ed, lambda _p, _e: (*completo[:2], [], []))
+    [a] = av.montar_central(projeto, ed, {av.RECALQUES: m}, modelo=False).avisos()
+    assert a.codigo == "REC-04" and "combinações" in a.mensagem
+
+
+def test_bloco_fora_do_calculo_vai_a_central():
+    from estructo import avisos as av
+    ed, projeto, m = com_sapatas([300.0, 600.0])
+    m.fora, m.elementos = [(ed.pavimentos[0].blocos[0].id, "bloco B1: sem as molas da sondagem")], ()
+    [a] = av.montar_central(projeto, ed, {av.RECALQUES: m}, modelo=False).avisos()
+    assert a.codigo == "REC-04" and a.mensagem == "B1: fora da bacia de recalques (sem as molas da sondagem)."
+
+
+def test_lista_da_central_vale_enquanto_o_modelo_nao_muda():
+    from estructo_ui.principal import processamento as pr
+    classe = next(c for c in vars(pr).values() if isinstance(c, type) and hasattr(c, "_recalques_valem"))
+    ed, projeto, _m = com_sapatas([900.0, 300.0], bloco=False)
+    tela = SimpleNamespace(projeto=projeto)
+    assert not classe._recalques_valem(tela, ed)
+    classe._marcar_recalques(tela, ed)
+    assert classe._recalques_valem(tela, ed)
+    ed.pavimentos[0].sapatas[0].altura = 0.90
+    assert not classe._recalques_valem(tela, ed)

@@ -20,9 +20,13 @@ def avisos_de_recalques(projeto, edificio, modelo) -> list:
         saida.append(av.Aviso(codigo, av.AVISO, texto, elemento, av.RECALQUES, pavimentos.get(elemento), ponto))
     for ident, nome, motivo in modelo.rasas.fora:
         por("REC-04", f"{nome}: fora da bacia de recalques ({motivo}).", ident)
-    if not modelo.elementos and not modelo.rasas:
+    nomes = {b.id: b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+    for ident, motivo in modelo.fora:
+        por("REC-04", f"{nomes.get(ident, 'Bloco')}: fora da bacia de recalques ({motivo.rstrip('.').removeprefix(f'bloco {nomes.get(ident)}: ')}).", ident)
+    try:
+        b = ba.dos_pilares(modelo)
+    except ValueError:                                              # sem fundação com molas ou sem combinação característica
         return saida
-    b = ba.dos_pilares(modelo)
     por_id = {p.ponto.pilar_id: p.ponto for p in b.pilares}
     for codigo, falha, texto in (
             ("REC-01", lambda d: not d.distorcao.ok, lambda d: f"distorção angular 1/{_n(d.distorcao.um_sobre, 0)}, acima do limite 1/{_n(1.0 / d.distorcao.limite, 0)}"),

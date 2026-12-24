@@ -135,7 +135,12 @@ class PainelBacia(QWidget):
             for t in (self.pilares, self.distorcoes):
                 self._preencher(t, (), [])
             return
-        b = ba.calcular(modelo, combinacao, molas)
+        try:
+            b = ba.calcular(modelo, combinacao, molas)
+        except ValueError as erro:                                # sem combinação característica
+            self.mostrar(None, None, None)
+            self.texto.setText(str(erro))
+            return
         self.mapa.mostrar(b, modelo)
         n, varios = un.formatar_numero, len(modelo.modelos) > 1
         fora = len(modelo.fora) + len(modelo.rasas.fora)

@@ -1119,6 +1119,32 @@ class BlocoEstacas:
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
+@dataclass
+class Tubulao:
+    """SE.6b1: tubulão de fuste e base circulares, na planta em que o pilar nasce. Origem no eixo do fuste (m, planta); topo na cota da planta
+    menos `desnivel_topo` (positivo para baixo); `comprimento` do topo ao fundo da base; `altura_base` do início do alargamento ao fundo, com
+    o `rodape`. fck, fyk e cobrimento None = os das fundações do edifício. Regras em `modelo.tubuloes`."""
+    nome: str = "T1"
+    id: str = field(default_factory=_novo_id)
+    origem: tuple[float, float] = (0.0, 0.0)          # m, planta
+    angulo: float = 0.0                                # rad
+    fuste: float = 0.90                                # m, diâmetro
+    base: float = 1.80                                 # m, diâmetro
+    comprimento: float = 6.00                          # m
+    altura_base: float = 1.00                          # m
+    rodape: float = 0.20                               # m
+    desnivel_topo: float = 0.0                         # m, positivo para baixo da cota da planta
+    escavacao: str = "Manual"                          # `modelo.tubuloes.ESCAVACOES`
+    pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem no tubulão
+    tensao_admissivel: float | None = None             # kPa, na cota da base; None = pela sondagem
+    fck: float | None = None                           # MPa
+    fyk: float | None = None                           # MPa
+    cobrimento: float | None = None                    # m
+    igualado: str = ""                                 # id do primeiro elemento do grupo igualado; "" = detalhe próprio
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
 TIPOS_SAPATA = ("Isolada", "Associada", "Divisa", "Corrida")   # P.6i1: Divisa = a da viga alavanca; Corrida (27/11/2026)
 
 
@@ -1919,7 +1945,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
-                         *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
+                         *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()), *getattr(pav, "tubuloes", ()),
                          *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ()),   # muros: 21/11/2026
                          *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ()),
                          *getattr(pav, "consolos", ())):
@@ -1931,7 +1957,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos
                                           for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos,
                                                     *getattr(pv, "escadas", ()), *getattr(pv, "blocos", ()),
-                                                    *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ())))):
+                                                    *getattr(pv, "sapatas", ()), *getattr(pv, "tubuloes", ()),
+                                                    *getattr(pv, "vigas_alavanca", ())))):
         if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
             elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
@@ -1950,6 +1977,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
         for sapata in getattr(pav, "sapatas", ()):   # P.6i1
             sapata.pilares = [mapa.get(i, "") for i in sapata.pilares]
+        for tubulao in getattr(pav, "tubuloes", ()):
+            tubulao.pilares = [mapa.get(i, "") for i in tubulao.pilares]
         for va in getattr(pav, "vigas_alavanca", ()):
             va.sapata_divisa, va.equilibrio = mapa.get(va.sapata_divisa, ""), mapa.get(va.equilibrio, "")
 
@@ -2292,6 +2321,13 @@ def construir_sapata(dados: dict[str, Any], construir) -> Sapata:
     if isinstance(bruto, dict) and isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
         bruto["origem"] = tuple(bruto["origem"])
     return construir(Sapata, bruto, "sapata")
+
+
+def construir_tubulao(dados: dict[str, Any], construir) -> Tubulao:
+    bruto = _geometria_do_arquivo(dados)
+    if isinstance(bruto, dict) and isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
+        bruto["origem"] = tuple(bruto["origem"])
+    return construir(Tubulao, bruto, "tubulao")
 
 
 def construir_viga_alavanca(dados: dict[str, Any], construir) -> VigaAlavanca:
@@ -3129,7 +3165,7 @@ def validar_relacoes(edificio, base: str) -> list:
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos", "sapatas", "vigas_alavanca", "consolos"):
+                           "blocos", "sapatas", "tubuloes", "vigas_alavanca", "consolos"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -3138,7 +3174,7 @@ def validar_relacoes(edificio, base: str) -> list:
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos", "sapatas", "vigas_alavanca", "consolos"):
+                           "blocos", "sapatas", "tubuloes", "vigas_alavanca", "consolos"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -3378,6 +3414,14 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (sapata.contorno if isinstance(sapata.contorno, list) else ()))),
                                         (fck_s,), (sapata.altura, sapata.altura_borda), relacoes, sapata))
+        for tubulao in getattr(pav, "tubuloes", ()):
+            relacoes = tuple(("pilar", i) for i in (tubulao.pilares if isinstance(tubulao.pilares, list) else []))
+            if not fica(relacoes):
+                continue
+            fck_t = tubulao.fck if tubulao.fck is not None else edificio.fck_fundacoes
+            saida.append(ElementoFisico(tubulao.id, tubulao.revisao, "Tubulao", tubulao.nome, (pav.id,), (tubulao.origem, tubulao.angulo),
+                                        (fck_t,), (tubulao.fuste, tubulao.base, tubulao.comprimento, tubulao.altura_base, tubulao.rodape),
+                                        relacoes, tubulao))
         for va in getattr(pav, "vigas_alavanca", ()):
             relacoes = (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio))
             if fica(relacoes):

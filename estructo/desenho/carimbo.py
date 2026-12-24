@@ -535,7 +535,7 @@ ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "V
                        "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas",
                        "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes",
                        "Armação de vigas protendidas": "Viga protendida",
-                       "Peças pré-moldadas": "Fôrmas"}
+                       "Peças pré-moldadas": "Fôrma e armadura"}
 
 
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:

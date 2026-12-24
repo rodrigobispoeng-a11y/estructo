@@ -787,7 +787,7 @@ def _conferir_poligonal(entrada: Entrada, notas: list[str]) -> None:
 
 
 def calcular(entrada: Entrada) -> Resultado:
-    p, laje, arm, crit = entrada.pilar, entrada.laje, entrada.armadura, entrada.criterios
+    p, laje, crit = entrada.pilar, entrada.laje, entrada.criterios
     alertas: list[str] = []
     erros: list[str] = []
     if p.circular and p.tipo != pm.INTERNO:

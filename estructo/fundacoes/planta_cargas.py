@@ -356,8 +356,11 @@ def _local(v, angulo: float) -> tuple[float, ...]:
 
 def _centro_da_fundacao(f) -> tuple[float, float] | None:
     """Centro (m, planta) do contorno do bloco ou da sapata: o centroide da área, como o nó do apoio no pórtico
-    (`pg.centroide`)."""
+    (`pg.centroide`); no tubulão, o eixo do fuste."""
     from estructo.geometria import poligonos as pg
+    from estructo.modelo.elementos import Tubulao
+    if isinstance(f, Tubulao):
+        return float(f.origem[0]), float(f.origem[1])
     cont = getattr(f, "contorno", None)
     if not cont:
         return None

@@ -4,21 +4,25 @@ O processo do pórtico guardava ao mesmo tempo as grelhas, as duas voltas (D-233
 resultados dos três pórticos; no Windows a memória liberada no meio não voltava ao sistema (8,6 GB no notebook). Aqui
 ele só coordena: cada etapa lê de arquivo o que precisa, grava o que faz e sai, e a memória dela sai junto. As contas são
 as do caminho de sempre (`pilares_do_modelo.resolver_voltas`), na mesma ordem dentro de cada pórtico. O principal, o
-enrijecido e o VTN não dependem um do outro e rodam ao mesmo tempo quando a memória livre dá."""
+enrijecido e o VTN não dependem um do outro e rodam ao mesmo tempo quando a memória livre dá. O snapshot não entra no processo
+que fatora: outro, antes, o lê e deixa prontas as cargas e os elementos (`_preparar`, PG.67)."""
 from __future__ import annotations
 
+import contextlib
 import multiprocessing
 import os
 import pickle
 import tempfile
 import threading
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 
 from estructo import processos_trabalho as pt
 from estructo.aplicacoes import pilares_do_modelo as pm
 
 PRINCIPAL, ENRIJECIDO, VTN = "principal", "enrijecido", "vtn"
-# pico do processo que resolve um pórtico ÷ o pórtico empacotado (OBRA-7: 5,0 GB para 0,20 GB)
+# memória que o processo de um pórtico pede ÷ o pórtico empacotado (OBRA-7: 5,6 GB para 0,20 GB, dos quais 3 GB são reserva
+# da SuperLU que não se usa; PG.67). Fica em 25: mais pórticos juntos poupariam segundos e subiriam o pico somado
 PICO_POR_EMPACOTADO = 25
 
 
@@ -96,6 +100,8 @@ class _Etapas:
     def partes(self, volta: str, feitas: dict, nomes, prefixo: str) -> None:
         """Põe em `feitas` ({nome: arquivo}) os pórticos de `nomes` que faltam, cada um resolvido num processo."""
         faltam = [n for n in nomes if n not in feitas]
+        if faltam:
+            self(_preparar, volta, faltam, prefixo)
         while faltam:
             n = quantos_juntos(volta, len(faltam))
             juntos, faltam = faltam[:n], faltam[n:]
@@ -138,30 +144,100 @@ def _do_processo(edificio_id):
     return projeto, next(e for e in projeto.edificios if e.id == edificio_id)
 
 
-def _resolver(edificio_id, volta: str, nome: str, saida: str) -> None:
-    """Os casos de um dos três pórticos: grava (hash dele, {caso: resultado}), ou None sem esse pórtico."""
-    from estructo.analitico import combinacoes as cm
+def _preparar(edificio_id, volta: str, nomes, prefixo: str) -> None:
+    """PG.67: os pórticos de `nomes` prontos para resolver, cada grupo de casos da mesma rigidez num arquivo (`_grupo`), e o
+    índice deles em `prefixo + nome + ".indice"`: (hash, casos na ordem, número de grupos) ou None sem esse pórtico. O
+    snapshot da OBRA-7 ocupa 1,2 GB em objetos do Python, que não voltam ao sistema quando ele sai: num processo só dele,
+    essa memória não se soma à da fatoração. O caso que foge do comum (`casos.separar`: temperatura, retração) vai já resolvido."""
     from estructo.analitico import pilares_nascendo as pn
     from estructo.analitico import vtn as vt
-    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    from estructo.analitico.solver import casos as cs
+    from estructo.analitico.solver import nucleo
     projeto, edificio = _do_processo(edificio_id)
     snap = _ler(volta)[0][0]
-    if nome == PRINCIPAL:
-        _gravar(saida, (snap.hash, cm.resolver_casos(snap)))
+    for nome in nomes:
+        if nome == PRINCIPAL:
+            outro, grupos = snap, vt.grupos_de_casos(snap)
+        elif nome == ENRIJECIDO:
+            outro, grupos = pm.snapshot_enrijecido(projeto, edificio, snap), [(False, pn.casos_do_enrijecido(snap))]
+        else:
+            outro, grupos = vt.portico_vtn(snap), [(False, vt.casos_do_vtn(snap))]
+        pt.soltar_memorias_de_conta()            # os textos do hash
+        if outro is None:
+            _gravar(prefixo + nome + ".indice", None)
+            continue
+        ordem = [c.id for c in snap.casos if any(c.id in ids for _s, ids in grupos)]
+        grupos = [g for g in grupos if g[1]]
+        for k, (sem_mulaxi, ids) in enumerate(grupos):
+            modelo = (vt.sem_mulaxi_para_resolver(outro) if sem_mulaxi else None) or outro
+            comuns, fora = cs.separar(modelo, ids)
+            preparado = cs.preparar(modelo, comuns)
+            if preparado is None:
+                fora = ids
+            resolver = cs.ResolvedorDeCasos()
+            resolvidos = {c: resolver(modelo, c) for c in fora}
+            if grande(modelo):
+                nucleo.esquecer_fatores()        # o do caso que se resolveu aqui não acompanha os grupos seguintes
+            _gravar(_grupo(prefixo + nome, k), (preparado, resolvidos))
+            del preparado, resolvidos, resolver, modelo
+        _gravar(prefixo + nome + ".indice", (outro.hash, ordem, len(grupos)))
+        del outro
+
+
+def _apagar(caminho: str) -> None:
+    """Já lido: se outro programa o segura (antivírus no Windows), sai com a pasta temporária."""
+    with contextlib.suppress(OSError):
+        os.remove(caminho)
+
+
+def _grupo(caminho: str, k: int) -> str:
+    return f"{caminho}.grupo{k}"
+
+
+def _resolver(edificio_id, volta: str, nome: str, saida: str) -> None:
+    """Os casos de um dos três pórticos, dos arquivos do `_preparar`: grava (hash dele, {caso: resultado}), ou None sem esse
+    pórtico."""
+    from estructo.analitico.solver import casos as cs
+    from estructo.analitico.solver import nucleo
+    from estructo.analitico.solver import snapshot as ss
+    indice = _ler(saida + ".indice")
+    _apagar(saida + ".indice")
+    if indice is None:
+        _gravar(saida, None)
         return
-    if nome == ENRIJECIDO:
-        outro, casos = pm.snapshot_enrijecido(projeto, edificio, snap), pn.casos_do_enrijecido(snap)
-    else:
-        outro, casos = vt.portico_vtn(snap), vt.casos_do_vtn(snap)
-    del snap
-    pt.soltar_memorias_de_conta()                # os textos do hash
-    resolver = ResolvedorDeCasos()
-    _gravar(saida, None if outro is None else (outro.hash, {c: resolver(outro, c) for c in casos}))
+    hash_, ordem, grupos = indice
+    prontos, eixos = {}, None
+    for k in range(grupos):
+        preparado, resolvidos = _ler(_grupo(saida, k))
+        _apagar(_grupo(saida, k))
+        if preparado is not None:
+            try:
+                resolvidos |= cs.resolver_preparados(preparado, eixos)
+            except nucleo.Mecanismo as erro:
+                raise ss.MecanismoLocalizado(_ler(volta)[0][0], erro) from erro     # os três têm os mesmos nós
+            del preparado
+        for caso, r in resolvidos.items():
+            # D-2023: o do pórtico sem o MULAXI leva o hash do principal, para a superposição
+            prontos[caso] = r if r.hash_snapshot == hash_ else replace(r, hash_snapshot=hash_)
+            eixos = r.eixos
+    _gravar(saida, (hash_, {c: prontos[c] for c in ordem}))
 
 
 def _prontos(partes: dict) -> dict:
-    prontos = {n: _ler(c) for n, c in partes.items()}
-    return {n: p for n, p in prontos.items() if p is not None}
+    """As partes lidas; os eixos das barras, iguais nos três pórticos, ficam num dicionário só (PG.67)."""
+    prontos, eixos = {}, None
+    for nome, caminho in partes.items():
+        p = _ler(caminho)
+        if p is None:
+            continue
+        casos = p[1]
+        for c, r in casos.items():
+            if eixos is None:
+                eixos = r.eixos
+            elif r.eixos is not eixos and r.eixos == eixos:
+                casos[c] = replace(r, eixos=eixos)
+        prontos[nome] = p
+    return prontos
 
 
 def _montar_segunda(edificio_id, volta: str, partes: dict, contexto: str, quem: str, saida: str) -> bool:

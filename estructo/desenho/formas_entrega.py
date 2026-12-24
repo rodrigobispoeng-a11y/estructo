@@ -56,6 +56,8 @@ def _primeira_linha(edificio, pavimento, locacao: str = "") -> str:
         return "PLANTA DE LOCAÇÃO DE SAPATAS E PILARES"
     if getattr(pavimento, "blocos", None):
         return "PLANTA DE LOCAÇÃO DE BLOCOS E PILARES"
+    if getattr(pavimento, "tubuloes", None):
+        return "PLANTA DE LOCAÇÃO DE TUBULÕES E PILARES"
     return "PLANTA DE LOCAÇÃO DOS PILARES"
 
 
@@ -303,7 +305,7 @@ def tipicos_sugeridos(edificio, pavimento, nomes_na_biblioteca=None) -> list[str
 # dos ambientes lidos do DXF.
 FOLGA_ARQUITETURA_M = 0.3
 OBJETOS_DA_ESTRUTURA = {"Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Abertura", "Sapata", "Escada",
-                        "Rampa", "Estaca", "Consolo"}
+                        "Rampa", "Estaca", "Tubulão", "Consolo"}
 ALTURA_AMBIENTE_MM = (2.0, 3.0)          # altura no papel: a do DXF, limitada a este intervalo
 
 

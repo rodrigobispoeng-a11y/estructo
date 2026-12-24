@@ -690,7 +690,8 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
         poli = [tuple(q[:2]) for q in contorno_do_pilar(p, lance)]
         if pg.ponto_no_poligono(pg.centroide(poli), contorno) != pg.FORA:
             pilares.append((p, lance, poli))
-    molas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar))
+    molas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar),
+                          res.cargas_usadas(proc.snapshot))
     solo = ler_solo(proc, laje, kv, admissivel, origem, [(p.nome, pg.centroide(poli)) for p, _l, poli in pilares], molas)
     estacas = res.ler(proc, laje, molas) if molas else []
     trechos, cortantes = ler_esforcos(proc, laje, [poli for *_r, poli in pilares])
@@ -720,6 +721,9 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
         if e.taxa is None:
             faltam.append(f"{e.nome}: {'tração' if e.carga_minima < 0.0 else 'carga'} na estaca sem capacidade admissível para comparar")
     avisos += dict.fromkeys(a for e in estacas for a in e.mola.avisos)
+    if (longe := max(estacas, key=lambda e: abs(e.fora_da_mola), default=None)) and abs(longe.fora_da_mola) > 0.10:
+        avisos.append(f"a carga da {longe.nome} difere {abs(longe.fora_da_mola) * 100:.0f}% da que deu a mola dela pela sondagem: aumente as voltas das "
+                      "molas com as reações do pórtico")
     if any(e.mola.kh > 0.0 for e in estacas) and max((*(getattr(laje, "base_elastica_horizontal", None) or ()), 0.0)) <= 0.0:
         avisos.append("o solo sem kx e ky prende o radier no plano: a força horizontal fica nele; informe kx e ky para reparti-la com as estacas")
     if any(max(e.horizontais.values()) > 1.0 for e in estacas):

@@ -212,7 +212,7 @@ def kranz(linha, camadas, q, z_t, E_A, delta, T=None, z_w=None, delta1=None, gam
     xb, zb = _centro_bulbo(linha)
     th = math.atan2(zb - z_t, xb)
     Lp = math.hypot(xb, zb - z_t)
-    C = tanphi_L = U = G = 0.
+    C = U = G = 0.
     phi_L = 0.
     zw = math.inf if z_w is None else float(z_w)
     dx = xb / n

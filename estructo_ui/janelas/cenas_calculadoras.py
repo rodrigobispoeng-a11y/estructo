@@ -467,6 +467,41 @@ def consolo(f) -> Cena | None:
     return cena
 
 
+def ligacao(f) -> Cena | None:
+    """A ponta da viga no consolo do pilar, com as barras de cima que o atravessam e as que passam ao lado, na capa."""
+    if not f.valido():
+        return None
+    d = f.dados
+    lado, la, cons, trecho = f.medidas()
+    b, h, dl = d.b * 100, d.h * 100, d.d_linha * 100
+    m, largo = b / 2, max(b, 0.8 * lado) / 2
+    esquerda, topo = 0.4 * trecho, 1.35 * h
+    cena = Cena(prisma(_retangulo(-lado - esquerda, -lado - 2, -m, m), 0, h))
+    if not f.metalico:
+        cena.pecas += prisma([(-lado - cons, -0.28 * h), (-lado, -0.5 * h), (-lado, -1.5), (-lado - cons, -1.5)], -m, m, "y", "bloco_pilar")
+    cena.pecas += prisma(_retangulo(-lado, 0, -largo, largo), -0.9 * h, topo, cor="bloco_pilar")
+    if not f.metalico:
+        cena.pecas += prisma([(0, -0.5 * h), (cons, -0.28 * h), (cons, -1.5), (0, -1.5)], -m, m, "y", "bloco_pilar")
+        cena.pecas += prisma(_retangulo(la - 0.18 * cons, la + 0.18 * cons, -0.8 * m, 0.8 * m), -1.5, 0, cor="texto_secundario")
+    cena.pecas += prisma(_retangulo(2, trecho, -m, m), 0, h)
+    if f.metalico:
+        cena.pecas.append(Linha3D((-lado - cons, 0, 0.345 * h), (cons, 0, 0.345 * h), "texto_secundario", True, 4.0))
+    z, borda = h - dl, max(m - 4.0, 0.0)
+
+    def barras(n: int, y0: float, y1: float, cor: str) -> None:
+        for k in range(min(n, 12)):
+            y = (y0 + y1) / 2 if n == 1 else y0 + (y1 - y0) * k / (min(n, 12) - 1)
+            cena.pecas.append(Linha3D((-lado - esquerda, y, z), (0.75 * trecho, y, z), cor, True, 2.0))
+    barras(d.n_dentro, -0.8 * borda, 0.8 * borda, ACO)
+    if d.n_fora:
+        barras(d.n_fora, largo + 4.0, largo + 4.0 + 0.5 * b, "ambar")
+    cena.cotas = [Cota3D(f"h {_n(h)}", (trecho, -m, 0), (trecho, -m, h), CANTO_DIR),
+                  Cota3D(f"b {_n(b)}", (trecho, m, 0), (trecho, -m, 0), DIREITA)]
+    if la > 0:
+        cena.cotas.append(Cota3D(f"La {_n(la)}", (0, m, 0), (la, m, 0), FRENTE))
+    return cena
+
+
 def puncao(f, h_laje: float) -> Cena | None:
     """O pilar atravessando um pedaço da laje, com a borda livre e as aberturas."""
     from estructo.puncao.calcpunc import parametros as pm

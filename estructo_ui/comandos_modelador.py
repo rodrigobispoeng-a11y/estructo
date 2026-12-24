@@ -15,6 +15,7 @@ COMANDOS_PONTO_MODELADOR = {
     "mover_face": ("MoverFace", "", 2),                   # Vigas › Mover face: a face e o destino
     "articular": ("ArticularExtremo", "", 1),             # Vigas › Articular extremos: perto da ponta
     "articular_trecho": ("ArticularTrecho", "", 1),       # Vigas › Articular um trecho (AT.1): perto do apoio
+    "ligacao_9062": ("Ligacao9062", "", 1),               # Vigas › Ligação pré-moldada (PRE.6c): perto do pilar
     "ligacao_pilar": ("LigacaoPilar", "", 2),             # Vigas › Ligação forçada: a ponta da viga e o pilar
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
@@ -42,6 +43,7 @@ DICAS = {
                   "viga de apoio"),
     "articular_trecho": ("Articular um trecho", "clique perto do apoio, do lado do trecho que vai articular (os "
                          "fatores são os da janela); clicar numa articulação existente a retira"),
+    "ligacao_9062": ("Ligação pré-moldada", "clique numa viga pré-moldada, perto do pilar: a calculadora da ligação abre com os dados dela"),
     "ligacao_pilar": ("Ligação forçada com pilar", "clique perto da ponta da viga e depois no pilar: a ponta vai até "
                       "o pilar na direção do trecho"),
     "pilares_janela": ("Vários pilares em janela", "clique dois cantos opostos: um pilar em cada cruzamento de eixos "
@@ -62,7 +64,8 @@ DICAS = {
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular",
-                    "articular_trecho": "vigas.articular_trecho", "ligacao_pilar": "vigas.ligacao_pilar",
+                    "articular_trecho": "vigas.articular_trecho", "ligacao_9062": "vigas.ligacao_9062",
+                    "ligacao_pilar": "vigas.ligacao_pilar",
                     "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas",
                     "broca": "fundacoes.estaca_broca", "capitel": "lajes.capiteis",
                     "capitel_poligono": "lajes.capitel_poligonal",
@@ -97,6 +100,7 @@ class ComandosModelador:
         r.definir_acao("vigas.mover_face", lambda: self.iniciar_ponto("mover_face"))
         r.definir_acao("vigas.articular", lambda: self.iniciar_ponto("articular"))
         r.definir_acao("vigas.articular_trecho", self.iniciar_articular_trecho)
+        r.definir_acao("vigas.ligacao_9062", lambda: self.iniciar_ponto("ligacao_9062"))
         r.definir_acao("vigas.ligacao_pilar", lambda: self.iniciar_ponto("ligacao_pilar"))
         r.definir_acao("vigas.cruzamentos", j.iniciar_apoios)       # o mesmo motor de Vigas › Apoios (J.2c)
         # lote 3: Pilares e fundações
@@ -175,6 +179,8 @@ class ComandosModelador:
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo == "ArticularTrecho":
             return self.articular_trecho(planta, tuple(pontos[0]))
+        if tipo == "Ligacao9062":
+            return self.ligacao_pre_moldada(planta, tuple(pontos[0]))
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
         return False
@@ -266,6 +272,35 @@ class ComandosModelador:
         fatores = dict(getattr(self, "_fatores_articulacao", None) or {"flexao": 0.0})
         return self.executar("Articular um trecho",
                              lambda: at.articular_trecho(e, viga.id, s, lado, alternar=True, **fatores))
+
+    def ligacao_pre_moldada(self, planta, ponto) -> bool:
+        """PRE.6c: a calculadora da NBR 9062 na ponta da viga clicada, com a armadura e a grelha do último processamento."""
+        from estructo.modelo import ligacao_calculada as lc
+        from estructo.modelo.comandos import ComandoRecusado
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        achado = self.j._viga_perto(pav, ponto) if pav is not None else None
+        if achado is None:
+            self.avisar("Ligação pré-moldada: clique numa viga, perto do pilar")
+            return False
+        proc = self.j.processamentos_vigas.get(pav.id)
+        feita = proc.vigas.get(achado[0].id) if proc is not None else None
+        try:
+            ponta = lc.na_ponta(e, achado[0].id, ponto, self.j.projeto.criterios, getattr(proc, "snapshot", None),
+                                feita.armacao.barras if feita is not None and feita.armacao is not None else ())
+        except ComandoRecusado as recusa:
+            self.avisar(f"Ligação pré-moldada: {recusa}")
+            return False
+        self.j.abrir_calculadora_ligacao(ponta, lambda x, dados: self.aplicar_ligacao(e.id, x, dados))
+        return True
+
+    def aplicar_ligacao(self, edificio_id: str, ponta, dados: dict) -> bool:
+        from estructo.modelo import ligacao_calculada as lc
+        e = self.j._edificio_de_trabalho()
+        if e is None or e.id != edificio_id:
+            self.avisar("Ligação pré-moldada: o edifício dessa viga não está mais aberto")
+            return False
+        return self.executar("Ligação pré-moldada", lambda: lc.aplicar(e, ponta.viga_id, ponta.s, ponta.lado, dados))
 
     # --- Lajes ---------------------------------------------------------------------------------------------------------
     @staticmethod

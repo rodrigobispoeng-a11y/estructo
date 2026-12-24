@@ -2057,6 +2057,13 @@ class ProcessamentoMixin:
         self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
         return self._calculadora_consolo
 
+    def abrir_calculadora_ligacao(self, ponta=None, ao_aplicar=None):
+        """PRE.6c: calculadora da ligação viga-pilar pré-moldada (NBR 9062:2017), isolada ou, com `ponta`, na ponta de uma viga do modelo."""
+        from estructo_ui.janelas.calculadora_ligacao import CalculadoraLigacao
+        self._calculadora_ligacao = _mostrar_e_calcular(vigiar_verificacao(
+            CalculadoraLigacao(calcular_ao_abrir=False, ponta=ponta, ao_aplicar=ao_aplicar)))
+        return self._calculadora_ligacao
+
     def abrir_calculadora_furo_viga(self):
         """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício
         aberto, ou os padrões. Nada entra no projeto."""

@@ -497,6 +497,8 @@ class TelaInicialMixin:
         edifício (pilares, fundações), pelo pavimento. None se não há."""
         nome = getattr(obj, "nome", "")
         for d in edificio.documentos:
+            if d.tipo == "forma_pre_moldado":        # PRE.4: a fôrma da peça não é a armadura do elemento
+                continue
             if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
                     (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
                 return d
@@ -968,6 +970,8 @@ class TelaInicialMixin:
                                 "verificado não é sobrescrito."))
         marcas = {}
         for t in dtl.TIPOS:
+            if t == "pecas":                         # PRE.4: só geometria; sai no «Gerar detalhamento»
+                continue
             marcas[t] = QCheckBox(dtl.ROTULOS[t])
             marcas[t].setChecked(True)
             coluna.addWidget(marcas[t])
@@ -977,7 +981,7 @@ class TelaInicialMixin:
         coluna.addWidget(botoes)
         if not caixa.exec():
             return None
-        return tuple(t for t in dtl.TIPOS if marcas[t].isChecked())
+        return tuple(t for t, m in marcas.items() if m.isChecked())
 
     def detalhar_elementos(self, tipos=None):
         """P.15a: os detalhes dos elementos do edifício de trabalho pelas aplicações, num comando de domínio (um

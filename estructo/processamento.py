@@ -77,7 +77,9 @@ CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_niv
 
 def sem_desenho(dados: dict) -> dict:
     """Dados de um elemento sem os campos de desenho, também nas exceções do pavimento-tipo."""
-    dados = {k: v for k, v in dados.items() if k not in CAMPOS_DE_DESENHO}
+    # PRE.4: a marca «moldada no local» no padrão sai, para as assinaturas e os hashes já gravados continuarem valendo
+    dados = {k: v for k, v in dados.items()
+             if k not in CAMPOS_DE_DESENHO and not (k == "moldada_no_local" and v is False)}
     if isinstance(dados.get("excecoes"), dict):
         dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in dados["excecoes"].items()}

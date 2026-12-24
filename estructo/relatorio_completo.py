@@ -100,6 +100,9 @@ def roteiro(ctx, opcoes: Opcoes | None = None) -> list[Secao]:
         capitulo("Resumo estrutural", "resumo")
     if opcoes.materiais and getattr(ctx, "edificio", None) is not None:
         capitulo("Resumo de plantas e materiais", "materiais")
+        from estructo.modelo.pre_moldado import e_pre_moldado
+        if e_pre_moldado(ctx.edificio):                          # PRE.4
+            capitulo("Peças pré-moldadas", "pecas")
     for g in ctx.grupos:
         if opcoes.grupos is not None and g.chave not in opcoes.grupos:
             continue

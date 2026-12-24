@@ -39,6 +39,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.modelo.pre_moldado import e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -2923,7 +2924,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
-            self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
+            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0]), objetos, pav), objetos,
+                                   pares[0][1].nome)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
@@ -4947,6 +4949,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
+                if chave == "pre_moldados" and not e_pre_moldado(e):       # PRE.4
+                    continue
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
                 if chave == "piscinas":           # PS.3b: as piscinas de cada pavimento
@@ -5099,7 +5103,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.referencias_externas import rotulo_na_arvore as _rotulo_ref
         chave = [self.nome_do_projeto()]
         for e in self.projeto.edificios:
-            chave.append((e.id, e.nome, e.variante_de, e.variante.get("descricao", ""),
+            chave.append((e.id, e.nome, e_pre_moldado(e), e.variante_de, e.variante.get("descricao", ""),
                           tuple((p.id, p.nome) for p in e.pilares),
                           tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
                                  tuple((v.id, v.nome) for v in pav.vigas),

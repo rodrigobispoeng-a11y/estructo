@@ -22,9 +22,12 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   lajes; cobrimento próprio; categoria «Pré-moldados» na Central de critérios
   Feito em 24/12/2026: aba «Pré-moldados» nos Dados do edifício (só nesse tipo), 3 critérios, avisos na Central; D-2785.
   Nenhum cálculo lê estes dados ainda: a PRE.4 é a primeira
-- [ ] PRE.4 Peça: viga e pilar pré-moldados com o comprimento real da peça (folga no apoio, engastamento, rebaixo), seções de
-  catálogo I, T, L e calha, capa e mesa de solidarização; peça e capa em cores diferentes no 3D; comprimento e peso máximos na
-  Central de avisos
+- [ ] PRE.4 Peça, em três partes (a folga no apoio, o engastamento e os limites já saem na primeira):
+- [x] PRE.4a Viga e pilar com o comprimento real da peça (folga no apoio, trecho no cálice), volume e peso; peças iguais numa fôrma só;
+  comprimento e peso máximos na Central de avisos; relatório «Peças pré-moldadas» e prancha de fôrma própria
+  Feito em 24/12/2026: pasta «Pré-moldados», etapa no Gerar detalhamento, marca «Moldada no local», 4 critérios; D-2786
+- [ ] PRE.4b Seções de catálogo I, T, L e calha, e o rebaixo na ponta, na peça, no peso e na prancha
+- [ ] PRE.4c Capa e mesa de solidarização; peça e capa em cores diferentes no 3D
 - [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
   cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio

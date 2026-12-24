@@ -632,6 +632,9 @@ class Pilar:
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
+    # PRE.4 (24/12/2026): no edifício pré-moldado, a peça concretada na obra (como no TQS, ser pré-moldada é de cada
+    # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
+    moldada_no_local: bool = False
     altura_fundacao: float | None = None   # m
     rebaixo_base: float = 0.0              # m
     desnivel_topo: float = 0.0             # m; positivo para baixo, como o DFS (pedido de 07/11/2026)
@@ -693,6 +696,9 @@ class Viga:
     articulacoes: list[dict] = field(default_factory=list)
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
+    # PRE.4 (24/12/2026): no edifício pré-moldado, a peça concretada na obra (como no TQS, ser pré-moldada é de cada
+    # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
+    moldada_no_local: bool = False
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None

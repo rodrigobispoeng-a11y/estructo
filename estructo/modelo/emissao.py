@@ -42,10 +42,13 @@ CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Arm
                    "Armação de lajes protendidas", "Cortes",
                    # OBRA-3 R02 (09/12/2026, folha 016 da entrega): as vigas protendidas em folha própria, logo depois
                    # das vigas do pavimento (passiva, elevação dos cabos e tabela de protensão)
-                   "Armação de vigas protendidas")
+                   "Armação de vigas protendidas",
+                   # PRE.4 (24/12/2026): o desenho de fôrma de cada peça pré-moldada, do edifício inteiro
+                   "Peças pré-moldadas")
 CONTEUDO_PROTENDIDAS = "Armação de lajes protendidas"
 CONTEUDO_VIGAS_PROTENDIDAS = "Armação de vigas protendidas"
 CONTEUDO_CORTES = "Cortes"
+CONTEUDO_PECAS = "Peças pré-moldadas"
 # P.9f: o memorial de cálculo é um item da lista de emissão como as folhas (status, revisão, «atualizar»); sai em PDF
 CONTEUDO_MEMORIAL = "Memorial de cálculo"
 
@@ -77,6 +80,7 @@ CATEGORIAS = {
     "armadura_piscina": ("piscinas", "piscina", "a"), "forma_piscina": ("fôrmas de piscina", "fôrma de piscina", "a"), "piscina": ("piscinas", "piscina", "a"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
     "corte_edificio": ("cortes", "corte", "o"),
+    "forma_pre_moldado": ("peças pré-moldadas", "peça pré-moldada", "a"),
     "planta_cargas": ("reações na tabela geral de cargas", "reações na tabela geral de cargas", "a"),
 }
 
@@ -375,6 +379,7 @@ TITULOS_ESCRITORIO = {
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
     "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",
     "Armação de vigas protendidas": "Det. armadura das vigas protendidas",
+    CONTEUDO_PECAS: "Peças pré-moldadas",
     "Locação das estacas": "Planta de locação das estacas",      # 10/12/2026: o título da folha das estacas
 }
 
@@ -382,10 +387,10 @@ TITULOS_ESCRITORIO = {
 # --- sequência das folhas do projeto (pedido do Eng. Rodrigo, 07/12/2026 12h16–12h18 Cuiabá) -------------------------
 # 1 perspectivas; 2 plantas de locação (estacas, pilares, sapatas); 3 fundações (sapatas, blocos, estacas, muros de
 # arrimo, piscina e reservatórios enterrados); 4 armadura dos pilares; 5 cada pavimento de baixo para cima: planta de
-# fôrmas, armadura das vigas, das lajes, das lajes protendidas e os detalhes da protensão; 6 por fim, os cortes do
+# fôrmas, armadura das vigas, das lajes, das lajes protendidas e os detalhes da protensão; as peças pré-moldadas (PRE.4); 6 por fim, os cortes do
 # edifício. O memorial (item da lista de emissão) fica depois de tudo.
 GRUPOS_SEQUENCIA = {"Perspectivas": 0, "Locação": 1, "Armação de fundações": 2, "Armação de pilares": 3,
-                    "Cortes": 5, CONTEUDO_MEMORIAL: 6}
+                    CONTEUDO_PECAS: 4.5, "Cortes": 5, CONTEUDO_MEMORIAL: 6}
 ORDEM_NO_PAVIMENTO = {"Formas": 0, "Armação de vigas": 1, "Armação de vigas protendidas": 1.5, "Armação de lajes": 2,
                       "Armação de lajes protendidas": 3, "Escadas e reservatórios": 4, "Cargas": 5, "Detalhes": 6,
                       "Outro": 7}

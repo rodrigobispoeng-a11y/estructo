@@ -663,6 +663,9 @@ class Pilar:
         return next((lc for lc in self.lances if lc.pavimento_id == pavimento_id), None)
 
 
+LIGACAO_PRE = PELA_CAPA, SOLIDARIZADA, SOLTA, NA_MONTAGEM = ("Conforme a capa", "Solidarizada", "Não solidarizada", "Solidarizada na montagem")
+
+
 @dataclass
 class Viga:
     nome: str = "V1"
@@ -726,6 +729,8 @@ class Viga:
     capa_b: float | None = None
     capa_alma_h: float | None = None
     capa_alma_b: float | None = None
+    # PRE.6a (ADR-0022): quando a ligação da peça com o apoio passa a transmitir momento (`modelo.ligacoes_pre_moldadas`)
+    capa_ligacao: str = LIGACAO_PRE[0]
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None
@@ -2548,7 +2553,7 @@ def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
     medidas = [f for f in VIGA_PECA if f.startswith("dente_") and f != "dente_so_nas_pontas"]
     if viga.secao_peca != sp.RETANGULAR:
         medidas += [f for f in VIGA_PECA if f.startswith("peca_") and f != "peca_lado" and getattr(viga, f) is not None]
-    medidas += [f for f in VIGA_PECA if f.startswith("capa_") and getattr(viga, f) is not None]
+    medidas += [f for f in VIGA_PECA if f.startswith("capa_") and f != "capa_ligacao" and getattr(viga, f) is not None]
     ruins = [f for f in medidas if not _finito(getattr(viga, f)) or getattr(viga, f) < 0.0]
     if ruins:
         return [Problema(ERRO, f"{base}.{f}", f"{nome}: medida da peça pré-moldada inválida.") for f in ruins]
@@ -2557,6 +2562,8 @@ def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
             sp.validar(sp.da_viga(viga), float(viga.b), float(viga.h))
         except sp.SecaoInvalida as erro:
             p.append(Problema(ERRO, f"{base}.secao_peca", f"{nome}, seção {viga.secao_peca}: {erro}."))
+    if viga.capa_ligacao not in LIGACAO_PRE:
+        p.append(Problema(ERRO, f"{base}.capa_ligacao", f"{nome}: ligação da viga pré-moldada desconhecida ({viga.capa_ligacao})."))
     if viga.capa_alma_h and viga.capa_alma_h < viga.capa_h:
         p.append(Problema(ERRO, f"{base}.capa_alma_h", f"{nome}: a altura total da capa é menor que a espessura da mesa."))
     for ponta, onde in (("inicio", "no início"), ("fim", "no fim")):

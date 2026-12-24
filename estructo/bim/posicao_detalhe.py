@@ -6,6 +6,8 @@ sem ambiguidade (D-930):
   `altura`), como nos contratos dos elementos (`modelo.elementos.Sapata` e `BlocoEstacas`);
 - escada: x local ao longo da subida com x = 0 no pé (`pontos[0]`), y local de 0 (lado direito da subida) à largura,
   z = 0 no pé do lance (cota da ocorrência − desnível + deslocamento do concreto, `geometria.solidos.solidos_da_escada`).
+- escada em L, em U e helicoidal (K.9d6, D-2803): origem no meio do pé (`pontos[0]`), x local na subida do primeiro lance, z = 0 no piso do
+  pé (cota da ocorrência − desnível); o giro para a direita já vem nas barras;
 - pilar (BIM.8b): x local ao longo de b, y ao longo de h, o eixo do lance na origem e z na COTA DO EDIFÍCIO
   (`colocacao.barras_pilar`, lances centrados, D-388): origem no centro da seção do lance de baixo, ângulo do pilar,
   z = 0 e `"cota": "edificio"` (as barras vão uma vez, não por ocorrência da planta). Só retangular e circular; o
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 import math
 
-TIPOS = ("sapata", "bloco", "escada", "pilar")
+TIPOS = ("sapata", "bloco", "escada", "escada_especial", "pilar")
 
 
 def _elementos_por_nome(edificio) -> dict:
@@ -65,6 +67,9 @@ def posicao_do_elemento(tipo: str, el, lance=None) -> dict | None:
             return {"id": el.id, "x": float(x0) + uy * meia, "y": float(y0) - ux * meia,
                     "angulo": math.atan2(uy, ux),
                     "z": -float(el.desnivel_inicio) + esc.deslocamento_do_concreto(el)}
+        if tipo == "escada_especial":
+            (x0, y0), (x1, y1) = el.pontos
+            return {"id": el.id, "x": float(x0), "y": float(y0), "angulo": math.atan2(y1 - y0, x1 - x0), "z": -float(el.desnivel_inicio)}
     except (TypeError, ValueError, ZeroDivisionError, AttributeError):
         return None
     return None
@@ -80,7 +85,7 @@ def posicao_analitica(edificio, doc) -> dict:
     if tipo == "pilar":
         return _posicao_dos_pilares(edificio, doc)
     por_nome = _elementos_por_nome(edificio)
-    if tipo == "escada" and ap.get("escada_id"):
+    if tipo in ("escada", "escada_especial") and ap.get("escada_id"):
         alvos = [el for pav in edificio.pavimentos for el in getattr(pav, "escadas", None) or ()
                  if el.id == ap["escada_id"]]
     else:

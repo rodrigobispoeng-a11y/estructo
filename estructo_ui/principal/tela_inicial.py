@@ -710,13 +710,17 @@ class TelaInicialMixin:
         aba, antes de assentar os tamanhos (`LayoutRequest`) e as mudanças da cena, e estes pediam outra: a planta
         inteira duas vezes (até ~70 ms a mais nas fôrmas grandes da OBRA-7). Aqui a área das abas não pinta enquanto a
         aba se monta; o que ficou na fila se resolve antes, e ela pinta no fim, já no lugar.
+        GD.30: a pintura só volta na próxima volta do laço de eventos. No Windows o sistema devolve as mudanças de tamanho das
+        janelas nativas depois da montagem, e religada na hora a folha pintava antes e depois delas.
+        Até lá a área das abas não pinta e um `grab()` da janela sai preto: quem captura chama `processEvents()` antes.
         `aba_da_folha()`: a aba aberta (None se a montagem falhou), lida depois do bloco."""
-        from PySide6.QtCore import QCoreApplication, QEvent
+        from PySide6.QtCore import QCoreApplication, QEvent, QTimer
         abas = self.abas_centrais
-        if not abas.updatesEnabled():           # já dentro de outra montagem: quem a começou pinta no fim
+        if not abas.updatesEnabled():           # dentro de outra montagem, ou com a pintura ainda por voltar: ela volta por lá
             yield
             return
         abas.setUpdatesEnabled(False)
+        montou = False
         try:
             yield
             aba = aba_da_folha()
@@ -725,8 +729,12 @@ class TelaInicialMixin:
                     QCoreApplication.sendPostedEvents(None, QEvent.Type.PolishRequest)
                     QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
                 QCoreApplication.sendPostedEvents(aba.vista.cena, QEvent.Type.MetaCall)
+                montou = True
         finally:
-            abas.setUpdatesEnabled(True)
+            if montou:
+                QTimer.singleShot(0, abas, lambda: abas.setUpdatesEnabled(True))
+            else:                               # nada a mostrar, ou a montagem falhou: a tela volta já
+                abas.setUpdatesEnabled(True)
 
     def _abrir_folha(self, edificio, folha, folha_id):
         from estructo_ui.folha.vista_folha import AbaFolha

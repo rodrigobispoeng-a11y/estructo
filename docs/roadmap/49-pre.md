@@ -30,8 +30,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: campos no painel da viga, avisos PRE-11 e PRE-12, tarja no detalhe de armadura; D-2787
 - [x] PRE.4c Capa e mesa de solidarização; peça (com a seção e o dente reais) e capa em cores diferentes no 3D
   Feito em 24/12/2026: quatro campos no painel da viga, laje recortada pela peça e pela capa, IFC e viewer; D-2789
-- [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
+- [x] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
   cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
+  _Conferido no código em 24/12/2026 (auditoria): PRE.5a a PRE.5c (#2143) e consolo do P.12e1c (#2138)._
   - [x] PRE.5a Cota da viga no apoio, sem o consolo: a consistência acha a viga fora da cota no topo do pilar e a corrige (mover a viga, dente Gerber ou
     topo do pilar), e diz o nível do consolo que falta
     Feito em 24/12/2026: D-2830
@@ -42,6 +43,13 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
   excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
   ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)
+  - [x] ADR-0022, ligações e etapas, adotado pela regra 21 (D-2835)
+  - [x] PRE.6a Peso próprio articulado e o resto com o fator da ligação, no pórtico, na grelha e na transferência; ligação por viga
+    Feito em 24/12/2026: D-2836
+  - [ ] PRE.6b Reação no consolo e na aba por barra rígida, a 0,6667 do comprimento
+  - [ ] PRE.6c Calculadora da ligação (αR, classe, My,lim e fator f) e avisos
+  - [ ] PRE.6d Seção de catálogo, capa (rigidez e peso) e fck da peça na análise
+  - [ ] PRE.6e Articulação e engaste da ponta no apoio certo ao dividir, unir e espelhar vigas; articulação na grelha moldada no local com pilar largo (D-2836)
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios

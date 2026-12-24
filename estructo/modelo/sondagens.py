@@ -38,7 +38,7 @@ class CamadaSolo:
     base: float
     descricao: str = ""
     tipo: str | None = None         # um de TIPOS_CAMADA (Aoki-Velloso ou rocha); None = não classificado
-    linhas: dict[str, str] = field(default_factory=dict)   # SE.7b: {grandeza: linha} de `interacao.tabelas`; a que falta segue o NSPT
+    linhas: dict[str, str] = field(default_factory=dict)   # SE.7b: {"tipo.grandeza": linha} de `interacao.tabelas`; a que falta segue o NSPT
 
 
 @dataclass
@@ -111,6 +111,9 @@ def construir_sondagem(dados: dict[str, Any], construir) -> Sondagem:
     bruto = dict(dados) if isinstance(dados, dict) else dados
     if isinstance(bruto, dict):
         if isinstance(bruto.get("camadas"), list):
+            from estructo.fundacoes.interacao.tabelas import separadas      # as escolhas gravadas antes da SE.7e
+            bruto["camadas"] = [{**c, "linhas": separadas(c["linhas"])} if isinstance(c, dict) and isinstance(c.get("linhas"), dict) and c["linhas"] else c
+                                for c in bruto["camadas"]]
             bruto["camadas"] = [construir(CamadaSolo, c, f"camadas[{i}]") if isinstance(c, dict) else c
                                 for i, c in enumerate(bruto["camadas"])]
         if isinstance(bruto.get("nspt"), list):

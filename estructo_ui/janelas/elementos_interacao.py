@@ -1,13 +1,13 @@
 """SE.7b: a aba «Fundações e solo» da interação solo-estrutura: a lista das fundações com a sondagem de cada uma, a planta com os furos que valem na
-escolhida e as camadas do furo com a linha da tabela de coeficientes. Só mostra e pede: quem altera o modelo é a janela, pelos comandos de domínio."""
+escolhida e as camadas do furo com a linha das tabelas, separada por tipo de fundação (SE.7e). Só mostra e pede: quem altera o modelo é a janela, pelos comandos de domínio."""
 from __future__ import annotations
 
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSplitter, QTableWidget, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSplitter, QTabBar, QTableWidget,
+                               QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.interacao import elementos as elm
@@ -18,7 +18,12 @@ from estructo_ui.tema.qt import pintar
 DADO = Qt.ItemDataRole.UserRole
 MARGEM, RAIO_FURO = 30, 7                 # px
 ALCANCE = 9                               # px, do clique ao furo ou à estaca
-CONFORME = "Conforme o NSPT"
+CONFORME = {tabelas.CAPACIDADE: "Conforme o tipo da camada"}   # as outras grandezas, conforme o NSPT
+ABA = {elm.BLOCO: tabelas.ESTACA, elm.SAPATA: tabelas.SAPATA, elm.TUBULAO: tabelas.TUBULAO, elm.ESTACA_RADIER: tabelas.ESTACA}
+SO_MOLAS = "A linha fixada muda as molas e os recalques. A tensão admissível sai do NSPT, sem o tipo do solo, e não muda."
+NOTAS = {tabelas.SAPATA: SO_MOLAS, tabelas.TUBULAO: SO_MOLAS,
+         tabelas.ESTACA: "O solo de Aoki e Velloso muda a capacidade de carga e a parte da carga que chega à ponta. As outras linhas mudam só as molas e os "
+                         "recalques. Valem nos blocos e nas estacas dos radiers."}
 CURTO = {elm.BLOCO: "Bloco", elm.SAPATA: "Sapata", elm.TUBULAO: "Tubulão", elm.ESTACA_RADIER: "Estaca"}
 PLURAL = {elm.BLOCO: "Blocos sobre estacas", elm.SAPATA: "Sapatas", elm.TUBULAO: "Tubulões", elm.ESTACA_RADIER: "Estacas dos radiers"}
 
@@ -204,7 +209,7 @@ class PainelElementos(QWidget):
         self.projeto, self.edificio, self._preencher = projeto, edificio, preencher
         self.criterio = criterio or (lambda: elm.criterio_do_edificio(projeto, edificio))
         self.executar = self.editar = self.editar_furo = None      # quem altera o modelo; None = só leitura. Quem altera chama `atualizar`
-        self.fundacoes, self._furo, self._em_troca = [], "", False
+        self.fundacoes, self._furo, self._em_troca, self._acompanhadas = [], "", False, set()
         self.setObjectName("painelElementos")
 
         faixa = QHBoxLayout()
@@ -252,10 +257,17 @@ class PainelElementos(QWidget):
         linha.addStretch(1)
         linha.addWidget(self.botao_furo)
         col.addLayout(linha)
+        self.aba = QTabBar()
+        self.aba.setObjectName("tipoDasLinhas")
+        self.aba.setExpanding(False)
+        self.aba.setToolTip("Cada tipo de fundação tem as linhas dele na mesma camada.")
+        for tipo, nome in tabelas.TIPOS.items():
+            self.aba.setTabData(self.aba.addTab(nome), tipo)
+        col.addWidget(self.aba)
         self.camadas: QTableWidget = tabela("camadasInteracao")
         self.camadas.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         col.addWidget(self.camadas, 1)
-        nota = QLabel("A linha fixada muda só as molas e os recalques. A capacidade de carga e a tensão admissível seguem o tipo do solo e o NSPT.")
+        self.nota = nota = QLabel()
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         col.addWidget(nota)
@@ -277,6 +289,7 @@ class PainelElementos(QWidget):
         self.lista.itemDoubleClicked.connect(lambda *_: self._editar())
         self.sondagem.activated.connect(self._trocar_sondagem)
         self.furo.activated.connect(lambda *_: self.mostrar_furo(self.furo.currentData()))
+        self.aba.currentChanged.connect(lambda *_: self.mostrar_furo(self._furo))
         self.planta.fundacao.connect(self.escolher)
         self.planta.furo.connect(self.mostrar_furo)
         self.planta.abrir.connect(lambda ident: (self.escolher(ident), self._editar()))
@@ -359,6 +372,7 @@ class PainelElementos(QWidget):
         if self._em_troca:
             return
         fs = self.escolhidas()
+        mudou, self._acompanhadas = {f.id for f in fs} != self._acompanhadas, {f.id for f in fs}
         self.planta.escolhidas = {f.id for f in fs}
         n = len(fs)
         self.rotulo.setText("Sondagem" if not n else f"Sondagem de {fs[0].nome}" if n == 1 else f"Sondagem das {n} fundações escolhidas")
@@ -367,6 +381,9 @@ class PainelElementos(QWidget):
         self.sondagem.setCurrentIndex(self.sondagem.findData(escolhas.pop()) if len(escolhas) == 1 else -1)
         self.botao_editar.setEnabled(n == 1 and self.editar is not None)
         self.botao_editar.setText("Editar as estacas do radier…" if n == 1 and fs[0].tipo == elm.ESTACA_RADIER else "Editar a fundação…")
+        abas = {ABA[f.tipo] for f in fs}
+        if mudou and len(abas) == 1:                                # as linhas acompanham o tipo das escolhidas; reler o modelo não troca a aba
+            self.aba.setCurrentIndex(list(tabelas.TIPOS).index(abas.pop()))
         valem = [v for f in fs for v in self.planta.ligacoes.get(f.id, ())]
         if valem and self._furo not in {i for i, _w in valem}:      # as camadas acompanham: o furo que mais pesa nas escolhidas
             self.mostrar_furo(max(valem, key=lambda v: v[1])[0])
@@ -386,27 +403,33 @@ class PainelElementos(QWidget):
             return
         self.dados_do_furo.setText(f"{len(s.nspt)} leituras; " + ("furo seco" if s.seco else "nível d'água não informado" if s.nivel_agua is None else
                                                                   f"nível d'água a {_n(s.nivel_agua, 2)} m"))
+        tipo = self.aba.tabData(self.aba.currentIndex())
+        grandezas = tabelas.DO_TIPO[tipo]
+        self.nota.setText(NOTAS[tipo])
         linhas = []
         for c in s.camadas:
             golpes = [n for z, n in s.nspt if n is not None and c.topo - 1e-9 <= z <= c.base + 1e-9]
             faixa = "—" if not golpes else _n(golpes[0]) if min(golpes) == max(golpes) else f"{_n(min(golpes))} a {_n(max(golpes))}"
-            linhas.append(((_n(c.topo, 2), _n(c.base, 2), c.tipo or "Não classificada", faixa, "", "", ""), None, None, c.descricao))
-        self._preencher(self.camadas, ("Topo (m)", "Base (m)", "Solo", "NSPT", *tabelas.GRANDEZAS.values()), linhas, (2, 4, 5, 6))
+            linhas.append(((_n(c.topo, 2), _n(c.base, 2), c.tipo or "Não classificada", faixa, *[""] * len(grandezas)), None, None, c.descricao))
+        self._preencher(self.camadas, ("Topo (m)", "Base (m)", "Solo", "NSPT", *(tabelas.GRANDEZAS[g] for g in grandezas)), linhas,
+                        (2, *range(4, 4 + len(grandezas))))
         for i, c in enumerate(s.camadas):
-            for k, grandeza in enumerate(tabelas.GRANDEZAS):
+            valem = tabelas.validas(c.tipo, c.linhas)
+            for k, grandeza in enumerate(grandezas):
+                chave = tabelas.chave(tipo, grandeza)
                 campo = QComboBox()
-                campo.setObjectName(f"linha_{grandeza}_{i}")
-                campo.addItem(CONFORME, "")
-                for linha in tabelas.LINHAS[grandeza]:
+                campo.setObjectName(f"linha_{tipo}_{grandeza}_{i}")
+                campo.addItem(CONFORME.get(grandeza, "Conforme o NSPT"), "")
+                for linha in tabelas.LINHAS[chave]:
                     campo.addItem(f"{linha}: {tabelas.valor(grandeza, linha)}", linha)
-                campo.setCurrentIndex(max(campo.findData(c.linhas.get(grandeza, "")), 0))
-                campo.setEnabled(bool(c.tipo) and self.executar is not None)
+                campo.setCurrentIndex(max(campo.findData(valem.get(chave, "")), 0))
+                campo.setEnabled(bool(c.tipo) and self.executar is not None and not (grandeza == tabelas.CAPACIDADE and c.tipo in tabelas.ROCHAS))
                 campo.wheelEvent = lambda ev: ev.ignore()          # a roda rola a tabela, não troca a linha
-                campo.activated.connect(lambda _n, i=i, g=grandeza, w=campo: self._trocar_linha(i, g, w.currentData()))
+                campo.activated.connect(lambda _n, i=i, g=chave, w=campo: self._trocar_linha(i, g, w.currentData()))
                 self.camadas.setCellWidget(i, 4 + k, campo)
         cab = self.camadas.horizontalHeader()
         cab.setStretchLastSection(False)
-        for k in range(len(tabelas.GRANDEZAS)):
+        for k in range(len(grandezas)):
             cab.setSectionResizeMode(4 + k, QHeaderView.ResizeMode.Stretch)
 
     # --- alterações -------------------------------------------------------------------------------------------------

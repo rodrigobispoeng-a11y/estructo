@@ -1,9 +1,9 @@
-"""SE.7b: capturas da aba «Fundações e solo» da janela da interação solo-estrutura no edifício de exemplo.
+"""SE.7b e SE.7e: capturas da aba «Fundações e solo» da janela da interação solo-estrutura no edifício de exemplo.
 
 capturar_se7b.py <raiz do repo> <projeto .estr> <pasta de saída>
 
 Acrescenta três sondagens inventadas (as duas do `capturar_se7` e mais uma); escolhe um furo para
-dois blocos, fixa uma linha da tabela e grava a aba nos dois temas, o edifício processado e o relatório, em escala 2. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
+dois blocos, fixa linhas das tabelas nos três tipos de fundação e grava a aba nos dois temas, o edifício processado e o relatório, em escala 2. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
 import os
 import sys
 import time
@@ -51,8 +51,14 @@ if __name__ == "__main__":
     t = time.perf_counter()
     escolher(painel.sondagem, pav.sondagens[1].id)
     print(f"sondagem trocada em {1000 * (time.perf_counter() - t):.0f} ms", flush=True)
-    escolher(painel.camadas.cellWidget(1, 5), "Areia compacta")           # agora no furo escolhido
-    capturar("2-furo-escolhido")
+    # no furo escolhido, linhas diferentes para cada tipo na mesma camada (SE.7e)
+    for aba, nome, escolhas in ((0, "sapatas", ("Areia compacta", "")), (1, "tubuloes", ("Areia medianamente compacta", "Areia compacta", "")),
+                                (2, "estacas", ("Silte arenoso", "", "Areia compacta"))):
+        painel.aba.setCurrentIndex(aba)
+        for k, linha in enumerate(escolhas):
+            if linha:
+                escolher(painel.camadas.cellWidget(1, 4 + k), linha)
+        capturar(f"2-linhas-{nome}")
     janela.botao_processar.click()
     print(janela.estado.text(), flush=True)
     capturar("3-resultados")

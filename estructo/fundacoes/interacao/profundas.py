@@ -259,7 +259,7 @@ def tubulao(perfil: Perfil, fuste: float, base: float, topo: float, comprimento:
     kv = rasas.base_circular(perfil, base, topo + comprimento, metodo, **opcoes).kv
     zs = dividir(comprimento, passo)
     if isinstance(par, padrao.ParametrosInteracao):
-        kh = [0.0] + [par.coeficiente_horizontal(*tabelas.leitura(perfil.camadas, topo + (a + b) / 2.0, nspt(perfil, topo + b), tabelas.HORIZONTAL), b)
+        kh = [0.0] + [par.coeficiente_horizontal(*tabelas.leitura(perfil.camadas, topo + (a + b) / 2.0, nspt(perfil, topo + b), tabelas.TUBULAO, tabelas.HORIZONTAL), b)
                       * fuste * (b - a) for a, b in zip(zs, zs[1:])]
     else:
         kh = _molas_horizontais(perfil, topo, zs, fuste, par)

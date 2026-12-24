@@ -41,7 +41,7 @@ def leitura_por_metro(perfil: Perfil, topo: float) -> Perfil:
 
 def dados_da_estaca(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, fck: float | None):
     return ce.DadosEstacaIsolada(nome=perfil.nome, tipo=tipo, diametro=diametro, topo=topo, ponta=topo + comprimento, fck=fck,
-                                 nivel_agua=perfil.nivel_agua, camadas=list(perfil.camadas), spt=list(perfil.spt))
+                                 nivel_agua=perfil.nivel_agua, camadas=tabelas.para_a_capacidade(perfil.camadas), spt=list(perfil.spt))
 
 
 def na_mesma_boca(perfil: Perfil, cota: float) -> Perfil:
@@ -112,7 +112,7 @@ class Fonte:
 
     def solo_na(self, meio: float, fim: float, tabela: str, grandeza) -> np.ndarray:
         """Média ponderada de `grandeza(solo, n)` nos furos: o solo na profundidade `meio` e o NSPT na `fim`, ou a linha da `tabela` fixada na camada."""
-        return sum(w * np.asarray(grandeza(*tabelas.leitura(p.camadas, meio, nspt(p, fim), tabela)), dtype=float) for p, w in self.perfis)
+        return sum(w * np.asarray(grandeza(*tabelas.leitura(p.camadas, meio, nspt(p, fim), tabelas.ESTACA, tabela)), dtype=float) for p, w in self.perfis)
 
     def coeficiente_horizontal(self, a: float, b: float) -> float:
         """kN/m³ no nó à profundidade `b` (m) da cabeça, com o solo do trecho a–b."""

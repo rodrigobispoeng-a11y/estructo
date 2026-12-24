@@ -87,7 +87,7 @@ def _elastico(perfil, base: Base, prof: float, peso: float, par) -> tuple[_Meio,
     leituras = sorted(perfil.spt)
     camadas = tuple(st.CamadaSolo(c.topo, c.base, e / 1000.0, nu, c.descricao) for c in camadas
                     for e, nu in [par.modulo_do_solo(*tabelas.leitura(perfil.camadas, (c.topo + c.base) / 2.0, next(n for z, n in leituras if z >= c.base - 1e-9),
-                                                                      tabelas.MODULO))])
+                                                                      tabelas.TUBULAO if base.diametro else tabelas.SAPATA, tabelas.MODULO))])
     fundo = camadas[-1].base if camadas else 0.0
     if fundo <= prof + 1e-6:
         if rocha:
@@ -115,7 +115,7 @@ def solo(base: Base, furos, criterio: str = perfis.DUAS, sondagem: str = "", *, 
         if prof < 0.0:
             raise ValueError(f"A base {base.nome} fica acima da boca da {p.nome}.")
         if kv is None:
-            c = rasas.calcular(p, base.bx, base.by, prof, metodo, **opcoes)
+            c = rasas.calcular(p, base.bx, base.by, prof, metodo, tipo=tabelas.TUBULAO if base.diametro else tabelas.SAPATA, **opcoes)
             crv += w * c.kv
             memoria += [f"{p.nome} ({fm._n(100.0 * w, 0)} %): {m}" for m in c.memoria]
             avisos += c.avisos

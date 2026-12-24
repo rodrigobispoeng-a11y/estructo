@@ -736,14 +736,17 @@ def definir_sondagem(edificio, ids: Iterable[str], escolha: str) -> Diferenca:
 
 
 def definir_linha_da_camada(edificio, sondagem_id: str, camada: int, grandeza: str, linha: str) -> Diferenca:
-    """A linha da tabela de coeficientes (`interacao.tabelas`) da camada de índice `camada` (0 = a de cima) do furo; "" volta ao NSPT."""
-    from estructo.fundacoes.interacao.tabelas import LINHAS
+    """A linha da tabela de coeficientes (`interacao.tabelas`) da camada de índice `camada` (0 = a de cima) do furo; "" volta ao NSPT.
+    `grandeza`: a chave com o tipo de fundação, como «sapata.tensao» ou «estaca.capacidade»."""
+    from estructo.fundacoes.interacao.tabelas import LINHAS, validas
     tipo, _p, _i, furo = localizar(edificio, sondagem_id)
     if tipo != "Sondagem" or not 0 <= camada < len(furo.camadas):
         raise ComandoRecusado("a camada da sondagem não existe")
     if grandeza not in LINHAS or (linha and linha not in LINHAS[grandeza]):
         raise ComandoRecusado(f"linha da tabela desconhecida: {linha or grandeza}")
     atual = furo.camadas[camada]
+    if linha and not validas(atual.tipo, {grandeza: linha}):
+        raise ComandoRecusado("a rocha não tem linha de Aoki e Velloso: a ponta segue os critérios da estaca em rocha")
     linhas = {g: v for g, v in {**atual.linhas, grandeza: linha}.items() if v}
     novas = [replace(c, linhas=linhas) if i == camada else c for i, c in enumerate(furo.camadas)]
     return Diferenca(f"Linha da tabela de coeficientes em {furo.nome}", edificio.id, alterados=alterar(edificio, sondagem_id, camadas=novas).alterados)

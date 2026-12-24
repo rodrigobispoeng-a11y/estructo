@@ -55,6 +55,10 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 A aba «Fundações e solo» da janela da interação reúne o que no SISEs fica nos editores de sapatas, estacas, tubulões e sondagens: a lista das fundações, a sondagem de
 cada uma (D-2890) e a linha das tabelas de coeficientes por camada (D-2891).
 
+SE.7e: como no editor de sondagens do SISEs, a camada tem linhas separadas para sapatas, tubulões e estacas; nas estacas, também o solo de Aoki e Velloso, que
+muda a capacidade de carga (D-2892). O que o SISEs tem a mais no mesmo painel: atrito, coesão e peso específico da camada para Terzaghi e Vesic, os outros
+métodos de capacidade de carga das estacas e a mola horizontal própria da sapata.
+
 ## Ainda sem confirmar
 
 A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto) e o radier: SE.9c.

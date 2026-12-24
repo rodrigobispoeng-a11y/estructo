@@ -24,7 +24,8 @@ def tres():
 
 
 def com_linhas(f, **linhas):
-    f.camadas = [CamadaSolo(0.0, 20.0, "Areia", "Areia", linhas)]
+    """`linhas`: grandeza=linha, a mesma nos três tipos de fundação."""
+    f.camadas = [CamadaSolo(0.0, 20.0, "Areia", "Areia", tabelas.separadas(linhas))]
     return f
 
 
@@ -116,7 +117,7 @@ def test_linha_da_tensao_basica():
 def test_linha_so_na_camada_dela():
     """Duas camadas: a linha da de cima não passa da divisa."""
     f = furo("SP-01", 1.0, 10)
-    f.camadas = [CamadaSolo(0.0, 5.0, "", "Areia", {"horizontal": "Argila mole"}), CamadaSolo(5.0, 20.0, "", "Areia")]
+    f.camadas = [CamadaSolo(0.0, 5.0, "", "Areia", {"estaca.horizontal": "Argila mole"}), CamadaSolo(5.0, 20.0, "", "Areia")]
     [p] = perfis.do_edificio(edificio([f])[0])
     fonte, par = Fonte(p, TIPO, 0.40, 1.5, 8.5), padrao.parametros(0.40)
     assert fonte.coeficiente_horizontal(2.0, 3.0) == pytest.approx(200.0 * 9.80665 * 3.0)     # 150 em N = 3 e 300 em 6: 200 em 4
@@ -141,15 +142,15 @@ def test_hash_arquivo_e_validacao(tmp_path):
     assert "'linhas':" not in texto and "'sondagem':" not in texto
     antes = revisoes.calcular_hash(projeto, ed)
     s = ed.pavimentos[0].sondagens[0]
-    s.camadas[0].linhas = {"modulo": "Areia compacta"}
+    s.camadas[0].linhas = {"estaca.modulo": "Areia compacta"}
     com_linha = revisoes.calcular_hash(projeto, ed)
     ed.pavimentos[0].blocos[0].sondagem = s.id
     assert len({antes, com_linha, revisoes.calcular_hash(projeto, ed)}) == 3
     caminho = tmp_path / "p.estr"
     arquivo.salvar(projeto, caminho)
     volta = arquivo.abrir(caminho).edificios[0]
-    assert volta.pavimentos[0].sondagens[0].camadas[0].linhas == {"modulo": "Areia compacta"}
+    assert volta.pavimentos[0].sondagens[0].camadas[0].linhas == {"estaca.modulo": "Areia compacta"}
     assert da_fundacao(volta, volta.pavimentos[0].blocos[0])[0].nome == "SP-01"
-    s.camadas[0].linhas = {"modulo": "Areia azul"}
+    s.camadas[0].linhas = {"estaca.modulo": "Areia azul"}
     assert any("linha da tabela" in p.mensagem for p in validar(projeto))
     assert math.isfinite(kz(ed, projeto))                              # a linha desconhecida não entra no cálculo

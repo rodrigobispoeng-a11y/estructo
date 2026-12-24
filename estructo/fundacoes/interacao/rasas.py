@@ -100,12 +100,13 @@ def sigma0(solo: str, n: float) -> float:
     return next(s for lim, s in (SIGMA0_AREIA if solo.startswith("Areia") else SIGMA0_ARGILA) if math.floor(n + 0.5) <= lim)
 
 
-def tensao_basica(perfil: Perfil, b: float, l: float, prof: float) -> tuple[float, str, tuple[str, ...]]:
+def tensao_basica(perfil: Perfil, b: float, l: float, prof: float, tipo: str = tabelas.SAPATA) -> tuple[float, str, tuple[str, ...]]:
     """(kPa, memória, avisos) da tensão básica na base b × l (m): areia, σ₀·[1 + 1,5·(B − 2)/8], B o menor lado até 10 m; argila,
-    σ₀·√(10/A) acima de 10 m². NSPT da primeira leitura na cota da base ou abaixo."""
+    σ₀·√(10/A) acima de 10 m². NSPT da primeira leitura na cota da base ou abaixo.
+    `tipo`: a fundação de quem vale a linha fixada na camada (`tabelas`)."""
     leituras = sorted(perfil.spt)
     lido = next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1]) if leituras else None
-    solo, n = tabelas.leitura(perfil.camadas, prof + 1e-6, lido, tabelas.TENSAO)
+    solo, n = tabelas.leitura(perfil.camadas, prof + 1e-6, lido, tipo, tabelas.TENSAO)
     if solo in SIGMA0_ROCHA:
         s = sigma0(solo, 0.0)
         return s * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s, 1)} kgf/cm², {solo.lower()}", ()
@@ -139,7 +140,7 @@ def no_bulbo(perfil: Perfil, prof: float, b: float, l: float) -> tuple[float, st
 
 
 def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = BASICA, *, solo_tabela: str = "",
-             tensao: float | None = None, k30: float | None = None, modulo: str = TEIXEIRA_GODOY) -> Crv:
+             tensao: float | None = None, k30: float | None = None, modulo: str = TEIXEIRA_GODOY, tipo: str = tabelas.SAPATA) -> Crv:
     """CRV da base retangular b × l (m) na profundidade `prof` (m, da boca do furo). `tensao` (kPa) e `k30` (kN/m³)
     informados valem no lugar dos da sondagem. ValueError com o motivo quando não dá para calcular."""
     if min(b, l) <= 0:
@@ -153,7 +154,7 @@ def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = BASI
             raise ValueError("Escolha o tipo de solo da tabela de CRV.")
         return Crv(crv_do_solo(solo_tabela), metodo, (f"tabela por tipo de solo: {solo_tabela}",))
     if metodo == BASICA:
-        sigma, memoria, avisos = tensao_basica(perfil, b, l, prof)
+        sigma, memoria, avisos = tensao_basica(perfil, b, l, prof, tipo)
         return Crv(kv_nspt.kv_tabela(sigma), metodo, (memoria,), avisos)
     if metodo == TENSAO:
         avisos = []
@@ -221,7 +222,7 @@ def lado_equivalente(diametro: float) -> float:
 def base_circular(perfil: Perfil, diametro: float, prof: float, metodo: str = BASICA, **opcoes) -> Crv:
     """CRV da base circular (tubulão): a do quadrado de mesma área."""
     lado = lado_equivalente(diametro)
-    return calcular(perfil, lado, lado, prof, metodo, **opcoes)
+    return calcular(perfil, lado, lado, prof, metodo, tipo=tabelas.TUBULAO, **opcoes)
 
 
 def areas_dos_nos(xs, ys) -> np.ndarray:

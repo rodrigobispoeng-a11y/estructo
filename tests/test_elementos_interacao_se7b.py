@@ -7,7 +7,7 @@ from estructo.fundacoes.interacao import elementos as elm
 from estructo.fundacoes.interacao import perfis
 from estructo.modelo import comandos as cm
 from estructo.modelo.comandos_modelador import definir_linha_da_camada, definir_sondagem
-from estructo.modelo.elementos import EstacaRadier, Laje, Sapata
+from estructo.modelo.elementos import EstacaRadier, Laje, Sapata, Tubulao
 from estructo_ui.janelas import interacao_solo_estrutura as ise
 from estructo_ui.janelas.elementos_interacao import DADO, PainelElementos
 from tests.test_janela_interacao_se7 import FORCAS, linha
@@ -71,12 +71,12 @@ def test_comando_da_sondagem_em_varias_fundacoes():
 def test_comando_da_linha_da_camada():
     ed, _p, fund = edificio()
     s = fund.sondagens[0]
-    dif = definir_linha_da_camada(ed, s.id, 0, "modulo", "Areia compacta")
+    dif = definir_linha_da_camada(ed, s.id, 0, "estaca.modulo", "Areia compacta")
     cm.aplicar(ed, dif)
-    assert fund.sondagens[0].camadas[0].linhas == {"modulo": "Areia compacta"} and "Areia compacta" in elm.linhas_fixadas(ed)[0][1]
-    cm.aplicar(ed, definir_linha_da_camada(ed, s.id, 0, "modulo", ""))
+    assert fund.sondagens[0].camadas[0].linhas == {"estaca.modulo": "Areia compacta"} and "Areia compacta" in elm.linhas_fixadas(ed)[0][1]
+    cm.aplicar(ed, definir_linha_da_camada(ed, s.id, 0, "estaca.modulo", ""))
     assert fund.sondagens[0].camadas[0].linhas == {}
-    for camada, grandeza, nome in ((9, "modulo", ""), (0, "outra", ""), (0, "modulo", "Rocha sã")):
+    for camada, grandeza, nome in ((9, "estaca.modulo", ""), (0, "outra", ""), (0, "estaca.modulo", "Rocha sã")):
         with pytest.raises(cm.ComandoRecusado):
             definir_linha_da_camada(ed, s.id, camada, grandeza, nome)
 
@@ -109,11 +109,12 @@ def test_planta_e_camadas(app):
     assert p.planta.em(p.planta.tela(20.0, 0.0)) == ("fundacao", fund.sapatas[0].id)
     s = fund.sondagens[1]
     assert p.planta.em(p.planta.tela(s.x, s.y)) == ("furo", s.id)
+    p.escolher(fund.sapatas[0].id)
     p.mostrar_furo(s.id)
     campo = p.camadas.cellWidget(0, 4)
     campo.setCurrentIndex(campo.findData("Areia compacta"))
     campo.activated.emit(campo.currentIndex())
-    assert fund.sondagens[1].camadas[0].linhas == {"tensao": "Areia compacta"} and p.furo.currentData() == s.id
+    assert fund.sondagens[1].camadas[0].linhas == {"sapata.tensao": "Areia compacta"} and p.furo.currentData() == s.id
     assert p.camadas.cellWidget(0, 4).currentData() == "Areia compacta" and "4,0 kgf/cm²" in p.camadas.cellWidget(0, 4).currentText()
 
 
@@ -160,7 +161,7 @@ def test_ligada_na_janela_principal(app, tmp_path, monkeypatch):
     p.botao_editar.click()
     assert abertos == [fund.blocos[0].id]
     p.mostrar_furo(fund.sondagens[0].id)
-    campo = p.camadas.cellWidget(0, 5)
+    campo = p.camadas.cellWidget(0, 6)
     campo.setCurrentIndex(campo.findData("Areia compacta"))
     campo.activated.emit(campo.currentIndex())
 
@@ -169,6 +170,36 @@ def test_ligada_na_janela_principal(app, tmp_path, monkeypatch):
         return True
     monkeypatch.setattr(principal, "executar_janela_esquema", aceitar)
     p.botao_furo.click()
-    assert fund.sondagens[0].nivel_agua == 3.5 and fund.sondagens[0].camadas[0].linhas == {"modulo": "Areia compacta"}
+    assert fund.sondagens[0].nivel_agua == 3.5 and fund.sondagens[0].camadas[0].linhas == {"estaca.modulo": "Areia compacta"}
     assert "3,50" in p.dados_do_furo.text()
     j.close()
+
+
+def test_linhas_por_tipo_na_janela(app):
+    """SE.7e: a aba acompanha o tipo da fundação escolhida, cada uma com as grandezas dela; a escolha de um tipo não passa para o outro."""
+    ed, projeto, fund = edificio()
+    fund.tubuloes.append(Tubulao("T1", origem=(20.0, 6.0)))
+    j = janela(ed, projeto)
+    p = j.elementos
+
+    def colunas():
+        return [p.camadas.horizontalHeaderItem(k).text().split(" ")[0] for k in range(4, p.camadas.columnCount())]
+    p.escolher(fund.sapatas[0].id)
+    assert p.aba.tabText(p.aba.currentIndex()) == "Sapatas" and colunas() == ["Tensão", "Módulo"]
+    p.escolher(fund.tubuloes[0].id)
+    assert p.aba.tabText(p.aba.currentIndex()) == "Tubulões" and colunas() == ["Tensão", "n_h", "Módulo"] and "não muda" in p.nota.text()
+    p.escolher(fund.blocos[0].id)
+    assert p.aba.tabText(p.aba.currentIndex()) == "Estacas" and colunas() == ["Capacidade", "n_h", "Módulo"] and "Aoki" in p.nota.text()
+    i = [s.id for s in fund.sondagens].index(p.furo.currentData())
+    campo = p.camadas.cellWidget(0, 4)
+    campo.setCurrentIndex(campo.findData("Argila siltosa"))
+    assert "K 0,22 MPa, α 4,0 %" in campo.currentText()
+    campo.activated.emit(campo.currentIndex())
+    assert fund.sondagens[i].camadas[0].linhas == {"estaca.capacidade": "Argila siltosa"} and p.aba.currentIndex() == 2
+    assert elm.linhas_fixadas(ed)[0][1] == "Estacas: Capacidade de carga (Aoki e Velloso), Argila siltosa"
+    p.aba.setCurrentIndex(0)
+    assert [p.camadas.cellWidget(0, k).currentData() for k in (4, 5)] == ["", ""]
+    campo = p.camadas.cellWidget(0, 4)
+    campo.setCurrentIndex(campo.findData("Areia compacta"))
+    campo.activated.emit(campo.currentIndex())
+    assert p.aba.currentIndex() == 0 and p.camadas.cellWidget(0, 4).currentData() == "Areia compacta"        # com o bloco escolhido, a aba fica

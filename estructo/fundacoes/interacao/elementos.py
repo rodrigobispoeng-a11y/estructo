@@ -110,6 +110,12 @@ def com_escolha_propria(projeto, edificio) -> list[tuple[str, str]]:
 
 def linhas_fixadas(edificio) -> list[tuple[str, str]]:
     """[(furo e camada, linhas das tabelas)] das camadas com linha escolhida."""
-    from estructo.fundacoes.interacao.tabelas import GRANDEZAS
-    return [(f"{s.nome}, de {_n(c.topo, 2)} a {_n(c.base, 2)} m", "; ".join(f"{GRANDEZAS[g]}: {v}" for g, v in c.linhas.items()))
-            for pav in edificio.pavimentos for s in pav.sondagens for c in s.camadas if c.linhas]
+    from estructo.fundacoes.interacao import tabelas
+    saida = []
+    for c, s in ((c, s) for pav in edificio.pavimentos for s in pav.sondagens for c in s.camadas):
+        valem = tabelas.validas(c.tipo, c.linhas)
+        partes = [f"{nome}: " + "; ".join(f"{tabelas.GRANDEZAS[g]}, {valem[k]}" for g in tabelas.DO_TIPO[t] if (k := tabelas.chave(t, g)) in valem)
+                  for t, nome in tabelas.TIPOS.items() if any(k.startswith(f"{t}.") for k in valem)]
+        if partes:
+            saida.append((f"{s.nome}, de {_n(c.topo, 2)} a {_n(c.base, 2)} m", ". ".join(partes)))
+    return saida

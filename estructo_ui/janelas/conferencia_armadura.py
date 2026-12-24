@@ -20,16 +20,23 @@ def _br(v: float | None, casas: int = 2) -> str:
 
 
 class TabelaConferencia(QTableWidget):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, compacta: bool = False) -> None:
+        """`compacta`: na barra lateral do editor (300 px), a posição fica com a sobra e quebra de linha."""
         super().__init__(0, len(COLUNAS), parent)
         self.setObjectName("tabelaConferencia")
         self.setHorizontalHeaderLabels(COLUNAS)
         self.verticalHeader().setVisible(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.setWordWrap(False)
+        self.setWordWrap(compacta)
         cab = self.horizontalHeader()
-        cab.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        cab.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents if compacta else QHeaderView.ResizeMode.Stretch)
+        if compacta:
+            cab.setMinimumSectionSize(20)
+            self.setToolTip("As em cm². Adot./calc. menor que 1,00 = armadura abaixo da calculada.")
+            self.setStyleSheet("QTableView::item{padding:1px 2px} QHeaderView::section{padding:3px 2px}")
+            cab.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            self.setHorizontalHeaderLabels((*COLUNAS[:2], "As\nadot.", "As\ncalc.", "Adot./\ncalc."))
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.linhas: list = []
@@ -57,12 +64,21 @@ class TabelaConferencia(QTableWidget):
                 elif atende and k == 4:
                     item.setForeground(QColor(cores.verde_ok))
                 self.setItem(i, k, item)
+        self._ajustar_altura()
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().resizeEvent(evento)
+        if evento.size().width() != evento.oldSize().width():      # a altura fixa também gera este evento
+            self._ajustar_altura()
+
+    def _ajustar_altura(self) -> None:
+        """A tabela inteira à vista, sem rolagem; a largura muda a quebra das linhas."""
         self.resizeRowsToContents()
-        altura = self.horizontalHeader().height() + sum(self.rowHeight(i) for i in range(self.rowCount())) + 6
+        altura = self.horizontalHeader().sizeHint().height() + sum(self.rowHeight(i) for i in range(self.rowCount())) + 6
         self.setFixedHeight(max(altura, 60))
 
 
 def posicao_curta(descricao: str) -> str:
     """«Malha inferior, barras paralelas a x» → «inferior ∥ x»; «Faixa transversal sob P1» → «faixa sob P1»."""
     return (descricao.replace("Malha ", "").replace(", barras paralelas a", " ∥")
-            .replace("Faixa transversal sob", "faixa sob"))
+            .replace("Faixa transversal sob", "faixa sob").replace(", malha ", ", ").replace(" (por ramo)", ""))

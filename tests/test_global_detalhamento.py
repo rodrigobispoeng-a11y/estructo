@@ -41,7 +41,7 @@ def test_passo_de_detalhamento_so_com_detalhar():
 
 def test_tipos_na_ordem_do_rodrigo():
     # 17/11/2026: vigas, pilares, fundações, muro e, por último, lajes (punção junto); escadas no fim
-    assert eg.tipos_a_detalhar(PLANO) == ("vigas", "pilares", "sapatas", "blocos", "brocas", "muros", "cortinas",
+    assert eg.tipos_a_detalhar(PLANO) == ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas",
                                           "piscinas", "lajes", "puncao", "escadas")
     # P.6h3; PS.5b; LP.6 (planta de cabos); BR.1 (estacas broca, junto das fundações)
     assert eg.tipos_a_detalhar(("pilares",)) == ("pilares",)

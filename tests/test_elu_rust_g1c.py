@@ -100,3 +100,21 @@ def test_secao_verificada_no_nucleo_sai_da_memoria():
     del s
     gc.collect()
     assert vista() is None
+
+
+def test_razao_ao_contorno_igual_ao_python():
+    """PG.70: a verificação das faixas da 15.9.3 (razão do momento ao contorno da curva Mx-My) no núcleo."""
+    rnd = random.Random(20261224)
+    fora = dentro = 0
+    for s in _secoes():
+        n_min, n_max = elu.limites_normal(s)
+        en = elu._elu_nucleo(s)
+        for _ in range(10):
+            n = rnd.uniform(0.9 * n_min, 0.95 * n_max)
+            for _ in range(8):
+                mx, my = (rnd.uniform(-1, 1) * 10 ** rnd.uniform(-1, 2.5) for _ in range(2))
+                r = en.razao_ao_contorno(n, mx, my)
+                ref = elu._razao_ao_contorno_py(s, n, mx, my)
+                assert r is not None and _bits([r]) == _bits([ref]) == _bits([elu._razao_ao_contorno(s, n, mx, my)])
+                fora, dentro = fora + (ref > 1.0), dentro + (ref <= 1.0)
+    assert fora and dentro

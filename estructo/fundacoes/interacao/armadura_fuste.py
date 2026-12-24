@@ -2,8 +2,8 @@
 
 O dimensionamento é o do motor das estacas do escritório (`fundacalc.armadura`: NBR 6122:2022, Tabela 4, e NBR 6118, flexo-compressão ou
 flexo-tração e cisalhamento da seção circular), em todas as combinações de ELU, nos modelos de molas mínimas e máximas e em cada nó do fuste. N, M
-e V de um ponto são os da mesma combinação; M e V são as resultantes dos dois planos. As estacas de um bloco saem com a mesma armadura, a da
-mais solicitada (D-2798).
+e V de um ponto são os da mesma combinação; M e V são as resultantes dos dois planos. Cada estaca sai com a sua armadura ou, pelo critério
+`estacas_armadura_por`, o bloco inteiro com uma só (D-2798).
 
 Para não verificar milhares de seções iguais, de cada nó só vão ao motor os pontos que podem governar: a envoltória convexa superior de
 (N, M), porque MRd(N) é côncavo, e os cortantes sem outro maior com normal menor, separados pela parcela Vc do concreto (NBR 6118, 17.4.2.2):
@@ -86,8 +86,8 @@ def que_governam(pontos, d: float) -> list[Ponto]:
 
 
 def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: float, cobrimento_cm: float = ar.COBRIMENTO_PADRAO_CM,
-                bitolas=None) -> ArmaduraDoFuste:
-    """`res`: a estaca calculada (`fundacalc.calculo.Resultado`). `casos`: [`EsforcosFuste` de cálculo], de todas as estacas do bloco. `nk_max` e
+                bitolas=None, barras_min: int = 6) -> ArmaduraDoFuste:
+    """`res`: a estaca calculada (`fundacalc.calculo.Resultado`). `casos`: [`EsforcosFuste` de cálculo], da estaca ou de todas as do bloco. `nk_max` e
     `nk_min` (kN): as cargas características da cabeça; com tração a armadura vai até a ponta. `comprimento` (m): o mínimo da gaiola.
     `bitolas`: as longitudinais permitidas (None: todas as do motor)."""
     gama_f, topo = par.tipos[res.estaca.tipo]["gama_f"], res.estaca.topo
@@ -102,7 +102,8 @@ def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: floa
             por_no.setdefault(round(p.s, 6), []).append(p)
     tracao = nk_min < 0.0 or min(p.n for nos in por_no.values() for p in nos) < 0.0
     fim = max(fim, ar.comprimento_minimo(res, par, tracao)[0])
-    base = ar.Armadura(cobrimento_cm=cobrimento_cm, comprimento_m=min(fim, res.geometria.comprimento))
+    base = ar.Armadura(cobrimento_cm=cobrimento_cm, comprimento_m=min(fim, res.geometria.comprimento), barras_min=barras_min,
+                       n_barras=max(barras_min, 6))
     wk = _Winkler(tuple(p for _s, nos in sorted(por_no.items()) for p in que_governam(nos, res.geometria.d)))
     cargas = ar.Cargas(fz=nk_min if nk_min < 0.0 else nk_max)
     adotada = ar.armadura_minima(res, base, par, cargas, wk, bitolas)

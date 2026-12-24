@@ -276,6 +276,7 @@ class JanelaInteracao(QDialog):
         self.tabela_blocos.itemSelectionChanged.connect(self._trocou_bloco)
         self.tabela_blocos.itemDoubleClicked.connect(self._na_planta)
         self.tabela_estacas.itemSelectionChanged.connect(self._detalhe)
+        self.tabela_estacas.itemSelectionChanged.connect(self._armadura)
         for campo in (self.combinacao, self.molas, self.plano):
             campo.currentIndexChanged.connect(self._detalhe)
         return divisor
@@ -473,16 +474,16 @@ class JanelaInteracao(QDialog):
         """Só calcula com a aba à vista."""
         if self.abas.currentIndex() != self.abas.count() - 1:
             return
-        e = self._escolhido(self.tabela_blocos)
-        if e is None:
+        e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
+        if e is None or i is None:
             self.texto_armadura.setText("")
             self._preencher(self.tabela_armadura, (), [])
             return
-        a = self.modelo.armadura(e.id)
+        a = self.modelo.armadura(e.id, i)
         r = a.resultado
-        self.texto_armadura.setText(f"Estacas do bloco {e.nome}: {a.texto}. Aproveitamento {_n(r.uso_flexao, 2)} na flexão e "
+        self.texto_armadura.setText(f"Estaca {e.estacas[i].nome} do bloco {e.nome}: {a.texto}. Aproveitamento {_n(r.uso_flexao, 2)} na flexão e "
                                     f"{_n(r.uso_cisalhamento, 2)} no cisalhamento, em todas as combinações de ELU (z: profundidade da boca do furo)." if a.adotada else
-                                    f"Estacas do bloco {e.nome}: nenhum arranjo de barras atende. Aumente o diâmetro ou o número de estacas.")
+                                    f"Estaca {e.estacas[i].nome} do bloco {e.nome}: nenhum arranjo de barras atende. Aumente o diâmetro ou o número de estacas.")
         self._preencher(self.tabela_armadura, ("Verificação", "Calculado", "Limite", "Referência", "Situação"),
                         [((v.item, v.calculado, v.limite, v.referencia, "Atende" if v.ok else "Não atende"), None,
                           CORES.verde_ok if v.ok else CORES.vermelho, "") for v in a.verificacoes], (0, 1, 2, 3, 4))

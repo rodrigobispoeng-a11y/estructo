@@ -179,7 +179,7 @@ def test_armadura_e_relatorio(app, tmp_path):
     j.processar()
     e = j.modelo.elementos[0]
     j.abas.setCurrentIndex(3)
-    assert j.modelo.armadura(e.id).texto in j.texto_armadura.text() and j.tabela_armadura.rowCount() > 10
+    assert j.modelo.armadura(e.id, 0).texto in j.texto_armadura.text() and j.tabela_armadura.rowCount() > 10
     folhas = j.gravar_relatorio(str(tmp_path / "r.pdf"))
     leitor = PdfReader(tmp_path / "r.pdf")
     texto = " ".join(" ".join(p.extract_text() for p in leitor.pages).split())

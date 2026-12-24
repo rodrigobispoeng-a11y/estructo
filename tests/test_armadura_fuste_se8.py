@@ -95,15 +95,35 @@ def test_momento_aumenta_e_tracao_arma_tudo():
     assert af.dimensionar(res, par, [_caso(420.0, 900.0, 10.0)], 300.0, 300.0, 6.0).adotada is None
 
 
-def test_bloco_usa_todas_as_estacas_e_combinacoes():
-    """A do bloco atende a cada estaca em cada combinação de ELU, verificadas uma a uma e com todos os nós."""
-    m, res, par = _estaca()
-    e = m.elementos[0]
-    a = m.armadura(e.id)
-    assert not any("Padm" in v.item for v in a.verificacoes) and e.tipo == "Hélice contínua"
-    assert a.adotada is not None and a.adotada is m.armadura(e.id).adotada          # guardada
+def _atende(m, res, par, a, estaca, bloco):
     for c in m.combinacoes:
         if c.finalidade == cb.ELU:
-            for esf in m.esforcos(e.id, c.nome):
-                r = ar.verificar(res, a.adotada, par, ar.Cargas(fz=e.pior.nk_max), af._Winkler(tuple(af.pontos_do_fuste(esf, 1.5, 1.4))))
-                assert r.uso_flexao <= af.razao(a) + 1e-9
+            esf = m.esforcos(bloco, c.nome)[estaca]
+            r = ar.verificar(res, a.adotada, par, ar.Cargas(fz=300.0), af._Winkler(tuple(af.pontos_do_fuste(esf, 1.5, 1.4))))
+            assert r.uso_flexao <= af.razao(a) + 1e-9
+
+
+def test_cada_estaca_com_a_sua_ou_uma_por_bloco():
+    """Cada armadura atende à sua estaca em cada combinação de ELU, com todos os nós; a do bloco atende a todas."""
+    m, res, par = _estaca()
+    e = m.elementos[0]
+    for i in range(len(e.estacas)):
+        a = m.armadura(e.id, i)
+        assert a.adotada is not None and a is m.armadura(e.id, i) and not any("Padm" in v.item for v in a.verificacoes)      # guardada
+        _atende(m, res, par, a, i, e.id)
+    aco = [m.armadura(e.id, i).adotada.as_cm2 for i in range(len(e.estacas))]
+    assert e.tipo == "Hélice contínua" and aco[m.armadura_que_governa(e.id)] == max(aco)
+    m._gaiolas[e.id][2]["uma_por_bloco"] = True
+    junta = m.armadura(e.id, 0)
+    assert all(m.armadura(e.id, i) is junta for i in range(len(e.estacas)))
+    for i in range(len(e.estacas)):
+        _atende(m, res, par, junta, i, e.id)
+
+
+def test_quatro_barras_so_pelo_criterio():
+    """Ø40, 0,4 % Ac = 5,03 cm²: com 4 barras, 4 ø16 = 8,04 cm² (4 ø12,5 = 4,91 não chega); no padrão, 6 da NBR 6118, 18.4.2.1."""
+    _m, res, par = _estaca()
+    padrao, quatro_barras = (af.dimensionar(res, par, [_caso(420.0, 0.0, 0.0)], 300.0, 300.0, 6.0, barras_min=n) for n in (6, 4))
+    assert padrao.adotada.n_barras == 6 and (quatro_barras.adotada.n_barras, quatro_barras.adotada.phi_l_mm) == (4, 16.0)
+    v = next(v for v in quatro_barras.verificacoes if v.item == "Número de barras")
+    assert v.ok and (v.limite, v.referencia) == ("≥ 4", "critério do projeto")

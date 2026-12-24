@@ -134,9 +134,10 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
          tabela(["Critério", "Valor"], criterios(projeto, edificio, modelo), (45, 55), True), Spacer(1, 6), p(LIMITES), p("2. Síntese", "h1")]
     linhas = []
     for e in modelo.elementos:
-        a = modelo.armadura(e.id)
+        a = modelo.armadura(e.id, modelo.armadura_que_governa(e.id))
+        todas = {modelo.armadura(e.id, i).texto for i in range(len(e.estacas))}
         linhas.append([e.nome, ", ".join(e.pilares), f"{len(e.estacas)} ø{_n(100 * e.diametro, 0)} × {_n(e.comprimento)} m", _f(e.pior.nk_max), _f(min(s.nk_min for s in e.estacas)),
-                       _f(e.capacidade.admissivel), _n(e.aproveitamento, 2), _n(1000 * e.recalque), a.texto, e.situacao if a.adotada else
+                       _f(e.capacidade.admissivel), _n(e.aproveitamento, 2), _n(1000 * e.recalque), a.texto if len(todas) == 1 else f"até {a.texto}", e.situacao if a.adotada else
                        ("" if e.situacao == mc.ATENDE else e.situacao + "; ") + "Não atende: armadura"])
     linhas += [[next((b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or () if b.id == ident), "—"), *["—"] * 8,
                 "Fora do cálculo"] for ident, _t in modelo.fora]
@@ -148,7 +149,8 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         avisos.append(f"Sapatas do edifício, com a base dos critérios e fora deste relatório: {modelo.sapatas}.")
     h += [Spacer(1, 6)] + [p(f"{a[0].upper()}{a[1:]}", "nota") for a in avisos]
     for k, e in enumerate(modelo.elementos, start=3):
-        a, i = modelo.armadura(e.id), e.estacas.index(e.pior)
+        k_arm, i = modelo.armadura_que_governa(e.id), e.estacas.index(e.pior)
+        a, dela = modelo.armadura(e.id, k_arm), [modelo.armadura(e.id, j) for j in range(len(e.estacas))]
         h += [PageBreak(), p(f"{k}. Bloco {e.nome}", "h1"),
               p(f"Pavimento {e.pavimento}, " + ("pilar " if len(e.pilares) == 1 else "pilares ") + ", ".join(e.pilares) + f". {len(e.estacas)} "
                 + ("estaca" if len(e.estacas) == 1 else "estacas") + f", {e.tipo.lower()}, ø{_n(100 * e.diametro, 0)} cm, "
@@ -160,7 +162,12 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
               tabela(["Estaca", "X (cm)", "Y (cm)", f"Nk máx. ({f})", "Combinação", f"Nk mín. ({f})", "Recalque (mm)"],
                      [[s.nome, _n(100 * s.x, 0), _n(100 * s.y, 0), _f(s.nk_max), s.combinacao, _f(s.nk_min), _n(1000 * s.recalque)] for s in e.estacas],
                      (10, 12, 12, 16, 18, 16, 16)),
-              p(f"Armadura do fuste: {a.texto}", "h2"),
+              p("Armadura do fuste das estacas", "h2"),
+              tabela(["Estaca", "Barras e estribos", "As (cm²)", "Taxa (%)", "Flexão", "Cisalhamento", "Situação"],
+                     [[s.nome, d.texto, *((_n(d.adotada.as_cm2, 2), _n(d.resultado.taxa, 2)) if d.adotada else ("—", "—")), _n(d.resultado.uso_flexao, 2),
+                       _n(d.resultado.uso_cisalhamento, 2), "Atende" if d.adotada else "Não atende"] for s, d in zip(e.estacas, dela)],
+                     (9, 33, 11, 11, 10, 17, 13)),
+              p(f"Verificações da estaca {e.estacas[k_arm].nome}, a mais solicitada na armadura", "h2"),
               tabela(["Verificação", "Calculado", "Limite", "Situação", "Referência"],
                      [[v.item, v.calculado, v.limite, "Atende" if v.ok else "Não atende", v.referencia] for v in a.verificacoes],
                      (26, 28, 22, 12, 17), True),

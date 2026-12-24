@@ -125,17 +125,29 @@ class ModeloConjunto:
         return [(c.nome, m, self.esforcos(bloco, c.nome, m)[estaca]) for m in (self.modelos if modelo is None else (modelo,))
                 for c in self.combinacoes if c.finalidade in finalidades]
 
-    def armadura(self, bloco: str):
-        """SE.8a: a `ArmaduraDoFuste` das estacas do bloco, com todas as combinações de ELU nos dois modelos."""
+    def armadura(self, bloco: str, estaca: int):
+        """SE.8a: a `ArmaduraDoFuste` da estaca (a mesma em todo o bloco com o critério «uma por bloco»), com todas as combinações de ELU nos dois modelos."""
         from estructo.fundacoes.interacao import armadura_fuste
-        chave = ("armadura", bloco)
+        res, par, opcoes = self._gaiolas[bloco]
+        juntas = opcoes["uma_por_bloco"]
+        chave = ("armadura", bloco, None if juntas else estaca)
         if chave not in self._guardados:
             e = next(e for e in self.elementos if e.id == bloco)
-            res, par, comprimento, bitolas = self._gaiolas[bloco]
-            casos = [esf for m in self.modelos for c in self.combinacoes if c.finalidade == cb.ELU for esf in self.esforcos(bloco, c.nome, m)]
-            self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, e.pior.nk_max, min(s.nk_min for s in e.estacas), comprimento,
-                                                                bitolas=bitolas)
+            casos = [esf for m in self.modelos for c in self.combinacoes if c.finalidade == cb.ELU 
+                     for i, esf in enumerate(self.esforcos(bloco, c.nome, m)) if juntas or i == estaca]
+            suas = e.estacas if juntas else (e.estacas[estaca],)
+            self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, max(s.nk_max for s in suas), min(s.nk_min for s in suas), opcoes["comprimento"],
+                                                                bitolas=opcoes["bitolas"], barras_min=opcoes["barras_min"])
         return self._guardados[chave]
+
+    def armadura_que_governa(self, bloco: str) -> int:
+        """A estaca de mais armadura no bloco e, com a mesma, a de maior aproveitamento; a que não dimensiona vem antes."""
+        from estructo.fundacoes.interacao import armadura_fuste
+
+        def peso(i):
+            a = self.armadura(bloco, i)
+            return a.adotada is None, a.adotada.as_cm2 if a.adotada else 0.0, a.adotada.comprimento_m if a.adotada else 0.0, armadura_fuste.razao(a)
+        return max(range(len(next(e for e in self.elementos if e.id == bloco).estacas)), key=peso)
 
     def _da_combinacao(self, bloco: str, estaca: int, combinacao: str, modelo: str | None):
         return [(combinacao, m, self.esforcos(bloco, combinacao, m)[estaca]) for m in (self.modelos if modelo is None else (modelo,))]
@@ -259,6 +271,8 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))
     for _pav, b in blocos:
-        comprimento = valor_efetivo("estacas_armadura_comprimento_min", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=b.id)
-        modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, float(comprimento.valor), bitolas
+        comprimento, por, barras = (valor_efetivo(k, projeto.criterios, edificio.norma, edificio=edificio.id, elemento=b.id).valor for k in
+                                    ("estacas_armadura_comprimento_min", "estacas_armadura_por", "estacas_armadura_barras_min"))
+        modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, {"comprimento": float(comprimento), "bitolas": bitolas,
+                                                                          "uma_por_bloco": por == "uma por bloco", "barras_min": round(float(barras))}
     return modelo

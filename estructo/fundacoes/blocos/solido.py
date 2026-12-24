@@ -630,10 +630,43 @@ def base_grossa(s: Sistema, caixa: tuple = CAIXA_GROSSA):
                              shape=(n, 6 * nb))
 
 
+PIVO_MINIMO = 1e-10            # menor pivô de E sobre o maior, para a fatoração esparsa
+
+
+class _InversaEsparsa:
+    """E⁻¹ pela fatoração esparsa (SuperLU no modo simétrico), usada como matriz: `inv @ R`. `inversa(E)` devolve None se
+    E tem modo sem rigidez (pivô desprezível)."""
+
+    def __init__(self, E, fatores):
+        self.E, self.fatores = E, fatores
+
+    @classmethod
+    def inversa(cls, E):
+        from scipy.sparse.linalg import splu
+        try:
+            f = splu(E, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
+        except RuntimeError:                                 # singular
+            return None
+        pivos = f.U.diagonal()
+        return cls(E, f) if pivos.min() > PIVO_MINIMO * pivos.max() else None
+
+    def __matmul__(self, R):
+        return self.fatores.solve(np.asarray(R, dtype=float))
+
+    def __reduce__(self):                                    # os fatores do SuperLU não viajam entre processos
+        return _InversaEsparsa.inversa, (self.E,)
+
+
 def espaco_grosso(K, Z):
-    """(Z, E⁺) com E = Zᵀ·K·Z (pseudo-inversa: modos de caixa sem rigidez ficam de fora)."""
-    E = (Z.T @ K @ Z).toarray()
-    w, V = np.linalg.eigh(E)
+    """(Z, E⁻¹) com E = Zᵀ·K·Z. PG.62 (24/12/2026): cada caixa só encosta nas vizinhas e E é quase toda nula (1,6 % no bloco
+    de 24 estacas da OBRA-7, 8.208 modos): fatorada esparsa em 0,6 s, em vez de 140 s da decomposição em autovalores
+    da matriz cheia. É só o pré-condicionador: a solução continua a do sistema inteiro, com a mesma tolerância. Com modo
+    de caixa sem rigidez, a pseudo-inversa de antes, que deixa esses modos de fora."""
+    E = Z.T @ K @ Z
+    inv = _InversaEsparsa.inversa(((E + E.T) * 0.5).tocsc())
+    if inv is not None:
+        return Z, inv
+    w, V = np.linalg.eigh(E.toarray())
     ok = w > w.max() * 1e-12
     return Z, (V[:, ok] / w[ok]) @ V[:, ok].T
 

@@ -9,4 +9,4 @@
   parcela das vizinhas em cotas diferentes, até 3 %).
 - Revisor: aprovado; cinco pontos menores, quatro corrigidos e o quinto (sem avisos REC no global com tubulão) já registrado na D-2864.
 - Capturas: `docs/capturas/SE.10b-*.png` (`tools/bench/capturar_se10b.py`, sondagem inventada).
-- Pendente: ok visual do Eng. Rodrigo.
+- Visual aprovado pelo Eng. Rodrigo em 24/12/2026.

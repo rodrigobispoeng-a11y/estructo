@@ -226,12 +226,8 @@ class Muro:
 # ------------------------------------------------------------------------------------------------- seção
 
 
-def poligonos_secao(m: Muro) -> dict[str, list[tuple[float, float]]]:
-    """{'concreto': base e fuste num polígono só (anti-horário), 'dente': retângulo (se ligado)}, nas coordenadas da
-    seção. Pontos repetidos (ponta 0, divisa sem talão) saem."""
-    H, tt, tb = float(m.altura), float(m.espessura_topo), float(m.espessura_base)
-    hb, B, a = float(m.altura_base), float(m.largura_base), float(m.ponta)
-    pts = [(0.0, 0.0), (B, 0.0), (B, hb), (a + tb, hb), (a + tt, H), (a, H), (a, hb), (0.0, hb)]
+def _sem_sobras(pts) -> list[tuple[float, float]]:
+    """O polígono sem os pontos repetidos e os colineares."""
     limpo: list[tuple[float, float]] = []
     for p in pts:
         if not limpo or math.dist(p, limpo[-1]) > TOL_SECAO:
@@ -245,11 +241,31 @@ def poligonos_secao(m: Muro) -> dict[str, list[tuple[float, float]]]:
         o, q = limpo[i - 1], limpo[(i + 1) % n]
         if abs((p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])) > 1e-12:
             saida.append(p)
-    out = {"concreto": saida}
+    return saida
+
+
+def poligonos_secao(m: Muro) -> dict[str, list[tuple[float, float]]]:
+    """{'concreto': base e fuste num polígono só (anti-horário), 'dente': retângulo (se ligado)}, nas coordenadas da
+    seção. Pontos repetidos (ponta 0, divisa sem talão) saem."""
+    H, tt, tb = float(m.altura), float(m.espessura_topo), float(m.espessura_base)
+    hb, B, a = float(m.altura_base), float(m.largura_base), float(m.ponta)
+    pts = [(0.0, 0.0), (B, 0.0), (B, hb), (a + tb, hb), (a + tt, H), (a, H), (a, hb), (0.0, hb)]
+    out = {"concreto": _sem_sobras(pts)}
     if m.dente:
         p, w, hk = float(m.dente_posicao), float(m.dente_largura), float(m.dente_altura)
         out["dente"] = [(p, -hk), (p + w, -hk), (p + w, 0.0), (p, 0.0)]
     return out
+
+
+def contorno_secao(m: Muro) -> list[tuple[float, float]]:
+    """O contorno da seção num polígono só (anti-horário), com o dente unido à base: o que se desenha (Eng. Rodrigo, 24/12/2026:
+    «não crie uma linha separando o dente da base»)."""
+    partes = poligonos_secao(m)
+    pts = partes["concreto"]
+    if "dente" not in partes:
+        return pts
+    e, d, d_topo, e_topo = partes["dente"]               # o fundo da base é o 1º lado do concreto, de (0, 0) a (B, 0)
+    return _sem_sobras([pts[0], e_topo, e, d, d_topo, *pts[1:]])
 
 
 def _area(pts) -> float:
@@ -371,43 +387,41 @@ def faces_do_fuste(m: Muro) -> tuple[list[tuple[float, float]], list[tuple[float
 
 
 def malha(m: Muro, cota_planta: float):
-    """[(vértices, triângulos, arestas vivas)] da varredura de cada polígono da seção pela linha de referência, com
+    """[(nome, vértices, triângulos, arestas vivas)], uma peça só, da varredura do contorno da seção pela linha de referência, com
     esquadria nos vértices internos. Triângulos anti-horários vistos de fora."""
     from estructo.geometria.triangulacao import triangular
     topo = cota_do_topo(m, cota_planta)
     z_fundo = topo - float(m.altura)
-    saida = []
-    for nome, sec in poligonos_secao(m).items():
-        if len(sec) < 3 or _area(sec) <= 0:
-            continue
-        linhas = [paralela(m.pontos, deslocamento_esquerda(m, x)) for x, _y in sec]
-        nv = len(linhas[0])                      # pontos da polilinha
-        if nv < 2:
-            continue
-        ns = len(sec)
-        vert = [(linhas[i][k][0], linhas[i][k][1], z_fundo + sec[i][1]) for k in range(nv) for i in range(ns)]
-        idx = lambda k, i: k * ns + i           # noqa: E731
-        tris: list[tuple[int, int, int]] = []
-        for k in range(nv - 1):
-            for i in range(ns):
-                j = (i + 1) % ns
-                q = (idx(k, i), idx(k + 1, i), idx(k + 1, j), idx(k, j))
-                t1, t2 = (q[0], q[1], q[2]), (q[0], q[2], q[3])
-                tris += [t1, t2]
-        pl, tampa = triangular([(x, y) for x, y in sec])
-        # a triangulação devolve os seus pontos (podem vir em outra ordem): volta aos índices da seção
-        de_pl = [min(range(ns), key=lambda i, q=q: math.dist(sec[i], q)) for q in pl]
-        tampa = [(de_pl[a_], de_pl[b_], de_pl[c_]) for a_, b_, c_ in tampa]
-        if _area([sec[i] for i in tampa[0]]) < 0 if tampa else False:
-            tampa = [(a_, c_, b_) for a_, b_, c_ in tampa]
-        for a_, b_, c_ in tampa:                 # tampas: o início olha para trás, o fim para a frente
-            tris += [(idx(0, a_), idx(0, b_), idx(0, c_)), (idx(nv - 1, c_), idx(nv - 1, b_), idx(nv - 1, a_))]
-        if volume_da_malha(vert, tris) < 0:      # o aterro à direita espelha a seção: as faces viram para dentro
-            tris = [t[::-1] for t in tris]
-        ares = [(idx(k, i), idx(k + 1, i)) for k in range(nv - 1) for i in range(ns)]
-        ares += [(idx(k, i), idx(k, (i + 1) % ns)) for k in range(nv) for i in range(ns)]
-        saida.append((nome, vert, tris, ares))
-    return saida
+    sec = contorno_secao(m)
+    if len(sec) < 3 or _area(sec) <= 0:
+        return []
+    linhas = [paralela(m.pontos, deslocamento_esquerda(m, x)) for x, _y in sec]
+    nv = len(linhas[0])                      # pontos da polilinha
+    if nv < 2:
+        return []
+    ns = len(sec)
+    vert = [(linhas[i][k][0], linhas[i][k][1], z_fundo + sec[i][1]) for k in range(nv) for i in range(ns)]
+    idx = lambda k, i: k * ns + i           # noqa: E731
+    tris: list[tuple[int, int, int]] = []
+    for k in range(nv - 1):
+        for i in range(ns):
+            j = (i + 1) % ns
+            q = (idx(k, i), idx(k + 1, i), idx(k + 1, j), idx(k, j))
+            t1, t2 = (q[0], q[1], q[2]), (q[0], q[2], q[3])
+            tris += [t1, t2]
+    pl, tampa = triangular([(x, y) for x, y in sec])
+    # a triangulação devolve os seus pontos (podem vir em outra ordem): volta aos índices da seção
+    de_pl = [min(range(ns), key=lambda i, q=q: math.dist(sec[i], q)) for q in pl]
+    tampa = [(de_pl[a_], de_pl[b_], de_pl[c_]) for a_, b_, c_ in tampa]
+    if _area([sec[i] for i in tampa[0]]) < 0 if tampa else False:
+        tampa = [(a_, c_, b_) for a_, b_, c_ in tampa]
+    for a_, b_, c_ in tampa:                 # tampas: o início olha para trás, o fim para a frente
+        tris += [(idx(0, a_), idx(0, b_), idx(0, c_)), (idx(nv - 1, c_), idx(nv - 1, b_), idx(nv - 1, a_))]
+    if volume_da_malha(vert, tris) < 0:      # o aterro à direita espelha a seção: as faces viram para dentro
+        tris = [t[::-1] for t in tris]
+    ares = [(idx(k, i), idx(k + 1, i)) for k in range(nv - 1) for i in range(ns)]
+    ares += [(idx(k, i), idx(k, (i + 1) % ns)) for k in range(nv) for i in range(ns)]
+    return [("concreto", vert, tris, ares)]
 
 
 def volume_da_malha(vert, tris) -> float:

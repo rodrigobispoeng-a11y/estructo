@@ -3,7 +3,9 @@ por metro e as molas do solo em cada nó. Sem Qt.
 
 Não há outro cálculo: o pórtico já resolvido com a fundação condensada na base (ADR-0021) dá os deslocamentos do nó de cada bloco, e a
 `discretizada.Subestrutura` os leva às estacas, caso a caso. É o mesmo resultado do pórtico resolvido com todas as barras e molas (o teste faz a
-comparação). O bloco flexível (SE.3c) entra com a malha de barras dele. O peso do bloco, que não é carga do pórtico, entra só nas estacas, no caso do peso próprio (D-2797), como na janela da interação.
+comparação). O bloco flexível (SE.3c) entra com a malha de barras dele. O peso do bloco, que não é carga do pórtico, entra só nas estacas, no
+caso do peso próprio (D-2797), como na janela da interação.
+SE.6b2: o tubulão entra como uma estaca só, com o peso ao longo do fuste e a mola de giro na base.
 """
 from __future__ import annotations
 
@@ -14,9 +16,11 @@ import numpy as np
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import molas_blocos as mbl
+from estructo.analitico import molas_tubuloes as mtb
 from estructo.analitico.solver import nucleo as nu
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao.bloco_flexivel import G_E
+from estructo.modelo import tubuloes as mt
 
 ESTACA, MALHA = "estaca", "malha_do_bloco"         # os tipos de barra
 MODELOS = {mbl.MINIMO: "molas mínimas", mbl.MAXIMO: "molas máximas"}
@@ -26,7 +30,7 @@ _LOCAIS = (2, 0, 1, 5, 3, 4)              # graus globais na ordem dos locais (u
 
 
 def tem_estacas(edificio) -> bool:
-    return any(b.pilares and b.estacas for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ())
+    return mc.tem_fundacao_profunda(edificio)
 
 
 def elemento_da_estaca(bloco, i: int) -> str:
@@ -40,6 +44,8 @@ def nomes(edificio) -> dict[str, str]:
         for b in getattr(pav, "blocos", ()) or ():
             saida[b.id] = b.nome
             saida |= {elemento_da_estaca(b, i): f"{b.nome} {e.id or f'E{i + 1}'}" for i, e in enumerate(b.estacas)}
+        for t in getattr(pav, "tubuloes", ()) or ():
+            saida |= {t.id: t.nome, elemento_da_estaca(t, 0): t.nome}
     return saida
 
 
@@ -64,14 +70,14 @@ def _barra(ident: str, tipo: str, no_i: str, no_j: str, origem, v_ref=(0.0, 0.0,
 class _Fuste:
     """Uma estaca no snapshot: nós, barras, molas, seção e a leitura dos resultados."""
 
-    def __init__(self, bloco, i: int, estaca, no, z: float):
-        self.i, self.f = i, estaca.fuste
+    def __init__(self, bloco, i: int, estaca, no, z: float, d: float, w=None):
+        """`d`: diâmetro (m); `w`: recalque (m) de cada nó com o peso próprio, no tubulão."""
+        self.i, self.f, self.w = i, estaca.fuste, w
         self.origem = _origem(elemento_da_estaca(bloco, i), "estaca")
         self.chave = f"ES-{bloco.id}-{i}"
         self.zs = np.array([n.z for n in self.f.nos])
         self.nos = [replace(no, id=f"{self.chave}-N{k}", x=estaca.x, y=estaca.y, z=z - float(h), gl_ativos=(True,) * 6, origem=self.origem)
                     for k, h in enumerate(self.zs)]
-        d = float(bloco.estacas[i].diametro)
         area = math.pi * d * d / 4.0
         self.e = self.f.ea / area
         inercia = self.f.ei / self.e
@@ -150,13 +156,18 @@ def montar(projeto, edificio, portico, modelo: str = mbl.MINIMO) -> tuple:
     outro, fundacoes = mbl.modelo_com_fatores(projeto, edificio, snap, modelo)
     if outro is not snap:
         resultados = cm.resolver_casos(outro)
-    blocos = {b.id: b for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+    blocos = {b.id: b for pav in edificio.pavimentos for lista in ("blocos", "tubuloes") for b in getattr(pav, lista, ()) or ()}
+    tubuloes = {t.id: t for _i, _pav, t in mbl.tubuloes_discretizados(edificio, outro)}
     conjuntos = [c.id for c in outro.conjuntos_rigidez]
     nos, barras, vinculos, partes, soltos = [], [], list(outro.vinculos), [], set()
     for ident, (i, fundacao) in fundacoes.items():
         b, s, v = blocos[ident], fundacao.subestrutura, outro.vinculos[i]
         base = outro.no(v.no)
-        fustes = [_Fuste(b, n, e, base, s.z) for n, e in enumerate(s.estacas)]
+        if ident in tubuloes:
+            geo = mt.geometria(b)
+            fustes = [_Fuste(b, 0, s.estacas[0], base, s.z, geo.fuste, mtb.recalque_do_peso(geo, s.estacas[0].fuste))]
+        else:
+            fustes = [_Fuste(b, n, e, base, s.z, float(b.estacas[n].diametro)) for n, e in enumerate(s.estacas)]
         for f in fustes:
             nos += f.nos
             barras += f.barras(conjuntos)
@@ -173,7 +184,8 @@ def montar(projeto, edificio, portico, modelo: str = mbl.MINIMO) -> tuple:
             vinculos[i] = so_giro
         else:
             soltos.add(i)
-        partes.append((v.no, i in soltos, s, fustes, malha, mc._deslocamentos_do_peso(fundacao, mbl.peso_do_bloco(b))))
+        do_peso = 0.0 if ident in tubuloes else mc._deslocamentos_do_peso(fundacao, mbl.peso_do_bloco(b))
+        partes.append((v.no, i in soltos, s, fustes, malha, do_peso))
     novo = ct.com_hash(replace(outro, nos=(*outro.nos, *nos), barras=(*outro.barras, *barras),
                                secoes=(*outro.secoes, *(f.secao for *_x, fs, _m, _p in partes for f in fs),
                                        *(x for *_x, m, _p in partes if m is not None for x in m.secoes.values())),
@@ -193,6 +205,8 @@ def _estendido(hash_: str, caso: str, r, partes):
         if caso == mc.PESO_PROPRIO:
             u = u + peso
         for f, d in zip(fustes, s.deslocamentos_dos_nos(u)):
+            if f.w is not None and caso == mc.PESO_PROPRIO:
+                d[:, 2] -= f.w
             for juntos, novos in zip((desl, reac, esf, loc), f.resultado(d)):
                 juntos.update(novos)
             eixos.update(dict.fromkeys((f"{f.chave}-B{k}" for k in range(len(d) - 1)), do_fuste))
@@ -205,11 +219,11 @@ def _estendido(hash_: str, caso: str, r, partes):
 
 
 def resolver(projeto, edificio, modelo: str = mbl.MINIMO, finalidade: str = "visualizador") -> tuple:
-    """`montar` com o pórtico do edifício na fundação discretizada (o guardado do mesmo modelo ou um novo). ValueError sem bloco discretizado."""
+    """`montar` com o pórtico do edifício na fundação discretizada (o guardado do mesmo modelo ou um novo). ValueError sem bloco nem tubulão discretizado."""
     from estructo.execucao_global import portico_para_consulta
     projeto = mc.com_fundacao_discretizada(projeto, edificio)
     portico = portico_para_consulta(projeto, edificio, finalidade)
-    if not mbl.apoios_discretizados(edificio, portico[0]):
+    if not (mbl.apoios_discretizados(edificio, portico[0]) or mbl.tubuloes_discretizados(edificio, portico[0])):
         faltas = [d.mensagem for d in portico[0].diagnosticos if d.codigo == mbl.CODIGO]
-        raise ValueError("Nenhum bloco com a fundação discretizada" + (f": {faltas[0]}" if faltas else ": informe a sondagem do solo."))
+        raise ValueError("Nenhum bloco ou tubulão com a fundação discretizada" + (f": {faltas[0]}" if faltas else ": informe a sondagem do solo."))
     return montar(projeto, edificio, portico, modelo)

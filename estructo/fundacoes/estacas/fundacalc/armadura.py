@@ -60,6 +60,8 @@ class Armadura:
     dmax_mm: float = 19.0
     comprimento_m: float | None = None  # None: usa o comprimento mínimo
     barras_min: int = 6                 # NBR 6118, 18.4.2.1; menos, só por critério do projeto (D-2798)
+    n_topo: int = 0                     # Estructo (SE.6d): estribos mais próximos no topo do tubulão (fretagem); 0: um espaçamento só
+    s_topo_cm: float = 0.0              # o espaçamento deles
 
     @property
     def as_cm2(self) -> float:
@@ -500,6 +502,8 @@ def verificar(res: calc.Resultado, a: Armadura, par: pm.Parametros,
 
     # quantitativo (sem ganchos nem traspasses)
     r.n_estribos = int(r.comp_adotado * 100 // a.s_cm) + 1 if a.s_cm > 0 else 0
+    if a.n_topo:
+        r.n_estribos = a.n_topo + int((r.comp_adotado * 100 - a.cobrimento_cm - a.phi_t_mm / 10 - (a.n_topo - 1) * a.s_topo_cm) // a.s_cm)
     d_estribo = d_cm - 2 * a.cobrimento_cm - a.phi_t_mm / 10
     r.comp_estribo_m = math.pi * d_estribo / 100
     r.peso_long_kg = a.n_barras * r.comp_adotado * KG_POR_M_MM2 * a.phi_l_mm ** 2

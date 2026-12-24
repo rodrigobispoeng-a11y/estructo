@@ -281,6 +281,30 @@ def test_conflito_com_a_main_rotula_comenta_e_passa_ao_proximo():
     assert api.acoes[2:] == [("atualizar", 11, "s11"), ("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
 
 
+def test_422_com_o_ramo_ja_mudado_nao_e_conflito():
+    # 24/12/2026: a fila trouxe a main para o #2135 e a volta seguinte, com o head velho, recebeu 422 do update-branch
+    # (expected_head_sha) e pôs `fila-conflito` sem conflito nenhum
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s10": 1, "s11": 1},
+                   rodadas={"s10": [_rodada(1, "success")], "s11": [_rodada(2, "success")]}, conflito={10})
+    lido = api.pr
+
+    def pr_relido(n):
+        p = lido(n)
+        return p | {"head": p["head"] | {"sha": "s10+main"}} if n == 10 else p
+
+    api.pr = pr_relido
+    _avancar(api)
+    assert not [a for a in api.acoes if a[0] in ("rotular", "comentar")]
+    assert ("atualizar", 11, "s11") in api.acoes
+
+
+def test_422_com_o_pr_mesclavel_nao_e_conflito():
+    api = ApiFalsa([_pr(10, "s10")], atras={"s10": 1}, rodadas={"s10": [_rodada(1, "success")]}, conflito={10})
+    api.prs[10]["mergeable"] = True
+    _avancar(api)
+    assert not [a for a in api.acoes if a[0] in ("rotular", "comentar")]
+
+
 def test_ramo_que_muda_workflow_nao_derruba_a_fila_e_os_seguintes_seguem():
     # 12/12/2026: o 403 do update-branch no #1464 (muda testes.yml) derrubava a fila em toda rodada e os PRs depois
     # dele na vez nunca recebiam o rótulo de conflito

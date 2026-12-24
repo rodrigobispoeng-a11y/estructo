@@ -791,7 +791,14 @@ def _alfa_f(par: Parametros) -> float:
 
 def comprimento_em_planta(e: an.EscadaEspecial) -> float:
     """O eixo da escada em planta, de apoio a apoio."""
-    return e.degraus * e.piso + e.degraus_2 * e.piso + {"Em L": e.largura, "Em U": e.largura + e.vao_central}.get(e.tipo, 0.0)
+    return e.degraus * e.piso + e.degraus_2 * e.piso + {"Em L": e.largura, "Em U": e.patamar + e.largura + e.vao_central}.get(e.tipo, 0.0)
+
+
+def vao_da_flecha(e: an.EscadaEspecial) -> float:
+    """O vão do limite da flecha. Com a borda de fora do patamar apoiada são dois, do lance até ela: o maior."""
+    if not e.patamar_apoiado:
+        return comprimento_em_planta(e)
+    return max(e.degraus, e.degraus_2) * e.piso + (e.patamar if e.tipo == "Em U" else e.largura)
 
 
 def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
@@ -806,7 +813,8 @@ def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
             fx = _faixas(m, filas, el, direcao, r.faixa)
             for face in ("inferior", "superior"):
                 x = r.malha(trecho, direcao, face)
-                d = h - par.cobrimento - 0.010 - x.bitola / 2000
+                fora = r.malha(trecho, 2, face).bitola if direcao == 1 else 0.0
+                d = h - par.cobrimento - (max(10.0, fora) + x.bitola / 2) / 1000
                 grupos = [(x.area, np.arange(fx.n.shape[1]))]
                 if x.corte:
                     corre = np.array([x.corte[0] <= c <= x.corte[1] for c in _centros(m, filas, filas)])
@@ -816,7 +824,7 @@ def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
                     fator = max([fator, *(fator_de_rigidez(a, b, 1.0, h, d, area, e.fck) for a, b in _pontos(parte, face, slice(None)))])
     ai = float(max(0.0, -uz.min())) * fator
     af = _alfa_f(par)
-    return Flecha("Escada", ai, ai * (1 + af), comprimento_em_planta(e) / par.limite_flecha, fator, af)
+    return Flecha("Escada", ai, ai * (1 + af), vao_da_flecha(e) / par.limite_flecha, fator, af)
 
 
 # ------------------------------------------------------------------------------------------------- escadas com viga

@@ -1,0 +1,316 @@
+"""Dinâmica do vento no edifício (DIN.1 a DIN.3, NBR 6123:2023, seção 9; 24/12/2026). Sem Qt; m, t, s, Hz, kN.
+
+1. Modos do pórtico espacial (`modos_do_edificio`): a rigidez é a dos deslocamentos de serviço (conjunto ELS, inércia
+   bruta, com o módulo de `els_fator_modulo`), e a massa a das cargas verticais, cada tipo de caso com o seu fator de
+   conversão (peso próprio, permanentes e variáveis; critérios `vento_dinamica_massa_*`), concentrada nos nós.
+2. Leitura dos modos (`ler_modos`): por piso, a massa e a amplitude média (ponderada pela massa) em X e Y. A participação
+   é a massa efetiva do modo sobre a total, em X, em Y e na torção em torno do centro de massa de cada piso (Clough e
+   Penzien, *Dynamics of Structures*, 2ª ed., 1993, 13-2); a maior das três dá o tipo do modo.
+3. Por caso de vento, o modo de flexão fundamental na direção dele (o de maior massa efetiva nessa direção) no modelo
+   discreto de 9.4 (`cargas.vento_dinamico`), como o TQS: um modo por direção. As acelerações (9.6) usam o vento de um
+   ano (S3 = 0,54); as forças, o S3 do edifício.
+4. Forças (`do_projeto`, critério `vento_analise_dinamica`): a força do piso no caso de vento passa a ser
+   X̄i + X̂i, na direção do vento estático e com a mesma distribuição entre os pilares e a mesma excentricidade.
+
+Limites da seção 9 (9.1): frequência abaixo de 0,2 Hz, altura acima de 200 m, dois modos de flexão a menos de 10 % um do
+outro com até 0,4 Hz, ou modo de torção abaixo do de flexão. O resultado sai mesmo assim, com o aviso.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+from estructo.analitico import contrato as ct
+from estructo.analitico import vento as vt
+from estructo.analitico.solver import snapshot as ss
+from estructo.cargas import forcas_vento as fv
+from estructo.cargas import vento_dinamico as vd
+from estructo.fundacoes.blocos import cargas as cb
+
+NAO, ACELERACOES, FORCAS = "não", "modos e acelerações", "modos, acelerações e forças"
+CASO_MASSA = "Massa"
+PARTICIPACAO_MINIMA = 0.10          # massa efetiva na direção do vento abaixo disto: o caso fica sem modo
+COMERCIAIS = ("Comercial (lojas)", "Escritórios")
+
+
+@dataclass(frozen=True)
+class Modo:
+    numero: int
+    frequencia: float                       # Hz
+    participacao: tuple[float, float, float]    # massa efetiva ÷ total em X, em Y e na torção (0 a 1)
+    pisos: tuple[tuple[float, float], ...]  # amplitude média (X, Y) de cada piso, da massa = 1
+
+    @property
+    def tipo(self) -> str:
+        x, y, t = self.participacao
+        if max(x, y, t) < 1e-3:
+            return "local"
+        return "torção" if t > max(x, y) else ("flexão em X" if x >= y else "flexão em Y")
+
+    @property
+    def flexao(self) -> bool:
+        return self.tipo.startswith("flexão")
+
+
+@dataclass(frozen=True)
+class ModosDoEdificio:
+    cotas: tuple[float, ...]                # de cada piso
+    massas: tuple[float, ...]               # t, de cada piso
+    modos: tuple[Modo, ...]
+    formas: tuple[dict, ...]                # nó → 6 GL, por modo (para o desenho)
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def massa_total(self) -> float:
+        return sum(self.massas)
+
+
+@dataclass(frozen=True)
+class RespostaDoCaso:
+    """Um caso de vento (direção) no modelo dinâmico."""
+    caso: str
+    angulo: float                           # rad
+    modo: int
+    frequencia: float
+    pisos: tuple[int, ...]                  # índice do piso de cada nível
+    conforto: vd.RespostaDinamica           # vento de um ano
+    projeto: vd.RespostaDinamica            # S3 do edifício
+    aceleracao_x: float                     # m/s², a maior dos pisos
+    aceleracao_y: float
+    limite: float                           # m/s², 9.6.2
+    estatica: float                         # kN, força total do vento estático do caso
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def aceleracao(self) -> float:
+        return math.hypot(self.aceleracao_x, self.aceleracao_y)
+
+    @property
+    def percepcao(self) -> str:
+        return vd.percepcao(self.aceleracao)
+
+    @property
+    def ok(self) -> bool:
+        return self.aceleracao <= self.limite
+
+
+@dataclass(frozen=True)
+class DinamicaDoVento:
+    modos: ModosDoEdificio
+    casos: tuple[RespostaDoCaso, ...]
+    amortecimento: float                    # fração
+    uso: str                                # "residencial" ou "comercial"
+    avisos: tuple[str, ...] = ()
+
+
+def _v(projeto, edificio, chave):
+    return vt._valor(projeto, edificio, chave)
+
+
+def nivel_de_analise(projeto, edificio) -> str:
+    return str(_v(projeto, edificio, "vento_analise_dinamica"))
+
+
+def snapshot_da_massa(snap: ct.AnalysisSnapshot, fatores: dict[str, float], fator_e: float) -> ct.AnalysisSnapshot:
+    """O pórtico com um caso só: as cargas verticais × o fator de massa de cada caso, no conjunto ELS (inércia bruta) e o
+    módulo E = fator_e·Ecs. `fatores`: caso → fator."""
+    usados = {k: f for k, f in fatores.items() if f > 0.0}
+
+    def so_z(v, f):
+        return (0.0, 0.0, f * v[2])
+    cargas = tuple(replace(c, caso=CASO_MASSA, q=so_z(c.q, usados[c.caso])) for c in snap.cargas if c.caso in usados)
+    conc = tuple(replace(c, caso=CASO_MASSA, forca=so_z(c.forca, usados[c.caso]), momento=(0.0, 0.0, 0.0))
+                 for c in snap.cargas_concentradas if c.caso in usados)
+    nodais = tuple(replace(c, caso=CASO_MASSA, forca=so_z(c.forca, usados[c.caso]), momento=(0.0, 0.0, 0.0))
+                   for c in snap.cargas_nodais if c.caso in usados)
+    return replace(snap, casos=(ct.CasoAnalise(CASO_MASSA, "ELS", "massas da análise modal"),), cargas=cargas,
+                   cargas_concentradas=conc, cargas_nodais=nodais, engastamentos=(),
+                   materiais=tuple(replace(m, fator_e=float(fator_e)) for m in snap.materiais), hash="")
+
+
+def fatores_de_massa(projeto, edificio, snap: ct.AnalysisSnapshot) -> dict[str, float]:
+    """Caso vertical → fator de conversão em massa: peso próprio, permanentes e variáveis (critérios)."""
+    from estructo.analitico import estabilidade as es
+    pp, perm, var = (float(_v(projeto, edificio, f"vento_dinamica_massa_{k}")) for k in ("pp", "permanente", "variavel"))
+    tipos = {k.id: es.tipo_do_caso(k) for k in snap.casos}
+    return {c: pp if c == "PP" else perm if tipos[c] == cb.PERMANENTE else var for c in es.casos_verticais(snap)}
+
+
+def ler_modos(r: ss.ResultadoModal, cotas) -> ModosDoEdificio:
+    """Por piso e por modo, do resultado modal com a massa nos nós. O nó vai ao piso de cota mais próxima."""
+    nos = [(i, x, y, min(range(len(cotas)), key=lambda k, z=z: abs(cotas[k] - z)), m)
+           for i, (x, y, z), m in r.massas if m > 0.0]                       # (id, x, y, piso, massa)
+    massas, cg = [0.0] * len(cotas), [[0.0, 0.0] for _ in cotas]
+    for _i, x, y, k, m in nos:
+        massas[k] += m
+        cg[k][0] += m * x
+        cg[k][1] += m * y
+    cg = [(sx / m, sy / m) if m > 0.0 else (0.0, 0.0) for (sx, sy), m in zip(cg, massas)]
+    total = sum(massas)
+    polar = sum(m * ((x - cg[k][0]) ** 2 + (y - cg[k][1]) ** 2) for _i, x, y, k, m in nos)
+    modos = []
+    for j, (f, forma) in enumerate(zip(r.frequencias, r.formas), 1):
+        soma, giro = [[0.0, 0.0] for _ in cotas], 0.0
+        for i, x, y, k, m in nos:
+            ux, uy = forma[i][:2]
+            soma[k][0] += m * ux
+            soma[k][1] += m * uy
+            giro += m * ((x - cg[k][0]) * uy - (y - cg[k][1]) * ux)
+        lx, ly = sum(s[0] for s in soma), sum(s[1] for s in soma)
+        modos.append(Modo(j, f, (lx ** 2 / total, ly ** 2 / total, giro ** 2 / polar if polar > 1e-9 else 0.0),
+                          tuple((sx / m, sy / m) if m > 0.0 else (0.0, 0.0) for (sx, sy), m in zip(soma, massas))))
+    return ModosDoEdificio(tuple(cotas), tuple(massas), tuple(modos), r.formas,
+                           tuple(a.mensagem for a in r.avisos if getattr(a, "codigo", "").startswith("S10")))
+
+
+def modos_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot) -> ModosDoEdificio:
+    """DIN.1: os modos do pórtico (carregado e com a transferência das grelhas) com as massas e a rigidez dos critérios."""
+    from estructo.lajes.hiperestatico import fator_modulo_servico
+    fator_e = float(_v(projeto, edificio, "els_fator_modulo")) / fator_modulo_servico(projeto, edificio)
+    s = snapshot_da_massa(snap, fatores_de_massa(projeto, edificio, snap), fator_e)
+    n = int(round(float(_v(projeto, edificio, "vento_dinamica_modos"))))
+    r = ss.modos_snapshot(s, CASO_MASSA, n, concentrada=True)
+    return ler_modos(r, [i.cota for i in edificio.instancias()])
+
+
+def modo_da_direcao(m: ModosDoEdificio, angulo: float) -> tuple[Modo, float] | None:
+    """O modo de maior massa efetiva na direção do vento e essa fração; None se nenhum passa do mínimo."""
+    c, s = math.cos(angulo), math.sin(angulo)
+
+    def fracao(modo):
+        return sum(ma * (c * x + s * y) for ma, (x, y) in zip(m.massas, modo.pisos)) ** 2 / m.massa_total
+    if not m.modos or m.massa_total <= 0.0:
+        return None
+    melhor = max(m.modos, key=fracao)
+    return (melhor, fracao(melhor)) if fracao(melhor) >= PARTICIPACAO_MINIMA else None
+
+
+def areas_dos_pisos(cotas, larguras, base: float) -> tuple[list[float], float]:
+    """(área de fachada de cada piso, altura média z da área do piso mais baixo que recebe vento): meia faixa de cada
+    lado, como o vento estático; a parte abaixo da cota inicial não conta."""
+    areas, z0 = [0.0] * len(cotas), 0.0
+    for k, (a, b) in enumerate(zip(cotas, cotas[1:])):
+        lo = max(a, base)
+        if b <= lo + 1e-12:
+            continue
+        areas[k] += 0.5 * larguras[k] * (b - lo)
+        areas[k + 1] += 0.5 * larguras[k] * (b - lo)
+        if z0 == 0.0:
+            z0 = 0.25 * (b - lo)
+    return areas, z0
+
+
+def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_inicial, zeta: float,
+                     s3_conforto: float, uso: str) -> RespostaDoCaso | None:
+    achado = modo_da_direcao(m, caso.angulo)
+    if achado is None:
+        return None
+    modo, _fracao = achado
+    v, cotas = edificio.vento, m.cotas
+    base = cotas[0] if cota_inicial is None else float(cota_inicial)
+    larguras = vt.larguras_das_faixas(edificio, caso.angulo)
+    areas, z0 = areas_dos_pisos(cotas, larguras, base)
+    c, s = math.cos(caso.angulo), math.sin(caso.angulo)
+    pisos = [k for k in range(len(cotas)) if areas[k] > 0.0 or m.massas[k] > 0.0]
+    niveis = [vd.Nivel(max(cotas[k] - base, z0 if areas[k] > 0.0 else 0.0), caso.forcas.ca * areas[k], m.massas[k],
+                       c * modo.pisos[k][0] + s * modo.pisos[k][1]) for k in pisos]
+    h = cotas[-1] - base
+    l1 = sum(areas) / h
+    conforto, projeto = (vd.resposta(niveis, modo.frequencia, vd.velocidade_de_projeto(v.v0, v.s1, s3), v.categoria,
+                                     zeta, h, l1) for s3 in (s3_conforto, v.s3))
+    # aceleração do piso nas duas direções globais: a do modo na direção do vento × a forma em X e em Y
+    k = conforto.aceleracoes[-1] / niveis[-1].x if abs(niveis[-1].x) > 1e-12 else 0.0
+    acels = [(abs(k * modo.pisos[i][0]), abs(k * modo.pisos[i][1])) for i in pisos if areas[i] > 0.0]
+    avisos = [f"DIN-LIMITE: {t}: a seção 9 da NBR 6123 não se aplica" for t in vd.limites_de_aplicacao(modo.frequencia, h)]
+    avisos += list(conforto.avisos) + [a for a in projeto.avisos if a not in conforto.avisos]
+    return RespostaDoCaso(vt.nome_do_caso(caso.angulo, 0), caso.angulo, modo.numero, modo.frequencia, tuple(pisos),
+                          conforto, projeto, max(a for a, _b in acels), max(b for _a, b in acels),
+                          vd.aceleracao_limite(modo.frequencia, uso), caso.forcas.total, tuple(avisos))
+
+
+def _hz(modo: Modo) -> str:
+    return f"{modo.frequencia:.3f}".replace(".", ",")
+
+
+def avisos_dos_modos(m: ModosDoEdificio) -> list[str]:
+    """9.1: flexões próximas com até 0,4 Hz e torção abaixo da flexão."""
+    flex = {}
+    for modo in m.modos:
+        if modo.flexao:
+            flex.setdefault(modo.tipo, modo)
+    avisos, dois = [], sorted(flex.values(), key=lambda x: x.frequencia)
+    if len(dois) == 2 and dois[1].frequencia <= 0.4 and dois[1].frequencia - dois[0].frequencia < 0.1 * dois[1].frequencia:
+        avisos.append(f"DIN-FLEXOES: modos de flexão próximos ({_hz(dois[0])} e {_hz(dois[1])} Hz, "
+                      f"até 0,4 Hz): fora da seção 9 da NBR 6123")
+    torcao = next((x for x in m.modos if x.tipo == "torção"), None)
+    if torcao is not None and dois and torcao.frequencia < dois[-1].frequencia:
+        avisos.append(f"DIN-TORCAO: modo de torção ({_hz(torcao)} Hz) abaixo do de {dois[-1].tipo} "
+                      f"({_hz(dois[-1])} Hz): a resposta da seção 9 da NBR 6123 não inclui a torção")
+    return avisos
+
+
+def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> DinamicaDoVento:
+    """DIN.1 a DIN.3 com o pórtico já carregado e transferido (`snap`). `casos`: os `CasoDeVento` do edifício."""
+    if casos is None:
+        casos, _av = vt.casos_do_edificio(projeto, edificio)
+    zeta = float(_v(projeto, edificio, "vento_dinamica_amortecimento")) / 100.0
+    s3 = float(_v(projeto, edificio, "vento_dinamica_s3_conforto"))
+    uso = "comercial" if edificio.uso in COMERCIAIS else "residencial"
+    m = modos_do_edificio(projeto, edificio, snap)
+    cota = {round(k.angulo, 9): k.cota_inicial for k in edificio.vento.casos}
+    saida, avisos, vistos = [], list(m.avisos) + avisos_dos_modos(m), set()
+    for caso in casos:
+        if caso.angulo in vistos:
+            continue
+        vistos.add(caso.angulo)
+        r = resposta_do_caso(edificio, m, caso, cota.get(round(caso.angulo, 9)), zeta, s3, uso)
+        if r is None:
+            avisos.append(f"DIN-SEM-MODO: {vt.nome_do_caso(caso.angulo, 0)}: nenhum dos {len(m.modos)} modos calculados "
+                          "tem massa na direção do vento; peça mais modos")
+        else:
+            saida.append(r)
+    return DinamicaDoVento(m, tuple(saida), zeta, uso, tuple(avisos))
+
+
+def forcas_dinamicas(caso: vt.CasoDeVento, r: RespostaDoCaso, exc: float) -> fv.ForcasVento:
+    """As forças do caso com X̄i + X̂i por piso (9.4.3); a parte da faixa de cima, a excentricidade e a largura de cada
+    piso seguem as do vento estático."""
+    novas = dict(zip(r.pisos, r.projeto.forcas))
+    pisos = []
+    for p in caso.forcas.pisos:
+        f = novas.get(p.indice, 0.0)
+        pisos.append(replace(p, forca=f, torcao=f * exc * p.largura,
+                             de_cima=f * p.de_cima / p.forca if p.forca > 0.0 else 0.0))
+    return replace(caso.forcas, pisos=tuple(pisos), na_base=novas.get(0, 0.0))
+
+
+def do_projeto(projeto, edificio, snap: ct.AnalysisSnapshot, casos) -> tuple[DinamicaDoVento | None, list, list[str]]:
+    """(a dinâmica do vento, os casos de vento, avisos) pelo critério `vento_analise_dinamica`: desligado, (None, casos,
+    []); ligado, a dinâmica e, no nível das forças (DIN.3), os casos com X̄i + X̂i por piso. O que não calcula fica com as
+    forças estáticas, avisado."""
+    nivel = nivel_de_analise(projeto, edificio)
+    if not casos or nivel == NAO:
+        return None, casos, []
+    try:
+        d = calcular(projeto, edificio, snap, casos)
+    except (ValueError, ss.Bloqueado, ss.MecanismoLocalizado) as erro:
+        return None, casos, [f"DIN-FALHA: análise dinâmica do vento não concluída ({str(erro)[:160]})"
+                             + ("; valem as forças estáticas" if nivel == FORCAS else "")]
+    avisos = list(d.avisos)
+    for r in d.casos:
+        avisos += [a for a in r.avisos if a not in avisos]
+    if nivel != FORCAS:
+        return d, casos, avisos
+    por_angulo, exc, saida = {r.angulo: r for r in d.casos}, float(edificio.vento.excentricidade) / 100.0, []
+    for k in casos:
+        r = por_angulo.get(k.angulo)
+        if r is None:
+            avisos.append(f"DIN-FORCAS: {k.nome}: sem modo na direção do vento; valem as forças estáticas")
+        saida.append(k if r is None else replace(k, forcas=forcas_dinamicas(k, r, exc),
+                                                 ca_origem=f"{k.ca_origem}; resposta dinâmica, ξ = {r.projeto.xi:.2f}"))
+    return d, saida, avisos
+
+
+__all__ = ["ACELERACOES", "FORCAS", "NAO", "DinamicaDoVento", "Modo", "ModosDoEdificio", "RespostaDoCaso", "calcular",
+           "do_projeto", "forcas_dinamicas", "ler_modos", "modo_da_direcao", "modos_do_edificio",
+           "nivel_de_analise", "snapshot_da_massa"]

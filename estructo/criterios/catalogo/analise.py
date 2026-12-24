@@ -124,6 +124,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("vento_dinamica_s3_conforto", "Vento dinâmico: fator S3 das acelerações de conforto (vento de um ano)",
                       "Análise global", 0.54, 0.3, 1.2, "adimensional", "NBR 6123:2023, 9.6.2",
                       ("escritório", "edifício"), ("análise global (esforços)",)),
+    # DIN.4: ferramenta de estudo do conforto, ao lado da seção 9; precisa da análise dinâmica ligada
+    DefinicaoCriterio("vento_sintetico", "Vento dinâmico: vento sintético no tempo (11 harmônicos), pela correlação das "
+                      "rajadas na altura", "Análise global", "não", 0.0, 0.0, "adimensional", "Franco, 1993 (D-2762)",
+                      ("escritório", "edifício"), ("análise global (esforços)",), tipo="escolha",
+                      opcoes=("não", "linear", "exponencial")),
     DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
@@ -1737,6 +1742,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vento_dinamica_massa_permanente": ("Análise",),
     "vento_dinamica_massa_variavel": ("Análise",),
     "vento_dinamica_s3_conforto": ("Análise",),
+    "vento_sintetico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_trecho_viga_no_pilar_na_viga": ("Análise", "Vigas"),

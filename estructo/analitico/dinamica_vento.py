@@ -12,6 +12,8 @@
 4. Forças (`do_projeto`, critério `vento_analise_dinamica`): a força do piso no caso de vento passa a ser
    X̄i + X̂i, na direção do vento estático e com a mesma distribuição entre os pilares e a mesma excentricidade.
 
+5. Vento sintético (DIN.4, critério `vento_sintetico`): a mesma direção no tempo, com todos os modos de flexão calculados.
+
 Limites da seção 9 (9.1): frequência abaixo de 0,2 Hz, altura acima de 200 m, dois modos de flexão a menos de 10 % um do
 outro com até 0,4 Hz, ou modo de torção abaixo do de flexão. O resultado sai mesmo assim, com o aviso.
 """
@@ -27,6 +29,7 @@ from estructo.analitico import vento as vt
 from estructo.analitico.solver import snapshot as ss
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_dinamico as vd
+from estructo.cargas import vento_sintetico as vs
 from estructo.fundacoes.blocos import cargas as cb
 
 NAO, ACELERACOES, FORCAS = "não", "modos e acelerações", "modos, acelerações e forças"
@@ -84,6 +87,7 @@ class RespostaDoCaso:
     cotas: tuple[float, ...]                # m, de todos os pisos
     larguras: tuple[float, ...]             # m, ℓ1 de cada piso (a da faixa de cima; no topo, a de baixo)
     avisos: tuple[str, ...] = ()
+    sintetico: vs.RespostaSintetica | None = None      # DIN.4, com o critério `vento_sintetico`: vento de um ano
 
     @property
     def aceleracao(self) -> float:
@@ -236,6 +240,31 @@ def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_in
                           tuple(larguras) + (larguras[-1],), tuple(avisos))
 
 
+def vento_sintetico(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, r: RespostaDoCaso, zeta: float, s3: float,
+                    modo_s2: str, tipo: str) -> vs.RespostaSintetica:
+    """DIN.4: a resposta do caso no tempo pelo vento de Franco, com as acelerações do vento de um ano (`s3`). A rajada de 3 s é a
+    pressão estática da classe A (NBR 6123:2023, 5.3.2); a média, a de 9.4.3 (10 min)."""
+    v = edificio.vento
+    cota = next((k.cota_inicial for k in v.casos if abs(k.angulo - caso.angulo) < 1e-9), None)
+    rajada = fv.forcas_por_piso(m.cotas, list(r.larguras[:-1]), caso.forcas.ca, v.v0, v.s1, s3, v.categoria, "A",
+                                modo=modo_s2, cota_inicial=cota)
+    pico = {p.indice: p.forca for p in rajada.pisos}
+    pico[0] = rajada.na_base
+    base = m.cotas[0] if cota is None else float(cota)
+    z = [max(m.cotas[k] - base, 0.0) for k in r.pisos]
+    flut = [max(pico.get(k, 0.0) - media, 0.0) for k, media in zip(r.pisos, r.conforto.medias)]
+    modos, fundamental = [], 0
+    for x in m.modos:
+        if not x.flexao:
+            continue
+        if x.numero == r.modo:
+            fundamental = len(modos)
+        formas = [x.pisos[k] for k in r.pisos]
+        massa = sum(m.massas[k] * (fx * fx + fy * fy) for k, (fx, fy) in zip(r.pisos, formas))
+        modos.append((x.frequencia, massa, formas))
+    return vs.resposta(z, flut, (math.cos(caso.angulo), math.sin(caso.angulo)), modos, zeta, r.conforto.vp, fundamental, tipo)
+
+
 def _hz(modo: Modo) -> str:
     return f"{modo.frequencia:.3f}".replace(".", ",")
 
@@ -263,6 +292,7 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
         casos, _av = vt.casos_do_edificio(projeto, edificio)
     zeta = float(_v(projeto, edificio, "vento_dinamica_amortecimento")) / 100.0
     s3 = float(_v(projeto, edificio, "vento_dinamica_s3_conforto"))
+    sintetico = str(_v(projeto, edificio, "vento_sintetico"))
     uso = "comercial" if edificio.uso in COMERCIAIS else "residencial"
     m = modos_do_edificio(projeto, edificio, snap)
     cota = {round(k.angulo, 9): k.cota_inicial for k in edificio.vento.casos}
@@ -276,6 +306,9 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
             avisos.append(f"DIN-SEM-MODO: {vt.nome_do_caso(caso.angulo, 0)}: nenhum dos {len(m.modos)} modos calculados "
                           "tem massa na direção do vento; peça mais modos")
         else:
+            if sintetico != NAO:
+                r = replace(r, sintetico=vento_sintetico(edificio, m, caso, r, zeta, s3,
+                                                         str(_v(projeto, edificio, "vento_cota_s2")), sintetico))
             saida.append(r)
     return DinamicaDoVento(m, tuple(saida), zeta, uso, tuple(avisos))
 

@@ -256,3 +256,16 @@ def test_massa_nula_ou_topo_sem_massa():
     casos, _av = vt.casos_do_edificio(proj, ed)
     d, iguais, avisos = dv.do_projeto(proj, ed, snap, casos)
     assert not (d and d.casos) and [k.forcas for k in iguais] == [k.forcas for k in casos] and avisos
+
+
+def test_resumo_mostra_as_aceleracoes():
+    from types import SimpleNamespace as NS
+    from estructo import resumo_estrutural as re_
+    proj, ed, snap = _modelo()
+    casos, _av = vt.casos_do_edificio(proj, ed)
+    d = dv.calcular(proj, ed, snap, casos)
+    pag = re_.conforto_ao_vento(NS(edificio=ed, projeto=proj), d)
+    r = d.casos[0]
+    assert f"{r.aceleracao_x:.3f}".replace(".", ",") in pag and r.percepcao in pag and "Flexão em X" in pag
+    assert "O pórtico usa as forças estáticas" in pag and "TQS" not in pag
+    assert "Não calculadas" in re_.conforto_ao_vento(NS(edificio=ed, projeto=proj), None)

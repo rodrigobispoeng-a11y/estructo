@@ -35,6 +35,8 @@ from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
 from estructo.vigas.esforcos import EsforcoViga
 from estructo.modelo import elementos as el
+from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo.ligacao_calculada import conferir_armadura
 from estructo.modelo.pre_moldado import fck_final_da_peca
 
 
@@ -59,6 +61,7 @@ class VigaProcessada:
     protensao: object = None
     avisos: list[str] = field(default_factory=list)
     sem_barra: tuple[str, ...] = ()   # D-2707: trechos com momento e nenhuma barra (`armacao.sem_barra`); não atende
+    ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
 
     @property
     def ok(self) -> bool:
@@ -73,7 +76,8 @@ class VigaProcessada:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
-                                     fissuracao=self.fissuracao, sem_barra=tuple(self.sem_barra))
+                                     fissuracao=self.fissuracao, sem_barra=tuple(self.sem_barra),
+                                     ligacao=self.ligacao)
 
 
 @dataclass
@@ -85,6 +89,7 @@ class ProcessamentoGrelha:
     combinacoes: list
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
     deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
@@ -575,6 +580,10 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(barras, vp.dimensionamento, par_arm))
         if barras is vp.armacao.barras:               # no desenho do TQS a falta fica só no aviso (a ponta dele é a referência)
             vp.sem_barra = am.sem_barra(barras, vp.dimensionamento, par_arm)
+        if secao_peca.trabalha_como_peca(edificio, v) and lig.solidarizada(v):
+            if proc.ligacoes is None:
+                proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())
+            vp.ligacao = conferir_armadura(proc.ligacoes.get(v.id, ()), vp.entrada, vp.dimensionamento, vp.armacao.barras)          # PRE.6c
         _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
 
 

@@ -5,7 +5,7 @@
   (2) a conferência ignorava os critérios da armação e dizia que os 2 ø8 resistiam a zero; (3) nas vigas de 10 cm e nas baixas a
   capacidade era sempre zero; (4) toda viga com a armadura importada do TQS «resistia 0,00».
 - Mudou: uma seção por trecho, uma barra corrida quando compensa, conferência com os critérios da armação, resíduo até 0,1 kN·m fora dos
-  avisos, trecho sem nenhuma barra reprova a viga (VIG-12).
+  avisos, trecho sem nenhuma barra reprova a viga (VIG-13).
 - Medido, aço das vigas pelo detalhamento do Estructo: edifício-exemplo 1557,9 para 1560,1 kg (muda a V20); OBRA-2 3690,8 para 3697,2 kg
   (V105 e V135); OBRA-3 2603,5 para 2612,0 kg (V301, V313, V322 e V323); OBRA-10 6751,8 para 6746,7 kg (8 vigas).
 - Vigas com aviso de cobertura, com a armadura importada do TQS: OBRA-3 de 91 para 14 e OBRA-2 de 121 para 21, agora com o MRd delas.

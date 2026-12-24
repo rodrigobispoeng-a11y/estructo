@@ -49,13 +49,35 @@ ROTULA_Y = (False, False, False, False, True, False)
 ROTULA_YZ = (False, False, False, False, True, True)                  # D-1813: barra articulada (tirante)
 
 
+FURO_ENCOSTADO = 0.005          # m, da face da viga ao furo: até aí está encostado (como `macicos_bi.NA_FACE`)
+
+
+def livre_ate_o_furo(m, d, n, trecho, furo) -> float:
+    """D-2734: distância do eixo da viga (ponto `m`, direção `d`, normal `n`) ao furo, só na parte dele dentro do vão
+    (`trecho`, abscissas a partir de `m`); infinito quando o furo não passa pelo vão ou fica do outro lado da viga."""
+    poli = [((q[0] - m[0]) * d[0] + (q[1] - m[1]) * d[1], (q[0] - m[0]) * n[0] + (q[1] - m[1]) * n[1]) for q in furo]
+    for limite, sinal in ((trecho[0], 1.0), (trecho[1], -1.0)):
+        recorte = []
+        for a, b in zip(poli, poli[1:] + poli[:1]):
+            fa, fb = sinal * (a[0] - limite), sinal * (b[0] - limite)
+            if fa > pg.TOL:
+                recorte.append(a)
+            if (fa > pg.TOL) != (fb > pg.TOL):
+                t = fa / (fa - fb)
+                recorte.append((limite, a[1] + t * (b[1] - a[1])))
+        poli = recorte
+    if len(poli) < 3 or max(q[0] for q in poli) - min(q[0] for q in poli) <= 1e-3 or max(q[1] for q in poli) <= pg.TOL:
+        return math.inf
+    return max(0.0, min(q[1] for q in poli))
+
+
 def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
                   "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
-                  "portico_mesa_menor_aba", "grelha_mesa_trelicada_retangular",
+                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -1812,21 +1834,35 @@ class _Gerador:
         outras = [(rr, ee) for vid, rr, ee in self._nivel_faixas if vid != v.id]
         obst_vigas = [gr._faixa(q0, q1, rr.b) for rr, ee in outras for q0, q1 in zip(ee, ee[1:])
                       if math.dist(q0, q1) > pg.TOL]
+        # D-2734: o furo da laje limita a mesa no vão inteiro, não só no meio da barra
+        ate_o_furo = self.p("portico_mesa_ate_o_furo") >= 0.5 and r.mesa != "Fixa"
+        meio = (sa + sb) / 2
+        trecho = ((max(antes) if antes else inicio) - meio, (min(depois) if depois else fim_viga) - meio)
+        furo_na_viga = False
         lados = []
         lajes_lados = []
         for n in ((-d[1], d[0]), (d[1], -d[0])):            # esquerda, direita
             ts = r.b / 2 + 0.01
             q = (m[0] + n[0] * ts, m[1] + n[1] * ts)
-            achada = None
+            achada = no_furo = None
             for laje, rl, contorno, vazios in self._nivel_lajes:
-                if pg.ponto_no_poligono(q, contorno) != pg.FORA and all(
-                        pg.ponto_no_poligono(q, vz) == pg.FORA for vz in vazios):
+                if pg.ponto_no_poligono(q, contorno) == pg.FORA:
+                    continue
+                if all(pg.ponto_no_poligono(q, vz) == pg.FORA for vz in vazios):
                     achada = (laje, rl, contorno, vazios)
                     break
+                no_furo = no_furo or (laje, rl, contorno, vazios)
+            if achada is None and ate_o_furo:              # não há outra laje dentro do furo: o lado é o da laje furada
+                achada = no_furo
             if achada is None:
                 lados.append(None)
                 continue
             laje, rl, contorno, vazios = achada
+            livre = math.inf
+            if ate_o_furo:
+                livre = min((livre_ate_o_furo(m, d, n, trecho, vz) for vz in vazios), default=math.inf) - r.b / 2
+                livre = 0.0 if livre <= FURO_ENCOSTADO else livre
+                vazios = []
             lajes_lados.append(laje.id)
             hf_laje = rl.espessura
             vao_nervuras = math.inf
@@ -1914,7 +1950,19 @@ class _Gerador:
                 self.aviso("K2-MESA-TIPO", f"{v.nome}: laje nervurada unidirecional ao lado; sem mesa colaborante na "
                            "rigidez, como o TQS (D-2551)", v.id)
                 self._mesa_so_dimensionamento = True
-            lados.append((distancia, vizinha, hf_laje, vao_nervuras))
+            so_na_flexao = (rl.tipo == "Treliçada" and self.p("portico_mesa_capa_nervurada") >= 0.5
+                            and self.p("grelha_mesa_trelicada_retangular") >= 0.5) or (
+                rl.tipo == "Nervurada" and self.p("portico_mesa_nervurada_uni_retangular") >= 0.5
+                and getattr(getattr(rl.nervura, "forma", None), "tipo", "") == "unidirecional")
+            if rl.tipo != "Maciça" and livre <= pg.TOL and not so_na_flexao:
+                # furo encostado na viga: alma na rigidez, com a mesa da capa na flexão (BCs do RELGER), como acima
+                self.aviso("K2-MESA-FURO", f"{v.nome}: furo da laje {laje.nome} encostado na viga; sem mesa colaborante "
+                           "na rigidez, como o TQS (D-2734)", v.id)
+                self._mesa_so_dimensionamento = so_na_flexao = True
+            if so_na_flexao:
+                livre = math.inf
+            furo_na_viga = furo_na_viga or livre <= pg.TOL
+            lados.append((distancia, vizinha, hf_laje, vao_nervuras, max(0.0, livre)))
         if (len(lajes_lados) == 2 and lajes_lados[0] == lajes_lados[1]
                 and self.p("portico_mesa_mesma_laje_retangular") >= 0.5):
             # D-1966 (OBRA-4, FOR0001.POR do TQS V26 em Modelo IV): a viga com a MESMA laje dos dois lados (viga dentro
@@ -1926,14 +1974,19 @@ class _Gerador:
         com = [x for x in lados if x is not None]
         # D-1557: uma espessura de mesa por vão, a menor dos lados com laje (Esp.LS do RELGER.LST do TQS)
         hf_vao = min((x[2] for x in com), default=0.0)
-        lados = [None if x is None else (x[0], x[1], hf_vao, x[3]) for x in lados]
+        lados = [None if x is None else (x[0], x[1], hf_vao, *x[3:]) for x in lados]
+        if furo_na_viga:
+            # D-2734: furo da maciça encostado na viga; a mesa zera dos dois lados (uma aba só por vão, D-2327)
+            self.aviso("K2-MESA-FURO", f"{v.nome}: furo de laje encostado na viga; sem mesa colaborante no vão, como o "
+                       "TQS (D-2734)", v.id)
+            return [(0.0, 0.0), (0.0, 0.0)]
         saida, flexao = [], []
         for x in lados:
             if x is None:
                 saida.append((0.0, 0.0))
                 flexao.append((0.0, 0.0))
                 continue
-            distancia, vizinha, hf, vao_nervuras = x
+            distancia, vizinha, hf, vao_nervuras, livre = x
             if r.mesa == "Fixa" and r.mesa_largura:
                 b = max(0.0, r.mesa_largura - r.b) / len(com)
             else:
@@ -1945,7 +1998,7 @@ class _Gerador:
                     limite = math.inf
                 else:
                     limite = 0.5 * distancia if vizinha else distancia
-                b = limite if r.mesa == "Máxima" else min(0.1 * a, limite)
+                b = min(limite if r.mesa == "Máxima" else min(0.1 * a, limite), livre)
                 b_flexao = b
                 # D-1965: ao lado de nervurada, b1 ≤ 0,5·b2 com b2 = vão livre entre as nervuras paralelas à viga
                 b = min(b, 0.5 * vao_nervuras)

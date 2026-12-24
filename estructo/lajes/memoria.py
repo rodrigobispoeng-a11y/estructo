@@ -295,7 +295,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
     saida = [ItemMemoria(f"{lp.nome}: dados da nervurada", [
         f"vãos entre eixos {_n(pa.vao_x)} m (x) × {_n(pa.vao_y)} m (y); fck = {_n(par.fck, 0)} MPa, "
         f"c = {_n(par.cobrimento * 100, 1)} cm; barras de {nd.ordem[0]} embaixo "
-        f"({'direção das nervuras' if nd.unidirecional else 'menor vão'})",
+        f"({'direção das nervuras' if nd.unidirecional else 'como o TQS, D-2645' if par.camadas_tqs else 'menor vão'})",
         *[f"nervuras em {d}: retângulo bw × h, sem a mesa (D-2552), {_n(s.bw * 100, 1)} × {_n(s.h * 100, 0)} cm, "
           f"intereixo {_n(s.intereixo * 100, 1)} cm" if nd.unidirecional else
           f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor"

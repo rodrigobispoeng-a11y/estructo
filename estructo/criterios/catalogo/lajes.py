@@ -378,6 +378,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "FAN do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2643)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3s (D-2644): FOR0003.FAP do TQS V25: 2,020 cm² em 44,9 × 30 = 0,15 % · b · h, à parte das 28 nervuras
+    DefinicaoCriterio("lajes_nervurada_linha_do_pilar_tqs",
+                      "Lajes nervuradas bidirecionais sem viga: positivo da linha do pilar armado na faixa maciça onde faltam cubetas (sim, "
+                      "como o TQS; não, somado às duas nervuras vizinhas)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "FAP do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2644)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     # fatia 8 (28/11/2026, D-502): negativo da região maciça da nervurada só acima deste momento por metro (o «Momento
     # lim para excluir negativos» do TQS, 0,04 tf·m/m); kN·m/m tem a dimensão de força (kN), por isso a grandeza
     DefinicaoCriterio("lajes_nervurada_macico_m_neg_lim",
@@ -998,7 +1005,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_forma", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_minima_bw_medio",
                                "lajes_nervurada_borda_retangular", "lajes_nervurada_faixas_tqs", "lajes_nervurada_md_min_negativo",
-                               "lajes_nervurada_negativo_faixas_tqs", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
+                               "lajes_nervurada_negativo_faixas_tqs", "lajes_nervurada_linha_do_pilar_tqs",
+                               "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft", "lajes_trelicada_estribo_espacamento",
                                "lajes_trelicada_estribo_arranjo",

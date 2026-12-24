@@ -126,6 +126,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2641
         nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2642
         nervura_negativo_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_negativo_faixas_tqs", pavimento.id)),     # D-2643
+        linha_do_pilar_separada=bool(_crit(projeto, edificio, "lajes_nervurada_linha_do_pilar_tqs", pavimento.id)),     # D-2644
         negativo_percentuais=tuple(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pavimento.id))
                                    for k in ("pm1", "pm2", "pc1", "pc2"))
         if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pavimento.id)) else None,

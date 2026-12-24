@@ -55,7 +55,7 @@ def trechos_do_apoio(nd, lado: str) -> list[Trecho]:
     g = p.faces(d)[ponta]
     ts = []
     for n in nd.nervuras[d]:
-        if n.pontas[ponta] is not None or n.so_cortante:                  # para no furo, ou é a tira, que vem abaixo
+        if n.pontas[ponta] is not None or n.tira_do_pilar:                  # para no furo, ou é a tira, que vem abaixo
             continue
         if not n.faixa:
             ts.append(Trecho(n.coord, f0, f1))

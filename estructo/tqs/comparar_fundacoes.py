@@ -286,9 +286,11 @@ def comparar_sapata(nome: str, t: rf.SapataTQS | None, e: dict | None) -> Compar
             comp.linhas.append(Linha(nome, None, "Aço necessário", rot, "cm²", a.as_necessaria, ve, "", "",
                                      avaliar(ve, a.as_necessaria, TOL_AS, 0.0),
                                      f"item 13 (±{limite(a.as_necessaria, TOL_AS, 0.0):.2f} cm²)".replace(".", ",")))
-        comp.linhas.append(Linha(nome, None, "Flexão", f"As,calc {sentido} (TQS, sem a mínima)", "cm²", a.as_calc_corr,
-                                 None, "", "", INFO, f"informativo: Msd {_txt(a.msd_tfm)} tf·m; As,mín "
-                                 f"{_txt(max(a.as_min_rho, a.as_min_crit))} cm²"))
+        # D-2499: As,calc do TQS é a do maior entre Msd e Md,mín; com o Md,mín ela não se compara com a flexão
+        rege = "Md,mín" if a.md_min_tfm > a.msd_tfm else "Msd"
+        comp.linhas.append(Linha(nome, None, "Flexão", f"As,calc {sentido} (TQS, pelo {rege})", "cm²", a.as_calc_corr,
+                                 None, "", "", INFO, f"informativo: Msd {_txt(a.msd_tfm)} e Md,mín "
+                                 f"{_txt(a.md_min_tfm)} tf·m; As,mín {_txt(max(a.as_min_rho, a.as_min_crit))} cm²"))
     if e is not None and e.get("situacao") not in (None, "atende"):
         comp.avisos.append(f"{nome} (Estructo): {e['situacao']}")
     comp.hipoteses = [

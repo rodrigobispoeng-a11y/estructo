@@ -616,6 +616,9 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
             parte.contorno = [tuple(p) for p in painel]
             parte.vigas_contorno = [i for i, pts in ids_vigas if _no_painel(pts, painel)]
             parte.furos = [f for f in lj.furos if pg.contido_estritamente(f, parte.contorno)]
+            # SE.5: a estaca na linha da divisão fica só na primeira parte
+            ja = {e.id for p in pecas for e in p.estacas}
+            parte.estacas = [e for e in parte.estacas if e.id not in ja and pg.ponto_no_poligono((e.x, e.y), parte.contorno) != pg.FORA]
             if k == k_titulo:                          # o título fica onde estava
                 c = pg.centroide(parte.contorno)
                 parte.deslocamento_titulo = None if lj.deslocamento_titulo is None else (titulo[0] - c[0],

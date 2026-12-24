@@ -78,7 +78,7 @@ class JanelaAndamento(QDialog):
         self.configuracoes = configuracoes if configuracoes is not None else QSettings()
         self.resultado: eg.ResultadoGlobal | None = None
         self.erro_inesperado = ""
-        self.passos = eg.passos_do_plano(edificio, grupos, detalhar)
+        self.passos = eg.passos_do_plano(edificio, grupos, detalhar, eg.trrf_do_projeto(projeto))
         self._estado = {p: "espera" for p in self.passos}
         self._inicio = time.monotonic()
         self._fim: float | None = None

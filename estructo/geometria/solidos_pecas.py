@@ -79,9 +79,10 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
         for vista, planta, terminam, indices in pc.leituras(edificio, pav):
             if id(vista) not in lidas:
                 lidas[id(vista)] = (vista, pc.entradas_da_planta(vista, planta, terminam, somente))
-            pilares = {p.nome: p for p in vista.pilares if p.id in terminam}
-            for viga, entrada, _pilares, auxiliar in lidas[id(vista)][1]:
-                vaos = pc.vaos_da_viga(viga, entrada, pilares, folga, auxiliar)
+            recebem = pc.que_recebem(vista, planta, terminam)
+            for viga, entrada, _recebem, auxiliar in lidas[id(vista)][1]:
+                entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
+                vaos = pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar)
                 lista = [p for n, vao in enumerate(vaos, 1) if (p := _peca(viga, entrada, pav.id, n, vao)) is not None]
                 if lista:
                     lista += _capa(viga, entrada, pav.id, vaos)

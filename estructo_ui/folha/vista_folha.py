@@ -25,6 +25,7 @@ from estructo.desenho import folha as fl
 from estructo.desenho import planta_folha as plf
 from estructo_ui.desenho2d.documento_vista import caminho_da_primitiva
 from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
+from estructo_ui.tema.qt import familia_da_folha
 
 COR_PAPEL, COR_FORA = "#FFFFFF", "#D9DEDC"
 COR_FUNDO_FOLHA = "#8C8C8C"     # 07/12/2026 (Eng. Rodrigo): o fundo em cinza médio, só o papel em branco
@@ -489,7 +490,7 @@ class VistaFolha(VistaDesenho2D):
     def _texto(self, texto: str, x: float, y: float, altura: float, cor: str) -> QGraphicsSimpleTextItem:
         """Texto com a base em (x, y) mm e `altura` mm de papel (a cena tem o y para cima: o texto se desvira)."""
         item = QGraphicsSimpleTextItem(texto)
-        fonte = QFont("DejaVu Sans")
+        fonte = QFont(familia_da_folha())
         fonte.setPixelSize(100)
         item.setFont(fonte)
         item.setBrush(QBrush(QColor(cor)))
@@ -524,7 +525,7 @@ class VistaFolha(VistaDesenho2D):
         self.marca_dagua = []
         cy = (m[1] + m[3]) / 2
         for i, texto in enumerate(linhas):
-            fonte = QFont("DejaVu Sans")
+            fonte = QFont(familia_da_folha())
             fonte.setPixelSize(100)
             fonte.setBold(i == 0)
             item = QGraphicsSimpleTextItem(texto)

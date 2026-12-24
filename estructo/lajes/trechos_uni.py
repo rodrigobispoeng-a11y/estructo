@@ -43,7 +43,6 @@ def ler(proc, painel, caixas_capiteis=()) -> list[Trecho]:
     snap = proc.snapshot
     secoes = {s.id: (s.forma, dict(s.dimensoes)) for s in snap.secoes}
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
-    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     linhas = defaultdict(list)
     for b in snap.barras:
         if b.tipo != "grelha_laje" or b.origem[0].elemento_id != painel.laje_id:
@@ -56,6 +55,14 @@ def ler(proc, painel, caixas_capiteis=()) -> list[Trecho]:
         largura = (dim["bw_inferior"] + dim["bw_superior"]) / 2 if nervura else float(dim.get("b", 0.0))
         u0, u1 = sorted((snap.no(n).x if d == "x" else snap.no(n).y) for n in (b.no_i, b.no_j))
         linhas[(d, es._alinhamento(snap, b, d, painel))].append((u0, u1, nervura, round(largura, 4), b.id))
+    # PG.73: −My e Vz de cada combinação em todas as estações, em bloco
+    ests = {i: cm.estacoes(snap, i) for barras in linhas.values() for *_r, i in barras}
+    primeira, n = {}, 0
+    for i, es_b in ests.items():
+        primeira[i] = n
+        n += len(es_b)
+    grupos_c, preparo = list(ests.items()), {}
+    mys, vzs = (cm.esforco_nas_combinacoes(snap, proc.resultados, elu, grupos_c, j, preparo) for j in (4, 2)) if ests else ((), ())
     saida = []
     for (d, coord), barras in sorted(linhas.items()):
         k = 0 if d == "x" else 1
@@ -71,16 +78,15 @@ def ler(proc, painel, caixas_capiteis=()) -> list[Trecho]:
         for t, ids in grupos:
             cortantes: dict = {}
             for i in ids:
-                for e in cm.estacoes(snap, i):
-                    u = float(cm.ponto_da_estacao(snap, e)[k])
-                    ef = {caso: cm.esforcos_na_estacao(snap, proc.resultados[caso], e) for caso in casos}
-                    for c in elu:
-                        m = -sum(f * float(ef[caso][4]) for caso, f in c.parcelas)
+                for n, p in enumerate(cm.pontos_da_barra(snap, i, ests[i]), start=primeira[i]):
+                    u = float(p[k])
+                    for c, my, vz in zip(elu, mys, vzs):
+                        m = -my[n]
                         if m > t.md:
                             t.md, t.combinacao = m, c.nome
                         t.md_neg = max(t.md_neg, -m)
                         if f0 - 1e-6 <= u <= f1 + 1e-6:
-                            v = abs(sum(f * float(ef[caso][2]) for caso, f in c.parcelas))
+                            v = abs(vz[n])
                             cortantes[round(u, 4)] = max(cortantes.get(round(u, 4), 0.0), v)
             t.cortantes = sorted(cortantes.items())
             t.v = max(cortantes.values(), default=0.0)

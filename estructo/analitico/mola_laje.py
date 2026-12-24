@@ -103,7 +103,7 @@ def com_mestre(snap: ct.AnalysisSnapshot, ponto, raio: float):
     solo = [v for v in snap.vinculos if v.no in perto and any(o.motivo == grelha.MOTIVO_BASE_ELASTICA for o in v.origem)]
     vinculos = snap.vinculos
     if solo:
-        molas, acopladas = grelha.solo_no_mestre([(snap.no(v.no).x, snap.no(v.no).y, dict(v.molas)["UZ"]) for v in solo], ponto)
+        molas, acopladas = grelha.solo_no_mestre([(snap.no(v.no).x, snap.no(v.no).y, grelha.matriz_das_molas(v.molas, v.acopladas)) for v in solo], ponto)
         vinculos = (*(v for v in vinculos if v not in solo), replace(solo[0], id=ct.id_curto("V", mestre.id), no=mestre.id, molas=molas,
                                                                      acopladas=acopladas, unidade_molas="kN/m e kN·m/rad"))
     return ct.com_hash(replace(snap, nos=(*snap.nos, mestre), barras=(*snap.barras, *elos), vinculos=vinculos)), mestre.id

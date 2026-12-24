@@ -708,18 +708,24 @@ def cortantes_das_barras(proc, painel, direcao: str, momento: bool = False) -> d
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == painel.laje_id
               and es._direcao(b) == direcao and (b.largura_tributaria or 0) > 0]
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
-    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     f0, f1 = painel.faces(direcao)
     k = 0 if direcao == "x" else 1
     out: dict = {}
+    # PG.73: as estações entre as faces de todas as barras e o esforço de cada combinação nelas, em bloco
+    dentro = []
     for b in barras:
+        ests = cm.estacoes(snap, b.id)
+        us = [(e, p[k]) for e, p in zip(ests, cm.pontos_da_barra(snap, b.id, ests)) if f0 - 1e-6 <= p[k] <= f1 + 1e-6]
+        if us:
+            dentro.append((b, us))
+    somas_c = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, [e for e, _u in us]) for b, us in dentro],
+                                         4 if momento else 2) if dentro else []
+    n = 0
+    for b, us in dentro:
         pts = []
-        for e in cm.estacoes(snap, b.id):
-            u = cm.ponto_da_estacao(snap, e)[k]
-            if not f0 - 1e-6 <= u <= f1 + 1e-6:
-                continue
-            ef = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[4 if momento else 2]) for caso in casos}
-            somas = [sum(f * ef[caso] for caso, f in c.parcelas) for c in elu]
+        for _e, u in us:
+            somas = [s[n] for s in somas_c]
+            n += 1
             pts.append((round(u, 4), max((max(-q, 0.0) if momento else abs(q) for q in somas), default=0.0)))
         if pts:
             out.setdefault(es._alinhamento(snap, b, direcao, painel), []).append(sorted(pts))

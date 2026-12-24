@@ -1,0 +1,66 @@
+## PRE. Edifício pré-moldado (pedido do Eng. Rodrigo, 23/12/2026: «adicionar o modelo de edifício como pré-moldado é possível, aproveitando a interface hoje do Estructo?»)
+
+Referências: módulo PREO do TQS e NBR 9062:2017. Levantamento, comparação e fontes: `docs/analise/PRE-MOLDADO-ESCOPO.md`. Dúvidas
+D-2780..2789. Ordem = prioridade. Regras da frente: padrão igual ao do TQS adotado sem consulta; motor novo só com oráculo
+independente; tela e prancha com ok visual. Edifício comum não muda: tudo atrás da funcionalidade «Pré-moldados».
+
+**A. Base (sem tela)**
+
+- [ ] PRE.1 Ficha da NBR 9062:2017 por item, lida do exemplar do escritório: ligações e αR, rigidez na análise global, deslocamentos,
+  situações transitórias, tolerâncias e folgas, consolo, dente Gerber, cálice, cobrimento, ligação entre concretos e colapso
+  progressivo. Fórmula e número do item, sem texto da norma. Pronto quando cada fatia abaixo souber que item usa
+- [ ] PRE.2 Edifício de referência no TQS (EST-PRE-01: 3 pisos, 4 etapas, consolos, uma viga com dente Gerber, laje alveolar, cálices): confirmar que a
+  licença abre o PREO, processar e guardar em `privado/` as listagens de cada etapa. Precisa do notebook. Pronto com o inventário
+  dos arquivos e das palavras do LDF
+
+**B. Lançar e analisar a estrutura pronta**
+
+- [ ] PRE.3 Dados do edifício: tipo «Pré-moldado» liga a funcionalidade; fck final, de saque e de levantamento de vigas, pilares e
+  lajes; cobrimento próprio; categoria «Pré-moldados» na Central de critérios
+- [ ] PRE.4 Peça: viga e pilar pré-moldados com o comprimento real da peça (folga no apoio, engastamento, rebaixo), seções de
+  catálogo I, T, L e calha, capa e mesa de solidarização; peça e capa em cores diferentes no 3D; comprimento e peso máximos na
+  Central de avisos
+- [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
+  cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
+- [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
+  excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
+  ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)
+- [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
+  estabilidade depende só dos pilares engastados na base
+- [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios
+  e verificação pela tabela do fabricante (vão × sobrecarga). Sem tabela cadastrada: «NÃO VERIFICADO»
+
+**C. Etapas construtivas**
+
+- [ ] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
+  (peso próprio, parte das permanentes, vento, desaprumo), 3D colorido por etapa com controle para avançar a montagem
+- [ ] PRE.10 Processar as etapas: um modelo por etapa, γf próprio, estabilidade de cada uma e envoltória única para o
+  dimensionamento. Pronto com as etapas do EST-PRE-01 comparadas e o tempo e a memória medidos
+
+**D. Dimensionar a peça (concreto armado)**
+
+- [ ] PRE.11 Viga: saque, içamento, montagem e uso final; cortante na interface com a capa; armadura negativa da capa; flecha em três
+  fases; posição das alças
+- [ ] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
+- [ ] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
+  etapas, momento do consolo e estribos junto de consolo e embutimento
+- [ ] PRE.14 Cálice em bloco e sapata: paredes lisas ou rugosas, embutimento, paredes e punção na montagem, também como calculadora
+
+**E. Produzir e montar**
+
+- [ ] PRE.15 Agrupar peças iguais em fôrma e em armação (VP1, PP1, LP1), com a contagem; reusa «Igualar elementos»
+- [ ] PRE.16 Prancha de fabricação por peça: fôrma e armação lado a lado, consolos, alças, furos, insertos, volume, peso, fck de
+  saque e tabela de ferros
+- [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
+- [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
+- [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas
+
+**F. Segunda entrega: protensão e complementos**
+
+- [ ] PRE.20 Pré-tração em pista: transferência por aderência, isolamento de cordoalhas, perdas e tensões no ato e no final; motor e
+  calculadora, com oráculo de livro
+- [ ] PRE.21 Viga pré-moldada protendida no edifício, com as situações da PRE.11
+- [ ] PRE.22 Laje alveolar por cálculo próprio: flexão, cortante sem estribo, fendilhamento, tensões e flecha
+- [ ] PRE.23 Complementos, um de cada vez, a pedido: painel de fachada, laje π, escada pré-moldada, alça e inserto com cálculo, água
+  pluvial no pilar, tirantes contra colapso progressivo se a PRE.1 mostrar que não são obrigatórios antes
+- [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

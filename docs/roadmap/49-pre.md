@@ -55,6 +55,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2927
   - [x] PRE.6f Seção por trecho, desnível da ponta e carga em trecho certos ao dividir, unir e espelhar vigas
     Feito em 24/12/2026: D-2927
+  - [x] PRE.6g Excentricidade digitada no vão da viga no lugar da excentricidade da viga, sem somar
+    Feito em 24/12/2026: D-2927
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios

@@ -2,7 +2,8 @@
 
 Pedido do Eng. Rodrigo (13/12/2026, rodada no TQS V26 de 12/12): o clique no título da viga escolhe a viga inteira; o
 clique na face ou na seção de um vão escolhe só aquele trecho, e o painel altera só ele. A seção do trecho fica em
-`Viga.secoes_trecho` (D-411: b, h; D-798: "dfs"; "exc"), que o resto do programa já lê.
+`Viga.secoes_trecho` (D-411: b, h; D-798: "dfs"; D-2927: "exc"; todos no lugar do valor da viga), que o resto do
+programa já lê.
 
 Comando de domínio (nome estável, parâmetros serializáveis, PLANEJAMENTO 10.1): `alterar_trecho_viga`.
 Sem Qt.
@@ -379,8 +380,8 @@ def ao_unir(fica, sai, depois: bool, invertida: bool) -> tuple[dict, bool]:
         centro = deslocamento_do_centroide(b, sai.alinhamento, excentricidade_do_trecho(sai, i)) * (-1.0 if invertida else 1.0)
         entrada = {"b": b, "h": h}
         extras = {"dfs": dfs_do_trecho(sai, i) if sai.dfs_fim is None and fica.dfs_fim is None else fica.dfs,
-                  "exc": round(centro - deslocamento_do_centroide(b, fica.alinhamento, fica.excentricidade), 9)}
-        entrada |= {k: v for k, v in extras.items() if abs(v - {"dfs": fica.dfs, "exc": 0.0}[k]) > 1e-9}
+                  "exc": round(centro - deslocamento_do_centroide(b, fica.alinhamento), 9)}
+        entrada |= {k: v for k, v in extras.items() if abs(v - {"dfs": fica.dfs, "exc": fica.excentricidade}[k]) > 1e-9}
         if t.get("inercia"):
             entrada["inercia"] = t["inercia"]
         da_que_sai.append(entrada if len(entrada) > 2 or (b, h) != (fica.b, fica.h) else None)

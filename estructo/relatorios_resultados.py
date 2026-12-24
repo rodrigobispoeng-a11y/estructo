@@ -1336,13 +1336,13 @@ def bitolas_html(aco_por_bitola: dict) -> str:
             + _tabela(["Bitola (mm)", "Peso (kg)", "Parte"], linhas, ["left", "left", "right"]))
 
 
-def _consumo_html(e, precos=None) -> str:
+def _consumo_html(e, precos=None, consumo=None) -> str:
     """Consumo de materiais com gráficos (pedido do Eng. Rodrigo, 28/11/2026): índices do edifício; concreto e fôrmas
     por pavimento em barras empilhadas por grupo, com a espessura média e a taxa de fôrmas; aço por grupo com a taxa
     em kg/m³. Os mesmos números da tabela da planta de fôrmas (`estructo.consumo`)."""
     from estructo.consumo import consumo_do_edificio
     from estructo.desenho.quantitativos_planta import GRUPOS
-    c = consumo_do_edificio(e)
+    c = consumo if consumo is not None else consumo_do_edificio(e)     # R.14: o do resumo, já somado
     if c.concreto <= 0:
         return ""
     area = c.area

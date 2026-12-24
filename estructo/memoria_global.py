@@ -45,7 +45,7 @@ from estructo import processos_trabalho as _pt
 FORMATO = b"estructo-global-2\n"        # 2 (RR.14): as vigas levam os erros de modelo das plantas
 LIMITE_BYTES = 4_000_000_000
 PORTICO, VIGAS = "portico", "vigas"
-_PROJETO_FORA = ("edificios", "registro_ia", "revisao")      # os mesmos de `execucao_global.chave_do_portico`
+_PROJETO_FORA = ("edificios", "registro_ia", "revisao", "objetos_parametricos")      # os mesmos de `execucao_global.chave_do_portico`
 _LISTAS_DE_ELEMENTOS = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros",
                         "sapatas", "vigas_alavanca", "cortinas", "sondagens", "consolos")    # as de `revisoes._sem_revisao`
 

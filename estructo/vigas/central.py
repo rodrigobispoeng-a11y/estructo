@@ -113,11 +113,12 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
                 novo("VIG-11", av.ERRO, "furo corta a armadura longitudinal (13.2.5.1 d): "
                      + ", ".join(f"{f.furo.nome} em {_n(-f.folga_real, 1)} cm" for f in cortam) + ": mova o furo.")
                 ja_erro.append("corta a armadura longitudinal da viga")
-            fracos = [f for f in d.furos if f.armadura is not None and not f.armadura.ok]
+            fracos = [f for f in d.furos if not f.resiste]
             if fracos:
+                avisos_furos = [t for f in fracos for t in dict.fromkeys(t for a in f.armaduras for t in a.avisos)]
                 novo("VIG-10", av.ERRO, "a seção com o furo não resiste (13.2.5.1, modelo de dois banzos): "
-                     + " ".join(a for f in fracos for a in f.armadura.avisos))
-                ja_erro += [a for f in fracos for a in f.armadura.avisos]
+                     + " ".join(avisos_furos))
+                ja_erro += avisos_furos
             textos += [a for a in d.avisos if not any(m in a for m in ja_erro)]
         excedidas = [f for f in r.flechas if not f.ok]
         if excedidas:

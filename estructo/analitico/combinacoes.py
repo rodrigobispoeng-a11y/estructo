@@ -32,6 +32,7 @@ from operator import is_ as _is
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import snapshot as ss
+from estructo.analitico.temperatura import TIPO_RETRACAO, TIPO_TEMPERATURA
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.pilares.contrato import EsforcoLamina, EsforcoPilar
@@ -48,6 +49,7 @@ COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")
 PROTENSAO = "protensão"          # VI.10b3d: tipo do caso do hiperestático (`lajes.hiperestatico.TIPO`)
 # D-2079: a variável reduzida dos pilares e fundações (`sobrecarga_reduzida.TIPO`) troca a «Variável» depois do gerador
 VARIAVEL_REDUZIDA = "variável reduzida"
+PSI_TEMPERATURA = (0.6, 0.5, 0.3)          # tabela 11.2, caso sem ψ próprio (o do projeto vem dos critérios)
 MODELO_IV = {"ELU_vertical", "ELU_horizontal"}   # conjuntos do pórtico que a combinação de ELU soma (D-191)
 TOL_X = 1e-9                    # m: mesma tolerância da checagem de capacidades (posição até L + 1e-9)
 
@@ -112,7 +114,8 @@ def coeficientes_do_projeto(projeto, edificio) -> tuple[cb.Coeficientes, tuple[f
     def v(chave):
         return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
     g = v("gama_f")
-    return (cb.Coeficientes(g, v("gama_g_favoravel"), g),
+    return (cb.Coeficientes(g, v("gama_g_favoravel"), g, v("gama_temperatura"), v("gama_retracao"),
+                            v("gama_retracao_favoravel")),
             (v("psi0_variavel"), v("psi1_variavel"), v("psi2_variavel")))
 
 
@@ -177,12 +180,64 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
     # VI.10b3d: o hiperestático de protensão não é ação do gerador; quem monta o caso soma-o depois com γp
     # (`lajes.hiperestatico.combinacoes_com_hiperestatico`, NBR 6118:2023, 11.7.1)
     entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c), direcao=_direcao_do_nome(c)) for c in casos
-               if tipos[c] not in (EXCEPCIONAL, PROTENSAO, VARIAVEL_REDUZIDA)]
+               if tipos[c] not in (EXCEPCIONAL, PROTENSAO, VARIAVEL_REDUZIDA, TIPO_TEMPERATURA, TIPO_RETRACAO)]
     geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam,
                                variaveis_sempre=variaveis_sempre)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
+    termicos = [cb.CasoCarga(c, cb.VARIAVEL, psi=tuple(getattr(proprios.get(c), "psi", None) or PSI_TEMPERATURA))
+                for c in casos if tipos[c] == TIPO_TEMPERATURA]
+    retracoes = [c for c in casos if tipos[c] == TIPO_RETRACAO]
+    if termicos or retracoes:
+        saida = _com_indiretas(saida, entrada, termicos, retracoes, coef, pares_que_somam, variaveis_sempre)
     saida += _excepcionais(entrada, excepcionais, coef, excepcional)
     return saida, list(avisos)
+
+
+_SIGLA = {cb.ELU: "ELU", cb.CARACTERISTICA: "CAR", cb.FREQUENTE: "FREQ", cb.QUASE_PERMANENTE: "QP"}
+
+
+def _com_indiretas(base, entrada, termicos, retracoes, coef: cb.Coeficientes, pares_que_somam: bool,
+                   variaveis_sempre: bool) -> list[CombinacaoAnalise]:
+    """TR.2 (D-2742): as combinações `base` com a variação de temperatura e a retração (NBR 6118:2023, 11.7.1, tabelas
+    11.1 e 11.2; 11.8.2 e 11.8.3; NBR 8681:2003, 5.1.3).
+
+    - Temperatura: ação variável a mais, principal ou com ψ0, com o γ próprio no lugar do γq; um caso de temperatura por
+      combinação, porque os dois são alternativos (aquecimento e resfriamento). Favorável, fica de fora.
+    - Retração: permanente indireta, no ELU com γ desfavorável e com γ favorável (0 = fora da combinação); nas de serviço
+      e na característica, sempre × 1.
+    - Combinação excepcional: sem as indiretas (temperatura e retração × 0 na tabela 11.1).
+    As mesmas do TQS V25 na rodada EST-TEMP-SONDA (PORFOR.LST), onde a frequente e a quase permanente têm sempre um dos casos
+    de temperatura (`variaveis_sempre`, D-2236). As combinações sem as indiretas ficam com o nome que tinham."""
+    novas = []
+    for t in termicos:
+        geradas, _avisos = cb.gerar([*entrada, t], coef, com_peso_proprio=False, pares_que_somam=pares_que_somam,
+                                    variaveis_sempre=variaveis_sempre)
+        for c in geradas:
+            if any(p.caso == t.nome for p in c.parcelas):
+                k = coef.gama_temperatura / coef.gama_q if c.finalidade == cb.ELU else 1.0
+                novas.append((c, tuple((p.caso, p.fator * k if p.caso == t.nome else p.fator) for p in c.parcelas)))
+    trocadas = {c.finalidade for c, _p in novas} & {cb.FREQUENTE, cb.QUASE_PERMANENTE} if variaveis_sempre else set()
+    lista = [(c.nome, c.finalidade, c.parcelas) for c in base if c.finalidade not in trocadas]
+    contagem = {f: sum(1 for c in base if c.finalidade == f and f not in trocadas) for f in _SIGLA}
+
+    def nome(finalidade, antigo):
+        contagem[finalidade] += 1
+        _numero, _sep, resto = antigo.partition(" ")
+        return f"{_SIGLA[finalidade]}{contagem[finalidade]}" + (f" {resto}" if resto else "")
+    lista += [(nome(c.finalidade, c.nome), c.finalidade, parcelas) for c, parcelas in novas]
+    if retracoes:
+        com, extras = [], []
+        for n, finalidade, parcelas in lista:
+            if finalidade != cb.ELU:
+                com.append((n, finalidade, parcelas + tuple((r, 1.0) for r in retracoes)))
+                continue
+            fav = tuple((r, coef.gama_retracao_favoravel) for r in retracoes if coef.gama_retracao_favoravel)
+            com.append((n, finalidade, parcelas + fav))
+            extras.append((n, finalidade, parcelas + tuple((r, coef.gama_retracao) for r in retracoes)))
+        lista = com + [(nome(f, n), f, p) for n, f, p in extras]
+    regra = "gerador dos blocos (D-215) com temperatura e retração (TR.2, D-2742)"
+    ordem = {f: k for k, f in enumerate(_SIGLA)}
+    return [CombinacaoAnalise(n, f, p, regra) for n, f, p in sorted(lista, key=lambda x: ordem[x[1]])]
 
 
 def _excepcionais(entrada, excepcionais, coef: cb.Coeficientes, excepcional) -> list[CombinacaoAnalise]:
@@ -218,7 +273,8 @@ def explicar(c: CombinacaoAnalise) -> str:
 def resolver_casos(snap: ct.AnalysisSnapshot, **kw) -> dict[str, ss.ResultadoSnapshot]:
     """Todos os casos do snapshot; o hiperestático de protensão sem o MULAXI (D-2023, `vtn.resolver_casos`)."""
     from estructo.analitico import vtn as vt
-    return vt.resolver_casos(snap, lambda s, caso: ss.resolver_snapshot(s, caso, **kw))
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    return vt.resolver_casos(snap, ResolvedorDeCasos(**kw))        # PG.60: a estrutura montada uma vez por conjunto
 
 
 def _soma(dicts, fatores) -> dict:
@@ -935,20 +991,28 @@ def deslocamentos_em_vetores(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoS
                 continue
     if not aceitos:
         return [], [], np.zeros((0, 3), dtype=np.float64)
-    xs_, xi_, p2_, p3_, Ls, dens, ds, eiz, eiy = [], [], [], [], [], [], [], [], []
-    for _bid, ests, (L, den, d, ez, ey, _u, _p) in aceitos:
-        a, b_, c_, d_ = _estacoes_da_barra(snap, ests, L)
+    xs_, xi_, p2_, p3_ = [], [], [], []
+    for _bid, ests, preparo in aceitos:
+        a, b_, c_, d_ = _estacoes_da_barra(snap, ests, preparo[0])
         xs_ += a
         xi_ += b_
         p2_ += c_
         p3_ += d_
-        Ls.append(L)
-        dens.append(den)
-        ds.append(d[:12])
-        eiz.append(ez)
-        eiy.append(ey)
+    uvw = _deslocamentos_dos_preparos(aceitos, *(np.array(v, dtype=np.float64) for v in (xs_, xi_, p2_, p3_)))
+    return [a[0] for a in aceitos], [len(a[1]) for a in aceitos], uvw
+
+
+def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
+    """A conta de `deslocamentos_em_vetores` com os preparos das barras feitos: `aceitos` = [(barra_id, estações (só o
+    número delas conta), `_preparo_deslocamento`)] e x, x/L, (x/L)², (x/L)³ de todas as estações delas, em fila (as
+    potências pelo `**` do Python). PG.60: o γz em vetores guarda as estações em matriz."""
+    import numpy as np
+    Ls = [a[2][0] for a in aceitos]
+    dens = [a[2][1] for a in aceitos]
+    ds = [a[2][2][:12] for a in aceitos]
+    eiz = [a[2][3] for a in aceitos]
+    eiy = [a[2][4] for a in aceitos]
     quem = np.repeat(np.arange(len(aceitos), dtype=np.intp), [len(a[1]) for a in aceitos])
-    x, xi, p2, p3 = (np.array(v, dtype=np.float64) for v in (xs_, xi_, p2_, p3_))
     L = np.array(Ls, dtype=np.float64)[quem]
     den = np.array(dens, dtype=np.float64)[quem]
     D = np.array(ds, dtype=np.float64).reshape(-1, 12)[quem]
@@ -1017,7 +1081,7 @@ def deslocamentos_em_vetores(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoS
     u = ti[:, 0] + (tj[:, 0] - ti[:, 0]) * xi
     v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + particular(1) / EIz
     w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + particular(2) / EIy
-    return [a[0] for a in aceitos], [len(a[1]) for a in aceitos], np.stack([u, v, w], axis=1)
+    return np.stack([u, v, w], axis=1)
 
 
 def deslocamentos_nas_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, barra_id: str,
@@ -1060,6 +1124,19 @@ def _memo_do_caso(snap, r) -> dict | None:
     if g is None or g[0] is not snap or g[1] is not r:
         g = memo[chave] = (snap, r, {})
     return g[2]
+
+
+def guardado_no_bloco(snap, fazer):
+    """PG.60: o que `fazer(snap)` devolve, guardado enquanto o `deslocamentos_guardados()` de fora durar (um por
+    snapshot); fora dele, feito a cada chamada."""
+    memo = _DESLOCAMENTOS
+    if memo is None:
+        return fazer(snap)
+    chave = (id(snap), "γz")
+    g = memo.get(chave)
+    if g is None or g[0] is not snap:
+        g = memo[chave] = (snap, fazer(snap))
+    return g[1]
 
 
 def _deslocamento_do_caso(snap, r, est: Estacao):
@@ -1307,18 +1384,8 @@ def esforcos_de_laminas(snap, resultados, combs: list[CombinacaoAnalise],
     return saida
 
 
-def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
-                      segunda_ordem: dict | None = None) -> dict[str, dict[str, Esforcos]]:
-    """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
-    N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
-    baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
-    pilar.
-    S.11e4 (D-374): `segunda_ordem` = o mapa do `p_delta.segunda_ordem` ({nome: (combinação, γz ou RM2M1)}); as
-    combinações dele (as de ELU com tombamento) saem com a 2ª ordem global, 0,95·γz (15.7.2) ou P-Δ (15.7.2 e ADR-0015),
-    com o nome da original; as outras (característica, frequente) de 1ª ordem (HIPÓTESE da D-374, aberta: o γz e o P-Δ
-    do dimensionamento são de ELU; conferir no TQS). Sem 2ª ordem válida: recusada, como no
-    `esforcos_de_pilares`."""
-    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+def _nos_das_bases(snap) -> tuple[dict[str, str], dict[str, str]]:
+    """({pilar: nó do apoio da base}, {pilar: nó da base ligado ao apoio único do bloco, D-1964})."""
     bases = {}
     bloco = {}                                   # D-1964: pilar → nó da base ligado ao apoio único do bloco
     for v in snap.vinculos:
@@ -1335,6 +1402,29 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
             # o pilar com a base no centro do bloco não tem trecho rígido: o nó dele é o do apoio
             if o.motivo == "base_bloco" and o.elemento_id not in bloco:
                 bloco[o.elemento_id] = v.no
+    return bases, bloco
+
+
+def posicoes_das_bases(snap) -> dict[str, tuple[float, float]]:
+    """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base)."""
+    bases, bloco = _nos_das_bases(snap)
+    nos = {n.id: (float(n.x), float(n.y)) for n in snap.nos}
+    return {p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos}
+
+
+def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
+                      segunda_ordem: dict | None = None) -> dict[str, dict[str, Esforcos]]:
+    """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
+    N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
+    baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
+    pilar.
+    S.11e4 (D-374): `segunda_ordem` = o mapa do `p_delta.segunda_ordem` ({nome: (combinação, γz ou RM2M1)}); as
+    combinações dele (as de ELU com tombamento) saem com a 2ª ordem global, 0,95·γz (15.7.2) ou P-Δ (15.7.2 e ADR-0015),
+    com o nome da original; as outras (característica, frequente) de 1ª ordem (HIPÓTESE da D-374, aberta: o γz e o P-Δ
+    do dimensionamento são de ELU; conferir no TQS). Sem 2ª ordem válida: recusada, como no
+    `esforcos_de_pilares`."""
+    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+    bases, bloco = _nos_das_bases(snap)
     saida = {}
     eixos = {}
     for r_ in resultados.values():

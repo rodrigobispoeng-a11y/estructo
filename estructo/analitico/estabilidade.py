@@ -615,6 +615,7 @@ class RelatorioEstabilidade:
     maior_gama_z: tuple[str, float | None] | None     # (combinação, γz) de dimensionamento, todas as de ELU
     avisos: tuple[str, ...]
     deslocamentos: tuple[DeslocamentosEls, ...] = ()   # S.11d: um por caso de vento
+    dinamica: object | None = None      # DIN.1: `dinamica_vento.DinamicaDoVento`, com o critério ligado
 
 
 def fracoes_do_projeto(projeto, edificio) -> dict[str, float]:
@@ -651,6 +652,9 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
         except Exception as erro:              # grelha que não transfere: segue com as cargas diretas, avisado
             avisos.append(f"estabilidade sem a transferência das grelhas ({str(erro)[:120]})")
     casos, av = vt.casos_do_edificio(projeto, edificio)
+    avisos += av
+    from estructo.analitico import dinamica_vento as dv
+    dinamica, casos, av = dv.do_projeto(projeto, edificio, snap, casos)          # DIN.1 a DIN.3: só com o critério
     avisos += av
     if not casos:
         avisos.append("S11-SEM-VENTO: o edifício não tem vento (informe V0 e os casos nos dados do edifício)")
@@ -695,7 +699,7 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
             avisos.append(f"S11-ELS: {ln.caso}: {erro}")
     return RelatorioEstabilidade(tuple(linhas), tuple(comb), vt.ligado(projeto, edificio), limite,
                                  None if maior is None else (maior.combinacao, maior.valor), tuple(avisos),
-                                 tuple(desl))
+                                 tuple(desl), dinamica)
 
 
 P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca", "0,95·γz sem limite")   # os mesmos de `p_delta.MODOS`

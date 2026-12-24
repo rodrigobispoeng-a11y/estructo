@@ -1403,7 +1403,8 @@ class EdicaoPlantaMixin:
         """N.2b: cliques no 3D pediram o sólido: cria pelo comando de domínio e volta ao Selecionar."""
         from estructo.modelo import volumetria as vol
         try:
-            dif = vol.criar_pelo_3d(vista.cena.edificio, tipo, pontos)
+            dif = (vol_ui.trelica_pelo_3d(self, vista.cena.edificio, pontos) if tipo == vol.TRELICA      # N.7b
+                   else vol.criar_pelo_3d(vista.cena.edificio, tipo, pontos))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             dif = None
@@ -1630,7 +1631,8 @@ class EdicaoPlantaMixin:
             return self.criar_cobertura(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Volumetria" and e is not None:               # N.2: sólido de volumetria pelo comando de domínio
             try:
-                dif = vol_ui.criar_pela_planta(e, pav_id, estilo, pontos)
+                dif = (vol_ui.trelica_por_pontos(self, e, pav_id, *pontos[:2]) if estilo == "Treliça"    # N.7b
+                       else vol_ui.criar_pela_planta(e, pav_id, estilo, pontos))
             except ComandoRecusado as recusa:
                 self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
                 return False

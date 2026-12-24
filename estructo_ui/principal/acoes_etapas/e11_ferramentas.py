@@ -18,6 +18,7 @@ ACOES = (
     ("calculadora.molas", "abrir_calculadora_molas"),  # P.12e4
     ("calculadora.laje", "abrir_calculadora_laje"),  # P.12c-laje
     ("calculadora.escada", "abrir_calculadora_escada"),  # P.12c-escada
+    ("calculadora.escada_especial", "abrir_escadas_especiais"),  # K.9d2
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
     ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2

@@ -517,6 +517,9 @@ def _ler_a_obra(arquivo, desenho, entrada, estado=None) -> None:
     import pickle
     with open(arquivo, "rb") as lido:
         _PROJETO_DO_PROCESSO = pickle.load(lido)
+    # EM.30: a obra e os módulos ficam no processo até o fim; o coletor de lixo não os percorre a cada folha
+    import gc
+    gc.freeze()
 
 
 def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, documentos=(), refazer_ids=(),

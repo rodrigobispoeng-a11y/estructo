@@ -92,3 +92,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `cortante_reldtvet.py`: leituras do cortante do RELDTVeT.LST refeitas da VGESFS e Vsd do RELGER (D-2496).
 - `memoria_processos.py`: memória (PSS) do programa e de todos os processos filhos ao longo do tempo, por processo, com o pico; `--teto MB` encerra antes de a máquina ficar sem memória (`memoria_processos.py <saida.csv> [--teto MB] -- <comando>`; PG.57).
 - `portico_memoria.py`: memória do pórtico do global passo a passo, pico, tamanho empacotado e vivo, e o hash de todos os números dele, para comparar dois ramos (só Linux; `PYTHONHASHSEED=0 LER=<grelhas.pk> portico_memoria.py <raiz> <obra.estr> [saida.json]`; PG.57).
+- `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).

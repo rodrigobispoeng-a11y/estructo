@@ -595,14 +595,6 @@ def n_vertices(ref: dict) -> int:
     return sum(len(p) // 2 for p in ref["polilinhas"])
 
 
-def extents_m(ref: dict) -> tuple[float, float]:
-    """(largura, altura) da referência em m (o canto inferior esquerdo é (0; 0))."""
-    f = UNIDADES[ref["unidade"]]
-    xs = [v for p in ref["polilinhas"] for v in p[0::2]]
-    ys = [v for p in ref["polilinhas"] for v in p[1::2]]
-    return (max(xs) * f, max(ys) * f) if xs else (0., 0.)
-
-
 # ----------------------------------------------------------------------------- ímã
 def _ima_pl(x, y, pls, tol, segmentos):
     """Mesma regra de imaReferencia (editor.js): pls em m (listas planas)."""

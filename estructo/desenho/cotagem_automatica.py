@@ -43,7 +43,6 @@ ESPECIES = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Abe
 # o padrão do G.17 (05/12/2026, D-1123/D-1124), mantido como opção e nos testes daquela fatia
 ESPECIES_G17 = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Vigas internas",
                 ALINHAMENTOS_SEM_EIXOS)
-TODAS_AS_ESPECIES = (*ESPECIES[:5], "Vigas internas", ALINHAMENTOS_SEM_EIXOS, *ESPECIES[5:])
 TOL_ORTOGONAL = 1e-3          # m: trecho de viga com as pontas a menos disso na mesma coordenada é ortogonal
 TOL_ALINHAMENTO = 0.02          # m: centros de pilar a menos disso estão no mesmo alinhamento (hipótese D-1123)
 TOL_COORDENADA = 1e-4           # m: faces na mesma coordenada viram uma só
@@ -100,20 +99,6 @@ def _cadeia(pontos: list[tuple[float, str, Ponto]]) -> list[tuple[str, Ponto, st
         if not unicos or c - unicos[-1][0] > TOL_COORDENADA:
             unicos.append((c, a, q))
     return [(a1, q1, a2, q2) for (_c1, a1, q1), (_c2, a2, q2) in zip(unicos, unicos[1:])]
-
-
-def _da_fileira_de_fora(pilares, k: int, outro: int):
-    """Os pilares vistos da linha de cota (abaixo ou à esquerda da planta, D-1123): do mais perto ao mais longe, entra o
-    pilar cuja faixa na direção k não encosta na de um pilar já escolhido (o da frente esconde o de trás)."""
-    ordem = sorted(pilares, key=lambda t: min(q[outro] for q in t[1]))
-    faixas, saida = [], []
-    for ident, anel in ordem:
-        a, b = min(q[k] for q in anel), max(q[k] for q in anel)
-        if any(a < d - TOL_COORDENADA and b > c + TOL_COORDENADA for c, d in faixas):
-            continue
-        faixas.append((a, b))
-        saida.append((ident, anel))
-    return saida
 
 
 def _espacados(refs, passo: float):

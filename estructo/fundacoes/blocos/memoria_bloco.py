@@ -133,18 +133,30 @@ def _estacas(item) -> me.Secao:
     return me.Secao("Cargas nas estacas (NBR 6122:2022)", blocos)
 
 
-def _direcao(modelo, barra) -> str:
-    a, b = modelo.nos[barra.i].xyz, modelo.nos[barra.j].xyz
-    dx, dy = abs(b[0] - a[0]), abs(b[1] - a[1])
-    return "x" if dx >= dy else "y"
+def _linha(modelo, barra) -> tuple[str, float] | None:
+    """A linha do tirante em planta, como em `armacao.linhas_tirantes`: ("x", y), ("y", x) ou None no inclinado (o da
+    base dos arranques, D-2072, e os lados do polígono), que não é de nenhuma faixa em x ou em y."""
+    (xa, ya, _za), (xb, yb, _zb) = modelo.nos[barra.i].xyz, modelo.nos[barra.j].xyz
+    if abs(ya - yb) < 1e-6:
+        return "x", round(ya, 6)
+    if abs(xa - xb) < 1e-6:
+        return "y", round(xa, 6)
+    return None
 
 
-def _area_faixa(arm, direcao: str) -> float | None:
-    """cm²: a menor faixa sobre as estacas na direção (a que recebe o tirante mais fraco), ou None sem faixa."""
-    if arm is None:
-        return None
-    areas = [p.quantidade * math.pi * (p.bitola / 10) ** 2 / 4 for p in arm.pecas if p.familia == f"faixa {direcao}"]
-    return min(areas) if areas else None
+def _areas_faixas(arm) -> dict[tuple[str, float], float]:
+    """cm² da faixa de cada linha de estacas, somadas as camadas (a faixa em duas camadas são duas peças)."""
+    areas: dict[tuple[str, float], float] = {}
+    for p in arm.pecas if arm is not None else ():
+        if p.familia in ("faixa x", "faixa y"):
+            k = p.familia[-1], round(p.posicao, 6)
+            areas[k] = areas.get(k, 0.0) + p.quantidade * math.pi * (p.bitola / 10) ** 2 / 4
+    return areas
+
+
+def _escora(modelo, barra) -> bool:
+    """Escora horizontal entre estacas (D-480), sem inclinação a verificar, como na Central (BLO-10)."""
+    return modelo.nos[barra.i].tipo == modelo.nos[barra.j].tipo == "estaca"
 
 
 def _trelica(item) -> me.Secao | None:
@@ -159,7 +171,8 @@ def _trelica(item) -> me.Secao | None:
                            f"As,nec = T/fyd, fyd = fyk/1,15.")]
     # menor ângulo de biela que leva força, na combinação em que aparece
     bielas = [(c.combinacao, b) for c in elus for b in c.trelica.barras
-              if b.barra.tipo == "biela" and b.theta is not None and abs(b.forca) > 1e-6]
+              if b.barra.tipo == "biela" and b.theta is not None and abs(b.forca) > 1e-6
+              and not _escora(c.trelica.modelo, b.barra)]
     if bielas:
         comb, b = min(bielas, key=lambda x: x[1].theta)
         tg = math.tan(math.radians(b.theta))
@@ -168,17 +181,26 @@ def _trelica(item) -> me.Secao | None:
                                      combinacao=comb, expressao="tg θ ≥ tg θ,mín",
                                      calculo=(f"θ = {_br(b.theta, 1)}°: tg θ = {_br(tg, 3)} {'≥' if ok else '<'} "
                                               f"{_br(tg_min, 3)}")))
-    for direcao in ("x", "y"):
-        tirantes = [(c.combinacao, b) for c in elus for b in c.trelica.barras
-                    if b.barra.tipo == "tirante" and b.forca > 1e-6 and _direcao(c.trelica.modelo, b.barra) == direcao]
+    areas = _areas_faixas(item.armacao)
+    grupos: dict[str, list] = {}
+    for c in elus:
+        for b in c.trelica.barras:
+            if b.barra.tipo == "tirante" and b.forca > 1e-6:
+                linha = _linha(c.trelica.modelo, b.barra)
+                grupos.setdefault(linha[0] if linha else "inclinado", []).append((c.combinacao, b, areas.get(linha)))
+    for direcao in ("x", "y", "inclinado"):
+        tirantes = grupos.get(direcao)
         if not tirantes:
             continue
-        comb, b = max(tirantes, key=lambda x: x[1].forca)
+        # cada tirante com a faixa da linha dele: governa o maior As,nec/As,ef
+        com_faixa = [t for t in tirantes if t[2]]
+        comb, b, as_ef = (max(com_faixa, key=lambda t: t[1].forca / t[2]) if com_faixa
+                          else max(tirantes, key=lambda t: t[1].forca))
         as_nec = b.forca / fyd
-        as_ef = _area_faixa(item.armacao, direcao)
         if as_ef is None:
-            blocos.append(me.Paragrafo(f"Tirante em {direcao} ({comb}): T = {_tf(b.forca)} tf; "
-                                       f"As,nec = {_br(as_nec)} cm² (armadura pela malha do bloco)."))
+            nome = "Tirante inclinado em planta" if direcao == "inclinado" else f"Tirante em {direcao}"
+            onde = "armadura no quadro das armaduras do bloco" if direcao == "inclinado" else "armadura pela malha do bloco"
+            blocos.append(me.Paragrafo(f"{nome} ({comb}): T = {_tf(b.forca)} tf; As,nec = {_br(as_nec)} cm² ({onde})."))
             continue
         ok = as_ef >= as_nec - 1e-9
         blocos.append(me.Verificacao(

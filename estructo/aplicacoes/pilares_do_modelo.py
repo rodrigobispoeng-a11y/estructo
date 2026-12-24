@@ -200,13 +200,63 @@ def arranque_sem_fundacao_m(fck: float, phi_mm: float, arranque: dict | None = N
     return prolongamento_de_partida(fck, phi_mm, aco)        # ℓb,nec reta (α = 1), de 5 em 5 cm para cima
 
 
-def arranque_do_pilar(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None = None):
+def base_tracionada(edificio, pilar, esforcos) -> bool:
+    """SE.6d: em alguma combinação de ELU, parte da seção da base do pilar traciona (flexão composta elástica)? Sem esforços, não."""
+    from estructo.fundacoes import topo_tubulao as tt
+    from estructo.modelo.blocos import secao_do_pilar
+    na_base = [e for e in esforcos or () if e.pilar == pilar.id and e.estado_limite == "ELU" and e.estacao == "base"]
+    if not na_base:
+        return False
+    cota, secao = min(e.cota for e in na_base), secao_do_pilar(edificio, pilar, pilar.nasce_pavimento_id)
+    return any(tt.contato(tt.CargaDoPilar(pilar.nome, tuple(secao), e.N, e.Mx, e.My), 1.0, 1.0).tracionado for e in na_base if e.cota < cota + 1e-6)
+
+
+def _distancia_a_gaiola(edificio, pilar, tubulao, cobrimento: float) -> float:
+    """m: o que separa, no máximo, a barra do pilar da barra da gaiola: o raio dela sem o cobrimento menos o da barra mais próxima do eixo."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo.blocos import secao_do_pilar
+    from estructo.pilares.dimensionamento import cobrimento_do_pilar
+    (x0, y0), secao = tubulao.origem, [(float(x), float(y)) for x, y in secao_do_pilar(edificio, pilar, pilar.nasce_pavimento_id)]
+    perto = min(pg.distancia_ponto_segmento((x0, y0), a, b) for a, b in zip(secao, secao[1:] + secao[:1])) \
+        if pg.ponto_no_poligono((x0, y0), secao) == "dentro" else 0.0
+    return float(tubulao.fuste) / 2.0 - cobrimento - max(perto - cobrimento_do_pilar(edificio, pilar), 0.0)
+
+
+def _arranque_no_tubulao(edificio, pilar, fck: float, phi_mm: float, tracionado: bool = False, alfa_0t: float | None = None) -> tuple[float, list[str]] | None:
+    """(m, pendências): SE.6c, a barra reta do pilar que nasce no fuste do tubulão: max(40φ; ℓb,nec) (`armacao.entrada_curta_cm`), com o menor fck dos dois, no máximo
+    até o fundo menos o cobrimento. None sem tubulão. SE.6d (D-2846): `tracionado`, a barra emenda com as da gaiola por traspasse: cobrimento do topo, onde a gaiola
+    começa, mais ℓ0t (9.5.2.2.1), mais a distância livre entre as barras quando passa de 4φ (9.5.2)."""
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.modelo.elementos import Tubulao
+    from estructo.pilares.armacao import entrada_curta_cm, traspasse_tracao_cm
+    f = fundacao_do_pilar(edificio, pilar)
+    if not isinstance(f, Tubulao):
+        return None
+    fck_f = float(f.fck if f.fck is not None else getattr(edificio, "fck_fundacoes", fck))
+    c = cobrimento_do_bloco(edificio, f)
+    pede, cabe = entrada_curta_cm(min(float(fck), fck_f), phi_mm) / 100.0, float(f.comprimento) - c
+    if tracionado:
+        livre = _distancia_a_gaiola(edificio, pilar, f, c)
+        l0t = traspasse_tracao_cm(min(float(fck), fck_f), phi_mm, alfa_0t=tirante_alfa_0t(None) if alfa_0t is None else alfa_0t) / 100.0
+        pede = math.ceil((c + l0t + (livre if livre > 4.0 * phi_mm / 1000.0 else 0.0)) * 100.0 / PASSO_CM - 1e-6) * PASSO_CM / 100.0
+    return (pede, []) if pede <= cabe + 1e-9 else (
+        cabe, [f"{f.nome}: o tubulão tem {cabe * 100:.0f} cm para o arranque do pilar, que pede {pede * 100:.0f} cm; ancoragem não verificada"])
+
+
+def arranque_do_pilar(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None = None, esforcos=None):
     """(embutimento em m, gancho em cm, estribos na fundação, pendências) do arranque: na fundação lançada, o da
-    partida (D-311, D-420); sem ela, o reto da D-581 (cabeçalho), com a pendência da ancoragem no apoio."""
+    partida (D-311, D-420); sem ela, o reto da D-581 (cabeçalho), com a pendência da ancoragem no apoio. `esforcos`: [`EsforcoPilar`] do
+    dimensionamento, para o pilar de base tracionada no tubulão (SE.6d)."""
+    from estructo.modelo.elementos import Tubulao
     from estructo.pilares.armacao import GANCHO_ARRANQUE_CM
     emb = embutimento_de_partida(edificio, pilar)
     if emb is not None:
         return emb, GANCHO_ARRANQUE_CM, True, []
+    no_tubulao = None
+    if isinstance(fundacao_do_pilar(edificio, pilar), Tubulao):              # SE.6c, D-2845
+        no_tubulao = _arranque_no_tubulao(edificio, pilar, fck, phi_mm, base_tracionada(edificio, pilar, esforcos), tirante_alfa_0t(arranque))
+    if no_tubulao is not None:
+        return no_tubulao[0], 0, True, no_tubulao[1]
     na_viga = arranque_em_viga(edificio, pilar, fck, phi_mm, arranque)        # FR.2c1, D-1161
     if na_viga is not None:
         return na_viga[0], 0, False, na_viga[1]
@@ -534,7 +584,7 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     arranjos = am.arranjos_do_modelo(edificio, pilar, resultados, esforcos)
     fck = _fck(edificio, pilar)
     emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
-                                                           arranque)                   # D-581
+                                                           arranque, esforcos)         # D-581, SE.6d
     tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, esforcos, tirante_alfa_0t(arranque))  # fatia 7
     arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
                                    prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),

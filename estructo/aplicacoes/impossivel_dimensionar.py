@@ -374,11 +374,17 @@ def de_estacas(diametro: float, letra: str, linhas, motivo: str, pavimento_id: s
                      {"linhas": list(linhas)})
 
 
+def de_tubulao(tubulao, motivo: str, pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O tubulão cujo fuste não se dimensiona (SE.6c): a seção do fuste."""
+    return documento(tubulao.nome, "armadura_fundacao", "tubulao", [Vista("SEÇÃO DO FUSTE", estacas=[((0.0, 0.0), float(tubulao.fuste) / 2)])], ESCALA_PILAR,
+                     motivo, tubulao.id, pavimento_id)
+
+
 def de_muro(muro, motivo: str, pavimento_id: str = "") -> list[dd.DocumentoDesenho]:
     """Um documento por trecho, com os nomes do detalhe armado («M1», ou «M1-T1», «M1-T2»... com mais de um trecho,
     `muro.detalhar_muro`), para substituí-los no «Detalhar elementos»."""
     from estructo.modelo import muros as mu
-    secao = Vista("SEÇÃO", [list(p) for p in mu.poligonos_secao(muro).values() if p])
+    secao = Vista("SEÇÃO", [list(mu.contorno_secao(muro))])
     trechos = mu._trechos(muro.pontos) or [((0.0, 0.0), (0.0, 0.0))]
     nomes = [f"{muro.nome}-T{k}" for k in range(1, len(trechos) + 1)] if len(trechos) > 1 else [muro.nome]
     titulo = f"MURO DE ARRIMO EM {muro.tipologia} H={_cm(float(muro.altura))}"
@@ -519,16 +525,9 @@ def _cortina_corte(d: dict, nome: str, motivo: str, elemento_id: str, pavimento_
     corte = cd.documento_corte(d, nome)
     f = sd._Folha(corte.escala)
     cx = dd.caixa(corte, so_visiveis=False)
-    if d["tipologia"] == "Secante":
-        n_p = int(d["n_estacas"]) - cd._armadas(d)
-        tipologia = (f"SECANTE - {cd._armadas(d)} SECUNDÁRIAS ø{sd.texto_cm(d['D'])} + {n_p} PRIMÁRIAS "
-                     f"ø{sd.texto_cm(d.get('Dp', d['D']))} (SEM ARMADURA) C/{sd.texto_cm(d['s'])}")
-    else:
-        tipologia = (f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(d['D'])} "
-                     f"C/{sd.texto_cm(d['s'])}")
     k = corte.escala / 1000.0
     cd._titulo(f, cx[0], cx[3] + cd.ACIMA_TITULO_MM * k, f"{nome} CORTE TÍPICO", f"(ESCALA 1:{corte.escala})",
-               tipologia)
+               cd.texto_tipologia(d))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} ESTACAS", escala=corte.escala,
                               niveis=list(corte.niveis), objetos=list(corte.objetos) + list(f.objetos),
                               aplicacao={"tipo": TIPO, "elemento": "cortina", "elemento_id": elemento_id,

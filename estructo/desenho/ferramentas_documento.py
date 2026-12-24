@@ -21,6 +21,7 @@ import math
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.geometria.basicas import distancia_ao_trecho as _dist_seg
 
 TOLERANCIA = 1e-9
 
@@ -631,13 +632,6 @@ def _ferro_mais_proximo(doc, ponto, tolerancia: float | None = None):
             if d <= d_min:
                 melhor, d_min = o, d
     return melhor
-
-
-def _dist_seg(p, a, b) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    L2 = dx * dx + dy * dy
-    t = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
-    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
 FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _DuplicarNaCamada, _FaixaEstribos, _EditarFaixa, _MoverFronteira, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,

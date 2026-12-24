@@ -57,7 +57,7 @@ ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, DETALHAR, INC
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
 DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas"),
+                     "fundacoes": ("sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
@@ -120,7 +120,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
              "cabos_lajes", "consolos", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
@@ -834,10 +834,11 @@ def esquecer_porticos() -> None:
     _PORTICOS.clear()
 
 
-def portico_para_consulta(projeto, edificio, quem: str = "visualizador", processos: int | None = None):
+def portico_para_consulta(projeto, edificio, quem: str = "visualizador", processos: int | None = None, checar=None):
     """(snapshot, resultados, combinações, avisos) do pórtico para mostrar os esforços: o guardado, se o modelo não
     mudou; senão resolvido (com `processos` > 2 e grelhas na transferência, as grelhas em processos de trabalho, como
-    no global) e guardado. `processos=None`: os do global (`processos_disponiveis`)."""
+    no global) e guardado. `processos=None`: os do global (`processos_disponiveis`). `checar` (SE.10d): chamada a cada
+    meio segundo enquanto os processos trabalham; a exceção dela os encerra e sobe."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     chave = chave_do_portico(projeto, edificio)
     guardado = _guardado(projeto, edificio, chave)
@@ -849,7 +850,7 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
     if processos > 2:
         from estructo.analitico import grelha
         if grelha.grelhas_da_transferencia(edificio):
-            portico = _portico_em_processos(projeto, edificio, processos)
+            portico = _portico_em_processos(projeto, edificio, processos, checar)
     if portico is None:
         portico = pm.portico_resolvido(projeto, edificio, quem, extras=False)
     guardar_portico(chave, portico)
@@ -881,13 +882,21 @@ def portico_transferido(projeto, edificio, processos: int | None = None):
     return getattr(portico, "transferido", None)
 
 
-def _portico_em_processos(projeto, edificio, processos: int):
-    from concurrent.futures import ProcessPoolExecutor
+def _portico_em_processos(projeto, edificio, processos: int, checar=None):
+    from concurrent.futures import ProcessPoolExecutor, wait
     from estructo import processos_trabalho as pt
     from estructo.vigas import processamento as pv
     pt.limitar_fios_de_algebra()
     with ProcessPoolExecutor(processos, initializer=pv.iniciar_processo, initargs=(projeto,)) as ex:
-        return _portico_com_grelhas_em_paralelo(ex, edificio, extras=False).result()
+        futuro = _portico_com_grelhas_em_paralelo(ex, edificio, extras=False)
+        while checar is not None and not futuro.done():
+            try:
+                checar()
+            except BaseException:
+                pt.encerrar_processos(ex)
+                raise
+            wait([futuro], timeout=0.5)
+        return futuro.result()
 
 
 def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar, grelhas: dict | None = None) -> dict:
@@ -1410,10 +1419,10 @@ def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
 
 
 def _recalques_do_edificio(projeto, edificio, portico, r) -> None:
-    """SE.10: a bacia de recalques do edifício só com sapatas (e radier), que não muda o pórtico. Com blocos sobre estacas ela sai da janela da
-    interação, que resolve o edifício com as estacas."""
+    """SE.10: a bacia de recalques do edifício só com sapatas (e radier), que não muda o pórtico. Com blocos sobre estacas ou tubulões ela sai da janela da
+    interação, que resolve o edifício com eles."""
     from estructo.fundacoes.interacao import bacia, modelo_conjunto
-    if modelo_conjunto.tem_blocos(edificio):
+    if modelo_conjunto.tem_fundacao_profunda(edificio):
         return
     try:
         modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico)

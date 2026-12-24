@@ -615,8 +615,12 @@ class PaginaCargas(Pagina):
             f.setRowVisible(w, v and mo.ATIVOS[self.j.modelo.tipo][k])
 
     def valores_linha(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        a = tuple(ler(w, "forca_por_comprimento") for w in self.q)
-        return a, tuple(ler(w, "forca_por_comprimento") for w in self.q2) if self.varia.isChecked() else a
+        a = self._ler(self.q, "forca_por_comprimento")
+        return a, self._ler(self.q2, "forca_por_comprimento") if self.varia.isChecked() else a
+
+    def _ler(self, campos, grandeza: str, k0: int = 0) -> tuple[float, ...]:
+        """Os valores dos campos à vista; o de uma direção que o tipo de análise não tem fica guardado no campo e vale zero."""
+        return tuple(ler(w, grandeza) if mo.ATIVOS[self.j.modelo.tipo][k] else 0.0 for k, w in enumerate(campos, k0))
 
     def _ids(self, tipo: str, o_que: str) -> set[int]:
         ids = {i for t, i in self.j.selecao if t == tipo}
@@ -634,7 +638,7 @@ class PaginaCargas(Pagina):
                 + ([nova(c, i) for i in sorted(ids)] if nova else []))
 
     def _pontual(self) -> None:
-        f = tuple(ler(w, "forca" if k < 3 else "momento") for k, w in enumerate(self.f))
+        f = self._ler(self.f[:3], "forca") + self._ler(self.f[3:], "momento", 3)
         if ids := self._ids("ponto", "ao menos um ponto"):
             self._trocar("cargas_ponto", "ponto", ids, (lambda c, i: mo.CargaPonto(c, i, f)) if any(f) else None)
 
@@ -644,7 +648,7 @@ class PaginaCargas(Pagina):
             self._trocar("cargas_barra", "barra", ids, (lambda c, i: mo.CargaBarra(c, i, q)) if any(q) else None)
 
     def _superficie(self) -> None:
-        q = tuple(ler(w, "pressao") for w in self.p)
+        q = self._ler(self.p, "pressao")
         if alvo := self._areas_e_faces():
             def f(m):
                 self._por(m, "cargas_area", lambda x: x.area, alvo[0], (lambda c, i: mo.CargaArea(c, i, q)) if any(q) else None)

@@ -133,7 +133,6 @@ TABELA_4 = {proc: {caa: dict(classe=ln['classe'], gamma_c=ln['gamma_c'])
                    for caa in CAAS for ln in [linha_tab4(t, caa)] if ln is not None}
             for proc, t in PROCESSO_TIPO.items()}
 GAMMA_S_TAB4 = 1.15                        # NBR 6122:2022, 8.6.3
-RHO_MIN_TAB4 = .004                        # NBR 6122:2022, Tabela 4 (0,4 %; = pilar, 17.3.5.3.1)
 # NBR 6122:2022, Tabela 4: comprimento útil mínimo armado, incluindo a ligação com o bloco (m;
 # None = armadura integral)
 COMPRIMENTO_ARMADO_MIN = {proc: linha_tab4(t, 'I')['comprimento_util_min']

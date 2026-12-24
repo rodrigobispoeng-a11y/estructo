@@ -107,3 +107,71 @@ def test_integrado_com_estacas_recusado_com_mensagem():
     ed, m = _caso(estacas=mu.EstacasMuro(compressao=300.0), integrado=True)
     r = mc.calcular_muro(None, ed, m)
     assert r.erro is not None and "Integrado ao pórtico" in r.erro
+
+
+def test_estacas_do_trecho_nunca_passam_do_espacamento_do_calculo():
+    """Revisão do código (24/12/2026). O binário admite, em cada linha, uma estaca a cada s: num trecho L a linha leva
+    R·L e cada estaca R·L/n ≤ R·s só com n ≥ L/s. À mão, s = 2,0 m: L = 5,9 → n = 3 (com ⌊L/s⌋ = 2, cada uma levava
+    5,9/2/2,0 = 1,475 da carga calculada), a 1,9667 m; L = 6,0 → 3, em 1, 3 e 5 m; L = 3,9 → 2; L = 1,5 → 1, no meio."""
+    from estructo.aplicacoes.muro import eixos_estacas
+    assert eixos_estacas(6.0, 2.0) == pytest.approx([1.0, 3.0, 5.0])
+    assert eixos_estacas(5.9, 2.0) == pytest.approx([5.9 / 6, 5.9 / 2, 5.9 * 5 / 6])
+    assert len(eixos_estacas(3.9, 2.0)) == 2
+    assert eixos_estacas(1.5, 2.0) == pytest.approx([0.75])
+    for L in (1.0, 2.01, 5.9, 7.3, 12.0, 23.7):
+        for s in (1.2, 1.5, 2.0, 3.0):
+            assert L / len(eixos_estacas(L, s)) <= s + 1e-9
+
+
+@pytest.mark.parametrize("s, hb", ((1.5, 0.3), (2.0, 0.3), (2.0, 0.4), (2.0, 0.6), (2.0, 0.8), (3.0, 0.3), (3.0, 0.4), (4.0, 0.4)))
+def test_corridas_da_viga_longitudinal_vao_ao_detalhe(s, hb):
+    """Revisão do código (24/12/2026): a viga longitudinal sobre cada linha de estacas (M = q·s²/8 na faixa de meia base,
+    1,00 m) pede barras corridas próprias por face; o detalhe só punha a distribuição (Ø6,3 c/10 = 3,12 cm²/m).
+    Oráculo à mão, com o M da verificação: x = [d − √(d² − 2·M/(0,85·fcd·b))]/0,8, As = M/[fyd·(d − 0,4·x)] e o piso
+    0,15 %·b·h; as barras desenhadas em cada metade da base, em cada face, dão pelo menos isso."""
+    import itertools
+    import math
+
+    from estructo.aplicacoes import do_modelo as dmo
+    from estructo.aplicacoes import muro as am
+    ed, m = _caso(estacas=mu.EstacasMuro(compressao=600.0, horizontal=120.0, espacamento=s), altura_base=hb)
+    r = mc.calcular_muro(None, ed, m)
+    dados = dmo.dados_do_muro(m, r)
+    det = am.detalhar_trecho(dados, 3 * s)
+    momentos = {("frente" if "frente" in c["verificacao"] else "tardoz"): c["M"]
+                for et in r.dimensionamento.etapas for c in et.checks
+                if c["verificacao"].startswith("Viga longitudinal") and "flexão" in c["verificacao"]}
+    assert set(momentos) == {"frente", "tardoz"}
+    b, fcd, fyd = m.largura_base / 2, dados.fck / dados.gama_c * 1000, 500e3 / dados.gama_s
+    for papel in ("dist_base_inferior", "dist_base_superior"):
+        (p,) = [x for x in det.posicoes if x.papel == papel]
+        as1 = math.pi * (p.phi / 1000) ** 2 / 4
+        xs = sorted(x for x, _y in p.linhas)
+        vaos = [b2 - a2 for a2, b2 in itertools.pairwise(xs)]
+        assert max(vaos) - min(vaos) < 1e-9 and max(vaos) <= p.espacamento + 1e-9      # por igual, sem barra colada
+        d = min(hb - y if papel.endswith("inferior") else y for _x, y in p.linhas)
+        for linha, M in momentos.items():
+            x = (d - math.sqrt(d * d - 2 * M / (0.85 * fcd * b))) / 0.8
+            preciso = max(M / (fyd * (d - 0.4 * x)), 0.0015 * b * hb)
+            n = sum(1 for px, _y in p.linhas if (px <= b + 1e-9 if linha == "frente" else px >= b - 1e-9))
+            assert n * as1 >= preciso, (papel, linha, n * as1 * 1e4, preciso * 1e4)
+
+
+def test_corrida_do_bloco_e_a_de_menor_aco():
+    """Decisão do Eng. Rodrigo (24/12/2026): enxugar as corridas. À mão, base de 40 cm e s = 2,0 m: bloco flexível ao longo
+    do muro (0,40 < (2,0 − 0,3)/3 = 0,567; o VRd1 também vale) e As,nec = 0,15 %·100·40 = 6,00 cm² na faixa de 1 m.
+    Com Ø10 (0,7854 cm²) n = ⌈7,64⌉ = 8 barras, 6,28 cm²; o MuroCalc punha 10 Ø12,5 = 12,27 cm². Fora do adaptador do
+    Estructo, a regra do MuroCalc não muda."""
+    from estructo.fundacoes.muros.motor import dimensionamento as md
+    ed, m = _caso(estacas=mu.EstacasMuro(compressao=600.0, horizontal=120.0), altura_base=0.4)
+    r = dm.dimensionar_muro(ed, m)
+    (et,) = r.etapas
+    viga = [c for c in et.checks if c["verificacao"].startswith("Viga longitudinal")]
+    flexao = [c for c in viga if "flexão" in c["verificacao"]]
+    assert [c["As_nec"] for c in flexao] == pytest.approx([6.0e-4, 6.0e-4], rel=1e-3)
+    assert [c["As_fornecida"] for c in flexao] == pytest.approx([8 * 0.785398e-4] * 2, rel=1e-4)
+    assert r.arranjo.corrida_bloco.diametro == 10.0 and 0.10 <= r.arranjo.corrida_bloco.espacamento <= 0.20
+    assert all(c["estado"] == "Atende" for c in viga)
+    antigo = [c for c in md.dimensionar_trecho(et.trecho)["checks"]
+              if c["verificacao"].startswith("Viga longitudinal") and "flexão" in c["verificacao"]]
+    assert antigo[0]["As_fornecida"] == pytest.approx(10 * 1.227185e-4, rel=1e-4)

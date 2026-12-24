@@ -675,15 +675,6 @@ def bitolas_auto(project, analise):
             if k in st.CHAVES_ARRANJO and k not in escolha and abs(a['phi']-m['bar_diameter']) > 1e-9}
 
 
-def projeto_da_analise(project, analise):
-    """O projeto como a análise o viu: variantes «(N resist.)» e bitolas adotadas por malha."""
-    p = cr.com_variantes(project, analise)
-    arr = (analise or {}).get('arranjos')
-    if arr and p.get('materials') and (p['materials'].get('arranjos') or {}) != arr:
-        p = dict(p, materials=dict(p['materials'], arranjos=dict(arr)))
-    return p
-
-
 def _fmt_fator(k):
     return f'{k:.2f}'.replace('.', ',')
 

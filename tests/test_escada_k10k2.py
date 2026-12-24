@@ -125,3 +125,65 @@ def test_memoria_do_documento():
     assert (a.solicitante, a.resistente, a.situacao) == (pytest.approx(0.35634, abs=1e-5), pytest.approx(0.62345, abs=1e-5),
                                                          me.ATENDE)
     assert (b.solicitante, b.resistente) == (pytest.approx(13.43, abs=0.01), pytest.approx(24.23, abs=0.01))
+
+
+# ------------------------------------------------------------------------------------ D-2805: o U dentro do concreto
+def _do_modelo(bw=0.20, hw=0.50, **medidas):
+    """Escada do edifício de `capturar_k9d7`: 16 espelhos de 18, pisos de 28, placa de 12, viga 20 × 40, entre duas vigas
+    centradas nas pontas da linha de subida (s = 0 e s = 4,20)."""
+    from estructo.aplicacoes.escada_apoios import ApoioNoCorte
+    esc, _ap, par, c = _caso(largura=1.2, espelho=0.18, piso=0.28, espessura=0.12, viga_b=0.2, viga_h=0.4,
+                             pontos=[(0.0, 0.0), (4.2, 0.0)], desnivel_inicio=2.88, desnivel_fim=0.0)
+    esc = dataclasses.replace(esc, **medidas)
+    L, ne = esc.pontos[1][0], esc.desnivel_inicio
+    ap = (ApoioNoCorte("Viga", "V1", "Início", -bw / 2, bw / 2, 0.0, hw),
+          ApoioNoCorte("Viga", "V2", "Fim", L - bw / 2, L + bw / 2, ne, hw))
+    return esc, ap, par, c
+
+
+# a viga estreita, a alta e a placa grossa deixam menos lugar para o U do último degrau antes da face de fora
+@pytest.mark.parametrize("bw,hw,medidas", [
+    (0.20, 0.50, {}), (0.14, 0.40, {}), (0.30, 0.60, {}), (0.14, 0.40, {"viga_b": 0.3, "viga_h": 0.6}),
+    (0.14, 0.40, {"espessura": 0.08}), (0.14, 0.40, {"espessura": 0.15}),
+    (0.14, 0.40, {"piso": 0.25, "espelho": 0.19, "pontos": [(0.0, 0.0), (3.75, 0.0)], "desnivel_inicio": 3.04})])
+def test_u_do_ultimo_degrau_dentro_da_viga_de_chegada(bw, hw, medidas):
+    """À mão: a face de fora da viga de chegada está em s = L + b_w/2. O eixo da perna, com a ponta cortada a 90° dela
+    (inclinada α), fica a c + (ø/2)·cos α dessa face. Nenhuma barra da ligação sai do concreto no 3D."""
+    esc, ap, par, c = _do_modelo(bw, hw, **medidas)
+    arm = el.armar(esc, c, par, ap, 25.0)
+    lig, p = arm.geo["ligacao"], arm.peca("degrau ligação")
+    face = esc.pontos[1][0] + bw / 2
+    assert max(baixo[0] for d in lig["posicoes"] for _a, baixo in d) <= face - c - 0.0063 / 2 * 0.8
+    assert lig["atende"] and lig["ancorado"] >= lig["lb_nec"] and len(lig["posicoes"][-1]) == lig["n_u"] >= 2
+    assert p.comprimento_cm == 2 * round(lig["perna"] * 100) + round((arm.geo["bv"] - 2 * c) * 100)
+    barras, hosp, cont = cl.barras_escada_viga(arm, ap)
+    assert [o for o in oc.verificar(barras, hosp, cont) if any(i.startswith(f"N{p.marca}#") for i in o.ids)] == []
+
+
+@pytest.mark.parametrize("viga,placa,bw,cobr,larg,atende", [
+    ((0.20, 0.40), 0.15, 0.14, 0.03, 1.20, True), ((0.20, 0.40), 0.12, 0.12, 0.03, 1.50, True),
+    ((0.15, 0.30), 0.15, 0.14, 0.025, 1.20, True), ((0.20, 0.40), 0.15, 0.14, 0.03, 1.50, False)])
+def test_pouco_lugar_encurta_a_perna_e_nao_tira_os_u(viga, placa, bw, cobr, larg, atende):
+    """Piso 25, espelho 19 e viga de chegada estreita: a perna encurta até caber e a bitola sobe. No último caso não atende por
+    pouco, e fica o arranjo mais forte que cabe (D-2722), não o detalhe sem os U."""
+    esc, ap, par, _c = _do_modelo(bw, 0.40, piso=0.25, espelho=0.19, pontos=[(0.0, 0.0), (2.0, 0.0)], desnivel_inicio=1.71,
+                                  viga_b=viga[0], viga_h=viga[1], espessura=placa, largura=larg)
+    arm = el.armar(esc, cobr, par, ap, 25.0)
+    lig = arm.geo["ligacao"]
+    assert lig["n_u"] >= 2 and lig["atende"] == atende and lig["ancorado"] > 0.95 * lig["lb_nec"]
+    barras, hosp, cont = cl.barras_escada_viga(arm, ap)
+    us = [x for x in barras if x.marca == arm.peca("degrau ligação").marca]
+    assert not [o for o in oc.verificar(us, hosp, cont) if o.classe == "C5"]
+
+
+def test_corte_sem_fresta_no_concreto():
+    """O topo da viga e os lados inclinados dos triângulos estão na mesma reta: o corte é um contorno só, sem furos."""
+    from estructo.aplicacoes import escada_viga_desenho as evd
+    casos = [_do_modelo(), _do_modelo(espessura=0.08), _do_modelo(viga_b=0.3, viga_h=0.6),
+             _caso({"ai": 2, "as": 2, "p": 28, "e": 18}), _caso({"ai": 2, "as": 2, "p": 28, "e": 18}, espessura=0.12)]
+    for esc, ap, par, c in casos:
+        (pol,) = evd.concreto_do_corte(el.armar(esc, c, par, ap, 25.0), ap)
+        # nenhum lado volta por cima de outro
+        for i, (a_, b_) in enumerate(zip(pol, pol[1:] + pol[:1])):
+            for a2, b2 in list(zip(pol, pol[1:] + pol[:1]))[i + 2:len(pol) - (i == 0)]:
+                assert ev._dist_segmentos(a_, b_, a2, b2) > 0.005

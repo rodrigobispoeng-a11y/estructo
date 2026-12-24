@@ -72,6 +72,7 @@ pendência de detalhamento.
 HIPÓTESES (docs/DUVIDAS.md D-53, D-55): reação do solo sob o bloco desprezada; H das estacas na
 cabeça (y = 0) não entra na flexão do bloco; reação concentrada no eixo da estaca.
 """
+import contextvars
 import itertools
 import math
 
@@ -99,9 +100,6 @@ _TOL = 1e-9
 # (D-55, D-193) desligam com a fixture `bloco_antes_867` (oráculos intactos)
 MODELO_COROAMENTO = True
 
-FONTE_RIGIDEZ = 'NBR 6118:2026, 22.7.1 (bloco rígido: h ≥ (a − ap)/3)'
-FONTE_TIRANTE = ('NBR 6118:2026, 22.7.2.1 e 22.3.1; Montoya, Meseguer & Morán, Hormigón Armado '
-                 '(encepados rígidos, z = 0,85d); EHE-08, 58.4.1.2.1.1; Blévot & Frémy (1967)')
 FONTE_BIELA = ('NBR 6118:2026, 22.3.2 (fcd1 = 0,85·αv2·fcd nos nós CCC; fcd3 = 0,72·αv2·fcd nos '
                'nós CCT); Blévot & Frémy (1967): σ = R/(A·sen²θ)')
 FONTE_PUNCAO = ('NBR 6118:2026, 22.7.2.2 (bloco flexível: verificar a punção), 19.5.3.1 (τRd2, '
@@ -298,33 +296,67 @@ def _bitola_corrida(phi0, q, s, b, B, linha, hb, m, fe, ft, fck, fyk, gc, gs):
     return cands[-1] if cands else phi0
 
 
+# Estructo (24/12/2026, decisão do Eng. Rodrigo: «enxugar as corridas»): dentro de `corridas_enxutas(bitolas)` a corrida é a
+# de menor aço que atende, em vez do Ø da base no espaçamento da distribuição (item 6.3b). Fora dele, a regra do MuroCalc.
+_ENXUTAS = contextvars.ContextVar('estructo_corridas_enxutas', default=None)
+PHI_MIN_CORRIDA = 8.          # mm
+S_MAX_CORRIDA = .20           # m
+FOLGA_MASSA_CORRIDA = .05     # até 5 % a mais que o menor aço, a de maior espaçamento (menos barras)
+
+
+class corridas_enxutas:
+    """`with corridas_enxutas(bitolas):` as corridas da viga longitudinal com o menor aço, nas Ø da lista."""
+    def __init__(self, bitolas):
+        self.bitolas = tuple(sorted(float(b) for b in bitolas))
+
+    def __enter__(self):
+        self._tok = _ENXUTAS.set(self.bitolas)
+        return self
+
+    def __exit__(self, *exc):
+        _ENXUTAS.reset(self._tok)
+        return False
+
+
+def _corrida_enxuta(bitolas, phi0, q, s, b, B, linha, hb, m, fe, ft, D, s_dist, fck, fyk, gc, gs):
+    """(Ø, n, passo) da corrida de menor aço da faixa: passo em cm inteiro, de ESP_MIN_PRATICO a 20 cm, As ≥ As,nec e, no
+    bloco flexível na direção longitudinal, VRd1 (ρ1 da corrida) ≥ V. Quando nenhuma dá o VRd1, vale a corrida do MuroCalc
+    (Ø `phi0` com `s_dist`) se ela der; senão o cortante fica com os estribos e a corrida só com o As,nec. None: nenhuma."""
+    rigido = rigidez_longitudinal(hb, s, D)['rigido']
+
+    def opcao(phi, passo_max):
+        d = hb - m['cover_soil'] - fe - ft - phi / 2000.
+        vl = viga_longitudinal(q, s, b, hb, d, fck, fyk, gc, gs)
+        x0, x1 = faixa_corridas(linha, b, B, afastamento_corridas(m['cover_soil'], fe, phi / 1000., ft, fyk))
+        if vl['As_calc'] is None or x1 <= x0:
+            return None
+        a1 = math.pi * (phi / 1000.) ** 2 / 4.
+        n = max(2, int(math.ceil(vl['As_nec'] / a1 - 1e-9)), int(math.ceil((x1 - x0) / passo_max - 1e-9)) + 1)
+        passo = math.floor((x1 - x0) / (n - 1) * 100. + 1e-6) / 100.
+        if passo < ESP_MIN_PRATICO - 1e-9:
+            return None
+        n = int(math.floor((x1 - x0) / passo + 1e-9)) + 1
+        V = cortante_calculo(vl['V'], q, D, d)[0]
+        ok = rigido or V <= _D.vrd1_laje(d, n * a1, fck, gc, bw=b)['VRd1'] + 1e-9
+        return dict(phi=phi, n=n, passo=passo, area=n * a1, ok=ok)
+
+    ops = [o for o in (opcao(phi, S_MAX_CORRIDA) for phi in bitolas if PHI_MIN_CORRIDA - 1e-9 <= phi <= 25. + 1e-9) if o]
+    bons = [o for o in ops if o['ok']]
+    if not bons:
+        antiga = opcao(phi0, s_dist)
+        bons = [antiga] if antiga and antiga['ok'] else ops
+    if not bons:
+        return None
+    menor = min(o['area'] for o in bons)
+    o = max((o for o in bons if o['area'] <= menor * (1. + FOLGA_MASSA_CORRIDA)), key=lambda o: (o['passo'], -o['area']))
+    return o['phi'], o['n'], o['passo']
+
+
 def faixa_corridas(linha, b, B, a):
     """Extremos x (m) dos eixos das corridas "C=COR" na faixa de influência da linha: a da frente
     vai de 0 a b e a do tardoz de B − b a B; cada borda recua `a` (`afastamento_corridas`)."""
     ini = 0. if linha == 'frente' else B - b
     return ini + a, ini + b - a
-
-
-def estribos_modelo_I(VSd, bw, d, fck, fyk, gamma_c, gamma_s):
-    """Item 8.59 (D-193): estribos verticais pelo modelo I da NBR 6118:2026, 17.4.2.2 (flexão simples, σcp = 0):
-        VRd2 = 0,27·αv2·fcd·bw·d, αv2 = 1 − fck/250;
-        Vc = Vc0 = 0,6·fctd·bw·d;  Vsw = VSd − Vc;  Asw/s = Vsw/(0,9·d·fywd), fywd = fyk/γs ≤ 435 MPa;
-        mínimo Asw/s ≥ 0,2·fct,m/fywk·bw (17.4.1.1.1).
-    kN, m, MPa. Devolve {VRd2, Vc, Asw_s (m²/m), Asw_s_min, resolve (VSd ≤ VRd2), texto}."""
-    fcd = fck / gamma_c * 1000.
-    av2 = 1. - fck / 250.
-    VRd2 = .27 * av2 * fcd * bw * d
-    Vc = .6 * _D.fctd(min(fck, 60.), gamma_c) * 1000. * bw * d
-    fywd = min(fyk / gamma_s, 435.) * 1000.
-    Asw = max(VSd - Vc, 0.) / (.9 * d * fywd)
-    Asw_min = .2 * _D.fctm(fck) / fyk * bw
-    nec = max(Asw, Asw_min)
-    resolve = VSd <= VRd2 + 1e-9
-    texto = (f"Com estribos (modelo I, NBR 6118:2026, 17.4.2.2): VSd = {_n(_U.vt(VSd, 'forca'), _U.ct(2))} ≤ VRd2 = {_n(_U.vt(VRd2, 'forca'), _U.ct(2))} {_U.ut('forca')}; Vc = {_n(_U.vt(Vc, 'forca'), _U.ct(2))} {_U.ut('forca')}; "
-             f"Asw/s ≥ {_D._cm2(nec)} cm²/m na faixa de {_n(bw)} m (cálculo {_D._cm2(Asw)}, mínimo {_D._cm2(Asw_min)}). "
-             "" if resolve else
-             f"Nem com estribos: VSd = {_n(_U.vt(VSd, 'forca'), _U.ct(2))} > VRd2 = {_n(_U.vt(VRd2, 'forca'), _U.ct(2))} {_U.ut('forca')} (biela, 17.4.2.2): aumentar h ou a largura.")
-    return dict(VRd2=VRd2, Vc=Vc, Asw_s=Asw, Asw_s_min=Asw_min, resolve=resolve, texto=texto)
 
 
 # ---------------------------------------------------------------- estribos do bloco (item 8.60, D-193)
@@ -997,6 +1029,10 @@ def dimensionar_bloco(segment, bl, d_inf, d_sup, checks, avisos, pendencias):
         # item 8.67 (D-199): a bitola da corrida parte da da base e sobe até as barras caberem na faixa com espaçamento
         # >= ESP_MIN_PRATICO (10 cm); antes, a bitola da base fixa dava 14 Ø8 a 4,5 cm, inexequível
         phi_cor = _bitola_corrida(phi_base, q, ln['s'], b, B, k, hb, m, fe, ft, fck, fyk, gc, gs)
+        enxuta = None if _ENXUTAS.get() is None else _corrida_enxuta(
+            _ENXUTAS.get(), phi_cor, q, ln['s'], b, B, k, hb, m, fe, ft, D, r['distribution']['spacing'], fck, fyk, gc, gs)
+        if enxuta:
+            phi_cor = enxuta[0]
         d_l = hb - m['cover_soil'] - fe - ft - phi_cor / 2000.
         a_cor = afastamento_corridas(m['cover_soil'], fe, phi_cor / 1000., ft, fyk)
         vl = viga_longitudinal(q, ln['s'], b, hb, d_l, fck, fyk, gc, gs)
@@ -1028,13 +1064,17 @@ def dimensionar_bloco(segment, bl, d_inf, d_sup, checks, avisos, pendencias):
                        'inferior no vão)')
             x0c, x1c = faixa_corridas(k, b, B, a_cor)
             n_as = max(1, int(math.ceil(vl['As_nec'] / area_cor - 1e-9)))
-            n_esp = int(math.ceil((x1c - x0c) / r['distribution']['spacing'] - 1e-9)) + 1
+            s_esp = enxuta[2] if enxuta else r['distribution']['spacing']
+            n_esp = int(math.floor((x1c - x0c) / s_esp + 1e-9)) + 1 if enxuta else \
+                int(math.ceil((x1c - x0c) / s_esp - 1e-9)) + 1
             n_cor = max(n_as, n_esp)
+            vl['passo_corrida'] = enxuta[2] if enxuta else None
             vl.update(n_por_as=n_as, n_por_espacamento=n_esp, x0_corrida=x0c, x1_corrida=x1c)
             As_total = n_cor * area_cor
             mem.append(f"{n_cor} barra(s) corrida(s) Ø{_n(phi_cor, 1)} (C=COR) = máx(⌈As,nec/As1⌉ "
-                       f"= {n_as}; ⌈largura útil {_n(x1c - x0c, 3)} m / s_dist "
-                       f"{_n(r['distribution']['spacing'])} m⌉ + 1 = {n_esp}), na faixa de "
+                       f"= {n_as}; " + (f"largura útil {_n(x1c - x0c, 3)} m c/ {_n(s_esp * 100, 0)} cm: {n_esp}" if enxuta else
+                                        f"⌈largura útil {_n(x1c - x0c, 3)} m / s_dist {_n(s_esp)} m⌉ + 1 = {n_esp}")
+                       + f"), na faixa de "
                        f"{_n(b)} m, em cada face — As,fornecida = {_D._cm2(As_total)} cm²")
             estado = _D.ATENDE if As_total >= vl['As_nec'] - 1e-12 else _D.NAO_ATENDE
         As_ef = As_total                      # ρ1 do cortante pelas corridas (item 6.3b/D-57)

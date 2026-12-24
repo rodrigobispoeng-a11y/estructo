@@ -30,7 +30,6 @@ from estructo.geometria import poligonos as pg
 
 Ponto = tuple[float, float]
 
-INSERCOES = ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4")
 # Posição do ponto de inserção no retângulo, em frações de (b, h) a partir do centro (hipótese D-25)
 _CANTOS = {"Centro": (0.0, 0.0), "Canto 1": (-0.5, -0.5), "Canto 2": (0.5, -0.5), "Canto 3": (0.5, 0.5),
            "Canto 4": (-0.5, 0.5)}
@@ -780,8 +779,8 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
 
 
 def solidos_do_muro(edificio, muro, pavimento_id: str) -> list[Prisma]:
-    """P.6c1: a varredura da seção do muro (concreto e dente) pela linha de referência, uma malha por ocorrência e por
-    polígono da seção (`modelo.muros.malha`); volume exato do poliedro. Cor cinza do concreto, como os outros."""
+    """P.6c1: a varredura da seção do muro (base, fuste e dente num contorno só) pela linha de referência, uma malha por
+    ocorrência (`modelo.muros.malha`); volume exato do poliedro. Cor cinza do concreto, como os outros."""
     from estructo.modelo import muros as mu
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []

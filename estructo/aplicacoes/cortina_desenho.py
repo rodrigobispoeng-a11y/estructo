@@ -68,6 +68,28 @@ def _armadas(d: dict) -> int:
     return int(d.get("n_armadas") or d["n_estacas"])
 
 
+def _proprias(d: dict, armadas: bool = False) -> int:
+    """Estacas que a prancha do trecho conta: a de canto só num dos dois trechos (D-456). Na secante, o canto é uma
+    secundária, então sai também das armadas."""
+    return (_armadas(d) if armadas else int(d["n_estacas"])) - len(d.get("cantos_em") or ())
+
+
+def texto_tipologia(d: dict) -> str:
+    """«JUSTAPOSTA - 8 ESTACAS ø60 C/61,5 (ESTACA DE CANTO EM T1)», embaixo do título do corte típico."""
+    s, D = sd.texto_cm(d["s"]), sd.texto_cm(d["D"])
+    if d["tipologia"] == "Secante":
+        # P.6h5: secundárias (armadas, ø D) e primárias (só concreto, ø Dp), alternadas, secundária nas pontas
+        n_p = int(d["n_estacas"]) - _armadas(d)
+        t = (f"SECANTE - {_proprias(d, armadas=True)} SECUNDÁRIAS ø{D} + {n_p} PRIMÁRIAS "
+             f"ø{sd.texto_cm(d.get('Dp', d['D']))} (SEM ARMADURA) C/{s}")
+    else:
+        t = f"{d['tipologia'].upper()} - {_proprias(d)} ESTACAS ø{D} C/{s}"
+    cantos = d.get("cantos_em") or ()
+    if cantos:
+        t += f" (ESTACA{'S' if len(cantos) > 1 else ''} DE CANTO EM {' E '.join(cantos)})"
+    return t
+
+
 def nome_trecho(cortina, k: int, n: int) -> str:
     return cortina.nome if n == 1 else f"{cortina.nome}-T{k + 1}"
 
@@ -89,6 +111,7 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
         "n_estacas": int(trecho.n_estacas), "comprimento_trecho": float(trecho.comprimento),
         # P.6h5: na secante só as secundárias são armadas (o motor, `resumo["n_armadas"]`); as primárias, de Dp, só concreto
         "n_armadas": int(trecho.analise["resumo"].get("n_armadas") or trecho.n_estacas),
+        "cantos_em": list(trecho.cantos_em),
         "Dp": float(c.get("D_primaria") or c["D"]),
         "topo": topo, "fundo": topo - H, "arrasamento": topo - float(viga["h"]),
         "pe": float(trecho.cota_pe), "ficha": float(trecho.ficha), "comprimento_estaca": float(trecho.comprimento_estaca),
@@ -564,7 +587,7 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
                             # D-780: a armadura para no cobrimento da ponta (antes ia até ela, sem cobrimento)
                             comprimento_m=round(float(d["comprimento_estaca"]) - float(a["cobrimento"]), 6))
     ra = arm.verificar(res, armadura, par, arm.Cargas())
-    doc = de.documento_de_resultado(res, ra, par, _armadas(d), f"{nome} ESTACAS", ESCALA_ESTACA,
+    doc = de.documento_de_resultado(res, ra, par, _proprias(d, armadas=True), f"{nome} ESTACAS", ESCALA_ESTACA,
                                     apoio="VIGA", cota_topo=float(d["arrasamento"]), titulos=False)
     return doc
 
@@ -631,15 +654,11 @@ def documento_corte_e_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
     k = est.escala / 1000.0
     D = d["D"]
     if d["tipologia"] == "Secante":
-        # P.6h5: secundárias (armadas, ø D) e primárias (só concreto, ø Dp), alternadas, secundária nas pontas
-        n_p = int(d["n_estacas"]) - _armadas(d)
-        tipologia = (f"SECANTE - {_armadas(d)} SECUNDÁRIAS ø{sd.texto_cm(D)} + {n_p} PRIMÁRIAS "
-                     f"ø{sd.texto_cm(d.get('Dp', D))} (SEM ARMADURA) C/{sd.texto_cm(d['s'])}")
-        t_est = (f"{nome} ESTACAS SECUNDÁRIAS ø{sd.texto_cm(D)}", f"x{_armadas(d)}", f"(ESCALA 1:{est.escala})")
+        t_est = (f"{nome} ESTACAS SECUNDÁRIAS ø{sd.texto_cm(D)}", f"x{_proprias(d, armadas=True)}",
+                 f"(ESCALA 1:{est.escala})")
     else:
-        tipologia = f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(D)} C/{sd.texto_cm(d['s'])}"
-        t_est = (f"{nome} ESTACAS ø{sd.texto_cm(D)}", f"x{d['n_estacas']}", f"(ESCALA 1:{est.escala})")
-    t_corte = (f"{nome} CORTE TÍPICO", f"(ESCALA 1:{ESCALA_CORTE})", tipologia)
+        t_est = (f"{nome} ESTACAS ø{sd.texto_cm(D)}", f"x{_proprias(d)}", f"(ESCALA 1:{est.escala})")
+    t_corte = (f"{nome} CORTE TÍPICO", f"(ESCALA 1:{ESCALA_CORTE})", texto_tipologia(d))
     # o corte à esquerda do detalhe, afastado o bastante para o título dele não chegar no das estacas
     dx = ce[0] - ENTRE_VISTAS_MM * k - max(cc[2], cc[0] + _largura_titulo(est.escala, *t_corte))
     sd._transladar(corte.objetos, dx, dy)

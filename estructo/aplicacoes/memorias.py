@@ -113,9 +113,6 @@ def memoria_trecho_muro(d, detalhe, elemento_id: str = "") -> me.Memoria:
                       _secoes(objeto, dados, detalhe.posicoes, detalhe.avisos), [], pend)
 
 
-TIPOS_COM_MEMORIA = ("sapata", "alavanca", "muro")
-
-
 FAMILIAS_ESCADA = {"inferior": "longitudinal inferior", "negativa": "negativa", "distribuicao": "distribuição",
                    "reforco": "reforço do canto"}
 

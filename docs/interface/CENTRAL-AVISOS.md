@@ -84,13 +84,13 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 | `av.SAPATAS` | `estructo.fundacoes.sapatas.central.avisos_de_sapatas` | {id da sapata: `ResultadoSapata`} |
 | `av.BROCAS` | `estructo.fundacoes.estacas.broca_carga.avisos_de_brocas` | {id da broca: `VerificacaoBroca`} (`broca_carga.processar`, BR.3, D-1404); BR-01 a BR-05 |
 | `av.INCENDIO` | `estructo.incendio.relatorio.avisos_de_incendio` | `incendio.verificacao.ResultadoIncendio` (INC.3); INC-01 (não atende o TRRF, erro) e INC-02 (não verificado, aviso) |
-| `av.RECALQUES` | `estructo.fundacoes.interacao.central.avisos_de_recalques` | `ModeloConjunto` (SE.10); REC-01 distorção angular, REC-02 recalque diferencial, REC-03 recalque total, REC-04 fundação fora da bacia, REC-05 radier junto de outras fundações, sem o efeito entre eles |
+| `av.RECALQUES` | `estructo.fundacoes.interacao.central.avisos_de_recalques` | `ModeloConjunto` (SE.10); REC-01 distorção angular, REC-02 recalque diferencial, REC-03 recalque total, REC-04 fundação fora da bacia, REC-05 radier junto de outras fundações com parte do efeito mútuo fora da conta (sem sondagem que sirva para o solo dele, D-2862) |
 | `av.MUROS` | `estructo.fundacoes.muros.central.avisos_de_muros` | {id do muro: `ResultadoMuro`} (`calcular_muros`); MUR-01 a MUR-10. Nenhum processamento o passa ainda (como as sapatas: entra com o G05) |
-| `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo` |
+| `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo`; o processamento global passa só os avisos da grelha contra a segurança (`central.DO_GLOBAL`) |
 
 - Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Exceção: os erros graves da
   análise (ANA-, mecanismo e consistência achada ao montar o modelo analítico) são do processamento anterior. O
-  Processar limpa essa origem (`central.limpar(av.ANALISE)`) antes de consultar o bloqueio, e a análise refeita os
+  Processar tira só esses graves da origem (os avisos ficam) antes de consultar o bloqueio, e a análise refeita os
   recalcula; senão, um grave já corrigido travaria o Processar para sempre. Uma frente que
   ainda não existe na versão fica de fora.
 - A frente nova se inscreve em `avisos.FRENTES_DO_MODELO` ou em `avisos.FRENTES_COM_RESULTADO`.

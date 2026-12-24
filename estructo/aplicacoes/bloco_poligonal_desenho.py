@@ -30,21 +30,12 @@ from estructo.desenho.ferros import texto_bitola
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos import poligonal as pg
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
+from estructo.lajes.trelicada import _letra as letras
 
 N_TABELA_VAR = 239
 NIVEIS = bd.NIVEIS + ((N_TABELA_VAR, "Tabela dos comprimentos variáveis"),)
 LINHA_TABELA_MM = 3.0               # altura de cada linha da tabela de comprimentos (modelo: 7,5 cm em 1:25)
 COTA_LADO_T = 1.2                   # cota alinhada do lado a 1,2·t da face
-
-
-def letras(i: int) -> str:
-    """A, B… Z, AA, AB… (sufixo da barra variável: N1A, N1B, como o modelo)."""
-    s = ""
-    i += 1
-    while i:
-        i, r = divmod(i - 1, 26)
-        s = chr(65 + r) + s
-    return s
 
 
 class _Poligonal(bd._Desenho):

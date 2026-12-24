@@ -13,6 +13,7 @@ from estructo.aplicacoes import laje_desenho as ld
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import Ferro
 from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.geometria.basicas import trechos_cruzam as _cruzam
 
 RAIO_LIVRE_MM = 14.0                # até esta distância o símbolo procura lugar sem linha de bloco por baixo
 RAIO_MAX_MM = 22.0                  # além dela, a linha de chamada pode cruzar outra
@@ -33,12 +34,6 @@ def _das_lajes(processadas):
 
 def _corta(a, b, caixa) -> bool:
     return ld._seg_no_retangulo(a, b, caixa)
-
-
-def _cruzam(a, b, c, d) -> bool:
-    def lado(p, q, r):
-        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    return lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0
 
 
 def _dentro(seg, caixa) -> bool:

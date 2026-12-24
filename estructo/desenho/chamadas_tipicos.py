@@ -20,6 +20,8 @@ import math
 import re
 
 from estructo.modelo.elementos import DesenhoPlanta
+from estructo.desenho.colisao_textos import ret_x_segmento as _ret_x_seg
+from estructo.desenho.colisao_textos import ret_x_ret as _ret_x_ret
 
 ENTRELINHA_MAX = 2.4        # alturas de texto entre linhas de base do mesmo bloco
 ALCANCE_LADO = 5.0          # alturas: ponta solta da linha até a borda do bloco
@@ -375,25 +377,6 @@ def _retangulo(p, texto, altura_mm, angulo, alinhar, mm, folga):
     return [(p[0] + c * u - s * v, p[1] + s * u + c * v)
             for u, v in ((u0 - folga, -folga), (u0 + w + folga, -folga), (u0 + w + folga, h + folga),
                          (u0 - folga, h + folga))]
-
-
-def _cruza(a, b, c, d) -> bool:
-    def o(p, q, r):
-        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
-
-
-def _dentro(p, ret) -> bool:
-    sinais = [(b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) for a, b in zip(ret, ret[1:] + ret[:1])]
-    return all(s > 0 for s in sinais) or all(s < 0 for s in sinais)
-
-
-def _ret_x_seg(ret, a, b) -> bool:
-    return _dentro(a, ret) or _dentro(b, ret) or any(_cruza(p, q, a, b) for p, q in zip(ret, ret[1:] + ret[:1]))
-
-
-def _ret_x_ret(r1, r2) -> bool:
-    return any(_ret_x_seg(r1, p, q) for p, q in zip(r2, r2[1:] + r2[:1])) or _dentro(r2[0], r1) or _dentro(r1[0], r2)
 
 
 def _encolhido(ret, folga):

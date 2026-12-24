@@ -364,13 +364,6 @@ def _uma_por_forma(barras):
     return saida
 
 
-def _pontos_ao_longo(p, q, s, recuo):
-    """Pontos de `p` a `q`, a `recuo` das pontas, com vãos de no máximo `s`."""
-    L = math.dist(p, q)
-    n = max(1, math.ceil((L - 2 * recuo) / s - 1e-6))
-    return [tuple(a + (b - a) * (recuo + (L - 2 * recuo) * i / n) / L for a, b in zip(p, q)) for i in range(n + 1)]
-
-
 def concreto_do_corte(arm, ln) -> tuple[list, list, list]:
     """(apoios, retângulo de cada um, polígonos do lance) no corte (s, z) do lance `ln`; também o concreto do 3D (K.9d6)."""
     h, tg, u, L, H = ln.h, ln.tg, ln.u, ln.L, ln.H

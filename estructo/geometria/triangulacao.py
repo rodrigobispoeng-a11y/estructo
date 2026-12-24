@@ -29,6 +29,7 @@ from typing import Sequence
 import numpy as np
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.basicas import anel_aberto as _aberto
 
 Ponto = tuple[float, float]
 EPS = 1e-12
@@ -169,14 +170,6 @@ def _em_ordem(valores: np.ndarray, lote: int = 64):
 def _par_exato(pts: list[Ponto], i: int, j: int) -> float:
     a, b = pts[i], pts[j]
     return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
-
-
-def _aberto(anel: Sequence[Ponto]) -> list[Ponto]:
-    """Anel sem o último ponto repetido (contorno "fechado")."""
-    pts = [tuple(map(float, p)) for p in anel]
-    if len(pts) > 1 and pts[0] == pts[-1]:
-        pts.pop()
-    return pts
 
 
 _GUARDADAS: OrderedDict = OrderedDict()

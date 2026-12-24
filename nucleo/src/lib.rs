@@ -641,6 +641,9 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(textos::interacoes_textos, m)?)?;
     m.add_function(wrap_pyfunction!(copias::copiar_vazios, m)?)?;
     m.add_function(wrap_pyfunction!(caminho_pdf::caminho_pdf, m)?)?;
+    m.add_class::<caminho_pdf::BlocoDePolilinhas>()?;
+    m.add_function(wrap_pyfunction!(caminho_pdf::reta_pdf, m)?)?;
+    m.add_function(wrap_pyfunction!(caminho_pdf::polilinha_pdf, m)?)?;
     m.add_function(wrap_pyfunction!(cores::cores_tqs, m)?)?;
     m.add_function(wrap_pyfunction!(soma::soma_combinacao, m)?)?;
     m.add_function(wrap_pyfunction!(hachuras::hachuras, m)?)?;

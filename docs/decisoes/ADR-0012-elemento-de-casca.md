@@ -101,3 +101,6 @@ singular, e a ligação fica praticamente rotulada, pior a cada refino (teste `t
 O fator é pequeno (γ = 10⁻³·G) porque γ = G trava a membrana com integração 2 × 2. A ligação barra–parede no plano
 (viga engastada na parede, pilar nascendo no muro) passa a ser feita no S.7b por elos rígidos do nó da barra aos nós da
 parede na altura da seção. Isso corrige a justificativa da alternativa 2, sem mudar a escolha.
+
+Nota de 23/12/2026 (K.9d1): o quadrilátero empenado continua recusado por padrão. A escada helicoidal usa a opção
+`Casca.empenada`, que põe o elemento no plano médio e liga cada nó à projeção dele por um braço rígido na normal (D-2723).

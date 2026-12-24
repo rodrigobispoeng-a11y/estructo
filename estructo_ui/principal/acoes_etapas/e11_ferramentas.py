@@ -15,14 +15,17 @@ ACOES = (
     ("calculadora.muro", "abrir_calculadora_muro"),  # P.12b3
     ("calculadora.puncao", "abrir_calculadora_puncao"),  # P.12b4
     ("calculadora.estaca", "abrir_calculadora_estaca"),  # P.12c-estaca
+    ("calculadora.molas", "abrir_calculadora_molas"),  # P.12e4
     ("calculadora.laje", "abrir_calculadora_laje"),  # P.12c-laje
     ("calculadora.escada", "abrir_calculadora_escada"),  # P.12c-escada
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
     ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
+    ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2
     ("calculadora.viga", "abrir_calculadora_viga"),  # V.13b (D-289)
     ("calculadora.viga_protendida", lambda j: j.abrir_calculadora_protendida("viga")),  # W.10
     ("calculadora.laje_protendida", lambda j: j.abrir_calculadora_protendida("laje")),  # W.10
     ("calculadora.pilar", "abrir_calculadora_pilar"),  # U.12e
+    ("calculadora.unidades", "abrir_conversor_unidades"),  # P.12e3
     ("calculadora.secao_obliqua", "abrir_secao_obliqua"),  # U.12f1
     ("janela.paineis", "_mostrar_menu_paineis"),
     ("ferramentas.medir", "medir_distancia"),

@@ -1854,8 +1854,8 @@ def _ferro_da_linha_do_pilar(f, faixa, painel, d: str, escala: int) -> None:
     x = max(xs) if direita else min(xs)
     if d == "x":
         y = ys[0] - alt / 2 * mm
-        # a linha da distribuição na ponta oposta à chamada, longe do comprimento escrito ao longo da barra em y
-        u = min(xs) + (0.1 if direita else 0.9) * (max(xs) - min(xs))
+        # a linha da distribuição na ponta esquerda, além do comprimento escrito à esquerda da barra em y; à direita fica o título do pilar
+        u = min(xs) + 0.1 * (max(xs) - min(xs))
         f.faixa = [[u, f.faixa[0][1]], [u, f.faixa[1][1]]] + list(f.faixa[2:])
     else:
         y = max(ys) + LINHA_DO_PILAR_CHAMADA_MM * mm if acima else min(ys) - (LINHA_DO_PILAR_CHAMADA_MM + alt) * mm

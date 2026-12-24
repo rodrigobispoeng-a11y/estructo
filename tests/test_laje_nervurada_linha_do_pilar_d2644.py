@@ -156,3 +156,9 @@ def test_planta_chamadas_da_tira_sem_encostar(lisa):
             assert not [u for g, u, b in caixas if g is not f and ld._caixas_se_tocam(a, b)], texto
             # nem a linha da distribuição da barra da outra direção
             assert not [g for g in da_tira if g is not f and ld._segmento_corta_caixa(tuple(g.faixa[0]), tuple(g.faixa[1]), a)], texto
+    # a linha da distribuição da barra em x na ponta esquerda dela: à direita da barra em y fica o título do pilar (P11)
+    em_x = [f for f in da_tira if f.faixa[0][0] == f.faixa[1][0]]
+    assert len(em_x) == 2
+    for f in em_x:
+        xs = [q[0] for q in f.pontos]
+        assert f.faixa[0][0] == pytest.approx(min(xs) + 0.1 * (max(xs) - min(xs)), abs=1e-6)

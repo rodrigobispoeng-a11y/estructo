@@ -169,6 +169,7 @@ class Radier:
     posicoes: list = field(default_factory=list)                  # `lajes.armacao.PosicaoLaje`, as barras da prancha
     estacas: list = field(default_factory=list)                   # `radier_estacas.EstacaResultado`; vazio: radier só no solo
     parcela_estacas: dict = field(default_factory=dict)           # combinação característica → fração da carga nas estacas
+    inercia: float | None = None                  # D-2851: a redução no pórtico, com estacas pela sondagem; None: a das lajes
 
     @property
     def ok(self) -> bool:
@@ -738,7 +739,8 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     posicoes, av = rar.posicoes(malhas, reforcos, contornos, h, par, [poli for *_r, poli in pilares])
     return Radier(laje.id, laje.nome, solo, trechos, malhas, reforcos, max(pontos, key=lambda p: p.taxa, default=None), puncao,
                   rar.peso(posicoes), area * h, avisos + av, faltam, pav.id, h, par.cobrimento, par.fck, kv, wk_lim, contornos,
-                  [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes, estacas, res.parcela_das_estacas(estacas, solo) if estacas else {})
+                  [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes, estacas, res.parcela_das_estacas(estacas, solo) if estacas else {},
+                  res.inercias(projeto, edificio, pav.id, 1).get(laje.id))
 
 
 def _primeiro_trecho(edificio, pilar):

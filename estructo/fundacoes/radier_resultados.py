@@ -280,7 +280,8 @@ def _molas_pela_sondagem(r) -> list:
     longe = max(com, key=lambda e: abs(e.fora_da_mola))
     return [me.Paragrafo(f"Molas pela sondagem ({', '.join(dict.fromkeys(e.mola.sondagens for e in com))}), com o efeito de grupo das estacas do radier e "
                          f"a carga de cada uma, de {_br(min(cargas), 1)} a {_br(max(cargas), 1)} tf. A carga vertical final difere dela até "
-                         f"{_br(abs(longe.fora_da_mola) * 100.0, 1)}% ({longe.nome}).")]
+                         f"{_br(abs(longe.fora_da_mola) * 100.0, 1)}% ({longe.nome})."
+                         + (f" Radier com {_br(r.inercia, 2)} da inércia bruta no pórtico." if r.inercia else ""))]
 
 
 def _tabela_parcelas(r) -> me.Tabela:

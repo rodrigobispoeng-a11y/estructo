@@ -294,20 +294,45 @@ def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
     return partes, barras
 
 
+def _dentro_varios(poli, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """PG.61: `_dentro(poli, x, y, 0.0)` de muitos pontos: as mesmas contas por aresta, em vetores."""
+    dentro, no_contorno = np.zeros(len(x), dtype=bool), np.zeros(len(x), dtype=bool)
+    n = len(poli)
+    for k in range(n):
+        (x0, y0), (x1, y1) = poli[k], poli[(k + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        L2 = dx * dx + dy * dy
+        t = np.zeros(len(x)) if L2 == 0 else np.minimum(1.0, np.maximum(0.0, ((x - x0) * dx + (y - y0) * dy) / L2))
+        no_contorno |= (x - x0 - t * dx == 0.0) & (y - y0 - t * dy == 0.0)
+        if dy != 0.0:                       # aresta horizontal não cruza
+            dentro ^= ((y0 > y) != (y1 > y)) & (x < x0 + (y - y0) * dx / dy)
+    return dentro | no_contorno
+
+
 def _integrar(sub, sigma, n: int = 24) -> tuple[float, float, float]:
     """(F, ∫x·σ, ∫y·σ) de σ(x, y) sobre o polígono pela regra do ponto médio numa grade n × n da caixa envolvente
-    (exata para σ constante em polígono de lados alinhados à grade; o ajuste final da treliça fecha o equilíbrio)."""
+    (exata para σ constante em polígono de lados alinhados à grade; o ajuste final da treliça fecha o equilíbrio).
+    PG.61 (24/12/2026, blocos da OBRA-7): `sigma` recebe os vetores de x e y dos pontos de dentro; as somas seguem na
+    ordem da grade, uma parcela por vez (iguais bit a bit às do laço)."""
     xs, ys = [p[0] for p in sub], [p[1] for p in sub]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     hx, hy = (x1 - x0) / n, (y1 - y0) / n
-    F = Sx = Sy = 0.0
-    for i in range(n):
-        for j in range(n):
-            x, y = x0 + (i + 0.5) * hx, y0 + (j + 0.5) * hy
-            if _dentro(sub, x, y, 0.0):
-                f = sigma(x, y) * hx * hy
-                F, Sx, Sy = F + f, Sx + f * x, Sy + f * y
-    return F, Sx, Sy
+    meio = np.arange(n) + 0.5
+    x, y = np.repeat(x0 + meio * hx, n), np.tile(y0 + meio * hy, n)
+    m = _dentro_varios(sub, x, y)
+    if not m.any():
+        return 0.0, 0.0, 0.0
+    x, y = x[m], y[m]
+    f = sigma(x, y) * hx * hy
+    return tuple(float(np.add.accumulate(np.concatenate(([0.0], v)))[-1]) for v in (f, f * x, f * y))
+
+
+def _tensoes_da_zona(zona, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """`zona.concreto.tensao(zona.eps(x, y))` de muitos pontos; a potência da parábola-retângulo ponto a ponto, pelo
+    `**` do Python (o `**` do numpy em vetor não dá sempre o mesmo último algarismo)."""
+    c = zona.concreto
+    t = np.clip(np.asarray(zona.eps(x, y), dtype=float) / c.eps_c2, 0.0, 1.0)
+    return c.alfa_c * c.fcd * (1.0 - np.array([v ** c.n for v in (1.0 - t).tolist()]))
 
 
 def _partes_da_zona(zona, ref, arr, fs) -> list[tuple[float, float, float, float]]:
@@ -323,7 +348,7 @@ def _partes_da_zona(zona, ref, arr, fs) -> list[tuple[float, float, float, float
         if len(rel) < 3 or integrais(rel).a < 1e-12:
             continue
         for sub in dividir_secao(rel):
-            F, Sx, Sy = _integrar(sub, sig)
+            F, Sx, Sy = _integrar(sub, lambda x, y: _tensoes_da_zona(zona, x + ref[0], y + ref[1]))
             for k, (b, f) in enumerate(zip(arr.barras, fs)):
                 if f <= 0 or k in usadas:
                     continue

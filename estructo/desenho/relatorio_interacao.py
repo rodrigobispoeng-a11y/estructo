@@ -141,7 +141,7 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     linhas += [[next((b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or () if b.id == ident), "—"), *["—"] * 8,
                 "Fora do cálculo"] for ident, _t in modelo.fora]
     h.append(tabela(["Bloco", "Pilares", "Estacas", f"Nk máx. ({f})", f"Nk mín. ({f})", f"Admissível ({f})", "Nk/Adm.", "Recalque (mm)", "Armadura do fuste", "Situação"],
-                    linhas, (8, 9, 12, 8, 8, 13, 10, 12, 18, 12)))
+                    linhas, (8, 8.5, 9.4, 6.5, 6.5, 12, 9.6, 11.1, 18.4, 10)))
     h += [Spacer(1, 4), p("Admissível: a de compressão. Nk/Adm.: o maior entre a compressão e, com Nk mín. negativo, a tração.", "nota")]
     avisos = [f"Pórtico: {a}" for a in modelo.avisos] + [t for _i, t in modelo.fora]
     if modelo.sapatas:

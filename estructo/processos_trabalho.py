@@ -325,6 +325,12 @@ def soltar_memorias_de_conta() -> None:
     for memo in (nucleo._MEMORIA_GEOMETRIA, nucleo._MEMORIA_RIGIDEZ, nucleo._MEMORIA_ELEMENTOS, snapshot._MEMORIA_EIXOS):
         memo.clear()
     gc.collect()
+    devolver_memoria()
+
+
+def devolver_memoria() -> None:
+    """Devolve ao sistema a memória que o processo já soltou (no Linux, `malloc_trim`; o Windows devolve sozinho os
+    vetores grandes)."""
     if sys.platform.startswith("linux"):
         try:
             import ctypes

@@ -17,7 +17,7 @@ from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import recalque as rec
 from estructo.fundacoes.interacao import padrao
-from estructo.fundacoes.interacao.perfis import Perfil
+from estructo.fundacoes.interacao.perfis import Perfil, pesos
 
 FATIA = 0.10                             # m, do atrito
 ANEIS = 40                               # da ponta
@@ -60,11 +60,13 @@ def na_mesma_boca(perfil: Perfil, cota: float) -> Perfil:
 
 def mindlin(c, r, z, nu):
     """Recalque × E (1/m) por kN aplicado à profundidade `c`, à distância `r`, na profundidade `z`; vetorial."""
-    r1, r2 = np.sqrt(r * r + (z - c) ** 2), np.sqrt(r * r + (z + c) ** 2)
+    d2, s2, rr, cz = (z - c) ** 2, (z + c) ** 2, r * r, c * z
+    # os inversos multiplicados: a potência de vetor custa várias vezes mais
+    i1, i2 = 1.0 / np.sqrt(rr + d2), 1.0 / np.sqrt(rr + s2)
+    q2 = i2 * i2
     a = 3.0 - 4.0 * nu
     return (1.0 + nu) / (8.0 * math.pi * (1.0 - nu)) * (
-        a / r1 + (8.0 * (1.0 - nu) ** 2 - a) / r2 + (z - c) ** 2 / r1 ** 3 + (a * (z + c) ** 2 - 2.0 * c * z) / r2 ** 3
-        + 6.0 * c * z * (z + c) ** 2 / r2 ** 5)
+        i1 * (a + d2 * i1 * i1) + i2 * (8.0 * (1.0 - nu) ** 2 - a + q2 * (a * s2 - 2.0 * cz + 6.0 * cz * s2 * q2)))
 
 
 class Fonte:
@@ -145,7 +147,11 @@ class Fonte:
 
     def recalques_ao_longe(self, distancias, cota: float, fundo: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
         """Os `recalques` fora do eixo, interpolados numa curva em log da distância: um edifício tem milhares de distâncias entre
-        blocos. Difere da conta direta menos de 0,001 % do que a estaca causa a 1 m; além de 300 m vale o de 300 m."""
+        blocos. Difere da conta direta menos de 0,001 % do que a estaca causa a 1 m; além de 300 m vale o de 300 m. As distâncias já
+        calculadas em `recalques` dispensam a curva."""
+        prof, base = round(max(self.cota_boca - cota, 0.0), 6), round(max(fundo, self.indeslocavel), 6)
+        if all((x, prof, base) in self._memoria for x in np.round(distancias, 6)):
+            return self.recalques(distancias, cota, fundo)
         chave = (round(cota, 6), round(fundo, 6))
         if chave not in self._curvas:
             self._curvas[chave] = CubicSpline(np.log(DISTANCIAS), np.array(self.recalques(DISTANCIAS, cota, fundo)), axis=1)
@@ -167,3 +173,29 @@ class Fonte:
         """A fração da carga que chega à ponta: o que passa da resistência lateral."""
         cargas = np.asarray(cargas, dtype=float)
         return np.maximum(cargas - self.lateral, 0.0) / np.maximum(cargas, 1e-9)
+
+
+def fonte_no_ponto(furos, ponto, criterio: str, cabeca: float, tipo: str, diametro: float, comprimento: float, *,
+                   par: padrao.ParametrosInteracao | None = None) -> tuple[Fonte, tuple[str, ...]]:
+    """(a estaca com a cabeça na cota `cabeca` (m) no perfil médio dos `furos` que valem no `ponto`, avisos). O furo mais próximo tem de servir;
+    outro que não chega à ponta sai da média, com aviso."""
+    par, todos, avisos = par or padrao.parametros(diametro), list(furos), []
+    while True:
+        usados = pesos(todos, ponto, criterio)
+        boca = usados[0][0].cota_boca
+        topo, ruins = max(boca - cabeca, 0.0), []
+        for p, _w in usados[1:]:
+            try:
+                Fonte(na_mesma_boca(p, boca), tipo, diametro, topo, comprimento, par=par)
+            except ValueError as erro:
+                ruins.append(p)
+                avisos.append(f"{p.nome} fora da média ({erro})")
+        if not ruins:
+            break
+        todos = [p for p in todos if not any(p is r for r in ruins)]
+    f = Fonte(usados, tipo, diametro, topo, comprimento, par=par)
+    if f.resistencia <= 0.0:
+        raise ValueError("NSPT zero em toda a estaca")
+    if f.comprimento < comprimento - 1e-6:
+        avisos.append(f"as estacas param na rocha sã, com {fm._n(f.comprimento, 2)} m")
+    return f, tuple(avisos)

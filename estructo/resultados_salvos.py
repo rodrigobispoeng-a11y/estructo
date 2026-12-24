@@ -23,7 +23,7 @@ from estructo import memoria as me
 EXTENSAO = ".resultados"
 FORMATO = 1
 # os grupos com memória passo a passo (`aplicacoes.memorias.memorias_do_grupo`)
-GRUPOS = ("pilares", "vigas", "lajes", "sapatas", "blocos", "muros", "cortinas")
+GRUPOS = ("pilares", "vigas", "lajes", "sapatas", "blocos", "radier", "muros", "cortinas")
 
 
 def caminho_dos_resultados(caminho_projeto) -> Path:

@@ -52,10 +52,12 @@ _PERSISTENTE: dict = {"chave": None, "modelo": {}}
 class memoria:
     """Contexto em que `caixa_ocupada`, a origem da vista e a caixa da relação do aço ficam guardadas. Aninha: o
     guardado vive até o contexto de fora acabar. `chave` (só a linha da tela): o guardado do modelo continua o da
-    operação anterior com a mesma chave (`_PERSISTENTE`)."""
+    operação anterior com a mesma chave (`_PERSISTENTE`). `estrutura` (EM.31, 24/12/2026): o dicionário de quem chama
+    onde fica o de `da_estrutura`, para valer entre as folhas de um processo da emissão (a estrutura da obra dele não
+    muda; se um comando a mudar, `esquecer` o esvazia)."""
 
-    def __init__(self, chave=None):
-        self.chave = chave
+    def __init__(self, chave=None, estrutura: dict | None = None):
+        self.chave, self.estrutura = chave, estrutura
 
     def __enter__(self):
         nivel = getattr(_MEMO, "nivel", 0)
@@ -65,7 +67,8 @@ class memoria:
                 if _PERSISTENTE["chave"] != self.chave:
                     _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = self.chave, {}
                 modelo = _PERSISTENTE["modelo"]
-            _MEMO.guardado, _MEMO.modelo, _MEMO.estrutura = {}, modelo, {}
+            _MEMO.guardado, _MEMO.modelo = {}, modelo
+            _MEMO.estrutura = {} if self.estrutura is None else self.estrutura
         _MEMO.nivel = nivel + 1
         return self
 
@@ -94,7 +97,7 @@ def esquecer(tipos=None) -> None:
             _MEMO.modelo = {}
         _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = None, {}
     if (tipos is None or not set(tipos) <= SO_DESENHOS) and getattr(_MEMO, "estrutura", None):
-        _MEMO.estrutura = {}
+        _MEMO.estrutura.clear()         # no lugar: o dicionário pode ser o de quem abriu a memória (EM.31)
 
 
 def da_estrutura(tipo: str, edificio, conta, *chave):

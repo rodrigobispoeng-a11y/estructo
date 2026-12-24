@@ -390,16 +390,18 @@ def _sha1_do_texto(texto: str) -> str:
     return hashlib.sha1(texto.encode("ascii")).hexdigest()
 
 
-def _texto_e_assinatura(dxf) -> dict:
+def _texto_e_assinatura(dxf, assinatura: str | None = None) -> dict:
     """EM.15 (14/12/2026): o texto guardado e a assinatura dele, para a conferência da emissão seguinte não ler o
-    texto de volta (1,9 s nas 6 plantas da OBRA-3)."""
+    texto de volta (1,9 s nas 6 plantas da OBRA-3). `assinatura`: a `_assinatura(dxf)` já contada por quem chama."""
     texto = _texto_dxf(dxf)
-    return {"dxf": texto, "assinatura": [_sha1_do_texto(texto), _assinatura(dxf), VERSAO_ASSINATURA]}
+    return {"dxf": texto, "assinatura": [_sha1_do_texto(texto), assinatura or _assinatura(dxf), VERSAO_ASSINATURA]}
 
 
-def mesmo_desenho(doc, dxf, separada=None) -> bool:
+def mesmo_desenho(doc, dxf, separada=None, contada: list | None = None) -> bool:
     """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores). `separada`: o
-    `separar_tabela(dxf)` já feito por quem chama (EM.7: a emissão separa uma vez para conferir e trocar)."""
+    `separar_tabela(dxf)` já feito por quem chama (EM.7: a emissão separa uma vez para conferir e trocar). `contada`
+    (EM.31): a lista que recebe a assinatura do `dxf` sem a tabela de consumo (a do inteiro, se ele não tem tabela),
+    para o `trocar_dxf` do mesmo desenho não a contar de novo."""
     guardado = _assinatura_guardada(doc.aplicacao or {})     # E3 (11/12/2026): lido uma vez só
     if e_planta(doc):
         if separada is not None:
@@ -411,9 +413,15 @@ def mesmo_desenho(doc, dxf, separada=None) -> bool:
             regiao = _regiao_da_tabela(dxf)
             if regiao is not None:
                 fora = [e for e in dxf.modelspace() if not _na_tabela(e, regiao)]
-                if fora and guardado == _assinatura_das(fora):
+                sem_tabela = _assinatura_das(fora) if fora else None
+                if contada is not None and sem_tabela:
+                    contada.append(sem_tabela)
+                if sem_tabela == guardado:
                     return True
-    return guardado == _assinatura(dxf)
+    inteiro = _assinatura(dxf)
+    if contada is not None and not contada and separada is None:
+        contada.append(inteiro)
+    return guardado == inteiro
 
 
 def _sem_padrao(e) -> dict:
@@ -457,6 +465,18 @@ def _arred(v):
     return v
 
 
+def _repr_arred(v) -> str:
+    """`repr(_arred(v))`, sem os passos do meio nos tipos de quase todos os atributos (EM.31)."""
+    t = type(v)
+    if t is str:
+        return repr(v)
+    if t is float or t is int:
+        return repr(round(float(v), 6) + 0.0)
+    if t.__name__ == "Vec3":        # pelo nome: a janela principal nasce sem importar o ezdxf (IU.F45)
+        return repr((round(v.x, 6) + 0.0, round(v.y, 6) + 0.0, round(v.z, 6) + 0.0))
+    return repr(_arred(v))
+
+
 def _caminho_da_hachura(c):
     """O contorno da hachura como valores: os vértices da polilinha ou as arestas (tipo e atributos). EM.19: antes
     era o `repr` das arestas, que traz o endereço do objeto, e a hachura de arestas nunca era «a mesma»."""
@@ -479,7 +499,7 @@ def _assinatura_das(entidades) -> str:
             extra = repr([tuple(round(c, 6) + 0.0 for c in v.dxf.location) for v in e.vertices])
         elif e.dxftype() == "HATCH":
             extra = repr([_caminho_da_hachura(c) for c in e.paths])
-        h.update(repr((e.dxftype(), sorted((k, repr(_arred(v))) for k, v in atributos.items()), extra)).encode("utf-8"))
+        h.update(repr((e.dxftype(), sorted((k, _repr_arred(v)) for k, v in atributos.items()), extra)).encode("utf-8"))
     return h.hexdigest()
 
 
@@ -633,11 +653,12 @@ def marcar_entrada(edificio, documento_id: str, chave: str):
 
 
 def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fator: float | None = None,
-               separada=None, entrada: str | None = None):
+               separada=None, entrada: str | None = None, assinatura: str | None = None):
     """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
     caixa nova e, com `escala`, a escala do documento. A largura do corte (`fator_largura`) fica a do documento, a
     não ser que `fator` diga outra (07/12/2026). `separada`: o `separar_tabela(dxf)` já feito (EM.7); a tabela dele
-    é esticada aqui. `entrada` (EM.19): a marca do que refez o desenho (`chave_de_entrada`); sem ela, a marca sai."""
+    é esticada aqui. `entrada` (EM.19): a marca do que refez o desenho (`chave_de_entrada`); sem ela, a marca sai.
+    `assinatura` (EM.31): a que o `mesmo_desenho` do mesmo `dxf` contou (`contada`)."""
     from estructo.modelo import comandos as cm
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not e_desenho_da_tela(doc):
@@ -648,7 +669,7 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
         # de uma folha montada antes, sem o desenho da tabela, continua com ela ao lado)
         dxf, tabela = separada if separada is not None else separar_tabela(dxf)
         if tabela is not None:
-            dif = _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada)
+            dif = _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada, assinatura)
             largura = (tabela_doc.aplicacao or {}).get("largura_mm")
             if largura:                        # a largura do carimbo, no papel, na escala nova (ou na do documento)
                 esticar_tabela(tabela, float(largura) * float(escala or tabela_doc.escala))
@@ -659,17 +680,19 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
         # consumo dela soma na tabela do Superior) e foi montada sem a tabela; refeita ao emitir, ela voltava com a
         # tabela ao lado, a caixa crescia 7 m e a folha travava por sobreposição. Sem a tabela, como foi montada.
         dxf, _tabela = separada if separada is not None else separar_tabela(dxf)
-    return _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada)
+    elif e_planta(doc):
+        assinatura = None               # a tabela fica no desenho: a contada, sem ela, não serve
+    return _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada, assinatura)
 
 
-def _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada=None):
+def _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada=None, assinatura=None):
     from estructo.modelo import comandos as cm
     caixa = _caixa_objeto(_caixa_mm(dxf))
     campos = {"objetos": [caixa], "aplicacao": {**{k: v for k, v in (doc.aplicacao or {}).items()
                                                    if k in ("planta", "coluna_das_notas", "largura_mm",
                                                             "corte_id", "corte", "series", "reacoes")},
                                                 "tipo": APLICACAO, "objetos": [caixa.id],
-                                                **_texto_e_assinatura(dxf)}}
+                                                **_texto_e_assinatura(dxf, assinatura)}}
     fator = fator_largura(doc) if fator is None else float(fator)
     if abs(fator - 1.0) > 1e-9:
         campos["aplicacao"]["fator_largura"] = fator

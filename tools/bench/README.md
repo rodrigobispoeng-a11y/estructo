@@ -22,6 +22,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cotas_iguais_gd32.py` | cotas automáticas de todos os pavimentos em 1:50, 1:75 e 1:100: tempo e impressão digital, para comparar duas versões | `cotas_iguais_gd32.py <raiz> <obra.estr> [...]` |
 | `montar_uma_folha_de_formas.py` | só as folhas de fôrmas dos pavimentos pedidos, neste processo (bom para o py-spy), com tempo e impressão digital; TEXTO=arquivo grava por extenso | `SO=GARAGEM,FUND montar_uma_folha_de_formas.py <raiz> <obra.estr>` |
 | `linha_do_tempo_formas.py` | o que cada processo faz, e quando, nas fôrmas do «Gerar detalhamento»; muda o código do worktree dado | `linha_do_tempo_formas.py <worktree à parte> <obra.estr> <saida.estr>` |
+| `refazer_por_desenho.py` | EM.31: desenhar, conferir e trocar cada planta, corte e nota da emissão, num processo só (SO=texto, SALVAR=obra.estr, PERFIL=arquivo) | `PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen python refazer_por_desenho.py <raiz> <obra.estr> [pasta]` |
 | `pdf_por_folha.py` | EM.30: montar, DXF e PDF de cada planta, uma a uma num processo só (SO=texto, TODAS=1, SEM_DXF=1, PERFIL=arquivo) | `PYTHONHASHSEED=0 python pdf_por_folha.py <raiz> <obra.estr> <pasta> [voltas]` |
 | `comparar_saida.py` | duas pastas de emissão: DXF por entidades e tabelas (layers, linhas, estilos), PDF sem datas | `comparar_saida.py <pasta_a> <pasta_b>` |
 | `medir_interface.py` | operações da interface numa obra grande, cada uma com cProfile próprio | `medir_interface.py <obra.estr> <saida>` |

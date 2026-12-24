@@ -18,7 +18,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as sl
-from sap2000_escadas import MODELOS
+from sap2000_escadas import MODELOS, miolo
 
 from estructo.analitico.solver import casca as cs
 from estructo.escadas_especiais import analise as an
@@ -72,6 +72,25 @@ def _meia_espessura(e: an.EscadaEspecial, m: an.Malha) -> np.ndarray:
     return np.array(saida)
 
 
+def _por_metro(m: an.Malha, x: np.ndarray, u: np.ndarray, c: np.ndarray, a: int, camadas: int) -> np.ndarray:
+    """Média no elemento a dos esforços por metro (`an.GRANDEZAS`), pelo trabalho das forças nodais internas da coluna de sólidos
+    em campos de deformação unitária: ε11 = 1 dá N11, ε11 = z dá M11, γ13 = 1 dá Q1 e assim por diante."""
+    q, n = m.cascas[a], len(m.nos)
+    meio = np.array([m.nos[i] for i in q], float)
+    eixos = cs.eixos(meio)
+    area = np.linalg.norm(np.cross(meio[2] - meio[0], meio[3] - meio[1])) / 2
+    total = np.zeros(8)
+    for k in range(camadas):
+        nos = [i + (k + z) * n for z in (0, 1) for i in q]
+        f = (rigidez(x[nos], c) @ u[(3 * np.array(nos)[:, None] + np.arange(3)).ravel()]).reshape(8, 3) @ eixos.T
+        X, Y, Z = ((x[nos] - meio.mean(axis=0)) @ eixos.T).T
+        o = np.zeros(8)
+        campos = ((X, o, o), (o, Y, o), (Y / 2, X / 2, o), (X * Z, o, -X ** 2 / 2), (o, Y * Z, -Y ** 2 / 2),
+                  (Y * Z / 2, X * Z / 2, -X * Y / 2), (o, o, X), (o, o, Y))
+        total += [float((f * np.array(v).T).sum()) for v in campos]
+    return total / area * [1, 1, 1, -1, -1, -1, 1, 1]      # M > 0 traciona a face de baixo
+
+
 def resolver(e: an.EscadaEspecial, m: an.Malha, camadas: int = 2) -> dict:
     mod, nu = an.modulo(e), an.NU
     g = mod / 2 / (1 + nu)
@@ -111,6 +130,7 @@ def resolver(e: an.EscadaEspecial, m: an.Malha, camadas: int = 2) -> dict:
         if borda:
             ks = [i + z * len(meio) for i in borda for z in range(n)]
             saida[nome] = (r[ks].sum(axis=0), np.cross(x[ks] - meio[borda].mean(axis=0), r[ks]).sum(axis=0))
+    saida["elementos"] = np.array([_por_metro(m, x, u, c, a, camadas) for a in range(len(m.cascas))])
     saida["uz"] = 1000 * float(u[2::3][camadas // 2 * len(meio):(camadas // 2 + 1) * len(meio)].min())
     return saida
 
@@ -128,6 +148,12 @@ def main() -> None:
     for nome, (fo, mo) in r.reacoes.items():
         print(f"{a.modelo} {nome:8s} cascas  F {np.round(fo, 3)}  M {np.round(mo, 3)}")
         print(f"{a.modelo} {nome:8s} sólidos F {np.round(s[nome][0], 3)}  M {np.round(s[nome][1], 3)}")
+    dentro = miolo(e, m)
+    for nome, filas in zip(m.nomes, m.faixas):
+        ks = [k for fila in filas for k in fila if dentro[k]]
+        for g, x, y in zip(an.GRANDEZAS, r.elementos[ks].T, s["elementos"][ks].T):
+            print(f"{a.modelo} {nome}, miolo {g.upper()}: cascas {np.abs(x).max():.3f}, sólidos {np.abs(y).max():.3f}, "
+                  f"dif. {np.abs(x - y).max():.3f}")
     print(f"{a.modelo} uz mín. (mm): cascas {1000 * r.deslocamentos[:, 2].min():.4f}, sólidos {s['uz']:.4f} (malha {a.malha:g})")
 
 

@@ -10,8 +10,10 @@
 **Oráculo** (`tests/test_apoio_rigido_pre6b.py`): à mão, pilar de 0,40. A laje a 0,24 m do centro passa 4 cm da face e não avisa; a 0,26 m passa 6 cm e avisa nos quatro pilares. Outro teste roda o
 processamento pela janela e confere a Central.
 
-**Revisão independente:** a 1ª rodada achou que o aviso ficava na grelha e não chegava à Central, porque nenhum processamento registrava a origem «análise». Corrigido, com teste pela janela.
+**Revisão independente:** a 1ª rodada achou que o aviso ficava na grelha e não chegava à Central, porque nenhum processamento registrava a origem «análise». Corrigido, com teste pela janela. A 2ª aprovou; dos achados menores, o Processar
+cancelado já não apaga o aviso, com teste.
 
 **Pendências**
 - Conferir no EST-PRE-01 o limite de 5 cm; com a resposta, tirar ou manter o aviso.
 - Os outros avisos e erros da grelha e do pórtico (ANA-) continuam fora da Central: decidir quais entram.
+- Trocar de edifício e voltar esvazia as listas de cálculo da Central até reprocessar. Já era assim e vale para todas as frentes.

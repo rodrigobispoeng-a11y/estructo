@@ -89,7 +89,7 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 
 - Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Exceção: os erros graves da
   análise (ANA-, mecanismo e consistência achada ao montar o modelo analítico) são do processamento anterior. O
-  Processar limpa essa origem (`central.limpar(av.ANALISE)`) antes de consultar o bloqueio, e a análise refeita os
+  Processar tira só esses graves da origem (os avisos ficam) antes de consultar o bloqueio, e a análise refeita os
   recalcula; senão, um grave já corrigido travaria o Processar para sempre. Uma frente que
   ainda não existe na versão fica de fora.
 - A frente nova se inscreve em `avisos.FRENTES_DO_MODELO` ou em `avisos.FRENTES_COM_RESULTADO`.

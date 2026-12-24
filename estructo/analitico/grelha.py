@@ -4643,8 +4643,8 @@ class _Gerador:
                                 pg.ponto_no_poligono(q, f) != pg.FORA for _v, _x, _e, fx in self.faixas for f in fx))
             if trechos and not ligado and any(pg.ponto_no_poligono(q, k) != pg.FORA for k in contornos for q in (*poli, c)):
                 self.aviso("K3-LAJE-NO-PILAR-DA-PECA", f"{pilar.nome}: com o critério da laje junto do pilar desligado, ela apoia também no pilar, "
-                           "e a viga pré-moldada, só na outra parte. O momento no pilar e a reação no consolo saem menores, contra a segurança "
-                           "(D-2837)", pilar.id)
+                           "e a viga pré-moldada, só na outra parte. O momento no pilar e a reação no consolo saem menores, contra a segurança. "
+                           "Religue o critério ou confira os dois à mão (D-2837)", pilar.id)
             elif trechos and precisa:
                 self.aviso("K3-LAJE-NO-PILAR-DA-PECA", f"{pilar.nome}: a laje passa da face do pilar oposta à viga pré-moldada, sem viga junto "
                            "dessa face, e apoia também no pilar. O momento no pilar sai menor, contra a segurança. Lance uma viga encostada na "

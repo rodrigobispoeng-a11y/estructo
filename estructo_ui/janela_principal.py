@@ -7165,7 +7165,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # pedido da frente de Análise (14/11/2026): os erros graves da análise (mecanismo, nó solto) são do
         # processamento anterior e o novo os refaz; mantidos, um grave já corrigido travaria o Processar para sempre
         if av.ANALISE in self.central.por_origem:
-            self.central.limpar(av.ANALISE)
+            # os avisos ficam: valem enquanto os resultados valem, também com o Processar cancelado (PRE.6b)
+            ficam = [a for a in self.central.por_origem[av.ANALISE] if a.gravidade != av.ERRO_GRAVE]
+            if ficam:
+                self.central.registrar(av.ANALISE, ficam)
+            else:
+                self.central.limpar(av.ANALISE)
             self.central_avisos.mostrar(self.central, {p.id: p.nome for p in (self._edificio_selecionado() or
                                                                                self.projeto.edificios[0]).pavimentos})
         graves = self.central.avisos(gravidade=av.ERRO_GRAVE)

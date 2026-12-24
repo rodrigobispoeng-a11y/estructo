@@ -266,6 +266,47 @@ def test_portico_e_grelha_com_o_balanco_na_montagem():
     barras, m = _extremos(s, r, _viga(e).id)
     ponta = next(b for b in barras if b.origem[0].intervalo[0] >= 7.99)
     assert 4.86 - 0.01 <= m[ponta.id][0] <= 6.01
+    g = grelha.carregada(p, e, e.pavimentos[1].id, 1)
+    r = ss.resolver_snapshot(g, "PP")
+    ponta = min((b for b in g.barras if b.tipo == "grelha_viga"), key=lambda b: abs(b.origem[0].intervalo[0] - 8.0))
+    assert 4.86 - 0.01 <= abs(r.esforcos[ponta.id][4]) <= 6.01
+
+
+@pytest.mark.parametrize("largura, na_face", [(1.2, True), (1.5, True), (2.4, True), (2.4, False), (3.6, False)])
+def test_pilar_largo_tambem_articula(largura, na_face):
+    """O vão do peso próprio fica biapoiado também no pilar largo: 3 kN/m entre o vão das faces e o dos centros."""
+    d = largura / 2 if na_face else 0.0
+    p, e = portico(pontos=((-d, 0.0), (16.0 + d, 0.0)))
+    for q in e.pilares:
+        for lance in q.lances:
+            lance.b = largura
+    for s in (grelha.carregada(p, e, e.pavimentos[1].id, 1), _portico(p, e)):
+        assert not list(s.erros)
+        r = ss.resolver_snapshot(s, "PP")
+        barras = [b for b in s.barras if b.origem and b.origem[0].elemento_id == _viga(e).id and b.origem[0].intervalo]
+        soltas = [(b, k) for b in barras for k, lib in ((4, b.liberacoes_i), (10, b.liberacoes_j))
+                  if lib[4] or (b.articulacao_i if k == 4 else b.articulacao_j)[:1] == (0.0,)]
+        assert len(soltas) == 4 and all(abs(r.esforcos[b.id][k]) < 1e-6 for b, k in soltas)
+        if barras[0].tipo == "grelha_viga":
+            maior = max(-r.esforcos[b.id][10] for b in barras)
+            assert 3 * (8 - largura) ** 2 / 8 * 0.98 <= maior <= 3 * 8 ** 2 / 8 * 1.01
+
+
+def test_dividir_e_unir_levam_a_articulacao_do_apoio_certo():
+    p, e = portico()
+    v = _viga(e)
+    v.articulacoes = [{"s": 0.0, "lado": "inicio", "flexao": 0.8}, {"s": 8.0, "lado": "fim", "flexao": 0.5},
+                      {"s": 8.0, "lado": "inicio", "flexao": 0.6}]
+    v.fixidez_fim = 0.4
+    comandos.aplicar(e, comandos.dividir_viga(e, v.id, 8.0, "V2"))
+    a, b = e.pavimentos[1].vigas
+    assert a.articulacoes == [{"s": 0.0, "lado": "inicio", "flexao": 0.8}, {"s": 8.0, "lado": "fim", "flexao": 0.5}]
+    assert b.articulacoes == [{"s": 0.0, "lado": "inicio", "flexao": 0.6}]
+    assert (a.fixidez_inicio, a.fixidez_fim, b.fixidez_inicio, b.fixidez_fim) == (0.0, 0.0, 0.0, 0.4)
+    comandos.aplicar(e, comandos.unir_vigas(e, a.id, b.id))
+    unida, = e.pavimentos[1].vigas
+    assert {(x["s"], x["lado"]): x["flexao"] for x in unida.articulacoes} == {
+        (0.0, "inicio"): 0.8, (8.0, "fim"): 0.5, (8.0, "inicio"): 0.6, (16.0, "fim"): 0.4}
 
 
 def test_grelha_do_modelo_articula_o_peso_e_engasta_o_resto():

@@ -4480,10 +4480,10 @@ class _Gerador:
             return False
         intervalos = self._barras_da_viga(v, k0)
         for a in ligacoes if intervalos else ():
-            k = articulacao.barra_da_ponta(intervalos, a["s"], a["lado"])
+            k = lig.barra_da_ponta(intervalos, a)
             if k is None:
-                self.aviso("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
-                           "viga nessa ponta; a viga ficou contínua ali (PRE.6a)", v.id)
+                self.erro("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
+                          "viga nessa ponta; confira o apoio dela (PRE.6a)", v.id)
                 continue
             p, f, b = "i" if a["lado"] == "inicio" else "j", articulacao.fatores(a)[0], self.barras[k]
             campos = {f"rotula_caso_{p}": True} if a.get(lig.ROTULA_NO_PESO) and f > 0.0 else {}

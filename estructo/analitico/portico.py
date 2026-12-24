@@ -1637,7 +1637,11 @@ class _Gerador:
         intervalos = [(k, *self.barras[k].origem[0].intervalo) for k, *_r in criadas]
         for a in arts:
             s, lado = float(a.get("s", 0.0)), a.get("lado", "inicio")
-            k = articulacao.barra_da_ponta(intervalos, s, lado)
+            k = lig.barra_da_ponta(intervalos, a) if "face" in a else articulacao.barra_da_ponta(intervalos, s, lado)
+            if k is None and "face" in a:                    # PRE.6a: contínua, daria menos positivo que o real
+                self.erro("K2-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {s:.2f} m sem barra da viga "
+                          "nessa ponta; confira o apoio dela (PRE.6a)", v.id)
+                continue
             if k is None:
                 self.aviso("K2-ARTICULACAO-SEM-TRECHO", f"{v.nome}: articulação em s = {s:.2f} m sem trecho de viga "
                            "nessa ponta; ignorada (D-2290)", v.id)

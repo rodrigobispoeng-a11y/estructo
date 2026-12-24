@@ -592,6 +592,8 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             es = [dm.EsforcoPilar(nome, n, my, -mx) for nome, n, mx, my in esforcos.get(pilar.id, ()) if n > 0.0]
             if not es:
                 raise dm.ErroPuncao(f"{pilar.nome}: sem compressão nas combinações de ELU: arrancamento não verificado")
+            if face == INFERIOR and any(n < 0.0 for _c, n, _mx, _my in esforcos.get(pilar.id, ())):   # a estaca avisa em _puncao_das_estacas
+                faltam.append(f"{pilar.nome}: pilar tracionado em combinação de ELU: arrancamento não verificado")
             es = dm.girar_esforcos(es, ang)
             caixa_g = dm._caixa(poli)
             local = [dm._girar(q, -ang, centro) for q in poli] if ang else poli

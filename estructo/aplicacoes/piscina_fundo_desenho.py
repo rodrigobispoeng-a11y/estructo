@@ -17,6 +17,8 @@ As marcas são as da piscina (`piscinas.armacao`): o N1 dos cortes é o N1 das p
 """
 from __future__ import annotations
 
+import copy
+import itertools
 import math
 
 from estructo.aplicacoes import laje_desenho as ld
@@ -38,6 +40,7 @@ from estructo.desenho import ferro_desenho as fd
 from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import Ferro
+from estructo.desenho.ferros import aco_da_bitola
 from estructo.piscinas import armacao as ar
 
 ESCALA_PADRAO = 25            # todo o detalhamento da piscina em 1:25 (pedido de 28/11/2026 17h11 Cuiabá)
@@ -50,6 +53,7 @@ ACOS = {"CA-50": "50A", "CA-60": "60A"}
 # a barra em x a 30 % da altura e a faixa dela a 20 % do trecho reto; a barra em y a 70 % da largura, a faixa a 80 %
 POS_BARRA = {"a": 0.30, "b": 0.70}
 POS_FAIXA = {"a": 0.20, "b": 0.80}
+ARRANJOS_MAX = 400               # arranjos tentados numa planta: um fundo pequeno pode não ter nenhum livre
 AFASTA_ROTULO_MM = 1.5          # papel livre entre o contorno do fundo e o título da parede
 
 
@@ -64,7 +68,7 @@ def _ferro(arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, tr: ar.Trecho, caixa:
     x0, y0, x1, y1 = caixa
     e0, f0, e1, f1 = apoios or caixa
     cs = arm.cobrimento_solo
-    dobra = pos.pernas[0] / 100.0
+    dobra = pos.pernas[0] / 100.0 if len(pos.pernas) > 1 else 0.0        # reta: a tampa fina do reservatório
     positiva = tr.rotulo == "inferior"
     if tr.direcao == "a":                                  # paralela a x
         y = y0 + pos_barra["a"] * (y1 - y0)
@@ -80,7 +84,10 @@ def _ferro(arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, tr: ar.Trecho, caixa:
         pts = [(x + sg * dobra, ya), (x, ya), (x, yb), (x + sg * dobra, yb)]
         u = y0 + cs + pos_faixa["b"] * (y1 - y0 - 2 * cs)
         ini, fim = (x0 + cs, u), (x1 - cs, u)
-    return Ferro(pontos=pts, bitola=pos.diametro, aco=ACOS.get(arm.aco, "50A"), marca=int(pos.nome[1:]),
+    if dobra == 0.0:
+        pts = pts[1:3]
+    return Ferro(pontos=pts, bitola=pos.diametro,
+                 aco=aco_da_bitola(pos.diametro, ACOS.get(arm.aco, "50A")), marca=int(pos.nome[1:]),
                  faixa=[ini, fim, _espacamento(tr), tr.quantidade], tipo="generico", comprimento_cm=pos.comprimento,
                  arcos=None if pos.diametro >= ld.BITOLA_COM_ARCO else [])
 
@@ -130,49 +137,71 @@ def _forma(objetos: list, calc, lj, mm: float) -> None:
         w = largura_do_texto_mm(rot, ROTULO_MM) * mm
         folga = AFASTA_ROTULO_MM * mm
         if abs(ux) >= abs(uy):                           # horizontal: acima da de cima, abaixo da de baixo
-            if my >= cy:
+            if y0 + 3 * e < my < y1 - 3 * e:             # a divisória do reservatório: o título em cima dela
+                y = my + e + folga
+            elif my >= cy:
                 y = max(y1, my + e) + folga
             else:
                 y = min(y0, my - e) - folga - ROTULO_MM * mm
             objetos.append(_texto(N_ROTULO, rot, (mx - w / 2, y), ROTULO_MM))
             objetos[-1].fora = (0.0, 1.0 if my >= cy else -1.0)
+            if y0 + 3 * e < my < y1 - 3 * e:
+                objetos[-1].corre = (0, min(xa, xb), max(xa, xb), w)
         else:                                            # vertical: girado 90°, à direita da da direita e à esquerda
-            if mx >= cx:
+            if x0 + 3 * e < mx < x1 - 3 * e:
+                x = mx - e - folga
+            elif mx >= cx:
                 x = max(x1, mx + e) + folga + ROTULO_MM * mm
             else:
                 x = min(x0, mx - e) - folga
             objetos.append(_texto(N_ROTULO, rot, (x, my - w / 2), ROTULO_MM, angulo=math.pi / 2))
             objetos[-1].fora = (1.0 if mx >= cx else -1.0, 0.0)
+            if x0 + 3 * e < mx < x1 - 3 * e:
+                objetos[-1].corre = (1, min(ya, yb), max(ya, yb), w)
 
 
-def _arranjos():
-    """Os arranjos tentados, o padrão primeiro."""
+def _arranjos(com_aberturas: bool = False):
+    """Os arranjos tentados, o padrão primeiro. Com aberturas a evitar, as faixas têm mais lugares."""
+    faixas_b, faixas_a = ((0.80, 0.70, 0.30, 0.20), (0.20, 0.30, 0.70, 0.80)) if com_aberturas else (
+        (0.80, 0.50, 0.20), (0.20, 0.50, 0.80))
     yield POS_BARRA, POS_FAIXA, (0.5, 0.5)
-    for fn in ((0.5, 0.5), (0.3, 0.7), (0.3, 0.5), (0.5, 0.7)):
-        for b in (0.70, 0.80, 0.60, 0.85):
-            for a in (0.30, 0.20, 0.40):
-                for fb in (0.80, 0.50, 0.20):
-                    for fa in (0.20, 0.50, 0.80):
+    nomes = ((0.5, 0.5), (0.3, 0.7), (0.3, 0.5), (0.5, 0.7))
+    if com_aberturas:                         # quatro células: o centro é o cruzamento das divisórias
+        nomes = ((0.5, 0.5), (0.18, 0.44), (0.3, 0.66), (0.7, 0.66), (0.25, 0.72), (0.62, 0.62))
+    for fn in nomes:
+        for b in (0.70, 0.80, 0.60, 0.85) + ((0.55,) if com_aberturas else ()):
+            for a in (0.30, 0.20, 0.40) + ((0.62,) if com_aberturas else ()):
+                for fb in faixas_b:
+                    for fa in faixas_a:
                         yield {"a": a, "b": b}, {"a": fa, "b": fb}, fn
 
 
 def _caixas_de_texto(objetos: list, escala: int, mm: float) -> list:
-    """(dono, x0, y0, x1, y1) de cada texto (m), a partir do ponto de inserção (canto inferior esquerdo) e do ângulo."""
+    """(dono, x0, y0, x1, y1) de cada texto (m), a partir do ponto de inserção e do ângulo: o canto
+    inferior esquerdo nos textos da planta, o meio da base nos do ferro (`ferro_desenho`)."""
     saida = []
 
-    def caixa(dono, t):
+    def caixa(dono, t, no_meio=False):
         (x, y), h = t.pontos[0], t.altura_texto * mm
         w = largura_do_texto_mm(t.texto, t.altura_texto) * mm
+        if no_meio:
+            x, y = x - math.cos(t.angulo) * w / 2, y - math.sin(t.angulo) * w / 2
         if abs(t.angulo) < 1e-9:
             saida.append((dono, x, y, x + w, y + h))
-        else:                                              # 90°: sobe a partir do ponto, as letras para −x
+        elif abs(abs(t.angulo) - math.pi / 2) < 1e-6:      # 90°: sobe a partir do ponto, as letras para −x
             saida.append((dono, x - h, y, x, y + w))
+        else:                                              # inclinado (diagonal da abertura): em pedaços quadrados
+            c, s = math.cos(t.angulo), math.sin(t.angulo)
+            n = max(1, round(w / h))
+            for i in range(n):
+                xm, ym = x + c * (i + 0.5) * w / n - s * h / 2, y + s * (i + 0.5) * w / n + c * h / 2
+                saida.append((dono, xm - 0.6 * h, ym - 0.6 * h, xm + 0.6 * h, ym + 0.6 * h))
     for k, o in enumerate(objetos):
         if o.anotacao is not None:
             caixa(k, o.anotacao)
         elif o.ferro is not None:
             for t in fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE).textos:
-                caixa(k, t)
+                caixa(k, t, no_meio=True)
     return saida
 
 
@@ -194,6 +223,63 @@ def _afastar_titulos_das_paredes(objetos: list, escala: int, mm: float) -> None:
             o.anotacao.pontos[0] = (x + fora[0] * 0.5 * mm, y + fora[1] * 0.5 * mm)
 
 
+def _linhas_da_planta(objetos: list) -> list:
+    """Os trechos retos das barras, das faixas e das formas."""
+    linhas = [q for o in objetos if o.ferro is not None for q in
+              (*itertools.pairwise(o.ferro.pontos), *([o.ferro.faixa[:2]] if o.ferro.faixa else []))]
+    return linhas + [q for o in objetos if o.primitiva is not None for q in
+                     itertools.pairwise([*o.primitiva.pontos, *(o.primitiva.pontos[:1] if o.primitiva.fechada else [])])]
+
+
+def _afastar_nome_das_linhas(objetos: list, contorno, escala: int, mm: float) -> None:
+    """RS.5: o nome da laje do reservatório e o «h=» vão juntos ao lugar livre mais perto, sem tocar linha nem texto."""
+    nomes = [k for k, o in enumerate(objetos) if o.anotacao is not None and o.nivel == N_NOME]
+    cx = _caixas_de_texto(objetos, escala, mm)
+    meus, outros = [c[1:] for c in cx if c[0] in nomes], [c[1:] for c in cx if c[0] not in nomes]
+    linhas, f = _linhas_da_planta(objetos), 1.0 * mm
+    a0, b0 = min(c[0] for c in meus) - f, min(c[1] for c in meus) - f
+    a1, b1 = max(c[2] for c in meus) + f, max(c[3] for c in meus) + f
+    obstaculos = outros + [(min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])) for p, q in linhas]
+    x0, y0, x1, y1 = ar._caixa(contorno)
+    passo = 2.0 * mm
+    lugares = sorted(((i * passo, j * passo) for i in range(-int((a0 - x0) / passo), int((x1 - a1) / passo) + 1)
+                      for j in range(-int((b0 - y0) / passo), int((y1 - b1) / passo) + 1)), key=lambda v: math.hypot(*v))
+    for dx, dy in lugares:
+        if not any(a0 + dx < c1 and c0 < a1 + dx and b0 + dy < d1 and d0 < b1 + dy for c0, d0, c1, d1 in obstaculos):
+            for k in nomes:
+                t = objetos[k].anotacao
+                t.pontos[0] = (t.pontos[0][0] + dx, t.pontos[0][1] + dy)
+            return
+
+
+def _acomodar_titulos_das_divisorias(objetos: list, escala: int, mm: float) -> None:
+    """O título da divisória do reservatório corre ao longo dela até o lugar em que não toca texto nem linha."""
+    linhas = _linhas_da_planta(objetos)
+    f = 0.5 * mm
+    for k, o in enumerate(objetos):
+        if getattr(o, "corre", None) is None:
+            continue
+        i, lo, hi, w = o.corre
+        melhor = None
+        for fr in (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85, 0.45, 0.55):
+            v = lo + fr * (hi - lo) - w / 2
+            if v < lo or v + w > hi:
+                continue
+            p = list(o.anotacao.pontos[0])
+            p[i] = v
+            o.anotacao.pontos[0] = tuple(p)
+            cx = _caixas_de_texto(objetos, escala, mm)
+            _k, a0, b0, a1, b1 = next(c for c in cx if c[0] == k)
+            n = sum(1 for d, c0, d0, c1, d1 in cx if d != k and a0 - f < c1 and c0 - f < a1 and b0 - f < d1 and d0 - f < b1)
+            n += sum(1 for (xa, ya), (xb, yb) in linhas if min(xa, xb) < a1 and max(xa, xb) > a0 and min(ya, yb) < b1
+                     and max(ya, yb) > b0)
+            if melhor is None or n < melhor[0]:
+                melhor = (n, tuple(p))
+        if melhor is not None:
+            o.anotacao.pontos[0] = melhor[1]
+        o.fora = None
+
+
 def _colisoes(objetos: list, escala: int, mm: float, sem_titulos: bool = False) -> int:
     """Quantos pares de textos de donos diferentes se tocam (com 0,5 mm de papel de folga). `sem_titulos`: sem os
     títulos das paredes, que se afastam depois (`_afastar_titulos_das_paredes`)."""
@@ -209,19 +295,66 @@ def _colisoes(objetos: list, escala: int, mm: float, sem_titulos: bool = False) 
     return n
 
 
+def _textos_na_faixa(objetos: list, escala: int, mm: float) -> int:
+    """Quantos textos ficam em cima da linha de uma faixa que corre ao longo deles."""
+    cx, n = _caixas_de_texto(objetos, escala, mm), 0
+    for k, o in enumerate(objetos):
+        if o.ferro is None or not o.ferro.faixa:
+            continue
+        i = 0 if abs(o.ferro.faixa[0][1] - o.ferro.faixa[1][1]) < 1e-9 else 1
+        v = o.ferro.faixa[0][1 - i]
+        n += sum(1 for d, *c in cx if d != k and c[3 - i] - c[1 - i] < c[2 + i] - c[i] and c[1 - i] < v < c[3 - i])
+    return n
+
+
+def _nome_na_parede(objetos: list, calc, lj, escala: int, mm: float, evitar: tuple = ()) -> int:
+    """1 quando o nome da laje cai sobre uma parede do meio dela (a divisória do reservatório) ou uma abertura."""
+    nomes = {k for k, o in enumerate(objetos) if o.anotacao is not None and o.nivel == N_NOME}
+    caixas = [c[1:] for c in _caixas_de_texto(objetos, escala, mm) if c[0] in nomes]
+    if any(c[0] < w[2] and c[2] > w[0] and c[1] < w[3] and c[3] > w[1] for c in caixas for w in evitar):
+        return 1
+    x0, y0, x1, y1 = ar._caixa(lj.contorno)
+    for p in calc.entrada.paredes:
+        e = p.espessura / 2
+        a, b = sorted((p.p0[0], p.p1[0])), sorted((p.p0[1], p.p1[1]))
+        w = (a[0] - e, b[0] - e, a[1] + e, b[1] + e)
+        if (x0 + 3 * e < w[0] and w[2] < x1 - 3 * e) or (y0 + 3 * e < w[1] and w[3] < y1 - 3 * e):
+            if any(c[0] < w[2] and c[2] > w[0] and c[1] < w[3] and c[3] > w[1] for c in caixas):
+                return 1
+    return 0
+
+
+def _cruzamentos(objetos: list, caixas: tuple) -> int:
+    """Quantas vezes as barras representativas e as faixas passam por cima das caixas a evitar (aberturas)."""
+    n = 0
+    for o in objetos:
+        if o.ferro is None or not o.ferro.faixa:
+            continue
+        reta = max(itertools.pairwise(o.ferro.pontos), key=lambda q: math.dist(*q))
+        for (xa, ya), (xb, yb) in (reta, o.ferro.faixa[:2]):
+            n += sum(1 for x0, y0, x1, y1 in caixas if min(xa, xb) < x1 and max(xa, xb) > x0 and min(ya, yb) < y1
+                     and max(ya, yb) > y0)
+    return n
+
+
 def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPiscina | None = None,
-              laje: str | None = None) -> dd.DocumentoDesenho | None:
+              laje: str | None = None, lj=None, extras: list | None = None, evitar: tuple = (),
+              tipo: str = "PISCINA") -> dd.DocumentoDesenho | None:
     """A planta `face` ("inferior" = positiva, "superior" = negativa) do fundo `laje` da piscina (nome; None = o
-    primeiro apoiado no solo); None sem barras na face. Com prainha ou desnível, cada laje do fundo tem as suas."""
+    primeiro apoiado no solo); None sem barras na face. Com prainha ou desnível, cada laje do fundo tem as suas.
+
+    RS.2 (reservatório): `lj` é a própria laje (o fundo ou a tampa), `extras` os objetos do reforço das aberturas,
+    `evitar` as caixas (x0, y0, x1, y1) que a barra representativa e a faixa não cruzam e `tipo` o nome no título."""
     if escala not in ESCALAS_ACEITAS:
         raise ValueError("escala da planta do fundo deve ser 1:20, 1:25, 1:50, 1:75 ou 1:100")
     arm = arm or ar.armar(calc)
     mm = escala / 1000.0
-    lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo and laje in (None, lj.nome))
+    if lj is None:
+        lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo and laje in (None, lj.nome))
     caixa = ar._caixa(lj.contorno)
     apoios = ar.caixa_de_armacao(calc.entrada, lj)
     trechos = [(pos, tr) for pos in arm.posicoes if pos.parte == "fundo" for tr in pos.trechos
-               if tr.superficie == lj.nome and tr.rotulo == face]
+               if tr.superficie == lj.nome and tr.rotulo == face and tr.corte is None]
     if not trechos:
         return None
     x0, y0, x1, y1 = caixa
@@ -241,20 +374,33 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
         ld._centrar_chamadas_longas(ferros, mm)
         ld._afastar_textos_das_faixas(ferros, mm)
         ld._centrar_chamadas_no_ferro(ferros, mm)
-        return objetos
+        return objetos + copy.deepcopy(extras or [])
 
     # o arranjo padrão (barras a 30 % e 70 %, faixas a 20 % e 80 %, nome no centro); num fundo pequeno (prainha), em
     # que os textos se encostam, as barras, as faixas e o nome mudam de lugar até nenhum texto tocar outro (regra de
     # textos afastados, 22/11/2026)
     melhor = None
-    for pb, pfx, fn in _arranjos():
+    ruins, tentados = set(), 0
+    for pb, pfx, fn in _arranjos(bool(evitar) or tipo != "PISCINA"):
+        if fn in ruins:                                    # o nome caiu numa parede: nenhum arranjo das barras o salva
+            continue
+        tentados += 1
         objetos = montar(pb, pfx, fn)
-        n = _colisoes(objetos, escala, mm, sem_titulos=True)
+        if tipo != "PISCINA" and melhor is not None and _nome_na_parede(objetos, calc, lj, escala, mm, evitar):
+            ruins.add(fn)
+            continue
+        n = _colisoes(objetos, escala, mm, sem_titulos=True) + _cruzamentos(objetos, evitar) \
+            + _nome_na_parede(objetos, calc, lj, escala, mm, evitar)
+        if tipo != "PISCINA":
+            n += _textos_na_faixa(objetos, escala, mm)
         if melhor is None or n < melhor[0]:
             melhor = (n, objetos)
-        if n == 0:
+        if n == 0 or tentados >= ARRANJOS_MAX:
             break
     objetos = melhor[1]
+    if tipo != "PISCINA":
+        _afastar_nome_das_linhas(objetos, lj.contorno, escala, mm)
+    _acomodar_titulos_das_divisorias(objetos, escala, mm)
     _afastar_titulos_das_paredes(objetos, escala, mm)
     rotulo = dict(FACES)[face]
     nome = f"{calc.nome} {lj.nome} - {rotulo}"
@@ -274,7 +420,7 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
     esquerda = min(min(p[0] for p in pr.pontos) for o in objetos if (pr := o.primitiva) is not None)
     base_escala = y_topo + ESPACO_TITULO_MM * mm
     objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (esquerda, base_escala), ESCALA_MM))
-    objetos.append(_texto(N_TITULO, f"PISCINA {nome}", (esquerda, base_escala + 2.2 * ESCALA_MM * mm), TITULO_MM))
+    objetos.append(_texto(N_TITULO, f"{tipo} {nome}", (esquerda, base_escala + 2.2 * ESCALA_MM * mm), TITULO_MM))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=objetos)
     doc.aplicacao = {"tipo": "piscina", "piscina": calc.nome, "fundo": lj.nome, "formato": fd.FORMATO_LAJE,

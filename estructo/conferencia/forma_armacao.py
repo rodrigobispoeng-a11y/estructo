@@ -40,7 +40,7 @@ def _referencias(doc) -> list[tuple[str, str]]:
     if tipo == "laje":
         return [("laje", str(x["id"])) for x in app.get("lajes_3d") or [] if x.get("id")] or \
             [("laje", str(x)) for x in app.get("lajes") or []]
-    if tipo == "escada" and app.get("escada_id"):
+    if tipo in ("escada", "escada_especial") and app.get("escada_id"):
         return [("escada", str(app["escada_id"]))]
     if tipo == "alavanca":
         refs = [("alavanca", n) for n in _nomes(dados.get("nome") or doc.nome)]

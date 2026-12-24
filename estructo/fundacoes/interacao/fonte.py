@@ -30,6 +30,15 @@ def nspt(perfil: Perfil, prof: float) -> float:
     return next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1])
 
 
+def leitura_por_metro(perfil: Perfil, topo: float) -> Perfil:
+    """O furo com uma leitura por metro contado da cabeça `topo` (m, da boca), a do fim de cada metro ou a primeira abaixo dele, como na
+    referência (D-2796). Com a cabeça num metro inteiro da sondagem, é o próprio furo."""
+    ultima = max(z for z, _n in perfil.spt)
+    inicio = topo % 1.0
+    fins = [inicio + k for k in range(math.ceil(ultima - inicio - 1e-9) + 1)]
+    return replace(perfil, spt=tuple((z, nspt(perfil, z)) for z in fins if z > 1e-9))
+
+
 def dados_da_estaca(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, fck: float | None):
     return ce.DadosEstacaIsolada(nome=perfil.nome, tipo=tipo, diametro=diametro, topo=topo, ponta=topo + comprimento, fck=fck,
                                  nivel_agua=perfil.nivel_agua, camadas=list(perfil.camadas), spt=list(perfil.spt))
@@ -70,8 +79,9 @@ class Fonte:
         self.cota_boca = perfis[0][0].cota_boca
         self.perfis = perfis = [(na_mesma_boca(p, self.cota_boca), w) for p, w in perfis]
         self.topo = topo
+        lidos = [leitura_por_metro(p, topo) if par.leitura_por_metro else p for p, _w in perfis]
         while True:                      # a rocha sã de qualquer furo encurta a estaca
-            res = [ce.calcular(dados_da_estaca(p, tipo, diametro, topo, comprimento, fck), par) for p, _w in perfis]
+            res = [ce.calcular(dados_da_estaca(p, tipo, diametro, topo, comprimento, fck), par) for p in lidos]
             ponta = min(r.estaca.ponta for r in res)
             if ponta > topo + comprimento - 1e-6:
                 break

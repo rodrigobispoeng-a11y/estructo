@@ -6,7 +6,8 @@
   mais essa tabela: serve à mola, não à verificação da tensão.
 - Ensaio de placa: K30 da placa de 30 cm levado à base por Terzaghi, *Evaluation of coefficients of subgrade reaction*,
   Géotechnique 5(4), 1955: argila kv = K30·(0,30/B)·(L/B + 0,5)/(1,5·L/B); areia kv = K30·((B + 0,30)/(2B))², B o menor lado.
-- Recalque estimado: kv = q/w, w do meio elástico em camadas (Steinbrenner, `settlement`), com E do NSPT por Teixeira e
+- Recalque estimado: kv = q/w, w no centro da área flexível sobre o meio elástico em camadas (Steinbrenner, `settlement`), até o fim da
+  sondagem, como a referência (D-2796), com E do NSPT por Teixeira e
   Godoy (1996), E = α·K·N, ou por Schmertmann, E = 3·K·N com o K da mesma tabela.
 
 O CRV é um só para a base toda (sem o efeito da vizinhança entre os nós); `por_ponto` dá o do meio elástico ponto a ponto,
@@ -120,13 +121,23 @@ def tensao_basica(perfil: Perfil, b: float, l: float, prof: float, tipo: str = t
     return s0 * fator * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s0, 1)} kgf/cm² (N = {fm._n(n, 0)}, {solo}) × {fm._n(fator, 3)}", avisos
 
 
-def camadas_elasticas(perfil: Perfil, modulo: str = TEIXEIRA_GODOY) -> tuple[list[st.CamadaSolo], bool]:
-    """(camadas com E e ν, chegou à rocha), metro a metro da sondagem."""
-    camadas, rocha = fm.perfil_elastico(perfil)
-    if modulo == SCHMERTMANN:
-        camadas = [st.CamadaSolo(c.topo, c.base, c.es * ALFA_SCHMERTMANN / co.ALFA_E[co.fracao_principal(c.descricao)],
-                                 c.nu, c.descricao) for c in camadas]
-    return camadas, rocha
+def camadas_elasticas(perfil: Perfil, modulo: str = TEIXEIRA_GODOY, prof: float = 0.0) -> tuple[list[st.CamadaSolo], bool]:
+    """(camadas com E e ν, chegou à rocha), metro a metro contado da base na profundidade `prof` até a última leitura, com o solo e o NSPT do
+    fim de cada metro, como a referência (D-2796). A rocha é o indeslocável."""
+    leituras = sorted(perfil.spt)
+    fim = leituras[-1][0] if leituras else 0.0
+    rocha = min((max(c.topo, prof) for c in perfil.camadas if c.solo in pm.ROCHAS and c.base > prof + 1e-6), default=math.inf)
+    fundo, saida = min(fim, rocha), []
+    if fundo <= prof + 1e-6:
+        return saida, rocha <= fim
+    zs = np.append(np.arange(prof, fundo - 1e-6, 1.0), fundo)
+    for a, b in zip(zs, zs[1:]):
+        solo = fm._solo_em(b - 1e-6, perfil.camadas)
+        n = next(v for z, v in leituras if z >= b - 1e-9)
+        p = co.propriedades(solo, max(fm.N_MIN, min(n, fm.N_MAX)))
+        e = p.E * ALFA_SCHMERTMANN / co.ALFA_E[co.fracao_principal(solo)] if modulo == SCHMERTMANN else p.E
+        saida.append(st.CamadaSolo(float(a), float(b), e, p.nu, solo))
+    return saida, rocha <= fim
 
 
 def no_bulbo(perfil: Perfil, prof: float, b: float, l: float) -> tuple[float, str]:
@@ -183,26 +194,20 @@ def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = BASI
     if metodo == RECALQUE:
         camadas, limite, avisos = _meio(perfil, b, l, prof, modulo)
         q = 100.0
-        w = _recalque_medio(b, l, q, camadas, prof, limite)
-        return Crv(q / w, metodo, (f"base indeslocável a {fm._n(limite, 2)} m", f"E por {modulo}"), avisos)
+        w = float(st.campo_recalques(np.zeros((1, 2)), b, l, q, camadas, prof, limite)[0])
+        return Crv(q / w, metodo, (f"recalque no centro, base indeslocável a {fm._n(limite, 2)} m", f"E por {modulo}"), avisos)
     raise ValueError(f"Método de CRV desconhecido: {metodo}.")
 
 
 def _meio(perfil: Perfil, b: float, l: float, prof: float, modulo: str):
-    camadas, rocha = camadas_elasticas(perfil, modulo)
-    fundo = camadas[-1].base if camadas else 0.0
-    if fundo <= prof + 1e-6:
+    camadas, rocha = camadas_elasticas(perfil, modulo, prof)
+    if not camadas:
         raise ValueError(f"A base fica na rocha ou abaixo do fim da {perfil.nome}: sem recalque a estimar.")
+    fundo = camadas[-1].base
     regra = prof + st.fator_profundidade_efetivo(FATOR_PROFUNDIDADE, b, l) * min(b, l)
     avisos = () if rocha or fundo >= regra - 1e-6 else (
         f"a {perfil.nome} termina a {fm._n(fundo, 2)} m e o solo influi até {fm._n(regra, 2)} m: CRV maior que o real",)
-    return camadas, min(fundo, regra), avisos
-
-
-def _recalque_medio(b: float, l: float, q: float, camadas, prof: float, limite: float, n: int = 8) -> float:
-    xs, ys = ((np.arange(n) + 0.5) / n - 0.5) * b, ((np.arange(n) + 0.5) / n - 0.5) * l
-    pts = np.array([(x, y) for x in xs for y in ys])
-    return float(np.mean(st.campo_recalques(np.abs(pts), b, l, q, camadas, prof, limite)))
+    return camadas, fundo, avisos
 
 
 def por_ponto(perfil: Perfil, b: float, l: float, prof: float, pontos, modulo: str = TEIXEIRA_GODOY) -> np.ndarray:

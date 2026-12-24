@@ -255,6 +255,27 @@ def documento(pp, escala: int = 25, nome: str | None = None):
     return doc
 
 
+def documento_recusado(pp, escala: int = 25, nome: str | None = None):
+    """O pilar cuja punção não atende (biela no contorno C, armadura sem solução, capitel curto): a regra dos elementos
+    recusados (Eng. Rodrigo, 07/12/2026), só a geometria do pilar com o título e a escala no lugar de sempre, SEM armadura, e a tarja
+    «IMPOSSÍVEL DIMENSIONAR» a 45° por cima. O motivo vai na aplicação e nos avisos, não no desenho."""
+    from estructo.aplicacoes import impossivel_dimensionar as imp
+    from estructo.desenho import documento as dd
+    from estructo.desenho.tarja_igualado import tarjar_impossivel
+    doc = documento(replace(pp, detalhamento=None), escala, nome)
+    n_textos = NIVEL_DA_CAMADA[cdt.TEXTOS][0]
+    doc.objetos = [o for o in doc.objetos if o.nivel != n_textos]          # o porquê escrito pelo app
+    doc.aplicacao = {"tipo": imp.TIPO, "elemento": TIPO, "elemento_id": pp.pilar_id, "motivo": motivo_da_recusa(pp)}
+    pilar = [o for o in doc.objetos if o.nivel == NIVEL_DA_CAMADA[cdt.PILAR][0]]
+    caixa = dd.caixa(dd.DocumentoDesenho(tipo=TIPO, nome=doc.nome, escala=escala, objetos=pilar), so_visiveis=False)
+    tarjar_impossivel(doc, caixa, dd.caixa(doc, so_visiveis=False))
+    return doc
+
+
+def motivo_da_recusa(pp) -> str:
+    return "; ".join(pp.erros) or "τSd > τRd"
+
+
 def geometria_3d(pp) -> dict | None:
     """LP.8b (D-1270): as peças da armadura de punção em planta, no mundo, para a colisão com os cabos da laje
     protendida (`lajes.colisao_passiva`). Cada perna vertical (pente, estribo fechado ou conector do trilho) é um ponto
@@ -303,7 +324,8 @@ def dados(pp) -> dict:
 
 def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
     """Os detalhes de punção dos pilares sob laje lisa de cada pavimento (os que pedem armadura, ou com a punção
-    obrigatória marcada no pilar). Pilar que não passa vai para os avisos."""
+    obrigatória marcada no pilar). Pilar que não passa vai para os avisos e sai sem armadura, com a tarja
+    «IMPOSSÍVEL DIMENSIONAR» (`documento_recusado`)."""
     from estructo import criterios as cr
     from estructo.puncao import do_modelo as dm
     docs, avisos = [], []
@@ -329,7 +351,9 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
             avisos += [f"{pav.nome} {pp.nome}: {a}" for a in pp.avisos]
             if not pp.ok:
                 avisos.append(f"{pav.nome} {pp.nome}: punção NÃO atende "
-                              f"({'; '.join(pp.erros) or 'τSd > τRd'})")
+                              f"({motivo_da_recusa(pp)})")
+                docs.append(documento_recusado(pp, escala))
+                continue
             if pp.detalhamento is None and pp.pilar_id not in obrigatorios:
                 continue
             docs.append(documento(pp, escala))

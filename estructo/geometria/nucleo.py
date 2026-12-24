@@ -12,7 +12,13 @@ em Python, que continuam no lugar e são a resposta oficial:
   Python; o Python monta os prismas e faz o corte em 3D).
 - `grelha_dentro`, `grelha_intervalos` e `flexao_linha_neutra` (PG.76) = `grelha._dentro`, `grelha._intervalos` e a
   bissecção de `vigas/flexao.verificar`; `sapata_*` (PG.77) = as contas de `sapatacalc/forma.py` e `design.py`;
-  `laje_picos` e `pilar_menor_livre` (PG.78) = `lajes.esforcos._ler_em_python` e `pilares.verificacao._menor_livre`. Devolvem None quando a entrada não é float do Python (a referência faz a conta).
+  `laje_picos` e `pilar_menor_livre` (PG.78) = `lajes.esforcos._ler_em_python` e `pilares.verificacao._menor_livre`;
+  `trechos_das_vigas` (PG.79) = cada carga contra todas as barras de viga (`analitico/cargas.py`); `viga_janelas_decaladas` e
+  `distancia_ao_poligono` (PG.81) = `vigas.dimensionamento.envoltoria_decalada` e `grelha._distancia_poligono`;
+  `faixas_das_barras` e `intervalo_na_faixa` (PG.82) = o recorte dos vazios em `analitico/cargas.py` e o corte da RPU em
+  `lajes/esforcos_rpu.py`; `obstaculos_do_texto` (PG.83), `linhas_do_texto` e `retangulos_do_texto` (PG.84) = o que o texto toca
+  em `desenho/chamadas_tipicos.py` e na planta de cabos. Devolvem None
+  quando a entrada não é float do Python (a referência faz a conta).
 
 O resultado é igual bit a bit (tests/test_nucleo_rust.py compara as duas versões em milhares de casos). Sem a
 biblioteca (não compilada, ou `ESTRUCTO_NUCLEO=python` no ambiente), tudo roda na referência em Python.

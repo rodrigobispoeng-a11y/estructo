@@ -20,7 +20,7 @@ from estructo.fundacoes.interacao import padrao, tabelas
 from estructo.fundacoes.interacao.perfis import Perfil, pesos
 
 FATIA = 0.10                             # m, do atrito
-ANEIS = 40                               # da ponta
+ANEIS = 6                                # da ponta, de áreas iguais, com a carga no raio do centroide (D-2796)
 DISTANCIAS = np.geomspace(0.15, 300.0, 241)   # m, da curva do recalque ao longe
 
 
@@ -104,7 +104,7 @@ class Fonte:
             k = max(1, math.ceil((b - a) / FATIA))
             fatias += [(d / self.lateral / k, a + (i + 0.5) * (b - a) / k) for i in range(k)] if self.lateral else []
         self._fuste = np.array(fatias).reshape(-1, 2)
-        borda = np.linspace(0.0, geo.d_ponta / 2.0, ANEIS + 1)
+        borda = geo.d_ponta / 2.0 * np.sqrt(np.linspace(0.0, 1.0, ANEIS + 1))
         area = np.diff(borda ** 2)
         self._ponta = (area / area.sum(), 2.0 / 3.0 * np.diff(borda ** 3) / area)
         self._memoria: dict = {}

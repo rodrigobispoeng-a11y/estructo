@@ -344,7 +344,7 @@ FORA_DA_COPIA = {
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
     "Laje": {"contorno", "furos", "estacas", "vigas_contorno", "ponto_titulo", "marcas_nivel",
-             "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
+             "cargas_lineares", "rampa", "rampa_apoiada"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
     "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica", "sondagem"},

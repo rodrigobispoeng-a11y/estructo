@@ -53,6 +53,7 @@ def criterios(projeto, edificio, modelo) -> list[tuple[str, str]]:
             *((f"Sondagem própria: {escolha}", nomes) for escolha, nomes in elm.com_escolha_propria(projeto, edificio)),
             *((f"Linha fixada na tabela de coeficientes: {camada}", linhas) for camada, linhas in elm.linhas_fixadas(edificio)),
             ("Voltas das molas com as reações do pórtico", _n(v("portico_molas_iteracoes"), 0)),
+            ("Bloco sobre estacas", str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id).valor)),
             ("Fatores das molas mínimas", fatores[0]), ("Fatores das molas máximas", fatores[1]), ("Fatores das molas no pórtico", fatores[2]),
             ("Fundação agregada ao pórtico do edifício", "sim" if agregada else "não"),
             ("Recalque limite", " e ".join(f"{_n(1000 * v, 0)} mm ({n})" for n, v, tem in (

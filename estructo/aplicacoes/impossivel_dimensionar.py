@@ -455,6 +455,10 @@ def _corte_da_piscina(calc, eixo: str, plano) -> list:
     for p, u in pd._paredes_cortadas(calc, eixo, plano):
         zt = ar._laje_da_parede(calc.entrada, p).z_topo
         pecas.append(box(u - p.espessura / 2, zt, u + p.espessura / 2, p.z_topo))
+    i = 0 if eixo == "x" else 1
+    for t in calc.entrada.tampas:                             # RS.2: a tampa do reservatório, de ponta a ponta
+        us = [p[i] for p in t.contorno]
+        pecas.append(box(min(us), t.z_fundo, max(us), t.z_topo))
     uniao = unary_union(pecas).buffer(0).simplify(1e-6)       # sem os vértices alinhados dos encontros
     return [list(g.exterior.coords)[:-1] for g in getattr(uniao, "geoms", [uniao]) if not g.is_empty]
 
@@ -466,7 +470,8 @@ def de_piscina(calc, motivo: str, pavimento_id: str = "", elemento_id: str = "")
     lista = list(getattr(calc, "cortes", None) or []) or [("A", "x", None), ("B", "y", None)]
     vistas = [Vista(f"CORTE {n}-{n}", _corte_da_piscina(calc, eixo, plano)) for n, eixo, plano in lista]
     doc = documento(calc.nome, "armadura_piscina", "piscina", [v for v in vistas if v.contornos], ESCALA_PISCINA,
-                    motivo, elemento_id, pavimento_id, {"titulo": f"PISCINA {calc.nome}"}, empilhar=True)
+                    motivo, elemento_id, pavimento_id,
+                    {"titulo": f"{'RESERVATÓRIO' if calc.entrada.reservatorio else 'PISCINA'} {calc.nome}"}, empilhar=True)
     doc.aplicacao["piscina"] = calc.nome
     return doc
 

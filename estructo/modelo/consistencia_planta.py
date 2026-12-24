@@ -357,12 +357,15 @@ def _apoiadas_em_vigas(pav) -> frozenset[str]:
 
 def lajes_sem_apoio(edificio, pav) -> list[str]:
     """C-03. K.9a (D-112): a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela cota dele (como
-    o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes."""
+    o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes. O fundo da piscina e do reservatório no solo
+    se apoia no terreno, e o do reservatório suspenso, na falta de vigas, nos encontros das paredes (RS.4, D-2683)."""
+    fundos = {i for p in getattr(pav, "piscinas", None) or () for i in p.lajes
+              if not p.elevada or getattr(p, "uso", "") == "Reservatório"}
     pelas_vigas = _lajes_pelas_vigas(pav)
     por_nivel: dict[int, list] = {}
     saida = []
     for lj, (forma, contorno, sobre_viga) in zip(pav.lajes, pelas_vigas):
-        if forma:
+        if forma or lj.id in fundos:
             continue
         n = _nivel(lj)
         if n not in por_nivel:

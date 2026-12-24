@@ -208,6 +208,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         lp = LajeProcessada(laje.id, laje.nome, faixas_editadas=[dict(f) for f in laje.faixas_editadas])
         res.lajes[laje.id] = lp
+        if _e_radier(edificio, pav, laje, ocorrencia):
+            lp.avisos.append("radier: esta armadura não inclui a de cima nos vãos entre os pilares nem a punção deles (SE.4)")
         if laje.tipo == "Treliçada":
             _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
                        dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco, apoio_vigota,
@@ -339,6 +341,18 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         for e in (*estribos, *(fe.estribo for fe in lp.estribos_do_shaft)):
             e.forma = forma
     return res
+
+
+def _e_radier(edificio, pav, laje, ocorrencia: int) -> bool:
+    """SE.4: laje sobre base elástica com pilar nascendo nela, que o detalhe das lajes ainda não arma por inteiro (`fundacoes.radier`)."""
+    from estructo.analitico import pilares_nascendo as pn
+    from estructo.fundacoes import kv_nspt
+    from estructo.geometria import poligonos as pg
+    if not kv_nspt.no_solo(laje):
+        return False
+    contorno = [tuple(q[:2]) for q in laje.contorno]
+    centros = (pn.centro_da_base(edificio, p) for p in pn.nascendo_na_planta(edificio, pav.id, ocorrencia, ("Laje",)))
+    return any(c is not None and pg.ponto_no_poligono(c, contorno) != pg.FORA for c in centros)
 
 
 def _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area: bool = False) -> list:

@@ -30,8 +30,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: campos no painel da viga, avisos PRE-11 e PRE-12, tarja no detalhe de armadura; D-2787
 - [x] PRE.4c Capa e mesa de solidarização; peça (com a seção e o dente reais) e capa em cores diferentes no 3D
   Feito em 24/12/2026: quatro campos no painel da viga, laje recortada pela peça e pela capa, IFC e viewer; D-2789
-- [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
+- [x] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
   cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
+  _Conferido no código em 24/12/2026 (auditoria): PRE.5a a PRE.5c (#2143) e consolo do P.12e1c (#2138)._
   - [x] PRE.5a Cota da viga no apoio, sem o consolo: a consistência acha a viga fora da cota no topo do pilar e a corrige (mover a viga, dente Gerber ou
     topo do pilar), e diz o nível do consolo que falta
     Feito em 24/12/2026: D-2830

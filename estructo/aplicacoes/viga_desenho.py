@@ -1343,8 +1343,9 @@ class _Viga:
     def furos_na_elevacao(self) -> None:
         """Cada furo na elevação (exemplo V5 do escritório, 18/11/2026): contorno com o X; no furo armado, as barras
         acima e abaixo, os estribos dos banzos e os de suspensão, e o retângulo tracejado «Ver Det. Fk» em volta."""
-        d, H, c = self.d, self.H, self.par.cobrimento * 100
+        d, c = self.d, self.par.cobrimento * 100
         for f in self.ent.furos:
+            H = self.yt(f.s)                                    # D-798: o topo do trecho do furo
             a, hf = f.largura * 100, f.altura * 100
             xc = self.X(f.s)
             x0, x1 = xc - a / 2 / E, xc + a / 2 / E
@@ -1883,6 +1884,14 @@ def _mesma_forma(a: am.EstriboViga, b: am.EstriboViga) -> bool:
             and a.fechado == b.fechado and a.em_c == b.em_c and a.papel == b.papel)
 
 
+def _topo_e_altura(viga, topo: float, s: float) -> tuple[float, float]:
+    """(y do topo na elevação, altura) da viga em s (m): D-411 e D-798, a do trecho; `topo` é o do topo mais alto."""
+    from estructo.modelo.elementos import trecho_em, trechos_ao_longo
+    trechos = trechos_ao_longo(viga)
+    _b, h, dfs = trecho_em(trechos, s)
+    return topo - (dfs - min(t[3] for t in trechos)), h
+
+
 def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False):
     """Furo da viga (`elementos.FuroViga`) a partir do retângulo desenhado na elevação do detalhe (pedido do Eng.
     Rodrigo, 22/11/2026: inserir furo no editor de armaduras). Na elevação x é a posição ao longo do eixo (m, a partir
@@ -1902,14 +1911,15 @@ def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False)
         d = min(larg, alt)
         yc = (y0 + y1) / 2
         larg, alt, y1 = d, d, yc + d / 2
-    if y1 > topo + 1e-9 or y1 - alt < topo - viga.h - 1e-9:
+    topo, h = _topo_e_altura(viga, topo, (x0 + x1) / 2)
+    if y1 > topo + 1e-9 or y1 - alt < topo - h - 1e-9:
         raise ValueError("o furo sai da altura da viga")
     # o furo não pode interromper a armadura longitudinal (pedido do Eng. Rodrigo, 23/11/2026; 13.2.5.1 d): a 1ª
     # camada ocupa c + φt + φ a partir de cada face
     ins, phis = ap.get("insercao") or {}, ap.get("phi_faces") or {}
     if ins:
         base = float(ins.get("cobrimento", 0.0)) + float(ins.get("estribo", 0.0))
-        for face, folga in (("superior", topo - y1), ("inferior", y1 - alt - (topo - viga.h))):
+        for face, folga in (("superior", topo - y1), ("inferior", y1 - alt - (topo - h))):
             lim = base + float(phis.get(face, 0.0)) / 1000.0
             if folga < lim - 1e-9:
                 raise ValueError(f"o furo corta a armadura longitudinal {face} (fica a {folga * 100:.1f} cm da face; "
@@ -1925,9 +1935,9 @@ def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False)
 
 def retangulo_do_furo(doc, viga, furo) -> tuple[float, float, float, float]:
     """(x0, y0, x1, y1) do furo na elevação do detalhe (m do documento), como o `furo_do_retangulo` o leu."""
-    topo = (doc.aplicacao or {}).get("elevacao_topo", viga.h)
+    topo, h = _topo_e_altura(viga, (doc.aplicacao or {}).get("elevacao_topo", viga.h), furo.posicao)
     a = furo.altura_efetiva()
-    y1 = topo - furo.profundidade_topo(viga.h)
+    y1 = topo - furo.profundidade_topo(h)
     return furo.posicao - furo.largura / 2, y1 - a, furo.posicao + furo.largura / 2, y1
 
 

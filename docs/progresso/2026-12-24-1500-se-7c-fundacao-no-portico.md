@@ -1,4 +1,4 @@
-# SE.7c: a fundação no pórtico espacial
+## 24/12/2026 — SE.7c: a fundação no pórtico espacial
 
 Pedido do Eng. Rodrigo (24/12): a representação visual integrada no pórtico espacial, com a estrutura e os resultados da interação solo-estrutura,
 como no programa de referência.

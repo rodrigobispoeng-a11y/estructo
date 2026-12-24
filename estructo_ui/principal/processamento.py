@@ -422,6 +422,7 @@ class ProcessamentoMixin:
         «Detalhar elementos», listas da Central, alturas de bloco pelos comandos (D-428) e o painel Processamento."""
         from estructo import avisos as av
         from estructo import execucao_global as eg
+        from estructo.analitico import central as ca
         from estructo.fundacoes.blocos import processamento as pb
         from estructo.vigas import central as vc
         nomes = {p.id: p.nome for p in e.pavimentos}
@@ -450,6 +451,9 @@ class ProcessamentoMixin:
             vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid)
                                                          for pid, pp in self.processamentos_vigas.items()
                                                          for vp in pp.vigas.values()])
+            grelhas = {p.nome: self.processamentos_vigas[p.id].snapshot.diagnosticos
+                       for p in e.pavimentos if p.id in self.processamentos_vigas}
+            av.montar_central(self.projeto, e, {av.ANALISE: ca.diagnosticos_do_global(grelhas)}, self.central, modelo=False)
         if r.pilares is not None:
             self.processamentos_pilares[e.id] = r.pilares
             # RR.5: as frentes do modelo acabaram de ser refeitas (atualizar_central acima) e o modelo não mudou

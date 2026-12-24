@@ -25,6 +25,8 @@ e mensagem, de snapshots diferentes) entram uma vez.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from estructo import avisos as av
 
 PREFIXO = "ANA-"
@@ -37,6 +39,23 @@ GRAVES = frozenset({
     "S7-MURO-LINHA", "S7-MURO-SOLO",
 })
 MECANISMO = "MECANISMO"
+
+
+# avisos da grelha que o processamento global leva à Central: só os que apontam resultado contra a segurança. Os outros
+# seguem no snapshot
+DO_GLOBAL = frozenset({"K3-LAJE-NO-PILAR-DA-PECA"})
+
+
+def diagnosticos_do_global(por_pavimento) -> list:
+    """Os diagnósticos `DO_GLOBAL` de {nome do pavimento: diagnósticos da grelha}: o mesmo aviso em vários pavimentos sai
+    uma vez, com os nomes deles no fim."""
+    onde: dict = {}
+    for nome, diagnosticos in por_pavimento.items():
+        for d in diagnosticos:
+            if d.codigo in DO_GLOBAL:
+                onde.setdefault(d, []).append(nome)
+    return [replace(d, mensagem=f"{d.mensagem}. Pavimento{'s' if len(nomes) > 1 else ''}: {', '.join(nomes)}")
+            for d, nomes in onde.items()]
 
 
 def _indice(edificio) -> tuple[dict[str, tuple[str, str | None]], set[str]]:
@@ -117,4 +136,4 @@ def avisos_de_analise(projeto, edificio, resultados) -> list[av.Aviso]:
     return sorted(saida, key=lambda a: (av.GRAVIDADES.index(a.gravidade), a.codigo, a.elemento_id or "", a.mensagem))
 
 
-__all__ = ["avisos_de_analise", "gravidade", "GRAVES", "PREFIXO"]
+__all__ = ["avisos_de_analise", "diagnosticos_do_global", "gravidade", "DO_GLOBAL", "GRAVES", "PREFIXO"]

@@ -4630,9 +4630,9 @@ class _Gerador:
         a barra rígida e engastaria a peça. O trecho da viga dentro do pilar deixa de ser um nó só do lado da peça. O pilar com laje do
         lado oposto ao da peça, sem viga que a receba, continua apoiando a laje."""
         saida: set[str] = set()
-        if not any(a[lig.APOIO] is not None for x in self.ligacoes_da_planta().values() for a in x) or \
-                cr.valor_efetivo("pre_moldados_consolo_laje_no_pilar", self.projeto.criterios, self.ed.norma, edificio=self.ed.id).valor < 0.5:
+        if not any(a[lig.APOIO] is not None for x in self.ligacoes_da_planta().values() for a in x):
             return saida
+        ligado = cr.valor_efetivo("pre_moldados_consolo_laje_no_pilar", self.projeto.criterios, self.ed.norma, edificio=self.ed.id).valor >= 0.5
         contornos = [[tuple(map(float, q)) for q in r.contorno]
                      for r in (pt.ler(x, self.pav.id, self.k) for x in self.pav.lajes) if len(r.contorno) >= 3]
         for pilar, poli, c in self.pilares:
@@ -4654,7 +4654,15 @@ class _Gerador:
                             q = (c[0] + d * u[0], c[1] + d * u[1])
                             precisa = precisa or (any(pg.ponto_no_poligono(q, k) != pg.FORA for k in contornos) and not any(
                                 pg.ponto_no_poligono(q, f) != pg.FORA for _v, _x, _e, fx in self.faixas for f in fx))
-            if trechos and not precisa:
+            if trechos and not ligado and any(pg.ponto_no_poligono(q, k) != pg.FORA for k in contornos for q in (*poli, c)):
+                self.aviso("K3-LAJE-NO-PILAR-DA-PECA", f"{pilar.nome}: com o critério da laje junto do pilar desligado, ela apoia também no pilar, "
+                           "e a viga pré-moldada, só na outra parte. O momento no pilar e a reação no consolo saem menores, contra a segurança. "
+                           "Religue o critério ou confira os dois à mão (D-2837)", pilar.id)
+            elif trechos and precisa:
+                self.aviso("K3-LAJE-NO-PILAR-DA-PECA", f"{pilar.nome}: a laje passa da face do pilar oposta à viga pré-moldada, sem viga junto "
+                           "dessa face, e apoia também no pilar. O momento no pilar sai menor, contra a segurança. Lance uma viga encostada na "
+                           "face, leve a laje só até ela ou confira o pilar com a reação da viga vezes a distância ao consolo (D-2837)", pilar.id)
+            elif trechos and ligado:
                 saida.add(pilar.id)
                 for viga_id, i, zona in trechos:
                     self.zonas[viga_id][i] = zona

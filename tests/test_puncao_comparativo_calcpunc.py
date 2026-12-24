@@ -25,6 +25,7 @@ import pytest
 from estructo.aplicacoes import puncao_desenho as pd
 from estructo.desenho import comparar_dxf as cmp
 from estructo.desenho import dxf_documento as dx
+from estructo.modelo import Criterio
 from estructo.puncao import calculadora as cl
 from estructo.puncao import comparativo_calcpunc as cc
 from estructo.puncao import do_modelo as dm
@@ -290,6 +291,7 @@ def test_modelo_ainda_monta_a_entrada_gravada():
     momentos nulos em ±1e-9). Mudou o modelo (grelha, critérios)? Regerar o oráculo com o app."""
     from test_puncao_do_modelo import caso
     proj, ed, tipo = caso(carga=3.0)
+    proj.criterios.append(Criterio("puncao_momento_no_contorno_c", True, "edifício", ed.id))       # D-2737: o app põe o momento no C
     # K.3d5b2 (30/11/2026, ok do Eng. Rodrigo): oráculo M1–M3 regravado com o CalcPunc fd8ae06 na grelha nova do P5
     # central sem viga (nó no centroide e malha como o TQS, D-1070 e D-1071); a área de carga nos eixos (D-378) segue
     res, _ = dm.processar_pavimento(proj, ed, tipo.id)

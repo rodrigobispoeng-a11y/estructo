@@ -581,6 +581,7 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
     phi = float(dm._crit(projeto, edificio, "puncao_bitola", pav.id))
     minima = str(dm._crit(projeto, edificio, "puncao_armadura_minima", pav.id))
     crit = pp.Criterios(kn_por_tf=dm.KN_POR_TF, gama_f=1.0, fyk=par.fyk, rho_das_barras=False, detalhe_estribo=estilo,
+                        momento_em_C=dm._sim(dm._crit(projeto, edificio, "puncao_momento_no_contorno_c", pav.id)),
                         armadura_obrigatoria=minima in dm.ARMADURA_MINIMA,
                         obrigatoria_modo=dm.ARMADURA_MINIMA.get(minima, pp.OBRIGATORIA_CONTORNO))
     aberto = dm._sim(dm._crit(projeto, edificio, "puncao_radier_contorno_aberto", pav.id))

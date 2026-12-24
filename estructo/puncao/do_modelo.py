@@ -899,6 +899,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
         raise ErroPuncao("o processamento não tem combinação de ELU")
     minima = str(_crit(projeto, edificio, "puncao_armadura_minima", pav.id))
     crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo,
+                        momento_em_C=_sim(_crit(projeto, edificio, "puncao_momento_no_contorno_c", pav.id)),
                         armadura_obrigatoria=minima in ARMADURA_MINIMA,
                         obrigatoria_modo=ARMADURA_MINIMA.get(minima, pm.OBRIGATORIA_CONTORNO))
     lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho_x, rho_y=rho_y, cobrimento=c, pos_x=pos_x, pos_y=pos_y,

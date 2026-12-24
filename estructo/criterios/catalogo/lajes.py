@@ -634,6 +634,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
                       "19.5.2.3 e 19.5.2.4; D-2736 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e6d (D-2737): o TQS nunca põe momento no contorno C (36 pilares da laje lisa e doze do radier)
+    DefinicaoCriterio("puncao_momento_no_contorno_c",
+                      "Punção: o momento entra na tensão do contorno C, na face do pilar (Sim = CalcPunc, a favor da segurança; "
+                      "Não = só a força, como o TQS)",
+                      "Lajes: punção", False, 0.0, 0.0, "adimensional",
+                      "19.5.3.1; D-2737 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # L.7c3 (29/11/2026, D-495 item 4, D-496): barras de baixo adicionais sobre o pilar da laje lisa maciça
     DefinicaoCriterio("puncao_colapso_barras",
                       "Punção: barras de baixo adicionais sobre o pilar interno da laje lisa maciça completando o "
@@ -1027,6 +1034,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
-                               "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
+                               "puncao_momento_no_contorno_c", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

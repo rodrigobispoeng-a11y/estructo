@@ -107,7 +107,7 @@ def ligacao(g: dict) -> me.Secao:
     if not g["n_u"]:
         return me.Secao("Ligação do degrau com a viga (D-2722)", [me.Verificacao(
             "Armadura de ligação por ramo", r.as_ramo, 0.0, "cm²", f"NBR 6120; {NORMA}, 17.4.1.1.1 e 18.3.7", me.NAO_ATENDE,
-            observacao="os U não cabem no piso entre as negativas do degrau e os estribos da viga; o detalhe sai sem eles")])
+            observacao="os U não cabem no concreto entre as negativas do degrau e os estribos da viga; o detalhe sai sem eles")])
     return me.Secao("Ligação do degrau com a viga (D-2722)", [
         me.Verificacao(
             "Armadura de ligação por ramo", r.as_ramo, ef, "cm²", f"NBR 6120; {NORMA}, 17.4.1.1.1 e 18.3.7", _sit(ok),

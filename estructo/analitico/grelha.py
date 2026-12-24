@@ -293,6 +293,8 @@ class _Gerador:
         for di in (-1, 0, 1):
             for dj in (-1, 0, 1):
                 for ident in self._grade.get((apoio, i + di, j + dj), ()):
+                    if ident not in self.nos:                  # nó que saiu da grelha (o canto do radier)
+                        continue
                     q = self.nos[ident]["xyz"]
                     d = math.hypot(q[0] - x, q[1] - y)
                     if d < self.precisao - 1e-12 and (melhor is None or d < melhor[0]):
@@ -4933,7 +4935,8 @@ class _Gerador:
         return all(any(_distancia_poligono(q, v) <= 1e-3 for v in vazios) for q in (a, b))
 
     def _barras_soltas(self, barras) -> list:
-        """As barras da lista que não chegam a um apoio pela grelha montada até aqui."""
+        """As barras da lista que não chegam a um apoio pela grelha montada até aqui. SE.4b: um trecho reto só sobre molas do solo conta como solto, porque
+        gira em torno de si mesmo (a ponta de um radier de borda muito inclinada, com uma barra que não cruza nenhuma outra)."""
         pai = {n: n for n in self.nos}
 
         def raiz(n):
@@ -4943,7 +4946,13 @@ class _Gerador:
             return n
         for b in self.barras:
             pai[raiz(b.no_i)] = raiz(b.no_j)
-        apoiados = {raiz(v.no) for v in self.vinculos.values()}
+        solo = {raiz(v.no) for v in self.vinculos.values() if v.origem and v.origem[0].motivo == MOTIVO_BASE_ELASTICA}
+        apoiados = {raiz(v.no) for v in self.vinculos.values() if not (v.origem and v.origem[0].motivo == MOTIVO_BASE_ELASTICA)}
+        if solo - apoiados:
+            pontos = defaultdict(list)
+            for n in {n for b in self.barras for n in (b.no_i, b.no_j)}:
+                pontos[raiz(n)].append(self.nos[n]["xyz"][:2])
+            apoiados |= {g for g in solo - apoiados if not _alinhados(pontos[g])}
         return [b for b in barras if raiz(b.no_i) not in apoiados]
 
     # --- conferências ------------------------------------------------------------------------------------------------
@@ -5606,6 +5615,16 @@ def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
             else:
                 saida.append((t0, t1))
     return saida
+
+
+def _alinhados(pts) -> bool:
+    """Os pontos caem todos numa reta."""
+    if len(pts) < 3:
+        return True
+    a = max(pts, key=lambda q: math.dist(pts[0], q))
+    b = max(pts, key=lambda q: math.dist(a, q))
+    comp = math.dist(a, b)
+    return comp <= pg.TOL or all(abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / comp <= 1e-6 for q in pts)
 
 
 def _cadeia_sem_coincidentes(cadeia, xyz, apoiados, ativos, tol) -> list[tuple[float, str]]:

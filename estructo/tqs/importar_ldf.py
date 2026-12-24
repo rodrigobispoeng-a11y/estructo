@@ -753,8 +753,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             else:
                 onde = " e ".join(nome for nome, apoiada in zip(("pé", "topo"), inclinada[1]) if apoiada)
                 avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) sem vigas inclinadas, ligada aos patamares nas "
-                              "pontas dela, como o TQS" + (f"; {onde} sobre viga fictícia: apoio rígido, e a carga dele não vai "
-                              "ao pavimento de baixo" if onde else "") + " (D-2910)")
+                              "pontas dela, como o TQS" + (f"; {onde} sobre viga fictícia: apoio rígido, e metade da carga "
+                              "da rampa vai ao pavimento na cota dele (D-2912)" if onde else "") + " (D-2910)")
         elif laje.escada:
             escada = _escada(laje, planta)
             if isinstance(escada, str):

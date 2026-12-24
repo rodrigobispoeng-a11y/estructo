@@ -265,8 +265,9 @@ def test_viga_da_planta_que_cruza_a_rampa_avisa():
     assert "V2" in rampas.ligacoes_perdidas(ed, tipo.id)["R1"]
 
 
-def _pilar(ed, nome, x, y):
-    p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=ed.pavimentos[0].id)
+def _pilar(ed, nome, x, y, morre=None):
+    p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=ed.pavimentos[0].id,
+                 morre_pavimento_id=(morre or ed.pavimentos[0]).id)
     el.converter_pilar_antigo(ed, p)
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
@@ -367,3 +368,101 @@ def test_limite_do_portico_pela_rigidez_reduzida():
             deslocamentos = {n.id: (0.0, 0.0, -desce if n.x < 0.01 else 0.0, 0.0, 0.0, 0.0) for n in snap.nos}
         return [d.codigo for d in da.diagnosticos(proj, ed, snap, {"PP": R}, da.PORTICO)]
     assert com(0.16) == [] and com(0.17) == ["K2-DESLOCAMENTO"]
+
+
+# --- a carga do pé no pavimento de baixo (D-2912) ---------------------------------------------------------------------
+def _caso_com_viga_no_pe(criterio: str | None = None):
+    """O caso da planta Tipo com a planta Baixo na cota do pé (0,60) e a viga VB 20 × 40 sob ele, em x = 0, nos pilares PB1
+    e PB2. Carga variável de 2,00 kN/m² na rampa. À mão: metade da rampa no pé = 12,00 / 2 = 6,00 kN de peso próprio e
+    2,00 × 4,00 × 1,00 / 2 = 4,00 kN da variável."""
+    from estructo.modelo import Criterio
+    from estructo.modelo.elementos import CargaAplicada
+    proj, ed, tipo = _caso()
+    baixo = Pavimento("Baixo", 0.6, 2.4, "Tipo")
+    ed.pavimentos.insert(1, baixo)
+    ed.pavimentos[0].pe_direito = 3.0
+    ed.pilares.clear()
+    _pilar(ed, "P1", 5.0, -0.5, baixo)
+    _pilar(ed, "P2", 5.0, 1.5, baixo)
+    _pilar(ed, "PB1", 0.0, -0.5)
+    _pilar(ed, "PB2", 0.0, 1.5)
+    baixo.vigas.append(el.Viga("VB", id="VB", b=0.20, h=0.40, pontos=[(0.0, -0.5), (0.0, 1.5)]))
+    tipo.lajes[0].cargas.append(CargaAplicada("Variável", 2.0, "uso"))
+    if criterio:
+        proj.criterios.append(Criterio("rampa_carga_do_pe", criterio, "edifício", ed.id))
+    return proj, ed, tipo, baixo
+
+
+def _da_rampa(snap):
+    nos = {n.id: n for n in snap.nos}
+    barras = {b.id: b for b in snap.barras}
+    soma: dict = {}
+    for c in snap.cargas:
+        if c.origem and c.origem[0].elemento_id == "R1":
+            b = barras[c.barra_id]
+            comp = c.trecho[1] - c.trecho[0] if c.trecho else math.dist(
+                (nos[b.no_i].x, nos[b.no_i].y), (nos[b.no_j].x, nos[b.no_j].y))
+            chave = (c.caso, b.origem[0].elemento_id)
+            soma[chave] = soma.get(chave, 0.0) - c.q[2] * comp
+    return soma
+
+
+def test_carga_do_pe_vai_a_viga_do_pavimento_de_baixo():
+    proj, ed, _tipo, baixo = _caso_com_viga_no_pe()
+    snap = grelha.carregada(proj, ed, baixo.id)
+    assert _da_rampa(snap) == pytest.approx({("PP", "VB"): 6.00, ("Variável", "VB"): 4.00}, rel=1e-6)
+    assert any(d.codigo == "K9-ESCADA-APOIO" and "rampa" in d.mensagem and d.elemento_id == "R1" for d in snap.diagnosticos)
+
+
+def test_carga_do_pe_so_nas_barras_da_planta_de_baixo():
+    """Na planta da rampa, a carga dela segue a mesma, com o pé em apoio rígido."""
+    proj, ed, tipo, _baixo = _caso_com_viga_no_pe()
+    assert {k: v for k, v in _da_rampa(grelha.carregada(proj, ed, tipo.id)).items()} == \
+        pytest.approx({("PP", "R1"): PP_RAMPA, ("Variável", "R1"): 8.00}, rel=1e-6)
+
+
+def test_criterio_em_nao_deixa_a_carga_fora_como_o_tqs():
+    proj, ed, _tipo, baixo = _caso_com_viga_no_pe("Não")
+    assert _da_rampa(grelha.carregada(proj, ed, baixo.id)) == {}
+
+
+@pytest.mark.parametrize("modelo", ["IV", "VI"])
+def test_carga_do_pe_chega_a_fundacao(modelo):
+    """Equilíbrio do pórtico: com o critério, as bases dos pilares recebem 6,00 kN a mais de peso próprio."""
+    somas = []
+    for criterio in ("Não", "Sim"):
+        proj, ed, _tipo, _baixo = _caso_com_viga_no_pe(criterio)
+        ed.modelo_estrutural = modelo
+        s = tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
+        r = ss.resolver_snapshot(s, "PP")
+        nos = {n.id: n for n in s.nos}
+        somas.append(sum(v[2] for n, v in r.reacoes.items() if abs(nos[n].z) < 1e-6))
+    assert somas[1] - somas[0] == pytest.approx(6.00, rel=1e-4)
+
+
+def test_pe_sem_planta_na_cota_avisa():
+    from estructo.analitico import central
+    proj, ed, tipo = _caso()
+    (aviso,) = [d for d in grelha.carregada(proj, ed, tipo.id).diagnosticos if d.codigo == "K9-ESCADA-SEM-APOIO"]
+    assert aviso.elemento_id == "R1" and "0.600 m do pé da rampa" in aviso.mensagem and aviso.codigo in central.DO_GLOBAL
+
+
+@pytest.mark.parametrize("modelo", ["IV", "VI"])
+def test_pe_de_escada_em_planta_so_de_vigas_chega_a_fundacao(modelo):
+    """O lance de escada que desce do Tipo à planta Baixo, só com a VB: a metade do pé também chega às bases. Lance de 4,00 m
+    em planta, 1,00 m de largura: o peso total é o do somatório; as duas metades chegam, menos nada."""
+    from estructo.cargas import somatorios as som
+    somas = []
+    for com_escada in (False, True):
+        proj, ed, tipo, baixo = _caso_com_viga_no_pe("Não")
+        ed.modelo_estrutural = modelo
+        tipo.lajes.clear()
+        tipo.vigas[0].nivel_auxiliar = 0
+        if com_escada:
+            tipo.escadas.append(el.Escada("E1", id="E1", pontos=[(0.0, 0.5), (5.0, 0.5)], largura=1.0, espessura=0.12,
+                                          espelho=0.16, piso=0.3333, desnivel_inicio=2.40, desnivel_fim=0.0))
+            total = sum(p.total for p in som.somar(proj, ed, tipo.id, 1).parcelas if p.elemento_id == "E1" and p.caso == "PP")
+        assert (baixo.id, 1, 0) in grelha.grelhas_da_transferencia(ed) or not com_escada
+        s = tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
+        somas.append(_soma_z(s, ss.resolver_snapshot(s, "PP")))
+    assert total > 10.0 and somas[1] - somas[0] == pytest.approx(total, rel=1e-4)

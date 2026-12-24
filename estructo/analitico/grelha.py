@@ -6448,11 +6448,15 @@ def herdar_resolvidos(de, para) -> None:
 
 
 def grelhas_da_transferencia(edificio) -> list[tuple[str, int, int]]:
-    """(planta, ocorrência, nível) das grelhas que a transferência ao pórtico gera, na ordem dela."""
+    """(planta, ocorrência, nível) das grelhas que a transferência ao pórtico gera, na ordem dela. A planta só com vigas
+    entra quando recebe a ponta de uma escada ou de uma rampa de outra planta (D-2912): sem a grelha, a carga se perdia."""
+    from estructo.analitico import escadas as _esc
+    recebem = {p.grelha[:2] for p in (*_esc.pontas(edificio, pelos_patamares=False), *rampas.pes_do_edificio(edificio))
+               if p.grelha is not None}
     out = []
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
-        if not (pav.lajes or getattr(pav, "escadas", None)):
+        if not (pav.lajes or getattr(pav, "escadas", None) or (pav.vigas and (pav.id, inst.indice) in recebem)):
             continue
         for nivel in niveis_da_planta(edificio, pav.id, inst.indice):
             out.append((pav.id, inst.indice, nivel))

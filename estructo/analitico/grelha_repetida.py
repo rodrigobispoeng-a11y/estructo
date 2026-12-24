@@ -95,7 +95,7 @@ def _escadas(projeto, edificio, g, somar) -> tuple | None:
     planta ou se uma escada do andar não acha apoio (o aviso traz a cota)."""
     from estructo.analitico import escadas as ae
     saida = []
-    for p in ae.pontas(edificio):
+    for p in (*ae.pontas(edificio), *rampas.pes(projeto, edificio)):
         if rampas.grelha_da_ponta(edificio, p) != (g.pav.id, g.k, 0):
             if p.grelha is None and (p.pavimento_id, p.ocorrencia) == (g.pav.id, g.k):
                 return None

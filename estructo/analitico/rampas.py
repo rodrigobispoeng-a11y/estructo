@@ -242,6 +242,41 @@ def pontas_apoiadas(r) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     return [(p, d) for (p, _z), apoiada in zip(e, getattr(r, "rampa_apoiada", None) or ()) if apoiada]
 
 
+def pes(projeto, edificio) -> list:
+    """`pes_do_edificio`, ou [] com o critério `rampa_carga_do_pe` em «Não» (a carga do pé fica fora, como no TQS)."""
+    from estructo import criterios as cr
+    saida = pes_do_edificio(edificio)
+    return saida if saida and cr.valor_efetivo("rampa_carga_do_pe", projeto.criterios, edificio.norma,
+                                               edificio=edificio.id).valor == "Sim" else []
+
+
+def pes_do_edificio(edificio) -> list:
+    """D-2912: as pontas sobre viga fictícia como `escadas.PontaEscada`, com metade da rampa cada uma (a leitura dos lances
+    de escada, D-114), para a grelha na cota delas."""
+    from estructo.analitico import escadas as ae
+    com_rampa = [(pav, x) for pav in edificio.pavimentos for x in pav.lajes if getattr(x, "rampa", None)]
+    if not com_rampa:
+        return []
+    grelhas, saida = ae._grelhas(edificio), []
+    for pav, laje in com_rampa:
+        for inst in edificio.instancias_de(pav.id):
+            r = pt.ler(laje, pav.id, inst.indice)
+            e = extremos(r)
+            for nome, (_meio, d), apoiada in zip(("pé", "topo"), e, getattr(r, "rampa_apoiada", None) or ()):
+                if not apoiada:
+                    continue
+                pts = [q for q, x in zip(_contorno(r), r.rampa) if abs(float(x) - d) <= TOL_VERTICE]
+                linha = max(((a, b) for a in pts for b in pts), key=lambda c: math.dist(*c))
+                comp = math.dist(e[0][0], e[1][0])
+                direcao = ((e[1][0][0] - e[0][0][0]) / comp, (e[1][0][1] - e[0][0][1]) / comp)
+                z = inst.cota - d
+                p = ae.PontaEscada(laje.id, r.nome, laje.revisao, pav.id, inst.indice, nome, linha, z,
+                                   ae._grelha_na_cota(grelhas, z), direcao=direcao, rampa=True)
+                if grelha_da_ponta(edificio, p) != (pav.id, inst.indice, 0):       # na própria planta, o apoio já é o dela
+                    saida.append(p)
+    return saida
+
+
 def cotas(edificio, pavimento_id: str, ocorrencia: int, g) -> dict[str, float]:
     """{nó da grelha da planta: cota} dos nós da rampa e do grupo dela, para o pórtico em Modelo VI: o plano da rampa, o
     nível do patamar e, no nó de uma viga, a cota da viga. O nó só da planta não sai."""

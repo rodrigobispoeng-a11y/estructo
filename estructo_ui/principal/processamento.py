@@ -1708,13 +1708,13 @@ class ProcessamentoMixin:
         self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
-    def abrir_escadas_especiais(self, dados=None, nome: str = "", inclinada: bool = False):
+    def abrir_escadas_especiais(self, dados=None, nome: str = "", inclinada: bool = False, armar=None):
         """K.9d2: escadas especiais em cascas (helicoidal, em L, em U, em balanço e com viga central), fora do modelo
         ou, com `dados`, a escada `nome` do modelo (K.9d4)."""
         from estructo_ui.janelas.escadas_especiais import JanelaEscadasEspeciais
         janela = JanelaEscadasEspeciais(calcular_ao_abrir=False)
         if dados is not None:
-            janela.definir_dados(dados, nome, inclinada)
+            janela.definir_dados(dados, nome, inclinada, armar)
         self._escadas_especiais = _mostrar_e_calcular(vigiar_verificacao(janela))
         return self._escadas_especiais
 

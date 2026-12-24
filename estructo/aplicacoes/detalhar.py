@@ -426,10 +426,12 @@ def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
 
 def _escadas(projeto, edificio):
     from estructo.aplicacoes import escada_lisa as el
+    from estructo.cargas.somatorios import escada_na_area_inclinada
     docs, avisos = [], []
+    inclinada = escada_na_area_inclinada(projeto, edificio)
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
-            d, a = el.documentos(edificio, pav)
+            d, a = el.documentos(edificio, pav, inclinada)
             for doc in d:
                 doc.pavimento_id = pav.id
             docs += d
@@ -660,7 +662,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("cortinas", "Cortinas de estacas (MuroCalc)",
          {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina"), ("detalhe_tipico", "cortina")},
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
-    _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
+    _det("escadas", "Escadas", {("armadura_escada", "escada"), ("armadura_escada", "escada_especial")}, lambda c: _escadas(c.projeto, c.edificio)),
     _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),

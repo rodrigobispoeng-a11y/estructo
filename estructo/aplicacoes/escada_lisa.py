@@ -351,10 +351,11 @@ def cobrimento_da_escada(edificio) -> float:
     return c.valor / 1000.0
 
 
-def documentos(edificio, pavimento) -> tuple[list, list[str]]:
+def documentos(edificio, pavimento, inclinada: bool = False) -> tuple[list, list[str]]:
     """Os documentos de armação das escadas lisas do pavimento, com o multiplicador das repetições do pavimento (a
     prancha de escada do escritório escreve «(X14)» no pavimento tipo de 14 andares); as que estão fora do arranjo
-    vão para os avisos."""
+    vão para os avisos. As em L, em U e helicoidais vão pelo cálculo em cascas (K.9d5); `inclinada`: a carga delas vale na
+    área inclinada dos lances (D-1676)."""
     from estructo.aplicacoes import escada_aplicacao as ea
     docs, avisos = [], []
     # a escada de piscina são degraus maciços sobre o fundo, carga da piscina sem rigidez (D-819): não é lance de
@@ -363,8 +364,11 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     for e in getattr(pavimento, "escadas", []):
         if e.id in da_piscina:
             continue
-        if es.muda_de_direcao(e):       # K.9d4: o cálculo é por elementos finitos, na janela das escadas especiais
-            avisos.append(f"{e.nome}: escada {es.eg.rotulo(e.tipo)}; dimensione e detalhe em Armaduras › Escada, com ela selecionada")
+        if es.muda_de_direcao(e):       # K.9d5 (D-2802)
+            from estructo.aplicacoes import escada_especial_modelo as em
+            doc, dela = em.documento(edificio, pavimento, e, inclinada)
+            docs += [doc] if doc is not None else []
+            avisos += dela
             continue
         motivo = recusa_da_escada(edificio, pavimento, e)
         if motivo is not None:          # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta e o corte com a tarja

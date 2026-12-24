@@ -144,6 +144,36 @@ def memoria_escada(doc) -> me.Memoria:
     return m
 
 
+def memoria_escada_especial(doc) -> me.Memoria:
+    """K.9d5: a escada em L, em U ou helicoidal do modelo, com as verificações do cálculo que armou o detalhe, gravadas nele."""
+    from estructo.unidades import KN_POR_TF
+    app = doc.aplicacao or {}
+    m = me.Memoria(app.get("escada_id") or doc.id, f"Escada {doc.nome}", "Escadas", doc.pavimento_id)
+    e, par = app["dados"]["escada"], app["dados"]["parametros"]
+    lances = f"{e['degraus']} + {e['degraus_2']}" if e["degraus_2"] else str(e["degraus"])
+    m.secoes.append(me.Secao("Dados e modelo", [
+        me.ChaveValor([("Tipo", e["tipo"]), ("Largura", f"{_br(100 * e['largura'], 0)} cm"), ("Espessura", f"{_br(100 * e['espessura'], 0)} cm"),
+                       ("Degraus", f"{lances}, espelho {_br(100 * e['espelho'], 1)} cm e piso {_br(100 * e['piso'], 1)} cm"),
+                       ("Revestimento", f"{_br(e['revestimento'] / KN_POR_TF, 3)} tf/m²"), ("Acidental", f"{_br(e['acidental'] / KN_POR_TF, 3)} tf/m²"),
+                       ("Pé / topo", f"{e['apoio_pe']} / {e['apoio_topo']}"), ("fck", f"{_br(e['fck'], 0)} MPa"),
+                       ("Cobrimento", f"{_br(100 * par['cobrimento'], 1)} cm")]),
+        me.Paragrafo("Análise elástica linear em elementos finitos de casca com os apoios indeslocáveis, seção bruta e a acidental por "
+                     "partes; armaduras pela NBR 6118:2023 (D-2726 a D-2728 e D-2802).")]))
+    verificacoes = []
+    for v in app.get("verificacoes") or ():
+        k, unidade = (KN_POR_TF, "tf/m") if v["grandeza"] == "V (kN/m)" else (1.0, v["grandeza"].partition("(")[2].rstrip(")"))
+        s, r = v["solicitante"] / k, v["resistente"] / k
+        # na armadura a necessária é a solicitante e a adotada, a resistente
+        verificacoes.append(me.Verificacao(f"{v['nome']}: {v['grandeza'].partition(' (')[0]}", s, r, unidade, f"NBR 6118:2023, {v['item']}",
+                                           me.ATENDE if s <= r * (1 + 1e-3) else me.NAO_ATENDE))
+    m.secoes.append(me.Secao("Verificações", verificacoes))
+    linhas = [[f"N{p['marca']}", f"{p['vista']}, {p['familia']}", texto_bitola(float(p["bitola"])),
+               f"c/{_br(100 * float(p['espacamento']), 1)}" if p["espacamento"] else "avulsas", str(p["quantidade"]), str(p["comprimento_cm"])]
+              for p in app.get("pecas") or ()]
+    m.secoes.append(me.Secao("Arranjo da armação", [me.Tabela(["Posição", "Família", "Bitola", "Espaçamento", "Quantidade", "C (cm)"], linhas)]))
+    return m
+
+
 def _memoria_escada_viga(doc) -> me.Memoria | None:
     """U.15m: a escada espinha de peixe ou em balanço tem a viga dimensionada (D-575): a memória sai do mesmo resultado
     que armou o detalhe (`escada_viga._dimensionar`, refeito dos dados gravados no documento, como na sapata)."""
@@ -189,6 +219,8 @@ def memoria_do_documento(doc) -> me.Memoria | None:
         m = memoria_alavanca(d, pos, avisos, doc.id)
     elif tipo == "escada":                                   # M.5
         return _memoria_escada_viga(doc) or memoria_escada(doc)
+    elif tipo == "escada_especial" and app.get("dados"):
+        return memoria_escada_especial(doc)
     elif tipo == "muro":
         d = am.de_dict(app["dados"])
         trechos = am.detalhar_muro(d)

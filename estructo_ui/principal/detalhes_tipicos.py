@@ -253,14 +253,16 @@ class DetalhesTipicosMixin:
     def _abrir_escada_que_gira(self, e, pav, escada) -> bool:
         """K.9d4: a escada em L, em U ou helicoidal do modelo na janela das escadas especiais, com os dados dela."""
         from estructo.cargas.somatorios import escada_na_area_inclinada
-        from estructo.escadas_especiais import no_modelo as nm
+        from estructo.aplicacoes import escada_especial_modelo as em
         inclinada = escada_na_area_inclinada(self.projeto, e)
         try:
-            dados = nm.do_modelo(escada, *nm.cargas_por_area(escada, inclinada), fck=float(e.fck_do_pavimento(pav)))
+            dados, parametros, _avisos = em.dados(e, pav, escada, inclinada)
+            pe, topo, _avisos = em.apoios(e, pav, escada)
+            armar = parametros, pe, topo, escada.giro
         except (TypeError, ValueError, ZeroDivisionError) as erro:
             self.statusBar().showMessage(f"{escada.nome}: {erro}", 8000)
             return False
-        self.abrir_escadas_especiais(dados, escada.nome, inclinada)
+        self.abrir_escadas_especiais(dados, escada.nome, inclinada, armar)
         return True
 
     def abrir_alavanca(self) -> bool:

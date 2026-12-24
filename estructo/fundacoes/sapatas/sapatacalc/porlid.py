@@ -69,9 +69,6 @@ from dataclasses import dataclass, asdict
 
 TF_KN = 9.80665  # kN por tf (gravidade padrão, exata por definição) — padrão
 TF_KN_TQS = 10.0  # kN por tf quando as cargas foram lançadas no TQS como kN/10 (prática usual)
-OPCOES_FATOR = {TF_KN: 'g normal: 1 tf = 9,80665 kN',
-                TF_KN_TQS: 'usual no TQS: 1 tf = 10 kN (cargas da NBR 6120 lançadas em kN/10; padrão da tela)',
-                1.0: 'arquivo já em kN e kN·m'}
 LINHAS_CABECALHO = 10  # linhas não vazias em que o cabeçalho é procurado
 REQUERIDOS = ('Fz', 'Fx', 'Fy', 'Mx', 'My')
 OPCIONAIS = ('Mz',)
@@ -405,9 +402,3 @@ def ler_arquivo(dados: bytes, nome: str = 'PORLID.TXT', fator: float = TF_KN,
     """Bytes do arquivo → bloco ``porlid`` do lote: ``{file, unit_factor, data}``."""
     data = ler_texto(decodificar(dados), fator, sinais, mz_ausente)
     return dict(file=nome, unit_factor=data['unit_factor'], data=data)
-
-
-def chave_elemento(nome: str):
-    """Ordem natural: prefixo (P, B, BE...) e número."""
-    m = re.match(r"([A-Za-z]+)[ _.-]?(\d+)", nome)
-    return (m.group(1).upper(), int(m.group(2)), nome) if m else ('', 0, nome)

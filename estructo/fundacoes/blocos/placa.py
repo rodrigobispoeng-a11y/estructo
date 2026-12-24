@@ -38,6 +38,7 @@ from estructo.fundacoes.blocos import grelha as gr
 from estructo.fundacoes.blocos import reacoes as rc
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, fator_do_peso
 from estructo.normas.materiais_6118 import modulo_secante
+from estructo.fundacoes.sapatas.sapatacalc.plate import _base
 
 NU = 0.2                       # NBR 6118, 8.2.9
 AMOSTRA = 24                   # pontos por lado na amostra da seção do pilar
@@ -45,15 +46,6 @@ GAUSS3 = ((-math.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (math.sqrt(0.6), 5.0 /
 
 
 # ------------------------------------------------------------------------------------------------- elemento ACM
-def _base(x: float, y: float):
-    """Polinômio do ACM e derivadas (P, Px, Py, Pxx, Pyy, Pxy), 12 termos (SapataCalc `plate._base`)."""
-    p = np.array([1, x, y, x * x, x * y, y * y, x ** 3, x * x * y, x * y * y, y ** 3, x ** 3 * y, x * y ** 3])
-    px = np.array([0, 1, 0, 2 * x, y, 0, 3 * x * x, 2 * x * y, y * y, 0, 3 * x * x * y, y ** 3])
-    py = np.array([0, 0, 1, 0, x, 2 * y, 0, x * x, 2 * x * y, 3 * y * y, x ** 3, 3 * x * y * y])
-    pxx = np.array([0, 0, 0, 2, 0, 0, 6 * x, 2 * y, 0, 0, 6 * x * y, 0])
-    pyy = np.array([0, 0, 0, 0, 0, 2, 0, 0, 2 * x, 6 * y, 0, 6 * x * y])
-    pxy = np.array([0, 0, 0, 0, 1, 0, 0, 2 * x, 2 * y, 0, 3 * x * x, 3 * y * y])
-    return p, px, py, pxx, pyy, pxy
 
 
 def _inversa_c(a: float, b: float) -> np.ndarray:

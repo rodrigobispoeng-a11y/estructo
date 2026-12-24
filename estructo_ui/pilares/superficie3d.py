@@ -21,7 +21,6 @@ COR_OK = (0.18, 0.49, 0.20)
 COR_FORA = (0.78, 0.16, 0.16)
 COR_SEGUNDA = (0.85, 0.56, 0.02)
 COR_PLANO = (0.12, 0.50, 0.47)
-COR_EIXO = (0.25, 0.28, 0.33)
 # rampa de cor da superfície por N: tração (azul-acinzentado) → compressão (petróleo claro → areia)
 RAMPA = ((0.00, (0.42, 0.55, 0.72)), (0.45, (0.55, 0.78, 0.76)), (0.75, (0.86, 0.88, 0.74)),
          (1.00, (0.93, 0.78, 0.56)))

@@ -20,7 +20,6 @@ from estructo.fundacoes.cortinas.motor import memoria as M
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor import unidades as _U
 
-TITULO_CORTINA = 'Cortina de estacas'
 TITULOS_CORTINA = (
     'Dados da cortina e do trecho', 'Critérios adotados', 'Pressões de terra e água', 'Ficha',
     'Larguras de cálculo por estaca', 'Esforços na estaca', 'Conferência da ficha',

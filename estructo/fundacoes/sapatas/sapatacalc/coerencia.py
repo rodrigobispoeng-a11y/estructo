@@ -31,7 +31,6 @@ CRITERIO = ('N da ação variável × 1,0 por ser estabilizante (compressão), c
 _PREFIXO = re.compile(r'^(ELS|ELU|DESL)\s+(.+)$')
 _TERMO = re.compile(r'^(\d+(?:,\d+)?)·(.+)$')
 _DUPLICADA = re.compile(r'\s\(\d+\)$')
-GAMMA_DESL = 1/1.2
 
 
 def tolerancia(v: float) -> float:
@@ -195,27 +194,3 @@ def expandir(project: dict):
     return p, variantes
 
 
-def com_variantes(project: dict, analysis: dict | None) -> dict:
-    """O projeto como a análise o viu: com as variantes «(N resist.)» (para o memorial e a auditoria
-    acharem os casos e esforços dos resultados). Sem variantes, o próprio projeto."""
-    variantes = (analysis or {}).get('variantes') or []
-    if not variantes or any(c.get('variante') == 'resist' for c in project['cases']):
-        return project
-    p = dict(project)
-    ids = {v['case']['de'] for v in variantes}
-    casos = []
-    for c in project['cases']:
-        casos.append(dict(c, variante='estab') if c['id'] in ids else c)
-        casos += [copy.deepcopy(v['case']) for v in variantes if v['case']['de'] == c['id']]
-    p['cases'] = casos
-    p['actions'] = list(project['actions']) + [copy.deepcopy(a) for v in variantes for a in v['actions']]
-    return p
-
-
-# «critério conservador do programa»: texto das combinações geradas antes da 1.1.1 (projetos salvos)
-MARCAS_GERADAS = ("5.1.7.2", "PORLID", "critério conservador do programa", "G e Q separados")
-
-
-def geradas_pelo_programa(project: dict) -> bool:
-    """As combinações vieram de ``combinacoes.gerar`` (casos do PORLID), pela origem registrada."""
-    return any(m in (c.get("source") or "") for c in project["cases"] for m in MARCAS_GERADAS)

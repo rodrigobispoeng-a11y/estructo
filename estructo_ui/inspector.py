@@ -30,7 +30,6 @@ from estructo_ui.textos_tela import TEXTOS_COMPLETOS
 
 
 PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
-ROTULO_MIN_PX = 80           # largura mínima do rótulo que quebra (FR.3b1); abaixo dela ele sumia ao lado de campo largo
 BUSCA_A_PARTIR_DE = 12       # AB.6: painéis com mais campos que isso ganham a busca de propriedade
 LARGURA_PROPRIEDADES = 320  # AB.6: px do painel Propriedades no modelador (antes 250: rótulos em 3 ou 4 linhas)
 # M7 (2º diagnóstico de desempenho, 13/12/2026): montar o painel do pilar (50 campos) levava 60–90 ms a cada seleção e a

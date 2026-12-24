@@ -88,7 +88,7 @@ def test_so_com_a_fundacao_agregada(monkeypatch, agregada):
     ed, projeto, m = quatro(MOMENTO, modelo=mbl.DISCRETIZADA if agregada else 0)
     chamadas = []
     monkeypatch.setattr(mc, "calcular", lambda *a: chamadas.append(a) or m)
-    conjunto, avisos = dt._interacao_agregada(projeto, ed, pavimentos(ed))
+    conjunto, avisos = dt._interacao_agregada(projeto, ed)
     assert avisos == [] and (conjunto is m) == agregada == bool(chamadas)
 
 
@@ -163,5 +163,5 @@ def test_falha_na_armadura_de_um_bloco_nao_tira_os_detalhes(monkeypatch):
 def test_bloco_que_nao_atende_avisa(monkeypatch):
     ed, projeto, m = quatro({"PP": [(0.0, 9000.0)], "Variável": [(0.0, 0.0)]}, modelo=mbl.DISCRETIZADA)
     monkeypatch.setattr(mc, "calcular", lambda *_a: m)
-    _c, avisos = dt._interacao_agregada(projeto, ed, pavimentos(ed))
+    _c, avisos = dt._interacao_agregada(projeto, ed)
     assert any(a.startswith("B1: na interação solo-estrutura, não atende: carga") for a in avisos)

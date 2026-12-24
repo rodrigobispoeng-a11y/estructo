@@ -21,7 +21,6 @@ from estructo.desenho import quantitativos_planta as qp
 GRUPO_DO_DOCUMENTO = {"armadura_pilar": "Pilares", "armadura_consolo": "Pilares", "armadura_viga": "Vigas", "armadura_laje": "Lajes",
                       "armadura_escada": "Escadas", "armadura_fundacao": "Fundações", "armadura_muro": "Muros e cortinas",
                       "armadura_cortina": "Muros e cortinas"}
-PRUMADAS = "Pilares (prumadas)"
 
 _log = logging.getLogger(__name__)
 

@@ -44,6 +44,7 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
+from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import contrato as ct, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
@@ -167,6 +168,9 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
+    concentradas += adp.cargas_ate_o_eixo(                                                    # PRE.6b (D-2838)
+        snap, [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
+               for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)], cargas)
     if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
         cargas = cargas_em_tres_casas_tf(cargas)
     carregada = _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
@@ -747,6 +751,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     from estructo.analitico.empuxo_carga import cargas_de_empuxo
     empuxos = cargas_de_empuxo(edificio, snap, diag)                                              # EMP.2 (D-2274)
     momentos += empuxos
+    if any(o.motivo == adp.MOTIVO_APOIO_DA_PECA for o in snap.offsets):                          # PRE.6b (D-2838)
+        por_id = {v.id: v for p in edificio.pavimentos for v in p.vigas}
+        momentos += adp.cargas_ate_o_eixo(snap, [(por_id[i], k, bs) for (i, k), bs in vigas.items() if i in por_id], cargas)
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
@@ -894,13 +901,14 @@ def _pontas(geo, barras):
     return saida
 
 
-def _nos_com_destino(snap) -> set:
+def _nos_com_destino(snap, vigas: bool = True) -> set:
     """D-1675: nós da grelha que a transferência leva a um pilar ou viga (`transferencia._transferir_grelha`,
-    `destino`): o nó de apoio e os ligados a ele por elo rígido, e os nós de barra de viga."""
+    `destino`): o nó de apoio e os ligados a ele por elo rígido, e os nós de barra de viga (`vigas`)."""
     from estructo.analitico.transferencia import _Corpos
     corpos = _Corpos(snap)
     saida = {m for v in snap.vinculos for m in corpos.do_no(v.no)}
-    saida |= {n for b in snap.barras if b.tipo == "grelha_viga" for n in (b.no_i, b.no_j)}
+    if vigas:
+        saida |= {n for b in snap.barras if b.tipo == "grelha_viga" for n in (b.no_i, b.no_j)}
     return saida
 
 
@@ -964,6 +972,9 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
         return saida
     pontas = _pontas(geo, barras)
     apoios = _nos_com_destino(snap)                                                                   # D-1675
+    dos_pilares = _nos_com_destino(snap, vigas=False)
+    eixos_das_pecas = [(n.x, n.y) for bs in adp.barras_rigidas(snap).values() for b in bs
+                       for n in (snap.no(b.no_i), snap.no(b.no_j)) if n.id in dos_pilares]            # PRE.6b
     pilares = _secoes_dos_pilares(edificio, pav.id)                 # VI.10b10 (D-1750): as duas seções
     geometria = _geometria_da_planta(edificio, pav, ocorrencia)
     no_nucleo = geo.vigas_no_nucleo(vigas_da_grelha)
@@ -990,6 +1001,10 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
         elif tipo == "Pilar":
             dentro = [v for k, v in pontas.items()
                       if any(pg.ponto_no_poligono(k, poli) != pg.FORA for poli in pilares[dono])]
+            so_a_peca = False
+            if any(pg.ponto_no_poligono(k, poli) != pg.FORA for k in eixos_das_pecas for poli in pilares[dono]):
+                # PRE.6b: a ponta da peça que assenta no consolo está dentro da seção, mas não é do pilar: a carga dele não vai a ela
+                so_a_peca, dentro = bool(dentro), [v for v in dentro if _no_da_ponta(geo, v) in dos_pilares]
             if dentro:
                 # D-1675 (OBRA-4, 06-TIPO): o pórtico já põe esta carga no lance que chega à planta (D-461); na ponta
                 # de uma barra de LAJE ela subia também pela transferência (as forças nas pontas das barras de laje) e
@@ -1017,8 +1032,8 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 destino = ("vai direto ao pilar (pórtico), fora da grelha (D-1437)" if chega else
                            "o pilar nasce nesta planta (nenhum lance chega de baixo): a carga fica fora da grelha e "
                            "do pórtico (D-1454)")
-                diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-PILAR-SEM-BARRA", f"{c.nome}: cai no pilar, que não "
-                                           f"tem viga nem laje nesta planta; {destino}", c.id))
+                diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-PILAR-SEM-BARRA", f"{c.nome}: cai no pilar, que "
+                                           + ("só recebe viga pré-moldada" if so_a_peca else "não tem viga nem laje nesta planta") + f"; {destino}", c.id))
                 continue
         elif tipo == "Viga":
             perto = _vigas_sob_o_ponto(geo, vigas_da_grelha, q, no_nucleo)

@@ -51,7 +51,6 @@ PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapa
            "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes", "Capa": "Capas moldadas no local",
            "Consolo": "Consolos"}
 
-EM_CONSTRUCAO = "em construção"
 MODOS_CAMERA = (
     ("rotacionar", "Rotacionar", "Ctrl+U", "Arrastar com o botão esquerdo orbita em volta do modelo"),
     ("panorama", "Panorama", "Ctrl+I", "Arrastar com o botão esquerdo desloca a vista"),

@@ -3,9 +3,10 @@
 - Sapata: base rígida no solo com o CRV da sondagem (`interacao.bases`). A carga é a do pórtico, a da viga alavanca, o peso da sapata e, com a
   Df informada, o do reaterro. O giro da base pelo momento muda o recalque no eixo de cada pilar dela; o solo só comprime (`sapatas.contato`).
 - Sapata corrida: a carga da parede, trecho a trecho; sem pilar, só entra no terreno.
-- Radier: o recalque dos nós dele no pórtico (Modelo VI) ou na grelha da planta (Modelo IV). Não recalca as outras fundações nem recebe delas (D-2860).
+- Radier: o recalque dos nós dele no pórtico (Modelo VI) ou na grelha da planta (Modelo IV), e as peças do efeito mútuo com as outras fundações
+  (`radier_vizinhas`, D-2862).
 
-O tubulão entra pelo mesmo `Apoio`: base circular, solo, carga no fundo por combinação e pilares.
+O tubulão entra pelo mesmo `Apoio` (SE.10b, `tubuloes_do_conjunto.na_bacia`), sem `cargas`: a carga e o giro dele são os do modelo conjunto.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from estructo.fundacoes.interacao import bases, perfis
+from estructo.fundacoes.interacao import bases, perfis, radier_vizinhas
 from estructo.fundacoes.sapatas import contato
 
 SAPATA, TUBULAO, RADIER = "sapata", "tubulão", "radier"
@@ -66,11 +67,15 @@ class CampoRadier:
     recalques: dict[str, np.ndarray]                                # {combinação: m por nó}
     pilares: tuple[tuple[str, str, float, float], ...] = ()
     secoes: tuple[tuple[tuple[float, float], ...], ...] = ()
+    fonte: radier_vizinhas.FonteDoRadier | None = None              # o que ele causa nas outras fundações; None: `motivo`
+    placa: radier_vizinhas.Placa | None = None                      # None: acompanha o solo, sem rigidez
+    estacas: tuple[radier_vizinhas.EstacaDoRadier, ...] = ()
+    motivo: str = ""
+    avisos: tuple[str, ...] = ()
 
-    def em(self, ponto, combinacao: str) -> float:
-        """O do nó mais perto."""
-        return float(self.recalques[combinacao][np.argmin(np.hypot(*(self.nos - ponto).T))])
-
+    def mais_perto(self, ponto) -> int:
+        """O nó mais perto."""
+        return int(np.argmin(np.hypot(*(self.nos - ponto).T)))
 
 
 @dataclass
@@ -167,7 +172,7 @@ def _da_grelha(por_caso: dict, combs) -> dict:
     return {c.nome: saida.get(c.nome, zeros) for c in combs}
 
 
-def _do_radier(projeto, edificio, pav, laje, portico, combs) -> CampoRadier:
+def _do_radier(projeto, edificio, pav, laje, portico, combs, furos, criterio) -> CampoRadier:
     from estructo.analitico.grelha import MOTIVO_BASE_ELASTICA
     from estructo.fundacoes import radier as ra
     from estructo.geometria import poligonos as pg
@@ -186,16 +191,60 @@ def _do_radier(projeto, edificio, pav, laje, portico, combs) -> CampoRadier:
     pilares = [p.id for p in edificio.pilares if (t := ra._primeiro_trecho(edificio, p)) is not None and t.base.pavimento_id == pav.id]
     achados, secoes = _pilares(edificio, pav.id, pilares)
     dentro = [i for i, p in enumerate(achados) if pg.ponto_no_poligono(p[2:], contornos[0]) != pg.FORA]
-    return CampoRadier(laje.id, laje.nome, pav.id, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar) - float(laje.espessura),
-                       tuple(tuple(tuple(map(float, q[:2])) for q in c) for c in contornos), np.array([xy[i] for i in ids]),
-                       _da_grelha(por_caso, combs),
-                       tuple(achados[i] for i in dentro), tuple(secoes[i] for i in dentro))
+    z = float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar)
+    cota, nos = z - float(laje.rebaixo) - float(laje.espessura), np.array([xy[i] for i in ids])
+    recalques = _da_grelha(por_caso, combs)
+    estacas, na_placa, no_cruzamento, faltas = _estacas_do_radier(projeto, edificio, pav, laje, z, snap, resultados, combs, furos, criterio)
+    no_vinculo = {v.no: dict(v.molas).get("UZ", 0.0) for v in snap.vinculos}
+    molas = np.array([no_vinculo[i] - no_cruzamento.get(i, 0.0) for i in ids])
+    kv, fonte, motivo = ra._kv_do_radier(projeto, edificio, pav, laje), None, ""
+    try:
+        base = radier_vizinhas.retangulo_equivalente(laje.nome, nos, molas / kv, cota)
+        solo = bases.solo(base, furos, criterio, kv=kv, tensao=1.0)      # a tensão admissível não entra na bacia
+        fonte = radier_vizinhas.FonteDoRadier(base, solo, nos, molas / kv, {c: molas * w for c, w in recalques.items()}, estacas)
+        faltas += solo.avisos
+    except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+        motivo = str(erro) if furos else "sem sondagem lançada no edifício"
+    return CampoRadier(laje.id, laje.nome, pav.id, cota,
+                       tuple(tuple(tuple(map(float, q[:2])) for q in c) for c in contornos), nos, recalques,
+                       tuple(achados[i] for i in dentro), tuple(secoes[i] for i in dentro), fonte,
+                       radier_vizinhas.placa(snap, laje.id, ids, molas, na_placa), estacas, motivo, tuple(dict.fromkeys(faltas)))
+
+
+def _estacas_do_radier(projeto, edificio, pav, laje, z: float, snap, resultados, combs, furos, criterio) -> tuple:
+    """(as `EstacaDoRadier`; de cada uma, (nó, forças com 1 m de recalque na ponta); {nó: kN/m delas na mola vertical}; avisos)."""
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes import radier_estacas as res
+    from estructo.fundacoes.estacas.detalhe import TIPO_DO_NOME
+    from estructo.fundacoes.interacao import padrao
+    from estructo.fundacoes.interacao.fonte import fonte_no_ponto
+    if not laje.estacas:
+        return (), (), {}, ()
+    tipo, padrao_l = (valor_efetivo(k, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pav.id, elemento=laje.id).valor
+                      for k in ("estacas_tipo", "estacas_comprimento"))
+    no_da = {i: v.no for v in snap.vinculos for i in res.ids_no_vinculo(v, laje.id)}
+    estacas, na_placa, no_cruzamento, faltas = [], [], {}, []
+    for e, dada in zip(res.do_radier(projeto, edificio, pav, laje, z, res.cargas_usadas(snap)), laje.estacas):
+        n = snap.no(no_da[e.id])
+        xyz = (n.x, n.y, n.z)
+        k = e.rigidez(xyz)
+        na_placa.append((n.id, -k[:, 2]))
+        no_cruzamento[n.id] = no_cruzamento.get(n.id, 0.0) + k[2, 2]
+        cargas = _da_grelha({c: np.array([e.na_cabeca(xyz, r.deslocamentos[n.id])[4]]) for c, r in resultados.items()}, combs)
+        cabeca, fonte = z - float(laje.rebaixo) - float(laje.espessura) + dada.embutimento, None
+        try:
+            fonte, avisos = fonte_no_ponto(furos, (e.x, e.y), criterio, cabeca, TIPO_DO_NOME[str(tipo)], e.diametro, dada.comprimento or float(padrao_l),
+                                       par=padrao.parametros(e.diametro))
+            faltas += [f"{e.nome}: {a}" for a in avisos]
+        except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+            faltas.append(f"a carga da estaca {e.nome} entra na bacia como se fosse no solo debaixo do radier ({erro if furos else 'sem sondagem'})")
+        comprimento = dada.comprimento or float(padrao_l) if fonte is None else fonte.comprimento
+        estacas.append(radier_vizinhas.EstacaDoRadier(e.x, e.y, e.diametro, round(cabeca - comprimento, 6), {c: float(q[0]) for c, q in cargas.items()}, fonte))
+    return tuple(estacas), tuple(na_placa), no_cruzamento, tuple(faltas)
 
 
 def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
     """`portico`: o `PorticoResolvido`; `combinacoes`: as que a bacia usa. A fundação que não fecha sai em `fora`, com o motivo."""
-    from types import SimpleNamespace
-
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import molas_blocos as mbl
     from estructo.criterios import valor_efetivo
@@ -206,15 +255,15 @@ def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
     combs = list(combinacoes)
     if not combs:
         saida.fora = [(s.id, s.nome, "o edifício não tem combinações") for pav in edificio.pavimentos for s in getattr(pav, "sapatas", ()) or ()]
+    furos = perfis.do_edificio(edificio)
+    criterio = mbl.SONDAGENS[round(float(valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor))]
     if combs and any(getattr(pav, "sapatas", ()) for pav in edificio.pavimentos):
-        furos = perfis.do_edificio(edificio)
-        criterio = mbl.SONDAGENS[round(float(valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor))]
         tipos = tipos_dos_casos(portico[0])
         acoes = cm.acoes_na_fundacao(portico[0], portico[1], combs)
         for pav in edificio.pavimentos:
-            notas = SimpleNamespace(avisos=[])
+            notas = []
             alavancas = {c.nome: recalques._alavancas(edificio, pav, acoes[c.nome], notas) for c in combs} if getattr(pav, "sapatas", ()) else {}
-            saida.avisos += dict.fromkeys(notas.avisos)
+            saida.avisos += dict.fromkeys(notas)
             for s in getattr(pav, "sapatas", ()) or ():
                 try:
                     saida.apoios += _da_sapata(projeto, edificio, pav, s, combs, acoes, tipos, alavancas, furos, criterio)
@@ -222,7 +271,7 @@ def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
                     saida.fora.append((s.id, s.nome, str(erro)))
     for pav, laje in radier.lajes_radier(edificio):
         try:
-            saida.radiers.append(_do_radier(projeto, edificio, pav, laje, portico, combs))
+            saida.radiers.append(_do_radier(projeto, edificio, pav, laje, portico, combs, furos, criterio))
         except erros as erro:
             saida.fora.append((laje.id, laje.nome, str(erro)))
     return saida

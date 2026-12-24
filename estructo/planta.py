@@ -46,7 +46,6 @@ Ponto = tuple[float, float]
 CAMADAS = ("ativo", "abaixo", "acima")
 VIZINHOS = ("Nenhum", "Abaixo", "Acima", "Abaixo e acima")
 VIZINHOS_PADRAO = "Abaixo"
-SITUACOES_PILAR = ("passa", "nasce", "morre")
 
 
 @dataclass(frozen=True)

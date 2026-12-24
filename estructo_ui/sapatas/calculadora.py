@@ -8,9 +8,9 @@ sapata (P.6i3d5c), sem gravar nada no projeto. A tela não calcula: monta a entr
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter, QVBoxLayout,
+    QCheckBox, QFormLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter, QVBoxLayout,
     QWidget)
 
 from estructo import unidades as un
@@ -23,17 +23,7 @@ from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiSapata
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
-
-
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))     # vírgula decimal, como na família
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+from estructo_ui.ferramenta_isolada import campo_numero as _numero
 
 
 class CalculadoraSapata(QWidget):

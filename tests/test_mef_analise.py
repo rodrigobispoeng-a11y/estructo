@@ -490,6 +490,20 @@ def test_aviso_de_barra_no_plano_da_parede():
     assert "só parte do momento" in an.calcular(m).avisos[-1]
 
 
+def test_carga_que_o_2d_nao_calcula_vira_aviso():
+    """Um modelo 3D passado a 2D: o balanço de 2 m com 10 kN em Y e 5 kN em Z responde só pelo Z (M = 5·2 = 10 kN·m)."""
+    m = _modelo(mo.ESPACIAL)
+    b = m.nova_barra((0, 0, 0), (2, 0, 0))
+    m.ponto(b.i).vinculo = mo.ENGASTE
+    m.cargas_ponto = [mo.CargaPonto("Q", b.j, (0, 10.0, -5.0, 0, 0, 0))]
+    r = an.calcular(m)
+    assert not r.avisos and r.carga_total[1, 0] == pytest.approx(10.0)
+    m.tipo = mo.PLANO
+    r = an.calcular(m)
+    assert r.carga_total[1, 0] == 0.0 and abs(r.reacoes[0, 4, 0]) == pytest.approx(10.0)
+    assert len(r.avisos) == 1 and "Caso Q" in r.avisos[0] and "força em Y das cargas" in r.avisos[0]
+
+
 def test_arquivo_ida_e_volta():
     m = _modelo(mo.PLANO)
     m.nova_barra((0, 0, 0), (4, 0, 0))

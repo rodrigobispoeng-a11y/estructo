@@ -20,6 +20,7 @@ import math
 from pathlib import Path
 
 from estructo.tqs.dwg_ferros import DesenhoTQS, ler_dwg_tqs
+from estructo.geometria.basicas import caixa as _caixa
 
 ORIGEM = "TQS"
 INFERIOR, SUPERIOR = "inferior", "superior"        # as faces de `lajes.dimensionamento`
@@ -150,11 +151,6 @@ def ferros_da_planta(dados: dict, face: str) -> list:
 TOL_GRUPO_CM = 150.0        # títulos da mesma parte: deslocamentos (centro da laje − título) até isso uns dos outros
 MOVIDA_CM = 200.0           # parte com deslocamento maior que isso em relação à parte fixa conta como movida
 BUSCA_VERTICE_CM = 60.0     # refino: vértice do desenho até isso do vértice da laje deslocada
-
-
-def _caixa(contorno):
-    xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def _distancia_caixa(ponto, caixa) -> float:

@@ -122,15 +122,6 @@ class Sondagem:
             return []
         return [[float(z), por_z.get(z)] for z in range(1, ultimo + 1)]
 
-    def notas_por_metro(self) -> list[str]:
-        """Observação de conferência de cada linha de spt_por_metro()."""
-        por_z = {math.floor(l.z + 0.05): l for l in self.leituras}
-        notas = []
-        for z, n in self.spt_por_metro():
-            l = por_z.get(int(z))
-            notas.append(l.nota if l and l.nota else "" if n is not None else "sem leitura")
-        return notas
-
     def confianca(self) -> tuple[str, list[str]]:
         """Grau de confiança da leitura ("alta", "média" ou "baixa") e os motivos. Conversões
         para 30 cm e o limite do NSPT máximo são regras, não incertezas: não contam."""

@@ -38,6 +38,7 @@ from estructo.vigas import torcao as tc
 from estructo.vigas import yg_tqs as yt
 from estructo.vigas.entrada import FATOR_A, VIGA, ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
 from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
+from estructo.vigas.furos import _interp
 
 CM = 100.0
 
@@ -1080,16 +1081,6 @@ def _dobradas(v, cort: ct.ResultadoCortante, env: Envoltoria, par: ParametrosVig
 
 def _virg(x: float) -> str:
     return f"{x:.1f}".replace(".", ",")
-
-
-def _interp(xs, ys, x: float) -> float:
-    if x <= xs[0]:
-        return ys[0]
-    for i in range(1, len(xs)):
-        if x <= xs[i] + 1e-12:
-            x0, x1 = xs[i - 1], xs[i]
-            return ys[i] if x1 - x0 < 1e-12 else ys[i - 1] + (ys[i] - ys[i - 1]) * (x - x0) / (x1 - x0)
-    return ys[-1]
 
 
 def secao_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float]:

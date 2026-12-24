@@ -27,7 +27,6 @@ LOCAL_BR = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
 ESCALAS = (("Automática", None), ("1:20", 20), ("1:25", 25), ("1:50", 50))
 
 
-COLUNAS_PILAR = ("nome", "bx", "by", "x", "y", "eixo", "phi", "n", "s", "apagar")
 # P.12d3: cada pilar ocupa duas linhas da grade (lados e centro em cima, a faixa embaixo): chave → (linha, coluna)
 POSICAO_PILAR = {"nome": (0, 0), "bx": (0, 1), "by": (0, 2), "x": (0, 3), "y": (0, 4), "apagar": (0, 5),
                  "rotulo_faixa": (1, 0), "eixo": (1, 1), "phi": (1, 2), "n": (1, 3), "s": (1, 4)}

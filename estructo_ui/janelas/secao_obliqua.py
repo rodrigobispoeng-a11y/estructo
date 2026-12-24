@@ -17,7 +17,6 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -46,6 +45,7 @@ from estructo_ui.tema.qt import pintar
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.janelas.cenas_calculadoras import secao_avulsa
 from estructo_ui.janelas.esquema_3d import ComEsquema3D, QuadroEsquema
+from estructo_ui.janelas.calculadora_pilar import _combo
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS_L = (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
@@ -60,15 +60,6 @@ def _n(v: float, casas: int = 2) -> str:
     if round(v, casas) == 0:
         v = 0.0
     return f"{v:.{casas}f}".replace(".", ",")
-
-
-def _combo(nome, opcoes, atual, rotulos=None) -> QComboBox:
-    c = QComboBox()
-    c.setObjectName(nome)
-    for i, o in enumerate(opcoes):
-        c.addItem(rotulos[i] if rotulos else f"{o:g}".replace(".", ","), o)
-    c.setCurrentIndex(list(opcoes).index(atual))
-    return c
 
 
 class DesenhoSecao(ComEsquema3D, QWidget):

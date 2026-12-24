@@ -8,27 +8,29 @@ from estructo.unidades import formatar_numero as _n
 
 def avisos_de_recalques(projeto, edificio, modelo) -> list:
     """`modelo`: o `ModeloConjunto` → a lista da Central. Os pares vão pelo pilar que mais recalca, um aviso por pilar, com o pior vizinho. O
-    par dentro do mesmo radier fica com os avisos do radier."""
+    par dentro do mesmo radier fica com os avisos do radier, a não ser com outra fundação no edifício, que eles não contam."""
     from estructo import avisos as av
     saida = []
     if modelo is None:
         return saida
-    pavimentos = {f.id: pav.id for pav in edificio.pavimentos for f in (*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "sapatas", ()) or ()))}
+    pavimentos = {f.id: pav.id for pav in edificio.pavimentos for f in (*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "sapatas", ()) or ()),
+                                                                 *(getattr(pav, "tubuloes", ()) or ()))}
     pavimentos |= {r.id: r.pavimento_id for r in modelo.rasas.radiers} | {a.id: a.pavimento_id for a in modelo.rasas.apoios}
 
     def por(codigo, texto, elemento, ponto=None):
         saida.append(av.Aviso(codigo, av.AVISO, texto, elemento, av.RECALQUES, pavimentos.get(elemento), ponto))
     for ident, nome, motivo in modelo.rasas.fora:
         por("REC-04", f"{nome}: fora da bacia de recalques ({motivo}).", ident)
-    nomes = {b.id: b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+    nomes = {b.id: (b.nome, tipo) for pav in edificio.pavimentos for lista, tipo in (("blocos", "bloco"), ("tubuloes", "tubulão")) for b in getattr(pav, lista, ()) or ()}
     for ident, motivo in modelo.fora:
-        por("REC-04", f"{nomes.get(ident, 'Bloco')}: fora da bacia de recalques ({motivo.rstrip('.').removeprefix(f'bloco {nomes.get(ident)}: ')}).", ident)
-    for ident, texto in ba.radiers_sem_interacao(modelo):
-        por("REC-05", f"{texto}.", ident)
+        nome, tipo = nomes.get(ident, ("Bloco", "bloco"))
+        por("REC-04", f"{nome}: fora da bacia de recalques ({motivo.rstrip('.').removeprefix(f'{tipo} {nome}: ')}).", ident)
     try:
         b = ba.dos_pilares(modelo)
     except ValueError:                                              # sem fundação com molas ou sem combinação característica
         return saida
+    for ident, texto in ba.radiers_sem_interacao(modelo):
+        por("REC-05", f"{texto}.", ident)
     por_id = {p.ponto.pilar_id: p.ponto for p in b.pilares}
     for codigo, falha, texto in (
             ("REC-01", lambda d: not d.distorcao.ok, lambda d: f"distorção angular 1/{_n(d.distorcao.um_sobre, 0)}, acima do limite 1/{_n(1.0 / d.distorcao.limite, 0)}"),
@@ -37,7 +39,7 @@ def avisos_de_recalques(projeto, edificio, modelo) -> list:
         por_pilar: dict[str, list] = {}
         for d in sorted((d for d in b.distorcoes if falha(d)), key=lambda d: -(d.distorcao.beta if codigo == "REC-01" else d.distorcao.dw)):
             lados = por_id[d.distorcao.a], por_id[d.distorcao.b]
-            if not (lados[0].tipo == fundacoes_rasas.RADIER and lados[0].elemento_id == lados[1].elemento_id):
+            if ba.radier_com_vizinhas(modelo) or not (lados[0].tipo == fundacoes_rasas.RADIER and lados[0].elemento_id == lados[1].elemento_id):
                 por_pilar.setdefault(max(lados, key=lambda p: p.w).pilar_id, []).append(d)
         for pilar, ds in por_pilar.items():
             p, resto = por_id[pilar], len(ds) - 1

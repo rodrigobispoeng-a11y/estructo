@@ -46,7 +46,6 @@ PAPEL_REFORCO = "reforço do furo"
 ESPACAMENTO_REFORCO = 0.05     # m, entre as barras de reforço de um lado do furo (hipótese D-508, item 2)
 DOBRA_VIGA_CM = 15              # cm, a menor dobra de cima dentro da viga, padrão do critério `lajes_negativo_dobra_viga`
 TOCO_MINIMO = 0.10             # m, trecho reto mínimo do toco que sobra entre a viga e o furo (D-508, item 1)
-LADO_TEXTO_TOCO = -1.0
 FRACAO_TOCO = 0.75            # onde a linha da faixa do toco cruza a barra, a partir da ponta na viga (perto do furo)
 ALEM_DA_FACE = 0.50            # m, padrão do critério `lajes_furo_reforco_alem_da_face`
 ZONA_PICO = 1.0                # × dimensão transversal do furo, padrão do critério `lajes_furo_zona_pico` (D-1142)

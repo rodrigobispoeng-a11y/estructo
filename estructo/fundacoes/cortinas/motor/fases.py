@@ -40,10 +40,6 @@ def fases(segment: dict) -> list:
     return segment.get('fases_muro') or []
 
 
-def n_fases(segment: dict) -> int:
-    return max(len(fases(segment)), 1)
-
-
 def nome_fase(segment: dict, k: int) -> str:
     fs = fases(segment)
     return fs[k]['nome'] if k < len(fs) else 'Única'
@@ -76,19 +72,6 @@ def valores(segment: dict, k: int) -> dict:
     if out['situacao'] == 'permanente':
         out['fs'] = base['fs']             # D-216: FS próprio só na transitória
     return out
-
-
-def cota_topo_aterro(segment: dict, k: int | None = None) -> float:
-    """Cota absoluta (Z global, m) do topo do aterro junto ao fuste na fase k (None = a última, a obra pronta): cota da base +
-    h aterro da fase (h_solo e h_aterro medidos da face inferior da base, como `base_level`)."""
-    k = n_fases(segment) - 1 if k is None else k
-    return float(segment['base_level']) + float(valores(segment, k)['h_aterro'])
-
-
-def cota_topo_frente(segment: dict) -> float | None:
-    """Cota absoluta (Z global, m) do topo do solo à frente da ponta; None sem solo à frente."""
-    hf = float(segment['soil'].get('h_front') or 0.)
-    return float(segment['base_level']) + hf if hf > 0 else None
 
 
 def _cortar_topo(lista: list, corte: float) -> list:

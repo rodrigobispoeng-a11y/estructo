@@ -138,8 +138,3 @@ def articular_trecho(edificio, viga_id: str, s: float, lado: str, flexao: float 
     lista = sorted(outras + [nova], key=lambda a: (float(a.get("s", 0.0)), a.get("lado") != "fim"))
     return Diferenca(f"{viga.nome}: articulação no {texto_lado} do trecho em s = {s:.2f} m", edificio.id,
                      alterados=alterar(edificio, viga.id, articulacoes=lista).alterados)
-
-
-def retirar_articulacao(edificio, viga_id: str, s: float, lado: str) -> Diferenca:
-    """Retira a articulação da ponta (s, lado)."""
-    return articular_trecho(edificio, viga_id, s, lado, 1.0, 1.0, 1.0, 1.0)

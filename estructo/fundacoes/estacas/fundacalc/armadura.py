@@ -31,25 +31,6 @@ BITOLAS_ESTRIBO = [5.0, 6.3, 8.0, 10.0, 12.5]
 COBRIMENTO_PADRAO_CM = 4.5
 
 
-def limites_estribo(r: "ResultadoArmadura", phi_l_mm: float,
-                    phi_t_mm: float) -> tuple[float, float]:
-    """(φt mínimo em mm, s máximo em cm) do estribo editado à mão: o maior φt e o menor s entre
-    a tabela da bitola longitudinal, a NBR 6118 (18.4.3: φt ≥ 5 mm e φl/4; s ≤ 20 cm, D e
-    12·φl) e o cisalhamento calculado (Vsw ≥ Vd − Vc nas seções armadas, com o φt dado)."""
-    t_tab, s_tab = ESTRIBOS[phi_l_mm]
-    s_lim = min(s_tab, r.s_max or s_tab)
-    asw = 2 * math.pi * phi_t_mm ** 2 / 4e6
-    for l in r.secoes:
-        if l["barras"] and l["vd"] > l["vc"] and r.fywd > 0:
-            s_lim = min(s_lim, asw * 0.9 * r.d_util * r.fywd * 1000 / (l["vd"] - l["vc"]) * 100)
-    return max(t_tab, r.phi_t_min), s_lim
-
-
-def bitola_disponivel(phi_l_mm: float) -> float:
-    """A bitola longitudinal da tabela mais próxima (projetos antigos com 6,3, 8 ou 32 mm)."""
-    return min(BITOLAS_LONGITUDINAIS, key=lambda b: (abs(b - phi_l_mm), b))
-
-
 @dataclass
 class Armadura:
     n_barras: int = 6
@@ -60,6 +41,8 @@ class Armadura:
     dmax_mm: float = 19.0
     comprimento_m: float | None = None  # None: usa o comprimento mínimo
     barras_min: int = 6                 # NBR 6118, 18.4.2.1; menos, só por critério do projeto (D-2798)
+    n_topo: int = 0                     # Estructo (SE.6d): estribos mais próximos no topo do tubulão (fretagem); 0: um espaçamento só
+    s_topo_cm: float = 0.0              # o espaçamento deles
 
     @property
     def as_cm2(self) -> float:
@@ -500,6 +483,8 @@ def verificar(res: calc.Resultado, a: Armadura, par: pm.Parametros,
 
     # quantitativo (sem ganchos nem traspasses)
     r.n_estribos = int(r.comp_adotado * 100 // a.s_cm) + 1 if a.s_cm > 0 else 0
+    if a.n_topo:
+        r.n_estribos = a.n_topo + int((r.comp_adotado * 100 - a.cobrimento_cm - a.phi_t_mm / 10 - (a.n_topo - 1) * a.s_topo_cm) // a.s_cm)
     d_estribo = d_cm - 2 * a.cobrimento_cm - a.phi_t_mm / 10
     r.comp_estribo_m = math.pi * d_estribo / 100
     r.peso_long_kg = a.n_barras * r.comp_adotado * KG_POR_M_MM2 * a.phi_l_mm ** 2

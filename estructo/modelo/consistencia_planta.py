@@ -25,6 +25,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.basicas import caixa as _caixa
 
 TOL_CONTATO = 1e-3
 
@@ -131,11 +132,6 @@ def _distancia_poligonos(a, b) -> float:
     arestas = lambda c: [(c[k], c[(k + 1) % len(c)]) for k in range(len(c))]   # noqa: E731
     return min(min(pg.distancia_ponto_segmento(p, c, d) for p in a for c, d in arestas(b)),
                min(pg.distancia_ponto_segmento(p, c, d) for p in b for c, d in arestas(a)))
-
-
-def _caixa(poligono) -> tuple[float, float, float, float]:
-    xs, ys = [q[0] for q in poligono], [q[1] for q in poligono]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def _caixas_longe(a, b) -> bool:

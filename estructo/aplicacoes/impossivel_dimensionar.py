@@ -374,6 +374,12 @@ def de_estacas(diametro: float, letra: str, linhas, motivo: str, pavimento_id: s
                      {"linhas": list(linhas)})
 
 
+def de_tubulao(tubulao, motivo: str, pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O tubulão cujo fuste não se dimensiona (SE.6c): a seção do fuste."""
+    return documento(tubulao.nome, "armadura_fundacao", "tubulao", [Vista("SEÇÃO DO FUSTE", estacas=[((0.0, 0.0), float(tubulao.fuste) / 2)])], ESCALA_PILAR,
+                     motivo, tubulao.id, pavimento_id)
+
+
 def de_muro(muro, motivo: str, pavimento_id: str = "") -> list[dd.DocumentoDesenho]:
     """Um documento por trecho, com os nomes do detalhe armado («M1», ou «M1-T1», «M1-T2»... com mais de um trecho,
     `muro.detalhar_muro`), para substituí-los no «Detalhar elementos»."""

@@ -18,7 +18,7 @@ from __future__ import annotations
 import copy
 import math
 
-from . import correlacoes as CR
+from estructo.fundacoes.sapatas.sapatacalc import correlacoes as CR
 from .sondagem import validar_sondagem
 
 CAMPOS = ("gamma", "gamma_sat", "phi", "c", "E")

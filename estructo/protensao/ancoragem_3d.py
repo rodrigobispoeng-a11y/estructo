@@ -28,7 +28,6 @@ CORES = {"ferro": _hex(0x8D949A), "cunha": _hex(0xB8BCC0), "cap": _hex(0xF2C230)
          "pocket": _hex(0x2F6FC4)}
 OPACIDADE = {"pocket": 0.55}
 COR_CAPA = _hex(0x3AA6E0)
-COR_CORDOALHA = _hex(0xC9CED3)
 
 
 def _extrudar(contorno, furos, w0: float, w1: float):

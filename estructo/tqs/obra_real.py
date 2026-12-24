@@ -42,8 +42,6 @@ _SUSPEITA = {"Geometria": "entrada", "Estacas": "entrada", "Equilíbrio": "carga
 
 TOL_PESO = (0.01, 0.0, 0.0)          # TOLERANCIAS.md v1, item 17: peso de aço por bitola e total, 1 %, sem piso
 
-_SITUACOES = (OK, FORA, INFO, SEM_PAR)
-
 
 @dataclass(frozen=True)
 class Divergencia:

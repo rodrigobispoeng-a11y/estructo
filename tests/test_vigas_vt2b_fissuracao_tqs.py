@@ -140,15 +140,15 @@ def test_barras_da_face_no_ponto_sem_pele_e_so_as_que_passam():
     tqs = _do_tqs(arm, [(2, 10.0), (2, 12.5)])
     tqs = dataclasses.replace(tqs, barras=tqs.barras + [_barra(am.INFERIOR, 2, 16.0, 0.0, 1.0),
                                                         _barra(am.PELE, 2, 8.0, papel=am.PELE)])
-    assert fs.bitolas_tracionadas(tqs, am.INFERIOR, 2.5, 12.5) == (12.5, 12.5, 10.0, 10.0)
-    assert fs.bitolas_tracionadas(tqs, am.INFERIOR, 0.5, 12.5) == (16.0, 16.0, 12.5, 12.5, 10.0, 10.0)
-    assert fs.bitolas_tracionadas(tqs, am.SUPERIOR, 2.5, 12.5) == (8.0, 8.0)
+    assert fs.bitolas_tracionadas(tqs, am.INFERIOR, 2.5) == (12.5, 12.5, 10.0, 10.0)
+    assert fs.bitolas_tracionadas(tqs, am.INFERIOR, 0.5) == (16.0, 16.0, 12.5, 12.5, 10.0, 10.0)
+    assert fs.bitolas_tracionadas(tqs, am.SUPERIOR, 2.5) == (8.0, 8.0)
 
 
 def test_armacao_do_estructo_nao_muda():
     """Sem origem TQS, as barras com MRd e a bitola do V.5, como antes (o oráculo do V.4b2a continua valendo)."""
     res, arm, esf = _biapoiada_com(14.0)
-    assert fs.bitolas_tracionadas(arm, am.INFERIOR, 2.5, 12.5) == (12.5,) * am._n_barras(arm.barras, am.INFERIOR, 2.5)
+    assert fs.bitolas_tracionadas(arm, am.INFERIOR, 2.5) == (12.5,) * am._n_barras(arm.barras, am.INFERIOR, 2.5)
     vao = _meio(fs.verificar_fissuracao(res, arm, esf))
     sigma, wk, _ = _oraculo(M_MEIO, vao.n)
     assert vao.resultado.wk == pytest.approx(wk, rel=1e-6)

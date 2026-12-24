@@ -67,7 +67,7 @@ class FiguraFuste(QWidget):
         p.fillRect(self.rect(), QColor(CORES.fundo_campo))
         if self.elemento is None:
             p.setPen(QColor(CORES.texto_secundario))
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Escolha um bloco processado para ver a estaca.")
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Escolha uma fundação processada para ver o fuste.")
             return
         e = self.elemento
         self._acima = max(e.boca - e.cota, 0.0) + 0.3            # m de desenho acima da cabeça
@@ -97,7 +97,7 @@ class FiguraFuste(QWidget):
             p.drawLine(QPointF(esq, y0), QPointF(dir_, y0))
             if y1 - y0 > 13.0:
                 p.setPen(QColor(CORES.texto))
-                p.drawText(QRectF(esq + 4, y0, eixo - 18 - esq, y1 - y0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                p.drawText(QRectF(esq + 4, y0, (dir_ - 96 if getattr(e, "geometria", None) else eixo - 18) - esq, y1 - y0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
                            | Qt.TextFlag.TextWordWrap, str(c.solo))
         p.setPen(QPen(QColor(CORES.texto), 1.6))
         p.drawLine(QPointF(esq, self._y(-d)), QPointF(dir_, self._y(-d)))
@@ -107,13 +107,22 @@ class FiguraFuste(QWidget):
             p.drawLine(QPointF(esq, y), QPointF(dir_, y))
             p.drawText(QRectF(dir_ - 30, y - 15, 28, 14), Qt.AlignmentFlag.AlignRight, "NA")
         meia = max(4.0, e.diametro * self._esc / 2.0)
+        tubulao = getattr(e, "geometria", None)                   # SE.6b2
+        if tubulao is not None:                                   # a base cabe entre o nome do solo e a borda
+            eixo, meia = dir_ - 48.0, min(meia, 42.0 * tubulao.fuste / tubulao.base)
         p.setPen(QPen(QColor(CORES.texto), 1.2))
         p.setBrush(QBrush(QColor(CORES.bloco_estaca)))
-        p.drawRect(QRectF(eixo - meia, self._y(0.0), 2 * meia, fim * self._esc))
-        p.setBrush(QBrush(QColor(CORES.bloco_concreto)))
-        p.drawRect(QRectF(eixo - 3.2 * meia, self._y(0.0) - 7, 6.4 * meia, 7))
+        if tubulao is not None:
+            from estructo.modelo.tubuloes import perfil
+            lados = [(r * 2 * meia / tubulao.fuste, self._y(fim - h)) for r, h in perfil(tubulao)]
+            p.drawPolygon(QPolygonF([QPointF(eixo + r, y) for r, y in lados] + [QPointF(eixo - r, y) for r, y in reversed(lados)]))
+        else:
+            p.drawRect(QRectF(eixo - meia, self._y(0.0), 2 * meia, fim * self._esc))
+            p.setBrush(QBrush(QColor(CORES.bloco_concreto)))
+            p.drawRect(QRectF(eixo - 3.2 * meia, self._y(0.0) - 7, 6.4 * meia, 7))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        self._titulo(p, QRectF(esq, 4, dir_ - esq, TOPO - 8), "Estaca e solo", f"ø{un.formatar_numero(100 * e.diametro, 0)} cm, cota em m")
+        medida = f"ø{un.formatar_numero(100 * e.diametro, 0)}" + (f" / ø{un.formatar_numero(100 * tubulao.base, 0)}" if tubulao is not None else "")
+        self._titulo(p, QRectF(esq, 4, dir_ - esq, TOPO - 8), "Estaca e solo" if tubulao is None else "Tubulão e solo", f"{medida} cm" + (", cota em m" if tubulao is None else ""))
         passo = next(s for s in (1, 2, 5, 10, 20) if s * self._esc >= 26 or s == 20)
         p.setPen(QColor(CORES.texto_secundario))
         for k in range(0, int(fim) + 1, passo):

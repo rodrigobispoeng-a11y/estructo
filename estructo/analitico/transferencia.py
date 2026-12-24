@@ -42,6 +42,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
@@ -217,12 +218,14 @@ class _Portico:
 
 
 class _Corpos:
-    """Nós ligados por elo rígido na grelha (união e busca)."""
+    """Nós ligados por elo rígido na grelha (união e busca). A barra rígida da peça pré-moldada não junta: o que chega ao ponto de
+    apoio é carga da peça, não do pilar (PRE.6b)."""
 
     def __init__(self, snap: ct.AnalysisSnapshot, ignorar: str | None = None) -> None:
+        fora = {ignorar, MOTIVO_APOIO_DA_PECA}
         self.pai = {n.id: n.id for n in snap.nos}
         for b in snap.barras:
-            if b.tipo == "elo_rigido" and not (ignorar and b.origem and b.origem[0].motivo == ignorar):
+            if b.tipo == "elo_rigido" and not (b.origem and b.origem[0].motivo in fora):
                 self.pai[self.raiz(b.no_i)] = self.raiz(b.no_j)
         self.membros = defaultdict(list)
         for n in snap.nos:

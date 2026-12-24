@@ -252,3 +252,11 @@ def _num(v, unidade: str) -> str:
     if v is None:
         return NAO_INFORMADO
     return f"{v:.2f}".replace(".", ",") + (f" {unidade}" if unidade else "")
+
+
+def numero_br(v: float, casas: int = 2) -> str:
+    """O número com vírgula decimal e sem «-0,00» (as memórias de cálculo dos elementos)."""
+    t = f"{v:.{casas}f}"
+    if t.lstrip("-").strip("0.") == "":
+        t = t.lstrip("-")
+    return t.replace(".", ",")

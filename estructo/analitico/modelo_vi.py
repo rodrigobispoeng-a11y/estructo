@@ -32,6 +32,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import grelha as gr
 from estructo.analitico.articulacao import ponta_interna
 from estructo.fundacoes import radier_estacas as res
@@ -40,6 +41,7 @@ from estructo.modelo import pavimento_tipo as pt
 TOL = 1e-3            # m: nós coincidentes
 TOL_EIXO = 0.50       # m: distância em planta do nó da grelha ao eixo da mesma viga no pórtico (excentricidade)
 COMPRIMENTO_NO_MURO = 0.10     # m: barra que liga a laje ao topo do muro integrado
+JUNTO_DO_APOIO = 0.01     # m: do ponto de apoio da peça pré-moldada ao corte que recebe a laje da ponta (PRE.6b)
 TODOS = (True,) * 6
 CONJUNTOS = ("ELS", "ELU_horizontal", "ELU_vertical")
 
@@ -594,6 +596,10 @@ class _Montagem:
             t = 0.0
         elif 1.0 > t >= 1.0 - cj / max(comp, 1e-9) - folga:
             t = 1.0
+        junto = JUNTO_DO_APOIO / max(comp, 1e-9)
+        for off, na_ponta, tc in ((b.offset_i, t <= junto, junto), (b.offset_j, t >= 1.0 - junto, 1.0 - junto)):
+            if na_ponta and junto < 0.5 and off and self.offsets[off].motivo == MOTIVO_APOIO_DA_PECA:
+                return self._na_ponta_da_peca(g, b, tc, chave)
         if t <= 1e-6 or t >= 1.0 - 1e-6:
             # no trecho rígido (ou na ponta do deformável): o nó de laje liga ao nó do pórtico da ponta por elo
             fim = b.no_i if t <= 1e-6 else b.no_j
@@ -608,6 +614,21 @@ class _Montagem:
                 return no
         novo = self.no_novo(g, chave)
         lista.append((t, novo))
+        return novo
+
+    def _na_ponta_da_peca(self, g: ct.NoAnalitico, b, t: float, chave) -> str:
+        """PRE.6b: o nó da laje no ponto de apoio da peça pré-moldada, ou entre ele e o eixo do pilar, é da peça, que gira ali. O
+        elo ao nó do pilar poria a carga direto nele; vai a um corte da barra 1 cm para dentro do vão."""
+        lista = self.cortes.setdefault(b.id, [])
+        corte = next((no for tt, no in lista if abs(tt - t) <= 1e-9), None)
+        if corte is None:
+            pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+            x, y, z = (pi_[k] + t * (pj[k] - pi_[k]) for k in range(3))
+            corte = ct.id_curto("N", "vi_ponta_da_peca", b.id, ct.arred(t))
+            self.nos[corte] = ct.NoAnalitico(corte, x, y, z, TODOS, "1", g.planta_id, g.ocorrencia, b.origem)
+            lista.append((t, corte))
+        novo = self.no_novo(g, chave)
+        self.elo(corte, novo, b.origem[0], "vi_laje_trecho_rigido")
         return novo
 
     # --- nós de laje na seção do pilar que nasce na laje (VI.3b/VI.3c, D-1412) -------------------------------------
@@ -1069,6 +1090,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.barras = [b for b in m.barras if not any(o.motivo == "faixa_laje_pilar_solto" for o in b.origem)]
     nos_do_portico = set(m.nos)
     topos_muro = topos_dos_muros(snap)
+    com_peca = {no for b in m.barras for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j))      # PRE.6b
+                if off and m.offsets[off].motivo == MOTIVO_APOIO_DA_PECA}
 
     for pav, oc, nv, g in grelhas:
         chave = (pav, oc, nv)
@@ -1086,11 +1109,16 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)} | {b.no_i for b in da_estaca}
         mapa: dict[str, str] = {}
         no_muro = {v.no: (o.elemento_id, o.motivo) for v in g.vinculos for o in v.origem if o.motivo in gr.MOTIVOS_MURO}
+        # PRE.6b: o nó só da laje no eixo do apoio da peça não é o do pilar: na grelha a laje chega à peça, e aqui também
+        da_peca = {b.no_i if b.origem[0].sentido > 0 else b.no_j for b in g.barras
+                   if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == MOTIVO_APOIO_DA_PECA}
         for gid in sorted(usados):
             n = no_g[gid]
             ident = m.no_coincidente(n.x, n.y, n.z)
             if gid in no_muro and gid not in viga_do_no and ident in topos_muro.get((no_muro[gid][0], oc), ()):
                 ident = None                              # nó próprio da laje: a ligação ao muro é articulada
+            if ident in com_peca and gid not in da_peca:
+                ident = None
             if ident is None and gid in viga_do_no:
                 ident = m.no_na_viga(n, viga_do_no[gid], chave)
                 if ident is None:
@@ -1133,7 +1161,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         cordas_unicas = set()      # D-2628: faces de corda curta (as duas com uma mola G11 só)
         faces_g11 = {v.no for v in g.vinculos if v.no in mapa and v.mola_regra is not None}
         for b in g.barras:
-            if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo != res.MOTIVO_LIGACAO:
+            # o elo da estaca do radier não é do pilar, e a barra rígida da peça (PRE.6b), no pórtico, é o offset
+            if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo not in (res.MOTIVO_LIGACAO, MOTIVO_APOIO_DA_PECA):
                 # D-2567: o elo entre as duas faces de uma corda curta, com uma mola G11 só (D-186), não é ligação ao pilar
                 par = (ligacao_p1 and b.origem[0].motivo == "apoio_laje_grelha" and b.no_i in faces_g11
                        and b.no_j in mapa and mapa[b.no_i] != mapa[b.no_j])

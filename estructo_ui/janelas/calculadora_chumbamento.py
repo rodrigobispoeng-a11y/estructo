@@ -42,7 +42,9 @@ from estructo_ui.ferramenta_isolada import (
     cartao,
     secao_formulario,
 )
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiChumbamento
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 from estructo_ui.textos_tela import nas_unidades_da_tela
@@ -128,7 +130,8 @@ class CalculadoraChumbamento(QWidget):
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
         self.croqui = CroquiChumbamento()
-        col.addWidget(cartao(self.croqui, "Esquema"))
+        col.addWidget(cartao(QuadroEsquema(self.croqui, lambda: cenas.chumbamento(self.croqui), "Corte e seção"),
+                             "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)

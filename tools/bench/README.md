@@ -101,5 +101,6 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
 - `grelha_do_tipo_pg74.py`: as grelhas da transferência nos processos do global com e sem a grelha única dos andares iguais do tipo, e a maior diferença entre as duas (PG.74; `MODO=com`/`sem` mede um lado só).
+- `intervalos_grelha_pg76.py`: gerar a grelha de uma planta com as linhas da malha no núcleo em Rust ou na referência em Python, com tempo e hash (PG.76).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).

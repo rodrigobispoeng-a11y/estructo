@@ -23,6 +23,8 @@ mod caminho_pdf;
 mod copias;
 mod cores;
 mod deslocamentos;
+mod flexao;
+mod grelha;
 mod hachuras;
 mod paralelo;
 mod rotulos;
@@ -647,6 +649,9 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(deslocamentos::modulo_direcao, m)?)?;
     m.add_function(wrap_pyfunction!(deslocamentos::pontos_deformada, m)?)?;
     m.add_class::<rotulos::RotulosEmBloco>()?;
+    m.add_function(wrap_pyfunction!(flexao::flexao_linha_neutra, m)?)?;
+    m.add_function(wrap_pyfunction!(grelha::grelha_dentro, m)?)?;
+    m.add_function(wrap_pyfunction!(grelha::grelha_intervalos, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::recortar_edicao, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::soma_python, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::arredondar_python, m)?)?;

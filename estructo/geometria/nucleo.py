@@ -10,6 +10,8 @@ em Python, que continuam no lugar e são a resposta oficial:
 - `recortar_edicao` = `encontros._recortar_encontros(prismas, somente)` sem o recorte em 3D da escada e da viga
   alavanca (IU.F163: o recorte da edição da vista 3D, com o Clipper do pyclipper compilado no núcleo, sem a trava do
   Python; o Python monta os prismas e faz o corte em 3D).
+- `grelha_dentro`, `grelha_intervalos` e `flexao_linha_neutra` (PG.76) = `grelha._dentro`, `grelha._intervalos` e a
+  bissecção de `vigas/flexao.verificar`; devolvem None quando a entrada não é float do Python (a referência faz a conta).
 
 O resultado é igual bit a bit (tests/test_nucleo_rust.py compara as duas versões em milhares de casos). Sem a
 biblioteca (não compilada, ou `ESTRUCTO_NUCLEO=python` no ambiente), tudo roda na referência em Python.

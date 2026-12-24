@@ -915,6 +915,9 @@ def _triangulo(pontas, ponto, vizinhos=10):
 
 # D-1675: papel da carga pontual da grelha que o pórtico já recebe direto no pilar (a transferência não a leva de novo)
 PAPEL_NO_PILAR = "carga_no_pilar"
+# Papel da parcela de carga pontual da LAJE que a grelha pôs na ponta de uma barra de viga (o triângulo de pontas pega as
+# vigas em volta): ela não passa por barra de laje, e a transferência a leva direto à viga do pórtico
+PAPEL_DA_LAJE = "carga_da_laje"
 
 
 def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo="", arredondar=True,
@@ -1019,6 +1022,8 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
             diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-SEM-APOIO", f"{c.nome}: o ponto não cai sobre pilar, viga "
                                        "nem laje desta planta (D-461)", c.id))
         principal = max(range(len(alvos)), key=lambda i: alvos[i][3])
+        # a que cai em viga ou pilar o pórtico já recebe direto (D-461); a da laje (ou de fora) só chega pela transferência
+        da_laje = tipo not in ("Pilar", "Viga")
         for natureza in NATUREZAS_CARGA:
             forca, momento = _vetores(c, natureza)
             forca = (0.0, 0.0, forca[2])                     # na grelha só a vertical
@@ -1031,7 +1036,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 if i == principal:
                     m = _soma3(m, momento)
                 saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i, arredondar,
-                                          edificio, papel))
+                                          edificio, PAPEL_DA_LAJE if da_laje and bid in vigas_da_grelha else papel))
     return saida
 
 
@@ -1182,7 +1187,8 @@ def _juntar_cobertura(cargas, motivo: str = "carga_cobertura", prefixo: str = "C
     """Soma as forças da cobertura que caem no mesmo ponto da mesma barra e no mesmo caso (menos cargas no modelo)."""
     soma: dict = {}
     for c in cargas:
-        # D-1675: a parcela que cai em pilar (papel PAPEL_NO_PILAR) não se soma com a que vem da laje no mesmo ponto
+        # D-1675: a parcela que cai em pilar (papel PAPEL_NO_PILAR) não se soma com a que vem da laje no mesmo ponto; nem
+        # a da laje na ponta da barra de viga (PAPEL_DA_LAJE) com a que cai na própria viga
         k = (c.origem[0].elemento_id, c.origem[0].ocorrencia, c.caso, c.barra_id, c.posicao, c.origem[0].papel)
         f, m, o = soma.get(k, ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), c.origem[0]))
         soma[k] = (_soma3(f, c.forca), _soma3(m, c.momento), o)

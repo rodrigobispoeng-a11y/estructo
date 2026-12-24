@@ -68,6 +68,7 @@ class Peca:
     cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
+    nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
 
@@ -485,10 +486,10 @@ def _do_pilar(edificio, pilar) -> Peca | None:
         for c in pav.consolos:
             f = familias.get(c.familia_id) if c.hospedeiro_id == pilar.id else None
             if f is not None:
-                consolos += [((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta, f.h_misula)
-                             for s in solidos_do_consolo(edificio, c, pav.id)]
+                consolos += [(((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta,
+                               f.h_misula), f.nome) for s in solidos_do_consolo(edificio, c, pav.id)]
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(sorted(consolos)),
+                consolos=tuple(x for x, _nome in sorted(consolos)), nomes_consolos=tuple(nome for _x, nome in sorted(consolos)),
                 cota_base=None if k != 1.0 else z0, sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 
@@ -579,8 +580,8 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
                                 f"{_nomes(de_fora)}. Reduza o comprimento ou a altura do dente."))
     com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos))
     if com_consolo:
-        saida.append(("PRE-15", "os consolos contam no peso da peça, mas ainda não saem no desenho de fôrma dela, e o cálculo do "
-                                f"pilar não conta a excentricidade da carga neles: {_nomes(com_consolo)}."))
+        saida.append(("PRE-15", "o cálculo do pilar não conta a excentricidade da carga nos consolos, e o consolo na lateral da "
+                                f"viga conta no peso mas não sai no desenho de fôrma dela: {_nomes(com_consolo)}."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

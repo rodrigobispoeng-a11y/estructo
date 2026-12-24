@@ -26,6 +26,7 @@ TQS = "importação do TQS"                        # T.6b: armadura importada ×
 CONFERENCIA = "conferência do projeto"           # FR.1: checklists de desenho de referência (`estructo.conferencia`)
 LAJES_PROTENDIDAS = "lajes protendidas"           # LP.8b: colisão dos cabos com a passiva
 INCENDIO = "incêndio"                            # INC.3: situação de incêndio (NBR 15200)
+PRE_MOLDADOS = "pré-moldados"                    # PRE.3: fck transitório e cobrimento das peças (`modelo.pre_moldado`)
 BROCAS = "estacas broca"                         # BR.3: broca pela reação e pela sondagem (FundaCalc)
 
 
@@ -197,6 +198,7 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (DETALHES, "estructo.aplicacoes.conferencia_armadura", "avisos_de_detalhes"),
                      (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"),
                      (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"),      # T.8: desenho do DXF
+                     (PRE_MOLDADOS, "estructo.modelo.pre_moldado", "avisos_da_central"),      # PRE.3
                      (CONFERENCIA, "estructo.conferencia", "avisos_da_conferencia"),   # FR.1 (D-1060)
                      # LP.8b (D-1270): cabos das lajes protendidas × passiva gravada (só pavimento com cabos e plantas)
                      (LAJES_PROTENDIDAS, "estructo.lajes.colisao_passiva", "avisos_de_colisao"))

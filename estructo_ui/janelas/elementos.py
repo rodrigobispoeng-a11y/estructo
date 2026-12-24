@@ -611,7 +611,12 @@ AJUDA_CAMADA_ESCADA = ("Regularização e revestimento (contrapiso, piso). O esp
 AJUDA_TIPO_ESCADA = ("<b>Lisa</b>: laje inclinada com os degraus por cima. <b>Plissada</b>: laje dobrada de espessura "
                      "constante. <b>Espinha de peixe</b>: viga central inclinada com os degraus em balanço dos dois "
                      "lados. <b>Balanço</b>: viga lateral inclinada com os degraus em balanço de um lado (a torção da "
-                     "viga chega às pontas).")
+                     "viga chega às pontas). <b>Em L</b> e <b>em U</b>: dois lances e o patamar entre eles. "
+                     "<b>Helicoidal</b>: laje em arco, engastada no pé e no topo. As três são calculadas em elementos "
+                     "finitos e levam as reações aos apoios.")
+AJUDA_GIRO_ESCADA = "Para que lado a escada vira, olhando do pé para onde ela parte."
+AJUDA_LANCE1_ESCADA = ("Degraus até o patamar; o segundo lance fica com os outros. <b>0</b> = metade. O último degrau de "
+                       "cada lance fica no nível do patamar ou da chegada.")
 DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA,
@@ -620,6 +625,13 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
                 casas=1),
     Propriedade("espessura", "Espessura (h)", "Lance", NUMERO, grandeza="dimensao_secao",
                 minimo=0.0, minimo_inclusivo=False, casas=1, ajuda=AJUDA_ESPESSURA_ESCADA),
+    # K.9d4: em L, em U e helicoidal
+    Propriedade("giro", "Vira para a", "Lance", ESCOLHA, opcoes=_opcoes(el.GIROS_ESCADA), ajuda=AJUDA_GIRO_ESCADA),
+    Propriedade("degraus_lance1", "Degraus 1º lance", "Lance", NUMERO, grandeza="adimensional", minimo=0.0, casas=0,
+                ajuda=AJUDA_LANCE1_ESCADA),
+    Propriedade("vao_central", "Vão entre os lances", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
+    Propriedade("raio", "Raio no eixo", "Lance", NUMERO, grandeza="comprimento", minimo=0.0, minimo_inclusivo=False,
+                casas=3, ajuda="Raio em planta no meio da largura."),
     Propriedade("viga_b", "Viga da escada: b", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1, ajuda="Só na espinha de peixe e no balanço."),
     Propriedade("viga_h", "Viga da escada: h", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
@@ -694,6 +706,11 @@ def resumo_apoios(escada: el.Escada, edificio: Edificio | None) -> str:
 
 CAMPOS_VIGA_ESCADA = ("viga_b", "viga_h", "viga_desnivel_inicio", "viga_desnivel_fim", "degraus_com_espelho")
 CAMPOS_SO_BALANCO = ("lado_viga", "posicao_degraus")
+# K.9d4: o que cada escada que muda de direção não usa, e o que só ela usa
+CAMPOS_SO_RETAS = ("ajuste_piso", "piso_ajuste", "patamar_altura", "patamar_espessura", "camada_degraus", "camada_pe",
+                   "camada_topo", "primeiro_concreto", "ultimo_concreto")
+CAMPOS_DO_GIRO = {"Em L": {"giro", "degraus_lance1"}, "Em U": {"giro", "degraus_lance1", "vao_central", "patamar_comprimento"},
+                  "Helicoidal": {"giro", "raio"}}
 DICA_SO_COM_VIGA = "Só na espinha de peixe e no balanço: troque o modelo e aplique para editar."
 DICA_SO_BALANCO = "Só na escada em balanço: troque o modelo e aplique para editar."
 
@@ -738,6 +755,13 @@ class AtributosEscada(_ComNiveis):
             ocultos.update(CAMPOS_VIGA_ESCADA, ("altura_viga_usada",))
         if tipo != "Balanço":
             ocultos.update(CAMPOS_SO_BALANCO)
+        gira = CAMPOS_DO_GIRO.get(tipo)                                  # K.9d4
+        ocultos |= {"giro", "degraus_lance1", "vao_central", "raio"} - (gira or set())
+        if gira is not None:
+            # a camada de piso que ficou da escada reta aparece até ser zerada: com ela a escada não vale
+            ocultos.update(c for c in CAMPOS_SO_RETAS if not (c.startswith("camada_") and valores.get(c)))
+            if "patamar_comprimento" not in gira:
+                ocultos.add("patamar_comprimento")
         return ocultos
 
     def titulos_em_uso(self) -> list[str]:
@@ -792,6 +816,8 @@ class AtributosEscada(_ComNiveis):
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in (
             "espelhos", "comprimento", "primeiro_concreto", "ultimo_concreto", "resumo_apoios", "altura_viga_usada",
             "piso_ajuste")})
+        if "degraus_lance1" in campos:
+            campos["degraus_lance1"] = int(round(campos["degraus_lance1"] or 0))      # K.9d4: a tela devolve número real
         if "patamar_altura" in campos and not campos["patamar_altura"]:
             campos["patamar_altura"] = None                              # K.10n: 0 = sem patamar
         if campos.get("degraus_com_espelho") == ESPELHO_DO_TIPO:

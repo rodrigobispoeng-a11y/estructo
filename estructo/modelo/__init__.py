@@ -24,6 +24,7 @@ from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranch
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
+from estructo.modelo.pre_moldado import TIPOS_ESTRUTURA, PreMoldado, ligar_funcionalidade  # noqa: F401
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
@@ -368,6 +369,9 @@ class Edificio:
     # principal emite. Vazio = edifício principal (estructo.modelo.variantes)
     variante_de: str = ""
     variante: dict = field(default_factory=dict)      # {"descricao", "data", "autor"}
+    # PRE.3 (24/12/2026): tipo de estrutura e os dados das peças pré-moldadas (só lidos no tipo «Concreto pré-moldado»)
+    tipo_estrutura: str = TIPOS_ESTRUTURA[0]
+    pre_moldado: PreMoldado = field(default_factory=PreMoldado)
 
     @property
     def caa_projeto(self) -> str:
@@ -1404,6 +1408,10 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
         p.extend(Problema(ERRO, caminho, f"{e.nome}: {m}")                 # P.6c7; γsat vazio = critério (P.6c7c)
                  for caminho, m in validar_empuxo(getattr(e, "empuxo", None), f"{base}.empuxo",
                                                   gama_sat_do_criterio(projeto, e)))
+        from estructo.modelo import pre_moldado as pm                      # PRE.3
+        p.extend(Problema(ERRO, f"{base}.{campo}", f"{e.nome}: {m}") for campo, m in pm.validar(e))
+        p.extend(Problema(AVISO, f"{base}.{campo}", f"{e.nome}: {m}")
+                 for _c, campo, m in pm.alertas(e, projeto.criterios))
         registro = e.processamento
         mensagens = (validar_registro(registro) if isinstance(registro, RegistroProcessamento)
                      else ["registro de processamento inválido."])
@@ -1793,6 +1801,7 @@ def problemas_fundacao(edificio: Edificio) -> list[str]:
 def adicionar_edificio(projeto: Projeto, edificio: Edificio, data: str = "") -> Edificio:
     """Acrescenta o edifício ao projeto e cria o conjunto de critérios dele (cópia do padrão)."""
     projeto.edificios.append(edificio)
+    ligar_funcionalidade(projeto, edificio)            # PRE.3
     projeto.criterios.extend(criterios_iniciais_do_edificio(projeto, edificio, data))
     return edificio
 

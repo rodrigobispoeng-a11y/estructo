@@ -210,7 +210,7 @@ def _cabecalho(objetos: list, elemento: str, nome: str, escala: int, extra: dict
         objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 1.5 * t - T_MM * mm / 2), T_MM))
         objetos.append(_texto(N_TITULO, extra.get("subtitulo", ""), (x0, y1 + 3.3 * t - T_MM * mm / 2), T_MM))
         objetos.append(_texto(N_TITULO, extra.get("titulo", nome), (x0, y1 + 5.1 * t), TITULO_DETALHE_MM))
-    elif elemento == "escada":
+    elif elemento in ("escada", "escada_especial"):
         # `escada_desenho.documento`: «PLANTA», «(ESCALA 1:N)» (3 mm) e o nome (4 mm), pelo meio da altura
         objetos.append(_texto(N_TITULO, "PLANTA", (x0, y1 + 1.5 * t - ESCADA_TEXTO_MM * mm / 2), ESCADA_TEXTO_MM))
         objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 4.5 * t - ESCADA_TEXTO_MM * mm / 2),
@@ -418,6 +418,18 @@ def de_escada(escada, motivo: str, pavimento_id: str = "", multiplicador: int = 
     corte = Vista("Corte A-A", [list(es.perfil_da_lisa(escada))])
     doc = documento(escada.nome, "armadura_escada", "escada", [planta, corte], ESCALA_ESCADA, motivo, escada.id,
                     pavimento_id, empilhar=True)
+    doc.multiplicador = max(1, int(multiplicador))
+    marcar_multiplicador(doc)
+    return doc
+
+
+def de_escada_que_gira(escada, motivo: str, pavimento_id: str = "", multiplicador: int = 1) -> dd.DocumentoDesenho:
+    """K.9d5: a escada em L, em U ou helicoidal do modelo que o cálculo não dimensiona: a planta e o corte de cada lance."""
+    from estructo.aplicacoes import escada_especial_modelo as em
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    contorno, linhas, perfis = em.contorno_e_corte(escada)
+    vistas = [Vista("", [contorno], linhas=linhas)] + [Vista(f"Corte {x}-{x}", [p]) for x, p in zip("AB", perfis)]
+    doc = documento(escada.nome, "armadura_escada", em.TIPO, vistas, ESCALA_ESCADA, motivo, escada.id, pavimento_id, empilhar=True)
     doc.multiplicador = max(1, int(multiplicador))
     marcar_multiplicador(doc)
     return doc
@@ -652,5 +664,5 @@ def recusa_cortina(res) -> str | None:
 
 __all__ = ["TIPO", "Vista", "documento", "eh_impossivel", "de_viga", "de_pilar", "de_sapata", "de_bloco", "de_muro",
            "recusa_viga", "recusa_pilar", "recusa_sapata", "recusa_corrida", "recusa_bloco", "recusa_muro",
-           "de_alavanca", "de_escada", "de_piscina", "de_cortina", "recusa_alavanca", "recusa_escada",
+           "de_alavanca", "de_escada", "de_escada_que_gira", "de_piscina", "de_cortina", "recusa_alavanca", "recusa_escada",
            "recusa_piscina", "recusa_cortina"]

@@ -135,8 +135,9 @@ def sem_opcoes_de_desenho(edificio):
 def assinatura_edificio(edificio, criterios=()) -> str:
     """Dados do edifício (materiais, modelo, corpos, juntas, vento, fundação, nome), o conjunto de pilares (um pilar
     sem lance em nenhuma planta também conta) e os critérios do projeto (D-16)."""
-    dados = _sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "id")
-    crit = sorted((asdict(c) for c in criterios), key=lambda d: d["id"])
+    from estructo.modelo.pre_moldado import criterios_lidos, sem_dados_inativos
+    dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "id"))
+    crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
     return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
 
 

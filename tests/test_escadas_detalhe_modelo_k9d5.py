@@ -403,3 +403,40 @@ def test_relatorio_usa_o_calculo_em_cascas(gerado):
     textos = {rpe._barra(*p) for p in pecas if p[1]}
     assert {a.texto for a in principais} <= textos and len(principais) >= 2
     assert r.verificacao("Cortante").eta < 1 and r.verificacao("Flecha").eta > 0
+
+
+@pytest.mark.parametrize("direita", [False, True])
+def test_helicoidal_mostra_o_ferro_medio_curvo_em_planta(direita):
+    """Pedido do Eng. Rodrigo (24/12/2026): o ferro da helicoidal em planta, no formato real. R = 1,426 m, 16 pisos de 28 cm: arco de
+    4,48 m (180°) no eixo, mais a reta dentro de cada viga de 20 × 50 com a ponta no eixo."""
+    from estructo.aplicacoes import escada_especial_desenho as des
+    from estructo.desenho import colisao_textos as ct
+    e = an.EscadaEspecial("Helicoidal", 1.2, 0.18, 0.28, 0.18, 16, raio=1.426)
+    malhas = [di.Malha("Lance", k, f, 8.0, 0.175 if k == 1 else 0.20, 0, (0, 0), 0) for k in (1, 2) for f in ("inferior", "superior")]
+    r = di.Resultado(e, di.Parametros(), malhas, faixa=0.36)
+    arm = ea.armar(r, V20, V20)
+    # duas barras que param no lance, uma por ponta, para o caso da armadura de cima cortada
+    sup = next(b for b in arm.barras if b.familia == "superior")
+    corta = copy.deepcopy(sup)
+    corta.marca, corta.familia, corta.pontos = 9, "superior pé", (*sup.pontos[:3], (1.5, sup.pontos[2][1] + 0.95))
+    arm.barras.append(corta)
+    arm.direita = direita
+    doc = des.documento(arm)
+    assert not ct.colisoes(doc)
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert {"N1 (FERRO MÉDIO)", "N2 (FERRO MÉDIO)", "ARMADURA INFERIOR EM PLANTA", "ARMADURA SUPERIOR EM PLANTA"} <= set(textos)
+    assert textos.count("R MÉDIO = 142.6") == 2
+    arcos = [o.primitiva.pontos for o in doc.objetos if o.primitiva is not None and o.nivel == des.ed.N_FERRO and len(o.primitiva.pontos) > 20]
+    assert len(arcos) == 3
+    giro = -1.0 if direita else 1.0
+    for marca, pts in zip((1, 2, 9), arcos):
+        b = next(x for x in arm.barras if x.marca == marca)
+        s0, s1 = min(p[0] for p in b.pontos), max(p[0] for p in b.pontos)
+        (x0, y0), (x1, y1) = pts[0], pts[1]
+        assert y0 == pytest.approx(y1) and x0 - x1 == pytest.approx(s0)                        # reta na viga do pé
+        centro = (x1, 1.426 * giro)
+        raio = math.dist(pts[1], centro)
+        assert raio == pytest.approx(1.426) if marca != 9 else raio in [pytest.approx(1.426 - v) for v in b.posicoes]
+        assert all(math.dist(p, centro) == pytest.approx(raio) for p in pts[1:-1])
+        reta = -s0 + max(s1 - 4.48, 0.0)                                                       # o arco encolhe com o raio
+        assert sum(math.dist(p, q) for p, q in zip(pts, pts[1:])) == pytest.approx(reta + min(s1, 4.48) * raio / 1.426, rel=2e-3)

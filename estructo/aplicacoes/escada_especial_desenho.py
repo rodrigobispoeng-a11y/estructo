@@ -219,6 +219,75 @@ def _planta_helicoidal(d) -> None:
     f.texto(ed.N_COTA, giro, (-1.8 * t, R), alinhar="direita")
 
 
+def _armadura_helicoidal(d, face, ox) -> None:
+    """As barras ao longo do lance de uma `face`, em planta, no formato real: em arco no lance e retas dentro dos apoios. Da malha, o
+    ferro médio (no eixo, R); as que não correm inteiras, uma de cada ponta; as avulsas das bordas, todas."""
+    e, t, f, arm = d.e, d.t, d.f, d.arm
+    R, b = e.raio, e.largura
+    L = e.degraus * e.piso
+    ang = L / R
+
+    def pt(s, r):
+        """`s`: m no eixo; fora do lance a barra segue reta, na tangente da ponta."""
+        fi = min(max(s, 0.0), L) / R
+        fora = s - fi * R
+        return (ox + r * math.sin(fi) + fora * math.cos(fi), R - r * math.cos(fi) + fora * math.sin(fi))
+    d.forma("Polilinha", [(x + ox, y) for x, y in _arco(R + b / 2, 0, ang, R) + _arco(R - b / 2, ang, 0, R)], True)
+    ap = arm.apoio, arm.apoio_topo or arm.apoio
+    for s0, sinal, a in ((0.0, -1, ap[0]), (L, 1, ap[1])):
+        s1 = s0 + sinal * (TOCO if a.laje else max(a.largura - a.dentro, 0.0))
+        ri, re = R - b / 2, R + b / 2
+        for r in (ri, re):
+            d.forma("Linha", [pt(s0, r), pt(s1, r)])
+        if a.laje:
+            _interrupcao(d, pt(s1, ri), pt(s1, re))
+        else:
+            d.forma("Linha", [pt(s1, ri), pt(s1, re)])
+            if a.dentro:                                   # a face de dentro é reta: cada borda a encontra num ângulo
+                d.forma("Linha", [pt(s0 - sinal * R * math.asin(min(a.dentro / r, 1.0)), r) for r in (ri, re)])
+    usados = 0
+    for x in arm.da_vista("Lance"):
+        if x.face != face or x.direcao != 1:
+            continue
+        ss = [p[0] for p in x.pontos]
+        s0, s1 = min(ss), max(ss)
+        malha = bool(x.espacamento)
+        raios = [R - v for v in x.posicoes]
+        if malha:                                          # a primeira no eixo; as outras, numa posição delas perto de b/4
+            raios = [R if not usados else min(raios, key=lambda r: abs(r - (R - b / 4)))]
+            usados += 1
+        meio = (max(s0, 0.0) + min(s1, L)) / 2 + (0.18 * L if malha else 0.0)
+        for r in raios:
+            n = max(2, math.ceil((min(s1, L) - max(s0, 0.0)) / R / math.radians(3)))
+            arco = [max(s0, 0.0) + (min(s1, L) - max(s0, 0.0)) * i / n for i in range(n + 1)]
+            d.barra(x, [pt(s, r) for s in ([s0] if s0 < 0 else []) + arco + ([s1] if s1 > L else [])])
+            fi = meio / R
+            texto = f"N{x.marca} (FERRO MÉDIO)" if malha and r == R else f"N{x.marca}"
+            d.rotulo(x, texto, pt(meio, r + 0.9 * t), ed._legivel(fi))               # por fora do arco: a curva se afasta do texto
+        if malha:
+            na = max(s0, 0.0) + (0.25 if s0 <= 0 else 0.6) * (min(s1, L) - max(s0, 0.0))
+            p, q = pt(na, R - x.posicoes[0]), pt(na, R - x.posicoes[-1])
+            a_ = ed._legivel(math.atan2(q[1] - p[1], q[0] - p[0]))
+            v, lado = (math.cos(a_ + math.pi / 4), math.sin(a_ + math.pi / 4)), -0.9 * t if arm.direita else 0.9 * t
+            d.forma("Linha", [p, q], nivel=ed.N_COTA)
+            for z in (p, q):
+                d.forma("Linha", [(z[0] - 0.4 * t * v[0], z[1] - 0.4 * t * v[1]), (z[0] + 0.4 * t * v[0], z[1] + 0.4 * t * v[1])],
+                        nivel=ed.N_COTA)
+            m = pt(na, R + b / 4)                          # entre o ferro médio e a borda de fora
+            d.rotulo(x, f"{len(x.posicoes)} N{x.marca} C/{100 * x.espacamento:g}", (m[0] - math.sin(a_) * lado, m[1] + math.cos(a_) * lado), a_)
+    # o raio do ferro médio, do centro até ele
+    fi = 0.5 * ang
+    ini, fim, dir_ = (ox, R), pt(fi * R, R), (math.sin(fi), -math.cos(fi))
+    d.forma("Linha", [ini, fim], nivel=ed.N_COTA)
+    for rr in _ponta_de_seta(d, fim, dir_):
+        d.forma("Linha", list(rr), nivel=ed.N_COTA)
+    texto = f"R MÉDIO = {sd.texto_cm(R)}"
+    w = d.largura(texto)
+    q = max((R - b / 2) / 2, w / 2 + 1.5 * t)
+    a_, lado = ed._legivel(math.atan2(dir_[1], dir_[0])), -t if arm.direita else t
+    f.texto(ed.N_COTA, texto, (ini[0] + q * dir_[0] - math.sin(a_) * lado, ini[1] + q * dir_[1] + math.cos(a_) * lado), angulo=a_)
+
+
 def _ponta_de_seta(d, p, u):
     from estructo.desenho.ferro_desenho import seta_aberta
     return seta_aberta(p, u, d.f.mm)
@@ -703,7 +772,18 @@ def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "") -> dd.Docum
     d.titulo(f_esc, planta[0], planta[3] + 5.0 * t)
     f.texto(ed.N_TITULO, nome or NOMES[e.tipo], (planta[0], planta[3] + 8.0 * t), altura_mm=ed.NOME_MM, alinhar="esquerda")
     baixo = planta[1]
-    if not com_viga and e.tipo != "Helicoidal":
+    if e.tipo == "Helicoidal":
+        x = planta[2] + vao
+        for face in ("inferior", "superior"):
+            n0 = len(f.objetos)
+            _armadura_helicoidal(d, face, x + 6.0 * t)
+            if arm.direita:
+                _espelhar(d, n0)
+            cx = f.caixa(f.objetos[n0:])
+            d.titulo(f"ARMADURA {face.upper()} EM PLANTA", cx[0], cx[3] + 3.5 * t)
+            x = cx[2] + vao
+            baixo = min(baixo, cx[1])
+    elif not com_viga:
         b, L1 = e.largura, e.degraus * e.piso
         x = planta[2] + vao
         for face, titulo in (("inferior", "PATAMAR, ARMADURA INFERIOR"), ("superior", "PATAMAR, ARMADURA SUPERIOR")):

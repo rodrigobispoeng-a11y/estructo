@@ -92,17 +92,28 @@ def separar_tabela(dxf):
     a planta da tela traz a tabela de consumo à direita do desenho; na folha ela vira um desenho à parte. Devolve
     (planta sem a tabela, para ler e gravar; tabela, num documento novo); sem tabela (ou só tabela), (o mesmo `dxf`,
     None)."""
+    planta, da_tabela = sem_a_tabela(dxf)
+    return planta, tabela_a_parte(dxf, da_tabela)
+
+
+def sem_a_tabela(dxf) -> tuple:
+    """(a planta sem a tabela de consumo, para ler e gravar; as entidades da tabela); sem tabela, (o mesmo `dxf`, [])."""
     regiao = _regiao_da_tabela(dxf)
     if regiao is None:
-        return dxf, None
-    import ezdxf
+        return dxf, []
     da_tabela = [e for e in dxf.modelspace() if _na_tabela(e, regiao)]
     planta = PlantaSemTabela(dxf, da_tabela)
-    if not len(planta.modelspace()):
-        return dxf, None
+    return (planta, da_tabela) if len(planta.modelspace()) else (dxf, [])
+
+
+def tabela_a_parte(dxf, da_tabela):
+    """As entidades `da_tabela` do `dxf` num documento novo; None sem elas."""
+    if not da_tabela:
+        return None
+    import ezdxf
     s = io.StringIO()
     _gravar_so(dxf, da_tabela, s)
-    return planta, ezdxf.read(io.StringIO(s.getvalue()))
+    return ezdxf.read(io.StringIO(s.getvalue()))
 
 
 TITULO_TABELA = "CONSUMO PREVISTO DE MATERIAIS"       # `quantitativos_planta.tracos_da_tabela`
@@ -289,10 +300,34 @@ def _caixa_mm(dxf) -> tuple[float, float, float, float]:
             return (x0, y0, x1, y1)
         except (TypeError, ValueError):
             pass
-    e = bbox.extents(_que_dao_a_caixa(dxf.modelspace()), fast=True)
-    if not e.has_data:
+    outras, retas = _separar_retas(_que_dao_a_caixa(dxf.modelspace()))
+    e = bbox.extents(outras, fast=True)
+    caixas = [(e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)] if e.has_data else []
+    if retas:
+        # `float`: a polilinha do ezdxf dá números do numpy, e a caixa vai para o documento e para a folha
+        caixas.append(tuple(float(f(retas[i::2])) for f, i in ((min, 0), (min, 1), (max, 0), (max, 1))))
+    if not caixas:
         raise ValueError("o desenho está vazio")
-    return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
+    return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas), max(c[3] for c in caixas))
+
+
+def _separar_retas(entidades) -> tuple[list, list[float]]:
+    """GD.32 (24/12/2026): (as entidades que o ezdxf mede, os x e y alternados dos vértices das outras). As linhas e as
+    polilinhas só de retas, sem largura e no plano xy, têm a caixa dos vértices: o ezdxf montava um caminho para cada uma
+    (OBRA-7, locação: 19 mil, ~0,5 s por medida)."""
+    outras, xy = [], []
+    for e in entidades:
+        tipo = e.dxftype()
+        if tipo == "LINE":
+            a, b = e.dxf.start, e.dxf.end
+            xy += (a.x, a.y, b.x, b.y)
+        elif (tipo == "LWPOLYLINE" and len(e) > 1 and not e.has_width and not e.has_arc
+              and tuple(e.dxf.extrusion) == (0.0, 0.0, 1.0)):
+            for x, y in e.get_points("xy"):
+                xy += (x, y)
+        else:
+            outras.append(e)
+    return outras, xy
 
 
 def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:

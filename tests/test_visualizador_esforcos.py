@@ -475,6 +475,10 @@ def test_texto_dos_valores_nao_muda_a_legenda(qtbot):
 
     antes = tamanhos()
     assert antes[0] == antes[1]
+    barra = j._atores["legenda"][0]
+    ren = j.vista.renderer.ren
+    ren.GetRenderWindow().Render()              # VE.32: a legenda desta tela segue a altura da área gráfica
+    assert barra.GetMaximumHeightInPixels() == ren.GetSize()[1] and barra.GetMaximumWidthInPixels() == round(0.24 * ren.GetSize()[1])
     j.texto.setValue(20)
     assert j.texto.value() == 20 and tamanhos() == antes
 
@@ -500,4 +504,4 @@ def test_legenda_com_dois_tercos_da_altura_da_tela(altura):
     barra.GetScalarBarRect(ret, ren)
     assert 0.55 <= ret[3] / altura <= 0.67                       # as faixas; o título vai em cima
     letra = barra.GetLabelTextProperty().GetFontSize() * janela.GetDPI() / 72.0
-    assert letra == pytest.approx(0.0225 * altura, abs=1.0)
+    assert letra == pytest.approx(0.025 * altura, abs=1.0)

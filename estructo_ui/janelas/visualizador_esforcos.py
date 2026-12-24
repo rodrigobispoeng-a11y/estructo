@@ -324,7 +324,7 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
 
 TEXTO_LEGENDA = 15   # pt da legenda de cores antes do 1º quadro; não segue o «Texto» (VE.17)
 # VE.32: medidas da legenda em fração da altura da área gráfica
-LETRA_LEGENDA, LARGURA_LEGENDA, COLUNA_LEGENDA = 0.0225, 0.20, 0.034
+LETRA_LEGENDA, LARGURA_LEGENDA, COLUNA_LEGENDA = 0.025, 0.24, 0.045
 
 
 def ajustar_legendas(ren) -> None:
@@ -355,7 +355,7 @@ def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = No
     """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas. Com
     `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)». `subtitulo`: segunda linha do título.
     VE.17 (Eng. Rodrigo, 20/12/2026): o deslizante «Texto» muda só os valores dos diagramas; a legenda (faixas e
-    rótulos) sai de `TEXTO_LEGENDA`, o que ela tinha com o texto padrão (11 + 4), e só cresce com a janela (`ajustar_legendas`). `texto` fica na
+    rótulos) não o segue: o tamanho sai da altura da janela (`ajustar_legendas`, VE.32). `texto` fica na
     assinatura para as chamadas antigas e não é usado."""
     from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     barra = vtkScalarBarActor()

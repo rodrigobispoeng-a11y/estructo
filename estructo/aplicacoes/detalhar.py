@@ -167,7 +167,7 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
     # PRE.16b: o pilar pré-moldado sai por peça inteira, com a armadura única
     from estructo.aplicacoes import peca_pre_moldada_armadura as pa
     pecas, avisos_pecas, feitos = pa.documentos(edificio, esf, getattr(projeto, "criterios", ()) or (), arranque,
-                                                so_do_detalhe)
+                                                so_do_detalhe, res, traspasse)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
                                  arranque=arranque, so_do_detalhe=so_do_detalhe, fora=feitos)
     docs, avisos = pecas + docs, avisos_pecas + avisos

@@ -8,8 +8,10 @@ O cálculo da armadura única é o de `pilares.peca_unica`.
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, replace
 
+from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.desenho import documento as dd
@@ -66,7 +68,11 @@ def dados_da_peca(edificio, peca, criterios=()) -> pu.DadosPeca:
 
 def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=None) -> PilarArmado:
     """A armadura única da peça pelos esforços de ELU de todos os lances, com o concreto e o cobrimento da peça."""
-    from estructo.pilares.armacao_modelo import _cotas, aco_do_estribo
+    from estructo.pilares.armacao_modelo import (
+        _ao_longo_do_eixo,
+        _cotas,
+        aco_do_estribo,
+    )
     from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
     from estructo.pilares.opcoes import opcoes_dos_criterios
     dados = dados_da_peca(edificio, peca, criterios)
@@ -80,6 +86,10 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     da_peca = replace(pilar, fck=fck, cobrimento=dados.cobrimento)
     cotas = _cotas(esforcos, pilar.id)
     lances = sorted(por, key=lambda k: cotas[k][0])
+    eixo = _ao_longo_do_eixo(edificio, pilar)               # no pilar inclinado, a cota vertical vira posição na peça
+    cotas = {k: (eixo(z0), eixo(z1)) for k, (z0, z1) in cotas.items()}
+    if any(abs(cotas[a][1] - cotas[b][0]) > pc.TOL for a, b in itertools.pairwise(lances)):
+        raise pu.PecaNaoCoberta("falta o esforço de algum lance")
 
     def dimensionar(lance_id, restricao):
         opcoes = opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id,
@@ -89,6 +99,9 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     phi_t = 5.0
     while True:                                             # o estribo mais grosso recua as barras: confere de novo com ele
         res = pu.arranjo_unico(lances, dimensionar, pu.FiltroPeca(dados, phi_t))
+        recusados = [k for k in lances if not res[k].ok]        # biela, estribo ou torção: nunca sai armado
+        if recusados:
+            raise pu.PecaNaoCoberta(f"o dimensionamento não atende em {len(recusados)} de {len(lances)} lances")
         arranjo = res[lances[0]].escolha.arranjo
         if arranjo.bitola_canto_mm is not None:
             raise pu.PecaNaoCoberta("bitola de canto diferente das outras")
@@ -100,7 +113,8 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
             phi_t = adotado
             break
         phi_t = adotado
-    base = peca.cota_base if peca.cota_base is not None else cotas[lances[0]][0] - peca.embutimento
+    base = (peca.cota_base if peca.cota_base is not None and not getattr(pilar, "inclinado", False)
+            else cotas[lances[0]][0] - peca.embutimento)
     trechos = [(max(cotas[k][0] - base, 0.0), cotas[k][1] - base, t.s / 10.0) for k, t in zip(lances, transversais)]
     trechos[0] = (0.0, *trechos[0][1:])                     # o trecho no cálice segue o primeiro lance (D-2820)
     trechos[-1] = (trechos[-1][0], dados.comprimento, trechos[-1][2])
@@ -145,9 +159,11 @@ def assinatura(p: PilarArmado) -> tuple:
 
 
 # --- documentos -------------------------------------------------------------------------------------------
-def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=None) -> tuple[list, list[str], set[str]]:
+def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=None, resultados=None,
+               estribos_traspasse=ar.TRASPASSE_CONSTANTE) -> tuple[list, list[str], set[str]]:
     """(um documento por grupo de peças de fôrma e armadura iguais, avisos, ids dos pilares desenhados aqui). A peça que
-    este cálculo não cobre fica fora dos ids, com o aviso, e sai pelo detalhe por lance."""
+    este cálculo não cobre fica fora dos ids, com o aviso, e sai pelo detalhe por lance; a do
+    pilar que a Central recusa (`resultados`) também fica fora, para sair como impossível de dimensionar."""
     lista = [p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR]
     if not lista or not esforcos:
         return [], [], set()
@@ -156,7 +172,7 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     avisos, feitos = [], set()
     for peca in lista:
         pilar = pilares[peca.elemento_id]
-        if getattr(pilar, "armadura_tqs", None):
+        if getattr(pilar, "armadura_tqs", None) or imp.recusa_pilar(None, edificio, resultados, pilar.id) is not None:
             continue
         try:
             armado = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque)
@@ -164,6 +180,8 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
             avisos.append(f"{peca.nome}: sem a armadura única da peça ({erro}); sai o detalhe por lance")
             continue
         feitos.add(pilar.id)
+        if len(armado.armada.barras) > 1 and estribos_traspasse != ar.TRASPASSE_CONSTANTE:
+            avisos.append(f"{peca.nome}: a peça sai com o estribo constante no traspasse, sem o critério «{estribos_traspasse}»")
         avisos += [f"{peca.nome}: {x}" for x in armado.armada.avisos]
         grupos.setdefault(assinatura(armado), []).append(armado)
     docs = []
@@ -222,7 +240,7 @@ def _quadro_da_armadura(p: PilarArmado, E: int, S: int, marca: str, nomes: list[
     primeira = MARGEM_SECAO - min(x0 + 0.5, 0.0) + x1 + BARRA_1
     xs = [primeira + BARRA_2 * (len(barras) - 1 - k) for k in range(len(barras))]      # a de baixo à direita
     faixa = primeira + BARRA_2 * (len(barras) - 1) + FAIXA
-    direita = faixa + DIREITA
+    direita = faixa + DIREITA + (0.9 if len(a.faixas) > 1 else 0.0)        # o comprimento das faixas, uma linha a mais
     d.poli(pdt.N_INDICACAO, [(0.0, 0.0), (direita, 0.0), (direita, alto), (0.0, alto), (0.0, 0.0)])
     d.cota((0.0, 0.0), (0.0, alto), (-1.0, 0.0), f"{round(a.dados.comprimento * 100):d}", afastamento=COMPRIMENTO)
     for y, valor in ((0.0, "0"), (alto, f"{round(a.dados.comprimento * 100):d}")):
@@ -297,12 +315,13 @@ def _faixas(d, p: PilarArmado, x: float, alto: float) -> None:
             y1 = alto if k == len(p.armada.faixas) - 1 else f.s1 * 100.0 / d.E
             for y in (y0, y1):
                 d.circulo(pdt.N_TEXTOS, (x, y), pdt.R_BARRA)
-            pdt._texto_faixa(d, x, y0, y1, f.quantidade, p.estribo.numero, p.armada.estribo_mm,
-                             texto_bitola(f.espacamento_cm), marcas)
+            dados = (f.quantidade, p.estribo.numero, p.armada.estribo_mm, texto_bitola(f.espacamento_cm), marcas)
+            pdt._texto_faixa(d, x, y0, y1, *dados)
             if len(p.armada.faixas) > 1:
+                depois = len(pdt._linhas_da_faixa(y0, y1, *dados)) - 1          # na faixa curta, o «C/» já ocupa outra linha
                 texto = f"({round((f.s1 - f.s0) * 100):d})"
                 y = (y0 + y1) / 2.0 + pdt.FAIXA_CENTRO - pdt.largura(texto) / 2.0
-                d.texto(pdt.N_TEXTOS, texto, (x + pdt.FAIXA_B + pdt.FAIXA_LINHA, y), pdt.T, 90.0)
+                d.texto(pdt.N_TEXTOS, texto, (x + pdt.FAIXA_B + pdt.FAIXA_LINHA * depois, y), pdt.T, 90.0)
 
 
 # --- fôrma ao lado e notas ----------------------------------------------------------------------------------
@@ -331,8 +350,8 @@ def _notas(d, edificio, p: PilarArmado) -> None:
         return pc._numero(v, casas).removesuffix(",0")
     comprimento = nb.tolerancia_comprimento(dados.comprimento)
     menos, mais = nb.TOLERANCIA_SECAO
-    linhas = [f"Concreto: fck {n(a.fck)} MPa; no saque e transporte {n(saque.fck)} MPa; no levantamento "
-              f"{n(levantamento.fck)} MPa",
+    linhas = [(f"Concreto: fck {n(a.fck)} MPa; no saque e transporte {n(saque.fck)} MPa; no levantamento "
+               f"{n(levantamento.fck)} MPa"),
               f"Aço: CA-50; estribos {p.lance.aco_estribo}; cobrimento {n(dados.cobrimento * 100)} cm",
               (f"Içamento: alças a {n(saque.apoio * 100, 0)} cm das pontas; furo de levantamento a "
                f"{n(levantamento.apoio * 100, 0)} cm do topo"),

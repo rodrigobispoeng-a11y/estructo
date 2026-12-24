@@ -88,6 +88,16 @@ def test_barra_emendada_e_faixas_diferentes():
     assert pdt.sobreposicoes(doc) == []
 
 
+def test_faixa_curta_no_pe_nao_encosta_nos_textos():
+    _p, e = _edificio(13.15, 0.75, 0.40, 0.45)
+    doc = _documento(e, ArranjoRetangular(5, 4, 25.0), [(0.0, 0.75, 10.0), (0.75, None, 15.0)])
+    alto = {(o.anotacao.texto, round(o.anotacao.pontos[0][0], 3)) for o in doc.objetos if o.anotacao is not None
+            and o.anotacao.tipo == "Texto" and o.anotacao.pontos[0][1] < 1.0 and o.anotacao.angulo > 0.1}
+    xs = sorted(x for t, x in alto if t in ("C/10", "(72)", "1:50"))
+    assert len(xs) == 3 and xs[1] - xs[0] >= 0.1 and xs[2] - xs[1] >= 0.1        # letra de 2 mm em 1:50
+    assert pdt.sobreposicoes(doc) == []
+
+
 def test_relacao_da_prancha_conta_as_pecas_iguais():
     """3 pilares iguais: 3 × 8 = 24 barras de 455 cm e 3 × 39 = 117 estribos; a fôrma ao lado não soma aço."""
     _p, e = _edificio()
@@ -191,3 +201,35 @@ def test_secao_nao_coberta_sai_por_lance_com_aviso(processado, monkeypatch):
     docs, avisos = detalhar._pilares(p, e, proc)
     assert sorted((d.nome, bool(d.aplicacao.get("peca_pre_moldada"))) for d in docs) == [("P1", False), ("P2=P3", True)]
     assert any("P1: sem a armadura única" in a for a in avisos)
+
+
+def test_pilar_que_nao_atende_nunca_sai_armado(processado):
+    """Vx = 1500 kN no 40 × 40 esmaga a biela: VRd2 = 0,27·(1 − 40/250)·(40000/1,4)·0,40·0,35 = 907 kN."""
+    import copy
+
+    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
+    p, e, _res, esf = processado
+    fortes = [copy.replace(x, Vx=1500.0) for x in esf]
+    docs, avisos, feitos = pa.documentos(e, fortes)
+    assert (docs, feitos) == ([], set()) and len(avisos) == 3 and all("não atende" in a for a in avisos)
+    ruins = {}
+    for q in e.pilares:
+        for lance in {x.lance for x in fortes if x.pilar == q.id}:
+            ruins[(q.id, lance)] = dimensionar_lance_do_modelo(e, q, lance, [x for x in fortes if x.pilar == q.id
+                                                                            and x.lance == lance])
+    proc = type("Proc", (), {"resultados": ruins, "esforcos": fortes})()
+    docs, _av = detalhar._pilares(p, e, proc)
+    assert docs and all(d.aplicacao.get("tipo") == "impossivel_dimensionar" for d in docs)
+    # a Central recusa e a peça passaria: vale a Central
+    assert pa.documentos(e, esf, resultados=ruins)[2] == set()
+
+
+def test_falta_de_um_lance_nos_esforcos_nao_deixa_vao_sem_estribo(processado):
+    """Lances de 0 a 4 e de 8 a 12 m: sem o do meio, a peça não sai armada."""
+    import copy
+    _p, e, _res, esf = processado
+    p1 = e.pilares[0]
+    meus = [x for x in esf if x.pilar == p1.id]
+    altos = [copy.replace(x, lance=x.lance + "#3", cota=x.cota + 8.0) for x in meus]
+    docs, avisos, feitos = pa.documentos(e, meus + altos)
+    assert (docs, feitos) == ([], set()) and any("P1" in a and "falta o esforço" in a for a in avisos)

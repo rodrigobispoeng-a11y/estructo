@@ -6,3 +6,5 @@
   lance; a seção não coberta continua por lance, com aviso (D-2820).
 - **Critérios novos:** nove, na categoria Pré-moldados.
 - **Pendências:** consolos e pinos (PRE.5), cálice (PRE.14), conferência com o TQS no notebook (EST-PRE-01).
+- **Revisão:** reprovada na primeira rodada, porque um pilar que não atendia saía armado e sem aviso. Corrigido com teste: ele volta a sair como impossível
+  de dimensionar. Corrigidos também o vão sem estribo quando falta um lance e a posição das faixas no pilar inclinado.

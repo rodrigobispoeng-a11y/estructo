@@ -32,21 +32,65 @@ class ResolvedorDeCasos:
         self._cargas = None
         self._estrutura = None
 
+    def _fora_do_comum(self, snap, caso: str) -> bool:
+        return (len(snap.barras) < self._minimo or bool(set(self._kw) - {"agregado", "metodo"}) or bool(snap.cascas)
+                or any(b.momento_imposto_i or b.momento_imposto_j for b in snap.barras)
+                or any(c.caso == caso for c in snap.deformacoes_impostas))   # TR.1: as forças dela dependem da rigidez da barra
+
     def __call__(self, snap, caso: str):
-        if len(snap.barras) < self._minimo or set(self._kw) - {"agregado", "metodo"} or snap.cascas \
-                or any(b.momento_imposto_i or b.momento_imposto_j for b in snap.barras):
-            return ss.resolver_snapshot(snap, caso, **self._kw)
-        if any(c.caso == caso for c in snap.deformacoes_impostas):      # TR.1: as forças dela dependem da rigidez da barra
+        if self._fora_do_comum(snap, caso):
             return ss.resolver_snapshot(snap, caso, **self._kw)
         if self._snap is not snap:
             self._estrutura = None
             self._snap, self._cargas = snap, _por_caso(snap)
         conjunto = next((c.conjunto_id for c in snap.casos if c.id == caso), None)
         if self._estrutura is None or self._estrutura.conjunto != conjunto:
-            self._estrutura = None                       # a anterior sai antes da nova
+            if self._estrutura is not None:              # a anterior sai antes da nova
+                self._estrutura.sair()
+                self._estrutura = None
             self._estrutura = _Estrutura(snap, caso, **self._kw)
-        r = self._estrutura.resolver(caso, self._cargas.get(caso) or _vazio())
-        return r if r is not None else ss.resolver_snapshot(snap, caso, **self._kw)
+        cargas = self._estrutura.cargas(caso, self._cargas.get(caso) or _vazio())
+        if cargas is None:
+            return ss.resolver_snapshot(snap, caso, **self._kw)
+        try:
+            return self._estrutura.resolver(caso, cargas)
+        except nu.Mecanismo as erro:
+            raise ss.MecanismoLocalizado(snap, erro) from erro
+
+
+def preparar(snap, casos, *, minimo: int = MINIMO_DE_BARRAS, **kw):
+    """PG.67 (24/12/2026, memória do pórtico da OBRA-7): os `casos` de `snap`, todos do mesmo conjunto de rigidez, prontos
+    para `resolver_preparados` sem o snapshot (a rigidez ainda por fazer), num objeto que vai por pickle a outro processo.
+    None quando algum pede o caminho inteiro (`ResolvedorDeCasos`)."""
+    comum = ResolvedorDeCasos(minimo=minimo, **kw)
+    if not casos or any(comum._fora_do_comum(snap, c) for c in casos):
+        return None
+    estrutura, por_caso = _Estrutura(snap, casos[0], **kw), _por_caso(snap)
+    cargas = {c: estrutura.cargas(c, por_caso.get(c) or _vazio()) for c in casos}
+    if None in cargas.values():
+        return None
+    estrutura.soltar_modelo()
+    return estrutura, cargas
+
+
+def separar(snap, casos, *, minimo: int = MINIMO_DE_BARRAS) -> tuple[list, list]:
+    """(os que `preparar` aceita, os que pedem o caminho inteiro) de `casos`, sem olhar as cargas recusadas."""
+    comum = ResolvedorDeCasos(minimo=minimo)
+    fora = [c for c in casos if comum._fora_do_comum(snap, c)]
+    return [c for c in casos if c not in fora], fora
+
+
+def resolver_preparados(preparado, eixos: dict | None = None) -> dict:
+    """{caso: resultado} de `preparar`, os mesmos do `ResolvedorDeCasos`; consome o `preparado`. `eixos`: os de outro grupo do
+    mesmo pórtico, para os resultados dividirem um dicionário só quando são iguais. O `Mecanismo` sobe sem os nós
+    (`snapshot.MecanismoLocalizado` precisa do snapshot)."""
+    estrutura, cargas = preparado
+    if eixos is not None and eixos == estrutura.eixos:
+        estrutura.eixos = eixos
+    try:
+        return {c: estrutura.resolver(c, cargas.pop(c)) for c in list(cargas)}
+    finally:
+        estrutura.sair()
 
 
 def _vazio():
@@ -69,7 +113,7 @@ class _Estrutura:
     def __init__(self, snap, caso: str, *, agregado: str = ss.m6118.AGREGADO_PADRAO, metodo: str = "auto") -> None:
         m = ss._montar(snap, caso, agregado)                    # `Bloqueado` sobe daqui, como no `resolver_snapshot`
         p = m.problema
-        self.snap, self.metodo, self.conjunto = snap, metodo, m.conjunto
+        self.snap, self.hash, self.metodo, self.conjunto = snap, snap.hash, metodo, m.conjunto
         self.mods, self.eixos, self.avisos = m.mods, m.eixos, m.avisos
         self.indice = {n.id: k for k, n in enumerate(m.nos)}
         self.nos = [n.id for n in m.nos]
@@ -86,14 +130,29 @@ class _Estrutura:
         self.barra_de = {b.id: b for b in m.barras}
         self._comprimentos: dict = {}
 
+        self._problema, self.n, self.n_elementos = p, len(p.nos), len(p.elementos)
+
+    def soltar_modelo(self) -> None:
+        """PG.67: as cargas de todos os casos já saíram do snapshot; daqui em diante só a `resolver`."""
+        self.snap = self.offsets = self.barra_de = self.com_elemento = self.do_elemento = self._comprimentos = None
+
+    def sair(self) -> None:
+        """PG.67: o fator grande deste conjunto não fica na memória enquanto o conjunto seguinte se monta (a SuperLU reserva
+        3,4 GB no pórtico da OBRA-7)."""
+        if 6 * self.n >= nu.FATOR_GRANDE:
+            nu.esquecer_fatores()
+
+    def _montar(self) -> None:
+        """A rigidez, na primeira solução: até lá as cargas dos casos se preparam sem ela na memória."""
+        p = self._problema
         rg = nu.PilhasDeRigidez(p.elementos, p.nos)
-        self.n = len(p.nos)
         self.mola, self.acop, self.preso, self.inativo, self.T, self.ind, self.Kr, self.livre = nu.montar_e_reduzir(p, rg)
         self.kl = self.Kr[self.livre][:, self.livre].tocsr() if self.livre.any() else None
         self.t, self.k, self.r, self.gl, self.L = rg.t, rg.k, rg.rot, rg.gl, rg.L
         self.liberados = rg.especiais                           # elemento → a rigidez dele (GL condensados)
         self.L1 = np.array(self.L, dtype=float)
         self.L2 = np.array([L ** 2 for L in self.L], dtype=float)   # a potência do Python, como em `_engastamento`
+        self._problema = None                                   # só no fim: se algo falha, a próxima chamada acusa de novo
 
     # -- cargas ----------------------------------------------------------------------------------------------------
     def _comprimento(self, bid: str) -> float:
@@ -115,12 +174,23 @@ class _Estrutura:
                 or any(c.barra_id not in dentro for c in g.engastamentos)
                 or any(c.no not in self.indice for c in g.cargas_nodais))
 
-    def _cargas_locais(self, caso: str, g) -> np.ndarray:
-        """`nucleo._cargas_locais` de todos os elementos (uma linha cada) com as cargas do caso."""
+    def cargas(self, caso: str, g):
+        """As cargas do caso (`g`) por elemento e por nó, sem o snapshot: (uniformes, as barras com carga parcial, concentrada
+        ou curvatura livre, nodais); None quando ele pede o caminho inteiro (que acusa a recusa)."""
+        if self._recusada(g):
+            return None
         q, parciais, pontuais, engastes, engastes_j = ss.cargas_das_barras(g, caso)
-        qs = np.zeros((len(self.L), 3))
+        qs = np.zeros((self.n_elementos, 3))
         for bid, v in q.items():
             qs[self.do_elemento[bid]] = v
+        zero = (0.0, 0.0, 0.0)
+        outras = [(self.do_elemento[bid], tuple(q.get(bid, zero)),
+                   *ss.cargas_da_barra(bid, parciais, pontuais, engastes, engastes_j))
+                  for bid in {*parciais, *pontuais, *engastes}]
+        return qs, outras, ss._nodais(g, caso, self.indice)
+
+    def _cargas_locais(self, qs: np.ndarray, outras: list) -> np.ndarray:
+        """`nucleo._cargas_locais` de todos os elementos (uma linha cada) com as `cargas` do caso."""
         ql = np.matmul(self.r, qs[:, :, None])[:, :, 0]
         qx, qy, qz, L, L2 = ql[:, 0], ql[:, 1], ql[:, 2], self.L1, self.L2
         f = np.zeros((len(L), 12))                     # `nucleo._engastamento`, por coluna, nas mesmas contas
@@ -129,20 +199,18 @@ class _Estrutura:
         f[:, 2] = f[:, 8] = qz * L / 2
         f[:, 4], f[:, 5] = -qz * L2 / 12, qy * L2 / 12
         f[:, 10], f[:, 11] = qz * L2 / 12, -qy * L2 / 12
-        zero = (0.0, 0.0, 0.0)
-        for bid in {*parciais, *pontuais, *engastes}:  # carga parcial, concentrada ou curvatura livre: uma a uma
-            i = self.do_elemento[bid]
-            pont, engaste, engaste_j = ss.cargas_da_barra(bid, parciais, pontuais, engastes, engastes_j)
-            f[i] = nu._cargas_locais(SimpleNamespace(q=tuple(q.get(bid, zero)), pontuais=pont, engaste=engaste,
-                                                     engaste_j=engaste_j, imposta=None), self.L[i], self.r[i])
+        for i, q, pont, engaste, engaste_j in outras:  # carga parcial, concentrada ou curvatura livre: uma a uma
+            f[i] = nu._cargas_locais(SimpleNamespace(q=q, pontuais=pont, engaste=engaste, engaste_j=engaste_j,
+                                                     imposta=None), self.L[i], self.r[i])
         return f
 
     # -- solução ---------------------------------------------------------------------------------------------------
-    def resolver(self, caso: str, g):
-        """O `ResultadoSnapshot` do caso, ou None quando ele pede o caminho inteiro (que acusa a recusa)."""
-        if self._recusada(g):
-            return None
-        f = self._cargas_locais(caso, g)
+    def resolver(self, caso: str, cargas: tuple):
+        """O `ResultadoSnapshot` do caso com as `cargas` dele."""
+        if self._problema is not None:
+            self._montar()
+        qs, outras, nodais = cargas
+        f = self._cargas_locais(qs, outras)
         condensados = {i: nu._Dados(None, None, rg, f[i]) for i, rg in self.liberados.items()}
         fg = np.empty_like(f)
         for a in range(0, len(f), LOTE):
@@ -152,14 +220,11 @@ class _Estrutura:
         F = np.zeros(6 * self.n)
         np.add.at(F, self.gl.ravel(), fg.ravel())
         del fg
-        for no, v in ss._nodais(g, caso, self.indice).items():
+        for no, v in nodais.items():
             F[6 * no:6 * no + 6] += v
         nu._conferir_cargas(self.inativo, F)
-        try:
-            u, reacoes, usado = nu.solucao(self.kl, self.Kr, self.T.T @ F, self.T, self.ind, self.livre, self.preso,
-                                           self.inativo, self.mola, self.acop, self.metodo, False)
-        except nu.Mecanismo as erro:
-            raise ss.MecanismoLocalizado(self.snap, erro) from erro
+        u, reacoes, usado = nu.solucao(self.kl, self.Kr, self.T.T @ F, self.T, self.ind, self.livre, self.preso,
+                                       self.inativo, self.mola, self.acop, self.metodo, False)
         es, ul = np.empty_like(f), np.empty_like(f)
         for a in range(0, len(f), LOTE):
             b = a + LOTE
@@ -171,7 +236,7 @@ class _Estrutura:
         u, reacoes = u.reshape(-1, 6), reacoes.reshape(-1, 6)
         nn = len(self.nos)                                      # os nós das ligações P1 vêm depois e não se leem
         return ss.ResultadoSnapshot(
-            self.snap.hash, caso, self.conjunto, usado, self.mods, tabela.de_matriz(self.nos, u[:nn]),
+            self.hash, caso, self.conjunto, usado, self.mods, tabela.de_matriz(self.nos, u[:nn]),
             tabela.de_matriz([self.nos[k] for k in self.apoios], reacoes[self.apoios]),
             tabela.de_matriz(self.barras, self._aos_locais(es)), self.eixos, tuple(self.avisos),
             tabela.de_matriz(self.barras, self._aos_locais(ul)))

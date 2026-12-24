@@ -21,6 +21,7 @@ from estructo import unidades as un
 from estructo.propriedades import (
     CALCULADO, ESCOLHA, NUMERO, TEXTO, VALOR_MISTO, DescricaoObjeto, valores_comuns,
 )
+from estructo_ui.cartao_resultado import CartaoResultado
 from estructo_ui.entrada import (
     MISTO, BarraAplicarCancelar, CampoChave, CampoEscolha, CampoNumerico, CampoSegmentado, Mensagem)
 from estructo_ui.janelas.croqui_calculadora import FiguraElemento
@@ -232,6 +233,11 @@ class Inspector(QWidget):
         self.subtitulo.setObjectName("textoSecundario")
         cabecalho.addWidget(self.subtitulo)
         coluna.addLayout(cabecalho)
+        self.cartao = CartaoResultado()           # R.11: o resultado do elemento no último processamento
+        caixa_cartao = QHBoxLayout()
+        caixa_cartao.setContentsMargins(8, 0, 8, 4)
+        caixa_cartao.addWidget(self.cartao)
+        coluna.addLayout(caixa_cartao)
         self.busca = QLineEdit()                  # AB.6: busca de propriedade nos painéis longos
         self.busca.setObjectName("buscaPropriedade")
         self.busca.setPlaceholderText("Buscar propriedade…")
@@ -298,6 +304,7 @@ class Inspector(QWidget):
         `rodape` fica fixo embaixo, fora da rolagem (a marcação vermelha de atualizar). Painel e rodapé continuam do
         dono: trocar a seleção devolve-os sem apagar (o rodapé volta a ser filho do painel)."""
         self.descricao, self.objetos = None, []
+        self.cartao.mostrar(None)
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
         self.simbolo.clear()
@@ -363,6 +370,7 @@ class Inspector(QWidget):
     def limpar(self, titulo: str = "Nada selecionado", dica: str | None = None) -> None:
         self._soltar_painel()
         self.descricao, self.objetos = None, []
+        self.cartao.mostrar(None)
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
         self.simbolo.clear()
@@ -384,6 +392,7 @@ class Inspector(QWidget):
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
         self._soltar_painel()
         self.descricao, self.objetos = descricao, list(objetos)
+        self.cartao.mostrar(None)                 # quem seleciona põe o do elemento novo
         self.simbolo.setPixmap(icone(descricao.icone).pixmap(20, 20))
         self.titulo.setText(titulo if len(objetos) == 1 else f"{len(objetos)} × {descricao.tipo}")
         self.subtitulo.setText(descricao.tipo if len(objetos) == 1 and descricao.tipo != titulo else "")

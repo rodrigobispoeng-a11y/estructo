@@ -227,12 +227,12 @@ def test_janela_tubulao_sem_molas_e_tensao_baixa():
 
 
 def test_relatorio(tmp_path):
-    import pypdfium2
+    from pypdf import PdfReader
     from estructo.desenho import relatorio_interacao as ri
     ed, _t, projeto, m = conjunto(FORCAS)
     destino = tmp_path / "r.pdf"
     assert ri.gerar_pdf(projeto, ed, m, destino, "24/12/2026") >= 3
-    texto = " ".join(" ".join(p.get_textpage().get_text_range() for p in pypdfium2.PdfDocument(str(destino))).split())
+    texto = " ".join(" ".join(p.extract_text() for p in PdfReader(str(destino)).pages).split())
     assert "Interação solo-estrutura: tubulões" in texto and "Tubulão T1" in texto and "Base nas combinações características" in texto
     assert "25 mm (tubulões)" in texto and "Armadura do fuste" in texto
     assert "não atende" not in texto.lower()

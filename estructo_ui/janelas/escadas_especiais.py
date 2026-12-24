@@ -2,8 +2,10 @@
 
 À esquerda, os dados da escada (helicoidal, em L, em U, em balanço ou com viga central); à direita, a vista analítica em
 3D (`vista3d.cascas`) e as tabelas de extremos, esforços nas seções, viga e reações. O motor é o `escadas_especiais`
-(ADR-0012, hipóteses na D-2723 e na D-2724): a tela monta a entrada, converte unidades e pinta. Ainda sem armaduras
-(K.9d3).
+(ADR-0012, hipóteses na D-2723 e na D-2724): a tela monta a entrada, converte unidades e pinta.
+
+K.9d3b: «Dimensionar» (F6) calcula as armaduras (`dimensionamento`, D-2726) e abre a aba «Armaduras», com o detalhe
+(`aplicacoes.escada_especial_desenho`, D-2727) e as verificações; «Detalhe DXF» e «Memorial PDF» como nas outras calculadoras.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHeaderView,
     QLabel,
+    QListWidget,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -33,7 +36,9 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.analitico import visualizador_esforcos as ve
+from estructo.aplicacoes import escada_especial_armacao as ea
 from estructo.escadas_especiais import analise as an
+from estructo.escadas_especiais import dimensionamento as di
 from estructo.escadas_especiais import vista as vi
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO,
@@ -48,6 +53,7 @@ from estructo_ui.ferramenta_isolada import (
     campo_numero,
     secao_formulario,
 )
+from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.vista3d.cascas import CORES_EIXOS, VistaCascas
 
 TIPOS_NA_TELA = {"Helicoidal": "Helicoidal", "Em L": "Em L com patamar", "Em U": "Em U com patamar",
@@ -55,6 +61,8 @@ TIPOS_NA_TELA = {"Helicoidal": "Helicoidal", "Em L": "Em L com patamar", "Em U":
 # dados com que cada tipo abre: (largura, espessura, degraus)
 PADRAO = {"Helicoidal": (1.20, 0.18, 18), "Em L": (1.20, 0.15, 9), "Em U": (1.20, 0.15, 9),
           "Balanço": (1.20, 0.12, 16), "Viga central": (1.20, 0.12, 16)}
+SEM_ARMADURAS = "esforços e deslocamentos calculados; clique em Dimensionar (F6) para as armaduras"
+SEM_DETALHE = "Clique em Dimensionar (F6) para calcular as armaduras e desenhar o detalhe."
 CASAS = {"deslocamento": 3, "forca": 2, "momento": 2}
 
 
@@ -71,6 +79,8 @@ class JanelaEscadasEspeciais(QWidget):
         self.malha: an.Malha | None = None
         self.casos: dict | None = None
         self.combinado: an.ResultadoCaso | None = None
+        self.dimensionado: di.Resultado | None = None
+        self.documento = None
         self._montando = True
 
         entrada = self._entrada()
@@ -90,7 +100,6 @@ class JanelaEscadasEspeciais(QWidget):
         ca = QVBoxLayout(alto)
         ca.setContentsMargins(0, 0, 0, 0)
         ca.setSpacing(4)
-        ca.addWidget(self.estado)
         ca.addWidget(self._barra_do_resultado())
         ca.addWidget(self._barra_da_vista())
         ca.addWidget(self.vista, 1)
@@ -104,9 +113,13 @@ class JanelaEscadasEspeciais(QWidget):
         direita.addWidget(self.abas)
         direita.setStretchFactor(0, 1)
         direita.setSizes([650, 190])
+        self.resultados = QTabWidget()
+        self.resultados.setObjectName("resultadosEscada")
+        self.resultados.addTab(direita, "Esforços")
+        self.resultados.addTab(self._aba_armaduras(), "Armaduras")
         self.divisor = QSplitter()
         self.divisor.addWidget(rolagem)
-        self.divisor.addWidget(direita)
+        self.divisor.addWidget(self.resultados)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([385, 1095])
 
@@ -114,13 +127,24 @@ class JanelaEscadasEspeciais(QWidget):
         self.calcular_bt = botao_principal("Calcular")
         self.calcular_bt.setShortcut("F5")
         self.calcular_bt.clicked.connect(self.calcular)
+        self.dimensionar_bt = QPushButton("Dimensionar")
+        self.dimensionar_bt.setObjectName("botaoDimensionar")
+        self.dimensionar_bt.setProperty("papel", "secundario")
+        self.dimensionar_bt.setMinimumHeight(40)
+        self.dimensionar_bt.setShortcut("F6")
+        self.dimensionar_bt.setToolTip("Calcula as armaduras com a acidental por partes e uma malha mais fina; leva alguns segundos (F6)")
+        self.dimensionar_bt.clicked.connect(self.dimensionar)
+        cabecalho.adicionar_acao(self.dimensionar_bt)
         cabecalho.adicionar_acao(self.calcular_bt)
+        self.exportador = Exportador(self, "Escadas especiais", documentos=self.documentos_do_detalhe,
+                                     nome=lambda: self.tipo.currentText()).no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo("Análise elástica linear em elementos finitos de casca, com a seção bruta · sem armaduras, "
-                               "fissuração e fluência nesta versão · não vinculada ao modelo",
+        cc.addWidget(FaixaInfo("Análise elástica linear em elementos finitos de casca, com a seção bruta · armaduras pela "
+                               "NBR 6118:2023 · não vinculada ao modelo",
                                f"m · {self.u_forca} · {self.u_mom}"))
+        cc.addWidget(self.estado)
         cc.addWidget(self.divisor, 1)
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -168,6 +192,18 @@ class JanelaEscadasEspeciais(QWidget):
         self.viga_h.setToolTip("Altura perpendicular ao eixo inclinado da viga")
         self.revestimento, self.acidental = carga(d.revestimento), carga(d.acidental)
         self.fck = campo_numero(20.0, 90.0, d.fck, 0, "MPa")
+        par = di.Parametros()
+        self.cobrimento = campo_numero(0.015, 0.06, par.cobrimento, 3, "m")
+        self.cobrimento_viga = campo_numero(0.015, 0.06, par.cobrimento_viga, 3, "m")
+        self.psi1, self.psi2 = campo_numero(0.0, 1.0, par.psi1, 2), campo_numero(0.0, 1.0, par.psi2, 2)
+        self.psi1.setToolTip("Fissuras, combinação frequente (Tabela 11.2): 0,4 residencial; 0,6 comercial e público")
+        self.psi2.setToolTip("Flecha, combinação quase permanente (Tabela 11.2): 0,3 residencial; 0,4 comercial e público")
+        self.wk = campo_numero(0.10, 0.40, par.wk_limite, 2, "mm")
+        self.wk.setToolTip("Abertura limite das fissuras (Tabela 13.4): 0,4 na CAA I, 0,3 na II e na III, 0,2 na IV")
+        self.t0 = campo_numero(0.5, 60.0, par.t0, 1, "meses")
+        self.t0.setToolTip("Idade da aplicação da carga de longa duração (17.3.2.1.2)")
+        self.apoio_b, self.apoio_h = campo_numero(0.12, 2.0, 0.30, 2, "m"), campo_numero(0.20, 3.0, 0.60, 2, "m")
+        self.apoio_b.setToolTip("Largura da viga ou do bloco onde a escada engasta; as barras ancoram dentro dela")
         self.apoio_pe, self.apoio_topo = apoio(), apoio()
         self.patamar_apoiado = QCheckBox("Apoio vertical na borda de fora do patamar")
         self.nota_apoio = QLabel()
@@ -188,7 +224,11 @@ class JanelaEscadasEspeciais(QWidget):
             "Apoios": secao_formulario("Apoios", "⊓", (("Pé", self.apoio_pe), ("Topo", self.apoio_topo),
                                                        (None, self.patamar_apoiado), (None, self.nota_apoio))),
             "Cargas": secao_formulario("Cargas", "↧", (("Revestimento", self.revestimento), ("Acidental", self.acidental))),
-            "Materiais": secao_formulario("Materiais", "▦", (("fck", self.fck),))}
+            "Materiais": secao_formulario("Materiais", "▦", (("fck", self.fck),)),
+            "Armaduras": secao_formulario("Armaduras", "⌗", (
+                ("Cobrimento da laje", self.cobrimento), ("Cobrimento da viga", self.cobrimento_viga), ("ψ1 (frequente)", self.psi1),
+                ("ψ2 (quase permanente)", self.psi2), ("Fissuras, wk limite", self.wk), ("t0 da flecha", self.t0),
+                ("Largura dos apoios", self.apoio_b), ("Altura dos apoios", self.apoio_h)))}
         self.erro = QLabel()
         self.erro.setWordWrap(True)
         self.erro.setObjectName("textoErro")
@@ -201,8 +241,12 @@ class JanelaEscadasEspeciais(QWidget):
         col.addWidget(self.erro)
         col.addStretch(1)
         self.tipo.currentIndexChanged.connect(self._tipo_mudou)
+        so_armaduras = self.secoes["Armaduras"].findChildren(QDoubleSpinBox)            # os esforços continuam valendo
+        for w in so_armaduras:
+            w.valueChanged.connect(self._armadura_mudou)
         for w in (*entrada.findChildren(QDoubleSpinBox), *entrada.findChildren(QSpinBox)):
-            w.valueChanged.connect(self._entrada_mudou)
+            if w not in so_armaduras:
+                w.valueChanged.connect(self._entrada_mudou)
         for c in (self.apoio_pe, self.apoio_topo):
             c.currentIndexChanged.connect(self._entrada_mudou)
         self.patamar_apoiado.toggled.connect(self._entrada_mudou)
@@ -292,6 +336,9 @@ class JanelaEscadasEspeciais(QWidget):
         self.largura.setValue(largura)
         self.espessura.setValue(espessura)
         self.degraus.setValue(degraus)
+        ap = ea.APOIO_VIGA if tipo in an.COM_VIGA else ea.APOIO_LAJE
+        self.apoio_b.setValue(ap.largura)
+        self.apoio_h.setValue(ap.altura)
         self._montando = False
         com_patamar, com_viga, heli = tipo in ("Em L", "Em U"), tipo in an.COM_VIGA, tipo == "Helicoidal"
         f: QFormLayout = self.secoes["Escada"].layout_conteudo.itemAt(0).layout()
@@ -305,6 +352,9 @@ class JanelaEscadasEspeciais(QWidget):
             self.combinacao.removeItem(i)
         elif tipo == "Viga central" and i < 0:
             self.combinacao.insertItem(1, vi.COMBINACOES[vi.SO_VIGA_CENTRAL][0], vi.SO_VIGA_CENTRAL)
+        fa: QFormLayout = self.secoes["Armaduras"].layout_conteudo.itemAt(0).layout()
+        fa.setRowVisible(self.cobrimento_viga, com_viga)
+        fa.labelForField(self.cobrimento).setText("Cobrimento do degrau" if com_viga else "Cobrimento")
         f.labelForField(self.degraus).setText("Degraus do 1º lance" if com_patamar else "Degraus")
         f.labelForField(self.espessura).setText("Espessura do degrau" if com_viga else "Espessura da laje")
         f.labelForField(self.piso).setText("Piso p no eixo" if heli else "Piso p")
@@ -339,6 +389,7 @@ class JanelaEscadasEspeciais(QWidget):
             return
         self.casos = self.combinado = None
         self._limpar_tabelas()
+        self._limpar_armaduras()
         self.leitura.setText("")
         self.fator.setText("—")
         try:
@@ -386,8 +437,161 @@ class JanelaEscadasEspeciais(QWidget):
         self.vista.escada, self.vista.malha, self.vista.resultado = e, self.malha, None
         self.vista.opcoes.marcados = []
         self._combinacao_mudou()
-        self.estado.definir(ATUALIZADO, "esforços e deslocamentos calculados; armaduras não dimensionadas")
+        self._limpar_armaduras()
+        self.resultados.setCurrentIndex(0)
+        self.estado.definir(ATUALIZADO, SEM_ARMADURAS)
         return True
+
+    # --- armaduras --------------------------------------------------------------------------------------------------
+    def _aba_armaduras(self) -> QWidget:
+        self.lugar_do_detalhe = QWidget()
+        self.lugar_do_detalhe.setMinimumHeight(300)
+        lay = QVBoxLayout(self.lugar_do_detalhe)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.sem_detalhe = QLabel(SEM_DETALHE)
+        self.sem_detalhe.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.sem_detalhe.setWordWrap(True)
+        lay.addWidget(self.sem_detalhe)
+        self.vista_detalhe = None
+        self.tabelas["Verificações"] = self._tabela("Verificações")
+        self.avisos = QListWidget()
+        self.avisos.setObjectName("avisosEscada")
+        self.avisos.setWordWrap(True)
+        baixo = QTabWidget()
+        baixo.addTab(self.tabelas["Verificações"], "Verificações")
+        baixo.addTab(self.avisos, "Avisos")
+        self.abas_armaduras = baixo
+        d = QSplitter(Qt.Orientation.Vertical)
+        d.addWidget(self.lugar_do_detalhe)
+        d.addWidget(baixo)
+        d.setStretchFactor(0, 1)
+        d.setSizes([600, 240])
+        return d
+
+    def parametros(self) -> di.Parametros:
+        return di.Parametros(cobrimento=self.cobrimento.value(), cobrimento_viga=self.cobrimento_viga.value(), psi1=self.psi1.value(),
+                             psi2=self.psi2.value(), wk_limite=self.wk.value(), t0=self.t0.value())
+
+    def _armadura_mudou(self, *_a) -> None:
+        if self._montando:
+            return
+        tinha = self.dimensionado is not None
+        self._limpar_armaduras()
+        if tinha and self.casos is not None:
+            self.estado.definir(ATUALIZADO, SEM_ARMADURAS)
+
+    def _limpar_armaduras(self) -> None:
+        self.dimensionado = self.documento = None
+        self._mostrar_detalhe(None, SEM_DETALHE)
+        self.tabelas["Verificações"].setRowCount(0)
+        self.avisos.clear()
+        self.abas_armaduras.setTabText(1, "Avisos")
+
+    def _mostrar_detalhe(self, documento, texto: str = "") -> None:
+        if self.vista_detalhe is not None:
+            self.vista_detalhe.setParent(None)
+            self.vista_detalhe.deleteLater()
+            self.vista_detalhe = None
+        self.sem_detalhe.setText(texto)
+        self.sem_detalhe.setVisible(documento is None)
+        if documento is not None:
+            from estructo_ui.desenho2d.documento_vista import VistaDocumento
+            self.vista_detalhe = VistaDocumento(documento)
+            self.lugar_do_detalhe.layout().addWidget(self.vista_detalhe)
+            self.vista_detalhe.enquadrar()
+
+    def dimensionar(self) -> bool:
+        """Armaduras e detalhe, fora da linha da interface; os esforços da tela são refeitos antes se os dados mudaram."""
+        if self.casos is None and not self.calcular():
+            return False
+        from estructo.aplicacoes import escada_especial_desenho as des
+        from estructo_ui.janelas import em_segundo_plano
+        e, par, apoio = self.dados(), self.parametros(), ea.Apoio(self.apoio_b.value(), self.apoio_h.value())
+
+        def tudo():
+            r = di.dimensionar(e, par)
+            try:
+                arm = ea.armar(r, apoio)
+                return r, arm, des.documento(arm), ""
+            except ea.SemArranjo as erro:
+                return r, None, None, str(erro)
+        try:
+            r, arm, documento, falta = em_segundo_plano.executar(tudo, "Dimensionando as armaduras da escada...", self, "Dimensionar")
+        except ValueError as erro:
+            self._limpar_armaduras()
+            self.erro.setText(f"⚠ {erro}")
+            self.estado.definir(ATUALIZADO, f"esforços calculados; armaduras não dimensionadas: {erro}", nao_atende=True)
+            return False
+        self.erro.setText("")
+        self.dimensionado, self.documento = r, documento
+        self.resultados.setCurrentIndex(1)
+        self._mostrar_detalhe(documento, falta)
+        ok = self._preencher_verificacoes(r, arm, falta)
+        self.estado.definir(ATUALIZADO, "todas as verificações atendem" + ("; leia a aba «Avisos»" if r.avisos or arm.avisos else "") if ok else "há verificação que não atende: " + (
+            r.recusas[0] if r.recusas else falta), nao_atende=not ok)
+        return True
+
+    def documentos_do_detalhe(self) -> list:
+        if self.documento is None:
+            raise ea.SemArranjo("Clique em Dimensionar (F6) antes de exportar o detalhe." if self.dimensionado is None else
+                                "Este dimensionamento não tem detalhe: " + self.sem_detalhe.text())
+        return [self.documento]
+
+    def _preencher_verificacoes(self, r: di.Resultado, arm, falta: str) -> bool:
+        n = un.formatar_numero
+
+        def f(v, tipo, por_metro=False):
+            u, k = self._unidade(tipo, por_metro)
+            return f"{n(v / k, 2)} {u}"
+        linhas = []
+
+        def linha(nome, pedido, tem, uso, ok=None):
+            linhas.append((nome, pedido, tem, f"{100 * uso:.0f} %" if uso is not None else "—",
+                           "Atende" if (uso is None or uso <= 1 + 1e-9 if ok is None else ok) else "Não atende"))
+        rotulo = {1: "na subida", 2: "transversal"}
+        for x in r.malhas:
+            lance = x.trecho in an.SECIONAVEIS
+            if lance and x.direcao == 2 and x.face == "superior":
+                continue
+            onde = f"{x.trecho}, " + ("estribos" if lance and x.direcao == 2 else f"{rotulo[x.direcao] if lance else 'direção ' + str(x.direcao)}, "
+                                      f"{x.face}")
+            borda = max(x.as_bordas)
+            nec = f"As = {n(max(x.as_miolo, x.as_minima), 2)} cm²/m" + (f"; bordas {n(borda, 2)}" if any(x.extras) else "")
+            tem = f"Ø {n(x.bitola, 1)} c/ {n(100 * x.espacamento, 1)} ({n(x.area, 2)} cm²/m)"
+            if any(x.extras):
+                k = x.extras
+                tem += f" + {k[0] if k[0] == k[1] else f'{k[0]} e {k[1]}'} Ø {n(x.bitola_extra, 1)} por borda"
+            uso = max([max(x.as_miolo, x.as_minima) / x.area, *(a / x.area_na_borda(i, r.faixa) for i, a in enumerate(x.as_bordas))])
+            linha(onde, nec, tem, uso)
+            linha(f"{onde}: fissuras", f"wk = {n(x.wk, 2)} mm", f"{n(r.parametros.wk_limite, 2)} mm", x.wk / r.parametros.wk_limite)
+        for trecho, uso in r.aproveitamento.items():
+            linha(f"{trecho}: seção inteira, N e M nos dois planos", "—", "—", uso)
+        for x in r.cortantes:
+            linha(f"{x.trecho}: cortante {rotulo[x.direcao] if x.trecho in an.SECIONAVEIS else 'na direção ' + str(x.direcao)}, sem estribos",
+                  f(x.vsd, "forca", True), f(x.vrd1, "forca", True), x.aproveitamento)
+        dg, v = r.degrau, r.viga
+        if dg is not None:
+            linha(f"Degrau: flexão na raiz, γn = {n(dg.gama_n, 2)}", f"Md = {f(dg.md, 'momento')}; As = {n(dg.as_nec, 2)} cm²",
+                  f"{dg.n} Ø {n(dg.bitola, 1)} ({n(dg.n * di.area_barra(dg.bitola), 2)} cm²)", dg.as_nec / (dg.n * di.area_barra(dg.bitola)))
+            linha("Degrau: cortante", f(dg.vd, "forca"), f(dg.vrd1, "forca"), dg.vd / dg.vrd1)
+            linha("Degrau: fissuras", f"wk = {n(dg.wk, 2)} mm", f"{n(r.parametros.wk_limite, 2)} mm", dg.wk / r.parametros.wk_limite)
+        if v is not None:
+            lat = f"; {2 * v.n_lat} Ø {n(v.bitola_lat, 1)} nos lados" if v.n_lat else ""
+            linha("Viga: N e M nos dois planos", f"M = {f(v.extremos['m'], 'momento')}; T = {f(v.extremos['t'], 'momento')}",
+                  f"{v.n_inf} Ø {n(v.bitola_inf, 1)} embaixo; {v.n_sup} Ø {n(v.bitola_sup, 1)} em cima{lat}", v.aproveitamento)
+            linha("Viga: bielas, cortante e torção", f"V = {f(v.extremos['v'], 'forca')}",
+                  f"estribos Ø {n(v.estribos.phi, 1)} c/ {n(v.estribos.s, 1)}", v.interacao)
+            linha("Viga: fissuras", f"wk = {n(v.wk, 2)} mm", f"{n(r.parametros.wk_limite, 2)} mm", v.wk / r.parametros.wk_limite)
+        for x in r.flechas:
+            linha(f"Flecha: {x.nome[:1].lower() + x.nome[1:]}", f"{n(100 * x.total, 2)} cm (imediata {n(100 * x.imediata, 2)} cm)",
+                  f"{n(100 * x.limite, 2)} cm", x.total / x.limite)
+        for t in (*r.recusas, *([falta] if falta and r.ok else [])):
+            linhas.append((t, "—", "—", "—", "Não atende"))
+        self._preencher("Verificações", ["Verificação", "Solicitante ou necessária", "Resistente ou adotada", "Uso", "Situação"], linhas)
+        avisos = [*r.avisos, *(arm.avisos if arm is not None else [])]
+        self.avisos.addItems(avisos or ["Sem avisos."])
+        self.abas_armaduras.setTabText(1, f"Avisos ({len(avisos)})" if avisos else "Avisos")
+        return r.ok and not falta
 
     def _combinacao_mudou(self, *_a) -> None:
         if self.casos is None:
@@ -521,5 +725,6 @@ class JanelaEscadasEspeciais(QWidget):
         self.abas.setTabVisible(self.abas.indexOf(self.tabelas["Seções dos lances"]), not com_viga)
 
     def closeEvent(self, evento) -> None:
+        self._mostrar_detalhe(None)
         self.vista.fechar()
         super().closeEvent(evento)

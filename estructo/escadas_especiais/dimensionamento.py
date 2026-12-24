@@ -461,7 +461,7 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
                 fe = max(x[1] for x in ex)
                 ex = [_extras(nec[k] - area, r.faixa, fe, h) for k in (1, 2)]
                 x = Malha(trecho, direcao, faces[0], fi, s, nec[0], (nec[1], nec[2]), minima, (ex[0][0], ex[1][0]), fe)
-                if not cabem(comprimento, x, r.faixa):
+                if not cabem(comprimento, x, r.faixa) or estribo and any(x.extras):      # estribos com um espaçamento só
                     continue
                 x.wk = max(_wk(grupos[y][1][k], h, d, max(fi, fe if k else fi),
                                x.area if k == 0 else x.area_na_borda(k - 1, r.faixa), fck, fyk) for y in faces for k in range(3))
@@ -607,6 +607,25 @@ def _degrau(e: an.EscadaEspecial, par: Parametros, r: Resultado) -> Degrau | Non
         inf_nec = max(asl, 0.2 * nec)
         return Degrau(gn, md, vd, td, nec, n, fi, max(2, math.ceil(inf_nec / area_barra(6.3))), 6.3, fe, round(s, 3), vrd1, wk)
     r.recusas.append("Degrau: nenhuma armadura atende na raiz, aumente a espessura")
+    return None
+
+
+def ligacao_do_degrau(e: an.EscadaEspecial, par: Parametros) -> tuple[int, float, float] | None:
+    """Viga central: (número, bitola, área calculada ÷ efetiva) dos U que prendem cada degrau à viga (hipóteses da D-2722), por ramo:
+    - tombamento em torno do eixo da viga, com a acidental de um lado ou os 2,5 kN na ponta, sem descontar as permanentes;
+    - deslizamento na junta inclinada, V = P·sen α, com μ = 0,6 (EN 1992-1-1, 6.2.5) e só a armadura;
+    - mínimo de máx(0,2·fctm/fywk·b; 1,5 cm²/m) no comprimento da junta (17.4.1.1.1 e 18.3.7)."""
+    b, bv, p, h = e.largura, e.viga_b, e.piso, e.espelho
+    u, fyd = math.hypot(p, h) / p, min(par.fyk, 500.0) / 11.5                 # kN/cm²
+    md = GAMA_F * max(e.acidental * p * (b / 2) * (b / 4), vi.CARGA_NO_DEGRAU * b / 2)
+    peso = an.GAMA * (e.espessura * b * p + bv * h * p / 2) + e.revestimento * b * p
+    vd = GAMA_F * (peso + max(e.acidental * b * p, vi.CARGA_NO_DEGRAU)) * (h / p) / u
+    taxa = max(0.2 * vf.concreto(e.fck).fctm / min(par.fyk, 500.0) * bv * 1e4, 1.5)           # cm²/m
+    for fi, n in itertools.product((6.3, 8.0, 10.0), (2, 3)):
+        z = 0.9 * (bv - par.cobrimento_viga - fi / 2000)
+        calc = md / z / fyd + vd / (0.6 * fyd) / 2
+        if n * area_barra(fi) >= max(calc, taxa * p * u / 2) - 1e-9:
+            return n, fi, calc / (n * area_barra(fi))
     return None
 
 

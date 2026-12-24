@@ -338,7 +338,7 @@ FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
                          "otimizar_textos_lajes",        # PG.34: em test_lajes_textos_rapidos_pg34
-                         "criar_sapata", "criar_bloco", "criar_sapata_corrida", "criar_viga_alavanca",
+                         "criar_sapata", "criar_bloco", "criar_tubulao", "criar_sapata_corrida", "criar_viga_alavanca",
                          "redefinir_detalhes",   # o último em test_mcp_m2d2 (pede a biblioteca do escritório)
                          # G.18 (05/12/2026): os títulos replicados, em test_titulos_planta_g18 (o retrato da planta
                          # não lista os desenhos)
@@ -362,7 +362,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
-                              "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco",
+                              "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco", "criar_tubulao",
                               "criar_muro", "criar_escada", "criar_sapata_corrida", "criar_viga_alavanca",
                               "criar_cortina", "redefinir_detalhes", "manter_armadura_tqs", "otimizar_textos_lajes",
                               "criar_titulo_em_todos", "criar_titulo_automatico", "apagar_titulo_em_todos",

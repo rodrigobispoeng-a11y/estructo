@@ -30,7 +30,7 @@ from estructo.geometria import poligonos as pg
 
 MARGEM_REGIAO = 1.0                    # m em volta da peça (a região da referência pega a vizinhança imediata)
 PE_DO_EDIFICIO = 0.5                   # m: peça que começa até aqui acima da base leva a fundação junto
-TIPOS_FUNDACAO = ("Bloco", "Estaca", "Sapata", "VigaAlavanca")
+TIPOS_FUNDACAO = ("Bloco", "Estaca", "Sapata", "Tubulão", "VigaAlavanca")
 FATORES = (4.0, 3.0, 2.5, 2.0, 1.5)    # ampliações tentadas, da maior para a menor
 MAIOR_IMAGEM_MM, MENOR_IMAGEM_MM = 150.0, 35.0     # a imagem ampliada no papel (maior lado)
 FOLGA_MOLDURA_MM, FOLGA_REGIAO_MM = 4.0, 2.0       # da imagem à moldura; da peça ao retângulo da região

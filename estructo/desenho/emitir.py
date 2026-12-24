@@ -230,7 +230,8 @@ def _leve(item):
     from estructo.modelo.documentos_sob_demanda import Pendente
     if isinstance(item, Pendente) and isinstance(item.dados, dict):
         d = item.dados
-        return SimpleNamespace(id=d.get("id"), tipo=d.get("tipo"), aplicacao=d.get("aplicacao") or {},
+        return SimpleNamespace(id=d.get("id"), nome=d.get("nome"), escala=d.get("escala"),
+                               tipo=d.get("tipo"), aplicacao=d.get("aplicacao") or {},
                                pavimento_id=d.get("pavimento_id") or "")
     return item
 
@@ -605,7 +606,8 @@ def _chave_das_trocas(edificio, folha, documentos, ids, vistas, entrada) -> str 
     h = hashlib.sha1(repr((edificio.id, folha.id, chaves)).encode("utf-8"))
     h.update(pickle.dumps(_DESENHO_DO_PROCESSO))
     for d in leves.values():
-        h.update(json.dumps([d.id, d.tipo, d.pavimento_id, d.aplicacao], sort_keys=True, default=repr).encode("utf-8"))
+        h.update(json.dumps([d.id, d.nome, d.escala, d.tipo, d.pavimento_id, d.aplicacao], sort_keys=True,
+                            default=repr).encode("utf-8"))
     return h.hexdigest()
 
 
@@ -619,6 +621,7 @@ def _em_dia(edificio, folha, documentos, ids, vistas, entrada) -> bool:
 def _adiantar_no_processo(carga, edificio_id, folha, documentos, ids, vistas) -> None:
     """EM.32: refaz os desenhos da folha e deixa (trocas, falhas) na pasta dos processos, pela chave da entrada."""
     global _OBRA_LIDA, _ENTRADA_DO_PROCESSO
+    import contextlib
     import os
     import pickle
     if os.path.exists(os.path.join(_PASTA_DO_PROCESSO, PARAR)):
@@ -641,7 +644,8 @@ def _adiantar_no_processo(carga, edificio_id, folha, documentos, ids, vistas) ->
             pickle.dump((trocas, falhas), saida, protocol=pickle.HIGHEST_PROTOCOL)
         os.replace(destino + ".parte", destino + ".trocas")
     finally:
-        os.remove(destino + ".fazendo")
+        with contextlib.suppress(OSError):          # preso por outro programa (Windows): quem espera vê o `.trocas`
+            os.remove(destino + ".fazendo")
 
 
 def _trocas_adiantadas(edificio, folha, documentos, ids, vistas) -> tuple | None:
@@ -657,7 +661,7 @@ def _trocas_adiantadas(edificio, folha, documentos, ids, vistas) -> tuple | None
         return None
     destino = os.path.join(_PASTA_DO_PROCESSO, chave)
     fim = time.monotonic() + ESPERA_DA_ADIANTADA_S
-    while os.path.exists(destino + ".fazendo") and time.monotonic() < fim:
+    while os.path.exists(destino + ".fazendo") and not os.path.exists(destino + ".trocas") and time.monotonic() < fim:
         time.sleep(0.02)
     try:
         with open(destino + ".trocas", "rb") as lido:

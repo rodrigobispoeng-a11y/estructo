@@ -91,6 +91,23 @@ def test_modelo_mudado_depois_de_adiantar_e_refeito(tmp_path, em_spawn, monkeypa
     assert _chamadas(contagem) == 2 * n
 
 
+def test_processo_morto_no_meio_do_adiantar_nao_derruba_a_emissao(tmp_path, em_spawn, monkeypatch):  # noqa: F811
+    monkeypatch.setenv(CONTAGEM, str(tmp_path / "contagem.txt"))
+    projeto, e = _com_formas()
+    copia = copy.deepcopy(projeto)
+    um = _emitir(copia, next(x for x in copia.edificios if x.id == e.id), tmp_path / "um")
+    prontos = emt.processos_prontos(e, 2)
+    try:
+        prontos.adiantar(projeto, e, desenho_contado, _entrada)
+        prontos._adianta.join()
+        for p in list(prontos._executor._processes.values()):
+            p.kill()
+            p.join()
+        _iguais(um, _emitir(projeto, e, tmp_path / "dois", 2, prontos))
+    finally:
+        prontos.fechar()
+
+
 def test_fechar_logo_depois_de_adiantar_nao_deixa_nada(tmp_path, em_spawn, monkeypatch):  # noqa: F811
     monkeypatch.setenv(CONTAGEM, str(tmp_path / "contagem.txt"))
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))

@@ -36,3 +36,6 @@ Testes: `tests/test_adiantar_emissao_em32.py`.
 Medir: `tools/bench/refazer_por_desenho.py` (desenho a desenho) e `medir_emissao_processos.py` com `JANELA=s`.
 
 Pendências: medir no notebook.
+
+Revisão independente: aprovada. Dela saíram a espera que acaba quando o resultado já está gravado, o nome e a escala do
+documento na chave e o teste do processo morto no meio.

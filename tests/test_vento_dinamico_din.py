@@ -291,3 +291,18 @@ def test_xi_e_aceleracao_da_rodada_de_20_pavimentos():
     vp = vd.velocidade_de_projeto(45.0, 1.0, 0.54)
     for f, lido in ((0.31807, 1.7099), (0.33212, 1.6908)):
         assert vd.fator_xi("II", 0.02, vp / (f * 1800.0), 57.0, 0.0) == pytest.approx(lido, rel=0.01)
+
+
+def test_temperatura_e_retracao_nao_entram_na_massa():
+    """TR.1: a deformação imposta não tem massa: os modos não mudam com ela."""
+    from dataclasses import replace
+
+    from estructo.analitico import contrato as ct
+    proj, ed, snap = _modelo()
+    antes = dv.modos_do_edificio(proj, ed, snap)
+    barra = snap.barras[0].id
+    com = replace(snap, casos=snap.casos + (ct.CasoAnalise("T1", "ELS", "temperatura"),), hash="",
+                  deformacoes_impostas=(ct.DeformacaoImposta("t", "T1", barra, 1e-4, (0.0, 0.0, 0.0), ()),))
+    depois = dv.modos_do_edificio(proj, ed, com)
+    assert depois.massas == antes.massas
+    assert [m.frequencia for m in depois.modos] == pytest.approx([m.frequencia for m in antes.modos])

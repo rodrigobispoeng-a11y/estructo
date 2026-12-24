@@ -8,7 +8,9 @@ Geometria, no sistema local do objeto (a origem, o ângulo e a cota da base vão
 - caixa: IfcRectangleProfileDef extrudado; cilindro: IfcCircleProfileDef extrudado; extrusão: o contorno extrudado;
 - cone, tronco e revolução: IfcRevolvedAreaSolid (IFC4 8.8.3.34), com o perfil (r, z) no plano local x–z girando em
   torno do z a partir do x (regra da mão direita, o anti-horário do modelo);
-- varredura: todas as faces são planas (juntas em meia-esquadria), então o IfcTriangulatedFaceSet fechado já é exato.
+- varredura: todas as faces são planas (juntas em meia-esquadria), então o IfcTriangulatedFaceSet fechado já é exato;
+- composto (N.5): a malha fechada do resultado, a mesma do 3D (ADR-0020: a árvore CSG do IFC, IfcBooleanResult, não é
+  lida por todos os programas de coordenação).
 """
 from __future__ import annotations
 
@@ -54,9 +56,13 @@ def geometria(f, obj):
         plano = f.createIfcAxis2Placement3D(_ponto(f, 0, 0, 0), _direcao(f, 0, -1, 0), _direcao(f, 1, 0, 0))
         eixo = f.createIfcAxis1Placement(_ponto(f, 0, 0, 0), _direcao(f, 0, 1, 0))
         return f.createIfcRevolvedAreaSolid(_perfil_livre(f, perfil), plano, eixo, float(giro)), "SweptSolid"
-    if obj.tipo == "Varredura":
-        from estructo.geometria.volumetria import _varredura
-        vert, faces = _varredura(obj.caminho, obj.secao)
+    if obj.tipo in ("Varredura", "Composto"):
+        if obj.tipo == "Varredura":
+            from estructo.geometria.volumetria import _varredura
+            vert, faces = _varredura(obj.caminho, obj.secao)
+        else:
+            from estructo.geometria.booleanas import malha_local
+            vert, faces = malha_local(obj)
         lista = f.createIfcCartesianPointList3D([tuple(float(c) for c in v) for v in vert])
         return f.createIfcTriangulatedFaceSet(lista, None, True, [tuple(int(k) + 1 for k in t) for t in faces],
                                               None), "Tessellation"
@@ -79,6 +85,9 @@ def _base(obj, z0: float) -> float:
         return z0 - min(z for _, z in obj.perfil)
     if obj.tipo == "Varredura":
         return z0 - min(v for _, v in obj.secao)
+    if obj.tipo == "Composto":
+        from estructo.geometria.booleanas import malha_local
+        return z0 - min(v[2] for v in malha_local(obj)[0])
     return z0
 
 
@@ -93,13 +102,15 @@ def gravar(f, obj, prisma, *, dono, corpo, lugar_do_andar, cota_andar: float, no
         _direcao(f, math.cos(obj.angulo), math.sin(obj.angulo), 0)))
     extra = {"PredefinedType": "NOTDEFINED"} if obj.classe_ifc in _COM_TIPO else {}
     el = f.create_entity(obj.classe_ifc, GlobalId=guid("solido:" + prisma.id), OwnerHistory=dono, Name=obj.nome,
-                         ObjectType=obj.objeto_parametrico or obj.tipo, ObjectPlacement=lugar, Representation=forma,
+                         ObjectType=obj.objeto_parametrico or obj.operacao or obj.tipo, ObjectPlacement=lugar, Representation=forma,
                          Tag=obj.id, **extra)
 
     def texto(nome, valor, tipo="IfcLabel"):
         return f.createIfcPropertySingleValue(nome, None, f.create_entity(tipo, valor), None)
     props = [texto("ID Estructo", obj.id, "IfcIdentifier"), texto("Tipo", "Volumetria"), texto("Sólido", obj.tipo),
              texto("Pavimento", nome_andar), texto("Volume", float(prisma.volume), "IfcVolumeMeasure")]
+    if obj.tipo == "Composto":
+        props.append(texto("Operação", f"{obj.operacao}: {', '.join(o.nome for o in obj.operandos)}"))
     if obj.objeto_parametrico:
         props.append(texto("Objeto paramétrico", obj.objeto_parametrico))
     if obj.grupo:

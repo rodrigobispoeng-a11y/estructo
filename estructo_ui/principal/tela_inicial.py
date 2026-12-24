@@ -2105,6 +2105,7 @@ class TelaInicialMixin:
         def passos():
             from estructo.desenho import folha as fl
             from estructo.desenho import perspectivas_folha as pf
+            from estructo.desenho import relacao_prancha as rp
             from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
             from estructo.modelo.documentos_sob_demanda import itens_crus, montado
             from estructo_ui.folha import desenho_vista as dv
@@ -2124,6 +2125,8 @@ class TelaInicialMixin:
                     if d is not None:
                         fl.caixa_ocupada(d)
                         fl._referencia(d)
+                        if conteudo.get(v.folha_id) == fl.CONTEUDO_VIGAS_PROTENDIDAS:
+                            rp.cantos_dos_objetos(d)        # GD.25: o lugar das tabelas entre os objetos dos detalhes
                         if pf.e_perspectiva(fl.na_folha(d, criterios)):
                             cinzas = conteudo.get(v.folha_id) in CONTEUDOS_DE_PLANTA + ("Cortes",)
                             perspectivas.append((e, d, (float(v.escala), bool(cinzas))))

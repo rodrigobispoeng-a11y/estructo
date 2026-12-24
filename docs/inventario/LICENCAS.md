@@ -34,6 +34,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | rl_accel | 0.9.0 | BSD (ReportLab Inc., LICENSE.txt da wheel), sem dependências | Sim | `requirements.txt` (EM.13, Eng. Rodrigo 13/12/2026) | Acelerador em C do reportlab (`fp_str`, base 85 e afins): o mesmo PDF, mais rápido |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
+| manifold3d | 4.0.0 | Apache-2.0 (Manifold, Emmett Lalish e outros; traz Clipper2, Boost Software License 1.0, e oneTBB, Apache-2.0), só depende do numpy | Sim | `requirements.txt` (N.5, ADR-0020, 23/12/2026) | União, diferença e interseção dos sólidos de volumetria (`estructo/geometria/booleanas.py`) |
 | segno | 1.6.6 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (G.10b4, 28/11/2026) | QR code do modelo 3D na folha «Perspectivas da estrutura» |
 | zxing-cpp | 3.2.0.post1 | Apache-2.0 | Sim | `requirements-dev.txt` (só testes, G.10b4, 28/11/2026) | Oráculo: lê o QR code desenhado na folha |
 | ruff | 0.17.6 | MIT | Sim | `requirements-dev.txt` (só testes, revisão do código I4, 10/12/2026) | Verificador de importações sem uso (`tests/test_sem_importacoes_sobrando.py`) |

@@ -132,7 +132,7 @@ def snapshot_da_massa(snap: ct.AnalysisSnapshot, fatores: dict[str, float], fato
     nodais = tuple(replace(c, caso=CASO_MASSA, forca=so_z(c.forca, usados[c.caso]), momento=(0.0, 0.0, 0.0))
                    for c in snap.cargas_nodais if c.caso in usados)
     return replace(snap, casos=(ct.CasoAnalise(CASO_MASSA, "ELS", "massas da análise modal"),), cargas=cargas,
-                   cargas_concentradas=conc, cargas_nodais=nodais, engastamentos=(),
+                   cargas_concentradas=conc, cargas_nodais=nodais, engastamentos=(), deformacoes_impostas=(),
                    materiais=tuple(replace(m, fator_e=float(fator_e)) for m in snap.materiais), hash="")
 
 

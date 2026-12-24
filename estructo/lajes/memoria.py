@@ -253,7 +253,8 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                "cada ponta da vigota" if n else "não precisa"),
             f"vigota: apoio {tipo.lap_e} + vão livre {tipo.liv} + apoio {tipo.lap_d} = {tipo.ltot} cm",
             f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(vmax.v)} kN ≤ VRd1 = {_n(vmax.vrd1)} kN "
-            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "NÃO ATENDE")]
+            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "não atende; estribos junto do shaft (D-2546)" if vmax.estribada
+               else "NÃO ATENDE")]
         it.linhas += [f"aviso: {a}" for v in vs for a in v.avisos]
         saida.append(it)
     for cam in lp.dimensionamento.camadas:
@@ -263,7 +264,26 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-448); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
+    if lp.estribos_do_shaft:
+        it = ItemMemoria(f"{lp.nome}: estribos junto do shaft (D-2546)", ok=all(f.estribo.ok for f in lp.estribos_do_shaft),
+                         papel="estribo")
+        for f in lp.estribos_do_shaft:
+            it.linhas.append(f"peça em {f.direcao}, {'y' if f.direcao == 'x' else 'x'} = {_n(f.coords[0], 3)} m, "
+                             f"b = {_n(f.faixa * 100, 1)} cm, VRd1 = {_n(f.estribo.vrd1)} kN")
+            it.linhas += _estribo_txt(f.estribo, pa, f.direcao, True)
+        saida.append(it)
     return saida
+
+
+def _grupo_txt(n, fmt: _Fmt, eixo: str) -> list[str]:
+    """D-2641: de onde sai o Md da nervura igualada com as vizinhas."""
+    g = n.grupo
+    if g is None or len(g.faixas) < 2:
+        return []
+    return [f"faixa de {len(g.faixas)} nervuras, {eixo} = {_n(g.faixas[0].coord)} a {_n(g.faixas[-1].coord)} m (D-2641): momento desta "
+            f"nervura {fmt.m(n.md_proprio, False)}; Mmáx = {fmt.m(g.m_max, False)}; média com cada uma ≥ Md,mín ({fmt.m(g.piso, False)}) = "
+            f"{fmt.m(g.media, False)}; M̄ = maior({_n(g.pm1)}·Mmáx; média) = {fmt.m(g.m_barra_media, False)}, até Mmáx"
+            + ("" if g.unica else f"; acima de {fmt.m(g.m_lim, False)}, Md = Mmáx")]
 
 
 def memoria_nervurada(lp) -> list[ItemMemoria]:
@@ -275,7 +295,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
     saida = [ItemMemoria(f"{lp.nome}: dados da nervurada", [
         f"vãos entre eixos {_n(pa.vao_x)} m (x) × {_n(pa.vao_y)} m (y); fck = {_n(par.fck, 0)} MPa, "
         f"c = {_n(par.cobrimento * 100, 1)} cm; barras de {nd.ordem[0]} embaixo "
-        f"({'direção das nervuras' if nd.unidirecional else 'menor vão'})",
+        f"({'direção das nervuras' if nd.unidirecional else 'como o TQS, D-2645' if par.camadas_tqs else 'menor vão'})",
         *[f"nervuras em {d}: retângulo bw × h, sem a mesa (D-2552), {_n(s.bw * 100, 1)} × {_n(s.h * 100, 0)} cm, "
           f"intereixo {_n(s.intereixo * 100, 1)} cm" if nd.unidirecional else
           f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor"
@@ -285,6 +305,8 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         f"esforços: grelha do pavimento com as linhas nas nervuras (K.3d8b); Md da nervura = m·b da linha "
         f"(b = largura tributária); "
         + ("cada nervura com o momento dela" if nd.unidirecional else
+           "nervuras vizinhas igualadas por faixa, como o TQS (D-2641)" if any(
+               n.grupo is not None for ns in nd.nervuras.values() for n in ns) else
            "cada nervura com o momento dela, sem redistribuir (laje com furo, D-2616)" if nd.com_furo else
            "agrupamento %M1/%M2 (D-444)")
         + f"; {mom.barras} barras"])]
@@ -302,6 +324,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
             it = ItemMemoria(f"{n.rotulo} em {d}, {outra} = {_n(n.coord)} m{f', {n.trecho}' if n.trecho else ''}", ok=n.ok, papel="nervura", direcao=d)
             it.linhas += [
                 f"Md = {fmt.m(n.md, False)} (b = {_n(n.largura)} m, {n.combinacao})",
+                *_grupo_txt(n, fmt, outra),
                 f"d = {_n(n.d * 100, 2)} cm",
                 f"As,calc = {_n(n.as_calc, 3)} cm² (17.2, "
                 + (f"retângulo {_n(n.faixa * 100, 1)} × {_n(pa.h * 100, 0)} cm" if n.faixa else
@@ -323,10 +346,21 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         s = nd.secoes.get(cam.direcao)
         it = ItemMemoria(f"{cam.papel.capitalize()} {cam.lado}: barras em {cam.direcao}, na capa", ok=cam.ok,
                          papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
-        if s is None or "faixa maciça" in cam.regra_min:
+        if cam.regioes:
+            outra = "y" if cam.direcao == "x" else "x"
+            it.linhas.append(f"só em {outra} = " + "; ".join(f"{_n(t0)} a {_n(t1)}" + (f" ({q} barra{'s' if q > 1 else ''})" if q else "")
+                                                             for t0, t1, q in cam.regioes) + " m (negativo por faixa, D-2643)")
+        if cam.regioes and "faixa maciça" in cam.regra_min:
+            b = cam.regioes[0][1] - cam.regioes[0][0]
+            it.linhas.append(f"seção resistente: faixa maciça {_n(b * 100, 1)} × {_n(pa.h * 100, 0)} cm, com Md = {fmt.m(cam.md * b, False)} "
+                             "da linha da grelha dela; As por metro de faixa")
+        elif s is None or "faixa maciça" in cam.regra_min:
             it.linhas.append("seção resistente: faixa maciça da ponta das nervuras, altura "
                              f"{_n(pa.h * 100, 0)} cm; As por metro de faixa, só na largura dela (D-2552)")
         else:
+            na = nd.negativos_faixas.get(cam.lado)
+            if cam.regioes and na is not None:
+                it.linhas += _apoio_txt(na.nervuras, fmt, outra)
             it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
                              f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, pa.h if s is None else s.h, par.cobrimento, "barra na capa")
@@ -424,17 +458,25 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
     k = 0 if e.lado == "a" else 1
     onde = ("estribos na faixa" if na_faixa else f"estribos junto de {painel.lados_da_direcao(d)[k]}"
             if not e.afastado else "estribos no trecho afastado do apoio")
-    forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
+    from estructo.lajes import nervurada as nv_
+    aberta = e.forma == nv_.FORMA_ABERTA
+    forma = (f"1 ramo ({'gancho em U e aba' if aberta else 'grampo'})" if e.ramos == 1
+             else f"{e.ramos} ramos ({'aberto, com abas' if aberta else 'fechado'})")
     if e.linhas > 1:
-        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo (18.3.3.2),"
+        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo{'' if e.como_tqs else ' (18.3.3.2)'},"
     return [
         f"{onde}: V > VRd1 de {_n(u0)} a {_n(u1)} m (L = {_n(e.comprimento_regiao)} m); "
         f"VSd = {_n(e.vsd)} kN; modelo I (19.4.2 → 17.4.2.2): VRd2 = {_n(e.vrd2)} kN "
         + ("OK" if e.vsd <= e.vrd2 + 1e-9 else "NÃO ATENDE") + f", Vc = {_n(e.vc)} kN",
         f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
         f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
+        *(["arranjo de um grampo só (D-2549); no cruzamento, VSd é a resultante dos cortantes das duas direções"] if e.simples else []),
         f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
-        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.linhas * e.quantidade} estribos; C = {e.comprimento_cm} cm "
+        + (f"(D-2548, como o TQS: acima de smáx = {_n(e.s_max * 100, 0)} cm da 18.3.3.2"
+           + (", e a distância entre ramos não segue o item" if e.ramos * e.linhas > 1 else "") + "; rever pela norma); " if e.como_tqs and e.s > e.s_max + 1e-9 else
+           f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); ")
+        + f"{e.linhas * e.quantidade} estribos; C = "
+        + (f"{' + '.join(map(str, e.lados_cm))} = " if aberta else "") + f"{e.comprimento_cm} cm "
         + ("OK" if e.ok else "NÃO ATENDE")]
 
 

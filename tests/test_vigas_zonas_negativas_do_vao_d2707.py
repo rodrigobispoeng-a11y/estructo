@@ -13,6 +13,7 @@ Oráculo à mão:
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -25,8 +26,8 @@ X = (0.0, 2.0, 4.5, 7.0, 9.5, 12.0, 14.0)
 M = (0.0, 12.0, -19.19, 7.0, -19.03, 12.0, 0.0)
 ZEROS = (2.9618, 6.3318, 7.6723, 11.0332)
 AS_MIN = 1.35
-PAR = am.ParametrosArmacao(bitolas_flexao=(8.0, 10.0, 12.5, 16.0), porta_na_capacidade=True, porta_como_reforco=True,
-                           juntar_porta_estribos=True, negativo_escalonado=True)
+PAR = am.ParametrosArmacao(phi_porta=8.0, bitolas_flexao=(8.0, 10.0, 12.5, 16.0),
+                           porta_na_capacidade=True, porta_como_reforco=True, juntar_porta_estribos=True, negativo_escalonado=True)
 
 
 def _dimensionar(ms=M, tipo=VIGA):
@@ -53,7 +54,10 @@ def test_os_dois_trechos_levam_a_minima():
     for x in (4.5, 9.5, *(z + d for z, d in zip(ZEROS, (0.01, -0.01, 0.01, -0.01)))):
         assert _principais_em_cima(arm, x) >= AS_MIN, x
     assert not [d for d in am.descobertos(arm.barras, res, PAR) if d[0] == am.SUPERIOR]
-    # cada barra passa do ponto de momento nulo: aℓ + ℓb de cada lado, ou segue pela barra vizinha
+    # 0,98 m entre as duas: a ø10 corrida (0,98·0,785 = 0,77) pesa menos que o ø8 de porta-estribos com dois traspasses
+    # (0,98 + 2·0,39)·0,503 = 0,88: uma barra só, como no TQS
+    assert len([b for b in arm.barras if b.face == am.SUPERIOR and b.papel == am.PRINCIPAL]) == 1
+    # a barra passa do ponto de momento nulo: aℓ + ℓb de cada lado, ou segue pela barra vizinha
     lb = am.lb_cm(30.0, 10.0, 500.0, False, res.parametros.crit) / 100.0
     a_l = res.cortante[0].a_l
     for x in (ZEROS[0] - a_l - lb + 0.01, ZEROS[3] + a_l + lb - 0.01):
@@ -141,7 +145,6 @@ def test_trecho_sem_barra_reprova_a_viga(monkeypatch):
         assert bool(vp.sem_barra) == tirar and (a.situacao == rg.NAO_ATENDE) == tirar
         assert [e.gravidade for e in erros] == ([av.ERRO] if tirar else [])
     res, par = vp.dimensionamento, pr.parametros_armacao(proj, ed, v)
-    from dataclasses import replace
     finas = [replace(b, phi=8.0) if b.face == am.INFERIOR else b for b in vp.armacao.barras]
     assert am.cobertura(finas, res, par) and not original(finas, res, par)
 
@@ -154,3 +157,18 @@ def test_trechos_vizinhos_levam_uma_barra_so():
     longas = [b for b in arm.barras if b.face == am.SUPERIOR and b.papel == am.PRINCIPAL]
     assert len(longas) == 1 and longas[0].s0 < 2.96 and longas[0].s1 > 11.03
     assert not [d for d in am.descobertos(arm.barras, res, PAR) if d[0] == am.SUPERIOR]
+
+
+def test_trechos_longe_um_do_outro_levam_duas_barras():
+    """5,57 m entre os pontos de momento nulo (3 + 2·19/31 = 4,226 e 9 + 2·12/30 = 9,80), 3,5 m entre as barras: ø10 corrida
+    3,5·0,785 = 2,75 contra (3,5 + 0,78)·0,503 = 2,15 do porta-estribos. Ficam duas barras, com o porta-estribos entre elas, e um só corte."""
+    xs = (0.0, 1.5, 3.0, 5.0, 9.0, 11.0, 12.5, 14.0)
+    ap = (ApoioViga("V4", VIGA, -0.075, 0.075), ApoioViga("V7", VIGA, 13.925, 14.075))
+    ent = VigaEntrada("V20", "V20", 0.15, 0.60, 14.0, ap, (VaoViga(1, 0.075, 13.925, *ap),))
+    ms = (0.0, 12.0, -19.0, 12.0, 12.0, -18.0, 12.0, 0.0)
+    v = tuple((b - a) / (d - c) for a, b, c, d in zip(ms, ms[1:], xs, xs[1:]))
+    res = dm.dimensionar_viga(ent, EsforcoViga("V20", DIGITADO, (DiagramaViga("ELU1", ELU, xs, ms, (*v, v[-1])),)),
+                              dm.ParametrosViga(fck=30.0))
+    arm = am.armar_viga(res, PAR)
+    assert len([b for b in arm.barras if b.face == am.SUPERIOR and b.papel == am.PRINCIPAL]) == 2
+    assert len(am.cortes(arm, res, PAR)) == 2                     # o do maior negativo e o do positivo

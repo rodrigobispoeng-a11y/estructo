@@ -2902,8 +2902,10 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
 
     # negativos no meio do vão, um por trecho (V.5, «Vão k (negativo)», «Vão k (negativo 2)», D-2707): todas as barras
     # onde Md < 0, deslocado de aℓ do vão, mais ℓb; nas pontas da viga, o gancho calculado no apoio extremo ou o mínimo
-    # na ponta livre. Trechos cujas barras se encontrariam levam uma barra só, a do maior (a barra corrida do TQS); o
-    # trecho já dentro da barra longa de um apoio, com a As dele, não leva outra
+    # na ponta livre. Trechos cujas barras se encontrariam levam uma barra só, a do maior (a barra corrida do TQS), e
+    # também quando ela pesa menos que o pedaço de porta-estribos entre as duas, com os traspasses, até 12 m. O trecho
+    # já dentro da barra longa de um apoio, com a As dele, não leva outra
+    lap = lb(par.phi_porta, True)                     # traspasse do porta-estribos
     negativos_do_vao: list[tuple] = []
     for v in vaos:
         grupos: list[list] = []                       # [pa, pb, início e fim de Md < 0, seção, sua armadura]
@@ -2916,9 +2918,14 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                    and b.s1 >= min(novo[1], fim) - 1e-6
                    and b.qtd * pm.area_barra(b.phi) >= sf.resultado.as_adotada - 0.005 for b in barras):
                 continue
-            for g in [g for g in grupos if g[0] < novo[1] and novo[0] < g[1]]:
-                grupos.remove(g)
+            for g in list(grupos):
                 maior = max(g, novo, key=lambda x: x[4].resultado.as_adotada)
+                vazio = max(novo[0] - g[1], g[0] - novo[1])
+                if vazio >= 0.0 and (max(g[1], novo[1]) - min(g[0], novo[0]) > COMPRIMENTO_MAXIMO_CM / CM
+                                     or vazio * maior[5][0] * pm.area_barra(maior[5][3])
+                                     > (vazio + 2 * lap) * n_porta * pm.area_barra(par.phi_porta)):
+                    continue
+                grupos.remove(g)
                 novo = [min(g[0], novo[0]), max(g[1], novo[1]), min(g[2], novo[2]), max(g[3], novo[3]), *maior[4:]]
             grupos.append(novo)
         negativos_do_vao += [(v, *g) for g in grupos]
@@ -2952,7 +2959,6 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         _escalonar_negativos(barras, res, par, lb, ancoragem_ponta, comprimentos, ancoragens)
 
     # porta-estribos em cima fora dos negativos longos, com traspasse ℓb
-    lap = lb(par.phi_porta, True)
     # o As′ (V.6c3b) também segura os estribos: o porta-estribos só entra fora dele, com o mesmo traspasse
     cobertos = sorted((b.s0, b.s1) for b in barras
                       if b.face == SUPERIOR and b.qtd >= 2
@@ -3849,7 +3855,11 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
     saida = []
     # mudança de seção no meio do vão (exemplo V40 do escritório, 18/11/2026): um corte no meio de cada trecho do vão
     pontos = []
-    secoes_calculo = sorted(res.flexao, key=lambda f: f.s)
+    # D-2707: um corte só por vão no negativo do meio, o do maior trecho (os outros levam barras iguais ou menores); a
+    # menos de h de um apoio não sai corte (cairia sobre as barras dele)
+    secoes_calculo = sorted((f for f in res.flexao if "(negativo" not in f.rotulo or (
+        f.rotulo.endswith("(negativo)") and all(min(abs(f.s - a.s0), abs(f.s - a.s1)) >= ent.h for a in ent.apoios))),
+        key=lambda f: f.s)
     if not secoes_calculo:
         # T.10b (Eng. Rodrigo, 05/12/2026: «por que as vigas ficaram sem os cortes?»): viga do TQS sem esforços (grelha
         # que não resolve) não tem seção de cálculo; o corte fica no meio de cada vão, como o do vão no V.5

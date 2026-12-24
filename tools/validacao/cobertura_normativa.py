@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -281,6 +282,9 @@ def markdown(rel: Relatorio, data: str = "") -> str:
 
 
 def main(argv=None) -> int:
+    # o console do runner no Windows é cp1252: a seta do resumo derrubava o passo depois de gravar o relatório (D-2750)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--saida", default=str(SAIDA_PADRAO), help="arquivo Markdown (relativo à raiz do repositório)")
     ap.add_argument("--data", default="", help="data impressa no cabeçalho (opcional; vazio = sem data)")

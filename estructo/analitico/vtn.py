@@ -51,7 +51,7 @@ def _vertical(b: ct.BarraAnalitica, m: tuple, mulaxi: float) -> tuple:
     return (mulaxi, mulaxi * ty + oy, mulaxi * tz + oz, m[3])
 
 
-def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
+def portico_vtn(snap: ct.AnalysisSnapshot, hash_: str | None = None) -> ct.AnalysisSnapshot | None:
     """O snapshot VTN: a área das barras dos pilares × MULAXI no conjunto das verticais; None se não há VTN."""
     f = fatores(snap)
     if f is None:
@@ -68,7 +68,7 @@ def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
         return None
     parametros = tuple(snap.parametros) + (ct.Parametro(
         "vtn", ct.arred(mulaxi), "D-1054: verticais com a área dos pilares × MULAXI (VTN do TQS, envoltória)"),)
-    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
+    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros), hash_)
 
 
 # D-2023 (VI.10b4k, OBRA-3 R02): o hiperestático de protensão não leva o MULAXI. No CASSIM.DAT do TQSW o caso HIPER
@@ -118,10 +118,15 @@ def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict
     return saida
 
 
+def casos_do_vtn(snap: ct.AnalysisSnapshot) -> list[str]:
+    """Os casos que o VTN resolve de novo: os verticais, menos o hiperestático de protensão (D-2023: um caso só)."""
+    return [c.id for c in snap.casos if c.conjunto_id == CONJUNTO and c.id not in CASOS_SEM_MULAXI]
+
+
 def resolver_vtn(snap: ct.AnalysisSnapshot, resultados: dict, vtn: ct.AnalysisSnapshot, resolver_caso) -> dict:
     """Os casos do VTN: os verticais resolvidos de novo; os horizontais e o hiperestático de protensão (D-2023: o
     caso 5 do TQS é um só, nas combinações principais e nas do VTN) são os mesmos do pórtico principal (as barras só
     mudam no conjunto das verticais), com o hash do VTN para a superposição."""
-    verticais = {c.id for c in snap.casos if c.conjunto_id == CONJUNTO} - CASOS_SEM_MULAXI   # D-2023: um caso só
+    verticais = set(casos_do_vtn(snap))
     return {caso: resolver_caso(vtn, caso) if caso in verticais else replace(r, hash_snapshot=vtn.hash)
             for caso, r in resultados.items()}

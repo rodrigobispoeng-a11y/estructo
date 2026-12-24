@@ -144,11 +144,12 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
     return max(reacoes, default=0.0)
 
 
-def laje_direto_no_pilar(proc, pilar_id: str, eixo, s_apoio: float, lado: str, dos_dois_lados: bool) -> dict[str, float]:
+def laje_direto_no_pilar(proc, pilar_id: str, eixo, apoio, lado: str, dos_dois_lados: bool) -> dict[str, float]:
     """{combinação do ELU: kN} que as barras de laje entregam ao nó do pilar na grelha, sem passar pela peça (D-2837). A peça termina
     antes do pilar, e essa faixa pode assentar nela: a favor da segurança, vai inteira ao consolo. Com peça dos dois lados do pilar,
-    cada uma fica com as barras que vêm do lado dela; a que vem pelo eixo do pilar conta nas duas. A carga lançada no próprio
-    pilar não é da laje. Só soma: a laje que levanta não alivia o consolo."""
+    cada uma fica com as barras que vêm do lado dela; a que vem por dentro da largura do pilar, entre as faces de `apoio`, conta nas
+    duas, porque a carga dela pode ser de qualquer dos dois vãos. A carga lançada no próprio pilar não é da laje. Só soma: a laje que
+    levanta não alivia o consolo."""
     from estructo.analitico.cargas import PAPEL_NO_PILAR
     from estructo.analitico.transferencia import _Corpos
     from estructo.puncao.do_modelo import nos_do_pilar
@@ -156,11 +157,11 @@ def laje_direto_no_pilar(proc, pilar_id: str, eixo, s_apoio: float, lado: str, d
     from estructo.vigas.entrada import posicao_no_eixo
     snap, corpos = proc.snapshot, _Corpos(proc.snapshot)
     nos = {m for n in nos_do_pilar(snap, pilar_id) for m in corpos.do_no(n)}
-    sentido = -1.0 if lado == "antes" else 1.0
+    sentido, face_oposta = (-1.0, apoio.s1) if lado == "antes" else (1.0, apoio.s0)
 
     def do_lado(no_longe: str) -> bool:
         n = snap.no(no_longe)
-        return not dos_dois_lados or sentido * (posicao_no_eixo(eixo, (n.x, n.y))[0] - s_apoio) >= -1e-3
+        return not dos_dois_lados or sentido * (posicao_no_eixo(eixo, (n.x, n.y))[0] - face_oposta) >= -1e-3
 
     pontas = [(b.id, k) for b in snap.barras if b.tipo == "grelha_laje"
               for k, no, longe in ((0, b.no_i, b.no_j), (6, b.no_j, b.no_i)) if no in nos and do_lado(longe)]
@@ -276,7 +277,7 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
                     da_laje = None
                     if com_a_laje and a.apoio_id in pilares:
                         outro = (viga_id, "depois" if lado == "antes" else "antes")
-                        da_laje = laje_direto_no_pilar(proc, a.apoio_id, proc.vigas[viga_id].entrada.eixo, a.s_centro, lado,
+                        da_laje = laje_direto_no_pilar(proc, a.apoio_id, proc.vigas[viga_id].entrada.eixo, apoio, lado,
                                                        (a.apoio_id, *outro) in pontas_no_apoio)
                     na_barra = reacao_na_barra_rigida(proc, viga_id, d, a.s_centro, lado, da_laje)
                     item.reacao += reacao_da_peca(d, apoio, lado) if na_barra is None else na_barra

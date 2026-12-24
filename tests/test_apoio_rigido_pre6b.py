@@ -452,7 +452,7 @@ def test_carga_no_topo_do_pilar_nao_conta_como_laje():
         e.pavimentos[1].cargas_pontuais.append(el.CargaPontual(pontos=[(0.0, 0.0)], permanente=[0.0, 0.0, fz, 0.0, 0.0]))
         proc = _processada(p, e)
         eixo = proc.vigas[v.id].entrada.eixo
-        parcelas.append(max(cdm.laje_direto_no_pilar(proc, e.pilares[0].id, eixo, 0.0, "depois", False).values()))
+        parcelas.append(max(cdm.laje_direto_no_pilar(proc, e.pilares[0].id, eixo, dg.montar(proc, v.id).apoios[0], "depois", False).values()))
     assert 10.0 < parcelas[0] < 20.0 and parcelas[1] <= parcelas[0]
 
 
@@ -470,8 +470,40 @@ def test_laje_no_pilar_do_meio_vai_ao_consolo_do_lado_dela():
     pav.lajes.append(el.Laje("L1", contorno=[(8.0, 0.0), (16.0, 0.0), (16.0, 6.0), (8.0, 6.0)], espessura=0.12))
     proc = _processada(p, e)
     v = pav.vigas[0]
-    antes, depois = (max(cdm.laje_direto_no_pilar(proc, e.pilares[1].id, proc.vigas[v.id].entrada.eixo, 8.0, lado, True).values())
+    antes, depois = (max(cdm.laje_direto_no_pilar(proc, e.pilares[1].id, proc.vigas[v.id].entrada.eixo, dg.montar(proc, v.id).apoios[1], lado, True).values())
                      for lado in ("antes", "depois"))
     assert depois > 0.0 and antes <= depois
     c = cdm.calcular(p, e, {pav.id: proc})
     assert c[1].reacao == pytest.approx(16.8 + antes, rel=0.02) and c[2].reacao + c[3].reacao >= 1.4 * (24.0 + 139.2 / 2) * 0.97
+
+
+@pytest.mark.parametrize("dx", (0.0, 0.10, 0.20))
+def test_consolos_do_pilar_do_meio_levam_cada_um_a_sua_laje(dx):
+    """Dois vãos iguais de 8 m com laje de 12 cm e 2 kN/m² nos dois: cada peça leva 3 · 8 + 5 · 8 · 2,9 = 140 kN, e cada consolo do pilar
+    do meio, 1,4 · 140/2 = 98 kN, onde quer que caia a linha da malha dentro do pilar (a planta andando `dx`). A linha dentro do pilar
+    conta nos dois consolos: o excesso, a favor da segurança, chega a metade quando caem duas linhas nele."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
+    pav = e.pavimentos[1]
+    for q, cs in [(q, [c for c in pav.consolos if c.hospedeiro_id == q.id]) for q in list(e.pilares)]:
+        novo = copy.deepcopy(q)
+        novo.id, novo.nome, novo.y = f"{q.id}-6", f"{q.nome}B", 6.0
+        e.pilares.append(novo)
+        for c in cs:
+            outro = copy.deepcopy(c)
+            outro.id, outro.nome, outro.hospedeiro_id = f"{c.id}-6", f"{c.nome}B", novo.id
+            pav.consolos.append(outro)
+    v = pav.vigas[0]
+    pav.vigas.append(el.Viga("V2", b=v.b, h=v.h, pontos=[(0.0, 6.0), (16.0, 6.0)]))
+    for i, x in enumerate((0.0, 8.0)):
+        laje = el.Laje(f"L{i + 1}", contorno=[(x, 0.0), (x + 8.0, 0.0), (x + 8.0, 6.0), (x, 6.0)], espessura=0.12)
+        laje.cargas.append(el.CargaAplicada("Permanente", 2.0))
+        pav.lajes.append(laje)
+    for q in e.pilares:
+        q.x += dx
+    for x in pav.vigas:
+        x.pontos = [(a + dx, b) for a, b in x.pontos]
+    for x in pav.lajes:
+        x.contorno = [(a + dx, b) for a, b in x.contorno]
+    r = {x.consolo.nome: x.reacao for x in cdm.calcular(p, e, {})}
+    assert r["C2"] >= 98.0 and r["C3"] >= 98.0 and max(r["C2"], r["C3"]) < 98.0 * 1.6

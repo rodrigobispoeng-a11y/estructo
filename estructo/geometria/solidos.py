@@ -979,15 +979,24 @@ def solidos_dos_enchimentos(edificio, laje, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def _estacas_do_radier(laje, prismas) -> list[Prisma]:
+    """SE.5b: as estacas do radier, como as do bloco, uma vez em cada ocorrência da laje (`prismas`)."""
+    from estructo.modelo import pavimento_tipo as pt
+    return [Prisma(f"{p.id}:{e.id}", laje.id, "Estaca", p.pavimento_id, p.ocorrencia, circulo_pilar(e.x, e.y, e.diametro), (),
+                   p.z0 + e.embutimento - (e.comprimento or COMPRIMENTO_ESTACA_VISTA), p.z0 + e.embutimento)
+            for p in prismas for e in pt.ler(laje, p.pavimento_id, p.ocorrencia).estacas]
+
+
 def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Sequence = ()) -> list[Prisma]:
     """P.14b: a laje como a vista 3D a desenha. Maciça (ou nervurada sem vazios): igual a `solidos_da_laje`. Com
     vazios: a capa (topo − capa ao topo, o contorno inteiro) e as nervuras (do fundo ao fundo da capa, o contorno menos
     as pegadas dos vazios), mais os prismas dos vazios (`solidos_dos_enchimentos`). O peso próprio continua pelo
     `solidos_da_laje` menos o volume dos vazios (`cargas.somatorios`); isto é só desenho."""
     base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
+    estacas = _estacas_do_radier(laje, base)
     vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
     if not vazios:
-        return base
+        return base + estacas
     saida: list[Prisma] = []
     for p in base:
         dela = [v.contorno for v in vazios if v.ocorrencia == p.ocorrencia]
@@ -999,7 +1008,7 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
         for k, (contorno, furos) in enumerate(_uniao_menos(p.contorno, p.furos, dela), start=1):
             saida.append(replace(p, id=f"{p.id}:nervuras:{k}", contorno=_anti_horario(contorno),
                                  furos=tuple(_anti_horario(f) for f in furos), z1=capa, topo_coberto=True))
-    return saida + vazios
+    return saida + vazios + estacas
 
 
 def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:

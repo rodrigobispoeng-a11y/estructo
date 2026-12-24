@@ -371,12 +371,10 @@ def _pontos_ao_longo(p, q, s, recuo):
     return [tuple(a + (b - a) * (recuo + (L - 2 * recuo) * i / n) / L for a, b in zip(p, q)) for i in range(n + 1)]
 
 
-def _corte_do_lance(d, ln, patamar) -> None:
-    """`patamar`: as barras do patamar que correm no plano do corte, e as que ele corta."""
-    arm, f, t = d.arm, d.f, d.t
-    c, h, tg, u, L, H, q = arm.resultado.parametros.cobrimento, ln.h, ln.tg, ln.u, ln.L, ln.H, ln.quina
-    do_lance, (dentro0, dentro1) = arm.apoios(ln), arm.dentro(ln)
-    quais, apoios = [], []
+def concreto_do_corte(arm, ln) -> tuple[list, list, list]:
+    """(apoios, retângulo de cada um, polígonos do lance) no corte (s, z) do lance `ln`; também o concreto do 3D (K.9d6)."""
+    h, tg, u, L, H = ln.h, ln.tg, ln.u, ln.L, ln.H
+    do_lance, quais, apoios = arm.apoios(ln), [], []
     for a, s_face, sinal, piso in ((do_lance[0], 0.0, -1, 0.0), (do_lance[1], L, 1, H)):
         if a is None:
             continue
@@ -388,6 +386,22 @@ def _corte_do_lance(d, ln, patamar) -> None:
     polis = [ea.perfil(ln)]
     if do_lance[1] and do_lance[1].laje and (dq := ea.quina_da_laje(ln, do_lance[1])) > 0:      # o fundo do lance vai até o da laje
         polis.append([(L, H - h * u), (L + dq, H - h * u + dq * tg), (L, H - h * u + dq * tg)])
+    return quais, apoios, polis
+
+
+def linha_dos_estribos(arm, ln) -> tuple[tuple[float, float], tuple[float, float]]:
+    """O pé do primeiro e o do último estribo do lance, no fundo dele (s, z)."""
+    h, tg, u, q, (dentro0, dentro1) = ln.h, ln.tg, ln.u, ln.quina, arm.dentro(ln)
+    ini = ea.RECUO_ESTRIBO / u + (q if ln.patamar_antes else h * tg / u) + dentro0
+    fim = ln.L - ea.RECUO_ESTRIBO / u + (q if ln.patamar_depois else 0.0) - dentro1
+    return (ini, ini * tg - h * u), (fim, fim * tg - h * u)
+
+
+def _corte_do_lance(d, ln, patamar) -> None:
+    """`patamar`: as barras do patamar que correm no plano do corte, e as que ele corta."""
+    arm, f, t = d.arm, d.f, d.t
+    c, h, tg, u, L, H = arm.resultado.parametros.cobrimento, ln.h, ln.tg, ln.u, ln.L, ln.H
+    quais, apoios, polis = concreto_do_corte(arm, ln)
     _forma_com_apoios(d, polis, apoios)
     _cotas_do_corte(d, min(-ln.patamar_antes, *(p[0] for a in apoios for p in a)), H, apoios, L / 2,
                     [i for i, a in enumerate(quais) if a.laje], [i for i, a in enumerate(quais) if a.corta])
@@ -401,10 +415,7 @@ def _corte_do_lance(d, ln, patamar) -> None:
         d.barra(b, [tuple(p) for p in b.pontos])
     # estribos na perpendicular à rampa
     n_ = (-tg / u, 1 / u)
-    ini, fim = ea.RECUO_ESTRIBO / u + (q if ln.patamar_antes else h * tg / u) + dentro0, \
-        L - ea.RECUO_ESTRIBO / u + (q if ln.patamar_depois else 0.0) - dentro1
-    base = lambda s: (s, s * tg - h * u)
-    p0, p1 = base(ini), base(fim)
+    p0, p1 = linha_dos_estribos(arm, ln)
     k = est.quantidade if ln.nome != "Lance" else 1 + math.ceil(math.dist(p0, p1) / est.espacamento)
     with f.no_conjunto(f"N{est.marca}"):
         for i in range(k):
@@ -830,7 +841,9 @@ def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "") -> dd.Docum
     doc = dd.DocumentoDesenho(tipo="armadura_escada", nome=nome or NOMES[e.tipo].capitalize(), escala=escala,
                               niveis=[dd.NivelDesenho(nv, nome) for nv, nome in ed.NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "escada_especial", "formato": FORMATO_ESCRITORIO, "escala": escala,
-                     "pecas": [asdict(b) for b in arm.barras], "objetos": [o.id for o in doc.objetos]}
+                     "pecas": [asdict(b) for b in arm.barras], "objetos": [o.id for o in doc.objetos],
+                     "dados": {"escada": asdict(e), "parametros": asdict(arm.resultado.parametros), "pe": asdict(arm.apoio),
+                               "topo": asdict(arm.apoio_topo or arm.apoio), "giro": "Direita" if arm.direita else "Esquerda"}}
     return doc
 
 

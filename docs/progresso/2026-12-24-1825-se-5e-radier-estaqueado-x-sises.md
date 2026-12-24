@@ -8,4 +8,4 @@ Molas e cargas das estacas do radier comparadas com o SISEs do TQS V26.08.042 (E
   por barras rígidas. Com a inércia bruta e o peso nas cabeças, a nossa malha chega a 1 % nas estacas junto dos pilares e 5 % nas do meio (D-2851).
 - `tests/test_radier_sises_se5e.py` e `tools/bench/placar_sises_radier.py` (a grelha à parte com a placa do SISEs dá as cargas a 0,1 %).
 - SE.5f: inércia bruta do radier no pórtico quando as molas das estacas vêm da sondagem, critério `portico_radier_estacas_inercia` (D-2851). No
-  exemplo de 12 × 7 m com um solo mais firme, as estacas do meio passam de 14,7 para 19,8 tf e as outras sobem 6 a 7 %; a memória de cálculo diz a inércia usada.
+  exemplo de 12 × 7 m com a areia siltosa de `test_radier_estaqueado_se5._com_sondagem` e kv de 2200 tf/m³, as estacas do meio passam de 14,7 para 19,8 tf e as outras sobem 6 a 7 %; a memória de cálculo diz a inércia usada.

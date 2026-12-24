@@ -12,6 +12,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico import grelha as gr
 from estructo.analitico import mola_laje
+from estructo.analitico import transferencia as tr
 from estructo.aplicacoes import pilares_do_modelo as pm
 from estructo.fundacoes import radier_estacas as re
 from estructo.modelo import Criterio
@@ -53,7 +54,7 @@ def test_cargas_das_estacas_com_a_placa_do_sises():
 @pytest.mark.parametrize("mola, valor, esperado", [(0.0, None, 1.0), (0.0, 0.5, 0.5), (50000.0, None, 0.3)])
 def test_inercia_do_radier_no_portico(mola, valor, esperado):
     """SE.5f (D-2851): inércia bruta com as molas pela sondagem, o valor do critério quando mudado, e 0,30 (NBR 6118, 15.7.3) com as digitadas.
-    No serviço, sempre a bruta. O mesmo fator na base dos pilares do Modelo IV."""
+    No serviço, sempre a bruta."""
     proj, ed = _com_sondagem([(-2.4, 0.0), (2.4, 0.0)], mola_vertical=mola)
     if valor:
         proj.criterios.append(Criterio("portico_radier_estacas_inercia", valor, "edifício", ed.id))
@@ -68,3 +69,42 @@ def test_inercia_do_radier_no_portico(mola, valor, esperado):
     antes = {b.id: dict(b.modificadores)["grelha"] for b in grelha.barras}
     fatores = [dict(b.modificadores)["grelha"][1] / antes[b.id][1] for b in base.barras if b.tipo == "grelha_laje"]
     assert fatores == pytest.approx([esperado] * len(fatores))
+
+
+def test_inercia_do_radier_na_base_dos_pilares_do_modelo_iv(monkeypatch):
+    """A mola da laje na base do pilar (IP.2) e o giro que a laje carregada impõe a ela (IP.2e) saem da grelha com a inércia do critério: com 0,30
+    nele, a mola é a da redução comum das lajes; com o padrão, a do radier com a inércia bruta; com molas digitadas, ele não muda nada."""
+    def base(valor, mola=0.0, lajes=None):
+        proj, ed = _com_sondagem([(-2.4, 0.0), (2.4, 0.0)], mola_vertical=mola)
+        ed.modelo_estrutural = "IV"
+        for chave, v in (("portico_radier_estacas_inercia", valor), ("inercia_lajes", lajes)):
+            if v:
+                proj.criterios.append(Criterio(chave, v, "edifício", ed.id))
+        pilar = ed.pilares[0]
+        return proj, ed, mola_laje.molas_no_ponto(proj, ed, ed.pavimentos[0].id, 1, (pilar.x, pilar.y), raio=0.3)[:3]
+    _p, _e, bruta = base(None)
+    assert bruta == pytest.approx(base(1.0, lajes=1.0)[2]) and bruta == pytest.approx(base(1.0, lajes=0.1)[2])
+    assert base(0.3)[2] != pytest.approx(bruta, rel=0.05)
+    assert base(None, mola=50000.0)[2] == pytest.approx(base(0.3, mola=50000.0)[2])
+
+    pedidos = []
+    original = mola_laje.reduzida
+
+    def reduzida(snap, f_laje, f_viga, por_laje=None):
+        pedidos.append(por_laje)
+        return original(snap, f_laje, f_viga, por_laje)
+    monkeypatch.setattr(mola_laje, "reduzida", reduzida)
+    proj, ed, _k = base(0.7)
+    pedidos.clear()
+    giros = []
+    original_giros = tr._giros_da_laje
+
+    def giros_da_laje(*a):
+        antes = len(pedidos)
+        cargas = original_giros(*a)
+        giros.append((len(cargas), pedidos[antes:]))
+        return cargas
+    monkeypatch.setattr(tr, "_giros_da_laje", giros_da_laje)
+    pm.portico_resolvido(proj, ed, "radier")
+    radier = ed.pavimentos[0].lajes[0].id
+    assert giros and all(n and p and all(x == {radier: 0.7} for x in p) for n, p in giros)

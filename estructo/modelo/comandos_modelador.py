@@ -652,6 +652,12 @@ def nomes_de_estacas(edificio, quantos: int) -> list[str]:
     return saida
 
 
+def com_aberturas(edificio, laje):
+    """A laje com os shafts dela somados aos furos, para a posição das estacas."""
+    outros = [[tuple(q) for q in a.contorno] for p in edificio.pavimentos for a in p.aberturas if a.laje_id == laje.id]
+    return replace(laje, furos=[*laje.furos, *outros]) if outros else laje
+
+
 def malha_de_estacas(laje, nx: int, ny: int, borda: float, diametro: float) -> list[Ponto]:
     """Os centros de `nx` × `ny` estacas igualmente espaçadas na caixa do radier, com as de fora a `borda` (m) dele, do eixo à face; uma só numa
     direção fica no meio. As que não cabem inteiras no concreto (radier em L, furo) saem."""
@@ -686,7 +692,7 @@ def definir_estacas_radier(edificio, laje_id: str, estacas: list) -> Diferenca:
     if repetido is not None:
         raise ComandoRecusado(f"há mais de uma estaca {repetido}" if repetido else "há estaca sem nome")
     from estructo.modelo import ERRO
-    erro = next((p.mensagem for p in problemas_das_estacas(replace(laje, estacas=estacas), "", laje.nome) if p.severidade == ERRO), None)
+    erro = next((p.mensagem for p in problemas_das_estacas(replace(com_aberturas(edificio, laje), estacas=estacas), "", laje.nome) if p.severidade == ERRO), None)
     if erro:
         raise ComandoRecusado(erro.rstrip("."))
     return Diferenca(f"Estacas do radier {laje.nome}: {len(estacas)}", edificio.id, alterados=alterar(edificio, laje_id, estacas=estacas).alterados)

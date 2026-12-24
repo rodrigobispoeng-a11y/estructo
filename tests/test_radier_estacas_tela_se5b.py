@@ -52,6 +52,22 @@ def test_inserir_e_recusas():
         cmd.definir_estacas_radier(ed, laje.id, [EstacaRadier("E1", x=3.0, y=3.0), EstacaRadier("E1", x=6.0, y=3.0)])
 
 
+def test_estaca_em_shaft_e_recusada():
+    from estructo.fundacoes import radier_estacas as re
+    from estructo.modelo.elementos import Abertura
+    proj = projeto_radier()
+    ed = proj.edificios[0]
+    pav = ed.pavimentos[0]
+    laje = pav.lajes[0]
+    pav.aberturas.append(Abertura("A1", laje_id=laje.id, contorno=[(5.0, 3.0), (7.0, 3.0), (7.0, 4.0), (5.0, 4.0)]))
+    assert cmd.malha_de_estacas(cmd.com_aberturas(ed, laje), 1, 1, 1.0, 0.4) == []
+    with pytest.raises(cm.ComandoRecusado, match="furo do radier"):
+        cmd.inserir_estaca_radier(ed, laje.id, (6.0, 3.5))
+    laje.estacas = [EstacaRadier("E1", x=7.1, y=3.5, mola_vertical=KE)]              # o shaft lançado depois da estaca
+    with pytest.raises(ValueError, match="E1: a estaca cai na abertura A1"):
+        re.do_radier(proj, ed, pav, laje, 0.0)
+
+
 def test_locacao_com_nomes_cadeias_e_tabela():
     ed, fund, laje = _radier()
     assert not le.tem_estacas(ed)

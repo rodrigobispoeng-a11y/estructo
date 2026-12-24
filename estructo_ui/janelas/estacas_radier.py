@@ -160,9 +160,12 @@ class JanelaEstacasRadier(QDialog):
         atuais = self.estacas()
         base = replace(atuais[-1] if atuais else EstacaRadier(), diametro=float(self.diametro.valor()), comprimento=float(self.comprimento.valor()))
         try:
-            pontos = cmd.malha_de_estacas(self.laje, self.nx.value(), self.ny.value(), float(self.borda.valor()), base.diametro)
+            pontos = cmd.malha_de_estacas(cmd.com_aberturas(self.edificio, self.laje), self.nx.value(), self.ny.value(), float(self.borda.valor()), base.diametro)
         except ComandoRecusado as recusa:
             self._avisar(f"Malha: {recusa}.")
+            return
+        if not pontos:
+            self._avisar("Malha: nenhuma estaca cabe no radier com essas medidas.")
             return
         self._avisar("")
         nomes = self._nomes(len(pontos), set())

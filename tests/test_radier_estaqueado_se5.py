@@ -152,6 +152,14 @@ def test_cruzamentos_da_estaca():
     assert re.cruzamentos_da_estaca(1.60, 0.70, nos, 0.35) == ["22"]
 
 
+def test_estaca_a_milimetros_do_cruzamento():
+    """Achado da revisão: a barra RIGID de 6 mm virava falso mecanismo. Até 2 cm a estaca fica no cruzamento, com a excentricidade."""
+    proj, ed = _projeto([(0.706, 0.0, {"mola_horizontal": 3000.0})])
+    ed.pavimentos[0].lajes[0].base_elastica_horizontal = (500.0, 500.0)
+    _solo, [e], snap = _lido(proj, ed)
+    assert not [b for b in snap.barras if b.origem and b.origem[0].motivo == re.MOTIVO_LIGACAO] and e.cargas["CAR1"] > 0.0
+
+
 def test_equilibrio_horizontal_nas_estacas():
     """100 kN em x no topo do P1, com kx e ky do solo desprezíveis (0,001 kN/m por nó, o que solta o solo no plano): as estacas somam 100 kN; o
     binário de tombamento não muda a soma vertical, zero."""

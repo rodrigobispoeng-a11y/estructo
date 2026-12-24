@@ -8,5 +8,6 @@
 - **Diferenças do TQS mantidas até a resposta do Eng. Rodrigo:** a estaca em cima de um cruzamento da malha não perde a mola, e a punção das estacas é
   verificada (D-2819).
 - **Memória:** só a estaca mais solicitada à punção, ou as que não passam; a tabela das estacas traz a razão de todas.
+- **Revisão independente:** aprovado; corrigidos a estaca a milímetros de um cruzamento (falso mecanismo no solver) e a estaca dentro de um shaft.
 - **Capturas:** `docs/capturas/SE.5b-*.png`, por `tools/bench/capturar_radier.py` com «estacas».
 - **Pendências:** ida ao TQS sem as estacas; armadura do fuste para a força horizontal; molas das estacas pela sondagem ainda não comparadas com o SISEs.

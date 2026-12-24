@@ -19,12 +19,13 @@ from estructo.fundacoes.interacao import capacidade as cap
 from estructo.fundacoes.interacao import discretizada as dz
 from estructo.fundacoes.interacao import padrao, perfis, profundas
 from estructo.fundacoes.interacao.fonte import DISTANCIAS, fonte_no_ponto
+from estructo.geometria import poligonos as pg
 
 MOTIVO = "estaca_radier"
 MOTIVO_LIGACAO = "estaca_radier_malha"       # barra RIGID do nó da estaca ao cruzamento da malha
 _MEMORIA: dict = {}                       # as últimas contas: a grelha, o pórtico e o dimensionamento pedem as mesmas estacas
 _MAXIMO = 16
-NO_CRUZAMENTO = 0.005                      # m: até aqui a estaca está no próprio cruzamento da malha
+NO_CRUZAMENTO = 0.02       # m: até aqui a estaca fica no próprio cruzamento, com a excentricidade; barra RIGID de milímetros parece mecanismo ao solver
 
 
 @dataclass(frozen=True)
@@ -135,6 +136,12 @@ def do_radier(projeto, edificio, pav, laje, z: float) -> tuple[EstacaMola, ...]:
     from estructo.fundacoes.estacas import detalhe as de
     if not laje.estacas:
         return ()
+    for e in laje.estacas:
+        for a in (a for a in pav.aberturas if a.laje_id == laje.id and len(a.contorno) > 2):
+            c = [tuple(q) for q in a.contorno]
+            if pg.ponto_no_poligono((e.x, e.y), c) != pg.FORA or min(
+                    pg.distancia_ponto_segmento((e.x, e.y), p, q) for p, q in zip(c, c[1:] + c[:1])) < e.diametro / 2.0 - pg.TOL:
+                raise ValueError(f"{e.nome}: a estaca cai na abertura {a.nome}")
 
     def criterio(chave):
         return valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pav.id, elemento=laje.id).valor

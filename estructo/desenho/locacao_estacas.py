@@ -68,7 +68,7 @@ def outras_fundacoes(edificio, pavimento) -> list:
         return []
     return [p for p in sorted(edificio.pavimentos, key=lambda x: x.cota)
             if p is not pavimento and getattr(p, "tipo", "") != TIPO_FUNDACAO
-            and (getattr(p, "blocos", None) or getattr(p, "sapatas", None))]
+            and (getattr(p, "blocos", None) or getattr(p, "sapatas", None) or any(lj.estacas for lj in p.lajes))]
 
 
 def so_na_locacao(edificio, pavimento) -> bool:

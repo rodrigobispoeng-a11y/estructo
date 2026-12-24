@@ -581,6 +581,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         ops.append(("caso_empuxo", grelha[EMPUXO]))
     if redutores := redutores_por_piso(dados):
         ops.append(("redutores", redutores))
+    ops += [("acoes_indiretas", i, p["nome"], p["acoes_indiretas"]) for i, p in enumerate(dados["plantas"])
+            if p.get("acoes_indiretas")]
     for c in dados.get("casos", ()):
         if c["nome"] not in ("G", "Q"):
             ops.append(("caso", grelha[c["nome"]], c["nome"], _variavel(casos, c["nome"]),
@@ -1048,6 +1050,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           + (" em contato com o solo" if op[4] else ""))
         elif tipo == "caso_empuxo":
             linhas.append(f"CASO {op[1]} do TQS: EMPU (empuxo), ligado com um caso")
+        elif tipo == "acoes_indiretas":
+            linhas.append(f"  {op[2]}: ações indiretas (°C) " + ", ".join(f"{k} {v}" for k, v in op[3].items()))
         elif tipo == "redutores":
             linhas.append("REDUTORES de sobrecarga por piso (pilares e fundações): "
                           + ", ".join(f"piso {k} {r:g}" for k, r in op[1]))
@@ -1163,6 +1167,7 @@ class Montador:
                 # VI.11b2: sem a marca o editor de lajes protendidas recusa o pavimento («não está marcado com protensão»)
                 fp.SetPreStressed(op[1], 1)
                 self.log(f"{op[2]}: pavimento protendido ({fp.GetPreStressed(op[1])})")
+        self._acoes_indiretas(ed, fp, [op for op in criterios if op[0] == "acoes_indiretas"])
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         if self.pax_na_api:
@@ -1299,6 +1304,39 @@ class Montador:
             raise RuntimeError("o TQS não ligou o caso de empuxo (EMPU)")
         self.log(f"caso EMPU ligado, caso de grelha esperado {op[1]} (D-1175); lido de volta: "
                  f"{cargas.GetLoad(B.PREFIXOEMPU)}")
+
+    def _acoes_indiretas(self, ed, fp, ops: list) -> None:
+        """TR.3 (D-2741): temperatura e retração uniformes na planta (`TQSBuild.FloorsPlan`, dados «Avançado» do
+        pavimento: análise 2 = valor da planta) e os casos TEMP e RETR do edifício ligados, com o número de casos em
+        uso; natureza, γ e ψ ficam os do TQS. Tudo é lido de volta para o log."""
+        if not ops:
+            return
+        B, casos = self.B, ed.loads
+        n = {B.PREFIXOTEMP: 0, B.PREFIXORETR: 0}
+        for _op, i, nome, v in ops:
+            if "temperatura" in v or "temperatura2" in v:
+                a, b = v.get("temperatura", (0.0, 0.0)), v.get("temperatura2")
+                fp.SetTemperatureAnalysis(i, 2)
+                fp.SetTemperatureLongVariation(i, float(a[0]))
+                fp.SetTemperatureTransVariation(i, float(a[1]))
+                if b:
+                    fp.SetTemperatureAnalysis2(i, 1)
+                    fp.SetTemperatureLongVariation2(i, float(b[0]))
+                    fp.SetTemperatureTransVariation2(i, float(b[1]))
+                n[B.PREFIXOTEMP] = max(n[B.PREFIXOTEMP], 2 if b else 1)
+            if "retracao" in v:
+                fp.SetShrinkageAnalysis(i, 2)
+                fp.SetShrinkageVariation(i, float(v["retracao"]))
+                n[B.PREFIXORETR] = 1
+            lidos = [fp.GetTemperatureLongVariation(i), fp.GetTemperatureTransVariation(i),
+                     fp.GetTemperatureLongVariation2(i), fp.GetTemperatureTransVariation2(i), fp.GetShrinkageVariation(i)]
+            self.log(f"{nome}: temperatura e retração lidas de volta {lidos}")
+        for prefixo, casos_n in n.items():
+            if casos_n:
+                c = casos.GetLoad(prefixo)
+                if c[13] != 0 or casos.SetLoad(prefixo, *c[:12], casos_n, 0) != 0:
+                    raise RuntimeError(f"o TQS não ligou o caso {prefixo}")
+                self.log(f"caso {prefixo} ligado: {casos.GetLoad(prefixo)}")
 
     def _redutores(self, ed, op: tuple) -> None:
         """VI.11d3 (D-2450): liga a redução de sobrecargas do edifício (variável inteira «iredacid» = 1 dos dados do
@@ -2341,10 +2379,10 @@ def main(argv=None) -> int:
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
-                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "pisos_auxiliares",
-                                                "protendido")])
-        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "pisos_auxiliares",
-                                                       "protendido")])
+                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "acoes_indiretas",
+                                                "pisos_auxiliares", "protendido")])
+        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "acoes_indiretas",
+                                                       "pisos_auxiliares", "protendido")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")

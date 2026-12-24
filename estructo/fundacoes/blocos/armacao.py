@@ -51,7 +51,7 @@ automático dessas formas é outro item).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from types import SimpleNamespace
 
 from estructo.concreto import ancoragem as anc
@@ -255,6 +255,9 @@ class Peca:
     # cinta do bloco poligonal em duas barras abertas transpassadas (pedido do Eng. Rodrigo, 22/11/2026): os índices
     # dos lados do contorno (anti-horário) que a barra percorre, em ordem; vazio = anel fechado
     lados: tuple[int, ...] = ()
+    # P.15d2: cm² que o dimensionamento pediu às `quantidade` barras da peça (de um dos `grupos`; no estribo, por ramo).
+    # None = peça construtiva ou de partida, sem exigência. Não vai ao documento com as peças: vai em `exigido`
+    as_req: float | None = None
 
     @property
     def comprimentos_cm(self) -> tuple[int, ...]:
@@ -292,6 +295,38 @@ class ArmacaoBloco:
             saida.append(ferros.Posicao(self.bloco, m, aco_p, p.bitola, sum(q.quantidade * q.grupos for q in ps),
                                         p.comprimento_cm, espacamento_cm=esp.pop() if len(esp) == 1 else None))
         return saida
+
+
+def pecas_para_dict(arm: ArmacaoBloco) -> list[dict]:
+    """As peças para `aplicacao["pecas"]` do documento, sem o As pedido (`exigencias` o leva por marca)."""
+    saida = [asdict(p) for p in arm.pecas]
+    for d in saida:
+        d.pop("as_req")
+    return saida
+
+
+_NA_CONFERENCIA = {"anel pele": "pele", "faixa x": "tirante x", "faixa y": "tirante y", "tirante lado": "tirante",
+                   "inferior x": "malha inferior x", "inferior y": "malha inferior y", "superior x": "malha superior x",
+                   "superior y": "malha superior y", "estribo transversal": "estribos (por ramo)",
+                   "estribo horizontal": "estribos horizontais (por ramo)"}
+
+
+def exigencias(arm: ArmacaoBloco) -> dict:
+    """P.15d2: {"N<marca>": {"req", "combinacao", "descricao"}} para a conferência adotada × calculada do editor
+    (`aplicacoes.conferencia_armadura`). A marca pode reunir peças diferentes (faixas iguais em linhas diferentes, as duas
+    direções da malha): cada barra leva no mínimo As/n da peça mais exigida, e a exigência da marca é essa parcela vezes todas
+    as barras dela. Peça sem exigência não entra."""
+    por_marca: dict[int, list[Peca]] = {}
+    for p in arm.pecas:
+        por_marca.setdefault(p.marca, []).append(p)
+    saida = {}
+    for m, ps in sorted(por_marca.items()):
+        por_barra = max((p.as_req / p.quantidade for p in ps if p.as_req and p.as_req > MIN_AS and p.quantidade), default=0.0)
+        if por_barra > 0:
+            familias = " e ".join(dict.fromkeys(_NA_CONFERENCIA.get(p.familia, p.familia) for p in ps))
+            saida[f"N{m}"] = {"req": float(por_barra * sum(p.quantidade * p.grupos for p in ps)), "combinacao": "",
+                              "descricao": f"N{m}, {familias}"}
+    return saida
 
 
 def tabela(arm: ArmacaoBloco, origem, escala: float, perdas: float = ferros.PERDAS_PADRAO
@@ -641,7 +676,8 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     l0 = par.traspasse_pele * phi_p / 10.0
     mais = 0.0 if folga else par.folga_pele                       # D-384 (1): pele com o cobrimento até ela
     perna_p = _mais_proximo((reto_y + mais + l0) / 2.0)
-    pecas.append(Peca("pele", phi_p, camadas, s_p, (perna_p, _cm(reto_x + mais), perna_p), grupos=2))
+    pecas.append(Peca("pele", phi_p, camadas, s_p, (perna_p, _cm(reto_x + mais), perna_p), grupos=2,
+                      as_req=nec.as_face * altura_pele / 100.0))
     # D-384 (1): as malhas entram ø_pele; c_ef é a distância da face à borda de fora das malhas
     c_ef = c + phi_p / 10.0 if folga else c
     malha_x, malha_y = lx - 2 * c_ef, ly - 2 * c_ef
@@ -683,9 +719,10 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         phi_dir[d] = max([inf[d][0]] + [phi for f, phi, _n, _k in faixas if f.direcao == d])
 
     # malha superior: As das faces por metro na largura (lado − 2c); de fora a paralela a y, de dentro a paralela a x
-    sup = {}
+    sup, as_sup = {}, {}
     for d, largura, largura_n in (("y", reto_x, malha_x), ("x", reto_y, malha_y)):
         phi_min = par.bitola_min_superior
+        as_sup[d] = max(nec.as_face * largura / 100.0, as_superior_total(nec, d, largura))
         while True:
             if folga:   # D-384 (3b): depois da dobra da inferior da outra direção; (2) na de dentro, o mais estreito
                 outra = "x" if d == "y" else "y"
@@ -700,8 +737,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
                                                       + py / 10.0))
                     borda_2 = (ly - reto_y_cm) / 2.0 + py / 10.0 + _pino(py, par.aco) / 2.0
                     largura_n = min(largura_n, ly - 2 * borda_2)
-            sup[d] = _malha(max(nec.as_face * largura / 100.0, as_superior_total(nec, d, largura)), largura_n, par,
-                            phi_min, par.s_max_superior, folga)
+            sup[d] = _malha(as_sup[d], largura_n, par, phi_min, par.s_max_superior, folga)
             if sup[d][0] <= phi_min + 1e-9 or not folga:
                 break
             phi_min = sup[d][0]          # a bitola subiu: refaz a folga ah com ela
@@ -722,12 +758,13 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     reto_cm = _baixo if folga else _cm              # D-384: retos para baixo (como a D-382), para não invadir a pele
     perna_int = perna_ext - _cm(sup["y"][0] / 10.0)
     pecas.append(Peca("superior x", sup["x"][0], sup["x"][2], sup["x"][1],
-                      (perna_int, reto_cm(reto_sup["x"]), perna_int)))
+                      (perna_int, reto_cm(reto_sup["x"]), perna_int), as_req=as_sup["x"]))
     for d, reto in (("x", malha_x), ("y", malha_y)):
         phi, s, n = inf[d]
-        pecas.append(Peca(f"inferior {d}", phi, n, s, (perna_inf, reto_cm(reto), perna_inf)))
+        pecas.append(Peca(f"inferior {d}", phi, n, s, (perna_inf, reto_cm(reto), perna_inf),
+                          as_req=nec.as_dist_x if d == "x" else nec.as_dist_y))
     pecas.append(Peca("superior y", sup["y"][0], sup["y"][2], sup["y"][1],
-                      (perna_ext, reto_cm(reto_sup["y"]), perna_ext)))
+                      (perna_ext, reto_cm(reto_sup["y"]), perna_ext), as_req=as_sup["y"]))
     if folga:
         avisos.append("detalhe com as folgas do 3D (D-384, aguarda o Eng. Rodrigo): comprimentos diferentes do modelo "
                       "do escritório")
@@ -735,7 +772,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         reto = malha_x if f.direcao == "x" else malha_y
         if k == 1:
             pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, reto_cm(reto), perna_inf),
-                              posicao=f.posicao))
+                              posicao=f.posicao, as_req=f.as_cm2))
             continue
         # Q.9f5 (pranchas 006/007, uma marca por camada, D-253 d): ⌈n/2⌉ barras na camada de baixo, com as peças da
         # malha; o resto na de cima, a φ + av acima, num U por dentro do de baixo: reto 2·(φ + ah) mais curto (pernas a
@@ -743,11 +780,11 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         n1 = (n + 1) // 2
         av = max(LIVRE_MIN_MODELO_14_11, phi / 10.0, 0.5 * DMAX_AGREGADO)
         pecas.append(Peca(f"faixa {f.direcao}", phi, n1, None, (perna_inf, reto_cm(reto), perna_inf),
-                          posicao=f.posicao, camadas=2, camada=1))
+                          posicao=f.posicao, camadas=2, camada=1, as_req=f.as_cm2 * n1 / n))
         perna_2 = perna_inf - int(math.ceil(phi / 10.0 + av - 1e-9))
         pecas.append(Peca(f"faixa {f.direcao}", phi, n - n1, None,
                           (perna_2, reto_cm(reto) - int(round(2 * recuo_segunda_camada(phi))), perna_2),
-                          posicao=f.posicao, camadas=2, camada=2))
+                          posicao=f.posicao, camadas=2, camada=2, as_req=f.as_cm2 * (n - n1) / n))
 
     if nec.arranque is not None:
         a = nec.arranque
@@ -869,8 +906,8 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
 
     # estribos verticais: armadura das faces (cm²/m) em cada ramo, ao longo de lx − 2c
     # Q.9c1 (D-668): o ramo de cima dos estribos (barras em y) leva também o tirante superior em y
-    phi_e, s_e, n_e = _malha(max(nec.as_face * (lx - 2 * c) / 100.0, as_superior_total(nec, "y", lx - 2 * c)),
-                             lx - 2 * c, par, par.bitola_min_superior, S_ESTRIBO_DUAS)
+    as_e = max(nec.as_face * (lx - 2 * c) / 100.0, as_superior_total(nec, "y", lx - 2 * c))
+    phi_e, s_e, n_e = _malha(as_e, lx - 2 * c, par, par.bitola_min_superior, S_ESTRIBO_DUAS)
     b_e = _meio_para_cima(ly - 2 * c - 2 * phi_p / 10.0 - 2 * phi_e / 10.0)
     h_e = _meio_para_cima(h - emb - 2 * c)
     # tirante: a maior área da linha das estacas, na largura livre dentro do estribo
@@ -883,14 +920,16 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
     perna_t = perna_tirante_duas(bloco, phi_t)
     # superior: armadura das faces na largura do estribo
     largura_s = ly - 2 * c
-    phi_s, s_s, n_s = _malha(max(nec.as_face * largura_s / 100.0, as_superior_total(nec, "x", largura_s)), largura_s,
-                             par, par.bitola_min_superior, S_SUPERIOR_DUAS)
+    as_s = max(nec.as_face * largura_s / 100.0, as_superior_total(nec, "x", largura_s))
+    phi_s, s_s, n_s = _malha(as_s, largura_s, par, par.bitola_min_superior, S_SUPERIOR_DUAS)
     reto_s, perna_s = trechos_superior_duas(bloco, phi_p, phi_s, par.aco)
     pecas = [
-        Peca("anel pele", phi_p, n_p, s_p, (a_pele, b_pele), comprimento=fechado(a_pele, b_pele, phi_p)),
-        Peca("faixa x", phi_t, n_t, None, (perna_t, reto_t, perna_t), posicao=bloco.estacas[0].y),
-        Peca("superior x", phi_s, n_s, s_s, (perna_s, reto_s, perna_s)),
-        Peca("estribo transversal", phi_e, n_e, s_e, (b_e, h_e), comprimento=fechado(b_e, h_e, phi_e)),
+        Peca("anel pele", phi_p, n_p, s_p, (a_pele, b_pele), comprimento=fechado(a_pele, b_pele, phi_p),
+             as_req=nec.as_face * altura_pele / 100.0),
+        Peca("faixa x", phi_t, n_t, None, (perna_t, reto_t, perna_t), posicao=bloco.estacas[0].y, as_req=as_t),
+        Peca("superior x", phi_s, n_s, s_s, (perna_s, reto_s, perna_s), as_req=as_s),
+        Peca("estribo transversal", phi_e, n_e, s_e, (b_e, h_e), comprimento=fechado(b_e, h_e, phi_e),
+             as_req=as_e),
     ]
     if nec.arranque is not None:
         a = nec.arranque
@@ -1021,22 +1060,22 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
                                    par.s_max_pele)
     perna_p = _mais_proximo((ly - 2 * c + par.traspasse_pele * phi_p / 10.0) / 2.0)
     pele = Peca("pele", phi_p, camadas_p, s_p, (perna_p, int(math.floor(lx - 2 * c + 1e-6)), perna_p),
-                grupos=2)          # reto para baixo: a face de fora nunca menos que o cobrimento
+                grupos=2, as_req=nec.as_face * altura_pele / 100.0)   # reto para baixo: a face de fora nunca menos que c
     altura = h - emb - c
     pecas_dir: dict[str, list[Peca]] = {}
     phi_dir: dict[str, float] = {}
     malha = 0.0     # espessura da malha (gaiolas x e y) no fundo: os tirantes vão por cima dela (Eng. Rodrigo, 21/11/2026)
     def _gaiola(d, largura_):
-        """(φ, s, n) da gaiola: com tirantes ela é a distribuição inferior; com a malha uniforme (D-437), construtiva,
+        """(φ, s, n, As pedido) da gaiola: com tirantes ela é a distribuição inferior; com a malha uniforme (D-437), construtiva,
         com a bitola e o espaçamento da pele."""
         sup = as_superior_total(nec, d, largura_)   # Q.7: momento negativo do flexível; Q.9c1: tirante superior
         if uniforme:
             if sup > nec.as_face * largura_ / 100.0:
-                return _malha(sup, largura_, par, par.bitola_min_superior, par.s_max_superior)
-            return _malha(max(nec.as_face * largura_ / 100.0, MIN_AS), largura_, par, par.bitola_min_pele,
-                          par.s_max_pele)
+                return *_malha(sup, largura_, par, par.bitola_min_superior, par.s_max_superior), sup
+            as_g = max(nec.as_face * largura_ / 100.0, MIN_AS)
+            return *_malha(as_g, largura_, par, par.bitola_min_pele, par.s_max_pele), as_g
         as_g = max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * largura_ / 100.0, sup, MIN_AS)
-        return _malha(as_g, largura_, par, par.bitola_min_inferior, par.s_max_inferior)
+        return *_malha(as_g, largura_, par, par.bitola_min_inferior, par.s_max_inferior), as_g
     for d in ("x", "y"):
         comp_, larg_ = (ly, lx) if d == "x" else (lx, ly)
         larg_g = comp_ - 2 * c - 2 * phi_p / 10.0
@@ -1049,7 +1088,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
         reto = int(math.ceil(comp - 2 * c - 2 * phi_p / 10.0 - 1e-6))
         reto_g = int(math.floor(comp - 2 * c - 2 * phi_p / 10.0 + 1e-6))
         largura = larg_total - 2 * c - 2 * phi_p / 10.0
-        phi_g, s_g, n_g = _gaiola(d, largura)
+        phi_g, s_g, n_g, as_g = _gaiola(d, largura)
         # pernas iguais nas duas direções (Eng. Rodrigo, 22/11/2026: «mantenha o comprimento dos tirantes iguais nas
         # duas direções»): a da gaiola x também na y, que fica por dentro dela; antes a y saía com H − 2·ø_x e 1 cm a
         # menos de perna, e no bloco quadrado as duas gaiolas tinham C diferentes
@@ -1098,7 +1137,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
             todas = [SimpleNamespace(posicao=v) for v in
                      sorted({round(e.y if em_x else e.x, 6) for e in bloco.estacas})]
             perna_m = min(_perna_max(phi_m), perna_tqs(phi_m, reto, todas, em_x))
-            tirantes.append(Peca(f"malha {d}", phi_m, n_m, s_m, (perna_m, reto, perna_m)))
+            tirantes.append(Peca(f"malha {d}", phi_m, n_m, s_m, (perna_m, reto, perna_m), as_req=as_m))
             if em_x:
                 phi_dir["tx"] = phi_m
         if linhas:
@@ -1108,21 +1147,22 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
             phi, n, k = igual
             perna = min(_perna_max(phi), perna_tqs(phi, reto, linhas, em_x))
             if k == 1:
-                tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
+                tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao, as_req=as_t))
             else:   # Q.9f5: ⌈n/2⌉ em baixo; o resto a ø + av acima, num U por dentro (como `armar`)
                 n1 = (n + 1) // 2
                 av = max(LIVRE_MIN, phi / 10.0, 0.5 * DMAX_AGREGADO)
                 tirantes.append(Peca(f"faixa {d}", phi, n1, None, (perna, reto, perna), posicao=f.posicao,
-                                     camadas=2, camada=1))
+                                     camadas=2, camada=1, as_req=as_t * n1 / n))
                 perna_2 = perna - int(math.ceil(phi / 10.0 + av - 1e-9))
                 tirantes.append(Peca(f"faixa {d}", phi, n - n1, None,
                                      (perna_2, reto - int(round(2 * recuo_segunda_camada(phi, LIVRE_MIN))), perna_2),
-                                     posicao=f.posicao, camadas=2, camada=2))
+                                     posicao=f.posicao, camadas=2, camada=2, as_req=as_t * (n - n1) / n))
             if em_x:    # espessura da camada do tirante x (com a 2ª camada, ø + av acima), onde o y assenta
                 esp = phi if k == 1 else 2 * phi + 10 * max(LIVRE_MIN, phi / 10.0, 0.5 * DMAX_AGREGADO)
                 phi_dir["tx"] = max(phi_dir.get("tx", 0.0), esp)
         phi_dir[d] = phi_g
-        pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2)]
+        pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2,
+                                       as_req=as_g)]
     pecas_dir["x"], pecas_dir["y"] = _pernas_iguais(pecas_dir["x"], pecas_dir["y"])
     pecas = [pele] + pecas_dir["x"] + pecas_dir["y"]
     if nec.arranque is not None:

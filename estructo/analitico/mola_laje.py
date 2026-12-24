@@ -26,6 +26,7 @@ import threading
 from dataclasses import replace
 
 from estructo.analitico import contrato as ct
+from estructo.fundacoes import radier_estacas
 
 _LOG = logging.getLogger(__name__)
 
@@ -44,14 +45,16 @@ def reducoes(projeto, edificio) -> tuple[float, float]:
     return v("inercia_lajes"), v("inercia_vigas")
 
 
-def reduzida(snap: ct.AnalysisSnapshot, f_laje: float, f_viga: float) -> ct.AnalysisSnapshot:
+def reduzida(snap: ct.AnalysisSnapshot, f_laje: float, f_viga: float, por_laje: dict[str, float] | None = None) -> ct.AnalysisSnapshot:
     """A grelha com a inércia à flexão das barras multiplicada por `f_laje` (barras de laje) e `f_viga` (vigas), em todos
-    os conjuntos; área, torção e elos rígidos ficam (IP.2g, D-1375)."""
-    if f_laje == 1.0 and f_viga == 1.0:
+    os conjuntos; área, torção e elos rígidos ficam (IP.2g, D-1375). `por_laje`: {id: fator} no lugar de `f_laje` (D-2851)."""
+    if f_laje == 1.0 and f_viga == 1.0 and not por_laje:
         return snap
     barras = []
     for b in snap.barras:
         f = f_viga if b.tipo == "grelha_viga" else f_laje if b.tipo.startswith("grelha_") else 1.0
+        if por_laje and b.tipo == "grelha_laje" and b.origem:
+            f = por_laje.get(b.origem[0].elemento_id, f)
         if f != 1.0:
             b = replace(b, modificadores=tuple((c, (m[0], m[1] * f, m[2] * f, m[3])) for c, m in b.modificadores))
         barras.append(b)
@@ -135,7 +138,8 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
     if snap is None:
         _ESTADO.ativo = True
         try:
-            snap = reduzida(grelha.gerar(projeto, edificio, pavimento_id, ocorrencia), *reducoes(projeto, edificio))
+            snap = reduzida(grelha.gerar(projeto, edificio, pavimento_id, ocorrencia), *reducoes(projeto, edificio),
+                            radier_estacas.inercias(projeto, edificio, pavimento_id, ocorrencia))
         finally:
             _ESTADO.ativo = False
         if guardados is not None:

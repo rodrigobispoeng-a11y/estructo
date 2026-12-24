@@ -193,7 +193,7 @@ def _terreno(f: sd._Folha, d: am.MuroDados) -> None:
 def _cotas(f: sd._Folha, d: am.MuroDados, cobrimentos: bool = True) -> None:
     """Cotas da seção, em cm: à esquerda a base e a cortina encadeadas (−2,5 t), o cobrimento do solo (−5 t) e a altura
     total (−7,5 t); em cima a espessura do topo e o cobrimento da face livre; embaixo o dente, depois ponta, fuste e
-    talão e, mais fora, a largura da base; à direita a altura do dente. `cobrimentos=False` (seção de forma, pedido de
+    talão (menos quando o dente já os localiza, `_fuste_ja_cotado`) e, mais fora, a largura da base; à direita a altura do dente. `cobrimentos=False` (seção de forma, pedido de
     16/11/2026): sem as cotas dos cobrimentos e com a altura da base na frente do talão, à direita."""
     m, t = d.muro, f.t
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
@@ -229,11 +229,26 @@ def _cotas(f: sd._Folha, d: am.MuroDados, cobrimentos: bool = True) -> None:
             if v - u > mu.TOL_SECAO:
                 f.cota((u, fundo), (v, fundo), baixo, 2.5 * t, v - u)
         f.cota((B, fundo), (B, 0.0), (1.0, 0.0), 2.5 * t, -fundo)
-    pecas = [(0.0, a), (a, a + tb), (a + tb, B)]
-    for u, v in pecas:
-        if v - u > mu.TOL_SECAO:
-            f.cota((u, 0.0), (v, 0.0), baixo, -fundo + (5.0 if m.dente else 2.5) * t, v - u)
-    f.cota((0.0, 0.0), (B, 0.0), baixo, -fundo + (7.5 if m.dente else 5.0) * t, B)
+        fora = 5.0
+    else:
+        fora = 2.5
+    if not (m.dente and _fuste_ja_cotado(m)):
+        for u, v in ((0.0, a), (a, a + tb), (a + tb, B)):
+            if v - u > mu.TOL_SECAO:
+                f.cota((u, 0.0), (v, 0.0), baixo, -fundo + fora * t, v - u)
+        fora += 2.5
+    f.cota((0.0, 0.0), (B, 0.0), baixo, -fundo + fora * t, B)
+
+
+def _fuste_ja_cotado(m) -> bool:
+    """A fileira do dente e a espessura do topo já dão a posição e a largura do fuste na base: ele tem a mesma espessura no
+    topo e no pé e uma das faces alinhada com o dente ou com a borda da base. Aí a fileira de ponta, fuste e talão repete medidas e
+    não sai (Eng. Rodrigo, 24/12/2026: «elimine a segunda linha de cota»)."""
+    a, tb = float(m.ponta), float(m.espessura_base)
+    p0, B = float(m.dente_posicao), float(m.largura_base)
+    marcas = (0.0, p0, p0 + float(m.dente_largura), B)
+    return abs(tb - float(m.espessura_topo)) <= mu.TOL_SECAO and any(
+        abs(x - y) <= mu.TOL_SECAO for x in (a, a + tb) for y in marcas)
 
 
 def _nivel(f: sd._Folha, x: float, y: float, texto: str) -> None:
@@ -363,11 +378,11 @@ def texto_estaca(d: am.MuroDados) -> list[str]:
 
 
 def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
-    for _nome, poligono in mu.poligonos_secao(d.muro).items():
-        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
-            tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
-            opacidade=0.55)))
+    poligono = mu.contorno_secao(d.muro)
+    f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
+        opacidade=0.55)))
     _terreno(f, d)
     _estacas_secao(f, d, N_SECAO)
     _cotas(f, d, cobrimentos=False)
@@ -581,8 +596,7 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
     """A seção dos ferros na origem; devolve os objetos (para o arranjo levá-la à direita da forma)."""
     n0 = len(f.objetos)
     m, t = d.muro, f.t
-    for _nome, poligono in mu.poligonos_secao(m).items():
-        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+    f.prim(N_SECAO, "Polilinha", mu.contorno_secao(m), fechada=True)
     _estacas_secao(f, d, N_SECAO)
     base: dict = {}                                  # corridos horizontais (base) por N: uma faixa só, por baixo
     for p in det.posicoes:
@@ -730,7 +744,8 @@ def _retangulo_dente(p: am.PosicaoMuro) -> list:
 
 def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> float:
     """x do canto de baixo à esquerda do croqui do estribo do dente: depois do texto dos corridos do dente
-    («3x2 ø 8», `_chamada_viga`) e da altura do croqui (texto girado à esquerda dele)."""
+    («3x2 ø 8», `_chamada_viga`) e da altura do croqui (texto girado à esquerda dele). Com a base passando do dente (dente
+    sob o fuste), depois da ponta da base, com a chamada de baixo também fora dela, para não cair sobre os ferros."""
     m, mm = d.muro, f.mm
     x = float(m.dente_posicao) + float(m.dente_largura) + ROT_DX_MM * mm
     dist = next((q for q in det.posicoes if q.papel == "dist_dente"), None)
@@ -738,6 +753,12 @@ def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> flo
         n = len(dist.linhas) // 2
         primeira, ultima = f"{n}x2", f"ø {am._bitola(dist.phi)}"
         x += T_ROT_MM * mm * (len(primeira) + 1) + _largura(f, ultima, T_ROT_MM)   # como `_chamada_viga` os põe
+    if float(m.dente_posicao) + float(m.dente_largura) < float(m.largura_base) - 1e-6:
+        p = next(q for q in det.posicoes if q.papel == "dente")
+        xs = [a for a, _b in p.perfil]
+        chamada = f"{p.quantidade} N{p.N} ø {am._bitola(p.phi)} C/{sd.texto_cm(p.espacamento)}"
+        sobra = (_largura(f, chamada) - (max(xs) - min(xs))) / 2 - 1.5 * f.t      # o que a chamada passa do croqui
+        x = max(x, float(m.largura_base) + max(sobra, 0.0))
     return x + 2.0 * mm + 1.5 * f.t                  # 2 mm de folga e a altura do croqui, girada, à esquerda dele
 
 

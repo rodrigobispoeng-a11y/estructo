@@ -649,7 +649,7 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
         raise ModeloInvalido("não há equilíbrio nem com uma fração pequena da carga: confira apoios e armaduras")
     estados = s.no_fator_um(estados)
     pico = int(np.argmax([e[0] for e in estados]))
-    avisos = list(g.avisos)
+    avisos = list(g.avisos) + an.cargas_fora_do_plano(m)
     if not motivo or pico < len(estados) - 1:
         (Pa, _, da), (Pb, _, db) = estados[max(pico - 1, 0)], estados[pico]
         inclinacao = (Pb - Pa) / (db - da) * estados[1][2] / estados[1][0]        # sobre a do começo

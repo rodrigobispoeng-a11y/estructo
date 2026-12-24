@@ -542,6 +542,10 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 borda = lado*Bt/2
                 Ms.append(_balanco_faixa(c.N, centro_t+et, Bt, face, borda))
             M = max(Ms)
+            if c.N > 0 and abs(centro_t+et) >= Bt/2-1e-9:
+                flex_ok = False
+                flex_motivos.append(f'faixa transversal de {p.id}: resultante fora da largura da sapata '
+                                    f'(e = {abs(centro_t+et):.2f} m ≥ {Bt/2:.2f} m); aumente a largura')
             if inclinada:    # face do pilar dentro da plataforma: d pleno; compressão no topo plano da faixa
                 c0, c1 = f0, f1
                 p0, p1 = (forma.px0, forma.px1) if longo == 0 else (forma.py0, forma.py1)
@@ -1285,7 +1289,7 @@ def _balanco_transversal(p, trans, Bt):
 
 
 def _tirantes_faixa(c, trans, Bt, d):
-    """Tirante de cada metade da faixa transversal sob o pilar da associada (pressão linear)."""
+    """Tirante de cada metade da faixa transversal sob o pilar da associada (`detalhamento.pressao_linear`)."""
     p = c.pilar
     at = (p.bx, p.by)[trans]
     centro = (p.x, p.y)[trans]
@@ -1655,16 +1659,13 @@ def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg, so_calculo=False):
 
 
 def _balanco_faixa(N, centro_carga, Bt, face, borda):
-    """Momento no engaste da face do pilar (kN·m) da faixa transversal carregada pela reação
-    linear q(t) = N/Bt + 12·N·e·t/Bt³ (t a partir do centro da sapata, e = centro de carga)."""
+    """Momento no engaste da face do pilar (kN·m) da faixa transversal carregada pela reação do solo
+    (`detalhamento.pressao_linear`, só de compressão; t a partir do centro da sapata, e = centro de carga)."""
     a0, a1 = sorted((face, borda))
     if a1-a0 <= 1e-12:
         return 0.
-    al, be = N/Bt, 12*N*centro_carga/Bt**3
-
-    def prim(t):
-        return al*(t*t/2-face*t)+be*(t**3/3-face*t*t/2)
-    return abs(prim(a1)-prim(a0))
+    F, t = dt.resultante_linear(N, Bt, centro_carga, a0, a1)
+    return abs(F*(t-face))
 
 
 def _registrar(det, arm, face, eixo, a, largura, h, cover, mat, B, L, nota, por_metro=False, phi=None, fixo=False):

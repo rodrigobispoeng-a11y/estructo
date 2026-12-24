@@ -108,6 +108,34 @@ def test_combinacoes_por_grupo_a_mao():
     assert cm.TIPO_DO_CASO["Empuxo"] == cb.PERMANENTE
 
 
+def test_combinacoes_por_grupo_com_os_casos_do_usuario():
+    """D-469: 2 permanentes (PP e a do usuário, 2² = 4 escolhas de γ) × variáveis: nenhuma, a do projeto principal com a
+    do usuário a 1,4·0,8 = 1,12 (ψ0 da garagem) ou fora, a do usuário principal com a do projeto a 1,4·0,5 = 0,70 ou
+    fora = 5 → 20 combinações."""
+    from estructo.analitico.contrato import CasoAnalise
+    from estructo.fundacoes.blocos import cargas as cb
+    casos = [CasoAnalise("PP", "ELU_vertical"), CasoAnalise("Variável", "ELU_vertical"),
+             CasoAnalise("Jardim", "ELU_vertical", tipo=cb.PERMANENTE),
+             CasoAnalise("Garagem", "ELU_vertical", tipo=cb.VARIAVEL, psi=(0.8, 0.7, 0.6))]
+    combs = [dict(c.parcelas) for c in ig.combinacoes_por_grupo(casos, cb.Coeficientes(1.4, 1.0, 1.4), (0.5, 0.4, 0.3))]
+    assert len(combs) == 20
+    assert pytest.approx({"PP": 1.0, "Jardim": 1.4, "Variável": 1.4, "Garagem": 1.12}) in combs
+    assert pytest.approx({"PP": 1.4, "Jardim": 1.0, "Variável": 0.70, "Garagem": 1.4}) in combs
+
+
+def test_hipotese_da_coesao_diz_o_que_o_calculo_faz(caso):
+    """c' = 15 kPa reduz o empuxo do muro isolado (D-206 do MuroCalc), e o texto diz isso; no integrado, é desprezada."""
+    from estructo.fundacoes.muros import estabilidade as es
+    from estructo.modelo import muros as mu
+    proj, ed, m, _por = caso
+    tr = es.trecho_do_muro(ed, m, mu.etapas_efetivas(ed, m)[-1], proj)
+    tr["soil"].update(c=15.0, beta=0.0, layers=[])
+    com, sem = (es.me._E.empuxo_trecho(tr, coesao=c)["total"]["Eh"] for c in (None, False))
+    assert com < sem
+    assert es.COESAO in es.hipoteses(m) and es.COESAO not in es.hipoteses_do_integrado(m)
+    assert es.COESAO_INTEGRADO in es.hipoteses_do_integrado(m) and es.ISOLADO not in es.hipoteses_do_integrado(m)
+
+
 def test_talao_com_gama_por_caso_e_o_pior_das_escolhas(caso):
     """Oráculo por força bruta (superposição linear dos casos do mesmo modelo): o M mínimo do talão na envoltória é o
     menor de todas as escolhas de γ de cada permanente (1,4 ou 1,0) e da sobrecarga (1,4 ou fora), e não fica acima do

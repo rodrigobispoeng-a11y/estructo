@@ -1115,7 +1115,7 @@ def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, la
             continue
         trechos = [(-math.inf, math.inf) if lim is None else lim]
         for s0, s1, t0, t1 in caixas:
-            if s0 >= c + b / 2 - 1e-6 or s1 <= c - b / 2 + 1e-6:
+            if s0 >= c + b / 2 - DESALINHO or s1 <= c - b / 2 + DESALINHO:
                 continue
             antes = max((v for v in vigotas if v <= t0 + 1e-6), default=t0)
             depois = min((v for v in vigotas if v >= t1 - 1e-6), default=t1)
@@ -1125,7 +1125,7 @@ def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, la
     for m in macicos:
         linhas = []
         for c, b, lim in m["transversais"]:
-            na_faixa = [cn for cn, bn, ln in nervuras if abs(cn - c) < (b + bn) / 2 - 1e-6
+            na_faixa = [cn for cn, bn, ln in nervuras if abs(cn - c) < (b + bn) / 2 - DESALINHO
                         and (ln is None or (ln[0] <= lim[0] + 1e-6 and ln[1] >= lim[1] - 1e-6))]
             linhas += na_faixa or [c]
             if not na_faixa:
@@ -1529,16 +1529,17 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     if not colunas:
         return []
     colunas.sort(key=lambda col: col[0])
+    _alinhar_pontas(colunas)
     a0 = min(s0 for col in colunas for s0, _ in col[2])
     a1 = max(s1 for col in colunas for _, s1 in col[2])
     faixas = []                                    # por coluna: lista de (s0, s1) descobertos
     for _t0, _t1, blocos in colunas:
         livres, fim = [], a0
         for s0, s1 in sorted(blocos):
-            if s0 - fim >= folga_min - 1e-9:
+            if s0 - fim >= folga_min - DESALINHO:
                 livres.append((fim, s0))
             fim = max(fim, s1)
-        if a1 - fim >= folga_min - 1e-9:
+        if a1 - fim >= folga_min - DESALINHO:
             livres.append((fim, a1))
         faixas.append(livres)
     if degraus:
@@ -1560,7 +1561,7 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
                 usados.add((j, par))
                 grupo.append(j)
                 j += 1
-            if s1 - s0 < folga_min - 1e-9:
+            if s1 - s0 < folga_min - DESALINHO:
                 continue
             c, b = round((s0 + s1) / 2, 9), s1 - s0
             if grupo[0] == 0 and grupo[-1] == len(colunas) - 1:
@@ -1573,6 +1574,22 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
             for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
                 saida.append((c, b, lm))
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))
+
+
+DESALINHO = 1e-3                    # m: pontas de blocos a menos disto são a mesma (o menor degrau medido no TQS tem 2,5 cm)
+
+
+def _alinhar_pontas(colunas) -> None:
+    """D-2334, correção de 24/12/2026: as pontas dos blocos que diferem só do erro de coordenada do desenho importado (4 a 26 µm na
+    OBRA-2) ficam iguais nas `colunas` todas. Sem isso cada diferença vira uma faixa sem bloco de micrômetros, que o TQS não
+    tem, e duas delas nos mesmos nós duplicam barras e a grelha não fecha o equilíbrio."""
+    igual, ref = {}, None
+    for v in sorted({v for _t0, _t1, blocos in colunas for b in blocos for v in b}):
+        if ref is None or v - ref > DESALINHO:
+            ref = v
+        igual[v] = ref
+    for col in colunas:
+        col[2] = [(igual[s0], igual[s1]) for s0, s1 in col[2]]
 
 
 def _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas: bool = False,

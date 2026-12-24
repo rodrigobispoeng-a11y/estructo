@@ -266,6 +266,21 @@ def homogeneizar(g: Agrupamento, cam, painel, par) -> Homogeneizacao:
     return h
 
 
+def _sem_vao(limites: list, faces: tuple) -> list:
+    """Os (t0, t1) das faixas positivas separadas de uma direção, na ordem dada, sem trecho da laje sem barra de baixo: as das
+    pontas vão até a face da viga e as vizinhas se encontram no meio do que sobra entre elas. As linhas da malha sem tração
+    embaixo não vêm no agrupamento e abriam esses vãos. Uma faixa só cobre a laje inteira e fica como está."""
+    if len(limites) < 2:
+        return limites
+    ordem = sorted(range(len(limites)), key=lambda i: limites[i][0])
+    novos = [list(q) for q in limites]
+    novos[ordem[0]][0], novos[ordem[-1]][1] = min(faces[0], novos[ordem[0]][0]), max(faces[1], novos[ordem[-1]][1])
+    for i, j in zip(ordem, ordem[1:]):
+        if novos[j][0] > novos[i][1]:
+            novos[i][1] = novos[j][0] = (novos[i][1] + novos[j][0]) / 2
+    return [tuple(q) for q in novos]
+
+
 def _ret(d: str, ao_longo: tuple, transversal: tuple) -> tuple:
     (a0, a1), (t0, t1) = ao_longo, transversal
     return (a0, t0, a1, t1) if d == "x" else (t0, a0, t1, a1)
@@ -370,14 +385,16 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
                 if k not in hom.separar:
                     juntas += list(fs)                  # homogeneizada: entra na faixa do máximo
             juntas.sort(key=lambda f: f.coord)
-            t0, t1 = juntas[0].coord - juntas[0].largura / 2, juntas[-1].coord + juntas[-1].largura / 2
-            saida.append(FaixaDesenho(d, "máximo", _ret(d, ao_longo, (t0, t1)), d, g.md_zona_max, cam.as_necessaria,
-                                      t1 - t0, cam.d, tuple(f.coord for f in juntas), (pa.nome,),
-                                      as_calc=cam.as_calc, bitola=cam.bitola, espacamento=cam.espacamento,
-                                      combinacao=g.pico.combinacao, pico=g.pico, **comum(cam)))
-            for k in hom.separar:
-                fs = lados[k]
-                t0, t1 = fs[0].coord - fs[0].largura / 2, fs[-1].coord + fs[-1].largura / 2
+            grupos = [(None, juntas), *((k, lados[k]) for k in hom.separar)]
+            limites = _sem_vao([(fs[0].coord - fs[0].largura / 2, fs[-1].coord + fs[-1].largura / 2) for _k, fs in grupos],
+                               pa.faces("y" if d == "x" else "x"))
+            for (k, fs), (t0, t1) in zip(grupos, limites):
+                if k is None:
+                    saida.append(FaixaDesenho(d, "máximo", _ret(d, ao_longo, (t0, t1)), d, g.md_zona_max, cam.as_necessaria,
+                                              t1 - t0, cam.d, tuple(f.coord for f in fs), (pa.nome,),
+                                              as_calc=cam.as_calc, bitola=cam.bitola, espacamento=cam.espacamento,
+                                              combinacao=g.pico.combinacao, pico=g.pico, **comum(cam)))
+                    continue
                 pk = max(fs, key=lambda f: f.m)
                 saida.append(FaixaDesenho(d, "demais", _ret(d, ao_longo, (t0, t1)), d, hom.md, hom.as_,
                                           t1 - t0, cam.d, tuple(f.coord for f in fs), (pa.nome,),

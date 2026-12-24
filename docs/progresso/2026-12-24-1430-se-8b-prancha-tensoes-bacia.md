@@ -13,3 +13,5 @@
   ELU comparada com limite de serviço; e a distorção angular não tinha teste.
 - Lista: o seletor «Envoltória de ELU» não muda as abas Tensões e Bacia, que usam a de serviço (o texto da aba avisa).
 - Pendente: sapatas e tubulões na bacia e as tensões nas bases (SE.6, SE.3c).
+- Revisor, 2ª rodada: o detalhe antigo saía também quando o cálculo do diâmetro dele falhava. Agora só sai se todas as estacas desse diâmetro
+  estiverem nos detalhes novos (ou se o diâmetro não existir mais), em qualquer pavimento.

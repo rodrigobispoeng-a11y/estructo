@@ -8,6 +8,7 @@ from estructo.aplicacoes import detalhar as dt
 from estructo.aplicacoes import estacas_do_modelo as em
 from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
+from estructo.fundacoes.blocos.contrato import Estaca
 from estructo.fundacoes.estacas import detalhe as de
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.modelo.sondagens import CamadaSolo
@@ -116,6 +117,19 @@ def test_armacao_que_se_divide_tira_o_detalhe_antigo():
     ed.documentos[0].verificacao = vf.EDITADA
     r = dt.detalhar(projeto, ed, ("blocos",), docs=copy.deepcopy(dois))
     assert r.desatualizados == ["Estacas Ø40"] and not r.diferenca.apagados and "duas vezes" in r.avisos[-1]
+
+
+def test_detalhe_antigo_fica_se_o_calculo_do_diametro_falha():
+    """Ø40 falha e Ø60 sai: o «Ø40» antigo fica, sem elemento. O «Ø60» de outro pavimento e o «Ø80», que não existe mais, saem."""
+    ed, projeto = edificio([furo("SP-01", 3.0, 10)], 4.0, [Estaca("E", 0.0, 0.0, 0.60, comprimento=8.5)])
+    docs, _a = em.documentos_por_armacao(ed, pavimentos(ed))
+    assert [d.nome for d in docs] == ["Estacas Ø40", "Estacas Ø60"]
+    outro, sumiu = copy.deepcopy(docs[1]), copy.deepcopy(docs[1])
+    outro.id, outro.pavimento_id, sumiu.id, sumiu.nome = "outro", ed.pavimentos[-1].id, "sumiu", "Estacas Ø80"
+    ed.documentos = [copy.deepcopy(docs[0]), outro, sumiu]
+    r = dt.detalhar(projeto, ed, ("blocos",), docs=copy.deepcopy(docs[1:]))
+    assert r.sem_elemento == ["Estacas Ø40"] and sorted(r.divididos) == ["Estacas Ø60", "Estacas Ø80"]
+    assert {a.id for a in r.diferenca.apagados} == {"outro", "sumiu"}
 
 
 def test_numeros_da_locacao_nao_sao_calculo():

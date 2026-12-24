@@ -976,6 +976,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     folhas = {f.id for f in folhas_esperando_detalhe(edificio)}
     esperando = {v.documento_id for v in edificio.vistas_folha if v.folha_id in folhas}
     apagados = []
+    sem_detalhe = _estacas_sem_detalhe(edificio, docs)
     for k, d in existentes.items():
         if k in travados and k not in vistos:      # T.9: o grupo antigo de um pendente fica, marcado ⚠
             res.forma_tqs_alterada[d.id] = d.nome
@@ -994,7 +995,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
-            elif _outras_estacas(d, docs):
+            elif _outras_estacas(d, sem_detalhe):
                 if d.verificacao == vf.GERADA:
                     res.divididos.append(d.nome)
                     apagados += _entradas_apagar(edificio, d)
@@ -1021,11 +1022,26 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     return res
 
 
-def _outras_estacas(doc, docs) -> bool:
-    """SE.8b: o detalhe das estacas dos blocos sem correspondente («Estacas Ø40») quando as estacas do edifício saíram agora em outros («Ø40A»,
-    «Ø40B»): cada geração traz todas as estacas."""
+def _estacas_sem_detalhe(edificio, docs) -> set[str] | None:
+    """SE.8b: os diâmetros (cm, como no nome do detalhe) com alguma estaca do edifício fora dos detalhes gerados agora, porque o cálculo dela
+    falhou. None: não foi gerado nenhum detalhe de estaca."""
+    from estructo.desenho.locacao_estacas import blocos_com_estacas, e_detalhe_de_estaca, numeros_das_estacas
+    novos = [d for d in docs if e_detalhe_de_estaca(d)]
+    if not novos:
+        return None
+    com = {n for d in novos for n in d.aplicacao.get("numeros", ())}
+    numeros = numeros_das_estacas(edificio)
+    return {f"{e.diametro * 100:g}" for _p, b in blocos_com_estacas(edificio) for i, e in enumerate(b.estacas) if numeros[(b.id, i)] not in com}
+
+
+def _outras_estacas(doc, sem_detalhe: set[str] | None) -> bool:
+    """SE.8b: o detalhe das estacas dos blocos sem correspondente («Estacas Ø40») quando todas as estacas desse diâmetro saíram agora em outros
+    («Ø40A», «Ø40B»), ou não há mais nenhuma. Se o cálculo de alguma falhou, o detalhe antigo fica."""
     from estructo.desenho.locacao_estacas import e_detalhe_de_estaca
-    return e_detalhe_de_estaca(doc) and any(e_detalhe_de_estaca(d) and d.pavimento_id == doc.pavimento_id for d in docs)
+    if sem_detalhe is None or not e_detalhe_de_estaca(doc):
+        return False
+    diametro = re.match(r"Estacas Ø([\d.]+)", doc.nome)
+    return diametro[1] not in sem_detalhe if diametro else not sem_detalhe
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

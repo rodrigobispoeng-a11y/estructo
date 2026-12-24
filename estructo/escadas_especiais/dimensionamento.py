@@ -152,6 +152,7 @@ class Viga:
     asl_torcao: float            # cm², total
     aproveitamento: float        # flexão composta oblíqua
     interacao: float             # bielas, 17.7.2.2
+    wk: float = 0.0              # mm
     extremos: dict = field(default_factory=dict)
 
 
@@ -313,12 +314,14 @@ def secao_do_lance(e: an.EscadaEspecial, par: Parametros, inf: Malha, sup: Malha
 
 
 def _abscissas_extras(e, par, x: Malha, transversal: float) -> list[float]:
-    """No meio dos vãos entre as barras da malha, a partir de cada borda."""
+    """Nos vãos entre as barras da malha que cabem nos 2·h de cada borda, repartidas por igual entre eles."""
     xs = posicoes_das_barras(e.largura, x.espacamento, par.cobrimento + (transversal + x.bitola / 2) / 1000)
-    meios = [(a + b) / 2 for a, b in zip(xs, xs[1:])]
-    if max(x.extras) > len(meios) // 2:
-        meios = [a + (b - a) * f for a, b in zip(xs, xs[1:]) for f in (1 / 3, 2 / 3)]
-    return meios[:x.extras[0]] + meios[len(meios) - x.extras[1]:]
+    vaos = [(p, q) for p, q in zip(xs, xs[1:]) if q + e.largura / 2 <= 2 * e.espessura + 1e-6] or [(xs[0], xs[1])]
+
+    def borda(n: int) -> list[float]:
+        por_vao = [n // len(vaos) + (k < n % len(vaos)) for k in range(len(vaos))]
+        return [p + (q - p) * (i + 1) / (k + 1) for (p, q), k in zip(vaos, por_vao) for i in range(k)]
+    return borda(x.extras[0]) + [-v for v in reversed(borda(x.extras[1]))]
 
 
 def aproveitamento_da_secao(secao: SecaoConcreto, pontos) -> float:
@@ -385,7 +388,7 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
             principal = max(x.area for x in longs)
             sec = max(0.2 * principal, 0.9, 0.5 * minima) if lance else minima             # Tabela 19.1, armadura secundária
             trans = _escolher(e, par, r, trecho, 2, fa[2], max(x.bitola for x in longs) if not lance else 0.0, sec,
-                              BITOLAS_TRANSV, _limite_s(h), None)
+                              BITOLAS_TRANSV if lance else BITOLAS_LONG, _limite_s(h), None)
             if trans is None:
                 return r
             novo = max(x.bitola for x in longs), max(x.bitola for x in trans)
@@ -552,21 +555,20 @@ def _degrau(e: an.EscadaEspecial, par: Parametros, r: Resultado) -> Degrau | Non
     vd = gn * GAMA_F * (g * l + max(q * l, pk))
     td = gn * GAMA_F * pk * p / 2
     minima = rho_min_tabela(fck) * 1e4 * p * h
-    fe = 5.0
     conc = vf.concreto(fck)
-    tor = None
-    for fi in (8.0, 10.0, 12.5, 16.0):
-        if fi > 1000 * h / 8 + 1e-9:
-            break
+    taxa = vc.taxa_minima(conc, fyk) * 100 * p             # cm²/cm nos dois ramos: p < 5·d, então vale a mínima de viga (17.4.1.1.1)
+    for fe, fi in itertools.product((5.0, 6.3, 8.0), (8.0, 10.0, 12.5, 16.0)):
         dl = par.cobrimento + (fe + fi / 2) / 1000
-        if h <= 2 * dl or p <= 2 * dl:
-            break
+        if fi > 1000 * h / 8 + 1e-9 or h <= 2 * dl or p <= 2 * dl:
+            continue
         d = h - dl
         tor = vt.dimensionar(100 * p, 100 * h, conc, 100 * td, 45.0, 100 * dl)
+        s = min(0.20, math.floor(area_barra(fe) / max(tor.a90, taxa / 2) / 2.5 + 1e-9) * 0.025)
         a = pdim.as_flexo_tracao(md / p, 0.0, 1.0, h, d, fck, fyk, 1.4, 1.15)
-        if a is None:
+        if a is None or s < 0.075 - 1e-9:
             continue
-        nec = max(1e4 * a * p + tor.asl * tor.parede.lado_b, minima)
+        asl = tor.asl_adotada * tor.parede.lado_b
+        nec = max(1e4 * a * p + asl, minima)
         util = p - 2 * dl
         n = max(2, math.ceil(nec / area_barra(fi) - 1e-9), 1 + math.ceil(util / _limite_s(h) - 1e-6))
         if util / (n - 1) < fi / 1000 + 0.025:
@@ -580,13 +582,7 @@ def _degrau(e: an.EscadaEspecial, par: Parametros, r: Resultado) -> Degrau | Non
             r.recusas.append("Degrau: força cortante acima da resistente sem estribos (19.4.1), aumente a espessura")
         if tor.interacao > 1:
             r.recusas.append("Degrau: torção da carga na ponta acima da resistente, aumente a espessura")
-        inf_nec = max(tor.asl * tor.parede.lado_b, 0.2 * nec)
-        s = min(0.20, max(0.10, math.floor(area_barra(fe) / max(tor.a90, 1e-9) / 2.5) * 0.025))
-        while area_barra(fe) / (100 * s) < tor.a90:        # ø5 não basta a cada 10 cm
-            fe = {5.0: 6.3, 6.3: 8.0, 8.0: 10.0}.get(fe, math.inf)
-            if not math.isfinite(fe):
-                r.recusas.append("Degrau: torção da carga na ponta sem estribo que atenda, aumente a espessura")
-                return None
+        inf_nec = max(asl, 0.2 * nec)
         return Degrau(gn, md, vd, td, nec, n, fi, max(2, math.ceil(inf_nec / area_barra(6.3))), 6.3, fe, round(s, 3), vrd1, wk)
     r.recusas.append("Degrau: nenhuma armadura atende na raiz, aumente a espessura")
     return None
@@ -613,12 +609,12 @@ def casos_da_carga_no_degrau(e: an.EscadaEspecial, m: an.Malha) -> list[list[dic
     return saida
 
 
-def esforcos_de_projeto_da_viga(e, m, casos) -> list[dict[str, float]]:
-    """Todas as seções da viga em todas as combinações de ELU: G com a acidental cheia, de um lado (viga central) e 2,5 kN em
-    cada degrau."""
+def esforcos_de_projeto_da_viga(e, m, casos, gamas=(GAMA_F, 1.0), gama_q: float = GAMA_F) -> list[dict[str, float]]:
+    """Todas as seções da viga em todas as combinações (ELU por padrão): G com a acidental cheia, de um lado (viga central) e
+    2,5 kN em cada degrau."""
     vigas = {c: vi.esforcos_da_viga(m, r) for c, r in casos.items()}
     variaveis = [vigas[c] for c in vigas if c != "G"] + casos_da_carga_no_degrau(e, m)
-    return [{k: gg * a[k] + GAMA_F * b[k] for k in a} for gg in (GAMA_F, 1.0) for v in variaveis for a, b in zip(vigas["G"], v)]
+    return [{k: gg * a[k] + gama_q * b[k] for k in a} for gg in gamas for v in variaveis for a, b in zip(vigas["G"], v)]
 
 
 def _barras_da_viga(e, par, op, fe) -> list[tuple[float, float, float]]:
@@ -632,6 +628,17 @@ def _barras_da_viga(e, par, op, fe) -> list[tuple[float, float, float]]:
     y = e.viga_h / 2 - c - max(f1, f2) / 2000
     saida += [(lado * (e.viga_b / 2 - c - f3 / 2000), -y + 2 * y * (i + 1) / (n3 + 1), f3) for i in range(n3) for lado in (-1, 1)]
     return saida
+
+
+def _wk_da_viga(e, par, op, fe: float, fatia: float, freq) -> float:
+    """O maior wk das duas faces na combinação frequente, com N e sem a parte da armadura que a torção leva."""
+    n1, f1, n2, f2 = op[:4]
+    b, h, pior = e.viga_b, e.viga_h, 0.0
+    for n, fi, sinal in ((n1, f1, 1), (n2, f2, -1)):
+        d = h - par.cobrimento_viga - (fe + fi / 2) / 1000
+        pontos = pdim.pareto([(max(0.0, sinal * p["m"]) / b, max(0.0, p["n"]) / b) for p in freq])
+        pior = max(pior, _wk(pontos, h, d, fi, n * (area_barra(fi) - fatia) / b, e.fck, par.fyk))
+    return pior
 
 
 def _viga(e, par, m, casos, r: Resultado) -> Viga | None:
@@ -667,6 +674,7 @@ def _viga(e, par, m, casos, r: Resultado) -> Viga | None:
     minima = rho_min_tabela(e.fck) * b * h
     n_lat = max(0, math.ceil((h - 2 * c1) / 20.0 - 1e-6) - 1) if tor or h > 60 else 0    # torção: barras a cada 20 cm no máximo
     pele = vdet.armadura_pele(b, h) or 0.0
+    freq = esforcos_de_projeto_da_viga(e, m, casos, (1.0,), par.psi1)
     op = []
     for n1, n2 in itertools.product(range(2, 7), repeat=2):
         for f1, f2 in itertools.product(BITOLAS_VIGA, repeat=2):
@@ -679,6 +687,8 @@ def _viga(e, par, m, casos, r: Resultado) -> Viga | None:
                 if n_lat and n_lat * area_barra(f3) < pele:
                     continue
                 a = n1 * area_barra(f1) + n2 * area_barra(f2) + (2 * n_lat * area_barra(f3) if n_lat else 0.0)
+                if a > 0.04 * b * h:                       # 17.3.5.2.4
+                    continue
                 op.append((round(a, 4), n1 + n2, (n1, f1, n2, f2, n_lat, f3)))
     for _a, _n, x in sorted(op):
         barras = _barras_da_viga(e, par, x, est.phi)
@@ -689,14 +699,17 @@ def _viga(e, par, m, casos, r: Resultado) -> Viga | None:
         sec = SecaoConcreto.retangular(Concreto(e.fck), e.viga_b, e.viga_h, [
             BarraSecao(px, py, 20 * math.sqrt(a / math.pi), Aco(par.fyk)) for (px, py, _f), a in zip(barras, sobra)])
         if _resiste(sec, fila):
-            return Viga(*x[:4], n_lat, x[5], est, asl_u * perimetro, aproveitamento_da_secao(sec, fila), interacao, mx)
+            wk = _wk_da_viga(e, par, x, est.phi, fatia, freq)
+            if wk <= par.wk_limite + 1e-9:
+                return Viga(*x[:4], n_lat, x[5], est, asl_u * perimetro, aproveitamento_da_secao(sec, fila), interacao, wk, mx)
     r.recusas.append("Viga: nenhuma armadura longitudinal atende, aumente a seção")
     return None
 
 
 def _flechas_com_viga(e, par, m, casos, r: Resultado) -> list[Flecha]:
-    """Na combinação quase permanente: a viga (flexão, com Branson na seção mais carregada) e a ponta do degrau do meio, que soma
-    a flecha da viga, o giro dela (torção fissurada: 15 % de GJ, acima do torçor de fissuração) e a flecha do degrau."""
+    """Na combinação quase permanente: a viga (flexão, com Branson na seção mais carregada) e a ponta do degrau do meio em relação à
+    viga: o giro dela (torção fissurada: 15 % de GJ, acima do torçor de fissuração) e a flecha do degrau, com a acidental ou os
+    2,5 kN."""
     af = _alfa_f(par)
     c = an.combinar(casos, {"G": 1.0, "Q": par.psi2})
     v = vi.esforcos_da_viga(m, c)
@@ -718,14 +731,19 @@ def _flechas_com_viga(e, par, m, casos, r: Resultado) -> list[Flecha]:
     um_lado = an.combinar(casos, {"G": 1.0, an.CASO_UM_LADO: par.psi2}) if an.CASO_UM_LADO in casos else c
     t = max(abs(x["t"]) for x in vi.esforcos_da_viga(m, um_lado))
     kt = 1.0 if t <= tr else 1 / 0.15
+    rara = an.combinar(casos, {"G": 1.0, an.CASO_UM_LADO if an.CASO_UM_LADO in casos else "Q": 1.0})
+    if t <= tr < max(abs(x["t"]) for x in vi.esforcos_da_viga(m, rara)):
+        r.avisos.append("A torção da viga passa da de fissuração com a acidental inteira: a flecha da ponta do degrau foi calculada sem "
+                        "essa perda de rigidez e pode ficar maior")
     giro = float(max(abs(um_lado.deslocamentos[no, 3]) for no in m.viga)) * braco * kt
     dg = r.degrau
     p = e.piso
     g, q = (an.GAMA * e.espessura + e.revestimento) * p, e.acidental * p
-    msd = (g + par.psi2 * q) * l * l / 2
+    mg, mq, mp = g * l * l / 2, par.psi2 * q * l * l / 2, par.psi2 * vi.CARGA_NO_DEGRAU * l
+    msd = mg + max(mq, mp)
     dd = e.espessura - par.cobrimento - (dg.bitola_estribo + dg.bitola / 2) / 1000
     kd = fator_de_rigidez(msd, 0.0, p, e.espessura, dd, dg.n * area_barra(dg.bitola), e.fck)
-    deg = msd * l * l / 4 / (an.modulo(e) * p * e.espessura ** 3 / 12) * kd
+    deg = max(mg / 4 + mq / 4, mg / 4 + mp / 3) * l * l / (an.modulo(e) * p * e.espessura ** 3 / 12) * kd   # M·l²/4EI e P·l³/3EI
     ponta = giro + deg                                     # em relação à viga
     saida.append(Flecha("Ponta do degrau", ponta, ponta * (1 + af), 2 * l / par.limite_flecha, max(kd, kt), af))
     return saida

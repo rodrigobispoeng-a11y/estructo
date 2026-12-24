@@ -213,7 +213,9 @@ def test_degrau_em_balanco_a_mao(balanco):
     asl = max(66.15 / (2 * lb * lh * FYD), 0.2 * 0.3 * 25 ** (2 / 3) / 500 * 28 * 12 / 80)
     assert d_.as_nec == pytest.approx(_as_bloco(7.194, 0.28, 0.12 - c1 / 100) + asl * lb, rel=5e-3)
     assert d_.n * math.pi * (d_.bitola / 20) ** 2 >= d_.as_nec
-    assert math.pi * (d_.bitola_estribo / 20) ** 2 / (100 * d_.espacamento_estribo) >= 66.15 / (2 * lb * lh * FYD)
+    ramo = math.pi * (d_.bitola_estribo / 20) ** 2 / (100 * d_.espacamento_estribo)
+    assert ramo >= 66.15 / (2 * lb * lh * FYD)
+    assert 2 * ramo >= 0.2 * 0.3 * 25 ** (2 / 3) / 500 * 28          # taxa mínima, 17.4.1.1.1: p < 5·d
 
 
 def test_carga_no_degrau_do_meio_da_viga_a_mao():
@@ -252,11 +254,43 @@ def test_viga_do_balanco(balanco):
     assert total >= v.asl_torcao and v.interacao <= 1 and v.aproveitamento <= 1
 
 
+def test_fissuras_da_viga_a_mao():
+    """2 ø16 em 20 × 60, C25, M = 60 kN·m, sem torção nem N: estádio II com αe = 15 e o wk de 17.3.3.2 (a menor das duas
+    expressões), Acri = largura × (c + øt + ø/2 + 7,5·ø) por barra limitada a 15·ø."""
+    e = an.EscadaEspecial("Viga central", espessura=0.12, degraus=16, viga_b=0.2, viga_h=0.6, **P)
+    wk = di._wk_da_viga(e, di.Parametros(), (2, 16.0, 2, 16.0), 6.3, 0.0, [{"m": 60.0, "n": 0.0}])
+    d, a = 60 - 3 - 0.63 - 0.8, 2 * math.pi * 0.64
+    k = 15 * a / 20
+    x = -k + math.sqrt(k * k + 2 * k * d)
+    sigma = 6000 / (a * (d - x / 3)) * 10                  # MPa
+    fctm = 0.3 * 25 ** (2 / 3)
+    base = 16 / (12.5 * 2.25) * sigma / 210000
+    w2 = base * 3 * sigma / fctm
+    acri_barra = 10 * (3 + 0.63 + 0.8 + 7.5 * 1.6)         # 10 cm por barra: metade da largura
+    w1 = base * (4 / (math.pi * 0.64 / acri_barra) + 45)
+    assert wk == pytest.approx(min(w1, w2), rel=0.02)
+    assert di._wk_da_viga(e, di.Parametros(), (2, 16.0, 2, 16.0), 6.3, 0.0, [{"m": -60.0, "n": 0.0}]) == pytest.approx(wk)
+    # o exemplo da revisão: viga 20 × 60 biapoiada, 24 degraus, que passava de 0,3 mm com a armadura do ELU
+    e = an.EscadaEspecial("Viga central", espessura=0.12, degraus=24, viga_b=0.2, viga_h=0.6, revestimento=2.0, acidental=2.0,
+                          apoio_pe="Apoiado", apoio_topo="Apoiado", **P)
+    v = di.dimensionar(e).viga
+    assert 0 < v.wk <= 0.3
+
+
+def test_barras_a_mais_ficam_na_faixa_da_borda():
+    e, par = _em_u(), di.Parametros()
+    for n in (1, 2, 3, 4):
+        x = di.Malha("Lance 1", 1, "superior", 10.0, 0.2, 0, (0, 0), 0, (n, n), 10.0)
+        v = di._abscissas_extras(e, par, x, 6.3)
+        assert len(set(v)) == 2 * n and v == pytest.approx([-a for a in reversed(v)])
+        assert all(0.6 - abs(a) <= 0.30 for a in v)
+
+
 def test_flechas_com_viga(balanco):
-    """Ponta do degrau, parcela do degrau: M·l²/(4·E·I) com g + 0,4·q; a do giro soma. αf = 2 − ξ(1 mês) = 2 − 0,677."""
+    """Ponta do degrau, parcela do degrau: M·l²/(4·E·I) com g e 0,4·2,5 kN na ponta; a do giro soma. αf = 2 − ξ(1 mês) = 2 − 0,677."""
     e, r = balanco
     viga, ponta = r.flechas
     assert viga.alfa_f == pytest.approx(2 - 0.68 * 0.996, rel=1e-6) and viga.total == pytest.approx(viga.imediata * (1 + viga.alfa_f))
-    msd = (4 + 0.4 * 3) * 0.28 * 1.2 ** 2 / 2
-    assert ponta.imediata > msd * 1.44 / 4 / (an.modulo(e) * 0.28 * 0.12 ** 3 / 12)
+    ei = an.modulo(e) * 0.28 * 0.12 ** 3 / 12
+    assert ponta.imediata > (4 * 0.28 * 1.2 ** 4 / 8 + 0.4 * 2.5 * 1.2 ** 3 / 3) / ei
     assert ponta.limite == pytest.approx(2 * 1.2 / 250) and viga.limite == pytest.approx(16 * 0.28 / 250)

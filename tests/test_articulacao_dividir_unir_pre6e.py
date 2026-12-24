@@ -245,3 +245,12 @@ def test_grelha_da_viga_desenhada_ate_a_face(largura, no_fim):
         (achados[f],) = _momentos_das_pontas(proj, ed, cob)
     assert abs(achados[1.0]) > 1e-3 and achados[0.0] == pytest.approx(0.0, abs=1e-6)
     assert achados[0.5] == pytest.approx(0.5 * achados[1.0], rel=1e-6)
+
+
+def test_dados_da_ligacao_calculada_vao_com_a_ponta():
+    """PRE.6c: o que a calculadora guardou na articulação acompanha a ponta; a Central confere se o fator ainda vale."""
+    _p, ed, _c, v = _edificio()
+    v.articulacoes = [{**_a(3.0, "inicio", 0.6), "ligacao_9062": {"n_dentro": 4}}]
+    v1, v9 = _dividir(ed, v, 3.0)
+    assert v1.articulacoes == [] and v9.articulacoes == [{**_a(0.0, "inicio", 0.6), "ligacao_9062": {"n_dentro": 4}}]
+    assert _unir(ed, v1, v9).articulacoes == [{**_a(3.0, "inicio", 0.6), "ligacao_9062": {"n_dentro": 4}}]

@@ -3889,15 +3889,6 @@ def _sem_alinhados(contorno: list[Ponto]) -> list[Ponto]:
     return saida
 
 
-def _ponto_interno(contorno: Sequence[Ponto]) -> Ponto:
-    """Ponto dentro do painel anti-horário: um pouco à esquerda do meio do lado mais comprido."""
-    n = len(contorno)
-    a, b = max(((contorno[i], contorno[(i + 1) % n]) for i in range(n)), key=lambda s: math.dist(*s))
-    comp = math.dist(a, b)
-    passo = min(0.01, comp / 4)
-    return (a[0] + b[0]) / 2 - (b[1] - a[1]) / comp * passo, (a[1] + b[1]) / 2 + (b[0] - a[0]) / comp * passo
-
-
 def diagonais_do_vazio(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
     """O X do vazio: de canto a canto. Quadrilátero: as duas diagonais. Outro polígono: os vértices mais perto dos
     cantos da caixa, em diagonal (hipótese D-31)."""

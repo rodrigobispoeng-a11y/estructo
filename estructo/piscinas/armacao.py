@@ -179,10 +179,6 @@ def _laje_da_parede(ent: an.EntradaPiscina, p: an.ParedeCalc) -> an.LajeCalc:
     return min(ent.lajes, key=lambda lj: abs(lj.z_media - p.z_base))
 
 
-def _cobrimento(rotulo: str, crit: dp.CriteriosDimensionamento) -> float:
-    return crit.cobrimento_solo if rotulo in ("externa", "inferior") else crit.cobrimento
-
-
 def _reforcos_de_canto(calc, ent, c_agua: float, c_sup: dict, lb, avisos: list) -> list:
     """Reforços de canto (pedido do Eng. Rodrigo, 28/11/2026 16h10; hipótese D-831, conservadora), barras em L no
     canto reentrante, do lado da água:

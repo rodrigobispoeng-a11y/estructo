@@ -92,24 +92,6 @@ def descricoes_fases(seg):
     return out
 
 
-def descricoes_muro(seg):
-    """Sequência do muro em L, com o que se verifica em cada fase, coerente com o item 8.50 (D-174): [dict(numero, texto, verifica)]."""
-    sec = seg['section']
-    tv = sec.get('travamento') or {}
-    estacas = (seg.get('foundation') or {}).get('type', 'direct') != 'direct'
-    base = ('Execução das estacas e da base' if estacas else 'Execução da base', '—')
-    haste = ('Execução da haste e dos contrafortes' if (sec.get('contrafortes') or {}).get('enabled') else 'Execução da haste', '—')
-    if not tv.get('enabled'):
-        seq = [base, haste, ('Reaterro e sobrecarga', 'Estabilidade, fundação e estrutura do muro livre')]
-    elif tv.get('sequencia') == 'reaterro_antes':
-        seq = [base, haste, ('Reaterro', 'Muro livre: tombamento, deslizamento e haste em balanço'),
-               ('Travamento do topo da haste', 'Haste travada: armadura pela envoltória das duas fases')]
-    else:
-        seq = [base, haste, ('Travamento do topo da haste', '—'),
-               ('Reaterro e sobrecarga', 'Haste travada; tombamento e deslizamento não se aplicam')]
-    return [dict(numero=k + 1, texto=t, verifica=v) for k, (t, v) in enumerate(seq)]
-
-
 def anotar(resumo_fases, seg):
     """Põe a descrição nas entradas do resumo, pela ordem das fases."""
     for e, d in zip(resumo_fases or (), descricoes_fases(seg)):

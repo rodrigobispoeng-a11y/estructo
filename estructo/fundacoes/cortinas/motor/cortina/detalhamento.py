@@ -63,7 +63,6 @@ from estructo.fundacoes.cortinas.motor.cortina import viga_coroamento as VG
 
 TOL = 1e-9
 BARRA_COMERCIAL = DT.BARRA_COMERCIAL
-ELEMENTOS = ('estaca', 'viga', 'vedacao')
 
 # ordem fixa das posições (as ausentes são puladas): estaca, viga, vedação
 ORDEM_PAPEIS = ('estaca_espiral', 'estaca_long', 'estaca_enrijecedor', 'estaca_anel',
@@ -90,20 +89,6 @@ HIPOTESES = [
     'N2 longitudinais com arranque de 40·Øl na viga, N3 enrijecedores em X, N4 anel e N5 estribos '
     'variáveis no cone de 100 cm; comprimentos sem ganchos nem traspasses (D-124).',
 ]
-
-
-# ============================================================================= fórmulas
-
-
-def area_segmento(R, h):
-    """Área do segmento circular de flecha h (m²) num círculo de raio R: R²·acos((R − h)/R) −
-    (R − h)·√(2Rh − h²) (geometria analítica; 0 ≤ h ≤ 2R). É a parte da estaca que entra numa faixa
-    de espessura h encostada à sua face (a vedação rente à face escavada, D-96)."""
-    if h <= 0.:
-        return 0.
-    h = min(h, 2. * R)
-    u = max(-1., min(1., (R - h) / R))
-    return R * R * math.acos(u) - (R - h) * math.sqrt(max(2. * R * h - h * h, 0.))
 
 
 # ============================================================================= contexto

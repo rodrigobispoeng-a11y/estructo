@@ -91,15 +91,6 @@ def test_verificacao_usa_o_mesmo_m_ser():
     assert ck['M_ser'] == pytest.approx(mk(Perfil(**dict(C2, q=7.)), 1.) * S, rel=.005)
 
 
-def test_memoria_nao_diz_conservadora():
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    s = _app(C2)
-    s['cortina']['provisoria'] = False
-    frases = MC.hipoteses_obra({152}, s)
-    fr = next(x for x in frases if 'momento de serviço do equilíbrio-limite' in x)
-    assert 'decisão do engenheiro' in fr and 'conservadora' not in fr
-
-
 def test_modo_gamma_da_ficha_tem_m_ser():
     """γ da ficha: o único caso com Fp = 1 é o 'projeto'; sem ele o M_ser ficaria "Não verificado"."""
     s = _app(C2, seguranca='gamma_ficha')

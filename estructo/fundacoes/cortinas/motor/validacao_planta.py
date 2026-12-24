@@ -28,12 +28,6 @@ from __future__ import annotations
 # 1 mm (ímã) ou digitadas; 1e-9 m só absorve o arredondamento do ponto flutuante.
 TOL = 1e-9
 
-# Limite PADRÃO do aviso de ângulo agudo (graus) — docs/DUVIDAS.md D-21. O valor usado é o
-# critério `acute_angle_min` dos trechos (murocalc.project.new_criteria; editável em Critérios,
-# decisão do engenheiro em 2026-10-22); esta constante é o padrão e o valor quando nenhum limite
-# é passado. Com θ = 30° a emenda em meia-esquadria tem 1/sen(θ/2) = 3,9 vezes a espessura.
-ANGULO_AGUDO_MIN = 30.
-
 
 def _cruz(p, q, r):
     """(q − p) × (r − p): > 0 se r está à esquerda de p→q (giro anti-horário)."""
@@ -153,16 +147,3 @@ def validar_cruzamentos(vertices, fechada, nomes) -> None:
         raise ValueError(mensagem_cruzamentos(pares, nomes, fechada, vertices))
 
 
-def angulo_canto(angulo):
-    """Ângulo do canto (0° a 180°) a partir do ângulo mostrado no vértice (D-18): na fechada o
-    interno pode passar de 180°; o canto é min(a, 360° − a). None (ponta da aberta) -> None."""
-    if angulo is None:
-        return None
-    return min(angulo, 360. - angulo)
-
-
-def angulo_agudo(angulo, limite=ANGULO_AGUDO_MIN) -> bool:
-    """True se o canto é mais agudo que `limite` (graus; estritamente menor). Padrão:
-    ANGULO_AGUDO_MIN; o projeto usa o limite do vértice (murocalc.planta.limites_agudos)."""
-    c = angulo_canto(angulo)
-    return c is not None and limite is not None and c < limite

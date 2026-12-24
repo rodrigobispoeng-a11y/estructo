@@ -12,7 +12,8 @@ Modelo VI ou na grelha da planta no Modelo IV. Este módulo lê o resultado e ve
 4. força cortante sem armadura, VSd ≤ VRd1 (19.4.1), fora da região de punção (2d da face do pilar
    ou o último contorno da armadura de punção, D-2814);
 5. punção dos pilares pelo CalcPunc (19.5), com a armadura de baixo como a tracionada. A norma permite descontar a reação do solo
-   dentro do contorno (19.5.2.1); aqui não se desconta, como o TQS (D-2815);
+   dentro do contorno (19.5.2.1); aqui não se desconta, como o TQS (D-2815).
+   Perto do bordo, o contorno abre a meia dimensão do pilar dele, com o momento no centro do contorno aberto (D-2815);
 6. armadura: malha corrida nas duas faces pela mínima e reforços intercalados nela, só onde o momento pede (D-2816).
 """
 from __future__ import annotations
@@ -469,6 +470,23 @@ def _taxa(malhas, reforcos, direcao: str, caixa, d: float) -> float:
     return min(2.0, as_ / (100.0 * 100.0 * d) * 100.0)
 
 
+def distancias_ao_bordo(laje, local, centro, ang: float, d: float) -> dict[str, float]:
+    """Face do pilar → distância (cm) dela ao contorno da laje, a menor entre as do meio da face e as das pontas de C′, a 2d dos
+    lados do pilar. `local`: a seção no sistema do pilar, girada de −`ang` em torno de `centro`."""
+    from estructo.puncao import do_modelo as dm
+    from estructo.puncao.calcpunc import parametros as pp
+    contorno = [dm._girar(tuple(map(float, q[:2])), -ang, centro) if ang else tuple(map(float, q[:2])) for q in laje.contorno]
+    x0, x1, y0, y1 = dm._caixa(local)
+    xs, ys = ((a - 2.0 * d, (a + b) / 2.0, b + 2.0 * d) for a, b in ((x0, x1), (y0, y1)))
+    raios = {pp.ESQUERDA: ((-1.0, 0.0), [(x0, y) for y in ys]), pp.DIREITA: ((1.0, 0.0), [(x1, y) for y in ys]),
+             pp.INFERIOR: ((0.0, -1.0), [(x, y0) for x in xs]), pp.SUPERIOR: ((0.0, 1.0), [(x, y1) for x in xs])}
+    saida = {}
+    for lado, (direcao, pontos) in raios.items():
+        # a ponta de C′ que já caiu fora da laje não existe: ali o contorno abriu no outro bordo
+        dentro = [p for i, p in enumerate(pontos) if i == 1 or pg.ponto_no_poligono(p, contorno) != pg.FORA]
+        saida[lado] = 100.0 * min(dm.alcance_no_poligono(contorno, p, direcao) for p in dentro)
+    return saida
+
 
 def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malhas, reforcos, par) -> tuple[list, list[str]]:
     """([PuncaoPilar], o que não foi verificado). `esforcos`: pilar → [(combinação de ELU, N, Mx, My)], a ação do pilar no radier (kN, kN·m, eixos globais)."""
@@ -483,6 +501,7 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
     crit = pp.Criterios(kn_por_tf=dm.KN_POR_TF, gama_f=1.0, fyk=par.fyk, rho_das_barras=False, detalhe_estribo=estilo,
                         armadura_obrigatoria=minima in dm.ARMADURA_MINIMA,
                         obrigatoria_modo=dm.ARMADURA_MINIMA.get(minima, pp.OBRIGATORIA_CONTORNO))
+    aberto = dm._sim(dm._crit(projeto, edificio, "puncao_radier_contorno_aberto", pav.id))
     saida, faltam = [], []
     for pilar, lance, poli in pilares:
         try:
@@ -504,10 +523,11 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
             if cp.circular and cp.posicao != "interno":
                 raise dm.ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
+            bordo = None if cp.circular or not aberto else distancias_ao_bordo(laje, local, centro, ang, d)
             entrada = calc.Entrada(cp, calc.Laje(h=laje.espessura * 100.0, dx=dx, dy=dy, fck=par.fck, rho_x=rho[0], rho_y=rho[1],
                                                  cobrimento=par.cobrimento * 100.0),
-                                   dm.carregamentos(es, cp.livres), calc.ArmaduraPuncao(tipo, phi),
-                                   dm.furos_perto(laje, centro, caixa, d, ang), crit)
+                                   dm.carregamentos(es, frozenset() if bordo is not None else cp.livres), calc.ArmaduraPuncao(tipo, phi),
+                                   dm.furos_perto(laje, centro, caixa, d, ang), crit, bordo=bordo)
             p = dm.PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, cp.posicao, centro, entrada, es, angulo=ang)
             p.resultado = calc.calcular(entrada)
             p.detalhamento = dt.detalhar(p.resultado)

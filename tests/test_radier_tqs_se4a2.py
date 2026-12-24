@@ -91,3 +91,11 @@ def test_armadura_como_a_do_tqs(tqs):
     assert [m.as_min for m in r.malhas] == pytest.approx([9.0] * 4)
     assert all(m.as_efetiva >= 9.31 for m in r.malhas) and not r.reforcos
     assert len(r.puncao) == 6 and all(p.resultado.precisa_armadura and p.ok for p in r.puncao)
+
+
+def test_puncao_como_a_do_tqs(tqs):
+    """SE.4c (D-2815): τSd a 2d nos seis pilares: 0,44, 0,43, 0,42, 0,42, 0,45 e 0,45 MPa. Tolerância de 6 %: aqui o d é o das barras reais, 54,6
+    contra 56,5 cm, 1 tf vale 9,80665 kN (o TQS usa 10) e o TQS termina o contorno do P1 e do P2 num vértice junto de x = 0."""
+    proj, ed, portico = tqs
+    (r,) = ra.do_edificio(proj, ed, portico)
+    assert [p.resultado.c1.tau_sd for p in r.puncao] == pytest.approx([0.44, 0.43, 0.42, 0.42, 0.45, 0.45], rel=0.06)

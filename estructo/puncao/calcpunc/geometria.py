@@ -207,6 +207,34 @@ def contorno_retangular(b: float, h: float, r: float, livres: frozenset[str] = f
     return Contorno(pecas)
 
 
+def cortar_no_bordo(contorno: Contorno, limites: dict[str, float]) -> Contorno:
+    """Estructo SE.4c (D-2815): as partes do contorno do lado de dentro das retas paralelas aos bordos da laje. `limites`:
+    lado → coordenada da reta (x no esquerdo e no direito, y no inferior e no superior)."""
+    pecas = contorno.pecas
+    for lado, v in limites.items():
+        eixo, sinal = ("x" if lado in (pm.ESQUERDA, pm.DIREITA) else "y"), (1.0 if lado in (pm.ESQUERDA, pm.INFERIOR) else -1.0)
+        partes: list[Peca] = []
+        for p in pecas:
+            cortes = [0.0, 1.0]
+            if isinstance(p, Segmento):
+                a, b = (p.x0, p.x1) if eixo == "x" else (p.y0, p.y1)
+                if abs(b - a) > EPS:
+                    cortes.append((v - a) / (b - a))
+            elif p.r > EPS:
+                c = (v - (p.cx if eixo == "x" else p.cy)) / p.r
+                if abs(c) < 1.0:
+                    base = math.acos(c) if eixo == "x" else math.asin(c)
+                    for ang in (base, -base if eixo == "x" else math.pi - base):
+                        cortes += [(ang + k * DOIS_PI - p.t0) / (p.t1 - p.t0) for k in (-2, -1, 0, 1, 2)]
+            cortes = sorted(t for t in cortes if 0.0 <= t <= 1.0)
+            for t0, t1 in zip(cortes, cortes[1:]):
+                meio = p.ponto((t0 + t1) / 2.0)[0 if eixo == "x" else 1]
+                if t1 - t0 > EPS and sinal * (meio - v) > 0.0:
+                    partes.append(p.trecho(t0, t1))
+        pecas = partes
+    return Contorno(list(pecas))
+
+
 def contorno_circular(diametro: float, r: float) -> Contorno:
     """Contorno a distância r de um pilar circular (interno)."""
     return Contorno([Arco(0.0, 0.0, diametro / 2.0 + r, 0.0, DOIS_PI)])

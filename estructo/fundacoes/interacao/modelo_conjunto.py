@@ -296,6 +296,12 @@ def chave(projeto, edificio) -> str | None:
 _ULTIMO: dict[str, ModeloConjunto] = {}
 
 
+def serve(projeto, edificio, modelo) -> bool:
+    """Se o `modelo` guardado vale como está: no edifício só com sapatas, com a fundação agregada, o de sapatas na base dos critérios não vale mais."""
+    from estructo.criterios import valor_efetivo
+    return modelo.completo or round(float(valor_efetivo(BASE_DO_PORTICO, projeto.criterios, edificio.norma, edificio=edificio.id).valor)) != mbl.DISCRETIZADA
+
+
 def guardar(chave_: str | None, modelo: ModeloConjunto) -> None:
     """O último modelo calculado, do global, da janela da interação ou do visualizador de esforços, com a `chave` dele."""
     if chave_ is not None:
@@ -376,7 +382,7 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
     modelo._dados_tubuloes = {t.id: mtb.dados_do_tubulao(projeto, edificio, pav, t) for pav, t in lista}
     tipos = {c.id: c.tipo for c in snap.casos}
     modelo.tubuloes = tuple(tubuloes_do_conjunto.elementos(
-        edificio, modelo, lista, modelo._dados_tubuloes, lambda c: any(g and tipos.get(k) == cb.VENTO for k, g in c.parcelas),
+        edificio, modelo, lista, modelo._dados_tubuloes, lambda c: cb.vento_principal(tipos, c.parcelas),
         {m: mbl.fatores(projeto, edificio, m)[0] for m in modelo.modelos}))
     if modelo.tubuloes:
         outras = bool(modelo.elementos or modelo.rasas)
@@ -415,7 +421,7 @@ def _sapatas(projeto, edificio, snap, modelo: ModeloConjunto, por_modelo: dict) 
             casos[PESO_DO_BLOCO] = s.deslocamentos_do_peso()
     modelo._sapatas = por_modelo
     lista, tipos = [(pav, s) for _i, pav, s in msa.discretizadas(edificio, snap)], {c.id: c.tipo for c in snap.casos}
-    modelo.sapatas_no_solo = tuple(sapatas_do_conjunto.elementos(edificio, modelo, lista, lambda c: any(g and tipos.get(k) == cb.VENTO for k, g in c.parcelas)))
+    modelo.sapatas_no_solo = tuple(sapatas_do_conjunto.elementos(edificio, modelo, lista, lambda c: cb.vento_principal(tipos, c.parcelas)))
     modelo.sapatas -= len(lista)
     modelo.completo = bool(lista) or any(i in {s.id for pav in edificio.pavimentos for s in getattr(pav, "sapatas", ()) or ()} for i, _t in modelo.fora) or not (
         msa.tem_molas(edificio))

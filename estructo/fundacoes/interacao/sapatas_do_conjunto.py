@@ -3,7 +3,7 @@ característica. Sem Qt.
 
 A malha dá a distribuição da tensão com molas que também tracionam. Quando parte da base levanta, a tensão da borda comprimida é maior: vale a maior entre a
 da malha e a da base rígida sobre o solo que só comprime (`bases.verificar`), com a força e os momentos que a malha passa ao solo. O recalque é o da bacia
-do edifício, com as vizinhas. A tensão admissível sobe 15 % nas combinações com vento (NBR 6122:2022, 6.3.2)."""
+do edifício, com as vizinhas. A tensão admissível sobe 15 % com o vento como ação principal (NBR 6122:2022, 6.3.2)."""
 from __future__ import annotations
 
 import math

@@ -219,7 +219,7 @@ def _tubulao(modelo, e, k: int, p, tabela, largura) -> list:
          p(f"Pavimento {e.pavimento}, " + ("pilar " if len(e.pilares) == 1 else "pilares ") + ", ".join(e.pilares) + f". Fuste ø{_n(100 * g.fuste, 0)} cm, base "
            f"ø{_n(100 * g.base, 0)} cm com {_n(100 * g.altura_base, 0)} cm de altura" + (f" (β = {_n(g.beta)}°)" if g.alargado else "") + f", {_n(g.comprimento, 2)} m, topo na "
            f"cota {_n(e.cota, 2)} m e fundo na {_n(e.base.cota, 2)} m. Volume {_n(g.volume, 2)} m³, peso {_f(e.peso)} {f}. Solo: {e.sondagem}."),
-         p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior nas combinações com vento (NBR 6122:2022, 6.3.2). CRV "
+         p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior com o vento como ação principal (NBR 6122:2022, 6.3.2). CRV "
            f"{_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. O atrito do fuste não conta."),
          *(p(f"{t[0].upper()}{t[1:]}", "nota") for t in (*(f"{x.texto} ({x.referencia})" for x in e.faltas), *e.avisos, *e.solo.memoria)),
          p("Base nas combinações características", "h2")]
@@ -324,12 +324,12 @@ def _sapata(modelo, e, k: int, p, tabela, largura) -> list:
             p(f"Pavimento {e.pavimento}, " + ("pilar " if len(e.pilares) == 1 else "pilares ") + ", ".join(e.pilares) + f". Base de {_medidas(e)} cm, "
               f"{'rígida' if e.rigida else 'flexível'}, em malha de {e.divisoes[0]} × {e.divisoes[1]} divisões, fundo na cota {_n(e.base.cota, 2)} m. Peso {_f(e.peso)} {f}"
               + (f", reaterro {_f(e.reaterro)} {f}" if e.reaterro else "") + f". Solo: {e.sondagem}."),
-            p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior nas combinações com vento (NBR 6122:2022, 6.3.2). CRV e CRH de {crv} {f}/m³, "
+            p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior com o vento como ação principal (NBR 6122:2022, 6.3.2). CRV e CRH de {crv} {f}/m³, "
               "antes dos fatores das molas."),
             *(p(f"{t[0].upper()}{t[1:]}", "nota") for t in (*e.avisos, *e.solo.memoria)), KeepTogether([p(f"Maior tensão característica na malha ({up})", "h2"), _base_em_planta(modelo, e, largura - 12)]),
             p("Base nas combinações características" + (" que mandam" if len(casos) < len(e.casos) else ""), "h2"),
             tabela(["Combinação", *(["Molas"] if varios else []), f"N no fundo ({f})", f"Mx ({mom})", f"My ({mom})", f"σ máx. ({up})", f"σ mín. ({up})", f"σ adm. ({up})",
-                    "Base (%)", "Recalque (mm)", "Situação"], linhas, (14, *([10] if varios else []), 11, 10, 10, 10, 10, 10, 9, 11, 11)),
+                    "Base (%)", "Recalque (mm)", "Situação"], linhas, (17, *([13] if varios else []), 11, 9, 9, 9.5, 9.5, 9.5, 9, 13.5, 13)),
             p("N com o peso da sapata e do reaterro. Mx e My: nos eixos da base, em torno do centro dela. σ máx.: a maior entre a da malha e a da base rígida sobre o solo que só "
               "comprime. σ mín. negativa: mola tracionada. Base (%): a parte em contato com o solo."
               + (f" Das {len(e.casos)} situações, as {len(casos)} de maior e menor valor de cada grandeza e as que não atendem." if len(casos) < len(e.casos) else ""), "nota")]

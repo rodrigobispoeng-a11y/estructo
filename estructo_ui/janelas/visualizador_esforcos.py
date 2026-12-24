@@ -3256,8 +3256,11 @@ class VisualizadorEsforcos(QWidget):
             if aviso is not None and aviso.cancelar():
                 raise Cancelado
         chave = modelo_conjunto.chave(self.projeto, self.edificio)
+        pronto = modelo_conjunto.guardado(chave)
+        if pronto is not None and not modelo_conjunto.serve(self.projeto, self.edificio, pronto):
+            pronto = None
         try:
-            r = bv.calcular(self.projeto, self.edificio, modelo_conjunto.guardado(chave), checar)
+            r = bv.calcular(self.projeto, self.edificio, pronto, checar)
         except Cancelado:
             return None
         modelo_conjunto.guardar(chave, r.modelo)

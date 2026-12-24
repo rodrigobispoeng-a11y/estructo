@@ -591,7 +591,7 @@ class JanelaInteracao(QDialog):
                  e.situacao), e, CORES.verde_ok if e.situacao == mc.ATENDE else CORES.vermelho,
                 f"Pavimento {e.pavimento}. Sapata {'rígida' if e.rigida else 'flexível'}, em malha de {e.divisoes[0]} × {e.divisoes[1]} divisões. Solo: {e.sondagem}. "
                 f"Peso da sapata {_forca(e.peso)} {f}" + (f", do reaterro {_forca(e.reaterro)} {f}" if e.reaterro else "") + f". Tensão admissível {_pressao(e.solo.tensao)} {u} "
-                f"por {e.solo.regra}, 15 % maior nas combinações com vento. CRV {_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. Dois cliques mostram a "
+                f"por {e.solo.regra}, 15 % maior com o vento como ação principal. CRV {_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. Dois cliques mostram a "
                 "sapata na planta.")
 
     def _casos_da_sapata(self, e) -> None:
@@ -655,7 +655,7 @@ class JanelaInteracao(QDialog):
                  _pressao(t.maxima) if t else "—", _pressao(pior.verificacao.admissivel), _n(pior.aproveitamento, 2) if t else "—",
                  f"{_n(100 * e.comprimida, 0)} %", _n(1000 * e.recalque, 1), e.situacao), e, CORES.verde_ok if e.situacao == mc.ATENDE else CORES.vermelho,
                 f"Pavimento {e.pavimento}. Solo: {e.sondagem}. N no fundo até {_forca(e.nk_max)} {f}, com o peso próprio de {_forca(e.peso)} {f}. Tensão admissível {_pressao(e.solo.tensao)} {u} "
-                f"por {e.solo.regra}, 15 % maior nas combinações com vento. CRV {_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. Dois cliques mostram o "
+                f"por {e.solo.regra}, 15 % maior com o vento como ação principal. CRV {_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. Dois cliques mostram o "
                 "tubulão na planta." + (f" {e.sem_armadura}" if e.sem_armadura else ""))
 
     def _bases_do_tubulao(self, e) -> None:

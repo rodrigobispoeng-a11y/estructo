@@ -249,3 +249,28 @@ def test_contorno_por_qualquer_canto(inicio, sentido):
         casos.append(e.casos[0])
     a, b = casos
     assert (b.n, b.mx, b.my, b.tensao) == pytest.approx((a.n, a.mx, a.my, a.tensao), rel=1e-6, abs=1e-4)      # My é zero, a menos do arredondamento
+
+
+@pytest.mark.parametrize("fator, sobe", [(1.0, 1.15), (0.6, 1.0)])
+def test_admissivel_so_sobe_com_o_vento_principal(monkeypatch, fator, sobe):
+    """NBR 6122:2022, 6.3.2: 15 % só com o vento como ação variável principal (fator 1); com ψ0 = 0,6 ele é secundário."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    ed, projeto = modelo(profundidade=0.6, tensao_admissivel=400.0)
+
+    def com_vento(p, e):
+        s, r, _c, a = resolver(FORCAS)(p, e)
+        s = replace(s, casos=type(s.casos)(replace(c, tipo=cb.VENTO) if c.id == "Variável" else c for c in s.casos))
+        return s, r, [cm.CombinacaoAnalise("CAR2", cb.CARACTERISTICA, (("PP", 1.0), ("Variável", fator)))], a
+    [e] = mc.calcular(projeto, ed, com_vento, sapatas=True).sapatas_no_solo
+    assert e.casos[0].verificacao.admissivel == pytest.approx(400.0 * sobe)
+
+
+def test_modelo_guardado_sem_as_sapatas_nao_serve_a_fundacao_agregada():
+    ed, projeto = modelo(profundidade=0.6)
+    agregada = projeto.criterios
+    projeto.criterios = [c for c in agregada if c.chave != mc.BASE_DO_PORTICO]
+    do_global, da_janela = (mc.calcular(projeto, ed, resolver(FORCAS), sapatas=s) for s in (False, True))
+    assert not do_global.completo and mc.serve(projeto, ed, do_global)
+    projeto.criterios = agregada
+    assert not mc.serve(projeto, ed, do_global) and mc.serve(projeto, ed, da_janela)

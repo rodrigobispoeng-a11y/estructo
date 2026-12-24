@@ -6,5 +6,8 @@
 - Janela: aba «Sapatas», com tensões, área comprimida, recalque e a tensão em planta. Visualizador: malha, molas, reações e a tabela da sapata.
   Relatório em PDF: resumo e uma página por sapata, com as combinações que mandam.
 - Oráculos: N/A ± M/W, rigidez da base à mão, viga de Hetényi na flexível, e o pórtico resolvido de uma vez com todas as barras e molas.
+- Achado da revisão, corrigido também nos tubulões e no radier: os 15 % na tensão admissível (e o aumento na estaca do radier) entravam com qualquer parcela de vento;
+  a NBR 6122:2022, 6.3.2 só dá o aumento com o vento como ação variável principal (`cargas.vento_principal`). Reprocessar os tubulões na interação e os
+  radiers com vento.
 - Hipóteses na D-2882. Capturas: `tools/bench/capturar_se3f.py`.
 - Falta: vigas de rigidez (SE.3f2), bloco flexível com vários pilares (SE.3f3) e um exemplo do TQS de sapata flexível e associada.

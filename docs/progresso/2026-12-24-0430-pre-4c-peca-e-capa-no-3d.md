@@ -25,4 +25,4 @@ toca a folga da ponta), também corrigidos e testados.
 - Conferir na PRE.2 se a altura total do TQS inclui a mesa (D-2789).
 - Defeito anterior a este item, também no moldado no local: apagar um pilar que só toca o canto estendido de duas vigas deixa o recorte antigo na viga
   até reabrir o 3D (`fechar_cantos` estende a viga depois da busca dos vizinhos). Precisa de item próprio.
-- Ok visual do Eng. Rodrigo para o 3D e o painel.
+- Nenhuma de tela: ok visual do Eng. Rodrigo em 24/12/2026 (3D e painel).

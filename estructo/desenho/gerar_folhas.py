@@ -679,6 +679,8 @@ def _planta_das_estacas(planta):
         return planta(pav, escala, locacao=le.LOCACAO_ESTACAS)
     if getattr(planta, "marca_da_estrutura", None) is not None:
         planta_estacas.marca_da_estrutura = planta.marca_da_estrutura       # EM.25
+    if getattr(planta, "escala_da_vista", None) is not None:
+        planta_estacas.escala_da_vista = planta.escala_da_vista         # GD.26
     if getattr(planta, "marca", None) is not None:
         planta_estacas.marca, planta_estacas.locacao = planta.marca, le.LOCACAO_ESTACAS
     return planta_estacas
@@ -710,11 +712,13 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
     if getattr(planta, "marca", None) is not None:
         planta_lembrada.marca = planta.marca          # EM.21
         planta_lembrada.locacao = getattr(planta, "locacao", "")
+    if getattr(planta, "escala_da_vista", None) is not None:
+        planta_lembrada.escala_da_vista = planta.escala_da_vista        # GD.26
     if getattr(planta, "marca_da_estrutura", None) is not None:
         planta_lembrada.marca_da_estrutura = planta.marca_da_estrutura          # EM.25
     # GD.21 (22/12/2026): também uma vez só, e não a cada formato: o corte de cada escala, a caixa de cada desenho e as
     # cotas automáticas da planta (a mesma diferença entra e sai)
-    caixas, cotas, corte_lembrado = {}, {}, corte
+    caixas, cotas, textos, corte_lembrado = {}, {}, {}, corte
     if corte is not None and _corte_com_escala(corte):
         def corte_lembrado(pav, escala):
             chave = ("corte", pav, escala, len(pavimento.desenhos))
@@ -732,7 +736,7 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
         folha.formato = formato
         # nos formatos de passagem, sem refazer em outras escalas
-        info = {"so_na_vista": i < len(formatos) - 1, "caixas": caixas, "cotas": cotas}
+        info = {"so_na_vista": i < len(formatos) - 1, "caixas": caixas, "cotas": cotas, "textos": textos}
         difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte_lembrado, criterios, r, info)
         ultimo = i == len(formatos) - 1
         if not ultimo and "vista" in info and info["usada"] != info["vista"]:
@@ -754,7 +758,7 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         for formato_menor in formatos:
             antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
             folha.formato = formato_menor
-            info = {"escala_fixa": usada, "caixas": caixas, "cotas": cotas}
+            info = {"escala_fixa": usada, "caixas": caixas, "cotas": cotas, "textos": textos}
             difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte_lembrado, criterios, r,
                                               info)
             if info.get("usada") == usada or formato_menor == formatos[-1]:
@@ -788,6 +792,14 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             medido = plf.separar_tabela(dxf)[0] if sem_tabela else dxf
             caixas[chave] = (dxf, plf._caixa_mm(medido))          # com o desenho: o id não volta noutro
         return caixas[chave][1]
+
+    textos = (info or {}).get("textos", {})
+
+    def texto_de(dxf) -> dict:
+        """O texto e a assinatura do desenho, feitos uma vez por desenho (GD.26: o corte era gravado a cada formato)."""
+        if id(dxf) not in textos:
+            textos[id(dxf)] = (dxf, plf._texto_e_assinatura(dxf))
+        return textos[id(dxf)][1]
 
     def caixa_de(dxf, sem_tabela=False):
         return plf.caixa_do_documento(caixa_mm_de(dxf, sem_tabela))
@@ -848,7 +860,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             r.resumo.append(f"Corte esquemático — {pavimento.nome}: área reservada ajustada a "
                             f"{folha.area_corte[0]:g} × {folha.area_corte[1]:g} mm, em 1:{n}")
         doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, n, pavimento.id,
-                            caixa_mm_de(dxf))
+                            caixa_mm_de(dxf), texto_de(dxf))
         _marcar_da_estrutura(doc, planta, folha, n)
         # centrado na largura e assentado no pé da área (08/12/2026, folha 002 da OBRA-3: como na entrega, o corte junto
         # do pé da folha deixa acima dele a altura do detalhe típico da sapata)
@@ -882,11 +894,18 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         if por(doc, [(n, pos)]) is None:
             r.nao_couberam.append(doc.nome)
     if planta is not None and plf.TIPO_PLANTA not in tem:
-        dxf, n = planta(pavimento.id)
-        n = int(n)
-        if getattr(c, "cotas_internas_formas", True) and _cotar_planta(
-                edificio, pavimento, n, difs, (info or {}).get("cotas")):
-            dxf = planta(pavimento.id)[0]         # a planta com as cotas novas
+        escala_da_vista = getattr(planta, "escala_da_vista", None)
+        if escala_da_vista is not None:             # GD.26: as cotas antes, e a planta desenhada já com elas
+            n = int(escala_da_vista())
+            if getattr(c, "cotas_internas_formas", True):
+                _cotar_planta(edificio, pavimento, n, difs, (info or {}).get("cotas"))
+            dxf = planta(pavimento.id)[0]
+        else:
+            dxf, n = planta(pavimento.id)
+            n = int(n)
+            if getattr(c, "cotas_internas_formas", True) and _cotar_planta(
+                    edificio, pavimento, n, difs, (info or {}).get("cotas")):
+                dxf = planta(pavimento.id)[0]         # a planta com as cotas novas
         nome = (f"Planta de locação das estacas — {pavimento.nome}" if getattr(folha, "locacao", "")
                 else f"Planta de fôrmas — {pavimento.nome}")
         usada = None

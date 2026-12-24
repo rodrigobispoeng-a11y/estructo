@@ -164,6 +164,24 @@ def _sobrepor(a: list[tuple[float, float]], b: tuple[float, float]) -> list[tupl
     return [(max(t0, b[0]), min(t1, b[1])) for t0, t1 in a if min(t1, b[1]) - max(t0, b[0]) > 1e-9]
 
 
+def _nas_pontas(antes: list, depois: list) -> list[tuple[float, list[float]]]:
+    """[(comprimento, m_n por combinação)] do corte que passa num nó: `antes` e `depois` são os trechos (t0, t1, m_n) das
+    barras que acabam e das que começam nele. O corte se parte nas bordas das faixas; em cada parte vale a média dos dois
+    lados ou, onde só um tem barra, o valor dele."""
+    cortes: list[float] = []
+    for t in sorted(t for lado in (antes, depois) for t0, t1, _m in lado for t in (t0, t1)):
+        if not cortes or t - cortes[-1] > 1e-6:
+            cortes.append(t)
+    saida = []
+    for t0, t1 in zip(cortes, cortes[1:]):
+        tm = (t0 + t1) / 2.0
+        lados = [[m for a, b, m in lado if a < tm < b] for lado in (antes, depois)]
+        lados = [[sum(v) for v in zip(*ms)] for ms in lados if ms]
+        if lados:
+            saida.append((t1 - t0, [sum(v) / len(lados) for v in zip(*lados)]))
+    return saida
+
+
 def momento_no_corte(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto, regiao: Sequence[Ponto],
                      ncomb: int) -> tuple[list[float], list[float], list[float]]:
     """Momento total (kN·m) na linha de corte que passa por `origem` com a `normal` dada (unitária), restrito à
@@ -175,8 +193,15 @@ def momento_no_corte(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto,
     dentro = _intervalos_no_poligono(origem, u, regiao)
     total = [0.0] * ncomb
     pmax, pmin = [-math.inf] * ncomb, [math.inf] * ncomb
-    # o corte que passa exatamente num nó pega as duas barras do alinhamento com o mesmo trecho: vale a média delas
-    pedacos: dict[tuple, list] = {}
+    # o corte que passa exatamente num nó pega as barras que acabam nele e as que começam nele: nos trechos em que as duas
+    # cobrem a mesma largura vale a média (`_nas_pontas`), também quando a largura ou a linha muda no nó
+    pontas: dict[tuple, tuple[list, list]] = {}
+
+    def soma(comp, mn):
+        for k in range(ncomb):
+            total[k] += mn[k] * comp
+            pmax[k] = max(pmax[k], mn[k])
+            pmin[k] = min(pmin[k], mn[k])
     for c in campos:
         faixa = _intervalo_na_faixa(origem, u, c)
         if faixa is None:
@@ -185,23 +210,26 @@ def momento_no_corte(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto,
         if not trechos:
             continue
         d = c.direcao()
-        cos2 = (d[0] * normal[0] + d[1] * normal[1]) ** 2
+        cos = d[0] * normal[0] + d[1] * normal[1]
+        cos2 = cos ** 2
         if cos2 < 1e-12:
             continue
-        lateral = (c.a[0] - origem[0]) * (-d[1]) + (c.a[1] - origem[1]) * d[0]
+        comp_barra = math.dist(c.a, c.b)
         for t0, t1 in trechos:
             tm = (t0 + t1) / 2.0
             p = (origem[0] + tm * u[0], origem[1] + tm * u[1])
             s = (p[0] - c.a[0]) * d[0] + (p[1] - c.a[1]) * d[1]
-            chave = (round(d[0], 6), round(d[1], 6), round(lateral, 6), round(t0, 6), round(t1, 6))
-            pedacos.setdefault(chave, []).append((t1 - t0, [m * cos2 for m in c.no_ponto(s)]))
-    for lista in pedacos.values():
-        comp = lista[0][0]
-        for k in range(ncomb):
-            mn = sum(v[k] for _c, v in lista) / len(lista)
-            total[k] += mn * comp
-            pmax[k] = max(pmax[k], mn)
-            pmin[k] = min(pmin[k], mn)
+            mn = [m * cos2 for m in c.no_ponto(s)]
+            if 1e-6 < s < comp_barra - 1e-6:
+                soma(t1 - t0, mn)
+                continue
+            sinal = 1.0 if cos > 0.0 else -1.0
+            chave = (round(sinal * d[0], 6) + 0.0, round(sinal * d[1], 6) + 0.0)
+            depois = (s <= 1e-6) == (cos > 0.0)            # a barra fica do lado para onde a normal aponta
+            pontas.setdefault(chave, ([], []))[depois].append((t0, t1, mn))
+    for lados in pontas.values():
+        for comp, mn in _nas_pontas(*lados):
+            soma(comp, mn)
     pmax = [0.0 if v == -math.inf else v for v in pmax]
     pmin = [0.0 if v == math.inf else v for v in pmin]
     return total, pmax, pmin

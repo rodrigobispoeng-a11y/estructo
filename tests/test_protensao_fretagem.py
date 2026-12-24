@@ -119,3 +119,21 @@ def test_fretagem_no_documento_e_na_tabela():
     # com toda a armadura da viga (estribos com gancho de 135°, longitudinais, pele): nenhuma ocorrência na fretagem
     todas = oc.verificar(c.barras, c.hospedeiros, c.contatos)
     assert not [o for o in todas if any(i.startswith("fretagem") for i in o.ids)]
+
+
+def test_detalhe_da_fretagem_nao_encosta_na_secao_da_passiva(monkeypatch):
+    """D-1768 (OBRA-15, viga de 125): o que sai à esquerda do título do detalhe fica a pelo menos 0,8 cm de papel
+    (40 cm em 1:50) do último estribo e das chamadas dele. O afastamento do título em zero força o caso."""
+    from estructo.protensao import desenho as pdes
+    from test_protensao_secoes_eixos import _processa
+    monkeypatch.setattr(pdes, "AFASTAMENTO_FRETAGEM", 0.0)
+    v, vp = _processa()
+    doc = pdes.documento(vp, v)
+    info = doc.aplicacao["protensao"]
+    ids = set(info["fretagem"]["objetos"])
+    x_det = min(x for o in doc.objetos if o.id in ids and o.nivel in (pdes.vd.N_TEXTOS, pdes.vd.N_TEXTOS_ARMACAO)
+                for x in pdes._xs_do_objeto(o))
+    chamadas = [o for o in doc.objetos if o.id not in ids and o.anotacao is not None
+                and str(o.anotacao.texto or "").startswith("C=")]
+    direita = max(pdes._xs_do_objeto(o)[1] for o in chamadas)      # a do estribo, a mais à direita da seção
+    assert x_det - direita >= 0.40 - 1e-6

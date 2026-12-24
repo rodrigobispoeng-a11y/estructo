@@ -65,6 +65,7 @@ class Peca:
     eixo_quebrado: bool = False     # pilar inclinado com um desvio por lance: o comprimento sai pelo eixo reto
     dentes: tuple = (None, None)    # viga: (comprimento, altura desde o topo) do dente em cada ponta
     dentes_de_fora: bool = False    # dente pedido que não cabe na peça e ficou de fora
+    cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
 
     @property
@@ -419,7 +420,7 @@ def _do_pilar(edificio, pilar) -> Peca | None:
     embutimento = min(max(nivel - z0, 0.0), float(pilar.altura_fundacao or 0.0)) * k     # o rebaixo da base não é cálice
     na_fundacao = pilar.nasce_em in (APOIOS_PILAR[0], APOIOS_PILAR[3])
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                sem_embutimento=na_fundacao and embutimento <= TOL,
+                cota_base=None if k != 1.0 else z0, sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 
 

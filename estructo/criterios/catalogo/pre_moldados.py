@@ -26,8 +26,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       16.0, 3.0, 60.0, "comprimento", "D-2786 (fabricação e transporte)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_peso_maximo", "Pré-moldados: peso máximo da peça", _G,
                       24.0 * KN_POR_TF, 10.0, 1000.0, "forca", "D-2786 (içamento e transporte)", _ESC, _DIM),
+    # PRE.16a (D-2788): o desenho de fôrma no formato do TQS
     DefinicaoCriterio("pre_moldados_escala_forma", "Pré-moldados: escala do desenho de fôrma da peça, 1:N", _G,
-                      25.0, 10.0, 100.0, "adimensional", "D-2786 (escala do detalhamento do escritório)", _ESC, _DIM),
+                      50.0, 10.0, 100.0, "adimensional", "D-2788", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_escala_secao", "Pré-moldados: escala das seções no desenho de fôrma, 1:N", _G,
+                      25.0, 5.0, 100.0, "adimensional", "D-2788", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alca_viga",
+                      "Pré-moldados: distância da alça de içamento à ponta da viga armada, fração do comprimento", _G,
+                      0.20, 0.05, 0.40, "adimensional", "D-2788", _ESC, _DIM),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

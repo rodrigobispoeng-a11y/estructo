@@ -740,11 +740,11 @@ def interromper_no_degrau_do_fundo(barras: list[BarraViga], ent, pv, ini: float,
       gancho a 90° (9.4.2.3). Num apoio com mais de `GANCHO_NO_DEGRAU_ATE`·φ ela fica reta, como estava. O positivo
       cortado e o reforço só mudam se passariam da face oposta;
     - lado mais raso: nada muda; a barra entra reta no concreto do lado mais fundo.
-    Barra «do lado mais fundo»: a que tem o meio nele. Degrau fora dos apoios: a barra que tem mais de ℓb no lado fundo se
-    parte em duas, a funda com o gancho até o cobrimento da face do degrau e a rasa ℓb para dentro do
+    Barra «do lado mais fundo»: a que tem o meio nele. Degrau fora dos apoios, e no apoio quando além dele não haveria outra
+    barra de baixo: a barra se parte em duas, a funda com o gancho até o cobrimento da face do degrau e a rasa ℓb para dentro do
     lado fundo (V126 e V102 da OBRA-2 no TQS: perna na altura toda e 52 cm de traspasse). `lb(φ)`: ℓb (m) embaixo; `compressao(apoio, qtd, φ)`: quanto (m) a barra que cobre a As′ do apoio
     passa da face, ou 0. Muda `barras` no lugar; repetir a chamada não
-    muda mais nada, salvo com um degrau no vão a menos de ℓb de outro, em que a barra do meio ainda pode encurtar."""
+    muda mais nada, salvo com um degrau a menos de ℓb de outro, em que a barra do meio ainda pode encurtar."""
     c = pv.cobrimento
     for a, b, funda_esq, ap in degraus_do_fundo(ent, ini, fim):
         h_fundo = ent.secao(a - 1e-4 if funda_esq else b + 1e-4)[1] * CM
@@ -777,6 +777,18 @@ def interromper_no_degrau_do_fundo(barras: list[BarraViga], ent, pv, ini: float,
         resiste = sum(x.qtd * x.mrd_barra * parcela(x) for x in chegam)
         md = max(0.0, extremo(decalada.x, decalada.m_max, a, b, maior=True)[1])
         razao = min(1.0, md / resiste) if resiste > 0.0 else 0.0
+        # além da face oposta (ou do degrau), as barras que ficam; onde elas não cobrem, a barra cortada deixa uma rasa
+        ficam = sorted((x.s0, x.s1) for x in barras if x.face == INFERIOR
+                       and not any(x is y and (ponta(y) - limite) * sentido > 1e-6 for y in chegam))
+
+        def descoberta(x: BarraViga) -> bool:
+            """Algum trecho de mais de 1 cm entre o degrau e a ponta da barra ficaria sem barra de baixo."""
+            de, ate = (b, x.s1) if funda_esq else (x.s0, a)
+            for s0, s1 in ficam:
+                if s0 <= de + 0.01:
+                    de = max(de, s1)
+            return ate > de + 0.01
+
         onde = f"em {ap.nome}" if ap is not None else f"no degrau em s = {_n(a, 2)} m"
         for x in chegam:
             if fica(x) or (ponta(x) - limite) * sentido <= 1e-6 and (x.gancho_d if funda_esq else x.gancho_e) > 0.0:
@@ -814,24 +826,38 @@ def interromper_no_degrau_do_fundo(barras: list[BarraViga], ent, pv, ini: float,
                         k = next(i for i, y in enumerate(barras) if y is x)
                         barras[k] = replace(x, **{"s1" if funda_esq else "s0": round(chegada + sentido * ate, 4)})
                         continue
-            if razao_x > 0.0 and an.lb_nec > reto + perna + 1e-6:
+            # a rasa segue do degrau à ponta original, com ℓb para dentro do lado fundo: no degrau do vão, sempre que a barra
+            # passa ℓb dele; nos outros casos, onde ficaria um trecho sem barra. São duas ancoragens independentes (9.4.2.5):
+            # no degrau do vão, a rasa ancorada dos dois lados desenvolve ali a força toda e, a t dele, a soma das frações
+            # (t + perna)/(0,7ℓb) + (ℓb − t)/ℓb não fica abaixo de 1: a perna não precisa ancorar sozinha
+            alem = (ponta(x) - (b if funda_esq else a)) * sentido
+            continua = alem > 0.01 and (ap is None and alem > lb(x.phi) + 1e-3 or descoberta(x))
+            presa_la = alem > lb(x.phi) + 1e-3 or (x.gancho_d if funda_esq else x.gancho_e) > 0.0
+            if razao_x > 0.0 and not (ap is None and continua and presa_la) and an.lb_nec > reto + perna + 1e-6:
                 avisos.append(f"{rotulo}: no degrau do fundo a ancoragem com gancho pede ℓb,nec = {_n(an.lb_nec, 1)} cm "
                               f"e há {_n(reto + perna, 1)} cm. Conferir a ancoragem (D-2705).")
             if comp * CM > reto + 1e-6:
                 avisos.append(f"{rotulo}: a barra comprimida pede {_n(comp * CM, 1)} cm além da face e o degrau do fundo "
                               f"só deixa {_n(reto, 1)} cm (o gancho não conta na compressão). Conferir a As′ (D-2705).")
             k = next(i for i, y in enumerate(barras) if y is x)
+            # com dois degraus próximos a rasa de um volta a ser cortada no outro: a funda já está ali, não se repete
+            repetida = continua and any(
+                y is not x and y.face == INFERIOR and (y.descricao, y.qtd, y.phi) == (nova.descricao, nova.qtd, nova.phi)
+                and abs(y.s0 - nova.s0) < 1e-3 and abs(y.s1 - nova.s1) < 1e-3 for y in barras)
             barras[k] = nova
-            if ap is None and (ponta(x) - chegada) * sentido > lb(x.phi) + 1e-3:
+            if continua:
                 l_b = lb(x.phi)
-                rasa = (replace(x, s0=round(a - l_b, 4), gancho_e=0.0, ponta_e=0.0, ancorada_e=False) if funda_esq else
-                        replace(x, s1=round(a + l_b, 4), gancho_d=0.0, ponta_d=0.0, ancorada_d=False))
+                rasa = (replace(x, s0=round(max(x.s0, b - l_b), 4), gancho_e=0.0, ponta_e=0.0, ancorada_e=False) if funda_esq
+                        else replace(x, s1=round(min(x.s1, a + l_b), 4), gancho_d=0.0, ponta_d=0.0, ancorada_d=False))
                 if rasa not in barras:
                     barras.insert(k + 1, rasa)
+                if repetida:
+                    del barras[k]
             comprimentos.append((rotulo, f"s = {_n(nova.s0, 3)} a {_n(nova.s1, 3)} m, perna {perna:g} cm",
                                  "o fundo da viga sobe do outro lado: a barra para no cobrimento "
                                  f"{'da face oposta do apoio' if ap is not None else 'da face do degrau'} e dobra para "
-                                 f"cima (As,calc/As,ef = {_n(razao_x)}; 9.4.2.3, 9.4.2.5; D-2705)"))
+                                 f"cima (As,calc/As,ef = {_n(razao_x)}; 9.4.2.3, 9.4.2.5; D-2705)"
+                                 + ("; a do trecho mais raso começa ℓb antes do degrau" if continua else "")))
 
 
 def interromper_pele(barras: list[BarraViga], ent, c: float, phi_estribo: float
@@ -1511,8 +1537,11 @@ def _fator_da_altura(res: ResultadoViga):
         phi = b.phi / 10.0
         cabem = max(2, int((bw - 2 * pv.cobrimento * CM - 2 * pv.phi_estribo / 10.0 + 2.0) // (phi + 2.0)))
         sobe = sum(k // cabem for k in range(n)) / n * (phi + 2.0) if n else 0.0
-        braco = h - pv.cobrimento * CM - pv.phi_estribo / 10.0 - b.phi / 20.0 - sobe - area * fyd / (0.85 * fcd * bw)
-        return max(0.0, 1.0 - delta / braco) if braco > 0.0 else 0.0
+        d = h - pv.cobrimento * CM - pv.phi_estribo / 10.0 - b.phi / 20.0 - sobe
+        # a área além do limite x/d = 0,45 (14.6.4.3) não entra na `capacidade`: também não conta aqui
+        limite = 0.8 * 0.45 * d * 0.85 * fcd * bw / fyd
+        braco = d - min(area, limite) * fyd / (0.85 * fcd * bw)
+        return max(0.0, 1.0 - delta / braco) * min(1.0, limite / area) if braco > 0.0 else 0.0
     return fator
 
 
@@ -3018,10 +3047,6 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             _a, _p, k, mr, phi_r, por_barra = min(perto, key=lambda o: (o[2], o[0]))   # menos barras na folga (D-1030)
             l_b = lb(phi_r, topo)
             pa, pb = a - l_b, b + l_b
-            if fator_altura is not None and not topo and any(
-                    o.face == face and "reforço" in o.descricao and o.phi == phi_r and o.qtd == k
-                    and abs(o.s0 - max(ini, pa)) < 1e-3 and abs(o.s1 - min(fim, pb)) < 1e-3 for o in barras):
-                continue                              # D-2705: já está ali e não bastou: fica o aviso de cobertura
             ganchos = [0.0, 0.0]
             n_anc, n_av = len(ancoragens), len(avisos)        # D-1736: o que o reforço anota, se ele sair
             for lado, na_ponta in ((0, pa <= ini + 1e-6), (1, pb >= fim - 1e-6)):
@@ -3047,6 +3072,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                         fator_altura):
                 novas = True                          # D-1736: o porta-estribo ancorado faz o papel do reforço
                 break
+            antes = list(barras), len(ancoragens), len(avisos), len(comprimentos)
             ancoragens.extend(anc_r)
             avisos.extend(av_r)
             nova = barra(face, k, phi_r, pa, pb, ganchos[0], ganchos[1], f"reforço {face} em s = {_n(xp, 2)} m",
@@ -3056,6 +3082,13 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                  f"{_n(mr)} kN·m;"
                                  f" + ℓb = {_n(l_b * CM, 1)} cm"))
             no_degrau_do_fundo()
+            if (ent.secoes or ent.desniveis) and not topo:
+                # D-2705: cortado no degrau, o reforço pode repetir um que já está ali e não bastou: sai, e fica o aviso
+                postas = [o for o in barras if not any(o is y for y in antes[0])]
+                if all(any(replace(o, descricao=y.descricao, mrd_barra=y.mrd_barra) == y for y in antes[0]) for o in postas):
+                    barras[:] = antes[0]
+                    del ancoragens[antes[1]:], avisos[antes[2]:], comprimentos[antes[3]:]
+                    continue
             novas = True
             break                                     # refaz a conferência com a barra nova
         if not novas:

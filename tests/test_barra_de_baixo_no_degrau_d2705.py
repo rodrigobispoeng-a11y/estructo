@@ -365,3 +365,73 @@ def test_3d_da_barra_levantada_acima_do_meio_da_altura():
     baixo = [p for p in viga_3d.modelo(res, arm)["pecas"] if ":inferior:" in p["id"]]
     # z = 50 + 2,5 + 0,5 + 0,625 = 53,625 cm do fundo da seção mais alta
     assert len(baixo) == 2 and all(z == pytest.approx(53.625) for p in baixo for _x, _y, z in p["pontos"])
+
+
+@pytest.mark.parametrize("fim, avisa", [(6.0, False), (3.40, True)])
+def test_degrau_no_vao_com_a_perna_curta_so_avisa_sem_a_outra_ancorada(fim, avisa):
+    """20/51 com 20/45 e o degrau em 3,00 m, ø20 com toda a força: 0,7·75,33 = 52,7 cm e a perna cabe em 51 − 5 − 1 = 45. Com a
+    outra barra ℓb antes do degrau, a soma das frações no traspasse, à mão: t = 0: 45/52,7 + 75,3/75,3 = 1,85; t = 40: 1 + 35,3/75,3 =
+    1,47; t = 75,3: 1 + 0. Quando a barra acaba reta 40 cm depois do degrau (< ℓb), a outra não
+    desenvolve a força toda ali, e a falta é avisada."""
+    viga = replace(_viga([0.0, 10.0]), secoes=((0.0, 0.2, 0.51), (3.0, 0.2, 0.45)))
+    barras = [_barra(2, 0.5, fim, phi=20.0)]
+    avisos = _interromper(barras, viga, md=40.0)
+    assert barras[0].gancho_d == 45.0 and len(barras) == 2 and barras[1].s1 == fim
+    assert bool(avisos) is avisa, avisos
+
+
+# ------------------------------------------------ achados da 3ª revisão
+def _sem_vazio(arm, viga):
+    """De ponta a ponta há barra de baixo; dentro dos apoios ela pode faltar."""
+    fim = viga.s_inicio + 0.10
+    for b in sorted((b for b in arm.barras if b.face == am.INFERIOR), key=lambda b: b.s0):
+        assert b.s0 <= fim + 0.02 or any(ap.s0 - 0.03 <= fim and b.s0 <= ap.s1 + 0.03 for ap in viga.apoios), (fim, b.s0)
+        fim = max(fim, b.s1)
+    assert fim >= viga.s_fim - 0.10
+
+
+def test_balanco_mais_raso_nao_perde_a_barra_de_baixo():
+    """Balanço de 2 m 20/40 e vão de 4 m 20/50: o porta-estribo do balanço, junto do positivo do vão, não some no degrau."""
+    viga = replace(_viga([2.0, 6.0], balanco_esq=2.0, h=0.4), secoes=((0.0, 0.2, 0.4), (2.1, 0.2, 0.5)))
+    xs = [i / 20 for i in range(121)]                  # q = 10 kN/m: −20 no apoio; no vão, −20·(1 − u/4) + 10·u·(4 − u)/2
+    ms = [-5 * x * x if x <= 2 else -20 * (1 - (x - 2) / 4) + 5 * (x - 2) * (6 - x) for x in xs]
+    vs = [-10 * x if x <= 2 else 5 + 10 * (4 - x) for x in xs]
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (DiagramaViga("E", ELU, tuple(xs), tuple(ms), tuple(vs)),)),
+                              _par())
+    _sem_vazio(am.armar_viga(res, am.ParametrosArmacao(juntar_porta_estribos=True, bitolas_flexao=(10.0, 12.5, 16.0, 20.0))),
+               viga)
+
+
+@pytest.mark.parametrize("degrau", [4.3, 4.5])
+def test_degrau_no_vao_perto_do_apoio_nao_deixa_trecho_vazio(degrau):
+    viga = replace(_viga([0.0, 5.0, 10.0]), secoes=((0.0, 0.2, 0.6), (degrau, 0.2, 0.5)))
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_vao_e_5(5.0, -60.0, 24.0, 24.0),)), _par())
+    _sem_vazio(am.armar_viga(res, am.ParametrosArmacao(bitolas_flexao=(16.0,))), viga)
+
+
+def test_degrau_perto_do_apoio_extremo_leva_barra_ao_apoio_sem_repetir_reforco():
+    """20/40 até 0,50 m e 20/60 depois: as 2 ø16 «até os apoios» chegam a −0,075 com gancho, e nenhum reforço se repete."""
+    viga = replace(_viga([0.0, 5.0], h=0.4), secoes=((0.0, 0.2, 0.4), (0.5, 0.2, 0.6)))
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_biapoiada(24.0, 5.0),)), _par())
+    arm = am.armar_viga(res, am.ParametrosArmacao(bitolas_flexao=(16.0,)))
+    _sem_vazio(arm, viga)
+    baixo = [b for b in arm.barras if b.face == am.INFERIOR]
+    assert any(b.s0 == pytest.approx(-0.075) and b.gancho_e > 0 and b.qtd >= 2 for b in baixo)
+    assert len({(b.qtd, b.phi, b.s0, b.s1) for b in baixo}) == len(baixo)
+
+
+def test_dois_degraus_proximos_nao_repetem_a_barra():
+    """20/40 até 4,90, 20/60 até 5,55 e 20/30 depois: a barra curta do trecho fundo sai uma vez (achado da 4ª revisão)."""
+    viga = replace(_viga([0.0, 5.0, 10.0], h=0.4), secoes=((0.0, 0.2, 0.4), (4.9, 0.2, 0.6), (5.55, 0.2, 0.3)))
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_vao_e_5(5.0, 25.0, 12.0, 25.0),)), _par())
+    arm = am.armar_viga(res, am.ParametrosArmacao(bitolas_flexao=(16.0,)))
+    baixo = [(b.qtd, b.phi, b.s0, b.s1, b.descricao) for b in arm.barras if b.face == am.INFERIOR]
+    assert len(baixo) == len(set(baixo)), baixo
+    _sem_vazio(arm, viga)
+
+
+def test_emenda_de_12_m_nao_passa_da_ponta_da_barra():
+    """Barra de −0,075 a 11,575 com ganchos de 19 cm: 1165 + 38 = 1203 > 1200. A 1ª peça ia a 11,725, fora da viga."""
+    b = replace(_barra(2, -0.075, 11.575, phi=16.0), gancho_e=19.0, gancho_d=19.0)
+    p1, p2 = am.emendar(b, 1.25, [])
+    assert p1.s1 <= 11.575 + 1e-6 and p2.s1 == 11.575 and p1.s1 - p2.s0 == pytest.approx(1.25)

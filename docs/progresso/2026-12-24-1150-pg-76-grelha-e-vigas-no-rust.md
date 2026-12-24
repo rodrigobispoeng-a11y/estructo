@@ -6,7 +6,8 @@
 - **O que mudou:** `grelha_dentro`, `grelha_intervalos` e `flexao_linha_neutra` no núcleo. As funções em Python ficam como
   referência: respondem sem o núcleo ou quando algum número não é float do Python.
 - **Medida na nuvem:** na planta 06-LAZER da OBRA-7, os trechos de 16,9 para 1,8 s, com o mesmo hash e as 32.384 chamadas pelo
-  núcleo. No global da OBRA-7 sem pilares (3 processos), as 408 vigas têm o mesmo hash da main (e66721069edd).
+  núcleo. No global da OBRA-7 sem pilares (3 processos,
+  uma rodada de cada, máquina livre), 656 → 533 s (−19 %), sem o PG.74 nos dois lados, e as 408 vigas com o mesmo hash (e66721069edd).
 - **Testes:** `test_grelha_rust_pg76.py` e `test_flexao_rust_pg76.py`, bit a bit contra a referência, também no job do núcleo
   (Linux e Windows).
 - **Revisão independente:** aprovada, sem diferenças.

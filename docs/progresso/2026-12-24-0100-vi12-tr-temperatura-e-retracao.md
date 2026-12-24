@@ -8,4 +8,6 @@
   TQS: a sonda foi montada pelo roteiro anterior, com as mesmas chamadas.
 - **Achado dos testes:** a faixa de laje do pilar solto ficava fria e prendia a dilatação do piso (alongamento de 4 % do livre).
 - **Comparação com o TQS V25 (EST-TEMP-SONDA):** 390 linhas dentro e 2 fora, do equilíbrio do peso próprio (D-2741); esforços 180/180, reações 48/48.
+- **Revisão independente:** reprovou por três consumidores (planta de cargas com as duas temperaturas na mesma chave, flecha só com a
+  primeira quase permanente, muro integrado que parava); corrigidos, com teste. Achados menores em D-2741.
 - **Pendências:** campos na janela do edifício (TR.4, com ok visual); montagem pelo `acoes_indiretas` no TQS, junto da rodada do NLFG.

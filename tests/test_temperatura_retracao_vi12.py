@@ -169,9 +169,77 @@ def test_retracao_favoravel_com_valor_fica_no_lugar_da_de_fora():
 
 
 def test_sem_indiretas_a_lista_e_a_de_antes():
-    base = _combinar(CASOS[:2])
-    assert not any("TR.2" in str(getattr(c, "regra", "")) for c in base)
-    assert [c.parcelas for c in _combinar(CASOS[:2])] == [c.parcelas for c in base]
+    """As quatro finalidades à mão, G e Q (ψ 0,8/0,7/0,6)."""
+    lista = {(c.finalidade, _chave(c.parcelas)) for c in _combinar(CASOS[:2])}
+    assert lista == {(cb.ELU, (("G", 1.4),)), (cb.ELU, (("G", 1.4), ("Q", 1.4))),
+                     (cb.CARACTERISTICA, (("G", 1.0),)), (cb.CARACTERISTICA, (("G", 1.0), ("Q", 1.0))),
+                     (cb.FREQUENTE, (("G", 1.0), ("Q", 0.7))), (cb.QUASE_PERMANENTE, (("G", 1.0), ("Q", 0.6)))}
+
+
+# --- quem usa as combinações ----------------------------------------------------------------------------------------
+
+def test_planta_de_cargas_separa_as_temperaturas():
+    """Nomes e COMBFLU do PORFOR.LST (combinações 17 e 18); as duas temperaturas não podem dividir a mesma chave."""
+    from estructo.fundacoes import planta_cargas as pc
+    casos = (ct.CasoAnalise("Permanente", "ELU_vertical"), ct.CasoAnalise("Variável", "ELU_vertical"),
+             ct.CasoAnalise(tp.TEMPERATURA_1, "ELU_horizontal", tipo=tp.TIPO_TEMPERATURA, psi=(0.6, 0.5, 0.3)),
+             ct.CasoAnalise(tp.TEMPERATURA_2, "ELU_horizontal", tipo=tp.TIPO_TEMPERATURA, psi=(0.6, 0.5, 0.3)),
+             ct.CasoAnalise(tp.RETRACAO, "ELU_horizontal", tipo=tp.TIPO_RETRACAO))
+    combs, _av = cbn.combinacoes(casos, cb.Coeficientes(1.4, 1.4, 1.4), (0.8, 0.7, 0.6), variaveis_sempre=True)
+    lista = pc.casos_da_planta(SimpleNamespace(casos=casos), combs, 1.4, 0.6)
+    curtos = [c.curto for c in lista]
+    assert len(curtos) == len(set(curtos)) and {"TEMP1", "TEMP2", "RETR"} <= set(curtos)
+    assert "ELU1/ACIDCOMB/PERM+0.86RETR+0.8ACID+0.86TEMP1" in curtos
+    flu = [c for c in lista if c.grupo == "COMBFLU" and c.tipo == "combinação"]
+    assert [_chave(c.parcelas) for c in flu] == [
+        _chave({"Permanente": 1.0, "Variável": 0.6, tp.RETRACAO: 1.0, t: 0.3}.items())
+        for t in (tp.TEMPERATURA_1, tp.TEMPERATURA_2)]
+    fogo = next(c for c in lista if c.grupo == "FOGO" and c.tipo == "combinação")
+    assert _chave(fogo.parcelas) == _chave({"Permanente": 1.0, "Variável": 0.6}.items())
+
+
+def test_flecha_nao_depende_da_ordem_das_temperaturas():
+    """Gradientes opostos: um sobe o meio do piso e o outro desce; a flecha é a do que desce, em qualquer ordem, e passa a
+    do piso sem temperatura (superposição: a parcela do gradiente soma à das cargas)."""
+    from estructo.analitico import flechas_grelha as fg
+
+    proj, ed, piso, _cob = _aquecido(None)               # o mesmo edifício: a malha depende dos ids
+
+    def flecha(t1, t2):
+        piso.temperatura, piso.temperatura_2 = t1, t2
+        fl = fg.calcular(proj, ed, piso.id)
+        v = fl.verificacoes["visual"]
+        return v.lajes[0].at, max(f.at for f in v.vigas), fl.avisos
+    direta, inversa, sem = flecha((0.0, 10.0), (0.0, -10.0)), flecha((0.0, -10.0), (0.0, 10.0)), flecha(None, None)
+    assert direta[:2] == pytest.approx(inversa[:2], rel=1e-9)
+    assert direta[0] > sem[0]
+    assert any("a pior de 2" in a for a in direta[2]) and not any("a pior de" in a for a in sem[2])
+
+
+def test_muro_combinacoes_por_grupo_com_indiretas():
+    """G ∈ {1,4; 1,0} × Q ∈ {fora; 1,4} = 4 sem as indiretas. Retração fora ou × 1,2 (2 opções). Para cada temperatura:
+    γ·ψ0 = 0,72 com as 4; γ = 1,2 com Q fora (2) ou Q a 1,4·0,7 = 0,98 (2) → 8; duas temperaturas: 16. Sem temperatura: 4.
+    Total (4 + 16) × 2 = 40."""
+    from estructo.fundacoes.muros import integrado as ig
+    casos = [ct.CasoAnalise("PP", "ELU_vertical"), ct.CasoAnalise("Variável", "ELU_vertical"),
+             ct.CasoAnalise(tp.TEMPERATURA_1, "ELU_horizontal", tipo=tp.TIPO_TEMPERATURA, psi=(0.6, 0.5, 0.3)),
+             ct.CasoAnalise(tp.TEMPERATURA_2, "ELU_horizontal", tipo=tp.TIPO_TEMPERATURA, psi=(0.6, 0.5, 0.3)),
+             ct.CasoAnalise(tp.RETRACAO, "ELU_horizontal", tipo=tp.TIPO_RETRACAO)]
+    combs = ig.combinacoes_por_grupo(casos, cb.Coeficientes(1.4, 1.0, 1.4), (0.7, 0.6, 0.4))
+    chaves = {_chave(c.parcelas) for c in combs}
+    assert len(combs) == len(chaves) == 40 == len({c.nome for c in combs})
+    assert _chave({"PP": 1.0, "Variável": 0.98, tp.TEMPERATURA_1: 1.2, tp.RETRACAO: 1.2}.items()) in chaves
+    assert not any(dict(k).get("Variável") == 1.4 and 1.2 in (dict(k).get(tp.TEMPERATURA_1), dict(k).get(tp.TEMPERATURA_2))
+                   for k in chaves)
+
+
+def test_muro_integrado_calcula_com_temperatura():
+    from estructo.fundacoes.muros import integrado as ig
+    from test_muro_p6c9a import _modelo
+    proj, ed, m = _modelo(L=2.0, tamanho=0.5)[:3]
+    m.integrado = True
+    ed.pavimentos[-1].temperatura = (20.0, 0.0)
+    assert ig.esforcos_globais_do_muro(proj, ed, m)
 
 
 # --- ponte com o TQS ------------------------------------------------------------------------------------------------

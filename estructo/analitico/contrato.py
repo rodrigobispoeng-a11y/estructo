@@ -289,6 +289,23 @@ class EngastamentoBarra:
 
 
 @dataclass(frozen=True)
+class DeformacaoImposta:
+    """TR.1 (VI.12): deformação livre imposta ao trecho deformável da barra pela variação de temperatura ou pela retração
+    (NBR 6118:2023, 11.3.3.1, 11.4.2.1 e 11.4.2.2). `eps`: deformação axial ε0 = α·ΔT, alongamento positivo (a retração
+    entra negativa). `curvatura`: vetor global da curvatura livre dθ/dx (1/m); no gradiente linear ΔT entre as faces
+    afastadas de h, o módulo é α·ΔT/h e a face mais quente fica convexa. O solver soma as forças de engastamento perfeito
+    N0 = −E·A·ε0 e M0 = −E·I·κ0 com a rigidez da barra no conjunto do caso (com os modificadores), e o equilíbrio dá o
+    esforço final: nulo na barra livre (McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 5.4;
+    Timoshenko e Gere, *Mecânica dos Sólidos*, efeitos térmicos)."""
+    id: str
+    caso: str
+    barra_id: str
+    eps: float
+    curvatura: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class CargaSuperficie:
     """S.7b1: carga por área na casca, kN/m². `pressao`: valores nos 4 nós (ordem da casca), na normal local +e3,
     variação bilinear (empuxo); `q`: vetor global uniforme (peso próprio, revestimento)."""
@@ -313,6 +330,8 @@ def chave_de_carga(c) -> tuple:
         return (c.no, c.caso, c.forca, c.momento, c.id)
     if isinstance(c, CargaSuperficie):
         return (c.casca_id, c.caso, c.pressao, c.q, c.id)
+    if isinstance(c, DeformacaoImposta):
+        return (c.barra_id, c.caso, c.eps, c.curvatura, c.id)
     mj = getattr(c, "momento_j", None)
     return (c.barra_id, c.caso, c.momento, mj is None, mj or (0.0, 0.0, 0.0), c.id)
 
@@ -379,6 +398,7 @@ class AnalysisSnapshot:
     hash: str = field(default="")
     cargas_nodais: tuple[CargaNodal, ...] = ()               # S.7d (depois do hash: chamadas posicionais antigas)
     engastamentos: tuple[EngastamentoBarra, ...] = ()        # LP.4: hiperestático de protensão (curvatura livre)
+    deformacoes_impostas: tuple[DeformacaoImposta, ...] = ()     # TR.1: temperatura e retração
 
     @property
     def erros(self) -> list[Diagnostico]:
@@ -690,7 +710,7 @@ def _partes_do_texto(snapshot: AnalysisSnapshot):
     virgula = "{"
     for nome in _CAMPOS_SNAPSHOT:
         valor = getattr(snapshot, nome)
-        if nome in ("cargas_nodais", "engastamentos") and not valor:
+        if nome in ("cargas_nodais", "engastamentos", "deformacoes_impostas") and not valor:
             continue                              # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         yield f"{virgula}{_json(nome)}:"
         yield _pedaco(nome, valor)
@@ -707,6 +727,8 @@ def _texto_canonico_direto(snapshot) -> str:
         dados.pop("cargas_nodais", None)
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
+    if not dados.get("deformacoes_impostas"):    # TR.1: sem deformação imposta, o mesmo texto (e hash) de antes
+        dados.pop("deformacoes_impostas", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
         if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
             b.pop("inercia_faixas", None)
@@ -731,6 +753,8 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
         dados.pop("cargas_nodais", None)
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
+    if not dados.get("deformacoes_impostas"):    # TR.1: sem deformação imposta, o mesmo texto (e hash) de antes
+        dados.pop("deformacoes_impostas", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
         if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
             b.pop("inercia_faixas", None)

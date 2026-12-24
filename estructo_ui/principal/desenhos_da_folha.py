@@ -21,6 +21,26 @@ def _aplicacao():
     return app
 
 
+_SOLTO = False
+
+
+def _soltar_da_coleta() -> None:
+    """GD.26: no processo de trabalho, o projeto recebido fora da coleta de lixo (`gc.freeze`): a coleta de depois de cada
+    planta, que solta a vista, percorria o modelo inteiro (OBRA-7: ~0,2 s por planta)."""
+    global _SOLTO
+    if not _SOLTO:
+        import gc
+        gc.collect()
+        gc.freeze()
+        _SOLTO = True
+
+
+def escala_da_vista() -> int:
+    """O N da escala 1:N com que a `planta` sai sem `escala`, sem desenhá-la (GD.26)."""
+    from estructo import planta as pl
+    return int(pl.ESCALA_VISTA_PADRAO)
+
+
 def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, locacao: str = "", tabela=None):
     """A planta de fôrmas do pavimento como desenho da folha: (DXF em mm do modelo, N da escala 1:N da vista).
     `tabela`: a tabela de camadas das fôrmas das Configurações (`preferencias.ler_tabelas_camadas`)."""
@@ -30,6 +50,8 @@ def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, loca
     _aplicacao()
     from estructo_ui.planta import exportar_dxf as ex
     from estructo_ui.planta.vista import VistaPlanta
+    if _APP is not None:
+        _soltar_da_coleta()             # antes da vista: congelada, ela não sairia da memória
     vista = VistaPlanta()
     if projeto is not None and getattr(projeto, "estilo_planta", None) is not None:
         # EM.21 (14/12/2026): o estilo da planta do projeto (eixos, cotas). Na janela a classe já o tem
@@ -49,6 +71,9 @@ def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, loca
     try:
         if escala:
             vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
+        # GD.26 (24/12/2026): já no estado fôrmas, em que o DXF é lido: a exportação trocava e destrocava o estado da
+        # vista, e a planta era desenhada três vezes para uma
+        vista.definir_estado_plotagem("formas")
         vista.carregar(edificio, pavimento_id)
         try:
             config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
@@ -121,6 +146,7 @@ def do_gerar(projeto, edificio, tabela=None, pasta_fontes="", fonte=""):
 
     def da_planta(pavimento_id, escala=None, locacao=""):
         return planta(projeto, edificio, pavimento_id, escala, locacao, tabela)
+    da_planta.escala_da_vista = escala_da_vista
     da_planta.marca = lambda: plf.entrada_do_modelo(projeto, edificio, extra)
     da_planta.marca_da_estrutura = lambda: plf.entrada_da_estrutura(projeto, edificio, extra)
 

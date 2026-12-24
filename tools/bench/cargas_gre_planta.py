@@ -59,7 +59,8 @@ def _no_estructo(segs, pi, pf, laje: bool) -> float:
         ex, ey = (d[0] - a[0]) / La, (d[1] - a[1]) / La
         px, py = mx - a[0], my - a[1]
         t = px * ex + py * ey
-        if abs(ex * dy - ey * dx) < 1e-3 and abs(px * ey - py * ex) < 2e-3 and -1e-6 <= t <= La + 1e-6:
+        # as coordenadas do .GRE têm 3 casas: numa barra de 8 cm isso já gira a direção mais que 0,001 (D-2498)
+        if abs(ex * dy - ey * dx) < max(1e-3, 0.0011 / L) and abs(px * ey - py * ex) < 2e-3 and -1e-6 <= t <= La + 1e-6:
             return q
     return 0.0
 

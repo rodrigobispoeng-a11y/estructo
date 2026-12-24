@@ -103,3 +103,14 @@ def test_mecanismo_localizado_como_antes(portico):
     with pytest.raises(ss.MecanismoLocalizado) as b:
         ResolvedorDeCasos(minimo=0)(solto, "Todas")
     assert str(a.value) == str(b.value) and a.value.gls == b.value.gls
+
+
+def test_deformacao_imposta_so_no_caso_dela(portico):
+    """TR.1: o caso com deformação imposta (temperatura, retração) sai como no `resolver_snapshot`, e os outros não a veem."""
+    vigas = [b for b in portico.barras if b.tipo != "elo_rigido"][:8]
+    quente = ct.com_hash(replace(portico, deformacoes_impostas=tuple(
+        ct.DeformacaoImposta(f"d{k}", "Vazio", b.id, 1.5e-4, (0.0, 2e-4, 0.0), ()) for k, b in enumerate(vigas))))
+    resolver = ResolvedorDeCasos(minimo=0)
+    for c in ("Todas", "Vazio", "Lateral", "Todas"):
+        _iguais(resolver(quente, c), ss.resolver_snapshot(quente, c))
+    assert _bits(resolver(quente, "Vazio").deslocamentos) != _bits(resolver(portico, "Vazio").deslocamentos)

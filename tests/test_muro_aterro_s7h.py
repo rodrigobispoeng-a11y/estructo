@@ -28,6 +28,12 @@ Foundation Engineering*, 7.ª ed., cap. 7 e 8):
 6. Coesão: c' = 10 kPa no aterro com Rankine e β = 0 não muda o empuxo do pórtico (desprezada, hipótese do S.7c).
 7. Pavimento repetido (2 ocorrências, cotas 0 e 3, fundos em −3 e 0) com NA na cota −1,6 e drenagem eficaz: a 1ª
    ocorrência tem água (E = 95,787 kN, como no S.7c) e a 2ª fica seca (E = 81,12 kN).
+8. Dente de 0,40 m sob a base, 1,0 m de solo à frente (D-31 e D-38 do MuroCalc). Passivo só abaixo da base, com o solo
+   acima do topo dela como sobrecarga: q = 18·(1,0 − 0,4) = 10,8 kPa; Pp = 3·(10,8·0,4 + 18·0,4²/2) = 17,28 kN/m, por
+   2,0: 8,64 kN/m. O ativo desce até o fundo do dente: H = 18/3·3,4²/2 = 34,68 kN/m (27,0 até a base).
+   FS = (103,2·tg 20° + 8,64)/34,68 = (37,5617 + 8,64)/34,68 = 1,332229.
+   Parcela do dente (3,4² − 3,0² = 2,56 m²): solo K·18·2,56/2 = 7,68 (Ka = 1/3) ou 11,52 (K0 = 0,5); sobrecarga de
+   10 kPa: K·10·0,4 = 1,3333 ou 2,0; aterro saturado: (10/3 + 10)·2,56/2 = 17,0667 kN/m.
 """
 from __future__ import annotations
 
@@ -133,6 +139,39 @@ def test_passivo_no_deslizamento():
     (v,) = est.verificar(proj, ed, s, m, C, combinar({c: ss.resolver_snapshot(s, c) for c, _f in C.parcelas},
                                                      C).deslocamentos)
     assert {c["verificacao"]: c for c in v.checks}["FS deslizamento"]["valor"] == pytest.approx(1.391175, rel=1e-5)
+
+
+DENTE = dict(dente=True, dente_altura=0.4, dente_largura=0.3, dente_posicao=0.3)
+
+
+def test_dente_no_deslizamento():
+    """Antes de 24/12/2026 o passivo ia da superfície ao fundo do dente e o ativo parava na base: FS = 2,37."""
+    proj, ed, m, s = _projeto(solo_frente=1.0, passivo=True, **DENTE)
+    r, v, checks = _verificar(proj, ed, m, s)
+    assert (r.N, v.H) == (pytest.approx(103.2, rel=1e-6), pytest.approx(27.0, rel=1e-6))
+    assert checks["FS deslizamento"]["valor"] == pytest.approx(1.332229, rel=1e-5)
+    m.passivo = False                                   # o dente sozinho não segura nada e leva o empuxo dele
+    _r, _v, checks = _verificar(proj, ed, m, s)
+    assert checks["FS deslizamento"]["valor"] == pytest.approx(37.5617 / 34.68, rel=1e-5)
+
+
+@pytest.mark.parametrize("campos, travado, solo, sobrecarga", [
+    ({}, False, 7.68, 4.0 / 3.0), ({}, True, 11.52, 2.0),
+    (dict(drenagem_eficaz=False), False, 17.066667, 4.0 / 3.0)])
+def test_empuxo_na_altura_do_dente(campos, travado, solo, sobrecarga):
+    proj, ed, m, _s = _projeto(campos_empuxo=dict(sobrecarga=10.0), **DENTE, **campos)
+    trecho = em.trecho_motor(proj, ed, m, mu.etapas_efetivas(ed, m)[-1])
+    assert est.empuxo_no_dente(trecho, travado, True) == (pytest.approx(solo, rel=1e-6),
+                                                          pytest.approx(sobrecarga, rel=1e-6))
+
+
+def test_passivo_do_dente_igual_ao_do_muro_isolado():
+    """O mesmo passivo do motor do cálculo isolado (P.6c8a)."""
+    from estructo.fundacoes.muros import estabilidade as es
+    proj, ed, m, _s = _projeto(solo_frente=1.0, passivo=True, **DENTE)
+    trecho = es.trecho_do_muro(ed, m, mu.etapas_efetivas(ed, m)[-1], proj)
+    isolado = es.me.verificar_tombamento_deslizamento(trecho)["passivo"]["Pp_usado"]
+    assert est.passivo(trecho, m) == pytest.approx(8.64) == isolado
 
 
 def test_faixa_da_base_com_terrapleno_inclinado():

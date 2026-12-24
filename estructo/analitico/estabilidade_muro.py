@@ -27,7 +27,8 @@ no lugar das forças do muro isolado (Das, *Principles of Foundation Engineering
 - excentricidade e = B/2 − M'/N' e tensões de base rígida (`caso_tensoes`: trapézio ou contato parcial sem tração,
   Das; Bowles), σ total máxima (σ' + u) contra a σadm do muro; e/B contra o critério `muros_e_max`;
 - deslizamento FS = (N'·tg(2/3·φ'base) + Pp/2)/H (`fs_deslizamento`, Das, cap. 8; sem coesão; o passivo do solo
-  à frente só com `Muro.passivo`, como o P.6c8a, `passivo`)
+  à frente só com `Muro.passivo`, como o P.6c8a, `passivo`; com dente, o empuxo desce até o fundo dele,
+  `empuxo_no_dente`)
   contra `muros_fs_deslizamento`;
 - tombamento: com o topo travado pela laje na ocorrência, não é mecanismo do muro (a laje segura o topo); sem
   travamento, vale o cálculo isolado em balanço do P.6c8a (`fundacoes.muros.estabilidade.verificar_muro`), que
@@ -156,17 +157,18 @@ def _acima(pontos, h: float) -> tuple[float, float]:
     return vh, mh + vh * h
 
 
-def _plano(trecho: dict, travado: bool, repouso: bool):
+def _plano(trecho: dict, travado: bool, repouso: bool, prolongamento: float = 0.0):
     """Diagramas horizontais [(y, p)] no plano do motor (`motor.empuxo.empuxo_trecho`: plano vertical pelo fim do
     talão, Das cap. 8, com β, camadas, Coulomb e o NA de cálculo pela drenagem, D-279): (solo com q, solo sem q,
     água). Topo travado com o critério de repouso: o solo passa a K0·(1 + sen β) camada a camada, tomado horizontal
-    como no fuste (`motor.esforcos._para_repouso` sobre a pressão σ do plano, não sobre σh = σ·cos β)."""
+    como no fuste (`motor.esforcos._para_repouso` sobre a pressão σ do plano, não sobre σh = σ·cos β).
+    `prolongamento` (m): o plano desce até o fundo do dente, com y < 0 abaixo da base (D-31 do MuroCalc)."""
     import copy
     from estructo.fundacoes.muros.motor import empuxo as me_
     from estructo.fundacoes.muros.motor import esforcos as mes
     sem_q = copy.deepcopy(trecho)
     sem_q["soil"]["q"] = 0.0
-    r_q, r_0 = me_.empuxo_trecho(trecho), me_.empuxo_trecho(sem_q)
+    r_q, r_0 = (me_.empuxo_trecho(t, prolongamento=prolongamento) for t in (trecho, sem_q))
     hs = float(trecho["soil"]["h_soil"])
     rep = travado and repouso
 
@@ -203,16 +205,37 @@ def complemento_acima(trecho: dict, perfil_, h: float, travado: bool, repouso: b
     return solo, sob
 
 
+def _altura_do_dente(trecho: dict) -> float:
+    key = trecho["section"].get("key") or {}
+    return float(key["height"]) if key.get("enabled") else 0.0
+
+
+def empuxo_no_dente(trecho: dict, travado: bool, repouso: bool) -> tuple[float, float]:
+    """O empuxo a mais no deslizamento com o plano prolongado até o fundo do dente, por metro: (solo e água,
+    sobrecarga), como no cálculo isolado (D-31 do MuroCalc). Só no deslizamento: abaixo da aresta da ponta ele daria
+    momento estabilizante, que se despreza."""
+    hd = _altura_do_dente(trecho)
+    if hd <= 0.0:
+        return 0.0, 0.0
+    (a_q, a_0, a_w), (b_q, b_0, b_w) = (_plano(trecho, travado, repouso, p) for p in (hd, 0.0))
+    solo = _acima(a_0, -hd)[0] - _acima(b_0, 0.0)[0]
+    com_q = _acima(a_q, -hd)[0] - _acima(b_q, 0.0)[0]
+    return solo + _acima(a_w, -hd)[0] - _acima(b_w, 0.0)[0], com_q - solo
+
+
 def passivo(trecho: dict, muro: mu.Muro) -> float:
-    """S.7h: o passivo do solo à frente no deslizamento (`muro.passivo`, `muro.solo_frente`), como o P.6c8a: Rankine na
-    altura do solo à frente (mais o dente), γ natural do aterro, o menor φ' entre aterro e fundação, sem água e sem
-    coesão, reduzido por 2,0 (D-31 do MuroCalc; Das, cap. 8, Ex. 8.1). kN/m."""
+    """S.7h: o passivo do solo à frente no deslizamento (`muro.passivo`, `muro.solo_frente`), como o P.6c8a: Rankine,
+    γ natural do aterro, o menor φ' entre aterro e fundação, sem água e sem coesão, reduzido por 2,0 (D-31 do MuroCalc).
+    Sem dente, na altura do solo à frente (Das, cap. 8, Ex. 8.1). Com dente, só entre o fundo da base e o do dente, com o
+    solo à frente acima do topo da base como sobrecarga (D-31 e D-38 do MuroCalc; METU CE366). kN/m."""
     if not muro.passivo or float(muro.solo_frente) <= 0.0:
         return 0.0
-    so, key = trecho["soil"], trecho["section"]["key"]
-    d = float(muro.solo_frente) + (float(key["height"]) if key.get("enabled") else 0.0)
+    so, hd = trecho["soil"], _altura_do_dente(trecho)
+    gama, d, q = float(so["gamma"]), float(muro.solo_frente), 0.0
+    if hd > 0.0:
+        d, q = hd, gama * max(d - float(muro.altura_base), 0.0)
     phi = min(float(so["phi"]), math.degrees(float(muro.atrito_base)))
-    return me.empuxo_passivo(float(so["gamma"]), phi, d)["Pp"] / 2.0
+    return me.empuxo_passivo(gama, phi, d, q=q)["Pp"] / 2.0
 
 
 def verificar(projeto, edificio, snap: ct.AnalysisSnapshot, muro: mu.Muro, combinacao, deslocamentos: dict,
@@ -254,12 +277,14 @@ def verificar(projeto, edificio, snap: ct.AnalysisSnapshot, muro: mu.Muro, combi
         sp = {"pontos": ((0.0, 0.0), (B, u_talao))} if U > 0.0 else None
         pp = passivo(trecho, muro)
         d = me.caso_tensoes(r.N - U, M, 0.0, B, sp, U * 2.0 * B / 3.0)
-        fs = me.fs_deslizamento(r.N, abs(H), phi, B, 0.0, U, Pp=pp)
+        d_s, d_q = empuxo_no_dente(trecho, travado, repouso)
+        Hd = H + f_emp * d_s + f_sob * d_q                      # até o fundo do dente (sem dente, o próprio H)
+        fs = me.fs_deslizamento(r.N, abs(Hd), phi, B, 0.0, U, Pp=pp)
         checks = (
             me._check("FS tombamento", me.NAO_APLICAVEL, None, None,
                       TOMBAMENTO_TRAVADO if r.ocorrencia in travadas else TOMBAMENTO_BALANCO, "D-362"),
             me._check("FS deslizamento", me.ATENDE if fs["FS"] >= fs_min - 1e-9 else me.NAO_ATENDE, fs["FS"], fs_min,
-                      f"N' = {fs['N']:.2f} kN/m, H = {H:.2f} kN/m (ponta → talão), φ'base = {phi:.1f}° (2/3·φ'), "
+                      f"N' = {fs['N']:.2f} kN/m, H = {Hd:.2f} kN/m (ponta → talão), φ'base = {phi:.1f}° (2/3·φ'), "
                       f"passivo {pp:.2f} kN/m",
                       fonte),
             me._check("Excentricidade e/B", me.ATENDE if d["e_B"] <= e_max + 1e-9 else me.NAO_ATENDE, d["e_B"], e_max,

@@ -17,8 +17,6 @@ import functools
 import io
 import zlib
 
-from ezdxf.math import Vec3
-
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import documento as dd
 
@@ -439,7 +437,7 @@ def _repr_arred(v) -> str:
         return repr(v)
     if t is float or t is int:
         return repr(round(float(v), 6) + 0.0)
-    if t is Vec3:
+    if t.__name__ == "Vec3":        # pelo nome: a janela principal nasce sem importar o ezdxf (IU.F45)
         return repr((round(v.x, 6) + 0.0, round(v.y, 6) + 0.0, round(v.z, 6) + 0.0))
     return repr(_arred(v))
 

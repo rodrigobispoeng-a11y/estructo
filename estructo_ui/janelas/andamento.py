@@ -44,10 +44,11 @@ class LinhaDoCalculo(QThread):
     pronto = Signal(object)             # eg.ResultadoGlobal
     falhou = Signal(str)
 
-    def __init__(self, projeto, edificio, grupos, processos: int = 1, pai=None, detalhar: bool = False) -> None:
+    def __init__(self, projeto, edificio, grupos, processos: int = 1, pai=None, detalhar: bool = False,
+                 pavimento: str = "") -> None:
         super().__init__(pai)
         self.projeto, self.edificio, self.grupos, self.processos = projeto, edificio, tuple(grupos), processos
-        self.detalhar = detalhar
+        self.detalhar, self.pavimento = detalhar, pavimento
         self.pedido_cancelar = False
         # pilha folgada como em `em_segundo_plano`: cópias profundas e grelhas são recursivas e a pilha padrão de uma
         # linha secundária no Windows é de 1 MB (estouro = queda sem mensagem)
@@ -57,7 +58,7 @@ class LinhaDoCalculo(QThread):
         try:
             r = eg.executar(self.projeto, self.edificio, self.grupos, aviso=self.andamento.emit,
                             cancelar=lambda: self.pedido_cancelar, processos=self.processos,
-                            detalhar=self.detalhar)
+                            detalhar=self.detalhar, pavimento=self.pavimento)
         except Exception as erro:   # noqa: BLE001 (erro inesperado não pode matar o programa sem aviso)
             self.falhou.emit(f"{type(erro).__name__}: {erro}")
             return
@@ -67,9 +68,10 @@ class LinhaDoCalculo(QThread):
 class JanelaAndamento(QDialog):
     def __init__(self, projeto, edificio, grupos, pai: QWidget | None = None, processos: int = 1,
                  titulo: str = "Processamento global", configuracoes: QSettings | None = None,
-                 detalhar: bool = False) -> None:
+                 detalhar: bool = False, pavimento: str = "") -> None:
         super().__init__(pai)
         self.setObjectName("janelaAndamento")
+        self._nome = "Processamento do pavimento" if pavimento else "Processamento global"
         self.setWindowTitle(f"{titulo} — {edificio.nome}")
         self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
         self.resize(640, 520)
@@ -145,7 +147,8 @@ class JanelaAndamento(QDialog):
         self.relogio.setInterval(500)
         self.relogio.timeout.connect(self._atualizar_tempo)
         self.relogio.timeout.connect(coleta_lixo.coletar_se_preciso)
-        self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self, detalhar=detalhar)
+        self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self, detalhar=detalhar,
+                                    pavimento=pavimento)
         self.linha.andamento.connect(self._ao_andar)
         self.linha.pronto.connect(self._ao_terminar)
         self.linha.falhou.connect(self._ao_falhar)
@@ -157,7 +160,7 @@ class JanelaAndamento(QDialog):
             self._ao_terminar(eg.ResultadoGlobal(()))
             return
         n = self.linha.processos
-        self.registro.addItem("Processamento global iniciado: " + ", ".join(eg.TITULOS[p] for p in self.passos)
+        self.registro.addItem(f"{self._nome} iniciado: " + ", ".join(eg.TITULOS[p] for p in self.passos)
                               + f" ({n} processador{'es' if n > 1 else ''})")
         self.relogio.start()
         self.linha.start()
@@ -252,10 +255,10 @@ class JanelaAndamento(QDialog):
         if r.cancelado:
             resumo = "Processamento cancelado; o que já estava pronto foi mantido."
         elif r.ok:
-            resumo = "Processamento global concluído."
+            resumo = f"{self._nome} concluído."
         else:
             n = len(r.erros) + len(r.erros_vigas)
-            resumo = f"Processamento global concluído com {n} erro(s); veja os passos marcados com ✗."
+            resumo = f"{self._nome} concluído com {n} erro(s); veja os passos marcados com ✗."
         self.texto.setText(resumo)
         self.registro.addItem(resumo)
         self.registro.scrollToBottom()

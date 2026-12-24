@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import copy
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import esforcos_muro as esm
@@ -66,13 +66,13 @@ class Fileira:
 
 
 def _confere_superposicao(resultados, c) -> None:
-    """As recusas de `combinacoes.combinar` (mesmo snapshot; mesmo conjunto de rigidez, salvo o Modelo IV no ELU),
-    sem somar o modelo inteiro."""
+    """As recusas de `combinacoes.combinar` (mesmo snapshot; mesmo conjunto de rigidez, salvo o Modelo IV, também no
+    serviço, D-374), sem somar o modelo inteiro."""
     usados = [resultados[n] for n, _f in c.parcelas]
     if len({r.hash_snapshot for r in usados}) > 1:
         raise ValueError(f"{c.nome}: casos de snapshots diferentes não se superpõem")
     conjuntos = {r.conjunto for r in usados}
-    if len(conjuntos) > 1 and not (conjuntos == cm.MODELO_IV and c.finalidade == cb.ELU):
+    if len(conjuntos) > 1 and conjuntos != cm.MODELO_IV:
         raise ValueError(f"{c.nome}: casos em conjuntos de rigidez diferentes ({', '.join(sorted(conjuntos))}) não "
                          "se superpõem (PLANEJAMENTO 6.4)")
 
@@ -257,7 +257,11 @@ def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
     γ a todas as permanentes juntas; na base do muro o peso do aterro sobre o talão e o empuxo agem em sentidos
     contrários, e o motor isolado envolve cada grupo à parte (D-34: "permanentes agrupadas" no γ, mas favorável ou
     desfavorável por grupo). Estas somam-se às do gerador na envoltória; os casos sem tipo ficam de fora (o gerador
-    já os recusa)."""
+    já os recusa). `casos`: ids ou os `CasoAnalise` do snapshot; TR.2 (D-2742): com estes, a retração entra também à
+    parte, com o γ desfavorável ou o favorável, e um caso de temperatura por vez, principal (γ) ou não (γ·ψ0), ou nenhum."""
+    from estructo.analitico.temperatura import TIPO_RETRACAO, TIPO_TEMPERATURA
+    indiretas = [c for c in casos if getattr(c, "tipo", "") in (TIPO_RETRACAO, TIPO_TEMPERATURA)]
+    casos = [c if isinstance(c, str) else c.id for c in casos]
     tipos = cm.TIPO_DO_CASO
     perm = [c for c in casos if tipos.get(c) == cb.PERMANENTE]
     var = [c for c in casos if tipos.get(c) == cb.VARIAVEL]
@@ -273,7 +277,44 @@ def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
             parcelas = tuple(zip(perm, gs)) + v
             saida.append(cm.CombinacaoAnalise(f"ELU-G{len(saida) + 1}", cb.ELU, parcelas,
                                               "γ por caso permanente (D-34 do MuroCalc, P.6c9b)"))
-    return saida
+    retracao = [()]
+    termicas = [()]
+    for c in indiretas:
+        if c.tipo == TIPO_RETRACAO:
+            retracao = [((c.id, g),) if g else () for g in (coef.gama_retracao_favoravel, coef.gama_retracao)]
+        else:
+            psi0 = (c.psi or cm.PSI_TEMPERATURA)[0]
+            termicas += [((c.id, coef.gama_temperatura),), ((c.id, coef.gama_temperatura * psi0),)]
+    if not indiretas:
+        return saida
+    pares = [(b, r + t) for b in saida for r in retracao for t in termicas
+             # as duas variáveis principais ao mesmo tempo não: com γ cheio na temperatura, a outra fica com ψ0 ou fora
+             if not (t and _temperatura_principal(t, coef) and _variavel_principal(b, var, coef))]
+    pares += [(_sem_principal(b, var, psi_variavel), r + t) for b in saida for r in retracao for t in termicas
+              if t and _temperatura_principal(t, coef) and _variavel_principal(b, var, coef)]
+    vistas, todas = set(), []
+    for b, extra in pares:
+        parcelas = b.parcelas + extra
+        chave = tuple(sorted(parcelas))
+        if chave not in vistas:
+            vistas.add(chave)
+            todas.append(cm.CombinacaoAnalise(f"ELU-G{len(todas) + 1}", cb.ELU, parcelas, b.regra))
+    return todas
+
+
+def _temperatura_principal(t, coef) -> bool:
+    return abs(t[0][1] - coef.gama_temperatura) < 1e-9
+
+
+def _variavel_principal(b, variaveis, coef) -> bool:
+    return any(c in variaveis and abs(f - coef.gama_q) < 1e-9 for c, f in b.parcelas)
+
+
+def _sem_principal(b, variaveis, psi_variavel):
+    """A mesma combinação com a variável principal rebaixada a γq·ψ0 (a principal é a temperatura)."""
+    maior = max(f for c, f in b.parcelas if c in variaveis)
+    return replace(b, parcelas=tuple((c, f * psi_variavel[0] if c in variaveis and f == maior else f)
+                                     for c, f in b.parcelas))
 
 
 @dataclass(frozen=True)
@@ -316,9 +357,8 @@ def modelos_do_muro(projeto, edificio, muro) -> list[ModeloDoMuro]:
     saida = []
     for nome, sn, etapa, travadas in brutos:
         try:
-            ids = [c.id for c in sn.casos]
             combs, _avisos = cm.combinacoes(sn.casos, coef, psi, excepcional=exc, pares_que_somam=pares)       # D-469: tipo e ψ do caso do usuário
-            combs += combinacoes_por_grupo(ids, coef, psi)
+            combs += combinacoes_por_grupo(sn.casos, coef, psi)
             res = cm.resolver_casos(sn)
         except Exception as erro:                       # Bloqueado, Mecanismo, caso sem tipo: vira mensagem do cálculo
             raise ErroIntegrado(f"{muro.nome}: o modelo global não resolve ({erro})") from erro

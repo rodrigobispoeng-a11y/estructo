@@ -104,6 +104,9 @@ class ParametrosLaje:
     # VI.11e3r (D-2643, critério `lajes_nervurada_negativo_faixas_tqs`): negativo da bidirecional por faixa (nervuras agrupadas, cada faixa
     # maciça com o momento dela), como as faixas FAN do TQS; desligado: o maior momento por metro no lado inteiro
     nervura_negativo_faixas: bool = False
+    # VI.11e3s (D-2644, critério `lajes_nervurada_linha_do_pilar_tqs`): o positivo da linha do pilar sem viga, onde faltam cubetas, armado
+    # na faixa maciça dela, como as faixas FAP do TQS; desligado: metade para cada nervura vizinha
+    linha_do_pilar_separada: bool = False
     negativo_percentuais: tuple | None = None    # (%M1, %M2, %C1, %C2) das faixas negativas; None: o maior momento
 
     def altura_util(self, h: float, phi_mm: float, direcao: str, cobrimento: float | None = None) -> float:

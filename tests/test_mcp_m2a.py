@@ -334,7 +334,8 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 # testadas à parte em tests/test_mcp_m2c.py: o retrato da planta não muda com o grupo, e a união pede duas vigas
 # que se encontram pela ponta (o modelo daqui não tem)
 # detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; fundações (na Fundação): m2k e m2m
-FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
+FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5: em test_volumetria_booleanas
+                         "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
                          "otimizar_textos_lajes",        # PG.34: em test_lajes_textos_rapidos_pg34
                          "criar_sapata", "criar_bloco", "criar_sapata_corrida", "criar_viga_alavanca",
@@ -357,7 +358,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
-                              "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
+                              "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
+                              "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
                               "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco",

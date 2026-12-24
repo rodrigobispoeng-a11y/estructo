@@ -651,6 +651,11 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
             avisos += transferencia.avisos_de_fora(edificio, snap, "estabilidade")       # VI.10d3a
         except Exception as erro:              # grelha que não transfere: segue com as cargas diretas, avisado
             avisos.append(f"estabilidade sem a transferência das grelhas ({str(erro)[:120]})")
+        from estructo.analitico import molas_blocos
+        try:                                   # SE.3e, como no `portico_resolvido`
+            snap = molas_blocos.com_reacoes(projeto, edificio, snap)
+        except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+            avisos.append(f"molas das estacas pela carga admissível, sem as reações do pórtico ({str(erro)[:120]})")
     casos, av = vt.casos_do_edificio(projeto, edificio)
     avisos += av
     from estructo.analitico import dinamica_vento as dv

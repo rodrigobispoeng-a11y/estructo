@@ -1411,7 +1411,7 @@ def _processamentos_validos(projeto, edificio) -> dict:
     if guardado is None or guardado[0] != prc.assinaturas(edificio, projeto.criterios):
         return {}
     r = guardado[1]
-    return {"pilares": r.pilares, "sapatas": r.sapatas, "blocos": r.blocos, "grelhas": dict(r.vigas) or None}
+    return {"pilares": r.pilares, "sapatas": r.sapatas, "blocos": r.blocos, "radiers": r.radiers, "grelhas": dict(r.vigas) or None}
 
 
 @registrar("detalhar_elementos", MODELAGEM,

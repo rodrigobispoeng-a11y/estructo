@@ -999,7 +999,8 @@ class TelaInicialMixin:
             return em_segundo_plano.executar(
                 lambda: dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
                                      sapatas=self.processamentos_sapatas.get(e.id),
-                                     blocos=self.processamentos_blocos.get(e.id)),
+                                     blocos=self.processamentos_blocos.get(e.id),
+                                     radiers=self.processamentos_radier.get(e.id)),
                 "Detalhando os elementos…", self, titulo="Detalhar elementos")
         try:
             res = detalhar()
@@ -1989,6 +1990,7 @@ class TelaInicialMixin:
                 "vigas": {k: v for k, v in getattr(self, "processamentos_vigas", {}).items() if k in pavs},   # M.3
                 "sapatas": getattr(self, "processamentos_sapatas", {}).get(e.id),                            # M.4
                 "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
+                "radier": getattr(self, "processamentos_radier", {}).get(e.id),                               # SE.4b
                 "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
                 "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {})),
                 "salvos": self._memorias_salvas(e) if com_salvos else [],                                 # U.15p

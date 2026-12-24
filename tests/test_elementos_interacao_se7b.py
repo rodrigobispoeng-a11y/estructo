@@ -138,12 +138,13 @@ def test_sem_quem_altere_so_mostra(app):
     assert not p.sondagem.isEnabled() and not p.botao_editar.isEnabled() and not p.botao_furo.isEnabled() and not p.camadas.cellWidget(0, 4).isEnabled()
 
 
-def test_ligada_na_janela_principal(app, tmp_path, monkeypatch):
+def test_ligada_na_janela_principal(qtbot, tmp_path, monkeypatch):
     """Pela janela principal: a troca entra no desfazer, o bloco e o furo abrem nas janelas deles e a linha fixada passa pelo boletim sem se perder."""
     from estructo_ui.janela_principal import JanelaPrincipal
     ed, projeto, fund = edificio()
     fund.lajes.clear()
     principal = JanelaPrincipal(QSettings(str(tmp_path / "pref.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(principal)                                       # aberta, o filtro de teclas dela engole o Esc dos testes seguintes
     principal.definir_projeto(projeto)
     j = principal.abrir_interacao_solo()
     p = j.elementos

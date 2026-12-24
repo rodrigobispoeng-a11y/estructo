@@ -70,7 +70,7 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
     no_fundo = [nv for nv in niveis if abs(nv[1] - fundo) <= FOLGA]
     n2 = no_fundo[0] if no_fundo else ("FUNDO DA\nESCAVAÇÃO", fundo, fundo)   # em duas linhas (Eng. Rodrigo, 27/11)
     n1 = acima[-1] if acima else ("", None, None)
-    total = sum(d["n_estacas"] for d in dados)
+    total = sum(cd._proprias(d) for d in dados)
     campos = {
         "TIPOLOGIA": TIPOLOGIA.get(cortina.tipologia, cortina.tipologia.upper()),
         "ESTACAS": f"E1 ATÉ E{total}",
@@ -85,8 +85,8 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
     }
     linhas, inicio = [], 1
     for k, d in enumerate(dados):
-        faixa = f"E{inicio} À E{inicio + d['n_estacas'] - 1}"
-        inicio += d["n_estacas"]
+        faixa = f"E{inicio} À E{inicio + cd._proprias(d) - 1}"
+        inicio += cd._proprias(d)
         nome = cd.nome_trecho(cortina, k, n)
         linhas.append([nome, faixa, cd._cota_abs(d["arrasamento"]), f"{cd._cota_abs(d['topo'])} m"])
         for _nome, nivel, escav in niveis:

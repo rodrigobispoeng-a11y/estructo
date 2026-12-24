@@ -147,6 +147,45 @@ def test_laje_em_balanco_pela_posicao_das_vigas():
     assert f.balanco and f.lim == pytest.approx(0.012) and f.at == pytest.approx(0.012) and f.ok
 
 
+def test_laje_entre_viga_e_muro_nao_e_balanco():
+    """À mão: a mesma laje 5 × 1,5 com viga embaixo e apoio em muro (ou pilar) em cima vence o vão: o limite é
+    ℓ/250 = 6 mm, não os 12 mm do balanço. Apoio junto da viga (pilar no alinhamento dela) não muda o balanço."""
+    cont = [(0, 0), (5, 0), (5, 1.5), (0, 1.5)]
+    baixo = [((0, -0.1), (5, -0.1))]
+    assert not fg.em_balanco(cont, baixo, [(2.0, 1.5)])
+    assert fg.em_balanco(cont, baixo, [(2.0, 0.0), (0.0, 0.3)])
+    nos = {"a": (0, 0, 0), "b": (5, 0, 0), "c": (5, 1.5, 0), "d": (0, 1.5, 0), "m": (2.5, 0.75, 0)}
+    w = {"a": 0.0, "b": 0.0, "c": 0.0, "d": 0.0, "m": 0.003}
+    (f,), _ = fg.flechas_das_lajes(_Pav([_Laje("L7", cont)]), w, nos, {"L7": set(nos)}, segmentos_vigas=baixo,
+                                   nos_apoiados={"c", "d"})
+    assert not f.balanco and f.lim == pytest.approx(0.006) and not f.ok
+
+
+def test_vao_da_laje_pelo_contorno_da_ocorrencia():
+    """Laje 4 × 4 com 4 × 3 só na 2ª ocorrência do tipo: ℓ = 4 m na 1ª e 3 m na 2ª (limites 16 e 12 mm)."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    from estructo.modelo import pavimento_tipo as pt
+    ed = Edificio("E", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação", id="FUN"),
+                                                   Pavimento("Tipo", 3.0, 3.0, "Tipo", repeticoes=2, id="TIP")])
+    pav = ed.pavimentos[1]
+
+    def quadro(y):
+        return [(0.0, 0.0), (4.0, 0.0), (4.0, y), (0.0, y)]
+    pav.lajes.append(el.Laje("L1", id="L1", contorno=quadro(4.0), espessura=0.12))
+    for k, y in enumerate((0.0, 3.0), 1):
+        pav.vigas.append(el.Viga(f"V{k}", id=f"V{k}", pontos=[(0.0, y), (4.0, y)], b=0.20, h=0.40))
+    pav.lajes[0].excecoes = {pt.chave("TIP", 2): {"contorno": quadro(3.0)}}
+    for k, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (0.0, 3.0), (4.0, 3.0)), 1):
+        p = el.Pilar(f"P{k}", id=f"P{k}", x=x, y=y, nasce_pavimento_id="FUN", morre_pavimento_id="TIP")
+        el.sincronizar_lances(ed, p)
+        ed.pilares.append(p)
+    proj = Projeto(edificios=[ed])
+    for ocorrencia, vao in ((1, 4.0), (2, 3.0)):
+        (f,) = fg.calcular(proj, ed, "TIP", ocorrencia).verificacoes["visual"].lajes
+        assert (f.vao, f.lim) == pytest.approx((vao, vao / 250))
+
+
 def test_combinacoes_das_verificacoes():
     """À mão, QP = PP + Permanente + 0,3·Variável e FREQ = PP + Permanente + 0,4·Variável, αf = 2:
     visual = 3·QP; vibração = 0,4·Variável; alvenaria = 3·QP − PP = 2·PP + 3·Permanente + 0,9·Variável."""

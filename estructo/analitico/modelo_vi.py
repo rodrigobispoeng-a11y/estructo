@@ -1070,6 +1070,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             m.secoes.setdefault(s.id, s)
         for mat in g.materiais:
             m.materiais.setdefault(mat.id, mat)
+        da_placa = res.inercias(projeto, edificio, pav, oc)            # D-2851
         no_g = {n.id: n for n in g.nos}
         viga_do_no: dict[str, str] = {}
         for b in g.barras:
@@ -1104,7 +1105,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 continue
             mods = dict(b.modificadores)
             fa, fy, fz, fj = mods.get("grelha", (1.0, 1.0, 1.0, 1.0))
-            novos = tuple((c, (fa, fy * (1.0 if c == "ELS" else f_laje), fz * (1.0 if c == "ELS" else f_laje), fj))
+            f = da_placa.get(b.origem[0].elemento_id, f_laje) if da_placa and b.origem else f_laje
+            novos = tuple((c, (fa, fy * (1.0 if c == "ELS" else f), fz * (1.0 if c == "ELS" else f), fj))
                           for c in CONJUNTOS)
             ni, nj = mapa[b.no_i], mapa[b.no_j]
             if ni == nj:

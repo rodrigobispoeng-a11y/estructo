@@ -7,7 +7,8 @@ Fluxo (D-270: a armadura sai do dimensionamento, não do modelador):
    (`aplicar`, item 8.59 dele: menor peso com homogeneização) escolhe Ø e espaçamento de cada posição;
 2. a envoltória das etapas: em cada posição, o arranjo de maior área por metro (empate: o da etapa mais adiantada);
 3. com a envoltória, `dimensionar_trecho` em cada etapa dá as verificações (flexão, cortante, fissuração, x/d,
-   mínimos, detalhamento e ancoragem do fuste na base), e o resultado vira o `modelo.muros.ArranjoMuro`.
+   mínimos, detalhamento e ancoragem do fuste na base), e o resultado vira o `modelo.muros.ArranjoMuro`. O estribo do
+   dente, que o app deixa para o usuário informar, sai de `estribo_do_dente`.
 
 Materiais: fck do muro ou o das fundações do edifício; CA-50 (fyk = 500 MPa, como o app, item 8.61 dele); γc e γs
 dos critérios; CAA do edifício; cobrimento na face do solo o do muro, senão o maior entre o do edifício em contato
@@ -26,6 +27,7 @@ from dataclasses import dataclass, field
 
 from estructo.fundacoes.muros import estabilidade as es
 from estructo.fundacoes.muros.motor import armadura_auto_muro as aam
+from estructo.fundacoes.muros.motor import bloco_estacas as be
 from estructo.fundacoes.muros.motor import dimensionamento as md
 from estructo.fundacoes.muros.motor import predimensionamento as pd
 from estructo.fundacoes.muros.motor import trecho as mt
@@ -38,7 +40,7 @@ POSICOES = dict(stem_soil="fuste_aterro", stem_free="fuste_livre", base_top="bas
                 base_bottom="base_inferior", distribution="distribuicao")
 ROTULOS = {"fuste_aterro": "fuste, face do aterro", "fuste_livre": "fuste, face livre",       # P.6c8d1: avisos
            "base_superior": "base, face superior", "base_inferior": "base, face inferior",
-           "distribuicao": "distribuição"}
+           "distribuicao": "distribuição", "dente": "dente"}
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,57 @@ def _envoltoria(arranjos: list[dict]) -> dict:
     return out
 
 
+BITOLAS_ESTRIBO_DENTE = (6.3, 8.0, 10.0, 12.5, 16.0)
+
+
+def estribo_do_dente(trechos: list[dict], disponiveis=()) -> tuple[dict | None, bool]:
+    """(Ø e s do estribo fechado do dente, atende): a menor área por metro que atende à «Flexão do dente» do motor em todas
+    as etapas (console sob o passivo, D-35 do MuroCalc), com os limites de laje das outras posições (Ø ≤ largura/8 e
+    s ≤ mín(20 cm; 2·largura), NBR 6118:2023, 20.1) e as bitolas do escritório. O mesmo espaçamento do U de baixo, com
+    o qual o estribo intercala, vale até 10 % de área a mais (a folga de homogeneização da D-192 do MuroCalc). Primeiro as
+    bitolas em que o ramo ancora na altura da base (9.4.2.5, α = 0,7 com cobrimento ≥ 3Ø); sem nenhuma, todas. Nada
+    atende: a de maior área. Sem dente: (None, True)."""
+    key = trechos[0]["section"].get("key") or {}
+    if not key.get("enabled"):
+        return None, True
+    from estructo.fundacoes.muros.motor import ancoragem as an
+    largura = float(key["width"])
+    with pd.bitolas_permitidas(disponiveis or BITOLAS_ESTRIBO_DENTE):
+        cands = pd.candidatos_barra(largura, BITOLAS_ESTRIBO_DENTE, min(md.S_MAX_PRINCIPAL, 2.0 * largura))
+    if not cands:
+        return None, False
+
+    def ancora(phi_mm: float, s: dict) -> bool:
+        m, r = s["materials"], s["reinforcement"]
+        phi = phi_mm / 1000.0
+        reto = (float(s["section"]["base_height"]) - m["cover_soil"]
+                - (r["base_top"]["diameter"] + r["distribution"]["diameter"]) / 1000.0 - phi
+                - an.pino_estribo(phi_mm, m["fyk"]) / 2.0)
+        lb = an.lb_basico(phi_mm, m["fck"], m["fyk"], m["gamma_c"], m["gamma_s"])
+        return an.lb_necessario(lb, phi_mm, an.alfa_gancho(m["cover_soil"], phi_mm)) <= reto + 1e-9
+
+    def atende(c: dict) -> bool:
+        for s in trechos:
+            checks: list = []
+            md._dente(dict(s, reinforcement=dict(s["reinforcement"], key=c)), checks, [])
+            if any(k["verificacao"] == "Flexão do dente" and k["estado"] != ATENDE for k in checks):
+                return False
+        return True
+
+    s_base = float(trechos[0]["reinforcement"]["base_bottom"]["spacing"])
+    cands = [dict(diameter=c["diameter"], spacing=c["spacing"]) for c in cands]
+    ancoradas = {b for b in BITOLAS_ESTRIBO_DENTE if all(ancora(b, s) for s in trechos)}
+    bons = [c for c in cands if atende(c)]
+    if not bons:
+        return max(cands, key=_area), False
+    return min([c for c in bons if c["diameter"] in ancoradas] or bons,
+               key=lambda c: (_area(c) * (1.0 if abs(c["spacing"] - s_base) < 1e-9 else 1.10), c["diameter"])), True
+
+
+def _aviso_do_dente(ok: bool) -> tuple[str, ...]:
+    return () if ok else ("dente: nenhuma bitola disponível atende; ficou a maior (ver as verificações)",)
+
+
 def _arranjo_do_modelo(r: dict, bloco: dict | None = None):
     from estructo.modelo import muros as mu
     kw = {campo: mu.BarrasMuro(float(r[pos]["diameter"]), float(r[pos]["spacing"])) for pos, campo in POSICOES.items()}
@@ -104,6 +157,8 @@ def _arranjo_do_modelo(r: dict, bloco: dict | None = None):
     if bloco is not None:                  # P.6c10: bloco sobre estacas (`arranjo_do_bloco`)
         extra = dict(estribo_bloco=mu.BarrasMuro(float(bloco["estribo"][0]), float(bloco["estribo"][1])),
                      feixe_estaca=int(bloco["n"]))
+        if bloco.get("corrida"):
+            extra["corrida_bloco"] = mu.BarrasMuro(*bloco["corrida"])
     return mu.ArranjoMuro(**kw, dente=mu.BarrasMuro(float(dente["diameter"]), float(dente["spacing"]))
                           if dente else None, **extra)
 
@@ -165,6 +220,26 @@ def arranjo_do_bloco(dims: list[dict], s_estacas: float, phi_inf: float, phi_sup
     return dict(n=max(n_inf, n_sup), n_inf=n_inf, n_sup=n_sup, estribo=(phi_e, s_e), as_malha=malha, rigido=rigido)
 
 
+PASSO_CORRIDA = 0.01                             # m: espaçamento das corridas em cm inteiro, para baixo
+
+
+def corrida_do_bloco(dims: list[dict]) -> tuple[float, float] | None:
+    """(Ø, s) das barras corridas da base do bloco, iguais nas duas faces e nas duas linhas de estacas: a viga
+    longitudinal do motor (`bloco_estacas`, D-57) não conta a distribuição da base e pede, na faixa de cada linha, barras
+    próprias por face. O maior Ø das linhas e etapas e o menor espaçamento (cm inteiro) que dá, em todas, a área por metro
+    da corrida adotada no motor (a do momento e a do ρ1 do cortante). None sem viga longitudinal calculada."""
+    import math
+    linhas = [v for r in dims for v in ((r.get("elementos") or {}).get("bloco") or {}).get("longitudinal", ())
+              if v.get("n_barras_corrida")]
+    if not linhas:
+        return None
+    phi = max(float(v["phi_corrida"]) for v in linhas)
+    area = max(_a1(float(v["phi_corrida"])) / v["passo_corrida"] if v.get("passo_corrida")
+               else float(v["As_fornecida_total"]) / float(v["b"]) for v in linhas)
+    s = math.floor(_a1(phi) / area / PASSO_CORRIDA + 1e-9) * PASSO_CORRIDA
+    return phi, min(max(round(s, 3), PASSO_CORRIDA), be.S_MAX_CORRIDA)
+
+
 def _bitolas_do_escritorio(projeto) -> tuple[float, ...]:
     from estructo.desenho import ferros
     return ferros.bitolas_disponiveis(projeto, "")
@@ -194,17 +269,23 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
             mt.validar_trecho(s)              # materiais do Estructo nas regras do app (domínio, tabelas 7.1 e 7.2)
             estacas = s["foundation"]["type"] == "piles"
             s["armadura_auto"] = {p: True for p in REINFORCEMENT_POSITIONS} | {"bloco_estribo": estacas}
-            with pd.bitolas_permitidas(disponiveis):
+            with pd.bitolas_permitidas(disponiveis), be.corridas_enxutas(disponiveis):
                 q, rel = aam.aplicar(dict(segments=[s]))
             sem_opcao.update(POSICOES.get(p, p) for _i, p in rel["sem_opcao"])
             trechos.append((etapa, s))
             arranjos.append(q["segments"][0]["reinforcement"])
         env = _envoltoria(arranjos)
         saida, dims = [], []
-        for etapa, s in trechos:
+        for _etapa, s in trechos:
             s["reinforcement"].update({p: dict(v) for p, v in env.items()})
+        dente, dente_ok = estribo_do_dente([s for _e, s in trechos], disponiveis)
+        if dente is not None:
+            env["key"] = dente
+        for etapa, s in trechos:
+            s["reinforcement"]["key"] = dente
             s["armadura_auto"] = {p: False for p in s["armadura_auto"]}
-            r = md.dimensionar_trecho(s)
+            with be.corridas_enxutas(disponiveis):
+                r = md.dimensionar_trecho(s)
             dims.append(r)
             saida.append(EtapaDimensionada(etapa.nome, tuple(r["checks"]), r["estado"], tuple(r.get("avisos", ())), s))
         bloco = None
@@ -212,6 +293,7 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
             bloco = arranjo_do_bloco(dims, float(muro.estacas.espacamento), env["base_bottom"]["diameter"],
                                      env["base_top"]["diameter"],
                                      (env["bloco_estribo"]["diameter"], env["bloco_estribo"]["spacing"]), disponiveis)
+            bloco["corrida"] = corrida_do_bloco(dims)
     except ValueError as erro:
         return ResultadoDimensionamento(erro=str(erro))
     avisos = tuple(f"{ROTULOS.get(p, p)}: nenhuma bitola disponível atende; ficou a maior (ver as verificações)"
@@ -219,6 +301,7 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
     avisos += tuple(f"{ROTULOS[POSICOES[p]]}: Ø {_mm(env[p]['diameter'])} mm fora das bitolas disponíveis do "
                    "escritório"
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
+    avisos += _aviso_do_dente(dente_ok)
     hip = es.hipoteses(muro, drenagem_eficaz) + ((es.CARGAS_TOPO,) if cargas_topo else ())
     if bloco is not None:
         hip += (HIPOTESE_BLOCO,)
@@ -231,7 +314,7 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
 HIPOTESE_BLOCO = ("bloco sobre estacas no arranjo do escritório: U de baixo e de cima só sobre as estacas (feixe de n "
                   "barras pelo tirante/flexão da face, n = ⌈As,calc·s/As1⌉) e, entre os conjuntos de estacas, o estribo "
                   "fechado, cujos ramos horizontais dão a armadura entre as faixas (1/5 do tirante no bloco rígido, "
-                  "As,mín no flexível); as verificações do motor são as do MuroCalc com a malha uniforme da base")
+                  "As,mín no flexível); ao longo do muro, as corridas da viga longitudinal sobre as estacas; as verificações do motor são as do MuroCalc com a malha uniforme da base")
 
 
 def _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, porcomb) -> ResultadoDimensionamento:
@@ -254,6 +337,9 @@ def _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, porcomb) ->
                 q, rel = aam.aplicar(dict(segments=[s]))
             env = {p: dict(q["segments"][0]["reinforcement"][p]) for p in REINFORCEMENT_POSITIONS}
             s["reinforcement"].update(env)
+            dente, dente_ok = estribo_do_dente([s], disponiveis)
+            if dente is not None:
+                env["key"] = s["reinforcement"]["key"] = dente
             s["armadura_auto"] = {p: False for p in s["armadura_auto"]}
             r = md.dimensionar_trecho(s)
     except ValueError as erro:
@@ -264,6 +350,7 @@ def _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, porcomb) ->
     avisos += tuple(f"{ROTULOS[POSICOES[p]]}: Ø {_mm(env[p]['diameter'])} mm fora das bitolas disponíveis do "
                    "escritório"
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
+    avisos += _aviso_do_dente(dente_ok)
     etapa_dim = EtapaDimensionada(ETAPA_GLOBAL, tuple(r["checks"]), r["estado"], tuple(r.get("avisos", ())), s)
     return ResultadoDimensionamento(_arranjo_do_modelo(env), (etapa_dim,), avisos,
                                     hipoteses=es.hipoteses_do_integrado(muro, drenagem_eficaz) + (ig.HIPOTESE,))

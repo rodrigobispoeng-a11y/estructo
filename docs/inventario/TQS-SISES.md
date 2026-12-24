@@ -41,6 +41,9 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
   tensão. CRH da sapata igual ao CRV.
 - Capacidade da base: Terzaghi e Vesic com FS 3, tensões básicas e N/5 (sapata) ou N/4 (tubulão), lado a lado.
 - Efeito de grupo: soma o recalque das estacas dos outros blocos.
+- Radier estaqueado: a força da mola é só o peso próprio do radier ÷ estacas, e não muda depois do global; com o efeito de grupo ligado o recalque do
+  solo sai zero; CRV do solo por tipo de solo, igual em todos os nós. Agregado ao pórtico, soma com a laje do modelador se ela também tiver base
+  elástica: deixar essa laje sem peso e sem molas. O editor de sondagem troca E e ν da primeira camada pelo código do padrão ao gravar.
 
 ## Rodar sem a tela
 
@@ -61,4 +64,4 @@ métodos de capacidade de carga das estacas e a mola horizontal própria da sapa
 
 ## Ainda sem confirmar
 
-A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto) e o radier: SE.9c.
+A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto): SE.9c.

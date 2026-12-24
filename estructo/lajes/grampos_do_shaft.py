@@ -4,7 +4,7 @@ Pedido do Eng. Rodrigo de 24/12/2026: «esses ferros cruzando um com o outro nã
 - um grampo só: 1 ramo, uma bitola e um espaçamento; a peça larga leva linhas dele, uma em cada barra de baixo;
 - no cruzamento de duas faixas só a nervura transversal que já tem trecho com V > VRd1 leva grampos. Um ramo vertical serve às duas direções, desde que resista à
   resultante dos cortantes por metro, v = raiz(vx² + vy²) (fib Model Code 2010, 7.3.5; EN 1992-2, anexo LL): na largura b da
-  nervura, V = raiz(Vy² + (Vx·b·d/(bx·dx))²), a favor da segurança com os dois máximos no mesmo ponto e na mesma combinação.
+  nervura, V = raiz(Vy² + (Vx·b/bx)²), no d dela, o do grampo; a favor da segurança com os dois máximos no mesmo ponto e na mesma combinação.
 A tira ou a vigota só leva grampos no que sobra do trecho dela fora dos cruzamentos.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ ESPACAMENTO, APERTADO = 0.10, 0.05  # m: o de todos os grampos e o de onde ele n
 JUNTAR = 0.30                       # m: trechos da mesma peça a menos disto são um jogo só
 DUAS_LINHAS = 0.11                  # m: a peça mais larga leva pelo menos duas linhas (o TQS, 2 ramos: D-2548)
 DA_FACE = 0.05                      # m: do primeiro grampo da tira ou da vigota à face da nervura transversal
+ENTRE_LINHAS = 0.04                 # m: a base de um grampo
 MEIO = 1e-3
 
 
@@ -34,12 +35,12 @@ class Transversal:
 
 @dataclass(frozen=True)
 class Cruzamento:
-    """O trecho com V > VRd1 de uma tira ou vigota dentro de uma transversal: o cortante dela por metro de largura e de altura útil."""
+    """O trecho com V > VRd1 de uma tira ou vigota dentro de uma transversal, com o cortante dela por metro de largura."""
     de: float                       # na largura da transversal
     ate: float
     u0: float                       # ao longo da transversal: a largura da tira ou vigota
     u1: float
-    tensao: float                   # kN/m²: V/(b·d)
+    por_metro: float                # kN/m: V/b
 
 
 def espacamento(d: float, norma: bool) -> float:
@@ -47,13 +48,18 @@ def espacamento(d: float, norma: bool) -> float:
     return min(ESPACAMENTO, math.floor(60.0 * d + 1e-6) / 100.0) if norma else ESPACAMENTO
 
 
-def separar(coord: float, b: float, d: float, zonas: list, limites: tuple, transversais: list, s: float) -> tuple[list, list]:
+def linhas_que_cabem(b: float, cobrimento: float) -> int:
+    """Quantas linhas de grampos cabem na largura `b`, a `ENTRE_LINHAS` uma da outra."""
+    return 1 + max(0, math.floor((b - 2 * cobrimento) / ENTRE_LINHAS + 1e-6))
+
+
+def separar(coord: float, b: float, zonas: list, limites: tuple, transversais: list, s: float) -> tuple[list, list]:
     """([(de, até, V, livre0, livre1)], [Cruzamento]) da tira ou vigota: o que fica fora das transversais, com o espaço livre em
-    que cabem os grampos, e o que passa para elas. O que sobra a menos de s/2 da face da transversal é dos grampos dela."""
+    que cabem os grampos, e o que passa para elas. A ponta de até s/2 do trecho que segue dentro da transversal é dos grampos dela."""
     c0, c1 = coord - b / 2, coord + b / 2
     nos = sorted((t.t0, t.t1) for t in transversais
                  if min(c1, t.u1) - max(c0, t.u0) >= b / 2 - MEIO and max(t.u0 - c0, c1 - t.u1, 0.0) <= APERTADO + MEIO)
-    cruzamentos = [Cruzamento(a, z, c0, c1, v / (b * d)) for a, z in nos for de, ate, v in zonas if min(z, ate) - max(a, de) > MEIO]
+    cruzamentos = [Cruzamento(a, z, c0, c1, v / b) for a, z in nos for de, ate, v in zonas if min(z, ate) - max(a, de) > MEIO]
     vaos, u = [], limites[0]
     for a, z in nos:
         if z <= limites[0] or a >= limites[1]:
@@ -67,13 +73,13 @@ def separar(coord: float, b: float, d: float, zonas: list, limites: tuple, trans
     for a, z, no_a, no_z in vaos:
         for de, ate, v in zonas:
             i, f = max(a, de), min(z, ate)
-            encosta = no_a and i - a <= MEIO or no_z and z - f <= MEIO
+            encosta = no_a and de < a - MEIO or no_z and ate > z + MEIO        # o trecho segue dentro da transversal
             if f - i > (s / 2 if encosta else 0.0) + MEIO:
                 fora.append((i, f, v, a + (DA_FACE if no_a else 0.0), z - (DA_FACE if no_z else 0.0)))
     return fora, cruzamentos
 
 
-def somar_cruzamentos(t0: float, t1: float, b: float, d: float, zonas: list, perfil: list, limites: tuple, cruzamentos: list) -> list:
+def somar_cruzamentos(t0: float, t1: float, b: float, zonas: list, perfil: list, limites: tuple, cruzamentos: list) -> list:
     """Os trechos da transversal com os dos cruzamentos dela, cada um com a resultante dos dois cortantes."""
     saida = list(zonas)
     for c in cruzamentos:
@@ -89,7 +95,7 @@ def somar_cruzamentos(t0: float, t1: float, b: float, d: float, zonas: list, per
         depois = min((q for q in perfil if q[0] >= u1), default=None, key=lambda q: q[0])
         if not us:
             aqui = max(aqui, *(q[1] for q in (antes, depois) if q is not None), 0.0)
-        saida.append((u0, u1, math.hypot(aqui, c.tensao * b * d)))
+        saida.append((u0, u1, math.hypot(aqui, c.por_metro * b)))
     return saida
 
 
@@ -119,7 +125,7 @@ def _grampo(v: float, b: float, h: float, d: float, vrd1: float, barras: int, pa
         livre = b - 2 * par.cobrimento - BITOLA / 1000.0
         linhas = max(linhas, min(barras, 1 if barras < 2 else math.ceil(livre / entre - 1e-9) + 1 if livre > entre else 1))
     for passo in (s, APERTADO):
-        for n in range(linhas, max(linhas, barras) + 1):
+        for n in range(linhas, max(linhas, min(barras, linhas_que_cabem(b, par.cobrimento))) + 1):
             e = com(n, passo)
             if e.ok:
                 return e

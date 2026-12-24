@@ -409,7 +409,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_trelicada_estribo_arranjo",
                       "Lajes treliçadas: arranjo dos estribos junto do shaft", "Lajes: detalhamento",
                       "Um grampo só, sem cruzamentos", 0.0, 0.0, "adimensional",
-                      "grampos de 1 ramo ø 6.3 c/10 em linhas; no cruzamento, só a nervura transversal, com a resultante dos dois "
+                      "grampos de 1 ramo ø 8 c/10 em linhas; no cruzamento, só a nervura transversal, com a resultante dos dois "
                       "cortantes (fib MC 2010 7.3.5); a outra opção é um estribo por trecho e peça, como o TQS (D-2549)",
                       ("escritório", "edifício"), ("dimensionamento de lajes", "detalhamento de armaduras"), tipo="escolha",
                       opcoes=("Um grampo só, sem cruzamentos", "Um estribo por trecho (TQS)")),

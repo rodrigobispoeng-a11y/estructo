@@ -267,11 +267,11 @@ def estribar(direcao: str, coord: float, b: float, h: float, d: float, vrd1: flo
             zonas.append((de, ate, v))
     if opcoes.simples:
         if faixa is None:
-            fora, passam = gs.separar(coord, b, d, zonas, limites, transversais, gs.espacamento(d, not opcoes.como_tqs))
+            fora, passam = gs.separar(coord, b, zonas, limites, transversais, gs.espacamento(d, not opcoes.como_tqs))
             if cruzamentos is not None:
                 cruzamentos += passam
         else:
-            fora = [(*z, *limites) for z in gs.somar_cruzamentos(*faixa, b, d, zonas, perfil, limites, cruzamentos or [])]
+            fora = [(*z, *limites) for z in gs.somar_cruzamentos(*faixa, b, zonas, perfil, limites, cruzamentos or [])]
         return gs.armar(direcao, coord, b, h, d, vrd1, 1 if uma_barra else barras[0], fora, par, not opcoes.como_tqs)
     # smáx = 0,6·d (18.3.3.2) nas peças baixas fica abaixo do espaçamento de execução do critério: vale o da norma
     s_min = min(opcoes.s_min, math.floor(60.0 * d + 1e-6) / 100.0)
@@ -414,10 +414,20 @@ def _nervuras_dos_blocos(lp, proc, par, shafts, alcance: float) -> list[tuple]:
 
 def _estribar_transversais(lp, pecas, par, opcoes: Opcoes) -> None:
     for a, t0, t1, perfil, limites in pecas:
-        if a.vd <= a.vrd1 + 1e-9:
+        # pelo perfil também: a barra da ponta, com o meio fora do trecho, não entra no `vd` da peça, e é ela que leva os cruzamentos
+        if a.vd <= a.vrd1 + 1e-9 and not nv.trechos_acima(perfil, a.vrd1):
             continue
-        faixas, avisos = estribar(a.direcao or lp.nervura_do_bloco.direcao, (t0 + t1) / 2, a.b, a.h, a.h - par.cobrimento - 0.005, a.vrd1,
-                                  (a.n_inf, a.phi_inf), perfil, limites, par, opcoes, cruzamentos=lp.cruzamentos_do_shaft, faixa=(t0, t1))
+
+        def jogos(n, a=a, t0=t0, t1=t1, perfil=perfil, limites=limites):
+            return estribar(a.direcao or lp.nervura_do_bloco.direcao, (t0 + t1) / 2, a.b, a.h, a.h - par.cobrimento - 0.005, a.vrd1,
+                            (n, a.phi_inf), perfil, limites, par, opcoes, cruzamentos=lp.cruzamentos_do_shaft, faixa=(t0, t1))
+        faixas, avisos = jogos(a.n_inf)
+        if avisos and opcoes.simples:        # os cruzamentos pedem mais linhas do que há barras: mais barras de baixo para elas (D-2549)
+            for n in range(a.n_inf + 1, gs.linhas_que_cabem(a.b, par.cobrimento) + 1):
+                mais, sem = jogos(n)
+                if not sem:
+                    a.n_inf, faixas, avisos = n, mais, sem
+                    break
         lp.estribos_do_shaft += faixas
         if not avisos:
             a.estribada = True

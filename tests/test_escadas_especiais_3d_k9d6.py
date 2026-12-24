@@ -263,3 +263,13 @@ def test_patamar_em_l_calculado_com_a_altura_util_sobre_as_barras_do_lance_2(mon
     assert lance2 > fora and sem.bitola == com.bitola
     d0, d1 = (e.espessura - par.cobrimento - (f + com.bitola / 2) / 1000 for f in (fora, lance2))
     assert max(com.as_bordas) / max(sem.as_bordas) == pytest.approx(d0 / d1, abs=0.01) and max(com.as_bordas) > max(sem.as_bordas)
+
+
+def test_helicoidal_de_raio_interno_pequeno_tem_lugar_para_as_dobras():
+    """R = 1,0 e largura 1,3: 35 cm de raio na borda de dentro, onde 3 cm no eixo são 1 cm na barra."""
+    proj, ed = edificio("Helicoidal")
+    e = ed.pavimentos[1].escadas[0]
+    e.raio, e.largura = 1.0, 1.3
+    (doc,), _avisos = dtl.gerar(proj, ed, ("escadas",))
+    c = co.do_documento(doc)
+    assert len(oc.verificar(c.barras, c.hospedeiros, c.contatos)) <= 6

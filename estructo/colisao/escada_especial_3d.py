@@ -32,7 +32,7 @@ ENCOSTADAS = 0.004               # m livres entre duas barras paralelas: até aq
 PASSO, DESVIO = 0.002, 0.05      # m: quanto a barra anda por vez, e no máximo, para não cruzar as da outra direção
 CORRE = 0.03                     # m: quanto o estribo corre na rampa para não cortar uma barra
 PASSO_ARCO, FLECHA = math.radians(3.0), 0.0007    # a barra da helicoidal em planta: 3°, ou menos para a flecha da corda (m) no raio de fora
-PERTO = 0.03                     # m: nó do arco mais perto que isto de uma dobra não deixaria lugar para ela
+PERTO = 0.03                     # m, no raio da barra: nó do arco mais perto que isto de uma dobra não deixaria lugar para ela
 TRECHOS_DO_ESTRIBO = 8           # na helicoidal, os ramos de cima e de baixo do estribo acompanham a face
 
 
@@ -359,7 +359,7 @@ def _helicoidal(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
             if a1 - a0 > 1e-9:
                 n = max(1, math.ceil((a1 - a0) / R / passo - 1e-9))
                 ss = [a0 + (a1 - a0) * i / n for i in range(n + 1)]
-                ss = [s for s in (ss if s1 > s0 else ss[::-1]) if min(abs(s - x) for x in dobras) > PERTO]
+                ss = [s for s in (ss if s1 > s0 else ss[::-1]) if min(abs(s - x) for x in dobras) > PERTO * max(1.0, R / r)]
                 saida += [(s, z0 + (z1 - z0) * (s - s0) / (s1 - s0)) for s in ss]
             saida.append((s1, z1))
         return [mundo(s, r, z) for s, z in saida]

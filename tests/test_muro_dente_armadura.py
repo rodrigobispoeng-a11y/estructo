@@ -112,3 +112,31 @@ def test_prancha_e_3d_sem_linha_entre_o_dente_e_a_base(caso):
               and o.primitiva.tipo == "Polilinha"]
     assert len(secoes) == 2 and all(len(p) == len(mu.contorno_secao(m)) for p in secoes)
     assert len(mu.malha(m, 0.0)) == 1
+
+
+def _cotas_de_baixo(m, r):
+    """{y (m) da fileira: [textos da esquerda para a direita]} das cotas horizontais abaixo da base."""
+    d = dm.dados_do_muro(m, r)
+    filas = {}
+    for o in md.documento(d, 0).objetos:
+        c = o.anotacao
+        if c is not None and c.tipo == "Cota alinhada" and c.pontos[0][1] == c.pontos[1][1] <= 0.0:
+            filas.setdefault(round(c.pontos[2][1], 4), []).append((c.pontos[0][0], c.texto))
+    return {y: [t for _x, t in sorted(v)] for y, v in sorted(filas.items(), reverse=True)}
+
+
+def test_uma_fileira_de_cotas_a_menos_com_o_dente_na_face_do_fuste(caso):
+    """Pedido do Eng. Rodrigo (24/12/2026): sem a segunda linha de cotas (30, 20, 130). O dente começa na face do fuste, que já tem
+    a espessura cotada no topo. Em 1:25, t = 0,05 m: fileiras a 2,5 t e a 5 t do fundo do dente (−0,30): −0,425 e −0,55."""
+    m, r = caso
+    assert _cotas_de_baixo(m, r) == {-0.425: ["30", "30", "120"], -0.55: ["180"]}
+
+
+@pytest.mark.parametrize("campo, valor", [("dente_posicao", 1.0), ("espessura_base", 0.25)])
+def test_fileira_do_fuste_fica_quando_so_ela_da_a_medida(caso, campo, valor):
+    """Dente longe do fuste (a ponta só está nela) ou fuste mais grosso no pé que no topo: as três fileiras ficam."""
+    import copy
+    m, r = copy.deepcopy(caso)
+    setattr(m, campo, valor)
+    filas = _cotas_de_baixo(m, r)
+    assert len(filas) == 3 and list(filas.values())[1][0] == "30"

@@ -10,4 +10,6 @@ Revisão linha a linha dos muros (pedido do Eng. Rodrigo de 24/12/2026).
 - Testes: conta à mão em `test_muro_dente_armadura.py`. Captura: `docs/capturas/AUD-dente-do-muro.png`.
 - Ajuste pedido pelo Eng. Rodrigo (24/12/2026): sem linha separando o dente da base. `modelo.muros.contorno_secao` dá um
   contorno só na forma, na armação, no detalhe recusado e no 3D; área e volume não mudam.
+- Outro ajuste dele: sem a segunda fileira de cotas embaixo (ponta, fuste, talão) quando a do dente e a espessura do topo já dão
+  essas medidas; com o dente longe do fuste ou o fuste de espessura variável ela fica.
 - Pendência: ok visual do Eng. Rodrigo no desenho ajustado.

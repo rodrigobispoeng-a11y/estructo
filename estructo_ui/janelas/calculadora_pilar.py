@@ -47,6 +47,8 @@ from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     botao_calcular, marcar_desatualizado,
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo)
+from estructo_ui.janelas import cenas_calculadoras as cenas
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.pilares.desenho_secao import DesenhoSecao
 from estructo_ui.tema import CORES
 from estructo_ui.exportar_calculadora import Exportador
@@ -151,7 +153,8 @@ class PainelResumo(QWidget):
         direita.addWidget(self.avisos)
         meio = QHBoxLayout()
         meio.setSpacing(14)
-        meio.addWidget(self.desenho, 2)
+        meio.addWidget(QuadroEsquema(self.desenho, lambda: cenas.pilar(self.desenho.secao, self.desenho.comprimento),
+                                     "Seção", abrir_3d=False), 2)      # abre na seção, que mostra as barras do resultado
         meio.addLayout(direita, 3)
         self.recusadas = SecaoRecolhivel("Alternativas recusadas", aberta=False)
         self.lista_recusadas = QListWidget()
@@ -466,6 +469,7 @@ class JanelaCalculadoraPilar(QDialog):
         """07/12/2026 (Eng. Rodrigo): a seção acompanha os campos de geometria na hora, sem calcular; as barras saem
         do desenho até o Calcular (a seção de concreto é a mesma que o Calcular monta, `calc.lance_e_esforcos`)."""
         d = self.dados()
+        self.resumo.desenho.comprimento = d.comprimento if d is not None else None
         secao = None
         if d is not None:
             try:
@@ -521,6 +525,7 @@ class JanelaCalculadoraPilar(QDialog):
             return
         self._visibilidade()
         d = self.dados()
+        self.resumo.desenho.comprimento = d.comprimento if d is not None else None
         if d is None:
             self.resultado, self.erro = None, "Corrija os campos marcados."
         else:

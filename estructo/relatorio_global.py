@@ -76,6 +76,16 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
                 add(ERRO, "Sapatas", "", va.nome, f"viga alavanca sem dimensionamento ({va.erro})")
             for falha in getattr(va, "avisos", None) or ():       # ID.2: serviço, o detalhe sai armado (D-1290)
                 add(AVISO, "Sapatas", "", va.nome, f"viga alavanca não atende em serviço: {falha}")
+    if getattr(r, "radiers", None) is not None:
+        from estructo.fundacoes import radier_resultados as rr
+        for nome, pav_id, erro in r.radiers.erros.values():
+            add(ERRO, "Radier", nomes.get(pav_id, ""), nome, erro)
+        for z in r.radiers.radiers.values():
+            falhas = [rr.minuscula(v.nome) for v in rr.verificacoes(z) if v.atende is False]
+            if falhas:
+                add(ERRO, "Radier", nomes.get(z.pavimento_id, ""), z.nome, "não atende: " + ", ".join(falhas))
+            elif not z.ok:
+                add(SEM_DIMENSIONAMENTO, "Radier", nomes.get(z.pavimento_id, ""), z.nome, "há verificação sem dado para concluir")
     if r.blocos is not None:
         for b in r.blocos.blocos.values():
             if not b.ok:

@@ -145,10 +145,11 @@ def interromper(posicoes: list, painel, furo, cobrimento: float, painel_do_furo=
                 dobra_viga_cm: int = DOBRA_VIGA_CM) -> tuple[list, dict, list]:
     """Item 1: corta no `furo` (x0, y0, x1, y1) as barras das `posicoes` (PosicaoLaje) que o atravessam. Devolve as
     posições novas (as de antes, com as faixas refeitas, e os tocos), as interrompidas por (face, direção) → [(n, φ,
-    a, b)] (a e b: o trecho reto das barras cortadas) e os avisos. `painel_do_furo`: o da laje que tem o furo, quando as
-    posições são de uma vizinha."""
+    a, b)] (a e b: o trecho reto das barras cortadas) e os avisos. `painel_do_furo`: o da laje maciça que tem o furo (as
+    posições podem ser de uma vizinha), com as regras da D-2732; sem ele (nervurada e treliçada, que tratam a viga encostada por conta
+    própria), as da D-508."""
     pf = painel_do_furo or painel
-    na_viga = pn.lados_na_viga(pf, furo)
+    na_viga = pn.lados_na_viga(pf, furo) if painel_do_furo is not None else ()
     novas, cortadas, avisos = [], {}, []
     for pos in posicoes:
         if pos.papel in _FORA or pos.por_nervura or any(pos.retornos):
@@ -182,7 +183,7 @@ def interromper(posicoes: list, painel, furo, cobrimento: float, painel_do_furo=
                 if grupo:
                     faixas.append(_faixa(d, a, b, grupo, pos.espacamento, f.lado, f.chave, u))
             # a que acaba até a face do furo só perde a ponta (o cobrimento): não há barra interrompida a repor (D-2732)
-            if a < hu1 - 1e-3 and b > hu0 + 1e-3:
+            if painel_do_furo is None or a < hu1 - 1e-3 and b > hu0 + 1e-3:
                 cortadas.setdefault((pos.face, d), []).append((len(dentro), pos.bitola, a, b))
             # os tocos: da ponta original (com a dobra dela) até a face do furo menos c. O negativo de borda dos lados
             # x1 e y1 guarda os trechos a partir da viga, que fica em b (`aplicacoes.laje_desenho`): invertidos
@@ -287,7 +288,8 @@ def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: f
         a = min(g[2] for g in grupos) if v0 else a                 # D-2732: na viga, até onde iam as cortadas
         b = max(g[3] for g in grupos) if v1 else b
         dobra = max(am._cm(painel.h - 2 * cobrimento), dobra_viga_cm) if face == dm.SUPERIOR else 0
-        pernas = [dobra if v is not None and not v.vizinha_id else 0 for v in (v0, v1)]
+        # dobra a ponta que acaba dentro da largura da viga encostada; a que segue para a vizinha é reta
+        pernas = [dobra if v is not None and abs(u - e) < v.b / 2 else 0 for v, u, e in ((v0, a, e0), (v1, b, e1))]
         if not v0 and a > hu0 - ext + 1e-9 or not v1 and b < hu1 + ext - 1e-9:
             avisos.append(f"reforço do furo em {d} ({face}): a viga limita o comprimento além da face do furo "
                           f"({_br(min(ext if v0 else hu0 - a, ext if v1 else b - hu1))} m < {_br(ext)} m; D-508)")

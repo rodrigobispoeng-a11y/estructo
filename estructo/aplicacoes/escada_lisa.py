@@ -83,6 +83,7 @@ class ParametrosEscada:
     bitola_pele: float = 8.0               # mm, pele e torção nas faces da viga inclinada (D-575; padrão do VigaCalc)
     espacamento_minimo_estribo: float = 0.07   # m: abaixo disso o estribo da viga inclinada sobe de bitola (D-575)
     bitola_maxima_viga: float = 10.0       # mm, a maior bitola da principal da viga inclinada na troca automática (D-575)
+    bitola_ligacao: float = 6.3            # mm, os U que ligam o degrau à viga da espinha de peixe sem espelho (D-2722)
 
 
 @dataclass(frozen=True)

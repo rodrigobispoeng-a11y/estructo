@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -101,6 +102,14 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+
+    @cached_property
+    def caixa(self) -> tuple[float, float, float, float, float, float]:
+        """Pelos vértices: o sólido composto pode ter partes soltas, e `contorno` é só a silhueta da maior (N.5)."""
+        if not self.vertices:
+            return Prisma.caixa.fget(self)
+        xs, ys = [v[0] for v in self.vertices], [v[1] for v in self.vertices]
+        return min(xs), min(ys), self.z0, max(xs), max(ys), self.z1
 
     @property
     def volume(self) -> float:

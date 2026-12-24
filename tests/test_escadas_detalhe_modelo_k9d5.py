@@ -389,3 +389,17 @@ def test_janela_da_escada_sem_carga_leva_as_adotadas(monkeypatch):
     assert Mixin._abrir_escada_que_gira(tela, ed, sup, e)
     ((dados, nome, _inc, (_par, pe, _topo, giro)),) = vistos
     assert (dados.revestimento, dados.acidental, nome, pe.nome, giro) == (1.0, 3.0, "E1", "V3", "Esquerda")
+
+
+def test_relatorio_usa_o_calculo_em_cascas(gerado):
+    from estructo import resumos_piscinas_escadas as rpe
+    _proj, ed, sup, e, _r = gerado
+    antes = em._dimensionado.cache_info().misses
+    r = rpe.resumos_das_escadas(ed, sup, INCLINADA)[e.id]
+    assert em._dimensionado.cache_info().misses == antes                 # o cálculo do detalhe, não outro
+    assert r.erro is None and r.tipo == "Em L" and r.h == 0.15
+    pecas = {(p["bitola"], p["espacamento"]) for p in ed.documentos[0].aplicacao["pecas"] if p["face"] == "inferior" and p["direcao"] == 1}
+    principais = [a for a in r.armaduras if a.posicao.startswith("Principal")]
+    textos = {rpe._barra(*p) for p in pecas if p[1]}
+    assert {a.texto for a in principais} <= textos and len(principais) >= 2
+    assert r.verificacao("Cortante").eta < 1 and r.verificacao("Flecha").eta > 0

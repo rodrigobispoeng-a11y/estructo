@@ -168,9 +168,14 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
     # com o processamento (fatia de pilares): a armação dimensionada e os critérios do detalhamento (modelo, posição
     # do estribo, escalas); sem ele, a armação de partida (D-353)
     res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
+    arranque = pm.opcoes_de_arranque(projeto, edificio)                 # U.13e3f (D-317)
+    # PRE.16b: o pilar pré-moldado sai por peça inteira, com a armadura única
+    from estructo.aplicacoes import peca_pre_moldada_armadura as pa
+    pecas, avisos_pecas, feitos = pa.documentos(edificio, esf, getattr(projeto, "criterios", ()) or (), arranque,
+                                                so_do_detalhe, res, traspasse)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
-                                 arranque=pm.opcoes_de_arranque(projeto, edificio),     # U.13e3f (D-317)
-                                 so_do_detalhe=so_do_detalhe)
+                                 arranque=arranque, so_do_detalhe=so_do_detalhe, fora=feitos)
+    docs, avisos = pecas + docs, avisos_pecas + avisos
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos
@@ -689,7 +694,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _escadas(c.projeto, c.edificio, c.escadas)),
     _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio, c.piscinas)),
-    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),
+    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "viga_peca"),
+                                                                ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
     _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},

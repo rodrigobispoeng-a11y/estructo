@@ -57,9 +57,15 @@ def relacao(edificio, folha_id: str, criterios=None) -> list[BlocoRelacao]:
             linhas = [replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
                       for x in linhas]
         if linhas:
-            titulo = doc.nome.upper() + (f"   (X{m})" if m > 1 else "")
+            titulo = (_marca(doc) or doc.nome).upper() + (f"   (X{m})" if m > 1 else "")
             saida.append(BlocoRelacao(titulo, doc.id, linhas))
     return saida
+
+
+def _marca(doc) -> str:
+    """PRE.16: o nome do grupo da peça pré-moldada («PP1»), que é o título do desenho dela."""
+    ap = getattr(doc, "aplicacao", None)
+    return ap.get("marca", "") if isinstance(ap, dict) and ap.get("peca_pre_moldada") else ""
 
 
 def _multiplicador(doc) -> int:

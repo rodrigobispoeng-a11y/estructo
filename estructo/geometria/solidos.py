@@ -667,6 +667,25 @@ def solidos_da_sapata(edificio, sapata, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_do_tubulao(edificio, tubulao, pavimento_id: str) -> list[Prisma]:
+    """SE.6b1: o tubulão como sólido de revolução fechado (`modelo.tubuloes.malha`), volume exato."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import tubuloes as mt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(tubulao, pavimento_id, inst.indice)
+        try:
+            topo = mt.cota_do_topo(r, inst.cota)
+            t = mt.geometria(r)
+            vert, tris, ares = mt.malha(r, topo)
+            contorno = _anti_horario(mt.circulo(r, t.base))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        saida.append(SolidoMalha(f"{tubulao.id}:{pavimento_id}:{inst.indice}", tubulao.id, "Tubulão", pavimento_id, inst.indice, contorno, (),
+                                 topo - t.comprimento, topo, True, tuple(vert), tuple(tris), tuple(ares), (0.72, 0.72, 0.72), 1.0, t.volume))
+    return saida
+
+
 def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
     """P.6i3a: a viga alavanca como prisma b × h no eixo do pilar da divisa ao equilíbrio
     (`sapatas.eixo_da_viga_alavanca`), topo na cota da planta − desnível."""
@@ -911,6 +930,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for sap in getattr(pav, "sapatas", ()):            # P.6i3a
             if sap.id == ident:
                 return solidos_da_sapata(edificio, sap, pav.id)
+        for tub in getattr(pav, "tubuloes", ()):           # SE.6b1
+            if tub.id == ident:
+                return solidos_do_tubulao(edificio, tub, pav.id)
         for va in getattr(pav, "vigas_alavanca", ()):
             if va.id == ident:
                 return solidos_da_viga_alavanca(edificio, va, pav.id)
@@ -1032,6 +1054,8 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[m.id] = solidos_do_muro(edificio, m, pav.id)
         for sap in getattr(pav, "sapatas", ()):          # P.6i3a
             saida[sap.id] = solidos_da_sapata(edificio, sap, pav.id)
+        for tub in getattr(pav, "tubuloes", ()):         # SE.6b1
+            saida[tub.id] = solidos_do_tubulao(edificio, tub, pav.id)
         for va in getattr(pav, "vigas_alavanca", ()):
             saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
         for c in getattr(pav, "cortinas", ()):           # D-458

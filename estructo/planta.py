@@ -2277,6 +2277,34 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+def _circulo_tracejado(centro: Ponto, raio: float, tracos: int = 36) -> tuple[tuple[Ponto, Ponto], ...]:
+    """Dois lados cheios e um vazio: o tracejado da caneta recomeçaria em cada lado curto e a linha sairia cheia."""
+    pontos = [(centro[0] + raio * math.cos(2 * math.pi * k / (3 * tracos)), centro[1] + raio * math.sin(2 * math.pi * k / (3 * tracos)))
+              for k in range(3 * tracos)]
+    return tuple((pontos[k], pontos[k + 1]) for k in range(3 * tracos - 1) if k % 3 != 2)
+
+
+def _figuras_tubuloes(pavimento, camada: str) -> list[Figura]:
+    """SE.6b1: tubulão em planta (figura "Bloco", camada Fundações): o fuste em linha cheia e a base alargada tracejada, por baixo. Rótulo ao lado
+    da base: título, "F=90 B=180" (diâmetros, cm), "HB=100" (altura da base) e "CA=−1.00m/−7.00m" (topo e fundo). Geometria inválida não desenha."""
+    from estructo.modelo import tubuloes as mt
+    saida = []
+    for t in getattr(pavimento, "tubuloes", []):
+        if any(p.severidade == "erro" for p in mt.validar_tubulao(t, "tubulao")):
+            continue
+        fuste = _anti_horario(mt.circulo(t))
+        alargado = mt.geometria(t).alargado
+        topo, desnivel = mt.cota_do_topo(t, float(pavimento.cota)), float(t.desnivel_topo)
+        alturas = (f"HB={_cm(t.altura_base)}\n" if alargado else "") + f"CA={topo:.2f}m/{topo - float(t.comprimento):.2f}m"
+        raio = float(t.base) / 2.0
+        saida.append(Figura(t.id, "Bloco", t.nome, (fuste,), camada=camada, eixo=(tuple(t.origem),), titulo=t.nome,
+                            dimensao=f"F={_cm(t.fuste)}" + (f" B={_cm(t.base)}" if alargado else ""), dimensao_superior=alturas,
+                            desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
+                            posicao_rotulo=(t.origem[0] + raio, t.origem[1] + raio), ancora_rotulo="inicio",
+                            arestas=_circulo_tracejado(tuple(t.origem), raio) if alargado else (), faces=((fuste, "clara"),)))
+    return saida
+
+
 def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADRAO) -> list[Figura]:
     """Figuras da planta do pavimento: as do ativo e as dos vizinhos esmaecidos. Ordem de desenho: vizinhos,
     lajes, aberturas, vigas, pilares."""
@@ -2294,6 +2322,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
     saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
+    saida += _figuras_tubuloes(pavimento, "ativo")      # SE.6b1
     pilares = _figuras_pilares(edificio, pavimento)
     return saida + _vigas_da_planta_guardadas(pavimento, pilares) + pilares
 

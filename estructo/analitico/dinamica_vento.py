@@ -12,7 +12,7 @@
 4. Forças (`do_projeto`, critério `vento_analise_dinamica`): a força do piso no caso de vento passa a ser
    X̄i + X̂i, na direção do vento estático e com a mesma distribuição entre os pilares e a mesma excentricidade.
 
-5. Vento sintético (DIN.4, critério `vento_sintetico`): a mesma direção no tempo, com todos os modos de flexão calculados.
+5. Vento sintético (DIN.4, critério `vento_sintetico`): a mesma direção no tempo, com todos os modos calculados.
 
 Limites da seção 9 (9.1): frequência abaixo de 0,2 Hz, altura acima de 200 m, dois modos de flexão a menos de 10 % um do
 outro com até 0,4 Hz, ou modo de torção abaixo do de flexão. O resultado sai mesmo assim, com o aviso.
@@ -253,15 +253,9 @@ def vento_sintetico(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, r: Respo
     base = m.cotas[0] if cota is None else float(cota)
     z = [max(m.cotas[k] - base, 0.0) for k in r.pisos]
     flut = [max(pico.get(k, 0.0) - media, 0.0) for k, media in zip(r.pisos, r.conforto.medias)]
-    modos, fundamental = [], 0
-    for x in m.modos:
-        if not x.flexao:
-            continue
-        if x.numero == r.modo:
-            fundamental = len(modos)
-        formas = [x.pisos[k] for k in r.pisos]
-        massa = sum(m.massas[k] * (fx * fx + fy * fy) for k, (fx, fy) in zip(r.pisos, formas))
-        modos.append((x.frequencia, massa, formas))
+    # as formas do núcleo têm massa modal 1 (com a rotação dos pisos); os modos com torção entram, porque o da direção pode ser um
+    modos = [(x.frequencia, 1.0, [x.pisos[k] for k in r.pisos]) for x in m.modos]
+    fundamental = next(i for i, x in enumerate(m.modos) if x.numero == r.modo)
     return vs.resposta(z, flut, (math.cos(caso.angulo), math.sin(caso.angulo)), modos, zeta, r.conforto.vp, fundamental, tipo)
 
 

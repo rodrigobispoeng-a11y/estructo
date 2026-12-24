@@ -32,7 +32,7 @@ def frequencias(f1: float) -> np.ndarray:
 
 
 def pesos(f1: float, u0: float) -> np.ndarray:
-    """Ck/ΣCk com a redução do ressonante; `u0`: velocidade média a 10 m (m/s)."""
+    """Ck/ΣCk com a redução do ressonante; `u0`: velocidade média de 10 min a 10 m, em terreno aberto (o Vp da norma, m/s)."""
     f = frequencias(f1)
 
     def primitiva(n):

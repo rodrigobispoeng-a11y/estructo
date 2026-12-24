@@ -1,4 +1,4 @@
-# PRE.16c — Armadura da viga pré-moldada por peça (24/12/2026)
+## 24/12/2026 — PRE.16c — Armadura da viga pré-moldada por peça
 
 - **O que mudou:** no edifício pré-moldado, cada vão de viga sai como uma peça: barras de baixo e de cima, pele, estribos por faixa, estribos das mesas,
   dente (ou apoio) com tirante, costura, suspensão e estribos, e a fôrma ao lado. Peças iguais saem no mesmo desenho.

@@ -1,4 +1,4 @@
-# PRE.16d — Consolo na fôrma do pilar pré-moldado (24/12/2026)
+## 24/12/2026 — PRE.16d — Consolo na fôrma do pilar pré-moldado
 
 - **O que mudou:** o consolo sai nas duas vistas da fôrma do pilar, fundido com ele, tracejado quando fica atrás, com as cotas do lado em que aparece, o nível do topo e
   um corte por nível de consolos. A armadura do pilar, que leva a fôrma ao lado, mostra o mesmo.

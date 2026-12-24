@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 
 import pyclipper
 
@@ -108,6 +109,10 @@ def criterio(projeto, edificio, chave: str, elemento: str | None = None):
 def fatores_do_projeto(projeto, edificio, piscina) -> an.FatoresPiscina:
     """γf da categoria Piscinas da Central (revisão PS.2, A9)."""
     c = lambda k: float(criterio(projeto, edificio, k, piscina.id))
+    if ps.eh_reservatorio(piscina):
+        return an.FatoresPiscina(gama_g=c("reservatorios_gama_g"), gama_agua=c("reservatorios_gama_agua"),
+                                 gama_empuxo=c("reservatorios_gama_empuxo"), gama_na=c("reservatorios_gama_na"),
+                                 gama_q=c("reservatorios_gama_q"))
     return an.FatoresPiscina(gama_agua=c("piscinas_gama_agua"), gama_empuxo=c("piscinas_gama_empuxo"),
                              gama_na=c("piscinas_gama_na"))
 
@@ -115,7 +120,14 @@ def fatores_do_projeto(projeto, edificio, piscina) -> an.FatoresPiscina:
 def criterios_de_dimensionamento(projeto, edificio, piscina):
     """`CriteriosDimensionamento` com os valores da Central (revisão PS.2, A9)."""
     from estructo.piscinas import dimensionamento as dp
-    c = lambda k: criterio(projeto, edificio, k, piscina.id)       
+    c = lambda k: criterio(projeto, edificio, k, piscina.id)
+    if ps.eh_reservatorio(piscina):
+        return dp.CriteriosDimensionamento(
+            cobrimento=float(c("reservatorios_cobrimento")), cobrimento_solo=float(c("reservatorios_cobrimento_solo")),
+            wk_limite=float(c("reservatorios_wk_limite")), wk_pela_altura=bool(c("reservatorios_wk_pela_altura")),
+            retracao=bool(c("reservatorios_retracao")), bitolas=dp.BITOLAS_RESERVATORIO,
+            espacamentos=dp.ESPACAMENTOS_RESERVATORIO if c("reservatorios_espacamentos_padrao") else (),
+            momento_no_eixo=bool(c("reservatorios_momento_no_eixo")))
     return dp.CriteriosDimensionamento(cobrimento=float(c("piscinas_cobrimento")),
                                        cobrimento_solo=float(c("piscinas_cobrimento_solo")),
                                        wk_limite=float(c("piscinas_wk_limite")),
@@ -124,7 +136,8 @@ def criterios_de_dimensionamento(projeto, edificio, piscina):
 
 
 def fs_flutuacao(projeto, edificio, piscina) -> float:
-    return float(criterio(projeto, edificio, "piscinas_fs_flutuacao", piscina.id))
+    chave = "reservatorios_fs_flutuacao" if ps.eh_reservatorio(piscina) else "piscinas_fs_flutuacao"
+    return float(criterio(projeto, edificio, chave, piscina.id))
 
 
 def paredes_do_contorno(paredes, regioes) -> list:
@@ -150,11 +163,45 @@ def _regiao_de(p, regioes) -> int:
     return next((i for i, r in enumerate(regioes) if an.dentro(p, r)), -1)
 
 
+def celulas_do_reservatorio(paredes, regioes, nivel: float) -> tuple[tuple[int, ...], ...]:
+    """As regiões de água de cada célula (RS.1): a parede interna com o topo acima do nível d'água separa duas células;
+    a mais baixa (defletor, degrau) liga as duas. Ordem: da esquerda para a direita e de baixo para cima."""
+    altas = {p.nome for p in paredes if p.z_topo > nivel + 1e-6}
+    raizes = _bacias(paredes, regioes, altas)[0]
+    grupos: dict[int, list[int]] = {}
+    for i, r in enumerate(raizes):
+        grupos.setdefault(r, []).append(i)
+
+    def ordem(g):
+        xs = [x for i in g for x, _y in regioes[i]]
+        ys = [y for i in g for _x, y in regioes[i]]
+        return round(min(ys), 3), round(min(xs), 3)
+    return tuple(tuple(g) for g in sorted(grupos.values(), key=ordem))
+
+
 def niveis_por_bacia(paredes, regioes, bordas: set, folga: float, lamina: float = 0.0) -> tuple[float, ...]:
     """O nível d'água de cada região (D-832). Cada aresta da região está na face de uma parede: do outro lado, fora
     da água, a parede é contorno; outra região, a parede liga as duas na mesma bacia, salvo se for borda infinita
     (`bordas`, nomes das paredes de cálculo), que limita as duas. Nível da bacia: menor topo dos limites − folga; se o
     menor topo é o de uma borda infinita, mais a `lamina` que verte por cima dela (critério, D-832)."""
+    raizes, limites = _bacias(paredes, regioes, bordas)
+    topo = {p.nome: p.z_topo for p in paredes}
+    por_bacia: dict[int, set] = {}
+    for i, r in enumerate(raizes):
+        por_bacia.setdefault(r, set()).update(limites[i])
+
+    def nivel(nomes):
+        if not nomes:
+            return None
+        z = min(topo[n] for n in nomes)
+        verte = any(n in bordas and abs(topo[n] - z) < 1e-9 for n in nomes)
+        return z - folga + (lamina if verte else 0.0)
+    return tuple(nivel(por_bacia[r]) for r in raizes)
+
+
+def _bacias(paredes, regioes, bordas: set) -> tuple[list[int], list[set]]:
+    """(bacia de cada região, paredes que limitam cada região): duas regiões com uma parede fora de `bordas` entre elas
+    são a mesma bacia."""
     pai = list(range(len(regioes)))
 
     def raiz(i):
@@ -183,17 +230,30 @@ def niveis_por_bacia(paredes, regioes, bordas: set, folga: float, lamina: float 
                         limites[ir].add(p.nome)
                     if outra >= 0 and outra != ir and p.nome not in bordas:
                         pai[raiz(outra)] = raiz(ir)
-    topo = {p.nome: p.z_topo for p in paredes}
-    por_bacia: dict[int, set] = {}
-    for i in range(len(regioes)):
-        por_bacia.setdefault(raiz(i), set()).update(limites[i])
-    def nivel(nomes):
-        if not nomes:
-            return None
-        z = min(topo[n] for n in nomes)
-        verte = any(n in bordas and abs(topo[n] - z) < 1e-9 for n in nomes)
-        return z - folga + (lamina if verte else 0.0)
-    return tuple(nivel(por_bacia[raiz(i)]) for i in range(len(regioes)))
+    return [raiz(i) for i in range(len(regioes))], limites
+
+
+def contorno_da_tampa(paredes, regioes) -> tuple:
+    """A face externa das paredes que fecham a água: a união da água com a projeção das paredes (Clipper), sem furos."""
+    pc = pyclipper.Pyclipper()
+    for r in regioes:
+        pc.AddPath(_para(r), pyclipper.PT_SUBJECT, True)
+    for p in paredes:
+        pc.AddPath(_para(retangulo_do_trecho(p.p0, p.p1, p.espessura)), pyclipper.PT_SUBJECT, True)
+    un = [q for q in pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+          if pyclipper.Orientation(q)]
+    return _de(max(un, key=lambda q: abs(pyclipper.Area(q))))
+
+
+def _apoios_nos_cantos(paredes) -> tuple:
+    """D-2683: o reservatório suspenso sem viga nem pilar embaixo do fundo se apoia nos encontros das paredes do
+    contorno (os cantos e as pontas das divisórias): 4 apoios com uma célula, 6 com duas."""
+    pontos: list = []
+    for p in paredes:
+        for q in (p.p0, p.p1):
+            if not any(math.dist(q, v) < 1e-6 for v in pontos):
+                pontos.append(q)
+    return tuple(an.ApoioCalc(f"AP{i}", "canto", (q,)) for i, q in enumerate(sorted(pontos), start=1))
 
 
 def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: float | None = None,
@@ -252,7 +312,20 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
         raise an.PiscinaInvalida(f"{piscina.nome}: as paredes não fecham a região da água")
     contorno = paredes_do_contorno(paredes, regioes) or paredes
     topo_min = min((p.z_topo for p in contorno), default=max(lj.z_topo for lj in lajes))
+    reservatorio = ps.eh_reservatorio(piscina)
+    tampas: tuple = ()
+    if reservatorio and float(piscina.tampa_espessura) > 0:
+        topo_tampa = topo_min - float(piscina.tampa_defasagem)
+        tampas = (an.TampaCalc("Tampa", contorno_da_tampa(paredes, regioes), topo_tampa, float(piscina.tampa_espessura),
+                               float(piscina.sobrecarga_tampa),
+                               tuple((float(a["x"]), float(a["y"]), float(a["lx"]), float(a["ly"]))
+                                     for a in piscina.aberturas or [])),)
+        topo_min = tampas[0].z_fundo                 # a folga é da face inferior da tampa ao nível d'água
+        externas = {p.nome for p in contorno}        # a divisória que chega à tampa para no topo dela
+        paredes = [p if p.nome in externas or p.z_topo < tampas[0].z_fundo
+                   else replace(p, z_topo=min(p.z_topo, topo_tampa)) for p in paredes]
     nivel = topo_min - float(piscina.folga_agua)
+    celulas = celulas_do_reservatorio(paredes, regioes, nivel) if reservatorio else ()
     niveis: tuple = ()
     if bordas:
         lamina = float(criterio(projeto, edificio, "piscinas_lamina_borda", piscina.id))
@@ -292,19 +365,28 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
     if getattr(piscina, "elevada", False):
         na = None                                   # sem solo nem lençol em volta da piscina elevada (D-834)
         apoios = apoios_da_piscina(edificio, pavimento, lajes)
+        if not apoios and reservatorio:
+            apoios = _apoios_nos_cantos(paredes)
         if not apoios:
             raise an.PiscinaInvalida(f"{piscina.nome}: piscina elevada sem viga ou pilar sob o fundo (D-834)")
     kv = piscina.kv if piscina.kv is not None else kv_de_bowles(piscina.tensao_admissivel)
     solo = an.SoloCalc(cota_terreno=cota - float(piscina.desnivel_terreno), kv=kv, gama=float(herda("gama")),
                        gama_sat=float(gama_sat), phi=float(herda("phi")), sobrecarga=float(herda("sobrecarga")),
                        nivel_agua=na)
+    torcao = 1.0
+    if reservatorio:
+        solo = replace(solo, kh=kv * float(criterio(projeto, edificio, "reservatorios_solo_horizontal", piscina.id)))
+        torcao = float(criterio(projeto, edificio, "reservatorios_fator_torcao", piscina.id))
     base = piscina.fck or getattr(pavimento, "fck", None) or edificio.fck
     # fck diferenciado de parede ou laje: o menor governa (a favor da segurança, sem fck por superfície; revisão PS.3b)
     proprios = [float(x.fck) for x in (*(paredes_m[i] for i in piscina.paredes), *(lajes_m[i] for i in piscina.lajes))
                 if getattr(x, "fck", None)]
     fck = min([float(base), *proprios])
     return an.EntradaPiscina(tuple(paredes), tuple(lajes), regioes, nivel, solo, fck=float(fck), malha=malha,
-                             fatores=fatores, cargas_area=tuple(cargas), niveis_agua=niveis, apoios=apoios)
+                             fatores=fatores, cargas_area=tuple(cargas), niveis_agua=niveis, apoios=apoios,
+                             reservatorio=reservatorio, tampas=tampas, celulas=celulas,
+                             sobrecarga_fundo=float(piscina.sobrecarga_fundo) if reservatorio else 0.0,
+                             misula=float(piscina.misula) if reservatorio else 0.0, fator_torcao=torcao)
 
 
 def apoios_da_piscina(edificio, pavimento, lajes) -> tuple:

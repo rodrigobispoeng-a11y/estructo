@@ -1,7 +1,7 @@
 """SE.9: molas das estacas (CRV e CRH nó a nó) do motor × as da listagem do SISEs.
 
     python tools/bench/placar_sises_estacas.py <pasta com SESTCRVH.LST, SONDAGEM.DAT e ESTCIRC.DAT> [--sem-grupo] [--indeslocavel 100]
-        [--ler-no-fim-do-metro]
+        [--dividir-o-metro]
 
 As listagens ficam fora do repositório (`/mnt/project-files/estructo/sises/`). K, α, E e ν de cada camada saem da sondagem, e as duas
 sondagens de cada bloco são as que a listagem cita. Alcance: um bloco por pilar com estacas verticais; com o efeito de grupo, uma estaca por
@@ -13,7 +13,6 @@ import argparse
 import math
 import re
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -69,8 +68,8 @@ def main() -> None:
     ap.add_argument("pasta", type=Path)
     ap.add_argument("--sem-grupo", action="store_true", help="o bloco do exemplo desliga o efeito de grupo")
     ap.add_argument("--indeslocavel", type=float, default=0.0, help="m, abaixo da boca do furo; 0 = o fim da sondagem")
-    ap.add_argument("--ler-no-fim-do-metro", action="store_true",
-                    help="atrito de cada metro contado da cabeça com uma leitura só, a do fim dele, como a listagem")
+    ap.add_argument("--dividir-o-metro", action="store_true",
+                    help="divide o metro contado da cabeça na leitura do NSPT, no lugar da leitura só do fim dele")
     a = ap.parse_args()
     furos = ler_sondagens(a.pasta / "SONDAGEM.DAT")
     estacas = []
@@ -80,11 +79,10 @@ def main() -> None:
         x, y = (float(v) / 100.0 for v in re.search(r"Ycg\s*\n(?:\s+-?[\d.]+){4}\s+(-?[\d.]+)\s+(-?[\d.]+)", bloco).groups())
         topo = -float(re.search(r"Cota de arrasamento:\s+(-?[\d.]+)", bloco)[1])
         usados = [f for f in furos.values() if re.search(rf"SONDAGE.*\b{re.escape(f.nome)}\b", bloco)]
-        if a.ler_no_fim_do_metro:
-            usados = [replace(f, spt=tuple((z - (1.0 - topo) % 1.0, n) for z, n in f.spt)) for f in usados]
         inverso = [1.0 / max(math.dist((x, y), (f.x, f.y)), 1e-6) for f in usados]
         par = padrao.parametros(d / 100.0)
         par.__class__ = Parametros
+        par.leitura_por_metro = not a.dividir_o_metro
         par.solos.update(SOLOS)
         par.indeslocavel_m = max(1.0, a.indeslocavel + ponta)
         comprimento = round(-ponta - topo, 1)

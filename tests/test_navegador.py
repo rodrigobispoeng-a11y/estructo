@@ -50,7 +50,7 @@ def _filhos(item):
 # --- árvore -------------------------------------------------------------------------------
 def test_arvore_no_modelo_do_tqs(janela):
     torre = _torre(janela)
-    assert _filhos(torre) == ["Espacial", "Pilares", "Fundações", "Contenções", "Piscinas",
+    assert _filhos(torre) == ["Espacial", "Pilares", "Fundações", "Contenções", "Piscinas e reservatórios",
                               "Pavimentos", "Anotações", "Compatibilização", "Memorial",
                               "Lista de emissão"]
     # decisão 4a; Contenções e Piscinas pedidas em 07/11/2026; Anotações e Compatibilização no D.2O.1

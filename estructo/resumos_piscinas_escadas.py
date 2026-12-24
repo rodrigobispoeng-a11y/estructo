@@ -94,7 +94,8 @@ class ResumoPiscina(_Resumo):
 
 
 # as direções das barras (`analise.montar_malha`): na parede a = horizontal e b = vertical; no fundo, x e y
-DIRECAO = {("parede", "a"): "horizontal", ("parede", "b"): "vertical", ("laje", "a"): "x", ("laje", "b"): "y"}
+DIRECAO = {("parede", "a"): "horizontal", ("parede", "b"): "vertical", ("laje", "a"): "x", ("laje", "b"): "y",
+           ("tampa", "a"): "x", ("tampa", "b"): "y"}
 
 
 def resumo_da_piscina(calc, piscina_id: str = "", pavimento_id: str = "") -> ResumoPiscina:
@@ -138,6 +139,12 @@ def resumo_da_piscina(calc, piscina_id: str = "", pavimento_id: str = "") -> Res
         ver.append(VerificacaoRel(onde, "Cortante", _estado(v.atende), _razao(v.vsd, v.vrd1),
                                   f"VSd = {_br(v.vsd, 1)} ≤? VRd1 = {_br(v.vrd1, 1)} kN/m", "NBR 6118:2023, 19.4.1",
                                   (v.pico or {}).get("combinacao", "")))
+    for v in d.vigas_parede:                         # só o reservatório (D-2685)
+        for borda, as_calc, camadas in (("base", v.as_base, v.camadas_base), ("topo", v.as_topo, v.camadas_topo)):
+            nec, ef = max(as_calc, v.as_min), camadas * v.area_da_camada
+            ver.append(VerificacaoRel(v.superficie, "Viga-parede", _estado(v.atende and nec <= ef + 1e-9), _razao(nec, ef),
+                                      f"{borda}: As,nec = {_br(nec)} ≤? As,ef = {_br(ef)} cm² ({v.texto(camadas)})",
+                                      "NBR 6118:2023, 22.4", (v.pico or {}).get("combinacao", "")))
     reacoes = tuple((comb, apoio, kn) for comb in ("Vazia", "Cheia")
                     for apoio, kn in calc.resultado.reacoes_por_apoio(calc.combinacao(comb)).items()) if e.elevada else ()
     hip = ("Fundo articulado nos eixos das vigas e nos pilares; as reações vão ao edifício como cargas." if e.elevada else

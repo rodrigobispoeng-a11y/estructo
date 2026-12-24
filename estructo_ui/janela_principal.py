@@ -1276,7 +1276,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         elif self._tipo_da_selecao(itens) == "piscina":                    # PS.3b
             objetos = [o for o in (self._elemento_fora_da_arvore(i.data()[-1]) for i in itens) if o is not None]
             if objetos:
-                self.inspector.mostrar(jel.DESCRICAO_PISCINA,
+                self.inspector.mostrar(jel.descricao_da_piscina(objetos),
                                        [jel.AtributosPiscina(o, self._pavimento_do_objeto(o)) for o in objetos],
                                        objetos[0].nome)
         elif self._tipo_da_selecao(itens) == "referencia_externa":        # P.17g
@@ -2846,6 +2846,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for classe, descricao, atributos in ((Parede, jel.DESCRICAO_PAREDE, jel.AtributosParede),        # PS.3b
                                              (Piscina, jel.DESCRICAO_PISCINA, jel.AtributosPiscina)):
             if objetos and all(isinstance(o, classe) for o in objetos):
+                if classe is Piscina:
+                    descricao = jel.descricao_da_piscina(objetos)       # RS.4
                 self.inspector.mostrar(descricao, [atributos(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
                                                    ((o, self._pavimento_do_objeto(o)) for o in objetos)],
                                        objetos[0].nome)
@@ -3601,6 +3603,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Selecione a piscina (na árvore) ou uma parede dela para calcular", 5000)
             return None
         pav, pis = achado
+        if ps.eh_reservatorio(pis):                  # RS.4: o reservatório lançado abre na calculadora, com o vínculo
+            janela = self.abrir_reservatorio_na_calculadora(e, pav, pis)
+            if janela is not None:
+                return janela
         janela = JanelaCalculoPiscina(self.projeto, e, pav, pis)
         self._janela_calculo_piscina = janela
         janela.show()
@@ -6253,7 +6259,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
             if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "consolo", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
-                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio",
+                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio", "reservatorio_concreto",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))

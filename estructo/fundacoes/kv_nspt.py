@@ -130,6 +130,17 @@ class KvLaje:
     sondagem: KvSondagem | None = None
 
 
+def pede_crv(laje) -> bool:
+    """A laje sobre base elástica usa o coeficiente do solo (kN/m³), no lugar da mola por nó do «BEL»."""
+    return float(getattr(laje, "base_elastica_kv", 0.0) or 0.0) > 0.0 \
+        or float(getattr(laje, "base_elastica_tensao_admissivel", 0.0) or 0.0) > 0.0 or bool(getattr(laje, "base_elastica_nspt", False))
+
+
+def no_solo(laje) -> bool:
+    """Laje sobre base elástica, por qualquer dos dois caminhos."""
+    return pede_crv(laje) or float(getattr(laje, "base_elastica", 0.0) or 0.0) > 0.0
+
+
 def kv_da_laje(edificio, laje, z_planta: float, correlacao: str = TABELA, faixa: str = "",
                prof_fixa: float = 2.0, regra: str = N5) -> KvLaje | str | None:
     """BE.4 (D-2092): kv da laje sobre base elástica, na ordem: digitado (`base_elastica_kv`); pela tensão admissível

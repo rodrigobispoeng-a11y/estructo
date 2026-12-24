@@ -6,3 +6,4 @@
 - Medido na OBRA-2 com o dimensionamento anterior: mudam V125, V133, V134 e V136; encontros de texto de 97 para 95.
 - Testes: `tests/test_viga_curta_valor_de_cima_cal19.py`, conta à mão.
 - Fica na fila: na viga de menos de 1 m, a chamada mais larga que a barra encosta na medida do gancho (V117, V129 e V137 da OBRA-2).
+- Aprovação visual: o Eng. Rodrigo aprovou em 24/12/2026 (19h25 UTC) as capturas de antes e depois.

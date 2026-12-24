@@ -8,17 +8,19 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from estructo_ui.janelas.esquema_3d import ComEsquema3D
 from estructo_ui.tema import CORES
 
 MARGEM = 54
 
 
-class DesenhoSecao(QWidget):
+class DesenhoSecao(ComEsquema3D, QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("desenhoSecaoPilar")
         self.secao = None
         self.legenda = ""
+        self.comprimento: float | None = None     # m, do lance: só no esquema em 3D
         self.setMinimumSize(260, 240)
 
     def mostrar(self, secao, legenda: str = "") -> None:

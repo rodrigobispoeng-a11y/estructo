@@ -1690,6 +1690,13 @@ class ProcessamentoMixin:
         self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
+    def abrir_calculadora_mef(self):
+        """MF.3: calculadora de elementos finitos 2D e 3D isolada, em janela própria. Nada entra no projeto."""
+        from estructo_ui.mef.janela import CalculadoraMEF
+        self._calculadora_mef = vigiar_verificacao(CalculadoraMEF())
+        self._calculadora_mef.show()
+        return self._calculadora_mef
+
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
@@ -1733,6 +1740,12 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
+
+    def abrir_calculadora_consolo(self):
+        """P.12e1: calculadora de consolo com almofada de elastômero (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_consolo import CalculadoraConsolo
+        self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
+        return self._calculadora_consolo
 
     def abrir_calculadora_furo_viga(self):
         """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício

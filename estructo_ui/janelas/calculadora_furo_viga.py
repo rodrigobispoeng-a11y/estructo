@@ -297,8 +297,7 @@ class CalculadoraFuroViga(QWidget):
         # as condições a) a d) só dispensam a verificação: não cumprir uma leva ao modelo de dois banzos
         linhas += [(f"Dispensa {c}" if c[1:2] == ")" else c, val, "Cumpre" if k else "Não dispensa")
                    for c, val, k in dispensa]
-        for res, sufixo in ((r, ""), (r.oposto, " (outro sinal de Md)")):
-            a = res.armadura if res is not None else None
+        for a, sufixo in ((r.armadura, ""), (r.oposta, " (outro sinal de Md)")):
             if a is None:
                 continue
             linhas += [

@@ -1,0 +1,491 @@
+"""SE.7: janela «Interação solo-estrutura» (Análise › Modelos › Fundação e solo).
+
+O fluxo é o do programa de referência: os critérios (sondagens, voltas das reações e fatores das molas), o processamento do modelo conjunto
+e os resultados de cada bloco sobre estacas (cargas, capacidade, recalque, molas do solo, esforços com envoltória e diagramas em elevação). A
+fundação só entra no pórtico do edifício quando o engenheiro a agrega. Forças na unidade do projeto (tf no perfil TQS). O cálculo é
+`estructo.fundacoes.interacao.modelo_conjunto`, fora da linha da interface. Não é modal.
+"""
+from __future__ import annotations
+
+import copy
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from estructo import criterios as cr
+from estructo import unidades as un
+from estructo.analitico import molas_blocos as mbl
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.fundacoes.interacao import capacidade
+from estructo.fundacoes.interacao import modelo_conjunto as mc
+from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
+from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone, pintar
+
+BASE_PORTICO = "portico_molas_dos_blocos"
+SONDAGENS, VOLTAS = "portico_molas_sondagens", "portico_molas_iteracoes"
+OPCOES_SONDAGENS = ("Média ponderada das duas mais próximas", "Média ponderada de todas", "Média simples de todas", "A mais próxima")
+MODELOS = ((mbl.MINIMO, "Molas mínimas"), (mbl.MAXIMO, "Molas máximas"), (mbl.PORTICO, "Pórtico"))
+LADOS = (("vertical", "Vertical (CRV)"), ("horizontal", "Horizontal (CRH)"))
+FATORES = tuple(f"portico_molas_{lado}_{m}" for lado, _r in LADOS for m, _n in MODELOS)
+CHAVES = (SONDAGENS, VOLTAS, *FATORES)
+ENVOLTORIAS = (("Envoltória de ELU", (cb.ELU,)), ("Envoltória de serviço (característica)", (cb.CARACTERISTICA,)))
+NOME_MODELO = {mbl.MINIMO: "mínimas", mbl.MAXIMO: "máximas"}
+ROTULO_ESFORCO = {"n": "Normal", "vx": "Cortante em X", "vy": "Cortante em Y", "mx": "Momento no plano X", "my": "Momento no plano Y",
+                  "ux": "Deslocamento em X", "uy": "Deslocamento em Y", "recalque": "Recalque"}
+DIAGRAMA_DO_CAMPO = {c: d for d in DIAGRAMAS for c in d.campos}
+DADO = Qt.ItemDataRole.UserRole
+
+
+def _n(v: float, casas: int) -> str:
+    texto = un.formatar_numero(v, casas)
+    return texto.lstrip("-") if not any(c in "123456789" for c in texto) else texto
+
+
+def _forca(v: float, casas: int = 1) -> str:
+    return _n(un.em_apresentacao(v, "forca"), casas)
+
+
+def criterios_com(projeto, edificio, valores: dict[str, float]) -> list:
+    """Os critérios do projeto com os `valores` no edifício. O que já vale sem a sobrescrita do edifício fica sem ela."""
+    from estructo.modelo import Criterio
+    novos = [c for c in projeto.criterios if not (c.chave in valores and c.escopo == "edifício" and c.alvo == edificio.id)]
+    for chave, valor in valores.items():
+        if float(cr.valor_efetivo(chave, novos, edificio.norma, edificio=edificio.id).valor) != float(valor):
+            novos.append(Criterio(chave, float(valor), "edifício", edificio.id))
+    return copy.deepcopy(novos)
+
+
+class JanelaInteracao(QDialog):
+    def __init__(self, projeto, edificio, pai: QWidget | None = None, *, configurar=None, calcular=None, ir_para=None):
+        """`configurar(critérios)`: aplica a lista nova no projeto. `calcular()`: o `ModeloConjunto`. `ir_para(bloco)`: mostra na planta."""
+        super().__init__(pai)
+        self.projeto, self.edificio, self.configurar, self.calcular, self.ir_para = projeto, edificio, configurar, calcular, ir_para
+        self.modelo = None
+        self.setObjectName("janelaInteracao")
+        self.setWindowTitle(f"Interação solo-estrutura — {edificio.nome}")
+        self.setModal(False)
+        self.resize(1520, 860)
+        coluna = QVBoxLayout(self)
+        corpo = QHBoxLayout()
+        corpo.addWidget(self._painel_criterios())
+        corpo.addWidget(self._painel_resultados(), 1)
+        coluna.addLayout(corpo, 1)
+        rodape = QHBoxLayout()
+        self.nota = QLabel()
+        self.nota.setObjectName("notaInteracao")
+        self.nota.setWordWrap(True)
+        pintar(self.nota, lambda: f"color:{CORES.texto_secundario};")
+        rodape.addWidget(self.nota, 1)
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.accept)
+        rodape.addWidget(fechar)
+        coluna.addLayout(rodape)
+        self._ler_criterios()
+        self._mostrar()
+
+    # --- montagem -------------------------------------------------------------------------------------------------
+    def _painel_criterios(self) -> QWidget:
+        painel = QWidget()
+        painel.setFixedWidth(330)
+        col = QVBoxLayout(painel)
+        col.setContentsMargins(0, 0, 0, 0)
+        botoes = QHBoxLayout()
+        self.botao_processar = self._botao("processarInteracao", "processar_global", "Processar\no conjunto",
+                                           "Aplica os critérios e resolve o edifício com as estacas e as molas do solo")
+        self.botao_processar.clicked.connect(self.processar)
+        self.botao_agregar = self._botao("agregarInteracao", "interacao_solo", "Agregar\nao pórtico",
+                                         "Ligado: o pórtico do edifício passa a usar estas fundações, com as molas do solo a cada metro, em "
+                                         "todos os cálculos. Desligado: a base volta à dos critérios.")
+        self.botao_agregar.setCheckable(True)
+        self.botao_agregar.clicked.connect(self._agregar)
+        botoes.addWidget(self.botao_processar)
+        botoes.addWidget(self.botao_agregar)
+        col.addLayout(botoes)
+        self.estado = QLabel()
+        self.estado.setObjectName("estadoInteracao")
+        self.estado.setWordWrap(True)
+        col.addWidget(self.estado)
+
+        solo = QGroupBox("Molas do solo")
+        g = QVBoxLayout(solo)
+        g.addWidget(QLabel("Sondagens de cada bloco"))
+        self.sondagens = QComboBox()
+        self.sondagens.setObjectName("sondagensInteracao")
+        self.sondagens.addItems(OPCOES_SONDAGENS)
+        g.addWidget(self.sondagens)
+        linha = QHBoxLayout()
+        rotulo = QLabel("Voltas com as reações do pórtico")
+        self.voltas = QSpinBox()
+        self.voltas.setObjectName("voltasInteracao")
+        self.voltas.setRange(0, 10)
+        self.voltas.setToolTip("Quantas vezes as molas são refeitas com a carga de cada estaca. Com 0, valem as da carga admissível do solo.")
+        linha.addWidget(rotulo, 1)
+        linha.addWidget(self.voltas)
+        g.addLayout(linha)
+        col.addWidget(solo)
+
+        caixa = QGroupBox("Fatores sobre as molas")
+        g = QGridLayout(caixa)
+        self.fatores: dict[str, QDoubleSpinBox] = {}
+        for c, (_lado, nome) in enumerate(LADOS):
+            g.addWidget(QLabel(nome.replace(" (", "\n(")), 0, c + 1, Qt.AlignmentFlag.AlignHCenter)
+        for ln, (m, nome) in enumerate(MODELOS):
+            g.addWidget(QLabel(nome), ln + 1, 0)
+            for c, (lado, _r) in enumerate(LADOS):
+                campo = QDoubleSpinBox()
+                campo.setObjectName(f"fator_{lado}_{m}")
+                campo.setRange(0.1, 10.0)
+                campo.setSingleStep(0.1)
+                campo.setDecimals(2)
+                self.fatores[f"portico_molas_{lado}_{m}"] = campo
+                g.addWidget(campo, ln + 1, c + 1)
+        texto = QLabel("As molas mínimas e máximas dão a envoltória das estacas; as do pórtico entram no edifício quando a fundação é agregada.")
+        texto.setWordWrap(True)
+        pintar(texto, lambda: f"color:{CORES.texto_secundario};")
+        g.addWidget(texto, len(MODELOS) + 1, 0, 1, 3)
+        col.addWidget(caixa)
+        self.titulo_avisos = QLabel("Avisos")
+        self.titulo_avisos.setStyleSheet("font-weight:600;")
+        col.addWidget(self.titulo_avisos)
+        self.avisos = QLabel()
+        self.avisos.setObjectName("avisosInteracao")
+        self.avisos.setWordWrap(True)
+        self.avisos.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.avisos.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setWidget(self.avisos)
+        col.addWidget(rolagem, 1)
+        self.sondagens.currentIndexChanged.connect(self._mudou)
+        self.voltas.valueChanged.connect(self._mudou)
+        for campo in self.fatores.values():
+            campo.valueChanged.connect(self._mudou)
+        return painel
+
+    @staticmethod
+    def _botao(nome: str, desenho: str, texto: str, dica: str) -> QToolButton:
+        b = QToolButton()
+        b.setObjectName(nome)
+        b.setIcon(icone(desenho))
+        b.setIconSize(QSize(36, 36))
+        b.setText(texto)
+        b.setToolTip(dica)
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        b.setMinimumSize(150, 88)
+        return b
+
+    @staticmethod
+    def _tabela(nome: str) -> QTableWidget:
+        t = QTableWidget(0, 0)
+        t.setObjectName(nome)
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        t.setAlternatingRowColors(True)
+        t.setWordWrap(False)
+        return t
+
+    def _painel_resultados(self) -> QWidget:
+        divisor = QSplitter(Qt.Orientation.Vertical)
+        cima = QSplitter(Qt.Orientation.Horizontal)
+        self.tabela_blocos, self.tabela_estacas = self._tabela("blocosInteracao"), self._tabela("estacasInteracao")
+        self.titulo_estacas = QLabel("Estacas")
+        for titulo, tabela in ((QLabel("Blocos sobre estacas"), self.tabela_blocos), (self.titulo_estacas, self.tabela_estacas)):
+            titulo.setStyleSheet("font-weight:600;")
+            w = QWidget()
+            c = QVBoxLayout(w)
+            c.setContentsMargins(0, 0, 0, 0)
+            c.addWidget(titulo)
+            c.addWidget(tabela, 1)
+            cima.addWidget(w)
+        cima.setSizes([700, 450])
+        divisor.addWidget(cima)
+
+        baixo = QWidget()
+        col = QVBoxLayout(baixo)
+        col.setContentsMargins(0, 0, 0, 0)
+        linha = QHBoxLayout()
+        self.combinacao, self.molas, self.plano = QComboBox(), QComboBox(), QComboBox()
+        self.combinacao.setObjectName("combinacaoInteracao")
+        self.molas.setObjectName("molasInteracao")
+        self.plano.setObjectName("planoInteracao")
+        self.plano.addItems(["X", "Y"])
+        for rotulo, campo in (("Resultado", self.combinacao), ("Molas", self.molas), ("Plano da flexão", self.plano)):
+            campo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            linha.addWidget(QLabel(rotulo))
+            linha.addWidget(campo)
+            linha.addSpacing(12)
+        linha.addStretch(1)
+        col.addLayout(linha)
+        self.abas = QTabWidget()
+        self.figura = FiguraFuste()
+        self.tabela_extremos, self.tabela_molas = self._tabela("extremosInteracao"), self._tabela("crvCrhInteracao")
+        self.abas.addTab(self.figura, "Diagramas em elevação")
+        self.abas.addTab(self.tabela_extremos, "Maiores esforços e deslocamentos")
+        self.abas.addTab(self.tabela_molas, "Molas do solo (CRV e CRH)")
+        col.addWidget(self.abas, 1)
+        divisor.addWidget(baixo)
+        divisor.setSizes([230, 580])
+        self.tabela_blocos.itemSelectionChanged.connect(self._trocou_bloco)
+        self.tabela_blocos.itemDoubleClicked.connect(self._na_planta)
+        self.tabela_estacas.itemSelectionChanged.connect(self._detalhe)
+        for campo in (self.combinacao, self.molas, self.plano):
+            campo.currentIndexChanged.connect(self._detalhe)
+        return divisor
+
+    @staticmethod
+    def _preencher(tabela: QTableWidget, colunas, linhas, esquerda=(0,)) -> None:
+        """`linhas`: [(textos, dado, cor da última coluna ou None, dica)]."""
+        tabela.blockSignals(True)
+        tabela.clear()
+        tabela.setColumnCount(len(colunas))
+        tabela.setHorizontalHeaderLabels(colunas)
+        tabela.setRowCount(len(linhas))
+        for i, (textos, dado, cor, dica) in enumerate(linhas):
+            for c, texto in enumerate(textos):
+                item = QTableWidgetItem(texto)
+                item.setTextAlignment((Qt.AlignmentFlag.AlignLeft if c in esquerda else Qt.AlignmentFlag.AlignRight)
+                                      | Qt.AlignmentFlag.AlignVCenter)
+                item.setToolTip(dica)
+                if c == 0:
+                    item.setData(DADO, dado)
+                if cor and c == len(textos) - 1:
+                    item.setForeground(QColor(cor))
+                tabela.setItem(i, c, item)
+        tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        tabela.horizontalHeader().setStretchLastSection(len(colunas) - 1 in esquerda)
+        if linhas and linhas[0][1] is not None:                   # as tabelas só de leitura não têm dado na linha
+            tabela.selectRow(0)
+        tabela.blockSignals(False)
+
+    # --- critérios e processamento --------------------------------------------------------------------------------
+    def _valor(self, chave: str) -> float:
+        return float(cr.valor_efetivo(chave, self.projeto.criterios, self.edificio.norma, edificio=self.edificio.id).valor)
+
+    def _ler_criterios(self) -> None:
+        campos = (self.sondagens, self.voltas, *self.fatores.values())
+        for campo in campos:
+            campo.blockSignals(True)
+        self.sondagens.setCurrentIndex(round(self._valor(SONDAGENS)))
+        self.voltas.setValue(round(self._valor(VOLTAS)))
+        for chave, campo in self.fatores.items():
+            campo.setValue(self._valor(chave))
+        for campo in campos:
+            campo.blockSignals(False)
+        self.botao_agregar.setChecked(round(self._valor(BASE_PORTICO)) == mbl.DISCRETIZADA)
+
+    def valores(self) -> dict[str, float]:
+        """Os critérios da tela que diferem dos do projeto."""
+        tela = {SONDAGENS: float(self.sondagens.currentIndex()), VOLTAS: float(self.voltas.value()),
+                **{k: round(c.value(), 2) for k, c in self.fatores.items()}}
+        return {k: v for k, v in tela.items() if v != self._valor(k)}
+
+    def _mudou(self, *_a) -> None:
+        self._estado("Critérios alterados: clique em Processar o conjunto." if self.modelo is not None and self.valores() else "")
+
+    def _estado(self, texto: str = "", cor: str = "") -> None:
+        if not texto and self.modelo is not None:
+            n = sum(e.situacao != mc.ATENDE for e in self.modelo.elementos)
+            total = len(self.modelo.elementos)
+            if not total:
+                texto, cor = "Nenhum bloco ficou com as molas do solo: veja os avisos.", "ambar"
+            elif n:
+                texto, cor = f"{n} de {total} blocos não " + ("atende." if n == 1 else "atendem."), "vermelho"
+            else:
+                texto, cor = (f"Os {total} blocos atendem à carga admissível e ao recalque." if total > 1 else
+                              "O bloco atende à carga admissível e ao recalque."), "verde_ok"
+        elif not texto:
+            texto = "Confira os critérios e clique em Processar o conjunto."
+        self.estado.setText(texto)
+        # a função não guarda a janela: um ciclo rótulo-janela faria a coleta de lixo destruir a janela fora de ordem
+        pintar(self.estado, lambda nome=cor or "ambar": f"font-weight:600; color:{getattr(CORES, nome)};")
+
+    def processar(self) -> None:
+        novos = self.valores()
+        if novos and self.configurar is not None:
+            self.configurar(criterios_com(self.projeto, self.edificio, novos))
+        try:
+            modelo = self.calcular()
+        except Exception as erro:                                 # falta de dado ou pórtico que não resolve: a mensagem fica na janela
+            self.modelo = None
+            self._mostrar()
+            self._estado(f"Não foi possível processar: {erro}", "vermelho")
+            return
+        self.modelo = modelo
+        self._mostrar()
+
+    def _agregar(self, ligado: bool) -> None:
+        if self.configurar is not None:
+            self.configurar(criterios_com(self.projeto, self.edificio, {BASE_PORTICO: float(mbl.DISCRETIZADA if ligado else mbl.NAO)}))
+        self.botao_agregar.setChecked(round(self._valor(BASE_PORTICO)) == mbl.DISCRETIZADA)
+        self._rodape()
+
+    # --- resultados -----------------------------------------------------------------------------------------------
+    def _rodape(self) -> None:
+        agregado = self.botao_agregar.isChecked()
+        partes = ["Fundações agregadas ao pórtico: processe o edifício (F5) para levar o efeito às armaduras." if agregado else
+                  "Fundações fora do pórtico do edifício: a base dos pilares segue os critérios."]
+        if self.modelo is not None:
+            partes.append("Os esforços incluem o peso do bloco; não incluem o peso das estacas nem a majoração da 2ª ordem global.")
+            if self.modelo.sapatas:
+                partes.append(f"{self.modelo.sapatas} " + ("sapata fica" if self.modelo.sapatas == 1 else "sapatas ficam")
+                              + " com a base dos critérios.")
+        self.nota.setText(" ".join(partes))
+
+    def _mostrar(self) -> None:
+        m, f = self.modelo, un.unidade_de_apresentacao("forca")
+        for campo in (self.combinacao, self.molas):
+            campo.blockSignals(True)
+            campo.clear()
+        linhas, avisos, por_aviso = [], [], {}
+        if m is not None:
+            for e in m.elementos:
+                linhas.append(((e.nome, ", ".join(e.pilares),
+                                f"{len(e.estacas)} ø{_n(100 * e.diametro, 0)} × {_n(e.comprimento, 1)} m", e.sondagem,
+                                _forca(e.pior.nk_max), _forca(e.capacidade.admissivel), _n(e.aproveitamento, 2), _n(1000 * e.recalque, 1),
+                                e.situacao), e, CORES.verde_ok if e.situacao == mc.ATENDE else CORES.vermelho,
+                               f"Pavimento {e.pavimento}. {e.tipo}. Admissível do solo {_forca(e.capacidade.solo)} {f} ({e.capacidade.metodo}), do concreto "
+                               f"{_forca(e.capacidade.concreto)} {f}. Molas calculadas com {_forca(e.carga)} {f} por "
+                               "estaca, a carga " + ("da reação do pórtico" if e.da_reacao else "admissível do solo") + ". Dois cliques mostram o bloco na planta."))
+                for a in e.avisos:
+                    por_aviso.setdefault(a, []).append(e.nome)
+            nomes = {b.id: b.nome for pav in self.edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+            for ident, texto in m.fora:
+                linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
+                avisos.append(texto)
+            avisos += [f"{', '.join(blocos)}: {a}" for a, blocos in por_aviso.items()]
+            self.combinacao.addItems([n for n, _f in ENVOLTORIAS])
+            for c in m.combinacoes:
+                self.combinacao.addItem(f"{c.nome} ({c.finalidade})", c.nome)
+            if len(m.modelos) > 1:
+                self.molas.addItem("Mínimas e máximas", None)
+            for k in m.modelos:
+                self.molas.addItem(NOME_MODELO[k].capitalize() if len(m.modelos) > 1 else "Um modelo só", k)
+        for campo in (self.combinacao, self.molas):
+            campo.blockSignals(False)
+        self._preencher(self.tabela_blocos, ("Bloco", "Pilares", "Estacas", "Sondagens", f"Nk máx.\n({f})",
+                                             f"Admissível\n({f})", "Nk/Adm.", "Recalque\n(mm)", "Situação"), linhas, (0, 1, 2, 3, 8))
+        self.avisos.setText("\n\n".join(f"{a[0].upper()}{a[1:]}" for a in avisos))
+        self.titulo_avisos.setVisible(bool(avisos))
+        self._estado()
+        self._rodape()
+        self._trocou_bloco()
+
+    def _escolhido(self, tabela: QTableWidget):
+        i = tabela.currentRow()
+        dado = tabela.item(i, 0).data(DADO) if i >= 0 and tabela.item(i, 0) is not None else None
+        return None if dado == "" else dado
+
+    def _trocou_bloco(self) -> None:
+        e, f = self._escolhido(self.tabela_blocos), un.unidade_de_apresentacao("forca")
+        linhas = []
+        for i, s in enumerate(e.estacas if e is not None else ()):
+            razao = max(capacidade.verificar_estaca(e.capacidade, q).carga for q in (s.nk_max, s.nk_min))
+            linhas.append(((s.nome, _n(100 * s.x, 0), _n(100 * s.y, 0), _forca(s.nk_max), _forca(s.nk_min), _n(razao, 2),
+                            _n(1000 * s.recalque, 1)), i, CORES.vermelho if s.recalque > capacidade.RECALQUE_LIMITE else None,
+                           f"Maior carga na {s.combinacao}"))
+        self.titulo_estacas.setText(f"Estacas do bloco {e.nome}" if e is not None else "Estacas")
+        self._preencher(self.tabela_estacas, ("Estaca", "X\n(cm)", "Y\n(cm)", f"Nk máx.\n({f})", f"Nk mín.\n({f})", "Nk/Adm.",
+                                              "Recalque\n(mm)"), linhas)
+        self._detalhe()
+
+    def _finalidades(self):
+        i = self.combinacao.currentIndex()
+        return ENVOLTORIAS[i][1] if 0 <= i < len(ENVOLTORIAS) else None
+
+    def _detalhe(self, *_a) -> None:
+        e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
+        if e is None or i is None or self.combinacao.currentIndex() < 0:
+            self.figura.limpar()
+            for t in (self.tabela_extremos, self.tabela_molas):
+                self._preencher(t, (), [])
+            return
+        m, modelo, finalidades = self.modelo, self.molas.currentData(), self._finalidades()
+        if finalidades is None:
+            nome = self.combinacao.currentData()
+            valores = m.envoltoria_da_combinacao(e.id, i, nome, modelo)
+            extremos = m.extremos_da_combinacao(e.id, i, nome, modelo)
+        else:
+            valores, extremos = m.envoltoria(e.id, i, finalidades, modelo), m.extremos(e.id, i, finalidades, modelo)
+        self.figura.mostrar(e, [no.z for no in m.fuste(e.id, i).nos], valores, self.plano.currentIndex())
+        varios = len(m.modelos) > 1
+        linhas = []
+        for x in extremos:
+            d = DIAGRAMA_DO_CAMPO[x.esforco]
+            nome = ROTULO_ESFORCO[x.esforco] + ((" (compressão)" if x.valor >= 0.0 else " (tração)") if x.esforco == "n" else "")
+            linhas.append(((nome, f"{_n(d.valor(x.valor), d.casas)} {d.unidade}", _n(x.z, 2), _n(e.cota - x.z, 2), x.combinacao,
+                            *([NOME_MODELO[x.modelo].capitalize()] if varios else [])), None, None, ""))
+        self._preencher(self.tabela_extremos, ("Esforço ou deslocamento", "Maior valor", "Abaixo da cabeça (m)", "Cota (m)", "Combinação",
+                                               *(["Molas"] if varios else [])), linhas, (0, 4, 5))
+        self._preencher_molas(e, i)
+
+    def _preencher_molas(self, e, i: int) -> None:
+        m, u = self.modelo, un.unidade_de_apresentacao("forca_por_comprimento")
+        fustes = [m.fuste(e.id, i, k) for k in m.modelos]
+        nomes = [f" {NOME_MODELO[k]}" if len(m.modelos) > 1 else "" for k in m.modelos]
+
+        def k(v: float) -> str:
+            return _n(un.em_apresentacao(v, "forca_por_comprimento"), 0)
+        linhas = []
+        for nos in zip(*(f.nos for f in fustes)):
+            z = nos[0].z
+            prof = z + e.boca - e.cota
+            solo = next((c.solo for c in e.camadas if prof <= c.base + 1e-9), e.camadas[-1].solo)
+            linhas.append(((_n(z, 2), _n(e.cota - z, 2), str(solo), *(k(no.kz) for no in nos), *(k(no.kh) for no in nos)), None, None, ""))
+        self._preencher(self.tabela_molas, ("Abaixo da cabeça (m)", "Cota (m)", "Solo", *(f"CRV{n} ({u})" for n in nomes),
+                                            *(f"CRH{n} ({u})" for n in nomes)), linhas, (2,))
+
+    def _na_planta(self, *_a) -> None:
+        e = self._escolhido(self.tabela_blocos)
+        if e is not None and self.ir_para is not None:
+            self.ir_para(e)
+
+
+def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
+    """A janela do edifício, ligada aos critérios do projeto; `calcular()` troca o cálculo (testes)."""
+    from estructo_ui.janelas import em_segundo_plano
+    from estructo_ui.janelas.criterios import SubstituirCriterios
+    projeto = principal.projeto
+
+    def processar():
+        if principal.projeto is not projeto:
+            raise ValueError("esta janela é de outro projeto, que não está mais aberto.")
+        return em_segundo_plano.executar(lambda: mc.calcular(projeto, edificio), "Resolvendo o edifício com as fundações…", principal,
+                                         "Interação solo-estrutura")
+
+    def configurar(criterios):
+        if principal.projeto is projeto:
+            principal._configurar(SubstituirCriterios(projeto, criterios, projeto.norma))
+
+    planta = {b.id: pav.id for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+    ir = getattr(principal, "ir_para_aviso", None)
+    janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=calcular or processar,
+                             ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None)
+    janela.show()
+    return janela

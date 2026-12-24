@@ -6023,6 +6023,16 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
+    def abrir_interacao_solo(self, calcular=None):
+        """SE.7: a interação solo-estrutura dos blocos sobre estacas (critérios, processamento e resultados)."""
+        from estructo_ui.janelas import interacao_solo_estrutura
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        self.janela_interacao = interacao_solo_estrutura.abrir(self, e, calcular)
+        return self.janela_interacao
+
     def abrir_portico_nao_linear(self, calcular=None):
         """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
         processa antes. `calcular`: troca o cálculo (testes)."""

@@ -182,7 +182,7 @@ def _estacas(projeto, edificio, pavimento, bloco) -> _EstacasDoBloco:
     return _EstacasDoBloco(replace(dd, avisos=tuple(avisos)), f, tuple(mb.para_planta(bloco, (e.x, e.y)) for e in bloco.estacas), carga)
 
 
-def _todas_as_estacas(projeto, edificio) -> dict[str, _EstacasDoBloco | tuple[str, str]]:
+def todas_as_estacas(projeto, edificio) -> dict[str, _EstacasDoBloco | tuple[str, str]]:
     """{id do bloco com pilar: as estacas dele, ou (nome, motivo de não dar para calcular)}, de todos os pavimentos."""
     saida = {}
     for pav in edificio.pavimentos:
@@ -212,7 +212,7 @@ def discretizada(projeto, edificio, pavimento, bloco, no: tuple[float, float, fl
     from estructo.fundacoes.interacao import profundas
     memoria = {} if memoria is None else memoria
     if not memoria:
-        memoria.update(_todas_as_estacas(projeto, edificio))
+        memoria.update(todas_as_estacas(projeto, edificio))
     e = memoria.get(bloco.id) or _estacas(projeto, edificio, pavimento, bloco)
     if isinstance(e, tuple):
         raise ValueError(e[1])
@@ -256,7 +256,7 @@ def fundacoes_do_snapshot(projeto, edificio, snapshot, modelo: str = PORTICO) ->
     apoios = apoios_discretizados(edificio, snapshot)
     if not apoios:
         return {}
-    memoria = _com_cargas(_todas_as_estacas(projeto, edificio), cargas_usadas(snapshot))
+    memoria = _com_cargas(todas_as_estacas(projeto, edificio), cargas_usadas(snapshot))
     saida = {}
     for i, pav, b in apoios:
         n = snapshot.no(snapshot.vinculos[i].no)
@@ -287,7 +287,7 @@ def _com_rigidez(v, k: np.ndarray, uma_estaca: bool, antes: float | None = None)
                    unidade_molas="kN/m e kN·m/rad")
 
 
-def _peso_do_bloco(b) -> float:
+def peso_do_bloco(b) -> float:
     from estructo.fundacoes.blocos.contrato import GAMA_CONCRETO_ARMADO, area_centroide
     return GAMA_CONCRETO_ARMADO * abs(area_centroide(b.contorno)[0]) * float(b.altura)
 
@@ -313,7 +313,7 @@ def com_reacoes(projeto, edificio, snap):
     casos = es.casos_verticais(snap) if apoios else []
     if not casos:
         return snap
-    base = _todas_as_estacas(projeto, edificio)
+    base = todas_as_estacas(projeto, edificio)
     vinculos, cargas, fundacoes, tracionados = list(snap.vinculos), {}, {}, set()
     for i, _pav, _b in apoios:
         vinculos[i] = replace(vinculos[i], restricoes=(True,) * 6, molas=(), acopladas=())
@@ -326,7 +326,7 @@ def com_reacoes(projeto, edificio, snap):
         for i, _pav, b in apoios:
             n = sum(r[snap.vinculos[i].no][2] for r in reacoes)
             if n > 0.0:
-                novas[b.id] = (n + _peso_do_bloco(b)) / len(b.estacas)
+                novas[b.id] = (n + peso_do_bloco(b)) / len(b.estacas)
             else:
                 tracionados.add(b.id)
         mudou = max((abs(q / cargas[i] - 1.0) for i, q in novas.items() if i in cargas), default=0.0)
@@ -366,25 +366,33 @@ def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
     return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes
 
 
-def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict[str, list[dict]]:
-    """SE.3e: {id do bloco: [{esforço: (mínimo, máximo) ao longo do fuste} de cada estaca]}, nas `combinacoes` (todas as do pórtico, por
-    padrão) e nos dois modelos, de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com todos os fatores iguais aos do
-    pórtico, não resolve nada de novo. `portico`: o `PorticoResolvido`. Não traz o peso do bloco nem o das estacas, que não são carga do
-    pórtico, nem a majoração da 2ª ordem global (D-2797)."""
+def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, dict[str, tuple]]:
+    """{modelo: {id do bloco: (`FundacaoDiscretizada`, {caso: os seis deslocamentos do nó dela})}} nos modelos de molas mínimas e máximas,
+    cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de mínimas; iguais aos do pórtico, não resolve nada."""
     from estructo.analitico import combinacoes as cm
-    from estructo.fundacoes.interacao import discretizada as dz
-    snap, resultados, todas = portico[:3]
-    combinacoes = list(todas if combinacoes is None else combinacoes)
-    por_estaca: dict[str, list[list]] = {}
-    for modelo in dict.fromkeys((MINIMO, MAXIMO) if fatores(projeto, edificio, MINIMO) != fatores(projeto, edificio, MAXIMO) else (MINIMO,)):
+    snap, resultados = portico[:2]
+    saida = {}
+    for modelo in (MINIMO, MAXIMO) if fatores(projeto, edificio, MINIMO) != fatores(projeto, edificio, MAXIMO) else (MINIMO,):
         outro, fundacoes = modelo_com_fatores(projeto, edificio, snap, modelo)
         res = resultados if outro is snap else cm.resolver_casos(outro) if fundacoes else {}
-        for bloco, (i, f) in fundacoes.items():
-            no = snap.vinculos[i].no
+        saida[modelo] = {bloco: (f, {caso: np.array(r.deslocamentos[snap.vinculos[i].no], dtype=float) for caso, r in res.items()})
+                         for bloco, (i, f) in fundacoes.items()}
+    return saida
+
+
+def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict[str, list[dict]]:
+    """SE.3e: {id do bloco: [{esforço: (mínimo, máximo) ao longo do fuste} de cada estaca]}, nas `combinacoes` (todas as do pórtico, por
+    padrão) e nos dois modelos (`deslocamentos_das_fundacoes`). `portico`: o `PorticoResolvido`. Não traz o peso do bloco nem o das
+    estacas, que não são carga do pórtico, nem a majoração da 2ª ordem global (D-2797)."""
+    from estructo.fundacoes.interacao import discretizada as dz
+    combinacoes = list(portico[2] if combinacoes is None else combinacoes)
+    por_estaca: dict[str, list[list]] = {}
+    for blocos in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
+        for bloco, (f, por_caso) in blocos.items():
             for c in combinacoes:
-                if any(caso not in res for caso, _g in c.parcelas):
+                if any(caso not in por_caso for caso, _g in c.parcelas):
                     continue
-                u = sum(g * np.asarray(res[caso].deslocamentos[no], dtype=float) for caso, g in c.parcelas)
+                u = sum(g * por_caso[caso] for caso, g in c.parcelas)
                 for n, e in enumerate(f.subestrutura.esforcos(u)):
                     por_estaca.setdefault(bloco, [[] for _ in f.subestrutura.estacas])[n].append(e)
     return {bloco: [dz.envoltoria(casos) for casos in estacas] for bloco, estacas in por_estaca.items()}

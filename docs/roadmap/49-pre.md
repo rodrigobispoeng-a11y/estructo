@@ -4,11 +4,14 @@ Referências: módulo PREO do TQS e NBR 9062:2017. Levantamento, comparação e 
 D-2780..2789. Ordem = prioridade. Regras da frente: padrão igual ao do TQS adotado sem consulta; motor novo só com oráculo
 independente; tela e prancha com ok visual. Edifício comum não muda: tudo atrás da funcionalidade «Pré-moldados».
 
+Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19; a protensão (bloco F) vem na segunda entrega.
+
 **A. Base (sem tela)**
 
-- [ ] PRE.1 Ficha da NBR 9062:2017 por item, lida do exemplar do escritório: ligações e αR, rigidez na análise global, deslocamentos,
+- [x] PRE.1 Ficha da NBR 9062:2017 por item, lida do exemplar do escritório: ligações e αR, rigidez na análise global, deslocamentos,
   situações transitórias, tolerâncias e folgas, consolo, dente Gerber, cálice, cobrimento, ligação entre concretos e colapso
-  progressivo. Fórmula e número do item, sem texto da norma. Pronto quando cada fatia abaixo souber que item usa
+  progressivo. Fórmula e número do item, sem texto da norma. Pronto quando cada fatia abaixo souber que item usa.
+  Feito em 24/12/2026: `docs/normas/ficha-9062-2017.md` (seção 12 = item por fatia); D-2780 a D-2784
 - [ ] PRE.2 Edifício de referência no TQS (EST-PRE-01: 3 pisos, 4 etapas, consolos, uma viga com dente Gerber, laje alveolar, cálices): confirmar que a
   licença abre o PREO, processar e guardar em `privado/` as listagens de cada etapa. Precisa do notebook. Pronto com o inventário
   dos arquivos e das palavras do LDF
@@ -62,5 +65,5 @@ independente; tela e prancha com ok visual. Edifício comum não muda: tudo atr�
 - [ ] PRE.21 Viga pré-moldada protendida no edifício, com as situações da PRE.11
 - [ ] PRE.22 Laje alveolar por cálculo próprio: flexão, cortante sem estribo, fendilhamento, tensões e flecha
 - [ ] PRE.23 Complementos, um de cada vez, a pedido: painel de fachada, laje π, escada pré-moldada, alça e inserto com cálculo, água
-  pluvial no pilar, tirantes contra colapso progressivo se a PRE.1 mostrar que não são obrigatórios antes
+  pluvial no pilar, tirantes contra colapso progressivo (a NBR 9062 não os exige)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

@@ -32,17 +32,13 @@ montagem.
 
 ## 2. NBR 9062:2017
 
-A norma está no escritório (`LEVANTAMENTO-FONTES.md`) e o Estructo só tem ficha do consolo e da almofada. A ficha por item é a PRE.1 e vem
-antes de qualquer motor. O que já se sabe por **fonte secundária** [10], a conferir na norma:
+Lida item por item na PRE.1: `docs/normas/ficha-9062-2017.md`. O que este levantamento tinha por fonte secundária [10] ficou assim:
 
-- fator de restrição à rotação αR: articulada abaixo de 0,15, semirrígida de 0,15 a 0,85, rígida acima de 0,85;
-- rigidez secante da viga na análise global: 0,5·Eci·Ic, e 0,55·Eci·Ic com ligações semirrígidas em até quatro pavimentos.
+- fator de restrição à rotação αR: confere (articulada abaixo de 0,15, semirrígida de 0,15 a 0,85, rígida a partir de 0,85);
+- rigidez secante da viga armada: 0,5·Eci·Ic, confere;
+- 0,55·Eci·Ic: **corrigido**, é do pilar com ligações semirrígidas em até quatro pavimentos, não da viga.
 
-Não confirmados por fonte e fora deste texto até a ficha: majoradores das situações transitórias, limites de deslocamento
-horizontal, tolerâncias, cálice, tirantes contra colapso progressivo.
-
-**Cuidado:** o fator do TQS (0 a 1) e o αR precisam ser provados iguais antes de um alimentar o outro. O fator do Estructo é
-f = K/(K + 3·E·I/L) (`analitico/articulacao.py`), e a comparação depende do vão e da inércia que a norma manda usar no αR.
+O fator do TQS (0 a 1) e o αR têm a mesma fórmula com vão e rigidez diferentes; a conversão está na D-2783.
 
 ## 3. Valores padrão da documentação do TQS (só referência)
 

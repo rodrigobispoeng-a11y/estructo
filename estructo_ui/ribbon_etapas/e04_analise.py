@@ -11,6 +11,13 @@ ETAPA = Etapa(4, "Análise", "resultados", (
                                   _p("analise.modelo_analitico", "Modelo analítico", "modelo_analitico",
                                      palavras=("pórtico", "grelha"))),
                     RIGIDEZ),
+        # SE.7 (24/12/2026): estacas e molas do solo resolvidas com o edifício
+        GrupoRibbon("Fundação e solo", (_g("analise.interacao_solo", "Interação solo-estrutura", "interacao_solo",
+                                           palavras=("SISEs", "molas do solo", "CRV", "CRH", "recalque", "estacas", "sondagem",
+                                                     "fundação discretizada")),),
+                    ("portico_molas_dos_blocos", "portico_molas_sondagens", "portico_molas_iteracoes",
+                     "portico_molas_vertical_minimo", "portico_molas_vertical_maximo", "portico_molas_vertical_portico",
+                     "portico_molas_horizontal_minimo", "portico_molas_horizontal_maximo", "portico_molas_horizontal_portico")),
     )),
     AbaRibbon("Resultados", (
         GrupoRibbon("Resultados", (_g("analise.visualizador_esforcos", "Visualizador de esforços",

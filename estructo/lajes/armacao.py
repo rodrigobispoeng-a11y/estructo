@@ -18,7 +18,7 @@ Regras (NBR 6118:2023 e hipóteses marcadas da D-440):
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.desenho import distribuicao as ds
 from estructo.lajes import dimensionamento as dm
@@ -42,6 +42,7 @@ class Faixa:
     parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
     regiao: tuple = ()         # D-2468: (t0, t1) da faixa de esforços na outra direção, quando não é de face a face
     obliqua: bool = False      # TR.2b (D-1397): barra perpendicular a um lado inclinado (eixo e distribuição girados)
+    junto_da_viga: bool = False   # D-2643: a faixa maciça junto da viga, com as barras contadas (4 φ 8), não uma largura
 
 
 @dataclass
@@ -108,6 +109,28 @@ def _faixa_reta(painel, direcao: str, s: float, coord: float, a: float, b: float
         return (u, v) if direcao == "x" else (v, u)
 
     return Faixa([pt(a, coord), pt(b, coord)], pt(0.5 * (a + b), c0), pt(0.5 * (a + b), c1), n, lado, direcao)
+
+
+def _nas_regioes(painel, faixa: Faixa, cam) -> list[Faixa]:
+    """D-2643: a faixa do lado inteiro repartida nas regiões da camada (`Camada.regioes`); sem elas, a própria."""
+    if not cam.regioes:
+        return [faixa]
+    d, s, k = faixa.direcao, cam.espacamento, 0 if faixa.direcao == "x" else 1
+    f0, f1 = painel.faces("y" if d == "x" else "x")
+    (a, b), rep = sorted((faixa.eixo[0][k], faixa.eixo[-1][k])), faixa.eixo[0][1 - k]
+
+    def pt(u, v):
+        return (u, v) if d == "x" else (v, u)
+    saida = []
+    for t0, t1, n in cam.regioes:
+        t0, t1, contadas = max(t0, f0), min(t1, f1), n > 0
+        n = n or ds.quantidade(max(t1 - t0 - s, 0.0), s)
+        meio = (t0 + t1) / 2
+        meia = min((n - 1) * s, t1 - t0 - s) / 2 if n > 1 else 0.0
+        em = rep if t0 + s < rep < t1 - s else meio
+        saida.append(replace(faixa, eixo=[pt(a, em), pt(b, em)], inicio=pt((a + b) / 2, meio - meia), fim=pt((a + b) / 2, meio + meia),
+                             quantidade=n, parcial=True, junto_da_viga=contadas))
+    return saida
 
 
 def submultiplo_usina(c_cm: int, minimo_cm: int = 100, barra_cm: int = 1200) -> int:
@@ -226,7 +249,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # [dobra na viga, reta, dobra na laje]; a planta vira a barra conforme o lado (as quatro bordas iguais
             # continuam com uma marca só)
             trechos = [dobra_viga, reta, dobra_vao]
-        soltas.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
+        soltas.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, _nas_regioes(painel, faixa, cam)))
     # marcas: iguais (face, bitola, espaçamento, trechos) dividem a marca
     for p in soltas:
         igual = next((q for q in arm.posicoes if (q.face, q.bitola, q.espacamento, q.trechos, q.papel)
@@ -339,7 +362,7 @@ def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_sub
     o0, o1 = pa.eixos("y" if d == "x" else "x")
     faixa = _faixa_reta(pa, d, cam.espacamento, o0 + 0.5 * (o1 - o0), a, z, "")
     faixa.chave = lado_a
-    return PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [d0, reta, d1], [faixa])
+    return PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [d0, reta, d1], _nas_regioes(pa, faixa, cam))
 
 
 def armar_continuidade_desnivel(pa, lado_a: str, pb, cam, cobrimento: float, ancoragem_viga: float,

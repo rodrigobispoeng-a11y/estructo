@@ -238,6 +238,7 @@ class SecaoVigota:
     intereixo: float
     area_por_metro: float  # m²/m, seção T com a mesa do intereixo
     minima_alma: bool = False   # D-2555: mínima do negativo com bw × h por nervura, sem a mesa (nervurada unidirecional)
+    md_min_negativo: float = 0.0  # kN·m por nervura, D-2642: Md,mín com a mesa tracionada (nervurada bidirecional); 0: a Tabela 19.1
 
 
 @dataclass
@@ -1265,11 +1266,23 @@ def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras,
     return saida, avisos
 
 
+def as_do_md_min_negativo(sec: SecaoVigota, d: float, par: dm.ParametrosLaje) -> float:
+    """cm² por nervura: o aço do Md,mín do negativo (17.3.5.2.1), a compressão embaixo na `bw_inferior`, e pelo menos 0,15 %·bw·h dela
+    (Tabela 17.3)."""
+    r = fx.dimensionar_md(sec.bw_inferior, sec.h, sec.h - d, par.fck, -sec.md_min_negativo, par.fyk)
+    if r.armadura_dupla or not math.isfinite(r.as_calc):
+        raise ErroTrelicada(f"negativo: Md,mín = {sec.md_min_negativo:.2f} kN·m por nervura não cabe na nervura")
+    return max(float(r.as_calc), rho_min_tabela(par.fck) * sec.bw_inferior * sec.h * 1e4)
+
+
 def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,
-             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None) -> dm.Camada:
+             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None, minimas: Sequence[SecaoVigota] = (),
+             materiais: tuple | None = None) -> dm.Camada:
     """Negativo na capa sobre a viga do `lado`, por metro (D-448). `faixas` (D-1390/D-1391): [(m, b)] por linha da
     grelha na face do apoio; cada nervura confere com o momento da barra dela, Md = m·b (b ≤ intereixo), e a capa leva
-    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo."""
+    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo. `minimas` (D-2642): as seções das nervuradas bidirecionais que chegam ao
+    apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1.
+    `materiais`: (fck, fyk) do cálculo do momento, os da flexão do TQS (D-2430, D-2643); sem eles, os nominais."""
     h, c = sec.h, par.cobrimento
     rho = rho_min_tabela(par.fck)
     ac = sec.area_por_metro * 1e4                    # cm² por metro
@@ -1279,6 +1292,7 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     if sec.minima_alma:
         ac, fator = sec.bw * h / sec.intereixo * 1e4, 1.0
         regra = "D-2555: ρs ≥ ρmín·bw·h por nervura, sem a mesa (como o TQS)"
+    minimas = [s for s in (minimas or (sec,)) if s.md_min_negativo]
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)
     phi = min(par.bitolas)
@@ -1293,18 +1307,26 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
         bw = sec.bw_inferior if len(linha) < 3 else min(max(float(linha[2]), sec.bw_inferior), b_nerv)
         linhas.append((mi, b_nerv, bw))
     for _ in range(2):
-        d = h - c - phi / 2000
+        d = par.altura_util(h, phi, direcao) if minimas and par.camadas_tqs else h - c - phi / 2000
         as_calc = 0.0
         for mi, bi, bw in linhas:
             md_v = mi * bi
             if md_v <= 1e-9:
                 continue
-            r = fx.dimensionar_md(bw, h, h - d, par.fck, -md_v, par.fyk)
+            fck, fyk = materiais or (par.fck, par.fyk)
+            r = fx.dimensionar_md(bw, h, h - d, fck, -md_v, fyk)
             if r.armadura_dupla or not math.isfinite(r.as_calc):
                 raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
                                     f"(compressão embaixo, bw = {bw * 100:g} cm)")
             as_calc = max(as_calc, float(r.as_calc) / bi)
-        cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
+        as_min = fator * rho * ac
+        regra_min = regra
+        for s in minimas:
+            do_md_min = as_do_md_min_negativo(s, s.h - (h - d), par) / s.intereixo
+            if do_md_min > as_min:
+                as_min = do_md_min
+                regra_min = f"D-2642: As do Md,mín = {s.md_min_negativo:.2f} kN·m por nervura, com a mesa tracionada (como o TQS)"
+        cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, as_min, regra_min, s_max=s_max)
         cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)
         if cam.bitola == phi:
             break

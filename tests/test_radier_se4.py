@@ -179,3 +179,45 @@ def test_laje_avisa_o_que_falta_no_radier():
     assert _e_radier(ed, fund, fund.lajes[0], 1)
     fund.lajes[0].base_elastica_kv = 0.0
     assert not _e_radier(ed, fund, fund.lajes[0], 1)
+
+
+def test_puncao_sem_verificacao_nao_aprova(faixa):
+    assert not faixa.puncao and faixa.nao_verificado and not faixa.ok
+
+
+@pytest.mark.parametrize("modelo", ["IV", "VI"])
+def test_radier_girado_resolve(modelo):
+    """30°: a malha deixa pontas soltas no contorno, que se ligam pelas bordas. O solo devolve o mesmo peso do radier direito."""
+    c, s = math.cos(math.radians(30.0)), math.sin(math.radians(30.0))
+    def g(q):
+        return q[0] * c - q[1] * s, q[0] * s + q[1] * c
+    proj, ed = _edificio(modelo, [g(q) for q in ((0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0))], [g(q) for q in ((1.0, 1.0), (5.0, 1.0), (1.0, 4.0), (5.0, 4.0))],
+                         [[g(q) for q in v] for v in ([(1.0, 1.0), (5.0, 1.0)], [(1.0, 4.0), (5.0, 4.0)], [(1.0, 1.0), (1.0, 4.0)], [(5.0, 1.0), (5.0, 4.0)])], 0.40, 20000.0)
+    r = ra.do_edificio(proj, ed)[0]
+    sem_vigas = 6 * 5 * 0.40 + 4 * 0.16 * 3.0
+    assert 24.75 * (sem_vigas + 1.24) <= r.solo.media["CAR1"] * r.solo.area <= 25.25 * (sem_vigas + 1.40)
+
+
+def test_reforco_para_na_borda_do_l_e_no_furo():
+    l = [(0.0, 0.0), (6.0, 0.0), (6.0, 2.0), (3.0, 2.0), (3.0, 6.0), (0.0, 6.0)]
+    assert ra._no_concreto([l], "x", 1.0, (3.0, 4.0)) == pytest.approx((0.0, 3.0))
+    assert ra._no_concreto([l], "x", 1.0, (0.5, 1.5)) == pytest.approx((0.0, 6.0))
+    furo = [(4.0, 0.0 + 0.8), (4.5, 0.8), (4.5, 1.2), (4.0, 1.2)]
+    assert ra._no_concreto([l, furo], "x", 1.0, (0.5, 1.5)) == pytest.approx((0.0, 4.0))
+    assert ra._no_concreto([l], "x", 4.0, (1.5, 2.5)) is None
+
+
+def test_radier_muito_espesso_avisa():
+    """h = 2,40 m: a malha mínima fica cerrada e o reforço não cabe entre as barras; sai aviso, não erro."""
+    par = ParametrosLaje(fck=30.0, cobrimento=0.03, bitolas=ra.BITOLAS)
+    laje = SimpleNamespace(espessura=2.40, contorno=[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)])
+    linhas = [ra.Trecho(d, 0.25 + 0.5 * i, 4.5, 5.0, 0.5, {"inferior": 9000.0, "superior": 0.0}) for d in ("x", "y") for i in range(20)]
+    _malhas, reforcos = ra.armar(linhas, laje, par)
+    assert reforcos and all(r.avisos for r in reforcos)
+
+
+def test_cobrimento_em_contato_com_o_solo():
+    """Tabela 7.2, CAA III: laje 35 mm, em contato com o solo 40 mm."""
+    ed = Edificio("Radier", "Residencial")
+    ed.caa = "III"
+    assert ra.cobrimento(ed) == pytest.approx(0.040)

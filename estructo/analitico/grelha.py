@@ -4790,12 +4790,9 @@ class _Gerador:
         TQS põe nessas bordas (FOR0004M.GRE da OBRA-1: barras 311 a 318 sobre as duas bordas da cunha). Só age onde
         há trecho solto: o resto da grelha não muda. A seção, o material e a largura tributária são os de uma barra do
         trecho solto.
-        SE.4: a laje sobre base elástica apoia no solo, que entra depois; sem isto o radier inteiro contava como solto e o contorno
-        dele ganhava barras repetidas."""
+        SE.4: roda depois das molas do solo; antes delas o radier inteiro contava como solto e o contorno dele ganhava barras repetidas."""
         tol = 1e-3
         for laje in sorted(self.pav.lajes, key=ordem_estavel):
-            if kv_nspt.no_solo(laje):
-                continue
             todas = [b for b in self.barras if b.tipo == "grelha_laje" and b.origem
                      and b.origem[0].elemento_id == laje.id]
             if not todas:
@@ -5100,9 +5097,9 @@ class _Gerador:
         self.barras_das_vigas()
         self.apoiar_vigas_nos_muros()
         self.elos_de_encontro()
+        self.molas_base_elastica()
         self.ligar_pelas_bordas()
         self.tirar_lascas_soltas()
-        self.molas_base_elastica()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
         # no nível auxiliar, o pilar que só atravessa o nível (sem viga nem laje dele) não é aviso

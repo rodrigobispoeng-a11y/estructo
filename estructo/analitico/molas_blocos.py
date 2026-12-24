@@ -137,9 +137,9 @@ class FundacaoDiscretizada:
 
 def discretizada(projeto, edificio, pavimento, bloco, no: tuple[float, float, float]) -> FundacaoDiscretizada:
     """SE.3b: as estacas do bloco com as molas do solo a cada metro, condensadas no ponto `no` (m, no edifício). As molas verticais são
-    as do bloco sob carga centrada: no meio linear não dependem do valor dela, só da repartição (D-2795)."""
+    as do bloco sob carga centrada, com a carga admissível do solo em cada estaca (D-2795)."""
+    from estructo.fundacoes.interacao import capacidade, padrao, profundas
     from estructo.fundacoes.interacao import discretizada as dz
-    from estructo.fundacoes.interacao import profundas
     from estructo.fundacoes.interacao.perfis import Perfil
     from estructo.modelo import blocos as mb
     dd = dados_do_bloco(projeto, edificio, pavimento, bloco)
@@ -147,7 +147,9 @@ def discretizada(projeto, edificio, pavimento, bloco, no: tuple[float, float, fl
     perfil = Perfil(s.nome, tuple(dd.camadas), tuple(dd.leituras), s.x, s.y, nivel_agua=s.nivel_agua)
     pos = [mb.para_planta(bloco, (e.x, e.y)) for e in bloco.estacas]
     local = [(x - dd.planta[0], y - dd.planta[1]) for x, y in pos]
-    grupo = profundas.estacas_do_grupo(perfil, dd.tipo, dd.diametro, dd.topo, dd.comprimento, local, 1000.0 * len(local))
+    par = padrao.parametros(dd.diametro)
+    carga = capacidade.estaca(perfil, dd.tipo, dd.diametro, dd.topo, dd.comprimento, par=par).solo
+    grupo = profundas.estacas_do_grupo(perfil, dd.tipo, dd.diametro, dd.topo, dd.comprimento, local, carga * len(local), par=par)
     sub = dz.Subestrutura([dz.Estaca(x, y, g.fuste) for (x, y), g in zip(pos, grupo)], no, dd.z)
     return FundacaoDiscretizada(sub, s.nome, math.dist(dd.planta, (s.x, s.y)), dd.avisos + grupo[0].avisos)
 

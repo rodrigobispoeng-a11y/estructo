@@ -17,32 +17,14 @@ from estructo.fundacoes import molas as fm
 from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo.fundacoes.interacao import profundas, rasas
+from estructo.fundacoes.interacao.padrao import parametros
 from estructo.fundacoes.interacao.perfis import Perfil
 from estructo.fundacoes.sapatas.sapatacalc import admissivel
 
 FATOR_VENTO_BASE, FATOR_VENTO_ESTACA = 1.15, 1.0
-GRANDE_DIAMETRO = 0.60                   # m: escavada com F1 e F2 de grande diâmetro
 RECALQUE_LIMITE = 0.020                  # m, o do FundaCalc para estacas
-F1_F2 = {pm.HELICE: (3.0, 3.8), pm.ESC_SECO: (3.0, 6.0), pm.ESC_FLUIDO: (3.5, 4.5), pm.RAIZ: (2.2, 2.4), pm.STRAUSS: (4.2, 3.9),
-         pm.FRANKI: (2.3, 3.0), pm.PM_QUADRADA: (2.5, 3.5), pm.PM_CIRCULAR: (2.5, 3.5)}
-F1_F2_GRANDE = (3.5, 7.0)
 EQUACAO_GERAL = "equação geral (FS 3)"
 REGRAS_DA_BASE = (kv_nspt.N5, kv_nspt.TEIXEIRA, EQUACAO_GERAL)
-
-
-def parametros(diametro: float, metodo: str = pm.AOKI, fs: float = 2.0) -> pm.Parametros:
-    """Os critérios do FundaCalc com o método e os coeficientes desta frente, para `estaca` e para as molas de
-    `profundas.estacas_do_grupo` (`par`)."""
-    if metodo not in (pm.AOKI, pm.DECOURT):
-        raise ValueError(f"Método de capacidade de carga desconhecido: {metodo}.")
-    if fs < 1.0:
-        raise ValueError("O coeficiente de segurança global não pode ser menor que 1.")
-    par = pm.Parametros(fs_global=fs, usar_fs_decourt=False, usar_teixeira=False, criterio_final=metodo)
-    for t, (f1, f2) in F1_F2.items():
-        if t == pm.ESC_SECO and diametro >= GRANDE_DIAMETRO - 1e-9:
-            f1, f2 = F1_F2_GRANDE
-        par.tipos[t].update(F1=f1, F2=f2, F1_auto=False)
-    return par
 
 
 @dataclass(frozen=True)

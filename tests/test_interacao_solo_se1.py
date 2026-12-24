@@ -71,18 +71,18 @@ def test_recalque_estimado_no_semiespaco(monkeypatch):
     monkeypatch.setattr(rasas, "FATOR_PROFUNDIDADE", 1000.0)
     solo = Perfil("S", (CamadaSolo(0.0, 5000.0, "Areia"),), ((5000.0, 10.0),))
     esperado = 27000.0 / (0.95 * 2.0 * (1.0 - 0.35 ** 2))
-    assert rasas.calcular(solo, 2.0, 2.0, 0.0).kv == pytest.approx(esperado, rel=0.01)
+    assert rasas.calcular(solo, 2.0, 2.0, 0.0, rasas.RECALQUE).kv == pytest.approx(esperado, rel=0.01)
     # argila siltosa: Teixeira e Godoy E = 7·K·N; Schmertmann 3·K·N
     argila = Perfil("S", (CamadaSolo(0.0, 5000.0, "Argila siltosa"),), ((5000.0, 10.0),))
-    tg = rasas.calcular(argila, 2.0, 2.0, 0.0).kv
-    assert rasas.calcular(argila, 2.0, 2.0, 0.0, modulo=rasas.SCHMERTMANN).kv == pytest.approx(tg * 3.0 / 7.0)
+    tg = rasas.calcular(argila, 2.0, 2.0, 0.0, rasas.RECALQUE).kv
+    assert rasas.calcular(argila, 2.0, 2.0, 0.0, rasas.RECALQUE, modulo=rasas.SCHMERTMANN).kv == pytest.approx(tg * 3.0 / 7.0)
 
 
 def test_sondagem_curta_avisa_e_rocha_recusa():
-    assert "termina" in rasas.calcular(furo(fim=5), 3.0, 3.0, 1.0).avisos[0]
+    assert "termina" in rasas.calcular(furo(fim=5), 3.0, 3.0, 1.0, rasas.RECALQUE).avisos[0]
     rocha = Perfil("R", (CamadaSolo(0.0, 1.0, "Areia"), CamadaSolo(1.0, 9.0, pm.ROCHA_SA)), ((1.0, 20.0), (9.0, 50.0)))
     with pytest.raises(ValueError, match="rocha"):
-        rasas.calcular(rocha, 2.0, 2.0, 1.0)
+        rasas.calcular(rocha, 2.0, 2.0, 1.0, rasas.RECALQUE)
 
 
 def test_molas_dos_nos_somam_a_base():
@@ -112,7 +112,8 @@ def test_dado_nao_positivo_recusa(dado):
 
 # ------------------------------------------------------------------------------------------------ estacas
 def grupo(pos, n, mx=0.0, my=0.0, **k):
-    return profundas.estacas_do_grupo(furo(n=15, fim=25), pm.HELICE, 0.40, 1.0, 10.4, pos, n, mx, my, **k)
+    """Com os critérios do FundaCalc; os da interação estão em `test_interacao_padrao_se9`."""
+    return profundas.estacas_do_grupo(furo(n=15, fim=25), pm.HELICE, 0.40, 1.0, 10.4, pos, n, mx, my, par=pm.Parametros(), **k)
 
 
 def recalque_da_barra(f, carga):

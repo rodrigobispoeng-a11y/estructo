@@ -75,22 +75,6 @@ def test_verificacao_da_estaca():
     assert not cp.verificar_estaca(c, 100.0, 0.021).atende
 
 
-def test_metodo_escolhido_reparte_a_carga_na_mola():
-    """Com Aoki e Velloso (F1 = 3, F2 = 3,8), o nó interno passa 71,053·π·0,40 ÷ total da ruptura, por metro."""
-    par = cp.parametros(0.40)
-    [e] = profundas.estacas_do_grupo(furo(), pm.HELICE, 0.40, 1.0, 10.0, [(0.0, 0.0)], 500.0, par=par)
-    c = estaca()
-    nos = e.fuste.nos
-    # deslocamento de cada nó: do recalque da cabeça para baixo, descontando o encurtamento com a força que resta
-    forca, w, passa = 500.0, e.recalque, []
-    for a, b in zip(nos, nos[1:]):
-        passa.append(a.kz * w)
-        forca -= passa[-1]
-        w -= forca * (b.z - a.z) / e.fuste.ea
-    assert passa[3] == pytest.approx(500.0 * 71.0526 * PERIMETRO / (c.ponta + c.atrito), rel=1e-4)
-    assert forca == pytest.approx(500.0 * (c.ponta + 0.5 * c.atrito / 10.0) / (c.ponta + c.atrito), rel=1e-4)
-
-
 def test_tensao_admissivel_da_base():
     """N = 15: N/5 = 3 kgf/cm² = 294,2 kPa; Teixeira 50 + 150 = 200 kPa; a digitada vale no lugar."""
     assert cp.base(furo(), 2.0, 3.0, 1.0).tensao == pytest.approx(3.0 * 98.0665)

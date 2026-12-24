@@ -225,12 +225,14 @@ def _acumulado(atrito: list[tuple[float, float, float]], z: float) -> float:
 
 # ---------------------------------------------------------------- acrescentado no Estructo (28/11/2026)
 def resposta_do_grupo(res: calc.Resultado, camadas: list[calc.Camada], par: pm.Parametros,
-                      estacas: list[tuple[float, float]], n2: int = 40, passo: float = 0.02):
+                      estacas: list[tuple[float, float]], n2: int = 40, passo: float = 0.02, *,
+                      resistencias=None, modulo=None):
     """(g, wp) para 1 kN: g(dist) = recalque do solo (m) sob a estaca pela carga na estaca a `dist` (None: a própria),
     com a memória das distâncias já calculadas; wp = encurtamento do fuste (m). As posições (x, y) só fixam o
-    indeslocável do grupo (ver `recalques_do_bloco`)."""
+    indeslocável do grupo (ver `recalques_do_bloco`). `resistencias`: (atrito por trecho, ponta, total) no lugar da
+    `transferencia`; `modulo(solo, a, b)`: (Es em kPa, ν) da subcamada no lugar de `modulo_solo` (SE.9)."""
     e, geo = res.estaca, res.geometria
-    atrito, rp, r_total = transferencia(res)
+    atrito, rp, r_total = resistencias or transferencia(res)
     fator = 1.0 / r_total
     raio, raio_p = geo.d / 2, geo.d_ponta / 2
     unit = []
@@ -256,7 +258,7 @@ def resposta_do_grupo(res: calc.Resultado, camadas: list[calc.Camada], par: pm.P
     for a, b in zip(zs, zs[1:]):
         solo = _solo_em((a + b) / 2, camadas)
         nspt = min(_spt_topo(a, res.trechos), par.n_max)
-        sub.append((a, b, *modulo_solo(solo, nspt, e.tipo, par)))
+        sub.append((a, b, *(modulo(solo, a, b) if modulo else modulo_solo(solo, nspt, e.tipo, par))))
     resposta: dict[float | None, float] = {}
 
     def g(dist):

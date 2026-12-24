@@ -31,7 +31,25 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
   6,0. São os de Monteiro (1997) em parte: diferem dos do FundaCalc, usados no Estructo (D-2792).
 - Coeficiente global de segurança 2,0; NSPT limitado entre 3 e 99.
 
+## Conferido nos exemplos (SE.9, 24/12/2026)
+
+- Várias sondagens: média do coeficiente de cada furo com o inverso da distância.
+- Estaca: Aoki e Velloso com o NSPT do próprio metro no atrito e na ponta; a carga desce pelo atrito primeiro; recalque da ponta por Mindlin até o
+  indeslocável da sondagem; E pela faixa do NSPT da leitura no fim de cada camada; encurtamento do fuste somado.
+- CRV do nó: a força que ele passa ao solo ÷ o recalque dele. CRH: n_h·z·diâmetro·1 m, z a partir da cabeça.
+- Sapata e tubulão: por padrão, tensão básica do solo (com a largura, na areia; no tubulão, a do quadrado de mesma área) e a tabela de CRV por
+  tensão. CRH da sapata igual ao CRV.
+- Capacidade da base: Terzaghi e Vesic com FS 3, tensões básicas e N/5 (sapata) ou N/4 (tubulão), lado a lado.
+- Efeito de grupo: soma o recalque das estacas dos outros blocos.
+
+## Rodar sem a tela
+
+1. Descompactar o exemplo numa pasta própria e criar um edifício novo pelo programa; copiar para ele só os dados da pasta da infraestrutura:
+   o arquivo do edifício guarda o caminho antigo.
+2. Escolher o edifício pelo arquivo de comandos e abrir o programa, que inicia na pasta do SISEs.
+3. Mandar os comandos do menu por mensagem do Windows à janela principal e fechar as caixas dos editores do mesmo modo.
+4. Sondagem de versão antiga: abrir e salvar no editor. Arquivo auxiliar vazio (`SDELTA.DAT`) derruba os editores: apagar.
+
 ## Ainda sem confirmar
 
-Os códigos das primeiras linhas do arquivo (método padrão de cada grupo) e a conta exata do CRV da sapata pelo recalque (centro,
-média ou canto). Ficam para o SE.9, com os exemplos oficiais processados (`MODSISES`, estaca única e sapatas).
+A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto) e o radier: SE.9b.

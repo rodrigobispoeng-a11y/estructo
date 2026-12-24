@@ -159,7 +159,17 @@ def nivel_padrao(caa: str) -> int:
     return 1 if caa in ("I", "II") else 2
 
 
-PSI_DO_USO = {"Garagem": (0.7, 0.6), "Comercial": (0.6, 0.4)}   # NBR 6118:2023, tabela 11.2 (o VigaCalc: els.USOS)
+def psi_das_variaveis(projeto, edificio, casos=()) -> tuple[float, float]:
+    """D-2870: (ψ1, ψ2) da viga protendida: os critérios `psi1_variavel` e `psi2_variavel`, como na grelha e no pórtico
+    (`combinacoes.coeficientes_do_projeto`; NBR 6118:2023, tabela 11.2). Hipótese conservadora: o VigaCalc junta todas as
+    variáveis numa só, então valem os maiores ψ1 e ψ2 entre os critérios e os casos variáveis com ψ próprio (D-469)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    psi1, psi2 = (float(cr.valor_efetivo(k, crit, getattr(edificio, "norma", ""),
+                                         edificio=getattr(edificio, "id", None)).valor)
+                  for k in ("psi1_variavel", "psi2_variavel"))
+    proprios = [c.psi for c in casos if getattr(c, "tipo", "") == cb.VARIAVEL and getattr(c, "psi", None) is not None]
+    return max([psi1, *(p[1] for p in proprios)]), max([psi2, *(p[2] for p in proprios)])
 
 
 ATIVA_DO_CRITERIO = {"Inicial": "ini", "Final": "fim", "Ambas": "ambas"}
@@ -179,11 +189,11 @@ class ParametrosEstructo(pc.Parametros):
         return min(self.frac_fptk * self.fptk, 0.80 * self.fptk, 0.88 * self.fpyk)
 
 
-def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Parametros:
+def parametros_da_viga(edificio, viga, projeto=None, pavimento=None, casos=()) -> pc.Parametros:
     """Padrões do VigaCalc (`interface/pagina_protensao.CAMPOS`): β = 80 %, ativa na ponta inicial, cabo a 4 cm das
     faces, contracurva a 10 % do vão, fckj = 25 MPa aos 7 dias, U = 75 %, encunhamento 6 mm, μ = 0,05, perdas
     diferidas calculadas, 70 % de g no ato, nível pela CAA, compressão em serviço 0,60 fck, ancoragem no centroide,
-    trecho reto de 50 cm a partir da face. ψ1/ψ2 pelo uso do edifício.
+    trecho reto de 50 cm a partir da face. ψ1/ψ2 dos critérios e dos `casos` da grelha (`psi_das_variaveis`).
     Desde 23/11/2026 os valores vêm da Central de critérios («protensao_*», por escritório, edifício, pavimento ou
     viga), com estes padrões."""
     from estructo import criterios as cr
@@ -193,7 +203,7 @@ def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Param
         return cr.valor_efetivo(f"protensao_{k}", crit, getattr(edificio, "norma", ""), edificio=getattr(edificio, "id", None),
                                 pavimento=getattr(pavimento, "id", None), elemento=getattr(viga, "id", None)).valor
     caa = getattr(edificio, "caa_projeto", "II")
-    psi1, psi2 = PSI_DO_USO.get(getattr(edificio, "uso", ""), (0.4, 0.3))
+    psi1, psi2 = psi_das_variaveis(projeto, edificio, casos)
     nivel = nivel_padrao(caa) if v("nivel") == "Pela CAA" else int(v("nivel"))
     num = {k: float(v(k)) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade", "encunhamento",
                                      "mu", "frac_g_ato", "comp_servico", "raio_minimo")}
@@ -261,17 +271,18 @@ def natureza_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo
 def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
                 parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None,
                 mesa: tuple[float, float] | None = None, secao: fx.Secao | None = None,
-                esforco_elu: EsforcoViga | None = None, elu: tuple | None = None) -> ProtensaoDaViga:
+                esforco_elu: EsforcoViga | None = None, elu: tuple | None = None, casos=()) -> ProtensaoDaViga:
     """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
     Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
-    eixo. `esforco_elu`: os esforços da viga no pórtico, para o ELU (D-2530); `elu`: a envoltória deles já lida."""
+    eixo. `esforco_elu`: os esforços da viga no pórtico, para o ELU (D-2530); `elu`: a envoltória deles já lida.
+    `casos`: os casos da grelha, pelos ψ próprios (D-2870)."""
     m, s0 = modelo_da_viga(entrada, esf_natureza)
     if esforco_elu is not None:
         elu = envoltoria_elu(esforco_elu, s0)
     if parametros is not None:
         par = parametros
     else:
-        par = parametros_da_viga(edificio, viga, projeto, pavimento)
+        par = parametros_da_viga(edificio, viga, projeto, pavimento, casos)
         par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
     b, h = entrada.b * 100.0, entrada.h * 100.0
     if secao is not None:                       # o recálculo dos Diagramas: a mesma seção do processamento
@@ -418,7 +429,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
                                        edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
                                        projeto=projeto,
                                        mesa=mesa_da_protendida(proc, projeto, edificio, v, vp.entrada),
-                                       esforco_elu=vp.esforco if do_portico else None)
+                                       esforco_elu=vp.esforco if do_portico else None, casos=proc.snapshot.casos)
             vp.protensao.natureza_elu = natureza_elu
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)
@@ -430,12 +441,81 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             # (fretagem na mesma zona, D-536); os grampos horizontais da passiva ficam só onde o gancho não cabe (D-409)
             par_arm = replace(pv.parametros_armacao(projeto, edificio, v), ancoragem_reta_no_apoio=False)
             vp.armacao = am.armar_viga(vp.dimensionamento, par_arm)
+            if passiva_do_tqs(projeto, edificio, pav, v):
+                _passiva_do_tqs(pav, v, vp)
             vp.dimensionamento = am.conferir_furos(vp.dimensionamento, vp.armacao, par_arm)      # V.6c4b2
         except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.protensao.avisos) + list(vp.dimensionamento.avisos)
         vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+
+
+def passiva_do_tqs(projeto, edificio, pavimento=None, viga=None) -> bool:
+    """Critério «Protensão: passiva das vigas protendidas pelo desenho do TQS» (D-1764), por viga."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return bool(cr.valor_efetivo("protensao_passiva_do_tqs", crit, getattr(edificio, "norma", ""),
+                                 edificio=getattr(edificio, "id", None), pavimento=getattr(pavimento, "id", None),
+                                 elemento=getattr(viga, "id", None)).valor)
+
+
+def armadura_tqs_da_protendida(pav, viga) -> dict | None:
+    """D-1764 (OBRA-15, Eng. Rodrigo, 18/12/2026: «manter as armaduras passivas detalhadas do TQS»): a armadura do
+    desenho do TQS que vale para a passiva da protendida. A igualada no TQS (D-1762, `igualado` = a primeira do grupo)
+    usa o desenho da primeira, que traz o título do grupo «Va=Vb» com ela; o desenho próprio da igualada é anterior à
+    igualação. Sem desenho do TQS: None (a passiva sai do cálculo, decisão de 10/12/2026)."""
+    cabeca_id = getattr(viga, "igualado", "") or ""
+    if cabeca_id and cabeca_id != viga.id:
+        cabeca = next((x for x in pav.vigas if x.id == cabeca_id), None)
+        dados = getattr(cabeca, "armadura_tqs", None) or {}
+        nomes = {n.upper() for n in (dados.get("iguais") or [])}
+        if nomes & ({viga.nome.upper(), (getattr(viga, "titulo_tqs", "") or "").upper()} - {""}):
+            return dados
+    return getattr(viga, "armadura_tqs", None) or None
+
+
+def _passiva_do_tqs(pav, viga, vp) -> None:
+    """D-1764: a passiva da protendida com as posições do desenho do TQS (`tqs.armadura_vigas.armacao_importada`, a
+    mesma do T.5N2 das vigas de concreto armado) no lugar da armada pelo cálculo. O dimensionamento da passiva do
+    VigaCalc continua: a cobertura (`armacao.cobertura`) confere o desenho do TQS contra ele e avisa o que faltar."""
+    from estructo.tqs.armadura_vigas import armacao_importada
+    from estructo.vigas import armacao as am
+    dados = armadura_tqs_da_protendida(pav, viga)
+    if not dados:
+        return
+    pv = vp.dimensionamento.parametros
+    try:
+        arm = armacao_importada(vp.entrada, dados, am.ACO_TABELA.get(pv.fyk, "50A"), pv.cobrimento * am.CM)
+    except (ValueError, KeyError) as erro:        # desenho que não monta: fica a passiva calculada, avisada
+        vp.avisos.append(f"passiva do TQS não importada ({str(erro)[:120]}); fica a passiva calculada (D-1764)")
+        return
+    _mrd_das_importadas(arm, vp.dimensionamento)
+    vp.armacao = arm
+    do_grupo = dados is not getattr(viga, "armadura_tqs", None)
+    vp.igualada_no_tqs = do_grupo           # D-1764: sai no detalhe da primeira (`vigas_do_modelo.documentos`)
+    origem = "da primeira do grupo igualado" if do_grupo else "da viga"
+    vp.avisos.append(f"passiva pelo desenho do TQS {origem} ({dados.get('arquivo') or 'DWG'}), D-1764")
+
+
+def _mrd_das_importadas(arm, res) -> None:
+    """D-1764: as barras principais do desenho do TQS chegam com `mrd_barra` = 0, e a cobertura (`armacao.descobertos`)
+    e o ELS só contam as barras com `mrd_barra` > 0: sem isto, toda a passiva do TQS «resistia 0,00 kN·m». Cada barra
+    recebe o MRd por barra das n barras dela na face, pela área equivalente em φ_long (`armacao.capacidade`, 17.2.2, e
+    `_cap_equivalente`, D-726); a cobertura recalcula o MRd do ponto pelo arranjo, este valor só marca a barra."""
+    from estructo.vigas import armacao as am
+    from estructo.vigas import parametros as pm
+    cap_fn = am.capacidade(res)
+    phi_l = res.parametros.phi_long
+    for k, b in enumerate(arm.barras):
+        if b.papel != am.PRINCIPAL or b.face not in (am.INFERIOR, am.SUPERIOR) or b.mrd_barra > 0:
+            continue
+        n = b.qtd * pm.area_barra(b.phi) / pm.area_barra(phi_l)
+        cap = am._cap_equivalente(cap_fn, b.face, n, (0, 0.0))
+        nova = replace(b, mrd_barra=(cap / b.qtd) if cap else 1e-3)   # sem arranjo que caiba: só a marca de principal
+        arm.barras[k] = nova
+        if arm.marcas and id(b) in arm.marcas:                   # o número de posição do TQS vai com a barra
+            arm.marcas[id(nova)] = arm.marcas.pop(id(b))
 
 
 def n_cordoalhas(prot: ProtensaoDaViga) -> int:

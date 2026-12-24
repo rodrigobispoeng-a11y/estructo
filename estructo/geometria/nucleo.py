@@ -10,6 +10,9 @@ em Python, que continuam no lugar e são a resposta oficial:
 - `recortar_edicao` = `encontros._recortar_encontros(prismas, somente)` sem o recorte em 3D da escada e da viga
   alavanca (IU.F163: o recorte da edição da vista 3D, com o Clipper do pyclipper compilado no núcleo, sem a trava do
   Python; o Python monta os prismas e faz o corte em 3D).
+- `grelha_dentro`, `grelha_intervalos` e `flexao_linha_neutra` (PG.76) = `grelha._dentro`, `grelha._intervalos` e a
+  bissecção de `vigas/flexao.verificar`; `sapata_*` (PG.77) = as contas de `sapatacalc/forma.py` e `design.py`;
+  `laje_picos` e `pilar_menor_livre` (PG.78) = `lajes.esforcos._ler_em_python` e `pilares.verificacao._menor_livre`. Devolvem None quando a entrada não é float do Python (a referência faz a conta).
 
 O resultado é igual bit a bit (tests/test_nucleo_rust.py compara as duas versões em milhares de casos). Sem a
 biblioteca (não compilada, ou `ESTRUCTO_NUCLEO=python` no ambiente), tudo roda na referência em Python.
@@ -248,3 +251,23 @@ def lacos_barra():
             except Exception:            # noqa: BLE001
                 _BARRA = None
     return _BARRA
+
+
+# --- PG.77 (24/12/2026): produto escalar de vetores longos (a seção real da sapata, 2.001 pontos) -------------------
+_DDOT: object = ...
+
+
+def ddot_conferido():
+    """O `cblas_ddot` da OpenBLAS do numpy, conferido contra o `@` de dois vetores também nos tamanhos longos (a rotina
+    muda de laço conforme o tamanho), ou None (a conta fica no Python)."""
+    global _DDOT
+    if _DDOT is ...:
+        _DDOT = None
+        base = lacos_linalg()
+        if base is not None and hasattr(_rs, "ddot_numpy_n"):
+            import numpy as np
+            rng = np.random.default_rng(20261224)
+            xs = [rng.standard_normal(n) for n in (1, 5, 31, 33, 100, 401, 2000, 2001, 2001, 2001, 4001)]
+            if all(_rs.ddot_numpy_n(base[1], x.tolist()) == float(x @ x.copy()) for x in xs):
+                _DDOT = base[1]
+    return _DDOT

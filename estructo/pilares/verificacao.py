@@ -21,6 +21,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from estructo.geometria import nucleo
+
+_MENOR_LIVRE_RS = getattr(nucleo.modulo(), "pilar_menor_livre", None)      # PG.78: a mesma conta no núcleo em Rust
+
 
 @dataclass(frozen=True)
 class Verificacao:
@@ -152,6 +156,8 @@ def _menor_livre(barras) -> tuple[float, tuple | None]:
     calculada quando as projeções em x e em y permitem um valor menor (folga de 1e-6 mm para o arredondamento)."""
     livre_min, par = math.inf, None
     d = [(b.x, b.y, b.bitola_mm) for b in barras]
+    if _MENOR_LIVRE_RS is not None and (r := _MENOR_LIVRE_RS(d)) is not None:
+        return r[0], (barras[r[1]], barras[r[2]])
     for i, (xi, yi, pi) in enumerate(d):
         for j in range(i + 1, len(d)):
             xj, yj, pj = d[j]

@@ -21,7 +21,10 @@ from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.geometria import nucleo
 from estructo.lajes import faixas as fx
+
+_PICOS_RS = getattr(nucleo.modulo(), "laje_picos", None)       # PG.78: a leitura de `_ler_em_python` no núcleo em Rust
 
 
 @dataclass
@@ -100,24 +103,46 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     # PG.73: ΣMy de cada combinação (superposição) em todas as estações das barras, em bloco (mesmo valor bit a bit)
     mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, ests) for b, _d, _t, ests in lidas], 4) \
         if lidas else []
-    inicio = 0
+    itens = []
     for b, d, transversal, ests in lidas:
         largura = float(b.largura_tributaria)
         base = (bases or {}).get(b.id, largura)
-        em_cima_b = base if bases_em_cima else largura
         pontos = cm.pontos_da_barra(snap, b.id, ests)
         pa, pb = pontos[0], pontos[-1]
         compr[(d, transversal)] = compr.get((d, transversal), 0.0) + abs(pb[0] - pa[0] if d == "x" else pb[1] - pa[1])
-        mxy = [torcao.nas_estacoes(b.id, c, ests) if torcao is not None else None for c in elu]
-        meus = [my[inicio:inicio + len(ests)] for my in mys]
-        inicio += len(ests)
+        mxy = [torcao.nas_estacoes(b.id, c, ests) for c in elu] if torcao is not None else None
+        itens.append((b.id, d, transversal, largura, base, base if bases_em_cima else largura, pontos, mxy))
+    if not _ler_no_nucleo(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima):
+        _ler_em_python(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima)
+    for (chave, _t), f in sorted(picos.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        if isinstance(chave, tuple):              # ("face", lado): D-1390
+            res.faixas_face.setdefault(chave[1], []).append(dataclasses.replace(f, m_barra_max=na_face[(chave[1], _t)]))
+            continue
+        if chave in ("x", "y"):
+            f = dataclasses.replace(f, comprimento=compr[(chave, _t)], m_linha=da_linha[(chave, _t)])
+        else:
+            f = dataclasses.replace(f, comprimento=_trecho_negativo(em_cima.get((chave, _t), {})))
+        res.faixas.setdefault(chave, []).append(f)
+    for d in ("x", "y"):
+        res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)
+    return res
+
+
+def _ler_em_python(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima) -> None:
+    """A leitura de todas as estações e combinações das barras `itens` [(barra, direção, alinhamento, largura, base, base
+    em cima, pontos, |Mxy| por combinação ou None)], com `mys` por combinação, em fila. Enche `res` e os dicionários do
+    `momentos`. É a referência do núcleo em Rust (`_ler_no_nucleo`)."""
+    inicio = 0
+    for barra_id, d, transversal, largura, base, em_cima_b, pontos, mxy in itens:
+        meus = [my[inicio:inicio + len(pontos)] for my in mys]
+        inicio += len(pontos)
         for k_e, p in enumerate(pontos):
             for k_c, c in enumerate(elu):
                 mb = -meus[k_c][k_e]
                 m = mb / base
-                t = mxy[k_c][k_e] if torcao is not None else 0.0
+                t = mxy[k_c][k_e] if mxy is not None else 0.0
                 pos, neg = (mb + t) / base, (t - mb) / em_cima_b      # face de baixo e de cima (D-2466)
-                _pico(picos, d, d, transversal, largura, pos, c.nome, b.id, p, mb, t, base)
+                _pico(picos, d, d, transversal, largura, pos, c.nome, barra_id, p, mb, t, base)
                 da_linha[(d, transversal)] = max(da_linha.get((d, transversal), 0.0), mb + t)
                 if pos > res.positivo[d]:
                     res.positivo[d] = pos
@@ -130,7 +155,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                     perto, dist = (l0, coord_d - e0) if coord_d - e0 <= e1 - coord_d else (l1, e1 - coord_d)
                     if dist > res.alcance_negativo.get(perto, 0.0):
                         res.alcance_negativo[perto] = dist
-                if k_e in (0, len(ests) - 1):          # D-2468: só as pontas das barras, as estações do TQS
+                if k_e in (0, len(pontos) - 1):          # D-2468: só as pontas das barras, as estações do TQS
                     e0, e1 = painel.eixos(d)
                     coord = p[0] if d == "x" else p[1]
                     perto = painel.lados_da_direcao(d)[0 if coord - e0 <= e1 - coord else 1]
@@ -144,27 +169,60 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                         coord = p[0] if d == "x" else p[1]
                         dist_eixo = abs(coord - eixo)
                         if ap.b / 2 - 1e-6 <= dist_eixo <= ap.b / 2 + malha + 1e-6:      # na face (D-1390)
-                            _pico(picos, ("face", lado), d, transversal, largura, neg, c.nome, b.id, p, mb, t, em_cima_b)
+                            _pico(picos, ("face", lado), d, transversal, largura, neg, c.nome, barra_id, p, mb, t, em_cima_b)
                             na_face[(lado, transversal)] = max(na_face.get((lado, transversal), 0.0), t - mb)
                             if neg > res.negativo_face.get(lado, 0.0):
                                 res.negativo_face[lado] = neg
                         if dist_eixo <= ap.b / 2 + malha + 1e-6:
-                            _pico(picos, lado, d, transversal, largura, neg, c.nome, b.id, p, mb, t, em_cima_b)
+                            _pico(picos, lado, d, transversal, largura, neg, c.nome, barra_id, p, mb, t, em_cima_b)
                             if neg > res.negativo[lado]:
                                 res.negativo[lado] = neg
                                 res.origem[lado] = c.nome
-    for (chave, _t), f in sorted(picos.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
-        if isinstance(chave, tuple):              # ("face", lado): D-1390
-            res.faixas_face.setdefault(chave[1], []).append(dataclasses.replace(f, m_barra_max=na_face[(chave[1], _t)]))
-            continue
-        if chave in ("x", "y"):
-            f = dataclasses.replace(f, comprimento=compr[(chave, _t)], m_linha=da_linha[(chave, _t)])
-        else:
-            f = dataclasses.replace(f, comprimento=_trecho_negativo(em_cima.get((chave, _t), {})))
-        res.faixas.setdefault(chave, []).append(f)
-    for d in ("x", "y"):
-        res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)
-    return res
+
+
+_LADOS = ("x0", "x1", "y0", "y1")
+
+
+def _ler_no_nucleo(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima) -> bool:
+    """PG.78: `_ler_em_python` no núcleo em Rust, com os mesmos números bit a bit. Falso (sem mexer em nada) quando não há
+    núcleo ou algum número não é float do Python: a referência faz a leitura."""
+    if _PICOS_RS is None or not itens or any(lado not in painel.apoios for lado in _LADOS):
+        return False
+    linhas: dict = {}                                  # (direção, alinhamento) → número da linha
+    barras = [(linhas.setdefault((d, transversal), len(linhas)), 0 if d == "x" else 1, base, em_cima_b)
+              for _id, d, transversal, _l, base, em_cima_b, _p, _m in itens]
+    meias = [painel.apoios[lado].b / 2 for lado in _LADOS]
+    r = _PICOS_RS(len(linhas), barras, [[p[0] if it[1] == "x" else p[1] for p in it[6]] for it in itens], mys,
+                  [it[7] for it in itens] if itens[0][7] is not None else None,
+                  [painel.x0, painel.x1, painel.y0, painel.y1], [(b - 1e-6, b + malha + 1e-6) for b in meias])
+    if r is None:
+        return False
+    positivo, origem, alcance, negativo, face, lidas = r
+
+    def guardar(chave, pico, de_cima):
+        ib, k_e, k_c, m, mb, t = pico
+        barra_id, d, transversal, largura, base, em_cima_b, pontos, _mxy = itens[ib]
+        _pico(picos, chave, d, transversal, largura, m, elu[k_c].nome, barra_id, pontos[k_e], mb, t,
+              em_cima_b if de_cima else base)
+
+    res.positivo.update(zip("xy", positivo))
+    for codigo, k_c in origem:
+        res.origem[("x", "y", *_LADOS)[codigo]] = elu[k_c].nome
+    for destino, valores in ((res.alcance_negativo, alcance), (res.negativo, negativo), (res.negativo_face, face)):
+        destino.update((_LADOS[codigo], v) for codigo, v in valores)
+    for (d, transversal), (pos, m_linha, *lados) in zip(linhas, lidas):
+        if pos is not None:
+            guardar(d, pos, False)
+            da_linha[(d, transversal)] = m_linha
+        for lado, (neg, na_face_, pontas) in zip(painel.lados_da_direcao(d), lados):
+            if na_face_ is not None:
+                guardar(("face", lado), na_face_[0], True)
+                na_face[(lado, transversal)] = na_face_[1]
+            if neg is not None:
+                guardar(lado, neg, True)
+            if pontas:
+                em_cima[(lado, transversal)] = dict(pontas)
+    return True
 
 
 def _trecho_negativo(pontos: dict) -> float:

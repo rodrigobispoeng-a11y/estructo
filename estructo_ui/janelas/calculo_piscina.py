@@ -300,10 +300,11 @@ class JanelaCalculoPiscina(QWidget):
     """Cálculo da piscina do modelo. `calculado(CalculoPiscina)` sai a cada cálculo."""
     calculado = Signal(object)
 
-    def __init__(self, projeto, edificio, pavimento, piscina, parent: QWidget | None = None) -> None:
+    def __init__(self, projeto, edificio, pavimento, piscina, parent: QWidget | None = None,
+                 nota: str = "") -> None:
         super().__init__(parent)
         self.setObjectName("janelaCalculoPiscina")
-        self.setWindowTitle(f"Piscina {piscina.nome} — cálculo")
+        self.setWindowTitle(f"{getattr(piscina, 'uso', 'Piscina')} {piscina.nome} — cálculo")
         self.resize(1400, 860)
         self.projeto, self.edificio, self.pavimento, self.piscina = projeto, edificio, pavimento, piscina
         self.calculo: pp.CalculoPiscina | None = None
@@ -343,6 +344,8 @@ class JanelaCalculoPiscina(QWidget):
         self.texto_mapa.setWordWrap(True)
         ce.addWidget(self.texto_mapa)
         self.abas.addTab(esq, "Tensões no solo")
+        self.reacoes = _tabela(("Apoio", "Reação (kN), cheia, característica"), "reacoesPiscina")
+        self.reacoes.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.abas.addTab(self._aba_esforcos(), "Esforços")
         self.memoria = QPlainTextEdit()
         self.memoria.setObjectName("memoriaPiscina")
@@ -364,8 +367,8 @@ class JanelaCalculoPiscina(QWidget):
         divisor.setSizes([620, 780])
         col.addWidget(divisor, 1)
         baixo = QHBoxLayout()
-        nota = QLabel("Os dados vêm da piscina e das paredes (painel de propriedades) e dos critérios «Piscinas» da "
-                      "Central (γf, cobrimentos, wk, malha). Mude-os lá e clique em Recalcular.")
+        nota = QLabel(nota or "Os dados vêm da piscina e das paredes (painel de propriedades) e dos critérios «Piscinas» "
+                      "da Central (γf, cobrimentos, wk, malha). Mude-os lá e clique em Recalcular.")
         nota.setObjectName("textoSecundario")
         nota.setWordWrap(True)
         baixo.addWidget(nota, 1)
@@ -424,8 +427,8 @@ class JanelaCalculoPiscina(QWidget):
         n_el = len(c.resultado.malha.cascas)
         self.resumo.setText(
             f"{c.nome}: {len(e.paredes)} trechos de parede, {len(e.lajes)} laje(s) de fundo, água a "
-            f"{_n(e.nivel_agua, 2)} m, fck {_n(e.fck, 0)} MPa, malha {_n(100 * e.malha, 0)} cm ({n_el} cascas), "
-            f"kv = {_n(e.solo.kv, 0)} kN/m³. Situação: {ATENDE if c.atende else NAO_ATENDE}.")
+            f"{_n(e.nivel_agua, 2)} m, fck {_n(e.fck, 0)} MPa, malha {_n(100 * e.malha, 0)} cm ({n_el} cascas)"
+            f"{'' if e.elevada else f', kv = {_n(e.solo.kv, 0)} kN/m³'}. Situação: {ATENDE if c.atende else NAO_ATENDE}.")
         vs = c.verificacoes()
         self.veredito.setRowCount(len(vs))
         for i, v in enumerate(vs):
@@ -443,10 +446,21 @@ class JanelaCalculoPiscina(QWidget):
         for comb in c.resultado.combinacoes:
             if comb.tipo == "ELS-CAR":
                 self.combinacao.addItem(comb.nome, comb)
-        smax_nome = c.pico_solo()[1]
-        self.combinacao.setCurrentIndex(max(0, self.combinacao.findText(smax_nome)))
+        com_solo = bool(c.elementos_da_base())          # a suspensa não tem solo: a aba dela é a das reações (D-834)
+        self.abas.setTabVisible(0, com_solo)
+        if not com_solo and self.abas.indexOf(self.reacoes) < 0:
+            self.abas.insertTab(1, self.reacoes, "Reações")
+        if com_solo:
+            self.combinacao.setCurrentIndex(max(0, self.combinacao.findText(c.pico_solo()[1])))
+        else:
+            r = c.resultado.reacoes_por_apoio(c.combinacao("Cheia"))
+            self.reacoes.setRowCount(len(r))
+            for i, (nome, v) in enumerate(r.items()):
+                self.reacoes.setItem(i, 0, QTableWidgetItem(nome))
+                self.reacoes.setItem(i, 1, QTableWidgetItem(_n(v)))
         self.combinacao.blockSignals(False)
-        self._mostrar_mapa()
+        if com_solo:
+            self._mostrar_mapa()
         for combo in (self.superficie, self.combinacao_esf):
             combo.blockSignals(True)
             combo.clear()

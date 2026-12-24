@@ -13,11 +13,13 @@ ACOES = (
     ("calculadora.sapata", "abrir_calculadora_sapata"),  # P.12b1
     ("calculadora.alavanca", "abrir_calculadora_alavanca"),  # P.12b2
     ("calculadora.muro", "abrir_calculadora_muro"),  # P.12b3
+    ("calculadora.reservatorio", "abrir_calculadora_reservatorio"),  # RS.3
     ("calculadora.puncao", "abrir_calculadora_puncao"),  # P.12b4
     ("calculadora.estaca", "abrir_calculadora_estaca"),  # P.12c-estaca
     ("calculadora.molas", "abrir_calculadora_molas"),  # P.12e4
     ("calculadora.laje", "abrir_calculadora_laje"),  # P.12c-laje
     ("calculadora.escada", "abrir_calculadora_escada"),  # P.12c-escada
+    ("calculadora.escada_especial", "abrir_escadas_especiais"),  # K.9d2
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
     ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2

@@ -227,6 +227,7 @@ As capturas estão em `docs/capturas/` (geradas em Linux, fonte diferente da Seg
 - [ ] Dados do edifício › Vento: clique no mapa no local da obra; aparecem as duas isopletas vizinhas e a sugestão (a maior). O V0 só muda com "Usar a sugestão". S1, categoria, classe e S3 informados; nenhuma força calculada.
 - [ ] `F5`: janela Processamento com os grupos do global e os atalhos Somente esforços, Esforços e armaduras e Tudo; a tabela diz o que rodaria e por quê.
 - [ ] Modelo › Processar o pavimento: abre em "Só o pavimento" com a planta de trabalho; sem global (ou com o modelo alterado depois dele) fica **Bloqueado** e diz que o global é obrigatório (PRC-03, DUVIDAS D-16).
+- [ ] Depois do global, «Só o pavimento» com Lajes, Vigas e Pilares: só os detalhes dessa planta são refeitos (e os dos pilares que passam por ela); os das outras ficam como estão, e os Relatórios continuam os do edifício inteiro (G.9).
 - [ ] "Processar" só registra o plano no painel Processamento.
 
 **O que ainda falta em relação ao Conceito A** (entra nas próximas fases, não bloqueia este aceite)

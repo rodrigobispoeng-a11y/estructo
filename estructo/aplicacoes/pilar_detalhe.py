@@ -759,7 +759,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     s_txt = texto_bitola(p_est.espacamento_cm) if p_est.espacamento_cm else texto_bitola(la.s_estribo * 100)
     deitados_g = [(p_g, gr) for p_g, gr in grampos
                   if abs(W - Hs) > 1e-6 and abs(p_g.medidas_cm[0] - round(W * 100.0, 1)) < 0.05]
-    grampos = [x for x in grampos if all(x is not y for y in deitados_g)]
+    grampos = [x for x in grampos if all(x[0] is not y[0] for y in deitados_g)]
     ferros_grampo = []
     for p_g, grupos in deitados_g:
         d.conjunto = "|".join(_n(p_g))           # o croqui do grampo, a medida e a chamada (23/11/2026)

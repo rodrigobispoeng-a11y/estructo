@@ -17,6 +17,8 @@ obra-padrão (`tools/obra_padrao_tqs.py`, uma treliçada e uma nervurada no Piso
   Piso 2 repete a planta com 1,00 tf/m² de uso, para o negativo passar da mínima.
   Com `--justapostas` (VI.11e5, EST-OP-LAJES-JUS), o Piso 1 é a treliçada do Piso 2 sem furo, com vãos maciços de 26 e
   35 cm entre fileiras de blocos (2 e 3 vigotas justapostas) em cinco lajes, com 0,20 tf/m² de revestimento e 0,30 de uso; a L5 fica corrente, para referência.
+  Com `--furo-borda` (VI.11e3t, EST-OP-LAJES-FBO), furos encostados na viga ou a 20 cm dela: Piso 1 bidirecional, Piso 2
+  unidirecional, Piso 3 treliçada e Cobertura maciça (`FUROS_BORDA`). A L6 dos Pisos 2 e 3 fica sem furo, para referência.
 - Piso 2: TRELIÇADAS com as vigas da malha (TR12 com blocos de EPS de 1,20 m, capa 4, h 16, a mesma da rodada S.5d da
   ponte), vigotas alternando em x e em y; um furo de 0,60 × 0,60 na L5.
 - Tipo: MACIÇA LISA de 16 cm só com as vigas de borda, apoiada direto nos pilares internos, com CAPITÉIS de
@@ -29,7 +31,7 @@ obra-padrão (`tools/obra_padrao_tqs.py`, uma treliçada e uma nervurada no Piso
 
 Valores redondos em tf. Nada aqui é projeto: são dados de entrada de validação, iguais nos dois programas.
 
-Uso: python -m tools.obra_padrao_lajes_tqs [--uni | --uni-furo | --uni-bi | --justapostas | --justapostas-sonda] [destino.estr]
+Uso: python -m tools.obra_padrao_lajes_tqs [--uni | --uni-furo | --uni-bi | --furo-borda | --justapostas | --justapostas-sonda] [destino.estr]
 """
 from __future__ import annotations
 
@@ -83,6 +85,35 @@ NOME_UNB = "OP Lajes UNB"                     # no TQS: EST-OP-LAJES-UNB
 DESTINO_UNB = DESTINO.with_name("Obra-padrao-lajes-uni-bi-TQS" + arquivo.EXTENSAO)
 UNIDIRECIONAIS_UNB = {(0.0, 0.0): 0.0, (10.0, 0.0): 90.0, (5.0, 5.0): 0.0}
 CARGAS["Piso 2 pesado"] = (0.10, 1.00)
+
+# VI.11e3t: furo na borda da laje. Medidas a partir do canto do painel (eixos das vigas); a face da viga fica a 7,5 cm do eixo.
+# As bordas que cortam nervura cortam a largura inteira dela (nervura cortada pela metade não é o que se mede aqui)
+NOME_FBO = "OP Lajes FBO"                     # no TQS: EST-OP-LAJES-FBO
+DESTINO_FBO = DESTINO.with_name("Obra-padrao-lajes-furo-borda-TQS" + arquivo.EXTENSAO)
+_NA_VIGA, _NA_VIGA_FIM = 0.075, 4.925
+FUROS_BORDA_LOCAIS = {
+    "Piso 1": {(0.0, 0.0): _retangulo(2.0, _NA_VIGA, 3.0, 1.075),               # L1: na V1, de borda
+               (5.0, 0.0): _retangulo(_NA_VIGA, 2.0, 1.075, 3.0),               # L2: na V6, interna
+               # L3: no canto da V1 com a V4, com o recorte do P4 (30 × 30)
+               (10.0, 0.0): [(3.925, _NA_VIGA), (4.85, _NA_VIGA), (4.85, 0.15), (_NA_VIGA_FIM, 0.15), (_NA_VIGA_FIM, 1.075), (3.925, 1.075)],
+               (0.0, 5.0): _retangulo(2.0, 3.725, 3.0, 4.725),                  # L4: a 20 cm da V2, sem nervura inteira entre os dois
+               (5.0, 5.0): _retangulo(1.25, _NA_VIGA, 3.75, 1.075),             # L5: 2,50 × 1,00 na V5
+               (10.0, 5.0): _retangulo(2.3, 4.525, 2.7, _NA_VIGA_FIM)},         # L6: na V2, sem cortar nervura (uma cubeta a menos)
+    "Piso 2": {(0.0, 0.0): _retangulo(_NA_VIGA, 2.2, 0.775, 2.8),               # L1 (x): na ponta das nervuras, V3
+               (5.0, 0.0): _retangulo(_NA_VIGA, 2.0, 0.875, 3.0),               # L2 (y): ao lado da V6
+               (10.0, 0.0): _retangulo(2.0, _NA_VIGA, 3.0, 0.875),              # L3 (x): ao lado da V1
+               (0.0, 5.0): _retangulo(0.275, 2.0, 1.075, 3.0),                  # L4 (y): a 20 cm da V3
+               (5.0, 5.0): _retangulo(3.925, 2.0, _NA_VIGA_FIM, 3.0)},          # L5 (x): na ponta, V7
+    "Piso 3": {(0.0, 0.0): _retangulo(_NA_VIGA, 2.2, 0.675, 2.8),               # L1 (x): na ponta das vigotas, V3
+               (5.0, 0.0): _retangulo(_NA_VIGA, 2.2, 0.675, 2.8),               # L2 (y): ao lado da V6
+               (10.0, 0.0): _retangulo(2.0, _NA_VIGA, 3.0, 0.675),              # L3 (x): ao lado da V1
+               (0.0, 5.0): _retangulo(2.0, 4.325, 3.0, _NA_VIGA_FIM),           # L4 (y): na ponta, V2
+               (5.0, 5.0): _retangulo(2.2, 0.275, 2.8, 0.875)},                 # L5 (x): a 20 cm da V5
+    "Cobertura": {(0.0, 0.0): _retangulo(2.0, _NA_VIGA, 3.0, 1.075),            # L1: na V1
+                  (5.0, 5.0): _retangulo(2.0, _NA_VIGA, 3.0, 1.075),            # L5: na V5
+                  (10.0, 0.0): _retangulo(3.725, 2.0, 4.725, 3.0)}}             # L3: a 20 cm da V4
+FUROS_BORDA = {piso: {(x0, y0): [(round(x0 + x, 6), round(y0 + y, 6)) for x, y in c] for (x0, y0), c in furos.items()}
+               for piso, furos in FUROS_BORDA_LOCAIS.items()}
 
 # VI.11e5: vigotas justapostas. Painel → {fileira de blocos (a partir de 0): vão maciço depois dela, m}; 26 cm dão 2 vigotas de
 # 13 cm e 35 cm dão 3 de 11,67 (D-1395). No meio do vão, junto da borda e dois grupos na mesma laje
@@ -155,12 +186,13 @@ def _obstaculos(e: Edificio, pav: Pavimento):
     return vigas, pilares
 
 
-def _nervuradas(e: Edificio, pav: Pavimento) -> None:
+def _nervuradas(e: Edificio, pav: Pavimento, com_furo=None) -> None:
+    com_furo = dict([FURO_NERVURADA]) if com_furo is None else com_furo
     # cada laje com a sua cópia da fôrma: quem edita a fôrma de uma laje não muda as outras nem a constante do módulo
     vigas, pilares = _obstaculos(e, pav)
     for k, (x0, y0, x1, y1) in enumerate(_paineis(), start=1):
         contorno = _retangulo(x0, y0, x1, y1)
-        furos = [FURO_NERVURADA[1]] if (x0, y0) == FURO_NERVURADA[0] else []
+        furos = [com_furo[(x0, y0)]] if (x0, y0) in com_furo else []
         vazios = distribuir(contorno, FORMA_ATEX, 0.0, CriteriosDistribuicao(afastamento_borda=0.05), furos=furos,
                             vigas=vigas, pilares=pilares)
         laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_ATEX + FORMA_ATEX.altura, furos=furos)
@@ -250,9 +282,10 @@ def _lisa(e: Edificio, pav: Pavimento) -> None:
     pav.lajes.append(_cargas(laje, "Tipo"))
 
 
-def _cobertura(pav: Pavimento) -> None:
+def _cobertura(pav: Pavimento, com_furo=None) -> None:
+    com_furo = dict([FURO_COBERTURA]) if com_furo is None else com_furo
     for k, (x0, y0, x1, y1) in enumerate(_paineis(), start=1):
-        furos = [FURO_COBERTURA[1]] if (x0, y0) == FURO_COBERTURA[0] else []
+        furos = [com_furo[(x0, y0)]] if (x0, y0) in com_furo else []
         laje = Laje(f"L{k}", contorno=_retangulo(x0, y0, x1, y1), espessura=ESPESSURA_COBERTURA, furos=furos)
         pav.lajes.append(_cargas(laje, "Cobertura"))
 
@@ -337,6 +370,23 @@ def obra_lajes_uni_bi() -> Edificio:
     return e
 
 
+def obra_lajes_furo_borda() -> Edificio:
+    """VI.11e3t: furos encostados na viga ou perto dela nos quatro sistemas de laje."""
+    fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
+    pisos = [Pavimento(f"Piso {k}", 3.0 * k, 3.0, "Tipo") for k in (1, 2, 3)]
+    cob = Pavimento("Cobertura", 12.0, 3.0, "Cobertura")
+    e = Edificio(NOME_FBO, "Residencial", pavimentos=[fund, *pisos, cob])
+    _pilares(e, fund, cob)
+    for piso, lajes in zip(pisos, (_nervuradas, _nervuradas_uni, _trelicadas)):
+        _vigas(piso, so_borda=False, alvenaria=True)
+        lajes(e, piso, FUROS_BORDA[piso.nome])
+    _vigas(cob, so_borda=False, alvenaria=False)
+    _cobertura(cob, FUROS_BORDA[cob.nome])
+    _fundacoes(e, fund)
+    vento_padrao(e)
+    return e
+
+
 def obra_lajes_justapostas(sonda: bool = False) -> Edificio:
     """VI.11e5: um piso treliçado com vigotas justapostas e a Cobertura maciça; `sonda`, dois pisos com os `VAOS_SONDA`."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
@@ -359,8 +409,10 @@ def obra_lajes_justapostas(sonda: bool = False) -> Edificio:
 
 
 def projeto_lajes(uni: bool = False, uni_furo: bool = False, justapostas: bool = False, sonda: bool = False,
-                  uni_bi: bool = False) -> Projeto:
-    if uni_bi:
+                  uni_bi: bool = False, furo_borda: bool = False) -> Projeto:
+    if furo_borda:
+        e = obra_lajes_furo_borda()
+    elif uni_bi:
         e = obra_lajes_uni_bi()
     else:
         e = obra_lajes_justapostas(sonda) if justapostas or sonda else obra_lajes_uni_furo() if uni_furo else obra_lajes_uni() if uni else obra_lajes()
@@ -374,12 +426,12 @@ def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     uni, uni_furo, jus = "--uni" in argv, "--uni-furo" in argv, "--justapostas" in argv
     sonda = "--justapostas-sonda" in argv
-    uni_bi = "--uni-bi" in argv
-    destino = Path(args[0]) if args else DESTINO_UNB if uni_bi else DESTINO_JUS_SONDA if sonda else DESTINO_JUS if jus else DESTINO_UNF if uni_furo else DESTINO_UNI if uni else DESTINO
+    uni_bi, furo_borda = "--uni-bi" in argv, "--furo-borda" in argv
+    destino = Path(args[0]) if args else DESTINO_FBO if furo_borda else DESTINO_UNB if uni_bi else DESTINO_JUS_SONDA if sonda else DESTINO_JUS if jus else DESTINO_UNF if uni_furo else DESTINO_UNI if uni else DESTINO
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()
-    print(f"Gravado: {arquivo.salvar(projeto_lajes(uni, uni_furo, jus, sonda, uni_bi), destino)}")
+    print(f"Gravado: {arquivo.salvar(projeto_lajes(uni, uni_furo, jus, sonda, uni_bi, furo_borda), destino)}")
     return 0
 
 

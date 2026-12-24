@@ -1308,7 +1308,18 @@ class RendererVTK:
         from vtkmodules.vtkFiltersHybrid import vtkPolyDataSilhouette
         from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
         silhueta = vtkPolyDataSilhouette()
-        silhueta.SetInputData(sel.solido.GetMapper().GetInput())
+        entrada = sel.solido.GetMapper().GetInput()
+        if any(getattr(p, "vertices", ()) for p in sel.prismas.values()):
+            # K.9d4: a malha recortada no encontro com a viga (escada) vem com os vértices repetidos por triângulo; sem
+            # juntá-los toda aresta de triângulo é borda e o contorno vira uma mancha
+            from vtkmodules.vtkFiltersCore import vtkCleanPolyData
+            juntos = vtkCleanPolyData()
+            juntos.SetInputData(entrada)
+            juntos.ToleranceIsAbsoluteOn()
+            juntos.SetAbsoluteTolerance(1e-4)
+            silhueta.SetInputConnection(juntos.GetOutputPort())
+        else:
+            silhueta.SetInputData(entrada)
         silhueta.SetCamera(self.ren.GetActiveCamera())
         silhueta.SetEnableFeatureAngle(0)          # só a silhueta e as bordas, sem as arestas de dentro
         silhueta.BorderEdgesOn()

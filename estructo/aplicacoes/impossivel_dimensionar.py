@@ -210,7 +210,7 @@ def _cabecalho(objetos: list, elemento: str, nome: str, escala: int, extra: dict
         objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 1.5 * t - T_MM * mm / 2), T_MM))
         objetos.append(_texto(N_TITULO, extra.get("subtitulo", ""), (x0, y1 + 3.3 * t - T_MM * mm / 2), T_MM))
         objetos.append(_texto(N_TITULO, extra.get("titulo", nome), (x0, y1 + 5.1 * t), TITULO_DETALHE_MM))
-    elif elemento == "escada":
+    elif elemento in ("escada", "escada_especial"):
         # `escada_desenho.documento`: «PLANTA», «(ESCALA 1:N)» (3 mm) e o nome (4 mm), pelo meio da altura
         objetos.append(_texto(N_TITULO, "PLANTA", (x0, y1 + 1.5 * t - ESCADA_TEXTO_MM * mm / 2), ESCADA_TEXTO_MM))
         objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 4.5 * t - ESCADA_TEXTO_MM * mm / 2),
@@ -431,6 +431,18 @@ def de_escada(escada, motivo: str, pavimento_id: str = "", multiplicador: int = 
     return doc
 
 
+def de_escada_que_gira(escada, motivo: str, pavimento_id: str = "", multiplicador: int = 1) -> dd.DocumentoDesenho:
+    """K.9d5: a escada em L, em U ou helicoidal do modelo que o cálculo não dimensiona: a planta e o corte de cada lance."""
+    from estructo.aplicacoes import escada_especial_modelo as em
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    contorno, linhas, perfis = em.contorno_e_corte(escada)
+    vistas = [Vista("", [contorno], linhas=linhas)] + [Vista(f"Corte {x}-{x}", [p]) for x, p in zip("AB", perfis)]
+    doc = documento(escada.nome, "armadura_escada", em.TIPO, vistas, ESCALA_ESCADA, motivo, escada.id, pavimento_id, empilhar=True)
+    doc.multiplicador = max(1, int(multiplicador))
+    marcar_multiplicador(doc)
+    return doc
+
+
 def _corte_da_piscina(calc, eixo: str, plano) -> list:
     """Os polígonos (u, z) do concreto que o plano corta: as lajes de fundo e as paredes (cada uma da laje em que nasce
     ao topo), unidos (sem as linhas dos encontros), como o corte do detalhe armado (`piscina_desenho._corte`)."""
@@ -443,6 +455,10 @@ def _corte_da_piscina(calc, eixo: str, plano) -> list:
     for p, u in pd._paredes_cortadas(calc, eixo, plano):
         zt = ar._laje_da_parede(calc.entrada, p).z_topo
         pecas.append(box(u - p.espessura / 2, zt, u + p.espessura / 2, p.z_topo))
+    i = 0 if eixo == "x" else 1
+    for t in calc.entrada.tampas:                             # RS.2: a tampa do reservatório, de ponta a ponta
+        us = [p[i] for p in t.contorno]
+        pecas.append(box(min(us), t.z_fundo, max(us), t.z_topo))
     uniao = unary_union(pecas).buffer(0).simplify(1e-6)       # sem os vértices alinhados dos encontros
     return [list(g.exterior.coords)[:-1] for g in getattr(uniao, "geoms", [uniao]) if not g.is_empty]
 
@@ -454,7 +470,8 @@ def de_piscina(calc, motivo: str, pavimento_id: str = "", elemento_id: str = "")
     lista = list(getattr(calc, "cortes", None) or []) or [("A", "x", None), ("B", "y", None)]
     vistas = [Vista(f"CORTE {n}-{n}", _corte_da_piscina(calc, eixo, plano)) for n, eixo, plano in lista]
     doc = documento(calc.nome, "armadura_piscina", "piscina", [v for v in vistas if v.contornos], ESCALA_PISCINA,
-                    motivo, elemento_id, pavimento_id, {"titulo": f"PISCINA {calc.nome}"}, empilhar=True)
+                    motivo, elemento_id, pavimento_id,
+                    {"titulo": f"{'RESERVATÓRIO' if calc.entrada.reservatorio else 'PISCINA'} {calc.nome}"}, empilhar=True)
     doc.aplicacao["piscina"] = calc.nome
     return doc
 
@@ -660,5 +677,5 @@ def recusa_cortina(res) -> str | None:
 
 __all__ = ["TIPO", "Vista", "documento", "eh_impossivel", "de_viga", "de_pilar", "de_sapata", "de_bloco", "de_muro",
            "recusa_viga", "recusa_pilar", "recusa_sapata", "recusa_corrida", "recusa_bloco", "recusa_muro",
-           "de_alavanca", "de_escada", "de_piscina", "de_cortina", "recusa_alavanca", "recusa_escada",
+           "de_alavanca", "de_escada", "de_escada_que_gira", "de_piscina", "de_cortina", "recusa_alavanca", "recusa_escada",
            "recusa_piscina", "recusa_cortina"]

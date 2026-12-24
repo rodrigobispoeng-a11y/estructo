@@ -128,6 +128,41 @@ def test_casos_com_ligacoes_diferentes_nao_dividem_a_rigidez():
     assert abs(a["M"][2]) > abs(b["M"][2]) * 1.2
 
 
+def test_casos_montados_juntos_nao_misturam_a_rigidez():
+    """PG.60: a estrutura guardada do peso próprio articulado não serve aos outros casos do mesmo conjunto."""
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    s = _snap(True)
+    juntos = ResolvedorDeCasos(minimo=0)
+    for caso in ("PP", "Permanente", "PP"):
+        a, b = juntos(s, caso), ss.resolver_snapshot(s, caso)
+        for barra in ("V1", "V2", "PA"):
+            assert tuple(a.esforcos[barra]) == pytest.approx(tuple(b.esforcos[barra]), rel=1e-9, abs=1e-9)
+
+
+def test_texto_da_barra_marcada_e_o_mesmo_nos_dois_caminhos():
+    for s in (_snap(False), _snap(False, marcas=False)):
+        for b in s.barras:
+            dados = ct._canonico_direto(b)
+            ct._ajustar("barras", dados)
+            assert ct._texto_novo("barras", b) == ct._json(dados)
+        assert ("rotula_caso_i" in ct._texto_novo("barras", s.barras[0])) == s.barras[0].rotula_caso_i
+
+
+def test_nlfg_divide_a_barra_e_mescla_os_casos_sem_perder_a_articulacao():
+    from estructo.analitico import nlfg
+    s = _snap(False)
+    c = cm.CombinacaoAnalise("C", "ELU", (("PP", 1.4), ("Permanente", 1.4)))
+    s = dataclasses.replace(s, barras=tuple(dataclasses.replace(
+        b, origem=(dataclasses.replace(b.origem[0], papel="barra"),)) for b in s.barras))     # a NLFG só divide estas
+    dividido, _dona = nlfg.subdividir(s, nlfg.CriteriosNLFG())
+    assert len(dividido.barras) == 8 and sum(b.rotula_caso_i + b.rotula_caso_j for b in dividido.barras) == 2
+    m = nlfg._mesclar(dividido, c)
+    assert sorted(k.articulado for k in m.casos) == [False, True]
+    ponta = dividido.barras[0].id
+    apoio = sum(abs(ss.resolver_snapshot(m, k.id).esforcos[ponta][4]) for k in m.casos)
+    assert apoio == pytest.approx(1.4 * MOMENTO, rel=1e-6)
+
+
 def test_barra_dividida_so_guarda_a_ligacao_na_ponta_de_fora():
     b = _barra("V", "A", "B", (0.0, 0.0, 1.0), "V", articulacao_i=(0.0, 1.0, 1.0, 1.0, L), rotula_caso_i=True,
                fixidez_i=(0.5, L), momento_imposto_i=(0.5,))

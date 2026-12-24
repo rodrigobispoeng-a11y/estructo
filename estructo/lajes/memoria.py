@@ -253,7 +253,8 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                "cada ponta da vigota" if n else "não precisa"),
             f"vigota: apoio {tipo.lap_e} + vão livre {tipo.liv} + apoio {tipo.lap_d} = {tipo.ltot} cm",
             f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(vmax.v)} kN ≤ VRd1 = {_n(vmax.vrd1)} kN "
-            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "NÃO ATENDE")]
+            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "não atende; estribos junto do shaft (D-2546)" if vmax.estribada
+               else "NÃO ATENDE")]
         it.linhas += [f"aviso: {a}" for v in vs for a in v.avisos]
         saida.append(it)
     for cam in lp.dimensionamento.camadas:
@@ -262,6 +263,14 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
         it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-448); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
+        saida.append(it)
+    if lp.estribos_do_shaft:
+        it = ItemMemoria(f"{lp.nome}: estribos junto do shaft (D-2546)", ok=all(f.estribo.ok for f in lp.estribos_do_shaft),
+                         papel="estribo")
+        for f in lp.estribos_do_shaft:
+            it.linhas.append(f"peça em {f.direcao}, {'y' if f.direcao == 'x' else 'x'} = {_n(f.coords[0], 3)} m, "
+                             f"b = {_n(f.faixa * 100, 1)} cm, VRd1 = {_n(f.estribo.vrd1)} kN")
+            it.linhas += _estribo_txt(f.estribo, pa, f.direcao, True)
         saida.append(it)
     return saida
 
@@ -286,7 +295,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
     saida = [ItemMemoria(f"{lp.nome}: dados da nervurada", [
         f"vãos entre eixos {_n(pa.vao_x)} m (x) × {_n(pa.vao_y)} m (y); fck = {_n(par.fck, 0)} MPa, "
         f"c = {_n(par.cobrimento * 100, 1)} cm; barras de {nd.ordem[0]} embaixo "
-        f"({'direção das nervuras' if nd.unidirecional else 'menor vão'})",
+        f"({'direção das nervuras' if nd.unidirecional else 'como o TQS, D-2645' if par.camadas_tqs else 'menor vão'})",
         *[f"nervuras em {d}: retângulo bw × h, sem a mesa (D-2552), {_n(s.bw * 100, 1)} × {_n(s.h * 100, 0)} cm, "
           f"intereixo {_n(s.intereixo * 100, 1)} cm" if nd.unidirecional else
           f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor"
@@ -449,17 +458,25 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
     k = 0 if e.lado == "a" else 1
     onde = ("estribos na faixa" if na_faixa else f"estribos junto de {painel.lados_da_direcao(d)[k]}"
             if not e.afastado else "estribos no trecho afastado do apoio")
-    forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
+    from estructo.lajes import nervurada as nv_
+    aberta = e.forma == nv_.FORMA_ABERTA
+    forma = (f"1 ramo ({'gancho em U e aba' if aberta else 'grampo'})" if e.ramos == 1
+             else f"{e.ramos} ramos ({'aberto, com abas' if aberta else 'fechado'})")
     if e.linhas > 1:
-        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo (18.3.3.2),"
+        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo{'' if e.como_tqs else ' (18.3.3.2)'},"
     return [
         f"{onde}: V > VRd1 de {_n(u0)} a {_n(u1)} m (L = {_n(e.comprimento_regiao)} m); "
         f"VSd = {_n(e.vsd)} kN; modelo I (19.4.2 → 17.4.2.2): VRd2 = {_n(e.vrd2)} kN "
         + ("OK" if e.vsd <= e.vrd2 + 1e-9 else "NÃO ATENDE") + f", Vc = {_n(e.vc)} kN",
         f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
         f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
+        *(["arranjo de um grampo só (D-2549); no cruzamento, VSd é a resultante dos cortantes das duas direções"] if e.simples else []),
         f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
-        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.linhas * e.quantidade} estribos; C = {e.comprimento_cm} cm "
+        + (f"(D-2548, como o TQS: acima de smáx = {_n(e.s_max * 100, 0)} cm da 18.3.3.2"
+           + (", e a distância entre ramos não segue o item" if e.ramos * e.linhas > 1 else "") + "; rever pela norma); " if e.como_tqs and e.s > e.s_max + 1e-9 else
+           f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); ")
+        + f"{e.linhas * e.quantidade} estribos; C = "
+        + (f"{' + '.join(map(str, e.lados_cm))} = " if aberta else "") + f"{e.comprimento_cm} cm "
         + ("OK" if e.ok else "NÃO ATENDE")]
 
 

@@ -220,7 +220,7 @@ def distribuir(posicoes, forca: float, extensao: tuple[float, float], alvo: floa
 
 def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
               base_no_primeiro_piso: bool = False,
-              faixa_de_cima_no_pe: bool = False) -> tuple[ct.AnalysisSnapshot, list[str]]:
+              faixa_de_cima_no_pe: bool = False, _hash: bool = True) -> tuple[ct.AnalysisSnapshot, list[str]]:
     """O snapshot com um caso por `CasoDeVento` (cargas nodais nos nós de topo dos lances de pilar de cada piso e, a meia
     faixa da base, no pé dos lances da cota mais baixa). `base_no_primeiro_piso` (D-2351, critério
     `vento_base_no_primeiro_piso`, como o TQS V26): a meia faixa da base soma-se à força do 1º piso.
@@ -294,22 +294,28 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
                 # momento de Z de uma força F·d em s·t: (t × d)z·s·F = −s·F; o que sobra vai como momento nodal
                 nodais.append(ct.CargaNodal(ct.id_curto("CV", caso.nome, no.id), caso.nome, no.id,
                                             (ct.arred(f * dx), ct.arred(f * dy), 0.0), (0.0, 0.0, ct.arred(m)), origem))
-    return ct.com_hash(replace(snap, casos=tuple(novos_casos), cargas_nodais=tuple(nodais))), avisos
+    novo = replace(snap, casos=tuple(novos_casos), cargas_nodais=tuple(nodais), hash="")
+    return (ct.com_hash(novo) if _hash else novo), avisos
 
 
 def ligado(projeto, edificio) -> bool:
     return float(_valor(projeto, edificio, "analise_acoes_horizontais")) >= 0.5
 
 
-def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot, list[str]]:
+def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot,
+                      _hash: bool = True) -> tuple[ct.AnalysisSnapshot, list[str]]:
     """Desaprumo (S.6, θa dos critérios) e vento no snapshot, quando o critério `analise_acoes_horizontais` está
-    ligado (D-368: desligado até a comparação com o TQS); desligado devolve o snapshot como veio."""
+    ligado (D-368: desligado até a comparação com o TQS); desligado devolve o snapshot como veio.
+    `_hash=False` (PG.60, uso interno): o snapshot mudado sai com o hash vazio, para quem ainda vai mexer nele."""
     if not ligado(projeto, edificio):
         return snap, []
     casos, av = casos_do_edificio(projeto, edificio)
+    from estructo.analitico import dinamica_vento as dv
+    _dinamica, casos, av_din = dv.do_projeto(projeto, edificio, snap, casos)       # DIN.3: só com o critério ligado
+    av = av + av_din
     snap, avisos = desaprumo_do_edificio(projeto, edificio, snap, casos)
     snap, av2 = com_vento(snap, edificio, casos, base_no_primeiro_piso(projeto, edificio),
-                          faixa_de_cima_no_pe(projeto, edificio))
+                          faixa_de_cima_no_pe(projeto, edificio), _hash=_hash)
     return snap, avisos + av + av2
 
 

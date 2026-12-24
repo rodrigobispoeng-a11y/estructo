@@ -98,7 +98,7 @@ def test_processamento_global_abre_a_janela_ao_terminar(qtbot, monkeypatch):
     proj = Projeto(edificios=[ed])
     monkeypatch.setattr(ja.JanelaAndamento, "exec", ja.JanelaAndamento.executar_aqui)
 
-    def falha(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1, detalhar=False):
+    def falha(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1, detalhar=False, pavimento=""):
         return eg.ResultadoGlobal((eg.VIGAS,), erros_vigas={edificio.pavimentos[1].id: "S2-MOLA-REGRA"})
     monkeypatch.setattr(eg, "executar", falha)
     monkeypatch.setattr(eg, "passos_do_plano", lambda *a, **k: (eg.VIGAS,))

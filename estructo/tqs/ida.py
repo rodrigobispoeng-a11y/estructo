@@ -322,8 +322,21 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"empuxos": empuxos} if empuxos else {}),
             **({"redutor_sobrecarga": r} if (r := _redutor_sobrecarga(edificio, projeto, pav)) else {}),
+            **({"acoes_indiretas": a} if (a := _acoes_indiretas(pav)) else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {}),
             **({"protendido": True, "rpus": rpus} if (rpus := _rpus(pav)) else {})}
+
+
+def _acoes_indiretas(pav) -> dict:
+    """TR.3 (D-2741): {temperatura, temperatura2: [uniforme, face de cima − de baixo], retracao: módulo} em °C, só os
+    casos com valor; no TQS, os dados «Avançado» do pavimento (planta inteira)."""
+    from estructo.analitico import temperatura as tp
+    v = tp.variacoes(pav)
+    saida = {chave: [round(x, 3) for x in v[caso]]
+             for chave, caso in (("temperatura", tp.TEMPERATURA_1), ("temperatura2", tp.TEMPERATURA_2)) if caso in v}
+    if tp.RETRACAO in v:
+        saida["retracao"] = round(-v[tp.RETRACAO][0], 3)
+    return saida
 
 
 def _redutor_sobrecarga(edificio, projeto, pav) -> float:
@@ -345,12 +358,10 @@ def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[floa
     como a grelha do Estructo faz em cada nó (`grelha.area_de_influencia`); kx, ky vão como estão."""
     k = float(getattr(laje, "base_elastica", 0.0) or 0.0)
     kx, ky = (float(x) for x in (list(getattr(laje, "base_elastica_horizontal", None) or ()) + [0.0, 0.0])[:2])
-    pede_kv = (float(getattr(laje, "base_elastica_kv", 0.0) or 0.0) > 0.0
-               or float(getattr(laje, "base_elastica_tensao_admissivel", 0.0) or 0.0) > 0.0
-               or bool(getattr(laje, "base_elastica_nspt", False)))
+    from estructo.fundacoes import kv_nspt
+    pede_kv = kv_nspt.pede_crv(laje)
     if pede_kv:
         from estructo import criterios as cr
-        from estructo.fundacoes import kv_nspt
         from estructo.modelo import desnivel_do_nivel
 
         def p(chave):
@@ -429,6 +440,8 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
     from estructo.analitico import escadas as ae
     from estructo.cargas import somatorios as som
     from estructo.modelo import Obra, Projeto
+    from estructo.modelo import escadas as esc
+    from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.casos_carga import casos_do_edificio
     if not any(getattr(p, "escadas", None) for p in edificio.pavimentos):
         return
@@ -444,26 +457,30 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
                  "piso": _cm(e.piso), "desnivel_inicio": _cm(e.desnivel_inicio), "desnivel_fim": _cm(e.desnivel_fim),
                  "apoios": [{"elemento": nomes_viga.get(a.elemento_id, ""), "tipo": a.tipo, "extremo": a.extremo}
                             for a in e.apoios]})
-            avisos.append(f"{pav.nome}, escada {e.nome}: a API do TQS V26 não cria lance inclinado; vão a metade do peso "
-                          "e das cargas em cada ponta, como carga linear (D-114, D-1174)")
+            avisos.append(f"{pav.nome}, escada {e.nome}: " + (
+                f"a API do TQS V26 não cria escada {esc.eg.rotulo(e.tipo)}; vai a reação vertical de cada apoio, como carga "
+                "linear, sem o empuxo horizontal nem os momentos (D-2801)" if esc.muda_de_direcao(e) else
+                "a API do TQS V26 não cria lance inclinado; vão a metade do peso e das cargas em cada ponta, como carga "
+                "linear (D-114, D-1174)"))
     nome_caso = {c.id: c.nome for c in casos_do_edificio(edificio) if c.id}
-    totais: dict[str, dict[str, float]] = {}
+    totais: dict[str, dict[tuple[str, str], float]] = {}
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
             s = som.Somatorio(pav.id, 1)
             som._escadas(pav, pav.id, 1, gama, s, edificio, som.escada_na_area_inclinada(projeto, edificio))
             for parc in s.parcelas:
                 caso = {"PP": "G", "Permanente": "G", "Variável": "Q"}.get(parc.caso) or nome_caso.get(parc.caso, "G")
+                chave = (caso, "PP" if parc.caso == "PP" else "carga")
                 t = totais.setdefault(parc.elemento_id, {})
-                t[caso] = t.get(caso, 0.0) + parc.total
+                t[chave] = t.get(chave, 0.0) + parc.total
     pavs = {p.id: p for p in edificio.pavimentos}
     # BOT.4 (D-1428): na ida o patamar solto vai como laje (o TQS o apoia nos lances); as pontas ficam com a metade
     for ponta in ae.pontas(edificio, pelos_patamares=False):
         if ponta.ocorrencia != 1:
             continue                       # o TQS repete a planta: uma ocorrência só
         if ponta.grelha is None:
-            avisos.append(f"{ponta.nome}: nenhuma planta nem nível auxiliar na cota do {ponta.ponta}; a metade do "
-                          "lance fica fora da ida (D-1174)")
+            avisos.append(f"{ponta.nome}: nenhuma planta nem nível auxiliar na cota do {ponta.ponta}; "
+                          f"{'a reação dele' if ponta.especial else 'a metade do lance'} fica fora da ida (D-1174)")
             continue
         alvo_id, _k, nivel = ponta.grelha
         alvo, pav_alvo = por_id[alvo_id], pavs[alvo_id]
@@ -488,8 +505,16 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
             trecho = (s0, s1) if s1 - s0 > 0.01 else None
             if trecho is None:
                 viga = None
-        for caso, total in totais.get(ponta.escada_id, {}).items():
-            valor = _tf(total / 2 / (largura if trecho is None else trecho[1] - trecho[0]))
+        fatores = dict.fromkeys(("PP", "carga"), 0.5)
+        if ponta.especial:                 # K.9d4: a fração vertical da análise em cascas, uma do peso, outra das cargas
+            from estructo.escadas_especiais import no_modelo as nm
+            r = pt.ler(next(x for x in pavs[ponta.pavimento_id].escadas if x.id == ponta.escada_id), ponta.pavimento_id, 1)
+            fatores = {k: -v[ponta.ponta].forca[2] for k, v in nm.reacoes(r).items()}
+        parcelas: dict[str, float] = {}
+        for (caso, parte), total in totais.get(ponta.escada_id, {}).items():
+            parcelas[caso] = parcelas.get(caso, 0.0) + total * fatores[parte]
+        for caso, total in parcelas.items():
+            valor = _tf(total / (largura if trecho is None else trecho[1] - trecho[0]))
             if not valor:
                 continue
             if viga is not None:

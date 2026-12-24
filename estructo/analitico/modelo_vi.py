@@ -674,6 +674,18 @@ class _Montagem:
         self.barras = saida
 
 
+def _solo_no_no(laje, molas: list, no: str, ident: str, ponto=None) -> ct.Vinculo:
+    """SE.4a2 (D-2811): o solo no nó da laje sobre base elástica. No plano, como o TQS (FOR0002M.GRE do EST-RADIER e do EST-RADIER-2):
+    X e Y presos sem kx e ky; com eles digitados, molas (kN/m por nó). `molas`: [(x, y, vínculo da grelha)], mais de um na base do pilar
+    que nasce na laje, em `ponto` (os cruzamentos da malha dentro da seção dele)."""
+    kx, ky = (float(v) for v in [*(getattr(laje, "base_elastica_horizontal", None) or ()), 0.0, 0.0][:2])
+    preso = max(kx, ky) <= 0.0
+    v = molas[0][2]
+    uz, acopladas = (v.molas, ()) if ponto is None else gr.solo_no_mestre([(x, y, dict(z.molas)["UZ"]) for x, y, z in molas], ponto)
+    plano = tuple((g, k * len(molas)) for g, k in (("UX", kx), ("UY", ky)) if k > 0.0)
+    return replace(v, id=ident, no=no, restricoes=(preso, preso, False, False, False, False), molas=(*uz, *plano), acopladas=acopladas)
+
+
 def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
     """As cargas do pórtico nas barras divididas passam aos pedaços, na mesma posição ao longo do trecho deformável
     (cada pedaço é um pedaço do mesmo trecho: [ta·L, tb·L])."""
@@ -710,7 +722,15 @@ def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
             mb = tuple(ct.arred(e.momento[k] + tb * (mj[k] - e.momento[k])) for k in range(3))
             engastes.append(replace(e, id=ct.id_curto("E", e.id, nova), barra_id=nova, momento=ma,
                                     momento_j=None if e.momento_j is None else mb))
-    return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes)}
+    impostas = []                                       # TR.1: a mesma deformação livre em cada pedaço
+    for d in snap.deformacoes_impostas:
+        if d.barra_id not in pedacos:
+            impostas.append(d)
+            continue
+        impostas += [replace(d, id=ct.id_curto("DI", d.id, nova), barra_id=nova)
+                     for _ta, _tb, nova in pedacos[d.barra_id][1]]
+    return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes),
+            "deformacoes_impostas": tuple(impostas)}
 
 
 def _viga_da_linha(g: ct.AnalysisSnapshot, no: str, viga_do_no: dict) -> tuple | None:
@@ -954,11 +974,12 @@ def _fator_g11(projeto, edificio, m, g, pilar_no: str, v) -> float:
             * fator_p1_superelemento(fck, lambda nome: _criterio(projeto, edificio, nome)))
 
 
-def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None) -> ct.AnalysisSnapshot:
+def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None,
+                     _hash: bool = True) -> ct.AnalysisSnapshot:
     """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
     (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI). As cargas do pórtico nas vigas divididas
     passam aos pedaços. `mapas` (dict, opcional) recebe, por (planta, ocorrência, nível), o nó do pórtico de cada nó da
-    grelha que entrou."""
+    grelha que entrou. `_hash=False` (PG.60, uso interno): sem o hash, para um snapshot intermediário."""
     f_laje = _criterio(projeto, edificio, "inercia_lajes")
     m = _Montagem(snap, f_laje)
     m.ponta_face = _criterio(projeto, edificio, "grelha_comprimento_plastificado_trelicada")
@@ -971,6 +992,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
     m._pilares = pilares
+    lajes_no_solo = {laje.id: laje for pav in edificio.pavimentos for laje in pav.lajes}
     nascem_laje = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Laje"}
     if grelhas is None:
         grelhas = [(pav, oc, nv, gr.gerar(projeto, edificio, pav, oc, nv))
@@ -1108,6 +1130,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             for gid, (c_id, org) in sorted(curtas.items()):
                 m.sem_elos_da_face(mapa[gid])
                 m.elo(c_id, mapa[gid], org, "vi_laje_pilar")
+        secoes = {b: _secao_do_pilar(p) for b, p in bases.items() if abs(m.xyz(b)[2] - z) <= TOL}
+        sob_pilar: dict[str, list] = {}
         for v in g.vinculos:
             if v.no in curtas:
                 continue
@@ -1116,7 +1140,11 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             n = m.nos[mapa[v.no]]
             if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem):
                 # BE.1 (D-2090): a mola do solo sob a laje sobre base elástica fica no nó da laje, nunca num pilar perto
-                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+                base = next((b for b, secao in secoes.items() if _dentro(secao, n.x, n.y)), None)
+                if base is not None:                  # sob o pilar: na base dele, que os elos ligam à laje
+                    sob_pilar.setdefault(base, []).append((n.x, n.y, v))
+                else:
+                    m.vinculos.append(_solo_no_no(lajes_no_solo.get(v.origem[0].elemento_id), [(n.x, n.y, v)], n.id, ct.id_curto("V", "vi", chave, v.id)))
                 continue
             perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
             # D-1972: o apoio G11 é de um pilar (origem); o nó dele pode estar fora da cota da planta (D-1971, o topo do
@@ -1132,6 +1160,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                     m.elo(perto[0], n.id, v.origem[0], "vi_laje_pilar")
             else:
                 m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+        for base, molas in sorted(sob_pilar.items()):
+            laje = lajes_no_solo.get(molas[0][2].origem[0].elemento_id)
+            m.vinculos.append(_solo_no_no(laje, molas, base, ct.id_curto("V", "vi", chave, "solo", base), m.xyz(base)[:2]))
         # pilar que nasce na laje desta planta: base ligada aos nós de laje da seção
         laje_nos = [mapa[k] for k in sorted(mapa)]
         for base, pilar in sorted(bases.items(), key=lambda kv: kv[0]):
@@ -1183,7 +1214,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                    vinculos=tuple(m.vinculos), diagnosticos=tuple(m.diagnosticos),
                    estrategia=f"{snap.estrategia} + lajes no pórtico (Modelo VI, ADR-0016)", hash="",
                    **_cargas_nos_pedacos(snap, m.pedacos))
-    return ct.com_hash(novo)
+    return ct.com_hash(novo) if _hash else novo
 
 
 def _com_hiperestatico_das_rpus(projeto, edificio, vi: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot:
@@ -1217,9 +1248,10 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         pav, k = tr._parametro(g, "planta")
         entradas.append((pav, k, tr._parametro(g, "nivel_auxiliar", 0), g))
     mapas: dict = {}
-    vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas)
+    vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas, _hash=False)
     casos = {c.id for c in vi.casos}
     q, cc, nod, eng = list(vi.cargas), list(vi.cargas_concentradas), list(vi.cargas_nodais), list(vi.engastamentos)
+    imp = list(vi.deformacoes_impostas)
     for pav, k, nivel, g in entradas:
         chave = (pav, k, nivel)
         lajes = {b.id for b in g.barras if b.tipo == "grelha_laje"}
@@ -1236,21 +1268,27 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         for c in g.engastamentos:
             if c.barra_id in lajes and c.caso in casos:
                 eng.append(replace(c, id=ct.id_curto("E", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+        for c in g.deformacoes_impostas:                                    # TR.1
+            if c.barra_id in lajes and c.caso in casos:
+                imp.append(replace(c, id=ct.id_curto("DI", "vi", chave, c.id), barra_id=nova(c.barra_id)))
         for c in g.cargas_nodais:
             if c.no in mapa and c.caso in casos:
                 nod.append(replace(c, id=ct.id_curto("N", "vi", chave, c.id), no=mapa[c.no]))
     vi = replace(vi, cargas=tuple(sorted(q, key=lambda c: c.id)),
                  cargas_concentradas=tuple(sorted(cc, key=lambda c: c.id)),
                  cargas_nodais=tuple(sorted(nod, key=lambda c: c.id)),
-                 engastamentos=tuple(sorted(eng, key=lambda c: c.id)))
+                 engastamentos=tuple(sorted(eng, key=lambda c: c.id)),
+                 deformacoes_impostas=tuple(sorted(imp, key=lambda c: c.id)))
     pedacos = mapas.get("_pedacos_laje") or {}
     for _ in range(8):                                  # VI.3b: barras de laje divididas na seção (pedaço de pedaço)
-        if not any(c.barra_id in pedacos for c in (*vi.cargas, *vi.cargas_concentradas, *vi.engastamentos)):
+        if not any(c.barra_id in pedacos for c in (*vi.cargas, *vi.cargas_concentradas, *vi.engastamentos,
+                                                *vi.deformacoes_impostas)):
             break
         vi = replace(vi, **{k: tuple(sorted(v, key=lambda c: c.id))
                             for k, v in _cargas_nos_pedacos(vi, pedacos).items()})
     vi = _com_hiperestatico_das_rpus(projeto, edificio, vi)
-    t = tr.transferir(ct.com_hash(vi), grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
+    # PG.60: os passos intermediários sem o hash (`hash=""` desde `incorporar_lajes`); sai um só, o do pórtico pronto
+    t = tr.transferir(vi, grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
                            "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "
                            "pórtico como carga distribuída no trecho exato (D-184)")

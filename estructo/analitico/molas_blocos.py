@@ -13,6 +13,14 @@ do bloco com o solo e sem interação entre blocos (D-2691); a torção (RZ) fic
 Vale o que o engenheiro informou: mola do pilar ou do bloco e base articulada não são trocadas
 (com vários pilares no bloco, as do primeiro, a regra do apoio único da D-1964). O bloco sem sondagem, com
 estacas diferentes ou inclinadas, ou com a ponta abaixo do fim do furo, fica com a base dos critérios, com aviso.
+
+SE.3b (ADR-0021): na opção «discretizada» as estacas entram com as molas do solo a cada metro (`interacao.profundas`) e o vínculo recebe
+a rigidez do bloco com os termos cruzados; `esforcos_das_estacas` devolve, do resultado do pórtico, os esforços em cada fuste. Nela o que o
+engenheiro informou no pilar ou no bloco mantém a base toda dos critérios, com aviso (D-2795). SE.3d: nela o solo é a média das sondagens
+do critério `portico_molas_sondagens`, e as estacas dos outros blocos do edifício entram no recalque.
+
+SE.3e: `com_reacoes` refaz essas molas com as reações verticais do pórtico já carregado (critério `portico_molas_iteracoes`), e
+`envoltoria_das_estacas` resolve os dois modelos, de molas mínimas e máximas, e dá os esforços extremos de cada fuste (D-2797).
 """
 from __future__ import annotations
 
@@ -23,8 +31,14 @@ import numpy as np
 
 from estructo.analitico import contrato as ct
 
-NAO, SOLO, PONTA_PRESA = 0, 1, 2          # critério `portico_molas_dos_blocos`
-NOME = {SOLO: "estacas no meio elástico (Mindlin)", PONTA_PRESA: "estacas com a ponta presa (E·A/L)"}
+NAO, SOLO, PONTA_PRESA, DISCRETIZADA = 0, 1, 2, 3       # critério `portico_molas_dos_blocos`
+SONDAGENS = ("duas", "todas", "simples", "proxima")        # critério `portico_molas_sondagens` (`interacao.perfis`)
+NOME = {SOLO: "estacas no meio elástico (Mindlin)", PONTA_PRESA: "estacas com a ponta presa (E·A/L)",
+        DISCRETIZADA: "estacas discretizadas, com molas a cada metro"}
+PORTICO, MINIMO, MAXIMO = "portico", "minimo", "maximo"     # fim do nome dos critérios `portico_molas_vertical_…` e `…_horizontal_…`
+CODIGO = "P12E6-MOLAS"
+CARGA = "molas_carga:"                    # parâmetro do snapshot: kN por estaca do bloco, da reação do pórtico
+TOLERANCIA = 0.01                         # da carga por estaca, entre duas voltas
 
 
 @dataclass(frozen=True)
@@ -37,10 +51,25 @@ class RigidezBloco:
     avisos: tuple[str, ...] = ()
 
 
-def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | None = None) -> RigidezBloco:
-    """A rigidez do bloco pela sondagem mais próxima. ValueError com o motivo quando não dá para calcular."""
+@dataclass(frozen=True)
+class DadosBloco:
+    """O bloco, a sondagem e as estacas (iguais e verticais) prontos para o cálculo das molas."""
+    centro: tuple[float, float]           # m, local: o centro das cabeças
+    planta: tuple[float, float]           # m, o mesmo no edifício
+    z: float                              # m, cota das cabeças
+    sondagem: object
+    camadas: list
+    leituras: list
+    tipo: str
+    diametro: float
+    topo: float                           # m, da boca do furo
+    comprimento: float
+    avisos: tuple[str, ...]
+
+
+def dados_do_bloco(projeto, edificio, pavimento, bloco) -> DadosBloco:
+    """ValueError com o motivo quando falta dado ou o bloco sai do alcance (D-2740)."""
     from estructo.criterios import valor_efetivo
-    from estructo.fundacoes import molas as fm
     from estructo.fundacoes.estacas import calculadora as ce
     from estructo.fundacoes.estacas import detalhe as de
     from estructo.fundacoes.recalques import sondagem_mais_proxima
@@ -52,10 +81,6 @@ def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | No
         raise ValueError("estacas inclinadas")
     if len({(round(e.diametro, 4), e.comprimento) for e in estacas}) > 1:
         raise ValueError("estacas de diâmetros ou comprimentos diferentes")
-    axiais = {e.k_axial() for e in estacas}                # kN/m; None = não informada (E·A/L da estaca do critério)
-    if len(axiais) > 1:
-        raise ValueError("estacas de rigidez axial diferente")
-    axial = axiais.pop() if modelo == PONTA_PRESA else None
 
     def criterio(chave):
         return valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor
@@ -79,22 +104,306 @@ def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | No
         comprimento = float(criterio("estacas_comprimento"))
         avisos.append(f"comprimento das estacas pelo critério ({_n(comprimento, 1)} m)")
     tipo = de.TIPO_DO_NOME[str(criterio("estacas_tipo"))]
-    curta = fm.aviso_sondagem_curta(leituras[-1][0], topo + float(comprimento), float(estacas[0].diametro))
+    return DadosBloco(centro, planta, z, sond, camadas, leituras, tipo, float(estacas[0].diametro), topo, float(comprimento),
+                      tuple(avisos))
+
+
+def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | None = None) -> RigidezBloco:
+    """A rigidez do bloco pela sondagem mais próxima. ValueError com o motivo quando não dá para calcular."""
+    from estructo.fundacoes import molas as fm
+    from estructo.fundacoes.estacas import calculadora as ce
+    dd = dados_do_bloco(projeto, edificio, pavimento, bloco)
+    estacas, centro, sond, leituras, avisos = list(bloco.estacas), dd.centro, dd.sondagem, dd.leituras, list(dd.avisos)
+    axiais = {e.k_axial() for e in estacas}                # kN/m; None = não informada (E·A/L da estaca do critério)
+    if len(axiais) > 1:
+        raise ValueError("estacas de rigidez axial diferente")
+    axial = axiais.pop() if modelo == PONTA_PRESA else None
+    curta = fm.aviso_sondagem_curta(leituras[-1][0], dd.topo + dd.comprimento, dd.diametro)
     if curta and modelo == SOLO:
         avisos.append(curta[0].lower() + curta[1:].rstrip("."))
     pos = [(e.x - centro[0], e.y - centro[1]) for e in estacas]
-    chave = (sond.id, modelo, axial, tipo, round(estacas[0].diametro, 6), round(topo, 6), round(float(comprimento), 6),
+    chave = (sond.id, modelo, axial, dd.tipo, round(dd.diametro, 6), round(dd.topo, 6), round(dd.comprimento, 6),
              tuple((round(x, 6), round(y, 6)) for x, y in pos))
     memoria = {} if memoria is None else memoria
     if chave not in memoria:
         grupo = fm.grupo_de_estacas(ce.DadosEstacaIsolada(
-            nome=bloco.nome, tipo=tipo, diametro=float(estacas[0].diametro), topo=topo, ponta=topo + float(comprimento),
-            nivel_agua=sond.nivel_agua, camadas=camadas, spt=leituras), pos)
+            nome=bloco.nome, tipo=dd.tipo, diametro=dd.diametro, topo=dd.topo, ponta=dd.topo + dd.comprimento,
+            nivel_agua=sond.nivel_agua, camadas=dd.camadas, spt=leituras), pos)
         flex = grupo.flex_solo if modelo == SOLO else grupo.flex_ponta_presa
         if axial:
             flex = np.eye(len(pos)) / axial
         memoria[chave] = fm.rigidez_do_bloco(flex, grupo.cabeca, pos)
-    return RigidezBloco(memoria[chave], centro, z, sond.nome, math.dist(planta, (sond.x, sond.y)), tuple(avisos))
+    return RigidezBloco(memoria[chave], centro, dd.z, sond.nome, math.dist(dd.planta, (sond.x, sond.y)), tuple(avisos))
+
+
+@dataclass(frozen=True)
+class FundacaoDiscretizada:
+    subestrutura: object                  # `interacao.discretizada.Subestrutura`, no nó do apoio
+    sondagem: str                         # os furos usados
+    distancia: float                      # m, ao mais próximo
+    avisos: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _EstacasDoBloco:
+    dados: DadosBloco
+    fonte: object                         # `interacao.fonte.Fonte`: a estaca no perfil médio das sondagens do bloco
+    pos: tuple[tuple[float, float], ...]  # m, no edifício
+    carga: float                          # kN por estaca: a admissível do solo (D-2795) ou a da reação do pórtico (SE.3e)
+
+
+def _estacas(projeto, edificio, pavimento, bloco) -> _EstacasDoBloco:
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes.interacao import capacidade, padrao, perfis
+    from estructo.fundacoes.interacao.fonte import Fonte, na_mesma_boca
+    from estructo.modelo import blocos as mb
+    dd = dados_do_bloco(projeto, edificio, pavimento, bloco)
+    criterio = valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    par, todos, avisos = padrao.parametros(dd.diametro), perfis.do_edificio(edificio), list(dd.avisos)
+    while True:                          # a mais próxima tem de servir; outra que não chega à ponta sai da média, com aviso
+        furos = perfis.pesos(todos, dd.planta, SONDAGENS[round(float(criterio))])
+        boca = furos[0][0].cota_boca
+        topo, ruins = max(boca - dd.z, 0.0), []
+        for p, _w in furos[1:]:
+            try:
+                Fonte(na_mesma_boca(p, boca), dd.tipo, dd.diametro, topo, dd.comprimento, par=par)
+            except ValueError as erro:
+                ruins.append(p)
+                avisos.append(f"{p.nome} fora da média ({erro})")
+        if not ruins:
+            break
+        todos = [p for p in todos if not any(p is r for r in ruins)]
+    f = Fonte(furos, dd.tipo, dd.diametro, topo, dd.comprimento, par=par)
+    if f.resistencia <= 0.0:
+        raise ValueError("NSPT zero em toda a estaca")
+    if f.comprimento < dd.comprimento - 1e-6:
+        avisos.append(f"as estacas param na rocha sã, com {_n(f.comprimento, 2)} m")
+    carga = sum(w * capacidade.estaca(p, dd.tipo, dd.diametro, topo, f.comprimento, par=par).solo for p, w in f.perfis)
+    return _EstacasDoBloco(replace(dd, avisos=tuple(avisos)), f, tuple(mb.para_planta(bloco, (e.x, e.y)) for e in bloco.estacas), carga)
+
+
+def _todas_as_estacas(projeto, edificio) -> dict[str, _EstacasDoBloco | tuple[str, str]]:
+    """{id do bloco com pilar: as estacas dele, ou (nome, motivo de não dar para calcular)}, de todos os pavimentos."""
+    saida = {}
+    for pav in edificio.pavimentos:
+        for b in getattr(pav, "blocos", ()) or ():
+            if b.pilares and b.estacas:
+                try:
+                    saida[b.id] = _estacas(projeto, edificio, pav, b)
+                except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+                    saida[b.id] = (b.nome, str(erro))
+    return saida
+
+
+def fatores(projeto, edificio, modelo: str = PORTICO) -> tuple[float, float]:
+    """(sobre o CRV, sobre o CRH) no `modelo`: o pórtico do edifício, as molas mínimas ou as máximas."""
+    from estructo.criterios import valor_efetivo
+    return tuple(float(valor_efetivo(f"portico_molas_{lado}_{modelo}", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+                 for lado in ("vertical", "horizontal"))
+
+
+def discretizada(projeto, edificio, pavimento, bloco, no: tuple[float, float, float],
+                 memoria: dict | None = None, modelo: str = PORTICO) -> FundacaoDiscretizada:
+    """SE.3b: as estacas do bloco com as molas do solo a cada metro, condensadas no ponto `no` (m, no edifício). As molas verticais são
+    as do bloco sob carga centrada, com a carga admissível do solo em cada estaca, também nas dos outros blocos do edifício, que entram
+    no recalque (D-2795). `memoria`: a mesma nas chamadas de um edifício; a de `_com_cargas` traz as cargas das reações. `modelo`: os
+    fatores sobre as molas."""
+    from estructo.fundacoes.interacao import discretizada as dz
+    from estructo.fundacoes.interacao import profundas
+    memoria = {} if memoria is None else memoria
+    if not memoria:
+        memoria.update(_todas_as_estacas(projeto, edificio))
+    e = memoria.get(bloco.id) or _estacas(projeto, edificio, pavimento, bloco)
+    if isinstance(e, tuple):
+        raise ValueError(e[1])
+    dd, f = e.dados, e.fonte
+    outros = [v for ident, v in memoria.items() if ident != bloco.id]
+    vizinhas = [(x - dd.planta[0], y - dd.planta[1], v.carga, v.fonte) for v in outros if not isinstance(v, tuple) for x, y in v.pos]
+    local = [(x - dd.planta[0], y - dd.planta[1]) for x, y in e.pos]
+    grupo = profundas.estacas_do_grupo(f.perfis, dd.tipo, dd.diametro, f.topo, f.comprimento, local, e.carga * len(local),
+                                       vizinhas=vizinhas, par=f.par)
+    crv, crh = fatores(projeto, edificio, modelo)
+    sub = dz.Subestrutura([dz.Estaca(x, y, g.fuste.com_fatores(crv, crh)) for (x, y), g in zip(e.pos, grupo)], no, dd.z)
+    avisos = dd.avisos + grupo[0].avisos + tuple(f"sem o recalque causado pelo bloco {v[0]}: {v[1]}" for v in outros if isinstance(v, tuple))
+    return FundacaoDiscretizada(sub, " e ".join(p.nome for p, _w in f.perfis),
+                                min(math.dist(dd.planta, (p.x, p.y)) for p, _w in f.perfis), avisos)
+
+
+def _com_cargas(memoria: dict, cargas: dict[str, float]) -> dict:
+    """A memória de `discretizada` com a carga por estaca (kN) dos blocos de `cargas` no lugar da admissível."""
+    return {i: replace(e, carga=cargas[i]) if i in cargas and not isinstance(e, tuple) else e for i, e in memoria.items()}
+
+
+def cargas_usadas(snapshot) -> dict[str, float]:
+    """{id do bloco: carga por estaca (kN) com que as molas dele foram refeitas}; vazio com a carga admissível."""
+    return {p.chave[len(CARGA):]: float(p.valor) for p in snapshot.parametros if p.chave.startswith(CARGA)}
+
+
+def apoios_discretizados(edificio, snapshot) -> list[tuple[int, object, object]]:
+    """[(índice do vínculo, pavimento, bloco)] dos blocos com a fundação discretizada em `snapshot`."""
+    blocos = {b.id: (pav, b) for pav in edificio.pavimentos for b in (getattr(pav, "blocos", ()) or ())}
+    pilar_do_bloco = {p: b.id for _pav, b in blocos.values() for p in b.pilares}
+    saida = []
+    for i, v in enumerate(snapshot.vinculos):
+        bloco = next((pilar_do_bloco[o.elemento_id] for o in v.origem if o.elemento_id in pilar_do_bloco), None)
+        if v.acopladas and bloco is not None:
+            saida.append((i, *blocos[bloco]))
+    return saida
+
+
+def fundacoes_do_snapshot(projeto, edificio, snapshot, modelo: str = PORTICO) -> dict[str, tuple[int, FundacaoDiscretizada]]:
+    """{id do bloco: (índice do vínculo, a fundação com as cargas usadas em `snapshot` e os fatores do `modelo`)}."""
+    apoios = apoios_discretizados(edificio, snapshot)
+    if not apoios:
+        return {}
+    memoria = _com_cargas(_todas_as_estacas(projeto, edificio), cargas_usadas(snapshot))
+    saida = {}
+    for i, pav, b in apoios:
+        n = snapshot.no(snapshot.vinculos[i].no)
+        saida[b.id] = i, discretizada(projeto, edificio, pav, b, (n.x, n.y, n.z), memoria, modelo)
+    return saida
+
+
+def esforcos_das_estacas(projeto, edificio, snapshot, resultados) -> dict[str, dict[str, list]]:
+    """SE.3b: {id do bloco: {caso: [`EsforcosFuste` de cada estaca, na ordem do bloco]}} dos blocos com a fundação discretizada em
+    `snapshot`. `resultados`: {caso: resultado do pórtico, com `deslocamentos`}."""
+    return {bloco: {caso: f.subestrutura.esforcos(r.deslocamentos[snapshot.vinculos[i].no]) for caso, r in resultados.items()}
+            for bloco, (i, f) in fundacoes_do_snapshot(projeto, edificio, snapshot).items()}
+
+
+def _com_rigidez(v, k: np.ndarray, uma_estaca: bool, antes: float | None = None):
+    """O vínculo discretizado `v` com a rigidez `k`. Na estaca única, o giro em torno do eixo vertical é o do critério, que `v` já tem somado
+    ao dela: `antes` é essa parcela na rigidez de onde `v` veio (a mesma de `k`, por padrão)."""
+    molas = {gl: float(k[a, a]) for a, gl in enumerate(ct.GLS)}
+    preso = v.restricoes[5] and uma_estaca
+    if uma_estaca:
+        molas.pop("RZ")
+        giro = 0.0 if antes is None else float(k[5, 5]) - antes
+        molas |= {gl: m + giro for gl, m in v.molas if gl == "RZ"}
+    limite = 1e-9 * float(np.abs(k).max())
+    cruzadas = tuple((ct.GLS[a], ct.GLS[c], float(k[a, c])) for a in range(6) for c in range(a + 1, 6) if abs(k[a, c]) > limite
+                     and not (preso and c == 5))
+    return replace(v, restricoes=(False,) * 5 + (preso,), molas=tuple(sorted(molas.items())), acopladas=cruzadas,
+                   unidade_molas="kN/m e kN·m/rad")
+
+
+def _peso_do_bloco(b) -> float:
+    from estructo.fundacoes.blocos.contrato import GAMA_CONCRETO_ARMADO, area_centroide
+    return GAMA_CONCRETO_ARMADO * abs(area_centroide(b.contorno)[0]) * float(b.altura)
+
+
+def _texto_do_bloco(b, r: FundacaoDiscretizada, v, carga: str = "") -> str:
+    molas = dict(v.molas)
+    valores = "; ".join(f"{gl} {_n(molas[gl], 0)}" for gl in ct.GLS if gl in molas)
+    return (f"bloco {b.nome}: fundação discretizada pela {r.sondagem}, a {_n(r.distancia, 1)} m{carga}: {valores} (kN/m, kN·m/rad, com os "
+            "termos cruzados; hipótese D-2795)" + "".join(f"; {a}" for a in r.avisos))
+
+
+def com_reacoes(projeto, edificio, snap):
+    """SE.3e: o pórtico com as cargas verticais e as molas das fundações discretizadas refeitas com as reações dele, como no programa de
+    referência: na primeira volta as reações são as da base engastada; nas outras, as da volta anterior, até a carga das estacas mudar
+    menos de `TOLERANCIA`. A carga de cada estaca é a reação característica (permanentes mais variáveis) e o peso do bloco, dividida
+    igualmente. O bloco com reação de tração fica com a carga admissível. Sem fundação discretizada, o próprio `snap`."""
+    from estructo.analitico import estabilidade as es
+    from estructo.analitico.solver import nucleo
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    from estructo.criterios import valor_efetivo
+    voltas = round(float(valor_efetivo("portico_molas_iteracoes", projeto.criterios, edificio.norma, edificio=edificio.id).valor))
+    apoios = apoios_discretizados(edificio, snap) if voltas else []
+    casos = es.casos_verticais(snap) if apoios else []
+    if not casos:
+        return snap
+    base = _todas_as_estacas(projeto, edificio)
+    vinculos, cargas, fundacoes, tracionados = list(snap.vinculos), {}, {}, set()
+    for i, _pav, _b in apoios:
+        vinculos[i] = replace(vinculos[i], restricoes=(True,) * 6, molas=(), acopladas=())
+    mudou = math.inf
+    for volta in range(1, voltas + 1):
+        atual, resolver = replace(snap, vinculos=tuple(vinculos)), ResolvedorDeCasos()
+        reacoes = [resolver(atual, c).reacoes for c in casos]
+        nucleo.esquecer_fatores()                # a volta seguinte tem outra rigidez
+        novas, antes, tracionados = {}, tracionados, set()
+        for i, _pav, b in apoios:
+            n = sum(r[snap.vinculos[i].no][2] for r in reacoes)
+            if n > 0.0:
+                novas[b.id] = (n + _peso_do_bloco(b)) / len(b.estacas)
+            else:
+                tracionados.add(b.id)
+        mudou = max((abs(q / cargas[i] - 1.0) for i, q in novas.items() if i in cargas), default=0.0)
+        if volta == 1 or tracionados != antes:
+            mudou = math.inf
+        if mudou <= TOLERANCIA:                  # as molas da volta anterior já são as destas reações
+            break
+        cargas, memoria = novas, _com_cargas(base, novas)
+        for i, pav, b in apoios:
+            no = snap.no(snap.vinculos[i].no)
+            fundacoes[b.id] = discretizada(projeto, edificio, pav, b, (no.x, no.y, no.z), memoria)
+            vinculos[i] = _com_rigidez(snap.vinculos[i], fundacoes[b.id].subestrutura.k, len(b.estacas) == 1)
+    textos = {}
+    for i, _pav, b in apoios:
+        carga = (f", reação de tração: molas com a carga admissível ({_n(base[b.id].carga, 0)} kN por estaca)" if b.id in tracionados
+                 else f", com {_n(cargas[b.id], 0)} kN por estaca, da reação do pórtico (hipótese D-2797)")
+        textos[b.id] = _texto_do_bloco(b, fundacoes[b.id], vinculos[i], carga)
+    if voltas > 1 and mudou > TOLERANCIA:
+        for ident in textos:
+            textos[ident] += f"; as reações não se repetiram em {voltas} voltas"
+    diag = tuple(replace(d, mensagem=textos[d.elemento_id]) if d.codigo == CODIGO and d.elemento_id in textos else d
+                 for d in snap.diagnosticos)
+    parametros = snap.parametros + tuple(ct.Parametro(CARGA + i, round(q, 6), "reação do pórtico (SE.3e)") for i, q in sorted(cargas.items()))
+    novo = replace(snap, vinculos=tuple(vinculos), diagnosticos=diag, parametros=parametros)
+    return ct.com_hash(novo) if snap.hash else novo
+
+
+def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
+    """(o pórtico com as fundações nos fatores do `modelo`, {id do bloco: (índice do vínculo, fundação)}). Fatores iguais aos do pórtico do
+    edifício: o próprio `snapshot`."""
+    fundacoes = fundacoes_do_snapshot(projeto, edificio, snapshot, modelo)
+    if not fundacoes or fatores(projeto, edificio, modelo) == fatores(projeto, edificio):
+        return snapshot, fundacoes
+    vinculos, antes = list(snapshot.vinculos), fundacoes_do_snapshot(projeto, edificio, snapshot)
+    for bloco, (i, f) in fundacoes.items():
+        vinculos[i] = _com_rigidez(vinculos[i], f.subestrutura.k, len(f.subestrutura.estacas) == 1, float(antes[bloco][1].subestrutura.k[5, 5]))
+    return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes
+
+
+def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict[str, list[dict]]:
+    """SE.3e: {id do bloco: [{esforço: (mínimo, máximo) ao longo do fuste} de cada estaca]}, nas `combinacoes` (todas as do pórtico, por
+    padrão) e nos dois modelos, de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com todos os fatores iguais aos do
+    pórtico, não resolve nada de novo. `portico`: o `PorticoResolvido`. Não traz o peso do bloco nem o das estacas, que não são carga do
+    pórtico, nem a majoração da 2ª ordem global (D-2797)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.interacao import discretizada as dz
+    snap, resultados, todas = portico[:3]
+    combinacoes = list(todas if combinacoes is None else combinacoes)
+    por_estaca: dict[str, list[list]] = {}
+    for modelo in dict.fromkeys((MINIMO, MAXIMO) if fatores(projeto, edificio, MINIMO) != fatores(projeto, edificio, MAXIMO) else (MINIMO,)):
+        outro, fundacoes = modelo_com_fatores(projeto, edificio, snap, modelo)
+        res = resultados if outro is snap else cm.resolver_casos(outro) if fundacoes else {}
+        for bloco, (i, f) in fundacoes.items():
+            no = snap.vinculos[i].no
+            for c in combinacoes:
+                if any(caso not in res for caso, _g in c.parcelas):
+                    continue
+                u = sum(g * np.asarray(res[caso].deslocamentos[no], dtype=float) for caso, g in c.parcelas)
+                for n, e in enumerate(f.subestrutura.esforcos(u)):
+                    por_estaca.setdefault(bloco, [[] for _ in f.subestrutura.estacas])[n].append(e)
+    return {bloco: [dz.envoltoria(casos) for casos in estacas] for bloco, estacas in por_estaca.items()}
+
+
+def _vinculo_discretizado(gerador, pav, b, membros, i: int, memoria: dict) -> str:
+    """Troca o vínculo `i` pela rigidez acoplada da fundação discretizada; devolve o aviso. O giro em torno do eixo vertical é o do grupo; com uma
+    estaca só, que não o resiste, fica o do critério da base dos pilares."""
+    informado = b.mola_vertical or any(p.mola_base_horizontal is not None or p.base_articulada_portico
+                                       or p.mola_base_rotacao is not None or p.mola_base_vertical is not None
+                                       or p.mola_base_torcao is not None for p in membros)
+    if informado:
+        raise ValueError("mola ou articulação informada no pilar ou no bloco")
+    if any(e.k_axial() is not None for e in b.estacas):
+        raise ValueError("rigidez axial informada na estaca")
+    v = gerador.vinculos[i]
+    r = discretizada(gerador.projeto, gerador.ed, pav, b, gerador.xyz(v.no), memoria)
+    gerador.vinculos[i] = _com_rigidez(v, r.subestrutura.k, len(b.estacas) == 1, 0.0)
+    return _texto_do_bloco(b, r, gerador.vinculos[i])
 
 
 def no_ponto(k: np.ndarray, angulo: float, d: tuple[float, float, float]) -> np.ndarray:
@@ -130,14 +439,17 @@ def aplicar(gerador) -> None:
                 continue
             nos = set().union(*(por_pilar.get(p.id, set()) for p in membros))
             if len(nos) != 1 or any(p.id not in por_pilar for p in membros):
-                gerador.aviso("P12E6-MOLAS", f"bloco {b.nome}: sem um apoio só para os pilares dele; base pelos critérios, "
+                gerador.aviso(CODIGO, f"bloco {b.nome}: sem um apoio só para os pilares dele; base pelos critérios, "
                               "sem as molas da sondagem", b.id)
                 continue
             [i] = nos
             try:
+                if modelo == DISCRETIZADA:
+                    gerador.aviso(CODIGO, _vinculo_discretizado(gerador, pav, b, membros, i, memoria), b.id)
+                    continue
                 r = rigidez(gerador.projeto, gerador.ed, pav, b, modelo, memoria)
             except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
-                gerador.aviso("P12E6-MOLAS", f"bloco {b.nome}: sem as molas da sondagem, base pelos critérios ({erro})", b.id)
+                gerador.aviso(CODIGO, f"bloco {b.nome}: sem as molas da sondagem, base pelos critérios ({erro})", b.id)
                 continue
             v = gerador.vinculos[i]
             x, y, z = gerador.xyz(v.no)
@@ -157,7 +469,7 @@ def aplicar(gerador) -> None:
             molas = tuple(sorted({**dict(v.molas), **novas}.items()))
             gerador.vinculos[i] = replace(v, restricoes=restricoes, molas=molas, unidade_molas="kN/m e kN·m/rad")
             valores = "; ".join(f"{gl} {_n(k, 0)}" for gl, k in novas.items())
-            gerador.aviso("P12E6-MOLAS", f"bloco {b.nome}: molas da {r.sondagem}, a {_n(r.distancia, 1)} m, {NOME[modelo]}: "
+            gerador.aviso(CODIGO, f"bloco {b.nome}: molas da {r.sondagem}, a {_n(r.distancia, 1)} m, {NOME[modelo]}: "
                           f"{valores} (kN/m e kN·m/rad; hipótese D-2740)" + "".join(f"; {a}" for a in r.avisos), b.id)
 
 

@@ -250,9 +250,10 @@ def test_negativo_da_tira_junto_com_a_vigota_espremida():
 
 def test_tira_nao_encarece_o_negativo_da_viga_inteira():
     """Shaft de 3,80 a 4,85 encostado na V6: sem juntar a tira com a vigota espremida, os 40,8 kN·m/m dela (em
-    7 cm) punham ø 10 a cada 10 cm nos 4,85 m da viga (7,85 cm²/m). Com o maior momento de cada uma na largura das duas, 5,03."""
+    7 cm) punham ø 10 a cada 10 cm nos 4,85 m da viga (7,85 cm²/m). Com o maior momento de cada uma na largura das duas, 5,03;
+    CT.10, com a nervura do shaft ligada às vigotas, 4,19 (ø 8 a cada 12)."""
     _res, lp = _processar(3.8, 4.85)
-    assert {(p.bitola, p.espacamento) for p in lp.armacao.posicoes if p.papel == dm.NEGATIVA_CONTINUIDADE} == {(8.0, 0.10)}
+    assert {(p.bitola, p.espacamento) for p in lp.armacao.posicoes if p.papel == dm.NEGATIVA_CONTINUIDADE} == {(8.0, 0.12)}
 
 
 def test_reforco_com_tres_barras_quando_duas_nao_bastam():

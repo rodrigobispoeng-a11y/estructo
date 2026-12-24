@@ -28,6 +28,8 @@ DICAS = {
     "calculadora.sapata": "Calculadora de sapata isolada (motor do SapataCalc), fora do modelo.",
     "calculadora.alavanca": "Calculadora de viga alavanca com a sapata de divisa, fora do modelo.",
     "calculadora.bloco": "Calculadora de bloco sobre estacas, fora do modelo.",
+    "calculadora.reservatorio": "Calculadora de reservatório enterrado, semienterrado, apoiado ou suspenso, de 1 a várias "
+                                "células, com modelos prontos; lança no modelador.",
     "calculadora.muro": "Calculadora de muro de arrimo em L (motor do MuroCalc): estabilidade e armação, fora do modelo.",
     "calculadora.puncao": "Calculadora de punção em laje lisa (motor do PunçãoCalc), fora do modelo.",
     "calculadora.estaca": "Calculadora de estaca isolada pela sondagem SPT (motor do FundaCalc), fora do modelo.",
@@ -41,4 +43,6 @@ DICAS = {
                              "13.2.5.1), fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
+    "calculadora.escada_especial": "Escada helicoidal, em L ou em U com patamar, em balanço ou com viga central: esforços "
+                                   "e deslocamentos por elementos finitos de casca, fora do modelo e sem armaduras.",
 }

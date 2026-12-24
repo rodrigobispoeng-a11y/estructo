@@ -20,3 +20,6 @@ dividir e unir vigas; ela saiu desta fatia, os dois comandos ficaram como eram e
 - D-2836: flecha e vibração usam a combinação toda articulada; e a articulação ignorada na grelha moldada no local com pilar largo.
 - PRE.6b (barra rígida no consolo e na aba), PRE.6c (calculadora do αR e avisos), PRE.6d (seção, capa e peso reais da peça na análise: hoje b × h, aviso PRE-11). Comparação com o EST-PRE-01 no TQS.
 - Captura: `docs/capturas/pre-6a-painel.png`.
+
+Ao trazer a main (24/12/2026): os casos resolvidos com a estrutura montada uma vez, o envio por grupos ao solver, o texto rápido do hash e a NLFG do pórtico passaram a distinguir o peso
+próprio articulado, com um teste para cada um. Sem viga pré-moldada nada muda.

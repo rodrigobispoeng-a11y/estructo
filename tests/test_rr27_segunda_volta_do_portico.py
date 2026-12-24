@@ -29,3 +29,16 @@ def test_segunda_volta_reaproveita_e_da_o_mesmo_portico(monkeypatch):
     assert contas == {"carregar": 1, "giros": 1, "hiperestatico": 1}
     assert guardado[0].hash == sem_guardar[0].hash
     assert list(guardado[3]) == list(sem_guardar[3])
+
+
+def test_modelo_vi_nao_tem_segunda_volta():
+    """PG.60 (24/12/2026): no Modelo VI o pilar que nasce em viga já está no pórtico com as lajes; a transferência não usa
+    a normal da 1ª volta. O pórtico remontado com normais quaisquer é o mesmo (hash), e por isso há uma volta só."""
+    proj, ed, _piso, _cob, p3, _vt = _transicao()
+    ed.modelo_estrutural = "VI"
+    carregado = {}
+    primeira = pm.montar_volta(proj, ed, "teste", False, None, carregado=carregado)
+    segunda = pm.montar_volta(proj, ed, "teste", False, {p3.id: {"PP": 123.0, "Permanente": 45.0}}, carregado=carregado)
+    assert any(d.codigo == "VI-LAJES-NO-PORTICO" for d in primeira[0].diagnosticos)
+    assert segunda[0].hash == primeira[0].hash and segunda[2] == primeira[2]
+    assert not pm._normal_na_transferencia(proj, ed)

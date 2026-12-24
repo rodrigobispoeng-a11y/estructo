@@ -17,6 +17,7 @@ O resultado do cálculo não muda (as mesmas chamadas, em outro processo).
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from concurrent.futures import InvalidStateError
@@ -162,6 +163,56 @@ def limitar_fios_de_algebra() -> None:
         os.environ.setdefault(v, "1")
 
 
+_FIOS_DO_OPENBLAS: list | None = None        # [(ler, mudar)] de cada OpenBLAS do numpy e do scipy; lido uma vez
+
+
+def _controles_do_openblas() -> list:
+    """As funções que leem e mudam o número de fios do OpenBLAS que veio no pacote do numpy e no do scipy (cada um traz o
+    seu). Vazio se não for esse o pacote instalado: aí vale o número de fios que estiver."""
+    global _FIOS_DO_OPENBLAS
+    if _FIOS_DO_OPENBLAS is not None:
+        return _FIOS_DO_OPENBLAS
+    import ctypes
+    import importlib.util
+    saida = []
+    for pacote in ("numpy", "scipy"):
+        raiz = os.path.dirname(importlib.util.find_spec(pacote).origin)
+        pasta = raiz + ".libs"
+        for nome in sorted(os.listdir(pasta)) if os.path.isdir(pasta) else ():
+            if "openblas" not in nome.lower():
+                continue
+            try:
+                lib = ctypes.CDLL(os.path.join(pasta, nome))         # já carregada pelo pacote: a mesma
+            except OSError:
+                continue
+            for sufixo in ("64_", ""):
+                ler = getattr(lib, f"scipy_openblas_get_num_threads{sufixo}", None)
+                mudar = getattr(lib, f"scipy_openblas_set_num_threads{sufixo}", None)
+                if ler is not None and mudar is not None:
+                    ler.restype, mudar.argtypes, mudar.restype = ctypes.c_int, [ctypes.c_int], None
+                    saida.append((ler, mudar))
+                    break
+    _FIOS_DO_OPENBLAS = saida
+    return saida
+
+
+@contextlib.contextmanager
+def um_fio_de_algebra():
+    """PG.61: um fio de álgebra linear enquanto dura a conta, no processo que for. Em sistemas pequenos (a treliça de um
+    bloco) os fios do OpenBLAS gastam mais tempo se esperando do que somando (3 a 5 vezes mais lento num bloco de 9
+    estacas), e o último algarismo muda com o número de fios: com um só, o resultado é o mesmo em qualquer máquina, no
+    processo principal ou num processo de trabalho."""
+    controles = _controles_do_openblas()
+    antes = [ler() for ler, _ in controles]
+    for _, mudar in controles:
+        mudar(1)
+    try:
+        yield
+    finally:
+        for (_, mudar), n in zip(controles, antes):
+            mudar(n)
+
+
 def _kernel32():
     """kernel32 com os tipos declarados: sem eles o ctypes passa o HANDLE de 64 bits como int de 32 e a chamada falha
     em silêncio (CI de 24/11/2026: GetPriorityClass devolvia 0)."""
@@ -216,9 +267,38 @@ def esquecer_executores_herdados() -> None:
     process._threads_wakeups.clear()
 
 
+def congelar_herdados() -> None:
+    """PG.59 (23/12/2026): no processo filho, o coletor de lixo do Python deixa de percorrer o que já existia (o que veio
+    do pai no fork). Cada passada completa escreve em todos os objetos e, com isso, o Linux copiava para o filho a memória
+    inteira do pai: nos pilares da OBRA-7, com o principal em 8 GB, dois processos chegaram a 9,8 GB cada. Só muda quem
+    o coletor visita; o que o filho cria continua sendo recolhido. No Windows o filho nasce vazio e quase nada muda."""
+    import gc
+    import multiprocessing
+    if multiprocessing.parent_process() is not None:
+        gc.freeze()
+
+
+@contextlib.contextmanager
+def sem_copiar_o_principal():
+    """PG.59: enquanto os filhos (fork) usam a memória do principal, o coletor de lixo dele também não a percorre: a
+    primeira passada completa copiava ~1,5 GB na OBRA-7. No fim volta tudo ao coletor. Só no Linux; no Windows os
+    filhos não partilham memória com o principal."""
+    import gc
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 def preparar_processo_de_trabalho() -> None:
     """Chamada no início de todo processo de trabalho do global (os `initializer` dos `ProcessPoolExecutor`)."""
     esquecer_executores_herdados()
+    congelar_herdados()
     baixar_prioridade()
     try:                                   # se o numpy já veio carregado antes das variáveis, limita agora
         from threadpoolctl import threadpool_limits  # opcional; não está no requirements

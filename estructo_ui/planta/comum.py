@@ -61,6 +61,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
                      "adicional_laje": ("AdicionalLaje", "", 1),        # D-468: um clique dentro da laje
                      "reservatorio": ("CargaReservatorio", "", 1),      # D-470: o centro da caixa d'água
+                     "reservatorio_concreto": ("ReservatorioConcreto", "", 1),   # RS.4: o canto externo de baixo, à esquerda
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -78,6 +79,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
                      "vol_revolucao": ("Volumetria", "Revolução", 1),
                      "vol_varredura": ("Volumetria", "Varredura", 10 ** 6),    # N.4c1: o caminho até o Enter
+                     "vol_trelica": ("Volumetria", "Treliça", 2),               # N.7b: os dois apoios, depois a janela
                      "vol_parametrico": ("Volumetria", "Paramétrico", 1)}      # N.4c2: o objeto da biblioteca
 # 13/12/2026 (Eng. Rodrigo): as linhas de chamada — 1º clique na ponta da seta (osnap), depois a prévia até o texto
 # 20/12/2026 (Eng. Rodrigo: «todas as linhas de chamada e tags»): a chamada de detalhe (Ver) também

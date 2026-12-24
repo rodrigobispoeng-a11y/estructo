@@ -1276,12 +1276,14 @@ class _Gerador:
                 for c, tr in trechos[d_v].items():
                     pa = next((p for e, p in partidas.items() if abs(e - c) < 1e-6), None)
                     if pa is None:
-                        novos[c] = tl.recuar_ate_o_bloco(c, tr, pontas)
+                        novos[c] = tl.recuar_ate_o_bloco(c, tr, pontas,
+                                                         borda=c in self._nerv.get("faixas_borda", {}).get(d_v, {}))
                         continue
                     for (eixo, b), trs in zip((pa.cortada, pa.sobra), tl.partir_vigota(pa, tr, pontas)):   # D-2631
                         novos[eixo], cortados[d_v][eixo] = trs, cortados[d_v].get(c, ())
                         self._nerv.setdefault("partes", {})[eixo] = (b, c)
                 trechos[d_v], linhas[d_v] = novos, sorted(novos)
+                self.faixa_da_ponta_ate_a_tira(trechos["y" if d_v == "x" else "x"], "y" if d_v == "x" else "x")
             macicos_uni = (self._nerv or {}).get("macicos_uni") or (self._nerv or {}).get("molduras")
             for (d_c, c_c), vaos in (macicos_uni or {}).get("cortadas", {}).items():          # D-2556
                 trechos[d_c][c_c] = [q for a, b in trechos[d_c][c_c] for q in _sem_os_vaos(a, b, vaos)]
@@ -2443,7 +2445,10 @@ class _Gerador:
             aberturas = [*r.furos, *self._aberturas.get(laje.id, ())]
             nervuras = [[tuple(map(float, q)) for q in rr]
                         for rr in en.nervuras_das_aberturas_da_laje(r, *self._obstaculos_da_laje(r))]
-            tiras = tl.tiras_dos_shafts(cubetas, dv, aberturas, self.p("lajes_trelicada_largura_vigota")) \
+            nos_blocos = {(*v, *l) for *_p, v, l in tl.pontas_nos_furos(cubetas, dv, aberturas)} \
+                if self.p("grelha_trelicada_furo_no_bloco") >= 0.5 else ()                         # D-2735
+            tiras = tl.tiras_dos_shafts(cubetas, dv, aberturas, self.p("lajes_trelicada_largura_vigota"),
+                                        nos_blocos=nos_blocos) \
                 if self.p("grelha_trelicada_tira_do_shaft") >= 0.5 else []
             macicos = []
             if self.p("grelha_trelicada_macico_do_buraco") >= 0.5 and cubetas:
@@ -2472,14 +2477,19 @@ class _Gerador:
                 # D-2553: o bloco cortado no furo não deixa barra transversal no vão dele, e a vigota para no meio do bloco
                 dados["pontas_no_bloco"] = pontas = tl.pontas_nos_furos(
                     cubetas, dv, aberturas)
-                dados["travamentos"] = tl.travamentos_fora_dos_furos(dados.get("travamentos", ()), pontas)
+                kt = 1 if dv == "x" else 0
+                dados["travamentos"] = tl.travamentos_fora_dos_furos(dados.get("travamentos", ()), pontas, blocos=(
+                    min(q[kt] for c in cubetas for q in c.contorno), max(q[kt] for c in cubetas for q in c.contorno)))
                 if self.p("grelha_trelicada_sobra_no_furo") >= 0.5:
                     # D-2631: a vigota com a borda do furo dentro dela são duas barras, e a do lado do furo guarda a mesa
                     dados["partidas"] = tl.vigotas_partidas(posicoes or (), pontas)
                     dados["travamentos"] = tl.travamentos_nas_partidas(dados["travamentos"], dados["partidas"])
                     dados["furos_nos_blocos"] = {(v, l) for *_p, v, l in pontas}
             if tiras:
-                self.tiras_junto_dos_shafts(dados, tl, tiras, dv, aberturas, nervuras, r.contorno)
+                k = 0 if dv == "x" else 1
+                self.tiras_junto_dos_shafts(dados, tl, tiras, dv, aberturas, nervuras, r.contorno,
+                                            (min(q[k] for c in cubetas for q in c.contorno),
+                                             max(q[k] for c in cubetas for q in c.contorno)))
             if borda and cubetas:
                 dados["base"] = en.base_da_vigota(n.forma)
                 k = 1 if dv == "x" else 0
@@ -2490,7 +2500,18 @@ class _Gerador:
             dados["nervuras"] = nervuras
         return dados
 
-    def tiras_junto_dos_shafts(self, dados: dict, tl, tiras, dv: str, aberturas, nervuras, contorno) -> None:
+    def faixa_da_ponta_ate_a_tira(self, trechos, direcao: str) -> None:
+        """D-2735: a faixa maciça das pontas das vigotas, cortada pelo furo que encosta na viga delas, para no eixo da tira maciça
+        ao lado do furo (`tiras_dos_shafts`), e não na borda dele, como o .GRE do TQS."""
+        tiras = [x for x in self._nerv.get("tiras", ()) if x.get("no_bloco") and any(map(math.isinf, x["vao"]))]
+        for c in self._nerv.get("transversais_borda", {}).get(direcao, {}) if tiras else ():
+            def ponta(v, i, c=c):
+                x = next((x for x in tiras if abs(x["tira"][i] - v) <= 0.01 and x["vao"][0] < c < x["vao"][1]), None)
+                return v if x is None else x["eixo"]
+            trechos[c] = [(ponta(a, 0), ponta(b, 1)) for a, b in trechos.get(c, ())]
+
+    def tiras_junto_dos_shafts(self, dados: dict, tl, tiras, dv: str, aberturas, nervuras, contorno,
+                               blocos: tuple = (-math.inf, math.inf)) -> None:
         """CT.9 (D-2545): as tiras maciças em volta dos shafts da treliçada entram nos `macicos` da malha, e sai o travamento só
         do vão do shaft, entre a borda dele e a vigota ao lado, que é a própria tira (no .GRE do TQS não há)."""
         k = 0 if dv == "x" else 1
@@ -2508,7 +2529,7 @@ class _Gerador:
             ((min(q[k] for q in rr) + max(q[k] for q in rr)) / 2, (min(q[1 - k] for q in rr), max(q[1 - k] for q in rr)))
             for rr in nervuras]
         com_tira = [y for x in tiras for y in tl.limites_das_tiras(
-            [x], transversais, tl.trecho_da_laje(contorno, k, x["eixo"], x["vao"]))]
+            [x], transversais, tl.trecho_da_laje(contorno, k, x["eixo"], x["vao"]), blocos=blocos)]
         dados["macicos"] = [*dados.get("macicos", ()), *({"longitudinais": [x["eixo"]], "b": x["b"], "limite": x["limite"]}
                                                          for x in com_tira)]
         dados["tiras"] = com_tira

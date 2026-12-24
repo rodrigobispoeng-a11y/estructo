@@ -310,6 +310,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
            bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)), dobra_viga)
+    _balancos_da_trelicada(res, par, submultiplo, minimo,
+                           float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), ocorrencia, edificio, pav)
     _shafts_da_trelicada(res, par, tela, reforco, dobra_viga)
     apoiados = bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id))
     volvente = bool(_crit(projeto, edificio, "lajes_volvente_cortina", pav.id))
@@ -376,6 +378,59 @@ def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: b
                                                  dobra_viga_cm=dobra_viga_cm)
                 lp.armacao.posicoes = fu.remarcar(lp.armacao.posicoes + reforcos)
                 lp.avisos += avisos
+
+
+def _balancos_da_trelicada(res, par, submultiplo: bool, minimo: int, fracao: float, ocorrencia, edificio, pav) -> None:
+    """D-2735: o negativo das vigotas que o furo deixa em balanço (`trelicada.balancos_no_furo`), da viga até a borda do furo. No apoio em
+    que as vigotas da vizinha correm na outra direção não havia negativo nenhum (D-448: a vigota inteira pode trabalhar articulada; a
+    cortada, não); nos outros, o que havia tinha o aço, mas parava antes do fim do balanço."""
+    from types import SimpleNamespace
+    from estructo.modelo import pavimento_tipo as pt
+    por_id = {la.id: la for la in pav.lajes}
+    for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
+        if lp.trelicada is None or lp.armacao is None or lp.erro is not None or not lp.cubetas:
+            continue
+        d, k = lp.trelicada.direcao, 0 if lp.trelicada.direcao == "x" else 1
+        shafts = _furos_da_macica(edificio, pav, pt.ler(por_id[lp.laje_id], pav.id, ocorrencia), ocorrencia)
+        for lado, linhas in tl.balancos_no_furo(lp.momentos, lp.painel, d, tl.pontas_nos_furos(lp.cubetas, d, shafts)).items():
+            ap, vao = lp.painel.apoios[lado], max(v for _f, v in linhas)
+            lb = res.lajes.get(ap.vizinha_id) if ap.vizinha_id else None
+            achada = next((p for q, la in ((lp, lado), (lb, pn.oposto(lado))) if q is not None and q.armacao is not None
+                           for p in q.armacao.posicoes if p.papel in (dm.NEGATIVA_BORDA, dm.NEGATIVA_CONTINUIDADE)
+                           and p.direcao == d and any(f.chave == la for f in p.faixas)), None)
+            if achada is not None:
+                pos = dataclasses.replace(achada, trechos=list(achada.trechos),
+                                          faixas=[dataclasses.replace(f) for f in achada.faixas if f.chave in (lado, pn.oposto(lado))][:1])
+            elif lb is None or lb.painel is None:
+                lp.avisos.append(f"{lado}: vigota em balanço de {_br2(vao)} m até o furo sem o negativo (a vizinha não foi detalhada)")
+                continue
+            else:
+                try:
+                    cam = tl.negativo(lp.painel, lado, d, max(f.m for f, _v in linhas), lp.trelicada.secao, par, borda=False,
+                                      papel=dm.NEGATIVA_CONTINUIDADE, faixas=[
+                                          (f.m, f.largura, tl.largura_comprimida(lp.cubetas, d, f.coord, f.largura)) for f, _v in linhas])
+                except tl.ErroTrelicada as erro:
+                    lp.erro = (f"vigota cortada pelo furo fica em balanço de {_br2(vao)} m: {erro}; aumente a altura, apoie a borda do "
+                               "furo numa viga ou use faixa maciça ao lado dele")
+                    break
+                lp.dimensionamento.camadas.append(cam)
+                lp.avisos += [f"{cam.papel} {lado}: {a}" for a in cam.avisos]
+                pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao,
+                                            dobra_no_vao=False)
+            f, inicio = pos.faixas[0], lado in ("x0", "y0")
+            face = lp.painel.faces(d)[0 if inicio else 1]
+            fim = face + (vao - par.cobrimento) * (1 if inicio else -1)
+            i = max((0, -1), key=lambda j: f.eixo[j][k] * (1 if inicio else -1))        # a ponta dentro desta laje
+            falta = (fim - f.eixo[i][k]) * (1 if inicio else -1)
+            if achada is not None and falta <= 0.01:
+                continue
+            pontos = [list(p) for p in f.eixo]
+            pontos[i][k] = fim
+            f.eixo = [tuple(p) for p in pontos]
+            pos.trechos[1] += round(falta * 100)
+            nv.restringir_as_faixas(pos, [SimpleNamespace(coord=q.coord, faixa=q.largura) for q, _v in linhas])
+            pos.marca = len(lp.armacao.posicoes) + 1
+            lp.armacao.posicoes.append(pos)
 
 
 def _shafts_da_trelicada(res, par, tela: str, reforco: tuple, dobra_viga: int) -> None:
@@ -487,7 +542,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         subs = None
         if pn.retangular(lida.contorno) or lida.furos:
             # TR.4c (D-1440): o lado sobre várias vigas em seguida, com o pilar entre elas, é apoio (OBRA-9 L202)
-            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
+            # D-2735: o furo desenhado na laje segue o caminho da abertura da planta (`vazios`, `ab.cortar_negativos`)
+            lp.painel = pn.painel(edificio, pav, dataclasses.replace(lida, furos=[]) if lida.furos else lida, cob_viga, lam,
                                   pilares=[poli for _i, _n, poli in _pilares_da_planta(edificio, pav)])
         else:
             # TR.2 (D-1392): contorno com degraus; a laje se divide em retângulos ao longo das vigotas. TR.2b (D-1397):

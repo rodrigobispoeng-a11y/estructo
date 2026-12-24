@@ -1,5 +1,5 @@
 r"""Rodada da PRE.6i no TQS (D-2927): a excentricidade do trecho da viga vai pela API e volta igual, com o sinal certo também na
-viga desenhada no sentido contrário. Hipótese a conferir: `BeamGeometry.eccentricity` tem o sinal do «EXC» do LDF (positivo à
+viga desenhada no sentido contrário. Conferido no TQS V25 em 24/12/2026: `BeamGeometry.eccentricity` tem o sinal do «EXC» do LDF (positivo à
 direita do sentido em que o TQS guardou a viga).
 
 1. Estructo: `python -m tools.tqs_ponte.rodada_exc_trecho preparar DEST` grava DEST/{original.estr, ida.json}.

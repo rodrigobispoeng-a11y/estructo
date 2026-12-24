@@ -71,9 +71,12 @@ class Peca:
     eixo_quebrado: bool = False     # pilar inclinado com um desvio por lance: o comprimento sai pelo eixo reto
     dentes: tuple = (None, None)    # viga: (comprimento, altura desde o topo) do dente em cada ponta
     dentes_de_fora: bool = False    # dente pedido que não cabe na peça e ficou de fora
+    cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
+    nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
+    no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
 
     @property
     def comprimento(self) -> float:
@@ -626,7 +629,8 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
             furos=tuple((f.s - x0, f.largura, f.altura, f.topo, f.circular) for f in entrada.furos if x0 < f.s < x1),
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
             consolos=tuple((s - x0, *resto) for s, *resto in consolos if x0 <= s <= x1),
-            dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL)))
+            dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL),
+            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None))
     return saida
 
 
@@ -737,10 +741,11 @@ def _do_pilar(edificio, pilar) -> Peca | None:
         for c in pav.consolos:
             f = familias.get(c.familia_id) if c.hospedeiro_id == pilar.id else None
             if f is not None:
-                consolos += [((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta, f.h_misula)
-                             for s in solidos_do_consolo(edificio, c, pav.id)]
+                consolos += [(((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta,
+                               f.h_misula), f.nome) for s in solidos_do_consolo(edificio, c, pav.id)]
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(sorted(consolos)), sem_embutimento=na_fundacao and embutimento <= TOL,
+                consolos=tuple(x for x, _nome in sorted(consolos)), nomes_consolos=tuple(nome for _x, nome in sorted(consolos)),
+                cota_base=None if k != 1.0 else z0, sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 
 
@@ -755,6 +760,22 @@ def _na_forma(pilar, prisma, inclinado: bool) -> tuple:
         contorno = _contorno_vertical(p, p.lance(prisma.pavimento_id))
     c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
     return tuple(((x - pilar.x) * c + (y - pilar.y) * s, -(x - pilar.x) * s + (y - pilar.y) * c) for x, y in contorno)
+
+
+FURO_DA_ALCA = 0.20             # afastamento mínimo entre o furo de levantamento e a alça, m (D-2820)
+
+
+def pontos_do_pilar(edificio, comprimento: float, criterios=()) -> tuple[float, float]:
+    """(distância das alças às pontas, distância do furo de levantamento ao topo), m, pelos critérios (D-2820). O furo fica
+    sempre na metade de cima e, na peça curta, abaixo da alça, a `FURO_DA_ALCA` dela. As duas de 5 em 5 cm."""
+    def v(chave):
+        return _criterio("pre_moldados_" + chave, edificio, criterios)
+    furo = min(max(v("furo_pilar") * comprimento, v("furo_pilar_min")), v("furo_pilar_max"))
+    alca = round(v("alca_pilar") * comprimento / 0.05) * 0.05
+    furo = round(min(furo, 0.45 * comprimento) / 0.05) * 0.05
+    if abs(furo - alca) < FURO_DA_ALCA - 1e-9:
+        furo = alca + FURO_DA_ALCA
+    return round(alca, 3), round(furo, 3)
 
 
 # --- grupos e avisos --------------------------------------------------------------------------------
@@ -805,16 +826,22 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
                                 f"{_nomes(dobradas)}. Divida a viga na dobra ou marque-a como moldada no local."))
     sem_calculo = [p.nome for p in lista if any(p.dentes) or p.com_capa or any(t.secao for t in p.trechos)]
     if sem_calculo:
-        saida.append(("PRE-11", "o cálculo do edifício ainda usa a seção retangular b × h, sem o dente nem a capa (e sem o "
-                                f"peso dela), nestas peças; não use a armadura nem as flechas delas: {_nomes(sem_calculo)}."))
+        saida.append(("PRE-11", "os esforços e as flechas do edifício ainda usam a seção retangular b × h, sem o dente nem a "
+                                "capa (e sem o peso dela), nestas peças; não use as flechas delas, nem a armadura do detalhe "
+                                f"com a tarja «SEÇÃO NÃO CALCULADA»: {_nomes(sem_calculo)}."))
     de_fora = [p.nome for p in lista if p.dentes_de_fora]
     if de_fora:
         saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "
                                 f"{_nomes(de_fora)}. Reduza o comprimento ou a altura do dente."))
     com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos))
     if com_consolo:
-        saida.append(("PRE-15", "os consolos contam no peso da peça, mas ainda não saem no desenho de fôrma dela, e o cálculo do "
-                                f"pilar não conta a excentricidade da carga neles: {_nomes(com_consolo)}."))
+        saida.append(("PRE-15", "o cálculo do pilar não conta a excentricidade da carga nos consolos, e o consolo na lateral da "
+                                f"viga conta no peso mas não sai no desenho de fôrma dela: {_nomes(com_consolo)}."))
+    soltos_da_peca = [p.nome for p in lista if p.elemento == PILAR and any(
+        s > p.comprimento + TOL or s - h_ponta - h_misula < -TOL for s, *_onde, h_ponta, h_misula in p.consolos)]
+    if soltos_da_peca:
+        saida.append(("PRE-16", "o consolo passa do topo ou da base do pilar; reveja a distância dele ao nível: "
+                                f"{_nomes(soltos_da_peca)}."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

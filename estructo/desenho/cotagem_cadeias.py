@@ -385,13 +385,14 @@ def _corridas(uniao, interior, k: int, pos: float, lo: float, hi: float, m: floa
     return corridas
 
 
-def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proibidas=()):
+def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proibidas=(), divisao=None):
     """As linhas internas que medem em `k` (cadeias paralelas a k, em `outro` constante). Devolve [(pos, [coords])],
-    na ordem de escolha. `proibidas`: posições (em `outro`) já usadas por outras linhas (a separação vale para elas)."""
+    na ordem de escolha. `proibidas`: posições (em `outro`) já usadas por outras linhas (a separação vale para elas).
+    `divisao`: o `paineis(sol, figuras, m)` já feito."""
     import numpy as np
     import shapely
     from shapely.geometry import LineString, Point
-    pns, uni = paineis(sol, figuras, m)
+    pns, uni = divisao or paineis(sol, figuras, m)
     if not pns:
         return []
     uniao, interior = uni
@@ -418,16 +419,12 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
                          for i in range(int((fb - fa) / passo) + 1)})
 
     # GD.23 (22/12/2026): cada candidato volta a cada linha escolhida; o que só depende da posição é contado uma vez
-    memo, cruzados, atravessados = {}, {}, {}
-
-    def cruza(i, pos):
-        fa, fb, _a, _b = faixas[i]
-        if not fa - TOL <= pos <= fb + TOL:
-            return False
-        if (i, pos) not in cruzados:
-            linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
-            cruzados[i, pos] = pns[i][0].intersection(linha).length > PAINEL_MINIMO_MM * m
-        return cruzados[i, pos]
+    memo, atravessados = {}, {}
+    # GD.32 (24/12/2026): quais painéis cada candidato atravessa, contados de uma vez
+    pares = [(i, pos) for i, (fa, fb, _a, _b) in enumerate(faixas) for pos in candidatos if fa - TOL <= pos <= fb + TOL]
+    linhas = shapely.linestrings([[(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)] for _i, pos in pares])
+    dentro = shapely.length(shapely.intersection(np.array([pns[i][0] for i, _pos in pares], dtype=object), linhas))
+    cruzados = {par for par, comprimento in zip(pares, dentro) if comprimento > PAINEL_MINIMO_MM * m}
 
     def titulos_na_linha(pos) -> int:
         if pos not in atravessados:
@@ -458,21 +455,31 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
         return sum(1 for _d, c1, c2, h in segs if h and c1 >= a - 0.5 and c2 <= b + 0.5)
 
     while faltam:
-        melhor = None
+        possiveis = []
         for pos in candidatos:
             if any(abs(pos - u) < SEPARACAO_MM * m for u in usadas):
                 continue
-            novos = [i for i in faltam if cruza(i, pos)]
+            novos = [i for i in faltam if (i, pos) in cruzados]
             if not novos:
                 continue
-            textos = titulos_na_linha(pos)
-            textos += 2 * choques(pos, set(novos))      # texto da cota em cima de um título pesa mais
             # perto de 1/3 dos painéis novos (das entregas)
             desvio = sum(abs((pos - faixas[i][2]) / max(faixas[i][3] - faixas[i][2], TOL) - ALVO_PAINEL)
                          for i in novos) / len(novos)
+            possiveis.append((len(novos), -desvio, pos, novos))
+        # GD.32: os textos só tiram pontos: da maior nota sem eles para a menor, e o que nem assim alcança a melhor não
+        # precisa dos textos contados (OBRA-7, garagem: era metade do tempo da cotagem). No empate, a menor posição
+        possiveis.sort(key=lambda x: (-x[0], -x[1], x[2]))
+        melhor = None
+        for quantos, perto, pos, novos in possiveis:
+            if melhor is not None and (quantos, perto) < melhor[0]:
+                break
             # cada título atravessado pesa mais que meio painel: melhor uma linha a mais que um texto sobre outro
-            nota = (len(novos) - PESO_TEXTO * textos, -desvio)
-            if melhor is None or nota > melhor[0]:
+            textos = titulos_na_linha(pos)
+            if melhor is not None and (quantos - PESO_TEXTO * textos, perto) < melhor[0]:
+                continue
+            textos += 2 * choques(pos, set(novos))      # texto da cota em cima de um título pesa mais
+            nota = (quantos - PESO_TEXTO * textos, perto)
+            if melhor is None or nota > melhor[0] or (nota == melhor[0] and pos < melhor[1]):
                 melhor = (nota, pos, novos)
         if melhor is None:
             break
@@ -494,7 +501,7 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
             faltam.discard(i)
         # painéis que a linha também atravessa ficam atendidos
         for i in list(faltam):
-            if cruza(i, pos):
+            if (i, pos) in cruzados:
                 faltam.discard(i)
         usadas.append(pos)
         novas = []
@@ -558,25 +565,25 @@ def _medido(c, medidos):
     return any(abs(c - v) <= MEDIDA_MINIMA for v in medidos)
 
 
-def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, caixas=(), linhas=()):
+def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, caixas=(), linhas=(), divisao=None):
     """R8 (CA.1, D-1485): o pilar que nenhuma cadeia de `k` localiza (as duas faces dele em `k` fora de toda cadeia, as
     externas e as internas) ganha uma cadeia curta ao lado dele, dentro do painel vizinho: das faces já cotadas mais
     próximas (ou das faces dos sólidos que a linha corta) até as faces do pilar, projetadas na linha. As entregas
     fazem isso com as cadeias «25 39» e «35 14» ao lado dos pilares no meio das vigas (OBRA-1, folha 010).
     Devolve [(pos, [coords])]; `medidos` (coordenadas em `k` já cotadas) cresce com as cadeias novas."""
-    from shapely.geometry import LineString, Point
-    from shapely.geometry import Polygon
+    from shapely import STRtree
+    from shapely.geometry import LineString, Point, Polygon
     from shapely.ops import unary_union
     if not sol:
         return []
-    pns, uni = paineis(sol, figuras, m)
+    _pns, uni = divisao or paineis(sol, figuras, m)
     if uni is None or uni[1] is None:            # planta sem painel nenhum (topo da fundação): só por fora
         uni = (unary_union([p for _t, _i, p, _a in sol]), Polygon())
     uniao, interior = uni
     gx0, gy0, gx1, gy1 = uniao.bounds
     lo, hi = ((gx0, gx1) if k == 0 else (gy0, gy1))
     lo, hi = lo - 1.0, hi + 1.0
-    caixas = [r.buffer(1.0 * m) for r in caixas]
+    caixas = STRtree([r.buffer(1.0 * m) for r in caixas])          # GD.32: só os títulos perto de cada texto
     medidos = medidos if isinstance(medidos, set) else set(medidos)
     pilares = sorted((p.bounds, i) for t, i, p, _a in sol if t == "Pilar")
     saida = []
@@ -619,7 +626,7 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
                         continue                    # nada a que prender a cadeia
                     presa, cs = min(opcoes, key=lambda o: (not o[0], _miudas(o[1]), o[1][-1] - o[1][0]))
                 linha = LineString([(cs[0], pos), (cs[-1], pos)] if k == 0 else [(pos, cs[0]), (pos, cs[-1])])
-                textos = sum(1 for r in caixas if r.intersects(linha))
+                textos = len(caixas.query(linha, "intersects"))
                 textos += 2 * sum(1 for c1, c2 in zip(cs, cs[1:]) if _sem_lugar(c1, c2, pos, k, m, caixas))
                 # presa ao resto, sem texto atravessado, sem trecho miúdo, a mais curta, a mais perto
                 nota = (not presa, textos, _miudas(cs), round(cs[-1] - cs[0]), d)
@@ -644,18 +651,23 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
     return saida
 
 
+def _toca(texto, caixas) -> bool:
+    """O retângulo `texto` toca algum dos títulos da árvore (`STRtree`) `caixas`."""
+    return len(caixas.query(texto, "intersects")) > 0
+
+
 def _sem_lugar(c1, c2, pos, k: int, m: float, caixas) -> bool:
     """O número do trecho c1–c2 na linha `pos` cai sobre um título: no meio, se cabe entre as chamadas; se não cabe,
     nas duas posições por fora, logo depois das pontas (para onde `deslocamento_livre` o levaria)."""
     from estructo.desenho.cotas import largura_do_texto_mm
     w = (largura_do_texto_mm(f"{round((c2 - c1) * 100, 1):g}", ALTURA_COTA_MM) + 0.6) * m
     if w <= c2 - c1:
-        return any(_caixa_do_texto(c1, c2, pos, k, m).intersects(r) for r in caixas)
+        return _toca(_caixa_do_texto(c1, c2, pos, k, m), caixas)
     fora = (c2 - c1) / 2 + w / 2 + 1.0 * m
-    return all(any(caixa_do_numero(c1, c2, pos, k, m, s * fora).intersects(r) for r in caixas) for s in (1, -1))
+    return all(_toca(caixa_do_numero(c1, c2, pos, k, m, s * fora), caixas) for s in (1, -1))
 
 
-def _fileiras(pilares, k: int, m: float, medidos, linhas=(), caixas=()):
+def _fileiras(pilares, k: int, m: float, medidos, linhas, caixas):
     """Os pilares que ainda ficaram sem cota (soltos, sem painel nem coordenada cotada perto, como no topo da
     fundação): uma cadeia pela fileira deles, ao lado, com as faces de todos os pilares alinhados (os que encostam na
     faixa do pilar) e presa à coordenada já cotada mais perto, como a locação dos pilares das entregas."""
@@ -684,8 +696,7 @@ def _fileiras(pilares, k: int, m: float, medidos, linhas=(), caixas=()):
             return not any(abs(pos - p2) < SEPARACAO_MM * m and a2 < cs[-1] and cs[0] < b2 for p2, a2, b2 in linhas)
 
         def toca(pos):
-            return sum(1 for c1, c2 in zip(cs, cs[1:]) if any(_caixa_do_texto(c1, c2, pos, k, m).intersects(r)
-                                                             for r in caixas))
+            return sum(1 for c1, c2 in zip(cs, cs[1:]) if _toca(_caixa_do_texto(c1, c2, pos, k, m), caixas))
         livres = [base + d * m for d in AFASTAMENTO_PILAR_MM[1:] if livre(base + d * m)]
         if not livres:
             pos = base + AFASTAMENTO_PILAR_MM[1] * m

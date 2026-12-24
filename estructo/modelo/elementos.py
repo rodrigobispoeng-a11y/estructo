@@ -974,6 +974,10 @@ class Laje:
     espessura_capitel: float = 0.0
     # SE.5: estacas do radier estaqueado; as molas delas somam às do solo, e a laje precisa da base elástica
     estacas: list[EstacaRadier] = field(default_factory=list)
+    # D-2910: rampa de escada sem vigas inclinadas nos lados: desnível de cada vértice do contorno em relação à planta (m,
+    # positivo para baixo); [] = laje plana. O contorno e as cargas são em projeção
+    rampa: list[float] = field(default_factory=list)
+    rampa_apoiada: list[bool] = field(default_factory=lambda: [False, False])    # pé, topo: ponta apoiada em linha (Z)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -3082,6 +3086,9 @@ def validar_laje(laje: Laje, base: str) -> list:
             p.append(Problema(ERRO, bf, f"{nome}: furo {k + 1} se sobrepõe a outro furo."))
         furos_ok.append(furo)
     p.extend(problemas_das_estacas(laje, base, nome, erros))
+    if laje.rampa and len(laje.rampa) != len(laje.contorno):                         # D-2910
+        p.append(Problema(AVISO, f"{base}.rampa", f"{nome}: a rampa tem {len(laje.rampa)} desníveis para {len(laje.contorno)} "
+                                                  "vértices do contorno; entra na análise como laje plana, solta dos patamares."))
     return p
 
 

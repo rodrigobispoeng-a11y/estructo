@@ -411,13 +411,20 @@ def _dentro(x: float, y: float, pol: list) -> bool:
 
 def _lances_da_planta(dados: dict, planta: str) -> list[dict]:
     """Os pilares, na mesma ordem de `pilares_da_planta` (um por lance que chega à planta)."""
-    return [pil for pil in dados.get("pilares", ()) for lc in pil["lances"] if lc["planta"] == planta]
+    return [pil for pil in (*dados.get("pilares", ()), *_apoios_como_pilares(dados, planta)) for lc in pil["lances"]
+            if lc["planta"] == planta]
+
+
+def _apoios_como_pilares(dados: dict, planta: str) -> list[dict]:
+    """D-2940: os apoios elásticos na planta na forma dos pilares, para os cruzamentos e cantos os verem como apoio."""
+    return [{"nome": a["nome"], "morre": "", "lances": [{**a, "planta": planta}]}
+            for p in dados.get("plantas", ()) if p["nome"] == planta for a in p.get("apoios_planta", ())]
 
 
 def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
     """(x, y, raio que envolve a seção) dos lances que chegam à planta (cm)."""
     saida = []
-    for pil in dados.get("pilares", ()):
+    for pil in (*dados.get("pilares", ()), *_apoios_como_pilares(dados, planta)):
         for lc in pil["lances"]:
             if lc["planta"] != planta:
                 continue
@@ -653,6 +660,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         if pil.get("inclinado"):
             avisos.append(f"{pil['nome']}: pilar inclinado vai com uma seção por planta no ponto de inserção do nível "
                           "dela e a seção transversal do Estructo (hipótese D-1172, confira no TQS)")
+    for p in dados["plantas"]:
+        for a in p.get("apoios_planta", ()):
+            num, tit = numero_e_titulo(a["nome"], "P")
+            ops.append(("apoio_planta", p["nome"], a["nome"], num, tit, a["secao"], a["b"], a["h"], a["angulo"],
+                        tuple(a["centro"]), tuple(a["ela"]), tuple(a["cml"]), bool(a["ficticio"]), bool(a["detalhar"])))
     # PB.2: fundações depois dos pilares (o número dos pilares fica com eles; a fundação vai só com o título)
     for p in dados["plantas"]:
         for fu in p.get("fundacoes", ()):
@@ -1039,6 +1051,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "laje_base_elastica":
             linhas.append(f"  {op[1]}: laje {op[2]} sobre base elástica, molas por nó Tz {op[3]:g}, Tx {op[4]:g}, "
                           f"Ty {op[5]:g} tf/m")
+        elif tipo == "apoio_planta":
+            linhas.append(f"  {op[1]}: {op[2]} {op[6]:g}×{op[7]:g}, fundação com apoio elástico só na planta, molas do "
+                          f"pórtico {op[10]}, da grelha {op[11]} (tf/m, tf·m/rad)")
         elif tipo == "pilar_cortina":
             linhas.append(f"  pilar {op[1]}: simula cortina")
         elif tipo == "pilar_fora_fundacao":
@@ -1890,6 +1905,52 @@ class Montador:
         except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
             self.log(f"{pl}: AVISO viga {nome} sem a marca de transição ({erro}); ajuste à mão")
 
+    def _apoio_planta(self, modelo, f, op) -> None:
+        """D-2940: o «pilar» FUNDACAO SVENTO NDETALHAR FICTICIO do TQS com apoio elástico só na planta (IP.1): pilar
+        marcado como fundação, com a lista de plantas só dela, `ColumnCoil` elástico nas 6 direções (o ELA do LDF) e
+        `ColumnBoundaryCond` elástico contínuo (APO 'EC' e CML). Os dados atuais ficam de um pilar para o outro: tudo
+        volta ao que era depois."""
+        M = self.M
+        _, pl, nome, num, tit, sec, b, h, ang, centro, ela, cml, fict, detalhavel = op
+        dados = modelo.current.globalColumnData.columnData
+        det, molas = dados.columnDetailing, dados.columnCoil
+        contorno = dados.columnBoundaryCond
+        direcoes = (M.COLUMNCOIL_IRES_IRX, M.COLUMNCOIL_IRES_IRY, M.COLUMNCOIL_IRES_IRZ, M.COLUMNCOIL_IRES_ITX,
+                    M.COLUMNCOIL_IRES_ITY, M.COLUMNCOIL_IRES_ITZ)
+        grelha = (M.COLUMNSPRING_IRX, M.COLUMNSPRING_IRY, M.COLUMNSPRING_ITZ)
+        antes = (dados.columnIsAFoundation, dados.columnWindSupport, det.isFictitious, det.isDetailable,
+                 contorno.bearingModel, [(molas.GetSupportType(d), molas.GetCoil(d)) for d in direcoes],
+                 [contorno.GetSpringValue(d) for d in grelha])
+        self._geometria(dados.columnGeometry, None, sec, b, h, ang, None)
+        dados.columnInsertion.insertionType = 0                              # pelo centro
+        dados.columnSloped = 0
+        dados.columnStarts = M.COLUMNSTART_NASCEDIRT
+        self._ident(dados.columnIdent, num, tit)
+        dados.columnIsAFoundation, dados.columnWindSupport = 1, 0
+        det.isFictitious, det.isDetailable = int(fict), int(detalhavel)
+        for d, k in zip(direcoes, ela):
+            molas.SetSupportType(d, M.COLUMNCOIL_IAPOPOR_ELASTICO)
+            molas.SetCoil(d, k)
+        contorno.bearingModel = M.COLUMNBEARING_ELACONT
+        for d, k in zip(grelha, cml):
+            contorno.SetSpringValue(d, k)
+        lista = f.current.floorColumnData.columnFloorNames
+        lista.Clear()
+        lista.EnterFloor(0, pl)
+        col = f.create.CreateColumn(centro[0], centro[1])
+        ident = getattr(col, "columnIdent", None)
+        if ident is not None:
+            self._ident(ident, num, tit)
+        self.log(f"{pl}: {nome} fundação com apoio elástico só na planta (número "
+                 f"{getattr(ident, 'objectNumber', '?')})")
+        (dados.columnIsAFoundation, dados.columnWindSupport, det.isFictitious, det.isDetailable,
+         contorno.bearingModel) = antes[:5]
+        for d, (tipo, k) in zip(direcoes, antes[5]):
+            molas.SetSupportType(d, tipo)
+            molas.SetCoil(d, k)
+        for d, k in zip(grelha, antes[6]):
+            contorno.SetSpringValue(d, k)
+
     def _pilar_base(self, pilar, op) -> None:
         """BR.4 (D-1406): o DFS da base da estaca broca no pilar criado, o mesmo `ColumnDetailing.baseRecess` do DFS
         da fundação (PB.8, sonda da rodada 9)."""
@@ -2001,6 +2062,8 @@ class Montador:
                 pilares[nome] = (col, [ate])
                 self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
                          f"{getattr(ident, 'objectNumber', '?')})")
+            elif tipo == "apoio_planta":
+                self._apoio_planta(modelo, piso(op[1]), op)
             elif tipo == "fundacao":
                 ultimo = self._fundacao(modelo, piso(op[1]), op)
             elif tipo == "fundacao_dfs":
@@ -2336,6 +2399,47 @@ def nome_do_edificio(dados: dict) -> str:
     return f"EST-{base}"[:40]
 
 
+def familias_do_catalogo(texto: str) -> dict[str, tuple[str, set[str]]]:
+    """D-2942: o ENCHTRE.DAT do TQS por fabricante: {fabricante: (bloco de texto, enchimentos dele)}. As versões
+    antigas do TQS preenchem os nomes com nulos, que saem."""
+    texto = texto.replace("\0", "")
+    familias: dict[str, tuple[str, set[str]]] = {}
+    for bloco in re.split(r"(?m)^(?=\[)", texto):
+        m = re.match(r"\[([^\]]+)\]", bloco)
+        if m:
+            familias[m.group(1).strip()] = (bloco, {q.strip() for q in re.findall(r'(?m)^\s*"([^"]*)"', bloco)})
+    return familias
+
+
+def completar_enchimentos(pasta: Path, ops: list[tuple], origem: Path | None) -> list[str]:
+    """D-2942: a treliçada com enchimento fora do ENCHTRE.DAT do edifício perde a altura da nervura (HN 0) e derruba o
+    FXEXTME sem mensagem. O fabricante que não tem o enchimento usado passa a ser o do ENCHTRE.DAT de origem (o da obra,
+    `--enchtre`); devolve os que continuam faltando."""
+    usados = {tuple(op[10]["catalogo_tqs"]) for op in ops
+              if op[0] == "laje" and op[10] and op[10].get("trelicada") and op[10].get("catalogo_tqs")}
+    arquivo = pasta / "ENCHTRE.DAT"
+    texto = arquivo.read_text(encoding="latin-1").replace("\0", "") if arquivo.exists() else ""
+    da_obra = familias_do_catalogo(origem.read_text(encoding="latin-1")) if origem else {}
+    atuais = familias_do_catalogo(texto)
+    faltam = []
+    trocar = {}
+    for fabricante, enchimento in sorted(usados):
+        if enchimento in atuais.get(fabricante, ("", set()))[1]:
+            continue
+        if enchimento in da_obra.get(fabricante, ("", set()))[1]:
+            trocar[fabricante] = da_obra[fabricante][0]
+        else:
+            faltam.append(f"{enchimento} ({fabricante})")
+    if trocar:
+        for fabricante, bloco in trocar.items():
+            if fabricante in atuais:
+                texto = texto.replace(atuais[fabricante][0], bloco.rstrip() + "\n\n", 1)
+            else:
+                texto = texto.rstrip() + "\n\n" + bloco.rstrip() + "\n"
+        arquivo.write_text(texto, encoding="latin-1")
+    return faltam
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Monta no TQS V26 o edifício do pacote de ida do Estructo")
     ap.add_argument("ida", help="ida.json gravado por «TQS › Enviar ao TQS»")
@@ -2358,6 +2462,9 @@ def main(argv=None) -> int:
     ap.add_argument("--balanco-min", type=float, metavar="CM",
                     help="espessura mínima de laje em balanço no PARFOR.DAT do edifício montado (padrão do TQS: 10 cm); "
                          "use o valor do edifício de origem quando ele tinha laje em balanço mais fina (D-1522)")
+    ap.add_argument("--enchtre", type=Path, metavar="ARQUIVO",
+                    help="ENCHTRE.DAT da obra de origem: completa o catálogo do edifício com os enchimentos das "
+                         "treliçadas que a instalação do TQS não tem (D-2942)")
     args = ap.parse_args(argv)
     global SEGUNDO_PLANO
     SEGUNDO_PLANO = not args.primeiro_plano
@@ -2366,6 +2473,7 @@ def main(argv=None) -> int:
     if args.limpos:
         args.modelo = ""                     # TQSBuild.Building() novo: critérios da pasta suporte
     ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual
+    enchtre = args.enchtre.resolve() if args.enchtre else None
     dados = json.loads(ida.read_text(encoding="utf-8"))
     ops, avisos = plano(dados)
     nome = args.nome or nome_do_edificio(dados)
@@ -2381,6 +2489,9 @@ def main(argv=None) -> int:
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
                    [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "acoes_indiretas",
                                                 "pisos_auxiliares", "protendido")])
+        for falta in completar_enchimentos(Path(m.raiz()) / nome, ops, enchtre):
+            print(f"AVISO: enchimento {falta} fora do ENCHTRE.DAT do edifício: a laje treliçada fica sem altura e a "
+                  "extração de fôrmas do TQS para; passe o da obra com --enchtre (D-2942)")
         m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "acoes_indiretas",
                                                        "pisos_auxiliares", "protendido")])
     if vigia.fechadas:

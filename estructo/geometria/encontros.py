@@ -28,7 +28,7 @@ import pyclipper
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.nucleo import modulo as _modulo_nucleo
-from estructo.geometria.solidos import Prisma, _anti_horario
+from estructo.geometria.solidos import Prisma, RampaNaVista, _anti_horario
 
 _rs = _modulo_nucleo()
 
@@ -611,11 +611,29 @@ def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
             if somente is None or p.elemento_id in somente:
                 saida.setdefault(p.elemento_id, []).append(p)
         return saida
+    rampas = [p for p in prismas if isinstance(p, RampaNaVista)]
+    if rampas:                                   # VI.10e4: a rampa é malha inclinada, cortada em 3D como a escada
+        outros = tuple(p for p in prismas if not isinstance(p, RampaNaVista))
+        saida = _com_as_pecas(outros, somente)
+        for p in rampas:
+            if somente is None or p.elemento_id in somente:
+                saida.setdefault(p.elemento_id, []).append(_rampa_recortada(p, outros))
+        return {k: [p for p in lista if p is not None] for k, lista in saida.items()}
     if not sv.tem_pecas(prismas):
         return _recortar_encontros(prismas, somente)
     saida = _recortar_encontros(tuple(p for p in prismas if not sv.e_da_peca(p)), somente)
     sv.recortar(saida, prismas, somente)
     return saida
+
+
+def _rampa_recortada(p: RampaNaVista, outros):
+    """A rampa menos o pilar, a viga e a laje em que ela chega; None se não sobra nada."""
+    from estructo.geometria.recorte_malha import recortar_solido
+    c = _caixa_3d(p)
+    perto = [q for q in outros if q.tipo in CORTADORES_3D["Escada"] and q.elemento_id != p.elemento_id
+             and all(q0 < c1 - TOL_Z and c0 < q1 - TOL_Z
+                     for q0, q1, c0, c1 in zip(_caixa_3d(q)[:3], _caixa_3d(q)[3:], c[:3], c[3:]))]
+    return recortar_solido(p, perto) if perto else p
 
 
 @functools.lru_cache(maxsize=50000)
@@ -726,7 +744,6 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     _recortar_em_3d(saida, todos)
     marcar_emendas(saida, todos)
     return saida
-
 
 
 _CAMPOS_DA_PECA = ("id", "contorno", "furos", "z0", "z1", "emendas")
@@ -892,18 +909,6 @@ def _lados_da_planta(contorno, furos) -> tuple:
     else:
         caixas = None
     return lados, caixas
-
-
-def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
-    """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
-    lados, caixas = lados_e_caixas
-    if not lados:
-        return False
-    x0, x1, y0, y1 = caixas
-    xa, xb = min(a[0], b[0]), max(a[0], b[0])
-    ya, yb = min(a[1], b[1]), max(a[1], b[1])
-    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
-    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
 
 
 _BLOCO_LADOS = 1 << 22      # elementos da matriz lados de p × lados de q montada de uma vez

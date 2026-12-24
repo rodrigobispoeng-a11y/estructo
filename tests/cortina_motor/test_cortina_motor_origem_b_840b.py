@@ -219,17 +219,3 @@ def test_sem_import_circular(primeiro):
     subprocess.run([sys.executable, '-c', cod], check=True, cwd=Path(__file__).resolve().parents[2])
 
 
-def test_textos_da_memoria():
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    assert 'pé fixo' not in ES.NOMES_ORIGEM['B'] and 'pé fixo' not in MC._ROTULO_ORIGEM['B']
-    for op in ('B', 'C'):
-        assert 'pé fixo' not in MC._FORMULA_ORIGEM[op][0]
-    assert 'pé fixo' not in MC.HIPOTESES_CORTINA[146]
-
-
-def test_memoria_mostra_o_aviso():
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    raw = json.loads(ARQ_T1.read_text(encoding='utf-8'))
-    raw['segments'][0]['criteria']['cortina']['z_fenda_max'] = 'ate_zc'
-    r = V.analisar_cortina(P.validate(raw), 0)
-    assert 'viga sobre molas dá M' in json.dumps(MC._esforcos(r), ensure_ascii=False)

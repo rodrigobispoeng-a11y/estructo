@@ -61,12 +61,6 @@ def unidade(grandeza: str, sis: str) -> str:
     return tf if sis == 'tf' else kn
 
 
-def trocar_unidade(texto: str, grandeza: str, sis: str) -> str:
-    """Troca no rótulo a unidade em kN da grandeza pela do sistema (ex. "c' (kPa)" → "c' (tf/m²)")."""
-    kn = GRANDEZAS[grandeza][0]
-    return texto.replace(kn, unidade(grandeza, sis)) if sis == 'tf' and grandeza not in EM_KPA else texto
-
-
 # ---------------------------------------------------------------- sistema da execução atual (figuras e textos da tela)
 # As figuras recebem o trecho, não o projeto: o sistema da tela vale para a execução (uma por sessão do Streamlit, cada
 # uma na sua thread), definido no início de cada execução do app (`app.py`) a partir do projeto aberto.

@@ -230,6 +230,7 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
             continue
         xs_, ys_ = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
         base = ((min(xs_) + max(xs_)) / 2 - 0.3 * ld.NOME_MM * mm * len(laje.nome), (min(ys_) + max(ys_)) / 2)
+        base = ld._base_do_titulo_da_laje(laje.contorno, base, ld._largura_do_titulo_da_laje(laje.nome, mm), mm)
         objetos.append(ld._texto(ld.N_NOME, laje.nome, base, ld.NOME_MM))
         objetos.append(ld._texto(ld.N_NOME, f"h={round(laje.espessura * 100):d}",
                                  (base[0], base[1] - 1.6 * ld.NOME_MM * mm), ld.DIM_MM))

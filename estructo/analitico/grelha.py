@@ -237,6 +237,7 @@ class _Gerador:
         insts = edificio.instancias()
         idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
+        # PG.74: o que o gerador ler da ocorrência ou da cota tem de entrar em `grelha_repetida.assinatura`
         self.k = ocorrencia
         self._ligacoes_pre: dict | None = None
         self.z = self.inst.cota - desnivel_do_nivel(self.pav, nivel)

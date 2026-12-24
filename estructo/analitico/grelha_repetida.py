@@ -11,6 +11,7 @@ próprias funções deles, com as cotas medidas do andar:
 - as exceções da repetição (H.3) dos elementos da planta e dos pilares;
 - os pilares que apoiam o andar: contorno, vínculo e molas digitadas, lances de baixo e de cima (molas G7 e G11);
 - as seções T das vigas pelo pórtico das mesas;
+- as ligações das vigas pré-moldadas (PRE.6a), que dependem dos pilares que terminam no andar;
 - o somatório de cargas da ocorrência (peso próprio depois do recorte dos encontros, cargas lançadas, vazios);
 - as pontas de escada que chegam ao andar e as cargas delas.
 A geometria, os critérios, o fck e o resto da planta são os mesmos objetos nas repetições. Números iguais nas 9 casas do
@@ -139,7 +140,8 @@ def assinatura(projeto, edificio, pavimento_id: str, ocorrencia: int, memo: dict
         return None
     g.ler_vigas()
     mesas = _fixo({v: [(s0, s1, s.id) for s0, s1, s in trechos] for v, trechos in g.mesas_do_portico().items()})
-    tudo = (_excecoes(edificio, pavimento_id, ocorrencia), pilares, mesas, _cargas(edificio, somar(ocorrencia)), escadas)
+    tudo = (_excecoes(edificio, pavimento_id, ocorrencia), pilares, mesas,
+            _fixo([(v.id, g.ligacoes_da_peca(v)) for v in pav.vigas]), _cargas(edificio, somar(ocorrencia)), escadas)
     return hashlib.sha256(repr(tudo).encode("utf-8")).hexdigest()
 
 

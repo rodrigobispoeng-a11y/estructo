@@ -192,6 +192,16 @@ def test_planta_no_terreno_ou_com_pilar_nascendo_gera_por_andar(exemplo):
     assert gr.assinatura(projeto, ed, tipo.id, base.indice) is None
 
 
+def test_ligacao_da_peca_pre_moldada_diferente_num_andar(exemplo, monkeypatch):
+    """PRE.6a: a ligação da viga pré-moldada depende dos pilares que terminam no andar, sem exceção da repetição."""
+    from estructo.modelo import ligacoes_pre_moldadas as lig
+    ed, tipo = exemplo.edificios[0], _tipo(exemplo)
+    viga = tipo.vigas[0].id
+    monkeypatch.setattr(lig, "ligacoes", lambda e, pid, k, criterios=(): {viga: [{"s": 0.0, "fator": 0.5 if k == 4 else 1.0}]})
+    de = {k: gr.representante(exemplo, ed, tipo.id, k) for k in range(2, 6)}
+    assert de[4] == 4 and de[5] == de[3] != 4
+
+
 def test_criterio_ou_modelo_novo_nao_usa_a_assinatura_antiga(exemplo):
     """As assinaturas guardadas são do edifício e dos critérios com que foram feitas."""
     from estructo.modelo import Criterio

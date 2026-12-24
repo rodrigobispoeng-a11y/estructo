@@ -730,7 +730,8 @@ def _retangulo_dente(p: am.PosicaoMuro) -> list:
 
 def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> float:
     """x do canto de baixo à esquerda do croqui do estribo do dente: depois do texto dos corridos do dente
-    («3x2 ø 8», `_chamada_viga`) e da altura do croqui (texto girado à esquerda dele)."""
+    («3x2 ø 8», `_chamada_viga`) e da altura do croqui (texto girado à esquerda dele). Com a base passando do dente (dente
+    sob o fuste), depois da ponta da base, com a chamada de baixo também fora dela, para não cair sobre os ferros."""
     m, mm = d.muro, f.mm
     x = float(m.dente_posicao) + float(m.dente_largura) + ROT_DX_MM * mm
     dist = next((q for q in det.posicoes if q.papel == "dist_dente"), None)
@@ -738,6 +739,12 @@ def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> flo
         n = len(dist.linhas) // 2
         primeira, ultima = f"{n}x2", f"ø {am._bitola(dist.phi)}"
         x += T_ROT_MM * mm * (len(primeira) + 1) + _largura(f, ultima, T_ROT_MM)   # como `_chamada_viga` os põe
+    if float(m.dente_posicao) + float(m.dente_largura) < float(m.largura_base) - 1e-6:
+        p = next(q for q in det.posicoes if q.papel == "dente")
+        xs = [a for a, _b in p.perfil]
+        chamada = f"{p.quantidade} N{p.N} ø {am._bitola(p.phi)} C/{sd.texto_cm(p.espacamento)}"
+        sobra = (_largura(f, chamada) - (max(xs) - min(xs))) / 2 - 1.5 * f.t      # o que a chamada passa do croqui
+        x = max(x, float(m.largura_base) + max(sobra, 0.0))
     return x + 2.0 * mm + 1.5 * f.t                  # 2 mm de folga e a altura do croqui, girada, à esquerda dele
 
 

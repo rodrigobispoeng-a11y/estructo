@@ -521,9 +521,14 @@ def mouse_solto_ao_fim():
     arrastando» e as miniaturas do modelo e as propostas da IA esperam para sempre nos testes seguintes do processo
     (test_miniaturas_modelo e test_mcp_m2b no CI). Deixam assim os testes de dois cliques que abrem outra janela (o
     segundo clique é solto nela): test_navegador, test_titulo_e_dimensao, test_cargas_editaveis_23_11. Ao fim de cada
-    teste, o botão que ficou apertado é solto."""
+    teste, o botão que ficou apertado é solto, e a tecla modificadora também (24/12/2026)."""
     yield
+    soltar_mouse_e_teclas()
+
+
+def soltar_mouse_e_teclas() -> None:
     from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QWidget
     # 29/11/2026: menu (popup) ou diálogo modal que um teste deixa aberto dá o mesmo efeito
     # («há um menu aberto» / «há uma janela de diálogo aberta»): as miniaturas esperavam para sempre nos lotes do CI.
@@ -534,11 +539,15 @@ def mouse_solto_ao_fim():
         aberto.close()
         QApplication.processEvents()
     botoes = QApplication.mouseButtons()
-    if botoes == Qt.MouseButton.NoButton:
+    # 24/12/2026: `keyClick(..., ShiftModifier)` deixa o Shift apertado para o Qt; no teste seguinte o `selectRow` de uma tabela
+    # de seleção múltipla não escolhe a linha (test_emissao::test_ok_desligado_sem_alteracao no pré-teste do #2107)
+    teclas = QApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier
+    if botoes == Qt.MouseButton.NoButton and not teclas:
         return
-    from PySide6.QtTest import QTest
     alvo = QWidget()
     alvo.show()
+    if teclas:
+        QTest.keyRelease(alvo, Qt.Key.Key_Shift)
     for botao in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
         if botoes & botao:
             QTest.mouseRelease(alvo, botao)

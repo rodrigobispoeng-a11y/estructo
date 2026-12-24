@@ -33,7 +33,7 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 
 ## Conferido nos exemplos (SE.9, 24/12/2026)
 
-- Várias sondagens: média do coeficiente de cada furo com o inverso da distância.
+- Várias sondagens: média ponderada pelo inverso da distância; na estaca, das grandezas do solo de cada metro.
 - Estaca: Aoki e Velloso com o NSPT do próprio metro no atrito e na ponta; a carga desce pelo atrito primeiro; recalque da ponta por Mindlin até o
   indeslocável da sondagem; E pela faixa do NSPT da leitura no fim de cada camada; encurtamento do fuste somado.
 - CRV do nó: a força que ele passa ao solo ÷ o recalque dele. CRH: n_h·z·diâmetro·1 m, z a partir da cabeça.
@@ -52,4 +52,4 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 
 ## Ainda sem confirmar
 
-A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto) e o radier: SE.9b.
+A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto) e o radier: SE.9c.

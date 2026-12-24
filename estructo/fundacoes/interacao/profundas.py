@@ -27,9 +27,11 @@ from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo.fundacoes.estacas.fundacalc import recalque as rec
 from estructo.fundacoes.interacao import padrao, rasas
+from estructo.fundacoes.interacao.fonte import Fonte, dados_da_estaca, nspt
 from estructo.fundacoes.interacao.perfis import Perfil
 
 PASSO = 1.0                              # m, discretização do fuste
+SEM_RESISTENCIA = "O NSPT é zero em toda a estaca: sem resistência não há como repartir a carga no solo."
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ def conferir_topo(topo: float) -> None:
 
 
 def _conferir_distancias(pos, vizinhas, diametro: float) -> None:
-    todas = [*pos, *((x, y) for x, y, _c in vizinhas)]
+    todas = [*pos, *(tuple(v[:2]) for v in vizinhas)]
     if any(math.dist(p, q) < diametro - 1e-6 for i, p in enumerate(pos) for q in todas[i + 1:]):
         raise ValueError("Há estacas sobrepostas: a distância entre os eixos é menor que o diâmetro.")
 
@@ -94,26 +96,12 @@ def _influencia(zs: np.ndarray) -> list[tuple[float, float]]:
     return list(zip([zs[0], *meio], [*meio, zs[-1]]))
 
 
-def _nspt(leituras, prof: float) -> float:
-    """A primeira leitura na profundidade `prof` ou abaixo dela; além da última, a última."""
-    return next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1])
-
-
 def _molas_horizontais(perfil: Perfil, topo: float, zs: np.ndarray, largura: float, par: pm.Parametros) -> list[float]:
-    leituras = sorted(perfil.spt)
-    if isinstance(par, padrao.ParametrosInteracao):            # o metro inteiro acima de cada nó, com o coeficiente do nó
-        return [0.0] + [par.coeficiente_horizontal(fm._solo_em(topo + (a + b) / 2.0, perfil.camadas), _nspt(leituras, topo + b), b)
-                        * largura * (b - a) for a, b in zip(zs, zs[1:])]
-
+    """Com os critérios do FundaCalc."""
     def reacao(z: float) -> float:
         cota = topo + z
-        return fm.modulo_horizontal(fm._solo_em(cota, perfil.camadas), _nspt(leituras, cota), z, par) * largura
+        return fm.modulo_horizontal(fm._solo_em(cota, perfil.camadas), nspt(perfil, cota), z, par) * largura
     return [reacao((a + b) / 2.0) * (b - a) for a, b in _influencia(zs)]
-
-
-def dados_da_estaca(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, fck: float | None):
-    return ce.DadosEstacaIsolada(nome=perfil.nome, tipo=tipo, diametro=diametro, topo=topo, ponta=topo + comprimento, fck=fck,
-                                 nivel_agua=perfil.nivel_agua, camadas=list(perfil.camadas), spt=list(perfil.spt))
 
 
 def cargas_no_bloco_rigido(flex: np.ndarray, pos, n: float, mx: float = 0.0, my: float = 0.0,
@@ -145,53 +133,51 @@ def cargas_no_bloco_rigido(flex: np.ndarray, pos, n: float, mx: float = 0.0, my:
     raise ValueError("As cargas das estacas do bloco não convergiram.")
 
 
-def _pela_ponta(cargas, lateral: float) -> np.ndarray:
-    """A fração da carga de cada estaca que chega à ponta: o que passa da resistência lateral (kN)."""
-    cargas = np.asarray(cargas, dtype=float)
-    return np.maximum(cargas - lateral, 0.0) / np.maximum(cargas, 1e-9)
+def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float):
+    """(cargas, recalques, flexibilidade da estaca isolada só com atrito) do bloco rígido, com a carga passada ao solo primeiro pelo atrito.
+    Troca o conjunto das pontas em carga até ele fechar."""
+    xs, ys = np.array(pos).T
+    # o bulbo do grupo desce ao menos este múltiplo da menor largura do bloco
+    fundo = 0.0 if len(pos) == 1 else fonte.ponta + fonte.par.indeslocavel_grupo * (min(np.ptp(xs), np.ptp(ys)) + fonte.res.geometria.d)
 
-
-def _atrito_primeiro(res, camadas, par, pos, vizinhas, n: float, mx: float, my: float, perfil: Perfil):
-    """(cargas, recalques, flexibilidade da estaca isolada só com atrito, fração da ponta) do bloco rígido, com a carga passada ao solo
-    primeiro pelo atrito. Troca o conjunto das pontas em carga até ele fechar."""
-    atrito, _rp, _total = rec.transferencia(res)
-    lateral = sum(d for _a, _b, d in atrito)
-    leituras = sorted(perfil.spt)
-
-    def modulo(solo, _a, b):
-        return par.modulo_do_solo(solo, _nspt(leituras, b))
-    so_atrito, w_atrito = rec.resposta_do_grupo(res, camadas, par, pos, resistencias=(atrito, 0.0, lateral), modulo=modulo)
-    so_ponta, w_ponta = rec.resposta_do_grupo(res, camadas, par, pos, resistencias=([], 1.0, 1.0), modulo=modulo)
-
-    def matriz(g, w, para):
-        return np.array([[g(None) + w if p == q else g(round(math.dist(p, q), 6)) for q in para] for p in pos])
-    fl, fp = matriz(so_atrito, w_atrito, pos), matriz(so_ponta, w_ponta, pos)
-    externo = np.zeros(len(pos))
-    comprimidas = [v for v in vizinhas if v[2] > 0.0]
-    if comprimidas:
-        eixos, q = [v[:2] for v in comprimidas], np.array([v[2] for v in comprimidas])
-        s = _pela_ponta(q, lateral)
-        externo = matriz(so_atrito, 0.0, eixos) @ (q * (1.0 - s)) + matriz(so_ponta, 0.0, eixos) @ (q * s)
+    def matriz(f: Fonte, eixos, base: float) -> np.ndarray:
+        d = np.array([[math.dist(p, q) for q in eixos] for p in pos])
+        return np.array(f.recalques(d.ravel(), fonte.cota_boca - fonte.ponta, base)).reshape(2, *d.shape)
+    fl, fp = matriz(fonte, pos, fundo)
+    no_atrito, na_ponta = fonte.encurtamento()
+    fl[np.diag_indices(len(pos))] += no_atrito
+    fp[np.diag_indices(len(pos))] += na_ponta
+    externo, por_fonte = np.zeros(len(pos)), {}
+    for x, y, q, *outra in vizinhas:
+        if q > 0.0:
+            por_fonte.setdefault(outra[0] if outra else fonte, []).append((x, y, q))
+    for f, grupo in por_fonte.items():
+        q = np.array([g[2] for g in grupo])
+        s = f.pela_ponta(q)
+        # o indeslocável do bloco vale também para o que a vizinha causa nele
+        ml, mp = matriz(f, [g[:2] for g in grupo], max(fundo, fonte.indeslocavel) + f.cota_boca - fonte.cota_boca)
+        externo += ml @ (q * (1.0 - s)) + mp @ (q * s)
     # w = fl·min(P; Rl) + fp·max(P − Rl; 0): linear enquanto não muda o conjunto das pontas em carga
-    em_carga = np.zeros(len(pos), dtype=bool)
+    em_carga, lateral = np.zeros(len(pos), dtype=bool), fonte.lateral
     for volta in range(20 * (len(pos) + 1)):
         flex = np.where(em_carga, fp, fl)
         parcela_fixa = (fl - fp)[:, em_carga].sum(axis=1) * lateral
         cargas, recalques = cargas_no_bloco_rigido(flex, pos, n, mx, my, externo + parcela_fixa)
         trocam = np.flatnonzero((cargas > lateral) != em_carga)
         if not len(trocam):
-            return cargas, recalques, fl[0, 0], _pela_ponta(cargas, lateral)
+            return cargas, recalques, fl[0, 0]
         if volta > len(pos):             # uma por vez, para não alternar
             trocam = trocam[np.argmax(np.abs(cargas[trocam] - lateral))]
         em_carga[trocam] = ~em_carga[trocam]
     raise ValueError("A repartição da carga entre o fuste e a ponta não convergiu.")
 
 
-def estacas_do_grupo(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, pos, n: float, mx: float = 0.0,
+def estacas_do_grupo(perfil, tipo: str, diametro: float, topo: float, comprimento: float, pos, n: float, mx: float = 0.0,
                      my: float = 0.0, *, vizinhas=(), fck: float | None = None, passo: float = PASSO,
                      par: pm.Parametros | None = None) -> list[EstacaNoGrupo]:
-    """As estacas verticais iguais do bloco rígido, nas posições `pos` (m), com as molas do solo nó a nó. `vizinhas`:
-    [(x, y, carga em kN)] das estacas de outros blocos, iguais a estas, nos mesmos eixos. `topo`: profundidade da cabeça (m).
+    """As estacas verticais iguais do bloco rígido, nas posições `pos` (m), com as molas do solo nó a nó. `perfil`: um `Perfil` ou
+    [(Perfil, peso)]. `vizinhas`: [(x, y, carga em kN)] das estacas de outros blocos, iguais a estas, nos mesmos eixos, ou
+    (x, y, carga, `Fonte`) quando o solo ou a estaca delas é outro. `topo`: profundidade da cabeça (m, da boca do primeiro furo).
     A estaca que não penetra na rocha sã para no topo dela, com aviso: o fuste devolvido tem esse comprimento."""
     if n <= 0.0:
         raise ValueError("O bloco precisa de carga vertical de compressão.")
@@ -199,39 +185,47 @@ def estacas_do_grupo(perfil: Perfil, tipo: str, diametro: float, topo: float, co
     conferir_topo(topo)
     _conferir_distancias(pos, vizinhas, diametro)
     par = par or padrao.parametros(diametro)
-    res = ce.calcular(dados_da_estaca(perfil, tipo, diametro, topo, comprimento, fck), par)
-    atrito, rp, total = rec.transferencia(res)
-    if total <= 0.0:
-        raise ValueError("O NSPT é zero em toda a estaca: sem resistência não há como repartir a carga no solo.")
-    camadas = [calc.Camada(float(c.topo), float(c.base), c.solo) for c in perfil.camadas]
-    primeiro = isinstance(par, padrao.ParametrosInteracao)
-    if primeiro:
-        cargas, recalques, isolada, na_ponta = _atrito_primeiro(res, camadas, par, pos, vizinhas, n, mx, my, perfil)
+    avisos, pedido = [], comprimento
+    if isinstance(par, padrao.ParametrosInteracao):
+        f = Fonte(perfil, tipo, diametro, topo, comprimento, fck=fck, par=par)
+        res, perfis, total, comprimento, ea, ei = f.res, [p for p, _w in f.perfis], f.resistencia, f.comprimento, f.ea, f.ei
+        if total <= 0.0:
+            raise ValueError(SEM_RESISTENCIA)
+        cargas, recalques, isolada = _atrito_primeiro(f, pos, vizinhas, n, mx, my)
+        na_ponta = f.pela_ponta(cargas)
+        zs = dividir(comprimento, passo)
+        # cada nó leva o trecho inteiro acima dele, no atrito e na horizontal
+        no_atrito = np.append(0.0, np.diff([f.acumulado(z) for z in zs]))
+        kh = [0.0] + [f.coeficiente_horizontal(a, b) * res.geometria.d * (b - a) for a, b in zip(zs, zs[1:])]
+        if cargas.max() > total + 1e-6:
+            avisos.append(f"carga de {fm._n(cargas.max(), 0)} kN numa estaca, acima da resistência de ruptura do solo, "
+                          f"{fm._n(total, 0)} kN")
     else:
+        if not isinstance(perfil, Perfil) or any(len(v) > 3 for v in vizinhas):
+            raise ValueError("A média das sondagens e as vizinhas diferentes pedem os critérios da interação solo-estrutura.")
+        res = ce.calcular(dados_da_estaca(perfil, tipo, diametro, topo, comprimento, fck), par)
+        atrito, rp, total = rec.transferencia(res)
+        if total <= 0.0:
+            raise ValueError(SEM_RESISTENCIA)
+        camadas = [calc.Camada(float(c.topo), float(c.base), c.solo) for c in perfil.camadas]
         g, encurtamento = rec.resposta_do_grupo(res, camadas, par, pos)
         flex = np.array([[g(None) + encurtamento if i == j else g(round(math.dist(p, q), 6)) for j, q in enumerate(pos)]
                          for i, p in enumerate(pos)])
         externo = [sum(c * g(round(math.dist(p, (x, y)), 6)) for x, y, c in vizinhas if c > 0.0) for p in pos]
         cargas, recalques = cargas_no_bloco_rigido(flex, pos, n, mx, my, externo)
-        isolada, na_ponta = flex[0, 0], np.full(len(pos), rp / total)
-    geo = res.geometria
-    avisos = []
-    if res.estaca.ponta < topo + comprimento - 1e-6:
-        comprimento = res.estaca.ponta - topo
-        avisos.append(f"a estaca para na rocha sã, com {fm._n(comprimento, 2)} m de comprimento")
-    curta = fm.aviso_sondagem_curta(max(c.base for c in perfil.camadas), res.estaca.ponta, geo.d)
+        isolada, na_ponta, perfis, comprimento = flex[0, 0], np.full(len(pos), rp / total), [perfil], res.estaca.ponta - topo
+        ea = calc.modulo_concreto(res.estrutural.fck_concreto, par) * 1000.0 * res.geometria.ac
+        ei = ea / res.geometria.ac * fm._inercia(res.geometria)
+        zs = dividir(comprimento, passo)
+        # metade de cada trecho vizinho, para o encurtamento sair igual ao do atrito distribuído
+        trecho = np.diff([rec._acumulado(atrito, topo + z) for z in zs]) / (sum(d for _a, _b, d in atrito) or 1.0)
+        no_atrito = (np.append(trecho, 0.0) + np.append(0.0, trecho)) / 2.0
+        kh = _molas_horizontais(perfil, topo, zs, res.geometria.d, par)
+    if comprimento < pedido - 1e-6:
+        avisos.insert(0, f"a estaca para na rocha sã, com {fm._n(comprimento, 2)} m de comprimento")
+    curta = fm.aviso_sondagem_curta(max(c.base for p in perfis for c in p.camadas), topo + comprimento, res.geometria.d)
     if curta:
         avisos.append(curta)
-    ea = calc.modulo_concreto(res.estrutural.fck_concreto, par) * 1000.0 * geo.ac
-    ei = ea / geo.ac * fm._inercia(geo)
-    zs = dividir(comprimento, passo)
-    if cargas.max() > total + 1e-6:
-        avisos.append(f"carga de {fm._n(cargas.max(), 0)} kN numa estaca, acima da resistência de ruptura do solo, {fm._n(total, 0)} kN")
-    lateral = sum(d for _a, _b, d in atrito)
-    trecho = np.diff([rec._acumulado(atrito, topo + z) for z in zs]) / (lateral or 1.0)
-    # o atrito em cada nó: o do metro acima ou, com os critérios do FundaCalc, metade de cada trecho vizinho
-    no_atrito = np.append(0.0, trecho) if primeiro else (np.append(trecho, 0.0) + np.append(0.0, trecho)) / 2.0
-    kh = _molas_horizontais(perfil, topo, zs, geo.d, par)
     saida = []
     for p, w, s in zip(cargas, recalques, na_ponta):
         # tracionada: as molas de uma estaca só, a carga unitária
@@ -262,7 +256,11 @@ def tubulao(perfil: Perfil, fuste: float, base: float, topo: float, comprimento:
     par = par or padrao.parametros(fuste)
     kv = rasas.base_circular(perfil, base, topo + comprimento, metodo, **opcoes).kv
     zs = dividir(comprimento, passo)
-    kh = _molas_horizontais(perfil, topo, zs, fuste, par)
+    if isinstance(par, padrao.ParametrosInteracao):
+        kh = [0.0] + [par.coeficiente_horizontal(fm._solo_em(topo + (a + b) / 2.0, perfil.camadas), nspt(perfil, topo + b), b)
+                      * fuste * (b - a) for a, b in zip(zs, zs[1:])]
+    else:
+        kh = _molas_horizontais(perfil, topo, zs, fuste, par)
     nos = [MolaNo(float(z), 0.0, h) for z, h in zip(zs, kh)]
     nos[-1] = MolaNo(float(zs[-1]), kv * math.pi * base ** 2 / 4.0, kh[-1], kv * math.pi * base ** 4 / 64.0)
     return Fuste(tuple(nos), ecs * math.pi * fuste ** 2 / 4.0, ecs * math.pi * fuste ** 4 / 64.0)

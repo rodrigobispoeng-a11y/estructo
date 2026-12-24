@@ -1,0 +1,148 @@
+"""SE.9b: a estaca como fonte de recalque, com uma ou mais sondagens ponderadas. Sem Qt.
+
+Com várias sondagens, as grandezas do solo (atrito de cada trecho, resistência de ponta, E e ν de cada subcamada, coeficiente horizontal)
+são a média ponderada das dos furos na mesma cota, e a estaca é calculada uma vez nesse perfil médio. O recalque que ela causa num ponto é o
+da equação de Mindlin com o artifício de Steinbrenner nas subcamadas do perfil médio DELA, do ponto até o indeslocável (D-2796).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import numpy as np
+
+from estructo.fundacoes import molas as fm
+from estructo.fundacoes.estacas import calculadora as ce
+from estructo.fundacoes.estacas.fundacalc import calculo as calc
+from estructo.fundacoes.estacas.fundacalc import recalque as rec
+from estructo.fundacoes.interacao import padrao
+from estructo.fundacoes.interacao.perfis import Perfil
+
+FATIA = 0.10                             # m, do atrito
+ANEIS = 40                               # da ponta
+
+
+def nspt(perfil: Perfil, prof: float) -> float:
+    """A primeira leitura na profundidade `prof` ou abaixo dela; além da última, a última."""
+    leituras = sorted(perfil.spt)
+    return next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1])
+
+
+def dados_da_estaca(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento: float, fck: float | None):
+    return ce.DadosEstacaIsolada(nome=perfil.nome, tipo=tipo, diametro=diametro, topo=topo, ponta=topo + comprimento, fck=fck,
+                                 nivel_agua=perfil.nivel_agua, camadas=list(perfil.camadas), spt=list(perfil.spt))
+
+
+def na_mesma_boca(perfil: Perfil, cota: float) -> Perfil:
+    """O furo com as profundidades contadas da `cota` (m). A primeira camada sobe ou é cortada até ela."""
+    d = cota - perfil.cota_boca
+    if abs(d) < 1e-9:
+        return perfil
+    camadas = [replace(c, topo=max(c.topo + d, 0.0), base=c.base + d) for c in perfil.camadas if c.base + d > 1e-9]
+    spt = tuple((z + d, n) for z, n in perfil.spt if z + d > 1e-9)
+    if not camadas or not spt:
+        raise ValueError(f"A {perfil.nome} termina acima do terreno da obra.")
+    camadas[0] = replace(camadas[0], topo=0.0)
+    return replace(perfil, camadas=tuple(camadas), spt=spt, cota_boca=cota, nivel_agua=None if perfil.nivel_agua is None else
+                   max(perfil.nivel_agua + d, 0.0))
+
+
+def mindlin(c, r, z, nu):
+    """Recalque × E (1/m) por kN aplicado à profundidade `c`, à distância `r`, na profundidade `z`; vetorial."""
+    r1, r2 = np.sqrt(r * r + (z - c) ** 2), np.sqrt(r * r + (z + c) ** 2)
+    a = 3.0 - 4.0 * nu
+    return (1.0 + nu) / (8.0 * math.pi * (1.0 - nu)) * (
+        a / r1 + (8.0 * (1.0 - nu) ** 2 - a) / r2 + (z - c) ** 2 / r1 ** 3 + (a * (z + c) ** 2 - 2.0 * c * z) / r2 ** 3
+        + 6.0 * c * z * (z + c) ** 2 / r2 ** 5)
+
+
+class Fonte:
+    """`perfis`: um `Perfil` ou [(Perfil, peso)], como os de `perfis.pesos`; as profundidades contam da boca do primeiro."""
+
+    def __init__(self, perfis, tipo: str, diametro: float, topo: float, comprimento: float, *, fck: float | None = None,
+                 par: padrao.ParametrosInteracao | None = None):
+        perfis = [(perfis, 1.0)] if isinstance(perfis, Perfil) else list(perfis)
+        if not perfis or abs(sum(w for _p, w in perfis) - 1.0) > 1e-6:
+            raise ValueError("Os pesos das sondagens devem somar 1.")
+        self.par = par = par or padrao.parametros(diametro)
+        self.cota_boca = perfis[0][0].cota_boca
+        self.perfis = perfis = [(na_mesma_boca(p, self.cota_boca), w) for p, w in perfis]
+        self.topo = topo
+        while True:                      # a rocha sã de qualquer furo encurta a estaca
+            res = [ce.calcular(dados_da_estaca(p, tipo, diametro, topo, comprimento, fck), par) for p, _w in perfis]
+            ponta = min(r.estaca.ponta for r in res)
+            if ponta > topo + comprimento - 1e-6:
+                break
+            comprimento = ponta - topo
+        self.comprimento, self.ponta, self.res = comprimento, topo + comprimento, res[0]
+        partes = [rec.transferencia(r) for r in res]
+        self.atrito = [(a, b, d * w) for (at, _p, _t), (_f, w) in zip(partes, perfis) for a, b, d in at]
+        self.lateral = sum(d for _a, _b, d in self.atrito)
+        self.resistencia = self.lateral + sum(rp * w for (_a, rp, _t), (_f, w) in zip(partes, perfis))
+        geo = self.res.geometria
+        self.ea = calc.modulo_concreto(self.res.estrutural.fck_concreto, par) * 1000.0 * geo.ac
+        self.ei = self.ea / geo.ac * fm._inercia(geo)
+        fim = max(max(c.base for c in p.camadas) for p, _w in perfis)
+        self.indeslocavel = max(self.ponta + max(par.indeslocavel_m, 0.0), fim if par.indeslocavel_fim_sondagem else 0.0)
+        # cargas unitárias: (fração, profundidade, raio)
+        fatias = []
+        for a, b, d in self.atrito:
+            k = max(1, math.ceil((b - a) / FATIA))
+            fatias += [(d / self.lateral / k, a + (i + 0.5) * (b - a) / k) for i in range(k)] if self.lateral else []
+        self._fuste = np.array(fatias).reshape(-1, 2)
+        borda = np.linspace(0.0, geo.d_ponta / 2.0, ANEIS + 1)
+        area = np.diff(borda ** 2)
+        self._ponta = (area / area.sum(), 2.0 / 3.0 * np.diff(borda ** 3) / area)
+        self._memoria: dict = {}
+
+    def solo_na(self, meio: float, fim: float, grandeza) -> np.ndarray:
+        """Média ponderada de `grandeza(solo, n)` nos furos: o solo na profundidade `meio` e o NSPT na `fim`."""
+        return sum(w * np.asarray(grandeza(fm._solo_em(meio, p.camadas), nspt(p, fim)), dtype=float) for p, w in self.perfis)
+
+    def coeficiente_horizontal(self, a: float, b: float) -> float:
+        """kN/m³ no nó à profundidade `b` (m) da cabeça, com o solo do trecho a–b."""
+        return float(self.solo_na(self.topo + (a + b) / 2.0, self.topo + b,
+                                  lambda solo, n: self.par.coeficiente_horizontal(solo, n, b)))
+
+    def subcamadas(self, prof: float, fundo: float) -> np.ndarray:
+        """[(início, fim, E em kPa, ν)] a cada metro de `prof` a `fundo`, com o solo e o NSPT do fim de cada metro, como a referência."""
+        zs = np.append(np.arange(prof, fundo - 1e-6, 1.0), fundo)
+        return np.array([(a, b, *self.solo_na(b - 1e-6, b, self.par.modulo_do_solo)) for a, b in zip(zs, zs[1:])])
+
+    def recalques(self, distancias, cota: float | None = None, fundo: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+        """(pelo atrito, pela ponta) em m/kN, em pontos às `distancias` (m) do eixo; 0 é a própria estaca, no raio dela. `cota` absoluta dos
+        pontos (a da ponta, por padrão), no máximo na boca; `fundo`: o indeslocável mínimo (m, da boca)."""
+        prof = self.ponta if cota is None else max(self.cota_boca - cota, 0.0)
+        fundo = max(fundo, self.indeslocavel)
+        d = np.atleast_1d(np.round(np.asarray(distancias, dtype=float), 6))
+        if fundo <= prof + 1e-6:
+            return np.zeros(len(d)), np.zeros(len(d))
+        chaves = [(x, round(prof, 6), round(fundo, 6)) for x in d]
+        faltam = sorted({k[0] for k in chaves if k not in self._memoria})
+        if faltam:
+            a, b, e, nu = (v[:, None] for v in self.subcamadas(prof, fundo).T)
+
+            def soma(q, c, r):
+                return float((q * (mindlin(c, r, a, nu) - mindlin(c, r, b, nu)) / e).sum())
+            peso, raio = self._ponta
+            for x in faltam:
+                fuste = soma(*self._fuste.T, x or self.res.geometria.d / 2.0) if len(self._fuste) else 0.0
+                self._memoria[(x, round(prof, 6), round(fundo, 6))] = (fuste, soma(peso, self.ponta, raio if x == 0.0 else np.full(ANEIS, x)))
+        return tuple(np.array([self._memoria[k] for k in chaves]).T)
+
+    def encurtamento(self) -> tuple[float, float]:
+        """m/kN do fuste, da cabeça à ponta: com a carga toda no atrito e com ela toda na ponta."""
+        ponta = self.comprimento / self.ea
+        if not self.lateral:
+            return ponta, ponta
+        # cada fatia de atrito encurta o fuste acima dela
+        return float(self._fuste[:, 0] @ (self._fuste[:, 1] - self.topo)) / self.ea, ponta
+
+    def acumulado(self, z: float) -> float:
+        """A fração do atrito acima da profundidade `z` (m, da cabeça)."""
+        return rec._acumulado(self.atrito, self.topo + z) / self.lateral if self.lateral else 0.0
+
+    def pela_ponta(self, cargas) -> np.ndarray:
+        """A fração da carga que chega à ponta: o que passa da resistência lateral."""
+        cargas = np.asarray(cargas, dtype=float)
+        return np.maximum(cargas - self.lateral, 0.0) / np.maximum(cargas, 1e-9)

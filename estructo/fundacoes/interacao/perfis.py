@@ -2,7 +2,8 @@
 
 Cinco critérios: a média das duas sondagens mais próximas (padrão), a de todas, as duas com peso pelo inverso da distância; a
 média simples de todas; só a mais próxima; ou um furo escolhido. A média é a do coeficiente calculado em cada furo, não a do
-NSPT, porque as camadas de dois furos não se correspondem (hipótese D-2790).
+NSPT, porque as camadas de dois furos não se correspondem (D-2790). A mola vertical da estaca, que não é linear nele, usa o perfil médio das
+grandezas do solo (`fonte.Fonte`, com os `pesos` daqui).
 """
 from __future__ import annotations
 

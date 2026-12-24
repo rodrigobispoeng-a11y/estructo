@@ -470,24 +470,6 @@ def _taxa(malhas, reforcos, direcao: str, caixa, d: float) -> float:
     return min(2.0, as_ / (100.0 * 100.0 * d) * 100.0)
 
 
-def distancias_ao_bordo(laje, local, centro, ang: float, d: float) -> dict[str, float]:
-    """Face do pilar → distância (cm) dela ao contorno da laje, a menor entre as do meio da face e as das pontas de C′, a 2d dos
-    lados do pilar. `local`: a seção no sistema do pilar, girada de −`ang` em torno de `centro`."""
-    from estructo.puncao import do_modelo as dm
-    from estructo.puncao.calcpunc import parametros as pp
-    contorno = [dm._girar(tuple(map(float, q[:2])), -ang, centro) if ang else tuple(map(float, q[:2])) for q in laje.contorno]
-    x0, x1, y0, y1 = dm._caixa(local)
-    xs, ys = ((a - 2.0 * d, (a + b) / 2.0, b + 2.0 * d) for a, b in ((x0, x1), (y0, y1)))
-    raios = {pp.ESQUERDA: ((-1.0, 0.0), [(x0, y) for y in ys]), pp.DIREITA: ((1.0, 0.0), [(x1, y) for y in ys]),
-             pp.INFERIOR: ((0.0, -1.0), [(x, y0) for x in xs]), pp.SUPERIOR: ((0.0, 1.0), [(x, y1) for x in xs])}
-    saida = {}
-    for lado, (direcao, pontos) in raios.items():
-        # a ponta de C′ que já caiu fora da laje não existe: ali o contorno abriu no outro bordo
-        dentro = [p for i, p in enumerate(pontos) if i == 1 or pg.ponto_no_poligono(p, contorno) != pg.FORA]
-        saida[lado] = 100.0 * min(dm.alcance_no_poligono(contorno, p, direcao) for p in dentro)
-    return saida
-
-
 def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malhas, reforcos, par) -> tuple[list, list[str]]:
     """([PuncaoPilar], o que não foi verificado). `esforcos`: pilar → [(combinação de ELU, N, Mx, My)], a ação do pilar no radier (kN, kN·m, eixos globais)."""
     from estructo.puncao import do_modelo as dm
@@ -523,11 +505,14 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
             if cp.circular and cp.posicao != "interno":
                 raise dm.ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
-            bordo = None if cp.circular or not aberto else distancias_ao_bordo(laje, local, centro, ang, d)
+            borda = None
+            if aberto and not cp.circular:
+                pontos = [dm._girar(q, -ang, centro) if ang else q for q in ((float(z[0]), float(z[1])) for z in laje.contorno)]
+                borda = tuple(((x - centro[0]) * 100.0, (y - centro[1]) * 100.0) for x, y in pontos)
             entrada = calc.Entrada(cp, calc.Laje(h=laje.espessura * 100.0, dx=dx, dy=dy, fck=par.fck, rho_x=rho[0], rho_y=rho[1],
                                                  cobrimento=par.cobrimento * 100.0),
-                                   dm.carregamentos(es, frozenset() if bordo is not None else cp.livres), calc.ArmaduraPuncao(tipo, phi),
-                                   dm.furos_perto(laje, centro, caixa, d, ang), crit, bordo=bordo)
+                                   dm.carregamentos(es, frozenset() if borda is not None else cp.livres), calc.ArmaduraPuncao(tipo, phi),
+                                   dm.furos_perto(laje, centro, caixa, d, ang), crit, contorno_laje=borda)
             p = dm.PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, cp.posicao, centro, entrada, es, angulo=ang)
             p.resultado = calc.calcular(entrada)
             p.detalhamento = dt.detalhar(p.resultado)

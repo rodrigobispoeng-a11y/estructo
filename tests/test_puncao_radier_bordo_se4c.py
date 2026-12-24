@@ -45,7 +45,7 @@ def test_pilares_retangulares_e_faceado(nome):
     faceado perde a face do bordo e metade das laterais."""
     b, h, fz, mx, my, bordo, tau_c, contornos, momentos = OUTROS[nome]
     e = calc.Entrada(calc.Pilar(nome, b, h), calc.Laje(h=60.0, dx=D, fck=30.0, rho_x=0.16, rho_y=0.16), [calc.Carregamento("1", fz, mx, -my)],
-                     calc.ArmaduraPuncao(pp.STUD, 10.0), criterios=pp.Criterios(rho_das_barras=False), bordo=dict.fromkeys(pp.LADOS, 1e4) | bordo)
+                     calc.ArmaduraPuncao(pp.STUD, 10.0), criterios=pp.Criterios(rho_das_barras=False), contorno_laje=_laje(b, h, bordo))
     r = calc.calcular(e)
     assert r.c.tau_sd == pytest.approx(tau_c, abs=0.0055)
     (esf,) = r.esforcos
@@ -57,11 +57,17 @@ def test_pilares_retangulares_e_faceado(nome):
         assert (m["y"], m["x"]) == pytest.approx(impressos, rel=0.003, abs=0.02)
 
 
+def _laje(b: float, h: float, bordo: dict) -> tuple:
+    """O retângulo da laje no sistema do pilar b × h, com as distâncias das faces aos bordos; 100 m onde não há bordo."""
+    e, d, i, s = (float(bordo.get(k, 1e4)) for k in (pp.ESQUERDA, pp.DIREITA, pp.INFERIOR, pp.SUPERIOR))
+    x0, x1, y0, y1 = -b / 2 - e, b / 2 + d, -h / 2 - i, h / 2 + s
+    return (x0, y0), (x1, y0), (x1, y1), (x0, y1)
+
+
 def _entrada(nome: str) -> calc.Entrada:
     fz, mx, my, bordo = TQS[nome][:4]
-    longe = dict.fromkeys(pp.LADOS, 1000.0)
     return calc.Entrada(calc.Pilar(nome, 40.0, 40.0), calc.Laje(h=60.0, dx=D, fck=30.0, rho_x=0.16, rho_y=0.16), [calc.Carregamento("1", fz, mx, -my)],
-                        calc.ArmaduraPuncao(pp.STUD, 10.0), criterios=pp.Criterios(rho_das_barras=False), bordo=longe | bordo)
+                        calc.ArmaduraPuncao(pp.STUD, 10.0), criterios=pp.Criterios(rho_das_barras=False), contorno_laje=_laje(40, 40, bordo))
 
 
 @pytest.mark.parametrize("nome", TQS)
@@ -102,20 +108,56 @@ def test_armadura_de_um_contorno(nome, as_):
 def test_corte_no_bordo_a_mao():
     """Quadrado de 40 com o contorno a 100 e o bordo de baixo a 80 da face: a reta fica a 60 da face e corta os dois arcos de baixo em
     asen(0,6). Sobram três faces, dois quadrantes e os dois pedaços."""
-    c = geo.cortar_no_bordo(geo.contorno_retangular(40.0, 40.0, 100.0), {pp.INFERIOR: -80.0})
+    inteiro = geo.contorno_retangular(40.0, 40.0, 100.0)
+    c = geo.cortar_no_bordo(inteiro, _laje(40, 40, {pp.INFERIOR: 80}), 40.0, 40.0)
     assert c.comprimento == pytest.approx(3 * 40.0 + 100.0 * math.pi + 2 * 100.0 * math.asin(0.6))
-    assert c.centroide[0] == pytest.approx(0.0, abs=1e-9) and c.centroide[1] > 0.0
+    assert c.centroide[0] == pytest.approx(0.0, abs=1e-6) and c.centroide[1] > 0.0
     # o pilar no meio da laje fica com o contorno inteiro
-    assert geo.cortar_no_bordo(c, {pp.SUPERIOR: 500.0}).comprimento == pytest.approx(c.comprimento)
+    assert geo.cortar_no_bordo(inteiro, _laje(40, 40, {}), 40.0, 40.0).comprimento == pytest.approx(inteiro.comprimento)
 
 
-def test_radier_do_modelo_usa_as_distancias_ao_bordo():
-    """EST-RADIER-3: a face de cada pilar ao bordo sai do contorno da laje, em cm; com o critério em «Não», a borda livre na face."""
+def test_pilar_girado_e_corte_pelo_lado_real():
+    """Bordo a 45° do pilar de 40, a 120 do centro (x + y = −120√2). A meia dimensão do pilar nessa direção é 20√2: a reta do corte é
+    x + y = −120√2 + 40 = −129,7. O contorno a 113 tem as faces em x = −133 e y = −133: o corte cai nelas em 3,3 e tira o quadrante do canto
+    e 23,3 de cada face."""
+    n, longe = 120.0 * math.sqrt(2.0), 1e4
+    inteiro = geo.contorno_retangular(40.0, 40.0, 113.0)
+    c = geo.cortar_no_bordo(inteiro, [(-n + longe, -longe), (longe, longe), (-longe, -n + longe)], 40.0, 40.0)
+    corte = 133.0 - (n - 40.0)
+    assert corte == pytest.approx(3.29, abs=0.01)
+    assert c.comprimento == pytest.approx(inteiro.comprimento - 113.0 * math.pi / 2.0 - 2.0 * (20.0 + corte))
+
+
+def test_laje_em_l_com_canto_reentrante():
+    """O contorno que passa pelo canto reentrante perde o que cai fora da laje: conferido ponto a ponto, a 1 cm."""
+    laje = [(-550.0, -250.0), (850.0, -250.0), (850.0, 150.0), (150.0, 150.0), (150.0, 550.0), (-550.0, 550.0)]
+    c = geo.cortar_no_bordo(geo.contorno_retangular(40.0, 40.0, 226.0), laje, 40.0, 40.0)
+    for p in c.pecas:
+        for i in range(101):
+            x, y = p.ponto(i / 100.0)
+            assert not (x > 130.01 and y > 130.01) and y > -230.01
+    # a reta de baixo (−230) tira a face de baixo e as pontas dos dois arcos; em cima, o quadrante do canto reentrante sai entre as
+    # retas x = 130 e y = 130, a 110 do centro do arco
+    pontas = 2.0 * (math.pi / 2.0 - math.asin(210.0 / 226.0))
+    reentrante = math.pi / 2.0 - 2.0 * math.asin(110.0 / 226.0)
+    assert c.comprimento == pytest.approx(3 * 40.0 + 226.0 * (2.0 * math.pi - pontas - reentrante))
+
+
+@pytest.mark.parametrize("contorno_aberto", [True, False])
+def test_radier_do_tqs_do_lancamento_a_puncao(contorno_aberto):
+    """EST-RADIER-3 inteiro no Estructo: τSd a 2d do TQS nos pilares que pedem armadura. Confere os sinais e a geometria no fluxo inteiro, não a
+    precisão (essa é a dos testes acima, com as ações e o d do TQS). Aqui o d é o das barras reais, 54,2 contra 56,5 cm, e τSd varia com cerca de 1/d²
+    (o contorno está a 2d): 8,7 %, mais 2 % dos esforços: 11 %. Com o critério em «Não», volta o u* da 19.5.2.3."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes import radier as ra
-    from tools.obra_padrao_radier_tqs import PILARES_BORDO, projeto_radier_bordo
-    laje = projeto_radier_bordo().edificios[0].pavimentos[0].lajes[0]
-    for (x, y, b, h), esperado in zip(PILARES_BORDO, ((185, 1185, 70, 670), (170, 1170, 685, 85), (680, 680, 0, 740), (680, 680, 740, 20),
-                                                      (1260, 80, 70, 690), (1270, 90, 660, 60))):
-        local = [(x + i * b / 2, y + j * h / 2) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        d = ra.distancias_ao_bordo(laje, local, (x, y), 0.0, 0.565)
-        assert [d[k] for k in (pp.ESQUERDA, pp.DIREITA, pp.INFERIOR, pp.SUPERIOR)] == pytest.approx(esperado, abs=1e-6)
+    from estructo.modelo import Criterio
+    from tools.obra_padrao_radier_tqs import projeto_radier_bordo
+    proj = projeto_radier_bordo()
+    ed = proj.edificios[0]
+    proj.criterios.append(Criterio("puncao_radier_contorno_aberto", contorno_aberto, "edifício", ed.id))
+    (r,) = ra.do_edificio(proj, ed, pm.portico_resolvido(proj, ed, "radier"))
+    tau = [p.resultado.c1.tau_sd for p in r.puncao]
+    if contorno_aberto:
+        assert tau[2:] == pytest.approx([1.12, 0.94, 0.67, 0.72], rel=0.11)
+    else:
+        assert all(p.entrada.contorno_laje is None for p in r.puncao) and tau[2] < 0.6

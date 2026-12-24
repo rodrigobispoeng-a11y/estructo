@@ -193,10 +193,10 @@ class Entrada:
     # não são borda livre sai, como o de abertura.
     direcao_armadura: str = "xy"
     faces_viga: frozenset[str] = frozenset()
-    # Estructo SE.4c (D-2815): pilar recuado do bordo: lado → distância da face ao bordo (cm), nos lados que o têm. O
-    # contorno que o alcança abre antes dele (`_cortes_no_bordo`), sem u*, com o momento MSd − FSd·e* nas duas direções (sinais do L). A
-    # posição do pilar fica só para o detalhe. None: a borda livre passa pela face, a regra do CalcPunc
-    bordo: dict[str, float] | None = None
+    # Estructo SE.4c (D-2815): o contorno da laje no sistema do pilar (cm). Os contornos passam em volta do pilar inteiro e abrem perto dos
+    # bordos (`geometria.cortar_no_bordo`), sem u*, com o momento MSd − FSd·e* nas duas direções (sinais do L). A posição do pilar
+    # fica só para o detalhe. None: a borda livre passa pela face, a regra do CalcPunc
+    contorno_laje: tuple | None = None
 
     @property
     def so_extremidades_efetivo(self) -> bool:
@@ -462,6 +462,7 @@ class GeometriaContorno:
     completo: geo.Contorno
     reduzido: geo.Contorno
     excentricidade: geo.Contorno
+    aberto: bool = False                  # SE.4c: cortado perto do bordo da laje (`Entrada.contorno_laje`)
 
 
 # D55: faces de onde saem as linhas de armadura em cada direção
@@ -469,25 +470,14 @@ FACES_DA_DIRECAO = {"x": frozenset({pm.ESQUERDA, pm.DIREITA}),
                     "y": frozenset({pm.INFERIOR, pm.SUPERIOR})}
 
 
-def _cortes_no_bordo(entrada: Entrada, r: float) -> dict[str, float]:
-    """Lado → coordenada onde o contorno de afastamento r é cortado, nos que ele alcança: a meia dimensão do pilar (a perpendicular ao bordo)
-    do bordo da laje, a regra medida no TQS (D-2815). No pilar faceado, é o eixo dele."""
-    if entrada.bordo is None:
-        return {}
-    x0, x1, y0, y1 = entrada.pilar.caixa
-    face = {pm.ESQUERDA: (x0, -1.0, x1 - x0), pm.DIREITA: (x1, 1.0, x1 - x0), pm.INFERIOR: (y0, -1.0, y1 - y0), pm.SUPERIOR: (y1, 1.0, y1 - y0)}
-    livre = {lado: dist - face[lado][2] / 2.0 for lado, dist in entrada.bordo.items()}
-    return {lado: face[lado][0] + face[lado][1] * v for lado, v in livre.items() if v < r - TOL}
-
-
 def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
                     com_furos: bool = True) -> GeometriaContorno:
     p = entrada.pilar
-    sem_trecho = False
+    sem_trecho = aberto = False
     if p.circular:
         completo = geo.contorno_circular(p.diametro, r)
         reduzido = completo
-    elif entrada.bordo is not None:
+    elif entrada.contorno_laje is not None:
         # fechado em volta do pilar e cortado perto do bordo
         if p.com_reentrancia:
             sec = p.secao_l
@@ -496,7 +486,10 @@ def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
                         else geo.contorno_poligonal(sec.poligono, r))
         else:
             completo = geo.contorno_retangular(p.b, p.h, r)
-        completo = reduzido = geo.cortar_no_bordo(completo, _cortes_no_bordo(entrada, r))
+        x0, x1, y0, y1 = p.caixa
+        inteiro = completo.comprimento
+        completo = reduzido = geo.cortar_no_bordo(completo, list(entrada.contorno_laje), x1 - x0, y1 - y0)
+        aberto = completo.comprimento < inteiro - 1e-6
     elif p.com_reentrancia:
         # paralelos ao polígono circunscrito (19.5.2.6, Fig. 19.6); u* por trecho (D34). U e T (P.6d8, D-493): o
         # mesmo, com uma aresta de reentrância por quina reentrante
@@ -548,7 +541,7 @@ def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
         if entrada.criterios.furos_na_excentricidade:
             completo = geo.aplicar_furos(completo, entrada.furos, p.b, p.h, d, p.diametro, ret)
             excentricidade = reduzido
-    return GeometriaContorno(nome, r, completo, reduzido, excentricidade)
+    return GeometriaContorno(nome, r, completo, reduzido, excentricidade, aberto)
 
 
 def contorno_linha(entrada: Entrada, s: float) -> geo.Contorno:
@@ -581,7 +574,7 @@ def parcelas_momento(entrada: Entrada, g: GeometriaContorno, esf: Esforco,
     def tensao(k: float, m: float, w: float) -> float:
         return 10.0 * k * m / (w * d) if w > geo.EPS else 0.0
 
-    if entrada.bordo is not None:
+    if entrada.contorno_laje is not None and not p.circular:
         # SE.4c (D-2815): o contorno aberto no bordo recebe M − FSd·e*, com sinal, nas duas direções somadas
         parcelas = []
         for eixo in ("x", "y"):
@@ -665,7 +658,7 @@ def avaliar_contorno(entrada: Entrada, g: GeometriaContorno, esf: Esforco, d: fl
                                  math.inf, [], 0.0, math.inf, tau_rd, nome_rd)
     t_f = 10.0 * esf.f / (u * d)
     verificacoes = parcelas_momento(entrada, g, esf, d)
-    if u0 is not None and (_cortes_no_bordo(entrada, g.r) or not crit.momento_em_C):     # aberto: o momento é o do C′, F·e* dele (D-2815)
+    if u0 is not None and (g.aberto or not crit.momento_em_C):     # aberto: o momento é o do C′, F·e* dele (D-2815)
         verificacoes = []
     tau = t_f + max((sum(p.tensao for p in v) for v in verificacoes), default=0.0)
     t_pd = 10.0 * p_pd / (u * d) if p_pd and u0 is None else 0.0

@@ -1,5 +1,6 @@
 """Tempo de abrir cada tipo de folha no editor, até o quadro pintado. uso: raiz obra.estr saida.json [n_por_tipo] [perfil]"""
 import sys, os, time, json, re, statistics, cProfile, pstats, io
+for _s in (sys.stdout, sys.stderr): _s.reconfigure(encoding='utf-8', errors='replace')   # console do Windows em cp1252
 RAIZ = sys.argv[1]; sys.path.insert(0, RAIZ); os.chdir(RAIZ)
 ARQ, SAIDA = sys.argv[2], sys.argv[3]
 N = int(sys.argv[4]) if len(sys.argv) > 4 else 5
@@ -116,6 +117,7 @@ janela.definir_projeto(projeto, ARQ)
 for _ in range(int(os.environ.get('ESPERA','20'))):
     app.processEvents(); time.sleep(0.05)
 def rss():
+    if not os.path.exists('/proc/self/status'): return 0    # Windows: sem a conta da memória
     return int([l for l in open('/proc/self/status') if l.startswith('VmRSS')][0].split()[1])//1024
 print('rss antes do preparo', rss(), 'MB', flush=True)
 if os.environ.get('PREPARO_ESPERAR'):
@@ -133,8 +135,10 @@ if os.environ.get('PREPARO_ESPERAR'):
         if pr is not None and not pr.ocupado() and getattr(janela, '_caixas_gerador', None) is None and time.perf_counter() - t0p > 3: break
         if time.perf_counter() - t0p > 900: break
     from estructo_ui.folha import desenho_vista as _dv
-    import resource
-    print(f"preparo: {time.perf_counter()-t0p:.1f} s, {pr.preparados if pr else None} moldes, {_dv._peso_guardado/2**20:.0f} MB de moldes, maxrss {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1e3:.0f} MB, rss {rss()} MB", flush=True)
+    try:
+        import resource; pico = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e3
+    except ImportError: pico = 0                            # Windows
+    print(f"preparo: {time.perf_counter()-t0p:.1f} s, {pr.preparados if pr else None} moldes, {_dv._peso_guardado/2**20:.0f} MB de moldes, maxrss {pico:.0f} MB, rss {rss()} MB", flush=True)
 def tipo(f):
     t = re.sub(r"[\d]+$", "", (f.titulo or "").strip()).strip()
     return t or "(sem título)"

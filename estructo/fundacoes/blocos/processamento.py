@@ -451,35 +451,33 @@ def comparar_ancoragem(env, resultado, contrato, arm) -> list:
     return saida
 
 
-def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1) -> ProcessamentoBlocos:
+def acoes_do_portico(projeto, edificio, portico):
+    """O que os blocos leem do pórtico (`pilares_do_modelo.AcoesNasFundacoes`): ELU e características, depois as
+    frequentes (abertura de fissuras, Q.6e)."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    return pm.acoes_nas_fundacoes(projeto, edificio, portico, (("ELU", "característica"), ("frequente",)))
+
+
+def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1, acoes=None) -> ProcessamentoBlocos:
     """Dimensionamento › Fundações › Dimensionar (blocos): o pórtico do edifício e o cálculo de todos os blocos.
     `pilares`: o processamento dos pilares (`pilares.processamento.ProcessamentoPilares`), que dá a armadura dos
     arranques (Q.5d3, D-2070); sem ele, o arranque tracionado fica com a força provisória e o bloco não detalha.
     `processos` > 1 (PG.61, processamento global): a conta de cada bloco num processo de trabalho, a mesma chamada do
-    serial."""
+    serial. `acoes` (PG.64): o `acoes_do_portico` já calculado, no lugar do pórtico."""
     from estructo.fundacoes.blocos import arranque as arq
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.blocos import fissuracao as fs
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
-    portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
-    snap, resultados, combs, avisos = portico
+    if acoes is None:
+        portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
+        acoes = acoes_do_portico(projeto, edificio, portico)
+    todas, acoes, tipos, avisos = acoes
     avisos = list(avisos)
-    from estructo.analitico import sobrecarga_reduzida as sr
-    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
-    uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
-    freq = [c for c in combs if c.finalidade == "frequente"]
-    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs,
-                                                       portico=portico)                          # S.11e4, D-374
-    avisos += av
-    # S.11e3g2 (D-1054) e D-2022: a envoltória com o VTN (área dos pilares × MULAXI nas verticais) e com a transição
-    # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS
-    todas, acoes = pm.acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis + freq, mapa, avisos)
     uteis = [c for c in todas if c.finalidade != "frequente"]
     freq = [c for c in todas if c.finalidade == "frequente"]
     wk_lim = fs.wk_limite(getattr(edificio, "caa_projeto", None))
-    tipos = tipos_dos_casos(snap)
     crit_proj = getattr(projeto, "criterios", ()) or ()
     nomes = {p.id: p.nome for p in edificio.pilares}
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}

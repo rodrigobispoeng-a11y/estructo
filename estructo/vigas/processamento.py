@@ -1128,7 +1128,7 @@ def _longo_por_parcelas(snapshot, qp, projeto, edificio, arm, dif):
         i = eg.incrementos_do_criterio(projeto, edificio)
         texto = (f"αf por incremento como o TQS: {alfas[0]:.2f} em {i.imediata}, {alfas[1]:.2f} em {i.permanentes} e 0 em "
                  f"{i.total - i.imediata - i.permanentes} dos {i.total} incrementos iguais da carga (D-2605)").replace(".", ",")
-        return LongoPorParcelas(eg.resolver_incrementos_tqs(snapshot, qp, projeto, edificio, arm, i), alfas, texto), texto
+        return LongoPorParcelas(eg.resolver_incrementos_tqs(snapshot, qp, projeto, edificio, arm, i, hash_=False), alfas, texto), texto
     estagios = eg.resolver_por_parcelas(snapshot, qp, projeto, edificio, arm, grupos, etapas=etapas)
     texto = (f"αf por parcela como o TQS: {alfas[0]:.2f} no peso próprio, {alfas[1]:.2f} nas demais permanentes, "
              "0 nas variáveis (D-2241)").replace(".", ",")

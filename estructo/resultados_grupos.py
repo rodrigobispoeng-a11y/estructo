@@ -28,11 +28,12 @@ from dataclasses import dataclass, field
 ATENDE, COM_AVISOS, NAO_ATENDE, SEM_DIMENSIONAMENTO = "Atende", "Atende com avisos", "Não atende", "Sem dimensionamento"
 ORDEM_SITUACAO = (NAO_ATENDE, SEM_DIMENSIONAMENTO, COM_AVISOS, ATENDE)        # do pior ao melhor
 
+RADIER = "radier"                # SE.4b
 VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, MUROS, CORTINAS, PISCINAS, ESCADAS = (
     "vigas", "pilares", "lajes", "sapatas", "blocos", "muros", "cortinas", "piscinas", "escadas")
-TITULOS = {VIGAS: "Vigas", PILARES: "Pilares", LAJES: "Lajes", SAPATAS: "Sapatas", BLOCOS: "Blocos sobre estacas",
+TITULOS = {VIGAS: "Vigas", PILARES: "Pilares", LAJES: "Lajes", SAPATAS: "Sapatas", BLOCOS: "Blocos sobre estacas", RADIER: "Radier",
            MUROS: "Muros de arrimo", CORTINAS: "Cortinas", PISCINAS: "Piscinas", ESCADAS: "Escadas"}
-ORDEM_GRUPOS = (VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, MUROS, CORTINAS, PISCINAS, ESCADAS)
+ORDEM_GRUPOS = (VIGAS, PILARES, LAJES, SAPATAS, BLOCOS, RADIER, MUROS, CORTINAS, PISCINAS, ESCADAS)
 
 NAO_CONFERIDO, CONFERIDO, RESULTADO_MUDOU = "Não conferido", "Conferido", "Conferido antes; o resultado mudou"
 
@@ -245,6 +246,29 @@ def _muros(edificio, r) -> list:
     return saida
 
 
+def _radiers(r, nomes: dict) -> list:
+    """SE.4b: cada radier pelas suas verificações (`radier_resultados.verificacoes`)."""
+    from estructo.fundacoes import radier_resultados as rr
+    saida = []
+    for laje_id, (nome, pav_id, erro) in r.radiers.erros.items():
+        a = _Acumulador(RADIER, laje_id, nome, nomes.get(pav_id, pav_id), pavimento_id=pav_id)
+        a.piorar(SEM_DIMENSIONAMENTO, erro)
+        saida.append(a)
+    for z in r.radiers.radiers.values():
+        a = _Acumulador(RADIER, z.laje_id, z.nome, nomes.get(z.pavimento_id, z.pavimento_id), pavimento_id=z.pavimento_id)
+        vs = rr.verificacoes(z)
+        for v in vs:
+            if v.atende is False:
+                a.piorar(NAO_ATENDE, rr.minuscula(v.nome))
+            elif v.atende is None:
+                a.piorar(SEM_DIMENSIONAMENTO, f"{v.nome}: não verificado")
+        for aviso in dict.fromkeys(z.avisos):
+            a.piorar(COM_AVISOS, aviso)
+        a.valores = tuple((v.nome, v.solicitante, v.limite, v.atende, v.observacao) for v in vs)
+        saida.append(a)
+    return saida
+
+
 def _cortinas(edificio, r) -> list:
     from estructo import resumos_lajes_contencoes as rlc
     from estructo.fundacoes.cortinas.dimensionamento import NAO_ATENDE as C_NAO, NAO_VERIFICADO as C_NV
@@ -329,7 +353,7 @@ def _lajes(edificio, r) -> list:
 def _grupo_da_etapa(etapa: str) -> str | None:
     e = etapa.lower()
     for chave, prefixo in ((VIGAS, "vigas"), (PILARES, "pilares"), (LAJES, "lajes"), (SAPATAS, "sapatas"),
-                           (BLOCOS, "blocos"), (MUROS, "muros"), (CORTINAS, "cortinas"), (PISCINAS, "piscinas"),
+                           (BLOCOS, "blocos"), (RADIER, "radier"), (MUROS, "muros"), (CORTINAS, "cortinas"), (PISCINAS, "piscinas"),
                            (ESCADAS, "escadas"), (VIGAS, "grelhas")):
         if e.startswith(prefixo):
             return chave
@@ -356,6 +380,8 @@ def grupos(edificio, r, central=None) -> list[GrupoConferido]:
         por_grupo[SAPATAS] = _sapatas(edificio, r, nomes)
     if r.blocos is not None:
         por_grupo[BLOCOS] = _blocos(edificio, r, nomes)
+    if getattr(r, "radiers", None) is not None:
+        por_grupo[RADIER] = _radiers(r, nomes)
     if r.muros:
         por_grupo[MUROS] = _muros(edificio, r)
     if r.cortinas:
@@ -363,7 +389,7 @@ def grupos(edificio, r, central=None) -> list[GrupoConferido]:
     for chave in (PISCINAS, ESCADAS):
         if getattr(r, chave, None):
             por_grupo[chave] = _resumidos(chave, getattr(r, chave), nomes)
-    for passo, grupo in ((eg.PORTICO, PILARES), (eg.PILARES, PILARES), (eg.SAPATAS, SAPATAS), (eg.BLOCOS, BLOCOS),
+    for passo, grupo in ((eg.PORTICO, PILARES), (eg.PILARES, PILARES), (eg.SAPATAS, SAPATAS), (eg.BLOCOS, BLOCOS), (eg.RADIER, RADIER),
                          (eg.VIGAS, VIGAS)):
         if passo in r.erros:
             por_grupo.setdefault(grupo, [])

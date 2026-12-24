@@ -643,7 +643,7 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
     `avanco(fator)` é chamado a cada estado equilibrado."""
     pl, g, (F, rho) = montar(m, combinacao, malha)
     s = Solucao(pl, F)
-    u_el = an.calcular(m, g).deslocamentos(combinacao)[:, [0, 2]].ravel()
+    u_el = an.calcular(replace(m, p_delta=False), g).deslocamentos(combinacao)[:, [0, 2]].ravel()
     estados, motivo = s.caminho(u_el, avanco=avanco)
     if len(estados) == 1:
         raise ModeloInvalido("não há equilíbrio nem com uma fração pequena da carga: confira apoios e armaduras")

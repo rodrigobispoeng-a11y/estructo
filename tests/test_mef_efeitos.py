@@ -114,3 +114,139 @@ def test_agua_no_lugar_errado_e_recusada():
     m.tipo, m.hidrostaticas = mo.ESPACIAL, [mo.Hidrostatica("Q", 2.0, a=1, b=4)]
     with pytest.raises(mo.ModeloInvalido, match="aplique na área"):
         an.calcular(m)
+
+
+# ---------------------------------------------------------------------------------------------- segunda ordem
+EI = 3e7 * 0.2 * 0.5 ** 3 / 12
+
+
+def _com_p_delta(m: mo.Modelo, fatores=None) -> mo.Modelo:
+    m.p_delta, m.cortante_barras = True, False
+    m.combinacoes = [mo.Combinacao("Sem carga", mo.ELU, {}), mo.Combinacao("C", mo.ELU, fatores or {"Q": 1.0})]
+    return m
+
+
+@pytest.mark.parametrize("p", (0.5, 0.9, -1.5))
+def test_viga_coluna(p):
+    """Viga biapoiada com carga uniforme q e normal P (Timoshenko e Gere, *Theory of Elastic Stability*, 1.4 e 1.13): com
+    u = (π/2)·√(P/Pe), M = q·L²/8 · 2·(1 − cos u)/(u²·cos u) e y = 5·q·L⁴/(384·EI) · 12·(2·sec u − 2 − u²)/(5·u⁴); na tração,
+    cosh no lugar de cos."""
+    L, q = 8.0, 10.0
+    P = p * math.pi ** 2 * EI / L ** 2
+    m = _com_p_delta(_modelo(mo.PLANO))
+    b = m.nova_barra((0, 0, 0), (L, 0, 0))
+    m.ponto(1).vinculo, m.ponto(2).vinculo = (True, True, True, False, False, False), SO_Z
+    m.cargas_barra = [mo.CargaBarra("Q", b.id, (0, 0, -q))]
+    m.cargas_ponto = [mo.CargaPonto("Q", 2, (-P, 0, 0, 0, 0, 0))]
+    r = an.calcular(m)
+    u = math.pi / 2 * math.sqrt(abs(p))
+    if p > 0:
+        fm, fy = 2 * (1 - math.cos(u)) / (u * u * math.cos(u)), 12 * (2 / math.cos(u) - 2 - u * u) / (5 * u ** 4)
+    else:
+        fm, fy = 2 * (math.cosh(u) - 1) / (u * u * math.cosh(u)), 12 * (2 / math.cosh(u) - 2 + u * u) / (5 * u ** 4)
+    x, v = r.diagrama(1, "C")
+    k = int(np.abs(x - L / 2).argmin())
+    assert v["My"][k] == pytest.approx(q * L * L / 8 * fm, rel=2e-3)
+    meio = int(np.abs(r.malha.nos - (L / 2, 0, 0)).max(axis=1).argmin())
+    assert -r.deslocamentos("C")[meio, 2] == pytest.approx(5 * q * L ** 4 / (384 * EI) * fy, rel=1e-3)
+    assert r.diagrama(1, "Q")[1]["My"][k] == pytest.approx(q * L * L / 8, rel=1e-9)          # o caso segue em primeira ordem
+    assert v["N"] == pytest.approx(-P * np.ones(len(x)), rel=1e-6)
+
+
+def test_pilar_em_balanco_em_segunda_ordem():
+    """Balanço com H e P no topo (Timoshenko e Gere, 1.12): com k = √(P/EI), M na base = H·tg(kL)/k e Δ = H/P·(tg(kL)/k − L)."""
+    L, H, P = 5.0, 20.0, 8000.0
+    m = _com_p_delta(_modelo(mo.ESPACIAL, b=0.5), {"Q": 2.0})
+    EI = 3e7 * 0.5 ** 4 / 12
+    m.nova_barra((0, 0, 0), (0, 0, L))
+    m.ponto(1).vinculo = mo.ENGASTE
+    m.cargas_ponto = [mo.CargaPonto("Q", 2, (H / 2, 0, -P / 2, 0, 0, 0))]
+    r = an.calcular(m)
+    k = math.sqrt(P / EI)
+    d = H / P * (math.tan(k * L) / k - L)
+    assert r.deslocamentos("C")[r.malha.no_do_ponto[2], 0] == pytest.approx(d, rel=1e-4)
+    assert -r.reacao("C")[r.malha.no_do_ponto[1], 4] == pytest.approx(H * math.tan(k * L) / k, rel=1e-4)
+    assert r.amplificacao["C"] == pytest.approx(d / (H * L ** 3 / 3 / EI), rel=1e-3)
+    _equilibrado(r)
+
+
+def test_coluna_articulada_que_se_apoia_na_engastada():
+    """O pilar articulado carregado empurra o engastado pela biela do topo: rigidez lateral 3·EI/L³ − P/L, com a
+    biela (EA/4 m) em série na primeira parcela."""
+    L, H, P = 5.0, 20.0, 1500.0
+    m = _com_p_delta(_modelo(mo.PLANO))
+    for x in (0, 4):
+        m.nova_barra((x, 0, 0), (x, 0, L))
+    b = m.nova_barra((0, 0, L), (4, 0, L))
+    b.rotula_i = b.rotula_j = True
+    m.barras[1].rotula_i = m.barras[1].rotula_j = True
+    for p in m.pontos:
+        if p.z == 0:
+            p.vinculo = mo.ENGASTE
+    topo = [m.ponto_em((x, 0, L)) for x in (0, 4)]
+    m.cargas_ponto = [mo.CargaPonto("Q", topo[1], (H, 0, -P, 0, 0, 0))]
+    r = an.calcular(m)
+    assert r.deslocamentos("C")[r.malha.no_do_ponto[topo[1]], 0] == pytest.approx(
+        H / (1 / (L ** 3 / 3 / EI + 4 / (3e7 * 0.1)) - P / L), rel=1e-5)
+
+
+@pytest.mark.parametrize("fator", (0.99, 1.01))
+def test_carga_critica_de_euler(fator):
+    L = 6.0
+    P = fator * math.pi ** 2 * EI / L ** 2
+    m = _com_p_delta(_modelo(mo.PLANO))
+    m.nova_barra((0, 0, 0), (0, 0, L))
+    m.ponto(1).vinculo, m.ponto(2).vinculo = (True, True, True, False, False, False), (True, False, False, False, False, False)
+    m.cargas_ponto = [mo.CargaPonto("Q", 2, (0, 0, -P, 0, 0, 0))]
+    if fator < 1:
+        an.calcular(m)
+    else:
+        with pytest.raises(mo.ModeloInvalido, match="carga crítica"):
+            an.calcular(m)
+
+
+@pytest.mark.parametrize("fator", (0.97, 1.03))
+def test_flambagem_de_placa(fator):
+    """Placa quadrada apoiada nos quatro lados, comprimida numa direção: Ncr = 4·π²·D/b² (Timoshenko e Gere, 9.2)."""
+    a, t = 3.0, 0.05
+    N = fator * 4 * math.pi ** 2 * 3e7 * t ** 3 / 12 / 0.91 / a ** 2
+    m = _com_p_delta(_modelo(mo.ESPACIAL, nu_=0.3, t=t))
+    m.nova_area([(0, 0, 0), (a, 0, 0), (a, 0, a), (0, 0, a)])
+    for i, j in ((1, 2), (2, 3), (3, 4), (4, 1)):
+        m.vinculos_linha.append(mo.VinculoLinha(i, j, (False, True, False, False, False, False)))
+    m.vinculos_linha.append(mo.VinculoLinha(1, 2, SO_Z))
+    m.ponto(1).vinculo = (True, True, True, False, False, False)
+    m.cargas_linha = [mo.CargaLinha("Q", 4, 3, (0, 0, -N), (0, 0, -N))]
+    m.malha.tamanho = a / 16
+    if fator < 1:
+        an.calcular(m)
+    else:
+        with pytest.raises(mo.ModeloInvalido, match="carga crítica"):
+            an.calcular(m)
+
+
+def test_parede_em_balanco_em_segunda_ordem():
+    """O pilar em balanço, agora de áreas no plano: mesma expressão, com a flecha do cortante somada (Timoshenko e Gere, 2.17:
+    a rigidez ao cortante entra pela inclinação n·H/(G·A))."""
+    L, H, P, b, h = 6.0, 20.0, 1500.0, 0.2, 0.4
+    m = _com_p_delta(_modelo(mo.PLANO, nu_=0.0, t=b))
+    m.nova_area([(0, 0, 0), (h, 0, 0), (h, 0, L), (0, 0, L)])
+    m.vinculos_linha = [mo.VinculoLinha(1, 2, mo.ENGASTE)]
+    m.cargas_linha = [mo.CargaLinha("Q", 4, 3, (H / h, 0, -P / h), (H / h, 0, -P / h))]
+    m.malha.tamanho = 0.1
+    r = an.calcular(m)
+    k = math.sqrt(P / (3e7 * b * h ** 3 / 12))
+    topo = r.deslocamentos("C")[r.malha.no_do_ponto[4], 0]
+    assert topo == pytest.approx(H / P * (math.tan(k * L) / k - L), rel=0.01)
+    assert r.amplificacao["C"] > 1.4
+
+
+def test_combinacao_nova_pede_novo_calculo():
+    m = _com_p_delta(_modelo(mo.PLANO))
+    m.nova_barra((0, 0, 0), (0, 0, 3))
+    m.ponto(1).vinculo = mo.ENGASTE
+    m.cargas_ponto = [mo.CargaPonto("Q", 2, (1, 0, -10, 0, 0, 0))]
+    r = an.calcular(m)
+    m.combinacoes.append(mo.Combinacao("D", mo.ELU, {"Q": 3.0}))
+    with pytest.raises(mo.ModeloInvalido, match="calcule de novo"):
+        r.deslocamentos("D")

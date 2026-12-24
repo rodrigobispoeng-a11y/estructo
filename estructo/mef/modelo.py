@@ -238,6 +238,7 @@ class Modelo:
     tipo: str = PLANO
     deformacao_plana: bool = False
     cortante_barras: bool = True                # deformação por cortante das barras (Timoshenko)
+    p_delta: bool = False                       # cada combinação em segunda ordem geométrica
     cortante_dos_medios: bool = False           # Q das placas pelos momentos médios nos nós, não por elemento (D-2652)
     materiais: list[Material] = field(default_factory=lambda: [concreto(30), aco()])
     secoes: list[SecaoBarra] = field(default_factory=lambda: [SecaoBarra("20 × 50", "C30")])

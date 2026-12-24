@@ -31,6 +31,7 @@ from estructo.mef import malha as mm
 from estructo.mef.modelo import ATIVOS, CARGAS, ELS, ELU, GL, PLACA, PLANO, Modelo, ModeloInvalido
 
 ESTACOES = 5                    # seções por trecho de barra nos diagramas
+PASSOS_2A = 25                  # soluções por combinação na segunda ordem
 NULO = 1e-10                    # autovalor do bloco de rotação do nó, sobre o maior, tomado como nulo
 SUPERIOR, MEDIA, INFERIOR = "superior", "média", "inferior"
 FACES = {SUPERIOR: 1.0, MEDIA: 0.0, INFERIOR: -1.0}         # superior = +3
@@ -77,6 +78,8 @@ class Resultado:
     equilibrio: np.ndarray                                   # (6, casos): soma das cargas e das reações (deve ser 0)
     carga_total: np.ndarray                                  # (6, casos)
     avisos: list[str] = field(default_factory=list)
+    proprias: list[str] = field(default_factory=list)        # combinações com solução própria (P-Δ), nas colunas depois dos casos
+    amplificacao: dict[str, float] = field(default_factory=dict)       # maior deslocamento sobre o de primeira ordem
 
     # ------------------------------------------------------------------ escolha do caso ou da combinação
     def nomes(self) -> list[str]:
@@ -90,10 +93,13 @@ class Resultado:
         return [c.nome for c in self.modelo.combinacoes if c.tipo == tipo] if tipo else [nome]
 
     def fatores(self, nome: str) -> np.ndarray:
-        if nome in self.casos:
-            return np.array([float(c == nome) for c in self.casos])
+        colunas = [*self.casos, *self.proprias]
+        if nome in colunas:
+            return np.array([float(c == nome) for c in colunas])
         for c in self.modelo.combinacoes:
             if c.nome == nome:
+                if self.modelo.p_delta:
+                    raise ModeloInvalido("com o P-Δ ligado, cada combinação tem a sua solução: calcule de novo")
                 return np.array([c.fatores.get(k, 0.0) for k in self.casos])
         raise ModeloInvalido(f"não há resultado para «{nome}»")
 
@@ -149,8 +155,16 @@ class Resultado:
         k = dq / L[:, None, None, None]
         Q = q * xx[:, None] + k * xx[:, None] ** 2 / 2       # resultante da carga até a seção e o momento dela
         M = q * xx[:, None] ** 2 / 2 + k * xx[:, None] ** 3 / 6
+        # em segunda ordem, o momento da normal nas flechas do trecho, que falta às forças das pontas (nulo na primeira)
+        fy, fz = (f[:, a] + f[:, b] for a, b in ((5, 11), (4, 10)))
+        r = xx / L[:, None, None]
+        fecha = {"My": -r * (fz + f[:, 2] * L[:, None, None] + M[:, 2, -1:]),
+                 "Mz": -r * (-fy + f[:, 1] * L[:, None, None] + M[:, 1, -1:])}
         v = {"N": -f[:, 0] - Q[:, 0], "Vy": f[:, 1] + Q[:, 1], "Vz": f[:, 2] + Q[:, 2], "T": -f[:, 3] + 0.0 * xx,
              "My": f[:, 4] + f[:, 2] * xx + M[:, 2], "Mz": -f[:, 5] + f[:, 1] * xx + M[:, 1]}
+        if self.proprias:
+            for e, c in fecha.items():
+                v[e] = v[e] + c
         return x, {e: np.stack([y.min(axis=2), y.max(axis=2)]) for e, y in v.items()}
 
     def diagrama(self, barra: int, nome: str) -> tuple[np.ndarray, dict[str, np.ndarray]]:
@@ -184,67 +198,166 @@ def _tensao(grandeza: str, sx, sy, txy, nu_plana=None) -> np.ndarray:
 
 # ------------------------------------------------------------------------------------------------ montagem
 
-def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
-    """Resolve todos os casos de carga. `ModeloInvalido` com o motivo quando o modelo não pode ser calculado."""
+@dataclass
+class Montagem:
+    """O sistema dos casos de carga, pronto para resolver: `kl` é a rigidez dos GL livres `il`, com os apoios elásticos e as molas que
+    seguram as rotações sem rigidez."""
+    m: Modelo
+    g: mm.MalhaGerada
+    casos: list[str]
+    lote: cl.Lote | None
+    eixos: np.ndarray | None
+    grupo: np.ndarray | None
+    barras: bl.LoteBarras | None
+    pontas: np.ndarray
+    K: sp.csr_matrix                                         # sem os apoios de ponto e de linha
+    F: np.ndarray                                            # (6·nós, casos)
+    trecho_q: np.ndarray
+    trecho_dq: np.ndarray
+    preso: np.ndarray
+    mola: np.ndarray
+    ativo: np.ndarray
+    il: np.ndarray
+    kl: sp.csr_matrix
+
+
+def _espalhar(gl: np.ndarray, k: np.ndarray, n: int) -> sp.csr_matrix:
+    """Soma as matrizes dos elementos (e, d, d) nos GL `gl` (e, d) de uma matriz (n, n)."""
+    d = gl.shape[1]
+    return sp.coo_matrix((k.ravel(), (np.repeat(gl, d, axis=1).ravel(), np.tile(gl, (1, d)).ravel())), shape=(n, n)).tocsr()
+
+
+def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
     conferir(m)
     g = malha or mm.gerar(m)
-    avisos = list(g.avisos)
     n, casos = len(g.nos), [c.nome for c in m.casos]
     col = {c: k for k, c in enumerate(casos)}
     ativo = np.tile(ATIVOS[m.tipo], n)
     F = np.zeros((6 * n, len(casos)))
-
     lote, eixos, gama, grupo = _lote(m, g)
     barras = _barras(m, g)
-    lin, colu, val = [], [], []
-
-    def espalhar(gl, k):
-        lin.append(np.repeat(gl, gl.shape[1], axis=1).ravel())
-        colu.append(np.tile(gl, (1, gl.shape[1])).ravel())
-        val.append(k.ravel())
-
+    K = sp.csr_matrix((6 * n, 6 * n))
     if lote is not None:
-        espalhar(_gls(g.quads), _girar(lote.rigidez(), eixos))
+        K = K + _espalhar(_gls(g.quads), _girar(lote.rigidez(), eixos), 6 * n)
     pontas = np.array([(t.i, t.j) for t in g.trechos], int).reshape(-1, 2)
     if barras is not None:
-        espalhar(_gls(pontas), _girar(barras.kc, barras.r))
-    if not val:
-        raise ModeloInvalido("desenhe ao menos uma barra ou uma área")
-    K = sp.coo_matrix((np.concatenate(val), (np.concatenate(lin), np.concatenate(colu))), shape=(6 * n, 6 * n)).tocsr()
-
+        K = K + _espalhar(_gls(pontas), _girar(barras.kc, barras.r), 6 * n)
     trecho_q, trecho_dq = _cargas(m, g, col, F, lote, gama, barras, pontas)
     preso, mola = _apoios(m, g, n)
     preso &= ativo
-    K_apoiada = K + sp.diags(np.where(ativo, mola, 0.0))
     F[~ativo] = 0.0
     livre = ativo & ~preso
     _partes_soltas(m, g, K, preso, mola)
-    K_apoiada = _estabilizar_rotacoes(K_apoiada.tocsr(), livre, F, g)
-
-    u = np.zeros_like(F)
+    apoiada = _estabilizar_rotacoes((K + sp.diags(np.where(ativo, mola, 0.0))).tocsr(), livre, F, g)
     il = np.flatnonzero(livre)
-    kl = K_apoiada[il][:, il]
-    kl = ((kl + kl.T) / 2).tocsr()
-    try:
-        for c in range(len(casos)):
-            if np.any(F[il, c]):
-                u[il, c] = nu._resolver_sistema(kl, F[il, c], "auto")[0]
-        if len(il) and not np.any(F[il]):
-            nu._resolver_sistema(kl, np.ones(len(il)), "auto")           # sem carga nenhuma: ao menos confere os apoios
-    except nu.Mecanismo as erro:
-        raise ModeloInvalido(_mecanismo(erro, kl, il, g)) from erro
+    kl = apoiada[il][:, il]
+    return Montagem(m, g, casos, lote, eixos, grupo, barras, pontas, K, F, trecho_q, trecho_dq, preso, mola, ativo, il,
+                    ((kl + kl.T) / 2).tocsr())
 
-    desbalanco = K @ u - F
-    R = np.where(preso[:, None], desbalanco, 0.0) - np.where(ativo, mola, 0.0)[:, None] * u
-    apoiados = np.flatnonzero((preso | (mola > 0) & ativo).reshape(n, 6).any(axis=1))
-    solo = _forca_do_solo(lote, g, eixos, u)
+
+def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
+    """Resolve todos os casos de carga e, com o P-Δ ligado, cada combinação. `ModeloInvalido` com o motivo quando o modelo não
+    pode ser calculado."""
+    s = montar(m, malha)
+    g, n, F, il, barras = s.g, len(s.g.nos), s.F, s.il, s.barras
+    u = np.zeros_like(F)
+    try:
+        for c in range(len(s.casos)):
+            if np.any(F[il, c]):
+                u[il, c] = nu._resolver_sistema(s.kl, F[il, c], "auto")[0]
+        if len(il) and not np.any(F[il]):
+            nu._resolver_sistema(s.kl, np.ones(len(il)), "auto")         # sem carga nenhuma: ao menos confere os apoios
+    except nu.Mecanismo as erro:
+        raise ModeloInvalido(_mecanismo(erro, s.kl, il, g)) from erro
+    interna = s.K @ u
+    trecho_f, q, dq = _forcas_trechos(barras, s.pontas, s.trecho_q, s.trecho_dq, u), s.trecho_q, s.trecho_dq
+    proprias, amplificacao, u1 = [], {}, u
+    if m.p_delta:
+        for c in m.combinacoes:
+            fat = np.array([c.fatores.get(k, 0.0) for k in s.casos])
+            r = _segunda_ordem(s, c.nome, fat, u1 @ fat)
+            proprias.append(c.nome)
+            F, u, interna = (np.column_stack(par) for par in ((F, r.F), (u, r.u), (interna, r.interna)))
+            trecho_f, q, dq = (np.concatenate(par, axis=2) for par in ((trecho_f, r.trecho_f), (q, r.q), (dq, r.dq)))
+            um = np.abs(u1 @ fat).reshape(n, 6)[:, :3].max()
+            amplificacao[c.nome] = float(np.abs(r.u).reshape(n, 6)[:, :3].max() / um) if um > 0 else 1.0
+
+    R = np.where(s.preso[:, None], interna - F, 0.0) - np.where(s.ativo, s.mola, 0.0)[:, None] * u
+    apoiados = np.flatnonzero((s.preso | (s.mola > 0) & s.ativo).reshape(n, 6).any(axis=1))
+    solo = _forca_do_solo(s.lote, g, s.eixos, u)
     total, reacoes = _resultante(F, g.nos), _resultante(R, g.nos)
-    return Resultado(m, g, casos, u.reshape(n, 6, -1), R.reshape(n, 6, -1), apoiados,
-                     **_esforcos_areas(m, g, lote, eixos, u, grupo),
-                     trecho_f=_forcas_trechos(barras, pontas, trecho_q, trecho_dq, u),
-                     trecho_q=trecho_q, trecho_dq=trecho_dq,
+    equilibrio = total + reacoes + solo
+    if proprias:                                                         # as cargas giram com a estrutura: só as forças
+        equilibrio[3:, len(s.casos):] = 0.0
+    return Resultado(m, g, s.casos, u.reshape(n, 6, -1), R.reshape(n, 6, -1), apoiados,
+                     **_esforcos_areas(m, g, s.lote, s.eixos, u, s.grupo),
+                     trecho_f=trecho_f, trecho_q=q, trecho_dq=dq,
                      eixos_barra=barras.r if barras is not None else np.zeros((0, 3, 3)),
-                     equilibrio=total + reacoes + solo, carga_total=total, avisos=avisos + _barras_na_area(m, g))
+                     equilibrio=equilibrio, carga_total=total, avisos=list(g.avisos) + _barras_na_area(m, g),
+                     proprias=proprias, amplificacao=amplificacao)
+
+
+# ------------------------------------------------------------------------------------------------ segunda ordem
+@dataclass
+class _Ordem2:
+    u: np.ndarray
+    F: np.ndarray
+    interna: np.ndarray
+    trecho_f: np.ndarray
+    q: np.ndarray
+    dq: np.ndarray
+
+
+def _segunda_ordem(s: Montagem, nome: str, fat: np.ndarray, u: np.ndarray) -> _Ordem2:
+    """P-Δ e P-δ de uma combinação: (K + KG)·u = F, com KG da força normal das barras e das forças de membrana das áreas, refeita
+    até o deslocamento parar (McGuire, Gallagher e Ziemian, 2.ª ed., cap. 9; Przemieniecki, 1968, cap. 15). Rotações pequenas. K + KG que
+    deixa de ser positiva definida é carga acima da crítica."""
+    n = 6 * len(s.g.nos)
+    gls, il = _gls(s.pontas), s.il
+    q, dq = (np.einsum("nic,c->ni", v, fat)[..., None] for v in (s.trecho_q, s.trecho_dq))
+    F1, b = s.F @ fat, s.barras
+    f_normal = _forcas_trechos(b, s.pontas, q, dq, u[:, None])
+    f_base = _nas_pontas(b, b.engastamento(q, dq), gls, n) if b is not None else 0.0
+    for _ in range(PASSOS_2A):
+        KG, F, b2 = sp.csr_matrix((n, n)), F1, b
+        if b is not None:
+            b2 = b.com_normal((f_normal[:, 6, 0] - f_normal[:, 0, 0]) / 2)
+            KG = KG + _espalhar(gls, _girar(b2.kc - b.kc, b.r), n)
+            F = F1 + np.where(s.ativo, _nas_pontas(b, b2.engastamento(q, dq), gls, n) - f_base, 0.0)
+        if s.lote is not None:
+            ul = np.einsum("mij,mbj->mbi", s.eixos, u.reshape(-1, 6)[s.g.quads].reshape(-1, 8, 3)).reshape(-1, 24, 1)
+            KG = KG + _geometrica_das_areas(s.lote, s.g.quads, s.lote.esforcos(ul)[:, :, :3, 0], n)
+        kl = (s.kl + KG[il][:, il]).tocsr()
+        novo = np.zeros(n)
+        try:
+            if np.any(F[il]):
+                novo[il] = nu._resolver_sistema(((kl + kl.T) / 2).tocsr(), F[il], "auto", positiva=True)[0]
+        except (nu.Mecanismo, nu.ResiduoAlto) as erro:
+            raise ModeloInvalido(f"a combinação «{nome}» passa da carga crítica: com os efeitos de segunda ordem, a estrutura perde a "
+                                 "estabilidade. Aumente as seções, trave as peças comprimidas ou desligue o P-Δ") from erro
+        mudou = np.abs(novo - u).max()
+        u = novo
+        f_normal = _forcas_trechos(b2, s.pontas, q, dq, u[:, None])
+        if mudou <= 1e-6 * max(np.abs(u).max(), 1e-12):
+            return _Ordem2(u, F, s.K @ u + KG @ u, f_normal, q, dq)
+    raise ModeloInvalido(f"a segunda ordem da combinação «{nome}» não convergiu em {PASSOS_2A} passos: a carga está perto da crítica")
+
+
+def _nas_pontas(b: bl.LoteBarras, f: np.ndarray, gls: np.ndarray, n: int) -> np.ndarray:
+    """Forças locais nas pontas (trechos, 12, 1) somadas nos GL globais."""
+    return np.bincount(gls.ravel(), np.einsum("nji,nbj->nbi", b.r, f[..., 0].reshape(len(f), 4, 3)).ravel(), n)
+
+
+def _geometrica_das_areas(lote: cl.Lote, quads: np.ndarray, membrana: np.ndarray, n: int) -> sp.csr_matrix:
+    """∫ ∇Nᵀ·[n]·∇N dA nas três translações, com as forças de membrana (m, 4 pontos de Gauss, n1 n2 n12)."""
+    kg = np.zeros((len(quads), 4, 4))
+    for k, (xi, eta) in enumerate(cl.GAUSS):
+        J = lote._jac(xi, eta)
+        d = np.linalg.solve(J, np.broadcast_to(cl._forma(xi, eta)[1], (len(quads), 2, 4)))
+        n1, n2, n12 = membrana[:, k].T
+        N = np.array([[n1, n12], [n12, n2]]).transpose(2, 0, 1)
+        kg += (d.transpose(0, 2, 1) @ N @ d) * np.linalg.det(J)[:, None, None]
+    return sum(_espalhar(6 * quads + d, kg, n) for d in range(3))
 
 
 def conferir(m: Modelo) -> None:
@@ -292,7 +405,7 @@ def conferir(m: Modelo) -> None:
 
 
 def _gls(nos: np.ndarray) -> np.ndarray:
-    return (6 * nos[:, :, None] + np.arange(6)).reshape(len(nos), -1)
+    return (6 * nos[:, :, None] + np.arange(6)).reshape(len(nos), 6 * nos.shape[1])
 
 
 def _girar(kl: np.ndarray, r: np.ndarray) -> np.ndarray:

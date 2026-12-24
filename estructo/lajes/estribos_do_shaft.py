@@ -63,6 +63,7 @@ class _Peca:
     arranjo: object
     avisos: list = field(default_factory=list)
     estribos: list = field(default_factory=list)
+    b_barras: float = 0.0
 
 
 def linhas(proc, laje_id: str, direcao: str) -> list[Linha]:
@@ -264,7 +265,7 @@ def estribar(direcao: str, coord: float, b: float, h: float, d: float, vrd1: flo
         for como_tqs in (True, False) if opcoes.como_tqs else (False,):
             p = _Peca(direcao, b, d, vrd1, v, SimpleNamespace(n=1 if uma_barra else barras[0], phi=barras[1]))
             nv.estribos_da_faixa(p, h, [(de, v), (max(ate, de + EPS), v)], (de, math.inf), par.cobrimento, par.fck,
-                                 nv.RAMOS_1 if uma_barra else opcoes.ramos, opcoes.bitolas, s_min, como_tqs)
+                                 nv.RAMOS_1 if uma_barra else opcoes.ramos, opcoes.bitolas, s_min, como_tqs=como_tqs)
             if all(e.ok for e in p.estribos):
                 break
         for e in p.estribos:

@@ -350,6 +350,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "FAP do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2617)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3o1 (D-2640): FOR0003.FAP do TQS V25: 1,674 cm² em 37,2 × 30, 0,754 em 16,75 × 30 e 0,968 em 21,5 × 30 = 0,15 % · b · h
+    DefinicaoCriterio("lajes_nervurada_borda_retangular",
+                      "Lajes nervuradas bidirecionais: nervura junto da viga dimensionada como a faixa maciça até a primeira "
+                      "cubeta (sim, como o TQS; não, a seção T da nervura)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "FAP do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2640)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     # fatia 8 (28/11/2026, D-502): negativo da região maciça da nervurada só acima deste momento por metro (o «Momento
     # lim para excluir negativos» do TQS, 0,04 tf·m/m); kN·m/m tem a dimensão de força (kN), por isso a grandeza
     DefinicaoCriterio("lajes_nervurada_macico_m_neg_lim",
@@ -961,6 +968,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_forma", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_minima_bw_medio",
+                               "lajes_nervurada_borda_retangular",
                                "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft", "lajes_trelicada_estribo_espacamento",

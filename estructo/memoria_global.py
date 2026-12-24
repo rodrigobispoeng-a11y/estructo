@@ -285,7 +285,7 @@ def gravar_vigas(k: str | None, vigas: dict, erros: dict | None = None) -> bool:
 # --- comum ------------------------------------------------------------------------------------------------------------
 
 # a conferência deixa vivas até duas cópias do que volta do pickle; um objeto vivo ocupa até ~15 vezes o pickle dele
-# (medido no pórtico da OBRA-7, PG.55: `execucao_global.PORTICO_VIVO_POR_EMPACOTADO`)
+# (medido em 13/12/2026, PG.55, com os números em tuplas; as vigas não foram medidas de novo depois do PG.57)
 VIVO_POR_EMPACOTADO = 15
 
 

@@ -378,7 +378,9 @@ def pilares_materiais_classe_antes_d2431():
     antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
     (test_pilares_materiais_kgf_tqs_d2431)."""
     mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    mp2 = _padrao_antigo("pilares_secao_malha_tqs", False)          # D-2626: a malha tem o próprio teste
     yield
+    mp2.undo()
     mp.undo()
 
 
@@ -903,6 +905,14 @@ def pp_trelicada_pela_area_antes_d2331():
 def carga_laje_tributaria_no_teste_d2324(monkeypatch):
     """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
     _padrao_antigo("cargas_laje_pela_malha", False, monkeypatch)
+    yield
+
+
+@pytest.fixture
+def borda_da_nervurada_em_t_antes_d2640(monkeypatch):
+    """VI.11e3o1 (D-2640): os oráculos escritos com a nervura junto da viga em T e as barras no eixo dela usam esta fixture, sem mudar o
+    oráculo. A regra do TQS tem o próprio teste (test_laje_nervurada_borda_retangular_d2640)."""
+    _padrao_antigo("lajes_nervurada_borda_retangular", False, monkeypatch)
     yield
 
 

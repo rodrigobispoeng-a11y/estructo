@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from scipy.linalg import null_space
@@ -405,6 +406,38 @@ def recuo_no_tqs(bloco: Bloco) -> tuple[float, float]:
     return (1 / 3 if grade and nx == 3 else 0.25), (1 / 3 if grade and ny == 3 else 0.25)
 
 
+@lru_cache(maxsize=8)
+def _passos_do_x(n: int) -> np.ndarray:
+    """0, p, p + p, … (n valores), com p = `PASSO_X_TQS`: a mesma soma repetida do laço `x += p`."""
+    v = np.full(n, PASSO_X_TQS)
+    v[0] = 0.0
+    v = np.add.accumulate(v)
+    v.setflags(write=False)
+    return v
+
+
+def _primeiro_x(n_eq, a, b, c, lado_x, lado_y, braco, lim, x_max) -> float:
+    """O primeiro x (0, p, 2p, …) em que n_eq / [(a + 2x)(b + 2x)·sen²θ] ≤ lim, ou o primeiro ≥ x_max. PG.61: o laço
+    dava até 70 mil passos por pilar e combinação; a conta em vetor (que pode diferir no último algarismo) só salta os
+    passos em que a tensão está claramente acima do limite, e quem decide é a mesma conta de antes, ponto a ponto."""
+    xs = _passos_do_x(int(x_max / PASSO_X_TQS) + 8)
+    if c > 1e-9:
+        sen2 = np.sin(np.arctan2(braco(xs), c)) ** 2
+        with np.errstate(divide="ignore", invalid="ignore"):
+            sigma = n_eq / (np.minimum(a + 2 * xs, lado_x) * np.minimum(b + 2 * xs, lado_y) * sen2)
+    else:
+        sigma = n_eq / (np.minimum(a + 2 * xs, lado_x) * np.minimum(b + 2 * xs, lado_y))
+    k = int(np.argmax(~(sigma > lim * (1.0 + 1e-9)) | (xs >= x_max)))
+    x = float(xs[k])
+    while x < x_max:
+        z = braco(x)
+        sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
+        if n_eq / (min(a + 2 * x, lado_x) * min(b + 2 * x, lado_y) * sen2) <= lim:
+            break
+        x += PASSO_X_TQS
+    return x
+
+
 def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
               largura_no: float = 0.0) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
@@ -446,13 +479,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
         a, b = max(xs) - min(xs), max(ys) - min(ys)
         c = max((math.hypot(max(abs(est.x - p.x) - rx * a, 0.0), max(abs(est.y - p.y) - ry * b, 0.0))
                  for est in bloco.estacas), default=0.0)
-        x = 0.0
-        while x < x_max:
-            z = braco(x)
-            sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
-            if n_eq / (min(a + 2 * x, lado_x) * min(b + 2 * x, lado_y) * sen2) <= lim:
-                break
-            x += PASSO_X_TQS
+        x = _primeiro_x(n_eq, a, b, c, lado_x, lado_y, braco, lim, x_max)
         pior = max(pior, min(x, x_max))
     return pior, braco(pior)
 

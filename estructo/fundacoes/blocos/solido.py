@@ -687,6 +687,47 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     return resultado(s, resolver(s.Kr, forcas_reduzidas(s, carga), grosso=s.grosso()), carga)
 
 
+TERMOS_EM_FIOS = 2_000_000          # abaixo disso o produto leva milissegundos e a divisão em fios não compensa
+
+
+class _Produto:
+    """K·P (csr × várias colunas) com as linhas divididas em fios (PG.61): cada linha do resultado é a mesma soma do
+    `K @ P` do scipy, que faz tudo num núcleo só; a conta em C solta o GIL. Com matriz pequena, o próprio `K @ P`."""
+
+    def __init__(self, K, k: int):
+        import os
+        self.K, self.k = K, k
+        fios = min(4, os.cpu_count() or 1)
+        self.fios = None
+        if K.nnz < TERMOS_EM_FIOS or fios < 2 or K.data.dtype != np.float64:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        lim = np.searchsorted(K.indptr, np.linspace(0, K.nnz, fios + 1))
+        lim[0], lim[-1] = 0, K.shape[0]
+        self.partes = [(int(a), int(b)) for a, b in zip(lim, lim[1:]) if b > a]
+        self.fios = ThreadPoolExecutor(fios)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.fios is not None:
+            self.fios.shutdown()
+
+    def __call__(self, P):
+        if self.fios is None:
+            return self.K @ P
+        P = np.ascontiguousarray(P).ravel()
+        Q = np.zeros((self.K.shape[0], self.k))
+        list(self.fios.map(lambda ab: self._parte(P, Q, *ab), self.partes))
+        return Q
+
+    def _parte(self, P, Q, a: int, b: int) -> None:
+        from scipy.sparse import _sparsetools as st
+        K = self.K
+        st.csr_matvecs(b - a, K.shape[1], self.k, K.indptr[a:b + 1], K.indices, K.data, P, Q[a:b].ravel())
+
+
 def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12, grosso=None) -> np.ndarray:
     """K·U = F para várias colunas de uma vez: gradientes conjugados com Jacobi, uma iteração por coluna em paralelo
     (o produto K·P de várias colunas custa pouco mais que o de uma). Coluna que não converge vai ao `resolver`."""
@@ -712,22 +753,24 @@ def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12, grosso=None) -> np.nd
     Z = prec(R)
     P = Z.copy()
     rz = np.einsum("ij,ij->j", R, Z)
+    produto = _Produto(K, k)
     ativo = (nf > 0).astype(float)            # coluna convergida fica parada (passo nulo), sem copiar colunas
-    for _ in range(20 * n):
-        if not ativo.any():
-            break
-        Q = K @ P
-        pq = np.einsum("ij,ij->j", P, Q)
-        a = np.where(ativo > 0, rz / np.where(pq != 0, pq, 1.0), 0.0)
-        U += P * a
-        R -= Q * a
-        nr = np.sqrt(np.einsum("ij,ij->j", R, R))
-        Z = prec(R)
-        rz_novo = np.einsum("ij,ij->j", R, Z)
-        beta = np.where(ativo > 0, rz_novo / np.where(rz != 0, rz, 1.0), 0.0)
-        P = Z + P * beta
-        rz = rz_novo
-        ativo[nr <= alvo] = 0.0
+    with produto:
+        for _ in range(20 * n):
+            if not ativo.any():
+                break
+            Q = produto(P)
+            pq = np.einsum("ij,ij->j", P, Q)
+            a = np.where(ativo > 0, rz / np.where(pq != 0, pq, 1.0), 0.0)
+            U += P * a
+            R -= Q * a
+            nr = np.sqrt(np.einsum("ij,ij->j", R, R))
+            Z = prec(R)
+            rz_novo = np.einsum("ij,ij->j", R, Z)
+            beta = np.where(ativo > 0, rz_novo / np.where(rz != 0, rz, 1.0), 0.0)
+            P = Z + P * beta
+            rz = rz_novo
+            ativo[nr <= alvo] = 0.0
     for j in range(k):
         if nf[j] > 0 and np.linalg.norm(K @ U[:, j] - F[:, j]) > 1e-9 * nf[j]:
             U[:, j] = resolver(K, F[:, j], grosso)

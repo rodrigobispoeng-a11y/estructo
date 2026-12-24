@@ -541,8 +541,15 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
     return ProcessamentoBlocos(blocos, list(avisos))
 
 
+def calcular_item(*args) -> BlocoProcessado:
+    """`_calcular_item` com um fio de álgebra: mais rápido nos sistemas pequenos da treliça e com o mesmo resultado em
+    qualquer máquina (`processos_trabalho.um_fio_de_algebra`)."""
+    from estructo.processos_trabalho import um_fio_de_algebra
+    with um_fio_de_algebra():
+        return _calcular_item(*args)
 
-def calcular_item(item: BlocoProcessado, calc, contrato, crit, arranques, altura_automatica: bool, wk_lim) -> BlocoProcessado:
+
+def _calcular_item(item: BlocoProcessado, calc, contrato, crit, arranques, altura_automatica: bool, wk_lim) -> BlocoProcessado:
     """A conta de um bloco com as combinações e o contrato prontos (`processar`): reações, treliça ou sólido, armação e
     fissuração. `calc`: o contrato do cálculo (D-2430); `contrato`, o do detalhe. Devolve o próprio `item`."""
     from estructo.fundacoes.blocos import calculo as ck

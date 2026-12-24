@@ -8,7 +8,9 @@ Oráculos independentes (conta à mão no próprio teste):
   (−q·d²/2, 0, 0), logo Mx = −q·d²/2 (comprime o lado +y, como o cabeçalho do contrato dos pilares);
 - viga biapoiada da grelha, q = 5 kN/m, L = 4 m: M(x) = q·x·(L − x)/2.
 """
+import math
 from dataclasses import replace
+from itertools import product
 
 import pytest
 
@@ -250,3 +252,26 @@ def test_conferir_da_as_mesmas_recusas_e_avisos_que_combinar():
     with pytest.raises(ValueError, match="snapshots diferentes"):
         cm.conferir({**r2, "X": replace(r2["Lateral"], caso="X", hash_snapshot="outro")},
                     cm.CombinacaoAnalise("C", cb.ELU, (("Lateral", 1.0), ("X", 1.0))))
+
+
+def test_envoltoria_com_parte_das_secundarias_favoravel():
+    """Auditoria de 24/12/2026: com duas ou mais variáveis secundárias, uma pode ser desfavorável e a outra favorável
+    no mesmo efeito; a favorável sai sozinha (NBR 8681:2003, 5.1.3.1). Oráculo: o máximo de 1,4·(ΣG ou 1,0·ΣG) +
+    1,4·(Fq1 + Σ ψ0·Fqj) somando só as parcelas positivas, enumerado aqui sem o gerador. O critério como o TQS
+    (`variaveis_sempre`, D-2236) continua sem elas."""
+    ventos = ("Vento 0°", "Vento 90°")
+    tipos = {"PP": cb.PERMANENTE, "Q1": cb.VARIAVEL, "Q2": cb.VARIAVEL, **{v: cb.VENTO for v in ventos}}
+    psi0 = {"Q1": 0.5, "Q2": 0.5, **{v: 0.6 for v in ventos}}
+    argumentos = (list(tipos), cb.Coeficientes(), (0.5, 0.4, 0.3), tipos)
+    elu = [c for c in cm.combinacoes(*argumentos)[0] if c.finalidade == cb.ELU]
+    for pp, q1, q2, v0 in product((-3.0, 2.0), (-10.0, 9.5), (-9.8, 6.0), (-4.0, 9.3)):
+        s = {"PP": pp, "Q1": q1, "Q2": q2, "Vento 0°": v0, "Vento 90°": -v0 / 3}
+        esperado = -math.inf
+        for v in ventos:                                    # um vento por vez
+            variaveis = ("Q1", "Q2", v)
+            for principal in variaveis:
+                q = sum(max(0.0, s[n]) * (1.0 if n == principal else psi0[n]) for n in variaveis)
+                esperado = max(esperado, max(1.4 * pp, pp) + 1.4 * q)
+        assert max(sum(f * s[n] for n, f in c.parcelas) for c in elu) == pytest.approx(esperado, abs=1e-9)
+    como_tqs = [c for c in cm.combinacoes(*argumentos, variaveis_sempre=True)[0] if c.finalidade == cb.ELU]
+    assert all({"Q1", "Q2"} <= {n for n, _f in c.parcelas} for c in como_tqs if len(c.parcelas) > 1)

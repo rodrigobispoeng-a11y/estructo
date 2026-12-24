@@ -1122,8 +1122,7 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
     `dados` (FL.1): os `_Dados` dos elementos de `m.problema`, já feitos (`nucleo.dados_dos_elementos`).
     `parcial` (RR.33, só com `dados`): um `ResultadoParcial`, só com os esforços das barras lidos.
     `guardadas` (RR.34, só com `dados`): as duas `nucleo.MontagemGuardada` (1.ª e 2.ª passada do momento imposto)."""
-    conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
-                                                              m.barras, m.avisos)
+    partes, barras = m.partes, m.barras
     try:
         # sem `dados`, a chamada de antes (testes trocam o `nu.resolver` por um de dois argumentos)
         if dados is None:

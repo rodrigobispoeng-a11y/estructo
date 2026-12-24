@@ -21,3 +21,5 @@ deixaram de contar em dobro, a falha da grelha sai com o motivo e a folha fica d
 
 **Revisão (2ª rodada, reprovado):** com carga concentrada entre a última estação e o pilar, a leitura pegava o valor do outro lado da carga. Agora pega o do lado do pilar, com teste nos dois
 lados da viga espelhada. No consumo por peça, o concreto e o aço do consolo ficam na mesma linha.
+
+**Revisão (3ª rodada):** aprovado. As três observações menores estão na D-2833.

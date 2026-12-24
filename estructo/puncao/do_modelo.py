@@ -48,6 +48,7 @@ ARMADURAS = {"Estribos fechados": (pm.ESTRIBO, pm.FECHADO), "Pente": (pm.ESTRIBO
 ARMADURA_MINIMA = {"Sim, nas barras de um contorno (19.5.3.5)": pm.OBRIGATORIA_CONTORNO,
                    "Sim, pela parcela da armadura no τRd3 (França 9552)": pm.OBRIGATORIA_TRD3}
 FUROS_ATE_D = 10.0
+FOLGA_DIVISA = 0.001                                                            # m, entre lajes vizinhas desenhadas sem encostar
 COLAPSO_NAO_VERIFICADO = "Colapso progressivo (19.5.4) não verificado"          # aberturas a menos de 10d do pilar entram no cálculo
 
 
@@ -351,6 +352,23 @@ def _toca(a, b, poli) -> bool:
     n = 20
     return any(pg.ponto_no_poligono((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n), poli) != pg.FORA
                for k in range(1, n))
+
+
+def contorno_da_laje(pavimento, laje, centro, angulo: float = 0.0) -> tuple | None:
+    """VI.11e6 (D-2736): o contorno da laje lisa no sistema do pilar (cm), para abrir a punção perto do bordo. As maciças vizinhas contam como
+    uma laje só (a divisa entre elas não é bordo); com o pilar num capitel, as nervuradas também. None se o centro do pilar cai fora."""
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+    partes = [Polygon(x.contorno).buffer(FOLGA_DIVISA, join_style="mitre") for x in pavimento.lajes if len(x.contorno) >= 3
+              and (x is laje or (x.tipo == "Maciça" and x.nervura is None) or (laje.nervura is not None and x.nervura is not None))]
+    regiao = unary_union(partes).buffer(-FOLGA_DIVISA, join_style="mitre")
+    ponto = Point(centro)
+    parte = next((g for g in getattr(regiao, "geoms", [regiao]) if g.distance(ponto) < 1e-6), None)
+    if parte is None:
+        return None
+    pontos = list(parte.exterior.simplify(1e-6).coords)[:-1]
+    return tuple(((x - centro[0]) * 100.0, (y - centro[1]) * 100.0)
+                 for x, y in (_girar(q, -angulo, centro) if angulo else q for q in pontos))
 
 
 def posicao(pavimento, caixa_m, d_m: float, angulo: float = 0.0, centro=(0.0, 0.0)) -> str:
@@ -884,9 +902,13 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
                      cabos=prot.cabos_motor(h))
         avisos.append(pt.texto(prot, pilar.nome))
         avisos.extend(f"{pilar.nome}: {a}" for a in prot.avisos)
-    entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
+    borda = None
+    if trat.regra == "sem viga" and not cp_pilar.circular and _sim(_crit(projeto, edificio, "puncao_laje_contorno_aberto", pav.id)):
+        borda = contorno_da_laje(pav, laje, centro, ang)
+    entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, frozenset() if borda is not None else cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
                            furos_perto(laje, centro, caixa, (dx + dy) / 200.0, ang), crit,
-                           sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga)
+                           sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga,
+                           contorno_laje=borda)
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang,
                       taxas=taxas, origem_taxas=origem, protensao=prot)
     res.resultado = calc.calcular(entrada)

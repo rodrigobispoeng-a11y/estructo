@@ -667,7 +667,7 @@ class RendererVTK:
                       2 * float(c.GetParallelScale()))
 
     def proporcao(self) -> float | None:
-        """Largura / altura da vista, para o Enquadrar; None sem janela ou antes de ela ter tamanho."""
+        """Largura / altura da vista, para o Enquadrar; None sem janela."""
         largura, altura = self.ren.GetSize() if self.janela is not None else (0, 0)
         return largura / altura if largura > 1 and altura > 1 else None
 

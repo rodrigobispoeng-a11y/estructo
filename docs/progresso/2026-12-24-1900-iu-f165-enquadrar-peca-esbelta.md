@@ -10,5 +10,5 @@
 nas duas projeções.
 
 **Pendências**
-- Ok visual do Eng. Rodrigo. Captura `docs/capturas/IU.F165-antes-depois.png`, por `tools/bench/capturar_enquadrar.py`.
+- Visual aprovado pelo Eng. Rodrigo em 24/12/2026. Captura `docs/capturas/IU.F165-antes-depois.png`, por `tools/bench/capturar_enquadrar.py`.
 - A abertura axonométrica do visualizador 3D (campo de 35°) tem distância própria e não mudou.

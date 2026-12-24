@@ -353,3 +353,19 @@ def test_processamento_detalha_e_preserva_a_edicao():
     atual = next(d for d in e.documentos if d.id == folha.id)
     assert len(atual.objetos) == n and atual.desatualizado and atual.nome in r.desatualizados
     assert r.refeitos
+
+
+@pytest.mark.parametrize("modelo", ["Enterrado, 2 células", "Suspenso, 1 célula"])
+def test_resumo_do_reservatorio_nos_relatorios(modelo):
+    """R.9: o detalhamento do reservatório deixa o resumo dele para os Relatórios, sem erro e com as verificações."""
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.modelo import Projeto
+    e, pav = _edificio()
+    cm.aplicar(e, cr.lancar(e, pav.id, mr.modelo(modelo), (0.0, 0.0)))
+    resumos = {}
+    dtl._piscinas(Projeto(edificios=[e]), e, resumos)
+    r = resumos[pav.piscinas[0].id]
+    assert r.ok and r.armaduras
+    # base e topo de cada parede: 5 paredes com 2 células, 4 com 1
+    assert sum(v.nome == "Viga-parede" for v in r.verificacoes) == (10 if "2" in modelo else 8)
+    assert {a.posicao for a in r.armaduras if a.posicao.startswith("Tampa")} >= {"Tampa x, inferior", "Tampa y, inferior"}

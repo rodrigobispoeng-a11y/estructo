@@ -13,6 +13,7 @@ from contextlib import contextmanager
 
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo import pecas_pre_moldadas
 
 
 def estribos_no_gabarito(projeto, edificio) -> bool:
@@ -110,6 +111,8 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                 desenhar = _desenho_protendida(vp, viga, gabarito, protensao)
             else:
                 desenhar = _desenho_armada(vp, gabarito)
+            if viga is not None and pecas_pre_moldadas.secao_nao_calculada(edificio, viga):
+                desenhar = _com_tarja_da_secao(desenhar)
             feitas.append((viga, vp, desenhar))
             avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
         plantas.append((pav, feitas))
@@ -143,9 +146,29 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
     return feitas
 
 
+def _com_tarja_da_secao(desenhar):
+    """PRE.4b (D-2787): o detalhe da viga calculada como retângulo b × h leva a tarja «SEÇÃO NÃO CALCULADA»."""
+    from estructo.desenho.tarja_igualado import tarjar_secao_nao_calculada
+
+    def com_tarja(nome):
+        doc = desenhar(nome)
+        tarjar_secao_nao_calculada(doc)
+        return doc
+    return com_tarja
+
+
 def _desenho_armada(vp, gabarito):
-    return lambda nome: vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito,
-                                     sem_calculo=getattr(vp, "erro_calculo", None) is not None)
+    sem_calculo = getattr(vp, "erro_calculo", None) is not None
+
+    def desenhar(nome):
+        doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito, sem_calculo=sem_calculo)
+        if not sem_calculo and vp.armacao.origem != "TQS":       # P.15d3a: a armadura importada não é a do cálculo
+            from estructo.aplicacoes import conferencia_viga as cv
+            exigido = cv.exigencias(doc, vp.dimensionamento, vp.armacao)
+            if exigido:
+                doc.aplicacao["exigido"] = exigido
+        return doc
+    return desenhar
 
 
 _SEM_CABOS = [False]

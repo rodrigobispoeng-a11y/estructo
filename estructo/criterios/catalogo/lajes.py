@@ -313,6 +313,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "TQS docs id 3770 (alojamento imposto de estribos: 1 ramo por padrão, 2 ramos com 2 barras); "
                       "Eng. Rodrigo, 28/11/2026 (D-501)", ("escritório", "edifício"), ("dimensionamento de lajes",),
                       tipo="escolha", opcoes=("Automático (TQS)", "1 ramo", "2 ramos")),
+    # CT.10 (23/12/2026, D-2547): forma lida nos desenhos de estribo de laje do TQS
+    DefinicaoCriterio("lajes_nervurada_estribo_forma",
+                      "Lajes nervuradas e treliçadas: forma dos estribos", "Lajes: dimensionamento",
+                      "Aberto com abas na capa (TQS)", 0.0, 0.0, "adimensional",
+                      "desenhos de estribo de laje do TQS V26 (abas de 15 cm); NBR 6118 9.4.6.1 (D-2547)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",),
+                      tipo="escolha", opcoes=("Aberto com abas na capa (TQS)", "Ganchos de 135°")),
     # VI.11e3j (23/12/2026, D-2611): FOR####.FAT do TQS V26, faixa de cisalhamento só no trecho com V > VRd1
     DefinicaoCriterio("lajes_nervurada_estribo_trecho",
                       "Lajes nervuradas: trecho da nervura com estribos", "Lajes: dimensionamento",
@@ -371,6 +378,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "FAN do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2643)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3s (D-2644): FOR0003.FAP do TQS V25: 2,020 cm² em 44,9 × 30 = 0,15 % · b · h, à parte das 28 nervuras
+    DefinicaoCriterio("lajes_nervurada_linha_do_pilar_tqs",
+                      "Lajes nervuradas bidirecionais sem viga: positivo da linha do pilar armado na faixa maciça onde faltam cubetas (sim, "
+                      "como o TQS; não, somado às duas nervuras vizinhas)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "FAP do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2644)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     # fatia 8 (28/11/2026, D-502): negativo da região maciça da nervurada só acima deste momento por metro (o «Momento
     # lim para excluir negativos» do TQS, 0,04 tf·m/m); kN·m/m tem a dimensão de força (kN), por isso a grandeza
     DefinicaoCriterio("lajes_nervurada_macico_m_neg_lim",
@@ -405,6 +419,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", 5.0, 0.0, 50.0, "adimensional",
                       "TQS, critério «Tolerância da LN» das treliçadas (padrão 5 %); 19.4.2 e 17.4.2.2 (D-1451)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
+    # CT.10 (23/12/2026, D-2546): FOR0003.FAT do EST-OP-TRE-SHAFT; Eng. Rodrigo, 23/12/2026: também as nervuras transversais
+    DefinicaoCriterio("lajes_trelicada_estribo_shaft",
+                      "Lajes treliçadas: estribos junto do shaft onde V > VRd1", "Lajes: dimensionamento",
+                      "Tiras, vigotas e nervuras transversais (TQS)", 0.0, 0.0, "adimensional",
+                      "faixas de cisalhamento do TQS V26 (.FAT); NBR 6118 19.4.1 e 19.4.2 (D-2546)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Tiras, vigotas e nervuras transversais (TQS)", "Só tiras e vigotas", "Só o aviso")),
+    # CT.10 (23/12/2026, D-2548): FOR0003.FET do EST-OP-TRE-SHAFT; regra do Eng. Rodrigo de 23/12/2026, padrão igual ao do TQS
+    DefinicaoCriterio("lajes_trelicada_estribo_espacamento",
+                      "Lajes treliçadas: espaçamento e ramos dos estribos junto do shaft", "Lajes: dimensionamento",
+                      "Como o TQS (10 a 20 cm)", 0.0, 0.0, "adimensional",
+                      "TQS V26 (.FET): ø 5, 6.3 ou 8 a cada 10 a 20 cm, a menor área; passa do limite de 0,6·d da NBR 6118 18.3.3.2 (D-2548)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Como o TQS (10 a 20 cm)", "Pelo limite da norma (0,6·d)")),
+    # CT.10 (24/12/2026, D-2549): pedido do Eng. Rodrigo: estribos cruzados não são exequíveis; um grampo só
+    DefinicaoCriterio("lajes_trelicada_estribo_arranjo",
+                      "Lajes treliçadas: arranjo dos estribos junto do shaft", "Lajes: detalhamento",
+                      "Um grampo só, sem cruzamentos", 0.0, 0.0, "adimensional",
+                      "grampos de 1 ramo ø 8 c/10 em linhas; no cruzamento, só a nervura transversal, com a resultante dos dois "
+                      "cortantes (fib MC 2010 7.3.5); a outra opção é um estribo por trecho e peça, como o TQS (D-2549)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Um grampo só, sem cruzamentos", "Um estribo por trecho (TQS)")),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
     # L.7c4b (D-1141): faces do furo fora da dispensa da 13.2.5.2 como borda livre (U e 2 barras por face)
@@ -973,12 +1009,14 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_cobrimento_aceito_3d",
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
-                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
+                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_forma", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_minima_bw_medio",
                                "lajes_nervurada_borda_retangular", "lajes_nervurada_faixas_tqs", "lajes_nervurada_md_min_negativo",
-                               "lajes_nervurada_negativo_faixas_tqs", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
+                               "lajes_nervurada_negativo_faixas_tqs", "lajes_nervurada_linha_do_pilar_tqs",
+                               "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
-                               "lajes_trelicada_tolerancia_ln",
+                               "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft", "lajes_trelicada_estribo_espacamento",
+                               "lajes_trelicada_estribo_arranjo",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_protensao", "puncao_radier_contorno_aberto",

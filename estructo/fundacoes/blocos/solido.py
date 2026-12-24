@@ -183,7 +183,7 @@ def rigidez_global(m: Malha, E: float, nu: float) -> sparse.csr_matrix:
     for e in range(len(m.elementos)):
         dx, dy, dz = m.tamanho(e)
         grupos.setdefault((round(dx, 9), round(dy, 9), round(dz, 9)), []).append(e)
-    K = sparse.csr_matrix((n, n))
+    lotes = []
     for (dx, dy, dz), es in grupos.items():
         ke = rigidez_caixa(dx, dy, dz, E, nu)
         for c in range(0, len(es), 400):
@@ -192,7 +192,121 @@ def rigidez_global(m: Malha, E: float, nu: float) -> sparse.csr_matrix:
             lin = np.repeat(gl, 60, axis=1).ravel()
             col = np.tile(gl, (1, 60)).ravel()
             val = np.tile(ke.ravel(), len(lote))
-            K = K + sparse.csr_matrix((val, (lin, col)), shape=(n, n))
+            k = sparse.csr_matrix((val, (lin, col)), shape=(n, n))
+            k.sum_duplicates()
+            linhas = np.flatnonzero(np.diff(k.indptr))       # só as linhas do lote: o indptr inteiro por lote pesa
+            lotes.append((linhas, k.indptr[np.append(linhas, n)], k.indices, k.data))
+    K = _somar_lotes(lotes, n)
+    if n > GL_DE_BLOCO_GRANDE:                               # os lotes já soltos: mais de 1 GB no bloco de 24 estacas
+        from estructo.processos_trabalho import devolver_memoria
+        devolver_memoria()
+    return K
+
+
+LINHAS_POR_FAIXA = 40000
+GL_DE_BLOCO_GRANDE = 100_000
+
+
+def _somar_lotes(lotes: list, n: int) -> sparse.csr_matrix:
+    """A soma das matrizes dos lotes, na ordem deles (PG.61: a mesma conta de `K = K + lote`, que copiava a matriz
+    inteira a cada lote: 462 somas de até 65 milhões de termos no bloco de 24 estacas da OBRA-7). Por faixa de linhas:
+    os termos entram na ordem dos lotes, duas passadas estáveis (por coluna, depois por linha) põem juntos os da mesma
+    posição sem trocar a ordem, e a soma de cada posição é a mesma sequência de somas. A lista `lotes` é gasta: o lote sai
+    da memória depois da última linha dele (PG.66)."""
+    faixas = []
+    for a in range(0, n, LINHAS_POR_FAIXA):
+        b = min(n, a + LINHAS_POR_FAIXA)
+        lin, col, val = [], [], []
+        for q, lote in enumerate(lotes):
+            if lote is None:
+                continue
+            linhas, ini, ind, dad = lote
+            i, j = np.searchsorted(linhas, (a, b))
+            if j == len(linhas):
+                lotes[q] = None
+            if i == j:
+                continue
+            lin.append(np.repeat(linhas[i:j] - a, np.diff(ini[i:j + 1])))
+            col.append(ind[ini[i]:ini[j]])
+            val.append(dad[ini[i]:ini[j]])
+        if lin:
+            c = _coo_ordenado(np.concatenate(lin), np.concatenate(col), np.concatenate(val), (b - a, n))
+        else:
+            c = sparse.csr_matrix((b - a, n))
+        faixas.append(c)
+    K = _empilhar(faixas, n)
+    K.has_sorted_indices = K.has_canonical_format = True
+    return K
+
+
+def _empilhar(faixas: list, colunas: int) -> sparse.csr_matrix:
+    """As faixas de linhas (csr) numa matriz só. A lista é gasta: cada faixa sai da memória depois de copiada (PG.66; o
+    `vstack` do scipy deixaria a matriz duas vezes na memória)."""
+    linhas, termos = sum(c.shape[0] for c in faixas), sum(c.nnz for c in faixas)
+    tipo = np.int32 if max(termos, linhas, colunas) < 2 ** 31 else np.int64
+    indptr, indices, dados = np.zeros(linhas + 1, tipo), np.empty(termos, tipo), np.empty(termos)
+    lin = ter = 0
+    faixas.reverse()
+    while faixas:
+        c = faixas.pop()
+        indptr[lin + 1:lin + 1 + c.shape[0]] = ter + c.indptr[1:].astype(np.int64)
+        indices[ter:ter + c.nnz], dados[ter:ter + c.nnz] = c.indices, c.data
+        lin, ter = lin + c.shape[0], ter + c.nnz
+    return sparse.csr_matrix((dados, indices, indptr), shape=(linhas, colunas))
+
+
+TERMOS_POR_FAIXA = 40000
+
+
+def _congruente(T, K) -> sparse.csr_matrix:
+    """Tᵀ·K·T (csr, colunas em ordem) por faixas de linhas do resultado (PG.66): o mesmo número, termo a termo, de
+    `T.T @ K @ T`, que passa por mais duas matrizes do tamanho de K. Cada posição soma os mesmos produtos na mesma ordem
+    (a crescente do índice somado), por isso as colunas do meio são ordenadas antes do segundo produto."""
+    Tt, K, T = T.T.tocsr(), K.tocsr(), T.tocsr()
+    faixas, a, n = [], 0, Tt.shape[0]
+    while a < n:
+        b = max(a + 1, int(np.searchsorted(Tt.indptr, Tt.indptr[a] + TERMOS_POR_FAIXA, side="right")) - 1)
+        meio = Tt[a:b] @ K
+        meio.sort_indices()
+        c = meio @ T
+        c.sort_indices()
+        faixas.append(c)
+        a = b
+    return _empilhar(faixas, T.shape[1])
+
+
+def _coo_ordenado(lin, col, val, forma_) -> sparse.csr_matrix:
+    """csr canônica de termos repetidos, somados na ordem em que vieram (a conversão do scipy por coluna e depois por
+    linha é estável; a ordenação dele dentro da linha não é). Os termos de soma zero saem, como na soma do scipy."""
+    from scipy.sparse import _sparsetools as st
+    nl, nc = forma_
+    tipo = np.int32 if max(len(val), nl, nc) < 2 ** 31 else np.int64
+    lin, col = lin.astype(tipo, copy=False), col.astype(tipo, copy=False)
+    p1, i1, d1 = np.empty(nc + 1, tipo), np.empty(len(val), tipo), np.empty(len(val), val.dtype)
+    st.coo_tocsr(nc, nl, len(val), col, lin, val, p1, i1, d1)            # por coluna (a transposta)
+    p2, i2, d2 = np.empty(nl + 1, tipo), np.empty(len(val), tipo), np.empty(len(val), val.dtype)
+    st.csr_tocsc(nc, nl, p1, i1, d1, p2, i2, d2)                         # por linha, colunas em ordem
+    st.csr_sum_duplicates(nl, nc, p2, i2, d2)
+    st.csr_eliminate_zeros(nl, nc, p2, i2, d2)
+    k = int(p2[-1])
+    return sparse.csr_matrix((d2[:k].copy(), i2[:k].copy(), p2), shape=(nl, nc))
+
+
+def _somar_na_diagonal(K, somas) -> sparse.csr_matrix:
+    """K (csr) com cada (gl, valor) de `somas` somado à diagonal, na ordem dada (sem passar a matriz a listas do Python,
+    que no bloco grande levava 5 s e gigabytes)."""
+    K = K.tocsr()
+    K.sum_duplicates()
+    K.sort_indices()
+    for g, v in somas:
+        a, b = K.indptr[g], K.indptr[g + 1]
+        k = a + int(np.searchsorted(K.indices[a:b], g))
+        if k < b and K.indices[k] == g:
+            K.data[k] += v
+        else:                                                # posição que a matriz não tinha
+            K = K.tolil()
+            K[g, g] += v
+            K = K.tocsr()
     return K
 
 
@@ -406,6 +520,11 @@ class Sistema:
     estacas: dict = field(default_factory=dict)     # id -> (nó do centro, kt, kv)
     _grosso: object = None
 
+    def soltar_rigidez(self) -> None:
+        """Solta as matrizes de rigidez (centenas de MB no bloco grande) depois de resolver os carregamentos (PG.66): os
+        resultados só leem a malha, T e os mestres."""
+        self.K = self.Kr = self._grosso = None
+
     def grosso(self):
         """Espaço grosso do pré-condicionador de dois níveis (`base_grossa`), montado uma vez por sistema."""
         if self._grosso is None:
@@ -433,7 +552,8 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
     E = modulo or modulo_ecs(bloco.fck)
     m = montar(bloco, passo, extras)
     nn = len(m.nos)
-    K = rigidez_global(m, E, nu).tolil()
+    K = rigidez_global(m, E, nu)
+    na_diagonal: list = []                 # (gl completo, k): molas horizontais das estacas
     peso = (0.0, 0.0, -bloco.peso_por_volume)
     f_peso = forca_volume(m, peso)
     donos: dict = {}
@@ -482,8 +602,7 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
             molas += [(g0 + 1, e.rigidez_rotacao), (g0 + 2, e.rigidez_rotacao)]
         centro = min(nos_e, key=lambda n: math.hypot(m.nos[n, 0] - e.x, m.nos[n, 1] - e.y))
         kt = e.rigidez_transversal or KT_FRACA * E * e.diametro
-        K[3 * centro, 3 * centro] += kt
-        K[3 * centro + 1, 3 * centro + 1] += kt
+        na_diagonal += [(3 * centro, kt), (3 * centro + 1, kt)]
         info_estacas[e.id] = (centro, kt, kv)
 
     # matriz de transformação: gl livres numerados em sequência, depois os mestres
@@ -501,11 +620,9 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
             li.append(g); co.append(col[g]); va.append(1.0)
     ntot = nl + (nred - 3 * nn)
     T = sparse.csr_matrix((va, (li, co)), shape=(3 * nn, ntot))
-    K = K.tocsr()
-    Kr = (T.T @ K @ T).tolil()
-    for g, k in molas:
-        Kr[mest[g], mest[g]] += k
-    return Sistema(bloco, m, E, nu, K, Kr.tocsr(), T, mest, mestres_pilar, mestres_estaca, rigido, donos, f_peso,
+    K = _somar_na_diagonal(K, na_diagonal)
+    Kr = _somar_na_diagonal(_congruente(T, K), [(mest[g], k) for g, k in molas])
+    return Sistema(bloco, m, E, nu, K, Kr, T, mest, mestres_pilar, mestres_estaca, rigido, donos, f_peso,
                    peso, info_estacas)
 
 
@@ -561,10 +678,43 @@ def base_grossa(s: Sistema, caixa: tuple = CAIXA_GROSSA):
                              shape=(n, 6 * nb))
 
 
+PIVO_MINIMO = 1e-10            # menor pivô de E sobre o maior, para a fatoração esparsa
+
+
+class _InversaEsparsa:
+    """E⁻¹ pela fatoração esparsa (SuperLU no modo simétrico), usada como matriz: `inv @ R`. `inversa(E)` devolve None se
+    E tem modo sem rigidez (pivô desprezível)."""
+
+    def __init__(self, E, fatores):
+        self.E, self.fatores = E, fatores
+
+    @classmethod
+    def inversa(cls, E):
+        from scipy.sparse.linalg import splu
+        try:
+            f = splu(E, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
+        except RuntimeError:                                 # singular
+            return None
+        pivos = f.U.diagonal()
+        return cls(E, f) if pivos.min() > PIVO_MINIMO * pivos.max() else None
+
+    def __matmul__(self, R):
+        return self.fatores.solve(np.asarray(R, dtype=float))
+
+    def __reduce__(self):                                    # os fatores do SuperLU não viajam entre processos
+        return _InversaEsparsa.inversa, (self.E,)
+
+
 def espaco_grosso(K, Z):
-    """(Z, E⁺) com E = Zᵀ·K·Z (pseudo-inversa: modos de caixa sem rigidez ficam de fora)."""
-    E = (Z.T @ K @ Z).toarray()
-    w, V = np.linalg.eigh(E)
+    """(Z, E⁻¹) com E = Zᵀ·K·Z. PG.62 (24/12/2026): cada caixa só encosta nas vizinhas e E é quase toda nula (1,6 % no bloco
+    de 24 estacas da OBRA-7, 8.208 modos): fatorada esparsa em 0,6 s, em vez de 140 s da decomposição em autovalores
+    da matriz cheia. É só o pré-condicionador: a solução continua a do sistema inteiro, com a mesma tolerância. Com modo
+    de caixa sem rigidez, a pseudo-inversa de antes, que deixa esses modos de fora."""
+    E = _congruente(Z, K)
+    inv = _InversaEsparsa.inversa(((E + E.T) * 0.5).tocsc())
+    if inv is not None:
+        return Z, inv
+    w, V = np.linalg.eigh(E.toarray())
     ok = w > w.max() * 1e-12
     return Z, (V[:, ok] / w[ok]) @ V[:, ok].T
 
@@ -618,6 +768,47 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     return resultado(s, resolver(s.Kr, forcas_reduzidas(s, carga), grosso=s.grosso()), carga)
 
 
+TERMOS_EM_FIOS = 2_000_000          # abaixo disso o produto leva milissegundos e a divisão em fios não compensa
+
+
+class _Produto:
+    """K·P (csr × várias colunas) com as linhas divididas em fios (PG.61): cada linha do resultado é a mesma soma do
+    `K @ P` do scipy, que faz tudo num núcleo só; a conta em C solta o GIL. Com matriz pequena, o próprio `K @ P`."""
+
+    def __init__(self, K, k: int):
+        import os
+        self.K, self.k = K, k
+        fios = min(4, os.cpu_count() or 1)
+        self.fios = None
+        if K.nnz < TERMOS_EM_FIOS or fios < 2 or K.data.dtype != np.float64:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        lim = np.searchsorted(K.indptr, np.linspace(0, K.nnz, fios + 1))
+        lim[0], lim[-1] = 0, K.shape[0]
+        self.partes = [(int(a), int(b)) for a, b in zip(lim, lim[1:]) if b > a]
+        self.fios = ThreadPoolExecutor(fios)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.fios is not None:
+            self.fios.shutdown()
+
+    def __call__(self, P):
+        if self.fios is None:
+            return self.K @ P
+        P = np.ascontiguousarray(P).ravel()
+        Q = np.zeros((self.K.shape[0], self.k))
+        list(self.fios.map(lambda ab: self._parte(P, Q, *ab), self.partes))
+        return Q
+
+    def _parte(self, P, Q, a: int, b: int) -> None:
+        from scipy.sparse import _sparsetools as st
+        K = self.K
+        st.csr_matvecs(b - a, K.shape[1], self.k, K.indptr[a:b + 1], K.indices, K.data, P, Q[a:b].ravel())
+
+
 def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12, grosso=None) -> np.ndarray:
     """K·U = F para várias colunas de uma vez: gradientes conjugados com Jacobi, uma iteração por coluna em paralelo
     (o produto K·P de várias colunas custa pouco mais que o de uma). Coluna que não converge vai ao `resolver`."""
@@ -643,22 +834,24 @@ def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12, grosso=None) -> np.nd
     Z = prec(R)
     P = Z.copy()
     rz = np.einsum("ij,ij->j", R, Z)
+    produto = _Produto(K, k)
     ativo = (nf > 0).astype(float)            # coluna convergida fica parada (passo nulo), sem copiar colunas
-    for _ in range(20 * n):
-        if not ativo.any():
-            break
-        Q = K @ P
-        pq = np.einsum("ij,ij->j", P, Q)
-        a = np.where(ativo > 0, rz / np.where(pq != 0, pq, 1.0), 0.0)
-        U += P * a
-        R -= Q * a
-        nr = np.sqrt(np.einsum("ij,ij->j", R, R))
-        Z = prec(R)
-        rz_novo = np.einsum("ij,ij->j", R, Z)
-        beta = np.where(ativo > 0, rz_novo / np.where(rz != 0, rz, 1.0), 0.0)
-        P = Z + P * beta
-        rz = rz_novo
-        ativo[nr <= alvo] = 0.0
+    with produto:
+        for _ in range(20 * n):
+            if not ativo.any():
+                break
+            Q = produto(P)
+            pq = np.einsum("ij,ij->j", P, Q)
+            a = np.where(ativo > 0, rz / np.where(pq != 0, pq, 1.0), 0.0)
+            U += P * a
+            R -= Q * a
+            nr = np.sqrt(np.einsum("ij,ij->j", R, R))
+            Z = prec(R)
+            rz_novo = np.einsum("ij,ij->j", R, Z)
+            beta = np.where(ativo > 0, rz_novo / np.where(rz != 0, rz, 1.0), 0.0)
+            P = Z + P * beta
+            rz = rz_novo
+            ativo[nr <= alvo] = 0.0
     for j in range(k):
         if nf[j] > 0 and np.linalg.norm(K @ U[:, j] - F[:, j]) > 1e-9 * nf[j]:
             U[:, j] = resolver(K, F[:, j], grosso)

@@ -303,7 +303,7 @@ class DesenhoPlantaMixin:
             self._grip_pendente = None
             self.grips_vertice = []
             self._desenhar_desenhos()
-            self._desenhar_furos_viga()
+            self._desenhar_hospedados()
             self._chaves_desenhos = frozenset(self.itens_desenho)
             # na ordem em que foram desenhados (sem `cena.items()`: no PySide, o conjunto dos invólucros criados por ele
             # apagava, ao sair, itens da planta feitos em Python sem referência guardada)
@@ -626,7 +626,7 @@ class DesenhoPlantaMixin:
         yield
         antes = list(self.cena.gravados) if getattr(self.cena, "gravados", None) is not None else ()
         partes = yield from self._desenhar_desenhos_em_passos(desenhos_antigos, antes)
-        self._desenhar_furos_viga()
+        self._desenhar_hospedados()
         yield
         # a marca (invisível, fora da caixa do desenho) separa os desenhos do que vem depois, para o caminho curto
         # `_redesenhar_so_desenhos` repor os desenhos no mesmo lugar da pilha

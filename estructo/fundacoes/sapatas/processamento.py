@@ -151,16 +151,17 @@ def flexao_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool]:
     return v("sapatas_s1_recua_colar"), v("sapatas_flexao_pressao_bruta")
 
 
-def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool, bool, bool]:
-    """`flexao_tqs` (D-2366), o critério `fundacoes_materiais_kgf_tqs` (D-2430) e o `sapatas_ceb70_so_calculo`
-    (D-2439): o `flexao_tqs` do cálculo."""
+def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool, bool, bool, bool]:
+    """`flexao_tqs` (D-2366), os critérios `fundacoes_materiais_kgf_tqs` (D-2430), `sapatas_ceb70_so_calculo` (D-2439) e
+    `sapatas_momento_10kn_tf_tqs` (D-2499): o `flexao_tqs` do cálculo."""
     from estructo.criterios import valor_efetivo
     crit = getattr(projeto, "criterios", ()) or ()
 
     def v(chave):
         return bool(valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id,
                                   elemento=getattr(sapata, "id", None)).valor)
-    return (*flexao_tqs(projeto, edificio, sapata), v("fundacoes_materiais_kgf_tqs"), v("sapatas_ceb70_so_calculo"))
+    return (*flexao_tqs(projeto, edificio, sapata), v("fundacoes_materiais_kgf_tqs"), v("sapatas_ceb70_so_calculo"),
+            v("sapatas_momento_10kn_tf_tqs"))
 
 
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
@@ -183,6 +184,11 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: di
                              favt_dos_porticos=cache_favt)
     uteis, acoes = pm.acoes_das_fundacoes(projeto, edificio, extras, snap, resultados, uteis, segunda_ordem, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
+    return _por_sapata(edificio, uteis, acoes, tipos)
+
+
+def _por_sapata(edificio, uteis, acoes, tipos) -> dict[str, list]:
+    from estructo.fundacoes.sapatas import cargas as sc
     saida = {}
     for pav in edificio.pavimentos:
         for s in getattr(pav, "sapatas", []) or []:
@@ -332,27 +338,27 @@ def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, g
                               modelo_contato=modelo_contato, phi_pilar_mm=phi_pilar_mm, flexao_tqs=flexao_tqs)
 
 
-def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1) -> ProcessamentoSapatas:
+def acoes_do_portico(projeto, edificio, portico):
+    """O que as sapatas leem do pórtico (`pilares_do_modelo.AcoesNasFundacoes`): ELU e características."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.fundacoes.sapatas import cargas as sc
+    return pm.acoes_nas_fundacoes(projeto, edificio, portico, (tuple(sc.NATUREZA),))
+
+
+def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1, acoes=None) -> ProcessamentoSapatas:
     """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
     viga alavanca ficam com a alavanca e não entram aqui). `processos` > 1 (PG.4, processamento global): as isoladas
     em paralelo, cada uma com a mesma chamada do serial (mesmo resultado); corridas e alavancas seguem no serial.
     `pilares`: o processamento dos pilares, que dá o Ø do arranque (`bitola_do_arranque`); sem ele, o arranque
-    fica NÃO VERIFICADO."""
+    fica NÃO VERIFICADO. `acoes` (PG.64): o `acoes_do_portico` já calculado, no lugar do pórtico."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import calculo as sk
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
-    portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
-    snap, resultados, combs, avisos = portico
-    avisos = list(avisos)
-    from estructo.analitico import sobrecarga_reduzida as sr
-    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
-    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs,
-                                                       portico=portico)                          # S.11e4, D-374
-    avisos += av
-    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa,
-                                         vtn=getattr(portico, "vtn", None), avisos=avisos,
-                                         enrijecido=getattr(portico, "enrijecido", None), projeto=projeto,   # D-2022
-                                         cache_favt=getattr(portico, "favt_dos_porticos", None))
+    if acoes is None:
+        portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
+        acoes = acoes_do_portico(projeto, edificio, portico)
+    avisos = list(acoes.avisos)
+    por_sapata = _por_sapata(edificio, acoes.combinacoes, acoes.acoes, acoes.tipos)
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules

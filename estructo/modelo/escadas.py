@@ -14,6 +14,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.modelo import escadas_giro as eg
+
 TOL_DESNIVEL = 0.005        # m: n espelhos têm de fechar o desnível a 5 mm
 TOL_PISO = 0.01             # m: linha de subida diferente de (n − 1) pisos a mais de 1 cm dá aviso
 
@@ -54,13 +56,20 @@ def espelhos_de_concreto(e) -> list[float]:
 
 def comprimento(e) -> float:
     """m: comprimento da linha de subida em planta."""
+    if muda_de_direcao(e):
+        return eg.comprimento(e)
     return math.dist(e.pontos[0], e.pontos[1]) if len(e.pontos) == 2 else 0.0
 
 
 def direcao(e) -> tuple[float, float]:
     (x0, y0), (x1, y1) = e.pontos
-    c = comprimento(e)
+    c = math.dist((x0, y0), (x1, y1))
     return (x1 - x0) / c, (y1 - y0) / c
+
+
+def muda_de_direcao(e) -> bool:
+    """K.9d4: em L, em U e helicoidal, com a geometria em `escadas_giro`."""
+    return tipo(e) in ("Em L", "Em U", "Helicoidal")
 
 
 def um_sobre_cos(e) -> float:
@@ -74,6 +83,8 @@ def espessura_media(e) -> float:
 
 
 def area_projetada(e) -> float:
+    if muda_de_direcao(e):
+        return sum(eg.areas(e))
     return comprimento(e) * float(e.largura)
 
 
@@ -167,6 +178,14 @@ def desnivel_da_viga(e, s: float) -> float:
     return d0 + (d1 - d0) * s / L if L > 0 else d0
 
 
+def area_inclinada(e) -> float:
+    """D-1676: m² dos lances na inclinação deles, projeção × 1 / cos α. K.9d4: em L e em U o patamar fica em projeção."""
+    if muda_de_direcao(e):
+        lances, patamar = eg.areas(e)
+        return lances * um_sobre_cos(e) + patamar
+    return area_projetada(e) * um_sobre_cos(e)
+
+
 def volume(e) -> float:
     """m³ por tipo (K.9b5, D-116; as pontas ficam fora, como na D-115):
     - lisa: (h / cos α + e / 2) × L × b (D-115);
@@ -178,6 +197,8 @@ def volume(e) -> float:
     K.10l: com piso de ajuste, a lisa e a viga pelo perfil exato (`perfil_da_lisa`, `perfil_da_viga`) e a plissada
     h × (e + p_k) por degrau."""
     t = tipo(e)
+    if muda_de_direcao(e):
+        return eg.volume(e)
     # K.10l/K.10n: com piso de ajuste ou patamar, pela geometria de cada degrau
     ajuste = ajuste_do_piso(e) is not None or indice_do_patamar(e) is not None
     if t == "Plissada":
@@ -209,7 +230,10 @@ def faixa_da_viga(e) -> tuple[float, float] | None:
 
 
 def contorno(e) -> list[tuple[float, float]]:
-    """Retângulo do lance em planta: a linha de subida no meio da largura (anti-horário a partir do pé, à direita)."""
+    """Retângulo do lance em planta: a linha de subida no meio da largura (anti-horário a partir do pé, à direita). Nas
+    escadas que mudam de direção, o contorno todo (`escadas_giro`)."""
+    if muda_de_direcao(e):
+        return eg.contorno(e)
     (x0, y0), (x1, y1) = e.pontos
     ux, uy = direcao(e)
     nx, ny = -uy * e.largura / 2, ux * e.largura / 2
@@ -224,7 +248,7 @@ def indice_do_patamar(e) -> int | None:
     altura do patamar (m, do piso acabado de partida): k = round(altura / espelho) − 1. None sem patamar ou fora do
     lance (a validação recusa)."""
     alt = getattr(e, "patamar_altura", None)
-    if alt is None or not e.espelho:
+    if alt is None or not e.espelho or muda_de_direcao(e):
         return None
     try:
         k = int(round(float(alt) / float(e.espelho))) - 1
@@ -269,7 +293,7 @@ def ajuste_do_piso(e) -> float | None:
     avisa e os pisos ficam divididos igualmente). Com m pisos fora o patamar: a = (L − patamar) − (m − 1)·p."""
     n = numero_de_espelhos(e)
     m = n - 1 - (1 if indice_do_patamar(e) is not None else 0)
-    if m < 2:
+    if m < 2 or muda_de_direcao(e):
         return None
     resto, p = comprimento(e) - _comprimento_do_patamar(e), float(e.piso)
     if abs(resto - m * p) <= TOL_PISO:
@@ -646,12 +670,14 @@ def degraus_por_conforto(subida: float, comprimento_linha: float, limites: dict 
     return n, e, p, desvio <= 1e-12
 
 
-def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(), limites: dict | None = None) -> dict:
+def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(), limites: dict | None = None,
+                         tipo: str = "Lisa", direcao=None, largura: float = 1.20) -> dict:
     """K.10h: campos da escada lançada pelo diálogo (pavimento ou nível auxiliar onde nasce e onde morre) e pelos dois
     cliques. A escada pertence à planta onde morre (`pavimento`, como no K.9b3: o topo no nível dela); o nível do fim
     guarda pavimento None (a própria planta). Espelho e piso pelo conforto (`degraus_por_conforto`, K.10j): o espelho
     fecha a subida exato e os pisos são múltiplos de 5 cm, com a sobra na última pisada (K.10l, `ajuste_piso`). Os
-    desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
+    desníveis saem dos níveis (`niveis.cota`, ocorrência 1). K.9d4: com `direcao` (o terceiro clique das escadas em L, em
+    U e helicoidal), a geometria sai de `escadas_giro.campos_pelos_cliques`."""
     from dataclasses import replace
     from estructo.modelo import niveis as nv
     pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))
@@ -669,10 +695,16 @@ def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
     if c_ini >= c_fim - nv.TOL_COTA:
         raise ValueError("o nível onde a escada nasce tem de ficar abaixo do nível onde ela morre")
     subida = c_fim - c_ini
+    comuns = {"pavimento": dono, "nivel_inicio": nivel_inicio, "nivel_fim": fim,
+              "desnivel_inicio": round(plano - c_ini, nv.CASAS), "desnivel_fim": round(plano - c_fim, nv.CASAS),
+              "apoios": list(apoios)}
+    if direcao is not None:                                       # K.9d4: em L, em U e helicoidal
+        direcao = (float(direcao[0]), float(direcao[1]))
+        return {**comuns, "pontos": [pe, direcao],
+                **eg.campos_pelos_cliques(tipo, subida, pe, topo, direcao, largura,
+                                          {**limites_de_conforto(), **(limites or {})})}
     n, espelho, piso, _atende = degraus_por_conforto(subida, math.dist(pe, topo), limites)   # K.10j
-    return {"pavimento": dono, "pontos": [pe, topo], "nivel_inicio": nivel_inicio, "nivel_fim": fim,
-            "desnivel_inicio": round(plano - c_ini, nv.CASAS), "desnivel_fim": round(plano - c_fim, nv.CASAS),
-            "espelho": espelho, "piso": piso, "apoios": list(apoios)}
+    return {**comuns, "pontos": [pe, topo], "espelho": espelho, "piso": piso}
 
 
 def planta_de_baixo(edificio, pavimento_id: str) -> str:
@@ -725,6 +757,8 @@ def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[f
     """K.9b3: o que a planta desenha dentro do contorno do lance: as divisas dos degraus (n − 2 linhas na largura) e a
     seta de subida no meio da largura, do pé ao topo, com a ponta no topo (pernas a ±30°, de um quarto da largura,
     no máximo um quarto do comprimento)."""
+    if muda_de_direcao(e):
+        return eg.linhas(e)
     n = numero_de_espelhos(e)
     (x0, y0), (x1, y1) = e.pontos
     ux, uy = direcao(e)

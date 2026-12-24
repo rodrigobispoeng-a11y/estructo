@@ -13,6 +13,8 @@ da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.c
   na barra da mesma viga no pórtico, no trecho exato (S.3e, D-184: o TQS leva a carga sobre a viga ao pórtico como
   FUZLL com as distâncias ao início e ao fim; CT-D1, V26); o pedaço sem barra no pórtico (dentro do pilar), pela
   resultante concentrada;
+- K.9d4: momento concentrado de uma escada na barra de viga (o da reação da escada em L, em U ou helicoidal e a torção do
+  balanço): o mesmo momento na barra da viga do pórtico, no ponto mais próximo;
 - S.7d: nó com apoio no muro integrado (laje ou viga apoiada no topo do fuste, `grelha.ler_muros`): carga nodal
   (`CargaNodal`) no nó do topo do muro da mesma ocorrência no pórtico mais próximo em planta;
 - S.7e2: nó com apoio no muro não integrado: a carga não vai ao pórtico; vai a `Transferencia.cargas_muros`
@@ -40,7 +42,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
-from estructo.analitico.cargas import PAPEL_NO_PILAR
+from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.radier_estacas import tem_estaca
@@ -274,7 +276,7 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
                                novas_n, nos_muros, so_vigas)
             continue
         # VI.10d3a: a grelha entra inteira ou não entra; as listas próprias dela só se somam se tudo deu certo
-        guardados = getattr(grelha._MESAS, "guardados", None)
+        guardados = getattr(grelha._MESAS, "guardados", None) if portico.hash else None
         # RR.27 (16/12/2026): a mesma grelha no mesmo pórtico dá as mesmas cargas (a 2ª volta do D-2335 refaz só as
         # grelhas que a normal do pórtico muda)
         chave = ("transferencia", "grelha", portico.hash, g.hash, pav, k, nivel, agregado, metodo, so_vigas)
@@ -313,8 +315,10 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=ordem))
     distribuidas = tuple(sorted((*portico.cargas, *novas_q), key=ordem))
     nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=ordem))
-    novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
-                               parametros=parametros, cargas_nodais=nodais))
+    novo = replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
+                   parametros=parametros, cargas_nodais=nodais)
+    if portico.hash:                                    # PG.60: pórtico intermediário sem hash sai sem hash
+        novo = ct.com_hash(novo)
     return Transferencia(novo, balanco, tuple(diag), tuple(sorted(nos_muros, key=lambda c: c.id)), tuple(fora))
 
 
@@ -841,6 +845,18 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         for cb, b, a, d in cargas_viga:                       # D-184: distribuída no trecho exato da viga do pórtico
             origem = tuple(replace(o, papel="carga", motivo=MOTIVO) for o in cb.origem)
             for feito in distribuir(caso, cb, b, a, d, origem):
+                saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
+        for cc in g.cargas_concentradas:                      # K.9d4: o momento da escada na viga (o da barra de laje já
+            b = barras.get(cc.barra_id)                       # chega pelos esforços nas pontas dela)
+            if cc.caso != caso or b is None or b.tipo != "grelha_viga" or cc.origem[0].motivo != MOTIVO_MOMENTO_ESCADA:
+                continue
+            a, d = _trecho(g, b, offsets)
+            comp = math.dist(a, d)
+            x = _soma(a, _vezes(_sub(d, a), cc.posicao / comp)) if comp > 1e-12 else a
+            entrada_m = _soma(entrada_m, cc.momento)
+            feito = aplicar(caso, ("viga", b, None), x, (0.0, 0.0, 0.0), cc.momento, cc.id,
+                            tuple(replace(o, papel="carga", motivo=MOTIVO) for o in cc.origem))
+            if feito:
                 saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
         balanco[(pav, k, nivel, caso)] = (resumo(entrada_f, entrada_m), resumo(saida_f, saida_m))
 

@@ -40,6 +40,8 @@ import math
 from estructo.desenho import distribuicao as ds
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import furos
+from estructo.lajes.painel import lados_na_viga
 
 PAPEL_CANTO = "armadura de canto"
 FRACAO_AS = 0.5
@@ -165,6 +167,9 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
     novas = []
     por_canto: dict = {}
     for canto in cantos:
+        if any(set(canto) <= set(lados_na_viga(painel, f)) for f in painel.furos):
+            avisos.append(f"canto {canto[0]}/{canto[1]}: o furo ocupa o canto, sem armadura de canto (D-2732)")
+            continue
         req, a, fr, origem = regra[canto]
         reg = _regiao(painel, canto, a)
         for d, lado in (("x", canto[0]), ("y", canto[1])):
@@ -229,6 +234,8 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
             outra = "y" if d == "x" else "x"
             u0, u1 = _regiao(painel, canto, regra[canto][1])[d]
             faixa.cruza = fs[outra][1] if outra in fs else (u0 if canto[0 if d == "x" else 1].endswith("0") else u1)
+    for furo in painel.furos:                      # D-2732: a barra de canto também para no furo
+        novas = furos.interromper(novas, painel, furo, cobrimento, painel, int(dobra_viga_cm))[0]
     # posições iguais (bitola e trechos) dividem a marca, nas duas direções e nos quatro cantos
     for p in novas:
         igual = next((q for q in arm.posicoes if q.papel == PAPEL_CANTO and q.bitola == p.bitola

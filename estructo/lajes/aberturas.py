@@ -6,8 +6,8 @@ pelo shaft apoiam. É uma viga de seção b × h:
 - esforços: as barras da grelha da laje que ficam dentro do retângulo da nervura (S.5: linha da grelha no eixo dela),
   envoltória de ELU (M+ tracionando embaixo, M−, |V|), como em `lajes.esforcos`;
 - flexão: `vigas.flexao.dimensionar_md` (17.2.2, retângulo b × h; NBR 6118 17.3.5.2.1 para a mínima);
-- cortante: SEM estribos (decisão do Eng. Rodrigo, 22/11/2026 13h12 Cuiabá); verificação de VSd ≤ VRd1 (19.4.1,
-  elemento sem armadura transversal), com aviso quando não atende;
+- cortante: verificação de VSd ≤ VRd1 (19.4.1, elemento sem armadura transversal); onde passa, estribo (Eng. Rodrigo, 23/12/2026;
+  D-2546, `estribos_do_shaft`), e aviso quando nem ele basta;
 - detalhamento (D-447, item 8): 2 barras embaixo e 2 em cima (φ6,3, ou as do M−); as barras entram na vigota de apoio
   até a face oposta menos o cobrimento.
 
@@ -55,6 +55,7 @@ class ArmaduraNervura:
     phi_sup: float = PORTA_ESTRIBO
     vrd1: float = 0.0                  # kN, 19.4.1 (sem armadura transversal)
     c_barra_cm: int = 0                # comprimento das barras longitudinais
+    estribada: bool = False            # CT.10 (D-2546): com estribos onde V > VRd1 (`estribos_do_shaft`)
     avisos: list = field(default_factory=list)
 
 
@@ -219,18 +220,39 @@ def armar_transversais_do_bloco(proc, laje_id: str, forma, direcao_vigota: str, 
     return pior, saida
 
 
-def armar_nervuras(lp, proc, par, base_vigota: float) -> list[ArmaduraNervura]:
-    """As armaduras das nervuras transversais da laje processada `lp` (com `nervuras_aberturas`)."""
+def armar_nervuras(lp, proc, par, base_vigota: float, estribos: bool = False, como_tqs: bool = False) -> list[ArmaduraNervura]:
+    """As armaduras das nervuras transversais da laje processada `lp` (com `nervuras_aberturas`). CT.10 (D-2546): cada uma com a
+    soma dos esforços das linhas da grelha da faixa dela, na seção dessa faixa: o maciço encostado trabalha junto."""
+    from estructo.lajes import estribos_do_shaft as eds
+    from estructo.lajes import tiras_do_shaft as ts
     tr = lp.trelicada
     saida = []
-    for rr in getattr(lp, "nervuras_aberturas", ()) or ():
-        dn = "y" if tr.direcao == "x" else "x"            # a nervura corre na transversal das vigotas
-        k = 0 if dn == "x" else 1
+    retangulos = getattr(lp, "nervuras_aberturas", ()) or ()
+    if not retangulos:
+        return saida
+    dn = "y" if tr.direcao == "x" else "x"                # a nervura corre na transversal das vigotas
+    k = 0 if dn == "x" else 1
+    faixas = eds.faixas_das_nervuras(eds.linhas(proc, lp.laje_id, dn), retangulos, k, lp.vazios_laje, par)
+    for rr, (minhas, t0, t1, util, alto) in zip(retangulos, faixas):
         comp = max(q[k] for q in rr) - min(q[k] for q in rr)
         b = max(q[1 - k] for q in rr) - min(q[1 - k] for q in rr)
-        md_p, md_n, vd = esforcos_da_nervura(proc, lp.laje_id, rr, dn)
-        a = armar_nervura(b, tr.secao.h, comp, md_p, md_n, vd, par.fck, par.cobrimento,
-                          apoio=max(base_vigota - par.cobrimento, 0.0), fyk=par.fyk)
+        h, n = tr.secao.h, 2
+        u0, u1 = min(q[k] for q in rr), max(q[k] for q in rr)
+        soma = [envoltoria(esforcos_das_barras(proc, lp.laje_id, dn, x.barras,
+                                               lambda p, i=u0, f=u1, k=k: i - 1e-6 <= p[k] <= f + 1e-6).values()) for x in minhas]
+        md_p, md_n, vd = (sum(q[i] for q in soma) for i in range(3))
+        if minhas:
+            b, h = util, alto
+            rr = [(t, u) if dn == "y" else (u, t) for t, u in ((t0, u0), (t1, u0), (t1, u1), (t0, u1))]
+            n = max(2, ts._quantas(b))
+
+        def armar(n, b=b, h=h, comp=comp, esforcos=(md_p, md_n, vd)):
+            return armar_nervura(b, h, comp, *esforcos, par.fck, par.cobrimento, apoio=max(base_vigota - par.cobrimento, 0.0),
+                                 fyk=par.fyk, n=n)
+        a = armar(n)
+        if estribos and vd > a.vrd1 + 1e-9:
+            mais = eds.barras_dos_estribos(n, b, h, vd, par, a.phi_inf, como_tqs)
+            a = armar(mais) if mais > n else a
         a.retangulo, a.direcao = [tuple(q) for q in rr], dn
         saida.append(a)
     return saida
@@ -384,7 +406,7 @@ def juntar_reforcos_nas_nervuras(nervuras: list[ArmaduraNervura], reforcos: list
             continue
         alvo.as_sup += r.as_nec
         alvo.phi_sup = max(r.phi, next((p for p in (PORTA_ESTRIBO, *BITOLAS_NERVURA)
-                                        if 2 * dm.area_barra(p) >= alvo.as_sup - 1e-9), BITOLAS_NERVURA[-1]))
+                                        if alvo.n_sup * dm.area_barra(p) >= alvo.as_sup - 1e-9), BITOLAS_NERVURA[-1]))
     return ficam
 
 

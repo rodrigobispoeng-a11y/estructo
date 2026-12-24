@@ -37,6 +37,7 @@ from estructo.modelo.vento import (
     CATEGORIAS_RUGOSIDADE, CLASSES_EDIFICACAO, DESCRICAO_CATEGORIA, DESCRICAO_CLASSE, FAIXA_CA, FAIXA_EXCENTRICIDADE,
     FAIXA_S, FAIXA_V0, CasoVento, Vento,
 )
+from estructo.modelo import pre_moldado as pm
 from estructo.modelo.empuxo import METODOS_EMPUXO, PHI_MAXIMO, Empuxo
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
 from estructo_ui.corte_esquematico import CorteEsquematico
@@ -82,6 +83,26 @@ def niveis_do_texto(texto, anteriores=()) -> list:
             nivel.id = antigo.id
         saida.append(nivel)
     return saida
+
+
+def _temperatura_para_linha(p) -> dict:
+    """TR.4: os cinco valores do pavimento na tabela de temperatura; vazio = sem a ação."""
+    t1, t2 = getattr(p, "temperatura", None) or (None, None), getattr(p, "temperatura_2", None) or (None, None)
+    r = getattr(p, "retracao", None)
+    return {chave: None if v is None else float(v)
+            for chave, v in (("temp1_uniforme", t1[0]), ("temp1_faces", t1[1]), ("temp2_uniforme", t2[0]),
+                             ("temp2_faces", t2[1]), ("retracao", None if r is None else abs(r)))}
+
+
+def _temperatura_da_linha(linha: dict) -> dict:
+    """Inverso de `_temperatura_para_linha`; o par todo vazio ou zero é None (sem a ação)."""
+    def valor(chave):
+        v = linha.get(chave)
+        return float(v) if isinstance(v, (int, float)) else 0.0
+    t1 = (valor("temp1_uniforme"), valor("temp1_faces"))
+    t2 = (valor("temp2_uniforme"), valor("temp2_faces"))
+    return {"temperatura": t1 if any(t1) else None, "temperatura_2": t2 if any(t2) else None,
+            "retracao": valor("retracao") or None}
 
 
 def _fck_para_texto(valor) -> str:
@@ -134,6 +155,21 @@ COLUNAS_PAVIMENTOS = [
     # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha; vazia = a do nome (TER, SUP, HALL, COB, ATC)
     Coluna("sigla", "Sigla no\ncódigo"),
 ]
+# TR.4 (24/12/2026, D-2741): temperatura e retração de cada pavimento, em °C; as linhas são as da tabela de pavimentos
+TEMPERATURA_MAXIMA = 100.0
+COLUNAS_TEMPERATURA = [
+    Coluna("nome", "Pavimento", editavel=False),
+    Coluna("temp1_uniforme", "Temperatura 1\nuniforme (°C)", grandeza="adimensional", unidade="", casas=1,
+           minimo=-TEMPERATURA_MAXIMA, maximo=TEMPERATURA_MAXIMA),
+    Coluna("temp1_faces", "Temperatura 1\nentre faces (°C)", grandeza="adimensional", unidade="", casas=1,
+           minimo=-TEMPERATURA_MAXIMA, maximo=TEMPERATURA_MAXIMA),
+    Coluna("temp2_uniforme", "Temperatura 2\nuniforme (°C)", grandeza="adimensional", unidade="", casas=1,
+           minimo=-TEMPERATURA_MAXIMA, maximo=TEMPERATURA_MAXIMA),
+    Coluna("temp2_faces", "Temperatura 2\nentre faces (°C)", grandeza="adimensional", unidade="", casas=1,
+           minimo=-TEMPERATURA_MAXIMA, maximo=TEMPERATURA_MAXIMA),
+    Coluna("retracao", "Retração\nequivalente (°C)", grandeza="adimensional", unidade="", casas=1, minimo=0.0,
+           maximo=TEMPERATURA_MAXIMA),
+]
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
 # VEN-02 (pedido de 09/11/2026): casos de vento como a tabela do TQS; Ca vazio = não informado (cálculo no G05)
 COLUNAS_CASOS_VENTO = [
@@ -183,9 +219,10 @@ CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao")
 EDITADOS_EDIFICIO = frozenset({
     "id", "nome", "uso", "pavimentos", "corpos", "juntas", "fundacao", "norma", "modelo_estrutural", "fck", "fck_pilares",
     "fck_fundacoes", "fck_protendidos", "fck_vigas_protendidas", "caa", "controle_rigoroso", "caa_nota_a", "caa_nota_b",
-    "cobrimentos_usuario", "justificativa_cobrimento", "vento", "empuxo", "pilares", *CONFIG_DE_DESENHO})
+    "cobrimentos_usuario", "justificativa_cobrimento", "vento", "empuxo", "pilares", "tipo_estrutura", "pre_moldado",
+    *CONFIG_DE_DESENHO})
 EDITADOS_PAVIMENTO = frozenset({"id", "nome", "cota", "pe_direito", "tipo", "repeticoes", "fck", "fck_pilares",
-                                "protendido", "sigla", "niveis_auxiliares"})
+                                "protendido", "sigla", "niveis_auxiliares", "temperatura", "temperatura_2", "retracao"})
 RECALCULADOS_NA_PLANTA = ("muros", "escadas", "cortinas")     # `niveis.sincronizar_niveis` grava neles
 
 
@@ -207,6 +244,7 @@ class SubstituirEdificio(QUndoCommand):
         super().__init__(f"Alterar {edificio.nome}")
         self.projeto, self.alvo = projeto, edificio
         self.antes, self.depois = copy.deepcopy(edificio), copy.deepcopy(novo)
+        self.ligou_pre_moldados = False
 
     def _aplicar(self, origem: Edificio) -> None:
         # anotações, folhas e o registro do processamento não se editam nesta janela: ficam como estão
@@ -223,11 +261,14 @@ class SubstituirEdificio(QUndoCommand):
 
     def redo(self) -> None:
         self._aplicar(self.depois)
+        self.ligou_pre_moldados = pm.ligar_funcionalidade(self.projeto, self.alvo)       # PRE.3
         self.projeto.registrar_alteracao()
         invalidar_edificio(self.projeto, self.alvo, self.antes)     # H.4b, PRC-04
 
     def undo(self) -> None:
         self._aplicar(self.antes)
+        if self.ligou_pre_moldados:
+            self.projeto.funcionalidades = [f for f in self.projeto.funcionalidades if f != pm.FUNCIONALIDADE]
         self.projeto.registrar_alteracao()
         invalidar_edificio(self.projeto, self.alvo, self.depois)    # desfazer também marca (D-21)
 
@@ -492,6 +533,7 @@ class AdicionarEdificio(QUndoCommand):
         super().__init__(f"Criar {edificio.nome}")
         self.projeto, self.edificio = projeto, copy.deepcopy(edificio)
         self.criterios_template, self.data = dict(criterios_template or {}), data
+        self.funcionalidades = list(projeto.funcionalidades)       # PRE.3: o pré-moldado liga a dele ao criar
 
     def redo(self) -> None:
         from estructo.modelo import adicionar_edificio
@@ -503,6 +545,7 @@ class AdicionarEdificio(QUndoCommand):
 
     def undo(self) -> None:
         ids = {self.edificio.id, *(p.id for p in self.edificio.pavimentos)}
+        self.projeto.funcionalidades = list(self.funcionalidades)
         self.projeto.edificios = [e for e in self.projeto.edificios if e.id != self.edificio.id]
         self.projeto.criterios = [c for c in self.projeto.criterios
                                   if not (c.escopo in ("edifício", "pavimento") and c.alvo in ids)]
@@ -625,8 +668,15 @@ class JanelaEdificio(QDialog):
         self.fundacao.setObjectName("fundacaoEdificio")
         self.fundacao.addItems(TIPOS_FUNDACAO)
         self.fundacao.setCurrentText(edificio.fundacao if edificio.fundacao in TIPOS_FUNDACAO else TIPOS_FUNDACAO[0])
+        self.tipo_estrutura = QComboBox()               # PRE.3
+        self.tipo_estrutura.setObjectName("tipoEstrutura")
+        self.tipo_estrutura.addItems(pm.TIPOS_ESTRUTURA)
+        self.tipo_estrutura.setCurrentText(edificio.tipo_estrutura)
+        self.tipo_estrutura.setToolTip("O concreto pré-moldado abre a aba Pré-moldados e liga a funcionalidade "
+                                       "Pré-moldados no projeto.")
         formulario.addRow("Nome", self.nome)
         formulario.addRow("Uso", self.uso)
+        formulario.addRow("Tipo de estrutura", self.tipo_estrutura)
         formulario.addRow("Norma (NBR 6118)", self.norma)
         formulario.addRow("Fundação", self.fundacao)
         nota = QLabel("O uso alimenta a auditoria do projeto (ex.: cargas de garagem num edifício residencial, "
@@ -865,8 +915,11 @@ class JanelaEdificio(QDialog):
         self.justificativa.setPlaceholderText("obrigatória se algum adotado for diferente do mínimo")
         form_just.addRow("Justificativa", self.justificativa)
         caixa_cob.addStretch(1)
+        self.aba_pre_moldados = None      # PRE.3: montada só no edifício pré-moldado
+        self._pre_moldado = edificio.pre_moldado
         self._montar_aba_vento(edificio.vento)
         self._montar_aba_empuxo(getattr(edificio, "empuxo", None) or Empuxo())
+        self._montar_aba_temperatura()
 
         # --- Critérios ---
         aba_cri = QWidget()
@@ -908,6 +961,7 @@ class JanelaEdificio(QDialog):
                                            *self.campos_cobrimento.values()])
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
+        self._mostrar_aba_pre_moldados()
 
         self._originais = self._resumo(edificio)
         # pendências que o edifício já tinha ao abrir a janela (pedido do Eng. Rodrigo em 19/12/2026: no edifício
@@ -916,6 +970,7 @@ class JanelaEdificio(QDialog):
         self._erros_originais: set[str] | None = None
         self.nome.textEdited.connect(lambda *_: self._atualizar())
         self.justificativa.textEdited.connect(lambda *_: self._atualizar())
+        self.tipo_estrutura.currentIndexChanged.connect(lambda *_: self._ao_mudar_tipo_estrutura())
         for caixa_ in (self.uso, self.norma, self.fundacao, self.caa, *self.fcks.values()):
             caixa_.currentIndexChanged.connect(lambda *_: self._atualizar())
         self.controle.toggled.connect(lambda *_: self._atualizar())
@@ -951,6 +1006,28 @@ class JanelaEdificio(QDialog):
         # na hora, com o edifício como estava ao abrir (as pendências originais)
         self._pendencias_ao_abrir: Edificio | None = None
         self._atualizar(ao_abrir=True)
+
+    # --- pré-moldados (PRE.3) --------------------------------------------------------------
+    def _mostrar_aba_pre_moldados(self) -> None:
+        """A aba existe só no edifício pré-moldado; montada na primeira vez que o tipo é escolhido."""
+        ligada = self.tipo_estrutura.currentText() == pm.PRE_MOLDADA
+        if ligada and self.aba_pre_moldados is None:
+            from estructo_ui.janelas.edificio_pre_moldado import TITULO, AbaPreMoldados
+            self.aba_pre_moldados = AbaPreMoldados(self._pre_moldado)
+            posicao = next(k for k in range(self.abas.count()) if self.abas.tabText(k) == "Cobrimentos") + 1
+            self.abas.insertTab(posicao, self.aba_pre_moldados, TITULO)
+            self.aba_pre_moldados.alterada.connect(self._atualizar)
+            for campo in self.aba_pre_moldados.campos():
+                self.barra.acompanhar(campo)
+        if self.aba_pre_moldados is not None:
+            self.abas.setTabVisible(self.abas.indexOf(self.aba_pre_moldados), ligada)
+
+    def _ao_mudar_tipo_estrutura(self) -> None:
+        self._mostrar_aba_pre_moldados()
+        self._atualizar()
+
+    def dados_pre_moldado(self) -> pm.PreMoldado:
+        return self.aba_pre_moldados.dados() if self.aba_pre_moldados is not None else copy.deepcopy(self._pre_moldado)
 
     # --- templates (07/11/2026) ------------------------------------------------------------
     def _pasta_templates(self) -> str:
@@ -1000,6 +1077,10 @@ class JanelaEdificio(QDialog):
         self.uso.setCurrentIndex(USOS_EDIFICIO.index(e.uso) if e.uso in USOS_EDIFICIO else -1)
         self.norma.setCurrentText(e.norma)
         self.fundacao.setCurrentText(e.fundacao)
+        self._pre_moldado = e.pre_moldado                       # PRE.3
+        if self.aba_pre_moldados is not None:
+            self.aba_pre_moldados.carregar(e.pre_moldado)
+        self.tipo_estrutura.setCurrentText(e.tipo_estrutura)
         self.botoes_modelo.get(e.modelo_estrutural, self.botoes_modelo["IV"]).setChecked(True)
         for campo, caixa in self.fcks.items():
             indice = caixa.findData(getattr(e, campo))
@@ -1038,7 +1119,9 @@ class JanelaEdificio(QDialog):
         return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
                 e.fck_protendidos, e.fck_vigas_protendidas,
                 e.caa, e.controle_rigoroso, e.caa_nota_a, e.caa_nota_b, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
-                astuple(e.vento), astuple(e.empuxo))
+                astuple(e.vento), astuple(e.empuxo), e.tipo_estrutura, repr(e.pre_moldado),
+                tuple(sorted((p.id, p.temperatura or (), p.temperatura_2 or (), p.retracao or 0.0) for p in e.pavimentos
+                             if p.temperatura or p.temperatura_2 or p.retracao)))
 
     # --- Vento (D.2Q) --------------------------------------------------------------------
     def _montar_aba_vento(self, vento: Vento) -> None:
@@ -1192,6 +1275,51 @@ class JanelaEdificio(QDialog):
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         caixa.addStretch(1)
+
+    def _montar_aba_temperatura(self) -> None:
+        """TR.4 (D-2741): variação de temperatura e retração de cada pavimento. A tabela usa as MESMAS linhas da aba
+        Pavimentos (`modelo.linhas`), para acompanhar pavimentos acrescentados, removidos e renomeados."""
+        aba = QWidget()
+        aba.setObjectName("abaTemperatura")
+        self.abas.addTab(aba, "Temperatura")
+        caixa = QVBoxLayout(aba)
+        self.tabela_temperatura = TabelaEditavel(COLUNAS_TEMPERATURA)
+        self.tabela_temperatura.setObjectName("tabelaTemperatura")
+        caixa.addWidget(self.tabela_temperatura, 1)
+        nota = QLabel("Vazio = sem a ação. Os valores valem para todas as vigas e lajes do pavimento.\n"
+                      "• Uniforme: aquecimento positivo, resfriamento negativo.\n"
+                      "• Entre faces: temperatura da face de cima menos a da face de baixo.\n"
+                      "• Temperatura 2: caso alternativo ao primeiro (o resfriamento, por exemplo); os dois nunca agem juntos.\n"
+                      "• Retração: temperatura equivalente, sempre encurtamento (15 °C = 0,15 mm/m com α = 10⁻⁵/°C).\n"
+                      "Os coeficientes γ e ψ e o α estão em Critérios › Gerais.")
+        nota.setObjectName("notaTemperatura")
+        nota.setWordWrap(True)
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
+        caixa.addWidget(nota)
+        self._ligar_linhas_temperatura()
+        self.abas.currentChanged.connect(lambda _i: self.abas.currentWidget() is aba and self._ligar_linhas_temperatura())
+        self.tabela_temperatura.dadosAlterados.connect(self._atualizar)
+
+    def _ligar_linhas_temperatura(self) -> None:
+        """Mostra as linhas atuais da tabela de pavimentos e refaz os erros pela posição delas."""
+        modelo = self.tabela_temperatura.modelo
+        modelo.beginResetModel()
+        modelo.linhas = self.tabela.modelo.linhas
+        modelo.endResetModel()
+        self._conferir_temperatura()
+
+    def _conferir_temperatura(self) -> None:
+        """Erros da tabela de temperatura pelos valores guardados: uma linha removida ou inserida muda as posições."""
+        modelo = self.tabela_temperatura.modelo
+        modelo.linhas, modelo.erros = self.tabela.modelo.linhas, {}
+        for r, linha in enumerate(modelo.linhas):
+            for k, c in enumerate(modelo.colunas[1:], 1):
+                v = linha.get(c.chave)
+                if isinstance(v, str):
+                    modelo.erros[(r, k)] = "Valor inválido: digite um número (vírgula decimal)."
+                elif v is not None and not c.minimo <= v <= c.maximo:
+                    modelo.erros[(r, k)] = (f"Valor inválido: de {formatar_numero(c.minimo, 0)} a "
+                                            f"{formatar_numero(c.maximo, 0)} °C.")
 
     def gama_sat_do_criterio(self) -> float:
         """γsat (kN/m³) do critério `muros_gama_sat` neste edifício (o padrão do catálogo sem projeto)."""
@@ -1390,7 +1518,7 @@ class JanelaEdificio(QDialog):
                 "repeticoes": float(p.repeticoes), "fck": _fck_para_texto(p.fck),
                 "fck_pilares": _fck_para_texto(p.fck_pilares), "protendido": "Sim" if p.protendido else "Não",
                 "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares),
-                "sigla": str(getattr(p, "sigla", "") or ""), "id": p.id}
+                "sigla": str(getattr(p, "sigla", "") or ""), "id": p.id, **_temperatura_para_linha(p)}
 
     def obra(self):
         """A obra do projeto com o que está nos campos, ou None se nada mudou (ou janela sem projeto)."""
@@ -1428,7 +1556,7 @@ class JanelaEdificio(QDialog):
                 repeticoes=int(round(rep)) if isinstance(rep, float) else 0,
                 fck=_fck_do_texto(linha.get("fck")), fck_pilares=_fck_do_texto(linha.get("fck_pilares")),
                 protendido=linha.get("protendido") == "Sim",
-                sigla=re.sub(r"[^A-Z0-9]", "", str(linha.get("sigla") or "").upper())[:6])
+                sigla=re.sub(r"[^A-Z0-9]", "", str(linha.get("sigla") or "").upper())[:6], **_temperatura_da_linha(linha))
             if linha.get("id"):
                 pav.id = linha["id"]
             pavimentos.append(pav)
@@ -1464,6 +1592,7 @@ class JanelaEdificio(QDialog):
         e.justificativa_cobrimento = self.justificativa.text().strip()
         e.vento = self.vento()
         e.empuxo = self.empuxo()
+        e.tipo_estrutura, e.pre_moldado = self.tipo_estrutura.currentText(), self.dados_pre_moldado()      # PRE.3
         e.id = self.original.id
         # tudo o que esta janela não edita segue do original (anotações, folhas, documentos, vistas das folhas, cortes,
         # eixos, casos de carga, processamento…; D.2O, D.2P, J.1c, G.17c, G.18, LP.3c2). JA.0 (15/12/2026): antes a
@@ -1704,6 +1833,7 @@ class JanelaEdificio(QDialog):
 
     def _atualizar(self, ao_abrir: bool = False) -> None:
         self.conferir_pendencias()
+        self._conferir_temperatura()
         self.barra.atualizar()
         # 7.4.7.4 da NBR 6118:2023: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
         aplicavel = dur.reducao_controle_aplicavel(self.norma.currentText())
@@ -1717,20 +1847,27 @@ class JanelaEdificio(QDialog):
         self.caa_projeto.setText(classe if de_projeto == classe else
                                  f"{de_projeto} (uma classe mais branda que a {classe}; as notas não somam)")
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
-                   and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values())
-                   and all(c.valido() for c in self.campos_empuxo.values()))
+                   and self.tabela_vento.valido() and self.tabela_temperatura.valido()
+                   and all(c.valido() for c in self.campos_cobrimento.values())
+                   and all(c.valido() for c in self.campos_empuxo.values())
+                   and (self.tipo_estrutura.currentText() != pm.PRE_MOLDADA or self.aba_pre_moldados is None
+                        or self.aba_pre_moldados.valido()))
         e = self._edificio_da_tela()          # JA.1: uma montagem por atualização, sem cópia funda
         alterado = self.alterado(e)
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui
             self.barra.motivo.setText("Edifício sem nome." if not self.nome.text().strip()
                                       else "" if alterado else "Nada alterado")
+        elif not self.tabela_temperatura.valido():
+            self.barra.motivo.setText("Corrija os valores da aba Temperatura.")
         if ao_abrir:
             self._pendencias_ao_abrir = e
             QTimer.singleShot(0, self.conferir_pendencias)
         else:
             self._mostrar_pendencias(e)
         self._atualizar_cobrimentos(e)
+        if self.aba_pre_moldados is not None:
+            self.aba_pre_moldados.mostrar_automaticos(e, self._criterios_da_tela())
         minimo = dur.classe_minima(e.caa_projeto) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
         self.nota_fck.setText(
             (f"Classe mínima para a CAA {e.caa_projeto}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
@@ -1740,10 +1877,22 @@ class JanelaEdificio(QDialog):
         self._mostrar_instancias(e)
         self._atualizar_remover()
 
+    def _criterios_da_tela(self) -> list:
+        """Os critérios do projeto; no edifício novo com template, os do template (que entram ao criar; no que já existe
+        o OK não os aplica)."""
+        from estructo.modelo import Criterio
+        criterios = list(self.projeto.criterios) if self.projeto is not None else []
+        novo = self.projeto is None or all(e.id != self.original.id for e in self.projeto.edificios)
+        if self.criterios_template and novo:
+            chaves = set(self.criterios_template)
+            criterios = [c for c in criterios if not (c.alvo == self.original.id and c.chave in chaves)]
+            criterios += [Criterio(k, v, "edifício", self.original.id) for k, v in self.criterios_template.items()]
+        return criterios
+
     def _mostrar_pendencias(self, e: Edificio) -> None:
         """As pendências do edifício da tela; uma pendência nova (que o edifício não tinha ao abrir) trava o OK."""
         # P.6c7c: os critérios do projeto entram para o γsat vazio valer o critério do edifício (D-271)
-        criterios = list(self.projeto.criterios) if self.projeto is not None else []
+        criterios = self._criterios_da_tela()
         problemas = [p for p in validar(Projeto(edificios=[e], regioes=[], criterios=criterios))
                      if p.caminho.startswith("edificios[0]")
                      and p.caminho != "edificios[0].nome"]

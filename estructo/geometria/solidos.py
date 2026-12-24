@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -101,6 +102,14 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+
+    @cached_property
+    def caixa(self) -> tuple[float, float, float, float, float, float]:
+        """Pelos vértices: o sólido composto pode ter partes soltas, e `contorno` é só a silhueta da maior (N.5)."""
+        if not self.vertices:
+            return Prisma.caixa.fget(self)
+        xs, ys = [v[0] for v in self.vertices], [v[1] for v in self.vertices]
+        return min(xs), min(ys), self.z0, max(xs), max(ys), self.z1
 
     @property
     def volume(self) -> float:
@@ -520,6 +529,36 @@ def _malha_da_viga_inclinada(r, ident: str, elemento: str, pavimento_id: str, in
     return _malha_de_perfil(r, ident, elemento, pavimento_id, indice, esc.perfil_da_viga(r, topo0), *faixa)
 
 
+def _solidos_da_escada_que_gira(r, base: str, elemento: str, pavimento_id: str, indice: int, cota: float) -> list[Prisma]:
+    """K.9d4 (D-2800): em L e em U, os dois lances em perfil (`escadas_giro.perfil_do_lance`) e o patamar; helicoidal, uma
+    malha só. Escada inválida não tem sólido (a validação acusa)."""
+    from types import SimpleNamespace
+
+    from estructo.modelo import escadas_giro as eg
+    from estructo.modelo.muros import volume_da_malha
+    try:
+        pe, g, w = cota - float(r.desnivel_inicio), eg.para_planta(r), float(r.largura) / 2
+        if r.tipo == "Helicoidal":
+            vert, tris, ares = eg.malha_helicoidal(r, pe)
+            if volume_da_malha(vert, tris) < 0:
+                tris = [t[::-1] for t in tris]
+            zs = [v[2] for v in vert]
+            return [SolidoMalha(base, elemento, "Escada", pavimento_id, indice, _anti_horario(eg.contorno(r)), (), min(zs),
+                                max(zs), True, tuple(vert), tuple(tris), tuple(ares), (0.72, 0.72, 0.72), 1.0,
+                                eg.volume(r))]        # o exato; o recorte com a viga ainda mede a malha (D-2800)
+        saida: list[Prisma] = []
+        for k, ((x, y), (ux, uy), _n, _k0) in enumerate(eg.lances(r)):
+            reta = SimpleNamespace(pontos=[g(x, y), g(x + ux, y + uy)])
+            perfil = [(s, pe + z) for s, z in eg.perfil_do_lance(r, k)]
+            saida.append(_malha_de_perfil(reta, f"{base}:lance{k + 1}", elemento, pavimento_id, indice, perfil, -w, w))
+        topo = pe + eg.numero_de_degraus(r)[0] * float(r.espelho)
+        saida.append(Prisma(f"{base}:patamar", elemento, "Escada", pavimento_id, indice,
+                            _anti_horario([g(*q) for q in eg.patamar(r)]), (), topo - float(r.espessura), topo))
+        return saida
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return []
+
+
 def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     """K.9b1/K.9b5: sólidos da vista (o somatório usa `modelo.escadas.volume`). Topo do degrau k de concreto em
     t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
@@ -537,6 +576,10 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         r = pt.ler(escada, pavimento_id, inst.indice)
+        if esc.muda_de_direcao(r):
+            saida += _solidos_da_escada_que_gira(r, f"{escada.id}:{pavimento_id}:{inst.indice}", escada.id, pavimento_id,
+                                                 inst.indice, inst.cota)
+            continue
         try:
             # K.9b4: os degraus de concreto ficam deslocados das camadas (c_pé − c_d)
             pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
@@ -648,6 +691,39 @@ def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
             continue
         saida.append(Prisma(f"{va.id}:{pavimento_id}:{inst.indice}", va.id, "VigaAlavanca", pavimento_id,
                             inst.indice, contorno, (), topo - float(r.h), topo))
+    return saida
+
+
+def solidos_do_consolo(edificio, consolo, pavimento_id: str) -> list[Prisma]:
+    """P.12e1c: o consolo como malha do perfil trapezoidal, encostado na face do pilar ou da viga, em cada ocorrência."""
+    from estructo.modelo import consolos as cs
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.muros import volume_da_malha
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    familia = next((f for f in edificio.familias_consolo if f.id == consolo.familia_id), None)
+    saida: list[Prisma] = []
+    try:
+        onde = cs.lugar(edificio, pav, consolo) if pav is not None and familia is not None else None
+        if onde is None or familia.volume <= 0.0:
+            return saida
+        dono = next(x for x in (*edificio.pilares, *pav.vigas) if x.id == consolo.hospedeiro_id)
+        base = onde
+        for inst in _instancias(edificio, pavimento_id):
+            onde = base
+            if pt.chave(pavimento_id, inst.indice) in (dono.excecoes or {}):       # a repetição em que o dono é outro
+                vista = pt._edificio_da_ocorrencia(edificio, pavimento_id, inst.indice)
+                onde = cs.lugar(vista, next(p for p in vista.pavimentos if p.id == pavimento_id), consolo)
+                if onde is None:
+                    continue
+            topo = inst.cota - float(consolo.rebaixo)
+            vert, tris, ares = cs.malha(familia, onde, topo)
+            if volume_da_malha(vert, tris) < 0:
+                tris = tuple(t[::-1] for t in tris)
+            saida.append(SolidoMalha(f"{consolo.id}:{pavimento_id}:{inst.indice}", consolo.id, "Consolo", pavimento_id,
+                                     inst.indice, _anti_horario(onde.contorno(familia)), (), topo - familia.altura, topo,
+                                     True, vert, tris, ares, (0.72, 0.72, 0.72), 1.0, familia.volume))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return []
     return saida
 
 
@@ -781,6 +857,36 @@ def solidos_da_parede(edificio, parede, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_da_tampa(edificio, piscina, pavimento_id: str) -> list[Prisma]:
+    """RS.4: a laje de tampa do reservatório, com as aberturas de inspeção como furos, entre as faces das paredes que
+    chegam a ela (o encontro é da parede, sem volume repetido): um prisma por célula. É do próprio reservatório (não há
+    laje no pavimento para ela): o sólido leva o ID dele, e escolher a tampa no 3D escolhe o reservatório."""
+    from estructo.modelo import piscinas as ps
+    if not ps.eh_reservatorio(piscina) or float(piscina.tampa_espessura) <= 0:
+        return []
+    from estructo.piscinas import analise as an
+    from estructo.piscinas.modelo import entrada_da_piscina
+    pav = next((q for q in edificio.pavimentos if q.id == pavimento_id), None)
+    try:
+        entrada = entrada_da_piscina(edificio, pav, piscina)
+    except (an.PiscinaInvalida, AttributeError, TypeError, ValueError, ZeroDivisionError, IndexError, KeyError):
+        return []                                # dados incompletos: a conferência do reservatório já avisa
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        dz = inst.cota - float(pav.cota)
+        for t in entrada.tampas:
+            furos = [((x - lx / 2, y - ly / 2), (x + lx / 2, y - ly / 2), (x + lx / 2, y + ly / 2),
+                      (x - lx / 2, y + ly / 2)) for x, y, lx, ly in t.aberturas]
+            paredes = [ps.retangulo_do_trecho(p.p0, p.p1, p.espessura) for p in entrada.paredes
+                       if p.z_topo > t.z_fundo + 1e-6]
+            for contorno, vazios in _uniao_menos(t.contorno, (), [*paredes, *furos]):
+                saida.append(Prisma(f"{piscina.id}:{pavimento_id}:{inst.indice}:tampa{len(saida) + 1}", piscina.id,
+                                    "Laje", pavimento_id, inst.indice, _anti_horario(contorno),
+                                    tuple(_anti_horario(f) for f in vazios), t.z_fundo + dz, t.z_topo + dz,
+                                    nome=f"{piscina.nome} tampa"))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
@@ -811,9 +917,15 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for c in getattr(pav, "cortinas", ()):              # D-458
             if c.id == ident:
                 return solidos_da_cortina(edificio, c, pav.id)
+        for c in getattr(pav, "consolos", ()):              # P.12e1c
+            if c.id == ident:
+                return solidos_do_consolo(edificio, c, pav.id)
         for par in getattr(pav, "paredes", ()):             # PS.3b
             if par.id == ident:
                 return solidos_da_parede(edificio, par, pav.id)
+        for pis in getattr(pav, "piscinas", ()):            # RS.4
+            if pis.id == ident:
+                return solidos_da_tampa(edificio, pis, pav.id)
     return []
 
 
@@ -924,6 +1036,11 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
         for c in getattr(pav, "cortinas", ()):           # D-458
             saida[c.id] = solidos_da_cortina(edificio, c, pav.id)
+        for c in getattr(pav, "consolos", ()):           # P.12e1c
+            saida[c.id] = solidos_do_consolo(edificio, c, pav.id)
         for par in getattr(pav, "paredes", ()):          # PS.3b
             saida[par.id] = solidos_da_parede(edificio, par, pav.id)
+        for pis in getattr(pav, "piscinas", ()):         # RS.4: a tampa do reservatório
+            if tampa := solidos_da_tampa(edificio, pis, pav.id):
+                saida[pis.id] = tampa
     return saida

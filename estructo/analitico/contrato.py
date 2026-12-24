@@ -7,6 +7,7 @@ canônico sem as revisões dos elementos (o mesmo conteúdo físico em revisões
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
@@ -290,6 +291,23 @@ class EngastamentoBarra:
 
 
 @dataclass(frozen=True)
+class DeformacaoImposta:
+    """TR.1 (VI.12): deformação livre imposta ao trecho deformável da barra pela variação de temperatura ou pela retração
+    (NBR 6118:2023, 11.3.3.1, 11.4.2.1 e 11.4.2.2). `eps`: deformação axial ε0 = α·ΔT, alongamento positivo (a retração
+    entra negativa). `curvatura`: vetor global da curvatura livre dθ/dx (1/m); no gradiente linear ΔT entre as faces
+    afastadas de h, o módulo é α·ΔT/h e a face mais quente fica convexa. O solver soma as forças de engastamento perfeito
+    N0 = −E·A·ε0 e M0 = −E·I·κ0 com a rigidez da barra no conjunto do caso (com os modificadores), e o equilíbrio dá o
+    esforço final: nulo na barra livre (McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 5.4;
+    Timoshenko e Gere, *Mecânica dos Sólidos*, efeitos térmicos)."""
+    id: str
+    caso: str
+    barra_id: str
+    eps: float
+    curvatura: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class CargaSuperficie:
     """S.7b1: carga por área na casca, kN/m². `pressao`: valores nos 4 nós (ordem da casca), na normal local +e3,
     variação bilinear (empuxo); `q`: vetor global uniforme (peso próprio, revestimento)."""
@@ -314,6 +332,8 @@ def chave_de_carga(c) -> tuple:
         return (c.no, c.caso, c.forca, c.momento, c.id)
     if isinstance(c, CargaSuperficie):
         return (c.casca_id, c.caso, c.pressao, c.q, c.id)
+    if isinstance(c, DeformacaoImposta):
+        return (c.barra_id, c.caso, c.eps, c.curvatura, c.id)
     mj = getattr(c, "momento_j", None)
     return (c.barra_id, c.caso, c.momento, mj is None, mj or (0.0, 0.0, 0.0), c.id)
 
@@ -380,6 +400,7 @@ class AnalysisSnapshot:
     hash: str = field(default="")
     cargas_nodais: tuple[CargaNodal, ...] = ()               # S.7d (depois do hash: chamadas posicionais antigas)
     engastamentos: tuple[EngastamentoBarra, ...] = ()        # LP.4: hiperestático de protensão (curvatura livre)
+    deformacoes_impostas: tuple[DeformacaoImposta, ...] = ()     # TR.1: temperatura e retração
 
     @property
     def erros(self) -> list[Diagnostico]:
@@ -394,6 +415,12 @@ class AnalysisSnapshot:
         `_indice_combinacoes`, `_geometria_gz`...) quem recebe refaz quando precisa; no pórtico da OBRA-7 eram perto
         da metade da memória de cada cópia."""
         return {c: self.__dict__[c] for c in self.__dataclass_fields__}
+
+    def soltar_indices(self) -> None:
+        """PG.65: esquece os índices e as contas guardados na instância (os que o `__getstate__` deixa de fora); quem
+        precisar os refaz iguais. No pórtico da OBRA-7 a 2ª ordem dos pilares deixava perto de 1 GB em cada um dos três."""
+        for c in [c for c in self.__dict__ if c not in self.__dataclass_fields__]:
+            del self.__dict__[c]
 
     def no(self, ident: str) -> NoAnalitico:
         # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
@@ -534,15 +561,98 @@ def _ajustar(nome: str, d) -> None:
             d.pop("psi", None)
 
 
+# PG.60 (24/12/2026): o texto do item escrito direto, sem montar os dicionários de `_canonico_direto` e passá-los ao
+# `json` (o hash era 62 % da montagem do pórtico da OBRA-7: 1,1 milhão de itens). O mesmo texto do `_json`: as chaves em
+# ordem, o float pelo `float.__repr__` do arredondado, a string pelo mesmo escape do `json`; tipo que não é destes vai
+# por `_json(_canonico_direto(...))`, como antes (teste contra `_texto_canonico_original`).
+_escapar = json.encoder.encode_basestring              # o do `ensure_ascii=False`
+_PARTES: dict = {}                                     # tipo → [(«"campo":», campo)] em ordem de chave
+# campos fora do texto quando vazios (`_ajustar` e `_sem_fixidez`): os da barra e o da ligação dela
+_VAZIOS_FORA = frozenset({"fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
+                          "momento_imposto_j"})
+_VAZIOS = frozenset({"null", "false", "0", "0.0", "[]", "{}", '""'})
+_FIXOS = {None: "null", True: "true", False: "false"}
+
+
+def _texto_direto(valor: Any) -> str:
+    """`_json(_canonico_direto(valor))`."""
+    tipo = type(valor)
+    if tipo is float:
+        r = round(valor, CASAS)
+        if r - r != 0.0:                               # inf ou nan: o `json` recusa
+            raise ValueError(f"Out of range float values are not JSON compliant: {r!r}")
+        return "0.0" if r == 0 else repr(r)
+    if tipo is str:
+        return _escapar(valor)
+    if tipo is tuple:
+        return "[" + ",".join([_texto_direto(v) for v in valor]) + "]"
+    if tipo is bool or valor is None:
+        return _FIXOS[valor]
+    if tipo is int:
+        return repr(valor)
+    partes = _PARTES.get(tipo)
+    if partes is None:
+        if not (hasattr(tipo, "__dataclass_fields__") and not isinstance(valor, type)):
+            return _json(_canonico_direto(valor))
+        from dataclasses import fields
+        partes = _PARTES[tipo] = [(_json(f.name) + ":", f.name) for f in sorted(fields(valor), key=lambda f: f.name)
+                                  if f.name not in _FORA_DO_HASH]
+    return "{" + ",".join([c + _texto_direto(getattr(valor, nome)) for c, nome in partes]) + "}"
+
+
+def _texto_da_barra(b) -> str:
+    """`_texto_direto` da barra com o que `_ajustar` tira dela."""
+    saida = []
+    for nome in _campos_da_barra():
+        v = getattr(b, nome)
+        if v is None and nome == "inercia_faixas":     # D-2080
+            continue
+        if nome in ("mola_i", "mola_j") and v is not None:
+            t = _texto_da_mola(v)
+        else:
+            t = _texto_direto(v)
+            if nome in _VAZIOS_FORA and t in _VAZIOS:  # D-2010, D-2290, D-2295
+                continue
+        saida.append(f'"{nome}":{t}')
+    return "{" + ",".join(saida) + "}"
+
+
+def _texto_da_mola(m) -> str:
+    """D-188: a ligação sem o fator de torção fica sem o campo."""
+    saida = []
+    for nome in sorted(MolaLigacao.__dataclass_fields__):
+        if nome in _FORA_DO_HASH:
+            continue
+        t = _texto_direto(getattr(m, nome))
+        if nome != "fator_torcao" or t not in _VAZIOS:
+            saida.append(f'"{nome}":{t}')
+    return "{" + ",".join(saida) + "}"
+
+
+@functools.cache
+def _campos_da_barra() -> tuple[str, ...]:
+    return tuple(sorted(n for n in BarraAnalitica.__dataclass_fields__ if n not in _FORA_DO_HASH))
+
+
+def _texto_novo(nome: str, item) -> str:
+    """O texto de um item de uma tupla do snapshot, com os ajustes do campo (`_ajustar`)."""
+    if nome == "barras" and type(item) is BarraAnalitica and \
+            {type(item.mola_i), type(item.mola_j)} <= {MolaLigacao, type(None)}:
+        return _texto_da_barra(item)
+    if nome in ("barras", "casos"):
+        dados = _canonico_direto(item)
+        if isinstance(dados, dict):
+            _ajustar(nome, dados)
+        return _json(dados)
+    return _texto_direto(item)
+
+
 def _texto_do_item(nome: str, item) -> str:
     chave = (nome, id(item))
     guardado = _ITENS.get(chave)
     if guardado is not None and guardado[0] is item:
         return guardado[1]
-    dados = _canonico_direto(item)
-    if isinstance(dados, dict):
-        _ajustar(nome, dados)
-    texto = _json(dados)
+    texto = _texto_novo(nome, item)
     if len(_ITENS) >= _ITENS_MAXIMO:
         _ITENS.clear()
     _ITENS[chave] = (item, texto)
@@ -611,7 +721,7 @@ def _partes_do_texto(snapshot: AnalysisSnapshot):
     virgula = "{"
     for nome in _CAMPOS_SNAPSHOT:
         valor = getattr(snapshot, nome)
-        if nome in ("cargas_nodais", "engastamentos") and not valor:
+        if nome in ("cargas_nodais", "engastamentos", "deformacoes_impostas") and not valor:
             continue                              # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         yield f"{virgula}{_json(nome)}:"
         yield _pedaco(nome, valor)
@@ -628,6 +738,8 @@ def _texto_canonico_direto(snapshot) -> str:
         dados.pop("cargas_nodais", None)
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
+    if not dados.get("deformacoes_impostas"):    # TR.1: sem deformação imposta, o mesmo texto (e hash) de antes
+        dados.pop("deformacoes_impostas", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
         if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
             b.pop("inercia_faixas", None)
@@ -652,6 +764,8 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
         dados.pop("cargas_nodais", None)
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
+    if not dados.get("deformacoes_impostas"):    # TR.1: sem deformação imposta, o mesmo texto (e hash) de antes
+        dados.pop("deformacoes_impostas", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
         if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
             b.pop("inercia_faixas", None)

@@ -18,7 +18,9 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from estructo.estilo3d import CORES_EXTRA
 from estructo_ui import tema
+from estructo_ui.janelas.esquema_3d import ComEsquema3D
 
 COR_ACO = "#C0392B"          # barras: vermelho do aço, igual nos dois temas (como no editor de armaduras)
 
@@ -28,7 +30,7 @@ def _f(v: float, casas: int = 0) -> str:
     return texto
 
 
-class Croqui(QWidget):
+class Croqui(ComEsquema3D, QWidget):
     """Base: área de desenho com enquadramento automático e as ferramentas de desenho (concreto, cota, texto)."""
 
     margem = 46.0             # px nos quatro lados
@@ -263,14 +265,16 @@ class CroquiLaje(Croqui):
         self.setMinimumHeight(300)
         self.margem = self.margem_direita = 34.0
         self.lx = self.ly = 0.0
-        self.b_viga = 0.0
+        self.b_viga = self.h_viga = 0.0
         self.h = 0.0
         self.lados: dict[str, str] = {}
         self.nome = ""
 
-    def definir(self, nome: str, lx: float, ly: float, h: float, b_viga: float, lados: dict[str, str]) -> None:
+    def definir(self, nome: str, lx: float, ly: float, h: float, b_viga: float, lados: dict[str, str],
+                h_viga: float = 0.0) -> None:
         self.nome, self.lx, self.ly, self.h, self.b_viga, self.lados = nome, lx * 100, ly * 100, h * 100, \
             b_viga * 100, dict(lados)
+        self.h_viga = h_viga * 100                # só no esquema em 3D
         self.update()
 
     def caixa(self) -> QRectF | None:
@@ -390,7 +394,8 @@ class CroquiEscada(Croqui):
         x1 = L + (lp if lp > 0 and d.lado_patamar == "topo" else 0.0)
         return QRectF(x0 - 10, -t - 10, x1 - x0 + 20, H + t + 20)
 
-    def desenhar(self, p: QPainter) -> None:
+    def perfil(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+        """As linhas de cima e de baixo do perfil do lance (cm), a de baixo do topo para o pé."""
         d = self.dados
         L, H, n, alfa, t, lp, h = self._geometria()
         tana = math.tan(alfa)
@@ -414,6 +419,14 @@ class CroquiEscada(Croqui):
             baixo += [(max(xi, -lp), -h), (-lp, -h)]
         else:
             baixo.append((0.0, -t))
+        return cima, baixo
+
+    def desenhar(self, p: QPainter) -> None:
+        d = self.dados
+        L, H, _n, _alfa, t, lp, h = self._geometria()
+        pe = lp > 0 and d.lado_patamar == "pé"
+        topo = lp > 0 and d.lado_patamar == "topo"
+        cima, baixo = self.perfil()
         self.concreto(p, cima + baixo)
         # armadura principal na face inferior (com o cálculo em dia)
         c = d.cobrimento * 100
@@ -639,6 +652,8 @@ class FiguraElemento(Croqui):
     Aplicar). Pilar: a seção em planta (b em x, h em y; circular com Ø = b). Viga: a seção transversal (b × h)."""
 
     TIPOS = ("pilar", "viga")
+    CAMPOS = ("b", "h", "forma", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
+              "peca_hi", "peca_mi", "peca_macico", "peca_lado", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b")
 
     def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
         super().__init__(pai)
@@ -667,7 +682,10 @@ class FiguraElemento(Croqui):
         b, h = m
         if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
             h = b
-        return QRectF(0, 0, b, h)
+        x = [u for poligono in self._capa(b, h) for u, _v in poligono]
+        y = [v for poligono in self._capa(b, h) for _u, v in poligono]
+        esquerda, direita = min([0.0, *x]), max([b, *x])
+        return QRectF(esquerda, 0, direita - esquerda, max([h, *y]))
 
     def desenhar(self, p: QPainter) -> None:
         b, h = self._medidas()
@@ -686,9 +704,44 @@ class FiguraElemento(Croqui):
             p.drawLine(self.tela(b / 2, -h * 0.15), self.tela(b / 2, h * 1.15))
             p.drawLine(self.tela(-b * 0.15, h / 2), self.tela(b * 1.15, h / 2))
         else:
-            self.concreto(p, [(0, 0), (b, 0), (b, h), (0, h)])
+            self.concreto(p, self._secao_da_viga(b, h))
+            p.setPen(QPen(self.cor("texto"), 1.2))
+            p.setBrush(QColor.fromRgbF(*CORES_EXTRA["Capa"]))
+            for poligono in self._capa(b, h):
+                p.drawPolygon(QPolygonF([self.tela(*q) for q in poligono]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
         self.cota(p, (0, 0), (b, 0), f"b = {_f(b)}", afastamento=-16)
         self.cota(p, (0, 0), (0, h), f"h = {_f(h)}", afastamento=18)
+
+
+    def _capa(self, b: float, h: float) -> list[list[tuple[float, float]]]:
+        """PRE.4c: o concreto moldado no local sobre a peça, com as cores do 3D."""
+        v = {c: self.valores.get(c) for c in ("capa_h", "capa_b", "capa_alma_h", "capa_alma_b")}
+        if self.tipo != "viga" or self.valores.get("moldada_no_local") is True or any(
+                x is not None and not isinstance(x, (int, float)) for x in v.values()):
+            return []
+        us = [x for x, y in self._secao_da_viga(b, h) if y > h - 1e-6]
+        mesa = max((v["capa_h"] or 0.0) * 100, 0.0)
+        total, centro, face = max((v["capa_alma_h"] or 0.0) * 100, mesa), (min(us) + max(us)) / 2, max(us) - min(us)
+        saida = []
+        for largura, y0, y1 in ((v["capa_alma_b"], h, h + total - mesa), (v["capa_b"], h + total - mesa, h + total)):
+            meia = (face if largura is None else largura * 100) / 2
+            if y1 - y0 > 1e-6 and meia > 0:
+                saida.append([(centro - meia, y0), (centro + meia, y0), (centro + meia, y1), (centro - meia, y1)])
+        return saida
+
+    def _secao_da_viga(self, b: float, h: float) -> list[tuple[float, float]]:
+        """PRE.4b: a seção da peça pré-moldada, vista do início para o fim da viga; retangular enquanto não couber."""
+        from estructo.geometria import secoes_pecas as sp
+        v = self.valores
+        medidas = {c.removeprefix("peca_"): v[c] for c in self.CAMPOS if c.startswith("peca_") and c in v}
+        if v.get("moldada_no_local") is not True and v.get("secao_peca") in sp.FORMAS:
+            try:
+                pontos = sp.contorno(sp.SecaoPeca(v["secao_peca"], **medidas), b / 100, h / 100)
+                return [(b - x * 100, y * 100) for x, y in pontos]
+            except (sp.SecaoInvalida, TypeError):          # medida em branco, inválida ou com vários valores
+                pass
+        return [(0, 0), (b, 0), (b, h), (0, h)]
 
 
 class CroquiChumbamento(Croqui):
@@ -798,6 +851,93 @@ class CroquiChumbamento(Croqui):
         if r is not None:
             linhas.append((f"━ {r.descricao} chumbadas, s = {_f(r.afastamento * 100)} cm, hef {_f(d.hef * 1000)} mm",
                            "vermelho"))
+        return linhas
+
+
+class CroquiConsolo(Croqui):
+    """P.12e1: o corte do consolo saindo do pilar, com a almofada, as reações, as cotas e, com o resultado em dia, as
+    armaduras (tirante, costura e estribos). Só desenha a entrada e o resultado de `concreto.consolo`."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiConsolo")
+        self.setMinimumHeight(300)
+        self.margem = 34.0
+        self.margem_direita = 60.0
+        self.margem_baixo = 44.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados, resultado=None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def valido(self) -> bool:
+        d = self.dados
+        return d is not None and min(d.b, d.comprimento, d.h_ponta, d.pilar) > 0 and 0 < d.a < d.comprimento
+
+    def caixa(self) -> QRectF | None:
+        if not self.valido():
+            return None
+        d = self.dados
+        h, p = d.h * 100, d.pilar * 100
+        return QRectF(-p, -0.35 * h, p + d.comprimento * 100, 1.95 * h)
+
+    def desenhar(self, p: QPainter) -> None:
+        d, r = self.dados, self.resultado
+        h, hp, comp, lado, a = (v * 100 for v in (d.h, d.h_ponta, d.comprimento, d.pilar, d.a))
+        y0, y1 = -0.35 * h, 1.6 * h
+        self.concreto(p, [(-lado, y0), (0, y0), (0, 0), (comp, h - hp), (comp, h), (0, h), (0, y1), (-lado, y1)])
+        topo = h
+        if d.almofada is not None:
+            pa, topo = d.almofada.a * 50, h + max(d.almofada.altura * 100, 4.0 / self.esc)       # visível em qualquer escala
+            p.setPen(QPen(self.cor("texto"), 1.2))
+            p.setBrush(QBrush(self.cor("texto_secundario")))
+            p.drawRect(QRectF(self.tela(a - pa, topo), self.tela(a + pa, h)))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        if r is not None:
+            self._armaduras(p, d, r)
+        # reações: a vertical e a horizontal para fora do pilar
+        base, ponta = self.tela(a, topo), self.tela(a, topo + 0.32 * h)
+        p.setPen(QPen(self.cor("petroleo"), 2.0))
+        p.drawLine(ponta, base)
+        p.drawLine(ponta, ponta + QPointF(34, 0))
+        for q, dx, dy in ((base, 4, -7), (ponta + QPointF(34, 0), -7, 4)):
+            p.drawLine(q, q + QPointF(dx, dy))
+            p.drawLine(q, q + (QPointF(-dx, dy) if dy < 0 else QPointF(dx, -dy)))
+        self.rotulo(p, ponta + QPointF(-6, -4), "Fk", alinhamento=Qt.AlignmentFlag.AlignRight)
+        self.rotulo(p, ponta + QPointF(38, 0), "Hk")
+        self.cota(p, (0, h), (a, h), f"a {_f(a, 1)}", afastamento=(topo + 0.42 * h - h) * self.esc)
+        self.cota(p, (0, 0), (comp, 0), f"{_f(comp, 1)}", afastamento=-14)
+        self.cota(p, (comp, h - hp), (comp, h), f"{_f(hp, 1)}", afastamento=-16)
+        self.cota(p, (comp, 0), (comp, h), f"h = {_f(h, 1)}", afastamento=-44)
+        self.cota(p, (-lado, y0), (0, y0), f"{_f(lado, 1)}", afastamento=-14)
+
+    def _armaduras(self, p: QPainter, d, r) -> None:
+        c, h, comp, lado = (v * 100 for v in (d.cobrimento, d.h, d.comprimento, d.pilar))
+
+        def fundo(x: float) -> float:
+            return d.h_misula * 100 * x / comp
+        p.setPen(QPen(self.cor("petroleo"), 1.2))
+        for x in r.x_estribos:
+            p.drawLine(self.tela(x * 100, h - c), self.tela(x * 100, fundo(x * 100) + c))
+        p.setPen(QPen(self.cor("ambar"), 1.4))
+        for y in r.y_costura:
+            fim = r.fim_costura(y) * 100
+            p.drawLine(self.tela(-lado + c, y * 100), self.tela(fim, y * 100))
+        y = h - c - r.phi / 20
+        p.setPen(QPen(QColor(COR_ACO), 2.4))
+        p.drawPolyline([self.tela(-lado + c, y - 0.7 * h), self.tela(-lado + c, y), self.tela(comp - c, y)])
+        p.setBrush(QBrush(QColor(COR_ACO)))
+        p.drawEllipse(self.tela(comp - c - 1, y - 1.5), 2.5, 2.5)               # a barra soldada na ponta
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if not self.valido():
+            return []
+        linhas = [(f"{self.dados.nome} · largura {_f(self.dados.b * 100, 1)} · cotas em cm", "texto")]
+        if self.resultado is not None:
+            linhas.append(("━ " + " · ".join(self.resultado.descricao), "vermelho"))
         return linhas
 
 

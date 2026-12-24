@@ -1,7 +1,8 @@
 """Plantas de armação positiva e negativa das lajes de um pavimento do modelo-padrão de lajes (VI.11e3h, D-2558), em DXF e PNG,
 para a aprovação visual. Não precisa da pasta do TQS.
 
-Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <saída> [--uni | --uni-furo | --uni-bi | --geometria] [--pavimento 1]
+Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <saída> [--uni | --uni-furo | --uni-bi | --furo-borda | --geometria] [--pavimento 1]
+     [--shaft: a treliçada com shaft da CT.8, EST-OP-TRE-SHAFT]
      [--recorte x0,x1,y0,y1]     (em m da planta; amplia só esse trecho, num segundo PNG)
 """
 from __future__ import annotations
@@ -18,7 +19,9 @@ def main(argv=None) -> int:
     ap.add_argument("saida")
     ap.add_argument("--uni", action="store_true")
     ap.add_argument("--uni-furo", action="store_true")
+    ap.add_argument("--shaft", action="store_true")
     ap.add_argument("--uni-bi", action="store_true")
+    ap.add_argument("--furo-borda", action="store_true")
     ap.add_argument("--geometria", action="store_true", help="o modelo-padrão de geometria especial, laje lisa com capitéis")
     ap.add_argument("--pavimento", type=int, default=1)
     ap.add_argument("--recorte")
@@ -38,11 +41,14 @@ def main(argv=None) -> int:
     from estructo.desenho import dxf_documento as dx
     from tools.obra_padrao_lajes_tqs import projeto_lajes
 
-    if a.geometria:
+    if a.shaft:
+        from tools.sonda_trelicada_shaft_tqs import projeto
+        proj = projeto()
+    elif a.geometria:
         from tools.obra_padrao_geo_tqs import projeto_geometria
         proj = projeto_geometria()
     else:
-        proj = projeto_lajes(a.uni, uni_furo=a.uni_furo, uni_bi=a.uni_bi)
+        proj = projeto_lajes(a.uni, uni_furo=a.uni_furo, uni_bi=a.uni_bi, furo_borda=a.furo_borda)
     ed = proj.edificios[0]
     pav = ed.pavimentos[a.pavimento]
     docs, avisos = ld.documentos(proj, ed, pavimentos={pav.id})

@@ -161,10 +161,10 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         ra = pt.ler(a, pavimento_id, ocorrencia)
         aberturas.setdefault(ra.laje_id, []).append([tuple(q) for q in ra.contorno])
     entre_faces = area_entre_faces(projeto, edificio)
-    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
-    elevadas = lajes_das_piscinas_elevadas(pav)           # D-834: chegam pelas reações da piscina (`_piscinas`)
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas
+    das_piscinas = lajes_das_piscinas(pav)           # D-834: chegam pelas reações (`_piscinas`) ou vão ao solo
     for laje in sorted(pav.lajes, key=ordem_estavel):
-        if laje.id in elevadas:
+        if laje.id in das_piscinas:
             continue
         r = pt.ler(laje, pavimento_id, ocorrencia)
         area = area_da_laje(r, aberturas.get(laje.id, []))
@@ -272,7 +272,9 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
 def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
     """D-834: a piscina elevada pesa no pavimento pelas reações das cascas dela (características): o peso próprio do
     fundo e das paredes no caso padrão Permanente e a água no Variável (decisão do Eng. Rodrigo, 29/11/2026)."""
-    from estructo.piscinas.cargas_edificio import parcelas, piscinas_elevadas
+    from estructo.piscinas.cargas_edificio import no_solo_sobre_andar, parcelas, piscinas_elevadas
+    if edificio is not None:
+        s.avisos.extend(no_solo_sobre_andar(edificio, pav))
     for pis in piscinas_elevadas(pav):
         cargas = [c for c in parcelas(projeto, edificio, pav, s.avisos) if c.id == pis.id]
         for k, natureza, texto in ((0, "permanente", "peso próprio"), (1, "variavel", "água")):
@@ -382,7 +384,7 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
                                   gama, v, gama * v))
         onde = "em projeção horizontal"
         if inclinada:
-            area, onde = area * esc.um_sobre_cos(r), "na área inclinada, D-1676"
+            area, onde = esc.area_inclinada(r), "na área inclinada, D-1676"
         for c in _validas(r):
             s.parcelas.append(Parcela(_caso(edificio, c), escada.id, r.nome,
                                       f"{descricao_da_carga(c)} ({onde})", c.valor, area,

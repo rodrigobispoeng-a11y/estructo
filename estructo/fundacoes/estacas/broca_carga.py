@@ -158,18 +158,25 @@ def reacoes_caracteristicas(snap, resultados, combs, ids) -> dict[str, tuple[flo
     return saida
 
 
-def processar(projeto, edificio, portico=None, par: pm.Parametros | None = None) -> ProcessamentoBrocas:
+def acoes_do_portico(_projeto, edificio, portico) -> dict[str, tuple[float, str]]:
+    """O que as brocas leem do pórtico: as `reacoes_caracteristicas` delas."""
+    snap, resultados, combs, _avisos = portico
+    return reacoes_caracteristicas(snap, resultados, combs, {p.id for p in br.brocas(edificio)})
+
+
+def processar(projeto, edificio, portico=None, par: pm.Parametros | None = None, acoes=None) -> ProcessamentoBrocas:
     """As brocas do edifício verificadas pela reação do pórtico (`portico`: a saída de `portico_resolvido` já pronta,
-    a do processamento global)."""
+    a do processamento global; `acoes`, PG.64: o `acoes_do_portico` já calculado, no lugar dele)."""
     from estructo.aplicacoes import pilares_do_modelo as pdm
     brocas = br.brocas(edificio)
     proc = ProcessamentoBrocas({})
     if not brocas:
         return proc
     criterios = getattr(projeto, "criterios", ()) or ()
-    portico = portico if portico is not None else pdm.portico_resolvido(projeto, edificio, "sapatas", extras=False)
-    snap, resultados, combs, _avisos = portico
-    reac = reacoes_caracteristicas(snap, resultados, combs, {p.id for p in brocas})
+    if acoes is None:
+        portico = portico if portico is not None else pdm.portico_resolvido(projeto, edificio, "sapatas", extras=False)
+        acoes = acoes_do_portico(projeto, edificio, portico)
+    reac = acoes
     for p in brocas:
         nk, comb = reac.get(p.id, (None, ""))
         try:

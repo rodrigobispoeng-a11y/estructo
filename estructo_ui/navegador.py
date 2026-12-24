@@ -145,7 +145,7 @@ MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrasta
 SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
                       "desenhos": "Desenhos de armação", "edificio": "Desenhos",
-                      "pre_moldados": "Fôrmas das peças"}
+                      "pre_moldados": "Desenhos das peças"}
 
 
 def proximo_arranjo(atual: str) -> str:
@@ -450,7 +450,7 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
         if chave == "contencoes":
             return [Secao("Contenções"), Secao("Armação de contenções"), Secao("Relatórios")]
         if chave == "pre_moldados":       # PRE.4
-            return [Secao("Fôrmas das peças"), Secao("Relatórios")]
+            return [Secao("Desenhos das peças"), Secao("Relatórios")]
         if chave == "piscinas":
             return [Secao("Piscinas"), Secao("Armação de piscinas"), Secao("Relatórios")]
         if chave == "elementos_especiais":

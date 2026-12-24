@@ -37,6 +37,7 @@ from estructo.vigas import furos as fur
 from estructo.vigas import torcao as tc
 from estructo.vigas import yg_tqs as yt
 from estructo.vigas.entrada import FATOR_A, VIGA, ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
+from estructo.vigas.parametros import SecaoBruta
 from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
 from estructo.vigas.furos import _interp
 
@@ -65,6 +66,7 @@ class ParametrosViga:
     # VI.11c2u (D-2429): resistências como o TQS, que guarda fck e fyk em kgf/cm² (300 e 5000) e os converte com
     # g = 9,80665 (29,42 e 490,3 MPa); só no cálculo (`dimensionar_viga`), o detalhe segue com os valores nominais
     materiais_kgf_tqs: bool = False
+    largura_d: float = 0.0            # PRE.6d (D-2923): m, largura da face da peça para o arranjo das barras; 0 = bw
     crit: pm.Criterios = pm.PADRAO
     # V.6c3c: barras dobradas da cortante junto aos apoios (D47 do VigaCalc; opção, desligada como no VigaCalc)
     dobradas: bool = False
@@ -1342,6 +1344,7 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     da tabela com área ≥ (1 − `tolerancia_barras_d`)·As; acima da última, a maior bitola da tabela e o menor n que cobre
     (D-2629: a escolha de antes trocava de bitola com 0,01 % no momento). D-2436: com `bitola_d`, essa
     bitola e o menor n ≥ 2 com área ≥ (1 − `tolerancia_barras_d`)·As."""
+    bw = par.largura_d or bw
     alvo = as_cm2 * (1.0 - par.tolerancia_barras_d) - 1e-9
     if par.bitola_d > 0.0:                    # D-2436: a bitola do apoio, só o número de barras
         return max(2, math.ceil(alvo / pm.area_barra(par.bitola_d))), par.bitola_d
@@ -1377,6 +1380,7 @@ def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga, superior: 
     if esc is None:
         return None
     n, phi = esc
+    bw = par.largura_d or bw
     if par.espacamentos_tqs_d:
         return cg_camadas_tqs(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
                               ADICIONAL_SUPERIOR_TQS if superior else 0.0) / 100.0
@@ -1545,7 +1549,7 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return r, linhas[atual]
         atual = k
         n, phi = linhas[k]
-        cg = cg_camadas_tqs(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
+        cg = cg_camadas_tqs(n, phi, (par.largura_d or bw) * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
                             ADICIONAL_SUPERIOR_TQS) / 100.0
         d_l = min(max(cg, piso), 0.5 * h)
         try:
@@ -1593,10 +1597,11 @@ def comprimida_na_conta_do_vao(bw, h, dl, md, par: ParametrosViga, bf, hf, crit,
         linha = next(((n, phi) for n, phi in par.tabela_barras_d if n * pm.area_barra(phi) >= alvo), None)
         if linha is None:
             return r.as_comp
-        cabem = barras_por_camada_tqs(linha[1], bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, ADICIONAL_SUPERIOR_TQS)
+        larg = (par.largura_d or bw) * 100.0
+        cabem = barras_por_camada_tqs(linha[1], larg, par.cobrimento * 100.0, par.phi_estribo, ADICIONAL_SUPERIOR_TQS)
         if math.ceil(linha[0] / cabem) > CAMADAS_CONTA_VAO_TQS:
             return r.as_comp
-        cg = cg_camadas_tqs(*linha, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d, ADICIONAL_SUPERIOR_TQS)
+        cg = cg_camadas_tqs(*linha, larg, par.cobrimento * 100.0, par.phi_estribo, par.brita_d, ADICIONAL_SUPERIOR_TQS)
         cg = min((cg + (ESTRIBO_MINIMO_CG_TQS - par.phi_estribo) / 10.0) / 100.0, 0.5 * h)
         if cg <= d_l + 1e-9:
             return r.as_comp
@@ -1660,7 +1665,10 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
 
     def momento_minimo(x: float) -> float:
         return min(d.momento(x) for d in esf.do_tipo(ELU))
-    crit = par.crit
+    crit, peca = par.crit, entrada.peca
+    if peca is not None:                     # PRE.6d (D-2923)
+        crit = replace(crit, peca=SecaoBruta(peca.w_inf * CM ** 3, peca.w_sup * CM ** 3, peca.area * CM ** 2,
+                                             fx.concreto(par.fck, crit).fctk_sup))
     if par.extremo_em_viga_no_eixo:
         entrada = com_extremos_no_eixo(entrada)
     if crit.mesa_extremo_pelo_momento:
@@ -1682,6 +1690,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
         bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
+        bw = entrada.alma(bw)
         if par.torcao_leitura_tqs:                                       # VI.11c3b (D-2438): como o TQS
             tsd = max(t for _x, t in leituras_torcao_tqs(env, v, h))
         else:
@@ -1725,14 +1734,15 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             # cada trecho com a seção dele e a cortante do vão (a favor da segurança); o VRd2 e a flexão do vão
             # continuam pela menor seção (D-411)
             for s0, s1, bs, hs in trechos:
-                cs = ct.dimensionar(bs * CM, (hs - dl) * CM, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk,
+                ba = entrada.alma(bs)
+                cs = ct.dimensionar(ba * CM, (hs - dl) * CM, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk,
                                     crit)
                 ts = None
                 if tor is not None:                     # D-1229: a torção desprezada no vão fica fora dos trechos
-                    ts = tc.dimensionar(bs * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
+                    ts = tc.dimensionar(ba * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
                                         fywk=par.fywk, crit=crit)
                 # o subtrecho usa o m_d do vão inteiro, como a cortante (a favor da segurança)
-                es = (estribos_com_acao_local(cs, ts, par, v.indice, avisos, tipo_local, inversao, bs, md_desn,
+                es = (estribos_com_acao_local(cs, ts, par, v.indice, avisos, tipo_local, inversao, ba, md_desn,
                                               entrada.desnivel_laje_minima)[0] if local or desn
                       else _estribos(cs, ts, par, v.indice, avisos))
                 subs.append((s0, s1, bs, hs, es))
@@ -1809,6 +1819,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:
             mesa = None
+        bw = entrada.alma(bw)
         bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
         par_d = par
         if phi_t_vao:                                                    # VI.11y (D-2320)
@@ -1816,6 +1827,16 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
                 par_d = replace(par, phi_estribo=phi_t)
         return bw, h, bf, hf, mesa, par_d, lim
+
+    def _da_peca(par_d, md, mesa):
+        """PRE.6d (D-2923): a largura das barras na face tracionada e, no positivo com mesa do local, o concreto dela."""
+        if peca is None:
+            return par_d
+        largura = 0.0 if peca.bw is None else entrada.largura_das_barras(math.inf, md > 0.0)
+        fck = par_d.fck
+        if md > 0.0 and mesa is not None and peca.fck_topo:
+            fck = min(fck, pm6118.fck_kgf_tqs(peca.fck_topo) if par_nominal.materiais_kgf_tqs else peca.fck_topo)
+        return replace(par_d, largura_d=largura, fck=fck)
 
     # VI.11c2z (D-2436): a bitola do apoio com vão dos dois lados, a maior das escolhas de cada lado
     bitola_apoio: dict[int, float] = {}
@@ -1830,6 +1851,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             phis = []
             for rotulo, s, md, apoio in xs:
                 bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, True)
+                par_d = _da_peca(par_d, md, mesa)
                 direta = _escolha_direta(bw, h, dl, md, par_d, bf, hf, crit, lim)          # D-2490
                 if direta is not None:
                     esc = direta[1]
@@ -1844,6 +1866,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
 
     for rotulo, s, md, apoio, do_lado in secoes:
         bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, do_lado)
+        par_d = _da_peca(par_d, md, mesa)
         if md < 0.0 and apoio is not None and id(apoio) in bitola_apoio:
             par_d = replace(par_d, bitola_d=bitola_apoio[id(apoio)])
         r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)

@@ -213,9 +213,16 @@ def _pre_moldada(elemento) -> bool:
     return not getattr(elemento, "moldada_no_local", False)
 
 
-def secao_nao_calculada(edificio, viga) -> bool:
-    """A viga pré-moldada com seção de catálogo, dente ou capa, em alguma repetição: o dimensionamento ainda a lê como
-    retângulo b × h (D-2787). A armadura importada não sai desse cálculo."""
+def tem_secao_propria(viga) -> bool:
+    """A peça que não é o prisma b × h: seção de catálogo, dente ou capa."""
+    from estructo.geometria.secoes_pecas import RETANGULAR, altura_da_capa
+    return _pre_moldada(viga) and (viga.secao_peca != RETANGULAR or viga.dente_inicio_c > 0.0 or viga.dente_fim_c > 0.0
+                                   or altura_da_capa(viga) > 0.0)
+
+
+def detalhe_nao_executivo(edificio, viga) -> bool:
+    """A viga pré-moldada com seção de catálogo, dente ou capa, em alguma repetição: o detalhe por viga a desenha como
+    o retângulo b × h (D-2787). A armadura importada não leva a tarja."""
     from estructo.geometria.secoes_pecas import RETANGULAR
     from estructo.modelo.pre_moldado import e_pre_moldado
     if not e_pre_moldado(edificio) or getattr(viga, "armadura_tqs", None):
@@ -824,11 +831,11 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if dobradas:
         saida.append(("PRE-09", "peças que não são retas em planta; a fôrma sai desenvolvida, com o comprimento pelo eixo: "
                                 f"{_nomes(dobradas)}. Divida a viga na dobra ou marque-a como moldada no local."))
-    sem_calculo = [p.nome for p in lista if any(p.dentes) or p.com_capa or any(t.secao for t in p.trechos)]
+    sem_calculo = [p.nome for p in lista if p.com_capa]
     if sem_calculo:
-        saida.append(("PRE-11", "os esforços e as flechas do edifício ainda usam a seção retangular b × h, sem o dente nem a "
-                                "capa (e sem o peso dela), nestas peças; não use as flechas delas, nem a armadura do detalhe "
-                                f"com a tarja «SEÇÃO NÃO CALCULADA»: {_nomes(sem_calculo)}."))
+        saida.append(("PRE-11", "peças com capa: o cálculo conta com a seção já solidarizada. Falta verificar a peça sozinha na montagem "
+                                "(peso próprio, laje e capa), a ligação dela com a capa e as flechas por etapa; a armadura delas sai "
+                                f"com a tarja «DETALHE NÃO EXECUTIVO»: {_nomes(sem_calculo)}."))
     de_fora = [p.nome for p in lista if p.dentes_de_fora]
     if de_fora:
         saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "

@@ -35,6 +35,7 @@ from estructo import criterios as cr
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo import peso_pecas
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
 
@@ -226,13 +227,15 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             s.parcelas.append(Parcela(_caso(edificio, c), laje.id, r.nome,
                                       f"carga linear: {descricao_da_carga(c)}", c.valor, comp, c.valor * comp,
                                       f"linear:{k}"))
+    pecas = peso_pecas.areas_do_pavimento(edificio, pavimento_id, ocorrencia, projeto.criterios)      # PRE.6d (D-2921)
     for viga in sorted(pav.vigas, key=ordem_estavel):
         r = pt.ler(viga, pavimento_id, ocorrencia)
         comp = comprimento_da_viga(r)
-        v = volumes["Viga"].get(viga.id, 0.0)
+        v, descricao = volumes["Viga"].get(viga.id, 0.0), "peso próprio (volume sem os encontros)"
+        if viga.id in pecas:
+            v, descricao = peso_pecas.volume(pecas[viga.id]), "peso próprio (peça pré-moldada, com a capa)"
         if v > 0.0 and not r.sem_peso_proprio:
-            s.parcelas.append(Parcela("PP", viga.id, r.nome, "peso próprio (volume sem os encontros)", gama, v,
-                                      gama * v))
+            s.parcelas.append(Parcela("PP", viga.id, r.nome, descricao, gama, v, gama * v))
         if comp <= 0.0:
             continue
         for k, c in enumerate(_validas(r)):

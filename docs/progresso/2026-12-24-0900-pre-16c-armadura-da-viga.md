@@ -12,3 +12,4 @@
   pediu um acerto de desenho na faixa curta de estribos, também feito e testado.
 - **Captura:** `docs/capturas/pre-16c-folha.png`.
 - **PRE.16a e PRE.16b:** aprovadas pelo Eng. Rodrigo em 24/12/2026 («Visual ok»).
+- **Pedido do Eng. Rodrigo (24/12/2026):** armadura negativa acima do gabarito, como nas vigas em concreto armado. Feito e testado; a fôrma ao lado passa a alinhar pelo topo.

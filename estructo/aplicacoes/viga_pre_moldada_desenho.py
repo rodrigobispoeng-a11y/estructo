@@ -1,7 +1,8 @@
 """Prancha de armadura da viga pré-moldada (PRE.16c, D-2821). Sem Qt.
 
 No formato do módulo de pré-moldados do TQS, na arrumação de uma obra detalhada com ele: a fôrma à esquerda e, à direita, a
-elevação armada com as faixas de estribos em cima, as barras extraídas entre as linhas das pontas, a seção com o número de cada
+elevação armada com as faixas de estribos em cima e as barras extraídas entre as linhas das pontas, as negativas acima dela e as
+de pele e positivas abaixo, como nas vigas moldadas no local (Eng. Rodrigo, 24/12/2026), a seção com o número de cada
 barra, a seção com os estribos e as formas deles, e o detalhe de cada ponta (dente ou apoio) com os laços e os estribos dela.
 Coordenadas em cm de papel; a origem é o fundo da ponta inicial da peça.
 """
@@ -28,6 +29,7 @@ T = pdt.T
 SUB = pd.SUBTITULO_MM / 10.0
 N_CONTORNO, N_DENTRO = pd.N_SECAO, pdt.N_NA_SECAO
 ENTRE_LINHAS = 1.35                 # entre as barras extraídas
+ENTRE_EMENDADAS = 0.95              # entre os dois pedaços da barra emendada
 LINHA_TEXTO = 0.32
 INCLINACAO = 0.23                   # subida do lado de cima do estribo aberto, fração da largura
 LACO = 0.35                         # projeção da largura do laço, em perspectiva
@@ -109,20 +111,19 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
 
 
 def _forma_a_esquerda(d, edificio, pecas, criterios, marca: str) -> None:
-    """O desenho de fôrma, com o fundo da elevação na mesma altura do da armadura e o nome do grupo em cima."""
+    """O desenho de fôrma, com o topo na mesma altura do da armadura e o nome do grupo em cima."""
     da_forma = pd.documento_do_grupo(edificio, pc.GrupoPecas(pecas[0], list(pecas)), criterios, com_titulo=False)
     k = d.E / da_forma.escala
     caixa = pd.caixa(da_forma)
     dx = pdt.caixa_de(d.objetos, d.m)[0] - COLUNA * d.m - caixa[2] * k
+    titulos = [o.anotacao for o in d.objetos if o.nivel == pdt.N_TITULO]
+    topo = titulos[0].pontos[0][1]
+    dy = topo - 0.45 * d.m - caixa[3] * k
     for o in da_forma.objetos:
         alvo = o.primitiva if o.primitiva is not None else o.anotacao
-        alvo.pontos = [(x * k + dx, y * k) for x, y in alvo.pontos]
+        alvo.pontos = [(x * k + dx, y * k + dy) for x, y in alvo.pontos]
         if o.primitiva is not None and o.primitiva.raio:
             o.primitiva.raio *= k
-    titulos = [o.anotacao for o in d.objetos if o.nivel == pdt.N_TITULO]
-    topo = max(titulos[0].pontos[0][1], caixa[3] * k + 0.45 * d.m)
-    for t in titulos:                                   # os dois nomes na mesma linha, acima das duas elevações
-        t.pontos = [(x, topo) for x, _y in t.pontos]
     d.objetos += da_forma.objetos
     d.texto(pdt.N_TITULO, marca, ((caixa[0] * k + dx) / d.m, topo / d.m), pdt.T_TITULO)
 
@@ -159,7 +160,13 @@ class _Prancha:
     def desenhar(self, marca: str, quantos: int) -> None:
         self._posicoes()
         topo = self._elevacao()
-        y = self._extraidas(-1.0 - (0.6 if self.a.mesas else 0.0))
+        em_cima = [x for x in self.longitudinais if x[3] != "(Costela)" and x[5][0][1] > self.altura / 2]
+        embaixo = [x for x in self.longitudinais if x not in em_cima]
+        # as de cima sobem a partir da faixa de estribos: a mais longe da peça é a primeira
+        topo += 0.6 + sum(ENTRE_LINHAS + (ENTRE_EMENDADAS if len(x[0]) > 1 else 0.0) for x in em_cima)
+        self._extraidas(em_cima, topo)
+        topo -= ENTRE_LINHAS - 0.45
+        y = self._extraidas(embaixo, -1.0 - (0.6 if self.a.mesas else 0.0))
         y = self._secoes(y - 0.9)
         self._detalhes(y - 0.9)
         pdt._titulo(self.d, marca, quantos, 0.0, topo + 0.45)
@@ -271,9 +278,10 @@ class _Prancha:
         self.d.texto(nivel, texto, (x - pdt.largura(texto) / 2, y), T)
 
     # --- barras extraídas
-    def _extraidas(self, y: float) -> float:
+    def _extraidas(self, linhas, y: float) -> float:
+        """Uma linha por posição, de `y` para baixo, entre as linhas das pontas; devolve onde elas acabam."""
         d, alto = self.d, y
-        for itens, n, em_cima, rotulo, desde, _barras in self.longitudinais:
+        for itens, n, em_cima, rotulo, desde, _barras in linhas:
             if rotulo == "(Costela)":                   # as duas faces: a de trás tracejada
                 y -= ENTRE_LINHAS
                 a = self.x(desde)
@@ -284,7 +292,7 @@ class _Prancha:
                 y += ENTRE_LINHAS - 0.65
             y -= ENTRE_LINHAS + (0.35 if any(e or f for _p, _r, e, f, _i in itens) and em_cima is False else 0.0)
             for k, (pos, reto, e, f, inicio) in enumerate(itens):
-                yy = y - 0.95 * (k % 2)
+                yy = y - ENTRE_EMENDADAS * (k % 2)
                 x0 = self.x(desde + inicio)
                 x1 = x0 + reto / d.E
                 with d.no_conjunto(f"N{pos.numero}"):
@@ -308,10 +316,10 @@ class _Prancha:
                                 t = f"R={round(_raio(pos.phi))}"
                                 d.texto(pdt.N_TEXTOS, t, (x + (-0.35 - pdt.largura(t) if sinal > 0 else 0.35),
                                                           yy + lado * v / d.E / 2 - T / 2 + 0.05), T)
-            y -= 0.95 if len(itens) > 1 else 0.0
+            y -= ENTRE_EMENDADAS if len(itens) > 1 else 0.0
         fim = y - 0.45
         for x in (0.0, self.x(self.comprimento)):
-            _traco_ponto(d, x, alto - 0.1, fim)
+            _traco_ponto(d, x, alto - ENTRE_LINHAS + 0.4, fim)
         return fim
 
     def _chamada(self, n, pos, x, y, espacamento=None, prefixo: str = "") -> None:

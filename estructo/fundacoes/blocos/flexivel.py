@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -228,8 +229,16 @@ def _contorno_c1(pilar, r: float):
 
 def _segmentos_dentro(poligono, bloco: Bloco, n: int = 8):
     """Segmentos (p, q) do polígono fechado com o ponto médio dentro do bloco (subdivididos em n)."""
+    return _segmentos_no_contorno(_pontos(poligono), _pontos(bloco.contorno), n)
+
+
+def _pontos(poligono) -> tuple:
+    return tuple((q[0], q[1]) for q in poligono)
+
+
+@lru_cache(maxsize=256)                      # PG.61: a mesma geometria em todas as combinações do bloco
+def _segmentos_no_contorno(poligono: tuple, cont: tuple, n: int) -> tuple:
     from estructo.geometria.poligonos import FORA, ponto_no_poligono
-    cont = list(bloco.contorno)
     out = []
     m = len(poligono)
     for k in range(m):
@@ -238,7 +247,7 @@ def _segmentos_dentro(poligono, bloco: Bloco, n: int = 8):
             a, b = p0 + (p1 - p0) * i / n, p0 + (p1 - p0) * (i + 1) / n
             if ponto_no_poligono(tuple((a + b) / 2), cont) != FORA:
                 out.append((a, b))
-    return out
+    return tuple(out)
 
 
 def _wp(segs, cx: float, cy: float) -> tuple[float, float]:
@@ -254,6 +263,11 @@ def _wp(segs, cx: float, cy: float) -> tuple[float, float]:
 
 def _fracao_circulo_dentro(poligono, x: float, y: float, r: float, n: int = 12) -> float:
     """Fração da área do círculo (x, y, r) dentro do polígono convexo (amostragem polar n × 4n)."""
+    return _fracao_no_poligono(_pontos(poligono), x, y, r, n)
+
+
+@lru_cache(maxsize=4096)                     # PG.61: a mesma geometria em todas as combinações do bloco
+def _fracao_no_poligono(poligono: tuple, x: float, y: float, r: float, n: int) -> float:
     from estructo.geometria.poligonos import FORA, ponto_no_poligono
     dentro = tot = 0.0
     for i in range(n):

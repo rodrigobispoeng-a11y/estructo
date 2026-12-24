@@ -47,7 +47,7 @@ def test_barras_nos_eixos_da_forma(faixa_borda):
     assert [round(n.coord, 3) for n in lp.nervurada.nervuras["y"]] == EIXOS_Y
 
 
-@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
+@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333", "nervuras_sem_faixas_antes_d2641")
 def test_faixa_de_borda_vai_para_a_nervura_de_borda():
     lp, _laje = _processar(1.0)
     faixas = lp.momentos.faixas["y"]

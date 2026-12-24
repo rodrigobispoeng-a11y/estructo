@@ -140,7 +140,7 @@ _TROCADAS: list = [None]          # (combs, snapshot, saída): a última troca, 
 
 
 def esquecer() -> None:
-    """Solta as últimas combinações trocadas e o pórtico delas (PG.60)."""
+    """Solta as últimas combinações trocadas e o pórtico delas (PG.63)."""
     _TROCADAS[0] = None
 
 

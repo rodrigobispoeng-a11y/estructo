@@ -1,4 +1,4 @@
-"""PG.60 (24/12/2026): o pórtico sai do processo principal enquanto os lances e a LISPIL são calculados e volta do arquivo
+"""PG.63 (24/12/2026): o pórtico sai do processo principal enquanto os lances e a LISPIL são calculados e volta do arquivo
 para as fundações (OBRA-7: 5 GB parados na memória durante os pilares). Oráculo: o mesmo global com o pórtico na memória."""
 import copy
 import gc

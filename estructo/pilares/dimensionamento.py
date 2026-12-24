@@ -561,7 +561,7 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
 
 def processar_esforcos(projeto, edificio, esforcos: list, *, metodo: str | None = None, processos: int = 1,
                        andamento=None) -> dict:
-    """`dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar; não lê o pórtico (PG.60)."""
+    """`dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar; não lê o pórtico (PG.63)."""
     from estructo.pilares.opcoes import opcoes_dos_criterios
     criterios = getattr(projeto, "criterios", ()) or ()
 

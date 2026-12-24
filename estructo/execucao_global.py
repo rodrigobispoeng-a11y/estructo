@@ -97,6 +97,8 @@ class ResultadoGlobal:
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
+    piscinas: dict = field(default_factory=dict)         # id da piscina → ResumoPiscina (R.9, idem)
+    escadas: dict = field(default_factory=dict)          # id da escada → ResumoEscada (R.9, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
     duracao: dict = field(default_factory=dict)          # passo → segundos
     cancelado: bool = False
@@ -512,7 +514,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 fora, contas = False, None
                 try:
                     esforcos, av_pilares, p_delta = pm.esforcos_do_dimensionamento(projeto, edificio, portico)
-                    # PG.60: o pórtico (5 GB na OBRA-7 depois da 2ª ordem) sai do processo principal enquanto os lances e a
+                    # PG.63: o pórtico (5 GB na OBRA-7 depois da 2ª ordem) sai do processo principal enquanto os lances e a
                     # LISPIL são calculados, e volta do arquivo para as fundações. Com o P-Δ fica: os casos dele não
                     # estão no arquivo, e as fundações os reaproveitam
                     reler = arquivo_portico or portico_da_memoria
@@ -555,7 +557,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == BLOCOS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo dos blocos sobre estacas")
                 try:
-                    r.blocos = pb.processar(projeto, edificio, portico=portico, pilares=r.pilares)
+                    r.blocos = pb.processar(projeto, edificio, portico=portico, pilares=r.pilares,
+                                             processos=processos)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BROCAS:
@@ -1509,7 +1512,8 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                 if tipo == "pilares" and getattr(r.pilares, "resultados", None):
                     am.guardar_tracionadas(list(r.pilares.resultados.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
-                                grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
+                                grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes,
+                                piscinas=r.piscinas, escadas=r.escadas)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
                 falhas.append(tipo)

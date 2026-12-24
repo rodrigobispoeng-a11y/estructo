@@ -209,18 +209,19 @@ jobs:
     runs-on: ubuntu-24.04
     # 2 partes (11/12/2026): com 4, os pré-testes (quase sempre a suíte inteira: ~1190 de ~1250 arquivos) ocupavam a
     # maior parte dos 20 jobs hospedados e as partes do lote começavam até 24 min atrasadas. 60 min: cada parte roda
-    # ~metade da suíte
+    # ~metade da suíte. 3 partes (24/12/2026): a suíte cresceu e a meia suíte passou de 60 min (pré-testes do #2094 e do
+    # #2095 cortados a 42–70 %, sem falha; #2074 levou 44 min); os minutos de runner são os mesmos, só em 3 jobs
     timeout-minutes: 60
     strategy:
       fail-fast: true
       matrix:
-        parte: [1, 2]
+        parte: [1, 2, 3]
     env:
       QT_QPA_PLATFORM: offscreen
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-      CI_PARTE: ${{ matrix.parte }}/2
+      CI_PARTE: ${{ matrix.parte }}/3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -286,12 +287,12 @@ jobs:
         run: |
           # meia suíte num processo só de pytest ainda derrubava o runner com 3 processos (13/12/2026, #1528 e #1538:
           # «runner has received a shutdown signal» a 90 %, a memória cresce ao longo da rodada): com muitos afetados,
-          # cada parte roda em duas metades seguidas (quartos da suíte), cada uma com processos novos
+          # cada parte roda em duas metades seguidas (sextos da suíte), cada uma com processos novos
           if [ "${MUITOS_AFETADOS:-0}" = "1" ]; then
             p="${CI_PARTE%/*}"
             r1=0; r2=0
-            CI_PARTE="$((2 * p - 1))/4" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r1=$?
-            CI_PARTE="$((2 * p))/4" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r2=$?
+            CI_PARTE="$((2 * p - 1))/6" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r1=$?
+            CI_PARTE="$((2 * p))/6" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r2=$?
             [ "$r1" = 0 ] && [ "$r2" = 0 ]
           else
             python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10

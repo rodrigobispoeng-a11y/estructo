@@ -75,7 +75,7 @@ def _sem_momento_em_c(pp) -> list:
     """D-2737: diz quando o momento ficou fora do contorno C por critério (não é que ele seja nulo)."""
     if pp.entrada.criterios.momento_em_C or not any(x.m_dir_x or x.m_dir_y for x in pp.esforcos):
         return []
-    return [me.Paragrafo("Contorno C só com a força FSd, sem o momento, por critério do projeto (como o TQS, D-2737); "
+    return [me.Paragrafo("Contorno C só com a força FSd, sem o momento, por critério do projeto; "
                          "o momento entra no contorno C′.")]
 
 

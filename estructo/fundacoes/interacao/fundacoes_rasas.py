@@ -245,8 +245,6 @@ def _estacas_do_radier(projeto, edificio, pav, laje, z: float, snap, resultados,
 
 def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
     """`portico`: o `PorticoResolvido`; `combinacoes`: as que a bacia usa. A fundação que não fecha sai em `fora`, com o motivo."""
-    from types import SimpleNamespace
-
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import molas_blocos as mbl
     from estructo.criterios import valor_efetivo
@@ -263,9 +261,9 @@ def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
         tipos = tipos_dos_casos(portico[0])
         acoes = cm.acoes_na_fundacao(portico[0], portico[1], combs)
         for pav in edificio.pavimentos:
-            notas = SimpleNamespace(avisos=[])
+            notas = []
             alavancas = {c.nome: recalques._alavancas(edificio, pav, acoes[c.nome], notas) for c in combs} if getattr(pav, "sapatas", ()) else {}
-            saida.avisos += dict.fromkeys(notas.avisos)
+            saida.avisos += dict.fromkeys(notas)
             for s in getattr(pav, "sapatas", ()) or ():
                 try:
                     saida.apoios += _da_sapata(projeto, edificio, pav, s, combs, acoes, tipos, alavancas, furos, criterio)

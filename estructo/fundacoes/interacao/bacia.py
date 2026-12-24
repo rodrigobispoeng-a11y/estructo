@@ -16,6 +16,7 @@ O programa de referência ajusta uma superfície do 3º grau em x e y, que não 
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
 
@@ -30,7 +31,9 @@ from estructo.unidades import formatar_numero
 DIVISOES = 30                             # da malha, em cada direção, como a referência
 DIVISOES_MAX, CELULA = 60, 0.75           # nas plantas grandes, até a célula (m) que mostra uma sapata
 MARGEM = 1.0                              # m além das fundações
+LONGE = (2.0, 3.0, 4.5, 7.0, 10.0, 14.0, 20.0, 30.0)     # m além das fundações, as linhas a mais do mapa de `preparar`
 BLOCO = "bloco"
+PREPARADOS, TERRENO = "preparados", "terreno"      # as chaves de `preparar`
 
 
 @dataclass(frozen=True)
@@ -134,9 +137,15 @@ def pilares_das_fundacoes(modelo) -> list[tuple]:
         (*p, s, r.contornos[0]) for r in modelo.rasas.radiers for p, s in zip(r.pilares, r.secoes)]
 
 
-def _malha(modelo) -> tuple[np.ndarray, np.ndarray]:
+def _limites(modelo, margem: float) -> tuple[float, float, float, float]:
+    """(x0, x1, y0, y1) do mapa."""
     pts = np.array([p for c in contornos(modelo) for p in c])
-    (x0, y0), (x1, y1) = pts.min(axis=0) - MARGEM, pts.max(axis=0) + MARGEM
+    (x0, y0), (x1, y1) = pts.min(axis=0) - margem, pts.max(axis=0) + margem
+    return float(x0), float(x1), float(y0), float(y1)
+
+
+def _malha(modelo, margem: float = MARGEM) -> tuple[np.ndarray, np.ndarray]:
+    x0, x1, y0, y1 = _limites(modelo, margem)
     n = min(max(DIVISOES, math.ceil(max(x1 - x0, y1 - y0) / CELULA)), DIVISOES_MAX)
     return np.linspace(x0, x1, n + 1), np.linspace(y0, y1, n + 1)
 
@@ -183,6 +192,7 @@ class _Recalques:
 
     def __init__(self, modelo, casos):
         self.modelo, self.casos = modelo, casos
+        self.linhas: list[int] | None = None                        # em `preparar`, as destes casos; None: todos os calculados
         apoios = modelo.rasas.apoios
         self.bases, self.solos = [a.base for a in apoios], [a.solo for a in apoios]
         self.das_estacas = cargas(modelo, casos)
@@ -236,6 +246,16 @@ class _Recalques:
 
     def causado_pelas_bases(self, pontos, cota: float | None = None) -> np.ndarray:
         return bases.bacia(self.bases, self.solos, self.das_bases, pontos, cota) / self.fatores
+
+    def so(self, linhas: list[int]) -> _Recalques:
+        """Só os casos destas `linhas`, sem refazer a conta."""
+        r = copy.copy(self)
+        r.linhas, r.casos = linhas, [self.casos[k] for k in linhas]
+        r.das_estacas, r.das_bases, r.fatores = self.das_estacas[linhas], self.das_bases[linhas], self.fatores[linhas]
+        r.nas_bases = None if self.nas_bases is None else self.nas_bases[linhas]
+        r.nos_blocos = None if self.nos_blocos is None else {i: w[linhas] for i, w in self.nos_blocos.items()}
+        r.nos_radiers = [w[linhas] for w in self.nos_radiers]
+        return r
 
     def pilares(self, k: int) -> list[RecalquePilar]:
         """No caso `k`."""
@@ -293,7 +313,56 @@ def _guardado(modelo, chave, conta):
 
 
 def _recalques(modelo, combinacao, molas) -> _Recalques:
-    return _guardado(modelo, ("recalques", combinacao, molas), lambda: _Recalques(modelo, _casos(modelo, combinacao, molas)))
+    def conta():
+        casos, todos = _casos(modelo, combinacao, molas), modelo._guardados.get(PREPARADOS)
+        if todos is not None and set(casos) <= set(todos.casos):
+            return todos.so([todos.casos.index(c) for c in casos])
+        return _Recalques(modelo, casos)
+    return _guardado(modelo, ("recalques", combinacao, molas), conta)
+
+
+def de_servico(modelo) -> list:
+    """As combinações de serviço, as que se comparam com os limites."""
+    from estructo.fundacoes.blocos.cargas import ELU
+    return [c for c in modelo.combinacoes if c.finalidade != ELU]
+
+
+def preparar(modelo) -> None:
+    """SE.10d: a conta de todas as combinações de serviço de uma vez, com o mapa até a última linha de `LONGE`; depois, `calcular` só escolhe os
+    casos e apara o mapa na `margem`. Perto das fundações a malha é a de sempre, mais as linhas do retângulo delas."""
+    _casos(modelo, None, None)                                      # os erros de sempre
+    todos = _guardado(modelo, PREPARADOS, lambda: _Recalques(modelo, [(c.nome, m) for m in modelo.modelos for c in de_servico(modelo)]))
+
+    def terreno():
+        fora = np.array(LONGE) - MARGEM
+        rente = _limites(modelo, 0.0)                                # na borda do radier o recalque salta: a folga zero não pode interpolar
+        return _no_terreno(modelo, todos, *(np.unique(np.concatenate([e[0] - fora, e, borda, e[-1] + fora]))
+                                            for e, borda in zip(_malha(modelo), (rente[:2], rente[2:]))))
+    _guardado(modelo, TERRENO, terreno)
+
+
+def _aparar(xs, ys, w, limites) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """O mapa só dentro dos `limites` (x0, x1, y0, y1), interpolado na borda."""
+    x0, x1, y0, y1 = limites
+    novo_x, novo_y = (np.concatenate([[a], e[(e > a + 1e-9) & (e < b - 1e-9)], [b]]) for e, a, b in ((xs, x0, x1), (ys, y0, y1)))
+    em_x = np.array([np.interp(novo_x, xs, linha) for linha in w])
+    return novo_x, novo_y, np.array([np.interp(novo_y, ys, coluna) for coluna in em_x.T]).T
+
+
+def _no_terreno(modelo, r: _Recalques, xs, ys) -> tuple[np.ndarray, np.ndarray, float | None, np.ndarray]:
+    """(xs, ys, cota das pontas, recalque [caso, ponto])."""
+    pontos = [(x, y) for y in ys for x in xs]
+    cota, w = None, np.zeros((len(r.casos), len(pontos)))
+    if modelo.elementos:
+        cota = cota_das_pontas(modelo)
+        w += do_terreno(modelo, pontos, r.das_estacas, cota)
+    if r.bases:
+        w += r.causado_pelas_bases(pontos)
+    if modelo.rasas.radiers:
+        if radier_com_vizinhas(modelo):
+            w += r.causado_pelos_radiers(pontos)
+        _nos_radiers(modelo, pontos, r.nos_radiers, w)
+    return xs, ys, cota, w
 
 
 def dos_pilares(modelo, combinacao: str | None = None, molas: str | None = None) -> DosPilares:
@@ -318,28 +387,24 @@ def dos_pilares(modelo, combinacao: str | None = None, molas: str | None = None)
     return _guardado(modelo, ("dos_pilares", combinacao, molas), conta)
 
 
-def calcular(modelo, combinacao: str | None = None, molas: str | None = None) -> Bacia:
-    """Do `ModeloConjunto`, numa combinação (pelo nome) ou na envoltória das características; `molas` None: os dois modelos."""
+def calcular(modelo, combinacao: str | None = None, molas: str | None = None, margem: float = MARGEM) -> Bacia:
+    """Do `ModeloConjunto`, numa combinação (pelo nome) ou na envoltória das características; `molas` None: os dois modelos. `margem`: m do
+    mapa além das fundações."""
     from estructo.fundacoes.blocos.cargas import ELU
 
     def conta():
         p, r = dos_pilares(modelo, combinacao, molas), _recalques(modelo, combinacao, molas)
-        xs, ys = _malha(modelo)
-        pontos = [(x, y) for y in ys for x in xs]
-        cota, w = None, np.zeros((len(r.casos), len(pontos)))
-        if modelo.elementos:
-            cota = cota_das_pontas(modelo)
-            w += do_terreno(modelo, pontos, r.das_estacas, cota)
-        if r.bases:
-            w += r.causado_pelas_bases(pontos)
-        if modelo.rasas.radiers:
-            if radier_com_vizinhas(modelo):
-                w += r.causado_pelos_radiers(pontos)
-            _nos_radiers(modelo, pontos, r.nos_radiers, w)
-        return Bacia(xs, ys, w.max(axis=0).reshape(len(ys), len(xs)), cota, p.pilares, p.distorcoes, modelo.distorcao_limite, combinacao,
+        preparado = modelo._guardados.get(TERRENO)
+        if r.linhas is not None and preparado is not None and margem <= LONGE[-1]:
+            xs, ys, cota, w = preparado
+            xs, ys, w = _aparar(xs, ys, w[r.linhas].max(axis=0).reshape(len(ys), len(xs)), _limites(modelo, margem))
+        else:
+            xs, ys, cota, w = _no_terreno(modelo, r, *_malha(modelo, margem))
+            w = w.max(axis=0).reshape(len(ys), len(xs))
+        return Bacia(xs, ys, w, cota, p.pilares, p.distorcoes, modelo.distorcao_limite, combinacao,
                      p.conjunto, modelo.diferencial_limite, modelo.recalque_limite,
                      all(c.finalidade != ELU for c in modelo.combinacoes if c.nome == combinacao))
-    return _guardado(modelo, ("bacia", combinacao, molas), conta)
+    return _guardado(modelo, ("bacia", combinacao, molas, margem), conta)
 
 
 def passo_das_curvas(faixa: float, n: int = 6) -> float:
@@ -378,6 +443,6 @@ def explicacao(modelo, b) -> str:
             + ". No pilar, o recalque da fundação dele, com o efeito das vizinhas" + (" e o encurtamento da estaca." if modelo.elementos else "."))
 
 
-__all__ = ["Bacia", "avisos_das_bases", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "do_terreno",
-           "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes",
+__all__ = ["Bacia", "avisos_das_bases", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "de_servico", "do_terreno",
+           "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes", "preparar",
            "radier_com_vizinhas", "radiers_sem_interacao", "resumo"]

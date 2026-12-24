@@ -120,7 +120,8 @@ class ParametrosViga:
     negativo_ponto_l12: bool = False
     # VI.11z20 (D-2352): no apoio EXTREMO em viga (ponta ligada pela torção desprezível da que recebe, 17.5.1.2), o
     # negativo com |Md| abaixo deste limite (kN·m) não é dimensionado, como o RELGER do TQS V26 (M[-] «-0.0» tf·m sem
-    # armadura; «-0.1» com a mínima). Critério `vigas_negativo_desprezivel_apoio_viga`; aqui 0 (todo negativo)
+    # armadura; «-0.1» com a mínima). Critério `vigas_negativo_desprezivel_apoio_viga`; aqui 0 (todo negativo). O mesmo
+    # limite vale para os trechos negativos separados no meio do vão (D-2707)
     negativo_desprezivel_apoio_viga: float = 0.0
     # VI.11z12 (D-2336): na viga de transição (recebe pilar que nasce), a envoltória dos 13 pontos de leitura do vão é o
     # mínimo/máximo da envoltória na janela de ±Δ/2 em torno de cada ponto (Δ = L/12), cortada no vão, como o TEV e a
@@ -859,10 +860,47 @@ def _validar(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) ->
                                   f"(14.6.4.3, nós {'móveis' if par.nos_moveis else 'fixos'}).")
 
 
-def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, float, float, ApoioViga | None]]:
+RUIDO_NEGATIVO = 0.01                 # kN·m: abaixo disso o negativo no meio do vão é resíduo numérico
+
+
+def rotulo_negativo_do_vao(indice: int, k: int = 0) -> str:
+    """«Vão 1 (negativo)», o trecho de maior |Md|; os outros, «Vão 1 (negativo 2)», «Vão 1 (negativo 3)»... (D-2707)."""
+    return f"Vão {indice} (negativo)" if k == 0 else f"Vão {indice} (negativo {k + 1})"
+
+
+def _negativos_separados(env: Envoltoria, v: VaoViga, desprezivel: float = 0.0) -> list[tuple[float, float]]:
+    """D-2707: (s, Md) do maior negativo de cada trecho contínuo de Md < 0 dentro do vão que não chega às faces dos
+    apoios (o que chega é coberto pelas barras do apoio, `armacao`), do maior |Md| para o menor. O CAD/Vigas do TQS arma
+    esses trechos com pelo menos a mínima («Diagrama M[-] não usual»). Abaixo de `desprezivel` (kN·m, D-2352; no mínimo
+    `RUIDO_NEGATIVO`), sem seção própria: a cobertura da armação (`armacao.descobertos`) ainda confere o trecho."""
+    saida, atual, aberto = [], [], False
+    for x, m in zip(env.x, env.m_min):
+        if x < v.s0 - 1e-9:
+            aberto = m < -TOL                     # já vem negativo do apoio
+            continue
+        if x > v.s1 + 1e-9:
+            if atual and m >= -TOL:               # muda de sinal até o apoio: também é separado
+                saida.append(atual)
+            atual = []
+            break
+        if m < -TOL:
+            if not aberto and (atual or x > v.s0 + 1e-9):
+                atual.append((x, m))
+            else:
+                aberto = True
+        else:
+            if atual:
+                saida.append(atual)
+            atual, aberto = [], False
+    limite = max(desprezivel, RUIDO_NEGATIVO)
+    return sorted((p for t in saida if -(p := min(t, key=lambda q: q[1]))[1] >= limite), key=lambda p: (p[1], p[0]))
+
+
+def secoes_flexao(entrada: VigaEntrada, env: Envoltoria, desprezivel: float = 0.0) -> list[tuple[str, float, float, ApoioViga | None]]:
     """(rótulo, s, Md, apoio) das seções de cálculo: o positivo máximo de cada vão, com os apoios vizinhos inteiros
     (um M⁺ no centro do apoio, de vento sem trecho rígido, fica do lado da segurança), e o negativo de cada apoio
-    entre as suas faces, centro incluído (D-288). Sem positivo (ou sem negativo), a seção não entra."""
+    entre as suas faces, centro incluído (D-288). Sem positivo (ou sem negativo), a seção não entra. No vão, cada trecho
+    negativo separado dos apoios (viga corrida sobre outras mais rígidas) tem a sua seção, com a mínima (D-2707)."""
     secoes = []
     for v in _vaos(entrada):                      # positivo: do começo do apoio da esquerda ao fim do da direita
         a = v.apoio_esq.s0 if v.apoio_esq is not None else v.s0
@@ -879,8 +917,11 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
             continue
         s, m = extremo(env.x, env.m_min, v.s0, v.s1, maior=False)
         apoios_m = [extremo(env.x, env.m_min, a.s0, a.s1, maior=False)[1] for a in (v.apoio_esq, v.apoio_dir)]
-        if m < min(apoios_m) - TOL:               # negativo no meio do vão maior que nos apoios (caso raro)
-            secoes.append((f"Vão {v.indice} (negativo)", s, m, None))
+        trechos = _negativos_separados(env, v, desprezivel)
+        if m < min(apoios_m) - TOL:               # negativo no meio do vão maior que nos apoios
+            trechos = [(s, m)] + [t for t in trechos if abs(t[1] - m) > TOL or abs(t[0] - s) > TOL]
+        for k, (s, m) in enumerate(trechos):
+            secoes.append((rotulo_negativo_do_vao(v.indice, k), s, m, None))
     return secoes
 
 
@@ -1747,7 +1788,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
 
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
     flexao, lados = [], []
-    secoes = secoes_flexao(entrada, env)
+    secoes = secoes_flexao(entrada, env, par.negativo_desprezivel_apoio_viga)
     if par.positivo_pontos_leitura >= 2:                                # VI.11c3e (D-2492): como o RELGER do TQS
         vaos_p = {f"Vão {v.indice}": v for v in _vaos(entrada)}
         novas = []

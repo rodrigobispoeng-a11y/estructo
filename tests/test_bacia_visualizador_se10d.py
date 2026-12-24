@@ -108,6 +108,13 @@ def _visualizador(monkeypatch, qtbot, cargas=CARGAS, **opcoes):
     return j, m
 
 
+@pytest.fixture(autouse=True)
+def _sem_modelo_guardado():
+    mc._ULTIMO.clear()
+    yield
+    mc._ULTIMO.clear()
+
+
 def _celulas(j, coluna):
     return [j.tabela.item(i, coluna).text() for i in range(j.tabela.rowCount())]
 
@@ -212,3 +219,61 @@ def test_folga_padrao():
         lugar = SimpleNamespace(contorno=((0.0, 0.0), (bx, 0.0), (bx, by), (0.0, by)))
         return SimpleNamespace(elementos=(), rasas=SimpleNamespace(apoios=[lugar], radiers=[]))
     assert bv.margem_padrao(modelo(6.0, 4.0)) == 5 and bv.margem_padrao(modelo(30.0, 24.0)) == 15
+
+
+def test_usa_o_que_o_global_ou_a_janela_da_interacao_ja_calculou(monkeypatch, qtbot):
+    from estructo_ui.principal.processamento import ProcessamentoMixin
+    j, m = _visualizador(monkeypatch, qtbot)
+    principal = SimpleNamespace(projeto=j.projeto)
+    ProcessamentoMixin._marcar_recalques(principal, j.edificio, m)
+    j.acao_recalques.setChecked(True)
+    assert not j.vezes and j.recalques.modelo is m
+    j.acao_recalques.setChecked(False)
+    j.edificio.pavimentos[0].sondagens[0].nspt[0] = (1.0, 40.0)          # o projeto mudou: calcula
+    j.acao_recalques.setChecked(True)
+    assert len(j.vezes) == 1
+
+
+def test_portico_da_fundacao_tem_sempre_a_mesma_chave():
+    """Antes o critério de passagem ganhava um id novo a cada vez, e o pórtico guardado não servia nunca."""
+    from estructo.execucao_global import chave_do_portico
+    ed, projeto, _m = com_sapatas(CARGAS)
+    projeto.criterios = [c for c in projeto.criterios if c.chave != mc.BASE_DO_PORTICO]
+    a, b = (chave_do_portico(mc.com_fundacao_discretizada(projeto, ed), ed) for _ in range(2))
+    assert a is not None and a == b != chave_do_portico(projeto, ed)
+    ed, projeto, _m = com_sapatas(CARGAS, bloco=False)
+    assert mc.com_fundacao_discretizada(projeto, ed) is projeto          # sem blocos é o pórtico do global
+
+
+def test_cancelar(monkeypatch, qtbot):
+    """O cálculo para no ponto de parada seguinte, o botão desliga e nada fica guardado."""
+    from estructo_ui.janelas import em_segundo_plano
+    j, _m = _visualizador(monkeypatch, qtbot)
+    monkeypatch.setattr(mc, "calcular", lambda *_a, checar, **_k: checar())
+    j._segundo_plano, pedidos = True, []
+
+    def executar(funcao, *_a, **opcoes):
+        pedidos.append(opcoes)
+        return funcao(SimpleNamespace(cancelar=lambda: True))
+    monkeypatch.setattr(em_segundo_plano, "executar", executar)
+    j.acao_recalques.setChecked(True)
+    assert pedidos == [{"com_aviso": True, "cancelavel": True}]
+    assert not j.acao_recalques.isChecked() and "bacia" not in j._atores and not mc._ULTIMO
+
+
+def test_cancelar_encerra_os_processos(monkeypatch):
+    from concurrent.futures import Future
+
+    from estructo import execucao_global as eg
+    from estructo import processos_trabalho as pt
+    encerrados, voltas = [], []
+    monkeypatch.setattr(eg, "_portico_com_grelhas_em_paralelo", lambda *_a, **_k: Future())      # nunca termina
+    monkeypatch.setattr(pt, "encerrar_processos", lambda ex: encerrados.append(ex))
+
+    def checar():
+        voltas.append(1)
+        if len(voltas) == 2:
+            raise eg.Cancelado
+    with pytest.raises(eg.Cancelado):
+        eg._portico_em_processos(None, None, 1, checar)
+    assert len(encerrados) == 1 and len(voltas) == 2

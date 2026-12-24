@@ -40,9 +40,9 @@ def margem_padrao(modelo) -> int:
     return round(max(5.0, 0.5 * float(np.ptp(pts, axis=0).max())))
 
 
-def calcular(projeto, edificio, modelo=None) -> Recalques:
+def calcular(projeto, edificio, modelo=None, checar=None) -> Recalques:
     """`modelo`: o já calculado do mesmo edifício. ValueError sem fundação ligada a pilar, sondagem ou combinação característica."""
-    modelo = modelo or modelo_conjunto.calcular(projeto, edificio)
+    modelo = modelo or modelo_conjunto.calcular(projeto, edificio, checar=checar)
     if modelo.elementos or modelo.rasas:
         ba.preparar(modelo)                                         # antes dos avisos, que usam a mesma conta
     avisos = [a.mensagem for a in central.avisos_de_recalques(projeto, edificio, modelo) if a.codigo in ("REC-04", "REC-05")] + list(modelo.avisos)

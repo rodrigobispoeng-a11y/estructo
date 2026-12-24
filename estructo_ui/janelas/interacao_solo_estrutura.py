@@ -667,7 +667,7 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
             raise ValueError("esta janela é de outro projeto, que não está mais aberto.")
 
         def conta():
-            modelo = mc.calcular(projeto, edificio)
+            modelo = mc.guardado(mc.chave(projeto, edificio)) or mc.calcular(projeto, edificio)
             if (modelo.elementos or modelo.rasas) and any(c.finalidade == cb.CARACTERISTICA for c in modelo.combinacoes):
                 ba.dos_pilares(modelo)                            # os avisos e o estado da janela já saem prontos
             return modelo

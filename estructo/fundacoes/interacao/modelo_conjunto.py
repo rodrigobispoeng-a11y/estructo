@@ -217,14 +217,17 @@ def _extremos(nome: str, casos) -> list[Extremo]:
 
 
 def com_fundacao_discretizada(projeto, edificio):
-    """O próprio projeto, se o critério dele já é esse; senão, uma cópia rasa com ele. O original não muda."""
+    """O próprio projeto, se o critério dele já é esse ou se não há bloco que ele mude; senão, uma cópia rasa com ele, sempre com o mesmo conteúdo,
+    para o pórtico guardado servir na vez seguinte. O original não muda."""
+    if not tem_blocos(edificio):
+        return projeto
     from estructo.criterios import valor_efetivo
     from estructo.modelo import Criterio
     chave = BASE_DO_PORTICO
     if round(float(valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)) == mbl.DISCRETIZADA:
         return projeto
     outros = [c for c in projeto.criterios if not (c.chave == chave and c.escopo == "edifício" and c.alvo == edificio.id)]
-    return replace(projeto, criterios=[*outros, Criterio(chave, float(mbl.DISCRETIZADA), "edifício", edificio.id)])
+    return replace(projeto, criterios=[*outros, Criterio(chave, float(mbl.DISCRETIZADA), "edifício", edificio.id, id=f"{chave}:{edificio.id}")])
 
 
 def chave(projeto, edificio) -> str | None:
@@ -234,6 +237,20 @@ def chave(projeto, edificio) -> str | None:
     outros = [replace(c, id="", autor="", data="") for c in projeto.criterios if c.chave != BASE_DO_PORTICO]
     fixo = Criterio(BASE_DO_PORTICO, float(mbl.DISCRETIZADA), "edifício", edificio.id, id="")
     return chave_do_portico(replace(projeto, criterios=[*outros, fixo]), edificio)
+
+
+_ULTIMO: dict[str, ModeloConjunto] = {}
+
+
+def guardar(chave_: str | None, modelo: ModeloConjunto) -> None:
+    """O último modelo calculado, do global, da janela da interação ou do visualizador de esforços, com a `chave` dele."""
+    if chave_ is not None:
+        _ULTIMO.clear()
+        _ULTIMO[chave_] = modelo
+
+
+def guardado(chave_: str | None) -> ModeloConjunto | None:
+    return _ULTIMO.get(chave_) if chave_ is not None else None
 
 
 def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
@@ -278,16 +295,16 @@ def tem_blocos(edificio) -> bool:
     return any(b.pilares and b.estacas for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ())
 
 
-def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
+def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
     """Processa a interação. `resolver(projeto, edificio)` dá o `PorticoResolvido` (padrão: o guardado do mesmo modelo ou um novo).
-    ValueError sem bloco com pilar e estacas, sapata nem radier."""
+    ValueError sem bloco com pilar e estacas, sapata nem radier. `checar`: chamada nos pontos de parada, levanta a exceção de quem cancela."""
     if not tem_blocos(edificio) and not fundacoes_rasas.tem(edificio):
         raise ValueError("O edifício não tem blocos sobre estacas, sapatas nem radier ligados a pilares.")
     if resolver is None:
         from estructo.execucao_global import portico_para_consulta
 
         def resolver(p, e):
-            return portico_para_consulta(p, e, "interação solo-estrutura")
+            return portico_para_consulta(p, e, "interação solo-estrutura", checar=checar)
     from estructo.criterios import valor_efetivo
     from estructo.desenho import ferros
     from estructo.fundacoes.estacas.fundacalc.armadura import BITOLAS_LONGITUDINAIS
@@ -295,6 +312,8 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     bitolas = tuple(b for b in BITOLAS_LONGITUDINAIS if b in do_escritorio)     # nenhuma: não dimensiona
     projeto = com_fundacao_discretizada(projeto, edificio)
     portico = resolver(projeto, edificio)
+    if checar is not None:
+        checar()
     snap, _resultados, combinacoes = portico[:3]
     fundacoes = mbl.deslocamentos_das_fundacoes(projeto, edificio, portico)
     todas, cargas = mbl.todas_as_estacas(projeto, edificio), mbl.cargas_usadas(snap)

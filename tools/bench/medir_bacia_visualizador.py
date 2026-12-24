@@ -47,7 +47,7 @@ if __name__ == "__main__":
     modelo = mc.calcular(projeto, ed, resolvido)
     print(f"{len(ed.pilares)} pilares, {len(modelo.elementos)} blocos; modelo em {time.perf_counter() - t:.1f} s", flush=True)
     j = vz.VisualizadorEsforcos(projeto, ed, "", "N", resolver=lambda *_: resolvido(projeto, ed), em_segundo_plano=False)
-    j._modelo_da_bacia = (mc.chave(projeto, ed), modelo)
+    mc.guardar(mc.chave(projeto, ed), modelo)
     j.resize(1500, 900)
     j.show()
     app.processEvents()

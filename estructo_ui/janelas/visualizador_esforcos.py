@@ -2186,7 +2186,6 @@ class VisualizadorEsforcos(QWidget):
         self.acao_recalques.toggled.connect(self._recalques_mudou)
         self.recalques = None                   # `bacia_visualizador.Recalques`
         self._tabela_da_bacia: list[bool] = []      # se cada linha atende, com a tabela nos recalques
-        self._modelo_da_bacia: tuple = (None, None)      # (conteúdo do projeto, modelo): religar o botão não resolve de novo
         self.combinacao_bacia, self.molas_bacia = QComboBox(), QComboBox()
         for lista, nome, dica in ((self.combinacao_bacia, "combinacaoBacia", "Combinação de serviço dos recalques"),
                                   (self.molas_bacia, "molasBacia", "Molas do solo dos recalques")):
@@ -3198,7 +3197,7 @@ class VisualizadorEsforcos(QWidget):
         try:
             if self._segundo_plano:
                 from estructo_ui.janelas.em_segundo_plano import executar
-                self.recalques = executar(self._calcular_bacia, "Resolvendo o edifício com as fundações", self)
+                self.recalques = executar(self._calcular_bacia, "Resolvendo o edifício com as fundações…", self, "Recalques", com_aviso=True, cancelavel=True)
             else:
                 self.recalques = self._calcular_bacia()
         except (ValueError, KeyError, RuntimeError, ArithmeticError, Mecanismo, Bloqueado) as erro:      # é outro pórtico, com as fundações
@@ -3224,11 +3223,19 @@ class VisualizadorEsforcos(QWidget):
         self.vista.vista_padrao("iso")
         self.enquadrar_sapatas()
 
-    def _calcular_bacia(self):
+    def _calcular_bacia(self, aviso=None):
+        """None: cancelado. O modelo pronto (do global, da janela da interação ou da vez anterior) serve enquanto o projeto não muda."""
+        from estructo.execucao_global import Cancelado
+
+        def checar():
+            if aviso is not None and aviso.cancelar():
+                raise Cancelado
         chave = modelo_conjunto.chave(self.projeto, self.edificio)
-        guardada, modelo = self._modelo_da_bacia
-        r = bv.calcular(self.projeto, self.edificio, modelo if chave is not None and chave == guardada else None)
-        self._modelo_da_bacia = (chave, r.modelo)
+        try:
+            r = bv.calcular(self.projeto, self.edificio, modelo_conjunto.guardado(chave), checar)
+        except Cancelado:
+            return None
+        modelo_conjunto.guardar(chave, r.modelo)
         return r
 
     def _recalques_desenhar(self) -> None:

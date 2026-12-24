@@ -7,7 +7,9 @@
   barras do pórtico ficam escondidas enquanto o botão está ligado.
 - Tempos na nuvem, obra inventada de 100 pilares (`tools/bench/medir_bacia_visualizador.py`): troca de combinação 26 a 35 ms de comando, folga 22 ms, clique 1 ms. O
   quadro fica em 94 ms com vídeo por software (67 ms parado). Falta medir no notebook.
-- Ao ligar pela primeira vez, o edifício é resolvido com as fundações: 18 s no edifício-exemplo na nuvem, contra menos de 1 s da conta antiga.
+- Ao ligar pela primeira vez, o edifício é resolvido com as fundações: 18 s no edifício-exemplo na nuvem, contra menos de 1 s da conta antiga, em
+  segundo plano e com Cancelar (para em 0,3 s). A conta do global (sem blocos), da janela da interação ou da vez anterior serve enquanto o projeto não muda (0,5 s). O
+  pórtico com as fundações nunca era reaproveitado, porque o critério de passagem ganhava um id novo a cada vez; corrigido.
 - Testes: `tests/test_bacia_visualizador_se10d.py`, com a conta direta da SE.10 como referência.
 - Revisor: reprovado na 1ª rodada por dois pontos, corrigidos com teste: a borda do radier com a folga em zero e o aviso quando o pórtico com as fundações não
   resolve. Dos menores: as barras não voltam ao mudar nomes ou camadas, e voltou o teste da viga alavanca.

@@ -41,7 +41,7 @@ DICAS = {
     "editar.colar": "A cópia acompanha o mouse pelo ponto base: clique onde ela fica (ou digite x;y e Enter: o "
                     "deslocamento a partir do original; #x;y, a coordenada absoluta). " + ESC,
     "editar.rodar": "Clique o centro, um ponto da direção de referência e um da direção final. " + ESC,
-    "editar.escalar": "Só textos, desenhos e anotações. Clique o ponto base e digite o fator (Enter), ou clique o "
+    "editar.escalar": "Textos, desenhos, anotações e sólidos de volumetria. Clique o ponto base e digite o fator (Enter), ou clique o "
                       "comprimento de referência e o novo (fator = novo / referência; depois da referência, o número digitado é o "
                       "novo comprimento). " + ESC,
     "editar.espelhar": "Clique os dois pontos do eixo de simetria; a seleção é refletida por ele. " + ESC,

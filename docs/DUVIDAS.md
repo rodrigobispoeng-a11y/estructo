@@ -2556,6 +2556,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   "biblioteca do projeto" é um arquivo de biblioteca como o do escritório, escolhido pelo usuário.
 - Pergunta ao Eng. Rodrigo: quer também uma biblioteca guardada dentro do arquivo do projeto (viaja junto com o .estr)?
   Exige um comando de domínio no nível do projeto (hoje os comandos são por edifício) e fica para depois da resposta.
+  Adotado em 23/12/2026 (N.4e), por ordem do Eng. Rodrigo de seguir as recomendações: sim. Ficam em
+  `Projeto.objetos_parametricos`, como configuração do projeto (fora do Ctrl+Z do modelo, como os títulos).
 - Nome repetido ao adicionar ou importar ganha sufixo " (2)", " (3)"…; definição que não monta com os valores padrão é
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
@@ -2730,7 +2732,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recuperação), como os detalhes típicos. "Importar…" junta outra biblioteca à do escritório e grava na hora.
 - Valores e ângulo se escolhem antes do clique; o clique (planta ou 3D) dá o ponto de inserção. No 3D, a cota do ponto
   clicado vira a base, no pavimento achado como na D-103.
-- A biblioteca dentro do arquivo do projeto continua a pergunta da D-105.
+- A biblioteca dentro do arquivo do projeto veio em 23/12/2026 (N.4e, D-105).
 
 ## D-108 — Varredura por cliques (hipóteses adotadas, 12/11/2026, N.4c1)
 

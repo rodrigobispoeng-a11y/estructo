@@ -89,8 +89,7 @@ class JanelaProcessamento(QDialog):
         self.resumo.setObjectName("resumoProcessamento")
         self.resumo.setWordWrap(True)
         coluna.addWidget(self.resumo)
-        aviso = QLabel("Processar roda o pórtico, as grelhas e vigas, os pilares e as fundações numa janela de "
-                       "andamento, sem travar a tela; os demais grupos ainda não têm execução.")
+        self.aviso = aviso = QLabel()
         aviso.setWordWrap(True)
         pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
@@ -133,6 +132,11 @@ class JanelaProcessamento(QDialog):
     def _atualizar(self) -> None:
         pavimento = self.escopo() == PAVIMENTO
         self.planta.setEnabled(pavimento)
+        self.aviso.setText(
+            "Processar refaz o dimensionamento e os detalhes só da planta escolhida, com os esforços do último global; os "
+            "detalhes das outras plantas ficam como estão." if pavimento else
+            "Processar roda o pórtico, as grelhas e vigas, os pilares e as fundações numa janela de andamento, sem travar a "
+            "tela; os demais grupos ainda não têm execução.")
         for c, marca in self.marcas.items():   # no pavimento, os grupos do global ficam cinza (só no global)
             marca.setEnabled(not pavimento or c in DO_PAVIMENTO)
         for botao in self.botoes_atalho.values():

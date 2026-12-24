@@ -263,3 +263,20 @@ def test_criterios_como_no_catalogo():
     assert chaves == {f"incendio_{f.name}" for f in fields(vi.Criterios)}
     assert all(cr.POR_CHAVE[k].padrao == getattr(c, k.removeprefix("incendio_")) for k in chaves)
     assert set(inc.EFICIENCIA_REVESTIMENTO) == set(cr.POR_CHAVE["incendio_material_vigas"].opcoes)
+
+
+def test_pavimento_isolado_mantem_o_resto_do_edificio():
+    """G.9: o elemento refeito no pavimento isolado troca o antigo; os das outras plantas ficam."""
+    from estructo.modelo import Edificio, Pavimento
+    a, b = Pavimento("A"), Pavimento("B")
+    ed = Edificio("E", pavimentos=[a, b])
+
+    def item(pav, tipo):
+        return vi.ElementoIncendio(vi.LAJES, "L", pav.id, "L1", "", tipo, "h = 12 cm")
+    velho = eg.ResultadoGlobal((), incendio=vi.ResultadoIncendio(90, elementos=[item(a, "velho"), item(b, "velho")]))
+    novo = eg.ResultadoGlobal((), pavimento=b.id, incendio=vi.ResultadoIncendio(90, elementos=[item(b, "novo")]))
+    eg.completar(ed, novo, velho)
+    assert [(e.pavimento_id, e.tipo) for e in novo.incendio.elementos] == [(a.id, "velho"), (b.id, "novo")]
+    sem = eg.ResultadoGlobal((), pavimento=b.id)
+    eg.completar(ed, sem, velho)
+    assert sem.incendio is velho.incendio

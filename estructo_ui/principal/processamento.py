@@ -32,12 +32,13 @@ class ProcessamentoMixin:
     # passar pelo processamento global; quero uma janela de progresso e andamento». Todo Dimensionar passa pelo
     # `processar_global`: o cálculo roda fora da linha da interface (`janelas.andamento`), o pórtico se resolve uma
     # vez para pilares, sapatas e blocos, e os resultados voltam aqui (Central, comandos de domínio, tabelas).
-    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None, detalhar: bool = False):
+    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None, detalhar: bool = False,
+                         pavimento: str = ""):
         """Roda o global de `grupos` (chaves de `estructo.processamento`) do edifício de trabalho na janela de
         andamento e aplica o resultado. Devolve o `execucao_global.ResultadoGlobal` (None sem edifício). `detalhar`:
         o Processar do plano também gera os detalhes dos grupos escolhidos (22/11/2026). Usa todos os processadores
         da máquina (pedido do Eng. Rodrigo, 22/11/2026): o cálculo roda em processos de trabalho, a tela não disputa
-        com eles."""
+        com eles. `pavimento` (id, G.9): só os detalhes dessa planta, com os esforços do edifício."""
         from estructo import execucao_global as eg
         from estructo_ui.janelas.andamento import JanelaAndamento
         e = edificio or self._edificio_de_trabalho()
@@ -49,7 +50,7 @@ class ProcessamentoMixin:
         processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0))
         self.janela_andamento = janela = JanelaAndamento(self.projeto, e, grupos, self, processos=processos,
                                                          titulo=titulo, configuracoes=self.configuracoes,
-                                                         detalhar=detalhar)
+                                                         detalhar=detalhar, pavimento=pavimento)
         janela.exec()
         self.janela_andamento = None
         r = janela.resultado
@@ -64,12 +65,22 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        if pavimento and r.cancelado:
+            return r                   # G.9: os Relatórios e as grelhas guardadas continuam os do último global
+        assinaturas_antes = (getattr(self, "assinaturas_global", None) or {}).get(e.id)
         # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
         from estructo import processamento as prc
         # RR.12: as da análise (sem os cabos em planta, que o Gerar acrescenta e a grelha não lê)
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
                                    e.id: prc.assinaturas_da_analise(e, self.projeto.criterios)}
-        self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
+        if pavimento:                  # G.9: os grupos com detalhamento não são do edifício inteiro; só os esforços
+            self._registrar_global(e, r, prc.SOMENTE_ESFORCOS, self.assinaturas_global[e.id])
+            anterior = getattr(self, "resultado_global", None)
+            if (anterior is not None and anterior[0] == e.id and not anterior[1].cancelado
+                    and assinaturas_antes == self.assinaturas_global[e.id]):
+                eg.completar(e, r, anterior[1])
+        else:
+            self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)
@@ -404,6 +415,8 @@ class ProcessamentoMixin:
             estado = "erro"
         for pav_id, proc in r.vigas.items():
             self.processamentos_vigas[pav_id] = proc
+            if r.pavimento not in ("", pav_id):
+                continue                          # G.9: as outras plantas vieram do último global, sem mudança
             n_ok = sum(1 for vp in proc.vigas.values() if getattr(vp, "calculada", vp.ok))
             mensagem = (f"{nomes.get(pav_id, pav_id)}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela "
                         "grelha do pavimento")
@@ -481,7 +494,7 @@ class ProcessamentoMixin:
         elif estado == "erro":
             self._estado("erro", f"Processamento com {len(r.erros) + len(r.erros_vigas)} erro(s)")
         else:
-            self._estado(estado, mensagens[-1] if len(mensagens) == 1 else "Processamento global concluído")
+            self._estado(estado, mensagens[-1] if len(mensagens) == 1 else f"Processamento {'do pavimento' if r.pavimento else 'global'} concluído")
         if not r.cancelado:
             self._gravar_resultados(e)
 
@@ -547,7 +560,8 @@ class ProcessamentoMixin:
 
         def detalhar():                               # IU.F20: fora da linha da tela, com a janela de andamento
             return em_segundo_plano.executar(
-                lambda: dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes),
+                lambda: dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes,
+                                     pavimentos=frozenset({r.pavimento}) if r.pavimento else None),
                 "Aplicando os detalhes ao projeto…", self, titulo="Detalhamento")
         res = detalhar()
         if self.perguntar_forma_tqs(e, res):          # T.9: mantida a armadura do TQS na fôrma nova, detalha de novo
@@ -1717,6 +1731,12 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
         self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
+
+    def abrir_escadas_especiais(self):
+        """K.9d2: escadas especiais em cascas (helicoidal, em L, em U, em balanço e com viga central), fora do modelo."""
+        from estructo_ui.janelas.escadas_especiais import JanelaEscadasEspeciais
+        self._escadas_especiais = _mostrar_e_calcular(vigiar_verificacao(JanelaEscadasEspeciais(calcular_ao_abrir=False)))
+        return self._escadas_especiais
 
     def abrir_calculadora_chumbamento(self):
         """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""

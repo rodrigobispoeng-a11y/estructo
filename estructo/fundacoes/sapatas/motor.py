@@ -112,6 +112,8 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
         footing["flexao_pressao_bruta"] = True
     if len(flexao_tqs) > 3 and flexao_tqs[3]:                                   # D-2439
         footing["ceb70_so_calculo"] = True
+    if len(flexao_tqs) > 4 and flexao_tqs[4]:                                   # D-2499
+        footing["momento_10kn_tf"] = True
     if df is not None:
         footing["backfill_gamma"] = float(gama_reaterro)
     pilares, locais = sm.secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)

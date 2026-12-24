@@ -559,6 +559,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     # D-2079 (13/12/2026, OBRA-7): o redutor de sobrecarga de cada piso (caso ACID_R dos pilares e fundações)
     from estructo.tqs.redutores_sobrecarga import importar as importar_redutores
     avisos += importar_redutores(edificio, ed.pasta)
+    from estructo.tqs.temperatura import importar as importar_temperatura
+    avisos += importar_temperatura(edificio, ed.pasta)                      # TR.3 (D-2741)
     # EO.1 folha 002 (08/12/2026, OBRA-3): o tipo de fundação dos Dados do edifício pelo que veio do TQS, para o
     # corte esquemático desenhar as sapatas (ou os blocos) e o solo como a entrega
     edificio.fundacao = tipo_de_fundacao(edificio)

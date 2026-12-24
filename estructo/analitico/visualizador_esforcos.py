@@ -190,6 +190,8 @@ def tipo_da_barra(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> str:
     """Grelha: o tipo do snapshot; pórtico: pilar se a barra for vertical (mais de 45° com o plano), senão viga."""
     if b.tipo in vg.TIPO_DA_BARRA:
         return vg.TIPO_DA_BARRA[b.tipo]
+    if b.tipo == "estaca":                    # SE.7c: o pórtico com a fundação
+        return b.tipo
     ni, nj = nos[b.no_i], nos[b.no_j]
     dz = abs(nj.z - ni.z)
     dh = math.hypot(nj.x - ni.x, nj.y - ni.y)
@@ -717,7 +719,7 @@ def _direcao_do_desenho(tipo: str, eixo_local) -> tuple[float, float, float]:
     são sempre verticais»): em viga e laje o diagrama fica no plano vertical da barra, crescendo em ±Z global (o
     sinal do eixo local do esforço; eixo local horizontal, +Z); no pilar, no eixo local (horizontal)."""
     u = _unitario(eixo_local)
-    if tipo == "pilar":
+    if tipo in ("pilar", "estaca"):
         return u
     return (0.0, 0.0, -1.0 if u[2] < -1e-9 else 1.0)
 

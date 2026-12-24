@@ -224,8 +224,27 @@ def _blocos(projeto, edificio, proc=None):
         avisos += a
     # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc; 10/12/2026 (OBRA-7): um detalhe por armação, de todos os
     # pavimentos, no primeiro (vai à folha da locação das estacas, `gerar_folhas._estacas_na_folha`)
-    de, ae = em.documentos_por_armacao(edificio, com_blocos, getattr(projeto, "criterios", ()) or ())
-    return docs + de, avisos + ae
+    conjunto, ac = _interacao_agregada(projeto, edificio, com_blocos)
+    de, ae = em.documentos_por_armacao(edificio, com_blocos, getattr(projeto, "criterios", ()) or (), conjunto=conjunto)
+    return docs + de, avisos + ac + ae
+
+
+def _interacao_agregada(projeto, edificio, com_blocos):
+    """SE.8b: (`ModeloConjunto`, avisos) quando a fundação está agregada ao pórtico: a armadura das estacas da prancha é a dos esforços dela.
+    Senão, ou quando não dá para calcular (com aviso), None: as estacas saem pela carga admissível."""
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    if not any(b.pilares and b.estacas for pav in com_blocos for b in pav.blocos):
+        return None, []
+    base = valor_efetivo(mc.BASE_DO_PORTICO, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor
+    if round(float(base)) != mc.mbl.DISCRETIZADA:
+        return None, []
+    try:
+        m = mc.calcular(projeto, edificio)
+        return m, [f"Interação solo-estrutura, pórtico: {a}" for a in m.avisos] + [
+            f"{e.nome}: na interação solo-estrutura, {e.situacao[0].lower()}{e.situacao[1:]}" for e in m.elementos if e.situacao != mc.ATENDE]
+    except Exception as erro:            # noqa: BLE001 (o pórtico que não resolve não tira os outros detalhes)
+        return None, [f"Estacas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
 
 
 def _brocas(projeto, edificio):
@@ -801,7 +820,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")}
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros")}     # `numeros`: os da locação (SE.8b)
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -966,6 +985,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     folhas = {f.id for f in folhas_esperando_detalhe(edificio)}
     esperando = {v.documento_id for v in edificio.vistas_folha if v.folha_id in folhas}
     apagados = []
+    sem_detalhe = _estacas_sem_detalhe(edificio, docs)
     for k, d in existentes.items():
         if k in travados and k not in vistos:      # T.9: o grupo antigo de um pendente fica, marcado ⚠
             res.forma_tqs_alterada[d.id] = d.nome
@@ -984,6 +1004,18 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
+            elif _outras_estacas(d, sem_detalhe):
+                if d.verificacao == vf.GERADA:
+                    res.divididos.append(d.nome)
+                    apagados += _entradas_apagar(edificio, d)
+                else:
+                    res.desatualizados.append(d.nome)
+                    res.avisos.append(f"{d.nome}: editado ou verificado; as estacas dele agora estão nos outros detalhes, apague-o para não contar o "
+                                      "aço duas vezes")
+                    if not d.desatualizado:
+                        depois = copy.deepcopy(d)
+                        depois.desatualizado = True
+                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
                 res.avisos.append(f"{d.nome}: nenhum estribo é mais necessário; a planta saiu do projeto")
                 apagados += _entradas_apagar(edificio, d)
@@ -997,6 +1029,28 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     return res
+
+
+def _estacas_sem_detalhe(edificio, docs) -> set[str] | None:
+    """SE.8b: os diâmetros (cm, como no nome do detalhe) com alguma estaca do edifício fora dos detalhes gerados agora, porque o cálculo dela
+    falhou. None: não foi gerado nenhum detalhe de estaca."""
+    from estructo.desenho.locacao_estacas import blocos_com_estacas, e_detalhe_de_estaca, numeros_das_estacas
+    novos = [d for d in docs if e_detalhe_de_estaca(d)]
+    if not novos:
+        return None
+    com = {n for d in novos for n in d.aplicacao.get("numeros", ())}
+    numeros = numeros_das_estacas(edificio)
+    return {f"{e.diametro * 100:g}" for _p, b in blocos_com_estacas(edificio) for i, e in enumerate(b.estacas) if numeros[(b.id, i)] not in com}
+
+
+def _outras_estacas(doc, sem_detalhe: set[str] | None) -> bool:
+    """SE.8b: o detalhe das estacas dos blocos sem correspondente («Estacas Ø40») quando todas as estacas desse diâmetro saíram agora em outros
+    («Ø40A», «Ø40B»), ou não há mais nenhuma. Se o cálculo de alguma falhou, o detalhe antigo fica."""
+    from estructo.desenho.locacao_estacas import e_detalhe_de_estaca
+    if sem_detalhe is None or not e_detalhe_de_estaca(doc):
+        return False
+    diametro = re.match(r"Estacas Ø(\d+(?:[.,]\d+)?)", doc.nome)
+    return diametro[1].replace(",", ".") not in sem_detalhe if diametro else not sem_detalhe
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

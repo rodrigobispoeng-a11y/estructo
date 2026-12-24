@@ -18,6 +18,7 @@ No Windows o processo começa do zero: o que a janela liga em variáveis de mód
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -163,7 +164,7 @@ def _preparar(edificio, pavimentos, criterios, r, escritorio, novas, trocadas) -
         ordem.append(item)
         t = tarefa_de[p.id]
         t.folhas.append(item)
-        t.peso += 1 + len(p.vigas) + len(p.lajes)
+        t.peso += _peso(p)
     for p in pavimentos:
         if p.id in tarefa_de:
             folha(p, gf._folha_de_formas)
@@ -174,10 +175,54 @@ def _preparar(edificio, pavimentos, criterios, r, escritorio, novas, trocadas) -
     return ordem, tarefas
 
 
+def _peso(p) -> float:
+    """O tamanho da folha de um pavimento, para as mais demoradas saírem primeiro (OBRA-7: a garagem, com 41 vigas e
+    lajes e 3445 cubetas, leva o dobro do térreo, com 75 e 1707; os blocos levam as cotas e a tabela da locação)."""
+    elementos = sum(len(getattr(p, lista, ())) for lista in ("vigas", "lajes", "blocos", "sapatas"))
+    vazios = sum(len(lj.nervura.vazios or ()) for lj in p.lajes if getattr(lj, "nervura", None) is not None)
+    return 1 + elementos + vazios / 25
+
+
+class _Entrega:
+    """GD.31 (24/12/2026): as tarefas entregues aos processos uma a uma, da mais pesada para a mais leve: cada processo
+    recebe a seguinte quando acaba a dele. Entregues todas de uma vez, o `ProcessPoolExecutor` já reservava as próximas, e
+    o principal ficava parado com plantas por fazer (OBRA-7: 11 s)."""
+
+    def __init__(self, executor, tarefas, pedido) -> None:
+        import threading
+        self.executor, self.pedido, self.trava = executor, pedido, threading.Lock()
+        self.fila = sorted(tarefas, key=lambda t: -t.peso)          # as que ninguém pegou ainda
+        for _ in range(max(1, int(getattr(executor, "_max_workers", 1) or 1))):
+            self.entregar()
+
+    def entregar(self, acabou=None) -> None:
+        """A próxima da fila a um processo; chamada também na linha do executor, quando uma tarefa acaba (`acabou`)."""
+        # com um processo caído o executor avisa segurando a trava dele, e o `submit` esperaria por ela para sempre
+        if acabou is not None and (acabou.cancelled() or isinstance(acabou.exception(), BrokenProcessPool)):
+            return
+        with self.trava:
+            if not self.fila:
+                return
+            try:
+                futuro = self.executor.submit(*self.pedido(self.fila[0]))
+            except RuntimeError:            # um processo já caiu (BrokenProcessPool) ou fechou: as que faltam saem aqui
+                return
+            self.fila.pop(0).futuro = futuro
+        futuro.add_done_callback(self.entregar)
+
+    def a_mais_leve(self):
+        """Uma tarefa para o principal, ou None."""
+        with self.trava:
+            return self.fila.pop() if self.fila else None
+
+    def parar(self) -> None:
+        with self.trava:
+            self.fila.clear()
+
+
 def _executar(edificio, tarefas, planta, corte, criterios, passo, processos: Processos) -> None:
     """Monta as `tarefas` (em `prontas`): as mais pesadas primeiro nos processos; o principal pega as do fim da fila."""
     from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-    from concurrent.futures.process import BrokenProcessPool
     from contextlib import ExitStack
 
     from estructo import processos_trabalho as pt
@@ -201,22 +246,23 @@ def _executar(edificio, tarefas, planta, corte, criterios, passo, processos: Pro
             executor = ProcessPoolExecutor(min(processos.n, len(tarefas) - 1), initializer=_iniciar,
                                            initargs=(inicio, args))
             pilha.callback(executor.shutdown, wait=True, cancel_futures=True)
+        entrega = None
         try:
-            fila = sorted(tarefas, key=lambda t: -t.peso)
-            estado = _estado_da_janela()
-            try:
-                for t in fila:
-                    if t.corte is not None:
-                        t.futuro = executor.submit(_corte_no_processo, estado, edificio.id, t.corte, criterios)
-                        continue
-                    docs, vistas = _desenhos_da_tarefa(edificio, t)
-                    t.futuro = executor.submit(_no_processo, estado, edificio.id, processos.desenhos, t.folhas, docs,
-                                               vistas, list(edificio.cortes), criterios)
-            except BrokenProcessPool:                   # um processo já caiu: as que faltam pedir saem aqui
-                pass
-            faltam = list(fila)
+            estado, cortes = _estado_da_janela(), list(edificio.cortes)
+            # lidos agora: o principal mexe no edifício enquanto monta as dele
+            desenhos = {id(t): _desenhos_da_tarefa(edificio, t) for t in tarefas if t.corte is None}
+
+            def pedido(t) -> tuple:
+                if t.corte is not None:
+                    return _corte_no_processo, estado, edificio.id, t.corte, criterios
+                return (_no_processo, estado, edificio.id, processos.desenhos, t.folhas, *desenhos[id(t)], cortes,
+                        criterios)
+            entrega = _Entrega(executor, tarefas, pedido)
+            faltam = sorted(tarefas, key=lambda t: -t.peso)
             while faltam:
-                minha = next((t for t in reversed(faltam) if t.futuro is None or t.futuro.cancel()), None)
+                # sem mais na fila, uma já entregue que o processo ainda não começou (atrás dos textos das lajes)
+                minha = entrega.a_mais_leve() or next(
+                    (t for t in reversed(faltam) if t.futuro is not None and t.futuro.cancel()), None)
                 if minha is not None:
                     aqui(minha)
                     faltam.remove(minha)
@@ -231,6 +277,8 @@ def _executar(edificio, tarefas, planta, corte, criterios, passo, processos: Pro
                     else:
                         avisar(t)
         except BaseException:                           # Cancelar ou erro: sem esperar as plantas em curso
+            if entrega is not None:
+                entrega.parar()
             for t in tarefas:
                 if t.futuro is not None:
                     t.futuro.cancel()

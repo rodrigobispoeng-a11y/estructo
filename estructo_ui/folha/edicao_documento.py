@@ -419,6 +419,14 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         from estructo_ui.folha.propriedades_editor import PainelPropriedades
         self.propriedades = PainelPropriedades(self.vista, self)
         lateral.addWidget(self.propriedades)
+        # P.15d2: armadura adotada × calculada por posição, refeita a cada edição; some sem exigência guardada
+        from estructo_ui.janelas.conferencia_armadura import TabelaConferencia
+        self.titulo_adotada = QLabel("Adotada × calculada")
+        self.titulo_adotada.setObjectName("tituloAdotadaCalculada")
+        self.titulo_adotada.setWordWrap(True)
+        self.tabela_adotada = TabelaConferencia(compacta=True)
+        lateral.addWidget(self.titulo_adotada)
+        lateral.addWidget(self.tabela_adotada)
         self.titulo_conferencia = QLabel("Conferência")
         self.titulo_conferencia.setObjectName("tituloConferencia")
         lateral.addWidget(self.titulo_conferencia)
@@ -654,8 +662,22 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         return self.editar_forma_ferro(sel[0].id)
 
     # --- conferência (P.3g3) --------------------------------------------------------------------------------------
+    def _conferir_adotada(self) -> None:
+        """A tabela da armadura adotada × calculada (`aplicacoes.conferencia_armadura`) do detalhe aberto."""
+        from estructo.aplicacoes import conferencia_armadura as conf
+        linhas = conf.conferir_documento(self.vista.doc)
+        self.titulo_adotada.setVisible(bool(linhas))
+        self.tabela_adotada.setVisible(bool(linhas))
+        if not linhas:
+            return
+        self.tabela_adotada.mostrar(linhas)
+        falhas = len(conf.avisos(linhas))
+        self.titulo_adotada.setText("Adotada × calculada (cm²): todas atendem" if not falhas else
+                                    f"✗ Adotada × calculada (cm²): {falhas} abaixo do cálculo")
+
     def _conferir(self) -> None:
         """Refaz a lista de avisos dos ferros (`relacao_ferros.conferir`); cada item guarda os objetos apontados."""
+        self._conferir_adotada()
         from estructo.desenho.relacao_ferros import conferir
         avisos = conferir(self.vista.doc)
         self.conferencia.clear()

@@ -191,3 +191,14 @@ def test_grampo_manual_inclinado(janela, qtbot):
     g = mapa[a]["girada"]
     esperado = ("d", 0, 0, ny - 1, 1) if g else ("d", 0, 0, 1, ny - 1)
     assert ed_j.grampo_pedido == (p.id, mapa[a]["lance"], {"par": list(esperado)})
+
+
+def test_verificar_secao_do_editor_com_a_taxa_do_criterio(janela, qtbot):
+    """AUD (24/12/2026): 6 φ12,5 em 50 × 20 = 7,36 cm²; As,máx do critério de 9 %: 90 cm² (saía sempre 80)."""
+    from estructo.modelo import Criterio
+    _ed, _p, _doc, ed_j = _editor(janela, qtbot)
+    janela.projeto.criterios.append(Criterio("pilares_taxa_maxima", 9.0))
+    lido = []
+    ed_j.mostrar_verificacao_secao = lambda titulo, atende, linhas: lido.extend(linhas)
+    assert ed_j.verificar_secao()
+    assert any("As máximo" in x and "90,00 cm²" in x for x in lido)

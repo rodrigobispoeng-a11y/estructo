@@ -721,9 +721,9 @@ def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
     oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
     pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
-    a = tuple(round(pi[k] + oi[k], 6) for k in range(3))
-    c = tuple(round(pj[k] + oj[k], 6) for k in range(3))
-    return (tuple(sorted((a, c))), b.id)
+    a = (round(pi[0] + oi[0], 6), round(pi[1] + oi[1], 6), round(pi[2] + oi[2], 6))
+    c = (round(pj[0] + oj[0], 6), round(pj[1] + oj[1], 6), round(pj[2] + oj[2], 6))
+    return ((c, a) if c < a else (a, c), b.id)
 
 
 def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:

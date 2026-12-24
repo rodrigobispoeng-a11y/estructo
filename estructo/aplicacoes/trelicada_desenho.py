@@ -425,13 +425,27 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         t_meio = candidatos[0][0]
         candidatos.sort(key=lambda tu: (abs(tu[1] - (f0 + f1) / 2) > 0.6, abs(tu[0] - t_meio)))
 
+        contorno = next(([tuple(map(float, q)) for q in x.contorno] for x in pavimento.lajes if x.id == lp.laje_id), [])
+
+        def dentro(t, u, folga=0.0):
+            x, y = (u, t) if tr.direcao == "x" else (t, u)
+            dx, dy = w / 2 + folga, alto / 2 + folga
+            return len(contorno) < 3 or ld._cabe_no_contorno((x - dx, y - dy, x + dx, y + dy), contorno)
+
         def livre(t, u):
             # o texto é horizontal nas duas direções: com vigotas em y a caixa é w em x (t) e alto em y (u)
             cw, ca = (w, alto) if tr.direcao == "x" else (alto, w)
-            return not any(_caixa_no_vazio(tr.direcao, u, t, cw, ca, v, folga)
+            return dentro(t, u) and not any(_caixa_no_vazio(tr.direcao, u, t, cw, ca, v, folga)
                            for v, folga in [*((v, 0.05) for v in (*vazios, *getattr(lp, "nervuras_aberturas", ()))),
                                             *((v, 0.0) for v in tipos_txt)])
-        meio_t, meio_u = next(((t, u) for t, u in candidatos if livre(t, u)), candidatos[0])
+        # na laje em «L» ou «U», primeiro longe das vigas do contorno; sem lugar livre, o primeiro dentro do contorno da laje; se nem
+        # isso, o ponto do título da fôrma
+        longe = [tu for tu in candidatos if dentro(*tu, 0.25)] if len(contorno) > 4 else []
+        livres = [tu for tu in (*longe, *candidatos) if livre(*tu)] or [tu for tu in candidatos if dentro(*tu)]
+        meio_t, meio_u = livres[0] if livres else (None, None)
+        if meio_t is None:
+            from estructo import planta as pl
+            meio_u, meio_t = pl.ponto_do_titulo_da_laje(contorno)[::1 if tr.direcao == "x" else -1]
         # Rodrigo 10/12/2026: título e dimensão da laje SEMPRE na horizontal (pode ficar sobre as vigotas)
         cx, cy = (meio_u, meio_t) if tr.direcao == "x" else (meio_t, meio_u)
         _nome_horizontal(objetos, lp.nome, texto, (cx, cy), mm)

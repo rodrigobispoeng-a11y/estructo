@@ -721,25 +721,6 @@ def calcular_viga(m: Modelo, k: int = 0, secao: str = VAO, delta: float = 1.0,
     return r
 
 
-def _interp(xs: list[float], ys: list[float], x: float, direita: bool = False) -> float:
-    """Valor em x por interpolação linear; numa descontinuidade, o lado esquerdo ou o direito."""
-    if direita:
-        for i in range(len(xs) - 1, 0, -1):
-            if xs[i - 1] <= x + _TOL:
-                if xs[i - 1] >= x - _TOL or xs[i] - xs[i - 1] <= _TOL:
-                    return ys[i - 1]
-                t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
-                return ys[i - 1] + t * (ys[i] - ys[i - 1])
-        return ys[0]
-    for i in range(1, len(xs)):
-        if xs[i] >= x - _TOL:
-            if xs[i] - xs[i - 1] <= _TOL:
-                return ys[i]
-            t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
-            return ys[i - 1] + t * (ys[i] - ys[i - 1])
-    return ys[-1]
-
-
 # ---------------------------------------------------------------- viga de um tramo
 
 
@@ -787,6 +768,4 @@ def deformada(x: list[float], m: list[float], y0: float = 0.0, y1: float = 0.0
     c1 = (y1 - y0 - y[-1]) / (x[-1] - x[0])
     return [-(yi + y0 + c1 * (xi - x[0])) for yi, xi in zip(y, x)]
 
-
-GRAVIDADE = 9.81                  # m/s²
 

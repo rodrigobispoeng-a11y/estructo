@@ -17,6 +17,7 @@ import math
 from .geometry import validate_polygon, outline, columns_overlap
 from .rules import BITOLAS
 
+FINALIDADES = ('geral', 'favoravel', 'deslizamento')
 NATURES = ('Característica', 'De cálculo')
 SHAPES = ('Retangular', 'Circular', 'Poligonal')
 SCHEMA_VERSION = 4
@@ -106,50 +107,6 @@ def example(kind='Centrada'):
                            source='Caso sintético: C1 × 1,4, já combinado.'))
     p['actions'] += [dict(a, case='C2', **{k: 1.4*a[k] for k in ('N', 'Hx', 'Hy', 'Mx', 'My', 'Mz')})
                      for a in p['actions']]
-    return p
-
-
-def exemplo_inicial():
-    """Projeto com que o programa abre (e o do «Novo projeto»): a sapata 2,00 × 3,00 m do exemplo
-    padrão na forma trapezoidal (folga de 2,5 cm), pedido do usuário em 01/11/2026. Mesmas ações e
-    solo do exemplo padrão. Altura h = 90 cm no pilar e h0 = 50 cm na borda (1.2.0, pedido do
-    usuário): com h = 60 cm a sapata é flexível (balanço 1,30 m > (a − ap)/3), o modelo automático vai
-    à placa, a ancoragem não cabe e o pico de pressão passa do limite; com h = 90 cm é rígida, e
-    h0 = 50 cm é o menor valor (passo de 5 cm) com as faces até 30°, sem fôrma superior."""
-    p = example()
-    p['name'] = 'Exemplo — Sapata trapezoidal'
-    p['footing'].update(shape='Trapezoidal', h=.9, h0=.5, folga=.025)
-    return p
-
-
-def com_peso_proprio(p):
-    """Exemplo para a interface: peso da sapata e do reaterro com 1,0 nas características e 1,4 nas de
-    cálculo (auditoria ACO-01: o exemplo sem peso próprio, usado nos testes analíticos, subestimava a
-    pressão no solo de quem partia dele)."""
-    for c in p['cases']:
-        if c.get('finalidade', 'geral') == 'geral' and c['self_weight_factor'] == 0:
-            c['self_weight_factor'] = 1. if c['nature'] == 'Característica' else 1.4
-    return p
-
-
-# Dimensões dos exemplos da interface (botão «Exemplos» e examples/*.json) quando o exemplo dos
-# testes analíticos fica fora do domínio: com 2,00 × 3,00 × 0,60 m o balanço c = 1,30 m passa de
-# (a − ap)/3 = 0,87 m (NBR 6118:2026, 22.6.1), a sapata é flexível e a base rígida forçada deixa a
-# flexão «Não verificado»; as excêntricas ainda excediam o limite de pressão. Medidas mínimas (passo
-# de 0,20 m em B e L, 0,10 m em h) com que o exemplo atende a todas as verificações.
-DIMENSOES_INTERFACE = {
-    'Centrada': dict(h=.9),
-    'Excêntrica': dict(B=3.4, L=2.2, h=1.),
-    'Biaxial': dict(B=2.8, L=2.8, h=.8),
-}
-
-
-def exemplo_da_interface(kind='Centrada'):
-    """Exemplo como a interface o carrega: com o peso próprio (com_peso_proprio) e, nos exemplos
-    isolados retangulares, as dimensões de DIMENSOES_INTERFACE, para que todo exemplo mostre um
-    dimensionamento completo. O example() dos testes analíticos não muda."""
-    p = com_peso_proprio(example(kind))
-    p['footing'].update(DIMENSOES_INTERFACE.get(kind, {}))
     return p
 
 
@@ -307,8 +264,7 @@ def validate(project):
         if case.get('nature') not in NATURES:
             raise ValueError('Natureza da combinação inválida.')
         number(case, 'self_weight_factor', 0)
-        if 'finalidade' in case:   # opcional; ausente = 'geral' (combinacoes.FINALIDADES)
-            from .combinacoes import FINALIDADES
+        if 'finalidade' in case:   # opcional; ausente = 'geral' (FINALIDADES)
             if case['finalidade'] not in FINALIDADES:
                 raise ValueError(f"Finalidade da combinação inválida (use {', '.join(FINALIDADES)}).")
         if 'wind_principal' in case and type(case['wind_principal']) is not bool:   # 0.7.24; ausente = False

@@ -15,9 +15,8 @@ from dataclasses import dataclass, field
 # D50: placa de ancoragem ativa e passiva, 56 x 130 mm (DET.01 e DET.02 da prancha 006)
 PLACA_LARGURA = 5.6
 PLACA_ALTURA = 13.0
-# D51: espaçamentos mínimos entre eixos de placas em pé (horizontal, vertical); D53: deitada 15 x 8
+# D51: espaçamentos mínimos entre eixos de placas em pé (horizontal, vertical)
 ESPACO_EM_PE = (8.0, 15.0)
-ESPACO_DEITADA = (15.0, 8.0)
 FOLGA = 2.0              # D52: borda da placa à borda da viga
 TUBO = 18.375            # blocos PROT-ANC-ATIVA/PASSIVA: nicho, placa e tubo até 18,4 cm da face
 RETO = 50.0              # D56: trecho reto depois do tubo, nas duas ancoragens
@@ -502,16 +501,6 @@ def tipos_por_quantidade(a_ini: Arranjo, a_fim: Arranjo, ativas: int, ancoragem_
     n = len(a_ini.placas)
     k_ini, k_fim = _ativas_por_ponta(n, ativas, ancoragem_inicio, ancoragem_fim)
     return _tipos_da_ponta(a_ini, k_ini, "início"), _tipos_da_ponta(a_fim, k_fim, "fim")
-
-
-def quantidade_desenhada(det: DetalheCabos, aj: "Ajustes") -> tuple[int, int]:
-    """(ativas, passivas) como estão no desenho, contando as placas de cada camada (camadas
-    «sem ancoragem» não entram)."""
-    cont = {"A": 0, "P": 0, "": 0}
-    for ponta, arr in (("ini", det.arranjo_inicio), ("fim", det.arranjo_fim)):
-        for o, t in zip(arr.camadas, tipos_ancoragem(det, aj, ponta)):
-            cont[t] += arr.por_camada(o)
-    return cont["A"], cont["P"]
 
 
 # --------------------------------------------------------------------------------------------

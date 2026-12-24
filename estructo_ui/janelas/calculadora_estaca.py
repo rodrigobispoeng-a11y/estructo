@@ -22,7 +22,9 @@ from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, cartao, secao_formulario)
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiEstaca
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.exportar_calculadora import Exportador
 
 _numero = campo_numero
@@ -142,7 +144,7 @@ class CalculadoraEstaca(QWidget):
         col.setSpacing(10)
         # AB.3 (06/12/2026): perfil da sondagem com a estaca no alto, vivo com os campos e as tabelas
         self.croqui = CroquiEstaca()
-        col.addWidget(cartao(self.croqui, "Esquema"))
+        col.addWidget(cartao(QuadroEsquema(self.croqui, lambda: cenas.estaca(self.croqui), "Perfil e NSPT"), "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)

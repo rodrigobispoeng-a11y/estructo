@@ -55,6 +55,9 @@ class Contexto:
     # R.4 (relatório de lajes, 29/11/2026): id do pavimento → `lajes.processamento.ProcessamentoLajes` que o detalhe
     # das lajes calculou (os Relatórios leem dele; None = não guardar)
     lajes: dict | None = None
+    # R.9: id → `resumos_piscinas_escadas.ResumoPiscina` / `ResumoEscada` do que o detalhe calculou (idem)
+    piscinas: dict | None = None
+    escadas: dict | None = None
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -120,7 +123,8 @@ class Resultado:
 
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
-          andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None) -> tuple[list, list[str]]:
+          andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None, piscinas=None,
+          escadas=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -135,8 +139,9 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
     restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
-    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes)."""
-    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes)
+    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9)."""
+    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes,
+                   piscinas, escadas)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -424,7 +429,8 @@ def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
     return chaves
 
 
-def _escadas(projeto, edificio):
+def _escadas(projeto, edificio, resumos=None):
+    """As escadas de cada pavimento; `resumos`: {id: ResumoEscada} preenchido para os Relatórios (R.9)."""
     from estructo.aplicacoes import escada_lisa as el
     docs, avisos = [], []
     for pav in edificio.pavimentos:
@@ -434,13 +440,17 @@ def _escadas(projeto, edificio):
                 doc.pavimento_id = pav.id
             docs += d
             avisos += a
+            if resumos is not None:
+                from estructo import resumos_piscinas_escadas as rpe
+                resumos.update(rpe.resumos_das_escadas(edificio, pav))
     return docs, avisos
 
 
-def _piscinas(projeto, edificio):
+def _piscinas(projeto, edificio, resumos=None):
     """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central;
     PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje; PS.5i: a planta de fôrmas cotada, com níveis;
-    tudo em 1:25 (28/11/2026 17h11)."""
+    tudo em 1:25 (28/11/2026 17h11). `resumos`: {id: ResumoPiscina} preenchido para os Relatórios (R.9)."""
+    from estructo import resumos_piscinas_escadas as rpe
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import piscina_desenho as pd
     from estructo.aplicacoes import piscina_fundo_desenho as pf
@@ -452,6 +462,8 @@ def _piscinas(projeto, edificio):
         for pis in getattr(pav, "piscinas", None) or []:
             try:
                 calc = pp.calcular(projeto, edificio, pav, pis)
+                if resumos is not None:
+                    resumos[pis.id] = rpe.resumo_da_piscina(calc, pis.id, pav.id)
                 motivo = imp.recusa_piscina(calc)
                 if motivo is not None:
                     # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta de fôrmas (só geometria) e os cortes com a
@@ -471,6 +483,8 @@ def _piscinas(projeto, edificio):
                 forma = pfo.documento(calc)            # planta de fôrmas cotada, com níveis (28/11/2026 17h18)
             except (an.PiscinaInvalida, ValueError, StopIteration) as erro:
                 avisos.append(f"{pis.nome}: não detalhada ({erro})")
+                if resumos is not None and pis.id not in resumos:
+                    resumos[pis.id] = rpe.ResumoPiscina(pis.id, pis.nome, pav.id, erro=str(erro))
                 continue
             for d in (forma, doc, *fundo):
                 d.pavimento_id = pav.id
@@ -665,9 +679,10 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("cortinas", "Cortinas de estacas (MuroCalc)",
          {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina"), ("detalhe_tipico", "cortina")},
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
-    _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
+    _det("escadas", "Escadas lisas", {("armadura_escada", "escada")},
+         lambda c: _escadas(c.projeto, c.edificio, c.escadas)),
     _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
-         lambda c: _piscinas(c.projeto, c.edificio)),
+         lambda c: _piscinas(c.projeto, c.edificio, c.piscinas)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
@@ -719,7 +734,19 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    return _sem_ids({k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")})
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")}
+    if a.get("exigido"):
+        a["exigido"] = _exigido_sem_ids(a["exigido"])
+    return _sem_ids(a)
+
+
+def _exigido_sem_ids(v):
+    """O As pedido pelo cálculo (P.15d2, `conferencia_armadura`) sem os IDs dos ferros: o que cada um tem de cobrir, na
+    ordem do desenho."""
+    if not isinstance(v, dict):
+        return v
+    return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "barras", "estribos") and isinstance(x, dict)
+                else _exigido_sem_ids(x)) for k, x in v.items() if k not in ("desenhados", "outros")}
 
 
 def mesmo_desenho(a, b) -> bool:

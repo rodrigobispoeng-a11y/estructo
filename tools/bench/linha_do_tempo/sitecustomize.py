@@ -18,12 +18,16 @@ if os.environ.get("LINHA_DO_TEMPO"):
         "estructo.execucao_global": ("_pavimento_no_processo", "_hiperestatico_no_processo",
                                      "_refazer_no_processo", "_trocar_no_processo",
                                      "_grelha_no_processo", "_portico_no_processo", "_grelhas_em_paralelo",
-                                     "_vigas_com_portico_em_paralelo", "_portico_com_grelhas_em_paralelo"),
+                                     "_vigas_com_portico_em_paralelo", "_portico_com_grelhas_em_paralelo",
+                                     "_segunda_ordem_das_vigas"),
         "estructo.vigas.processamento": ("flechas_em_paralelo", "_flechas_do_pavimento_no_processo",
                                          "processar_pavimento"),
         "estructo.analitico.transferencia": ("transferir_edificio",),      # RR.21
         "estructo.aplicacoes.pilares_do_modelo": ("portico_resolvido",),   # RR.24: as partes do pórtico
         "estructo.lajes.hiperestatico": ("portico_com_hiperestatico",),
+        # PG.60: as etapas do pórtico grande e cada caso de carga
+        "estructo.aplicacoes.portico_em_etapas": ("_resolver", "_montar_segunda", "_juntar", "_fechar"),
+        "estructo.analitico.cargas": ("carregar_portico",),
         # EM.26: a emissão das folhas
         "estructo.desenho.emitir": ("emitir", "_iniciar_processo", "_gravar_no_processo", "_gravar_aqui",
                                     "_refazer_aqui", "_conferir"),

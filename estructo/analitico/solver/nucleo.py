@@ -651,6 +651,99 @@ def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
     return rg
 
 
+class PilhasDeRigidez:
+    """PG.60 (24/12/2026): o que `_Rigidez` dá de todos os elementos, em matrizes (uma linha por elemento): `L`, `rot`
+    (3 × 3), `t`, `gl`, `k` e `kg`. As contas são as de `_geometria`, `rigidez_local` e `_Rigidez`, na mesma ordem, por
+    coluna ou com o `np.matmul` das pilhas (o mesmo produto do BLAS para cada elemento): os mesmos números, bit a bit
+    (teste da PG.60). `especiais`: {elemento: `_Rigidez`} dos que têm GL liberado, mola na ponta ou P-Δ, feitos um a
+    um. No pórtico da OBRA-7 (190 mil elementos) um a um levava 15 s por conjunto de rigidez."""
+
+    def __init__(self, elementos: list, nos) -> None:
+        n = len(elementos)
+        self.gl = np.empty((n, 12), dtype=np.intp)
+        self.t, self.k, self.kg = np.empty((n, 12, 12)), np.empty((n, 12, 12)), np.empty((n, 12, 12))
+        self.rot, self.L = np.empty((n, 3, 3)), []
+        self.especiais: dict[int, _Rigidez] = {}
+        pontos = np.array(nos, dtype=float).reshape(-1, 3)
+        for a in range(0, n, LOTE_GRANDE):
+            self._lote(elementos[a:a + LOTE_GRANDE], a, pontos)
+        for m, el in enumerate(elementos):
+            if (any(el.lib_i) or any(el.lib_j) or el.n_geo or any(el.mola_giro or ()) or el.molas_ponta):
+                rg = self.especiais[m] = _Rigidez(el, nos)
+                self.k[m], self.kg[m] = rg.k, rg.kg
+
+    def _lote(self, els: list, ini: int, pontos: np.ndarray) -> None:
+        fim, n = ini + len(els), len(els)
+        i, j = (np.array([getattr(el, c) for el in els], dtype=np.intp) for c in ("i", "j"))
+        oi, oj, v = (np.array([getattr(el, c) for el in els], dtype=float) for c in ("offset_i", "offset_j", "v_ref"))
+
+        def escalar(a, b):                           # a · b por linha, com o `ddot` do `@` de dois vetores
+            return np.matmul(a[:, None, :], b[:, :, None])[:, 0, 0]
+        # `_geometria` e `eixos`
+        x = (pontos[j] + oj) - (pontos[i] + oi)
+        comp = np.sqrt(escalar(x, x))
+        if np.any(comp <= 1e-12):
+            raise ValueError("barra de comprimento nulo")
+        L = comp.tolist()
+        x = x / comp[:, None]
+        z = v - escalar(v, x)[:, None] * x
+        nz = np.sqrt(escalar(z, z))
+        if np.any(nz <= 1e-9 * np.maximum(np.sqrt(escalar(v, v)), 1e-300)):
+            raise ValueError("v_ref paralelo ao eixo da barra")
+        z = z / nz[:, None]
+        r = self.rot[ini:fim]
+        r[:, 0], r[:, 2] = x, z
+        r[:, 1, 0] = z[:, 1] * x[:, 2] - z[:, 2] * x[:, 1]
+        r[:, 1, 1] = z[:, 2] * x[:, 0] - z[:, 0] * x[:, 2]
+        r[:, 1, 2] = z[:, 0] * x[:, 1] - z[:, 1] * x[:, 0]
+        rot, des = np.zeros((n, 12, 12)), np.zeros((n, 12, 12))
+        for c in (0, 3, 6, 9):
+            rot[:, c:c + 3, c:c + 3] = r
+        des[:, range(12), range(12)] = 1.0
+        for c, o in ((0, oi), (6, oj)):              # −S(o) de `_offset`
+            s = np.zeros((n, 3, 3))
+            s[:, 0, 1], s[:, 0, 2], s[:, 1, 0] = -o[:, 2], o[:, 1], o[:, 2]
+            s[:, 1, 2], s[:, 2, 0], s[:, 2, 1] = -o[:, 0], -o[:, 1], o[:, 0]
+            des[:, c:c + 3, c + 3:c + 6] = -s
+        t = self.t[ini:fim]
+        np.matmul(rot, des, out=t)
+        self.gl[ini:fim, :6] = 6 * i[:, None] + np.arange(6)
+        self.gl[ini:fim, 6:] = 6 * j[:, None] + np.arange(6)
+        # `rigidez_local`
+        e, g, area, iy, iz, jt = (np.array([getattr(el, c) for el in els], dtype=float)
+                                  for c in ("e", "g", "a", "iy", "iz", "jt"))
+        L1, L2, L3 = np.array(L), np.array([v_ ** 2 for v_ in L]), np.array([v_ ** 3 for v_ in L])   # o `**` do Python
+        k = self.k[ini:fim]
+        k[:] = 0.0
+        for p, q, s in ((0, 6, e * area / L1), (3, 9, g * jt / L1)):
+            k[:, p, p] = k[:, q, q] = s
+            k[:, p, q] = k[:, q, p] = -s
+        for (w1, g1, w2, g2), ei, sinal in (((1, 5, 7, 11), e * iz, 1.0), ((2, 4, 8, 10), e * iy, -1.0)):
+            a, b, c, d = 12 * ei / L3, 6 * ei / L2 * sinal, 4 * ei / L1, 2 * ei / L1
+            for linha, valores in ((w1, (a, b, -a, b)), (g1, (b, c, -b, d)), (w2, (-a, -b, a, -b)), (g2, (b, d, -b, c))):
+                for coluna, valor in zip((w1, g1, w2, g2), valores):
+                    k[:, linha, coluna] = valor
+        np.matmul(np.matmul(t.transpose(0, 2, 1), k), t, out=self.kg[ini:fim])
+        self.L += L
+
+
+def montar_e_reduzir(p: Problema, pilhas: PilhasDeRigidez) -> tuple:
+    """PG.60: K montada e reduzida (`_rigidez` e `_reducao`, sem as cargas) de um problema só de barras, das `pilhas`:
+    (molas, acoplados, presos, inativos, T, índices, Kr, livres). Solta `pilhas.kg`, que só serve aqui."""
+    n = len(p.nos)
+    global _MAIOR_PROBLEMA
+    _MAIOR_PROBLEMA = max(_MAIOR_PROBLEMA, len(p.elementos))
+    linhas, colunas, valores = [], [], []
+    if len(pilhas.gl):
+        lin, col = _indices_dos_elementos(pilhas.gl)
+        linhas, colunas, valores = [lin], [col], [pilhas.kg.reshape(-1)]
+        lin = col = None
+    pilhas.kg = None
+    mola, acop, K = _somar_molas(p, n, linhas, colunas, valores)
+    preso, inativo, T, ind, Kr, livre = _reducao(p, n, K, np.zeros(6 * n), mola, acop)
+    return mola, acop, preso, inativo, T, ind, Kr, livre
+
+
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
                           el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
@@ -961,6 +1054,12 @@ def _rigidez(p: Problema, dados: list | None = None):
         colunas.append(np.tile(gl, len(gl)).astype(np.int32))
         valores.append(np.asarray(se.k, float).ravel())
         np.add.at(F, gl, np.asarray(se.f, float))
+    mola, acop, K = _somar_molas(p, n, linhas, colunas, valores)
+    return n, dados, cascas, F, mola, acop, K
+
+
+def _somar_molas(p: Problema, n: int, linhas: list, colunas: list, valores: list) -> tuple:
+    """(molas por GL, termos acoplados, K): as molas dos nós depois das partes já nas listas (que se esvaziam) e a CSR."""
     mola = np.zeros(6 * n)
     for no, ks in p.molas.items():
         mola[6 * no:6 * no + 6] += ks
@@ -980,7 +1079,7 @@ def _rigidez(p: Problema, dados: list | None = None):
     K = sp.coo_matrix((v, (linhas, colunas)), shape=(6 * n, 6 * n))
     del v, linhas, colunas
     K = K.tocsr()
-    return n, dados, cascas, F, mola, acop, K
+    return mola, acop, K
 
 
 def _somar_cargas_nodais(p: Problema, F) -> None:
@@ -1085,25 +1184,20 @@ class Resolvido:
                          [c.esforcos(c.t @ u[c.gl]) for c in self._cascas])
 
 
-def resolver_parcial(p: Problema, metodo: str = "auto", dados: list | None = None,
-                     guardada: MontagemGuardada | None = None) -> Resolvido:
-    """O `resolver` sem ler os nós (`Resolvido`; `resultado()` dá o `Resultado` do `resolver`, o mesmo).
-    `guardada` (RR.34): a `MontagemGuardada` de quem resolve o mesmo problema várias vezes; o resultado é o mesmo."""
-    if metodo not in METODOS:
-        raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
-    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p, dados, guardada)
+def solucao(kl, Kr, Fr, T, ind, livre, preso, inativo, mola, acop, metodo: str, positiva: bool) -> tuple:
+    """(deslocamentos globais, reações, método usado) do sistema já montado e reduzido (`_reducao`; `kl` = os GL livres
+    de `Kr`, None sem nenhum). PG.60: a parte do `resolver` que os casos do mesmo modelo repetem (`casos`)."""
     ur = np.zeros(len(ind))
     usado = metodo
-    if livre.any():
-        kl = guardada.kl if guardada is not None else Kr[livre][:, livre].tocsr()
+    if kl is not None:
         try:
-            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo, any(el.n_geo < 0.0 for el in p.elementos))
+            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo, positiva)
         except Mecanismo as erro:             # K.2e4: onde está o mecanismo, nos GL do problema
             if not erro.gls:
                 erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
             raise
     u = T @ ur
-    reacoes = np.zeros(6 * n)
+    reacoes = np.zeros(len(preso))
     no_apoio = preso[ind] & ~inativo[ind]          # GL inativo fica preso, sem reação (contrato do Problema)
     reacoes[ind[no_apoio]] = (Kr @ ur - Fr)[no_apoio]
     com_mola = (mola != 0.0) & ~preso & ~inativo
@@ -1111,6 +1205,21 @@ def resolver_parcial(p: Problema, metodo: str = "auto", dados: list | None = Non
     for a, b, k in acop:                          # termos acoplados: −k·u do outro GL
         reacoes[a] -= k * u[b]
         reacoes[b] -= k * u[a]
+    return u, reacoes, usado
+
+
+def resolver_parcial(p: Problema, metodo: str = "auto", dados: list | None = None,
+                     guardada: MontagemGuardada | None = None) -> Resolvido:
+    """O `resolver` sem ler os nós (`Resolvido`; `resultado()` dá o `Resultado` do `resolver`, o mesmo).
+    `guardada` (RR.34): a `MontagemGuardada` de quem resolve o mesmo problema várias vezes; o resultado é o mesmo."""
+    if metodo not in METODOS:
+        raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
+    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p, dados, guardada)
+    kl = None
+    if livre.any():
+        kl = guardada.kl if guardada is not None else Kr[livre][:, livre].tocsr()
+    u, reacoes, usado = solucao(kl, Kr, Fr, T, ind, livre, preso, inativo, mola, acop, metodo,
+                                any(el.n_geo < 0.0 for el in p.elementos))
     esforcos, locais = _esforcos_dos_elementos(dados, u)
     return Resolvido(n, u, reacoes, esforcos, locais, usado, cascas)
 

@@ -133,12 +133,13 @@ def cargas_no_bloco_rigido(flex: np.ndarray, pos, n: float, mx: float = 0.0, my:
     raise ValueError("As cargas das estacas do bloco não convergiram.")
 
 
-def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float):
+def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float, abaixo: float = 0.0):
     """(cargas, recalques, flexibilidade da estaca isolada só com atrito) do bloco rígido, com a carga passada ao solo primeiro pelo atrito.
     Troca o conjunto das pontas em carga até ele fechar."""
     xs, ys = np.array(pos).T
     # o bulbo do grupo desce ao menos este múltiplo da menor largura do bloco
     fundo = 0.0 if len(pos) == 1 else fonte.ponta + fonte.par.indeslocavel_grupo * (min(np.ptp(xs), np.ptp(ys)) + fonte.res.geometria.d)
+    fundo = max(fundo, fonte.ponta + abaixo if abaixo > 0.0 else 0.0)
 
     def matriz(calculo, eixos, base: float) -> np.ndarray:
         d = np.hypot(*(np.subtract.outer(np.array(pos)[:, i], np.array(eixos)[:, i]) for i in (0, 1)))
@@ -174,10 +175,11 @@ def _atrito_primeiro(fonte: Fonte, pos, vizinhas, n: float, mx: float, my: float
 
 def estacas_do_grupo(perfil, tipo: str, diametro: float, topo: float, comprimento: float, pos, n: float, mx: float = 0.0,
                      my: float = 0.0, *, vizinhas=(), fck: float | None = None, passo: float = PASSO,
-                     par: pm.Parametros | None = None) -> list[EstacaNoGrupo]:
+                     par: pm.Parametros | None = None, abaixo: float = 0.0) -> list[EstacaNoGrupo]:
     """As estacas verticais iguais do bloco rígido, nas posições `pos` (m), com as molas do solo nó a nó. `perfil`: um `Perfil` ou
     [(Perfil, peso)]. `vizinhas`: [(x, y, carga em kN)] das estacas de outros blocos, iguais a estas, nos mesmos eixos, ou
     (x, y, carga, `Fonte`) quando o solo ou a estaca delas é outro. `topo`: profundidade da cabeça (m, da boca do primeiro furo).
+    `abaixo`: o bulbo do grupo desce ao menos isto (m) da ponta, quando o grupo é maior que o bloco (radier estaqueado).
     A estaca que não penetra na rocha sã para no topo dela, com aviso: o fuste devolvido tem esse comprimento."""
     if n <= 0.0:
         raise ValueError("O bloco precisa de carga vertical de compressão.")
@@ -191,7 +193,7 @@ def estacas_do_grupo(perfil, tipo: str, diametro: float, topo: float, compriment
         res, perfis, total, comprimento, ea, ei = f.res, [p for p, _w in f.perfis], f.resistencia, f.comprimento, f.ea, f.ei
         if total <= 0.0:
             raise ValueError(SEM_RESISTENCIA)
-        cargas, recalques, isolada = _atrito_primeiro(f, pos, vizinhas, n, mx, my)
+        cargas, recalques, isolada = _atrito_primeiro(f, pos, vizinhas, n, mx, my, abaixo)
         na_ponta = f.pela_ponta(cargas)
         zs = dividir(comprimento, passo)
         # cada nó leva o trecho inteiro acima dele, no atrito e na horizontal

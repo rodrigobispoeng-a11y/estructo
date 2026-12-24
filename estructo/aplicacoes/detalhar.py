@@ -58,10 +58,11 @@ class Contexto:
     # R.9: id → `resumos_piscinas_escadas.ResumoPiscina` / `ResumoEscada` do que o detalhe calculou (idem)
     piscinas: dict | None = None
     escadas: dict | None = None
+    radiers: object = None                # SE.4b: `fundacoes.radier.ProcessamentoRadiers`
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
-             "lajes": "grelhas", "puncao": "grelhas", "cabos_lajes": "grelhas"}
+             "consolos": "grelhas", "lajes": "grelhas", "puncao": "grelhas", "cabos_lajes": "grelhas", "radier": "radiers"}
 
     @classmethod
     def do_tipo(cls, projeto, edificio, tipo: str, proc=None) -> "Contexto":
@@ -82,7 +83,7 @@ class Detalhador:
 
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
-PADRAO = ("pilares", "blocos", "sapatas", "brocas", "escadas")
+PADRAO = ("pilares", "blocos", "sapatas", "brocas", "radier", "escadas")
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 
 
@@ -124,7 +125,7 @@ class Resultado:
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
           andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None, piscinas=None,
-          escadas=None) -> tuple[list, list[str]]:
+          escadas=None, radiers=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -141,7 +142,7 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
     detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9)."""
     ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes,
-                   piscinas, escadas)
+                   piscinas, escadas, radiers)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -222,6 +223,13 @@ def _blocos(projeto, edificio, proc=None):
 def _brocas(projeto, edificio):
     from estructo.fundacoes.estacas import broca
     return broca.documentos(projeto, edificio)
+
+
+def _radier(projeto, edificio, proc=None):
+    """SE.4b: as plantas da armadura inferior e da superior, o corte da borda e a punção; sem o processamento, calcula."""
+    from estructo.aplicacoes import radier_desenho
+    from estructo.fundacoes import radier
+    return radier_desenho.documentos(projeto, edificio, proc if proc is not None else radier.processar(projeto, edificio))
 
 
 def _sapatas(projeto, edificio, proc=None):
@@ -571,6 +579,17 @@ def _cabos_lajes(projeto, edificio, grelhas=None, pavimentos=None):
     return saida + list(por_pav.values()), avisos + av
 
 
+def _consolos(projeto, edificio, grelhas=None, pavimentos=None):
+    """P.12e1c2: os consolos com a reação das vigas da planta (`consolos_do_modelo`)."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    return cdm.documentos(projeto, edificio, grelhas, pavimentos)
+
+
+def _pecas(projeto, edificio):
+    from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    return pd.documentos(edificio, getattr(projeto, "criterios", ()) or ()), []
+
+
 def _muros(projeto, edificio, calculados=None):
     """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
     (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
@@ -710,6 +729,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     # BR.1 (D-1400): estaca broca, o pilar marcado, detalhada como estaca pelo FundaCalc na prancha de fundações
     _det("brocas", "Estacas broca (FundaCalc)", {("armadura_fundacao", "broca")},
          lambda c: _brocas(c.projeto, c.edificio)),
+    _det("radier", "Radier", {("armadura_fundacao", "radier")}, lambda c: _radier(c.projeto, c.edificio, c.radiers)),
     _det("muros", "Muros de arrimo (MuroCalc)", {("armadura_fundacao", "muro")},
          lambda c: _muros(c.projeto, c.edificio, _guardar(c, "muros"))),
     _det("cortinas", "Cortinas de estacas (MuroCalc)",
@@ -729,6 +749,11 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("cabos_lajes", "Lajes protendidas: planta e elevação dos cabos (editor de lajes protendidas)",
          {("armadura_laje", "cabos_laje"), ("armadura_laje", "elevacao_cabos_laje")},
          lambda c: _cabos_lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
+    _det("consolos", "Consolos (reação das vigas)", {("armadura_consolo", "consolo")},
+         lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
+    # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
+         lambda c: _pecas(c.projeto, c.edificio)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}
@@ -850,7 +875,8 @@ def ids_unicos(doc) -> int:
 
 
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
-             blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False) -> Resultado:
+             blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False,
+             radiers=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda. `pavimentos` (ids): só os detalhes desses pavimentos são gerados e
     comparados (os outros ficam como estão); os pilares, os que passam por eles (G.9).
@@ -860,7 +886,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
     if docs is None:
         docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos, grelhas, muros, cortinas=cortinas,
-                             pavimentos=pavimentos)
+                             pavimentos=pavimentos, radiers=radiers)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
     for novo in docs:
         if ids_unicos(novo):

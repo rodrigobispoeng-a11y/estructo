@@ -28,14 +28,22 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("escadas", "Armaduras de escadas"),
     ("contencoes", "Armaduras de contenções"),
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
+    ("pre_moldados", "Fôrmas das peças pré-moldadas"),      # PRE.4: só no edifício pré-moldado
     ("cortes", "Cortes do edifício"),                  # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
 )
+PRE_MOLDADOS = "pre_moldados"
 PERSPECTIVAS = "perspectivas"
 CORTES = "cortes"
 PROTENSAO = "protensao"
 PASTAS_DA_PROTENSAO = ("lajes", "vigas")       # GD.1: as pastas da árvore de onde saem os detalhes da protensão
 VAZIO_MINIMO_MM = 40.0          # vazio da coluna do carimbo que recebe detalhes ampliados (28/11/2026)
 ROTULOS = dict(CATEGORIAS)
+
+
+def categorias_do_edificio(edificio) -> tuple:
+    """As `CATEGORIAS` que o edifício pode ter: as peças pré-moldadas, só no edifício pré-moldado (PRE.4)."""
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    return tuple(c for c in CATEGORIAS if c[0] != PRE_MOLDADOS or e_pre_moldado(edificio))
 
 
 @dataclass
@@ -56,6 +64,7 @@ ETAPA_DO_CONTEUDO = {
     "Armação de fundações": "fundacoes", "Armação de pilares": "pilares", "Armação de vigas": "vigas",
     "Armação de lajes": "lajes", "Armação de lajes protendidas": PROTENSAO, "Armação de vigas protendidas": PROTENSAO,
     "Escadas e reservatórios": "escadas", "Perspectivas": PERSPECTIVAS, "Cortes": CORTES,
+    "Peças pré-moldadas": PRE_MOLDADOS,
 }
 
 
@@ -534,7 +543,8 @@ def _com_campos(detalhe, campos: dict):
 # como as 027 e 028 da entrega real da OBRA-3; o documento diz a folha e a ordem nela (`trelicada_desenho.marcar_folha`)
 # D-2615 (Eng. Rodrigo, 23/12/2026): os estribos das lajes numa planta separada das de flexão, na folha dela
 SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
-                 "cisalhamento": " - arm. de cisalhamento"}
+                 "cisalhamento": " - arm. de cisalhamento",
+                 "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior"}      # SE.4b
 
 
 def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
@@ -545,7 +555,7 @@ def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
     if not any(pedida.values()):
         return [("", docs)]
     saida = []
-    for chave in (td.POSITIVA, td.NEGATIVA, td.CISALHAMENTO, None):
+    for chave in (*SUFIXOS_FOLHA, None):
         grupo = [d for d in docs if pedida[d.id] == chave or (chave is None and pedida[d.id] not in SUFIXOS_FOLHA)]
         grupo.sort(key=lambda d: (d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 99))
         if grupo:

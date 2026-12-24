@@ -63,6 +63,8 @@ def ligar_funcionalidade(projeto, edificio) -> bool:
 def sem_dados_inativos(dados: dict) -> dict:
     """Dados do edifício (`asdict`) para assinatura e hash: no moldado no local, sem os campos do pré-moldado (nada os
     lê, e o processamento gravado antes da PRE.3 continua valendo)."""
+    if not dados.get("familias_consolo"):            # P.12e1c: o edifício sem consolo fica com a assinatura que tinha
+        dados = {k: v for k, v in dados.items() if k != "familias_consolo"}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
         return dados
     return {k: v for k, v in dados.items() if k not in ("tipo_estrutura", "pre_moldado")}
@@ -93,6 +95,13 @@ def fck_automatico(edificio, elemento: str, fase: str, criterios=()) -> float:
 def fck_da_fase(edificio, elemento: str, fase: str, criterios=()) -> float:
     digitado = getattr(getattr(edificio.pre_moldado, elemento), f"fck_{fase}")
     return float(digitado) if digitado is not None else fck_automatico(edificio, elemento, fase, criterios)
+
+
+def fck_final_da_peca(edificio, obj, tipo: str) -> float | None:
+    """MPa, da viga ou do pilar pré-moldado (`tipo` «Viga» ou «Pilar»); None no que é moldado no local."""
+    if tipo not in ("Viga", "Pilar") or not e_pre_moldado(edificio) or getattr(obj, "moldada_no_local", True):
+        return None
+    return float(getattr(edificio.pre_moldado, tipo.lower()).fck)
 
 
 def cobrimento_minimo_da_peca(edificio, elemento: str) -> Cobrimento:
@@ -189,6 +198,11 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    from estructo.avisos import AVISO, PRE_MOLDADOS, Aviso
-    return [Aviso(codigo, AVISO, mensagem, None, PRE_MOLDADOS)
-            for codigo, _campo, mensagem in alertas(edificio, getattr(projeto, "criterios", ()) or ())]
+    from estructo.avisos import AVISO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
+    from estructo.modelo import apoios_pre_moldados as apoios
+    from estructo.modelo import pecas_pre_moldadas as pecas
+    criterios = getattr(projeto, "criterios", ()) or ()
+    # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
+    linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
+        + apoios.avisos(edificio, criterios)
+    return [Aviso(codigo, ERRO_GRAVE if codigo in apoios.IMPEDEM else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]

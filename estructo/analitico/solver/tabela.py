@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Mapping
+from itertools import chain
 
 import numpy as np
 
@@ -88,6 +89,39 @@ def de_matriz(chaves, linhas: np.ndarray):
     return Tabela(indice, np.array(linhas, dtype=np.float64), False)
 
 
+def combinar(pares):
+    """PG.73 (24/12/2026, flechas da OBRA-7): Σ coef·tabela de [(coef, tabela)] direto nas matrizes: c0·x e depois x + c·y na
+    ordem dos pares, as mesmas contas da soma tupla a tupla, com o mesmo tipo de número. None quando não são todas `Tabela`
+    com as mesmas chaves na mesma ordem, a mesma largura, o mesmo tipo e coeficientes `float`: quem chama soma as tuplas."""
+    c0, t0 = pares[0]
+    if type(t0) is not Tabela or type(c0) is not float:
+        return None
+    for c, t in pares[1:]:
+        if type(t) is not Tabela or type(c) is not float or t._puro != t0._puro or t._m.shape != t0._m.shape \
+                or (t._i is not t0._i and list(t._i) != list(t0._i)):
+            return None
+    m = c0 * t0._m
+    for c, t in pares[1:]:
+        m = m + c * t._m
+    return Tabela(t0._i, m, t0._puro)
+
+
+def coluna(d, k: int) -> list:
+    """[v[k] de cada chave de `d`, na ordem], com o tipo de número de sempre; da matriz quando `d` é uma `Tabela`."""
+    if type(d) is not Tabela:
+        return [v[k] for v in d.values()]
+    return d._m[:, k].tolist() if d._puro else list(d._m[:, k])
+
+
+def colunas_de(d, chaves, ks) -> list[list]:
+    """Para cada coluna k de `ks`, [d[chave][k] das `chaves`]; da matriz quando `d` é uma `Tabela`."""
+    if type(d) is not Tabela:
+        linhas = [d[c] for c in chaves]
+        return [[v[k] for v in linhas] for k in ks]
+    quais = np.fromiter((d._i[c] for c in chaves), dtype=np.intp, count=len(chaves))
+    return [d._m[quais, k].tolist() if d._puro else list(d._m[quais, k]) for k in ks]
+
+
 def compactar(d):
     """O dicionário como `Tabela` quando todos os valores são tuplas do mesmo tamanho e todos os números do mesmo tipo
     exato, `float` ou `numpy.float64` (a `sum` do Python só compensa `float` exato, por isso o tipo se guarda). Senão
@@ -101,6 +135,8 @@ def compactar(d):
     n, tipo = len(v0), type(v0[0])
     if tipo is not float and tipo is not np.float64:
         return d
-    if not all(type(v) is tuple and len(v) == n and all(type(x) is tipo for x in v) for v in valores):
+    # PG.73: as mesmas três perguntas (tupla, tamanho e tipo de cada número) sem um gerador do Python por linha
+    if set(map(type, valores)) != {tuple} or set(map(len, valores)) != {n} \
+            or set(map(type, chain.from_iterable(valores))) != {tipo}:
         return d
     return Tabela(_indice(d), np.array(valores, dtype=np.float64), tipo is float)

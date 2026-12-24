@@ -236,7 +236,7 @@ class EdicaoPlantaMixin:
                 continue
         alvos.discard(None)
         candidatos = [*e.pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                      *pav.furos_viga, *pav.escadas, *pav.muros, *pav.cortinas, *pav.paredes, *e.eixos]
+                      *pav.furos_viga, *pav.consolos, *pav.escadas, *pav.muros, *pav.cortinas, *pav.paredes, *e.eixos]
         achados = frozenset(o.id for o in candidatos if chave(o) in alvos)
         self._selecionar_do_3d(achados)
         self.statusBar().showMessage(f"Selecionar semelhantes: {len(achados)} elemento(s)", 5000)
@@ -578,6 +578,60 @@ class EdicaoPlantaMixin:
             return False
         self._ultimo_furo = dados
         return self._executar_dominio(cm.criar(e, dados, pav.id))
+
+    def perguntar_consolo(self, consolo, edificio, pavimento):
+        """Gancho para os testes: a janela do consolo; (consolo, família) ou None."""
+        from estructo_ui.janelas.consolo import JanelaConsolo
+        janela = JanelaConsolo(consolo, edificio, pavimento, self)
+        return (janela.consolo(), janela.familia()) if janela.exec() == JanelaConsolo.DialogCode.Accepted else None
+
+    def criar_consolo(self, planta, ponto) -> bool:
+        """P.12e1c: o clique dá a face do pilar ou da viga; a janela pede a família e o nível. A família e o nível do último
+        consolo voltam no próximo."""
+        from estructo.modelo import consolos as cs
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        lugar = cs.no_ponto(e, pav, ponto) if pav is not None else None
+        if lugar is None:
+            self.statusBar().showMessage("Consolo: clique na face de um pilar ou de uma viga", 5000)
+            return False
+        ultimo = getattr(self, "_ultimo_consolo", None)
+        familias = {f.id for f in e.familias_consolo}
+        novo = cs.Consolo(cs.nome_livre({c.nome for c in pav.consolos}, "C"), **lugar)
+        if ultimo is not None and ultimo.familia_id in familias:
+            novo.familia_id, novo.rebaixo = ultimo.familia_id, ultimo.rebaixo
+        elif e.familias_consolo:
+            novo.familia_id = e.familias_consolo[0].id
+        return self._gravar_consolo(e, pav, novo)
+
+    def editar_consolo(self, ident: str) -> bool:
+        """Dois cliques no consolo: a janela dele, preenchida."""
+        from estructo.modelo import comandos as cm
+        e = next((x for x in self.projeto.edificios if any(c.id == ident for p in x.pavimentos for c in p.consolos)), None)
+        if e is None:
+            return False
+        _tipo, pav_id, _i, consolo = cm.localizar(e, ident)
+        return self._gravar_consolo(e, next(p for p in e.pavimentos if p.id == pav_id), consolo)
+
+    def _gravar_consolo(self, e, pav, consolo) -> bool:
+        from estructo_ui.janelas.consolo import gravar
+        dados = self.perguntar_consolo(consolo, e, pav)
+        if dados is None:
+            return False
+        self._ultimo_consolo = dados[0]
+        return self._executar_dominio(gravar(e, pav, *dados))
+
+    def familias_de_consolo(self) -> bool:
+        """Vigas › Ligações › Famílias de consolos."""
+        from estructo_ui.janelas.consolo import JanelaFamilias
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        janela = JanelaFamilias(e, self)
+        if janela.exec() != JanelaFamilias.DialogCode.Accepted:
+            return False
+        dif = janela.diferenca()
+        return True if dif.vazia else self._executar_dominio(dif)
 
     def perguntar_carga_pontual(self, carga, edificio, titulo: str = "Carga pontual"):
         """Gancho para os testes: a janela da carga pontual (D-461); a carga lida ou None."""
@@ -1316,7 +1370,7 @@ class EdicaoPlantaMixin:
             # 13/12/2026 (Eng. Rodrigo): a contínua segue a última cota feita, pedindo só os próximos pontos
             pav_id, cota_id = getattr(self, "_ultima_cota", ("", ""))
             planta.continuar_cota(cota_id if pav_id == planta.pavimento_ativo else "")
-        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "consolo": "vigas.consolo", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                                 "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                                 "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
@@ -1556,6 +1610,8 @@ class EdicaoPlantaMixin:
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "FuroViga" and e is not None:                 # J.3b
             return self.criar_furo_viga(planta, tuple(pontos[0]))
+        if tipo == "Consolo" and e is not None:                 # P.12e1c
+            return self.criar_consolo(planta, tuple(pontos[0]))
         if tipo == "CargaPontual" and e is not None:             # D-461
             return self.criar_carga_pontual(planta, tuple(pontos[0]))
         if tipo == "ParedeLaje" and e is not None:               # D-467

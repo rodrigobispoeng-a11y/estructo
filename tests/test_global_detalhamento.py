@@ -41,13 +41,13 @@ def test_passo_de_detalhamento_so_com_detalhar():
 
 def test_tipos_na_ordem_do_rodrigo():
     # 17/11/2026: vigas, pilares, fundações, muro e, por último, lajes (punção junto); escadas no fim
-    assert eg.tipos_a_detalhar(PLANO) == ("vigas", "pilares", "sapatas", "blocos", "brocas", "muros", "cortinas",
-                                          "piscinas", "lajes", "puncao", "escadas")
-    # P.6h3; PS.5b; LP.6 (planta de cabos); BR.1 (estacas broca, junto das fundações)
+    assert eg.tipos_a_detalhar(PLANO) == ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas",
+                                          "piscinas", "lajes", "puncao", "consolos", "escadas")
+    # P.6h3; PS.5b; LP.6 (planta de cabos); BR.1 (estacas broca, junto das fundações); P.12e1c2 (consolos, com as vigas)
     assert eg.tipos_a_detalhar(("pilares",)) == ("pilares",)
     # todo tipo do Detalhar elementos tem um grupo, menos os cabos das lajes: GD.2 (Eng. Rodrigo, 11/12/2026), saem no
-    # «Gerar detalhamento», etapa Protensão
-    assert set(eg.tipos_a_detalhar(PLANO)) == set(dt.TIPOS) - {"cabos_lajes"}
+    # «Gerar detalhamento», etapa Protensão, como as peças pré-moldadas (PRE.4), que só dependem da geometria
+    assert set(eg.tipos_a_detalhar(PLANO)) == set(dt.TIPOS) - {"cabos_lajes", "pecas"}
 
 
 @pytest.fixture(scope="module")

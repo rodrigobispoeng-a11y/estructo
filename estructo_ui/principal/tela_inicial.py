@@ -492,13 +492,16 @@ class TelaInicialMixin:
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
     TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
-                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas"}
+                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas",
+                          "Consolo": "consolos"}
 
     def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
         """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do
         edifício (pilares, fundações), pelo pavimento. None se não há."""
         nome = getattr(obj, "nome", "")
         for d in edificio.documentos:
+            if d.tipo == "forma_pre_moldado":        # PRE.4: a fôrma da peça não é a armadura do elemento
+                continue
             if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
                     (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
                 return d
@@ -996,6 +999,8 @@ class TelaInicialMixin:
                                 "verificado não é sobrescrito."))
         marcas = {}
         for t in dtl.TIPOS:
+            if t == "pecas":                         # PRE.4: só geometria; sai no «Gerar detalhamento»
+                continue
             marcas[t] = QCheckBox(dtl.ROTULOS[t])
             marcas[t].setChecked(True)
             coluna.addWidget(marcas[t])
@@ -1005,7 +1010,7 @@ class TelaInicialMixin:
         coluna.addWidget(botoes)
         if not caixa.exec():
             return None
-        return tuple(t for t in dtl.TIPOS if marcas[t].isChecked())
+        return tuple(t for t, m in marcas.items() if m.isChecked())
 
     def detalhar_elementos(self, tipos=None):
         """P.15a: os detalhes dos elementos do edifício de trabalho pelas aplicações, num comando de domínio (um
@@ -1027,7 +1032,8 @@ class TelaInicialMixin:
             return em_segundo_plano.executar(
                 lambda: dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
                                      sapatas=self.processamentos_sapatas.get(e.id),
-                                     blocos=self.processamentos_blocos.get(e.id)),
+                                     blocos=self.processamentos_blocos.get(e.id),
+                                     radiers=self.processamentos_radier.get(e.id)),
                 "Detalhando os elementos…", self, titulo="Detalhar elementos")
         try:
             res = detalhar()
@@ -2039,6 +2045,7 @@ class TelaInicialMixin:
                 "vigas": {k: v for k, v in getattr(self, "processamentos_vigas", {}).items() if k in pavs},   # M.3
                 "sapatas": getattr(self, "processamentos_sapatas", {}).get(e.id),                            # M.4
                 "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
+                "radier": getattr(self, "processamentos_radier", {}).get(e.id),                               # SE.4b
                 "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
                 "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {})),
                 "salvos": self._memorias_salvas(e) if com_salvos else [],                                 # U.15p

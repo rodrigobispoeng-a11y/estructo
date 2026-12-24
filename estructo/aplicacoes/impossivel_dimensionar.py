@@ -373,6 +373,14 @@ def de_muro(muro, motivo: str, pavimento_id: str = "") -> list[dd.DocumentoDesen
 
 
 # --- ID.2 (10/12/2026, D-1291): viga alavanca, escada, piscina e cortina ------------------------------------------------
+def de_consolo(d, nome: str, motivo: str, elemento_id: str = "", pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O consolo recusado (P.12e1c2): a elevação com o pilar, 50 cm acima e abaixo. `d`: `concreto.consolo.DadosConsolo`."""
+    face = [(0.0, d.h), (d.comprimento, d.h), (d.comprimento, d.h - d.h_ponta), (0.0, 0.0)]
+    pilar = [(-d.pilar, -0.5), (0.0, -0.5), (0.0, d.h + 0.5), (-d.pilar, d.h + 0.5)]
+    return documento(nome, "armadura_consolo", "consolo", [Vista("", contornos=[face], pilares=[pilar])], ESCALA_PILAR, motivo,
+                     elemento_id, pavimento_id)
+
+
 def _ret(x0, y0, x1, y1) -> list:
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import math
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 from estructo.geometria import poligonos as pg
@@ -634,6 +634,9 @@ class Pilar:
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
+    # PRE.4 (24/12/2026): no edifício pré-moldado, a peça concretada na obra (como no TQS, ser pré-moldada é de cada
+    # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
+    moldada_no_local: bool = False
     altura_fundacao: float | None = None   # m
     rebaixo_base: float = 0.0              # m
     desnivel_topo: float = 0.0             # m; positivo para baixo, como o DFS (pedido de 07/11/2026)
@@ -695,6 +698,34 @@ class Viga:
     articulacoes: list[dict] = field(default_factory=list)
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
+    # PRE.4 (24/12/2026): no edifício pré-moldado, a peça concretada na obra (como no TQS, ser pré-moldada é de cada
+    # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
+    moldada_no_local: bool = False
+    # PRE.4b (D-2787): a seção da peça pré-moldada dentro da caixa b × h (`geometria.secoes_pecas`: I, T, L, calha), em m.
+    # `peca_bs`/`peca_bi` None = b. Dente: comprimento a partir da ponta da peça e altura desde o topo (0 = sem
+    # dente), no início e no fim de cada peça ou só nas pontas da viga. No padrão, ficam fora da assinatura
+    secao_peca: str = "Retangular"
+    peca_alma: float = 0.12
+    peca_bs: float | None = None
+    peca_hs: float = 0.10
+    peca_ms: float = 0.05
+    peca_bi: float | None = None
+    peca_hi: float = 0.10
+    peca_mi: float = 0.05
+    peca_macico: float = 0.0
+    peca_lado: str = "Direita"
+    dente_inicio_c: float = 0.0
+    dente_inicio_h: float = 0.0
+    dente_fim_c: float = 0.0
+    dente_fim_h: float = 0.0
+    dente_so_nas_pontas: bool = False
+    # PRE.4c (D-2789): concreto moldado no local sobre a peça, em m. `capa_h` e `capa_b`: espessura e largura da mesa;
+    # `capa_alma_h`: da face de cima da peça ao topo da mesa; `capa_alma_b`: a largura abaixo da mesa. None: a altura
+    # é a da mesa e as larguras, a da face de cima da peça. O topo da capa fica no nível da viga e a peça desce
+    capa_h: float = 0.0
+    capa_b: float | None = None
+    capa_alma_h: float | None = None
+    capa_alma_b: float | None = None
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None
@@ -774,6 +805,11 @@ class Viga:
             if self.protensao == PROTENSAO_VIGA[0]:
                 self.protensao = PROTENSAO_VIGA[1]
             self.protendida = False
+
+
+# PRE.4b: os campos da peça e o valor de fábrica de cada um
+VIGA_PECA = {f.name: f.default for f in fields(Viga)
+             if f.name == "secao_peca" or f.name.startswith(("peca_", "dente_", "capa_"))}
 
 
 def viga_protendida(viga) -> bool:
@@ -863,6 +899,26 @@ class NervuraLaje:
 
 
 @dataclass
+class EstacaRadier:
+    """SE.5: estaca vertical, de seção circular, inserida na laje sobre base elástica (radier estaqueado). `x`, `y` em m na planta, como o
+    contorno da laje. Zero em `comprimento`: o do critério `estacas_comprimento`; em `mola_vertical`: molas pela sondagem; em `carga_admissivel`:
+    a da sondagem. Com a mola vertical informada, a horizontal também é a informada (0 = nenhuma)."""
+    nome: str = "E1"
+    id: str = field(default_factory=_novo_id)
+    x: float = 0.0
+    y: float = 0.0
+    diametro: float = 0.40             # m
+    comprimento: float = 0.0           # m, da cabeça à ponta
+    embutimento: float = 0.05          # m, cabeça acima da face de baixo do radier
+    engastada: bool = False            # cabeça engastada ou articulada no radier
+    mola_vertical: float = 0.0         # kN/m, na cabeça
+    mola_horizontal: float = 0.0       # kN/m, igual em x e em y
+    carga_admissivel: float = 0.0      # kN, compressão
+
+    __deepcopy__ = _copia_funda
+
+
+@dataclass
 class Laje:
     """Laje do pavimento (H.1): contorno poligonal em planta, furos (anéis internos), espessura e
     rebaixo. O rebaixo segue a convenção do DFS da viga: positivo para baixo do nível da planta."""
@@ -908,6 +964,8 @@ class Laje:
     # capitel é a região maciça da `NervuraLaje.capiteis`, com a espessura da laje
     capiteis_macica: list[list[tuple[float, float]]] = field(default_factory=list)
     espessura_capitel: float = 0.0
+    # SE.5: estacas do radier estaqueado; as molas delas somam às do solo, e a laje precisa da base elástica
+    estacas: list[EstacaRadier] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -1834,6 +1892,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for eixo in edificio.eixos:                      # J.3i
         eixo.id = _novo_id()
         eixo.ocultos = [mapa_pavimentos[p] for p in getattr(eixo, "ocultos", ()) if p in mapa_pavimentos]
+    familias = {}
+    for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
+        antigo, f.id = f.id, _novo_id()
+        familias[antigo] = f.id
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -1851,7 +1913,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
                          *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
                          *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ()),   # muros: 21/11/2026
-                         *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ())):
+                         *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ()),
+                         *getattr(pav, "consolos", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -1872,6 +1935,9 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             abertura.laje_id = mapa.get(abertura.laje_id, "")
         for furo in getattr(pav, "furos_viga", ()):  # J.3b
             furo.viga_id = mapa.get(furo.viga_id, "")
+        for consolo in getattr(pav, "consolos", ()):  # P.12e1c
+            consolo.hospedeiro_id = mapa.get(consolo.hospedeiro_id, "")
+            consolo.familia_id = familias.get(consolo.familia_id, "")
         for bloco in getattr(pav, "blocos", ()):     # Q.2b
             bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
         for sapata in getattr(pav, "sapatas", ()):   # P.6i1
@@ -2054,6 +2120,12 @@ def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
     return bruto
 
 
+def _estacas_do_arquivo(bruto: Any, construir) -> Any:
+    if isinstance(bruto, dict) and isinstance(bruto.get("estacas"), list):
+        bruto["estacas"] = [construir(EstacaRadier, e, f"estacas[{i}]") if isinstance(e, dict) else e for i, e in enumerate(bruto["estacas"])]
+    return bruto
+
+
 def construir_carga_pontual(dados: dict[str, Any], construir) -> CargaPontual:
     """D-461: os pontos do JSON viram tuplas; o resto é estrito como os outros elementos."""
     bruto = dict(dados) if isinstance(dados, dict) else dados
@@ -2152,7 +2224,8 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
     if isinstance(bruto, dict) and isinstance(bruto.get("nervura"), dict):        # K.3d8a
         bruto["nervura"] = nervura_do_dicionario(bruto["nervura"], construir)
-    return construir(Laje, _cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), "laje")
+    bruto = _estacas_do_arquivo(_cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), construir)
+    return construir(Laje, bruto, "laje")
 
 
 def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
@@ -2449,6 +2522,7 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.cabo_edicoes[{k}]", f"{nome}: edição do cabo inválida."))
     p.extend(problemas_das_cargas(viga, base, nome))
     p.extend(problemas_das_secoes_trecho(viga, base, nome))
+    p.extend(problemas_da_peca(viga, base, nome))
     for campo in ("dfs", "excentricidade"):
         if not _finito(getattr(viga, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
@@ -2463,6 +2537,34 @@ def validar_viga(viga: Viga, base: str) -> list:
     p.extend(validar_geometria_viga(viga, base))
     if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
+    return p
+
+
+def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
+    """PRE.4b: as medidas da seção pré-moldada e do dente cabem na viga."""
+    from estructo.geometria import secoes_pecas as sp
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    medidas = [f for f in VIGA_PECA if f.startswith("dente_") and f != "dente_so_nas_pontas"]
+    if viga.secao_peca != sp.RETANGULAR:
+        medidas += [f for f in VIGA_PECA if f.startswith("peca_") and f != "peca_lado" and getattr(viga, f) is not None]
+    medidas += [f for f in VIGA_PECA if f.startswith("capa_") and getattr(viga, f) is not None]
+    ruins = [f for f in medidas if not _finito(getattr(viga, f)) or getattr(viga, f) < 0.0]
+    if ruins:
+        return [Problema(ERRO, f"{base}.{f}", f"{nome}: medida da peça pré-moldada inválida.") for f in ruins]
+    if _positivo(viga.b) and _positivo(viga.h):
+        try:
+            sp.validar(sp.da_viga(viga), float(viga.b), float(viga.h))
+        except sp.SecaoInvalida as erro:
+            p.append(Problema(ERRO, f"{base}.secao_peca", f"{nome}, seção {viga.secao_peca}: {erro}."))
+    if viga.capa_alma_h and viga.capa_alma_h < viga.capa_h:
+        p.append(Problema(ERRO, f"{base}.capa_alma_h", f"{nome}: a altura total da capa é menor que a espessura da mesa."))
+    for ponta, onde in (("inicio", "no início"), ("fim", "no fim")):
+        c, h = getattr(viga, f"dente_{ponta}_c"), getattr(viga, f"dente_{ponta}_h")
+        if (c > 0.0) != (h > 0.0):
+            p.append(Problema(ERRO, f"{base}.dente_{ponta}_c", f"{nome}: o dente {onde} pede o comprimento e a altura."))
+        elif _positivo(viga.h) and h >= viga.h:
+            p.append(Problema(ERRO, f"{base}.dente_{ponta}_h", f"{nome}: o dente {onde} deve ser mais baixo que a viga."))
     return p
 
 
@@ -2932,6 +3034,42 @@ def validar_laje(laje: Laje, base: str) -> list:
         if any(pg.se_sobrepoem(furo, outro) for outro in furos_ok):
             p.append(Problema(ERRO, bf, f"{nome}: furo {k + 1} se sobrepõe a outro furo."))
         furos_ok.append(furo)
+    p.extend(problemas_das_estacas(laje, base, nome, erros))
+    return p
+
+
+def problemas_das_estacas(laje: Laje, base: str, nome: str, contorno_ruim=()) -> list:
+    """SE.5: dados e posição das estacas do radier. A estaca inteira cai no concreto, sem encostar em outra."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    p: list = []
+    if not isinstance(laje.estacas, list) or any(not isinstance(e, EstacaRadier) for e in laje.estacas):
+        return [Problema(ERRO, f"{base}.estacas", f"{nome}: estacas inválidas.")]
+    boas = []
+    for k, e in enumerate(laje.estacas):
+        be = f"{base}.estacas[{k}]"
+        quem = f"{nome}, estaca {e.nome or k + 1}"
+        if not _finito(e.x) or not _finito(e.y) or not _positivo(e.diametro):
+            p.append(Problema(ERRO, be, f"{quem}: posição ou diâmetro inválido."))
+            continue
+        if any(not _finito(v) or v < 0 for v in (e.comprimento, e.embutimento, e.mola_vertical, e.mola_horizontal, e.carga_admissivel)):
+            p.append(Problema(ERRO, be, f"{quem}: comprimento, embutimento, molas e carga admissível não podem ser negativos."))
+        if _positivo(laje.espessura) and _finito(e.embutimento) and e.embutimento >= laje.espessura:
+            p.append(Problema(ERRO, f"{be}.embutimento", f"{quem}: embutimento maior que a espessura do radier."))
+        r, q = e.diametro / 2.0, (e.x, e.y)
+        lados = [(a, b) for c in ([laje.contorno] if not contorno_ruim else []) for a, b in zip(c, c[1:] + c[:1])]
+        if lados and (pg.ponto_no_poligono(q, laje.contorno) != pg.DENTRO or min(pg.distancia_ponto_segmento(q, a, b) for a, b in lados) < r - pg.TOL):
+            p.append(Problema(ERRO, be, f"{quem}: a estaca sai do contorno do radier."))
+        for f in laje.furos:
+            if _pontos_validos(f) and len(f) > 2 and (pg.ponto_no_poligono(q, f) != pg.FORA
+                                                      or min(pg.distancia_ponto_segmento(q, a, b) for a, b in zip(f, f[1:] + f[:1])) < r - pg.TOL):
+                p.append(Problema(ERRO, be, f"{quem}: a estaca cai num furo do radier."))
+                break
+        if any(math.dist(q, (o.x, o.y)) < r + o.diametro / 2.0 - pg.TOL for o in boas):
+            p.append(Problema(ERRO, be, f"{quem}: sobreposta a outra estaca."))
+        boas.append(e)
+    from estructo.fundacoes.kv_nspt import no_solo
+    if laje.estacas and not no_solo(laje):
+        p.append(Problema(AVISO, f"{base}.estacas", f"{nome}: as estacas só entram no cálculo com a laje sobre base elástica; informe a mola do solo."))
     return p
 
 
@@ -2981,7 +3119,7 @@ def validar_relacoes(edificio, base: str) -> list:
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos", "sapatas", "vigas_alavanca"):
+                           "blocos", "sapatas", "vigas_alavanca", "consolos"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -2990,7 +3128,7 @@ def validar_relacoes(edificio, base: str) -> list:
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos", "sapatas", "vigas_alavanca"):
+                           "blocos", "sapatas", "vigas_alavanca", "consolos"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -3199,6 +3337,12 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                 saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
                                             (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
                                              furo.distancia), (None,), (), relacoes, furo))
+        for consolo in getattr(pav, "consolos", ()):  # P.12e1c: hospedado no pilar ou na viga
+            relacoes = (("hospedeiro", consolo.hospedeiro_id), ("familia", consolo.familia_id))
+            if fica(relacoes):
+                saida.append(ElementoFisico(consolo.id, consolo.revisao, "Consolo", consolo.nome, (pav.id,),
+                                            (consolo.rebaixo, consolo.direcao, consolo.afastamento, consolo.posicao,
+                                             consolo.lado), (None,), (), relacoes, consolo))
         for bordo in pav.bordos if aponta_para is None else ():    # J.2f: sem seção nem material; só a linha
             saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
                                         tuple(bordo.pontos), (None,), (), (), bordo))

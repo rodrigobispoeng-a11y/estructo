@@ -51,7 +51,9 @@ ESFORCOS_E_ARMADURAS = ("formas", "grelhas", "portico", "lajes", "vigas", "pilar
 ATALHOS = {"Somente esforços": SOMENTE_ESFORCOS, "Esforços e armaduras": ESFORCOS_E_ARMADURAS, "Tudo": CHAVES}
 DO_PAVIMENTO = ("lajes", "vigas", "pilares")   # o que roda numa planta isolada, com os esforços do global
 
-SEM_EXECUCAO = ("incendio", "metalicas", "outros")   # grupos do plano que o global ainda não calcula
+SEM_EXECUCAO = ("metalicas", "outros")   # grupos do plano que o global ainda não calcula
+
+INCENDIO = "incendio"     # INC.3: lê o TRRF do projeto, fora das assinaturas do edifício; refeita a cada global
 
 GLOBAL, PAVIMENTO = "global", "pavimento"
 RODA, BLOQUEADO, FORA, SO_GLOBAL = "Roda", "Bloqueado", "Não escolhido", "Só no global"
@@ -78,7 +80,13 @@ CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_niv
 
 def sem_desenho(dados: dict) -> dict:
     """Dados de um elemento sem os campos de desenho, também nas exceções do pavimento-tipo."""
-    dados = {k: v for k, v in dados.items() if k not in CAMPOS_DE_DESENHO}
+    # PRE.4: a marca «moldada no local», a seção e o dente da peça no padrão saem, para as assinaturas e os hashes já
+    # gravados continuarem valendo
+    from estructo.modelo.elementos import VIGA_PECA
+    dados = {k: v for k, v in dados.items()
+             if k not in CAMPOS_DE_DESENHO and not (k == "moldada_no_local" and v is False)
+             and not (k in VIGA_PECA and v == VIGA_PECA[k])
+             and not (k == "consolos" and not v)}                 # P.12e1c: a planta sem consolo, como antes dele
     if isinstance(dados.get("excecoes"), dict):
         dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in dados["excecoes"].items()}
@@ -107,8 +115,14 @@ def assinatura_formas(edificio, pavimento, fora=()) -> str:
                       or pavimento.id in (p.nasce_pavimento_id, p.morre_pavimento_id)), key=lambda d: d["id"])
     planta = _sem(pavimento, "vigas", *fora)
     for campo in fora:
-        if hasattr(pavimento, campo):
+        if hasattr(pavimento, campo) and campo != "consolos":
             planta[campo] = []
+    if "consolos" in fora:
+        planta.pop("consolos", None)
+    elif planta.get("consolos"):                         # P.12e1c: com as medidas, que ficam na família do edifício
+        usadas = {c["familia_id"] for c in planta["consolos"]}
+        planta["consolos"] = [[{k: v for k, v in c.items() if k != "revisao"} for c in planta["consolos"]],
+                              [asdict(f) for f in edificio.familias_consolo if f.id in usadas]]
     for lista in ("lajes", "aberturas", "furos_viga"):   # revisão J.1j M1: o título da laje (grip) também é só desenho
         if isinstance(planta.get(lista), list):
             planta[lista] = [sem_desenho(x) if isinstance(x, dict) else x for x in planta[lista]]
@@ -134,7 +148,7 @@ def assinatura_edificio(edificio, criterios=()) -> str:
     """Dados do edifício (materiais, modelo, corpos, juntas, vento, fundação, nome), o conjunto de pilares (um pilar
     sem lance em nenhuma planta também conta) e os critérios do projeto (D-16)."""
     from estructo.modelo.pre_moldado import criterios_lidos, sem_dados_inativos
-    dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "id"))
+    dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "familias_consolo", "id"))
     crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
     return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
 
@@ -156,7 +170,8 @@ def assinaturas(edificio, criterios=()) -> dict[str, str]:
 # FA.3 (Eng. Rodrigo, 17/12/2026 8h40 Cuiabá: «por que recalcular a grelha para inserir um simples furo em viga?»): o
 # furo em viga (J.3b) só entra na verificação da viga (13.2.5.1, `vigas.entrada`, no processamento do pavimento); nem a
 # grelha nem o pórtico o leem (oráculo em tests/test_furo_viga_fora_da_analise_fa3.py).
-FORA_DA_ANALISE = ("cabos_laje", "furos_viga")
+# P.12e1c: o consolo lançado ainda não entra na grelha nem no pórtico (PRE.6); muda a fôrma e o detalhamento.
+FORA_DA_ANALISE = ("cabos_laje", "furos_viga", "consolos")
 
 
 def assinaturas_da_analise(edificio, criterios=()) -> dict[str, str]:
@@ -190,9 +205,9 @@ def assinatura_do_detalhamento(edificio, criterios=(), da_analise: dict | None =
     pede outra grelha (FA.3) mas muda a viga. Os cabos em planta ficam fora: o «Gerar detalhamento» os acrescenta
     depois do global. `da_analise`: as `assinaturas_da_analise` já calculadas."""
     partes = dict(da_analise or assinaturas_da_analise(edificio, criterios))
-    fora = tuple(c for c in FORA_DA_ANALISE if c != "furos_viga")
+    fora = tuple(c for c in FORA_DA_ANALISE if c not in ("furos_viga", "consolos"))
     for p in edificio.pavimentos:
-        if p.furos_viga:
+        if p.furos_viga or p.consolos:
             partes[p.id] = assinatura_formas(edificio, p, fora)
     return _resumo(partes)
 
@@ -256,8 +271,9 @@ class Plano:
 
 
 def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL, grupos=CHAVES,
-                 pavimento_id: str = "", criterios=(), da_analise: dict | None = None) -> Plano:
-    """`da_analise`: as `assinaturas_da_analise` do modelo de agora já calculadas (a janela, modal, as faz uma vez)."""
+                 pavimento_id: str = "", criterios=(), da_analise: dict | None = None, trrf: int | None = None) -> Plano:
+    """`da_analise`: as `assinaturas_da_analise` do modelo de agora já calculadas (a janela, modal, as faz uma vez).
+    `trrf`: o tempo a verificar em incêndio (`execucao_global.trrf_do_projeto`); 0 avisa que o passo não roda."""
     if registro.existe and da_analise is None:
         da_analise = assinaturas_da_analise(edificio, criterios)
     alteradas = tuple(plantas_alteradas(edificio, registro, criterios, da_analise)) if registro.existe else ()
@@ -276,10 +292,14 @@ def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL
         motivo_global = ""
 
     def motivo(chave: str) -> str:
+        if chave == INCENDIO and trrf == 0:
+            return "sem TRRF a verificar (Projeto › Incêndio)"
         if motivo_global:
             return motivo_global
         if chave in SEM_EXECUCAO:
             return "ainda sem execução"
+        if chave == INCENDIO:
+            return "refeita a cada processamento"
         if chave in em_dia:
             return "em dia" + (f" (processado em {registro.data})" if registro.data else "")
         return "falta o detalhamento com o modelo de agora"

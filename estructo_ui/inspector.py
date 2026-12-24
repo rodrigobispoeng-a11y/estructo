@@ -557,7 +557,7 @@ class Inspector(QWidget):
             grupo.botao.setChecked(True)
 
     def _atualizar_figura(self) -> None:
-        self.figura.definir({chave: self.campos[chave].valor() for chave in ("b", "h", "forma")
+        self.figura.definir({chave: self.campos[chave].valor() for chave in self.figura.CAMPOS
                              if chave in self.campos and hasattr(self.campos[chave], "valor")})
 
     def _reavaliar_ocultos(self, filtrar: bool = True) -> None:

@@ -159,7 +159,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
-                    "sapatas", "vigas_alavanca", "cortinas", "cargas_pontuais",
+                    "sapatas", "vigas_alavanca", "cortinas", "consolos", "cargas_pontuais",
                     "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "cargas_empuxo")
 
 
@@ -186,6 +186,9 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "Sapata":                               # P.6i1
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura,
                  altura_borda=obj.altura_borda, modelo=obj.tipo, pilares=list(obj.pilares))
+    elif tipo == "Consolo":                              # P.12e1c
+        r.update(familia_id=obj.familia_id, hospedeiro_id=obj.hospedeiro_id, rebaixo=obj.rebaixo,
+                 direcao=_graus(obj.direcao), afastamento=obj.afastamento, posicao=obj.posicao, lado=obj.lado)
     elif tipo == "VigaAlavanca":
         r.update(b=_cm(obj.b), h=_cm(obj.h), sapata_divisa=obj.sapata_divisa, equilibrio=obj.equilibrio)
     elif tipo == "CargaPontual":                         # M.2i: em tf e tf·m, como a tela
@@ -1260,14 +1263,17 @@ def resumo_do_global(edificio, r, nomes_pav: dict[str, str]) -> dict:
     blocos = [] if r.blocos is None else [
         {"id": b.bloco_id, "nome": b.nome, "ok": b.ok, "erro": _texto_erro(getattr(b, "erro", None))}
         for b in r.blocos.ordenados()]
+    radiers = [] if r.radiers is None else [
+        *({"id": z.laje_id, "nome": z.nome, "ok": z.ok, "erro": "", "avisos": list(z.avisos)} for z in r.radiers.radiers.values()),
+        *({"id": k, "nome": nome, "ok": False, "erro": erro, "avisos": []} for k, (nome, _pav, erro) in r.radiers.erros.items())]
     return {"edificio_id": edificio.id, "passos": list(r.passos), "ok": r.ok, "cancelado": r.cancelado,
             "erros": dict(r.erros), "erros_vigas": {nomes_pav.get(k, k): v for k, v in r.erros_vigas.items()},
             "duracao_s": {k: round(v, 3) for k, v in r.duracao.items()},
             "avisos_portico": list(r.avisos_portico), "vigas": vigas, "pilares": pilares, "sapatas": sapatas,
-            "blocos": blocos,
+            "blocos": blocos, "radiers": radiers,
             "contagem": {nome: {"total": len(lista), "atendem": sum(1 for x in lista if x["ok"])}
                          for nome, lista in (("vigas", vigas), ("pilares", pilares), ("sapatas", sapatas),
-                                             ("blocos", blocos))}}
+                                             ("blocos", blocos), ("radiers", radiers))}}
 
 
 @registrar("processar", PROCESSAMENTO,
@@ -1441,7 +1447,7 @@ def _processamentos_validos(projeto, edificio) -> dict:
     if guardado is None or guardado[0] != prc.assinaturas(edificio, projeto.criterios):
         return {}
     r = guardado[1]
-    return {"pilares": r.pilares, "sapatas": r.sapatas, "blocos": r.blocos, "grelhas": dict(r.vigas) or None}
+    return {"pilares": r.pilares, "sapatas": r.sapatas, "blocos": r.blocos, "radiers": r.radiers, "grelhas": dict(r.vigas) or None}
 
 
 @registrar("detalhar_elementos", MODELAGEM,

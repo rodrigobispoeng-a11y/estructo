@@ -20,46 +20,69 @@ type LacoNumpy = unsafe extern "C" fn(*mut *mut c_char, *const isize, *const isi
 /// `cblas_ddot` da OpenBLAS de inteiros de 64 bits que acompanha o numpy.
 type CblasDdot = unsafe extern "C" fn(i64, *const f64, i64, *const f64, i64) -> f64;
 
-/// Soma par a par do numpy (`pairwise_sum` de numpy/_core/src/umath/loops_utils.h.src).
-fn soma_par_a_par(a: &[f64]) -> f64 {
+/// O bloco de até 128 valores da soma par a par do numpy, com 8 acumuladores.
+#[inline(always)]
+fn soma_do_bloco(a: &[f64]) -> f64 {
     let n = a.len();
     if n < 8 {
         let mut res = 0.0f64;
         for &x in a {
             res += x;
         }
-        res
-    } else if n <= 128 {
-        let mut r = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]];
-        let mut i = 8;
-        let fim = n - (n % 8);
-        while i < fim {
-            for j in 0..8 {
-                r[j] += a[i + j];
-            }
-            i += 8;
-        }
-        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        while i < n {
-            res += a[i];
-            i += 1;
-        }
-        res
-    } else {
-        let mut n2 = n / 2;
-        n2 -= n2 % 8;
-        soma_par_a_par(&a[..n2]) + soma_par_a_par(&a[n2..])
+        return res;
     }
+    let mut oitos = a.chunks_exact(8);
+    let mut r: [f64; 8] = oitos.next().unwrap().try_into().unwrap();
+    for c in &mut oitos {
+        for (x, y) in r.iter_mut().zip(c) {
+            *x += y;
+        }
+    }
+    let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+    for &x in oitos.remainder() {
+        res += x;
+    }
+    res
+}
+
+/// Soma par a par do numpy (`pairwise_sum` de numpy/_core/src/umath/loops_utils.h.src).
+fn soma_par_a_par(a: &[f64]) -> f64 {
+    let n = a.len();
+    if n <= 128 {
+        return soma_do_bloco(a);
+    }
+    let mut n2 = n / 2;
+    n2 -= n2 % 8;
+    soma_par_a_par(&a[..n2]) + soma_par_a_par(&a[n2..])
+}
+
+/// `soma_par_a_par` com as instruções AVX2 (a mesma soma, na mesma ordem).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn soma_par_a_par_avx2(a: &[f64]) -> f64 {
+    let n = a.len();
+    if n <= 128 {
+        return soma_do_bloco(a);
+    }
+    let mut n2 = n / 2;
+    n2 -= n2 % 8;
+    soma_par_a_par_avx2(&a[..n2]) + soma_par_a_par_avx2(&a[n2..])
 }
 
 /// `float(x.sum())` de um vetor float64 contíguo: a identidade 0,0 mais a soma par a par.
-#[inline]
-fn soma_numpy(a: &[f64]) -> f64 {
+/// `AVX2`: quem chama já conferiu que o processador tem AVX2.
+#[inline(always)]
+fn soma_numpy<const AVX2: bool>(a: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86_64")]
+    if AVX2 {
+        // SAFETY: só as versões `…_avx2`, chamadas depois da conferência do processador, usam AVX2 = true
+        return 0.0 + unsafe { soma_par_a_par_avx2(a) };
+    }
     0.0 + soma_par_a_par(a)
 }
 
 /// `np.maximum(a, b)` e `np.minimum(a, b)` sem NaN.
-#[inline]
+#[inline(always)]
 fn np_max(a: f64, b: f64) -> f64 {
     if a >= b {
         a
@@ -67,7 +90,7 @@ fn np_max(a: f64, b: f64) -> f64 {
         b
     }
 }
-#[inline]
+#[inline(always)]
 fn np_min(a: f64, b: f64) -> f64 {
     if a <= b {
         a
@@ -77,7 +100,7 @@ fn np_min(a: f64, b: f64) -> f64 {
 }
 
 /// `np.clip(x, lo, hi)` sem NaN.
-#[inline]
+#[inline(always)]
 fn np_clip(x: f64, lo: f64, hi: f64) -> f64 {
     let m = if x > lo { x } else { lo };
     if m < hi {
@@ -85,6 +108,20 @@ fn np_clip(x: f64, lo: f64, hi: f64) -> f64 {
     } else {
         hi
     }
+}
+
+/// Cinco vetores de n posições (u, v, peso × tensão, peso × tangente, v³) e as nove parcelas a somar, todos do mesmo
+/// bloco reaproveitado de memória.
+#[allow(clippy::type_complexity)]
+#[inline]
+fn partes(bl: &mut Vec<f64>, n: usize) -> (&mut [f64], &mut [f64], &mut [f64], &mut [f64], &mut [f64], [&mut [f64]; 9]) {
+    let n = n.max(1);
+    if bl.len() < 14 * n {
+        bl.resize(14 * n, 0.0);
+    }
+    let mut it = bl.chunks_exact_mut(n);
+    let mut um = || it.next().unwrap();
+    (um(), um(), um(), um(), um(), std::array::from_fn(|_| um()))
 }
 
 struct Laco {
@@ -215,7 +252,7 @@ pub struct SecaoNucleo {
 
 impl SecaoNucleo {
     /// `Concreto.tensao` (parábola-retângulo, n = 2: `(1 − t) ** 2.0` é o `np.square` do numpy, x·x).
-    #[inline]
+    #[inline(always)]
     fn tensao(&self, e: f64) -> f64 {
         let t = np_clip(e / self.ec2, 0.0, 1.0);
         let r = 1.0 - t;
@@ -223,7 +260,7 @@ impl SecaoNucleo {
     }
 
     /// `Concreto.tangente` (n = 2: `(1 − t) ** 1.0` = 1 − t; o coeficiente σpico·n/εc2 vem da ponte, mesma conta).
-    #[inline]
+    #[inline(always)]
     fn tangente(&self, e: f64) -> f64 {
         let dentro = (e > 0.0) & (e < self.ec2);
         let t = np_clip(e / self.ec2, 0.0, 1.0);
@@ -335,44 +372,50 @@ impl SecaoNucleo {
     }
 
     /// (N, Mx, My, K em 9 valores por linha) de `integracao.esforcos` no plano (e0, φx, φy); None no plano uniforme
-    /// (fica com a referência em Python).
+    /// (fica com a referência em Python). PG.70: por blocos vetorizáveis, como `resultantes_cru`.
     pub(crate) fn esforcos_cru(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64, [f64; 9])> {
         // ---- _integrais_tensao_e_tangente
-        let (gx, gy) = (phi_y, phi_x);
-        let g = self.hipot.par(gx, gy);
+        let g = self.hipot.par(phi_y, phi_x);
         if g * self.escala < 1e-13 {
             return None;
         }
-        let (c, s_) = (gx / g, gy / g);
-        let mut qs: Vec<f64> = self.quebras.iter().map(|&q| (q - e0) / g).collect();
-        // np.sort (ordenação por inserção nos vetores curtos: só move o que é estritamente menor)
-        for i in 1..qs.len() {
-            let mut j = i;
-            while j > 0 && qs[j] < qs[j - 1] {
-                qs.swap(j, j - 1);
-                j -= 1;
-            }
+        thread_local! {
+            static BLOCOS: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
         }
-        let nq = qs.len();
-        let nseg = nq + 1;
+        BLOCOS.with(|b| {
+            let bl = &mut *b.borrow_mut();
+            #[cfg(target_arch = "x86_64")]
+            if std::arch::is_x86_feature_detected!("avx2") {
+                // SAFETY: o processador tem AVX2 (conferido na linha acima)
+                return Some(unsafe { self.esforcos_avx2(e0, phi_x, phi_y, g, bl) });
+            }
+            Some(self.esforcos_blocos::<false>(e0, phi_x, phi_y, g, bl))
+        })
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn esforcos_avx2(&self, e0: f64, phi_x: f64, phi_y: f64, g: f64, bl: &mut Vec<f64>) -> (f64, f64, f64, [f64; 9]) {
+        self.esforcos_blocos::<true>(e0, phi_x, phi_y, g, bl)
+    }
+
+    #[inline(always)]
+    fn esforcos_blocos<const AVX2: bool>(&self, e0: f64, phi_x: f64, phi_y: f64, g: f64, bl: &mut Vec<f64>) -> (f64, f64, f64, [f64; 9]) {
+        let (c, s_) = (phi_y / g, phi_x / g);
+        let nq = self.quebras.len();
+        let mut fixo = [0.0f64; 8];
+        let mut maior = Vec::new();
+        let qs = self.quebras_em_ordem(e0, g, &mut fixo, &mut maior);
         let ng = self.nos.len();
-        let mut js = [[0.0f64; 3]; 3]; // J da tensão (só os termos usados: [0][0], [0][1], [1][0])
-        let mut jt = [[0.0f64; 3]; 3]; // J da tangente
-        let mut u = Vec::new();
-        let mut v = Vec::new();
-        let mut w = Vec::new();
-        let mut uu = Vec::new();
-        let mut vv = Vec::new();
-        let mut v3 = Vec::new();
-        let mut wf = Vec::new();
-        let mut tmp = Vec::new();
-        let mut tmp2 = Vec::new();
-        let mut p = vec![0.0f64; nq + 2];
+        let (nos, pesos) = (&self.nos[..ng], &self.pesos[..ng]);
+        // J da tensão (só [0][0], [0][1] e [1][0]) e J da tangente ([0][0..3], [1][0..2] e [2][0])
+        let mut j = [0.0f64; 9];
+        const DIVISOR: [f64; 9] = [1.0, 2.0, 1.0, 1.0, 2.0, 3.0, 1.0, 2.0, 1.0];
         let neg_s = -s_;
         for anel in &self.aneis {
-            u.clear();
-            v.clear();
-            w.clear();
+            let total = anel.x0.len() * (nq + 1) * ng;
+            let (us, vs, w_s, w_t, v3, mut p) = partes(bl, total);
+            let mut n = 0usize;
             for i in 0..anel.x0.len() {
                 let (x0, y0, x1, y1) = (anel.x0[i], anel.y0[i], anel.x1[i], anel.y1[i]);
                 let ua = c * x0 + s_ * y0;
@@ -385,86 +428,84 @@ impl SecaoNucleo {
                 let lo = np_min(ua, ub);
                 let hi = np_max(ua, ub);
                 let sobe = ub > ua;
-                p[0] = ua;
-                for j in 0..nq {
-                    let q = if sobe { qs[j] } else { qs[nq - 1 - j] };
-                    p[j + 1] = np_min(np_max(q, lo), hi);
-                }
-                p[nq + 1] = ub;
                 let incl = (vb - va) / (ub - ua);
-                for sg in 0..nseg {
-                    let (a_, b_) = (p[sg], p[sg + 1]);
+                let mut a_ = ua;
+                for sg in 0..(nq + 1) {
+                    let b_ = if sg == nq {
+                        ub
+                    } else {
+                        let q = if sobe { qs[sg] } else { qs[nq - 1 - sg] };
+                        np_min(np_max(q, lo), hi)
+                    };
                     let h = 0.5 * (b_ - a_);
                     let m = 0.5 * (a_ + b_);
+                    let (u, v) = (&mut us[n..n + ng], &mut vs[n..n + ng]);
+                    let (ws, wt) = (&mut w_s[n..n + ng], &mut w_t[n..n + ng]);
                     for k in 0..ng {
-                        let uk = h * self.nos[k] + m;
-                        u.push(uk);
-                        w.push(h * self.pesos[k]);
-                        v.push(va + incl * (uk - ua));
+                        let uk = h * nos[k] + m;
+                        let w = h * pesos[k];
+                        let e = e0 + g * uk;
+                        u[k] = uk;
+                        v[k] = va + incl * (uk - ua);
+                        ws[k] = w * self.tensao(e);
+                        wt[k] = w * self.tangente(e);
                     }
+                    n += ng;
+                    a_ = b_;
                 }
             }
-            let n = u.len();
             if n == 0 {
                 continue;
             }
-            uu.clear();
-            uu.extend(u.iter().map(|&x| x * x));
-            vv.clear();
-            vv.extend(v.iter().map(|&x| x * x));
-            v3.clear();
-            v3.resize(n, 0.0);
-            self.potencia.escalar(&v, 3.0, &mut v3);
-            for (funcao, jj) in [(0, &mut js), (1, &mut jt)] {
-                wf.clear();
+            // v³ só onde a tangente não é nula: 0·v³ é o zero com o sinal de v, o mesmo de 0·v (a potência do numpy é a
+            // conta mais cara daqui); `p0` e `p1` servem de rascunho dos pontos juntados
+            {
+                let (juntos, cubos) = p.split_at_mut(1);
+                let (juntos, cubos) = (&mut *juntos[0], &mut *cubos[0]);
+                let mut m = 0usize;
                 for i in 0..n {
-                    let e = e0 + g * u[i];
-                    let f = if funcao == 0 {
-                        self.tensao(e)
-                    } else {
-                        self.tangente(e)
-                    };
-                    wf.push(w[i] * f);
+                    juntos[m] = vs[i];
+                    m += usize::from(w_t[i] != 0.0);
                 }
-                for pp in 0..3usize {
-                    if funcao == 0 && pp > 1 {
-                        break; // a tensão só usa J[0][0], J[0][1] e J[1][0]
-                    }
-                    let up: &[f64] = match pp {
-                        0 => &wf,
-                        _ => {
-                            tmp.clear();
-                            let pot = if pp == 1 { &u } else { &uu };
-                            tmp.extend(wf.iter().zip(pot.iter()).map(|(a, b)| a * b));
-                            &tmp
-                        }
-                    };
-                    for q in 0..(3 - pp) {
-                        if funcao == 0 && (pp + q) > 1 {
-                            break;
-                        }
-                        let pv: &[f64] = match q {
-                            0 => &v,
-                            1 => &vv,
-                            _ => &v3,
-                        };
-                        tmp2.clear();
-                        tmp2.extend(up.iter().zip(pv.iter()).map(|(a, b)| a * b));
-                        jj[pp][q] -= soma_numpy(&tmp2) / ((q + 1) as f64);
-                    }
+                self.potencia.escalar(&juntos[..m], 3.0, &mut cubos[..m]);
+                let mut m = 0usize;
+                for i in 0..n {
+                    v3[i] = if w_t[i] != 0.0 { cubos[m] } else { vs[i] };
+                    m += usize::from(w_t[i] != 0.0);
                 }
+            }
+            let (u, v, ws, wt, v3) = (&us[..n], &vs[..n], &w_s[..n], &w_t[..n], &v3[..n]);
+            let [p0, p1, p2, p3, p4, p5, p6, p7, p8] = p.map(|x| &mut x[..n]);
+            for i in 0..n {
+                let (ui, vi) = (u[i], v[i]);
+                let vv = vi * vi;
+                p0[i] = ws[i] * vi;
+                p1[i] = ws[i] * vv;
+                p2[i] = (ws[i] * ui) * vi;
+                p3[i] = wt[i] * vi;
+                p4[i] = wt[i] * vv;
+                p5[i] = wt[i] * v3[i];
+            }
+            for i in 0..n {
+                let (ui, vi) = (u[i], v[i]);
+                let wu = wt[i] * ui;
+                p6[i] = wu * vi;
+                p7[i] = wu * (vi * vi);
+                p8[i] = (wt[i] * (ui * ui)) * vi;
+            }
+            for (t, parte) in [&*p0, &*p1, &*p2, &*p3, &*p4, &*p5, &*p6, &*p7, &*p8].into_iter().enumerate() {
+                j[t] -= soma_numpy::<AVX2>(parte) / DIVISOR[t];
             }
         }
         // I da tensão (grau 1) e da tangente (grau 2), como no Python
-        let is00 = js[0][0];
-        let is10 = c * js[1][0] - s_ * js[0][1];
-        let is01 = s_ * js[1][0] + c * js[0][1];
-        let it00 = jt[0][0];
-        let it10 = c * jt[1][0] - s_ * jt[0][1];
-        let it01 = s_ * jt[1][0] + c * jt[0][1];
-        let it20 = c * c * jt[2][0] - 2.0 * c * s_ * jt[1][1] + s_ * s_ * jt[0][2];
-        let it02 = s_ * s_ * jt[2][0] + 2.0 * c * s_ * jt[1][1] + c * c * jt[0][2];
-        let it11 = c * s_ * jt[2][0] + (c * c - s_ * s_) * jt[1][1] - c * s_ * jt[0][2];
+        let [is00, js01, js10, it00, jt01, jt02, jt10, jt11, jt20] = j;
+        let is10 = c * js10 - s_ * js01;
+        let is01 = s_ * js10 + c * js01;
+        let it10 = c * jt10 - s_ * jt01;
+        let it01 = s_ * jt10 + c * jt01;
+        let it20 = c * c * jt20 - 2.0 * c * s_ * jt11 + s_ * s_ * jt02;
+        let it02 = s_ * s_ * jt20 + 2.0 * c * s_ * jt11 + c * c * jt02;
+        let it11 = c * s_ * jt20 + (c * c - s_ * s_) * jt11 - c * s_ * jt02;
         // _montar
         let (n_c, mx_c, my_c) = (is00, is01, is10);
         let kc = [it00, it01, it10, it01, it02, it11, it10, it11, it20];
@@ -472,32 +513,37 @@ impl SecaoNucleo {
         let (mut nb, mut mxb, mut myb) = (0.0f64, 0.0f64, 0.0f64);
         let mut kb = [0.0f64; 9];
         for gr in &self.barras {
-            let nbar = gr.x.len();
-            let mut f = Vec::with_capacity(nbar);
-            let mut k = Vec::with_capacity(nbar);
-            for i in 0..nbar {
-                let e = e0 + phi_x * gr.y[i] + phi_y * gr.x[i];
+            let n = gr.x.len();
+            let (_, _, _, _, _, p) = partes(bl, n);
+            let [f, fy, fx, k, ky, kx, kxy, kyy, kxx] = p.map(|x| &mut x[..n]);
+            let (x, y, a) = (&gr.x[..n], &gr.y[..n], &gr.a[..n]);
+            for i in 0..n {
+                let e = e0 + phi_x * y[i] + phi_y * x[i];
                 let mut sig = np_clip(e * gr.es * 1000.0, -gr.fyd, gr.fyd);
                 let mut et = if e.abs() < gr.eps_yd { gr.es1000 } else { 0.0 };
                 if self.descontar {
                     sig -= self.tensao(e);
                     et -= self.tangente(e);
                 }
-                f.push(sig * gr.a[i]);
-                k.push(et * gr.a[i]);
+                f[i] = sig * a[i];
+                k[i] = et * a[i];
             }
-            let prod = |a: &[f64], b: &[f64]| -> Vec<f64> {
-                a.iter().zip(b.iter()).map(|(x, y)| x * y).collect()
-            };
-            nb += soma_numpy(&f);
-            mxb += soma_numpy(&prod(&f, &gr.y));
-            myb += soma_numpy(&prod(&f, &gr.x));
-            let ky = prod(&k, &gr.y);
-            let kx = prod(&k, &gr.x);
-            let (s_k, s_ky, s_kx) = (soma_numpy(&k), soma_numpy(&ky), soma_numpy(&kx));
-            let s_kxy = soma_numpy(&prod(&kx, &gr.y));
-            let s_yy = soma_numpy(&prod(&ky, &gr.y));
-            let s_xx = soma_numpy(&prod(&kx, &gr.x));
+            for i in 0..n {
+                fy[i] = f[i] * y[i];
+                fx[i] = f[i] * x[i];
+                ky[i] = k[i] * y[i];
+                kx[i] = k[i] * x[i];
+            }
+            for i in 0..n {
+                kxy[i] = kx[i] * y[i];
+                kyy[i] = ky[i] * y[i];
+                kxx[i] = kx[i] * x[i];
+            }
+            nb += soma_numpy::<AVX2>(f);
+            mxb += soma_numpy::<AVX2>(fy);
+            myb += soma_numpy::<AVX2>(fx);
+            let (s_k, s_ky, s_kx) = (soma_numpy::<AVX2>(k), soma_numpy::<AVX2>(ky), soma_numpy::<AVX2>(kx));
+            let (s_kxy, s_yy, s_xx) = (soma_numpy::<AVX2>(kxy), soma_numpy::<AVX2>(kyy), soma_numpy::<AVX2>(kxx));
             let m = [s_k, s_ky, s_kx, s_ky, s_yy, s_kxy, s_kx, s_kxy, s_xx];
             for i in 0..9 {
                 kb[i] += m[i];
@@ -507,7 +553,31 @@ impl SecaoNucleo {
         for i in 0..9 {
             kt[i] = kc[i] + kb[i];
         }
-        Some((n_c + nb, mx_c + mxb, my_c + myb, kt))
+        (n_c + nb, mx_c + mxb, my_c + myb, kt)
+    }
+
+    /// As quebras do diagrama em u, `(q − e0)/g`, em ordem crescente (`np.sort`: a ordenação por inserção dos vetores
+    /// curtos só move o que é estritamente menor); até 8 em `fixo`, sem alocar.
+    #[inline(always)]
+    fn quebras_em_ordem<'a>(&self, e0: f64, g: f64, fixo: &'a mut [f64; 8], maior: &'a mut Vec<f64>) -> &'a mut [f64] {
+        let nq = self.quebras.len();
+        let qs: &mut [f64] = if nq <= 8 {
+            &mut fixo[..nq]
+        } else {
+            maior.resize(nq, 0.0);
+            maior
+        };
+        for (d, &q) in qs.iter_mut().zip(&self.quebras) {
+            *d = (q - e0) / g;
+        }
+        for i in 1..nq {
+            let mut j = i;
+            while j > 0 && qs[j] < qs[j - 1] {
+                qs.swap(j, j - 1);
+                j -= 1;
+            }
+        }
+        qs
     }
 
     /// `equilibrio._newton` (PG.46) a partir do plano `x` com o resíduo `res` e a tangente `k` já avaliados nele:
@@ -642,27 +712,51 @@ impl SecaoNucleo {
 
 impl SecaoNucleo {
     /// `_resultantes_inclinado` (grau 1, sem a tangente) com g já calculado; nenhum lado é pulado só se `todos`.
+    /// PG.70: a mesma conta por blocos de um trecho (os 8 pontos de Gauss) em vetores reaproveitados, que o compilador
+    /// põe nas instruções de 4 números do processador (AVX2) quando ele as tem. Cada multiplicação, soma e divisão é a
+    /// de antes, sem FMA, e as somas têm a mesma ordem: o valor é igual bit a bit.
     fn resultantes_cru(&self, e0: f64, phi_x: f64, phi_y: f64, g: f64) -> (f64, f64, f64) {
+        thread_local! {
+            static BLOCOS: std::cell::RefCell<[Vec<f64>; 3]> = const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+        }
+        BLOCOS.with(|b| {
+            let bl = &mut *b.borrow_mut();
+            #[cfg(target_arch = "x86_64")]
+            if std::arch::is_x86_feature_detected!("avx2") {
+                // SAFETY: o processador tem AVX2 (conferido na linha acima)
+                return unsafe { self.resultantes_avx2(e0, phi_x, phi_y, g, bl) };
+            }
+            self.resultantes_blocos::<false>(e0, phi_x, phi_y, g, bl)
+        })
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn resultantes_avx2(&self, e0: f64, phi_x: f64, phi_y: f64, g: f64, bl: &mut [Vec<f64>; 3]) -> (f64, f64, f64) {
+        self.resultantes_blocos::<true>(e0, phi_x, phi_y, g, bl)
+    }
+
+    #[inline(always)]
+    fn resultantes_blocos<const AVX2: bool>(&self, e0: f64, phi_x: f64, phi_y: f64, g: f64, bl: &mut [Vec<f64>; 3]) -> (f64, f64, f64) {
+        let [a0, a1, a2] = bl;
         let (gx, gy) = (phi_y, phi_x);
         let (c, s_) = (gx / g, gy / g);
-        let mut qs: Vec<f64> = self.quebras.iter().map(|&q| (q - e0) / g).collect();
-        for i in 1..qs.len() {
-            let mut j = i;
-            while j > 0 && qs[j] < qs[j - 1] {
-                qs.swap(j, j - 1);
-                j -= 1;
-            }
-        }
-        let nq = qs.len();
+        let nq = self.quebras.len();
+        let mut fixo = [0.0f64; 8];
+        let mut maior = Vec::new();
+        let qs = self.quebras_em_ordem(e0, g, &mut fixo, &mut maior);
         let ng = self.nos.len();
+        let (nos, pesos) = (&self.nos[..ng], &self.pesos[..ng]);
         let (mut j00, mut j01, mut j10) = (0.0f64, 0.0f64, 0.0f64);
-        let mut p = vec![0.0f64; nq + 2];
-        let (mut a0, mut a1, mut a2) = (Vec::new(), Vec::new(), Vec::new());
         let neg_s = -s_;
         for anel in &self.aneis {
-            a0.clear();
-            a1.clear();
-            a2.clear();
+            let total = anel.x0.len() * (nq + 1) * ng;
+            for v in [&mut *a0, &mut *a1, &mut *a2] {
+                if v.len() < total {
+                    v.resize(total, 0.0);
+                }
+            }
+            let mut n = 0usize;
             for i in 0..anel.x0.len() {
                 let (x0, y0, x1, y1) = (anel.x0[i], anel.y0[i], anel.x1[i], anel.y1[i]);
                 let ua = c * x0 + s_ * y0;
@@ -675,57 +769,62 @@ impl SecaoNucleo {
                 let lo = np_min(ua, ub);
                 let hi = np_max(ua, ub);
                 let sobe = ub > ua;
-                p[0] = ua;
-                for j in 0..nq {
-                    let q = if sobe { qs[j] } else { qs[nq - 1 - j] };
-                    p[j + 1] = np_min(np_max(q, lo), hi);
-                }
-                p[nq + 1] = ub;
                 let incl = (vb - va) / (ub - ua);
+                let mut a_ = ua;
                 for sg in 0..(nq + 1) {
-                    let (a_, b_) = (p[sg], p[sg + 1]);
+                    let b_ = if sg == nq {
+                        ub
+                    } else {
+                        let q = if sobe { qs[sg] } else { qs[nq - 1 - sg] };
+                        np_min(np_max(q, lo), hi)
+                    };
                     let h = 0.5 * (b_ - a_);
                     let m = 0.5 * (a_ + b_);
+                    let (s0, s1, s2) = (&mut a0[n..n + ng], &mut a1[n..n + ng], &mut a2[n..n + ng]);
                     for k in 0..ng {
-                        let u = h * self.nos[k] + m;
-                        let w = h * self.pesos[k];
+                        let u = h * nos[k] + m;
+                        let w = h * pesos[k];
                         let v = va + incl * (u - ua);
                         let wf = w * self.tensao(e0 + g * u);
-                        a0.push(wf * v);
-                        a1.push(wf * (v * v));
-                        a2.push((wf * u) * v);
+                        s0[k] = wf * v;
+                        s1[k] = wf * (v * v);
+                        s2[k] = (wf * u) * v;
                     }
+                    n += ng;
+                    a_ = b_;
                 }
             }
-            if a0.is_empty() {
+            if n == 0 {
                 continue;
             }
-            j00 -= soma_numpy(&a0);
-            j01 -= soma_numpy(&a1) / 2.0;
-            j10 -= soma_numpy(&a2);
+            j00 -= soma_numpy::<AVX2>(&a0[..n]);
+            j01 -= soma_numpy::<AVX2>(&a1[..n]) / 2.0;
+            j10 -= soma_numpy::<AVX2>(&a2[..n]);
         }
         let (mut n, mut mx, mut my) = (j00, s_ * j10 + c * j01, c * j10 - s_ * j01);
         for gr in &self.barras {
-            let nbar = gr.x.len();
-            let (mut f, mut fy, mut fx) = (
-                Vec::with_capacity(nbar),
-                Vec::with_capacity(nbar),
-                Vec::with_capacity(nbar),
-            );
-            for i in 0..nbar {
-                let e = e0 + phi_x * gr.y[i] + phi_y * gr.x[i];
+            let nb = gr.x.len();
+            for v in [&mut *a0, &mut *a1, &mut *a2] {
+                if v.len() < nb {
+                    v.resize(nb, 0.0);
+                }
+            }
+            let (x, y, a) = (&gr.x[..nb], &gr.y[..nb], &gr.a[..nb]);
+            let (f, fy, fx) = (&mut a0[..nb], &mut a1[..nb], &mut a2[..nb]);
+            for i in 0..nb {
+                let e = e0 + phi_x * y[i] + phi_y * x[i];
                 let mut sig = np_min(np_max(e * gr.es * 1000.0, -gr.fyd), gr.fyd);
                 if self.descontar {
                     sig -= self.tensao(e);
                 }
-                let fi = sig * gr.a[i];
-                f.push(fi);
-                fy.push(fi * gr.y[i]);
-                fx.push(fi * gr.x[i]);
+                let fi = sig * a[i];
+                f[i] = fi;
+                fy[i] = fi * y[i];
+                fx[i] = fi * x[i];
             }
-            n += soma_numpy(&f);
-            mx += soma_numpy(&fy);
-            my += soma_numpy(&fx);
+            n += soma_numpy::<AVX2>(f);
+            mx += soma_numpy::<AVX2>(fy);
+            my += soma_numpy::<AVX2>(fx);
         }
         (n, mx, my)
     }
@@ -746,7 +845,7 @@ pub fn laco_numpy(laco: (usize, usize), x: Vec<f64>, y: f64) -> Vec<f64> {
 /// A soma do `ndarray.sum` (exposta para o teste de igualdade).
 #[pyfunction]
 pub fn soma_como_numpy(x: Vec<f64>) -> f64 {
-    soma_numpy(&x)
+    soma_numpy::<false>(&x)
 }
 
 /// `np.linalg.solve(a, b)` de 3×3 pelo laço do gufunc (conferência da ponte).

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from estructo.desenho.gerar_folhas import CATEGORIAS
+from estructo.desenho.gerar_folhas import PRE_MOLDADOS, categorias_do_edificio
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -36,7 +36,7 @@ class JanelaGerarDetalhamento(QDialog):
         caixa = QGroupBox("Etapas")
         lista = QVBoxLayout(caixa)
         self.caixas: dict[str, QCheckBox] = {}
-        for chave, rotulo in CATEGORIAS:
+        for chave, rotulo in categorias_do_edificio(edificio):
             c = QCheckBox(rotulo)
             c.setObjectName(f"gerar_{chave}")
             c.toggled.connect(lambda *_: self._atualizar())
@@ -58,7 +58,8 @@ class JanelaGerarDetalhamento(QDialog):
         self.lista_pavimentos.itemChanged.connect(lambda *_: self._atualizar())
         lp.addWidget(self.lista_pavimentos)
         lp.addLayout(_botoes_todos(self, "pavimentos", lambda v: self._todos_pavimentos(v)))
-        nota = QLabel("Pilares, fundações e contenções são do edifício e saem sempre.")
+        nota = QLabel(("Pilares, fundações, contenções e peças pré-moldadas" if PRE_MOLDADOS in self.caixas
+                       else "Pilares, fundações e contenções") + " são do edifício e saem sempre.")
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         lp.addWidget(nota)

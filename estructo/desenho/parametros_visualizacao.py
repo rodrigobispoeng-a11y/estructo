@@ -23,6 +23,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("viga.vinculacoes", "Vinculações", (("Viga", "apoio"),)),
         ("viga.nos", "Nós", (("Viga", "no"),)),
         ("viga.furos", "Furos em vigas", (("Furo de viga", "quadro"), ("Furo de viga", "titulo"))),
+        ("viga.consolos", "Consolos", (("Consolo", "contorno"), ("Consolo", "titulo"))),
         ("viga.desniveis", "Desníveis hachurados", (("Viga", "desnivel_negativo"), ("Viga", "desnivel_positivo"))),
         ("viga.protendidas", "Vigas protendidas hachuradas", (("Viga", "protendida"), ("Viga", "protendida_listras"))),
     ),

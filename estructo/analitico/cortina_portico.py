@@ -93,13 +93,68 @@ def _nos_da_planta(snap, pav, ocorrencia, cota) -> list[str]:
     return sorted(nos)
 
 
-def repartir(nos_xy: dict[str, tuple[float, float]], x: float, y: float, fx: float, fy: float) -> dict:
+def nos_ligados(snap, pav, ocorrencia, nivel: int, cota, ponto) -> list[str]:
+    """K.9d4 (D-2801): dos nós da planta na `cota` (`_nos_da_planta`), os que o plano liga ao `ponto`: os das vigas do
+    nível, seguindo de uma à outra, e os que uma laje do nível cobre. Dois núcleos com o mesmo patamar e sem viga nem laje
+    entre eles não se ajudam. Parte da viga em que o ponto está; senão, dos nós que a laje debaixo dele cobre; sem uma nem
+    outra, da viga a até 1 m. Vazio quando nada disso leva a um nó."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import pavimento_tipo as pt
+    xyz = {n.id: (n.x, n.y, n.z) for n in snap.nos}
+    na_cota = [n for n in _nos_da_planta(snap, pav, ocorrencia, cota) if abs(xyz[n][2] - cota) <= 0.05]
+    if not na_cota:
+        return []
+    pai: dict[str, str] = {}
+
+    def raiz(n):
+        while pai.setdefault(n, n) != n:
+            n = pai[n]
+        return n
+    do_nivel = {v.id for v in pav.vigas if int(getattr(v, "nivel_auxiliar", 0) or 0) == nivel}
+    barras = [b for b in snap.barras if b.tipo == "portico" and b.origem and b.origem[0].motivo == "trecho_viga"
+              and b.origem[0].elemento_id in do_nivel and b.origem[0].ocorrencia == ocorrencia]
+    da_viga = {n for b in barras for n in (b.no_i, b.no_j)}
+    for b in barras:
+        pai[raiz(b.no_i)] = raiz(b.no_j)
+    for b in snap.barras:                                        # o nó da viga preso ao do pilar por elo rígido
+        if b.tipo == "elo_rigido" and (b.no_i in da_viga or b.no_j in da_viga):
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+    perto_da_laje = 0.30                                         # m: o eixo da viga ou do pilar da borda da laje
+    sob_o_ponto = None                                           # os nós que a laje debaixo do ponto cobre
+    for laje in pav.lajes:
+        r = pt.ler(laje, pav.id, ocorrencia)
+        if int(getattr(r, "nivel_auxiliar", 0) or 0) != nivel:
+            continue
+        c = list(r.contorno)
+        cobertos = [n for n in na_cota if pg.ponto_no_poligono(xyz[n][:2], c) != "fora"
+                    or any(pg.distancia_ponto_segmento(xyz[n][:2], a, b) <= perto_da_laje for a, b in zip(c, c[1:] + c[:1]))]
+        if pg.ponto_no_poligono(ponto, c) != "fora":
+            sob_o_ponto = (sob_o_ponto or []) + cobertos
+        for n in cobertos[1:]:
+            pai[raiz(n)] = raiz(cobertos[0])
+
+    def distancia(b):
+        return pg.distancia_ponto_segmento(ponto, xyz[b.no_i][:2], xyz[b.no_j][:2])
+    larguras = {v.id: float(pt.ler(v, pav.id, ocorrencia).b) for v in pav.vigas}
+    viga = min(barras, key=lambda b: (round(distancia(b), 6), b.id), default=None)
+    if viga is not None and distancia(viga) <= larguras[viga.origem[0].elemento_id] / 2 + 0.01:
+        bases = {raiz(viga.no_i)}
+    elif sob_o_ponto is not None:
+        bases = {raiz(n) for n in sob_o_ponto}
+    elif viga is not None and distancia(viga) <= 1.0:
+        bases = {raiz(viga.no_i)}
+    else:
+        bases = set()
+    return [n for n in na_cota if raiz(n) in bases]
+
+
+def repartir(nos_xy: dict[str, tuple[float, float]], x: float, y: float, fx: float, fy: float, mz: float = 0.0) -> dict:
     """{nó: (Fx, Fy)}: a força (fx, fy) em (x, y) repartida nos nós de um corpo rígido no plano, estaticamente
-    equivalente (soma das forças e momento em torno do centro iguais aos da força)."""
+    equivalente (soma das forças e momento em torno do centro iguais aos da força e do momento `mz`)."""
     n = len(nos_xy)
     xc = sum(p[0] for p in nos_xy.values()) / n
     yc = sum(p[1] for p in nos_xy.values()) / n
-    mc_ = (x - xc) * fy - (y - yc) * fx
+    mc_ = (x - xc) * fy - (y - yc) * fx + mz
     r2 = sum((p[0] - xc) ** 2 + (p[1] - yc) ** 2 for p in nos_xy.values())
     saida = {}
     for no, (xi, yi) in nos_xy.items():

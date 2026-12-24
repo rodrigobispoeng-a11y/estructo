@@ -159,7 +159,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
-                    "sapatas", "vigas_alavanca", "cortinas", "cargas_pontuais",
+                    "sapatas", "vigas_alavanca", "cortinas", "consolos", "cargas_pontuais",
                     "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "cargas_empuxo")
 
 
@@ -186,6 +186,9 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "Sapata":                               # P.6i1
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura,
                  altura_borda=obj.altura_borda, modelo=obj.tipo, pilares=list(obj.pilares))
+    elif tipo == "Consolo":                              # P.12e1c
+        r.update(familia_id=obj.familia_id, hospedeiro_id=obj.hospedeiro_id, rebaixo=obj.rebaixo,
+                 direcao=_graus(obj.direcao), afastamento=obj.afastamento, posicao=obj.posicao, lado=obj.lado)
     elif tipo == "VigaAlavanca":
         r.update(b=_cm(obj.b), h=_cm(obj.h), sapata_divisa=obj.sapata_divisa, equilibrio=obj.equilibrio)
     elif tipo == "CargaPontual":                         # M.2i: em tf e tf·m, como a tela
@@ -987,19 +990,30 @@ def criar_muro(edificio, pavimento_id: str, pontos: list[list[float]], tipologia
 
 @registrar("criar_escada", MODELAGEM,
            "Nova escada pelo pé e pelo topo da linha de subida (K.9b3): o topo fica no nível da planta e o pé na de "
-           "baixo; espelho perto de 17,5 cm fechando o desnível e os pisos cabendo na linha. Ajustes finos pela tela.",
-           {"pe": "m", "topo": "m"}, chave_pavimento="pavimento_id")
-def criar_escada(edificio, pavimento_id: str, pe: list[float], topo: list[float], nome: str = ""):
+           "baixo; espelho perto de 17,5 cm fechando o desnível e os pisos cabendo na linha. Em L, em U e helicoidal "
+           "(K.9d4) pedem também `direcao`, um ponto para onde a escada parte do pé; o giro sai do lado da chegada. "
+           "Ajustes finos pela tela.",
+           {"pe": "m", "topo": "m", "direcao": "m", "largura": "m"}, chave_pavimento="pavimento_id")
+def criar_escada(edificio, pavimento_id: str, pe: list[float], topo: list[float], nome: str = "", tipo: str = "Lisa",
+                 direcao: list[float] | None = None, largura: float = 1.20):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
     from estructo.modelo import escadas as esc
     pav = _pavimento(edificio, pavimento_id)
     a, b = _pontos("pe", [pe], 1)[0], _pontos("topo", [topo], 1)[0]
+    _opcao("tipo", tipo, el.TIPOS_ESCADA)
+    largura = _positivo("largura", largura)
+    if tipo in el.TIPOS_ESCADA_GIRO and direcao is None:
+        raise cmd.ComandoRecusado(f"escada {esc.eg.rotulo(tipo)}: informe `direcao`, um ponto para onde ela parte do pé")
     try:
         campos = esc.parametros_por_dois_pontos(edificio, pav.id, a, b)
+        if tipo in el.TIPOS_ESCADA_GIRO:
+            d = _pontos("direcao", [direcao], 1)[0]
+            campos |= {"pontos": [a, d], **esc.eg.campos_pelos_cliques(tipo, campos["desnivel_inicio"], a, b, d, largura,
+                                                                       esc.limites_de_conforto())}
     except ValueError as erro:
         raise cmd.ComandoRecusado(str(erro)) from erro
-    escada = el.Escada(nome=_titulo("Escada", [x.nome for x in pav.escadas], nome), **campos)
+    escada = el.Escada(nome=_titulo("Escada", [x.nome for x in pav.escadas], nome), tipo=tipo, **{"largura": largura, **campos})
     return cmd.criar(edificio, escada, pav.id)
 
 

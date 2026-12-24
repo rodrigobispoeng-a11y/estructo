@@ -492,13 +492,16 @@ class TelaInicialMixin:
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
     TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
-                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas"}
+                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas",
+                          "Consolo": "consolos"}
 
     def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
         """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do
         edifício (pilares, fundações), pelo pavimento. None se não há."""
         nome = getattr(obj, "nome", "")
         for d in edificio.documentos:
+            if d.tipo == "forma_pre_moldado":        # PRE.4: a fôrma da peça não é a armadura do elemento
+                continue
             if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
                     (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
                 return d
@@ -996,6 +999,8 @@ class TelaInicialMixin:
                                 "verificado não é sobrescrito."))
         marcas = {}
         for t in dtl.TIPOS:
+            if t == "pecas":                         # PRE.4: só geometria; sai no «Gerar detalhamento»
+                continue
             marcas[t] = QCheckBox(dtl.ROTULOS[t])
             marcas[t].setChecked(True)
             coluna.addWidget(marcas[t])
@@ -1005,7 +1010,7 @@ class TelaInicialMixin:
         coluna.addWidget(botoes)
         if not caixa.exec():
             return None
-        return tuple(t for t in dtl.TIPOS if marcas[t].isChecked())
+        return tuple(t for t, m in marcas.items() if m.isChecked())
 
     def detalhar_elementos(self, tipos=None):
         """P.15a: os detalhes dos elementos do edifício de trabalho pelas aplicações, num comando de domínio (um
@@ -1425,7 +1430,10 @@ class TelaInicialMixin:
             campos["verificacao"] = vf.VERIFICADA                     # P.7j (DOC-17): salvar e verificar
         if campos:
             escala_antes = doc.escala
+            antes_da_edicao = copy.deepcopy(doc) if "objetos" in campos else None
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+            if antes_da_edicao is not None:
+                self._barras_do_editor_no_reservatorio(edificio, antes_da_edicao, campos["objetos"])
             if "escala" in campos:                  # a escala do detalhe vai para a prancha (23/11/2026 19h26)
                 self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
             self.redesenhar_folhas()
@@ -1452,6 +1460,25 @@ class TelaInicialMixin:
         if planta:                           # seletor de plantas do pavimento no editor de lajes (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, planta, getattr(janela, "vista_ao_trocar", None))
         return janela
+
+    def _barras_do_editor_no_reservatorio(self, edificio, antes, objetos) -> bool:
+        """RS.4 (Eng. Rodrigo, 23/12/2026: «Haveria um vínculo: modelador, editor de armaduras, calculadora»): a bitola ou o
+        espaçamento da malha mudado na folha do reservatório vira barra adotada dele; a calculadora e o próximo
+        processamento global conferem com ela."""
+        from estructo.aplicacoes import reservatorio_desenho as rd
+        from estructo.modelo import comandos as cm
+        novas = rd.barras_do_editor(antes, objetos)
+        if not novas:
+            return False
+        nome = antes.aplicacao.get("piscina", "")
+        pis = next((x for p in edificio.pavimentos if p.id == antes.pavimento_id for x in getattr(p, "piscinas", [])
+                    if x.nome == nome), None)
+        if pis is None or not self._executar_dominio(
+                cm.alterar(edificio, pis.id, barras_adotadas={**pis.barras_adotadas, **novas})):
+            return False
+        self.statusBar().showMessage(f"{nome}: {len(novas)} face(s) com a barra do editor; o próximo processamento global "
+                                     "confere", 8000)
+        return True
 
     def _aplicar_pedidos_do_editor(self, edificio, janela, doc) -> bool:
         """Os pedidos do editor que mudam o elemento do modelo (comando de domínio, com desfazer) e refazem o detalhe

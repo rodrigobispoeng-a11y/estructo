@@ -129,6 +129,20 @@ def tarjar_sem_cabos(doc: dd.DocumentoDesenho, caixa: tuple | None = None) -> bo
                       caixa=caixa)
 
 
+# --- tarja «SEÇÃO NÃO CALCULADA» (PRE.4b, D-2787) -------------------------------------------------------------------
+# A viga pré-moldada de seção I, T, L ou calha, ou com dente na ponta, ainda é calculada como retângulo b × h: a armadura
+# dela não serve e o detalhe diz isso por cima, até a PRE.11.
+N_TARJA_SECAO = 196
+NOME_NIVEL_SECAO = "Tarja SEÇÃO NÃO CALCULADA"
+TEXTO_SECAO = "SEÇÃO NÃO CALCULADA"
+
+
+def tarjar_secao_nao_calculada(doc: dd.DocumentoDesenho) -> bool:
+    if doc.nivel(N_TARJA_SECAO) is not None:
+        return False
+    return _por_tarja(doc, N_TARJA_SECAO, NOME_NIVEL_SECAO, TEXTO_SECAO, angulo=ANGULO_IMPOSSIVEL)
+
+
 def _por_tarja(doc: dd.DocumentoDesenho, numero: int, nome_nivel: str, texto: str, angulo: float | None = None,
                caixa: tuple | None = None, limite: tuple | None = None) -> bool:
     """A faixa vermelha com o texto, no nível `numero` (a geometria da figura do BE13): na diagonal da caixa do

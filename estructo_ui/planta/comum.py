@@ -51,6 +51,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
                      "tag_inteligente": ("TagInteligente", "tag", 2),   # CD.2: a descrição do elemento clicado
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
+                     "consolo": ("Consolo", "", 1),            # P.12e1c: clique na face do pilar ou da viga
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
@@ -60,6 +61,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
                      "adicional_laje": ("AdicionalLaje", "", 1),        # D-468: um clique dentro da laje
                      "reservatorio": ("CargaReservatorio", "", 1),      # D-470: o centro da caixa d'água
+                     "reservatorio_concreto": ("ReservatorioConcreto", "", 1),   # RS.4: o canto externo de baixo, à esquerda
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2

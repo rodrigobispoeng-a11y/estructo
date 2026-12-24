@@ -24,12 +24,15 @@ from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranch
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
+from estructo.modelo.pre_moldado import TIPOS_ESTRUTURA, PreMoldado, ligar_funcionalidade  # noqa: F401
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaEmpuxo, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
+from estructo.modelo.consolos import (Consolo, FamiliaConsolo,   # noqa: F401 (reexportados; P.12e1c)
+                                      validar_consolo, validar_familias)
 from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
 from estructo.modelo.sondagens import Sondagem   # noqa: F401 (reexportado; P.17f)
 from estructo.modelo.casos_carga import CasoCarga   # noqa: F401 (reexportado; D-460)
@@ -216,6 +219,7 @@ class Pavimento:
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
     cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
+    consolos: list[Consolo] = field(default_factory=list)   # P.12e1c: consolos hospedados em pilares e vigas
     paredes: list[Parede] = field(default_factory=list)   # PS.3: paredes de concreto (piscinas, reservatórios)
     piscinas: list[Piscina] = field(default_factory=list)   # PS.3: piscinas (paredes + lajes de fundo)
     sondagens: list[Sondagem] = field(default_factory=list)   # P.17f: sondagens SPT lançadas nesta planta
@@ -346,6 +350,7 @@ class Edificio:
     cotagens: list[CotagemPlanta] = field(default_factory=list)
     # LP.3c2 (06/12/2026): catálogo de perfis de cabo das lajes protendidas (PerfilCatalogado), como o PERFIS.DAT do TQS
     perfis_cabos: list[Any] = field(default_factory=list)
+    familias_consolo: list[FamiliaConsolo] = field(default_factory=list)   # P.12e1c: medidas dos consolos do edifício
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -368,6 +373,9 @@ class Edificio:
     # principal emite. Vazio = edifício principal (estructo.modelo.variantes)
     variante_de: str = ""
     variante: dict = field(default_factory=dict)      # {"descricao", "data", "autor"}
+    # PRE.3 (24/12/2026): tipo de estrutura e os dados das peças pré-moldadas (só lidos no tipo «Concreto pré-moldado»)
+    tipo_estrutura: str = TIPOS_ESTRUTURA[0]
+    pre_moldado: PreMoldado = field(default_factory=PreMoldado)
 
     @property
     def caa_projeto(self) -> str:
@@ -795,11 +803,11 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
-            ids.extend(x.id for x in e.perfis_cabos if isinstance(x.id, str))
+            ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
-                                         *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
+                                         *p.vigas_alavanca, *p.cortinas, *p.consolos, *p.sondagens, *p.cargas_pontuais,
                                          *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio, *p.cargas_empuxo,
                                          *p.alinhamentos_alvenaria, *p.rpus, *p.rtes, *p.cabos_laje,
                                          *p.linhas_cotagem_cabos)
@@ -1400,6 +1408,10 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
         p.extend(Problema(ERRO, caminho, f"{e.nome}: {m}")                 # P.6c7; γsat vazio = critério (P.6c7c)
                  for caminho, m in validar_empuxo(getattr(e, "empuxo", None), f"{base}.empuxo",
                                                   gama_sat_do_criterio(projeto, e)))
+        from estructo.modelo import pre_moldado as pm                      # PRE.3
+        p.extend(Problema(ERRO, f"{base}.{campo}", f"{e.nome}: {m}") for campo, m in pm.validar(e))
+        p.extend(Problema(AVISO, f"{base}.{campo}", f"{e.nome}: {m}")
+                 for _c, campo, m in pm.alertas(e, projeto.criterios))
         registro = e.processamento
         mensagens = (validar_registro(registro) if isinstance(registro, RegistroProcessamento)
                      else ["registro de processamento inválido."])
@@ -1552,6 +1564,12 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                 p.extend(validar_furo_viga(furo, vigas_da_planta.get(furo.viga_id), bf))
                 if furo.nome and nomes_furos.count(furo.nome) > 1:
                     p.append(Problema(ERRO, f"{bf}.nome", f"{pav.nome}: nome de furo repetido ({furo.nome})."))
+            nomes_consolos = _Contagem([c.nome for c in pav.consolos])
+            for j, consolo in enumerate(pav.consolos):          # P.12e1c
+                bc = f"{base}.pavimentos[{k}].consolos[{j}]"
+                p.extend(validar_consolo(e, pav, consolo, bc))
+                if consolo.nome and nomes_consolos.count(consolo.nome) > 1:
+                    p.append(Problema(ERRO, f"{bc}.nome", f"{pav.nome}: nome de consolo repetido ({consolo.nome})."))
             from estructo.modelo.elementos import (validar_carga_cobertura,
                                                    validar_impacto_pilar)
             for j, imp in enumerate(pav.impactos_pilar):        # D-465
@@ -1596,6 +1614,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                     p.append(Problema(ERRO, f"{bo}.nome", f"{pav.nome}: nome de objeto de volumetria repetido ({obj.nome})."))
             yield
         p.extend(validar_relacoes(e, base))
+        p.extend(validar_familias(e, base))                     # P.12e1c
         yield
         from estructo.modelo.casos_carga import validar_casos
         p.extend(validar_casos(e, base))                        # D-460
@@ -1789,6 +1808,7 @@ def problemas_fundacao(edificio: Edificio) -> list[str]:
 def adicionar_edificio(projeto: Projeto, edificio: Edificio, data: str = "") -> Edificio:
     """Acrescenta o edifício ao projeto e cria o conjunto de critérios dele (cópia do padrão)."""
     projeto.edificios.append(edificio)
+    ligar_funcionalidade(projeto, edificio)            # PRE.3
     projeto.criterios.extend(criterios_iniciais_do_edificio(projeto, edificio, data))
     return edificio
 

@@ -93,6 +93,10 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
             if not vp.ok:
                 v_tqs = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)
                               and getattr(v, "armadura_tqs", None)), None)
+                # 17/12/2026 (OBRA-15): a protendida não sai pelo desenho do TQS (só a passiva, sem os cabos); vai para a
+                # tarja «IMPOSSÍVEL DIMENSIONAR» com o aviso, como as outras, em vez de sumir das folhas sem aviso
+                if v_tqs is not None and el.viga_protendida_no_detalhe(v_tqs):
+                    v_tqs = None
                 if v_tqs is not None:            # T.10b: a viga do TQS que o Estructo não dimensiona sai com o desenho
                     feitas += _do_tqs_sem_esforcos(projeto, edificio, pav, [v_tqs], vp.erro, gabarito, avisos)
                     continue
@@ -134,7 +138,10 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
     from estructo.vigas import processamento as pr
     feitas = []
     for v in sorted(vigas, key=lambda x: chave_natural(x.nome)):
-        if not getattr(v, "armadura_tqs", None) or el.viga_protendida_no_detalhe(v):
+        if not getattr(v, "armadura_tqs", None):
+            continue
+        if el.viga_protendida_no_detalhe(v):      # 17/12/2026: a protendida sem esforços não sai, mas fica avisada
+            avisos.append(f"{pav.nome} {v.nome}: viga protendida sem detalhe ({motivo})")
             continue
         try:
             vp = pr.viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo)
@@ -266,8 +273,16 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             cabeca = (viga.igualado if viga is not None else "") or proprio_id
             if cabeca != proprio_id:
                 vc, dc = por_id.get(cabeca, (None, None))
-                if vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
-                                  != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                if vc is not None and getattr(vp, "igualada_no_tqs", False):
+                    # D-1764 (Eng. Rodrigo, 18/12/2026): a protendida igualada no TQS («detalhamento fora do projeto»)
+                    # sai no detalhe da primeira, com a passiva do desenho do grupo e o cabo da primeira, mesmo que
+                    # os números do cálculo de cada uma (perdas, alongamentos) mudem o desenho próprio
+                    if (dtl.assinatura_documento(dc, vc.nome, apoios)
+                            != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                        avisos.append(f"{pav.nome} {vp.nome}: igualada no TQS; sai no detalhe da primeira do grupo, "
+                                      "embora o detalhe próprio difira (confira cabos e protensão, D-1764)")
+                elif vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
+                                    != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
                     avisos.append(f"{pav.nome} {vp.nome}: igualada, mas não tem mais o mesmo detalhe da primeira do "
                                   "grupo; sai no detalhe próprio")
                     cabeca = proprio_id
@@ -283,6 +298,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             marcar_multiplicador(doc)
             feitos.append(doc)
             for vp, _d in membros[1:]:
+                if getattr(vp, "igualada_no_tqs", False):
+                    continue      # D-1764: «detalhamento fora do projeto» no TQS; sai só no título do grupo
                 tarjar(proprios[id(vp)], nome)
                 feitos.append(proprios[id(vp)])
         docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome)) + tipicos

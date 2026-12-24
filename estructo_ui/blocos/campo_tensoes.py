@@ -1148,7 +1148,6 @@ class PlantaCampo(QWidget):
         f = p.font()
         f.setPointSizeF(8)
         p.setFont(f)
-        un = "" if mp.grandeza == "w" else ""
         for e in b.estacas:
             r = e.diametro / 2 * esc
             p.setPen(QPen(QColor(30, 30, 30), 1.2))
@@ -1157,7 +1156,7 @@ class PlantaCampo(QWidget):
             i = int(np.clip(np.searchsorted(mp.xs, e.x), 0, nx - 1))
             j = int(np.clip(np.searchsorted(mp.ys, e.y), 0, ny - 1))
             v = V[j, i]
-            texto = f"{e.id} · {_fmt(v, 2)}{un}" if not np.isnan(v) else e.id
+            texto = f"{e.id} · {_fmt(v, 2)}" if not np.isnan(v) else e.id
             w = p.fontMetrics().horizontalAdvance(texto) + 8
             caixa = QRectF(X(e.x) - w / 2, Y(e.y) - r - 15, w, 13)
             p.fillRect(caixa, QColor(255, 255, 255, 235))

@@ -912,6 +912,8 @@ class _Gerador:
                 faixa = list(faixas[pilar.id])
                 if pilar.id in estacao_face:
                     s = estacao_face[pilar.id]
+                    if s is None:            # D-1761: a ponta já está apoiada no pilar justaposto mais perto
+                        continue
                     faixa += [s, s]
                 elif not faixa:
                     # D-1526 (OBRA-9, grelha «Pav Superior» do TQS V26 em Modelo IV, apoios 53 e 78 do P26): a viga com o
@@ -1023,7 +1025,11 @@ class _Gerador:
         (D-1424, OBRA-7 V12 de 125 cm na fresta de 3 cm entre o P505 e o P506): dois ou mais na mesma ponta caíam no
         mesmo ponto, e o segundo apoio ficava sem barra (K3-NO-SOLTO); o TQS apoia a V12 em cada pilar num nó próprio do
         eixo (nós 9 e 10 do LDF). Então cada pilar, na ordem dos nomes, fica no vértice do eixo ainda livre mais perto
-        da projeção do centro dele, entre os vértices a até b/2 do pilar (sem vértice livre, a ponta)."""
+        da projeção do centro dele, entre os vértices a até b/2 do pilar.
+
+        D-1761 (OBRA-15, V701/V702 entre o P19 e o P20): sem vértice livre, o pilar não apoia a ponta (None), que já
+        está apoiada num nó próprio do pilar anterior; antes ele ganhava um segundo nó na ponta, sem barra
+        (K3-NO-SOLTO). A ordem é a da distância da ponta ao pilar (o mais perto apoia a ponta) e depois a dos nomes."""
         saida = {}
         acum = _acumulados(eixo)
         for ponta, pilares in pela_face.items():
@@ -1031,11 +1037,16 @@ class _Gerador:
                 saida[pilares[0][0].id] = ponta
                 continue
             usados = set()
-            for pilar, poli, c in sorted(pilares, key=lambda t: (t[0].nome, t[2])):     # desempate pelo nome (D-1226)
+            q_ponta = _ponto_em(eixo, ponta)
+            ordem = sorted(pilares, key=lambda t: (round(_distancia_poligono(q_ponta, t[1]), 3), t[0].nome, t[2]))
+            for pilar, poli, c in ordem:                     # desempate pelo nome (D-1226)
                 proj = _abscissa(eixo, c)
                 livres = [s for s, q in zip(acum, eixo) if round(s, 6) not in usados
                           and _distancia_poligono(q, poli) <= r.b / 2 + 1e-3]
-                s = min(livres, key=lambda t: (abs(t - proj), t)) if livres else ponta
+                if not livres:
+                    saida[pilar.id] = None
+                    continue
+                s = min(livres, key=lambda t: (abs(t - proj), t))
                 usados.add(round(s, 6))
                 saida[pilar.id] = s
         return saida
@@ -5311,13 +5322,19 @@ class _Gerador:
         """SE.5 (D-2819), como o TQS (FOR0002M.GRE do EST-RADIER-EST): a estaca tem nó próprio na posição lançada, só com as molas dela, ligado por
         barras RIGID aos cruzamentos da malha em volta, que continuam com a mola do solo. No próprio cruzamento, as molas dela somam à do solo."""
         from estructo.fundacoes import radier_estacas as res
+        cargas: dict = {}
+        if self.ed.modelo_estrutural != "VI":        # SE.5d (D-2850); no Modelo VI, com as reações do pórtico
+            cargas, aviso = res.cargas_na_grelha(self.projeto, self.ed, self.pav.id, self.k)
+            self.par.update({res.CARGA + e: ct.Parametro(res.CARGA + e, q, res.FONTE_DA_CARGA) for e, q in cargas.items()})
+            if aviso:
+                self.aviso("SE5-ESTACAS", aviso, self.pav.id)
         for dono in sorted(com_mola):
             laje, _k, _c = com_bel[dono]
             r = pt.ler(laje, self.pav.id, self.k)
             if not r.estacas:
                 continue
             try:
-                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z)
+                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z, cargas)
             except ValueError as erro:
                 self.erro("SE5-ESTACAS", f"{laje.nome}: estacas do radier sem as molas ({erro})", laje.id)
                 continue

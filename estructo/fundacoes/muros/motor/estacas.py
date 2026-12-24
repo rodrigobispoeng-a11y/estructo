@@ -688,7 +688,7 @@ def verificar_espacamento_longitudinal(est):
     de cada linha (o real do detalhamento nunca é menor que o nominal sem ficar >= Ø — D-57).
     Atende/Não atende, sem aproveitamento (geometria)."""
     from estructo.fundacoes.muros.motor import estabilidade as _S
-    D, sm = est['diametro'], est['e_min']
+    sm = est['e_min']
     linhas = (('frente', est['s_front']), ('tardoz', est['s_back']))
     ok = all(s >= sm - 1e-6 for _, s in linhas)
     if abs(est['s_front'] - est['s_back']) <= _TOL:

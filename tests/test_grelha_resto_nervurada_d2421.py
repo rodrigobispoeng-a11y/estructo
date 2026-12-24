@@ -14,7 +14,13 @@ uniforme: vai às faixas e células sem fôrma proporcional à largura de carga 
     L = 0,6095 (de nervura a nervura): (0,449 − 0,449²/1,219)/0,449 = 1 − 0,449/1,219 = 0,6317 → 0,6317 · 0,225 = 0,142
     L = 0,529 (da nervura à face do capitel): 1 − 0,449/1,058 = 0,5756 → 0,5756 · 0,225 = 0,130
   como o .GRE (0,142 e 0,130 de PP; 0,030 e 0,027 de variável).
-Fica aberto (D-2421): a célula junto do P2 e do P11 girados (0,134 no .GRE; a regra dá 0,148 a 0,154).
+D-2498 (24/12/2026) fecha o que ficou aberto: o mesmo desconto vale em todo cruzamento de barras maciças, a = b·(1 − Σb_cruz/(2L)).
+Contas à mão (eixos das vigas: 18,00 × 12,00 m; c = 0,502 tf/m² de PP, da célula de uma barra 0,225/0,449 = 0,501):
+- faixa b = 0,215, L = 18: cruzam 2 faixas de 0,1675 e a célula de 0,449 junto do pilar girado:
+  a = 0,215·(1 − 0,784/36) = 0,2103 → 0,1056 (0,106);
+- faixa b = 0,1675, L = 12: cruzam 2 faixas de 0,215: a = 0,1675·(1 − 0,43/24) = 0,1645 → 0,0826 (0,083);
+- célula junto do P2 e do P11, L = 0,819 até o eixo da viga: cruzam a faixa de 0,215 e a célula de 0,449:
+  a = 0,449·(1 − 0,664/1,638) = 0,2670 → 0,1340 (0,134).
 
 Caso: o Piso 1 do modelo de geometria montado pelo Estructo (`tools/obra_padrao_geo_tqs.py`), sem o TQS.
 """
@@ -103,11 +109,10 @@ def test_razao_da_celula_de_uma_barra_como_o_gre(cargas, nome, pa, pb, pp, perm,
 
 @pytest.mark.parametrize("nome, pa, pb, pp, perm, var", BARRAS, ids=[c[0] for c in BARRAS])
 def test_carga_da_barra_como_o_gre(cargas, nome, pa, pb, pp, perm, var):
-    """O valor de cada caso perto do .GRE: o total do PP do Estructo fica 0,7 % abaixo (D-2417) e o resto, que é a
-    diferença de dois números grandes, carrega isso ampliado (faixa 0,1083 × 0,106, 2 %); 3 % de tolerância."""
+    """D-2498: o valor de cada caso é o do .GRE nas 3 casas dele."""
     tabela, _t = cargas[None]
     for caso, tqs in (("PP", pp), ("Permanente", perm), ("Variável", var)):
-        assert _na_barra(tabela[caso], pa, pb) == pytest.approx(tqs, rel=0.03, abs=0.0006), (nome, caso)
+        assert _na_barra(tabela[caso], pa, pb) == pytest.approx(tqs, abs=0.00051), (nome, caso)
 
 
 def test_faixas_proporcionais_ao_b(cargas):
@@ -117,13 +122,19 @@ def test_faixas_proporcionais_ao_b(cargas):
     assert 1.264 <= razao <= 1.290
 
 
-def test_faixa_mais_perto_do_gre_que_o_resto_uniforme(cargas):
-    """Fica aberto (D-2421): no .GRE a célula leva 1,5 a 2 % a mais, relativa à faixa, do que a razão das larguras
-    (a faixa do Estructo fica 2 % acima: 0,1083 × 0,106 de PP). Aqui só que a regra aproxima a faixa do .GRE."""
-    com, _t = cargas[None]
-    sem, _t0 = cargas[False]
-    for pontas, caso, tqs in ((FAIXA, "PP", 0.106), (FAIXA_ESTREITA, "PP", 0.083), (FAIXA_ESTREITA, "Variável", 0.017)):
-        assert abs(_na_barra(com[caso], *pontas) - tqs) < abs(_na_barra(sem[caso], *pontas) - tqs), (pontas, caso)
+CRUZAMENTOS = [
+    ("40 faixa b = 0,215", *FAIXA, 0.106, 0.015, 0.022),
+    ("1510 faixa b = 0,1675", *FAIXA_ESTREITA, 0.083, 0.012, 0.017),
+    ("1003 célula junto do P2", (5.952, 0.514), (5.952, 0.819), 0.134, 0.019, 0.028),
+    ("1300 célula junto do P11", (12.047, 11.181), (12.047, 11.486), 0.134, 0.019, 0.028),
+]
+
+
+@pytest.mark.parametrize("nome, pa, pb, pp, perm, var", CRUZAMENTOS, ids=[c[0] for c in CRUZAMENTOS])
+def test_faixa_e_celula_do_pilar_com_o_cruzamento_como_o_gre(cargas, nome, pa, pb, pp, perm, var):
+    tabela, _t = cargas[None]
+    for caso, tqs in (("PP", pp), ("Permanente", perm), ("Variável", var)):
+        assert _na_barra(tabela[caso], pa, pb) == pytest.approx(tqs, abs=0.00051), (nome, caso)
 
 
 def test_sem_o_criterio_o_resto_e_uniforme(cargas):

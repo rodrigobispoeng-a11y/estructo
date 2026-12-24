@@ -56,6 +56,9 @@ def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str) -> list:
         linhas.append((f"FSd/(u·d) = {_br(c.f, 1)} kN / ({_br(c.u, 1)} × {_br(c.d, 1)}) cm² = "
                        f"{_br(c.tensao_forca)} MPa", f"{NORMA}, 19.5.2.1"))
     for p in c.parcelas:
+        if p.papel == "bordo":
+            linhas.append((f"contorno aberto no bordo, {p.eixo}: M = {_br(p.m_entrada / (dm.KN_POR_TF * 100.0), 2)} tf·m; e* = {_br(p.e_estrela, 1)} cm; "
+                           f"MSd = |M − FSd·e*| = {_br(p.m_calc / (dm.KN_POR_TF * 100.0), 2)} tf·m", f"{NORMA}, 19.5.2.3 (D-2736)"))
         linhas.append((f"K·MSd/(Wp·d), {p.eixo}: K = {_br(p.k, 3)}; Wp = {_br(p.wp, 0)} cm²; "
                        f"MSd = {_br(p.m_calc / (dm.KN_POR_TF * 100.0), 2)} tf·m → {_br(p.tensao)} MPa",
                        f"{NORMA}, 19.5.2.2 a 19.5.2.5"))

@@ -627,6 +627,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
                       "19.5.2.3 e 19.5.2.4; D-2815 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e6 (D-2736): a mesma regra na laje lisa; «Não» volta à D-490
+    DefinicaoCriterio("puncao_laje_contorno_aberto",
+                      "Punção da laje lisa: contorno em volta do pilar, aberto perto do bordo da laje (Sim, como o TQS; Não = borda livre "
+                      "na face do pilar, com o perímetro reduzido u*)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.2.3 e 19.5.2.4; D-2736 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # L.7c3 (29/11/2026, D-495 item 4, D-496): barras de baixo adicionais sobre o pilar da laje lisa maciça
     DefinicaoCriterio("puncao_colapso_barras",
                       "Punção: barras de baixo adicionais sobre o pilar interno da laje lisa maciça completando o "
@@ -1019,7 +1026,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_estribo_arranjo",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_protensao", "puncao_radier_contorno_aberto",
+                               "puncao_rho_pelas_barras", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
                                "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

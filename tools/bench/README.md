@@ -100,5 +100,6 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `segunda_ordem_pg71.py`: a 2ª ordem global e os esforços dos lances de pilar com o pórtico lido do arquivo, com o tempo de cada parte; `comparar` exige os esforços iguais bit a bit (PG.71).
 - `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
+- `radier_pg74.py`: o passo «Radier» do global com o pórtico lido do arquivo, com o tempo e a memória de cada parte; `comparar` exige os textos dos radiers iguais (PG.74).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).

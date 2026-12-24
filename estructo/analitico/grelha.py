@@ -30,6 +30,7 @@ pórtico, trecho maciço da nervurada em 4 nervuras e capitéis (NERVURA.DAT), l
 """
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import logging
 import math
@@ -2233,7 +2234,7 @@ class _Gerador:
                             meio = (fx[i][1] + fx[i + 1][0]) / 2
                             saida[i], saida[i + 1] = (saida[i][0], meio), (meio, saida[i + 1][1])
                     fixas[(d, c)] = saida
-        return {"caixas": caixas, "fixas": fixas, "celulas": celulas, "todas": todas}
+        return {"caixas": caixas, "fixas": fixas, "celulas": celulas, "celulas_por_x": sorted(celulas), "todas": todas}
 
     def nervuras_largas(self, linhas, xs, ys) -> None:
         """D-1941 (.GRE do TQS V26 da OBRA-8, 06-TIPO, L501): na nervurada bidirecional, a fileira de fôrmas que não tem
@@ -2373,9 +2374,12 @@ class _Gerador:
                 self.__dict__.setdefault("_secoes_centro", set()).add(sec)
             return sec, fj, 1.0, None
         # nervura entre células sem fôrma: segue com a T da nervura do intereixo, como fora do maciço
+        por_x = mac["celulas_por_x"]                      # PG.81: só as células na faixa de x do ponto (a folga não decide)
+
         def na_celula(p):
+            perto = por_x[bisect.bisect_left(por_x, (p[0] - e - 1e-6,)):bisect.bisect_right(por_x, (p[0] + e + 1e-6,))]
             return any(abs(p[0] - a) < e and abs(p[1] - b) < e and abs(p[0] - a) <= e / 2 + 1e-6 and
-                       abs(p[1] - b) <= e / 2 + 1e-6 for a, b in mac["celulas"])
+                       abs(p[1] - b) <= e / 2 + 1e-6 for a, b in perto)
         if any(na_celula(p) for p in lados):
             return self.secao_nervura(s, e), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, None
         return None
@@ -6121,7 +6125,12 @@ def _laje_ao_lado(p0, d, t, regiao, delta=1e-4) -> bool:
     return False
 
 
+_DISTANCIA_RS = getattr(nucleo.modulo(), "distancia_ao_poligono", None)      # PG.81
+
+
 def _distancia_poligono(p, poli) -> float:
+    if _DISTANCIA_RS is not None and (d := _DISTANCIA_RS(p, poli)) is not None:
+        return d
     if pg.ponto_no_poligono(p, poli) != pg.FORA:
         return 0.0
     return min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(poli, poli[1:] + poli[:1]))

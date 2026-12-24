@@ -29,6 +29,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.titulos import TITULO_DETALHE_MM
+from estructo.geometria import nucleo
 from estructo.lajes import cabos_planta as cp
 from estructo.lajes import cotas_cabos as cc
 from estructo.modelo import protensao_lajes as pl
@@ -111,6 +112,10 @@ def _retangulos_se_tocam(r1, r2, folga: float) -> bool:
     return True
 
 
+_LINHAS_RS = getattr(nucleo.modulo(), "linhas_do_texto", None)            # PG.84: as linhas que o texto não pode tocar
+_TEXTOS_RS = getattr(nucleo.modulo(), "retangulos_do_texto", None)
+
+
 class _Colocador:
     """Escolhe o lugar dos textos: nada sobre as linhas dos cabos nem sobre outro texto (lição 43 do HANDOFF: «sem
     sobreposições» se prova com teste, `colisoes`)."""
@@ -124,16 +129,35 @@ class _Colocador:
         self.fundo_segmentos: list = []       # a forma do fundo (vigas, pilares) e os textos dela
         self.fundo_textos: list = []
         self.mm = mm
+        self._no_nucleo: dict = {}
 
     FOLGA_ENTRE_TEXTOS_MM = 1.5             # «1» ao lado de «4.3» não pode ler «14.3»
 
     def livre(self, ret, folga_mm: float = 0.5) -> int:
         f = folga_mm * self.mm
         ft = self.FOLGA_ENTRE_TEXTOS_MM * self.mm
-        return (self.PESO * (sum(1 for r in self.textos if _retangulos_se_tocam(ret, r, ft))
-                             + sum(1 for a, b in self.segmentos if _segmento_no_retangulo(a, b, ret, f)))
-                + self.PESO_FUNDO * (sum(1 for r in self.fundo_textos if _retangulos_se_tocam(ret, r, f))
-                                     + sum(1 for a, b in self.fundo_segmentos if _segmento_no_retangulo(a, b, ret, 0.0))))
+        return (self.PESO * (self._textos_tocados("textos", ret, ft) + self._linhas_tocadas("segmentos", ret, f))
+                + self.PESO_FUNDO * (self._textos_tocados("fundo_textos", ret, f)
+                                     + self._linhas_tocadas("fundo_segmentos", ret, 0.0)))
+
+    def _contar(self, qual: str, preparar, ret, folga: float) -> int | None:
+        """PG.84: a contagem no núcleo em Rust (a lista lida de novo quando cresce: ela só recebe itens no fim), ou None."""
+        lista = getattr(self, qual)
+        if preparar is None or not lista:
+            return None
+        chave = (id(lista), len(lista))
+        if self._no_nucleo.get(qual, (None,))[0] != chave:
+            self._no_nucleo[qual] = (chave, preparar(lista))
+        rs = self._no_nucleo[qual][1]
+        return rs.tocados(ret, folga) if rs is not None else None
+
+    def _linhas_tocadas(self, qual: str, ret, folga: float) -> int:
+        n = self._contar(qual, _LINHAS_RS, ret, folga)
+        return n if n is not None else sum(1 for a, b in getattr(self, qual) if _segmento_no_retangulo(a, b, ret, folga))
+
+    def _textos_tocados(self, qual: str, ret, folga: float) -> int:
+        n = self._contar(qual, _TEXTOS_RS, ret, folga)
+        return n if n is not None else sum(1 for r in getattr(self, qual) if _retangulos_se_tocam(ret, r, folga))
 
     def colocar(self, candidatos) -> tuple:
         """O primeiro candidato (base, largura, altura, ângulo) sem choque; sem nenhum livre, o de menos choques."""

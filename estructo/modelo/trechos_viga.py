@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import math
+from types import SimpleNamespace
 
 from estructo.geometria import poligonos as pg
 
@@ -175,7 +177,6 @@ def vaos_da_viga(edificio, viga) -> list[tuple[float, float]]:
 
 def _abscissa_do_ponto(pts, ponto) -> float:
     """Abscissa (m) da projeção de `ponto` no eixo (o trecho mais perto, como `trecho_no_ponto`)."""
-    from types import SimpleNamespace
     i = max(trecho_no_ponto(SimpleNamespace(pontos=pts), ponto), 0)
     a, b = pts[i], pts[i + 1]
     L = math.dist(a, b)
@@ -269,3 +270,189 @@ def alterar_vao_viga(edificio, viga_id: str, indice: int, b: float | None = None
     dif = alterar(edificio, viga_id, **campos)
     return type(dif)(f"Alterar {viga.nome} vão {indice + 1}", dif.edificio_id, criados=dif.criados,
                      alterados=dif.alterados, apagados=dif.apagados)
+
+
+# --- PRE.6f (D-2927): o que a viga guarda por trecho ou por abscissa, ao dividir, unir e espelhar -----------------------
+FOLGA_DESNIVEL = 1e-3        # m: diferença de desnível que ainda é a mesma reta
+CAMPOS_DA_SECAO = ("b", "h", "dfs", "dfs_fim", "excentricidade", "alinhamento", "secoes_trecho", "cargas")
+CAMPOS_DA_PECA = ("secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi", "peca_hi", "peca_mi", "peca_macico")
+
+
+def _entradas(viga) -> dict[int, dict]:
+    return {t["trecho"]: t for t in viga.secoes_trecho or [] if isinstance(t, dict) and "trecho" in t}
+
+
+def _numeradas(entradas) -> list[dict]:
+    return [dict(copy.deepcopy(t), trecho=i) for i, t in enumerate(entradas) if t]
+
+
+def _no_intervalo(cargas, s0: float, s1: float) -> list:
+    """As cargas da viga no pedaço de s0 a s1, medidas a partir de s0; a da viga inteira segue inteira."""
+    saida = []
+    for c in cargas:
+        if c.trecho is None:
+            saida.append(copy.deepcopy(c))
+            continue
+        a, b = max(float(c.trecho[0]), s0), min(float(c.trecho[1]), s1)
+        if b - a > TOL:
+            saida.append(dataclasses.replace(copy.deepcopy(c), trecho=(a - s0, b - s0)))
+    return saida
+
+
+def _trecho_da_carga(c):
+    """O trecho da carga; na exceção lida do arquivo, a carga é um dicionário."""
+    return c.get("trecho") if isinstance(c, dict) else c.trecho
+
+
+def _cargas_ao_contrario(cargas, total: float) -> list:
+    saida = []
+    for c in cargas:
+        if (t := _trecho_da_carga(c)) is not None:
+            t = (max(total - t[1], 0.0), total - t[0])
+            c = {**c, "trecho": t} if isinstance(c, dict) else dataclasses.replace(c, trecho=t)
+        saida.append(c)
+    return saida
+
+
+def ao_dividir(viga, corte: float, antes, depois) -> tuple[dict, dict]:
+    """Os campos das duas partes de eixos `antes` e `depois` da viga cortada na abscissa `corte`: a seção de cada trecho, o
+    desnível do topo no corte, na viga inclinada, e as cargas em trecho."""
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    total, entradas = pg.comprimento(pts), _entradas(viga)
+    campos = []
+    for eixo, s0, s1 in ((antes, 0.0, corte), (depois, corte, total)):
+        acum = [s0 + s for s in _abscissas_dos_vertices(eixo)]
+        campos.append({"secoes_trecho": _numeradas(entradas.get(trecho_da_abscissa(pts, (a + b) / 2)) for a, b in zip(acum, acum[1:])),
+                       "cargas": _no_intervalo(viga.cargas, s0, s1)})
+    if viga.dfs_fim is not None:
+        no_corte = round(viga.dfs + (viga.dfs_fim - viga.dfs) * corte / total, 9)
+        campos[0]["dfs_fim"] = campos[1]["dfs"] = no_corte
+    return campos[0], campos[1]
+
+
+def _desnivel_unido(vigas, nomes: str) -> dict:
+    """`dfs` e `dfs_fim` da viga unida, com `vigas` = [(comprimento, desnível no início, no fim ou None)] na ordem do eixo."""
+    from estructo.modelo.comandos import ComandoRecusado
+    (l1, a, b), (l2, c, d) = vigas
+    if b is None and d is None:
+        return {}
+    b, d = a if b is None else b, c if d is None else d
+    na_reta = a + (d - a) * l1 / (l1 + l2)
+    if max(abs(b - na_reta), abs(c - na_reta)) > FOLGA_DESNIVEL:
+        raise ComandoRecusado(f"{nomes} não ficam na mesma reta inclinada: iguale o desnível no encontro e a inclinação antes de unir")
+    return {"dfs": a, "dfs_fim": d}
+
+
+def ao_unir(fica, sai, depois: bool, invertida: bool) -> tuple[dict, bool]:
+    """Os campos da viga unida e se a seção muda no encontro (o vértice dele tem de ficar). A viga `sai` entra depois do fim
+    ou antes do início da que `fica`, `invertida` se o sentido dela é o contrário. Cada trecho mantém a seção, o desnível, o
+    lugar em planta e as cargas que tinha."""
+    from estructo.geometria.solidos import deslocamento_do_centroide
+    from estructo.modelo.comandos import ComandoRecusado
+    from estructo.modelo.elementos import dfs_do_trecho, excentricidade_do_trecho
+    nomes = f"{fica.nome} e {sai.nome}"
+    if fica.nivel_auxiliar != sai.nivel_auxiliar:
+        raise ComandoRecusado(f"{nomes} estão em níveis diferentes da planta: iguale o nível antes de unir")
+    lado = {"Direita": "Esquerda", "Esquerda": "Direita"}[sai.peca_lado] if invertida else sai.peca_lado
+    if any(getattr(fica, c) != getattr(sai, c) for c in CAMPOS_DA_PECA) or fica.secao_peca.startswith("L") and fica.peca_lado != lado:
+        raise ComandoRecusado(f"{nomes} têm seções de peça diferentes: iguale a seção antes de unir")
+    lf, ls = (pg.comprimento([tuple(map(float, p)) for p in v.pontos]) for v in (fica, sai))
+
+    n, proprias = numero_de_trechos(sai), _entradas(sai)
+    da_que_sai = []
+    for i in range(n):
+        t = proprias.get(i, {})
+        b, h = float(t.get("b", sai.b)), float(t.get("h", sai.h))
+        centro = deslocamento_do_centroide(b, sai.alinhamento, excentricidade_do_trecho(sai, i)) * (-1.0 if invertida else 1.0)
+        entrada = {"b": b, "h": h}
+        extras = {"dfs": dfs_do_trecho(sai, i) if sai.dfs_fim is None and fica.dfs_fim is None else fica.dfs,
+                  "exc": round(centro - deslocamento_do_centroide(b, fica.alinhamento, fica.excentricidade), 9)}
+        entrada |= {k: v for k, v in extras.items() if abs(v - {"dfs": fica.dfs, "exc": 0.0}[k]) > 1e-9}
+        if t.get("inercia"):
+            entrada["inercia"] = t["inercia"]
+        da_que_sai.append(entrada if len(entrada) > 2 or (b, h) != (fica.b, fica.h) else None)
+    da_que_fica = [{k: v for k, v in e.items() if k != "trecho"} if (e := _entradas(fica).get(i)) else None
+                   for i in range(numero_de_trechos(fica))]
+    if invertida:
+        da_que_sai.reverse()
+    trechos = da_que_fica + da_que_sai if depois else da_que_sai + da_que_fica
+    k = len(da_que_fica if depois else da_que_sai)
+    muda = trechos[k - 1] != trechos[k]
+
+    d_sai = (sai.dfs, sai.dfs_fim) if not invertida or sai.dfs_fim is None else (sai.dfs_fim, sai.dfs)
+    ordem = [(lf, fica.dfs, fica.dfs_fim), (ls, *d_sai)]
+    campos = _desnivel_unido(ordem if depois else ordem[::-1], nomes)
+    campos["secoes_trecho"] = trechos
+    da_sai = _cargas_ao_contrario(copy.deepcopy(sai.cargas), ls) if invertida else copy.deepcopy(sai.cargas)
+    campos["cargas"] = _cargas_unidas(*(((fica.cargas, lf), (da_sai, ls)) if depois else ((da_sai, ls), (fica.cargas, lf))))
+    return campos, muda
+
+
+def fechar_uniao(campos: dict, encontro: int | None) -> dict:
+    """Numera os trechos da viga unida; `encontro`: o vértice que saiu, com os dois trechos dele iguais."""
+    trechos = list(campos["secoes_trecho"])
+    if encontro is not None:
+        del trechos[encontro]
+    return {**campos, "secoes_trecho": _numeradas(trechos)}
+
+
+def _cargas_unidas(primeira, segunda) -> list:
+    """As cargas das duas vigas, [(cargas, comprimento)] na ordem do eixo, cada uma no pedaço em que estava. A que continua
+    igual do outro lado do encontro é uma só."""
+    (cargas_1, l1), (cargas_2, l2) = primeira, segunda
+    saida = [dataclasses.replace(copy.deepcopy(c), trecho=c.trecho or (0.0, l1)) for c in cargas_1]
+    for c in cargas_2:
+        a, b = c.trecho or (0.0, l2)
+        nova = dataclasses.replace(copy.deepcopy(c), trecho=(a + l1, b + l1))
+        igual = next((i for i, x in enumerate(saida) if abs(x.trecho[1] - nova.trecho[0]) <= TOL and abs(nova.trecho[0] - l1) <= TOL
+                      and dataclasses.replace(x, trecho=nova.trecho) == nova), None)
+        if igual is None:
+            saida.append(nova)
+        else:
+            saida[igual].trecho = (saida[igual].trecho[0], nova.trecho[1])
+    return [dataclasses.replace(c, trecho=None) if c.trecho[0] <= TOL and c.trecho[1] >= l1 + l2 - TOL else c for c in saida]
+
+
+def ao_espelhar(viga) -> None:
+    """Troca, no lugar, as pontas do que a viga guarda por trecho, com os `pontos` já em ordem inversa, também nas exceções
+    por ocorrência. O lado em planta não muda: a ordem inversa e o espelho se anulam."""
+    def trocar(o, pontos) -> None:
+        n = max(len(pontos) - 1, 0)
+        o.secoes_trecho = sorted((dict(t, trecho=n - 1 - t["trecho"]) if isinstance(t, dict) and "trecho" in t else t
+                                  for t in o.secoes_trecho or []), key=lambda t: t.get("trecho", 0) if isinstance(t, dict) else 0)
+        o.cargas = _cargas_ao_contrario(o.cargas, pg.comprimento([tuple(map(float, p)) for p in pontos]))
+        if o.dfs_fim is not None:
+            o.dfs, o.dfs_fim = o.dfs_fim, o.dfs
+    campos = ("dfs", "dfs_fim", "secoes_trecho", "cargas")
+    antes = {c: getattr(viga, c) for c in campos}
+    trocar(viga, viga.pontos)
+    for exc in viga.excecoes.values():
+        if not isinstance(exc, dict) or not {*campos} & set(exc):
+            continue
+        o = SimpleNamespace(**{c: exc.get(c, antes[c]) for c in campos})
+        trocar(o, exc.get("pontos") or viga.pontos)
+        mudam = {*campos} & set(exc) | ({"dfs", "dfs_fim"} if {"dfs", "dfs_fim"} & set(exc) and (o.dfs_fim is not None or antes["dfs_fim"] is not None) else set())
+        exc.update({c: getattr(o, c) for c in mudam})
+
+
+def sem_excecao_para_dividir(viga) -> None:
+    """O desnível da ponta, a seção por trecho e a carga em trecho de uma ocorrência não sabem em qual parte ficar."""
+    from estructo.modelo.comandos import ComandoRecusado
+    for ocorrencia, campos in (viga.excecoes or {}).items():
+        inclinada = campos.get("dfs_fim", viga.dfs_fim) is not None and {"dfs", "dfs_fim"} & set(campos)
+        em_trecho = any(_trecho_da_carga(c) is not None for c in campos.get("cargas") or [])
+        if inclinada or em_trecho or "secoes_trecho" in campos:
+            raise ComandoRecusado(f"{viga.nome} tem exceção de seção, desnível ou carga por trecho na ocorrência {ocorrencia}: tire a exceção antes")
+
+
+def sem_excecao_para_unir(a, b) -> None:
+    """A exceção de seção, desnível ou carga vale na viga inteira: só passa a que é igual nas duas vigas, iguais também fora
+    dela."""
+    from estructo.modelo.comandos import ComandoRecusado
+
+    def da_secao(v) -> dict:
+        return {o: x for o, c in (v.excecoes or {}).items() if (x := {k: c[k] for k in CAMPOS_DA_SECAO if k in c})}
+    de_a, de_b = da_secao(a), da_secao(b)
+    if (de_a or de_b) and (de_a != de_b or any(getattr(a, c) != getattr(b, c) for c in CAMPOS_DA_SECAO)
+                           or any({"dfs_fim", "secoes_trecho", "cargas"} & set(x) for x in de_a.values())):
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm exceções de seção, desnível ou carga por ocorrência: tire as exceções antes de unir")

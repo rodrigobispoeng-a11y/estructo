@@ -37,7 +37,8 @@ PARTES_MURO = {"fuste": "Fuste", "ponta": "Base: ponta", "talão": "Base: talão
 PARTES_CORTINA = {"estaca": "estaca", "viga_coroamento": "viga de coroamento", "vedacao": "vedação"}
 POSICOES = (("fuste_aterro", "Fuste, face do aterro"), ("fuste_livre", "Fuste, face livre"),
             ("base_superior", "Base, face superior"), ("base_inferior", "Base, face inferior"),
-            ("distribuicao", "Distribuição"))
+            ("distribuicao", "Distribuição"), ("corrida_bloco", "Corridas do bloco, cada face"),
+            ("estribo_bloco", "Estribo do bloco"))
 
 
 def _br(v: float, casas: int = 2) -> str:

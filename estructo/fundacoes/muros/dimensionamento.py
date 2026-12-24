@@ -104,6 +104,8 @@ def _arranjo_do_modelo(r: dict, bloco: dict | None = None):
     if bloco is not None:                  # P.6c10: bloco sobre estacas (`arranjo_do_bloco`)
         extra = dict(estribo_bloco=mu.BarrasMuro(float(bloco["estribo"][0]), float(bloco["estribo"][1])),
                      feixe_estaca=int(bloco["n"]))
+        if bloco.get("corrida"):
+            extra["corrida_bloco"] = mu.BarrasMuro(*bloco["corrida"])
     return mu.ArranjoMuro(**kw, dente=mu.BarrasMuro(float(dente["diameter"]), float(dente["spacing"]))
                           if dente else None, **extra)
 
@@ -165,6 +167,25 @@ def arranjo_do_bloco(dims: list[dict], s_estacas: float, phi_inf: float, phi_sup
     return dict(n=max(n_inf, n_sup), n_inf=n_inf, n_sup=n_sup, estribo=(phi_e, s_e), as_malha=malha, rigido=rigido)
 
 
+PASSO_CORRIDA = 0.01                             # m: espaçamento das corridas em cm inteiro, para baixo
+
+
+def corrida_do_bloco(dims: list[dict]) -> tuple[float, float] | None:
+    """(Ø, s) das barras corridas da base do bloco, iguais nas duas faces e nas duas linhas de estacas: a viga
+    longitudinal do motor (`bloco_estacas`, D-57) não conta a distribuição da base e pede, na faixa de cada linha, n
+    barras Ø próprias por face. O maior Ø das linhas e etapas e o menor espaçamento que dá, em todas, a área por metro
+    que o motor adotou (a do momento e a do ρ1 do cortante). None sem viga longitudinal calculada."""
+    import math
+    linhas = [v for r in dims for v in ((r.get("elementos") or {}).get("bloco") or {}).get("longitudinal", ())
+              if v.get("n_barras_corrida")]
+    if not linhas:
+        return None
+    phi = max(float(v["phi_corrida"]) for v in linhas)
+    area = max(float(v["As_fornecida_total"]) / float(v["b"]) for v in linhas)
+    s = math.floor(_a1(phi) / area / PASSO_CORRIDA + 1e-9) * PASSO_CORRIDA
+    return phi, max(round(s, 3), PASSO_CORRIDA)
+
+
 def _bitolas_do_escritorio(projeto) -> tuple[float, ...]:
     from estructo.desenho import ferros
     return ferros.bitolas_disponiveis(projeto, "")
@@ -212,6 +233,7 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
             bloco = arranjo_do_bloco(dims, float(muro.estacas.espacamento), env["base_bottom"]["diameter"],
                                      env["base_top"]["diameter"],
                                      (env["bloco_estribo"]["diameter"], env["bloco_estribo"]["spacing"]), disponiveis)
+            bloco["corrida"] = corrida_do_bloco(dims)
     except ValueError as erro:
         return ResultadoDimensionamento(erro=str(erro))
     avisos = tuple(f"{ROTULOS.get(p, p)}: nenhuma bitola disponível atende; ficou a maior (ver as verificações)"
@@ -231,7 +253,7 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
 HIPOTESE_BLOCO = ("bloco sobre estacas no arranjo do escritório: U de baixo e de cima só sobre as estacas (feixe de n "
                   "barras pelo tirante/flexão da face, n = ⌈As,calc·s/As1⌉) e, entre os conjuntos de estacas, o estribo "
                   "fechado, cujos ramos horizontais dão a armadura entre as faixas (1/5 do tirante no bloco rígido, "
-                  "As,mín no flexível); as verificações do motor são as do MuroCalc com a malha uniforme da base")
+                  "As,mín no flexível); ao longo do muro, as corridas da viga longitudinal sobre as estacas; as verificações do motor são as do MuroCalc com a malha uniforme da base")
 
 
 def _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, porcomb) -> ResultadoDimensionamento:

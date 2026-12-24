@@ -1131,7 +1131,7 @@ def valor_na_janela(xs, ys, x: float, a: float, b: float, delta: float, menor: b
 
 def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
                           h_efetivo: float | None = None, janela: bool = False,
-                          h_a_efetivo: float | None = None) -> float | None:
+                          h_a_efetivo: float | None = None, m_min=None) -> float | None:
     """VI.11k (D-2305): «a» (m, 14.6.2.2) da mesa do negativo no apoio extremo, como o CAD/Vigas do TQS V26: o vão de
     eixo a eixo dos apoios em `pontos` − 1 partes, a contar do apoio extremo; k = o 1º ponto em que o momento mínimo da
     envoltória já não é negativo; a = 2·k·L/(pontos − 1), o dobro da zona de negativos lida nesses pontos (o balanço
@@ -1144,7 +1144,9 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
     `h_a_efetivo` (VI.11z36, D-2323): o L do «a» vai do eixo EFETIVO do apoio extremo (a mín(t/2; 0,3·h) da face de
     dentro) ao eixo do outro apoio, como o RELGER do TQS na obra-padrão: V1 no P5 (0,60 ao longo da viga, eixo efetivo
     0,15 antes do eixo) com L 4,85 e não 5,00 (Cobertura k = 3: a 2,425, BCs 39; Piso 2 e Tipo k = 4: a 3,233, BCs 47);
-    com o P6 de 2,00 m do outro lado (Transição V3) o L segue até o eixo do P6 (BCs 44). 72 de 72 pontas."""
+    com o P6 de 2,00 m do outro lado (Transição V3) o L segue até o eixo do P6 (BCs 44). 72 de 72 pontas.
+    `m_min` (D-2731): função x → momento mínimo, no lugar da corda entre as estações da envoltória, que fica abaixo da
+    parábola e pode contar como negativo um ponto que não é."""
     v = entrada.vao_extremo(apoio)
     if v is None or v.apoio_esq is None or v.apoio_dir is None or not env.x:
         return None
@@ -1168,7 +1170,7 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
             s -= sentido * 1e-6                                          # do lado de dentro do vão
         lo, hi = (p0, p1) if p1 > p0 else (p1, p0)
         m = valor_na_janela(env.x, env.m_min, s, lo, hi, abs(p1 - p0) / n, True) if janela \
-            else _interp(env.x, env.m_min, s)
+            else m_min(s) if m_min is not None else _interp(env.x, env.m_min, s)
         if m > 0.0:
             return 2.0 * k * L / n
     return None
@@ -1338,7 +1340,8 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     """D-2311: (n, φ mm) da face com `as_cm2`, entre as `bitolas_d`: n = máx(2, ⌈As/A1⌉) por bitola; a de menor área,
     preferindo as de até `max_barras_d` barras; entre as de área até `folga_d` acima da menor, a de menos barras (como a
     escolha da D-1030 no detalhamento). None sem bitola que caiba na largura. D-2435: com `tabela_barras_d`, a primeira
-    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As (acima da última, a escolha de antes). D-2436: com `bitola_d`, essa
+    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As; acima da última, a maior bitola da tabela e o menor n que cobre
+    (D-2629: a escolha de antes trocava de bitola com 0,01 % no momento). D-2436: com `bitola_d`, essa
     bitola e o menor n ≥ 2 com área ≥ (1 − `tolerancia_barras_d`)·As."""
     alvo = as_cm2 * (1.0 - par.tolerancia_barras_d) - 1e-9
     if par.bitola_d > 0.0:                    # D-2436: a bitola do apoio, só o número de barras
@@ -1346,6 +1349,9 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     for n, phi in par.tabela_barras_d:
         if n * pm.area_barra(phi) >= alvo:
             return n, phi
+    if par.tabela_barras_d:                   # D-2629: 27 ø25 na V1 da Transição do EST-OP-TRANS-16 (RELDTFNG)
+        phi = max(p for _n, p in par.tabela_barras_d)
+        return math.ceil(alvo / pm.area_barra(phi)), phi
     escolhas = []
     for phi in sorted(par.bitolas_d):
         a1 = pm.area_barra(phi)
@@ -1652,6 +1658,9 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         par = materiais_do_calculo(par)
     esf = redistribuir_esforco(esforco, entrada, par.delta)
     env = esf.envoltoria(ELU)
+
+    def momento_minimo(x: float) -> float:
+        return min(d.momento(x) for d in esf.do_tipo(ELU))
     crit = par.crit
     if par.extremo_em_viga_no_eixo:
         entrada = com_extremos_no_eixo(entrada)
@@ -1795,7 +1804,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             a_neg = zona_negativa_extremo(entrada, env, apoio,           # VI.11k (D-2305): como o CAD/Vigas do TQS
                                           h_efetivo=h if crit.mesa_extremo_eixo_efetivo else None,  # D-2323
                                           janela=par.envoltoria_janela,                    # D-2336
-                                          h_a_efetivo=h if crit.mesa_extremo_a_eixo_efetivo else None)
+                                          h_a_efetivo=h if crit.mesa_extremo_a_eixo_efetivo else None,
+                                          m_min=momento_minimo)                            # D-2731
             if a_neg is not None:
                 mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:

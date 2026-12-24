@@ -659,7 +659,8 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
         avisos += av
     except ValueError as erro:
         avisos.append(f"sem desaprumo ({erro})")
-    snap, av = vt.com_vento(snap, edificio, casos, vt.base_no_primeiro_piso(projeto, edificio))
+    snap, av = vt.com_vento(snap, edificio, casos, vt.base_no_primeiro_piso(projeto, edificio),
+                          vt.faixa_de_cima_no_pe(projeto, edificio))
     avisos += av
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)

@@ -387,6 +387,12 @@ class AnalysisSnapshot:
     def bloqueado(self) -> bool:
         return bool(self.erros)
 
+    def __getstate__(self):
+        """PG.58: só os campos vão no pickle. Os índices e as contas guardados na instância (`_indice_nos`,
+        `_indice_combinacoes`, `_geometria_gz`...) quem recebe refaz quando precisa; no pórtico da OBRA-7 eram perto
+        da metade da memória de cada cópia."""
+        return {c: self.__dict__[c] for c in self.__dataclass_fields__}
+
     def no(self, ident: str) -> NoAnalitico:
         # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
         # 22/11/2026, travamento ao dimensionar: a busca linear em cada estação de cada barra custava minutos
@@ -456,6 +462,9 @@ def _canonico_chave(k: Any) -> Any:
 # `json.dumps` do pedaço com os mesmos parâmetros (teste contra `_texto_canonico_original`).
 _PEDACOS: dict = {}                  # (campo, id da tupla) → (tupla, texto), do mais antigo ao mais novo
 _PEDACOS_MAXIMO = 64
+# PG.57 (23/12/2026): e no máximo estes bytes de texto. No pórtico da OBRA-7 os 64 pedaços eram 0,8 GB e ainda seguravam
+# as tuplas de barras e cargas dos passos já passados; o mais antigo sai, o que não cabe sozinho não se guarda (refaz).
+_PEDACOS_BYTES = 128 << 20
 _FORA_DO_TEXTO = ("hash", "revisao_origem")
 _CAMPOS_SNAPSHOT: tuple = ()
 
@@ -477,14 +486,16 @@ def textos_ampliados(itens: int):
     """RR.22 (15/12/2026): dentro do bloco, a memória dos textos dos itens (`_ITENS`) guarda até `itens` (se for mais
     que o limite de fora); ao sair, volta ao limite e se apaga se passou dele. Na transferência ao pórtico as grelhas
     da OBRA-7 se re-hasheiam a cada passo e a memória enchia e se apagava no meio (655 mil textos refeitos contra 85
-    mil reaproveitados). Só memória: o texto guardado é o mesmo (pela identidade do item congelado)."""
-    global _ITENS_MAXIMO
-    antes = _ITENS_MAXIMO
-    _ITENS_MAXIMO = max(antes, int(itens))
+    mil reaproveitados). Só memória: o texto guardado é o mesmo (pela identidade do item congelado).
+    PG.57: os pedaços (`_PEDACOS`) também ficam sem o limite em bytes no bloco e voltam a ele na saída."""
+    global _ITENS_MAXIMO, _PEDACOS_BYTES
+    antes, bytes_antes = _ITENS_MAXIMO, _PEDACOS_BYTES
+    _ITENS_MAXIMO, _PEDACOS_BYTES = max(antes, int(itens)), 1 << 40
     try:
         yield
     finally:
-        _ITENS_MAXIMO = antes
+        _ITENS_MAXIMO, _PEDACOS_BYTES = antes, bytes_antes
+        _aparar_pedacos()
         if len(_ITENS) > _ITENS_MAXIMO:
             _ITENS.clear()
 
@@ -533,17 +544,29 @@ def _texto_do_item(nome: str, item) -> str:
     return texto
 
 
-def _pedaco(nome: str, valor) -> str:
+def _guardar_pedaco(chave: tuple, valor: tuple, texto: str | bytes) -> None:
+    _PEDACOS.pop(chave, None)
+    if len(texto) > _PEDACOS_BYTES:
+        return
+    _PEDACOS[chave] = (valor, texto)
+    _aparar_pedacos()
+
+
+def _aparar_pedacos() -> None:
+    total = sum(len(t) for _v, t in list(_PEDACOS.values()))
+    while _PEDACOS and (len(_PEDACOS) > _PEDACOS_MAXIMO or total > _PEDACOS_BYTES):
+        total -= len(_PEDACOS.pop(next(iter(_PEDACOS)))[1])
+
+
+def _pedaco(nome: str, valor) -> str | bytes:
     chave = (nome, id(valor))
     guardado = _PEDACOS.get(chave) if type(valor) is tuple else None
     if guardado is not None and guardado[0] is valor:
         return guardado[1]
     if type(valor) is tuple and len(valor) > 8 and all(_congelado(v) for v in valor):
-        texto = "[" + ",".join(_texto_do_item(nome, v) for v in valor) + "]"
-        _PEDACOS.pop(chave, None)
-        _PEDACOS[chave] = (valor, texto)
-        while len(_PEDACOS) > _PEDACOS_MAXIMO:
-            _PEDACOS.pop(next(iter(_PEDACOS)))
+        # PG.57: em UTF-8 (um acento num texto do Python faz o texto inteiro ocupar 2 bytes por letra)
+        texto = ("[" + ",".join(_texto_do_item(nome, v) for v in valor) + "]").encode("utf-8")
+        _guardar_pedaco(chave, valor, texto)
         return texto
     dados = _canonico_direto(valor)
     if nome == "barras":
@@ -562,28 +585,33 @@ def _pedaco(nome: str, valor) -> str:
                 c.pop("psi", None)
     texto = _json(dados)
     if type(valor) is tuple and len(valor) > 8:   # tupla pequena: refazer custa menos que guardar
-        _PEDACOS.pop(chave, None)
-        _PEDACOS[chave] = (valor, texto)
-        while len(_PEDACOS) > _PEDACOS_MAXIMO:
-            _PEDACOS.pop(next(iter(_PEDACOS)))
+        _guardar_pedaco(chave, valor, texto)
     return texto
 
 
 def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     """JSON canônico sem o hash, sem a revisão de origem e sem as revisões dos elementos (seção 9)."""
+    return "".join(p.decode("utf-8") if isinstance(p, bytes) else p for p in _partes_do_texto(snapshot))
+
+
+def _partes_do_texto(snapshot: AnalysisSnapshot):
+    """Os pedaços, em ordem, do `texto_canonico` (`str` ou, das tuplas grandes, os bytes UTF-8 guardados)."""
     global _CAMPOS_SNAPSHOT
     if type(snapshot) is not AnalysisSnapshot:
-        return _texto_canonico_direto(snapshot)
+        yield _texto_canonico_direto(snapshot)
+        return
     if not _CAMPOS_SNAPSHOT:
         from dataclasses import fields
         _CAMPOS_SNAPSHOT = tuple(sorted(f.name for f in fields(AnalysisSnapshot) if f.name not in _FORA_DO_TEXTO))
-    partes = []
+    virgula = "{"
     for nome in _CAMPOS_SNAPSHOT:
         valor = getattr(snapshot, nome)
         if nome in ("cargas_nodais", "engastamentos") and not valor:
             continue                              # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
-        partes.append(f"{_json(nome)}:{_pedaco(nome, valor)}")
-    return "{" + ",".join(partes) + "}"
+        yield f"{virgula}{_json(nome)}:"
+        yield _pedaco(nome, valor)
+        virgula = ","
+    yield "}"
 
 
 def _texto_canonico_direto(snapshot) -> str:
@@ -634,6 +662,13 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def com_hash(snapshot: AnalysisSnapshot) -> AnalysisSnapshot:
-    return replace(snapshot, hash=hashlib.sha256(texto_canonico(snapshot).encode("utf-8")).hexdigest())
+def com_hash(snapshot: AnalysisSnapshot, conhecido: str | None = None) -> AnalysisSnapshot:
+    """O snapshot com o hash do conteúdo; `conhecido` (PG.58): o hash dele, já calculado em outro processo."""
+    if conhecido:
+        return replace(snapshot, hash=conhecido)
+    # PG.57: pedaço a pedaço, o mesmo hash do texto inteiro sem juntá-lo (pórtico da OBRA-7: centenas de MB)
+    h = hashlib.sha256()
+    for parte in _partes_do_texto(snapshot):
+        h.update(parte if isinstance(parte, bytes) else parte.encode("utf-8"))
+    return replace(snapshot, hash=h.hexdigest())
 

@@ -33,7 +33,7 @@ test_calculadora_escada_p12c), h = 12 cm, C30, c = 2,5 cm, ρmín = 0,15 % (Tabe
 import math
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from estructo.aplicacoes import escada_lisa_calculo as ec
@@ -149,16 +149,26 @@ def test_vinculo_invalido():
         ec.calcular(ec.DadosEscadaLisa(vinculo_pe="livre"))
 
 
+def test_engaste_no_topo_com_o_pe_mais_flexivel_passa_de_ql2_8():
+    """D-2751, contraexemplo da rodada longa: L = 1, q = 1, só o topo engastado, peso 1,5 em [0; 0,5] e 1 em [0,5; 1].
+    À mão, M0·m = (x² − x³)/2: em [0; 0,5], (1/24 − 1/64)/2 = 5/384; no vão, 1/24 = 16/384; em [0,5; 1], 11/384.
+    ∫m² = 1/24 e 7/24. X = (1,5·5 + 11)/384 ÷ (1,5 + 7)/24 = 18,5/136 = 37/272 = 0,13603, maior que q·L²/8 = 0,125."""
+    xa, xb = ec.momentos_de_engaste([(0.0, 1.0, 1.0)], 1.0, False, True, pesos=[(0.0, 0.5, 1.5), (0.5, 1.0, 1.0)])
+    assert xa == 0.0 and xb == pytest.approx(37 / 272, rel=1e-12)
+
+
 @pytest.mark.propriedade
-@settings(max_examples=60, deadline=None)
 @given(L=st.floats(1.0, 8.0), frac=st.floats(0.05, 0.95), q1=st.floats(0.5, 20.0), q2=st.floats(0.5, 20.0),
        w=st.floats(1.0, 1.6), pe=st.booleans(), topo=st.booleans())
 def test_propriedade_engaste_reduz_o_positivo_e_nao_inverte_sinal(L, frac, q1, q2, w, pe, topo):
     """Teorema do modelo (carga para baixo, viga com rigidez positiva): os momentos de engaste são de tração em cima
-    (≥ 0) e não passam do momento de engaste perfeito da carga toda pelo maior valor (≤ qmáx·L²/8)."""
+    (≥ 0) e não passam de w·qmáx·L²/8, com w a maior flexibilidade relativa (a menor é 1).
+    À mão (D-2751): com m = x/L, X ≤ ∫w·M0·m/∫w·m² (com as duas pontas engastadas o outro momento só reduz, porque é ≥ 0);
+    M0 cresce com a carga, logo M0 ≤ qmáx·x·(L − x)/2, ∫M0·m ≤ qmáx·L³/24 e ∫m² = L/3; com 1 ≤ peso ≤ w,
+    X ≤ w·(qmáx·L³/24)/(L/3) = w·qmáx·L²/8. Com w = 1 é o qmáx·L²/8 do engaste perfeito de EI constante."""
     a = frac * L
     tr = [(0.0, a, q1), (a, L, q2)]
     xa, xb = ec.momentos_de_engaste(tr, L, pe, topo, pesos=[(0.0, a, w), (a, L, 1.0)])
     assert xa >= -1e-9 and xb >= -1e-9
-    assert max(xa, xb) <= max(q1, q2) * L ** 2 / 8 * (1 + 1e-9)
+    assert max(xa, xb) <= w * max(q1, q2) * L ** 2 / 8 * (1 + 1e-9)
     assert (xa == 0.0) == (not pe) and (xb == 0.0) == (not topo)

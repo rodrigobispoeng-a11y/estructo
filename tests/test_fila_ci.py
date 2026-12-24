@@ -1218,3 +1218,73 @@ def test_escrita_nunca_tenta_de_novo(monkeypatch):
     with pytest.raises(fila.ErroApi):
         api._req("PUT", "/pulls/1/merge", {})
     assert chamadas == ["PUT"]
+
+
+# --- pré-teste cede a vez ao lote (24/12/2026) ------------------------------------------------------------------------
+def _passo_afetados(tmp_path, parte: str, linhas: int, jobs_lote_na_fila: int, outros: int) -> dict:
+    """Roda o passo «testes afetados» do pré-teste com gh, python3 e git falsos; devolve o que ele grava no GITHUB_ENV."""
+    import os
+    import re
+    import stat
+    import subprocess
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    pre = texto.split("\n  pre-teste:\n", 1)[1].split("\n  fila-pr:\n", 1)[0]
+    bloco = pre.split("      - name: testes afetados\n", 1)[1].split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+    script = "\n".join(l[10:] for l in bloco.splitlines())
+    script = re.sub(r"\$\{\{ github\.repository \}\}", "dono/repo", script).replace("${{ github.run_id }}", "1")
+    binario = tmp_path / "bin"
+    binario.mkdir()
+    falsos = {
+        "gh": f"""#!/bin/sh
+case "$*" in
+  *"status=in_progress"*"event=pull_request"*) echo {outros} ;;
+  *"status=in_progress"*) [ {jobs_lote_na_fila} -gt 0 ] && echo 99 ;;
+  *"/runs/99/jobs"*) echo {jobs_lote_na_fila} ;;
+  *"status=queued"*) echo 0 ;;
+esac
+""",
+        "python3": f"""#!/bin/sh
+case "$*" in
+  *afetados.py*) i=0; : > afetados.txt; while [ $i -lt {linhas} ]; do echo tests/test_$i.py >> afetados.txt; i=$((i+1)); done ;;
+  *) echo tests/test_sempre.py ;;
+esac
+""",
+        "git": "#!/bin/sh\nexit 0\n",
+    }
+    for nome, corpo in falsos.items():
+        (binario / nome).write_text(corpo)
+        (binario / nome).chmod(stat.S_IRWXU)
+    env_arq = tmp_path / "env"
+    env_arq.write_text("")
+    amb = dict(os.environ, PATH=f"{binario}:{os.environ['PATH']}", GITHUB_ENV=str(env_arq), CI_PARTE=parte)
+    subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=amb, check=True, capture_output=True, text=True)
+    return dict(l.split("=", 1) for l in env_arq.read_text().splitlines() if "=" in l)
+
+
+def test_lote_esperando_pre_teste_pequeno_so_na_parte_1(tmp_path):
+    """24/12/2026 20h: 43 PRs `pronto`; as partes do lote esperavam 25–40 min atrás dos pré-testes. Com lote esperando
+    máquina, a parte 1 roda tudo e as partes 2 e 3 saem antes da instalação."""
+    assert _passo_afetados(tmp_path, "1/3", 40, 2, 0) == {"PRE_PARTE": "1/1"}
+    (tmp_path / "b").mkdir()
+    assert _passo_afetados(tmp_path / "b", "2/3", 40, 2, 0) == {"PULAR": "1"}
+
+
+def test_lote_esperando_pre_teste_grande_fica_leve(tmp_path):
+    """Suíte inteira afetada e lote esperando: só os de sempre e os testes do PR, todos na parte 1."""
+    assert _passo_afetados(tmp_path, "1/3", 1800, 1, 0) == {"PRE_PARTE": "1/1"}
+    assert (tmp_path / "afetados.txt").read_text().split() == ["tests/test_sempre.py"]
+
+
+def test_sem_lote_esperando_pre_teste_como_antes(tmp_path):
+    assert _passo_afetados(tmp_path, "2/3", 40, 0, 0) == {}
+    (tmp_path / "b").mkdir()
+    assert _passo_afetados(tmp_path / "b", "2/3", 1800, 0, 0) == {"PYTEST_N": "3", "MUITOS_AFETADOS": "1"}
+
+
+def test_parte_pulada_nao_instala_nem_testa():
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    pre = texto.split("\n  pre-teste:\n", 1)[1].split("\n  fila-pr:\n", 1)[0]
+    depois = pre.split("      - name: bibliotecas do Qt e do OpenGL\n", 1)[1]
+    passos = depois.split("\n      - ")
+    assert all("env.PULAR != '1'" in p for p in passos[1:]), [p.splitlines()[0] for p in passos if "PULAR" not in p]
+    assert 'export CI_PARTE="$PRE_PARTE"' in pre

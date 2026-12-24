@@ -16,7 +16,7 @@ from estructo.fundacoes import molas as fm
 from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import recalque as rec
-from estructo.fundacoes.interacao import padrao
+from estructo.fundacoes.interacao import padrao, tabelas
 from estructo.fundacoes.interacao.perfis import Perfil, pesos
 
 FATIA = 0.10                             # m, do atrito
@@ -110,19 +110,19 @@ class Fonte:
         self._memoria: dict = {}
         self._curvas: dict = {}
 
-    def solo_na(self, meio: float, fim: float, grandeza) -> np.ndarray:
-        """Média ponderada de `grandeza(solo, n)` nos furos: o solo na profundidade `meio` e o NSPT na `fim`."""
-        return sum(w * np.asarray(grandeza(fm._solo_em(meio, p.camadas), nspt(p, fim)), dtype=float) for p, w in self.perfis)
+    def solo_na(self, meio: float, fim: float, tabela: str, grandeza) -> np.ndarray:
+        """Média ponderada de `grandeza(solo, n)` nos furos: o solo na profundidade `meio` e o NSPT na `fim`, ou a linha da `tabela` fixada na camada."""
+        return sum(w * np.asarray(grandeza(*tabelas.leitura(p.camadas, meio, nspt(p, fim), tabela)), dtype=float) for p, w in self.perfis)
 
     def coeficiente_horizontal(self, a: float, b: float) -> float:
         """kN/m³ no nó à profundidade `b` (m) da cabeça, com o solo do trecho a–b."""
-        return float(self.solo_na(self.topo + (a + b) / 2.0, self.topo + b,
+        return float(self.solo_na(self.topo + (a + b) / 2.0, self.topo + b, tabelas.HORIZONTAL,
                                   lambda solo, n: self.par.coeficiente_horizontal(solo, n, b)))
 
     def subcamadas(self, prof: float, fundo: float) -> np.ndarray:
         """[(início, fim, E em kPa, ν)] a cada metro de `prof` a `fundo`, com o solo e o NSPT do fim de cada metro, como a referência."""
         zs = np.append(np.arange(prof, fundo - 1e-6, 1.0), fundo)
-        return np.array([(a, b, *self.solo_na(b - 1e-6, b, self.par.modulo_do_solo)) for a, b in zip(zs, zs[1:])])
+        return np.array([(a, b, *self.solo_na(b - 1e-6, b, tabelas.MODULO, self.par.modulo_do_solo)) for a, b in zip(zs, zs[1:])])
 
     def recalques(self, distancias, cota: float | None = None, fundo: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
         """(pelo atrito, pela ponta) em m/kN, em pontos às `distancias` (m) do eixo; 0 é a própria estaca, no raio dela. `cota` absoluta dos
@@ -185,12 +185,12 @@ class Fonte:
 
 
 def fonte_no_ponto(furos, ponto, criterio: str, cabeca: float, tipo: str, diametro: float, comprimento: float, *,
-                   par: padrao.ParametrosInteracao | None = None) -> tuple[Fonte, tuple[str, ...]]:
+                   par: padrao.ParametrosInteracao | None = None, sondagem: str = "") -> tuple[Fonte, tuple[str, ...]]:
     """(a estaca com a cabeça na cota `cabeca` (m) no perfil médio dos `furos` que valem no `ponto`, avisos). O furo mais próximo tem de servir;
-    outro que não chega à ponta sai da média, com aviso."""
+    outro que não chega à ponta sai da média, com aviso. `sondagem`: o id do furo, no critério «escolhida»."""
     par, todos, avisos = par or padrao.parametros(diametro), list(furos), []
     while True:
-        usados = pesos(todos, ponto, criterio)
+        usados = pesos(todos, ponto, criterio, sondagem)
         boca = usados[0][0].cota_boca
         topo, ruins = max(boca - cabeca, 0.0), []
         for p, _w in usados[1:]:

@@ -711,6 +711,44 @@ def inserir_estaca_radier(edificio, laje_id: str, ponto: Ponto, modelo=None) -> 
     return Diferenca(f"Inserir estaca {nome} no radier {laje.nome}", edificio.id, alterados=d.alterados)
 
 
+# --- Interação solo-estrutura (SE.7b) ------------------------------------------------------------------------------------
+def definir_sondagem(edificio, ids: Iterable[str], escolha: str) -> Diferenca:
+    """A sondagem de várias fundações numa ação só: blocos, sapatas, tubulões e estacas de radier (pelo id da estaca). `escolha`: o id do furo, um
+    critério de `interacao.perfis` ou "" (o do edifício)."""
+    from estructo.fundacoes.interacao.perfis import CRITERIOS, ESCOLHIDA
+    furos = {s.id: s.nome for pav in edificio.pavimentos for s in pav.sondagens}
+    if escolha and (escolha == ESCOLHIDA or escolha not in (*CRITERIOS, *furos)):
+        raise ComandoRecusado("a sondagem escolhida não existe no edifício")
+    pedidos = set(ids)
+    da_laje = {e.id: laje for pav in edificio.pavimentos for laje in pav.lajes for e in laje.estacas if e.id in pedidos}
+    entradas = []
+    for ident in sorted(pedidos - set(da_laje)):
+        tipo, _p, _i, obj = localizar(edificio, ident)
+        if tipo not in ("BlocoEstacas", "Sapata", "Tubulao"):
+            raise ComandoRecusado(f"{obj.nome} não é uma fundação com sondagem própria")
+        if obj.sondagem != escolha:
+            entradas += alterar(edificio, ident, sondagem=escolha).alterados
+    for laje in {laje.id: laje for laje in da_laje.values()}.values():
+        if any(e.id in pedidos and e.sondagem != escolha for e in laje.estacas):
+            entradas += alterar(edificio, laje.id, estacas=[replace(e, sondagem=escolha) if e.id in pedidos else e for e in laje.estacas]).alterados
+    return Diferenca(f"Sondagem das fundações: {furos.get(escolha) or ('critério próprio' if escolha else 'critério do edifício')}", edificio.id,
+                     alterados=tuple(entradas))
+
+
+def definir_linha_da_camada(edificio, sondagem_id: str, camada: int, grandeza: str, linha: str) -> Diferenca:
+    """A linha da tabela de coeficientes (`interacao.tabelas`) da camada de índice `camada` (0 = a de cima) do furo; "" volta ao NSPT."""
+    from estructo.fundacoes.interacao.tabelas import LINHAS
+    tipo, _p, _i, furo = localizar(edificio, sondagem_id)
+    if tipo != "Sondagem" or not 0 <= camada < len(furo.camadas):
+        raise ComandoRecusado("a camada da sondagem não existe")
+    if grandeza not in LINHAS or (linha and linha not in LINHAS[grandeza]):
+        raise ComandoRecusado(f"linha da tabela desconhecida: {linha or grandeza}")
+    atual = furo.camadas[camada]
+    linhas = {g: v for g, v in {**atual.linhas, grandeza: linha}.items() if v}
+    novas = [replace(c, linhas=linhas) if i == camada else c for i, c in enumerate(furo.camadas)]
+    return Diferenca(f"Linha da tabela de coeficientes em {furo.nome}", edificio.id, alterados=alterar(edificio, sondagem_id, camadas=novas).alterados)
+
+
 # --- Modelo (lote 5) ---------------------------------------------------------------------------------------------------
 def editar_eixos(edificio, mudancas: dict[str, dict]) -> Diferenca:
     """Modelo › Editar eixos: nome e pontas (m) de vários eixos numa diferença só. A orientação gravada é refeita pelos

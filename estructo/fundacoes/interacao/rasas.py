@@ -22,6 +22,7 @@ import numpy as np
 from estructo.fundacoes import kv_nspt
 from estructo.fundacoes import molas as fm
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
+from estructo.fundacoes.interacao import tabelas
 from estructo.fundacoes.interacao.perfis import Perfil
 from estructo.fundacoes.sapatas.sapatacalc import correlacoes as co
 from estructo.fundacoes.sapatas.sapatacalc import settlement as st
@@ -92,19 +93,26 @@ def crv_da_placa(k30: float, b: float, l: float, granular: bool) -> float:
     return k30 * 0.30 / menor * (m + 0.5) / (1.5 * m)
 
 
+def sigma0(solo: str, n: float) -> float:
+    """kgf/cm²: a linha da tabela da tensão básica."""
+    if solo in SIGMA0_ROCHA:
+        return SIGMA0_ROCHA[solo]
+    return next(s for lim, s in (SIGMA0_AREIA if solo.startswith("Areia") else SIGMA0_ARGILA) if math.floor(n + 0.5) <= lim)
+
+
 def tensao_basica(perfil: Perfil, b: float, l: float, prof: float) -> tuple[float, str, tuple[str, ...]]:
     """(kPa, memória, avisos) da tensão básica na base b × l (m): areia, σ₀·[1 + 1,5·(B − 2)/8], B o menor lado até 10 m; argila,
     σ₀·√(10/A) acima de 10 m². NSPT da primeira leitura na cota da base ou abaixo."""
-    solo = fm._solo_em(prof + 1e-6, perfil.camadas)
-    if solo in SIGMA0_ROCHA:
-        s = SIGMA0_ROCHA[solo]
-        return s * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s, 1)} kgf/cm², {solo.lower()}", ()
     leituras = sorted(perfil.spt)
-    if not leituras:
+    lido = next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1]) if leituras else None
+    solo, n = tabelas.leitura(perfil.camadas, prof + 1e-6, lido, tabelas.TENSAO)
+    if solo in SIGMA0_ROCHA:
+        s = sigma0(solo, 0.0)
+        return s * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s, 1)} kgf/cm², {solo.lower()}", ()
+    if n is None:
         raise ValueError(f"A {perfil.nome} não tem NSPT.")
-    n = next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1])
     areia = solo.startswith("Areia")
-    s0 = next(s for lim, s in (SIGMA0_AREIA if areia else SIGMA0_ARGILA) if math.floor(n + 0.5) <= lim)
+    s0 = sigma0(solo, n)
     fator = 1.0 + 1.5 * (min(b, l, LARGURA_MAXIMA) - 2.0) / 8.0 if areia else min(1.0, math.sqrt(AREA_SEM_REDUCAO / (b * l)))
     avisos = () if math.floor(n + 0.5) > (N_FRACO_AREIA if areia else N_FRACO_ARGILA) else (
         f"{solo} com N = {fm._n(n, 0)}: solo fraco para a tensão básica, CRV bem maior que o do recalque estimado",)

@@ -50,6 +50,11 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 3. Mandar os comandos do menu por mensagem do Windows à janela principal e fechar as caixas dos editores do mesmo modo.
 4. Sondagem de versão antiga: abrir e salvar no editor. Arquivo auxiliar vazio (`SDELTA.DAT`) derruba os editores: apagar.
 
+## No Estructo (SE.7b)
+
+A aba «Fundações e solo» da janela da interação reúne o que no SISEs fica nos editores de sapatas, estacas, tubulões e sondagens: a lista das fundações, a sondagem de
+cada uma (D-2890) e a linha das tabelas de coeficientes por camada (D-2891).
+
 ## Ainda sem confirmar
 
 A ponta com carga acima da resistência lateral, a conta do CRV da sapata pelo recalque (centro, média ou canto) e o radier: SE.9c.

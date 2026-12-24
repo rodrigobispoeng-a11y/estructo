@@ -188,8 +188,9 @@ def _fontes(laje, z: float, tipo: str, padrao_l: float, media: str, furos, lados
         try:
             if not furos:
                 raise ValueError("sem sondagem lançada no edifício")
-            f, avisos = fonte_no_ponto(furos, (e.x, e.y), media, fundo + e.embutimento, tipo, e.diametro, e.comprimento or padrao_l,
-                                       par=padrao.parametros(e.diametro))
+            regra, furo = perfis.da_fundacao(e, media)
+            f, avisos = fonte_no_ponto(furos, (e.x, e.y), regra, fundo + e.embutimento, tipo, e.diametro, e.comprimento or padrao_l,
+                                       par=padrao.parametros(e.diametro), sondagem=furo)
             if not e.comprimento:
                 avisos = (*avisos, f"comprimento das estacas pelo critério ({profundas.fm._n(padrao_l, 1)} m)")
             fontes[e.id] = (f, avisos, _capacidade(f, tipo, e.diametro))

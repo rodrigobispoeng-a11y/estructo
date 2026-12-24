@@ -8,7 +8,8 @@
    Penzien, *Dynamics of Structures*, 2ª ed., 1993, 13-2); a maior das três dá o tipo do modo.
 3. Por caso de vento, o modo de flexão fundamental na direção dele (o de maior massa efetiva nessa direção) no modelo
    discreto de 9.4 (`cargas.vento_dinamico`), como o TQS: um modo por direção. As acelerações (9.6) usam o vento de um
-   ano (S3 = 0,54); as forças, o S3 do edifício.
+   ano (S3 = 0,54); as forças, o S3 do edifício. O Ca·A de cada piso sai da força estática dele, com z desde o piso mais
+   baixo, como o TQS (DIN.6, `area_pela_forca_estatica`), ou da fachada acima do terreno (`vento_dinamica_area`).
 4. Forças (`do_projeto`, critério `vento_analise_dinamica`): a força do piso no caso de vento passa a ser
    X̄i + X̂i, na direção do vento estático e com a mesma distribuição entre os pilares e a mesma excentricidade.
 
@@ -208,8 +209,19 @@ def areas_dos_pisos(cotas, larguras, base: float) -> tuple[list[float], float]:
     return areas, z0
 
 
+def area_pela_forca_estatica(forca: float, z: float, vento) -> float:
+    """Ca·A (m²) do piso, como o TQS (DIN.6, rodada EST-OP-DIN-16F): a força estática do piso (kN) sobre a pressão de rajada
+    na cota dele, q = 0,613·(V0·S1·S2·S3)² (NBR 6123:2023, 4.2), com S2 = bm·Fr·(z/10)^p (5.3.3) sem o patamar de 5 m
+    (abaixo dele o TQS não foi medido; sem o patamar o Ca·A sai maior, a favor da segurança). `z` > 0."""
+    zg, classes = fv.TABELA_1[vento.categoria]
+    bm, p = classes[vento.classe]
+    s2 = bm * fv.TABELA_2_FR[vento.classe] * (min(z, zg) / 10.0) ** p
+    return forca / fv.q(fv.vk(vento.v0, vento.s1, s2, vento.s3))
+
+
 def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_inicial, zeta: float,
-                     s3_conforto: float, uso: str, xi_linha: bool = False) -> RespostaDoCaso | None:
+                     s3_conforto: float, uso: str, xi_linha: bool = False,
+                     pela_estatica: bool = True) -> RespostaDoCaso | None:
     achado = modo_da_direcao(m, caso.angulo)
     if achado is None:
         return None
@@ -220,8 +232,14 @@ def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_in
     areas, z0 = areas_dos_pisos(cotas, larguras, base)
     c, s = math.cos(caso.angulo), math.sin(caso.angulo)
     pisos = [k for k in range(len(cotas)) if areas[k] > 0.0 or m.massas[k] > 0.0]
-    niveis = [vd.Nivel(max(cotas[k] - base, z0 if areas[k] > 0.0 else 0.0), caso.forcas.ca * areas[k], m.massas[k],
-                       c * modo.pisos[k][0] + s * modo.pisos[k][1]) for k in pisos]
+    z = {k: max(cotas[k] - (cotas[0] if pela_estatica else base), z0 if areas[k] > 0.0 else 0.0) for k in pisos}
+    if pela_estatica:
+        estaticas = {q.indice: q.forca for q in caso.forcas.pisos} | {0: caso.forcas.na_base}
+        ca_a = {k: area_pela_forca_estatica(estaticas.get(k, 0.0), z[k], v) if estaticas.get(k, 0.0) > 0.0 else 0.0
+                for k in pisos}
+    else:
+        ca_a = {k: caso.forcas.ca * areas[k] for k in pisos}
+    niveis = [vd.Nivel(z[k], ca_a[k], m.massas[k], c * modo.pisos[k][0] + s * modo.pisos[k][1]) for k in pisos]
     h = cotas[-1] - base
     # D-2761: o ξ do edifício como linha (ℓ1/h = 0) e com a altura desde a base, ou com a fachada e a altura acima do terreno
     h_xi, l1 = ((cotas[-1] - cotas[0], 0.0) if xi_linha
@@ -234,7 +252,7 @@ def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_in
     inteira = sum(m.massas[i] * (modo.pisos[i][0] ** 2 + modo.pisos[i][1] ** 2) for i in pisos)
     k = conforto.aceleracoes[maior] / niveis[maior].x * sum(q.massa * q.x ** 2 for q in niveis) / inteira
     acels = [(abs(k * modo.pisos[i][0]), abs(k * modo.pisos[i][1])) for i in pisos if areas[i] > 0.0]
-    avisos = [f"DIN-LIMITE: {t}: a seção 9 da NBR 6123 não se aplica" for t in vd.limites_de_aplicacao(modo.frequencia, h)]
+    avisos = [f"DIN-LIMITE: {t}: a seção 9 da NBR 6123 não se aplica" for t in vd.limites_de_aplicacao(modo.frequencia, h_xi)]
     avisos += list(conforto.avisos) + [a for a in projeto.avisos if a not in conforto.avisos]
     return RespostaDoCaso(vt.nome_do_caso(caso.angulo, 0), caso.angulo, modo.numero, modo.frequencia, tuple(pisos),
                           conforto, projeto, max(a for a, _b in acels), max(b for _a, b in acels),
@@ -289,6 +307,7 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
     zeta = float(_v(projeto, edificio, "vento_dinamica_amortecimento")) / 100.0
     s3 = float(_v(projeto, edificio, "vento_dinamica_s3_conforto"))
     xi_linha = str(_v(projeto, edificio, "vento_dinamica_xi_largura")) == "linha"
+    pela_estatica = str(_v(projeto, edificio, "vento_dinamica_area")) == "força estática"
     sintetico = str(_v(projeto, edificio, "vento_sintetico"))
     uso = "comercial" if edificio.uso in COMERCIAIS else "residencial"
     m = modos_do_edificio(projeto, edificio, snap)
@@ -298,7 +317,8 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
         if caso.angulo in vistos:
             continue
         vistos.add(caso.angulo)
-        r = resposta_do_caso(edificio, m, caso, cota.get(round(caso.angulo, 9)), zeta, s3, uso, xi_linha)
+        r = resposta_do_caso(edificio, m, caso, cota.get(round(caso.angulo, 9)), zeta, s3, uso, xi_linha,
+                             pela_estatica)
         if r is None:
             avisos.append(f"DIN-SEM-MODO: {vt.nome_do_caso(caso.angulo, 0)}: nenhum dos {len(m.modos)} modos calculados "
                           "tem massa na direção do vento; peça mais modos")
@@ -354,6 +374,6 @@ def do_projeto(projeto, edificio, snap: ct.AnalysisSnapshot, casos) -> tuple[Din
     return d, saida, avisos
 
 
-__all__ = ["ACELERACOES", "FORCAS", "NAO", "DinamicaDoVento", "Modo", "ModosDoEdificio", "RespostaDoCaso", "calcular",
-           "do_projeto", "forcas_dinamicas", "ler_modos", "modo_da_direcao", "modos_do_edificio",
+__all__ = ["ACELERACOES", "FORCAS", "NAO", "DinamicaDoVento", "Modo", "ModosDoEdificio", "RespostaDoCaso",
+           "area_pela_forca_estatica", "calcular", "do_projeto", "forcas_dinamicas", "ler_modos", "modo_da_direcao", "modos_do_edificio",
            "nivel_de_analise", "snapshot_da_massa"]

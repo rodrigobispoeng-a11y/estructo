@@ -7,4 +7,7 @@
   idêntico) e param com `cancelar`.
 - `janelas/em_segundo_plano.py`: opção `cancelavel` (botão «Cancelar» na janela de andamento; o resto da tela continua barrado).
 - Testes: `tests/test_janela_portico_nao_linear.py`. Captura: `docs/capturas/vi12-nlfg2-janela.png`.
+- **Revisão independente:** reprovou a primeira versão (depois de um global cancelado, com erro ou só de um grupo, a janela abria com os
+  pilares do modelo antigo). Agora só vale o último global que deu pilares, vigas e pórtico, com a assinatura do modelo de hoje; os três
+  cenários estão no teste.
 - **Pendente:** ok visual do Eng. Rodrigo; tempo num edifício grande não medido.

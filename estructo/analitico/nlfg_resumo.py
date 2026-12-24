@@ -136,7 +136,7 @@ def _elementos(edificio, partes) -> list[LinhaElemento]:
                         piores[chave] = (a, c.combinacao)
                     if a > 1.0 + 1e-6:
                         rompidas.setdefault(chave, set()).add(b)
-                if b in c.rigidez:
+                if b in c.rigidez and c.erro is None:
                     (ey, ez), (by, bz) = c.rigidez[b], r.ei_bruta[b]
                     rigidez.setdefault(chave, []).extend([ey / by] if ez is None else [ey / by, ez / bz])
     saida = []

@@ -186,7 +186,8 @@ class JanelaPorticoNaoLinear(QDialog):
                                           + (" e outras" if len(instaveis) > 4 else ""))
         elif n[nr.NAO_PASSA]:
             cor, frase = CORES.vermelho, (
-                f"{n[nr.NAO_PASSA]} de {len(r.elementos)} elementos não " + ("passa" if n[nr.NAO_PASSA] == 1 else "passam"))
+                f"{n[nr.NAO_PASSA]} de {len(r.elementos)} elementos não " + ("passa" if n[nr.NAO_PASSA] == 1 else "passam")
+                + (f"; {n[nr.SEM_VERIFICACAO]} sem verificação" if n[nr.SEM_VERIFICACAO] else ""))
         elif not r.ok:
             cor, frase = CORES.ambar, f"{n[nr.SEM_VERIFICACAO]} de {len(r.elementos)} elementos sem verificação"
         else:
@@ -268,19 +269,22 @@ class JanelaPorticoNaoLinear(QDialog):
             self.ir_para(e.planta_id, e.elemento_id)
 
 
-def abrir(principal, edificio, calcular=None) -> JanelaPorticoNaoLinear:
-    """Calcula fora da linha da interface com o último Processamento global da janela principal e abre a janela."""
-    from estructo_ui.janelas import em_segundo_plano
-    if calcular is None:
-        from estructo import execucao_global as eg
-        from estructo.analitico import nlfg_edificio as ne
-        proc, vigas = principal.processamentos_pilares[edificio.id], dict(principal.processamentos_vigas)
-        n = eg.processos_disponiveis(int(getattr(principal.preferencias, "processos_global", 0) or 0))
+def calculo(principal, edificio, pilares, vigas):
+    """`calcular(aviso)` com os pilares e as vigas do último global completo (`base_do_nlfg`)."""
+    from estructo import execucao_global as eg
+    from estructo.analitico import nlfg_edificio as ne
+    n = eg.processos_disponiveis(int(getattr(principal.preferencias, "processos_global", 0) or 0))
 
-        def calcular(aviso):
-            return nr.montar(edificio, ne.analisar(
-                principal.projeto, edificio, proc.resultados, vigas, proc.portico,
-                lambda k, total: aviso(k, total, f"Combinações resolvidas: {k} de {total}"), n, aviso.cancelar))
+    def calcular(aviso):
+        return nr.montar(edificio, ne.analisar(
+            principal.projeto, edificio, pilares.resultados, vigas, pilares.portico,
+            lambda k, total: aviso(k, total, f"Combinações resolvidas: {k} de {total}"), n, aviso.cancelar))
+    return calcular
+
+
+def abrir(principal, edificio, calcular) -> JanelaPorticoNaoLinear:
+    """Roda `calcular(aviso)` fora da linha da interface e abre a janela."""
+    from estructo_ui.janelas import em_segundo_plano
     resumo = em_segundo_plano.executar(calcular, "Preparando o pórtico não linear…", principal, "Pórtico não linear",
                                        com_aviso=True, cancelavel=True)
     janela = JanelaPorticoNaoLinear(resumo, edificio.nome, principal, getattr(principal, "ir_para_aviso", None))
@@ -288,4 +292,4 @@ def abrir(principal, edificio, calcular=None) -> JanelaPorticoNaoLinear:
     return janela
 
 
-__all__ = ["GRUPOS", "JanelaPorticoNaoLinear", "abrir"]
+__all__ = ["GRUPOS", "JanelaPorticoNaoLinear", "abrir", "calculo"]

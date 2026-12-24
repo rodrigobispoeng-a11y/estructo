@@ -117,35 +117,60 @@ def test_janela(qtbot, resumo):
         x.tipo == nlfg.PILAR and x.situacao != nr.PASSA for x in resumo.por_combinacao[nome])
 
 
-def test_botao_usa_o_ultimo_global(qtbot, tmp_path, monkeypatch, caso, resumo):
-    from estructo import processamento as prc
+def test_botao_usa_so_o_global_do_modelo_de_hoje(qtbot, tmp_path, monkeypatch, caso, resumo):
+    """O NLFG só abre com pilares, vigas e pórtico de um global completo do modelo como está: rodada cancelada, com erro
+    ou só de um grupo não serve, nem com o resultado antigo ainda guardado na sessão."""
+    from dataclasses import replace
+
+    from estructo import execucao_global as eg
     from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento
     proj, ed, r, _s = caso
+    r = replace(r, passos=(eg.PORTICO, eg.VIGAS, eg.PILARES))
     j = JanelaPrincipal(QSettings(str(tmp_path / "pref.ini"), QSettings.Format.IniFormat))
     qtbot.addWidget(j)
     j.definir_projeto(proj)
     assert j.registro.implementado("analise.nlfg")
-    pedidos = []
+    fila, rodadas = [], []
 
-    def processar(grupos, _titulo, edificio):
-        pedidos.append(grupos)
-        j.processamentos_pilares[edificio.id], j.processamentos_vigas = r.pilares, dict(r.vigas)
-        j.assinaturas_global = {edificio.id: prc.assinaturas_da_analise(edificio, proj.criterios)}
-        return r
-    monkeypatch.setattr(j, "processar_global", processar)
-    # sem fonte de resultado nesta sessão: processa e calcula de verdade, com a janela de andamento
-    monkeypatch.setattr("estructo.execucao_global.processos_disponiveis", lambda _n=0: 1)
-    janela = j.abrir_portico_nao_linear()
+    class Linha:
+        def wait(self):
+            pass
+
+    class Andamento:                                 # o `processar_global` de verdade, só sem o cálculo
+        linha = Linha()
+
+        def __init__(self, _p, _e, grupos, *_a, **_k):
+            rodadas.append(grupos)
+            self.resultado = fila.pop(0)
+
+        exec = setParent = deleteLater = lambda self, *_a: None
+    monkeypatch.setattr(andamento, "JanelaAndamento", Andamento)
+    for nome in ("mostrar_relatorio_global", "_conferir_tabela_de_cargas", "salvar_recuperacao"):
+        monkeypatch.setattr(j, nome, lambda *_a, **_k: None)
+    monkeypatch.setattr(eg, "processos_disponiveis", lambda _n=0: 1)
+    fila.append(r)
+    janela = j.abrir_portico_nao_linear()            # sem global na sessão: processa e calcula de verdade
     qtbot.addWidget(janela)
-    assert len(pedidos) == 1 and janela.isVisible()
-    assert janela.resumo_nlfg.elementos == resumo.elementos
-    # com o global em dia não processa de novo; com o modelo mudado, processa
+    assert len(rodadas) == 1 and janela.resumo_nlfg.elementos == resumo.elementos
     monkeypatch.setattr("estructo.analitico.nlfg_edificio.analisar", lambda *_a: caso[3])
-    qtbot.addWidget(j.abrir_portico_nao_linear())
-    assert len(pedidos) == 1
-    j.assinaturas_global = {}
-    qtbot.addWidget(j.abrir_portico_nao_linear())
-    assert len(pedidos) == 2
+    qtbot.addWidget(j.abrir_portico_nao_linear())    # em dia: não processa de novo
+    assert len(rodadas) == 1
+    antes = ed.nome
+    try:
+        ed.nome = antes + " mudado"
+        cancelada = replace(r, cancelado=True, pilares=None, vigas={})
+        fila += [cancelada, cancelada]
+        assert j.abrir_portico_nao_linear() is None  # cancelou
+        assert j.abrir_portico_nao_linear() is None and len(rodadas) == 3      # e o 2º clique processa de novo
+        fila.append(replace(r, pilares=None, erros={eg.PILARES: "x"}))
+        assert j.abrir_portico_nao_linear() is None and len(rodadas) == 4      # pilares com erro
+        fila += [replace(r, passos=(eg.PORTICO, eg.VIGAS), pilares=None), r]
+        j.processar_global(eg.DIMENSIONAR["vigas"], "Vigas", ed)               # só as vigas do modelo novo
+        qtbot.addWidget(j.abrir_portico_nao_linear())
+        assert len(rodadas) == 6
+    finally:
+        ed.nome = antes
 
 
 def test_cancelar_em_segundo_plano(qtbot):

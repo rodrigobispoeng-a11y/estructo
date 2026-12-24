@@ -6026,7 +6026,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def abrir_portico_nao_linear(self, calcular=None):
         """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
         processa antes. `calcular`: troca o cálculo (testes)."""
-        from estructo import processamento as prc
         from estructo.analitico.nlfg import Cancelado
         from estructo_ui.janelas import portico_nao_linear as pn
         e = self._edificio_de_trabalho()
@@ -6034,17 +6033,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
         if calcular is None:
-            def processado() -> bool:
-                p = self.processamentos_pilares.get(e.id)
-                return p is not None and p.portico is not None
-            if not processado() or (getattr(self, "assinaturas_global", None) or {}).get(
-                    e.id) != prc.assinaturas_da_analise(e, self.projeto.criterios):
+            base = self.base_do_nlfg(e)
+            if base is None:
                 r = self.processar_global(pn.GRUPOS, "Pórtico não linear", e)
                 if r is None or r.cancelado:
                     return None
-            if not processado():
-                self.statusBar().showMessage("Pórtico não linear: o processamento não deu os pilares e o pórtico", 8000)
+                base = self.base_do_nlfg(e)
+            if base is None:
+                self.statusBar().showMessage("Pórtico não linear: o processamento não deu os pilares, as vigas e o "
+                                             "pórtico; veja os erros dele", 8000)
                 return None
+            calcular = pn.calculo(self, e, *base)
         try:
             janela = pn.abrir(self, e, calcular)
         except Cancelado:
@@ -7259,7 +7258,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if guardado and guardado[0] == e.id:
             return True
         return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global")
+                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global",
+                                         "globais_nlfg")
                    for k in (getattr(self, nome, None) or {}))
 
     def _limpar_resultados_da_sessao(self, e) -> bool:
@@ -7273,7 +7273,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         havia = self._resultados_na_sessao(e)
         ids = {e.id} | {p.id for p in e.pavimentos}
         for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global"):
+                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global", "globais_nlfg"):
             guardados = getattr(self, nome, None)
             if isinstance(guardados, dict):
                 for chave in [k for k in guardados if k in ids]:

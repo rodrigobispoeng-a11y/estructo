@@ -160,6 +160,7 @@ def _meio_livre(edificio, valor: float, eixo: str) -> float:
 def geometria(edificio, corte, solidos=None, interromper: bool = True) -> GeometriaCorte:
     """O que o corte corta e o que ele vê (m: u ao longo de a → b, z cota absoluta). Profundidade 0 = até a borda do
     edifício."""
+    from estructo.desenho.folha import da_estrutura
     from estructo.geometria.cortina_3d import TIPOS_TIRANTE
     from estructo.geometria.solidos import solidos_do_edificio
     a, b = tuple(corte.a), tuple(corte.b)
@@ -174,7 +175,8 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
         n = (-d[1], d[0])
         prof = max([(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in pts] + [0.0]) + 0.5
     d, n, faixa = cr._faixa_da_vista(a, b, prof)
-    solidos = solidos if solidos is not None else solidos_do_edificio(edificio)
+    if solidos is None:                     # GD.31: os mesmos nos vários cortes e nos quantitativos de uma operação
+        solidos = da_estrutura("solidos", edificio, lambda: solidos_do_edificio(edificio))
     for ident, prismas in solidos.items():
         for pr in prismas:
             if pr.tipo in TIPOS_TIRANTE:          # CA3D: os tirantes inclinados não entram no corte do edifício

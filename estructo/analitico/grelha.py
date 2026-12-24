@@ -2510,8 +2510,7 @@ class _Gerador:
                     cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno,
                     degraus=self.p("grelha_trelicada_travamento_degraus") >= 0.5,              # D-2334
                     pontas=self.p("grelha_trelicada_travamento_degrau_ponta") >= 0.5,          # D-2359
-                    ate_a_viga=self.p("grelha_trelicada_travamento_ate_a_viga") >= 0.5,        # D-2359
-                    precisao=self.precisao)                                                    # D-2706
+                    ate_a_viga=self.p("grelha_trelicada_travamento_ate_a_viga") >= 0.5)        # D-2359
             aberturas = [*r.furos, *self._aberturas.get(laje.id, ())]
             nervuras = [[tuple(map(float, q)) for q in rr]
                         for rr in en.nervuras_das_aberturas_da_laje(r, *self._obstaculos_da_laje(r))]

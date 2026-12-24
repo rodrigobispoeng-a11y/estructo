@@ -13,6 +13,7 @@ ACOES = (
     ("calculadora.sapata", "abrir_calculadora_sapata"),  # P.12b1
     ("calculadora.alavanca", "abrir_calculadora_alavanca"),  # P.12b2
     ("calculadora.muro", "abrir_calculadora_muro"),  # P.12b3
+    ("calculadora.reservatorio", "abrir_calculadora_reservatorio"),  # RS.3
     ("calculadora.puncao", "abrir_calculadora_puncao"),  # P.12b4
     ("calculadora.estaca", "abrir_calculadora_estaca"),  # P.12c-estaca
     ("calculadora.molas", "abrir_calculadora_molas"),  # P.12e4

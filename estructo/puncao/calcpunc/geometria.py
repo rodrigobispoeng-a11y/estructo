@@ -207,6 +207,53 @@ def contorno_retangular(b: float, h: float, r: float, livres: frozenset[str] = f
     return Contorno(pecas)
 
 
+PASSO_CORTE = 2.0                        # cm, da procura dos cortes de `cortar_no_bordo`
+
+
+def cortar_no_bordo(contorno: Contorno, laje: list[Ponto], b: float, h: float) -> Contorno:
+    """Estructo SE.4c (D-2815): as partes do contorno dentro da laje e longe de cada bordo pelo menos a meia dimensão do pilar b × h
+    perpendicular a ele. `laje`: os vértices do contorno dela, no sistema do pilar, com qualquer forma."""
+    lados = []
+    for (xa, ya), (xb, yb) in zip(laje, [*laje[1:], laje[0]]):
+        comp = math.hypot(xb - xa, yb - ya)
+        if comp > EPS:
+            ux, uy = (xb - xa) / comp, (yb - ya) / comp
+            lados.append((xa, ya, ux, uy, comp, (abs(uy) * b + abs(ux) * h) / 2.0))
+
+    def fica(p: Peca, t: float) -> bool:
+        x, y = p.ponto(t)
+        dentro = False
+        for xa, ya, ux, uy, comp, recuo in lados:
+            ao_longo, fora = (x - xa) * ux + (y - ya) * uy, (y - ya) * ux - (x - xa) * uy
+            if -EPS <= ao_longo <= comp + EPS and abs(fora) < recuo - 1e-6:
+                return False
+            yb = ya + comp * uy
+            if (ya > y) != (yb > y) and x < xa + (y - ya) * ux / uy:
+                dentro = not dentro
+        return dentro
+
+    pecas: list[Peca] = []
+    for p in contorno.pecas:
+        n = max(2, math.ceil(p.comprimento / PASSO_CORTE))
+        ts = [(i + 0.5) / n for i in range(n)]              # nos meios: a ponta comum a duas peças pode estar sobre o corte
+        estados = [fica(p, t) for t in ts]
+        inicio = 0.0 if estados[0] else None
+        for t0, t1, e0, e1 in zip(ts, ts[1:], estados, estados[1:]):
+            if e0 == e1:
+                continue
+            for _ in range(40):
+                meio = (t0 + t1) / 2.0
+                t0, t1 = (meio, t1) if fica(p, meio) == e0 else (t0, meio)
+            if e1:
+                inicio = t1
+            else:
+                pecas.append(p.trecho(inicio, t0))
+                inicio = None
+        if inicio is not None:
+            pecas.append(p.trecho(inicio, 1.0))
+    return Contorno(pecas)
+
+
 def contorno_circular(diametro: float, r: float) -> Contorno:
     """Contorno a distância r de um pilar circular (interno)."""
     return Contorno([Arco(0.0, 0.0, diametro / 2.0 + r, 0.0, DOIS_PI)])

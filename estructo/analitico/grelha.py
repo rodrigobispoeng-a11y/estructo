@@ -5771,10 +5771,13 @@ def _linhas_de(minimo: float, maximo: float, origem: float, e: float) -> list[fl
     return saida
 
 
+MOTIVO_MURO, MOTIVO_MURO_ISOLADO = MOTIVOS_MURO = ("apoio_muro_grelha", "apoio_muro_isolado")
+
+
 def _motivo_muro(m) -> str:
     """Motivo do apoio de muro na grelha: integrado (S.7d, vai ao topo do muro no pórtico) ou não (S.7e2, vai ao
     cálculo isolado do muro)."""
-    return "apoio_muro_grelha" if m.integrado else "apoio_muro_isolado"
+    return MOTIVO_MURO if m.integrado else MOTIVO_MURO_ISOLADO
 
 
 def _faixa(a, b, largura) -> list[tuple[float, float]]:

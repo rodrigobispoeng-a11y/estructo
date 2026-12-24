@@ -23,7 +23,8 @@ perspectiva, com isolinhas e escala de cor», «deformada nas lajes»). Sem Qt; 
     (largura mínima do polígono, pelas direções dos lados);
   * laje em balanço (nota da Tabela 13.3: ℓ = 2 × o comprimento do balanço): a laje cujos lados apoiados em viga não
     formam nenhum par de lados opostos (apoiada num lado só, ou em dois lados vizinhos); lado apoiado = metade ou mais
-    dele com uma barra de viga da grelha paralela (até 5°) a até `TOL_APOIO` do lado. ℓ = 2 × a largura mínima.
+    dele com uma barra de viga da grelha paralela (até 5°) a até `TOL_APOIO` do lado. Com apoio em muro ou pilar a
+    mais de meia largura desses lados, a laje vence o vão e não é balanço. ℓ = 2 × a largura mínima.
 - Campo para a vista: os nós da grelha com w (m, para baixo positivo) e, por laje, a malha de triângulos que cobre o
   contorno com w interpolado linearmente dos nós da laje (`campo_da_laje`), para a escala de cor e as isolinhas.
 """
@@ -34,6 +35,8 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.geometria import poligonos as pg
+from estructo.modelo import pavimento_tipo as pt
 from estructo.vigas import els
 from estructo.geometria.basicas import ponto_no_poligono as dentro
 
@@ -258,8 +261,9 @@ def _coberto(a, b, segmentos) -> float:
     return total / lado
 
 
-def em_balanco(contorno, segmentos) -> bool:
-    """A laje em balanço (D-724): sem nenhum par de lados opostos (paralelos e distintos) apoiados em viga."""
+def em_balanco(contorno, segmentos, apoios=()) -> bool:
+    """A laje em balanço (D-724): sem nenhum par de lados opostos (paralelos e distintos) apoiados em viga, nem apoio em
+    muro ou pilar (`apoios`, pontos em planta) a mais de meia largura da laje dos lados apoiados."""
     pts = [tuple(map(float, p)) for p in contorno]
     n = len(pts)
     apoiados = [(pts[k], pts[(k + 1) % n]) for k in range(n) if _coberto(pts[k], pts[(k + 1) % n], segmentos) >= 0.5]
@@ -271,15 +275,17 @@ def em_balanco(contorno, segmentos) -> bool:
             v = (d[0] - c[0], d[1] - c[1])
             if abs(u[0] * v[1] - u[1] * v[0]) <= math.sin(math.radians(5)) * math.hypot(*u) * math.hypot(*v):
                 return False
-    return True
+    longe = largura_minima(contorno) / 2.0
+    return not any(min(pg.distancia_ponto_segmento(p, a, b) for a, b in apoiados) > longe for p in apoios)
 
 
 def flechas_das_lajes(pavimento, w: dict[str, float], nos: dict, nos_da_laje: dict[str, set],
                       t0: float | None = None, segmentos_vigas=(), lim_den: int = LIMITE_LAJE,
-                      com_fluencia: bool = True) -> tuple[list[FlechaLaje], dict]:
+                      com_fluencia: bool = True, nos_apoiados=frozenset()) -> tuple[list[FlechaLaje], dict]:
     """(flechas das lajes, campos para a vista) pelas regras do cabeçalho (D-724). `segmentos_vigas`: as barras de
-    viga da grelha em planta ((x, y), (x, y)), para reconhecer a laje em balanço. `lim_den`: ℓ/n da Tabela 13.3
-    (500 com o teto de 10 mm); `com_fluencia`: o campo é o imediato da quase permanente e a fluência se soma aqui.
+    viga da grelha em planta ((x, y), (x, y)), para reconhecer a laje em balanço, com `nos_apoiados`, os nós com apoio
+    em muro ou pilar. `lim_den`: ℓ/n da Tabela 13.3 (500 com o teto de 10 mm); `com_fluencia`: o campo é o imediato
+    da quase permanente e a fluência se soma aqui.
     """
     af = alpha_f(t0) if com_fluencia else 0.0
     lajes, campos = [], {}
@@ -289,7 +295,7 @@ def flechas_das_lajes(pavimento, w: dict[str, float], nos: dict, nos_da_laje: di
             continue
         mais = max(ids, key=lambda n: w[n])
         vao = largura_minima(laje.contorno)
-        balanco = em_balanco(laje.contorno, segmentos_vigas)
+        balanco = em_balanco(laje.contorno, segmentos_vigas, [nos[n][:2] for n in ids if n in nos_apoiados])
         lim = els.limite_flecha((2.0 if balanco else 1.0) * vao * 100.0, lim_den) / 100.0   # a função é em cm
         lajes.append(FlechaLaje(laje.id, laje.nome, vao, max(w[mais], 0.0), (nos[mais][0], nos[mais][1]), af, lim,
                                 lim_den, balanco))
@@ -409,7 +415,9 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
         if t == "laje":
             nos_da_laje.setdefault(e, set()).update((i, j))
     segmentos = [((nos[i][0], nos[i][1]), (nos[j][0], nos[j][1])) for t, _e, i, j in barras if t == "viga"]
-    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    pav = copy.copy(next(p for p in edificio.pavimentos if p.id == pavimento_id))
+    pav.lajes = [pt.ler(laje, pavimento_id, ocorrencia) for laje in pav.lajes]      # o contorno desta ocorrência
+    apoiados = frozenset(v.no for v in snap.vinculos)
     tipos = tipos_dos_casos(proc.snapshot)
     if not any(c == "PP" for c, _f in qp.parcelas):
         avisos.append("sem o caso PP: a flecha das alvenarias não desconta o peso próprio (a favor da segurança)")
@@ -450,7 +458,7 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
             res = diferenca_de_resultados(longo.resultado, res)
         w = {n: -float(res.deslocamentos[n][2]) for n in nos if n in res.deslocamentos}
         lajes, campos = flechas_das_lajes(pav, w, nos, nos_da_laje, segmentos_vigas=segmentos, lim_den=den,
-                                          com_fluencia=False)
+                                          com_fluencia=False, nos_apoiados=apoiados)
         vigas = []
         for vp in proc.vigas.values():
             if vp.viga_id not in deformadas_qp:

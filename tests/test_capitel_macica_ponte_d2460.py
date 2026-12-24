@@ -182,8 +182,16 @@ def test_negativo_sobre_o_pilar_do_capitel_com_a_altura_dele():
     par = pl.parametros(proj, ed, pav)
     sobre = [c for c in lp.dimensionamento.camadas if c.papel == ls.NEGATIVA_PILAR]
     assert sobre and all(c.face == dm.SUPERIOR for c in sobre)
-    for c in sobre:
+    # D-2900: as linhas que passam pelo capitel; ao lado dele o TQS tem d de 12,1 a 13,2 cm, o da laje (mesmo FAN)
+    no_capitel = [f.camada for f in lp.faixas_pilar if f.camada in sobre and f.zona == "pilar"]
+    ao_lado = [f.camada for f in lp.faixas_pilar if f.camada in sobre
+               and all(abs(q.coord - {"P6": (5.0, 5.0), "P7": (10.0, 5.0)}[f.pilar][1 if f.direcao == "x" else 0]) > 0.80
+                       for q in f.alinhamentos)]
+    assert len(no_capitel) == 4 and ao_lado
+    for c in no_capitel:
         assert c.d == pytest.approx(ESPESSURA_CAPITEL - par.cobrimento - c.bitola / 2000)
+    for c in ao_lado:
+        assert c.d == pytest.approx(0.16 - par.cobrimento - c.bitola / 2000)
     # fora dos capitéis (negativos de borda da laje lisa) segue a laje de 16 cm
     borda = [c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_BORDA]
     assert borda and all(c.d < 0.16 for c in borda)

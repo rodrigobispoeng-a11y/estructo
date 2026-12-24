@@ -792,12 +792,13 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
         pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
         if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)) < 2:
             vigas += _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, {n for n, *_ in vigas})
+    from estructo.modelo.elementos import secoes_ao_longo, trecho_em, trechos_ao_longo
     furos = []
     for f in getattr(pavimento, "furos_viga", []) or []:
         if f.viga_id == viga_id:
-            furos.append(FuroNaViga(f.nome, f.posicao, f.largura, f.altura_efetiva(), f.profundidade_topo(viga.h),
+            h_furo = trecho_em(trechos_ao_longo(viga), f.posicao)[1]              # D-411: a altura do trecho do furo
+            furos.append(FuroNaViga(f.nome, f.posicao, f.largura, f.altura_efetiva(), f.profundidade_topo(h_furo),
                                     f.formato == "Circular"))
-    from estructo.modelo.elementos import secoes_ao_longo, trechos_ao_longo
     desniveis = [(s, d) for s, _b, _h, d in trechos_ao_longo(viga)] if el.tem_desnivel_por_trecho(viga) else []
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, el.viga_protendida(viga), secoes_ao_longo(viga),

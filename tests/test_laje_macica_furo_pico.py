@@ -124,6 +124,34 @@ def test_reforco_soma_o_excesso():
     assert any("D-1142" in a for a in avisos)
 
 
+def test_pico_junto_do_furo_que_nao_corta_barra_tambem_vai_para_o_reforco():
+    """Furo de 0,10 m com as barras a cada 0,20 m, uma de cada lado a 0,10 m do eixo dele: nenhuma cai a menos de c = 2,5 cm das faces.
+    O pico (18 kN·m/m numa linha de 0,175 m) sai da camada de ø 8 c/20 (As,ef = 0,5027/0,20 = 2,513 cm²/m) e tem de aparecer no reforço:
+    (6,553 − 2,513)·0,175 = 0,707 cm² → 2 ø 8 (1,005 cm²). Antes sumia, sem aviso."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import armacao as am
+    furo = (1.95, 2.45, 2.05, 2.55)
+    apoios = {lado: pn.Apoio(lado, "v", "V", 0.20, 0.03) for lado in pn.LADOS}
+    pa = pn.Painel("L", "L1", 0.0, 0.0, 4.0, 5.0, 0.10, apoios, 2.0, (furo,))
+    m = es.MomentosLaje(positivo={"x": 18.0, "y": 5.0}, negativo={}, origem={"x": "ELU2", "y": "ELU1"},
+                        faixas={"x": [fx.Faixa("x", 1.00, 0.35, 9.0, "ELU1", "a", (2.00, 1.00)),
+                                      fx.Faixa("x", 2.60, 0.175, 18.0, "ELU2", "d", (1.90, 2.60))], "y": []})
+    assert fu.tirar_pico_do_furo(m, pa) and m.positivo["x"] == pytest.approx(9.0)
+    cam = dm.Camada(dm.POSITIVA_2D, "x", dm.INFERIOR, md=9.0, d=0.071, bitola=8.0, espacamento=0.20)
+    par = dm.ParametrosLaje(fck=30.0, cobrimento=0.025)
+    barras = am.Faixa([(-0.07, 2.5), (4.07, 2.5)], (2.0, 0.20), (2.0, 4.80), 24, "", "x", "x")
+    pos = am.PosicaoLaje(1, dm.POSITIVA_2D, dm.INFERIOR, "x", 8.0, 0.20, [5, 414, 5], [barras])
+    lp = SimpleNamespace(painel=pa, momentos=m, dimensionamento=_Dim(pa, par, [cam]),
+                         armacao=SimpleNamespace(posicoes=[pos]))
+    res = fu.armar(lp, 0.025, 30.0, faces_borda=False)
+    assert barras.quantidade == 24 and not res.interrompidas
+    reforco = [f for p in lp.armacao.posicoes if p.papel == fu.PAPEL_REFORCO for f in p.faixas]
+    depois = next(f for f in reforco if f.lado_do_furo == 1.0)
+    assert depois.quantidade * 0.5027 >= 0.707
+    assert any("0,71 cm² do pico" in a and "interrompidos" not in a for a in res.avisos)
+
+
 # ---- CT-25d pela grelha -------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")

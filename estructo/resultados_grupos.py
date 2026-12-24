@@ -259,7 +259,7 @@ def _radiers(r, nomes: dict) -> list:
         vs = rr.verificacoes(z)
         for v in vs:
             if v.atende is False:
-                a.piorar(NAO_ATENDE, v.nome.lower())
+                a.piorar(NAO_ATENDE, rr.minuscula(v.nome))
             elif v.atende is None:
                 a.piorar(SEM_DIMENSIONAMENTO, f"{v.nome}: não verificado")
         for aviso in dict.fromkeys(z.avisos):

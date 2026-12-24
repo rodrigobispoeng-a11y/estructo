@@ -243,3 +243,95 @@ def test_resultados_das_fundacoes_abrem_o_radier(qtbot, global_, monkeypatch):
     j.processamentos_radier[global_[1].id] = global_[2].radiers
     (janela,) = j.mostrar_resultados_fundacoes()
     assert janela.objectName() == "resultadosRadier" and janela.isVisible()
+
+
+# --- barras longas (revisão da SE.4b) ----------------------------------------------------------------------------------
+@pytest.mark.parametrize("h", [0.6, 1.2, 1.5, 1.8])
+@pytest.mark.parametrize("fck", [20.0, 30.0])
+def test_pedacos_montam_a_barra_inteira(h, fck):
+    """Para qualquer comprimento: os pedaços cobrem a barra com os traspasses, nenhum passa de 12 m com a dobra e o da ponta tem mais que a emenda."""
+    p = ParametrosLaje(fck=fck, cobrimento=0.03, bitolas=ra.BITOLAS)
+    d = rar.dobra_da_borda(h, 0.03)
+    for face in ra.FACES:
+        for total in range(900, 4000, 37):
+            ps, l0, _alt = rar.pedacos(total, (d, d), 20.0, p, face, h)
+            assert sum(ps) - l0 * (len(ps) - 1) == total
+            assert all(c + (d if k in (0, len(ps) - 1) else 0) <= 1200 for k, c in enumerate(ps))
+            assert len(ps) == 1 or min(ps) >= l0 + 50
+
+
+def test_reforco_acima_de_12_m_sai_emendado(par):
+    """14 m retos, 10 ø 16 c/20: 1400 + 97 cm de traspasse a 50 %, em duas linhas alternadas de 5 barras; o peso conta a emenda:
+    10 · 14,97 m · 1,578 kg/m = 236 kg."""
+    r = ra.Reforco(ra.INFERIOR, "x", (1.0, 15.0), (2.0, 3.8), 300.0, 20.0, 16.0, 0.20, 10)
+    pos, avisos = rar.posicoes([], [r], [[(0.0, 0.0), (20.0, 0.0), (20.0, 8.0), (0.0, 8.0)]], 0.60, par)
+    assert avisos == [] and r.emenda == 97
+    assert sum(_quantas(p) for p in pos) == 20 and sum(p.trechos[1] * _quantas(p) for p in pos) == 10 * (1400 + 97)
+    assert rar.peso(pos) == pytest.approx(10 * 14.97 * math.pi * 0.016 ** 2 / 4 * 7850, rel=0.001)
+    assert all(1.0 - 1e-9 <= x <= 15.0 + 1e-9 for p in pos for f in p.faixas for x, _y in f.eixo)
+
+
+@pytest.mark.parametrize("contorno,area", [([(0.0, 0.0), (14.0, 0.0), (8.0, 6.0), (0.0, 6.0)], 66.0),
+                                           ([(0.0, 0.0), (16.0, 0.0), (0.0, 8.0)], 64.0)])
+def test_borda_inclinada_com_barras_longas(contorno, area, par):
+    """A barra mais longa da faixa decide a emenda: nenhum pedaço passa de 12 m com a dobra, nem com a variação da faixa (metade dela acima da média),
+    e o comprimento reto, sem os traspasses, é a área sobre o espaçamento."""
+    _m, (pos, _a) = _posicoes([contorno], par, ("x",))
+    assert pos and all(sum(p.trechos) <= 1200 for p in pos)
+    y_max = max(q[1] for q in contorno)
+    faixas = [(f, p) for p in pos for f in p.faixas]
+    for f, p in faixas:
+        # a borda inclinada: x = x0 − y·(variação por metro); a barra mais longa da faixa está no menor y
+        por_metro = (contorno[1][0] - (contorno[2][0] if len(contorno) == 4 else 0.0)) / y_max
+        if f.variavel:
+            meia = por_metro * abs(f.fim[1] - f.inicio[1]) / 2.0 * 100.0
+            assert sum(p.trechos) + meia <= 1200 + 2
+    linhas = math.ceil((y_max - 0.06) / 0.20) + 1
+    cheio = area / 0.20 * 100.0                                    # cm
+    retos = sum(p.trechos[1] * _quantas(p) for p in pos)
+    emendadas = sum(_quantas(p) for p in pos if p.trechos[0] and not p.trechos[2] or p.trechos[2] and not p.trechos[0]) / 2
+    assert retos - emendadas * 97 == pytest.approx(cheio, rel=0.04) and emendadas < linhas
+
+
+def test_furos_sobrepostos_e_passando_da_borda():
+    """Laje 10 × 8; furos [2,4]×[2,4] e [3,5]×[3,5] (união 7 m²) e um de x = −0,5 a 2 por y = 6 a 7 (2 m² dentro): 80 − 7 − 2 = 71 m²."""
+    from types import SimpleNamespace
+
+    def ret(a, b, c, d):
+        return [(a, b), (c, b), (c, d), (a, d)]
+    laje = SimpleNamespace(contorno=ret(0.0, 0.0, 10.0, 8.0), furos=[ret(2.0, 2.0, 4.0, 4.0), ret(3.0, 3.0, 5.0, 5.0), ret(-0.5, 6.0, 2.0, 7.0)])
+    assert ra.area_livre(laje) == pytest.approx(71.0)
+    par = ParametrosLaje(fck=30.0, cobrimento=0.03, bitolas=ra.BITOLAS)
+    _m, (pos, avisos) = _posicoes(ra.contornos_livres(laje), par)
+    assert avisos == []
+    for p in pos:
+        for f in p.faixas:
+            (xa, ya), (xb, yb) = f.eixo
+            for k in range(201):
+                x, y = xa + k * (xb - xa) / 200, ya + k * (yb - ya) / 200
+                assert 0.0 <= x <= 10.0 and 0.0 <= y <= 8.0
+                assert not (2.0 < x < 4.0 and 2.0 < y < 4.0 or 3.0 < x < 5.0 and 3.0 < y < 5.0 or x < 2.0 and 6.0 < y < 7.0)
+
+
+def test_resumo_do_comando_processar_traz_o_radier(global_):
+    from estructo.aplicacao import catalogo as cat
+    _p, ed, r = global_
+    resumo = cat.resumo_do_global(ed, r, {})
+    assert resumo["contagem"]["radiers"] == {"total": 1, "atendem": 1} and resumo["radiers"][0]["nome"] == "R1"
+
+
+def test_ponta_de_borda_muito_inclinada_resolve():
+    """17 m embaixo e 12 m em cima: a última linha da malha corta só a ponta, com uma barra sem cruzamento. Ela se liga pela borda e o solo devolve a
+    carga toda: equilíbrio da combinação característica sobre a área do trapézio, 7 · (17 + 12)/2 = 101,5 m²."""
+    proj = cap.projeto()
+    fund = proj.edificios[0].pavimentos[0]
+    fund.lajes[0].contorno = [(0.0, 0.0), (17.0, 0.0), (12.0, 7.0), (0.0, 7.0)]
+    proc = ra.processar(proj, proj.edificios[0])
+    assert not proc.erros
+    (r,) = proc.radiers.values()
+    assert r.volume == pytest.approx(101.5 * 0.60) and r.solo.area == pytest.approx(101.5, rel=0.02)
+    retangulo = cap.projeto()
+    z = ra.do_edificio(retangulo, retangulo.edificios[0])[0]
+    # os mesmos pisos e pilares: a carga a mais é só o peso próprio dos 17,5 m² a mais, 25 · 0,60 kN/m²
+    a_mais = r.solo.media["CAR1"] * r.solo.area - z.solo.media["CAR1"] * z.solo.area
+    assert a_mais == pytest.approx(25.0 * 0.60 * 17.5, rel=0.03)

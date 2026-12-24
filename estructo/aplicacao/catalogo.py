@@ -1230,14 +1230,17 @@ def resumo_do_global(edificio, r, nomes_pav: dict[str, str]) -> dict:
     blocos = [] if r.blocos is None else [
         {"id": b.bloco_id, "nome": b.nome, "ok": b.ok, "erro": _texto_erro(getattr(b, "erro", None))}
         for b in r.blocos.ordenados()]
+    radiers = [] if r.radiers is None else [
+        *({"id": z.laje_id, "nome": z.nome, "ok": z.ok, "erro": "", "avisos": list(z.avisos)} for z in r.radiers.radiers.values()),
+        *({"id": k, "nome": nome, "ok": False, "erro": erro, "avisos": []} for k, (nome, _pav, erro) in r.radiers.erros.items())]
     return {"edificio_id": edificio.id, "passos": list(r.passos), "ok": r.ok, "cancelado": r.cancelado,
             "erros": dict(r.erros), "erros_vigas": {nomes_pav.get(k, k): v for k, v in r.erros_vigas.items()},
             "duracao_s": {k: round(v, 3) for k, v in r.duracao.items()},
             "avisos_portico": list(r.avisos_portico), "vigas": vigas, "pilares": pilares, "sapatas": sapatas,
-            "blocos": blocos,
+            "blocos": blocos, "radiers": radiers,
             "contagem": {nome: {"total": len(lista), "atendem": sum(1 for x in lista if x["ok"])}
                          for nome, lista in (("vigas", vigas), ("pilares", pilares), ("sapatas", sapatas),
-                                             ("blocos", blocos))}}
+                                             ("blocos", blocos), ("radiers", radiers))}}
 
 
 @registrar("processar", PROCESSAMENTO,

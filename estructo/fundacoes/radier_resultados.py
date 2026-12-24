@@ -226,8 +226,8 @@ def _tabela_malhas(r) -> me.Tabela:
 
 def _tabela_reforcos(r) -> me.Tabela:
     linhas = [[f"{z.face} {NOME_DIRECAO[z.direcao]}", _br(z.md / KN_POR_TF), "—" if z.as_total == float("inf") else _br(z.as_total), f"{z.quantidade} {barras(z)}",
-               _br(r.malha(z.face, z.direcao).as_efetiva + z.as_efetiva), _br(z.comprimento), _br(z.wk, 3)] for z in r.reforcos]
-    return me.Tabela(["Reforço", "Md (tf·m/m)", "As,nec (cm²/m)", "Barras", "As,ef com a malha (cm²/m)", "Reta (m)", "wk (mm)"], linhas)
+               _br(r.malha(z.face, z.direcao).as_efetiva + z.as_efetiva), _br(z.comprimento), str(z.emenda or "—"), _br(z.wk, 3)] for z in r.reforcos]
+    return me.Tabela(["Reforço", "Md (tf·m/m)", "As,nec (cm²/m)", "Barras", "As,ef com a malha (cm²/m)", "Reta (m)", "Emenda (cm)", "wk (mm)"], linhas)
 
 
 def memorias_do_processamento(proc, pavimento_id: str = "") -> list:

@@ -28,9 +28,9 @@ def _painel(r) -> Painel:
     return Painel(r.laje_id, r.nome, min(xs), min(ys), max(xs), max(ys), r.h, {z: Apoio(z, "", "", 0.0, r.cobrimento) for z in ("y0", "y1", "x0", "x1")})
 
 
-def _marcas(ferros) -> None:
-    """Uma marca por barra igual: a mesma barra virada (dobra na outra ponta) não ganha outro número."""
-    marcas: dict = {}
+def _marcas(ferros, marcas: dict) -> None:
+    """Uma marca por barra igual: a mesma barra virada (dobra na outra ponta) não ganha outro número. `marcas` vale para as duas plantas do radier: o
+    corte da borda cita as barras das duas."""
     for f in ferros:
         i = max(range(len(f.pontos) - 1), key=lambda k: math.dist(f.pontos[k], f.pontos[k + 1]))
         pontas = sorted((round(math.dist(*f.pontos[:2]), 2) if i else 0.0, round(math.dist(*f.pontos[-2:]), 2) if i < len(f.pontos) - 2 else 0.0))
@@ -41,6 +41,13 @@ def _aplicacao(doc, pav, r, **dados) -> None:
     doc.tipo = TIPO_DOCUMENTO
     doc.pavimento_id = pav.id
     doc.aplicacao = {**(doc.aplicacao or {}), "tipo": TIPO, "laje_id": r.laje_id, "objetos": [o.id for o in doc.objetos], **dados}
+
+
+def _no_lugar_da_media(f, faixa, k: int) -> None:
+    """A planta de lajes afasta as barras umas das outras; a de comprimento variável volta à linha em que mede a média, dentro do concreto."""
+    a, _b = ld._reta(f)
+    passo = faixa.eixo[0][k] - a[k]
+    f.pontos = [tuple(c + passo * (i == k) for i, c in enumerate(q)) for q in f.pontos]
 
 
 def _faixas_livres(objetos, escala: int) -> None:
@@ -83,7 +90,7 @@ def _faixas_livres(objetos, escala: int) -> None:
         f.faixa, prontas[id(f)] = melhor[1:]
 
 
-def planta(edificio, pav, r, face: str, escala: int = ld.E) -> dd.DocumentoDesenho:
+def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None = None) -> dd.DocumentoDesenho:
     """A planta de armação da `face` do radier `r` (`fundacoes.radier.Radier`)."""
     posicoes = [p for p in r.posicoes if p.face == face]
     lp = SimpleNamespace(laje_id=r.laje_id, nome=r.nome, painel=_painel(r),
@@ -91,14 +98,16 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E) -> dd.DocumentoDesen
     doc = ld.documento(edificio, pav, [lp], face, escala, True, ld.janela_das_lajes(pav))
     faixas = [(p, f) for p in posicoes for f in p.faixas]
     ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
-    _marcas(ferros)
-    _faixas_livres(doc.objetos, doc.escala)
+    _marcas(ferros, {} if marcas is None else marcas)
     malhas: dict = {"x": [], "y": []}
     for (p, faixa), f in zip(faixas, ferros, strict=True):
         if getattr(faixa, "variavel", False):
             f.comprimento_variavel = True
+            if p.trechos[0] and p.trechos[2]:              # a emendada fica onde a planta a afastou das vizinhas
+                _no_lugar_da_media(f, faixa, 1 if p.direcao == "x" else 0)
         if p.papel == rar.MALHA and f.marca not in malhas[p.direcao]:
             malhas[p.direcao].append(f.marca)
+    _faixas_livres(doc.objetos, doc.escala)
     doc.nome = f"{pav.nome} - Radier {r.nome} - {ROTULOS[face]}"
     for o in doc.objetos:
         if o.nivel == ld.N_TITULO:
@@ -110,7 +119,7 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E) -> dd.DocumentoDesen
 
 def _camada(r, face: str, direcao: str, marcas) -> str:
     m = r.malha(face, direcao)
-    return f"{', '.join(f'N{n}' for n in marcas)}  ø {m.bitola:g} C/{round(m.espacamento * 100, 1):g} (em {direcao})" + (
+    return f"{', '.join(f'N{n}' for n in sorted(marcas))}  ø {m.bitola:g} C/{round(m.espacamento * 100, 1):g} (em {direcao})" + (
         f", emenda {m.emenda}" if m.emenda else "")
 
 
@@ -220,10 +229,12 @@ def documentos(projeto, edificio, proc) -> tuple[list, list[str]]:
 def _que_cabem(edificio, pav, r, escala: int) -> list:
     """As duas plantas na menor escala pedida em que cabem na folha, como as das lajes (D-1478)."""
     for n in (escala, *(x for x in ld.ESCALAS_PLANTA_LAJES if x > escala)):
-        plantas = [planta(edificio, pav, r, face, n) for face in ra.FACES]
+        marcas: dict = {}
+        plantas = [planta(edificio, pav, r, face, n, marcas) for face in ra.FACES]
         if all(ld._cabe_na_folha(d) for d in plantas):
             return plantas
-    return [planta(edificio, pav, r, face, escala) for face in ra.FACES]
+    marcas = {}
+    return [planta(edificio, pav, r, face, escala, marcas) for face in ra.FACES]
 
 
 __all__ = ["FOLHAS", "ROTULOS", "TIPO", "corte", "documentos", "planta"]

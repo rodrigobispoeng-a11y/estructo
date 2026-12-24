@@ -129,6 +129,7 @@ class Reforco:
     ganchos: tuple[bool, bool] = (False, False)   # ponta que acaba na borda antes da ancoragem reta: gancho
     avisos: list[str] = field(default_factory=list)
     wk: float = 0.0                               # mm, com a malha e este reforço; 0 sem fissura
+    emenda: int = 0                               # cm, o traspasse das barras acima de 12 m (`radier_armacao`)
 
     @property
     def comprimento(self) -> float:
@@ -488,11 +489,34 @@ def _massa(bitola: float) -> float:
     return _area(bitola) * 1e-4 * DENSIDADE_ACO
 
 
+def _regiao(laje):
+    """O concreto em planta (shapely): a laje menos a união dos furos, que podem se sobrepor ou passar da borda."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    regiao = Polygon([q[:2] for q in laje.contorno])
+    furos = [Polygon([q[:2] for q in f]) for f in getattr(laje, "furos", None) or () if len(f) > 2]
+    return regiao.difference(unary_union(furos)) if furos else regiao
+
+
+def area_livre(laje) -> float:
+    return float(_regiao(laje).area)
+
+
+def contornos_livres(laje) -> list[list[tuple[float, float]]]:
+    """[a borda de fora, os furos...], m."""
+    if not getattr(laje, "furos", None):
+        return [[tuple(map(float, q[:2])) for q in laje.contorno]]
+    regiao = _regiao(laje)
+    partes = sorted(getattr(regiao, "geoms", [regiao]), key=lambda z: -z.area)
+    aneis = [z.exterior for z in partes] + [a for z in partes for a in z.interiors]
+    return [[(round(x, 6), round(y, 6)) for x, y in a.coords[:-1]] for a in aneis]
+
+
 def armar(trechos: list[Trecho], laje, par, pm1: float = 1.0, alfa_e: float = 0.0, wk_lim: float = math.inf) -> tuple[list[Malha], list[Reforco]]:
     """As quatro malhas (face e direção) e os reforços. `alfa_e` = Es/Ecs e `wk_lim` (mm): a abertura de fissuras (D-2818)."""
     from estructo.lajes import dimensionamento as dm
     h = float(laje.espessura)
-    contornos = [[tuple(map(float, q[:2])) for q in c] for c in (laje.contorno, *(getattr(laje, "furos", None) or ()))]
+    contornos = contornos_livres(laje)
     malhas, reforcos = [], []
     for face in FACES:
         externa = 0.0                                # a maior bitola da camada de fora, conhecida depois da direção x
@@ -641,12 +665,12 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
         avisos.append("tensão admissível não informada e sem sondagem: a tensão no solo não foi verificada")
     if solo.descolada > 1e-9:
         avisos.append(f"o radier levanta em {solo.descolada * 100:.0f}% da área; a análise é linear e as tensões do resto aumentam".replace(".", ","))
-    area = pg.area(contorno) - sum(pg.area([tuple(q[:2]) for q in f]) for f in laje.furos)
+    contornos = contornos_livres(laje)
+    area = area_livre(laje)
     if any(m.wk > wk_lim + 1e-9 for m in malhas):
         avisos.append("abertura de fissuras acima do limite fora dos reforços: reduza o espaçamento da malha ou aumente a espessura")
     if laje.furos:
         avisos.append("furo no radier: as barras cortadas por ele não são repostas nas bordas; detalhe o reforço em volta à parte")
-    contornos = [contorno, *([tuple(map(float, q[:2])) for q in f] for f in laje.furos)]
     posicoes, av = rar.posicoes(malhas, reforcos, contornos, h, par, [poli for *_r, poli in pilares])
     return Radier(laje.id, laje.nome, solo, trechos, malhas, reforcos, max(pontos, key=lambda p: p.taxa, default=None), puncao,
                   rar.peso(posicoes), area * h, avisos + av, faltam, pav.id, h, par.cobrimento, par.fck, kv, wk_lim, contornos,

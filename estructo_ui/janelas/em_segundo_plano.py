@@ -10,7 +10,7 @@ levanta a exceção do cálculo.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt, QThread, Signal
-from PySide6.QtWidgets import QApplication, QProgressDialog, QWidget
+from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton, QWidget
 
 from estructo_ui import coleta_lixo
 
@@ -59,13 +59,17 @@ class _SemEntrada(SemFecharPeloSistema):
         QEvent.Type.TouchEnd, QEvent.Type.TabletPress, QEvent.Type.TabletRelease, QEvent.Type.DragEnter,
         QEvent.Type.DragMove, QEvent.Type.Drop, QEvent.Type.NativeGesture, QEvent.Type.Gesture})
 
-    def __init__(self) -> None:
+    def __init__(self, livre: QWidget | None = None) -> None:
         super().__init__()
+        self.livre = livre                                # a janela de andamento com «Cancelar» (NLFG.2) aceita entrada
         self.apertados = QApplication.mouseButtons()      # os que já estavam apertados podem ser soltos
         self.barrados = 0
 
     def eventFilter(self, alvo, evento) -> bool:  # noqa: N802 (nome do Qt)
         tipo = evento.type()
+        if self.livre is not None and (alvo is self.livre or alvo is self.livre.windowHandle() or (
+                isinstance(alvo, QWidget) and self.livre.isAncestorOf(alvo))):
+            return tipo == QEvent.Type.Close and super().eventFilter(alvo, evento)
         if tipo == QEvent.Type.Close:
             # CN.1 (16/12/2026, «ao clicar em Cancelar no editor de armaduras ou numa calculadora, às vezes o programa
             # trava e não fecha»): o X da janela passava e rodava o Cancelar DENTRO do laço de espera do cálculo; o
@@ -99,12 +103,13 @@ class _Linha(QThread):
 
 
 def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calculando", com_aviso: bool = False,
-             janela: bool = True):
+             janela: bool = True, cancelavel: bool = False):
     """`funcao()` numa linha própria; devolve o que ela devolver ou levanta o que ela levantar. `titulo`: o da janela
     de andamento (04/12/2026: «Salvar projeto», «Exportar IFC»...). Com `com_aviso` (Q.5h5, cálculos de minutos), a
     função é chamada como `funcao(aviso)`, e `aviso(feitos, total, texto)` atualiza o texto e a barra da janela
     (total 0: barra indeterminada). Sem `janela` (IU.F24), quem chama já mostra a sua (`andamento_passos`): a tela
-    responde do mesmo jeito, sem uma segunda janela de andamento."""
+    responde do mesmo jeito, sem uma segunda janela de andamento. `cancelavel` (NLFG.2, com `com_aviso`): a janela tem o
+    botão «Cancelar», e `aviso.cancelar()` diz ao cálculo se ele foi apertado; quem para é o cálculo, com a exceção dele."""
     # a coleta de lixo do Python roda na linha que aloca: na outra linha ela destruiria janelas e objetos do Qt já
     # soltos (o Qt só os destrói na linha da interface) e o programa cai (queda achada nos testes, 27/11/2026). Coleta
     # aqui antes, fica parada durante o cálculo e volta depois, de novo nesta linha (`estructo_ui.coleta_lixo`; no
@@ -113,12 +118,12 @@ def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calc
     em_curso += 1
     try:
         with coleta_lixo.sem_coleta_automatica():
-            return _executar(funcao, texto, pai, titulo, com_aviso, janela)
+            return _executar(funcao, texto, pai, titulo, com_aviso, janela, cancelavel)
     finally:
         em_curso -= 1
 
 
-def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=True):
+def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=True, cancelavel=False):
     janela = QProgressDialog(texto, "", 0, 0, pai)
     ponte = None
     if com_aviso:
@@ -130,18 +135,32 @@ def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=
             if txt:
                 janela.setLabelText(txt)
         ponte.aviso.connect(mostrar_aviso, Qt.ConnectionType.QueuedConnection)
-        f0 = funcao
-        funcao = lambda: f0(lambda feitos=0, total=0, texto="": ponte.aviso.emit(int(feitos or 0), int(total or 0),
-                                                                                    str(texto or "")))
+        f0, pedido = funcao, [False]
+
+        def aviso(feitos=0, total=0, texto="") -> None:
+            ponte.aviso.emit(int(feitos or 0), int(total or 0), "" if pedido[0] else str(texto or ""))
+        aviso.cancelar = lambda: pedido[0]
+        funcao = lambda: f0(aviso)
     linha = _Linha(funcao)
     laco = QEventLoop()
     janela.setObjectName("andamentoSegundoPlano")
     janela.setWindowTitle(titulo)
-    janela.setCancelButton(None)                   # o cálculo é curto e não tem ponto de parada
+    if cancelavel and com_aviso:
+        def cancelar() -> None:                    # o Qt esconde a janela no cancelar; ela fica até o cálculo parar
+            pedido[0] = True
+            botao.setEnabled(False)
+            janela.setLabelText("Cancelando…")
+            janela.show()
+        botao = QPushButton("Cancelar")
+        botao.setObjectName("cancelarSegundoPlano")
+        janela.setCancelButton(botao)
+        janela.canceled.connect(cancelar)
+    else:
+        janela.setCancelButton(None)               # o cálculo é curto e não tem ponto de parada
     janela.setWindowModality(Qt.WindowModality.ApplicationModal)
     janela.setMinimumDuration(ATRASO_DA_JANELA_MS if mostrar else 2**31 - 1)
     app = QApplication.instance()
-    sem_entrada = _SemEntrada() if app is not None else None
+    sem_entrada = _SemEntrada(janela if cancelavel else None) if app is not None else None
 
     solto = [False]
 
@@ -154,6 +173,8 @@ def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=
             app.removeEventFilter(sem_entrada)
         if ponte is not None:
             ponte.aviso.disconnect()               # aviso atrasado não mostra de novo a janela escondida
+        if cancelavel and com_aviso:
+            janela.canceled.disconnect()           # o fechar da janela também emite o cancelar
         janela.reset()                             # esconde a janela de andamento e para o relógio de mostrar
 
     def terminou() -> None:

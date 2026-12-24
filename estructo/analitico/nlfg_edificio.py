@@ -36,9 +36,11 @@ def criterios(projeto, edificio) -> nlfg.CriteriosNLFG:
         momento_por_gama_f3=v("nlfg_momento_por_gama_f3") >= 0.5)
 
 
-def analisar(projeto, edificio, pilares: dict, vigas: dict, portico, andamento=None) -> list[nlfg.ResultadoNLFG]:
+def analisar(projeto, edificio, pilares: dict, vigas: dict, portico, andamento=None,
+             processos: int = 1, cancelar=None) -> list[nlfg.ResultadoNLFG]:
     """Um `ResultadoNLFG` por pórtico: o principal (com a transição enrijecida, quando há, como os casos verticais do
-    TQS) e o do VTN, com «(VTN)» no nome das combinações. `portico`: o do Processamento global."""
+    TQS) e o do VTN, com «(VTN)» no nome das combinações. `portico`: o do Processamento global.
+    `processos` e `cancelar`: os do `nlfg.analisar`."""
     snap, _res, combs = portico[0], portico[1], portico[2]
     enrijecido, vtn = getattr(portico, "enrijecido", None), getattr(portico, "vtn", None)
     elu = [c for c in combs if c.finalidade == cb.ELU]
@@ -51,7 +53,8 @@ def analisar(projeto, edificio, pilares: dict, vigas: dict, portico, andamento=N
     for i, (s, cs) in enumerate(modelos):
         passo = None if andamento is None else (lambda k, _n, i=i: andamento(i * len(elu) + k, total))
         saida.append(nlfg.analisar(s, cs, SecoesDoEdificio(edificio, pilares, vigas, s), crit, passo,
-                                   elastico=None if enrijecido is None else snap))
+                                   elastico=None if enrijecido is None else snap, processos=processos,
+                                   cancelar=cancelar))
     return saida
 
 

@@ -49,6 +49,10 @@ MAX_ITERACOES = 30
 ESTACOES_VIGA = (0.0, 0.25, 0.5, 0.75, 1.0)
 
 
+class Cancelado(Exception):
+    """O usuário parou a análise."""
+
+
 class Instavel(ValueError):
     """Sem posição de equilíbrio na combinação: K + KG deixa de ser positiva definida ou os deslocamentos crescem."""
 
@@ -120,6 +124,7 @@ class ResultadoNLFG:
     ei_bruta: dict[str, tuple[float, float]]      # barra → (EIc,y, EIc,z)
     combinacoes: list[ResultadoCombinacao]
     avisos: list[str]
+    elementos: dict[str, tuple[str, str, str]] = field(default_factory=dict)  # barra → (tipo, elemento, lance ou planta)
 
     @property
     def fora(self) -> list[str]:
@@ -445,15 +450,34 @@ def _resolver(mesclado: ct.AnalysisSnapshot, crit: CriteriosNLFG, normais: dict,
     raise Instavel(f"os deslocamentos não param em {MAX_ITERACOES} iterações")
 
 
+@dataclass
+class _Preparo:
+    """O que todas as combinações usam, calculado uma vez; vai em pickle para os processos de trabalho."""
+    crit: CriteriosNLFG
+    snap: ct.AnalysisSnapshot                     # o subdividido
+    final: ct.AnalysisSnapshot                    # o da 2ª ordem (sem o enrijecimento da transição)
+    armadas: dict                                 # barra → (SecaoArmada, seção da rigidez)
+    ei_1: dict
+    iyz: dict
+    eixos: dict
+    elasticos: dict                               # caso → esforços do pórtico linear
+    f_kg: float
+    memo: dict = field(default_factory=dict)
+
+
 def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.AnalysisSnapshot, ct.BarraAnalitica, str], object],
              crit: CriteriosNLFG = CriteriosNLFG(), andamento=None,
-             elastico: ct.AnalysisSnapshot | None = None) -> ResultadoNLFG:
+             elastico: ct.AnalysisSnapshot | None = None, processos: int = 1,
+             cancelar: Callable[[], bool] | None = None) -> ResultadoNLFG:
     """A análise do cabeçalho para cada combinação de ELU. `secao_de(snapshot subdividido, barra, id da barra original)`
     devolve a `SecaoArmada` da barra ou None (sem armadura detalhada).
 
     `elastico`: o pórtico sem o enrijecimento das vigas de transição, quando `snap` é o enrijecido. O enrijecido dá só os
     esforços iniciais: na 2ª ordem as vigas que ficam sem EI pela armadura voltam à rigidez delas, e o hiperestático de
-    protensão é o do elástico também no começo (D-1848)."""
+    protensão é o do elástico também no começo (D-1848).
+
+    `processos` > 1: as combinações, que não dependem umas das outras, em processos de trabalho (resultado idêntico).
+    `cancelar()` verdadeiro: `Cancelado`, sem esperar as combinações que faltam."""
     snap2, dona = subdividir(snap, crit)
     tipos = {b.id: t for b in snap2.barras if (t := tipo_da_barra(b)) is not None}
     secoes = {s.id: s for s in snap2.secoes}
@@ -489,69 +513,142 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
         sem_mulaxi = [c.id for c in snap2.casos if c.id in vt.CASOS_SEM_MULAXI]
         if sem_mulaxi:
             linear.update(vt.resolver_casos(final, ss.resolver_snapshot, sem_mulaxi))
-    eixos = next(iter(linear.values())).eixos
-    barra_de = {b.id: b for b in snap2.barras}
+    p = _Preparo(crit, snap2, final, armadas, ei_1, iyz, next(iter(linear.values())).eixos,
+                 {c: r.esforcos for c, r in linear.items()}, f_kg)
+    del linear
     saida: list[ResultadoCombinacao] = []
-    memo: dict = {}
-    for k, comb in enumerate(combinacoes):
-        r = ResultadoCombinacao(comb.nome)
+    for r, novos in _combinacoes(p, list(combinacoes), processos, andamento, cancelar or (lambda: False)):
         saida.append(r)
-        esf = _somar((f, linear[c].esforcos) for c, f in comb.parcelas)
-        r.esforcos_iniciais = {b: tuple(map(float, v)) for b, v in esf.items()}
-        falhas: list[str] = []
-        mesclado = _mesclar(final, comb)
+        avisos += novos
+    return ResultadoNLFG(snap2, tipos, ei_1, saida, avisos, _elementos(snap, tipos, dona))
+
+
+def _elementos(snap, tipos: dict, dona: dict) -> dict[str, tuple[str, str, str]]:
+    """{barra: (tipo, id do elemento, lance do pilar ou planta da viga)}, pelo pórtico antes da subdivisão."""
+    lances = {b.id: chave for chave, bs in cm._barras_de_pilar(snap).items() for b in bs}
+    originais = {b.id: b for b in snap.barras}
+    saida = {}
+    for bid, t in tipos.items():
+        b = originais[dona[bid]]
+        el, local = lances[b.id] if t == PILAR else (b.origem[0].elemento_id, snap.no(b.no_j).planta_id)
+        saida[bid] = (t, el, local)
+    return saida
+
+
+def _combinacoes(p: _Preparo, combinacoes: list, processos: int, andamento, cancelar) -> list:
+    """[(resultado, avisos)] na ordem das combinações."""
+    total = len(combinacoes)
+
+    def passo(n: int) -> None:
+        if cancelar():
+            raise Cancelado
+        if andamento is not None:
+            andamento(n, total)
+
+    passo(0)
+    if min(processos, total) <= 1:
+        saida = []
+        for k, c in enumerate(combinacoes):
+            saida.append(_uma_combinacao(p, c))
+            passo(k + 1)
+        return saida
+    import pickle
+    import tempfile
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+    from pathlib import Path
+    from estructo import processos_trabalho as pt
+    pt.limitar_fios_de_algebra()
+    # o preparo vai uma vez para um arquivo, não uma vez por processo pela linha de quem chama (GD.10b)
+    with tempfile.TemporaryDirectory(prefix="estructo-nlfg-", ignore_cleanup_errors=True) as pasta:
+        arquivo = Path(pasta) / "preparo.pkl"
+        with open(arquivo, "wb") as f:
+            pickle.dump(p, f, protocol=pickle.HIGHEST_PROTOCOL)
+        ex = ProcessPoolExecutor(min(processos, total), initializer=_iniciar_processo, initargs=(str(arquivo),))
         try:
-            for _volta in range(crit.voltas_rigidez):
-                nova, falhas = {}, []
-                for bid, (a, sr) in armadas.items():
-                    ei = rigidez_da_barra(a, sr, _meio(esf[bid]), eixos[bid], ei_1[bid], iyz[bid], crit)
-                    if ei is None:
-                        falhas.append(bid)
-                    else:
-                        nova[bid] = ei
-                if r.rigidez and nova.keys() == r.rigidez.keys() and all(
-                        abs(p / q - 1.0) < 1e-3 for b in nova for p, q in zip(nova[b], r.rigidez[b]) if p is not None):
-                    break
-                if _volta and _volta == crit.voltas_rigidez - 1:
-                    avisos.append(f"NLFG-VOLTAS: {comb.nome}: a rigidez não parou em {crit.voltas_rigidez} voltas (perto "
-                                  "do limite de estabilidade ou poucas voltas); esforços da última volta")
-                r.rigidez = nova
-                resolvido = _com_rigidez(mesclado, nova, ei_1)
-                desl, esf, r.iteracoes, rs = _resolver(resolvido, crit, _normais(esf), f_kg)
-        except Instavel as erro:
-            r.erro = f"NLFG-INSTAVEL: {comb.nome}: {erro}"
-            avisos.append(r.erro)
-            continue
+            futuros = [ex.submit(_no_processo, c) for c in combinacoes]
+            faltam = set(futuros)
+            while faltam:
+                feitos, faltam = wait(faltam, timeout=0.5, return_when=FIRST_COMPLETED)
+                for f in feitos:
+                    f.result()                    # a exceção de uma combinação para todas
+                passo(total - len(faltam))
+            return [f.result() for f in futuros]
         finally:
-            if andamento is not None:
-                andamento(k + 1, len(combinacoes))
-        if falhas:
-            avisos.append(f"NLFG-RIGIDEZ-INICIAL: {comb.nome}: {len(falhas)} barra(s) sem equilíbrio na relação N-M-1/r "
-                          "ficaram com a rigidez do pórtico: " + ", ".join(_rotulo(snap2, barra_de[b]) for b in falhas[:6])
-                          + (" e outras" if len(falhas) > 6 else ""))
-        r.esforcos = {b: tuple(map(float, v)) for b, v in esf.items()}
-        g = crit.gama_f3 if crit.nlg else 1.0
-        r.deslocamentos = {n: tuple(float(x) / g for x in v) for n, v in desl.items()}
-        if crit.verificar:
-            for bid, (a, _sr) in armadas.items():
-                va, vb = _versores(a, eixos[bid])
-                y, z = np.array(eixos[bid][1]), np.array(eixos[bid][2])
-                e, pior = esf[bid], 0.0
-                for x, secao in a.verificacao():
-                    if x <= 0.0:
-                        s = -e[:6]
-                    elif x >= 1.0:
-                        s = e[6:]
-                    else:
-                        est = cm.Estacao(bid, x * cm._comprimento(resolvido, barra_de[bid]), "dir")
-                        s = sum(np.asarray(cm.esforcos_na_estacao(resolvido, q, est)) for q in rs)
-                    vet = s[4] * y + s[5] * z
-                    mx, my = -float(vet @ va), -float(vet @ vb)
-                    pior = max(pior, _aproveitamento(secao, a.tipo, -float(s[0]), mx, 0.0 if a.tipo == VIGA else my,
-                                                     crit, memo))
-                r.aproveitamento[bid] = pior
-    return ResultadoNLFG(snap2, tipos, ei_1, saida, avisos)
+            ex.shutdown(wait=True, cancel_futures=True)
 
 
-__all__ = ["CriteriosNLFG", "Instavel", "PILAR", "ResultadoCombinacao", "ResultadoNLFG", "SecaoArmada", "VIGA",
+_PREPARO: _Preparo | None = None
+
+
+def _iniciar_processo(arquivo: str) -> None:
+    global _PREPARO
+    import pickle
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()
+    with open(arquivo, "rb") as f:
+        _PREPARO = pickle.load(f)
+
+
+def _no_processo(comb):
+    return _uma_combinacao(_PREPARO, comb)
+
+
+def _uma_combinacao(p: _Preparo, comb) -> tuple[ResultadoCombinacao, list[str]]:
+    crit, snap2, armadas, ei_1, eixos = p.crit, p.snap, p.armadas, p.ei_1, p.eixos
+    r, avisos = ResultadoCombinacao(comb.nome), []
+    barra_de = {b.id: b for b in snap2.barras}
+    esf = _somar((f, p.elasticos[c]) for c, f in comb.parcelas)
+    r.esforcos_iniciais = {b: tuple(map(float, v)) for b, v in esf.items()}
+    falhas: list[str] = []
+    mesclado = _mesclar(p.final, comb)
+    try:
+        for _volta in range(crit.voltas_rigidez):
+            nova, falhas = {}, []
+            for bid, (a, sr) in armadas.items():
+                ei = rigidez_da_barra(a, sr, _meio(esf[bid]), eixos[bid], ei_1[bid], p.iyz[bid], crit)
+                if ei is None:
+                    falhas.append(bid)
+                else:
+                    nova[bid] = ei
+            if r.rigidez and nova.keys() == r.rigidez.keys() and all(
+                    abs(u / v - 1.0) < 1e-3 for b in nova for u, v in zip(nova[b], r.rigidez[b]) if u is not None):
+                break
+            if _volta and _volta == crit.voltas_rigidez - 1:
+                avisos.append(f"NLFG-VOLTAS: {comb.nome}: a rigidez não parou em {crit.voltas_rigidez} voltas (perto "
+                              "do limite de estabilidade ou poucas voltas); esforços da última volta")
+            r.rigidez = nova
+            resolvido = _com_rigidez(mesclado, nova, ei_1)
+            desl, esf, r.iteracoes, rs = _resolver(resolvido, crit, _normais(esf), p.f_kg)
+    except Instavel as erro:
+        r.erro = f"NLFG-INSTAVEL: {comb.nome}: {erro}"
+        return r, avisos + [r.erro]
+    if falhas:
+        avisos.append(f"NLFG-RIGIDEZ-INICIAL: {comb.nome}: {len(falhas)} barra(s) sem equilíbrio na relação N-M-1/r "
+                      "ficaram com a rigidez do pórtico: " + ", ".join(_rotulo(snap2, barra_de[b]) for b in falhas[:6])
+                      + (" e outras" if len(falhas) > 6 else ""))
+    r.esforcos = {b: tuple(map(float, v)) for b, v in esf.items()}
+    g = crit.gama_f3 if crit.nlg else 1.0
+    r.deslocamentos = {n: tuple(float(x) / g for x in v) for n, v in desl.items()}
+    if crit.verificar:
+        for bid, (a, _sr) in armadas.items():
+            va, vb = _versores(a, eixos[bid])
+            y, z = np.array(eixos[bid][1]), np.array(eixos[bid][2])
+            e, pior = esf[bid], 0.0
+            for x, secao in a.verificacao():
+                if x <= 0.0:
+                    s = -e[:6]
+                elif x >= 1.0:
+                    s = e[6:]
+                else:
+                    est = cm.Estacao(bid, x * cm._comprimento(resolvido, barra_de[bid]), "dir")
+                    s = sum(np.asarray(cm.esforcos_na_estacao(resolvido, q, est)) for q in rs)
+                vet = s[4] * y + s[5] * z
+                mx, my = -float(vet @ va), -float(vet @ vb)
+                pior = max(pior, _aproveitamento(secao, a.tipo, -float(s[0]), mx, 0.0 if a.tipo == VIGA else my,
+                                                 crit, p.memo))
+            r.aproveitamento[bid] = pior
+    return r, avisos
+
+
+__all__ = ["Cancelado", "CriteriosNLFG", "Instavel", "PILAR", "ResultadoCombinacao", "ResultadoNLFG", "SecaoArmada", "VIGA",
            "analisar", "curvaturas", "pontas", "rigidez_da_barra", "subdividir", "tipo_da_barra"]

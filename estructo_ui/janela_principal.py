@@ -6023,6 +6023,40 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
+    def abrir_portico_nao_linear(self, calcular=None):
+        """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
+        processa antes. `calcular`: troca o cálculo (testes)."""
+        from estructo import processamento as prc
+        from estructo.analitico.nlfg import Cancelado
+        from estructo_ui.janelas import portico_nao_linear as pn
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if calcular is None:
+            def processado() -> bool:
+                p = self.processamentos_pilares.get(e.id)
+                return p is not None and p.portico is not None
+            if not processado() or (getattr(self, "assinaturas_global", None) or {}).get(
+                    e.id) != prc.assinaturas_da_analise(e, self.projeto.criterios):
+                r = self.processar_global(pn.GRUPOS, "Pórtico não linear", e)
+                if r is None or r.cancelado:
+                    return None
+            if not processado():
+                self.statusBar().showMessage("Pórtico não linear: o processamento não deu os pilares e o pórtico", 8000)
+                return None
+        try:
+            janela = pn.abrir(self, e, calcular)
+        except Cancelado:
+            self.statusBar().showMessage("Pórtico não linear cancelado", 5000)
+            return None
+        except Exception as erro:          # pórtico que não resolve: a mensagem vai para a barra
+            self.lista_processamento.addItem(f"Pórtico não linear: {erro}")
+            self.statusBar().showMessage(f"Pórtico não linear: {str(erro)[:140]}", 8000)
+            return None
+        self.janela_nlfg = janela
+        return janela
+
     def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
         deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""

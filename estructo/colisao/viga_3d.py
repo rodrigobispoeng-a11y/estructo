@@ -73,7 +73,7 @@ def modelo(res, arm) -> dict:
             avisos.append(f"N{marca}: {b.qtd - len(pos)} barra(s) sem posição no corte em s = {m:.2f} m; fora do 3D")
         cima = b.face == am.SUPERIOR
         z0 = fundo(m)
-        xs_face = [q.x for q in (corte.barras if corte else ()) if (q.y > 0.5 * corte.h) == cima]
+        xs_face = [q.x for q in (corte.barras if corte else ()) if (q.y > 0.5 * corte.h) == cima] or [q.x for q in pos]
         est = _estribo_em(arm, m)
         verts = _vertices(corte, est.ramos if est else 2, cima) if corte else []
         for k, q in enumerate(pos):

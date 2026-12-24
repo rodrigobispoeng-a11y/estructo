@@ -80,6 +80,7 @@ class ProcessamentoMixin:
                     and assinaturas_antes == self.assinaturas_global[e.id]):
                 eg.completar(e, r, anterior[1])
         else:
+            self._guardar_para_nlfg(e, r, self.assinaturas_global[e.id])   # o do pavimento isolado não serve ao NLFG
             self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
@@ -93,6 +94,27 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    def _guardar_para_nlfg(self, e, r, da_analise) -> None:
+        """NLFG.2: (assinatura do modelo, pilares, vigas) do último global, se ele deu os dois até o fim. Não servem os
+        `processamentos_*`: uma rodada cancelada, com erro ou só de um grupo deixa neles o do modelo antigo."""
+        from estructo import execucao_global as eg
+        from estructo import processamento as prc
+        guardados = dict(getattr(self, "globais_nlfg", None) or {})
+        guardados.pop(e.id, None)
+        if (not r.cancelado and {eg.VIGAS, eg.PILARES} <= set(r.passos) and r.pilares is not None
+                and r.pilares.portico is not None):
+            guardados[e.id] = (prc.assinatura_do_detalhamento(e, self.projeto.criterios, da_analise), r.pilares,
+                               dict(r.vigas))
+        self.globais_nlfg = guardados
+
+    def base_do_nlfg(self, e):
+        """NLFG.2: (pilares, vigas) do último global completo se o modelo é o mesmo dele; senão None."""
+        from estructo import processamento as prc
+        guardado = (getattr(self, "globais_nlfg", None) or {}).get(e.id)
+        if guardado is None or guardado[0] != prc.assinatura_do_detalhamento(e, self.projeto.criterios):
+            return None
+        return guardado[1:]
 
     def _registrar_global(self, e, r, grupos, da_analise) -> None:
         """SF.7: o edifício guarda que o global foi processado, para o plano do Processar (PRC-03); vai com o projeto
@@ -1690,6 +1712,13 @@ class ProcessamentoMixin:
         self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
+    def abrir_calculadora_mef(self):
+        """MF.3: calculadora de elementos finitos 2D e 3D isolada, em janela própria. Nada entra no projeto."""
+        from estructo_ui.mef.janela import CalculadoraMEF
+        self._calculadora_mef = vigiar_verificacao(CalculadoraMEF())
+        self._calculadora_mef.show()
+        return self._calculadora_mef
+
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
@@ -1737,6 +1766,12 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
+
+    def abrir_calculadora_consolo(self):
+        """P.12e1: calculadora de consolo com almofada de elastômero (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_consolo import CalculadoraConsolo
+        self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
+        return self._calculadora_consolo
 
     def abrir_calculadora_furo_viga(self):
         """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício

@@ -7,6 +7,7 @@ canônico sem as revisões dos elementos (o mesmo conteúdo físico em revisões
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
@@ -179,6 +180,8 @@ class Vinculo:
     a_conferir: bool
     origem: tuple[OrigemAnalitica, ...]
     mola_regra: MolaLigacao | None = None        # mola de rigidez a calcular com o material no G04 (G7, G11)
+    # SE.3b: termos cruzados (GL a, GL b, rigidez), a ≠ b, simétricos, na unidade de `molas`; vazio fica fora do hash
+    acopladas: tuple[tuple[str, str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -437,7 +440,7 @@ def _canonico(valor: Any) -> Any:
     if isinstance(valor, float):
         return arred(valor)
     if isinstance(valor, dict):
-        return {k: _canonico(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
+        return {k: _canonico(v) for k, v in valor.items() if k not in _FORA_DO_HASH and (v or k not in _SO_COM_VALOR)}
     if isinstance(valor, (list, tuple)):
         return [_canonico(v) for v in valor]
     return valor
@@ -448,6 +451,7 @@ _CAMPOS: dict = {}
 
 # chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
 _FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
+_SO_COM_VALOR = frozenset({"acopladas"})         # SE.3b: vazio não entra, e o hash dos modelos sem ele não muda
 
 
 def _canonico_direto(valor: Any) -> Any:
@@ -462,9 +466,11 @@ def _canonico_direto(valor: Any) -> Any:
         from dataclasses import fields
         nomes = _CAMPOS[tipo] = tuple(f.name for f in fields(valor))
     if nomes is not None:
-        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k not in _FORA_DO_HASH}
+        return {k: _canonico_direto(getattr(valor, k)) for k in nomes
+                if k not in _FORA_DO_HASH and (k not in _SO_COM_VALOR or getattr(valor, k))}
     if isinstance(valor, dict):
-        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
+        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items()
+                if k not in _FORA_DO_HASH and (v or k not in _SO_COM_VALOR)}
     if isinstance(valor, (list, tuple)):
         return [_canonico_direto(v) for v in valor]
     return valor
@@ -549,15 +555,98 @@ def _ajustar(nome: str, d) -> None:
             d.pop("psi", None)
 
 
+# PG.60 (24/12/2026): o texto do item escrito direto, sem montar os dicionários de `_canonico_direto` e passá-los ao
+# `json` (o hash era 62 % da montagem do pórtico da OBRA-7: 1,1 milhão de itens). O mesmo texto do `_json`: as chaves em
+# ordem, o float pelo `float.__repr__` do arredondado, a string pelo mesmo escape do `json`; tipo que não é destes vai
+# por `_json(_canonico_direto(...))`, como antes (teste contra `_texto_canonico_original`).
+_escapar = json.encoder.encode_basestring              # o do `ensure_ascii=False`
+_PARTES: dict = {}                                     # tipo → [(«"campo":», campo)] em ordem de chave
+# campos fora do texto quando vazios (`_ajustar` e `_sem_fixidez`): os da barra e o da ligação dela
+_VAZIOS_FORA = frozenset({"fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
+                          "momento_imposto_j"})
+_VAZIOS = frozenset({"null", "false", "0", "0.0", "[]", "{}", '""'})
+_FIXOS = {None: "null", True: "true", False: "false"}
+
+
+def _texto_direto(valor: Any) -> str:
+    """`_json(_canonico_direto(valor))`."""
+    tipo = type(valor)
+    if tipo is float:
+        r = round(valor, CASAS)
+        if r - r != 0.0:                               # inf ou nan: o `json` recusa
+            raise ValueError(f"Out of range float values are not JSON compliant: {r!r}")
+        return "0.0" if r == 0 else repr(r)
+    if tipo is str:
+        return _escapar(valor)
+    if tipo is tuple:
+        return "[" + ",".join([_texto_direto(v) for v in valor]) + "]"
+    if tipo is bool or valor is None:
+        return _FIXOS[valor]
+    if tipo is int:
+        return repr(valor)
+    partes = _PARTES.get(tipo)
+    if partes is None:
+        if not (hasattr(tipo, "__dataclass_fields__") and not isinstance(valor, type)):
+            return _json(_canonico_direto(valor))
+        from dataclasses import fields
+        partes = _PARTES[tipo] = [(_json(f.name) + ":", f.name) for f in sorted(fields(valor), key=lambda f: f.name)
+                                  if f.name not in _FORA_DO_HASH]
+    return "{" + ",".join([c + _texto_direto(getattr(valor, nome)) for c, nome in partes]) + "}"
+
+
+def _texto_da_barra(b) -> str:
+    """`_texto_direto` da barra com o que `_ajustar` tira dela."""
+    saida = []
+    for nome in _campos_da_barra():
+        v = getattr(b, nome)
+        if v is None and nome == "inercia_faixas":     # D-2080
+            continue
+        if nome in ("mola_i", "mola_j") and v is not None:
+            t = _texto_da_mola(v)
+        else:
+            t = _texto_direto(v)
+            if nome in _VAZIOS_FORA and t in _VAZIOS:  # D-2010, D-2290, D-2295
+                continue
+        saida.append(f'"{nome}":{t}')
+    return "{" + ",".join(saida) + "}"
+
+
+def _texto_da_mola(m) -> str:
+    """D-188: a ligação sem o fator de torção fica sem o campo."""
+    saida = []
+    for nome in sorted(MolaLigacao.__dataclass_fields__):
+        if nome in _FORA_DO_HASH:
+            continue
+        t = _texto_direto(getattr(m, nome))
+        if nome != "fator_torcao" or t not in _VAZIOS:
+            saida.append(f'"{nome}":{t}')
+    return "{" + ",".join(saida) + "}"
+
+
+@functools.cache
+def _campos_da_barra() -> tuple[str, ...]:
+    return tuple(sorted(n for n in BarraAnalitica.__dataclass_fields__ if n not in _FORA_DO_HASH))
+
+
+def _texto_novo(nome: str, item) -> str:
+    """O texto de um item de uma tupla do snapshot, com os ajustes do campo (`_ajustar`)."""
+    if nome == "barras" and type(item) is BarraAnalitica and \
+            {type(item.mola_i), type(item.mola_j)} <= {MolaLigacao, type(None)}:
+        return _texto_da_barra(item)
+    if nome in ("barras", "casos"):
+        dados = _canonico_direto(item)
+        if isinstance(dados, dict):
+            _ajustar(nome, dados)
+        return _json(dados)
+    return _texto_direto(item)
+
+
 def _texto_do_item(nome: str, item) -> str:
     chave = (nome, id(item))
     guardado = _ITENS.get(chave)
     if guardado is not None and guardado[0] is item:
         return guardado[1]
-    dados = _canonico_direto(item)
-    if isinstance(dados, dict):
-        _ajustar(nome, dados)
-    texto = _json(dados)
+    texto = _texto_novo(nome, item)
     if len(_ITENS) >= _ITENS_MAXIMO:
         _ITENS.clear()
     _ITENS[chave] = (item, texto)

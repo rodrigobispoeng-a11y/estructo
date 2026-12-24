@@ -220,6 +220,26 @@ def test_enquadrar_centra_na_caixa_do_modelo():
     assert vazia.enquadrar() == Camera()
 
 
+def test_enquadrar_recua_ate_a_peca_esbelta_em_pe_caber():
+    """Contas à mão, com a folga de 1,2. Peça 1 × 1 × 20 vista de frente (de −y), campo de 30°: o canto mais exigente
+    está a 0,5 m para o lado da câmera e a 10 m do eixo → 0,5 + 1,2·10/tan 15° = 45,285 m (antes, 1,5 diagonal =
+    30,075 m, que cortava o pé e o topo). Peça 20 × 1 × 1 numa vista com largura = metade da altura, a 45°: o meio
+    comprimento de 10 m vale 20 m na altura → 0,5 + 1,2·20/tan 22,5° = 58,441 m, e na ortogonal 2·1,2·20 = 48 m."""
+    cena = Cena3D()
+    frente = Camera((0.0, 0.0, 0.0), (0.0, -1.0, 0.0), campo_visao=math.radians(30))
+    cena.camera = frente
+    cam = cena.enquadrar(caixa=(0, 0, 0, 1, 1, 20))
+    assert cam.alvo == (0.5, 0.5, 10.0)
+    assert cam.posicao == pytest.approx((0.5, 0.5 - 45.285, 10.0), abs=1e-3)
+    cena.renderer.proporcao = lambda: 0.5
+    cena.camera = Camera((0.0, 0.0, 0.0), (0.0, -1.0, 0.0))
+    cam = cena.enquadrar(caixa=(0, 0, 0, 20, 1, 1))
+    assert math.dist(cam.posicao, cam.alvo) == pytest.approx(58.441, abs=1e-3)
+    assert cam.escala_ortogonal == pytest.approx(48.0)
+    cena.camera = Camera((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))           # de cima, com «cima» = z: não divide por zero
+    assert math.isfinite(cena.enquadrar(caixa=(0, 0, 0, 20, 1, 1)).escala_ortogonal)
+
+
 def test_diferenca_de_outro_edificio_e_recusada():
     e = _edificio()
     cena = Cena3D()

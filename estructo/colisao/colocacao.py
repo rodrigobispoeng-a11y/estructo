@@ -2551,6 +2551,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                     if abs(ys[m][jj - 1] + yv0 - y) <= (fp + phis[m]) / 2.0 + FOLGA_FAMILIAS_ESCADA + 1e-6:
                         contatos |= {frozenset((bid, x)) for x in ids_}
     ids_viga = [x.id for x in barras]
+    lig, ids_lig = P.get("degrau ligação"), []
     # estribos da viga, perpendiculares ao eixo inclinado, por fora das barras (D-554 item 10)
     est = P.get("estribo viga")
     if est is not None:
@@ -2571,6 +2572,19 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
             barras.append(b3.Barra3D(bid, pts, bitola=float(est.bitola), aco="50A" if est.bitola > 5 else "60A",
                                      marca=est.marca, elemento=arm.nome, uso="estribo", fechada=True, papel="estribo",
                                      pino=phi_v * 1000.0, cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+            contatos |= {frozenset((bid, x)) for x in ids_viga}
+    # K.10k2 (D-2722): os U da ligação do degrau, no alinhamento dos estribos e por fora das barras da viga
+    if lig is not None:
+        fl = float(lig.bitola) / 1000.0
+        dn = c - fl / 2.0 - b3.ERRO_CORDA
+        for i, (alto, baixo) in enumerate(q_ for d_ in g["ligacao"]["posicoes"] for q_ in d_):
+            bid = f"N{lig.marca}#{i + 1}"
+            ya, yb = yv0 + dn, yv1 - dn
+            barras.append(b3.Barra3D(bid, ((baixo[0], ya, baixo[1]), (alto[0], ya, alto[1]), (alto[0], yb, alto[1]),
+                                           (baixo[0], yb, baixo[1])), bitola=float(lig.bitola), aco="50A",
+                                     marca=lig.marca, elemento=arm.nome, uso="longitudinal", papel="longitudinal",
+                                     cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+            ids_lig.append(bid)
             contatos |= {frozenset((bid, x)) for x in ids_viga}
     # D-575: os trechos não horizontais das barras longitudinais da viga (pernas e diagonais da negativa, da chegada e do
     # reforço, e as barras laterais no lance) também desviam a negativa do degrau, como as pernas dos estribos
@@ -2605,12 +2619,12 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                 contatos |= {frozenset((bid, x)) for x in ids_viga if x.startswith("N")}
     if ds is not None and ng is not None:
         fd, fn = float(ds.bitola) / 1000.0, float(ng.bitola) / 1000.0
-        zrel = max(z for _y, z in ng.pontos) - (fn + fd) / 2.0 - 1e-6
+        from estructo.aplicacoes import escada_viga as ev
+        zrel = max(z for _y, z in ng.pontos) - (fn + fd) / 2.0 - 1e-6 - ev.folga_da_distribuicao(arm)
         # entre os ganchos da negativa (eixo a c da face, rotina) e, no balanço, até a face da viga − c
         ys_ng = [y for y, _z in ng.pontos]
         y0 = -b / 2.0 + c + (fn + fd) / 2.0 + 1e-6 if min(ys_ng) <= -b / 2.0 + c + 1e-9 else -b / 2.0 + c + fd / 2.0
         y1 = b / 2.0 - c - (fn + fd) / 2.0 - 1e-6 if max(ys_ng) >= b / 2.0 - c - 1e-9 else b / 2.0 - c - fd / 2.0
-        from estructo.aplicacoes import escada_viga as ev
         ys_d = ev.ys_distribuicao(arm, y0, y1)
         j = 0
         for k in range(n - 1):
@@ -2622,7 +2636,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                                          bitola=float(ds.bitola), aco="50A" if ds.bitola > 5 else "60A",
                                          marca=ds.marca, elemento=arm.nome, uso="longitudinal", papel="longitudinal",
                                          cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
-                contatos |= {frozenset((bid, x)) for x in neg_por_degrau.get(k, [])}
+                contatos |= {frozenset((bid, x)) for x in neg_por_degrau.get(k, []) + ids_lig}
     # concreto
     faixa = evd._faixa_da_viga(arm, apoios)
     apo = [list(a.retangulo()) for a in apoios]

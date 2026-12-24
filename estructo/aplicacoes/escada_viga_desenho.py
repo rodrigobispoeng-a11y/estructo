@@ -29,7 +29,9 @@ def _uniao(polis):
     k = 1e6
     pc = pyclipper.Pyclipper()
     for pol in polis:
-        pc.AddPath([(round(x * k), round(z * k)) for x, z in pol], pyclipper.PT_SUBJECT, True)
+        cam = [(round(x * k), round(z * k)) for x, z in pol]
+        # todos no mesmo sentido: com sentidos opostos, a parte sobreposta se anula e sobra uma linha dentro do concreto
+        pc.AddPath(cam if pyclipper.Orientation(cam) else cam[::-1], pyclipper.PT_SUBJECT, True)
     return [[(x / k, z / k) for x, z in pol]
             for pol in pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)]
 
@@ -84,6 +86,7 @@ def _faixa_da_viga(arm, apoios=()):
 
 
 def corte_aa(d, arm, apoios) -> None:
+    from estructo.aplicacoes import escada_viga as ev
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
@@ -127,9 +130,14 @@ def corte_aa(d, arm, apoios) -> None:
             for j in range(q):
                 d._ponto(a + (b - a) * j / max(1, q - 1), T - g["ad"], ng.bitola)
         if arm.tipo == "Espinha de peixe":
-            z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
+            z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000 - ev.folga_da_distribuicao(arm)
             with f.no_conjunto(f"N{ds.marca}"):
                 f.prim(ed.N_FERRO, "Linha", [(s_k[k] + c, z), (s_k[k + 1] - c, z)])
+    # os U da ligação do degrau, de lado (D-2722)
+    if "degrau ligação" in P:
+        with f.no_conjunto(f"N{P['degrau ligação'].marca}"):
+            for alto, baixo in (q_ for d_ in g["ligacao"]["posicoes"] for q_ in d_):
+                f.prim(ed.N_FERRO, "Linha", [alto, baixo])
     # faixas dos estribos 4,2 t abaixo do fundo, uma por trecho da viga (lance e patamares: pedido do Eng. Rodrigo de
     # 26/11/2026, «os trechos horizontais também devem receber estribos»), do 1º ao último estribo do trecho
     est = P["estribo viga"]
@@ -160,6 +168,7 @@ def corte_aa(d, arm, apoios) -> None:
 
 def corte_bb(d, arm) -> list:
     """Olhando no sentido da subida: x = −y (y na largura, + à esquerda da subida) e z do corte A-A."""
+    from estructo.aplicacoes import escada_viga as ev
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
@@ -198,12 +207,16 @@ def corte_bb(d, arm) -> list:
     pts_ng = [(-y, zz) for y, zz in ng.pontos]
     with f.no_conjunto(f"N{ng.marca}"):
         f.prim(ed.N_FERRO, "Polilinha", pts_ng)
-    from estructo.aplicacoes import escada_viga as ev
-    z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
+    z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000 - ev.folga_da_distribuicao(arm)
     a, bb = -b / 2 + c + ds.bitola / 2000, b / 2 - c - ds.bitola / 2000
     with f.no_conjunto(f"N{ds.marca}"):
         for y in ev.ys_distribuicao(arm, a, bb):
             d._ponto(-y, z, ds.bitola)
+    if "degrau ligação" in P:                                # o U do degrau do meio, de frente (D-2722)
+        lig = P["degrau ligação"]
+        (_s, z_alto), (_s2, z_baixo) = g["ligacao"]["posicoes"][g["km"]][0]
+        with f.no_conjunto(f"N{lig.marca}"):
+            f.prim(ed.N_FERRO, "Polilinha", [(ye0, z_baixo), (ye0, z_alto), (ye1, z_alto), (ye1, z_baixo)])
     # a negativa fora, 14 t abaixo do fundo da viga
     off = (zb - 14.0 * t) - min(zz for _y, zz in pts_ng)
     d._barra_fora(ng, [(y, zz + off) for y, zz in pts_ng], None)
@@ -253,6 +266,11 @@ def documento(d, escada, arm, escala) -> dd.DocumentoDesenho:
     larg = ds.pontos[1][0]
     xd, yd = x0 + 18.0 * t, y0 - 4.0 * t
     epd._reta_fora(d, ds, [(xd, yd), (xd + larg, yd)], (xd + 0.5 * larg, yd + 0.5 * t), (xd + 0.5 * larg, yd - 1.8 * t))
+    lig = P.get("degrau ligação")
+    if lig is not None:                                 # D-2722: o U à direita da distribuição, as pernas para baixo
+        xl = xd + larg + 14.0 * t
+        d._barra_fora(lig, [(xl + x, y0 + z - lig.pontos[1][1]) for x, z in lig.pontos], None,
+                      horizontal=True)
     y1 = f.caixa()[3]
     f.texto(ed.N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=ed.TITULO_MM, alinhar="esquerda")
     f.texto(ed.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=ed.TITULO_MM,

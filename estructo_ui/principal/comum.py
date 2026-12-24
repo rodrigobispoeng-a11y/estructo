@@ -29,6 +29,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
                      "tipo_vazio": ("Tipo do vazio", "clique dentro do vazio e escolha o nome (fosso do elevador, shaft, D.E....) ou «Não é vazio» (sai sem o X na emissão)"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
+                     "consolo": ("Consolo", "clique na face do pilar ou da viga; no terço do meio da face do pilar, o consolo "
+                                 "fica centrado"),
                      # fatia 1 da frente de cargas (22/11/2026, D-461)
                      "carga_pontual": ("Carga pontual", "clique no ponto da carga (pilar, viga ou laje); a janela pede "
                                        "FX, FY, FZ, MX e MY"),
@@ -42,6 +44,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                     "janela pede a parede ou o valor"),
                      "carga_regiao": ("Carga em região da laje", "clique os vértices da região dentro da laje e Enter; "
                                       "a janela pede o valor por área"),
+                     "reservatorio_concreto": ("Reservatório", "clique onde fica o canto externo de baixo, à esquerda; Esc "
+                                               "cancela"),            # RS.4
                      "adicional_laje": ("Adicional em laje", "clique dentro da laje; a janela pede o valor por área, "
                                         "que vale na laje inteira"),
                      "reservatorio": ("Reservatório", "clique no centro da caixa d'água; a janela pede o modelo "

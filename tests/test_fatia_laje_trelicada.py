@@ -420,7 +420,7 @@ def test_shaft_nervuras_e_trechos_das_vigotas():
 def test_shaft_na_grelha_da_trelicada():
     """S.5: com os blocos, a grelha da L1 tem uma linha por vigota (as seis coordenadas acima), as das vigotas 1,30 e
     1,72 interrompidas no shaft (sem barra entre x 1,6 e 2,4), e as nervuras transversais do shaft como linhas em
-    x = 1,55 e 2,45, só de y 0,52 a 2,50, com seção retangular 0,10 × 0,16. CT.9: e as duas tiras maciças entre o shaft e a
+    x = 1,55 e 2,45, de y 0,46 a 2,56 (CT.10, D-2546: até o eixo das vigotas que as recebem, 6 cm além dos blocos), com seção retangular 0,10 × 0,16. CT.9: e as duas tiras maciças entre o shaft e a
     vigota ao lado, no meio do que o shaft deixa das fileiras 1,09 (0,94–1,10) e 1,93 (1,90–2,08), que passam ao lado dele."""
     from collections import defaultdict
     from estructo.analitico import grelha as gr
@@ -448,8 +448,8 @@ def test_shaft_na_grelha_da_trelicada():
         assert any(a < 2.0 < b for a, b, _ in linhas[("x", c)])
     for c in (1.55, 2.45):
         trechos = linhas[("y", c)]
-        assert min(a for a, _, _ in trechos) == pytest.approx(0.52)
-        assert max(b for _, b, _ in trechos) == pytest.approx(2.50)
+        assert min(a for a, _, _ in trechos) == pytest.approx(0.46)
+        assert max(b for _, b, _ in trechos) == pytest.approx(2.56)
         for _, _, s in trechos:
             assert secoes[s].area == pytest.approx(0.10 * 0.16)
 
@@ -565,7 +565,8 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     """No shaft da L1: as duas nervuras (x 1,5–1,6 e 2,4–2,5) armadas pela grelha; o reforço das faces x0/x1 vai para
     as barras de cima das nervuras encostadas (as_sup = mínima + 0,2421), e ficam só as barras das faces y0/y1. Na
     positiva, só as barras de baixo (sem estribos) e as das duas tiras maciças ao lado do shaft (CT.9: do bloco em
-    x = 1,1 ao de 2,6, menos 2 · 2,5 cm, 145 cm, e duas dobras de 11); na negativa, as de cima e os reforços."""
+    x = 1,1 ao de 2,6, menos 2 · 2,5 cm, 145 cm, e duas dobras de 11); CT.10: com a nervura ligada às vigotas,
+    a tira alivia (4,63 e 5,06 kN·m, As 0,86 e 0,94 cm²) e 2 ø 8 bastam nas quatro; na negativa, as de cima e os reforços."""
     from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
     from estructo.lajes import processamento as lpr
     proj, ed, tipo = _com_shaft()
@@ -580,7 +581,7 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     pos = td.documento_montagem(ed, tipo, [x for x in lajes if x.trelicada is not None])
     ferros = [o.ferro for o in pos.objetos if o.ferro is not None]
     assert sorted((f.bitola, f.comprimento_cm, f.quantidade, f.faixa is None) for f in ferros) == \
-        [(8.0, 220, 2, True)] * 2 + [(10.0, 167, 2, True)] * 2
+        [(8.0, 167, 2, True)] * 2 + [(8.0, 220, 2, True)] * 2
     assert pos.aplicacao["formato_ferros"] == ld.FORMATO_LAJE
     neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
     novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada_so_marca]

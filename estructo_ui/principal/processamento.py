@@ -32,12 +32,13 @@ class ProcessamentoMixin:
     # passar pelo processamento global; quero uma janela de progresso e andamento». Todo Dimensionar passa pelo
     # `processar_global`: o cálculo roda fora da linha da interface (`janelas.andamento`), o pórtico se resolve uma
     # vez para pilares, sapatas e blocos, e os resultados voltam aqui (Central, comandos de domínio, tabelas).
-    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None, detalhar: bool = False):
+    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None, detalhar: bool = False,
+                         pavimento: str = ""):
         """Roda o global de `grupos` (chaves de `estructo.processamento`) do edifício de trabalho na janela de
         andamento e aplica o resultado. Devolve o `execucao_global.ResultadoGlobal` (None sem edifício). `detalhar`:
         o Processar do plano também gera os detalhes dos grupos escolhidos (22/11/2026). Usa todos os processadores
         da máquina (pedido do Eng. Rodrigo, 22/11/2026): o cálculo roda em processos de trabalho, a tela não disputa
-        com eles."""
+        com eles. `pavimento` (id, G.9): só os detalhes dessa planta, com os esforços do edifício."""
         from estructo import execucao_global as eg
         from estructo_ui.janelas.andamento import JanelaAndamento
         e = edificio or self._edificio_de_trabalho()
@@ -49,7 +50,7 @@ class ProcessamentoMixin:
         processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0))
         self.janela_andamento = janela = JanelaAndamento(self.projeto, e, grupos, self, processos=processos,
                                                          titulo=titulo, configuracoes=self.configuracoes,
-                                                         detalhar=detalhar)
+                                                         detalhar=detalhar, pavimento=pavimento)
         janela.exec()
         self.janela_andamento = None
         r = janela.resultado
@@ -64,12 +65,23 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        if pavimento and r.cancelado:
+            return r                   # G.9: os Relatórios e as grelhas guardadas continuam os do último global
+        assinaturas_antes = (getattr(self, "assinaturas_global", None) or {}).get(e.id)
         # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
         from estructo import processamento as prc
         # RR.12: as da análise (sem os cabos em planta, que o Gerar acrescenta e a grelha não lê)
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
                                    e.id: prc.assinaturas_da_analise(e, self.projeto.criterios)}
-        self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
+        if pavimento:                  # G.9: os grupos com detalhamento não são do edifício inteiro; só os esforços
+            self._registrar_global(e, r, prc.SOMENTE_ESFORCOS, self.assinaturas_global[e.id])
+            anterior = getattr(self, "resultado_global", None)
+            if (anterior is not None and anterior[0] == e.id and not anterior[1].cancelado
+                    and assinaturas_antes == self.assinaturas_global[e.id]):
+                eg.completar(e, r, anterior[1])
+        else:
+            self._guardar_para_nlfg(e, r, self.assinaturas_global[e.id])   # o do pavimento isolado não serve ao NLFG
+            self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)
@@ -82,6 +94,27 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    def _guardar_para_nlfg(self, e, r, da_analise) -> None:
+        """NLFG.2: (assinatura do modelo, pilares, vigas) do último global, se ele deu os dois até o fim. Não servem os
+        `processamentos_*`: uma rodada cancelada, com erro ou só de um grupo deixa neles o do modelo antigo."""
+        from estructo import execucao_global as eg
+        from estructo import processamento as prc
+        guardados = dict(getattr(self, "globais_nlfg", None) or {})
+        guardados.pop(e.id, None)
+        if (not r.cancelado and {eg.VIGAS, eg.PILARES} <= set(r.passos) and r.pilares is not None
+                and r.pilares.portico is not None):
+            guardados[e.id] = (prc.assinatura_do_detalhamento(e, self.projeto.criterios, da_analise), r.pilares,
+                               dict(r.vigas))
+        self.globais_nlfg = guardados
+
+    def base_do_nlfg(self, e):
+        """NLFG.2: (pilares, vigas) do último global completo se o modelo é o mesmo dele; senão None."""
+        from estructo import processamento as prc
+        guardado = (getattr(self, "globais_nlfg", None) or {}).get(e.id)
+        if guardado is None or guardado[0] != prc.assinatura_do_detalhamento(e, self.projeto.criterios):
+            return None
+        return guardado[1:]
 
     def _registrar_global(self, e, r, grupos, da_analise) -> None:
         """SF.7: o edifício guarda que o global foi processado, para o plano do Processar (PRC-03); vai com o projeto
@@ -404,6 +437,8 @@ class ProcessamentoMixin:
             estado = "erro"
         for pav_id, proc in r.vigas.items():
             self.processamentos_vigas[pav_id] = proc
+            if r.pavimento not in ("", pav_id):
+                continue                          # G.9: as outras plantas vieram do último global, sem mudança
             n_ok = sum(1 for vp in proc.vigas.values() if getattr(vp, "calculada", vp.ok))
             mensagem = (f"{nomes.get(pav_id, pav_id)}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela "
                         "grelha do pavimento")
@@ -482,7 +517,7 @@ class ProcessamentoMixin:
         elif estado == "erro":
             self._estado("erro", f"Processamento com {len(r.erros) + len(r.erros_vigas)} erro(s)")
         else:
-            self._estado(estado, mensagens[-1] if len(mensagens) == 1 else "Processamento global concluído")
+            self._estado(estado, mensagens[-1] if len(mensagens) == 1 else f"Processamento {'do pavimento' if r.pavimento else 'global'} concluído")
         if not r.cancelado:
             self._gravar_resultados(e)
 
@@ -548,7 +583,8 @@ class ProcessamentoMixin:
 
         def detalhar():                               # IU.F20: fora da linha da tela, com a janela de andamento
             return em_segundo_plano.executar(
-                lambda: dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes),
+                lambda: dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes,
+                                     pavimentos=frozenset({r.pavimento}) if r.pavimento else None),
                 "Aplicando os detalhes ao projeto…", self, titulo="Detalhamento")
         res = detalhar()
         if self.perguntar_forma_tqs(e, res):          # T.9: mantida a armadura do TQS na fôrma nova, detalha de novo
@@ -1702,6 +1738,116 @@ class ProcessamentoMixin:
         self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
+    def abrir_calculadora_reservatorio(self):
+        """RS.3: calculadora de reservatórios isolada; «Lançar no modelador» (RS.4) leva o reservatório à planta aberta."""
+        from estructo_ui.janelas.calculadora_reservatorio import CalculadoraReservatorio
+        criterios = list(self.projeto.criterios) if self.projeto else []
+        self._calculadora_reservatorio = _mostrar_e_calcular(vigiar_verificacao(CalculadoraReservatorio(
+            criterios, calcular_ao_abrir=False, lancar=self.lancar_reservatorio_da_calculadora)))
+        return self._calculadora_reservatorio
+
+    def abrir_reservatorio_na_calculadora(self, edificio, pavimento, piscina):
+        """RS.4: o reservatório lançado na calculadora, vinculado: calcula com o edifício e «Aplicar no modelo» grava as medidas
+        e as barras. None quando a forma dele não é a da calculadora (quem chama abre a janela de cálculo da piscina)."""
+        from estructo.modelo import modelos_reservatorio as mr
+        from estructo_ui.janelas.calculadora_reservatorio import CalculadoraReservatorio
+        try:
+            mr.dados_do_modelo(edificio, pavimento, piscina)
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        janela = CalculadoraReservatorio(
+            self.projeto.criterios, calcular_ao_abrir=False, vinculo=(self.projeto, edificio, pavimento, piscina),
+            aplicar=lambda d, barras: self.aplicar_reservatorio(edificio, piscina.id, d, barras),
+            abrir_detalhe=lambda nome: self._abrir_folha_do_reservatorio(edificio, pavimento.id, nome))
+        self._calculadora_reservatorio = _mostrar_e_calcular(vigiar_verificacao(janela))
+        return self._calculadora_reservatorio
+
+    def _abrir_folha_do_reservatorio(self, edificio, pavimento_id: str, nome: str) -> bool:
+        """A folha `nome` gerada no processamento global, no editor de armaduras; False se não há ou está desatualizada."""
+        doc = next((d for d in edificio.documentos if d.nome == nome and d.pavimento_id == pavimento_id
+                    and not d.desatualizado), None)
+        if doc is None:
+            return False
+        self.abrir_documento_do_projeto(edificio, doc.id)
+        return True
+
+    def aplicar_reservatorio(self, edificio, piscina_id: str, dados, barras: dict) -> bool:
+        """RS.4: as medidas e as barras da calculadora no reservatório lançado (uma ação no desfazer)."""
+        from estructo.modelo import comandos_reservatorio as cr
+        try:
+            dif = cr.atualizar(edificio, piscina_id, dados, barras)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Reservatório: {erro}", 8000)
+            return False
+        if dif.vazia:
+            self.statusBar().showMessage(f"{dados.nome}: o modelo já está com estas medidas e barras", 6000)
+            return True
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{dados.nome}: medidas e barras gravadas no modelo; o detalhe sai no próximo "
+                                     "processamento global", 8000)
+        return True
+
+    def lancar_reservatorio_da_calculadora(self, dados, barras: dict) -> bool:
+        """RS.4: o reservatório da calculadora preso ao cursor na planta aberta, até o clique do canto externo de baixo, à
+        esquerda (`criar_reservatorio_concreto`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None:
+            self._estado("erro", "Abra o modelador na planta do pavimento do reservatório e clique de novo em Lançar")
+            self.statusBar().showMessage("Abra o modelador na planta do pavimento do reservatório para lançar", 8000)
+            return False
+        t, X, Y = dados.parede, dados.comprimento, dados.largura
+        linhas, y = [[(0.0, 0.0), (X, 0.0), (X, Y), (0.0, Y)]], t
+        for b in dados.vaos_y:
+            x = t
+            for a in dados.vaos_x:
+                linhas.append([(x, y), (x + a, y), (x + a, y + b), (x, y + b)])
+                x += a + t
+            y += b + t
+        self._reservatorio_a_lancar = (dados, dict(barras))
+        planta.linhas_reservatorio = linhas
+        if not self.iniciar_anotacao("reservatorio_concreto"):
+            return False
+        self.raise_()
+        self.activateWindow()
+        return True
+
+    def criar_reservatorio_concreto(self, planta, ponto) -> bool:
+        """RS.4: lança o reservatório da calculadora com o canto externo no clique e reabre a calculadora vinculada a ele."""
+        from estructo.modelo import comandos_reservatorio as cr
+        escolhido = getattr(self, "_reservatorio_a_lancar", None)
+        if escolhido is None:
+            return False
+        dados, barras = escolhido
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        try:
+            dif = cr.lancar(e, pav_id, dados, (round(float(ponto[0]), 4), round(float(ponto[1]), 4)), barras)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Reservatório: {erro}", 8000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self._reservatorio_a_lancar, planta.linhas_reservatorio = None, None
+        planta.ativar_selecionar()
+        pis = dif.criados[-1].objeto
+        solta = getattr(self, "_calculadora_reservatorio", None)
+        if solta is not None and solta.isVisible():
+            pav = next(p for p in e.pavimentos if p.id == pav_id)
+            solta.vincular((self.projeto, e, pav, pis),
+                           lambda d, b: self.aplicar_reservatorio(e, pis.id, d, b),
+                           lambda nome: self._abrir_folha_do_reservatorio(e, pav_id, nome))
+        self.statusBar().showMessage(f"{pis.nome} lançado, vinculado ao edifício: Calcular piscina reabre a calculadora com "
+                                     "ele", 8000)
+        return True
+
+    def abrir_calculadora_mef(self):
+        """MF.3: calculadora de elementos finitos 2D e 3D isolada, em janela própria. Nada entra no projeto."""
+        from estructo_ui.mef.janela import CalculadoraMEF
+        self._calculadora_mef = vigiar_verificacao(CalculadoraMEF())
+        self._calculadora_mef.show()
+        return self._calculadora_mef
+
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
@@ -1734,11 +1880,27 @@ class ProcessamentoMixin:
         self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
+    def abrir_escadas_especiais(self, dados=None, nome: str = "", inclinada: bool = False, armar=None):
+        """K.9d2: escadas especiais em cascas (helicoidal, em L, em U, em balanço e com viga central), fora do modelo
+        ou, com `dados`, a escada `nome` do modelo (K.9d4)."""
+        from estructo_ui.janelas.escadas_especiais import JanelaEscadasEspeciais
+        janela = JanelaEscadasEspeciais(calcular_ao_abrir=False)
+        if dados is not None:
+            janela.definir_dados(dados, nome, inclinada, armar)
+        self._escadas_especiais = _mostrar_e_calcular(vigiar_verificacao(janela))
+        return self._escadas_especiais
+
     def abrir_calculadora_chumbamento(self):
         """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
+
+    def abrir_calculadora_consolo(self):
+        """P.12e1: calculadora de consolo com almofada de elastômero (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_consolo import CalculadoraConsolo
+        self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
+        return self._calculadora_consolo
 
     def abrir_calculadora_furo_viga(self):
         """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício

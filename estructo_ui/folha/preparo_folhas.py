@@ -132,7 +132,8 @@ def _rodar_prontos() -> None:
             molde = _FILA_PRONTOS.pop(0)
         try:
             if dv.guardado(molde):          # o que saiu da memória não ganha cópia
-                molde.aprontar(ceder)
+                while molde.aprontar(ceder):
+                    _esperar_calma(time)
         except Exception:  # noqa: BLE001 (sem a cópia pronta, a aba copia como antes)
             pass
 

@@ -13,13 +13,14 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPen, 
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from estructo.fundacoes.muros.esquema import Esquema
+from estructo_ui.janelas.esquema_3d import ComEsquema3D
 
 PASSO_COTA = 17.0          # px entre as linhas de cota
 MARGEM = 12.0
 SETA_Q = 13.0              # px, comprimento das setas da sobrecarga
 
 
-class SecaoEsquematicaMuro(QWidget):
+class SecaoEsquematicaMuro(ComEsquema3D, QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("secaoEsquematicaMuro")

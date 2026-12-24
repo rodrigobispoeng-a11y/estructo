@@ -145,6 +145,7 @@ PARTES_DO_CONTEUDO = {
     "Armação de pilares": ("ARM", "PIL"), "Armação de vigas": ("ARM", "VIG"), "Armação de lajes": ("ARM", "LAJ"),
     "Armação de lajes protendidas": ("ARM", "PRO"), "Escadas e reservatórios": ("ARM", "ESC"),
     "Armação de vigas protendidas": ("ARM", "VIG"),          # 016-SCO-PE-ARM-VIG-SUP da OBRA-3
+    "Peças pré-moldadas": ("DET", "PRE"),                     # PRE.4 (hipótese, D-2786)
     "Cortes": ("CRT", "FOR"), "Detalhes": ("DET", "DET"), "Memorial": ("GER", "CAL"),
 }
 
@@ -531,7 +532,8 @@ ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "V
                        "Armação de fundações": "Fundação", "Escadas e reservatórios": "Escada",
                        "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas",
                        "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes",
-                       "Armação de vigas protendidas": "Viga protendida"}
+                       "Armação de vigas protendidas": "Viga protendida",
+                       "Peças pré-moldadas": "Fôrmas"}
 
 
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:

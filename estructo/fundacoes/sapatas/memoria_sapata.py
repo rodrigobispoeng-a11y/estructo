@@ -189,6 +189,11 @@ def _flexao(sp) -> me.Secao:
     for falha in env.get("falhas") or []:
         blocos.append(me.Verificacao("Armadura sem arranjo", None, None, "", "NBR 6118:2023, 17.3.5.2", me.NAO_ATENDE,
                                      calculo=texto_do_motor(falha)))
+    if any("10 kN/tf" in str((_design(r, c).get("armaduras") or {}).get(k, {}).get("nota") or "")
+           for k, c in (env.get("combinacoes") or {}).items()):              # D-2499
+        blocos.insert(1, me.Paragrafo(
+            "A As,calc da malha inferior sai do momento em tf·m convertido a 10 kN/tf, com fck e fyk a 9,80665 (critério de "
+            "projeto): cerca de 2 % acima da área do Md listado, que é o momento verdadeiro."))
     if linhas:
         blocos.insert(1, me.Tabela(["Malha", "Combinação", "Md (tf·m)", "As,calc (cm²)", "As,mín (cm²)",
                                     "As,nec (cm²)", "Arranjo", "As,ef (cm²)"], linhas, completo=True))

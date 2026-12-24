@@ -14,9 +14,10 @@ from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
-from estructo.geometria.encontros import IndiceVizinhos, recortar_encontros
+from estructo.geometria.encontros import CantosGuardados, IndiceVizinhos, recortar_encontros
 from estructo.prioridade import resposta_do_comando
-from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
+from estructo.geometria.solidos import Prisma, solidos_do_elemento
+from estructo.geometria.solidos_pecas import com_as_pecas, das_vigas, ocupado, solidos_do_edificio, vigas_perto     # PRE.4c
 from estructo.geometria.volumetria import solidos_volumetria_do_edificio, solidos_volumetria_do_elemento
 
 Vetor = tuple[float, float, float]
@@ -310,8 +311,9 @@ def _so_pilares(prismas) -> bool:
 
 class Cena3D:
     # IU.F130: as caixas dos prismas em vetor para os vizinhos de cada comando (`encontros.IndiceVizinhos`), feitas na
-    # 1ª diferença e postas em dia elemento a elemento em `aplicar`; trocar `por_elemento` inteiro as descarta
+    # montagem noutra linha ou na 1ª diferença e postas em dia elemento a elemento em `aplicar`; trocar `por_elemento` inteiro as descarta
     _indice_vizinhos: IndiceVizinhos | None = None
+    _cantos: CantosGuardados | None = None      # IU.F164: as vigas com o canto fechado; nasce e cai com o índice
 
     @property
     def por_elemento(self) -> dict[str, list[Prisma]]:
@@ -320,7 +322,7 @@ class Cena3D:
     @por_elemento.setter
     def por_elemento(self, valor: dict[str, list[Prisma]]) -> None:
         self._por_elemento = valor
-        self._indice_vizinhos = None
+        self._indice_vizinhos = self._cantos = None
 
     def __init__(self, renderer: Renderer | None = None) -> None:
         self.renderer: Renderer = renderer if renderer is not None else RendererNulo()
@@ -462,7 +464,8 @@ class Cena3D:
             except Exception:                 # noqa: BLE001 (o edifício mudou no meio da leitura: refeito aqui)
                 resultado = None
         self._carga = None
-        self.por_elemento, recortados = resultado if resultado is not None else _montar_cena(self.edificio)
+        self.por_elemento, recortados, vizinhanca = resultado or _montar_cena(self.edificio)
+        self._cantos, self._indice_vizinhos = vizinhanca
         self._aplicar_recorte(recortados, None)
         self._limpar_selecao_inexistente()
         self.renderer.definir_estados(self.estados_pavimentos())
@@ -557,14 +560,24 @@ class Cena3D:
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):
                         afetados.add(obj.laje_id)
-        antigos = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
-        indice = self._indice_vizinhos
-        if indice is None:
-            indice = IndiceVizinhos(self.por_elemento)
+        # RS.4: a tampa segue as paredes e o fundo do reservatório
+        afetados |= {pis.id for pav in self.edificio.pavimentos for pis in getattr(pav, "piscinas", ())
+                     if not afetados.isdisjoint((*pis.paredes, *pis.lajes))}
+        from estructo.modelo.consolos import hospedados
+        afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
+        antes = {ident: self.por_elemento.get(ident, []) for ident in afetados}
+        cantos, indice = self._cantos, self._indice_vizinhos
+        if cantos is None or indice is None:
+            cantos, indice = _vizinhanca(self.por_elemento)
+        # PRE.4c: a ponta da viga pré-moldada fica na face do apoio; mudou o apoio, a peça vizinha também muda
+        simples = {ident: solidos_do_elemento(self.edificio, ident) for ident in afetados}
+        mexidos = [p for prismas in (*antes.values(), *simples.values()) for p in prismas]
+        perto = vigas_perto(self.edificio, mexidos) - afetados
+        pecas = das_vigas(self.edificio, afetados | perto)
         for ident in afetados:
             # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
             # uma criação o elemento já não existe e sai; no de uma remoção, volta)
-            novos = (solidos_do_elemento(self.edificio, ident)
+            novos = (com_as_pecas(simples[ident], pecas.get(ident, []))
                      or solidos_volumetria_do_elemento(self.edificio, ident))     # N.2: objeto de volumetria
             if novos:
                 # fluidez (11/12/2026): o elemento alterado fica no lugar dele na ordem dos prismas (antes saía e
@@ -573,11 +586,22 @@ class Cena3D:
                 self.por_elemento[ident] = novos
             else:
                 self.por_elemento.pop(ident, None)
-            indice.trocar(ident, novos or ())
-        self._indice_vizinhos = indice
-        novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
+        for ident in sorted(perto):
+            novos = com_as_pecas(solidos_do_elemento(self.edificio, ident), pecas.get(ident, []))
+            if novos != self.por_elemento.get(ident, []):
+                antes[ident] = self.por_elemento.get(ident, [])
+                self.por_elemento[ident] = novos
+                afetados.add(ident)
+        depois = {ident: self.por_elemento.get(ident, []) for ident in afetados}
+        antigos = [p for prismas in antes.values() for p in cantos.esticar(prismas)]
+        cantos_mudados = cantos.trocar(antes, depois)
+        for ident in afetados | {p.elemento_id for p in cantos_mudados}:
+            indice.trocar(ident, cantos.esticar(self.por_elemento.get(ident, [])))
+        self._indice_vizinhos, self._cantos = indice, cantos
+        novos_prismas = [p for prismas in depois.values() for p in cantos.esticar(prismas)] + cantos_mudados
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
-        refazer = indice.vizinhos(antigos + novos_prismas)
+        mudados = antigos + novos_prismas
+        refazer = indice.vizinhos(mudados + ocupado(mudados))
         # IU.F160 (22/12/2026, recorte do 3D por comando): o pilar vizinho que não mudou fica como está. O pilar não é
         # recortado por ninguém (`ganha`: prioridade 0, e pilar com pilar não se recortam; os cortes em 3D, os cantos e
         # as estacas não o tocam) e as emendas dele só olham os próprios lances: o recorte dele só muda com ele mesmo.
@@ -1003,9 +1027,10 @@ class Cena3D:
         return self.enquadrar()
 
 
-def _montar_cena(edificio, malhas: bool = False) -> tuple[dict, dict]:
+def _montar_cena(edificio, malhas: bool = False) -> tuple[dict, dict, tuple]:
     """Os sólidos do edifício por elemento e o recorte dos encontros (a montagem de `Cena3D.carregar`); com `malhas`,
-    também a malha de cada peça recortada (fica guardada em `malha3d._peca`; mesmo resultado, feito antes)."""
+    também a malha de cada peça recortada (fica guardada em `malha3d._peca`; mesmo resultado, feito antes).
+    IU.F164: e a vizinhança das edições, que o 1º comando montava na linha da tela (~50 ms na OBRA-7)."""
     por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
     recortados = recortar_encontros([p for lista in por_elemento.values() for p in lista])
     if malhas:
@@ -1015,7 +1040,13 @@ def _montar_cena(edificio, malhas: bool = False) -> tuple[dict, dict]:
             ceder()
             for p in lista:
                 _peca_ou_vazia(p)
-    return por_elemento, recortados
+    return por_elemento, recortados, _vizinhanca(por_elemento)
+
+
+def _vizinhanca(por_elemento) -> tuple[CantosGuardados, IndiceVizinhos]:
+    """IU.F164: as vigas esticadas até o canto fechado e o índice dos vizinhos com elas, como no recorte."""
+    cantos = CantosGuardados(por_elemento)
+    return cantos, IndiceVizinhos({ident: cantos.esticar(ps) for ident, ps in por_elemento.items()})
 
 
 def preparar(edificio) -> None:

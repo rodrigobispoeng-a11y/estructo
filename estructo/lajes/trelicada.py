@@ -267,6 +267,7 @@ class Vigota:
     # S.5 (22/11/2026): trecho da vigota cortada por abertura, (início, fim) do vão livre ao longo dela (m) e os apoios
     # (cm) de cada ponta; None = de face a face das vigas, apoios de b/2 nelas
     trecho: tuple | None = None
+    estribada: bool = False     # CT.10 (D-2546): junto do shaft, com estribos onde V > VRd1 (`estribos_do_shaft`)
 
     @property
     def as_necessaria(self) -> float:
@@ -295,7 +296,7 @@ class Vigota:
     def cortante_ok(self) -> bool:
         """19.4.1: VSd a d da face ≤ VRd1; senão, com a treliça colaborando (D-1451), V a d/2 ≤ VRd3 e V na face ≤
         VRd2 (17.4.1.2.1)."""
-        if self.v <= self.vrd1 + 1e-9:
+        if self.v <= self.vrd1 + 1e-9 or self.estribada:
             return True
         if self.vrd_trelica <= 0.0:
             return False
@@ -576,7 +577,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     embaixo de cada linha no negativo (`largura_comprimida`); sem eles, a nervura em todas as linhas. `vizinhas` (TR.5d,
     D-1455): vigotas de outro retângulo da recortada ao lado destas, só para a largura (`larguras_das_vigotas`). `shafts`
     (CT.9, D-2545): os contornos dos shafts; a vigota cortada por um ou a menos de `JUNTO_DO_SHAFT` intereixos dele leva pelo menos
-    o M da barra dela, como no FAP do TQS, e não os 0,8 do agrupamento."""
+    o M da barra dela, como no FAP do TQS, e não os 0,8 do agrupamento. Ao lado do furo em que os
+    blocos terminam (D-2735) o FAP dá a média da parte da laje entre os furos (`momentos_entre_os_furos`)."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -593,25 +595,29 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     # 0,9 desse pico em todas as vigotas correntes (OBRA-3 L304: 18,4 kN·m em todas contra 15,7 no pico da grelha do TQS)
     justas = {id(f) for f in faixas if f.largura < 0.75 * sec.intereixo - 1e-9}
     # D-2631: as duas partes da vigota no furo também: a cortada, em balanço, puxaria para baixo a média das correntes
-    partidas = vigotas_partidas(posicoes or (), pontas_nos_furos(cubetas or (), direcao, shafts))
+    pontas = pontas_nos_furos(cubetas or (), direcao, shafts)
+    partidas = vigotas_partidas(posicoes or (), pontas)
     justas |= {id(f) for f in faixas for p in partidas.values() for e, _b in (p.cortada, p.sobra) if abs(f.coord - e) <= 1e-3}
     if justas and g is not None and g.faixas:
         g = fxs.agrupar([f for f in faixas if f.m > 0 and id(f) not in justas], g.pm1, g.pm2, g.regra_demais)
     zona = {id(f) for f in g.zona_max} if g is not None and g.faixas else None
+    k = 1 if direcao == "x" else 0
+    faces = [(min(p[k] for p in s), max(p[k] for p in s)) for s in shafts]
+    nos_blocos = [f for f in faces if any(abs(f[0] - l[0]) <= 0.01 and abs(f[1] - l[1]) <= 0.01 for *_p, l in pontas)]
+    das_partes = momentos_entre_os_furos(g, nos_blocos) if nos_blocos and zona is not None else {}
 
     def m_da_faixa(f) -> float:
+        if das_partes and id(f) not in justas:                      # D-2735; fora do agrupamento: sem momento positivo
+            return das_partes.get(id(f), 0.0)
         # agrupamento do TQS (%M1/%M2, D-444): a zona do máximo com Mmáx, as demais com M̄ (critério das faixas)
         if zona is None or id(f) in justas:
             return max(f.m, 0.0)
         return g.md_zona_max if id(f) in zona else g.md_demais
 
-    k = 1 if direcao == "x" else 0
-    faces = [(min(p[k] for p in s), max(p[k] for p in s)) for s in shafts]
-
     alcance = JUNTO_DO_SHAFT * sec.intereixo
 
     def junto_do_shaft(c: float) -> bool:
-        return any(t0 - alcance < c < t1 + alcance for t0, t1 in faces)
+        return any(t0 - alcance < c < t1 + alcance for t0, t1 in faces if (t0, t1) not in nos_blocos)
 
     coords = list(posicoes) if posicoes else [f.coord for f in faixas]
     linha = {c: min(faixas, key=lambda x: abs(x.coord - c)) for c in coords}    # a linha da grelha mais próxima (D-447)
@@ -649,6 +655,66 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     for c in res.negativos:
         res.avisos += [f"{c.papel} {c.lado}: {a}" for a in c.avisos]
     return res
+
+
+def momentos_entre_os_furos(g, faces) -> dict:
+    """D-2735: {id(faixa): m por metro} do agrupamento `g` da laje com furos em que os blocos terminam, de bordas `faces` ([(t0, t1)] na transversal das vigotas),
+    como o FAP do TQS e a D-2465 da maciça: as bordas dos furos dividem a laje ao longo das vigotas e cada parte tem a média e o pico só
+    dela. Sem isso, a vigota cortada, quase sem momento, baixava a média das inteiras, e levava ela mesma o momento da laje."""
+    partes: dict = {}
+    n, antes = 0, None
+    for f in g.faixas:
+        # antes, dentro ou depois de cada furo: as partes não se juntam quando a vigota cortada, sem momento, não está em `g`
+        chave = tuple((f.coord > t0 - 1e-6) + (f.coord > t1 + 1e-6) for t0, t1 in faces)
+        n += chave != antes
+        partes.setdefault(n, []).append(f)
+        antes = chave
+    if not faces:
+        return {}
+    saida = {}
+    for fs in partes.values():
+        p = fxs.agrupar(fs, g.pm1, g.pm2, g.regra_demais)
+        pico = {id(f) for f in p.zona_max} if not p.unica else ()
+        saida.update({id(f): p.md_zona_max if id(f) in pico else p.m_barra_media for f in fs})
+    return saida
+
+
+def balancos_no_furo(mom, painel, direcao: str, pontas, minimo: float = 0.50) -> dict:
+    """D-2735: {lado: [(faixa da face do apoio, m do balanço)]} das vigotas cortadas por um furo em que os blocos terminam (`pontas`, de
+    `pontas_nos_furos`) e que ficam em balanço da viga do `lado` até ele: sem tração embaixo (até 5 % do negativo) em toda a linha. Só com
+    mais de `minimo` de balanço."""
+    embaixo = {round(f.coord, 4): f.m for f in mom.faixas.get(direcao, [])}
+    l0, l1 = painel.lados_da_direcao(direcao)
+    f0, f1 = painel.faces(direcao)
+    saida: dict = {}
+    for borda, sentido, _meio, _t0, _t1, _vao, (t0, t1) in pontas:
+        lado, vao = (l0, borda - f0) if sentido > 0 else (l1, f1 - borda)
+        for f in mom.faixas_face.get(lado, []) if vao > minimo else ():
+            if t0 - 1e-6 <= f.coord <= t1 + 1e-6 and f.m > 0 and embaixo.get(round(f.coord, 4), 0.0) <= 0.05 * f.m \
+                    and all(f is not q for q, _v in saida.get(lado, ())):
+                saida.setdefault(lado, []).append((f, vao))
+    return saida
+
+
+def balancos_no_recorte(contorno, painel, direcao: str, pontas, minimo: float = 0.50) -> list[str]:
+    """D-2735: avisos das vigotas em balanço que nascem numa viga do recorte (`contorno` da laje recortada; None: retangular), e não na face
+    da caixa dela: ali o ferro de cima até o furo ainda não é detalhado."""
+    if not contorno:
+        return []
+    k = 0 if direcao == "x" else 1
+    e0, e1 = painel.eixos(direcao)
+    avisos = []
+    for borda, sentido, _meio, t0, t1, *_r in pontas:
+        t = (t0 + t1) / 2
+        cruza = [a[k] + (t - a[1 - k]) * (b[k] - a[k]) / (b[1 - k] - a[1 - k])
+                 for a, b in zip(contorno, [*contorno[1:], contorno[0]]) if (a[1 - k] - t) * (b[1 - k] - t) < 0]
+        apoio = max((c for c in cruza if c < borda), default=e0) if sentido > 0 else min((c for c in cruza if c > borda), default=e1)
+        if abs(apoio - (e0 if sentido > 0 else e1)) > 0.05 and abs(borda - apoio) > minimo:
+            texto = (f"vigota cortada pelo furo em balanço da viga do recorte ({direcao} = {apoio:.2f} m) até ele: conferir e detalhar à mão "
+                     f"o ferro de cima ({abs(borda - apoio):.2f} m)")
+            if texto not in avisos:
+                avisos.append(texto)
+    return avisos
 
 
 def larguras_das_vigotas(coords, intereixo: float, vizinhas=()) -> dict:
@@ -872,7 +938,7 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
 
 
 def tiras_dos_shafts(cubetas, direcao: str, furos, largura: float = 0.13, junto: float = 0.25,
-                     tol: float = 0.01) -> list:
+                     tol: float = 0.01, nos_blocos=()) -> list:
     """CT.9 (D-2545): as tiras maciças ao longo das vigotas em volta dos shafts (`furos`, contornos), como o .GRE do TQS V26 do
     EST-OP-TRE-SHAFT. Na coluna de blocos que o shaft corta de lado, ou que ele encosta a menos de `junto`, o vão entre os blocos
     inteiros antes e depois do shaft se divide, na transversal, nas bordas do shaft e dos blocos recortados. Cada pedaço é
@@ -880,7 +946,8 @@ def tiras_dos_shafts(cubetas, direcao: str, furos, largura: float = 0.13, junto:
     inteira dentro do shaft não tem tira (as vigotas e o travamento bastam ali). Sem bloco inteiro de um lado, vai à viga.
 
     A tira larga se divide em barras: 1 até 20,5 cm, 2 de 23,5 a 34,5 e 3 em 40 (as justapostas de 35 cm da OBRA-3 dão 3):
-    `barras_do_macico`, que reproduz as seis medidas.
+    `barras_do_macico`, que reproduz as seis medidas. D-2735: junto do furo em que os blocos terminam (`nos_blocos`: os
+    (s0, s1, t0, t1) dele, de `pontas_nos_furos`), a tira é uma barra só (medidas de 8,5, 28,5 e 31 cm) e sai com "no_bloco".
 
     Devolve [{"eixo": t, "b": largura da barra, "vao": (s0, s1), "tira": (t0, t1), "ao_lado": passa ao lado do shaft}], com
     ±inf no `vao` que vai até a viga."""
@@ -915,8 +982,9 @@ def tiras_dos_shafts(cubetas, direcao: str, furos, largura: float = 0.13, junto:
                 if v - cortes[-1] > tol:
                     cortes.append(v)
             cortes.append(t1)
+            no_bloco = any(all(abs(u - v) <= tol for u, v in zip(q, (f0, f1, ft0, ft1))) for q in nos_blocos)
             for a, z in zip(cortes, cortes[1:]):
-                n = barras_do_macico(z - a, largura)
+                n = 1 if no_bloco else barras_do_macico(z - a, largura)
                 livres, ini = [], s0
                 for q in sorted(q for q in barreiras if q[2] < (a + z) / 2 < q[3]):
                     if q[0] - ini > tol:
@@ -925,7 +993,7 @@ def tiras_dos_shafts(cubetas, direcao: str, furos, largura: float = 0.13, junto:
                 if s1 - ini > tol:
                     livres.append((ini, s1))
                 saida += [{"eixo": round(a + (j + 0.5) * (z - a) / n, 9), "b": (z - a) / n, "vao": v, "tira": (a, z),
-                           "ao_lado": any(v[0] < f[0] + tol and v[1] > f[1] - tol for f in caixas)}
+                           "ao_lado": any(v[0] < f[0] + tol and v[1] > f[1] - tol for f in caixas), "no_bloco": no_bloco}
                           for v in livres for j in range(n)]
     return saida
 
@@ -937,13 +1005,23 @@ def na_tira(buraco, tiras) -> bool:
                for x in tiras)
 
 
-def limites_das_tiras(tiras, transversais, borda: tuple, junto: float = 0.05, minimo: float = 0.30) -> list:
+def limites_das_tiras(tiras, transversais, borda: tuple, junto: float = 0.05, minimo: float = 0.30,
+                      blocos: tuple = (-math.inf, math.inf)) -> list:
     """CT.9: o trecho de cada tira de `tiras_dos_shafts` na grelha, da primeira à última das `transversais` ([(c, (t0, t1) ou
     None)]) que a cruzam no vão dela (ou até a viga; `borda`: o começo e o fim da laje ao longo dela). A tira cruzada por menos de duas, sem viga na ponta, fica sem barra;
-    a que não passa ao lado do shaft, também com menos de `minimo` (hipótese: o TQS as tem de 58 cm e não as faz de 14 e 23)."""
+    a que não passa ao lado do shaft, também com menos de `minimo` (hipótese: o TQS as tem de 58 cm e não as faz de 14 e 23).
+    D-2735: junto do furo em que os blocos terminam, só fica a tira que chega à viga, até o meio entre o bloco e a ponta da distribuição
+    dos `blocos`. A que fica entre dois blocos não toca em barra nenhuma (o TQS acusa «barra hipostática» na de 50 cm e a amarra com uma
+    diagonal; as de 30 ele não faz)."""
     saida = []
     for x in tiras:
         s0, s1 = x["vao"]
+        if x.get("no_bloco"):
+            if math.isinf(s0) != math.isinf(s1):
+                a, z = (s0, (s1 + blocos[0]) / 2) if math.isinf(s0) else ((s0 + blocos[1]) / 2, s1)
+                if min(z, borda[1]) - max(a, borda[0]) > minimo:
+                    saida.append({**x, "limite": (a, z)})
+            continue
         cs = [c for c, lim in transversais if s0 - junto <= c <= s1 + junto
               and (lim is None or lim[0] - 1e-6 <= x["eixo"] <= lim[1] + 1e-6)]
         a = s0 if math.isinf(s0) else min(cs, default=None)
@@ -969,6 +1047,53 @@ def trecho_da_laje(contorno, k: int, transversal: float, vao: tuple) -> tuple:
     if finito is not None:
         dentro = [(a, b) for a, b in dentro if a - 0.05 <= finito <= b + 0.05] or dentro
     return dentro[0] if dentro else (min(p[k] for p in contorno), max(p[k] for p in contorno))
+
+
+def nervuras_do_shaft_na_malha(nervuras_aberturas, calhas, direcao: str, vigotas: Sequence[float] = (), alcance: float = 0.12,
+                               minimo: float = 0.005) -> list:
+    """CT.10 (D-2546): as nervuras transversais dos shafts como o .GRE do TQS as põe: de eixo a eixo das vigotas que as recebem (a
+    ponta na face do bloco não se liga à vigota, e a nervura ficava solta na grelha) e, onde a nervura da calha (`calhas`: [(eixo,
+    largura, limite)]) pega parte da faixa dela, só com o que sobra (L3: 10 → 9,5 cm; L2: 10 → 3,5 cm), ao lado da nervura da
+    calha, que segue inteira. Fica o pedaço maior; com menos de `minimo` (m) ela sai, porque a da calha está no lugar."""
+    k = 0 if direcao == "x" else 1
+    saida = []
+    for r in nervuras_aberturas:
+        s0, s1 = min(q[k] for q in r), max(q[k] for q in r)
+        t0, t1 = min(q[1 - k] for q in r), max(q[1 - k] for q in r)
+        t0 = max((v for v in vigotas if t0 - alcance <= v <= t0 + 1e-6), default=t0)
+        t1 = min((v for v in vigotas if t1 - 1e-6 <= v <= t1 + alcance), default=t1)
+        for c, b, lim in calhas:
+            a, z = c - b / 2, c + b / 2
+            if z <= s0 + 1e-6 or a >= s1 - 1e-6 or (lim is not None and (lim[0] > t0 + 1e-6 or lim[1] < t1 - 1e-6)):
+                continue
+            s0, s1 = max([(s0, min(a, s1)), (max(z, s0), s1)], key=lambda q: q[1] - q[0])
+        if s1 - s0 >= minimo:
+            saida.append([(s, t) if k == 0 else (t, s) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
+    return saida
+
+
+def faixas_na_nervura_do_shaft(nervuras_aberturas, travamentos, furos, direcao: str, tol: float = 1e-3) -> tuple[list, list]:
+    """CT.10 (D-2546): o maciço encostado na nervura transversal do shaft é uma barra só com ela, como no .GRE do TQS (L4: 10 cm da
+    nervura e 9,5 de maciço ao lado, b = 19,5 cm). A faixa de `travamentos` que passa da face do shaft se divide nela: fica
+    com a nervura o pedaço do lado dela (49 → 37,5 cm) e o outro (11,5 cm) segue como faixa. Devolve (nervuras, travamentos)."""
+    k = 0 if direcao == "x" else 1
+    faces = {round(f(q[k] for q in v), 6) for v in furos if len(v) >= 3 for f in (min, max)}
+    restam, saida = list(travamentos), []
+    for r in nervuras_aberturas:
+        s0, s1 = min(q[k] for q in r), max(q[k] for q in r)
+        t0, t1 = min(q[1 - k] for q in r), max(q[1 - k] for q in r)
+        for faixa in list(restam):
+            c, b, lim = faixa
+            a, z = c - b / 2, c + b / 2
+            if lim is None or not (a <= s0 + tol and z >= s1 - tol and lim[0] <= t0 + tol and lim[1] >= t1 - tol) or b <= s1 - s0 + tol:
+                continue
+            restam.remove(faixa)
+            antes = max((f for f in faces if a + tol < f <= s0 + tol), default=a)
+            depois = min((f for f in faces if s1 - tol <= f < z - tol), default=z)
+            restam += [(round((p + q) / 2, 9), q - p, lim) for p, q in ((a, antes), (depois, z)) if q - p > 5 * tol]
+            s0, s1 = antes, depois
+        saida.append([(s, t) if k == 0 else (t, s) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
+    return saida, restam
 
 
 def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, largura: float,
@@ -1030,10 +1155,11 @@ def pontas_nos_furos(cubetas, direcao: str, furos, tol: float = 0.01) -> list:
     return saida
 
 
-def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01) -> list:
+def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01, borda: bool = False) -> list:
     """D-2553: a ponta da vigota `c` que chega à borda do furo recua até o meio do último bloco, quando os blocos dos
     dois lados dela terminam nessa borda com o mesmo meio (o caso medido no .GRE do TQS); senão fica na borda. D-2559: também
-    quando a borda lateral do furo cai dentro da vigota, e só os blocos do lado dele são cortados."""
+    quando a borda lateral do furo cai dentro da vigota, e só os blocos do lado dele são cortados. D-2735: a faixa de `borda`
+    junto da viga em que o furo encosta também recua, com blocos de um lado só."""
     def recuo(s, sentido):
         do_lado = [p for p in pontas if p[1] == sentido and abs(p[0] - s) <= tol]
         antes = max((p for p in do_lado if p[4] <= c + 1e-6), key=lambda p: p[4], default=None)
@@ -1042,7 +1168,7 @@ def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01) -> list:
             p = antes or depois
             meia = c - p[4] if depois is None else p[3] - c
             alem = p[6][1] - c if depois is None else c - p[6][0]
-            return p[2] if 0 < alem < meia - 1e-6 else s
+            return p[2] if 0 < alem < meia - 1e-6 or (borda and alem >= meia - tol) else s
         if antes is None or depois is None or abs(antes[2] - depois[2]) > tol \
                 or depois[3] - antes[4] > max(antes[4] - antes[3], depois[4] - depois[3]):
             return s
@@ -1125,10 +1251,11 @@ def travamentos_nas_partidas(travamentos, partidas: dict, tol: float = 1e-3) -> 
     return [(c, b, lim if lim is None else (ponta(c, lim[0], lim[1]), ponta(c, lim[1], lim[0]))) for c, b, lim in travamentos]
 
 
-def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01) -> list:
+def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01, blocos: tuple = (-math.inf, math.inf)) -> list:
     """D-2553: sem a barra transversal da faixa sem bloco que é só o vão do furo (os blocos dos dois lados terminam nas
     bordas dele, em todas as fileiras que a barra atravessa); ficam a faixa de viga a viga, a que passa do vão do furo e a
-    que alcança uma fileira não cortada por ele."""
+    que alcança uma fileira não cortada por ele. D-2735: `blocos`, o começo e o fim da distribuição na transversal: da última fileira
+    até a viga não há outra, e a barra que segue até ela não alcança nada."""
     def no_vao(c, b, lim):
         if lim is None:
             return False
@@ -1141,7 +1268,7 @@ def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01) -> list:
             if not cortadas:
                 continue
             # o que sobra entre as fileiras cortadas e as pontas da barra é só a largura das vigotas
-            cortes = [lim[0], *(v for f in cortadas for v in f), lim[1]]
+            cortes = [max(lim[0], blocos[0]), *(v for f in cortadas for v in f), min(lim[1], blocos[1])]
             if max(cortes[i + 1] - cortes[i] for i in range(0, len(cortes), 2)) < min(f[1] - f[0] for f in cortadas) / 2:
                 return True
         return False

@@ -451,7 +451,7 @@ def test_gerar_detalhamento_marcar_e_desmarcar_todos(qtbot):
     botao = lambda nome: j.findChild(QPushButton, nome)
     assert not j.categorias() and not j.barra.botao_aplicar.isEnabled()
     botao("gerar_marcar_todos").click()
-    assert j.categorias() == {c for c, _ in gf.CATEGORIAS} and j.barra.botao_aplicar.isEnabled()
+    assert j.categorias() == {c for c, _ in gf.categorias_do_edificio(ed)} and j.barra.botao_aplicar.isEnabled()
     botao("gerar_desmarcar_todos").click()
     assert not j.categorias() and not j.barra.botao_aplicar.isEnabled()
     botao("pavimentos_desmarcar_todos").click()

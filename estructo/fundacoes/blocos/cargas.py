@@ -88,6 +88,10 @@ class Coeficientes:
     gama_g: float = 1.4
     gama_g_favoravel: float = 1.0
     gama_q: float = 1.4
+    # TR.2 (NBR 6118:2023, tabela 11.1): ações indiretas, só nas combinações da análise (`analitico.combinacoes`)
+    gama_temperatura: float = 1.2
+    gama_retracao: float = 1.2
+    gama_retracao_favoravel: float = 0.0
 
 
 def _soma(casos: dict, fatores: list[tuple[str, float]], pilares) -> dict:

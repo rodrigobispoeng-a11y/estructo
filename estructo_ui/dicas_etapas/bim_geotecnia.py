@@ -46,14 +46,24 @@ DICAS = {
                              "pilares, vigas, lajes, sapatas e cotas. Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Calcular no TQS: compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo, vigas por "
                        "vão e pilares por lance, com as tolerâncias (o «Trazer resultados» já abre esta janela).",
+    "volumetria.trelica": "Clique os dois apoios, como numa viga, na planta ou no 3D. Depois a janela abre com o vão e a "
+                          "direção já preenchidos, para escolher a tipologia, os montantes e as alturas. " + CTRL_Z,
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",
     "volumetria.desagrupar": "Desfaz o grupo de volumetria escolhido; os objetos ficam soltos. " + CTRL_Z,
+    "volumetria.uniao": "Junta os sólidos selecionados num só. Os originais ficam guardados: Separar os devolve. " + CTRL_Z,
+    "volumetria.diferenca": "Tira de um sólido os outros selecionados (furos, rebaixos). Pergunta qual fica; Separar "
+                            "devolve os originais. " + CTRL_Z,
+    "volumetria.intersecao": "Deixa só a parte comum aos sólidos selecionados. Separar devolve os originais. " + CTRL_Z,
+    "volumetria.separar": "Desfaz a união, a diferença ou a interseção selecionada: os sólidos de origem voltam, na "
+                          "posição atual do conjunto. " + CTRL_Z,
     "piscinas.parede": "Lança a parede de concreto da piscina como uma viga: cada clique é um vértice da linha média. "
                        "Enter ou botão direito concluem, U desfaz o ponto. Espessura, altura e desnível no painel.",
     "piscinas.criar": "Junta numa piscina as paredes, as lajes de fundo, as escadas e os enchimentos selecionados "
                       "(o conjunto que se calcula junto: água, empuxo do solo e base sobre solo elástico).",
     "piscinas.corte": "Traça um corte da piscina na posição desejada em planta: dois cliques dão a linha (paralela a x "
                       "ou a y). O detalhe da piscina sai com os cortes traçados, no lugar dos A-A e B-B automáticos.",
+    "piscinas.reservatorio": "Abre a calculadora de reservatórios; «Lançar no modelador» leva o reservatório à planta, no "
+                             "ponto clicado.",
     "piscinas.calcular": "Calcula a piscina selecionada (ou a única do pavimento): água e empuxo com ela vazia e "
                          "cheia, tensões no solo na base sobre laje elástica, flutuação e armaduras.",
     "geotecnia.muro_arrimo": "Lança o muro como uma viga: cada clique é um vértice da linha de lançamento. Enter "

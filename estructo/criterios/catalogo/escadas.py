@@ -27,11 +27,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # linha de subida vai para a primeira ou a última pisada
     DefinicaoCriterio("escadas_modulo_piso", "Escadas: módulo da pisada", "Escadas", 0.05, 0.005, 0.10,
                       "dimensao_secao", "decisão do Eng. Rodrigo de 13/11/2026 (K.10l)", _B_ESC, _ESCADAS),
+    # K.9d4 (D-2801): escadas em L, em U e helicoidais lançadas no modelo
+    DefinicaoCriterio("escadas_empuxo_no_portico", "Escadas em L, em U e helicoidais: empuxo horizontal no pórtico",
+                      "Escadas", "Sim", 0.0, 0.0, "adimensional",
+                      "Equilíbrio da escada com os apoios indeslocáveis (D-2801); não: só a reação vertical e os momentos",
+                      ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de vigas",
+                                                   "dimensionamento de pilares", "dimensionamento de sapatas"),
+                      tipo="escolha", opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
-                                 "escadas_modulo_piso")},   # K.10j, K.10l
+                                 "escadas_modulo_piso", "escadas_empuxo_no_portico")},   # K.10j, K.10l, K.9d4
 }

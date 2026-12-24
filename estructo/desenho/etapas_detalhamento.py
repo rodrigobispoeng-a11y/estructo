@@ -10,6 +10,7 @@ etapas, faz o acabamento (refino dos textos, cabos de protensão, 3D, renders) e
   .do_edificio`, a mesma função do botão dos editores), preservando o que foi editado à mão. O hiperestático de
   protensão entra nos esforços pelo pórtico do global (VI.10b3d): RPU lançada ou mudada depois do último processamento
   deixa os esforços sem ele. D-1990 (hipótese adotada): aviso, sem bloquear.
+- Peças pré-moldadas (PRE.4): o desenho de fôrma de cada peça, pela geometria do modelo (`pecas_pre_moldadas`).
 - Perspectivas (GD.4): depois de montar as folhas, cada figura de perspectiva já é renderizada no tamanho do papel e
   na resolução da emissão (`renderizar_perspectivas`); abrir a folha e emitir usam a imagem pronta.
 """
@@ -118,3 +119,22 @@ def renderizar_perspectivas(edificio, criterios=None, folha_ids=None, aviso=None
         if pf.arquivo_da_figura(edificio, f, estilo, lmm, amm, memo) is not None:
             prontas += 1
     return prontas
+
+
+def pecas_pre_moldadas(projeto, edificio) -> ResultadoEtapa:
+    """PRE.4: os desenhos de fôrma das peças pré-moldadas em dia com o modelo. O editado ou verificado à mão fica, com a
+    marca ⚠, e o gerado de uma peça que não existe mais sai, também da folha."""
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.desenho import verificacao as vf
+    docs, avisos = dt.gerar(projeto, edificio, ("pecas",))
+    r = dt.detalhar(projeto, edificio, ("pecas",), docs=docs, avisos=avisos)
+    atuais = {dt.chave(d) for d in docs}
+    sobra = [d for d in edificio.documentos if d.tipo == pd.TIPO and d.verificacao == vf.GERADA
+             and dt.chave(d) not in atuais]
+    ja = {x.id for x in r.diferenca.apagados}
+    apagados = tuple(x for d in sobra if d.id not in ja for x in dt._entradas_apagar(edificio, d))
+    dif = cm.Diferenca("Fôrmas das peças pré-moldadas", edificio.id, criados=r.diferenca.criados,
+                       alterados=tuple(x for x in r.diferenca.alterados if x.id not in {d.id for d in sobra}),
+                       apagados=r.diferenca.apagados + apagados)
+    return ResultadoEtapa(dif, [*r.avisos, *(f"{n}: editado ou verificado, não refeito" for n in r.desatualizados)])

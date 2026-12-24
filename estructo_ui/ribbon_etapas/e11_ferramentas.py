@@ -51,21 +51,29 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
     # do modelo, como os apps da família. Cada frente liga a sua com `definir_acao`; até lá o botão fica bloqueado
     # (P.10).
     AbaRibbon("Calculadora", (
+        # MF (pedido do Eng. Rodrigo, 23/12/2026): análise por elementos finitos 2D e 3D, isolada como as demais
+        GrupoRibbon("Análise", (_g("calculadora.mef", "Elementos finitos", "mef",
+                                   palavras=("MEF", "tensões", "SAP2000", "casca", "pórtico", "viga-parede")),)),
         GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
                                         _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
                                         _p("calculadora.secao_obliqua", "Seção oblíqua", "verificar_secao",
                                            palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
                                         _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
-        # P.12e2 (30/11/2026): grupo próprio, pelo mesmo limite de 3 botões grandes
-        GrupoRibbon("Vigas", (_g("calculadora.furo_viga", "Furo em viga", "furo_viga",
-                                 palavras=("abertura", "tubo", "passagem", "shaft", "banzo")),)),
-        # FR.8 (procedimento França 9406, D-1243): grupo próprio (o Concreto armado já tem 3 botões grandes)
-        GrupoRibbon("Ligações", (_g("calculadora.chumbamento", "Chumbamento", "chumbamento",
-                                    palavras=("concreto existente", "resina", "barra colada", "França")),)),
+        # P.12e2 e FR.8 (procedimento França 9406, D-1243) no mesmo grupo: a aba tem no máximo 8 grupos, e o Concreto
+        # armado já tem 3 botões grandes
+        GrupoRibbon("Vigas e ligações", (_g("calculadora.furo_viga", "Furo em viga", "furo_viga",
+                                            palavras=("abertura", "tubo", "passagem", "shaft", "banzo")),
+                                         _g("calculadora.chumbamento", "Chumbamento", "chumbamento",
+                                            palavras=("concreto existente", "resina", "barra colada", "França")),
+                                         _g("calculadora.consolo", "Consolo", "consolo",
+                                            palavras=("console", "neoprene", "almofada", "elastômero", "pré-moldado")))),
         # Escada junto da punção: a aba tem no máximo 8 grupos
         GrupoRibbon("Lajes e escadas", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                            palavras=("CalcPunc", "pilar", "laje lisa")),
-                                        _g("calculadora.escada", "Escada", "escada", palavras=("lance",)))),
+                                        _g("calculadora.escada", "Escada", "escada", palavras=("lance",)),
+                                        _g("calculadora.escada_especial", "Escada especial", "escada_especial",
+                                           palavras=("helicoidal", "caracol", "patamar", "balanço", "viga central",
+                                                     "cascas")))),
         GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),
                                   _g("calculadora.alavanca", "Viga alavanca", "viga_alavanca",
                                      palavras=("divisa", "SapataCalc")),
@@ -76,7 +84,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                   _p("calculadora.molas", "Molas de fundação", "vinculos_molas",
                                      palavras=("Winkler", "Steinbrenner", "Mindlin", "rigidez", "recalque", "ISE")))),
         GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
-                                      palavras=("MuroCalc", "empuxo")),)),
+                                      palavras=("MuroCalc", "empuxo")),
+                                   _g("calculadora.reservatorio", "Reservatório", "reservatorio",
+                                      palavras=("caixa d'água", "cisterna", "enterrado", "suspenso", "células")))),
         GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
                                      palavras=("FNSvigas", "cabos")),
                                   _g("calculadora.laje_protendida", "Laje protendida", "laje_protendida",

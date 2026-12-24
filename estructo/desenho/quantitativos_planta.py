@@ -30,13 +30,14 @@ Volume do prisma: V = A·h (área pela fórmula do agrimensor, O'Rourke, Computa
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.desenho import planta_dxf as pd
 from estructo.geometria import poligonos as pg
 
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Muros e cortinas")
-GRUPO_DO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Escada": "Escadas", "Sapata": "Fundações",
+GRUPO_DO_TIPO = {"Pilar": "Pilares", "Consolo": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Escada": "Escadas", "Sapata": "Fundações",
                  "Bloco": "Fundações", "VigaAlavanca": "Fundações", "Muro": "Muros e cortinas",
                  "Cortina": "Muros e cortinas"}
 
@@ -187,6 +188,10 @@ def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
             h0 = float(getattr(s_, "altura_borda", 0.0) or 0.0) or float(s_.altura)
             return pg.comprimento(list(s_.contorno) + [s_.contorno[0]]) * min(h0, float(s_.altura))
         return _perimetro(p) * p.altura
+    if p.tipo == "Consolo":                               # P.12e1c: as duas laterais, a ponta e o fundo
+        f = next(f for pav in edificio.pavimentos for c in pav.consolos if c.id == p.elemento_id
+                 for f in edificio.familias_consolo if f.id == c.familia_id)
+        return 2.0 * f.volume / f.b + f.b * (f.h_ponta + math.hypot(f.comprimento, f.h_misula))
     if p.tipo in ("Pilar", "Bloco", "VigaAlavanca"):
         return _perimetro(p) * p.altura
     if p.tipo == "Viga":

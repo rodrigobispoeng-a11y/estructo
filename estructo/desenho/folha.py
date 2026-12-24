@@ -744,7 +744,8 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
 # a categoria do desenho na árvore → o conteúdo da folha nova
 CONTEUDO_DA_PASTA = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
                      "fundacoes": "Armação de fundações", "contencoes": "Armação de fundações",
-                     "escadas": "Escadas e reservatórios", "desenhos": "Detalhes"}
+                     "escadas": "Escadas e reservatórios", "desenhos": "Detalhes",
+                     "pre_moldados": "Peças pré-moldadas"}
 
 
 
@@ -975,9 +976,9 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     if relacao is not None and any(_cruza(x, relacao) for x in partes):
         from estructo.desenho import relacao_prancha as rp
         # 09/12/2026: na folha das protendidas a relação pode morar no vão de dentro do detalhe (pelos objetos dele)
+        tabelas = _caixas_da_relacao(edificio, folha, criterios)
         if not rp._com_coluna_de_notas(folha, criterios) or any(
-                _cruza(x, q) for x in rp.caixas_dos_objetos(v, doc)
-                for q in _caixas_da_relacao(edificio, folha, criterios)):
+                _cruza(x, q) for x in rp.caixas_dos_objetos(v, doc) for q in tabelas):
             saida.append("sobre a relação do aço")
     for outra in vistas_da_folha(edificio, folha.id):
         if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:

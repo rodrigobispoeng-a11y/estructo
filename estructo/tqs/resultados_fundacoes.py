@@ -176,6 +176,7 @@ class AcoSapata:
     as_min_rho: float
     as_min_crit: float
     as_necessaria: float             # As,det da tabela calculada: a área que vai ao detalhamento
+    md_min_tfm: float = 0.0          # Mdmin da seção; As,calc é a do maior entre Msd e Mdmin (D-2499)
 
 
 @dataclass
@@ -218,7 +219,7 @@ def ler_dimsap(texto: str) -> dict[str, SapataTQS]:
             if ma:
                 v = [float(ma.group(i)) for i in range(2, 10)]
                 # colunas: Msd, Mdmin, As,calc, As,calc,corr, Area,sec, As,min,rho, As,min,crit, As,det
-                atual.aco[ma.group(1)] = AcoSapata(ma.group(1), v[0], v[2], v[3], v[5], v[6], v[7])
+                atual.aco[ma.group(1)] = AcoSapata(ma.group(1), v[0], v[2], v[3], v[5], v[6], v[7], v[1])
     return saida
 
 

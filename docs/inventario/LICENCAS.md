@@ -19,7 +19,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | prettytable | 3.18.0 | BSD-3-Clause | Sim | Em uso (só desenvolvimento, dependência do PyNite) | Nenhum uso direto |
 | hypothesis | 6.170.18 | MPL-2.0 | Sim (só desenvolvimento; MPL é por arquivo e nada dele vai na distribuição) | Em uso (só desenvolvimento) | Testes de propriedade com semente fixa (VI.1, camada C6 do plano de validação independente) |
 | sortedcontainers | 2.4.0 | Apache-2.0 | Sim | Em uso (só desenvolvimento, dependência do Hypothesis) | Nenhum uso direto |
-| Dependências do matplotlib (só desenvolvimento) | contourpy 1.4.0, cycler 0.12.1, kiwisolver 1.5.1, packaging 26.3, python-dateutil 2.9.0.post0, six 1.17.0, wcwidth 0.9.4, pillow 12.3.0 | BSD-3, BSD, BSD, Apache-2.0 ou BSD-2, BSD ou Apache-2.0, MIT, MIT, MIT-CMU | Sim | Em uso (só desenvolvimento) | Nenhum uso direto; o Pillow também é usado em `tools/splash/` |
+| Dependências do matplotlib (só desenvolvimento) | contourpy 1.4.0, cycler 0.12.1, kiwisolver 1.5.1, packaging 26.3, python-dateutil 2.9.0.post0, six 1.17.0, wcwidth 0.9.4, pillow 12.3.0 | BSD-3, BSD, BSD, Apache-2.0 ou BSD-2, BSD ou Apache-2.0, MIT, MIT, MIT-CMU | Sim | Em uso (só desenvolvimento) | Nenhum uso direto; o Pillow também é usado em `tools/splash/` e `tools/digitalizacao_xi/` |
 | numpy | 2.5.3 | BSD-3-Clause | Sim | `requirements.txt` (malhas do renderer, ADR-0005) | Cálculo, malhas do ensaio |
 | scipy | 1.18.1 | BSD-3-Clause; a wheel `win_amd64` traz OpenBLAS (BSD-3), LAPACK (BSD-3-Open-MPI) e o runtime do GCC (GPL-3 com a GCC Runtime Library Exception 3.1); a de Linux traz ainda libquadmath (LGPL-2.1, ligação dinâmica) | Sim | `requirements.txt` (ADR-0009 aprovado em 12/11/2026) | Solver linear (G04): Cholesky em banda, SuperLU |
 | ezdxf (com pyparsing, fonttools, typing_extensions) | 1.4.5 | MIT (pyparsing MIT, fonttools MIT, typing_extensions PSF) | Sim | `requirements.txt` (J.20b, 12/11/2026) | Importação de DXF dos detalhes típicos; depois DXF de saída |
@@ -34,11 +34,12 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | rl_accel | 0.9.0 | BSD (ReportLab Inc., LICENSE.txt da wheel), sem dependências | Sim | `requirements.txt` (EM.13, Eng. Rodrigo 13/12/2026) | Acelerador em C do reportlab (`fp_str`, base 85 e afins): o mesmo PDF, mais rápido |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
+| manifold3d | 4.0.0 | Apache-2.0 (Manifold, Emmett Lalish e outros; traz Clipper2, Boost Software License 1.0, e oneTBB, Apache-2.0), só depende do numpy | Sim | `requirements.txt` (N.5, ADR-0020, 23/12/2026) | União, diferença e interseção dos sólidos de volumetria (`estructo/geometria/booleanas.py`) |
 | segno | 1.6.6 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (G.10b4, 28/11/2026) | QR code do modelo 3D na folha «Perspectivas da estrutura» |
 | zxing-cpp | 3.2.0.post1 | Apache-2.0 | Sim | `requirements-dev.txt` (só testes, G.10b4, 28/11/2026) | Oráculo: lê o QR code desenhado na folha |
 | ruff | 0.17.6 | MIT | Sim | `requirements-dev.txt` (só testes, revisão do código I4, 10/12/2026) | Verificador de importações sem uso (`tests/test_sem_importacoes_sobrando.py`) |
 | pyqtgraph | 0.13.7 | MIT (conferida no METADATA da wheel); depende só de numpy e do PySide6 já em uso | Sim | `requirements.txt` (U.12a, 12/11/2026; D-233) | Curvas 2D de interação do pilar (Mx-My e N-M) |
-| Pillow | 12.3.0 | MIT-CMU (HPND) | Sim | Só ferramenta `tools/splash/` (não vai no app) | Composição da arte da tela de carregamento |
+| Pillow | 12.3.0 | MIT-CMU (HPND) | Sim | Só ferramenta `tools/splash/` e `tools/digitalizacao_xi/` (não vai no app) | Composição da arte da tela de carregamento |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
 | PySide6-WebEngine | 6.12.0.140 | LGPL-3.0 (também GPL-2/3 ou comercial); traz o Chromium (BSD e outras permissivas) | Sim (LGPL, ligação dinâmica; sem codecs proprietários) | Ensaio I.2 | QWebEngine (candidato three.js) |
 | psutil | 7.2.2 | BSD-3-Clause | Sim | Ensaio I.2 (só medição) | RAM do ensaio |

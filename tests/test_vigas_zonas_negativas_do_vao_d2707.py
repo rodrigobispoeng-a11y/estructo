@@ -30,12 +30,12 @@ PAR = am.ParametrosArmacao(phi_porta=8.0, bitolas_flexao=(8.0, 10.0, 12.5, 16.0)
                            porta_na_capacidade=True, porta_como_reforco=True, juntar_porta_estribos=True, negativo_escalonado=True)
 
 
-def _dimensionar(ms=M, tipo=VIGA):
+def _dimensionar(ms=M, tipo=VIGA, desprezivel=0.0):
     ap = (ApoioViga("V4", tipo, -0.075, 0.075), ApoioViga("V7", tipo, 13.925, 14.075))
     ent = VigaEntrada("V20", "V20", 0.15, 0.60, 14.0, ap, (VaoViga(1, 0.075, 13.925, *ap),))
     v = tuple((b - a) / (d - c) for a, b, c, d in zip(ms, ms[1:], X, X[1:]))
     esf = EsforcoViga("V20", DIGITADO, (DiagramaViga("ELU1", ELU, X, ms, (*v, v[-1])),))
-    return dm.dimensionar_viga(ent, esf, dm.ParametrosViga(fck=30.0))
+    return dm.dimensionar_viga(ent, esf, dm.ParametrosViga(fck=30.0, negativo_desprezivel_apoio_viga=desprezivel))
 
 
 def _principais_em_cima(arm, x):
@@ -172,3 +172,25 @@ def test_trechos_longe_um_do_outro_levam_duas_barras():
     arm = am.armar_viga(res, PAR)
     assert len([b for b in arm.barras if b.face == am.SUPERIOR and b.papel == am.PRINCIPAL]) == 2
     assert len(am.cortes(arm, res, PAR)) == 2                     # o do maior negativo e o do positivo
+
+
+def test_apoio_com_negativo_desprezado_nao_esconde_o_do_vao():
+    """O apoio extremo em viga com |Md| = 0,2 < 0,69 kN·m fica sem barra (D-2352), mas o trecho ligado a ele chega a
+    −19,19 no vão, menos que os −40 do outro apoio: leva a mínima, 1,35 cm² (revisão independente)."""
+    res = _dimensionar((-0.1, -1e-6, -19.19, 10.0, 12.0, 12.0, -40.0), desprezivel=0.69)
+    assert [s.rotulo for s in res.flexao if s.md < 0.0] == ["Apoio V7", "Vão 1 (negativo)"]
+    assert _principais_em_cima(am.armar_viga(res, PAR), 4.5) >= AS_MIN
+
+
+def test_barra_juntada_e_escalonada_guarda_a_minima_no_trecho_menor():
+    """−90 e −10 kN·m a 5 m um do outro, a barra é uma só; a ponta fina do escalonamento não pode ficar abaixo da
+    mínima do trecho menor (revisão independente: ficavam 2 ø8, 1,005 cm²)."""
+    res = _dimensionar((0.0, 12.0, -90.0, 2.0, -10.0, 12.0, 0.0))
+    assert _principais_em_cima(am.armar_viga(res, PAR), 9.5) >= AS_MIN
+
+
+def test_ponta_sem_barra_reprova_mesmo_com_barra_no_meio():
+    """Com as barras de baixo só de 4 a 10 m, os trechos de fora (até 12 kN·m) não têm nenhuma: a viga não atende."""
+    res = _dimensionar()
+    barras = [replace(b, s0=4.0, s1=10.0) if b.face == am.INFERIOR else b for b in am.armar_viga(res, PAR).barras]
+    assert len([t for t in am.sem_barra(barras, res, PAR) if "inferior" in t]) == 2

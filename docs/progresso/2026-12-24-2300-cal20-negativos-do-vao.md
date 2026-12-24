@@ -6,9 +6,11 @@
   capacidade era sempre zero; (4) toda viga com a armadura importada do TQS «resistia 0,00».
 - Mudou: uma seção por trecho, uma barra corrida quando compensa, conferência com os critérios da armação, resíduo até 0,1 kN·m fora dos
   avisos, trecho sem nenhuma barra reprova a viga (VIG-12).
-- Medido, aço das vigas pelo detalhamento do Estructo: edifício-exemplo 1557,9 para 1560,1 kg (muda a V20); OBRA-2 3690,8 para 3693,6 kg
-  (V135); OBRA-3 2603,5 para 2607,4 kg (V301, V313 e V322); OBRA-10 6751,8 para 6746,7 kg (8 vigas).
+- Medido, aço das vigas pelo detalhamento do Estructo: edifício-exemplo 1557,9 para 1560,1 kg (muda a V20); OBRA-2 3690,8 para 3697,2 kg
+  (V105 e V135); OBRA-3 2603,5 para 2612,0 kg (V301, V313, V322 e V323); OBRA-10 6751,8 para 6746,7 kg (8 vigas).
 - Vigas com aviso de cobertura, com a armadura importada do TQS: OBRA-3 de 91 para 14 e OBRA-2 de 121 para 21, agora com o MRd delas.
+- Revisão independente: achou dois casos em que o trecho ainda ficava abaixo da mínima (ligado a um apoio extremo de negativo desprezado;
+  ponta fina do escalonamento). Corrigidos, com teste.
 - Testes: `tests/test_vigas_zonas_negativas_do_vao_d2707.py`, contas à mão.
 - Pendente: contar a armadura dupla e a seção de cada trecho na conferência (V116 e V124 da OBRA-2, V114 e V319 da OBRA-3, V205 da OBRA-10);
   passiva da V901 protendida da OBRA-3; textos de costela sobrepostos no apoio curto da V301 da OBRA-3 (já era assim).

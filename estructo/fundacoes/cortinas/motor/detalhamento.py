@@ -1073,7 +1073,7 @@ def _dente(ctx, L, ext, dim, posicoes):
                         'para gerar as posições (D-41).')
         return
     hb, B = ctx.hb, ctx.B
-    hd, w, pos_x = key['height'], key['width'], key['position']
+    hd, pos_x = key['height'], key['position']
     phi, phi_mm, s = bar['diameter'] / 1000., bar['diameter'], bar['spacing']
     fbt = ctx.r['base_top']['diameter'] / 1000.
     if ctx.fora:

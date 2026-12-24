@@ -16,6 +16,7 @@ from estructo.escadas_especiais import vista as vi
 from estructo_ui.janelas.visualizador_esforcos import (
     COR_FUNDO_TQS,
     COR_INDEFORMADA,
+    ajustar_legendas,
     barra_de_legenda,
 )
 from estructo_ui.vista3d.widget import Vista3D
@@ -141,6 +142,7 @@ class VistaCascas(Vista3D):
     def __init__(self, parent=None, fundo_escuro: bool = True) -> None:
         super().__init__(parent, fundo_escuro)
         self.barra_flutuante.hide()                         # cortes, medição e visibilidade são das peças do edifício
+        self.renderer.ren.AddObserver("StartEvent", lambda ren, _e: ajustar_legendas(ren))
         self.opcoes = OpcoesCascas()
         self.escada: an.EscadaEspecial | None = None
         self.malha: an.Malha | None = None

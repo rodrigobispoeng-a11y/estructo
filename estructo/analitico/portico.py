@@ -339,6 +339,7 @@ class _Gerador:
             fck = pilar.fck or self.ed.fck_do_pavimento(plantas[0], pilares=True)
             mat = self.material(fck)
             anterior_topo = None         # nó do topo do lance de baixo
+            anterior_corte = None        # e o corte dele nesse nível
             for k, (pav, inst, base_inst) in enumerate(niveis):
                 p = pt.ler(pilar, pav.id, inst.indice)
                 lance = p.lance(pav.id)

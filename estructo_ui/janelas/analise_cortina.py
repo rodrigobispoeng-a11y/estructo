@@ -81,6 +81,7 @@ class VistaCortina3D(Vista3DBloco):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.atores_extra: list = []
+        self.ren.AddObserver("StartEvent", lambda ren, _e: jve.ajustar_legendas(ren))      # VE.32
         self.definir_fundo(True)
 
     def definir_fundo(self, escuro: bool) -> None:

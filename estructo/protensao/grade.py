@@ -52,6 +52,7 @@ def _grade_placas(bw: float, h: float, n: int, ordenada: float, deitada: bool,
     larg, alt = (pdet.PLACA_ALTURA, pdet.PLACA_LARGURA) if deitada else (pdet.PLACA_LARGURA, pdet.PLACA_ALTURA)
     sh, sv = esp.entre_eixos(deitada)
     por, cam = pdet._capacidade(bw, h, deitada, esp)
+    por = min(por, esp.colunas or por)       # o máximo de colunas pedido nos ajustes (19/12/2026, «2x2»)
     omin, omax = esp.folga + alt / 2, h - esp.folga - alt / 2
     for x, y in grades(n):
         if x > por or y > cam:

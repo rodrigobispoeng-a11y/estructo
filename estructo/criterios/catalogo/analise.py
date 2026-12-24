@@ -888,10 +888,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _GLOBAL),
     # SE.3e: o SISEs calcula as molas com as reações do pórtico (uma vez; outra volta é um novo processamento)
     DefinicaoCriterio("portico_molas_iteracoes",
-                      "Pórtico: vezes que as molas da fundação discretizada são refeitas com as reações verticais do pórtico (0: molas "
-                      "com a carga admissível de cada estaca)",
+                      "Pórtico: vezes que as molas da fundação discretizada e das estacas do radier pela sondagem são refeitas com as reações "
+                      "verticais (0: molas com a carga admissível de cada estaca)",
                       "Pórtico espacial", 1.0, 0.0, 10.0, "adimensional",
-                      "critério de modelo (interação solo-estrutura, hipótese D-2797)", ("escritório", "edifício"),
+                      "critério de modelo (interação solo-estrutura, hipóteses D-2797 e D-2850)", ("escritório", "edifício"),
                       _GLOBAL),
     DefinicaoCriterio("portico_molas_vertical_minimo",
                       "Fundação discretizada: fator sobre o CRV no modelo de molas mínimas das estacas",

@@ -36,7 +36,7 @@ def flexao(msd: float, b: float, d: float, fck: float) -> Flexao | None:
 def tracao_na_ponta(xs, ms, comprimento: float, final: bool, b: float, d: float, fck: float) -> tuple[float, float] | None:
     """(tração das barras da capa na ponta da peça em kN, distância até o momento nulo em m) de um diagrama; None sem momento
     negativo ali. `xs` medidos da ponta inicial. Com o vão inteiro negativo, pela junta passa só a diferença até o menor momento; quando ele
-    está na própria ponta, a junta não é pedida desse lado."""
+    está na própria ponta, a junta não é pedida desse lado. A distância não passa da outra ponta da peça."""
     if final:
         xs, ms = [comprimento - x for x in reversed(xs)], ms[::-1]
     pontos = list(zip(xs, ms))
@@ -49,6 +49,10 @@ def tracao_na_ponta(xs, ms, comprimento: float, final: bool, b: float, d: float,
     na_ponta = ma + (mb - ma) * (0.0 - xa) / (xb - xa) if antes else ma
     if na_ponta >= 0.0:
         return None
+    alem = next((i for i, p in enumerate(depois) if p[0] > comprimento + 1e-9), None)
+    if alem is not None:                                                # a junta acaba na outra ponta da peça, e o diagrama segue no pilar
+        (x1, m1), (x2, m2) = (depois[alem - 1] if alem else (max(xa, 0.0), na_ponta)), depois[alem]
+        depois[alem:] = [(comprimento, m1 + (m2 - m1) * (comprimento - x1) / (x2 - x1))]
     r = flexao(-na_ponta, b, d, fck)
     if r is None:
         return math.inf, 1.0

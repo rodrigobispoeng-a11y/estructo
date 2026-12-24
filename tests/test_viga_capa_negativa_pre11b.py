@@ -64,6 +64,13 @@ def test_tracao_da_capa_com_momento_negativo_no_vao_inteiro():
     assert cn.tracao_na_ponta(xs, ms, 2.0, True, 0.30, 0.60, 30.0) is None
 
 
+@pytest.mark.parametrize("xs, ms", [([-0.2, 1.0, 2.5], [-310.0, -250.0, -175.0]), ([-0.2, 1.0, 7.0], [-310.0, -250.0, 50.0])])
+def test_tracao_da_capa_para_na_ponta_da_peca(xs, ms):
+    """O diagrama do pórtico entra no pilar, mas a junta acaba na ponta da peça de 2 m: −300 a −200 kN·m, os mesmos 181,8 kN em 2 m,
+    ainda que o menor momento, ou o nulo, esteja além dela."""
+    assert cn.tracao_na_ponta(xs, ms, 2.0, False, 0.30, 0.60, 30.0) == (pytest.approx(181.8, abs=0.1), pytest.approx(2.0))
+
+
 def test_junta_no_trecho_negativo_manda_no_estribo():
     """τSd = 328,1/(1,135 × 0,30) = 0,9636 MPa, acima do trecho positivo. fck 25: com ρ = 0,002 + 0,003·k,
     0,9·k·434,78·ρ + (0,3 + 0,3·k)·1,2825 = 0,9636, ou 1,1739·k² + 1,1674·k − 0,5789 = 0, k = 0,3632, ρ = 0,0030896 e

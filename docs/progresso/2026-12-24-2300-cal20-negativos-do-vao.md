@@ -14,4 +14,4 @@
 - Testes: `tests/test_vigas_zonas_negativas_do_vao_d2707.py`, contas à mão.
 - Pendente: contar a armadura dupla e a seção de cada trecho na conferência (V116 e V124 da OBRA-2, V114 e V319 da OBRA-3, V205 da OBRA-10);
   passiva da V901 protendida da OBRA-3; textos de costela sobrepostos no apoio curto da V301 da OBRA-3 (já era assim).
-- Desenho: espera o ok visual do Eng. Rodrigo.
+- Aprovação visual: o Eng. Rodrigo aprovou em 24/12/2026 (23h17 UTC) as capturas de antes e depois.

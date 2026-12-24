@@ -182,6 +182,8 @@ class _Leitor:
             contorno, preenchimento = vp.PARTES_DA_FIGURA.get(tipo, ("contorno", ""))
             if tipo == "Cubeta" and f is not None and f.situacao in ("enchimento", "enchimento_trelicada"):
                 contorno = f.situacao
+            if papel == "estacas_radier":                        # SE.5b: na layer das estacas dos blocos
+                return "Bloco", "estacas", "estacas", "titulo"
             if item is raiz:
                 return tipo, contorno, preenchimento, "titulo"
             if papel in PARTE_DO_PAPEL:

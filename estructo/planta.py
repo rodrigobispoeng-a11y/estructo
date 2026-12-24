@@ -108,6 +108,8 @@ class Figura:
     # hachurada em laranja e a linha de interrupção à meia altura (polilinha com o zigue-zague no meio)
     rampa: tuple[Ponto, ...] = ()
     interrupcao: tuple[Ponto, ...] = ()
+    # SE.5b: laje de radier estaqueado: (nome, centro, raio em m) de cada estaca; os símbolos delas vão em `arestas`
+    nomes_estacas: tuple[tuple[str, Ponto, float], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -1733,6 +1735,15 @@ def _ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
     return melhor if dist >= 0 else c
 
 
+def _estacas_do_radier(laje) -> dict:
+    """SE.5b: os campos da figura da laje com estacas: o símbolo de cada uma, o mesmo das dos blocos, e o nome ao lado dela."""
+    if not laje.estacas:
+        return {}
+    diametros = tuple(sorted({round(float(e.diametro), 3) for e in laje.estacas}))
+    return {"arestas": tuple(s for e in laje.estacas for s in simbolo_da_estaca(e.x, e.y, e.diametro / 2, variante_da_estaca(e.diametro, diametros))),
+            "nomes_estacas": tuple((e.nome, (e.x, e.y), e.diametro / 2) for e in laje.estacas)}
+
+
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.consistencia_planta import titulos_sobre_vazio
@@ -1778,7 +1789,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
                             deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
-                            titulo_sobre_vazio=laje.id in sobre_vazio,
+                            titulo_sobre_vazio=laje.id in sobre_vazio, **_estacas_do_radier(lj),
                             direcao=simbolo_direcao_vigotas(lj, contorno, posicao),
                             rampa=rampa[0] if rampa else (), interrupcao=rampa[1] if rampa else ()))
     for ab in pavimento.aberturas:

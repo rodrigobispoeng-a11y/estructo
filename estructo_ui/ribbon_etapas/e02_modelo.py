@@ -146,7 +146,11 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                                palavras=("capitel em L", "capitel em cruz", "região maciça")),
                                             _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
                                             _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"))),
-        GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),
+        GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier"),
+                               # SE.5b: radier estaqueado
+                               _p("lajes.estaca_radier", "Inserir estaca", "estacas", palavras=("radier estaqueado", "estacas do radier")),
+                               _p("lajes.estacas_radier", "Estacas do radier", "radier_estacas",
+                                  palavras=("radier estaqueado", "dados das estacas", "malha de estacas", "mola da estaca")))),
         _grupo_editar_elementos(),
     )),
     AbaRibbon("Fundações", (

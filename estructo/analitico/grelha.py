@@ -5071,8 +5071,8 @@ class _Gerador:
                            "molas não aplicadas (D-2090)", laje.id)
 
     def _estacas_do_radier(self, com_bel: dict, com_mola: set, grau: dict) -> None:
-        """SE.5 (D-2819): cada estaca no cruzamento da malha mais perto dela, somada à mola do solo dele. A excentricidade até o nó entra nos
-        termos cruzados (braço rígido), então a posição da estaca é a lançada."""
+        """SE.5 (D-2819), como o TQS (FOR0002M.GRE do EST-RADIER-EST): a estaca tem nó próprio na posição lançada, só com as molas dela, ligado por
+        barras RIGID aos cruzamentos da malha em volta, que continuam com a mola do solo. No próprio cruzamento, as molas dela somam à do solo."""
         from estructo.fundacoes import radier_estacas as res
         for dono in sorted(com_mola):
             laje, _k, _c = com_bel[dono]
@@ -5087,11 +5087,18 @@ class _Gerador:
             nos = [(n, self.nos[n]["xyz"]) for n in sorted(grau) if dono in grau[n] and ct.id_curto("V", n) in self.vinculos
                    and self.vinculos[ct.id_curto("V", n)].origem[0].motivo == MOTIVO_BASE_ELASTICA]
             for e in estacas:
-                n, xyz = min(nos, key=lambda q: (round(math.dist(q[1][:2], (e.x, e.y)), 6), q[1]))
-                v = self.vinculos[ct.id_curto("V", n)]
-                molas, acopladas = molas_da_matriz(matriz_das_molas(v.molas, v.acopladas) + e.rigidez(xyz), ("UZ", "RX", "RY"))
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "apoio", None, self.k, 1, res.motivo(e.id))
-                self.vinculos[v.id] = replace(v, molas=molas, acopladas=acopladas, origem=(*v.origem, origem), unidade_molas="kN/m e kN·m/rad")
+                cantos = res.cruzamentos_da_estaca(e.x, e.y, nos, self.p("grelha_espacamento_macica"))
+                n = cantos[0]
+                if math.dist(self.nos[n]["xyz"][:2], (e.x, e.y)) > res.NO_CRUZAMENTO:
+                    n = self.no(e.x, e.y, origem, apoio=origem.motivo)
+                    ligacao = replace(origem, papel="trecho_rigido", motivo=res.MOTIVO_LIGACAO)
+                    self.barras += [ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", n, c), "elo_rigido", n, c, (0.0, 0.0, 1.0), "", "",
+                                                      self.p("P17_formulacao"), LIVRE, LIVRE, None, None, None, None, (), "", (ligacao,)) for c in cantos]
+                ident = ct.id_curto("V", n)
+                v = self.vinculos.get(ident) or ct.Vinculo(ident, n, LIVRE, (), "", False, ())
+                molas, acopladas = molas_da_matriz(matriz_das_molas(v.molas, v.acopladas) + e.rigidez(self.nos[n]["xyz"]), ("UZ", "RX", "RY"))
+                self.vinculos[ident] = replace(v, molas=molas, acopladas=acopladas, origem=(*v.origem, origem), unidade_molas="kN/m e kN·m/rad")
             for texto in dict.fromkeys(a for e in estacas for a in e.avisos):
                 self.aviso("SE5-ESTACAS", f"{laje.nome}: {texto}", laje.id)
 
@@ -5204,7 +5211,7 @@ class _Gerador:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
         materiais = [ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav)))]
-        if self.p("grelha_elo_elastico_tqs") >= 0.5 and (rigid := self.elos_elasticos(materiais[0])) is not None:
+        if (rigid := self.elos_elasticos(materiais[0], self.p("grelha_elo_elastico_tqs") >= 0.5)) is not None:
             materiais.append(rigid)
         soltos = self.giros_sem_rigidez()
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
@@ -5222,18 +5229,20 @@ class _Gerador:
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
-    def elos_elasticos(self, concreto: ct.MaterialAnalitico) -> ct.MaterialAnalitico | None:
+    def elos_elasticos(self, concreto: ct.MaterialAnalitico, todos: bool = True) -> ct.MaterialAnalitico | None:
         """D-2419 (21/12/2026, .GRE do TQS V25: Piso 1 do modelo de geometria e Piso 2 da obra-padrão): o TQS liga a laje e
         a viga ao pilar por barras RIGID, elásticas: material 2 com 10 vezes o E (e o G) do concreto e a seção 1 do .GRE
         (1 × 1 m, I = b·h³/12, torção do retângulo sem divisor). Junto do P2 girado da geometria, a nervura entre duas
         delas leva 4,75 tf ao nó da V1 (com elo de corpo rígido, nada: Vk esq. da V1 7,46 × 5,01 kN). Aqui cada elo rígido
         com comprimento ganha essa seção e esse material e o solver o monta como barra (`snapshot.elo_elastico`); os
-        outros módulos seguem vendo o elo (tipo `elo_rigido`). None sem elo com comprimento."""
+        outros módulos seguem vendo o elo (tipo `elo_rigido`). None sem elo com comprimento. Sem `todos`, só os da estaca do radier (D-2819): os
+        cruzamentos que eles ligam têm mola do solo, e um corpo rígido só aceita um nó apoiado."""
+        from estructo.fundacoes.radier_estacas import MOTIVO_LIGACAO
         material = replace(concreto, id=f"{concreto.id}_RIGID", fator_e=FATOR_E_RIGID,
                            nota="barra RIGID do .GRE do TQS: 10·E do concreto (D-2419)")
         pos = {i: d["xyz"] for i, d in self.nos.items()}
         elos = [k for k, b in enumerate(self.barras)
-                if b.tipo == "elo_rigido" and not b.secao_id and math.dist(pos[b.no_i], pos[b.no_j]) > 1e-4]
+                if b.tipo == "elo_rigido" and not b.secao_id and (todos or b.origem[0].motivo == MOTIVO_LIGACAO) and math.dist(pos[b.no_i], pos[b.no_j]) > 1e-4]
         if not elos:                                      # sem elo, sem o material nem a seção (o snapshot de antes)
             return None
         secao = self.secao(LADO_RIGID, LADO_RIGID)

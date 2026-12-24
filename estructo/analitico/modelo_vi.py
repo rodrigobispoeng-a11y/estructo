@@ -685,11 +685,10 @@ def _solo_no_no(laje, molas: list, no: str, ident: str, ponto, estacas: dict) ->
     """SE.4a2 (D-2811): o solo no nó da laje sobre base elástica. No plano, como o TQS (FOR0002M.GRE do EST-RADIER e do EST-RADIER-2):
     X e Y presos sem kx e ky; com eles digitados, molas (kN/m por nó). `molas`: [(x, y, vínculo da grelha)], mais de um na base do pilar
     que nasce na laje, em `ponto` (os cruzamentos da malha dentro da seção dele).
-    SE.5 (D-2819): `estacas` = {id: `radier_estacas.EstacaMola`} da laje, com as seis molas acopladas de cada uma no nó. Com mola horizontal em
-    duas delas ou mais, o solo não prende X e Y: a força horizontal vai às estacas (e a kx e ky, se digitados). Uma só não segura o giro do radier
-    em planta, e o solo continua prendendo."""
+    SE.5 (D-2819): `estacas` = {id: `radier_estacas.EstacaMola`} da laje, com as seis molas acopladas de cada uma no nó. Como o TQS (FOR0002M.GRE do
+    EST-RADIER-EST-H), o solo sem kx e ky prende X e Y mesmo com mola horizontal nas estacas; o nó da estaca com mola horizontal fica só com ela."""
     kx, ky = (float(v) for v in [*(getattr(laje, "base_elastica_horizontal", None) or ()), 0.0, 0.0][:2])
-    preso = max(kx, ky) <= 0.0 and len({(e.x, e.y) for e in estacas.values() if e.kh > 0.0}) < 2
+    no_solo = [any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem) for _x, _y, v in molas]
     verticais, k_estacas = [], np.zeros((6, 6))
     for x, y, v in molas:
         uz = dict(v.molas)["UZ"]
@@ -698,11 +697,12 @@ def _solo_no_no(laje, molas: list, no: str, ident: str, ponto, estacas: dict) ->
             k_estacas += e.rigidez(ponto)
         verticais.append((x, y, uz))
     uz, acopladas = gr.solo_no_mestre(verticais, ponto)
+    preso = max(kx, ky) <= 0.0 and (any(no_solo) or float(k_estacas[0, 0]) <= 0.0)
     if preso:                                     # X e Y não andam: a mola neles não trabalha, e o solver a recusa
         k_estacas[:2, :] = k_estacas[:, :2] = 0.0
     if k_estacas.any():
         uz, acopladas = gr.molas_da_matriz(gr.matriz_das_molas(uz, acopladas) + k_estacas)
-    plano = tuple((g, k * len(molas)) for g, k in (("UX", kx), ("UY", ky)) if k > 0.0)
+    plano = tuple((g, k * sum(no_solo)) for g, k in (("UX", kx), ("UY", ky)) if k > 0.0 and any(no_solo))
     if plano and k_estacas.any():
         uz, acopladas = gr.molas_da_matriz(gr.matriz_das_molas((*uz, *plano), acopladas))
         plano = ()
@@ -1047,7 +1047,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if b.tipo == "grelha_viga" and b.origem:
                 for no in (b.no_i, b.no_j):
                     viga_do_no.setdefault(no, b.origem[0].elemento_id)
-        usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)}
+        da_estaca = [b for b in g.barras if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == res.MOTIVO_LIGACAO]      # SE.5b
+        usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)} | {b.no_i for b in da_estaca}
         mapa: dict[str, str] = {}
         novos: set[str] = set()
         for gid in sorted(usados):
@@ -1076,6 +1077,11 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 continue
             m.novas.append(replace(b, id=ct.id_curto("B", "vi", chave, b.id), no_i=ni, no_j=nj, offset_i=None,
                                    offset_j=None, modificadores=novos))
+        for b in da_estaca:                          # D-2819: a barra RIGID da estaca à malha é elástica, como na grelha
+            ni, nj = mapa[b.no_i], mapa[b.no_j]
+            if ni != nj:
+                m.novas.append(replace(b, id=ct.id_curto("B", "vi", chave, b.id), no_i=ni, no_j=nj,
+                                       modificadores=tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in CONJUNTOS)))
         # apoios da grelha: nas vigas saem (a viga é do pórtico); em pilar sem viga (G11) viram elo ao nó do pilar
         z = g.nos[0].z if g.nos else 0.0
         nos_pilar = _nos_de_pilar(m, pilares, z)
@@ -1091,7 +1097,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         cordas_unicas = set()      # D-2628: faces de corda curta (as duas com uma mola G11 só)
         faces_g11 = {v.no for v in g.vinculos if v.no in mapa and v.mola_regra is not None}
         for b in g.barras:
-            if b.tipo == "elo_rigido" and b.origem:
+            if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo != res.MOTIVO_LIGACAO:
                 # D-2567: o elo entre as duas faces de uma corda curta, com uma mola G11 só (D-186), não é ligação ao pilar
                 par = (ligacao_p1 and b.origem[0].motivo == "apoio_laje_grelha" and b.no_i in faces_g11
                        and b.no_j in mapa and mapa[b.no_i] != mapa[b.no_j])
@@ -1164,7 +1170,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
                 continue
             n = m.nos[mapa[v.no]]
-            if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem):
+            if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem) or res.tem_estaca(v):
                 # BE.1 (D-2090): a mola do solo sob a laje sobre base elástica fica no nó da laje, nunca num pilar perto
                 base = next((b for b, secao in secoes.items() if _dentro(secao, n.x, n.y)), None)
                 if base is not None:                  # sob o pilar: na base dele, que os elos ligam à laje

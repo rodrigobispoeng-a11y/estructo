@@ -44,8 +44,19 @@ def blocos_com_estacas(edificio) -> list:
     return sorted(pares, key=lambda pb: (ordem[pb[0].id], _chave_natural(pb[1].nome), pb[1].id))
 
 
+def radiers_com_estacas(edificio) -> list:
+    """SE.5b: (pavimento, laje) de todos os radiers estaqueados, na ordem de `blocos_com_estacas`."""
+    ordem = {p.id: i for i, p in enumerate(edificio.pavimentos)}
+    pares = [(p, lj) for p in edificio.pavimentos for lj in p.lajes if lj.estacas]
+    return sorted(pares, key=lambda pl: (ordem[pl[0].id], _chave_natural(pl[1].nome), pl[1].id))
+
+
+def nomes_nos_radiers(edificio) -> set[str]:
+    return {e.nome for _p, lj in radiers_com_estacas(edificio) for e in lj.estacas}
+
+
 def tem_estacas(edificio) -> bool:
-    return bool(blocos_com_estacas(edificio))
+    return bool(blocos_com_estacas(edificio) or radiers_com_estacas(edificio))
 
 
 def outras_fundacoes(edificio, pavimento) -> list:
@@ -94,11 +105,14 @@ def _caixa(figura, folga: float) -> tuple[float, float, float, float]:
 
 
 def numeros_das_estacas(edificio) -> dict[tuple[str, int], int]:
-    """{(id do bloco, índice da estaca no bloco): número} de todas as estacas do edifício, de 1 em diante."""
-    saida, n = {}, 0
+    """{(id do bloco, índice da estaca no bloco): número} de todas as estacas dos blocos do edifício, de 1 em diante. Os nomes das estacas dos
+    radiers são do usuário: a numeração dos blocos pula os que eles usam (SE.5b)."""
+    saida, n, tomados = {}, 0, nomes_nos_radiers(edificio)
     for _p, b in blocos_com_estacas(edificio):
         for i in range(len(b.estacas)):
             n += 1
+            while f"E{n}" in tomados:
+                n += 1
             saida[(b.id, i)] = n
     return saida
 
@@ -138,35 +152,52 @@ def tracos_das_estacas(edificio, pavimento, escala: float) -> list:
     numeros = numeros_das_estacas(edificio)
     h = TEXTO_NUMERO_MM * k
     saida = []
-    blocos = [(p, b) for p in [pavimento] + outras_fundacoes(edificio, pavimento)
-              for b in getattr(p, "blocos", []) or [] if b.estacas]
-    for pav_b, b in blocos:
+    pavs = [pavimento] + outras_fundacoes(edificio, pavimento)
+    grupos = []                             # (id do dono, [(estaca, centro, texto)], centros dos pilares, contorno do radier)
+    for pav_b, b in [(p, b) for p in pavs for b in getattr(p, "blocos", []) or [] if b.estacas]:
         try:
-            centros = [(e, c) for e, c in bl.estacas_na_planta(b)]
+            centros = list(bl.estacas_na_planta(b))
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
-        for i, (e, (cx, cy)) in enumerate(centros):
+        grupos.append((b.id, [(e, c, f"E{numeros[b.id, i]}" if (b.id, i) in numeros else "") for i, (e, c) in enumerate(centros)],
+                       _centros_dos_pilares(edificio, pav_b, b), None))
+    grupos += [(lj.id, [(e, (e.x, e.y), e.nome) for e in lj.estacas], [], lj.contorno)
+               for p in pavs for lj in p.lajes if lj.estacas]                                              # SE.5b
+    for dono, estacas, pilares, radier in grupos:
+        for e, (cx, cy), texto in estacas:
             r = float(e.diametro) / 2
-            n = numeros.get((b.id, i))
-            if n is None:
+            if not texto:
                 continue
-            texto = f"E{n}"
-            largura = 0.8 * h * len(texto)
+            largura = (0.8 if radier is None else 1.05) * h * len(texto)
             base = (cx - largura - 0.15 * h, cy - r - FOLGA_NUMERO_MM * k - h)
             saida.append(pd.Traco("Texto", "texto", "texto", ((base,),), texto=texto, altura=h,
-                                  elemento_id=b.id))
-        pontos = [c for _e, c in centros] + _centros_dos_pilares(edificio, pav_b, b)
-        raio = max(float(e.diametro) / 2 for e in b.estacas)
-        ex, ey = _eixos_perto(edificio, pavimento, [c for _e, c in centros])
+                                  elemento_id=dono))
+        centros = [c for _e, c, _t in estacas]
+        pontos = centros + pilares
+        if radier is not None:
+            saida += _locacao_no_radier(pd, dono, radier, centros, k)
+            continue
+        raio = max(float(e.diametro) / 2 for e, _c, _t in estacas)
+        ex, ey = _eixos_perto(edificio, pavimento, centros)
         xs = _cadeia([p[0] for p in pontos] + ex)
         ys = _cadeia([p[1] for p in pontos] + ey)
         if len(xs) >= 2:
-            linha = min(c[1] for _e, c in centros) - raio - (AFASTAMENTO_COTA_MM + TEXTO_NUMERO_MM) * k
+            linha = min(c[1] for c in centros) - raio - (AFASTAMENTO_COTA_MM + TEXTO_NUMERO_MM) * k
             saida += _cotas(pd, xs, linha, "horizontal", k)
         if len(ys) >= 2:
-            linha = min(c[0] for _e, c in centros) - raio - AFASTAMENTO_COTA_MM * k
+            linha = min(c[0] for c in centros) - raio - AFASTAMENTO_COTA_MM * k
             saida += _cotas(pd, ys, linha, "vertical", k)
     return saida
+
+
+def _locacao_no_radier(pd, dono: str, contorno, centros: list, k: float) -> list:
+    """SE.5b: o contorno do radier (tracejado, como o do bloco) e as cadeias das estacas de borda a borda dele, em cima
+    e à direita, porque embaixo e à esquerda ficam as cadeias de fora da planta."""
+    x0, x1 = min(p[0] for p in contorno), max(p[0] for p in contorno)
+    y0, y1 = min(p[1] for p in contorno), max(p[1] for p in contorno)
+    saida = [pd.Traco("Bloco", "contorno", "linha", (tuple((float(x), float(y)) for x, y in contorno),), fechada=True, elemento_id=dono)]
+    saida += _cotas(pd, _cadeia([x0, x1] + [c[0] for c in centros]), y1 + AFASTAMENTO_COTA_MM * k, "horizontal", k, para_fora=1)
+    return saida + _cotas(pd, _cadeia([y0, y1] + [c[1] for c in centros]), x1 + (AFASTAMENTO_COTA_MM + TEXTO_NUMERO_MM) * k, "vertical", k, para_fora=1)
 
 
 EIXO_PERTO_M = 1.5        # o eixo a até 1,5 m das estacas do bloco entra na cadeia (a entrega cota a estaca ao eixo)
@@ -199,8 +230,9 @@ def _eixos_perto(edificio, pavimento, centros: list) -> tuple[list[float], list[
     return mais_perto(verticais, x0, x1), mais_perto(horizontais, y0, y1)
 
 
-def _cotas(pd, valores: list[float], linha: float, orientacao: str, k: float) -> list:
-    """A cadeia entre `valores` na `linha` e, com mais de um trecho, a total `ENTRE_COTAS_MM` mais para fora."""
+def _cotas(pd, valores: list[float], linha: float, orientacao: str, k: float, para_fora: int = -1) -> list:
+    """A cadeia entre `valores` na `linha` e, com mais de um trecho, a total `ENTRE_COTAS_MM` mais para fora
+    (`para_fora` −1: para baixo ou para a esquerda; 1: para cima ou para a direita)."""
     def cota(a, b, pos):
         if orientacao == "horizontal":
             pts = ((a, pos), (b, pos), ((a + b) / 2, pos))
@@ -209,7 +241,7 @@ def _cotas(pd, valores: list[float], linha: float, orientacao: str, k: float) ->
         return pd.Traco("Cota", "linha", "cota", (pts,), padrao="linear", orientacao=orientacao)
     saida = [cota(a, b, linha) for a, b in zip(valores, valores[1:])]
     if len(valores) > 2:
-        saida.append(cota(valores[0], valores[-1], linha - ENTRE_COTAS_MM * k))
+        saida.append(cota(valores[0], valores[-1], linha + para_fora * ENTRE_COTAS_MM * k))
     return saida
 
 
@@ -293,9 +325,9 @@ def linhas_da_fundacao(edificio, pavimento, criterios=()) -> list[LinhaFundacao]
     juntos por diâmetro, número de estacas e comprimento; o diâmetro maior primeiro e, nele, pelo primeiro bloco."""
     from estructo.aplicacoes import estacas_do_modelo as em
     grupos: dict[tuple, list[str]] = {}
-    for pav_b, b in [(p, b) for p in [pavimento] + outras_fundacoes(edificio, pavimento)
-                     for b in sorted(getattr(p, "blocos", []) or [], key=lambda b: _chave_natural(b.nome))
-                     if b.estacas]:
+    for _pav, b in [(p, b) for p in [pavimento] + outras_fundacoes(edificio, pavimento)
+                    for b in sorted([*(getattr(p, "blocos", []) or []), *p.lajes], key=lambda b: _chave_natural(b.nome))
+                    if b.estacas]:
         padrao = float(em._valor("estacas_comprimento", criterios, edificio, b.id))
         por_l: dict[tuple, int] = {}
         for e in b.estacas:
@@ -355,7 +387,11 @@ def dxf_da_tabela(edificio, pavimento, linhas: list[LinhaFundacao]):
     y -= 0.6 * lh
     topo = y
     cab = 2 * lh
-    for i, s in enumerate(CABECALHO_TABELA):
+    pavs = [pavimento] + outras_fundacoes(edificio, pavimento)
+    com_radier = any(lj.estacas for p in pavs for lj in p.lajes)                                           # SE.5b
+    com_bloco = any(b.estacas for p in pavs for b in getattr(p, "blocos", []) or [])
+    primeira = (CABECALHO_TABELA[0],) if not com_radier else ("PILAR OU RADIER",) if com_bloco else ("RADIER",)
+    for i, s in enumerate(primeira + CABECALHO_TABELA[1:]):
         partes = s.split("\n")
         for j, p in enumerate(partes):
             texto(p, (xs[i] + xs[i + 1]) / 2, y - cab / 2 + (len(partes) / 2 - j - 0.5) * lh * 0.8)
@@ -383,8 +419,9 @@ def dxf_da_tabela(edificio, pavimento, linhas: list[LinhaFundacao]):
         texto(f"TOTAL ESTACAS Ø{d * 100:g} = {n} ESTACAS", xs[3] + 6.0 * k, y - lh / 2, direita=True)
         texto(f"TOTAL = {_numero(total, 2)} m", xs[4] - 6.0 * k, y - lh / 2, centro=False)
         y -= lh
-    niveis = sorted({p.cota for p in [pavimento] + outras_fundacoes(edificio, pavimento)}, reverse=True)
+    niveis = sorted({p.cota for p in pavs}, reverse=True)
+    dono = "DOS BLOCOS" if not com_radier else "DOS BLOCOS E DO RADIER" if com_bloco else "DO RADIER"
     if niveis:
-        texto("(*) CONSIDERANDO O TOPO DOS BLOCOS NO NÍVEL " +
+        texto(f"(*) CONSIDERANDO O TOPO {dono} NO NÍVEL " +
               " e ".join(f"{v:+.2f}".replace(".", ",") + "m" for v in niveis) + ".", 0.0, y - lh / 2, centro=False)
     return doc

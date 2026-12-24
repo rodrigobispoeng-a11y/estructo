@@ -70,7 +70,7 @@ def test_desaprumo_desloca_os_nos_com_a_cota():
 @pytest.mark.norma("NBR 6118", "15.3.1")
 def test_pilar_elastico_contra_a_viga_coluna(gama_f3):
     s, _ = _modelo(M=0.0)
-    r = nlfg.analisar(s, [COMB], lambda _s, _b: None, nlfg.CriteriosNLFG(gama_f3=gama_f3))
+    r = nlfg.analisar(s, [COMB], lambda _s, _b, _o: None, nlfg.CriteriosNLFG(gama_f3=gama_f3))
     c = r.combinacoes[0]
     assert c.erro is None and not c.rigidez and any("NLFG-SEM-ARMADURA" in a for a in r.avisos)
     k = math.sqrt(560.0 / (gama_f3 * EI))
@@ -83,7 +83,7 @@ def test_pilar_elastico_contra_a_viga_coluna(gama_f3):
 
 def test_carga_acima_da_critica_e_instavel():
     s, _ = _modelo(P=1.05 * math.pi ** 2 * EI / (4 * L * L) / 1.4, M=0.0)
-    r = nlfg.analisar(s, [COMB], lambda _s, _b: None, nlfg.CriteriosNLFG(gama_f3=1.0))
+    r = nlfg.analisar(s, [COMB], lambda _s, _b, _o: None, nlfg.CriteriosNLFG(gama_f3=1.0))
     assert "NLFG-INSTAVEL" in r.combinacoes[0].erro and not r.ok
 
 
@@ -138,7 +138,7 @@ def test_pilar_armado_contra_o_metodo_geral(obliqua):
     secao = SecaoConcreto.retangular(Concreto(s.materiais[0].fck), lx, ly, _armadura(lx, ly, 0.04, 2.011e-4, 4, 3))
     crit = nlfg.CriteriosNLFG(compr_pilar=0.25, momento_por_gama_f3=True, voltas_rigidez=40)
     comb = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4),))
-    r = nlfg.analisar(s, [comb], lambda _s, _b: nlfg.SecaoArmada(secao, nlfg.PILAR), crit)
+    r = nlfg.analisar(s, [comb], lambda _s, _b, _o: nlfg.SecaoArmada(secao, nlfg.PILAR), crit)
     c = r.combinacoes[0]
     assert c.erro is None and not r.avisos and len(c.rigidez) == 12
     lei = LeiSecao2D(secao, n, 1.1, pico_1_10_fcd=True)
@@ -197,10 +197,10 @@ def test_verificacao_acusa_a_ruptura():
     comb = COMB
     secao = lambda area: SecaoConcreto.retangular(Concreto(s.materiais[0].fck), *_lados(s, dict(s.secoes[0].dimensoes)),
                                                   _armadura(*_lados(s, dict(s.secoes[0].dimensoes)), 0.04, area, 4, 3))
-    forte = nlfg.analisar(s, [comb], lambda _s, _b: nlfg.SecaoArmada(secao(4.9e-4), nlfg.PILAR))
+    forte = nlfg.analisar(s, [comb], lambda _s, _b, _o: nlfg.SecaoArmada(secao(4.9e-4), nlfg.PILAR))
     assert forte.ok and 0.0 < max(forte.combinacoes[0].aproveitamento.values()) <= 1.0
     s2, _ = _modelo(P=500.0, M=0.0, F=60.0)
-    fraco = nlfg.analisar(s2, [comb], lambda _s, _b: nlfg.SecaoArmada(secao(0.5e-4), nlfg.PILAR))
+    fraco = nlfg.analisar(s2, [comb], lambda _s, _b, _o: nlfg.SecaoArmada(secao(0.5e-4), nlfg.PILAR))
     assert not fraco.ok
 
 
@@ -222,7 +222,7 @@ def test_um_quadrante_da_envoltoria_minima_na_secao_simetrica():
     a = nlfg.SecaoArmada(sim, nlfg.PILAR)
     assert nlfg._duas_simetrias(sim)
     crit, memo = nlfg.CriteriosNLFG(), {}
-    um = nlfg._aproveitamento(a, 900.0, 0.0, 0.0, crit, memo)
+    um = nlfg._aproveitamento(a.secao, a.tipo, 900.0, 0.0, 0.0, crit, memo)
     from estructo.concreto.secao.elu import aproveitamento_n_constante
     from estructo.pilares.esbeltez import envoltoria_minima, momento_minimo
     todos = envoltoria_minima(momento_minimo(900.0, 0.20), momento_minimo(900.0, 0.60), 16)
@@ -250,15 +250,15 @@ def test_secoes_do_edificio_na_posicao_da_barra(predio):
     from estructo.analitico import nlfg_edificio as ne
     _proj, ed, r = predio
     snap, res = r.pilares.portico[0], r.pilares.portico[1]
-    d, _ = nlfg.subdividir(snap, nlfg.CriteriosNLFG())
-    secoes = ne.SecoesDoEdificio(ed, r.pilares.resultados, r.vigas)
+    d, dona = nlfg.subdividir(snap, nlfg.CriteriosNLFG())
+    secoes = ne.SecoesDoEdificio(ed, r.pilares.resultados, r.vigas, snap)
     eixos = next(iter(cm.resolver_casos(d).values())).eixos
     por_id, vistos = {q.id: q for q in d.secoes}, {nlfg.PILAR: 0, nlfg.VIGA: 0}
     for b in d.barras:
         tipo = nlfg.tipo_da_barra(b)
         if tipo is None:
             continue
-        a = secoes(d, b)
+        a = secoes(d, b, dona[b.id])
         assert a is not None and a.tipo == tipo and a.secao.barras
         vistos[tipo] += 1
         assert np.allclose(a.secao.centroide, 0.0, atol=1e-9)
@@ -300,3 +300,86 @@ def test_edificio_do_processamento_global(predio):
                    and abs(s.snapshot.no(b.no_i).z - base) < 1e-6]
             fim, ini = (sum(e[b][0] for b in pes) for e in (c.esforcos, c.esforcos_iniciais))
             assert fim == pytest.approx(ini, rel=2e-3)
+
+
+# --- achados da revisão ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("obliqua", [True, False])
+def test_pilar_com_iyz_resolve_com_um_fator_so(obliqua):
+    """Seção com produto de inércia: o solver só aceita o mesmo fator em Iy e Iz, dígito a dígito."""
+    s, _ = _modelo(P=300.0)
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, secoes=tuple(replace(q, iyz=0.2 * min(q.iy, q.iz)) if q.id == b.secao_id else q
+                                            for q in s.secoes)))
+    lados = _lados(s, dict(s.secoes[0].dimensoes))
+    secao = SecaoConcreto.retangular(Concreto(s.materiais[0].fck), *lados, _armadura(*lados, 0.04, 2.011e-4, 4, 3))
+    r = nlfg.analisar(s, [COMB], lambda _s, _b, _o: nlfg.SecaoArmada(secao, nlfg.PILAR),
+                      nlfg.CriteriosNLFG(curva_obliqua=obliqua))
+    c = r.combinacoes[0]
+    assert c.erro is None and len(c.rigidez) == 6
+    for bid, (ey, ez) in c.rigidez.items():
+        assert ey / r.ei_bruta[bid][0] == pytest.approx(ez / r.ei_bruta[bid][1], rel=1e-9)
+
+
+def test_pico_dentro_da_barra_da_viga_entra_na_verificacao(predio):
+    """Oráculo: a subdivisão mais fina, em que as pontas dos pedaços varrem o vão. Com uma só estação por ponta, a de 1 m
+    não via o ponto onde a barra negativa termina."""
+    from estructo.analitico import nlfg_edificio as ne
+    _proj, ed, r = predio
+    snap = r.pilares.portico[0]
+    elu = [c for c in r.pilares.portico[2] if c.finalidade == cb.ELU][:1]
+    pior = []
+    for compr in (1.0, 0.25):
+        s = nlfg.analisar(snap, elu, ne.SecoesDoEdificio(ed, r.pilares.resultados, r.vigas, snap),
+                          nlfg.CriteriosNLFG(compr_viga=compr))
+        assert s.ok == (not s.combinacoes[0].rompidas) and not s.fora
+        pior.append(max(a for b, a in s.combinacoes[0].aproveitamento.items() if s.tipos[b] == nlfg.VIGA))
+    assert pior[0] == pytest.approx(pior[1], rel=0.10)
+
+
+def test_pedacos_levam_o_lance_da_barra_original(predio):
+    """Lances com cota em meio centímetro: o arredondamento da cota não pode mandar um pedaço para o lance de baixo."""
+    from estructo.analitico import nlfg_edificio as ne
+    _proj, ed, r = predio
+    snap = r.pilares.portico[0]
+    snap = replace(snap, nos=tuple(replace(n, z=n.z * 3.755 / 3.0) for n in snap.nos))
+    d, dona = nlfg.subdividir(snap, nlfg.CriteriosNLFG())
+    secoes = ne.SecoesDoEdificio(ed, r.pilares.resultados, r.vigas, snap)
+    lance_de = {b.id: ch for ch, bs in cm._barras_de_pilar(snap).items() for b in bs}
+    vistos = 0
+    for b in d.barras:
+        if nlfg.tipo_da_barra(b) == nlfg.PILAR:
+            assert secoes(d, b, dona[b.id]).secao is r.pilares.resultados[lance_de[dona[b.id]]].escolha.secao
+            vistos += 1
+    assert vistos > len(lance_de)
+
+
+def test_sem_armadura_nao_atesta():
+    s, _ = _modelo()
+    r = nlfg.analisar(s, [COMB], lambda _s, _b, _o: None)
+    assert not r.ok and len(r.fora) == 6
+
+
+def test_ancoragem_reta_reduz_a_barra_e_o_gancho_nao():
+    from types import SimpleNamespace as N
+
+    from estructo.analitico import nlfg_edificio as ne
+    b = N(s0=0.0, s1=4.0, phi=16.0, face="inferior", gancho_e=0.0, gancho_d=20.0, ancorada_e=False, ancorada_d=False)
+    arm = N(barras=[b], marca=lambda _b: 1)
+    f = lambda s: ne._fracao_ancorada(arm, 1, s, lambda _phi, _face: 0.80)
+    assert (f(0.1), f(0.4), f(0.8), f(2.0), f(3.9)) == (0.0, pytest.approx(0.5), 1.0, 1.0, 1.0)
+
+
+def test_viga_de_transicao_sem_armadura_volta_a_rigidez_dela():
+    """O enrijecido (inércia das vigas × fator nas verticais) só dá os esforços iniciais; na 2ª ordem a viga sem EI pela
+    armadura usa a inércia do elástico. Viga em balanço: a flecha final é a do elástico."""
+    s, _ = _modelo(M=0.0)
+    b = s.barras[0]
+    o = replace(b.origem[0], motivo="", papel="barra")
+    viga = ct.com_hash(replace(s, barras=(replace(b, origem=(o,)),)))
+    rijo = ct.com_hash(replace(viga, barras=(replace(viga.barras[0], modificadores=tuple(
+        (c, (f[0], 50 * f[1], 50 * f[2], f[3])) for c, f in viga.barras[0].modificadores)),)))
+    topo = max(s.nos, key=lambda n: n.z).id
+    crit = nlfg.CriteriosNLFG(nlg=False)
+    u = [nlfg.analisar(q, [COMB], lambda _s, _b, _o: None, crit, elastico=e).combinacoes[0].deslocamentos[topo][0]
+         for q, e in ((viga, None), (rijo, viga), (rijo, None))]
+    assert u[1] == pytest.approx(u[0], rel=1e-9) and u[2] == pytest.approx(u[0] / 50, rel=1e-6)

@@ -8,12 +8,14 @@ posição deslocada (P-Δ). Vãos e lances são subdivididos, e a deformada entr
 Passos por combinação de ELU (`analisar`):
 1. pórtico subdividido (`subdividir`): lances em barras de até 0,50 m e vigas de até 1,00 m; cargas nas mesmas posições;
 2. esforços iniciais lineares com a rigidez do modelo (15.7.3) e a soma da combinação;
-3. EI de cada barra pelos esforços do meio dela, no diagrama de 2ª ordem com pico 1,10·fcd (15.3.1). Pilares: curva
+3. EI de cada barra pela média dos esforços das duas pontas dela (como o TQS; a parcela qℓ²/8 do pedaço, pequena com barras
+   de até 1 m, fica fora da rigidez e entra na verificação), no diagrama de 2ª ordem com pico 1,10·fcd (15.3.1). Pilares: curva
    traçada com N/γf3 e lida em Md; com `momento_por_gama_f3`, em Md/γf3 (Figura 15.1; a leitura em Md dá curvatura maior
    e EI menor). Vigas: N e M de cálculo inteiros, com a força normal do pórtico. Curva oblíqua (a curvatura vetorial do
-   par Mx, My) ou reta (rigidez secante em MRd/γf3, uma direção de cada vez);
+   par Mx, My) ou reta (rigidez secante em MRd/γf3 nos pilares e em MRd nas vigas, uma direção de cada vez);
 4. casos resolvidos com essa EI e K + KG(N/γf3), com o N atualizado até os deslocamentos pararem;
-5. verificação da seção nas pontas de cada barra (flexão composta oblíqua, 17.2) com os esforços finais.
+5. verificação da seção (flexão composta, 17.2) com os esforços finais: nas pontas das barras de pilar e em cinco pontos
+   de cada barra de viga, com a armadura de cada ponto.
 
 γf3 na matriz geométrica: com as ações ÷ γf3 e os efeitos × γf3 (15.3.1), M = γf3·(M1/γf3 + N/γf3·v) = M1 + (N/γf3)·v',
 v' = γf3·v: resolver com as ações de cálculo inteiras e KG(N/γf3) dá os esforços finais certos, e o deslocamento físico é
@@ -21,7 +23,8 @@ v'/γf3 (`deslocamentos` já sai dividido).
 
 Barra sem armadura detalhada (ou cujo equilíbrio não fecha) fica com a rigidez inicial, com aviso. Direção com
 |Md| < 1 kN·m no meio da barra (ponto de momento nulo) não tem curvatura que defina a secante: fica com EIc (D-2744).
-A área, a torção e a rigidez lateral das vigas não mudam. Cortante e torção não são verificados aqui.
+A área, a torção e a rigidez lateral das vigas não mudam. Cortante, torção e o momento
+lateral das vigas não são verificados aqui.
 """
 from __future__ import annotations
 
@@ -34,6 +37,7 @@ import numpy as np
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico import desaprumo as dp
+from estructo.analitico import vtn as vt
 from estructo.analitico.modelo_vi import _cargas_nos_pedacos
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
@@ -42,6 +46,7 @@ from estructo.concreto.secao.materiais import DIAGRAMA_SEGUNDA_ORDEM
 VIGA, PILAR = "viga", "pilar"
 M_NULO = 0.980665            # kN·m de cálculo (0,1 tf·m): abaixo disso a secante da direção não se define (D-2744)
 MAX_ITERACOES = 30
+ESTACOES_VIGA = (0.0, 0.25, 0.5, 0.75, 1.0)
 
 
 class Instavel(ValueError):
@@ -84,6 +89,11 @@ class SecaoArmada:
     secao: object
     tipo: str
     rotacao: float = 0.0
+    # ((posição na barra, 0 a 1; seção armada ali), ...) da verificação; vazio = `secao` nas estações padrão
+    estacoes: tuple = ()
+
+    def verificacao(self) -> tuple:
+        return self.estacoes or tuple((x, self.secao) for x in (ESTACOES_VIGA if self.tipo == VIGA else (0.0, 1.0)))
 
 
 @dataclass
@@ -112,8 +122,16 @@ class ResultadoNLFG:
     avisos: list[str]
 
     @property
+    def fora(self) -> list[str]:
+        """Barras de viga e de pilar sem verificação em alguma combinação resolvida."""
+        feitas = [r.aproveitamento.keys() for r in self.combinacoes if r.erro is None]
+        return [b for b in self.tipos if not all(b in f for f in feitas)]
+
+    @property
     def ok(self) -> bool:
-        return bool(self.combinacoes) and all(r.erro is None and not r.rompidas for r in self.combinacoes)
+        """Todas as barras verificadas em todas as combinações, sem ruptura. Com barra `fora`, False: não se atesta."""
+        return (bool(self.combinacoes) and all(r.erro is None and not r.rompidas for r in self.combinacoes)
+                and not self.fora)
 
     def media(self, tipo: str, combinacao: str | None = None) -> float | None:
         """Média de EI/EIc das barras do tipo (nas vigas só a flexão vertical), de uma combinação ou de todas."""
@@ -263,6 +281,9 @@ def rigidez_da_barra(sec: SecaoArmada, secao, esforco, eixos, ei_c: tuple[float,
         if eix is None or eiy is None:
             return None
         eis = [1.0 / (float(e @ a) ** 2 / eix + float(e @ b) ** 2 / eiy) for e in (y, z)]
+        if iyz:                                     # um fator só (abaixo), o menor
+            f = min(eis[0] / ei_c[0], eis[1] / ei_c[1])
+            eis = [f * ei_c[0], f * ei_c[1]]
     else:
         m = (my_l, mz_l)
         g_m = g if crit.momento_por_gama_f3 else 1.0
@@ -305,7 +326,7 @@ def _duas_simetrias(secao) -> bool:
     return all((-x + 0.0, y, f) in pontos and (x, -y + 0.0, f) in pontos for x, y, f in pontos)
 
 
-def _aproveitamento(sec: SecaoArmada, n: float, mx: float, my: float, crit: CriteriosNLFG, memo: dict) -> float:
+def _aproveitamento(secao, tipo: str, n: float, mx: float, my: float, crit: CriteriosNLFG, memo: dict) -> float:
     """S/R da seção em (N, Mx, My) com N constante (17.2) e, nos pilares, também o da envoltória do M1d,mín
     (11.3.3.4.3), guardado em `memo` por seção e N arredondado para cima ao kN (as barras do lance têm quase o mesmo N)."""
     from estructo.concreto.secao.elu import ForaDaCurva, aproveitamento_n_constante
@@ -313,24 +334,24 @@ def _aproveitamento(sec: SecaoArmada, n: float, mx: float, my: float, crit: Crit
 
     def de(n, pontos):
         try:
-            return max(aproveitamento_n_constante(sec.secao, n, x, y) for x, y in pontos)
+            return max(aproveitamento_n_constante(secao, n, x, y) for x, y in pontos)
         except (ForaDaCurva, ValueError):
             return math.inf
 
     # as duas barras que chegam ao mesmo nó dão o mesmo ponto
-    chave = (id(sec.secao), round(n, 3), round(mx, 3), round(my, 3))
+    chave = (id(secao), round(n, 3), round(mx, 3), round(my, 3))
     if chave not in memo:
         memo[chave] = de(n, [(mx, my)])
     pior = memo[chave]
-    if sec.tipo == PILAR and crit.momento_minimo and n > 0.0:
+    if tipo == PILAR and crit.momento_minimo and n > 0.0:
         nd = float(math.ceil(n))
-        chave = (id(sec.secao), nd)
+        chave = (id(secao), nd)
         if chave not in memo:
-            e = sec.secao.extremos()
+            e = secao.extremos()
             bx, hy = (float(e[:, k].max() - e[:, k].min()) for k in (0, 1))
             pontos = envoltoria_minima(momento_minimo(nd, hy), momento_minimo(nd, bx), 16)
             # seção com dois eixos de simetria: um quadrante basta
-            memo[chave] = de(nd, pontos[:5] if _duas_simetrias(sec.secao) else pontos)
+            memo[chave] = de(nd, pontos[:5] if _duas_simetrias(secao) else pontos)
         pior = max(pior, memo[chave])
     return pior
 
@@ -339,11 +360,17 @@ def _aproveitamento(sec: SecaoArmada, n: float, mx: float, my: float, crit: Crit
 def _com_rigidez(snap, rigidez: dict, ei_1: dict) -> ct.AnalysisSnapshot:
     """As barras de `rigidez` com os fatores de Iy e Iz trocados em todos os conjuntos (área, torção e, nas vigas, a
     lateral do conjunto)."""
-    barras = tuple(b if b.id not in rigidez else replace(b, inercia_faixas=None, modificadores=tuple(
-        (c, (f[0], rigidez[b.id][0] / ei_1[b.id][0],
-             f[2] if rigidez[b.id][1] is None else rigidez[b.id][1] / ei_1[b.id][1], f[3])) for c, f in b.modificadores))
-        for b in snap.barras)
-    return replace(snap, barras=barras, hash="")
+    barras = []
+    for b in snap.barras:
+        if b.id in rigidez:
+            (ey, ez), (by, bz) = rigidez[b.id], ei_1[b.id]
+            fy, fz = ey / by, None if ez is None else ez / bz
+            if fz is not None and math.isclose(fy, fz, rel_tol=1e-9):
+                fz = fy                             # a seção com Iyz exige o mesmo fator, dígito a dígito (`_giravel`)
+            b = replace(b, inercia_faixas=None, modificadores=tuple(
+                (c, (f[0], fy, f[2] if fz is None else fz, f[3])) for c, f in b.modificadores))
+        barras.append(b)
+    return replace(snap, barras=tuple(barras), hash="")
 
 
 def _somar(partes) -> dict:
@@ -364,6 +391,11 @@ def _meio(e) -> tuple[float, float, float]:
     return float(-e[0] + e[6]) / 2.0, float(-e[4] + e[10]) / 2.0, float(-e[5] + e[11]) / 2.0
 
 
+def _rotulo(snap, b) -> str:
+    i, j = snap.no(b.no_i), snap.no(b.no_j)
+    return f"{tipo_da_barra(b)} em ({(i.x + j.x) / 2:.2f}; {(i.y + j.y) / 2:.2f}; {(i.z + j.z) / 2:.2f})"
+
+
 def _vezes(v, f: float):
     return None if v is None else tuple(f * x for x in v)
 
@@ -372,7 +404,6 @@ def _mesclar(snap: ct.AnalysisSnapshot, comb) -> ct.AnalysisSnapshot:
     """O snapshot com um caso só por conjunto de rigidez, com as cargas da combinação já fatoradas. Com a rigidez e o N da
     combinação fixos, a soma das cargas dá a soma das respostas, e são duas ou três soluções em vez de uma por caso. O
     hiperestático de protensão fica à parte (rigidez axial própria, D-2023)."""
-    from estructo.analitico import vtn as vt
     de = {c.id: c for c in snap.casos}
     fator, novo, casos = {}, {}, {}
     for caso, f in comb.parcelas:
@@ -394,32 +425,36 @@ def _mesclar(snap: ct.AnalysisSnapshot, comb) -> ct.AnalysisSnapshot:
                    deformacoes_impostas=com(snap.deformacoes_impostas, "curvatura", escalares=("eps",)))
 
 
-def _resolver(mesclado: ct.AnalysisSnapshot, crit: CriteriosNLFG, normais: dict, f_kg: float) -> tuple[dict, dict, int]:
-    """Deslocamentos e esforços da combinação com K + KG(N·f_kg), N atualizado até a posição de equilíbrio."""
-    from estructo.analitico import vtn as vt
+def _resolver(mesclado: ct.AnalysisSnapshot, crit: CriteriosNLFG, normais: dict, f_kg: float) -> tuple[dict, dict, int, list]:
+    """Deslocamentos, esforços, iterações e resultados por conjunto da combinação com K + KG(N·f_kg), N atualizado até a posição de equilíbrio."""
     antes = None
     for it in range(1, MAX_ITERACOES + 1):
         kg = {b: n * f_kg for b, n in normais.items()} if crit.nlg else None
         try:
-            rs = vt.resolver_casos(mesclado, lambda s, c, kg=kg: ss.resolver_snapshot(s, c, normais=kg)).values()
+            rs = list(vt.resolver_casos(mesclado, lambda s, c, kg=kg: ss.resolver_snapshot(s, c, normais=kg)).values())
         except nu.Mecanismo as erro:
             raise Instavel(f"sem posição de equilíbrio ({erro})") from erro
         desl = _somar((1.0, r.deslocamentos) for r in rs)
         esf = _somar((1.0, r.esforcos) for r in rs)
         if not crit.nlg:
-            return desl, esf, it
+            return desl, esf, it, rs
         u = np.array([v[:3] for v in desl.values()])
         if antes is not None and np.max(np.abs(u - antes)) <= 1e-4 * max(np.max(np.abs(u)), 1e-9):
-            return desl, esf, it
+            return desl, esf, it, rs
         antes, normais = u, _normais(esf)
     raise Instavel(f"os deslocamentos não param em {MAX_ITERACOES} iterações")
 
 
-def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.AnalysisSnapshot, ct.BarraAnalitica], object],
-             crit: CriteriosNLFG = CriteriosNLFG(), andamento=None) -> ResultadoNLFG:
-    """A análise do cabeçalho para cada combinação de ELU. `secao_de(snapshot subdividido, barra)` devolve a `SecaoArmada`
-    da barra ou None (sem armadura detalhada)."""
-    snap2, _dona = subdividir(snap, crit)
+def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.AnalysisSnapshot, ct.BarraAnalitica, str], object],
+             crit: CriteriosNLFG = CriteriosNLFG(), andamento=None,
+             elastico: ct.AnalysisSnapshot | None = None) -> ResultadoNLFG:
+    """A análise do cabeçalho para cada combinação de ELU. `secao_de(snapshot subdividido, barra, id da barra original)`
+    devolve a `SecaoArmada` da barra ou None (sem armadura detalhada).
+
+    `elastico`: o pórtico sem o enrijecimento das vigas de transição, quando `snap` é o enrijecido. O enrijecido dá só os
+    esforços iniciais: na 2ª ordem as vigas que ficam sem EI pela armadura voltam à rigidez delas, e o hiperestático de
+    protensão é o do elástico também no começo (D-1848)."""
+    snap2, dona = subdividir(snap, crit)
     tipos = {b.id: t for b in snap2.barras if (t := tipo_da_barra(b)) is not None}
     secoes = {s.id: s for s in snap2.secoes}
     mats = {m.id: m for m in snap2.materiais}
@@ -431,10 +466,10 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
         s, m = secoes[b.secao_id], mats[b.material_id]
         e = ss.modulos(m.fck)[0] * m.fator_e
         ei_1[b.id] = (e * s.iy, e * s.iz)
-        iyz[b.id] = abs(s.iyz) > 1e-9 * max(s.iy, s.iz)
+        iyz[b.id] = ss._com_iyz(s)
         if not (crit.nlf_vigas if t == VIGA else crit.nlf_pilares):
             continue
-        a = secao_de(snap2, b)
+        a = secao_de(snap2, b, dona[b.id])
         if a is None:
             sem[t] += 1
         else:
@@ -446,7 +481,16 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
                     + (ct.Parametro("p_delta_matriz_consistente", 1.0, "NLFG"),))
     f_kg = dp.fator_modulo_tf_tqs(snap2) / crit.gama_f3          # D-1961 e D-2600, como o P-Δ
     linear = cm.resolver_casos(snap2)
+    final = snap2
+    if elastico is not None:
+        mods = {b.id: b.modificadores for b in elastico.barras}
+        final = replace(snap2, hash="", barras=tuple(
+            replace(b, modificadores=mods[dona[b.id]]) if tipos.get(b.id) == VIGA else b for b in snap2.barras))
+        sem_mulaxi = [c.id for c in snap2.casos if c.id in vt.CASOS_SEM_MULAXI]
+        if sem_mulaxi:
+            linear.update(vt.resolver_casos(final, ss.resolver_snapshot, sem_mulaxi))
     eixos = next(iter(linear.values())).eixos
+    barra_de = {b.id: b for b in snap2.barras}
     saida: list[ResultadoCombinacao] = []
     memo: dict = {}
     for k, comb in enumerate(combinacoes):
@@ -455,7 +499,7 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
         esf = _somar((f, linear[c].esforcos) for c, f in comb.parcelas)
         r.esforcos_iniciais = {b: tuple(map(float, v)) for b, v in esf.items()}
         falhas: list[str] = []
-        mesclado = _mesclar(snap2, comb)
+        mesclado = _mesclar(final, comb)
         try:
             for _volta in range(crit.voltas_rigidez):
                 nova, falhas = {}, []
@@ -472,7 +516,8 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
                     avisos.append(f"NLFG-VOLTAS: {comb.nome}: a rigidez não parou em {crit.voltas_rigidez} voltas (perto "
                                   "do limite de estabilidade ou poucas voltas); esforços da última volta")
                 r.rigidez = nova
-                desl, esf, r.iteracoes = _resolver(_com_rigidez(mesclado, nova, ei_1), crit, _normais(esf), f_kg)
+                resolvido = _com_rigidez(mesclado, nova, ei_1)
+                desl, esf, r.iteracoes, rs = _resolver(resolvido, crit, _normais(esf), f_kg)
         except Instavel as erro:
             r.erro = f"NLFG-INSTAVEL: {comb.nome}: {erro}"
             avisos.append(r.erro)
@@ -482,7 +527,8 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
                 andamento(k + 1, len(combinacoes))
         if falhas:
             avisos.append(f"NLFG-RIGIDEZ-INICIAL: {comb.nome}: {len(falhas)} barra(s) sem equilíbrio na relação N-M-1/r "
-                          "ficaram com a rigidez inicial")
+                          "ficaram com a rigidez do pórtico: " + ", ".join(_rotulo(snap2, barra_de[b]) for b in falhas[:6])
+                          + (" e outras" if len(falhas) > 6 else ""))
         r.esforcos = {b: tuple(map(float, v)) for b, v in esf.items()}
         g = crit.gama_f3 if crit.nlg else 1.0
         r.deslocamentos = {n: tuple(float(x) / g for x in v) for n, v in desl.items()}
@@ -491,11 +537,18 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
                 va, vb = _versores(a, eixos[bid])
                 y, z = np.array(eixos[bid][1]), np.array(eixos[bid][2])
                 e, pior = esf[bid], 0.0
-                for q, sinal in ((0, -1.0), (6, 1.0)):
-                    n = -sinal * float(e[q])
-                    vet = sinal * (e[q + 4] * y + e[q + 5] * z)
+                for x, secao in a.verificacao():
+                    if x <= 0.0:
+                        s = -e[:6]
+                    elif x >= 1.0:
+                        s = e[6:]
+                    else:
+                        est = cm.Estacao(bid, x * cm._comprimento(resolvido, barra_de[bid]), "dir")
+                        s = sum(np.asarray(cm.esforcos_na_estacao(resolvido, q, est)) for q in rs)
+                    vet = s[4] * y + s[5] * z
                     mx, my = -float(vet @ va), -float(vet @ vb)
-                    pior = max(pior, _aproveitamento(a, n, mx, 0.0 if a.tipo == VIGA else my, crit, memo))
+                    pior = max(pior, _aproveitamento(secao, a.tipo, -float(s[0]), mx, 0.0 if a.tipo == VIGA else my,
+                                                     crit, memo))
                 r.aproveitamento[bid] = pior
     return ResultadoNLFG(snap2, tipos, ei_1, saida, avisos)
 

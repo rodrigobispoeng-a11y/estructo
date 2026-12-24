@@ -3,9 +3,9 @@ do VTN, como o Pórtico NLFG do TQS) e a seção com a armadura detalhada de cad
 
 - Pilar: a seção e o arranjo escolhidos no dimensionamento do lance, na posição dele na planta (o mesmo giro da
   `pilares.dimensionamento.dimensionar_lance_do_modelo`).
-- Viga: as barras que passam no meio da barra do pórtico, nas posições do corte do detalhe (`vigas.armacao.cortes`), com a
-  mesa colaborante da entrada da viga, simétrica (só a flexão vertical usa a seção). Barra que passa no corte conta com a
-  área inteira, mesmo dentro do comprimento de ancoragem.
+- Viga: as barras que passam em cada ponto, nas posições do corte do detalhe (`vigas.armacao.cortes`), com a mesa
+  colaborante da entrada da viga, simétrica (só a flexão vertical usa a seção). Na rigidez a barra conta inteira; na
+  verificação, só a parte da força que a ancoragem reta desenvolve até ali.
 
 Fora (None, a barra fica com a rigidez inicial e sem verificação): viga protendida (a relação N-M-1/r não leva a armadura
 ativa), lâmina de pilar-parede (o arranjo é do pilar inteiro), elemento sem detalhe.
@@ -50,29 +50,32 @@ def analisar(projeto, edificio, pilares: dict, vigas: dict, portico, andamento=N
     crit, total, saida = criterios(projeto, edificio), len(elu) * len(modelos), []
     for i, (s, cs) in enumerate(modelos):
         passo = None if andamento is None else (lambda k, _n, i=i: andamento(i * len(elu) + k, total))
-        saida.append(nlfg.analisar(s, cs, SecoesDoEdificio(edificio, pilares, vigas), crit, passo))
+        saida.append(nlfg.analisar(s, cs, SecoesDoEdificio(edificio, pilares, vigas, s), crit, passo,
+                                   elastico=None if enrijecido is None else snap))
     return saida
 
 
 class SecoesDoEdificio:
     """`secao_de` do `nlfg.analisar` a partir dos resultados do Processamento global: `pilares` = `ProcessamentoPilares.
-    resultados` ({(pilar, lance): ResultadoPilar}); `vigas` = {pavimento: `ProcessamentoGrelha`}."""
+    resultados` ({(pilar, lance): ResultadoPilar}); `vigas` = {pavimento: `ProcessamentoGrelha`}; `portico`: o snapshot
+    antes da subdivisão, que diz o lance de cada barra."""
 
-    def __init__(self, edificio, pilares: dict, vigas: dict):
+    def __init__(self, edificio, pilares: dict, vigas: dict, portico):
         self.edificio, self.pilares, self.vigas = edificio, pilares, vigas
         self._por_id = {p.id: p for p in edificio.pilares}
         self._snap = None
-        self._secoes: dict[str, nlfg.SecaoArmada] = {}
+        self._das_vigas: dict[str, nlfg.SecaoArmada] = {}
+        self._dos_pilares = self._pilares(portico)
 
-    def __call__(self, snap, barra) -> nlfg.SecaoArmada | None:
+    def __call__(self, snap, barra, original: str) -> nlfg.SecaoArmada | None:
         if self._snap is not snap:
-            self._snap = snap
-            self._secoes = {**self._dos_pilares(snap), **self._das_vigas(snap)}
-        return self._secoes.get(barra.id)
+            self._snap, self._das_vigas = snap, self._vigas(snap)
+        return self._dos_pilares.get(original) or self._das_vigas.get(barra.id)
 
-    def _dos_pilares(self, snap) -> dict:
+    def _pilares(self, portico) -> dict:
+        """{barra do pórtico antes da subdivisão: seção}: todos os pedaços levam a armadura do lance da barra de origem."""
         saida = {}
-        for (pilar_id, lance), barras in _lances(snap).items():
+        for (pilar_id, lance), barras in cm._barras_de_pilar(portico).items():
             pilar = self._por_id.get(pilar_id)
             r = self.pilares.get((pilar_id, lance)) or self.pilares.get((pilar_id, lance.partition("#")[0]))
             escolha = getattr(r, "escolha", None)
@@ -91,14 +94,14 @@ class SecoesDoEdificio:
         geo, lc = equivalente(p, p.lance(planta))
         return math.degrees(geo.angulo) + geometria_do_lance(geo, lc)[5]
 
-    def _das_vigas(self, snap) -> dict:
+    def _vigas(self, snap) -> dict:
         grupos: dict[tuple[str, str], list] = {}
         offsets = {o.id: o.vetor for o in snap.offsets}
         for b in snap.barras:
             if nlfg.tipo_da_barra(b) == nlfg.VIGA:
-                (xi, yi, _zi), (xj, yj, _zj) = nlfg.pontas(snap, b, offsets)
+                pi, pj = nlfg.pontas(snap, b, offsets)
                 grupos.setdefault((snap.no(b.no_j).planta_id, b.origem[0].elemento_id), []).append(
-                    (b.id, (0.5 * (xi + xj), 0.5 * (yi + yj))))
+                    (b.id, pi[:2], pj[:2]))
         saida = {}
         for (planta, viga_id), barras in grupos.items():
             proc = self.vigas.get(planta)
@@ -109,67 +112,74 @@ class SecoesDoEdificio:
         return saida
 
 
-def _lances(snap) -> dict:
-    """Como `combinacoes._barras_de_pilar`, mas a planta do lance vem de quem é dono da barra inteira (os nós criados na
-    subdivisão levam a planta do nó de baixo)."""
-    topo: dict[tuple, str] = {}
-    grupos: dict[tuple, list] = {}
-    for b in snap.barras:
-        if nlfg.tipo_da_barra(b) != nlfg.PILAR:
-            continue
-        o = b.origem[0]
-        no = snap.no(b.no_j)
-        grupos.setdefault((o.elemento_id, o.ocorrencia, _base(snap, b)), []).append(b)
-        chave = (o.elemento_id, o.ocorrencia, _base(snap, b))
-        if chave not in topo or no.z > snap.no(topo[chave]).z:
-            topo[chave] = no.id
-    plantas: dict[tuple, set] = {}
-    for (p, oc, _z), no in topo.items():
-        plantas.setdefault((p, snap.no(no).planta_id), set()).add(oc)
-    saida: dict[tuple[str, str], list] = {}
-    for (p, oc, z), barras in grupos.items():
-        planta = snap.no(topo[(p, oc, z)]).planta_id
-        lance = planta if len(plantas[(p, planta)]) == 1 else f"{planta}#{oc}"
-        saida.setdefault((p, lance), []).extend(barras)
-    return saida
-
-
-def _base(snap, b) -> float:
-    """Cota da base do lance: a da base da barra menos o começo do intervalo dela (m a partir da base do lance)."""
-    ini = b.origem[0].intervalo
-    return round(min(snap.no(b.no_i).z, snap.no(b.no_j).z) - (ini[0] if ini else 0.0), 2)
-
-
 def secoes_da_viga(vp, barras) -> dict[str, nlfg.SecaoArmada]:
-    """{barra: seção armada} de uma viga; `barras` = [(id, (x, y) do meio da barra na planta)]."""
-    from estructo.concreto.secao import Concreto, SecaoConcreto
-    from estructo.concreto.secao.geometria import Barra
+    """{barra: seção armada} de uma viga; `barras` = [(id, ponta i, ponta j)] na planta. A rigidez usa o corte do meio da
+    barra; a verificação, o de cada estação, com a área das barras reduzida dentro da ancoragem reta."""
+    from estructo.concreto.secao import Concreto
     from estructo.concreto.secao.materiais import Aco
     from estructo.vigas import armacao as am
     from estructo.vigas.entrada import posicao_no_eixo
     ent, par = vp.dimensionamento.entrada, vp.dimensionamento.parametros
     k = 1.0 / math.cos(ent.inclinacao)
+
+    def em(p) -> float:
+        return min(max(posicao_no_eixo(ent.eixo, p)[0] * k, ent.s_inicio), ent.s_fim)
+
     s_de = {}
-    for bid, p in barras:
-        s = posicao_no_eixo(ent.eixo, p)[0] * k
-        s_de[bid] = min(max(s, ent.s_inicio), ent.s_fim)
-    pedidos = tuple((s, "") for s in sorted(set(s_de.values())))
+    for bid, pi, pj in barras:
+        si, sj = em(pi), em(pj)
+        s_de[bid] = tuple((x, round(si + x * (sj - si), 6)) for x in nlfg.ESTACOES_VIGA)
+    pedidos = tuple((s, "") for s in sorted({s for v in s_de.values() for _x, s in v}))
     cortes = am.cortes(vp.armacao, replace(vp.dimensionamento, entrada=replace(ent, cortes_extras=pedidos)))
     por_s = {round(c.s, 6): c for c in cortes if c.secao == am.CORTE_PEDIDO}
-    concreto, aco = Concreto(par.fck), Aco(fyk=par.fyk)
-    memo, saida = {}, {}
-    for bid, s in s_de.items():
-        c = por_s.get(round(s, 6))
+    concreto, aco, lb = Concreto(par.fck), Aco(fyk=par.fyk), am._lb_porta(vp.dimensionamento)
+    memo: dict = {}
+
+    def secao(s: float, ancorada: bool):
+        c = por_s.get(s)
         if c is None or not c.barras:
+            return None
+        if (s, ancorada) not in memo:
+            fracao = (lambda q: _fracao_ancorada(vp.armacao, q.marca, s, lb)) if ancorada else (lambda _q: 1.0)
+            memo[s, ancorada] = _secao_do_corte(c, ent.mesa_em(s), concreto, aco, fracao)
+        return memo[s, ancorada]
+
+    saida = {}
+    for bid, estacoes in s_de.items():
+        meio = secao(estacoes[len(estacoes) // 2][1], False)
+        verificar = tuple((x, secao(s, True)) for x, s in estacoes)
+        if meio is not None and all(q is not None for _x, q in verificar):
+            saida[bid] = nlfg.SecaoArmada(meio, nlfg.VIGA, estacoes=verificar)
+    return saida
+
+
+def _secao_do_corte(c, mesa, concreto, aco, fracao):
+    from estructo.concreto.secao import SecaoConcreto
+    from estructo.concreto.secao.geometria import Barra
+    bw, h = c.bw * CM, c.h * CM
+    contorno = _contorno(bw, h, mesa)
+    yg = SecaoConcreto(concreto, [contorno]).centroide[1]
+    barras = []
+    for q in c.barras:
+        phi = q.phi * math.sqrt(fracao(q))
+        if phi >= 3.0:                              # menos que isso não conta (limite do `geometria.Barra`)
+            barras.append(Barra(q.x * CM - bw / 2.0, q.y * CM - yg, phi, aco))
+    return SecaoConcreto(concreto, [[(x, y - yg) for x, y in contorno]], [], barras)
+
+
+def _fracao_ancorada(armacao, marca: int, s: float, lb) -> float:
+    """Fração da força de escoamento que a barra desenvolve em s: σs/fyd = distância à ponta reta/ℓb (9.4.2.4 e 9.4.2.5),
+    nada antes de ℓb,mín. Ponta com gancho conta ancorada. Com mais de uma peça da marca em s, a menor."""
+    saida = 1.0
+    for b in armacao.barras:
+        if armacao.marca(b) != marca or not b.s0 - 1e-6 <= s <= b.s1 + 1e-6:
             continue
-        if c.s not in memo:
-            bw, h = c.bw * CM, c.h * CM
-            contorno = _contorno(bw, h, ent.mesa_em(s))
-            yg = SecaoConcreto(concreto, [contorno]).centroide[1]
-            memo[c.s] = nlfg.SecaoArmada(SecaoConcreto(
-                concreto, [[(x, y - yg) for x, y in contorno]], [],
-                [Barra(q.x * CM - bw / 2.0, q.y * CM - yg, q.phi, aco) for q in c.barras]), nlfg.VIGA)
-        saida[bid] = memo[c.s]
+        pontas = ([] if b.gancho_e > 0 or b.ancorada_e else [s - b.s0]) + (
+            [] if b.gancho_d > 0 or b.ancorada_d else [b.s1 - s])
+        if pontas:
+            d, l_b = min(pontas), lb(b.phi, b.face)
+            minimo = max(0.3 * l_b, 10.0 * b.phi / 1000.0, 0.10)
+            saida = min(saida, 0.0 if d < minimo - 1e-9 else min(1.0, d / l_b))
     return saida
 
 

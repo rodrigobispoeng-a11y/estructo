@@ -56,3 +56,22 @@ def test_calculadora_usa_a_taxa_do_criterio():
                        estribo_mm=5.0, n=3000.0, opcoes=OpcoesPilar(taxa_maxima=taxa))
         with pytest.raises(SemArranjo, match=teto):
             calcular(d)
+
+
+def test_verificar_secao_usa_a_taxa_do_criterio():
+    """AUD (24/12/2026): 20 × 50 cm com 18 φ 25 (As = 18·4,909 = 88,36 cm²; Ac = 1000 cm²): acima de 8 % (80 cm²) e abaixo de 9 %
+    (90 cm²). Com o critério em 9 %, o «Verificar seção» reprovava um arranjo que o dimensionamento aceita."""
+    from estructo.pilares import verificar_secao as vs
+    barras = [(x, y, 25.0) for x in (-0.06, 0.0, 0.06) for y in (-0.20, -0.12, -0.04, 0.04, 0.12, 0.20)]
+    s, casos = secao([Barra(*b) for b in barras]), [("C1", 1000.0, 0.0, 0.0, 0.0, 10.0)]
+    r8, r9 = vs.verificar(s, barras, casos), vs.verificar(s, barras, casos, 0.09)
+    assert r8.as_ * 1e4 == pytest.approx(88.36, abs=0.01)
+    assert r8.as_max * 1e4 == pytest.approx(80.0) and not r8.ok
+    assert r9.as_max * 1e4 == pytest.approx(90.0) and r9.ok
+
+
+@pytest.mark.parametrize("taxa, texto", [(0.08, "= 0,08·Ac"), (0.09, "= 0,09·Ac"), (0.085, "= 0,085·Ac")])
+def test_memorial_escreve_a_taxa_do_criterio(taxa, texto):
+    from estructo.pilares.memoria_pilar import _verificacao_arranjo
+    v = por_item(verificar_arranjo(secao(DEZ_25), [("C1", 1000.0, 0.0, 0.0)], taxa_maxima=taxa))["17.3.5.3.2"]
+    assert texto in _verificacao_arranjo(v).expressao

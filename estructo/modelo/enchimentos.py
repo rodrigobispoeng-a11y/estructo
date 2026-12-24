@@ -298,7 +298,10 @@ def contorno_da_cubeta(forma: FormaNervura, angulo: float, vazio, face: str = "p
     ex, ey = escolha(xi, xs), escolha(yi, ys)
     cx, cy = vazio.centro
     cantos = [(-ex / 2, -ey / 2), (ex / 2, -ey / 2), (ex / 2, ey / 2), (-ex / 2, ey / 2)]
-    return [(cx + x, cy + y) for x, y in (_girar(c, angulo) for c in cantos)]
+    a = math.radians(angulo)
+    c, s = math.cos(a), math.sin(a)
+    # EM.31: a conta de `_girar` em volta da origem, com o cosseno e o seno uma vez só (os mesmos números)
+    return [(cx + (0.0 + c * x - s * y), cy + (0.0 + s * x + c * y)) for x, y in cantos]
 
 
 def _int(pontos: Iterable[Ponto]) -> list[tuple[int, int]]:
@@ -1217,6 +1220,21 @@ def cubetas_da_laje(laje) -> list[CubetaNaPlanta]:
         saida.append(CubetaNaPlanta(id_da_cubeta(laje.id, k), laje.id, tuple(externo),
                                     tuple(interno) if interno != externo else (), f"{laje.nome}-C{k + 1}",
                                     n.forma.nome, tuple(v.centro), laje.tipo))
+    return saida
+
+
+def pegadas_da_laje(laje) -> list[tuple[str, tuple[Ponto, ...]]]:
+    """EM.31: (ID, contorno da pegada) dos vazios de `cubetas_da_laje`, sem a face menor nem os textos (os sólidos)."""
+    n = laje.nervura
+    if n is None or not n.vazios or validar_forma(n.forma):
+        return []
+    saida = []
+    for k, v in enumerate(n.vazios):
+        try:
+            contorno = tuple(contorno_da_cubeta(n.forma, n.angulo, v))
+        except (TypeError, ValueError):
+            continue
+        saida.append((id_da_cubeta(laje.id, k), contorno))
     return saida
 
 

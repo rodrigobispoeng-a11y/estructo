@@ -99,6 +99,9 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
         if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
             continue          # TR.2 (D-1392): o painel de um trecho da treliçada recortada só lê as linhas dele
+        e0, e1 = painel.eixos(d)
+        if not e0 - 1e-3 <= (getattr(snap.no(b.no_i), d) + getattr(snap.no(b.no_j), d)) / 2 <= e1 + 1e-3:
+            continue          # a outra perna da laje em U, na mesma linha
         lidas.append((b, d, transversal, cm.estacoes(snap, b.id)))
     # PG.73: ΣMy de cada combinação (superposição) em todas as estações das barras, em bloco (mesmo valor bit a bit)
     mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, ests) for b, _d, _t, ests in lidas], 4) \

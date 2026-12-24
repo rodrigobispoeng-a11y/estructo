@@ -38,14 +38,12 @@ alguns mm a mais; ρ = n·(π·Ø²/4)/(π·D²/4) = n·Ø²/D²):
      (múltiplo de 5 cm); Ø25 → h ≥ 1,00 + c 0,05 + Øt 0,0125 (estribo Ø12,5) + Ø_sup 0,010 (Ø10) =
      1,0725 → 1,10 m.
 """
-import copy
 import json
 import math
 
 import pytest
 
 from estructo.fundacoes.cortinas.motor import estabilidade as EST
-from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor import secao as S
 from estructo.fundacoes.cortinas.motor.cortina import predimensionamento as PD
@@ -283,24 +281,6 @@ def test_t2_volta_a_sugestao_anterior_sem_os_limites():
 
 
 # ----------------------------------------------------------------------------- memória
-def test_frases_da_memoria_conforme_o_trecho():
-    p = P.example()
-    seg = p['segments'][1]
-    seg['typology'] = 'CORTINA'
-    seg = P.validate(p)['segments'][1]
-    t139, c139 = MC.frase_condicional(139, seg)
-    assert 'ρ ≤ 2,0 % (prática; decisão do engenheiro) — editável' in t139 and not c139
-    assert 'sugestão limitada a Ø ≤ 20 mm (decisão do engenheiro) — editável' in t139
-    t140, c140 = MC.frase_condicional(140, seg)
-    assert '100 mm (padrão;' in t140 and c140
-    seg2 = copy.deepcopy(seg)
-    seg2['criteria']['cortina'].update(rho_max_sugestao=.03, espacamento_livre_min_estaca=None)
-    seg2['criteria']['cortina']['phi_max_sugestao'] = 25.
-    t, _ = MC.frase_condicional(139, seg2)
-    assert 'ρ ≤ 3,0 % (valor editado em Critérios)' in t
-    assert 'Ø ≤ 25 mm (valor editado em Critérios)' in t
-    t, c = MC.frase_condicional(140, seg2)
-    assert 'só pela regra de pilar' in t and not c
 
 
 def test_escoa_falso_sem_armadura():

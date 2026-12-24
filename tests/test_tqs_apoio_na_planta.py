@@ -137,11 +137,44 @@ def test_grelha_tem_o_apoio_elastico_continuo_com_as_molas_do_cml():
     assert dict(vp9.molas) == pytest.approx({"UZ": 0.01 * k, "RX": 0.02 * k, "RY": 0.02 * k})
 
 
-def test_ida_deixa_o_apoio_de_fora_com_aviso():
+def test_ida_leva_o_apoio_com_as_molas_do_ldf():
+    """D-2940: a seção e as molas voltam ao TQS com os números do LDF (CML 0,020/0,030/0,010: a menor dos giros)."""
     e, _ = _importar()
     pac = ida.pacote(e, Projeto(obra=Obra("IP1"), edificios=[e]))
     assert [p["nome"] for p in pac["pilares"]] == ["P1", "P2"]
-    assert any("P8, P9: apoio elástico na planta" in a for a in pac["avisos"])
+    baixo, cima = pac["plantas"]
+    assert "apoios_planta" not in baixo
+    p8, p9 = cima["apoios_planta"]
+    assert (p8["nome"], p9["nome"]) == ("P8", "P9")
+    assert (p9["secao"], p9["b"], p9["h"], p9["centro"]) == ("R", 5.0, 5.0, [400.0, 300.0])
+    assert p9["ela"] == [0.04, 0.04, 0.05, 0.06, 0.06, 0.07]
+    assert p9["cml"] == [0.02, 0.02, 0.01]
+    assert p9["ficticio"] is True and p9["detalhar"] is False
+    assert not any("apoio na planta" in a for a in pac["avisos"])
+
+
+def test_ponte_lanca_o_apoio_e_a_viga_nao_vira_cruzamento():
+    from tools.tqs_ponte import montar_no_tqs as m
+    e, _ = _importar()
+    pac = ida.pacote(e, Projeto(obra=Obra("IP1"), edificios=[e]))
+    ops = m.plano(pac)[0]
+    apoios = [op for op in ops if op[0] == "apoio_planta"]
+    assert [(op[1], op[2], op[3]) for op in apoios] == [("Cima", "P8", 8), ("Cima", "P9", 9)]
+    assert ops.index(apoios[-1]) < min(i for i, op in enumerate(ops) if op[0] == "viga")
+    assert len(m.pilares_da_planta(pac, "Cima")) == 4 and not m.pilares_da_planta(pac, "Baixo")
+
+
+@pytest.mark.parametrize("tipos,classes", [
+    (("Subsolo", "Outro", "Térreo", "Tipo", "Cobertura"), [2, 2, 3, 7, 8]),
+    (("Outro", "Outro", "Térreo", "Tipo"), [3, 3, 3, 7]),
+    (("Fundação", "Térreo", "Outro", "Outro"), [1, 3, 7, 7]),
+])
+def test_classe_do_pavimento_sem_classe_nao_quebra_a_ordem(tipos, classes):
+    """D-2941: medido no TQS V26: «Outro» como Tipo (7) entre Subsolo e Térreo impede de gravar o edifício; com a classe
+    do piso de baixo (2) grava."""
+    plantas = [{"tipo": t, "classe": ida.CLASSES[t]} for t in tipos]
+    ida._classes_em_ordem(plantas)
+    assert [p["classe"] for p in plantas] == classes
 
 
 def test_viga_so_nos_apoios_tem_os_dois_apoios_no_detalhe():
@@ -325,7 +358,7 @@ def test_reacao_do_apoio_chega_ao_bloco_e_ele_e_dimensionado():
 
 
 def test_ida_deixa_o_bloco_sob_a_viga_de_fora_como_antes():
-    """O apoio na planta não vai ao TQS (D-1370); o bloco sob ele segue fora da ida, sem «RP» de pilar inexistente."""
+    """O apoio na planta sem molas não vai ao TQS (D-1674); o bloco sob ele segue fora da ida, sem «RP» de pilar inexistente."""
     e, _ = _importar(CIMA_DOIS_BLOCOS)
     pac = ida.pacote(e, Projeto(obra=Obra("IP1"), edificios=[e]))
     assert [p["nome"] for p in pac["pilares"]] == ["P1", "P2"]

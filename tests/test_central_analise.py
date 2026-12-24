@@ -117,3 +117,36 @@ def test_graves_sao_erros_emitidos_como_erro():
     fonte = "".join(p.read_text(encoding="utf-8") for p in (pathlib.Path(__file__).resolve().parents[1] / "estructo" / "analitico").rglob("*.py"))
     for codigo in central.GRAVES:
         assert re.search(r'erro\(\s*"' + re.escape(codigo) + '"', fonte), codigo
+
+
+def test_carga_fora_da_analise_chega_a_central_pelo_processamento(qtbot, monkeypatch):
+    """Revisão do código (24/12/2026): a carga pontual lançada fora da laje não entra na grelha e o usuário tem de saber.
+    O aviso fica preso à carga e à planta; o aviso de hipótese do modelo segue só no snapshot."""
+    import estructo.analitico.central as ca
+    from estructo import execucao_global as eg
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    from test_protensao_w1_processamento import _caso
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", ja.JanelaAndamento.executar_aqui)
+    proj, ed, ter, v = _caso(L=5.0)
+    v.protensao = el.PROTENSAO_VIGA[0]
+    carga = el.CargaPontual(nome="CP1", pontos=[(2.5, 4.0)], permanente=[0.0, 0.0, 50.0, 0.0, 0.0])
+    ter.cargas_pontuais.append(carga)
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.definir_projeto(proj)
+    janela.processar_global(eg.DIMENSIONAR["vigas"], "Dimensionar vigas", ed)
+    avisos = janela.central.por_origem.get(av.ANALISE, [])
+    assert [a.codigo for a in avisos] == ["ANA-K4-PONTUAL-SEM-APOIO"]
+    assert "CP1" in avisos[0].mensagem and ter.nome in avisos[0].mensagem
+    assert (avisos[0].elemento_id, avisos[0].pavimento_id) == (carga.id, ter.id)
+    assert ca.CARGA_FORA < ca.DO_GLOBAL
+
+
+def test_aviso_do_portico_igual_ao_da_grelha_sai_uma_vez():
+    from estructo.analitico import central
+    grelha = ct.Diagnostico("aviso", "K3-ARTICULACAO-SEM-TRECHO", "V1: ignorada", "v1")
+    portico = ct.Diagnostico("aviso", "K2-ARTICULACAO-SEM-TRECHO", "V1: ignorada", "v1")
+    empuxo = ct.Diagnostico("aviso", "EMP-SEM-PILAR", "E1: nenhum pilar", "e1")
+    lista = central.diagnosticos_do_global({"Tipo": (grelha,)}, (portico, empuxo, empuxo))
+    assert [(d.codigo, d.elemento_id) for d in lista] == [("K3-ARTICULACAO-SEM-TRECHO", "v1"), ("EMP-SEM-PILAR", "e1")]

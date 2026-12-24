@@ -61,11 +61,7 @@ padrões abaixo. Dados físicos obrigatórios (geometria, solo, materiais) nunca
 import copy
 import json
 import math
-import pathlib
-import re
-import unicodedata
 
-from estructo.fundacoes.cortinas.motor.referencia_planta import validar as validar_referencia
 from estructo.fundacoes.cortinas.motor.validacao_planta import validar_cruzamentos
 # Revisão M1 (10/12/2026): o que é igual ao trecho do muro vem dele (uma cópia só); aqui fica só o que é da cortina, da
 # planta e da validação do projeto inteiro. `new_criteria` e `new_segment` continuam aqui porque acrescentam o bloco da
@@ -80,9 +76,6 @@ TYPOLOGIES = ('L-INT', 'L-EXT', 'CORTINA')
 FILL_SIDES = ('left', 'right')
 METHODS = ('Rankine', 'Coulomb')
 FOUNDATION_TYPES = ('direct', 'piles')
-# item 8.34a (decisão do engenheiro de 2026-10-28, D-148): altura inicial do bloco (base) ao trocar a fundação para
-# estacas (o Ø padrão, PILE_DIAMETER_DEFAULT, vem do trecho do muro)
-PILE_CAP_HEIGHT_DEFAULT = 0.40  # m (base_height com fundação em estacas)
 PILE_INFORMAR = ('B', 'e')     # medida informada na tela Fundação: largura da base B ou distância e
 # campos opcionais do bloco piles (item 6.3a): ausentes em arquivos antigos = None
 PILE_OPTIONAL = ('spacing_front', 'spacing_back', 'compression', 'tension', 'horizontal')
@@ -186,7 +179,6 @@ MEFP_MODOS = (True, False, 'se_coesivo', MEFP_SIGMA)
 # equilíbrio com Fp. Bloco salvo antes do 8.34 (sem a chave) recebe o padrão atual 'B' via `_merge`,
 # sem aviso (decisão do engenheiro, 2026-10-28; D-151, revê a migração da D-146)
 ORIGEM_MK_VK = ('A', 'B', 'C')
-ORIGEM_MK_VK_ANTERIOR = 'A'    # padrão até o 8.33: só para o rótulo "padrão anterior" da memória
 # item 8.35 (P5 da especificação MELHORIAS_CORTINAS; D-147): mola de Winkler em camada com φ' > 0 e
 # c' > 0 — 'phi' (padrão novo: nh de Terzaghi por φ', a coesão não muda a mola) ou 'argila_mole' (nh =
 # 271 kN/m³, a regra até o 8.34, D-99 hip. 4, só por escolha em Critérios). Bloco salvo antes do 8.35
@@ -317,31 +309,6 @@ CRITERIOS_CORTINA_PADROES_ANTIGOS = dict(
     mefp=True,                     # pressão mínima de fluido equivalente (CIRIA C580; D-76)
     vao_livre_sem_vedacao=0.0,     # nenhum vão aceito sem vedação (D-69)
     EI_fator=0.4)                  # 0,4·Ec·Ic, vigas da NBR 6118:2026, 15.7.3 (D-77)
-# rótulos dos padrões revistos no 8.29 (memória): só Fp e MEFP têm apoio direto no GEO5/EC7
-# (coeficiente de redução do passivo 0,67 ≈ 1/1,5; pressão mínima como opção do usuário); o método
-# completo e o vão 0,3·D são decisão do engenheiro; o EI 0,7 é proposta do coordenador aceita pelo
-# engenheiro, sem fonte GEO5 (D-138)
-# item 8.32 (D-144): a MEFP passou a 'se_coesivo' literal (decisão do engenheiro, D-143 q.3) — deixou de ser
-# o padrão "alinhado ao EC7/GEO5" do 8.29; `z_fenda_max` 'ate_H' também é decisão do engenheiro (P1)
-CRITERIOS_CORTINA_ALINHADOS_EC7 = ('Fp',)
-ROTULOS_PADRAO_CORTINA = {'metodo_ficha': 'padrão; decisão do engenheiro',
-                          'mefp': 'padrão; decisão do engenheiro',
-                          'z_fenda_max': 'padrão; decisão do engenheiro',
-                          'agua_fenda_camadas': 'padrão; decisão do engenheiro',
-                          'origem_Mk_Vk': 'padrão; decisão do engenheiro',
-                          'mola_coesivo': 'padrão; decisão do engenheiro',
-                          'deslocamento_nao_governa': 'padrão; decisão do engenheiro',
-                          'molas_apoios': 'padrão; decisão do engenheiro',
-                          'molas_contido': 'padrão; decisão do engenheiro',
-                          'alivio_escavado': 'padrão desligado; decisão do engenheiro, D-191',
-                          'delta_passivo': 'padrão; decisão do engenheiro',
-                          'sobreescavacao': 'padrão; decisão do engenheiro',
-                          'espacamento_livre_min_estaca': 'padrão; decisão do engenheiro',
-                          'deslocamento_metodo': 'padrão; decisão do engenheiro',
-                          'vao_livre_fracao_D': 'padrão; decisão do engenheiro',
-                          'EI_fator': 'padrão; proposta aceita pelo engenheiro',
-                          'rho_max_sugestao': 'padrão; decisão do engenheiro',
-                          'phi_max_sugestao': 'padrão; decisão do engenheiro'}
 # item 8.30 (D-139): taxa máxima ρ = As/Ac da armadura longitudinal que o PRÉ-DIMENSIONAMENTO propõe
 # (decisão do engenheiro em 2026-10-27 21:04Z: "limitar ρ a 2 % na sugestão"; prática, não norma). A
 # verificação continua com o máximo normativo de 4 % (8 % nas emendas; NBR 6118:2026, 17.3.5.3.2).
@@ -777,23 +744,6 @@ def example():
                 segments=[t1, t2, t3])
 
 
-def projeto_inicial():
-    """Projeto com que o app abre e o do botão "Projeto novo" (item 8.61): o alinhamento do exemplo com os padrões
-    atuais de trecho novo (cobrimentos 45/30 mm de `new_materials`, solo à frente de 40 cm). A armadura do exemplo
-    continua informada (D-192)."""
-    p = example()
-    for t in p['segments']:
-        t['materials'] = new_materials()
-        t['soil']['h_front'] = H_FRONT_PADRAO
-        t['soil']['gamma'] = GAMMA_SOLO_PADRAO      # 1,90 tf/m³ (pedido de 05/11/2026)
-    # pedido do Eng. Rodrigo (05/11/2026): T1 inicial com B = 1,50 m, base de 40 cm e h muro total de 3,40 m
-    # (h solo acompanha h muro, como em trecho novo)
-    t1 = p['segments'][0]
-    t1['section'].update(wall_height=3.40, base_height=0.40, B=1.50)
-    t1['soil']['h_soil'] = 3.40
-    return p
-
-
 def clone(project):
     return copy.deepcopy(project)
 
@@ -939,10 +889,7 @@ def validate(project):
         p.pop('sheet', None)
     # item 8.34c (D-150): referência (máscara) da planta importada de DXF — campo opcional, só desenho
     # (não entra no cálculo nem nos exportadores); arquivos sem o campo abrem sem referência
-    if p.get('referencia_planta') is not None:
-        p['referencia_planta'] = validar_referencia(p['referencia_planta'])
-    else:
-        p.pop('referencia_planta', None)
+    p.pop('referencia_planta', None)          # desenho de fundo do app de origem: aqui não se usa
     # item 8.78: sistema de unidades da tela e das saídas ('tf', o padrão quando ausente, ou 'kN'); o cálculo é em kN
     if p.get('unidades') is not None and p['unidades'] not in ('tf', 'kN'):
         raise ValueError("unidades: 'tf' ou 'kN'.")
@@ -1144,31 +1091,6 @@ def fases_trecho(segment):
                 atual[k] = f[k]
         f['_ef'] = dict(atual)
     return out
-
-
-# item 8.53d (D-183): `cortina.solos` [{name, gamma, gamma_sat, phi, c, mola}] e `cortina.perfil` [{ate (m, do topo; None na última: até o pé), solo (nome)}]. É o que a tela edita; `soil.layers` e γ, φ', c' de `soil` vêm deles, e o cálculo continua lendo `soil`
-def solos_perfil(segment):
-    """(solos, perfil) do trecho CORTINA: os guardados ou, sem eles, lidos das camadas ou do solo homogêneo. Camadas com os mesmos parâmetros viram um solo só. Cópias."""
-    c, so = segment['cortina'], segment['soil']
-    if c.get('solos'):
-        return copy.deepcopy(c['solos']), copy.deepcopy(c['perfil'])
-    chaves = ('gamma', 'gamma_sat', 'phi', 'c') + MOLA_CHAVES
-    camadas = so.get('layers') or [{k: so[k] for k in chaves if so.get(k) is not None}]
-    solos, perfil, z = [], [], 0.
-    for i, k in enumerate(camadas):
-        d = {a: v for a, v in k.items() if a not in ('name', 'thickness')}
-        d.setdefault('gamma_sat', None)
-        d.setdefault('c', 0.)
-        igual = next((s for s in solos if {a: v for a, v in s.items() if a != 'name'} == d), None)
-        if igual is None:
-            nome = str(k.get('name') or f'Solo {len(solos) + 1}')
-            while any(s['name'] == nome for s in solos):
-                nome += "'"
-            igual = dict(d, name=nome)
-            solos.append(igual)
-        z += float(k.get('thickness') or 0.)
-        perfil.append(dict(ate=None if i == len(camadas) - 1 else round(z, 9), solo=igual['name']))
-    return solos, perfil
 
 
 def _aplicar_solos_perfil(s):
@@ -2201,33 +2123,3 @@ def loads(data):
         raise ValueError('Arquivo de projeto inválido.') from exc
 
 
-EXTENSAO = '.json'
-
-
-def nome_arquivo(project):
-    """Nome do arquivo .json do projeto a partir do nome da obra (item 7.4): ASCII, sem acentos e
-    sem caracteres proibidos em nomes de arquivo (mesma limpeza de murocalc.ifc/dxf.nome_arquivo);
-    nome vazio = 'murocalc'."""
-    t = unicodedata.normalize('NFKD', str(project.get('name', ''))).encode('ascii', 'ignore').decode()
-    t = re.sub(r'[^A-Za-z0-9._-]+', '-', t).strip('-._')
-    t = re.sub(r'-{2,}', '-', t)[:80].strip('-._')
-    return f'{t or "murocalc"}{EXTENSAO}'
-
-
-def abrir(data):
-    """Abre o conteúdo de um arquivo de projeto (bytes ou texto; item 7.4): valida com `loads` e
-    devolve (projeto normalizado, completado), em que `completado` = o arquivo não tinha algum bloco
-    ou campo opcional e recebeu os padrões atuais (arquivo de versão anterior; nada físico é
-    inventado — ver `validate`). Levanta ValueError se o arquivo for inválido."""
-    p = loads(data)
-    return p, json.loads(data) != p
-
-
-def save(project, path):
-    """Salva o projeto validado em arquivo JSON UTF-8."""
-    pathlib.Path(path).write_text(dumps(project), encoding='utf-8')
-
-
-def load(path):
-    """Abre um arquivo JSON de projeto, migra, valida e devolve o dict normalizado."""
-    return loads(pathlib.Path(path).read_text(encoding='utf-8'))

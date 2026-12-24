@@ -12,4 +12,4 @@ Revisão linha a linha dos muros (pedido do Eng. Rodrigo de 24/12/2026).
   contorno só na forma, na armação, no detalhe recusado e no 3D; área e volume não mudam.
 - Outro ajuste dele: sem a segunda fileira de cotas embaixo (ponta, fuste, talão) quando a do dente e a espessura do topo já dão
   essas medidas; com o dente longe do fuste ou o fuste de espessura variável ela fica.
-- Pendência: ok visual do Eng. Rodrigo no desenho ajustado.
+- Visual aprovado pelo Eng. Rodrigo em 24/12/2026, com os dois ajustes.

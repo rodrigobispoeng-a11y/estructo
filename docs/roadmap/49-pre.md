@@ -48,7 +48,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2836
   - [x] PRE.6b Reação no consolo e na aba por barra rígida, a 0,6667 do comprimento
     Feito em 24/12/2026: D-2837 a D-2839
-  - [ ] PRE.6c Calculadora da ligação (αR, classe, My,lim e fator f) e avisos
+  - [x] PRE.6c Calculadora da ligação (αR, classe, My,lim e fator f) e avisos
   - [x] PRE.6d Seção de catálogo, capa (rigidez e peso) e fck da peça na análise e no dimensionamento
     Feito em 24/12/2026: D-2920 a D-2923
   - [ ] PRE.6e Articulação e engaste da ponta no apoio certo ao dividir, unir e espelhar vigas; articulação na grelha moldada no local com pilar largo (D-2836)

@@ -22,6 +22,7 @@ ACOES = (
     ("calculadora.escada_especial", "abrir_escadas_especiais"),  # K.9d2
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
     ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
+    ("calculadora.ligacao", "abrir_calculadora_ligacao"),  # PRE.6c
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2
     ("calculadora.viga", "abrir_calculadora_viga"),  # V.13b (D-289)
     ("calculadora.viga_protendida", lambda j: j.abrir_calculadora_protendida("viga")),  # W.10

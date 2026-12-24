@@ -21,6 +21,10 @@ from estructo.modelo.elementos import NA_MONTAGEM, PELA_CAPA, SOLTA
 ROTULA_NO_PESO = "rotula_no_peso"       # chave da ligação que gira livre só no caso do peso próprio
 APOIO = "apoio"                         # chave: abscissa (m) do ponto em que a peça assenta; None = no eixo, como a moldada no local
 VIGA_DE_APOIO = "viga_de_apoio"         # chave: id da viga que recebe a peça fora do eixo e por isso torce
+PILAR_DO_APOIO = "pilar_do_apoio"       # chave: nome do pilar que recebe a peça, ou vazio (a ligação da NBR 9062, 5.1.2.10, é com ele)
+GIRO = "giro"                           # chave: abscissa (m) do ponto de apoio, também na viga inclinada; None sem consolo na face
+NO_MEIO = "no_meio"                     # chave: abscissa (m) do apoio seguinte, quando a peça passa inteira sobre ele; None = a outra ponta
+CALCULADA = "ligacao_9062"              # chave, também em `Viga.articulacoes`: os dados da ligação de que saiu o fator (PRE.6c)
 DIVISOR_DA_VIGA_TORCIDA = 1.0 / 0.15    # rigidez à torção da viga fissurada, 15 % da elástica (NBR 6118:2023, 14.6.6.2; D-2839)
 JUNTO = 1e-3                            # m; ponto de apoio que ainda é o eixo
 PERTO = 1.0                             # m, da articulação informada ao apoio (a tolerância de `articulacao.barra_da_ponta`)
@@ -76,6 +80,8 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
         achadas = []
         for p, q, x0, x1, *_dentes in pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar):
             balanco = pc._em_balanco(entrada, p, q)
+            de, ate = p.apoio.centro if p.apoio else -math.inf, q.apoio.centro if q.apoio else math.inf        # ponta livre
+            meio = sorted(x.centro for x in entrada.apoios if de < x.centro < ate)
             for ponta, lado, de_la in ((p, "inicio", pc.DEPOIS), (q, "fim", pc.ANTES)):
                 if ponta.apoio is None:
                     continue
@@ -84,11 +90,15 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
                 else:
                     s = ponta.apoio.centro
                 face = max(s, ponta.apoio.s1) if lado == "inicio" else min(s, ponta.apoio.s0)
-                assenta = None if entrada.inclinacao else _ponto_de_apoio(
+                giro = _ponto_de_apoio(
                     vista, planta, viga, entrada, recebem, ponta, lado, (x0, x1), consolos, ids.get(ponta.apoio.nome, ""), folga, fracao)
+                assenta = None if entrada.inclinacao else giro
+                seguinte = (meio[0] if lado == "inicio" else meio[-1]) * no_plano if meio else None
                 na_viga = ponta.apoio.tipo != PILAR and assenta is not None and abs(assenta - s) > JUNTO
                 achadas.append((s * no_plano, face * no_plano, lado, balanco, {APOIO: assenta, VIGA_DE_APOIO:
-                                vigas.get(ponta.apoio.nome, "") if na_viga else ""}))
+                                vigas.get(ponta.apoio.nome, "") if na_viga else "", PILAR_DO_APOIO:
+                                ponta.apoio.nome if ponta.apoio.tipo == PILAR else "",
+                                GIRO: None if giro is None else giro * no_plano, NO_MEIO: seguinte}))
         saida[viga.id] = [{**_ligacao(viga, s, face, lado, entrada.comprimento * no_plano, [x[0] for x in achadas if x[2] == lado],
                                       balanco, vertical, lateral), **onde} for s, face, lado, balanco, onde in achadas]
     return saida
@@ -147,7 +157,7 @@ def barra_da_ponta(intervalos, ligacao: dict):
 def _ligacao(viga, s: float, face: float, lado: str, comprimento: float, apoios, balanco: bool, vertical: float,
              lateral: float) -> dict:
     dado = _informado(viga, s, face, lado, comprimento, apoios)
-    art = {"s": s, "face": face, "lado": lado, **{k: dado[k] for k in ("torcao", "translacao") if k in dado}}
+    art = {"s": s, "face": face, "lado": lado, **{k: dado[k] for k in ("torcao", "translacao", CALCULADA) if k in dado}}
     if not solidarizada(viga):
         return {**art, "flexao": 0.0, "flexao_lateral": 0.0, ROTULA_NO_PESO: False}
     na_montagem = viga.capa_ligacao == NA_MONTAGEM

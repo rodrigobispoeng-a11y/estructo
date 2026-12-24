@@ -9,6 +9,7 @@ Parâmetro dos planos de ruína numa direção θ (compressão do lado de z = x�
 - t ∈ [1, 2], pivô B: borda comprimida com εcu; a borda oposta do concreto vai até 0 (domínios 3, 4 e 4a);
 - t ∈ [2, 3], pivô C: ponto a (1 − εc2/εcu)·h da borda comprimida com εc2; a borda oposta vai de 0 a εc2
   (domínio 5, compressão uniforme εc2 em t = 3).
+Com `SecaoConcreto.divisoes_malha` (D-2626) a borda e o h dos pivôs B e C são os dos centros dos quadros extremos.
 Os três trechos se emendam com continuidade (t = 1 e t = 2 dão o mesmo plano dos dois lados).
 """
 from __future__ import annotations
@@ -63,7 +64,7 @@ def _faixa_em(mem: dict, secao: SecaoConcreto, theta: float) -> _Faixa:
 
 def _faixa_calculada(secao: SecaoConcreto, theta: float) -> _Faixa:
     c, s = math.cos(theta), math.sin(theta)
-    v = secao.extremos()
+    v = secao.fibras_do_limite()                           # os vértices, ou os centros da malha (D-2626)
     z = v[:, 0] * c + v[:, 1] * s
     zb = [b.x * c + b.y * s for b in secao.barras]
     return _Faixa(float(z.max()), float(z.min()), float(min(zb)) if zb else float(z.min()))
@@ -510,7 +511,7 @@ def _elu_nucleo(secao: SecaoConcreto):
         from estructo.geometria import nucleo
         rs = _secao_nucleo(secao, geo)
         if rs is not None and hasattr(nucleo.modulo(), "EluNucleo"):
-            v = secao.extremos()
+            v = secao.fibras_do_limite()
             conc = secao.concreto
 
             def uniforme(e0, phi_x, phi_y):

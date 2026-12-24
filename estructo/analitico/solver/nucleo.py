@@ -327,11 +327,17 @@ def soltar_memorias_grandes() -> None:
     _PILHAS.__dict__.clear()                   # RR.32: as pilhas das últimas recuperações em lote (desta linha)
 
 
+def _resumo(chave: bytes) -> bytes:
+    """PG.57: a chave da memória em 32 bytes (BLAKE2b de 256 bits, como a dos fatores) no lugar dos ~450 do pickle."""
+    return hashlib.blake2b(chave, digest_size=32).digest()
+
+
 def _geometria(el: Elemento, nos):
-    """(L, rot 12 × 12, T nós → pontas, GL globais e os índices de linha e coluna da montagem) do elemento, sem as
-    cargas (`_cargas_locais`)."""
-    chave = pickle.dumps((el.i, el.j, el.v_ref, el.offset_i, el.offset_j, tuple(nos[el.i]), tuple(nos[el.j])),
-                         protocol=pickle.HIGHEST_PROTOCOL)
+    """(L, eixos locais 3 × 3, T nós → pontas, GL globais) do elemento, sem as cargas (`_cargas_locais`). PG.57: os
+    índices de linha e coluna da montagem saem dos GL (`_indices_dos_elementos`) e da rotação 12 × 12 (quatro vezes a
+    mesma 3 × 3) só fica a 3 × 3: ~3,5 KB a menos por barra guardada (pórtico da OBRA-7: mais de 100 mil barras)."""
+    chave = _resumo(pickle.dumps((el.i, el.j, el.v_ref, el.offset_i, el.offset_j, tuple(nos[el.i]), tuple(nos[el.j])),
+                                 protocol=pickle.HIGHEST_PROTOCOL))
     g = _MEMORIA_GEOMETRIA.get(chave)
     if g is not None:
         return g
@@ -343,11 +349,11 @@ def _geometria(el: Elemento, nos):
     for k0 in (0, 3, 6, 9):
         rot[k0:k0 + 3, k0:k0 + 3] = r
     t = rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
-    gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
-    linhas, colunas = np.repeat(gl, 12), np.tile(gl, 12)       # índices da montagem (`_montar`)
-    for m in (rot, t, linhas, colunas):
+    gl = np.array([6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)], dtype=np.intp)
+    r = np.ascontiguousarray(r, dtype=float)
+    for m in (r, t, gl):
         m.setflags(write=False)
-    g = (L, rot, t, gl, linhas, colunas)
+    g = (L, r, t, gl)
     if len(_MEMORIA_GEOMETRIA) >= _limite(MEMORIA_GEOMETRIA_MAX):
         _MEMORIA_GEOMETRIA.clear()
     _MEMORIA_GEOMETRIA[chave] = g
@@ -385,6 +391,20 @@ def _cargas_locais(el: Elemento, L: float, rot: np.ndarray) -> np.ndarray:
     return f
 
 
+_E_INTEIRA = np.arange(12)                    # os índices da barra sem GL liberado nem mola (só leitura)
+_C_INTEIRA = np.flatnonzero(np.zeros(12, dtype=bool))
+_M_INTEIRA = np.arange(12)
+for _v in (_E_INTEIRA, _C_INTEIRA, _M_INTEIRA):
+    _v.setflags(write=False)
+
+
+def _indices_dos_elementos(gls: list) -> tuple[np.ndarray, np.ndarray]:
+    """(linhas, colunas) na matriz global dos 144 termos de cada elemento, um elemento depois do outro: para cada um,
+    `np.repeat(gl, 12)` e `np.tile(gl, 12)`."""
+    g = np.array(gls, dtype=np.int32)             # o tipo dos índices da CSR da scipy abaixo de 2³¹
+    return np.repeat(g, 12, axis=1).ravel(), np.tile(g, (1, 12)).ravel()
+
+
 class _Rigidez:
     """Parte do elemento que não depende das cargas: geometria, k (com a geométrica do P-Δ), a condensação dos GL
     liberados e a rigidez nos GL dos nós (Tᵀ·kc·T). A mesma em todos os casos de carga do conjunto (A1).
@@ -398,7 +418,7 @@ class _Rigidez:
     def __init__(self, el: Elemento, nos, geometria: tuple | None = None) -> None:
         """`geometria` (RR.35): a `_geometria(el, nos)` já feita (a do elemento trocado com os mesmos nós, eixo e
         offsets; a memória da geometria devolveria a mesma tupla)."""
-        self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = geometria or _geometria(el, nos)
+        self.L, self.rot, self.t, self.gl = geometria or _geometria(el, nos)
         k = rigidez_local(el, self.L)
         if el.n_geo:
             k = k + rigidez_geometrica(el.n_geo, self.L, el.kg_consistente)
@@ -424,10 +444,13 @@ class _Rigidez:
                 kx[q, r] -= kr
         else:
             kx, libx = k, lib
-        self.e = np.array(e)
         self.kx = kx
-        libx = np.array(libx, dtype=bool)
-        self.c, self.m = np.flatnonzero(libx), np.flatnonzero(~libx)
+        if not molas and not any(lib):          # PG.57: sem mola nem liberação, os mesmos índices para todas as barras
+            self.e, self.c, self.m = _E_INTEIRA, _C_INTEIRA, _M_INTEIRA
+        else:
+            self.e = np.array(e)
+            libx = np.array(libx, dtype=bool)
+            self.c, self.m = np.flatnonzero(libx), np.flatnonzero(~libx)
         if len(self.c):
             kcc = kx[np.ix_(self.c, self.c)]
             try:
@@ -459,7 +482,7 @@ class _Dados:
         mesma geometria: a conta não usa a rigidez)."""
         rg = rigidez if rigidez is not None else _Rigidez(el, nos)
         self.rigidez = rg
-        self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas
+        self.L, self.rot, self.t, self.gl = rg.L, rg.rot, rg.t, rg.gl
         self.k, self.c, self.m, self.kc = rg.k, rg.c, rg.m, rg.kc
         if f is None:
             f = _cargas_locais(el, self.L, self.rot)
@@ -570,7 +593,7 @@ def dados_trocando_rigidez(el: Elemento, antigo: Elemento, d: "_Dados", nos) -> 
         rg = d.rigidez
         novo = _rigidez_so_iy(el, antigo, rg)
         if novo is None:
-            novo = _Rigidez(el, nos, (rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas))
+            novo = _Rigidez(el, nos, (rg.L, rg.rot, rg.t, rg.gl))
         return _Dados(el, nos, novo, d.f)
     return _Dados(el, nos, _Rigidez(el, nos))
 
@@ -590,7 +613,7 @@ def _rigidez_so_iy(el: Elemento, antigo: Elemento, rg: _Rigidez) -> _Rigidez | N
             or _bits(el.e, el.a, el.g, el.jt, el.iz) != _bits(antigo.e, antigo.a, antigo.g, antigo.jt, antigo.iz)):
         return None
     novo = _Rigidez.__new__(_Rigidez)
-    novo.L, novo.rot, novo.t, novo.gl, novo.linhas, novo.colunas = rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas
+    novo.L, novo.rot, novo.t, novo.gl = rg.L, rg.rot, rg.t, rg.gl
     novo.e, novo.c, novo.m = rg.e, rg.c, rg.m
     L = rg.L
     k = rg.k.copy()
@@ -606,6 +629,7 @@ def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
                           el.offset_i, el.offset_j, el.n_geo, el.kg_consistente, tuple(nos[el.i]), tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
+    chave = _resumo(chave)
     rg = _MEMORIA_RIGIDEZ.get(chave)
     if rg is None:
         rg = _Rigidez(el, nos)
@@ -688,8 +712,7 @@ class MontagemGuardada:
             self._kv = np.concatenate(kgs)
             self._fv = np.concatenate(fgs)
             self._gls = np.concatenate([d.gl for d in dados])
-            self._lin = np.concatenate([d.linhas for d in dados])
-            self._col = np.concatenate([d.colunas for d in dados])
+            self._lin, self._col = _indices_dos_elementos([d.gl for d in dados])
             self._dados = list(dados)
             return True
         for k, (d, a) in enumerate(zip(dados, antigos)):
@@ -903,43 +926,48 @@ def _rigidez(p: Problema, dados: list | None = None):
     gls, fgs = [], []
     for d in dados:
         kg, fg = d.globais()
-        linhas.append(d.linhas)
-        colunas.append(d.colunas)
         valores.append(kg.ravel())
         gls.append(d.gl)
         fgs.append(fg)
     if dados:
+        lin, col = _indices_dos_elementos(gls)
+        linhas.append(lin)
+        colunas.append(col)
         # RR.32 (16/12/2026): um `add.at` só, com os GL e as cargas de todos os elementos em ordem: as mesmas somas, na
         # mesma ordem, que um `add.at` por elemento (o `add.at` soma índice por índice, sem buffer)
         np.add.at(F, np.concatenate(gls), np.concatenate(fgs))
     cascas = [_casca.local(c, p.nos) for c in p.cascas]
     for c in cascas:
         kg = c.t.T @ c.k @ c.t
-        linhas.append(np.repeat(c.gl, 24))
-        colunas.append(np.tile(c.gl, 24))
+        linhas.append(np.repeat(c.gl, 24).astype(np.int32))
+        colunas.append(np.tile(c.gl, 24).astype(np.int32))
         valores.append(kg.ravel())
         np.add.at(F, c.gl, c.t.T @ c.f)
     for se in p.superelementos:               # VI.1 (ADR-0016): K e F condensados, somados como os de um elemento
         gl = np.array([6 * no + k for no in se.nos for k in range(6)], dtype=int)
-        linhas.append(np.repeat(gl, len(gl)))
-        colunas.append(np.tile(gl, len(gl)))
+        linhas.append(np.repeat(gl, len(gl)).astype(np.int32))
+        colunas.append(np.tile(gl, len(gl)).astype(np.int32))
         valores.append(np.asarray(se.k, float).ravel())
         np.add.at(F, gl, np.asarray(se.f, float))
     mola = np.zeros(6 * n)
     for no, ks in p.molas.items():
         mola[6 * no:6 * no + 6] += ks
-    idx = np.arange(6 * n)
+    idx = np.arange(6 * n, dtype=np.int32)
     linhas.append(idx)
     colunas.append(idx)
     valores.append(mola)
     acop = [(6 * no + a, 6 * no + b, k) for no, termos in p.molas_acopladas.items() for a, b, k in termos if a != b]
     if acop:
         ga, gb, ka = (np.array(x) for x in zip(*acop))
-        linhas += [ga, gb]
-        colunas += [gb, ga]
+        linhas += [ga.astype(np.int32), gb.astype(np.int32)]
+        colunas += [gb.astype(np.int32), ga.astype(np.int32)]
         valores += [ka, ka]
-    K = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
-                      shape=(6 * n, 6 * n)).tocsr()
+    # PG.57: as partes saem antes da conversão, que ainda precisa de espaço para a CSR
+    v, linhas, colunas = np.concatenate(valores), np.concatenate(linhas), np.concatenate(colunas)
+    valores.clear()
+    K = sp.coo_matrix((v, (linhas, colunas)), shape=(6 * n, 6 * n))
+    del v, linhas, colunas
+    K = K.tocsr()
     return n, dados, cascas, F, mola, acop, K
 
 
@@ -1093,6 +1121,17 @@ def _esforcos_dos_elementos(dados: list, u: np.ndarray) -> tuple[list, list]:
             esforcos[k] = tuple(d.k @ ul - d.f)
         else:
             lote.append(k)
+    if len(lote) > LOTE_GRANDE:
+        # PG.57: no pórtico de um edifício grande as pilhas de todos os elementos ocupam ~2,6 KB cada (e as duas últimas
+        # ficavam guardadas): em partes, sem guardar; o produto de cada elemento é o mesmo
+        es, ul = np.empty((len(lote), 12)), np.empty((len(lote), 12))
+        for a in range(0, len(lote), LOTE_GRANDE):
+            ds = [dados[k] for k in lote[a:a + LOTE_GRANDE]]
+            u_nos = u[np.array([d.gl for d in ds])]
+            ul[a:a + len(ds)] = np.matmul(np.stack([d.t for d in ds]), u_nos[:, :, None])[:, :, 0]
+            es[a:a + len(ds)] = np.matmul(np.stack([d.k for d in ds]), ul[a:a + len(ds), :, None])[:, :, 0] \
+                - np.stack([d.f for d in ds])
+        return Esforcos(esforcos, lote, es), (locais, lote, ul)
     if lote:
         t, kl, f, gl = _pilhas(dados, lote)
         u_nos = u[gl]
@@ -1158,6 +1197,7 @@ def _locais_prontos(locais) -> list:
 
 
 _PILHAS = threading.local()
+LOTE_GRANDE = 30000              # elementos: acima da maior grelha não linear, que reaproveita as pilhas (RR.32)
 
 
 def _pilhas(dados: list, lote: list) -> tuple:
@@ -1340,6 +1380,16 @@ def gls_sem_rigidez(kl) -> tuple[int, ...]:
 _MEMORIA_FATORES: dict = {}
 MEMORIA_FATORES_MAX = 2          # os casos de um conjunto vêm em sequência; 2 cobre a troca entre dois conjuntos
 _TRAVA_FATORES = threading.Lock()
+# GL a partir dos quais só um fator fica na memória (PG.57): no pórtico da OBRA-7 (645 mil GL) cada um ocupa ~1 GB, e
+# os casos vêm agrupados pelo conjunto de rigidez (refazer um custa ~6 s)
+FATOR_GRANDE = 200000
+
+
+def esquecer_fatores() -> None:
+    """PG.57: solta as fatorações guardadas, entre dois modelos com rigidez diferente (pórtico, enrijecido, VTN), em que
+    a do anterior não serve mais. Só memória."""
+    with _TRAVA_FATORES:
+        _MEMORIA_FATORES.clear()
 
 
 def _chave_fator(kl, metodo: str, positiva: bool) -> tuple:
@@ -1358,6 +1408,8 @@ def _resolver_sistema(kl, f, metodo: str, positiva: bool = False):
     with _TRAVA_FATORES:
         fator = _MEMORIA_FATORES.get(chave)
     if fator is None:
+        if kl.shape[0] >= FATOR_GRANDE:         # PG.57: só um fator grande por vez, e o velho sai antes do novo
+            esquecer_fatores()
         fator = _fatorar(kl, metodo, positiva)
         with _TRAVA_FATORES:
             while len(_MEMORIA_FATORES) >= MEMORIA_FATORES_MAX:

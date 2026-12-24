@@ -77,8 +77,8 @@ def area_de_influencia(lados) -> float:
 
 LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
-SENO_MINIMO = math.sin(math.radians(10))
-MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
+SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
+LARGURA_RETANGULO = 0.12   # m, a partir dela a vigota de vão maciço é retângulo, sem mesa, no .GRE do TQS V26 (D-2632)
 FATOR_E_RIGID = 10.0     # material RIGID do .GRE do TQS V25: E e G 10 vezes os do concreto (D-2419)
 LADO_RIGID = 1.0         # m, seção 1 do .GRE do TQS V25 (barras RIGID): 1 × 1 m (D-2419)
 CONJUNTO = "grelha"
@@ -114,7 +114,8 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
-              "grelha_trelicada_macico_do_buraco", "grelha_trelicada_furo_no_bloco", "grelha_trelicada_tira_do_shaft",
+              "grelha_trelicada_macico_do_buraco", "grelha_trelicada_furo_no_bloco", "grelha_trelicada_sobra_no_furo",
+              "grelha_trelicada_tira_do_shaft",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
               "grelha_trelicada_travamento_folga_min", "grelha_trelicada_travamento_degraus",
@@ -122,7 +123,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_nervurada_faixa_borda_vazio_medio",
-              "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs",
+              "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs", "grelha_nervurada_bi_furo_tqs",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
@@ -1174,6 +1175,9 @@ class _Gerador:
             limites = {}                     # S.5: nervura transversal da abertura, linha só no comprimento dela
             if (self._nerv or {}).get("pontas_uni") and self._uni_pedido:
                 self.macicos_da_unidirecional(linhas, limites)             # D-2556 e D-2557
+            if vazios and (self._nerv or {}).get("bases") and not self._nerv.get("trelicada") and \
+                    self.p("grelha_nervurada_bi_furo_tqs") >= 0.5:
+                self.molduras_da_bidirecional(linhas, limites, vazios)     # D-2616
             for rr in (self._nerv or {}).get("nervuras", ()):
                 d_nerv = "y" if (self._nerv["trelicada"] == "x") else "x"
                 k0, k1 = (0, 1) if d_nerv == "y" else (1, 0)
@@ -1267,9 +1271,18 @@ class _Gerador:
             if self._nerv is not None and self._nerv.get("pontas_no_bloco"):      # D-2553
                 from estructo.lajes import trelicada as tl
                 d_v = self._nerv["trelicada"]
-                trechos[d_v] = {c: tl.recuar_ate_o_bloco(c, tr, self._nerv["pontas_no_bloco"])
-                                for c, tr in trechos[d_v].items()}
-            macicos_uni = (self._nerv or {}).get("macicos_uni")
+                pontas, partidas = self._nerv["pontas_no_bloco"], self._nerv.get("partidas", {})
+                novos = {}
+                for c, tr in trechos[d_v].items():
+                    pa = next((p for e, p in partidas.items() if abs(e - c) < 1e-6), None)
+                    if pa is None:
+                        novos[c] = tl.recuar_ate_o_bloco(c, tr, pontas)
+                        continue
+                    for (eixo, b), trs in zip((pa.cortada, pa.sobra), tl.partir_vigota(pa, tr, pontas)):   # D-2631
+                        novos[eixo], cortados[d_v][eixo] = trs, cortados[d_v].get(c, ())
+                        self._nerv.setdefault("partes", {})[eixo] = (b, c)
+                trechos[d_v], linhas[d_v] = novos, sorted(novos)
+            macicos_uni = (self._nerv or {}).get("macicos_uni") or (self._nerv or {}).get("molduras")
             for (d_c, c_c), vaos in (macicos_uni or {}).get("cortadas", {}).items():          # D-2556
                 trechos[d_c][c_c] = [q for a, b in trechos[d_c][c_c] for q in _sem_os_vaos(a, b, vaos)]
             antes = len(self.barras)
@@ -1351,6 +1364,16 @@ class _Gerador:
                     elif limites.get((direcao, feita)):          # linha inteira (de pilar, de viga) fica inteira
                         limites[(direcao, feita)].append((a, b))
         return {"poligonos": polis, "h": h, "b": self.e / (n + 1)}
+
+    def sem_os_furos_dos_blocos(self, regiao, direcao):
+        """D-2631: a região sem os furos em que os blocos encostam: a vigota ao lado deles guarda a mesa do intereixo e a carga
+        dela, como no .GRE do TQS."""
+        k = 0 if direcao == "x" else 1
+
+        def caixa(o):
+            return [v for i in (k, 1 - k) for v in (min(q[i] for q in o), max(q[i] for q in o))]
+        furos = [[*vao, *larg] for vao, larg in self._nerv["furos_nos_blocos"]]
+        return regiao[0], [o for o in regiao[1] if not any(max(abs(a - b) for a, b in zip(caixa(o), f)) < 1e-6 for f in furos)]
 
     def regiao_da_linha(self, regiao, direcao, c):
         """K.3d5e (D-1073): na nervurada bidirecional, a linha que não cai numa nervura, pedida por um pilar dentro de um
@@ -1731,13 +1754,23 @@ class _Gerador:
                                                                 for a, b in cob[direcao].get(x, ()))] or paralelas
             else:
                 paralelas_aqui = paralelas
-            mac = (self._nerv or {}).get("mac") if direcao == (self._nerv or {}).get("trelicada") else None
+            da_vigota = direcao == (self._nerv or {}).get("trelicada")
+            partes = (self._nerv or {}).get("partes") if da_vigota else None
+            if partes:           # D-2631: para as vizinhas, as duas partes contam como a vigota inteira
+                paralelas_aqui = sorted({partes[x][1] if x in partes else x for x in paralelas_aqui})
+            mac = (self._nerv or {}).get("mac") if da_vigota else None
             if mac:              # VI.3d (D-1413): a longitudinal do maciço do buraco só divide a largura onde existe
                 ao_longo = m[1] if direcao == "y" else m[0]
                 lims = self._nerv["mac_lim"]
                 paralelas_aqui = [x for x in paralelas_aqui
                                   if x not in mac or any(a - pg.TOL <= ao_longo <= z + pg.TOL for a, z in lims[x])]
-            largura = self.largura(m, d, regiao, direcao, paralelas_aqui, c)
+                # D-2631: a do buraco que é o próprio furo não tem barra ali e não divide a largura da vigota ao lado
+                no_furo = [t for (f0, f1), t in self._nerv.get("furos_nos_blocos", ()) if f0 < ao_longo < f1]
+                paralelas_aqui = [x for x in paralelas_aqui if x not in mac or not any(a < x < z for a, z in no_furo)]
+            # D-2631: o furo em que os blocos encostam não tira a mesa da vigota ao lado
+            regioes = [regiao, self.sem_os_furos_dos_blocos(regiao, direcao)] \
+                if da_vigota and self._nerv.get("furos_nos_blocos") else [regiao]
+            largura = max(self.largura(m, d, reg, direcao, paralelas_aqui, c) for reg in regioes)
             if self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5 \
                     and self.p("grelha_largura_secao_malha") >= 0.5:
                 # VI.11z13 (D-2337): na maciça o TQS V26 dá a TODA barra da malha a seção b = espaçamento da malha
@@ -1751,7 +1784,15 @@ class _Gerador:
             if mac and c in mac:
                 largura = b_rigidez = mac[c]
             elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
-                b_rigidez = self.largura(m, d, regiao, direcao, [x for x in paralelas_aqui if x not in mac], c)
+                sem_mac = [x for x in paralelas_aqui if x not in mac]
+                b_rigidez = max(self.largura(m, d, reg, direcao, sem_mac, c) for reg in regioes)
+            if partes and c in partes:
+                # a carga vem da seção (D-2331, D-2412); a tributária é a da vigota inteira, dividida pelas duas partes: é
+                # por ela que o momento vira aço por metro na capa e o aço por metro volta à barra
+                b_rigidez, eixo = partes[c]
+                outras = [x for x in paralelas_aqui if x != eixo]
+                inteira = min(self.largura(m, d, regioes[-1], direcao, outras, c), self._nerv["intereixo"][direcao])
+                largura = inteira * b_rigidez / sum(b for b, e in partes.values() if e == eixo)
             bt = self.transversal_de_borda(direcao, c)
             if bt is None:
                 bt = self.travamento(direcao, c)          # VI.10b9 (D-1280): a nervura de travamento, idem
@@ -2039,6 +2080,8 @@ class _Gerador:
                     if pg.ponto_no_poligono((cx, cy), contorno) == pg.FORA or \
                             any(pg.ponto_no_poligono((cx, cy), f) != pg.FORA for f in furos):
                         continue
+                    if any(a < cx < b and c < cy < d for a, b, c, d in nv.get("molduras", {}).get("caixas", ())):
+                        continue                          # D-2616: a moldura do furo já tem as tiras dela
                     if todas and any(abs(c0 - t) < b / 2 for dd, t in (("y", cx), ("x", cy))
                                      for c0, b in nv.get("largas", {}).get(dd, {}).items()):
                         continue                          # D-1941: célula da nervura larga
@@ -2081,6 +2124,8 @@ class _Gerador:
                             q = (c, t) if d == "y" else (t, c)
                             if any(a_ < q[0] < b_ and c_ < q[1] < d_ for a_, b_, c_, d_ in cheias):
                                 return t - passo / 2 if n_ > 1 else None
+                            if any(a_ < q[0] < b_ and c_ < q[1] < d_ for a_, b_, c_, d_ in nv.get("molduras", {}).get("caixas", ())):
+                                return t - passo / 2 if n_ > 1 else None         # D-2616: a moldura do furo tem as tiras dela
                             larga = next((c0 for c0, b in nv.get("largas", {}).get(outra, {}).items()
                                           if abs(c0 - t) < b / 2), None)
                             if larga is not None:
@@ -2348,6 +2393,7 @@ class _Gerador:
             forma_secao = dataclasses.replace(n.forma, vazio_inferior_x=n.forma.vazio_superior_x)
         dados = {"trelicada": dv, "intereixo": {dv: e}, "origem": {dv: min(perp) + e / 2}, "bases": [],
                  "secoes": {dv: fn.secao_da_nervura(forma_secao, "x", n.capa)}, "capa": n.capa,
+                 "bloco": float(n.forma.vazio_superior_x),
                  # S.5d3 (D-190): no .GRE do TQS V26 a treliçada sem nervura de travamento não tem barra transversal
                  # interna (só as vigotas); `grelha_trelicada_transversais` 1 volta às linhas da capa (hipótese antiga)
                  "espacamento": self.p("grelha_espacamento_trelicada")
@@ -2383,6 +2429,8 @@ class _Gerador:
                                                   self.p("lajes_trelicada_largura_vigota"))
             if posicoes:
                 dados["posicoes"][dv] = posicoes
+                dados["vaos"] = {dv: tl.vaos_entre_fileiras(cubetas, dv)}                      # D-2632
+                dados["largura_vigota"] = self.p("lajes_trelicada_largura_vigota")
             if self.p("grelha_trelicada_travamentos") >= 0.5:
                 # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
                 dados["travamentos"] = tl.travamentos_dos_enchimentos(
@@ -2423,6 +2471,11 @@ class _Gerador:
                 dados["pontas_no_bloco"] = pontas = tl.pontas_nos_furos(
                     cubetas, dv, aberturas)
                 dados["travamentos"] = tl.travamentos_fora_dos_furos(dados.get("travamentos", ()), pontas)
+                if self.p("grelha_trelicada_sobra_no_furo") >= 0.5:
+                    # D-2631: a vigota com a borda do furo dentro dela são duas barras, e a do lado do furo guarda a mesa
+                    dados["partidas"] = tl.vigotas_partidas(posicoes or (), pontas)
+                    dados["travamentos"] = tl.travamentos_nas_partidas(dados["travamentos"], dados["partidas"])
+                    dados["furos_nos_blocos"] = {(v, l) for *_p, v, l in pontas}
             if tiras:
                 self.tiras_junto_dos_shafts(dados, tl, tiras, dv, aberturas, nervuras, r.contorno)
             if borda and cubetas:
@@ -2571,10 +2624,34 @@ class _Gerador:
             dados["cortadas"][(dv, na_malha(dv, t))] = trechos
         self._nerv["macicos_uni"] = dados
 
+    def molduras_da_bidirecional(self, linhas, limites, vazios) -> None:
+        """VI.11e3n (D-2616): em volta do furo da nervurada bidirecional, as tiras maciças entre ele e as nervuras inteiras mais
+        perto (`lajes.macicos_bi`); a nervura cortada para na tira. O furo fora do caso lido segue com as linhas das
+        células sem cubeta (D-1941)."""
+        from estructo.lajes import macicos_bi as mb
+        nv = self._nerv
+        nervuras = {d: [c for c in linhas[d] if self.larga(d, c) is None and self.faixa_de_borda(d, c) is None
+                        and abs((c - nv["origem"][d]) / nv["intereixo"][d]
+                                - round((c - nv["origem"][d]) / nv["intereixo"][d])) < 1e-6] for d in ("y", "x")}
+        boas, _fora = mb.molduras(vazios, nervuras, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, nv["bases"],
+                                  [mb.caixa(c) for c in nv["capiteis"]])
+        if not boas:
+            return
+        dados = nv["molduras"] = {"larguras": {}, "nos": {}, "cortadas": {}, "caixas": [m.caixa for m in boas]}
+        for m in boas:
+            for d, c, de, ate, b in m.tiras:
+                c = next((v for v in linhas[d] if abs(v - c) < 1e-6), c)
+                linhas[d] = sorted(set(linhas[d]) | {c})
+                limites.setdefault((d, c), []).append((de, ate))
+                dados["larguras"].setdefault((d, c), []).append((de, ate, b, False))
+            for d, c, de, ate in m.cortadas:
+                dados["cortadas"].setdefault((d, c), []).append((de, ate))
+
     def no_macico_uni(self, direcao, c, t) -> tuple[float, bool] | None:
-        """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional;
-        None fora."""
-        for a, z, b, no_capitel in (self._nerv or {}).get("macicos_uni", {}).get("larguras", {}).get((direcao, c), ()):
+        """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional e na
+        moldura do furo da bidirecional; None fora."""
+        nv = self._nerv or {}
+        for a, z, b, no_capitel in (nv.get("macicos_uni") or nv.get("molduras") or {}).get("larguras", {}).get((direcao, c), ()):
             if a < t < z:
                 return b, no_capitel
         return None
@@ -2622,14 +2699,18 @@ class _Gerador:
                            if abs(c0 - (m[1] if dv == "x" else m[0])) < 1e-6), None)
                 if bm is not None:                        # VI.3d (D-1413): maciço do buraco, retângulo b × h
                     return self.secao(bm, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
+                bm = next((b for c0, (b, _e) in nv.get("partes", {}).items()
+                           if abs(c0 - (m[1] if dv == "x" else m[0])) < 1e-6), None)
+                if bm is not None:                        # D-2631: as duas partes da vigota no furo, retângulos b × h
+                    return self.secao(bm, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 b = self.faixa_de_borda(direcao, m[1] if dv == "x" else m[0])
                 if b is not None:                         # S.5d4: faixa maciça de borda, retângulo b × h
                     return self.secao(b, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 if nv.get("faixas_borda", {}).get(dv):     # S.5d4: com a faixa de borda, a vigota não leva a sobra
                     largura = min(largura, nv["intereixo"][dv])     # (T com a mesa do intereixo, como o .GRE do TQS)
                 bj = self.justaposta(dv, m[1] if dv == "x" else m[0])
-                if bj is not None:                        # D-1395: vigota justaposta, T própria (como o .GRE do TQS)
-                    return self.secao_justaposta(bj, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
+                if bj is not None:                        # D-1395: vigota justaposta, seção própria (como o .GRE do TQS)
+                    return self.secao_justaposta(*bj, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p(nv["divisor"]), 1.0
             return self.secao(largura, nv["capa"]), fj, 1.0
         b = self.faixa_de_borda(direcao, m[1] if direcao == "x" else m[0])
@@ -2701,27 +2782,28 @@ class _Gerador:
                     return True
         return False
 
-    def justaposta(self, dv: str, c: float) -> float | None:
-        """D-1395: largura da alma (m) da vigota justaposta na linha transversal `c`: a distância à vizinha mais perto
-        quando ela fica a menos de 3/4 do intereixo; None na vigota corrente."""
-        pos = self._nerv.get("posicoes", {}).get(dv) or []
-        if len(pos) < 2:
-            return None
-        i = min(range(len(pos)), key=lambda k: abs(pos[k] - c))
-        if abs(pos[i] - c) > 1e-3:
-            return None
-        gaps = [abs(pos[k] - pos[i]) for k in (i - 1, i + 1) if 0 <= k < len(pos)]
-        g = min(gaps)
-        return g if g < 0.75 * self._nerv["intereixo"][dv] - 1e-9 else None
+    def justaposta(self, dv: str, c: float) -> tuple[float, int] | None:
+        """D-1395 e D-2632: (largura da alma em m, quantidade n) das vigotas que dividem o vão maciço entre blocos em que cai
+        a linha transversal `c`; None na vigota corrente. Vão de uma vigota só, mais largo que a nervura do bloco e com
+        LARGURA_RETANGULO ou mais, também é seção própria (o TQS o faz retangular)."""
+        from estructo.lajes import trelicada as tl
+        nv = self._nerv
+        for a, b in nv.get("vaos", {}).get(dv) or ():
+            if a < c < b:
+                n = tl.barras_do_macico(b - a, nv["largura_vigota"])
+                bw = (b - a) / n
+                if n == 1 and (bw < LARGURA_RETANGULO - 1e-6 or bw < nv["intereixo"][dv] - nv["bloco"] + 5e-3):
+                    return None
+                return bw, n
+        return None
 
-    def secao_justaposta(self, bw: float, h: float) -> str:
-        """D-1395 (08/12/2026): a barra da vigota justaposta é a T de alma `bw` (o vão entre os blocos dividido pelas
-        justapostas, todo maciço) na altura toda e mesa de 25 cm com a capa, como o .GRE do TQS V26 (seções 23/19 da
-        OBRA-3 e 15/22 da OBRA-10: bw = 11,67, bf = 25, hf = 4 cm em todas; I = 1,063E-4 m⁴ com h = 20). Antes era a T da
-        vigota corrente escalada pela largura tributária (9 cm de 49: 18 % da rigidez), e a justaposta quase não
-        carregava, o que sobrecarregava as vizinhas (OBRA-3 L304)."""
+    def secao_justaposta(self, bw: float, n: int, h: float) -> str:
+        """D-1395 e D-2632: a barra da vigota justaposta, na altura toda, com alma `bw` = vão entre os blocos ÷ as `n`
+        vigotas. Como o .GRE do TQS V26: com menos de 12 cm é a T de mesa (vão + largura do bloco) ÷ n e a capa (obras
+        reais, bloco de 40: (35 + 40)/3 = 25 cm, I = 1,063E-4 m⁴ com h = 20; EST-OP-LAJES-JUS2, bloco de 33: 22,67 cm);
+        com 12 cm ou mais, o retângulo bw × h, sem mesa (aqui, mesa = bw)."""
         capa = self._nerv["capa"]
-        bf = max(MESA_JUSTAPOSTA, bw)
+        bf = (n * bw + self._nerv["bloco"]) / n if bw < LARGURA_RETANGULO - 1e-6 else bw
         ident = ct.id_curto("S", "T_justaposta", ct.arred(bw), ct.arred(h), ct.arred(capa), ct.arred(bf))
         if ident not in self.secoes:
             hw = h - capa
@@ -2729,7 +2811,7 @@ class _Gerador:
             area = a1 + a2
             y = (a1 * hw / 2 + a2 * (hw + capa / 2)) / area
             iy = (bw * hw ** 3 / 12 + a1 * (hw / 2 - y) ** 2 + bf * capa ** 3 / 12 + a2 * (hw + capa / 2 - y) ** 2)
-            j = sec.j_retangulo(bw, hw) + sec.j_retangulo(bf, capa)
+            j = sec.j_retangulo(bw, hw) + sec.j_retangulo(bf, capa) if bf > bw else sec.j_retangulo(bw, h)
             iz = (hw * bw ** 3 + capa * bf ** 3) / 12
             dims = (("bw", bw), ("h", h), ("capa", capa), ("mesa", bf))
             self.secoes[ident] = ct.SecaoAnalitica(ident, "T_justaposta", area, iy, iz, 0.0, 0.0, j, True,
@@ -3089,8 +3171,9 @@ class _Gerador:
         na perpendicular pelo meio dos vazios ou, se ela cai num furo ou pilar, numa vizinha) e o primeiro vazio,
         linhas na direção das nervuras com o retângulo largura × espessura total; as linhas de nervura que caem nessa
         região saem.
-        - Treliçada: n = ⌈w / (f · intereixo)⌉ faixas iguais, f = `grelha_trelicada_largura_faixa_borda` (hipótese da
-          D-1057: f = 0,4 reproduz as rodadas, uma linha até a borda de 0,16 e duas a partir de 0,23); sem a face, a
+        - Treliçada: faixas iguais, tantas quantas as vigotas de 13 cm que o TQS põe num vão maciço da mesma largura
+          (`trelicada.barras_do_macico`, D-2632: uma até 0,205 e duas de 0,22 a 0,345); com f =
+          `grelha_trelicada_largura_faixa_borda` > 0, n = ⌈w / (f · intereixo)⌉ (hipótese da D-1057). Sem a face, a
           vigota encostada da S.5 com aviso. Na sobra ao longo da vigota (entre a ponta das fileiras e a face), uma
           barra transversal no meio dela, largura = sobra, altura = espessura − `grelha_trelicada_reducao_transversal_borda`
           (D-1058, hipótese).
@@ -3104,7 +3187,7 @@ class _Gerador:
             grupos = []
         elif dv is not None:
             lo, hi, a0, a1 = nv["fileiras"]
-            grupos = [(dv, lo, hi, a0, a1, max(1e-6, self.p("grelha_trelicada_largura_faixa_borda") * nv["intereixo"][dv]))]
+            grupos = [(dv, lo, hi, a0, a1, self.p("grelha_trelicada_largura_faixa_borda") * nv["intereixo"][dv])]
         else:
             grupos = []
             # VI.11z9 (D-2333): a faixa vai da face ao vazio na largura média (o .GRE do TQS V26, obra-padrão Piso 2,
@@ -3134,7 +3217,11 @@ class _Gerador:
                     continue
                 # as linhas de nervura dentro da faixa maciça saem (no TQS a 1ª nervura é a do 1º vazio)
                 linhas[d] = [c for c in linhas[d] if not (a - pg.TOL < c < b + pg.TOL)]
-                n = max(1, math.ceil(w / fx - 1e-6)) if math.isfinite(fx) else 1
+                if fx > 0.0:
+                    n = max(1, math.ceil(w / fx - 1e-6)) if math.isfinite(fx) else 1
+                else:
+                    from estructo.lajes import trelicada as tl
+                    n = tl.barras_do_macico(w, self.p("lajes_trelicada_largura_vigota"))                  # D-2632
                 for i in range(n):
                     faixas[round(a + (i + 0.5) * w / n, 9)] = w / n
             if sem_face:        # sem a face achada (furos e pilares em todas as amostras): a vigota encostada da S.5
@@ -5840,16 +5927,65 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
         guardados[("resolvido", id(snap), caso, ())] = (snap, r)
 
 
+def _da_grelha(chave) -> bool:
+    """Chave do contexto de uma grelha carregada, resolvida ou do que sai dela (`esquecer_grelhas`)."""
+    return type(chave) is tuple and bool(chave) and chave[0] in ("grelha", "resolvido", "resolvido_calculo",
+                                                                 "sem_avisos", "transferencia")
+
+
 def esquecer_grelhas() -> None:
     """PG.55 (13/12/2026): tira do contexto as grelhas carregadas e os casos resolvidos (o pórtico das mesas e o hash
     ficam). O processo do pórtico chama depois da transferência: as grelhas da OBRA-7 ocupavam ~2 GB até o fim do
     pórtico (enrijecido e VTN), sem uso. Quem precisar de uma de novo a refaz (mesmo resultado)."""
     guardados = getattr(_MESAS, "guardados", None)
     if guardados:
-        for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido",
-                                                                                   "resolvido_calculo", "sem_avisos",
-                                                                                   "transferencia")]:
+        for chave in [k for k in guardados if _da_grelha(k)]:
             del guardados[chave]
+
+
+_EDIFICIO = "<edifício>"                  # no arquivo, no lugar do edifício e do id() dele
+
+
+def _trocar_na_chave(chave, de, para):
+    """A chave do contexto com `para` no lugar de cada `de`, também nas tuplas de dentro."""
+    if type(chave) is tuple:
+        return tuple(_trocar_na_chave(x, de, para) for x in chave)
+    return para if type(chave) is type(de) and chave == de else chave
+
+
+def contexto_no_arquivo(edificio, caminho: str) -> None:
+    """PG.58 (23/12/2026): o contexto de `mesas_guardadas()` (grelhas carregadas e resolvidas, transferência, pórtico das
+    mesas, hash do modelo, hiperestático das RPUs) gravado em `caminho`, para a 2ª volta do pórtico (D-2335) seguir em
+    outro processo sem refazer o que a 1ª já fez (OBRA-7: 8 min). O que é de outro edifício não vai. Depois sai daqui."""
+    import pickle
+    guardados = getattr(_MESAS, "guardados", None) or {}
+    itens, eu = [], id(edificio)
+    for k, v in guardados.items():
+        if type(v) is tuple and v and type(v[0]) is type(edificio):
+            if v[0] is not edificio:
+                continue
+            v = (_EDIFICIO, *v[1:])
+        itens.append((_trocar_na_chave(k, eu, _EDIFICIO), v))
+    with open(caminho, "wb") as f:
+        pickle.dump(itens, f, pickle.HIGHEST_PROTOCOL)
+    guardados.clear()
+
+
+def contexto_do_arquivo(edificio, caminho: str) -> None:
+    """PG.58: põe no contexto o que `contexto_no_arquivo` gravou, para este `edificio` (o mesmo modelo). As chaves pela
+    identidade do edifício e do snapshot mudam para a dos relidos; as outras (conteúdo) são as mesmas."""
+    import pickle
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return
+    with open(caminho, "rb") as f:
+        itens = pickle.load(f)
+    for k, v in itens:
+        if type(v) is tuple and v and type(v[0]) is str and v[0] == _EDIFICIO:
+            v = (edificio, *v[1:])
+        if k[0] in ("resolvido", "sem_avisos"):
+            k = (k[0], id(v[0]), *k[2:])
+        guardados.setdefault(_trocar_na_chave(k, _EDIFICIO, id(edificio)), v)
 
 
 def herdar_resolvidos(de, para) -> None:

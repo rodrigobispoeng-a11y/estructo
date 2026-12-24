@@ -172,10 +172,12 @@ def laje_direto_no_pilar(proc, pilar_id: str, eixo, apoio, lado: str, dos_dois_l
     meia = max(apoio.s1 - apoio.centro, apoio.centro - apoio.s0)
     da_outra = set()
     for b in snap.barras:
-        for no in (b.no_i, b.no_j) if b.tipo == "grelha_viga" else ():
-            s, t = local(no)
-            if no not in nos and -meia - 1e-3 <= s < -1e-3 and abs(t) <= NO_APOIO:
-                da_outra.add(no)
+        if b.tipo != "grelha_viga":
+            continue
+        (si, ti), (sj, tj) = local(b.no_i), local(b.no_j)
+        if abs(ti - tj) <= abs(si - sj):                     # a peça no alinhamento desta, ou desalinhada dentro do pilar
+            da_outra |= {no for no, s, t in ((b.no_i, si, ti), (b.no_j, sj, tj))
+                         if no not in nos and -meia - 1e-3 <= s < -1e-3 and abs(t) <= meia}
 
     def do_lado(no_longe: str) -> bool:
         return not dos_dois_lados or local(no_longe)[0] >= sentido * (face_oposta - apoio.centro) - 1e-3

@@ -481,6 +481,24 @@ def _reacao_na_base(p, e, caso):
     return sum(z[2] for z in ss.resolver_snapshot(t, caso).reacoes.values())
 
 
+def _momentos_nos_pilares(p, e, giro, pilares):
+    """1,4 · (PP + permanente): o momento que cada pilar de `pilares` = (índice, sentido da peça) recebe no nó do piso, no plano da viga."""
+    t = transferencia.transferir_edificio(p, e, cargas.carregar_portico(p, e, pt.gerar(p, e))).portico
+    casos = [ss.resolver_snapshot(t, c.id) for c in t.casos if c.id in ("PP", "Permanente")]
+    cos, sen = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+    momentos = []
+    for i, sentido in pilares:
+        momento = 0.0
+        for b in t.barras:
+            if b.origem and b.origem[0].elemento_id == e.pilares[i].id and b.origem[0].motivo == "lance_pilar":
+                for k, no in ((3, b.no_i), (9, b.no_j)):
+                    if abs(t.no(no).z - 4.0) < 1e-6:
+                        mx, my = (1.4 * sum(r.esforcos[b.id][k + j] * r.eixos[b.id][j][g] for r in casos for j in range(3)) for g in (0, 1))
+                        momento += sentido * (my * cos - mx * sen)
+        momentos.append(float(momento))
+    return momentos
+
+
 def _continua_com_laje(dx=0.0, giro=0.0, b_pilar=None):
     """Duas vigas contínuas de dois vãos de 8 m, em y = 0 e 6 m, com consolos, e laje de 12 cm + 2 kN/m² nos dois vãos; a planta anda `dx`
     e gira `giro` graus."""
@@ -548,15 +566,70 @@ def test_o_pilar_recebe_a_reacao_vezes_a_distancia(giro, dx, b_pilar, modelo):
     que a peça puxa, também na planta girada, em que a malha oblíqua corta a peça junto do pilar."""
     p, e = _continua_com_laje(dx, giro, b_pilar)
     e.modelo_estrutural = modelo
-    t = transferencia.transferir_edificio(p, e, cargas.carregar_portico(p, e, pt.gerar(p, e))).portico
-    casos = [ss.resolver_snapshot(t, c.id) for c in t.casos if c.id in ("PP", "Permanente")]
+    assert _momentos_nos_pilares(p, e, giro, ((0, 1), (2, -1), (3, 1), (5, -1))) == [
+        pytest.approx(98.0 * ((b_pilar or 0.4) / 2 + 0.4 * 2 / 3), rel=0.15)] * 4
+
+
+def _um_vao(alem=0.0, b_pilar=0.4, giro=0.0, balanco=0.0):
+    """Duas vigas de um vão de 8 m, em y = 0 e 6 m, nos consolos, desenhadas `alem` do centro dos pilares, com laje de 12 cm até a ponta delas
+    e mais `balanco`."""
+    p, e, _v = _com_laje()
     cos, sen = math.cos(math.radians(giro)), math.sin(math.radians(giro))
-    for q, sentido in zip((e.pilares[i] for i in (0, 2, 3, 5)), (1, -1, 1, -1)):
-        momento = 0.0
-        for b in t.barras:
-            if b.origem and b.origem[0].elemento_id == q.id and b.origem[0].motivo == "lance_pilar":
-                for k, no in ((3, b.no_i), (9, b.no_j)):
-                    if abs(t.no(no).z - 4.0) < 1e-6:
-                        mx, my = (1.4 * sum(r.esforcos[b.id][k + j] * r.eixos[b.id][j][g] for r in casos for j in range(3)) for g in (0, 1))
-                        momento += sentido * (my * cos - mx * sen)
-        assert momento == pytest.approx(98.0 * ((b_pilar or 0.4) / 2 + 0.4 * 2 / 3), rel=0.15), (q.nome, giro)
+
+    def novo(a, b):
+        return cos * a - sen * b, sen * a + cos * b
+
+    x0, x1 = -alem - balanco, 8.0 + alem + balanco
+    for q in e.pilares:
+        (q.x, q.y), q.angulo = novo(q.x, q.y), math.radians(giro)
+        for lance in q.lances:
+            lance.b = b_pilar
+    pav = e.pavimentos[1]
+    for v, y in zip(pav.vigas, (0.0, 6.0)):
+        v.pontos = [novo(-alem, y), novo(8.0 + alem, y)]
+    pav.lajes[0].contorno = [novo(x0, 0.0), novo(x1, 0.0), novo(x1, 6.0), novo(x0, 6.0)]
+    return p, e
+
+
+@pytest.mark.parametrize("modelo", ("IV", "VI"))
+@pytest.mark.parametrize("b_pilar", (0.4, 1.0))
+@pytest.mark.parametrize("giro", (0.0, 20.0))
+def test_viga_e_laje_ate_a_face_de_fora_do_pilar(giro, b_pilar, modelo):
+    """Viga e laje lançadas até a face de fora: o consolo leva um quarto do peso, 1,4 · (48 + 25 · 0,12 · 5,8 · (8 + b))/4, e o pilar, isso vezes
+    b/2 + 0,4 · 2/3. A malha oblíqua reparte a laje com até 15 % de diferença entre os consolos."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    p, e = _um_vao(b_pilar / 2, b_pilar, giro)
+    e.modelo_estrutural = modelo
+    r = 1.4 * (48.0 + 25 * 0.12 * 5.8 * (8.0 + b_pilar)) / 4
+    folga = 0.05 if giro == 0.0 else 0.15
+    assert [x.reacao for x in cdm.calcular(p, e, {})] == [pytest.approx(r, rel=folga)] * 4
+    braco = b_pilar / 2 + 0.4 * 2 / 3
+    assert _momentos_nos_pilares(p, e, giro, ((0, 1), (1, -1), (2, 1), (3, -1))) == [pytest.approx(r * braco, rel=folga + 0.05)] * 4
+
+
+def test_laje_em_balanco_alem_do_pilar_segue_apoiada_nele():
+    """Balanço de 1,5 m além dos pilares, sem viga: o pilar continua apoiando a laje, também com o contorno dela no eixo das vigas, e o
+    balanço não se pendura na ponta da peça. O positivo do vão não muda se o contorno passa 1 cm além do eixo."""
+    positivos = []
+    for fora in (0.0, 0.01):
+        p, e = _um_vao(balanco=1.5)
+        laje = e.pavimentos[1].lajes[0]
+        laje.contorno = [(x, y - fora if y < 3.0 else y + fora) for x, y in laje.contorno]
+        d = dg.montar(_processada(p, e), e.pavimentos[1].vigas[0].id)
+        positivos.append(max(max(c.valores) for c in d.grandezas["M"].curvas if c.tipo == "ELU"))
+    assert positivos[0] == pytest.approx(positivos[1], rel=0.03)
+
+
+def test_vigas_desalinhadas_no_pilar_do_meio():
+    """Vigas lançadas por tramo, com a do segundo vão 10 cm fora do alinhamento da do primeiro: a linha da laje na largura do pilar conta nos
+    dois consolos do meio, como nas alinhadas (98 kN em cada um, com até 10 % a menos na peça de que a laje se afasta)."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    p, e = _continua_com_laje()
+    pav = e.pavimentos[1]
+    for v in list(pav.vigas):
+        y, outra = v.pontos[0][1], copy.deepcopy(v)
+        outra.id, outra.nome = f"{v.id}-b", f"{v.nome}b"
+        v.pontos, outra.pontos = [(0.0, y), (8.0, y)], [(8.0, y + 0.10), (16.0, y + 0.10)]
+        pav.vigas.append(outra)
+    r = {x.consolo.nome: x.reacao for x in cdm.calcular(p, e, {})}
+    assert min(r[c] for c in ("C2", "C3", "C2B", "C3B")) >= 0.9 * 98.0

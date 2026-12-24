@@ -932,7 +932,7 @@ class _Gerador:
                             s = min(max(_abscissa(eixo, c), s0), s1)
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
-                        if not self.peca_assenta(v, s):         # PRE.6b: a barra rígida da peça sai do eixo do pilar
+                        if not self.peca_assenta(v, s, zona=(s0, s1)):         # PRE.6b: a barra rígida da peça sai do eixo do pilar
                             s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
                             s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
                         x, y = _ponto_em(eixo, s)
@@ -3635,9 +3635,10 @@ class _Gerador:
         if perto is not None and perto != s:          # D-1224: usa o nó da estação próxima
             s = perto
             x, y = _ponto_em(eixo, s)
-        lado = self._laje_na_peca.get((v.id, self.zona(v.id, s)))
-        if lado is not None:                          # PRE.6b: a linha no eixo do pilar também chega à peça, e não ao pilar
-            s += lado * LINHA_NO_EIXO_DO_PILAR
+        no_apoio = self.zona(v.id, s)
+        lado = self._laje_na_peca.get((v.id, no_apoio))
+        if lado is not None:                          # PRE.6b: a linha no eixo do pilar, ou além dele, também chega à peça, e não ao pilar
+            s = next(z[2] for z in self.zonas[v.id] if z[3] == no_apoio) + lado * LINHA_NO_EIXO_DO_PILAR
             x, y = _ponto_em(eixo, s)
         self.estacoes[v.id].append((s, "laje", False))
         zona = self.zona(v.id, s)
@@ -4601,9 +4602,13 @@ class _Gerador:
             self._ligacoes_pre = lig.ligacoes(self.ed, self.pav.id, self.k, self.projeto.criterios)
         return self._ligacoes_pre
 
-    def peca_assenta(self, v, s: float, *lados) -> bool:
-        """PRE.6b: a peça pré-moldada tem ponto de apoio conhecido no apoio em `s` (num dos `lados`, ou em qualquer um)."""
-        return any(a[lig.APOIO] is not None and abs(a["s"] - s) <= lig.NO_APOIO and (not lados or a["lado"] in lados)
+    def peca_assenta(self, v, s: float, *lados, zona=None) -> bool:
+        """PRE.6b: a peça pré-moldada tem ponto de apoio conhecido no apoio em `s` (num dos `lados`, ou em qualquer um). Na viga desenhada
+        além do centro do pilar, a ligação está na ponta e o apoio, no centro: vale o mesmo trecho do eixo dentro do pilar (`zona`)."""
+        zonas = [zona] if zona else [z for (viga_id, _p), zs in self.zona_pilar.items() if viga_id == v.id for z in zs]
+        faixas = [(s, s), *((s0, s1) for s0, s1 in zonas if s0 - lig.NO_APOIO <= s <= s1 + lig.NO_APOIO)]
+        return any(a[lig.APOIO] is not None and (not lados or a["lado"] in lados)
+                   and any(s0 - lig.NO_APOIO <= a["s"] <= s1 + lig.NO_APOIO for s0, s1 in faixas)
                    for a in self.ligacoes_da_planta().get(v.id, ()))
 
     def pilares_com_a_laje_na_peca(self) -> set[str]:
@@ -4634,7 +4639,7 @@ class _Gerador:
                             u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))         # direção da viga no apoio
                             d = sentido * (max(sentido * ((q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1]) for q in poli) + 0.05)
                             q = (c[0] + d * u[0], c[1] + d * u[1])
-                            precisa = precisa or (any(pg.ponto_no_poligono(q, k) == pg.DENTRO for k in contornos) and not any(
+                            precisa = precisa or (any(pg.ponto_no_poligono(q, k) != pg.FORA for k in contornos) and not any(
                                 pg.ponto_no_poligono(q, f) != pg.FORA for _v, _x, _e, fx in self.faixas for f in fx))
             if trechos and not precisa:
                 saida.add(pilar.id)

@@ -107,12 +107,37 @@ class Figura:
     # hachurada em laranja e a linha de interrupção à meia altura (polilinha com o zigue-zague no meio)
     rampa: tuple[Ponto, ...] = ()
     interrupcao: tuple[Ponto, ...] = ()
+    # VI.10e4: laje de rampa de escada (D-2910): o meio e o nível (m) do pé e do topo, e a seta de subida
+    pontas_rampa: tuple[tuple[Ponto, float], ...] = ()
+    subida: tuple[tuple[Ponto, Ponto], ...] = ()
     # SE.5b: laje de radier estaqueado: (nome, centro, raio em m) de cada estaca; os símbolos delas vão em `arestas`
     nomes_estacas: tuple[tuple[str, Ponto, float], ...] = ()
 
     @property
     def rotulo(self) -> str:
         return f"{self.titulo} {self.dimensao}".strip()
+
+    def nivel_em(self, ponto: Ponto, largura: float = 0.0) -> float | None:
+        """O nível (m) do topo da laje no ponto; na rampa, o do plano dela, e o da ponta quando a marca, que vai do ponto
+        até `largura` m à direita dele, chega a menos de `JUNTO_DA_PONTA` da ponta."""
+        if not self.pontas_rampa:
+            return self.nivel
+        (a, za), (b, zb) = self.pontas_rampa
+        comp = math.dist(a, b)
+        s, fim = (((x - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1])) / comp for x in (ponto[0], ponto[0] + largura))
+        junto = min(JUNTO_DA_PONTA, comp / 4)
+        return za if min(s, fim) <= junto else zb if max(s, fim) >= comp - junto else za + (zb - za) * s / comp
+
+    def marcas_da_rampa(self, largura: float) -> tuple[Ponto, ...]:
+        """Onde ficam as marcas de nível automáticas da rampa (`largura` m cada, para a direita do ponto): uma no pé e outra
+        no topo, dentro dela, do lado oposto ao da seta de subida."""
+        (a, _za), (b, _zb) = self.pontas_rampa
+        comp = math.dist(a, b)
+        ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+        (p, _q), *_pernas = self.subida
+        t = -((p[0] - a[0]) * -uy + (p[1] - a[1]) * ux) / 2
+        s = min(FOLGA_MARCA_RAMPA + abs(ux) * largura / 2, comp / 3)
+        return tuple((o[0] + ux * d - uy * t - largura / 2, o[1] + uy * d + ux * t) for o, d in ((a, s), (b, -s)))
 
     @property
     def preenchimento(self) -> str:
@@ -1518,6 +1543,9 @@ DIRECAO_VIGOTAS_MEIO_TITULO = 0.30                          # m: o título come�
 
 FOLGA_VIGA_RAMPA = 0.05          # m: o contorno da laje vai aos eixos; o eixo da viga inclinada encosta nele
 DESNIVEL_MINIMO_RAMPA = 0.05     # m: abaixo disto as vigas «inclinadas» não fazem rampa
+JUNTO_DA_PONTA = 0.50            # m: a marca de nível até esta distância da ponta da rampa mostra o nível da ponta
+FOLGA_MARCA_RAMPA = 0.25         # m: da ponta da rampa à marca de nível automática dela
+FOLGA_SETA_RAMPA = 0.15          # m: da ponta da rampa à ponta da seta de subida
 SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno de cada lado
 ZIGUE_INTERRUPCAO = (0.36, 0.30)  # m: meia largura e altura do zigue-zague (3× a 1ª versão, Rodrigo 13/12)
 
@@ -1743,6 +1771,26 @@ def _estacas_do_radier(laje) -> dict:
             "nomes_estacas": tuple((e.nome, (e.x, e.y), e.diametro / 2) for e in laje.estacas)}
 
 
+def _da_rampa_de_escada(pavimento, laje, contorno) -> dict:
+    """VI.10e4: os campos da figura da laje de rampa: as pontas com o nível e a seta de subida, do pé ao topo, a um
+    sexto da largura da borda esquerda (o título fica no meio), com as pernas da seta do lance de escada (`escadas.linhas_da_planta`)."""
+    from estructo.analitico import rampas
+    extremos = rampas.extremos(laje)
+    if not extremos:
+        return {}
+    cota = pavimento.cota - _rebaixo_total(pavimento, laje)
+    (p, dp), (q, dq) = extremos
+    comp = math.dist(p, q)
+    ux, uy = (q[0] - p[0]) / comp, (q[1] - p[1]) / comp
+    lados = [(x - p[0]) * -uy + (y - p[1]) * ux for x, y in contorno]
+    largura = max(lados) - min(lados)
+    t, folga = max(lados) - largura / 6, min(FOLGA_SETA_RAMPA, comp / 10)
+    a, b = ((p[0] - uy * t + ux * s, p[1] + ux * t + uy * s) for s in (folga, comp - folga))
+    perna, c, s = min(largura, comp) / 6, math.cos(math.radians(30)), math.sin(math.radians(30))
+    pernas = tuple((b, (b[0] - (ux * c - uy * k) * perna, b[1] - (uy * c + ux * k) * perna)) for k in (s, -s))
+    return {"pontas_rampa": ((p, cota - dp), (q, cota - dq)), "subida": ((a, b), *pernas)}
+
+
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.consistencia_planta import titulos_sobre_vazio
@@ -1789,6 +1837,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio, **_estacas_do_radier(lj),
+                            **_da_rampa_de_escada(pavimento, lj, contorno),
                             direcao=simbolo_direcao_vigotas(lj, contorno, posicao),
                             rampa=rampa[0] if rampa else (), interrupcao=rampa[1] if rampa else ()))
     for ab in pavimento.aberturas:

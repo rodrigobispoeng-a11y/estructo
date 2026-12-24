@@ -361,26 +361,56 @@ def _documentos(e, crit=()):
     return pd.documentos(e, crit)
 
 
-def test_prancha_da_viga_traz_medidas_peso_e_concreto():
+def test_prancha_da_viga_no_formato_do_tqs():
     _p, e = portico()
     pilar, viga = _documentos(e)
     assert (pilar.nome, viga.nome) == ("P1", "V1-1")
-    assert viga.tipo == "forma_pre_moldado" and viga.pasta == "pre_moldados" and viga.escala == 25
+    assert viga.tipo == "forma_pre_moldado" and viga.pasta == "pre_moldados" and viga.escala == 50
     t = _textos(viga)
-    assert "VIGA PRÉ-MOLDADA V1-1 (2×)" in t and "(ESCALA 1:25)" in t
-    assert "756" in t and "60" in t and "20" in t                     # comprimento, altura e largura cotados (cm)
-    dados = " | ".join(t)
-    for trecho in ("V1-1, V1-2", "756 cm (±1,5 cm)", "Folga nas pontas: 2 cm", "0,91 m³", "2,31 tf",
-                   "C40", "12 MPa", "28 MPa", "25 mm"):
-        assert trecho in dados, trecho
+    assert {"FV1", "2X", "(ESCALA 1:50, SEÇÕES 1:25)", "V1-1", "V1-2", "ELEVAÇÃO", "PLANTA", "SEÇÃO"} <= set(t)
+    assert t.count("Alça de içamento") == 2 and "APOIOS NO ESTOQUE/TRANSPORTE" in t
+    assert {"756", "60", "20"} <= set(t)                              # comprimento, altura e largura cotados (cm)
+    # alças a 20 % do comprimento de cada ponta: 0,20 · 756 = 151,2 e o meio 756 − 2 · 151,2 = 453,6
+    assert t.count("151.2") == 6 and t.count("453.6") == 3        # alças na elevação, apoios e planta
+    # quadro: 0,20 · 0,60 · 7,56 = 0,907 m³ e 22,68 kN = 2,31 tf por peça; duas peças: 1,81 m³ e 4,63 tf
+    for texto in ("Pavimento", "Quant.", "2", "0,91", "1,81", "2,31", "4,63", "Total"):
+        assert texto in t, texto
 
 
-def test_prancha_do_pilar_mostra_o_embutimento():
+def test_quadro_da_viga_tem_uma_linha_por_pavimento():
+    _p, e = portico(repeticoes=3)
+    viga = _documentos(e)[1]
+    nome = e.pavimentos[1].nome
+    assert f"{nome} (3×)" in _textos(viga) and _textos(viga).count("6") == 2       # 2 vãos × 3 repetições, linha e total
+
+
+def test_prancha_do_pilar_em_duas_vistas_com_os_niveis():
     _p, e = portico()
-    t = _textos(_documentos(e)[0])
-    assert "PILAR PRÉ-MOLDADO P1 (3×)" in t
-    assert {"460", "60", "400", "40"} <= set(t)
-    assert "Embutimento no cálice: 60 cm" in " | ".join(t)
+    pilar = _documentos(e)[0]
+    t = _textos(pilar)
+    assert {"FP1", "3X", "P1-P2-P3", "460", "60", "400", "40", "Corte A-A"} <= set(t)
+    assert t.count("Vista 1") == t.count("Vista 2") == 2               # nas vistas e no corte
+    e.pavimentos[0].cota += 1.0                           # os níveis contam da base da peça, não do pavimento
+    for doc in (pilar, _documentos(e)[0]):
+        soltos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+        assert "0" in soltos and "60" in soltos and not any(x.startswith("-") for x in soltos)
+    # em pé: a peça de 4,60 m sobe no papel
+    from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    fechadas = [o.primitiva.pontos for o in pilar.objetos if o.primitiva is not None and o.nivel == pd.N_SECAO
+                and o.primitiva.fechada]
+    assert max(y for q in fechadas for _x, y in q) == pytest.approx(4.60)
+    assert any(o.nivel == pd.N_CALICE for o in pilar.objetos)
+
+
+def test_secao_sai_no_dobro_da_escala_com_a_medida_real():
+    """Viga 20 × 60 em 1:50 e a seção em 1:25: 0,40 × 1,20 no desenho, com as cotas 20 e 60."""
+    from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    _p, e = portico()
+    viga = _documentos(e)[1]
+    ultima = min((o.primitiva.pontos for o in viga.objetos if o.primitiva is not None and o.nivel == pd.N_SECAO
+                  and o.primitiva.fechada), key=lambda q: q[0][1])                  # a seção fica embaixo
+    xs, ys = zip(*ultima)
+    assert (max(xs) - min(xs), max(ys) - min(ys)) == (pytest.approx(0.40), pytest.approx(1.20))
 
 
 def test_linhas_da_vista_lateral_batem_com_a_peca():
@@ -393,7 +423,6 @@ def test_linhas_da_vista_lateral_batem_com_a_peca():
               for o in viga.objetos if o.primitiva is not None and o.nivel == pd.N_SECAO and o.primitiva.fechada]
     assert any(c == pytest.approx((0.0, 0.0, 7.56, 0.60)) for c in caixas)
     assert any(c[2] - c[0] == pytest.approx(7.56) and c[3] - c[1] == pytest.approx(0.20) for c in caixas)
-    assert any(c[2] - c[0] == pytest.approx(0.20) and c[3] - c[1] == pytest.approx(0.60) for c in caixas)
 
 
 def _caixas(doc):

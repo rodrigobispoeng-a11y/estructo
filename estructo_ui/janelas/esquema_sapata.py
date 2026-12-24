@@ -75,7 +75,7 @@ class EsquemaSapata(QWidget):
         p.setPen(QPen(cota, 1.2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         xc = x0 - 16
-        self._cota_v(p, xc, y_topo if not trap else y_topo, y_base)
+        self._cota_v(p, xc, y_topo, y_base)
         texto = QColor(CORES.texto)
         p.setPen(texto)
         p.drawText(QRectF(4, (y_topo + y_base) / 2 - 10, xc - 10, 20),

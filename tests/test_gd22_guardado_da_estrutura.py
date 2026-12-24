@@ -29,7 +29,7 @@ def test_guarda_nos_desenhos_e_refaz_nos_elementos(monkeypatch):
     pav = next(p for p in ed.pavimentos if p.vigas)
     recortes = []
     original = qp._recortar
-    monkeypatch.setattr(qp, "_recortar", lambda e: recortes.append(1) or original(e))
+    monkeypatch.setattr(qp, "_recortar", lambda *a: recortes.append(1) or original(*a))
     fora = _contas(projeto, ed)
     with fl.memoria():
         inicio = _contas(projeto, ed)
@@ -46,7 +46,7 @@ def test_guarda_nos_desenhos_e_refaz_nos_elementos(monkeypatch):
         recortes.clear()
         cm.aplicar(ed, cm.alterar(ed, viga.id, h=viga.h + 0.10))
         com_viga = _contas(projeto, ed)
-        assert len(recortes) == 1
+        assert len(recortes) == len(ed.pavimentos)      # GD.31: cada pavimento recorta só o dele, uma vez
         assert com_viga == _sem_memoria(projeto, ed)
         assert com_viga[0] != com_texto[0] and com_viga[1] != com_texto[1]
         # os cortes do edifício mudam sem comando (o «Gerar detalhamento» os põe e tira)

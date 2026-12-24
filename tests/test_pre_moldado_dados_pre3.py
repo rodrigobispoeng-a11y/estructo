@@ -165,7 +165,13 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_ponto_de_apoio", "pre_moldados_consolo_laje_no_pilar",
                                                "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
-                                               "pre_moldados_escala_forma"]
+                                               "pre_moldados_escala_forma",
+                                               "pre_moldados_escala_secao", "pre_moldados_alca_viga",
+                                               "pre_moldados_alca_pilar", "pre_moldados_furo_pilar",
+                                               "pre_moldados_furo_pilar_min", "pre_moldados_furo_pilar_max",
+                                               "pre_moldados_dinamico", "pre_moldados_gama_f",
+                                               "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",
+                                               "pre_moldados_forma_com_armadura"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 
 

@@ -240,6 +240,7 @@ class _Gerador:
         insts = edificio.instancias()
         idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
+        # PG.74: o que o gerador ler da ocorrência ou da cota tem de entrar em `grelha_repetida.assinatura`
         self.k = ocorrencia
         self._ligacoes_pre: dict | None = None
         self._laje_na_peca: dict[tuple, int] = {}       # PRE.6b: (viga, nó do apoio) → para que lado dele a laje chega à peça
@@ -6195,8 +6196,15 @@ def carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: 
     chave = ("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)
     item = guardados.get(chave)
     if item is None or item[0] is not edificio:
-        snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
-                                      pavimento_id, ocorrencia)
+        from estructo.analitico import grelha_repetida as gr
+        k = gr.representante(projeto, edificio, pavimento_id, ocorrencia, nivel, guardados)
+        if k != ocorrencia:                      # PG.74: igual à de um andar de baixo do tipo
+            base = carregada(projeto, edificio, pavimento_id, k)
+            snap = gr.copia(base, ocorrencia, gr.cota(edificio, pavimento_id, ocorrencia))
+            guardados[("repetida", id(snap))] = (snap, base)
+        else:
+            snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                          pavimento_id, ocorrencia)
         item = guardados[chave] = (edificio, snap)
     return item[1]
 
@@ -6211,7 +6219,11 @@ def resolvido(snap, caso: str, **kw):
     item = guardados.get(chave)
     if item is None or item[0] is not snap:
         r = None
-        if not snap.erros:
+        origem = guardados.get(("repetida", id(snap)))
+        if origem is not None and origem[0] is snap:         # PG.74: os números são os da grelha de origem
+            from estructo.analitico import grelha_repetida as gr
+            r = gr.do_resultado(resolvido(origem[1], caso, **kw), snap)
+        elif not snap.erros:
             # RR.24: a mesma grelha por outro caminho, só com outros avisos do gerador (a descida dos pilares que
             # nascem pela grelha das vigas e pela transferência), já resolvida: os mesmos números. O hash sem os
             # avisos só se calcula quando há outra grelha já resolvida com as mesmas contagens (a prévia)
@@ -6294,7 +6306,8 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
 def _da_grelha(chave) -> bool:
     """Chave do contexto de uma grelha carregada, resolvida ou do que sai dela (`esquecer_grelhas`)."""
     return type(chave) is tuple and bool(chave) and chave[0] in ("grelha", "resolvido", "resolvido_calculo",
-                                                                 "sem_avisos", "transferencia")
+                                                                 "sem_avisos", "transferencia", "repetida",
+                                                                 "assinaturas")
 
 
 def esquecer_grelhas() -> None:
@@ -6325,6 +6338,8 @@ def contexto_no_arquivo(edificio, caminho: str) -> None:
     guardados = getattr(_MESAS, "guardados", None) or {}
     itens, eu = [], id(edificio)
     for k, v in guardados.items():
+        if k[0] == "assinaturas":                # PG.74: com os sólidos dos andares; refazem-se se alguém pedir
+            continue
         if type(v) is tuple and v and type(v[0]) is type(edificio):
             if v[0] is not edificio:
                 continue
@@ -6347,7 +6362,7 @@ def contexto_do_arquivo(edificio, caminho: str) -> None:
     for k, v in itens:
         if type(v) is tuple and v and type(v[0]) is str and v[0] == _EDIFICIO:
             v = (edificio, *v[1:])
-        if k[0] in ("resolvido", "sem_avisos"):
+        if k[0] in ("resolvido", "sem_avisos", "repetida"):
             k = (k[0], id(v[0]), *k[2:])
         guardados.setdefault(_trocar_na_chave(k, _EDIFICIO, id(edificio)), v)
 

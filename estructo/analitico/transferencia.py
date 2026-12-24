@@ -537,6 +537,12 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     a primeira falha sobe como antes (o cálculo isolado do muro, que precisa de todas).
     `normais` (D-2335): a carga do pilar que nasce em viga na grelha pela normal de um pórtico já resolvido
     (`_com_pilares_em_laje`)."""
+    # PG.74: também fora do global num contexto só, para a grelha do andar repetido ser a mesma nos dois caminhos
+    with grelha.mesas_guardadas():
+        return _transferir_edificio(projeto, edificio, portico, agregado, metodo, isolar, normais)
+
+
+def _transferir_edificio(projeto, edificio, portico, agregado, metodo, isolar, normais) -> Transferencia:
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]

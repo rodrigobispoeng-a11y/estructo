@@ -604,7 +604,7 @@ class _Viga:
                     dx, dy = x1 - x0, y1 - y0
                     L = math.hypot(dx, dy)
                     rot = math.degrees(math.atan2(dy, dx))
-                    nx, ny = (dy / L, -dx / L) if dy < 0 else (dy / L, -dx / L)   # para fora (embaixo do trecho)
+                    nx, ny = dy / L, -dx / L   # para fora (embaixo do trecho)
                     cx, cy = (x0 + x1) / 2 + nx * (0.1 + T / 2), (y0 + y1) / 2 + ny * (0.1 + T / 2)
                     c, sn = math.cos(math.radians(rot)), math.sin(math.radians(rot))
                     d.texto(N_TEXTOS_ARMACAO, inc, (cx - c * w / 2 + sn * T / 2, cy - sn * w / 2 - c * T / 2), T, rot)

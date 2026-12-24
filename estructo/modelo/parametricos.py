@@ -12,6 +12,7 @@ Unidades: m e graus nas expressões de ângulo da parte (o que o usuário escrev
 from __future__ import annotations
 
 import ast
+import copy
 import math
 import operator
 import uuid
@@ -21,7 +22,8 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.modelo.volumetria import ObjetoVolumetria, problemas_volumetria
 
-FORMAS = ("Caixa", "Cilindro", "Cone", "Revolução", "Seção", "Varredura")
+TRELICA = "Treliça"                      # N.7: uma parte que monta a treliça inteira (modelo.trelicas_cobertura)
+FORMAS = ("Caixa", "Cilindro", "Cone", "Revolução", "Seção", "Varredura", TRELICA)
 SECOES = ("Retangular", "I", "T", "L")
 DIMENSOES_DA_SECAO = {"Retangular": ("b", "h"), "I": ("b", "h", "tf", "tw"), "T": ("b", "h", "tf", "tw"),
                       "L": ("b", "h", "t")}
@@ -161,7 +163,10 @@ class ParteParametrica:
     (dx, dy, dz) do ponto de inserção da parte, o ângulo em graus e a replicação (n, passo x, passo y, passo z).
     Varredura (N.4d, D-107): `caminho` em pares de expressões x; y (local) e a seção pela `secao` com as medidas dela
     (u na largura, centrada no caminho; v na altura, a partir de 0) ou, se o `perfil` vier preenchido, pelos pares
-    u; v do perfil, como escritos."""
+    u; v do perfil, como escritos.
+    Treliça (N.7, D-2711): `secao` é o tipo (`trelicas_cobertura.TIPOS`) e as dimensões são as de `medidas_do_tipo`; a
+    posição é a do apoio inicial e cada peça vira um sólido com o papel dela (banzo, montante ou diagonal) no atributo
+    "Peça", que segue para o IFC."""
     nome: str
     forma: str = "Caixa"
     secao: str = "Retangular"
@@ -207,6 +212,18 @@ def _inteiro(expr, valores, nome: str) -> int:
     if abs(v - round(v)) > 1e-9 or round(v) < 1:
         raise ValueError(f"{nome}: o número de cópias deve ser inteiro de 1 em diante ({v:g})")
     return int(round(v))
+
+
+def _pecas_da_trelica(parte: ParteParametrica, valores: dict[str, float]) -> list[dict[str, Any]]:
+    """Campos de cada peça da treliça (N.7): varredura do contorno em elevação na largura da seção. O caminho corre no
+    sentido de −y, então o u da seção cresce com o x local."""
+    from estructo.modelo import trelicas_cobertura as tc
+    if parte.caminho or parte.perfil:
+        raise ValueError("a treliça não usa caminho nem perfil")
+    dims = {k: avaliar(v, valores) for k, v in parte.dimensoes.items()}
+    return [{"tipo": "Varredura", "nome": papel, "atributos": {"Peça": papel}, "secao": contorno,
+             "caminho": [(0.0, lado / 2), (0.0, -lado / 2)]}
+            for papel, lado, contorno in tc.pecas(parte.secao, dims)]
 
 
 def _campos_da_parte(parte: ParteParametrica, valores: dict[str, float]) -> dict[str, Any]:
@@ -258,25 +275,26 @@ def instanciar(definicao: DefinicaoParametrica, valores: dict[str, float] | None
         if not isinstance(parte.nome, str) or not parte.nome.strip():
             raise ValueError("toda parte precisa de nome")
         try:
-            campos = _campos_da_parte(parte, vals)
+            pecas = (_pecas_da_trelica(parte, vals) if parte.forma == TRELICA
+                     else [{"nome": parte.nome, **_campos_da_parte(parte, vals)}])
             px, py, pz = (avaliar(v, vals) for v in parte.posicao)
             a = math.radians(avaliar(parte.angulo_graus, vals))
             n1, n2 = _inteiro(parte.replicar[0], vals, "replicar"), _inteiro(parte.replicar2[0], vals, "replicar2")
-            if len(saida) + n1 * n2 > MAXIMO_DE_PARTES:
+            if len(saida) + n1 * n2 * len(pecas) > MAXIMO_DE_PARTES:
                 raise ValueError(f"mais de {MAXIMO_DE_PARTES} partes numa inserção")
             p1 = [avaliar(v, vals) for v in parte.replicar[1:]]
             p2 = [avaliar(v, vals) for v in parte.replicar2[1:]]
             for j in range(n2):
                 for k in range(n1):
                     lx, ly, lz = (px + k * p1[0] + j * p2[0], py + k * p1[1] + j * p2[1], pz + k * p1[2] + j * p2[2])
-                    obj = ObjetoVolumetria(nome=parte.nome, origem=(ox + lx * cos_t - ly * sen_t,
-                                                                    oy + lx * sen_t + ly * cos_t),
-                                           cota_base=cota_base + lz, angulo=angulo + a, material=parte.material,
-                                           opacidade=float(parte.opacidade), **campos)
-                    problemas = problemas_volumetria(obj)
-                    if problemas:
-                        raise ValueError("; ".join(m for _, m in problemas))
-                    saida.append(obj)
+                    for campos in pecas:
+                        obj = ObjetoVolumetria(origem=(ox + lx * cos_t - ly * sen_t, oy + lx * sen_t + ly * cos_t),
+                                               cota_base=cota_base + lz, angulo=angulo + a, material=parte.material,
+                                               opacidade=float(parte.opacidade), **copy.deepcopy(campos))
+                        problemas = problemas_volumetria(obj)
+                        if problemas:
+                            raise ValueError("; ".join(m for _, m in problemas))
+                        saida.append(obj)
         except ValueError as erro:
             raise ValueError(f"parte {parte.nome}: {erro}") from erro
     if not saida:

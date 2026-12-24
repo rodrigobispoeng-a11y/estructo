@@ -19,6 +19,7 @@ FORMATO = "estructo-parametricos"
 VERSAO_FORMATO = 1
 EXTENSAO = ".estructo-parametricos.json"
 CATEGORIAS_PADRAO = ("Mobiliário", "Reservatórios", "Perfis metálicos", "Equipamentos", "Gerais")
+CATEGORIA_TRELICAS = "Treliças de cobertura"          # N.7
 
 
 class ArquivoInvalido(ValueError):
@@ -187,7 +188,8 @@ def importar(destino: BibliotecaParametrica, origem: BibliotecaParametrica) -> l
 
 # --- exemplos de fábrica -------------------------------------------------------------------------------------------
 def exemplos() -> BibliotecaParametrica:
-    """Quatro objetos de exemplo (volumes conferidos à mão em tests/test_biblioteca_parametrica.py)."""
+    """Quatro objetos de exemplo (volumes conferidos à mão em tests/test_biblioteca_parametrica.py) e as treliças de
+    cobertura (N.7)."""
     P, Parte, D = pm.Parametro, pm.ParteParametrica, pm.DefinicaoParametrica
     mesa = D("Mesa", descricao="Tampo e quatro pernas", parametros=[
         P("L", 1.2, 0.3, 4.0, "comprimento"), P("B", 0.8, 0.3, 2.0, "largura"), P("H", 0.75, 0.4, 1.2, "altura"),
@@ -223,4 +225,7 @@ def exemplos() -> BibliotecaParametrica:
     for definicao, categoria in ((mesa, "Mobiliário"), (reservatorio, "Reservatórios"),
                                  (pilar_i, "Perfis metálicos"), (guarda_corpo, "Gerais")):
         adicionar(bib, definicao, categoria)
+    from estructo.modelo.trelicas_cobertura import definicoes
+    for definicao in definicoes():
+        adicionar(bib, definicao, CATEGORIA_TRELICAS)
     return bib

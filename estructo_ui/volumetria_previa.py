@@ -1,0 +1,83 @@
+"""Desenho do objeto paramétrico na janela da biblioteca (N.7): os sólidos com os valores da tela, vistos em isométrica,
+ou de frente quando o objeto é uma treliça. Só desenho, pela mesma malha do 3D (`geometria.volumetria.malha`)."""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QWidget
+
+from estructo.geometria import volumetria as gv
+
+MARGEM = 14
+LADOS_DO_CIRCULO = 24
+_C30, _S30 = math.cos(math.radians(30)), math.sin(math.radians(30))
+
+
+def projetar(p, de_frente: bool) -> tuple[float, float, float]:
+    """(horizontal, vertical, profundidade); a profundidade cresce para longe de quem olha (de −y)."""
+    x, y, z = p
+    if de_frente:
+        return x, z, y
+    return (x - y) * _C30, z + (x + y) * _S30, x + y - z
+
+
+class PreviaParametrico(QWidget):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("previaParametrico")
+        self.setMinimumHeight(150)
+        self.faces: list[tuple[float, QColor, list[tuple[float, float]]]] = []
+        self.arestas: list[tuple[tuple[float, float], tuple[float, float]]] = []
+
+    def mostrar(self, objetos, de_frente: bool = False) -> None:
+        self.faces, self.arestas = [], []
+        frente: dict[tuple, object] = {}
+        for o in objetos or ():                     # de frente, as treliças iguais ficam uma atrás da outra: basta uma
+            chave = (tuple(map(tuple, o.secao)), round(o.origem[0], 6), round(o.cota_base, 6), o.tipo) if de_frente else o.id
+            frente.setdefault(chave, o)
+        for o in frente.values():
+            vert, tris = gv.malha(o, 0.0, LADOS_DO_CIRCULO)
+            proj = [projetar(v, de_frente) for v in vert]
+            base = QColor(o.cor_efetiva())
+            for a, b, c in tris:
+                pa, pb, pc = proj[a], proj[b], proj[c]
+                area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0])
+                if area <= 1e-12:                   # de costas ou de perfil para quem olha
+                    continue
+                self.faces.append(((pa[2] + pb[2] + pc[2]) / 3, base.darker(100 + self._sombra(vert, a, b, c)),
+                                   [p[:2] for p in (pa, pb, pc)]))
+            if de_frente:
+                self.arestas += [(proj[a][:2], proj[b][:2]) for a, b in gv.arestas_vivas(vert, tris)]
+        self.faces.sort(key=lambda f: -f[0])
+        self.update()
+
+    @staticmethod
+    def _sombra(vert, a: int, b: int, c: int) -> int:
+        """0 na face de cima, mais escuro nas laterais (a de x mais que a de y)."""
+        u = [vert[b][k] - vert[a][k] for k in range(3)]
+        v = [vert[c][k] - vert[a][k] for k in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        t = math.sqrt(sum(q * q for q in n)) or 1.0
+        return int(round(45 * abs(n[0]) / t + 20 * abs(n[1]) / t))
+
+    def paintEvent(self, _evento) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if not self.faces:
+            return
+        xs = [q[0] for _, _, f in self.faces for q in f]
+        ys = [q[1] for _, _, f in self.faces for q in f]
+        area = QRectF(self.rect()).adjusted(MARGEM, MARGEM, -MARGEM, -MARGEM)
+        escala = min(area.width() / max(max(xs) - min(xs), 1e-9), area.height() / max(max(ys) - min(ys), 1e-9))
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        ponto = lambda q: QPointF(area.center().x() + (q[0] - cx) * escala,      # noqa: E731
+                                  area.center().y() - (q[1] - cy) * escala)
+        for _, cor, f in self.faces:
+            p.setPen(QPen(cor, 0.6))                # a mesma cor na linha fecha a emenda entre os triângulos
+            p.setBrush(cor)
+            p.drawPolygon(QPolygonF([ponto(q) for q in f]))
+        p.setPen(QPen(self.palette().windowText().color(), 0.7))
+        for a, b in self.arestas:
+            p.drawLine(ponto(a), ponto(b))

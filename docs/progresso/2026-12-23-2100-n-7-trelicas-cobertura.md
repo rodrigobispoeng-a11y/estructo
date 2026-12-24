@@ -1,0 +1,11 @@
+## 23/12/2026 — N.7: treliças de cobertura paramétricas
+
+- A biblioteca de objetos paramétricos ganhou a categoria «Treliças de cobertura», com 21 modelos: Pratt, Howe, Warren (com e
+  sem montantes), Fink, belga, Polonceau, tesoura, X e K, em duas águas, uma água, banzos paralelos e arco.
+- Parâmetros: vão, altura inicial e final, quantidade de montantes (ou de painéis), lados dos perfis quadrados, quantidade de
+  treliças e a distância entre elas. A janela mostra a inclinação que resulta das alturas.
+- A janela agora desenha o objeto escolhido com os valores da tela: a treliça de frente, os demais em isométrica.
+- Uma parte da definição pode ter a forma «Treliça»; os modelos se copiam e se editam como os outros. No IFC, cada peça leva
+  o papel dela (banzo, montante ou diagonal) no atributo «Peça».
+- Testes: `tests/test_trelicas_cobertura_n7.py` (isostática e sinal das diagonais pelo método dos nós, volume à mão, IFC).
+- Capturas: `docs/capturas/N7-trelicas-*.png` (`tools/bench/capturar_n7.py` e `capturar_n7_3d.py`). Hipóteses na D-2711.

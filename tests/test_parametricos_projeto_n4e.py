@@ -72,7 +72,7 @@ def test_desfazer_do_comando():
     projeto = Projeto(obra=Obra("X"))
     c = vp.SubstituirObjetosDoProjeto(projeto, bp.dados_dos_itens(bp.exemplos()))
     c.redo()
-    assert len(projeto.objetos_parametricos) == 4 and projeto.revisao == 1
+    assert len(projeto.objetos_parametricos) == len(bp.exemplos().itens) and projeto.revisao == 1
     c.undo()
     assert projeto.objetos_parametricos == []
 
@@ -134,7 +134,8 @@ def test_a_ia_lista_e_insere(tmp_path):
     projeto.objetos_parametricos = bp.dados_dos_itens(mesa)
     sessao = ss.Sessao(projeto, nivel=ss.NIVEL_EXECUCAO, historico=Historico(projeto))
     lista = _executar(sessao, "listar_objetos_parametricos", {})["itens"]
-    assert [(x["nome"], x["origem"]) for x in lista][:2] == [("Mesa", "projeto"), ("Mesa", "exemplo")] and len(lista) == 5
+    assert [(x["nome"], x["origem"]) for x in lista][:2] == [("Mesa", "projeto"), ("Mesa", "exemplo")]
+    assert len(lista) == 1 + len(bp.exemplos().itens)
     tipo = _pav(e, "Tipo")
     _executar(sessao, "inserir_parametrico", {"pavimento_id": tipo.id, "definicao": lista[0]["definicao"],
                                               "ponto": [1.0, 1.0]})

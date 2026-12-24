@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QLineE
 from estructo.geometria import volumetria as gv
 from estructo.modelo import biblioteca_parametrica as bp
 from estructo.modelo import parametricos as pm
+from estructo.modelo import trelicas_cobertura as tc
+from estructo_ui.volumetria_previa import PreviaParametrico
 
 NOME_ARQUIVO = "objetos-parametricos" + bp.EXTENSAO
 ORIGEM_EXEMPLO, ORIGEM_ESCRITORIO, ORIGEM_PROJETO = "Exemplo", "Escritório", "Projeto"
@@ -64,7 +66,7 @@ class JanelaParametricos(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Objetos paramétricos")
         self.setObjectName("janelaParametricos")
-        self.resize(860, 520)
+        self.resize(980, 700)
         self.caminho = Path(caminho)
         self.escolhido: pm.Insercao | None = None
         self.exemplos = bp.exemplos()
@@ -135,6 +137,8 @@ class JanelaParametricos(QDialog):
         self.descricao.setWordWrap(True)
         dir_.addWidget(self.titulo)
         dir_.addWidget(self.descricao)
+        self.previa = PreviaParametrico()          # N.7
+        dir_.addWidget(self.previa, 1)
         self.tabela = QTableWidget(0, 4)
         self.tabela.setObjectName("parametrosParametrico")
         self.tabela.setHorizontalHeaderLabels(["Parâmetro", "Valor", "Limites", "Descrição"])
@@ -258,6 +262,7 @@ class JanelaParametricos(QDialog):
                         cel.setFlags(cel.flags() & ~Qt.ItemIsEditable)
                     self.tabela.setItem(r, c, cel)
         self.tabela.blockSignals(False)
+        self.tabela.resizeColumnsToContents()
         if hasattr(self, "botoes_edicao"):
             origem = self._origem_atual()
             livre = not self._erro(origem)
@@ -293,12 +298,23 @@ class JanelaParametricos(QDialog):
                 angulo = math.radians(pm.avaliar(self.angulo.text(), {}))
                 objetos = pm.instanciar(d, self.valores(), angulo=angulo)
                 volume = sum(gv.volume(o) for o in objetos)
-                texto = f"{len(objetos)} sólidos, volume {_num(round(volume, 4))} m³ (não estrutural)"
+                texto = f"{len(objetos)} sólidos, volume {_num(round(volume, 4))} m³ (não estrutural)" + self._inclinacao(d)
             except ValueError as erro:
                 texto = f"Não monta: {erro}"
         self.resumo.setText(texto)
+        if objetos is not None or d is None:             # valor que não monta: fica o último desenho, com o motivo embaixo
+            self.previa.mostrar(objetos, d is not None and any(p.forma == pm.TRELICA for p in d.partes))
         self.botao_inserir.setEnabled(objetos is not None)
         return objetos
+
+    def _inclinacao(self, d: pm.DefinicaoParametrica) -> str:
+        """N.7: a inclinação do banzo superior, que sai das alturas digitadas."""
+        parte = next((p for p in d.partes if p.forma == pm.TRELICA), None)
+        if parte is None:
+            return ""
+        vals = pm.valores_da_definicao(d, self.valores())
+        i = tc.inclinacao(parte.secao, {k: pm.avaliar(v, vals) for k, v in parte.dimensoes.items()})
+        return "" if i is None else f"; inclinação {_num(round(100 * i, 2))} % ({_num(round(math.degrees(math.atan(i)), 1))}°)"
 
     def inserir(self) -> bool:
         d = self.definicao_atual()

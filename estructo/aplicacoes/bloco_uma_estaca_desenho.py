@@ -20,7 +20,6 @@ Coordenadas em m, origem no centro do bloco em planta; nos cortes, base do bloco
 from __future__ import annotations
 
 import math
-from dataclasses import asdict
 
 from estructo.aplicacoes import bloco_desenho as bd
 from estructo.aplicacoes import bloco_duas_estacas_desenho as b2
@@ -221,7 +220,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
-                     "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
+                     "dados": bloco_para_dict(bloco), "pecas": ar.pecas_para_dict(arm),
                      "folgas_3d": arm.folgas_3d,
                      "objetos": [o.id for o in doc.objetos]}
     return doc

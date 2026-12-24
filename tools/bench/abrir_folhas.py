@@ -69,7 +69,7 @@ if os.environ.get('SEM_PRONTO'):
 from estructo_ui.folha import desenho_vista as _dvh
 _gr = _dvh.Molde.grupo
 def _gr2(self):
-    LEVADOS[0 if self._pronto is not None else 1] += 1
+    LEVADOS[0 if self.tem_pronto() else 1] += 1
     return _gr(self)
 _dvh.Molde.grupo = _gr2
 import gc
@@ -248,6 +248,12 @@ for t, fs in grupos.items():
         print('   ', cronos.relatorio(), flush=True)
         fechar_abas()
         cronos.relatorio()
+        if os.environ.get('PAUSA'):        # como quem abre uma folha, olha e abre outra: as cópias levadas já voltaram
+            from estructo_ui.folha import preparo_folhas as _pfl
+            from PySide6.QtCore import QEventLoop, QTimer
+            laco, relogio, fim = QEventLoop(), QTimer(), time.perf_counter() + 20
+            relogio.timeout.connect(lambda: laco.quit() if _pfl._linha_prontos is None or time.perf_counter() > fim else None)
+            relogio.start(50); laco.exec(); relogio.stop()      # o laço de verdade: a tela fica parada, e não ocupada
     ts = sorted(tempos)
     RES[t] = {"n": len(ts), "p50": statistics.median(ts), "p95": ts[min(len(ts)-1, int(round(0.95*(len(ts)-1))))], "max": ts[-1], "tempos": tempos}
     json.dump(RES, open(SAIDA, "w"), indent=1)

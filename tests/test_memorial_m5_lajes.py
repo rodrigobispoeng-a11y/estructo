@@ -109,6 +109,7 @@ def test_trelicada_vigotas_e_capa():
     assert sum(1 for s in m.secoes if s.titulo.startswith("Negativ")) == len(l1.dimensionamento.camadas)
 
 
+@pytest.mark.usefixtures("borda_da_nervurada_em_t_antes_d2640")
 def test_nervurada_uma_secao_por_direcao():
     from test_fatia_laje_nervurada import caso as caso_nerv
     proj, ed, cob = caso_nerv()

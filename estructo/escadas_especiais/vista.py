@@ -25,7 +25,7 @@ COMBINACOES: dict[str, tuple[str, dict[str, float]]] = {
     "q": ("Só acidental (Q)", {"G": 0.0, "Q": 1.0}),
 }
 SO_VIGA_CENTRAL = "elu1"
-CARGA_NO_DEGRAU = 2.5            # kN, na ponta de um degrau isolado, sem somar com a acidental distribuída (NBR 6120)
+CARGA_NO_DEGRAU = 2.5            # kN, na ponta de um degrau isolado, sem somar com a distribuída (NBR 6120:2019, 6.2, Tab. 10, nota t)
 
 
 @dataclass(frozen=True)

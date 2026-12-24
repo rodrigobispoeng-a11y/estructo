@@ -118,6 +118,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         camadas_tqs=bool(_crit(projeto, edificio, "lajes_altura_util_camadas_tqs", pavimento.id)),   # D-2463
         uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
         nervura_minima_media=bool(_crit(projeto, edificio, "lajes_nervurada_minima_bw_medio", pavimento.id)),    # D-2617
+        borda_retangular=bool(_crit(projeto, edificio, "lajes_nervurada_borda_retangular", pavimento.id)),       # D-2640
         minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
@@ -630,7 +631,7 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
         mom = es.momentos(proc, sp, malha, *agrupamento, bases=bases, bases_em_cima=False)
         parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
                                {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio,
-                               vizinhas=vizinhas, shafts=shafts)
+                               cubetas=lp.cubetas, vizinhas=vizinhas, shafts=shafts)
         res.vigotas += parte.vigotas
         res.avisos += [a for a in parte.avisos if a not in res.avisos]
     res.vigotas.sort(key=lambda v: (v.coord, (v.trecho or (0,))[0]))
@@ -754,13 +755,21 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             """D-2612: só a nervura com V > VRd1 pergunta, por isso a planta é lida aqui dentro."""
             return nv.largura_macica_na_borda(n, lp.painel, d, coord, en.obstaculos_da_planta(edificio, pav.id)[0], vazados,
                                               largura, intereixo)
+        contornos_vigas: list = []
+
+        def borda_macica(d: str, coord: float, no_furo: bool):
+            """D-2640: na faixa que o furo interrompe, a largura é a dos trechos dos dois lados dele."""
+            if not contornos_vigas:
+                contornos_vigas.append(en.obstaculos_da_planta(edificio, pav.id)[0])
+            return nv.faixa_da_borda(n, lp.painel, d, coord, contornos_vigas[0], () if no_furo else vazados)
         lp.cubetas = en.cubetas_da_laje(lida)
         do_furo = _furos_da_bidirecional(lp, n, proc, furos) if furos and not uni else None
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
                                       *nervuradas[4:8], estribo_trecho=nervuradas[9], largura_borda=largura_borda, aberturas=vazados,
                                       pilares=_pilares_sem_viga(edificio, pav, laje),
                                       larguras_faixas=_larguras_das_faixas_uni(lp, lida, proc) if uni else None,
-                                      trechos=trechos, furos=do_furo)
+                                      trechos=trechos, furos=do_furo,
+                                      borda_macica=borda_macica if par.borda_retangular and not uni else None)
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
         lp.nervurada.mesa = uni or lado > nervuradas[2] + 1e-9       # D-2552: na unidirecional a capa sempre com tela
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":

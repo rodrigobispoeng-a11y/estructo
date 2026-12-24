@@ -45,7 +45,7 @@ def test_refeita_que_falha_faz_a_primeira_conta(monkeypatch):
     from estructo import execucao_global as eg
     rodadas = _espiar_plantas(monkeypatch)
 
-    def falha(ex, projeto, edificio, portico, refazer, trocar, vigas, grelhas, checar):
+    def falha(ex, projeto, edificio, portico, refazer, trocar, vigas, grelhas, checar, arquivo=None):
         saida = {}
         for pid in refazer:
             f = Future()

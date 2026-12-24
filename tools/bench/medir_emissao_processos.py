@@ -13,6 +13,9 @@ ARQ, SAIDA, PERFIL = sys.argv[2], sys.argv[3], os.environ.get("PERFIL")
 os.makedirs(SAIDA, exist_ok=True)
 import multiprocessing; multiprocessing.set_start_method("spawn", force=True)
 import random; random.seed(0)
+if os.environ.get("SEM_TRAVA"):         # aqui fora: os processos (`spawn`) também passam por esta linha
+    from estructo.desenho import folha as _fl
+    _fl.conflitos_da_folha = lambda *a, **k: []
 
 
 SEM_PROC = not os.path.isdir("/proc")          # Windows: a memória pelo psutil, se instalado (sem ele, zeros)
@@ -118,9 +121,6 @@ if __name__ == "__main__":
     from estructo_ui.janela_principal import JanelaPrincipal
     j = JanelaPrincipal(); j.resize(1600, 900); j.show(); app.processEvents()
     j.definir_projeto(p, ARQ); app.processEvents()
-    from estructo.desenho import folha as fl
-    if os.environ.get("SEM_TRAVA"):
-        fl.conflitos_da_folha = lambda *a, **k: []
     if os.environ.get("SEM_PEGAR"):
         from estructo.desenho import emitir as _e; _e._Paralelo.pegar = lambda self, c: None
     if os.environ.get("PROC"):

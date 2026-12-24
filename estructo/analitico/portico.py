@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
+from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
@@ -62,7 +63,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3", "segunda_ordem_modulo_tf_tqs",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_molas_dos_blocos", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3", "segunda_ordem_modulo_tf_tqs",
                   "portico_viga_torcao_da_alma",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_desempate_so_girado",
                   "portico_faixa_secao_tqs", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
@@ -108,8 +109,8 @@ def ml_raio(pilar) -> float:
 
 def fator_p1_superelemento(fck_pilar: float, criterio) -> float:
     """D-2597 (VI.11b2c7; FOR000nMSE.GRE do TQS em Modelo VI): o superelemento calcula a ligação P1 com o Eci do pilar, e o
-    pórtico (.POR), com o módulo dele, fator·Ecs: razão Eci/(fator·Ecs) = 1/(fator·αi) (NBR 6118:2023 8.2.8). Medido com
-    pilares C30: 1,039 no V26 (Secante+10 %). Na OBRA-9 (V22), com Eci no pórtico, as duas são iguais: a importação da pasta
+    pórtico (.POR), com o módulo dele, fator·Ecs: razão Eci/(fator·Ecs) = 1/(fator·αi) (NBR 6118:2023 8.2.8). Medido no
+    V26 (Secante+10 %): 1,039 com pilares C30 e 1,010 com C40. Na OBRA-9 (V22), com Eci no pórtico, as duas são iguais: a importação da pasta
     do TQS desliga o critério (`tqs/criterios_pasta`)."""
     if criterio("portico_vi_p1_modulo_tangente") < 0.5 or fck_pilar <= 0.0:
         return 1.0
@@ -3032,6 +3033,7 @@ class _Gerador:
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
         self.blocos_com_varios_pilares()  # D-1964: depois das bases de todos os pilares
+        molas_blocos.aplicar(self)       # P.12e6: molas dos blocos pela sondagem, no apoio de cada um
         self.muros()                     # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro
         self.vigas()
         self.pilares_nos_muros()

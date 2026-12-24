@@ -616,9 +616,11 @@ def _casos(acoes, est, criteria, comb, variante=_EST.VARIANTE_BLOCO):
     fp = _F.fatores_possiveis(criteria, comb)
     gs = _EST._presentes(acoes)
     out = []
-    for fs in itertools.product(*(fp[_EST._NATUREZA[g]] for g in gs)):
+    for fs, topo in itertools.product(itertools.product(*(fp[_EST._NATUREZA[g]] for g in gs)),
+                                      _F.topo_resultantes(acoes.get('topo'), fp)):          # D-2721
         fat = dict(zip(gs, fs))
         N, M, H = _F.resultantes_caso(acoes['grupos'], acoes['U'], acoes['M_U'], fat)
+        N, M = N + topo[0], M + topo[1]
         r = _EST.reacoes_binario(N, M, est['x_front'], est['x_back'], est['s_front'],
                                  est['s_back'], H=H)
         out.append(dict(fatores=fat, N=N, M_O=M, H=H, F_front=r['F_front'],

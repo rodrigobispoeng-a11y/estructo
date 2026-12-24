@@ -79,6 +79,18 @@ def test_reacoes_do_solo_e_tabela_da_estaca(janela):
     assert "reacoes_solo" not in j._atores and j._atores
 
 
+def test_tabela_de_esforcos_da_estaca(janela):
+    """Sem as reações ligadas, a tabela lista os esforços da estaca; a maior normal no PP é a carga ÷ 4 (menos a mola da cabeça)."""
+    from estructo import unidades as un
+    from tests.test_portico_molas_reacoes_se3e import PESO
+    j = janela
+    j.combinacao.setCurrentIndex(next(i for i in range(j.combinacao.count()) if tuple(j.combinacao.itemData(i)) == ("caso", "PP")))
+    j.escolher(pf.elemento_da_estaca(j.edificio.pavimentos[0].blocos[0], 0))
+    normais = [_numero(x[2]) for x in _tabela(j)]
+    assert normais and max(map(abs, normais)) == pytest.approx(
+        un.de_interna((1000.0 + PESO) / 4, "forca", un.unidade_de_apresentacao("forca")), rel=0.02)
+
+
 def test_coeficientes_sob_o_cursor(janela):
     j = janela
     no_id, (n, k) = next(iter(j._molas.items()))

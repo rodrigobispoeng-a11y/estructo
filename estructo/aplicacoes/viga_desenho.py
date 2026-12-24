@@ -553,6 +553,15 @@ class _Viga:
             self._linhas_cota_face = sorted({self.X(v) for k, ln in enumerate(linhas) for b in ln
                                              for p in [self._cotas_das_pontas(b, ys[k], face == am.SUPERIOR)] if p
                                              for v in (p[4], p[5])})
+            if face == am.SUPERIOR:
+                # CAL.19: na barra curta sem lugar para o valor do trecho reto fora da chamada em duas linhas da fila de
+                # fora (V125 e V134 da OBRA-2, «C=222» sobre «180»), as filas de fora sobem até o valor ficar livre
+                for k in range(n - 2, -1, -1):
+                    chamadas = [self._faixa_da_chamada_de_cima(o, ys[k]) for o in linhas[k] if o.gancho_e or o.gancho_d]
+                    if any(self._sem_lugar_para_o_valor(b, ys[k + 1], chamadas) for b in linhas[k + 1]):
+                        falta = CHAMADA_SUP_2 + AFASTA_COTA + T + RETO_TEXTO - (ys[k] - ys[k + 1])
+                        if falta > 0:
+                            ys[:k + 1] = [y + falta for y in ys[:k + 1]]
             for k, ln in enumerate(linhas):
                 y = ys[k]
                 self._chamadas_de_dentro = [self._caixa_da_chamada(o, ys[k + 1]) for o in linhas[k + 1]
@@ -911,6 +920,45 @@ class _Viga:
         meio = self._meio_da_chamada(b, y, False, self.X(b.s0), self.X(b.s1), w)
         return meio - w / 2 - 0.05, meio + w / 2 + 0.05, y - fundo - 0.03, y - 0.08, "cham"
 
+    def _faixa_da_chamada_de_cima(self, b: am.BarraViga, y: float) -> tuple[float, float]:
+        """x (papel) do começo e do fim da chamada em duas linhas da barra de cima com gancho."""
+        q = [str(b.qtd), f"N{self.arm.marca(b)}", f"ø {texto_bitola(b.phi)}"]
+        w = max(pd.comprimento_linha(q), pd.largura(f"C={b.comprimento}"))
+        x0, x1 = self.X(b.s0), self.X(b.s1)
+        meio = self._meio_da_chamada(b, y, True, x0, x1, w)
+        if bool(b.gancho_e) != bool(b.gancho_d):
+            # D-2745: na barra curta com um gancho só, a chamada mais larga que a barra não cai sobre a perna: encosta
+            # do lado de dentro dela e passa da ponta reta (V8 do edifício-modelo)
+            meia = w / 2 + 0.1
+            meio = max(meio, x0 + meia) if b.gancho_e else min(meio, x1 - meia)
+        return meio - w / 2, meio + w / 2
+
+    def _meio_do_valor(self, b: am.BarraViga, y: float, cima: bool) -> float:
+        """x do meio do valor do trecho reto: o da barra ou, com a cota da ponta solta, o do pedaço fora dela."""
+        plano = self._cotas_das_pontas(b, y, cima)
+        if plano:                                # o valor do trecho reto sai de baixo da cota da ponta (V1 N5, 18/11)
+            lo, hi = sorted((plano[4], plano[5]))
+            resto = max(((self.X(b.s0), self.X(max(b.s0, min(lo, b.s1)))),
+                         (self.X(min(b.s1, max(hi, b.s0))), self.X(b.s1))), key=lambda r: r[1] - r[0])
+            if resto[1] - resto[0] >= pd.largura(_cm(b.reto)) + 0.2:
+                return (resto[0] + resto[1]) / 2
+        return (self.X(b.s0) + self.X(b.s1)) / 2
+
+    def _lugares_do_valor(self, b: am.BarraViga, xm: float) -> list[float]:
+        """Outros meios do valor do trecho reto ao longo da barra, do mais perto de `xm` ao mais longe."""
+        lw = pd.largura(_cm(b.reto))
+        return [xc for i in range(1, 80) for xc in (xm + i * 0.1, xm - i * 0.1)
+                if self.X(b.s0) + lw / 2 + 0.05 <= xc <= self.X(b.s1) - lw / 2 - 0.05]
+
+    def _sem_lugar_para_o_valor(self, b: am.BarraViga, y: float, chamadas: list) -> bool:
+        """CAL.19: o valor do trecho reto da barra de cima não tem lugar fora das `chamadas` (x0, x1) da fila de fora."""
+        if not b.gancho_e and not b.gancho_d:    # sem o valor do trecho reto
+            return False
+        meia = pd.largura(_cm(b.reto)) / 2 + 0.1            # as folgas de 0,05 de `ocupado` e do valor
+        xm = self._meio_do_valor(b, y, True)
+        return all(any(xc - meia < c1 and c0 < xc + meia for c0, c1 in chamadas)
+                   for xc in [xm, *self._lugares_do_valor(b, xm)])
+
     def _rebatida(self, b: am.BarraViga, y: float, cima: bool) -> None:
         d, n = self.d, self.arm.marca(b)
         x0, x1 = self.X(b.s0), self.X(b.s1)
@@ -931,14 +979,7 @@ class _Viga:
                 self.ocupado.append((x0, x1, y + 0.05, y + 0.7, "costela"))
         elif not reta:
             reto = _cm(b.reto)
-            xm = (x0 + x1) / 2
-            plano = self._cotas_das_pontas(b, y, cima)
-            if plano:                            # o valor do trecho reto sai de baixo da cota da ponta (V1 N5, 18/11)
-                lo, hi = sorted((plano[4], plano[5]))
-                resto = max(((self.X(b.s0), self.X(max(b.s0, min(lo, b.s1)))),
-                             (self.X(min(b.s1, max(hi, b.s0))), self.X(b.s1))), key=lambda r: r[1] - r[0])
-                if resto[1] - resto[0] >= pd.largura(reto) + 0.2:
-                    xm = (resto[0] + resto[1]) / 2
+            xm = self._meio_do_valor(b, y, cima)
             # o valor não cai sobre a chamada da barra da fila de fora (2 linhas, «C=» a 0,65 da barra dela): anda ao
             # longo da barra até achar lugar (VR3/N6-N7, 18/11/2026)
             lw = pd.largura(reto)
@@ -948,11 +989,7 @@ class _Viga:
                            and y + RETO_TEXTO - 0.02 < o[3] and o[2] < y + RETO_TEXTO + T + 0.02
                            for o in self.ocupado + getattr(self, "_chamadas_de_dentro", []) if len(o) > 4)
             if bate(xm):
-                passo_x = 0.1
-                cands = [xm + sx * i * passo_x for i in range(1, 80) for sx in (1, -1)]
-                livres = [xc for xc in cands if x0 + lw / 2 + 0.05 <= xc <= x1 - lw / 2 - 0.05 and not bate(xc)]
-                if livres:
-                    xm = livres[0]
+                xm = next((xc for xc in self._lugares_do_valor(b, xm) if not bate(xc)), xm)
             d.texto(N_TEXTOS_ARMACAO, reto, (xm - pd.largura(reto) / 2, y + RETO_TEXTO))
             self.ocupado.append((xm - pd.largura(reto) / 2 - 0.05, xm + pd.largura(reto) / 2
                                  + 0.05, y + 0.05, y + RETO_TEXTO + T + 0.03, "reto"))
@@ -971,13 +1008,12 @@ class _Viga:
         q = [f"2x{b.qtd // 2}" if b.face == am.PELE else str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
         c = f"C={b.comprimento}"
         duas = (cima and not reta) or self._chamada_em_duas(b)
-        meio = self._meio_da_chamada(b, y, cima, x0, x1, max(pd.comprimento_linha(q), pd.largura(c)) if duas
-                                     else pd.comprimento_linha(q + [c]))
-        if cima and bool(b.gancho_e) != bool(b.gancho_d):
-            # D-2745: na barra curta com um gancho só, a chamada mais larga que a barra não cai sobre a perna: encosta
-            # do lado de dentro dela e passa da ponta reta (V8 do edifício-modelo)
-            meia = max(pd.comprimento_linha(q), pd.largura(c)) / 2 + 0.1
-            meio = max(meio, x0 + meia) if b.gancho_e else min(meio, x1 - meia)
+        if cima and duas:
+            x_cham = self._faixa_da_chamada_de_cima(b, y)
+            meio = (x_cham[0] + x_cham[1]) / 2
+        else:
+            meio = self._meio_da_chamada(b, y, cima, x0, x1, max(pd.comprimento_linha(q), pd.largura(c)) if duas
+                                         else pd.comprimento_linha(q + [c]))
         if duas:
             # embaixo da barra curta, também em duas linhas (U de suspensão N6 da V204; pedido do Eng. Rodrigo,
             # 29/11/2026: «quebre em duas linhas»)

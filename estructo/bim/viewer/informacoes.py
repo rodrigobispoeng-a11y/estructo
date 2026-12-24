@@ -81,6 +81,9 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
         a, b = sorted((x1 - x0, y1 - y0), reverse=True)
         return (f"Sapata {str(getattr(obj, 'tipo', 'isolada')).lower()} {_n(a)} × {_n(b)} m, "
                 f"altura {_cm(obj.altura)} cm")
+    if tipo == "Tubulão":
+        base = f", base Ø {_cm(obj.base)} cm" if obj.base > obj.fuste else ""
+        return f"Tubulão Ø {_cm(obj.fuste)} cm{base}, comprimento {_n(obj.comprimento)} m"
     if tipo == "Bloco":
         n = len(getattr(obj, "estacas", ()) or ())
         x0, y0, _z0, x1, y1, _z1 = caixa
@@ -103,7 +106,7 @@ def _fck(edificio, obj, tipo: str, pavimento) -> float:
     proprio = fck_final_da_peca(edificio, obj, tipo) or getattr(obj, "fck", None) if obj is not None else None
     if proprio:
         return float(proprio)
-    if tipo in ("Sapata", "Bloco", "Estaca", "VigaAlavanca", "Muro"):
+    if tipo in ("Sapata", "Bloco", "Estaca", "Tubulão", "VigaAlavanca", "Muro"):
         return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
     try:
         return float(edificio.fck_do_pavimento(pavimento, pilares=tipo == "Pilar"))

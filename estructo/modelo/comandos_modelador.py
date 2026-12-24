@@ -269,7 +269,7 @@ def secoes_por_planta(edificio, pilar_id: str, secoes: dict[str, tuple[float, fl
 
 # --- Fundações --------------------------------------------------------------------------------------------------------
 def fixar_cota_fundacao(edificio, ids: Iterable[str], cota: float, referencia: str = "topo") -> Diferenca:
-    """Fixar cota de topo ou base (D-392, item 5): o desnível do topo de cada bloco ou sapata escolhido passa a dar a
+    """Fixar cota de topo ou base (D-392, item 5): o desnível do topo de cada bloco, sapata ou tubulão escolhido passa a dar a
     cota absoluta pedida (m) no topo, ou na base (topo = base + altura). Convenção do domínio: topo = cota da planta −
     desnível (positivo para baixo)."""
     if referencia not in ("topo", "base"):
@@ -280,16 +280,16 @@ def fixar_cota_fundacao(edificio, ids: Iterable[str], cota: float, referencia: s
             tipo, pav_id, _i, obj = localizar(edificio, ident)
         except ComandoRecusado:
             continue
-        if tipo not in ("BlocoEstacas", "Sapata"):
+        if tipo not in ("BlocoEstacas", "Sapata", "Tubulao"):
             continue
         pav = next(p for p in edificio.pavimentos if p.id == pav_id)
-        topo = float(cota) + (float(obj.altura) if referencia == "base" else 0.0)
+        topo = float(cota) + (float(obj.comprimento if tipo == "Tubulao" else obj.altura) if referencia == "base" else 0.0)
         desnivel = round(float(pav.cota) - topo, 9)
         if abs(desnivel - float(obj.desnivel_topo)) > 1e-9:
             alterados.extend(alterar(edificio, ident, desnivel_topo=desnivel).alterados)
             nomes.append(obj.nome)
     if not alterados:
-        raise ComandoRecusado("escolha blocos ou sapatas com cota diferente da pedida")
+        raise ComandoRecusado("escolha blocos, sapatas ou tubulões com cota diferente da pedida")
     return Diferenca(f"Fixar cota de {referencia}: {', '.join(nomes)}", edificio.id, alterados=tuple(alterados))
 
 

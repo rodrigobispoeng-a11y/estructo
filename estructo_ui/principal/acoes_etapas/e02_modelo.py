@@ -13,6 +13,7 @@ ACOES = (
     ("fundacoes.associar_pilares", "iniciar_associar_pilares"),  # 13/11/2026
     ("modelagem.fundacao", "lancar_bloco"),  # Q.2b2
     ("fundacoes.sapata", "lancar_sapata"),  # P.6i2
+    ("fundacoes.tubulao", "lancar_tubulao"),  # SE.6b1
     ("fundacoes.viga_alavanca", "lancar_viga_alavanca"),  # P.6i2
     ("fundacoes.sapata_corrida", "lancar_sapata_corrida"),  # sapatas especiais 27/11
     ("lajes.carregamentos", "editar_cargas_do_elemento"),

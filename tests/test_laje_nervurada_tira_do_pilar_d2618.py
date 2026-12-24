@@ -101,7 +101,7 @@ def test_limites_da_tira():
     assert f(1.3, 1.0, 1.6, [1.2], 0.16, 0.60) == (pytest.approx(1.25), pytest.approx(1.52))
 
 
-def test_onde_ha_cubetas_metade_para_cada_vizinha(monkeypatch):
+def test_onde_ha_cubetas_metade_para_cada_vizinha(nervuras_sem_faixas_antes_d2641, monkeypatch):
     """D-503 mantida: sem trecho maciço, a linha em y = 5,391 (31,8 kN em x = 7,02) dá metade a cada vizinha. Na y = 5,086, com 16,2 kN
     dela: 16,2 + 15,9 = 32,1 kN > VRd1 = 23,1. A y = 5,391 é a única linha entre a 5,086 e a 5,695."""
     monkeypatch.setattr(nv, "trechos_sem_cubeta", lambda *a: [])
@@ -109,8 +109,8 @@ def test_onde_ha_cubetas_metade_para_cada_vizinha(monkeypatch):
     monkeypatch.setattr(nv.tl, "negativo", lambda p, l, d, m, *a, **k: negativo(p, l, d, min(m, 1.0), *a, **k))
     barras, das_barras, somas = {}, nv.cortantes_das_barras, []
 
-    def cortantes_das_barras(proc, p, d):
-        lidas = das_barras(proc, p, d)
+    def cortantes_das_barras(proc, p, d, **k):
+        lidas = das_barras(proc, p, d, **k)
         barras.setdefault(d, nv.perfil_cortante(lidas))
         return lidas
     monkeypatch.setattr(nv, "cortantes_das_barras", cortantes_das_barras)
@@ -138,7 +138,7 @@ def test_tira_nao_leva_negativo_de_faixa_da_unidirecional(lisa):  # noqa: F811
     assert n.pontas[0] is None and n not in nd.faixas_no_apoio("y0")
 
 
-def test_tira_sem_armadura_possivel_avisa(monkeypatch):
+def test_tira_sem_armadura_possivel_avisa(nervuras_sem_faixas_antes_d2641, monkeypatch):
     """Bitola fina: a tira que não cabe avisa e não atende, sem derrubar a laje."""
     def nao_cabe(*_a, **_k):
         raise nv.ErroNervurada("não cabe")

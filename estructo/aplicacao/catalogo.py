@@ -159,7 +159,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
-                    "sapatas", "vigas_alavanca", "cortinas", "consolos", "cargas_pontuais",
+                    "sapatas", "tubuloes", "vigas_alavanca", "cortinas", "consolos", "cargas_pontuais",
                     "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "cargas_empuxo")
 
 
@@ -186,6 +186,9 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "Sapata":                               # P.6i1
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura,
                  altura_borda=obj.altura_borda, modelo=obj.tipo, pilares=list(obj.pilares))
+    elif tipo == "Tubulao":                              # SE.6b1
+        r.update(origem=list(obj.origem), fuste=_cm(obj.fuste), base=_cm(obj.base), comprimento=obj.comprimento,
+                 altura_base=_cm(obj.altura_base), rodape=_cm(obj.rodape), escavacao=obj.escavacao, pilares=list(obj.pilares))
     elif tipo == "Consolo":                              # P.12e1c
         r.update(familia_id=obj.familia_id, hospedeiro_id=obj.hospedeiro_id, rebaixo=obj.rebaixo,
                  direcao=_graus(obj.direcao), afastamento=obj.afastamento, posicao=obj.posicao, lado=obj.lado)
@@ -768,7 +771,7 @@ def _numero(nome: str, valor) -> float:
 
 # --- M.2k: sapata e bloco sob pilares (o domínio do lançamento na planta) ----------------------------------------
 def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
-    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco nem sapata (o crivo da tela)."""
+    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco, sapata nem tubulão (o crivo da tela)."""
     from estructo.modelo.comandos import ComandoRecusado
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
         raise ComandoRecusado("pilares: lista de ids")
@@ -779,7 +782,7 @@ def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
     fora = [por_id[i].nome for i in ids if por_id[i].nasce_pavimento_id != pav.id]
     if fora:
         raise ComandoRecusado(f"{', '.join(fora)} não nasce{'m' if len(fora) > 1 else ''} nesta planta")
-    for lista, nome in ((pav.blocos, "bloco"), (getattr(pav, "sapatas", []), "sapata")):
+    for lista, nome in ((pav.blocos, "bloco"), (getattr(pav, "sapatas", []), "sapata"), (getattr(pav, "tubuloes", []), "tubulão")):
         ocupados = {i for b in lista for i in b.pilares}
         com = [por_id[i].nome for i in ids if i in ocupados]
         if com:
@@ -816,6 +819,31 @@ def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "I
         raise cmd.ComandoRecusado(str(erro)) from erro
     sapata.folga = _positivo("folga", folga) / 100.0
     return cmd.criar(edificio, sapata, pav.id)
+
+
+@registrar("criar_tubulao", MODELAGEM,
+           "Novo tubulão sob o pilar (ou os pilares) que nascem na planta: diâmetros do fuste e da base (cm), comprimento do topo ao fundo (m), "
+           "altura da base (cm; vazia = a menor com β ≥ 60°), rodapé (cm), topo abaixo da planta (cm), escavação Manual ou Mecânica. O pilar não "
+           "pode ter outra fundação.",
+           {"fuste": "cm", "base": "cm", "comprimento": "m", "altura_base": "cm", "rodape": "cm", "desnivel_topo": "cm"},
+           chave_pavimento="pavimento_id")
+def criar_tubulao(edificio, pavimento_id: str, pilares: list[str], fuste: float = 90.0, base: float = 180.0, comprimento: float = 6.0,
+                  altura_base: float | None = None, rodape: float = 20.0, desnivel_topo: float = 0.0, escavacao: str = "Manual",
+                  nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import tubuloes as mt
+    pav = _pavimento(edificio, pavimento_id)
+    ids = _pilares_da_fundacao(edificio, pav, pilares)
+    _opcao("escavacao", escavacao, mt.ESCAVACOES)
+    titulo = _titulo("Tubulao", [x.nome for x in getattr(pav, "tubuloes", [])], nome)
+    try:
+        tubulao = mt.tubulao_sob_pilares(
+            edificio, pav.id, ids, nome=titulo, fuste=_positivo("fuste", fuste) / 100.0, base=_positivo("base", base) / 100.0,
+            comprimento=_positivo("comprimento", comprimento), rodape=_positivo("rodape", rodape) / 100.0, desnivel_topo=desnivel_topo / 100.0,
+            altura_base=None if altura_base is None else _positivo("altura_base", altura_base) / 100.0, escavacao=escavacao)
+    except ValueError as erro:
+        raise cmd.ComandoRecusado(str(erro)) from erro
+    return cmd.criar(edificio, tubulao, pav.id)
 
 
 @registrar("criar_bloco", MODELAGEM,

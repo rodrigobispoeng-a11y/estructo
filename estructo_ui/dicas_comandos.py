@@ -73,6 +73,8 @@ DICAS = {
                         "selecione o pilar (ou os pilares da associada) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.sapata_corrida": "Defina a parede (largura e carga), o solo e a altura na janela e Aplique; depois clique "
                                 "os pontos do eixo da parede e tecle Enter ou o botão direito. " + ESC,
+    "fundacoes.tubulao": "Defina o fuste, a base e o comprimento na janela e Aplique; depois selecione o pilar e tecle Enter ou o "
+                         "botão direito. " + ESC,
     "fundacoes.viga_alavanca": "Defina a seção na janela e Aplique; depois selecione a sapata de divisa e o equilíbrio "
                                "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "

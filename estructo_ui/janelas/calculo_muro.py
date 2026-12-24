@@ -84,6 +84,10 @@ def texto_arranjo(arranjo) -> str:
     if b is not None:
         partes.append(f"estribo do bloco Ø {un.formatar_numero(b.diametro, 1)} c/ "
                       f"{un.formatar_numero(100 * b.espacamento, 1)} cm entre as estacas")
+    b = getattr(arranjo, "corrida_bloco", None)
+    if b is not None:
+        partes.append(f"corridas do bloco Ø {un.formatar_numero(b.diametro, 1)} c/ "
+                      f"{un.formatar_numero(100 * b.espacamento, 1)} cm em cada face")
     return "; ".join(partes)
 
 

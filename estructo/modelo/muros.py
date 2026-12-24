@@ -116,6 +116,8 @@ class ArranjoMuro:
     # estaca na face inferior (mesmo Ø da base inferior); None = muro em fundação direta
     estribo_bloco: BarrasMuro | None = None
     feixe_estaca: int | None = None
+    # barras corridas da base do bloco, em cada face, pela viga longitudinal sobre as estacas (D-400); None = a distribuição
+    corrida_bloco: BarrasMuro | None = None
 
 
 SITUACOES_ETAPA = ("Permanente", "Transitória")
@@ -157,8 +159,8 @@ CAMPOS_HERDADOS_ETAPA = ("altura_aterro", "sobrecarga", "nivel_agua", "situacao"
 
 
 FAMILIAS_ARRANJO = ("fuste_aterro", "fuste_livre", "base_superior", "base_inferior", "distribuicao", "dente",
-                    "estribo_bloco")
-FAMILIAS_OPCIONAIS = ("dente", "estribo_bloco")
+                    "estribo_bloco", "corrida_bloco")
+FAMILIAS_OPCIONAIS = ("dente", "estribo_bloco", "corrida_bloco")
 
 
 @dataclass

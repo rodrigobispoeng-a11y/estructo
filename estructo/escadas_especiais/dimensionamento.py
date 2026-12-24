@@ -313,15 +313,32 @@ def secao_do_lance(e: an.EscadaEspecial, par: Parametros, inf: Malha, sup: Malha
     return SecaoConcreto.retangular(Concreto(e.fck), e.largura, e.espessura, barras)
 
 
-def _abscissas_extras(e, par, x: Malha, transversal: float) -> list[float]:
-    """Nos vãos entre as barras da malha que cabem nos 2·h de cada borda, repartidas por igual entre eles."""
-    xs = posicoes_das_barras(e.largura, x.espacamento, par.cobrimento + (transversal + x.bitola / 2) / 1000)
-    vaos = [(p, q) for p, q in zip(xs, xs[1:]) if q + e.largura / 2 <= 2 * e.espessura + 1e-6] or [(xs[0], xs[1])]
+def barras_da_malha(comprimento: float, x: Malha, recuo: float, zona: float) -> tuple[list[float], list[float]]:
+    """(barras da malha, barras a mais) ao longo de `comprimento`, do meio para os lados. As barras a mais ficam nos vãos da malha que
+    cabem na `zona` de cada borda, repartidas por igual entre eles."""
+    xs = posicoes_das_barras(comprimento, x.espacamento, recuo)
+    vaos = [(p, q) for p, q in itertools.pairwise(xs) if q + comprimento / 2 <= zona + 1e-6] or [(xs[0], xs[1])]
 
     def borda(n: int) -> list[float]:
         por_vao = [n // len(vaos) + (k < n % len(vaos)) for k in range(len(vaos))]
         return [p + (q - p) * (i + 1) / (k + 1) for (p, q), k in zip(vaos, por_vao) for i in range(k)]
-    return borda(x.extras[0]) + [-v for v in reversed(borda(x.extras[1]))]
+    return xs, borda(x.extras[0]) + [-v for v in reversed(borda(x.extras[1]))]
+
+
+def _abscissas_extras(e, par, x: Malha, transversal: float) -> list[float]:
+    """Nos 2·h de cada borda do lance."""
+    return barras_da_malha(e.largura, x, par.cobrimento + (transversal + x.bitola / 2) / 1000, 2 * e.espessura)[1]
+
+
+def cabem(comprimento: float, x: Malha, zona: float) -> bool:
+    """Vão livre entre as barras da malha e as barras a mais (18.3.2.2, brita 1). O recuo de 4 cm é aproximado:
+    muda o vão em poucos milímetros."""
+    if not any(x.extras):
+        return True
+    xs, mais = barras_da_malha(comprimento, x, 0.04, zona)
+    todas = sorted([(v, x.bitola) for v in xs] + [(v, x.bitola_extra) for v in mais])
+    return all(b - a - (fa + fb) / 2000 >= max(0.020, max(fa, fb) / 1000, 1.2 * 0.019) - 1e-9
+               for (a, fa), (b, fb) in itertools.pairwise(todas))
 
 
 def aproveitamento_da_secao(secao: SecaoConcreto, pontos) -> float:
@@ -377,18 +394,21 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
     for trecho, filas in zip(m.nomes, m.faixas):
         lance = trecho in an.SECIONAVEIS
         fa = {d: (_faixas(m, filas, el_elu, d, r.faixa), _faixas(m, filas, el_freq, d, r.faixa)) for d in (1, 2)}
+        l1, l2 = _tamanhos(m, filas)
+        comprimentos = {1: float(l2.mean(axis=0).sum()), 2: float(l1.mean(axis=1).sum())}    # em que as barras de cada direção se repartem
         fi1, fi2 = 10.0, 8.0
         for volta in range(12):                            # a altura útil de cada direção depende da bitola da outra
             pontos = None
             if lance:
                 pontos = _casco(pontos_dos_totais(_totais(m, casos, nomes, trecho), f_elu))
-            longs = _escolher(e, par, r, trecho, 1, fa[1], fi2, minima, BITOLAS_LONG, _limite_s(h), pontos)
+            longs = _escolher(e, par, r, trecho, 1, fa[1], fi2, minima, BITOLAS_LONG, _limite_s(h), pontos,
+                              comprimentos[1])
             if longs is None:
                 return r
             principal = max(x.area for x in longs)
             sec = max(0.2 * principal, 0.9, 0.5 * minima) if lance else minima             # Tabela 19.1, armadura secundária
             trans = _escolher(e, par, r, trecho, 2, fa[2], max(x.bitola for x in longs) if not lance else 0.0, sec,
-                              BITOLAS_TRANSV if lance else BITOLAS_LONG, _limite_s(h), None)
+                              BITOLAS_TRANSV if lance else BITOLAS_LONG, _limite_s(h), None, comprimentos[2])
             if trans is None:
                 return r
             novo = max(x.bitola for x in longs), max(x.bitola for x in trans)
@@ -410,7 +430,7 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
 
 
 def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: float, minima: float, bitolas, s_max: float,
-              pontos) -> list[Malha] | None:
+              pontos, comprimento: float) -> list[Malha] | None:
     """[inferior, superior] de menor área que atende as faixas do miolo e das bordas, as fissuras e, com `pontos`, a seção
     inteira. As barras transversais dos lances são estribos fechados: as duas faces iguais. None: recusa registrada."""
     h, fck, fyk = e.espessura, e.fck, par.fyk
@@ -441,6 +461,8 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
                 fe = max(x[1] for x in ex)
                 ex = [_extras(nec[k] - area, r.faixa, fe, h) for k in (1, 2)]
                 x = Malha(trecho, direcao, faces[0], fi, s, nec[0], (nec[1], nec[2]), minima, (ex[0][0], ex[1][0]), fe)
+                if not cabem(comprimento, x, r.faixa):
+                    continue
                 x.wk = max(_wk(grupos[y][1][k], h, d, max(fi, fe if k else fi),
                                x.area if k == 0 else x.area_na_borda(k - 1, r.faixa), fck, fyk) for y in faces for k in range(3))
                 if x.wk <= par.wk_limite + 1e-9:
@@ -476,7 +498,7 @@ def _pares(e, inf, sup, custo):
                 for fe in ({x.bitola_extra} if n == max(x.extras) else
                            {f for f in BITOLAS_LONG if x.bitola_extra <= f <= 1000 * e.espessura / 8})]
     pares = [(a, b) for a in com_mais(inf) for b in com_mais(sup) if a.extras == b.extras or min(a.extras + b.extras) == 0]
-    return sorted(pares, key=lambda p: (round(custo(p[0]) + custo(p[1]), 6), p[0].bitola, p[1].bitola))[:400]
+    return sorted((p for p in pares if all(cabem(e.largura, x, 2 * e.espessura) for x in p)), key=lambda p: (round(custo(p[0]) + custo(p[1]), 6), p[0].bitola, p[1].bitola))[:400]
 
 
 def _cortante(e, par, m, filas, el, trecho: str, direcao: int, largura: float, malhas, fi1: float, fi2: float) -> Cortante:
@@ -732,9 +754,7 @@ def _flechas_com_viga(e, par, m, casos, r: Resultado) -> list[Flecha]:
     t = max(abs(x["t"]) for x in vi.esforcos_da_viga(m, um_lado))
     kt = 1.0 if t <= tr else 1 / 0.15
     rara = an.combinar(casos, {"G": 1.0, an.CASO_UM_LADO if an.CASO_UM_LADO in casos else "Q": 1.0})
-    if t <= tr < max(abs(x["t"]) for x in vi.esforcos_da_viga(m, rara)):
-        r.avisos.append("A torção da viga passa da de fissuração com a acidental inteira: a flecha da ponta do degrau foi calculada sem "
-                        "essa perda de rigidez e pode ficar maior")
+    fissura_na_rara = t <= tr < max(abs(x["t"]) for x in vi.esforcos_da_viga(m, rara))
     giro = float(max(abs(um_lado.deslocamentos[no, 3]) for no in m.viga)) * braco * kt
     dg = r.degrau
     p = e.piso
@@ -745,6 +765,10 @@ def _flechas_com_viga(e, par, m, casos, r: Resultado) -> list[Flecha]:
     kd = fator_de_rigidez(msd, 0.0, p, e.espessura, dd, dg.n * area_barra(dg.bitola), e.fck)
     deg = max(mg / 4 + mq / 4, mg / 4 + mp / 3) * l * l / (an.modulo(e) * p * e.espessura ** 3 / 12) * kd   # M·l²/4EI e P·l³/3EI
     ponta = giro + deg                                     # em relação à viga
+    if fissura_na_rara:
+        cm = f"{100 * (giro / 0.15 + deg) * (1 + af):.1f} cm (limite {200 * l / par.limite_flecha:.1f} cm)".replace(".", ",")
+        r.avisos.append("A torção da viga passa da de fissuração com a acidental inteira. Se a viga já tiver fissurado, a flecha total da "
+                        f"ponta do degrau chega a {cm}; a verificada usa a viga sem fissura de torção")
     saida.append(Flecha("Ponta do degrau", ponta, ponta * (1 + af), 2 * l / par.limite_flecha, max(kd, kt), af))
     return saida
 

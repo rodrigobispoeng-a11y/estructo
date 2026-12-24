@@ -286,6 +286,15 @@ def test_barras_a_mais_ficam_na_faixa_da_borda():
         assert all(0.6 - abs(a) <= 0.30 for a in v)
 
 
+def test_vao_livre_das_barras_a_mais():
+    """h = 15, malha c/10: um vão de 9,x cm e outro cabem nos 30 cm; 4 ø16 em dois vãos deixam 1/3 de ~9,3 cm menos 1,6 = 1,5 cm < 2,28.
+    Uma barra ø10 no meio do vão: 9,3/2 − 1,0 = 3,7 cm, cabe."""
+    x = di.Malha("Lance 1", 1, "superior", 10.0, 0.10, 0, (0, 0), 0, (4, 4), 16.0)
+    assert not di.cabem(1.2, x, 0.30)
+    x.extras, x.bitola_extra = (1, 1), 10.0
+    assert di.cabem(1.2, x, 0.30)
+
+
 def test_flechas_com_viga(balanco):
     """Ponta do degrau, parcela do degrau: M·l²/(4·E·I) com g e 0,4·2,5 kN na ponta; a do giro soma. αf = 2 − ξ(1 mês) = 2 − 0,677."""
     e, r = balanco

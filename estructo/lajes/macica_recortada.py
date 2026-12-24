@@ -799,6 +799,122 @@ def fechar_continuidade(lp) -> None:
                                        if not any(cam is k for k in lp.dimensionamento.camadas)]
 
 
+# ------------------------------------------------------------------------------------------------ negativos internos
+
+def _barras_de_cima(lajes) -> dict:
+    """{direção: [(t, a, b, espaçamento)]} das barras de cima das `lajes`."""
+    saida: dict = {"x": [], "y": []}
+    for lp in lajes:
+        for pos in lp.armacao.posicoes:
+            if pos.face != dm.SUPERIOR or pos.papel == am.PAPEL_BORDA_LIVRE:
+                continue
+            for f in pos.faixas:
+                d = f.direcao or pos.direcao
+                ku, kt = (0, 1) if d == "x" else (1, 0)
+                a, b = sorted((f.eixo[0][ku], f.eixo[-1][ku]))
+                t0, t1, n = f.inicio[kt], f.fim[kt], f.quantidade
+                saida[d] += [(*q, pos.espacamento) for q in f.barras] or [
+                    ((t0 + t1) / 2 if n == 1 else t0 + i * (t1 - t0) / (n - 1), a, b, pos.espacamento) for i in range(n)]
+    return saida
+
+
+def _no_apoio(c: Contorno, p) -> bool:
+    """O ponto está sobre uma viga ou pilar do contorno (até a face): ali o momento é o da face, lido fora."""
+    for q in c.lados:
+        if q.apoio.viga_id:
+            s = min(max(((p[0] - q.a[0]) * (q.b[0] - q.a[0]) + (p[1] - q.a[1]) * (q.b[1] - q.a[1])) / q.comprimento ** 2, 0.0), 1.0)
+            if math.dist(p, (q.a[0] + s * (q.b[0] - q.a[0]), q.a[1] + s * (q.b[1] - q.a[1]))) < q.apoio.b / 2 - 1e-6:
+                return True
+    return False
+
+
+def momento_sem_armadura(h: float, fck: float) -> float:
+    """kN·m/m que a seção de 1 m resiste sem armadura: W·0,85·fctd, com γc = 1,2 × 1,4 (NBR 6118:2023 24.5.1 e 24.5.2.1). Abaixo
+    dele o negativo fora das barras não ganha armadura própria."""
+    from estructo.concreto import ancoragem as anc
+    return h * h / 6 * 0.85 * anc.fctd(fck, 1.2 * anc.GAMA_C) * 1000.0
+
+
+def _zonas_descobertas(c: Contorno, d: str, linhas: dict, barras: list, limite: float, malha: float, alcance: float) -> list:
+    """[[(t, u0, u1, m, largura)]]: em cada linha da grelha na direção `d`, os trechos com negativo acima do `limite` que têm algum
+    ponto sem barra em cima; os de linhas seguidas a menos de `alcance` um do outro (as barras se encontrariam) ficam na mesma zona."""
+    trechos = []
+    for (d_, t), pontos in sorted(linhas.items()):
+        if d_ != d:
+            continue
+        perto = [(a, b) for tb, a, b, s in barras if abs(tb - t) <= s / 2 + 0.01]
+        atual: list = []
+        for u, m, w in [*pontos, (math.inf, 0.0, 0.0)]:
+            if m > limite and (not atual or u - atual[-1][0] <= malha + 1e-3):
+                atual.append((u, m, w))
+                continue
+            soltos = [q for q in atual if not any(a - 1e-3 <= q[0] <= b + 1e-3 for a, b in perto) and not _no_apoio(c, _pt(d, q[0], t))]
+            if soltos:
+                trechos.append((t, soltos[0][0], soltos[-1][0], max(q[1] for q in soltos), soltos[0][2]))
+            atual = [(u, m, w)] if m > limite else []
+    zonas: list = []
+    for q in trechos:
+        juntas = [z for z in zonas if any(0 <= q[0] - r[0] <= 2 * malha and q[1] <= r[2] + alcance and r[1] <= q[2] + alcance for r in z)]
+        zonas = [z for z in zonas if not any(z is j for j in juntas)] + [[*(r for z in juntas for r in z), q]]
+    return [sorted(z) for z in zonas]
+
+
+def negativos_internos(lp, linhas: dict, par, malha: float, dobra_viga_cm: int, outras=()) -> list:
+    """D-2914: o negativo da grelha que nenhuma barra de cima cobre (além do canto reentrante, junto da borda livre inclinada) ganha
+    barras próprias, com o maior momento da zona e o comprimento até ele acabar mais a decalagem al = 1,5·d (17.4.2.2) e
+    ℓb (9.4.2.4). `linhas`: `esforcos.negativos_nos_pontos`; `outras`: as lajes vizinhas, cujas barras de continuidade entram na
+    laje. Devolve os avisos."""
+    from estructo.concreto import ancoragem as anc
+    from estructo.vigas.parametros import rho_min_tabela
+    c, h, avisos = lp.partes[0].contorno, lp.painel.h, []
+    limite, dobra = momento_sem_armadura(h, par.fck), am._cm(h - 2 * par.cobrimento)
+    aco = "CA-60" if par.fyk >= 600 else "CA-50"
+    for d in ("x", "y"):
+        alcance = 2 * (1.5 * h + anc.lb(par.fck, min(par.bitolas), aco) / 1000.0)
+        for zona in _zonas_descobertas(c, d, linhas, _barras_de_cima([lp, *outras])[d], limite, malha, alcance):
+            u0, u1 = min(q[1] for q in zona), max(q[2] for q in zona)          # um comprimento só na zona
+            md, phi = max(q[3] for q in zona), min(par.bitolas)
+            t0, t1 = zona[0][0] - zona[0][4] / 2, zona[-1][0] + zona[-1][4] / 2
+            o = "y" if d == "x" else "x"
+            for _ in range(2):
+                dn = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000
+                cam = dm._camada(dm.NEGATIVA_INTERNA, d, dm.SUPERIOR, md, h, dn, rho_min_tabela(par.fck) * h * 1e4, "Tabela 19.1: ρs ≥ ρmín",
+                                 min(2 * h, 0.20), h * 1000 / 8, par)
+                if cam.bitola == phi:
+                    break
+                phi = cam.bitola
+            cam.regra_min += f"; {o} = {t0:.2f} a {t1:.2f} m".replace(".", ",")
+            passa = 1.5 * dn + anc.lb(par.fck, cam.bitola, aco) / 1000.0
+            grupos: list = []
+            for t in _linhas(t0, t1, cam.espacamento):
+                na_linha = min(zona, key=lambda q: abs(q[0] - t))
+                meio = (na_linha[1] + na_linha[2]) / 2
+                tira = next((q for q in c.tiras[d] if q.t0 - 1e-4 <= t <= q.t1 + 1e-4
+                             and q.la.u(d, t) - 0.05 <= meio <= q.lb.u(d, t) + 0.05), None)
+                if tira is None:
+                    continue
+                # o comprimento em múltiplos de 5 cm; a ponta que passaria do contorno para nele, dobrada
+                a, b = math.floor((u0 - passa) * 20) / 20, math.ceil((u1 + passa) * 20) / 20
+                menor = tira.la.u(d, t) - _alem(tira.la.apoio, tira.la.sen(d), cam.bitola, passa)
+                maior = tira.lb.u(d, t) + _alem(tira.lb.apoio, tira.lb.sen(d), cam.bitola, passa)
+                pernas = tuple(0 if livre or q.apoio.vizinha_id else dobra if q.apoio.livre else max(dobra, dobra_viga_cm)
+                               for livre, q in ((a >= menor, tira.la), (b <= maior, tira.lb)))
+                chave = (pernas, tira.la.a, tira.lb.a)
+                if not grupos or grupos[-1][0] != chave:
+                    grupos.append((chave, []))
+                grupos[-1][1].append((t, max(a, menor), min(b, maior)))
+            novas = []
+            for ((antes, depois), *_t), barras in grupos:
+                faixa, reta = _na_faixa(d, barras, 0.85, 0.75, f"{d} interno")
+                novas.append(am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [antes, reta, depois], [faixa]))
+            if not novas:
+                continue
+            _juntar(lp.armacao, novas)
+            lp.dimensionamento.camadas.append(cam)
+            avisos += [f"{cam.papel} em {d}: {a}" for a in cam.avisos] + am.avisos_corte_dobra(novas)
+    return avisos
+
+
 def parte_da_camada(lp, cam):
     """O pedaço da laje de onde saiu a camada `cam`, com o painel e os momentos dela (na retangular, a própria laje)."""
     donas = [q for q in getattr(lp, "partes", None) or () if any(k is cam for k in q.dimensionamento.camadas)]

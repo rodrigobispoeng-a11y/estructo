@@ -153,6 +153,9 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                                  f"barra de {_n(fp.de[0])} a {_n(fp.de[1])} m: momento nulo + al = d "
                                  f"(18.3.2.3.1) + ℓb,nec = {_n(fp.lb_nec * 100, 0)} cm (9.4.2.5) de cada lado, "
                                  "no comprimento padrão (D-441)")
+        elif cam.papel == dm.NEGATIVA_INTERNA:
+            it.titulo = f"Negativo interno em {cam.direcao}: {cam.regra_min.split('; ')[-1]}"
+            it.linhas.append(f"Md = {fmt.m(cam.md)}, o maior momento negativo da grelha onde os negativos dos lados não chegam (D-2914)")
         elif cam.papel == dm.MALHA_SUPERIOR:
             # FR.5c1 (procedimento França 9501, D-1240): malha de cima da casa de máquinas
             it.titulo = f"{cam.papel.capitalize()}: barras em {cam.direcao}, face superior, corrida de viga a viga"
@@ -203,7 +206,7 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         if editadas:
             it.linhas += _editadas_txt(editadas, fmt, "y" if cam.direcao == "x" else "x")
             it.ok = it.ok and all(r.as_efetiva >= r.as_ - 1e-6 for r in editadas)
-        if recortada:
+        if recortada and cam.papel != dm.NEGATIVA_INTERNA:
             it.titulo += _onde_txt(parte, cam)
         saida.append(it)
     return saida

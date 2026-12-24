@@ -336,6 +336,12 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                 volvente=(edificio, pav, float(_crit(projeto, edificio, "lajes_volvente_cortina_fracao_as", pav.id)),
                           float(_crit(projeto, edificio, "lajes_volvente_cortina_extensao", pav.id)))
                 if volvente else None)
+    for lp in res.lajes.values():
+        if lp.partes and lp.erro is None:            # D-2914: o momento negativo onde os lados e a continuidade não chegam
+            novos = mr.negativos_internos(lp, es.negativos_nos_pontos(proc, lp.laje_id, torcao, bases), par, malha, dobra_viga, [
+                q for q in res.lajes.values() if q is not lp and q.armacao is not None])
+            lp.armacao.avisos += novos
+            lp.avisos += novos
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))

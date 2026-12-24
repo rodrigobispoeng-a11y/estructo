@@ -113,6 +113,8 @@ def _rotulo_camada(cam, painel) -> str:
     from estructo.lajes import dimensionamento as dm
     if cam.face == dm.INFERIOR:
         return f"Positivo {cam.direcao}"
+    if cam.papel == dm.NEGATIVA_INTERNA:
+        return f"Negativo interno {cam.direcao} ({cam.regra_min.split('; ')[-1]})"
     ap = (getattr(painel, "apoios", None) or {}).get(cam.lado)
     sobre = f" sobre {ap.viga}" if ap is not None and getattr(ap, "viga", "") else ""
     if any(n for _t0, _t1, n in getattr(cam, "regioes", ())):              # D-2643: uma linha por faixa do mesmo apoio

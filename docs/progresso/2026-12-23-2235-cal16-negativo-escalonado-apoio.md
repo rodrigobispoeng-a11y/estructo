@@ -10,6 +10,7 @@
 - Mudou na conferência: a barra principal de cima conta pela fração ancorada na ponta reta (dist/ℓb, nada antes de ℓb,mín), como o
   porta-estribo da D-1732. Embaixo nada mudou (a ponta no apoio tem a regra de 18.3.2.4).
 - A regra da As adotada também atende a D-2703 (As,mín no apoio com a ponta fina), que fica para fechar com o ok visual.
+- Desenho: a chamada da barra curta com um gancho só encosta do lado de dentro da perna, sem cair sobre ela nem sobre o valor da dobra.
 - Medido (vigas com armadura do TQS, mesmo dimensionamento): OBRA-2 6 634 → 6 840 kg (TQS 3 850; 153 dos 206 kg em três vigas cujas
   barras já passavam muito das do TQS, V105, V128 e V132); OBRA-3 3 315 → 3 382 kg (TQS 3 277). Mudam 26 de 122 e 20 de 93 vigas; nenhum trecho novo sem cobertura.
 - Testes: `tests/test_negativo_escalonado_apoio_d2745.py` (conta à mão; falham no código anterior) e os da D-1735 sem mudança.

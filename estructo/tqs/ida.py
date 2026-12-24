@@ -1645,6 +1645,10 @@ def _bordo_na_viga(a, b, vigas) -> bool:
     return False
 
 
+def _maior_medida(secao) -> float:
+    return max(math.dist(p, q) for p in secao for q in secao)
+
+
 def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
     """PB.8 (rodadas 7 e 8 da OBRA-1, D-1178): bordos de laje sem viga embaixo (balanço, laje encostada em laje) vão
     ao TQS como contorno auxiliar de laje (`CreateSlabContour`), senão o `CreateSlab` não acha o contorno fechado e a
@@ -1682,7 +1686,9 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
                 if _bordo_na_viga(a, b, vigas):
                     continue
                 m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                if any(all(_no_pilar(q, s) for q in (a, b)) or _dist_borda(m, s) <= TOL_BORDO for s in secoes):
+                # VI.11e6: o meio na face só vale para o bordo que cabe nela; o lado inteiro da laje com um pilar faceado no meio vai ao TQS
+                if any(all(_no_pilar(q, s) for q in (a, b))
+                       or (_dist_borda(m, s) <= TOL_BORDO and math.dist(a, b) <= _maior_medida(s) + 2 * TOL_BORDO) for s in secoes):
                     continue
                 livres.append([list(a), list(b)])
             livres = _sem_sobrepostos(livres)

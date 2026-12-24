@@ -66,3 +66,4 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 48 | [48-rs.md](roadmap/48-rs.md) | RS. Reservatórios enterrados, semienterrados, apoiados e suspensos (pedido do Eng. Rodrigo, 23/12/2026: «disponibilize a opção de reservatórios enterrados, semi enterrados, reservatórios suspensos») |
 | 49 | [49-pre.md](roadmap/49-pre.md) | PRE. Edifício pré-moldado (pedido do Eng. Rodrigo, 23/12/2026: «adicionar o modelo de edifício como pré-moldado é possível, aproveitando a interface hoje do Estructo?») |
 | 50 | [50-se.md](roadmap/50-se.md) | SE. Interação solo-estrutura e módulo de fundações (pedido do Eng. Rodrigo, 24/12/2026: «implementação do SISEs idêntico ao TQS», com radier, radier estaqueado, blocos sobre estacas, sapatas e tubulão) |
+| 51 | [51-re.md](roadmap/51-re.md) | RE. Relatórios e memoriais mais enxutos (pedido do Eng. Rodrigo, 24/12/2026) |

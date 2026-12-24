@@ -19,6 +19,7 @@ Unidades: tf e tf·m na escrita, cm²/m (maciça e capa) e cm² por vigota ou ne
 from __future__ import annotations
 
 from estructo import memoria as me
+from estructo.fundacoes.sapatas.memoria_sapata import texto_do_motor
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import memoria as ml
 from estructo.memoria import numero_br as _br
@@ -40,11 +41,23 @@ def _phi(phi: float) -> str:
     return _br(phi, 1).replace(",0", "")
 
 
+COLUNAS_CAMADA = ("Camada", "Md (tf·m/m)", "d (cm)", "As,calc (cm²/m)", "As,mín (cm²/m)", "Arranjo", "As,ef (cm²/m)")
+
+
+def _secao_da_camada(it, cam: dm.Camada) -> me.Secao:
+    """RE.1: no «Intermediário», as camadas da laje numa tabela, uma linha por camada."""
+    nome = me.limpar(it.titulo).split(", face inferior")[0].replace(": barras em", " em").replace(", barras em", ", em")
+    nome = nome.replace("Negativo de borda", "Negativo").replace("Negativo de continuidade: ", "Negativo ")
+    return me.Secao(it.titulo, _camada(cam, _origem(it)), resumo=(COLUNAS_CAMADA, [
+        nome, _tf(cam.md), _br(cam.d * 100, 1), _br(cam.as_calc), _br(cam.as_min),
+        f"Ø{_phi(cam.bitola)} c/{_br(cam.espacamento * 100, 0)}", _br(cam.as_efetiva)], "Armaduras (17.2.2, 17.3.5.2.1 e 20.1)"))
+
+
 def _camada(cam: dm.Camada, linhas_origem: list[str]) -> list:
     """A verificação de uma camada (maciça ou capa): As,ef do arranjo × máx(As,calc; As,mín), em cm²/m."""
     ok = cam.ok
     calc = (f"Md = {_tf(cam.md)} tf·m/m; d = {_br(cam.d * 100, 1)} cm; As,calc = {_br(cam.as_calc)} cm²/m; "
-            f"As,mín = {_br(cam.as_min)} cm²/m ({cam.regra_min}); Ø{_phi(cam.bitola)} c/"
+            f"As,mín = {_br(cam.as_min)} cm²/m ({me.limpar(cam.regra_min)}); Ø{_phi(cam.bitola)} c/"
             f"{_br(cam.espacamento * 100, 0)} (s ≤ {_br(cam.s_max * 100, 0)} cm): As,ef = {_br(cam.as_efetiva)} cm²/m "
             f"{'≥' if ok else '<'} {_br(cam.as_necessaria)} cm²/m")
     blocos: list = [me.Paragrafo(ml_linha, completo=True) for ml_linha in linhas_origem]
@@ -62,7 +75,7 @@ def _origem(item: ml.ItemMemoria) -> list[str]:
 
 
 def _macica(lp, itens) -> list[me.Secao]:
-    return [me.Secao(it.titulo, _camada(cam, _origem(it)))
+    return [_secao_da_camada(it, cam)
             for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
 
 
@@ -99,7 +112,7 @@ def _trelicada(lp, itens) -> list[me.Secao]:
         blocos += [me.Aviso(me.limpar(str(a))) for v in vs for a in v.avisos]
         saida.append(me.Secao(it.titulo, blocos))
     capa = itens[1 + len(tr.tipos):]
-    saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
+    saida += [_secao_da_camada(it, cam)
               for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
     if lp.estribos_do_shaft:                     # CT.10 (D-2546)
         pior = max(lp.estribos_do_shaft, key=lambda f: max(f.estribo.asw_calc, f.estribo.asw_min) / f.estribo.asw_adotada)
@@ -170,7 +183,7 @@ def _nervurada(lp, itens) -> list[me.Secao]:
         saida.append(me.Secao(titulo, blocos))
     n_nerv = sum(len(nd.nervuras[d]) for d in nd.ordem)
     capa = [it for it in itens[1 + n_nerv:] if it.papel != "mesa"]
-    saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
+    saida += [_secao_da_camada(it, cam)
               for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
     saida += [me.Secao(it.titulo, [me.Aviso(me.limpar(x[7:])) if x.startswith("aviso: ") else me.Paragrafo(x, completo=True)
                                    for x in it.linhas]) for it in itens if it.papel == "região maciça"]
@@ -191,7 +204,7 @@ def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: d
     nome = f"Laje {lp.nome}" + (f" ({pavimento})" if pavimento else "")
     m = me.Memoria(lp.laje_id, nome, CATEGORIA, pavimento_id)
     if lp.dimensionamento is None:
-        motivo = lp.erro or "sem dimensionamento"
+        motivo = texto_do_motor(str(lp.erro or "sem dimensionamento"))
         m.secoes.append(me.Secao("Dimensionamento", [me.Verificacao(
             "Dimensionamento da laje", None, None, "", NORMA, me.NAO_VERIFICADO, observacao=motivo)]))
         m.pendencias.append(f"laje não dimensionada: {motivo}")
@@ -205,7 +218,7 @@ def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: d
         m.secoes += _nervurada(lp, itens)
     else:
         m.secoes += _macica(lp, itens)
-    m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in lp.avisos]
+    m.secoes[0].blocos += [me.Aviso(texto_do_motor(str(a), True)) for a in lp.avisos]
     return m
 
 

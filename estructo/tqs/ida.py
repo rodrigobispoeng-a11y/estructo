@@ -1645,6 +1645,8 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         avisos.append(f"{', '.join(sem_molas)}: apoio na planta sem as molas do TQS (viga direto na fundação) ainda "
                       "não vai ao TQS; lance-o lá como pilar de fundação (D-1370, D-2940)")
     pilares = [_pilar(p, nomes, avisos, edificio) for p in edificio.pilares if not getattr(p, "apoio_na_planta", False)]
+    from estructo.tqs import ida_aco
+    ida_aco.completar(edificio, projeto, plantas, pilares, avisos)       # MET.21d (D-3079)
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)

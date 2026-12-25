@@ -381,7 +381,9 @@ def um_modelo(s, parte: str, m: mo.Modelo, pasta: Path, faces: list[int], arquiv
         agua_nativa(s, r, caso, faces)
     lido = segunda_ordem(s) if parte == "p_delta" else "DEAD"
     rodar(s, pasta, arquivo)
-    saida = dict(geral=mostrar(sc.comparar(r, caso, sc.ler(s, r, lido))))
+    dele = sc.ler(s, r, lido)
+    np.savez_compressed(pasta / f"{arquivo}.npz", nos=r.malha.nos, **dele)                       # o oráculo dos testes
+    saida = dict(geral=mostrar(sc.comparar(r, caso, dele)))
     if parte == "p_delta":
         saida["ampliacao"] = r.amplificacao[caso]
         print(f"  ampliação da segunda ordem na calculadora: {r.amplificacao[caso]:.4f}")

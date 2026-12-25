@@ -20,6 +20,7 @@ import numpy as np  # noqa: E402
 
 from estructo.mef import analise as an  # noqa: E402
 from estructo.mef import exemplos as ex  # noqa: E402
+from estructo.mef import malha_solidos as ms  # noqa: E402
 from estructo.mef import modelo as mo  # noqa: E402
 
 CANTOS = (0, 1, 3, 2, 4, 5, 7, 6)              # os nós do nosso hexaedro (em volta da base e do topo) na ordem do SAP2000 (em Z)
@@ -101,7 +102,7 @@ def montar(s, m: mo.Modelo, r: an.Resultado, caso: str, F: np.ndarray) -> None:
         certo(s.AreaObj.AddByPoint(4, vetor("String", [f"n{i}" for i in q]), "", m.area(a).espessura, f"a{k}"), "área")
         kv = m.area(a).mola
         if kv > 0:
-            certo(s.AreaObj.SetSpring(f"a{k}", 1, kv, 1, "", -1, 1, 3, vetor("Double", [0, 0, 0]), 0.0, False, "Local"), "apoio elástico")
+            certo(s.AreaObj.SetSpring(f"a{k}", 1, kv, 1, "", -1, 2, 3, True, vetor("Double", [0, 0, 0]), 0.0, False, "Local"), "apoio elástico")
     for x in {x.material for x in m.solidos}:
         certo(s.PropSolid.SetProp(f"S-{x}", x, 0.0, 0.0, 0.0, True), "propriedade do sólido")
     mat = {x.id: x.material for x in m.solidos}
@@ -180,6 +181,19 @@ def ler(s, r: an.Resultado, caso: str = "DEAD") -> dict[str, np.ndarray]:
     return saida
 
 
+def forca_do_solo(r: an.Resultado, caso: str) -> np.ndarray:
+    """(nós, 6): a força das molas de face, que o SAP2000 soma às reações."""
+    m, g = r.modelo, r.malha
+    F, u = np.zeros((len(g.nos), 6)), r.deslocamentos(caso)[:, :3]
+    faces = [(g.quads[g.area == a.id], a.mola) for a in m.areas if a.mola > 0]
+    faces += [(ms.quads_da_face(m, g, v.solido, v.face), v.mola) for v in m.vinculos_face if v.mola > 0]
+    for q, kv in faces:
+        for n, da in an._pontos_da_face(g.nos[q]):
+            normal = da / np.linalg.norm(da, axis=1)[:, None]
+            np.add.at(F[:, :3], q, -kv * n[None, :, None] * np.einsum("nai,ni->na", u[q], normal)[..., None] * da[:, None])
+    return F
+
+
 def comparar(r: an.Resultado, caso: str, sap: dict) -> list[tuple[str, float, float]]:
     """(grandeza, maior valor em módulo, maior diferença) de cada resultado, nas unidades internas."""
     linhas = []
@@ -187,7 +201,7 @@ def comparar(r: an.Resultado, caso: str, sap: dict) -> list[tuple[str, float, fl
     def por(nome, nosso, dele):
         if np.abs(dele).max(initial=0.0) > 1e-9 or np.abs(nosso).max(initial=0.0) > 1e-9:
             linhas.append((nome, float(np.abs(dele).max()), float(np.abs(nosso - dele).max())))
-    u, R = r.deslocamentos(caso), r.reacao(caso)
+    u, R = r.deslocamentos(caso), r.reacao(caso) + forca_do_solo(r, caso)
     for k, n in enumerate(("UX", "UY", "UZ", "RX", "RY", "RZ")):
         por(n, u[:, k], sap["desloc"][:, k])
     for k, n in enumerate(("FX", "FY", "FZ", "MX", "MY", "MZ")):

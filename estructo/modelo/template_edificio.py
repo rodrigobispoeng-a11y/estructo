@@ -48,7 +48,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.caixas_corte = []            # nem as caixas de corte salvas
     copia.grupos_3d = []               # nem os grupos do organizador (citam pavimentos e elementos da obra)
     copia.familias_consolo = []        # nem as famílias de consolo (P.12e1c)
-    copia.barras_metalicas, copia.vistas_trabalho = [], []            # MET.20c
+    copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.grupos_titulos, copia.cotagens = [], []   # nem os títulos replicados (G.18) nem a cotagem (G.17c)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
@@ -115,6 +115,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("grupos_3d", None)       # nem os grupos do organizador
     bruto.pop("familias_consolo", None)
     bruto.pop("barras_metalicas", None)
+    bruto.pop("conjuntos_metalicos", None)
     bruto.pop("vistas_trabalho", None)
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q

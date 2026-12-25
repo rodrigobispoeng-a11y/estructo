@@ -98,7 +98,8 @@ def _pilares(edificio, pavimento_id: str, ids) -> tuple[tuple, tuple]:
     """((id, nome, x, y) de cada um, a seção de cada um)."""
     from estructo.fundacoes.recalques import _centro_pilar
     from estructo.modelo.blocos import secao_do_pilar
-    achados, secoes, por_id = [], [], {p.id: p for p in edificio.pilares}
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    achados, secoes, por_id = [], [], {p.id: p for p in pilares_da_fundacao(edificio)}
     for p in (por_id[i] for i in ids if i in por_id):
         achados.append((p.id, p.nome, *_centro_pilar(edificio, p, pavimento_id)))
         try:

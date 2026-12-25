@@ -2,7 +2,8 @@
 
 Cada barra vai de nó a nó pelo eixo lançado. A ponta que cai no pilar, na viga ou noutra barra liga ao nó dele, com braço rígido
 quando o nó não está no ponto lançado; a viga e o pilar ganham nó onde a barra chega no meio do vão. Duas barras que só se cruzam
-também se ligam, salvo o contraventamento e o tirante, que passam um pelo outro.
+também se ligam, salvo o contraventamento e o tirante, que passam um pelo outro, e as peças secundárias da MET.20e (corrente, longarina,
+montante de fechamento e mão-francesa), que só se ligam pelas pontas.
 """
 from __future__ import annotations
 
@@ -10,19 +11,27 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
+import numpy as np
+
 from estructo.analitico import aco
 from estructo.analitico import contrato as ct
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "barra_metalica"
 SEM_CRUZAR = bm.PASSAM
+# D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
+CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
+# D-3148, furo oblongo: o topo do montante de fechamento não segura carga vertical, e uma ponta da longarina corre ao longo dela (as duas,
+# na que as correntes inclinadas seguram), para o fechamento não trabalhar como contraventamento da parede
+_DESLIZA = (True, False, False, False, True, True)
 
 
 def _soma(a, b):
@@ -70,6 +79,7 @@ class BarrasSoltas:
                        if b.perfil in catalogo() and b.comprimento >= bm.COMPRIMENTO_MINIMO]
         self.cortes: dict[str, list[float]] = {b.id: [0.0, b.comprimento] for b in self.barras}
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
+        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
 
     def _corte(self, barra, s: float) -> float:
         """A abscissa do nó da barra em `s`: a de um que já existe ali perto ou uma nova."""
@@ -92,22 +102,42 @@ class BarrasSoltas:
                 self._no_pilar(b, pilar, prismas)
 
     def _entre_barras(self) -> None:
+        caixas = np.array([[*map(min, b.inicio, b.fim), *map(max, b.inicio, b.fim)] for b in self.barras])
         for i, p in enumerate(self.barras):
-            for q in self.barras[i + 1:]:
+            perto = ((caixas[i + 1:, :3] <= caixas[i, 3:] + FOLGA) & (caixas[i + 1:, 3:] >= caixas[i, :3] - FOLGA)).all(axis=1)
+            for q in (self.barras[i + 1 + k] for k in np.flatnonzero(perto)):
                 for um, outro in ((p, q), (q, p)):           # a ponta de uma no meio da outra
+                    if outro.funcao in bm.FECHAMENTO and um.funcao not in CHEGAM_AO_FECHAMENTO or \
+                            outro.funcao in bm.PASSAM and um.funcao in bm.SECUNDARIAS:             # a corrente que cai no cruzamento do X
+                        continue
                     for ponta in (um.inicio, um.fim):
                         s = _abscissa(ponta, outro.inicio, outro.fim)
                         if math.dist(ponta, _em(outro.inicio, outro.fim, s)) <= FOLGA:
                             self._corte(outro, s)
-                if p.funcao in SEM_CRUZAR or q.funcao in SEM_CRUZAR:
+                if p.funcao in bm.NAO_CRUZAM or q.funcao in bm.NAO_CRUZAM:
                     continue
                 achado = _mais_perto(p.inicio, p.fim, q.inicio, q.fim)
                 if achado is not None and achado[2] <= FOLGA:
                     self._corte(p, achado[0])
                     self._corte(q, achado[1])
+        self._nas_mesas()
+
+    def _nas_mesas(self) -> None:
+        """D-3149: a mão-francesa que chega à mesa de baixo da viga de alma cheia liga ao eixo dela por braço rígido."""
+        from estructo.modelo.perfis_metalicos import perfil
+        cheias = [(b, perfil(b.perfil).h / 2000 + FOLGA) for b in self.barras if b.funcao == "Viga de cobertura"]
+        for m in self.barras if cheias else ():
+            if m.funcao != bm.MAO:
+                continue
+            ponta, s = (m.inicio, 0.0) if m.inicio[2] < m.fim[2] else (m.fim, m.comprimento)
+            perto = [(math.dist(ponta, _em(b.inicio, b.fim, x)), k, x) for k, (b, meia) in enumerate(cheias)
+                     if math.dist(ponta, _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))) <= meia]
+            if perto:
+                _d, k, x = min(perto)
+                self.na_mesa[(m.id, s)] = (cheias[k][0], self._corte(cheias[k][0], x))
 
     def _no_pilar(self, b, pilar, prismas) -> None:
-        cruza = b.funcao not in SEM_CRUZAR
+        cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA
         for prisma in prismas:
             centro = pg.centroide(prisma.contorno)
             contorno = _alargado(prisma.contorno, FOLGA)
@@ -138,28 +168,41 @@ class BarrasSoltas:
         self.livres: list[str] = []
         self.vigas = self._medidas_das_vigas()
         for b in self.barras:
-            if b.funcao not in SEM_CRUZAR:
+            if b.funcao not in bm.NAO_CRUZAM:
                 self._cruzar_vigas(b)
         inst = {i.pavimento_id: i for i in reversed(g.instancias)}
         nos = {}
         for b in self.barras:
             planta = bm.pavimento_da_barra(g.ed, b)
             for s in sorted(self.cortes[b.id]):
-                nos[(b.id, s)] = self._no(b, s, planta, inst[planta].indice)
+                if (b.id, s) not in self.na_mesa:
+                    nos[(b.id, s)] = self._no(b, s, planta, inst[planta].indice)
+        nos.update((ponta, nos[(viga.id, s)]) for ponta, (viga, s) in self.na_mesa.items())
         usos = defaultdict(list)                             # nó → (barra, ponta, articulada) das barras soltas
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
             for s in cortes:
                 usos[nos[(b.id, s)]].append((b.id, s, s == cortes[0] and b.articulada_inicio or s == cortes[-1] and b.articulada_fim))
         outros = {n for x in g.barras for n in (x.no_i, x.no_j)}
+        self._apoiar(nos)
+        rotulada = {b.id: b.articulada_inicio and b.articulada_fim for b in self.barras}
         presas = set()                                       # nó só de barras articuladas: uma delas segura o giro dele
         for no, quem in usos.items():
-            if no not in outros and all(a for _b, _s, a in quem):
-                presas.add(quem[0][:2])
+            if no not in outros and no not in self.no_chao and all(a for _b, _s, a in quem):
+                # de preferência a que está engastada na outra ponta ou passa inteira por outro nó: a terça articulada nas duas giraria com o nó
+                usadas = {i for i, _s in presas}
+                presas.add(min(quem, key=lambda q: (rotulada[q[0]] and len(self.cortes[q[0]]) == 2, q[0] in usadas))[:2])
         # a diagonal com outra peça ligada entre as pontas tem de levar a carga dela: não afrouxa
+        # os nós das correntes que não são nem horizontais nem de prumo
+        seguros = {nos[(b.id, s)] for b in self.barras if b.funcao == bm.CORRENTE and 0.05 < abs(b.fim[2] - b.inicio[2]) / b.comprimento < 0.95 for s in self.cortes[b.id]}
         em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
+            rotula_i = rotula_j = _ROTULA
+            if b.funcao == bm.MONTANTE:
+                rotula_i, rotula_j = (_ROTULA, _DESLIZA) if b.inicio[2] < b.fim[2] else (_DESLIZA, _ROTULA)
+            elif b.funcao == bm.LONGARINA and b.articulada_inicio:
+                rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
             altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
             for s0, s1 in zip(cortes, cortes[1:]):
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
@@ -169,8 +212,37 @@ class BarrasSoltas:
                 solta_j = s1 == cortes[-1] and b.articulada_fim and (b.id, s1) not in presas
                 g.barra("portico", ni, nj, altura, g.secao_de_aco(b.perfil), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
-                        lib_i=_ROTULA if solta_i else _LIVRE, lib_j=_ROTULA if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
+                        lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else aco.SEM_REDUCAO)
+
+    def _apoiar(self, nos) -> None:
+        """D-3142: a ponta que chega ao nível mais baixo do edifício sem pilar é base, como a do banzo do pilar treliçado: apoio fixo, com o
+        giro solto pela rótula da barra. O contraventamento não vira apoio: sem pilar no pé dele, falta peça."""
+        g, base, nomes = self.g, min((i.cota for i in self.g.instancias), default=0.0), []
+        self.no_chao: set[str] = set()
+        do_banzo = {i: q for q in pilares_trelicados(g.ed)[0] for i in (b.id for b in q.banzos)}
+        com_fundacao = {i for pav in g.ed.pavimentos for f in (*pav.blocos, *pav.sapatas, *pav.tubuloes) for i in f.pilares} if do_banzo else set()
+        for b in self.barras:
+            if b.funcao in SEM_CRUZAR:
+                continue
+            for s, p in ((0.0, b.inicio), (b.comprimento, b.fim)):
+                no = nos[(b.id, s)]
+                if no in self.livres and no not in self.no_chao and abs(p[2] - base) <= FOLGA:
+                    self.no_chao.add(no)
+                    q = do_banzo.get(b.id)
+                    origens = (ct.OrigemAnalitica(b.id, b.revisao, "apoio", None, 1, 1, MOTIVO),)
+                    if q is not None:                        # D-3146: a reação dos banzos vai junta à fundação do pilar treliçado
+                        origens += (ct.OrigemAnalitica(q.id, 0, "apoio", None, 1, 1, ct.BASE_TRELICADO),)
+                    if q is None or q.id not in com_fundacao:
+                        nomes.append(b.nome)
+                    g.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (True,) * 6, (), "", False, origens))
+        if nomes:
+            g.aviso("K2-BASE-DA-BARRA", f"{', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}: base apoiada no nível mais baixo, sem sapata nem "
+                    "bloco (hipótese D-3142)", self.barras[0].id)
+        juntos = list(dict.fromkeys(q.nome for q in do_banzo.values() if q.id in com_fundacao))
+        if juntos and round(g.p("portico_molas_dos_blocos")):
+            g.aviso("K2-BASE-SEM-MOLA", f"{', '.join(juntos[:8])}{'…' if len(juntos) > 8 else ''}: base fixa no pórtico, sem as molas do solo "
+                    "(hipótese D-3146)", self.barras[0].id)
 
     def _medidas_das_vigas(self) -> dict:
         """(viga, ocorrência) → (meia largura, quanto o eixo pode estar acima da ponta da barra, e abaixo)."""

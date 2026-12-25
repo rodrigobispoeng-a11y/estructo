@@ -26,6 +26,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, SEM_RESULTADO, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo,
     SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
 from estructo_ui.tema import CORES
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 CABECALHO = ("Grupo", "Combinação", "Verificação", "Valor", "Limite", "Situação")
 
@@ -88,7 +89,7 @@ class JanelaSapataDoModelo(QWidget):
         self.flexao_tqs = flexao_tqs                  # D-2366: critérios da flexão como o TQS
         self.coef, self.psi_variavel = coeficientes if coeficientes is not None else (cg.Coeficientes(), None)
         self.resultado: sk.ResultadoSapata | None = None
-        nomes = {p.id: p.nome for p in edificio.pilares}
+        nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
         self.linhas = [(pid, nomes.get(pid, pid), caso) for pid in sapata.pilares for caso in CASOS]
         self.unidades = {g: un.unidade_de_apresentacao(g) for g in ("forca", "momento")}
 

@@ -444,7 +444,51 @@ def test_chumbador_inclinado_no_tekla_vem_com_a_direcao(g):
                 q["p"] = q.pop("novo")
     cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
     [q] = [x for x in g.e.parafusos_metalicos if x.id == p.id]
-    assert q.direcao == pytest.approx((0.5, 0.0, -math.sqrt(0.75)), abs=1e-5) and q.embutimento == pytest.approx(500.0, abs=0.2)
+    acima = topo - 60.0                                                     # da ponta de cima ao plano da chapa: na inclinada, dividido por cos 30°
+    assert q.direcao == pytest.approx((0.5, 0.0, -math.sqrt(0.75)), abs=1e-5)
+    assert q.embutimento == pytest.approx(500.0 - acima * (1 / math.cos(math.pi / 6) - 1), abs=0.2)
+    assert q.lugares[0][2] == pytest.approx(0.06, abs=1e-5)
+
+
+@pytest.mark.parametrize("sobe_topo, sobe_pe, sobe_chapa, embutimento", (
+    (-40, -40, 0, 540.0), (40, 40, 0, 460.0), (30, 0, 0, 500.0), (0, -100, 0, 600.0), (-100, -100, -100, 500.0), (0, 0, 50, 550.0)))
+@pytest.mark.parametrize("tipo", (ps.GANCHO, ps.QUIMICO))
+def test_embutimento_vai_da_chapa_ao_fundo(g, tipo, sobe_topo, sobe_pe, sobe_chapa, embutimento):
+    c, p = _base_solta(g)
+    p.tipo = tipo
+    envio = edificio_para_tekla(g.e)
+    lido = leitura(envio)
+    for d in lido["pecas"]:
+        if d["id"].startswith(c.id):
+            for q in d["contorno"]:
+                q["p"] = [*q["p"][:2], q["p"][2] + sobe_chapa]
+            for corte in d["cortes"]:
+                corte["inicio"], corte["fim"] = ([*corte[k][:2], corte[k][2] + sobe_chapa] for k in ("inicio", "fim"))
+        elif d["id"].startswith(p.id):
+            pontas = [q["p"] for q in d["contorno"]] if d.get("contorno") else [d["inicio"], d["fim"]]
+            novas = [[*q[:2], q[2] + (sobe_topo if k == 0 else sobe_pe)] for k, q in enumerate(pontas)]
+            if d.get("contorno"):
+                for q, n in zip(d["contorno"], novas):
+                    q["p"] = n
+            else:
+                d["inicio"], d["fim"] = novas
+                d["linha"] = novas
+    cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
+    [q] = [x for x in g.e.parafusos_metalicos if x.id == p.id]
+    assert q.embutimento == pytest.approx(embutimento, abs=0.1) and q.graute == 50.0
+    assert q.lugares[0][2] == pytest.approx(0.06 + sobe_chapa / 1000.0)
+    r = planejar(g.e, lido)
+    assert r.diferenca.vazia and not [t for t in r.linhas if t[0] in ("Muda", "Conflito")], r.linhas
+
+
+def test_um_chumbador_diferente_dos_outros_e_dito(g):
+    _c, p = _base_solta(g)
+    lido = leitura(edificio_para_tekla(g.e))
+    d = next(d for d in lido["pecas"] if d["id"].startswith(p.id))
+    for q in d["contorno"][1:]:
+        q["p"] = [*q["p"][:2], q["p"][2] - 100.0]
+    r = planejar(g.e, lido)
+    assert r.diferenca.vazia and "Não veio" in [k for k, _t in r.linhas]
 
 
 def test_eletrodo_que_nao_existe_aqui_e_dito(g):

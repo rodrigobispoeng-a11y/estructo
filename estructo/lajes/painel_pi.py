@@ -1,4 +1,4 @@
-"""Painel π (duplo T) pré-moldado em concreto armado, com capa concretada no local (PRE.23, D-3340 a D-3344). Sem Qt.
+"""Painel π (duplo T) pré-moldado em concreto armado, com capa concretada no local (PRE.23, D-3340 a D-3343). Sem Qt.
 
 Cada nervura é uma viga T biapoiada com metade do painel, sozinha até a capa endurecer e junto com ela depois. O cálculo das fases é o da
 viga pré-moldada (`vigas.peca_unica`, `peca_etapas` e `peca_flecha`):
@@ -10,7 +10,7 @@ viga pré-moldada (`vigas.peca_unica`, `peca_etapas` e `peca_flecha`):
 
 Transversal (D-3342): a carga concentrada vai para as duas nervuras pela regra da alavanca, sem ajuda do painel ao lado; a reação que
 alivia uma nervura é desprezada. A mesa trabalha sozinha com a capa fresca e, depois, com ela: balanço além da nervura e vão entre
-nervuras, com q·l²/8 embaixo e o maior entre o balanço e q·l²/12 em cima. A concentrada se espalha a 45°. A tela da mesa fica no meio
+nervuras, com q·l²/8 embaixo e o maior entre o balanço e q·l²/12 em cima. A concentrada se espalha na faixa de `_largura_da_faixa`. A tela da mesa fica no meio
 dela, de fábrica; a da capa, em cima, no local. Costura entre mesa e alma: NBR 6118:2023, 18.3.7.
 
 Unidades: m, kN e MPa.
@@ -31,6 +31,8 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import peca_etapas as pe
 from estructo.vigas import peca_flecha as pf
 from estructo.vigas import peca_unica as pv
+from estructo.vigas import ponta_pre_moldada as pt
+from estructo.vigas.parametros import rho_min_tabela
 
 GAMA = 25.0                          # kN/m³, concreto armado
 GAMA_ELU = 1.4                       # permanentes e variáveis juntas
@@ -41,7 +43,8 @@ ALCAS = 4
 FYD_TELA = nvm.FYK_TELA / 1.15       # MPa
 FOLGA_DA_TELA = 0.009                # m, do cobrimento da capa ao eixo dos fios transversais, por baixo dos outros
 COSTURA_MINIMA = 1.5                 # cm²/m, NBR 6118, 18.3.7
-TAXA_MESA = 0.0015
+CAPA_MINIMA = 0.03                   # m, num ponto qualquer (NBR 9062, 7.2.4.1.4.1)
+ENTRE_LACO_E_BARRA = 0.02            # m
 SIGMA_ALMOFADA = 7.0                 # MPa, almofada simples (NBR 9062, 7.2.1.6)
 BORDA_ALMOFADA, LADO_ALMOFADA = 0.03, 0.01      # m, da ponta e da face da nervura até a almofada
 PARTES = 20
@@ -120,6 +123,7 @@ def diagrama(q: float, forcas, vao: float, x0: float) -> tuple[list, list, list]
             xs.append(x0 + s)
             ms.append(m)
             vs.append(valor)
+    vs[-1] = ra - q * vao - sum(f for _p, f in fs)                # a reação da direita, com o que cai em cima dela, como na da esquerda
     return xs, ms, vs
 
 
@@ -249,6 +253,9 @@ def dimensionar(d: DadosPainel) -> PainelArmado:
     """A armadura mais leve que passa em todas as fases; o estribo mais grosso recua as barras e a conta é refeita."""
     if d.secao.problema:
         raise PainelNaoAtende(d.secao.problema)
+    minima = max(CAPA_MINIMA, d.cobrimento_capa + 2.0 * FOLGA_DA_TELA)
+    if 0.0 < d.capa < minima - 1e-9:
+        raise PainelNaoAtende(f"a capa precisa de {minima * 100:.1f} cm ou mais, para a tela caber dentro dela".replace(".", ",", 1))
     try:
         phi_t = pv.BITOLAS_ESTRIBO[0]
         while True:
@@ -256,7 +263,9 @@ def dimensionar(d: DadosPainel) -> PainelArmado:
             if r.estribo_mm <= phi_t + 1e-9:
                 return r
             phi_t = r.estribo_mm
-    except (pv.PecaNaoAtende, pv.PecaNaoCoberta) as erro:
+    except PainelNaoAtende:
+        raise
+    except ValueError as erro:                                    # da viga, da ponta e do concreto fora da faixa da norma
         raise PainelNaoAtende(str(erro)) from erro
 
 
@@ -271,7 +280,7 @@ def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
     w = pe.modulo_inferior((area, vc, inercia), s.h, v.capa) if v.capa else inercia / vc
     msd = max(max(m) for _x, m, _v in v.elu)
     minimo = 0.8 * 1.3 * anc.fctm(d.fck) * 1000.0 * w                               # NBR 6118, 17.3.5.2.1
-    as_min = TAXA_MESA * (area + (v.capa.area if v.capa else 0.0)) * 1e4
+    as_min = 0.0015 * (area + (v.capa.area if v.capa else 0.0)) * 1e4
     negativo, positivo = (v.dinamico * v.gama_f * m for m in pu.momentos_no_saque(v.peso, v.comprimento, v.alca))
     construcao = d.carga_construcao * d.secao.largura / 2.0
     x0 = (d.comprimento - d.vao) / 2.0
@@ -320,13 +329,18 @@ def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
     da_capa = ligacao.asw if ligacao else 0.0
     if da_capa > 0.0 and d.capa - d.cobrimento_capa < pe.ESTRIBO_NA_CAPA - 1e-9:
         raise PainelNaoAtende("a junta com a capa pede estribos, e a capa é fina demais para eles")
-    pontas = pv._pontas(com_construcao, baixo, util, phi_t, None, da_capa)
+    vsd = pv.cortante_maximo(v.elu, 0.0, d.comprimento)
+    sem_vc = ligacao is not None and ligacao.taxa == 0.0         # 6.3.5: sem armadura na junta, o estribo resiste ao cortante todo
+    if sem_vc:
+        da_capa = _asw_inteiro(vsd, H - baixo.prof_cg / 100.0)
+    pontas = tuple(_acima_das_barras(p, baixo) for p in pv._pontas(com_construcao, baixo, util, phi_t, None, da_capa))
     adotado, faixas = pv._estribos(com_construcao, util, pontas, phi_t, None, ligacao)
+    if sem_vc:
+        adotado, faixas = _sem_vc(faixas, adotado, H - baixo.prof_cg / 100.0)
     saque = tuple(pu.flexao_simples(c, s.h, n, d.fck_saque)[0] for c, n in
                   ((em_baixo, pv._niveis((baixo, cima), s.h, False)), (em_cima, pv._niveis((baixo, cima), s.h, True))))
     etapas = pv._etapas(com_construcao, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem)
     flecha = pf.calcular(v, baixo, cima)
-    vsd = pv.cortante_maximo(v.elu, 0.0, d.comprimento)
     mesa = _mesa(d, vsd, H - baixo.prof_cg / 100.0, v.secao.b)
     contato = _contato(d)
     conf = [Conferencia("Flexão no uso final", alvo, mrd, "kN·m", "momento mínimo" if minimo > msd else "")]
@@ -356,6 +370,40 @@ def _somado(a, b):
     return a[0], [p + q for p, q in zip(a[1], b[1])], [p + q for p, q in zip(a[2], b[2])]
 
 
+def _asw_inteiro(vsd: float, util: float) -> float:
+    """cm²/m de estribo para o cortante todo, sem a parcela do concreto."""
+    return vsd / (0.9 * util * pe.FYD * 1000.0) * 1e4
+
+
+def _sem_vc(faixas, phi_min: float, util: float) -> tuple[float, list[pv.FaixaEstribo]]:
+    pedidos = [max(f.asw, _asw_inteiro(f.vsd, util)) for f in faixas]
+    for phi in pv.BITOLAS_ESTRIBO:
+        if phi < phi_min - 1e-9:
+            continue
+        passos = [pv._espacamento(asw, phi, f.espacamento_cm) for asw, f in zip(pedidos, faixas)]
+        if all(passos):
+            return phi, [replace(f, asw=asw, espacamento_cm=p, quantidade=math.ceil((f.s1 - f.s0) * 100.0 / p - 1e-6))
+                         for f, asw, p in zip(faixas, pedidos, passos)]
+    raise PainelNaoAtende("os estribos da nervura não cabem com 2 ramos: aumente a altura do painel")
+
+
+def _acima_das_barras(ponta, baixo):
+    """Os laços do tirante e da costura sobem até passar de todas as camadas de barras (a ponta da viga só conta a primeira)."""
+    if baixo.camadas < 2:
+        return ponta
+    topo = max(b.prof for b in baixo.barras) / 100.0 + baixo.phi / 2000.0
+    sobe = topo + ENTRE_LACO_E_BARRA + ponta.tirante.phi / 2000.0 - ponta.tirante.y[0]
+    if sobe <= 0.0:
+        return ponta
+    d = ponta.dados
+    tirante = replace(ponta.tirante, y=tuple(y + sobe for y in ponta.tirante.y))
+    limite = d.h - d.cobrimento - d.estribo_mm / 1000.0 - ponta.costura.phi / 2000.0
+    passo = min(ponta.costura.y[0] - ponta.tirante.y[-1], (limite - tirante.y[-1]) / ponta.costura.camadas)
+    if tirante.y[-1] > d.h / 2.0 or passo < pt.S_LACO_MIN - 1e-9:
+        raise PainelNaoAtende("os laços da ponta não cabem acima das barras da nervura: aumente a altura ou a largura dela")
+    return replace(ponta, tirante=tirante, costura=replace(ponta.costura, y=tuple(tirante.y[-1] + passo * (k + 1) for k in range(ponta.costura.camadas))))
+
+
 def _ligacao(v: pv.DadosViga, no_final, fck: float, baixo) -> pe.LigacaoComCapa:
     """A junta em toda a mesa colaborante (NBR 9062, 6.3.3): a compressão da capa no maior momento, até o momento nulo."""
     util, pior = v.altura - baixo.prof_cg / 100.0, None
@@ -378,8 +426,9 @@ def _biela(d: DadosPainel, vsd: float, util: float, fck: float) -> Conferencia:
 def _contato(d: DadosPainel) -> Conferencia:
     """A almofada simples embaixo de cada nervura, com a reação em serviço."""
     s = d.secao
-    reacao = max(max(abs(x) for x in diagrama(
-        d.peso_linear / 2.0 + (GAMA * d.capa + d.g + d.q) * s.largura / 2.0, na_nervura(d, k, 1.0, 1.0), d.vao, 0.0)[2]) for k in (0, 1))
+    q = d.peso_linear / 2.0 + (GAMA * d.capa + d.g + d.q) * s.largura / 2.0
+    # com a ponta que passa do eixo do apoio
+    reacao = q * (d.comprimento - d.vao) / 2.0 + max(max(abs(x) for x in diagrama(q, na_nervura(d, k, 1.0, 1.0), d.vao, 0.0)[2]) for k in (0, 1))
     a, b = d.apoio - BORDA_ALMOFADA, s.b_baixo - 2.0 * LADO_ALMOFADA
     sigma = reacao / (a * b) / 1000.0 if a > 0.0 and b > 0.0 else math.inf
     return Conferencia("Almofada de apoio", sigma, SIGMA_ALMOFADA, "MPa", f"{max(a, 0.0) * 100:.0f} × {b * 100:.0f} cm")
@@ -398,32 +447,48 @@ def aco_da_faixa(md: float, d: float, fck: float) -> float:
     return md / (FYD_TELA * 1000.0 * (d - pu.LAMBDA * x / 2.0)) * 1e4
 
 
+def _largura_da_faixa(a: float, li: float | None, espessura: float, em_cima: bool) -> float:
+    """m de laje armada numa direção que leva a carga concentrada a `a` da nervura mais perto (NBR 6118:1980, 3.3.2.5; D-3342), com a carga já
+    espalhada pela `espessura`: 1,5·a no balanço (`li` None); no vão, 2·a·(1 − a/l) embaixo e metade de a·(2 − a/l) em cima e no cortante."""
+    if li is None:
+        return espessura + 1.5 * a
+    return espessura + (a * (2.0 - a / li) / 2.0 if em_cima else 2.0 * a * (1.0 - a / li))
+
+
 def _transversais(d: DadosPainel, uniforme: float, espessura: float) -> tuple[float, float, float]:
     """(M em cima, M embaixo, V) por metro, com a carga `uniforme` (kN/m²) e, só no uso final, as concentradas; tudo de cálculo."""
     s = d.secao
     lb, li = s.balanco, s.livre
     acima, abaixo, corte = max(uniforme * lb ** 2 / 2.0, uniforme * li ** 2 / 12.0), uniforme * li ** 2 / 8.0, uniforme * max(lb, li / 2.0)
-    pontuais: dict[tuple[str, int], list] = {}                    # (região, lado) → [(s0, s1, m em cima, m embaixo, v) por metro]
+    # efeito → [(início e fim da faixa no vão, valor por metro)]
+    pontuais: dict[tuple, list] = {}
+    x0 = (d.comprimento - d.vao) / 2.0
+
+    def por(onde, f, larga, valor):
+        de, ate = max(f.s - larga / 2.0, -x0), min(f.s + larga / 2.0, d.vao + x0)      # a faixa acaba na ponta da peça
+        if valor > 0.0:
+            pontuais.setdefault(onde, []).append((de, ate, valor / max(ate - de, espessura / 2.0)))
     e0, e1 = s.nervuras
     for f in d.forcas:
-        p = GAMA_ELU * (f.g + f.q)
+        p, face_0, face_1 = GAMA_ELU * (f.g + f.q), e0 + s.b_cima / 2.0, e1 - s.b_cima / 2.0
         if f.y < e0 - s.b_cima / 2.0 or f.y > e1 + s.b_cima / 2.0:
             a = e0 - s.b_cima / 2.0 - f.y if f.y < e0 else f.y - e1 - s.b_cima / 2.0
-            larga, onde, efeitos = 2.0 * a + espessura, ("balanço", int(f.y > e1)), (p * a, 0.0, p)
-        elif e0 + s.b_cima / 2.0 < f.y < e1 - s.b_cima / 2.0:
-            a = f.y - e0 - s.b_cima / 2.0
-            c = li - a
-            larga, onde = 2.0 * min(a, c) + espessura, ("vão", 0)
-            efeitos = p * max(a * c * c, a * a * c) / li ** 2, p * a * c / li, p * max(a, c) / li
-        else:
-            continue                                              # em cima da nervura
-        pontuais.setdefault(onde, []).append((f.s - larga / 2.0, f.s + larga / 2.0, *(x / larga for x in efeitos)))
+            larga, lado = _largura_da_faixa(a, None, espessura, True), int(f.y > e1)
+            por((0, "balanço", lado), f, larga, p * a)
+            por((2, "balanço", lado), f, larga, p)
+        elif face_0 < f.y < face_1:
+            a = f.y - face_0
+            c, perto = li - a, min(a, li - a)
+            em_cima, embaixo = (_largura_da_faixa(perto, li, espessura, x) for x in (True, False))
+            por((0, "vão", 0), f, em_cima, p * a * c * c / li ** 2)
+            por((0, "vão", 1), f, em_cima, p * a * a * c / li ** 2)
+            por((1, "vão", 0), f, embaixo, p * a * c / li)
+            por((2, "vão", 0), f, em_cima, p * c / li)
+            por((2, "vão", 1), f, em_cima, p * a / li)
     extra = [0.0, 0.0, 0.0]
-    for lista in pontuais.values():
-        for corte_s in {x[0] for x in lista}:                     # a soma só cresce onde uma faixa começa
-            juntas = [x for x in lista if x[0] <= corte_s + 1e-9 < x[1]]
-            for k in range(3):
-                extra[k] = max(extra[k], sum(x[2 + k] for x in juntas))
+    for (k, *_onde), lista in pontuais.items():
+        for inicio in {x[0] for x in lista}:                      # a soma só cresce onde uma faixa começa
+            extra[k] = max(extra[k], sum(v for de, ate, v in lista if de <= inicio + 1e-9 < ate))
     return acima + extra[0], abaixo + extra[1], corte + extra[2]
 
 
@@ -441,19 +506,21 @@ def _mesa(d: DadosPainel, vsd: float, util: float, bf: float) -> Mesa:
     q0 = d.gama_montagem * (GAMA * total + d.carga_construcao)
     n0, p0, v0 = _transversais(replace(d, forcas=()), q0, s.mesa)
     centro = s.mesa / 2.0
-    as_mesa = max(aco_da_faixa(max(n0, p0), centro, d.fck_levantamento), TAXA_MESA * s.mesa * 1e4)
+    # a mínima é a da espessura que resiste no fim, em cada face, com o concreto dela (tabelas 17.3 e 19.1)
+    as_mesa = max(aco_da_faixa(max(n0, p0), centro, d.fck_levantamento), rho_min_tabela(d.fck) * total * 1e4)
     # junto com a capa
     q1 = GAMA_ELU * (GAMA * total + d.g + d.q)
     n1, p1, v1 = _transversais(d, q1, total)
+    n1 *= max(1.0, 1.95 - 5.0 * max(total, 0.10))                 # γn do balanço com menos de 19 cm (13.2.4.1)
     d_pos = d.capa + centro
     d_neg = total - d.cobrimento_capa - FOLGA_DA_TELA if d.capa > 0.0 else centro
     as_mesa = max(as_mesa, aco_da_faixa(p1, d_pos, fraco))
     as_neg = aco_da_faixa(n1, d_neg, fraco)
-    as_capa = max(as_neg, TAXA_MESA * d.capa * 1e4) if d.capa > 0.0 else 0.0
+    as_capa = max(as_neg, rho_min_tabela(d.fck_capa) * total * 1e4) if d.capa > 0.0 else 0.0
     if d.capa <= 0.0:
         as_mesa = max(as_mesa, as_neg)
     # costura entre a mesa e a alma: a parcela da compressão que passa para a aba mais larga
-    aba = (bf - s.b_cima) / 2.0
+    aba = max(min(0.1 * d.vao, s.balanco), min(0.1 * d.vao, s.livre / 2.0))      # a mais larga: no painel cortado, a de dentro
     fluxo = vsd / (0.9 * util) * aba / bf                         # kN/m
     tau, tau2 = fluxo / total / 1000.0, 0.27 * (1.0 - fraco / 250.0) * fraco / anc.GAMA_C
     costura = max(fluxo / (pe.FYD * 1000.0) * 1e4, COSTURA_MINIMA)

@@ -905,6 +905,8 @@ def _partes_soltas(m: Modelo, g: mm.MalhaGerada, K, preso, mola, ligadores=None)
     nc, rot = connected_components(sp.coo_matrix((np.ones(len(ar)), (ar[:, 0], ar[:, 1])), shape=(n, n)), directed=False)
     apoiado = np.zeros(nc, bool)
     apoiado[rot[(preso | (mola > 0)).reshape(n, 6).any(axis=1)]] = True
+    if ligadores is not None and ligadores.solo:
+        apoiado[rot[ligadores.solo]] = True
     if len(g.quads):
         kv = np.array([m.area(k).mola > 0 for k in g.area])
         apoiado[rot[g.quads[kv].ravel()]] = True

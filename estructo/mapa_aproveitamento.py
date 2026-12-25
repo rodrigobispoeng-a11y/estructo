@@ -3,7 +3,9 @@ pela situação do último processamento. Só lê o que as páginas dos Relatór
 
 Pilar: cada lance tem a cor dele; na planta, a do lance que chega ao pavimento (o pior, se o pavimento se repete) ou, onde o
 pilar nasce, a do primeiro lance. Laje e os grupos sem uma razão solicitação/resistência no relatório ficam «Sem
-aproveitamento»: As,nec/As,ef perto de 100 % é armadura bem escolhida, não elemento no limite."""
+aproveitamento»: As,nec/As,ef perto de 100 % é armadura bem escolhida, não elemento no limite.
+
+Perfil de aço (Eng. Rodrigo, 25/12/2026): só verde, passa, ou vermelho, não passa; as faixas de porcentagem ficam para o concreto."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -15,6 +17,7 @@ APROVEITAMENTO, SITUACAO = "aproveitamento", "situacao"
 CRITERIOS = ((APROVEITAMENTO, "Aproveitamento"), (SITUACAO, "Situação"))
 SEM_INDICE = "sem_indice"
 ACIMA = "acima"
+PASSA = "passa"
 FAIXAS = ((0.50, "ate_50"), (0.70, "ate_70"), (0.90, "ate_90"), (1.0 + 1e-9, "ate_100"))   # 70 % e 100 %: `cor_da_fracao`
 
 
@@ -35,6 +38,8 @@ CLASSES = {
     SITUACAO: (Classe(rgp.ATENDE, _R[rgp.ATENDE], "#3E9F52"), Classe(rgp.COM_AVISOS, _R[rgp.COM_AVISOS], "#F4B62E"),
                Classe(rgp.NAO_ATENDE, _R[rgp.NAO_ATENDE], "#D32F2F"), SEM_DIMENSIONAMENTO),
 }
+ACO_PASSA = Classe(PASSA, "Perfil de aço que passa", "#3E9F52")
+SO_DE_ACO = (Classe(PASSA, "Passa", ACO_PASSA.cor), Classe(ACIMA, "Não passa", "#D32F2F"), SEM_DIMENSIONAMENTO)
 DESLIGADAS = {APROVEITAMENTO: frozenset({SEM_INDICE}), SITUACAO: frozenset()}       # ao abrir o mapa
 
 
@@ -42,6 +47,7 @@ DESLIGADAS = {APROVEITAMENTO: frozenset({SEM_INDICE}), SITUACAO: frozenset()}   
 class Nota:
     situacao: str
     fracao: float | None = None
+    aco: bool = False                         # perfil de aço
 
 
 def classe(nota: Nota, criterio: str) -> str:
@@ -50,6 +56,8 @@ def classe(nota: Nota, criterio: str) -> str:
         return nota.situacao
     if nota.situacao == rgp.NAO_ATENDE:
         return ACIMA
+    if nota.aco:
+        return PASSA
     if nota.fracao is None:
         return SEM_INDICE
     return next((chave for limite, chave in FAIXAS if nota.fracao <= limite), ACIMA)
@@ -58,13 +66,23 @@ def classe(nota: Nota, criterio: str) -> str:
 def pior(notas) -> Nota:
     """A pior situação e a maior fração entre as notas."""
     notas = list(notas)
-    return Nota(rgp.pior(*(n.situacao for n in notas)), max((n.fracao for n in notas if n.fracao is not None), default=None))
+    return Nota(rgp.pior(*(n.situacao for n in notas)), max((n.fracao for n in notas if n.fracao is not None), default=None),
+                bool(notas) and all(n.aco for n in notas))
 
 
 @dataclass
 class Mapa:
     elementos: dict[str, Nota] = field(default_factory=dict)                   # todos, menos os pilares com lances
     pilares: dict[str, list[tuple[str, str, Nota]]] = field(default_factory=dict)      # id → (planta, ocorrência ou «», nota)
+
+    def classes(self, criterio: str) -> tuple[Classe, ...]:
+        """As linhas da legenda: no edifício só de aço, passa e não passa; com concreto e aço, as faixas e mais a do aço."""
+        if criterio == SITUACAO:
+            return CLASSES[criterio]
+        aco = {n.aco for n in self.elementos.values()} | {n.aco for lances in self.pilares.values() for _p, _o, n in lances}
+        if aco == {True}:
+            return SO_DE_ACO
+        return (ACO_PASSA, *CLASSES[criterio]) if True in aco else CLASSES[criterio]
 
     def da_planta(self, pavimento_id: str) -> dict[str, Nota]:
         """id do elemento → nota na planta do pavimento."""
@@ -134,7 +152,7 @@ def _perfis_de_aco(mapa: Mapa, metalicas) -> None:
     por_elemento: dict[str, list] = {}
     por_lance: dict[tuple, list] = {}
     for p in getattr(metalicas, "perfis", ()):
-        nota = Nota(p.situacao, p.aproveitamento)
+        nota = Nota(p.situacao, p.aproveitamento, aco=True)
         if p.lances:
             for planta, oc in p.lances:
                 por_lance.setdefault((p.elemento_id, planta, str(oc)), []).append(nota)
@@ -147,14 +165,15 @@ def _perfis_de_aco(mapa: Mapa, metalicas) -> None:
 
 
 def contar(notas, criterio: str) -> dict[str, int]:
-    """Classe → nº de elementos."""
+    """Classe → nº de elementos (a do perfil de aço que passa só aparece se houver)."""
     saida = {c.chave: 0 for c in CLASSES[criterio]}
     for n in notas:
-        saida[classe(n, criterio)] += 1
+        c = classe(n, criterio)
+        saida[c] = saida.get(c, 0) + 1
     return saida
 
 
 def cores(notas: dict[str, Nota], criterio: str, desligadas=frozenset()) -> dict[str, str]:
     """Chave → cor (#RRGGBB) dos que estão numa classe ligada."""
-    por_classe = {c.chave: c.cor for c in CLASSES[criterio] if c.chave not in desligadas}
+    por_classe = {c.chave: c.cor for c in (ACO_PASSA, *CLASSES[criterio]) if c.chave not in desligadas}
     return {k: por_classe[c] for k, n in notas.items() if (c := classe(n, criterio)) in por_classe}

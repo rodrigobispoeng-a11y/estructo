@@ -92,6 +92,11 @@ def cor_da_fracao(f: float) -> str:
     return COR["ok"] if f <= 0.70 else COR["aviso"] if f <= 1.0 + 1e-9 else COR["erro"]
 
 
+def cor_do_perfil(f: float) -> str:
+    """Perfil de aço (Eng. Rodrigo, 25/12/2026): verde se passa, vermelho se não passa, sem o âmbar."""
+    return COR["ok"] if f <= 1.0 + 1e-6 else COR["erro"]
+
+
 def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | None = None,
           largura_texto: int = 62) -> str:
     """Barra horizontal com o texto ao lado: a parte cheia é a fração (limitada a 100 % no desenho).

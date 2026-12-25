@@ -253,7 +253,7 @@ class BarrasSoltas:
         g, b = self.g, self.g.barras[k]
         o, resto = b.origem[0], b.origem[1:]
         solto = {"liberacoes": _LIVRE, "mola": None, "offset": None, "fixidez": (), "articulacao": (), "momento_imposto": (),
-                 "rotula_caso": False}
+                 "rotula_caso": False, "liberacoes_caso": ()}
         ini, fim = g._trecho_deformavel.get(b.id, o.intervalo)
         partes = []
         for no_i, no_j, s0, s1, lado, trecho in ((b.no_i, novo, o.intervalo[0], meio, "j", (ini, meio)),

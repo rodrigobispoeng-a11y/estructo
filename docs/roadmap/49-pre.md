@@ -62,14 +62,16 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.6h «Mover face» e «Ajustar face» pela face do trecho clicado, com largura ou excentricidade própria
     Feito em 24/12/2026: D-2927
   - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
-  - [ ] PRE.6j Critério «viga solidarizada apoia no consolo», desligado como no TQS: nas cargas depois da solidarização, o vão vai até o pilar (D-2835 e D-2974)
+  - [x] PRE.6j Critério «viga solidarizada apoia no consolo», desligado como no TQS: nas cargas depois da solidarização, o vão vai até o pilar (D-2835 e D-2974). Feito em 25/12/2026: D-2975
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [x] PRE.8a Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios,
   planta, 3D, IFC, relatório e desenho de cada posição. Sai «NÃO VERIFICADO» (D-3080 a D-3082)
 - [x] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga), importada pelo usuário (D-3083)
-- [ ] PRE.8c Laje alveolar pela NBR 14861: repartição transversal, apoio mínimo e combinação. Precisa da norma
+- [x] PRE.8c Laje alveolar pela NBR 14861:2022: repartição transversal, apoio mínimo e combinação (D-3085, D-3086)
 - [x] PRE.8d Laje alveolar: painel até o eixo da viga ou passando direto, e ajustes à mão nos encontros (D-3084)
+- [x] PRE.8e Laje treliçada no edifício pré-moldado: fck e cobrimento da peça no cálculo, vigotas no relatório de peças, lado sem viga, e
+  saque, içamento, montagem e escoramento com planta própria (D-3310 a D-3312)
 
 **C. Etapas construtivas**
 

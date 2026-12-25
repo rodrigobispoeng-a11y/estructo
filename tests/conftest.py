@@ -1021,6 +1021,16 @@ def viga_apoiada_rotula_antes_d2302():
 
 
 @pytest.fixture(scope="module")
+def faixa_larga_antes_d3136():
+    """VI.11f4j (D-3136, 25/12/2026): os oráculos escritos sem as transversais na faixa maciça larga de borda da treliçada usam esta
+    fixture, sem mudar o oráculo: o padrão de `grelha_trelicada_faixa_larga_transversais` volta a 0. A regra nova tem o próprio
+    teste (test_faixa_larga_trelicada_d3136)."""
+    mp = _padrao_antigo("grelha_trelicada_faixa_larga_transversais", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def ponta_equivalente_antes_d2303():
     """VI.11i (D-2303, 14/12/2026): os oráculos escritos com a ponta plastificada da laje num trecho só com a inércia
     equivalente (D-377) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de

@@ -148,10 +148,18 @@ def memoria_escada_especial(doc) -> me.Memoria:
     m = me.Memoria(app.get("escada_id") or doc.id, f"Escada {doc.nome}", "Escadas", doc.pavimento_id)
     e, par = app["dados"]["escada"], app["dados"]["parametros"]
     lances = f"{e['degraus']} + {e['degraus_2']}" if e["degraus_2"] else str(e["degraus"])
+    largura, espessura = f"{_br(100 * e['largura'], 0)} cm", f"{_br(100 * e['espessura'], 0)} cm"
+    if e.get("largura_2"):
+        largura = f"{largura} e {_br(100 * e['largura_2'], 0)} cm"
+    if e.get("espessura_patamar"):                         # VI.10e8: os lances e o patamar do modelo
+        espessura = f"{espessura}; patamar, {_br(100 * e['espessura_patamar'], 0)} cm"
+    revestimento, acidental = (f"{_br(e[k] / KN_POR_TF, 3)} tf/m²" + ("" if e.get(f"{k}_patamar") is None else
+                                                                  f"; patamar, {_br(e[f'{k}_patamar'] / KN_POR_TF, 3)} tf/m²")
+                               for k in ("revestimento", "acidental"))
     m.secoes.append(me.Secao("Dados e modelo", [
-        me.ChaveValor([("Tipo", e["tipo"]), ("Largura", f"{_br(100 * e['largura'], 0)} cm"), ("Espessura", f"{_br(100 * e['espessura'], 0)} cm"),
+        me.ChaveValor([("Tipo", e["tipo"]), ("Largura", largura), ("Espessura", espessura),
                        ("Degraus", f"{lances}, espelho {_br(100 * e['espelho'], 1)} cm e piso {_br(100 * e['piso'], 1)} cm"),
-                       ("Revestimento", f"{_br(e['revestimento'] / KN_POR_TF, 3)} tf/m²"), ("Acidental", f"{_br(e['acidental'] / KN_POR_TF, 3)} tf/m²"),
+                       ("Revestimento", revestimento), ("Acidental", acidental),
                        ("Pé / topo", f"{e['apoio_pe']} / {e['apoio_topo']}"), ("fck", f"{_br(e['fck'], 0)} MPa"),
                        ("Cobrimento", f"{_br(100 * par['cobrimento'], 1)} cm")]),
         me.Paragrafo("Análise elástica linear em elementos finitos de casca com os apoios indeslocáveis, seção bruta e a acidental por "

@@ -147,6 +147,8 @@ def _detalha(doc, entrada, nome: str) -> bool:
     ap = campo_do_item(doc, "aplicacao") or {}
     if isinstance(ap, dict):
         ids |= {ap.get(k) for k in _CHAVES_DO_ELEMENTO if ap.get(k)}
+        if isinstance(ap.get("conjunto"), dict):           # VI.10e8: os lances e o patamar que saem num detalhe só
+            ids |= {*(ap["conjunto"].get("lances") or ()), ap["conjunto"].get("patamar")}
     if entrada.id in ids:
         return True
     if entrada.tipo in _TIPOS_PELO_NOME.get(tipo, ()) and nome and nome in _nomes_do_detalhe(campo_do_item(doc, "nome")):

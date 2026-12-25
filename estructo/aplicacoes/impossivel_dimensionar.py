@@ -464,6 +464,20 @@ def de_escada_que_gira(escada, motivo: str, pavimento_id: str = "", multiplicado
     return doc
 
 
+def de_escada_com_patamar(conjunto, motivo: str, multiplicador: int = 1) -> dd.DocumentoDesenho:
+    """VI.10e8: os dois lances e o patamar que só eles sustentam, quando o cálculo em conjunto não passa."""
+    from estructo.aplicacoes import escada_com_patamar as ecp
+    from estructo.aplicacoes import escada_especial_modelo as em
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    contornos, linhas, perfis = ecp.contorno_e_corte(conjunto)
+    vistas = [Vista("", contornos, linhas=linhas)] + [Vista(f"Corte {x}-{x}", [p]) for x, p in zip("AB", perfis)]
+    doc = documento(conjunto.nome, "armadura_escada", em.TIPO, vistas, ESCALA_ESCADA, motivo, conjunto.ids[0], conjunto.pavimento.id,
+                    empilhar=True)
+    doc.multiplicador = max(1, int(multiplicador))
+    marcar_multiplicador(doc)
+    return doc
+
+
 def _corte_da_piscina(calc, eixo: str, plano) -> list:
     """Os polígonos (u, z) do concreto que o plano corta: as lajes de fundo e as paredes (cada uma da laje em que nasce
     ao topo), unidos (sem as linhas dos encontros), como o corte do detalhe armado (`piscina_desenho._corte`)."""

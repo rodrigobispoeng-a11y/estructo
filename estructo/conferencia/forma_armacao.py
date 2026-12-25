@@ -41,7 +41,9 @@ def _referencias(doc) -> list[tuple[str, str]]:
         return [("laje", str(x["id"])) for x in app.get("lajes_3d") or [] if x.get("id")] or \
             [("laje", str(x)) for x in app.get("lajes") or []]
     if tipo in ("escada", "escada_especial") and app.get("escada_id"):
-        return [("escada", str(app["escada_id"]))]
+        do_conjunto = app.get("conjunto") or {}            # VI.10e8: os dois lances e o patamar
+        return [("escada", str(i)) for i in do_conjunto.get("lances") or [app["escada_id"]]] + \
+            [("laje", str(i)) for i in (do_conjunto.get("patamar"),) if i]
     if tipo == "alavanca":
         refs = [("alavanca", n) for n in _nomes(dados.get("nome") or doc.nome)]
         s2 = app.get("sapata2")

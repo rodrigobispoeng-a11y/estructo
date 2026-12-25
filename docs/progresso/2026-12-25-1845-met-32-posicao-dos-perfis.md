@@ -18,4 +18,4 @@ O modelo sem posição definida grava e assina como antes. O concreto armado e p
 **Pendências:** ao juntar com a IU.TM (#2376 e #2379), dividir, unir e cortar a barra têm de zerar a ponta do lado cortado, e as propriedades novas entram na lista de
 equivalentes do painel.
 
-AGUARDA VALIDAÇÃO: ok visual da janela e dos botões.
+VALIDADO por Eng. Rodrigo em 25/12/2026: janela e botões aprovados como nas capturas (cartão, 18h41 de Cuiabá).

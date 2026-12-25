@@ -6,6 +6,8 @@ from estructo_ui.dicas_etapas.comum import CTRL_Z
 
 DICAS = {
     # --- Modelo › Modelo ------------------------------------------------------------------------------------------
+    "metalica.vista_trabalho": "Abre um plano do edifício (pavimento, eixo, alinhamento, por 2 ou 3 pontos) para lançar nele "
+                               "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
     "modelo.pavimento_atual": "Abre a lista de pavimentos para escolher em qual planta trabalhar.",
     "modelo.pavimento_acima": "Passa a planta de trabalho para o pavimento de cima.",
     "modelo.pavimento_abaixo": "Passa a planta de trabalho para o pavimento de baixo.",

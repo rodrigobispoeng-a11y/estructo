@@ -446,14 +446,14 @@ def _com_hiperestatico(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas:
 def _rigidez_acoplada(portico: ct.AnalysisSnapshot, v) -> list | None:
     """IP.2i (D-1377): a rigidez 3 × 3 (UZ, RX, RY) da mola acoplada da laje no vínculo (k = E × coef, D-183, com o
     fator de módulo do material, D-261), ou None se o vínculo não a tem."""
-    from estructo.analitico.solver.snapshot import modulos
+    from estructo.analitico.solver.snapshot import modulos_do_material
     regra = v.mola_regra
     if regra is None or regra.regra != "laje_IP2i" or not regra.coeficientes:
         return None
     mat = next((m for m in portico.materiais if m.id == regra.material_id), None)
     if mat is None:
         return None
-    e = modulos(mat.fck)[0]                        # sem o fator do pórtico: a rigidez da grelha (o chamador multiplica)
+    e = modulos_do_material(mat)[0]                        # sem o fator do pórtico: a rigidez da grelha (o chamador multiplica)
     gls = ("UZ", "RX", "RY")
     k = [[0.0] * 3 for _ in range(3)]
     for a, b, c in regra.coeficientes:

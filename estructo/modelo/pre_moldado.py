@@ -74,18 +74,24 @@ def sem_dados_inativos(dados: dict) -> dict:
     else:                                            # D-2972: o pino como o programa o cria não muda a assinatura de antes dele
         from estructo.modelo.consolos import sem_pino_padrao
         dados = {**dados, "familias_consolo": [sem_pino_padrao(f) for f in dados["familias_consolo"]]}
+    if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
+        dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
         return dados
     fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")
     return {k: v for k, v in dados.items() if k not in fora}
 
 
+def criterios_de_outro_tipo(tipo_estrutura: str | None) -> tuple[str, ...]:
+    """Os prefixos dos critérios que só valem noutro tipo de estrutura."""
+    return tuple(p for p, tipo in (("pre_moldados_", PRE_MOLDADA), ("metalicas_", METALICA)) if tipo_estrutura != tipo)
+
+
 def criterios_lidos(edificio, criterios) -> list:
-    """Critérios para assinatura e hash: no moldado no local, sem os de pré-moldados, que a abertura do projeto
-    acrescenta aos edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê nele."""
-    if e_pre_moldado(edificio):
-        return list(criterios)
-    return [c for c in criterios if not c.chave.startswith("pre_moldados_")]
+    """Critérios para assinatura e hash: sem os de outro tipo de estrutura, que a abertura do projeto acrescenta aos
+    edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê neles."""
+    fora = criterios_de_outro_tipo(getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL))
+    return [c for c in criterios if not c.chave.startswith(fora)]
 
 
 def _criterio(chave: str, edificio, criterios):

@@ -898,6 +898,8 @@ class Cena3D:
         if cores == self.mapa_cores:
             return
         self.mapa_cores = cores
+        if hasattr(self.renderer, "definir_no_mapa"):
+            self.renderer.definir_no_mapa(cores is not None)
         self.renderer.definir_cores(self.cores_efetivas())
         self._avisar_visibilidade()
 

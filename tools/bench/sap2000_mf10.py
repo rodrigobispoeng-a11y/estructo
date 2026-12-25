@@ -1,11 +1,12 @@
 """MF.10: sólidos, segunda ordem, modos de vibração e pressão hidrostática da calculadora de elementos finitos contra o SAP2000.
 
-    python tools/bench/sap2000_mf10.py [solidos agua p_delta modos elemento] [--modelo texto] [--pasta C:\\temp\\sap] [--saida mf10.json]
+    python tools/bench/sap2000_mf10.py [solidos placas agua p_delta modos elemento] [--modelo texto] [--pasta C:\\temp\\sap] [--saida mf10.json]
 
 Roda no Windows com o SAP2000 24 e o `pythonnet`, sem mostrar a janela dele. A malha é a da calculadora, nó a nó, como em
 `sap2000_comparar`; o que se confere em cada parte:
 
 - solidos: hexaedros com modos incompatíveis, com as mesmas forças nodais; e o apoio elástico na face;
+- placas: a placa espessa e o apoio elástico das áreas;
 - agua: a pressão lançada pelo próprio SAP2000 (padrão de pontos γ·(nível − z), nas faces das áreas e dos sólidos), sem usar as nossas forças;
 - p_delta: a combinação em caso estático não linear «P-Delta», partindo do zero;
 - modos: a) com as nossas massas nos nós; b) com a massa que o SAP2000 tira das cargas. Frequências, participações e a forma
@@ -34,7 +35,7 @@ from estructo.mef import modal as md  # noqa: E402
 from estructo.mef import modelo as mo  # noqa: E402
 
 certo, vetor, nada = sc.certo, sc.vetor, sc.nada
-PARTES = ("solidos", "agua", "p_delta", "modos", "elemento")
+PARTES = ("solidos", "placas", "agua", "p_delta", "modos", "elemento")
 N_MODOS = 12
 FIXO = (True, True, True)
 
@@ -74,6 +75,26 @@ def bloco_no_solo() -> mo.Modelo:
     m.cargas_face = [mo.CargaFace("Carga", s.id, mo.TOPO, (0, 0, -300.0))]
     m.cargas_ponto = [mo.CargaPonto("Carga", m.ponto_em((0, 0, 0.6)), (0, 0, -80.0, 0, 0, 0))]
     return _uma(m)
+
+
+def radier() -> mo.Modelo:
+    """Placa em planta torta sobre apoio elástico, com faixa espessa."""
+    m = mo.Modelo("Radier sobre apoio elástico", mo.PLACA)
+    m.espessuras = [mo.Espessura("20 cm", "C30", 0.20), mo.Espessura("80 cm", "C30", 0.80, True)]
+    a = m.nova_area([(0, 0, 0), (5, 0.4, 0), (5.5, 4, 0), (0, 3.5, 0)], "20 cm")
+    b = m.nova_area([(5, 0.4, 0), (7, 0.4, 0), (7, 4, 0), (5.5, 4, 0)], "80 cm")
+    a.mola = b.mola = 15000.0
+    m.cargas_ponto = [mo.CargaPonto("Permanente", m.ponto_em((x, y, 0)), (0, 0, -p, 0, 0, 0)) for x, y, p in ((5, 0.4, 400.0), (0, 3.5, 150.0), (7, 4, 300.0))]
+    m.malha.tamanho = 0.4
+    return _uma(m)
+
+
+def laje_espessa() -> mo.Modelo:
+    m = ex.laje()
+    m.nome = "Laje com abertura, placa espessa"
+    for e in m.espessuras:
+        e.espessa = True
+    return m
 
 
 def muro_com_agua() -> mo.Modelo:
@@ -155,6 +176,7 @@ def _com_p_delta(f):
 
 MODELOS = {
     "solidos": (ex.bloco_estacas, balanco_solido, bloco_no_solo),
+    "placas": (radier, laje_espessa),
     "agua": (ex.reservatorio, barragem, muro_com_agua, tanque_solido),
     "p_delta": (ex.pilar_esbelto, portico_3d, pilar_parede, _com_p_delta(ex.nucleo), pilar_solido),
     "modos": (ex.pilar_esbelto, ex.laje, ex.reservatorio, ex.nucleo, portico_3d, balanco_solido, pilar_solido),
@@ -278,8 +300,8 @@ def massa(s, r: md.ResultadoModal, das_cargas: bool) -> None:
         for k, t in enumerate(md.massas_nodais(r.modelo, r.malha).tolist()):
             if t > 0:
                 certo(s.PointObj.SetMass(f"n{k}", vetor("Double", [t] * 3 + [0.0] * 3)), "massa")
-    n = int(das_cargas)
-    certo(s.SourceMass.SetMassSource("MEF", False, not das_cargas, das_cargas, True, n, vetor("String", ["DEAD"] * n), vetor("Double", [1.0] * n)),
+    n = int(das_cargas)                                        # a massa dos nós só entra junto com a dos elementos (aqui, nula)
+    certo(s.SourceMass.SetMassSource("MEF", not das_cargas, not das_cargas, das_cargas, True, n, vetor("String", ["DEAD"] * n), vetor("Double", [1.0] * n)),
           "origem da massa")
     certo(s.LoadCases.ModalEigen.SetCase("MODAL"), "caso modal")
     certo(s.LoadCases.ModalEigen.SetNumberModes("MODAL", N_MODOS, 1), "número de modos")

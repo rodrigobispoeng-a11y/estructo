@@ -162,7 +162,7 @@ class Lote:
             kci += db.transpose(0, 2, 1) @ bi
             kii += bi.transpose(0, 2, 1) @ (self.dm @ bi) * w
             kb += bb.transpose(0, 2, 1) @ (self.db @ bb) * w
-            solo[:, 0::3, 0::3] += np.outer(n, n) * (self.kv * det)[:, None, None]
+            solo[:, 0::3, 0::3] += np.diag(n) * (self.kv * det)[:, None, None]         # nos nós, como o SAP2000 (D-2658)
         kb[self.espessas] = self._espessa[0]
         kb += solo
         km -= kci @ np.linalg.solve(kii, kci.transpose(0, 2, 1))                # a bolha condensada

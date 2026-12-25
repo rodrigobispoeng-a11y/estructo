@@ -137,6 +137,12 @@ def nomes(v) -> list[int]:
     return [int(x[1:]) for x in v]
 
 
+def _por_no(saida: np.ndarray, x) -> None:
+    """Os pontos sem nome são os que o SAP2000 cria no chão das molas de face."""
+    com = [k for k, n in enumerate(x[1]) if n]
+    saida[nomes(x[1][k] for k in com)] = np.array(x[6:12]).T[com]
+
+
 def ler(s, r: an.Resultado, caso: str = "DEAD") -> dict[str, np.ndarray]:
     n = len(r.malha.nos)
     s.Results.Setup.DeselectAllCasesAndCombosForOutput()
@@ -144,10 +150,10 @@ def ler(s, r: an.Resultado, caso: str = "DEAD") -> dict[str, np.ndarray]:
     certo(s.Results.Setup.SetOptionNLStatic(3), "só o último passo")
     saida = {"desloc": np.zeros((n, 6)), "reacao": np.zeros((n, 6))}
     x = certo(s.Results.JointDispl("ALL", V1.eItemTypeElm.GroupElm, *nada("issss" + 7 * "d")), "deslocamentos")
-    saida["desloc"][nomes(x[1])] = np.array(x[6:12]).T
+    _por_no(saida["desloc"], x)
     x = certo(s.Results.JointReact("ALL", V1.eItemTypeElm.GroupElm, *nada("issss" + 7 * "d")), "reações")
     if x[0]:
-        saida["reacao"][nomes(x[1])] = np.array(x[6:12]).T
+        _por_no(saida["reacao"], x)
     if r.solidos is not None:
         x = certo(s.Results.SolidStress("ALL", V1.eItemTypeElm.GroupElm, *nada("isssss" + 20 * "d")), "tensões dos sólidos")
         v = np.array([x[7 + k] for k in (0, 1, 2, 3, 5, 4)]).T              # dele: S11 S22 S33 S12 S13 S23; nossa: ... xy yz zx
@@ -200,13 +206,8 @@ def comparar(r: an.Resultado, caso: str, sap: dict) -> list[tuple[str, float, fl
         L = np.array([x.s1 - x.s0 for x in r.malha.trechos])[t]
         f, q, dq, s = r.trecho_f[t] @ fat, r.trecho_q[t] @ fat, r.trecho_dq[t] @ fat, sap["x"]
         Q = q * s[:, None] + dq * (s ** 2 / 2 / L)[:, None]
-        M = q * (s ** 2 / 2)[:, None] + dq * (s ** 3 / 6 / L)[:, None]
-        nosso = (-f[:, 0] - Q[:, 0], -(f[:, 2] + Q[:, 2]), f[:, 1] + Q[:, 1], -f[:, 3], f[:, 5] - f[:, 1] * s - M[:, 1],
-                 f[:, 4] + f[:, 2] * s + M[:, 2])
-        if r.proprias:                                        # segunda ordem: o momento da normal nas flechas do trecho
-            Mj = q * (L ** 2 / 2)[:, None] + dq * (L ** 2 / 6)[:, None]
-            nosso = (*nosso[:4], nosso[4] + s / L * (-(f[:, 5] + f[:, 11]) + f[:, 1] * L + Mj[:, 1]),
-                     nosso[5] - s / L * (f[:, 4] + f[:, 10] + f[:, 2] * L + Mj[:, 2]))
+        momento = r.momentos_em(t, s, caso)                   # em segunda ordem, com o da normal nas flechas do trecho
+        nosso = (-f[:, 0] - Q[:, 0], -(f[:, 2] + Q[:, 2]), f[:, 1] + Q[:, 1], -f[:, 3], -momento["Mz"], momento["My"])
         for k, n in enumerate(("P", "V2", "V3", "T", "M2", "M3")):
             por("Barra " + n, nosso[k], sap["barras"][:, k])
     return linhas

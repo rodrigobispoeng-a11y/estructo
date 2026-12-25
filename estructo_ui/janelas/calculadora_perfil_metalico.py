@@ -131,6 +131,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.resize(1550, 980)
         aplicar_estilo(self, so_folha=True)
         self.resultado: bc.ResultadoBarra | None = None
+        self._mef = None                                       # a janela de elementos finitos desta barra
         self.u_f, self.u_m, self.u_q = (un.unidade_de_apresentacao(g) for g in ("forca", "momento", "forca_por_comprimento"))
         d = bc.DadosBarra()
 
@@ -154,6 +155,12 @@ class CalculadoraPerfilMetalico(QWidget):
         self.leve_bt.setToolTip("Testa a família escolhida, do perfil mais leve ao mais pesado, e fica com o primeiro que atende")
         self.leve_bt.clicked.connect(lambda *_: self.achar_mais_leve())
         cabecalho.adicionar_acao(self.leve_bt)
+        self.mef_bt = QPushButton("Elementos finitos")
+        self.mef_bt.setObjectName("botaoPerfilMEF")
+        self.mef_bt.setMinimumHeight(40)
+        self.mef_bt.setToolTip("Verifica esta barra em cascas: tensões, modos de flambagem, carga de colapso e a solda entre a alma e as mesas")
+        self.mef_bt.clicked.connect(lambda *_: self.abrir_elementos_finitos())
+        cabecalho.adicionar_acao(self.mef_bt)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de perfil metálico", nome=lambda: self.nome.text().strip()).no_cabecalho(cabecalho)
         corpo = QWidget()
@@ -617,6 +624,30 @@ class CalculadoraPerfilMetalico(QWidget):
         self.escolher_perfil(r.secao.nome)
         self._mostrar(r)
         return True
+
+    def abrir_elementos_finitos(self):
+        """MET.24: a barra da tela numa janela própria, em cascas. Cada abertura leva os dados de agora."""
+        from estructo.aco import perfil_malha
+        from estructo_ui.janelas.perfil_elementos_finitos import JanelaPerfilMEF
+        try:
+            d = self.dados()
+            d.validar()
+            if d.esquema == bc.CONTINUA:
+                raise ValueError("a terça contínua com transpasse ainda não é verificada por elementos finitos")
+            perfil_malha.contorno(bc.secao_da_barra(d.perfil, d.afastamento, d.solda_continua))
+        except ValueError as erro:
+            self.erro.setText(f"⚠ {str(erro)[:1].upper()}{str(erro)[1:]}")
+            return None
+        if self._mef is not None:
+            self._mef.close()
+        self._mef = JanelaPerfilMEF(d)
+        self._mef.show()
+        return self._mef
+
+    def closeEvent(self, evento) -> None:                       # noqa: N802 (nome do Qt)
+        if self._mef is not None:
+            self._mef.close()
+        super().closeEvent(evento)
 
     def _falhou(self, motivo: str) -> bool:
         self.erro.setText(f"⚠ {motivo}")

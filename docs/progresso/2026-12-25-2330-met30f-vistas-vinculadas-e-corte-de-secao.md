@@ -16,3 +16,5 @@ Oráculo à mão em `tests/test_editor_metalica_met30f.py`. Revisão independent
 Capturas 6 e 7 por `tools/bench/capturar_met30d.py`.
 
 **Pendências:** um ponto clicado dentro da interrupção vale como a posição correspondente na parte escondida da peça.
+
+Telas aprovadas pelo Eng. Rodrigo em 25/12/2026, 23h53 UTC (MET.30d a MET.30g).

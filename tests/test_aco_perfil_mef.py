@@ -226,6 +226,47 @@ def test_viga_compacta_travada_chega_a_plastificacao():
     assert c.plastica.max() > 0.003 and c.aproveitamento == pytest.approx(1 / c.fator)
 
 
+def test_viga_deitada_chega_a_plastificacao_e_nao_passa():
+    """Carga no plano das mesas: o garfo não pode segurar o giro das mesas (já deu 40 % a mais). Meio do vão, com 1/1.000 de endurecimento."""
+    q, vao = 12.0, 4.0
+    m, f, _, e = _analise(_dados(perfil="W 360 × 39,0", vao=vao, variavel=bc.Carga(qx=q)), pf.Opcoes(finura=5, residual=False, torta=0, ondulada=0))
+    a, x = m.malha.larguras * m.malha.t, m.malha.sec[m.malha.tiras, 0]
+    z = (a * np.where((x[:, 0] * x[:, 1] >= 0), np.abs(x.mean(axis=1)), np.abs(x).max(axis=1) / 2)).sum()
+    c = m.colapso(f, m.flambagem(e), 1.2)
+    assert c.fator * 1.10 == pytest.approx(345e3 * z / (q * vao ** 2 / 8), rel=0.05)
+
+
+def test_barra_torta_entra_mesmo_com_os_primeiros_modos_todos_locais():
+    d = _dados(perfil="Ue 300 × 100 × 25 × 2,00", aco="NBR 6650 CF-30", vao=7.0, variavel=bc.Carga(n=40.0))
+    m, _, _, e = _analise(d, pf.Opcoes(finura=4))
+    modos = m.flambagem(e)
+    assert all(x.tipo not in pf.GLOBAIS for x in modos)
+    glob = m.modo_global(e, modos)
+    menor = min(n for _, n in ba.forcas_de_flambagem(m.secao, 7.0, 7.0, 7.0)) * 1e3
+    assert 40 * glob.fator == pytest.approx(menor, rel=0.08)                          # a seção impedida de se deformar é um pouco mais rígida
+    notas = m.imperfeicao(modos, glob)[1]
+    assert len(notas) == 2 and notas[0].endswith("7,0 mm")
+
+
+def test_u_comprimido_fica_com_o_pior_lado_da_imperfeicao():
+    d = _dados(perfil='U 8" × 17,10', aco="ASTM A36", vao=2.0, variavel=bc.Carga(n=200.0))
+    m, f, _, e = _analise(d, pf.Opcoes(finura=4))
+    modos = m.flambagem(e)
+    lados = [m.colapso(f, modos, 1.2, glob=m.modo_global(e, modos), lado=k).fator for k in (1, -1)]
+    assert abs(lados[0] - lados[1]) > 0.05
+    assert m.pior_colapso({bc.Q: 1.0}, e, modos, 1.2).fator == pytest.approx(min(lados), rel=0.02)
+
+
+def test_quando_o_lado_da_imperfeicao_importa():
+    def importa(perfil, **k):
+        m, _, _, e = _analise(_dados(perfil=perfil, vao=4.0, variavel=bc.Carga(**k)), pf.Opcoes(finura=4))
+        return m.lado_importa(m.modo_global(e, m.flambagem(e)).forma, {bc.Q: 1.0})
+    assert not importa("CVS 300 × 57", n=100.0)
+    assert not importa("CVS 300 × 57", n=100.0, q=5.0)
+    assert importa("CVS 300 × 57", n=100.0, q=5.0, qx=1.0)
+    assert importa('U 8" × 17,10', n=100.0)
+
+
 def test_coluna_torta_fica_entre_o_primeiro_escoamento_e_euler():
     """Sem tensão residual a barra passa um pouco do primeiro escoamento (Perry); com ela, resiste menos que ele."""
     vao = 4.0

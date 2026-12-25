@@ -38,11 +38,13 @@ from estructo.mef.corrotacional import CascaCorrotacional
 LOCAL, DISTORCIONAL, LATERAL, FLEXAO, TORCAO = "Local", "Distorcional", "Lateral com torção", "Flexão", "Flexo-torção"
 GLOBAIS = (LATERAL, FLEXAO, TORCAO)
 MODOS = 6
+DUAS_SIMETRIAS = ("I", "TQ", "TR", "TC")
 RESIDUAL = 0.3                                              # tensão residual nas mesas do I sobre fy (NBR 8800, D.2)
 TORTA, ONDULADA = 1 / 1000, 1 / 200                         # imperfeição da barra (× comprimento da onda) e da chapa (× largura)
 PATAMAR = E / 1000                                          # inclinação do patamar de escoamento
 MAIOR_FATOR = 3.0                                           # a subida da carga para aqui: folga de três vezes
 ESCOOU, NAO_EQUILIBROU, FOLGA = "Deformação plástica no limite de 5 %", "Perda de estabilidade", "Folga maior que três vezes"
+DESLOCOU = "Deslocamento de 1/25 do vão"
 
 
 class Cancelado(Exception):
@@ -169,7 +171,7 @@ class Modelo:
         self.lote = cl.Lote(xy, e, v, m.espessura, np.zeros(nq), e, v, np.ones(nq, bool))
         self.gl = (6 * m.quads[:, :, None] + np.arange(6)).reshape(nq, 24)
         self.ke = an._girar(self.lote.rigidez(), m.eixos)
-        self.extra = self._topo_rigido()
+        self.extra = self._topo_rigido() + self._garfos()
         self.K = an._espalhar(self.gl, self.ke, 6 * n) + self.extra
         self.livres = np.flatnonzero(~self._presos())
         kl = self.K[self.livres][:, self.livres].tocsc()
@@ -181,14 +183,14 @@ class Modelo:
         preso = np.zeros((len(m.nos), 6), bool)
         a, b = m.nos_da_secao(0), m.nos_da_secao(len(m.x) - 1)
         if d.esquema == bc.BIAPOIADA:                                              # garfo: a seção não se desloca nem gira no plano dela
-            preso[a, 1:4] = preso[b, 1:4] = True
+            preso[a, 3] = preso[b, 3] = True                                       # o deslocamento fica nas molas de `_garfos`
             preso[a[self.contorno.almas[0][0]], 0] = True
         else:
             preso[a] = True
             if d.esquema == bc.BIENGASTADA:
                 preso[b, 1:] = True                                                # livre só para encurtar, inteira: `_topo_rigido`
             elif d.esquema == bc.ENGASTE_APOIO:
-                preso[b, 1:4] = True
+                preso[b, 3] = True
         travados = pm.nos_travados(self.contorno, self.op.travada)
         for k in range(1, d.travamentos + 1):
             preso[m.nos_da_secao(m.secao(d.lb * k))[travados], 1] = True
@@ -204,6 +206,20 @@ class Modelo:
         g = 6 * m.nos_da_secao(len(m.x) - 1)
         k = 1e3 * E * 1000 * m.area / m.larguras.min() / m.ns
         return an._espalhar(g[None], (k * (np.eye(m.ns) - 1 / m.ns))[None], n)
+
+    def _garfos(self) -> sp.csr_matrix:
+        """Na ponta apoiada, a seção não anda nem gira no plano dela, mas pode encolher por igual em cada direção. Com grandes deslocamentos a
+        seção se inclina e a projeção dela encurta: presa nó a nó, o apoio viraria engaste (a largura das mesas daria o binário)."""
+        m, n = self.malha, 6 * len(self.malha.nos)
+        pontas = {bc.BIAPOIADA: (0, len(m.x) - 1), bc.ENGASTE_APOIO: (len(m.x) - 1,)}.get(self.d.esquema, ())
+        k = 1e3 * E * 1000 * m.area / m.larguras.min() / m.ns
+        soma = sp.csr_matrix((n, n))
+        for i in pontas:
+            for eixo in (0, 1):
+                a = m.sec[:, eixo] - m.sec[:, eixo].mean()
+                g = 6 * m.nos_da_secao(i) + 1 + eixo
+                soma = soma + an._espalhar(g[None], (k * (np.eye(m.ns) - np.outer(a, a) / (a @ a)))[None], n)
+        return soma
 
     def _acoes(self) -> dict[str, np.ndarray]:
         """Os vetores de carga (6·nós,) de cada ação característica."""
@@ -270,11 +286,31 @@ class Modelo:
     # -------------------------------------------------------------------------------------------- flambagem
     def flambagem(self, e: np.ndarray, quantos: int = MODOS) -> tuple[Modo, ...]:
         """(K + λ·KG)·φ = 0, os menores λ > 0."""
+        return self._modos(e, self.K, self.lu, quantos)
+
+    def modo_global(self, e: np.ndarray, modos: tuple[Modo, ...]) -> Modo | None:
+        """O primeiro modo da barra inteira. Se os primeiros são todos das chapas, acha-o com a seção impedida de se deformar no plano dela."""
+        achado = next((x for x in modos if x.tipo in GLOBAIS), None)
+        if achado is not None or not modos:
+            return achado
+        m, n = self.malha, self.K.shape[0]
+        r = m.sec - m.sec.mean(axis=0)
+        A = np.zeros((2 * m.ns, 3))
+        A[0::2, 0], A[1::2, 1], A[0::2, 2], A[1::2, 2] = 1.0, 1.0, -r[:, 1], r[:, 0]
+        q = np.linalg.qr(A)[0]
+        k = 10 * E * 1000 * m.area / m.larguras.min() / m.ns * (np.eye(2 * m.ns) - q @ q.T)
+        gl = (6 * np.arange(len(m.nos)).reshape(len(m.x), m.ns, 1) + np.array([1, 2])).reshape(len(m.x), -1)
+        K = self.K + an._espalhar(gl, np.broadcast_to(k, (len(m.x), *k.shape)), n)
+        kl = K[self.livres][:, self.livres].tocsc()
+        lu = splu((kl + kl.T) / 2, permc_spec="NATURAL", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
+        return next((x for x in self._modos(e, K, lu, 2) if x.tipo in GLOBAIS), None)
+
+    def _modos(self, e: np.ndarray, K: sp.spmatrix, lu, quantos: int) -> tuple[Modo, ...]:
         kg = an._geometrica_das_areas(self.lote, self.malha.quads, e[:, :, :3], self.K.shape[0])
         i = self.livres
         kg, n = (-kg[i][:, i]).tocsr(), len(i)
-        k = self.K[i][:, i].tocsr()
-        mi, x = eigsh(kg, k=quantos, M=k, Minv=LinearOperator((n, n), matvec=self.lu.solve), which="LA", tol=1e-7,
+        k = K[i][:, i].tocsr()
+        mi, x = eigsh(kg, k=quantos, M=k, Minv=LinearOperator((n, n), matvec=lu.solve), which="LA", tol=1e-7,
                       v0=np.random.default_rng(0).standard_normal(n), ncv=max(4 * quantos, 24))
         modos = []
         for j in np.argsort(-mi):
@@ -329,15 +365,28 @@ class Modelo:
             saida[:, g] = np.where(mesa, fr * (1 - 2 * y / np.where(mesa, meia, 1.0)), 0.0)[m.tira]
         return saida                                                              # em cada mesa a soma já é zero: a alma fica sem tensão
 
-    def imperfeicao(self, modos: tuple[Modo, ...]) -> tuple[np.ndarray, tuple[str, ...]]:
+    def lado_importa(self, forma: np.ndarray, fatores: dict[str, float]) -> bool:
+        """Se a barra torta para um lado resiste diferente da torta para o outro. Não, quando a seção, a carga e o modo são simétricos."""
+        s, d = self.secao.forma, self.d
+        acoes = [(d.permanente, bc.G), (d.variavel, bc.Q), (d.vento, bc.V)]
+        acoes = [c for c, a in acoes if fatores.get(a) and not c.nula]
+        peso = bool(fatores.get(bc.PP))
+        if s in DUAS_SIMETRIAS and not peso and not any(c.q or c.qx or c.p for c in acoes) and len(set(self.secao.mesas)) < 2:
+            return False
+        if s not in (*DUAS_SIMETRIAS, "T") or d.inclinacao or any(c.qx for c in acoes):
+            return True
+        anda = forma[:, 1:3].reshape(len(self.malha.x), -1, 2).mean(axis=1)
+        return float((anda[:, 1] ** 2).sum()) > 0.02 * float((anda ** 2).sum())
+
+    def imperfeicao(self, modos: tuple[Modo, ...], glob: Modo | None = None, lado: int = 1) -> tuple[np.ndarray, tuple[str, ...]]:
         """(nós, 3), m: o primeiro modo global e o primeiro de chapa, com a amplitude de fabricação de cada um."""
         d0, notas = np.zeros((len(self.malha.nos), 3)), []
         n = "{:.1f}".format
-        glob = next((x for x in modos if x.tipo in GLOBAIS), None)
+        glob = glob or next((x for x in modos if x.tipo in GLOBAIS), None)
         chapa = next((x for x in modos if x.tipo not in GLOBAIS), None)
         if glob is not None and self.op.torta:
             onda = self.d.vao * (2 if self.d.esquema == bc.BALANCO else 1) / self._meias_ondas(glob.forma)
-            d0 += self.op.torta * onda * glob.forma[:, :3]
+            d0 += lado * self.op.torta * onda * glob.forma[:, :3]
             notas.append(f"{glob.tipo}: {n(1000 * self.op.torta * onda)} mm".replace(".", ","))
         if chapa is not None and self.op.ondulada and chapa.fator < 4 * modos[0].fator:
             larg = max(math.dist(self.contorno.xy[p.i], self.contorno.xy[p.j]) for p in self.contorno.chapas)
@@ -353,11 +402,11 @@ class Modelo:
         return 1 + int((np.diff(s) != 0).sum())
 
     def colapso(self, f: np.ndarray, modos: tuple[Modo, ...], primeiro: float, gama: float = GAMA_A1, maximo: float = MAIOR_FATOR,
-                avanco: Callable[[float], None] | None = None) -> Colapso:
+                avanco: Callable[[float], None] | None = None, glob: Modo | None = None, lado: int = 1) -> Colapso:
         """Sobe a carga `f` até o último equilíbrio estável. `primeiro`: estimativa do fator, para o tamanho dos passos."""
         maximo = maximo * gama
         m, nq = self.malha, len(self.malha.quads)
-        d0, notas = self.imperfeicao(modos)
+        d0, notas = self.imperfeicao(modos, glob, lado)
         et = PATAMAR
         fy = np.full(nq, 1000.0 * self.aco.fy)
         casca = CascaCorrotacional(self.lote, m.quads, fy, np.full(nq, 1000 * E * et / (E - et)), m.nos + d0, self.tensao_residual())
@@ -371,6 +420,8 @@ class Modelo:
             raise ValueError("a tensão residual não se equilibrou na barra descarregada")
         casca.aceitar()
         P, du, hist, parada = 0.0, None, [(0.0, 0.0)], NAO_EQUILIBROU
+        # passado o joelho, a barra vira um arco e a carga ainda sobe um pouco com ela já inutilizada
+        solto = self.d.vao * (2 if self.d.esquema == bc.BALANCO else 1) / 25
         passo, menor = 0.3 * min(primeiro, maximo), 0.006 * min(primeiro, maximo)
         bom = casca.tentativa
         while True:
@@ -378,13 +429,16 @@ class Modelo:
                 avanco(P)
             novo = min(P + passo, maximo)
             ut = _equilibrar(sis, u if du is None else u + du * (novo - P), novo, escala)
-            if ut is None or casca.deformacao() > nl.LIMITE_PLASTICO:
-                limite = ut is not None
+            longe = ut is not None and np.linalg.norm(ut.reshape(-1, 6)[:, :3], axis=1).max() > solto
+            if ut is None or longe or casca.deformacao() > nl.LIMITE_PLASTICO:
+                limite = NAO_EQUILIBROU if ut is None else DESLOCOU if longe else ESCOOU
                 passo /= 3
                 if passo < menor:
-                    parada = ESCOOU if limite else NAO_EQUILIBROU
+                    parada = limite
                     break
                 continue
+            if sis.voltas <= 3:                                                   # o caminho voltou a ser liso
+                passo *= 2
             casca.aceitar()
             bom = casca.tentativa
             du, u, P = (ut - u) / (novo - P), ut, novo
@@ -395,6 +449,16 @@ class Modelo:
         est, _, s = bom
         t = np.sqrt(np.maximum(s[..., 0] ** 2 - s[..., 0] * s[..., 1] + s[..., 1] ** 2 + 3 * s[..., 2] ** 2, 0.0))
         return Colapso(P / gama, gama, parada, u.reshape(-1, 6), t[:, :, -2:].max(axis=(1, 2)) / 1000, est.alfa[:, :, -2:].max(axis=(1, 2)), tuple((a / gama, b) for a, b in hist), notas)
+
+    def pior_colapso(self, fatores: dict[str, float], e: np.ndarray, modos: tuple[Modo, ...], primeiro: float,
+                     avanco: Callable[[float], None] | None = None) -> Colapso:
+        """O colapso com a barra torta para o lado mais desfavorável. O segundo lado só sobe até onde o primeiro chegou."""
+        f, gama, glob = self.carga(fatores), self.gama(fatores), self.modo_global(e, modos) if self.op.torta else None
+        um = self.colapso(f, modos, primeiro, gama, avanco=avanco, glob=glob)
+        if glob is None or not self.lado_importa(glob.forma, fatores):
+            return um
+        outro = self.colapso(f, modos, min(primeiro, um.fator * gama), gama, um.fator, avanco, glob, -1)
+        return um if outro.parada == FOLGA else outro
 
     # -------------------------------------------------------------------------------------------- solda entre a alma e as mesas
     def forcas_na_solda(self, u: np.ndarray) -> dict[str, np.ndarray]:
@@ -453,6 +517,7 @@ def _equilibrar(sis: nl.Sistema, u: np.ndarray, P: float, escala: float) -> np.n
     r = alvo - fi
     antes = np.inf
     for volta in range(25):
+        sis.voltas = volta
         nr = np.linalg.norm(r)
         if nr <= 1e-4 * escala:
             lu = nl._fatorar(K)
@@ -474,11 +539,15 @@ def _equilibrar(sis: nl.Sistema, u: np.ndarray, P: float, escala: float) -> np.n
 def verificar(d: bc.DadosBarra, op: Opcoes | None = None, colapsos: int = 1, avanco: Callable[[str, float], None] | None = None,
               cancelar: Callable[[], bool] | None = None) -> ResultadoMEF:
     """Todas as combinações últimas na análise elástica e na flambagem; o colapso, nas `colapsos` mais desfavoráveis."""
+    feito = 0.0
+
     def passo(texto: str, parte: float) -> None:
+        nonlocal feito
         if cancelar is not None and cancelar():
             raise Cancelado
         if avanco is not None:
-            avanco(texto, parte)
+            feito = max(feito, parte)
+            avanco(texto, feito)
     passo("Montando a malha", 0.02)
     mod = Modelo(d, op)
     combos, soldas = [], {}
@@ -496,11 +565,18 @@ def verificar(d: bc.DadosBarra, op: Opcoes | None = None, colapsos: int = 1, ava
                 soldas[s.mesa] = s
     fy = mod.aco.fy
     ordem = sorted(combos, key=lambda c: _estimativa(c, fy) / mod.gama(c.fatores))
-    for k, c in enumerate(ordem[:colapsos]):
-        base = 0.5 + 0.5 * k / colapsos
-        alvo = min(_estimativa(c, fy), MAIOR_FATOR)
-        c.colapso = mod.colapso(mod.carga(c.fatores), c.modos, _estimativa(c, fy), mod.gama(c.fatores), avanco=lambda p, c=c, base=base, alvo=alvo: passo(
-            f"Colapso: {c.nome}", base + 0.5 / colapsos * min(p / alvo, 0.98)))
+    razao = None
+    for k, c in enumerate(ordem):
+        estimado = _estimativa(c, fy)
+        # além das pedidas, as que podem não passar, pela razão entre o colapso calculado e o estimado
+        if k >= colapsos and razao * estimado / mod.gama(c.fatores) > (1.15 if min(x.colapso.fator for x in ordem[:k] if x.colapso) >= 1 else 0):
+            continue
+        base = 0.5 + 0.5 * (1 - 0.5 ** k)
+        alvo = min(estimado, MAIOR_FATOR)
+        c.colapso = mod.pior_colapso(c.fatores, mod.esforcos(c.u.ravel()), c.modos, estimado, avanco=lambda p, c=c, k=k, base=base, alvo=alvo: passo(
+            f"Colapso: {c.nome}", base + 0.5 ** (k + 1) * 0.5 * min(p / alvo, 0.98)))
+        r = c.colapso.fator * c.colapso.gama / estimado
+        razao = r if razao is None else min(razao, r)
     return ResultadoMEF(d, mod.op, mod.secao, mod.aco, mod.malha, combos, list(soldas.values()), _avisos(mod))
 
 

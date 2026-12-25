@@ -298,17 +298,16 @@ def test_chapa_que_flamba_cedo_reprova_na_tela(calc, monkeypatch):
 
 
 def test_rigidez_nao_medida_e_flambagem_sem_fator_nao_passam_por_aprovadas(calc, monkeypatch):
-    """Chapa simples com pouco momento e muito cortante: quem gira a ligação é o cortante."""
     from estructo.mef import flambagem as fb
     _tipo(calc, lt.CHAPA_SIMPLES)
     calc.casos.item(0, 5).setText(cj.un.formatar_numero(cj.un.de_interna(2, "momento", calc.u_m), 2))
     calc.elemento.setValue(50)
     monkeypatch.setattr(fb, "fatores", lambda *a: [])
+    monkeypatch.setattr(lm.rl, "GIRO_CONTRARIO", -1e6)                      # faz o giro passar por contrário
     assert calc.calcular()
     assert [calc.rigidez.item(0, j).text() for j in (3, 4, 7)] == ["—", "—", "Não medida"] and calc.diagrama.rigidez is None
     linhas = {calc.resumo.item(i, 0).text(): calc.resumo.item(i, 3).text() for i in range(calc.resumo.rowCount())}
     assert linhas["Flambagem das chapas"] == "não calculada" and "Flambagem não calculada em ELU 1" in calc.nota.text()
-    calc.abas.setCurrentWidget(calc.pagina_rigidez)
     assert "só com momento" in calc.nota.text()
 
 

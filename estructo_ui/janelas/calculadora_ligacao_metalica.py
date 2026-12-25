@@ -88,10 +88,10 @@ NOTAS_DO_CORTANTE = {bp.ATRITO: "O atrito conta só a compressão que o equilíb
 NOTA_TRELICA = ("Treliça (D-3057): cada barra são duas cantoneiras unidas por chapas espaçadoras, com força só no eixo delas. A flambagem da chapa de nó supõe as barras presas para fora do "
                 "plano: sem esse travamento, a chapa com barra comprimida flamba antes do fator dado. A flambagem das barras não é conferida aqui. A NBR 8800 (6.1.5.2) pede ao menos 45 kN de cálculo por ligação: informe a força já com esse mínimo.")
 
-NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, já descontadas as barras. A classe usa a rigidez inicial, e a rígida "
+NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, sem o cortante e já descontadas as barras. A classe usa a rigidez inicial, e a rígida "
                 "exige também a do momento do caso. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
                 "de rígida só vale em estrutura em que as vigas travam os pilares (6.1.2.2).")
-NOTA_NAO_MEDIDA = ("Rigidez não medida: no caso, o cortante gira a ligação mais que o momento. Para medir, acrescente um caso só com momento.")
+NOTA_NAO_MEDIDA = "Rigidez não medida: outro esforço do caso gira a ligação ao contrário do momento. Para medir, acrescente um caso só com momento."
 NOTA_FLAMBAGEM = ("Flambagem (D-3231): o menor fator crítico está abaixo de {folga}, e a deformação das chapas não conta esse efeito. Confira se a peça que flamba precisa de "
                   "enrijecedor.")
 
@@ -1187,7 +1187,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         if sem_fator:
             notas.append(("", f"Flambagem não calculada em {', '.join(sem_fator)}: não há chapa comprimida ou alguma peça fica solta sem o contato."))
         if any(not q.medida for *_, q in self._rigidezes):
-            notas.append((ABA_RIGIDEZ, NOTA_NAO_MEDIDA))
+            notas.append(("", NOTA_NAO_MEDIDA))
         if self._rigidezes:
             notas.append((ABA_RIGIDEZ, NOTA_RIGIDEZ))
         if self.tipo.currentData() == lt.TRELICA:

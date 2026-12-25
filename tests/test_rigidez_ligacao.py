@@ -86,9 +86,17 @@ def _rigidez(tipo, viga, vao=5.0, **casos):
 
 
 def test_cortante_que_gira_a_chapa_simples_nao_vira_rigida():
-    """Com M/V menor que a altura da viga não se mede; só com momento, a chapa simples é rotulada: k = Σr²·kp de três parafusos é pequeno."""
-    r = _rigidez(lt.CHAPA_SIMPLES, VIGA, cortante=(0, 0, -60, 0, 2, 0), momento=(0, 0, 0, 0, 5, 0))
-    assert r["cortante"][rl.XZ].classe == rl.NAO_MEDIDA and r["momento"][rl.XZ].classe == rl.ROTULADA
+    """O cortante de 60 kN com 2 kN·m girava ao contrário do momento e dava «rígida»."""
+    q = _rigidez(lt.CHAPA_SIMPLES, VIGA, a=(0, 0, -60, 0, 2, 0))["a"][rl.XZ]
+    assert q.medida and q.classe == rl.ROTULADA
+
+
+def test_rigidez_da_chapa_de_topo_nao_depende_do_cortante():
+    """Com o cortante no giro, Vz = −120 kN levava esta ligação de 67 para 113 MN·m/rad, acima do limite de rígida (84)."""
+    r = _rigidez(lt.TOPO, VIGA, sem=(0, 0, 0, 0, 40, 0), com=(0, 0, -120, 0, 40, 0))
+    a = r["sem"][rl.XZ]
+    assert a.classe == rl.SEMIRRIGIDA
+    assert (r["com"][rl.XZ].sj, r["com"][rl.XZ].sj_ini) == pytest.approx((a.sj, a.sj_ini), rel=1e-6)
 
 
 def test_momento_lateral_nao_desconta_a_torcao_do_pilar():

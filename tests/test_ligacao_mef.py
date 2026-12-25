@@ -81,7 +81,7 @@ def test_chapa_de_topo_como_o_programa_de_referencia():
     assert c.soldas["mesa inferior, por fora"].trecho == pytest.approx(60)
     assert 1e3 * np.linalg.norm(c.u[:, :3], axis=1).max() == pytest.approx(1.3, abs=0.08)
     assert 0 < c.deformacao.max() < 0.01
-    # rigidez (D-3230): os limites são os do programa, com EI/L de 5 m; a daqui sai 2,5 % maior, e a inicial, 4 %
+    # rigidez (D-3230): os limites são os do programa, com EI/L de 5 m; a daqui sai 2 % maior, e a inicial, 3 %
     q = c.rigidez[0]
     assert [x.plano for x in c.rigidez] == ["XZ"] and q.classe == "Semirrígida"
     assert (q.rigida, q.rotulada) == pytest.approx((83989.36, 1679.79), rel=1e-5)

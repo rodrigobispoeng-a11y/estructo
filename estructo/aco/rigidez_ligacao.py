@@ -15,6 +15,7 @@ ROTULADA, SEMIRRIGIDA, RIGIDA, NAO_MEDIDA = "Rotulada", "Semirrígida", "Rígida
 LIMITE_ROTULADA, LIMITE_RIGIDA, LIMITE_RIGIDA_BASE = 0.5, 25.0, 30.0            # × EI/L; a da base é a da EN 1993-1-8, 5.2.2.5
 MOMENTO_MINIMO = 0.01                                        # do momento de escoamento da barra: abaixo disso não há rigidez a medir
 GIRO_CONTRARIO = 0.2                                         # do giro do limite de rígida: até aí é resíduo do desconto das barras
+SEM_TORCAO = 1e-6
 XZ, XY = "XZ", "XY"
 
 
@@ -44,7 +45,7 @@ class Rigidez:
     rotulada: float
     curva: list[tuple[float, float]] = field(default_factory=list)       # (giro, momento)
 
-    medida: bool = True                                     # falso: o cortante ou o resíduo das barras domina o giro
+    medida: bool = True                                     # falso: o giro sai contrário ao momento, além do resíduo
 
     @property
     def classe(self) -> str:
@@ -117,7 +118,7 @@ def giro_das_barras(barra: Secao, eixos: np.ndarray, no: np.ndarray, corte: np.n
         T[:3, :3] = T[3:, 3:] = q
         L = float(np.linalg.norm(no - ponta))
         b = _balanco(s, L, e)
-        b[3, 3] *= 1e-6                                             # a torção dela não se desconta: fica no giro da ligação (D-3230)
+        b[3, 3] *= SEM_TORCAO                                             # a torção dela não se desconta: fica no giro da ligação (D-3230)
         k += T.T @ np.linalg.inv(b) @ T
     if len(portantes):
         giro = giro + r @ np.linalg.solve(k, np.concatenate([f, m + np.cross(fora, f)]))[3:]

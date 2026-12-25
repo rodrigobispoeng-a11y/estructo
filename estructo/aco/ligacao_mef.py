@@ -32,6 +32,7 @@ LADOS_FURO = 8                                              # o furo entra na ma
 PASSO_SOLDA = 0.010                                         # m, entre os ligadores do cordão
 RIGIDEZ_SOLDA = 0.7                                         # do cordão, por metro, ÷ E; hipótese (D-3052)
 FLAMBAGEM = "Flambagem da chapa, fator crítico"
+SONDAS = (0.2, 0.5, 0.75)                                   # parcelas da carga em que se lê o giro da ligação
 FATOR_MINIMO, FATOR_FOLGADO = 3.0, 15.0                     # D-3231: abaixo do primeiro reprova, e entre os dois avisa
 
 
@@ -592,35 +593,40 @@ def calcular(g: Ligacao, avanco=None) -> Resultado:
     try:
         acos = {p.aco.nome: pl.AcoPlastico(p.aco.fy / GAMA_A1, g.e / 1000) for p in g.pecas}
         casos = []
-        for caso in g.casos:
-            f = sum((_cargas(g, malha, areas, x, x.esforcos[caso]) for x in g.extremos if not x.preso and any(x.esforcos.get(caso, ()))),
-                    np.zeros(6 * len(malha.nos)))
-            if not f.any():
-                raise LigacaoInvalida(f"o caso «{caso}» não tem esforços")
+
+        def levar(esforcos: list[tuple[Extremo, np.ndarray]], **k) -> tuple:
+            f = sum((_cargas(g, malha, areas, x, e) for x, e in esforcos), np.zeros(6 * len(malha.nos)))
             L, mapa = _ligar(g, malha, areas)
-            r = nl.calcular(m, "Q", acos, g.limite, malha=malha, ligadores=L, forcas=f, precisao=0.01, modos=g.flambagem,
-                            sondas=(0.2, 0.5, 0.75) if any(np.any(x.esforcos.get(caso, np.zeros(6))[4:]) for x in g.extremos if not x.preso) else (),
-                            flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
-                            avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
+            return nl.calcular(m, "Q", acos, g.limite, malha=malha, ligadores=L, forcas=f, precisao=0.01, **k), L, mapa
+        for caso in g.casos:
+            carga = [(x, np.asarray(x.esforcos[caso], float)) for x in g.extremos if not x.preso and any(x.esforcos.get(caso, ()))]
+            if not carga:
+                raise LigacaoInvalida(f"o caso «{caso}» não tem esforços")
+            # a rigidez é ao momento: com cortante no caso, mede-se numa análise à parte, sem ele (D-3230)
+            com_momento, com_cortante = (any(e[i:j].any() for _, e in carga) for i, j in ((4, 6), (1, 3)))
+            r, L, mapa = levar(carga, modos=g.flambagem, sondas=SONDAS if com_momento and not com_cortante else (),
+                               flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
+                               avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
+            puro = [(x, e * [1, 0, 0, 1, 1, 1]) for x, e in carga]
+            trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante else r.trajeto) if com_momento else []
             vm = r.von_mises.max(axis=(1, 2)) / 1000
             eps = (r.deformacao_plastica + r.von_mises / 1000 / g.e).max(axis=(1, 2))
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
                                        _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
-                                       _rigidezes(g, malha, caso, r.trajeto),
+                                       _rigidezes(g, malha, puro, trajeto),
                                        [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem]))
     except mo.ModeloInvalido as erro:
         raise LigacaoInvalida(str(erro)) from erro
     return Resultado(g, malha.nos, malha.quads, peca, casos, _verificar(g, peca, casos))
 
 
-def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, caso: str, trajeto: list[tuple[float, np.ndarray]]) -> list[rl.Rigidez]:
-    """Uma por barra carregada e por plano em que ela tem momento."""
+def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.ndarray]], trajeto: list[tuple[float, np.ndarray]]) -> list[rl.Rigidez]:
+    """Uma por barra carregada e por plano em que ela tem momento. `carga` não tem cortante."""
     r = []
     secao = lambda x: rl.secao_do_corte(_cortes(g, x, True), x.origem, np.asarray(x.eixos, float))  # noqa: E731
-    for x in g.extremos:
-        dados = np.asarray(x.esforcos.get(caso, np.zeros(6)), float)
-        if x.preso or not trajeto or not dados[4:].any():
+    for x, dados in carga:
+        if not trajeto or not dados[4:].any():
             continue
         s, eixos = secao(x), np.asarray(x.eixos, float)
         no = x.origem if x.aplicacao is None else np.asarray(x.aplicacao, float)
@@ -633,7 +639,7 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, caso: str, trajeto: list[tuple
         corte = np.flatnonzero(_nos_do_corte(malha, x))
         giros = [(p, rl.giro_do_corte(malha.nos[corte], u[corte], x.origem, eixos) - p * barras) for p, u in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
-        for k, plano, inercia, w, v in ((1, rl.XZ, s.iy, s.wy, dados[2]), (2, rl.XY, s.iz, s.wz, dados[1])):
+        for k, plano, inercia, w in ((1, rl.XZ, s.iy, s.wy), (2, rl.XY, s.iz, s.wz)):
             m = dados[3 + k]
             if abs(m) < rl.MOMENTO_MINIMO * w * fy:
                 continue
@@ -641,8 +647,7 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, caso: str, trajeto: list[tuple
             sj = [q / fi if fi > 1e-12 else math.inf for q, fi in curva]
             ei = g.e * 1000 * inercia / g.vao
             rigida = (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei
-            # com excentricidade M/V menor que a altura da barra, o giro é mais do cortante que do momento
-            medida = abs(m) >= abs(v) * 2 * inercia / w and all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
+            medida = all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
             r.append(rl.Rigidez(x.barra, plano, g.vao, *curva[-1], sj[-1], sj[0], rigida,
                                 rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)], medida))
     return r

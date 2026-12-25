@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import dataclass, replace
 
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
@@ -40,6 +41,8 @@ LINHA = 1.8                          # entrelinha das notas (t)
 CORTE_EM = 0.62                      # posição da marca do corte na peça, fora do meio, onde fica o número da cota
 ALCA_MM = 1.5                        # raio da alça na elevação (mm de papel)
 HACHURA_MM = 1.2
+FOLGA_DO_PINO = 0.01                 # m, o furo da viga é pelo menos isto maior que o pino (D-2976)
+PONTA_ALEM_DO_FURO = 0.45            # m de peça mostrados além do furo ou do dente, no detalhe da ponta
 FURO = 0.05                          # diâmetro do furo de levantamento (m)
 COLUNAS_VIGA = (("Pavimento", ""), ("Quant.", ""), ("Volume", "unit. m³"), ("Volume", "total m³"), ("Peso", "unit. tf"),
                 ("Peso", "total tf"))
@@ -78,7 +81,8 @@ def documento_do_grupo(edificio, grupo, criterios=(), ordem: int = 0, marca: str
     nomes = {p.id: p.nome + (f" ({len(edificio.instancias_de(p.id))}×)" if len(edificio.instancias_de(p.id)) > 1 else "")
              for p in edificio.pavimentos}
     em_3d = pc._criterio("pre_moldados_vista_3d", edificio, criterios) >= 0.5
-    return _documento(grupo, escala, da_secao, icamento, nomes, ordem, marca or peca.nome, com_titulo, em_3d)
+    furo = pc._criterio("pre_moldados_furo_pino", edificio, criterios)
+    return _documento(grupo, escala, da_secao, icamento, nomes, ordem, marca or peca.nome, com_titulo, em_3d, furo)
 
 
 def lista_de_nomes(nomes) -> list[str]:
@@ -98,10 +102,13 @@ def _cm(v: float) -> str:
 
 
 def _documento(grupo, escala: int, da_secao: int, icamento, pavimentos: dict, ordem: int,
-               marca: str, com_titulo: bool, em_3d: bool = True) -> dd.DocumentoDesenho:
+               marca: str, com_titulo: bool, em_3d: bool = True, furo: float = 0.038) -> dd.DocumentoDesenho:
     f = sd._Folha(escala)
     peca, k = grupo.peca, escala / da_secao
-    (_viga if peca.elemento == pc.VIGA else _pilar)(f, grupo, k, icamento, em_3d)
+    if peca.elemento == pc.VIGA:
+        _viga(f, grupo, k, icamento, em_3d, furo)
+    else:
+        _pilar(f, grupo, k, icamento, em_3d)
     _quadro(f, grupo, pavimentos)
     if com_titulo:
         _titulo(f, grupo, marca, escala, da_secao)
@@ -134,14 +141,18 @@ def _titulo(f, grupo, marca: str, escala: int, da_secao: int) -> None:
 
 
 # --- viga -------------------------------------------------------------------------------------------
-def _viga(f, grupo, k: float, alca: float, em_3d: bool = True) -> None:
-    """Elevação em cima (origem no fundo da ponta inicial), planta e, embaixo, a seção e a vista 3D."""
+def _viga(f, grupo, k: float, alca: float, em_3d: bool = True, furo: float = 0.038) -> None:
+    """Elevação em cima (origem no fundo da ponta inicial), planta, os furos das pontas e, embaixo, a seção e a vista 3D."""
     peca, t = grupo.peca, f.t
+    em_pe = _furos_em_pe(peca, furo)
     largura, altura = max(x.u1 for x in peca.trechos), max(x.v1 for x in peca.trechos)
     fim = peca.comprimento
     _vista(f, peca, "v", 0.0)
     _alcas(f, peca, alca)
     _furos(f, peca)
+    for x in em_pe:
+        for s in (x.s - x.raio, x.s + x.raio):
+            _linha(f, (s, x.v0), (s, x.v1), False)
     posicoes = (0.0, alca * fim, (1.0 - alca) * fim, fim)
     _corrente(f, posicoes, altura, 1.0, COTA_1)
     f.cota((0.0, altura), (fim, altura), (0.0, 1.0), COTA_2 * t, fim)
@@ -164,12 +175,20 @@ def _viga(f, grupo, k: float, alca: float, em_3d: bool = True) -> None:
     for letra, x, s in secoes:
         for yy, sinal, fora in ((y + x.u1, 1.0, COTA_1 + 3.4), (y + x.u0, -1.0, COTA_1 + 3.0)):
             _marca_da_secao(f, (s, yy + sinal * fora * t), letra if len(secoes) > 1 else "", sinal)
+    baixo = _chamadas_dos_furos(f, em_pe, y, fim, [s for _l, _x, s in secoes]) if em_pe else y - COTA_1 * t
+    if em_pe:
+        baixo = _pontas_com_furo(f, peca, em_pe, k, baixo - 6.0 * t)
     # seções
-    titulo = y - (COTA_1 + 8.5) * t
+    titulo = baixo - 8.5 * t
     _titulo_da_vista(f, "SEÇÃO" if len(secoes) == 1 else "SEÇÕES", titulo)
     x0 = 0.0
     for letra, trecho, _s in secoes:
-        x0 = _secao(f, trecho, x0, titulo - (COTA_2 + 3.5) * t, k, f"CORTE {letra}-{letra}" if len(secoes) > 1 else "")
+        topo = titulo - (COTA_2 + 3.5) * t
+        for x in em_pe:
+            if x.no_inicio and trecho.u0 < x.u - x.raio and x.u + x.raio < trecho.u1:        # atrás do corte, que olha para o início
+                for u in (x.u - x.raio, x.u + x.raio):
+                    _linha(f, *((x0 + (u - trecho.u0) * k, topo + (v - trecho.v1) * k) for v in (x.v1, x.v0)), False)
+        x0 = _secao(f, trecho, x0, topo, k, f"CORTE {letra}-{letra}" if len(secoes) > 1 else "")
     if em_3d and not peca.dobras:
         x0 += (VISTA_3D - 6.0) * t
         _titulo_da_vista(f, "VISTA 3D", titulo, x0)
@@ -669,7 +688,7 @@ def _consolos_na_vista(f, consolos, contorno, eixo: str, x0: float, ocupados, tr
         f.texto(N_COTA, c.nome, (x0 + lugares[n][0], lugares[n][1]))
 
 
-def _arestas(f, peca, eixo: str, y: float, g, em_pe: bool = False) -> None:
+def _arestas(f, peca, eixo: str, y: float, g, em_pe: bool = False, degrau_visivel: bool = True) -> None:
     """As arestas dentro do contorno da vista: as das mesas e da alma, ao longo da peça, e as dos degraus entre trechos
     (cheias também em planta, como no TQS)."""
     def olhado(x):                                         # o pilar é visto de baixo da planta e da direita, como nos cortes
@@ -689,7 +708,7 @@ def _arestas(f, peca, eixo: str, y: float, g, em_pe: bool = False) -> None:
         _linha(f, g((s0, y + c)), g((s1, y + c)), visivel)
     for a, b in itertools.pairwise(peca.trechos):
         for de, ate, _visivel in arestas_peca.degraus(olhado(a), olhado(b), eixo):
-            _linha(f, g((b.s0, y + de)), g((b.s0, y + ate)), True)
+            _linha(f, g((b.s0, y + de)), g((b.s0, y + ate)), degrau_visivel)
 
 
 def _linha(f, p, q, visivel: bool, nivel: int = N_SECAO) -> None:
@@ -724,6 +743,104 @@ def _furos(f, peca) -> None:
             f.prim(N_AUXILIAR, "Polilinha", [(s - largura / 2, y1 - alto), (s + largura / 2, y1 - alto),
                                              (s + largura / 2, y1), (s - largura / 2, y1)], fechada=True)
         f.texto(N_COTA, f"F{k}", centro)
+
+
+@dataclass(frozen=True)
+class _FuroEmPe:
+    """O furo da viga para o pino do consolo, do fundo ao topo da peça naquele ponto (D-2976)."""
+    s: float
+    u: float
+    raio: float
+    v0: float
+    v1: float
+    no_inicio: bool
+
+
+def _furos_em_pe(peca, diametro: float) -> list[_FuroEmPe]:
+    saida = []
+    for s, u, pino in peca.furos_pino:
+        faces = arestas_peca._cortes(_trecho_em(peca, s).poligono, u + 1e-6)
+        saida.append(_FuroEmPe(s, u, max(diametro, pino + FOLGA_DO_PINO) / 2, faces[0], faces[-1], s < peca.comprimento / 2))
+    return saida
+
+
+def _mm(v: float) -> str:
+    return pc._numero(v * 1000, 1).removesuffix(",0")
+
+
+def _chamadas_dos_furos(f, furos, y: float, fim: float, cortes) -> float:
+    """O furo na planta e a chamada de cada um embaixo dela, longe das marcas dos cortes; a que não cabe se soma à primeira.
+    Devolve o fundo."""
+    t = f.t
+    for x in furos:
+        f.prim(N_AUXILIAR, "Círculo", [(x.s, y + x.u)], raio=x.raio)
+    bainha = "Bainha metálica corrugada"
+    largura = (len(bainha) + 1) * sd.LARGURA_LETRA * sd.TEXTO_MM * f.mm
+    ocupados = [(s - 3.5 * t, s + 0.5 * t) for s in cortes]
+    vaos = []
+    for x in furos:
+        lado = 1.0 if x.no_inicio else -1.0
+        quina = x.s + lado * 2.5 * t
+        a, b = sorted((quina, quina + lado * largura))
+        livre = a > -pc.TOL and b < fim + pc.TOL and not any(a < d and c < b for c, d in ocupados)
+        vaos.append((x, quina, a, b, livre))
+        if livre:
+            ocupados.append((a - t, b + t))
+    desenhadas = [v for v in vaos if v[-1]] or vaos[:1]
+    desce = 0.0 if desenhadas[0][-1] else 4.5             # a peça curta: a chamada passa por baixo das marcas dos cortes
+    linha = y - (COTA_1 + 2.8 + desce) * t
+    for n, (x, quina, a, b, _livre) in enumerate(desenhadas):
+        quantos = 1 + (len(furos) - len(desenhadas) if n == 0 else 0)
+        f.prim(N_COTA, "Polilinha", [(x.s, y + x.u), (quina, linha), (b if quina == a else a, linha)])
+        f.texto(N_COTA, f"{quantos}x FURO ø{_mm(2 * x.raio)}", (a, linha + 0.9 * t), alinhar="esquerda")
+        f.texto(N_COTA, bainha, (a, linha - 0.9 * t), alinhar="esquerda")
+    return linha - 1.6 * t
+
+
+def _pontas_com_furo(f, peca, furos, k: float, titulo: float) -> float:
+    """«FUROS INICIAIS» e «FUROS FINAIS»: a ponta em planta, na escala das seções, com o furo cotado. Devolve o fundo."""
+    t, fim = f.t, peca.comprimento
+    fundo, x0 = titulo, 0.0
+    for nome, inicio in (("FUROS INICIAIS", True), ("FUROS FINAIS", False)):
+        dela = [x for x in furos if x.no_inicio == inicio]
+        if not dela:
+            continue
+        dente = peca.dentes[0 if inicio else 1]
+        ate = max(*(x.s if inicio else fim - x.s for x in dela), dente[0] if dente else 0.0) + PONTA_ALEM_DO_FURO
+        a, b = (0.0, min(ate, fim)) if inicio else (max(fim - ate, 0.0), fim)
+        trechos = tuple(replace(x, s0=max(x.s0, a), s1=min(x.s1, b)) for x in peca.trechos if x.s0 < b - pc.TOL and x.s1 > a + pc.TOL)
+        u0, u1 = min(x.u0 for x in trechos), max(x.u1 for x in trechos)
+        if not inicio:
+            x0 = max(x0, fim - (b - a) * k)
+        y = titulo - (2.4 + COTA_1 + 3.5) * t - (u1 - u0) * k
+
+        def g(p, x0=x0, a=a, y=y, u0=u0):
+            return x0 + (p[0] - a) * k, y + (p[1] - u0) * k
+        _titulo_da_vista(f, nome, titulo, x0)
+        f.texto(N_SUBTITULO, f"({_mm(2 * dela[0].raio)} mm)", (x0, titulo - 2.4 * t), alinhar="esquerda")
+        _ponta_cortada(f, trechos, g, inicio)
+        _arestas(f, replace(peca, trechos=trechos), "u", 0.0, g, False, degrau_visivel=not dente)       # o dente fica embaixo
+        ponta, lado = (a, -1.0) if inicio else (b, 1.0)
+        da_ponta = trechos[0 if inicio else -1]
+        for x in dela:
+            f.prim(N_AUXILIAR, "Círculo", [g((x.s, x.u))], raio=x.raio * k)
+            p, q = sorted((ponta, x.s))
+            f.cota(g((p, u1)), g((q, u1)), (0.0, 1.0), COTA_1 * t, q - p)
+            for c, d in itertools.pairwise((da_ponta.u0, x.u, da_ponta.u1)):
+                f.cota(g((ponta, c)), g((ponta, d)), (lado, 0.0), COTA_1 * t, d - c)
+        fundo = min(fundo, y)
+        x0 += (b - a) * k + (2 * COTA_1 + 6.0) * t
+    return fundo - 1.0 * t
+
+
+def _ponta_cortada(f, trechos, g, inicio: bool) -> None:
+    """O contorno da ponta em planta, com a linha de ruptura no lado cortado."""
+    baixo = _sem_alinhados([(s, x.u0) for x in trechos for s in (x.s0, x.s1)])
+    cima = _sem_alinhados([(s, x.u1) for x in trechos for s in (x.s0, x.s1)])
+    corte = trechos[-1 if inicio else 0]
+    s, meio, z = corte.s1 if inicio else corte.s0, (corte.u0 + corte.u1) / 2, min(0.02, (corte.u1 - corte.u0) / 8)
+    quebra = [(s, meio - z), (s + z, meio - z / 2), (s - z, meio + z / 2), (s, meio + z)]
+    f.prim(N_SECAO, "Polilinha", [g(p) for p in (baixo + quebra + cima[::-1] if inicio else baixo + cima[::-1] + quebra[::-1])], fechada=True)
 
 
 def _cortes_do_comprimento(peca, consolos=()) -> list[float]:

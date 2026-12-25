@@ -11,6 +11,7 @@ import math
 from dataclasses import dataclass, replace
 
 from estructo.concreto import consolo as cc
+from estructo.concreto import pino_consolo as pn
 from estructo.modelo import apoios_pre_moldados as ap
 from estructo.modelo import consolos as cs
 from estructo.modelo import pecas_pre_moldadas as pc
@@ -223,7 +224,23 @@ def _profundidade(secao, lugar) -> float | None:
     return min(saidas) + 1e-4 if saidas else None
 
 
-def _dados(projeto, edificio, pav, consolo, familia, fd: float) -> cc.DadosConsolo | str:
+BORDA_DA_ALMOFADA = 0.025              # m, da almofada à borda do consolo, como na obra de referência (D-2976)
+
+
+def _pino(edificio, pav, consolo, familia, folga: float, criterios, vigas) -> pn.DadosPino | None:
+    """O pino da família, com a almofada como a obra de referência a corta e o menor fck das vigas que ele segura."""
+    from estructo.modelo.pre_moldado import fck_final_da_peca
+    achado = familia.do_pino(folga, float(consolo.rebaixo))
+    if achado is None:
+        return None
+    phi, x, altura = achado
+    lados = [max(v - 2 * BORDA_DA_ALMOFADA, 0.0) for v in (familia.comprimento, familia.b)]
+    fcks = [f for v in pav.vigas if v.nome in vigas and (f := fck_final_da_peca(edificio, v, "Viga"))]
+    return pn.DadosPino(round(phi * 1000.0, 3), x, altura, pc._criterio("pre_moldados_altura_aparelho", edificio, criterios),
+                        lados[0] * lados[1], min(fcks, default=0.0))
+
+
+def _dados(projeto, edificio, pav, consolo, familia, fd: float, vigas=()) -> cc.DadosConsolo | str:
     """Os dados do motor, ou por que o consolo não é calculado."""
     from estructo.modelo.pre_moldado import cobrimento_da_peca, fck_final_da_peca
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
@@ -246,7 +263,8 @@ def _dados(projeto, edificio, pav, consolo, familia, fd: float) -> cc.DadosConso
         consolo.nome, familia.b, familia.comprimento, familia.h_ponta, familia.h_misula, round((folga + familia.comprimento) / 2, 4),
         round(fundo, 4), cob, float(fck), fg=0.0, fq=0.0, hg=0.0, hq=0.0,
         hk_min=pc._criterio("pre_moldados_consolo_hk_min", edificio, criterios),
-        gama_n=pc._criterio("pre_moldados_consolo_gama_n", edificio, criterios), almofada=None)
+        gama_n=pc._criterio("pre_moldados_consolo_gama_n", edificio, criterios), almofada=None,
+        pino=_pino(edificio, pav, consolo, familia, folga, criterios, vigas))
     return replace(base, fg=fd / base.gama_f)
 
 
@@ -308,7 +326,7 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
             if item.reacao <= 0.0:
                 item.aviso = "a reação da viga é nula ou para cima"
                 continue
-            dados = _dados(projeto, edificio, pav, c, familia, item.reacao)
+            dados = _dados(projeto, edificio, pav, c, familia, item.reacao, item.vigas)
             if isinstance(dados, str):
                 item.aviso = dados
                 continue
@@ -345,13 +363,14 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
             avisos.append(f"{onde}: consolo não detalhado: {x.aviso}")
             continue
         d = x.dados
-        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.fck)
+        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.fck,
+                 (d.pino.phi, d.pino.x, d.pino.altura) if d.pino else None)
         if x.motivo:
             avisos.append(f"{onde}: impossível dimensionar o consolo ({x.motivo})")
             grupos.setdefault((*forma, x.motivo), []).append(x)
             continue
         r = x.resultado
-        avisos += [f"{onde}: {a}" for a in r.avisos if not a.startswith(("Força horizontal", "O tirante é o da"))]
+        avisos += [f"{onde}: {a}" for a in r.avisos if not a.startswith(("Força horizontal", "O tirante é o da", "O tirante tem uma barra"))]
         grupos.setdefault((*forma, tuple(cd.itens(r)), tuple(r.y_costura), tuple(r.x_estribos)), []).append(x)
     docs = []
     for membros in grupos.values():

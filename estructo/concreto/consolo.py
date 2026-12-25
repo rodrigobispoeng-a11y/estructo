@@ -34,6 +34,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.concreto import ancoragem as anc
+from estructo.concreto import pino_consolo as pn
 
 MUITO_CURTO, CURTO = "muito curto", "curto"
 BITOLAS_TIRANTE = (12.5, 16.0, 20.0, 25.0)
@@ -107,6 +108,7 @@ class DadosConsolo:
     phi_costura_min: float = 10.0
     s_costura: float = 0.10       # m, maior espaçamento
     almofada: DadosAlmofada | None = field(default_factory=DadosAlmofada)
+    pino: pn.DadosPino | None = None
 
     @property
     def h(self) -> float:
@@ -178,6 +180,7 @@ class ResultadoConsolo:
     verificacoes: tuple[Verificacao, ...]
     almofada: ResultadoAlmofada | None
     avisos: tuple[str, ...]
+    pino: pn.ResultadoPino | None = None
 
     @property
     def as_ef(self) -> float:
@@ -258,6 +261,10 @@ def _validar(d: DadosConsolo) -> None:
         raise ValueError("o cobrimento não cabe na seção do consolo")
     if d.gama_f <= 0 or d.gama_n < 1 or d.hk_min < 0 or d.s_costura <= 0:
         raise ValueError("γf e o espaçamento da costura são maiores que zero, γn é 1 ou mais e Hk,mín não é negativa")
+    if d.pino is not None:
+        r = d.pino.phi / 2000.0
+        if min(r, d.pino.altura) <= 0 or not r <= d.pino.x <= d.comprimento - r:
+            raise ValueError("o pino tem diâmetro e altura maiores que zero e cai dentro do consolo")
 
 
 def _tirante(d: DadosConsolo, phi: float, fyd: float) -> tuple[str, float, float, float, float]:
@@ -399,6 +406,15 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
                         100 * (d.comprimento - d.cobrimento - phi / 1000.0), "cm")]
         if d.a - p.a / 2 < 0:
             avisos.append("A almofada passa da face do pilar: aumente a distância a ou diminua a almofada.")
+    pino = None
+    if d.pino is not None:
+        pino = pn.calcular(d.pino, d.comprimento, d.fck, hd, d.hk, d.fk, d.fg)
+        if not pino.ok:
+            avisos.append(f"Pino ø{texto(d.pino.phi)}: resiste a {texto(pino.rd, 1)} kN e a força horizontal de cálculo é {texto(hd, 1)} kN"
+                          + (f", que o atrito da almofada também não segura ({texto(pino.atrito, 1)} kN para {texto(d.hk, 1)} kN)"
+                             if pino.atrito > 0 else "") + ". Aumente o diâmetro, a distância à ponta ou a almofada.")
+        if n % 2:
+            avisos.append("O tirante tem uma barra no meio da largura, onde passa o pino: desloque-a na montagem.")
     return ResultadoConsolo(d, tipo, util, vd, hd, tau_wd, tau_wu, as_v, as_h, as_min, as_tir, n, phi, as_cost, camadas,
                             phi_c, s_c, as_t, n_t, phi_t, s_t, lb_nec, lb_disp, lb_tir, tuple(verificacoes), almofada,
-                            tuple(avisos))
+                            tuple(avisos), pino)

@@ -24,6 +24,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # PRE.4 (D-2786): a peça que a fábrica produz
     DefinicaoCriterio("pre_moldados_folga_viga", "Pré-moldados: folga entre a ponta da viga e o apoio", _G,
                       0.02, 0.0, 0.10, "dimensao_secao", "D-2786 (NBR 9062:2017, 3.1)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_furo_pino", "Pré-moldados: diâmetro do furo da viga para o pino do consolo", _G,
+                      0.038, 0.01, 0.20, "dimensao_secao", "D-2976", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_altura_aparelho", "Pré-moldados: altura do aparelho de apoio sob a viga", _G,
                       0.01, 0.0, 0.10, "dimensao_secao", "D-2830", _ESC, _DIM),
     # PRE.6a (ADR-0022, D-2835): fator f = K/(K + 3·E·I/L) da ponta solidarizada, 0 articulada a 1 engastada

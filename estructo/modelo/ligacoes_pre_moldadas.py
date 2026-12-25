@@ -89,7 +89,8 @@ def pecas_apoiadas(edificio, pavimento_id: str, ocorrencia: int, criterios=(), c
     for viga, entrada, recebem, auxiliar in pc.entradas_da_planta(*achada):
         com_apoios = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
         vaos = pc.vaos_da_viga(viga, com_apoios, recebem, folga, auxiliar)
-        pecas = (pc._cortar(viga, planta.id, entrada, recebem, folga, auxiliar, pc._consolos_da_viga(vista, planta, viga)) if com_peca
+        pecas = (pc._cortar(viga, planta.id, entrada, recebem, folga, auxiliar, pc._consolos_da_viga(vista, planta, viga),
+                             pc.pinos_dos_consolos(vista, planta)) if com_peca
                  else [None] * len(vaos))
         for peca, (p, q, x0, x1, *_dentes) in zip(pecas, vaos, strict=True):
             de, ate = p.apoio.centro if p.apoio else -math.inf, q.apoio.centro if q.apoio else math.inf        # ponta livre

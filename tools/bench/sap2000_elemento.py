@@ -1,9 +1,12 @@
 """MF.7: a matriz de rigidez e os esforços de UM elemento de casca do SAP2000, para conferir a formulação da calculadora.
 
-    python tools/bench/sap2000_elemento.py saida.json
+    python tools/bench/sap2000_elemento.py saida.json [--espessa]
 
 O nó 0 fica engastado e cada um dos outros 18 graus de liberdade recebe força unitária: a matriz de flexibilidade sai dos
 deslocamentos e a de rigidez é a inversa dela. Os esforços nos quatro cantos saem de cada caso de carga.
+
+Com `--espessa` (MF.10, D-2651), só a «Shell-Thick», em cinco espessuras e três coeficientes de Poisson: a variação com t e ν separa as
+rigidezes de flexão (t³), de cortante (t) e as duas que não estão na literatura.
 """
 from __future__ import annotations
 
@@ -66,8 +69,9 @@ def main() -> None:
     (Path(tempfile.gettempdir()) / "sap-mef").mkdir(exist_ok=True)
     sap = sc.Sap()
     try:
-        saida = [dict(elemento(sap.m, xy, tipo, nu, 0.2), forma=nome)
-                 for nome, xy in FORMAS.items() for tipo, nu in ((1, 0.0), (1, 0.3), (2, 0.3))]
+        casos = [(2, nu, t) for nu in (0.0, 0.2, 0.3) for t in (0.02, 0.1, 0.2, 0.5, 2.0)] if "--espessa" in sys.argv[2:] else \
+            [(1, 0.0, 0.2), (1, 0.3, 0.2), (2, 0.3, 0.2)]
+        saida = [dict(elemento(sap.m, xy, tipo, nu, t), forma=nome) for nome, xy in FORMAS.items() for tipo, nu, t in casos]
     finally:
         sap.fechar()
     Path(sys.argv[1]).write_text(json.dumps(saida), encoding="utf-8")

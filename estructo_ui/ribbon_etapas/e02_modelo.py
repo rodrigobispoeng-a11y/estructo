@@ -129,6 +129,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                               _p("lajes.furo_capa", "Furo em capa", "furo_capa"),
                               _p("lajes.bordo", "Fechamento de bordo", "bordo", palavras=("borda livre", "bordo")),
                               _p("lajes.escada", "Escada", "escada", palavras=("lance", "LANCE", "degraus")),   # K.9b3
+                              _p("lajes.rampa", "Rampa", "rampa",                                    # VI.10e7
+                                 palavras=("laje inclinada", "patamar", "garagem", "acessibilidade")),
                               _p("lajes.nivel", "Nível da laje", "nivel", palavras=("marca de nível", "cota")),
                               # D-2391 (20/12/2026): nome do vazio (fosso, shaft, duto) ou «Não é vazio» (sem X)
                               _p("lajes.tipo_vazio", "Tipo do vazio", "tipo_vazio",

@@ -70,6 +70,10 @@ def roteiro(pacote: dict[str, Any]) -> str:
                 cargas = "; ".join(f"{k} {_n(v)} tf/m²" for k, v in laje["cargas"].items()) or "sem carga"
                 linhas.append(f"  {laje['nome']}: ponto {_ponto(laje['ponto'])}, h = {_n(laje['espessura'])}"
                               f"{reb}, {laje['tipo'].lower()}; {cargas}")
+                for e in laje.get("estacas", ()):
+                    molas = "molas pela sondagem" if e["molas"] is None else "molas Z, X e Y " + "; ".join(map(_n, e["molas"])) + " tf/m"
+                    linhas.append(f"    estaca {e['nome']} (Lajes, Radier): ponto {_ponto(e['ponto'])}, diâmetro {_n(e['diametro'])}, comprimento "
+                                  f"{_n(e['comprimento'])}, {_n(e['embutimento'])} dentro da laje; {molas}")
         if p["cargas"]:
             linhas.append("Cargas da planta:")
             for c in p["cargas"]:

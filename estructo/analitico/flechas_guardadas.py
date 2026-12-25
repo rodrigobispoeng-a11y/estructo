@@ -24,9 +24,10 @@ _SESSAO: dict[str, object] = {}
 _SESSAO_MAXIMO = 8
 
 
-def _chaves(projeto, edificio, pavimento_id: str, ocorrencia: int) -> tuple[str | None, str | None]:
+def _chaves(projeto, edificio, pavimento_id: str, ocorrencia: int, conteudo: bytes | None = None) -> tuple[str | None, str | None]:
     """(chave da sessão, chave do disco); (None, None) quando o modelo não se converte (calcula sem guardar)."""
-    conteudo = mg.conteudo_do_modelo(projeto, edificio)
+    if conteudo is None:
+        conteudo = mg.conteudo_do_modelo(projeto, edificio)
     if conteudo is None:
         return None, None
     extra = pickle.dumps((FLECHAS, pavimento_id, int(ocorrencia)), protocol=5)
@@ -65,9 +66,10 @@ def _guardar_sessao(k: str, fl) -> None:
         _SESSAO.pop(next(iter(_SESSAO)))
 
 
-def guardadas(projeto, edificio, pavimento_id: str, ocorrencia: int = 1):
-    """As flechas guardadas do modelo como está agora (sessão ou disco), ou None."""
-    k_sessao, k_disco = _chaves(projeto, edificio, pavimento_id, ocorrencia)
+def guardadas(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, conteudo: bytes | None = None):
+    """As flechas guardadas do modelo como está agora (sessão ou disco), ou None. `conteudo`: o de
+    `memoria_global.conteudo_do_modelo` deste instante, de quem pergunta por vários pavimentos seguidos (R.14)."""
+    k_sessao, k_disco = _chaves(projeto, edificio, pavimento_id, ocorrencia, conteudo)
     if k_sessao is None:
         return None
     if k_sessao in _SESSAO:

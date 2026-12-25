@@ -596,6 +596,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2593: FOR0003MSE.GRE do TQS V26, Tipos do EST-OP-PROTENDIDAS-5VI, P6 e P7, "
                       "nós 1255 e 2357 e ligações 6751 e 6752)", ("escritório", "edifício"), _GLOBAL),
+    # D-2930 (VI.11f2, 24/12/2026): no Modelo VI o TQS troca a barra única do pilar «DSC 1» pelas faixas dele
+    DefinicaoCriterio("portico_vi_pilar_em_faixas",
+                      "Pórtico (Modelo VI): pilar-parede com inércia à torção aproximada dividido nas faixas dele, com a viga e "
+                      "a laje na faixa mais perto, como o TQS (1 sim; 0 uma barra no centro)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2930: P9L0007SE.por e FOR0014MSE.GRE do TQS V22, OBRA-7, P9)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2597 (VI.11b2c7, 23/12/2026): a ligação P1 do superelemento do TQS é mais rígida que a do pórtico
     DefinicaoCriterio("portico_vi_p1_modulo_tangente",
                       "Pórtico (Modelo VI): ligação viga–pilar e laje lisa–pilar com o módulo tangente do pilar, Eci, como no "
@@ -1995,6 +2002,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_corda_curta_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_pilar_em_faixas": ("Análise", "Vigas", "Lajes", "Pilares"),
     "portico_vi_laje_lisa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_modulo_tangente": ("Análise", "Vigas", "Lajes", "Pilares"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),

@@ -829,6 +829,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("piscinas", "Piscinas e reservatórios", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio, c.piscinas)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "viga_peca"),
+                                                                ("armadura_viga", "viga_capa"),
                                                                 ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),

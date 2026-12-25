@@ -644,7 +644,7 @@ class _Canvas(ImagemGuardada, CanvasDesenho2D):
             self.dona.alternar_ortogonal()              # F10 (e Shift+F10 na janela): o ortogonal
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
-        elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("escada", "pilar_inclinado")
+        elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("escada", "rampa", "pilar_inclinado")
               and self.dona.fluxo_escada is not None):
             self.dona.fluxo_escada("direito", None)     # K.10h: Enter faz o mesmo que o botão direito
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in COMANDOS_QUE_CONCLUEM:

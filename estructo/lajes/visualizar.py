@@ -214,7 +214,7 @@ def plantas_do_pavimento(edificio, doc) -> list[tuple[str, str]]:
     """[(rótulo, id do documento)] das plantas do mesmo pavimento do `doc` que o seletor do editor alterna sem sair dele
     (pedido de 22/11/2026): armaduras positivas, negativas, de cisalhamento (D-2615), montagem e tabelas da treliçada e punção/cisalhamento de
     cada pilar. Vazio quando o `doc` não é planta de laje nem de punção."""
-    from estructo.aplicacoes.laje_desenho import CISALHAMENTO
+    from estructo.aplicacoes.laje_desenho import AMPLIADA, CISALHAMENTO
     from estructo.lajes import dimensionamento as dm
     a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
     pav = None
@@ -237,7 +237,8 @@ def plantas_do_pavimento(edificio, doc) -> list[tuple[str, str]]:
             elif "face" in ad:
                 rot = {dm.INFERIOR: "Armaduras positivas", CISALHAMENTO: "Armaduras de cisalhamento"}.get(
                     ad["face"], "Armaduras negativas")
-                saida.append(((ordem.get(ad["face"], 3), ""), rot, d.id))
+                parte = ad.get(AMPLIADA, "")
+                saida.append(((ordem.get(ad["face"], 3), parte), f"{rot} ({parte})" if parte else rot, d.id))
             else:
                 saida.append(((3, d.nome), d.nome, d.id))
         elif ad.get("tipo") == "puncao" and getattr(d, "pavimento_id", None) == pav.id:

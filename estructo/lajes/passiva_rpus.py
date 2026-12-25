@@ -8,7 +8,8 @@ as faixas que o TQS e o escritório usam nas protendidas (Manual PavPlus, 5.6, e
 - negativa concentrada sobre cada pilar sem viga: a largura do pilar mais 1,5h de cada lado, pelo menos 4 barras a até 30 cm, até
   1/6 do vão livre além da face (NBR 6118:2023, 20.3.2.6);
 - negativa distribuída onde a RPU tem momento negativo sem pilar na faixa dela e sobre a viga entre duas protendidas;
-- negativa de borda sobre as vigas do contorno (19.3.3.2) e U na borda livre (20.2).
+- negativa de borda sobre as vigas do contorno (19.3.3.2) e U na borda livre (20.2);
+- reforço dos dois lados do furo que corta barras, e as faces dele como borda livre.
 
 O aço de cada ponto é o total da RPU na estação dividido pela largura de onde ela tira os esforços (a faixa ou a RTE), que é como a
 elevação o calcula. A direção da laje sem RPU é calculada do mesmo jeito, como faixa sem protensão (Np = 0).
@@ -25,6 +26,7 @@ from estructo.desenho import distribuicao as ds
 from estructo.desenho.montagem import chave_natural
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import furos as fu
 from estructo.lajes import macica_recortada as mr
 
 PAPEL_COMPLEMENTAR = "complementar da faixa maciça"
@@ -41,6 +43,8 @@ BARRAS_NO_PILAR = 4              # (20.3.2.6)
 MACICO_MINIMO = 1.0              # m: a faixa maciça mais curta que isto, entre a viga e a 1.ª cubeta, fica sem complementar
 SEM_MOMENTO = 0.05               # cm²/m: abaixo disto a passiva de cálculo não pede barra
 FURO_DESVIO = 0.50               # m, de través às barras: até aqui elas só se afastam (hipótese D-3100)
+ALCANCE_REFORCO = 1.00            # m, da face do furo até a barra de reforço mais longe
+COBRE_CUBETA = 0.025            # m, do eixo da barra de reforço à face da cubeta
 BARRA_MINIMA = 0.60              # m: a tira mais curta (entre dois furos, na quina de uma viga) fica sem barra própria
 LINHAS_IGUAIS = 4                # nervuras (ou vãos entre elas) seguidas com a mesma barra: menos que isto adota a maior da vizinhança
 DESENCONTRO = 2.0                # m: na faixa mais estreita as barras se emendam todas na mesma seção, com o traspasse dela (α0t = 2,0)
@@ -938,6 +942,123 @@ class Laje:
         for p in arm.posicoes:
             self._emendar_reta(p)
 
+    # --- furos
+    def _furos_grandes(self) -> list:
+        """As caixas (x0, y0, x1, y1) dos furos que cortam barras. O que fica dentro da caixa de um pilar (o poço do núcleo) não entra: as
+        barras acabam na parede dele, que as recebe."""
+        saida = []
+        for f in self.furos:
+            c = (min(p[0] for p in f), min(p[1] for p in f), max(p[0] for p in f), max(p[1] for p in f))
+            no_nucleo = any(p.caixa[0] <= c[0] + 0.10 and p.caixa[1] <= c[1] + 0.10 and c[2] - 0.10 <= p.caixa[2] and c[3] - 0.10 <= p.caixa[3]
+                            for p in self.pilares)
+            if max(c[2] - c[0], c[3] - c[1]) > FURO_DESVIO and not no_nucleo:
+                saida.append(c)
+        return saida
+
+    def _cortadas(self, d: str, face: str, furo: tuple) -> tuple[float, float]:
+        """(cm² das barras em `d` que acabam na face do furo, a bitola maior delas): do lado do furo em que há mais aço."""
+        k = 0 if d == "x" else 1
+        (u0, u1), (t0, t1) = (furo[k], furo[k + 2]), (furo[1 - k], furo[3 - k])
+        area, maior = [0.0, 0.0], 0.0
+        for p in self.posicoes:
+            if p.direcao != d or p.face != face or p.papel in (am.PAPEL_U_BORDA_LIVRE, am.PAPEL_BORDA_LIVRE):
+                continue
+            for fx in p.faixas:
+                a, b = sorted((fx.eixo[0][k], fx.eixo[1][k]))
+                for t, i, j in fx.barras or [(t, a, b) for t in fu.posicoes_na_faixa(fx)]:
+                    for lado, dist in enumerate((abs(j - u0), abs(i - u1))):
+                        if t0 < t < t1 and dist < self.par.cobrimento + 0.02:
+                            area[lado] += dm.area_barra(p.bitola) * max(p.por_nervura, 1)
+                            maior = max(maior, p.bitola)
+        return max(area), maior
+
+    def reforcos_dos_furos(self) -> None:
+        """O furo maior que `FURO_DESVIO`: de cada lado dele, na mesma direção e face, metade do aço das barras cortadas (hipótese D-508), pelo
+        menos 2 barras, a cada 5 cm no concreto cheio (fora das cubetas) mais perto, passando ℓb (pelo menos 50 cm) além das faces; do lado
+        sem laje, tudo vai para o outro. As faces do furo levam o U e as 2 barras da borda livre (20.2)."""
+        furos = self._furos_grandes()
+        cortes = [(furo, d, face, *self._cortadas(d, face, furo)) for furo in furos for d in ("x", "y") for face in (dm.INFERIOR, dm.SUPERIOR)]
+        for furo, d, face, area, phi in cortes:
+            if area > 0.0:
+                self._reforcar(furo, d, face, area, phi)
+        for furo in furos:
+            for d in ("x", "y"):
+                self._faces_do_furo(furo, d)
+
+    def _reforcar(self, furo: tuple, d: str, face: str, area: float, phi: float) -> None:
+        k = 0 if d == "x" else 1
+        (u0, u1), (t0, t1) = (furo[k], furo[k + 2]), (furo[1 - k], furo[3 - k])
+        ext = max(self.lb(phi) if face == dm.SUPERIOR else lb_reta(self.par.fck, phi, self.par.fyk), fu.ALEM_DA_FACE)
+        recuo = self.par.cobrimento + phi / 2000
+        livres = [self._lugares(d, base, sinal, u0, u1, ext) for base, sinal in ((t0 - recuo, -1.0), (t1 + recuo, 1.0))]
+        lados = [v for v in livres if v]
+        onde = f"furo de {(furo[2] - furo[0]) * 100:.0f} × {(furo[3] - furo[1]) * 100:.0f} cm"
+        nome = "de baixo" if face == dm.INFERIOR else "de cima"
+        n = max(2, math.ceil(area / max(len(lados), 1) / dm.area_barra(phi) - 1e-9))
+        if not lados or any(len(v) < n for v in lados):
+            self._avisar(f"{onde}: não há lugar no concreto cheio ao lado dele para {n} ø{phi:g} {nome} em {d}: reveja o furo ou as cubetas")
+        curtas = 0
+        for v in lados:
+            v = sorted(v[:n])
+            curtas += sum(u0 - a < ext - 0.02 or b - u1 < ext - 0.02 for _t, a, b in v)
+            grupo: list = []
+            for q in [*v, None]:
+                if grupo and (q is None or q[0] - grupo[-1][0] > fu.ESPACAMENTO_REFORCO + 1e-6 or abs(q[1] - grupo[0][1]) + abs(q[2] - grupo[0][2]) > 0.02):
+                    (_t, a, b), meio = grupo[0], (grupo[0][0] + grupo[-1][0]) / 2
+                    m = a + 0.2 * (b - a)
+                    fx = am.Faixa([_pt(d, a, meio), _pt(d, b, meio)], _pt(d, m, grupo[0][0]), _pt(d, m, grupo[-1][0]), len(grupo), "", d,
+                                  f"furo:{face}:{d}", parcial=True)
+                    fx.do_furo = True
+                    acima = meio > (t0 + t1) / 2                                    # a chamada do lado de fora do furo e no pedaço além dele, em cata-vento
+                    fx.lado_do_furo = 1.0 if acima else -1.0
+                    alto = acima == (d == "y")
+                    fx.fracao_chamada = (((u1 + b) if alto else (a + u0)) / 2 - a) / (b - a)
+                    self._por(am.PosicaoLaje(0, fu.PAPEL_REFORCO, face, d, phi, fu.ESPACAMENTO_REFORCO, [0, am._cm(b - a), 0], [fx]))
+                    grupo = []
+                if q is not None:
+                    grupo.append(q)
+        if curtas:
+            self._avisar(f"{onde}: o contorno limita o comprimento do reforço {nome} em {d} além da face (menos de {ext * 100:.0f} cm)")
+
+    def _lugares(self, d: str, base: float, sinal: float, u0: float, u1: float, ext: float) -> list:
+        """[(t, a, b)] das barras possíveis ao lado do furo, da mais perto para a mais longe, até `ALCANCE_REFORCO`."""
+        k, folga = (0 if d == "x" else 1), COBRE_CUBETA
+        saida = []
+        for i in range(round(ALCANCE_REFORCO / fu.ESPACAMENTO_REFORCO) + 1):
+            t = base + sinal * i * fu.ESPACAMENTO_REFORCO
+            q = next((q for q in self.linhas(d, t) if q.a.u < u0 - 0.10 and q.b.u > u1 + 0.10), None)
+            if q is None:
+                continue
+            a, b = max(u0 - ext, q.a.u - q.a.alem), min(u1 + ext, q.b.u + q.b.alem)
+            if not any(c[1 - k] - folga < t < c[3 - k] + folga and c[k] < b and c[k + 2] > a for c in self.caixas):
+                saida.append((t, a, b))
+        return saida
+
+    def _faces_do_furo(self, furo: tuple, d: str) -> None:
+        """O U perpendicular às faces em `d` e as 2 barras delas, com ø 8 c/20 como na borda livre."""
+        k, o = (0, "y") if d == "x" else (1, "x")
+        (u0, u1), (t0, t1) = (furo[k], furo[k + 2]), (furo[1 - k], furo[3 - k])
+        cob, h, phi, s = self.par.cobrimento, self.h, 8.0, 0.20
+        lb = lb_reta(self.par.fck, phi, self.par.fyk)
+        aba, perna, meio = am._cm(max(self.op.retorno_h * h, lb)), am._cm(h - 2 * cob), (t0 + t1) / 2
+        n = ds.quantidade(max(t1 - t0 - s, 0.0), s) if t1 - t0 > s + 1e-9 else 1
+        p0, p1 = (t0 + s / 2, t1 - s / 2) if n > 1 else (meio, meio)
+        for lado, ponta, trechos, retornos in ((f"{d}1", u0 - cob, [0, aba, perna], (0, aba)), (f"{d}0", u1 + cob, [perna, aba, 0], (aba, 0))):
+            a, b = (ponta - aba / 100, ponta) if lado.endswith("1") else (ponta, ponta + aba / 100)
+            fora = u0 - 0.05 if lado.endswith("1") else u1 + 0.05
+            tem_laje = any(q.a.u <= a + 1e-6 and q.b.u >= b - 1e-6 + (-cob if lado.endswith("0") else 0.0) for q in self.linhas(d, meio))
+            if not tem_laje or any(p.caixa[k] <= fora <= p.caixa[k + 2] and p.caixa[1 - k] <= meio <= p.caixa[3 - k] for p in self.pilares):
+                continue
+            fx = am.Faixa([_pt(d, a, meio), _pt(d, b, meio)], _pt(d, (a + b) / 2, p0), _pt(d, (a + b) / 2, p1), n, lado, d, f"furo:{lado}", parcial=True)
+            fx.do_furo = fx.face_do_furo = True
+            self._por(am.PosicaoLaje(0, am.PAPEL_U_BORDA_LIVRE, dm.SUPERIOR, d, phi, s, list(trechos), [fx], retornos=retornos))
+            q = next((q for q in self.linhas(o, ponta) if q.a.u < t0 and q.b.u > t1), None)
+            ca, cb = (t0 - 2 * h - lb, t1 + 2 * h + lb) if q is None else (max(t0 - 2 * h - lb, q.a.u - q.a.alem), min(t1 + 2 * h + lb, q.b.u + q.b.alem))
+            c = _pt(d, ponta, (ca + cb) / 2)
+            fb = am.Faixa([_pt(d, ponta, ca), _pt(d, ponta, cb)], c, c, 2, lado, o, f"furo:{lado}:borda")
+            fb.do_furo = True
+            self._por(am.PosicaoLaje(0, am.PAPEL_BORDA_LIVRE, dm.SUPERIOR, o, phi, 0.0, [0, am._cm(cb - ca), 0], [fb]))
+
     def _emendar_reta(self, p: am.PosicaoLaje) -> None:
         """As barras retas da borda livre com mais de 12 m saem em pedaços, com traspasse."""
         if p.comprimento_cm <= BARRA_MAX * 100 or p.trechos[0] or p.trechos[2]:
@@ -1107,15 +1228,11 @@ def armar(lida, contorno: mr.Contorno, regioes_: list, pilares: list, par: dm.Pa
             for u0, u1, _f in r.frageis:
                 onde = f"entre {d} = {u0:.2f} e {u1:.2f} m" if u1 - u0 > 0.05 else f"em {d} = {u0:.2f} m"
                 la._avisar(f"{r.nome}: seção {onde} com x/d acima do limite de ductilidade (14.6.4.3)")
-    k = {"x": 1, "y": 0}
-    for f in la.furos:
-        lados = [max(p[i] for p in f) - min(p[i] for p in f) for i in (0, 1)]
-        if any(lados[k[d]] > FURO_DESVIO for d in k):
-            la._avisar(f"o furo de {lados[0] * 100:.0f} × {lados[1] * 100:.0f} cm corta as barras da protendida: o reforço das bordas dele fica à parte")
     la.positivas()
     la.negativas_nos_pilares()
     la.negativas_distribuidas()
     la.negativas_de_borda()
+    la.reforcos_dos_furos()
     la.bordas_livres(painel)
     la.camadas = _resumidas(la.camadas)
     for i, p in enumerate(la.posicoes, start=1):

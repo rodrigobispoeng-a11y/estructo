@@ -302,3 +302,65 @@ def test_3d_da_protendida_no_contorno_dela(em_l):
     d = ld._laje_3d(lp, _edificio_de(cob))
     assert len(d["contorno"]) == len(lp.contorno_recortado) > 4
     assert len(d["trechos_vigas"]) == sum(1 for q in lp.passiva_rpus.c.lados if q.apoio.b > 0) > 0
+
+
+# --- reforço dos furos (VI.10e12)
+
+FURO = [(2.6, 2.2), (3.4, 2.2), (3.4, 2.8), (2.6, 2.8)]
+
+
+def _com_furo(lp, furo=FURO, pilares=(), cubetas=()):
+    """A laje com o furo e só 5 ø10 de baixo em x (a cada 10 cm, y = 2,3 a 2,7), cortadas por ele."""
+    from estructo.lajes import armacao as am
+    base = lp.passiva_rpus
+    la = pr.Laje(base.lida, base.c, [r for rs in base.regioes.values() for r in rs], list(pilares), base.par, base.op, [furo])
+    la.caixas = list(cubetas)
+    for a, b in ((0.0, 2.6 - la.par.cobrimento), (3.4 + la.par.cobrimento, 6.0)):
+        fx = am.Faixa([(a, 2.5), (b, 2.5)], (a + 0.5, 2.3), (a + 0.5, 2.7), 5, "", "x", "x", parcial=True)
+        la.posicoes.append(am.PosicaoLaje(0, dm.INFERIOR, dm.INFERIOR, "x", 10.0, 0.10, [0, am._cm(b - a), 0], [fx]))
+    la.reforcos_dos_furos()
+    return la
+
+
+def _reforcos(la):
+    from estructo.lajes import furos as fu
+    return [(p, f) for p in la.posicoes if p.papel == fu.PAPEL_REFORCO for f in p.faixas]
+
+
+def test_reforco_do_furo_repoe_as_barras_cortadas(retangular):
+    """5 ø10 cortadas = 3,93 cm²; metade de cada lado = 1,96 cm² → 3 ø10 (2,36 cm²). Passam ℓb (≥ 50 cm) das faces x = 2,6 e 3,4."""
+    la = _com_furo(retangular[2])
+    feitos = _reforcos(la)
+    assert [(p.direcao, p.face, p.bitola, f.quantidade) for p, f in feitos] == [("x", dm.INFERIOR, 10.0, 3)] * 2
+    alem = max(pr.lb_reta(la.par.fck, 10.0), 0.50)
+    lados = []
+    for _p, f in feitos:
+        assert f.eixo[0][0] == pytest.approx(2.6 - alem) and f.eixo[1][0] == pytest.approx(3.4 + alem)
+        ys = sorted((f.inicio[1], f.fim[1]))
+        assert ys[1] - ys[0] == pytest.approx(0.10)                             # 3 barras a cada 5 cm
+        lados.append(ys)
+    lados.sort()
+    recuo = la.par.cobrimento + 0.005
+    assert lados[0][1] == pytest.approx(2.2 - recuo) and lados[1][0] == pytest.approx(2.8 + recuo)
+
+
+def test_reforco_do_furo_fora_das_cubetas(retangular):
+    """Cubeta de y = 2,85 a 3,20 ao lado do furo: as barras de cima do furo vão para além dela."""
+    la = _com_furo(retangular[2], cubetas=[(2.8, 2.85, 3.2, 3.20)])
+    acima = [y for _p, f in _reforcos(la) for y in (f.inicio[1], f.fim[1]) if y > 2.5]
+    assert min(acima) >= 3.20 and not any("não há lugar" in a for a in la.avisos)
+
+
+def test_poco_dentro_do_nucleo_nao_leva_reforco(retangular):
+    nucleo = pr.Pilar("P1", (3.0, 2.5), (2.4, 2.0, 3.6, 3.0), False)
+    la = _com_furo(retangular[2], pilares=[nucleo])
+    assert _reforcos(la) == [] and len(la.posicoes) == 2
+
+
+def test_faces_do_furo_como_borda_livre(retangular):
+    """As 4 faces com U ø8 c/20: 0,6 m → 3 U; 0,8 m → 4 U; mais 2 barras em cada face."""
+    from estructo.lajes import armacao as am
+    la = _com_furo(retangular[2])
+    us = sorted((f.lado, f.quantidade) for p in la.posicoes if p.papel == am.PAPEL_U_BORDA_LIVRE for f in p.faixas)
+    assert us == [("x0", 3), ("x1", 3), ("y0", 4), ("y1", 4)]
+    assert sum(f.quantidade for p in la.posicoes if p.papel == am.PAPEL_BORDA_LIVRE for f in p.faixas) == 8

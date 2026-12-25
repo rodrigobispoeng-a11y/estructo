@@ -67,6 +67,7 @@ ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laj
 ESPACO_TITULO_MM = 6.0           # livre entre o topo do desenho e a base da escala do título (22/11/2026)
 CISALHAMENTO = "cisalhamento"      # D-2615: a «face» da planta só com os estribos (não é inferior nem superior)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa", CISALHAMENTO: "Armadura de cisalhamento"}
+AMPLIADA = "ampliada"            # D-3101: na aplicação da planta à parte, os nomes das lajes dela
 
 
 def titulo_da_planta(pavimento, nome: str) -> str:
@@ -4358,31 +4359,80 @@ def _nome_da_recusada(doc, laje, nome: str, caixa) -> None:
 # OBRA-3 R02 (Eng. Rodrigo, cartão de 10/12/2026, folha 032 do Ático): a planta de lajes de um pavimento em que as
 # lajes ocupam pouco da fôrma (a L401 de 1,6 m junto da caixa d'água) mostra só a região delas, em escala maior
 FRACAO_RECORTE_LAJES = 0.25        # área da caixa das lajes / área da caixa da estrutura abaixo da qual recorta
+FRACAO_RECORTE_FOLHA = 0.80        # D-3101: idem, para a planta que não cabe na folha na escala pedida
+LADO_APERTADO_MM = 35.0            # D-3101: mm no papel; a chamada em duas linhas («11 N72 ø 8 / C/12 C=199») tem ~20 mm mais as cotas
+VIZINHA_AMPLIADA = 0.6             # m entre os contornos (a largura da viga ou do pilar entre as lajes)
 MARGEM_RECORTE_LAJES = 0.6         # m em volta da caixa das lajes (vigas, pilares e os títulos deles)
 LADO_AMPLIAR_LAJES = 4.0           # m: recortada com a caixa das lajes até este lado, a planta vai a 1:25
 ESCALA_AMPLIADA_LAJES = 25
 
 
-def janela_das_lajes(pavimento):
-    """(x0, y0, x1, y1) da região das lajes quando ela é pequena diante da estrutura do pavimento; senão None."""
-    def caixa(pontos):
-        pontos = [tuple(p) for p in pontos]
-        if not pontos:
-            return None
-        return (min(p[0] for p in pontos), min(p[1] for p in pontos), max(p[0] for p in pontos),
-                max(p[1] for p in pontos))
-    lajes = caixa([p for laje in pavimento.lajes for p in laje.contorno])
-    tudo = caixa([p for laje in pavimento.lajes for p in laje.contorno]
-                 + [p for v in pavimento.vigas for p in v.pontos]
-                 + [p for a in getattr(pavimento, "aberturas", ()) for p in a.contorno])
+def _caixa_dos_pontos(pontos):
+    pontos = [tuple(p) for p in pontos]
+    if not pontos:
+        return None
+    return (min(p[0] for p in pontos), min(p[1] for p in pontos), max(p[0] for p in pontos), max(p[1] for p in pontos))
+
+
+def _caixa_do_pavimento(pavimento):
+    """A caixa (m) das lajes, das vigas e das aberturas."""
+    return _caixa_dos_pontos([p for laje in pavimento.lajes for p in laje.contorno] + [p for v in pavimento.vigas for p in v.pontos]
+                             + [p for a in getattr(pavimento, "aberturas", ()) for p in a.contorno])
+
+
+def janela_das_lajes(pavimento, fracao: float = FRACAO_RECORTE_LAJES):
+    """(x0, y0, x1, y1) da região das lajes quando ela é pequena diante da estrutura do pavimento (menos de `fracao` da área); senão None."""
+    lajes = _caixa_dos_pontos([p for laje in pavimento.lajes for p in laje.contorno])
+    tudo = _caixa_do_pavimento(pavimento)
     if lajes is None or tudo is None:
         return None
     area = (lajes[2] - lajes[0]) * (lajes[3] - lajes[1])
     total = (tudo[2] - tudo[0]) * (tudo[3] - tudo[1])
-    if total <= 0 or area / total >= FRACAO_RECORTE_LAJES:
+    if total <= 0 or area / total >= fracao:
         return None
     m = MARGEM_RECORTE_LAJES
     return (lajes[0] - m, lajes[1] - m, lajes[2] + m, lajes[3] + m)
+
+
+def _janela_de(pavimento, processadas):
+    """A região (m) das `processadas`, com a margem do recorte."""
+    ids, m = {lp.laje_id for lp in processadas}, MARGEM_RECORTE_LAJES
+    x0, y0, x1, y1 = _caixa_dos_pontos([p for laje in pavimento.lajes if laje.id in ids for p in laje.contorno])
+    return x0 - m, y0 - m, x1 + m, y1 + m
+
+
+def lajes_da_planta_ampliada(pavimento, processadas, escala: int, pedida: int) -> list:
+    """D-3101: as lajes protendidas estreitas demais para as chamadas delas na planta reduzida a 1:`escala` (lado menor que
+    `LADO_APERTADO_MM` no papel) e as vizinhas que cabem com elas na folha em 1:`pedida`: saem em planta à parte. [] se nenhuma."""
+    from shapely.geometry import Polygon
+    if escala <= pedida or len(processadas) < 2:
+        return []
+    ids = {lp.laje_id for lp in processadas}
+    pol = {laje.id: Polygon([tuple(p) for p in laje.contorno]) for laje in pavimento.lajes if laje.id in ids and len(laje.contorno) >= 3}
+
+    def lado(p):
+        x0, y0, x1, y1 = p.bounds
+        return min(x1 - x0, y1 - y0) * 1000.0 / escala
+    grupo = {lp.laje_id for lp in processadas if getattr(lp, "passiva_rpus", None) is not None and lp.laje_id in pol
+             and lado(pol[lp.laje_id]) < LADO_APERTADO_MM}
+    if not grupo:
+        return []
+    lw, lh = (v * pedida / 1000.0 - 2 * MARGEM_RECORTE_LAJES for v in _area_util_da_folha())
+
+    def cabe(nomes):
+        x0, y0, x1, y1 = _caixa_dos_pontos([p for i in nomes for p in pol[i].exterior.coords])
+        return x1 - x0 <= lw and y1 - y0 <= lh
+    if not cabe(grupo):
+        return []
+    recusadas: set = set()
+    while True:                                    # a menor vizinha primeiro, enquanto o conjunto couber na folha
+        vizinhas = [i for i in pol if i not in grupo and i not in recusadas
+                    and any(pol[i].distance(pol[g]) <= VIZINHA_AMPLIADA for g in grupo)]
+        if not vizinhas:
+            break
+        i = min(vizinhas, key=lambda k: pol[k].area)
+        (grupo if cabe(grupo | {i}) else recusadas).add(i)
+    return [lp for lp in processadas if lp.laje_id in grupo] if len(grupo) < len(processadas) else []
 
 
 def _recortar(objetos, rotulos_viga, janela) -> None:
@@ -4399,11 +4449,12 @@ def _recortar(objetos, rotulos_viga, janela) -> None:
                 continue
             pts = [tuple(p) for p in pr.pontos] + ([tuple(pr.pontos[0])] if pr.fechada else [])
             corte = LineString(pts).intersection(caixa)
-            for g in getattr(corte, "geoms", [corte]):
+            for k, g in enumerate(getattr(corte, "geoms", [corte])):
                 if g.geom_type == "LineString" and g.length > 1e-6:
                     q = copy.copy(o)
                     q.primitiva = Primitiva("Polilinha" if len(g.coords) > 2 else "Linha",
                                             [tuple(map(float, c)) for c in g.coords])
+                    q.id = dd.ObjetoDesenho(nivel=o.nivel).id if k else o.id      # cada pedaço com o seu id
                     saida.append(q)
             continue
         if pr is not None and pr.pontos and not dentro(pr.pontos[0]):
@@ -4416,11 +4467,11 @@ def _recortar(objetos, rotulos_viga, janela) -> None:
 
 
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
-              titulos_forma: bool = True, janela=None) -> dd.DocumentoDesenho:
+              titulos_forma: bool = True, janela=None, sufixo: str = "", proxima: int = 0) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa, `CISALHAMENTO` = só os
     estribos, D-2615) do `pavimento`, com as
     lajes processadas (`lajes.processamento.LajeProcessada` com armação). `janela`: só essa região da fôrma
-    (`janela_das_lajes`)."""
+    (`janela_das_lajes`). `sufixo` do nome e `proxima` (a última marca já usada na outra planta): a planta ampliada (D-3101)."""
     mm = escala / 1000.0
     objetos: list = []
     rotulos_viga: list = []
@@ -4428,7 +4479,6 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     if janela is not None:
         _recortar(objetos, rotulos_viga, janela)
     xs, ys = [], []
-    proxima = 0
     marcas: dict = {}
     croquis_borda: dict = {}                  # L.10n5: marca das barras da borda → croqui do detalhe típico
     tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(face)
@@ -4596,7 +4646,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         objetos += estribos_das_faixas
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
-    nome = f"{pavimento.nome} - {ROTULOS[face]}"
+    nome = f"{pavimento.nome} - {ROTULOS[face]}{sufixo}"
     if xs:
         x0 = min(xs)
         # o título e a escala ficam acima de tudo o que já está desenhado (forma, títulos de vigas, ferros e os textos
@@ -4616,7 +4666,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                          + [max(q[1] for q in _caixa_texto(t, mm, True)) for t in r.textos])
         base_escala = y1 + ESPACO_TITULO_MM * mm
         objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, base_escala), ESCALA_MM))
-        objetos.append(_texto(N_TITULO, titulo_da_planta(pavimento, nome), (x0, base_escala + 2.2 * ESCALA_MM * mm),
+        if sufixo:                            # a planta à parte: as lajes dela em linha própria, entre a escala e o título
+            base_escala += 1.8 * ESCALA_MM * mm
+            objetos.append(_texto(N_ESCALA, f"LAJES {sufixo.strip(' ()')}", (x0, base_escala), ESCALA_MM))
+        objetos.append(_texto(N_TITULO, titulo_da_planta(pavimento, nome.removesuffix(sufixo)), (x0, base_escala + 2.2 * ESCALA_MM * mm),
                               TITULO_MM))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS] +
@@ -4626,6 +4679,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
                      "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao,
                      "papeis": papeis}
+    if sufixo:
+        doc.aplicacao[AMPLIADA] = sufixo.strip(" ()")
     if das_barras:
         doc.aplicacao["barras_3d"] = das_barras
     if face == CISALHAMENTO:                  # sem barras de flexão: nada para o 3D nem para a conferência das barras
@@ -4733,21 +4788,25 @@ FOLHA_LAJES = "A1"
 ESCALAS_PLANTA_LAJES = (50, 75, 100, 125, 150, 200, 250)       # as de `planta_folha.ESCALAS_PLANTA`
 
 
-def _cabe_na_folha(doc) -> bool:
-    """A planta de lajes `doc` cabe na área útil da folha `FOLHA_LAJES`, à esquerda da coluna de notas."""
-    from estructo.desenho import documento as dd
+def _area_util_da_folha() -> tuple[float, float]:
+    """(largura, altura) úteis (mm) da folha `FOLHA_LAJES`, à esquerda da coluna de notas."""
     from estructo.desenho import folha as fl
     from estructo.modelo.emissao import Folha
     from estructo.modelo.pranchas import CriteriosPranchas
-    cx = dd.caixa(doc)
-    if cx is None:
-        return True
     c = CriteriosPranchas()
     p = fl.papel_da_folha(Folha("", formato=FOLHA_LAJES), c)
     a = c.afastamento_moldura
     notas = (p.reservas or {}).get("notas")
-    lw = (notas[0] if notas else p.moldura[2]) - p.moldura[0] - 2 * a
-    lh = p.moldura[3] - p.moldura[1] - 2 * a
+    return (notas[0] if notas else p.moldura[2]) - p.moldura[0] - 2 * a, p.moldura[3] - p.moldura[1] - 2 * a
+
+
+def _cabe_na_folha(doc) -> bool:
+    """A planta de lajes `doc` cabe na área útil da folha `FOLHA_LAJES`."""
+    from estructo.desenho import documento as dd
+    cx = dd.caixa(doc)
+    if cx is None:
+        return True
+    lw, lh = _area_util_da_folha()
     n = doc.escala
     return (cx[2] - cx[0]) * 1000.0 / n <= lw + 1e-6 and (cx[3] - cx[1]) * 1000.0 / n <= lh + 1e-6
 
@@ -4922,28 +4981,52 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     def cabem(docs_):
         return all(_cabe_na_folha(d) for k, d in enumerate(docs_) if k == 0 or d.aplicacao["face"] == CISALHAMENTO)
 
-    def plantas(n):
-        feitas = [documento(edificio, pav, boas, face, n, titulos, janela)       # positiva primeiro, como no TQS
+    def plantas(n, lps=boas, jan=janela, sufixo="", primeiras=None):
+        depois = primeiras or {}
+        feitas = [documento(edificio, pav, lps, face, n, titulos, jan, sufixo, depois.get(face, 0))   # positiva primeiro, como no TQS
                   for face in (dm.INFERIOR, dm.SUPERIOR)
-                  if any(p.face == face for lp in boas for p in lp.armacao.posicoes)
+                  if any(p.face == face for lp in lps for p in lp.armacao.posicoes)
                   # CT.4: laje só com as barras de cima das nervuras transversais (as de baixo saem na montagem)
-                  or face == dm.SUPERIOR and any(p.face == face for lp in boas for p in lp.transversais)
+                  or face == dm.SUPERIOR and any(p.face == face for lp in lps for p in lp.transversais)
                   # D-2919: com laje não armada aqui, a armação importada dela sai nas duas faces
                   or ruins and ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(face) or {}).get("ferros")]
         if ruins and not feitas:        # só lajes recusadas: a planta positiva com a fôrma, sem ferro
-            feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos, janela))
-        if com_estribos:                # D-2615: a planta só com os estribos, separada das de flexão
-            feitas.append(documento(edificio, pav, boas, CISALHAMENTO, n, titulos, janela))
+            feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos, jan))
+        if com_estribos and tem_estribos(lps):        # D-2615: a planta só com os estribos, separada das de flexão
+            feitas.append(documento(edificio, pav, lps, CISALHAMENTO, n, titulos, jan, sufixo, depois.get(CISALHAMENTO, 0)))
         return feitas
-    do_pav = plantas(escala)
+
+    def escolher(lps, janelas, escalas):
+        """(escala, janela) da planta das `lps`: a primeira das `escalas` em que caiba (D-1478), em cada uma a primeira das `janelas` que couber; None quando nenhuma cabe. A escala sai de um rascunho sem o arranjo fino dos textos, que não
+        muda o tamanho da planta."""
+        lw, lh = _area_util_da_folha()
+        for n in escalas:
+            for jan in dict.fromkeys(janelas):
+                cx = jan or _caixa_do_pavimento(pav)
+                if cx is not None and ((cx[2] - cx[0]) * 1000.0 / n > lw or (cx[3] - cx[1]) * 1000.0 / n > lh):
+                    continue                                    # nem a fôrma cabe: não precisa do rascunho
+                with textos_rapidos():
+                    if cabem(plantas(n, lps, jan)):
+                        return n, jan
+        return None
     pedida = escala
-    while do_pav and not cabem(do_pav):     # D-1478
-        maiores = [x for x in ESCALAS_PLANTA_LAJES if x > escala]
-        if not maiores:
-            do_pav, escala = plantas(pedida), pedida
-            break
-        escala = maiores[0]
-        do_pav = plantas(escala)
+    escalas = [pedida, *(x for x in ESCALAS_PLANTA_LAJES if x > pedida)]
+    # D-3101: a planta que não cabe na escala pedida é recortada na região das lajes, se isso der uma escala maior
+    recorte = janela if janela is not None else janela_das_lajes(pav, FRACAO_RECORTE_FOLHA)
+    escala, janela = escolher(boas, (janela, recorte), escalas) or (pedida, janela)
+    ampliadas = [] if ruins or trel or getattr(pav, "armadura_lajes_tqs", None) else lajes_da_planta_ampliada(pav, boas, escala, pedida)
+    ids = {lp.laje_id for lp in ampliadas}
+    resto = [lp for lp in boas if lp.laje_id not in ids]
+    da_ampliada = escolher(ampliadas, (_janela_de(pav, ampliadas),), [x for x in escalas if x < escala]) if ampliadas else None
+    if da_ampliada is not None:
+        escala, janela = escolher(resto, (_janela_de(pav, resto),), escalas) or (escala, janela)
+        do_pav = plantas(escala, resto, janela)
+        ultimas = {d.aplicacao["face"]: max((o.ferro.marca for o in d.objetos if o.ferro is not None), default=0) for d in do_pav}
+        nomes = ", ".join(lp.nome for lp in ampliadas)
+        do_pav += plantas(da_ampliada[0], ampliadas, da_ampliada[1], f" ({nomes})", ultimas)
+        avisos.append(f"{pav.nome}: lajes {nomes} em planta à parte, em 1:{da_ampliada[0]}")
+    else:
+        do_pav = plantas(escala, boas, janela)
     if escala != pedida:
         avisos.append(f"{pav.nome}: plantas de lajes em 1:{escala} (em 1:{pedida} não cabem na {FOLHA_LAJES})")
     # OBRA-3 R02 (019/020, cartão de 09/12/2026): a laje que o TQS detalhou (vigotas importadas) não leva a tarja: a

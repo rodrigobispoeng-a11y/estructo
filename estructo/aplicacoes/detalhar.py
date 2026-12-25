@@ -1049,6 +1049,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             elif _cisalhamento_sem_estribos(d, docs):
                 res.avisos.append(f"{d.nome}: nenhum estribo é mais necessário; a planta saiu do projeto")
                 apagados += _entradas_apagar(edificio, d)
+            elif _planta_ampliada_refeita(d, docs):
+                res.divididos.append(d.nome)
+                apagados += _entradas_apagar(edificio, d)
             else:
                 res.sem_elemento.append(d.nome)
                 if d.id in esperando and not d.desatualizado:
@@ -1107,6 +1110,17 @@ def _cisalhamento_sem_estribos(doc, docs) -> bool:
     if (doc.aplicacao or {}).get("face") != ld.CISALHAMENTO or doc.verificacao != vf.GERADA:
         return False
     return any(d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == ld.TIPO for d in docs)
+
+
+def _planta_ampliada_refeita(doc, docs) -> bool:
+    """D-3101: a planta à parte gerada (não editada nem verificada) cujas lajes saíram agora em outra planta do pavimento: ficar com as
+    duas contaria o aço delas duas vezes."""
+    from estructo.aplicacoes import laje_desenho as ld
+    a = doc.aplicacao or {}
+    if ld.AMPLIADA not in a or doc.verificacao != vf.GERADA:
+        return False
+    return any(d.pavimento_id == doc.pavimento_id and set(a["lajes"]) & set((d.aplicacao or {}).get("lajes") or ()) for d in docs
+               if (d.aplicacao or {}).get("tipo") == ld.TIPO)
 
 
 def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) -> None:

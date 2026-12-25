@@ -9,8 +9,8 @@
 - Muda também na laje comum: na última arrumação, o ferro que não acha lugar melhor volta à posição que tinha; antes ficava na última opção testada. Algumas chamadas
   mudam de lugar ao regerar a planta.
 - Avisos do cálculo na OBRA-7: RPU 14 em y = 14,70 m (L202 e L206) e L601 em x = 39,65 m não cabem com armadura simples e saem
-  como «não atende»; RPU 7 e RPU 15 da L601 com x/d acima do limite; furos grandes sem reforço calculado.
+  como «não atende»; RPU 7 e RPU 15 da L601 com x/d acima do limite.
 - Revisão independente: seis correções nos negativos e nas emendas (pilar na divisa de duas RPUs, estação que não cabe, viga entre protendidas, viga de borda, emendas na
   mesma seção, pico fora da face).
 - Testes: `tests/test_passiva_rpus_vi10e9.py` (contas manuais) e `tests/test_lajes_sem_armadura_motivo_d2919.py`.
-- Pendência: VI.10e12.
+- Continua na VI.10e12.

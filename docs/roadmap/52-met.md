@@ -88,7 +88,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.22d Edifício metálico do IFC de fabricação e pranchas no padrão do projeto de referência (D-3164 e D-3165). Pronto com ok visual
 - [x] MET.25 Chapas, parafusos e soldas no modelo: peça simples × composta e peça individual × conjunto de fábrica, com marca, peso e desenho próprios
   (pedido do Eng. Rodrigo, 25/12/2026; D-3200 a D-3202). Pronto com ok visual
-- [ ] MET.26 Selecionar conjunto: a peça escolhida leva as soldadas a ela, em vermelho, para ocultar ou isolar em todas as vistas
+- [x] MET.26 Selecionar conjunto: a peça escolhida leva as soldadas a ela, em vermelho, para ocultar ou isolar em todas as vistas
   (pedido do Eng. Rodrigo, 25/12/2026). Pronto com ok visual
 - [ ] MET.25b Símbolo de solda (AWS A2.4) nas vistas dos conjuntos, `IfcElementAssembly` por conjunto no IFC e resistência das soldas lançadas (D-3200)
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)

@@ -12,4 +12,4 @@ ou se oculta.
 - A «Estrutura 3D» das vistas de trabalho passou a desenhar e a escolher as chapas e os parafusos.
 - Junta os PRs #2371 e #2372, com os conflitos entre eles resolvidos.
 
-**Pendências:** ok visual.
+**Pendências:** nenhuma; aprovado pelo Eng. Rodrigo em 25/12/2026.

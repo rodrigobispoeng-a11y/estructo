@@ -56,22 +56,19 @@ def test_viga_longa_a_linha_da_face_segue_pela_costela():
 
 
 def test_linha_da_face_nao_cruza_a_letra_do_corte():
-    """Corte a cada 6 cm num vão de 0,6 m: a letra, de 0,272 de altura e deitada, cai sobre a face da direita em alguns
-    passos, e nenhuma linha de face entra na caixa dela."""
+    """Corte pedido («B») a cada 6 cm num vão de 0,6 m, pelo documento inteiro: a letra, de 0,272 de altura e deitada, cai
+    sobre a face da direita em alguns passos, e nenhuma linha de face entra na caixa dela."""
     letras = 0
-    for i in range(1, 12):
-        res = dm.dimensionar_viga(_viga([0.0, 0.6], h=0.96), EsforcoViga("V1", DIGITADO, (_biapoiada(20.0, 0.6),)), _par())
-        arm = am.armar_viga(res)
-        v = vd._Viga(res, arm)
-        corte = replace(v.cortes[0], s=i * 0.06)
-        v.rebatidas()
-        v.simbolos_corte(corte, "A")
-        v.faces(v.y_inf, v.H + vd.FACES_ACIMA)
-        for o in v.d.objetos:
-            if o.anotacao is None or o.anotacao.texto != "A":
+    for i in range(1, 11):
+        viga = replace(_viga([0.0, 0.6], h=0.96), cortes_extras=((i * 0.06, "B"),))
+        res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_biapoiada(20.0, 0.6),)), _par())
+        doc = vd.documento(res, am.armar_viga(res), "V1")
+        m = vd.E / 100.0
+        for o in doc.objetos:
+            if o.anotacao is None or o.anotacao.texto != "B" or o.anotacao.angulo == 0.0:
                 continue
-            (x, y), h, w = o.anotacao.pontos[0], 0.272 * v.d.m, pd.largura("A", 0.272) * v.d.m
-            for f in v.d.objetos:
+            (x, y), h, w = o.anotacao.pontos[0], 0.272 * m, pd.largura("B", 0.272) * m
+            for f in doc.objetos:
                 if f.nivel == vd.N_FACES and x - h < f.primitiva.pontos[0][0] < x:
                     letras += 1
                     ys = [p[1] for p in f.primitiva.pontos]

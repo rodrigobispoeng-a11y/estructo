@@ -7,4 +7,5 @@
 - Testes: `tests/test_linha_da_face_costela.py`, conta à mão. Medida: `tools/bench/faces_sobre_textos_vigas.py`.
 - Fica na fila: linha da face sobre a seção do trecho («14/30» na V109 e «14/45» na V126 da OBRA-2) e sobre o valor da perna («25» na V801 da
   OBRA-2 e na V902 da OBRA-3).
-- AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo nas capturas da V117 e da V108.
+- Revisão independente: aprovada; dela saíram o teste pelo documento inteiro e a armadura da capa pré-moldada com a mesma regra.
+- VALIDADO por Eng. Rodrigo em 24/12/2026 (23h45, Cuiabá): ok visual nas capturas da V117 e da V108.

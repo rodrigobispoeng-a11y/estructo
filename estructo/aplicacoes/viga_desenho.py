@@ -146,7 +146,7 @@ class _Viga:
         self.cortes = am.cortes(arm, res)
         self.ocupado: list[tuple] = []           # caixas (x0, x1, y0, y1) já ocupadas por barras rebatidas e cotas
         self._pontas: list = []
-        self._textos_na_face: list[tuple] = []    # caixas de «(costela)» e da letra do corte: só as linhas das faces as evitam
+        self._textos_na_face: list[tuple] = []    # caixas de «(costela)» e da letra do corte, para `_sem_textos`
         self.cotas_pontas: list = []              # (s da ponta, s da face, valor cm, y da cota)
 
     def yt(self, s_m: float) -> float:

@@ -211,7 +211,7 @@ def test_importar_rpus_ilegivel_avisa_e_segue(tmp_path):
 
 @pytest.mark.parametrize("antigo", ["vazio", "com RPUs"])
 def test_importar_rpus_da_planta_que_mudou_de_numero(tmp_path, antigo):
-    """D-2970 (OBRA-7: 5 das 8 plantas protendidas): o arquivo do número antigo fica na pasta; vale o da grelha."""
+    """D-2663 (OBRA-7: 5 das 8 plantas protendidas): o arquivo do número antigo fica na pasta; vale o da grelha."""
     from types import SimpleNamespace
 
     from estructo.tqs.importar_rpus import importar_rpus

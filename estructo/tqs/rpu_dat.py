@@ -258,7 +258,7 @@ def rpus_vivas(dados_dat: bytes, indice: IndiceRPP) -> list[RegistroRPU]:
 
 
 def planta_atual(pasta: str | Path) -> int | None:
-    """O número nnnn do ``RPU-<nnnn>.DAT`` que vale na pasta do pavimento, ou None sem nenhum com dados (D-2970).
+    """O número nnnn do ``RPU-<nnnn>.DAT`` que vale na pasta do pavimento, ou None sem nenhum com dados (D-2663).
 
     Quando a planta muda de número (pavimento novo no edifício), o TQS deixa na pasta o ``RPU-<nnnn>.DAT`` do número antigo,
     vazio ou com as RPUs de antes, e às vezes o ``.RPP`` dele: na OBRA-7, 5 das 8 plantas protendidas têm dois. O atual é

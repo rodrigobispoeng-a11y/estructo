@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
+from estructo.aco import concordancia as cc
+from estructo.aco import dobrados as do
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
 from estructo.aco import perfil_malha as pm
@@ -388,13 +390,14 @@ class JanelaPerfilMEF(QWidget):
 
     # --- 3D ----------------------------------------------------------------------------------------------------------
     @staticmethod
-    def _corpos(malha: pm.Malha, u: np.ndarray | None = None, escala: float = 0.0) -> tuple[list[vl.Corpo], np.ndarray]:
+    def _corpos(secao, malha: pm.Malha, u: np.ndarray | None = None, escala: float = 0.0) -> tuple[list[vl.Corpo], np.ndarray]:
         dona = malha.chapa[malha.tira]
         pecas = []
         for i, c in enumerate(malha.contorno.chapas):
             k = int(np.argmax(dona == i))
-            pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=c.t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),)))
-        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None)
+            pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=c.t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),), barra=""))
+        raios = {"": cc.da_secao(secao)} if secao.forma in ("I", "U", "L") and not do.e_dobrada(secao) else {}      # a linha média do dobrado já traz a curva
+        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None, raios=raios)
         return vl.corpos(g, malha.nos, malha.quads, dona, u, escala), dona
 
     def _previa(self, secao) -> None:
@@ -405,7 +408,7 @@ class JanelaPerfilMEF(QWidget):
             self.estado.definir(FALHA, str(erro))
             self.calcular_bt.setEnabled(False)
             return
-        self.vista.mostrar(self._corpos(m)[0])
+        self.vista.mostrar(self._corpos(secao, m)[0])
         self.vista.vista_inicial()
 
     def redesenhar(self) -> None:
@@ -424,7 +427,7 @@ class JanelaPerfilMEF(QWidget):
             v, titulo, maximo = None, "relativo", 1.0
         else:
             v, titulo, maximo = (c.tensao if qual == TENSAO else c.colapso.tensao), "MPa", None
-        lista, dona = self._corpos(m, u, escala)
+        lista, dona = self._corpos(r.secao, m, u, escala)
         if v is None:
             no = np.linalg.norm(u[:, :3], axis=1) / maior
             campo = {x.nome: no for x in lista}

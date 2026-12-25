@@ -408,8 +408,8 @@ def _p(nome: str):
 
 def _raio(nome: str) -> float:
     """mm, da mesa ao começo da parte plana da alma."""
-    from estructo.aco.secoes import secao
-    return secao(nome).raio * 1000.0 if _p(nome).familia == pf.W_HP else lg.perna_minima(_p(nome).tw)
+    p = _p(nome)
+    return 1000.0 * pf.distancia_k(p) - p.tf if p.familia in (pf.W_HP, pf.U_LAMINADO) else lg.perna_minima(p.tw)
 
 
 def _aco_do_perfil(edificio, criterios, nome: str) -> str:

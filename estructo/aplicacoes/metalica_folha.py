@@ -258,7 +258,7 @@ def _arestas(c: fb.Conjunto):
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
     else:
-        geratrizes = secao
+        geratrizes = [(u * 1000, v * 1000) for u, v in pf.contorno_vivo(p)]        # as faces: o raio não tem aresta (MET.33)
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]

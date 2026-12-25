@@ -16,8 +16,9 @@ Origem (consultada em 24/12/2026):
   a tabela traz a massa do tubo redondo de que eles são formados, até 7 % acima da seção acabada.
 - U dobrado: catálogo Marcegaglia do Brasil (setembro de 2020) e solucoesmagis.com; Ue: fabricadoprojeto.com.br.
 
-As mesas do U laminado são inclinadas de fábrica e aqui têm espessura constante; os cantos saem vivos, sem os raios de
-laminação e de dobra. A massa é sempre a publicada, nunca a do desenho.
+MET.33: `contorno` e `vazio` dão a seção real, com os raios de laminação e de dobra e as mesas inclinadas do U laminado; são o
+ponto único de quem desenha ou exporta um perfil. `contorno_vivo` e `retangulos` dão a seção de cantos vivos e mesas de espessura
+constante, para as contas que a pedem. A massa é sempre a publicada, nunca a do desenho.
 """
 from __future__ import annotations
 
@@ -342,8 +343,8 @@ def retangulos(p: Perfil) -> list[tuple[float, float, float, float]]:
     return r + ([(x - tw, x, -y, -y + d), (x - tw, x, y - d, y)] if p.forma == "Ue" else [])
 
 
-def contorno(p: Perfil) -> list[tuple[float, float]]:
-    """Contorno anti-horário da seção (m), na posição de `retangulos`. Nos tubos é o de fora: o furo está em `vazio`."""
+def contorno_vivo(p: Perfil) -> list[tuple[float, float]]:
+    """O contorno (m) sem raios e com as mesas de espessura constante, na posição de `retangulos`. Desenho e exportação usam `contorno`."""
     x, y, tw, tf, d = p.b / 2000, p.h / 2000, p.tw / 1000, p.tf / 1000, p.enrijecedor / 1000
     if p.forma == "L":
         return [(-x, -y), (x, -y), (x, -y + tf), (-x + tw, -y + tf), (-x + tw, y), (-x, y)]
@@ -362,11 +363,124 @@ def contorno(p: Perfil) -> list[tuple[float, float]]:
             (x - tw, y - tf), (x - tw, y - d), (x, y - d), (x, y), (-x, y)]
 
 
-def _circulo(raio: float, lados: int = 48) -> list[tuple[float, float]]:
-    return [(raio * math.cos(2 * math.pi * k / lados), raio * math.sin(2 * math.pi * k / lados)) for k in range(lados)]
+# MET.33: raios que os catálogos não trazem (D-3450)
+_POL = 25.4
+INCLINACAO_DA_MESA_U = 1 / 6                    # 16 2/3 %, a face de dentro da mesa do perfil U padrão americano
+# raio entre as abas da cantoneira, pela aba (mm). De 2" em diante, a distância k menos a espessura das tabelas do AISC; abaixo, o r1 da
+# ISO 657-1 na aba vizinha. O raio da ponta é a metade, como na ISO 657-1.
+_RAIO_DA_CANTONEIRA = ((25.4, 3.5), (31.75, 5.0), (38.1, 6.0), (63.5, 6.35), (101.6, 9.525), (152.4, 12.7), (math.inf, 15.875))
+PASSO_DO_ARCO = 18.0                            # graus: abaixo dos 20 em que o 3D e as vistas passam a desenhar aresta
+
+
+def raio_de_concordancia(p: Perfil) -> float:
+    """Raio (m) entre a alma e a mesa do W e do HP, tirado da área publicada."""
+    falta = p.area * 1e-4 - (2 * p.b * p.tf + (p.h - 2 * p.tf) * p.tw) * 1e-6
+    return math.sqrt(max(falta, 0.0) / (4 * (1 - math.pi / 4)))
+
+
+def raio_da_cantoneira(aba: float) -> float:
+    """(mm) Entre as abas da cantoneira laminada, pela largura da aba (mm)."""
+    return next(r for ate, r in _RAIO_DA_CANTONEIRA if aba <= ate + 0.01)
+
+
+def raios(p: Perfil) -> tuple[float, float]:
+    """(m) Entre a alma e a mesa, ou entre as abas, e o da ponta da mesa ou da aba; nos dobrados e nos tubos com costura, o de dentro e o
+    de fora da dobra. (0, 0) nos soldados e no tubo redondo.
+
+    No U laminado, a regra do padrão americano: a menor alma da altura mais 0,10 pol. entre a alma e a mesa e 0,6 dessa alma na ponta."""
+    if p.familia == W_HP:
+        return raio_de_concordancia(p), 0.0
+    if p.familia == CANTONEIRA:
+        r = raio_da_cantoneira(p.b)
+        return r / 1000, min(r / 2, 0.9 * p.tf) / 1000
+    if p.familia == U_LAMINADO:
+        alma = min(_n(q.split()[4]) for q in _linhas(_U_LAMINADO) if abs(_n(q.split()[2]) - p.h) < 0.01)
+        return (alma + 0.1 * _POL) / 1000, 0.6 * alma / 1000
+    if p.forma in ("U", "Ue", "TR"):
+        return p.tw / 1000, 2 * p.tw / 1000
+    return 0.0, 0.0
+
+
+def contorno(p: Perfil) -> list[tuple[float, float]]:
+    """Contorno anti-horário da seção real (m), com o centro da caixa na origem, alma vertical, o U aberto para +x e a cantoneira com o
+    canto embaixo, à esquerda. Cada arco vai em cordas de até `PASSO_DO_ARCO`. Nos tubos é o de fora: o furo está em `vazio`."""
+    return list(_real(p)[0])
 
 
 def vazio(p: Perfil) -> list[tuple[float, float]]:
     """Contorno anti-horário do furo dos tubos (m); vazio nas seções abertas."""
+    return list(_real(p)[1])
+
+
+def geratrizes(p: Perfil) -> frozenset[int]:
+    """Os vértices do `contorno` que viram linha ao longo da barra: as quinas e onde começa e acaba cada dobra de fora. Os raios entre a alma
+    e a mesa, as pontas arredondadas e o tubo redondo não têm linha: a superfície continua."""
+    return _real(p)[2]
+
+
+def linhas_do_lance(nome: str, n: int) -> frozenset[int] | range:
+    """As `geratrizes` do pilar do perfil `nome`; todos os `n` vértices quando não é perfil ou o contorno é outro."""
+    p = catalogo().get(nome)
+    return geratrizes(p) if p is not None and len(_real(p)[0]) == n else range(n)
+
+
+def distancia_k(p: Perfil) -> float:
+    """(m) Da face de fora da mesa até onde a alma do I ou do U laminado volta a ser reta; nas outras formas, a espessura da mesa."""
+    if p.forma != "I" and p.familia != U_LAMINADO:
+        return p.tf / 1000
+    face = p.tw / 2000 if p.forma == "I" else (p.tw - p.b / 2) / 1000
+    return p.h / 2000 - max(y for x, y in _real(p)[0] if abs(x - face) < 1e-9)
+
+
+@lru_cache(maxsize=None)
+def _real(p: Perfil) -> tuple[tuple, tuple, frozenset]:
+    vivo, furo, (r, r2) = contorno_vivo(p), vazio_vivo(p), raios(p)
+    if not r:
+        return tuple(vivo), tuple(furo), frozenset(() if p.forma == "TC" else range(len(vivo)))
+    if p.familia == U_LAMINADO:                              # a espessura do catálogo é a do meio do trecho livre da mesa
+        cai = INCLINACAO_DA_MESA_U * (p.b - p.tw) / 2000
+        vivo = [(x, y + {2: -cai, 3: cai, 4: -cai, 5: cai}.get(k, 0.0)) for k, (x, y) in enumerate(vivo)]
+        dentro, fora, dobras = (3, 4), (2, 5), ()
+    elif p.forma == "L":
+        dentro, fora, dobras = (3,), (2, 4), ()
+    elif p.forma == "I":
+        dentro, fora, dobras = (3, 4, 9, 10), (), ()
+    else:
+        dentro, dobras = {"U": ((3, 4), (0, 7)), "Ue": ((4, 5, 6, 7), (0, 1, 10, 11)), "TR": ((), (0, 1, 2, 3))}[p.forma]
+        fora = dobras
+    pontos, linhas = _com_arcos(vivo, dict.fromkeys(dentro, r) | dict.fromkeys(fora, r2), dobras)
+    return pontos, _com_arcos(furo, dict.fromkeys(range(len(furo)), r), ())[0], linhas
+
+
+def _com_arcos(pontos, raio_em: dict[int, float], dobras) -> tuple[tuple, frozenset]:
+    """(o contorno com o vértice k trocado pelo arco de raio `raio_em[k]` tangente aos dois lados, as `geratrizes` dele)."""
+    saida, linhas = [], set()
+    for k, (x, y) in enumerate(pontos):
+        r = raio_em.get(k, 0.0)
+        if r <= 0.0:
+            linhas.add(len(saida))
+            saida.append((x, y))
+            continue
+        a, b = ((q[0] - x, q[1] - y) for q in (pontos[k - 1], pontos[(k + 1) % len(pontos)]))
+        a, b = ((u / math.hypot(u, v), v / math.hypot(u, v)) for u, v in (a, b))
+        meio = math.acos(a[0] * b[0] + a[1] * b[1]) / 2                         # metade do ângulo entre os dois lados
+        ate, fundo = r / math.tan(meio), r / math.sin(meio)                     # do vértice à tangência e ao centro
+        cx, cy = (x + (a[0] + b[0]) / (2 * math.cos(meio)) * fundo, y + (a[1] + b[1]) / (2 * math.cos(meio)) * fundo)
+        px, py = x + ate * a[0] - cx, y + ate * a[1] - cy
+        giro = math.copysign(math.pi - 2 * meio, px * (y + ate * b[1] - cy) - py * (x + ate * b[0] - cx))
+        n = max(1, math.ceil(math.degrees(abs(giro)) / PASSO_DO_ARCO - 1e-9))
+        if k in dobras:
+            linhas |= {len(saida), len(saida) + n}
+        saida += [(cx + px * math.cos(giro * i / n) - py * math.sin(giro * i / n), cy + px * math.sin(giro * i / n) + py * math.cos(giro * i / n))
+                  for i in range(n + 1)]
+    return tuple(saida), frozenset(linhas)
+
+
+def _circulo(raio: float, lados: int = 48) -> list[tuple[float, float]]:
+    return [(raio * math.cos(2 * math.pi * k / lados), raio * math.sin(2 * math.pi * k / lados)) for k in range(lados)]
+
+
+def vazio_vivo(p: Perfil) -> list[tuple[float, float]]:
+    """O furo dos tubos (m) sem os raios dos cantos; vazio nas seções abertas."""
     x, y = p.b / 2000 - p.tw / 1000, p.h / 2000 - p.tf / 1000
     return _circulo(x) if p.forma == "TC" else [(-x, -y), (x, -y), (x, y), (-x, y)] if p.forma == "TR" else []

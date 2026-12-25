@@ -657,7 +657,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 lados = ((mxa[c], solta),)
                 if telha:                                                         # My negativo comprime a mesa de cima, a da telha
                     # F.4: com o momento mudando de sinal no vão, alguma peça apoia a terça no meio, e em volta dela não é a sucção
-                    anexo = not isinstance(sob_telha, str) and mx[c].min() >= -tol
+                    anexo = not isinstance(sob_telha, str) and not te.tc.trocas_de_sinal(mx[c])
                     presa = _rd_mx(s, aco, dobrado, 0.0, 1.0)
                     lados = ((np.where(mx[c] < 0, mxa[c], 0.0), presa),
                              (np.where(mx[c] > 0, mxa[c], 0.0), max(solta, sob_telha, key=lambda q: q.rd) if anexo else solta))

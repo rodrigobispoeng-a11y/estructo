@@ -334,7 +334,7 @@ def _casos_mx(t: _Terca, e: Esforcos) -> list[_Caso]:
         if d.inflexao_trava:
             cortes = sorted({*cortes, *(z for z in zeros if a + TOL < z < b - TOL)})
         # mais inflexões que as da continuidade: uma peça apoia a terça no meio do vão, e em volta dela o momento não é o da sucção (F.4)
-        no_meio = sum(linha.apoios[i] + TOL < z < linha.apoios[i + 1] - TOL for z in zeros) > (i > 0) + (i < len(t.perfis) - 1)
+        no_meio = trocas_de_sinal(e.mx[_dentro(e, linha.apoios[i], linha.apoios[i + 1])]) > (i > 0) + (i < len(t.perfis) - 1)
         telha = None if no_meio else _anexo_f(t, i)
         for p, q in itertools.pairwise(cortes):
             apoio, vao = entre(p, q, -1)
@@ -342,6 +342,12 @@ def _casos_mx(t: _Terca, e: Esforcos) -> list[_Caso]:
                 vao = replace(vao, r=telha)
             saida += [apoio, vao]
     return saida
+
+
+def trocas_de_sinal(m: np.ndarray) -> int:
+    """Quantas vezes o momento muda de sinal, sem os trechos abaixo de 1 % do maior, como o resíduo das pontas rotuladas."""
+    s = np.sign(m[np.abs(m) > 0.01 * np.abs(m).max(initial=0.0)])
+    return int(np.count_nonzero(s[1:] != s[:-1]))
 
 
 def _entre_inflexoes(e: Esforcos, zeros: list[float], linha: Linha, i: int) -> np.ndarray:

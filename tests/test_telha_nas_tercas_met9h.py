@@ -1,6 +1,7 @@
 """MET.9h: a telha como travamento das terças do edifício metálico (D-3321).
 
 Oráculo: a mesma terça na calculadora, onde a mesa contida e o Anexo F foram conferidos na MET.9 e na MET.9b, com esforços de outro caminho."""
+import numpy as np
 import pytest
 
 from estructo.aco import barra_carregada as bc
@@ -117,3 +118,9 @@ def test_galpao_as_duas_aguas_e_so_as_tercas():
         else:
             assert q.verificacoes == sem[q.nome].verificacoes
     assert sum(q.tipo == "Terça" for q in com.perfis) == 27
+
+
+def test_residuo_na_ponta_rotulada_nao_e_troca_de_sinal():
+    """O pórtico deixa um resto de sinal contrário na ponta rotulada; ele não tira o Anexo F da terça."""
+    assert tc.trocas_de_sinal(np.array([0.001, -3.9, -1.9, 2.7, 4.8])) == 1
+    assert tc.trocas_de_sinal(np.array([-3.9, 2.7, -1.0, 2.7, -3.9])) == 4 and tc.trocas_de_sinal(np.zeros(4)) == 0

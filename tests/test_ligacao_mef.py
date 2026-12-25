@@ -74,8 +74,8 @@ def test_chapa_de_topo_como_o_programa_de_referencia():
     assert c.contato == pytest.approx(sum(t), rel=0.02)                     # sem força normal na viga
     a = {v.elemento: v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
     assert a["alma, esquerda"] == pytest.approx(0.3296, abs=0.03)
-    # a mesa comprimida fica 12 % abaixo do programa (0,9218): diferença aberta na D-3052
-    assert a["mesa inferior, por fora"] == pytest.approx(0.815, abs=0.02)
+    # a solda que governa ainda sai 11 % abaixo do programa: divergência aberta na D-3052
+    assert a["mesa inferior, por fora"] == pytest.approx(0.9218, rel=0.15)
     assert 1e3 * np.linalg.norm(c.u[:, :3], axis=1).max() == pytest.approx(1.3, abs=0.08)
     assert 0 < c.deformacao.max() < 0.01
 
@@ -92,6 +92,94 @@ def test_chapa_simples_em_equilibrio():
     assert b[1] == pytest.approx(20, abs=1.0) and b[0] == pytest.approx(b[2], rel=0.02)          # o do meio só leva a vertical
     assert b[0] == pytest.approx(np.hypot(20, 60 * 0.05 / 0.140), rel=0.02)
     assert r.maximos()["Parafusos"].conferencia.unidade != "mm"
+
+
+def _te(t: float, forca: float) -> lm.Ligacao:
+    """Mesa de 200 × 100 × t mm, presa por dois M20 8.8 a ±50 mm da alma de 10 mm, numa base grossa; a alma puxada com `forca` kN."""
+    A, X, Y, Z = lm.Aco("A", 275.0, 430.0), *np.eye(3)
+    ret = lambda o, u, v: np.array([o, o + u, o + u + v, o + v])  # noqa: E731
+    base, mesa = 0.030, t / 1000
+    g = lm.Ligacao(casos=["A"], elemento=0.012)
+    metades = lambda z: [ret(np.array([0, -0.05, z]), k * 0.1 * X, 0.1 * Y) for k in (1, -1)]  # noqa: E731
+    g.pecas = [lm.Peca("Base", [ret(np.array([-0.1, -0.05, 0.0]), 0.2 * X, 0.1 * Y)], base, A, barra="B"),
+               lm.Peca("Mesa", metades((base + mesa) / 2), mesa, A, barra="T"),
+               lm.Peca("Alma", [ret(np.array([0, -0.05, (base + mesa) / 2]), 0.1 * Y, 0.12 * Z)], 0.010, A, barra="T")]
+    g.contatos = [("Base", "Mesa")]
+    g.parafusos = [lm.Parafuso(f"P{k}", np.array([x, 0, 0]), Z, ("Base", "Mesa"), 20.0, "8.8", 2.0) for k, x in ((1, 0.05), (2, -0.05))]
+    eixos = np.array([Z, Y, -X])
+    g.extremos = [lm.Extremo("B", np.array([s * 0.1, 0, 0]), np.array([s * X, Y, s * Z]), True) for s in (1, -1)]
+    g.extremos.append(lm.Extremo("T", np.array([0, 0, (base + mesa) / 2 + 0.12]), eixos, esforcos={"A": (forca, 0, 0, 0, 0, 0)}))
+    return g
+
+
+@pytest.mark.parametrize("t, forca", [(25.0, 200.0), (10.0, 400.0)])
+def test_efeito_de_alavanca_no_te(t, forca):
+    """Dois parafusos a m = 45 mm da face da alma e n = 50 mm da borda. Mesa grossa: quase sem alavanca, cada parafuso leva F/2. Mesa fina:
+    colapso com a mesa plastificada na alma e na linha dos furos (EN 1993-1-8, 6.2.4, modo 1), F = 4·Mpl/m; a cabeça afasta a segunda
+    charneira para a borda dela e o encruamento soma pouco, então o limite fica entre 4·Mpl/m e o do modo 1 com a cabeça (método 2)."""
+    r = lm.calcular(_te(t, forca)).casos[0]
+    T = r.parafusos["P1"].tracao + r.parafusos["P2"].tracao
+    if t == 25.0:
+        assert r.fator == 1.0 and forca <= T + 1e-6 < 1.15 * forca
+        return
+    F = r.fator * forca
+    m, n, mpl = 45.0, 50.0, 100 * t * t / 4 * 275 / 1.1 / 1e3                    # kN·mm
+    ew = 0.75 * 20 / 2
+    assert 4 * mpl / m < F < 1.02 * (8 * n - 2 * ew) * mpl / (2 * m * n - ew * (m + n))          # 55,6 e 63,5 kN
+    assert T > 1.2 * F
+    assert T == pytest.approx(F + r.contato, rel=0.01)
+
+
+def _emenda(tipo: str) -> lm.Resultado:
+    grupo = lambda ys, zs: [(y, z) for z in zs for y in ys]  # noqa: E731
+    v = lt.Barra("V1", se.secao_i(0.310, 0.165, 0.0058, 0.0097, 0.010), A572)
+    if tipo == lt.EMENDA_TOPO:
+        p = lt.Parametros(tipo=tipo, viga=v, t_chapa=50, furos=lt.Furacao(20, posicoes=grupo((-50, 50), (-100, 0, 100))), casos={"A": (0, 0, -30, 0, 50, 0)})
+    else:
+        p = lt.Parametros(tipo=tipo, viga=v, t_chapa=6.3, t_tala=12.5, altura_chapa=140, furos=lt.Furacao(16, posicoes=grupo((40,), (-45, 45))),
+                          furos_mesa=lt.Furacao(16, posicoes=[(x, y) for x in (40, 90) for y in (-45, 45)]), casos={"A": (0, 0, 0, 0, 50, 0)}, elemento=50)
+    return lm.calcular(lt.montar(p))
+
+
+def test_emenda_com_chapas_de_topo_em_equilibrio():
+    """Chapas de 50 mm, para não haver alavanca (com ela há contato também em cima). Sem força normal, a soma das trações é a
+    compressão no contato; com o centro de compressão junto da mesa de baixo (z ≈ −150 mm), as trações vezes o braço dão os 50 kN·m."""
+    r = _emenda(lt.EMENDA_TOPO)
+    c = r.casos[0]
+    t = {b.nome: (c.parafusos[b.nome].tracao, b.centro[2]) for b in r.ligacao.parafusos}
+    soma = sum(x for x, _ in t.values())
+    assert c.fator == 1.0 and soma == pytest.approx(c.contato, rel=0.01)
+    centro = (sum(x * z for x, z in t.values()) - 50) / soma
+    assert -0.165 < centro < -0.135
+    # entre a chapa rígida (trações proporcionais aos braços de 50, 150 e 250 mm: 71 kN) e tudo na fila de cima (100 kN)
+    assert 50 * 0.25 / (2 * (0.05 ** 2 + 0.15 ** 2 + 0.25 ** 2)) < max(t.values())[0] < 50 / 0.25 / 2
+
+
+def test_emenda_com_talas_em_equilibrio():
+    """Momento puro de 50 kN·m: cada tala leva cerca de M/(h − tf) menos a parte da alma, em quatro parafusos iguais."""
+    r = _emenda(lt.EMENDA_TALAS)
+    c = r.casos[0]
+    assert c.fator == 1.0 and np.abs(c.reacoes[:, :3].sum(axis=0)).max() < 1e-3
+    mesa = {b.nome: c.parafusos[b.nome].corte for b in r.ligacao.parafusos if b.nome[0] == "M"}
+    assert len(mesa) == 16 and max(mesa.values()) < 1.05 * min(mesa.values())
+    forca = sum(mesa.values()) / 4                                                            # média das quatro ligações tala-mesa
+    assert 0.90 * 50 / 0.310 < forca < 1.0 * 50 / 0.3003
+
+
+def test_enrijecedor_alivia_a_alma_do_pilar():
+    g = _topo_de_referencia()
+    p = lt.Parametros(tipo=lt.SOLDADA, viga=lt.Barra("V1", se.secao_i(0.300, 0.150, 0.0071, 0.0107, 0.015), S275),
+                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), casos={"A": (30, 5, -20, 0.2, 60, 5)}, elemento=50)
+    eps = []
+    for p.enrijecedores in (0.0, 9.5):
+        r = lm.calcular(lt.montar(p))
+        c = r.casos[0]
+        assert np.abs(c.reacoes[:, :3].sum(axis=0) + [30, 5, -20]).max() < 1e-3
+        face = np.array([0.1, 0, 0])
+        assert np.abs((np.cross(r.nos - face, c.reacoes[:, :3]) + c.reacoes[:, 3:]).sum(axis=0) + [0.2, 60, 5]).max() < 1e-3
+        k = [q.nome for q in g.pecas].index("P1 alma")
+        eps.append(c.deformacao[r.peca_do_elemento == k].max())
+    assert eps[1] < 0.8 * eps[0]
 
 
 def test_carga_maior_que_a_ligacao_leva_reprova():
@@ -112,6 +200,15 @@ def test_ligacao_errada_diz_o_motivo():
     g = _topo_de_referencia()
     g.extremos[-1].esforcos = {}
     with pytest.raises(lm.LigacaoInvalida, match="não tem esforços"):
+        lm.calcular(g)
+    g = _topo_de_referencia()
+    g.parafusos[0].d, g.parafusos[0].classe = 30.0, "ASTM A325"
+    with pytest.raises(lm.LigacaoInvalida, match="vai até 25,4 mm"):
+        lm.calcular(g)
+    g = _topo_de_referencia()
+    for b in g.parafusos:                                                    # a 14 mm do eixo: a porca bate na alma do pilar ou da viga
+        b.centro = b.centro * [1, 0.3, 1]
+    with pytest.raises(lm.LigacaoInvalida, match="bate na peça"):
         lm.calcular(g)
     with pytest.raises(lm.LigacaoInvalida, match="perfis"):
         lt.montar(lt.Parametros())

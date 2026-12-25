@@ -301,6 +301,8 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     E, c, d = g.e * 1000, lig.classe(b.classe), b.d / 1000
     if len(b.pecas) < 2:
         raise LigacaoInvalida(f"o parafuso {b.nome} atravessa menos de duas peças")
+    if b.d > c.d_max + 0.05:
+        raise LigacaoInvalida(f"a classe {c.nome} vai até {c.d_max:.1f} mm de diâmetro; o parafuso {b.nome} tem {b.d:.1f} mm".replace(".", ","))
     eixo = _base(np.asarray(b.eixo, float))
     n = eixo[0]
     ang = 2 * np.pi * (np.arange(8) + 0.39) / 8
@@ -311,6 +313,9 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     pos = [float(n @ x) for x in centros]
     if sorted(pos) != pos:
         raise LigacaoInvalida(f"as peças do parafuso {b.nome} não estão na ordem em que ele as atravessa")
+
+    _caber(g, b, centros[0] - n * pecas[0].t / 2, -n)
+    _caber(g, b, centros[-1] + n * pecas[-1].t / 2, n)
 
     def ponto(k: int, lado: float) -> lg.Ponto:
         q = lg.ponto(chapas[b.pecas[k]], centros[k] + circulo, n * lado * pecas[k].t / 2)
@@ -323,11 +328,26 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     h = L.novo(ponto(0, 1), ponto(len(pecas) - 1, -1), eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(b.d) / haste, 0.0, 0.0, fy_abre=resist_t))
     cortes = []
     for k in range(len(pecas) - 1):
-        flex = 1 / (16 * d * d * c.fub * 1000 / 0.016)
+        flex = 1 / (8 * d * d * c.fub * 1000 / 0.016)                                   # a tabela dá filas de dois parafusos: metade em cada
         for p in (pecas[k], pecas[k + 1]):
-            flex += 1 / (24 * d * 2.5 * min(1.5 * p.t / 0.016, 2.5) * p.aco.fu * 1000)
+            flex += 1 / (12 * d * 1.25 * min(1.5 * p.t / 0.016, 2.5) * p.aco.fu * 1000)
         cortes.append(L.novo(ponto(k, 1), ponto(k + 1, -1), eixo, lg.Lei(0.0, 0.0, 1 / flex, fy_corte=resist_v)))
     return h, cortes
+
+
+def _caber(g: Ligacao, b: Parafuso, face: np.ndarray, fora: np.ndarray) -> None:
+    """Recusa a cabeça ou a porca (hexágono de 1,5·d entre faces, 0,8·d de altura) que bate noutra peça."""
+    from shapely.geometry import LineString
+    d = b.d / 1000
+    for p in g.pecas:
+        n = p.normal
+        if p.nome in b.pecas or abs(n @ fora) > 0.999:
+            continue
+        r, e, o = _regiao(p)
+        pontos = [face + fora * d * k for k in (0.05, 0.8)]
+        if min(abs(float(n @ (q - o))) for q in pontos) < p.t / 2 + 0.866 * d and \
+                r.distance(LineString([(q - o) @ e[:2].T for q in pontos])) < 0.866 * d:
+            raise LigacaoInvalida(f"a cabeça ou a porca do parafuso {b.nome} bate na peça «{p.nome}»")
 
 
 def _solda(g: Ligacao, chapas, L: lg.Ligadores, s: Solda) -> list[tuple[int, float]]:

@@ -16,6 +16,7 @@ ACOES = (
     ("metalica.soldar", "soldar_pecas"),  # MET.25
     ("metalica.separar", "separar_pecas"),
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
+    ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
     ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
     ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
     ("metalica.ocultar_conjunto", lambda j: j.conjuntos.ocultar()),

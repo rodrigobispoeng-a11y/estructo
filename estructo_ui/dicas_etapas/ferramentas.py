@@ -44,8 +44,8 @@ DICAS = {
                            "do pórtico, fora do modelo.",
     "calculadora.furo_viga": "Calculadora de furo em viga: dispensa da verificação, seção com o furo e reforço (NBR 6118, "
                              "13.2.5.1), fora do modelo.",
-    "calculadora.perfil_metalico": "Calculadora de perfil metálico laminado, soldado ou tubular: esforços, flecha, aproveitamento e o "
-                                   "perfil mais leve (NBR 8800), fora do modelo.",
+    "calculadora.perfil_metalico": "Calculadora de perfil metálico laminado, soldado, tubular ou dobrado: esforços, flecha, aproveitamento, "
+                                   "terça com sucção e o perfil mais leve (NBR 8800 e NBR 14762), fora do modelo.",
     "calculadora.ligacao_metalica": "Calculadora de ligação metálica por elementos finitos: chapa de topo, viga soldada, chapa simples, "
                                     "cantoneiras, emendas, placa de base e nó de treliça (NBR 8800), fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",

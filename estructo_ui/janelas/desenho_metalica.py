@@ -1,4 +1,5 @@
-"""As janelas do editor de desenho das peças metálicas (MET.30): símbolo de solda, texto com moldura e cota. Só leem e devolvem valores."""
+"""As janelas do editor de desenho das peças metálicas (MET.30): símbolo de solda, texto com moldura, cota e, da MET.30b, corte e vista tirados do
+modelo. Só leem e devolvem valores."""
 from __future__ import annotations
 
 import math
@@ -305,3 +306,157 @@ class JanelaCota(_Janela):
 
     def valores(self) -> dict:
         return {"texto": self.texto.text().strip(), "altura": self.altura.value()}
+
+
+# --- vistas do modelo (MET.30b) ---------------------------------------------------------------------------------------------
+class AmostraDaVista(QWidget):
+    """Os traços da vista como ela vai sair, enquadrados."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("amostraDaVista")
+        self.setMinimumSize(480, 260)
+        self.tracos: list = []                                # (primitiva, encoberta)
+
+    def mostrar(self, tracos) -> None:
+        self.tracos = list(tracos)
+        self.update()
+
+    def paintEvent(self, _ev) -> None:  # noqa: N802
+        from estructo_ui.desenho2d.documento_vista import caminho_da_primitiva
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor("#FFFFFF"))
+        p.setPen(QPen(QColor(CORES.borda), 1.0))
+        p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        caminhos = [(caminho_da_primitiva(q), oculta) for q, oculta in self.tracos]
+        caixa = QRectF()
+        for c, _oculta in caminhos:
+            caixa = caixa.united(c.boundingRect().adjusted(0.0, 0.0, 1e-9, 1e-9))       # a linha reta tem caixa sem largura
+        if caixa.isEmpty():
+            return
+        k = min((self.width() - 30) / caixa.width(), (self.height() - 30) / caixa.height())
+        p.translate(self.width() / 2, self.height() / 2)
+        p.scale(k, -k)
+        p.translate(-caixa.center().x(), -caixa.center().y())
+        for c, oculta in sorted(caminhos, key=lambda x: not x[1]):
+            caneta = QPen(QColor("#8A93A3" if oculta else "#1E2633"), 0.9 if oculta else 1.3)
+            caneta.setCosmetic(True)
+            p.setPen(caneta)
+            p.drawPath(c)
+
+
+class _JanelaDoModelo(_Janela):
+    def _campos_da_vista(self, coluna: QVBoxLayout, escala: int, cotas: bool, ocultas: bool) -> QFormLayout:
+        from estructo.aplicacoes.metalica_vistas_da_peca import ESCALAS
+        form = QFormLayout()
+        self.escala = QComboBox()
+        self.escala.setObjectName("escalaDaVista")
+        for e in sorted({*ESCALAS, int(escala)}):
+            self.escala.addItem(f"1:{e}", e)
+        self.escala.setCurrentIndex(self.escala.findData(int(escala)))
+        form.addRow("Escala", self.escala)
+        coluna.addLayout(form)
+        self.cotas = QCheckBox("Com as cotas e as marcas das peças")
+        self.cotas.setObjectName("cotasDaVista")
+        self.cotas.setChecked(cotas)
+        self.ocultas = QCheckBox("Com as linhas encobertas, tracejadas")
+        self.ocultas.setObjectName("ocultasDaVista")
+        self.ocultas.setChecked(ocultas)
+        coluna.addWidget(self.cotas)
+        coluna.addWidget(self.ocultas)
+        return form
+
+    def valores(self) -> dict:
+        return {"escala": self.escala.currentData(), "cotas": self.cotas.isChecked(), "ocultas": self.ocultas.isChecked()}
+
+
+class JanelaCorte(_JanelaDoModelo):
+    """Como sai o corte: a escala, até onde ele vê e o que mostra. A linha se marca depois, no desenho."""
+    ATE_ONDE = (("Toda a peça depois do corte", "tudo"), ("Até o ponto clicado no lado para onde se olha", "clique"), ("Até a distância:", "distancia"))
+
+    def __init__(self, letra: str, escala: int = 10, cotas: bool = True, ocultas: bool = True, ate: str = "tudo", distancia: float = 100.0, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("janelaCorte")
+        self.setWindowTitle(f"Corte {letra}-{letra}")
+        coluna = QVBoxLayout(self)
+        dica = QLabel("Depois de OK, clique no começo e no fim da linha de corte, no lado para onde se olha e no lugar do corte.")
+        dica.setWordWrap(True)
+        coluna.addWidget(dica)
+        form = self._campos_da_vista(coluna, escala, cotas, ocultas)
+        self.ate = QComboBox()
+        self.ate.setObjectName("ateOndeVe")
+        for rotulo, valor in self.ATE_ONDE:
+            self.ate.addItem(rotulo, valor)
+        self.ate.setCurrentIndex(self.ate.findData(ate))
+        self.distancia = QDoubleSpinBox()
+        self.distancia.setObjectName("distanciaDoCorte")
+        self.distancia.setRange(1.0, 100000.0)
+        self.distancia.setDecimals(0)
+        self.distancia.setSuffix(" mm")
+        self.distancia.setValue(distancia)
+        self.ate.currentIndexChanged.connect(lambda _k: self._ligar())
+        form.addRow("O corte mostra", self.ate)
+        form.addRow("Distância", self.distancia)
+        self._botoes(coluna, "OK")
+        self._ligar()
+
+    def _ligar(self) -> None:
+        self.distancia.setEnabled(self.ate.currentData() == "distancia")
+
+    def valores(self) -> dict:
+        return super().valores() | {"ate": self.ate.currentData(), "distancia": self.distancia.value()}
+
+
+class JanelaVista(_JanelaDoModelo):
+    """De que lado a peça é vista, com a prévia. `desenhar(olhar, escala, cotas, ocultas)` devolve os traços ou levanta a recusa;
+    `sugerir(olhar)`, a escala que entra ao trocar de vista, até se escolher outra."""
+
+    def __init__(self, olhares, perspectivas, desenhar, sugerir, olhar: str = "", escala: int = 10, cotas: bool = True, ocultas: bool = True, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("janelaVistaDaPeca")
+        self.setWindowTitle("Criar vista")
+        self._desenhar = desenhar
+        self._planas = set(olhares)
+        coluna = QVBoxLayout(self)
+        self.amostra = AmostraDaVista()
+        coluna.addWidget(self.amostra, 1)
+        form = self._campos_da_vista(coluna, escala, cotas, ocultas)
+        self.olhar = QComboBox()
+        self.olhar.setObjectName("olharDaVista")
+        for n in olhares:
+            self.olhar.addItem(n, n)
+        self.olhar.insertSeparator(self.olhar.count())
+        for n in perspectivas:
+            self.olhar.addItem(n, n)
+        self.olhar.setCurrentIndex(max(0, self.olhar.findData(olhar)))
+        form.insertRow(0, "Vista", self.olhar)
+        self._botoes(coluna, "Inserir")
+        self._sugerir, self._escolhida = sugerir, False
+        self.escala.activated.connect(lambda _k: setattr(self, "_escolhida", True))
+        self.olhar.currentIndexChanged.connect(lambda _k: self._trocou())
+        self.ocultas.toggled.connect(lambda _v: self._mudou())
+        self.escala.currentIndexChanged.connect(lambda _k: self._mudou())
+        self._mudou()
+
+    def _trocou(self) -> None:
+        if not self._escolhida and self.olhar.currentData():
+            self.escala.setCurrentIndex(self.escala.findData(self._sugerir(self.olhar.currentData())))
+        self._mudou()
+
+    def _mudou(self) -> None:
+        from estructo.desenho.comandos_documento import ComandoRecusado
+        plana = self.olhar.currentData() in self._planas
+        for w in (self.cotas, self.ocultas):
+            w.setEnabled(plana)
+        v = self.valores()
+        try:
+            self.amostra.mostrar(self._desenhar(v["olhar"], v["escala"], False, v["ocultas"]))
+        except ComandoRecusado as recusa:
+            self.amostra.mostrar(())
+            self._avisar([str(recusa)])
+        else:
+            self._avisar([])
+
+    def valores(self) -> dict:
+        return {"olhar": self.olhar.currentData()} | super().valores()

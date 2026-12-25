@@ -128,6 +128,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
                   fracao_vao_apoio_sem_negativo=float(valor("vigas_fracao_vao_apoio_sem_negativo")),      # D-3134
+                  compatibilizacao=(getattr(viga, "detalhar", "") == el.DETALHAR_VIGA[2]                   # D-3152
+                                    and bool(valor("vigas_compatibilizacao_armadura_minima"))),
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   torcao_leitura_tqs=bool(valor("vigas_torcao_leitura_tqs")),                  # VI.11c3b (D-2438)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
@@ -1146,7 +1148,8 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     if "b" in d:
         return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
     if "bw" in d:
-        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0) + d.get("b_esq_inf", 0.0)
+                 + d.get("b_dir_inf", 0.0))
         return 2 * sec.area / u * 100.0
     return None
 

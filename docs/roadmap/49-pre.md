@@ -83,7 +83,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: D-2971. As etapas por quadro, com vento e laje na montagem, vêm com a PRE.10
 - [ ] PRE.13b Pilar: espera ou bainha da armadura da capa na fôrma, cintamento do topo e armadura da face × tirante do consolo
 - [ ] PRE.13c Pino dos consolos (o desenho saiu com a PRE.13, D-2972): cálculo, barra na armadura do consolo e furo na viga
-- [ ] PRE.14 Cálice em bloco e sapata: paredes lisas ou rugosas, embutimento, paredes e punção na montagem, também como calculadora
+- [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
+  calculadora
+- [ ] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
 
 **E. Produzir e montar**
 

@@ -10,4 +10,4 @@ Botão «Elementos finitos» na calculadora «Perfil metálico»: abre a barra d
 
 Testes: `tests/test_perfil_elementos_finitos_janela.py` (8). Capturas: `docs/capturas/MET.24b-*.png` (roteiro `tools/bench/capturar_met24.py`).
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
+VALIDADO por Eng. Rodrigo em 25/12/2026: tela aprovada.

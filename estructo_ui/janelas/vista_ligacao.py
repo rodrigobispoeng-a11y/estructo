@@ -373,6 +373,10 @@ class VistaLigacao(VistaMEF):
         self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()
 
+    def girar(self, graus: float) -> None:
+        """A câmera anda em volta da ligação, para a direita da tela."""
+        self.ren.GetActiveCamera().Azimuth(graus)
+
     # ------------------------------------------------------------------ memorial
     def imagem_do_memorial(self, w: int, h: int) -> QImage:
         if self.na_tela:

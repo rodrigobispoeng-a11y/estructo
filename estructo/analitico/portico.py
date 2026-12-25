@@ -84,7 +84,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
                   "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
-                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular",
+                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -1936,6 +1936,7 @@ class _Gerador:
         furo_na_viga = False
         lados = []
         lajes_lados = []
+        so_flexao_vi, fina_vi = [], False                   # D-2985: lados com a mesa da capa só na flexão (Modelo VI)
         for n in ((-d[1], d[0]), (d[1], -d[0])):            # esquerda, direita
             ts = r.b / 2 + 0.01
             q = (m[0] + n[0] * ts, m[1] + n[1] * ts)
@@ -1965,16 +1966,23 @@ class _Gerador:
                 # D-1415: no Modelo VI a nervurada e a treliçada não dão mesa à viga, como o TQS V26 (vigas ao lado
                 # delas retangulares no FOR000xMSE.GRE da OBRA-9 e da OBRA-10); a laje já está no pórtico (ADR-0016)
                 capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
-                if (self.p("portico_mesa_capa_fina_vi_retangular") >= 0.5
-                        and capa < self.p("portico_mesa_capa_minima") - pg.TOL):
+                fina = capa < self.p("portico_mesa_capa_minima") - pg.TOL
+                if (capa > pg.TOL and self.p("portico_mesa_capa_nervurada") >= 0.5
+                        and self.p("grelha_mesa_vi_na_flexao") >= 0.5):
+                    # D-2985 (OBRA-10, VIGAS/RELGER.LST do TQS V26 em Modelo VI): sem mesa só na rigidez; a flexão usa a
+                    # mesa da capa (Esp.LS 0,04, BCs 1,28 na V306), como no Modelo IV (D-2326b)
+                    so_flexao_vi.append(len(lados))
+                    fina_vi = fina_vi or fina
+                elif self.p("portico_mesa_capa_fina_vi_retangular") >= 0.5 and fina:
                     # D-2046 (OBRA-9, FOR0001.POR do TQS V26 em Modelo VI): como no IV (D-1557), a capa fina de um lado
                     # deixa a viga RETANGULAR também do lado da maciça: as 82 barras de viga entre maciça e treliçada
                     # saem retangulares no .POR (V211 seção 40, 30×40, sem mesa), nenhuma em L
                     self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} de capa fina ao lado; sem mesa "
                                "colaborante dos dois lados no pórtico, como o TQS (D-2046)", v.id)
                     return [(0.0, 0.0), (0.0, 0.0)]
-                lados.append(None)
-                continue
+                else:
+                    lados.append(None)
+                    continue
             if (rl.tipo == "Treliçada" and self.p("portico_mesa_capa_nervurada") >= 0.5
                     and self.p("grelha_mesa_trelicada_retangular") >= 0.5):
                 # VI.11z5 (D-2326): com a mesa da capa ligada (a da grelha, `mesas_do_portico`), a treliçada deixa a viga
@@ -2066,6 +2074,13 @@ class _Gerador:
             self.aviso("K2-MESA-MESMA-LAJE", f"{v.nome}: mesma laje dos dois lados; sem mesa colaborante no pórtico, "
                        "como o TQS (D-1966)", v.id)
             return [(0.0, 0.0), (0.0, 0.0)]
+        if so_flexao_vi:
+            macica = any(x is not None for i, x in enumerate(lados) if i not in so_flexao_vi)
+            if macica and not fina_vi:                      # capa grossa: a rigidez fica com a mesa da maciça (D-1415)
+                lados = [None if i in so_flexao_vi else x for i, x in enumerate(lados)]
+                self._mesa_so_dimensionamento = False
+            else:
+                self._mesa_so_dimensionamento = True
         com = [x for x in lados if x is not None]
         # D-1557: uma espessura de mesa por vão, a menor dos lados com laje (Esp.LS do RELGER.LST do TQS)
         hf_vao = min((x[2] for x in com), default=0.0)

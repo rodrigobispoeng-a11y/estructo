@@ -1,7 +1,7 @@
 """V e M de uma viga, trecho a trecho e caso a caso: pórtico do TQS resolvido por `portico_se_tqs.py` × pórtico do Estructo.
 
 Uso (na pasta do repositório; os .pkl ficam fora dele):
-    python tools/bench/viga_se_tqs_estructo.py <tqs.pkl> <estructo.pkl> V816 PENTHOUSE_02 FOR0010 39.65 9.90 39.65 15.1 59.03
+    python tools/bench/viga_se_tqs_estructo.py <tqs.pkl> <estructo.pkl> V1 TIPO FOR0003 5.0 0.0 5.0 6.0 3.00
 
 - tqs.pkl: a saída do `portico_se_tqs.py` (casos VTN com --mult 3; vento com --mult 1);
 - estructo.pkl: (snapshot, resultados, edifício) do pórtico a comparar: o VTN (`pilares_do_modelo._vtn`) nas verticais;

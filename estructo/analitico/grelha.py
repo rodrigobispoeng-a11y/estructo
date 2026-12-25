@@ -3029,6 +3029,8 @@ class _Gerador:
             j = 2 * (1 - k)
             cortes = {round((q[j] + q[j + 1]) / 2, 6) for q in cubetas} | {round(q[1 - k] + s, 6) for q in contorno for s in (-0.02, 0.02)}
             faces = [t for c in cortes for vao in _intervalos(*_reta(outra, c), regiao) for t in vao]
+            if not faces:                                  # o furo toma o vão livre todo: segue a malha de antes, com o aviso dela
+                return False
             pontas[d] = min(faces), max(faces)
         tiras = pb.tiras(pontas, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, cubetas, furos, contorno, apoio,
                          [f for f in vazios if not any(f is g for g in furos)])

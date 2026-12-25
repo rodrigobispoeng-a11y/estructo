@@ -758,7 +758,7 @@ def _lt2_com_blocos(dn: float, bloco: float, passo: float):
     (47.0, 61.0, 0.61, 0),       # medida e passo que não fecham (47 + 15 ≠ 61): fica o NERV, os vazios com a medida deles
 ])
 def test_intereixo_da_nervurada_pelos_blocos_lancados(bloco, passo, intereixo, inteiros):
-    """D-2933. Oráculo: LDF e FOR0010MSE.GRE do TQS V26 da OBRA-7 (conferidos à mão): NERV com DNX = 46 (intereixo
+    """D-2933. Oráculo: LDF e FOR0010MSE.GRE do TQS V22 da OBRA-7 (conferidos à mão): NERV com DNX = 46 (intereixo
     12,5/2 + 46 + 17,5/2 = 61 cm), VNERV de 47 × 47 a cada 62 cm, e a malha do .GRE com as linhas de nervura a cada 0,62 m,
     larguras de 0,15 (nervura) e 0,47 (maciço)."""
     n = _lt2_com_blocos(46.0, bloco, passo)

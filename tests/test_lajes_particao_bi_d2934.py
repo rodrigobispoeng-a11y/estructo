@@ -128,9 +128,8 @@ def test_grelha_com_furo_que_corta_parte_da_nervura():
     assert any(d == "y" and abs(c - 7.195) < 1.5e-3 for d, c in desligado)
 
 
-
 @pytest.mark.parametrize("caso", ["interrompe a faixa junto da viga", "entre a faixa e a nervura", "encosta na viga",
-                                  "estreita a faixa junto da viga"])
+                                  "estreita a faixa junto da viga", "triangular", "em L"])
 def test_aco_das_tiras_junto_da_viga(monkeypatch, caso):
     """O dimensionamento lê a faixa junto da viga e a nervura divididas pela borda do furo: cada tira em que cabe barra tem a dela, na
     largura e no comprimento dela, com ao menos o Md e o V da malha; a que é estreita demais passa os seus para a linha mais perto.
@@ -141,6 +140,9 @@ def test_aco_das_tiras_junto_da_viga(monkeypatch, caso):
     lp, trechos = aco._malha_e_barras(monkeypatch, furo)
     assert not lp.erro and aco._barras_no_furo(lp, furo) == []
     assert any("sem caso conferido (D-2616)" in a for a in lp.avisos)
+    if caso in ("triangular", "em L"):                                 # a tira tem só a largura de concreto ao lado do contorno inclinado
+        aco._conferir_que_nada_se_perde(lp, trechos)
+        return
     finas = [t for t in trechos if t.b < tu.B_MINIMA]
     assert finas or caso == "encosta na viga"
     for t in trechos:
@@ -158,3 +160,48 @@ def test_aco_das_tiras_junto_da_viga(monkeypatch, caso):
         meio = (t.u0 + t.u1) / 2
         assert any(n.md >= t.md - 1e-6 and n.v >= t.v - 1e-6 for n in lp.nervurada.nervuras[t.direcao]
                    if abs(n.coord - t.coord) < 0.90 and (n.pontas[0] or 0) < meio < (n.pontas[1] or 99)), t
+
+
+def _l5(monkeypatch, *furos):
+    """(projeto, laje L5 dimensionada, trechos da malha dela) com os `furos` no lugar do furo do modelo."""
+    from estructo.lajes import trechos_uni as tu
+    from estructo.modelo import elementos as el
+    from tests import test_laje_nervurada_bi_furo_aco_d2616 as aco
+    lidos, original = {}, tu.ler
+
+    def ler(proc, painel, *a):
+        lidos[painel.nome] = original(proc, painel, *a)
+        return original(proc, painel, *a)
+    monkeypatch.setattr(tu, "ler", ler)
+    monkeypatch.setattr(aco.op, "FURO_NERVURADA", (aco.op.FURO_NERVURADA[0], furos[0]))
+    proj = aco.op.projeto_lajes()
+    pav = proj.edificios[0].pavimentos[1]
+    l5 = next(lj for lj in pav.lajes if lj.nome == "L5")
+    pav.aberturas += [el.Abertura(f"F{i}", laje_id=l5.id, contorno=f) for i, f in enumerate(furos[1:])]
+    return proj, aco._lajes(proj)["L5"], lidos.get("L5", [])
+
+
+def test_furos_em_todas_as_nervuras_de_uma_direcao(monkeypatch):
+    """Seis furos de 12 × 20 cm, um em cada nervura x = c: na direção y não resta T nenhuma, e cada nervura são duas tiras."""
+    eixos = [7.5 + (i - 2.5) * 0.6095 for i in range(6)]
+    _proj, lp, trechos = _l5(monkeypatch, *(_ret(c - 0.02, c + 0.10, 7.4, 7.6) for c in eixos))
+    em_y = [t for t in trechos if t.direcao == "y"]
+    assert em_y and not any(t.nervura for t in em_y)
+    assert not lp.erro
+    linhas = lp.nervurada.nervuras["y"]
+    maior = max(em_y, key=lambda t: t.md)
+    assert any(abs(n.coord - maior.coord) < 0.02 and n.md >= maior.md - 1e-6 for n in linhas)
+    for c in eixos:                                                    # da face da nervura ao furo: 8,025 − 2 = 6,0 cm, a tira inteira
+        n = next(n for n in linhas if abs(n.coord - (c - 0.02 - 0.0301)) < 0.003)
+        assert n.faixa == pytest.approx(0.0603, abs=1e-3) and n.pontas == (None, None)
+    assert sum(n.md for n in linhas) >= 0.99 * sum(max(t.md for t in em_y if t.coord == c) for c in {t.coord for t in em_y})
+
+
+def test_furo_que_toma_a_laje_toda_fica_com_o_aviso_de_antes():
+    from estructo.analitico import grelha as gr
+    from tests.test_grelha_nervurada_bi_furo_d2616 import projeto_lajes
+    proj = projeto_lajes()
+    ed = proj.edificios[0]
+    pav = ed.pavimentos[1]
+    next(x for x in pav.lajes if x.nome == "L5").furos = [_ret(5, 10, 5, 10)]
+    assert "K3-LAJE-SEM-BARRA" in {d.codigo for d in gr.gerar(proj, ed, pav.id).diagnosticos}

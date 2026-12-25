@@ -150,6 +150,13 @@ def _lista(v) -> str:
     return "; ".join(un.formatar_numero(x, 0 if abs(x - round(x)) < 1e-6 else 1) for x in v)
 
 
+def _escolher(w: QComboBox, dado) -> None:
+    """O item de `dado`, sem o sinal."""
+    w.blockSignals(True)
+    w.setCurrentIndex(max(w.findData(dado), 0))
+    w.blockSignals(False)
+
+
 class CalculadoraLigacaoMetalica(QWidget):
     vai_calcular = Signal()
     calculada = Signal(object)                                # o resultado
@@ -904,7 +911,13 @@ class CalculadoraLigacaoMetalica(QWidget):
     def abrir_dados(self, p: lt.Parametros, limite: float, vao: float, exemplo: bool = False) -> None:
         """Todos os campos com os de `p` (MET.29), sem perder as casas que a tela não mostra nos esforços. `limite` em % e `vao` em m."""
         self._preenchendo = self._enquadrar = True
-        pares = [(self.tipo, self.tipo.findData(p.tipo))]
+        _escolher(self.tipo, p.tipo)
+        self._listar_apoios()
+        _escolher(self.apoio, p.apoio)
+        self._listar_perfis()
+        self.desnivel.setValue(p.desnivel)
+        self.dentro.setChecked(p.dentro)
+        pares = []
         for perfil, aco, b in ((self.viga, self.aco_viga, p.viga), (self.pilar, self.aco_pilar, p.pilar)):
             if b is not None:
                 if perfil.findText(b.secao.nome) < 0:

@@ -12,11 +12,16 @@ from estructo import resultados_grupos as rgp
 LINHAS_LAJE_MAX = 6
 
 
+PERFIS = "perfis"
+
+
 @dataclass(frozen=True)
 class LinhaResultado:
     rotulo: str
     valor: str
     fracao: float | None = None         # aproveitamento (1 = limite): a barra ao lado do valor
+    cor: str | None = None              # da barra; None = a escala dos Relatórios
+    acao: str = ""                      # o rótulo vira atalho: PERFIS abre a lista de perfis da peça (MET.21g)
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,13 @@ def _perfil_de_aco(ctx, elemento_id: str) -> ResultadoElemento | None:
     p = sem[0] if sem else max(trechos, key=lambda q: q.aproveitamento or 0.0)
     linhas = [LinhaResultado("Trecho que governa", p.nome)] if len(trechos) > 1 else []
     linhas.append(LinhaResultado("Perfil", p.perfil))
-    linhas += [LinhaResultado(v.nome, rr._pct(v.aproveitamento) if math.isfinite(v.aproveitamento) else "não resiste", min(v.aproveitamento, 9.99))
+    a = p.aproveitamento
+    if a is None:
+        linhas.append(LinhaResultado("Aproveitamento", "—", acao=PERFIS))
+    else:
+        a = max(v.aproveitamento for v in p.verificacoes)
+        linhas.append(LinhaResultado("Aproveitamento", rr._pct(a) if math.isfinite(a) else "não resiste", min(a, 9.99), rr.cor_do_perfil(a), PERFIS))
+    linhas += [LinhaResultado(v.nome, rr._pct(v.aproveitamento) if math.isfinite(v.aproveitamento) else "não resiste", min(v.aproveitamento, 9.99),
+                              rr.cor_do_perfil(v.aproveitamento))
                for v in p.verificacoes[:2]]
     return ResultadoElemento(elemento_id, rgp.pior(*(q.situacao for q in trechos)), tuple(linhas), p.motivo, 0, rr.endereco_do_elemento(ctx, elemento_id))

@@ -871,7 +871,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
                                                                 ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
-    _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
+    _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje"), ("forma_pre_moldado", "montagem_vigotas")},
          lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos, c.lajes)),
     _det("puncao", "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)", {("puncao", "puncao")},
          lambda c: _puncao(c.projeto, c.edificio, c.grelhas, c.pavimentos)),

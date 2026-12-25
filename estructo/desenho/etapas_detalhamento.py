@@ -152,6 +152,7 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     """Os desenhos que saem só da geometria, refeitos: o editado ou verificado à mão fica, com a marca ⚠, e o gerado de uma peça que não
     existe mais sai, também da folha. Com `escolha`, só os escolhidos mudam; `so`: as chaves dos que podem entrar."""
     from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import vigota_montagem_desenho as vmd
     from estructo.desenho import verificacao as vf
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
     if so is not None:
@@ -165,7 +166,8 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     atuais = {dt.chave(d) for d in docs}
     vistas = {v.id for v in edificio.vistas_desenho}                 # a vista criada só perde o desenho quando é apagada
     sobra = [] if escolha is not None else [d for d in edificio.documentos if d.tipo == tipo and d.verificacao == vf.GERADA
-             and dt.chave(d) not in atuais and d.aplicacao.get("vista_id") not in vistas]
+             and dt.chave(d) not in atuais and d.aplicacao.get("vista_id") not in vistas
+             and d.aplicacao.get("tipo") != vmd.APLICACAO]           # a montagem das vigotas sai com as lajes
     ja = {x.id for x in r.diferenca.apagados}
     apagados = tuple(x for d in sobra if d.id not in ja for x in dt._entradas_apagar(edificio, d))
     dif = cm.Diferenca(descricao, edificio.id, criados=r.diferenca.criados,

@@ -41,6 +41,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import aco, articulacao, checagem, rampas
+from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import contrato as ct
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
@@ -58,7 +59,7 @@ from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.elementos import (ALVEOLAR, APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
                                        secoes_ao_longo, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
-from estructo.modelo.pre_moldado import fck_final_da_peca
+from estructo.modelo.pre_moldado import e_pre_moldado, fck_final_da_peca
 
 _LOG_GRELHA = logging.getLogger(__name__)
 
@@ -326,6 +327,7 @@ class _Gerador:
         self.vinculos: dict[str, ct.Vinculo] = {}
         self.diag: list[ct.Diagnostico] = []
         self.material = f"C{edificio.fck_do_pavimento(self.pav):g}"
+        self._fck_da_laje = self.fcks_das_vigotas()       # PRE.8e: laje → fck, quando não é o do pavimento
         self.pilares: list[tuple] = []        # (pilar, polígono, centroide) dos que apoiam a planta
         self.leitura: dict[str, object] = {}   # pilar → leitura na planta de referência (vínculo e molas, S.2b2b)
         self.vigas: list[tuple] = []          # (viga, resolvida, eixo analítico)
@@ -387,10 +389,21 @@ class _Gerador:
                                                    pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
+    def fcks_das_vigotas(self) -> dict[str, float]:
+        """PRE.8e (D-3310): a laje treliçada do edifício pré-moldado com vigota mais fraca que a capa trabalha com o fck da vigota."""
+        if not e_pre_moldado(self.ed):
+            return {}
+        fck = float(self.ed.pre_moldado.laje.fck)
+        if fck >= float(self.ed.fck_do_pavimento(self.pav)):
+            return {}
+        return {laje.id: fck for laje in self.pav.lajes if pt.ler(laje, self.pav.id, self.k).tipo == "Treliçada"}
+
     def barra(self, tipo, ni, nj, secao, material, origem, fj, *, lib_i=LIVRE, lib_j=LIVRE, largura=None,
               fi=1.0) -> None:
         if ni == nj:
             return
+        if tipo == "grelha_laje" and origem and origem[0].elemento_id in self._fck_da_laje:
+            material = f"C{self._fck_da_laje[origem[0].elemento_id]:g}"
         ident = ct.id_curto("B", tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in origem], ni, nj)
         if ident in self._ids_barras:
             # D-2706: duas linhas da mesma laje a menos da precisão dos nós dão duas barras entre os mesmos nós; com o
@@ -5606,6 +5619,11 @@ class _Gerador:
             for k, lado in ((sai_de, "inicio"), (chega_a, "fim")):
                 if k is not None:
                     cadeia = self.barra_rigida_da_peca(v, eixo, cadeia, pontos[k], bracos[(k, lado)])
+            # PRE.6j (D-2975): a viga solidarizada segue até o nó do pilar; no peso próprio, essa ponta fica solta dele
+            if sai_de is not None and bracos[(sai_de, "inicio")][lig.ATE_O_PILAR]:
+                cadeia = [[*pontos[sai_de][:2], False], *cadeia]
+            if chega_a is not None and bracos[(chega_a, "fim")][lig.ATE_O_PILAR]:
+                cadeia = [*cadeia, [*pontos[chega_a][:2], False]]
             if None not in (sai_de, chega_a) and bracos[(chega_a, "fim")][lig.APOIO] <= bracos[(sai_de, "inicio")][lig.APOIO]:
                 self.erro("K3-APOIO-DA-PECA", f"{v.nome}: os pontos de apoio da peça se cruzam; confira os consolos e as abas (PRE.6b)", v.id)
             cadeias.append(cadeia)
@@ -5638,6 +5656,10 @@ class _Gerador:
         intervalos = self._barras_da_viga(v, k0)
         for a in ligacoes if intervalos else ():
             braco = self._bracos_da_peca[v.id].get((a["s"], a["lado"]))
+            solidaria = braco is not None and a[lig.ATE_O_PILAR]                        # PRE.6j: a ligação fica no eixo do pilar
+            if solidaria:
+                self.barras[braco] = adp.barra_do_consolo(self.barras[braco], a, (articulacao.GL_DA_RESTRICAO["flexao"],))
+                braco = None
             k = braco if braco is not None else lig.barra_da_ponta(intervalos, a)
             if k is None:
                 self.erro("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
@@ -5650,6 +5672,8 @@ class _Gerador:
                 campos[f"liberacoes_{p}"] = tuple(x or gl == 4 for gl, x in enumerate(getattr(b, f"liberacoes_{p}")))
             elif f < 1.0:
                 campos[f"momento_imposto_{p}"] = (ct.arred(f),)
+            if solidaria and a.get(lig.ROTULA_NO_PESO):
+                campos[f"liberacoes_caso_{p}"] = articulacao.SOLTA
             self.barras[k] = replace(b, **campos)
         return True
 
@@ -6682,6 +6706,7 @@ class _Gerador:
         if rigid is not None:
             materiais.append(rigid)
         pecas = {f"C{f:g}": f for _v, r, _e in self.vigas if (f := fck_final_da_peca(self.ed, r, "Viga")) is not None}
+        pecas |= {f"C{f:g}": f for f in self._fck_da_laje.values()}
         materiais += [ct.MaterialAnalitico(m, f) for m, f in sorted(pecas.items()) if m != self.material]
         if any(r.perfil for _v, r, _e in self.vigas) or any(self.perfil_do_pilar(p) for p, _poli, _c in self.pilares):
             materiais.append(aco.material())

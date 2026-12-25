@@ -58,7 +58,7 @@ class ErroDaPonte : Exception
 
 static class Executor
 {
-    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", FURO = "FURO ESTRUCTO";
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", ENVIO = "ESTRUCTO_ENVIO", FURO = "FURO ESTRUCTO";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
     public static void Rodar(string[] a)
@@ -156,7 +156,11 @@ static class Executor
         MaterialItemEnumerator em = new CatalogHandler().GetMaterialItems();
         while (em.MoveNext())
             materiais.Add(new Dictionary<string, object> { { "nome", em.Current.MaterialName }, { "tipo", em.Current.Type.ToString() } });
-        return new Dictionary<string, object> { { "perfis", perfis }, { "materiais", materiais } };
+        var barras = new List<object>();
+        RebarItemEnumerator er = new CatalogHandler().GetRebarItems();
+        while (er.MoveNext())
+            if (er.Current != null) barras.Add(new Dictionary<string, object> { { "aco", er.Current.Grade }, { "bitola", er.Current.Size } });
+        return new Dictionary<string, object> { { "perfis", perfis }, { "materiais", materiais }, { "barras", barras } };
     }
 
     static Dictionary<string, object> Perfil(LibraryProfileItem p)
@@ -285,7 +289,7 @@ static class Executor
                 Grid g = en.Current as Grid;
                 if (g == null) continue;
                 CoordinateSystem cs = g.GetCoordinateSystem();
-                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "id", Uda(g, ID) }, { "origem", P(cs.Origin) },
+                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "id", Uda(g, ID) }, { "envio", Uda(g, ENVIO) }, { "origem", P(cs.Origin) },
                     { "eixo_x", V(cs.AxisX) }, { "eixo_y", V(cs.AxisY) },
                     { "x", g.CoordinateX }, { "y", g.CoordinateY }, { "z", g.CoordinateZ }, { "rotulo_x", g.LabelX }, { "rotulo_y", g.LabelY }, { "rotulo_z", g.LabelZ } });
             }
@@ -413,6 +417,7 @@ static class Executor
         TransformationPlane antes = plano.GetCurrentTransformationPlane();
         plano.SetCurrentTransformationPlane(new TransformationPlane());
         var mapa = new Dictionary<string, object>();
+        var novas = new Dictionary<string, Part>();
         var avisos = new List<object>();
         int criadas = 0, atualizadas = 0, apagadas = 0;
         try
@@ -444,11 +449,12 @@ static class Executor
             {
                 string id = S(d, "id"), classe = S(d, "classe");
                 enviadas.Add(id);
-                Part p;
-                if (!existentes.TryGetValue(id, out p) && pelaGuid.TryGetValue(S(d, "guid"), out p))
+                Part p, dona;
+                if (pelaGuid.TryGetValue(S(d, "guid"), out p))
                 {
-                    // a peça veio de outra obra do Estructo e está no mesmo lugar: passa a ser deste edifício
-                    existentes.Remove(Uda(p, ID));
+                    // a peça certa pelo GUID: numa cópia feita no Tekla a identificação se repete; a de outra obra passa a ser deste edifício
+                    string anterior = Uda(p, ID);
+                    if (anterior != id && existentes.TryGetValue(anterior, out dona) && dona.Identifier.GUID == p.Identifier.GUID) existentes.Remove(anterior);
                     existentes[id] = p;
                 }
                 bool nova = !existentes.TryGetValue(id, out p) || (p is ContourPlate) != (classe == "ContourPlate");
@@ -487,6 +493,7 @@ static class Executor
                     corte.Delete();
                 }
                 mapa[id] = p.Identifier.GUID.ToString();
+                novas[id] = p;
             }
             var sobra = new List<object>();
             foreach (KeyValuePair<string, Part> e in existentes)
@@ -496,12 +503,149 @@ static class Executor
                     // só a pedido, e só peça que o próprio Estructo criou
                     if (S(entrada, "apagar_sobras") == "True") { e.Value.Delete(); apagadas++; }
                 }
+            var barras = new Dictionary<string, object> { { "pecas", 0 }, { "iguais", 0 }, { "grupos", 0 }, { "barras", 0 } };
+            foreach (Dictionary<string, object> d in L(entrada, "armaduras"))
+            {
+                Part p;
+                if (!pelaGuid.TryGetValue(S(d, "guid"), out p) && !existentes.TryGetValue(S(d, "id"), out p) && !novas.TryGetValue(S(d, "id"), out p))
+                    avisos.Add(S(d, "nome") + ": as armaduras não foram, porque a peça não está no Tekla.");
+                else Armar(p, d, barras, avisos);
+            }
             Grade(m, entrada, avisos);
             m.CommitChanges();
-            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "secoes", secoes }, { "mapa", mapa }, { "fora_do_estructo", sobra },
+            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "secoes", secoes }, { "mapa", mapa }, { "fora_do_estructo", sobra }, { "armaduras", barras },
                 { "avisos", avisos }, { "tekla", Info() } };
         }
         finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    // --- armaduras: cada fila de barras iguais é um RebarGroup, e a barra só, um SingleRebar --------------------------------------
+    static void Armar(Part p, Dictionary<string, object> d, Dictionary<string, object> conta, List<object> avisos)
+    {
+        // as que o Estructo pôs antes nesta peça; as feitas no Tekla ficam
+        var antigas = new List<Reinforcement>();
+        ModelObjectEnumerator en = p.GetReinforcements();
+        while (en.MoveNext())
+        {
+            Reinforcement r = en.Current as Reinforcement;
+            if (r != null && Uda(r, ID) != "") antigas.Add(r);
+        }
+        object[] grupos = L(d, "barras");
+        conta["pecas"] = (int)conta["pecas"] + 1;
+        if (antigas.Count == grupos.Length && antigas.All(r => Uda(r, ID) == S(d, "marca")))
+        {
+            conta["iguais"] = (int)conta["iguais"] + 1;
+            return;
+        }
+        foreach (Reinforcement r in antigas) r.Delete();
+        int recusadas = 0, fora = 0;
+        foreach (Dictionary<string, object> b in grupos)
+        {
+            Reinforcement r = L(b, "espacos").Length > 0 ? (Reinforcement)new RebarGroup() : new SingleRebar();
+            r.Father = p;
+            r.Name = S(b, "nome");
+            r.Grade = S(b, "aco");
+            r.Class = (int)N(S(b, "cor"));
+            r.NumberingSeries = new NumberingSeries(S(b, "nome"), 1);
+            r.RadiusValues = new ArrayList { D(b, "raio", 0.0) };
+            r.OnPlaneOffsets = new ArrayList { 0.0 };
+            r.FromPlaneOffset = 0.0;
+            r.StartPointOffsetType = r.EndPointOffsetType = Reinforcement.RebarOffsetTypeEnum.OFFSET_TYPE_COVER_THICKNESS;
+            r.StartPointOffsetValue = r.EndPointOffsetValue = 0.0;
+            if (!Por(r, b)) { recusadas++; continue; }
+            r.SetUserProperty(ID, S(d, "marca"));
+            conta["grupos"] = (int)conta["grupos"] + 1;
+            conta["barras"] = (int)conta["barras"] + L(b, "espacos").Length + 1;
+            if (!NoEixo(r, b)) fora++;
+        }
+        if (recusadas > 0) avisos.Add(S(d, "nome") + ": o Tekla recusou " + recusadas + " grupo(s) de barras.");
+        if (fora > 0) avisos.Add(S(d, "nome") + ": " + fora + " grupo(s) de barras ficaram fora do lugar no Tekla; confira.");
+    }
+
+    // o desvio entre os pontos dados e o eixo da barra que o Tekla faz depende da forma: mede na primeira de cada forma e aproveita nas outras
+    static readonly Dictionary<string, double> desvios = new Dictionary<string, double>();
+    static readonly double[] TENTATIVAS = { 0.0, -0.5, 0.5, -1.0 };                // bitolas
+
+    static string ChaveDaBarra(Dictionary<string, object> b) { return L(b, "pontos").Length + " " + (L(b, "espacos").Length > 0); }
+
+    static bool Por(Reinforcement r, Dictionary<string, object> b)
+    {
+        double desvio;
+        desvios.TryGetValue(ChaveDaBarra(b), out desvio);
+        Lancar(r, b, desvio, new Vector(0, 0, 0));
+        return r.Insert();
+    }
+
+    static void Lancar(Reinforcement r, Dictionary<string, object> b, double desvio, Vector passo)
+    {
+        var poligono = new Polygon();
+        foreach (object q in L(b, "pontos")) poligono.Points.Add(new Point(Pt(q) + passo));
+        r.OnPlaneOffsets = new ArrayList { desvio * D(b, "diametro", 0.0) };
+        RebarGroup g = r as RebarGroup;
+        if (g == null)
+        {
+            ((SingleRebar)r).Polygon = poligono;
+            ((SingleRebar)r).Size = S(b, "bitola");
+            return;
+        }
+        g.Size = S(b, "bitola");
+        g.Polygons = new ArrayList { poligono };
+        g.FromPlaneOffset = g.StartFromPlaneOffset = g.EndFromPlaneOffset = 0.0;
+        g.StirrupType = RebarGroup.RebarGroupStirrupTypeEnum.STIRRUP_TYPE_POLYGONAL;
+        g.ExcludeType = BaseRebarGroup.ExcludeTypeEnum.EXCLUDE_TYPE_NONE;
+        g.SpacingType = BaseRebarGroup.RebarGroupSpacingTypeEnum.SPACING_TYPE_EXACT_SPACINGS;
+        g.Spacings = new ArrayList(L(b, "espacos").Select(q => N(q)).ToArray());
+        Point inicio = (Point)poligono.Points[0];
+        g.StartPoint = new Point(inicio);
+        g.EndPoint = new Point(inicio + new Vector(new Vector(Pt(b["direcao"])) * L(b, "espacos").Sum(q => N(q))));
+    }
+
+    // a caixa do eixo de todas as barras feitas contra a esperada: primeiro o tamanho (desvio no plano), depois o lugar (passo)
+    static bool NoEixo(Reinforcement r, Dictionary<string, object> b)
+    {
+        Point[] alvo = CaixaEsperada(b), feita = CaixaFeita(r);
+        if (feita == null) return false;
+        if (Perto(alvo, feita)) return true;
+        string chave = ChaveDaBarra(b);
+        foreach (double desvio in TENTATIVAS)
+        {
+            Lancar(r, b, desvio, new Vector(0, 0, 0));
+            if (!r.Modify() || (feita = CaixaFeita(r)) == null) continue;
+            if (!Perto(alvo, feita))
+            {
+                Vector passo = new Vector((alvo[0].X + alvo[1].X - feita[0].X - feita[1].X) / 2, (alvo[0].Y + alvo[1].Y - feita[0].Y - feita[1].Y) / 2,
+                    (alvo[0].Z + alvo[1].Z - feita[0].Z - feita[1].Z) / 2);
+                Lancar(r, b, desvio, passo);
+                if (!r.Modify() || (feita = CaixaFeita(r)) == null || !Perto(alvo, feita)) continue;
+            }
+            desvios[chave] = desvio;
+            return true;
+        }
+        return false;
+    }
+
+    static bool Perto(Point[] a, Point[] b) { return Distance.PointToPoint(a[0], b[0]) < 1.0 && Distance.PointToPoint(a[1], b[1]) < 1.0; }
+
+    static Point[] Caixa(IEnumerable<Point> pontos)
+    {
+        Point[] q = pontos.ToArray();
+        if (q.Length == 0) return null;
+        return new[] { new Point(q.Min(p => p.X), q.Min(p => p.Y), q.Min(p => p.Z)), new Point(q.Max(p => p.X), q.Max(p => p.Y), q.Max(p => p.Z)) };
+    }
+
+    static Point[] CaixaEsperada(Dictionary<string, object> b)
+    {
+        Point[] q = L(b, "pontos").Select(p => Pt(p)).ToArray();
+        double c = L(b, "espacos").Sum(s => N(s));
+        if (c <= 0) return Caixa(q);
+        Vector v = new Vector(new Vector(Pt(b["direcao"])) * c);
+        return Caixa(q.Concat(q.Select(p => new Point(p + v))));
+    }
+
+    static Point[] CaixaFeita(Reinforcement r)
+    {
+        ArrayList barras = r.GetRebarGeometries(false);
+        return barras == null ? null : Caixa(barras.Cast<RebarGeometry>().SelectMany(g => g.Shape.Points.Cast<Point>()));
     }
 
     // o corte por um plano: ponto e normal para fora, para o lado do que sai
@@ -549,6 +693,10 @@ static class Executor
         double f = D(d, "folga", 2000.0);
         g.ExtensionLeftX = g.ExtensionLeftY = g.ExtensionLeftZ = g.ExtensionRightX = g.ExtensionRightY = g.ExtensionRightZ = f;
         if (!(nova ? g.Insert() : g.Modify())) avisos.Add("O Tekla recusou a malha de eixos e níveis.");
-        else g.SetUserProperty(ID, S(d, "nome"));      // o Tekla não guarda o nome da malha
+        else
+        {
+            g.SetUserProperty(ID, S(d, "nome"));      // o Tekla não guarda o nome da malha
+            if (S(entrada, "envio") != "") g.SetUserProperty(ENVIO, S(entrada, "envio"));      // diz até que envio o modelo foi salvo
+        }
     }
 }

@@ -1,0 +1,284 @@
+"""PRE.8b: verificação dos painéis alveolares pela tabela do fabricante (vão × sobrecarga). Sem Qt.
+
+O painel é biapoiado. O vão vai de face a face dos apoios mais 0,3·h de cada lado (NBR 6118:2023, 14.6.2.4, com o limite de 0,3·h
+usado inteiro). A sobrecarga reúne tudo o que não é o painel nem a capa da tabela (D-3083):
+
+- as cargas por área da laje e a capa além da tabela;
+- as paredes e as cargas concentradas ou em região sobre o painel, sem repartir com o vizinho, pela carga uniforme de mesmo momento
+  máximo ou de mesma cortante, a maior: q = máx(8·M/(b·l²); 2·V/(b·l));
+- o peso e a carga da faixa concretada no local que encosta nele.
+
+O recorte dentro do vão aumenta a carga pela razão entre a largura do painel e a que sobra. O que a tabela não cobre (ponta sem viga,
+pilar, escada ou momento sobre o painel, recorte de mais da metade da largura) sai como NÃO VERIFICADO, com o motivo.
+"""
+from __future__ import annotations
+
+import copy
+import itertools
+from dataclasses import dataclass, field
+
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import unary_union
+
+from estructo.modelo import alveolares as al
+from estructo.modelo import tabelas_alveolares as ta
+
+GAMA = 25.0                      # kN/m³, concreto armado (NBR 6118:2023, 8.2.2)
+PASSO = 0.05                     # m, pedaços da parede sobre o painel
+JUNTA = 0.01                     # m: a carga sobre a junta vale para os dois painéis
+ENCOSTA = 0.02                   # m, da faixa concretada no local ao painel
+TOL = 1e-6
+TOL_CAPA = 1e-4                  # m
+TOL_APOIO = 0.005                # m
+LARGURA_LIQUIDA_MINIMA = 0.5     # da largura do painel
+
+
+@dataclass
+class VerificacaoPainel:
+    """Um painel da laje, na ordem de `nervura.paineis`. Cargas em kN/m² e medidas em m. `motivo` não vazio: não verificado."""
+    vao: float = 0.0
+    sobrecarga: float = 0.0
+    limite: float | None = None              # None: vão além da tabela
+    vao_maximo: float = 0.0
+    apoio: float = 0.0                       # o menor dos dois
+    apoio_minimo: float = 0.0                # o do fabricante; 0 = não informado
+    motivo: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return not self.motivo and self.limite is not None and self.sobrecarga <= self.limite + TOL
+
+    @property
+    def aproveitamento(self) -> float | None:
+        if self.motivo or not self.limite:
+            return None
+        return self.sobrecarga / self.limite
+
+
+@dataclass
+class VerificacaoLaje:
+    motivo: str = ""                         # a laje inteira sem verificação
+    armacao: str = ""
+    paineis: list[VerificacaoPainel] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.motivo and all(p.ok for p in self.paineis)
+
+    @property
+    def pior(self) -> VerificacaoPainel | None:
+        """O que não atende ou não se verifica antes do mais solicitado."""
+        return max(self.paineis, default=None, key=lambda p: (bool(p.motivo), not p.ok, p.aproveitamento or 0.0, p.vao))
+
+
+def motivo_da_laje(nervura, armacao: str | None = None) -> str:
+    """Por que a tabela não vale para a laje inteira; vazio quando vale."""
+    t = nervura.tabela
+    if t is None:
+        return "sem a tabela do fabricante (vão × sobrecarga)"
+    if abs(t.altura - nervura.painel.altura) > ta.TOL_ALTURA:
+        return f"a tabela {ta.nome_da_tabela(t)} é de painel de {_cm(t.altura)} cm e o da laje tem {_cm(nervura.painel.altura)} cm"
+    if nervura.capa < t.capa - TOL_CAPA:
+        return f"a tabela {ta.nome_da_tabela(t)} pede capa de {_cm(t.capa)} cm e a da laje tem {_cm(nervura.capa)} cm"
+    if ta.armacao_da_tabela(t, nervura.armacao if armacao is None else armacao) is None:
+        return "sem a armação da tabela do fabricante"
+    return ""
+
+
+def verificar(edificio, pavimento_id: str, laje, ocorrencia: int = 1) -> VerificacaoLaje:
+    """`laje` já lida na `ocorrencia` da planta."""
+    n = laje.nervura
+    motivo = motivo_da_laje(n)
+    if motivo:
+        return VerificacaoLaje(motivo, n.armacao)
+    return _com_a_armacao(solicitacoes(edificio, pavimento_id, laje, ocorrencia), n.tabela, n.armacao)
+
+
+def escolher_armacao(edificio, pavimento_id: str, laje, ocorrencias=(1,)) -> str:
+    """O rótulo da armação mais leve da tabela que atende todos os painéis verificáveis da laje; se nenhuma, a que chega mais perto."""
+    from estructo.modelo import pavimento_tipo as pt
+    if laje.nervura.tabela is None:
+        return ""
+    solicitados = []
+    for k in ocorrencias:
+        lida = pt.ler(laje, pavimento_id, k)
+        if al.e_alveolar(lida):
+            solicitados += [p for p in solicitacoes(edificio, pavimento_id, lida, k) if not p.motivo]
+    opcoes = []
+    for a in ta.da_mais_leve(laje.nervura.tabela):
+        v = _com_a_armacao(solicitados, laje.nervura.tabela, a.rotulo)
+        if v.ok:
+            return a.rotulo
+        opcoes.append((-sum(not p.ok for p in v.paineis), min((p.limite or 0.0) - p.sobrecarga for p in v.paineis), a.rotulo))
+    return max(opcoes)[2]
+
+
+def _com_a_armacao(solicitados, tabela, rotulo: str) -> VerificacaoLaje:
+    a = ta.armacao_da_tabela(tabela, rotulo)
+    paineis = []
+    for p in solicitados:
+        p = copy.copy(p)
+        p.limite, p.vao_maximo, p.apoio_minimo = ta.limite(a, p.vao), a.pontos[-1][0], tabela.apoio_minimo
+        paineis.append(p)
+    return VerificacaoLaje("", rotulo, paineis)
+
+
+# --- solicitações --------------------------------------------------------------------------------------------------------
+def solicitacoes(edificio, pavimento_id: str, laje, ocorrencia: int = 1) -> list[VerificacaoPainel]:
+    """O vão e a sobrecarga de cada painel, sem o limite da tabela."""
+    n = laje.nervura
+    vigas_da_laje, _pilares, _aberturas = al.obstaculos(edificio, pavimento_id, laje)
+    vigas = al._uniao(vigas_da_laje)
+    concentradas = _concentradas(edificio, pavimento_id, laje, ocorrencia)
+    impedimentos = _impedimentos(edificio, pavimento_id, ocorrencia, vigas)
+    paineis = [Polygon(q.contorno, q.furos) for q in n.paineis]
+    faixas = [Polygon(f).buffer(0) for f in n.faixas_moldadas]
+    contatos = [[p.buffer(ENCOSTA).intersection(f).area for p in paineis] for f in faixas]
+    uniforme = _por_area(laje)
+    capa_a_mais = GAMA * max(0.0, n.capa - (n.tabela.capa if n.tabela is not None else n.capa))
+    proprio = al.peso_do_painel(n.painel, GAMA) + GAMA * n.capa
+    return [_do_painel(k, q, n, vigas, paineis, faixas, contatos, uniforme + capa_a_mais, uniforme, proprio, concentradas, impedimentos)
+            for k, q in enumerate(n.paineis)]
+
+
+def _por_area(laje) -> float:
+    """kN/m² na laje inteira. A carga que alivia (negativa) não conta."""
+    return sum(float(c.valor) for c in laje.cargas if not getattr(c, "regiao", None) and c.valor > 0)
+
+
+def _do_painel(k, q, n, vigas, paineis, faixas, contatos, por_area, da_faixa, proprio, concentradas, impedimentos) -> VerificacaoPainel:
+    m = al.medidas(q, n.angulo, vigas)
+    h = n.painel.altura + n.capa
+    a, b = m.apoios
+    v = VerificacaoPainel(vao=m.comprimento - a - b + 0.6 * h, apoio=min(m.apoios))
+    if min(m.apoios) <= 0:
+        v.motivo = "ponta sem viga"
+        return v
+    planta = paineis[k]
+    # a zona do painel: ele e as faixas concretadas no local que encostam nele; a carga sobre a junta entra nos dois lados
+    vizinhas = [i for i, c in enumerate(contatos) if c[k] > 1e-4]
+    zona = unary_union([planta, *(faixas[i] for i in vizinhas)]).buffer(JUNTA, join_style=2)
+    achado = next((texto for texto, onde in impedimentos if zona.intersects(onde)), "")
+    if achado:
+        v.motivo = achado
+        return v
+    livre = m.comprimento - a - b
+    liquida = _largura_liquida(q, n.angulo, a, b)
+    if liquida < LARGURA_LIQUIDA_MINIMA * m.largura:
+        v.motivo = "recorte de mais da metade da largura"
+        return v
+    faixa = sum(faixas[i].area * contatos[i][k] / sum(contatos[i]) for i in vizinhas) * (GAMA * h + da_faixa) / (m.largura * livre)
+    forcas, momento = _forcas(zona, vigas, concentradas, m, a, h)
+    if momento:
+        v.motivo = f"momento concentrado de {momento} sobre o painel"
+        return v
+    equivalente = carga_equivalente(forcas, v.vao) / m.largura
+    fator = m.largura / liquida
+    v.sobrecarga = (proprio + por_area + faixa + equivalente) * fator - proprio
+    return v
+
+
+def _largura_liquida(q, angulo: float, apoio_0: float, apoio_1: float) -> float:
+    """A menor largura de concreto numa seção transversal entre as faces dos apoios."""
+    local = al._girado(Polygon(q.contorno, q.furos), angulo)
+    x0, y0, x1, y1 = local.bounds
+    de, ate = x0 + apoio_0, x1 - apoio_1
+    xs = sorted({de, ate, *(x for anel in (local.exterior, *local.interiors) for x, _y in anel.coords if de < x < ate)})
+    menor = y1 - y0
+    for xa, xb in itertools.pairwise(xs):
+        if xb - xa > 1e-3:                                   # nas duas pontas do trecho: o recorte pode ser inclinado
+            for x in (xa + 5e-4, xb - 5e-4):
+                menor = min(menor, local.intersection(LineString([(x, y0 - 1), (x, y1 + 1)])).length)
+    return menor
+
+
+def _forcas(zona, vigas, concentradas, m, apoio_0: float, h: float) -> tuple[list[tuple[float, float]], str]:
+    """([(posição no vão teórico, kN)], nome da carga com momento sobre o painel ou vazio)."""
+    livre = zona.difference(vigas)
+    (xa, ya), (xb, yb) = m.eixo
+    ux, uy = (xb - xa) / m.comprimento, (yb - ya) / m.comprimento
+    saida = []
+    for nome, geometria, valor, tem_momento in concentradas:
+        if not livre.intersects(geometria):
+            continue
+        if tem_momento:
+            return [], nome
+        if geometria.geom_type == "Point":
+            pontos = [(geometria.x, geometria.y, valor)]
+        else:
+            pontos = [(x, y, valor * ds) for x, y, ds in _pedacos(geometria.intersection(livre))]
+        saida += [((x - xa) * ux + (y - ya) * uy - apoio_0 + 0.3 * h, p) for x, y, p in pontos]
+    return saida, ""
+
+
+def _pedacos(linhas):
+    for linha in getattr(linhas, "geoms", [linhas]):
+        if linha.geom_type != "LineString" or linha.length <= 0:
+            continue
+        partes = max(1, int(linha.length / PASSO + 0.999999))
+        ds = linha.length / partes
+        for i in range(partes):
+            p = linha.interpolate((i + 0.5) * ds)
+            yield p.x, p.y, ds
+
+
+def carga_equivalente(forcas, vao: float) -> float:
+    """kN/m: a carga uniforme que dá, no vão biapoiado, o momento máximo ou a maior reação das forças [(posição, kN)], a maior das duas."""
+    forcas = sorted((min(max(s, 0.0), vao), p) for s, p in forcas if p > 0)
+    if not forcas:
+        return 0.0
+    esquerda = sum(p * (vao - s) for s, p in forcas) / vao
+    direita = sum(p for _s, p in forcas) - esquerda
+    maior, passou, estatico = 0.0, 0.0, 0.0
+    for s, p in forcas:
+        maior = max(maior, esquerda * s - (passou * s - estatico))
+        passou, estatico = passou + p, estatico + p * s
+    return max(8.0 * maior / vao ** 2, 2.0 * max(esquerda, direita) / vao)
+
+
+def _concentradas(edificio, pavimento_id: str, laje, ocorrencia: int) -> list[tuple]:
+    """(nome, ponto ou linha, kN ou kN/m, tem momento) de tudo o que cai na planta e não é carga por área da laje inteira."""
+    from estructo.analitico import cargas as ac
+    from estructo.modelo.elementos import NATUREZAS_CARGA
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    saida = []
+    for c in laje.cargas_lineares:
+        if c.valor > 0 and len(c.pontos) >= 2:
+            saida.append((c.descricao or "carga linear", LineString(c.pontos), float(c.valor), False))
+    diag: list = []
+    pontuais = [*(getattr(pav, "cargas_pontuais", None) or ()), *ac._parcelas_da_cobertura(edificio, pav, ocorrencia, diag),
+                *(c for c in ac._parcelas_das_regioes(pav, ocorrencia, diag) if c.id == laje.id),
+                *ac._parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag)]
+    for c in pontuais:
+        parcelas = [c.parcela(natureza) for natureza in NATUREZAS_CARGA]
+        forca = sum(max(0.0, p[2]) for p in parcelas)
+        momento = any(p[3] or p[4] for p in parcelas)
+        if forca > 0 or momento:
+            saida.append((c.nome, Point(c.ponto), forca, momento))
+    return saida
+
+
+def _impedimentos(edificio, pavimento_id: str, ocorrencia: int, vigas) -> list[tuple[str, object]]:
+    """(motivo, onde) do que apoia na laje e a tabela não cobre: pilar que nasce nela e ponta de escada."""
+    from estructo.analitico import escadas as ae
+    from estructo.analitico import rampas
+    from estructo.analitico.cargas import _contornos_dos_pilares
+    saida = []
+    contornos = _contornos_dos_pilares(edificio, pavimento_id)
+    for p in edificio.pilares:
+        if p.nasce_pavimento_id == pavimento_id and len(contornos.get(p.id, ())) >= 3:
+            em_volta = Polygon(contornos[p.id]).buffer(0.05)               # o desenho da viga para na face do pilar
+            if not vigas.intersects(em_volta):
+                saida.append((f"o pilar {p.nome} nasce sobre o painel", em_volta))
+    for p in ae.pontas(edificio):
+        alvo = rampas.grelha_da_ponta(edificio, p)
+        if alvo is None or tuple(alvo[:2]) != (pavimento_id, ocorrencia) or (p.fator == 0.0 and not p.patamares):
+            continue
+        fora = LineString(p.pontos).difference(vigas.buffer(JUNTA))
+        if fora.length > 0.02:
+            saida.append((f"a escada {p.nome} apoia no painel", fora))
+    return saida
+
+
+def _cm(v: float) -> str:
+    return f"{v * 100:.4g}".replace(".", ",")

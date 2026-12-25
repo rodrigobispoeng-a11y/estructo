@@ -323,9 +323,10 @@ def transformar(nervura: NervuraLaje, ponto, angulo: float | None = None, espelh
 
 # --- comandos ------------------------------------------------------------------------------------------------------------
 def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, angulo: float | None = None,
-                         criterios: CriteriosPaineis = CriteriosPaineis()):
+                         criterios: CriteriosPaineis = CriteriosPaineis(), tabela=None, armacao: str = ""):
     """Comando «Laje alveolar»: cada laje vira alveolar, com a seção, a capa e os painéis distribuídos. `angulo` None: no
-    menor vão de cada laje."""
+    menor vão de cada laje. `tabela` (`TabelaPainel`): a do fabricante, que verifica os painéis; `armacao` vazia: a mais leve dela
+    que atende a laje (PRE.8b)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import enchimentos as en
     from estructo.modelo.pre_moldado import e_pre_moldado
@@ -336,6 +337,7 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
         raise cm.ComandoRecusado("; ".join(erros))
     if not capa >= CAPA_MINIMA - 1e-9:
         raise cm.ComandoRecusado("a capa da laje alveolar tem no mínimo 3 cm (NBR 9062:2017, 7.2.4.1.4.1)")
+    conferir_tabela(tabela, secao, capa, armacao)
     alterados, nomes, total = [], [], 0
     for laje_id in dict.fromkeys(laje_ids):
         pav_id, laje = en._laje(edificio, laje_id)
@@ -348,16 +350,34 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
         direcao = angulo_do_menor_vao(laje.contorno, vigas, pilares) if angulo is None else float(angulo)
         depois.tipo, depois.espessura = ALVEOLAR, round(capa + secao.altura, 9)
         depois.nervura = NervuraLaje(forma=forma_equivalente(secao), capa=capa, angulo=direcao, painel=copy.deepcopy(secao),
-                                     distribuicao=asdict(criterios))
+                                     distribuicao=asdict(criterios), tabela=copy.deepcopy(tabela),
+                                     armacao=armacao if tabela is not None else "")
         _refazer(depois, vigas, pilares, aberturas)
         if not depois.nervura.paineis:
             raise cm.ComandoRecusado(f"{laje.nome}: não cabe nenhum painel entre as vigas")
+        if tabela is not None and not armacao:
+            from estructo.lajes.paineis_alveolares import escolher_armacao
+            depois.nervura.armacao = escolher_armacao(edificio, pav_id, depois, [i.indice for i in edificio.instancias_de(pav_id)])
         total += len(depois.nervura.paineis)
         nomes.append(laje.nome)
         alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
     if not alterados:
         raise cm.ComandoRecusado("selecione ao menos uma laje")
     return cm.Diferenca(f"Laje alveolar em {', '.join(nomes)} ({total} painéis)", edificio.id, alterados=tuple(alterados))
+
+
+def conferir_tabela(tabela, secao: SecaoPainel, capa: float, armacao: str) -> None:
+    from estructo.lajes.paineis_alveolares import motivo_da_laje
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import tabelas_alveolares as ta
+    if tabela is None:
+        return
+    erros = ta.problemas_da_tabela(tabela)
+    if erros:
+        raise cm.ComandoRecusado(erros[0])
+    motivo = motivo_da_laje(NervuraLaje(capa=capa, painel=secao, tabela=tabela), armacao or tabela.armacoes[0].rotulo)
+    if motivo:
+        raise cm.ComandoRecusado(motivo)
 
 
 def obstaculos(edificio, pav_id: str, laje) -> tuple[list, list, list]:
@@ -394,8 +414,9 @@ def _refazer_excecoes(laje, em_volta) -> None:
         laje.excecoes[chave] = {**valores, "nervura": propria.nervura}
 
 
-def alterar(edificio, laje_ids, capa: float | None = None, angulo: float | None = None, **criterios):
-    """Muda a capa, a direção ou os critérios guardados das lajes alveolares e redistribui os painéis, numa ação só."""
+def alterar(edificio, laje_ids, capa: float | None = None, angulo: float | None = None, armacao: str | None = None, **criterios):
+    """Muda a capa, a direção, a armação (vazia: a mais leve que atende) ou os critérios guardados das lajes alveolares e redistribui
+    os painéis, numa ação só."""
     from estructo.modelo import comandos as cm
     difs = []
     for laje_id in [laje_ids] if isinstance(laje_ids, str) else laje_ids:
@@ -403,7 +424,8 @@ def alterar(edificio, laje_ids, capa: float | None = None, angulo: float | None 
         n = laje.nervura
         crit = CriteriosPaineis(**{**asdict(criterios_guardados(n)), **criterios})
         difs.append(distribuir_nas_lajes(edificio, [laje_id], n.painel, n.capa if capa is None else capa,
-                                         n.angulo if angulo is None else angulo, crit))
+                                         n.angulo if angulo is None else angulo, crit, n.tabela,
+                                         n.armacao if armacao is None else armacao))
     if len(difs) == 1:
         return difs[0]
     return cm.Diferenca(f"Alterar {len(difs)} lajes alveolares", edificio.id, alterados=tuple(x for d in difs for x in d.alterados))

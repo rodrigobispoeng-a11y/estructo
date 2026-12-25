@@ -6,11 +6,13 @@ import json
 from dataclasses import asdict
 
 from estructo.modelo import alveolares as al
+from estructo.modelo import tabelas_alveolares as ta
 from estructo.modelo.elementos import SecaoPainel
 from estructo_ui.enchimentos_planta import _criterio
 
 ROTULO = "Laje alveolar"
 CHAVE_SECOES = "alveolares/secoes_usuario"            # QSettings: as seções próprias (JSON)
+CHAVE_TABELAS = "alveolares/tabelas_usuario"          # as tabelas dos fabricantes importadas, no texto do CSV (PRE.8b)
 
 
 def secoes_do_usuario() -> list[SecaoPainel]:
@@ -29,6 +31,23 @@ def gravar_secoes(secoes) -> None:
     configuracoes_do_usuario().setValue(CHAVE_SECOES, json.dumps([asdict(s) for s in secoes], ensure_ascii=False))
 
 
+def tabelas_do_usuario() -> tuple[list, list[str]]:
+    """As do arquivo particular do escritório com as importadas por cima, e os avisos."""
+    from estructo_ui.janela_principal import configuracoes_do_usuario
+    do_escritorio, avisos = ta.do_escritorio()
+    texto = str(configuracoes_do_usuario().value(CHAVE_TABELAS, "") or "")
+    try:
+        importadas = ta.do_texto(texto) if texto else []
+    except ValueError:
+        importadas = []
+    return ta.juntar(importadas, do_escritorio), avisos
+
+
+def gravar_tabelas(tabelas) -> None:
+    from estructo_ui.janela_principal import configuracoes_do_usuario
+    configuracoes_do_usuario().setValue(CHAVE_TABELAS, ta.para_texto(tabelas))
+
+
 def abrir(janela) -> bool:
     """Ribbon › Lajes › Laje alveolar."""
     from PySide6.QtWidgets import QDialog
@@ -42,11 +61,14 @@ def abrir(janela) -> bool:
         return False
     secoes, avisos = secoes_lajes.catalogo(str(_criterio(janela, "lajes_enchimento_pasta_tqs")))
     padrao = al.CriteriosPaineis(**{campo: float(_criterio(janela, chave)) for campo, chave in al.CHAVES.items()})
-    dialogo = JanelaPaineis(secoes, secoes_do_usuario(), avisos, float(_criterio(janela, "pre_moldados_alveolar_capa")), padrao,
-                            getattr(janela, "_painel_alveolar", None), janela)
+    tabelas, avisos_das_tabelas = tabelas_do_usuario()
+    dialogo = JanelaPaineis(secoes, secoes_do_usuario(), [*avisos, *avisos_das_tabelas], float(_criterio(janela, "pre_moldados_alveolar_capa")), padrao,
+                            getattr(janela, "_painel_alveolar", None), janela, tabelas)
     janela._dialogo_paineis = dialogo                 # para os testes e as capturas
     resposta = dialogo.exec()
     gravar_secoes(dialogo.proprias)
+    if dialogo.tabelas != tabelas:
+        gravar_tabelas(dialogo.tabelas)
     if resposta != QDialog.DialogCode.Accepted or dialogo.escolha() is None:
         return False
     janela._painel_alveolar = dialogo.escolha()
@@ -78,5 +100,6 @@ def distribuir(janela, planta, lajes) -> bool:
     janela._selecionar_do_3d(frozenset())
     if ok:
         total = sum(len(x.depois.nervura.paineis) for x in dif.alterados)
-        janela.statusBar().showMessage(f"{total} painéis distribuídos; Ctrl+Z desfaz", 6000)
+        armacoes = ", ".join(dict.fromkeys(x.depois.nervura.armacao for x in dif.alterados if x.depois.nervura.armacao))
+        janela.statusBar().showMessage(f"{total} painéis distribuídos{f' com {armacoes}' if armacoes else ''}; Ctrl+Z desfaz", 6000)
     return ok

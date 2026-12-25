@@ -910,6 +910,31 @@ class SecaoPainel:
 
 
 @dataclass
+class ArmacaoPainel:
+    """PRE.8b: uma armação da tabela do fabricante: a sobrecarga admissível em cada vão, `pontos` = [(vão em m, kN/m²)] em ordem de vão."""
+    nome: str = ""
+    preenchido: bool = False           # com alvéolos preenchidos de concreto nas pontas
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+
+    @property
+    def rotulo(self) -> str:
+        return self.nome + (", alvéolos preenchidos" if self.preenchido else "")
+
+
+@dataclass
+class TabelaPainel:
+    """PRE.8b: a tabela vão × sobrecarga de um painel de fábrica com a capa. A sobrecarga não inclui o painel nem a capa. Vai com a laje,
+    como a seção. As armações ficam na ordem da mais leve para a mais pesada."""
+    fabricante: str = ""
+    painel: str = ""
+    altura: float = 0.0                # m
+    capa: float = 0.0                  # m
+    apoio_minimo: float = 0.0          # m; 0 = não informado
+    fonte: str = ""
+    armacoes: list[ArmacaoPainel] = field(default_factory=list)
+
+
+@dataclass
 class PainelLaje:
     """PRE.8: um painel na planta (m): o contorno, já recortado nos pilares e nas aberturas, e a faixa da largura da seção que
     sobra dele, da borda esquerda (`corte_0`) à direita (`corte_1`)."""
@@ -946,6 +971,9 @@ class NervuraLaje:
     painel: SecaoPainel | None = None
     paineis: list[PainelLaje] = field(default_factory=list)
     faixas_moldadas: list[list[tuple[float, float]]] = field(default_factory=list)
+    # PRE.8b: a tabela do fabricante que verifica os painéis e o `rotulo` da armação escolhida nela
+    tabela: TabelaPainel | None = None
+    armacao: str = ""
 
     __deepcopy__ = _copia_da_nervura
 
@@ -3068,6 +3096,9 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
         if not isinstance(n.paineis, list) or not all(isinstance(q, PainelLaje) and _pontos_validos(q.contorno)
                                                       and not pg.problemas_poligono(q.contorno) for q in n.paineis):
             p.append(Problema(ERRO, f"{caminho}.paineis", f"{nome}: painel com contorno inválido."))
+        if n.tabela is not None:
+            from estructo.modelo.tabelas_alveolares import problemas_da_tabela
+            p.extend(Problema(ERRO, f"{caminho}.tabela", f"{nome}: {m}.") for m in problemas_da_tabela(n.tabela))
     if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
         p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
     return p
@@ -3133,6 +3164,12 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
     if isinstance(n.get("paineis"), list):
         n["paineis"] = [_do_painel(PainelLaje, q, ("contorno",), ("furos",), construir, f"laje.nervura.paineis[{i}]")
                         for i, q in enumerate(n["paineis"])]
+    if isinstance(n.get("tabela"), dict):                    # PRE.8b
+        t = dict(n["tabela"])
+        if isinstance(t.get("armacoes"), list):
+            t["armacoes"] = [_do_painel(ArmacaoPainel, a, ("pontos",), (), construir, f"laje.nervura.tabela.armacoes[{i}]")
+                             for i, a in enumerate(t["armacoes"])]
+        n["tabela"] = _do_painel(TabelaPainel, t, (), (), construir, "laje.nervura.tabela")
     if isinstance(n.get("faixas_moldadas"), list):
         n["faixas_moldadas"] = [_pontos_do_arquivo(c) for c in n["faixas_moldadas"]]
     if construir is not None:

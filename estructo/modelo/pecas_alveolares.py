@@ -16,6 +16,7 @@ from estructo.unidades import KN_POR_TF
 GAMA = 25.0                  # kN/m³, concreto armado (NBR 6118, 8.2.2)
 CASAS = 3                    # mm: diferença que a fábrica não distingue
 TOL_APOIO = 0.005            # m
+NAO_ATENDEM = ("PRE-38",)     # saem como erro na Central
 ENTRA_NA_PECA = 1e-3         # m², área do painel dentro da viga pré-moldada que já é interferência
 
 
@@ -31,6 +32,9 @@ class PosicaoPainel:
     lajes: dict = field(default_factory=dict)               # (id do pavimento, nome da laje) → painéis nela, em todas as repetições
     largura_minima: float = 0.0                              # m, o critério das lajes em que entra
     capas: set = field(default_factory=set)                 # m, das lajes em que o painel entra
+    tabela: str = ""                                         # «PA20 Tatu», a que verifica o painel; vazio: nenhuma (PRE.8b)
+    armacao: str = ""                                        # a armação dela
+    verificacoes: list = field(default_factory=list)         # (nome da laje, motivo da laje inteira, `VerificacaoPainel` ou None)
 
     @property
     def quantidade(self) -> int:
@@ -48,6 +52,12 @@ class PosicaoPainel:
     def inteiro(self) -> bool:
         """Sem corte na largura nem recorte na planta."""
         return self.planta.equals_exact(box(*self.planta.bounds).normalize(), 1e-6) and self.largura > self.secao.largura - 1e-3
+
+    @property
+    def pior(self) -> tuple | None:
+        """(laje, motivo, verificação) do painel que não se verifica, do que não atende ou do mais solicitado, nessa ordem."""
+        return max(self.verificacoes, default=None, key=lambda v: (bool(v[1] or v[2].motivo), v[2] is not None and not v[2].ok,
+                                                                   (v[2].aproveitamento if v[2] else 0.0) or 0.0))
 
     @property
     def volume(self) -> float:
@@ -69,7 +79,7 @@ class PosicaoPainel:
 
 
 def posicoes(edificio) -> list[PosicaoPainel]:
-    return _agrupar(edificio)[0]
+    return _agrupar(edificio, verificar=True)[0]
 
 
 def nomes(edificio, pavimento_id: str) -> dict[str, list[str]]:
@@ -77,21 +87,30 @@ def nomes(edificio, pavimento_id: str) -> dict[str, list[str]]:
     return _agrupar(edificio)[1].get(pavimento_id, {})
 
 
-def _agrupar(edificio) -> tuple[list[PosicaoPainel], dict]:
+def _agrupar(edificio, verificar: bool = False) -> tuple[list[PosicaoPainel], dict]:
+    """`verificar`: com a verificação de cada painel (PRE.8b); a planta pede só os nomes, a cada comando."""
+    from estructo.lajes import paineis_alveolares as lpa
     from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.tabelas_alveolares import nome_da_tabela
     achadas: dict[tuple, PosicaoPainel] = {}
     por_pavimento: dict[str, dict[str, list[str]]] = {}
     for pav in edificio.pavimentos:
         for laje in sorted((x for x in pav.lajes if al.e_alveolar(x)), key=lambda x: _ordem(x.nome)):
             dela = por_pavimento.setdefault(pav.id, {}).setdefault(laje.id, [])
-            for vez, q, n in ((k, q, lida.nervura) for k in range(1, len(edificio.instancias_de(pav.id)) + 1)
-                              for lida in (pt.ler(laje, pav.id, k),) if al.e_alveolar(lida) for q in lida.nervura.paineis):
+            lidas = [(k, pt.ler(laje, pav.id, k)) for k in range(1, len(edificio.instancias_de(pav.id)) + 1)]
+            lidas = [(k, x, lpa.verificar(edificio, pav.id, x, k) if verificar else None) for k, x in lidas if al.e_alveolar(x)]
+            for vez, i, q, n, v in ((k, i, q, x.nervura, v) for k, x, v in lidas for i, q in enumerate(x.nervura.paineis)):
                 chave, planta, cortes = _forma(q, n)
+                da_tabela = (nome_da_tabela(n.tabela), n.armacao) if n.tabela is not None else ("", "")
+                chave = (*chave, *da_tabela)                         # a armação faz do painel outra peça de fábrica
                 p = achadas.get(chave)
                 if p is None:
-                    p = achadas[chave] = PosicaoPainel(f"LA{len(achadas) + 1}", n.painel, planta, *cortes)
+                    p = achadas[chave] = PosicaoPainel(f"LA{len(achadas) + 1}", n.painel, planta, *cortes, tabela=da_tabela[0],
+                                                       armacao=da_tabela[1])
                 p.onde[pav.id] += 1
                 p.lajes[(pav.id, laje.nome)] = p.lajes.get((pav.id, laje.nome), 0) + 1
+                if v is not None:
+                    p.verificacoes.append((laje.nome, v.motivo, None if v.motivo else v.paineis[i]))
                 p.capas.add(round(n.capa, 4))
                 p.largura_minima = max(p.largura_minima, al.criterios_guardados(n).recorte_minimo)
                 if vez == 1:
@@ -170,10 +189,47 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
     if estreitos:
         saida.append(("PRE-36", f"painéis alveolares cortados abaixo da largura mínima: {_nomes(estreitos)}. Mude a direção ou o lado do "
                                 "painel cortado, ou concrete a faixa no local."))
-    lajes = [x.nome for pav in edificio.pavimentos for x in pav.lajes if al.e_alveolar(x)]
-    saida.append(("PRE-35", f"lajes alveolares NÃO VERIFICADAS: {_nomes(lajes)}. O painel é verificado pela tabela do fabricante (vão × "
-                            "sobrecarga), que ainda não está cadastrada."))
+    return saida + _da_tabela(lista)
+
+
+def _da_tabela(lista) -> list[tuple[str, str]]:
+    from estructo.lajes.paineis_alveolares import TOL_APOIO
+    from estructo.modelo.pecas_pre_moldadas import _nomes, _numero
+    lajes, paineis, passam, apoios = {}, {}, {}, {}
+    for p in lista:
+        for laje, motivo, v in p.verificacoes:
+            if motivo:
+                lajes[f"{laje} ({motivo})"] = None
+                continue
+            onde = f"{p.nome} na {laje}"
+            if v.motivo:
+                paineis[f"{onde} ({v.motivo})"] = None
+            elif not v.ok:
+                passam[f"{onde} ({texto_da_falta(v)})"] = None
+            if v.apoio_minimo and 0 < v.apoio < v.apoio_minimo - TOL_APOIO:
+                apoios[f"{onde} ({_numero(v.apoio * 100, 1)} cm; pede {_numero(v.apoio_minimo * 100, 1)} cm)"] = None
+    saida = []
+    if lajes:
+        saida.append(("PRE-35", f"lajes alveolares NÃO VERIFICADAS: {_nomes(list(lajes))}. Escolha a tabela em «Laje alveolar»."))
+    if paineis:
+        saida.append(("PRE-37", f"painéis alveolares NÃO VERIFICADOS, fora do que a tabela do fabricante cobre: {_nomes(list(paineis))}."))
+    if passam:
+        saida.append(("PRE-38", f"painéis alveolares que não atendem a tabela do fabricante: {_nomes(list(passam))}. Use armação mais "
+                                "forte, painel mais alto ou vão menor."))
+    if apoios:
+        saida.append(("PRE-39", f"painéis alveolares com apoio menor que o mínimo do fabricante: {_nomes(list(apoios))}."))
     return saida
+
+
+def texto_da_falta(v) -> str:
+    from estructo.modelo.pecas_pre_moldadas import _numero
+    if v.limite is None:
+        return f"vão de {_numero(v.vao)} m; a tabela vai até {_numero(v.vao_maximo)} m"
+    return f"{kgf(v.sobrecarga)} > {kgf(v.limite)} kgf/m² no vão de {_numero(v.vao)} m"
+
+
+def kgf(v: float) -> str:
+    return f"{v / KN_POR_TF * 1000:.0f}"
 
 
 def _apoios(edificio) -> list[str]:

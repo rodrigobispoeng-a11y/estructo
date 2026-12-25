@@ -2908,13 +2908,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return
         laje_com_forma = bool(objetos) and all(isinstance(o, Laje) and o.nervura is not None for o in objetos)
         alveolar = laje_com_forma and all(o.nervura.painel is not None for o in objetos)                 # PRE.8
-        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE_ALVEOLAR if alveolar
+        for classe, descricao, atributos in ((Laje, jel.descricao_alveolar(objetos) if alveolar
                                               else jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
                                               else jel.DESCRICAO_LAJE, jel.AtributosLaje),
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
                                              (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
             if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
-                adaptadores = [atributos(o, self._pavimento_do_objeto(o)) for o in objetos]
+                pavs = [self._pavimento_do_objeto(o) for o in objetos]
+                adaptadores = [atributos(o, pav, self._edificio_do_pavimento(pav)) if alveolar else atributos(o, pav)
+                               for o, pav in zip(objetos, pavs, strict=True)]
                 if classe is Laje and adaptadores:       # J.9: a laje do tipo também se edita numa ocorrência
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)

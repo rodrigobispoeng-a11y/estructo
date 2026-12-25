@@ -6,10 +6,11 @@ import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.modelo import alveolares as al
+from estructo.modelo import tabelas_alveolares as ta
 from estructo.modelo.elementos import SecaoPainel
 from estructo.unidades import KN_POR_TF
 from estructo_ui.entrada import CampoNumerico
@@ -20,6 +21,8 @@ COLUNAS = ("Fabricante", "Painel", "Largura (cm)", "Altura (cm)", "Alvéolos", "
 MENOR_VAO, HORIZONTAL, VERTICAL, DIGITADO = "Menor vão de cada laje", "Horizontal na planta", "Vertical na planta", "Ângulo digitado"
 DIRECOES = (MENOR_VAO, HORIZONTAL, VERTICAL, DIGITADO)
 LADOS = {"No fim (lado de cima ou da esquerda)": al.FIM, "No início (lado de baixo ou da direita)": al.INICIO}
+SEM_TABELA, AUTOMATICA = "Sem tabela (NÃO VERIFICADO)", "Automática (a mais leve que atende)"
+CORES_CURVAS = ("#28604D", "#C8742B", "#3A6EA5", "#8A4F9E", "#A33B3B", "#6B7A2A", "#2C8C8C")
 GAMA = 25.0                          # kN/m³ (NBR 6118, 8.2.2)
 
 
@@ -117,15 +120,84 @@ class QuadroPainel(QWidget):
         p.end()
 
 
+class QuadroTabela(QWidget):
+    """As curvas vão × sobrecarga da tabela escolhida; a armação escolhida sai mais grossa."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumSize(560, 240)
+        self.tabela, self.armacao = None, ""
+
+    def mostrar(self, tabela, armacao: str) -> None:
+        self.tabela, self.armacao = tabela, armacao
+        self.update()
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QColor(CORES.texto))
+        if self.tabela is None:
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       "Escolha a tabela do fabricante para verificar os painéis.")
+            p.end()
+            return
+        pontos = [q for a in self.tabela.armacoes for q in a.pontos]
+        v0, v1 = math.floor(min(v for v, _q in pontos)), math.ceil(max(v for v, _q in pontos))
+        passo = _passo(max(q for _v, q in pontos) / KN_POR_TF * 1000)
+        topo = passo * math.ceil(max(q for _v, q in pontos) / KN_POR_TF * 1000 / passo)
+        letra = p.fontMetrics()
+        area = QRectF(self.rect()).adjusted(letra.horizontalAdvance("00000") + 14, letra.height() + 10, -16, -2 * letra.height() - 12)
+
+        def ponto(v, q):
+            return QPointF(area.left() + (v - v0) / (v1 - v0) * area.width(), area.bottom() - q / topo * area.height())
+        fraca = QColor(CORES.texto)
+        fraca.setAlpha(45)
+        for k in range(round(topo / passo) + 1):
+            a, b = ponto(v0, k * passo), ponto(v1, k * passo)
+            p.setPen(QPen(fraca, 1))
+            p.drawLine(a, b)
+            p.setPen(QColor(CORES.texto))
+            p.drawText(QRectF(0, a.y() - letra.height() / 2, area.left() - 6, letra.height()), Qt.AlignmentFlag.AlignRight, f"{k * passo:.0f}")
+        for v in range(v0, v1 + 1):
+            a = ponto(v, 0)
+            p.setPen(QPen(fraca, 1))
+            p.drawLine(a, ponto(v, topo))
+            p.setPen(QColor(CORES.texto))
+            p.drawText(QRectF(a.x() - 20, a.y() + 2, 40, letra.height()), Qt.AlignmentFlag.AlignHCenter, str(v))
+        p.drawText(QRectF(4, 0, 400, letra.height() + 4), Qt.AlignmentFlag.AlignLeft, "Sobrecarga (kgf/m²)")
+        p.drawText(QRectF(area.left(), area.bottom() + letra.height() + 2, area.width(), letra.height() + 4), Qt.AlignmentFlag.AlignHCenter,
+                   "Vão (m)")
+        larga = max(letra.horizontalAdvance(a.rotulo) for a in self.tabela.armacoes)
+        for k, a in enumerate(self.tabela.armacoes):
+            escolhida = a.rotulo == self.armacao
+            caneta = QPen(QColor(CORES_CURVAS[k % len(CORES_CURVAS)]), 3.5 if escolhida else 1.6,
+                          Qt.PenStyle.DashLine if a.preenchido else Qt.PenStyle.SolidLine)
+            p.setPen(caneta)
+            p.drawPolyline([ponto(v, q / KN_POR_TF * 1000) for v, q in a.pontos])
+            y = area.top() + 4 + (k + 0.5) * (letra.height() + 1)
+            p.drawLine(QPointF(area.right() - larga - 44, y), QPointF(area.right() - larga - 14, y))
+            p.setPen(QColor(CORES.texto))
+            p.drawText(QRectF(area.right() - larga - 8, y - letra.height() / 2, larga + 8, letra.height()), Qt.AlignmentFlag.AlignLeft, a.rotulo)
+        p.end()
+
+
+def _passo(maximo: float) -> float:
+    """O passo redondo que dá até seis linhas."""
+    base = 10 ** math.floor(math.log10(max(maximo, 1.0)))
+    return next(f * base for f in (0.1, 0.2, 0.25, 0.5, 1.0, 2.0) if maximo / (f * base) <= 6)
+
+
 class JanelaPaineis(QDialog):
-    """`escolha()` dá (seção, capa, ângulo em graus ou None = menor vão, critérios)."""
+    """`escolha()` dá (seção, capa, ângulo em graus ou None = menor vão, critérios, tabela do fabricante ou None, armação ou vazia =
+    automática)."""
 
     def __init__(self, do_catalogo, proprias=(), avisos=(), capa: float = 0.05, criterios: al.CriteriosPaineis | None = None,
-                 atual=None, pai=None) -> None:
+                 atual=None, pai=None, tabelas=()) -> None:
         super().__init__(pai)
         self.setObjectName("janelaPaineisAlveolares")
         self.setWindowTitle("Laje alveolar")
-        self.resize(1280, 620)
+        self.resize(1320, 820)
+        self.tabelas = list(tabelas)
         self.do_catalogo, self.proprias = list(do_catalogo), list(proprias)
         self._criterios = criterios or al.CriteriosPaineis()
         caixa = QVBoxLayout(self)
@@ -140,13 +212,19 @@ class JanelaPaineis(QDialog):
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setStretchLastSection(True)
         lista.addWidget(self.tabela, 1)
-        self.quadro = QuadroPainel()
-        lista.addWidget(self.quadro, 1)
+        self.quadro, self.quadro_tabela = QuadroPainel(), QuadroTabela()
+        desenhos = QVBoxLayout()
+        desenhos.addWidget(self.quadro, 1)
+        desenhos.addWidget(self.quadro_tabela, 1)
+        lista.addLayout(desenhos, 1)
         caixa.addLayout(lista, 1)
         linha = QHBoxLayout()
         self.botao_nova, self.botao_apagar = QPushButton("Nova seção…"), QPushButton("Apagar seção própria")
         linha.addWidget(self.botao_nova)
         linha.addWidget(self.botao_apagar)
+        self.botao_importar = QPushButton("Importar tabelas…")
+        self.botao_importar.setToolTip("Arquivo CSV com o vão e a sobrecarga de cada armação do fabricante")
+        linha.addWidget(self.botao_importar)
         linha.addStretch(1)
         caixa.addLayout(linha)
         dados = QFormLayout()
@@ -163,6 +241,9 @@ class JanelaPaineis(QDialog):
         dados.addRow("Ângulo com o eixo x", self.angulo)
         dados.addRow("Entrada do painel na viga", self.apoio)
         dados.addRow("Painel cortado", self.lado)
+        self.tabela_do_fabricante, self.armacao = QComboBox(), QComboBox()
+        dados.addRow("Tabela do fabricante", self.tabela_do_fabricante)
+        dados.addRow("Armação do painel", self.armacao)
         caixa.addLayout(dados)
         self._avisos = "; ".join(avisos)
         self.aviso = QLabel(self._avisos)
@@ -180,15 +261,20 @@ class JanelaPaineis(QDialog):
         self.tabela.itemSelectionChanged.connect(self._ao_escolher)
         self.botao_nova.clicked.connect(lambda: self.nova_secao())
         self.botao_apagar.clicked.connect(self.apagar_secao)
+        self.botao_importar.clicked.connect(lambda: self.importar_tabelas())
+        self.tabela_do_fabricante.currentIndexChanged.connect(lambda _i: self._ao_escolher_tabela())
+        self.armacao.currentIndexChanged.connect(lambda _i: self._mostrar_tabela())
+        self._da_altura = None
         self._preencher(atual[0] if atual else None)
         if atual:
-            _secao, capa, angulo, criterios = atual
+            _secao, capa, angulo, criterios, tabela, armacao = atual
             self.capa.definir_valor(capa)
             self.apoio.definir_valor(criterios.apoio)
             self.lado.setCurrentIndex(list(LADOS.values()).index(criterios.lado))
             self.direcao.setCurrentText({None: MENOR_VAO, 0.0: HORIZONTAL, 90.0: VERTICAL}.get(angulo, DIGITADO))
             self.angulo.definir_valor(math.radians(angulo or 0.0))
             self._ao_escolher()
+            self._escolher_tabela(tabela, armacao)
 
     def secoes(self) -> list[SecaoPainel]:
         return [*self.proprias, *self.do_catalogo]
@@ -217,6 +303,9 @@ class JanelaPaineis(QDialog):
         self.botao_apagar.setEnabled(s is not None and any(s is x for x in self.proprias))
         self.botao_distribuir.setEnabled(s is not None)
         self.quadro.mostrar(s, capa)
+        if (s and (s.altura, s.fabricante)) != self._da_altura:
+            self._da_altura = s and (s.altura, s.fabricante)
+            self._preencher_tabelas()
         textos = [self._avisos] if self._avisos else []
         if s is not None:
             peso = al.peso_do_painel(s, GAMA)
@@ -225,6 +314,56 @@ class JanelaPaineis(QDialog):
         elif not textos:
             textos.append("Nenhuma seção no catálogo. Use «Nova seção…».")
         self.aviso.setText("\n".join(textos))
+
+    # --- PRE.8b: a tabela do fabricante
+    def _preencher_tabelas(self) -> None:
+        """As tabelas da altura do painel. Só a do mesmo fabricante entra escolhida."""
+        s, atual = self.secao_escolhida(), self.tabela_do_fabricante.currentData()
+        opcoes = ta.da_secao(self.tabelas, s)
+        self.tabela_do_fabricante.blockSignals(True)
+        self.tabela_do_fabricante.clear()
+        self.tabela_do_fabricante.addItem(SEM_TABELA, None)
+        for t in opcoes:
+            self.tabela_do_fabricante.addItem(f"{ta.nome_da_tabela(t)}, capa de {_cm(t.capa)} cm", t)
+        dele = next((k for k, t in enumerate(opcoes, 1) if s.fabricante and s.fabricante.casefold() in t.fabricante.casefold()), 0)
+        self.tabela_do_fabricante.setCurrentIndex(next((k for k, t in enumerate(opcoes, 1) if t is atual), dele))
+        self.tabela_do_fabricante.blockSignals(False)
+        self._ao_escolher_tabela()
+
+    def _escolher_tabela(self, tabela, armacao: str) -> None:
+        k = next((k for k in range(self.tabela_do_fabricante.count()) if self.tabela_do_fabricante.itemData(k) == tabela), 0)
+        self.tabela_do_fabricante.setCurrentIndex(k)
+        self.armacao.setCurrentIndex(max(0, self.armacao.findData(armacao)))
+
+    def _ao_escolher_tabela(self) -> None:
+        t = self.tabela_do_fabricante.currentData()
+        self.armacao.blockSignals(True)
+        self.armacao.clear()
+        self.armacao.addItem(AUTOMATICA, "")
+        for a in t.armacoes if t is not None else ():
+            self.armacao.addItem(a.rotulo, a.rotulo)
+        self.armacao.setEnabled(t is not None)
+        self.armacao.blockSignals(False)
+        self._mostrar_tabela()
+
+    def _mostrar_tabela(self) -> None:
+        self.quadro_tabela.mostrar(self.tabela_do_fabricante.currentData(), self.armacao.currentData() or "")
+
+    def importar_tabelas(self, caminho: str = "") -> bool:
+        if not caminho:
+            caminho, _f = QFileDialog.getOpenFileName(self, "Importar tabelas do fabricante", "", "Tabelas (*.csv)")
+        if not caminho:
+            return False
+        try:
+            novas = ta.do_arquivo(caminho)
+        except (OSError, ValueError) as erro:
+            self.aviso.setText(f"Não foi possível importar: {erro}")
+            return False
+        self.tabelas = ta.juntar(novas, self.tabelas)
+        self._preencher_tabelas()
+        nomes = ", ".join(ta.nome_da_tabela(t) for t in novas[:6]) + (f" e mais {len(novas) - 6}" if len(novas) > 6 else "")
+        self.aviso.setText(f"{len(novas)} {'tabelas importadas' if len(novas) > 1 else 'tabela importada'}: {nomes}.")
+        return True
 
     def nova_secao(self, secao: SecaoPainel | None = None) -> SecaoPainel | None:
         if secao is None:
@@ -241,7 +380,7 @@ class JanelaPaineis(QDialog):
         self.proprias = [x for x in self.proprias if x is not s]
         self._preencher()
 
-    def escolha(self) -> tuple[SecaoPainel, float, float | None, al.CriteriosPaineis] | None:
+    def escolha(self) -> tuple | None:
         from dataclasses import replace
         s, capa = self.secao_escolhida(), self.capa.valor()
         if s is None or not capa:
@@ -249,10 +388,17 @@ class JanelaPaineis(QDialog):
         angulo = {MENOR_VAO: None, HORIZONTAL: 0.0, VERTICAL: 90.0}.get(self.direcao.currentText(),
                                                                        math.degrees(self.angulo.valor() or 0.0))
         return s, float(capa), angulo, replace(self._criterios, apoio=float(self.apoio.valor() or 0.0),
-                                               lado=LADOS[self.lado.currentText()])
+                                               lado=LADOS[self.lado.currentText()]), \
+            self.tabela_do_fabricante.currentData(), self.armacao.currentData() or ""
 
     def _sair(self) -> None:
         if self.escolha() is None:
             self.aviso.setText("Escolha a seção e informe a capa.")
+            return
+        secao, capa, _angulo, _criterios, tabela, armacao = self.escolha()
+        try:
+            al.conferir_tabela(tabela, secao, capa, armacao)
+        except ValueError as recusa:
+            self.aviso.setText(f"Confira a tabela: {recusa}.")
             return
         self.accept()

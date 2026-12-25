@@ -535,7 +535,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
 # P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
 # vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
 CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
-CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_apoio")       # PRE.8
+CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_apoio", "nervura_armacao")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
 DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
@@ -548,6 +548,7 @@ DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propri
 ))
 
 # PRE.8: a alveolar muda pelo painel, não pelo tipo nem pela altura; sobre base elástica ela não existe
+ARMACAO_AUTOMATICA = "\x00automatica"
 DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
     *(p for p in DESCRICAO_LAJE.propriedades if p.chave in ("nome", "rebaixo", "nivel_auxiliar")),
     Propriedade("tipo", "Tipo", "Seção", CALCULADO, calcular=lambda o: o.get("tipo")),
@@ -559,7 +560,21 @@ DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
     Propriedade("nervura_apoio", "Entrada na viga", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
                 ajuda="Quanto a ponta do painel passa da face da viga."),
     Propriedade("nervura_paineis", "Quantidade", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_paineis")),
+    Propriedade("nervura_tabela", "Tabela", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_tabela")),
+    Propriedade("nervura_verificacao", "Verificação", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_verificacao")),
 ))
+
+
+def descricao_alveolar(lajes) -> DescricaoObjeto:
+    """PRE.8b: com a mesma tabela em todas as `lajes`, a armação dela se escolhe no painel."""
+    tabelas = [x.nervura.tabela for x in lajes]
+    if not tabelas or tabelas[0] is None or any(t != tabelas[0] for t in tabelas[1:]):
+        return DESCRICAO_LAJE_ALVEOLAR
+    opcoes = (("Automática (a mais leve que atende)", ARMACAO_AUTOMATICA), *_opcoes([a.rotulo for a in tabelas[0].armacoes]))
+    ps = DESCRICAO_LAJE_ALVEOLAR.propriedades
+    return DescricaoObjeto("Laje", "laje_alveolar", (*ps[:-1], Propriedade(
+        "nervura_armacao", "Armação", "Tabela do fabricante", ESCOLHA, opcoes=opcoes,
+        ajuda="A armação do painel na tabela do fabricante. «Automática» escolhe a mais leve que atende e guarda o nome dela."), ps[-1]))
 
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -2014,14 +2029,28 @@ class AtributosLaje(_NaOcorrencia):
     """A laje como dicionário para o inspector; os títulos numeram por planta."""
     tipo_titulo = "Laje"
 
-    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None) -> None:
-        self.laje, self.pavimento = laje, pavimento
+    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None, edificio=None) -> None:
+        self.laje, self.pavimento, self.edificio = laje, pavimento, edificio
 
     def _elemento(self):
         return self.laje
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
+
+    def _verificacao_alveolar(self) -> str:
+        """PRE.8b: o resultado do painel mais desfavorável da laje."""
+        from estructo.lajes import paineis_alveolares as lpa
+        from estructo.modelo.pecas_alveolares import texto_da_falta
+        motivo = lpa.motivo_da_laje(self.laje.nervura)
+        if motivo:
+            return f"NÃO VERIFICADA: {motivo}"
+        if self.edificio is None or self.pavimento is None:
+            return "—"
+        p = lpa.verificar(self.edificio, self.pavimento.id, self.laje).pior
+        if p is None or p.motivo:
+            return f"NÃO VERIFICADA: {p.motivo if p else 'sem painéis'}"
+        return f"Atende, {100 * p.aproveitamento:.0f} % da tabela" if p.ok else f"NÃO ATENDE: {texto_da_falta(p)}"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         n = self.laje.nervura
@@ -2035,6 +2064,13 @@ class AtributosLaje(_NaOcorrencia):
             if chave == "nervura_apoio":
                 from estructo.modelo.alveolares import criterios_guardados
                 return criterios_guardados(n).apoio
+            if chave == "nervura_armacao":
+                return n.armacao
+            if chave == "nervura_tabela":
+                from estructo.modelo.tabelas_alveolares import nome_da_tabela
+                return nome_da_tabela(n.tabela) if n.tabela is not None else "Nenhuma"
+            if chave == "nervura_verificacao":
+                return self._verificacao_alveolar()
             if chave == "nervura_paineis":
                 return str(len(n.paineis))
             if chave == "nervura_forma":

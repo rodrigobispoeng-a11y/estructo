@@ -64,7 +64,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   estabilidade depende só dos pilares engastados na base
 - [x] PRE.8a Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios,
   planta, 3D, IFC, relatório e desenho de cada posição. Sai «NÃO VERIFICADO» (D-3080 a D-3082)
-- [ ] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga). Precisa da tabela e da NBR 14861
+- [x] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga), importada pelo usuário (D-3083)
+- [ ] PRE.8c Laje alveolar pela NBR 14861: repartição transversal, apoio mínimo e combinação. Precisa da norma
 
 **C. Etapas construtivas**
 

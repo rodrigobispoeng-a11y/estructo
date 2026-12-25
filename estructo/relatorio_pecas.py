@@ -33,6 +33,9 @@ def pagina(ctx) -> str:
         corpo.append("<h2>Painéis alveolares</h2>")
         corpo.append(_tabela(["Posição", "Peças", "Lajes", "Seção", "Comprimento (m)", "Largura (cm)", "Volume (m³)", "Peso (tf)"],
                              [_do_painel(p) for p in paineis], ALINHAR))
+        corpo.append("<h2>Painéis alveolares pela tabela do fabricante</h2>")
+        corpo.append(_tabela(["Posição", "Tabela", "Armação", "Laje mais desfavorável", "Vão (m)", "Sobrecarga (kgf/m²)", "Limite (kgf/m²)",
+                              "Situação"], [_da_tabela(p) for p in paineis], ALINHAR))
     todas = [*lista, *paineis]
     volume = sum(p.volume * p.quantidade for p in todas)
     peso = sum(p.peso * p.quantidade for p in todas) / KN_POR_TF
@@ -63,6 +66,17 @@ def _do_painel(p) -> list[str]:
     return [p.nome, str(p.quantidade), escape(lajes), escape(f"{p.secao.nome} {p.secao.fabricante}".strip()),
             pc._numero(p.comprimento), pc._numero(p.largura * 100, 0) + ("" if p.inteiro else " (cortado)"),
             pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
+
+
+def _da_tabela(p) -> list[str]:
+    laje, motivo, v = p.pior
+    nada = "—"
+    if motivo:
+        return [p.nome, escape(p.tabela or nada), escape(p.armacao or nada), escape(laje), nada, nada, nada, "NÃO VERIFICADO: " + escape(motivo)]
+    valores = [nada, nada] if v.motivo else [pa.kgf(v.sobrecarga), pa.kgf(v.limite) if v.limite is not None else nada]
+    situacao = f"NÃO VERIFICADO: {escape(v.motivo)}" if v.motivo else f"Atende, {100 * v.aproveitamento:.0f} %" if v.ok else \
+        "NÃO ATENDE" if v.limite is not None else f"NÃO ATENDE: a tabela vai até {pc._numero(v.vao_maximo)} m"
+    return [p.nome, escape(p.tabela), escape(p.armacao), escape(laje), pc._numero(v.vao), *valores, situacao]
 
 
 def _fora_dos_dentes(p) -> list:

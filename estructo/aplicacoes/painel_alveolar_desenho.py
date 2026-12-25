@@ -132,5 +132,20 @@ def _notas(posicao) -> list[str]:
     corte = posicao.secao.largura - posicao.largura
     if corte > 1e-3:
         notas.append(f"Painel cortado no comprimento: {pd._cm(posicao.largura)} cm dos {pd._cm(posicao.secao.largura)} cm da seção.")
-    notas.append("PAINEL NÃO VERIFICADO: falta a tabela do fabricante (vão × sobrecarga).")
-    return notas
+    return notas + _da_tabela(posicao)
+
+
+def _da_tabela(posicao) -> list[str]:
+    """PRE.8b: a armação e o resultado do painel mais desfavorável da posição."""
+    laje, motivo, v = posicao.pior
+    if motivo:
+        return [f"PAINEL NÃO VERIFICADO: {motivo}."]
+    notas = [f"Armação: {posicao.armacao}, tabela {posicao.tabela}."]
+    if v.motivo:
+        return [*notas, f"PAINEL NÃO VERIFICADO na {laje}: {v.motivo}."]
+    if not v.ok:
+        return [*notas, f"PAINEL NÃO ATENDE na {laje}: {pal.texto_da_falta(v)}."]
+    if posicao.secao.largura - posicao.largura > 1e-3:
+        notas.append("Conferir com o fabricante os fios que ficam no painel cortado.")
+    return [*notas, f"Verificado pela tabela: {pal.kgf(v.sobrecarga)} de {pal.kgf(v.limite)} kgf/m² no vão de {pc._numero(v.vao)} m "
+                    f"({laje}, {100 * v.aproveitamento:.0f} %)."]

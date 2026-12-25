@@ -977,6 +977,9 @@ class DetalhesTipicosMixin:
             if all(lj.nervura.painel is not None for lj in lajes):                      # PRE.8: redistribui os painéis
                 from estructo.modelo import alveolares
                 criterios = {"apoio": campos["nervura_apoio"]} if "nervura_apoio" in campos else {}
+                if "nervura_armacao" in campos:
+                    armacao = campos["nervura_armacao"]
+                    criterios["armacao"] = "" if armacao == jel.ARMACAO_AUTOMATICA else armacao
                 return bool(self._executar_dominio(alveolares.alterar(e, [lj.id for lj in lajes], campos.get("nervura_capa"), angulo,
                                                                       **criterios)))
             dif = alterar_nervura(e, [lj.id for lj in lajes], capa=campos.get("nervura_capa"),

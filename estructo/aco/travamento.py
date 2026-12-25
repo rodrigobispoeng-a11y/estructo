@@ -103,11 +103,14 @@ class Travamento:
                 self._onde[b.id], self._peca_de[p.elemento.id] = k, k
         self._linhas: dict[tuple, list[_Linha]] = defaultdict(list)      # (nó, se é de correntes) → as que passam por ele
         self._sem_apoio: dict[str, None] = {}
+        gerais: dict[str, None] = {}
+        self._avisar = gerais.setdefault
         for c in self.j.contidas:
             for ponto in c.pontos:
                 self._ponto(c, *ponto)
         for linha in {id(x): x for xs in self._linhas.values() for x in xs}.values():
             self._resolver(linha)
+        self.avisos += gerais
         if self._sem_apoio:
             nomes = list(self._sem_apoio)
             self.avisos.append(f"Pontos travados que não chegam a um contraventamento, sem a força mínima de travamento conferida (NBR 8800:2024, 4.12): "
@@ -161,16 +164,17 @@ class Travamento:
             linha = self._linha(no, eixo, False) if como == LINHA else None
             if linha is None:
                 maos = [b for b in chegam if j.funcao(b) == bm.MAO and j.mao_segura(b, no)]
+                daqui = no
                 for b in maos:                               # a mão-francesa leva a força à terça
-                    longe = j._na_outra_ponta(b, no)  # noqa: SLF001
-                    terca = next(o for o in j.chegam[longe] if j.funcao(o) == "Terça" and j._contraventada(longe, j.direcao(o)))  # noqa: SLF001
+                    no = j._na_outra_ponta(b, daqui)  # noqa: SLF001
+                    terca = next(o for o in j.chegam[no] if j.funcao(o) == "Terça" and j._contraventada(no, j.direcao(o)))  # noqa: SLF001
+                    linha = self._linha(no, j.direcao(terca), False)
                     cosseno = abs(float(np.dot(j.direcao(b), c.eixo)))
                     na_mao = pede.forca / (cosseno * len(maos))
                     for sinal in (1, -1):
                         self._exigir(b, sinal, na_mao, c.nome)
-                    no, linha = longe, self._linha(longe, j.direcao(terca), False)
         if linha is None:
-            if c.tipo != "Pilar":                            # no pilar a viga do próprio pórtico é que segura, e a análise já a tem
+            if c.tipo != "Pilar" or not any(self._engastada(b, no) for b in retas):      # a viga engastada no pilar é pórtico: a análise já a tem
                 self._sem_apoio[c.nome] = None
             return
         cosseno = 1.0 if como == CORRENTES else max(abs(float(np.dot(linha.direcao, c.eixo))), 0.3)
@@ -179,6 +183,10 @@ class Travamento:
         novo = _No(pede.forca / cosseno, pede.rigidez / cosseno ** 2)
         linha.nos[chave] = novo if antes is None else _No(np.maximum(antes.forca, novo.forca), np.maximum(antes.rigidez, novo.rigidez))
         linha.nomes[c.nome] = None
+
+    def _engastada(self, b, no: str) -> bool:
+        ponta = b.liberacoes_i if self.j.raiz(b.no_i) == self.j.raiz(no) else b.liberacoes_j
+        return not any(ponta[4:])
 
     def _linha(self, no: str, eixo, correntes: bool) -> _Linha | None:
         """A linha que passa pelo nó, uma só para todos os nós dela; None se nada a segura."""
@@ -243,21 +251,23 @@ class Travamento:
                 molas.append((no, E * 1e3 * secao(v.pecas[k].perfil).area * cosseno ** 2 / comp, b, cosseno))
         apoios = [(n, k) for n, k, _b, _c in molas] + [(n, FIXO) for n in linha.fixos]
         if not apoios:
-            v.avisos.append(f"Linha de travamento sem diagonal que trabalhe num dos sentidos, a que segura {texto}: falta a escora entre os nós do X.")
+            self._avisar(f"Linha de travamento sem diagonal que trabalhe num dos sentidos, a que segura {texto}: falta a escora entre os nós do X.")
             return
         retas = [(j.raiz(b.no_i), j.raiz(b.no_j), E * 1e3 * secao(v.pecas[self._onde[b.id]].perfil).area / float(np.linalg.norm(
             np.subtract(j.xyz[b.no_j], j.xyz[b.no_i])))) for b in linha.retas if b.id in self._onde]
         ligadas = [b for b in linha.retas if b.id in self._onde]
+        presos = {n for n, _k in apoios}                     # os nós ligados a um apoio por peças de aço
+        while mais := {n for r in retas for n in r[:2] if (r[0] in presos) != (r[1] in presos)} - presos:
+            presos |= mais
         nos = list(dict.fromkeys([*pedidos, *(n for r in retas for n in r[:2]), *(n for n, _k in apoios)]))
         forca = np.zeros((len(nos), len(self._nomes)))
         for k, n in enumerate(nos):
             if n in pedidos:
                 forca[k] = pedidos[n].forca * sentido
-        try:
-            desl, nas_retas, nas_molas = fila_de_molas(nos, retas, apoios, forca)
-        except np.linalg.LinAlgError:
-            v.avisos.append(f"Linha de travamento interrompida, a que segura {texto}: a força mínima não foi conferida.")
-            return
+        soltos = [n for n in nos if n not in presos]
+        if soltos:                                           # peça de concreto ou que falta no meio da linha
+            self._avisar(f"Linha de travamento interrompida, a que segura {texto}: do lado sem diagonal a força mínima não foi conferida.")
+        desl, nas_retas, nas_molas = fila_de_molas(nos, retas, [*apoios, *((n, FIXO) for n in soltos)], forca)
         for b, f in zip(ligadas, nas_retas):
             f = f * np.sign(float(np.dot(np.subtract(j.xyz[b.no_j], j.xyz[b.no_i]), u)))
             self._exigir(b, 1, f, texto)
@@ -270,7 +280,7 @@ class Travamento:
         das_molas = np.max([np.abs(desl[nos.index(n)]) for n, *_ in molas], axis=0)
         for n, q in pedidos.items():
             ativo = q.forca > TOL
-            if not ativo.any():
+            if not ativo.any() or n in soltos:
                 continue
             por_kn = np.where(ativo, np.abs(desl[nos.index(n)]) / np.where(ativo, q.forca, 1.0), 0.0)
             razao = q.rigidez * por_kn

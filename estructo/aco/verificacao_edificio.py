@@ -164,6 +164,7 @@ class _Pecas:
                     self.chegam[self.raiz(n)].append(b)
         self.apoiados = {self.raiz(v.no) for v in snap.vinculos}
         self.banzos_de_pilar, self.de_pilar = banzos_de_pilar(edificio), fazem_de_pilar(edificio)
+        self.macro_do_banzo = {i: set(c.barras.values()) for c in edificio.conjuntos_metalicos for i in c.barras.values() if i in self.banzos_de_pilar}
         self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
         self.emendadas: list[str] = []
         self.contidas: list[tv.Contida] = []                      # os pontos travados que contam na flambagem (D-3360)
@@ -317,8 +318,7 @@ class _Pecas:
         p.continua = te.Continua(p.L, apoios, travados, e.transpasses, tuple(map(float, altura)), tuple(map(float, largura)), e.carga_variavel)
         cortes = sorted({*p.continua.cortes, *travados})
         p.trechos = list(zip(cortes, cortes[1:]))
-        if not self.nas_pecas:
-            self._contida(p, largura, sorted({0.0, p.L, *apoios, *travados}), [(x, no, tv.CORRENTES) for x, no in zip(p.x, nos) if x in travados])
+        self._contida(p, largura, sorted({0.0, p.L, *apoios, *travados}), [(x, no, self._como(p, no)) for x, no in zip(p.x, nos) if x in travados])
         kl = p.continua.flambagem()
         p.lx, p.ly = (max(v[i] for v in kl) for i in (0, 1))
         solta = {x.id for x in bs}
@@ -389,8 +389,12 @@ class _Pecas:
                     if any(self.funcao(o) in ALMA and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA for o in self.outras(nos[k], ident)):
                         da_alma.add((nome, k))
             presos.sort()
-            self._contida(p, eixo, presos, [(p.x[k], nos[k], tv.LINHA) for k in range(len(nos)) if (nome, k) not in da_alma and (
-                p.x[k] in presos[1:-1] or nome == "y" and k in (0, len(nos) - 1) and self._segue_igual(nos[k], p))], fletida=False)
+            if ident in self.banzos_de_pilar:                    # com o alto, como o pilar de um perfil só
+                contam = [k for k, no in enumerate(nos) if self.raiz(no) not in self.apoiados and self.segura_pilar(no, self.macro_do_banzo[ident], eixo)]
+            else:
+                contam = [k for k, no in enumerate(nos) if (nome, k) not in da_alma and (
+                    p.x[k] in presos[1:-1] or nome == "y" and k in (0, len(nos) - 1) and self._segue_igual(no, p))]
+            self._contida(p, eixo, presos, [(p.x[k], nos[k], tv.LINHA) for k in contam], False, "Pilar" if ident in self.banzos_de_pilar else "")
             trechos = list(zip(presos, presos[1:]))
             balanco = {q for q, livre in ((0, livres[0]), (len(trechos) - 1, livres[1])) if livre}
             comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 1.0) for q, (a, b) in enumerate(trechos))
@@ -413,11 +417,9 @@ class _Pecas:
                     cortes.append(p.x[k])
         cortes = sorted(set(cortes))
         p.trechos = list(zip(cortes, cortes[1:]))
-        if p.tipo in (*NAS_TELHAS, "Viga de cobertura") and not (self.nas_pecas and p.tipo in NAS_TELHAS):
-            nos = [p.barras[0].no_i, *(b.no_i for b in p.barras[1:]), p.barras[-1].no_j]
-            como = tv.CORRENTES if p.tipo in NAS_TELHAS else tv.LINHA if self.nas_pecas else tv.MAOS
-            self._contida(p, self.eixos[p.barras[0].id][1], cortes, [(x, no, como) for x, no in zip(p.x, nos) if x in cortes[1:-1]]
-                          + [(x, no, tv.LINHA) for x, no in ((0.0, nos[0]), (p.L, nos[-1])) if p.tipo not in NAS_TELHAS and self._segue_igual(no, p)])
+        nos = [p.barras[0].no_i, *(b.no_i for b in p.barras[1:]), p.barras[-1].no_j]
+        self._contida(p, self.eixos[p.barras[0].id][1], cortes, [(x, no, self._como(p, no)) for x, no in zip(p.x, nos) if x in cortes[1:-1]]
+                      + [(x, no, tv.LINHA) for x, no in ((0.0, nos[0]), (p.L, nos[-1])) if p.tipo == "Viga de cobertura" and self._segue_igual(no, p)])
         for ponta, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)):
             segue = [b for b in self.chegam[self.raiz(no)] if b.id not in {x.id for x in p.barras}]
             if not segue and self.raiz(no) not in self.apoiados:
@@ -426,9 +428,15 @@ class _Pecas:
         p.lx, p.ly = k * p.L, k * max(b - a for a, b in p.trechos)
         self._emendada(p)
 
-    def _contida(self, p: _Peca, eixo, presos, pontos, fletida: bool = True) -> None:
+    def _como(self, p: _Peca, no: str) -> str:
+        """Por onde vai a força do ponto travado no meio da peça."""
+        if p.tipo in NAS_TELHAS:
+            return tv.CORRENTES if self.corrente_segura(no, self.direcao(p.barras[0])) else tv.LINHA
+        return tv.LINHA if self.nas_pecas else tv.MAOS
+
+    def _contida(self, p: _Peca, eixo, presos, pontos, fletida: bool = True, tipo: str = "") -> None:
         if pontos:
-            self.contidas.append(tv.Contida(p.rotulo or p.elemento.nome, p.tipo, p.barras, p.x, np.asarray(eixo, dtype=float), list(presos),
+            self.contidas.append(tv.Contida(p.rotulo or p.elemento.nome, tipo or p.tipo, p.barras, p.x, np.asarray(eixo, dtype=float), list(presos),
                                             pontos, fletida, self.direcao(p.barras[0])))
 
     def _emendada(self, p: _Peca) -> None:

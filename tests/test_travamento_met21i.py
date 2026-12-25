@@ -9,9 +9,11 @@ from estructo.aco import verificacao_edificio as ve
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.modelo import Criterio
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from tests.test_macros_metalicas_met20d import H, PASSO, VAO, _galpao, _por, _superiores
 from tests.test_macros_metalicas_met20e import _com_tercas, _de_aco_cheio
+from tests.test_pilar_trelicado_met20f import _mastro
 
 E = 200e6                                                     # kN/m²
 
@@ -126,12 +128,55 @@ def test_mao_francesa_da_viga_de_alma_cheia():
     _por(e, cj.COBERTURA, base=base, paineis=2)
     m = _por(e, cj.MAOS, base=base, cada=2)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    com = [q for q in r.perfis if q.nome.startswith(m.nome) and any(x.nome == tv.FORCA for x in q.verificacoes)]
-    assert com and all(_da(r, q.nome, tv.FORCA).solicitante > 0.1 for q in com)
+    com = {q.nome: _da(r, q.nome, tv.FORCA).solicitante for q in r.perfis if q.nome.startswith(m.nome) and any(x.nome == tv.FORCA for x in q.verificacoes)}
+    tercas = {q.nome: _da(r, q.nome, tv.FORCA).solicitante for q in r.perfis if q.tipo == "Terça" and any(x.nome == tv.FORCA for x in q.verificacoes)}
+    assert com and min(com.values()) > 0.1
+    for b in e.barras_metalicas:                              # lançada da viga para a terça: nada muda
+        if b.id in m.barras.values():
+            b.inicio, b.fim = b.fim, b.inicio
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    assert {n: _da(r, n, tv.FORCA).solicitante for n in com} == pytest.approx(com, rel=1e-6)
+    assert {n: _da(r, n, tv.FORCA).solicitante for n in tercas} == pytest.approx(tercas, rel=1e-6)
+
+
+def test_alto_do_pilar_trelicado():
+    """Dois pilares treliçados com escora e X só à tração ligados num banzo de cada: o banzo pede 1 % da compressão dele no alto."""
+    p, e = _mastro(quantidade=2, afastamento=PASSO)
+    a = e.barras_metalicas[-1]
+    e.barras_metalicas.append(bm.BarraMetalica("B2", inicio=(a.inicio[0], PASSO, a.inicio[2]), fim=(a.fim[0], PASSO, a.fim[2]), perfil=a.perfil,
+                                               carga_permanente=a.carga_permanente))
+    _por(e, cj.VERTICAL, [(-0.3, 0.0, 0.0), (-0.3, PASSO, 0.0), (-0.3, PASSO, 8.0), (-0.3, 0.0, 8.0)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0), topo=True)
+    v = _verificador(p, e)
+    altos = {c.nome: c for c in v._juncoes.contidas if c.tipo == "Pilar"}
+    assert set(altos) == {"PT1.1-BZ1", "PT1.2-BZ1"} and all(c.pontos[-1][0] == pytest.approx(8.0) for c in altos.values())
+    n = sum(_compressao(v, nome) for nome in altos)
+    r = v.resultado()
+    assert _da(r, "CV1-D1.1", tv.FORCA).solicitante == pytest.approx(0.01 * n.max() * math.hypot(8, 5) / 5, rel=0.02)
 
 
 def test_travado_nas_pecas_sem_contraventamento_sai_em_aviso():
-    p, e, _t, _tr = _com_tercas()
+    p, e, _t, tr = _com_tercas()
+    _por(e, cj.CORRENTES, base=tr.barras.values(), inclinadas=cj.SEM_INCLINADA)
+    p.criterios[:] = [c for c in p.criterios if c.chave != "metalicas_travamento_lateral"]
     p.criterios.append(Criterio("metalicas_travamento_lateral", ve.NAS_PECAS, "edifício", e.id))
-    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    assert any("sem a força mínima de travamento" in a for a in r.avisos)
+    v = _verificador(p, e)
+    assert v._juncoes.nas_pecas and {"TS1.2-BS1", "TR1-3.2"} <= set(v._travamento._sem_apoio)
+    assert any("sem a força mínima de travamento" in a for a in v.avisos)
+
+
+def test_pilar_seguro_so_por_escora_rotulada_sai_em_aviso():
+    """Pilares ligados só por escoras rotuladas: nada leva a força ao chão. Com a viga engastada nos pilares, o pórtico segura."""
+    p, e = _galpao(2)
+    assert not _verificador(p, e)._travamento._sem_apoio
+    e.pavimentos[-1].vigas.clear()
+    for x in (0.0, VAO):
+        e.barras_metalicas.append(bm.BarraMetalica(f"E{len(e.barras_metalicas) + 1}", inicio=(x, 0.0, H), fim=(x, PASSO, H), perfil="TQ 100 × 3,00",
+                                                   articulada_inicio=True, articulada_fim=True))
+    assert {"P1", "P3"} <= set(_verificador(p, e)._travamento._sem_apoio)
+
+
+def test_linha_interrompida_confere_o_lado_das_diagonais():
+    """Sem a escora do segundo vão, a linha acaba no segundo pórtico: a diagonal leva só P1 e P3, e o resto não a derruba."""
+    nos, retas = ["a", "b"], [("a", "b", 10.0)]
+    u, na_reta, apoio = tv.fila_de_molas(nos, retas, [("a", 5.0)], np.array([[1.0], [2.0]]))
+    assert u[:, 0] == pytest.approx([3 / 5, 3 / 5 + 2 / 10]) and na_reta[0][0] == pytest.approx(2.0) and apoio[0][0] == pytest.approx(3.0)

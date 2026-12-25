@@ -333,7 +333,9 @@ def _casos_mx(t: _Terca, e: Esforcos) -> list[_Caso]:
         # a mesa de baixo comprimida: a inflexão só trava se foi pedido
         if d.inflexao_trava:
             cortes = sorted({*cortes, *(z for z in zeros if a + TOL < z < b - TOL)})
-        telha = _anexo_f(t, i)
+        # mais inflexões que as da continuidade: uma peça apoia a terça no meio do vão, e em volta dela o momento não é o da sucção (F.4)
+        no_meio = sum(linha.apoios[i] + TOL < z < linha.apoios[i + 1] - TOL for z in zeros) > (i > 0) + (i < len(t.perfis) - 1)
+        telha = None if no_meio else _anexo_f(t, i)
         for p, q in itertools.pairwise(cortes):
             apoio, vao = entre(p, q, -1)
             if telha is not None and telha.rd > vao.r.rd:                         # F.4: não vale da inflexão até o apoio

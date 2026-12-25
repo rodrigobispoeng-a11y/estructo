@@ -8,4 +8,6 @@
 - Testes: `tests/test_telha_nas_tercas_met9h.py`, contra a calculadora, em 1, 2 e 3 vãos, com carga para baixo e sucção nas três opções.
 - Num galpão com pórticos a cada 7 m e Ue 250 × 85 × 25 × 3,00 sem correntes, a flexão pela sucção caiu de 162 % para 118 % (biapoiada) e de 46 % para 27 %
   (contínua).
+- Achado da revisão: com escora ou mão-francesa no meio do vão, a carga para baixo comprime a mesa de baixo ali e a conta a tomava por sucção. O Anexo F
+  agora fica fora quando o momento muda de sinal no vão além do que a continuidade explica.
 - Pendência: ok visual. Capturas: `docs/capturas/met-9h-*.png` (roteiro `tools/bench/capturar_met9h.py`).

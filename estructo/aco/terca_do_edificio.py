@@ -154,8 +154,8 @@ def notas_da_telha(anexo_f: bool, motivo: str) -> list[str]:
         return ["A telha segura a mesa de cima (critério do edifício). Na sucção vale a flambagem lateral entre travamentos."]
     if motivo:
         return [f"A telha segura a mesa de cima (critério do edifício). Sucção sem o Anexo F: {motivo}."]
-    return ["A telha segura a mesa de cima (critério do edifício). Na sucção vale a maior resistência entre a flambagem lateral e o Anexo F da "
-            "NBR 14762. Confira a telha, os parafusos dela e o travamento das duas mesas nos apoios (F.1)."]
+    return ["A telha segura a mesa de cima (critério do edifício). Na sucção, fora da região dos apoios, vale a maior resistência entre a "
+            "flambagem lateral e o Anexo F da NBR 14762. Confira a telha, os parafusos dela e o travamento das duas mesas nos apoios (F.1)."]
 
 
 def _sem_anexo_f(t: tc._Terca, i: int) -> str:
@@ -178,8 +178,9 @@ def notas(t: tc._Terca, variavel: float) -> list[str]:
         texto.append("Sobrecarga em vãos alternados: só nas combinações sem vento.")
     d = t.d
     if d.mesa_contida:
-        motivos = dict.fromkeys(filter(None, (_sem_anexo_f(t, i) for i in range(len(t.perfis)))))
-        texto += notas_da_telha(d.succao_na_telha, "; ".join(motivos))
+        motivos = {i + 1: m for i in range(len(t.perfis)) if (m := _sem_anexo_f(t, i))}
+        iguais = len(motivos) == len(t.perfis) and len(set(motivos.values())) == 1
+        texto += notas_da_telha(d.succao_na_telha, next(iter(motivos.values())) if iguais else "; ".join(f"no vão {k}, {m}" for k, m in motivos.items()))
     if d.parafuso_diametro:
         texto.append("Parafusos na alma: a chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas.")
     else:

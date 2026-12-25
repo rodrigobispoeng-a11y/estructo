@@ -135,6 +135,7 @@ class _Peca:
     motivo: str = ""                        # por que não dá para verificar
     telha: str = SEM_TELHA                  # D-3321: o que a telha faz pela terça
     um_vao: bool = False                    # rotulada nos dois apoios, sem balanço nem emenda
+    notas: tuple[str, ...] = ()             # do modelo, para o relatório da peça
 
     @property
     def L(self) -> float:
@@ -655,7 +656,9 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b))
                 lados = ((mxa[c], solta),)
                 if telha:                                                         # My negativo comprime a mesa de cima, a da telha
-                    presa, anexo = _rd_mx(s, aco, dobrado, 0.0, 1.0), not isinstance(sob_telha, str)
+                    # F.4: com o momento mudando de sinal no vão, alguma peça apoia a terça no meio, e em volta dela não é a sucção
+                    anexo = not isinstance(sob_telha, str) and mx[c].min() >= -tol
+                    presa = _rd_mx(s, aco, dobrado, 0.0, 1.0)
                     lados = ((np.where(mx[c] < 0, mxa[c], 0.0), presa),
                              (np.where(mx[c] > 0, mxa[c], 0.0), max(solta, sob_telha, key=lambda q: q.rd) if anexo else solta))
                 for momento, rd in lados:
@@ -993,7 +996,11 @@ class Verificador:
     def _telha_nas_tercas(self, telha: str) -> None:
         """D-3321: só na terça com a altura da seção virada para cima, onde a telha fica na mesa de cima."""
         for p in self.pecas if telha != SEM_TELHA else ():
-            if p.tipo == "Terça" and self._juncoes.eixos[p.barras[0].id][2][2] > 0.5:
+            if p.tipo != "Terça":
+                continue
+            if self._juncoes.eixos[p.barras[0].id][2][2] <= 0.5:
+                p.notas = ("A telha não conta como travamento: a seção está girada, e a mesa de cima não é a da telha.",)
+            else:
                 e = p.elemento
                 p.telha = telha
                 p.um_vao = bool(e.articulada_inicio and e.articulada_fim) and not p.livre and abs(p.L - e.comprimento) < 1e-3 and p.lx < p.L + 1e-3
@@ -1114,12 +1121,12 @@ class Verificador:
         try:
             if p.continua is not None:
                 pior, notas = self._terca_continua(k, p, aco, fator)
-                return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=tuple(notas))
+                return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=(*notas, *p.notas))
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
-        return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=tuple(notas))
+        return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=(*notas, *p.notas))
 
     def resultado(self) -> ResultadoMetalicas:
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]

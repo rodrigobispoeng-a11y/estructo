@@ -12,6 +12,7 @@ from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.criterios.catalogo.metalicas import SEM_TELHA, TELHA_COM_ANEXO_F, TELHA_NA_MESA
 from estructo.modelo import conjuntos_metalicos as cj
 from tests.test_macros_metalicas_met20d import _por, _superiores, _tesoura
+from tests.test_nos_e_barras_met20g import _b
 from tests.test_terca_continua_edificio_met9g import CF, UE, UE_ALTO, _criterio, _de, _sobre_postes, _verificar
 
 ANEXO_F = "Sucção sob a telha (Anexo F)"
@@ -60,11 +61,44 @@ def test_fora_do_anexo_segue_pela_flambagem_lateral_com_o_motivo():
         assert _de(q, ve.MX).modo != ANEXO_F and any("bw/bf" in a for a in q.avisos)
 
 
-def test_perfil_corrido_e_balanco_ficam_sem_o_anexo():
+def test_perfil_corrido_fica_sem_o_anexo():
     p, e, t = _sobre_postes((6.0, 6.0), permanente=-0.6, perfil=UE_ALTO, transpasses=())
     _criterio(p, "metalicas_telha_nas_tercas", TELHA_COM_ANEXO_F)
     vao = _verificar(p, e)["T1 vão 1"]
     assert _de(vao, ve.MX).modo != ANEXO_F and any("biapoiada ou com transpasse" in a for a in vao.avisos)
+
+
+@pytest.mark.parametrize("vaos", [(9.0,), (9.0, 9.0), (9.0, 9.0, 9.0)])
+def test_escora_no_meio_do_vao_nao_vira_succao(vaos):
+    """Carga para baixo com um poste sob o meio de cada vão: o momento que comprime a mesa de baixo ali não é de sucção (F.4)."""
+    def mx(telha, q):
+        p, e, _t = _sobre_postes(vaos, permanente=q, perfil=UE_ALTO)
+        for k in range(len(vaos)):
+            _b(e, (4.5 + 9 * k, 0.0, 0.0), (4.5 + 9 * k, 0.0, 4.0), perfil="TQ 50 × 2,00", funcao="Escora")
+        _criterio(p, "metalicas_telha_nas_tercas", telha)
+        return _de(_verificar(p, e)["T1"], ve.MX)
+    assert mx(TELHA_COM_ANEXO_F, 1.0) == mx(TELHA_NA_MESA, 1.0) and mx(TELHA_COM_ANEXO_F, 1.0).modo != ANEXO_F
+
+
+def test_balanco_diz_o_vao_e_a_secao_girada_diz_que_nao_conta():
+    p, e, t = _sobre_postes((6.0, 6.0, 1.0), permanente=-0.6, perfil=UE_ALTO)
+    e.barras_metalicas = [b for b in e.barras_metalicas if b.id == t.id or b.inicio[0] < 12.5]
+    t.transpasses = ((6.0, 0.6, 0.6),)
+    _criterio(p, "metalicas_telha_nas_tercas", TELHA_COM_ANEXO_F)
+    q = _verificar(p, e)["T1"]
+    assert _de(q, ve.MX).modo == ANEXO_F and any("no vão 3, o Anexo F não vale no balanço" in a for a in q.avisos)
+    p, e, _t = _sobre_postes((6.0,), permanente=0.6, perfil=UE_ALTO, angulo=180.0)
+    sem = _verificar(p, e)["T1"]
+    _criterio(p, "metalicas_telha_nas_tercas", TELHA_NA_MESA)
+    com = _verificar(p, e)["T1"]
+    assert com.verificacoes == sem.verificacoes and any("girada" in a for a in com.avisos)
+
+
+def test_projeto_sem_o_criterio_fica_como_antes():
+    p, e, _t = _sobre_postes((6.0,), permanente=0.6, perfil=UE_ALTO)
+    antes = _verificar(p, e)["T1"]
+    p.criterios = [c for c in p.criterios if c.chave != "metalicas_telha_nas_tercas"]
+    assert _verificar(p, e)["T1"] == antes
 
 
 def test_galpao_as_duas_aguas_e_so_as_tercas():

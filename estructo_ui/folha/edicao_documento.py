@@ -1560,8 +1560,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if achado is None:
             return False
         titulo, secao, la = achado
-        taxa = self.parent().opcoes_do_pilar(self.edificio, self.pilar_do_detalhe(), la.lance_id).taxa_maxima   # D-2065
-        r = vs.verificar(secao, [(b.x, b.y, b.bitola_mm) for b in secao.barras], la.resultado.solicitacoes, taxa)
+        op = self.parent().opcoes_do_pilar(self.edificio, self.pilar_do_detalhe(), la.lance_id)   # D-2065 e D-3290
+        r = vs.verificar(secao, [(b.x, b.y, b.bitola_mm) for b in secao.barras], la.resultado.solicitacoes,
+                         op.taxa_maxima, op.taxa_minima)
         self.mensagem.setText(f"{titulo}: {'atende' if r.ok else 'NÃO atende'}")
         self.mostrar_verificacao_secao(f"Verificar seção · {titulo}", r.ok, vs.linhas(r))
         return True

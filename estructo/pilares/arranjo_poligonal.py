@@ -367,7 +367,8 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
                             catalogo=None, circular: bool = False, aceita=None, aceita_secao=None,
-                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, aco=None, **kw_lance):
+                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, aco=None,
+                            taxa_minima: float = 0.004, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
@@ -448,7 +449,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,
                                 aproveitamento=False, fator_vertice=fator_vertice, circular=circular,
-                                taxa_maxima=taxa_maxima)
+                                taxa_maxima=taxa_maxima, taxa_minima=taxa_minima)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))

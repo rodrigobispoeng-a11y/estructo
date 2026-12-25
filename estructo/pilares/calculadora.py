@@ -338,7 +338,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
         escolha = preferir_bitola_maior(
             lambda ac: menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                                estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
-                                               taxa_maxima=o.taxa_maxima,
+                                               taxa_maxima=o.taxa_maxima, taxa_minima=o.taxa_minima,
                                                fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
                                                m1d_min_coef=o.m1d_min_coef, aceita=ac,
                                                aceita_secao=d.restricao_secao, aco=o.aco_calculo(),
@@ -419,7 +419,7 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
             lambda ac: menor_arranjo_poligonal(
                 lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento, estribo_mm=phi_t,
                 emenda_traspasse=o.emenda_traspasse, fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat,
-                taxa_maxima=o.taxa_maxima,
+                taxa_maxima=o.taxa_maxima, taxa_minima=o.taxa_minima,
                 circular=True, m1d_min_coef=o.m1d_min_coef, aceita=ac, aceita_secao=d.restricao_secao,
                 aco=o.aco_calculo(),
                 pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs,

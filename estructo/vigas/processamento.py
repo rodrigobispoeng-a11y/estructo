@@ -884,7 +884,7 @@ def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: flo
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1) if s0 is not None and s1 is not None else None
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas) if s0 is not None and s1 is not None else None
         if r is None:
             dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
             esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0

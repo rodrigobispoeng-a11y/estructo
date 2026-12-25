@@ -153,6 +153,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_laje_na_viga_do_contorno", "grelha_vigas_no_mesmo_eixo_nos_comuns", "grelha_rampa_separada_da_viga",
+              "grelha_base_elastica_volta_as_vigas", "grelha_cruzamento_junto_viga_sem_no",
               "grelha_transversal_ate_a_vigota", "grelha_trelicada_faixa_curta_sem_barra",
               "grelha_vigota_atravessa_pilar_decrescente",
               "grelha_comprimento_plastificado_pilar",
@@ -5706,6 +5707,58 @@ class _Gerador:
                                                      (), "", origem))
 
     # --- trecho de laje solto ---------------------------------------------------------------------------------------
+    def soltar_cruzamentos_junto_das_vigas(self) -> None:
+        """D-3126 («Dist min para intersec prox a ponta de barra» do CRITGRE.DAT, 5 cm; .GRE do TQS V26 das OBRA-7 e OBRA-8): a linha da
+        laje que TERMINA numa viga passa sem nó pelas linhas a até `grelha_distancia_contorno` da ponta dela, o eixo da viga (241 cruzamentos
+        de 0,2 a 4,8 cm, 4 com nó; de 5,1 cm em diante todos têm). A que segue do outro lado da viga não acaba ali e guarda o nó (322 de 326 a
+        2,9 e 3,0 cm). Com o nó, a linha de um pilar a 2 cm do eixo trocava com a viga até 190 kN em 30 cm. A linha que termina ganha nó
+        próprio no cruzamento: as duas ficam uma sobre a outra, sem se ligar."""
+        if self.p("grelha_cruzamento_junto_viga_sem_no") < 0.5 or self.dmin <= 0.0:
+            return
+        lajes, vigas, presos = defaultdict(list), defaultdict(list), {v.no for v in self.vinculos.values()}
+        for i, b in enumerate(self.barras):
+            if b.tipo == "elo_rigido":
+                presos |= {b.no_i, b.no_j}
+                continue
+            onde = lajes if b.tipo == "grelha_laje" else vigas if b.tipo == "grelha_viga" else None
+            if onde is not None:
+                onde[b.no_i].append((i, b.no_j))
+                onde[b.no_j].append((i, b.no_i))
+
+        def direcao(a, b):
+            p, q = self.nos[a]["xyz"], self.nos[b]["xyz"]
+            c = math.dist(p[:2], q[:2])
+            return ((q[0] - p[0]) / c, (q[1] - p[1]) / c) if c > 1e-9 else (0.0, 0.0)
+
+        def seguem(no, u):
+            return [(i, outro) for i, outro in lajes[no] if (w := direcao(no, outro))[0] * u[0] + w[1] * u[1] > 1.0 - 1e-6]
+
+        for ponta in sorted(set(vigas) & set(lajes)):
+            for _i, vizinho in sorted(lajes[ponta]):
+                u = direcao(ponta, vizinho)
+                if u == (0.0, 0.0) or seguem(ponta, (-u[0], -u[1])) or any(
+                        abs((w := direcao(ponta, o))[0] * u[1] - w[1] * u[0]) < 1e-3 for _k, o in vigas[ponta]):
+                    continue                                   # segue do outro lado, ou corre ao longo da viga
+                no, chegou = vizinho, ponta
+                while math.dist(self.nos[ponta]["xyz"][:2], self.nos[no]["xyz"][:2]) <= self.dmin + pg.TOL:
+                    adiante = seguem(no, u)
+                    if not adiante or no in presos or no in vigas:
+                        break
+                    da_linha = adiante + [(i, o) for i, o in lajes[no] if o == chegou]
+                    outras = [x for x in lajes[no] if x not in da_linha]
+                    proximo = adiante[0][1]
+                    if any(seguem(no, tuple(-c for c in direcao(no, o))) for _k, o in outras):       # uma linha atravessa ali
+                        d = self.nos[no]
+                        novo = self.no(*d["xyz"][:2], d["origem"][0], f"ponta_na_viga|{ponta}")
+                        self.nos[novo]["origem"] = list(d["origem"])
+                        for i, o in da_linha:
+                            b = self.barras[i]
+                            self.barras[i] = replace(b, no_i=novo if b.no_i == no else b.no_i, no_j=novo if b.no_j == no else b.no_j)
+                            lajes[o] = [(k, novo if k == i else q) for k, q in lajes[o]]
+                        lajes[novo], lajes[no] = da_linha, outras
+                        no = novo
+                    chegou, no = no, proximo
+
     def ligar_pelas_bordas(self) -> None:
         """T.10 (achado da VI.10 na OBRA-1, 02-SUPERIOR, L102: a sacada tem uma cunha entre duas bordas livres, de 0 a
         21 cm, ligada ao resto da laje só pelos cantos). As barras de laje que ficam sem caminho até um apoio se ligam
@@ -6140,6 +6193,7 @@ class _Gerador:
         self.barras_das_vigas()
         self.apoiar_vigas_nos_muros()
         self.elos_de_encontro()
+        self.soltar_cruzamentos_junto_das_vigas()
         self.molas_base_elastica()
         self.apoiar_rampas()
         self.ligar_pelas_bordas()

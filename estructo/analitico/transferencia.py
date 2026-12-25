@@ -660,6 +660,38 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         pontas = tuple(sorted((tuple(ct.arred(v) for v in ponto(b.no_i)), tuple(ct.arred(v) for v in ponto(b.no_j)))))
         return (pontas, tuple(ct.arred(v) for v in (b.origem[0].intervalo or ())), b.id)
 
+    def do_solo_as_vigas():
+        """D-3124 (FOR0003M.GRE × FOR0001.POR da OBRA-8, TQS V26, Térreo): {nó com mola do solo: (barra de viga da grelha, abscissa,
+        ponto do eixo)}. No pórtico do Modelo IV o TQS soma, ao que a laje entrega à viga, a reação das molas dos nós que têm nela a viga
+        mais perto do contorno, só a força. Vale para a laje sobre base elástica em que toda linha da malha termina em viga ou pilar;
+        com bordo livre ou muro (radier, faixa sobre o solo) a reação fica no solo (D-2090)."""
+        no_solo = {v.no: v.origem[0].elemento_id for v in g.vinculos if v.origem and v.origem[0].motivo == grelha.MOTIVO_BASE_ELASTICA}
+        if so_vigas or not no_solo or float(_parametro(g, "grelha_base_elastica_volta_as_vigas", 0.0) or 0.0) < 0.5:
+            return {}
+        grau, da_laje = defaultdict(int), defaultdict(set)
+        for b in lajes:
+            for n in (b.no_i, b.no_j):
+                grau[n] += 1
+                da_laje[b.origem[0].elemento_id].add(n)
+        saida = {}
+        for laje in sorted(set(no_solo.values())):
+            pontas = [destino(n) for n in sorted(da_laje[laje]) if grau[n] == 1 or da_viga.get(n)]
+            if any(p is None or p[0] not in ("viga", "pilar") for p in pontas):
+                continue
+            vigas = {p[1].origem[0].elemento_id for p in pontas if p[0] == "viga"}
+            trechos = [(b, *_trecho(g, b, offsets)) for b in g.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id in vigas]
+            for no_id in (n for n, dono in no_solo.items() if dono == laje) if trechos else ():
+                x, opcoes = ponto(no_id), []
+                for b, a, d in trechos:
+                    u = (d[0] - a[0], d[1] - a[1])
+                    comp2 = u[0] ** 2 + u[1] ** 2
+                    r = min(max(((x[0] - a[0]) * u[0] + (x[1] - a[1]) * u[1]) / comp2, 0.0), 1.0) if comp2 > 1e-12 else 0.0
+                    q = _soma(a, _vezes(_sub(d, a), r))
+                    s_i, s_j = abscissa(b, b.no_i), abscissa(b, b.no_j)
+                    opcoes.append((round(math.hypot(x[0] - q[0], x[1] - q[1]), 6), chave_barra(b), b, s_i + r * (s_j - s_i), q))
+                saida[no_id] = min(opcoes, key=lambda o: o[:2])[2:]
+        return saida
+
     def aplicar(caso, alvo, x, f, m, ident, origem):
         """Carga (f, m) no ponto x da grelha levada ao pórtico; devolve (F, M) aplicados (momento sobre a origem)."""
         if alvo[0] == "solo":                                 # BE.1 (D-2090): a mola da base elástica leva ao solo
@@ -685,7 +717,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             texto = f"pilar {alvo[1]} sem nó no pórtico na cota {x[2]:g} m"
         else:
             b = alvo[1]
-            s = abscissa(b, alvo[2]) if alvo[2] is not None else sum(b.origem[0].intervalo) / 2
+            s = (sum(b.origem[0].intervalo) / 2 if alvo[2] is None else alvo[2] if isinstance(alvo[2], float) else abscissa(b, alvo[2]))
             onde = pt.na_viga(b.origem[0].elemento_id, k, s, x)
             texto = f"viga {b.origem[0].elemento_id} (ocorrência {k}) sem barra no pórtico na abscissa {s:g} m"
         if onde is None:
@@ -754,6 +786,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             if feito:
                 feitos.append(feito)
         return feitos
+
+    do_solo = do_solo_as_vigas()
 
     def resumo(F, M):
         # F vertical para baixo e os momentos dela como em `cargas.balanco`: ΣF·y = −Mx, ΣF·x = My (M sobre a origem)
@@ -848,7 +882,10 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             f, m = forca[no_id]
             if max(map(abs, (*f, *m))) <= TOL_RELATIVA * total:
                 continue
-            alvo = destino(no_id)
+            alvo, x = destino(no_id), ponto(no_id)
+            if no_id in do_solo:                               # D-3124: a reação do solo volta à viga mais perto, só a força
+                b_viga, s_viga, x = do_solo[no_id]
+                alvo, m = ("viga", b_viga, s_viga), (0.0, 0.0, 0.0)
             if alvo is None:
                 if max(map(abs, (*f, *m))) <= TOL_RESIDUO * total:
                     continue                          # D-1225: ruído da solução, não carga perdida
@@ -857,7 +894,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 continue
             origem = tuple(ct.OrigemAnalitica(e, rev, "carga", None, k, 1, MOTIVO)
                            for e, rev in sorted(origem_no[no_id]))
-            feito = aplicar(caso, alvo, ponto(no_id), f, m, no_id, origem)
+            feito = aplicar(caso, alvo, x, f, m, no_id, origem)
             if feito:
                 saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
         for cb, b, a, d in cargas_viga:                       # D-184: distribuída no trecho exato da viga do pórtico

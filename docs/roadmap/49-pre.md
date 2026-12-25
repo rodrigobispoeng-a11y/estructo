@@ -67,6 +67,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga), importada pelo usuário (D-3083)
 - [ ] PRE.8c Laje alveolar pela NBR 14861: repartição transversal, apoio mínimo e combinação. Precisa da norma
 - [x] PRE.8d Laje alveolar: painel até o eixo da viga ou passando direto, e ajustes à mão nos encontros (D-3084)
+- [x] PRE.8e Laje treliçada no edifício pré-moldado: fck e cobrimento da peça no cálculo, vigotas no relatório de peças, lado sem viga, e
+  saque, içamento, montagem e escoramento com planta própria (D-3310 a D-3312)
 
 **C. Etapas construtivas**
 

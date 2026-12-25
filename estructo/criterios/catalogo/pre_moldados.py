@@ -149,6 +149,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.25, 0.0, 0.60, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_alveolar_escala", "Laje alveolar: escala da planta no desenho do painel, 1:N", _G,
                       75.0, 10.0, 100.0, "adimensional", "D-3080", _ESC, _DIM),
+    # PRE.8e (D-3311): vigota treliçada na montagem
+    DefinicaoCriterio("pre_moldados_vigota_carga_construcao", "Vigota treliçada: sobrecarga de construção no escoramento", _G,
+                      2.0, 1.0, 5.0, "pressao", "NBR 15696:2009; D-3311", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_carga_total", "Vigota treliçada: carga total mínima no escoramento", _G,
+                      4.0, 0.0, 10.0, "pressao", "NBR 15696:2009; D-3311", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_distancia_escoras", "Vigota treliçada: distância máxima entre linhas de escoras", _G,
+                      1.70, 0.50, 3.0, "comprimento", "D-3311 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_balanco", "Vigota treliçada: balanço máximo no içamento", _G,
+                      1.30, 0.30, 2.0, "comprimento", "D-3311 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_vigota_entre_pontos", "Vigota treliçada: distância máxima entre pontos de içamento", _G,
+                      2.40, 0.50, 4.0, "comprimento", "D-3311 (guia de fabricante)", _ESC, _DIM),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

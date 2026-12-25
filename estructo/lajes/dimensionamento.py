@@ -112,6 +112,18 @@ class ParametrosLaje:
     # na faixa maciça dela, como as faixas FAP do TQS; desligado: metade para cada nervura vizinha
     linha_do_pilar_separada: bool = False
     negativo_percentuais: tuple | None = None    # (%M1, %M2, %C1, %C2) das faixas negativas; None: o maior momento
+    # PRE.8e (D-3310): a vigota treliçada do edifício pré-moldado: cobrimento da peça (m) nas barras da vigota e o fck das mínimas, o
+    # maior entre a peça e a capa (`fck` leva o menor); None = os da laje
+    cobrimento_vigota: float | None = None
+    fck_minimas: float | None = None
+
+    @property
+    def cobrimento_da_vigota(self) -> float:
+        return self.cobrimento if self.cobrimento_vigota is None else self.cobrimento_vigota
+
+    @property
+    def fck_das_minimas(self) -> float:
+        return self.fck if self.fck_minimas is None else self.fck_minimas
 
     def altura_util(self, h: float, phi_mm: float, direcao: str, cobrimento: float | None = None) -> float:
         """m: d de uma camada pela regra do TQS (`camadas_tqs`, D-2463): em y desce a folga da outra camada."""

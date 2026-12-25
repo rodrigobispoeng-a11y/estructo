@@ -3,14 +3,17 @@
 **O que mudou**
 - Importação: a planta atual das RPUs quando a pasta tem mais de um arquivo (D-2663; faltavam 5 pavimentos), como o TQS leu os momentos em cada
   RPU (D-2668) e a acomodação da ancoragem que a obra usou (D-2669).
-- Grelha: apoio da viga no pilar declarado com o eixo fora da seção (D-2660), passo das nervuras pelos vazios lançados (D-2661), faixa maciça de borda
-  larga em tiras de 0,60 m (D-2666) e, no Modelo VI, as RPUs pela grelha com 0,3·Ic nas lajes e 0,4·Ic nas vigas (D-3010).
+- Grelha: apoio da viga no pilar declarado com o eixo fora da seção (D-2660), passo das nervuras pelos vazios lançados (D-2661; a faixa maciça de borda
+  larga em tiras, D-2666, ficou com a regra da D-2995, da main) e, no Modelo VI, as RPUs pela grelha com 0,3·Ic nas lajes e 0,4·Ic nas vigas (D-3010).
 - Malha das nervuradas, lida no .GRE do TQS: coluna de células sem cubeta com furos em tiras pelas bordas dos furos, uma vez só (D-3013); faixa
   maciça de borda desde a ponta livre da laje (D-3014); célula sem fôrma rente à viga de borda sem linha própria (D-3015); linha da laje que
-  atravessa o pilar em que uma viga acaba (D-3016); nervura larga cortada nas bordas dos furos (D-3017).
+  atravessa o pilar em que uma viga acaba e nenhuma outra passa (D-3016); nervura larga cortada nas bordas dos furos (D-3017).
 - RPU: a que está sobre viga protendida usa os esforços da viga (D-2662); a nervura transversal não é faixa maciça (D-2664); o pico na RTE é por metro
   da RPU (D-2667); a viga da faixa só conta no hiperestático onde tem barra (D-2665).
-- Pórtico do Modelo VI: a linha da laje que cruza a viga junto do pilar liga à viga, que segue contínua sobre ele (D-3012).
+- Pórtico do Modelo VI: a linha da laje que cruza a viga junto do pilar liga à viga, que segue contínua sobre ele (D-3012); a viga que acaba na face do pilar menor
+  que nasce em cima vai ao nó central, e a ligação de 0,10 m sai para o lado do TQS (D-3018; V901 do TELHADO: pico do peso próprio de 324 para −61 kN).
+- Pilares: a envoltória do momento mínimo leva a 2ª ordem sempre que λ ≥ λ1, também na combinação dispensada (D-3019; o P1 e o P17 pediam metade do
+  aço do TQS nos lances altos).
 - Mantido diferente do TQS por decisão do Eng. Rodrigo: momento médio da RPU = total ÷ largura (D-3011).
 
 **Oráculos:** contas à mão nos testes (viga com molas nas pontas, partes de inércia, equilíbrio) e leituras do TQS (RPU-DAT, .GRE e
@@ -37,4 +40,5 @@ P1 e P17 7 % abaixo, P6 e P16 9 % acima (VI.11b2c12).
 
 **Pendências:** VI.11b2c12 (malha da grelha nas faixas maciças) e VI.11b2c13 (lajes sem RPU do Modelo VI pela grelha reduzida). Reprocessar
 edifícios com RPU no Modelo VI, nervurada com passo diferente da fôrma ou faixa maciça larga, viga apoiada em pilar fora do eixo, RPUs importadas do TQS, ponta livre
-da laje além da viga, furos nas faixas sem cubetas ou ao lado delas, faixa sem cubetas ao longo de viga de borda e laje em pilar no qual uma viga acaba.
+da laje além da viga, furos nas faixas sem cubetas ou ao lado delas, faixa sem cubetas ao longo de viga de borda laje em pilar no qual uma viga acaba, Modelo VI com pilar
+menor nascendo sobre outro e pilares retangulares com λ entre 35 e 90 (o aço pode subir).

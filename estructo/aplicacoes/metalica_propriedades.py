@@ -403,12 +403,14 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
         if refazer is None:
             raise cd.ComandoRecusado(SEM_MODELO)
         feitas = []
-        if titulo not in (None, p.titulo) or escala not in (None, p.escala) or escala_escrita not in (None, p.escala_escrita) or \
+        if (titulo is not None and titulo.strip() != p.titulo) or escala not in (None, p.escala) or escala_escrita not in (None, p.escala_escrita) or \
                 any(v is not None and v != getattr(p, k) for k, v in mostra.items()):
             feitas.append(alterar(doc, nome, titulo, escala, escala_escrita, refazer, **mostra))
             cd.aplicar(novo, feitas[0])
         r = refazer(novo, {}, interrupcao=interrupcao, antes=feitas)
         cd.aplicar(novo, getattr(r, "diferenca", r))
+        for outra in [*(novo.aplicacao.get("ampliadas") or {}), *(pj.CRIADA + c["id"] for c in pj.criadas(novo))]:
+            _ao_lado(novo, outra, _por_baixo(doc, outra) if any(v["nome"] == outra for v in pj.projecoes(doc)) else 0)       # a peça mais comprida pode chegar a ela
         return dataclasses.replace(mr._diferenca(doc, novo), descricao=DO_MODELO)
     trocas = {k: v for k, v in mostra.items() if v is not None and v != getattr(p, k)}
     outra_escala = escala is not None and abs(float(escala) - p.escala) > 1e-9

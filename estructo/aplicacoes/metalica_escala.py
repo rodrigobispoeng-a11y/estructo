@@ -56,6 +56,10 @@ def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
     return saida
 
 
+def sem_a_escala(texto: str) -> str:
+    return _DA_FOLHA.sub(r"\1", texto or "")
+
+
 def interrupcoes(documentos) -> dict[str, tuple[float, float]]:
     """{nome do desenho da peça: a interrupção escolhida} (MET.30e)."""
     return {d.nome: tuple(x) for d in documentos if d.tipo == TIPO and (x := (d.aplicacao or {}).get("interrupcao"))}

@@ -21,6 +21,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_propriedades as mp
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
@@ -563,8 +564,10 @@ class _Edicoes:
         if a.primitiva is None:
             if a.anotacao.tipo != b.anotacao.tipo:
                 return None
-            d = math.dist(self.mapa.leva(_pontos(a)[0], v)[0], _pontos(b)[0]) / mm if v else math.dist(_pontos(a)[0], _pontos(b)[0]) / mm * 0.2
-            return d + (0.0 if a.anotacao.texto == b.anotacao.texto else 8.0)
+            mesmo = ms.sem_a_escala(a.anotacao.texto) == ms.sem_a_escala(b.anotacao.texto)
+            if not v:                                        # o cabeçalho e as notas andam com o tamanho do desenho
+                return math.dist(_pontos(a)[0], _pontos(b)[0]) / mm * (0.02 if mesmo else 0.2) + (0.0 if mesmo else 8.0)
+            return math.dist(self.mapa.leva(_pontos(a)[0], v)[0], _pontos(b)[0]) / mm + (0.0 if mesmo else 8.0)
         p, q = a.primitiva, b.primitiva
         if p.tipo != q.tipo or len(p.pontos) != len(q.pontos) or abs(p.raio - q.raio) > 2e-3:
             return None
@@ -681,7 +684,9 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
     editado = copy.deepcopy(doc)
     com_ela = copy.copy(doc)
     if interrupcao is not None:
-        com_ela.aplicacao = {**doc.aplicacao, "interrupcao": list(interrupcao)}
+        com_ela.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != "interrupcao"}
+        if tuple(interrupcao) != (mj.VAO_MM, 0.0):
+            com_ela.aplicacao["interrupcao"] = list(interrupcao)
     novo, peca = md.desenho_da_peca(edificio, criterios, com_ela)
     a = editado.aplicacao
     escala, gerada = editado.escala, int(a.get("escala_gerada") or editado.escala)
@@ -782,6 +787,10 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
     saida.aplicacao = pj.sem_as_apagadas(saida.aplicacao, saida.objetos) or saida.aplicacao
     if como_a_folha_fez:
         saida.aplicacao["originais"] = [pj.para_dict(o) for o in como_a_folha_fez.values()]
+    if interrupcao is not None and novo.escala != gerada:
+        avisos.insert(0, f"com essa interrupção a peça só cabe na folha em 1:{novo.escala} (era 1:{gerada})")
+    if interrupcao is not None and not any(len(v["passos"]) > 2 for v in pj.projecoes(novo)):
+        avisos.insert(0, "com essas medidas a peça sai inteira, sem interrupção")
     if ancoras.sairam:
         avisos.insert(0, "saiu do modelo: " + _contados(ancoras.sairam))
     if ancoras.mudou and vp._folha_do(doc) == vp.CHAPAS and not a.get("elementos") and _medidas(a["ancoras"]) != _medidas(novo.aplicacao["ancoras"]):

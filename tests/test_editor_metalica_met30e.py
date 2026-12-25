@@ -131,3 +131,37 @@ def test_titulo_comprido_fica_no_lugar_ao_refazer(galpao, folhas):  # noqa: F811
     assert _refeito(e, p.criterios, s.gravado())[0].igual
     x = {t.anotacao.pontos[0][0] for t in s.doc.objetos if t.anotacao is not None and t.anotacao.texto in ("CORTE A-A: CHAPA DE TOPO DA VIGA", "ESCALA 1:2")}
     assert max(x) - min(x) < 1e-6
+
+
+# --- achados da revisão independente ----------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("nome", ["alma", "mesa 0"])
+def test_vista_ampliada_nao_fica_sobre_outra_com_o_vao_largo(galpao, folhas, nome):  # noqa: F811
+    um, dois = Sessao(folhas["VG1"]), Sessao(folhas["VG1"])
+    um.fazer(mp.alterar(um.doc, nome, escala=2, vao=50.0, refazer=_refazer(um, galpao)))
+    dois.fazer(mp.alterar(dois.doc, nome, escala=2))
+    dois.fazer(mp.alterar(dois.doc, nome, vao=100.0, refazer=_refazer(dois, galpao)))
+    p, e = galpao
+    for s in (um, dois):
+        caixas = mp.molduras(s.doc)
+        assert not any(mp._cruzam(caixas[nome], c) for n, c in caixas.items() if n != nome)
+        assert _refeito(e, p.criterios, s.gravado())[0].igual
+
+
+def test_cabecalho_editado_fica_com_o_vao_largo(galpao, folhas):  # noqa: F811
+    for medidas in ({"vao": 80.0}, {"lado": 60.0}):          # o segundo leva a folha a 1:15
+        s = Sessao(folhas["PL3"])
+        aco = next(o for o in s.doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("Aço"))
+        s.fazer(cd.editar_anotacao(s.doc, aco.id, texto="GALVANIZADO"))
+        s.fazer(mp.alterar(s.doc, "alma", refazer=_refazer(s, galpao), **medidas))
+        assert "GALVANIZADO" in _textos(s.doc.objetos) and not any(t.startswith("Aço") for t in _textos(s.doc.objetos))
+
+
+def test_avisa_a_escala_e_a_peca_inteira_e_volta_ao_padrao(galpao, folhas):  # noqa: F811
+    from estructo.aplicacoes import metalica_refazer as mr
+    p, e = galpao
+    r = mr.refazer(e, p.criterios, folhas["VG1"], interrupcao=(3.0, 300.0))
+    assert "sem interrupção" in r.avisos[0] and "1:10 (era 1:5)" in r.avisos[1]
+    s = Sessao(folhas["VG1"])
+    s.fazer(mp.alterar(s.doc, "alma", vao=20.0, titulo=" ", refazer=_refazer(s, galpao)))
+    s.fazer(mp.alterar(s.doc, "alma", vao=3.0, refazer=_refazer(s, galpao)))
+    assert "interrupcao" not in s.doc.aplicacao

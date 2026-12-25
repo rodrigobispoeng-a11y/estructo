@@ -1766,7 +1766,7 @@ class _Gerador:
             return set()
         saida = set()
         for laje, _rl, contorno, _vazios in self._nivel_lajes:
-            usadas = {}                                     # viga inclinada → meio de uma aresta inteira do contorno que ela leva
+            usadas = defaultdict(list)                      # viga inclinada → meios das arestas inteiras do contorno que ela leva
             for a, b in zip(contorno, contorno[1:] + contorno[:1]):
                 if math.dist(a, b) <= 0.05:
                     continue
@@ -1774,9 +1774,9 @@ class _Gerador:
                 for k, (r, eixo) in enumerate(rampas):
                     if all(any(pg.distancia_ponto_segmento(q, e0, e1) <= r.b / 2 + 0.02
                                for e0, e1 in zip(eixo, eixo[1:]) if math.dist(e0, e1) > pg.TOL) for q in (a, m, b)):
-                        usadas.setdefault(k, m)
-            meios = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in combinations(usadas.values(), 2)]
-            if any(pg.ponto_no_poligono(q, contorno) != pg.FORA for q in meios):
+                        usadas[k].append(m)
+            meios = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for ps, qs in combinations(usadas.values(), 2) for p in ps for q in qs]
+            if any(pg.ponto_no_poligono(q, contorno) == pg.DENTRO for q in meios):
                 saida.add(laje.id)
         return saida
 
@@ -1832,10 +1832,15 @@ class _Gerador:
     def mesa_maxima_do_trecho(self, r, s) -> float:
         """D-2935 (OBRA-7, FOR0010MSE.GRE e FOR0014MSE.GRE): soma das abas (m) que o «INE a b c d e» do trecho deixa, com «a» a
         largura colaborante máxima (alma mais abas): «INE 30» na viga de 0,20 m dá bf = 0,30; «INE 25» na de 0,25 m, a retangular.
-        A mesa fixa («INF») e o «d» = 2 (sem mesa) não apareceram em nenhuma obra lida e ficam de fora (hipótese, D-2040)."""
+        O «d» = 2 (sem mesa colaborante) deixa a retangular; nenhuma obra lida tem (hipótese). A mesa fixa («INF») também não apareceu e
+        fica de fora (hipótese, D-2040)."""
         ine = inercia_do_trecho(r, s) if self.p("portico_inercia_do_trecho") >= 0.5 else None
-        maxima = float((ine or {}).get("mesa_max") or 0.0) / 100.0
-        return max(0.0, maxima - r.b) if maxima > 0.0 and ine.get("mesa", True) and r.mesa != "Fixa" else math.inf
+        if not ine or r.mesa == "Fixa":
+            return math.inf
+        if not ine.get("mesa", True):
+            return 0.0
+        maxima = float(ine.get("mesa_max") or 0.0) / 100.0
+        return max(0.0, maxima - r.b) if maxima > 0.0 else math.inf
 
     def viga_no_trecho(self, v, r, sa, sb):
         """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra
@@ -3255,6 +3260,8 @@ def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
 
 def _abas_ate(abas, limite: float) -> list[tuple[float, float]]:
     """As abas (largura, espessura) reduzidas na mesma proporção até a soma `limite`."""
+    if any(math.isinf(b) for b, _hf in abas):                        # a mesa «Máxima» chega aqui sem limite: a largura toda é dela
+        abas = [(limite if math.isinf(b) else 0.0, hf) for b, hf in abas]
     total = sum(b for b, _hf in abas)
     if total <= limite + pg.TOL:
         return abas

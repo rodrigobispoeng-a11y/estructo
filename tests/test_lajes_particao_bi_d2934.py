@@ -216,13 +216,38 @@ def test_a_faixa_que_cruza_uma_tira_so_chega_na_viga_fina(tipo, linhas):
     assert y[2.245].trechos == linhas
 
 
-def test_a_linha_segue_ate_a_viga_na_borda_do_furo():
-    """Viga de 15 cm (x de 0,85 a 1,00) encostada num furo que começa no meio dela (0,93), como a V818 da OBRA-7 junto do poço: a
-    nervura parava no eixo da última tira livre, longe da viga. Contado à mão: tiras em x com eixo 0,695 e 0,85 (0,77 a 0,93)."""
-    furo = _ret(0.93, 1.24, 0.15, 1.86)
-    cubetas = [(0.15, 0.62, y, y + 0.47) for y in (0.15, 0.77, 1.39)]
-    x = {t.eixo: t for t in pb.tiras({"y": (0.0, 1.24), "x": (0.0, 2.01)}, {d: 0.15 for d in "xy"}, cubetas, [furo], _ret(0, 1.24, 0, 2.01),
-                                     lambda p: "viga fina" if 0.88 < p[0] < 1.03 and 0.1 < p[1] < 1.9 else None)["x"]}
-    nervura = x[0.695]
-    assert nervura.nervura and len(nervura.trechos) == 1 and nervura.trechos[0][0] == -INF
-    assert 0.88 < nervura.trechos[0][1] <= 0.93 + 1e-9                             # dentro da viga, não em 0,85
+@pytest.mark.parametrize("tipo, faixa", [("viga", ()), ("viga fina", ((0.695, 0.80),))])
+def test_a_linha_segue_ate_a_viga_na_borda_do_furo(tipo, faixa):
+    """Viga de x = 0,80 a 0,95 com um furo que começa dentro dela (0,88) e não encosta na laje, como a V818 da OBRA-7 junto do poço. A
+    última tira livre é a nervura de 0,62 a 0,77 (eixo 0,695), que acaba antes da viga: a nervura x segue até a face da viga, 0,80, e não
+    para no eixo. A faixa maciça do meio da cubeta (y = 0,385), só com essa tira no caminho, chega na viga fina e não na outra."""
+    furo = _ret(0.88, 1.24, 0.0, 2.01)
+    cubetas = [(0.15, 0.62, y, y + 0.47) for y in (0.15, 0.77, 1.39)] + [(0.77, 1.24, 1.39, 1.86)]      # a da 2ª coluna marca as fileiras
+    x = {t.eixo: t for t in pb.tiras({"y": (0.0, 2.01), "x": (0.0, 2.01)}, {d: 0.15 for d in "xy"}, cubetas, [], _ret(0, 2.01, 0, 2.01),
+                                     lambda p: tipo if 0.80 <= p[0] <= 0.95 else None, [furo])["x"]}
+    assert x[0.695].nervura and x[0.695].trechos[0] == (-INF, pytest.approx(0.80, abs=0.011))
+    juntas = [t for t in x[0.385].trechos if t[1] > 0.62 and t[0] < 0.80]
+    assert juntas == [(a, pytest.approx(b, abs=0.011)) for a, b in faixa]
+
+
+@pytest.mark.parametrize("largura, no_trecho, chega", [(0.20, False, True), (0.25, False, False), (0.25, True, False)])
+def test_largura_da_viga_na_grelha(monkeypatch, largura, no_trecho, chega):
+    """A L5 do modelo tem vigas de 15 cm. Com a do lado x = 5 em 20 cm, as linhas x do meio das cubetas (y = 5,671) seguem chegando
+    nela; em 25 cm, da viga ou só do trecho dela, não chegam mais. No outro lado, de 15 cm, nada muda."""
+    from tests import test_grelha_nervurada_bi_furo_d2616 as furo
+
+    original = furo.projeto_lajes
+
+    def projeto():
+        proj = original()
+        alteradas = [v for v in proj.edificios[0].pavimentos[1].vigas if all(abs(p[0] - 5.0) < 0.01 for p in v.pontos)]
+        assert alteradas
+        for v in alteradas:
+            if no_trecho:
+                v.secoes_trecho = [{"trecho": i, "b": largura, "h": v.h} for i in range(len(v.pontos) - 1)]
+            else:
+                v.b = largura
+        return proj
+    monkeypatch.setattr(furo, "projeto_lajes", projeto)
+    trechos = next(v for (d, c), v in _linhas(_grelha(furo=FURO_NA_NERVURA)[0]).items() if d == "x" and abs(c - 5.671) < 1.5e-3)
+    assert [t[0] < 5.2 for t in trechos] == ([True, False] if chega else [False]) and trechos[-1][1] > 9.9

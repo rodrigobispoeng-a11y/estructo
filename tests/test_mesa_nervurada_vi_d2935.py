@@ -4,8 +4,8 @@ superelemento, com a aba de meio vazio entre as nervuras (D-1965), e o «INE a»
 Caso: o edifício da VI.5b (8 × 8 m, vigas 20 × 50) com a V6 a 0,20 × 0,80 e só a L2 ao lado dela nervurada de capa 0,07, vazio de 0,46
 (intereixo 0,62); a L1 sai. Oráculos: o I2 lido no .GRE dividido por 0,4 (a redução das vigas) e a conta à mão da seção T, com
 A1 = b·h, A2 = aba·0,07, I = b·h³/12 + aba·0,07³/12 + A1·A2/(A1 + A2)·(h/2 − 0,035)²:
-- 20 × 80, aba 0,23 (V803 e V604): I2 = 0,4195E-2 → 1,229 × b·h³/12 (à mão, 1,2334 com 0,23 exatos);
-- «INE 30»: aba 0,10 → à mão I/(b·h³/12) = 1,1061; «INE 20»: retangular.
+- 20 × 80, aba 0,23 (V803 e V604): I2 = 0,4195E-2 → 1,229 × b·h³/12 (à mão, 1,2291);
+- «INE 30»: aba 0,10 → à mão I/(b·h³/12) = 1,1050; «INE 20»: retangular.
 """
 import pytest
 
@@ -59,3 +59,27 @@ def test_largura_maxima_do_trecho(mesa_max, aba):
 @pytest.mark.parametrize("caso", [{"criterio": 0.0}, {"capa": 0.04}])
 def test_retangular_sem_a_regra_ou_com_a_capa_fina(caso):
     assert _v6(**caso) == pytest.approx(RETANGULAR, rel=1e-6)
+
+
+def _v6_entre_macicas(modelo, tipo_de_mesa, **inercia):
+    proj, ed = _edificio(modelo)
+    v6 = next(v for v in ed.pavimentos[1].vigas if v.nome == "V6")
+    v6.mesa = tipo_de_mesa
+    v6.secoes_trecho = [{"trecho": 0, "b": v6.b, "h": v6.h, "inercia": {"mesa": True, "mesa_max": 0.0, "mesa_fixa": 0.0, "torcao_propria": False,
+                         "divisor_torcao": 0.0, "divisor_flexao": 0.0, "cpt": False} | inercia}]
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    secoes = {x.id: x for x in s.secoes}
+    (iy,) = {round(secoes[b.secao_id].iy, 9) for b in s.barras if b.tipo == "portico" and b.origem[0].elemento_id == v6.id}
+    return iy
+
+
+@pytest.mark.parametrize("modelo", ["IV", "VI"])
+@pytest.mark.parametrize("mesa", ["Padrão da norma", "Máxima"])
+def test_largura_maxima_entre_duas_macicas(modelo, mesa):
+    """V6 20 × 50 entre maciças de 12 cm, «INE 30»: abas 0,05 + 0,05. À mão: A1 = 0,100, A2 = 0,012, I = 2,08333E-3 + 0,1·0,12³/12 +
+    0,0012/0,112·0,19² = 2,48452E-3. A «Máxima» não tem limite próprio (aba infinita) e fica com a mesma largura."""
+    assert _v6_entre_macicas(modelo, mesa, mesa_max=30.0) == pytest.approx(2.48452e-3, rel=1e-5)
+
+
+def test_trecho_sem_mesa_colaborante():
+    assert _v6_entre_macicas("VI", "Padrão da norma", mesa=False, mesa_max=30.0) == pytest.approx(0.2 * 0.5 ** 3 / 12, rel=1e-6)

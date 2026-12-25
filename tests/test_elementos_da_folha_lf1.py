@@ -77,6 +77,28 @@ def test_lajes_cabos_e_pecas_gravados_na_aplicacao():
     assert _lidos(e, pecas) == {"Peças pré-moldadas": (2, ("V101", "V102"))}
 
 
+def test_contencao_piscina_rigidez_e_tipico_fora_das_vigas_e_lajes():
+    """Revisão do LF.1: o grupo vem da aplicação, não só do tipo do documento."""
+    e = _edificio()
+    f = _por(e, "Mista", _doc("armadura_viga", "CE1 VIGA DE COROAMENTO", tipo="cortina"),
+             _doc("armadura_laje", "PIS1 LF1 - Armadura positiva", tipo="piscina"),
+             _doc("armadura_fundacao", "S1 VIGAS DE RIGIDEZ", tipo="viga_rigidez"),
+             _doc("armadura_laje", "Tipo - Detalhe de parede sobre laje", tipo="laje", formato="tipico", lajes=[]),
+             _doc("armadura_viga", "V1", tipo="viga"), _doc("armadura_viga", "V1 (capa)", tipo="viga_capa"))
+    lidos = _lidos(e, f)
+    assert set(lidos) == {"Cortinas", "Piscinas", "Vigas de rigidez", "Detalhes típicos", "Vigas"}
+    assert lidos["Vigas"] == (1, ("V1", "V1 (capa)"))
+
+
+def test_duas_plantas_na_folha_separam_os_pavimentos():
+    e = _edificio()
+    terreo, tipo = e.pavimentos
+    terreo.lajes = [Laje(nome="L1")]
+    f = _por(e, "Fôrmas", _doc("planta_formas", "Tipo", tipo.id), _doc("planta_formas", "Térreo", terreo.id))
+    lidos = _lidos(e, f)
+    assert lidos["Lajes — Tipo"] == (2, ("L1", "L2")) and lidos["Lajes — Térreo"] == (1, ("L1",))
+
+
 def test_planta_de_formas_traz_os_elementos_do_pavimento():
     e = _edificio()
     tipo = e.pavimentos[1]
@@ -149,6 +171,7 @@ def test_escolha_e_comandos_da_lista_com_folhas_abertas(qtbot, projeto):
     assert [f.titulo for f in j.escolhidas()] == ["Pilares"]
     j.trocar_status("Aguardando emissão")                     # lista de novo: continuam abertas e escolhida
     assert [f.titulo for f in j.escolhidas()] == ["Pilares"] and j.tabela.rowCount() == 8
+    assert j.tabela.currentRow() == 2                         # o teclado continua na folha
     j.classificar(2)                                          # por título: os elementos seguem a folha deles
     linha = j.tabela.linha_da_folha(projeto.edificios[0].folhas[0].id)
     assert "V2=V3" in _texto(j.tabela, linha + 1)

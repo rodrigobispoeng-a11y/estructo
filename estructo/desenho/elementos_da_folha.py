@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus
 from estructo.modelo.emissao import CATEGORIAS, _chave_natural, e_memorial
 
-_LANCES = re.compile(r"\s+Lances?\b")
+_COMPLEMENTO = re.compile(r"\s+(?:Lances?\b|\(|- )")      # «P1 Lances 1 - 6», «V1 (capa)»: o elemento é o do começo
 OUTROS_DESENHOS = "Outros desenhos"
 SEM_DESENHOS = "Folha sem desenhos."
 SO_MEMORIAL = "Memorial de cálculo: sai em PDF, sem desenhos na folha."
@@ -26,10 +26,14 @@ _DESENHOS = frozenset({"perspectiva", "corte_esquematico", "corte_edificio", "ta
 _FORA_TIPOS = frozenset({"notas_formas", "simbologia_formas"})
 _FORA_APLICACOES = frozenset({"perspectiva_titulo", "perspectiva_nota", "notas_vigas_protendidas",
                               "obs_tabela_cargas"})
-# aplicação (ou elemento da recusa e da reserva) da armadura de fundação → grupo
-_FUNDACOES = {"sapata": "Sapatas", "corrida_l": "Sapatas", "bloco": "Blocos", "alavanca": "Vigas alavanca",
-              "estaca": "Estacas", "broca": "Estacas", "tubulao": "Tubulões", "radier": "Radier", "muro": "Muros",
-              "cortina": "Cortinas", "contencao": "Contenções"}
+# aplicação (ou elemento da recusa e da reserva) da armadura → grupo; as outras seguem o tipo do documento
+_DA_APLICACAO = {"sapata": "Sapatas", "corrida_l": "Sapatas", "bloco": "Blocos", "alavanca": "Vigas alavanca",
+                 "estaca": "Estacas", "broca": "Estacas", "tubulao": "Tubulões", "radier": "Radier", "muro": "Muros",
+                 "cortina": "Cortinas", "contencao": "Contenções",
+                 "piscina": "Piscinas", "viga_rigidez": "Vigas de rigidez"}
+# grupos em que o nome é o do desenho (planta, parede, face, diâmetro) e não o de um elemento: sem quantidade na tela
+SEM_QUANTIDADE = frozenset({"Estacas", "Radier", "Cortinas", "Contenções", "Piscinas", "Fôrmas de piscina",
+                            "Vigas de rigidez", "Cabos de protensão"})
 # listas do pavimento que a planta de fôrmas mostra, na ordem da lista
 _NA_PLANTA = (("vigas", "Vigas"), ("lajes", "Lajes"), ("escadas", "Escadas"), ("blocos", "Blocos"),
               ("sapatas", "Sapatas"), ("tubuloes", "Tubulões"), ("vigas_alavanca", "Vigas alavanca"),
@@ -45,7 +49,7 @@ class GrupoDeElementos:
     @property
     def quantidade(self) -> int:
         """Quantos elementos: «V2=V3» conta dois; «P1 Lances 1 - 6» e «P1 Lances 7 - 8», um só."""
-        return len({x.strip() for n in self.nomes for x in _LANCES.split(n)[0].split("=") if x.strip()})
+        return len({x.strip() for n in self.nomes for x in _COMPLEMENTO.split(n)[0].split("=") if x.strip()})
 
 
 class ElementosDasFolhas:
@@ -74,15 +78,17 @@ class ElementosDasFolhas:
     def da_folha(self, folha) -> list[GrupoDeElementos]:
         if self._documentos is None:
             self._indexar()
+        plantas = {campo_do_item(d, "pavimento_id") for d in map(self._documentos.get, self._vistas.get(folha.id, ()))
+                   if d is not None and campo_do_item(d, "tipo") == "planta_formas"}
         grupos: dict[str, dict[str, None]] = {}
         for i in self._vistas.get(folha.id, ()):
             doc = self._documentos.get(i)
-            for rotulo, nomes in self._do_documento(doc) if doc is not None else ():
+            for rotulo, nomes in self._do_documento(doc, len(plantas) > 1) if doc is not None else ():
                 grupos.setdefault(rotulo, {}).update(dict.fromkeys(n for n in nomes if n))
         saida = [GrupoDeElementos(r, tuple(sorted(nomes, key=_chave_natural))) for r, nomes in grupos.items() if nomes]
         return sorted(saida, key=lambda g: g.rotulo == OUTROS_DESENHOS)
 
-    def _do_documento(self, doc) -> list[tuple[str, list[str]]]:
+    def _do_documento(self, doc, varias_plantas: bool = False) -> list[tuple[str, list[str]]]:
         tipo = campo_do_item(doc, "tipo", "")
         nome = campo_do_item(doc, "nome", "") or "(sem nome)"
         ap = campo_do_item(doc, "aplicacao")
@@ -90,13 +96,15 @@ class ElementosDasFolhas:
         if tipo in _FORA_TIPOS or ap.get("tipo") in _FORA_APLICACOES:
             return []
         if tipo == "planta_formas":
-            return self._da_planta(campo_do_item(doc, "pavimento_id", "")) or [(OUTROS_DESENHOS, [nome])]
+            return self._da_planta(campo_do_item(doc, "pavimento_id", ""), varias_plantas) or [(OUTROS_DESENHOS, [nome])]
         if tipo in _DESENHOS:
             return [(OUTROS_DESENHOS, [nome.split(" — ")[0]])]
         rotulo = CATEGORIAS.get(tipo, ("outros elementos",))[0]
         rotulo = rotulo[0].upper() + rotulo[1:]
-        if tipo == "armadura_fundacao":
-            rotulo = _FUNDACOES.get(ap.get("elemento"), _FUNDACOES.get(ap.get("tipo"), rotulo))
+        if tipo.startswith("armadura_"):
+            rotulo = _DA_APLICACAO.get(ap.get("elemento"), _DA_APLICACAO.get(ap.get("tipo"), rotulo))
+        if ap.get("formato") == "tipico":                    # EO.4: o da parede sobre laje, na folha das lajes
+            return [("Detalhes típicos", [nome])]
         if ap.get("tipo") == "elevacao_cabos_laje":
             return [("Cabos de protensão", [nome])]
         pecas = ap.get("pecas")
@@ -110,7 +118,7 @@ class ElementosDasFolhas:
                 return [(grupo, nomes)]
         return [(rotulo, [nome])]
 
-    def _da_planta(self, pavimento_id: str) -> list[tuple[str, list[str]]]:
+    def _da_planta(self, pavimento_id: str, com_pavimento: bool) -> list[tuple[str, list[str]]]:
         pav = next((p for p in self.edificio.pavimentos if p.id == pavimento_id), None)
         if pav is None:
             return []
@@ -118,7 +126,8 @@ class ElementosDasFolhas:
                    if pav.id in (p.nasce_pavimento_id, p.morre_pavimento_id)
                    or any(la.pavimento_id == pav.id for la in p.lances)]
         grupos = [("Pilares", pilares)] + [(r, [x.nome for x in getattr(pav, lista)]) for lista, r in _NA_PLANTA]
-        return [(r, nomes) for r, nomes in grupos if nomes]
+        # folha com plantas de mais de um pavimento (encarte): a L1 de um não é a L1 do outro
+        return [(f"{r} — {pav.nome}" if com_pavimento else r, nomes) for r, nomes in grupos if nomes]
 
 
 def aviso_sem_elementos(folha) -> str:

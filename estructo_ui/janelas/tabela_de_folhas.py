@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QItemSelectionModel, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QLabel, QPushButton, QSizePolicy, QStyle, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
 )
 
-from estructo.desenho.elementos_da_folha import ElementosDasFolhas, aviso_sem_elementos
+from estructo.desenho.elementos_da_folha import SEM_QUANTIDADE, ElementosDasFolhas, aviso_sem_elementos
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
@@ -27,8 +27,9 @@ def texto_dos_elementos(grupos, folha) -> str:
     """Um grupo por linha: «Vigas (3): V1, V2=V3»."""
     if not grupos:
         return html.escape(aviso_sem_elementos(folha))
-    return "<br>".join(f"<b>{html.escape(g.rotulo)} ({g.quantidade}):</b> {html.escape(', '.join(g.nomes))}"
-                       for g in grupos)
+    return "<br>".join(
+        f"<b>{html.escape(g.rotulo)}{'' if g.rotulo in SEM_QUANTIDADE else f' ({g.quantidade})'}:</b> "
+        f"{html.escape(', '.join(g.nomes))}" for g in grupos)
 
 
 class _Elementos(QLabel):
@@ -58,6 +59,7 @@ class TabelaDeFolhas(QTableWidget):
         self.elementos = ElementosDasFolhas(edificio)
         self.abertas: set[str] = set()
         self._folhas: dict[str, object] = {}
+        self._corrente: tuple | None = None
         self.setIconSize(QSize(14, 14))
         self.botao_todas = QPushButton(EXPANDIR)
         self.botao_todas.setObjectName("expandirFolhas")
@@ -72,6 +74,8 @@ class TabelaDeFolhas(QTableWidget):
     # --- montagem ------------------------------------------------------------------------
     def recomecar(self, linhas: int) -> None:
         """Limpa as linhas para listar de novo; as folhas abertas voltam abertas em `concluir`."""
+        atual = self.item(self.currentRow(), self.coluna_seta)
+        self._corrente = (atual.data(PAPEL_FOLHA) or atual.data(PAPEL_DETALHE), self.currentColumn()) if atual else None
         self.clearSpans()
         self.setRowCount(0)
         self.setRowCount(linhas)
@@ -90,6 +94,10 @@ class TabelaDeFolhas(QTableWidget):
         """Depois de listar: reabre as folhas que estavam abertas."""
         for folha_id in [i for i in self.abertas if i in self._folhas]:
             self._inserir(folha_id)
+        if self._corrente is not None and self._corrente[0] in self._folhas:      # o teclado continua de onde estava
+            self.selectionModel().setCurrentIndex(
+                self.model().index(self.linha_da_folha(self._corrente[0]), self._corrente[1]),
+                QItemSelectionModel.SelectionFlag.NoUpdate)
         self._atualizar_botao()
 
     # --- linhas --------------------------------------------------------------------------

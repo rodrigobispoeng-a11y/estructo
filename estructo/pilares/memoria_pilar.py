@@ -417,6 +417,27 @@ def _da_montagem(m, d) -> me.Verificacao:
         expressao="[(Mdx/MRdx)^1,2 + (Mdy/MRdy)^1,2]^(1/1,2) ≤ 1,0", calculo=f"[{termos}]^(1/1,2) = {_br(m.indice)}")
 
 
+def _das_ligacoes(peca) -> list:
+    """PRE.13b: a face atrás do consolo mais armado de cada direção e o cintamento do topo."""
+    from estructo.pilares.peca_ligacoes import area_da_face, pior_da_face
+    blocos = []
+    for t in pior_da_face(peca.tirantes):
+        area = area_da_face(peca.arranjo, t.eixo)
+        blocos.append(me.Verificacao(f"Armadura da face do consolo {t.consolo}", t.area * 1e4, area * 1e4, "cm²", "NBR 9062:2017 7.3.3.14", _situacao(area >= t.area),
+                                     expressao="As,tirante ≤ As,face", calculo=f"{_br(t.area * 1e4)} contra {_br(area * 1e4)} cm²"))
+    c = peca.cintamento
+    if c is not None:
+        k = max((0, 1), key=lambda i: c.fendilhamento[i] + c.hd[i])
+        phi = _br(c.phi, 1).removesuffix(",0")
+        blocos.append(me.Verificacao(
+            "Cintamento do topo", c.area * 1e4, c.adotada * 1e4, "cm²", "NBR 9062:2017 6.2.3", _situacao(c.atende),
+            combinacao=f"ø {phi} c/{_br(c.espacamento_cm, 1).removesuffix(',0')} nos {_br(c.altura)} m de cima, 2 ramos",
+            expressao="As = γn·(ΣT + Hd)/fyd, T = 0,25·Fd·(1 − a/b); 2/3 no terço de cima",
+            calculo=f"{_br(c.gama_n)}·({_tf(c.fendilhamento[k])} + {_tf(c.hd[k])}) tf → {_br(c.area * 1e4)} cm²; no terço de cima "
+                    f"{_br(c.no_terco * 1e4)} de {_br(c.area * 2e4 / 3.0)} cm²"))
+    return blocos
+
+
 def secao_da_peca(peca) -> me.Secao:
     """PRE.13: a armadura única da peça e as verificações dela antes da obra pronta. `peca`: a `peca_unica.PecaArmada`, ou o motivo da falta."""
     titulo = "Peça pré-moldada: armadura única"
@@ -442,6 +463,7 @@ def secao_da_peca(peca) -> me.Secao:
                                      calculo=f"MSd = {_tf(v.msd)} ≤ MRd = {_tf(v.mrd)} tf·m; σs = {_br(v.sigma, 0)} ≤ {_br(v.limite, 0)} MPa"))
     if m is not None:
         blocos.append(_da_montagem(m, d))
+    blocos += _das_ligacoes(peca)
     blocos += [me.Aviso(me.limpar(x)) for x in peca.avisos]
     usos = [_br(u * 100.0, 0) for u in pior.values()][:2]
     return me.Secao(titulo, blocos, resumo=(COLUNAS_PECA, [f"{arr.n_barras} ø {_br(arr.bitola_mm, 1).removesuffix(',0')}", _br(taxa), *usos,

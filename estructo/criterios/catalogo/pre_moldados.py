@@ -24,6 +24,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # PRE.4 (D-2786): a peça que a fábrica produz
     DefinicaoCriterio("pre_moldados_folga_viga", "Pré-moldados: folga entre a ponta da viga e o apoio", _G,
                       0.02, 0.0, 0.10, "dimensao_secao", "D-2786 (NBR 9062:2017, 3.1)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_furo_pino", "Pré-moldados: diâmetro do furo da viga para o pino do consolo", _G,
+                      0.038, 0.01, 0.20, "dimensao_secao", "D-2976", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_altura_aparelho", "Pré-moldados: altura do aparelho de apoio sob a viga", _G,
                       0.01, 0.0, 0.10, "dimensao_secao", "D-2830", _ESC, _DIM),
     # PRE.6a (ADR-0022, D-2835): fator f = K/(K + 3·E·I/L) da ponta solidarizada, 0 articulada a 1 engastada
@@ -92,6 +94,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.10, 0.03, 0.30, "dimensao_secao", "D-2971", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_pilar_montagem", "Pré-moldados: pilar sozinho na montagem, com as vigas de um lado só, na armadura dele", _G,
                       True, 0.0, 0.0, "adimensional", "D-2971 (NBR 9062:2017, 5.1.2.3 e 5.2.3)", _ESC, _DIM, tipo="sim/não"),
+    # PRE.13b (D-2977 e D-2978): o pilar onde as vigas chegam
+    DefinicaoCriterio("pre_moldados_face_do_consolo",
+                      "Pré-moldados: armadura da face do pilar pelo menos igual à do tirante do consolo (desligado, só avisa)", _G,
+                      False, 0.0, 0.0, "adimensional", "D-2977 (NBR 9062:2017, 7.3.3.14)", _ESC, _DIM, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_cintamento_topo", "Pré-moldados: cintamento do topo do pilar em que a viga assenta", _G,
+                      True, 0.0, 0.0, "adimensional", "D-2978 (NBR 9062:2017, 6.2.3)", _ESC, _DIM, tipo="sim/não"),
     # PRE.14 (D-2973): cálice de fundação
     DefinicaoCriterio("pre_moldados_calice_interface", "Cálice: interface do furo com o pilar", _G, "Lisa", 0.0, 0.0, "adimensional",
                       "NBR 9062:2017, 7.7.1.3; D-2973", _ESC, _DIM, tipo="escolha", opcoes=("Lisa", "Rugosa", "Com chaves")),

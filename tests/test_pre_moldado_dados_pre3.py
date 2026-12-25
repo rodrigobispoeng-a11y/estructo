@@ -160,7 +160,7 @@ def test_variante_mostra_a_diferenca():
 
 def test_categoria_na_central_de_criterios():
     assert cr.da_categoria("Pré-moldados") == ["pre_moldados_fck_saque", "pre_moldados_fck_saque_viga", "pre_moldados_fck_levantamento",
-                                               "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_altura_aparelho",
+                                               "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_furo_pino", "pre_moldados_altura_aparelho",
                                                "pre_moldados_engaste_vigas", "pre_moldados_engaste_lateral_vigas",
                                                "pre_moldados_ponto_de_apoio", "pre_moldados_consolo_laje_no_pilar",
                                                "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
@@ -173,7 +173,8 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_gama_f_montagem", "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",
                                                "pre_moldados_forma_com_armadura", "pre_moldados_taxa_minima_pilar",
                                                "pre_moldados_estribo_pilar", "pre_moldados_estribo_consolo",
-                                               "pre_moldados_estribo_embutimento", "pre_moldados_pilar_montagem",
+                                               "pre_moldados_estribo_embutimento", "pre_moldados_pilar_montagem", "pre_moldados_face_do_consolo",
+                                               "pre_moldados_cintamento_topo",
                                                "pre_moldados_calice_interface", "pre_moldados_calice_parede", "pre_moldados_calice_folga",
                                                "pre_moldados_calice_cobrimento", "pre_moldados_calice_alfa",
                                                "pre_moldados_calice_gama_n", "pre_moldados_calice_somar_direcoes", "pre_moldados_hd_apoio",

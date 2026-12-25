@@ -881,7 +881,8 @@ class CroquiConsolo(Croqui):
             return None
         d = self.dados
         h, p = d.h * 100, d.pilar * 100
-        return QRectF(-p, -0.35 * h, p + d.comprimento * 100, 1.95 * h)
+        acima = max(1.6 * h, h + d.pino.altura * 100 if d.pino else 0.0)
+        return QRectF(-p, -0.35 * h, p + d.comprimento * 100, acima + 0.35 * h)
 
     def desenhar(self, p: QPainter) -> None:
         d, r = self.dados, self.resultado
@@ -897,6 +898,10 @@ class CroquiConsolo(Croqui):
             p.setBrush(Qt.BrushStyle.NoBrush)
         if r is not None:
             self._armaduras(p, d, r)
+        if d.pino is not None:
+            x, alto, m = d.pino.x * 100, h + d.pino.altura * 100, d.pino.phi / 20
+            p.setPen(QPen(self.cor("texto_secundario"), 1.2))
+            p.drawPolyline([self.tela(x - m, h), self.tela(x - m, alto), self.tela(x + m, alto), self.tela(x + m, h)])
         # reações: a vertical e a horizontal para fora do pilar
         base, ponta = self.tela(a, topo), self.tela(a, topo + 0.32 * h)
         p.setPen(QPen(self.cor("petroleo"), 2.0))

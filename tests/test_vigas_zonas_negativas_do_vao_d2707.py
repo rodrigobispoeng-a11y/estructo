@@ -194,3 +194,11 @@ def test_ponta_sem_barra_reprova_mesmo_com_barra_no_meio():
     res = _dimensionar()
     barras = [replace(b, s0=4.0, s1=10.0) if b.face == am.INFERIOR else b for b in am.armar_viga(res, PAR).barras]
     assert len([t for t in am.sem_barra(barras, res, PAR) if "inferior" in t]) == 2
+
+
+def test_vao_sem_negativo_nao_ganha_secao_negativa():
+    """VI.11b2c11, OBRA-4: envoltória toda positiva (a viga gira com o vento e o mínimo nos apoios também é positivo), com o
+    menor valor, 2,79 kN·m, no meio do vão. Não há tração em cima: sem seção negativa, e a armação não para com erro."""
+    res = _dimensionar((8.0, 12.0, 2.79, 7.0, 9.0, 12.0, 8.0))
+    assert [s.rotulo for s in res.flexao] == ["Vão 1"]
+    assert am.armar_viga(res, PAR).barras

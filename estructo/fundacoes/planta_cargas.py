@@ -386,11 +386,34 @@ def _no_centro(vals, posicoes, centro) -> tuple[float, ...]:
     return fx, fy, fz, mx, my, mz
 
 
-def elementos(edificio, ids) -> list[tuple[str, list]]:
+def pontos_de_carga(edificio, snap) -> list:
+    """Os pilares da fundação e, com o nome do nó, cada apoio que não é de pilar nenhum, como o dado num nó da estrutura metálica (D-3431)."""
+    from estructo.analitico.combinacoes import apoios_fora_de_pilar
+    pilares = pilares_da_fundacao(edificio)
+    apoios = apoios_fora_de_pilar(snap) if getattr(edificio, "barras_metalicas", None) or getattr(edificio, "nos_metalicos", None) else None
+    if not apoios:
+        return pilares
+    from estructo.modelo import nos_metalicos as nm
+    from estructo.modelo.elementos import Pilar
+    vistos, usados, saida = nm.nos(edificio), {nome_do_elemento(edificio, p) for p in pilares}, list(pilares)
+    dono = {x.id: x.nome for x in (*edificio.nos_metalicos, *edificio.barras_metalicas)}
+    for no, ident in apoios.items():
+        n = snap.no(no)
+        visto = nm.no_em(edificio, (n.x, n.y, n.z), vistos)
+        nome = visto.nome if visto is not None else dono.get(ident, ident)
+        while nome in usados:
+            nome += "'"
+        usados.add(nome)
+        saida.append(Pilar(nome=nome, id=no, x=float(n.x), y=float(n.y), insercao="Centro"))
+    return saida
+
+
+def elementos(edificio, ids, pontos=None) -> list[tuple[str, list]]:
     """D-2263: (nome, pilares) de cada linha: um bloco ou sapata por linha com o nome dele (o bloco de quatro pilares
-    da OBRA-1 sai numa linha só, «B20/B21/B25/B26», como no TQS); o pilar sem fundação com o nome dele. Ordem natural."""
+    da OBRA-1 sai numa linha só, «B20/B21/B25/B26», como no TQS); o pilar sem fundação com o nome dele. Ordem natural.
+    `pontos`: os de `pontos_de_carga`; sem eles, os pilares."""
     from estructo.aplicacoes.pilares_do_modelo import fundacao_do_pilar
-    pilares = {p.id: p for p in pilares_da_fundacao(edificio)}
+    pilares = {p.id: p for p in pontos or pilares_da_fundacao(edificio)}
     grupos: dict = {}
     for pid in ids:
         p = pilares[pid]
@@ -408,14 +431,14 @@ def nome_do_elemento(edificio, pilar) -> str:
     return (getattr(f, "nome", "") or pilar.nome) if f is not None else pilar.nome
 
 
-def agrupador(edificio, ids, bases: dict | None = None):
+def agrupador(edificio, ids, bases: dict | None = None, pontos=None):
     """(função {pilar: vetor} → {elemento: vetor}, {elemento: primeiro pilar}) das linhas da tabela (`elementos`).
     `bases`: {pilar: (x, y)} do ponto em que os momentos vêm (`combinacoes.posicoes_das_bases`). D-2263: também com um
     pilar só os momentos saem no centro do bloco ou da sapata, onde o TQS põe o apoio (na obra-padrão, o pilar em L tem o
     nó dos pisos no centroide da seção e o da base no centro da sapata, a 6,8 cm)."""
     bases = bases or {}
     grupos = []
-    for nome, f, ps in elementos(edificio, ids):
+    for nome, f, ps in elementos(edificio, ids, pontos):
         centro = _centro_da_fundacao(f) if len(ps) > 1 or ps[0].id in bases else None
         grupos.append((nome, [(p.id, bases.get(p.id) or (float(p.x), float(p.y))) for p in ps], centro))
 
@@ -435,12 +458,12 @@ def agrupador(edificio, ids, bases: dict | None = None):
 
 
 def linhas_da_tabela(edificio, reacoes: dict[str, dict], opcoes: OpcoesPlantaCargas,
-                     casos: list[CasoPlanta], primeiros: dict | None = None) -> tuple[list[str], list[LinhaPlanta]]:
+                     casos: list[CasoPlanta], primeiros: dict | None = None, pontos=None) -> tuple[list[str], list[LinhaPlanta]]:
     """(casos escolhidos, linhas): os valores com o majorador, em módulo e no sistema escolhido (no local, os eixos do
     primeiro pilar do elemento). `reacoes` por elemento (`agrupador`); `primeiros`: {elemento: pilar}; sem ele, as
     chaves são os pilares (nome da linha = `nome_do_elemento`)."""
     escolhidos = [c.curto for c in casos if c.curto in opcoes.selecao and c.curto in reacoes]
-    pilares = {p.id: p for p in pilares_da_fundacao(edificio)}
+    pilares = {p.id: p for p in pontos or pilares_da_fundacao(edificio)}
     chaves = {k for c in escolhidos for k in reacoes[c]}
     if primeiros is None:
         primeiros = {k: k for k in chaves if k in pilares}
@@ -479,9 +502,9 @@ def processar(projeto, edificio, portico=None, opcoes: OpcoesPlantaCargas | None
     if opcoes.modelo == "nbr6122":
         from estructo.fundacoes import planta_cargas_6122 as p6
         return (*p6.processar(edificio, portico, opcoes, casos, combs, coef.gama_q), list(avisos))
-    ids = [p.id for p in pilares_da_fundacao(edificio)]
-    agrupar, primeiros = agrupador(edificio, ids, cm.posicoes_das_bases(snap))
+    pontos = pontos_de_carga(edificio, snap)
+    agrupar, primeiros = agrupador(edificio, [p.id for p in pontos], cm.posicoes_das_bases(snap), pontos)
     reacoes = reacoes_por_caso(snap, resultados, casos, vtn=vtn, elu2=getattr(portico, "enrijecido", None),
                                agrupar=agrupar)
-    escolhidos, linhas = linhas_da_tabela(edificio, reacoes, opcoes, casos, primeiros)
+    escolhidos, linhas = linhas_da_tabela(edificio, reacoes, opcoes, casos, primeiros, pontos)
     return casos, escolhidos, linhas, list(avisos)

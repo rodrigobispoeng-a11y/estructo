@@ -1504,13 +1504,20 @@ def _nos_das_bases(snap) -> tuple[dict[str, str], dict[str, str]]:
 
 
 def _bases_dos_trelicados(snap) -> dict[str, list[str]]:
-    """{pilar treliçado metálico: nós dos apoios dos banzos dele} (D-3146)."""
+    """{pilar metálico da fundação: nós dos apoios das barras dele} (D-3146, D-3430)."""
     saida: dict[str, list[str]] = {}
     for v in snap.vinculos:
         for o in v.origem[1:]:
             if o.motivo == ct.BASE_TRELICADO:
                 saida.setdefault(o.elemento_id, []).append(v.no)
     return saida
+
+
+def apoios_fora_de_pilar(snap) -> dict[str, str]:
+    """{nó do apoio: id da barra ou do nó metálico que o criou} dos apoios que não são de pilar nenhum (D-3431)."""
+    from estructo.analitico.barras_soltas import MOTIVO, MOTIVO_DO_NO
+    return {v.no: v.origem[0].elemento_id for v in snap.vinculos if v.origem and v.origem[0].motivo in (MOTIVO, MOTIVO_DO_NO)
+            and not any(o.motivo == ct.BASE_TRELICADO for o in v.origem[1:])}
 
 
 def _centro_dos_nos(snap, nos) -> tuple[float, float, float]:
@@ -1531,10 +1538,11 @@ def _reacao_no_centro(snap, reacoes, nos) -> list[float]:
 
 
 def posicoes_das_bases(snap) -> dict[str, tuple[float, float]]:
-    """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base)."""
+    """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base).
+    O apoio fora de pilar vai pelo id do nó dele (D-3431)."""
     bases, bloco = _nos_das_bases(snap)
     nos = {n.id: (float(n.x), float(n.y)) for n in snap.nos}
-    return {**{p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos},
+    return {**{no: nos[no] for no in apoios_fora_de_pilar(snap)}, **{p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos},
             **{p: _centro_dos_nos(snap, ns)[:2] for p, ns in _bases_dos_trelicados(snap).items()}}
 
 
@@ -1575,7 +1583,7 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
         if q.no in corpo:
             nodais[corpo[q.no]].append(q)
     ids = {b.id for bs in barras.values() for b, _lado in bs}
-    todas, trelicados = {**bases, **bloco}, _bases_dos_trelicados(snap)
+    todas, trelicados = {**{no: no for no in apoios_fora_de_pilar(snap)}, **bases, **bloco}, _bases_dos_trelicados(snap)       # D-3431
     for c in combs:
         cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
         usados, _conjunto, _avisos = _conferir_superposicao(resultados, cc)

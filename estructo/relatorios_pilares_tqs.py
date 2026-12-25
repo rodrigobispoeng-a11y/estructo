@@ -1518,7 +1518,8 @@ def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float,
         sec = replace(secao, barras=arr.barras(b, h, **kw) if retangular else arr.barras(secao, **kw))
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=op.emenda_traspasse,
                                 cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
-                                fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima, circular=circular)
+                                fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima,
+                                taxa_minima=op.taxa_minima, circular=circular)
         if all(v.ok for v in det) and (restricao is None or restricao(sec) is None):
             return OpcaoBitola(bitola, phi_t, arr.n_barras, arr.ny if retangular else None,
                                arr.nx - 2 if retangular else None, arr.area * 1e4, arr.area / ac * 100.0)

@@ -5,7 +5,8 @@ Unidades: m, mm nas bitolas e no agregado, kN e kN·m; a seção é um `SecaoCon
 centroide, e os esforços já estão no sistema do núcleo (ver `contrato.EsforcoPilar.no_nucleo`), com a 2ª ordem
 incluída (Md,tot) nas seções de verificação.
 
-- 17.3.5.3.1: As ≥ As,mín = 0,15·Nd/fyd ≥ 0,004·Ac (Nd o maior de compressão entre as combinações);
+- 17.3.5.3.1: As ≥ As,mín = 0,15·Nd/fyd ≥ 0,004·Ac (Nd o maior de compressão entre as combinações), ou a taxa do critério
+  `pilares_taxa_minima` (D-3290);
 - 17.3.5.3.2: As ≤ 0,08·Ac, contando a sobreposição nas emendas por traspasse (`emenda_traspasse`: 2·As);
 - 18.4.2.1: 10 mm ≤ φ ≤ bmín/8, bmín a menor dimensão transversal (menor largura do contorno convexo);
 - 18.4.2.2: espaçamento livre entre barras ≥ máx(20 mm, φ, 1,2·dmáx); espaçamento entre eixos de barras vizinhas no
@@ -174,7 +175,8 @@ def _menor_livre(barras) -> tuple[float, tuple | None]:
 def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
                       circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
                       tol_vertice: float | None = None, aproveitamento: bool = True,
-                      fator_vertice: float = 1.25, taxa_maxima: float = 0.08) -> list[Verificacao]:
+                      fator_vertice: float = 1.25, taxa_maxima: float = 0.08,
+                      taxa_minima: float = 0.004) -> list[Verificacao]:
     """Verificações do arranjo da `secao` para `esforcos` = [(nome, N, Mx, My), ...] no sistema do núcleo, com Md,tot.
 
     `tol_vertice` (m): distância máxima do eixo da barra ao vértice para contar como "barra no vértice"; padrão
@@ -198,9 +200,11 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
     out = []
 
     nd = max((e[1] for e in esforcos), default=0.0)
-    as_min = max(0.15 * max(nd, 0.0) / fyd, 0.004 * ac)
+    # D-3290: `taxa_minima` = critério `pilares_taxa_minima` (0,4 % da 17.3.5.3.1 por padrão; o TQS do escritório usa 0,5 %)
+    as_min = max(0.15 * max(nd, 0.0) / fyd, taxa_minima * ac)
     out.append(Verificacao("17.3.5.3.1", as_ >= as_min - 1e-12, as_, as_min,
-                           f"As = {as_ * 1e4:.2f} cm² contra As,mín = máx(0,15·Nd/fyd; 0,4%·Ac) = "
+                           f"As = {as_ * 1e4:.2f} cm² contra As,mín = máx(0,15·Nd/fyd; "
+                           f"{f'{100 * taxa_minima:g}'.replace('.', ',')}%·Ac) = "
                            f"{as_min * 1e4:.2f} cm²"))
     as_conta = 2.0 * as_ if emenda_traspasse else as_
     # D-2065: `taxa_maxima` = critério `pilares_taxa_maxima` (8 % da 17.3.5.3.2 por padrão; o TQS do escritório usa 9 %)

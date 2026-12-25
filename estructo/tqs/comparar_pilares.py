@@ -395,7 +395,7 @@ def _escolha_de_barras_informativa(linhas: list[Linha], inicio: int, s: rp.Lance
 def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceLispil], carpil: list[rp.PisoCarpil],
                    est: list[LanceEstructo] | None, n_max_grupo: float, fator_tf_kn: float = KN_POR_TF,
                    versao_estructo: str = "", m_max_grupo: float = 0.0,
-                   folgas: dict | None = None) -> ComparacaoViga:
+                   folgas: dict | None = None, taxa_minima_pct: float = 0.4) -> ComparacaoViga:
     """Comparação de um pilar, lance a lance. `n_max_grupo` e `m_max_grupo`: o maior N e o maior |M| das verticais do
     TQS no edifício (kN, kN·m), pisos físicos do item 8. `folgas` (D-2353): {(pilar, lance do Estructo): (folga do |M|
     maior, do |M| menor)} em kN·m, a diferença do próprio TQS entre o caso 1 e a soma dos casos 2 a 4
@@ -563,11 +563,12 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
             comp.avisos.append(f"{nome}, lance {k}: o TQS não dimensionou (LANCE SEM DIM)")
         if e is not None and e.ok is False:
             comp.avisos.append(f"{nome}, lance {k}: Estructo {e.situacao}")
-    comp.hipoteses = hipoteses(selec, lispil, versao_estructo)
+    comp.hipoteses = hipoteses(selec, lispil, versao_estructo, taxa_minima_pct=taxa_minima_pct)
     return comp
 
 
-def hipoteses(selec, lispil, versao_estructo: str = "", fck_estructo: str = "", cob_estructo: str = "") -> list[Hipotese]:
+def hipoteses(selec, lispil, versao_estructo: str = "", fck_estructo: str = "", cob_estructo: str = "",
+              taxa_minima_pct: float = 0.4) -> list[Hipotese]:
     s0 = next((s for s in selec if s.fck_mpa is not None), None)
     c0 = next((x.criterios for x in lispil if x.criterios is not None), None)
     metodos = sorted({s.metodo for s in selec if s.metodo})
@@ -587,7 +588,7 @@ def hipoteses(selec, lispil, versao_estructo: str = "", fck_estructo: str = "", 
     if c0 is not None:
         out.append(Hipotese("γc / γs", f"{_txt(c0.gama_c)} / {_txt(c0.gama_s)}", "1,4 / 1,15"))
         out.append(Hipotese("As mín / máx", f"{_txt(c0.as_min_pct)} % / {_txt(c0.as_max_pct)} %",
-                            "17.3.5.3: máx(0,15·Nd/fyd; 0,4 %·Ac) / 8 % (com traspasse)", igual=False))
+                            f"17.3.5.3: máx(0,15·Nd/fyd; {_txt(taxa_minima_pct)} %·Ac) / 8 % (com traspasse)", igual=False))
         if c0.gama_n:
             out.append(Hipotese("γ adicional (GmapN GmapM GmavN Gmavm)", " ".join(_txt(x) for x in c0.gama_n),
                                 "γn da 13.2.3 pela menor dimensão", igual=False))
@@ -638,10 +639,33 @@ def ler_pilares(pasta) -> tuple[dict, dict, dict, list[str]]:
     return saida[0], lispil, saida[2], avisos
 
 
+def taxa_minima_da_obra(pasta) -> tuple[float | None, list[str]]:
+    """D-3290: (As,mín em % de Ac com que o TQS dimensionou os pilares da obra, avisos), da coluna «AsMin[%]» que a LISPIL
+    imprime em cada lance («VALORES CÁLCULOS DEFINIDOS ARQUIVO CRITÉRIOS»). Lances com taxas diferentes: a da maioria (no
+    empate, a menor), com aviso. None sem a LISPIL ou sem a coluna."""
+    from collections import Counter
+    lidos: dict[str, list] = {}
+    for arq in rp.arquivos_dos_pilares(pasta, "LISPIL.LST"):         # a da raiz primeiro, como no `ler_pilares`
+        try:
+            for nome, lances in rp.ler_lispil(rp.ler_texto(arq)).items():
+                lidos.setdefault(nome, lances)
+        except (OSError, ValueError):
+            continue                                                 # o `ler_pilares` já avisa da listagem ilegível
+    taxas = Counter(la.criterios.as_min_pct for lances in lidos.values() for la in lances if la.criterios is not None)
+    if not taxas:
+        return None, []
+    taxa = min(taxas, key=lambda t: (-taxas[t], t))
+    if len(taxas) == 1:
+        return taxa, []
+    partes = ", ".join(f"{_txt(t)} % em {n} lances" for t, n in sorted(taxas.items()))
+    return taxa, [f"o TQS usou taxas mínimas diferentes ({partes}); a rodada usa {_txt(taxa)} % em todos"]
+
+
 def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[str, list[LanceEstructo]],
                       fator_tf_kn: float = KN_POR_TF, versao_estructo: str = "",
-                      folgas: dict | None = None) -> tuple[list[ComparacaoViga], list[str]]:
-    """Comparação de todos os pilares do TQS (pela SELEC, LISPIL ou CARPIL) com os do Estructo, pelo nome."""
+                      folgas: dict | None = None, taxa_minima_pct: float = 0.4) -> tuple[list[ComparacaoViga], list[str]]:
+    """Comparação de todos os pilares do TQS (pela SELEC, LISPIL ou CARPIL) com os do Estructo, pelo nome.
+    `taxa_minima_pct`: o critério `pilares_taxa_minima` da rodada do Estructo, só para o quadro de hipóteses."""
     from estructo.desenho.montagem import chave_natural
     est = {normalizar_nome(k): v for k, v in estructo.items()}
     nomes = sorted(set(selec) | set(lispil) | set(carpil), key=chave_natural)
@@ -649,7 +673,8 @@ def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[st
     m_max = max((max(c.my_max, c.mz_max) * fator_tf_kn for ps in carpil.values() for c in ps), default=0.0)
     comps = [comparar_pilar(n, selec.get(n, []), lispil.get(n, []), carpil.get(n, []), est.get(normalizar_nome(n)),
                             n_max, fator_tf_kn, versao_estructo, m_max,
-                            {(n, k): v for (p, k), v in (folgas or {}).items() if normalizar_nome(p) == normalizar_nome(n)})
+                            {(n, k): v for (p, k), v in (folgas or {}).items() if normalizar_nome(p) == normalizar_nome(n)},
+                            taxa_minima_pct)
              for n in nomes]
     tqs = {normalizar_nome(n) for n in nomes}
     so_estructo = sorted((k for k in estructo if normalizar_nome(k) not in tqs), key=chave_natural)
@@ -661,4 +686,4 @@ def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[st
 
 __all__ = ["CASOS_VERTICAIS", "LanceEstructo", "NormalLance", "comparar_edificio", "comparar_pilar",
            "combinacao_verticais", "cotas_dos_pisos", "hipoteses", "lances_do_estructo", "ler_pilares", "normais_verticais",
-           "piso_do_topo"]
+           "piso_do_topo", "taxa_minima_da_obra"]

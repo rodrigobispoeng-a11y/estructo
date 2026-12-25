@@ -8,7 +8,8 @@ estribo, um pouco mais para fora que o eixo real (diferença de milímetros, a f
 D-514, hipótese a conferir).
 
 Verificações (NBR 6118:2023):
-- 17.3.5.3.1: As ≥ As,mín = 0,15·Nd/fyd ≥ 0,004·Ac (Nd o maior de compressão entre os casos);
+- 17.3.5.3.1: As ≥ As,mín = 0,15·Nd/fyd ≥ 0,004·Ac (Nd o maior de compressão entre os casos), ou a taxa do critério
+  `pilares_taxa_minima` (D-3290);
 - 17.3.5.3.2: As ≤ 0,08·Ac, ou a taxa do critério `pilares_taxa_maxima` (D-2065) (aqui sem a sobreposição das emendas: a seção do meio do lance);
 - Seção 17: Sd/Rd = |Md| / |MRd| na direção do momento, com N constante (D-224), ≤ 1 em cada caso, com Md,tot (1ª e 2ª
   ordem) das seções verificadas do lance.
@@ -92,10 +93,10 @@ def barras_do_desenho(doc, lance: str, nivel_simbolo: str) -> list[tuple[float, 
     return [(y, x, f) for x, y, f in saida] if girada else saida
 
 
-def verificar(secao, barras, solicitacoes, taxa_maxima: float = 0.08) -> RelatorioSecao:
+def verificar(secao, barras, solicitacoes, taxa_maxima: float = 0.08, taxa_minima: float = 0.004) -> RelatorioSecao:
     """`secao`: a `SecaoConcreto` do dimensionamento (as barras dela dão o aço); `barras` = [(x, y, φ mm)];
     `solicitacoes` = [(nome, N, Mx1, My1, Mx, My)] do `ResultadoPilar` (kN, kN·m, Md,tot no sistema do núcleo);
-    `taxa_maxima`: As,máx/Ac do critério `pilares_taxa_maxima`."""
+    `taxa_maxima` e `taxa_minima`: As,máx/Ac e As,mín/Ac dos critérios `pilares_taxa_maxima` e `pilares_taxa_minima`."""
     from estructo.concreto.secao.elu import aproveitamentos_n_constante
     from estructo.concreto.secao.geometria import Barra
 
@@ -115,7 +116,7 @@ def verificar(secao, barras, solicitacoes, taxa_maxima: float = 0.08) -> Relator
     casos = [resultado[k] for k in sorted(resultado)]
     ac = s.area
     nd = max((c.n for c in casos), default=0.0)
-    as_min = max(0.15 * max(nd, 0.0) / aco.fyd, 0.004 * ac)            # 17.3.5.3.1 (fyd em kPa: m²)
+    as_min = max(0.15 * max(nd, 0.0) / aco.fyd, taxa_minima * ac)            # 17.3.5.3.1 (fyd em kPa: m²)
     conc = s.concreto
     return RelatorioSecao(ac, conc.fck, getattr(conc, "gama_c", 1.4), s.area_aco, len(novas), aco.fyk, aco.gama_s,
                           aco.es, as_min, taxa_maxima * ac, casos)

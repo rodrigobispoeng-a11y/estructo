@@ -45,6 +45,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: As,máx em porcentagem de Ac (na emenda, com 2·As, se o critério acima estiver ligado)",
                       "Pilares: armadura longitudinal", 8.0, 4.0, 10.0, "adimensional", "17.3.5.3.2 (D-2065)",
                       _TODOS, ("dimensionamento de pilares",)),
+    # D-3290 (25/12/2026): taxa mínima como critério; padrão 0,4 % da norma (decisão do Eng. Rodrigo de 11/12/2026; o TQS do
+    # escritório usa 0,5 %, que só entra na comparação com o TQS, `tools/validar_obra.py`)
+    DefinicaoCriterio("pilares_taxa_minima",
+                      "Pilares: As,mín em porcentagem de Ac (além de 0,15·Nd/fyd)",
+                      "Pilares: armadura longitudinal", 0.4, 0.4, 2.0, "adimensional", "17.3.5.3.1 (D-3290)",
+                      _TODOS, ("dimensionamento de pilares",)),
     DefinicaoCriterio("pilares_tolerancia_vertice",
                       "Pilares: barra no vértice até k·√2·(c + φt + φℓ/2) do vértice: fator k",
                       "Pilares: armadura longitudinal", 1.25, 1.0, 3.0, "adimensional", "18.4.2.2 (D-237)",
@@ -440,6 +446,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_dispensa_minimo_cortante_tqs": ("Pilares",),
     "pilares_emenda_traspasse": ("Pilares",),
     "pilares_taxa_maxima": ("Pilares",),
+    "pilares_taxa_minima": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
     "pilares_bitolas_mistas_saltos": ("Pilares",),

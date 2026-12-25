@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GRUPOS = ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")
 GRUPOS_VIGAS = ("formas", "grelhas", "portico", "vigas")
 CRITERIO_TRES_CASAS = "grelha_cargas_tres_casas_tqs"      # D-2353/D-2354
+CRITERIO_TAXA_MINIMA = "pilares_taxa_minima"               # D-3290
 
 
 def _log(texto: str) -> None:
@@ -74,7 +75,7 @@ def _pavimento(edificio, planta: str):
     return next((p for p in edificio.pavimentos if normalizar_nome(p.nome) == alvo), None)
 
 
-def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
+def comparar(pasta, edificio, r, versao: str, taxa_minima_pct: float = 0.4) -> tuple[dict, list[str], str]:
     """{área: [ComparacaoViga]}, avisos e o texto da estabilidade."""
     from estructo.tqs import comparar_cargas as cc
     from estructo.tqs import comparar_fundacoes as cf
@@ -136,7 +137,8 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
                     folgas = pr.folgas_da_pasta(pasta, pr.lances_xy(r.pilares.portico, nomes, dims))
                 except (ValueError, OSError) as ex:
                     avisos.append(f"Pilares: sem a folga do caso 1 × soma ({ex})")
-            comps, mais = cp.comparar_edificio(selec, lispil, carpil, est, versao_estructo=versao, folgas=folgas)
+            comps, mais = cp.comparar_edificio(selec, lispil, carpil, est, versao_estructo=versao, folgas=folgas,
+                                              taxa_minima_pct=taxa_minima_pct)
             areas["Pilares"] = comps
             avisos += [f"Pilares: {a}" for a in av + mais]
         except ValueError as ex:
@@ -298,15 +300,22 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     sem_hiper = criterios_sem_hiperestatico(lido, edificio)
     projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio],
                       criterios=[*ep.criterios_do_tqs(lido, edificio), *sem_hiper])
+    # D-3290: os pilares com a taxa mínima com que o TQS dimensionou esta obra (0,5 % nas obras do escritório). Só aqui, na
+    # comparação: a importação no programa fica com o padrão de 0,4 % da norma (decisão do Eng. Rodrigo de 11/12/2026)
+    from estructo.modelo import Criterio
+    from estructo.tqs import comparar_pilares as cp
+    taxa_min, avisos_taxa = cp.taxa_minima_da_obra(pasta_tqs)
+    if taxa_min is not None:
+        projeto.criterios.append(Criterio(CRITERIO_TAXA_MINIMA, taxa_min, "edifício", edificio.id, "TQS: PILAR/LISPIL.LST"))
     if criterios_extra:
         # obra-padrão (13/12/2026): critérios ligados na rodada enquanto a troca de padrão não mescla (thread
         # «Alinhar os padrões de cálculo às escolhas do TQS»); ficam no relatório
-        from estructo.modelo import Criterio
         nomes = set(criterios_extra)
         projeto.criterios = [c for c in projeto.criterios if c.chave not in nomes]
         projeto.criterios += [Criterio(k, criterio_tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
         _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
 
+    taxa_usada = next((float(c.valor) for c in projeto.criterios if c.chave == CRITERIO_TAXA_MINIMA), 0.4)
     _log("processamento global")
     t = time.perf_counter()
     n = processos or eg.processos_disponiveis()
@@ -316,7 +325,8 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
 
     _log("comparando")
     t = time.perf_counter()
-    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
+    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao, taxa_usada)
+    avisos += [f"Pilares: {a}" for a in avisos_taxa]
     tempos["comparar"] = time.perf_counter() - t
     if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
         _log("vigas e pilares com o .GRE em 3 casas, para a folga (D-2354, D-2427)")
@@ -342,6 +352,9 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     erros += [f"Grelha {k}: {v}" for k, v in r.erros_vigas.items()]
     medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
                "fck adotado": _fck_adotado(lido, fck_v, edificio),
+               "Taxa mínima dos pilares": (f"{taxa_usada:g} %".replace(".", ",")
+                                           + (" (da rodada)" if CRITERIO_TAXA_MINIMA in (criterios_extra or {}) else
+                                              " (LISPIL do TQS)" if taxa_min is not None else " (padrão do Estructo)")),
                **({"Hiperestático das RPUs": "fora da comparação, o TQS não o calculou nesta obra (D-2599)"}
                   if any(c in projeto.criterios for c in sem_hiper) else {}),
                "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}

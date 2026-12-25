@@ -80,6 +80,9 @@ def _verificacao_arranjo(v) -> me.Verificacao:
     taxa = re.search(r"([\d.]+)%·Ac", v.porque) if v.item == "17.3.5.3.2" else None
     if taxa:                                   # a do critério `pilares_taxa_maxima` (D-2065)
         expr = expr.replace("0,08", _br(float(taxa[1]) / 100, 3).rstrip("0"))
+    taxa = re.search(r"([\d,]+)%·Ac", v.porque) if v.item == "17.3.5.3.1" else None
+    if taxa:                                   # a do critério `pilares_taxa_minima` (D-3290)
+        expr = expr.replace("0,004", _br(float(taxa[1].replace(",", ".")) / 100, 5).rstrip("0"))
     return me.Verificacao(nome, sol, res, unidade, f"{NORMA}, {item}", _situacao(v.ok), expressao=expr,
                           calculo=calculo, construtiva=not item.startswith("17."))
 
@@ -239,7 +242,8 @@ def _longitudinal(la, res, cobrimento: float, opcoes, circular: bool) -> me.Seca
                  else res.estribo.phi_t_min)
         det = verificar_arranjo(res.escolha.secao, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=opcoes.emenda_traspasse,
                                 circular=circular, cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
-                                fator_vertice=opcoes.fator_vertice, taxa_maxima=opcoes.taxa_maxima)
+                                fator_vertice=opcoes.fator_vertice, taxa_maxima=opcoes.taxa_maxima,
+                                taxa_minima=opcoes.taxa_minima)
     blocos = [me.Paragrafo(f"Nd máximo do lance = {_tf(nd)} tf (com γn).")]
     blocos += [_verificacao_arranjo(v) for v in det]
     recusados = getattr(res.escolha, "recusados", ()) or ()

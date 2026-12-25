@@ -249,6 +249,8 @@ def _enrijecedor(p: Parametros, nome: str, a: np.ndarray, c: np.ndarray, fora: n
     ao_longo, para_fora = (c - a) / np.linalg.norm(c - a), fora / larg
     if q > min(larg - 0.020, np.linalg.norm(c - a) / 2 - 0.020):
         raise LigacaoInvalida(f"o chanfro de {p.chanfro:.0f} mm não deixa lugar para a solda do enrijecedor: diminua-o")
+    if 0 < q < p.pilar.secao.raio - 1e-6:
+        raise LigacaoInvalida(f"o chanfro do enrijecedor é menor que o raio de concordância do pilar, de {1000 * p.pilar.secao.raio:.1f} mm: aumente-o".replace(".", ","))
     pol = [a + q * ao_longo, c - q * ao_longo, c + q * para_fora, c + fora, a + fora, a + q * para_fora] if q else [a, c, c + fora, a + fora]
     (alma, onde_alma), (mesa_c, onde_c), (mesa_a, onde_a) = soldas_em
     soldas = []
@@ -308,7 +310,7 @@ def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca
         raise LigacaoInvalida("o recorte é comprido demais para o trecho da análise")
     raio = p.recorte_raio / 1000
     if raio and (raio > min(q - t for q, t in ((cima, ts), (baixo, ti)) if q) + 1e-6 or raio > xr - x0 - 0.005):
-        raise LigacaoInvalida(f"o raio de {p.recorte_raio:.0f} mm não cabe no canto do recorte: ele vai no máximo da alma até a mesa da viga")
+        raise LigacaoInvalida(f"o raio de {p.recorte_raio:.0f} mm não cabe no canto do recorte: ele vai no máximo até a mesa da viga, na altura, e até a ponta dela, no comprimento")
 
     def canto(z: float, sinal: int) -> list[tuple[float, float]]:
         """Da ponta para dentro, o canto na altura `z`; `sinal` diz para que lado fica a mesa."""
@@ -641,6 +643,7 @@ def montar(p: Parametros) -> Ligacao:
         raise LigacaoInvalida("informe ao menos um caso de carga")
     if p.outra is not None:
         _conferir_a_outra(p)
+        p = _chanfro_comum(p)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra))
     g.vao = p.vao or g.vao
@@ -696,6 +699,12 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     g.extremos += [replace(x, barra=da_viga(x.barra), origem=leva(x.origem), eixos=x.eixos @ gira, aplicacao=leva(x.aplicacao), vao=o.vao) for x in b.extremos
                    if x.barra != p.pilar.nome]
     _parafusos_do_outro_lado(p, g, [replace(q, centro=leva(q.centro), eixo=q.eixo @ gira, pecas=tuple(novo[x] for x in q.pecas)) for q in b.parafusos])
+
+
+def _chanfro_comum(p: Parametros) -> Parametros:
+    """As duas vigas com o maior dos dois chanfros, quando as duas vigas pedem enrijecedor: os que caem no mesmo lugar são uma chapa só."""
+    q = max(p.chanfro, p.outra.chanfro)
+    return replace(p, chanfro=q, outra=replace(p.outra, chanfro=q)) if p.enrijecedores > 0 and p.outra.enrijecedores > 0 else p
 
 
 def _enrijecedores_em_comum(p: Parametros, g: Ligacao, b: Ligacao, dz: float) -> set[str]:

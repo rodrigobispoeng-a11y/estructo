@@ -45,6 +45,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
+| `faces_sobre_textos_vigas.py` | textos do detalhe das vigas cruzados pelas linhas das faces dos apoios, numa obra processada, e o que muda entre duas versões (CAL.22) | `faces_sobre_textos_vigas.py <raiz> <estado.pkl> <saida.json>` e `--comparar a.json b.json` |
 | `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 | `diag_vigas_obra.py` | vigas de uma obra do TQS sem a rodada inteira: envoltória nos 13 pontos, seções de flexão, lados do negativo; `--mesas` compara bw + abas com o BCs do RELGER (VI.11t/u) | `diag_vigas_obra.py <pasta TQS> --guardar <pkl> "Planta:Viga" ...` ou `--de <pkl>` |

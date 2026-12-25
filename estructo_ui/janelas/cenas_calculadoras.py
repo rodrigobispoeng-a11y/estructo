@@ -455,6 +455,9 @@ def consolo(f) -> Cena | None:
         cena.textos.append(Texto3D((comp, m, h - hp - 0.45 * h),
                                    f"almofada {'fretada ' if p.fretada else ''}{_n(p.a * 100)} × {_n(p.b * 100)} × "
                                    f"{_n(p.altura * 100)}"))
+    if d.pino is not None:
+        x = d.pino.x * 100
+        cena.pecas.append(Linha3D((x, 0, h), (x, 0, h + d.pino.altura * 100), ACO, True))
     cena.cotas = [Cota3D(_n(comp), (0, -m, h), (comp, -m, h), ATRAS, 2),
                   Cota3D(f"a {_n(a)}", (0, -m, h), (a, -m, h), ATRAS),
                   Cota3D(f"b {_n(b)}", (-lado, m, acima), (-lado, -m, acima), ESQUERDA),

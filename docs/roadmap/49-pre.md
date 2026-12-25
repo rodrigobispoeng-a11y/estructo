@@ -85,8 +85,11 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.11d Posição das alças: a que iguala os momentos ou a digitada, e a conferência do tombamento lateral
     Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
 - [ ] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
-- [ ] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
+- [x] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
   etapas, momento do consolo e estribos junto de consolo e embutimento
+  Feito em 24/12/2026: D-2971. As etapas por quadro, com vento e laje na montagem, vêm com a PRE.10
+- [ ] PRE.13b Pilar: espera ou bainha da armadura da capa na fôrma, cintamento do topo e armadura da face × tirante do consolo
+- [x] PRE.13c Pino dos consolos (o desenho saiu com a PRE.13, D-2972): cálculo, barra na armadura do consolo e furo na viga
 - [ ] PRE.14 Cálice em bloco e sapata: paredes lisas ou rugosas, embutimento, paredes e punção na montagem, também como calculadora
 
 **E. Produzir e montar**

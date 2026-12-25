@@ -1,10 +1,12 @@
-"""SE.3c: o bloco sobre estacas flexível, em malha, entre o nó do pilar e as cabeças das estacas. Sem Qt.
+"""SE.3c: o bloco sobre estacas flexível, em malha, entre os nós dos pilares e as cabeças das estacas. Sem Qt.
 
 Como no programa de referência (exemplo processado de 24/12/2026, D-2880): bloco retangular dividido em barras nas duas direções, cada uma com
 a largura da faixa dela e a altura do bloco, sem deformação por cortante e com a inércia à torção dividida por 4; o pilar e cada estaca se
 ligam por braços muito rígidos aos nós da malha dentro da seção deles. A malha fica na cota das cabeças.
 
-A malha é condensada nos seis graus do nó do pilar e das cabeças (estática, exata no meio linear); a `discretizada.Subestrutura` soma as
+SE.3f3: com vários pilares, cada um tem o próprio nó, e o bloco flete também entre eles (D-2881).
+
+A malha é condensada nos seis graus dos nós dos pilares e das cabeças (estática, exata no meio linear); a `discretizada.Subestrutura` soma as
 estacas e condensa o resto no nó (ADR-0021). A mesma malha serve às molas mínimas, às máximas e a todas as voltas.
 """
 from __future__ import annotations
@@ -31,7 +33,7 @@ RETO = 1e-3                              # desvio aceito no esquadro do contorno
 
 @dataclass(frozen=True)
 class Barra:
-    i: int                               # nós, nesta ordem: o do pilar, as cabeças das estacas e os da malha
+    i: int                               # nós, nesta ordem: os dos pilares, as cabeças das estacas e os da malha
     j: int
     largura: float                       # m; 0 no braço rígido
     altura: float
@@ -54,13 +56,14 @@ class Malha:
     estacas: int
     divisoes: tuple[int, int]
     e: float                             # kPa
-    k: np.ndarray                        # rigidez nos graus do pilar e das cabeças, sem as estacas
+    k: np.ndarray                        # rigidez nos graus dos pilares e das cabeças, sem as estacas
     f: np.ndarray                        # as forças neles do peso unitário do bloco (1 kN)
     _t: np.ndarray                       # leva os deslocamentos deles aos da malha
     _w: np.ndarray                       # os da malha com o peso unitário e eles presos
+    pilares: int = 1                     # nós de ligação
 
     def deslocamentos(self, retidos: np.ndarray, peso: float) -> np.ndarray:
-        """n × 6 de todos os nós, pelos do pilar e das cabeças e o peso do bloco (kN)."""
+        """n × 6 de todos os nós, pelos dos pilares e das cabeças e o peso do bloco (kN)."""
         return np.concatenate((retidos, self._t @ retidos + peso * self._w)).reshape(-1, 6)
 
 
@@ -85,9 +88,11 @@ def divisoes(lado: float, diametro: float) -> int:
     return max(DIVISOES, math.ceil(lado / (CELULA * diametro) - 1e-9))
 
 
-def malha(contorno, altura: float, e: float, no, secoes, estacas, z: float) -> Malha:
-    """`contorno`, `secoes` (os polígonos dos pilares) e `estacas` [(x, y, diâmetro)] em m, no edifício; `no`: o do pilar (x, y, z); `z`: cota das
-    cabeças; `e` em kPa. ValueError com o motivo no bloco que não é retangular."""
+def malha(contorno, altura: float, e: float, nos, secoes, estacas, z: float) -> Malha:
+    """`contorno`, `secoes` (os polígonos dos pilares) e `estacas` [(x, y, diâmetro)] em m, no edifício; `nos`: (x, y, z) do nó de cada seção, na mesma
+    ordem, ou um só para todas elas; `z`: cota das cabeças; `e` em kPa. ValueError com o motivo no bloco que não é retangular."""
+    if len(nos) > 1 and len(nos) != len(secoes):
+        raise ValueError("um nó de ligação para cada pilar do bloco")
     r = retangulo(contorno)
     if r is None:
         raise ValueError("bloco flexível só com contorno retangular")
@@ -95,23 +100,24 @@ def malha(contorno, altura: float, e: float, no, secoes, estacas, z: float) -> M
     def curto(q):
         return tuple(round(float(v), 6) for v in q)
 
-    return _malha(tuple(curto(q) for q in r[:2]), curto(r[2:]), round(float(altura), 6), float(e), curto(no),
+    return _malha(tuple(curto(q) for q in r[:2]), curto(r[2:]), round(float(altura), 6), float(e), tuple(curto(q) for q in nos),
                   tuple(tuple(curto(q) for q in s) for s in secoes), tuple(curto(q) for q in estacas), round(float(z), 6))
 
 
 @lru_cache(maxsize=256)
-def _malha(eixo, lados, altura, e, no, secoes, estacas, z) -> Malha:
+def _malha(eixo, lados, altura, e, dos_pilares, secoes, estacas, z) -> Malha:
     (ox, oy), (cx, cy) = eixo
     lx, ly = lados
     menor = min(d for _x, _y, d in estacas)
     nx, ny = divisoes(lx, menor), divisoes(ly, menor)
     dx, dy = lx / nx, ly / ny
-    n0 = 1 + len(estacas)
+    n_pilares = len(dos_pilares)
+    n0 = n_pilares + len(estacas)
 
     def indice(i: int, j: int) -> int:
         return n0 + j * (nx + 1) + i
     planos = [(ox + i * dx * cx - j * dy * cy, oy + i * dx * cy + j * dy * cx) for j in range(ny + 1) for i in range(nx + 1)]
-    nos = np.array([no, *((x, y, z) for x, y, _d in estacas), *((x, y, z) for x, y in planos)])
+    nos = np.array([*dos_pilares, *((x, y, z) for x, y, _d in estacas), *((x, y, z) for x, y in planos)])
     barras = [Barra(indice(i, j), indice(i + 1, j), dy / (2.0 if j in (0, ny) else 1.0), altura) for j in range(ny + 1) for i in range(nx)]
     barras += [Barra(indice(i, j), indice(i, j + 1), dx / (2.0 if i in (0, nx) else 1.0), altura) for i in range(nx + 1) for j in range(ny)]
     locais = [((x - ox) * cx + (y - oy) * cy, (y - oy) * cx - (x - ox) * cy) for x, y in planos]
@@ -121,14 +127,15 @@ def _malha(eixo, lados, altura, e, no, secoes, estacas, z) -> Malha:
         cantos = ((-dx, -dy), (dx, -dy), (dx, dy), (-dx, dy))
         return [(ox + (u + a / 2.0) * cx - (v + b / 2.0) * cy, oy + (u + a / 2.0) * cy + (v + b / 2.0) * cx) for a, b in cantos]
     # o pilar: os nós cuja célula encosta na seção dele; sem seção conhecida, os da célula do nó
-    alvo = [s for s in secoes if len(s) > 2]
-    do_pilar = [k for k in range(len(planos)) if any(pg.area_comum(celula(k), s) > 1e-9 for s in alvo)] or _perto(planos, no[:2])
-    barras += [Barra(0, n0 + k, 0.0, 0.0) for k in do_pilar]
-    for q, (x, y, d) in enumerate(estacas, 1):
+    for i, no in enumerate(dos_pilares):
+        alvo = [s for s in (secoes if n_pilares == 1 else secoes[i:i + 1]) if len(s) > 2]
+        do_pilar = [k for k in range(len(planos)) if any(pg.area_comum(celula(k), s) > 1e-9 for s in alvo)] or _perto(planos, no[:2])
+        barras += [Barra(i, n0 + k, 0.0, 0.0) for k in do_pilar]
+    for q, (x, y, d) in enumerate(estacas, n_pilares):
         dentro = [k for k, p in enumerate(planos) if math.dist(p, (x, y)) <= d / 2.0] or _perto(planos, (x, y))
         barras += [Barra(q, n0 + k, 0.0, 0.0) for k in dentro]
     area = np.array([(1.0 if 0 < j < ny else 0.5) * (1.0 if 0 < i < nx else 0.5) for j in range(ny + 1) for i in range(nx + 1)])
-    return _condensar(nos, tuple(barras), len(estacas), (nx, ny), e, area / area.sum())
+    return _condensar(nos, tuple(barras), n_pilares, len(estacas), (nx, ny), e, area / area.sum())
 
 
 def _perto(planos, p) -> list[int]:
@@ -148,18 +155,18 @@ def _rigidez(b: Barra, nos, e: float) -> np.ndarray:
     return rot.T @ nu.rigidez_local(el, math.dist(nos[b.i], nos[b.j])) @ rot
 
 
-def _condensar(nos, barras, n_estacas: int, div, e: float, pesos) -> Malha:
+def _condensar(nos, barras, n_pilares: int, n_estacas: int, div, e: float, pesos) -> Malha:
     linhas, colunas, valores = [], [], []
     for b in barras:
         gl = np.concatenate((np.arange(6) + 6 * b.i, np.arange(6) + 6 * b.j))
         linhas.append(np.repeat(gl, 12))
         colunas.append(np.tile(gl, 12))
         valores.append(_rigidez(b, nos, e).ravel())
-    n, r = 6 * len(nos), 6 * (1 + n_estacas)
+    n, r = 6 * len(nos), 6 * (n_pilares + n_estacas)
     k = sp.csc_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))), shape=(n, n))
     carga = np.zeros(n - r)
     carga[2::6] = -np.asarray(pesos)
     fator, k_mr = splu(k[r:, r:]), k[r:, :r].toarray()
     t = -fator.solve(k_mr)
     retida = k[:r, :r].toarray() + k_mr.T @ t
-    return Malha(nos, barras, n_estacas, div, e, (retida + retida.T) / 2.0, t.T @ carga, t, fator.solve(carga))
+    return Malha(nos, barras, n_estacas, div, e, (retida + retida.T) / 2.0, t.T @ carga, t, fator.solve(carga), n_pilares)

@@ -48,6 +48,7 @@ MOTIVO = "pilar_nascendo"
 NASCE_EM = ("Viga", "Laje")
 # D-1624/D-1847: modos de trabalho do pilar que pendura a viga em que nasce (TRACAO e TIRANTE do LDF do TQS)
 TRABALHO_PENDURA = ("Tração e compressão", "Só tração (tirante)")
+TRABALHO_COMPATIBILIZA = "Compatibilização"          # D-2994: «NAS COMPAT» do LDF do TQS
 ALCANCE_LAJE = 0.50        # m: a malha da grelha das lajes é de 0,50 m ou menos (K.3); fora disso, aviso
 
 
@@ -245,16 +246,28 @@ __all__ = ["carregar", "carga_de_cima", "reacao_na_grelha", "nascendo_na_planta"
 # `grelha.nascimentos_nas_vigas`), com a opção «Sempre»/«Nunca» da viga (TRANSICAO_VIGA, como o «Considerar como viga
 # de transição» do TQS).
 
+# D-2994: opções do critério `portico_transicao_extensao` («(0) Toda a viga (1) Somente tramos» do CRITPOR do TQS V26)
+SO_O_VAO, VIGA_INTEIRA = "Só o vão em que o pilar nasce", "Viga inteira"
+
+
 def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
     """{(id da viga, ocorrência ou None = todas)} das vigas de transição do edifício: as que recebem um pilar que nasce
     em viga (centro da seção a até meia largura do eixo, na planta e ocorrência da base), mais as marcadas «Sempre»,
-    menos as «Nunca»."""
-    saida: set[tuple[str, int | None]] = set()
+    menos as «Nunca». D-2994: não recebem o pilar a viga que só apoia, no ponto dele, na viga em que ele nasce, nem a
+    viga sob um pilar de compatibilização."""
+    return set(trechos_de_transicao(edificio))
+
+
+def trechos_de_transicao(edificio) -> dict[tuple[str, int | None], tuple[tuple[float, float], ...] | None]:
+    """As vigas de `vigas_de_transicao` com os vãos em que os pilares nascem, [(s0, s1), ...] em m ao longo do eixo e entre
+    os centros dos apoios (D-2994); None = a viga inteira («Sempre», a que segura um tirante, a viga sem apoio)."""
+    achados: dict[tuple[str, int | None], tuple[tuple[float, float], ...] | None] = {}
+    entradas: dict = {}
     nunca = set()
     for pav in edificio.pavimentos:
         for v in pav.vigas:
             if getattr(v, "transicao", "") == "Sempre":
-                saida.add((v.id, None))
+                achados[(v.id, None)] = None
             elif getattr(v, "transicao", "") == "Nunca":
                 nunca.add(v.id)
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
@@ -262,19 +275,61 @@ def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
             continue
         if getattr(pilar, "trabalho", "") in TRABALHO_PENDURA:
             continue                    # D-1624/D-1847: pendura a viga de baixo; a transição é a de cima (abaixo)
+        if getattr(pilar, "trabalho", "") == TRABALHO_COMPATIBILIZA:
+            continue                    # D-2994: não carrega a viga (OBRA-8, P706 «NAS COMPAT» na V711)
         trechos = trechos_do_pilar(edificio, pilar)
         c = centro_da_base(edificio, pilar)
         if not trechos or c is None:
             continue
         base = trechos[0].base
         pav = next((p for p in edificio.pavimentos if p.id == base.pavimento_id), None)
+        sob_o_pilar = []                # [(chave, vão, a viga só apoia ali em outra?)]
         for v in (pav.vigas if pav is not None else ()):
             r = pt.ler(v, base.pavimento_id, base.indice)
             pontos = [tuple(map(float, q)) for q in r.pontos]
-            if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(r.b) / 2 + 1e-3:
-                saida.add((v.id, base.indice))
-    saida |= {(v, None) for v in vigas_dos_tirantes(edificio, "topo")}
-    return {(v, k) for v, k in saida if v not in nunca}
+            if len(pontos) < 2 or _distancia_ao_eixo(pontos, c) > float(r.b) / 2 + 1e-3:
+                continue
+            sob_o_pilar.append(((v.id, base.indice), *_vao_que_recebe(edificio, pav, v, pontos, pilar, c, entradas)))
+        # a que só apoia ali sai quando outra recebe o pilar; sem outra (a viga de apoio não passa sob o centro do
+        # pilar-parede, ou duas se apoiam entre si), ficam todas: o pilar nunca fica sem transição
+        recebem = [q for q in sob_o_pilar if not q[2]] or sob_o_pilar
+        for chave, vao, _so_apoia in recebem:
+            antes = achados.get(chave, ())
+            achados[chave] = None if vao is None or antes is None else tuple(sorted({*antes, vao}))
+    achados.update({(v, None): None for v in vigas_dos_tirantes(edificio, "topo")})
+    return {(v, k): t for (v, k), t in achados.items() if v not in nunca}
+
+
+def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict):
+    """O vão (s0, s1) da viga, entre os centros dos apoios (ou até a ponta, no balanço), em que o pilar de centro `c`
+    nasce, None quando a viga não tem apoio, e se ele nasce sobre uma viga em que esta apoia. Os apoios são os do
+    detalhamento (`entrada_da_viga`), trazidos à planta na viga inclinada, mais o que ele não vê: o pilar que nasce na fundação neste nível e o bloco, a sapata
+    ou o tubulão sob a viga (como os P8xxx de fundação do LDF)."""
+    from estructo.vigas import entrada as ve
+    if pavimento.id not in entradas:
+        figuras = ve.figuras_ativas(edificio, pavimento.id)
+        fundacao = [contorno_do_pilar(p, p.lances[0]) for p in edificio.pilares
+                    if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
+        fundacao += [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]     # sapata e tubulão também
+        entradas[pavimento.id] = figuras, fundacao
+    figuras, fundacao = entradas[pavimento.id]
+    comprimento = pg.comprimento(pontos)
+    vigas, centros = [], []
+    try:
+        ent = ve.entrada_da_viga(edificio, pavimento.id, viga.id, figuras)
+        k = math.cos(ent.inclinacao)                   # a entrada vem em verdadeira grandeza (D-417)
+        centros = [(a.s0 + a.s1) / 2 * k for a in ent.apoios]
+        vigas = [(a.s0 * k, a.s1 * k) for a in ent.apoios if a.tipo == ve.VIGA]
+    except ve.ErroEntradaViga:
+        pass                                           # sem apoio visto pelo detalhamento: só os da fundação
+    centros += [(s0 + s1) / 2 for contorno in fundacao for s0, s1 in ve.trechos_dentro(pontos, contorno)]
+    if not centros:
+        return None, False
+    s = ve.posicao_no_eixo(pontos, c)[0]
+    corpo = ve.trechos_dentro(pontos, contorno_do_pilar(pilar, pilar.lances[0]))
+    so_apoia = any(a0 - 1e-3 <= s <= a1 + 1e-3 or any(s0 <= (a0 + a1) / 2 <= s1 for s0, s1 in corpo) for a0, a1 in vigas)
+    limites = sorted({0.0, comprimento, *(min(max(x, 0.0), comprimento) for x in centros)})
+    return next(((s0, s1) for s0, s1 in zip(limites, limites[1:]) if s <= s1 + 1e-9), (limites[-2], limites[-1])), so_apoia
 
 
 def vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
@@ -315,16 +370,25 @@ def _distancia_ao_eixo(pontos, c) -> float:
 def portico_enrijecido(snap: ct.AnalysisSnapshot, transicao, fator: float,
                        conjunto: str = "ELU_vertical", hash_: str | None = None) -> ct.AnalysisSnapshot | None:
     """O pórtico com a inércia à flexão (Iy e Iz) das barras das vigas de transição multiplicada por `fator` no
-    conjunto das cargas verticais; None se não há viga de transição ou o fator é 1 (desligado)."""
+    conjunto das cargas verticais; None se não há viga de transição ou o fator é 1 (desligado). `transicao`: o conjunto de
+    `vigas_de_transicao` (vigas inteiras) ou o dicionário de `trechos_de_transicao` (só as barras dos vãos, D-2994)."""
     if fator <= 1.0 + 1e-12 or not transicao:
         return None
-    todas = {v for v, k in transicao if k is None}
-    por_ocorrencia = {(v, k) for v, k in transicao if k is not None}
+    trechos = transicao if isinstance(transicao, dict) else dict.fromkeys(transicao)
+
+    def enrijece(o) -> bool:
+        for k in (None, o.ocorrencia):
+            if (o.elemento_id, k) in trechos:
+                vaos = trechos[(o.elemento_id, k)]
+                if vaos is None or o.intervalo is None:
+                    return True
+                meio = (o.intervalo[0] + o.intervalo[1]) / 2
+                return any(s0 <= meio <= s1 for s0, s1 in vaos)
+        return False
     barras, mudou = [], False
     for b in snap.barras:
         o = b.origem[0] if b.origem else None
-        if b.tipo == "portico" and o is not None and o.motivo == "trecho_viga" and (
-                o.elemento_id in todas or (o.elemento_id, o.ocorrencia) in por_ocorrencia):
+        if b.tipo == "portico" and o is not None and o.motivo == "trecho_viga" and enrijece(o):
             b = replace(b, modificadores=tuple((c, (m[0], m[1] * fator, m[2] * fator, m[3]) if c == conjunto else m)
                                                for c, m in b.modificadores))
             mudou = True

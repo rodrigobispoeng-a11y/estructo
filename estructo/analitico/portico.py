@@ -81,7 +81,7 @@ def livre_ate_o_furo(m, d, n, trecho, furo) -> float:
 def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
-                  "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
+                  "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_area_pilar_compatibilizacao", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
                   "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
                   "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular",
@@ -324,6 +324,7 @@ class _Gerador:
     def pilares(self) -> None:
         auxiliares = sorted(self.niveis_auxiliares(), key=lambda a: a[:4])
         for pilar in sorted(self.ed.pilares, key=ordem_estavel):
+            area_reduzida = 1.0              # D-2996
             com_abas = pilar.forma in ("Em L", "Em U", "Em T") and all(lc.abas for lc in pilar.lances)      # K.2e3
             if pilar.forma not in ("Retangular", "Circular") and not com_abas \
                     and not all(lc.poligono for lc in pilar.lances):
@@ -427,6 +428,14 @@ class _Gerador:
                     (fy_v, fz_v), _ = inercia_faixas
                     mods_barra = tuple((c, (m[0], fy_v, fz_v, m[3]) if c == "ELU_vertical" else m)
                                        for c, m in mods_barra)
+
+                # D-2996 (OBRA-3 V22 e OBRA-8 V26, FOR0001.POR): o pilar de compatibilização tem a área × «Multipl de área
+                # p/pilares de compatibilização» do CRITPOR (0,1), em todos os conjuntos; as inércias ficam. O MULAXI
+                # multiplica essa área. A parede em lâminas ou em faixas (Modelo VI) fica com a área inteira: ali a área dá
+                # também a inércia; no Modelo IV a parede é barra única e recebe o fator
+                if p.trabalho == "Compatibilização" and not laminas and inercia_faixas is None:
+                    k_area = area_reduzida = self.p("portico_area_pilar_compatibilizacao")
+                    mods_barra = tuple((c, (k_area * m[0], *m[1:])) for c, m in mods_barra)
 
                 # D-1813 (OBRA-9, FOR0001.POR do TQS V22): o pilar «Só tração (tirante)» entra no pórtico como barra
                 # articulada nas duas pontas (P201 da Cobertura: seção 51 com o código de articulação, momentos e
@@ -537,8 +546,9 @@ class _Gerador:
                 if ultimo:                # o nível em que o pilar morre (o do topo do último lance)
                     self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, topo, corte_em(z1)))
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
+                area = f", com a área × {area_reduzida:g}".replace(".", ",") if area_reduzida < 1.0 else ""
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
-                           "linear (não linearidade no G09)", pilar.id)
+                           f"linear{area} (não linearidade no G09)", pilar.id)
 
     def rebaixo_do_topo(self, pilar, p, nivel=None) -> float:
         """D-1520 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o topo do pilar no pórtico desce só pelo rebaixo próprio

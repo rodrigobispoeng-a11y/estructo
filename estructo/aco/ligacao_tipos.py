@@ -1,11 +1,13 @@
 """MET.14: ligações prontas, por parâmetros, que viram peças, parafusos e soldas de `ligacao_mef`. Sem Qt.
-O pilar fica no eixo Z, com as mesas voltadas para ±X; a viga chega pelo lado +X. Parâmetros em mm, geometria do modelo em m."""
+O pilar fica no eixo Z, com as mesas voltadas para ±X; a viga chega pelo lado +X. Na placa de base, o concreto fica embaixo de Z = 0. Parâmetros em mm, geometria do modelo em m."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Aco, Ligacao, LigacaoInvalida, Parafuso, Peca, Solda
@@ -13,9 +15,11 @@ from estructo.aco.secoes import SecaoAco
 
 X, Y, Z = np.eye(3)
 MESAS_DO_PILAR = "mesa ligada", "mesa de trás"
+MESAS_NA_BASE = "mesa direita", "mesa esquerda"
 TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "soldada", "emenda_topo", "emenda_talas"
-CANTONEIRAS = "cantoneiras"
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS)
+CANTONEIRAS, BASE = "cantoneiras", "base"
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE)
+SEM_VIGA = (BASE,)
 TIPOS = {
     TOPO: "Chapa de topo na mesa do pilar",
     SOLDADA: "Viga soldada na mesa do pilar",
@@ -23,6 +27,7 @@ TIPOS = {
     CANTONEIRAS: "Cantoneiras na alma da viga",
     EMENDA_TOPO: "Emenda de viga com chapas de topo",
     EMENDA_TALAS: "Emenda de viga com talas",
+    BASE: "Placa de base com chumbadores",
 }
 
 
@@ -63,7 +68,20 @@ class Parametros:
     furos: Furacao = field(default_factory=Furacao)
     furos_mesa: Furacao = field(default_factory=Furacao)    # talas das mesas: (x, y) da ponta da viga; cantoneiras no pilar: (y, z)
     enrijecedores: float = 0.0                              # espessura dos enrijecedores do pilar nas mesas da viga; 0 = sem
-    casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga
+    # placa de base: dimensões na direção da alma (x) e das mesas (y); os chumbadores vão em `furos`, (x, y) do eixo do pilar
+    placa_x: float = 400.0
+    placa_y: float = 300.0
+    embutimento: float = 450.0
+    bloco_x: float = 800.0
+    bloco_y: float = 800.0
+    bloco_h: float = 800.0
+    fck: float = 25.0
+    argamassa: float = 40.0
+    cortante: str = bp.ATRITO
+    chave_altura: float = 120.0
+    chave_largura: float = 150.0
+    chave_t: float = 19.0
+    casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga, ou no pilar da placa de base
     distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
     elemento: float = 35.0
 
@@ -96,19 +114,21 @@ def perfil_i(b: Barra, a: np.ndarray, c: np.ndarray, y: np.ndarray, z: np.ndarra
             Peca(f"{b.nome} alma", [_faixa(a + zi, c + zi, zs - zi)], s.tw, b.aco, lm.PERFIL, b.nome)]
 
 
-def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo: str) -> list[Solda]:
-    """Filetes em volta do I cortado em `ponta` contra a face da peça `na`: por fora e por dentro das mesas e dos dois lados da alma."""
+def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo: str, alma: np.ndarray = Z,
+                   mesas: tuple[str, str] = ("mesa superior", "mesa inferior")) -> list[Solda]:
+    """Filetes em volta do I cortado em `ponta` contra a face da peça `na`: por fora e por dentro das mesas e dos dois lados da alma, que tem
+    a direção `alma`."""
     s, r = b.secao, []
     (bs, ts), (bi, ti) = s.mesas or ((s.b, s.tf), (s.b, s.tf))
     raio = s.raio
-    for nome, larg, z0, k in (("mesa superior", bs, s.h / 2 - ts / 2, 1), ("mesa inferior", bi, -s.h / 2 + ti / 2, -1)):
-        c, peca = ponta + z0 * Z, f"{b.nome} {nome}"
-        r.append(Solda(f"{prefixo}{nome}, por fora", peca, na, c - larg / 2 * Y, c + larg / 2 * Y, k * Z, p.solda_mesa, p.fw))
+    for nome, larg, z0, k in ((mesas[0], bs, s.h / 2 - ts / 2, 1), (mesas[1], bi, -s.h / 2 + ti / 2, -1)):
+        c, peca = ponta + z0 * alma, f"{b.nome} {nome}"
+        r.append(Solda(f"{prefixo}{nome}, por fora", peca, na, c - larg / 2 * Y, c + larg / 2 * Y, k * alma, p.solda_mesa, p.fw))
         for lado, txt in ((-1, "esquerda"), (1, "direita")):
-            r.append(Solda(f"{prefixo}{nome}, por dentro, {txt}", peca, na, c + lado * (s.tw / 2 + raio) * Y, c + lado * larg / 2 * Y, -k * Z,
+            r.append(Solda(f"{prefixo}{nome}, por dentro, {txt}", peca, na, c + lado * (s.tw / 2 + raio) * Y, c + lado * larg / 2 * Y, -k * alma,
                            p.solda_mesa, p.fw))
     for lado, txt in ((-1, "esquerda"), (1, "direita")):
-        r.append(Solda(f"{prefixo}alma, {txt}", f"{b.nome} alma", na, ponta - (s.h / 2 - ti - raio) * Z, ponta + (s.h / 2 - ts - raio) * Z, lado * Y,
+        r.append(Solda(f"{prefixo}alma, {txt}", f"{b.nome} alma", na, ponta - (s.h / 2 - ti - raio) * alma, ponta + (s.h / 2 - ts - raio) * alma, lado * Y,
                        p.solda_alma, p.fw))
     return r
 
@@ -163,6 +183,8 @@ def _chapa(t: float) -> float:
 
 def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2) -> Parametros:
     """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo."""
+    if tipo == BASE:
+        return _sugerir_base(pilar)
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):
         pilar = None
     s = viga.secao
@@ -212,18 +234,37 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     return p
 
 
+def _sugerir_base(pilar: Barra) -> Parametros:
+    """Quatro chumbadores por fora das mesas (base tipo 1 da NBR 8800), nas medidas da Tabela 18."""
+    s = pilar.secao
+    h, b = 1000 * s.h, 1000 * max(s.b, *(m[0] for m in s.mesas or ((s.b, 0),)))
+    d = 19.05 if h < 230 else 25.4 if h < 400 else 31.8
+    q, c5 = bp.TABELA_18[d], lambda v: 5.0 * math.ceil(v / 5 - 1e-9)
+    p = Parametros(tipo=BASE, pilar=pilar, t_chapa=_chapa(d - 0.5), argamassa=q.en, embutimento=q.h1, fck=max(25.0, q.fck))
+    p.solda_mesa, p.solda_alma = max(5.0, round(700 * s.tf)) / 2 ** 0.5, max(5.0, round(700 * s.tw)) / 2 ** 0.5
+    p.placa_x, p.placa_y = c5(h / 2 + 2 * q.a1) * 2, c5(max(b + 25, q.a2 + 2 * q.a1) / 2) * 2
+    x, y = p.placa_x / 2 - q.a1, p.placa_y / 2 - q.a1
+    p.furos = Furacao(d, bp.A36.nome, posicoes=[(i * x, j * y) for i in (-1, 1) for j in (-1, 1)])
+    folga = 2 * (q.a3 - q.a1)
+    p.bloco_x, p.bloco_y = max(q.nb, 50 * math.ceil((p.placa_x + folga) / 50)), 50.0 * math.ceil((p.placa_y + folga) / 50)
+    p.bloco_h = max(50 * math.ceil((q.h1 + 150) / 50), p.bloco_x)
+    p.chave_altura, p.chave_largura, p.chave_t = c5(q.en + 80), c5(0.8 * b), p.t_chapa
+    return p
+
+
 def montar(p: Parametros) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
     if p.tipo not in TIPOS:
         raise LigacaoInvalida(f"tipo de ligação desconhecido: {p.tipo}")
-    if p.viga is None or (p.pilar is None and p.tipo in COM_PILAR):
+    if (p.viga is None and p.tipo not in SEM_VIGA) or (p.pilar is None and p.tipo in COM_PILAR):
         raise LigacaoInvalida("escolha os perfis da ligação")
     if not p.casos:
         raise LigacaoInvalida("informe ao menos um caso de carga")
     # comprimento de verificação da solda: 50 e 60 mm nos relatórios da referência; h/5 é a regra deduzida deles (D-3053)
-    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, p.viga.secao.h / 5)))
-    {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas}[p.tipo](p, g)
-    if p.tipo != SOLDADA and not g.parafusos:
+    barra = p.pilar if p.tipo in SEM_VIGA else p.viga
+    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)))
+    {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas, BASE: _base_de_pilar}[p.tipo](p, g)
+    if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
     return g
 
@@ -343,3 +384,40 @@ def _emenda_talas(p: Parametros, g: Ligacao) -> None:
             g.contatos += [(f"{v.nome} alma", f"Tala da alma, {nome}") for v in (p.viga, b)]
         for lado, v in ((1, p.viga), (-1, b)):
             _parafusos(p.furos, g, lado * meia * X, lado * X, Z, Y, ("Tala da alma, esquerda", f"{v.nome} alma", "Tala da alma, direita"), "A")
+
+
+def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
+    """O pilar soldado na placa, com os esforços aplicados na face de baixo dela, e o bloco como apoio."""
+    s, t, d = p.pilar.secao, p.t_chapa / 1000, p.furos.d
+    lx, ly = p.placa_x / 1000, p.placa_y / 1000
+    if d not in bp.TABELA_18:
+        raise LigacaoInvalida("o chumbador tem de ter um dos diâmetros da Tabela 18 da NBR 8800: de 3/4\" a 2\"")
+    if not p.furos.posicoes:
+        raise LigacaoInvalida("a placa de base não tem chumbadores")
+    if lx < s.h + 2 * p.solda_mesa / 1000 or ly < max(s.b, *(m[0] for m in s.mesas or ((s.b, 0),))):
+        raise LigacaoInvalida("a placa de base é menor que o perfil do pilar com a solda")
+    if p.bloco_x < p.placa_x or p.bloco_y < p.placa_y:
+        raise LigacaoInvalida("o bloco de concreto é menor que a placa de base")
+    if any(abs(x) >= p.placa_x / 2 or abs(y) >= p.placa_y / 2 for x, y in p.furos.posicoes):
+        raise LigacaoInvalida("há chumbador fora da placa de base")
+    if any(math.hypot(a[0] - b[0], a[1] - b[1]) < bp.TABELA_18[d].lado_arruela for i, a in enumerate(p.furos.posicoes) for b in p.furos.posicoes[:i]):
+        raise LigacaoInvalida("as arruelas de dois chumbadores se sobrepõem: afaste-os")
+    if p.embutimento > p.bloco_h - 50:
+        raise LigacaoInvalida("o chumbador atravessa o bloco: aumente a altura do bloco ou diminua o embutimento")
+    chave = None
+    if p.cortante == bp.CHAVE:
+        if p.chave_altura <= p.argamassa or p.chave_altura >= p.bloco_h:
+            raise LigacaoInvalida("a placa de cisalhamento tem de passar da argamassa e caber no bloco")
+        if p.chave_largura > p.placa_y:
+            raise LigacaoInvalida("a placa de cisalhamento é mais larga que a placa de base")
+        if any(max(abs(c[1]), abs(c[3])) > 1e-9 for c in p.casos.values()):
+            raise LigacaoInvalida("a placa de cisalhamento só leva o cortante na direção da alma: com Vy ou Mx, escolha o atrito ou os chumbadores")
+        chave = bp.Chave(p.chave_altura, p.chave_largura, p.chave_t, p.aco_chapa.fy)
+    placa = "Placa de base"
+    g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
+        bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento) for k, (x, y) in enumerate(p.furos.posicoes)], chave)
+    H = t + max(1.1 * s.h, 0.25)
+    g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
+                *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE)]
+    g.soldas += soldas_de_topo(p, p.pilar, t * Z, placa, "", X, MESAS_NA_BASE)
+    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z, np.array([Z, -Y, X]), False, np.zeros(3), dict(p.casos)))

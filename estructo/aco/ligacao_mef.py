@@ -4,15 +4,16 @@ A ligação é um conjunto de peças planas (mesas e almas dos perfis, chapas), 
 as pontas das barras presas ou carregadas. `calcular` gera a malha, resolve cada caso de carga com o aço elastoplástico e devolve as
 conferências da NBR 8800:2024 e os campos para o desenho. Geometria em m, no sistema global; forças em kN; tensões em MPa.
 
-Rigidezes dos ligadores e comparação com o programa de referência: D-3052 e D-3053.
+Rigidezes dos ligadores e comparação com o programa de referência: D-3052 e D-3053; base sobre concreto, D-3056.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import base_pilar as bp
 from estructo.aco import ligacoes as lig
 from estructo.aco import rasgamento
 from estructo.aco.materiais import GAMA_A1
@@ -21,7 +22,9 @@ from estructo.mef import malha as mm
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
 from estructo.mef import plasticidade as pl
+from estructo.normas import materiais_6118 as mt
 
+Z = np.array([0.0, 0.0, 1.0])
 PERFIL, CHAPA = "Perfil", "Chapa"
 LADOS_FURO = 8                                              # o furo entra na malha como polígono
 PASSO_SOLDA = 0.010                                         # m, entre os ligadores do cordão
@@ -112,6 +115,7 @@ class Ligacao:
     soldas: list[Solda] = field(default_factory=list)
     contatos: list[tuple[str, str]] = field(default_factory=list)
     extremos: list[Extremo] = field(default_factory=list)
+    base: bp.Base | None = None                             # a placa de base e o bloco de concreto, que é o apoio
     casos: list[str] = field(default_factory=lambda: ["ELU 1"])
     elemento: float = 0.035                                 # m
     limite: float = nl.LIMITE_PLASTICO
@@ -152,11 +156,12 @@ class ResultadoCaso:
     soldas: dict[str, EsforcoSolda]
     reacoes: np.ndarray
     contato: float                                          # kN, soma da compressão entre chapas
+    base: bp.EsforcoBase | None = None
 
 
 @dataclass
 class Verificacao:
-    grupo: str                                              # Perfis, Chapas, Parafusos, Soldas
+    grupo: str                                              # Perfis, Chapas, Parafusos, Soldas, Chumbadores, Concreto, Placa de cisalhamento
     elemento: str
     caso: str
     conferencia: lig.Conferencia
@@ -180,10 +185,10 @@ class Resultado:
         return all(v.conferencia.ok for v in self.verificacoes) and all(c.fator >= 1.0 for c in self.casos)
 
     def maximos(self) -> dict[str, Verificacao]:
-        """A verificação que governa em cada grupo; distância entre furos e perna de solda só contam quando não passam."""
+        """A verificação que governa em cada grupo; distâncias e outros mínimos só contam quando não passam."""
         r: dict[str, Verificacao] = {}
         for v in self.verificacoes:
-            if v.conferencia.unidade == "mm" and v.conferencia.ok:
+            if v.conferencia.disposicao and v.conferencia.ok:
                 continue
             if v.grupo not in r or v.conferencia.aproveitamento > r[v.grupo].conferencia.aproveitamento:
                 r[v.grupo] = v
@@ -198,7 +203,11 @@ def _redondo(p) -> tuple[float, float, float]:
 def furos(g: Ligacao, p: Peca) -> list[tuple[np.ndarray, float, str]]:
     """(centro no plano médio, diâmetro em m, parafuso) dos furos da peça."""
     return [(p.projetar(np.asarray(b.centro, float), np.asarray(b.eixo, float)), (b.d + b.folga) / 1000, b.nome)
-            for b in g.parafusos if p.nome in b.pecas]
+            for b in _atravessam(g) if p.nome in b.pecas]
+
+
+def _atravessam(g: Ligacao) -> list:
+    return [*g.parafusos, *(g.base.chumbadores if g.base else ())]
 
 
 def _modelo(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]]]:
@@ -265,6 +274,9 @@ class _Mapa:
     parafusos: dict[str, tuple[int, list[int]]] = field(default_factory=dict)      # nome → (haste, cortes entre peças vizinhas)
     soldas: dict[str, list[tuple[list[int], float, float]]] = field(default_factory=dict)      # molas, comprimento e parcela do cordão
     contatos: list[int] = field(default_factory=list)
+    concreto: list[tuple[int, int, float]] = field(default_factory=list)            # mola, nó e área de influência (m²)
+    chumbadores: dict[str, tuple[int, int | None]] = field(default_factory=dict)      # tração e, com arruelas soldadas, corte
+    chave: list[int] = field(default_factory=list)
 
 
 def _base(n: np.ndarray, t: np.ndarray | None = None) -> np.ndarray:
@@ -296,7 +308,43 @@ def _ligar(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]]) -> tu
         mapa.parafusos[b.nome] = _parafuso(g, chapas, L, b)
     for borda in _bordas(g):
         mapa.soldas.update(_borda_soldada(g, chapas, L, borda))
+    if g.base:
+        _apoiar_no_concreto(g, chapas[g.base.placa], malha, L, mapa)
     return L.fechar(), mapa
+
+
+def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: lg.Ligadores, mapa: _Mapa) -> None:
+    """O bloco como apoio elástico só à compressão, os chumbadores como tirantes e o cortante no elemento escolhido (D-3056)."""
+    b, E, t = g.base, g.e * 1000, g.base.t / 1000
+    solo = lambda nos: lg.Ponto(nos, np.zeros(nos.shape), np.zeros(3))  # noqa: E731
+    eixo = _base(Z)
+    # EN 1993-1-8, Tabela 6.11 (k13): rigidez Ec·√A/1,275 da área carregada, aqui por unidade de área da placa
+    kc = 1000 * mt.modulo_secante(b.fck) / 1.275 / math.sqrt(b.lx * b.ly / 1e6)
+    nos, inf = chapa.areas_de_influencia()
+    for k, s in zip(nos, inf):
+        n4 = np.full((1, 4), k)
+        placa = lg.Ponto(n4, np.array([[1.0, 0, 0, 0]]), -t / 2 * Z)
+        corte = 0.01 * kc * s if b.cortante == bp.ATRITO else 0.0                        # mole, para não prender a placa no plano dela
+        mapa.concreto.append((L.novo(solo(n4), placa, eixo, lg.Lei(0.0, kc * s, corte)), int(k), float(s)))
+    ang = 2 * np.pi * (np.arange(8) + 0.39) / 8
+    for c in b.chumbadores:
+        q, d = c.disposicao, c.d / 1000
+        raio = (q.furo + q.lado_arruela) / 4000                                          # entre a borda do furo e a da arruela especial
+        p = lg.ponto(chapa, c.centro + raio * (np.cos(ang)[:, None] * eixo[1] + np.sin(ang)[:, None] * eixo[2]), t / 2 * Z)
+        # comprimento livre: 8·d no concreto, argamassa, placa, arruela e meia porca (EN 1993-1-8, 6.2.6.12)
+        livre = 8.4 * d + (b.argamassa + b.t + q.t_arruela) / 1000
+        puxa = L.novo(solo(p.nos), p, eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(c.d) / livre, 0.0, 0.0, fy_abre=lig.tracao(0, c.d, bp.A36).rd))
+        # o cortante entra no plano médio: a flexão do chumbador até a arruela já está na resistência (6.7.2.5)
+        corta = L.novo(solo(p.nos), replace(p, e=np.zeros(3)), eixo, lg.Lei(0.0, 0.0, 8 * d * d * bp.A36.fub * 1000 / 0.016,
+                                                                           fy_corte=lig.corte(0, c.d, bp.A36).rd)) if b.cortante == bp.ARRUELAS else None
+        mapa.chumbadores[c.nome] = puxa, corta
+    if b.cortante == bp.CHAVE:
+        fundo = -(t / 2 + (b.chave.altura + b.argamassa) / 2000)                          # no meio do concreto que a placa comprime
+        for y0 in (-1, 1):
+            y = y0 * b.chave.largura / 2000 * (np.arange(4) + 0.5) / 4
+            p = lg.ponto(chapa, np.column_stack([0 * y, y, 0 * y]), fundo * Z)
+            mapa.chave.append(L.novo(solo(p.nos), p, eixo, lg.Lei(0.0, 0.0, 10 * kc * b.lx * b.ly / 1e6)))
+    L.solo = [int(k) for k in nos]
 
 
 def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, list[int]]:
@@ -356,6 +404,10 @@ def pontas_do_parafuso(g: Ligacao, b: Parafuso) -> tuple[np.ndarray, np.ndarray]
 def _sem_choque(g: Ligacao) -> None:
     """Recusa parafusos perpendiculares cuja cabeça ou porca ocupa o mesmo lugar: três intervalos, nos dois eixos e na direção comum."""
     lista = []
+    for c in g.base.chumbadores if g.base else ():
+        for p in g.pecas:                                                                 # a arruela especial tem de assentar na placa
+            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.disposicao.lado_arruela / 2000):
+                raise LigacaoInvalida(f"a arruela do chumbador {c.nome} bate na peça «{p.nome}»: afaste-o dela")
     for b in g.parafusos:
         n, d = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo), b.d / 1000
         cabeca, porca = pontas_do_parafuso(g, b)
@@ -365,6 +417,13 @@ def _sem_choque(g: Ligacao) -> None:
             if abs(n @ n2) < 0.01 and ini < n @ c2 + r2 and fim > n @ c2 - r2 and ini2 < n2 @ c + r and fim2 > n2 @ c - r and \
                     abs(np.cross(n, n2) @ (c - c2)) < r + r2:
                 raise LigacaoInvalida(f"os parafusos {outro} e {nome} batem um no outro: afaste as colunas")
+
+
+def _regiao_perto(p: Peca, c: np.ndarray, raio: float) -> bool:
+    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`?"""
+    from shapely.geometry import LineString, Point
+    pes = [LineString([x[:2] for x in (a, b)]) for pol in p.poligonos for a, b in zip(pol, np.roll(pol, -1, axis=0)) if np.linalg.norm((a - b)[:2]) > 1e-9]
+    return any(x.distance(Point(c[0], c[1])) < raio + p.t / 2 for x in pes)
 
 
 def _caber(g: Ligacao, b: Parafuso, face: np.ndarray, fora: np.ndarray) -> None:
@@ -499,7 +558,7 @@ def malhar(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]], mm.MalhaGerada,
 
 def calcular(g: Ligacao, avanco=None) -> Resultado:
     """Todos os casos. `avanco(caso, parte)` acompanha a carga."""
-    if not any(x.preso for x in g.extremos):
+    if g.base is None and not any(x.preso for x in g.extremos):
         raise LigacaoInvalida("nenhuma ponta de barra está presa: marque a barra portante")
     m, areas, malha, peca = malhar(g)
     try:
@@ -516,7 +575,8 @@ def calcular(g: Ligacao, avanco=None) -> Resultado:
             vm = r.von_mises.max(axis=(1, 2)) / 1000
             eps = (r.deformacao_plastica + r.von_mises / 1000 / g.e).max(axis=(1, 2))
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
-                                       r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0))
+                                       r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
+                                       _forcas_da_base(g, malha, L.forca, mapa) if g.base else None))
     except mo.ModeloInvalido as erro:
         raise LigacaoInvalida(str(erro)) from erro
     return Resultado(g, malha.nos, malha.quads, peca, casos, _verificar(g, peca, casos))
@@ -536,6 +596,25 @@ def _forcas_parafusos(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, Esfor
             furo[nome] = q, _lf(g, g.peca(nome), b, na_peca / q) if q > 1e-9 else math.inf
         r[b.nome] = EsforcoParafuso(max(0.0, float(f[haste, 0])), float(np.linalg.norm(v, axis=1).max()), furo, vetor)
     return r
+
+
+def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Mapa) -> bp.EsforcoBase:
+    quais, nos, area = (np.array(x) for x in zip(*mapa.concreto))
+    n = np.maximum(-f[quais, 0], 0.0)
+    p = n / np.maximum(area, 1e-12)
+    campo = np.zeros(len(malha.nos))
+    campo[nos] = p / 1000
+    total = float(n.sum())
+    centro = (n @ malha.nos[nos, :2] / total) if total > 1e-9 else np.zeros(2)
+    if g.base.cortante == bp.CHAVE:
+        v = float(np.linalg.norm(f[mapa.chave, 1:].sum(axis=0)))
+    else:                                                                                 # a torção gasta atrito no raio médio da pressão
+        r, q = malha.nos[nos, :2] - centro, f[quais, 1:] @ _base(Z)[1:, :2]
+        torcao, raio = abs(float((r[:, 0] * q[:, 1] - r[:, 1] * q[:, 0]).sum())), float(n @ np.linalg.norm(r, axis=1)) / max(total, 1e-9)
+        v = float(np.linalg.norm(q.sum(axis=0))) + (torcao / raio if raio > 1e-6 else 0.0)
+    return bp.EsforcoBase(total, (float(centro[0]), float(centro[1])), float(n @ p) / total / 1000 if total > 1e-9 else 0.0, float(p.max()) / 1000, campo,
+                          {k: (max(0.0, float(f[i, 0])), 0.0 if j is None else float(np.linalg.norm(f[j, 1:]))) for k, (i, j) in mapa.chumbadores.items()},
+                          v)
 
 
 def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:
@@ -603,6 +682,8 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
         for s in g.soldas:
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))
+        if g.base:
+            r += [Verificacao(grupo, nome, c.caso, x) for grupo, nome, x in bp.verificar(g.base, c.base)]
     return r + _disposicao(g)
 
 
@@ -623,4 +704,6 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
         r += [Verificacao("Parafusos", b.nome, "", x) for x in confs]
     for s in g.soldas:
         r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna(s.garganta * math.sqrt(2), 1000 * min(g.peca(s.de).t, g.peca(s.na).t))))
+    if g.base:
+        r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

@@ -416,6 +416,36 @@ def test_tabela_do_perfil_u():
     assert '"' not in "".join(linhas)
 
 
+def _dois_lances(embaixo, em_cima):
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    plantas = []
+    for i, (nome, situacao, linha) in enumerate((("Fundação", "NAS", embaixo), ("Tipo", "CON", embaixo), ("Cobertura", "MOR", em_cima))):
+        texto = f"GEOMETRIA\n1 0.0, 0.0\nP1 1 {situacao} NDETALHAR\nFIM\nDIMENSOES\n{linha}\nFIM\nCARGAS CASO 1\nFIM\n"
+        plantas.append(PlantaTQS(nome, nome, 4.0 * i, 4.0, ler_ldf(texto, 9.80665)))
+    e, avisos = edificio_de_ldf("Volta", plantas, 25.0)
+    return e.pilares[0], [a for a in avisos if "ângulo" in a]
+
+
+def _linha_u(k):
+    return "P1 G " + " ".join(f"{a:.6f},{b:.6f};" for a, b in _girado(k, 0.0, 0.0)) + " BASE 0.000000,0.000000 SEC 'U 12pol x 30,80'"
+
+
+@pytest.mark.parametrize("k", range(4))
+def test_lado_da_alma_do_u_sobre_um_perfil_i(k):
+    """O I se repete a 180°: sozinho não diz de que lado fica a alma do U do lance de cima (achado da revisão)."""
+    p, avisos = _dois_lances(_pilar(1, 0.0, k % 2 == 1), _linha_u(k))
+    assert [lc.perfil for lc in p.lances] == ["W 200 × 35,9", 'U 12" × 30,80']
+    assert math.degrees(p.angulo) == pytest.approx(90 * k) and not avisos
+
+
+def test_u_virado_no_lance_de_cima_sai_em_aviso():
+    assert not _dois_lances(_linha_u(0), _linha_u(0))[1]
+    for k in (1, 2, 3):
+        p, avisos = _dois_lances(_linha_u(0), _linha_u(k))
+        assert p.angulo == 0.0 and len(avisos) == 1 and "Cobertura" in avisos[0]
+
+
 def test_volta_do_u_acha_o_catalogo_o_lugar_e_o_angulo():
     from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
     from estructo.tqs.ldf import ler_ldf

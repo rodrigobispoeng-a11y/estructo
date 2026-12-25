@@ -101,7 +101,7 @@ def pagina(ctx) -> str:
         for p in sorted(lista, key=_ordem):
             v = p.verificacoes[0] if p.verificacoes else None
             linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento),
-                           escape(v.nome + (f" ({v.modo.lower()})" if v.modo and v.nome != "Flecha" else "")) if v else escape(p.motivo or "Sem esforço"),
+                           escape(v.nome + (f" ({v.modo.lower()})" if v.modo and not v.nome.startswith("Flecha") else "")) if v else escape(p.motivo or "Sem esforço"),
                            _aproveitamento(v), _situacao(p)])
         corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
                   rr._tabela(["Peça", *(["Pavimento"] if com_local else []), "Perfil", "Aço", "L (m)", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
@@ -123,7 +123,8 @@ def pagina(ctx) -> str:
 
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
-          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
+          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
+          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:

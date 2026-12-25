@@ -11,8 +11,8 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSpinBox, QSplitter, QToolBar,
-                               QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter,
+                               QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_de_aco as ba
@@ -85,13 +85,6 @@ class JanelaVistaTrabalho(QMainWindow):
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)
             self.acoes[tipo] = acao
-        barra.addSeparator()
-        for nome, texto, desenho, funcao in (("desfazer", "Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()),
-                                             ("refazer", "Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
-                                             ("enquadrar", "Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
-            botao = QToolButton(icon=icone(desenho), toolTip=texto)
-            botao.clicked.connect(funcao)
-            barra.addWidget(botao)
         self.addToolBarBreak()
         self.addToolBar(self._barra_do_perfil())
 
@@ -168,6 +161,13 @@ class JanelaVistaTrabalho(QMainWindow):
                                                  "função, os extremos e o giro.")
         self.botao_aplicar.clicked.connect(self.aplicar_aos_escolhidos)
         barra.addWidget(self.botao_aplicar)
+        barra.addSeparator()
+        for nome, texto, desenho, funcao in (("desfazer", "Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()),
+                                             ("refazer", "Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
+                                             ("enquadrar", "Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
+            botao = QToolButton(icon=icone(desenho), toolTip=texto)
+            botao.clicked.connect(funcao)
+            barra.addWidget(botao)
         return barra
 
     def _botoes_da_vista(self) -> QHBoxLayout:
@@ -193,7 +193,8 @@ class JanelaVistaTrabalho(QMainWindow):
         caixa = QWidget()
         linha = QHBoxLayout(caixa)
         linha.setContentsMargins(8, 4, 8, 4)
-        self.rotulo_instrucao = QLabel("")
+        self.rotulo_instrucao = QLabel("", wordWrap=True)
+        self.rotulo_instrucao.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)      # instrução longa não alarga a janela
         self.coordenada = QLineEdit(placeholderText="x;y   ou   @dx;dy   ou   L<ângulo   ou   L", maximumWidth=260)
         self.coordenada.setToolTip("Na vista, em metros: x;y (nas vistas de pé, y é a cota), @dx;dy a partir do último ponto, "
                                    "comprimento<ângulo, ou só o comprimento na direção do cursor. Três valores, x;y;z, são do edifício.")
@@ -245,8 +246,10 @@ class JanelaVistaTrabalho(QMainWindow):
     def _mostrar(self, enquadrar: bool = False) -> None:
         if self.vista is None:
             return
-        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR) for i in c.barras.values()}
-        self.quadro.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and b.funcao in ("Montante", "Diagonal")}
+        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS)
+                      for i in c.barras.values()}
+        self.quadro.sem_nome = {b.id for b in self.edificio.barras_metalicas
+                                if b.id in das_macros and b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO)}
         self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value()), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
         if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
@@ -329,7 +332,7 @@ class JanelaVistaTrabalho(QMainWindow):
     def _nova_macro(self, pontos=()):
         """A macro dos valores do painel, nos pontos dados ou sobre as barras escolhidas."""
         tipo, v = self.tipo_da_macro, self.vista
-        if tipo == cj.VERTICAL and len(pontos) == 2:
+        if tipo in cj.POR_CANTOS and len(pontos) == 2:
             pontos = cj.painel_da_vista(v, *pontos)
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
             pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
@@ -339,14 +342,14 @@ class JanelaVistaTrabalho(QMainWindow):
     def _sugerir_repeticao(self) -> None:
         """A tesoura vai para todos os pórticos iguais ao da vista; o contraventamento sai com o afastamento do alinhamento seguinte."""
         achado = cj.porticos_paralelos(self.vista, self.edificio.pilares) if self.vista is not None else None
-        if achado is not None and self.tipo_da_macro in (cj.TESOURA, cj.VERTICAL):
+        if achado is not None and self.tipo_da_macro in (cj.TESOURA, *cj.POR_CANTOS):
             guardados = self.painel.guardados[self.tipo_da_macro]
             guardados["afastamento"] = achado[1]
             if self.tipo_da_macro == cj.TESOURA:
                 guardados["quantidade"] = achado[0]
 
     def _barras_de(self, conjunto) -> list:
-        return list(cj.gerar(conjunto, self.edificio.barras_metalicas, [(p.x, p.y) for p in self.edificio.pilares]).values())
+        return list(cj.gerar(conjunto, self.edificio.barras_metalicas, **cj.entorno(self.edificio)).values())
 
     def _previa_de(self, conjunto) -> list:
         try:
@@ -427,8 +430,15 @@ class JanelaVistaTrabalho(QMainWindow):
                 self.recarregar()
 
     def _barras_de_apoio(self, ids) -> set[str]:
-        """Das escolhidas, as que recebem terça. Um banzo de tesoura traz os outros banzos superiores da mesma tesoura."""
+        """Das escolhidas, as que recebem terça. Um banzo de tesoura traz os outros banzos superiores da mesma tesoura. Nas linhas de corrente,
+        as terças, com as outras da macro delas."""
         ids, saida = set(ids), set()
+        if self.tipo_da_macro == cj.CORRENTES:
+            tercas = {b.id for b in self.edificio.barras_metalicas if b.funcao == TERCA}
+            for c in self.edificio.conjuntos_metalicos:
+                if c.tipo == cj.TERCAS and ids.intersection(c.barras.values()):
+                    ids |= set(c.barras.values())
+            return ids & tercas
         for b in self.edificio.barras_metalicas:
             if b.id not in ids or b.funcao not in cj.APOIAM:
                 continue
@@ -555,7 +565,7 @@ class JanelaVistaTrabalho(QMainWindow):
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})
             if ident and not do_clique:
-                self.avisar("Escolha banzos superiores ou vigas de cobertura.")
+                self.avisar(mc.ESCOLHA.get(self.tipo_da_macro, "Escolha banzos superiores ou vigas de cobertura."))
             self.definir_selecao(self.selecao - do_clique if do_clique <= self.selecao else self.selecao | do_clique)
             self._atualizar_previa()
             return

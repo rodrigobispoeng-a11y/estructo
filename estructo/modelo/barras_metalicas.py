@@ -12,8 +12,13 @@ from dataclasses import dataclass, field
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
-FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")
+FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante",
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa")
+CORRENTE, LONGARINA, MONTANTE, MAO = FUNCOES[-4:]
+FECHAMENTO = (LONGARINA, MONTANTE)
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m
 COTA_MAXIMA = 1.0e4              # m: acima disto é valor digitado errado

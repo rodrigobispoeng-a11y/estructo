@@ -14,6 +14,7 @@ from functools import lru_cache
 import numpy as np
 
 from estructo import criterios as cr
+from estructo import resultados_grupos as rgp
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
@@ -25,6 +26,7 @@ from estructo.analitico import desaprumo as dp
 from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.elementos import trechos_do_pilar
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = ("Contraventamento", "Tirante")
@@ -56,6 +58,7 @@ class PerfilVerificado:
     verificacoes: tuple[Verificacao, ...] = ()      # da mais à menos solicitada; a esbeltez que atende fica por último
     motivo: str = ""                        # por que não foi verificada
     avisos: tuple[str, ...] = ()
+    lances: tuple[tuple[str, int], ...] = ()        # do pilar: (planta, ocorrência) de cada lance por onde a peça passa
 
     @property
     def verificado(self) -> bool:
@@ -68,6 +71,10 @@ class PerfilVerificado:
     @property
     def ok(self) -> bool:
         return self.verificado and all(v.ok for v in self.verificacoes)
+
+    @property
+    def situacao(self) -> str:
+        return rgp.ATENDE if self.ok else rgp.NAO_ATENDE if self.verificado else rgp.SEM_DIMENSIONAMENTO
 
 
 @dataclass
@@ -105,6 +112,7 @@ class _Peca:
     ly: float = 0.0
     trechos: list[tuple[float, float]] = field(default_factory=list)
     livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
+    lances: tuple[tuple[str, int], ...] = ()
 
     @property
     def L(self) -> float:
@@ -239,6 +247,7 @@ class _Pecas:
                 atual = []
             atual.append(k)
         partes.append(atual)
+        trechos = trechos_do_pilar(self.ed, e)
         saida = []
         for ks in partes:
             p = self._peca(e, "Pilar", [bs[k] for k in ks])
@@ -246,6 +255,7 @@ class _Pecas:
             p.rotulo = e.nome + (f" de {z0:.2f} a {z1:.2f}".replace(".", ",") if len(partes) > 1 else "")
             p.lx, p.ly = (max(lances[n][k] for k in ks) for n in ("x", "y"))
             p.trechos = [(0.0, p.L)]
+            p.lances = tuple((t.topo.pavimento_id, t.topo.indice) for t in trechos if t.topo.cota > z0 + 1e-6 and t.base.cota < z1 - 1e-6)
             saida.append(p)
         return saida
 
@@ -455,63 +465,96 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     return pior, avisos
 
 
-def _flecha(p: _Peca, snap, resultados, raras, ests, x, limite: float, pior: _Pior) -> None:
+def _descidas(p: _Peca, snap, resultados, raras, ests) -> dict | None:
+    """Caso → descida (m) em cada estação; None na barra quase de prumo, em que não é flecha."""
     casos = {n for c in raras for n, _f in c.parcelas}
+    if not casos:
+        return None
     eixo = resultados[next(iter(casos))].eixos[p.barras[0].id][0]
-    if math.hypot(eixo[0], eixo[1]) < 0.17 or not casos:                          # quase de prumo: não é flecha
-        return
+    if math.hypot(eixo[0], eixo[1]) < 0.17:
+        return None
     w = {}
     for caso in casos:
         r = resultados[caso]
         desl = [(cm.deslocamento_na_estacao(snap, r, e), r.eixos[e.barra]) for e in ests]
         w[caso] = np.array([-(d[0] * ex[0][2] + d[1] * ex[1][2] + d[2] * ex[2][2]) for d, ex in desl])
+    return w
+
+
+def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0) -> None:
+    """`fator`: inércia do perfil do pórtico sobre a do perfil verificado."""
     L = p.L * (2.0 if p.livre else 1.0)                                           # Tabela B.1, nota a
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
         reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * x / p.L
-        rel = np.abs(total - reta)
+        rel = np.abs(total - reta) * fator
         k = int(rel.argmax())
         if rel[k] > 1e-7:
             pior.por("Flecha", rel[k] * 1e3, L / limite * 1e3, "mm", c.nome, f"vão/{L / rel[k]:.0f}, limite vão/{limite:.0f}", float(x[k]),
                      "Tabela B.1")
 
 
-def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:
-    """`portico`: (snapshot, resultados dos casos, ...) de `portico_resolvido`. `checar`: chamada entre as peças, para cancelar."""
-    snap, resultados = portico[0], portico[1]
+class Verificador:
+    """As peças de aço do pórtico com os esforços das combinações prontos. `peca(k)` verifica a peça com o perfil dela; `peca(k, nome)`, com
+    outro perfil e os mesmos esforços, para a escolha do mais leve (MET.21b)."""
 
-    def v(chave):
-        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
-    um = next(iter(resultados.values()))
-    pecas = _Pecas(edificio, snap, um.eixos, v("metalicas_travamento_lateral") == NAS_PECAS).todas()
-    if not pecas:
-        return ResultadoMetalicas()
-    ultimas, raras, avisos = combinacoes(projeto, edificio, snap, resultados)
-    casos = list(resultados)
-    fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in ultimas])
-    grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in pecas for b in p.barras]
-    preparo: dict = {}
-    blocos = np.stack([np.asarray(cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)) for c in casos])     # caso × estação × 6
-    nomes = [c.nome for c in ultimas]
-    locais = {x.id: q.nome for q in edificio.pavimentos for x in q.vigas}
-    saida, i, g = [], 0, 0
-    for p in pecas:
-        if checar is not None:
-            checar()
-        ests = [e for _b, es in grupos[g:g + len(p.barras)] for e in es]
-        x = np.array([p.x[k] + e.x for k, (_b, es) in enumerate(grupos[g:g + len(p.barras)]) for e in es])
-        g += len(p.barras)
-        esf = np.tensordot(fatores, blocos[:, i:i + len(ests)], axes=(1, 0))
-        i += len(ests)
-        aco = buscar_aco(v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia]))
-        dados = dict(elemento_id=p.elemento.id, nome=p.rotulo, local=locais.get(p.elemento.id, ""), tipo=p.tipo, perfil=p.perfil, aco=aco.nome, comprimento=p.L,
-                     flambagem=(p.lx, p.ly), destravado=max(b - a for a, b in p.trechos), barras=tuple(b.id for b in p.barras))
+    def __init__(self, projeto, edificio, portico, checar=None):
+        """`portico`: (snapshot, resultados dos casos, ...) de `portico_resolvido`. `checar`: chamada entre as peças, para cancelar."""
+        self.snap, self.resultados = snap, resultados = portico[0], portico[1]
+        self.checar = checar or (lambda: None)
+        self._v = lambda chave: cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+        um = next(iter(resultados.values()))
+        self.pecas = _Pecas(edificio, snap, um.eixos, self._v("metalicas_travamento_lateral") == NAS_PECAS).todas()
+        self.avisos: list[str] = []
+        self._w: dict[int, dict | None] = {}
+        if not self.pecas:
+            return
+        self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
+        casos = list(resultados)
+        self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
+        grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
+        preparo: dict = {}
+        blocos = np.stack([np.asarray(cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)) for c in casos])     # caso × estação × 6
+        self._nomes = [c.nome for c in self.ultimas]
+        self._locais = {x.id: q.nome for q in edificio.pavimentos for x in q.vigas}
+        self._estacoes, i, g = [], 0, 0
+        for p in self.pecas:
+            meus = grupos[g:g + len(p.barras)]
+            ests = [e for _b, es in meus for e in es]
+            x = np.array([p.x[k] + e.x for k, (_b, es) in enumerate(meus) for e in es])
+            self._estacoes.append((ests, x, blocos[:, i:i + len(ests)]))
+            g += len(p.barras)
+            i += len(ests)
+
+    def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
+        self.checar()
+        p, (ests, x, bloco) = self.pecas[k], self._estacoes[k]
+        fator = 1.0
+        if perfil and perfil != p.perfil:
+            antes, depois = secao(p.perfil), secao(perfil)
+            fator = antes.ix / depois.ix if not getattr(p.elemento, "angulo", 0.0) or p.tipo == "Viga" else \
+                max(antes.ix / depois.ix, antes.iy / depois.iy)
+            p = replace(p, perfil=perfil)
+        aco = buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia]))
+        dados = dict(elemento_id=p.elemento.id, nome=p.rotulo, local=self._locais.get(p.elemento.id, ""), tipo=p.tipo, perfil=p.perfil,
+                     aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=max(b - a for a, b in p.trechos),
+                     barras=tuple(b.id for b in p.barras), lances=p.lances)
         try:
-            pior, notas = _verificar_peca(p, aco, nomes, x, esf)
-            if p.tipo != "Pilar" and p.tipo not in SEM_TRAVAR and raras:
-                _flecha(p, snap, resultados, raras, ests, x, v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga"), pior)
+            pior, notas = _verificar_peca(p, aco, self._nomes, x, np.tensordot(self._fatores, bloco, axes=(1, 0)))
+            if p.tipo != "Pilar" and p.tipo not in SEM_TRAVAR and self.raras:
+                if k not in self._w:
+                    self._w[k] = _descidas(p, self.snap, self.resultados, self.raras, ests)
+                if self._w[k] is not None:
+                    limite = self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
+                    _flecha(p, self._w[k], self.raras, x, limite, pior, fator)
         except ba.NaoPrevisto as erro:
-            saida.append(PerfilVerificado(**dados, motivo=str(erro)))
-            continue
-        saida.append(PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda q: (q.nome == "Esbeltez" and q.ok, -q.aproveitamento))), avisos=tuple(notas)))
-    return ResultadoMetalicas(saida, avisos)
+            return PerfilVerificado(**dados, motivo=str(erro))
+        return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda q: (q.nome == "Esbeltez" and q.ok, -q.aproveitamento))),
+                                avisos=tuple(notas))
+
+    def resultado(self) -> ResultadoMetalicas:
+        return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))], self.avisos)
+
+
+def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:
+    return Verificador(projeto, edificio, portico, checar).resultado()

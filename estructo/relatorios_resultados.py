@@ -21,6 +21,7 @@ Valores na unidade de apresentação do projeto (tf no perfil TQS); internamente
 from __future__ import annotations
 
 import re
+from collections import Counter
 from html import escape
 
 from estructo import resultados_grupos as rgp
@@ -313,6 +314,8 @@ def endereco_do_elemento(ctx: Contexto, elemento_id: str) -> str:
             if g.chave in PAGINA_DO_ELEMENTO:                            # R.4
                 return f"{PAGINA_DO_ELEMENTO[g.chave]}/{elemento_id}"
             return f"grupo/{g.chave}"
+    if any(p.elemento_id == elemento_id for p in getattr(getattr(ctx.resultado, "metalicas", None), "perfis", ())):
+        return f"perfil/{elemento_id}"                                   # MET.21b
     return "inicio"
 
 
@@ -475,16 +478,24 @@ CONTEUDO_PECAS = "comprimento real, folgas, volume e peso de cada peça; não de
 def _validacao(ctx: Contexto) -> str:
     """A tabela «Validação por grupo» da página inicial."""
     linhas = []
-    for g in ctx.grupos:
-        c = g.contagem()
-        n = len(g.elementos)
+
+    def linha(endereco, titulo, c, n, conferencia):
         ok = c[rgp.ATENDE] + c[rgp.COM_AVISOS]
+
         def num(s):
             v = c[s]
             return f'<span style="color:{COR_SITUACAO[s]}; font-weight:600">{v}</span>' if v else "—"
-        linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(n),
+        linhas.append([f'<a href="estructo:{endereco}">{titulo}</a>', str(n),
                        barra(ok / n, f"{ok} de {n}", cor=COR["ok"] if ok == n else COR["aviso"]) if n else "—",
-                       num(rgp.COM_AVISOS), num(rgp.NAO_ATENDE), num(rgp.SEM_DIMENSIONAMENTO), _conferencia(ctx, g)])
+                       num(rgp.COM_AVISOS), num(rgp.NAO_ATENDE), num(rgp.SEM_DIMENSIONAMENTO), conferencia])
+    de_aco: dict[str, list[str]] = {}               # MET.21b: a peça de aço conta uma vez, pelo pior trecho
+    for p in getattr(getattr(ctx.resultado, "metalicas", None), "perfis", ()):
+        de_aco.setdefault(p.elemento_id, []).append(p.situacao)
+    for g in ctx.grupos:
+        if g.elementos or not de_aco:               # no edifício de aço, vigas e pilares de concreto sem peça não aparecem
+            linha(f"grupo/{g.chave}", g.titulo, g.contagem(), len(g.elementos), _conferencia(ctx, g))
+    if de_aco:
+        linha("perfis", "Perfis de aço", Counter(rgp.pior(*s) for s in de_aco.values()), len(de_aco), "—")
     # R.10: o grupo que existe no modelo e não veio no processamento não pode sumir da lista
     for chave, n in grupos_sem_resultado(ctx):
         linhas.append([escape(rgp.TITULOS[chave]), str(n), f'<span style="color:{COR["sem"]}">Sem resultado</span>',

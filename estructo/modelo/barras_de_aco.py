@@ -6,6 +6,7 @@ propriedades, de `estructo.aco.secoes`.
 from __future__ import annotations
 
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.elementos import sincronizar_perfil
 
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
@@ -48,6 +49,34 @@ def _vigas(edificio):
 def barras_do_edificio(edificio) -> list:
     """Pilares, vigas e barras em perfil de aço."""
     return [x for x in (*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas) if de_aco(x)]
+
+
+def trocar_perfis(edificio, trocas):
+    """MET.21b: a diferença que troca o perfil de várias peças de uma vez (um Ctrl+Z). `trocas`: {"id", "perfil", "pavimentos"}; os
+    pavimentos são os dos lances do pilar que mudam (sem eles, todos os de aço)."""
+    import copy
+
+    from estructo.modelo import comandos as cm
+    novos: dict[str, dict] = {}
+    for t in trocas:
+        perfil = t["perfil"]
+        if perfil not in pf.catalogo():
+            raise cm.ComandoRecusado(f"perfil fora do catálogo: {perfil or 'vazio'}")
+        tipo, _pav, _k, obj = cm.localizar(edificio, t["id"])
+        if tipo not in ("Pilar", "Viga", "BarraMetalica") or not de_aco(obj):
+            raise cm.ComandoRecusado(f"{obj.nome} não é de perfil de aço")
+        if tipo != "Pilar":
+            novos[obj.id] = {"perfil": perfil}
+            continue
+        lances = novos.setdefault(obj.id, {"lances": copy.deepcopy(obj.lances)})["lances"]
+        for lance in lances:
+            if lance.perfil and (not t.get("pavimentos") or lance.pavimento_id in t["pavimentos"]):
+                lance.perfil = perfil
+                sincronizar_perfil(lance)
+    difs = [d for i, campos in novos.items() if not (d := cm.alterar(edificio, i, **campos)).sem_mudanca]
+    if not difs:
+        raise cm.ComandoRecusado("nada muda: as peças já têm esses perfis")
+    return cm.Diferenca(f"Trocar o perfil de {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
 
 
 def _nomes(elementos) -> str:

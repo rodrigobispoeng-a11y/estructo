@@ -14,6 +14,7 @@ from estructo import versao as versao_programa
 from estructo.modelo import Projeto
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
+from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.comandos import Historico
 from estructo.modelo.comandos import criar
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade
@@ -167,6 +168,30 @@ class ProcessamentoMixin:
     def _marca_do_calculo(self) -> tuple:
         """A `_marca_do_modelo` sem as alterações fora das pilhas (o aceite de um grupo não muda o modelo)."""
         return self._marca_do_modelo()[:-1]
+
+    def abrir_otimizar_perfis(self):
+        """MET.21b: o perfil mais leve que atende em cada grupo de peças de aço; o Aplicar troca no modelo e processa de novo."""
+        from estructo.modelo import barras_de_aco as ba
+        from estructo_ui.janelas.otimizar_perfis import JanelaOtimizarPerfis
+        e = self._edificio_de_trabalho()
+        de_aco = {x.id for x in ba.barras_do_edificio(e)} if e is not None else set()
+        if not de_aco:
+            self.statusBar().showMessage("O edifício não tem peça em perfil de aço", 6000)
+            return None
+
+        def aplicar(trocas) -> bool:
+            try:
+                return self._executar_dominio(ba.trocar_perfis(e, trocas))
+            except ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return False
+        self.janela_otimizar = janela = JanelaOtimizarPerfis(self.projeto, e, de_aco & self._selecao_3d, aplicar, self)
+        aceito = bool(janela.exec())
+        self.janela_otimizar = None
+        if aceito:
+            from estructo.processamento import ESFORCOS_E_ARMADURAS, METALICAS
+            self.processar_global((*ESFORCOS_E_ARMADURAS, METALICAS), "Processamento global com os perfis novos", e)
+        return janela
 
     def contexto_do_resultado(self) -> tuple | None:
         """R.11/R.12: (resultado, `Contexto` dos relatórios ou None, marca do modelo) do último processamento desta sessão;

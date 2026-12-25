@@ -1,7 +1,7 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
-chumbadores em J, parabolt e químico (MET.10d) rigidez com flambagem (MET.15) e a animação (MET.13c).
+chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f) e a animação (MET.13c).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -64,6 +64,29 @@ def main(saida: Path, qual: str) -> None:
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
         os._exit(0)
+    if qual == "dois_lados":                                # MET.14g
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))
+        c.dois_lados.setChecked(True)
+        c.trocar_lado(True)
+        c.viga.setCurrentText("W 250 × 32,7")
+        c.casos.item(0, 5).setText("-3")
+        c.casos.item(0, 3).setText("-4")
+        c.atualizar_previa()
+        c.escolher_item(cj.VIGA)
+        foto("met-14g-modelagem")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver(cj.VON_MISES)
+        foto("met-14g-verificacao")
+        c.exportador.exportar_pdf(str(saida / "met-14g-memorial.pdf"))
+        c.modos.setCurrentIndex(0)
+        c.trocar_lado(False)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CANTONEIRAS))
+        c.apoio.setCurrentIndex(c.apoio.findData(lt.VIGA))
+        c.atualizar_previa()
+        c.escolher_item(cj.PARAFUSOS)
+        foto("met-14g-viga-em-viga")
+        os._exit(0)
     if qual == "banzo":
         c.tipo.setCurrentIndex(c.tipo.findData(lt.TRELICA))
         for forma in "LU":
@@ -77,6 +100,29 @@ def main(saida: Path, qual: str) -> None:
                 raise SystemExit(c.erro.text())
             c.ver_forcas.setChecked(True)
             foto(f"met-14d-{forma}-verificacao")
+        os._exit(0)
+    if qual == "apoios":
+        def caso(nome: str, tipo: str, apoio: str, item: str, pecas: str = "") -> None:
+            c.modos.setCurrentIndex(0)
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+            c.apoio.setCurrentIndex(c.apoio.findData(apoio))
+            for i in range(c.barras.rowCount()) if pecas else ():
+                c.barras.cellWidget(i, 4).setCurrentText(pecas)
+            c.sugerir()
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            foto(f"met-14f-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            c.ver_forcas.setChecked(True)
+            foto(f"met-14f-{nome}-verificacao")
+
+        caso("alma", lt.CHAPA_SIMPLES, lt.ALMA, cj.PILAR)
+        caso("viga", lt.CHAPA_SIMPLES, lt.VIGA, cj.RECORTE)
+        caso("uma-cantoneira", lt.TRELICA, lt.MESA, cj.BARRAS, "1 L")
+        caso("u", lt.TRELICA, lt.ALMA, cj.BARRAS, "2 U")
         os._exit(0)
     if qual == "animacao":
         c.enrijecedores.setValue(0)

@@ -388,7 +388,148 @@ def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
     assert calc.calcular(), calc.erro.text()
     (arquivo,) = calc.exportador.exportar_dxf(str(tmp_path / "a.dxf"))
     escrito = [e.dxf.text for e in ezdxf.readfile(arquivo).modelspace().query("TEXT")]
-    assert "LM-07" in escrito and any("W 310 x 38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
+    assert "LM-07" in escrito and any("W 310x38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
     calc.nome.setText("LM-08")
     calc.t_chapa.setValue(calc.t_chapa.value() + 3)
     assert calc.exportador.exportar_dxf(str(tmp_path / "b.dxf")) is None and len(recados) == 2 and not (tmp_path / "b.dxf").exists()
+
+
+def _apoio(calc, apoio: str) -> None:
+    calc.apoio.setCurrentIndex(calc.apoio.findData(apoio))
+
+
+def test_apoio_muda_o_perfil_a_arvore_e_o_recorte(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert [calc.apoio.itemData(i) for i in range(calc.apoio.count())] == [lt.MESA, lt.ALMA, lt.VIGA]
+    pilar = calc.pilar.currentText()
+    _apoio(calc, lt.VIGA)
+    assert calc.pilar.currentText() == cj.PERFIL_DE_APOIO and cj.RECORTE in calc._itens and cj.ENRIJECEDORES not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.pilar.nome, p.recorte_cima, p.recorte_comprimento) == (lt.VIGA, "Viga de apoio", 25.0, 100.0)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.desnivel.setValue(60)
+    assert calc.dados().desnivel == 60 and calc.dados().recorte_cima == 0
+    _tipo(calc, lt.TOPO)                                                                    # este não se faz na alma de outra viga: volta ao pilar
+    assert calc.apoio.findData(lt.VIGA) < 0 and calc.pilar.currentText() == pilar and cj.RECORTE not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.desnivel, p.recorte_cima, p.recorte_comprimento, p.dentro, p.chapa_z) == (lt.MESA, 0.0, 0.0, 0.0, False, 0.0)
+
+
+def test_viga_que_entra_entre_as_mesas_encurta_a_chapa(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert not calc.dentro.isVisibleTo(calc)
+    _apoio(calc, lt.ALMA)
+    comprida = calc.dados().largura_chapa
+    calc.dentro.setChecked(True)
+    p = calc.dados()
+    assert p.dentro and p.largura_chapa < comprida - 100 and calc.atualizar_previa()
+
+
+def test_barra_de_uma_peca_ou_de_u(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.barras.cellWidget(0, 4).setCurrentText("1 U")
+    d = calc.dados().diagonais[0]
+    assert (d.pecas, d.barra.secao.nome, calc.barras.item(0, 1).text()) == (1, cj.PERFIL_DA_BARRA["U"], cj.PERFIL_DA_BARRA["U"])
+    while calc.barras.rowCount() > 1:
+        calc.barras.setCurrentCell(calc.barras.rowCount() - 1, 0)
+        calc.tirar_barra()
+    calc.acrescentar_barra()                                                                # a nova copia a última
+    assert calc.barras.item(1, 4).text() == "1 U"
+    calc.barras.item(1, 2).setText("-45")
+    calc.sugerir()
+    assert calc.atualizar_previa(), calc.erro.text()
+    assert calc.calcular(), calc.erro.text()
+    calc.abas.setCurrentWidget(calc.parafusos)
+    calc._lados_do_memorial()
+    assert "D-3235" in calc.nota.text()
+
+
+def test_vigas_dos_dois_lados_vao_e_voltam_nos_campos(calc):
+    """MET.14g: a outra começa igual à primeira; cada lado guarda perfil, medidas e esforços, e a conta recebe os dois, seja qual for o lado nos campos."""
+    _tipo(calc, lt.TOPO)
+    assert not calc.lado.isVisibleTo(calc)
+    calc.dois_lados.setChecked(True)
+    p = calc.dados()
+    assert p.outra.viga == p.viga and p.outra.casos == p.casos and cj.OUTRA_VIGA in calc._itens
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    calc.casos.item(0, 5).setText("-3")
+    de_la = calc.dados()
+    assert de_la.viga.secao.nome != "W 250 × 32,7" and de_la.outra.viga.secao.nome == "W 250 × 32,7"
+    assert de_la.outra.casos["ELU 1"][4] == pytest.approx(-3 * 9.80665) and de_la.casos == p.casos
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.trocar_lado(False)
+    assert calc.dados() == de_la and calc.viga.currentText() == p.viga.secao.nome
+    calc.dois_lados.setChecked(False)
+    assert calc.dados().outra is None and cj.OUTRA_VIGA not in calc._itens
+
+
+def test_campo_que_nao_se_le_segura_a_troca_de_lado(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    calc.casos.item(0, 3).setText("abc")
+    calc.trocar_lado(True)
+    assert not calc._no_outro and calc.lado.currentData() is False and "abc" in calc.erro.text()
+
+
+def test_tipo_sem_outro_lado_tira_a_outra_viga(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    _tipo(calc, lt.BASE)
+    assert calc.dados().outra is None and not calc.dois_lados.isVisibleTo(calc) and not calc.dois_lados.isChecked()
+
+
+def test_memorial_e_verificacao_dizem_as_duas_vigas(calc):
+    _tipo(calc, lt.CANTONEIRAS)
+    _apoio(calc, lt.VIGA)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    assert calc.calcular(), calc.erro.text()
+    calc._lados_do_memorial()
+    assert calc.nota_outra.text().startswith("Viga deste lado: ") and "Vz = " in calc.nota_outra.text()
+    assert {b.barra for b in calc.resultado.ligacao.extremos if not b.preso} == {"Viga", f"Viga{lt.OUTRO}"}
+
+
+def test_filas_do_apoio_diferentes_das_da_viga(calc):
+    """Com uma viga mais baixa do outro lado, a aba do apoio pode ter menos filas do que a da viga."""
+    _tipo(calc, lt.CANTONEIRAS)
+    calc.alturas.setText("90; 30; -30; -90")
+    calc.alturas_apoio.setText("90; 30; -30")
+    p = calc.dados()
+    assert sorted({z for _, z in p.furos.posicoes}) == [-90, -30, 30, 90] and sorted({z for _, z in p.furos_mesa.posicoes}) == [-30, 30, 90]
+    calc.alturas_apoio.clear()
+    assert len(calc.dados().furos_mesa.posicoes) == 8
+
+
+def test_desligar_a_outra_viga_com_campo_que_nao_se_le_nao_perde_nada(calc):
+    _tipo(calc, lt.TOPO)
+    calc.t_chapa.setValue(31.5)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    vz = calc.casos.item(0, 3).text()
+    calc.casos.item(0, 3).setText("abc")
+    calc.dois_lados.setChecked(False)
+    assert calc.dois_lados.isChecked() and calc._no_outro and calc.lado.currentData() is True and "abc" in calc.erro.text()
+    calc.casos.item(0, 3).setText(vz)
+    calc.dois_lados.setChecked(False)
+    p = calc.dados()
+    assert p.outra is None and p.viga.secao.nome == "W 310 × 38,7" and p.t_chapa == 31.5
+
+
+def test_trocar_o_perfil_de_um_lado_guarda_o_que_se_digitou_no_outro(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.t_chapa.setValue(31.5)
+    calc.vao.setValue(3)
+    calc.aperto.setCurrentIndex(1)
+    de_la = calc.dados().outra
+    calc.trocar_lado(False)
+    calc.viga.setCurrentText("W 310 × 52,0")
+    p = calc.dados()
+    assert p.viga.secao.nome == "W 310 × 52,0" and p.outra == de_la and (p.vao, p.outra.vao, p.outra.t_chapa) == (5, 3, 31.5) and p.outra.furos.atrito > 0
+    calc.sugerir_bt.click()                                 # o botão refaz as medidas dos dois lados; o aperto e o vão ficam
+    q = calc.dados().outra
+    assert q.t_chapa != 31.5 and q.vao == 3 and q.furos.atrito == de_la.furos.atrito

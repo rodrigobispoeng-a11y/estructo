@@ -100,6 +100,7 @@ class Solda:
     lado: np.ndarray
     garganta: float                                         # mm
     fw: float = 485.0                                       # MPa
+    media: float | None = None                              # m, comprimento de média deste cordão; nada = o da ligação
 
 
 @dataclass
@@ -113,6 +114,7 @@ class Extremo:
     aplicacao: np.ndarray | None = None
     esforcos: dict[str, tuple[float, ...]] = field(default_factory=dict)
     guia: tuple[bool, ...] = ()                             # UX a RZ travados no corte de uma barra carregada
+    vao: float | None = None                                # m, da barra; nada = o da ligação
 
 
 @dataclass
@@ -671,7 +673,8 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             if not portantes:
                 no = q.origem + q.eixos[0] * (q.eixos[0] @ (no - q.origem))                 # o nó fica no eixo da barra que o segura
             portantes.append((secao(q), np.asarray(q.eixos, float), q.origem))
-        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000)
+        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000,
+                                    [(np.asarray(y.eixos, float), y.origem, _no_corte(y, d)) for y, d in carga if y is not x])
         corte = np.flatnonzero(_nos_do_corte(malha, x))
         giros = [(e.fator, rl.giro_do_corte(malha.nos[corte], e.u[corte], x.origem, eixos) - e.fator * barras) for e in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
@@ -681,10 +684,11 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
                 continue
             curva = [(abs(m) * p, float(gi[k]) * math.copysign(1, m)) for p, gi in giros]
             sj = [q / fi if fi > 1e-12 else math.inf for q, fi in curva]
-            ei = g.e * 1000 * inercia / g.vao
+            vao = x.vao or g.vao
+            ei = g.e * 1000 * inercia / vao
             rigida = (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei
             medida = all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
-            r.append(rl.Rigidez(x.barra, plano, g.vao, *curva[-1], sj[-1], sj[0], rigida,
+            r.append(rl.Rigidez(x.barra, plano, vao, *curva[-1], sj[-1], sj[0], rigida,
                                 rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)], medida))
     return r
 
@@ -759,13 +763,13 @@ def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:
 
 
 def _forcas_soldas(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, EsforcoSolda]:
-    """A resultante no trecho de `media_solda` mais carregado de cada cordão."""
+    """A resultante no trecho mais carregado de cada cordão, com o comprimento de média dele."""
     r = {}
     for s in g.soldas:
         est = mapa.soldas[s.nome]
         pos = np.concatenate([[0.0], np.cumsum([dl for _, dl, _ in est])])
         ac = np.concatenate([np.zeros((1, 3)), np.cumsum([f[molas].sum(axis=0) * k for molas, _, k in est], axis=0)])
-        w = min(g.media_solda, pos[-1])
+        w = min(s.media or g.media_solda, pos[-1])
         ini = np.unique(np.clip(np.concatenate([pos, pos - w]), 0.0, pos[-1] - w))
         soma = np.column_stack([np.interp(ini + w, pos, c) - np.interp(ini, pos, c) for c in ac.T])
         # o ângulo muda a resistência: governa o trecho de maior aproveitamento

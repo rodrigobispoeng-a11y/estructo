@@ -16,6 +16,7 @@ from estructo.aplicacoes import consolo_desenho as cd
 from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
+from estructo.concreto.pino_consolo import PERNA
 from estructo.desenho.barra import pino_minimo
 
 PILAR_ACIMA = 0.50                     # m de pilar mostrados acima do consolo
@@ -103,6 +104,8 @@ def barras_consolo(r) -> tuple[list, list, set]:
     x_dobra = c - d.pilar + fc / 2 + _no_canto(r.phi_cost, r.phi, meia - fc / 2 - fora)
     for k in range(r.n):
         y = -fora + 2 * fora * k / (r.n - 1)
+        if d.pino is not None and abs(y) < 1e-9:                 # a barra do meio dá passagem ao pino
+            y = (r.phi + d.pino.phi) / 2000.0 + PASSO
         barra("tirante", 1, ((x_dobra, y, pe), (x_dobra, y, z), (d.comprimento - c, y, z)), r.phi)
     # a barra soldada por baixo da ponta do tirante
     x_solda = d.comprimento - c - f / 2
@@ -122,9 +125,11 @@ def barras_consolo(r) -> tuple[list, list, set]:
     curva = (pino_minimo(r.phi_cost, "50A", "estribo") + r.phi_cost) / 2000.0
     if tang > 0:                                              # nem o canto de baixo do estribo encosta no laço
         curva = max(curva, (pino_minimo(r.phi_transv, "50A", "estribo") + r.phi_transv) / 2000.0 / tang)
+    ao_lado = (d.pino.phi + r.phi_transv) / 2000.0 + PASSO if d.pino is not None else 0.0
+    no_pino = [(d.pino.x, ao_lado, ao_lado)] if d.pino is not None else []
     for marca, x in zip(marcas("estribo"), r.x_estribos):
         frente = [(fim, curva + 3 * PASSO, (fc + ft) / 2 + PASSO) for fim in fins]
-        x = _livre(x, [*frente, (x_solda, (f + ft) / 2 + PASSO, (f + ft) / 2 + PASSO)])
+        x = _livre(x, [*frente, *no_pino, (x_solda, (f + ft) / 2 + PASSO, (f + ft) / 2 + PASSO)])
         baixo = tang * x + (c + ft / 2) / cos
         barra("estribo", marca, ((x, -q, baixo), (x, q, baixo), (x, q, topo), (x, -q, topo)), r.phi_transv, True)
     # construtivas: por dentro dos laços e dos estribos, ao lado das barras de fora do tirante
@@ -136,9 +141,13 @@ def barras_consolo(r) -> tuple[list, list, set]:
 
     def na_misula(x: float) -> float:
         return tang * x + recuo / cos
-    marca = itens[-1][0]
+    marca, = {n for n, i in itens if i.peca == "construtiva"}
     for y in (-q, q):
         barra("construtiva", marca, ((x0, y, na_misula(x0)), (x1, y, na_misula(x1)), (x1, y, d.h - c)), cd.PHI_CONSTRUTIVA)
+
+    if d.pino is not None:
+        xp, dobra = d.pino.x, d.h - cd.embutimento(r) + d.pino.phi / 2000.0
+        barra("pino", itens[-1][0], ((xp - PERNA, 0.0, dobra), (xp, 0.0, dobra), (xp, 0.0, d.h + d.pino.altura)), d.pino.phi)
 
     base = min(pe - FOLGA_PE, x0 * tang - 0.1, -0.5 * d.h)
     hosp = [_prisma(f"{nome}-pilar", ((-d.pilar, base), (0.0, base), (0.0, d.h + PILAR_ACIMA), (-d.pilar, d.h + PILAR_ACIMA)),

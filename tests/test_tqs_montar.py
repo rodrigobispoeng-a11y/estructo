@@ -517,6 +517,26 @@ def test_balanco_min_grava_a_linha_do_parfor(tmp_path):
     assert not mt.gravar_balanco_min(tmp_path, 8.0)
 
 
+@pytest.mark.parametrize("dfs, libera", [(60.0, False), (61.0, True), (70.0, True)])
+def test_fundacao_rebaixada_mais_de_60_liga_o_criterio_do_parfor(tmp_path, dfs, libera):
+    """D-3030: medido no TQS V25 (EST-SA4-UM60 passa, UM61 e UM70 param; LIB, 70 com o critério em 1, passa). A linha é
+    a do PARFOR.DAT de fábrica, onde o critério vem 0."""
+    original = ["     1.000          Arredondamento de rebaixo de furo em vigas",
+                "         0          (1) Libera rebaixo de 60 cm da funda"]
+    (tmp_path / "PARFOR.DAT").write_bytes("\r\n".join(original).encode("cp1252") + b"\r\n")
+    ops = [("fundacao_dfs", "Fundação", "S1", dfs, ("P1",))]
+    linhas = mt.liberar_rebaixo_fundacao(tmp_path, ops)
+    lido = (tmp_path / "PARFOR.DAT").read_bytes().decode("cp1252").split("\r\n")
+    assert lido[0] == original[0]
+    assert lido[1] == ("         1" if libera else "         0") + "          (1) Libera rebaixo de 60 cm da funda"
+    assert bool(linhas) is libera and all("S1" in x for x in linhas)
+
+
+def test_fundacao_rebaixada_sem_a_linha_no_parfor_avisa(tmp_path):
+    (tmp_path / "PARFOR.DAT").write_bytes(b"     1.000          outro\r\n")
+    assert mt.liberar_rebaixo_fundacao(tmp_path, [("fundacao_dfs", "F", "S1", 70.0, ())])[0].startswith("AVISO")
+
+
 def test_lote_desenha_a_grelha_antes_de_extrair():
     """Rodada base de 29/11/2026: com gridDraw=0 o lote da V26 parava na extração da grelha (FGREEXT)."""
     assert mt.PROCESSAMENTO["gridDraw"] == 1 and mt.PROCESSAMENTO["gridExtr"] == 1

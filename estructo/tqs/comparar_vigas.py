@@ -301,6 +301,15 @@ def _sem_pontas_curtas(vaos: list, quantos: int) -> list:
     return vaos
 
 
+def _sem_apoio_repetido(reacoes) -> list:
+    """D-2990 (OBRA-8, VGESFS do TQS V26): a viga que termina dentro de um pilar largo é cortada em dois vãos, e o pilar sai
+    duas vezes na lista (V309: «P4 17,806 14,569» e «P4 0,000 0,000»). A linha zerada não é outra reação: sem ela sair, a
+    única reação do Estructo naquele pilar contava como fora da meta contra zero. Só sai a repetição zerada de um apoio que
+    tem reação em outra linha da mesma viga."""
+    com_reacao = {normalizar_nome(r.nome) for r in reacoes if r.maxima or r.minima}
+    return [r for r in reacoes if r.maxima or r.minima or normalizar_nome(r.nome) not in com_reacao]
+
+
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
     """`reacoes_por_apoio` pelo nome normalizado do apoio, para casar com a listagem do TQS."""
     return {normalizar_nome(a.nome): r for a, r in zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)) if r}
@@ -559,7 +568,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                     txt_e=_texto_estribo(cort.estribos), crit="detalhamento: critérios de cada programa")
     # reações
     r_est = _reacoes_estructo(vp, gama_f)
-    for r in tqs.reacoes:
+    for r in _sem_apoio_repetido(tqs.reacoes):
         e = r_est.get(normalizar_nome(r.nome))
         lin(None, "Reações", f"R máx {r.nome}", "kN", r.maxima * f, e[0] if e else None, TOL_REACAO, arred_f, "R")
         lin(None, "Reações", f"R mín {r.nome}", "kN", r.minima * f, e[1] if e else None, TOL_REACAO, arred_f, "R")

@@ -8,7 +8,9 @@ Eixos do edifício, z para cima; no fuste, a profundidade cresce para baixo. Gra
 não tem rigidez à torção própria: o RZ do bloco vem da translação das cabeças.
 
 SE.3c: com a `malha` do bloco flexível (`bloco_flexivel`), as cabeças seguem o nó pela condensação da malha com as estacas, no lugar do corpo
-rígido. O peso do bloco espalhado nela desloca as cabeças mesmo com o nó parado: os deslocamentos do nó ganham um sétimo termo, o peso (kN).
+rígido. O peso do bloco espalhado nela desloca as cabeças mesmo com o nó parado: os deslocamentos do nó ganham mais um termo no fim, o peso (kN).
+
+SE.3f3: a malha pode ter um nó de ligação por pilar do bloco. A rigidez, os deslocamentos e as forças «do nó» são então os seis de cada um, em seguida.
 """
 from __future__ import annotations
 
@@ -80,7 +82,7 @@ def _cinematica(e: Estaca, no: tuple[float, float, float], z: float) -> np.ndarr
 
 class Subestrutura:
     """As estacas (ou o tubulão) de um bloco, com as cabeças na cota `z` (m) e o nó do pórtico em `no` (x, y, z). `malha`: a do bloco flexível,
-    com as mesmas estacas, nó e cota; sem ela, bloco rígido."""
+    com as mesmas estacas e cota e um ou mais nós de ligação, `no` entre eles; sem ela, bloco rígido."""
 
     def __init__(self, estacas, no: tuple[float, float, float], z: float, malha=None):
         if not estacas:
@@ -90,6 +92,8 @@ class Subestrutura:
             raise ValueError("Há fuste sem mola vertical ou horizontal do solo: a fundação não se sustenta.")
         self._braco = max(1.0, *(float(np.hypot(e.x - no[0], e.y - no[1])) for e in estacas))
         self.malha = malha
+        self.nos = (self.no,) if malha is None else tuple(tuple(map(float, q)) for q in malha.nos[:malha.pilares])
+        self._gl = 6 * len(self.nos)
         partes = []
         for e in self.estacas:
             axial, flexao = _barra(e.fuste)
@@ -111,24 +115,24 @@ class Subestrutura:
         self._partes = [(t, *p) for t, p in zip(cinematicas, partes)]
 
     def _com_a_malha(self, cabecas) -> list[np.ndarray]:
-        """[(5 × 7) de cada estaca: o de `_cinematica` pelos seis deslocamentos do nó e o peso do bloco]. Guarda a rigidez no nó, os deslocamentos
-        das cabeças (6 por estaca) e as forças do peso unitário levadas ao nó."""
-        m = self.malha
+        """[a matriz de cada estaca: o de `_cinematica` pelos deslocamentos dos nós e o peso do bloco]. Guarda a rigidez nos nós, os deslocamentos
+        das cabeças (6 por estaca) e as forças do peso unitário levadas aos nós."""
+        m, r = self.malha, self._gl
         if m.estacas != len(self.estacas):
             raise ValueError("A malha do bloco não é a destas estacas.")
         k = m.k.copy()
         proprias = [_cinematica(e, (e.x, e.y, self.z), self.z) for e in self.estacas]
-        for i, (s, cabeca) in enumerate(zip(proprias, cabecas), 1):
+        for i, (s, cabeca) in enumerate(zip(proprias, cabecas), len(self.nos)):
             k[6 * i:6 * i + 6, 6 * i:6 * i + 6] += s.T @ cabeca @ s
-        self._cabecas = np.linalg.solve(k[6:, 6:], np.column_stack((-k[6:, :6], m.f[6:])))
-        self.k = k[:6, :6] + k[:6, 6:] @ self._cabecas[:, :6]
-        self._peso = m.f[:6] + self._cabecas[:, :6].T @ m.f[6:]
+        self._cabecas = np.linalg.solve(k[r:, r:], np.column_stack((-k[r:, :r], m.f[r:])))
+        self.k = k[:r, :r] + k[:r, r:] @ self._cabecas[:, :r]
+        self._peso = m.f[:r] + self._cabecas[:, :r].T @ m.f[r:]
         return [s @ self._cabecas[6 * i:6 * i + 6] for i, s in enumerate(proprias)]
 
     def estado(self, deslocamentos) -> np.ndarray:
         """Os deslocamentos do nó no tamanho que a fundação lê: com o termo do peso do bloco (0 se não veio) no bloco flexível."""
         u = np.asarray(deslocamentos, dtype=float)
-        return np.append(u, 0.0) if self.malha is not None and len(u) == 6 else u
+        return np.append(u, 0.0) if self.malha is not None and len(u) == self._gl else u
 
     def deslocamentos_do_peso(self, peso: float) -> np.ndarray:
         """Do nó, com o peso do bloco (kN) e a fundação solta do edifício: no centro das cabeças do bloco rígido, espalhado na malha do flexível."""
@@ -141,17 +145,17 @@ class Subestrutura:
     def deslocamentos_da_malha(self, deslocamentos) -> np.ndarray:
         """Os seis deslocamentos globais (n × 6) dos nós da `malha`, na ordem dela."""
         u = self.estado(deslocamentos)
-        return self.malha.deslocamentos(np.concatenate((u[:6], self._cabecas @ u)), u[6])
+        return self.malha.deslocamentos(np.concatenate((u[:-1], self._cabecas @ u)), u[-1])
 
     def deslocamentos(self, forcas) -> np.ndarray:
-        """Do nó, com as seis forças (kN, kN·m) aplicadas nele e sem o edifício. A torção de uma estaca só (ou tubulão) em torno do
+        """Do nó, com as seis forças (kN, kN·m) aplicadas em cada um e sem o edifício. A torção de uma estaca só (ou tubulão) em torno do
         próprio eixo não tem rigidez: passa se não houver momento nela. ValueError quando a fundação é hipostática."""
         forcas = np.asarray(forcas, dtype=float)
-        d = np.array([1.0, 1.0, 1.0] + [self._braco] * 3)    # leva o giro a translação e o momento a força
+        d = np.array(([1.0, 1.0, 1.0] + [self._braco] * 3) * len(self.nos))    # leva o giro a translação e o momento a força
         valores, vetores = np.linalg.eigh(self.k / np.outer(d, d))
         livres = valores < 1e-10 * valores[-1]
         giro, q = vetores[:, livres], forcas / d
-        if np.abs(giro[2:5]).max(initial=0.0) > 1e-6 or np.linalg.norm(giro.T @ q) > 1e-6 * np.linalg.norm(q):
+        if np.abs(giro.reshape(len(self.nos), 6, -1)[:, 2:5]).max(initial=0.0) > 1e-6 or np.linalg.norm(giro.T @ q) > 1e-6 * np.linalg.norm(q):
             raise ValueError("A fundação sozinha não absorve todos os esforços (estacas alinhadas ou uma só): faltam travamentos.")
         firmes = vetores[:, ~livres]
         return firmes @ ((firmes.T @ q) / valores[~livres]) / d

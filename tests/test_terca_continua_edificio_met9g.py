@@ -135,6 +135,17 @@ def test_parafusos_pelos_criterios():
     assert not [v for v in q.verificacoes if "arafuso" in v.nome] and any("não estão verificados" in a for a in q.avisos)
 
 
+def test_parafuso_alem_do_apoio_nao_para_as_outras_pecas():
+    """A distância até a ponta igual ao transpasse: a terça sai com o motivo e o resto do edifício continua verificado."""
+    p, e, t = _sobre_postes((6.0, 6.0), variavel=0.5)
+    t.transpasses = tuple((x, 0.30, 0.30) for x, _a, _b in t.transpasses)
+    _criterio(p, "metalicas_terca_parafuso_borda", 300.0)
+    r = _verificar(p, e)
+    assert "além do apoio" in r["T1"].motivo and any(q.aproveitamento for n, q in r.items() if n != "T1")
+    t.transpasses = ((6.0, 0.0, 0.0),)
+    assert "1,5 vez a altura" in _verificar(p, e)["T1"].motivo
+
+
 def test_troca_do_perfil_com_os_mesmos_esforcos():
     """O perfil mais alto na mesma linha: flecha pela razão das inércias e descarte rápido coerente com a conta inteira."""
     p, e, t = _sobre_postes((6.0, 6.0), variavel=0.5, permanente=0.1)

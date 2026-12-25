@@ -183,7 +183,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
             primeiro = final
             for g, ks in zip(grupos, pecas):
                 g.antes = _pior(final.perfis[k] for k in ks)
-                g.massa_antes = sum(v.pecas[k].L for k in ks) * pf.perfil(g.atual).massa
+                g.massa_antes = sum(v.pecas[k].comprimento_de_perfil for k in ks) * pf.perfil(g.atual).massa
         if volta == VOLTAS:
             proposta.impedimento = "Os perfis não se estabilizaram: a cada troca os esforços mudam. Restrinja a escolha ou agrupe as peças."
             break

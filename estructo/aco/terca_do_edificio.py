@@ -79,8 +79,11 @@ def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos) -> tc._Terc
         raise ba.NaoPrevisto("o transpasse é para terça de perfil U ou Ue dobrado")
     linha = c.linha()
     minimo = tc.TRANSPASSE_MINIMO * s.h
-    if min(min(t) for k, t in enumerate(linha.transpasses, 1) if linha.transpassa(k)) < minimo - 1e-3:
+    menor = min((min(t) for k, t in enumerate(linha.transpasses, 1) if linha.transpassa(k)), default=0.0)
+    if menor < minimo - 1e-3:
         raise ba.NaoPrevisto(f"o transpasse tem de ter pelo menos 1,5 vez a altura do perfil de cada lado do apoio ({minimo * 1000:.0f} mm)")
+    if parafusos.borda >= menor - 1e-6:
+        raise ba.NaoPrevisto("os parafusos da ponta do transpasse estão além do apoio: diminua a distância deles até a ponta da terça nos critérios")
     if any(b - a < 0.1 * v for (a, b), v in zip(map(linha.trecho_simples, range(len(linha.vaos))), linha.vaos, strict=True)):
         raise ba.NaoPrevisto("os transpasses não cabem no vão")
     d = bc.DadosBarra(perfil=s.nome, esquema=bc.CONTINUA, numero_vaos=len(linha.vaos), vao=max(linha.vaos), parafuso_diametro=parafusos.diametro,
@@ -141,16 +144,18 @@ def verificar(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, esf: n
             tc._verificar_combinacao(pior, t, e + mais * com_variavel[k], axiais, f"{nome}, {qual}", fixos, casos_n, ne, tem_my)
     if casos_n:
         tc._esbeltez(pior, t, True in casos_n)
-    return pior, notas(t)
+    return pior, notas(t, c.variavel)
 
 
-def notas(t: tc._Terca) -> list[str]:
+def notas(t: tc._Terca, variavel: float) -> list[str]:
     def m(v: float) -> str:
         return f"{v:.2f}".replace(".", ",")
     lados = sorted({v for par in t.linha.transpasses for v in par if v})
     de_quanto = f"{m(lados[0])} m" if len(lados) == 1 else f"de {m(lados[0])} a {m(lados[-1])} m"
     texto = [f"Linha contínua com vãos de {' + '.join(m(v) for v in t.linha.vaos)} m e transpasse {de_quanto if len(lados) > 1 else 'de ' + de_quanto} "
              "para cada lado do apoio. No transpasse trabalham os dois perfis."]
+    if variavel:
+        texto.append("Sobrecarga em vãos alternados: só nas combinações sem vento.")
     d = t.d
     if d.parafuso_diametro:
         texto.append("Parafusos na alma: a chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas.")

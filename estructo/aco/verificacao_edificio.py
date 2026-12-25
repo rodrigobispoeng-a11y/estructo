@@ -138,6 +138,10 @@ class _Peca:
     def L(self) -> float:
         return self.x[-1]
 
+    @property
+    def comprimento_de_perfil(self) -> float:
+        return bm.comprimento_de_perfil(self.elemento) if self.continua else self.L
+
 
 class _Pecas:
     """Junta as barras de aço do snapshot em pilares por lance, vigas por vão e barras."""

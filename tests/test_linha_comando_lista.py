@@ -31,6 +31,7 @@ def test_sugestoes_comecam_pelo_acelerador(qtbot):
 
 
 def test_lista_suspensa_na_linha_de_comando(qtbot):
+    from estructo_ui.comandos import normalizar
     janela = _janela(qtbot)
     linha = janela.linha_comando
     linha.setFocus()
@@ -41,8 +42,9 @@ def test_lista_suspensa_na_linha_de_comando(qtbot):
     assert modelo.rowCount() >= 3
     assert modelo.index(0, 0).data(Qt.ItemDataRole.UserRole) == "editar.mover"
     assert popup.currentIndex().row() == 0                     # Enter direto pega a primeira (o acelerador)
-    qtbot.keyClicks(linha, "a")                                # "Ma": a lista acompanha o texto
-    assert all("ma" in modelo.index(i, 0).data().lower() for i in range(modelo.rowCount()))
+    qtbot.keyClicks(linha, "a")                                # "Ma": a lista acompanha o texto, também sem o acento
+    assert any(modelo.index(i, 0).data(Qt.ItemDataRole.UserRole) == "metalica.maos_francesas" for i in range(modelo.rowCount()))
+    assert all("ma" in normalizar(modelo.index(i, 0).data()) for i in range(modelo.rowCount()))
     linha.clear()
     assert not popup.isVisible()
     # escolher na lista executa o comando

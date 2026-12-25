@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from estructo.fundacoes.interacao import perfis
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 BLOCO, SAPATA, TUBULAO, ESTACA_RADIER = "Bloco sobre estacas", "Sapata", "Tubulão", "Estaca do radier"
 TIPOS = (BLOCO, SAPATA, TUBULAO, ESTACA_RADIER)
@@ -46,7 +47,7 @@ def do_edificio(projeto, edificio) -> list[Fundacao]:
     from estructo.modelo import desnivel_do_nivel
     from estructo.modelo import sapatas as sm
     from estructo.modelo import tubuloes as mt
-    nome = {p.id: p.nome for p in edificio.pilares}
+    nome = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     saida = []
     for pav in edificio.pavimentos:
         for b in getattr(pav, "blocos", ()) or ():

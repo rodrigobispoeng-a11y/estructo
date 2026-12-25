@@ -338,10 +338,11 @@ def tabela(arm: ArmacaoBloco, origem, escala: float, perdas: float = ferros.PERD
 
 
 def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranque | None = None,
-                 mult_malha: float = 1.0) -> Necessidades:
+                 mult_malha: float = 1.0, pilares_de_aco: bool = False) -> Necessidades:
     """Envoltória das combinações do `calculo.ResultadoBloco`: distribuição (Q.6a), tirantes inferiores tracionados
     (B3, As = T/fyd) agrupados por linha em x ou y (a maior área de cada linha), armadura das faces (Q.6b).
-    `mult_malha` (D-705, critério blocos_mult_malha): multiplica o As da malha uniforme que vem da treliça (D-437)."""
+    `mult_malha` (D-705, critério blocos_mult_malha): multiplica o As da malha uniforme que vem da treliça (D-437).
+    `pilares_de_aco` (D-3146): a tração do pilar vai aos chumbadores, e não a barras de arranque; o bloco detalha com aviso."""
     if res.erro_reacoes:
         raise ForaDoDominio(f"sem reações, sem detalhe: {res.erro_reacoes}")
     falhas = [f"{c.combinacao} ({c.erro})" for c in res.combinacoes
@@ -374,6 +375,10 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
         for b in c.trelica.barras:
             if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo == "arranque" \
                     and _arranque_sem_barra(c.trelica, b):
+                if pilares_de_aco:
+                    avisos.add("pilar de aço tracionado: a tração vai às barras do pedestal ou aos chumbadores, não dimensionados aqui; a ancoragem "
+                               "no bloco fica por conferir (D-3146)")
+                    continue
                 raise ForaDoDominio(f"arranque tracionado na combinação {c.combinacao} sem a armadura do pilar "
                                     "dimensionada: o detalhe automático precisa das barras do pilar (Q.5d3)")
         for chave, a in linhas_tirantes(c.trelica).items():

@@ -27,6 +27,7 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import capacidade, discretizada, fundacoes_rasas, sapatas_do_conjunto, tubuloes_do_conjunto
 from estructo.fundacoes.recalques import LIMITE_DISTORCAO, _centro_pilar
 from estructo.modelo.blocos import contorno_na_planta
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 PESO_DO_BLOCO = "Peso do bloco"
 PESO_PROPRIO = "PP"                       # o caso do pórtico cujo coeficiente o peso do bloco segue
@@ -343,7 +344,7 @@ def _elemento(edificio, pav, bloco, e, fundacao, carga, modelo: ModeloConjunto) 
                  for c, m, v in modelo._casos(bloco.id, i, (cb.CARACTERISTICA,), None)]          # a carga na cabeça, com a mola do 1º nó
         maior = max(casos, key=lambda t: t[1])
         estacas.append(EstacaDoBloco(est.id or f"E{i + 1}", x, y, maior[1], min(t[1] for t in casos), maior[0], max(t[2] for t in casos)))
-    nomes, tipos = {p.id: p.nome for p in edificio.pilares}, {chave: nome for nome, chave in TIPO_DO_NOME.items()}
+    nomes, tipos = {p.id: p.nome for p in pilares_da_fundacao(edificio)}, {chave: nome for nome, chave in TIPO_DO_NOME.items()}
     perto = f.perfis[0][0]
     alinhadas = np.linalg.matrix_rank(np.array(e.pos) - e.pos[0], tol=1e-3) < 2
     avisos = dict.fromkeys(fundacao.avisos + tuple(a for c, _w in caps for a in c.avisos if alinhadas or not a.startswith(ISOLADA)))
@@ -367,7 +368,7 @@ def _topo_do_tubulao(edificio, pav, tubulao, acoes: dict, fuste: float, fcd: flo
     """SE.6d: `topo_tubulao.Topo` com as cargas dos pilares na base deles, de `combinacoes.acoes_na_fundacao`."""
     from estructo.fundacoes import topo_tubulao as tt
     from estructo.modelo.blocos import secao_do_pilar
-    por_id, (x0, y0), secoes = {p.id: p for p in edificio.pilares}, tubulao.origem, {}
+    por_id, (x0, y0), secoes = {p.id: p for p in pilares_da_fundacao(edificio)}, tubulao.origem, {}
     for i in tubulao.pilares:
         if i in por_id:
             secoes[i] = tuple((float(x) - x0, float(y) - y0) for x, y in secao_do_pilar(edificio, por_id[i], pav.id))
@@ -476,7 +477,7 @@ def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = Fals
     modelo.distorcao_limite, modelo.recalque_limite, modelo.diferencial_limite = 1.0 / distorcao, recalque / 1000.0, diferencial / 1000.0
     modelo.fator_vertical = {m: mbl.fatores(projeto, edificio, m)[0] for m in fundacoes}
     modelo.rasas = fundacoes_rasas.do_edificio(projeto, edificio, portico, completas)
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     for pav, b in blocos:
         pilares = [por_id[i] for i in b.pilares if i in por_id]
         modelo.lugares[b.id] = Lugar(todas[b.id].fonte, tuple(contorno_na_planta(b)),

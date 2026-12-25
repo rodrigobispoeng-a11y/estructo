@@ -152,11 +152,19 @@ class PilarNoBloco:
     y: float
     poligono: tuple[tuple[float, float], ...]  # m, contorno da seção em relação a (x, y), antes da rotação
     rotacao: float = 0.0                       # graus, anti-horário
+    # contorno de cada perfil do pilar metálico, no sistema de `poligono` (só para o detalhe); vazio no de concreto
+    perfis: tuple[tuple[tuple[float, float], ...], ...] = ()
 
     def contorno(self) -> list[tuple[float, float]]:
         """Contorno da seção em coordenadas do bloco."""
+        return self._no_bloco(self.poligono)
+
+    def contornos_dos_perfis(self) -> list[list[tuple[float, float]]]:
+        return [self._no_bloco(p) for p in self.perfis]
+
+    def _no_bloco(self, pontos) -> list[tuple[float, float]]:
         c, s = math.cos(math.radians(self.rotacao)), math.sin(math.radians(self.rotacao))
-        return [(self.x + c * u - s * v, self.y + s * u + c * v) for u, v in self.poligono]
+        return [(self.x + c * u - s * v, self.y + s * u + c * v) for u, v in pontos]
 
 
 def retangulo(bx: float, by: float) -> tuple[tuple[float, float], ...]:
@@ -307,6 +315,9 @@ def bloco_para_dict(b: Bloco) -> dict:
     from dataclasses import asdict
     d = asdict(b)
     d["nome"] = b.id
+    for p in d["pilares"]:
+        if not p["perfis"]:                     # só o pilar metálico tem
+            del p["perfis"]
     return d
 
 
@@ -314,7 +325,7 @@ def bloco_de_dict(d: dict) -> Bloco:
     """Inverso de `bloco_para_dict` (listas voltam a tuplas; `nome` é ignorado, o id vale)."""
     pts = lambda v: tuple((float(a), float(c)) for a, c in v)
     est = tuple(Estaca(**{**e, "secao": pts(e["secao"]) if e.get("secao") else None}) for e in d["estacas"])
-    pil = tuple(PilarNoBloco(p["id"], p["x"], p["y"], pts(p["poligono"]), p.get("rotacao", 0.0)) for p in d["pilares"])
+    pil = tuple(PilarNoBloco(p["id"], p["x"], p["y"], pts(p["poligono"]), p.get("rotacao", 0.0), tuple(pts(c) for c in p.get("perfis", ()))) for p in d["pilares"])
     resto = {k: v for k, v in d.items() if k not in ("id", "contorno", "altura", "estacas", "pilares", "nome")}
     if resto.get("edicao_trelica"):
         from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra

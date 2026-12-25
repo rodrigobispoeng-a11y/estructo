@@ -8,7 +8,7 @@
 - **Desenhos de antes:** as plantas de vigotas, positivos e negativos do edifício de concreto armado ou protendido não mudam.
 - **Revisão:** reprovada na 1ª rodada: com a vigota mais fraca que a capa, a grelha e a flecha seguiam no fck do pavimento. Corrigido, com testes; entraram também a carga total mínima no escoramento e o aviso de laje encostada no lado sem viga.
 - **Revisão, 2ª rodada:** cálculo certo; o aviso de laje encostada saía em falso no lado inclinado com viga. Corrigido, com teste.
-- **Captura:** `docs/capturas/pre8e-montagem-das-vigotas.png`; espera o ok visual do Eng. Rodrigo.
+- **Captura:** `docs/capturas/pre8e-montagem-das-vigotas.png`; ok visual do Eng. Rodrigo em 25/12/2026.
 - **Testes:** `tests/test_laje_trelicada_pre_moldada_pre8e.py`, com contas à mão e comparação com as distâncias de catálogo de um fabricante.
 - **Dúvidas:** D-3310 a D-3312; próxima D-3313.
 - **Pendências:** solda dos nós da treliça e carga concentrada de uma pessoa sobre uma vigota (D-3311); alinhar as escoras na laje de lado inclinado; conferir as cargas na NBR 15696; a laje π é a PRE.23.

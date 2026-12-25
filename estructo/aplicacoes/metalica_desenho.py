@@ -83,7 +83,7 @@ def montagem(o: _Obra, cena, niveis, torres, ligacoes) -> list:
     """Perspectiva, locação, plantas, torres, elevações, bases e ligações, na ordem das folhas."""
     das_torres = {id(v) for t in torres for v in t.vigas}
     lista = mb.bases(cena)
-    docs = [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0)]
+    docs = [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))]
     if lista:
         docs.append(mb.locacao(o, cena, lista))
     docs += [mp.planta(o, cena, n, ligacoes, torres, 10 + k) for k, n in enumerate(niveis) if any(id(v) not in das_torres for v in n.vigas)]

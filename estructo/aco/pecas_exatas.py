@@ -135,12 +135,16 @@ def _deitada(q: np.ndarray) -> np.ndarray:
     return melhor[1]
 
 
+EM_ESQUADRO = 0.9                          # seno do ângulo do canto
+
+
 def _ponta_da_tira(q: np.ndarray, t: float) -> np.ndarray:
-    """O meio de uma das pontas da seção da chapa dobrada: a aresta com a espessura entre dois cantos salientes."""
+    """O meio de uma das pontas da seção da chapa dobrada: a aresta com a espessura entre dois cantos salientes em esquadro. As facetas do
+    arco da dobra giram pouco e ficam de fora."""
     antes, depois = q - np.roll(q, 1, 0), np.roll(q, -1, 0) - q
-    giro = antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]
+    giro = (antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]) / (np.linalg.norm(antes, axis=1) * np.linalg.norm(depois, axis=1))
     sinal = np.sign((q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]).sum())
-    saliente = giro * sinal > 0
+    saliente = giro * sinal > EM_ESQUADRO
     fora = np.abs(np.linalg.norm(depois, axis=1) - t) + 1e6 * ~(saliente & np.roll(saliente, -1))
     k = int(np.argmin(fora))
     return q[k] + depois[k] / 2

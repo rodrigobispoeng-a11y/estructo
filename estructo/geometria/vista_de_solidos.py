@@ -184,6 +184,30 @@ def vista(corpos, direita, cima, planos=(), quadro: float = 1.0, tampa: bool = T
     return _juntar(linhas) if juntar else linhas
 
 
+def perspectiva(corpos, direita, cima, curto: float = 0.0, soltas=()) -> list[Linha]:
+    """As linhas que se veem de todos os corpos, sem depender de resolução (`linhas_ocultas`). `curto` (mm): a linha menor do que isto não sai;
+    `soltas`: [(corpo, segmentos)] desenhados sobre as faces, como os furos."""
+    from estructo.geometria import linhas_ocultas as lo
+    if not corpos:
+        return []
+    direita, cima = np.asarray(direita, float), np.asarray(cima, float)
+    B = np.column_stack([direita, cima, np.cross(direita, cima)])
+    grupos = [*((c, c.arestas) for c in corpos if len(c.arestas)), *soltas]
+    segs = np.concatenate([a for _c, a in grupos]) @ B
+    donos = np.repeat(np.arange(len(grupos)), [len(a) for _c, a in grupos])
+    s, u, v = lo.visiveis(segs, lo.triangulos([f for c in corpos for f in c.faces]) @ B)
+    a, d = segs[s, 0, :2], segs[s, 1, :2] - segs[s, 0, :2]
+    p, q = a + d * u[:, None], a + d * v[:, None]
+    fica = np.linalg.norm(q - p, axis=1) > max(curto, 0.3)
+    p, q, donos = p[fica], q[fica], donos[s[fica]]
+    # a mesma linha em dois corpos que se encostam sai uma vez
+    troca = (p[:, 0] > q[:, 0]) | (p[:, 0] == q[:, 0]) & (p[:, 1] > q[:, 1])
+    p, q = np.where(troca[:, None], q, p), np.where(troca[:, None], p, q)
+    _c, k = np.unique(np.round(np.hstack([p, q]) / 0.5), axis=0, return_index=True)
+    k.sort()
+    return [Linha(tuple(a), tuple(b), False, False, grupos[g][0]) for a, b, g in zip(p[k].tolist(), q[k].tolist(), donos[k].tolist())]
+
+
 def _aparar(segs: np.ndarray, p, n) -> np.ndarray:
     h = (segs - p) @ n
     fica = (h > 0).any(1)

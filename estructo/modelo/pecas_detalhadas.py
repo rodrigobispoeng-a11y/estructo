@@ -65,7 +65,8 @@ class ParafusoDetalhado:
     diametro: str = '3/4"'
     comprimento: str = '2"'
     classe: str = "ASTM A325"
-    lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz), ...]
+    lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz, lx, ly, lz), ...]: l é o lado de `faces`, quando há
+    faces: list = field(default_factory=list)         # o corpo, em mm: z da face de baixo da cabeça para a ponta e x ao longo de l
 
 
 @dataclass
@@ -143,7 +144,7 @@ def girar(d: DetalhamentoMetalico, centro, angulo: float) -> None:
         for x in p.lugares:
             x.origem, x.es, x.eu = ponto(x.origem), dire(x.es), dire(x.eu)
     for q in d.parafusos:
-        q.lugares = [(*ponto(x[:3]), *dire(x[3:6])) for x in q.lugares]
+        q.lugares = [(*ponto(x[:3]), *(v for k in range(3, len(x), 3) for v in dire(x[k:k + 3]))) for x in q.lugares]
 
 
 def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalico, novos: dict) -> None:

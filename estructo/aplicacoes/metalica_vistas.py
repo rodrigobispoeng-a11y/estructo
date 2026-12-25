@@ -38,7 +38,7 @@ JUNTO_MM = 0.35                  # linhas paralelas mais perto do que isto, no p
 TRACO_LONGO = (3.6, 1.6)
 TRACO_CURTO = (2.0, 1.0)
 EIXO_LONGO = (9.0, 3.0)
-NIVEL_DO_TIPO = {pd.PERFIL: N_PERFIL, pd.CHAPA: N_CHAPA, pd.CHUMBADOR: N_CHUMBADOR, pd.PORCA: N_CHUMBADOR, pd.CONCRETO: N_CONCRETO, pd.GROUT: N_CONCRETO}
+NIVEL_DO_TIPO = {mc.PARAFUSO: N_FURO, pd.PERFIL: N_PERFIL, pd.CHAPA: N_CHAPA, pd.CHUMBADOR: N_CHUMBADOR, pd.PORCA: N_CHUMBADOR, pd.CONCRETO: N_CONCRETO, pd.GROUT: N_CONCRETO}
 X, Y, Z = np.eye(3)
 BOLHA = 1.9                      # raio da bolha dos eixos, em t
 

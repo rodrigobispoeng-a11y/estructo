@@ -21,6 +21,7 @@ from estructo.modelo import perfis_metalicos as pf
 NO_FURO = 3.0                    # mm: o parafuso é do furo quando passa a até isto do eixo dele
 FORA_DA_BASE, COBRE_O_CHUMBADOR = 150.0, 100.0        # mm: do bloco nominal, em volta da chapa e embaixo do gancho
 PERTO_DA_PONTA = 450.0           # mm: a viga chega ao nó pela ponta
+PARAFUSO = "Parafuso"
 MESMO_NO, MESMO_NO_NA_VIGA = 700.0, 150.0             # mm, ao longo do pilar e da viga que apoia
 
 
@@ -36,6 +37,7 @@ class Peca:
     s1: float = 0.0
     furos: list = field(default_factory=list)            # [(ponto, direção)] no edifício
     elemento_id: str = ""
+    furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
 
     def __post_init__(self) -> None:
@@ -70,6 +72,8 @@ class Parafuso:
     comprimento: str
     classe: str
     pecas: list = field(default_factory=list)
+    lado: np.ndarray | None = None            # o x de `forma`
+    forma: object = None                      # o corpo do arquivo; sem ele, `corpos_do_parafuso` monta um
 
     @property
     def ø(self) -> float:
@@ -156,6 +160,8 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
                          lugar.elemento_id, id(peca))
                 for c in q.corpos:
                     c.dono = q
+                q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))
+                             for f in x.furos]
                 cena.pecas.append(q)
                 continue
             for x, b in zip(peca.partes, base):
@@ -169,8 +175,10 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
                         destino = cena.lajes if alto < 0.05 * max(b.caixa[1][:2] - b.caixa[0][:2]) else cena.blocos
                     destino.append(b.movido(R, T))
     for g, lugares in dos_nos:
+        forma = vs.corpo(g.faces, PARAFUSO) if g.faces else None
         for x in lugares:
-            cena.parafusos.append(Parafuso(np.array(x[:3], float), np.array(x[3:], float), g.diametro, g.comprimento, g.classe))
+            cena.parafusos.append(Parafuso(np.array(x[:3], float), np.array(x[3:6], float), g.diametro, g.comprimento, g.classe,
+                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma))
     return cobre
 
 
@@ -256,6 +264,8 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
                      elemento_id=c.elemento_id, forma=(m.marca, c.s0, c.s1, c.partes, c.furos))
             for x in q.corpos:
                 x.dono = q
+            q.furados = [(k, q.ponto(x.s, x.u, x.v), q.R[:, "suv".index(x.eixo)], x.d)
+                         for k, fs in zip(q.corpos, (c.furos, *(parte.furos for parte in c.partes))) for x in fs]
             for x in c.furos:
                 furos.append((q, x, p.tw if x.eixo == "u" else p.tf, False))
             for parte in c.partes:
@@ -475,3 +485,69 @@ def _por_lugar(itens, apoio: Peca) -> list:
             saida.append([])
         saida[-1].append(b)
     return saida
+
+
+# --- os corpos miúdos, para as perspectivas -----------------------------------------------------------------------------
+LADOS_DO_FURO = 12
+CABECA, PORCA, SEXTAVADO = 0.625, 0.98, 1.625          # alturas e largura entre faces sobre o ø: parafuso sextavado pesado (ASME B18.2.6)
+
+
+def _eixos(d: np.ndarray, lado=None) -> np.ndarray:
+    if lado is None:
+        lado = np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))
+        lado /= np.linalg.norm(lado)
+    return np.column_stack([lado, np.cross(d, lado), d])
+
+
+def _roda(n: int, raio: float) -> list:
+    return [(raio * math.cos(2 * math.pi * k / n), raio * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def corpos_do_parafuso(b: Parafuso, pega: float) -> list:
+    """O corpo que o arquivo deu ou a cabeça, a haste e a porca pela norma do parafuso; `pega` (mm): da cabeça à porca."""
+    R = _eixos(b.d, b.lado)
+    if b.forma is not None:
+        return [b.forma.movido(R, b.p, b)]
+    sextavado = _roda(6, SEXTAVADO * b.ø / math.sqrt(3))
+    return [vs.prisma(c, z0, z1, R, b.p, tipo=PARAFUSO, dono=b) for c, z0, z1 in (
+        (sextavado, -CABECA * b.ø, 0.0), (_roda(10, b.ø / 2), 0.0, b.mm), (sextavado, pega, pega + PORCA * b.ø))]
+
+
+def corpos_do_chumbador(c: Chumbador) -> list:
+    """Um prisma de dez lados por trecho reto."""
+    saida = []
+    for a, b in zip(c.eixo, c.eixo[1:]):
+        n = float(np.linalg.norm(b - a))
+        if n > 0.1:
+            saida.append(vs.prisma(_roda(10, c.d / 2), 0.0, n, _eixos((b - a) / n), a, tipo=pd.CHUMBADOR, dono=c))
+    return saida
+
+
+def aneis_dos_furos(p: Peca) -> list:
+    """[(corpo, (n, 2, 3))]: o contorno dos furos, nas faces do corpo que cada um atravessa."""
+    saida = []
+    roda = np.array(_roda(LADOS_DO_FURO, 0.5))
+    por_corpo: dict[int, list] = defaultdict(list)
+    for c, *furo in p.furados:
+        por_corpo[id(c)].append((c, *furo))
+    for furos in por_corpo.values():
+        c = furos[0][0]
+        planos = [(vs.normal(f), f) for f in c.faces]
+        segs = []
+        for _c, ponto, d, ø in furos:
+            R = _eixos(d)
+            for n, f in planos:
+                h = float((f[0] - ponto) @ d)
+                if abs(float(n @ d)) > 0.99 and abs(h) < 80.0 and _na_face(f, ponto, R):
+                    anel = ponto + h * d + ø * roda @ R[:, :2].T
+                    segs.append(np.stack([anel, np.roll(anel, -1, 0)], 1))
+        if segs:
+            saida.append((c, np.concatenate(segs)))
+    return saida
+
+
+def _na_face(f: np.ndarray, p: np.ndarray, R: np.ndarray) -> bool:
+    x, y = (f - p) @ R[:, 0], (f - p) @ R[:, 1]
+    x1, y1 = np.roll(x, -1), np.roll(y, -1)
+    c = (y > 0) != (y1 > 0)
+    return bool(np.count_nonzero(x[c] - y[c] * (x1[c] - x[c]) / (y1[c] - y[c]) > 0) % 2)

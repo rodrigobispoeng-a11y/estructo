@@ -483,9 +483,9 @@ def ler(caminho: str) -> EstruturaLida:
     for c in corpos:
         m = re.match(r"^\s*BOLT\s*\((\w*)\)\s*([\d.]+)\s*[Xx]\s*([\d.]+)", c.nome)
         if m and float(m.group(2)) > 0:
-            z = c.R[:, 2]
-            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))))].append(
-                (*np.round(c.T, 2).tolist(), *np.round(z, 6).tolist()))
+            forma = tuple(tuple(map(tuple, (np.round(f, 2) + 0.0).tolist())) for f in c.faces)            # a porca muda de lugar com a pega
+            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))), forma)].append(
+                (*np.round(c.T, 2).tolist(), *np.round(c.R[:, 2], 6).tolist(), *np.round(c.R[:, 0], 6).tolist()))
         elif m:
             porcas.append(c)
         elif _barra_redonda(c):
@@ -539,7 +539,7 @@ def ler(caminho: str) -> EstruturaLida:
             _juntar_iguais("", pd.AVULSA, [x], R, T, formas)
     pecas = [f.peca for fs in formas.values() for f in fs]
     d = pd.DetalhamentoMetalico(pecas=pecas, prefixo=_prefixo([p.marca for p in pecas if p.elemento in (pd.PILAR, pd.VIGA)]), parafusos=[
-        pd.ParafusoDetalhado(a, b, lugares=v) for (a, b), v in sorted(parafusos.items())])
+        pd.ParafusoDetalhado(a, b, lugares=v, faces=[list(f) for f in forma]) for (a, b, forma), v in sorted(parafusos.items())])
     for p in d.pecas:
         p.marca = p.marca.removeprefix(d.prefixo)
         for x in p.partes:

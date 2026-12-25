@@ -463,7 +463,7 @@ def _flecha(p: _Peca, snap, resultados, raras, ests, x, limite: float, pior: _Pi
     w = {}
     for caso in casos:
         r = resultados[caso]
-        desl = [(cm.deslocamento_na_estacao(snap, r, e), r.eixos[e.barra]) for e in ests]
+        desl = [(cm.deslocamento_na_estacao(snap, r, e, com_momento=True), r.eixos[e.barra]) for e in ests]
         w[caso] = np.array([-(d[0] * ex[0][2] + d[1] * ex[1][2] + d[2] * ex[2][2]) for d, ex in desl])
     L = p.L * (2.0 if p.livre else 1.0)                                           # Tabela B.1, nota a
     for c in raras:

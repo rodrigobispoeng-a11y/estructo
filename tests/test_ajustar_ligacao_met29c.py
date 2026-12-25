@@ -71,11 +71,11 @@ def test_base_com_chumbador_maior_leva_junto_as_medidas_da_tabela_18():
 
 
 def test_banzo_parafusado_troca_o_parafuso_e_mantem_as_filas():
-    """3 parafusos de 5/8" com ±170 kN a ±45°: a resultante é 170·√2 = 240 kN, 80 kN por parafuso mais o momento, acima dos 2 cortes de 5/8" A325.
+    """3 parafusos de 5/8" com ±160 kN a ±45°: a resultante é 160·√2 = 226 kN, 75 kN por parafuso mais o momento, acima dos 2 cortes de 5/8" A325.
     O de 3/4" cabe nos mesmos espaçamentos (3·19,05 = 57,2 → 60 mm) e a quantidade fica."""
     aco, barra = lm.Aco("ASTM A36", 250.0, 400.0), se.secao('L 2.1/2" × 1/4"')
     p = lt.sugerir(lt.TRELICA, None, lt.Barra("Banzo", se.secao('L 3" × 5/16"'), aco), diagonais=[lt.Diagonal(lt.Barra(n, barra, aco), a) for n, a in (("D1", 45), ("D2", -45))])
-    p.casos, p.elemento = {"ELU 1": (170.0, -170.0)}, 60.0
+    p.casos, p.elemento = {"ELU 1": (160.0, -160.0)}, 60.0
     a = aj.ajustar(p, 5.0, 5.0)
     q = a.parametros
     assert a.ok and lm.calcular(lt.montar(q)).ok and (p.furos.d, q.furos.d) == (15.9, 19.05)

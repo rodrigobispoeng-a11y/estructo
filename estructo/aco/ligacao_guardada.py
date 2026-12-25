@@ -4,6 +4,7 @@ Perfis e aços vão pelo nome, para o projeto acompanhar o catálogo. Campo que 
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import fields, replace
 
 from estructo.aco import ancoragem as anc
@@ -77,6 +78,17 @@ def ler(d: dict) -> lt.Parametros:
         return lt.Parametros(**v)
     except (KeyError, StopIteration, TypeError, ValueError) as erro:
         raise LigacaoInvalida(f"a ligação guardada não se lê mais: {erro}") from None
+
+
+def casos_da_outra(d: dict) -> dict:
+    return (d.get("outra") or {}).get("casos", {})
+
+
+def por_a_outra(d: dict, casos: dict) -> None:
+    """No projeto a viga do outro lado do pilar tem o mesmo perfil e o mesmo detalhe: ela é a entrada `d` com os esforços dela. Sem casos, `d` fica de um lado só."""
+    d.pop("outra", None)
+    if casos:
+        d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
 
 
 def montar(d: dict):

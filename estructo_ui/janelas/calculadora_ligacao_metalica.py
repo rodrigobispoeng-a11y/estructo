@@ -188,6 +188,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
         self._no_outro = False                                # se os campos são os da viga do outro lado
+        self.mesmo_detalhe = False                            # MET.29b: na ligação do projeto só os esforços mudam de um lado para o outro
 
         entrada = self._montar_entrada()
         rolagem = QScrollArea()
@@ -790,7 +791,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         form.setRowVisible(self.lado, self._dois())
         self.secoes[VIGA].rotulo.setText("Viga do outro lado" if self._no_outro else "Viga")
         visiveis = {
-            VIGA: {self.rebaixo: self._no_outro and apoio != lt.VIGA},
+            VIGA: {self.rebaixo: self._no_outro and apoio != lt.VIGA and not self.mesmo_detalhe},
             CHAPA: {self.sobra_sup: topo, self.sobra_inf: topo, self.sobra_lat: topo, self.altura_chapa: alma or (trelica and not duplo), self.no_x: trelica,
                     self.largura_chapa: cant or t == lt.CHAPA_SIMPLES, self.folga: alma or trelica, self.t_tala: talas, self.placa_x: base, self.placa_y: base,
                     self.chapa_z: cant or t == lt.CHAPA_SIMPLES, self.dentro: t == lt.CHAPA_SIMPLES and apoio == lt.ALMA},
@@ -933,7 +934,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._marcar_lado(self._no_outro)
             self._avisar(f"⚠ {_frase(erro)}")
             return
-        q, dela = self._la, dict(zip(casos, self._casos_la))
+        q, dela = p if self.mesmo_detalhe else self._la, dict(zip(casos, self._casos_la))
         exemplo, enquadrar = self.casos_de_exemplo, self._enquadrar
         self._la, self._casos_la, self._no_outro = p, list(casos.values()), outro
         self._marcar_lado(outro)
@@ -980,6 +981,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         viga, pilar = self._barras()
         if not self._dois():
             return lt.sugerir(t, viga, pilar, diagonais=self._diagonais() if t == lt.TRELICA else None, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
+        if self.mesmo_detalhe:
+            self._la = lt.sugerir(t, viga, pilar, apoio=apoio)
+            return self._la
         la, casos = self._la, dict.fromkeys(self._casos(), (0.0,) * 6)
         if la.apoio != apoio:
             la = replace(la, desnivel=0.0, dentro=la.dentro and apoio == lt.ALMA)
@@ -1090,7 +1094,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         """Todos os campos com os de `p` (MET.29), sem perder as casas que a tela não mostra nos esforços; com vigas dos dois lados, ficam à vista os da
         primeira. `limite` em % e `vao` em m."""
         self._preenchendo = self._enquadrar = True
-        self._la, self._casos_la, self._no_outro = p.outra, list(p.outra.casos.values()) if p.outra is not None else [], False
+        self._la, self._casos_la, self._no_outro = p.outra, [p.outra.casos.get(c, (0.0,) * 6) for c in p.casos] if p.outra is not None else [], False
         self._marcar_dois_lados(p.outra is not None)
         self._marcar_lado(False)
         _escolher(self.tipo, p.tipo)
@@ -1144,6 +1148,19 @@ class CalculadoraLigacaoMetalica(QWidget):
             self._escrever_caso(nome, [un.de_interna(x, "forca" if e[0] in "NV" else "momento", self.u_f if e[0] in "NV" else self.u_m)
                                        for e, x in zip(ESFORCOS, v)], v)
         self._preenchendo = antes
+
+    def casos_dos_lados(self) -> tuple[dict, dict]:
+        """(os da viga, os da do outro lado), em kN e kN·m; os da outra vazios quando não há."""
+        casos = self._casos()
+        dela = dict(zip(casos, self._casos_la)) if self._dois() else {}
+        return (dela, casos) if self._no_outro else (casos, dela)
+
+    def escrever_casos_dos_lados(self, casos: dict, da_outra: dict) -> None:
+        """Só os esforços; a viga do outro lado já tem de estar ligada quando há `da_outra`."""
+        if self._no_outro:
+            casos, da_outra = da_outra, casos
+        self.escrever_casos(casos)
+        self._casos_la = [tuple(da_outra.get(c, (0.0,) * 6)) for c in casos] if da_outra else []
 
     def _caso_de_exemplo(self) -> list[float]:
         """Esforços de partida: cortante de 60 kN e, fora da chapa simples e das cantoneiras, 60 kN·m; na base, compressão com flexão."""
@@ -1291,6 +1308,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         p = self._deste_lado()
         if not self._dois():
             return p
+        if self.mesmo_detalhe:
+            self._la = p
         la = replace(self._la, casos=dict(zip(p.casos, self._casos_la)), tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento)
         p, outra = (la, p) if self._no_outro else (p, la)
         if p.apoio == lt.ALMA:                                # atrás da alma está a outra viga
@@ -1455,6 +1474,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         return True
 
     def _escrever_ajuste(self, p: lt.Parametros) -> None:
+        if p.outra is not None:
+            p, self._la = (p.outra, replace(p, outra=None)) if self._no_outro else (replace(p, outra=None), p.outra)
         self._escrever(p)
         self._preenchendo = True
         self.cortante.setCurrentIndex(self.cortante.findData(p.cortante))

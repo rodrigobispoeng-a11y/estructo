@@ -27,6 +27,8 @@ from estructo.modelo.elementos import APOIOS_PILAR
 GAMA = 1.10                      # γa1 da NBR 8800, só para medir o esforço em relação ao perfil
 TORTA = 0.02                     # tangente: a viga mais inclinada que isto não é a da calculadora
 PERTO = 0.02                     # m
+MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta
+MESMO_PAINEL = 0.75              # m, entre as que dividem o painel da alma dele, em qualquer altura
 SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele não ficam mais que isto abaixo da envoltória
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
 SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é rotulada
@@ -172,6 +174,24 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
     return Lugar((i, j), "" if motivo else lgp.EMENDA, _t(ms[0].o), (a, ""), tuple(_ponta(j, m.o, m.X, m.Z) for m in ms), motivo)
 
 
+def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL) -> list[tuple[tuple[Lugar, int], tuple[Lugar, int]]]:
+    """Os pares de ocorrências (lugar, qual ponta) que chegam ao mesmo pilar em mesas opostas, com os eixos a menos de `desnivel` um do outro (D-3262)."""
+    no_pilar: dict[str, list] = defaultdict(list)
+    for x in dos:
+        if x.no == lgp.MESA:
+            no_pilar[x.pecas[1]] += [(x, k) for k in range(len(x.pontas))]
+    pares = []
+    for pontas in no_pilar.values():
+        livres = list(pontas)
+        while livres:
+            x, k = livres.pop(0)
+            p = x.pontas[k]
+            perto = [(abs(p.o[2] - y.pontas[j].o[2]), i) for i, (y, j) in enumerate(livres) if sum(c * d for c, d in zip(p.X, y.pontas[j].X)) < -0.9]
+            if perto and min(perto)[0] < desnivel:
+                pares.append(((x, k), livres.pop(min(perto)[1])))
+    return pares
+
+
 # --- os esforços --------------------------------------------------------------------------------------------------------
 @dataclass
 class Demanda:
@@ -179,6 +199,7 @@ class Demanda:
     nomes: list[str]
     valores: np.ndarray                              # n × (N, Vy, Vz, Mx, My, Mz)
     rotulada: bool = False                           # a barra do pórtico não leva momento à ponta
+    ponta: np.ndarray | None = None                  # de qual ocorrência do lugar é cada linha; nada = só há uma
 
     def __len__(self) -> int:
         return len(self.nomes)
@@ -204,7 +225,7 @@ class Esforcos:
         valores, rotulada = np.concatenate([q[1] for q in lidos]), x.no == lgp.MESA and all(q[2] for q in lidos)
         if rotulada:                                 # a rótula do pórtico está no eixo do pilar; a da ligação, na face dele (D-3260)
             valores[:, 3:] = 0.0
-        return Demanda([n for q in lidos for n in q[0]], valores, rotulada)
+        return Demanda([n for q in lidos for n in q[0]], valores, rotulada, np.repeat(np.arange(len(lidos)), [len(q[0]) for q in lidos]))
 
     def _na_ponta(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
         """(combinações, esforços, se a ponta é rotulada)."""
@@ -273,7 +294,72 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     if not quem:
         return {}
     v = np.concatenate([d.valores for d in demandas.values()])
-    u = np.where(np.abs(v / rd) < 1e-6, 0.0, v / rd)
+    u = _relativos(v, rd)
+    achados = _governam(_alvos(v, u, rd, minimo), u, minimo)
+    ficam: list[int] = []
+    for k in achados:
+        if not any(_cobre(u[q], u[k], minimo) for q in ficam):
+            ficam.append(k)
+    return dict(zip(_titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
+
+
+def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, minimo: float = 0.005) -> tuple[dict[str, tuple], dict[str, tuple]]:
+    """Os casos que governam quando há viga dos dois lados do pilar: (os da viga, os da oposta na mesma combinação). `pares`: ((lugar, ponta), (lugar,
+    ponta)) opostas. Além do que carrega cada lado, entra o que carrega o painel da alma do pilar: a diferença entre os momentos, porque X de cada
+    viga sai do nó e momentos iguais se equilibram (D-3262). A ponta sem par vai com a oposta descarregada."""
+    linhas: list[tuple[str, str, np.ndarray, np.ndarray]] = []
+    por_ponta = {}
+    for lugar, d in demandas.items():
+        for nome, v, k in zip(d.nomes, d.valores, d.ponta if d.ponta is not None else [0] * len(d)):
+            por_ponta.setdefault((lugar, int(k)), {})[nome] = v
+    com_par = set()
+    for a, b in pares:
+        um, outro = por_ponta.get(a, {}), por_ponta.get(b, {})
+        if um.keys() != outro.keys():
+            raise ValueError("as duas vigas do nó não têm as mesmas combinações")
+        com_par |= {a, b}
+        linhas += [(nome, a[0] if a[0] == b[0] else f"{a[0]} e {b[0]}", v, outro[nome]) for nome, v in um.items()]
+    linhas += [(nome, a[0], v, np.zeros(6)) for a, dela in por_ponta.items() if a not in com_par for nome, v in dela.items()]
+    if not linhas:
+        return {}, {}
+    va, vb = (np.array([x[k] for x in linhas]) for k in (2, 3))
+    ua, ub = _relativos(va, rd), _relativos(vb, rd)
+    painel, total = ua[:, 4] - ub[:, 4], np.hstack([ua, ub])
+    achados = _governam([*_alvos(va, ua, rd, minimo), *_alvos(vb, ub, rd, minimo), painel, -painel], total, minimo)
+
+    def cobre(q: int, k: int) -> bool:
+        """Também com os lados trocados: o detalhe é o mesmo nos dois."""
+        return any(_cobre(x[q], ua[k], minimo) and _cobre(y[q], ub[k], minimo) and (abs(painel[k]) <= minimo or s * painel[q] * painel[k] > 0
+                   and abs(painel[k]) <= abs(painel[q]) + minimo) for x, y, s in ((ua, ub, 1), (ub, ua, -1)))
+    ficam: list[int] = []
+    for k in achados:
+        if not any(cobre(q, k) for q in ficam):
+            ficam.append(k)
+    titulos = _titulos([linhas[k][0] if len(demandas) == 1 else f"{linhas[k][0]}, {linhas[k][1]}" for k in ficam])
+    return dict(zip(titulos, map(_caso, va[ficam]))), dict(zip(titulos, map(_caso, vb[ficam])))
+
+
+def _relativos(v: np.ndarray, rd: np.ndarray) -> np.ndarray:
+    return np.where(np.abs(v / rd) < 1e-6, 0.0, v / rd)
+
+
+def _caso(v) -> tuple[float, ...]:
+    return tuple(round(float(x), 3) + 0.0 for x in v)
+
+
+def _titulos(bases: list[str]) -> list[str]:
+    """Os nomes, com (2), (3)… nos repetidos."""
+    feitos: list[str] = []
+    for base in bases:
+        titulo, j = base, 2
+        while titulo in feitos:
+            titulo, j = f"{base} ({j})", j + 1
+        feitos.append(titulo)
+    return feitos
+
+
+def _alvos(v: np.ndarray, u: np.ndarray, rd: np.ndarray, minimo: float) -> list[np.ndarray]:
+    """O que cada caso carrega em uma viga: governa o maior de cada linha."""
     n, vy, vz, mx, my, mz = u.T
     alvos = [sinal * c for c in (n, vy, vz, mx, my, mz) for sinal in (1, -1)]
     alvos += [sn * n + sm * my for sn in (1, -1) for sm in (1, -1)]                                        # as mesas
@@ -283,23 +369,14 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     alvos += [2 * n + np.abs(my), 2 * n + np.abs(mz), 2 * n + np.abs(my) + np.abs(mz)]
     corte = np.hypot(v[:, 1], v[:, 2])               # kN: com pouca compressão falta atrito na base, e o parafuso não se alivia
     alvos += [corte / rd[2] + n, (corte + 0.3 * v[:, 0]) / rd[2], np.where(corte > minimo * rd[2], corte / np.maximum(-v[:, 0], 1.0), 0.0)]
+    return alvos
+
+
+def _governam(alvos: list[np.ndarray], u: np.ndarray, minimo: float) -> list[int]:
     achados = list(dict.fromkeys(int(a.argmax()) for a in alvos if a.max() > minimo))
     if not achados:
         achados = [int(np.abs(u).sum(axis=1).argmax())]
-    achados.sort(key=lambda k: -float(np.abs(u[k]).sum()))
-    ficam: list[int] = []
-    for k in achados:
-        if not any(_cobre(u[q], u[k], minimo) for q in ficam):
-            ficam.append(k)
-    casos: dict[str, tuple[float, ...]] = {}
-    for k in ficam:
-        lugar, nome = quem[k]
-        base = nome if len(demandas) == 1 else f"{nome}, {lugar}"
-        titulo, j = base, 2
-        while titulo in casos:
-            titulo, j = f"{base} ({j})", j + 1
-        casos[titulo] = tuple(round(float(x), 3) + 0.0 for x in v[k])
-    return casos
+    return sorted(achados, key=lambda k: -float(np.abs(u[k]).sum()))
 
 
 def _cobre(maior: np.ndarray, menor: np.ndarray, folga: float) -> bool:
@@ -326,7 +403,7 @@ def envoltoria(d: Demanda, rd: np.ndarray) -> np.ndarray:
 
 def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tolerancia: float = SEMELHANTES) -> list[Grupo]:
     """Os lugares de mesmo tipo e mesmos perfis, juntos enquanto nenhum fica mais que `tolerancia` abaixo da envoltória do grupo. Sem pórtico, só pelos
-    perfis."""
+    perfis. As vigas dos dois lados do pilar ficam sempre juntas, para terem o mesmo detalhe e a mesma conta (D-3262)."""
     familias: dict[tuple, list] = defaultdict(list)
     for x in dos:
         if not x.calculavel:
@@ -337,10 +414,20 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         familias[(x.no, tipo_de_partida(x, d), x.perfis, d is None)].append((x, d, env))
     saida = []
     for (no, tipo, perfis, _sem), itens in familias.items():
-        for juntos in _juntar([env for *_x, env in itens], tolerancia):
-            deles = [itens[k] for k in juntos]
+        blocos = _com_a_oposta([x for x, _d, _e in itens])
+        for juntos in _juntar([np.max([itens[k][2] for k in b], axis=0) for b in blocos], tolerancia):
+            deles = [itens[k] for k in sorted(k for b in juntos for k in blocos[b])]
             saida.append(Grupo(no, tipo, perfis, [x for x, _d, _e in deles], [d for _x, d, _e in deles if d is not None]))
     return sorted(saida, key=lambda g: (lgp.NOS.index(g.no) if g.no != lgp.BASE else -1, g.perfis, min(tuple(reversed(x.ponto)) for x in g.lugares)))
+
+
+def _com_a_oposta(dos: list[Lugar]) -> list[list[int]]:
+    """Os índices de `dos`, com os lugares opostos no mesmo pilar no mesmo bloco."""
+    bloco, onde = list(range(len(dos))), {x.pecas: k for k, x in enumerate(dos)}
+    for (a, _i), (b, _j) in opostas(dos):
+        velho, novo = bloco[onde[b.pecas]], bloco[onde[a.pecas]]
+        bloco = [novo if q == velho else q for q in bloco]
+    return [[k for k, q in enumerate(bloco) if q == b] for b in dict.fromkeys(bloco)]
 
 
 def _juntar(envs: list[np.ndarray], tolerancia: float) -> list[list[int]]:

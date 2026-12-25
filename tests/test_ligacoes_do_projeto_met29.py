@@ -665,7 +665,11 @@ def test_trocar_o_aco_nos_criterios_desatualiza(g):
 def test_viga_dos_dois_lados_do_pilar(g):
     lida = leitura(g)
     ponta, meio = (next(q for q in lida.lugares if q.pecas == (g.e.pavimentos[1].vigas[0].id, g.e.pilares[k].id)) for k in (0, 1))
-    assert not lj.dos_dois_lados(lida, lj.nova(lida, [ponta])) and lj.dos_dois_lados(lida, lj.nova(lida, [ponta, meio]))
+    so_um, dois = lj.nova(lida, [ponta]), lj.nova(lida, [meio])
+    assert "outra" not in so_um.entrada and set(gd.casos_da_outra(dois.entrada)) == set(dois.entrada["casos"])
+    assert not lj.falta_o_outro_lado(lida, so_um) and not lj.falta_o_outro_lado(lida, dois)
+    del dois.entrada["outra"]
+    assert lj.falta_o_outro_lado(lida, dois)
 
 
 def test_parecidos_de_uma_ligacao_so(g):

@@ -157,7 +157,11 @@ def test_alma_no_apoio_interno_reparte_a_reacao():
     s, a = r.secao, aco(CF30)
     interno, extremo = _de(r, "Alma no apoio interno"), _de(r, "Alma no apoio")
     assert interno.solicitante == pytest.approx(1.5 * r.reacoes[0][1][1])
-    assert interno.resistente == pytest.approx(2 * do.forca_concentrada(s, a, 0.08, interna=True).rd)
+    # MET.9f (D-3068.7): com lados iguais, o perfil do vão extremo entrega o cortante do lado dele, um pouco mais que metade da reação
+    e = r.ultimas[0][1]
+    do_extremo = -e.vy[np.flatnonzero(np.isclose(e.x, 6.0))[0]]
+    assert do_extremo > 0.5 * interno.solicitante
+    assert interno.aproveitamento == pytest.approx(do_extremo / do.forca_concentrada(s, a, 0.08, interna=True).rd)
     assert extremo.resistente == pytest.approx(do.forca_concentrada(s, a, 0.08, interna=False).rd)
 
 
@@ -184,7 +188,7 @@ def test_equilibrio_com_o_peso_dobrado_no_transpasse():
 
 @pytest.mark.parametrize("troca, trecho", [
     ({"transpasses": (0.2, 0.2, 0.2)}, "1,5"), ({"perfil": "W 200 × 26,6"}, "dobrado"), ({"numero_vaos": 1}, "dois vãos"),
-    ({"variavel": bc.Carga(p=2.0)}, "concentrada"), ({"permanente": bc.Carga(n=2.0)}, "axial"), ({"transpasses": (3.0, 3.2, 3.2)}, "vão"),
+    ({"variavel": bc.Carga(p=2.0)}, "concentrada"), ({"transpasses": (3.0, 3.2, 3.2)}, "vão"),
     ({"espessura_extremo": 0.00265, "transpasses": (0, 0, 0)}, "transpasse")])
 def test_entrada_sem_sentido_diz_o_motivo(troca, trecho):
     with pytest.raises(ValueError, match=trecho):

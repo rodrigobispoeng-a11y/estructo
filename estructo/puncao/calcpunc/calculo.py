@@ -1013,12 +1013,27 @@ def dimensionar_armadura(entrada: Entrada, esforcos: list[Esforco], g_c1: Geomet
         if contornos[-1].ok:
             linhas_calc = k
             break
+        if contornos[-1].u <= geo.EPS:            # saiu inteiro da laje: os seguintes também
+            break
     if linhas_calc:
         n_linhas = max(linhas_calc, crit.linhas_minimas_efetivas)
-        contornos += [contorno_linha(k) for k in range(len(contornos) + 1, n_linhas + 1)]
+        for k in range(linhas_calc + 1, n_linhas + 1):
+            c = contorno_linha(k)
+            if not c.ok:                          # chegou ao bordo oposto; o de `linhas_calc` já dispensa armadura
+                break
+            contornos.append(c)
     else:
         ok = False
+        # D-2852: além do bordo oposto o contorno aberto encurta até sair da laje e a tensão volta a subir; vale o mais favorável
+        melhor = min(range(len(contornos)), key=lambda i: contornos[i].tau_sd)
+        c = contornos[melhor]
+        if melhor + 1 < len(contornos) and math.isfinite(c.tau_sd):
+            erros.append(f"Nenhum contorno C″ dentro da laje dispensa a armadura (19.5.3.4): o mais favorável, na linha {melhor + 1}, a "
+                         f"{_br(c.r, 0)} cm do pilar, tem τSd = {_br(c.tau_sd, 3)} MPa > τRd1 = {_br(t_rd1, 3)} MPa. Além dele o contorno chega "
+                         "a outro bordo e encurta: aumente a espessura da laje, a seção do pilar ou o fck, afaste as aberturas ou use capitel.")
+        else:
+            erros.append(f"Com {len(contornos)} linhas o contorno C″ ainda exige armadura.")
+        contornos = contornos[:melhor + 1]
         n_linhas = len(contornos)        # linhas tentadas, nenhuma suficiente
-        erros.append(f"Com {max_linhas} linhas o contorno C″ ainda exige armadura.")
     return ResultadoArmadura(arm.tipo, arm.phi, so, sr, se, fyw, n, n * a_barra, t3, iteracoes,
                              linhas_calc, n_linhas, contornos, ok)

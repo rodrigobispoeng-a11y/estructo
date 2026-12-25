@@ -575,6 +575,11 @@ def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, f
     return e, e * G_SOBRE_E
 
 
+def modulos_do_material(m: ct.MaterialAnalitico, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, float]:
+    """(E, G) em kN/m² do material do snapshot, sem o fator do pórtico: os próprios (aço, MET.20b2) ou os do concreto."""
+    return (m.e_proprio * MPA_KN_M2, m.g_proprio * MPA_KN_M2) if m.e_proprio else modulos(m.fck, agregado)
+
+
 @dataclass
 class _Montado:
     problema: nu.Problema
@@ -896,7 +901,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
     indice = {n.id: k for k, n in enumerate(nos_ordem)}
     pontos = [(n.x, n.y, n.z) for n in nos_ordem]
     secoes = {s.id: s for s in snap.secoes}
-    mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
+    mods = {m.id: tuple(m.fator_e * x for x in modulos_do_material(m, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q, parciais, pontuais, engastes, engastes_j = cargas_das_barras(snap, caso)
     impostas = _impostas(snap, caso)

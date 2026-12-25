@@ -21,6 +21,7 @@ Valores na unidade de apresentação do projeto (tf no perfil TQS); internamente
 from __future__ import annotations
 
 import re
+from collections import Counter
 from html import escape
 
 from estructo import resultados_grupos as rgp
@@ -323,6 +324,8 @@ def endereco_do_elemento(ctx: Contexto, elemento_id: str) -> str:
             if g.chave in PAGINA_DO_ELEMENTO:                            # R.4
                 return f"{PAGINA_DO_ELEMENTO[g.chave]}/{elemento_id}"
             return f"grupo/{g.chave}"
+    if any(p.elemento_id == elemento_id for p in getattr(getattr(ctx.resultado, "metalicas", None), "perfis", ())):
+        return f"perfil/{elemento_id}"                                   # MET.21b
     return "inicio"
 
 
@@ -362,6 +365,11 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
             t.append((f"Quantitativos {pav.nome if pav else partes[1]}", endereco))
     elif partes[0] == "incendio":                      # INC.3
         t.append(("Situação de incêndio", endereco))
+    elif partes[0] in ("perfis", "perfil"):            # MET.21
+        t.append(("Perfis de aço", "perfis"))
+        if len(partes) > 1:
+            from estructo.aco.relatorio import nome_do_elemento
+            t.append((nome_do_elemento(ctx, partes[1]), endereco))
     elif partes[0] == "pecas":                         # PRE.4
         t.append(("Peças pré-moldadas", endereco))
     elif partes[0] == "avaliacao":                     # FR.9b
@@ -442,6 +450,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
     if partes[0] == "incendio":                        # INC.3
         from estructo.incendio.relatorio import pagina as pagina_incendio
         return pagina_incendio(ctx)
+    if partes[0] in ("perfis", "perfil"):              # MET.21
+        from estructo.aco import relatorio as perfis
+        return perfis.pagina_do_elemento(ctx, partes[1]) if len(partes) > 1 else perfis.pagina(ctx)
     if partes[0] == "viga" and len(partes) == 2:
         return pagina_viga(ctx, partes[1])
     if partes[0] == "pilar" and len(partes) == 2:
@@ -477,16 +488,24 @@ CONTEUDO_PECAS = "comprimento real, folgas, volume e peso de cada peça; não de
 def _validacao(ctx: Contexto) -> str:
     """A tabela «Validação por grupo» da página inicial."""
     linhas = []
-    for g in ctx.grupos:
-        c = g.contagem()
-        n = len(g.elementos)
+
+    def linha(endereco, titulo, c, n, conferencia):
         ok = c[rgp.ATENDE] + c[rgp.COM_AVISOS]
+
         def num(s):
             v = c[s]
             return f'<span style="color:{COR_SITUACAO[s]}; font-weight:600">{v}</span>' if v else "—"
-        linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(n),
+        linhas.append([f'<a href="estructo:{endereco}">{titulo}</a>', str(n),
                        barra(ok / n, f"{ok} de {n}", cor=COR["ok"] if ok == n else COR["aviso"]) if n else "—",
-                       num(rgp.COM_AVISOS), num(rgp.NAO_ATENDE), num(rgp.SEM_DIMENSIONAMENTO), _conferencia(ctx, g)])
+                       num(rgp.COM_AVISOS), num(rgp.NAO_ATENDE), num(rgp.SEM_DIMENSIONAMENTO), conferencia])
+    de_aco: dict[str, list[str]] = {}               # MET.21b: a peça de aço conta uma vez, pelo pior trecho
+    for p in getattr(getattr(ctx.resultado, "metalicas", None), "perfis", ()):
+        de_aco.setdefault(p.elemento_id, []).append(p.situacao)
+    for g in ctx.grupos:
+        if g.elementos or not de_aco:               # no edifício de aço, vigas e pilares de concreto sem peça não aparecem
+            linha(f"grupo/{g.chave}", g.titulo, g.contagem(), len(g.elementos), _conferencia(ctx, g))
+    if de_aco:
+        linha("perfis", "Perfis de aço", Counter(rgp.pior(*s) for s in de_aco.values()), len(de_aco), "—")
     # R.10: o grupo que existe no modelo e não veio no processamento não pode sumir da lista
     for chave, n in grupos_sem_resultado(ctx):
         linhas.append([escape(rgp.TITULOS[chave]), str(n), f'<span style="color:{COR["sem"]}">Sem resultado</span>',
@@ -513,6 +532,8 @@ def pagina_inicio(ctx: Contexto) -> str:
          'Por pavimento: geometria, flexão, cisalhamento, torção e reações de cada vão de todas as vigas'],
         ['<a href="estructo:incendio">Situação de incêndio</a>',                            # INC.3
          'Vigas, lajes e pilares contra as dimensões e distâncias mínimas do TRRF (NBR 15200)'],
+        *([['<a href="estructo:perfis">Perfis de aço</a>', "Aproveitamento de pilares, vigas e barras metálicas (NBR 8800 e NBR 14762)"]]
+          if getattr(ctx.resultado, "metalicas", None) is not None else []),                 # MET.21
         ['<a href="estructo:materiais">Resumo de plantas e materiais</a>',
          'Relação de plantas, aço por bitola, concreto, fôrmas e cordoalhas por pavimento, índices, custos por '
          'piso e preços cadastrados'],

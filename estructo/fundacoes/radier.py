@@ -693,7 +693,7 @@ def cobrimento(edificio) -> float:
 def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, admissivel: float | None = None, origem: str = "") -> Radier:
     """O radier pela análise pronta `proc` (snapshot, resultados, combinações com ELU e característica). `kv`: ver
     `ler_solo`."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.lajes import processamento as lp
     from estructo.lajes.cortante_rpu import vrd1
     from estructo.modelo import desnivel_do_nivel
@@ -709,7 +709,7 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
         if trecho is None or trecho.base.pavimento_id != pav.id:
             continue
         lance = p.lance(trecho.topo.pavimento_id)
-        poli = [tuple(q[:2]) for q in contorno_do_pilar(p, lance)]
+        poli = [tuple(q[:2]) for q in caixa_do_pilar(p, lance)]
         if pg.ponto_no_poligono(pg.centroide(poli), contorno) != pg.FORA:
             pilares.append((p, lance, poli))
     molas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar),

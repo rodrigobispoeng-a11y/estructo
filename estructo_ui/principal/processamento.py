@@ -14,6 +14,7 @@ from estructo import versao as versao_programa
 from estructo.modelo import Projeto
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
+from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.comandos import Historico
 from estructo.modelo.comandos import criar
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade
@@ -167,6 +168,30 @@ class ProcessamentoMixin:
     def _marca_do_calculo(self) -> tuple:
         """A `_marca_do_modelo` sem as alterações fora das pilhas (o aceite de um grupo não muda o modelo)."""
         return self._marca_do_modelo()[:-1]
+
+    def abrir_otimizar_perfis(self):
+        """MET.21b: o perfil mais leve que atende em cada grupo de peças de aço; o Aplicar troca no modelo e processa de novo."""
+        from estructo.modelo import barras_de_aco as ba
+        from estructo_ui.janelas.otimizar_perfis import JanelaOtimizarPerfis
+        e = self._edificio_de_trabalho()
+        de_aco = {x.id for x in ba.barras_do_edificio(e)} if e is not None else set()
+        if not de_aco:
+            self.statusBar().showMessage("O edifício não tem peça em perfil de aço", 6000)
+            return None
+
+        def aplicar(trocas) -> bool:
+            try:
+                return self._executar_dominio(ba.trocar_perfis(e, trocas))
+            except ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return False
+        self.janela_otimizar = janela = JanelaOtimizarPerfis(self.projeto, e, de_aco & self._selecao_3d, aplicar, self)
+        aceito = bool(janela.exec())
+        self.janela_otimizar = None
+        if aceito:
+            from estructo.processamento import ESFORCOS_E_ARMADURAS, METALICAS
+            self.processar_global((*ESFORCOS_E_ARMADURAS, METALICAS), "Processamento global com os perfis novos", e)
+        return janela
 
     def contexto_do_resultado(self) -> tuple | None:
         """R.11/R.12: (resultado, `Contexto` dos relatórios ou None, marca do modelo) do último processamento desta sessão;
@@ -562,6 +587,16 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(vs) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "metalicas", None) is not None:             # MET.21
+            from estructo.aco import relatorio as ra
+            av.montar_central(self.projeto, e, {av.PERFIS_DE_ACO: r.metalicas}, self.central, modelo=modelo_mudou)
+            mensagem = ra.mensagem(r.metalicas)
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if (r.metalicas.reprovados or r.metalicas.sem_verificacao) and estado == "ok":
+                estado = "aviso"
+        elif av.PERFIS_DE_ACO in self.central.por_origem:
+            self.central.registrar(av.PERFIS_DE_ACO, [])
         if getattr(r, "incendio", None) is not None:              # INC.3
             from estructo.incendio import relatorio as ri
             av.montar_central(self.projeto, e, {av.INCENDIO: r.incendio}, self.central, modelo=modelo_mudou)
@@ -1714,8 +1749,6 @@ class ProcessamentoMixin:
     def calcular_bloco_selecionado(self, esforcos: dict | None = None):
         """Q.8b1: Fundações › Calcular bloco com um bloco selecionado na planta: abre a janela de cálculo do bloco do
         modelo (geometria do modelo, esforços por pilar e caso, visualizador). Devolve a janela (ou None)."""
-        from estructo.fundacoes.blocos.criterios import parametros
-        from estructo_ui.blocos.calculo_modelo import JanelaBlocoDoModelo
         e = self._edificio_de_trabalho()
         ids = set(self._ids_do_modelo())
         achado = next(((pav, b) for pav in (e.pavimentos if e else []) for b in pav.blocos if b.id in ids), None)
@@ -1724,11 +1757,7 @@ class ProcessamentoMixin:
             return None
         pav, bloco = achado
         try:
-            from estructo.analitico.combinacoes import coeficientes_do_projeto
-            janela = JanelaBlocoDoModelo(e, pav.id, bloco,
-                                         parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
-                                         esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e),
-                                         executar_dominio=self._executar_dominio)
+            janela = self._janela_do_bloco(e, pav, bloco, esforcos)
         except ValueError as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return None
@@ -1736,11 +1765,19 @@ class ProcessamentoMixin:
         janela.show()
         return janela
 
+    def _janela_do_bloco(self, e, pav, bloco, esforcos: dict | None = None):
+        """A `JanelaBlocoDoModelo` com os critérios e coeficientes do projeto (ValueError: bloco sem o que calcular)."""
+        from estructo.analitico.combinacoes import coeficientes_do_projeto
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo_ui.blocos.calculo_modelo import JanelaBlocoDoModelo
+        return JanelaBlocoDoModelo(e, pav.id, bloco,
+                                   parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
+                                   esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e),
+                                   executar_dominio=self._executar_dominio)
+
     def calcular_sapata_selecionada(self, esforcos: dict | None = None):
         """P.6i3d5b: Fundações › Calcular sapata com uma sapata selecionada na planta: abre a janela de cálculo da
         sapata do modelo (esforços por pilar e caso, resumo e avisos). Devolve a janela (ou None)."""
-        from estructo.criterios import valor_efetivo
-        from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
         e = self._edificio_de_trabalho()
         ids = set(self._ids_do_modelo())
         achado = next(((pav, s) for pav in (e.pavimentos if e else []) for s in getattr(pav, "sapatas", ())
@@ -1748,8 +1785,16 @@ class ProcessamentoMixin:
         if achado is None:
             self.statusBar().showMessage("Selecione uma sapata na planta para calcular", 5000)
             return None
-        pav, sapata = achado
+        janela = self._janela_da_sapata(e, *achado, esforcos)
+        self._janela_calculo_sapata = janela
+        janela.show()
+        return janela
+
+    def _janela_da_sapata(self, e, pav, sapata, esforcos: dict | None = None):
+        """A `JanelaSapataDoModelo` com os critérios do projeto, ligada ao editor da sapata e ao comando de centrar a base."""
         from estructo.analitico.combinacoes import coeficientes_do_projeto
+        from estructo.criterios import valor_efetivo
+        from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
         from estructo.fundacoes.sapatas import processamento as psp
         crit = self.projeto.criterios
 
@@ -1762,12 +1807,10 @@ class ProcessamentoMixin:
                                       modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
                                                                        edificio=e.id, elemento=sapata.id).valor),
                                       flexao_tqs=psp.escolhas_tqs(self.projeto, e, sapata))
-        self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))
         if janela.resultado is not None:
             self._guardar_calculo_sapata(sapata, janela.resultado)
-        janela.show()
         return janela
 
     def _centrar_sapata_na_resultante(self, janela, campos: dict) -> bool:
@@ -2100,6 +2143,13 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_perfil_metalico import CalculadoraPerfilMetalico
         self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
         return self._calculadora_perfil_metalico
+
+    def abrir_calculadora_ligacao_metalica(self):
+        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
+        self._calculadora_ligacao_metalica = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
+        self._calculadora_ligacao_metalica.show()
+        return self._calculadora_ligacao_metalica
 
     def abrir_conversor_unidades(self):
         """P.12e3: conversor de unidades, em janela própria. Nada entra no projeto."""

@@ -12,6 +12,7 @@ from estructo import criterios as cr
 from estructo.funcionalidades import nome as nome_funcionalidade
 from estructo.modelo import Projeto
 from estructo_ui.comandos import RegistroComandos, normalizar
+from estructo_ui.ferramentas_metalicas import motivo
 
 GRUPOS = ("Comandos", "Critérios", "Pavimentos", "Materiais", "Seções")
 MAXIMO_POR_GRUPO = 8
@@ -48,7 +49,7 @@ def buscar(texto: str, registro: RegistroComandos, projeto: Projeto | None) -> l
         atalho = registro.atalho(c.id)
         detalhe = c.caminho + (f"  ({atalho})" if atalho else "")
         if c.id in registro.fora_do_tipo:   # MET.20a
-            detalhe += "  • fora do edifício metálico"
+            detalhe += f"  • {motivo(c.id)}"
         elif not registro.disponivel(c.id):   # 3.1.3: nada some sem aviso
             detalhe += f"  • {nome_funcionalidade(c.funcionalidade)} desligada: escolha para ativar"
         resultados.append(Resultado("Comandos", c.rotulo, detalhe, "comando", (c.id,)))

@@ -186,6 +186,30 @@ class ProcessamentoMixin:
             self._processar_com_os_perfis_novos(e)
         return janela
 
+    def agrupar_perfis(self) -> bool:
+        """MET.21h: as peças de aço selecionadas num grupo só, como no CYPE 3D."""
+        from estructo.modelo import grupos_de_perfis as gp
+        return self._comando_do_grupo(gp.agrupar)
+
+    def desagrupar_perfis(self) -> bool:
+        from estructo.modelo import grupos_de_perfis as gp
+        return self._comando_do_grupo(gp.desagrupar)
+
+    def _comando_do_grupo(self, comando) -> bool:
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            dif = comando(e, self._selecao_3d)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self._ao_selecionar()                     # o grupo novo no painel Propriedades
+        self.statusBar().showMessage(dif.descricao, 6000)
+        return True
+
     def _trocar_perfis(self, e, trocas) -> bool:
         from estructo.modelo import barras_de_aco as ba
         try:

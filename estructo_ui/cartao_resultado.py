@@ -109,7 +109,7 @@ class CartaoResultado(QFrame):
             rotulo, valor, barra = self._linha(k)
             rotulo.setText(f"<a href='perfis' style='color:{CORES.petroleo_aba}'>{escape(x.rotulo)}</a>" if x.acao else x.rotulo)
             rotulo.setToolTip("Ver todos os perfis da mesma família com o aproveitamento e trocar" if x.acao else "")
-            valor.setText(x.valor)
+            valor.setText(x.valor.replace(" %", "\u00a0%"))          # o número não se separa do %
             if x.fracao is not None:
                 barra.definir(x.fracao, x.cor)
             rotulo.show()

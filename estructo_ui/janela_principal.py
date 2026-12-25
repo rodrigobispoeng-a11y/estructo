@@ -4336,10 +4336,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.grupos_de_perfis import espalhar
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            diferenca = ajustar_lajes(edificio, diferenca)
+            diferenca = espalhar(edificio, ajustar_lajes(edificio, diferenca))         # MET.21h: os grupos de perfis
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4360,13 +4361,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
         na pilha do pavimento dela (Ctrl+Z desfaz). Recusa sobe como `ComandoRecusado` e nada muda."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.grupos_de_perfis import espalhar
         if self.projeto is None or self.historico is None:
             raise ComandoRecusado("nenhum projeto aberto")
         if self.modo_leitura:                          # G15.2: leitura e emissão (D-920)
             raise ComandoRecusado("licença em modo de leitura e emissão; ative em Arquivo › Licença")
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None)
         if edificio is not None:
-            diferenca = ajustar_lajes(edificio, diferenca)
+            diferenca = espalhar(edificio, ajustar_lajes(edificio, diferenca))         # MET.21h: os grupos de perfis
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()

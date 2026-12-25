@@ -36,7 +36,7 @@ class JanelaListaDePerfis(QDialog):
         self.escolha = ""
         self._verificador = None
         self._prontas: dict[int, list[lp.PerfilDaLista]] = {}
-        self.setWindowTitle(f"Perfis para {', '.join(self.grupos[0].nomes)}" if self.grupos else "Perfis")
+        self.setWindowTitle("Perfis")
         self.resize(820, 640)
         coluna = QVBoxLayout(self)
         coluna.setSpacing(10)
@@ -50,6 +50,8 @@ class JanelaListaDePerfis(QDialog):
         for g in self.grupos:
             self.trecho.addItem(f"Lances em {g.atual}")
         self.trecho.setVisible(len(self.grupos) > 1)
+        if self.grupos:
+            self.setWindowTitle(f"Perfis para {self._pecas()}")
         self.trecho.currentIndexChanged.connect(lambda _i: self.calcular())
         topo.addWidget(self.trecho)
         topo.addStretch(1)
@@ -79,6 +81,10 @@ class JanelaListaDePerfis(QDialog):
         fechar.clicked.connect(self.reject)
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
+
+    def _pecas(self) -> str:
+        nomes = self.grupo.nomes
+        return ", ".join(nomes) if len(nomes) <= 6 else f"{', '.join(nomes[:6])} e mais {len(nomes) - 6}"
 
     @property
     def grupo(self):
@@ -152,7 +158,7 @@ class JanelaListaDePerfis(QDialog):
         x = next(q for q in self.lista if q.perfil == perfil)
         massa = x.massa - pf.perfil(g.atual).massa
         situacao = f"Não verificado: {x.motivo}" if x.motivo else f"{'Passa' if x.passa else 'Não passa'}: aproveitamento de {_pct(x.aproveitamento)}"
-        escolha = self.perguntar(f"Substituir {g.atual} por {perfil} em {', '.join(g.nomes)}?",
+        escolha = self.perguntar(f"Substituir {g.atual} por {perfil} em {self._pecas()}?",
                                  f"{situacao}. {'+' if massa >= 0 else '−'}{formatar_numero(abs(massa), 1)} kg/m.")
         if escolha and self._aplicar is not None and self._aplicar(lp.trocas(g, perfil)):
             self.escolha = escolha

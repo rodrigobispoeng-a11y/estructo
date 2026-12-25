@@ -1,4 +1,4 @@
-"""MET.21g: capturas da lista de perfis aberta pelo «Aproveitamento» do cartão, no galpão do `capturar_met21b.py`.
+"""MET.21g e MET.21h: capturas da lista de perfis aberta pelo «Aproveitamento» do cartão, e do grupo de terças, no galpão do `capturar_met21b.py`.
 
 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met21g.py <pasta de saída>"""
 import os
@@ -73,6 +73,15 @@ if __name__ == "__main__":
         if not feito:
             foto("trocado")
         feito.append("terca")
+    tercas = [b.id for b in ed.barras_metalicas if b.funcao == "Terça"]      # MET.21h: o grupo
+    j._selecionar_do_3d(tercas)
+    j.agrupar_perfis()
+    j._selecionar_do_3d(tercas[:1])
+    for _ in range(3):
+        girar()
+    foto("grupo")
+    QTimer.singleShot(3000, lambda: (foto("grupo-lista"), j.janela_perfis.reject()))
+    j.inspector.cartao.abrirPerfis.emit(tercas[0])
     relogio.stop()
     sys.stdout.flush()
     os._exit(0)

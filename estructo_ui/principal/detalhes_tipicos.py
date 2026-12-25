@@ -932,6 +932,9 @@ class DetalhesTipicosMixin:
         if "ocorrencia" in alteracoes or any(getattr(o, "na_ocorrencia", lambda: False)() for o in objetos):
             self._aplicar_na_ocorrencia(objetos, dict(alteracoes))
             return
+        if any(getattr(o, "_elemento", None) and getattr(o._elemento(), "grupo_perfil", "") for o in objetos):  # noqa: SLF001 (MET.21h)
+            self._aplicar_no_grupo(objetos, alteracoes)
+            return
         # o sinal do Qt devolve o dicionário em ordem alfabética: volta à ordem dos campos (o
         # escopo da seção do pilar vem antes das dimensões)
         ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes
@@ -964,6 +967,29 @@ class DetalhesTipicosMixin:
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+
+    def _aplicar_no_grupo(self, objetos, alteracoes: dict) -> None:
+        """MET.21h: a viga ou o pilar de um grupo de perfis muda pelo domínio, que leva o que é comum às outras peças do grupo."""
+        import copy
+
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes if c not in self.inspector.campos]
+        entradas = []
+        for objeto in objetos:
+            x = objeto._elemento()                                              # noqa: SLF001
+            tipo, pav, _k, _o = cm.localizar(e, x.id)
+            antes = copy.deepcopy(x)
+            try:
+                for chave in ordem:
+                    objeto[chave] = alteracoes[chave]
+                depois = copy.deepcopy(x)
+            finally:
+                for nome in vars(antes):                                        # o modelo só muda pelo comando
+                    setattr(x, nome, copy.deepcopy(getattr(antes, nome)))
+            entradas.append(cm.Entrada(x.id, tipo, pav, antes=antes, depois=depois))
+        self._executar_dominio(cm.Diferenca("Alterar propriedades", e.id, alterados=tuple(entradas)))
+        self._ao_selecionar()
 
     def _aplicar_nervura(self, objetos, campos: dict) -> bool:
         """P.11a: capa e ângulo das vigotas pelo `enchimentos.alterar_nervura` (diferença, desfazer e redistribuição)."""

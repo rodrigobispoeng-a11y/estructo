@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.analitico import aco, articulacao, barras_soltas, checagem
 from estructo.analitico import contrato as ct
-from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA, barra_do_consolo
 from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
 from estructo.analitico import rampas
@@ -154,6 +154,7 @@ def fator_p1_superelemento(fck_pilar: float, criterio) -> float:
 class _Gerador:
     def __init__(self, projeto, edificio) -> None:
         self.projeto, self.ed = projeto, edificio
+        self._consolo_da_barra: dict[int, int] = {}              # PRE.6j: índice da barra da viga no pilar → o da barra do consolo
         self._pav_id, self._ligacoes_pre = "", {}                # PRE.6a: (planta, ocorrência) → ligações das vigas pré-moldadas
         self.par = _parametros(projeto, edificio)
         if edificio.pavimentos and float(cr.valor_efetivo("gama_z_cota_do_pavimento", projeto.criterios, edificio.norma,
@@ -1660,14 +1661,19 @@ class _Gerador:
                 mods = tuple((c, (1.0, ffle, fiz if fiz is not None else 1.0, 1.0)) for c, _m in mods)
             off_i = off_j = None
             assenta_i, assenta_j = bracos.get((k, "inicio")), bracos.get((k + 1, "fim"))        # PRE.6b
-            if assenta_i is not None:
+            solidaria_i, solidaria_j = (a is not None and a[lig.ATE_O_PILAR] for a in (assenta_i, assenta_j))      # PRE.6j
+            if solidaria_i:
+                off_i = self.ate_o_eixo_da_viga(segundos.get(k, nos[k]), (*_ponto_em(eixo, sa), z_bi))
+            elif assenta_i is not None:
                 ini, off_i = self.braco_da_peca(v, segundos.get(k, nos[k]), eixo, z_bi, sa, assenta_i, sb)
             elif ea.tipo == "pilar":
                 ini, off_i = self.ligacao(ea, eixo, self.h_do_apoio(r, rk, sa, -1), z_bi, sa, +1, sb)
             elif abs(z_bi - z_no(ea.s0)) > pg.TOL:
                 off_i = self.offset(segundos.get(k, nos[k]), (0.0, 0.0, z_bi - z_no(ea.s0)), "altura_viga",
                                     (*_ponto_em(eixo, sa), z_bi), "centroide_secao_t")
-            if assenta_j is not None:
+            if solidaria_j:
+                off_j = self.ate_o_eixo_da_viga(nos[k + 1], (*_ponto_em(eixo, sb), z_bj))
+            elif assenta_j is not None:
                 fim, off_j = self.braco_da_peca(v, nos[k + 1], eixo, z_bj, sb, assenta_j, sa)
             elif eb.tipo == "pilar":
                 fim, off_j = self.ligacao(eb, eixo, self.h_do_apoio(r, rk, sb, +1), z_bj, sb, -1, sa)
@@ -1703,6 +1709,11 @@ class _Gerador:
                            "D-795)", v.id)
             lib_i = ROTULA_Y if any(rot for _o, _p, rot in ea.encontros) else LIVRE
             lib_j = ROTULA_Y if any(rot for _o, _p, rot in eb.encontros) else LIVRE
+            if solidaria_i or solidaria_j:
+                criadas += self.viga_ate_o_pilar(v, inst.indice, eixo, (segundos.get(k, nos[k]), nos[k + 1]), (sa, sb), (ini, fim), z_barra,
+                                                 (assenta_i if solidaria_i else None, assenta_j if solidaria_j else None), (ea, eb), secao, mat,
+                                                 {"lib": (lib_i, lib_j), "mola": (mola_i, mola_j), "off": (off_i, off_j)}, mods, rk.trabalho)
+                continue
             n_antes = len(self.barras)
             self.barra("portico", segundos.get(k, nos[k]), nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
                        [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), inst.indice, 1,
@@ -1776,13 +1787,55 @@ class _Gerador:
 
     def braco_da_peca(self, v, no, eixo, z, s_no, ligacao, s_vizinho) -> tuple[float, str | None]:
         """PRE.6b (ADR-0022, D-2837): (abscissa, offset) da ponta da barra, do nó de apoio ao ponto em que a peça assenta."""
+        s = self.ponto_da_peca(v, s_no, ligacao, s_vizinho)
+        (x, y), (nx, ny, nz) = _ponto_em(eixo, s), self.xyz(no)
+        return s, self.offset(no, (x - nx, y - ny, z - nz), "eixo_do_apoio", (x, y, z), MOTIVO_APOIO_DA_PECA)
+
+    def ponto_da_peca(self, v, s_no: float, ligacao, s_vizinho: float) -> float:
+        """PRE.6b: a abscissa em que a peça assenta, até o meio do trecho."""
         s, limite = ligacao[lig.APOIO], abs(s_vizinho - s_no) / 2
         if abs(s - s_no) > limite:
             self.aviso("K2-APOIO-DA-PECA", f"{v.nome}: o ponto de apoio passa do meio do trecho até o nó seguinte, em s = "
                        f"{s_no:.2f} m; a barra rígida para no meio dele (PRE.6b)", v.id)
             s = s_no + math.copysign(limite, s - s_no)
-        (x, y), (nx, ny, nz) = _ponto_em(eixo, s), self.xyz(no)
-        return s, self.offset(no, (x - nx, y - ny, z - nz), "eixo_do_apoio", (x, y, z), MOTIVO_APOIO_DA_PECA)
+        return s
+
+    def ate_o_eixo_da_viga(self, no, ponto) -> str | None:
+        """PRE.6j: o offset do nó do pilar ao ponto do eixo da viga, também na viga fora do centro dele."""
+        return self.offset(no, tuple(p - n for p, n in zip(ponto, self.xyz(no))), "eixo_pilar", ponto, "eixo_da_viga")
+
+    def viga_ate_o_pilar(self, v, ocorrencia: int, eixo, nos, origem, trecho, z: float, assentos, estacoes, secao, mat, pontas, mods,
+                         trabalho: str) -> list[tuple]:
+        """PRE.6j (D-2975): a viga solidarizada vai de nó a nó dos pilares, com um nó no ponto do consolo em que a peça assenta (`assentos`, None
+        na ponta sem consolo), e uma barra rígida liga o pilar a ele, para o peso próprio. Devolve as barras dela como em `criadas`."""
+        from estructo.analitico.grelha import FATOR_E_RIGID, LADO_RIGID
+        (sa, sb), (ini, fim) = origem, trecho
+        cortes, no_consolo = [(sa, ini, nos[0])], {}
+        for lado, a, s_no, s_la in ((0, assentos[0], sa, sb), (1, assentos[1], sb, sa)):
+            if a is None:
+                continue
+            s = self.ponto_da_peca(v, s_no, a, s_la)
+            no_consolo[lado] = self.no(*_ponto_em(eixo, s), z, self._pav_id, ocorrencia, ct.OrigemAnalitica(v.id, v.revisao, "no", None, ocorrencia, 1, "viga"))
+            if no_consolo[lado] != cortes[-1][2]:
+                cortes.append((s, s, no_consolo[lado]))
+        cortes.append((sb, fim, nos[1]))
+        criadas = []
+        for q, ((s0, d0, ni), (s1, d1, nj)) in enumerate(zip(cortes, cortes[1:])):
+            lados = (q == 0, q == len(cortes) - 2)
+            campos = {f"{nome}_{x}": valor for nome, par in pontas.items() for x, valor, na_ponta in zip("ij", par, lados) if na_ponta}
+            self.barra("portico", ni, nj, (0.0, 0.0, 1.0), secao, mat, [ct.OrigemAnalitica(
+                v.id, v.revisao, "barra", (ct.arred(s0), ct.arred(s1)), ocorrencia, 1, "trecho_viga")], modificadores=mods, trabalho=trabalho, **campos)
+            criadas.append((len(self.barras) - 1, d0, d1, *estacoes))
+            self._trecho_deformavel[self.barras[-1].id] = (d0, d1)
+        rigido = f"{mat}_RIGID"
+        self.materiais.setdefault(rigido, replace(self.materiais[mat], id=rigido, fator_e=FATOR_E_RIGID, nota="barra rígida do consolo (PRE.6j)"))
+        for lado, no in no_consolo.items():
+            ni, nj = (nos[0], no) if lado == 0 else (no, nos[1])
+            self.barra("elo_rigido", ni, nj, (0.0, 0.0, 1.0), self.secao_retangular(LADO_RIGID, LADO_RIGID), rigido, [ct.OrigemAnalitica(
+                v.id, v.revisao, "trecho_rigido", None, ocorrencia, 1 if lado == 0 else -1, MOTIVO_APOIO_DA_PECA)],
+                modificadores=tuple((c, (1.0, 1.0, 1.0, 1.0)) for c, _f in mods), **{f"off_{'ij'[lado]}": pontas["off"][lado]})
+            self._consolo_da_barra[criadas[-lado][0]] = len(self.barras) - 1
+        return criadas
 
     def ligacoes_da_planta(self, pavimento_id: str, ocorrencia: int) -> dict[str, list[dict]]:
         chave = (pavimento_id, ocorrencia)
@@ -1836,6 +1889,12 @@ class _Gerador:
                 self.aviso("K2-LIGACAO-VELHA", f"{v.nome}: {mudou}", v.id)                    # PRE.6c
             if a.get(lig.ROTULA_NO_PESO) and articulacao.fatores(a)[0] > 0.0:        # PRE.6a: livre só no peso próprio
                 campos["rotula_caso_i" if lado == "inicio" else "rotula_caso_j"] = True
+            if a.get(lig.ATE_O_PILAR) and k in self._consolo_da_barra:               # PRE.6j: no peso próprio, solta do pilar
+                q = self._consolo_da_barra[k]
+                livres = {gl for gl, f in zip((4, 5, 3, 0), articulacao.fatores(a)) if gl == 4 or f <= 0.0 or gl == 0 and f < 0.5}
+                self.barras[q] = barra_do_consolo(self.barras[q], a, livres)
+                if a.get(lig.ROTULA_NO_PESO):
+                    campos["liberacoes_caso_i" if lado == "inicio" else "liberacoes_caso_j"] = articulacao.SOLTA
             self.barras[k] = replace(self.barras[k], **campos)
 
     # --- seção T (P11) e diafragma (P16) -------------------------------------------------------------------------

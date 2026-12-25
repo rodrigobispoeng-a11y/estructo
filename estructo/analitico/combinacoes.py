@@ -80,6 +80,8 @@ class Estacao:
     barra: str
     x: float                                     # m, do início do trecho deformável
     lado: str                                    # "esq" (sem a carga concentrada em x) | "dir" (com ela)
+    # PRE.6j: a estação que vale nos casos articulados (a viga que assenta no consolo no peso próprio e depois vai até o pilar)
+    no_peso: Estacao | None = None
 
 
 @dataclass(frozen=True)
@@ -419,6 +421,8 @@ def _confere(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot) -> None
 def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, est: Estacao) -> tuple:
     """(N, Vy, Vz, T, My, Mz) na estação, eixos locais da barra, para um caso resolvido."""
     _confere(snap, resultado)
+    if est.no_peso is not None and any(k.articulado for k in snap.casos if k.id == resultado.caso):
+        est = est.no_peso
     b = _barra(snap, est.barra)
     eixos = resultado.eixos[b.id]
     L = _comprimento(snap, b)
@@ -1294,7 +1298,7 @@ def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: Co
             t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
         return (t0, t1, t2, t3, t4, t5)
     x = est.x.hex() if isinstance(est.x, float) else est.x
-    barra, lado = est.barra, est.lado
+    barra, lado = est.barra if est.no_peso is None else est, est.lado
     for caso, f in c.parcelas:
         res = resultados[caso]
         chave = (id(res), barra, x, lado)

@@ -41,6 +41,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import aco, articulacao, checagem, rampas
+from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import contrato as ct
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
@@ -5617,6 +5618,11 @@ class _Gerador:
             for k, lado in ((sai_de, "inicio"), (chega_a, "fim")):
                 if k is not None:
                     cadeia = self.barra_rigida_da_peca(v, eixo, cadeia, pontos[k], bracos[(k, lado)])
+            # PRE.6j (D-2975): a viga solidarizada segue até o nó do pilar; no peso próprio, essa ponta fica solta dele
+            if sai_de is not None and bracos[(sai_de, "inicio")][lig.ATE_O_PILAR]:
+                cadeia = [[*pontos[sai_de][:2], False], *cadeia]
+            if chega_a is not None and bracos[(chega_a, "fim")][lig.ATE_O_PILAR]:
+                cadeia = [*cadeia, [*pontos[chega_a][:2], False]]
             if None not in (sai_de, chega_a) and bracos[(chega_a, "fim")][lig.APOIO] <= bracos[(sai_de, "inicio")][lig.APOIO]:
                 self.erro("K3-APOIO-DA-PECA", f"{v.nome}: os pontos de apoio da peça se cruzam; confira os consolos e as abas (PRE.6b)", v.id)
             cadeias.append(cadeia)
@@ -5649,6 +5655,10 @@ class _Gerador:
         intervalos = self._barras_da_viga(v, k0)
         for a in ligacoes if intervalos else ():
             braco = self._bracos_da_peca[v.id].get((a["s"], a["lado"]))
+            solidaria = braco is not None and a[lig.ATE_O_PILAR]                        # PRE.6j: a ligação fica no eixo do pilar
+            if solidaria:
+                self.barras[braco] = adp.barra_do_consolo(self.barras[braco], a, (articulacao.GL_DA_RESTRICAO["flexao"],))
+                braco = None
             k = braco if braco is not None else lig.barra_da_ponta(intervalos, a)
             if k is None:
                 self.erro("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
@@ -5661,6 +5671,8 @@ class _Gerador:
                 campos[f"liberacoes_{p}"] = tuple(x or gl == 4 for gl, x in enumerate(getattr(b, f"liberacoes_{p}")))
             elif f < 1.0:
                 campos[f"momento_imposto_{p}"] = (ct.arred(f),)
+            if solidaria and a.get(lig.ROTULA_NO_PESO):
+                campos[f"liberacoes_caso_{p}"] = articulacao.SOLTA
             self.barras[k] = replace(b, **campos)
         return True
 

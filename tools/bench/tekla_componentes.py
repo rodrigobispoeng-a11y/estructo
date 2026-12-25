@@ -20,6 +20,7 @@ from estructo.modelo import elementos as el                              # noqa:
 from estructo.modelo.pre_moldado import METALICA                         # noqa: E402
 from estructo.tekla import ponte_windows as ponte                        # noqa: E402
 from estructo.tekla.casar import casar                                   # noqa: E402
+from estructo.tekla.componentes import COMPONENTES                       # noqa: E402
 from estructo.tekla.enviar import edificio_para_tekla                    # noqa: E402
 
 MEU, X0 = "CMP-", 160.0
@@ -102,7 +103,11 @@ def main():
     antes = {k: {p["guid"] for p in lido[k]} for k in ("pecas", "parafusos", "soldas")}
     pasta = ponte.pasta_do_tekla()
     exe = programa(pasta)
-    tudo = {"tekla": lido["tekla"].get("versao", ""), "catalogo": chamar(exe, pasta, "lista"), "casos": []}
+    do_catalogo = chamar(exe, pasta, "lista")
+    print("no catálogo do Tekla:")
+    for numero, nome in COMPONENTES:
+        print(" ", numero, nome, "→", [(c["nome"], c["tela"], c["tipo"]) for c in do_catalogo if c["numero"] == numero])
+    tudo = {"tekla": lido["tekla"].get("versao", ""), "casos": []}
     try:
         e, catalogo = edificio(), ponte.catalogo()
         envio, simples = edificio_para_tekla(e, catalogo), edificio_para_tekla(e)
@@ -111,7 +116,7 @@ def main():
         print({k: feito[k] for k in ("criadas", "atualizadas", "avisos")})
         base = ponte.ler()
         ha = {k: {p["guid"] for p in base[k]} for k in ("pecas", "parafusos", "soldas")}
-        tipos = {(c["numero"], c["nome"]): c["tipo"] for c in tudo["catalogo"]}
+        tipos = {(c["numero"], c["nome"]): c["tipo"] for c in do_catalogo}
         for numero, nome, caso in CASOS:
             if so and numero not in so:
                 continue

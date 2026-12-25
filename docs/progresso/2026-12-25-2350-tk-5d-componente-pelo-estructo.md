@@ -9,6 +9,10 @@
 **Oráculo** (`tests/test_tekla_componentes_tk5d.py`): um Tekla de mentira que refaz a ligação a partir dos atributos com regra escrita à parte, e os atributos da chapa de
 topo calculados à mão.
 
+**Revisão**: reprovou a primeira versão com sete achados. Os principais: chumbadores e solda soltos quando o pilar foi apagado junto ou o componente ficou sem peças,
+mudança de até 3 mm perdida sem aviso e aceita na conferência, topo da viga inclinada na chapa simples e aviso falso com parâmetros automáticos. Seis corrigidos com teste
+e os roteiros da revisão repetidos; o do componente explodido ficou na D-3335. Não houve segunda rodada.
+
 **Pendências**
 - Conferir os atributos no Tekla com `tools/bench/tekla_componentes_daqui.py`; o roteiro já rodou contra o Tekla de mentira.
 - Emenda, viga soldada, chapa de nó e perna da solda não vão por atributo.

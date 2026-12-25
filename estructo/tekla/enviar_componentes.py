@@ -10,18 +10,21 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.tekla import perfis as tp
-from estructo.tekla.atualizar_componentes import _difere, _valor
-from estructo.tekla.ligacoes import mesma_chapa, mesmos_furos, mesmos_parafusos, norma_no_tekla
+from estructo.tekla.atualizar_componentes import TOL_ESPESSURA, _difere, _valor, sem_pecas
+from estructo.tekla.ligacoes import mesmos_furos, norma_no_tekla
 from estructo.tekla.marca import iguais, marca
-from estructo.tekla.receber_componentes import _dados
 from estructo.tekla.vinculo import chave_da_peca
 
 LISTAS = ("pecas", "parafusos", "soldas")
+IGUAIS, NA_CONFERENCIA = 0.0001, 0.0003                     # m: a mesma ligação daqui, e a relida do Tekla, com o arredondamento da medida
+DO_PARAFUSO, DA_SOLDA = ("lugares", "diametro", "classe", "tipo", "embutimento"), ("tipo", "perna", "lados", "uniao", "eletrodo")
 DE_CIMA, DO_MEIO = 1, 2                                      # `lbtyp` e `lwtyp`: de onde o componente mede o grupo de parafusos
 
 
@@ -83,10 +86,11 @@ def _colunas_do_topo(v, _c) -> dict:
     return {"nw": int(v["colunas"]), "lwd": _texto(vaos), "rw1": borda, "rw2": borda, "lwtyp": DO_MEIO, "lwa": 0.0}
 
 
-def _linhas_da_simples(v, _c) -> dict:
-    vaos = _vaos(v)
+def _linhas_da_simples(v, c) -> dict:
+    """`do_topo` é na altura do perfil, e `lba`, na face do apoio: na viga inclinada não são iguais."""
+    e, vaos = c.encontro(), _vaos(v)
     return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round(v["altura"] - v["borda"] - sum(vaos), 2),
-            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"], 2)}
+            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"] + pf.perfil(e.q.nome).h / 2 * (1 / e.cos - 1), 2)}
 
 
 def _colunas_da_simples(v, c) -> dict:
@@ -135,6 +139,7 @@ def em_lista(atributos: dict) -> list[dict]:
 class Mudanca:
     guid: str
     alvo: lm.LigacaoMetalica                                 # como o componente tem de ficar: o que ele tem com o que mudou só aqui
+    era: lm.LigacaoMetalica                                  # como ele está antes do envio
     pendentes: set[str]                                      # o que mudou no Tekla e ainda não veio
     atributos: dict
     texto: str
@@ -175,23 +180,31 @@ class Componentes:
         depois = ponte.ler()
         lidos = self.ler(depois)
         guardados, voltam, iguais_la = dict(registro.get("componentes") or {}), {}, set()
+        motivos = {}
         for m in self.mudancas:
             r, lido = respostas.get(m.guid) or {}, lidos.get(m.guid)
-            motivo = r.get("erro") or (None if r.get("mudou") else "o Tekla recusou a mudança") or _diferenca(self.edificio, m, lido)
+            motivo = r.get("erro") or (None if r.get("mudou") else "o Tekla recusou a mudança") or _diferenca(self.edificio, m.alvo, lido)
             if motivo:
-                voltam[m.guid] = r.get("antes") or []
-                avisos.append(f"Ligação {m.alvo.nome}: a mudança ({m.texto}) não foi, porque {motivo}. O componente voltou ao que era; mude-o no Tekla se for o caso.")
+                motivos[m.guid] = motivo
+                if r.get("antes"):
+                    voltam[m.guid] = r["antes"]
                 continue
             feito["componentes"] = feito.get("componentes", 0) + 1
             de_la = lm.conferir(lido.ligacao.tipo, lido.ligacao.parametros)
             iguais_la |= set(m.alvo.pecas)
             guardados[m.guid] = {"ligacao": m.alvo.id, "parametros": {k: m.base[k] if k in m.pendentes else v for k, v in de_la.items()}}
-        voltam = {g: antes for g, antes in voltam.items() if antes}
         if voltam:
-            desfeitas = _mudar(ponte, voltam)
-            for m in self.mudancas:
-                if m.guid in voltam and not (desfeitas.get(m.guid) or {}).get("mudou"):
-                    avisos.append(f"Ligação {m.alvo.nome}: o Tekla não refez o componente como era; confira-o lá.")
+            _mudar(ponte, voltam)
+            depois = ponte.ler()
+            lidos = self.ler(depois)
+        for m in self.mudancas:
+            if m.guid in motivos:
+                fim = "O componente voltou ao que era; mude-o no Tekla se for o caso."
+                if m.guid not in voltam:
+                    fim = "Nada mudou nele."
+                elif _diferenca(self.edificio, m.era, lidos.get(m.guid)):
+                    fim = "O componente não voltou ao que era: confira-o no Tekla antes de salvar."
+                avisos.append(f"Ligação {m.alvo.nome}: a mudança ({m.texto}) não foi, porque {motivos[m.guid]}. {fim}")
         # a viga que o componente cortou de outro jeito não mudou no Tekla: foi este envio
         antes = {p.get("guid"): marca(p) for p in self.lido["pecas"]}
         pecas = {}
@@ -218,13 +231,15 @@ def preparar(edificio, dados: dict, sem_catalogo: dict, lido: dict, catalogo: di
     if not edificio.ligacoes_metalicas or not (edificio.ponte_tekla.get("componentes") or any(d.get("componente") for k in LISTAS for d in lido.get(k, ()))):
         return c
     plano = comparar(lido)
-    ligacoes = {x.id: x for x in edificio.ligacoes_metalicas}
     fora: set[str] = set()
     if not substituir:
-        for ident, _texto_ in plano.apagados:
-            if ident in ligacoes:
-                fora |= set(ligacoes[ident].criadas.values())
-                c.apagadas.append(ligacoes[ident].nome)
+        for x in plano.sumidas:
+            fora |= set(x.criadas.values())
+            c.apagadas.append(x.nome)
+    for x in edificio.ligacoes_metalicas:
+        if sem_pecas(plano, x):
+            fora |= set(x.criadas.values())
+            c.avisos.append(f"Ligação {x.nome}: o componente dela está no Tekla sem peça nenhuma, e nada dela foi; veja lá o que o impede, ou apague-o.")
     for par in plano.componentes:
         if par.ligacao is not None:
             fora |= set(par.ligacao.criadas.values())
@@ -239,13 +254,19 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     base = None if par.base is None else {**lm.padroes(meu.tipo), **par.base}
     if x is None or x.tipo != meu.tipo or {plano.daqui_do_lido(i) for i in x.pecas} != set(meu.pecas):
         c.mudadas.append(meu.nome)
+        daqui = [p for p in lm.PARAMETROS[meu.tipo] if base is not None and p.chave in lm.valendo(meu.tipo, aqui) and _difere(p, base[p.chave], aqui[p.chave])]
+        if daqui:
+            texto = "; ".join(f"{p.rotulo.lower()} {_valor(p, base[p.chave])} → {_valor(p, aqui[p.chave])}" for p in daqui)
+            c.avisos.append(f"Ligação {meu.nome}: a mudança ({texto}) não foi, porque no Tekla o componente ficou diferente do que a ligação daqui faz; mude-o lá.")
         return
     la = lm.conferir(x.tipo, x.parametros)
     if base is None and par.igualada:
         base = la
     ps = [p for p in lm.PARAMETROS[meu.tipo] if p.chave in lm.valendo(meu.tipo, aqui)]
     feito = _gerar(c.edificio, meu)
-    valores = _resolvidos(aqui, feito) if feito is not None else aqui
+    valores = _resolvidos(aqui, feito) if feito is not None else dict(aqui)
+    if "perna" in valores and not valores["perna"]:
+        valores["perna"] = _perna(c.edificio, meu)
     diferem = [p for p in ps if _difere(p, valores[p.chave], la[p.chave])]
     # o que o componente não diz, como o embutimento, tem o mesmo padrão nas duas leituras
     if base is None:
@@ -261,11 +282,12 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
         ps = [p for p in diferem if _difere(p, base[p.chave], aqui[p.chave]) or _difere(p, base[p.chave], la[p.chave])]
     else:
         ps = [p for p in diferem if _difere(p, base[p.chave], aqui[p.chave]) and p.chave not in pendentes]
-    if not ps:
-        return
+    como_esta = _gerar(c.edificio, _com(meu, la))
     grupos = GRUPOS.get(meu.tipo, ())
     faz = {k for chaves, _f in grupos for k in chaves}
-    vao, ficam = [p for p in ps if p.chave in faz], [p for p in ps if p.chave not in faz]
+    vao = [p for p in ps if p.chave in faz]
+    tudo = {**la, **{p.chave: valores[p.chave] for p in ps}}
+    ficam = [p for p in ps if p.chave not in faz and _faz_diferenca(c.edificio, meu, tudo, p.chave, la[p.chave])]
 
     def texto(lista):
         return "; ".join(f"{p.rotulo.lower()} {_valor(p, la[p.chave])} → {_valor(p, valores[p.chave])}" for p in lista)
@@ -276,8 +298,8 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     alvo = copy.deepcopy(meu)
     alvo.parametros = {**la, **{p.chave: valores[p.chave] for p in vao}}
     try:
-        como_fica, como_esta = gl.gerar(c.edificio, alvo), _gerar(c.edificio, _com(meu, la))
-        if como_esta is not None and _difere_o_feito(como_fica, como_esta) is None:
+        como_fica = gl.gerar(c.edificio, alvo)
+        if como_esta is not None and _mesma_ligacao(como_fica, como_esta):
             return
         v = _resolvidos(lm.conferir(alvo.tipo, alvo.parametros), como_fica)
         contexto, atributos = _Contexto(c.edificio, alvo, catalogo), {}
@@ -288,7 +310,7 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     except (lm.LigacaoInvalida, cmd.ComandoRecusado) as erro:
         c.avisos.append(f"Ligação {meu.nome}: a mudança ({texto(vao)}) não foi, porque com o que há no Tekla ela não se faz: {erro}.")
         return
-    c.mudancas.append(Mudanca(par.guid, alvo, pendentes, atributos, texto(vao), base))
+    c.mudancas.append(Mudanca(par.guid, alvo, _com(meu, la), pendentes, atributos, texto(vao), base))
 
 
 def _gerar(edificio, x):
@@ -298,18 +320,45 @@ def _gerar(edificio, x):
         return None
 
 
+def _faz_diferenca(edificio, x, tudo: dict, chave: str, de_la) -> bool:
+    """O parâmetro sem o qual a ligação sai igual, como os enrijecedores pedidos onde não há mesa, não é mudança a dizer."""
+    com, sem = (_gerar(edificio, _com(x, v)) for v in (tudo, {**tudo, chave: de_la}))
+    return com is None or sem is None or not _mesma_ligacao(com, sem)
+
+
 def _resolvidos(v: dict, feito: gl.Feito) -> dict:
     """Os parâmetros com o valor que o automático deu."""
     return {k: feito.auto.get(k, x) if x in (None, "") or k == "linhas" and not x else x for k, x in v.items()}
 
 
-def _diferenca(edificio, m: Mudanca, lido) -> str | None:
-    """Por que o componente, lido depois de mudado, não é a ligação daqui; None quando é."""
+def _perna(edificio, x) -> float | None:
+    """A perna automática da ligação: a mínima da NBR 8800, 6.2.6.2.1 (tabela 10), que é a que vai ao Tekla."""
+    from estructo.aco.conjuntos_soldados import perna_minima
+    s = next((s for s in edificio.soldas_metalicas if s.id in x.criadas.values()), None)
+    return None if s is None else s.perna or perna_minima(edificio, s.principal, s.secundarias[:1])
+
+
+def _diferenca(edificio, alvo, lido) -> str | None:
+    """Por que o componente, lido depois de mudado, não é a ligação `alvo`; None quando é."""
     x = lido.ligacao if lido is not None else None
-    if x is None or x.tipo != m.alvo.tipo:
+    if x is None or x.tipo != alvo.tipo:
         return f"ele ficou diferente da ligação daqui: {lido.motivo}" if lido is not None and lido.motivo else "ele não ficou como a ligação daqui"
-    a, b = _gerar(edificio, m.alvo), _gerar(edificio, _com(m.alvo, x.parametros))
-    return "ele ficou com outras peças" if a is None or b is None else _difere_o_feito(a, b)
+    a, b = _gerar(edificio, alvo), _gerar(edificio, _com(alvo, x.parametros))
+    if a is None or b is None or a.chapas.keys() != b.chapas.keys() or a.parafusos.keys() != b.parafusos.keys():
+        return "ele ficou com outras peças"
+    for k, q in a.chapas.items():
+        r = b.chapas[k]
+        if not _mesma_forma(q, r, NA_CONFERENCIA) or not mesmos_furos(q, r):
+            return "a chapa dele ficou com outra forma ou noutra posição"
+        if q.aco != r.aco:
+            return "o aço da chapa dele não mudou"
+    for k, q in a.parafusos.items():
+        r = b.parafusos[k]
+        if not _perto(q.lugares, r.lugares, NA_CONFERENCIA):
+            return "os parafusos dele ficaram noutra posição"
+        if (q.diametro, q.classe) != (r.diametro, r.classe):
+            return "o parafuso dele é outro"
+    return None
 
 
 def _com(x, parametros: dict):
@@ -318,20 +367,22 @@ def _com(x, parametros: dict):
     return outra
 
 
-def _difere_o_feito(a: gl.Feito, b: gl.Feito) -> str | None:
-    """Em que `b`, o do Tekla, não é `a`: pelo lugar das peças, porque medidas diferentes podem dar a mesma ligação."""
-    if a.chapas.keys() != b.chapas.keys() or a.parafusos.keys() != b.parafusos.keys():
-        return "ele ficou com outras peças"
-    for k, q in a.chapas.items():
-        r = b.chapas[k]
-        if not mesma_chapa(q, r) or not mesmos_furos(q, r):
-            return "a chapa dele ficou com outra forma ou noutra posição"
-        if q.aco != r.aco:
-            return "o aço da chapa dele não mudou"
-    for k, q in a.parafusos.items():
-        r = b.parafusos[k]
-        if not mesmos_parafusos(_dados(q), _dados(r)):
-            return "os parafusos dele ficaram noutra posição"
-        if (q.diametro, q.classe) != (r.diametro, r.classe):
-            return "o parafuso dele é outro"
-    return None
+def _mesma_forma(a, b, tol: float) -> bool:
+    return abs(a.espessura - b.espessura) <= TOL_ESPESSURA and _perto(*([q.ponto(*p) for p in q.contorno] for q in (a, b)), tol)
+
+
+def _perto(a, b, tol: float) -> bool:
+    """O mesmo aninhado de números e textos, com os números a menos de `tol`."""
+    if isinstance(a, (list, tuple, np.ndarray)):
+        return len(a) == len(b) and all(_perto(p, q, tol) for p, q in zip(a, b))
+    return abs(a - b) <= tol if isinstance(a, (int, float)) and isinstance(b, (int, float)) else a == b
+
+
+def _mesma_ligacao(a: gl.Feito, b: gl.Feito) -> bool:
+    """As duas saem do mesmo gerador, na mesma ordem: comparam-se ponto a ponto."""
+    if any(getattr(a, k).keys() != getattr(b, k).keys() for k in ("chapas", "parafusos", "soldas")):
+        return False
+    return (all(_mesma_forma(q, b.chapas[k], IGUAIS) and q.aco == b.chapas[k].aco and _perto(q.furos, b.chapas[k].furos, IGUAIS) for k, q in a.chapas.items())
+            and all(all(_perto(getattr(q, c), getattr(b.parafusos[k], c), IGUAIS) for c in DO_PARAFUSO) for k, q in a.parafusos.items())
+            and all(all(getattr(q, c) == getattr(b.soldas[k], c) for c in DA_SOLDA) for k, q in a.soldas.items())
+            and _perto(a.cortes, b.cortes, IGUAIS) and _perto(a.recortes, b.recortes, IGUAIS))

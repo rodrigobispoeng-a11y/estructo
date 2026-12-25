@@ -131,6 +131,7 @@ class _Plano:
         self.componentes: list[atualizar_componentes.Par] = []      # os do Tekla que são ligações daqui
         self.ligacoes_novas: list[tuple] = []  # (componente, id da ligação criada, a ligação lida)
         self.apagados: list[tuple[str, str]] = []
+        self.sumidas: list = []                # as ligações apagadas inteiras no Tekla, também as que saem com a viga
         self.guids: dict[str, dict[str, str]] = {}    # elemento → {guid: id gravado}
         for g, d in self.conhecidas.items():
             for i in d["ids"]:

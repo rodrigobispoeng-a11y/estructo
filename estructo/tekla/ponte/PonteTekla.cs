@@ -628,7 +628,9 @@ static class Executor
             {
                 BaseComponent c = m.SelectModelObject(new Identifier(new System.Guid(S(d, "guid")))) as BaseComponent;
                 if (c == null) { r["erro"] = "o componente não está mais no modelo"; continue; }
-                r["antes"] = L(d, "atributos").Select(q => Trocar(c, (Dictionary<string, object>)q)).ToList();
+                var antes = new List<object>();
+                r["antes"] = antes;                                        // com o que já trocou, se um atributo falhar
+                foreach (Dictionary<string, object> q in L(d, "atributos")) antes.Add(Trocar(c, q));
                 r["mudou"] = c.Modify();
             }
             catch (Exception erro) { r["erro"] = erro.Message; }

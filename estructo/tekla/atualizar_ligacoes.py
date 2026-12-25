@@ -324,7 +324,7 @@ def _dos_componentes(plano, trazidos) -> None:
 
 def _ausentes(plano, aqui, vistos) -> None:
     saem = {i for i, _t in plano.apagados}
-    sumidas = [x for x in plano.e.ligacoes_metalicas if _sumiu(plano, x, vistos)]
+    sumidas = plano.sumidas = [x for x in plano.e.ligacoes_metalicas if _sumiu(plano, x, vistos)]
     dela = {i for x in sumidas for i in x.criadas.values()}
     for x in sumidas:
         if saem.isdisjoint(x.pecas):                                       # com a viga apagada, a ligação já sai com ela
@@ -355,9 +355,8 @@ def _sumiu(plano, x, vistos) -> bool:
     """TK.5d: a ligação apagada inteira no Tekla: o componente e as peças. A do componente explodido, ou que ficou lá sem peças, não."""
     if any(p.ligacao is x for p in plano.componentes) or any(i in x.criadas.values() for _t, i in vistos):
         return False
-    guardados = (plano.e.ponte_tekla.get("componentes") or {}) if plano.conhecidas else {}
-    componentes = [g for g, c in guardados.items() if c["ligacao"] == x.id]
-    if set(componentes) & set(plano.lido.get("componentes") or ()):
+    componentes = atualizar_componentes.da_ligacao(plano, x)
+    if atualizar_componentes.sem_pecas(plano, x):
         return False
     chapas = [c.id for c in plano.e.chapas_metalicas if c.id in x.criadas.values()]
     # a chapa que a ligação ganhou aqui e ainda não foi enviada não conta

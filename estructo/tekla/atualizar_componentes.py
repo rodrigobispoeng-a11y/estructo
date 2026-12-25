@@ -49,6 +49,17 @@ def conhecidos(edificio) -> set[str]:
     return set(edificio.ponte_tekla.get("componentes") or ())
 
 
+def da_ligacao(plano, x) -> list[str]:
+    """Os componentes do modelo aberto que o registro diz que são esta ligação."""
+    guardados = (plano.e.ponte_tekla.get("componentes") or {}) if plano.conhecidas else {}
+    return [g for g, c in guardados.items() if c["ligacao"] == x.id]
+
+
+def sem_pecas(plano, x) -> bool:
+    """O componente da ligação continua no Tekla, mas não faz peça nenhuma."""
+    return not plano.tekla.componentes.keys() & (dela := set(da_ligacao(plano, x))) and bool(dela & set(plano.lido.get("componentes") or ()))
+
+
 def parear(plano) -> list[Par]:
     e = plano.e
     guardados = (e.ponte_tekla.get("componentes") or {}) if plano.conhecidas else {}

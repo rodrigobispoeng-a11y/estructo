@@ -1,4 +1,5 @@
-"""Barra de aço de um vão com cargas (MET.5): esforços, flecha e verificação pela NBR 8800:2024. Núcleo da calculadora
+"""Barra de aço de um vão com cargas (MET.5): esforços, flecha e verificação pela NBR 8800:2024 e, nos perfis formados a
+frio, pela NBR 14762:2010 (MET.9), com a terça sob telha e as linhas de corrente. Núcleo da calculadora
 «Perfil metálico»; sem Qt.
 
 Eixos da seção: y no plano da alma (cargas de cima para baixo positivas), x no plano das mesas. A carga gravitacional
@@ -19,7 +20,8 @@ from functools import lru_cache
 import numpy as np
 
 from estructo.aco import barras as ba
-from estructo.aco.materiais import Aco, E
+from estructo.aco import dobrados as do
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, MASSA_ESPECIFICA, Aco, E
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.modelo import perfis_metalicos as pf
@@ -27,7 +29,9 @@ from estructo.modelo import perfis_metalicos as pf
 BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO = "Biapoiada", "Engastada e apoiada", "Biengastada", "Balanço"
 ESQUEMAS = (BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO)
 K_FLAMBAGEM = {BIAPOIADA: 1.0, ENGASTE_APOIO: 0.80, BIENGASTADA: 0.65, BALANCO: 2.10}       # valores de projeto (NBR 8800:2008, E.1)
-FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR)
+FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR, pf.U_DOBRADO, pf.UE_DOBRADO)
+SOB_MEDIDA = "Dobrado sob medida"           # qualquer U, Ue, Z, Ze ou cartola, pela designação
+ACO_DA_CORRENTE = "ASTM A36"
 # Tabela B.1: uso e denominador do vão (no balanço vale o dobro do comprimento)
 USOS = (("Viga de piso", 350.0), ("Viga ou terça de cobertura", 250.0), ("Travessa ou pilar de fechamento", 250.0),
         ("Viga que suporta pilar", 500.0))
@@ -80,6 +84,10 @@ class DadosBarra:
     contraflecha: float = 0.0               # m
     area_liquida: float = 1.0               # Ae/Ag nas ligações, para a tração
     kx: float | None = None                 # None: pelo esquema
+    succao_na_telha: bool = False           # dobrados: sucção pelo Anexo F, com a telha parafusada na mesa de cima
+    apoio: float = 0.0                      # comprimento da mesa apoiada (m); zero: presa pela alma, sem esmagamento
+    corrente_tercas: int = 0                # terças que a linha de corrente mais carregada segura; zero: não verifica
+    corrente_diametro: float = 0.0125       # m
     ky: float | None = None                 # None: 1,0 entre travamentos; sem travamento, pelo esquema
 
     def validar(self) -> None:
@@ -91,6 +99,8 @@ class DadosBarra:
             raise ValueError("o número de travamentos não pode ser negativo")
         if not 0 <= self.posicao_p <= self.vao and any(c.p for c in (self.permanente, self.variavel, self.vento)):
             raise ValueError("a carga concentrada está fora do vão")
+        if self.corrente_tercas and self.corrente_diametro <= 0:
+            raise ValueError("informe o diâmetro da linha de corrente")
         if not 0 < self.area_liquida <= 1:
             raise ValueError("a relação entre a área líquida efetiva e a bruta fica entre 0 e 1")
 
@@ -287,8 +297,13 @@ class ResultadoBarra:
 
 
 def massa(s: SecaoAco) -> float:
-    """kg/m publicada no catálogo."""
-    return pf.perfil(s.nome).massa
+    """kg/m publicada no catálogo; no dobrado sob medida, a da área."""
+    return s.area * MASSA_ESPECIFICA if isinstance(s, do.SecaoDobrada) else pf.perfil(s.nome).massa
+
+
+def secao_da_barra(nome: str) -> SecaoAco:
+    """Do catálogo ou, fora dele, dobrada pela designação."""
+    return secao(nome) if nome in pf.catalogo() else do.pela_designacao(nome)
 
 
 GRAVIDADE = 9.80665e-3                      # kN/kg
@@ -357,6 +372,71 @@ def _forca(pior: _Pior, nome: str, e: Esforcos, valores: np.ndarray, r: ba.Resis
         pior(Verificacao(nome, sd, r.rd, unidade, sd / r.rd, combo, r.modo, float(e.x[i]), item, r.passos))
 
 
+# item da NBR 8800:2024 → item da NBR 14762:2010
+_ITEM_DOBRADO = {"5.3": "9.7", "5.2": "9.6", "5.4.3": "9.8.3", "5.4.2 e Anexo D": "9.8.2", "5.5.1.2": "9.9", "5.3.7": "9.7.4", "5.2.8": "9.6.3",
+                 "C.2.2": "8800, C.2.2", "Tabela B.1": "8800, Tabela B.1"}
+
+
+def _sob_telha(d: DadosBarra, s: SecaoAco, aco: Aco) -> tuple[ba.Resistencia | None, str]:
+    """Resistência à sucção pelo Anexo F da NBR 14762, ou o motivo de não valer."""
+    if not d.succao_na_telha:
+        return None, ""
+    if d.esquema != BIAPOIADA:                                                    # F.4
+        return None, "o Anexo F só foi aplicado na terça biapoiada"
+    try:
+        return do.flexao_sob_telha(s, aco, d.vao), ""
+    except ba.NaoPrevisto as motivo:
+        return None, str(motivo)
+
+
+def _so_dos_dobrados(pior: _Pior, d: DadosBarra, s: SecaoAco, aco: Aco, e: Esforcos, combo: str, r_vy: ba.Resistencia) -> None:
+    """Momento com cortante na mesma seção (9.8.4) e esmagamento da alma (Anexo D)."""
+    m0 = {k: dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)["Início de escoamento da seção efetiva"] for k in (1.0, -1.0)}
+    a, b = np.abs(e.mx) / np.where(e.mx >= 0, m0[1.0], m0[-1.0]), np.abs(e.vy) / r_vy.rd
+    i = int((a ** 2 + b ** 2).argmax())
+    total = do.momento_e_cortante(a[i], 1.0, b[i], 1.0)
+    if min(a[i], b[i]) > 1e-3:
+        pior(Verificacao("Flexão com cortante", total, 1.0, "", total, combo, "", float(e.x[i]), "9.8.4",
+                         (ba.Passo("Msd/M0,rd", float(a[i])), ba.Passo("Vsd/Vrd", float(b[i])))))
+    if not d.apoio:
+        return
+    forcas = [("Alma no apoio", float(e.vy[0]), 0.0, False, False)]
+    if d.esquema != BALANCO:
+        forcas.append(("Alma no apoio", -float(e.vy[-1]), d.vao, False, False))
+    if any(c.p for c in (d.permanente, d.variavel, d.vento)):
+        longe = min(d.posicao_p, math.inf if d.esquema == BALANCO else d.vao - d.posicao_p) > 1.5 * s.h
+        da_ponta = min(d.posicao_p, d.vao - d.posicao_p) > 1.5 * s.h
+        k = np.flatnonzero(np.abs(e.x - d.posicao_p) < 1e-6)
+        salto = float(e.vy[k[0]] - (e.vy[k[-1]] if d.posicao_p < d.vao - 1e-6 else 0.0)) if d.posicao_p > 1e-6 else 0.0
+        forcas.append(("Alma sob a carga concentrada", salto, d.posicao_p, da_ponta, not longe))
+    for nome, f, x, interna, duas in forcas:
+        if f > 1e-6:                                                              # só a força que comprime a alma
+            r = do.forca_concentrada(s, aco, d.apoio, interna, duas)
+            pior(Verificacao(nome, f, r.rd, "kN", f / r.rd, combo, r.modo, x, "Anexo D", r.passos))
+
+
+def forca_na_corrente(d: DadosBarra, e: Esforcos) -> float:
+    """Reação lateral (kN) de uma terça na linha de corrente mais carregada."""
+    maior = 0.0
+    for i in range(1, d.travamentos + 1):
+        k = np.flatnonzero(np.abs(e.x - d.lb * i) < 1e-6)
+        maior = max(maior, abs(float(e.vx[k[0]] - e.vx[k[-1]])))
+    return maior
+
+
+def _corrente(pior: _Pior, d: DadosBarra, e: Esforcos, combo: str) -> None:
+    """Barra redonda rosqueada tracionada (NBR 8800, 5.2.7), que soma as reações das terças abaixo dela."""
+    por_terca = forca_na_corrente(d, e)
+    if not d.corrente_tercas or por_terca <= 1e-6:
+        return
+    aco, area = buscar_aco(ACO_DA_CORRENTE), math.pi * d.corrente_diametro ** 2 / 4
+    modos = (("Escoamento da barra", area * aco.fy / GAMA_A1 * 1e3), ("Ruptura da rosca", 0.75 * area * aco.fu / GAMA_A2 * 1e3))
+    modo, rd = min(modos, key=lambda m: m[1])
+    f = por_terca * d.corrente_tercas
+    pior(Verificacao("Linha de corrente", f, rd, "kN", f / rd, combo, modo, None, "8800, 5.2.7",
+                     (ba.Passo("Força por terça", por_terca, "kN"), ba.Passo("Terças", d.corrente_tercas), ba.Passo("Ag", area * 1e4, "cm²"))))
+
+
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -364,17 +444,22 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     pp = massa(s) * GRAVIDADE
     klx, kly = d.comprimentos_de_flambagem
     pior = _Pior()
+    dobrada = do.e_dobrada(s)
+    norma = do if dobrada else ba
     trechos = [(d.lb * i, d.lb * (i + 1)) for i in range(d.travamentos + 1)]
     ultimas = [(texto_da_combinacao(c), _somar(m, c, pp)) for c in m.ultimas]
     comprime, traciona = any(e.n > 1e-6 for _, e in ultimas), any(e.n < -1e-6 for _, e in ultimas)
-    n_c = ba.compressao(s, aco, klx, kly) if comprime else None
-    n_t = ba.tracao(s, aco, d.area_liquida * s.area) if traciona else None
+    n_c = norma.compressao(s, aco, klx, kly) if comprime else None
+    n_t = norma.tracao(s, aco, d.area_liquida * s.area) if traciona else None
     tem_my = any(np.abs(e.my).max() > 1e-6 for _, e in ultimas)
-    r_my = ba.flexao_y(s, aco) if tem_my else None
-    r_vy, r_vx = ba.cortante_y(s, aco), ba.cortante_x(s, aco) if tem_my else None
+    r_my = (do.flexao_y(s, aco, d.lb) if dobrada else ba.flexao_y(s, aco)) if tem_my else None
+    r_vy, r_vx = norma.cortante_y(s, aco), norma.cortante_x(s, aco) if tem_my else None
     k1 = K_FLAMBAGEM[BALANCO] if d.esquema == BALANCO else 1.0                     # C.2.2: comprimento real; no balanço, KL
-    nex, ney = (math.pi ** 2 * E * i / (k1 * comp) ** 2 * 1e3 for i, comp in ((s.ix, d.vao), (s.iy, d.lb)))
-    contida = ba.flexao_x(s, aco, 0.0) if d.mesa_contida else None
+    nex, ney = (math.pi ** 2 * E * i / (k1 * comp) ** 2 * 1e3 for i, comp in ((s.ix, d.vao), (min(s.iy, s.i2), d.lb)))
+    def flexao(lb: float, cb: float = 1.0, sinal: float = 1.0) -> ba.Resistencia:
+        return do.flexao_x(s, aco, lb, cb, sinal) if dobrada else ba.flexao_x(s, aco, lb, cb)
+    sob_telha, sem_anexo_f = _sob_telha(d, s, aco) if dobrada else (None, "")
+    contida = flexao(0.0) if d.mesa_contida else None
     for combo, e in ultimas:
         n = e.n
         n_rd = 1.0
@@ -390,6 +475,9 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
             n_rd = n_t.rd
             pior(Verificacao("Tração", -n, n_rd, "kN", -n / n_rd, combo, n_t.modo, None, "5.2", n_t.passos))
         _forca(pior, VY, e, e.vy, r_vy, "kN", combo, "5.4.3")
+        if dobrada:
+            _so_dos_dobrados(pior, d, s, aco, e, combo, r_vy)
+        _corrente(pior, d, e, combo)
         if tem_my:
             _forca(pior, MY, e, b1y * e.my, r_my, "kN·m", combo, "5.4.2 e Anexo D")
             _forca(pior, VX, e, e.vx, r_vx, "kN", combo, "5.4.3")
@@ -398,15 +486,21 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
             mx = np.where(dentro, b1x * e.mx, 0.0)
             if np.abs(mx).max() <= 1e-6 and not tem_my:
                 continue
-            livre = ba.flexao_x(s, aco, b - a, _cb(d, e, a, b))
+            cb = _cb(d, e, a, b)
+            livre = flexao(b - a, cb)
             lados = ((mx, livre),) if contida is None else ((np.maximum(mx, 0), contida), (np.minimum(mx, 0), livre))
+            if dobrada:                                                           # o lado comprimido muda a resistência
+                puxada = flexao(b - a, cb, -1.0)
+                if sob_telha is not None and sob_telha.rd > puxada.rd:
+                    puxada = sob_telha
+                lados = ((np.maximum(mx, 0), contida or livre), (np.minimum(mx, 0), puxada))
             for valores, r in lados:
                 _forca(pior, MX, e, valores, r, "kN·m", combo, "5.4.2 e Anexo D")
                 if abs(n) <= 1e-6 and not tem_my:
                     continue
                 razao = np.abs(valores) / r.rd + (np.abs(b1y * e.my) / r_my.rd if tem_my else 0.0) * dentro
                 i = int(razao.argmax())
-                total = ba.interacao(n, n_rd, float(razao[i]), 1.0)
+                total = norma.interacao(n, n_rd, float(razao[i]), 1.0)
                 pior(Verificacao("Axial com flexão" if abs(n) > 1e-6 else "Flexão nos dois planos", total, 1.0, "", total, combo,
                                  "", float(e.x[i]), "5.5.1.2",
                                  (ba.Passo("Nsd/Nrd", abs(n) / n_rd, "", "5.5.1.2"), ba.Passo("Mx,sd/Mx,rd", abs(float(valores[i])) / r.rd),
@@ -424,13 +518,25 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     reacoes = tuple((nome, _reacoes(m.acoes[a] * (pp if a == PP else 1.0), d.esquema)) for a, nome, tem in (
         (PP, "Peso próprio", d.peso_proprio), (G, "Permanente", not d.permanente.nula), (Q, "Variável", not d.variavel.nula),
         (V, "Vento", not d.vento.nula)) if tem)
-    return ResultadoBarra(d, s, aco, tuple(sorted(pior.itens.values(), key=lambda v: -v.aproveitamento)), tuple(ultimas), tuple(servico), reacoes, tuple(_avisos(d, s, tem_my)))
+    itens = pior.itens.values()
+    if dobrada:
+        itens = [replace(v, item=_ITEM_DOBRADO.get(v.item, v.item)) for v in itens]
+    avisos = _avisos(d, s, tem_my)
+    if sem_anexo_f:
+        avisos.insert(0, f"Sucção sem o Anexo F: {sem_anexo_f}. Vale a flambagem lateral entre travamentos.")
+    elif sob_telha is not None:
+        avisos.insert(0, "Anexo F: confira a telha, os parafusos e o travamento das duas mesas nos apoios (F.1, f e h a l).")
+    return ResultadoBarra(d, s, aco, tuple(sorted(itens, key=lambda v: -v.aproveitamento)), tuple(ultimas), tuple(servico), reacoes,
+                          tuple(avisos))
 
 
 def _flechas(pior: _Pior, d: DadosBarra, s: SecaoAco, servico: list[tuple[str, Esforcos]], permanentes: Esforcos) -> None:
     dobro = 2.0 if d.esquema == BALANCO else 1.0                                  # Tabela B.1, nota a
     for combo, e in servico:
-        for nome, w, w0, inercia, vao in (("Flecha", e.wy, permanentes.wy, s.ix, d.vao * dobro),
+        ix = s.ix
+        if do.e_dobrada(s):                                                       # 9.8.5, no momento de serviço
+            ix = min(do.inercia_efetiva(s, float(np.maximum(k * e.mx, 0).max()), k) for k in (1.0, -1.0))
+        for nome, w, w0, inercia, vao in (("Flecha", e.wy, permanentes.wy, ix, d.vao * dobro),
                                           ("Flecha lateral", e.wx, permanentes.wx, s.iy, d.lb * (dobro if not d.travamentos else 1.0))):
             i = int(np.abs(w).argmax())
             flecha = float(w[i]) / (E * inercia * 1e3)
@@ -450,14 +556,19 @@ def _reacoes(e: Esforcos, esquema: str) -> tuple[float, float, float, float]:
 
 def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool) -> list[str]:
     a = []
-    if s.forma == "U":
-        a.append("Perfil U: a carga foi considerada no centro de cisalhamento. Se ela passa pela alma ou pela mesa, a torção não está incluída.")
-    if not d.mesa_contida and s.forma in ("I", "U"):
+    if s.forma in ("U", "Ue"):
+        a.append(f"Perfil {s.forma}: a carga foi considerada no centro de cisalhamento. Se ela passa pela alma ou pela mesa, a torção não está incluída.")
+    if not d.mesa_contida and s.forma in ("I", "U", "Ue", "Z", "Ze", "Cartola"):
         a.append("Flambagem lateral com a carga na meia altura da seção. Carga solta sobre a mesa de cima, sem travar a barra, é mais "
                  "desfavorável (5.4.2.3).")
     if d.travamentos and tem_my:
         a.append("Os travamentos laterais também servem de apoio à flexão no plano das mesas.")
-    if d.permanente.p or d.variavel.p or d.vento.p:
+    dobrada = do.e_dobrada(s)
+    if dobrada and not d.apoio:
+        a.append("Alma sem esmagamento: a barra está presa pela alma nos apoios. Mesa apoiada pede o comprimento do apoio.")
+    if d.corrente_tercas:
+        a.append("A corrente inclinada e a escora junto à cumeeira não estão verificadas.")
+    if not dobrada and (d.permanente.p or d.variavel.p or d.vento.p):
         a.append("A alma sob a carga concentrada e nos apoios (5.7) não está verificada.")
     if s.soldado:
         a.append("A solda entre a mesa e a alma não está verificada.")
@@ -465,7 +576,7 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool) -> list[str]:
 
 
 def calcular(d: DadosBarra) -> ResultadoBarra:
-    return _verificar(d, secao(d.perfil), buscar_aco(d.aco), _montar(d))
+    return _verificar(d, secao_da_barra(d.perfil), buscar_aco(d.aco), _montar(d))
 
 
 def perfis_da_familia(familia: str) -> list[pf.Perfil]:
@@ -481,8 +592,13 @@ def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | Non
             return None
         if altura_maxima is not None and p.h / 1000 > altura_maxima + TOL:
             continue
+        dados, s = replace(d, perfil=p.nome), secao(p.nome)
         try:
-            r = _verificar(replace(d, perfil=p.nome), secao(p.nome), aco, m)
+            if do.e_dobrada(s):
+                with do.limite_superior():                                        # poupa as faixas finitas de quem já não passa
+                    if _verificar(dados, s, aco, m).critica.aproveitamento > aproveitamento + 1e-6:
+                        continue
+            r = _verificar(dados, s, aco, m)
         except ba.NaoPrevisto:
             continue
         if r.critica.aproveitamento <= aproveitamento + 1e-6:

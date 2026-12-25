@@ -110,3 +110,33 @@ def test_memorial_traz_as_duas_figuras(calc, tmp_path):
     assert open(pdf, "rb").read(5) == b"%PDF-"
     pags, imagens = paginas("x", "B1", *lados_da_janela(calc))
     assert len(imagens) == 2 and "Flambagem lateral" in pags[1][1]
+
+
+def test_dobrado_sob_medida_com_terca(calc):
+    """MET.9: forma e medidas viram a designação, a terça chega ao cálculo e o Z simples não pede enrijecedor."""
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    assert calc.sob_medida.isVisibleTo(calc) and not calc.perfil.isVisibleTo(calc) and not calc.leve_bt.isEnabled()
+    assert calc.dados().perfil == "Ze 200 × 65 × 20 × 2,00" and calc.dados().aco == "NBR 6650 CF-30"
+    calc.succao_na_telha.setChecked(True)
+    calc.corrente_tercas.setValue(8)
+    calc.apoio.setValue(50)
+    d = calc.dados()
+    assert d.succao_na_telha and d.corrente_tercas == 8 and d.apoio == pytest.approx(0.05) and d.corrente_diametro == pytest.approx(0.0127)
+    assert calc.calcular() and calc.propriedades.item(3, 0).text().startswith("Centro de torção")
+    calc.forma.setCurrentIndex(calc.forma.findText("Z simples"))
+    assert calc.dados().perfil == "Z 200 × 65 × 2,00" and not calc.medidas[2].isEnabled()
+    calc.apoio.setValue(0)
+    calc.medidas[0].setValue(40)
+    calc.medidas[3].setValue(8)
+    calc.medidas[1].setValue(40)
+    assert calc.calcular()                                                 # h = 40 = 5·t: no limite do que se aceita
+    calc.medidas[1].setValue(30)
+    assert "sem sentido" in calc.erro.text() and not calc.calcular()
+
+
+@pytest.mark.parametrize("perfil", ["Ue 200 × 75 × 25 × 2,00", "U 150 × 50 × 3,00", "Ze 200 × 65 × 20 × 2,00", "Cartola 100 × 80 × 25 × 2,65"])
+def test_figuras_dos_dobrados(calc, perfil):
+    from estructo_ui.janelas import cenas_calculadoras as cenas
+    calc.escolher_perfil(perfil)
+    assert calc.dados().perfil == perfil and calc.calcular()
+    assert not calc.croqui.grab().isNull() and cenas.perfil_metalico(calc.croqui).pecas

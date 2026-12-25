@@ -71,7 +71,7 @@ AUTOMATICO = "automático"
 ESCORA_MAXIMA = 80.0                       # mm: maior altura oferecida para a escora da cumeeira
 ACO_DA_FAMILIA = {**dict.fromkeys((pf.U_LAMINADO, bc.DUPLA_CANTONEIRA), "ASTM A36"),
                   pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular",
-                  **dict.fromkeys((pf.U_DOBRADO, pf.UE_DOBRADO, bc.SOB_MEDIDA), "NBR 6650 CF-30")}
+                  **dict.fromkeys((pf.U_DOBRADO, pf.UE_DOBRADO, bc.CAIXAO_U, bc.CAIXAO_UE, bc.SOB_MEDIDA), "NBR 6650 CF-30")}
 ACAO_LINHAS = (("permanente", "Permanente G"), ("variavel", "Variável Q"), ("vento", "Vento V"))
 COLUNAS_REACOES = ("Ação (característica)", "Apoio esquerdo", "Apoio direito", "Momento à esquerda", "Momento à direita")
 APROVEITAMENTO = Qt.ItemDataRole.UserRole + 1
@@ -131,6 +131,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.resize(1550, 980)
         aplicar_estilo(self, so_folha=True)
         self.resultado: bc.ResultadoBarra | None = None
+        self._mef = None                                       # a janela de elementos finitos desta barra
         self.u_f, self.u_m, self.u_q = (un.unidade_de_apresentacao(g) for g in ("forca", "momento", "forca_por_comprimento"))
         d = bc.DadosBarra()
 
@@ -154,6 +155,12 @@ class CalculadoraPerfilMetalico(QWidget):
         self.leve_bt.setToolTip("Testa a família escolhida, do perfil mais leve ao mais pesado, e fica com o primeiro que atende")
         self.leve_bt.clicked.connect(lambda *_: self.achar_mais_leve())
         cabecalho.adicionar_acao(self.leve_bt)
+        self.mef_bt = QPushButton("Elementos finitos")
+        self.mef_bt.setObjectName("botaoPerfilMEF")
+        self.mef_bt.setMinimumHeight(40)
+        self.mef_bt.setToolTip("Verifica esta barra em cascas: tensões, modos de flambagem, carga de colapso e a solda entre a alma e as mesas")
+        self.mef_bt.clicked.connect(lambda *_: self.abrir_elementos_finitos())
+        cabecalho.adicionar_acao(self.mef_bt)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de perfil metálico", nome=lambda: self.nome.text().strip()).no_cabecalho(cabecalho)
         corpo = QWidget()
@@ -203,6 +210,14 @@ class CalculadoraPerfilMetalico(QWidget):
         self.aperto_normal = QCheckBox("Ligações com parafusos sem protensão")
         self.aperto_normal.setToolTip("Aperto normal: a flambagem no plano das mesas perde mais rigidez do que com solda ou protensão")
         self.so_dupla = (self.afastamento, self.ligacoes, self.aperto_normal)
+        self.solda = CampoSegmentado((("Intermitente", False), ("Contínua", True)), False)
+        self.solda.setToolTip("Entre os dois perfis do caixão, nas duas juntas. Intermitente: a flambagem local é a de cada perfil isolado. Contínua: a do tubo")
+        self.espacamento_solda = campo_numero(0.0, 3000.0, 0.0, 0, "mm")
+        self.espacamento_solda.setSpecialValueText("o maior que atende")
+        self.espacamento_solda.setToolTip("De eixo a eixo dos cordões intermitentes. O maior que atende sai nos avisos")
+        self.so_caixao = (self.solda, self.espacamento_solda)
+        self.por_uma_aba = QCheckBox("Comprimida, ligada só pela aba vertical")
+        self.por_uma_aba.setToolTip("Soma o momento da força na face da aba ligada, sem contar com o engastamento que a ligação dá nas pontas")
 
         self.esquema = QComboBox()
         self.esquema.addItems(bc.ESQUEMAS)
@@ -316,6 +331,7 @@ class CalculadoraPerfilMetalico(QWidget):
             "Perfil": secao_formulario("Perfil", "I", (
                 ("Nome da barra", self.nome), ("Família", self.familia), ("Perfil", self.campo_perfil), ("Aço", self.aco),
                 ("Afastamento entre elas", self.afastamento), ("Ligações intermediárias", self.ligacoes), (None, self.aperto_normal),
+                ("Solda entre os dois", self.solda), ("Espaçamento da solda", self.espacamento_solda), (None, self.por_uma_aba),
                 ("Procurar o mais leve em", self.busca), ("Altura máxima", self.altura_max))),
             "Barra": secao_formulario("Barra", "↔", (
                 ("Apoios", self.esquema), ("Vão ou comprimento", self.vao), ("Travamentos laterais", self.travamentos),
@@ -420,6 +436,11 @@ class CalculadoraPerfilMetalico(QWidget):
         form = self.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
         for w in self.so_dupla:
             form.setRowVisible(w, self.familia.currentText() == bc.DUPLA_CANTONEIRA)
+        forma = self.forma_do_perfil()
+        for w in self.so_caixao:
+            form.setRowVisible(w, forma in do.CAIXAS)
+        self.espacamento_solda.setEnabled(not self.solda.valor())
+        form.setRowVisible(self.por_uma_aba, forma == pd.L)
         self.secoes["Continuidade"].setVisible(self.esquema.currentText() == bc.CONTINUA)
         campos = (*self.transpasses, self.vao_extremo, self.espessura_extremo)
         for w, minimo in zip(campos, (2, 3, 4, 3, 3), strict=True):             # com 2 vãos há um apoio interno; com 3, dois iguais
@@ -430,10 +451,11 @@ class CalculadoraPerfilMetalico(QWidget):
             w.valueChanged.connect(self._entrada_mudou)
         for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao, self.forma, self.corrente_diametro, self.escora):
             w.currentIndexChanged.connect(self._entrada_mudou)
-        for w in (self.mesa_contida, self.peso_proprio, self.succao_na_telha, self.aperto_normal, self.inflexao_trava, self.alternar):
+        for w in (self.mesa_contida, self.peso_proprio, self.succao_na_telha, self.aperto_normal, self.inflexao_trava, self.alternar, self.por_uma_aba):
             w.toggled.connect(self._entrada_mudou)
         self.familia.currentIndexChanged.connect(self._familia_mudou)
         self.busca.escolhaAlterada.connect(self._entrada_mudou)
+        self.solda.escolhaAlterada.connect(self._entrada_mudou)
         self.nome.textChanged.connect(self._entrada_mudou)
         self.acoes.itemChanged.connect(self._entrada_mudou)
 
@@ -442,10 +464,10 @@ class CalculadoraPerfilMetalico(QWidget):
         """A lista do catálogo ou, no dobrado sob medida, a forma e as quatro medidas."""
         self.forma = QComboBox()
         for texto, f in (("Z enrijecido (Ze)", pd.ZE), ("U enrijecido (Ue)", pd.UE), ("Cartola", pd.CARTOLA), ("Z simples", pd.Z),
-                         ("U simples", pd.U)):
+                         ("U simples", pd.U), ("Cantoneira (L)", pd.L), ("Caixão de dois Ue", pd.CAIXA_UE), ("Caixão de dois U", pd.CAIXA_U)):
             self.forma.addItem(texto, f)
-        self.medidas = [campo_numero(a, b, v, c) for a, b, v, c in ((40, 600, 200, 0), (20, 300, 65, 0), (5, 100, 20, 0), (0.8, 8, 2, 2))]
-        for w, dica in zip(self.medidas, ("Altura", "Largura da mesa", "Enrijecedor de borda; na cartola, a aba", "Espessura"), strict=True):
+        self.medidas = [campo_numero(a, b, v, c) for a, b, v, c in ((20, 600, 200, 0), (20, 300, 65, 0), (5, 100, 20, 0), (0.8, 8, 2, 2))]
+        for w, dica in zip(self.medidas, ("Altura; na cantoneira, a aba vertical", "Largura da mesa; no caixão, a de um perfil; na cantoneira, a aba horizontal", "Enrijecedor de borda; na cartola, a aba", "Espessura"), strict=True):
             w.setToolTip(f"{dica} (mm, medida externa)" if w is not self.medidas[3] else "Espessura (mm)")
         self.sob_medida = QWidget()
         cs = QVBoxLayout(self.sob_medida)
@@ -468,6 +490,11 @@ class CalculadoraPerfilMetalico(QWidget):
         self.sob_medida.hide()
         return caixa
 
+    def forma_do_perfil(self) -> str:
+        """Dos dobrados que têm campos próprios; vazio nos outros."""
+        familia = self.familia.currentText()
+        return self.forma.currentData() if familia == bc.SOB_MEDIDA else {bc.CAIXAO_U: pd.CAIXA_U, bc.CAIXAO_UE: pd.CAIXA_UE}.get(familia, "")
+
     def nome_do_perfil(self) -> str:
         if self.familia.currentText() != bc.SOB_MEDIDA:
             return self.perfil.currentText()
@@ -475,7 +502,7 @@ class CalculadoraPerfilMetalico(QWidget):
 
     def _definir_sob_medida(self, nome: str) -> None:
         s = do.pela_designacao(nome)
-        for w, v in zip((self.forma, *self.medidas), (None, s.h, s.b, s.enrijecedor, s.tw), strict=True):
+        for w, v in zip((self.forma, *self.medidas), (None, s.h, s.b_perfil, s.enrijecedor, s.tw), strict=True):
             w.blockSignals(True)
             if v is None:
                 w.setCurrentIndex(w.findData(s.forma))
@@ -546,7 +573,9 @@ class CalculadoraPerfilMetalico(QWidget):
             corrente_tercas=self.corrente_tercas.value(), corrente_diametro=self.corrente_diametro.currentData(),
             espacamento_tercas=self.espacamento_tercas.value(), escora=self.escora.currentData(),
             afastamento=self.afastamento.value() / 1000, ligacoes=None if self.ligacoes.value() < 0 else self.ligacoes.value(),
-            aperto_normal=self.aperto_normal.isChecked(), numero_vaos=self.numero_vaos.value(), vao_extremo=self.vao_extremo.value() or None,
+            aperto_normal=self.aperto_normal.isChecked(), solda_continua=self.solda.valor(),
+            espacamento_solda=0.0 if self.solda.valor() else self.espacamento_solda.value() / 1000,
+            por_uma_aba=self.por_uma_aba.isChecked(), numero_vaos=self.numero_vaos.value(), vao_extremo=self.vao_extremo.value() or None,
             espessura_extremo=self.espessura_extremo.value() / 1000 or None,
             transpasses=tuple(w.value() / 1000 if w.isEnabled() else 0.0 for w in self.transpasses),
             rigidez_transpasse=self.rigidez_transpasse.value() / 100, inflexao_trava=self.inflexao_trava.isChecked(), alternar=self.alternar.isChecked())
@@ -556,12 +585,12 @@ class CalculadoraPerfilMetalico(QWidget):
         marcar_desatualizado(self.estado)
         try:
             d = self.dados()
-            s = bc.secao_da_barra(d.perfil, d.afastamento)
+            s = bc.secao_da_barra(d.perfil, d.afastamento, d.solda_continua)
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             return
         self.erro.setText("")
-        self.medidas[2].setEnabled(self.forma.currentData() not in (pd.U, pd.Z))
+        self.medidas[2].setEnabled(self.forma.currentData() not in do.SEM_BORDA)
         for w in (self.succao_na_telha, self.apoio, self.apoio_p):               # só a NBR 14762 usa
             w.setEnabled(do.e_dobrada(s))
         self.leve_bt.setEnabled(self.familia.currentText() != bc.SOB_MEDIDA or self.busca.valor())
@@ -595,6 +624,30 @@ class CalculadoraPerfilMetalico(QWidget):
         self.escolher_perfil(r.secao.nome)
         self._mostrar(r)
         return True
+
+    def abrir_elementos_finitos(self):
+        """MET.24: a barra da tela numa janela própria, em cascas. Cada abertura leva os dados de agora."""
+        from estructo.aco import perfil_malha
+        from estructo_ui.janelas.perfil_elementos_finitos import JanelaPerfilMEF
+        try:
+            d = self.dados()
+            d.validar()
+            if d.esquema == bc.CONTINUA:
+                raise ValueError("a terça contínua com transpasse ainda não é verificada por elementos finitos")
+            perfil_malha.contorno(bc.secao_da_barra(d.perfil, d.afastamento, d.solda_continua))
+        except ValueError as erro:
+            self.erro.setText(f"⚠ {str(erro)[:1].upper()}{str(erro)[1:]}")
+            return None
+        if self._mef is not None:
+            self._mef.close()
+        self._mef = JanelaPerfilMEF(d)
+        self._mef.show()
+        return self._mef
+
+    def closeEvent(self, evento) -> None:                       # noqa: N802 (nome do Qt)
+        if self._mef is not None:
+            self._mef.close()
+        super().closeEvent(evento)
 
     def _falhou(self, motivo: str) -> bool:
         self.erro.setText(f"⚠ {motivo}")

@@ -71,6 +71,9 @@ def sem_dados_inativos(dados: dict) -> dict:
     lê, e o processamento gravado antes da PRE.3 continua valendo); no metálico fica o tipo de estrutura."""
     if not dados.get("familias_consolo"):            # P.12e1c: o edifício sem consolo fica com a assinatura que tinha
         dados = {k: v for k, v in dados.items() if k != "familias_consolo"}
+    else:                                            # D-2972: o pino como o programa o cria não muda a assinatura de antes dele
+        from estructo.modelo.consolos import sem_pino_padrao
+        dados = {**dados, "familias_consolo": [sem_pino_padrao(f) for f in dados["familias_consolo"]]}
     if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
         dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
     if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças

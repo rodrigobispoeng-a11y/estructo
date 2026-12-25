@@ -19,15 +19,17 @@ from functools import lru_cache
 import numpy as np
 
 from estructo.aco import barras as ba
+from estructo.aco import monossimetricas as mono
 from estructo.aco.materiais import Aco, E
 from estructo.aco.materiais import aco as buscar_aco
-from estructo.aco.secoes import SecaoAco, secao
+from estructo.aco.secoes import SecaoAco, secao, secao_2l
 from estructo.modelo import perfis_metalicos as pf
 
 BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO = "Biapoiada", "Engastada e apoiada", "Biengastada", "Balanço"
 ESQUEMAS = (BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO)
 K_FLAMBAGEM = {BIAPOIADA: 1.0, ENGASTE_APOIO: 0.80, BIENGASTADA: 0.65, BALANCO: 2.10}       # valores de projeto (NBR 8800:2008, E.1)
-FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR)
+DUPLA_CANTONEIRA = "Dupla cantoneira em T"
+FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, DUPLA_CANTONEIRA, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR)
 # Tabela B.1: uso e denominador do vão (no balanço vale o dobro do comprimento)
 USOS = (("Viga de piso", 350.0), ("Viga ou terça de cobertura", 250.0), ("Travessa ou pilar de fechamento", 250.0),
         ("Viga que suporta pilar", 500.0))
@@ -37,6 +39,8 @@ PSI = (("Cobertura, depósito, garagem", (0.8, 0.7, 0.6)), ("Comercial, escritó
        ("Residencial", (0.5, 0.4, 0.3)))                                          # Tabela 2
 PSI_VENTO = (0.6, 0.3, 0.0)
 ESBELTEZ_COMPRESSAO, ESBELTEZ_TRACAO = 200.0, 300.0                               # 5.3.7 e 5.2.8
+ESBELTEZ_COMPONENTE = 300.0                 # 5.2.8.2: um dos perfis entre duas ligações, na tração
+LIGACOES_MAXIMAS = 60
 DIVISOES = 48
 TOL = 1e-9
 
@@ -81,6 +85,9 @@ class DadosBarra:
     area_liquida: float = 1.0               # Ae/Ag nas ligações, para a tração
     kx: float | None = None                 # None: pelo esquema
     ky: float | None = None                 # None: 1,0 entre travamentos; sem travamento, pelo esquema
+    afastamento: float = 0.008              # entre as duas cantoneiras: a espessura da chapa de ligação (m)
+    ligacoes: int | None = None             # ligações intermediárias da dupla cantoneira; None: o menor número que atende
+    aperto_normal: bool = False             # ligações intermediárias com parafusos sem protensão
 
     def validar(self) -> None:
         if self.vao <= 0:
@@ -93,6 +100,10 @@ class DadosBarra:
             raise ValueError("a carga concentrada está fora do vão")
         if not 0 < self.area_liquida <= 1:
             raise ValueError("a relação entre a área líquida efetiva e a bruta fica entre 0 e 1")
+        if self.afastamento < 0:
+            raise ValueError("o afastamento entre as cantoneiras não pode ser negativo")
+        if self.ligacoes is not None and self.ligacoes < 0:
+            raise ValueError("o número de ligações intermediárias não pode ser negativo")
 
     @property
     def lb(self) -> float:
@@ -271,6 +282,7 @@ class ResultadoBarra:
     servico: tuple[tuple[str, Esforcos], ...] = field(repr=False)
     reacoes: tuple[tuple[str, tuple[float, float, float, float]], ...]       # ação, (RE, RD em kN; ME, MD em kN·m)
     avisos: tuple[str, ...]
+    ligacoes: int | None = None             # intermediárias, na dupla cantoneira com força axial
 
     @property
     def ok(self) -> bool:
@@ -287,8 +299,40 @@ class ResultadoBarra:
 
 
 def massa(s: SecaoAco) -> float:
-    """kg/m publicada no catálogo."""
-    return pf.perfil(s.nome).massa
+    """kg/m publicada no catálogo; na dupla cantoneira, sem as chapas intermediárias."""
+    return perfil(s.nome).massa
+
+
+# --- catálogo da calculadora ----------------------------------------------------------------------------------------
+@lru_cache(maxsize=1)
+def catalogo() -> dict[str, pf.Perfil]:
+    """O catálogo mais as duplas cantoneiras, com as medidas e a massa do conjunto (sem o afastamento)."""
+    duplas = [replace(p, nome=f"2{p.nome}", familia=DUPLA_CANTONEIRA, forma="2L", b=2 * p.b, massa=2 * p.massa, area=2 * p.area)
+              for p in pf.catalogo().values() if p.familia == pf.CANTONEIRA]
+    return pf.catalogo() | {p.nome: p for p in duplas}
+
+
+def perfil(nome: str) -> pf.Perfil:
+    p = catalogo().get(nome)
+    return p if p is not None else pf.perfil(nome)
+
+
+@lru_cache(maxsize=512)
+def secao_da_barra(nome: str, afastamento: float = 0.0) -> SecaoAco:
+    p = perfil(nome)
+    if p.forma != "2L":
+        return secao(nome)
+    return replace(secao_2l(p.h / 1000, p.b / 2000, p.tf / 1000, afastamento, p.area / 2e4), nome=nome)
+
+
+def ligacoes_intermediarias(d: DadosBarra, s: SecaoAco, comprimida: bool) -> int:
+    """O número pedido ou o menor que atende: na compressão, duas e ℓ/rmín até 3/4 da esbeltez da barra (5.3.6.1); na
+    tração, ℓ/rmín até 300 (5.2.8.2)."""
+    if d.ligacoes is not None:
+        return d.ligacoes
+    klx, kly = d.comprimentos_de_flambagem
+    limite = min(0.75 * max(klx / s.rx, kly / s.ry), ESBELTEZ_COMPONENTE) if comprimida else ESBELTEZ_COMPONENTE
+    return min(max(math.ceil(d.vao / (limite * s.rmin_componente) - 1 - 1e-9), 2 if comprimida else 0), LIGACOES_MAXIMAS)
 
 
 GRAVIDADE = 9.80665e-3                      # kN/kg
@@ -367,7 +411,13 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     trechos = [(d.lb * i, d.lb * (i + 1)) for i in range(d.travamentos + 1)]
     ultimas = [(texto_da_combinacao(c), _somar(m, c, pp)) for c in m.ultimas]
     comprime, traciona = any(e.n > 1e-6 for _, e in ultimas), any(e.n < -1e-6 for _, e in ultimas)
-    n_c = ba.compressao(s, aco, klx, kly) if comprime else None
+    ligacoes = ligacoes_intermediarias(d, s, comprime) if s.forma == "2L" and (comprime or traciona) else None
+    if not comprime:
+        n_c = None
+    elif s.forma == "2L":
+        n_c = mono.compressao_composta(s, aco, klx, kly, d.vao / (ligacoes + 1), None, d.aperto_normal, ligacoes)
+    else:
+        n_c = ba.compressao(s, aco, klx, kly)
     n_t = ba.tracao(s, aco, d.area_liquida * s.area) if traciona else None
     tem_my = any(np.abs(e.my).max() > 1e-6 for _, e in ultimas)
     r_my = ba.flexao_y(s, aco) if tem_my else None
@@ -375,6 +425,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     k1 = K_FLAMBAGEM[BALANCO] if d.esquema == BALANCO else 1.0                     # C.2.2: comprimento real; no balanço, KL
     nex, ney = (math.pi ** 2 * E * i / (k1 * comp) ** 2 * 1e3 for i, comp in ((s.ix, d.vao), (s.iy, d.lb)))
     contida = ba.flexao_x(s, aco, 0.0) if d.mesa_contida else None
+    um_eixo = s.forma == "2L"                                                     # a resistência muda com o sinal do momento
     for combo, e in ultimas:
         n = e.n
         n_rd = 1.0
@@ -398,8 +449,12 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
             mx = np.where(dentro, b1x * e.mx, 0.0)
             if np.abs(mx).max() <= 1e-6 and not tem_my:
                 continue
-            livre = ba.flexao_x(s, aco, b - a, _cb(d, e, a, b))
-            lados = ((mx, livre),) if contida is None else ((np.maximum(mx, 0), contida), (np.minimum(mx, 0), livre))
+            cb = _cb(d, e, a, b)
+            if contida is None and not um_eixo:
+                lados = ((mx, ba.flexao_x(s, aco, b - a, cb)),)
+            else:
+                lados = ((np.maximum(mx, 0), contida or ba.flexao_x(s, aco, b - a, cb)),
+                         (np.minimum(mx, 0), ba.flexao_x(s, aco, b - a, cb, comprime_em_cima=False)))
             for valores, r in lados:
                 _forca(pior, MX, e, valores, r, "kN·m", combo, "5.4.2 e Anexo D")
                 if abs(n) <= 1e-6 and not tem_my:
@@ -417,6 +472,11 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
         lx, ly = (klx / s.rx, kly / s.ry) if comprime else (d.vao / s.rx, d.lb / s.ry)
         pior(Verificacao("Esbeltez", max(lx, ly), limite, "", max(lx, ly) / limite, "—", f"eixo {'x' if lx >= ly else 'y'}", None,
                          "5.3.7" if comprime else "5.2.8", (ba.Passo("λx", lx), ba.Passo("λy", ly))))
+    if ligacoes is not None and traciona:
+        entre = d.vao / (ligacoes + 1)
+        lam = entre / s.rmin_componente
+        pior(Verificacao("Esbeltez entre ligações", lam, ESBELTEZ_COMPONENTE, "", lam / ESBELTEZ_COMPONENTE, "—", "uma cantoneira", None, "5.2.8.2",
+                         (ba.Passo("ℓ", entre, "m"), ba.Passo("rmín", s.rmin_componente * 100, "cm"))))
     servico = [(texto_da_combinacao(c), _somar(m, c, pp)) for c in m.servico]
     permanentes = _somar(m, {a: v for a, v in m.servico[0].items() if a in (PP, G)}, pp) if any(a in (PP, G) for a in m.servico[0]) \
         else servico[0][1] * 0.0
@@ -424,7 +484,8 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     reacoes = tuple((nome, _reacoes(m.acoes[a] * (pp if a == PP else 1.0), d.esquema)) for a, nome, tem in (
         (PP, "Peso próprio", d.peso_proprio), (G, "Permanente", not d.permanente.nula), (Q, "Variável", not d.variavel.nula),
         (V, "Vento", not d.vento.nula)) if tem)
-    return ResultadoBarra(d, s, aco, tuple(sorted(pior.itens.values(), key=lambda v: -v.aproveitamento)), tuple(ultimas), tuple(servico), reacoes, tuple(_avisos(d, s, tem_my)))
+    return ResultadoBarra(d, s, aco, tuple(sorted(pior.itens.values(), key=lambda v: -v.aproveitamento)), tuple(ultimas), tuple(servico), reacoes,
+                          tuple(_avisos(d, s, tem_my, ligacoes)), ligacoes)
 
 
 def _flechas(pior: _Pior, d: DadosBarra, s: SecaoAco, servico: list[tuple[str, Esforcos]], permanentes: Esforcos) -> None:
@@ -448,8 +509,14 @@ def _reacoes(e: Esforcos, esquema: str) -> tuple[float, float, float, float]:
     return float(e.vy[0]), -float(e.vy[-1]), float(e.mx[0]), float(e.mx[-1])
 
 
-def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool) -> list[str]:
+def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = None) -> list[str]:
     a = []
+    if ligacoes is not None:
+        cada = f"{d.vao / (ligacoes + 1):.2f}".replace(".", ",")
+        onde = f"com {ligacoes} ligaç{'ão intermediária' if ligacoes == 1 else 'ões intermediárias'}, a cada {cada} m" if ligacoes else \
+            "sem ligações intermediárias"
+        a.append(f"Dupla cantoneira {onde}. Nas pontas, as duas são ligadas com solda ou parafusos protendidos (5.3.6.2). A força axial "
+                 "foi considerada no centroide do conjunto.")
     if s.forma == "U":
         a.append("Perfil U: a carga foi considerada no centro de cisalhamento. Se ela passa pela alma ou pela mesa, a torção não está incluída.")
     if not d.mesa_contida and s.forma in ("I", "U"):
@@ -465,24 +532,24 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool) -> list[str]:
 
 
 def calcular(d: DadosBarra) -> ResultadoBarra:
-    return _verificar(d, secao(d.perfil), buscar_aco(d.aco), _montar(d))
+    return _verificar(d, secao_da_barra(d.perfil, d.afastamento), buscar_aco(d.aco), _montar(d))
 
 
 def perfis_da_familia(familia: str) -> list[pf.Perfil]:
-    return [p for p in pf.catalogo().values() if p.familia == familia]
+    return [p for p in catalogo().values() if p.familia == familia]
 
 
 def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | None = None, aproveitamento: float = 1.0,
               cancelar: Callable[[], bool] | None = None) -> ResultadoBarra | None:
     """O primeiro perfil que atende, do mais leve ao mais pesado das famílias; None se nenhum atende."""
     m, aco, familias = _montar(d), buscar_aco(d.aco), set(familias)
-    for p in sorted((p for p in pf.catalogo().values() if p.familia in familias), key=lambda p: (p.massa, p.h)):
+    for p in sorted((p for p in catalogo().values() if p.familia in familias), key=lambda p: (p.massa, p.h)):
         if cancelar is not None and cancelar():
             return None
         if altura_maxima is not None and p.h / 1000 > altura_maxima + TOL:
             continue
         try:
-            r = _verificar(replace(d, perfil=p.nome), secao(p.nome), aco, m)
+            r = _verificar(replace(d, perfil=p.nome), secao_da_barra(p.nome, d.afastamento), aco, m)
         except ba.NaoPrevisto:
             continue
         if r.critica.aproveitamento <= aproveitamento + 1e-6:

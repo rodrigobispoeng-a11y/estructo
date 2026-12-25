@@ -69,3 +69,25 @@ def reacoes(r) -> dict[str, dict[str, Reacao]]:
 
 def reacao_do_caso(unitarias: dict, caso: str, ponta: str) -> Reacao | None:
     return unitarias["PP" if caso == "PP" else "carga"].get(ponta)
+
+
+@lru_cache(maxsize=64)
+def _por_trecho(dados: tuple) -> dict[str, dict[str, tuple]]:
+    """{ponta: {trecho: (força, momento) nos eixos da escada, por kN de carga em planta nele}} dos lances e do patamar solto."""
+    e = an.EscadaEspecial(*dados)
+    m = an.gerar_malha(e, an.tamanho_da_malha(e, TAMANHO))
+    _m, casos = an.analisar(e, m, casos=tuple(an.partes_da_acidental(e, m)))
+    return {ponta: {caso.removeprefix("Q "): tuple(tuple(-float(v) / c.carga for v in x) for x in c.reacoes[ponta])
+                    for caso, c in casos.items()} for ponta in ("pe", "topo")}
+
+
+def reacoes_do_conjunto(c) -> dict[str, Reacao]:
+    """{trecho: Reacao} na ponta do `NoConjunto` (D-3006), por kN de carga vertical no trecho. O peso próprio de cada peça é uniforme em
+    planta, como a carga por área: um caso por peça serve aos dois. No giro para a direita o motor é espelhado em y, e o momento, que é
+    um pseudovetor, troca o sinal de x e de z."""
+    (ux, uy), s = c.sentido, -1.0 if c.direita else 1.0
+    saida = {}
+    for trecho, (f, m) in _por_trecho(astuple(c.escada))[c.ponta].items():
+        fy, mx = s * f[1], s * m[0]
+        saida[trecho] = Reacao((ux * f[0] - uy * fy, uy * f[0] + ux * fy, f[2]), (ux * mx - uy * m[1], uy * mx + ux * m[1], s * m[2]))
+    return saida

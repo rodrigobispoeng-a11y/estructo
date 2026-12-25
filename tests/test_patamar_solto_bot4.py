@@ -83,6 +83,7 @@ def _das_escadas(snap):
 def test_patamar_solto_e_pontas():
     _proj, ed, tipo = _caso()
     assert ae.patamares_soltos(ed, tipo.id, 1) == {"L1": 1}
+    tipo.escadas[1].espessura = 0.12             # espessuras diferentes não formam o conjunto da D-3006: vale a divisão da D-1428
     pontas = {(p.nome, p.ponta): p for p in ae.pontas(ed)}
     assert pontas[("E1", "topo")].fator == 0.0 and pontas[("E2", "pé")].fator == 0.0
     for chave in (("E1", "pé"), ("E2", "topo")):
@@ -91,7 +92,13 @@ def test_patamar_solto_e_pontas():
     assert grelha.niveis_da_planta(ed, tipo.id) == [0, 2]
 
 
-def test_pontas_de_fora_levam_lance_e_metade_do_patamar():
+@pytest.mark.parametrize("juntos", [True, False])
+def test_pontas_de_fora_levam_lance_e_metade_do_patamar(juntos, monkeypatch):
+    """Com os lances iguais a análise do conjunto (D-3006) dá a mesma vertical da divisão da D-1428, que fica para quando os lances e o
+    patamar não formam um conjunto."""
+    from estructo.escadas_especiais import com_patamar as cp
+    if not juntos:
+        monkeypatch.setattr(cp, "conjuntos", lambda *a, **k: ([], []))
     proj, ed, tipo = _caso()
     for nivel, viga in ((2, "VE2"), (0, "V4")):
         g = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, tipo.id, nivel=nivel), tipo.id)
@@ -99,7 +106,7 @@ def test_pontas_de_fora_levam_lance_e_metade_do_patamar():
         soma, alvos = _das_escadas(g)
         assert soma == pytest.approx({"PP": PP_LANCE + PP_PATAMAR / 2, "Permanente": REV_PATAMAR / 2}, rel=1e-6)
         assert alvos == {viga}
-        assert "K9-ESCADA-PATAMAR" in {d.codigo for d in g.diagnosticos}
+        assert ("K9-ESCADA-ESPECIAL" if juntos else "K9-ESCADA-PATAMAR") in {d.codigo for d in g.diagnosticos}
 
 
 def test_grelha_do_patamar_nao_para_e_avisa():

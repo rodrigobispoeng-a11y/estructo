@@ -402,6 +402,23 @@ def de_consolo(d, nome: str, motivo: str, elemento_id: str = "", pavimento_id: s
                      elemento_id, pavimento_id)
 
 
+def de_calice(d, nome: str, motivo: str, elemento_id: str = "", pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O cálice recusado (PRE.14): a planta e o corte em x, com o pilar. `d`: `concreto.calice.DadosCalice`."""
+    def centrado(x: float, y: float) -> list:
+        return _ret(-x / 2, -y / 2, x / 2, y / 2)
+    topo, e, i, fundo = d.altura + d.colarinho, d.ext_x / 2, d.furo_x / 2, max(d.fundo, 0.0)
+
+    def meio(s: int) -> list:                        # da base ao fundo do furo, no lado de sinal s
+        b = min(d.borda("x", s) or e, e + 0.5)
+        plano = min(d.plano("x", s), max(b, e))                                                # a rampa da sapata chanfrada
+        return [(s * x, z) for x, z in ((b, 0.0), (b, d.topo_da_base("x", s * b)), (plano, d.altura), (e, d.altura), (e, topo), (i, topo), (i, fundo))]
+    corte = meio(1) + meio(-1)[::-1]
+    pe = topo - d.lemb
+    vistas = [Vista("PLANTA", contornos=[centrado(d.ext_x, d.ext_y), centrado(d.furo_x, d.furo_y)], pilares=[centrado(d.hx, d.hy)]),
+              Vista("CORTE", contornos=[corte], pilares=[_ret(-d.hx / 2, pe, d.hx / 2, topo + 0.2)])]
+    return documento(nome, "armadura_calice", "calice", vistas, ESCALA_PILAR, motivo, elemento_id, pavimento_id)
+
+
 def _ret(x0, y0, x1, y1) -> list:
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
@@ -459,6 +476,20 @@ def de_escada_que_gira(escada, motivo: str, pavimento_id: str = "", multiplicado
     contorno, linhas, perfis = em.contorno_e_corte(escada)
     vistas = [Vista("", [contorno], linhas=linhas)] + [Vista(f"Corte {x}-{x}", [p]) for x, p in zip("AB", perfis)]
     doc = documento(escada.nome, "armadura_escada", em.TIPO, vistas, ESCALA_ESCADA, motivo, escada.id, pavimento_id, empilhar=True)
+    doc.multiplicador = max(1, int(multiplicador))
+    marcar_multiplicador(doc)
+    return doc
+
+
+def de_escada_com_patamar(conjunto, motivo: str, multiplicador: int = 1) -> dd.DocumentoDesenho:
+    """VI.10e8: os dois lances e o patamar que só eles sustentam, quando o cálculo em conjunto não passa."""
+    from estructo.aplicacoes import escada_com_patamar as ecp
+    from estructo.aplicacoes import escada_especial_modelo as em
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    contornos, linhas, perfis = ecp.contorno_e_corte(conjunto)
+    vistas = [Vista("", contornos, linhas=linhas)] + [Vista(f"Corte {x}-{x}", [p]) for x, p in zip("AB", perfis)]
+    doc = documento(conjunto.nome, "armadura_escada", em.TIPO, vistas, ESCALA_ESCADA, motivo, conjunto.ids[0], conjunto.pavimento.id,
+                    empilhar=True)
     doc.multiplicador = max(1, int(multiplicador))
     marcar_multiplicador(doc)
     return doc

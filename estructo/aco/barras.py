@@ -3,15 +3,17 @@
 Entrada em metros (`SecaoAco`, comprimentos) e MPa (`Aco`); saída em kN e kN·m, já dividida por γa1 ou γa2. Cada
 resistência devolve os estados-limite calculados e os números da conta, para a memória. σr = 0,30·fy (D.2.8-e).
 
-Fora daqui: formados a frio (NBR 14762), flexão de cantoneira simples (a norma remete a outro procedimento), I
-monossimétrico e T fletidos, e a edição de 2008 (MET.6). Nesses casos sai `NaoPrevisto`, nunca um número.
+A flexão do T, da dupla cantoneira e do I de mesas diferentes está em `monossimetricas.py`.
+
+Fora daqui: formados a frio (NBR 14762), flexão de cantoneira simples (a norma remete a outro procedimento) e a edição de
+2008 (MET.6). Nesses casos sai `NaoPrevisto`, nunca um número.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 
-from estructo.aco.materiais import E, G, GAMA_A1, GAMA_A2, Aco
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN
@@ -53,6 +55,8 @@ def _laminada_ou_soldada(s: SecaoAco) -> None:
 
 def altura_plana(s: SecaoAco) -> float:
     """h da alma: entre as mesas, menos os raios nos laminados e tubos (5.1.2.2, 5.4.3.1.1)."""
+    if s.mesas:
+        return s.h - s.mesas[0][1] - s.mesas[1][1]
     return s.h - 2 * s.raio if s.forma == "TR" else s.h - 2 * s.tf - 2 * s.raio
 
 
@@ -103,12 +107,17 @@ def elementos(s: SecaoAco, aco: Aco) -> list[Elemento]:
                 Elemento("alma", altura_plana(s), s.tw, 2, 1.40 * raiz, *_TUBO)]
     if s.forma == "L":
         return [Elemento("aba", s.h, s.tw, 1, 0.45 * raiz, *_AL), Elemento("aba", s.b, s.tf, 1, 0.45 * raiz, *_AL)]
+    if s.forma == "2L":                     # abas com chapa espaçadora: as mesmas da cantoneira isolada
+        aba = (s.b - s.folga) / 2
+        return [Elemento("aba", s.h, s.tw, 2, 0.45 * raiz, *_AL), Elemento("aba", aba, s.tf, 2, 0.45 * raiz, *_AL)]
     if s.forma not in ("I", "U", "T"):
         return []
     mesa = 0.64 * raiz * math.sqrt(kc(s)) if s.soldado else 0.56 * raiz
     b = s.b if s.forma == "U" else s.b / 2
     if s.forma == "T":
         return [Elemento("mesa", b, s.tf, 2, mesa, *_AL), Elemento("alma", s.h, s.tw, 1, 0.75 * raiz, *_AL)]
+    if s.mesas:
+        return [*(Elemento("mesa", bf / 2, tf, 2, mesa, *_AL) for bf, tf in s.mesas), Elemento("alma", altura_plana(s), s.tw, 1, 1.49 * raiz, *_AA)]
     return [Elemento("mesa", b, s.tf, 2 if s.forma == "U" else 4, mesa, *_AL),
             Elemento("alma", altura_plana(s), s.tw, 1, 1.49 * raiz, *_AA)]
 
@@ -239,16 +248,20 @@ def _mesa(s: SecaoAco, fy: float) -> tuple[float, float, float, float]:
     return lam, lp, 0.83 * math.sqrt(E / (0.7 * fy)), 0.69 * E / lam ** 2
 
 
-def flexao_x(s: SecaoAco, aco: Aco, lb: float, cb: float = 1.0) -> Resistencia:
-    """Momento no plano da alma. `lb` é a distância (m) entre travamentos laterais; zero, travamento contínuo."""
+def flexao_x(s: SecaoAco, aco: Aco, lb: float, cb: float = 1.0, comprime_em_cima: bool = True) -> Resistencia:
+    """Momento no plano da alma. `lb` é a distância (m) entre travamentos laterais; zero, travamento contínuo.
+    `comprime_em_cima` só muda o T, o 2L (mesa em cima) e o I de mesas diferentes."""
     _laminada_ou_soldada(s)
     fy, raiz = aco.fy, math.sqrt(E / aco.fy)
     if s.forma == "TC":
         return _flexao_tubo_circular(s, aco)
     if s.forma == "TR":
         return _flexao_tubo_retangular(s, aco, s.h, s.b, s.wx, s.zx, s.ix, s.ry if s.ix > s.iy * 1.0001 else None, lb, cb)
-    if s.forma not in ("I", "U") or s.y0:
-        raise NaoPrevisto(f"flexão da seção {s.forma} {'monossimétrica ' if s.forma == 'I' else ''}fora do que está implementado")
+    if s.forma in ("T", "2L") or s.mesas:
+        from estructo.aco import monossimetricas as mono
+        return mono.flexao_x(s, aco, lb, cb, comprime_em_cima)
+    if s.forma not in ("I", "U"):
+        raise NaoPrevisto(f"flexão da seção {s.forma} fora do que está implementado")
     alma = altura_plana(s) / s.tw
     if alma > 5.70 * raiz:
         return _flexao_alma_esbelta(s, aco, lb, cb, alma)
@@ -418,6 +431,10 @@ def cortante_y(s: SecaoAco, aco: Aco, enrijecedores: float = SEM_ENRIJECEDOR, lv
         if s.h / s.tw > 260:
             raise NaoPrevisto("alma do T com b/t acima de 260 (5.4.3.3)")
         return _cortante(s.h * s.tw, s.h / s.tw, 1.2, aco.fy, "5.4.3.3")
+    if s.forma == "2L":
+        if s.h / s.tw > 260:
+            raise NaoPrevisto("aba da cantoneira com b/t acima de 260 (5.4.3.4)")
+        return _cortante(2 * s.h * s.tw, s.h / s.tw, 1.2, aco.fy, "5.4.3.4")
     if s.forma == "L":
         raise NaoPrevisto("cortante de cantoneira simples")
     a = enrijecedores / h

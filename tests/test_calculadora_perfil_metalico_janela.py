@@ -110,3 +110,23 @@ def test_memorial_traz_as_duas_figuras(calc, tmp_path):
     assert open(pdf, "rb").read(5) == b"%PDF-"
     pags, imagens = paginas("x", "B1", *lados_da_janela(calc))
     assert len(imagens) == 2 and "Flambagem lateral" in pags[1][1]
+
+
+def test_dupla_cantoneira_mostra_os_campos_dela(calc):
+    calc.show()
+    assert not calc.ligacoes.isVisible()
+    calc.familia.setCurrentText(bc.DUPLA_CANTONEIRA)
+    assert calc.ligacoes.isVisible() and calc.afastamento.isVisible() and calc.dados().ligacoes is None
+    _acao(calc, 0, 0, "0,02")
+    _acao(calc, 1, 0, "0,02")
+    _acao(calc, 0, 3, "3,00")
+    calc.vao.setValue(2.0)
+    calc.ligacoes.setValue(3)
+    calc.afastamento.setValue(10.0)
+    assert calc.achar_mais_leve() and calc.resultado.ligacoes == 3 and calc.resultado.secao.folga == 0.010
+    from estructo_ui.janelas import cenas_calculadoras as cenas
+    com_chapas = len(cenas.perfil_metalico(calc.croqui).pecas)
+    calc.croqui.resultado = None
+    assert com_chapas > len(cenas.perfil_metalico(calc.croqui).pecas)
+    calc.familia.setCurrentIndex(0)
+    assert not calc.ligacoes.isVisible()

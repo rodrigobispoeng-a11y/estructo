@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout
 
 from estructo import unidades as un
 from estructo.concreto import consolo as cs
+from estructo.concreto import pino_consolo as pn
 from estructo_ui.entrada import CampoSegmentado
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador,
@@ -107,6 +108,15 @@ class CalculadoraConsolo(QWidget):
         self.sigma_adm.setToolTip("Automática: 7 MPa na simples; 8 a 15 MPa na fretada, pelo lado a. Confira o catálogo do "
                                   "fabricante")
 
+        q = pn.DadosPino()
+        self.usar_pino = QCheckBox("Pino do consolo na viga")
+        self.usar_pino.setToolTip("Barra em L no meio da largura, engastada no consolo e grauteada na bainha da viga")
+        self.pino_phi = campo_numero(10, 40, q.phi, 1, "mm")
+        self.pino_x = cm(q.x, 1, 300)
+        self.pino_x.setToolTip("Da face do pilar ao eixo do pino. A menos de 4 diâmetros da ponta ele não conta; até 6, conta em parte")
+        self.pino_altura = cm(q.altura, 1, 200)
+        self.pino_altura.setToolTip("Quanto o pino sobe acima do topo do consolo")
+
         self.gama_f = campo_numero(1, 2, d.gama_f, 2)
         self.gama_n = campo_numero(1, 2, d.gama_n, 2)
         self.gama_n.setToolTip("Coeficiente de ajustamento da ligação (NBR 9062)")
@@ -135,6 +145,9 @@ class CalculadoraConsolo(QWidget):
                 ("Dureza Shore A", self.dureza), ("Desloc. permanente", self.ug),
                 ("Desloc. variável", self.uq), ("Rotação permanente", self.tg), ("Rotação variável", self.tq),
                 ("Tensão admissível", self.sigma_adm))),
+            "Pino": secao_formulario("Pino", "┴", (
+                (None, self.usar_pino), ("Diâmetro", self.pino_phi), ("Distância à face", self.pino_x),
+                ("Altura acima do consolo", self.pino_altura))),
             "Critérios": secao_formulario("Critérios", "⚙", (
                 ("γf", self.gama_f), ("γn", self.gama_n), ("Hk mínima", self.hk_min),
                 ("Costura: menor bitola", self.phi_costura), ("Costura: maior espaçamento", self.s_costura)),
@@ -237,6 +250,7 @@ class CalculadoraConsolo(QWidget):
         self.direta.escolhaAlterada.connect(self._entrada_mudou)
         self.usar_almofada.toggled.connect(self._ao_mudar_almofada)
         self.fretada.currentIndexChanged.connect(self._ao_mudar_almofada)
+        self.usar_pino.toggled.connect(self._ao_mudar_almofada)
         self._ligar_campos_da_almofada()
         if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
             self.calcular()
@@ -250,6 +264,8 @@ class CalculadoraConsolo(QWidget):
             w.setEnabled(usar)
         for w in (self.camadas, self.chapa, self.cob_v, self.cob_l):
             w.setEnabled(usar and bool(self.fretada.valor()))
+        for w in (self.pino_phi, self.pino_x, self.pino_altura):
+            w.setEnabled(self.usar_pino.isChecked())
 
     def _ao_mudar_almofada(self, *_args) -> None:
         self._ligar_campos_da_almofada()
@@ -267,12 +283,14 @@ class CalculadoraConsolo(QWidget):
             self.ug.value() / 1000, self.uq.value() / 1000, self.tg.value() / 1000, self.tq.value() / 1000,
             self.sigma_adm.value(), int(self.camadas.value()) if self.fretada.valor() else 0, self.chapa.value() / 1000,
             self.cob_v.value() / 1000, self.cob_l.value() / 1000) if self.usar_almofada.isChecked() else None
+        pino = pn.DadosPino(self.pino_phi.value(), self.pino_x.value() / 100, self.pino_altura.value() / 100,
+                            *((almofada.altura, (almofada.a, almofada.b)) if almofada else ())) if self.usar_pino.isChecked() else None
         return cs.DadosConsolo(
             self.nome.text().strip() or "CS1", self.b.value() / 100, self.comprimento.value() / 100,
             self.h_ponta.value() / 100, self.h_misula.value() / 100, self.a.value() / 100, self.pilar.value() / 100,
             self.cobrimento.value() / 100, self.fck.value(), fg, fq, hg, hq, self.hk_min.value(), self.gama_f.value(),
             self.gama_n.value(), self.concretagem.currentData(), bool(self.direta.valor()), self.phi_costura.currentData(),
-            self.s_costura.value() / 100, almofada)
+            self.s_costura.value() / 100, almofada, pino)
 
     def _forca(self, v: float) -> str:
         return f"{un.formatar_numero(un.de_interna(v, 'forca', self.u_forca), 2)} {self.u_forca}"
@@ -314,7 +332,9 @@ class CalculadoraConsolo(QWidget):
         self.resumo.setText(
             f"{d.nome}: consolo {r.tipo}, a/d = {n(d.a / r.d, 2)}, d = {n(100 * r.d, 1)} cm. Vd = {self._forca(r.vd)}, "
             f"Hd = {self._forca(r.hd)}. Tirante: {n(r.as_v, 2)} cm² da vertical + {n(r.as_h, 2)} cm² da horizontal; mínimo "
-            f"{n(r.as_min, 2)} cm².")
+            f"{n(r.as_min, 2)} cm²."
+            + (f" Pino ø{cs.texto(d.pino.phi)}: resiste a {self._forca(r.pino.rd)} na horizontal"
+               + ("." if r.pino.resiste else ", menos que Hd, mas o atrito da almofada basta." if r.pino.ok else ", menos que Hd: não basta.") if r.pino is not None else ""))
         self._preencher(self.tabela, r.verificacoes)
         self._preencher(self.tabela_almofada, r.almofada.verificacoes if r.almofada is not None else ())
         self.abas.setTabEnabled(1, r.almofada is not None)

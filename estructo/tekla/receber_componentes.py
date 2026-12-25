@@ -83,9 +83,9 @@ def do_modelo(r) -> dict[str, Feito]:
     return feitos
 
 
-def montar(r, chapas=()) -> None:
-    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação. O componente que já está lá solto continua solto, para nada entrar em dobro."""
-    feitos = {g: f for g, f in do_modelo(r).items() if not _ja_solto(r, f, chapas)}
+def montar(r, chapas=(), ligacoes=()) -> None:
+    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação, e `ligacoes` dele. O componente que já está lá solto continua solto, para nada entrar em dobro."""
+    feitos = {g: f for g, f in do_modelo(r).items() if not _ja_solto(r, f, chapas, ligacoes)}
     if not feitos:
         return
     prontas, soltas, motivos = Counter(), Counter(), Counter()
@@ -116,13 +116,17 @@ def montar(r, chapas=()) -> None:
         r.avisos.append("Por que ficaram soltas: " + _lista(motivos) + ".")
 
 
-def _ja_solto(r, f: Feito, chapas) -> bool:
+def _ja_solto(r, f: Feito, chapas, ligacoes) -> bool:
     """Alguma chapa dele está no edifício, e nenhuma numa ligação: a ligação pode ter deixado enrijecedores soltos ao lado."""
     de_ligacao = set()
     for c in f.chapas:
         ids = {chave_da_peca(i)[0] for p in r.origem[c.id] for i in p.dados.get("vinculo") or ()}
         de_ligacao |= {dela for q, dela in chapas if q.id in ids or mesma_chapa(c, q, NA_ESPESSURA if dela else TOL)}
-    return de_ligacao == {False}
+    if de_ligacao != {False}:
+        return False
+    # a viga soldada não tem chapa própria: vale a ligação daqui entre as mesmas peças
+    ligadas = {chave_da_peca(i)[0] for q in f.ligadas for p in r.origem.get(q, ()) for i in (*(p.dados.get("vinculo") or ()), p.dados.get("id")) if i}
+    return not any(x.tipo == lm.VIGA_SOLDADA and set(x.pecas) <= ligadas for x in ligacoes)
 
 
 def _solta(soltas: Counter, motivos: Counter, f: Feito, certo: str, motivo) -> None:
@@ -470,7 +474,7 @@ def _comeco(d: dict, q, o, X, Y, Z) -> float | None:
             canto = (d["minimo"] if X[k] > 0 else d["maximo"])[k]
             meia = (p.b * abs(Y[k]) + p.h * abs(Z[k])) / 2
             saida.append((canto - 1000.0 * o[k] + float(np.sign(X[k])) * meia) / X[k])
-    if len(saida) > 1 and len(_recortes_de(d)) > 1:                     # com as duas mesas recortadas, o canto é o da alma
+    if len(saida) > 1 and sum(math.dist(c, o) < PERTO_DO_RECORTE for c in _recortes_de(d)) > 1:                     # com as duas mesas recortadas, o canto é o da alma
         return None
     return float(np.mean(saida)) if np.ptp(saida) < JUNTO + 0.5 else None
 

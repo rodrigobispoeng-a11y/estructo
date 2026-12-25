@@ -13,8 +13,9 @@ soldas com as medidas que os componentes têm no Tekla 2025.
 **Conferido com a leitura do Tekla 2025** (25/12, 38 casos): 15 viraram ligação, 19 ficaram soltos com o motivo e em 4 o componente não montou.
 Os casos da viga na mesa do pilar saíram com o pilar girado errado pelo roteiro; o roteiro foi corrigido e a leitura nova está pendente.
 
-**Revisão**: reprovou duas vezes. Na primeira, solda, furo, aço e folga diferentes entravam sem aviso, e a placa de base de 500 × 450 lançada como barra vinha
-com 450 × 450. Na segunda, a correção dobrava os parafusos no «Atualizar» de uma ligação com enrijecedor solto ao lado. Tudo corrigido, com teste, e a
+**Revisão**: reprovou três vezes. Na primeira, solda, furo, aço e folga diferentes entravam sem aviso, e a placa de base de 500 × 450 lançada como barra vinha
+com 450 × 450. Na segunda, a correção dobrava os parafusos no «Atualizar» de uma ligação com enrijecedor solto ao lado. Na terceira, o mesmo com
+as soldas da viga soldada. Tudo corrigido, com teste, e o último caso repetido com o roteiro da revisão; não houve quarta rodada. Depois da primeira correção, a
 leitura real passou de novo pela importação: os mesmos 15 casos, com a placa de base na medida certa.
 
 **Pendências**

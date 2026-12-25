@@ -437,3 +437,53 @@ def test_recorte_longe_da_ligacao_nao_conta(g):
             q["p"] = [q["p"][0], q["p"][1] + 4000.0, q["p"][2]]
     _novo, avisos = tekla_para_edificio(lido)
     assert any("as mesas são recortadas aqui, e no Tekla não" in a for a in avisos), avisos
+
+
+@pytest.mark.parametrize("caso", ("falta um", "outro aço"))
+def test_atualizar_viga_soldada_com_enrijecedor_solto(g, caso):
+    """A viga soldada em três partes (alma e mesas) entra com uma solda só, e não volta a três na mesma leitura."""
+    from estructo.modelo import comandos as cmd
+    from estructo.tekla.atualizar import planejar
+    g.p1.angulo += math.pi / 2
+    [x] = fazer(g, lgm.VIGA_SOLDADA, g.v1, g.p1)
+    lido = copy.deepcopy(do_tekla(g.e, x))
+    enr = _do_componente(lido)
+    guids = {p["guid"] for p in enr}
+    [solda] = [s for s in lido["soldas"] if not guids & {s["principal"], s["secundaria"]}]
+    lido["soldas"] += [{**copy.deepcopy(solda), "guid": f"PARTE{k}"} for k in (1, 2)]
+    if caso == "falta um":
+        lido["pecas"].remove(enr[0])
+    else:
+        enr[0]["material"] = "A572-GR.50"
+    novo, _a = tekla_para_edificio(copy.deepcopy(lido))
+    assert [y.tipo for y in novo.ligacoes_metalicas] == [lgm.VIGA_SOLDADA]
+    for _vez in range(2):
+        r = planejar(novo, copy.deepcopy(lido))
+        assert r.diferenca.vazia, r.linhas
+        cmd.aplicar(novo, r.diferenca)
+        novo.ponte_tekla = r.registro()
+
+
+@pytest.mark.parametrize("quais, medida", ((("em cima", "outra ponta"), True), (("em cima", "embaixo"), False)))
+def test_folga_com_a_viga_recortada_fora_dos_eixos(quais, medida):
+    """A caixa do sólido girado só dá a ponta se o canto dela é o de uma mesa inteira: com as duas recortadas, não se mede."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from estructo.modelo import perfis_metalicos as pf
+    from estructo.tekla.receber_componentes import _comeco
+    nome, c = "W 310 × 38,7", math.sqrt(0.5)
+    p = pf.perfil(nome)
+    X, Y, Z = np.array([c, c, 0.0]), np.array([-c, c, 0.0]), np.array([0.0, 0.0, 1.0])
+    cantos = np.array([s * X + y * Y + z * Z for s in (18.0, 5000.0) for y in (-p.b / 2, p.b / 2) for z in (-p.h / 2, p.h / 2)])
+    lugar = {"em cima": 40.0 * X + 150.0 * Z, "embaixo": 40.0 * X - 150.0 * Z, "outra ponta": 4960.0 * X + 150.0 * Z}
+    d = {"minimo": cantos.min(axis=0).tolist(), "maximo": cantos.max(axis=0).tolist(),
+         "cortes": [{"classe": "ContourPlate", "contorno": [{"p": lugar[q].tolist()}]} for q in quais]}
+    lida = _comeco(d, SimpleNamespace(nome=nome), np.zeros(3), X, Y, Z)
+    assert lida == pytest.approx(18.0) if medida else lida is None
+
+
+def test_largura_da_chapa_com_virgula_no_perfil():
+    from estructo.tekla.receber_ligacoes import _secao_da_barra_chata
+    assert _secao_da_barra_chata({"perfil": "PL12,7*500"}, [450.0, 12.7]) == (12.7, 500.0)

@@ -11,25 +11,26 @@ from estructo_ui.ribbon_dados import (
     _p,
 )
 
+# R.13 (24/12/2026): «IFC» (3 comandos) e «Coordenação» (4) numa aba só
 ETAPA = Etapa(8, "BIM", "vista3d", (
-    AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
+    AbaRibbon("IFC e coordenação", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
                                           _p("bim.importar_ifc", "Importar IFC", "importar_ifc"))),
                       # 28/11/2026 (Eng. Rodrigo): o 3D da estrutura em DXF
                       GrupoRibbon("DXF", (_g("bim.exportar_dxf_3d", "Exportar 3D em DXF", "exportar_dxf_3d",
-                                             palavras=("3DFACE", "AutoCAD", "SketchUp", "Revit")),)))),
-    AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
+                                             palavras=("3DFACE", "AutoCAD", "SketchUp", "Revit")),)),
+                      GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
                                                               "compatibilizacao",
                                                               palavras=("EST × HID", "EST × ARQ", "interferências")),
-                                                           # 28/11/2026: estrutura × IFC das disciplinas
-                                                           _p("bim.interferencias", "Interferências", "interferencia",
-                                                              palavras=("clash", "conflitos", "tubos", "furos")),
                                                            _g("bim.bcf", "BCF", "bcf",
                                                               palavras=("conflitos", "coordenação")),
                                                            # 27/11/2026: capturas e anotações entram sozinhas
                                                            _g("bim.relatorio_compatibilizacao",
                                                               "Relatório de compatibilização", "relatorio_compat",
                                                               palavras=("PDF", "capturas", "marcações",
-                                                                        "disciplinas")))),)),
+                                                                        "disciplinas")),
+                                                           # 28/11/2026: estrutura × IFC das disciplinas
+                                                           _p("bim.interferencias", "Interferências", "interferencia",
+                                                              palavras=("clash", "conflitos", "tubos", "furos")))),)),
     # 11/12/2026 (Eng. Rodrigo, «esses menus do TQS ficaram confusos»): a aba em dois caminhos, cada um da esquerda
     # para a direita na ordem dos passos. «Obra feita no TQS»: trazer um projeto pronto do TQS e conferir; «Armaduras do
     # TQS»: usar os ferros dele; «Calcular no TQS»: este edifício vai ao TQS, volta com os resultados e as mudanças.

@@ -9,7 +9,7 @@ from estructo.mef import malha_solidos as ms
 from estructo.mef import modelo as mo
 from estructo_ui.mef.paineis import elementos, numero
 
-FORMULACAO_SOLIDOS = ("<p>Sólidos em hexaedros de oito nós com modos incompatíveis (Wilson e Taylor), a formulação do elemento sólido do "
+FORMULACAO_SOLIDOS = ("<p>Sólidos em hexaedros de oito nós com modos incompatíveis (Wilson e Ibrahimbegovic, 1990), a formulação do elemento sólido do "
                       "SAP2000.</p>")
 
 
@@ -35,7 +35,8 @@ def _entrada(m: mo.Modelo, figura: str, elementos: str = "") -> str:
          elementos or "<p>Barras de pórtico com " + ("" if m.cortante_barras else "a deformação por cortante desprezada" if m.barras else "")
          + ("deformação por cortante (Timoshenko)" if m.cortante_barras else "")
          + "; cascas planas de quatro nós, com membrana de rotação no plano (Wilson, 2002, cap. 9) e placa de "
-         "Kirchhoff-Mindlin discreto (Batoz e Ben Tahar, 1982; Katili, 1993), as formulações do SAP2000.</p>"
+         "Kirchhoff discreto (Batoz e Ben Tahar, 1982) ou, nas espessas, com a deformação por cortante (Wilson, 2002, cap. 8), as "
+         "formulações do SAP2000.</p>"
          + (FORMULACAO_SOLIDOS if m.solidos else "")
          + ("<p>Combinações em segunda ordem geométrica (P-Δ): equilíbrio na posição deslocada, com a força normal de cada uma. A "
             "rigidez é a dos materiais como informados, sem redução pela fissuração.</p>" if m.p_delta and not elementos else ""),

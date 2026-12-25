@@ -593,6 +593,7 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
     phi = float(dm._crit(projeto, edificio, "puncao_bitola", pav.id))
     minima = str(dm._crit(projeto, edificio, "puncao_armadura_minima", pav.id))
     crit = pp.Criterios(kn_por_tf=dm.KN_POR_TF, gama_f=1.0, fyk=par.fyk, rho_das_barras=False, detalhe_estribo=estilo,
+                        momento_em_C=dm._sim(dm._crit(projeto, edificio, "puncao_momento_no_contorno_c", pav.id)),
                         armadura_obrigatoria=minima in dm.ARMADURA_MINIMA,
                         obrigatoria_modo=dm.ARMADURA_MINIMA.get(minima, pp.OBRIGATORIA_CONTORNO))
     aberto = dm._sim(dm._crit(projeto, edificio, "puncao_radier_contorno_aberto", pav.id))
@@ -617,12 +618,12 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             if ang:
                 rho = [min(rho)] * 2                 # barras globais num pilar girado (D-506)
             cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
-            if cp.circular and cp.posicao != "interno":
-                raise dm.ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
             borda = None
-            if aberto and not cp.circular:
+            if aberto:
                 pontos = [dm._girar(q, -ang, centro) if ang else q for q in ((float(z[0]), float(z[1])) for z in laje.contorno)]
                 borda = tuple(((x - centro[0]) * 100.0, (y - centro[1]) * 100.0) for x, y in pontos)
+            if cp.circular and cp.posicao != "interno":
+                dm.conferir_circular_no_bordo(pilar.nome, cp.diametro, borda)
             entrada = calc.Entrada(cp, calc.Laje(h=laje.espessura * 100.0, dx=dx, dy=dy, fck=par.fck, rho_x=rho[0], rho_y=rho[1],
                                                  cobrimento=par.cobrimento * 100.0),
                                    dm.carregamentos(es, frozenset() if borda is not None else cp.livres), calc.ArmaduraPuncao(tipo, phi),

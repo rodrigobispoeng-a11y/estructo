@@ -60,6 +60,7 @@ class VigaProcessada:
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
     avisos: list[str] = field(default_factory=list)
+    sem_barra: tuple[str, ...] = ()   # D-2707: trechos com momento e nenhuma barra (`armacao.sem_barra`); não atende
     ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
 
     @property
@@ -75,7 +76,8 @@ class VigaProcessada:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
-                                     fissuracao=self.fissuracao, ligacao=self.ligacao)
+                                     fissuracao=self.fissuracao, sem_barra=tuple(self.sem_barra),
+                                     ligacao=self.ligacao)
 
 
 @dataclass
@@ -570,7 +572,14 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         vp.erro = str(erro)
         return
     if vp.erro_calculo is None:
-        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        # D-2707: com os critérios da armação; sem eles o porta-estribos ancorado não contava e saía aviso falso
+        par_arm = parametros_armacao(projeto, edificio, v)
+        barras = vp.armacao.barras
+        if getattr(v, "armadura_tqs", None):          # as do TQS vêm sem o MRd por barra: sem a marca «resistiam 0,00»
+            barras = [replace(b, mrd_barra=1e-3) if b.papel == am.PRINCIPAL and b.mrd_barra <= 0 else b for b in barras]
+        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(barras, vp.dimensionamento, par_arm))
+        if barras is vp.armacao.barras:               # no desenho do TQS a falta fica só no aviso (a ponta dele é a referência)
+            vp.sem_barra = am.sem_barra(barras, vp.dimensionamento, par_arm)
         if secao_peca.trabalha_como_peca(edificio, v) and lig.solidarizada(v):
             if proc.ligacoes is None:
                 proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())
@@ -760,6 +769,21 @@ def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int |
     if not freq:
         return esforco
     return replace(esforco, diagramas=tuple(esforco.diagramas) + tuple(freq))
+
+
+def esforco_do_peso_proprio(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> EsforcoViga | None:
+    """PRE.11a (D-2925): o esforço da viga pré-moldada na montagem, sem γf: o caso do peso próprio (peça, laje e capa), que a grelha
+    resolve com a viga articulada. None sem a grelha ou sem esse caso."""
+    from estructo.analitico import combinacoes as cm
+    snap = getattr(proc, "snapshot", None)
+    if snap is None or "PP" not in proc.resultados or all(c.id != "PP" for c in snap.casos):
+        return None
+    soma = cm.CombinacaoAnalise("montagem", cb.ELU, (("PP", 1.0),))
+    try:
+        esforco = lt.esforco_do_solver(snap, proc.resultados, [soma], viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    except (lt.ErroLeitura, ValueError, KeyError):
+        return None
+    return esf.em_verdadeira_grandeza(esforco, 1.0 / math.cos(vp.entrada.inclinacao)) if vp.entrada.inclinacao else esforco
 
 
 def _fissuracao(projeto, edificio, viga, vp: VigaProcessada, esforco: EsforcoViga | None = None) -> None:

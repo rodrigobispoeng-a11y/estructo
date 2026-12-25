@@ -1,7 +1,7 @@
 """SE.4: modelo de RADIER da validação Estructo × TQS. Radier de 12 × 7 m e 60 cm sobre o solo (kv 20.000 kN/m³), seis pilares
 40 × 40 que nascem nele, dois pisos de vigas 20 × 50 e lajes maciças de 15 cm, C30, Modelo VI, sem vento. Nada aqui é projeto.
 
-Uso: python -m tools.obra_padrao_radier_tqs [destino.estr] [bordo]
+Uso: python -m tools.obra_padrao_radier_tqs [destino.estr] [bordo | estacas]
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from estructo.modelo import Edificio, Obra, Pavimento, Projeto, arquivo
-from estructo.modelo.elementos import CargaAplicada, Laje, Pilar, Viga, converter_pilar_antigo, sincronizar_lances
+from estructo.modelo.elementos import CargaAplicada, EstacaRadier, Laje, Pilar, Viga, converter_pilar_antigo, sincronizar_lances
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Obra-padrao-radier-TQS" + arquivo.EXTENSAO)
 NOME = "RADIER"                                # no TQS: EST-RADIER
@@ -55,11 +55,23 @@ def projeto_radier_bordo() -> Projeto:
     return projeto_radier(pilares=PILARES_BORDO, lados=(14.0, 8.0), nome="RADIER-3")
 
 
+def projeto_radier_estacas(horizontal: float = 0.0) -> Projeto:
+    """SE.5g (D-2853): o radier estaqueado do EST-RADIER-EST, com seis estacas de 40 cm e 12 m e 5000 tf/m, para a ida ao TQS. A E2 fica num
+    cruzamento da malha de propósito. Com `horizontal` (tf/m), as duas últimas têm 50 cm e molas em X e Y."""
+    proj = projeto_radier(nome="RADIER-IDA")
+    pontos = ((3.43, 1.07), (3.5, 3.5), (3.5, 6.0), (8.5, 1.0), (8.5, 3.5), (8.5, 6.0))
+    proj.edificios[0].pavimentos[0].lajes[0].estacas = [
+        EstacaRadier(f"E{i}", x=x, y=y, comprimento=12.0, mola_vertical=5000.0 * TF, mola_horizontal=horizontal * TF if i > 4 else 0.0,
+                     diametro=0.50 if horizontal and i > 4 else 0.40) for i, (x, y) in enumerate(pontos, 1)]
+    return proj
+
+
 def main(argv: list[str]) -> int:
     destino = Path(argv[1]) if len(argv) > 1 else DESTINO
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.unlink(missing_ok=True)
-    print(f"Gravado: {arquivo.salvar(projeto_radier_bordo() if argv[2:] == ['bordo'] else projeto_radier(), destino)}")
+    projeto = {"bordo": projeto_radier_bordo, "estacas": projeto_radier_estacas}.get(argv[2] if len(argv) > 2 else "", projeto_radier)()
+    print(f"Gravado: {arquivo.salvar(projeto, destino)}")
     return 0
 
 

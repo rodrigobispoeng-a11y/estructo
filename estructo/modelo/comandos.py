@@ -259,8 +259,8 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
         pavimento_id = ""
     if tipo == "Pilar":
         el.sincronizar_lances(edificio, objeto)
-    if tipo in ("Muro", "Escada", "CortinaEstacas"):    # P.6c7d e K.10: níveis vinculados e apoios (P.6h1)
-        _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
+    if tipo in ("Muro", "Escada", "CortinaEstacas") or tipo == "Laje" and objeto.rampa:    # P.6c7d e K.10: níveis
+        _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])                      # e apoios (P.6h1; VI.10e7)
     if tipo == "VistaFolha" and any(v.documento_id == objeto.documento_id for v in edificio.vistas_folha):
         # pedido do Eng. Rodrigo (04/12/2026 18h56 Cuiabá): o mesmo desenho duas vezes nas folhas duplicaria o detalhe
         raise ComandoRecusado(f"{objeto.nome or 'o desenho'} já está numa folha: o mesmo desenho não entra duas vezes")
@@ -289,7 +289,7 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         el.sincronizar_lances(edificio, depois)
     if tipo in ("CargaPontual", "CargaReservatorio") and "pontos" in campos:   # D-466, D-470
         _conferir_posicao_da_carga(edificio, pav_id, depois)
-    if tipo in ("Muro", "Escada", "CortinaEstacas"):    # P.6c7d e K.10: níveis vinculados e apoios (P.6h1)
+    if tipo in ("Muro", "Escada", "CortinaEstacas") or tipo == "Laje" and depois.rampa:    # P.6c7d, K.10 e VI.10e7
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
@@ -344,12 +344,12 @@ FORA_DA_COPIA = {
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
     "Laje": {"contorno", "furos", "estacas", "vigas_contorno", "ponto_titulo", "marcas_nivel",
-             "cargas_lineares", "rampa", "rampa_apoiada"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
+             "cargas_lineares", "rampa", "rampa_apoiada", "nivel_inicio", "nivel_fim"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
-    "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica"},
-    "Sapata": {"origem", "angulo", "pilares"},         # P.6i1: como o bloco
-    "Tubulao": {"origem", "angulo", "pilares"},
+    "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica", "sondagem"},
+    "Sapata": {"origem", "angulo", "pilares", "sondagem"},         # P.6i1: como o bloco
+    "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
@@ -719,6 +719,8 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         if tipo != "Laje":
             continue
+        if obj.rampa:                                    # D-2918: a rampa é dona do contorno dela
+            continue
         # 07/12/2026: a laje sem a lista (importada ou lançada sem ela) fica presa às vigas e bordos que a apoiam
         pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
         apoios = apoios_da_laje(obj, pav.vigas if pav else (), pav.bordos if pav else ())
@@ -778,7 +780,7 @@ def mover_titulo_da_laje(edificio, ident: str, deslocamento) -> Diferenca:
     entre vigas e bordos leva a laje para ele (contorno das vigas do painel, título automático). Largado na própria
     laje ou fora de um painel vazio, só o deslocamento do título muda (como antes)."""
     tipo, pav_id, _, obj = localizar(edificio, ident)
-    if tipo == "Laje" and deslocamento is not None and len(obj.contorno) >= 3:
+    if tipo == "Laje" and deslocamento is not None and len(obj.contorno) >= 3 and not obj.rampa:       # D-2918
         c = pg.centroide(obj.contorno)
         ponto = (c[0] + float(deslocamento[0]), c[1] + float(deslocamento[1]))
         if pg.ponto_no_poligono(ponto, obj.contorno) == pg.FORA:
@@ -1155,7 +1157,8 @@ def _sem_lajes_soltas(edificio, alterados: list) -> tuple[list, list[str]]:
     novos = {e.id: e.depois for e in alterados}
     saida, soltas = [], []
     for e in alterados:
-        if not isinstance(e.antes, el.Laje) or len(e.antes.contorno) < 3 or e.antes.contorno == e.depois.contorno:
+        if not isinstance(e.antes, el.Laje) or len(e.antes.contorno) < 3 or e.antes.contorno == e.depois.contorno \
+                or e.antes.rampa:                       # D-2918: a rampa se estica sozinha
             saida.append(e)
             continue
         pav = next((p for p in edificio.pavimentos if p.id == e.pavimento_id), None)
@@ -1572,10 +1575,12 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
                      apagados=(apagado,))
 
 
-def _lados_da_viga(viga) -> tuple[float, float]:
-    """Deslocamentos das duas faces em relação ao eixo, pela normal à esquerda do sentido (mesma convenção de
-    `geometria.solidos.faixa_viga`): (direita, esquerda)."""
-    b, e = float(viga.b), float(viga.excentricidade)
+def _lados_da_viga(viga, trecho: int) -> tuple[float, float]:
+    """Deslocamentos das duas faces do trecho em relação ao eixo, pela normal à esquerda do sentido (mesma convenção de
+    `geometria.solidos.faixa_viga`): (direita, esquerda). A largura e a excentricidade do trecho valem sobre as da viga."""
+    from estructo.modelo.trechos_viga import secao_do_trecho
+    secao = secao_do_trecho(viga, trecho)
+    b, e = secao["b"], secao["exc"]
     if viga.alinhamento == "Face superior":
         return (-b + e, e)
     if viga.alinhamento == "Face inferior":
@@ -1596,17 +1601,17 @@ def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
         raise ComandoRecusado(f"{viga.nome} não é uma viga")
     _sem_excecao_de_eixo(viga)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
-    trechos = [(a, b) for a, b in zip(pontos, pontos[1:]) if math.dist(a, b) > pg.TOL]
+    trechos = [(k, a, b) for k, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.dist(a, b) > pg.TOL]
     if not trechos:
         raise ComandoRecusado("viga sem eixo")
     px, py = map(float, ponto_viga)
 
     def dist_trecho(t):
-        (ax, ay), (bx, by) = t
+        _k, (ax, ay), (bx, by) = t
         dx, dy = bx - ax, by - ay
         u = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
         return math.hypot(px - ax - u * dx, py - ay - u * dy)
-    (ax, ay), (bx, by) = min(trechos, key=dist_trecho)
+    indice, (ax, ay), (bx, by) = min(trechos, key=dist_trecho)
     comp = math.hypot(bx - ax, by - ay)
     d = ((bx - ax) / comp, (by - ay) / comp)
     n = (-d[1], d[0])
@@ -1617,7 +1622,7 @@ def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
     if abs(d[0] * (ry - qy) - d[1] * (rx - qx)) / ca > math.sin(ANGULO_PARALELO):
         raise ComandoRecusado("a face escolhida não é paralela à viga")
     t_clique = (px - ax) * n[0] + (py - ay) * n[1]
-    face = min(_lados_da_viga(viga), key=lambda s_: abs(s_ - t_clique))
+    face = min(_lados_da_viga(viga, indice), key=lambda s_: abs(s_ - t_clique))
     t_alvo = (qx - ax) * n[0] + (qy - ay) * n[1]
     delta = t_alvo - face
     if abs(delta) <= pg.TOL:
@@ -3288,6 +3293,12 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
             novo.apoios = apoios_da_copia(novo.apoios, mapa, pilares_no_destino)
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            if novo.rampa:                             # VI.10e7: fica o nível da própria planta que o destino também tem
+                numeros = {None, *(a.numero for a in destino.niveis_auxiliares)}
+                for campo in ("nivel_inicio", "nivel_fim"):
+                    nivel = getattr(novo, campo)
+                    if nivel is not None and (nivel.pavimento is not None or nivel.auxiliar not in numeros):
+                        setattr(novo, campo, None)
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, "")
         elif isinstance(novo, el.FuroViga):

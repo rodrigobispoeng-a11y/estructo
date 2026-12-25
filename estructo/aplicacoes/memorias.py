@@ -528,7 +528,8 @@ def auditoria_do_memorial(registro, memorias) -> list:
         linhas.append([rgp.TITULOS.get(chave, chave or "Outros"), str(len(ms)), me.pior(m.situacao for m in ms),
                        assinatura[:8] or "—", aceite])
     secoes.append(me.Secao("Conferência dos grupos", [me.Tabela(
-        ["Grupo", "Elementos", "Situação no memorial", "Assinatura", "Aceite do engenheiro"], linhas)]))
+        ["Grupo", "Elementos", "Situação no memorial", "Assinatura", "Aceite do engenheiro"], linhas,
+        larguras=[0.19, 0.16, 0.23, 0.15, 0.27])]))
     nomes = {m.elemento_id: m.elemento for m in memorias}
     try:
         central = Central.de_dicionario(registro.avisos or {})

@@ -194,6 +194,7 @@ def test_plastificacao_nao_depende_da_malha():
     assert plast and all(math.dist(*_pontos(s, b)) == pytest.approx(0.10, abs=1e-9) for b in plast)
 
 
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")    # no TQS a ponta da laje lisa no bordo plastifica (D-2739)
 def test_laje_lisa_nao_plastifica_no_pilar():
     """G13 (pilar dentro da laje) fica para o K.3d: na laje lisa nenhuma barra sai com a inércia dividida."""
     proj, ed, cob, _laje = _caso(espacamento=0.5, vigas=())

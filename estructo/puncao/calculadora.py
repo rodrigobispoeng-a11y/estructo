@@ -58,7 +58,7 @@ class DadosPuncaoIsolada:
     nome: str = "P1"
     b: float = 0.40                       # m, pilar ao longo de x
     h: float = 0.40                       # m, pilar ao longo de y
-    diametro: float | None = None         # m; preenchido = circular (só interno no CalcPunc)
+    diametro: float | None = None         # m; preenchido = circular (aqui só interno: sem o contorno da laje, D-2738)
     posicao: str = "interno"              # chave de `parametros.POSICOES`
     # P.12b6: pilar em L (D29 a D37 do CalcPunc): b e h são as dimensões totais; tx a aba vertical (medida em x), ty a
     # horizontal (medida em y), orientação = quadrante da reentrância (NE, NO, SO, SE); None = retangular

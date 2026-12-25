@@ -184,7 +184,7 @@ def test_equilibrio_com_o_peso_dobrado_no_transpasse():
 
 @pytest.mark.parametrize("troca, trecho", [
     ({"transpasses": (0.2, 0.2, 0.2)}, "1,5"), ({"perfil": "W 200 × 26,6"}, "dobrado"), ({"numero_vaos": 1}, "dois vãos"),
-    ({"variavel": bc.Carga(p=2.0)}, "concentrada"), ({"permanente": bc.Carga(n=2.0)}, "axial"), ({"transpasses": (3.0, 3.2, 3.2)}, "vão"),
+    ({"variavel": bc.Carga(p=2.0)}, "concentrada"), ({"transpasses": (3.0, 3.2, 3.2)}, "vão"),
     ({"espessura_extremo": 0.00265, "transpasses": (0, 0, 0)}, "transpasse")])
 def test_entrada_sem_sentido_diz_o_motivo(troca, trecho):
     with pytest.raises(ValueError, match=trecho):

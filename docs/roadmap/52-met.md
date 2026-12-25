@@ -38,6 +38,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 =======
 - [ ] MET.9d Cantoneira dobrada e seção caixão
 >>>>>>> origin/main
+- [x] MET.9f Parafusos do transpasse e do suporte da terça contínua (`aco/parafusos_transpasse.py`, D-3068) e terça com força axial, com a
+  compressão da corrente inclinada na terça da cumeeira (D-3069). Pronto com ok visual
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**

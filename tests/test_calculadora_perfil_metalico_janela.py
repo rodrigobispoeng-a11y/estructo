@@ -240,3 +240,35 @@ def test_diagrama_de_flecha_da_cantoneira_igual_a_verificacao(calc, travamentos)
     for plano, nome in ((cr.PLANO_ALMA, "Flecha"), ("mesas", "Flecha lateral")):
         barra.ver(plano=plano, combinacao=cr.ENVOLTORIA)
         assert max(abs(c).max() for c in barra.curvas()[2][3]) == pytest.approx(vistas[nome], rel=0.01)
+
+
+def test_parafusos_do_transpasse_e_cumeeira_na_janela(calc):
+    """MET.9f: a seção dos parafusos só aparece na contínua; os campos chegam ao cálculo, com a força axial e a terça da cumeeira."""
+    calc.show()
+    assert not calc.secoes["Parafusos"].isVisible() and not calc.carga_cumeeira.isEnabled()
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    calc.esquema.setCurrentText(bc.CONTINUA)
+    assert calc.secoes["Parafusos"].isVisible()
+    for i in range(2):
+        _acao(calc, i, 0, "0,03")
+    _acao(calc, 2, 0, "0")
+    _acao(calc, 2, 3, "0,5")
+    calc.inclinacao.setValue(6.0)
+    calc.corrente_tercas.setValue(6)
+    calc.espacamento_tercas.setValue(1.5)
+    assert calc.carga_cumeeira.isEnabled()
+    calc.carga_cumeeira.setValue(50)
+    calc.parafusos_suporte.setValue(3)
+    d = calc.dados()
+    assert (d.parafuso_diametro, d.parafuso_classe, d.parafusos_ponta, d.parafusos_suporte) == (0.0127, "ASTM A307", 2, 3)
+    assert (d.parafuso_entre, d.parafuso_borda, d.carga_cumeeira) == (0.0, 0.04, 0.5)
+    assert calc.calcular() and not calc.barra.grab().isNull()
+    nomes = {v.nome for v in calc.resultado.verificacoes}
+    assert {"Parafusos do transpasse", "Furos do transpasse", "Parafusos do suporte", "Furos do suporte", "Compressão", bc.AXIAL,
+            "Terça da cumeeira"} <= nomes
+    calc.parafuso_diametro.setCurrentIndex(0)
+    assert not calc.parafuso_classe.isEnabled() and calc.calcular()
+    assert not {n for n in (v.nome for v in calc.resultado.verificacoes) if "arafusos" in n}
+    calc.parafuso_diametro.setCurrentIndex(1)
+    calc.parafuso_classe.setCurrentText("ASTM A325")
+    assert not calc.calcular() and "não existe" in calc.erro.text()

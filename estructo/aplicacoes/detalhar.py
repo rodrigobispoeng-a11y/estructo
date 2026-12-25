@@ -637,6 +637,12 @@ def _consolos(projeto, edificio, grelhas=None, pavimentos=None):
     return cdm.documentos(projeto, edificio, grelhas, pavimentos)
 
 
+def _calices(ctx):
+    """PRE.14: o cálice dos pilares pré-moldados com as ações na base (`calices_do_modelo`)."""
+    from estructo.aplicacoes import calices_do_modelo as cam
+    return cam.documentos(ctx.projeto, ctx.edificio, ctx.sapatas, ctx.blocos, ctx.pilares)
+
+
 def _pecas(projeto, edificio):
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
     return pd.documentos(edificio, getattr(projeto, "criterios", ()) or ()), []
@@ -807,6 +813,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _cabos_lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     _det("consolos", "Consolos (reação das vigas)", {("armadura_consolo", "consolo")},
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
+    _det("calices", "Cálices dos pilares pré-moldados", {("armadura_calice", "calice")}, _calices),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
          lambda c: _pecas(c.projeto, c.edificio)),

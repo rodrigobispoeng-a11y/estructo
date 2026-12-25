@@ -402,6 +402,21 @@ def de_consolo(d, nome: str, motivo: str, elemento_id: str = "", pavimento_id: s
                      elemento_id, pavimento_id)
 
 
+def de_calice(d, nome: str, motivo: str, elemento_id: str = "", pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O cálice recusado (PRE.14): a planta e o corte em x, com o pilar. `d`: `concreto.calice.DadosCalice`."""
+    def centrado(x: float, y: float) -> list:
+        return _ret(-x / 2, -y / 2, x / 2, y / 2)
+    lado = min(max(d.lado_x, d.ext_x), d.ext_x + 1.0)
+    topo, e, i, b = d.altura + d.colarinho, d.ext_x / 2, d.furo_x / 2, lado / 2
+    fundo = max(d.fundo, 0.0)
+    corte = [(-b, 0.0), (b, 0.0), (b, d.altura), (e, d.altura), (e, topo), (i, topo), (i, fundo), (-i, fundo), (-i, topo), (-e, topo),
+             (-e, d.altura), (-b, d.altura)]
+    pe = topo - d.lemb
+    vistas = [Vista("PLANTA", contornos=[centrado(d.ext_x, d.ext_y), centrado(d.furo_x, d.furo_y)], pilares=[centrado(d.hx, d.hy)]),
+              Vista("CORTE", contornos=[corte], pilares=[_ret(-d.hx / 2, pe, d.hx / 2, topo + 0.2)])]
+    return documento(nome, "armadura_calice", "calice", vistas, ESCALA_PILAR, motivo, elemento_id, pavimento_id)
+
+
 def _ret(x0, y0, x1, y1) -> list:
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 

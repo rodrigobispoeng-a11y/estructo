@@ -112,6 +112,7 @@ class ProcessamentoSapatas:
     avisos: list[str] = field(default_factory=list)
     alavancas: dict[str, AlavancaProcessada] = field(default_factory=dict)
     corridas: dict[str, CorridaProcessada] = field(default_factory=dict)
+    bases: dict = field(default_factory=dict)   # PRE.14: `calices_do_modelo.bases_dos_pilares`
 
     def ordenadas(self) -> list[SapataProcessada]:
         return sorted(self.sapatas.values(), key=lambda s: chave_natural(s.nome))
@@ -429,7 +430,9 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1,
     else:
         for item, args in tarefas:
             item.resultado = _sapata_serial(edificio, args)
-    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc, corridas)
+    from estructo.aplicacoes.calices_do_modelo import bases_dos_pilares
+    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc, corridas,
+                                bases_dos_pilares(edificio, acoes.combinacoes, acoes.acoes))
 
 
 def _sapata_serial(edificio, args):

@@ -54,8 +54,8 @@ from estructo.geometria.solidos import caixa_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import (APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
-                                       secoes_ao_longo, trechos_do_pilar)
+from estructo.modelo.elementos import (ALVEOLAR, APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
+                                       secoes_ao_longo, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_final_da_peca
 
@@ -2283,6 +2283,8 @@ class _Gerador:
                 b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True)
             else:
                 b_rigidez = largura
+            if da_vigota and c in self._nerv.get("larguras_dos_paineis", ()):                # PRE.8: a do próprio painel
+                largura = b_rigidez = self._nerv["larguras_dos_paineis"][c]
             if mac and c in mac:
                 largura = b_rigidez = mac[c]
             elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
@@ -2369,8 +2371,10 @@ class _Gerador:
                 # (FOR0005M da obra-padrão: barra de 0,01 m com I/40 e a laje inteira dali até a face); a inércia
                 # equivalente num trecho só (D-377) só vale sob momento constante e, no canto V10/V5, mudava a
                 # distribuição do cortante. Critério `grelha_ponta_plastificada_barra_propria` 0 = trecho equivalente
+                articula = (self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                            and not self.painel_passa(direcao, c, ext, viga))
                 propria = (delta is None and self.p("grelha_ponta_plastificada_barra_propria") >= 0.5
-                           and self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                           and articula
                            and pg.TOL < cp < abs(cadeia[1][0] - ext) - pg.TOL)
                 if propria:
                     t_c = ext + math.copysign(cp, cadeia[1][0] - ext)
@@ -2381,7 +2385,7 @@ class _Gerador:
                         fi_toco = fi if i_t == 0 else _fi
                     elif i_t > 0:
                         fi_toco = _fi
-                    elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
+                    elif articula:
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                     else:                                  # toco só pelo desnível (FR.4a), sem o G12
                         fi_toco = _fi
@@ -2853,6 +2857,8 @@ class _Gerador:
         from estructo.modelo import formas_nervura as fn
         if r.tipo == "Treliçada":
             return self.trelicada(laje, r)
+        if r.tipo == ALVEOLAR:
+            return self.alveolar(laje, r)
         n = getattr(r, "nervura", None)
         if r.tipo == "Nervurada" and n is not None and getattr(n.forma, "tipo", "") == "unidirecional":
             return self.trelicada(laje, r, nervurada=True)
@@ -2900,6 +2906,31 @@ class _Gerador:
         capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
         return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
                 "capiteis": capiteis, "bases_medias": medias}
+
+    # --- PRE.8: laje alveolar --------------------------------------------------------------------------------------
+    def alveolar(self, laje, r) -> dict | None:
+        """Uma linha por painel, no eixo dele, com a seção solidarizada à capa, e nenhuma na transversal: o painel leva a carga
+        só aos apoios das pontas, onde é articulado como a vigota (D-3081). None, com erro, se girado fora dos eixos."""
+        from estructo.modelo import alveolares as al
+        from estructo.modelo.formas_nervura import SecaoNervura
+        n = r.nervura
+        if n is None or not n.paineis:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje alveolar sem painéis distribuídos", laje.id)
+            return None
+        if not _nos_eixos(n.angulo):
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: painéis a {n.angulo:g}° (a malha só segue painéis a 0° ou 90° da planta)",
+                      laje.id)
+            return None
+        dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"
+        larguras = al.linhas_da_grelha(n)
+        eixos = sorted(larguras)
+        b, h = n.painel.largura, n.painel.altura
+        area, yc, inercia = al.propriedades(n.painel, n.capa)
+        bw = n.painel.area / h                            # a alma equivalente, só para a torção
+        return {"trelicada": dv, "intereixo": {dv: b}, "origem": {dv: eixos[0]}, "posicoes": {dv: eixos}, "larguras_dos_paineis": larguras,
+                "paineis": al.trechos_ao_longo(n), "bases": [],
+                "secoes": {dv: SecaoNervura("x", bw, bw, h + n.capa, b, area, yc, inercia)}, "capa": n.capa, "espacamento": 0.0,
+                "capiteis": [], "nervuras": [], "divisor": "grelha_divisor_torcao_trelicadas"}
 
     # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
     def trelicada(self, laje, r, nervurada: bool = False) -> dict | None:
@@ -3780,6 +3811,15 @@ class _Gerador:
         """A linha da `direcao` é de vigota de laje treliçada (não a nervurada unidirecional, T.1b)."""
         nv = self._nerv
         return nv is not None and nv.get("trelicada") == direcao and nv.get("divisor") == "grelha_divisor_torcao_trelicadas"
+
+    def painel_passa(self, direcao, c: float, t: float, viga) -> bool:
+        """PRE.8d (D-3084): a linha `c` da laje alveolar tem um painel que passa direto por `t`, além da viga dos dois lados: não há
+        articulação ali. O que só termina depois do eixo, ainda sobre a viga, continua articulado."""
+        nv = self._nerv or {}
+        if nv.get("trelicada") != direcao or not nv.get("paineis"):
+            return False
+        alem = next((max(b for _s, b, _h, _d in trechos_ao_longo(v)) for v in self.pav.vigas if v.id == viga), 0.0) + 0.05
+        return any(a < c < b and i + alem < t < f - alem for a, b, i, f in nv["paineis"])
 
     def ponta_de_vigota(self, direcao, c=None) -> bool:
         """A linha tem a ponta plastificada da treliçada (S.5d3): vigota (ou, S.5d5, a transversal de borda na linha `c`),

@@ -86,7 +86,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
 COMANDOS_CHAMADA = ("chamada", "tag", "tag_inteligente", "chamada_detalhe")
 COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
-COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga", "articular_trecho")   # AT.1b: a ponta do trecho   # J.15l3: o brilho mostra a parte escolhida
+COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga", "articular_trecho", "ligacao_9062")   # AT.1b: a ponta do trecho   # J.15l3: o brilho mostra a parte escolhida
 # tipo de linha dos eixos (Estilos da planta, 10/11/2026)
 # traços em mm de papel (traço, espaço, ...): no papel o padrão não depende da espessura da linha
 LINHAS_EIXO_MM = {"Traço-ponto": [6.0, 1.5, 0.5, 1.5], "Tracejada": [4.0, 2.0], "Contínua": [],

@@ -34,6 +34,7 @@ from estructo import criterios as cr
 from estructo.analitico import articulacao
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
+from estructo.analitico import secao_peca
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.analitico.solver import tabela as tb
@@ -78,21 +79,54 @@ class EtapaCarga:
     w: dict = field(default_factory=dict, compare=False, repr=False)   # nó → deslocamento vertical (m, para baixo +)
 
 
+@dataclass(frozen=True)
+class SecaoDaPeca(fx.Secao):
+    """PRE.6d (D-2923): a peça pré-moldada. O estádio II usa a T equivalente (alma e mesa de cima); a área, a inércia e o
+    momento de fissuração, a seção bruta de verdade, também com a mesa de baixo."""
+    area_bruta: float = 0.0         # cm²
+    w_inf: float = 0.0              # cm³
+    w_sup: float = 0.0
+    alfa: float = 1.5               # 17.3.1: 1,5 na retangular, 1,2 com mesa em cima ou embaixo
+    fct_topo: float = 1.0           # fctm da capa sobre o da peça, no negativo
+
+    @property
+    def area(self) -> float:
+        return self.area_bruta
+
+    @property
+    def y_cg(self) -> float:
+        return self.h * self.w_inf / (self.w_inf + self.w_sup)
+
+    @property
+    def inercia(self) -> float:
+        return self.w_sup * self.y_cg
+
+
 def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
     """Seção do motor das vigas (cm) e o fator de escala (largura tributária / intereixo, na nervura)."""
     d = dict(s.dimensoes)
     if s.forma == "Retangular":
         return fx.Secao(d["b"] * 100, d["h"] * 100, d["b"] * 100, 0.0), 1.0
-    if s.forma == "T":
+    if s.forma in ("T", secao_peca.FORMA):                 # PRE.6d: a alma da peça e a mesa de cima
         abas = d["b_esq"] + d["b_dir"]
         hf = (d["b_esq"] * d["hf_esq"] + d["b_dir"] * d["hf_dir"]) / abas if abas > 0 else 0.0   # média ponderada
-        return fx.Secao(d["bw"] * 100, d["h"] * 100, (d["bw"] + abas) * 100, hf * 100), 1.0
+        medidas = d["bw"] * 100, d["h"] * 100, (d["bw"] + abas) * 100, hf * 100
+        if s.forma == "T":
+            return fx.Secao(*medidas), 1.0
+        retangular = abas <= 0.0 and max(d["b_fundo"], d["b_topo"]) <= d["bw"] + 1e-6
+        return SecaoDaPeca(*medidas, s.area * 1.0e4, d["w_inf"] * 1.0e6, d["w_sup"] * 1.0e6, 1.5 if retangular else 1.2, d["fct_topo"]), 1.0
     if s.forma == "T_nervura":
         bw = (d["bw_inferior"] + d["bw_superior"]) / 2
         return fx.Secao(bw * 100, d["h"] * 100, d["intereixo"] * 100, d["capa"] * 100), d["largura"] / d["intereixo"]
     if s.forma == "T_justaposta":                          # VI.11e5 (D-2632): a T da própria vigota, já na largura dela
         return fx.Secao(d["bw"] * 100, d["h"] * 100, d["mesa"] * 100, d["capa"] * 100), 1.0
     return None
+
+
+def _mr(sec: fx.Secao, positivo: bool, fct_mpa: float) -> float:
+    if isinstance(sec, SecaoDaPeca):
+        return sec.alfa * fct_mpa / 10.0 * (sec.w_inf if positivo else sec.w_sup * sec.fct_topo)
+    return els.momento_fissuracao(sec, positivo, fct_mpa)
 
 
 def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool, fck: float, norma: str,
@@ -107,15 +141,14 @@ def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool,
     ma = abs(my) / escala * 100.0                                   # kN·cm
     positivo = (my < 0.0) == z_para_cima                             # traciona embaixo
     if cache_mr is None:
-        mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
+        mr = _mr(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
     else:
         # RR.35: Mr também só depende da seção, do sentido e do concreto: uma vez por (seção, sentido, fck, norma),
         # com `cache_mr` vivendo enquanto as seções vivem (como o `cache`)
         chave_mr = (id(sec_cm), positivo, fck, norma)
         mr = cache_mr.get(chave_mr)
         if mr is None:
-            mr = cache_mr[chave_mr] = els.momento_fissuracao(sec_cm, positivo,
-                                                             m6118.resistencia_tracao_media(fck, norma))
+            mr = cache_mr[chave_mr] = _mr(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
     if ma <= mr:
         return 1.0, ""
     ecs = ecs_kn_m2 / 1.0e4                                          # kN/m² → kN/cm²
@@ -317,7 +350,7 @@ class _Calculo:
                 if v is None:
                     if fct is None:
                         fct = m6118.resistencia_tracao_media(mat.fck, self.norma)
-                    v = self.fissuracao[chave_mr] = els.momento_fissuracao(sec_cm, positivo, fct)
+                    v = self.fissuracao[chave_mr] = _mr(sec_cm, positivo, fct)
                 mrs.append(v)
             i = len(ids)
             ids.append(b.id)
@@ -683,6 +716,8 @@ def propriedades_tqs(sec: fx.Secao, positivo: bool, ae: float, as_t: float, as_c
     y = (ac * y0 + at * yt_ + ap * yc_) / area
     i1 = sec.inercia + ac * (y0 - y) ** 2 + at * (yt_ - y) ** 2 + ap * (yc_ - y) ** 2
     alfa = 1.2 if sec.hf > 0 and sec.bf > sec.bw else 1.5
+    if isinstance(sec, SecaoDaPeca):
+        alfa = sec.alfa * (1.0 if positivo else sec.fct_topo)
     mr = alfa * fct_mpa / 10.0 * i1 / (sec.h - y if positivo else y)
     i2 = els.estadio2(sec, positivo, ae, as_t, sec.h - dl, as_c * (ae - 1.0) / ae, dl).i if as_t > 0.0 else 0.0
     return i1, mr, i2

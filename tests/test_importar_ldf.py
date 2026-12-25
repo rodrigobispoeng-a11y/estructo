@@ -477,7 +477,7 @@ def test_rampa_inc_sem_lance_vira_laje_da_grelha():
     1/cos α). Aqui: a laje entra no nível da planta (não no PAX -1), contorno em planta 1,75 × 1,00, espessura 12 cm, com
     a carga ADI e um aviso; nenhuma escada."""
     rampa = ESCADA.replace("LE 'E1' GRE LANCE 25.00 17.50 8 AREA", "LE 'R1' GRE AREA").replace(
-        "LE 12.000", "LE 12.000 PAX -1 LARM 1 1")
+        "LE 12.000", "LE 12.000 PAX -1 LARM 1 1").replace("LIV ", "")       # na OBRA-4 os lados apoiam nas vigas inclinadas
     plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(rampa, FATOR))]
     e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
     pav = e.pavimentos[0]

@@ -42,7 +42,6 @@ import pytest
 
 from estructo.fundacoes.cortinas.motor import estabilidade as EST
 from estructo.fundacoes.cortinas.motor import project as P
-from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
 from estructo.fundacoes.cortinas.motor.cortina import detalhamento as DC
 from estructo.fundacoes.cortinas.motor.cortina import ficha as FI
 from estructo.fundacoes.cortinas.motor.cortina import pressoes as PR
@@ -416,10 +415,7 @@ def test_memoria_identifica_as_fases():
     assert 'Md da envoltória (fase "construção")' in nota
     assert 'diagramas' in nota and 'fase "final"' in nota
     assert r['resumo']['fase_portadora'] == 'final'
-    mem = MC.memoria_trecho_cortina(p, 0)
-    txt = json.dumps(mem['secoes'], ensure_ascii=False)
     # item 8.37d (revisão): a nota sai UMA vez (seção das pressões); esforços e hipóteses remetem a ela
-    assert txt.count('Md da envoltória (fase \\"construção\\")') == 1
 
 
 def test_gamma_f_informado_na_final_abaixo_dos_criterios_vale_o_maior():

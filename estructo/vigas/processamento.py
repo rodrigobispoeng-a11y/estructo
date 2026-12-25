@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import processos_trabalho as _pt
-from estructo.analitico import grelha
+from estructo.analitico import grelha, secao_peca
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
@@ -35,6 +35,9 @@ from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
 from estructo.vigas.esforcos import EsforcoViga
 from estructo.modelo import elementos as el
+from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo.ligacao_calculada import conferir_armadura
+from estructo.modelo.pre_moldado import fck_final_da_peca
 
 
 @dataclass
@@ -57,6 +60,7 @@ class VigaProcessada:
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
     avisos: list[str] = field(default_factory=list)
+    ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
 
     @property
     def ok(self) -> bool:
@@ -71,7 +75,7 @@ class VigaProcessada:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
-                                     fissuracao=self.fissuracao)
+                                     fissuracao=self.fissuracao, ligacao=self.ligacao)
 
 
 @dataclass
@@ -83,6 +87,8 @@ class ProcessamentoGrelha:
     combinacoes: list
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
+    deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -93,8 +99,9 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
     e o cobrimento da viga, senão o do usuário para «viga/pilar», senão o nominal da Tabela 7.2 pela CAA (mesma regra
     de `pilares.dimensionamento.cobrimento_do_pilar`)."""
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
-    c = float(viga.cobrimento) if viga.cobrimento is not None else cobrimento_do_pilar(edificio, _SemCobrimento())
-    par = dm.ParametrosViga(fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=c)
+    c = float(viga.cobrimento) if viga.cobrimento is not None else cobrimento_do_pilar(edificio, viga)
+    fck = fck_final_da_peca(edificio, viga, "Viga") or edificio.fck_do_pavimento(pavimento)          # PRE.6d (D-2920)
+    par = dm.ParametrosViga(fck=float(fck), cobrimento=c)
     com_acao = (getattr(viga, "acao_local", "Nenhuma") or "Nenhuma") != "Nenhuma"
     from dataclasses import replace
     from estructo import criterios as cr
@@ -294,7 +301,9 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
             combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, pav))
         avisos = [*avisos, *hp.avisos(pav)]
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
-    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
+    from estructo.analitico import deslocamento_absurdo as da
+    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos),
+                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados))
 
 
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
@@ -521,6 +530,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
+        _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)
         _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
         vp.esforco, _do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
@@ -561,6 +571,10 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         return
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        if secao_peca.trabalha_como_peca(edificio, v) and lig.solidarizada(v):
+            if proc.ligacoes is None:
+                proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())
+            vp.ligacao = conferir_armadura(proc.ligacoes.get(v.id, ()), vp.entrada, vp.dimensionamento, vp.armacao.barras)          # PRE.6c
         _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
 
 
@@ -571,10 +585,11 @@ def secao_t_ligada(projeto, edificio, viga) -> bool:
                                   edificio=edificio.id, elemento=viga.id).valor) >= 0.5
 
 
-def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0) -> tuple:
+def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False) -> tuple:
     """VT.1 (D-1630): ((s0, s1, b_esq, hf_esq, b_dir, hf_dir), ...) em m das barras de viga da grelha com seção T
     (`grelha_secao_t`: a mesa do pórtico pela 14.6.2.2, K.3d7a), pelo trecho do eixo de cada barra (`OrigemAnalitica.
-    intervalo`); barra retangular entra com abas nulas. Na rampa, as abscissas em verdadeira grandeza (D-417)."""
+    intervalo`); barra retangular entra com abas nulas. Na rampa, as abscissas em verdadeira grandeza (D-417). `todas`: também as da
+    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d)."""
     if snapshot is None:
         return ()
     secoes = {s.id: s for s in snapshot.secoes}
@@ -588,7 +603,9 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0) -> tuple:
         if o is None:
             continue
         sec = secoes.get(b.secao_id)
-        dims = dict(sec.dimensoes) if sec is not None and sec.forma == "T" else {}
+        dims = dict(sec.dimensoes) if sec is not None and sec.forma in ("T", secao_peca.FORMA) else {}
+        if sec is not None and sec.forma == secao_peca.FORMA and not todas and not secao_peca.e_o_retangulo(dims):
+            dims = {}
         # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
         saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
                       float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
@@ -606,6 +623,37 @@ def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
     mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
     if mesas:
         vp.entrada = replace(vp.entrada, mesas=mesas)
+
+
+def _secao_da_peca(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:
+    """PRE.6d (D-2923): a seção da peça pré-moldada, com a capa, que a grelha usou vai na entrada da viga: a alma, as larguras das
+    faces, a mesa de cima e a seção bruta da armadura mínima. A caixa da entrada sobe até o topo da capa."""
+    secoes = {s.id: dict(s.dimensoes) for s in proc.snapshot.secoes if s.forma == secao_peca.FORMA} if proc.snapshot else {}
+    dims = [secoes[b.secao_id] for b in proc.snapshot.barras if b.secao_id in secoes
+            and any(o.elemento_id == v.id and o.motivo == "trecho_viga" for o in b.origem)] if secoes else []
+    if not dims:
+        return
+
+    def menor(chave: str) -> float:
+        return min(d[chave] for d in dims)
+    # o trecho em que a peça é o retângulo, noutra seção da mesma viga
+    ret = {s.id: dict(s.dimensoes) for s in proc.snapshot.secoes if s.forma == "Retangular"}
+    lisos = [(d["b"], d["h"]) for d in (ret[b.secao_id] for b in proc.snapshot.barras if b.secao_id in ret and any(
+        o.elemento_id == v.id and o.motivo == "trecho_viga" for o in b.origem))]
+    w_liso, a_liso = max((b * h * h / 6.0 for b, h in lisos), default=0.0), max((b * h for b, h in lisos), default=0.0)
+
+    def maior(chave: str) -> float:
+        return max(d[chave] for d in dims)
+    caixa = all(secao_peca.e_o_retangulo(d) for d in dims)
+    acima = max(d["h"] - d["h_peca"] for d in dims)
+    fck = float(edificio.fck_do_pavimento(pav)) if any(d["topo_local"] for d in dims) else 0.0
+    ent = vp.entrada
+    vp.entrada = replace(
+        ent, h=ent.h + acima, furos=tuple(replace(f, topo=f.topo + acima) for f in ent.furos), secoes=tuple((s, b, h + acima) for s, b, h in ent.secoes),
+        mesas=ent.mesas if caixa else mesas_da_viga(proc.snapshot, v.id, ent.inclinacao, todas=True),
+        peca=en.SecaoDaPeca(None if caixa else menor("bw"), menor("b_fundo"), menor("b_topo"), max(maior("w_inf"), w_liso),
+                            max(maior("w_sup"), w_liso), max(maior("area_peca"), a_liso), fck, fck if acima > 1e-6 else 0.0, acima,
+                            menor("mesa_fundo"), maior("envolve_fundo"), maior("envolve_topo"), int(menor("paredes"))))
 
 
 def lajes_ao_lado(pav, viga, entrada) -> tuple:
@@ -1033,6 +1081,8 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
         return d["h"] * 100.0
     if b.tipo != "grelha_viga" or "h" not in d:
         return None
+    if "perimetro" in d:                                  # PRE.6d: a peça pré-moldada com a capa
+        return 2 * sec.area / d["perimetro"] * 100.0
     if "b" in d:
         return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
     if "bw" in d:

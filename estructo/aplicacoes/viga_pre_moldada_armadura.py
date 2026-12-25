@@ -62,8 +62,8 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios) -> PecaArmada:
         raise pv.PecaNaoCoberta("viga protendida")
     if vp.esforco is None or not vp.esforco.do_tipo(ELU):
         raise pv.PecaNaoCoberta("sem esforços: processe o edifício")
-    for tem, motivo in ((viga.excecoes, "repetição com medidas próprias"), (peca.com_capa, "peça com capa: o peso dela ainda não "
-                        "entra nos esforços"), (peca.dobras, "peça que não é reta"), (peca.furos, "peça com furos"),
+    for tem, motivo in ((viga.excecoes, "repetição com medidas próprias"), (peca.com_capa, "peça com capa: falta verificar a "
+                        "montagem e a ligação com a capa"), (peca.dobras, "peça que não é reta"), (peca.furos, "peça com furos"),
                         (peca.no_eixo is None, "peça que passa sobre o apoio ou tem ponta livre"),
                         (getattr(vp.entrada, "inclinacao", 0.0), "viga inclinada")):
         if tem:

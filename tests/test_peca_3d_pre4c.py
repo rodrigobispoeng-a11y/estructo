@@ -175,8 +175,8 @@ def test_capa_nao_entra_no_peso_da_peca():
     _p, e, _v = viga("I", 0.40, 0.80, **CAPA)
     x, = [p for p in pc.pecas(e) if p.elemento == pc.VIGA]
     assert x.volume == pytest.approx(0.166 * 7.56)
-    assert "nem a capa" in dict(pc.avisos(e))["PRE-11"]
-    assert pc.secao_nao_calculada(e, e.pavimentos[1].vigas[0])
+    assert "peças com capa" in dict(pc.avisos(e))["PRE-11"]
+    assert pc.detalhe_nao_executivo(e, e.pavimentos[1].vigas[0])
 
 
 def test_validacao_da_capa():

@@ -21,13 +21,6 @@ def progresso():
     return _progresso.get()
 
 
-@contextlib.contextmanager
-def com_progresso(funcao):
-    token = _progresso.set(funcao)
-    try:
-        yield
-    finally:
-        _progresso.reset(token)
 _itens = OrderedDict()
 _trava = threading.Lock()
 

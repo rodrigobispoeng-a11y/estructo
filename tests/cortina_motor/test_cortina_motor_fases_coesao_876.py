@@ -7,9 +7,9 @@ etapa 5 M 171,15, tirantes 175,91 e 234,37 kN. O MuroCalc fica a ≤ 3 % (a dife
 memória plástica, registrada) — tolerância de 3 % sobre o GEO5, sem ajuste.
 """
 import numpy as np
+import exemplos_motor as EX
 import pytest
 
-from estructo.fundacoes.cortinas.motor import exemplos as EX
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import apoios as AP
 from estructo.fundacoes.cortinas.motor.cortina import deslocamento as DS

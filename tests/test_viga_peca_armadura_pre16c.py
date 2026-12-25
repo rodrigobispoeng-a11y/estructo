@@ -89,7 +89,7 @@ def test_secoes_do_modelo_sem_sobreposicao(forma, b, h):
 def test_do_modelo_sai_por_peca_sem_a_tarja(processado):
     _p, e, _g, docs, avisos = processado
     assert [(d.nome, d.aplicacao["marca"], d.pavimento_id) for d in docs] == [("V1", "VP1", "")]
-    assert not any("NÃO CALCULADA" in t for t in _textos(docs[0]))
+    assert not any("NÃO EXECUTIVO" in t for t in _textos(docs[0]))
     assert not any("As,min" in a for a in avisos)               # os da seção b × h não valem para a peça
     assert docs[0].aplicacao["vigas"] == [e.pavimentos[1].vigas[0].id]
 
@@ -142,7 +142,7 @@ def test_peca_fora_do_calculo_fica_no_detalhe_por_viga():
     docs, avisos = detalhar.gerar(p, e, ("vigas",))
     assert [d.aplicacao["tipo"] for d in docs] == ["viga"]
     assert any("sem a armadura por peça" in a and "calha" in a for a in avisos)
-    assert any("NÃO CALCULADA" in t for t in _textos(docs[0]))
+    assert any("NÃO EXECUTIVO" in t for t in _textos(docs[0]))
 
 
 def test_peca_que_nao_atende_nunca_sai_armada():

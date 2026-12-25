@@ -104,6 +104,11 @@ def fck_final_da_peca(edificio, obj, tipo: str) -> float | None:
     return float(getattr(edificio.pre_moldado, tipo.lower()).fck)
 
 
+def fck_do_pilar(edificio, pilar, pavimento) -> float:
+    """MPa: o da peça pré-moldada (PRE.6d, D-2920) ou, no moldado no local, o digitado no pilar ou o dos pilares do pavimento."""
+    return fck_final_da_peca(edificio, pilar, "Pilar") or pilar.fck or edificio.fck_do_pavimento(pavimento, pilares=True)
+
+
 def cobrimento_minimo_da_peca(edificio, elemento: str) -> Cobrimento:
     peca = getattr(edificio.pre_moldado, elemento)
     return cobrimento_minimo(edificio.caa_projeto, elemento, edificio.norma, peca.fabricacao, peca.fck,
@@ -200,10 +205,11 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 def avisos_da_central(projeto, edificio) -> list:
     from estructo.avisos import AVISO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
     from estructo.modelo import apoios_pre_moldados as apoios
+    from estructo.modelo import ligacao_calculada as ligacao
     from estructo.modelo import pecas_pre_moldadas as pecas
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
-        + apoios.avisos(edificio, criterios)
+        + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
     impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
     return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]

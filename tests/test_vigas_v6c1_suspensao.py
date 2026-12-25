@@ -7,6 +7,7 @@ apoiada (Figura 18.4 da emenda de 2026; troca da zona bw + h aprovada pelo Eng. 
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import pytest
@@ -83,3 +84,20 @@ def test_balanco_e_estribos_de_quatro_ramos():
     [est] = am.suspender(arm, res, [am.CargaIndireta("Vb", 6.4, 60.0, 0.15, 0.40)], SEM_GRAMPO)
     assert est.s1 == pytest.approx(6.5 - 0.025) and est.ramos == 2
     assert est.qtd == math.ceil((60 / (50 / 1.15)) / (2 * math.pi * 0.5 ** 2 / 4))
+
+
+def test_suspensao_com_estribo_de_4_ramos_abraca_a_largura_toda():
+    """AUD (24/12/2026): com 4 ramos, cada estribo entrelaçado da cortante tem 2/3 da largura, mas a suspensão abraça a face
+    de baixo inteira (D-405: fundo = bw − 2c − 2φt). À mão, viga de 60 × 50, c = 2,5 cm, ø5: estribo externo de 55 cm;
+    entrelaçado (55 − 0,5)·2/3 + 0,5 = 36,8 → 37 cm; grampo 55 − 2·0,5 = 54 cm (saía 36)."""
+    viga = dataclasses.replace(_viga([0.0, 5.0]), b=0.60)
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_biapoiada(24.0, 5.0),)), _par(ramos=4))
+    arm = am.armar_viga(res)
+    [cortante] = arm.estribos
+    assert cortante.ramos == 4 and cortante.b == 37
+    carga = am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)
+    [grampo] = am.suspender(arm, res, [carga])
+    assert grampo.largura == 54 and grampo.comprimento == 2 * (grampo.perna + grampo.gancho) + 54
+    [est] = am.suspender(am.armar_viga(res), res, [carga],
+                         am.ParametrosArmacao(suspensao_grampo=False, suspensao_dobrada=False))
+    assert est.b == pytest.approx(55) and est.ramos == 2

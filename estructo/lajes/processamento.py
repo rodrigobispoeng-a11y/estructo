@@ -28,6 +28,7 @@ from estructo.lajes import negativos_bi as nb
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
 from estructo.lajes import wood_armer as wa
+from estructo.modelo.elementos import ALVEOLAR
 
 
 @dataclass
@@ -62,6 +63,8 @@ class LajeProcessada:
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
     radier: bool = False                                     # SE.4b: armada como radier (`fundacoes.radier`), fora da planta de lajes
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
+    alveolar: object = None                                  # PRE.8b: `paineis_alveolares.VerificacaoLaje`, sem `armacao`
+    altura_alveolar: float = 0.0                             # m, painel mais capa
 
     @property
     def ok(self) -> bool:
@@ -236,6 +239,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         if laje.tipo == "Nervurada":
             _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, dobra, submultiplo,
                        minimo, dobra_viga, (pm1, pm2, demais), nervuradas)
+            continue
+        if laje.tipo == ALVEOLAR:
+            _alveolar(lp, edificio, pav.id, pt.ler(laje, pav.id, ocorrencia), ocorrencia)
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
@@ -472,6 +478,20 @@ def _porque_sem_barras(edificio, pav, lida, ocorrencia: int) -> str | None:
         return (f"{lida.nome}: laje no nível auxiliar {nivel}, fora da grelha do nível do pavimento, a única que a armadura das lajes lê: "
                 "a armadura dela não é calculada")
     return None
+
+
+def _alveolar(lp, edificio, pav_id: str, lida, ocorrencia: int) -> None:
+    """PRE.8b: o painel vem armado da fábrica; aqui só se verifica a sobrecarga dele na tabela do fabricante."""
+    from estructo.lajes import paineis_alveolares as lpa
+    from estructo.modelo.pecas_alveolares import texto_da_falta
+    v = lp.alveolar = lpa.verificar(edificio, pav_id, lida, ocorrencia)
+    lp.altura_alveolar = lida.espessura
+    p = v.pior
+    motivo = v.motivo or (p.motivo if p is not None else "sem painéis")
+    if motivo:
+        lp.erro = f"{lp.nome}: laje alveolar NÃO VERIFICADA: {motivo}"
+    elif not p.ok:
+        lp.erro = f"{lp.nome}: painel alveolar não atende a tabela do fabricante: {texto_da_falta(p)}"
 
 
 def _e_radier(edificio, pav, laje, ocorrencia: int) -> bool:

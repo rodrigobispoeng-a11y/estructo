@@ -26,9 +26,12 @@ COMANDOS_PONTO_MODELADOR = {
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
     "estaca_radier": ("EstacaRadier", "", 1),             # Lajes › Inserir estaca (SE.5b): o ponto dentro do radier
+    "painel_no_elemento": ("PainelNoElemento", "", 1),    # Lajes › Recortar no elemento (PRE.8d): o pilar, a viga, o muro
+    "recortar_painel": ("RecortarPainel", "", 10 ** 6),   # Lajes › Recortar painel: vértices e Enter
+    "ajustar_ponta": ("AjustarPonta", "", 2),             # Lajes › Ajustar ponta: a ponta do painel e até onde ela vai
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
-COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
+COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono", "recortar_painel")
 # «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
 ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py", "aco_no_tqs.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
@@ -61,6 +64,11 @@ DICAS = {
     "radier": ("Radier", "clique dois cantos opostos do radier na planta de fundação (a espessura vem dos critérios "
                "de modelagem)"),
     "estaca_radier": ("Inserir estaca", "clique dentro do radier onde vai a estaca (os dados são os da última estaca dele)"),
+    "painel_no_elemento": ("Recortar no elemento", "clique o pilar, a viga, o muro ou o volume: os painéis alveolares em volta "
+                           "passam a contorná-lo com a folga da janela"),
+    "recortar_painel": ("Recortar painel", "clique os vértices do recorte sobre os painéis alveolares e Enter (dois cantos opostos "
+                        "e Enter: retângulo)"),
+    "ajustar_ponta": ("Ajustar ponta", "clique no painel alveolar, perto da ponta que vai mudar, e depois até onde ela vai"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular",
@@ -70,7 +78,9 @@ COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", 
                     "broca": "fundacoes.estaca_broca", "capitel": "lajes.capiteis",
                     "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
-                    "radier": "lajes.radier", "estaca_radier": "lajes.estaca_radier"}
+                    "radier": "lajes.radier", "estaca_radier": "lajes.estaca_radier",
+                    "painel_no_elemento": "lajes.painel_no_elemento", "recortar_painel": "lajes.recortar_painel",
+                    "ajustar_ponta": "lajes.ajustar_ponta"}
 
 
 def campos_chamada_detalhe(desenhos) -> dict:
@@ -135,6 +145,10 @@ class ComandosModelador:
         r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
         r.definir_acao("lajes.estaca_radier", lambda: self.iniciar_ponto("estaca_radier"))
+        r.definir_acao("lajes.painel_no_elemento", self.iniciar_painel_no_elemento)          # PRE.8d
+        r.definir_acao("lajes.recortar_painel", lambda: self.iniciar_ponto("recortar_painel"))
+        r.definir_acao("lajes.ajustar_ponta", lambda: self.iniciar_ponto("ajustar_ponta"))
+        r.definir_acao("lajes.retirar_ajustes", self.retirar_ajustes_dos_paineis)
         r.definir_acao("lajes.estacas_radier", self.estacas_do_radier)
         r.definir_acao("fundacoes.vigas_rigidez", self.vigas_de_rigidez)        # SE.3f2
         # lote 5: Modelo
@@ -180,6 +194,8 @@ class ComandosModelador:
             return self.inserir_broca(planta, tuple(pontos[0]))
         if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier", "EstacaRadier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
+        if tipo in ("PainelNoElemento", "RecortarPainel", "AjustarPonta"):
+            return self.ajuste_de_painel(planta, tipo, [tuple(p) for p in pontos])
         if tipo == "ArticularTrecho":
             return self.articular_trecho(planta, tuple(pontos[0]))
         if tipo == "Ligacao9062":
@@ -367,6 +383,50 @@ class ComandosModelador:
             self.avisar(f"{rotulo}: o segundo clique precisa ser na laje de destino")
             return False
         return self.executar(rotulo, lambda: cmd.copiar_forma_nervura(e, laje.id, [destino.id]))
+
+    # --- Lajes › Pré-moldados: ajustes dos painéis alveolares (PRE.8d) ---------------------------------------------------
+    def pedir_folga_do_painel(self):
+        """Gancho dos testes: a folga da janela «Recortar no elemento» (m) ou None (cancelada)."""
+        from estructo_ui.janelas.paineis_alveolares import JanelaFolgaDoRecorte
+        janela = JanelaFolgaDoRecorte(getattr(self, "_folga_do_painel", 0.01), self.j)
+        return janela.folga() if janela.exec() == JanelaFolgaDoRecorte.DialogCode.Accepted else None
+
+    def iniciar_painel_no_elemento(self) -> bool:
+        if self.planta() is None:
+            self.avisar("Abra o modelador na planta para usar este comando", 4000)
+            return False
+        folga = self.pedir_folga_do_painel()
+        if folga is None:
+            return False
+        self._folga_do_painel = folga
+        return self.iniciar_ponto("painel_no_elemento")
+
+    def ajuste_de_painel(self, planta, tipo: str, pontos) -> bool:
+        from estructo.modelo import ajustes_alveolares as aj
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        if e is None or not any(p.id == pav_id for p in e.pavimentos):
+            return False
+        if tipo == "RecortarPainel":
+            return self.executar("Recortar painel", lambda: aj.recortar_painel(e, pav_id, pontos))
+        if tipo == "AjustarPonta":
+            return self.executar("Ajustar ponta", lambda: aj.ajustar_ponta(e, pav_id, pontos[0], pontos[1]))
+        ident = aj.elemento_no_ponto(e, pav_id, pontos[0])
+        if ident is None:
+            self.avisar("Recortar no elemento: clique num pilar, viga, muro ou volume")
+            return False
+        folga = getattr(self, "_folga_do_painel", 0.01)
+        return self.executar("Recortar no elemento", lambda: aj.recortar_no_elemento(e, pav_id, ident, folga))
+
+    def retirar_ajustes_dos_paineis(self) -> bool:
+        """Das lajes escolhidas."""
+        from estructo.modelo import ajustes_alveolares as aj
+        from estructo.modelo.elementos import ALVEOLAR
+        e = self.j._edificio_de_trabalho()
+        lajes = [x.id for p in e.pavimentos for x in p.lajes if x.id in self.j._selecao_3d and x.tipo == ALVEOLAR] if e is not None else []
+        if not lajes:
+            self.avisar("Retirar ajustes: escolha primeiro as lajes alveolares", 5000)
+            return False
+        return self.executar("Retirar ajustes", lambda: aj.retirar(e, lajes))
 
     # --- Lajes › Estacas do radier (SE.5b) -----------------------------------------------------------------------------
     def pedir_estacas(self, edificio, laje):
@@ -773,6 +833,17 @@ class ComandosModelador:
         hoje = date.today().strftime("%d/%m/%Y")
         projeto.criterios.extend(criterios_do_tqs(lido, edificio, hoje))
         adicionar_edificio(projeto, edificio, hoje)
+        novo = self.abrir_obra_importada(projeto)
+        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.mostrar_consulta(f"Importar obra do TQS: {novo.nome}", resumo_importacao(novo, avisos),
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
+                              "obra nova; salve-a com Ctrl+S.")
+        return True
+
+    def abrir_obra_importada(self, projeto):
+        """Troca a obra aberta pela que acabou de ser lida de outro programa e abre a primeira planta acima da fundação.
+        Devolve o edifício."""
+        j = self.j
         j.definir_projeto(projeto)
         j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
         j.atualizar_estado_do_projeto()
@@ -785,11 +856,7 @@ class ComandosModelador:
             indice = j.barra_topo.pavimento.findData(alvo.id)
             if indice >= 0:
                 j.barra_topo.pavimento.setCurrentIndex(indice)
-        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
-        self.mostrar_consulta(f"Importar obra do TQS: {novo.nome}", resumo_importacao(novo, avisos),
-                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
-                              "obra nova; salve-a com Ctrl+S.")
-        return True
+        return novo
 
     def conferir_tqs(self) -> bool:
         """TQS › Conferir aço (T.5N2c): o peso de aço de cada detalhe com armadura importada do TQS, ao lado
@@ -1441,6 +1508,7 @@ def resumo_importacao(edificio, avisos: list[str]) -> list[tuple[str, str]]:
         linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, pé-direito {p.pe_direito:.2f} m{rep})",
                        f"{len(p.vigas)} vigas, {len(p.lajes)} lajes, {len(p.escadas)} escadas, {pilares} pilares "
                        f"nascendo{blocos}, {cargas} cargas"))
-    linhas.append(("Total", f"{len(edificio.pilares)} pilares"))
+    barras = f", {len(edificio.barras_metalicas)} barras metálicas" if edificio.barras_metalicas else ""
+    linhas.append(("Total", f"{len(edificio.pilares)} pilares{barras}"))
     linhas += [(f"Aviso {k}", a) for k, a in enumerate(avisos, start=1)]
     return linhas

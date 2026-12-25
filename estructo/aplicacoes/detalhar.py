@@ -688,6 +688,7 @@ def _pecas(projeto, edificio, grelhas=None):
     """As fôrmas das peças; as bainhas da armadura da capa saem nos pilares quando as vigas já estão calculadas (PRE.13b)."""
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.aplicacoes import painel_alveolar_desenho as pad
     from estructo.modelo import bainhas_da_capa as bc
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
@@ -699,7 +700,7 @@ def _pecas(projeto, edificio, grelhas=None):
     bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {})
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios), avisos
 
 
 def _metalicas(projeto, edificio, escolha=None):
@@ -881,7 +882,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     _det("calices", "Cálices dos pilares pré-moldados", {("armadura_calice", "calice")}, _calices),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
-    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar")},
          lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},

@@ -3,6 +3,7 @@ fundações, o recalque de cada pilar e a diferença e a distorção angular ent
 `estructo.fundacoes.interacao.bacia`, a mesma da janela da interação solo-estrutura."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -19,6 +20,7 @@ COR_FUNDACAO, COR_TEXTO, COR_SELECAO = (1.0, 1.0, 1.0), (0.95, 0.95, 0.95), (1.0
 FUNDO, FUNDO_FALHA = (32 / 255, 33 / 255, 35 / 255), (0.6, 0.0, 0.0)
 MARGEM_MAX = int(ba.LONGE[-1])            # m, da folga
 RELEVO = 0.08                             # o maior recalque, em pé, contra o tamanho da planta
+ADIANTAR = 0.3                            # s ao ligar, no máximo, com as combinações que a lista vai mostrar
 ENVOLTORIA = "Envoltória característica"
 
 
@@ -49,7 +51,13 @@ def calcular(projeto, edificio, modelo=None, checar=None) -> Recalques:
     if not modelo.elementos and not modelo.rasas:
         raise ValueError(" ".join(avisos) or "nenhuma fundação ficou com as molas do solo.")
     margem = float(min(margem_padrao(modelo), MARGEM_MAX))
-    return Recalques(modelo, avisos, margem, ba.calcular(modelo, margem=margem))
+    r = Recalques(modelo, avisos, margem, ba.calcular(modelo, margem=margem))
+    fim = time.perf_counter() + ADIANTAR
+    for c in ba.de_servico(modelo):                                 # a 1ª troca para cada uma não espera a conta dela
+        if time.perf_counter() > fim:
+            break
+        ba.calcular(modelo, c.nome, None, margem)
+    return r
 
 
 def combinacoes(modelo) -> list[tuple[str, str | None]]:
@@ -107,10 +115,11 @@ def _tracos(polilinhas, cor, largura):
     return _ator(_malha(pontos, np.concatenate([[0], np.cumsum(tamanhos)]), np.arange(len(pontos)), linhas=True), cor, largura)
 
 
-def _rotulo(texto: str, posicao, cor, tamanho: int, fundo=FUNDO, opacidade: float = 0.65):
-    """Sobre a cena, para as barras não riscarem o texto."""
+def _rotulo(texto: str, posicao, cor, tamanho: int, fundo=FUNDO, opacidade: float = 0.65, ator=None):
+    """Sobre a cena, para as barras não riscarem o texto. `ator`: um rótulo de antes, que passa a ser este."""
     from vtkmodules.vtkRenderingCore import vtkTextActor
-    r = vtkTextActor()
+    r = ator or vtkTextActor()
+    r.donos = ()
     r.SetInput(texto)
     r.GetPositionCoordinate().SetCoordinateSystemToWorld()
     r.SetPosition(0.0, 0.0)
@@ -138,10 +147,11 @@ def _um_sobre(d) -> str:
 
 
 def atores(r: Recalques, escala: str = "tqs", isolinhas: bool = True, texto: int = 11, selecionado: str = "", relevo: bool = True,
-           valores: str = "extremos") -> dict[str, list]:
+           valores: str = "extremos", rotulos_de_antes: list | None = None) -> dict[str, list]:
     """Atores do VTK: «bacia», «isolinhas», «fundacoes», «distorcoes» (verde-escuro: atende; vermelho: não), «valores» e «legenda», em mm. `relevo`: o
     terreno afundado, sem escala. `valores`: «extremos» escreve os pilares e, nos pares que não atendem e no pior, a distorção e a diferença
-    quando é ela que passa; «todos», as duas em todos os pares."""
+    quando é ela que passa; «todos», as duas em todos os pares. `rotulos_de_antes` (SE.10e): os «valores» que já estão na cena, reaproveitados na
+    ordem: criar a imagem, a textura e os vetores de cada um na placa era o mais caro do quadro da troca."""
     from vtkmodules.util.numpy_support import numpy_to_vtk
     from vtkmodules.vtkFiltersCore import vtkContourFilter
 
@@ -190,7 +200,11 @@ def atores(r: Recalques, escala: str = "tqs", isolinhas: bool = True, texto: int
         ator.ok, ator.pares = ok, len(pares)
         saida["distorcoes"].append(ator)
 
-    rotulos = []
+    rotulos: list = []
+    de_antes = rotulos_de_antes or []
+
+    def rotular(*dados) -> None:
+        rotulos.append(_rotulo(*dados, ator=de_antes[len(rotulos)] if len(rotulos) < len(de_antes) else None))
     if valores != "nenhum":
         for i, d in enumerate(b.distorcoes):
             if valores == "todos" or not d.ok or i == 0:
@@ -198,12 +212,12 @@ def atores(r: Recalques, escala: str = "tqs", isolinhas: bool = True, texto: int
                 partes = [f"{n(1000.0 * d.distorcao.dw, 1)} mm"] if valores == "todos" or not d.ok_diferencial else []
                 if valores == "todos" or d.ok_diferencial or not d.distorcao.ok:
                     partes.append(_um_sobre(d.distorcao))
-                rotulos.append(_rotulo("\n".join(partes), ((x0 + x1) / 2, (y0 + y1) / 2, plano + 0.3), (1.0, 1.0, 1.0),
-                                       max(8, texto - 1), FUNDO if d.ok else FUNDO_FALHA, 0.65 if d.ok else 0.95))
+                rotular("\n".join(partes), ((x0 + x1) / 2, (y0 + y1) / 2, plano + 0.3), (1.0, 1.0, 1.0), max(8, texto - 1),
+                        FUNDO if d.ok else FUNDO_FALHA, 0.65 if d.ok else 0.95)
         for p in b.pilares:
             q = p.ponto
-            rotulos.append(_rotulo(f"{q.nome}\n{n(1000.0 * q.w, 1)}", (q.x, q.y, plano + 0.4), COR_TEXTO, texto, FUNDO if p.ok else FUNDO_FALHA,
-                                   0.65 if p.ok else 0.95))
+            rotular(f"{q.nome}\n{n(1000.0 * q.w, 1)}", (q.x, q.y, plano + 0.4), COR_TEXTO, texto, FUNDO if p.ok else FUNDO_FALHA,
+                    0.65 if p.ok else 0.95)
             rotulos[-1].donos = (q.elemento_id, q.pilar_id)
         destacar(rotulos, selecionado)
     saida["valores"] = rotulos

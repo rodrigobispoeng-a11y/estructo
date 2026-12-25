@@ -18,5 +18,7 @@ Continuação da MET.31, pedida pelo Eng. Rodrigo em 25/12/2026.
 - Comparação com o Tekla Structures 2025 (peças de teste criadas e apagadas no modelo de teste, nada salvo): dobras e furos iguais em três chapas. Mudou por causa
   dela: colunas do KA, registro W por conjunto com o total, milímetros inteiros na lista e o arco redondo no desenvolvimento.
 
-**Pendências:** decisão sobre a linha do desenvolvimento, média ou interna (D-3272); barras da cobertura e das treliças quando a MET.22b lhes
+Decisão do Eng. Rodrigo (25/12/2026): a dobra se desenvolve pela linha média da chapa (D-3272).
+
+**Pendências:** barras da cobertura e das treliças quando a MET.22b lhes
 der o comprimento de corte.

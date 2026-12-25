@@ -169,7 +169,7 @@ def _ligar(r, tipo: str, f: Feito) -> int:
     if novos:
         r.fora["grupos de furos sem parafuso"] -= len(f.furos)
         r.fora = +r.fora
-        f.notas.append("os furos receberam chumbadores retos, com o embutimento a conferir")
+        f.notas.append("os furos receberam chumbadores químicos, com o embutimento a conferir")
     return sum(c.id not in dela for c in f.chapas)
 
 

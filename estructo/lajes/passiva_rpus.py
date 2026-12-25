@@ -45,6 +45,7 @@ BARRA_MINIMA = 0.60              # m: a tira mais curta (entre dois furos, na qu
 LINHAS_IGUAIS = 4                # nervuras (ou vãos entre elas) seguidas com a mesma barra: menos que isto adota a maior da vizinhança
 DESENCONTRO = 2.0                # m: na faixa mais estreita as barras se emendam todas na mesma seção, com o traspasse dela (α0t = 2,0)
 LARGURA_MINIMA = 0.30            # m: trecho sem RPU mais estreito que isto fica com a RPU vizinha
+BALANCO_MAX = 3.0                # m: a borda livre mais longe que isto não é balanço do pilar, é vão que outra direção sustenta
 VAO_BORDA = 0.15                 # do vão, além da face (19.3.3.2)
 
 
@@ -64,9 +65,38 @@ class Regiao:
     rho_inf: np.ndarray
     largura: np.ndarray
     sem_solucao: list = field(default_factory=list)          # [(u0, u1, "sup" ou "inf")]
+    frageis: list = field(default_factory=list)              # idem: x/d acima do limite (14.6.4.3)
 
     def em(self, v: np.ndarray, u) -> float:
         return float(np.interp(u, self.u, v))
+
+    def pico(self, v: np.ndarray, u0: float, u1: float) -> float:
+        """O maior valor de `v` em [u0, u1], nas estações de dentro e nas pontas."""
+        dentro = v[(self.u > u0) & (self.u < u1)]
+        return max(self.em(v, u0), self.em(v, u1), float(np.max(dentro, initial=0.0)))
+
+    def nao_coube(self, face: str, u0: float, u1: float) -> bool:
+        return any(q == face and a <= u1 + 1e-6 and b >= u0 - 1e-6 for a, b, q in self.sem_solucao)
+
+    def zonas(self) -> list:
+        """Os trechos [(u0, u1)] com passiva negativa de cálculo."""
+        ruim = np.array([self.nao_coube("sup", u, u) for u in self.u], bool)
+        tem = (self.sup / np.maximum(self.largura, 1e-6) > SEM_MOMENTO) | ruim
+        saida, i = [], 0
+        while i < len(tem):
+            if tem[i]:
+                j = i
+                while j + 1 < len(tem) and tem[j + 1]:
+                    j += 1
+                saida.append((float(self.u[i]), float(self.u[j])))
+                i = j
+            i += 1
+        return saida
+
+    def zona(self, u: float) -> tuple[float, float] | None:
+        """O trecho com passiva negativa que passa por `u` ou chega a menos de 60 cm dele."""
+        perto = [z for z in self.zonas() if z[0] - 0.6 < u < z[1] + 0.6]
+        return min(perto, key=lambda z: max(z[0] - u, u - z[1], 0.0), default=None)
 
     def por_metro(self, v: np.ndarray, u) -> float:
         return self.em(v, u) / max(self.em(self.largura, u), 1e-6)
@@ -121,13 +151,20 @@ def _regiao(nome, d, poligonos, us, sup, inf, areas_min_sup, areas_min_inf, seco
     falhas = []
     for v, face in ((sup, "sup"), (inf, "inf")):
         ruins = ~np.isfinite(v)
-        for k in np.flatnonzero(ruins):
-            if falhas and falhas[-1][2] == face and k and ruins[k - 1]:
-                falhas[-1] = (falhas[-1][0], float(us[k]), face)
-            else:
-                falhas.append((float(us[k]), float(us[k]), face))
+        falhas += _trechos(us, ruins, face)
         v[ruins] = float(np.max(v[~ruins], initial=0.0))
     return Regiao(nome, d, poligonos, us, sup * largura_ref, inf * largura_ref, rho_s, rho_i, larg, falhas)
+
+
+def _trechos(us, marcas, face: str) -> list:
+    """[(u0, u1, face)] das estações seguidas marcadas."""
+    saida: list = []
+    for k in np.flatnonzero(marcas):
+        if saida and k and marcas[k - 1]:
+            saida[-1] = (saida[-1][0], float(us[k]), face)
+        else:
+            saida.append((float(us[k]), float(us[k]), face))
+    return saida
 
 
 def _calcular(grelha, edificio, pavimento, rpu, central: dict, nome: str, fck: float, protendida: bool = True) -> Regiao:
@@ -156,10 +193,14 @@ def _calcular(grelha, edificio, pavimento, rpu, central: dict, nome: str, fck: f
         inf = [el.armadura_elu(sc, b, m, 0.0, 0.0, fck, c_inf / 100.0, fyk).as_ if m > 0 else 0.0 for sc, m in zip(secoes, mx)]
         ms = [el.as_minima(sc, b, fck, 0.0, negativa=True) for sc in secoes]
         mi = [el.as_minima(sc, b, fck, 0.0, negativa=False) for sc in secoes]
+    frageis = [not v for v in arm.ducteis] if protendida else [False] * len(sup)
     d = _direcao(rpu)
     us = [p[0 if d == "x" else 1] for p in env.pontos]
     poligonos = [_poligono(q[0]) for q in er.regioes_da_rpu(pavimento, rpu)]
-    return _regiao(nome, d, poligonos, us, sup, inf, ms, mi, secoes, b)
+    r = _regiao(nome, d, poligonos, us, sup, inf, ms, mi, secoes, b)
+    ordem = np.argsort(us)
+    r.frageis = [q for q in _trechos(r.u, np.asarray(frageis, bool)[ordem], "") if not any(r.nao_coube(f, q[0], q[1]) for f in ("sup", "inf"))]
+    return r
 
 
 def fatias(poligono, d: str) -> list:
@@ -222,8 +263,8 @@ def regioes(proc, edificio, pavimento, lajes: list, central: dict) -> tuple[list
 
 # ---------------------------------------------------------------------------------------------------- escolha das barras
 
-def lb_reta(fck: float, phi: float, fyk: float = 500.0) -> float:
-    return anc.lb(fck, phi, "CA-60" if fyk >= 600 else "CA-50") / 1000.0
+def lb_reta(fck: float, phi: float, fyk: float = 500.0, boa: bool = True) -> float:
+    return anc.lb(fck, phi, "CA-60" if fyk >= 600 else "CA-50", boa) / 1000.0
 
 
 def traspasse(fck: float, phi: float, todas: bool = False) -> float:
@@ -249,19 +290,39 @@ def barras_no_pilar(as_: float, largura: float, bitolas, phi_max: float) -> tupl
     return b, max(n_min, math.floor((largura - 0.10) / S_MIN + 1e-9) + 1), False
 
 
-def pedacos(comprimento: float, lap: float, dobra_a: float = 0.0, dobra_b: float = 0.0) -> list:
+def pedacos(comprimento: float, lap: float, dobra_a: float = 0.0, dobra_b: float = 0.0, primeira: float = 0.0) -> list:
     """Os pedaços (início, fim) de uma barra de `comprimento` reto (m) em barras de até 12 m, contadas as dobras das pontas, com
-    traspasse `lap`: todos inteiros menos o último, que não fica com menos de 2 m (o penúltimo encolhe)."""
+    traspasse `lap`: todos inteiros menos o último, que não fica com menos de 2 m (o penúltimo encolhe). `primeira`: a reta do primeiro
+    pedaço, quando ele é mais curto para desencontrar a emenda."""
     if comprimento + dobra_a + dobra_b <= BARRA_MAX + 1e-9:
         return [(0.0, comprimento)]
-    saida, a, reta = [], 0.0, BARRA_MAX - dobra_a
-    while comprimento - a + dobra_b + (0.0 if saida else dobra_a) > BARRA_MAX + 1e-9:
+    saida, a, reta = [], 0.0, min(primeira or BARRA_MAX, BARRA_MAX - dobra_a)
+    while not saida or comprimento - a + dobra_b > BARRA_MAX + 1e-9:
         b = min(a + reta, comprimento)
         if comprimento - (b - lap) < 2.0:
             b = comprimento - 2.0 + lap
         saida.append((a, b))
         a, reta = b - lap, BARRA_MAX
     return [*saida, (a, comprimento)]
+
+
+def desencontradas(p: list, q: list, lap: float) -> bool:
+    """Nenhuma emenda de uma série cai na mesma seção de uma da outra: pontas a mais de 0,2 do traspasse (9.5.2.1)."""
+    emendas = [[(b[0], a[1]) for a, b in zip(v, v[1:])] for v in (p, q)]
+    return all(max(a0 - b1, b0 - a1) >= 0.2 * lap - 1e-9 for a0, a1 in emendas[0] for b0, b1 in emendas[1])
+
+
+def pedacos_da_outra_serie(comprimento: float, lap: float, dobra_a: float, dobra_b: float) -> list | None:
+    """Os pedaços da série vizinha à de `pedacos`: a mesma do avesso ou com o primeiro pedaço mais curto; None se nenhuma desencontra."""
+    uma = pedacos(comprimento, lap, dobra_a, dobra_b)
+    outra = [(comprimento - f, comprimento - i) for i, f in reversed(pedacos(comprimento, lap, dobra_b, dobra_a))]
+    candidatas = [outra]
+    for k in range(1, 6):
+        corte = math.floor((BARRA_MAX - dobra_a - 1.3 * k * lap) * 20) / 20
+        if corte >= 2.0:
+            candidatas.append(pedacos(comprimento, lap, dobra_a, dobra_b, corte))
+    boas = [q for q in candidatas if desencontradas(uma, q, lap)]
+    return min(boas, key=len, default=None)
 
 
 def quantidade_por_nervura(as_: float, bitolas, barras: int) -> tuple[float, int, bool]:
@@ -320,6 +381,7 @@ class Laje:
             self.poligono = self.poligono.difference(_poligono(f))
         self.regioes = {d: [r for r in regioes_ if r.d == d and any(p.intersection(self.poligono).area > 1e-3 for p in r.poligonos)]
                         for d in ("x", "y")}
+        self.todas = {d: [r for r in regioes_ if r.d == d] for d in ("x", "y")}         # também as da protendida vizinha
         self.furos = list(furos)
         self.pilares, self.protendidas = pilares, set(protendidas)
         n = lida.nervura if getattr(lida, "nervura", None) is not None and lida.nervura.vazios else None
@@ -364,7 +426,17 @@ class Laje:
 
     def _maximos(self, d: str, ts, us, area_m: float) -> tuple[float, float]:
         """O maior cálculo e a maior mínima (cm²/m) da face de baixo nos pontos (t, u)."""
-        return tuple(max(v) for v in zip(*(self.requisito(d, t, u, "inf", area_m) for t in ts for u in us)))
+        estacoes = {round(float(u), 3) for r in self.regioes[d] for u in r.u if us[0] < u < us[-1]}
+        return tuple(max(v) for v in zip(*(self.requisito(d, t, u, "inf", area_m) for t in ts for u in (*us, *estacoes))))
+
+    def _falha(self, d: str, ts, u0: float, u1: float) -> bool:
+        """Se o momento positivo não coube na seção em algum ponto das linhas `ts` entre `u0` e `u1`."""
+        return any(r.nao_coube("inf", max(u0, a), min(u1, b)) for r in self.regioes[d] if r.sem_solucao for t in ts for a, b in r.intervalos(t)
+                   if min(u1, b) > max(u0, a))
+
+    def lb(self, phi: float) -> float:
+        """m: ancoragem reta da barra de cima; a mais de 30 cm do fundo da laje, em má aderência (9.3.1)."""
+        return lb_reta(self.par.fck, phi, self.par.fyk, boa=self.h - self.par.cobrimento - phi / 1000 <= 0.30)
 
     # --- positivas
     def faixas_transversais(self, d: str) -> tuple[list, list]:
@@ -421,7 +493,7 @@ class Laje:
             phi, n, ok = quantidade_por_nervura(as_calc, self.op.bitolas_nervura, self.op.barras_por_nervura)
             if not ok:
                 self._avisar(f"nervura em {d} a {q.t:.2f} m: {as_calc:.2f} cm² não cabem em {n} barras: aumente a altura ou a protensão")
-            feitas.append((q, a, b, phi, n, calc, minimo))
+            feitas.append((q, a, b, phi, n, calc, minimo, self._falha(d, [q.t], q.a.u, q.b.u)))
         for grupo in _grupos(feitas, passo, LINHAS_IGUAIS):
             self._corridas(d, grupo, dm.INFERIOR, passo, por_nervura=True)
 
@@ -432,20 +504,23 @@ class Laje:
         dobras = self._dobras(d, grupo[0][0])
         comprimento = max(b - a for _q, a, b, *_r in grupo) + sum(dobras) / 100
         conjuntos = _series(grupo, passo, comprimento)
+        g0, g1 = (v / 100 for v in dobras)
+        outra = None
+        if len(conjuntos) == 2:                                # as duas séries têm as mesmas pontas, para as emendas se conferirem
+            a, b = min(r[1] for r in grupo), max(r[2] for r in grupo)
+            outra = pedacos_da_outra_serie(b - a, traspasse(self.par.fck, phi), g0, g1)
+            conjuntos = conjuntos if outra else [grupo]
         lap = traspasse(self.par.fck, phi, todas=len(conjuntos) == 1)
         frac = 0.25 if d == "x" else 0.75
         for lado, linhas in enumerate(conjuntos):
             rep = linhas[min(len(linhas) - 1, int(frac * len(linhas)))]
-            q, a, b = rep[0], min(r[1] for r in linhas), max(r[2] for r in linhas)
-            g0, g1 = (v / 100 for v in dobras)
-            partes = pedacos(b - a, lap, g1, g0) if lado else pedacos(b - a, lap, g0, g1)
-            if lado:
-                partes = [(b - a - f, b - a - i) for i, f in reversed(partes)]
+            q, a, b = rep[0], min(r[1] for r in (grupo if outra else linhas)), max(r[2] for r in (grupo if outra else linhas))
+            partes = list(outra) if lado else pedacos(b - a, lap, g0, g1)
             if len(partes) > 1:                                # o pedaço que sobra cresce no traspasse até múltiplo de 5 cm
-                k = 0 if lado else -1
+                k = min((0, -1), key=lambda k: partes[k][1] - partes[k][0])
                 i, f = partes[k]
                 extra = math.ceil((f - i) * 20 - 1e-6) / 20 - (f - i)
-                partes[k] = (i, f + extra) if lado else (i - extra, f)
+                partes[k] = (i, f + extra) if k == 0 else (i - extra, f)
             varia = max(abs(r[1] - a) + abs(r[2] - b) for r in linhas) > 0.02
             for k, (i, f) in enumerate(partes):
                 pernas = (dobras[0] if k == 0 else 0, dobras[1] if k == len(partes) - 1 else 0)
@@ -460,7 +535,8 @@ class Laje:
                                  "", d, d, parcial=True, variavel=bool(cada) and any(abs(v - u - reta) > 0.02 for _t, u, v in cada), barras=cada)
                 self._por(am.PosicaoLaje(0, papel, dm.INFERIOR, d, phi, passo * (1 if len(conjuntos) == 1 else 2),
                                          [pernas[0], am._cm(reta), pernas[1]], [faixa], por_nervura=n if por_nervura else 0))
-        self._camada(papel, d, dm.INFERIOR, phi, passo / max(n, 1), max(r[5] for r in grupo), max(r[6] for r in grupo))
+        self._camada(papel, d, dm.INFERIOR, phi, passo / max(n, 1), max(r[5] for r in grupo), max(r[6] for r in grupo),
+                     falha=any(r[7] for r in grupo))
 
     def _nas_macicas(self, d: str, t0: float, t1: float) -> None:
         """A faixa sem cubeta de ponta a ponta (linha de pilares, faixa junto da viga, laje maciça): barras por espaçamento."""
@@ -480,14 +556,15 @@ class Laje:
                 area = self.h * 1e4
                 varios = np.linspace(f0, f1, 2 * max(1, math.ceil((f1 - f0) / 1.0)) + 1)[1::2]          # o meio de cada metro da faixa
                 calc, minimo = self._maximos(d, varios, self._amostras(q.a.u, q.b.u), area)
-                phi, s, avisos = dm.escolher(max(calc, minimo), S_MAX_CORRIDA, self.h * 1000 / 8, self.par, dm.INFERIOR)
+                phi, s, avisos = dm.escolher(max(calc, minimo, 0.01), S_MAX_CORRIDA, self.h * 1000 / 8, self.par, dm.INFERIOR)
                 for av in avisos:
                     self._avisar(f"faixa maciça em {d}: {av}")
+                falha = self._falha(d, varios, q.a.u, q.b.u)
                 feitas = []
                 for t in mr._linhas(f0, f1, s):
                     for g in self.linhas(d, t):
                         if min(g.b.u, q.b.u) - max(g.a.u, q.a.u) > 0.5 * (q.b.u - q.a.u):
-                            feitas.append((g, g.a.u - g.a.alem, g.b.u + g.b.alem, phi, 1, calc, minimo))
+                            feitas.append((g, g.a.u - g.a.alem, g.b.u + g.b.alem, phi, 1, calc, minimo, falha))
                 for grupo in _grupos(feitas, s):
                     self._corridas(d, grupo, dm.INFERIOR, s, por_nervura=False)
 
@@ -534,7 +611,7 @@ class Laje:
                     if not ok:
                         self._avisar(f"faixa maciça em {d} a {t:.2f} m: faltam {pede - tem:.2f} cm² entre as nervuras")
                     lin = Linha(t, q.a if na_a else Ponta(e0, 0.0, None), q.b if na_b else Ponta(e1, 0.0, None))
-                    feitas.append((lin, a, b, phi, n, 0.0, (pede - tem) / passo))
+                    feitas.append((lin, a, b, phi, n, 0.0, (pede - tem) / passo, self._falha(d, [t], e0, e1)))
         for grupo in _grupos(feitas, passo, LINHAS_IGUAIS):
             for pos0 in (len(self.posicoes),):
                 self._corridas(d, grupo, PAPEL_COMPLEMENTAR, passo, por_nervura=False)
@@ -558,88 +635,93 @@ class Laje:
         uc, tc = pil.centro[k], pil.centro[1 - k]
         u0, u1, t0, t1 = pil.caixa[k], pil.caixa[k + 2], pil.caixa[1 - k], pil.caixa[3 - k]
         trechos = [q for t in (tc, t0 + 0.02, t1 - 0.02) for q in self.linhas(d, t) if q.a.u - 0.3 <= uc <= q.b.u + 0.3]
-        dentro = self._regiao_do_pilar(d, uc, tc)
-        if not trechos or dentro is None:
+        regs = self._regioes_do_pilar(d, uc, tc)
+        if not trechos or not regs:
             return
         linha = max(trechos, key=lambda q: q.b.u - q.a.u)
-        r = dentro
-        us = [u for u in self._amostras(u0 - 0.1, u1 + 0.1)]
-        vizinhos = [p for p in self.pilares if any(a <= p.centro[k] <= b for a, b in r.intervalos(p.centro[1 - k])) and abs(p.centro[k] - uc) < 1.0]
-        total = max(r.em(r.sup, u) for u in us) / max(len(vizinhos), 1)
-        antes, depois = self._vaos(d, pil, linha, r)
+        # o total de cada faixa que passa pelo pilar (na divisa de duas, o das duas), no maior ponto da zona negativa que é dele
+        total, falha = 0.0, False
+        for r in regs:
+            juntos = sum(1 for p in self._pilares_na(d, r) if abs(p.centro[k] - uc) < 1.0)
+            a, b = self._janela(d, r, uc, (u0 - 0.1, u1 + 0.1))
+            total += r.pico(r.sup, a, b) / max(juntos, 1)
+            falha = falha or r.nao_coube("sup", a, b)
+        antes, depois = (max(v) for v in zip(*(self._vaos(d, pil, linha, r) for r in regs)))
         if pil.com_viga:
-            if total / max(r.em(r.largura, uc), 1e-6) < SEM_MOMENTO:
+            if total / max(sum(r.em(r.largura, uc) for r in regs), 1e-6) < SEM_MOMENTO and not falha:
                 return
             minimo = 0.0
         else:
-            vaos = [v for v in (antes, depois) if v > 0]
+            vaos = [v for v, _balanco in (antes, depois) if v > 0.5]
             minimo = 0.00075 * self.h * (sum(vaos) / len(vaos) if vaos else 0.0) * 1e4                     # 19.3.3.2, cm²
         f0, f1 = t0 - 1.5 * self.h, t1 + 1.5 * self.h
         o = "y" if d == "x" else "x"
         for a, b in cortar(self.por_direcao[d], o, min(max(uc, linha.a.u + 0.02), linha.b.u - 0.02)):
             if a - 0.3 <= tc <= b + 0.3:
                 f0, f1 = max(f0, a + self.par.cobrimento), min(f1, b - self.par.cobrimento)
-        rho = max(r.em(r.rho_sup, u) for u in us)
         if not pil.com_viga:
-            minimo = max(minimo, rho * (f1 - f0) * self.h * 1e4)
+            minimo = max(minimo, max(r.pico(r.rho_sup, u0 - 0.1, u1 + 0.1) for r in regs) * (f1 - f0) * self.h * 1e4)
         as_ = max(total, minimo)
         phi, n, ok = barras_no_pilar(as_, f1 - f0, self.op.bitolas_pilar, self.h * 1000 / 8)
         if not ok:
             self._avisar(f"{pil.nome}: {as_:.1f} cm² de negativo em {d} não cabem na faixa de {(f1 - f0) * 100:.0f} cm sobre o pilar "
                          "(20.3.2.6): aumente a altura, o capitel ou a protensão")
-        lb = lb_reta(self.par.fck, phi, self.par.fyk)
-        z0, z1 = self._zona(r, uc)
+        lb = self.lb(phi)
+        zonas = [z for r in regs if (z := r.zona(uc)) is not None]
         pontas = []
-        for vao, z, face, sg in ((antes, z0, u0, -1), (depois, z1, u1, 1)):
-            alem = max(vao / 6.0, lb)
-            u = face + sg * alem
-            if total > 0:
-                u = min(u, z - self.h - lb) if sg < 0 else max(u, z + self.h + lb)
+        for (vao, balanco), face, borda, sg in ((antes, u0, linha.a, -1), (depois, u1, linha.b, 1)):
+            u = face + sg * max(vao / 6.0, lb)
+            if balanco:                                        # a barra vai até a borda livre
+                u = borda.u
+            for z in zonas:
+                u = min(u, z[0] - self.h - lb) if sg < 0 else max(u, z[1] + self.h + lb)
             pontas.append(u)
         linhas_ = [float(t) for t in np.linspace(f0 + 0.05, f1 - 0.05, n)]
         s = linhas_[1] - linhas_[0] if n > 1 else 0.0
         self._barras_de_cima(dm.NEGATIVA_PILAR, d, linhas_, lambda _t: pontas, lambda _t: (u0, u1), phi, round(s, 3), f"{pil.nome}:{d}", 0.12)
-        self._camada(dm.NEGATIVA_PILAR, d, dm.SUPERIOR, phi, (f1 - f0) / n, total / (f1 - f0), minimo / (f1 - f0), lado=pil.nome)
+        self._camada(dm.NEGATIVA_PILAR, d, dm.SUPERIOR, phi, (f1 - f0) / n, total / (f1 - f0), minimo / (f1 - f0), lado=pil.nome, falha=falha)
 
-    def _regiao_do_pilar(self, d: str, uc: float, tc: float) -> Regiao | None:
-        from shapely.geometry import Point
-        p = Point(*_pt(d, uc, tc))
-        perto = [r for r in self.regioes[d] if min(q.distance(p) for q in r.poligonos) < 0.30]
-        return max(perto, key=lambda r: (r.por_metro(r.sup, uc), r.em(r.largura, uc)), default=None)
+    def _pilares_na(self, d: str, r: Regiao) -> list:
+        """Os pilares com o centro dentro da faixa."""
+        k = 0 if d == "x" else 1
+        return [p for p in self.pilares if any(a <= p.centro[k] <= b for a, b in r.intervalos(p.centro[1 - k]))]
 
-    def _zona(self, r: Regiao, uc: float) -> tuple[float, float]:
-        """O trecho em volta de `uc` com passiva de cálculo negativa."""
-        i = int(np.argmin(np.abs(r.u - uc)))
-        tem = r.sup / r.largura > SEM_MOMENTO
-        perto = [j for j in range(len(r.u)) if tem[j] and abs(r.u[j] - uc) < 0.6]
-        if not perto:
-            return uc, uc
-        i = min(perto, key=lambda j: abs(r.u[j] - uc))
-        a = b = i
-        while a > 0 and tem[a - 1]:
-            a -= 1
-        while b < len(r.u) - 1 and tem[b + 1]:
-            b += 1
-        return float(r.u[a]), float(r.u[b])
+    def _regioes_do_pilar(self, d: str, uc: float, tc: float) -> list:
+        """As faixas que contêm o centro do pilar; se nenhuma, a mais solicitada das que passam a menos de 30 cm."""
+        p = _ponto(_pt(d, uc, tc))
+        perto = [(min(q.distance(p) for q in r.poligonos), r) for r in self.regioes[d]]
+        dentro = [r for v, r in perto if v < 1e-3]
+        return dentro or sorted((r for v, r in perto if v < 0.30), key=lambda r: -r.por_metro(r.sup, uc))[:1]
 
-    def _vaos(self, d: str, pil: "Pilar", linha: Linha, r: Regiao) -> tuple[float, float]:
-        """Os vãos livres dos dois lados do pilar na direção `d`: até a face do próximo pilar da mesma região ou o contorno; na borda livre, 0
-        (balanço: a barra vai até a borda)."""
+    def _janela(self, d: str, r: Regiao, u: float, ao_menos: tuple) -> tuple[float, float]:
+        """O trecho da zona negativa em volta de `u` que é do apoio em `u`: até o meio do vão para o próximo pilar da faixa."""
+        k = 0 if d == "x" else 1
+        z = r.zona(u) or ao_menos
+        outros = [p.centro[k] for p in self._pilares_na(d, r) if abs(p.centro[k] - u) >= 1.0]
+        lim0 = max(((v + u) / 2 for v in outros if v < u), default=-math.inf)
+        lim1 = min(((v + u) / 2 for v in outros if v > u), default=math.inf)
+        return min(ao_menos[0], max(z[0], lim0)), max(ao_menos[1], min(z[1], lim1))
+
+    def _vaos(self, d: str, pil: "Pilar", linha: Linha, r: Regiao) -> tuple[tuple, tuple]:
+        """(vão livre, se é balanço) dos dois lados do pilar na direção `d`: até a face do próximo pilar da mesma região ou o contorno. No
+        balanço, até a borda livre."""
         k = 0 if d == "x" else 1
         uc = pil.centro[k]
-        outros = [p for p in self.pilares if p is not pil and any(a <= p.centro[k] <= b for a, b in r.intervalos(p.centro[1 - k]))]
+        outros = [p for p in self._pilares_na(d, r) if p is not pil]
         antes = max((p.caixa[k + 2] for p in outros if p.centro[k] < uc - 1.0), default=None)
         depois = min((p.caixa[k] for p in outros if p.centro[k] > uc + 1.0), default=None)
-        a = pil.caixa[k] - antes if antes is not None else pil.caixa[k] - linha.a.u
-        b = depois - pil.caixa[k + 2] if depois is not None else linha.b.u - pil.caixa[k + 2]
-        return max(a, 0.0), max(b, 0.0)
+        balanco = [q.apoio is not None and q.livre and v <= BALANCO_MAX
+                   for q, v in ((linha.a, pil.caixa[k] - linha.a.u), (linha.b, linha.b.u - pil.caixa[k + 2]))]
+        a = pil.caixa[k] - (antes if antes is not None else linha.a.u)
+        b = (depois if depois is not None else linha.b.u) - pil.caixa[k + 2]
+        return (max(a, 0.0), antes is None and balanco[0]), (max(b, 0.0), depois is None and balanco[1])
 
     def _ate_o_contorno(self, d: str, linha: Linha, a: float, b: float, phi: float, dobrar: bool = True) -> tuple:
         """(a, b, pernas, retornos): a barra de cima entre as pontas da linha; na viga de borda desce, na borda livre faz o U (20.2) e o
         comprimento dentro da laje sobe ao submúltiplo da barra de usina."""
         lim = (linha.a.u - linha.a.alem, linha.b.u + linha.b.alem)
         baixo = am._cm(self.h - 2 * self.par.cobrimento)
-        volta = am._cm(max(2 * self.h, lb_reta(self.par.fck, phi, self.par.fyk)))
+        volta = am._cm(max(2 * self.h, self.lb(phi)))
         # a ponta a menos de meio metro do contorno vai até ele
         fim = [a <= lim[0] + 0.5, b >= lim[1] - 0.5]
         a, b = (lim[0] if fim[0] else a), (lim[1] if fim[1] else b)
@@ -666,19 +748,8 @@ class Laje:
         for d in ("x", "y"):
             k = 0 if d == "x" else 1
             for r in self.regioes[d]:
-                tem = r.sup / r.largura > SEM_MOMENTO
-                zonas, i = [], 0
-                while i < len(tem):
-                    if tem[i]:
-                        j = i
-                        while j + 1 < len(tem) and tem[j + 1]:
-                            j += 1
-                        zonas.append((float(r.u[i]), float(r.u[j])))
-                        i = j
-                    i += 1
-                for z0, z1 in zonas:
-                    if any(z0 - 0.6 <= p.centro[k] <= z1 + 0.6 and any(a <= p.centro[k] <= b for a, b in r.intervalos(p.centro[1 - k]))
-                           for p in self.pilares):
+                for z0, z1 in r.zonas():
+                    if any(z0 - 0.6 <= p.centro[k] <= z1 + 0.6 for p in self._pilares_na(d, r)):
                         continue                                                    # concentrada no pilar
                     self._distribuida(d, r, z0, z1)
         for lado in self.c.lados:
@@ -687,16 +758,26 @@ class Laje:
                 continue                                                            # uma vez só, na primeira das duas
             d = "x" if lado.sen("x") > lado.sen("y") else "y"
             t0, t1 = lado.ts(d)
-            for r in self.regioes[d]:
-                us = [lado.u(d, (t0 + t1) / 2)]
-                for a, b in [i for p in r.poligonos for i in cortar(p, "y" if d == "x" else "x", us[0])]:
-                    c0, c1 = max(a, t0), min(b, t1)
-                    if c1 - c0 > LARGURA_MINIMA:
-                        self._na_viga_interna(d, r, us[0], c0, c1, ap)
+            u, o = lado.u(d, (t0 + t1) / 2), "y" if d == "x" else "x"
+            # as faixas das duas lajes que passam pela viga ou acabam nela
+            chegam = []
+            for r in self.todas[d]:
+                for p in r.poligonos:
+                    for v in (u - 0.05, u + 0.05):
+                        chegam += [(max(a, t0), min(b, t1), v, r) for a, b in cortar(p, o, v) if min(b, t1) - max(a, t0) > 0.02]
+            cortes = [t0]
+            for t in sorted({q[0] for q in chegam} | {q[1] for q in chegam}):
+                if t - cortes[-1] > LARGURA_MINIMA and t1 - t > LARGURA_MINIMA:
+                    cortes.append(t)
+            for c0, c1 in zip(cortes, [*cortes[1:], t1]):
+                daqui = [(v, r) for a, b, v, r in chegam if min(b, c1) - max(a, c0) > 0.02]
+                if daqui:
+                    self._na_viga_interna(d, daqui, u, c0, c1, ap)
 
     def _as_distribuida(self, d: str, r: Regiao, us, calculo: bool = True) -> tuple[float, float]:
         area = self.area_t(d) / self.intereixo(d) if self.caixas else self.h * 1e4
-        return (max(r.por_metro(r.sup, u) for u in us) if calculo else 0.0), max(r.em(r.rho_sup, u) for u in us) * area
+        densa = r.sup / np.maximum(r.largura, 1e-6)
+        return (r.pico(densa, min(us), max(us)) if calculo else 0.0), r.pico(r.rho_sup, min(us), max(us)) * area
 
     def _distribuida(self, d: str, r: Regiao, z0: float, z1: float) -> None:
         us = self._amostras(z0, z1)
@@ -711,29 +792,46 @@ class Laje:
                 if linha is None:
                     continue
                 phi, s, avisos = self._escolher_negativo(max(calc, minimo))
-                alem = self.h + lb_reta(self.par.fck, phi, self.par.fyk)
+                alem = self.h + self.lb(phi)
                 encosta = [linha.a.u + 0.3 > z0 and not linha.a.livre, linha.b.u - 0.3 < z1 and not linha.b.livre]
                 if any(encosta):                                       # o negativo da viga de borda cuida dele
                     continue
-                self._lancar_distribuida(d, r, a, b, z0 - alem, z1 + alem, (z0, z1), phi, s, calc, minimo, avisos)
+                self._lancar_distribuida(d, r.nome, a, b, z0 - alem, z1 + alem, (z0, z1), phi, s, calc, minimo, avisos, falha=r.nao_coube("sup", z0, z1))
 
-    def _na_viga_interna(self, d: str, r: Regiao, u: float, t0: float, t1: float, ap) -> None:
-        us = self._amostras(u - ap.b / 2 - 0.1, u + ap.b / 2 + 0.1)
-        calc, minimo = self._as_distribuida(d, r, us)
+    def _na_viga_interna(self, d: str, regs: list, u: float, t0: float, t1: float, ap) -> None:
+        """`regs`: [(lado da viga, faixa)]. O cálculo é o maior dos dois lados, na zona negativa inteira que chega à viga, e a barra a cobre."""
+        perto = (u - ap.b / 2 - 0.1, u + ap.b / 2 + 0.1)
+        por_lado: dict = {}
+        zonas, minimo, falha = [], 0.0, False
+        for v, r in regs:
+            a, b = self._janela(d, r, u, perto)
+            com_pilar = any(a <= p.centro[0 if d == "x" else 1] <= b for p in self._pilares_na(d, r))
+            c, m = self._as_distribuida(d, r, perto if com_pilar else (a, b))      # sobre o pilar da viga, o pico é das barras dele
+            por_lado[v] = por_lado.get(v, 0.0) + c
+            minimo, falha = max(minimo, m), falha or r.nao_coube("sup", a, b)
+            z = r.zona(u)
+            if z is not None and not com_pilar:
+                k = 0 if d == "x" else 1
+                ks = [p.bounds for p in r.poligonos]
+                zonas.append((max(z[0], min(q[k] for q in ks)), min(z[1], max(q[k + 2] for q in ks))))
+        calc = max(por_lado.values())
         phi, s, avisos = self._escolher_negativo(max(calc, minimo))
         linha = next((q for q in self.linhas(d, (t0 + t1) / 2) if min(abs(q.a.u - u), abs(q.b.u - u)) < 0.05), None)
         if linha is None:
             return
-        deste = min(self.op.fracao_continuidade * (linha.b.u - linha.a.u), 2.0)
-        meia = am.submultiplo_usina(am._cm(2 * (ap.b / 2 + deste)), 100) / 200
-        self._lancar_distribuida(d, r, t0, t1, u - meia, u + meia, (u, u), phi, s, calc, minimo, avisos, livre=True)
+        deste = max(min(self.op.fracao_continuidade * (linha.b.u - linha.a.u), 2.0), self.lb(phi))
+        alem = self.h + self.lb(phi)
+        a = min([u - ap.b / 2 - deste, *(z[0] - alem for z in zonas)])
+        b = max([u + ap.b / 2 + deste, *(z[1] + alem for z in zonas)])
+        sobra = am.submultiplo_usina(am._cm(b - a), 100) / 100 - (b - a) if b - a < BARRA_MAX else 0.0
+        self._lancar_distribuida(d, regs[0][1].nome, t0, t1, a - sobra / 2, b + sobra / 2, (u, u), phi, s, calc, minimo, avisos, livre=True, falha=falha)
 
     def _escolher_negativo(self, as_: float) -> tuple:
-        return dm.escolher(as_, min(2 * self.h, 0.20), self.h * 1000 / 8, self.par, dm.SUPERIOR)
+        return dm.escolher(max(as_, 0.01), min(2 * self.h, 0.20), self.h * 1000 / 8, self.par, dm.SUPERIOR)
 
-    def _lancar_distribuida(self, d, r, t0, t1, a, b, toca, phi, s, calc, minimo, avisos, livre: bool = False) -> None:
-        self._barras_de_cima(PAPEL_APOIO, d, _ao_longo(t0, t1, s), lambda _t: (a, b), lambda _t: toca, phi, s, r.nome, livre=livre)
-        self._camada(PAPEL_APOIO, d, dm.SUPERIOR, phi, s, calc, minimo, lado=r.nome, avisos=avisos)
+    def _lancar_distribuida(self, d, nome, t0, t1, a, b, toca, phi, s, calc, minimo, avisos, livre: bool = False, falha: bool = False) -> None:
+        self._barras_de_cima(PAPEL_APOIO, d, _ao_longo(t0, t1, s), lambda _t: (a, b), lambda _t: toca, phi, s, nome, livre=livre)
+        self._camada(PAPEL_APOIO, d, dm.SUPERIOR, phi, s, calc, minimo, lado=nome, avisos=avisos, falha=falha)
 
     def _barras_de_cima(self, papel, d, ts: list, pontas, toca, phi, s, chave, onde: float = 0.25, livre: bool = False) -> None:
         """As barras de cima nas coordenadas `ts`: `pontas(t)` = até onde a barra quer ir, cortada no contorno e nos furos da linha dela;
@@ -796,29 +894,34 @@ class Laje:
         com_pilar = [p for p in self.pilares if abs(p.centro[k] - u) < 0.6]
         from estructo.vigas.parametros import rho_min_tabela
         minimo = self.par.minima_borda * rho_min_tabela(self.par.fck) * area
-        calc = 0.0
-        for t in ts:
-            for r in self.regioes[d]:
-                if any(a - 1e-3 <= us[0] <= b + 1e-3 for a, b in r.intervalos(t)) and not any(
-                        any(a <= p.centro[k] <= b for a, b in r.intervalos(p.centro[1 - k])) for p in com_pilar):
-                    calc = max(calc, max(r.por_metro(r.sup, v) for v in us))
+        calc, falha, zonas = 0.0, False, []
+        for r in self.regioes[d]:
+            passam = [t for t in ts if any(a - 1e-3 <= us[0] <= b + 1e-3 for a, b in r.intervalos(t))]
+            na_faixa = self._pilares_na(d, r)
+            if not passam or any(p in com_pilar for p in na_faixa):                          # o pilar da borda recebe
+                continue
+            a, b = self._janela(d, r, dentro, (min(us), max(us)))
+            z = r.zona(dentro)
+            if z is None or any(z[0] - 0.6 <= p.centro[k] <= z[1] + 0.6 for p in na_faixa):    # a zona é do pilar de dentro
+                a, b, z = min(us), max(us), None
+            calc = max(calc, r.pico(r.sup / np.maximum(r.largura, 1e-6), a, b))
+            falha = falha or r.nao_coube("sup", a, b)
+            zonas += [z] if z is not None else []
         if calc < SEM_MOMENTO:
             calc = 0.0
         phi, s, avisos = self._escolher_negativo(max(calc, minimo))
         vao = min([abs(p.centro[k] - u) for p in self.pilares if abs(p.centro[k] - u) > 1.0 and t0 - 1.0 <= p.centro[1 - k] <= t1 + 1.0
                    and (p.centro[k] > u) == inicio] + [linha.b.u - linha.a.u])
-        alem = max(VAO_BORDA * vao, lb_reta(self.par.fck, phi, self.par.fyk))
-        if calc:
-            zona = next((self._zona(r, dentro) for r in self.regioes[d] if any(
-                a <= dentro <= b for a, b in r.intervalos((t0 + t1) / 2))), (dentro, dentro))
-            alem = max(alem, (zona[1] - dentro if inicio else dentro - zona[0]) + self.h + lb_reta(self.par.fck, phi, self.par.fyk))
+        alem = max(VAO_BORDA * vao, self.lb(phi))
+        for z in zonas:
+            alem = max(alem, (z[1] - dentro if inicio else dentro - z[0]) + self.h + self.lb(phi))
 
         def pontas(t):
             v = lado.u(d, t)
             return (v - 1.0, v + dentro - u + alem) if inicio else (v + dentro - u - alem, v + 1.0)
 
         self._barras_de_cima(PAPEL_BORDA, d, _ao_longo(f0, f1, s), pontas, lambda t: (lado.u(d, t),) * 2, phi, s, lado.nome(d))
-        self._camada(PAPEL_BORDA, d, dm.SUPERIOR, phi, s, calc, minimo, lado=lado.nome(d), avisos=avisos)
+        self._camada(PAPEL_BORDA, d, dm.SUPERIOR, phi, s, calc, minimo, lado=lado.nome(d), avisos=avisos, falha=falha)
 
     def bordas_livres(self, painel) -> None:
         """O U e as 2 barras de canto (20.2, figura 20.1) nos lados sem viga e sem pilar, com ø 8 c/20 (hipótese D-3100)."""
@@ -859,11 +962,11 @@ class Laje:
                 return
         self.posicoes.append(pos)
 
-    def _camada(self, papel, d, face, phi, s, calc, minimo=0.0, lado="", avisos=()) -> None:
+    def _camada(self, papel, d, face, phi, s, calc, minimo=0.0, lado="", avisos=(), falha: bool = False) -> None:
         c = self.par.cobrimento
         self.camadas.append(dm.Camada(papel, d, face, lado, d=self.h - c - phi / 2000, as_calc=calc, as_min=minimo,
                                       regra_min="NBR 6118:2023, 19.3.3.2 e Tabela 19.1 (ativa não aderente)", bitola=phi, espacamento=s,
-                                      avisos=list(avisos)))
+                                      avisos=list(avisos), nao_coube=falha))
         for a in avisos:
             self._avisar(f"{papel} em {d}: {a}")
 
@@ -881,7 +984,7 @@ def _resumidas(camadas: list) -> list:
     saida = []
     for chave in sorted(juntas, key=lambda k: (k[0], k[1] == PAPEL_COMPLEMENTAR, chave_natural(k[3]), k[2], k[4:])):
         grupo = juntas[chave]
-        pior = max(grupo, key=lambda c: c.as_necessaria / max(c.as_efetiva, 1e-9))
+        pior = max(grupo, key=lambda c: (c.nao_coube, c.as_necessaria / max(c.as_efetiva, 1e-9)))
         saida.append(replace(pior, avisos=list(dict.fromkeys(a for c in grupo for a in c.avisos))))
     return saida
 
@@ -1000,6 +1103,9 @@ def armar(lida, contorno: mr.Contorno, regioes_: list, pilares: list, par: dm.Pa
                 onde = f"entre {d} = {u0:.2f} e {u1:.2f} m" if u1 - u0 > 0.05 else f"em {d} = {u0:.2f} m"
                 la._avisar(f"{r.nome}: o momento {'negativo' if face == 'sup' else 'positivo'} não cabe na seção com armadura simples "
                            f"{onde}: aumente a altura ou a protensão; as barras daí são as do maior momento que coube")
+            for u0, u1, _f in r.frageis:
+                onde = f"entre {d} = {u0:.2f} e {u1:.2f} m" if u1 - u0 > 0.05 else f"em {d} = {u0:.2f} m"
+                la._avisar(f"{r.nome}: seção {onde} com x/d acima do limite de ductilidade (14.6.4.3)")
     k = {"x": 1, "y": 0}
     for f in la.furos:
         lados = [max(p[i] for p in f) - min(p[i] for p in f) for i in (0, 1)]

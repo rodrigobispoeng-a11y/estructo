@@ -235,7 +235,8 @@ def memoria_protendida(lp) -> list[ItemMemoria]:
         saida.append(ItemMemoria(
             f"{nome_da_passiva(cam)}: barras em {cam.direcao}",
             [f"As,calc = {_n(cam.as_calc)} cm²/m, As,mín = {_n(cam.as_min)} cm²/m ({cam.regra_min}); adotado ø{cam.bitola:g} "
-             f"c/{round(cam.espacamento * 100)}: As,ef = {_n(cam.as_efetiva)} cm²/m {'OK' if cam.ok else 'INSUFICIENTE'}",
+             f"c/{round(cam.espacamento * 100)}: As,ef = {_n(cam.as_efetiva)} cm²/m "
+             f"{'OK' if cam.ok else 'o momento não cabe na seção: NÃO ATENDE' if cam.nao_coube else 'INSUFICIENTE'}",
              *(f"aviso: {a}" for a in cam.avisos)],
             ok=cam.ok, papel=cam.papel, direcao=cam.direcao, lado=cam.lado))
     return saida

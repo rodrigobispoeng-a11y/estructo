@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 
 from estructo.aplicacoes import laje_desenho as ld
@@ -202,3 +203,95 @@ def test_memoria_resumo_e_incendio_leem_a_protendida(retangular):
 def test_so_a_faixa_larga_desencontra_as_emendas(n, passo, comprimento, series):
     s = pr._series(list(range(n)), passo, comprimento)
     assert len(s) == series and sorted(v for g in s for v in g) == list(range(n))
+
+
+# --- negativas, com faixas sintéticas na laje de 6 × 5 m (cm² totais na faixa)
+def _faixa(nome, y0, y1, sup, x1=6.0, d="x"):
+    """RPU de x = 0 a `x1` com as estações a cada 25 cm; `sup`: {u: cm² total}; zero no resto; sem mínima."""
+    from shapely.geometry import box
+    u = np.arange(0.0, x1 + 1e-9, 0.25)
+    v = np.array([sup.get(round(float(q), 2), 0.0) for q in u])
+    z = np.zeros(len(u))
+    return pr.Regiao(nome, d, [box(0, y0, x1, y1) if d == "x" else box(y0, 0, y1, x1)], u, np.where(np.isfinite(v), v, 0.0), z, z, z,
+                     np.full(len(u), y1 - y0), [(q, q, "sup") for q, w in zip(u, v) if not np.isfinite(w)])
+
+
+def _armada(lp, faixas, pilares=()):
+    la = lp.passiva_rpus
+    return pr.armar(la.lida, la.c, [*faixas, _faixa("RY", 0, 6, {}, 5.0, "y")], list(pilares), la.par, la.op, lp.painel)
+
+
+P1 = pr.Pilar("P1", (3.0, 2.5), (2.8, 2.3, 3.2, 2.7), False)
+
+
+def _camada(la, papel, d="x"):
+    return next(c for c in la.camadas if c.papel == papel and c.direcao == d)
+
+
+def _faixa_do_pilar(la):
+    return 0.40 + 3 * la.h                                                    # pilar de 40 cm mais 1,5h de cada lado (20.3.2.6)
+
+
+def test_pilar_na_divisa_recebe_as_duas_faixas(retangular):
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 2.5, {3.0: 5.0}), _faixa("R2", 2.5, 5.0, {3.0: 5.0})], [P1])
+    c = _camada(la, dm.NEGATIVA_PILAR)
+    assert c.as_calc * _faixa_do_pilar(la) == pytest.approx(10.0)              # 5 + 5 cm²
+    assert c.ok
+
+
+def test_dois_pilares_na_mesma_faixa_dividem_o_total(retangular):
+    par = [pr.Pilar(n, (3.0, y), (2.8, y - 0.2, 3.2, y + 0.2), False) for n, y in (("P1", 1.5), ("P2", 3.5))]
+    c = _camada(_armada(retangular[2], [_faixa("R1", 0.0, 5.0, {3.0: 10.0})], par), dm.NEGATIVA_PILAR)
+    assert c.as_calc * _faixa_do_pilar(retangular[2].passiva_rpus) == pytest.approx(5.0)
+
+
+def test_minima_sobre_o_pilar(retangular):
+    """19.3.3.2: 0,00075·h·ℓ. Em x o vão livre médio é o de cada lado até a viga: (2,8 + 2,8)/2 = 2,8 m."""
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, {})], [P1])
+    c = _camada(la, dm.NEGATIVA_PILAR)
+    assert (c.as_calc, c.as_min * _faixa_do_pilar(la)) == (0.0, pytest.approx(0.00075 * la.h * 2.8 * 1e4))
+    barra = next(p for p in la.posicoes if p.papel == dm.NEGATIVA_PILAR and p.direcao == "x")
+    (x0, _y0), (x1, _y1) = barra.faixas[0].eixo
+    alem = max(2.8 / 6, pr.lb_reta(la.par.fck, barra.bitola))
+    assert x0 <= 2.8 - alem + 1e-6 and x1 >= 3.2 + alem - 1e-6
+
+
+def test_o_pico_da_zona_vale_mesmo_fora_da_face(retangular):
+    sup = {2.0: 4.0, 2.25: 8.0, 2.5: 6.0, 2.75: 5.0, 3.0: 5.0}
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, sup)], [P1])
+    assert _camada(la, dm.NEGATIVA_PILAR).as_calc * _faixa_do_pilar(la) == pytest.approx(8.0)
+
+
+def test_estacao_que_nao_cabe_nao_atende(retangular):
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, {3.0: math.inf})], [P1])
+    c = _camada(la, dm.NEGATIVA_PILAR)
+    assert not c.ok and any("não cabe" in a for a in la.avisos)
+
+
+def test_zona_negativa_encostada_na_viga_de_borda(retangular):
+    """O pico está a 1,50 m da viga: 5 cm² em 5 m = 1 cm²/m, e a barra passa a zona de h + ℓb."""
+    sup = {round(0.25 * i, 2): 3.0 for i in range(13)} | {1.5: 5.0}
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, sup)])
+    c = next(c for c in la.camadas if c.papel == pr.PAPEL_BORDA and c.direcao == "x" and c.as_calc > 0)
+    assert c.as_calc == pytest.approx(1.0)
+    fim = max(f.eixo[1][0] for p in la.posicoes if p.papel == pr.PAPEL_BORDA and p.direcao == "x" for f in p.faixas if f.eixo[0][0] < 1.0)
+    assert fim >= 3.0 + la.h + pr.lb_reta(la.par.fck, c.bitola) - 1e-6
+
+
+@pytest.mark.parametrize("comprimento", [12.5, 14.0, 17.0, 22.8, 23.0, 23.4, 23.8, 24.0, 29.0, 34.8, 36.0, 47.0])
+def test_emendas_de_nervuras_vizinhas_em_secoes_diferentes(comprimento):
+    """9.5.2.1: as emendas das duas séries não se sobrepõem, com mais de 0,2 do traspasse entre elas."""
+    lap = 0.70
+    uma, outra = pr.pedacos(comprimento, lap, 0.17, 0.17), pr.pedacos_da_outra_serie(comprimento, lap, 0.17, 0.17)
+    assert outra is not None
+    for serie in (uma, outra):
+        assert serie[0][0] == pytest.approx(0.0) and serie[-1][1] == pytest.approx(comprimento)
+        assert all(a[1] - b[0] >= lap - 1e-9 for a, b in zip(serie, serie[1:]))
+        assert all(f - i + 0.17 * ((k == 0) + (k == len(serie) - 1)) <= 12.0 + 1e-9 for k, (i, f) in enumerate(serie))
+    emendas = [[(b[0], a[1]) for a, b in zip(v, v[1:])] for v in (uma, outra)]
+    assert all(a1 + 0.2 * lap <= b0 + 1e-9 or b1 + 0.2 * lap <= a0 + 1e-9 for a0, a1 in emendas[0] for b0, b1 in emendas[1])
+
+
+def test_barra_de_cima_da_laje_alta_ancora_em_ma_aderencia(retangular):
+    """9.3.1: fbd cai a 0,7 a mais de 30 cm do fundo, e ℓb cresce 1/0,7."""
+    assert pr.lb_reta(40.0, 16.0, boa=False) == pytest.approx(pr.lb_reta(40.0, 16.0) / 0.7, rel=1e-6)

@@ -84,11 +84,12 @@ def _protendida(lp) -> list[me.Secao]:
     linhas = [[ml.nome_da_passiva(c), c.direcao, _br(c.d * 100, 1),
                _br(c.as_calc), _br(c.as_min), f"Ø{_phi(c.bitola)} c/{_br(c.espacamento * 100, 0)}", _br(c.as_efetiva), _situacao(c.ok)]
               for c in lp.dimensionamento.camadas]
-    pior = max(lp.dimensionamento.camadas, key=lambda c: c.as_necessaria / max(c.as_efetiva, 1e-9))
+    pior = max(lp.dimensionamento.camadas, key=lambda c: (c.nao_coube, c.as_necessaria / max(c.as_efetiva, 1e-9)))
     return [me.Secao("Armadura passiva", [
         me.Verificacao("Passiva mais solicitada", pior.as_necessaria, pior.as_efetiva, "cm²/m", f"{NORMA}, 17.2.2, 19.3.3.2 e 20.3.2.6",
                        _situacao(pior.ok), combinacao="ELU", expressao="As,ef ≥ máx(As,calc; As,mín)",
-                       calculo=f"{linhas[lp.dimensionamento.camadas.index(pior)][0]}, barras em {pior.direcao}"),
+                       calculo=f"{linhas[lp.dimensionamento.camadas.index(pior)][0]}, barras em {pior.direcao}"
+                                + ("; o momento não cabe na seção com armadura simples" if pior.nao_coube else "")),
         me.Tabela(["Armadura", "Barras em", "d (cm)", "As,calc (cm²/m)", "As,mín (cm²/m)", "Adotado", "As,ef (cm²/m)", "Situação"], linhas)])]
 
 

@@ -91,3 +91,19 @@ def test_grelha_apoia_no_meio_do_corte_ou_a_tres_decimos_da_altura(h, alem):
     s = min(((x - Q[0]) + (y - Q[1])) / R2 for x, y in pontas)
     assert s == pytest.approx(-alem, abs=1e-5)
     assert p1.id
+
+
+def test_chamadas_dos_grampos_da_viga_curta_nao_se_cobrem():
+    """Viga de 1,60 m: as chamadas dos dois grampos (1,9 cm de papel cada, em 3,2 cm de viga a 1:50) não cabem lado a lado."""
+    from types import SimpleNamespace as NS
+
+    from estructo.aplicacoes import viga_desenho as vd
+    v = vd._Viga.__new__(vd._Viga)
+    v.arm = NS(marca=lambda g: g.n)
+    v.X = lambda s: s * 100 / vd.E
+    grampo = {"qtd": 1, "phi": 6.3, "largura": 12}
+    esq, meio = NS(n=3, s0=0.0, s1=0.26, sentido=1, **grampo), NS(n=5, s0=3.0, s1=3.26, sentido=1, **grampo)
+    curta, longa = (NS(n=4, s0=L - 0.24, s1=L, sentido=-1, **grampo) for L in (1.60, 6.0))
+    assert v._linhas_das_chamadas([esq, curta]) == [0, 1]
+    assert v._linhas_das_chamadas([esq, longa]) == [0, 0]
+    assert v._linhas_das_chamadas([esq, curta, meio]) == [0, 1, 0]

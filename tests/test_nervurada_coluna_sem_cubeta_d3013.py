@@ -138,3 +138,11 @@ def test_faixa_macica_vai_ate_a_ponta_livre_da_laje():
     assert [b for _c, b in g._barras_da_faixa_larga(26.78 - livre, 0.15)] == pytest.approx([0.60, 0.595])
     assert ponta([_ret(25.585, 25.935, 20.0, 26.0)]) is None  # a ponta está sobre a viga
     assert ponta([]) is None                                  # laje lisa: a face é a do pilar
+
+
+@pytest.mark.parametrize("modelo, divide", [("VI", True), ("IV", False)])
+def test_faixas_so_se_dividem_no_modelo_vi(modelo, divide):
+    """D-3123: no Modelo IV (FOR0008M.GRE da planta-tipo da OBRA-8, TQS V26) as linhas das células seguem inteiras ao lado do furo."""
+    from estructo.analitico import grelha as g
+    self = _gerador(p=lambda chave: 1.0, ed=_gerador(modelo_estrutural=modelo))
+    assert g._Gerador._faixas_divididas_nos_furos(self) is divide

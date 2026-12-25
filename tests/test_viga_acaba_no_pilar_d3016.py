@@ -22,6 +22,7 @@ NO_APOIO_DA_VIGA = ((1.80, 1.05), (2.30, 1.05))
 
 def test_viga_que_acaba_no_pilar_nao_corta_a_linha_e_ganha_no():
     proj, ed, cob, _laje, p5 = _montar()
+    ed.modelo_estrutural = "VI"                   # na maciça, só no Modelo VI (TELHADO da OBRA-7)
     cob.vigas[-1] = el.Viga("V5", b=0.10, h=0.50, pontos=[(2.22, 0.0), (2.22, 1.20)])
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -46,6 +47,17 @@ def test_com_outra_viga_passando_a_linha_para_nas_faces():
     assert s.erros == []
     com_g11 = {v.no for v in _apoios_da_laje(s, p5)}
     assert _unico(s, 1.80, 1.05).id in com_g11 and _unico(s, 2.30, 1.05).id in com_g11
+    assert not [n for n in s.nos if abs(n.x - 2.22) < 1e-6 and abs(n.y - 1.05) < 1e-6]
+
+
+def test_no_modelo_iv_a_linha_da_macica_para_nas_faces():
+    """FOR0011M.GRE da OBRA-8 (Modelo IV, TQS V26): a V904 acaba dentro do P705, só com laje maciça em volta; as linhas y = 49,35 a 50,75 que a cruzam
+    dentro do pilar param nas faces e a viga não tem nó nelas."""
+    proj, ed, cob, _laje, _p5 = _montar()
+    ed.modelo_estrutural = "IV"
+    cob.vigas[-1] = el.Viga("V5", b=0.10, h=0.50, pontos=[(2.22, 0.0), (2.22, 1.20)])
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
     assert not [n for n in s.nos if abs(n.x - 2.22) < 1e-6 and abs(n.y - 1.05) < 1e-6]
 
 

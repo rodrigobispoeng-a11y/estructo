@@ -37,7 +37,7 @@ frequentes 42 → 49 (9,5 %) e no ato 32 → 31 (9,6 %), passiva 7 de 198 (35,5 
 **Pilares do pavimento-tipo na grelha (peso próprio, 21 pilares, contra o .GRE do TQS com a mesma inércia):** diferença média de 4,1 % para 3,6 %;
 P1 e P17 7 % abaixo, P6 e P16 9 % acima (VI.11b2c12).
 
-**Placar das vigas e da obra inteira:** na meta, main de 24/12 → este PR com a main de 25/12 e os #2337 e #2339 (na fila) juntos. Entre parênteses, a diferença média.
+**Placar das vigas e da obra inteira:** na meta, main de 24/12 → este PR com a main de 25/12 e os #2337 e #2339 juntos. Entre parênteses, a diferença média.
 - Esforços 1.776 → 2.289 de 3.782 (17,1 → 11,4 %); reações 300 → 415 de 1.104 (39,0 → 27,7 %); aço 219 → 247 de 543 (15,4 → 14,0 %); γz 4 de 4.
 - Contra a rodada só do #2335 (esforços 1.949 de 3.798, reações 304, aço 230) também sobe nas três.
 - Vigas da TELHADO que recebem protensão: a V901 fica 3 % do Mk+ do TQS, mas o cortante no P1 não (120 × 263 kN), nem a reação mínima da V902 e da

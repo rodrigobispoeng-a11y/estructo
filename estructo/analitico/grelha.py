@@ -1425,7 +1425,7 @@ class _Gerador:
                 if self._nerv.get("bases") and not self._nerv.get("trelicada") and \
                         self.p("grelha_nervurada_celulas_tqs") >= 0.5:
                     self.nervuras_largas(linhas, xs, ys)
-                    if vazios and self.p("grelha_nervurada_bi_furo_tqs") >= 0.5:
+                    if vazios and self._faixas_divididas_nos_furos():
                         self._largas_nas_bordas_dos_furos(linhas, vazios)                                  # D-3017
             if self._nerv is not None and (self._nerv.get("fileiras") or self._nerv.get("pontas_uni") or (
                     self._nerv.get("bases") and self.p("grelha_nervurada_faixa_borda") >= 0.5)):
@@ -1930,6 +1930,16 @@ class _Gerador:
                     not any(pg.ponto_no_poligono(p, f) == pg.DENTRO for f in furos):
                 return True
         return False
+
+    def _so_macica_em_volta(self, poli) -> bool:
+        """D-3016: todas as lajes da planta que chegam ao pilar `poli` são maciças (a lista de cada pilar é calculada uma vez)."""
+        memo = self.__dict__.setdefault("_macica_em_volta", {})
+        chave = tuple(map(tuple, poli))
+        if chave not in memo:
+            tipos = {pt.ler(x, self.pav.id, self.k).tipo for x in self.pav.lajes if len(x.contorno) >= 3 and (
+                any(_distancia_poligono(q, x.contorno) <= 0.01 for q in poli) or any(_distancia_poligono(q, poli) <= 0.01 for q in x.contorno))}
+            memo[chave] = tipos == {"Maciça"}
+        return memo[chave]
 
     @staticmethod
     def _pontas_da_faixa_junto_do_pilar(linhas, trechos, suprimidos) -> set[tuple[str, float, float]]:
@@ -2564,7 +2574,9 @@ class _Gerador:
             uteis = [cel for cel in celulas if lo_f < cel[k] < hi_f and     # D-2733: a tira da moldura no lugar da linha
                      not any(a < cel[0] < b and c < cel[1] < z
                              for a, b, c, z in nv.get("molduras", {}).get("ao_longo", {}).get(d, ()))]
-            rentes = {(round(cel[0], 6), round(cel[1], 6)) for cel in uteis if _celula_rente_ao_contorno(cel, k, contorno)} if todas else ()
+            # D-3015: só no Modelo VI; no IV a linha existe a 5,3 cm (FOR0010M.GRE da OBRA-8, x = 25,136 com o contorno em 25,188)
+            rentes = {(round(cel[0], 6), round(cel[1], 6)) for cel in uteis if _celula_rente_ao_contorno(cel, k, contorno)} \
+                if todas and self.ed.modelo_estrutural == "VI" else ()
             if rentes:                                   # D-3015
                 uteis = [cel for cel in uteis if (round(cel[0], 6), round(cel[1], 6)) not in rentes]
             if todas and self.p("grelha_nervurada_celula_borda_sem_linha") >= 0.5:
@@ -2627,9 +2639,14 @@ class _Gerador:
                             meio = (fx[i][1] + fx[i + 1][0]) / 2
                             saida[i], saida[i + 1] = (saida[i][0], meio), (meio, saida[i + 1][1])
                     fixas[(d, c)] = saida
-        larguras = self._celulas_nas_bordas_dos_furos(fixas, contorno, furos, caixas) if todas and self.p("grelha_nervurada_bi_furo_tqs") >= 0.5 else {}
+        larguras = self._celulas_nas_bordas_dos_furos(fixas, contorno, furos, caixas) if todas and self._faixas_divididas_nos_furos() else {}
         return {"caixas": caixas, "fixas": fixas, "celulas": celulas, "celulas_por_x": sorted(celulas), "todas": todas,
                 "larguras_nos_furos": larguras}
+
+    def _faixas_divididas_nos_furos(self) -> bool:
+        """D-3013 e D-3017 valem só no Modelo VI, em que foram lidas (OBRA-7). No IV as linhas das células (D-1941) seguem inteiras ao lado do
+        furo: na planta-tipo da OBRA-8 (FOR0008M.GRE, TQS V26), 1.181 m em comum e 8 m a mais sem a divisão, 1.152 m e 62 m com ela (D-3123)."""
+        return self.p("grelha_nervurada_bi_furo_tqs") >= 0.5 and self.ed.modelo_estrutural == "VI"
 
     def _celulas_nas_bordas_dos_furos(self, fixas: dict, contorno, furos, capiteis=()) -> dict:
         """D-3013: a linha do centro das células sem fôrma (D-1941) com a borda de um furo dentro da largura dela se divide ali, como as tiras
@@ -4670,7 +4687,11 @@ class _Gerador:
 
     def _viga_passa_pelo_pilar(self, poli) -> bool:
         """D-3016: alguma viga da planta entra e sai do pilar `poli` (as duas pontas do eixo fora dele), ou acaba nele uma rampa com nós
-        separados dos da viga plana (D-2998: os dois apoios ficam no mesmo ponto da planta, e a linha não liga um ao outro)."""
+        separados dos da viga plana (D-2998: os dois apoios ficam no mesmo ponto da planta, e a linha não liga um ao outro), ou, no
+        Modelo IV, só há laje maciça em volta (V904 no P705 da OBRA-8, FOR0011M.GRE do TQS V26: as linhas y = 49,35 a 50,75 param nas faces,
+        sem nó na viga; na nervurada da mesma obra e na maciça do Modelo VI, TELHADO da OBRA-7, elas atravessam)."""
+        if self.ed.modelo_estrutural != "VI" and self._so_macica_em_volta(poli):
+            return True
         for v, _r, eixo in self.vigas:
             if any(pg.ponto_no_poligono(e, poli) != pg.FORA for e in (eixo[0], eixo[-1])):
                 if v.id in self._rampas_separadas:

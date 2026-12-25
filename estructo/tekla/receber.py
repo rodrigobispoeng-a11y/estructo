@@ -935,9 +935,11 @@ def pecas_ligadas(r: _Leitura, elementos) -> dict[str, dict]:
     return {g: ligada(ids, d) for g, (ids, d) in donos.items()}
 
 
-def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes: dict[str, str] | None = None) -> _Leitura:
+def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes: dict[str, str] | None = None,
+               soltas=()) -> _Leitura:
     """A leitura inteira: o edifício (`e`), os avisos e as peças do Tekla de cada elemento (`origem`). `pecas`: as que o edifício aberto já
-    conhece (`vinculo.pecas_do_modelo`); `fundacoes` {id: tipo}: as dele, que seguem fundações mesmo longe do pilar."""
+    conhece (`vinculo.pecas_do_modelo`); `fundacoes` {id: tipo}: as dele, que seguem fundações mesmo longe do pilar; `soltas`: as chapas dele que
+    não são de uma ligação."""
     if dados.get("formato") != "estructo-tekla":
         raise ValueError("o arquivo não é uma leitura do Tekla")
     dados = identificar(dados, pecas or {})
@@ -958,7 +960,7 @@ def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes
     r.montar_lajes()
     r.montar_escadas()
     r.montar_barras()
-    receber_ligacoes.montar(r)
+    receber_ligacoes.montar(r, soltas)
     r.eixos()
     r.fechar()
     return r

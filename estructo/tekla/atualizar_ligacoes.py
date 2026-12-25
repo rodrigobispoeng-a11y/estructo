@@ -16,7 +16,7 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import ligacoes as lt
 from estructo.tekla.casar import mudou_no_tekla
-from estructo.tekla.ligacoes import TOL, mesma_chapa
+from estructo.tekla.ligacoes import NA_ESPESSURA, TOL, mesma_chapa, mesmos_furos
 from estructo.tekla.marca import iguais
 from estructo.tekla.vinculo import chave_da_peca
 
@@ -53,9 +53,9 @@ def comparar(plano, envio: dict) -> None:
         if tipo == "ChapaMetalica":
             plano.juntas.append((_Item(tipo, meu, None, (meu.id, ""), []), [_Item(tipo, x, None, None, plano.tekla.origem[x.id])]))
         a = daqui.get((tipo, meu.id))
-        if a is None or not (_mudou(tipo, a, x, origem) or _chapa_andou(plano, meu)):
-            continue
         macro = lm.da_peca(plano.e, meu.id)
+        if a is None or not (_mudou(tipo, a, x, origem, macro is not None) or _chapa_andou(plano, meu)):
+            continue
         nome = f"{ROTULO[tipo]} {meu.nome}"
         if macro is not None:
             mudadas.add(macro.id)
@@ -84,22 +84,17 @@ def _lidos(r):
 
 
 # --- iguais ou não ------------------------------------------------------------------------------------------------------
-def _mesmos_furos(a, b) -> bool:
-    q = [(*a.no_plano(b.ponto(x, y))[:2], d) for x, y, d in b.furos]
-    return len(a.furos) == len(q) and all(any(math.dist(f[:2], g[:2]) < TOL and abs(f[2] - g[2]) < 0.6 for g in q) for f in a.furos)
-
-
 def _em_dados(g: ps.ParafusosMetalicos) -> dict:
     return {"pontos": [[1000.0 * c for c in q] for q in g.lugares], "direcao": g.direcao}
 
 
-def _mudou(tipo: str, a, b, origem) -> bool:
+def _mudou(tipo: str, a, b, origem, da_ligacao: bool = False) -> bool:
     """`a`: o que o Tekla devolveria se tudo estivesse como aqui; `b`: o que ele devolveu."""
     if tipo == "ChapaMetalica":
         gravada = origem[0].get("base")
         if gravada and origem[0].get("id") and not mudou_no_tekla(origem[0]):
             return False
-        return not mesma_chapa(a, b) or not _mesmos_furos(a, b) or a.aco != b.aco
+        return not mesma_chapa(a, b, NA_ESPESSURA if da_ligacao else TOL) or not mesmos_furos(a, b) or a.aco != b.aco
     if tipo == "ParafusosMetalicos" and "resumo" in origem[0]:
         if any(d.get("resumo") for d in origem):
             return any(lt.mudou_no_tekla(d) for d in origem)
@@ -139,7 +134,7 @@ def _mudar(plano, tipo: str, meu, a, x, nome: str) -> None:
     if tipo == "ChapaMetalica":
         if not mesma_chapa(meu, x):
             mudou += ["origem", "u", "v", "contorno", "espessura", "posicao", "furos"]
-        elif not _mesmos_furos(meu, x):
+        elif not mesmos_furos(meu, x):
             depois.furos = [(*(round(c, 6) for c in meu.no_plano(x.ponto(a, b))[:2]), d) for a, b, d in x.furos]
         if x.aco != meu.aco:
             mudou.append("aco")

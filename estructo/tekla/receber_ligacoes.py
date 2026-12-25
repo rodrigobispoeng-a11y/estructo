@@ -5,6 +5,7 @@ Entram como peças soltas. As que um componente do Tekla fez viram depois a liga
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 
 import numpy as np
@@ -20,7 +21,7 @@ from estructo.tekla.vinculo import chave_da_peca
 CLASSES = (("490", "ASTM A490"), ("10.9", "ASTM A490"), ("307", "ASTM A307"), ("325", "ASTM A325"), ("8.8", "ASTM A325"))
 
 
-def montar(r) -> None:
+def montar(r, soltas=()) -> None:
     donos = {p.dados["guid"]: i for i, pecas in r.origem.items() for p in pecas if p.dados.get("guid")}
     r.de_quem = donos
     for p in r.chapas:
@@ -38,7 +39,7 @@ def montar(r) -> None:
     _soldas(r)
     for campo, prefixo in ps.PREFIXOS.items():
         _numerar(getattr(r.e, campo), prefixo)
-    receber_componentes.montar(r)
+    receber_componentes.montar(r, soltas)
 
 
 def _numerar(lista, prefixo: str) -> None:
@@ -65,10 +66,11 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     if d.get("classe") == "ContourPlate":
         pontos = [q / 1000.0 for q in cantos(d.get("contorno", ()))]
         t = espessura_da_chapa(d)
-    else:                                                                # a chapa lançada como barra: o comprimento e o maior lado da seção
+    else:                                                                # a chapa lançada como barra
         a, b = (_m(q) for q in (d["linha"][0], d["linha"][-1]))
         lados = [float(d.get(k) or 0.0) for k in ("height", "width")]
-        t, largura = min(lados), max(lados) / 1000.0
+        t, largura = _secao_da_barra_chata(d, lados)
+        largura /= 1000.0
         x = (b - a) / np.linalg.norm(b - a)
         y = np.array(d["eixo_y"], float)
         v = y if lados[0] >= lados[1] else np.cross(x, y)
@@ -107,6 +109,15 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     if list(ps._erros_da_chapa(c)):  # noqa: SLF001
         return None
     return c
+
+
+def _secao_da_barra_chata(d, lados) -> tuple[float, float]:
+    """(espessura, largura) mm. O Tekla dá em `height` o menor lado da chapa, que pode ser o comprimento dela: a largura é a do perfil (CH12*500)."""
+    t = min(lados)
+    do_perfil = [float(q) for q in re.findall(r"\d+(?:\.\d+)?", str(d.get("perfil") or ""))]
+    if len(do_perfil) == 2 and min(abs(q - t) for q in do_perfil) < 0.11:
+        return t, do_perfil[1 if abs(do_perfil[0] - t) < 0.11 else 0]
+    return t, max(lados)
 
 
 def _t(v) -> tuple:

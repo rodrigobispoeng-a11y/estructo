@@ -2,6 +2,7 @@
 
 Oráculos: as medidas dadas à ligação de origem, que o Tekla de mentira devolve só como chapas, parafusos e soldas."""
 import copy
+import math
 
 import pytest
 from test_macros_de_ligacao_met28 import fazer, galpao
@@ -258,3 +259,151 @@ def test_parametros_novos_da_macro(g):
     assert (min(zs), max(zs)) == (pytest.approx(3740.0), pytest.approx(3970.0))
     furos = [1000 * q[2] for q in next(q for q in g.e.parafusos_metalicos if q.id == x.criadas["PF"]).lugares]
     assert min(furos) >= 3740.0 + 38.0 - 0.1 and max(furos) <= 3970.0 - 38.0 + 0.1 and (min(furos) + max(furos)) / 2 == pytest.approx(3855.0)
+
+
+# --- o que é diferente não entra em silêncio ---------------------------------------------------------------------------
+def _do_componente(lido, lista="pecas"):
+    return [d for d in lido[lista] if d.get("componente")]
+
+
+def _solto(lido, motivo):
+    novo, avisos = tekla_para_edificio(lido)
+    assert not novo.ligacoes_metalicas and any(motivo in a for a in avisos if a.startswith("Por que ficaram soltas")), avisos
+    return novo
+
+
+def test_placa_de_base_lancada_como_barra(g):
+    """A placa de 500 × 450 que o Tekla lança ao longo dos 450 mm, com `height` 450 e o perfil CH12*500 (lida no Tekla 2025)."""
+    lido, p = _modelo(g)
+    c = {"guid": "C", "numero": 1042, "nome": "", "pecas": [p["P1"]["guid"]]}
+    lido["pecas"].append({**_chapa_lida("CH", c, [(0, -225, 6), (0, 225, 6), (0, 225, 6)], 12.0, [0, 0, 6]), "classe": "Beam", "perfil": "CH12*500", "height": 450.0,
+                          "width": 12.0, "linha": [[0, -225, 6], [0, 225, 6]],
+                          "inicio": [0, -225, 6], "fim": [0, 225, 6], "eixo_x": [0, 1, 0], "eixo_y": [-1, 0, 0], "contorno": [],
+                          "minimo": [-250, -225, 0], "maximo": [250, 225, 12]})
+    lido["parafusos"].append(_grupo(c, [(x, y, 12) for y in (175, -175) for x in (200, -200)], [0, 0, 1], 20.0, 6.0, True))
+    lido["soldas"].append(_solda("S", c, p["P1"]["guid"], "CH", 6.0, True))
+    novo, _a = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    assert [y.parametros[k] for k in ("largura", "comprimento", "borda", "passo_x", "passo_y")] == [500.0, 450.0, 50.0, 400.0, 350.0]
+
+
+@pytest.mark.parametrize("caso", ("na viga", "nenhuma"))
+def test_solda_noutro_lugar_fica_solta(g, caso):
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    lido = do_tekla(g.e, x)
+    if caso == "nenhuma":
+        lido["soldas"] = []
+    for s in lido["soldas"]:
+        s["principal"] = next(p["guid"] for p in lido["pecas"] if p["guid"].split(":")[0] == g.v3.id)
+    novo = _solto(lido, "a solda une outras peças, ou não está no Tekla")
+    assert len(novo.soldas_metalicas) == len(lido["soldas"])
+
+
+def test_furo_a_mais_na_chapa_fica_solto(g):
+    """Um furo de 30 mm que a ligação não faz."""
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    lido = do_tekla(g.e, x)
+    lido["pecas"] = copy.deepcopy(lido["pecas"])
+    _do_componente(lido)[0]["cortes"] = [{"classe": "Beam", "tipo_perfil": "RU", "perfil": "D30", "height": 30.0, "width": 30.0, "linha": [[2960, 70, 3900], [3030, 70, 3900]]}]
+    assert [len(c.furos) for c in _solto(lido, "a chapa tem furos diferentes").chapas_metalicas] == [1]
+
+
+def _com_enrijecedores(g):
+    g.p1.angulo += math.pi / 2                                            # a viga chega à mesa do pilar
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    lido = do_tekla(g.e, x)
+    lido["pecas"] = copy.deepcopy(lido["pecas"])
+    enr = [p for p in _do_componente(lido) if ".EN" in p["nome"]]
+    assert len(enr) == 4
+    return lido, enr
+
+
+def test_enrijecedor_de_outro_aco_fica_solto(g):
+    lido, enr = _com_enrijecedores(g)
+    for p in enr:
+        p["material"] = "A572-GR.50"
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    assert not y.parametros["enrijecer"] and sorted(c.aco for c in novo.chapas_metalicas) == ["ASTM A36"] + 4 * ["ASTM A572 Gr. 50"]
+    assert any("com 4 chapa(s) solta(s)" in a for a in avisos)
+
+
+def test_nenhuma_chapa_se_perde(g):
+    """Um enrijecedor a mais, 35 mm abaixo de um dos de cima: as seis chapas do Tekla continuam aqui."""
+    lido, enr = _com_enrijecedores(g)
+    q = copy.deepcopy(next(p for p in enr if p["nome"].endswith("C1")))
+    q["guid"] = "A MAIS"
+    for ponto in q["contorno"]:
+        ponto["p"] = [*ponto["p"][:2], ponto["p"][2] - 35.0]
+    if q.get("centro"):
+        q["centro"] = [*q["centro"][:2], q["centro"][2] - 35.0]
+    lido["pecas"].append(q)
+    novo, _a = tekla_para_edificio(lido)
+    assert len(novo.chapas_metalicas) == 6 and len(novo.ligacoes_metalicas) == 1
+
+
+def test_perna_diferente_vai_para_a_lista(g):
+    lido, enr = _com_enrijecedores(g)
+    dos = {p["guid"] for p in enr}
+    for s in lido["soldas"]:
+        if dos & {s["principal"], s["secundaria"]}:
+            s["perna"] = s["perna_embaixo"] = 12.0
+    _novo, avisos = tekla_para_edificio(lido)
+    assert any("solda de 12 mm no Tekla" in a for a in avisos), avisos
+
+
+def test_viga_sem_o_recorte_vai_para_a_lista(g):
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    lido = do_tekla(g.e, x)
+    for p in lido["pecas"]:
+        p["cortes"] = []
+    _novo, avisos = tekla_para_edificio(lido)
+    assert any("as mesas são recortadas aqui, e no Tekla não" in a for a in avisos), avisos
+
+
+@pytest.mark.parametrize("folga", (10.0, 25.0))
+def test_folga_na_viga_fora_dos_eixos(g, folga):
+    """O galpão girado 30° em planta."""
+    c, s = math.cos(math.pi / 6), math.sin(math.pi / 6)
+    for p in g.e.pilares:
+        p.x, p.y, p.angulo = p.x * c - p.y * s, p.x * s + p.y * c, p.angulo + math.pi / 6
+    for pav in g.e.pavimentos:
+        for v in pav.vigas:
+            v.pontos = [(a * c - b * s, a * s + b * c) for a, b in v.pontos]
+    g.e.barras_metalicas = []
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1, folga=folga, borda_h=45.0, largura=110.0)
+    confere(importar(g.e, x)[0], x, folga=folga, borda_h=45.0, largura=110.0)
+
+
+def test_talas_com_as_vigas_mais_afastadas(g):
+    """As vigas a 30 mm uma da outra, com a furação de quem está a 10."""
+    [x] = fazer(g, lgm.TALAS, g.v2, folga=10.0, borda=40.0, posicao=2000.0)
+    lido = do_tekla(g.e, x)
+    a, b = sorted((p for p in lido["pecas"] if p["guid"].split(":")[0] == g.v2.id), key=lambda p: p["minimo"][0])[:2]
+    a["maximo"][0] -= 10.0
+    b["minimo"][0] += 10.0
+    _solto(lido, "as vigas estão a 30 mm uma da outra, e os furos pedem 10 mm")
+
+
+def test_sem_o_nome_o_motivo_aparece(g):
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1)
+    lido = do_tekla(g.e, x, nome="")
+    lido["soldas"] = []
+    _solto(lido, "componente 144: a solda une")
+
+
+def test_atualizar_projeto_importado_solto_nao_dobra(g, monkeypatch):
+    """O projeto que a TK.5 importou solto, com os furos da chapa em dois grupos de parafusos."""
+    from estructo.tekla import receber_componentes as rc
+    from estructo.tekla.atualizar import planejar
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, enrijecer=False)
+    lido = do_tekla(g.e, x)
+    [grupo] = [d for d in lido["parafusos"] if d.get("componente")]
+    outro = {**copy.deepcopy(grupo), "guid": "PF2", "pontos": grupo["pontos"][2:]}
+    grupo["pontos"] = grupo["pontos"][:2]
+    lido["parafusos"].append(outro)
+    with monkeypatch.context() as m:
+        m.setattr(rc, "montar", lambda *a: None)
+        solto, _a = tekla_para_edificio(copy.deepcopy(lido))
+    assert len(solto.parafusos_metalicos) == 2 and not solto.ligacoes_metalicas
+    assert planejar(solto, lido).diferenca.vazia

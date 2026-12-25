@@ -294,14 +294,20 @@ def mudou_no_tekla(d: dict) -> bool:
     return len(a) != len(b) or a[0] != b[0] or a[6:] != b[6:] or any(abs(float(p) - float(q)) > 1.5 for p, q in zip(a[1:6], b[1:6]))
 
 
-def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica) -> bool:
+def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica, na_espessura: float = TOL) -> bool:
+    """`na_espessura`: a folga (m) na direção da espessura, maior na chapa de um componente (NA_ESPESSURA)."""
     (pa, ta), (pb, tb) = ((np.array([x.ponto(*q, sum(x.faixa) / 2) for q in x.contorno]), x.espessura) for x in (a, b))
     if abs(ta - tb) > 0.11 or abs(float(np.dot(a.normal, b.normal))) < 0.99999:
         return False
     q = np.array([a.no_plano(p) for p in pb])
-    if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > NA_ESPESSURA:
+    if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > na_espessura:
         return False
     return Polygon(a.contorno).exterior.hausdorff_distance(Polygon(q[:, :2]).exterior) < TOL
+
+
+def mesmos_furos(a: ps.ChapaMetalica, b: ps.ChapaMetalica) -> bool:
+    q = [(*a.no_plano(b.ponto(x, y))[:2], d) for x, y, d in b.furos]
+    return len(a.furos) == len(q) and all(any(math.dist(f[:2], g[:2]) < TOL and abs(f[2] - g[2]) < 0.6 for g in q) for f in a.furos)
 
 
 def mesmos_parafusos(a: dict, b: dict) -> bool:

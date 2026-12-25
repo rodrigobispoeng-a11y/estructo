@@ -32,6 +32,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
+from estructo.analitico import escadas_no_portico as ep
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import grelha as gr
 from estructo.analitico import pilar_em_faixas as pf
@@ -1404,6 +1405,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             for k in sorted(set(dentro)):
                 m.elo(base, k, orig, "vi_base_nasce_laje")
 
+    por_grelha = {chave: mapa for chave, mapa in (mapas or {}).items() if isinstance(chave, tuple)}
+    escadas = ep.incorporar(projeto, edificio, m, grelhas, por_grelha, lambda nome: _criterio(projeto, edificio, nome)) \
+        if mapas is not None else None                      # D-2936
     m.dividir_vigas()
     if _criterio(projeto, edificio, "portico_vi_transicao_no_do_superelemento") >= 0.5:   # D-2440
         n_trans = m.transicao_no_do_superelemento(edificio)
@@ -1412,6 +1416,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                                           "(D-2440, como o TQS)", "")
     if mapas is not None:
         mapas["_pedacos_laje"] = dict(m.pedacos_laje)
+        mapas["_escadas"] = escadas
     barras = tuple(m.barras) + tuple(m.novas)
     for ident, ativos in _giros_sem_rigidez(m.nos, barras, m.vinculos, set(m.nos) - nos_do_portico).items():
         m.nos[ident] = replace(m.nos[ident], gl_ativos=ativos)
@@ -1476,6 +1481,12 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
     mapas: dict = {}
     vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas, _hash=False)
     casos = {c.id for c in vi.casos}
+    escadas = mapas["_escadas"]                              # D-2936: a escada no pórtico leva a carga nas barras dela
+    if escadas["lances"]:
+        vi = ep.sem_as_pontas(vi, escadas["lances"])
+        entradas = [(*e[:3], ep.sem_as_pontas(e[3], escadas["lances"])) for e in entradas]
+        grelhas = [g if isinstance(g, tuple) else ep.sem_as_pontas(g, escadas["lances"]) for g in grelhas]
+        vi = replace(vi, cargas=(*vi.cargas, *ep.cargas(projeto, edificio, escadas, casos)))
     q, cc, nod, eng = list(vi.cargas), list(vi.cargas_concentradas), list(vi.cargas_nodais), list(vi.engastamentos)
     imp = list(vi.deformacoes_impostas)
     for pav, k, nivel, g in entradas:

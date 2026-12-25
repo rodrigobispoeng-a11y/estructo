@@ -229,6 +229,7 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
     _ler_ins_vigas(raiz, r)
     _ler_modulo_do_portico(raiz, r)
     _ler_extensao_da_transicao(raiz, r)
+    _ler_linha_na_viga_de_borda(raiz, r)
     return r
 
 
@@ -239,6 +240,7 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
 _DESCRICAO_TRAMOS = "(0) toda a viga (1) somente tramos"
 _RE_VERSAO_TQS = re.compile(r"\bV(\d{2})\.\d+")
 VERSAO_SO_TRAMOS = 26
+VERSAO_SEM_LINHA_NA_BORDA = 22     # D-2937
 
 
 def _ler_extensao_da_transicao(raiz: Path, r: CriteriosModeloPasta) -> None:
@@ -251,12 +253,26 @@ def _ler_extensao_da_transicao(raiz: Path, r: CriteriosModeloPasta) -> None:
         return
     if lidos:
         r.avisos.append("CRITPOR.DAT: trecho da viga de transição repetido ou com valor desconhecido; vale o da versão do TQS")
-    for linha in _linhas(_filho(espacial, "PORFOR.LST"))[:12]:
+    versao = _versao_do_tqs(raiz)
+    if versao is not None:
+        r.valores["portico_transicao_extensao"] = (so_o_vao if versao >= VERSAO_SO_TRAMOS else inteira, "ESPACIAL/PORFOR.LST")
+
+
+def _versao_do_tqs(raiz: Path) -> int | None:
+    """A versão (22, 26, …) do cabeçalho da ESPACIAL/PORFOR.LST."""
+    for linha in _linhas(_filho(_filho(raiz, "ESPACIAL"), "PORFOR.LST"))[:12]:
         m = _RE_VERSAO_TQS.search(linha)
         if m:
-            r.valores["portico_transicao_extensao"] = (so_o_vao if int(m.group(1)) >= VERSAO_SO_TRAMOS else inteira,
-                                                       "ESPACIAL/PORFOR.LST")
-            return
+            return int(m.group(1))
+    return None
+
+
+def _ler_linha_na_viga_de_borda(raiz: Path, r: CriteriosModeloPasta) -> None:
+    """D-2937: na OBRA-7 (V22.13.2) a linha da nervurada que cai dentro da viga de borda não existe; na OBRA-8 (V26.8.42) existe,
+    com o mesmo CRITGRE.DAT. V23 a V25 não medidos: ficam com o padrão do Estructo, que é o do V26."""
+    versao = _versao_do_tqs(raiz)
+    if versao is not None and versao <= VERSAO_SEM_LINHA_NA_BORDA:
+        r.valores["grelha_nervurada_linha_na_viga_de_borda"] = (0.0, "ESPACIAL/PORFOR.LST")
 
 
 # D-2597 (23/12/2026): «Módulo de elasticidade considerado» do ESPACIAL/PORFOR.LST: «Secante+10%» (V26) ou «Tangente» (OBRA-9,

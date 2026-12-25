@@ -122,3 +122,22 @@ def test_linha_dentro_da_viga_atravessa_o_pilar_ate_o_centroide(com_p7):
     ns0 = {n.id: n for n in com_p7[False].nos}
     assert not any(v.origem[0].motivo == "apoio_laje_grelha" and abs(ns0[v.no].x - 1.70) < 1e-6 and
                    abs(ns0[v.no].y - 1.95) < 1e-6 for v in com_p7[False].vinculos)
+
+
+def test_no_v22_a_viga_de_borda_fica_sozinha(grelhas):
+    """D-2937 (OBRA-7, TQS V22): a V5 não tem laje do outro lado (x > 1,80), então a linha x = 1,625 não corre dentro dela; as que chegam
+    vão da face (1,60) direto ao eixo (1,70), sem nó no meio. Com uma laje encostada do outro lado a linha volta."""
+    def gerar(vizinha):
+        proj, ed, cob = _caso()
+        proj.criterios.append(Criterio("grelha_nervurada_linha_na_viga_de_borda", 0.0, "edifício", ed.id))
+        if vizinha:
+            cob.lajes.append(el.Laje("L2", contorno=[(1.7, 1.3), (3.9, 1.3), (3.9, 2.6), (1.7, 2.6)], espessura=0.12))
+        return _gerar(proj, ed, cob)
+    s = gerar(False)
+    assert s.erros == []
+    assert [b for b in _barras(s, "y", 1.625) if b[0] > 1.0] == []
+    assert _extensao([b for b in _barras(s, "y", 1.625) if b[0] < 1.0]) == \
+        _extensao([b for b in _barras(grelhas[True], "y", 1.625) if b[0] < 1.0])
+    trechos = [(round(b[0], 3), round(b[1], 3)) for b in _barras(s, "x", 1.625)]
+    assert (1.6, 1.7) in trechos
+    assert _extensao([b for b in _barras(gerar(True), "y", 1.625) if b[0] > 1.0]) == (1.40, 2.50)

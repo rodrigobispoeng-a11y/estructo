@@ -139,6 +139,8 @@ LADO_RIGID = 1.0         # m, seção 1 do .GRE do TQS V25 (barras RIGID): 1 × 
 CONJUNTO = "grelha"
 MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
 MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
+DIVISOR_BARRA_DE_BORDA = 20.0   # D-3128: malha da maciça ÷ largura da barra da borda com a nervurada
+TOL_BORDA_COMUM = 0.005   # m, entre a ponta da linha e a borda comum das duas lajes
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 CRUZ_NO_FIM_DA_PONTA = 0.002   # m, D-2993: na OBRA-8 o .GRE do TQS guarda o nó no cruzamento a 1,00 e a 1,17 cm da face do
 #                                pilar (o fim da ponta de 1 cm) e não a 0,23, 0,73, 1,77 e 2,77 cm
@@ -5759,6 +5761,52 @@ class _Gerador:
                         no = novo
                     chegou, no = no, proximo
 
+    def ligar_macicas_as_nervuradas(self) -> None:
+        """D-3128 (FOR0004M.GRE do Lazer e FOR0009M.GRE do Rooftop da OBRA-8, TQS V26): na borda comum da laje maciça com a nervurada, sem viga
+        entre elas, as linhas das duas malhas não coincidem. O TQS corre uma barra pela borda, de ponta em ponta das linhas, com a altura da
+        maciça e 1/20 da malha dela de largura (35 → 1,75 cm). Sem ela as nervuras terminavam soltas na borda e as duas lajes trabalhavam
+        como se houvesse uma junta ali (10,6 mm no peso próprio do Rooftop, contra 3,3 mm no TQS)."""
+        lidas = [(x, r) for x in sorted(self.pav.lajes, key=ordem_estavel) for r in (pt.ler(x, self.pav.id, self.k),) if len(r.contorno) >= 3]
+        macicas, nervuradas = ([q for q in lidas if q[0].tipo == t] for t in ("Maciça", "Nervurada"))
+        if not macicas or not nervuradas:
+            return
+        das_lajes: dict[str, list] = defaultdict(list)
+        for b in self.barras:
+            if b.tipo == "grelha_laje" and b.origem:
+                das_lajes[b.origem[0].elemento_id].append(b)
+        feitas = {frozenset((b.no_i, b.no_j)) for bs in das_lajes.values() for b in bs}
+        largura = self.p("grelha_espacamento_macica") / DIVISOR_BARRA_DE_BORDA
+        for mac, rm in macicas:
+            modelo = next(iter(das_lajes.get(mac.id, ())), None)
+            if modelo is None:
+                continue
+            contorno = [tuple(map(float, q[:2])) for q in rm.contorno]
+            for nerv, rn in nervuradas:
+                outro = [tuple(map(float, q[:2])) for q in rn.contorno]
+                nos = {n for b in (*das_lajes[mac.id], *das_lajes.get(nerv.id, ())) for n in (b.no_i, b.no_j)}
+                for a, c in zip(contorno, contorno[1:] + contorno[:1]):
+                    comp = math.dist(a, c)
+                    if comp <= pg.TOL:
+                        continue
+                    na_borda = []
+                    for n in nos:
+                        q = self.nos[n]["xyz"][:2]
+                        if pg.distancia_ponto_segmento(q, a, c) <= TOL_BORDA_COMUM and _distancia_poligono(q, outro) <= TOL_BORDA_COMUM:
+                            na_borda.append((((q[0] - a[0]) * (c[0] - a[0]) + (q[1] - a[1]) * (c[1] - a[1])) / comp ** 2, n))
+                    cadeia = _cadeia_sem_coincidentes(sorted(na_borda), lambda i: self.nos[i]["xyz"][:2],
+                                                      {v.no for v in self.vinculos.values()}, set(), 1e-3)
+                    for (_t0, i), (_t1, j) in zip(cadeia, cadeia[1:]):
+                        p, q = self.nos[i]["xyz"], self.nos[j]["xyz"]
+                        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                        if frozenset((i, j)) in feitas or _distancia_poligono(m, outro) > TOL_BORDA_COMUM or \
+                                any(pg.ponto_no_poligono(m, f) != pg.FORA for *_r, fs in self.faixas for f in fs):
+                            continue
+                        feitas.add(frozenset((i, j)))
+                        o = modelo.origem[0]
+                        origem = [replace(o, intervalo=None, motivo="borda_macica_nervurada")]
+                        self.barra("grelha_laje", i, j, self.secao(largura, float(rm.espessura)), modelo.material_id, origem,
+                                   modelo.modificadores[0][1][3] if modelo.modificadores else 1.0, largura=largura)
+
     def ligar_pelas_bordas(self) -> None:
         """T.10 (achado da VI.10 na OBRA-1, 02-SUPERIOR, L102: a sacada tem uma cunha entre duas bordas livres, de 0 a
         21 cm, ligada ao resto da laje só pelos cantos). As barras de laje que ficam sem caminho até um apoio se ligam
@@ -6214,6 +6262,7 @@ class _Gerador:
         self.molas_base_elastica()
         self.apoiar_rampas()
         self.apoiar_vigas_inclinadas()
+        self.ligar_macicas_as_nervuradas()
         self.ligar_pelas_bordas()
         self.tirar_lascas_soltas()
         self.conferir_conectividade()

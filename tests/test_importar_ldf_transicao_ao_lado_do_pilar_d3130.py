@@ -24,8 +24,9 @@ def _tipo(no="3RPC", situacao="NAS", x=13.0):
     base = _ldf("1PA 2PB", (("PA", 1, "NAS"), ("PB", 2, "NAS")), x)
     tipo = _ldf(f"1PA {no} 2PB", (("PA", 1, "MOR"), ("PB", 2, "CON"), ("PC", 3, situacao)), x)
     topo = _ldf("3PC 2PB", (("PB", 2, "MOR"), ("PC", 3, "MOR")), x)
-    e, _avisos = edificio_de_ldf("Teste", [PlantaTQS(n, t, c, 3.0, ler_ldf(texto, FATOR)) for n, t, c, texto in (
+    e, avisos = edificio_de_ldf("Teste", [PlantaTQS(n, t, c, 3.0, ler_ldf(texto, FATOR)) for n, t, c, texto in (
         ("Topo", "Cobertura", 6.0, topo), ("Tipo", "Tipo", 3.0, tipo), ("Base", "Fundação", 0.0, base))], 25.0)
+    assert any("D-3130" in a for a in avisos) == (e.pavimentos[1].vigas[0].transicao == "Sempre")
     vigas = {p.nome: p.vigas[0].transicao for p in e.pavimentos}
     return next(p for p in e.pilares if p.nome == "PC").nasce_em, vigas["Tipo"], vigas["Topo"]
 

@@ -13,4 +13,6 @@
 - Galpão de exemplo de 12 × 15 m com tudo lançado: 279 de 279 trechos atendem. Teste: `tests/test_macros_metalicas_met20e.py`; capturas por
   `tools/bench/capturar_met20e.py`.
 - Só vale para peça de aço: sem barras metálicas, nada muda no concreto armado e protendido.
-- Pendências: força mínima de travamento, aberturas no fechamento, fundação do montante.
+- Revisão independente: três correções do lado inseguro, com teste (vento até a cobertura no oitão, mão-francesa só fora do plano da tesoura, aviso com
+  o nome das peças de fechamento sem vento); quatro águas em duas naves com uma macro só.
+- Pendências: aviso com o nome da barra quando se apaga o apoio de uma macro; força mínima de travamento, aberturas no fechamento, fundação do montante.

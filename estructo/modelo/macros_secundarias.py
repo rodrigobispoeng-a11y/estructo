@@ -41,13 +41,17 @@ def _horizontal(b) -> bool:
 
 def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     """Os índices de cada água, do beiral à cumeeira; `filas`: (s, z) em ordem de s. Terças afastadas demais separam os painéis."""
-    zs = [z for _s, z in filas]
-    alto = max(zs)
-    i0, i1 = next(i for i, z in enumerate(zs) if z > alto - 0.01), next(i for i in range(len(zs) - 1, -1, -1) if zs[i] > alto - 0.01)
-    if alto - min(zs) < 0.01:
-        aguas = [list(range(len(zs)))]
-    else:
-        aguas = [list(range(i0 + 1)), list(range(len(zs) - 1, i1 - 1, -1))]
+    aguas, atual, sobe = [], [0], 0                          # corta em cada cumeeira e em cada calha
+    for i in range(1, len(filas)):
+        dz = filas[i][1] - filas[i - 1][1]
+        sentido = 0 if abs(dz) < 0.01 else 1 if dz > 0 else -1
+        if sentido != sobe and i > 1:
+            aguas.append(atual)
+            atual = [i - 1]
+        sobe = sentido
+        atual.append(i)
+    aguas.append(atual)
+    aguas = [g[::-1] if filas[g[0]][1] > filas[g[-1]][1] + 0.01 else g for g in aguas]
     saida = []
     for agua in aguas:
         atual = agua[:1]

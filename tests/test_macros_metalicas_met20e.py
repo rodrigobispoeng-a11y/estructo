@@ -78,6 +78,18 @@ def test_duas_linhas_acima_de_seis_metros_e_inclinadas_no_beiral():
     assert b["I1A.2.4.1"].fim[1] == 7.5 and b["I1A.1.1.1"].fim == pytest.approx((0.0, 0.0, 6.5))
 
 
+def test_duas_naves_com_corrente_nas_quatro_aguas():
+    p, e = _galpao()
+    base = []
+    for x in (0.0, VAO):
+        t = _por(e, cj.TESOURA, [(x, 0.0, H), (x + VAO, 0.0, H)], quantidade=4)
+        base += _superiores(t)
+    tr = _por(e, cj.TERCAS, base=base)
+    b = _das(e, _por(e, cj.CORRENTES, base=tr.barras.values()))
+    meios = {round((x.inicio[0] + x.fim[0]) / 2 // 6) for k, x in b.items() if k[0] in "CE"}
+    assert meios == {0, 1, 2, 3} and {k[2] for k in b} == {"A", "B", "C", "D"}
+
+
 def test_terca_travada_nas_linhas_so_com_as_inclinadas():
     """Vão de 5 m com uma linha: Lb e KLy de 2,50 m. Linha sem inclinada só liga as terças entre si e não trava nenhuma (D-3147)."""
     p, e, _t, tr = _com_tercas()
@@ -163,6 +175,31 @@ def test_vento_na_longarina_e_nao_no_pilar():
     assert sum(b - a for a, b in cobertos) == pytest.approx(0.6 + 0.8, abs=1e-3)
 
 
+@pytest.mark.parametrize("inclinacao", [0.1, 0.3])
+def test_vento_na_ultima_longarina_do_oitao_vai_ate_a_cobertura(inclinacao):
+    """A última longarina, a 4,40 m, leva de 3,60 m ao meio da distância à cobertura, que sobe de 6,50 m no pilar até a cumeeira. Num vão de 6 m a
+    cota média da cobertura é 6,50 + 3·i, e a força total é w·6·(meio − 3,60) para os dois vãos."""
+    p, e, *_ = _com_tercas(inclinacao=inclinacao)
+    _vento(e, cpi_max=0.2, cpi_min=0.2)
+    f = _por(e, cj.FECHAMENTO, **OITAO, linhas=0)
+    s = pdm.portico_resolvido(p, e)[0]
+    parede = next(a for a in vpa.Paredes(e, s).areas if any(b[0].origem[0].elemento_id == f.barras["L3.1"] for x in a for b in x.barras))
+    ultima = [a for a in parede if a.z == pytest.approx(4.4)]
+    area = sum((a.x1 - a.x0) * (a.z1 - a.z0) for a in ultima)
+    assert area == pytest.approx(12.0 * ((4.4 + 6.5 + 3.0 * inclinacao) / 2 - 3.6), rel=1e-6)
+
+
+@pytest.mark.parametrize("como, texto", [(dict(paredes=False), "desligada"), (dict(v0=0.0), "não foi informada")])
+def test_fechamento_sem_vento_sai_em_aviso(como, texto):
+    p, e = _galpao()
+    _vento(e)
+    for a, b in como.items():
+        setattr(e.vento, a, b)
+    _por(e, cj.FECHAMENTO, **LATERAL, linhas=0)
+    avisos = [a for a in ve.verificar(p, e, pdm.portico_resolvido(p, e)).avisos if "FE1-L1.1" in a]
+    assert len(avisos) == 1 and texto in avisos[0]
+
+
 def test_o_total_do_vento_segue_o_do_arrasto_com_longarinas():
     """Forças e momentos das reações na origem, com e sem a pressão das paredes, no mesmo pórtico com longarinas, montante e correntes."""
     p, e = _galpao()
@@ -243,6 +280,21 @@ def test_banzo_inferior_travado_onde_a_terca_e_contraventada():
     r = {q.nome: q for q in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
     assert r["TS1.2-BI1"].flambagem == pytest.approx((1.5, 6.0), abs=1e-3)                    # sem a macro, 12 m
     assert r[f"{m.nome}.2-A3a"].verificado
+
+
+def test_mao_francesa_nao_trava_no_plano_da_tesoura():
+    """Painéis de 3 m e terças a cada 1,50 m: no plano, o banzo inferior flamba entre os nós da alma, com ou sem mão-francesa no meio deles."""
+    p, e, t, _tr = _com_tercas(painel=3.02)
+    tr = e.conjuntos_metalicos[1]
+    cm.aplicar(e, cj.lancar(e, replace(tr, parametros={**tr.parametros, "posicao": cj.ESPACAMENTO, "espacamento": 1.6})))
+    _por(e, cj.COBERTURA, base=_superiores(t), paineis=4)
+    lx = {}
+    for com in (False, True):
+        if com:
+            _por(e, cj.MAOS, base=_superiores(t), cada=1)
+        r = {q.nome: q for q in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
+        lx[com] = r["TS1.2-BI1"].flambagem
+    assert lx[False] == pytest.approx((3.0, 12.0), abs=1e-3) and lx[True] == pytest.approx((3.0, 1.5), abs=1e-3)
 
 
 def test_mao_francesa_na_mesa_da_viga_de_alma_cheia():

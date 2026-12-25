@@ -294,7 +294,8 @@ class _Pecas:
         for nome, eixo in (("x", altura), ("y", largura)):
             presos = [0.0, p.L]
             for k in range(1, len(nos) - 1):
-                if any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
+                # a mão-francesa só segura de lado (D-3149): no plano da treliça ela leva à terça, que é flexível
+                if any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.MAO or abs(eixo[2]) < 0.5) and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
                        and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(nos[k], self.direcao(o))
                             or self.funcao(o) == bm.MAO and self.mao_segura(o, nos[k]))
                        for o in self.outras(nos[k], ident)) or ident in self.banzos_de_pilar and self.segura_pilar(nos[k], {ident}, eixo):
@@ -617,7 +618,8 @@ class Verificador:
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
-        self.avisos += vento_cobertura.avisos_do_edificio(edificio) if vento.ligado(projeto, edificio) else []
+        self.avisos += (vento_cobertura.avisos_do_edificio(edificio) if vento.ligado(projeto, edificio) else
+                        vento_paredes.sem_vento(edificio, motivo="o vento está desligado no pórtico"))
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
             self.avisos += vento_paredes.Paredes(edificio, snap).avisos
         casos = list(resultados)

@@ -472,15 +472,16 @@ def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:
 
 
 def _horizontais_do_snapshot(snap: ct.AnalysisSnapshot, casos: list) -> set[str]:
-    """A conta de `horizontais`, varrendo as cargas."""
+    """A conta de `horizontais`, varrendo as cargas. O caso de vento conta também com a parcela vertical da cobertura (MET.21c2)."""
     fora = empuxos(snap, casos)
+    ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
     saida = set()
     for caso in casos:
         if caso in fora:
             continue
         vs = ([x.q for x in snap.cargas if x.caso == caso] + [x.forca for x in snap.cargas_concentradas if x.caso == caso]
               + [x.forca for x in snap.cargas_nodais if x.caso == caso])
-        if vs and all(abs(v[2]) < 1e-12 for v in vs) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
+        if vs and (caso in ventos or all(abs(v[2]) < 1e-12 for v in vs)) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
             saida.add(caso)
     return saida
 

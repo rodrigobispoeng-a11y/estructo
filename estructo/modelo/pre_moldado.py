@@ -73,6 +73,8 @@ def sem_dados_inativos(dados: dict) -> dict:
         dados = {k: v for k, v in dados.items() if k != "familias_consolo"}
     if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
         dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
+    if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças
+        dados = {**dados, "vento": {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min")}}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
         return dados
     fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")

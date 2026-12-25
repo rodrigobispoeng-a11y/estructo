@@ -1025,6 +1025,7 @@ class JanelaEdificio(QDialog):
 
     def _ao_mudar_tipo_estrutura(self) -> None:
         self._mostrar_aba_pre_moldados()
+        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() == pm.METALICA)
         self._atualizar()
 
     def dados_pre_moldado(self) -> pm.PreMoldado:
@@ -1205,6 +1206,11 @@ class JanelaEdificio(QDialog):
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         lado.addWidget(nota)
         self._montar_casos_vento(vento, lado)
+        from estructo_ui.janelas.vento_cobertura import GrupoVentoCobertura
+        self.vento_cobertura = GrupoVentoCobertura(vento)          # MET.21c2: só no edifício metálico
+        self.vento_cobertura.alterado.connect(self._atualizar)
+        lado.addWidget(self.vento_cobertura)
+        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() == pm.METALICA)
         lado.addStretch(1)
         rolagem.setMinimumWidth(coluna_lado.sizeHint().width() + rolagem.verticalScrollBar().sizeHint().width())
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
@@ -1484,7 +1490,7 @@ class JanelaEdificio(QDialog):
                      round(self.s1.value(), 2), self.categoria.currentData(), self.classe.currentData(),
                      round(self.s3.value(), 2), self.observacao_vento.text().strip(), self._casos_vento(),
                      round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked(),
-                     self.turbulencia.currentData())
+                     self.turbulencia.currentData(), *self.vento_cobertura.valores())
 
     @property
     def tabela_criterios(self) -> QTableWidget:
@@ -1856,6 +1862,9 @@ class JanelaEdificio(QDialog):
                    and (self.tipo_estrutura.currentText() != pm.PRE_MOLDADA or self.aba_pre_moldados is None
                         or self.aba_pre_moldados.valido()))
         e = self._edificio_da_tela()          # JA.1: uma montagem por atualização, sem cópia funda
+        if e.tipo_estrutura == pm.METALICA:
+            self.vento_cobertura.mostrar(self.original, e.vento)
+            validas = validas and e.vento.cpi_min <= e.vento.cpi_max
         alterado = self.alterado(e)
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui

@@ -24,6 +24,7 @@ from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
+from estructo.analitico import vento, vento_cobertura
 from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
@@ -513,6 +514,7 @@ class Verificador:
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
+        self.avisos += vento_cobertura.avisos_do_edificio(edificio) if vento.ligado(projeto, edificio) else []
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]

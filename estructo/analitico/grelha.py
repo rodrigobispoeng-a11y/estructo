@@ -54,7 +54,7 @@ from estructo.geometria.solidos import caixa_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import (ALVEOLAR, APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
+from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
                                        secoes_ao_longo, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import e_pre_moldado, fck_final_da_peca
@@ -2897,7 +2897,7 @@ class _Gerador:
         from estructo.modelo import formas_nervura as fn
         if r.tipo == "Treliçada":
             return self.trelicada(laje, r)
-        if r.tipo == ALVEOLAR:
+        if r.tipo in LAJES_DE_PAINEIS:
             return self.alveolar(laje, r)
         n = getattr(r, "nervura", None)
         if r.tipo == "Nervurada" and n is not None and getattr(n.forma, "tipo", "") == "unidirecional":
@@ -2949,13 +2949,13 @@ class _Gerador:
 
     # --- PRE.8: laje alveolar --------------------------------------------------------------------------------------
     def alveolar(self, laje, r) -> dict | None:
-        """Uma linha por painel, no eixo dele, com a seção solidarizada à capa, e nenhuma na transversal: o painel leva a carga
-        só aos apoios das pontas, onde é articulado como a vigota (D-3081). None, com erro, se girado fora dos eixos."""
+        """Alveolar ou π (PRE.23): uma linha por painel, no eixo dele, com a seção solidarizada à capa, e nenhuma na transversal: o
+        painel leva a carga só aos apoios das pontas, onde é articulado como a vigota (D-3081). None, com erro, se girado fora dos eixos."""
         from estructo.modelo import alveolares as al
         from estructo.modelo.formas_nervura import SecaoNervura
         n = r.nervura
         if n is None or not n.paineis:
-            self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje alveolar sem painéis distribuídos", laje.id)
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje sem painéis distribuídos", laje.id)
             return None
         if not _nos_eixos(n.angulo):
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: painéis a {n.angulo:g}° (a malha só segue painéis a 0° ou 90° da planta)",

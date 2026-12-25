@@ -124,7 +124,7 @@ def escolher_armacao(edificio, pavimento_id: str, laje, ocorrencias=(1,)) -> str
     solicitados = []
     for k in ocorrencias:
         lida = pt.ler(laje, pavimento_id, k)
-        if al.e_alveolar(lida):
+        if al.e_de_paineis(lida):
             solicitados += [p for p in solicitacoes(edificio, pavimento_id, lida, k) if not p.motivo]
     opcoes = []
     for a in ta.da_mais_leve(laje.nervura.tabela):
@@ -485,21 +485,22 @@ def carga_equivalente(forcas, vao: float) -> float:
     return max(8.0 * maior / vao ** 2, 2.0 * max(esquerda, direita) / vao)
 
 
-def _concentradas(edificio, pavimento_id: str, laje, ocorrencia: int) -> list[tuple]:
-    """(nome, ponto ou linha, kN ou kN/m, tem momento) de tudo o que cai na planta e não é carga por área da laje inteira."""
+def _concentradas(edificio, pavimento_id: str, laje, ocorrencia: int, natureza: str = "") -> list[tuple]:
+    """(nome, ponto ou linha, kN ou kN/m, tem momento) de tudo o que cai na planta e não é carga por área da laje inteira; com `natureza`, só
+    a parcela dela."""
     from estructo.analitico import cargas as ac
     from estructo.modelo.elementos import NATUREZAS_CARGA
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     saida = []
     for c in laje.cargas_lineares:
-        if c.valor > 0 and len(c.pontos) >= 2:
+        if c.valor > 0 and len(c.pontos) >= 2 and natureza in ("", c.natureza):
             saida.append((c.descricao or "carga linear", LineString(c.pontos), float(c.valor), False))
     diag: list = []
     pontuais = [*(getattr(pav, "cargas_pontuais", None) or ()), *ac._parcelas_da_cobertura(edificio, pav, ocorrencia, diag),
                 *(c for c in ac._parcelas_das_regioes(pav, ocorrencia, diag) if c.id == laje.id),
                 *ac._parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag)]
     for c in pontuais:
-        parcelas = [c.parcela(natureza) for natureza in NATUREZAS_CARGA]
+        parcelas = [c.parcela(x) for x in NATUREZAS_CARGA if natureza in ("", x)]
         forca = sum(max(0.0, p[2]) for p in parcelas)
         momento = any(p[3] or p[4] for p in parcelas)
         if forca > 0 or momento:

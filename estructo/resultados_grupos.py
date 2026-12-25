@@ -362,8 +362,8 @@ def _lajes(edificio, r) -> list:
             for lp in proc.lajes.values():
                 a = _Acumulador(LAJES, lp.laje_id, lp.nome, nomes.get(pav_id, pav_id), pavimento_id=pav_id)
                 rl = rlc.resumo_da_laje(lp, pav_id)
-                # reprova: Md acima do limite da armadura simples ou painel alveolar acima da tabela (PRE.8b)
-                if rl.erro and ("não cabe" in rl.erro or "não atende a tabela" in rl.erro):
+                # reprova: Md acima do limite da armadura simples painel alveolar acima da tabela (PRE.8b) ou painel π que não atende (PRE.23)
+                if rl.erro and ("não cabe" in rl.erro or "não atende a tabela" in rl.erro or "não atende:" in rl.erro):
                     a.piorar(NAO_ATENDE, rl.erro)
                 elif rl.erro:
                     a.piorar(SEM_DIMENSIONAMENTO, rl.erro)
@@ -376,6 +376,8 @@ def _lajes(edificio, r) -> list:
                 if rl.alveolar is not None:
                     a.valores = (rl.tipo, rl.h, rl.alveolar.armacao,
                                  tuple((p.vao, p.sobrecarga, p.limite, p.motivo) for p in rl.alveolar.paineis))
+                if rl.pi is not None:
+                    a.valores = (rl.tipo, rl.h, tuple((p.motivo, p.peca.nome, p.aproveitamento) for p in rl.pi.paineis))
                 for aviso in rl.avisos:
                     a.avisar(aviso)
                 saida.append(a)

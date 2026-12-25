@@ -58,6 +58,10 @@ from estructo_ui.ferramenta_isolada import (
 )
 from estructo_ui.janelas import vista_ligacao as vl
 from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _tabela
+
+# D-3052, aberta: a rigidez transversal do filete é hipótese, e a divisão da força entre os cordões de fora e de dentro depende dela
+NOTA_SOLDA_DE_MESA = ("Hipótese (D-3052): a força da mesa comprimida divide-se entre os cordões de fora e de dentro pela rigidez adotada para o filete. "
+                      "No caso de calibração, o cordão de fora saiu 11 % menor que na referência: acima de 85 %, aumente a perna.")
 from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
 from estructo_ui.tema.qt import pintar
 
@@ -272,7 +276,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.vista.pecaClicada.connect(self.escolher)
         self.caso = QComboBox()
         self.caso.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.caso.setToolTip("Caso de esforços das cores, da deformada e das forças")
+        self.caso.setToolTip("Caso de esforços da deformada, das forças e das cores; a verificação geral mostra o pior de todos os casos")
         self.deformada = QComboBox()
         self.deformada.setToolTip("Ampliada: o maior deslocamento aparece com 1/12 do tamanho da ligação")
         for rotulo, chave in (("Sem deformada", NENHUMA), ("Deformada real", REAL), ("Deformada ampliada", AMPLIADA)):
@@ -359,11 +363,16 @@ class CalculadoraLigacaoMetalica(QWidget):
             t.itemSelectionChanged.connect(lambda n=nome: self._linha_escolhida(n))
         self.conta = _tabela("tabelaContaLigacao", ("Conta da linha escolhida", "Grandeza", "Valor", "NBR 8800"))
         self.figura = FiguraDaLigacao(self.vista)
+        self.nota = QLabel()
+        self.nota.setObjectName("textoSecundario")
+        self.nota.setWordWrap(True)
+        self.nota.hide()
         verificacao = QWidget()
         lv = QVBoxLayout(verificacao)
         lv.setContentsMargins(0, 6, 0, 0)
         lv.setSpacing(8)
         lv.addWidget(self.resumo)
+        lv.addWidget(self.nota)
         lv.addWidget(self.figura)
         lv.addWidget(self.abas, 5)
         lv.addWidget(self.conta, 4)
@@ -432,7 +441,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.currentIndexChanged.connect(self._entrada_mudou)
         for w in (self.tipo, self.viga, self.pilar):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
-        for w in (self.nome, self.alturas, self.colunas, self.mesa_colunas):
+        for w in (self.alturas, self.colunas, self.mesa_colunas):
             w.textChanged.connect(self._entrada_mudou)
         self.casos.itemChanged.connect(self._casos_mudaram)
 
@@ -570,6 +579,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             _, _, malha, peca = lm.malhar(g)
         except lm.LigacaoInvalida as erro:
             self._avisar(f"⚠ {_frase(erro)}")
+            self._limpar()
+            self.redesenhar()
             return False
         self._avisar("")
         if self.resultado is not None:
@@ -600,6 +611,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._avisar(f"⚠ {motivo}")
         self.estado.definir(FALHA, motivo)
         self._limpar()
+        self.redesenhar()
         return False
 
     def _avisar(self, texto: str) -> None:
@@ -608,6 +620,8 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _limpar(self) -> None:
         self.resultado = None
+        self.nota.setText("")
+        self.nota.hide()
         for t in (self.resumo, self.chapas, self.parafusos, self.soldas, self.conta):
             t.blockSignals(True)
             t.setRowCount(0)
@@ -720,6 +734,13 @@ class CalculadoraLigacaoMetalica(QWidget):
                 falha = any(not v.conferencia.ok for k in ks for v in self._por_elemento[k])
                 linhas.append((g, f"{n(100 * max(self.uso[k] for k in ks), 1)} %", "100 %", "✕" if falha else "✓"))
         self._encher(self.resumo, linhas)
+        notas = []
+        if menor < 1:
+            notas.append(f"A análise parou em {_pct(menor)} da carga: os valores de chapas, parafusos e soldas são os dessa parcela, não os da carga toda.")
+        if any("mesa" in k[1] and k[1].endswith("por fora") for k in self._linhas[vl.SOLDAS]):
+            notas.append(NOTA_SOLDA_DE_MESA)
+        self.nota.setText(" ".join(notas))
+        self.nota.setVisible(bool(notas))
 
     def _linha_escolhida(self, tabela: str) -> None:
         i = self._tabelas[tabela].currentRow()
@@ -754,7 +775,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             sec.setVisible(k in self._itens)
         self._contas_que_governam()
         QTimer.singleShot(0, lambda: self._item_escolhido(self.arvore.currentItem()))
-        return self.rolagem.widget(), self.pagina_verificacao
+        return self.modos.widget(MODELAGEM), self.pagina_verificacao
 
     def _contas_que_governam(self) -> None:
         """No memorial, a conta da verificação que governa em cada grupo."""

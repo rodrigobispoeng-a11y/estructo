@@ -22,7 +22,7 @@ CORES_GRUPO = {PERFIS: (0.62, 0.69, 0.76), CHAPAS: (0.45, 0.68, 0.66), PARAFUSOS
 FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36), "60 a 95 %"), (1.0, (0.96, 0.58, 0.16), "95 a 100 %"),
               (np.inf, (0.83, 0.12, 0.12), "acima de 100 %"))
 COR_LETRA = (0.10, 0.13, 0.17)
-COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (1.0, 0.62, 0.15)
+COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
 
 
 def cor_do_uso(v: float) -> tuple[float, float, float]:

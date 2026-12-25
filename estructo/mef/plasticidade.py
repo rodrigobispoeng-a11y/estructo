@@ -110,7 +110,7 @@ class CascaPlastica:
         t = lote.t[quais]
         self.lei = LeiPlana(*(x[quais][:, None, None] for x in (lote.e, lote.nu, fy, h)))
         self.aceito = LeiPlana.inicial((m, 4, len(_Z)))
-        self.bolha = np.zeros((m, 2))
+        self.bolha, self.convergiu = np.zeros((m, 2)), True
         self.bm, self.bb = np.zeros((2, m, 4, 3, 24))
         self.bi, self.w = np.zeros((m, 4, 3, 2)), np.zeros((m, 4))
         T = np.zeros((m, 24, 24))
@@ -144,9 +144,11 @@ class CascaPlastica:
         escala = (self.lei.fy[:, 0, 0] * self.p.sum(axis=1) * np.abs(self.bi).max(axis=(1, 2, 3)) * self.w.sum(axis=1))
         falta = np.arange(len(x))
         _, D, _, _, r = self._integrar(em, eb, x, True, falta)
+        self.convergiu = False
         for _ in range(60):
             sim = np.abs(r).max(axis=1) > 1e-10 * escala[falta]
             if not sim.any():
+                self.convergiu = True
                 break
             falta, r, D = falta[sim], r[sim], D[sim]
             A = np.einsum("ml,mglij->mgij", self.p[falta], D)

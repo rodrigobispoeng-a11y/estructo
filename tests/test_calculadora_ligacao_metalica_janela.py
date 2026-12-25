@@ -5,10 +5,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from estructo import unidades as un
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
+from estructo_ui.janelas import calculadora_ligacao_metalica as cj
 from estructo_ui.janelas import vista_ligacao as vl
 
 ACO = lm.Aco("aço", 345.0, 450.0)
@@ -41,7 +41,6 @@ def test_botao_abre_na_modelagem_sem_calcular(qtbot):
 
 @pytest.mark.parametrize("tipo", list(lt.TIPOS))
 def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
-    from estructo_ui.janelas import calculadora_ligacao_metalica as cj
     _tipo(calc, tipo)
     assert calc.atualizar_previa(), calc.erro.text()
     assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
@@ -53,7 +52,7 @@ def test_esforcos_chegam_ao_calculo_em_kn(calc):
     calc.casos.item(0, 3).setText("-7,5")
     calc.casos.item(0, 5).setText("4")
     n, _, vz, _, my, _ = calc.dados().casos["ELU 1"]
-    assert (n, vz, my) == pytest.approx((0.0, un.para_interna(-7.5, "forca", calc.u_f), un.para_interna(4, "momento", calc.u_m)))
+    assert (n, vz, my) == pytest.approx((0.0, -7.5 * 9.80665, 4 * 9.80665)) and calc.u_f == "tf"
 
 
 def test_esforco_que_nao_e_numero_e_medida_que_nao_cabe_dizem_o_motivo(calc):
@@ -83,7 +82,40 @@ def test_calculo_preenche_as_tabelas_e_o_clique_na_peca_acha_a_linha(calc, tmp_p
     assert calc.resultado is None and calc.parafusos.rowCount() == 0
 
 
-def test_corpos_tem_o_volume_das_pecas():
+def test_calculo_que_falha_tira_o_resultado_antigo_do_3d(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.calcular()
+    calc.ver(cj.VON_MISES)
+    assert not calc.barra_resultados.isHidden()
+    calc.casos.item(0, 3).setText("abc")
+    assert not calc.calcular()
+    assert calc.resultado is None and calc.barra_resultados.isHidden() and calc.soldas.rowCount() == 0
+
+
+def test_dois_casos_carga_que_nao_cabe_e_aviso_da_parcela(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.acrescentar_caso()
+    calc.casos.item(1, 3).setText("-200")
+    assert calc.calcular()
+    r = calc.resultado
+    assert [c.fator for c in r.casos][0] == 1 and r.casos[1].fator < 1 and not r.ok and calc.caso.count() == 2
+    assert "não atende" in calc.estado.texto.text() and "dessa parcela" in calc.nota.text() and calc.resumo.item(0, 3).text() == "✕"
+
+
+def test_hipotese_da_solda_da_mesa_aparece_na_verificacao(calc):
+    _tipo(calc, lt.SOLDADA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.calcular() and "D-3052" in calc.nota.text()
+
+
+def test_furos_repetidos_dizem_a_causa(calc):
+    calc.alturas.setText("30; 30")
+    assert not calc.atualizar_previa() and "furos" in calc.erro.text()
+
+
+def test_corpos_tem_todas_as_pecas_na_largura_e_na_espessura():
     p = lt.sugerir(lt.SOLDADA, VIGA, PILAR)
     p.casos = {"A": (0, 0, -60, 0, 0, 0)}
     g = lt.montar(p)

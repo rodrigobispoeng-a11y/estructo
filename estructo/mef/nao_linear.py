@@ -90,7 +90,7 @@ class Sistema:
         nr = np.linalg.norm(r)
         for _ in range(ITERACOES):
             if nr <= TOL * escala:
-                return u
+                return u if all(getattr(p, "convergiu", True) for p in self.parcelas) else None      # o equilíbrio interno também vale
             lu = _fatorar(K)
             if lu is None:
                 return None

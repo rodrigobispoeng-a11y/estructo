@@ -217,7 +217,7 @@ def _nervurada(lp, itens) -> list[me.Secao]:
 
 def _alveolar(lp) -> me.Secao:
     """PRE.8b: a sobrecarga de cada grupo de painéis iguais contra a da tabela do fabricante."""
-    from estructo.modelo.pecas_alveolares import texto_do_apoio, textos_da_concentrada
+    from estructo.modelo.pecas_alveolares import kgf, texto_do_apoio, textos_da_concentrada
     from estructo.unidades import KN_POR_TF
     v, grupos = lp.alveolar, {}
     for p in v.paineis:
@@ -232,10 +232,16 @@ def _alveolar(lp) -> me.Secao:
             continue
         em_kgf = 1000.0 / KN_POR_TF
         alem = "" if p.limite is not None else f"a tabela vai até {_br(p.vao_maximo)} m"
-        alem = "; ".join(x for x in (alem, *textos_da_concentrada(p), texto_do_apoio(p) if p.apoio_curto else "") if x)
+        alem = "; ".join(x for x in (alem, *textos_da_concentrada(p)[:1]) if x)
+        conta = ""
+        if p.concentradas > 0 and p.limite:
+            conta = (f"{kgf(p.sobrecarga)} / {kgf(p.limite)} kgf/m² = {_br(p.sobrecarga / p.limite)}, com {kgf(p.concentradas)} kgf/m² de paredes "
+                     f"e cargas concentradas, {'sem repartir' if p.sem_repartir else 'repartidas pela NBR 14861:2022, 8.5.2'}")
         blocos.append(me.Verificacao(nome, p.sobrecarga * em_kgf, (p.limite or 0.0) * em_kgf, "kgf/m²", "tabela do fabricante; vão pela "
-                                     f"{NORMA}, 14.6.2.4", _situacao(p.ok), observacao=alem))
-    return me.Secao("Painéis alveolares", blocos)
+                                     f"{NORMA}, 14.6.2.4", _situacao(p.ok), calculo=conta, observacao=alem))
+    # os avisos saem em todos os níveis do memorial; a observação do que atende, só no completo
+    avisos = [t for p in v.paineis for t in (*textos_da_concentrada(p)[1:], *([texto_do_apoio(p)] if p.apoio_curto else ()))]
+    return me.Secao("Painéis alveolares", blocos + [me.Aviso(t[:1].upper() + t[1:] + ".") for t in dict.fromkeys(avisos)])
 
 
 def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: dict | None = None) -> me.Memoria:

@@ -239,6 +239,7 @@ def test_abertura_corta_a_reparticao():
 
 # --- resultados ----------------------------------------------------------------------------------------------------------
 def test_memoria_prancha_e_aviso():
+    from estructo import memoria as me
     from estructo.aplicacoes import painel_alveolar_desenho as pad
     from estructo.lajes import memoria, memoria_memorial
     from estructo.lajes import processamento as lpr
@@ -247,7 +248,8 @@ def test_memoria_prancha_e_aviso():
     res, = lpr.processar_pavimento(projeto, e, pav.id).lajes.values()
     linhas = " ".join(x for item in memoria.memoria_laje(res) for x in item.linhas)
     assert "8.5.2" in linhas and "7.9.2" in linhas and "punção" in linhas
-    assert memoria_memorial.memoria_da_laje(res).secoes
+    avisos = [b.texto for s in memoria_memorial.memoria_da_laje(res).secoes for b in s.blocos if isinstance(b, me.Aviso)]
+    assert len(avisos) == 1 and "punção" in avisos[0]
     assert any("conferir com o fabricante a punção" in x for p in pal.posicoes(e) for x in pad._da_tabela(p))
     projeto, e, pav = com_tabela("pesada", tabela(apoio_minimo=0.0))
     laje = pav.lajes[0]

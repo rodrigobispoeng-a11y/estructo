@@ -1,0 +1,332 @@
+"""MET.5: figuras da calculadora «Perfil metálico»: a seção cotada, com os raios de laminação, e a barra com as cargas e
+os diagramas. Só desenham o catálogo, a entrada e o resultado do núcleo (`aco.barra_carregada`)."""
+from __future__ import annotations
+
+import itertools
+import math
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import QSizePolicy, QWidget
+
+from estructo import unidades as un
+from estructo.aco import barra_carregada as bc
+from estructo.aco.materiais import E
+from estructo.aco.secoes import SecaoAco, secao
+from estructo.modelo import perfis_metalicos as pf
+from estructo_ui import tema
+from estructo_ui.janelas.croqui_calculadora import Croqui, _f
+
+ACO_CLARO = "#8FA8C4"                       # azul-aço, para não ler como concreto
+LIMITE_ALERTA = 0.90
+
+
+def cor_do_aproveitamento(v: float) -> str:
+    """Token do tema: verde até 90 %, âmbar até 100 %, vermelho acima."""
+    return "verde_ok" if v <= LIMITE_ALERTA else "ambar" if v <= 1.0 + 1e-6 else "vermelho"
+
+
+def _arredondar(pts: list[tuple[float, float]], raios: list[float], passos: int = 6) -> list[tuple[float, float]]:
+    """Troca cada vértice pelo arco de raio dado (cantos a 90°)."""
+    saida = []
+    for i, (x, y) in enumerate(pts):
+        r = raios[i]
+        if r <= 0:
+            saida.append((x, y))
+            continue
+        a, b = pts[i - 1], pts[(i + 1) % len(pts)]
+        ua, ub = ((p[0] - x, p[1] - y) for p in (a, b))
+        ua, ub = (tuple(c / math.hypot(*u) for c in u) for u in (ua, ub))
+        cx, cy = x + r * (ua[0] + ub[0]), y + r * (ua[1] + ub[1])
+        for k in range(passos + 1):
+            t = math.pi / 2 * k / passos
+            saida.append((cx - r * (ub[0] * math.cos(t) + ua[0] * math.sin(t)), cy - r * (ub[1] * math.cos(t) + ua[1] * math.sin(t))))
+    return saida
+
+
+def contornos(nome: str) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """Contorno e vazio (m) com a concordância entre alma e mesa e os cantos dos tubos."""
+    p, s = pf.perfil(nome), secao(nome)
+    fora, dentro = pf.contorno(p), pf.vazio(p)
+    if p.forma == "I" and s.raio:
+        fora = _arredondar(fora, [s.raio if k in (3, 4, 9, 10) else 0.0 for k in range(len(fora))])
+    elif p.forma == "TR" and s.raio:
+        fora = _arredondar(fora, [s.raio] * 4)
+        dentro = _arredondar(dentro, [max(s.raio - s.tw, 0.0)] * 4)
+    return fora, dentro
+
+
+class CroquiPerfil(Croqui):
+    """A seção do catálogo com as medidas em mm, os eixos e, no U, o centro de cisalhamento."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiPerfil")
+        self.margem = 52.0
+        self.margem_direita = 72.0
+        self.perfil = ""
+        self.inclinacao = 0.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados: bc.DadosBarra, resultado: bc.ResultadoBarra | None = None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.perfil, self.inclinacao = dados.perfil, dados.inclinacao
+        self.update()
+
+    def caixa(self) -> QRectF | None:
+        if not self.perfil:
+            return None
+        s = secao(self.perfil)
+        esq = min(-s.b * 50, (s.x0 + s.xg) * 100 - s.b * 50) if s.forma == "U" else -s.b * 50
+        return QRectF(esq, -s.h * 50, s.b * 50 - esq, s.h * 100)
+
+    def desenhar(self, p: QPainter) -> None:
+        s: SecaoAco = secao(self.perfil)
+        fora, dentro = contornos(self.perfil)
+        caminho = QPainterPath()
+        for c in (fora, dentro):
+            if c:
+                caminho.addPolygon(QPolygonF([self.tela(x * 100, y * 100) for x, y in c]))
+                caminho.closeSubpath()
+        p.setPen(QPen(self.cor("texto"), 1.5))
+        p.setBrush(QBrush(QColor(ACO_CLARO)))
+        p.drawPath(caminho)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        b, h = s.b * 50, s.h * 50
+        xg = s.xg * 100 - b if s.forma == "U" else 0.0
+        eixo = QPen(self.cor("petroleo"), 1, Qt.PenStyle.DashDotLine)
+        folga = 14 / self.esc
+        p.setPen(eixo)
+        p.drawLine(self.tela(-b - folga, 0), self.tela(b + folga, 0))
+        p.drawLine(self.tela(xg, -h - folga), self.tela(xg, h + folga))
+        self.rotulo(p, self.tela(b + folga, 0) + QPointF(3, 0), "x", "petroleo")
+        self.rotulo(p, self.tela(xg, h + folga) + QPointF(4, -4), "y", "petroleo")
+        mm = lambda v: _f(v * 1000, 0 if abs(v * 1000 - round(v * 1000)) < 0.05 else 1)
+        if s.forma == "TC":
+            self.cota(p, (-b, -h), (b, -h), f"Ø {mm(s.h)} × {mm(s.tw)}", -30)
+            return
+        self.cota(p, (-b, -h), (-b, h), mm(s.h), 48 if s.forma == "U" else 30)
+        self.cota(p, (-b, -h), (b, -h), mm(s.b), -30)
+        self.chamada(p, self.tela(b * 0.7, h - s.tf * 50), self.tela(b, h) + QPointF(14, -10), f"tf {mm(s.tf)}")
+        alma = {"U": -b + s.tw * 50, "TR": b - s.tw * 50}.get(s.forma, 0.0)
+        self.chamada(p, self.tela(alma, h * 0.45), QPointF(self.tela(b, 0).x() + 14, self.tela(0, h * 0.45).y()), f"tw {mm(s.tw)}")
+        if s.forma == "U":
+            c = self.tela(xg + s.x0 * 100, 0)
+            p.setPen(QPen(self.cor("ambar"), 1.6))
+            p.drawEllipse(c, 4, 4)
+            self.rotulo(p, c + QPointF(0, 14), "CC", "ambar", Qt.AlignmentFlag.AlignHCenter)
+
+
+PLANO_ALMA, PLANO_MESAS = "alma", "mesas"
+ENVOLTORIA = ""
+
+
+class CroquiBarra(QWidget):
+    """A barra com apoios, travamentos e cargas e, embaixo, momento (no lado tracionado), cortante e flecha: envoltória
+    das combinações ou uma delas, no plano da alma ou no das mesas."""
+
+    ESQ, DIR = 104, 92
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiBarra")
+        self.setMinimumSize(420, 330)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.dados: bc.DadosBarra | None = None
+        self.resultado: bc.ResultadoBarra | None = None
+        self.plano, self.combinacao = PLANO_ALMA, ENVOLTORIA
+
+    def definir(self, dados: bc.DadosBarra, resultado: bc.ResultadoBarra | None = None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def ver(self, plano: str | None = None, combinacao: str | None = None) -> None:
+        self.plano = self.plano if plano is None else plano
+        self.combinacao = self.combinacao if combinacao is None else combinacao
+        self.update()
+
+    def curvas(self) -> list[tuple[str, str, np.ndarray, list[np.ndarray], bool]]:
+        """(título, unidade, x, curvas, positivo para baixo) dos três diagramas."""
+        r = self.resultado
+        alma = self.plano == PLANO_ALMA
+        u_m, u_f = un.unidade_de_apresentacao("momento"), un.unidade_de_apresentacao("forca")
+        inercia = r.secao.ix if alma else r.secao.iy
+
+        def grupo(lista, nome, fator) -> list[np.ndarray]:
+            curvas = [getattr(e, nome) * fator for c, e in lista if self.combinacao in (ENVOLTORIA, c)]
+            if not curvas:                                      # combinação do outro estado-limite
+                return []
+            return curvas if len(curvas) == 1 else [np.max(curvas, axis=0), np.min(curvas, axis=0)]
+        x = r.ultimas[0][1].x
+        eixo = "x" if alma else "y"
+        return [(f"M{eixo},sd", u_m, x, grupo(r.ultimas, "mx" if alma else "my", un.de_interna(1.0, "momento", u_m)), True),
+                (f"V{'y' if alma else 'x'},sd", u_f, x, grupo(r.ultimas, "vy" if alma else "vx", un.de_interna(1.0, "forca", u_f)), False),
+                ("Flecha", "mm", x, grupo(r.servico, "wy" if alma else "wx", 1.0 / (E * inercia)), True)]
+
+    # --- desenho ---------------------------------------------------------------------------------------------------
+    def paintEvent(self, _ev) -> None:
+        t = tema.tokens()
+        self.t = t
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(t["fundo_campo"]))
+        fonte = QFont(self.font())
+        fonte.setPointSizeF(max(self.font().pointSizeF() - 0.5, 7.5))
+        p.setFont(fonte)
+        d = self.dados
+        if d is None or d.vao <= 0:
+            p.end()
+            return
+        self.x0, self.k = float(self.ESQ), (self.width() - self.ESQ - self.DIR) / d.vao
+        topo = min(170.0, 0.36 * self.height())
+        self._barra(p, topo)
+        if self.resultado is None:
+            p.setPen(QColor(t["texto_secundario"]))
+            p.drawText(QRectF(0, topo, self.width(), self.height() - topo), Qt.AlignmentFlag.AlignCenter,
+                       "Clique em Calcular (F5) para ver os diagramas")
+        else:
+            curvas = self.curvas()
+            alto = (self.height() - topo - 6) / len(curvas)
+            for i, c in enumerate(curvas):
+                self._diagrama(p, topo + i * alto, alto, *c)
+        p.end()
+
+    def _px(self, x: float) -> float:
+        return self.x0 + self.k * x
+
+    def _texto(self, p: QPainter, x: float, y: float, texto: str, cor: str = "texto", centro: bool = True) -> None:
+        """Texto com o fundo da figura por baixo, sempre dentro da área."""
+        w = p.fontMetrics().horizontalAdvance(texto) + 6
+        x = min(max(x - w / 2 if centro else x, 2.0), self.width() - w - 2.0)
+        caixa = QRectF(x, y - 8, w, 16)
+        p.fillRect(caixa, QColor(self.t["fundo_campo"]))
+        p.setPen(QColor(self.t[cor]))
+        p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
+
+    def _seta(self, p: QPainter, a: QPointF, b: QPointF, cor: str) -> None:
+        p.setPen(QPen(QColor(self.t[cor]), 1.4))
+        p.drawLine(a, b)
+        ang = math.atan2(b.y() - a.y(), b.x() - a.x())
+        p.setBrush(QBrush(QColor(self.t[cor])))
+        p.drawPolygon(QPolygonF([b, *(b - QPointF(7 * math.cos(ang + s), 7 * math.sin(ang + s)) for s in (-0.42, 0.42))]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def _barra(self, p: QPainter, topo: float) -> None:
+        d, t = self.dados, self.t
+        u_q, u_f = un.unidade_de_apresentacao("forca_por_comprimento"), un.unidade_de_apresentacao("forca")
+        n = un.formatar_numero
+        y = topo - 46.0
+        a, b = self._px(0), self._px(d.vao)
+        # cargas distribuídas: uma faixa por ação, da barra para cima
+        nivel = y - 8
+        acoes = (("G", d.permanente, "texto_secundario"), ("Q", d.variavel, "petroleo"), ("V", d.vento, "ambar"))
+        campo = "q" if self.plano == PLANO_ALMA else "qx"
+        com_q = [(nome, getattr(c, campo), cor) for nome, c, cor in acoes if getattr(c, campo)]
+        faixa = min(26.0, max((nivel - 24.0) / max(len(com_q), 1), 14.0))
+        for nome, q, cor in com_q:
+            p.setPen(QPen(QColor(t[cor]), 1.2))
+            p.drawLine(QPointF(a, nivel - faixa + 8), QPointF(b, nivel - faixa + 8))
+            passos = max(int((b - a) // 34), 2)
+            for i in range(passos + 1):
+                x = a + (b - a) * i / passos
+                alto, baixo = QPointF(x, nivel - faixa + 8), QPointF(x, nivel)
+                self._seta(p, *((alto, baixo) if q > 0 else (baixo, alto)), cor)
+            self._texto(p, (a + b) / 2, nivel - faixa / 2 + 4, f"{nome} {n(abs(un.de_interna(q, 'forca_por_comprimento', u_q)), 2)} {u_q}",
+                        cor)
+            nivel -= faixa
+        total_p = [(nome, c.p, cor) for nome, c, cor in acoes if c.p] if self.plano == PLANO_ALMA else []
+        if total_p:
+            x = self._px(min(d.posicao_p, d.vao))
+            para_cima = total_p[0][1] < 0
+            de, ate = QPointF(x, max(nivel - 16, 14)), QPointF(x, y - 4)
+            self._seta(p, *((ate, de) if para_cima else (de, ate)), total_p[0][2])
+            self._texto(p, x, max(nivel - 22, 9), "P: " + " · ".join(f"{nome} {n(un.de_interna(v, 'forca', u_f), 2)}" for nome, v, _ in total_p)
+                        + f" {u_f}", total_p[0][2])
+        # barra, travamentos e apoios
+        p.setPen(QPen(QColor(t["texto"]), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+        p.drawLine(QPointF(a, y), QPointF(b, y))
+        if d.mesa_contida:
+            p.setPen(QPen(QColor(t["petroleo"]), 1.2))
+            for i in range(int((b - a) // 9)):
+                p.drawLine(QPointF(a + 9 * i, y - 3), QPointF(a + 9 * i + 5, y - 7))
+        for i in range(1, d.travamentos + 1):
+            x = self._px(d.lb * i)
+            p.setPen(QPen(QColor(t["petroleo"]), 2))
+            p.drawLine(QPointF(x - 5, y - 5), QPointF(x + 5, y + 5))
+            p.drawLine(QPointF(x - 5, y + 5), QPointF(x + 5, y - 5))
+        self._apoio(p, a, y, d.esquema != bc.BIAPOIADA, -1)
+        if d.esquema != bc.BALANCO:
+            self._apoio(p, b, y, d.esquema == bc.BIENGASTADA, 1)
+        for nome, c, cor in acoes:
+            if c.n:
+                esquerda = QPointF(a - 62, y), QPointF(a - 14, y)
+                self._seta(p, *(esquerda if c.n > 0 else esquerda[::-1]), cor)
+        com_n = [(nome, c.n, cor) for nome, c, cor in acoes if c.n]
+        for i, (nome, v, cor) in enumerate(reversed(com_n)):                    # à esquerda da barra, uma linha por ação
+            self._texto(p, 4, y - 14 - 15 * i, f"N {nome} {n(un.de_interna(v, 'forca', u_f), 2)} {u_f}", cor, centro=False)
+        # cota do vão e dos travamentos
+        yc = topo - 14
+        marcas = [d.lb * i for i in range(d.travamentos + 2)]
+        p.setPen(QPen(QColor(t["texto_secundario"]), 1))
+        p.drawLine(QPointF(a, yc), QPointF(b, yc))
+        for m in marcas:
+            p.drawLine(QPointF(self._px(m) - 4, yc + 4), QPointF(self._px(m) + 4, yc - 4))
+        if d.travamentos and self.k * d.lb > 60:
+            for m, m2 in itertools.pairwise(marcas):
+                self._texto(p, self._px((m + m2) / 2), yc, _f(d.lb, 2))
+            self._texto(p, b + 46, yc, f"= {_f(d.vao, 2)} m")
+        else:
+            self._texto(p, (a + b) / 2, yc, f"{_f(d.vao, 2)} m")
+
+    def _apoio(self, p: QPainter, x: float, y: float, engaste: bool, lado: int) -> None:
+        cor = QColor(self.t["texto"])
+        p.setPen(QPen(cor, 1.5))
+        if engaste:
+            p.drawLine(QPointF(x, y - 14), QPointF(x, y + 14))
+            for i in range(5):
+                p.drawLine(QPointF(x, y - 12 + 6 * i), QPointF(x + 7 * lado, y - 7 + 6 * i))
+            return
+        p.setBrush(QBrush(QColor(self.t["fundo_campo"])))
+        p.drawPolygon(QPolygonF([QPointF(x, y + 2), QPointF(x - 8, y + 15), QPointF(x + 8, y + 15)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawLine(QPointF(x - 11, y + 18), QPointF(x + 11, y + 18))
+
+    def _diagrama(self, p: QPainter, y0: float, alto: float, titulo: str, unidade: str, x: np.ndarray, curvas: list[np.ndarray],
+                  para_baixo: bool) -> None:
+        t = self.t
+        a, b = self._px(0), self._px(self.dados.vao)
+        p.setPen(QColor(t["texto_secundario"]))
+        p.drawText(QRectF(6, y0, self.ESQ - 10, alto), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"{titulo}\n({unidade})")
+        maior = max((float(c.max()) for c in curvas), default=0.0)
+        menor = min((float(c.min()) for c in curvas), default=0.0)
+        maior, menor = max(maior, 0.0), min(menor, 0.0)
+        util = alto - 40.0
+        escala = util / (maior - menor) if maior - menor > 1e-6 else 0.0
+        eixo = y0 + 20 + (-menor if para_baixo else maior) * escala if escala else y0 + alto / 2
+        sinal = 1.0 if para_baixo else -1.0
+        for c in curvas:
+            pts = [QPointF(self._px(float(xx)), eixo + sinal * escala * float(v)) for xx, v in zip(x, c, strict=True)]
+            fundo = QColor(t["petroleo"])
+            fundo.setAlpha(46)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(fundo))
+            p.drawPolygon(QPolygonF([QPointF(a, eixo), *pts, QPointF(b, eixo)]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(t["petroleo"]), 1.8))
+            p.drawPolyline(QPolygonF(pts))
+        p.setPen(QPen(QColor(t["texto"]), 1.2))
+        p.drawLine(QPointF(a, eixo), QPointF(b, eixo))
+        if not escala:
+            return
+        casas = 1 if max(maior, -menor) >= 10 else 2
+        for v, c, i in ((maior, *_onde(curvas, 1)), (menor, *_onde(curvas, -1))):
+            if abs(v) > 0.01 * max(maior, -menor):
+                fora = 9 if sinal * v > 0 else -9
+                self._texto(p, self._px(float(x[i])), eixo + sinal * escala * float(c[i]) + fora, un.formatar_numero(abs(v), casas))
+
+
+def _onde(curvas: list[np.ndarray], sinal: int) -> tuple[np.ndarray, int]:
+    c = max(curvas, key=lambda v: float((sinal * v).max()))
+    return c, int((sinal * c).argmax())

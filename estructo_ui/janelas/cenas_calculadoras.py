@@ -564,3 +564,22 @@ def muro(e, comprimento: float = 0.0) -> Cena | None:
     h = por["altura_base"].b[1]
     cena.cotas.append(Cota3D(f"h {por['altura_base'].texto}", (x1, -L, 0), (x1, -L, h), CANTO_DIR))
     return cena
+
+
+def perfil_metalico(f) -> Cena | None:
+    """MET.5: um trecho da barra com o perfil do catálogo; com o resultado em dia, na cor do aproveitamento."""
+    from estructo.aco.secoes import secao
+    from estructo_ui.janelas.croqui_perfil_metalico import ACO_CLARO, contornos, cor_do_aproveitamento
+    if f.dados is None:
+        return None
+    s = secao(f.perfil)
+    fora, dentro = ([(x * 100, z * 100) for x, z in c] for c in contornos(f.perfil))
+    b, h, vao = s.b * 50, s.h * 50, f.dados.vao * 100
+    comp = min(vao, 9 * max(h, b))
+    cor = ACO_CLARO if f.resultado is None else cor_do_aproveitamento(f.resultado.critica.aproveitamento)
+    cena = Cena(prisma(fora, -comp, 0, "y", cor, [dentro] if dentro else []))
+    cena.cotas = [Cota3D(_m(f.dados.vao) if comp == vao else f"trecho do vão de {_m(f.dados.vao)}", (b, -comp, -h), (b, 0, -h), DIREITA),
+                  Cota3D(f"{_n(s.h * 1000)}", (-b, 0, -h), (-b, 0, h), CANTO_ESQ)]
+    if s.forma != "TC":
+        cena.cotas.append(Cota3D(f"{_n(s.b * 1000)}", (-b, 0, -h), (b, 0, -h), FRENTE))
+    return cena

@@ -94,21 +94,24 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 **G. Pranchas**
 
-- [ ] MET.22 Detalhe de fabricação na emissão: locação, plantas de montagem, elevações, bases, ligações, conjuntos com marca, chapas e lista de material
+- [x] MET.22 Detalhe de fabricação na emissão: locação, plantas de montagem, elevações, bases, ligações, conjuntos com marca, chapas e lista de material
   em kg, só no edifício metálico (D-3160 a D-3163). Pronto com ok visual
-- [ ] MET.22d Edifício metálico do IFC de fabricação e pranchas no padrão do projeto de referência (D-3164 e D-3165). Pronto com ok visual
+- [x] MET.22d Edifício metálico do IFC de fabricação e pranchas no padrão do projeto de referência (D-3164 e D-3165). Pronto com ok visual
 - [x] MET.25 Chapas, parafusos e soldas no modelo: peça simples × composta e peça individual × conjunto de fábrica, com marca, peso e desenho próprios
   (pedido do Eng. Rodrigo, 25/12/2026; D-3200 a D-3202). Pronto com ok visual
 - [x] MET.26 Selecionar conjunto: a peça escolhida leva as soldadas a ela, em vermelho, para ocultar ou isolar em todas as vistas
   (pedido do Eng. Rodrigo, 25/12/2026). Pronto com ok visual
 - [x] MET.27 Vista de trabalho: ocultar os rótulos dos perfis e mostrar as propriedades da peça clicada no painel à direita. Pronto com
   ok visual
-- [ ] MET.28 Macros de ligação na vista de trabalho: placa de base, chapa de topo, chapa simples na alma, emendas, chapa de nó e enrijecedores,
+- [x] MET.28 Macros de ligação na vista de trabalho: placa de base, chapa de topo, chapa simples na alma, emendas, chapa de nó e enrijecedores,
   com os perfis cortados e refeitas sozinhas (pedido do Eng. Rodrigo, 25/12/2026; D-3203 e D-3204). Pronto com ok visual
 - [ ] MET.28b Folhas de locação de bases e de ligações pelas macros; cantoneiras na alma; peso da treliça com os cortes (D-3204)
 - [ ] MET.25b Símbolo de solda (AWS A2.4) nas vistas dos conjuntos, `IfcElementAssembly` por conjunto no IFC e resistência das soldas lançadas (D-3200)
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)
 - [ ] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)
+- [ ] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026)
+- [ ] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)
+- [ ] MET.22f Peças exatas (chapas, parafusos, chumbadores) no 3D do programa, como nas perspectivas das pranchas
 
 **H. Segunda entrega**
 

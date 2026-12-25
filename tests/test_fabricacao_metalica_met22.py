@@ -280,3 +280,13 @@ def test_documentos_iguais_a_cada_geracao(desenhado):
     a, _ = md.documentos(e, p.criterios)
     b, _ = md.documentos(e, p.criterios)
     assert [(d.nome, len(d.objetos)) for d in a] == [(d.nome, len(d.objetos)) for d in b]
+
+
+def test_perspectiva_com_a_pena_fina(desenhado):
+    """As linhas das peças a 0,13 mm no papel; as dos outros desenhos continuam como estavam."""
+    from estructo.desenho import saida_folha as sf
+    docs = [d for d in desenhado[1].documentos if d.tipo == "estrutura_metalica"]
+    p = next(d for d in docs if d.nome.startswith("Perspectiva"))
+    usados = {o.nivel for o in p.objetos if o.primitiva is not None and o.nivel != md.N_TITULO}
+    assert usados and all(sf.espessura_impressa_do_nivel(p, n.nome) == pytest.approx(0.13) for n in p.niveis if n.numero in usados)
+    assert all(sf.espessura_impressa_do_nivel(d, n.nome) >= 0.2 for d in docs if d is not p for n in d.niveis)

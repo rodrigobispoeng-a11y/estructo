@@ -620,7 +620,7 @@ def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Map
         v = float(np.linalg.norm(q.sum(axis=0))) + torcao / raio
     return bp.EsforcoBase(total, (float(centro[0]), float(centro[1])), float(n @ p) / total / 1000 if total > 1e-9 else 0.0, float(p.max()) / 1000, campo,
                           {k: (max(0.0, float(f[i, 0])), 0.0 if j is None else float(np.linalg.norm(f[j, 1:]))) for k, (i, j) in mapa.chumbadores.items()},
-                          v, {k: tuple(-f[j, 1:] @ _base(Z)[1:, :2]) for k, (_, j) in mapa.chumbadores.items() if j is not None})
+                          v, {k: tuple(f[j, 1:] @ _base(Z)[1:, :2]) for k, (_, j) in mapa.chumbadores.items() if j is not None})
 
 
 def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:

@@ -90,6 +90,29 @@ def test_corte_com_braco_a_mao():
     assert passo(an.aco_corte(j, 1, 0, 40, 25), "Braço") == pytest.approx(12.7 + 40 + 25 + j.arruela[1] / 2)    # até a arruela soldada
 
 
+def test_gancho_vai_sempre_fletido_ate_a_arruela_a_mao():
+    """J de 1" A36 com 10 mm de argamassa e placa de 25: M0 = 1,2·π·21,997³/32·400 = 501,6 kN·mm; V = 501,6/(12,7 + 10 + 25 + ta/2)/1,6."""
+    j = an.Ancoragem(an.GANCHO, 25.4, an.A36, 600)
+    assert an.aco_corte(j, 1, 0, 10, 25).rd == pytest.approx(501.6 / (47.7 + j.arruela[1] / 2) / 1.6, rel=0.002)
+
+
+def test_borda_de_que_o_cortante_se_afasta_conta_a_parcela_paralela():
+    """Filas em −60 e +190 no bloco de 440 × 2000 × 600: a borda +x está a 30 mm; com V = 10·(−0,6; 0,8), ela leva 8 kN paralelos, com ψα = 2."""
+    a = an.Ancoragem(an.QUIMICO, 19.05, an.B7, 230)
+    g = an.Grupo(np.array([(x, y) for x in (-60, 190) for y in (-100, 100)], float), 440, 2000)
+    c = an.borda(a, g, 25, 600, 10, (-0.6, 0.8))
+    assert (c.sd, passo(c, "c1"), passo(c, "ψα")) == pytest.approx((8, 30, 2))
+
+
+@pytest.mark.parametrize("vz, c1", ((20, 110), (-20, 230)))
+def test_cortante_empurra_a_borda_do_lado_para_onde_a_base_anda(vz, c1):
+    p = _base(an.QUIMICO, placa_x=460.0, bloco_x=600.0, elemento=60.0, casos={"ELU": (-50.0, 0.0, vz, 0.0, 0.0, 0.0)})
+    p.furos.posicoes = [(x, y) for x in (-70, 190) for y in (-180, 180)]
+    r = lm.calcular(lt.montar(p))
+    assert sum(v[0] for v in r.casos[0].base.cortes.values()) == pytest.approx(vz, abs=0.1)
+    assert passo(next(v.conferencia for v in r.verificacoes if v.conferencia.titulo.startswith("Ruptura da borda")), "c1") == pytest.approx(c1)
+
+
 def test_cortante_inclinado_e_so_torcao_procuram_a_borda_mais_fraca():
     a = replace(CYPE, fissurado=True)
     reto = an.borda(a, GRUPO, 25, 600, 20, (1.0, 0.0))
@@ -130,7 +153,7 @@ def test_base_do_cype_connect_pela_analise(gancho):
     assert gancho.casos[0].fator == 1 and t.sum() - b.compressao == pytest.approx(40, abs=0.1)
     assert 0.80 * 70.7 < t[2:].min() and t[2:].max() < 1.05 * 70.7 and t[:2].max() < 14.3
     v = np.array(list(b.cortes.values()))
-    assert abs(v.sum(axis=0)[0]) == pytest.approx(20, abs=0.05) and v.sum(axis=0)[1] == pytest.approx(0, abs=0.05)
+    assert v.sum(axis=0)[0] == pytest.approx(-20, abs=0.05) and v.sum(axis=0)[1] == pytest.approx(0, abs=0.05)
 
 
 def test_base_confere_aco_concreto_e_interacoes(gancho):
@@ -141,17 +164,19 @@ def test_base_confere_aco_concreto_e_interacoes(gancho):
     bv = c["Ancoragem", "Ruptura da borda do concreto"].aproveitamento
     assert c["Ancoragem", "Ruptura da borda do concreto"].sd == pytest.approx(20, abs=0.1)
     assert c["Ancoragem", "Tração com cortante no concreto"].sd == pytest.approx(bn ** 1.5 + bv ** 1.5)
-    f = c["B3", "Tração com cortante no aço"]
-    assert f.sd == pytest.approx(c["B3", "Tração no chumbador"].aproveitamento ** 2 + c["B3", "Cortante no chumbador"].aproveitamento ** 2)
+    assert ("B3", "Tração com cortante no aço") not in c and passo(c["B3", "Cortante no chumbador"], "Braço") > 0           # a tração já reduz o momento
     assert not any("NBR 8800" in v.item or v.item.startswith("6.7.2.5") for (e, _), v in c.items() if e.startswith("B"))
 
 
 @pytest.mark.parametrize("tipo", (an.PARABOLT, an.QUIMICO))
 def test_pos_instalados_vao_da_sugestao_ao_resultado(tipo):
-    p = _base(tipo, elemento=60.0)
+    p = _base(tipo, elemento=60.0, argamassa=8.0)                                                # até meio diâmetro: sem braço
     r = lm.calcular(lt.montar(p))
     titulos = {v.conferencia.titulo for v in r.verificacoes}
     assert {"Cone de concreto", "Fendilhamento", "Ruptura da borda do concreto", "Altura do bloco"} <= titulos
+    c = {(v.elemento, v.conferencia.titulo): v.conferencia for v in r.verificacoes}
+    f = c["B3", "Tração com cortante no aço"]
+    assert f.sd == pytest.approx(c["B3", "Tração no chumbador"].aproveitamento ** 2 + c["B3", "Cortante no chumbador"].aproveitamento ** 2)
     assert ("Aderência da resina com o cone" in titulos) == (tipo == an.QUIMICO) and ("Arrancamento" in titulos) == (tipo == an.PARABOLT)
     p.ancoragem, p.cortante = replace(p.ancoragem, fendilhamento=False), bp.ATRITO
     b = lt.montar(p).base
@@ -165,7 +190,8 @@ def test_disposicoes_e_recusas():
     assert all(c.ok for _, c in an.disposicoes(b))
     b.altura = 160
     assert [n for n, c in an.disposicoes(b) if not c.ok] == ["Bloco"]
-    for mudar in ({"furos": lt.Furacao(20.0, "", posicoes=[(0, 0)])}, {"embutimento": 50.0}):
+    for mudar in ({"furos": lt.Furacao(20.0, "", posicoes=[(0, 0)])}, {"embutimento": 50.0},
+                  {"furos": lt.Furacao(19.05, "", posicoes=[(x, y) for x in (-70, 70) for y in (-180, -60, 60, 180)])}):
         with pytest.raises(lm.LigacaoInvalida):
             lt.montar(_base(an.GANCHO, **mudar))
     p = _base(an.PARABOLT)

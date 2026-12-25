@@ -230,11 +230,15 @@ def aco_tracao(a: Ancoragem, n: float) -> Conferencia:
         *(() if a.catalogo else (("As", a.area, "mm²"), ("fuk", a.aco.fub, "MPa"))), ("NRk,s", a.nrk_s, "kN"), ("γMs", a.gama_ms[0])))
 
 
+def com_braco(a: Ancoragem, argamassa: float) -> bool:
+    return a.tipo == GANCHO or argamassa > a.d / 2
+
+
 def aco_corte(a: Ancoragem, v: float, n: float, argamassa: float, t: float) -> Conferencia:
-    """7.2.2.3: sem alavanca até d/2 de argamassa, com 0,8 pela camada dela (hipótese nossa); acima disso o chumbador trabalha fletido do concreto à placa, ou à arruela
-    soldada no gancho, e perde o que a tração já gasta."""
+    """7.2.2.3: no furo justo, sem alavanca até d/2 de argamassa, com 0,8 pela camada dela (hipótese nossa); acima disso o chumbador trabalha fletido do
+    concreto ao meio da placa e perde o que a tração já gasta. O gancho não encosta na placa: vai sempre fletido até a arruela soldada."""
     direto = a.vrk_s * (0.8 if argamassa > 0 else 1.0)
-    if argamassa <= a.d / 2:
+    if not com_braco(a, argamassa):
         rk, extra = direto, ()
     else:
         ds = math.sqrt(4 * a.area / math.pi)
@@ -257,12 +261,15 @@ def alavanca(a: Ancoragem, g: Grupo, fck: float, v: float, e=(0.0, 0.0)) -> Conf
 
 def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: float = 0.0) -> Conferencia:
     """7.2.2.5: a borda mais fraca entre as que o cortante empurra; todo ele vai na fila de chumbadores junto dela. `direcao` nula (só torção):
-    todas as bordas, com o cortante perpendicular a elas."""
+    todas as bordas, com o cortante perpendicular a elas. Na borda de que ele se afasta fica só a parcela paralela, com ψα = 2."""
     pior = None
     for k, sinal in ((0, 1), (0, -1), (1, 1), (1, -1)):
         cos = 1.0 if direcao is None else sinal * float(direcao[k])
+        sen, fv = math.sqrt(max(0.0, 1 - cos * cos)), v
         if cos < -1e-6:
-            continue
+            cos, sen, fv = 0.0, 1.0, v * sen
+            if fv <= 1e-6 * v:
+                continue
         lado, trans = (g.bx, g.by) if k == 0 else (g.by, g.bx)
         x = sinal * g.pts[:, k]
         fila = np.sort(np.unique(np.round(g.pts[x > x.max() - 1.0, 1 - k], 3)))
@@ -277,11 +284,11 @@ def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: fl
         larg = _uniao([(max(y - 1.5 * c1, -trans / 2), min(y + 1.5 * c1, trans / 2)) for y in fila])
         ac, a0 = larg * min(1.5 * c1, h), 4.5 * c1 * c1
         ps, ph = min(1.0, 0.7 + 0.3 * min(ca, cb) / (1.5 * c1)), max(1.0, math.sqrt(1.5 * c1 / h))
-        pa = max(1.0, 1 / math.sqrt(cos * cos + (1 - cos * cos) / 4)) if cos < 1 else 1.0
+        pa = max(1.0, 1 / math.sqrt(cos * cos + sen * sen / 4)) if cos < 1 else 1.0
         pe = 1 / (1 + 2 * abs(e) / (3 * c1))
         rd = v0 * ac / a0 * ps * ph * pa * pe / GAMA_CONCRETO
-        if pior is None or rd < pior.rd:
-            pior = Conferencia("Ruptura da borda do concreto", "EN 1992-4, 7.2.2.5", v, rd, passos=_passos(
+        if pior is None or fv / rd > pior.aproveitamento:
+            pior = Conferencia("Ruptura da borda do concreto", "EN 1992-4, 7.2.2.5", fv, rd, passos=_passos(
                 ("c1", c1, "mm"), ("lf", lf, "mm"), ("V0Rk,c", v0, "kN"), ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", ps), ("ψh", ph), ("ψα", pa), ("ψec", pe),
                 ("γM", GAMA_CONCRETO)))
     return pior
@@ -313,7 +320,7 @@ def verificar(b, e) -> list[tuple[str, str, Conferencia]]:
         if leva_corte:
             x = aco_corte(a, fv, n[i], b.argamassa, b.t)
             r.append(("Chumbadores", c.nome, x))
-            if b.argamassa <= a.d / 2:                                                    # fletido, a tração já entrou no momento resistente
+            if not com_braco(a, b.argamassa):                                             # fletido, a tração já entrou no momento resistente
                 r.append(("Chumbadores", c.nome, Conferencia("Tração com cortante no aço", "EN 1992-4, 7.2.3", (n[i] / a.nrd_s) ** 2 + x.aproveitamento ** 2,
                                                             1.0, "")))
     puxados = n > NULA

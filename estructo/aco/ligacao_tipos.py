@@ -256,11 +256,11 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     return p
 
 
-def _conferir_ancoragem(a: anc.Ancoragem, n: int) -> None:
+def _conferir_ancoragem(a: anc.Ancoragem, posicoes) -> None:
     if a.d not in anc.DIAMETROS[a.tipo]:
         raise LigacaoInvalida("escolha um dos diâmetros da lista para este tipo de chumbador")
-    if not 2 <= n <= 9:
-        raise LigacaoInvalida("a base tem de ter de 2 a 9 chumbadores: a EN 1992-4 só trata de grupos de até três por três")
+    if not 2 <= len(posicoes) <= 9 or any(len({q[k] for q in posicoes}) > 3 for k in (0, 1)):
+        raise LigacaoInvalida("a base tem de ter de 2 a 9 chumbadores, em até três filas por direção: a EN 1992-4 só trata de grupos de até três por três")
     if a.d > a.aco.d_max:
         raise LigacaoInvalida(f"o aço {a.aco.nome} não vale para este diâmetro")
     if a.tipo == anc.GANCHO and a.reto <= 0:
@@ -534,7 +534,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     lx, ly = p.placa_x / 1000, p.placa_y / 1000
     a = p.ancoragem and replace(p.ancoragem, d=d, hef=p.embutimento)
     if a:
-        _conferir_ancoragem(a, len(p.furos.posicoes))
+        _conferir_ancoragem(a, p.furos.posicoes)
     if a is None and d not in bp.TABELA_18:
         raise LigacaoInvalida("o chumbador tem de ter um dos diâmetros da Tabela 18 da NBR 8800: de 3/4\" a 2\"")
     if not p.furos.posicoes:

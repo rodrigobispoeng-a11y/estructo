@@ -74,7 +74,8 @@ NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cord�
 
 NOTA_BASE = ("Base (D-3056): a norma dá o arrancamento do chumbador como verificado pelas disposições e pela armadura mínima do bloco da Tabela 18; o bloco e a "
              "armadura dele são dimensionados à parte, pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
-NOTA_ANCORAGEM = ("Chumbadores (D-3058): aço e concreto conferidos pela EN 1992-4, como no CYPE Connect; a armadura do bloco não entra na conta, e o bloco é dimensionado à parte, "
+NOTA_ANCORAGEM = ("Chumbadores (D-3058): aço e concreto conferidos pela EN 1992-4, como no CYPE Connect, mas no caso comparado a força no chumbador mais tracionado saiu 14 % "
+                  "menor que a dele. A armadura do bloco não entra na conta, e o bloco é dimensionado à parte, "
                   "pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
 NOTAS_DA_ANCORAGEM = {
     anc.GANCHO: "No gancho em J, o arrancamento conta só a aderência do trecho reto, sem a dobra. O furo da placa tem folga: as arruelas têm furo-padrão e são soldadas na placa.",
@@ -463,7 +464,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.abas.addTab(t, nome)
             t.setToolTip("Clique numa linha para ver a peça no 3D e a conta dela embaixo")
             t.itemSelectionChanged.connect(lambda n=nome: self._linha_escolhida(n))
-        self.conta = _tabela("tabelaContaLigacao", ("Conta da linha escolhida", "Grandeza", "Valor", "NBR 8800"))
+        self.conta = _tabela("tabelaContaLigacao", ("Conta da linha escolhida", "Grandeza", "Valor", "Norma"))
         self.figura = FiguraDaLigacao(self.vista)
         self.nota = QLabel()
         self.nota.setObjectName("textoSecundario")
@@ -970,7 +971,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.escolher(pior[1].grupo, pior[1].elemento)
         self.redesenhar()
         a = pior[1].conferencia.aproveitamento
-        reprovado = next((v for v in r.verificacoes if not v.conferencia.ok), None)
+        reprovado = max((v for v in r.verificacoes if not v.conferencia.ok), key=lambda v: _peso(v.conferencia), default=None)
         if r.ok:
             texto = f"a ligação atende; {pior[0].lower()} governam com {_pct(a)}"
         elif (menor := min(r.casos, key=lambda c: c.fator)).fator < 1:
@@ -984,7 +985,8 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _situacao(self, k: tuple[str, str]) -> str:
         falhas = [v.conferencia for v in self._por_elemento[k] if not v.conferencia.ok]
-        return "✓" if not falhas else "✕ " + falhas[0].titulo[:1].lower() + falhas[0].titulo[1:]
+        pior = max(falhas, key=_peso).titulo if falhas else ""
+        return "✓" if not falhas else "✕ " + pior[:1].lower() + pior[1:]
 
     def _tabela_chapas(self, r: lm.Resultado) -> None:
         linhas, furadas = [], {n for b in r.ligacao.parafusos for n in b.pecas}

@@ -26,11 +26,16 @@ COMANDOS_PONTO_MODELADOR = {
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
     "estaca_radier": ("EstacaRadier", "", 1),             # Lajes › Inserir estaca (SE.5b): o ponto dentro do radier
+    # IU.TM2: Modelo › Modificar, nas peças escolhidas
+    "ajustar_ponta": ("AjustarPonta", "", 2),             # os dois pontos da linha
+    "cortar_linha": ("CortarLinha", "", 3),               # os dois pontos da linha e o lado que sai
+    "cortar_poligono": ("CortarPoligono", "", 10 ** 6),   # o contorno e Enter
+    "cortar_peca": ("CortarPeca", "", 1),                 # a peça que corta
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
-COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
+COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono", "cortar_poligono")
 # «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
-ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py")
+ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py", "estacas_radier.py", "editor_protendidas.py", "aco_no_tqs.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -60,6 +65,11 @@ DICAS = {
                        "a fôrma, a capa e o ângulo da origem, com os enchimentos redistribuídos"),
     "radier": ("Radier", "clique dois cantos opostos do radier na planta de fundação (a espessura vem dos critérios "
                "de modelagem)"),
+    "ajustar_ponta": ("Ajustar ponta", "clique dois pontos da linha: a ponta mais perto de cada peça escolhida vai até ela, encurtando ou estendendo"),
+    "cortar_linha": ("Cortar por linha", "clique dois pontos da linha e depois o lado que sai das peças escolhidas"),
+    "cortar_poligono": ("Cortar por contorno", "clique os vértices do contorno e Enter (dois cantos e Enter: retângulo); o que "
+                        "fica dentro dele sai das peças escolhidas"),
+    "cortar_peca": ("Cortar por peça", "clique no pilar, na viga ou na laje que corta: o pedaço das peças escolhidas dentro dela sai"),
     "estaca_radier": ("Inserir estaca", "clique dentro do radier onde vai a estaca (os dados são os da última estaca dele)"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
@@ -70,7 +80,9 @@ COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", 
                     "broca": "fundacoes.estaca_broca", "capitel": "lajes.capiteis",
                     "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
-                    "radier": "lajes.radier", "estaca_radier": "lajes.estaca_radier"}
+                    "radier": "lajes.radier", "estaca_radier": "lajes.estaca_radier",
+                    "ajustar_ponta": "editar.ajustar_ponta", "cortar_linha": "editar.cortar", "cortar_poligono": "editar.cortar",
+                    "cortar_peca": "editar.cortar"}
 
 
 def campos_chamada_detalhe(desenhos) -> dict:
@@ -83,7 +95,10 @@ def campos_chamada_detalhe(desenhos) -> dict:
 
 class ComandosModelador:
     def __init__(self, janela) -> None:
+        from estructo_ui.edicao_especial_tela import EdicaoEspecial
         self.j = janela
+        self.especial = EdicaoEspecial(janela, janela._edificio_de_trabalho, janela._ids_do_modelo, janela._executar_dominio,
+                                       self.avisar, self.iniciar_ponto)
 
     # --- registro --------------------------------------------------------------------------------------------------
     def registrar(self, r) -> None:
@@ -94,7 +109,12 @@ class ComandosModelador:
         r.definir_acao("ver.chamada", lambda: self.iniciar_ponto("chamada_detalhe"))
         r.definir_acao("ver.isolar", lambda: j._mostrar_menu(self.menu_isolar(), "ver.isolar"))
         r.definir_acao("ver.visibilidade", self.visibilidade)
+        for ident in ("modelo.layers", "ver.layers"):       # IU.LM1
+            r.definir_acao(ident, lambda: j.layers.abrir_caixa())
         r.definir_acao("ver.cortes", lambda: j._mostrar_menu(self.menu_cortes(), "ver.cortes"))
+        for ident, acao in self.especial.acoes().items():       # IU.TM2
+            r.definir_acao(ident, acao)
+        r.definir_acao("editar.cortar", lambda: j._mostrar_menu(self.especial.menu_cortar(), "editar.cortar"))
         # lote 2: Vigas
         r.definir_acao("vigas.retificar", self.retificar_vigas)
         r.definir_acao("vigas.mover_face", lambda: self.iniciar_ponto("mover_face"))
@@ -182,6 +202,8 @@ class ComandosModelador:
             return self.articular_trecho(planta, tuple(pontos[0]))
         if tipo == "Ligacao9062":
             return self.ligacao_pre_moldada(planta, tuple(pontos[0]))
+        if tipo in ("AjustarPonta", "CortarLinha", "CortarPoligono", "CortarPeca"):
+            return self.especial.na_planta(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
         return False
@@ -1282,6 +1304,8 @@ class ComandosModelador:
         menu.addAction("Isolar a seleção", self.isolar)
         menu.addAction("Ocultar a seleção", self.ocultar)
         menu.addAction("Mostrar tudo", self.mostrar_tudo)
+        menu.addSeparator()
+        menu.addMenu(self.j.layers.menu(menu))
         return menu
 
     def isolar(self) -> bool:

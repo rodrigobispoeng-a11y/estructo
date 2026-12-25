@@ -24,6 +24,7 @@ from __future__ import annotations
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes import planta_cargas as pc
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 GRUPOS = {"A": "Grupo A - COMBINAÇÕES SEM VENTO",
           "B": "Grupo B - COMBINAÇÕES ONDE VENTO NÃO É AÇÃO VARIÁVEL PRINCIPAL",
@@ -105,7 +106,7 @@ def processar(edificio, portico, opcoes: pc.OpcoesPlantaCargas, casos, combs, ga
     finalidades = [f for f in ELS if f in (opcoes.els or [])]
     combinacoes = [c for c in casos if c.tipo == "combinação" and c.grupo in ("ELU1", "ELU2")]
     combinacoes += casos_els(snap, combs, finalidades, len(casos) + 1)
-    agrupar, primeiros = pc.agrupador(edificio, [p.id for p in edificio.pilares], cm.posicoes_das_bases(snap))
+    agrupar, primeiros = pc.agrupador(edificio, [p.id for p in pilares_da_fundacao(edificio)], cm.posicoes_das_bases(snap))
     reacoes, membros = pc.reacoes_e_grupos(snap, resultados, combinacoes, vtn, getattr(portico, "enrijecido", None),
                                            agrupar)
     achados = extremos(reacoes, membros, combinacoes, pc.tipos_dos_casos(snap), ("ELU", *finalidades))
@@ -113,7 +114,7 @@ def processar(edificio, portico, opcoes: pc.OpcoesPlantaCargas, casos, combs, ga
 
 
 def montar(edificio, achados, primeiros, opcoes: pc.OpcoesPlantaCargas, gama_f: float):
-    pilares = {p.id: p for p in edificio.pilares}
+    pilares = {p.id: p for p in pilares_da_fundacao(edificio)}
     rotulo = {"MAX": "Máximo", "MIN": "Mínimo"}
     saida = []
     for k in achados:

@@ -129,6 +129,7 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                             _p("ver.vista3d_janela", "Vista 3D em janela separada", "vista3d"))),
     GrupoRibbon("Vista", (_g("ver.vista3d", "Vista 3D", "vista3d"), _p("ver.cortes", "Cortes", "ver_cortes"),
                           _p("ver.isolar", "Isolar / ocultar", "isolar"),
+                          _p("ver.layers", "Layers", "layers", palavras=("camadas", "congelar", "bloquear", "layer")),
                           _p("ver.visibilidade", "Visibilidade e filtros", "visibilidade"),
                           _p("ver.parametros", "Modelos de vista", "parametros_visualizacao",
                              palavras=("parâmetros de visualização", "estilo de vista", "modelagem", "fôrmas", "verificação")),

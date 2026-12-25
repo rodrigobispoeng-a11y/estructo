@@ -127,7 +127,7 @@ FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "Tubulao", "VigaAlavanca")
 NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "Tubulao": "Tubulão",
                      "VigaAlavanca": "Viga alavanca"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "lajes.rampa", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -2898,6 +2898,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                    [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
                                    objetos[0].nome)
             return
+        if objetos and all(isinstance(o, Laje) and jel.e_rampa(o) for o in objetos):      # VI.10e7
+            pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
+            self.inspector.mostrar(jel.com_pavimentos(jel.DESCRICAO_RAMPA, self._edificio_do_pavimento(pares[0][1])),
+                                   [jel.AtributosRampa(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
+                                   objetos[0].nome)
+            return
         laje_com_forma = bool(objetos) and all(isinstance(o, Laje) and o.nervura is not None for o in objetos)
         for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
                                               else jel.DESCRICAO_LAJE, jel.AtributosLaje),
@@ -3860,6 +3866,111 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.statusBar().showMessage(f"{nome} lançada: {n} espelhos de {escada.espelho * 100:.1f} cm e pisos "
                                              f"de {escada.piso * 100:.1f} cm".replace(".", ",") + aviso, 8000)
             planta.ativar_selecionar()
+
+    def iniciar_rampa(self) -> bool:
+        """VI.10e7 (pedido de 24/12/2026): a janela pede os níveis do pé e do topo, o contorno, a espessura e as cargas;
+        Aplicar segue para os cliques (`comecar_rampa`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a rampa", 4000)
+            return False
+        from estructo_ui.janelas.lancamento_rampa import DialogoRampa
+        dialogo = DialogoRampa(planta.edificio, planta.pavimento_ativo, getattr(self, "_dados_rampa", None), self)
+        self._dialogo_rampa = dialogo
+
+        def ao_fechar(resultado, d=dialogo):
+            if resultado == QDialog.DialogCode.Accepted:
+                self.comecar_rampa(d.dados())
+        dialogo.finished.connect(ao_fechar)
+        dialogo.open()
+        self._ultimo_comando = "lajes.rampa"
+        return True
+
+    def comecar_rampa(self, dados) -> bool:
+        """VI.10e7: vai à planta do pé e conduz os cliques (`_passo_rampa`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            return False
+        from estructo.modelo import escadas as esc
+        self._dados_rampa = dados
+        pe = dados.inicio.pavimento if dados.inicio is not None else esc.planta_de_baixo(planta.edificio, dados.fim.pavimento)
+        self._fluxo_rampa = {"dados": dados, "planta_pe": pe, "pontos": []}
+        self._ir_para_pavimento(pe)
+        planta.iniciar_lancamento("Rampa")
+        planta.fluxo_escada = self._passo_rampa
+        planta.forma_da_rampa = self._forma_da_rampa
+        self._ultimo_comando = "lajes.rampa"
+        self.statusBar().showMessage("Rampa: clique os dois cantos do pé; Esc sai", 8000)
+        return True
+
+    def _forma_da_rampa(self, pontos, cursor) -> list:
+        """O contorno até o cursor: o retângulo sobre o pé ou a poligonal em andamento."""
+        from estructo.modelo.rampas_lancamento import retangulo
+        if len(pontos) == 2 and self._fluxo_rampa["dados"].forma == "Retangular":
+            try:
+                return retangulo(*pontos, cursor)
+            except ValueError:
+                return pontos
+        return [*pontos, cursor]
+
+    def _passo_rampa(self, evento: str, ponto) -> None:
+        """VI.10e7: os dois cliques do pé, na planta dele; depois, na planta do topo, um ponto do topo (retangular) ou os
+        outros vértices até Enter ou o botão direito (poligonal). U tira o último clique."""
+        f, planta = getattr(self, "_fluxo_rampa", None), self._planta_de_trabalho()
+        if f is None or planta is None:
+            return
+        pontos, retangular, topo = f["pontos"], f["dados"].forma == "Retangular", f["dados"].fim.pavimento
+        if evento == "clique":
+            q = (float(ponto[0]), float(ponto[1]))
+            if pontos and math.dist(pontos[-1], q) <= 1e-6:
+                return
+            if retangular and len(pontos) == 2:
+                self._concluir_rampa(f, planta, self._forma_da_rampa(pontos, q))
+                return
+            pontos.append(q)
+            if len(pontos) == 2:
+                self._ir_para_pavimento(topo)
+        elif evento == "desfazer" and pontos:
+            pontos.pop()
+            if len(pontos) == 1:
+                self._ir_para_pavimento(f["planta_pe"])
+        elif evento == "direito" and len(pontos) >= 4:
+            self._concluir_rampa(f, planta, pontos)
+            return
+        # no retangular o último clique parte do meio do pé: a distância digitada é o comprimento da rampa
+        base = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pontos, pontos[1:])] if retangular and len(pontos) == 2 else pontos
+        planta.pontos_viga, planta.base = list(pontos), base[-1] if base else None
+        planta._atualizar_marcador()
+        falta = ("clique os dois cantos do pé" if not pontos else "clique o outro canto do pé" if len(pontos) == 1 else
+                 f"em {self._nome_do_pavimento(topo)}, " + ("clique um ponto na linha do topo" if retangular else
+                 "clique os outros vértices" + ("; Enter ou botão direito conclui" if len(pontos) >= 4 else "")))
+        self.statusBar().showMessage(f"Rampa: {falta}", 8000)
+
+    def _concluir_rampa(self, f, planta, contorno) -> None:
+        """Monta a laje em rampa pelo domínio e lança pelo comando `criar`; recusada, os cliques ficam para corrigir."""
+        from estructo.modelo import rampas_lancamento as rl
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e, d = planta.edificio, f["dados"]
+        pav = next(p for p in e.pavimentos if p.id == d.fim.pavimento)
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Laje"), [x.nome for x in pav.lajes])
+        cargas = [el.CargaAplicada(n, v, "carga da janela Rampa") for n, v in (("Permanente", d.permanente), ("Variável", d.variavel)) if v > 0]
+        try:
+            pav, laje, ligadas = rl.montar(e, d.inicio, d.fim, contorno, d.espessura, nome, cargas)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Rampa: {erro}", 8000)
+            return
+        if not self._executar_dominio(criar(e, laje, pav.id)):
+            return
+        self._fluxo_rampa = None
+        planta.fluxo_escada = None
+        planta.pontos_viga, planta.base = [], None
+        pe, topo = ligadas
+        onde = [f"{ponta} {f'ligado a {a}' if a else 'apoiado na planta dele' if ap else 'solto: não há viga nem laje perto, no nível dele'}"
+                for ponta, a, ap in (("pé", pe, laje.rampa_apoiada[0]), ("topo", topo, laje.rampa_apoiada[1]))]
+        comp = rl.comprimento(laje)
+        self.statusBar().showMessage(f"{nome} lançada: {(max(laje.rampa) - min(laje.rampa)) / comp * 100:.1f} % em {comp:.2f} m; "
+                                     .replace(".", ",") + "; ".join(onde), 8000)
+        planta.ativar_selecionar()
 
     @staticmethod
     def _rotulo_apoio(e, ap) -> str:

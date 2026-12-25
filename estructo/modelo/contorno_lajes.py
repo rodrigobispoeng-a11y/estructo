@@ -466,7 +466,7 @@ def ajustar_lajes(edificio, dif):
             if lj.id in criados_ids or lj.id in apagados_ids or lj.sem_contorno:
                 continue
             antes = originais.get(lj.id)
-            if antes is None:
+            if antes is None or lj.rampa:              # D-2918: a rampa é dona do contorno dela
                 continue
             if [tuple(p) for p in antes.contorno] != [tuple(p) for p in lj.contorno]:
                 continue                               # o próprio comando mudou a laje (mover a laje): fica como ficou
@@ -572,7 +572,8 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
     from estructo.planta import paineis
     if [list(map(tuple, e)) for e in eixos_antes] == [list(map(tuple, e)) for e in eixos]:
         return []
-    candidatas = [lj for lj in lajes if lj.id not in ignorar and not lj.sem_contorno and len(lj.contorno) >= 3]
+    candidatas = [lj for lj in lajes if lj.id not in ignorar and not lj.sem_contorno and len(lj.contorno) >= 3
+                  and not lj.rampa]                    # D-2918
     if not candidatas:
         return []
     candidatas = _perto_dos_eixos_mudados(candidatas, eixos_antes, eixos)

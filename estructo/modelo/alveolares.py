@@ -369,9 +369,10 @@ class MedidasPainel:
     apoios: tuple[float, float]
 
 
-def medidas(painel: PainelLaje, angulo: float, vigas=None) -> MedidasPainel:
+def medidas(painel: PainelLaje, angulo: float, vigas=None, nervuras=()) -> MedidasPainel:
     """`vigas`: a união delas (shapely) ou None, sem os apoios. O apoio de uma ponta é a entrada na viga na parte da largura que chega a
-    ela (o canto recortado no pilar não conta); com menos de meia largura apoiada, zero."""
+    ela (o canto recortado no pilar não conta); com menos de meia largura apoiada, zero.
+    `nervuras`: (de, até), m da borda, das do painel π, que apoia só nelas: vale a de menor apoio."""
     p = Polygon(painel.contorno, painel.furos)
     local = _girado(p, angulo)
     x0, y0, x1, y1 = local.bounds
@@ -384,6 +385,8 @@ def medidas(painel: PainelLaje, angulo: float, vigas=None) -> MedidasPainel:
         meio = (x0 + x1) / 2
 
         def entrada(lado) -> float:
+            if nervuras:
+                return min(_apoio_da_nervura(sobre.intersection(lado), y0 + a, y0 + b) for a, b in nervuras)
             partes = _partes(sobre.intersection(lado))
             apoiada = sum(g.bounds[3] - g.bounds[1] for g in partes)
             return sum(g.area for g in partes) / apoiada if apoiada >= (y1 - y0) / 2 else 0.0
@@ -391,6 +394,22 @@ def medidas(painel: PainelLaje, angulo: float, vigas=None) -> MedidasPainel:
         ponta = min(0.5, (x1 - x0) / 2)
         apoios = (entrada(box(x0 - 1, y0, min(x0 + ponta, meio), y1)), entrada(box(max(x1 - ponta, meio), y0, x1 + 1, y1)))
     return MedidasPainel(x1 - x0, y1 - y0, eixo, p.area, apoios)
+
+
+def _apoio_da_nervura(sobre, y0: float, y1: float) -> float:
+    """m, a entrada na viga da nervura de `y0` a `y1`; zero se a viga não passa por baixo dela toda."""
+    partes = _partes(sobre.intersection(box(sobre.bounds[0], y0, sobre.bounds[2], y1))) if not sobre.is_empty else []
+    if sum(g.bounds[3] - g.bounds[1] for g in partes) < 0.98 * (y1 - y0):
+        return 0.0
+    return sum(g.area for g in partes) / (y1 - y0)
+
+
+def nervuras_apoiadas(nervura: NervuraLaje, painel: PainelLaje) -> tuple:
+    """As faixas em que o painel π apoia; vazio no alveolar, que apoia na largura toda."""
+    if tipo_da_secao(nervura.painel) != LAJE_PI:
+        return ()
+    s = secao_pi.ler(nervura.painel.contorno)
+    return tuple((x - painel.corte_0 - s.b_baixo / 2, x - painel.corte_0 + s.b_baixo / 2) for x in s.nervuras)
 
 
 def linhas_da_grelha(nervura: NervuraLaje) -> dict[float, float]:

@@ -7,3 +7,5 @@
 - **Correção no cálculo do painel:** as barras de cima passam a caber dentro do estribo, que tem a largura de baixo da nervura.
 - **Testes:** `tests/test_laje_pi_edificio_pre23.py`, com as medidas e as cargas por conta à mão.
 - **Fora:** protensão, incêndio, alça e ancoragem dela, ligação soldada entre painéis vizinhos.
+- **Revisão independente:** reprovou por dois motivos, corrigidos: a viga que cobria só parte da ponta e deixava uma nervura no ar saía como apoio, e o «2X» caía sobre o subtítulo da prancha. Da lista fina entraram a quantidade por pavimento na montagem, a folha desatualizada quando a laje muda, a mensagem do apoio curto, a situação dupla no relatório e a verificação uma vez por pavimento.
+- **Limite conhecido:** laje girada fora de 0° e 90° pode sair NÃO VERIFICADA com motivo de painel cortado; é a favor da segurança.

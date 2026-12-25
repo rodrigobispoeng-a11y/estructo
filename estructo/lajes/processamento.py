@@ -215,6 +215,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     from estructo.analitico import rampas
     juntas = rampas.juntas(edificio, pavimento_id, ocorrencia)
     recortadas = _macicas_recortadas(pav, ocorrencia, cob_viga, par.cobrimento, juntas)
+    do_pi = None                                    # {id da laje: verificação dos painéis π}, uma vez por pavimento
     for laje in sorted(pav.lajes, key=lambda x: x.nome):
         if lajes is not None and laje.id not in lajes:
             continue
@@ -245,7 +246,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             _alveolar(lp, edificio, pav.id, pt.ler(laje, pav.id, ocorrencia), ocorrencia)
             continue
         if laje.tipo == LAJE_PI:
-            _de_paineis_pi(lp, projeto, edificio, pav.id, pt.ler(laje, pav.id, ocorrencia), ocorrencia)
+            if do_pi is None:
+                do_pi = _paineis_pi(projeto, edificio, pav.id, ocorrencia)
+            _de_paineis_pi(lp, do_pi, pt.ler(laje, pav.id, ocorrencia))
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
@@ -498,10 +501,14 @@ def _alveolar(lp, edificio, pav_id: str, lida, ocorrencia: int) -> None:
         lp.erro = f"{lp.nome}: painel alveolar não atende a tabela do fabricante: {texto_da_falta(p)}"
 
 
-def _de_paineis_pi(lp, projeto, edificio, pav_id: str, lida, ocorrencia: int) -> None:
+def _paineis_pi(projeto, edificio, pav_id: str, ocorrencia: int) -> dict:
+    from estructo.lajes import paineis_pi as lpi
+    return lpi.verificar(edificio, pav_id, ocorrencia, tuple(getattr(projeto, "criterios", ()) or ()))
+
+
+def _de_paineis_pi(lp, verificadas: dict, lida) -> None:
     """PRE.23: a armadura é a da peça de fábrica, a mesma em todas as lajes em que ela entra."""
     from estructo.lajes import paineis_pi as lpi
-    verificadas = lpi.verificar(edificio, pav_id, ocorrencia, tuple(getattr(projeto, "criterios", ()) or ()))
     v = lp.pi = verificadas.get(lp.laje_id) or lpi.VerificacaoPi()
     lp.altura_alveolar = lida.espessura
     p = v.pior

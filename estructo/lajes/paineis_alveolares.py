@@ -256,7 +256,7 @@ class _Painel:
 
 
 def _painel(k, q, n, vigas, paineis, faixas, contatos, impedimentos) -> _Painel:
-    m = al.medidas(q, n.angulo, vigas)
+    m = al.medidas(q, n.angulo, vigas, al.nervuras_apoiadas(n, q))
     h = n.painel.altura + n.capa
     a, b = m.apoios
     v = VerificacaoPainel(vao=m.comprimento - a - b + 0.6 * h, apoio=min(m.apoios))

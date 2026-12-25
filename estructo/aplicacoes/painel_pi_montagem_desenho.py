@@ -7,6 +7,7 @@ com a capa fresca e a sobrecarga de construção.
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
@@ -73,8 +74,10 @@ def documento(edificio, pavimento, pecas: dict, construcao: float, escala: int, 
     _limpar_textos(objetos, mm)
     daqui = [pecas[n] for n in sorted({n for x in lajes for n in marcas[x.id]}, key=lambda n: int(n[2:]))]
     x0, y0, _x1, y1 = f.caixa()
-    y = _quadro(objetos, daqui, pavimento.id, x0, y0 - 8.0 * mm, mm)
-    _notas(objetos, daqui, lajes, construcao, x0, y, mm)
+    quantos = Counter(n for x in lajes for n in marcas[x.id])
+    linhas = _linhas_do_quadro(daqui, quantos)
+    y = td.quadro_simples(objetos, "Montagem dos painéis duplo T", COLUNAS, linhas, x0, y0 - 8.0 * mm, mm)
+    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(edificio, pavimento.id, pecas, quantos))
     nome = f"{pavimento.nome} - Montagem dos painéis duplo T"
     base = y1 + ld.ESPACO_TITULO_MM * mm
     objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (x0, base), ld.ESCALA_MM))
@@ -142,7 +145,7 @@ def _nome(objetos, laje, mm: float) -> None:
     td._nome_horizontal(objetos, laje.nome, f"h={lpi._n(laje.espessura * 100, 1)}", (xa + (xb - xa) * 0.27, ya + (yb - ya) * 0.27), mm)
 
 
-def _linhas_do_quadro(pecas: list, pavimento_id: str) -> list[tuple]:
+def _linhas_do_quadro(pecas: list, quantos: Counter) -> list[tuple]:
     def cm(v, casas=0):
         return lpi._n(v * 100, casas)
     saida = []
@@ -153,19 +156,26 @@ def _linhas_do_quadro(pecas: list, pavimento_id: str) -> list[tuple]:
         situacao = "atende" if p.ok else "NÃO ATENDE" if a is not None or p.falha else "NÃO VERIFICADO"
         if p.ok and any(q.motivo for _laje, q in p.paineis):
             situacao = "ver notas"
-        saida.append((p.nome, str(x.onde[pavimento_id]), cm(x.comprimento), cm(x.largura), cm(c.altura), lpi._n(x.peso / KN_POR_TF),
+        saida.append((p.nome, str(quantos[p.nome]), cm(x.comprimento), cm(x.largura), cm(c.altura), lpi._n(x.peso / KN_POR_TF),
                       cm(a.dados.distancia_da_alca) if a else "", lpi._n(a.alca_kn / KN_POR_TF) if a else "", cm(min(apoios), 1),
                       cm(p.contraflecha, 1) if p.contraflecha > 0.0 else "", situacao))
     return saida
 
 
-def _quadro(objetos, pecas, pavimento_id: str, x0: float, topo: float, mm: float) -> float:
-    """O quadro com o canto de cima à esquerda em (`x0`, `topo`); devolve o fundo dele."""
-    linhas = _linhas_do_quadro(pecas, pavimento_id)
-    return td.quadro_simples(objetos, "Montagem dos painéis duplo T", COLUNAS, linhas, x0, topo, mm)
+def _repeticoes(edificio, pavimento_id: str, pecas: dict, quantos: Counter) -> list[str]:
+    """A planta é a da primeira repetição do pavimento; a que leva outras peças sai escrita."""
+    vezes = len(edificio.instancias_de(pavimento_id))
+    if vezes < 2:
+        return []
+    notas = [f"O quadro é de um pavimento; a planta se repete em {vezes}."]
+    for k in range(2, vezes + 1):
+        desta = Counter({p.nome: sum((pav, vez) == (pavimento_id, k) for pav, vez, *_r in p.posicao.ocorrencias) for p in pecas.values()})
+        if +desta != quantos:
+            notas.append(f"ATENÇÃO: a {k}ª repetição leva outros painéis: " + ", ".join(f"{n} {nome}" for nome, n in desta.items() if n) + ".")
+    return notas
 
 
-def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm: float) -> None:
+def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm: float, repeticoes=()) -> None:
     from estructo.modelo.pecas_alveolares import kgf
     armados = [p.armado for p in pecas if p.armado is not None]
     capas = " e ".join(dict.fromkeys(lpi._n(x.nervura.capa * 100, 1) for x in lajes))
@@ -179,6 +189,7 @@ def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm:
         notas.append(f"Capa de {capas} cm no local" + (f", com tela {telas} em cima" if telas else "") + ", sobre o painel limpo e molhado.")
     if any(x.nervura.faixas_moldadas for x in lajes):
         notas.append("Faixa hachurada: concretada no local, com fôrma e escora próprias e a altura toda da laje.")
+    notas += repeticoes
     for p in pecas:
         if p.armado is None:
             notas.append(f"ATENÇÃO, {p.nome}: {p.falha or 'NÃO VERIFICADO, ' + p.motivo}.")

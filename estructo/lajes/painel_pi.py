@@ -45,6 +45,7 @@ FOLGA_DA_TELA = 0.009                # m, do cobrimento da capa ao eixo dos fios
 COSTURA_MINIMA = 1.5                 # cm²/m, NBR 6118, 18.3.7
 CAPA_MINIMA = 0.03                   # m, num ponto qualquer (NBR 9062, 7.2.4.1.4.1)
 ENTRE_LACO_E_BARRA = 0.02            # m
+SEM_ALMOFADA = "o apoio não comporta a almofada"
 SIGMA_ALMOFADA = 7.0                 # MPa, almofada simples (NBR 9062, 7.2.1.6)
 BORDA_ALMOFADA, LADO_ALMOFADA = 0.03, 0.01      # m, da ponta e da face da nervura até a almofada
 PARTES = 20
@@ -454,7 +455,8 @@ def _contato(d: DadosPainel) -> Conferencia:
     s, reacao = d.secao, reacao_em_servico(d)
     a, b = d.apoio - BORDA_ALMOFADA, s.b_baixo - 2.0 * LADO_ALMOFADA
     sigma = reacao / (a * b) / 1000.0 if a > 0.0 and b > 0.0 else math.inf
-    return Conferencia("Almofada de apoio", sigma, SIGMA_ALMOFADA, "MPa", f"{max(a, 0.0) * 100:.0f} × {b * 100:.0f} cm")
+    return Conferencia("Almofada de apoio", sigma, SIGMA_ALMOFADA, "MPa",
+                       f"{a * 100:.0f} × {b * 100:.0f} cm" if a > 0.0 and b > 0.0 else SEM_ALMOFADA)
 
 
 # --- mesa -------------------------------------------------------------------------------------------

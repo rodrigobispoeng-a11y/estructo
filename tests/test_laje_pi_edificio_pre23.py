@@ -310,3 +310,58 @@ def test_abrir_o_desenho_pela_laje():
     cm.Historico(projeto).executar(et.pecas_pre_moldadas(projeto, e).diferenca)
     assert de.tipos_de_detalhe("Laje", pav.lajes[0]) == ("pecas",)
     assert [d.nome for d in e.documentos if pav.lajes[0].id in de._ids(d.aplicacao) and d.tipo == "armadura_laje"] == ["LP1", "LP2", "LP3"]
+
+
+@pytest.mark.parametrize("completar", [False, True])
+def test_a_viga_precisa_passar_por_baixo_das_duas_nervuras(completar):
+    """Painel da borda de x = 7,30 a 9,80, nervuras em 7,925 e 9,175. V1 só até 9,00 deixa a segunda no ar, também com uma viga 90 cm mais
+    baixa no resto; até 9,30 ela apoia as duas."""
+    projeto, e, pav = com_paineis()
+    h = cm.Historico(projeto)
+    h.executar(cm.alterar(e, pav.vigas[0].id, pontos=[(0, 0), (9.0, 0)]))
+    if completar:
+        h.executar(cm.criar(e, Viga("V5", pontos=[(9.0, 0), (10, 0)], b=0.40, h=0.6, dfs=0.9), pav.id))
+    assert [p.motivo for p in lpi.solicitacoes(e, pav.id, pav.lajes[0])][0] == "ponta sem viga"
+    assert "PRE-40" in dict(pal.avisos(e)) and (completar or "LP1 na L1" in dict(pal.avisos(e))["PRE-33"])
+    if not completar:
+        h.executar(cm.alterar(e, pav.vigas[0].id, pontos=[(0, 0), (9.3, 0)]))
+        assert not any(p.motivo for p in lpi.solicitacoes(e, pav.id, pav.lajes[0]))
+
+
+def test_a_prancha_nao_escreve_letra_que_a_fonte_nao_tem():
+    projeto, e, _pav = com_paineis(al.secoes_pi_genericas()[2])
+    docs = _desenhos(projeto, e)
+    assert "FÔRMA DO PAINEL DUPLO T 250 × 60" in _textos(docs["LP1"]) and not any("π" in _textos(d) for d in docs.values())
+
+
+def test_prancha_sem_textos_sobrepostos():
+    from shapely.geometry import box
+
+    from estructo.aplicacoes import trelicada_desenho as td
+    projeto, e, _pav = com_paineis()
+    for nome, doc in _desenhos(projeto, e).items():
+        if not (nome.startswith("LP") or "Montagem" in nome):
+            continue
+        textos = [(o.anotacao.texto, box(*td._caixa(o.anotacao, doc.escala / 1000.0))) for o in doc.objetos
+                  if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+        area = (doc.escala / 1000.0) ** 2                               # 1 mm² de papel
+        assert not [(a, b) for i, (a, x) in enumerate(textos) for b, y in textos[i + 1:] if x.intersection(y).area > area], nome
+
+
+def test_folha_fica_desatualizada_quando_a_laje_muda():
+    from estructo.modelo import invalidacao as inv
+    projeto, e, pav = com_paineis()
+    docs = _desenhos(projeto, e)
+    muda = SimpleNamespace(id=pav.lajes[0].id, tipo="Laje", pavimento_id=pav.id)
+    assert inv._detalha(docs["LP1"], muda, "L1") and inv._detalha(next(d for n, d in docs.items() if "Montagem" in n), muda, "L1")
+    assert not inv._detalha(docs["LP1"], SimpleNamespace(id="outra", tipo="Laje", pavimento_id=pav.id), "L9")
+
+
+def test_montagem_do_pavimento_repetido():
+    from estructo.aplicacoes import trelicada_desenho as td
+    projeto, e, pav = com_paineis()
+    pav.repeticoes = 3
+    doc = next(d for n, d in _desenhos(projeto, e).items() if "Montagem" in n)
+    assert "a planta se repete em 3" in _textos(doc) and "leva outros" not in _textos(doc)
+    do_quadro = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.nivel == td.N_TABELA_TEXTO]
+    assert do_quadro[do_quadro.index("Peças"):][:4] == ["Peças", "1", "2", "1"]           # LP1, LP2 e LP3 de um pavimento

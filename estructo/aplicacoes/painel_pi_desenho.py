@@ -91,13 +91,13 @@ def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict):
             f.prim(pd.N_ALCA, "Círculo", [(x, eixo)], raio=pd.ALCA_MM * f.mm)
     _secao(f, peca, secao, base - 5.0 * f.t, escala / da_secao)
     pd._quadro(f, pad._grupo(posicao), pavimentos, _notas_da_forma(peca, secao), x0=0.0)
+    nome = posicao.secao.nome.replace("π", "DUPLO T")                       # a letra dos desenhos não tem π
     if peca.armado is None:
-        pad._titulo(f, posicao, escala, da_secao)
+        pad._titulo(f, replace(posicao, secao=replace(posicao.secao, nome=nome)), escala, da_secao)
     else:
         x0, y1 = 0.0, f.caixa()[3]
         f.texto(N_COTA, f"(ESCALA 1:{escala}, SEÇÃO 1:{da_secao})", (x0, y1 + 1.8 * f.t), alinhar="esquerda")
-        s = posicao.secao
-        f.texto(N_COTA, f"FÔRMA DO PAINEL {s.nome} {s.fabricante}".strip(), (x0, y1 + 4.1 * f.t), altura_mm=pd.SUBTITULO_MM, alinhar="esquerda")
+        f.texto(N_COTA, f"FÔRMA DO PAINEL {nome} {posicao.secao.fabricante}".strip(), (x0, y1 + 4.1 * f.t), altura_mm=pd.SUBTITULO_MM, alinhar="esquerda")
     return f
 
 
@@ -164,8 +164,12 @@ def _a_esquerda(d, objetos, f, k: float) -> None:
         alvo.pontos = [(x * k + dx, y * k + dy) for x, y in alvo.pontos]
         if o.primitiva is not None and o.primitiva.raio:
             o.primitiva.raio *= k
+    x0, y0 = titulo.pontos[0]
+    for o in d.objetos:                                      # o título e, na mesma linha, o «2X» das peças iguais
+        a = o.anotacao
+        if a is not None and a.pontos[0][1] == y0 and a.altura_texto == titulo.altura_texto:
+            a.pontos = [(a.pontos[0][0] - x0 + dx, y0)]
     d.objetos += objetos
-    titulo.pontos = [(dx, titulo.pontos[0][1])]
 
 
 # --- armadura de uma nervura ---------------------------------------------------------------------------------------------

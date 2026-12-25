@@ -100,8 +100,9 @@ def _do_pi(p) -> list[str]:
         return [p.nome, *[nada] * 6, f"NÃO ATENDE: {escape(p.falha)}" if p.falha else f"NÃO VERIFICADO: {escape(p.motivo)}"]
     textos = [o_que for _onde, o_que in lpi.armadura(p.armado)]
     fora = next((x.motivo for _laje, x in p.paineis if x.motivo), "")
-    situacao = f"NÃO VERIFICADO: {escape(fora)}" if fora else f"Atende, {100 * p.armado.pior.razao:.0f} %" if p.ok else \
-        f"NÃO ATENDE: {escape(p.texto_da_falta)}"
+    situacao = f"Atende, {100 * p.armado.pior.razao:.0f} %" if p.ok else f"NÃO ATENDE: {escape(p.texto_da_falta)}"
+    if fora:
+        situacao = f"NÃO VERIFICADO: {escape(fora)}" + ("" if p.ok else f". {situacao}")
     return [p.nome, pc._numero(p.armado.dados.vao), f"2 × {textos[0]}", f"2 × {textos[1]}", textos[2], " e ".join(textos[3:]),
             pc._numero(p.contraflecha * 100, 1) if p.contraflecha > 0 else nada, situacao]
 

@@ -77,6 +77,8 @@ class PecaPi:
         if self.falha:
             return self.falha
         c = self.armado.pior
+        if c.obs == pp.SEM_ALMOFADA:
+            return f"{c.obs}: {_n(self.armado.dados.apoio * 100, 1)} cm"
         return f"{c.nome[0].lower()}{c.nome[1:]}: {_n(c.solicitante)} > {_n(c.resistente)} {c.unidade}"
 
 

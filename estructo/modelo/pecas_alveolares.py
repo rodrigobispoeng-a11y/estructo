@@ -285,7 +285,7 @@ def _apoios(edificio) -> list[str]:
             vigas = unary_union([Polygon(c).buffer(0) for c in al.obstaculos(edificio, pav.id, laje)[0]])
             pedido = al.criterios_guardados(n).apoio - TOL_APOIO
             for q, nome in zip(n.paineis, dela[laje.id]):
-                if min(al.medidas(q, n.angulo, vigas).apoios) < pedido:
+                if min(al.medidas(q, n.angulo, vigas, al.nervuras_apoiadas(n, q)).apoios) < pedido:
                     achados[f"{nome} na {laje.nome}"] += 1
     return list(achados)
 

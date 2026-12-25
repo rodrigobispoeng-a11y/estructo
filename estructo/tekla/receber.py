@@ -111,7 +111,7 @@ class _Leitura:
                  tuple(d.get("eixo_x", ())), tuple(d.get("eixo_y", ())))
         partes = str(d.get("id") or "").split(":")
         if len(partes) >= 3:
-            p.elemento, p.ocorrencia = partes[0], f"{partes[1]}:{partes[2]}"
+            p.elemento, p.ocorrencia = partes[0], f"{partes[1]}:{partes[2].split('~')[0]}"
             if len(partes) > 3 and partes[3].split("~")[0].isdigit():
                 p.trecho = int(partes[3].split("~")[0])
         if d.get("classe") == "ContourPlate":

@@ -148,10 +148,18 @@ def memoria_escada_especial(doc) -> me.Memoria:
     m = me.Memoria(app.get("escada_id") or doc.id, f"Escada {doc.nome}", "Escadas", doc.pavimento_id)
     e, par = app["dados"]["escada"], app["dados"]["parametros"]
     lances = f"{e['degraus']} + {e['degraus_2']}" if e["degraus_2"] else str(e["degraus"])
+    largura, espessura = f"{_br(100 * e['largura'], 0)} cm", f"{_br(100 * e['espessura'], 0)} cm"
+    if e.get("largura_2"):
+        largura = f"{largura} e {_br(100 * e['largura_2'], 0)} cm"
+    if e.get("espessura_patamar"):                         # VI.10e8: os lances e o patamar do modelo
+        espessura = f"{espessura}; patamar, {_br(100 * e['espessura_patamar'], 0)} cm"
+    revestimento, acidental = (f"{_br(e[k] / KN_POR_TF, 3)} tf/m²" + ("" if e.get(f"{k}_patamar") is None else
+                                                                  f"; patamar, {_br(e[f'{k}_patamar'] / KN_POR_TF, 3)} tf/m²")
+                               for k in ("revestimento", "acidental"))
     m.secoes.append(me.Secao("Dados e modelo", [
-        me.ChaveValor([("Tipo", e["tipo"]), ("Largura", f"{_br(100 * e['largura'], 0)} cm"), ("Espessura", f"{_br(100 * e['espessura'], 0)} cm"),
+        me.ChaveValor([("Tipo", e["tipo"]), ("Largura", largura), ("Espessura", espessura),
                        ("Degraus", f"{lances}, espelho {_br(100 * e['espelho'], 1)} cm e piso {_br(100 * e['piso'], 1)} cm"),
-                       ("Revestimento", f"{_br(e['revestimento'] / KN_POR_TF, 3)} tf/m²"), ("Acidental", f"{_br(e['acidental'] / KN_POR_TF, 3)} tf/m²"),
+                       ("Revestimento", revestimento), ("Acidental", acidental),
                        ("Pé / topo", f"{e['apoio_pe']} / {e['apoio_topo']}"), ("fck", f"{_br(e['fck'], 0)} MPa"),
                        ("Cobrimento", f"{_br(100 * par['cobrimento'], 1)} cm")]),
         me.Paragrafo("Análise elástica linear em elementos finitos de casca com os apoios indeslocáveis, seção bruta e a acidental por "
@@ -315,10 +323,15 @@ def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> l
         return opcoes_dos_criterios(sobrescritas, edificio.norma, edificio=edificio.id, pavimento=planta,
                                     elemento=pilar_id)
     # PRE.13: a armadura única do pilar pré-moldado, com as verificações da peça antes da obra pronta
+    from estructo.aplicacoes import ligacoes_do_pilar
     from estructo.aplicacoes import peca_pre_moldada_armadura as pa
     from estructo.aplicacoes import pilares_do_modelo as pm
+    ligacoes = (processamentos or {}).get("ligacoes_dos_pilares")            # o relatório por lance as calcula uma vez só
+    if ligacoes is None and projeto is not None and proc.esforcos:
+        ligacoes = ligacoes_do_pilar.do_modelo(projeto, edificio, dict((processamentos or {}).get("vigas") or {}), processar=False)
     pecas = pa.pecas_da_memoria(edificio, proc.esforcos, sobrescritas, pm.opcoes_de_arranque(projeto, edificio),
-                                {p.pilar_id for p in proc.pilares.values()}) if proc.esforcos else {}
+                                {p.pilar_id for p in proc.pilares.values()},
+                                ligacoes) if proc.esforcos else {}
     return mp.memorias_do_processamento(edificio, proc, opcoes_de, gama_c=gama_c, pecas=pecas)
 
 

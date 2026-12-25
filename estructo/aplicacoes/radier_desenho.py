@@ -489,7 +489,8 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None 
     posicoes = [p for p in r.posicoes if p.face == face and p.papel != rar.REFORCO_DO_FURO]        # estas, no detalhe do furo
     lp = SimpleNamespace(laje_id=r.laje_id, nome=r.nome, painel=_painel(r),
                          armacao=SimpleNamespace(posicoes=posicoes, da_face=lambda f: posicoes if f == face else []))
-    with ld.textos_rapidos() if r.reforcos_furos else nullcontext():             # com furos, `_textos_livres` arruma tudo de novo
+    arrumar = bool(r.reforcos_furos) or len(r.contornos[0]) > 4                 # com furos ou recorte, `_textos_livres` arruma tudo de novo
+    with ld.textos_rapidos() if arrumar else nullcontext():
         doc = ld.documento(edificio, pav, [lp], face, escala, True, ld.janela_das_lajes(pav))
     faixas = [(p, f) for p in posicoes for f in p.faixas]
     ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
@@ -503,7 +504,7 @@ def planta(edificio, pav, r, face: str, escala: int = ld.E, marcas: dict | None 
         if p.papel == rar.MALHA and f.marca not in malhas[p.direcao]:
             malhas[p.direcao].append(f.marca)
     doc.objetos += _estacas(r, doc.escala)
-    if r.reforcos_furos:
+    if arrumar:
         inteiras = [f for (p, fx), f in zip(faixas, ferros, strict=True)
                     if p.papel == rar.MALHA and p.trechos[0] and p.trechos[2] and not getattr(fx, "variavel", False)]
         for f in inteiras:

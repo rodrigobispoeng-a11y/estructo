@@ -85,6 +85,7 @@ class _Leitura:
         self.itens = {i["nome"]: i for i in dados.get("perfis", ())}
         self.trocados: dict[str, str] = {}
         self.e = Edificio(nome=nome)
+        self.origem: dict[str, list[Peca]] = {}                    # peças do Tekla de cada elemento montado
         self.pilares: list[Peca] = []
         self.vigas: list[Peca] = []
         self.barras: list[Peca] = []
@@ -370,6 +371,7 @@ class _Leitura:
             pilar.desnivel_topo = round(folga, 4)
         elif folga < -0.05:
             self.avisos.append(f"{nome}: o topo passa {-folga * 100:.0f} cm de {self.por_cota[morre].nome}; o pilar foi cortado no nível.")
+        self.origem[pilar.id] = fila
         self.e.pilares.append(pilar)
 
     def _angulo(self, p: Peca) -> float:
@@ -481,6 +483,7 @@ class _Leitura:
         fim = round(p.nivel - (b[2] + viga.h / 2), 4) + 0.0
         if abs(fim - viga.dfs) > 0.005:
             viga.dfs_fim = fim
+        self.origem[viga.id] = grupo
         return viga, p.nivel, viga.h
 
     def _levar_aos_eixos(self, nivel: float, vigas: list[Viga]) -> None:
@@ -570,12 +573,12 @@ class _Leitura:
                 if p.elemento:                                     # a laje do Estructo pode ter vindo de vários painéis
                     juntos.append(area)
                     continue
-                self._laje(pav, p, contorno, [f for f in furos if f.intersection(area).area > 0.5 * f.area],
+                self._laje(pav, pecas, contorno, [f for f in furos if f.intersection(area).area > 0.5 * f.area],
                            [x.id for x in pav.vigas if _no_painel(x.pontos, contorno)])
             uniao = _unir(juntos)
             for area in getattr(uniao, "geoms", [uniao]) if juntos else ():
                 contorno = list(area.simplify(1e-6).exterior.coords)[:-1]
-                self._laje(pav, p, contorno, [f for f in furos if f.intersection(area).area > 0.5 * f.area],
+                self._laje(pav, pecas, contorno, [f for f in furos if f.intersection(area).area > 0.5 * f.area],
                            [x.id for x in pav.vigas if _no_painel(x.pontos, contorno)])
             if quantas:
                 sobra = sobra.difference(faixas)
@@ -584,10 +587,11 @@ class _Leitura:
                     continue
                 inteiro = _sem_os_pilares(resto.buffer(0.075, join_style="mitre").simplify(0.002), colunas)
                 contorno = self._ate_os_eixos(tuple(inteiro.exterior.coords)[:-1], pav.vigas)
-                self._laje(pav, p, contorno, [f for f in furos if f.intersection(inteiro).area > 0.5 * f.area], [])
+                self._laje(pav, pecas, contorno, [f for f in furos if f.intersection(inteiro).area > 0.5 * f.area], [])
         self._numerar(pav.lajes, "L", [(lj.id, tuple(Polygon(lj.contorno).centroid.coords)[0]) for lj in pav.lajes])
 
-    def _laje(self, pav, p: Peca, contorno, furos, vigas) -> None:
+    def _laje(self, pav, pecas: list[Peca], contorno, furos, vigas) -> None:
+        p = pecas[0]
         contorno = _anti_horario(contorno)
         dentro = Polygon(contorno)
         laje = Laje(p.nome or "Laje", contorno=[(round(x, 6), round(y, 6)) for x, y in contorno], espessura=round(p.z1 - p.z0, 4),
@@ -600,6 +604,7 @@ class _Leitura:
         if laje.furos and any(Polygon(f).contains(dentro.centroid) for f in laje.furos):     # o título fica no concreto
             c = dentro.buffer(-0.10).difference(_unir([Polygon(f) for f in laje.furos])).representative_point()
             laje.deslocamento_titulo = (round(c.x - dentro.centroid.x, 3), round(c.y - dentro.centroid.y, 3))
+        self.origem[laje.id] = pecas
         pav.lajes.append(laje)
 
     @staticmethod
@@ -639,8 +644,10 @@ class _Leitura:
                     continue
                 a, b = (tuple(round(c, 6) for c in q) for q in (a, b))
                 giro = bm.giro_para(a, b, self._altura_do_aco(p, a, b))
-                self.e.barras_metalicas.append(bm.BarraMetalica(p.nome or "Barra", inicio=a, fim=b, perfil=p.secao[1], angulo=round(giro, 9) + 0.0,
-                                                                funcao=funcao if funcao in bm.FUNCOES else bm.FUNCOES[0]))
+                barra = bm.BarraMetalica(p.nome or "Barra", inicio=a, fim=b, perfil=p.secao[1], angulo=round(giro, 9) + 0.0,
+                                         funcao=funcao if funcao in bm.FUNCOES else bm.FUNCOES[0])
+                self.origem[barra.id] = [p]
+                self.e.barras_metalicas.append(barra)
         self._numerar(self.e.barras_metalicas, bm.PREFIXO, [(b.id, tuple((q + r) / 2 for q, r in zip(b.inicio, b.fim))[:2])
                                                             for b in self.e.barras_metalicas])
 
@@ -756,6 +763,12 @@ def _cruzamento(r, s):
 
 def tekla_para_edificio(dados: dict, nome: str = "") -> tuple[Edificio, list[str]]:
     """O edifício novo e os avisos do que mudou ou ficou de fora. ValueError quando não há o que trazer."""
+    r = ler_modelo(dados, nome)
+    return r.e, r.avisos
+
+
+def ler_modelo(dados: dict, nome: str = "") -> _Leitura:
+    """A leitura inteira: o edifício (`e`), os avisos e as peças do Tekla de cada elemento (`origem`)."""
     if dados.get("formato") != "estructo-tekla":
         raise ValueError("o arquivo não é uma leitura do Tekla")
     modelo = str((dados.get("tekla") or {}).get("modelo") or "").removesuffix(".db1")
@@ -770,4 +783,4 @@ def tekla_para_edificio(dados: dict, nome: str = "") -> tuple[Edificio, list[str
     r.montar_barras()
     r.eixos()
     r.fechar()
-    return r.e, r.avisos
+    return r

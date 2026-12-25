@@ -15,6 +15,7 @@ ACOES = (
     ("bim.interferencias", lambda j: j.verificar_interferencias()),  # 28/11/2026
     ("bim.exportar_dxf_3d", lambda j: j.exportar_dxf_3d()),
     ("bim.importar_tekla", comandos_tekla.importar),  # TK.1 (25/12/2026)
+    ("bim.atualizar_tekla", comandos_tekla.atualizar),  # TK.2
     ("bim.enviar_tekla", comandos_tekla.enviar),
     ("bim.bcf", lambda j: j._mostrar_menu(j.menu_bcf(), "bim.bcf")),
 )

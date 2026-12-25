@@ -15,7 +15,7 @@ class Ponte:
     """Guarda o que foi enviado e o devolve na leitura."""
 
     def __init__(self, envio=None, estado=None):
-        self.envio, self.recebido = envio, None
+        self.envio, self.recebido, self.lido = envio, None, None
         self._estado = estado or {"ligado": True, "versao": "2025", "modelo": "EST-1.db1", "pasta": "C:/M/EST-1", "pecas": 12,
                                   "elementos": {"x": 12}}
 
@@ -26,7 +26,7 @@ class Ponte:
         return None
 
     def ler(self):
-        return leitura(self.envio)
+        return self.lido or leitura(self.envio or {"pecas": [], "malha": MALHA})
 
     def gravar(self, dados):
         self.recebido = dados
@@ -34,12 +34,15 @@ class Ponte:
                 "tekla": {"modelo": "EST-1.db1"}}
 
 
+MALHA = dict.fromkeys(("x", "y", "z", "rotulo_x", "rotulo_y", "rotulo_z"), "")
+
+
 @pytest.fixture
 def janela(janela_planta, monkeypatch):  # noqa: F811
     j = janela_planta[0]
     j.mostrado = []
     j.comandos_modelador.mostrar_consulta = lambda titulo, linhas, nota="": j.mostrado.append((titulo, dict(linhas), nota))
-    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False))
+    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False, False))
     j.pode_descartar_alteracoes = lambda: True
     return j
 
@@ -83,11 +86,44 @@ def test_enviar_manda_o_edificio_de_trabalho(janela, monkeypatch):
     assert comandos_tekla.enviar(janela, ponte)
     assert ponte.recebido["pecas"] == edificio_para_tekla(e)["pecas"] and ponte.recebido["apagar_sobras"] is False
     titulo, linhas, nota = janela.mostrado[-1]
+    assert "Já estavam no Tekla" not in linhas
     assert linhas["Modelo no Tekla"] == "EST-1" and linhas["Peças criadas"] == str(len(ponte.recebido["pecas"]))
     assert linhas["Aviso 1"] == "um aviso" and linhas["Aviso 2"].startswith("1 peça(s) enviadas antes")
     assert "salve-o no Tekla" in nota
     monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: None)
     assert not comandos_tekla.enviar(janela, ponte)
+
+
+def test_reenvio_diz_o_que_ficou_como_no_tekla(janela):
+    e = janela._edificio_de_trabalho()
+    ponte = Ponte(edificio_para_tekla(e))
+    ponte.lido = leitura(ponte.envio)
+    ponte.lido["pecas"][0]["perfil"] = "999*200"
+    ponte.lido["pecas"][0]["guid"] = "g0"
+    assert comandos_tekla.enviar(janela, ponte)
+    _titulo, linhas, _nota = janela.mostrado[-1]
+    assert linhas["Aviso 1"].startswith("Mudaram no Tekla") and len(ponte.recebido["pecas"]) == len(ponte.envio["pecas"]) - 1
+
+
+def test_atualizar_pelo_tekla_num_ctrl_z(janela, monkeypatch):
+    e = janela._edificio_de_trabalho()
+    pilar = e.pilares[0]
+    ponte = Ponte(edificio_para_tekla(e))
+    assert comandos_tekla.atualizar(janela, ponte) and janela.mostrado[-1][1] == {"Resultado": "nada mudou no Tekla"}
+    ponte.lido = leitura(ponte.envio)
+    x = pilar.x
+    for p in ponte.lido["pecas"]:
+        if p["id"].startswith(pilar.id):
+            for q in (*p["linha"], p["inicio"], p["fim"]):
+                q[0] += 50.0
+            p["linha"] = [[*q] for q in (p["inicio"], p["fim"])]
+    perguntas = []
+    janela.comandos_modelador.confirmar_atualizacao_tqs = lambda titulo, linhas: perguntas.append(linhas) or len(perguntas) > 1
+    assert not comandos_tekla.atualizar(janela, ponte) and e.pilares[0].x == x      # «Cancelar» na lista
+    assert comandos_tekla.atualizar(janela, ponte)
+    assert e.pilares[0].x == pytest.approx(x + 0.05) and "Ctrl+Z" in janela.mostrado[-1][2]
+    janela.grupo_historicos.activeStack().undo()
+    assert e.pilares[0].x == x
 
 
 @pytest.mark.parametrize("estado,importa,envia,aviso", [

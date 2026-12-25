@@ -2,6 +2,7 @@
 
     python tools/bench/tekla_ida_volta.py exemplos/Edificio-exemplo-completo.estr [--aco]
 
+Com `--comparar`, não envia: diz o que o «Atualizar pelo Tekla» traria e o que um reenvio faria (depois de `tekla_mudar.ps1`).
 Só grava em modelo de teste (nome começado por EST-) e apaga dele as peças de rodadas anteriores que o Estructo criou.
 """
 import json
@@ -14,6 +15,8 @@ sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
 
 from estructo.modelo import arquivo                                     # noqa: E402
 from estructo.tekla import ponte_windows as ponte                        # noqa: E402
+from estructo.tekla.atualizar import planejar                            # noqa: E402
+from estructo.tekla.casar import casar                                   # noqa: E402
 from estructo.tekla.enviar import edificio_para_tekla                    # noqa: E402
 from estructo.tekla.receber import tekla_para_edificio                   # noqa: E402
 
@@ -46,6 +49,13 @@ def main():
     print(f"catálogo {time.perf_counter() - t:.1f} s")
     t = time.perf_counter()
     dados = edificio_para_tekla(e, catalogo)
+    if "--comparar" in sys.argv:
+        lido = ponte.ler()
+        for r, x in planejar(e, lido, catalogo).linhas:
+            print(f"{r}: {x}")
+        pronto = casar(dados, edificio_para_tekla(e), lido)
+        print({k: pronto[k] if k != "manter" else len(pronto[k]) for k in ("reconhecidas", "mudadas_no_tekla", "manter", "secoes")}, len(pronto["pecas"]))
+        return
     dados["apagar_sobras"] = True
     print(f"montar {len(dados['pecas'])} peças {time.perf_counter() - t:.1f} s", dados["avisos"])
     t = time.perf_counter()
@@ -62,6 +72,7 @@ def main():
         print(x[:5], y[:5], "vigas iguais" if x[5] == y[5] else [q for q in zip(x[5], y[5]) if q[0] != q[1]][:3])
     print([(q.nome, q.perfil, q.inicio, q.fim, round(q.angulo, 4)) for q in e.barras_metalicas])
     print([(q.nome, q.perfil, q.inicio, q.fim, round(q.angulo, 4)) for q in novo.barras_metalicas])
+    print("comparação:", planejar(e, lido, catalogo).linhas[:8])
     print("pilares iguais" if pa == pb else [q for q in zip(pa, pb) if q[0] != q[1]][:4])
 
 

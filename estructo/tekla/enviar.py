@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from estructo.geometria import poligonos as pg
 from estructo.tekla import perfis as tp
+from estructo.tekla.marca import marca
 
 FORMATO, VERSAO = "estructo-tekla", 1
 COR = {"Pilar": "4", "Viga": "3", "Laje": "2", "Barra": "7"}             # classes (cores) do Tekla
@@ -165,6 +166,7 @@ class _Envio:
         ini, fim = _de_volta(u, s0, n), _de_volta(u, s1, n)
         self.por(p, p.id, "Viga", {"classe": "Viga", "perfil": f"{_medida(p.z1 - p.z0)}*{_medida(n1 - n0)}", "material": material,
                                    "inicio": _p3(*ini, z), "fim": _p3(*fim, z), "altura": [0.0, 0.0, 1.0],
+                                   "meia_altura": _pelo_topo(p.z1 - p.z0),
                                    "cortes": _cortes([*restos, *p.furos], p.z0, p.z1, material)})
 
     def _direcao(self, p, lados) -> tuple[float, float]:
@@ -187,6 +189,8 @@ class _Envio:
             dados = {"classe": "Pilar", "perfil": f"D{_medida(d)}", "material": material, "inicio": _p3(x, y, p.z0), "fim": _p3(x, y, p.z1)}
         else:
             dados = _placa(p.contorno, p.z0, p.z1, material=material, cortes=_cortes(p.furos, p.z0, p.z1, material))
+            if p.tipo == "Laje":
+                dados["meia_altura"] = _pelo_topo(p.z1 - p.z0)
         self.por(p, p.id, tipo or p.tipo, dados)
 
     def rampa(self, p) -> None:
@@ -223,7 +227,8 @@ class _Envio:
                 ini, fim = (*_de_volta(u, s0, n), cota(s0)), (*_de_volta(u, s1, n), cota(s1))
                 from estructo.modelo.barras_metalicas import eixos_locais
                 _x, largura, altura = eixos_locais(ini, fim)
-                self.por(p, p.id, "Viga", {"classe": "Viga", **_aco(viga.perfil, ini, fim, altura, largura, self.catalogo, self.criterios)})
+                self.por(p, p.id, "Viga", {"classe": "Viga", **_aco(viga.perfil, ini, fim, altura, largura, self.catalogo, self.criterios),
+                                           **({"meia_altura": _pelo_topo(viga.h)} if abs(ini[2] - fim[2]) < 1e-6 else {})})
 
     def _nivel(self, p, viga) -> float:
         from estructo.geometria.solidos import _desnivel_auxiliar
@@ -287,7 +292,15 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     if envio.fora:
         envio.avisos.append("Não foram ao Tekla (forma que não é prisma reto): "
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.fora.items())) + ".")
+    for p in envio.pecas:
+        p["base"] = marca(p)
     return {"formato": FORMATO, "versao": VERSAO, "pecas": envio.pecas, "malha": _malha(edificio), "avisos": envio.avisos}
+
+
+def _pelo_topo(altura: float) -> float:
+    """Meia altura, em mm. A viga e a laje deitadas são lançadas no Tekla pela linha de cima, como se faz nele: trocada a seção lá, o
+    topo não sai do nível."""
+    return round(altura * 500.0, 3)
 
 
 def _malha(edificio) -> dict:

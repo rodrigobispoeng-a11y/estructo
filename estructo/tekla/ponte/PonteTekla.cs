@@ -58,7 +58,7 @@ class ErroDaPonte : Exception
 
 static class Executor
 {
-    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", FURO = "FURO ESTRUCTO";
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", FURO = "FURO ESTRUCTO";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
     public static void Rodar(string[] a)
@@ -211,6 +211,7 @@ static class Executor
         d["id"] = Uda(p, ID);
         d["tipo"] = Uda(p, TIPO);
         d["pavimento"] = Uda(p, PAV);
+        if (Uda(p, BASE_G) != "") d["base"] = new[] { Uda(p, BASE_G), Uda(p, BASE_S) };       // como a peça foi enviada
         CoordinateSystem cs = p.GetCoordinateSystem();
         d["origem"] = P(cs.Origin);
         d["eixo_x"] = V(cs.AxisX);
@@ -310,10 +311,11 @@ static class Executor
         p.Profile.ProfileString = S(d, "perfil");
         p.Material.MaterialString = S(d, "material");
         p.Class = S(d, "cor");
+        Vector acima = new Vector(0, 0, D(d, "meia_altura", 0.0));         // da linha do meio à de cima, onde a peça é lançada
         if (p is Beam)
         {
-            ((Beam)p).StartPoint = Pt(d["inicio"]);
-            ((Beam)p).EndPoint = Pt(d["fim"]);
+            ((Beam)p).StartPoint = new Point(Pt(d["inicio"]) + acima);
+            ((Beam)p).EndPoint = new Point(Pt(d["fim"]) + acima);
             p.Position.Plane = Position.PlaneEnum.MIDDLE;
             p.Position.PlaneOffset = 0.0;
             p.Position.Rotation = Position.RotationEnum.TOP;
@@ -322,10 +324,10 @@ static class Executor
         else
         {
             Contour c = new Contour();
-            foreach (object q in L(d, "contorno")) c.AddContourPoint(new ContourPoint(Pt(q), new Chamfer()));
+            foreach (object q in L(d, "contorno")) c.AddContourPoint(new ContourPoint(new Point(Pt(q) + acima), new Chamfer()));
             ((ContourPlate)p).Contour = c;
         }
-        p.Position.Depth = Position.DepthEnum.MIDDLE;
+        p.Position.Depth = acima.Z > 0 ? Lado(p, d) : Position.DepthEnum.MIDDLE;
         p.Position.DepthOffset = 0.0;
         p.CastUnitType = S(d, "pre_moldada") == "True" ? Part.CastUnitTypeEnum.PRECAST : Part.CastUnitTypeEnum.CAST_IN_PLACE;
     }
@@ -369,6 +371,34 @@ static class Executor
         return Math.Abs(Desvio(b, d)) < 0.05;
     }
 
+    // --- peça lançada pela linha de cima: qual dos dois lados do Tekla a põe para baixo depende do tipo e do giro; confere e troca
+    static readonly Dictionary<string, Position.DepthEnum> lados = new Dictionary<string, Position.DepthEnum>();
+
+    static string ChaveDoLado(Part p, Dictionary<string, object> d)
+    {
+        object[] h = L(d, "altura");
+        return p.GetType().Name + (h.Length == 3 ? Math.Round(N(h[0])) + " " + Math.Round(N(h[1])) + " " + Math.Round(N(h[2])) : "");
+    }
+
+    static Position.DepthEnum Lado(Part p, Dictionary<string, object> d)
+    {
+        Position.DepthEnum v;
+        return lados.TryGetValue(ChaveDoLado(p, d), out v) ? v : Position.DepthEnum.BEHIND;
+    }
+
+    static bool ConferirTopo(Part p, Dictionary<string, object> d)
+    {
+        double meia = D(d, "meia_altura", 0.0);
+        if (meia <= 0) return true;
+        double topo = (p is Beam ? ((Beam)p).StartPoint.Z : ((ContourPoint)((ContourPlate)p).Contour.ContourPoints[0]).Z);
+        if (Math.Abs(p.GetSolid().MaximumPoint.Z - topo) < 1.0) return true;
+        p.Position.Depth = p.Position.Depth == Position.DepthEnum.BEHIND ? Position.DepthEnum.FRONT : Position.DepthEnum.BEHIND;
+        p.Modify();
+        if (Math.Abs(p.GetSolid().MaximumPoint.Z - topo) >= 1.0) return false;
+        lados[ChaveDoLado(p, d)] = p.Position.Depth;
+        return true;
+    }
+
     static Part Nova(string classe)
     {
         if (classe == "ContourPlate") return new ContourPlate();
@@ -388,6 +418,7 @@ static class Executor
         {
             // o que já veio do Estructo: pela identificação gravada na peça
             var existentes = new Dictionary<string, Part>();
+            var pelaGuid = new Dictionary<string, Part>();
             ModelObjectEnumerator.AutoFetch = true;
             ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Part) });
             while (en.MoveNext())
@@ -395,13 +426,30 @@ static class Executor
                 Part p = en.Current as Part;
                 string id = p == null ? "" : Uda(p, ID);
                 if (id != "" && !existentes.ContainsKey(id)) existentes[id] = p;
+                if (p != null) pelaGuid[p.Identifier.GUID.ToString()] = p;
             }
-            var enviadas = new HashSet<string>();
+            var enviadas = new HashSet<string>(L(entrada, "manter").Select(q => q.ToString()));
+            // peças feitas no Tekla que o edifício também tem: só a seção muda, e o resto do que foi feito nelas fica
+            int secoes = 0;
+            foreach (Dictionary<string, object> d in L(entrada, "secoes"))
+            {
+                Part p;
+                if (!pelaGuid.TryGetValue(S(d, "guid"), out p)) continue;
+                p.Profile.ProfileString = S(d, "perfil");
+                if (S(d, "material") != "") p.Material.MaterialString = S(d, "material");
+                if (p.Modify()) secoes++; else avisos.Add(S(d, "nome") + ": o Tekla recusou a seção " + S(d, "perfil") + ".");
+            }
             foreach (Dictionary<string, object> d in L(entrada, "pecas"))
             {
                 string id = S(d, "id"), classe = S(d, "classe");
                 enviadas.Add(id);
                 Part p;
+                if (!existentes.TryGetValue(id, out p) && pelaGuid.TryGetValue(S(d, "guid"), out p))
+                {
+                    // a peça veio de outra obra do Estructo e está no mesmo lugar: passa a ser deste edifício
+                    existentes.Remove(Uda(p, ID));
+                    existentes[id] = p;
+                }
                 bool nova = !existentes.TryGetValue(id, out p) || (p is ContourPlate) != (classe == "ContourPlate");
                 if (nova)
                 {
@@ -416,9 +464,12 @@ static class Executor
                 }
                 if (nova) criadas++; else atualizadas++;
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
+                if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
                 p.SetUserProperty(TIPO, S(d, "tipo"));
                 p.SetUserProperty(PAV, S(d, "pavimento"));
+                object[] b2 = L(d, "base");
+                if (b2.Length == 2) { p.SetUserProperty(BASE_G, b2[0].ToString()); p.SetUserProperty(BASE_S, b2[1].ToString()); }
                 if (!nova) TirarCortes(p);
                 foreach (Dictionary<string, object> c in L(d, "cortes"))
                 {
@@ -444,7 +495,7 @@ static class Executor
                 }
             Grade(m, entrada, avisos);
             m.CommitChanges();
-            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "mapa", mapa }, { "fora_do_estructo", sobra },
+            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "secoes", secoes }, { "mapa", mapa }, { "fora_do_estructo", sobra },
                 { "avisos", avisos }, { "tekla", Info() } };
         }
         finally { plano.SetCurrentTransformationPlane(antes); }

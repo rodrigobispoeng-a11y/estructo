@@ -72,6 +72,9 @@ ETAPA = Etapa(8, "BIM", "vista3d", (
         GrupoRibbon("Tekla Structures", (
             _g("bim.importar_tekla", "Importar do Tekla", "importar_tekla",
                palavras=("Tekla", "Structures", "abrir modelo", "ler modelo", "ponte")),
+            # TK.2: o que mudou lá entra neste edifício
+            _g("bim.atualizar_tekla", "Atualizar pelo Tekla", "atualizar_tekla",
+               palavras=("Tekla", "Structures", "volta", "sincronizar", "comparar modelo", "ponte")),
             _g("bim.enviar_tekla", "Enviar ao Tekla", "enviar_tekla",
                palavras=("Tekla", "Structures", "exportar", "atualizar modelo", "ponte")))),)),
     # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a

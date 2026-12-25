@@ -671,7 +671,8 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             if not portantes:
                 no = q.origem + q.eixos[0] * (q.eixos[0] @ (no - q.origem))                 # o nó fica no eixo da barra que o segura
             portantes.append((secao(q), np.asarray(q.eixos, float), q.origem))
-        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000)
+        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000,
+                                    [(np.asarray(y.eixos, float), y.origem, _no_corte(y, d)) for y, d in carga if y is not x])
         corte = np.flatnonzero(_nos_do_corte(malha, x))
         giros = [(e.fator, rl.giro_do_corte(malha.nos[corte], e.u[corte], x.origem, eixos) - e.fator * barras) for e in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000

@@ -79,6 +79,19 @@ def _macica(lp, itens) -> list[me.Secao]:
             for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
 
 
+def _protendida(lp) -> list[me.Secao]:
+    """VI.10e9: a passiva da protendida numa tabela, uma linha por barra; o que não cabe sai como verificação."""
+    linhas = [[ml.nome_da_passiva(c), c.direcao, _br(c.d * 100, 1),
+               _br(c.as_calc), _br(c.as_min), f"Ø{_phi(c.bitola)} c/{_br(c.espacamento * 100, 0)}", _br(c.as_efetiva), _situacao(c.ok)]
+              for c in lp.dimensionamento.camadas]
+    pior = max(lp.dimensionamento.camadas, key=lambda c: c.as_necessaria / max(c.as_efetiva, 1e-9))
+    return [me.Secao("Armadura passiva", [
+        me.Verificacao("Passiva mais solicitada", pior.as_necessaria, pior.as_efetiva, "cm²/m", f"{NORMA}, 17.2.2, 19.3.3.2 e 20.3.2.6",
+                       _situacao(pior.ok), combinacao="ELU", expressao="As,ef ≥ máx(As,calc; As,mín)",
+                       calculo=f"{linhas[lp.dimensionamento.camadas.index(pior)][0]}, barras em {pior.direcao}"),
+        me.Tabela(["Armadura", "Barras em", "d (cm)", "As,calc (cm²/m)", "As,mín (cm²/m)", "Adotado", "As,ef (cm²/m)", "Situação"], linhas)])]
+
+
 def _trelicada(lp, itens) -> list[me.Secao]:
     tr = lp.trelicada
     s = tr.secao
@@ -231,6 +244,8 @@ def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: d
         m.secoes += _trelicada(lp, itens)
     elif getattr(lp, "nervurada", None) is not None:
         m.secoes += _nervurada(lp, itens)
+    elif getattr(lp, "passiva_rpus", None) is not None:
+        m.secoes += _protendida(lp)
     else:
         m.secoes += _macica(lp, itens)
     m.secoes[0].blocos += [me.Aviso(texto_do_motor(str(a), True)) for a in lp.avisos]

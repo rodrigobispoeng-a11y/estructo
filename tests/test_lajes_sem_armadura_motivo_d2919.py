@@ -2,7 +2,7 @@
 
 - patamar de escada em U que só os lances sustentam (caso do BOT.4, D-1428): fora da grelha, sem viga nem pilar;
 - laje de nível auxiliar com apoio próprio (o pilar P5 do mesmo caso): está na grelha do nível dela, não na do pavimento;
-- laje com mais da metade da área sob RPUs: protendida, não sai armada como laje comum, retangular ou recortada; a treliçada, que
+- laje com mais da metade da área sob RPUs: protendida, não sai armada como laje comum, e sim com a passiva das RPUs (VI.10e9); a treliçada, que
   tem a armadura da vigota de fábrica, sai com aviso.
 """
 from __future__ import annotations
@@ -58,8 +58,17 @@ def test_fracao_sob_as_rpus():
 
 @pytest.mark.parametrize("contorno", [None, EM_L])
 def test_protendida_nao_sai_armada_como_laje_comum(contorno):
+    """Desde a VI.10e9 ela sai com a passiva das RPUs, não com os momentos da laje comum."""
     _cob, _laje, lp = _com_rpus(contorno, [([(0.0, 2.5), (6.0, 2.5)], 5.0)])
-    assert "laje protendida (RPUs em 100 % da área)" in lp.erro
+    assert lp.erro is None and lp.passiva_rpus is not None and lp.momentos is None
+    assert lp.armacao.posicoes
+
+
+def test_protendida_sem_esforcos_guarda_o_motivo(monkeypatch):
+    from estructo.lajes import passiva_rpus
+    monkeypatch.setattr(passiva_rpus, "_calcular", lambda *_a, **_k: 1 / 0)
+    _cob, _laje, lp = _com_rpus(None, [([(0.0, 2.5), (6.0, 2.5)], 5.0)])
+    assert "laje protendida sem a armadura passiva das RPUs" in lp.erro
     assert lp.armacao is None and lp.dimensionamento is None
     assert ld.fora_do_escopo(lp.erro)                     # tarja «NÃO DETALHADA»
 
@@ -77,7 +86,7 @@ def test_vizinha_da_protendida_leva_o_negativo_dela_no_apoio_comum():
     proc = _grelha(proj, ed, cob)
     cob.rpus.append(pl.RegiaoProtensaoUniforme(pontos=[(0.0, 2.5), (6.0, 2.5)], largura=5.0))
     lajes = {lp.nome: lp for lp in lpr.processar_pavimento(proj, ed, cob.id, proc=proc).lajes.values()}
-    assert "laje protendida" in lajes["L1"].erro
+    assert lajes["L1"].passiva_rpus is not None
     l2 = lajes["L2"]
     m = l2.momentos.negativo["x0"]
     assert l2.erro is None and m > 10.0

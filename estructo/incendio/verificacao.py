@@ -302,6 +302,9 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     pa, d, rev = lp.painel, lp.dimensionamento, cr.revestimento(LAJES)
     if lp.erro or pa is None or d is None:
         return ElementoIncendio(tipo="Laje", dimensoes="—", pendencia=lp.erro or "laje sem dimensionamento", **base)
+    if getattr(lp, "passiva_rpus", None) is not None:
+        return ElementoIncendio(tipo="Protendida", dimensoes=f"h = {_cm(pa.h)} cm",
+                                pendencia="laje protendida: o c1 das armaduras ativas não é verificado", **base)
     from estructo.lajes.macica_recortada import apoios_da_laje
     apoios = apoios_da_laje(lp)
     continua, cob = any(getattr(a, "vizinha_id", "") for a in apoios), float(d.parametros.cobrimento)

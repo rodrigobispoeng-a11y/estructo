@@ -291,8 +291,8 @@ def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None, empres
     `emprestar`: traz o negativo de continuidade feito pela vizinha (falso na chamada que vai buscá-lo, senão duas
     lajes vizinhas sem o negativo no lado comum se chamam sem fim; recursão na cobertura do edifício-modelo, 29/11)."""
     import dataclasses
-    if getattr(lp, "trelicada", None) is not None:      # treliçada: vigotas e negativos próprios (fatia 5)
-        return []
+    if getattr(lp, "trelicada", None) is not None or getattr(lp, "passiva_rpus", None) is not None:
+        return []                                       # treliçada (fatia 5) e protendida (VI.10e9): barras próprias
     regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas, emprestar)]
     edicoes = getattr(lp, "faixas_editadas", None) or []
     if not edicoes or lp.dimensionamento is None or getattr(lp, "partes", None):      # D-2914: a edição não vale na recortada

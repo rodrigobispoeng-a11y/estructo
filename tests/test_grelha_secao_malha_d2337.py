@@ -74,6 +74,7 @@ def test_junto_do_pilar_antes_da_d2337():
 
 
 @pytest.mark.parametrize("ligado", [True, False])
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")
 def test_bordo_livre_corta_como_antes(ligado):
     proj, ed, cob = _modelo(ligado, vigas=("V1", "V3", "V4"))
     s = grelha.gerar(proj, ed, cob.id, 1)
@@ -83,6 +84,15 @@ def test_bordo_livre_corta_como_antes(ligado):
     assert linha, "a linha y = 2,45 não foi gerada"
     for b in linha:
         assert _b(s, b) == pytest.approx(0.05 + E_SPACO / 2)
+
+
+def test_bordo_livre_nao_corta_a_secao_como_o_tqs():
+    """VI.11e6c: a hipótese da D-2337 foi medida no EST-OP-LAJES-PUN (V26): b = 0,35 também na linha a 5 cm do bordo livre."""
+    proj, ed, cob = _modelo(True, vigas=("V1", "V3", "V4"))
+    s = grelha.gerar(proj, ed, cob.id, 1)
+    linha = [b for b in s.barras if b.tipo == "grelha_laje" and abs(s.no(b.no_i).y - 2.45) < 1e-6
+             and abs(s.no(b.no_j).y - 2.45) < 1e-6]
+    assert linha and all(_b(s, b) == pytest.approx(E_SPACO) for b in linha)
 
 
 def test_carga_total_da_laje_nao_muda():

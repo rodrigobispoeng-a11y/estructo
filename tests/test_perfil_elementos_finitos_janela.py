@@ -102,7 +102,8 @@ def test_cada_vista_mostra_o_seu_campo(janela, pronto):
     assert faixa[pj.FLAMBAGEM] == 1.0
     assert 0.7 * c.tensao.max() < faixa[pj.TENSAO] <= c.tensao.max() + 1e-6
     assert faixa[pj.COLAPSO] == pytest.approx(pronto.aco.fy, rel=0.06)
-    assert faixa[pj.PLASTICA] == pytest.approx(100 * c.colapso.plastica.max(), rel=1e-6)
+    # a escala nunca é menor que 0,1 %; o último passo do colapso muda com o processador e o máximo daqui cai dos dois lados desse piso
+    assert faixa[pj.PLASTICA] == pytest.approx(max(100 * c.colapso.plastica.max(), 0.1), rel=1e-6)
     sem = next(i for i, x in enumerate(pronto.combinacoes) if x.colapso is None)
     janela.combinacao.setCurrentIndex(sem)                                           # sem colapso calculado: volta às tensões
     assert janela.qual == pj.TENSAO and not janela.botoes[pj.COLAPSO].isEnabled()

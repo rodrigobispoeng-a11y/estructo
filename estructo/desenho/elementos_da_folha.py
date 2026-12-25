@@ -7,6 +7,9 @@ Sai das vistas da folha (`Edificio.vistas_folha`) e do que cada documento já gr
 - Detalhe de armadura: o nome do detalhe, com os iguais e os lances («P1=P4 Lances 1 - 6»).
 - Planta de lajes e peça pré-moldada: as lajes e as peças gravadas na aplicação; cabos em planta, as RPUs deles.
 - Planta de fôrmas: os elementos do pavimento dela; o pilar, em todas as plantas por onde passa.
+- Folha só com plantas (fôrmas, lajes, cabos em planta): o nome de cada planta, sem os elementos (Eng. Rodrigo,
+  25/12/2026: «Nas pranchas com plantas apenas, não indique os elementos nominalmente»). Cortes, tabelas, notas e
+  detalhes típicos ao lado delas não mudam isso; com um detalhe de elemento na folha, valem as regras acima.
 - Cortes, perspectivas e tabelas ficam em «Outros desenhos», no fim; títulos, notas e simbologia não entram.
 """
 from __future__ import annotations
@@ -14,11 +17,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from estructo.desenho.emitir import e_de_planta
 from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus
 from estructo.modelo.emissao import CATEGORIAS, _chave_natural, e_memorial
 
 _COMPLEMENTO = re.compile(r"\s+(?:Lances?\b|\(|- )")      # «P1 Lances 1 - 6», «V1 (capa)»: o elemento é o do começo
 OUTROS_DESENHOS = "Outros desenhos"
+PLANTAS, TIPICOS = "Plantas", "Detalhes típicos"
 SEM_DESENHOS = "Folha sem desenhos."
 SO_MEMORIAL = "Memorial de cálculo: sai em PDF, sem desenhos na folha."
 _DESENHOS = frozenset({"perspectiva", "corte_esquematico", "corte_edificio", "tabela_consumo", "locacao_geral",
@@ -33,7 +38,7 @@ _DA_APLICACAO = {"sapata": "Sapatas", "corrida_l": "Sapatas", "bloco": "Blocos",
                  "piscina": "Piscinas", "viga_rigidez": "Vigas de rigidez"}
 # grupos em que o nome é o do desenho (planta, parede, face, diâmetro) e não o de um elemento: sem quantidade na tela
 SEM_QUANTIDADE = frozenset({"Estacas", "Radier", "Cortinas", "Contenções", "Piscinas", "Fôrmas de piscina",
-                            "Vigas de rigidez", "Cabos de protensão"})
+                            "Vigas de rigidez", "Cabos de protensão", PLANTAS})
 # listas do pavimento que a planta de fôrmas mostra, na ordem da lista
 _NA_PLANTA = (("vigas", "Vigas"), ("lajes", "Lajes"), ("escadas", "Escadas"), ("blocos", "Blocos"),
               ("sapatas", "Sapatas"), ("tubuloes", "Tubulões"), ("vigas_alavanca", "Vigas alavanca"),
@@ -50,6 +55,13 @@ class GrupoDeElementos:
     def quantidade(self) -> int:
         """Quantos elementos: «V2=V3» conta dois; «P1 Lances 1 - 6» e «P1 Lances 7 - 8», um só."""
         return len({x.strip() for n in self.nomes for x in _COMPLEMENTO.split(n)[0].split("=") if x.strip()})
+
+
+def _e_planta(doc) -> bool:
+    """Planta de fôrmas, de armadura de lajes ou de cabos (a elevação dos cabos e o detalhe típico não são)."""
+    tipo, ap = campo_do_item(doc, "tipo", ""), campo_do_item(doc, "aplicacao")
+    return tipo == "planta_formas" or (tipo == "armadura_laje" and isinstance(ap, dict)
+                                       and ap.get("tipo") in ("laje", "cabos_laje") and ap.get("formato") != "tipico")
 
 
 class ElementosDasFolhas:
@@ -78,15 +90,21 @@ class ElementosDasFolhas:
     def da_folha(self, folha) -> list[GrupoDeElementos]:
         if self._documentos is None:
             self._indexar()
-        plantas = {campo_do_item(d, "pavimento_id") for d in map(self._documentos.get, self._vistas.get(folha.id, ()))
-                   if d is not None and campo_do_item(d, "tipo") == "planta_formas"}
+        if e_de_planta(self.edificio, folha):                # sem desenhos próprios: sai a planta do pavimento (P.7l1)
+            pav = next((p.nome for p in self.edificio.pavimentos if p.id == folha.pavimento_id), None)
+            return [GrupoDeElementos(PLANTAS, (f"{folha.titulo} — {pav}",))] if pav else []
+        docs = [d for d in map(self._documentos.get, self._vistas.get(folha.id, ())) if d is not None]
+        pavimentos = {campo_do_item(d, "pavimento_id") for d in docs if campo_do_item(d, "tipo") == "planta_formas"}
+        lidos = [(d, self._do_documento(d, len(pavimentos) > 1)) for d in docs]
+        so_plantas = all(_e_planta(d) or {r for r, _ in grupos} <= {OUTROS_DESENHOS, TIPICOS} for d, grupos in lidos)
         grupos: dict[str, dict[str, None]] = {}
-        for i in self._vistas.get(folha.id, ()):
-            doc = self._documentos.get(i)
-            for rotulo, nomes in self._do_documento(doc, len(plantas) > 1) if doc is not None else ():
+        for doc, do_documento in lidos:
+            if so_plantas and _e_planta(doc):
+                do_documento = [(PLANTAS, [campo_do_item(doc, "nome", "") or "(sem nome)"])]
+            for rotulo, nomes in do_documento:
                 grupos.setdefault(rotulo, {}).update(dict.fromkeys(n for n in nomes if n))
         saida = [GrupoDeElementos(r, tuple(sorted(nomes, key=_chave_natural))) for r, nomes in grupos.items() if nomes]
-        return sorted(saida, key=lambda g: g.rotulo == OUTROS_DESENHOS)
+        return sorted(saida, key=lambda g: (g.rotulo == OUTROS_DESENHOS, g.rotulo != PLANTAS))
 
     def _do_documento(self, doc, varias_plantas: bool = False) -> list[tuple[str, list[str]]]:
         tipo = campo_do_item(doc, "tipo", "")
@@ -104,7 +122,7 @@ class ElementosDasFolhas:
         if tipo.startswith("armadura_"):
             rotulo = _DA_APLICACAO.get(ap.get("elemento"), _DA_APLICACAO.get(ap.get("tipo"), rotulo))
         if ap.get("formato") == "tipico":                    # EO.4: o da parede sobre laje, na folha das lajes
-            return [("Detalhes típicos", [nome])]
+            return [(TIPICOS, [nome])]
         if ap.get("tipo") == "elevacao_cabos_laje":
             return [("Cabos de protensão", [nome])]
         pecas = ap.get("pecas")

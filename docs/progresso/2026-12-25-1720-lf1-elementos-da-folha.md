@@ -4,7 +4,9 @@ Pedido do Eng. Rodrigo (25/12/2026): «No gerenciador de folhas de emissão, cad
 apresenta os elementos que fazem parte daquela folha».
 
 - `estructo/desenho/elementos_da_folha.py`: os elementos da folha em grupos, das vistas dela e do que cada documento
-  grava (nome do detalhe, lajes, peças, cabos; na planta de fôrmas, os elementos do pavimento), sem montar documentos.
+  grava (nome do detalhe, lajes, peças, cabos), sem montar documentos.
+- Ajuste do Eng. Rodrigo (25/12/2026 17h02 UTC): «Nas pranchas com plantas apenas, não indique os elementos
+  nominalmente». A folha só com plantas (fôrmas, lajes, cabos) mostra «Plantas: <nome de cada uma>».
 - `estructo_ui/janelas/tabela_de_folhas.py`: a seta de cada folha (e → / ← no teclado) abre a linha dos elementos;
   «Expandir todas» / «Recolher todas». Usada na lista de emissão e na janela Emitir; tudo nasce recolhido.
 - Nenhuma prancha muda. OBRA-7 (90 folhas, 509 documentos), na nuvem: abrir a lista 66 a 93 ms (main 77 a 91),

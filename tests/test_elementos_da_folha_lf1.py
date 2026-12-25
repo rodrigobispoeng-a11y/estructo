@@ -67,12 +67,14 @@ def test_fundacoes_separadas_pelo_tipo_e_a_recusada_no_grupo_dela():
 def test_lajes_cabos_e_pecas_gravados_na_aplicacao():
     e = _edificio()
     tipo = e.pavimentos[1]
-    lajes = _por(e, "Lajes", _doc("armadura_laje", "Tipo - Armadura positiva", tipo.id, tipo="laje",
-                                  lajes=[x.id for x in reversed(tipo.lajes)]))
+    lajes = _por(e, "Lajes e viga", _doc("armadura_laje", "Tipo - Armadura positiva", tipo.id, tipo="laje",
+                                         lajes=[x.id for x in reversed(tipo.lajes)]),
+                 _doc("armadura_viga", "V2", tipo="viga"))
     cabos = _por(e, "Cabos", _doc("armadura_laje", "Tipo - Cabos", tipo.id, tipo="cabos_laje",
-                                  cabos=[c.id for c in tipo.cabos_laje]))
+                                  cabos=[c.id for c in tipo.cabos_laje]),
+                 _doc("armadura_laje", "RPU 3", tipo.id, tipo="elevacao_cabos_laje"))
     pecas = _por(e, "Peças", _doc("forma_pre_moldado", "VP1 (2x)", tipo="peca", pecas=["V101", "V102"]))
-    assert _lidos(e, lajes) == {"Lajes": (2, ("L1", "L2"))}
+    assert _lidos(e, lajes) == {"Lajes": (2, ("L1", "L2")), "Vigas": (1, ("V2",))}
     assert _lidos(e, cabos) == {"Cabos de protensão": (1, ("RPU 3",))}
     assert _lidos(e, pecas) == {"Peças pré-moldadas": (2, ("V101", "V102"))}
 
@@ -94,16 +96,44 @@ def test_duas_plantas_na_folha_separam_os_pavimentos():
     e = _edificio()
     terreo, tipo = e.pavimentos
     terreo.lajes = [Laje(nome="L1")]
-    f = _por(e, "Fôrmas", _doc("planta_formas", "Tipo", tipo.id), _doc("planta_formas", "Térreo", terreo.id))
+    f = _por(e, "Fôrmas", _doc("planta_formas", "Tipo", tipo.id), _doc("planta_formas", "Térreo", terreo.id),
+             _doc("armadura_viga", "V2", tipo="viga"))
     lidos = _lidos(e, f)
     assert lidos["Lajes — Tipo"] == (2, ("L1", "L2")) and lidos["Lajes — Térreo"] == (1, ("L1",))
 
 
-def test_planta_de_formas_traz_os_elementos_do_pavimento():
+def test_folha_so_com_plantas_nao_indica_os_elementos_pelo_nome():
+    """Eng. Rodrigo, 25/12/2026: «Nas pranchas com plantas apenas, não indique os elementos nominalmente»."""
+    e = _edificio()
+    tipo = e.pavimentos[1]
+    formas = _por(e, "Fôrmas", _doc("corte_esquematico", "Corte esquemático — Tipo", tipo.id),
+                  _doc("planta_formas", "Planta de fôrmas — Tipo", tipo.id), _doc("notas_formas", "Notas", tipo.id))
+    lajes = _por(e, "Lajes", *(_doc("armadura_laje", f"Tipo - Armadura {x}", tipo.id, tipo="laje",
+                                    lajes=[la.id for la in tipo.lajes]) for x in ("positiva", "negativa")),
+                 _doc("armadura_laje", "Parede sobre laje", tipo.id, tipo="laje", formato="tipico", lajes=[]))
+    cabos = _por(e, "Cabos", _doc("armadura_laje", "Tipo - Cabos", tipo.id, tipo="cabos_laje",
+                                  cabos=[c.id for c in tipo.cabos_laje]))
+    lidos = _lidos(e, formas)
+    assert lidos == {"Plantas": (1, ("Planta de fôrmas — Tipo",)), OUTROS_DESENHOS: (1, ("Corte esquemático",))}
+    assert list(lidos) == ["Plantas", OUTROS_DESENHOS]
+    assert {r: n for r, (_, n) in _lidos(e, lajes).items()} == {
+        "Plantas": ("Tipo - Armadura negativa", "Tipo - Armadura positiva"), "Detalhes típicos": ("Parede sobre laje",)}
+    assert {r: n for r, (_, n) in _lidos(e, cabos).items()} == {"Plantas": ("Tipo - Cabos",)}
+
+
+def test_folha_que_sai_como_planta_do_pavimento_traz_o_nome_dela():
+    """P.7l1: a folha de fôrmas sem desenhos próprios emite a planta do pavimento; não é «sem desenhos»."""
+    e = _edificio()
+    f = _por(e, "Planta de fôrmas", conteudo="Formas", pavimento_id=e.pavimentos[1].id)
+    assert _lidos(e, f) == {"Plantas": (1, ("Planta de fôrmas — Tipo",))}
+
+
+def test_planta_de_formas_com_detalhe_ao_lado_traz_os_elementos_do_pavimento():
     e = _edificio()
     tipo = e.pavimentos[1]
     f = _por(e, "Fôrmas", _doc("corte_esquematico", "Corte esquemático — Tipo", tipo.id),
-             _doc("planta_formas", "Planta de fôrmas — Tipo", tipo.id), _doc("notas_formas", "Notas", tipo.id))
+             _doc("planta_formas", "Planta de fôrmas — Tipo", tipo.id), _doc("notas_formas", "Notas", tipo.id),
+             _doc("armadura_viga", "V2", tipo="viga"))
     lidos = _lidos(e, f)
     assert lidos == {"Pilares": (1, ("P1",)), "Vigas": (2, ("V2", "V10")), "Lajes": (2, ("L1", "L2")),
                      OUTROS_DESENHOS: (1, ("Corte esquemático",))}

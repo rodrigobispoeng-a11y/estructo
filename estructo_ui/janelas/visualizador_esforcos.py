@@ -2473,6 +2473,7 @@ class VisualizadorEsforcos(QWidget):
         for pav in self.edificio.pavimentos:
             nomes.update({v.id: v.nome for v in pav.vigas})
             nomes.update({x.id: x.nome for x in pav.lajes})
+        nomes.update({b.id: b.nome for b in self.edificio.barras_metalicas})
         return nomes
 
     def _calcular(self, chave: str):
@@ -2612,6 +2613,15 @@ class VisualizadorEsforcos(QWidget):
                 it = QTreeWidgetItem([p.nome])
                 it.setData(0, Qt.ItemDataRole.UserRole, p.id)
                 g.addChild(it)
+        soltas = [b for b in self.edificio.barras_metalicas if b.id in com_barra]
+        for funcao in dict.fromkeys(b.funcao for b in soltas):            # MET.20c2
+            suas = sorted((b for b in soltas if b.funcao == funcao), key=lambda b: (len(b.nome), b.nome))
+            g = QTreeWidgetItem([f"{funcao} ({len(suas)})"])
+            raiz.addChild(g)
+            for b in suas:
+                it = QTreeWidgetItem([b.nome])
+                it.setData(0, Qt.ItemDataRole.UserRole, b.id)
+                g.addChild(it)
         nomes = self._nomes() if self._molas else {}
         for pav in self.edificio.pavimentos if self._molas else ():
             for b in getattr(pav, "blocos", ()) or ():
@@ -2664,7 +2674,11 @@ class VisualizadorEsforcos(QWidget):
         estacas = {b.id for b in snap.barras if b.tipo in ("estaca", "malha_do_bloco")} if self._molas else set()
         if estacas and self.acao_so_fundacao.isChecked():
             return estacas
-        return ve.barras_entre_pavimentos(snap, self.piso_inicial.currentData(), self.piso_final.currentData()) | estacas
+        z0, z1 = self.piso_inicial.currentData(), self.piso_final.currentData()
+        if self.edificio.barras_metalicas and max(z0, z1) >= max(p.cota for p in self.edificio.pavimentos) - 1e-9:
+            z1 = max(z1, z0, *(n.z for n in snap.nos))         # MET.20c2: a cobertura de aço passa do último piso
+            z0 = min(self.piso_inicial.currentData(), self.piso_final.currentData())
+        return ve.barras_entre_pavimentos(snap, z0, z1) | estacas
 
     def redesenhar(self) -> None:
         if self.dados is None or self.combinacao.currentData() is None:

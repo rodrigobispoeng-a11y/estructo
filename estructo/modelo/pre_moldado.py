@@ -74,18 +74,26 @@ def sem_dados_inativos(dados: dict) -> dict:
     else:                                            # D-2972: o pino como o programa o cria não muda a assinatura de antes dele
         from estructo.modelo.consolos import sem_pino_padrao
         dados = {**dados, "familias_consolo": [sem_pino_padrao(f) for f in dados["familias_consolo"]]}
+    if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
+        dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
+    if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças
+        dados = {**dados, "vento": {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min")}}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
         return dados
     fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")
     return {k: v for k, v in dados.items() if k not in fora}
 
 
+def criterios_de_outro_tipo(tipo_estrutura: str | None) -> tuple[str, ...]:
+    """Os prefixos dos critérios que só valem noutro tipo de estrutura."""
+    return tuple(p for p, tipo in (("pre_moldados_", PRE_MOLDADA), ("metalicas_", METALICA)) if tipo_estrutura != tipo)
+
+
 def criterios_lidos(edificio, criterios) -> list:
-    """Critérios para assinatura e hash: no moldado no local, sem os de pré-moldados, que a abertura do projeto
-    acrescenta aos edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê nele."""
-    if e_pre_moldado(edificio):
-        return list(criterios)
-    return [c for c in criterios if not c.chave.startswith("pre_moldados_")]
+    """Critérios para assinatura e hash: sem os de outro tipo de estrutura, que a abertura do projeto acrescenta aos
+    edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê neles."""
+    fora = criterios_de_outro_tipo(getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL))
+    return [c for c in criterios if not c.chave.startswith(fora)]
 
 
 def _criterio(chave: str, edificio, criterios):
@@ -215,13 +223,15 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    from estructo.avisos import AVISO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
+    from estructo.avisos import AVISO, ERRO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
     from estructo.modelo import apoios_pre_moldados as apoios
     from estructo.modelo import ligacao_calculada as ligacao
+    from estructo.modelo import pecas_alveolares as alveolares
     from estructo.modelo import pecas_pre_moldadas as pecas
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
-        + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
+        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
     impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
-    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]
+    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else ERRO if codigo in alveolares.NAO_ATENDEM else AVISO, mensagem, None,
+                  PRE_MOLDADOS) for codigo, mensagem in linhas]

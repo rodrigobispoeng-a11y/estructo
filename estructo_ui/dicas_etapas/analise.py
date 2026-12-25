@@ -23,6 +23,8 @@ DICAS = {
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
     "analise.relatorios": "Relatórios do último processamento: validação e aceite por grupo (vigas, pilares, lajes, "
                           "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
+    "metalica.otimizar_perfis": "Procura o perfil mais leve que atende em cada grupo de pilares, vigas e barras de aço, refazendo o pórtico a "
+                                "cada troca. Mostra o antes e o depois; o Aplicar troca no modelo e processa de novo.",
     "protensao.lajes": "Editor de lajes protendidas do pavimento atual, como o do TQS: lança as RPUs (regiões de "
                        "protensão uniforme) e as RTEs (regiões de transferência de esforços) e verifica a consistência.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "

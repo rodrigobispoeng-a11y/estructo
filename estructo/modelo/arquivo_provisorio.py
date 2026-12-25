@@ -21,7 +21,9 @@ from estructo.prioridade import ceder, de_baixa_prioridade
 from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, lido_igual, montado
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
+from estructo.modelo.barras_metalicas import construir_barra
 from estructo.modelo.vistas_salvas import construir_vista_salva
+from estructo.modelo.vistas_trabalho import construir_vista
 from estructo.modelo.organizador import construir_grupo
 from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
@@ -292,6 +294,13 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 # P.12e1c: arquivo anterior sem o campo abre sem famílias de consolo
                 "familias_consolo": [_construir(FamiliaConsolo, x, f"edificios[{i}].familias_consolo[{k}]")
                                      for k, x in enumerate(e.get("familias_consolo", []))],
+                # MET.20c: arquivo anterior sem os campos abre sem barras e sem vistas de trabalho
+                "barras_metalicas": [construir_barra(x, lambda c, d, cam, i=i, k=k: _construir(
+                                         c, d, f"edificios[{i}].barras_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("barras_metalicas", []))],
+                "vistas_trabalho": [construir_vista(x, lambda c, d, cam, i=i, k=k: _construir(
+                                        c, d, f"edificios[{i}].vistas_trabalho[{k}]"))
+                                    for k, x in enumerate(e.get("vistas_trabalho", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

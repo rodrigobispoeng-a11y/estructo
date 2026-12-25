@@ -122,3 +122,38 @@ def test_linha_dentro_da_viga_atravessa_o_pilar_ate_o_centroide(com_p7):
     ns0 = {n.id: n for n in com_p7[False].nos}
     assert not any(v.origem[0].motivo == "apoio_laje_grelha" and abs(ns0[v.no].x - 1.70) < 1e-6 and
                    abs(ns0[v.no].y - 1.95) < 1e-6 for v in com_p7[False].vinculos)
+
+
+def test_no_modelo_vi_a_viga_de_borda_fica_sozinha(grelhas):
+    """D-2937 (OBRA-7, Modelo VI): a V5 não tem laje do outro lado (x > 1,80), então a linha x = 1,625 não corre dentro dela; as que chegam
+    vão da face (1,60) direto ao eixo (1,70), sem nó no meio. Com uma laje encostada do outro lado a linha volta; laje de nível
+    auxiliar não conta."""
+    def gerar(vizinha, nivel=0):
+        proj, ed, cob = _caso()
+        ed.modelo_estrutural = "VI"
+        if vizinha:
+            cob.lajes.append(el.Laje("L2", contorno=[(1.7, 1.3), (3.9, 1.3), (3.9, 2.6), (1.7, 2.6)], espessura=0.12, nivel_auxiliar=nivel))
+        return _gerar(proj, ed, cob)
+    s = gerar(False)
+    assert s.erros == []
+    assert [b for b in _barras(s, "y", 1.625) if b[0] > 1.0] == []
+    assert _extensao([b for b in _barras(s, "y", 1.625) if b[0] < 1.0]) == \
+        _extensao([b for b in _barras(grelhas[True], "y", 1.625) if b[0] < 1.0])
+    trechos = [(round(b[0], 3), round(b[1], 3)) for b in _barras(s, "x", 1.625)]
+    assert (1.6, 1.7) in trechos
+    assert _extensao([b for b in _barras(gerar(True), "y", 1.625) if b[0] > 1.0]) == (1.40, 2.50)
+    assert [b for b in _barras(gerar(True, 1), "y", 1.625) if b[0] > 1.0] == []
+
+
+@pytest.mark.parametrize("modelo, valor, trecho", [("IV", 1.0, (1.40, 2.50)), ("VI", 1.0, None), ("IV", 0.0, None), ("VI", 2.0, (1.40, 2.50))])
+def test_na_malha_com_furo_a_viga_do_vazio_segue_o_modelo(modelo, valor, trecho):
+    """D-2937 na partição da D-2934: com um furo fora do caso da moldura longe dali, a linha x = 1,625 corre dentro da V5, de face a face dos
+    pilares, no Modelo IV (V325 da OBRA-8) e não corre no VI (V605 da OBRA-7). O critério em 0 tira a linha nos dois; em 2 a põe nos dois."""
+    proj, ed, cob = _caso()
+    ed.modelo_estrutural = modelo
+    proj.criterios.append(Criterio("grelha_nervurada_linha_na_viga_de_borda", valor, "edifício", ed.id))
+    cob.lajes[0].furos = [[(2.10, 0.60), (2.40, 0.60), (2.40, 0.90), (2.10, 0.90)]]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    linha = [b for b in _barras(s, "y", 1.625) if b[0] > 1.35]
+    assert (_extensao(linha) if linha else None) == trecho

@@ -66,6 +66,7 @@ CATEGORIAS = {
     "Tubulao": ("tubulões", "tubulão", "o"),
     "VigaAlavanca": ("vigas alavanca", "viga alavanca", "a"), "Muro": ("muros", "muro", "o"),
     "Abertura": ("aberturas", "abertura", "a"), "FechamentoBordo": ("bordos", "bordo", "o"),
+    "BarraMetalica": ("barras metálicas", "barra metálica", "a"),
     "Consolo": ("consolos", "consolo", "o"), "FamiliaConsolo": ("famílias de consolo", "família de consolo", "a"),
     "FuroViga": ("furos de viga", "furo de viga", "o"),
     "CargaPontual": ("cargas pontuais", "carga pontual", "a"),

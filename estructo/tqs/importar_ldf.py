@@ -786,6 +786,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
                     nivel_auxiliar=nivel)
+        nova.bordas_articuladas = [[a, b] for v, a, b in zip(laje.vertices, nova.contorno, nova.contorno[1:] + nova.contorno[:1])
+                                   if v.articulado and a != b]                     # D-3170
         if rampa and inclinada is not None:
             nova.rampa, nova.rampa_apoiada = inclinada
         if laje.nervura:
@@ -1481,7 +1483,7 @@ def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:
 
 def _transicao_ao_lado_do_pilar(e: Edificio, pt: PlantaTQS, p, pilar: Pilar, avisos: list[str]) -> None:
     """D-3130 (OBRA-13, FOR0001.POR do TQS V22): o pilar «NAS» com o centro ao lado do pilar que morre embaixo dele. O pórtico
-    liga os dois por trecho rígido, como no nascimento sobre pilar, e as vigas que o listam com «RP» (V110; V5 e V13) são
+    liga a base dele à viga (D-3150), e as vigas que o listam com «RP» (V110; V5 e V13) são
     enrijecidas inteiras como transição. A geometria do modelo não as acha, porque o pilar nasce em pilar: marca «Sempre».
     HIPÓTESE no V26 e nas repetições da planta-tipo: também inteira, em todas as ocorrências."""
     if p.apoio or pilar.trabalho != TRABALHO_PILAR[0]:

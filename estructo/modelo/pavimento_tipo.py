@@ -26,7 +26,7 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
 
 FIXOS = {"id", "nome", "revisao", "excecoes", "apoios", "vigas_contorno", "laje_id",
-         "nasce_pavimento_id", "morre_pavimento_id", "lances",
+         "nasce_pavimento_id", "morre_pavimento_id", "lances", "perfil",
          # P.6c7d e K.10: os níveis vinculados valem em todas as ocorrências (o derivado é que varia, `niveis`)
          "nivel_topo", "nivel_base", "nivel_inicio", "nivel_fim"}
 # o pilar atravessa várias plantas: posição, giro, inserção e apoio na base não variam por ocorrência
@@ -51,6 +51,8 @@ def campos_variaveis(elemento: Any) -> set[str]:
     nomes = {f.name for f in fields(elemento)} - FIXOS
     if isinstance(elemento, el.Pilar):
         nomes = (nomes - FIXOS_PILAR) | set(CAMPOS_DO_LANCE)
+    if getattr(elemento, "perfil", "") or any(lc.perfil for lc in getattr(elemento, "lances", ())):
+        nomes -= {"b", "h", "secoes_trecho"}               # MET.20b: a seção é a do perfil, igual em todas
     return nomes
 
 

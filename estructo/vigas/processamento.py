@@ -641,11 +641,12 @@ def secao_t_ligada(projeto, edificio, viga) -> bool:
                                   edificio=edificio.id, elemento=viga.id).valor) >= 0.5
 
 
-def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False) -> tuple:
+def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False, inferior: bool = False) -> tuple:
     """VT.1 (D-1630): ((s0, s1, b_esq, hf_esq, b_dir, hf_dir), ...) em m das barras de viga da grelha com seção T
     (`grelha_secao_t`: a mesa do pórtico pela 14.6.2.2, K.3d7a), pelo trecho do eixo de cada barra (`OrigemAnalitica.
     intervalo`); barra retangular entra com abas nulas. Na rampa, as abscissas em verdadeira grandeza (D-417). `todas`: também as da
-    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d)."""
+    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d). `inferior`: as abas de baixo da viga
+    invertida (D-3153), no mesmo formato."""
     if snapshot is None:
         return ()
     secoes = {s.id: s for s in snapshot.secoes}
@@ -662,6 +663,11 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool =
         dims = dict(sec.dimensoes) if sec is not None and sec.forma in ("T", secao_peca.FORMA) else {}
         if sec is not None and sec.forma == secao_peca.FORMA and not todas and not secao_peca.e_o_retangulo(dims):
             dims = {}
+        if inferior:
+            # a da flexão existe também ao lado da treliçada, onde a rigidez é a da alma
+            be, bd, hf = (float(dims.get(f"{c}_flexao", dims.get(c, 0.0))) for c in ("b_esq_inf", "b_dir_inf", "hf_inf"))
+            saida.append((o.intervalo[0] * k, o.intervalo[1] * k, be, hf, bd, hf))
+            continue
         # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
         saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
                       float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
@@ -677,11 +683,12 @@ def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
     if not secao_t_ligada(projeto, edificio, v):
         return
     mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
-    if mesas:
+    mesas_inf = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao, inferior=True)
+    if mesas or mesas_inf:
         from estructo import criterios as cr
         curta = cr.valor_efetivo("portico_mesa_ponta_curta", getattr(projeto, "criterios", ()) or (), edificio.norma,
                                  edificio=edificio.id)
-        vp.entrada = replace(vp.entrada, mesas=mesas, ponta_curta=float(curta.valor))
+        vp.entrada = replace(vp.entrada, mesas=mesas, mesas_inf=mesas_inf, ponta_curta=float(curta.valor))
 
 
 def _secao_da_peca(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:

@@ -453,8 +453,12 @@ def _prolongado(eixo: Sequence[Ponto], d: float) -> list[Ponto]:
 
 
 def apoios_no_eixo(eixo: Sequence[Ponto], pilares: Sequence[tuple[str, Sequence[Ponto]]] = (),
-                   vigas: Sequence[tuple[str, Ponto, float, float]] = ()) -> list[ApoioViga]:
+                   vigas: Sequence[tuple[str, Ponto, float, float]] = (),
+                   declarados: dict[str, float] | None = None) -> list[ApoioViga]:
     """Apoios ao longo do eixo, ordenados por s.
+
+    declarados: {pilar: m da ponta do eixo à face} dos escolhidos como apoio em que o eixo prolongado entra
+    (`_pilares_alem_da_ponta`): a viga apoia neles, e a viga encontrada na mesma ponta não é apoio (D-3132).
 
     pilares: (nome, contorno) dos pilares que chegam ao nível da viga; o eixo é prolongado nas pontas para que o
     apoio da ponta tenha a largura inteira do pilar (a face externa fica em s < 0 ou s > comprimento, como o x = 0 na
@@ -464,13 +468,19 @@ def apoios_no_eixo(eixo: Sequence[Ponto], pilares: Sequence[tuple[str, Sequence[
     comprimento = sum(_comprimentos(eixo))
     saida: list[ApoioViga] = []
     longo = _prolongado(eixo, EXTENSAO)
+    pontas: list[float] = []                           # D-3132: pontas que seguem até o pilar escolhido
     for nome, contorno in pilares:
         for s0, s1 in trechos_dentro(longo, contorno):
             s0, s1 = s0 - EXTENSAO, s1 - EXTENSAO
             if s1 >= -TOL_FACE and s0 <= comprimento + TOL_FACE:     # o pilar toca o eixo (ou a ponta na face)
                 saida.append(ApoioViga(nome, PILAR, s0, s1))
+            elif declarados and nome in declarados and abs(max(-s1, s0 - comprimento) - declarados[nome]) <= TOL_FACE:
+                saida.append(ApoioViga(nome, PILAR, s0, s1))
+                pontas.append(0.0 if s1 < 0.0 else comprimento)
     for nome, ponto, largura, angulo_graus in vigas:
         s, ang = posicao_no_eixo(eixo, ponto)
+        if any(abs(s - p) <= TOL_FACE for p in pontas):
+            continue
         seno = abs(math.sin(math.radians(angulo_graus) - ang))
         if seno < 1e-3:
             continue                                   # vigas paralelas: não há apoio definido
@@ -588,14 +598,15 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
                    furos: Sequence[FuroNaViga] = (), protendida: bool = False,
                    secoes: Sequence[tuple[float, float, float]] = (),
                    continuam: Sequence[str] = (),
-                   desniveis: Sequence[tuple[float, float]] = (), dfs: float = 0.0) -> VigaEntrada:
+                   desniveis: Sequence[tuple[float, float]] = (), dfs: float = 0.0,
+                   declarados: dict[str, float] | None = None) -> VigaEntrada:
     """Entrada da viga pela geometria (sem o edifício): usada pelo adaptador do modelo e pelos testes."""
     if len(eixo) < 2 or sum(_comprimentos(eixo)) <= TOL:
         raise ErroEntradaViga(f"{nome}: eixo sem comprimento.")
     if b <= 0 or h <= 0:
         raise ErroEntradaViga(f"{nome}: seção com dimensão nula.")
     comprimento = sum(_comprimentos(eixo))
-    apoios = apoios_no_eixo(eixo, pilares, vigas)
+    apoios = apoios_no_eixo(eixo, pilares, vigas, declarados)
     if continuam:
         import dataclasses
         apoios = [dataclasses.replace(a, continua=True) if a.tipo == PILAR and a.nome in continuam else a
@@ -877,11 +888,12 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     # positivo de 270 kN·m em reforço; o pórtico já apoiava a viga ali
     vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
     vigas += _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, {n for n, *_ in vigas})  # D-2562
+    declarados = _pilares_alem_da_ponta(edificio, viga, pilares)
     if el.viga_protendida(viga):
         pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
-        if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)) < 2:
+        if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas, declarados)) < 2:
             vigas += _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, {n for n, *_ in vigas})
-    so_na_laje = len(viga.pontos) > 1 and not apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)
+    so_na_laje = len(viga.pontos) > 1 and not apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas, declarados)
     if so_na_laje:                                                               # D-2708
         vigas = _vigas_nos_cantos(edificio, viga, pavimento, pilares)
     from estructo.modelo.elementos import secoes_ao_longo, trecho_em, trechos_ao_longo
@@ -894,7 +906,8 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     desniveis = [(s, d) for s, _b, _h, d in trechos_ao_longo(viga)] if el.tem_desnivel_por_trecho(viga) else []
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, el.viga_protendida(viga), secoes_ao_longo(viga),
-                         _pilares_que_continuam(edificio, pavimento_id, figuras) if continuam is None else continuam, desniveis, float(viga.dfs))
+                         _pilares_que_continuam(edificio, pavimento_id, figuras) if continuam is None else continuam, desniveis, float(viga.dfs),
+                         declarados)
     if so_na_laje:
         ent = dataclasses.replace(ent, avisos=(*ent.avisos, "sem apoio em pilar nem em viga: apoia só na laje. O detalhe "
                                                "vai de um canto ao outro, com os esforços do pórtico (D-2708)."))
@@ -914,6 +927,22 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     if tipo_local != "Nenhuma":                                                  # FR.3a (D-1163)
         ent = dataclasses.replace(ent, acao_local=(tipo_local, float(getattr(viga, "acao_local_inversao", 0.0) or 0.0)))
     return ent
+
+
+def _pilares_alem_da_ponta(edificio, viga, pilares) -> dict[str, float]:
+    """D-3132: {pilar: m da ponta do eixo à face} dos pilares escolhidos como apoio (`Viga.apoios`) que o eixo da viga só
+    alcança prolongado, com a mesma regra do pórtico e da grelha."""
+    from estructo.analitico.portico import entrada_no_pilar_declarado
+    ids = {p.nome: p.id for p in edificio.pilares if p.id in (viga.apoios or ())}
+    if not ids or len(viga.pontos) < 2:
+        return {}
+    eixo = [tuple(p) for p in viga.pontos]
+    saida = {}
+    for nome, contorno in pilares:
+        for s in (0.0, sum(_comprimentos(eixo))):
+            if nome in ids and (entra := entrada_no_pilar_declarado(viga, eixo, s, ids[nome], [tuple(q) for q in contorno])):
+                saida[nome] = entra[0]
+    return saida
 
 
 def pontas_nas_vigas(eixo: Sequence[Ponto], ent: VigaEntrada,

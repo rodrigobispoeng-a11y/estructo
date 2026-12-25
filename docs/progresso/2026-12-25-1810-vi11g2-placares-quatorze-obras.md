@@ -4,7 +4,7 @@ Item: VI.11g2 (`docs/roadmap/23-vi.md`). Pedido do Eng. Rodrigo de 25/12/2026: c
 
 **O que mudou**
 - Quatro variantes de lajes que só tinham sido comparadas no notebook entraram no placar da nuvem (furo na borda, duas de vigotas justapostas e a
-  unidirecional com furo). São quatorze modelos e 25.448 linhas; 111 estavam fora da meta, 101 delas nas quatro novas.
+  unidirecional com furo). São quatorze modelos e 25.546 linhas; 111 estavam fora da meta, 101 delas nas quatro novas.
 - D-3370: nó da biela da sapata isolada sob o pilar com momento no limite do núcleo.
 - D-3371: o «INE» do trecho com furo não corta a mesa da flexão.
 - D-3372: faixa da nervurada bidirecional partida no recorte do pilar.
@@ -12,7 +12,7 @@ Item: VI.11g2 (`docs/roadmap/23-vi.md`). Pedido do Eng. Rodrigo de 25/12/2026: c
 - D-3374: faixas da treliçada que se cruzam junto da face do pilar.
 - `tools/bench/barras_de_laje_gre.py` lia a coluna errada da seção da barra.
 
-**Placar:** 12 linhas fora da meta em 25.448, nenhuma pior nos dez modelos anteriores. As doze: oito do EST-OP-LAJES e uma em cada um dos
+**Placar:** 12 linhas fora da meta em 25.546, nenhuma pior nos dez modelos anteriores. As doze: oito do EST-OP-LAJES e uma em cada um dos
 EST-OP-TRANS-5, TRANS-16, FBO e JUSS. Quase todas são diferenças de 0,1 a 1,3 kN·m em esforços pequenos.
 
 **Avaliado e não adotado:** `grelha_furo_sem_linha_na_borda` (D-2461). Ligado, tira a linha que sobra no FBO e piora em 22 % o negativo da

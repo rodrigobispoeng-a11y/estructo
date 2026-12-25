@@ -226,7 +226,8 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     aci = getattr(pp, "aci", None)
     if aci is not None:
         m.secoes.append(me.Secao("Conferência pelo ACI 318-19 (só aviso)", _aci(aci)))
-    m.hipoteses += [a for a in pp.avisos if "hipótese" in a or "D-49" in a]
+    # RE.3: o aviso do colapso «a conferir» já está na seção e na pendência acima
+    m.hipoteses += [a for a in pp.avisos if ("hipótese" in a or "D-49" in a) and not a.startswith("colapso progressivo (19.5.4)")]
     return m
 
 

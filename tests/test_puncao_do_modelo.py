@@ -472,6 +472,7 @@ def test_memoria_de_puncao_do_p5(pp):
     assert me.Memoria.de_dict(m.para_dict()).para_dict() == m.para_dict()
     # colapso «a conferir» vira pendência, não reprova
     assert any("colapso" in x for x in m.pendencias)
+    assert sum("colapso" in x for x in [*m.hipoteses, *m.pendencias]) == 1          # RE.3: uma vez só
 
 
 def test_memorias_do_pavimento_um_por_pilar(pp):

@@ -952,6 +952,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "grelha e só depois do «Calcular hiperestático» (LP.4)", _TODOS,
                       ("análise global (esforços)", "dimensionamento de lajes"), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_grelha_inercia_vi",
+                      "Lajes protendidas: no Modelo VI, momentos e hiperestático das RPUs pela grelha com a inércia da "
+                      "análise global (15.7.3)",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "D-3010 (OBRA-7): como o TQS, que no Modelo VI grava a grelha de esforços do pavimento com lajes 0,3·Ic e "
+                      "vigas 0,4·Ic (critérios `inercia_lajes` e `inercia_vigas`); as flechas seguem com a inércia inteira. "
+                      "Não = a grelha com a inércia inteira", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Sim", "Não")),
     DefinicaoCriterio("lajes_prot_hiperestatico_grelha",
                       "Lajes protendidas: hiperestático de protensão calculado no processamento também na grelha das "
                       "lajes",

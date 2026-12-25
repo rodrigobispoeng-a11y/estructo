@@ -76,6 +76,8 @@ class OpcoesPilar:
     # D-2433: um Nd por combinação no lance inteiro, o da base (como o TQS Pilar); padrão da classe False (calculadora
     # direta e testes antigos); o dos critérios, sim
     n_da_base: bool = False
+    # D-3131: multiplicador do As nas combinações de tração, como o TQS Pilar (2); padrão da classe 1, só o equilíbrio
+    fator_as_tracao: float = 1.0
     # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
     fluencia_phi: float = 2.5
     # D-2021: no método geral do lance esbelto, o ℓe da direção esbelta quando a outra tem λ ≤ 35 (15.8.2) e o pico do
@@ -128,11 +130,16 @@ class OpcoesPilar:
               "intermediaria_alfa_b": self.intermediaria_alfa_b, "fluencia_phi": self.fluencia_phi}
         if self.n_da_base:                    # D-2433 (sem ele, os argumentos ficam como antes)
             kw["n_da_base"] = True
+        kw.update(self.kw_tracao())
         if self.le_direcao_esbelta or self.segunda_ordem_1_10_fcd:
             kw["metodo_geral_tqs"] = (self.le_direcao_esbelta, self.segunda_ordem_1_10_fcd)
         if self.envoltoria_octogono:          # 8 pontos sobre a elipse (D-2448) ou do octógono circunscrito (D-982)
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=self.envoltoria_circunscrita)
         return kw
+
+    def kw_tracao(self) -> dict:
+        """D-3131: o fator do As na tração para as análises do lance (vazio = só o equilíbrio, os argumentos de antes)."""
+        return {"fator_as_tracao": self.fator_as_tracao} if self.fator_as_tracao != 1.0 else {}
 
     def kw_cortante(self) -> dict:
         """Argumentos de `transversal.cortante_modelo_i`."""
@@ -204,6 +211,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         le_viga_antes_da_laje=bool(v("pilares_le_viga_antes_da_laje")),                # D-2432
         le_entre_eixos=bool(v("pilares_le_entre_eixos")),                              # D-2449
         n_da_base=bool(v("pilares_n_da_base_no_lance")),                               # D-2433
+        fator_as_tracao=float(v("pilares_fator_as_tracao")),                           # D-3131
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),

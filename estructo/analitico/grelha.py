@@ -54,8 +54,8 @@ from estructo.geometria.solidos import contorno_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
-                                       trechos_do_pilar)
+from estructo.modelo.elementos import (APOIOS_PILAR, TRABALHO_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em,
+                                       secoes_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_final_da_peca
 
@@ -741,6 +741,11 @@ class _Gerador:
                     continue
                 ref = (t.topo.pavimento_id, t.topo.indice)
             elif chega is not None:
+                # D-3133: como no TQS, o pilar de compatibilização que morre na planta não apoia a grelha dela
+                if chega is trechos[-1] and pilar.trabalho == TRABALHO_PILAR[2]:
+                    self.aviso("K3-COMPATIBILIZACAO", f"{pilar.nome}: pilar de compatibilização que morre nesta planta não "
+                               "apoia a grelha; ele só trabalha no pórtico (D-3133)", pilar.id)
+                    continue
                 ref = (self.pav.id, self.k)                                  # chega de baixo: apoia a planta
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k) \
                     and pilar.nasce_em not in ("Viga", "Laje"):

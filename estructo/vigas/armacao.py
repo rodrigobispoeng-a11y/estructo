@@ -2371,7 +2371,25 @@ def massa_kg(arm: ArmacaoViga) -> float:
 
 
 def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> ArmacaoViga:
-    """Barras longitudinais, ancoragens, estribos e posições da viga (ver o cabeçalho). Com `porta_ao_menos_estribo`
+    """Barras longitudinais, ancoragens, estribos e posições da viga (ver o cabeçalho). D-3134: com armadura de montagem em
+    apoio sem negativo, a viga é armada também com a mínima da norma ali, e fica a mais leve (empate: menos posições): na
+    viga curta a barra corrida do outro apoio já cobre o vão, e uma segunda posição só somaria aço."""
+    arm = _armar_com_ou_sem_finas(res, par)
+    if all(x.as_min_norma is None for x in res.flexao):
+        return arm
+
+    def na_norma(secoes):
+        return tuple(x if x.as_min_norma is None else replace(x, resultado=replace(x.resultado, as_min=x.as_min_norma),
+                                                              as_min_norma=None) for x in secoes)
+    try:
+        alt = _armar_com_ou_sem_finas(replace(res, flexao=na_norma(res.flexao), flexao_lados=na_norma(res.flexao_lados)), par)
+    except (fx.ErroEntrada, dt.ErroDetalhamento):
+        return arm
+    return min(arm, alt, key=lambda a: (round(massa_kg(a), 1), len(a.posicoes())))
+
+
+def _armar_com_ou_sem_finas(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
+    """A armação da viga. Com `porta_ao_menos_estribo`
     (CAL.6, D-1826) o porta-estribo sobe à bitola do estribo mais grosso; com `comparar_sem_finas` (D-1827) a viga é
     armada também sem as bitolas abaixo de `PHI_FINA` e fica a armação de menor peso (empate: menos posições)."""
     if par.porta_ao_menos_estribo and res.cortante:

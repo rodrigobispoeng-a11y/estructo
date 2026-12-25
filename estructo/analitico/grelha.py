@@ -144,6 +144,8 @@ CELULA_RENTE = 0.06      # m: centro da célula sem fôrma junto do contorno, en
 SAIDA_DO_PILAR = 0.005   # m: laje além da face oposta para a linha atravessar o pilar; o menor lido no TQS é 9 mm (D-3016)
 JUNTO_DO_APOIO = 0.01    # m: a linha que cruza a viga dentro do pilar até aqui do apoio usa o nó dele (5 a 8 mm no TQS, D-2125)
 RESTO_ISOLADO = 0.20   # m: o mesmo com uma ponta só na borda do furo (resto entre o furo e o vazio da nervurada, D-2661)
+CRUZ_NO_FIM_DA_PONTA = 0.002   # m, D-2993: na OBRA-8 o .GRE do TQS guarda o nó no cruzamento a 1,00 e a 1,17 cm da face do
+#                                pilar (o fim da ponta de 1 cm) e não a 0,23, 0,73, 1,77 e 2,77 cm
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 TIRA_MACICA = 0.60     # m: largura das barras da faixa maciça de borda larga da nervurada (D-2666)
 SOBRA_DA_TIRA = 0.08   # m: a sobra até aí entra na última tira (D-2666)
@@ -1842,11 +1844,19 @@ class _Gerador:
             # Tipo saía 3× o do TQS)
             capiteis = self._cap_mac["poligonos"]
         cp_capitel = self.c_ponta_no_pilar() if capiteis else 0.0
+        cp_fim = self.c_ponta_no_pilar() if self.p("grelha_cruzamento_na_ponta_do_pilar") >= 0.5 else 0.0
+        no_fim: set[tuple[str, float, float]] = set()
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:
                 p0, d = _reta(direcao, c)
                 for poli in centrais:
                     for t0, t1 in _dentro(p0, d, poli, borda=True):
+                        # D-2993: o cruzamento que cai no fim da ponta própria é o nó da ponta (ver CRUZ_NO_FIM_DA_PONTA), na
+                        # face perpendicular à linha; no pilar girado (P11 do modelo de geometria, 60°) ele segue sem nó
+                        fins = [t for t, face in ((t0 - cp_fim, t0), (t1 + cp_fim, t1))
+                                if cp_fim > 0.0 and _face_perpendicular(p0, d, poli, face)]
+                        no_fim |= {q for c2 in linhas[outra] if any(abs(c2 - t) <= CRUZ_NO_FIM_DA_PONTA for t in fins)
+                                   for q in ((direcao, c, c2), (outra, c2, c))}
                         if nervurada:
                             # D-2413: só a linha que ATRAVESSA o pilar (laje dos dois lados); a que só chega à face
                             # (x = 4,90 no P2 de borda do Piso 2 do EST-CT-D4-P2, D-1087) guarda o nó
@@ -1894,7 +1904,7 @@ class _Gerador:
                                         for cap in capiteis):
                                     continue                    # D-2420: no capitel, além da ponta, o nó fica
                                 saida |= {(direcao, c, c2), (outra, c2, c)}
-        return saida
+        return saida - no_fim
 
     def pavimento_nervurado(self) -> bool:
         """D-2300: a planta tem laje nervurada ou treliçada. O TQS gera a grelha dela com os critérios do NERVURA.DAT
@@ -2041,9 +2051,9 @@ class _Gerador:
         # D-1083: a barra maciça que apoia na face do pilar pelo G11 também (Piso 1 do EST-CT-D4-P2, TQS V26)
         cpa, cpb = (self.c_ponta(direcao, no, c, self.macico_na_face(r, (p0[0] + t * d[0], p0[1] + t * d[1]), direcao, c))
                     if apoio == "pilar" else 0.0 for apoio, no, t in ((apoio_a, na, ta), (apoio_b, nb, tb)))
-        if cpa > 0.0 and params[1] - params[0] > cpa + pg.TOL:
+        if cpa > 0.0 and params[1] - params[0] > cpa + CRUZ_NO_FIM_DA_PONTA:
             params.insert(1, params[0] + cpa)
-        if cpb > 0.0 and params[-1] - params[-2] > cpb + pg.TOL:
+        if cpb > 0.0 and params[-1] - params[-2] > cpb + CRUZ_NO_FIM_DA_PONTA:
             params.insert(len(params) - 1, params[-1] - cpb)
         meio = params[1:-1]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
@@ -6561,6 +6571,18 @@ def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
             else:
                 saida.append((t0, t1))
     return saida
+
+
+def _face_perpendicular(p0, d, poli, t) -> bool:
+    """O ponto t da reta p0 + t·d está num lado do polígono perpendicular a ela?"""
+    x = (p0[0] + t * d[0], p0[1] + t * d[1])
+    for a, b in zip(poli, [*poli[1:], poli[0]]):
+        v, comp = (b[0] - a[0], b[1] - a[1]), math.dist(a, b)
+        if comp > pg.TOL and abs(v[0] * d[0] + v[1] * d[1]) <= 1e-6 * comp and \
+                abs((x[0] - a[0]) * d[0] + (x[1] - a[1]) * d[1]) <= 1e-6 and \
+                -1e-6 <= ((x[0] - a[0]) * v[0] + (x[1] - a[1]) * v[1]) / comp <= comp + 1e-6:
+            return True
+    return False
 
 
 def _alinhados(pts) -> bool:

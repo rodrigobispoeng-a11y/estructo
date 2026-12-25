@@ -31,7 +31,7 @@ Saída: {(id do pilar, lance): ResultadoPilar ou a exceção do dimensionamento}
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from estructo.modelo.pre_moldado import cobrimento_da_peca, fck_do_pilar, fck_final_da_peca
 from estructo.pilares.contrato import EsforcoPilar, LancePilar
@@ -125,13 +125,26 @@ def com_o_desaprumo_da_peca(opcoes: OpcoesPilar, comprimento: float, menor: floa
     return replace(opcoes, m1d_min_coef=(falta, da_altura)) if falta > fixa else opcoes
 
 
-def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
-                                opcoes: OpcoesPilar | None = None, metodo: str | None = None,
-                                cobrimento: float | None = None, restricao=None):
-    """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU).
-    `restricao`: filtro de arranjos da uniformização entre lances (`DadosPilar.restricao`, U.10b2n)."""
+@dataclass(frozen=True)
+class EntradaDoLance:
+    """A entrada da calculadora de um lance do modelo: `dados` (`calculadora.DadosPilar`), o `lance` com a seção, os
+    esforços de ELU nos eixos da seção e a geometria do lance."""
+    dados: object
+    lance: LancePilar
+    esforcos: list
+    geo_pilar: object
+    geo_lance: object
+    giro: float
+    es: list                      # os esforços de ELU nos eixos globais
+
+
+def entrada_do_lance(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
+                     opcoes: OpcoesPilar | None = None, metodo: str | None = None,
+                     cobrimento: float | None = None, restricao=None) -> EntradaDoLance:
+    """R.15: a entrada do lance `lance_id` como o dimensionamento a monta; a calculadora de pilar aberta pelo elemento
+    mostra a mesma."""
     from estructo.modelo import pavimento_tipo as pt
-    from estructo.pilares.calculadora import DadosPilar, dimensionar_lance
+    from estructo.pilares.calculadora import DadosPilar
     from estructo.pilares.calculadora import lance_e_esforcos as _secao
     from estructo.pilares.alojamento import aceita_do_pilar
     restricao = aceita_do_pilar(pilar, lance_id, restricao)       # «Escolher alojamento» do editor (23/11/2026)
@@ -185,6 +198,19 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
     rotacao = math.degrees(geo_pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
+    return EntradaDoLance(d, la, [para_eixos_da_secao(e, rotacao) for e in es], geo_pilar, geo_lance, giro, es)
+
+
+def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
+                                opcoes: OpcoesPilar | None = None, metodo: str | None = None,
+                                cobrimento: float | None = None, restricao=None):
+    """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU).
+    `restricao`: filtro de arranjos da uniformização entre lances (`DadosPilar.restricao`, U.10b2n)."""
+    from estructo.pilares.calculadora import dimensionar_lance
+    ent = entrada_do_lance(edificio, pilar, lance_id, esforcos, opcoes=opcoes, metodo=metodo, cobrimento=cobrimento,
+                           restricao=restricao)
+    d, la, geo_pilar, geo_lance, giro, es = ent.dados, ent.lance, ent.geo_pilar, ent.geo_lance, ent.giro, ent.es
+    comprimento, secao = d.comprimento, la.secao
     localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
     demandas = ()
     if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
@@ -194,7 +220,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
     from estructo.pilares.memoria_lances import guardado
-    r = guardado("dimensionar_lance", dimensionar_lance, d, la, [para_eixos_da_secao(e, rotacao) for e in es])
+    r = guardado("dimensionar_lance", dimensionar_lance, d, la, ent.esforcos)
     return replace(r, localizados=localizados, faixas=demandas)
 
 

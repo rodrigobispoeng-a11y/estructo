@@ -219,7 +219,8 @@ class LigacaoVinculada(QObject):
         if not existe:
             c.faixa.texto.setText(f"{self.x.nome} saiu do projeto: o cálculo continua aqui, sem vínculo com o modelo.")
             return
-        self.calc.calcular_bt.setEnabled(not self.ilegivel)
+        for b in (self.calc.calcular_bt, self.calc.ajustar_bt):
+            b.setEnabled(not self.ilegivel)
         if self.ilegivel:
             for b in (self.guardar_bt, self.importar_bt, self.parecidos_bt):
                 b.setEnabled(False)

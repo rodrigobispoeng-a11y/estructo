@@ -108,7 +108,7 @@ def do_elemento(ctx, elemento_id: str) -> ResultadoElemento | None:
 def _perfil_de_aco(ctx, elemento_id: str) -> ResultadoElemento | None:
     """MET.21b: a peça de aço, pelo trecho que governa, com as duas verificações mais altas dele."""
     metalicas = getattr(getattr(ctx, "resultado", None), "metalicas", None)
-    trechos = [p for p in getattr(metalicas, "perfis", ()) if p.elemento_id == elemento_id]
+    trechos = [p for p in getattr(metalicas, "perfis", ()) if p.e_de(elemento_id)]
     if not trechos:
         return None
     sem = [p for p in trechos if not p.verificado]

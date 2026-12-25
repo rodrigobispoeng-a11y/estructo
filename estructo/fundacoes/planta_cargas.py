@@ -29,6 +29,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from estructo.unidades import KN_POR_TF
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 COMPONENTES = ("FX", "FY", "FZ", "MX", "MY", "MZ")
 UNIDADES = ("tf", "tf", "tf", "tfm", "tfm", "tfm")
@@ -389,7 +390,7 @@ def elementos(edificio, ids) -> list[tuple[str, list]]:
     """D-2263: (nome, pilares) de cada linha: um bloco ou sapata por linha com o nome dele (o bloco de quatro pilares
     da OBRA-1 sai numa linha só, «B20/B21/B25/B26», como no TQS); o pilar sem fundação com o nome dele. Ordem natural."""
     from estructo.aplicacoes.pilares_do_modelo import fundacao_do_pilar
-    pilares = {p.id: p for p in edificio.pilares}
+    pilares = {p.id: p for p in pilares_da_fundacao(edificio)}
     grupos: dict = {}
     for pid in ids:
         p = pilares[pid]
@@ -439,7 +440,7 @@ def linhas_da_tabela(edificio, reacoes: dict[str, dict], opcoes: OpcoesPlantaCar
     primeiro pilar do elemento). `reacoes` por elemento (`agrupador`); `primeiros`: {elemento: pilar}; sem ele, as
     chaves são os pilares (nome da linha = `nome_do_elemento`)."""
     escolhidos = [c.curto for c in casos if c.curto in opcoes.selecao and c.curto in reacoes]
-    pilares = {p.id: p for p in edificio.pilares}
+    pilares = {p.id: p for p in pilares_da_fundacao(edificio)}
     chaves = {k for c in escolhidos for k in reacoes[c]}
     if primeiros is None:
         primeiros = {k: k for k in chaves if k in pilares}
@@ -478,7 +479,7 @@ def processar(projeto, edificio, portico=None, opcoes: OpcoesPlantaCargas | None
     if opcoes.modelo == "nbr6122":
         from estructo.fundacoes import planta_cargas_6122 as p6
         return (*p6.processar(edificio, portico, opcoes, casos, combs, coef.gama_q), list(avisos))
-    ids = [p.id for p in edificio.pilares]
+    ids = [p.id for p in pilares_da_fundacao(edificio)]
     agrupar, primeiros = agrupador(edificio, ids, cm.posicoes_das_bases(snap))
     reacoes = reacoes_por_caso(snap, resultados, casos, vtn=vtn, elu2=getattr(portico, "enrijecido", None),
                                agrupar=agrupar)

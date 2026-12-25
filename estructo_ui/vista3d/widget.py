@@ -1251,6 +1251,13 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.desenhar()
         self._avisar_mudancas()
 
+    def layers_mudaram(self) -> None:
+        """IU.LM1: a caixa de layers mudou o que aparece."""
+        self.cena._avisar_visibilidade()  # noqa: SLF001
+        self.cena.selecionar(self._pedida | self.cena.selecao)
+        self.desenhar()
+        self._avisar_mudancas()
+
     def alternar_transparencia(self) -> None:
         """Seleção toda transparente: volta ao normal; senão, fica toda transparente."""
         sel = self.cena.selecao

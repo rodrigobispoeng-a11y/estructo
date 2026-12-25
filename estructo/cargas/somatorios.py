@@ -37,9 +37,10 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.modelo.barras_metalicas import pavimento_da_barra
+from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.nos_metalicos import NoMetalico
 
 CASOS = ("PP", "Permanente", "Variável")
 CASO_DA_NATUREZA = {"Permanente": "Permanente", "Variável": "Variável"}
@@ -166,6 +167,11 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         for barra in edificio.barras_metalicas:
             if pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
+        for no in edificio.nos_metalicos:                                                # MET.20g
+            if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
+                for c in no.cargas:
+                    if c.fz:
+                        s.parcelas.append(Parcela(_caso(edificio, c), no.id, no.nome, "carga no nó", c.fz, 1.0, c.fz))
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -322,8 +328,8 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
     também fica no caso dele)."""
     from estructo.modelo.casos_carga import caso_da_carga, cargas_do_edificio
     nomes = {}
-    for _onde, _dono, c in cargas_do_edificio(edificio):
-        if getattr(c, "caso", ""):
+    for _onde, dono, c in cargas_do_edificio(edificio):
+        if getattr(c, "caso", "") and not isinstance(dono, NoMetalico):           # a do nó não tem descrição lançada
             nomes[id(c)] = caso_da_carga(edificio, c).nome
     if not nomes:
         return

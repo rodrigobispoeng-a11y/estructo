@@ -825,11 +825,15 @@ def _numero(nome: str, valor) -> float:
 
 # --- M.2k: sapata e bloco sob pilares (o domínio do lançamento na planta) ----------------------------------------
 def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
-    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco, sapata nem tubulão (o crivo da tela)."""
+    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco, sapata nem tubulão (o crivo da tela). O pilar treliçado metálico
+    vai pelo id dele ou pelo de um banzo."""
+    from estructo.modelo.conjuntos_metalicos import banzos_por_pilar, pilares_da_fundacao
     from estructo.modelo.comandos import ComandoRecusado
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
         raise ComandoRecusado("pilares: lista de ids")
-    por_id = {p.id: p for p in edificio.pilares}
+    dono = {b: q for q, banzos in banzos_por_pilar(edificio).items() for b in banzos}
+    ids = list(dict.fromkeys(dono.get(i, i) for i in ids))
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     faltam = [i for i in ids if i not in por_id]
     if faltam:
         raise ComandoRecusado(f"pilar inexistente ({', '.join(faltam)})")
@@ -1243,6 +1247,40 @@ def trocar_perfis(edificio, trocas: list[dict]):
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd
     return cmd.unir_vigas(edificio, id_a, id_b)
+
+
+@registrar("dividir_pecas", MODELAGEM, "Divide cada viga ou barra metálica de `ids` em `partes` iguais ou, com `distancia`, em duas, a essa "
+           "distância da ponta inicial (da final com `do_fim`).", {"distancia": "m"})
+def dividir_pecas(edificio, ids: list[str], partes: int = 0, distancia: float | None = None, do_fim: bool = False):
+    from estructo.modelo import edicao_especial as ee
+    return ee.dividir(edificio, ids, int(partes), None if distancia is None else float(distancia), bool(do_fim), _nomear_como_a_tela)
+
+
+@registrar("unir_pecas", MODELAGEM, "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor numeração.")
+def unir_pecas(edificio, ids: list[str]):
+    from estructo.modelo import edicao_especial as ee
+    return ee.unir(edificio, ids)
+
+
+@registrar("ajustar_ponta", MODELAGEM, "Leva a ponta mais perto de cada viga ou barra metálica de `ids` até a reta (x1, y1)–(x2, y2) da planta, "
+           "encurtando ou estendendo.", {"x1": "m", "y1": "m", "x2": "m", "y2": "m"})
+def ajustar_ponta(edificio, ids: list[str], x1: float, y1: float, x2: float, y2: float):
+    from estructo.modelo import edicao_especial as ee
+    return ee.ajustar_na_linha(edificio, ids, (float(x1), float(y1)), (float(x2), float(y2)))
+
+
+@registrar("cortar_pecas", MODELAGEM, "Tira de cada viga ou barra metálica de `ids` o que fica dentro do `contorno` da planta (lista de [x, y]).",
+           {"contorno": "m"})
+def cortar_pecas(edificio, ids: list[str], contorno: list[list[float]]):
+    from estructo.modelo import edicao_especial as ee
+    return ee.cortar_por_poligono(edificio, ids, [(float(p[0]), float(p[1])) for p in contorno], _nomear_como_a_tela)
+
+
+@registrar("copiar_para_pavimentos", MODELAGEM, "Copia os elementos de `ids` para as plantas de `destinos` (ids), nas mesmas coordenadas. Os "
+           "pilares não se copiam: vão do pavimento em que nascem ao em que morrem.")
+def copiar_para_pavimentos(edificio, ids: list[str], destinos: list[str]):
+    from estructo.modelo import edicao_especial as ee
+    return ee.copiar_para_pavimentos(edificio, ids, destinos)
 
 
 @registrar("desagrupar_volumetria", MODELAGEM, "Os sólidos dos grupos tocados por `ids` deixam de andar juntos.")

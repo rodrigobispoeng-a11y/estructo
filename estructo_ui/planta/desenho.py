@@ -322,8 +322,10 @@ class DesenhoPlantaMixin:
                           | {o.id for o in self._volumetria_do_pavimento()}
                           | {x.id for x in self._eixos_visiveis()}
                           | self.ids_das_cargas())
-            self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
+            self.selecao = frozenset(i for i in self.selecao
+                                     if (i in existentes or not self.figuras) and self._layer_deixa_escolher(i))
             self._referencias_valor = None              # MS.2: na primeira consulta
+            self._esmaecer_bloqueados()
             self._estilo_selecao()
             self._mostrar_grip()
             self._atualizar_marcador()
@@ -471,6 +473,8 @@ class DesenhoPlantaMixin:
         gravar = isinstance(cena, CenaPlanta)
         selecao_antes = self.selecao
         if partes is None:
+            if self._layers_em_uso() is not None:       # IU.LM1: o edifício pode ter mudado por fora dos comandos
+                self._layers_em_uso().esquecer()
             if gravar:
                 cena.gravados = None
             self._partes = None
@@ -491,7 +495,8 @@ class DesenhoPlantaMixin:
         self.itens_marcadores = []
         self.figuras = figuras
         existentes = self._ids_existentes(self.selecao) if self.selecao else ()     # IU.F104, IU.F124
-        self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
+        self.selecao = frozenset(i for i in self.selecao
+                                 if (i in existentes or not self.figuras) and self._layer_deixa_escolher(i))
         self._referencias_valor = None                  # MS.2: as referências de snap saem na primeira consulta
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
         fonte = self._fonte_base()
@@ -567,8 +572,9 @@ class DesenhoPlantaMixin:
         # perto do que mudou passam pelo Clipper de novo
         tipos = self._tipos_dos_vizinhos()
         achado = previas.get("vizinhos") if previas else None
-        if achado is not None and achado[0] == tipos:
+        if achado is not None and achado[0] == (tipos, self._chave_dos_layers()):
             return achado[1]
+        figuras = self._figuras_visiveis(figuras) if self._layers_em_uso() is not None else figuras
         guarda = getattr(self, "_guarda_vizinhos", None)
         if guarda is None:
             guarda = self._guarda_vizinhos = {}
@@ -577,16 +583,17 @@ class DesenhoPlantaMixin:
     def _arestas_das_lajes(self, figuras: list, previas: dict | None = None) -> dict:
         visiveis = self._apoios_visiveis()
         achado = previas.get("arestas") if previas else None
-        if achado is not None and achado[0] == visiveis:
+        if achado is not None and achado[0] == (visiveis, self._chave_dos_layers()):
             return achado[1]
+        figuras = self._figuras_visiveis(figuras) if self._layers_em_uso() is not None else figuras
         apoios = [f for f in pl.figuras_ativas(figuras, ("Viga", "Pilar")) if f.tipo in visiveis]
         return pl.arestas_livres_das_lajes(list(pl.figuras_ativas(figuras, ("Laje",))), apoios) if apoios else {}
 
     def _preparar_contas(self, figuras: list) -> None:
         """As contas que só leem as figuras, para o redesenho com elas (`_contas_previas_de`)."""
         pl.figuras_ativas(figuras, ("Laje",))           # o índice das figuras do ativo por tipo (`figuras_ativas`)
-        contas = {"vizinhos": (self._tipos_dos_vizinhos(), self._linhas_dos_vizinhos(figuras)),
-                  "arestas": (self._apoios_visiveis(), self._arestas_das_lajes(figuras)),
+        contas = {"vizinhos": ((self._tipos_dos_vizinhos(), self._chave_dos_layers()), self._linhas_dos_vizinhos(figuras)),
+                  "arestas": ((self._apoios_visiveis(), self._chave_dos_layers()), self._arestas_das_lajes(figuras)),
                   "caixa": pl.caixa(figuras)}
         self._indice_das_figuras_do_estilo(figuras)
         self._contas_previas = (figuras, len(figuras), contas)
@@ -603,8 +610,12 @@ class DesenhoPlantaMixin:
         """`pl.caixa(self.figuras)`, a da volta das contas se as figuras são as mesmas."""
         previa = getattr(self, "_caixa_previa", None)
         self._caixa_previa = None
-        if previa is not None and previa[0] is self.figuras:
+        if previa is not None and previa[0] is self.figuras and self._layers_em_uso() is None:
             return previa[1]
+        lm = self._layers_em_uso()
+        if lm is not None and lm.estado.congelados:           # IU.LM1: o layer congelado não conta no enquadrar
+            congelados = lm.estado.congelados
+            return pl.caixa([f for f in self.figuras if lm.layer(f.elemento_id, f.tipo) not in congelados])
         return pl.caixa(self.figuras)
 
     def _desenhar_depois_das_figuras(self, fonte: QFont, desenhos_antigos: list | None = None) -> list | None:
@@ -647,7 +658,7 @@ class DesenhoPlantaMixin:
         yield
         self._desenhar_volumetria()
         yield
-        if self.visivel_no_modelo("Eixo"):
+        if self.visivel_no_modelo("Eixo") and self._layer_ligado("eixos"):
             self._desenhar_eixos(eixos_antigos)
         else:
             self._eixos_da_cena = None
@@ -659,6 +670,7 @@ class DesenhoPlantaMixin:
         self._desenhar_marcadores()
         yield
         self._aplicar_isolamento()
+        self._esmaecer_bloqueados()
         return partes
 
     # --- MS.2: redesenho por partes --------------------------------------------------------------------
@@ -683,7 +695,7 @@ class DesenhoPlantaMixin:
                 # que leu (`_partes_lidas`) e fica se elas saem iguais (OBRA-7: OK dos parâmetros refazia ~1.900)
                 self.estilo_plotagem_escolhido,
                 None if modelo is None else repr(modelo),
-                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
+                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False), self._chave_dos_layers(),
                 un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
                 self._fonte_base().toString())
 
@@ -724,12 +736,7 @@ class DesenhoPlantaMixin:
         cena = self.cena
         self._primeira_cota_mantida = None
         gravar = contexto is not None
-        if self._tudo_visivel_no_modelo():   # IU.F123: sem passar figura por figura
-            visiveis = self.figuras
-        else:
-            por_tipo: dict = {}          # IU.F101: a resposta é a mesma para todas as figuras de um tipo
-            visiveis = [f for f in self.figuras
-                        if (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))]
+        visiveis = self._figuras_visiveis(self.figuras)
         if not gravar:
             for f in visiveis:
                 self._desenhar_figura(f, fonte)
@@ -1168,7 +1175,7 @@ class DesenhoPlantaMixin:
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
         self.caixa_cortes = None
         self.itens_corte = []                        # J.1h: (item, caneta, pincel) para a cor da seleção
-        if pav is None or not (pav.cortes or self.edificio.cortes):
+        if pav is None or not (pav.cortes or self.edificio.cortes) or not self._layer_ligado("cortes"):
             return
         instancias = self.edificio.instancias_de(pav.id)
         cota = instancias[0].cota if instancias else pav.cota
@@ -1491,7 +1498,8 @@ class DesenhoPlantaMixin:
         # «Não é vazio» (piso sobre o solo, contrapiso) perde o X só na emissão e no Ctrl+P; no modelador continua com
         # o X e o aviso «NÃO É VAZIO», para se ver o que foi marcado
         emissao = self.modo_plotagem or getattr(self, "na_emissao", False)
-        com_x = [c for c in (pl.vazios_com_x(self.figuras, pisos) if emissao else self.vazios) if c in self.vazios]
+        com_x = [c for c in (pl.vazios_com_x(self.figuras, pisos) if emissao else self.vazios) if c in self.vazios] \
+            if self._layer_ligado("vaos") else []
         nomes = []
         for c in com_x:
             tipo = pl.tipo_do_vazio(c, pisos, tipos)
@@ -1610,7 +1618,7 @@ class DesenhoPlantaMixin:
         """P.17g (pedido de 21/11/2026, D-392 item 11): o capitel da nervurada com o contorno e a altura ("CAPITEL
         h=32", no centro). Liga e desliga com as lajes; não pega clique (edita-se pela laje)."""
         self.itens_capitel: list = []
-        if not self.visivel_no_modelo("Laje") or self.edificio is None or not self.pavimento_ativo:
+        if not self.visivel_no_modelo("Laje") or self.edificio is None or not self.pavimento_ativo or not self._layer_ligado("lajes"):
             return
         caneta = QPen(QColor(self.cores["Laje"][0]), 1.2)
         caneta.setCosmetic(True)
@@ -2649,6 +2657,7 @@ class DesenhoPlantaMixin:
 
     def _aplicar_escala(self, escala: float) -> None:
         super()._aplicar_escala(escala)
+        self._por_a_cota_direta()
         # IU.F131: com o zoom longe, as lajes em que cubetas vizinhas dividiriam pixel se soltam (e se juntam de volta)
         if cubetas_juntas.na_escala(getattr(self, "cena", None), abs(self._escala)):
             self._cubetas_em_dia()

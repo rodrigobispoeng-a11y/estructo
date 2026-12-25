@@ -58,7 +58,7 @@ class Referencia:
 
 @dataclass(frozen=True)
 class Captura:
-    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção" ou "Sobre"
+    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Perpendicular", "Direção da peça" ou "Sobre"
     ponto: Ponto2
     espaco: Ponto3
     nome: str = ""
@@ -112,10 +112,11 @@ def pecas(edificio) -> list[Peca]:
 
 
 # --- a vista --------------------------------------------------------------------------------------------------------
-def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE) -> Conteudo:
+def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None) -> Conteudo:
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1)."""
     c = Conteudo(vista, referencias=referencias(edificio, vista))
     solidos: dict[str, list] = {}
-    for p in pecas(edificio):
+    for p in pecas(edificio) if mostra is None else filter(mostra, pecas(edificio)):
         (xa, ya, da), (xb, yb, db) = vista.no_plano(p.a), vista.no_plano(p.b)
         if abs(da) <= profundidade and abs(db) <= profundidade:
             situacao, a, b = "no plano", (xa, ya), (xb, yb)
@@ -160,17 +161,8 @@ def _reta(vista, nome: str, tipo: str, ponto, normal) -> list[Referencia]:
 def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple[tuple, tuple]:
     """Contorno e arestas dos sólidos da peça, projetados. Do pilar entra só o lance; da viga, o trecho mais próximo."""
     from shapely.geometry import MultiPoint
-    if peca.id not in guardados:
-        guardados[peca.id] = _solidos(edificio, peca)
-    meio = [(a + b) / 2 for a, b in zip(peca.a, peca.b)]
     pontos, arestas = [], []
-    for s in guardados[peca.id]:
-        x0, y0, z0, x1, y1, z1 = s.caixa
-        if peca.tipo == "Pilar" and not z0 - 1e-6 <= meio[2] <= z1 + 1e-6:
-            continue
-        if peca.tipo == "Viga" and not (min(peca.a[2], peca.b[2]) - 2.0 <= z1 <= max(peca.a[2], peca.b[2]) + 0.5
-                                        and _perto_do_trecho(((x0 + x1) / 2, (y0 + y1) / 2), peca)):
-            continue
+    for s in solidos_da_peca(edificio, peca, guardados):
         if getattr(s, "vertices", ()):
             vs = [vista.no_plano(p)[:2] for p in s.vertices]
             pares = s.arestas
@@ -186,6 +178,22 @@ def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple
     casco = MultiPoint(pontos).convex_hull
     unicas = {tuple(sorted(((round(a[0], 5), round(a[1], 5)), (round(b[0], 5), round(b[1], 5))))) for a, b in arestas}
     return (tuple(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else ()), tuple(sorted(unicas))
+
+
+def solidos_da_peca(edificio, peca: Peca, guardados: dict) -> list:
+    """Do pilar, só os do lance; da viga, os do trecho. `guardados` evita refazer os do mesmo elemento."""
+    if peca.id not in guardados:
+        guardados[peca.id] = _solidos(edificio, peca)
+    meio, saida = [(a + b) / 2 for a, b in zip(peca.a, peca.b)], []
+    for s in guardados[peca.id]:
+        x0, y0, z0, x1, y1, z1 = s.caixa
+        if peca.tipo == "Pilar" and not z0 - 1e-6 <= meio[2] <= z1 + 1e-6:
+            continue
+        if peca.tipo == "Viga" and not (min(peca.a[2], peca.b[2]) - 2.0 <= z1 <= max(peca.a[2], peca.b[2]) + 0.5
+                                        and _perto_do_trecho(((x0 + x1) / 2, (y0 + y1) / 2), peca)):
+            continue
+        saida.append(s)
+    return saida
 
 
 def _solidos(edificio, peca: Peca) -> list:
@@ -263,11 +271,37 @@ def _cruzam(a, b, c, d):
     return _entre(a, b, t) if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= s <= 1 + 1e-9 else None
 
 
-def capturar(c: Conteudo, ponto: Ponto2, raio: float) -> Captura | None:
-    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência."""
+def pe_da_perpendicular(p, a, b):
+    """O ponto do trecho `a`–`b` em que a reta que sai de `p` chega a 90°; None fora do trecho, nas pontas dele ou com `p` já em cima dele."""
+    d2 = sum((y - x) ** 2 for x, y in zip(a, b))
+    t = sum((q - x) * (y - x) for q, x, y in zip(p, a, b)) / d2 if d2 > 0 else 0.0
+    pe = _entre(a, b, t)
+    return pe if 1e-6 < t < 1 - 1e-6 and math.dist(p, pe) > 1e-3 else None
+
+
+def na_direcao(ponto, fixo, origem):
+    """O ponto mais perto de `ponto` na reta da peça, de `fixo` para `origem`, com o comprimento em centímetros inteiros; None para trás de `fixo`."""
+    comprimento = math.dist(fixo, origem)
+    if comprimento < 1e-9:
+        return None
+    u = [(y - x) / comprimento for x, y in zip(fixo, origem)]
+    t = round(sum((q - x) * v for q, x, v in zip(ponto, fixo, u)), 2)
+    return tuple(round(x + t * v, 6) + 0.0 for x, v in zip(fixo, u)) if t > 0 else None
+
+
+def capturar(c: Conteudo, ponto: Ponto2, raio: float, fixo: Ponto2 | None = None, origem: Ponto2 | None = None) -> Captura | None:
+    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `fixo`: de onde o traço sai, que dá o
+    pé da perpendicular nas barras. `origem`: a ponta que se move, que com `fixo` dá a direção da peça (IU.TM3)."""
     perto = min(c.capturas, key=lambda k: math.dist(k.ponto, ponto), default=None)
     if perto is not None and math.dist(perto.ponto, ponto) <= raio:
         return perto
+    if fixo is not None:
+        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas) if p.situacao == "no plano" and (q := pe_da_perpendicular(fixo, p.a, p.b))]
+        if pes and min(pes)[0] <= raio:
+            _d, k, q = min(pes)
+            return Captura("Perpendicular", q, c.vista.no_espaco(*q), c.pecas[k].peca.nome)
+        if origem is not None and (q := na_direcao(ponto, fixo, origem)) is not None and math.dist(q, ponto) <= raio * 0.6:
+            return Captura("Direção da peça", q, c.vista.no_espaco(*q))
     melhor = None
     for p in c.pecas:
         if p.situacao == "no plano":

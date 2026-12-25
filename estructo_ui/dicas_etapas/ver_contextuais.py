@@ -8,6 +8,7 @@ DICAS = {
     "ver.vista3d": "Mostra a vista 3D do modelo ao lado da planta.",
     "ver.cortes": 'Menu dos cortes da planta: cria um corte novo ou mostra um corte existente no 3D.',
     "ver.isolar": 'Menu para isolar a seleção, ocultar a seleção ou mostrar tudo de novo.',
+    "ver.layers": "Abre a caixa de layers: oculta, isola, congela ou bloqueia por tipo de elemento.",
     "ver.visibilidade": "O que cada vista mostra: tipos de elemento, camadas e filtros.",
     "ver.parametros": "Modelos de vista: conjuntos prontos de visibilidade e estilo para aplicar às vistas.",
     "ver.chamada": 'Clique a ponta da chamada (no trecho detalhado) e depois o centro da marca; o número segue o último.',

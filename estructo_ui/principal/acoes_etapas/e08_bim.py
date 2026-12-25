@@ -5,6 +5,8 @@ I1 da revisão do código (10/12/2026): cada etapa registra os seus comandos num
 (id do comando, nome do método da janela) ou (id, função que recebe a janela)."""
 from __future__ import annotations
 
+from estructo_ui import comandos_tekla
+
 ACOES = (
     ("bim.compatibilizacao", lambda j: j.editar_anotacoes(compatibilizacao=True)),
     ("bim.relatorio_compatibilizacao", "janela_compatibilizacao"),
@@ -12,5 +14,8 @@ ACOES = (
     ("bim.exportar_ifc", lambda j: j.exportar_ifc()),  # 28/11/2026, IFC4
     ("bim.interferencias", lambda j: j.verificar_interferencias()),  # 28/11/2026
     ("bim.exportar_dxf_3d", lambda j: j.exportar_dxf_3d()),
+    ("bim.importar_tekla", comandos_tekla.importar),  # TK.1 (25/12/2026)
+    ("bim.atualizar_tekla", comandos_tekla.atualizar),  # TK.2
+    ("bim.enviar_tekla", comandos_tekla.enviar),
     ("bim.bcf", lambda j: j._mostrar_menu(j.menu_bcf(), "bim.bcf")),
 )

@@ -1112,6 +1112,9 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
     base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
     if tem_rampa(laje):
         base = [na_inclinacao(edificio, laje, p) for p in base]
+    if laje.nervura is not None and laje.nervura.paineis:            # PRE.8: painéis alveolares
+        from estructo.geometria import solidos_alveolares
+        return solidos_alveolares.solidos(laje, base)
     estacas = _estacas_do_radier(laje, base)
     vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
     if not vazios:

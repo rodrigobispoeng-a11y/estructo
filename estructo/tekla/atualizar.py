@@ -1,0 +1,456 @@
+"""O que mudou no modelo do Tekla vira uma alteração do edifício aberto (TK.2, D-3211), que o Desfazer reverte. Sem Qt.
+
+A comparação é entre dois edifícios lidos do mesmo jeito: o do modelo do Tekla e o que o Tekla devolveria se tudo estivesse como no
+Estructo. Assim, o que a passagem pelo Tekla não guarda (cargas, tipo da laje, critérios) não aparece como mudança e fica como está.
+
+- Elemento enviado pelo Estructo: a marca gravada na peça diz de que lado ele mudou. Só no Tekla: vem. Nos dois: fica o do Estructo, listado.
+- Elemento feito no Tekla: reconhecido pelo lugar; vale o que está no Tekla.
+- Elemento novo no Tekla entra. O que falta no Tekla é listado e fica.
+- Pavimento repetido: a mudança vem se estiver em todas as repetições.
+"""
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import dataclass, field
+
+from shapely.geometry import LineString, Polygon
+
+from estructo.modelo import comandos as cmd
+from estructo.modelo.elementos import sincronizar_perfil
+from estructo.tekla.casar import _Lugar, no_mesmo_lugar
+from estructo.tekla.enviar import edificio_para_tekla
+from estructo.tekla.marca import iguais, marca
+from estructo.tekla.receber import TOL_NIVEL, ler_modelo
+from estructo.tekla.simular import leitura
+
+TOL = 0.0015              # m
+PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B"}
+ROTULO = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "BarraMetalica": "barra"}
+
+
+@dataclass
+class Atualizacao:
+    diferenca: cmd.Diferenca
+    linhas: list[tuple[str, str]] = field(default_factory=list)
+    conflitos: int = 0
+
+
+@dataclass
+class _Item:
+    """Um elemento lido: o tipo, o objeto montado e o pavimento em que está (None no pilar e na barra)."""
+    tipo: str
+    obj: object
+    cota: float | None
+    chave: tuple | None                 # (elemento, ocorrência) do Estructo; None no feito no Tekla
+    pecas: list
+
+
+def _itens(r) -> list[_Item]:
+    saida = []
+
+    def por(tipo, obj, cota):
+        pecas = r.origem[obj.id]
+        p = pecas[0]
+        saida.append(_Item(tipo, obj, cota, (p.elemento, p.ocorrencia if tipo in ("Viga", "Laje") else "") if p.elemento else None, pecas))
+    for x in r.e.pilares:
+        por("Pilar", x, None)
+    for pav in r.e.pavimentos:
+        for x in pav.vigas:
+            por("Viga", x, pav.cota)
+        for x in pav.lajes:
+            por("Laje", x, pav.cota)
+    for x in r.e.barras_metalicas:
+        por("BarraMetalica", x, None)
+    return saida
+
+
+class _Plano:
+    def __init__(self, edificio, lido: dict, catalogo, criterios):
+        self.e = edificio
+        agora = {d["id"]: d for d in edificio_para_tekla(edificio, catalogo, criterios)["pecas"]}
+        self.tekla = ler_modelo(lido)
+        self.simulado = leitura(edificio_para_tekla(edificio))
+        self.daqui = ler_modelo(self.simulado)
+        self.agora = agora
+        self.niveis = {round(i.cota, 3): i for i in edificio.instancias()}
+        self.linhas: list[tuple[str, str]] = []
+        self.conflitos = 0
+        self.alterados: dict[str, cmd.Entrada] = {}
+        self.criados: list[cmd.Entrada] = []
+        self.mudancas: dict = {}               # (tipo, id, campo) → {cota: (valor, texto antes, texto depois)}
+        self.vigas_novas: dict[str, str] = {}  # viga lida do Tekla → viga do edifício
+
+    # --- pares ------------------------------------------------------------------------------------------------------
+    def _nivel(self, cota: float | None):
+        """A ocorrência de pavimento do edifício nesta cota."""
+        if cota is None:
+            return None
+        c = min(self.niveis, key=lambda q: abs(q - cota))
+        return self.niveis[c] if abs(c - cota) <= TOL_NIVEL else None
+
+    def parear(self) -> None:
+        meus = _itens(self.daqui)
+        livres = {id(m): m for m in meus}
+        por_chave = {}
+        for m in meus:
+            por_chave.setdefault((m.tipo, m.chave), []).append(m)
+        self.pares, novos = [], []
+        itens = _itens(self.tekla)
+        for t in itens:
+            m = next((q for q in por_chave.get((t.tipo, t.chave), ()) if t.chave and id(q) in livres), None)
+            if m is not None:
+                del livres[id(m)]
+                self.pares.append((m, t))
+        feitos = {id(t) for _m, t in self.pares}
+        soltos = [t for t in itens if id(t) not in feitos]
+        grupos: dict[int, list[_Item]] = {}
+        for t in soltos:
+            m = max((q for q in livres.values() if q.tipo == t.tipo), key=lambda q: _semelhanca(q, t), default=None)
+            if m is not None and _juntos(m, t) >= 0.5:
+                grupos.setdefault(id(m), []).append(t)
+                if t.tipo == "Viga":
+                    self.vigas_novas[t.obj.id] = m.chave[0]
+            else:
+                novos.append(t)
+        self.em_partes: set[int] = set()       # um elemento daqui em várias peças do Tekla, ou o contrário: só a seção se compara
+        for k, m in list(livres.items()):
+            grupo = grupos.get(k) or [t for t in soltos if t.tipo == m.tipo and _juntos(m, t) >= 0.5][:1]
+            if not grupo:
+                continue
+            if len(grupo) > 1 or k not in grupos:
+                self.em_partes.add(k)
+            del livres[k]
+            self.pares.append((m, grupo[0]))
+        # a viga-alavanca, a sapata e o que mais a volta não traz já estão aqui: a peça do Tekla no lugar delas não é nova
+        trazidas = {p.dados["id"] for m in meus for p in m.pecas}
+        demais = [_Lugar(d) for d in self.simulado["pecas"] if d["id"] not in trazidas]
+        novos = [t for t in novos if not demais or not all(any(_Lugar(p.dados).junto(q) for q in demais) for p in t.pecas)]
+        self.novos, self.faltam = novos, list(livres.values())
+        for m, t in self.pares:
+            if t.tipo == "Viga":
+                self.vigas_novas[t.obj.id] = m.chave[0]
+
+    # --- quem mudou -------------------------------------------------------------------------------------------------
+    def _lados(self, m: _Item, t: _Item) -> tuple[bool, bool]:
+        """(mudou no Tekla, mudou no Estructo). A peça sem marca foi feita no Tekla, ou é de outra obra: vale o Tekla."""
+        if t.chave != m.chave or not all(p.dados.get("base") for p in t.pecas):
+            return True, False
+        la = any(not iguais(marca(p.dados), p.dados["base"]) for p in t.pecas)
+        lidas = {p.dados["id"]: p.dados["base"] for p in t.pecas}
+        minhas = {p.dados["id"] for p in m.pecas}
+        aqui = lidas.keys() != minhas or any(not iguais(self.agora[i]["base"], b) for i, b in lidas.items())
+        return la, aqui
+
+    def comparar(self) -> None:
+        for m, t in self.pares:
+            la, aqui = self._lados(m, t)
+            if not la:
+                continue
+            campos = list(COMPARA[t.tipo](self, m, t))
+            if id(m) in self.em_partes:
+                campos = [q for q in campos if q[0] in ("secao", "perfil", "poligono", "espessura")]
+            if not campos:
+                continue
+            if aqui:
+                self.conflitos += 1
+                self.linhas.append(("Conflito", f"{self._onde(m)}: mudou no Tekla ({'; '.join(f'{q[3]} {q[5]}' for q in campos)}) e também no "
+                                                "Estructo depois do envio; fica o do Estructo"))
+                continue
+            for campo, cota, valor, titulo, antes, depois in campos:
+                self.mudancas.setdefault((t.tipo, m.chave[0], campo), {})[cota] = (valor, titulo, antes, depois)
+
+    def _onde(self, item: _Item) -> str:
+        nivel = self._nivel(item.cota)
+        return f"{item.obj.nome}{f' ({nivel.nome})' if nivel else ''}"
+
+    def _pilar(self, m: _Item, t: _Item):
+        a, b = m.obj, t.obj
+        if math.dist((a.x, a.y), (b.x, b.y)) > TOL:
+            yield "posicao", None, (round(b.x, 6), round(b.y, 6)), "posição", _xy(a.x, a.y), _xy(b.x, b.y)
+        cruzado = False
+        redondo = a.forma == b.forma == "Circular"
+        if a.forma == b.forma == "Retangular":
+            giro = math.remainder(b.angulo - a.angulo, math.pi)
+            aco = any(q.perfil for q in (*a.lances, *b.lances))
+            if aco:
+                giro = math.remainder(b.angulo - a.angulo, 2 * math.pi)
+            cruzado = not aco and abs(abs(giro) - math.pi / 2) < 0.01
+            if not cruzado and abs(giro) > 0.002:
+                yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
+        elif a.forma != b.forma:
+            self.linhas.append(("Não veio", f"{a.nome}: no Tekla a seção é {b.forma.lower()} e aqui é {a.forma.lower()}; mude aqui se for o caso"))
+            return
+        la = {self._cota(self.tekla.e, q.pavimento_id): q for q in b.lances}
+        for q in a.lances:
+            c = self._cota(self.daqui.e, q.pavimento_id)
+            r = la.get(min(la, key=lambda z: abs(z - c))) if la else None
+            if r is None or min(abs(z - c) for z in la) > TOL_NIVEL:
+                continue
+            if q.perfil or r.perfil:
+                if q.perfil != r.perfil and r.perfil:
+                    yield "perfil", c, r.perfil, "perfil", q.perfil or _bh(q.b, q.h), r.perfil
+            elif a.forma == "Poligonal":
+                if Polygon(q.poligono).symmetric_difference(Polygon(r.poligono)).area > 0.01 * Polygon(q.poligono).area:
+                    yield "poligono", c, (r.b, r.h, r.poligono), "seção", _bh(q.b, q.h), _bh(r.b, r.h)
+            else:
+                rb, rh = (r.h, r.b) if cruzado else (r.b, r.h)
+                if abs(q.b - rb) > TOL or abs(q.h - rh) > TOL:
+                    yield "secao", c, (round(rb, 4), round(rh, 4)), "seção", _bh(q.b, q.h) if not redondo else _bh(q.b), (
+                        _bh(rb, rh) if not redondo else _bh(rb))
+        for campo, titulo in (("nasce_pavimento_id", "nível em que nasce"), ("morre_pavimento_id", "nível em que morre")):
+            p, q = (self._cota(e, getattr(x, campo)) for e, x in ((self.daqui.e, a), (self.tekla.e, b)))
+            if abs(p - q) > TOL_NIVEL:
+                self.linhas.append(("Não veio", f"{a.nome}: {titulo} no Tekla é {_cota(q)} e aqui é {_cota(p)}; mude aqui se for o caso"))
+
+    @staticmethod
+    def _cota(e, pav_id: str) -> float:
+        return next(p.cota for p in e.pavimentos if p.id == pav_id)
+
+    def _viga(self, m: _Item, t: _Item):
+        a, b, c = m.obj, t.obj, m.cota
+        pontos, dfs, fim = [tuple(q) for q in b.pontos], b.dfs, b.dfs_fim
+        if math.dist(a.pontos[0], pontos[0]) + math.dist(a.pontos[-1], pontos[-1]) > math.dist(a.pontos[0], pontos[-1]) + math.dist(
+                a.pontos[-1], pontos[0]):
+            pontos.reverse()                                       # lançada no Tekla no outro sentido
+            if fim is not None:
+                dfs, fim = fim, dfs
+        if len(pontos) != len(a.pontos) or any(math.dist(p, q) > TOL for p, q in zip(a.pontos, pontos)):
+            yield "pontos", c, pontos, "traçado", _linha(a.pontos), _linha(pontos)
+        if a.perfil or b.perfil:
+            if a.perfil != b.perfil and b.perfil:
+                yield "perfil", c, b.perfil, "perfil", a.perfil or _bh(a.b, a.h), b.perfil
+        elif abs(a.b - b.b) > TOL or abs(a.h - b.h) > TOL:
+            yield "secao", c, (b.b, b.h), "seção", _bh(a.b, a.h), _bh(b.b, b.h)
+        if abs(a.dfs - dfs) > TOL or abs((a.dfs if a.dfs_fim is None else a.dfs_fim) - (dfs if fim is None else fim)) > TOL:
+            yield "dfs", c, (dfs, fim), "rebaixo", f"{a.dfs * 100:.1f} cm", f"{dfs * 100:.1f} cm"
+
+    def _laje(self, m: _Item, t: _Item):
+        a, b, c = m.obj, t.obj, m.cota
+        if abs(a.espessura - b.espessura) > TOL:
+            yield "espessura", c, b.espessura, "espessura", f"{a.espessura * 100:g} cm", f"{b.espessura * 100:g} cm"
+        if abs(a.rebaixo - b.rebaixo) > TOL:
+            yield "rebaixo", c, b.rebaixo, "rebaixo", f"{a.rebaixo * 100:.1f} cm", f"{b.rebaixo * 100:.1f} cm"
+        p, q = Polygon(a.contorno), Polygon(b.contorno)
+        if p.symmetric_difference(q).area > max(0.005 * p.area, 0.02):
+            yield "contorno", c, (list(b.contorno), [self.vigas_novas.get(v, "") for v in b.vigas_contorno]), "contorno", _m2(p.area), _m2(q.area)
+        novos, saem = ([f for f in x if not any(_mesmo_furo(f, g) for g in y)] for x, y in ((b.furos, a.furos), (a.furos, b.furos)))
+        if novos or saem:
+            yield "furos", c, (novos, saem), "furos", str(len(a.furos)), str(len(b.furos))
+
+    def _barra(self, m: _Item, t: _Item):
+        a, b = m.obj, t.obj
+        invertida = math.dist(a.inicio, b.inicio) > math.dist(a.inicio, b.fim)
+        p, q = (b.fim, b.inicio) if invertida else (b.inicio, b.fim)
+        if math.dist(a.inicio, p) > TOL or math.dist(a.fim, q) > TOL:
+            yield "pontas", None, (tuple(p), tuple(q)), "posição", _linha((a.inicio, a.fim)), _linha((p, q))
+        if a.perfil != b.perfil:
+            yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
+        if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a.inicio, p) + math.dist(a.fim, q) <= 2 * TOL:
+            yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
+
+    # --- a alteração do edifício ------------------------------------------------------------------------------------
+    def aplicar(self) -> None:
+        for (tipo, ident, campo), cotas in self.mudancas.items():
+            _tipo, pav_id, _k, obj = cmd.localizar(self.e, ident)
+            grupos: dict[str, dict] = {}
+            for c, v in cotas.items():
+                grupos.setdefault(pav_id if c is None else self._nivel(c).pavimento_id, {})[c] = v
+            for pav, vindas in grupos.items():
+                valor, titulo, antes, depois = next(iter(vindas.values()))
+                onde = obj.nome
+                if None not in vindas:
+                    todas = {c for c, i in self.niveis.items() if i.pavimento_id == pav}
+                    onde += f" ({next(p.nome for p in self.e.pavimentos if p.id == pav)})"
+                    if len(todas) > 1 and (len(vindas) < len(todas) or any(v[3] != depois for v in vindas.values())):
+                        nomes = ", ".join(self._nivel(c).nome for c in sorted(vindas))
+                        self.linhas.append(("Não veio", f"{onde}: {titulo} {antes} → {depois} só em {nomes}. O pavimento se repete, e a mudança "
+                                                        "não está igual em todos; separe o pavimento aqui antes"))
+                        continue
+                novo = self._depois(ident, tipo, pav_id, obj)
+                if tipo == "Pilar" and pav:
+                    novo = next(q for q in novo.lances if q.pavimento_id == pav)
+                self._por(novo, campo, valor, onde)
+                self.linhas.append(("Muda", f"{onde}: {titulo} {antes} → {depois}"))
+
+    def _depois(self, ident, tipo, pav_id, obj):
+        if ident not in self.alterados:
+            self.alterados[ident] = cmd.Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=copy.deepcopy(obj))
+        return self.alterados[ident].depois
+
+    def _por(self, x, campo: str, valor, onde: str) -> None:
+        if campo == "posicao":
+            x.x, x.y = valor
+        elif campo == "secao":
+            x.b, x.h = valor
+        elif campo == "perfil":
+            x.perfil = valor
+            sincronizar_perfil(x)
+        elif campo == "poligono":
+            x.b, x.h, x.poligono = valor
+        elif campo == "dfs":
+            x.dfs, x.dfs_fim = valor
+        elif campo == "pontas":
+            x.inicio, x.fim = valor
+        elif campo == "contorno":
+            x.contorno = valor[0]
+            x.vigas_contorno = [v for v in valor[1] if v]
+        elif campo == "furos":
+            novos, saem = valor
+            x.furos = [*(f for f in x.furos if not any(_mesmo_furo(f, g) for g in saem)), *novos]
+            if len([f for f in saem if any(_mesmo_furo(f, g) for g in x.furos)]):
+                self.linhas.append(("Não veio", f"{onde}: um furo apagado no Tekla é uma abertura aqui; apague-a aqui"))
+        else:
+            setattr(x, campo, valor)
+
+    # --- novos no Tekla ---------------------------------------------------------------------------------------------
+    def criar(self) -> None:
+        por_pav: dict = {}
+        for t in self.novos:
+            if t.tipo in ("Pilar", "BarraMetalica"):
+                self._criar_no_edificio(t)
+                continue
+            nivel = self._nivel(t.cota)
+            if nivel is None:
+                self.linhas.append(("Não veio", f"{ROTULO[t.tipo]} {t.obj.nome}: está na cota {_cota(t.cota)}, sem pavimento aqui"))
+                continue
+            por_pav.setdefault((t.tipo, nivel.pavimento_id, _identidade(t)), []).append((t, nivel))
+        for (tipo, pav_id, _i), vindos in sorted(por_pav.items(), key=lambda q: q[0][0] != "Viga"):
+            pav = next(p for p in self.e.pavimentos if p.id == pav_id)
+            t = vindos[0][0]
+            todas = [i for i in self.niveis.values() if i.pavimento_id == pav_id]
+            if len(vindos) < len(todas):
+                self.linhas.append(("Não veio", f"{ROTULO[tipo]} {t.obj.nome}: feita só em {', '.join(n.nome for _t, n in vindos)}, e o pavimento "
+                                                f"{pav.nome} se repete; separe o pavimento aqui antes"))
+                continue
+            novo = copy.deepcopy(t.obj)
+            lista = pav.vigas if tipo == "Viga" else pav.lajes
+            novo.nome = self._nome(tipo, novo.nome, [x.nome for x in lista], pav_id)
+            if tipo == "Viga":
+                self.vigas_novas.update({v.obj.id: novo.id for v, _n in vindos})
+            else:
+                novo.vigas_contorno = [self.vigas_novas[v] for v in novo.vigas_contorno if v in self.vigas_novas]
+            self._entrada(tipo, pav, lista, novo)
+
+    def _criar_no_edificio(self, t: _Item) -> None:
+        novo = copy.deepcopy(t.obj)
+        if t.tipo == "Pilar":
+            lances = []
+            pontas = [self._nivel(self._cota(self.tekla.e, i)) for i in (novo.nasce_pavimento_id, novo.morre_pavimento_id)]
+            for q in novo.lances:
+                nivel = self._nivel(self._cota(self.tekla.e, q.pavimento_id))
+                if nivel is not None and nivel.pavimento_id not in {r.pavimento_id for r in lances}:
+                    q.pavimento_id = nivel.pavimento_id
+                    lances.append(q)
+            if None in pontas or not lances:
+                self.linhas.append(("Não veio", f"pilar {novo.nome}: nasce ou morre num nível que não existe aqui"))
+                return
+            novo.nasce_pavimento_id, novo.morre_pavimento_id = (n.pavimento_id for n in pontas)
+            novo.lances = lances
+        lista = self.e.pilares if t.tipo == "Pilar" else self.e.barras_metalicas
+        novo.nome = self._nome(t.tipo, novo.nome, [x.nome for x in lista], "")
+        self._entrada(t.tipo, None, lista, novo)
+
+    def _nome(self, tipo: str, nome: str, usados: list[str], pav_id: str) -> str:
+        usados = {*usados, *(c.objeto.nome for c in self.criados if c.tipo == tipo and c.pavimento_id == pav_id)}
+        k = 1
+        while nome in usados:
+            nome, k = f"{PREFIXOS[tipo]}{k}", k + 1
+        return nome
+
+    def _entrada(self, tipo: str, pav, lista, novo) -> None:
+        pav_id = pav.id if pav is not None else ""
+        ja = sum(c.tipo == tipo and c.pavimento_id == pav_id for c in self.criados)
+        self.criados.append(cmd.Entrada(novo.id, tipo, pav_id, len(lista) + ja, novo))
+        self.linhas.append(("Cria", f"{ROTULO[tipo]} {novo.nome}{f' ({pav.nome})' if pav is not None else ''}"))
+
+    def ausentes(self) -> None:
+        nomes = sorted({self._onde(m) if m.tipo in ("Viga", "Laje") else m.obj.nome for m in self.faltam})
+        if nomes:
+            mais = f" e mais {len(nomes) - 20}" if len(nomes) > 20 else ""
+            self.linhas.append(("Não estão no Tekla", ", ".join(nomes[:20]) + mais + ". São novos aqui ou foram apagados lá; nada foi apagado aqui"))
+
+
+COMPARA = {"Pilar": _Plano._pilar, "Viga": _Plano._viga, "Laje": _Plano._laje, "BarraMetalica": _Plano._barra}
+
+
+def _juntos(m: _Item, t: _Item) -> float:
+    """O quanto o elemento do Tekla ocupa o lugar do daqui, de 0 a 1."""
+    a, b = m.obj, t.obj
+    if m.tipo == "BarraMetalica":
+        return float(no_mesmo_lugar(a.inicio, a.fim, b.inicio, b.fim))
+    if m.tipo == "Pilar":
+        p, q = m.pecas, t.pecas
+        z = min(p[-1].z1, q[-1].z1) - max(p[0].z0, q[0].z0)
+        junto = math.dist((a.x, a.y), (b.x, b.y)) <= 0.10
+        return z / max(min(p[-1].z1 - p[0].z0, q[-1].z1 - q[0].z0), 1e-6) if junto else 0.0
+    if abs(m.cota - t.cota) > TOL_NIVEL:
+        return 0.0
+    if m.tipo == "Viga":
+        p, q = LineString(a.pontos), LineString(b.pontos)
+        return p.intersection(q.buffer(0.10, cap_style="flat")).length / max(min(p.length, q.length), 1e-6)
+    p, q = Polygon(a.contorno), Polygon(b.contorno)
+    return p.intersection(q).area / max(min(p.area, q.area), 1e-6)
+
+
+def _semelhanca(m: _Item, t: _Item) -> tuple:
+    """Para escolher entre os que estão no mesmo lugar (placas empilhadas, vigas que se emendam): o de tamanho e seção mais próximos."""
+    junto = _juntos(m, t)
+    if junto < 0.5 or m.tipo not in ("Viga", "Laje"):
+        return junto >= 0.5, junto, 0.0
+    if m.tipo == "Viga":
+        a, b = (LineString(q.obj.pontos).length for q in (m, t))
+        secao = abs(m.obj.h - t.obj.h) + abs(m.obj.b - t.obj.b)
+    else:
+        a, b = (Polygon(q.obj.contorno).area for q in (m, t))
+        secao = abs(m.obj.espessura - t.obj.espessura)
+    return True, round(junto * min(a, b) / max(a, b), 2), -secao
+
+
+def _identidade(t: _Item) -> tuple:
+    x = t.obj
+    if t.tipo == "Viga":
+        return tuple(sorted((round(p[0], 2), round(p[1], 2)) for p in x.pontos)), round(x.b, 3), round(x.h, 3), round(x.dfs, 2), x.perfil
+    c = Polygon(x.contorno)
+    return round(c.centroid.x, 2), round(c.centroid.y, 2), round(c.area, 1), round(x.espessura, 3), round(x.rebaixo, 2)
+
+
+def _mesmo_furo(f, g) -> bool:
+    p, q = Polygon(f), Polygon(g)
+    return p.symmetric_difference(q).area <= 0.02 * max(p.area, q.area)
+
+
+def _bh(*medidas) -> str:
+    return "×".join(f"{round(v * 100, 1):g}" for v in medidas)
+
+
+def _m2(v: float) -> str:
+    return f"{v:.2f} m²".replace(".", ",")
+
+
+def _cota(v: float) -> str:
+    return f"{v:+.2f} m".replace(".", ",")
+
+
+def _xy(*p) -> str:
+    return "(" + "; ".join(f"{v:.2f}".replace(".", ",") for v in p) + ")"
+
+
+def _linha(pontos) -> str:
+    return f"{_xy(*pontos[0])} a {_xy(*pontos[-1])}"
+
+
+def planejar(edificio, lido: dict, catalogo: dict | None = None, criterios=None) -> Atualizacao:
+    """A alteração do `edificio` pelo que mudou no modelo lido do Tekla (`PonteTekla ler`)."""
+    p = _Plano(edificio, lido, catalogo, criterios)
+    p.parear()
+    p.comparar()
+    p.aplicar()
+    p.criar()
+    p.ausentes()
+    alterados = tuple(x for x in p.alterados.values() if x.antes != x.depois)
+    dif = cmd.Diferenca("Atualizar pelo Tekla", edificio.id, criados=tuple(p.criados), alterados=alterados)
+    p.linhas.sort(key=lambda q: ("Muda", "Cria", "Conflito", "Não veio", "Não estão no Tekla").index(q[0]))
+    resumo = (f"{len(alterados)} elemento(s) alterado(s), {len(p.criados)} criado(s), {p.conflitos} conflito(s)" if not dif.vazia or p.conflitos
+              else "nada mudou no Tekla")
+    return Atualizacao(dif, [("Resultado", resumo), *p.linhas], p.conflitos)

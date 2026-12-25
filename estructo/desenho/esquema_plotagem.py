@@ -54,6 +54,7 @@ PARTES: dict[str, dict[str, str]] = {
              "protendida": "hachura", "protendida_listras": "hachura"},
     "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto",
              "desnivel_negativo": "hachura", "desnivel_positivo": "hachura",
+             "paineis": "linha",                       # PRE.8: painéis alveolares
              "direcao": "linha",                       # P.11a: símbolo da direção das vigotas (P.7l1: layer própria)
              # 13/12/2026 (Eng. Rodrigo): rampa com hachura laranja transparente e a linha de interrupção à meia altura
              "rampa": "hachura", "rampa_interrupcao": "linha"},
@@ -104,7 +105,7 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "protendida": "Viga protendida (fundo)", "protendida_listras": "Viga protendida (listras)",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
                 "interno": "Face menor", "estacas": "Estacas", "secao": "Seção rebatida",
-                "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)",
+                "paineis": "Painéis alveolares", "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)",
                 "enchimento_trelicada": "Bloco de EPS da treliçada", "rampa": "Rampa (hachura)",
                 "rampa_interrupcao": "Rampa (linha de interrupção)",
                 "concreto": "Hachura de concreto (agregados)"}

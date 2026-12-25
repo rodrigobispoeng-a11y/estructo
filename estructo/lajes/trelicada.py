@@ -1620,6 +1620,37 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))
 
 
+def transversais_da_faixa_larga(cubetas, direcao: str, largas, largura: float, travamentos: Sequence = ()) -> list:
+    """D-3136 (VI.11f4j): transversais da faixa maciça larga de borda da treliçada (FOR*M.GRE das OBRA-9 e OBRA-12). As pontas de todos os
+    blocos da laje dividem o comprimento em trechos, e cada trecho é uma barra no meio dele, com b = o trecho. O trecho
+    que já tem travamento até a viga não se repete. `largas`: [(lado, vigotas)], com `lado` 0 na faixa antes dos blocos e
+    1 na de depois, e as vigotas da faixa da mais perto dos blocos à mais longe.
+
+    A barra começa na primeira vigota com o centro a mais de meia `largura` do último bloco. Medido: não começa na que está a 6,5 cm
+    (vigota de 13 cm, OBRA-12), começa na que está a 8,25 cm (OBRA-9).
+
+    Devolve [(c, b, (t0, t1))], como `travamentos_dos_enchimentos`."""
+    k = 0 if direcao == "x" else 1
+    kt = 1 - k
+    pontas: list = []
+    for v in sorted(q[k] for c in cubetas for q in c.contorno):
+        if not pontas or v - pontas[-1] > DESALINHO:
+            pontas.append(v)
+    saida = []
+    for lado, vigotas in largas:
+        bloco = (max if lado else min)(q[kt] for c in cubetas for q in c.contorno)
+        inicio = next((v for v in vigotas if abs(v - bloco) > largura / 2 + DESALINHO), None)
+        if inicio is None:
+            continue
+        limite = (inicio, math.inf) if lado else (-math.inf, inicio)
+
+        def tem(c, limite=limite):
+            return any(abs(c0 - c) <= b0 / 2 and (lim is None or (lim[1] >= limite[1] if limite[1] == math.inf else lim[0] <= limite[0]))
+                       for c0, b0, lim in travamentos)
+        saida += [(round((a + b) / 2, 9), b - a, limite) for a, b in zip(pontas, pontas[1:]) if not tem((a + b) / 2)]
+    return saida
+
+
 DESALINHO = 1e-3                    # m: pontas de blocos a menos disto são a mesma (o menor degrau medido no TQS tem 2,5 cm)
 
 

@@ -2948,6 +2948,18 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             avisos.append(f"{apoio.nome}: espaçamento livre de {_n(arr.ah)} cm menor que ah,mín = "
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")
 
+    if pv.compatibilizacao:                           # D-3152: a mínima do apoio já dentro da longa do vizinho não se repete
+        longas = [b for b in barras if b.face == SUPERIOR and b.papel == PRINCIPAL and b.descricao.endswith("(longo)")]
+        for b in sorted(longas, key=lambda x: x.qtd * pm.area_barra(x.phi) * (x.s1 - x.s0)):
+            outra = next((x for x in longas if x is not b and x.s0 <= b.s0 + 1e-6 and x.s1 >= b.s1 - 1e-6
+                          and x.qtd * pm.area_barra(x.phi) >= b.qtd * pm.area_barra(b.phi) - 1e-9
+                          and x.qtd * x.mrd_barra >= b.qtd * b.mrd_barra - 1e-9), None)
+            if outra is not None:
+                longas = [x for x in longas if x is not b]
+                barras[:] = [x for x in barras if x is not b]
+                comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} superior, {b.descricao}", f"coberto por: {outra.descricao}",
+                                     "viga de compatibilização (D-3152)"))
+
     # negativos no meio do vão, um por trecho (V.5, «Vão k (negativo)», «Vão k (negativo 2)», D-2707): todas as barras
     # onde Md < 0, deslocado de aℓ do vão, mais ℓb; nas pontas da viga, o gancho calculado no apoio extremo ou o mínimo
     # na ponta livre. Trechos cujas barras se encontrariam levam uma barra só, a do maior (a barra corrida do TQS), e

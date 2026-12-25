@@ -47,7 +47,7 @@ from estructo_ui.tema.qt import icone_claro
 TITULO_PDF = "MEMORIAL DE CÁLCULO"
 SEM_RESULTADO = "Clique em Calcular (F5) antes de exportar: o detalhe e o memorial saem do último cálculo em dia."
 # classes de figura (croquis, seção, diagramas): entram no memorial como imagem
-FIGURAS = ("Croqui", "DesenhoSecao", "DiagramaTensoes", "CroquiSecao", "SecaoEsquematica", "CroquiBarra")
+FIGURAS = ("Croqui", "DesenhoSecao", "DiagramaTensoes", "CroquiSecao", "SecaoEsquematica", "CroquiBarra", "FiguraDaLigacao", "FiguraDaBarra")
 TAMANHO_FIGURA = QSize(900, 560)
 
 
@@ -124,12 +124,15 @@ class Memorial:
         self.imagens: dict[str, QImage] = {}
 
     def figura(self, w: QWidget) -> str:
-        img = QImage(TAMANHO_FIGURA, QImage.Format.Format_ARGB32)
-        img.fill(QColor("white"))
-        antes = w.size()
-        w.resize(TAMANHO_FIGURA)
-        w.render(img)
-        w.resize(antes)
+        if hasattr(w, "imagem_do_memorial"):                  # vista VTK: o `render` do Qt não a alcança
+            img = w.imagem_do_memorial(TAMANHO_FIGURA.width(), TAMANHO_FIGURA.height())
+        else:
+            img = QImage(TAMANHO_FIGURA, QImage.Format.Format_ARGB32)
+            img.fill(QColor("white"))
+            antes = w.size()
+            w.resize(TAMANHO_FIGURA)
+            w.render(img)
+            w.resize(antes)
         url = f"figura:{len(self.imagens) + 1}"
         self.imagens[url] = img
         return f"<p align='center'><img src='{url}' width='600'></p>"

@@ -23,6 +23,12 @@ LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente
 LIMITE = "deformação plástica no limite"
 SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
 TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 16, 400, 1e-3
+# Achar quais pontos de contato fecham pode levar mais iterações, e dividir a carga não ajuda: segue quem já chegou perto do equilíbrio.
+ITERACOES_PERTO, PERTO = 40, 0.02
+# Busca de cada passo: avaliações, sem montar a matriz, e a parcela de du·r com que ela se contenta.
+BUSCAS, FOLGA_BUSCA = 12, 0.5
+# Direção de Newton pelo gradiente conjugado: a folga dela e as iterações, que custam juntas menos que uma fatoração.
+TOL_DIRECAO, GRADIENTES = 1e-3, 14
 
 
 @dataclass
@@ -46,6 +52,7 @@ class Sistema:
         self.zero = [p.avaliar(np.zeros(self.n), True)[1] for p in parcelas]
         inicial = sum((an._espalhar(p.gl, k, self.n) for p, k in zip(parcelas, self.zero) if getattr(p, "no_modelo", True)),
                       sp.csr_matrix((self.n, self.n)))
+        self.lu, self.aproveitar = None, True                                   # a última fatoração da tangente e se vale tentar com ela
         self.resto = (s.K - inicial).tocsr()                                    # todos os GL, para as reações
         nl, nn = len(s.il), self.n // 6
         c, no = s.kl.tocoo(), s.il // 6
@@ -79,6 +86,29 @@ class Sistema:
         v = np.concatenate([np.concatenate([k.ravel() for k in ks])[self.ok], self.fixo])
         return sp.csc_matrix((np.bincount(self.pos, v, len(self.ind)), self.ind, self.ptr))
 
+    def direcao(self, K: sp.csc_matrix, r: np.ndarray) -> np.ndarray | None:
+        """A direção de Newton. De uma iteração para outra poucos pontos mudam de estado: a última fatoração serve de precondicionador do
+        gradiente conjugado (Saad, 2003, algoritmo 9.1), e só quando ele não basta a matriz é fatorada de novo."""
+        if self.lu is not None and self.aproveitar:
+            x, falta = np.zeros_like(r), r
+            z = self.lu.solve(falta)
+            p, rz, alvo = z, falta @ z, TOL_DIRECAO * np.linalg.norm(r)
+            for _ in range(GRADIENTES):
+                Kp = K @ p
+                pKp = p @ Kp
+                if not (rz > 0 and pKp > 0):                             # fora do caso definido positivo (ou não finito)
+                    break
+                x, falta = x + rz / pKp * p, falta - rz / pKp * Kp
+                if np.linalg.norm(falta) <= alvo:
+                    return x
+                z = self.lu.solve(falta)
+                rz, antes = falta @ z, rz
+                p = z + rz / antes * p
+        self.aproveitar = not (self.lu is not None and self.aproveitar)          # não bastou agora: a próxima fatora direto
+        self.lu = _fatorar(K)
+        x = None if self.lu is None else self.lu.solve(r)
+        return x if x is not None and np.isfinite(x).all() else None
+
     def equilibrar(self, u: np.ndarray, P: float) -> np.ndarray | None:
         """Os deslocamentos em equilíbrio com P·f, partindo de `u`, ou None."""
         alvo, il = P * self.f[self.il], self.il
@@ -86,28 +116,38 @@ class Sistema:
         fi, K = self.avaliar(u)
         r = alvo - fi
         nr = np.linalg.norm(r)
-        for _ in range(ITERACOES):
-            if nr <= TOL * escala:
-                return u
-            lu = _fatorar(K)
-            if lu is None:
+        for volta in range(ITERACOES_PERTO):
+            if volta >= ITERACOES and nr > PERTO * escala:
                 return None
-            du = lu.solve(r)
-            if not np.isfinite(du).all():
+            if nr <= TOL * escala:
+                return u if all(getattr(p, "convergiu", True) for p in self.parcelas) else None      # o equilíbrio interno também vale
+            du = self.direcao(K, r)
+            if du is None:
                 return None
             giro = du @ r
-            melhor = None
-            for a in (1.0, 0.5, 0.25, 0.1):                              # busca pela energia: du·r tem de cair (Crisfield, 9.2)
+            # busca pela energia (Crisfield, 9.2): g(a) = du·r(a) cai com `a`, e a energia é mínima em g = 0. O passo inteiro quase
+            # sempre serve; quando o contato fecha ou abre no caminho, a raiz é procurada por falsa posição (Illinois).
+            a, esq, dir_ = 1.0, (0.0, giro), None
+            for _ in range(BUSCAS):
                 ut = u.copy()
                 ut[il] += a * du
-                ft, Kt = self.avaliar(ut, a == 1.0)                      # quase sempre o passo inteiro serve
-                resta = abs(du @ (alvo - ft))
-                if melhor is None or resta < melhor[0]:
-                    melhor = resta, ut, ft, Kt
-                if resta < 0.8 * abs(giro):
+                ft, Kt = self.avaliar(ut, a == 1.0)
+                g = du @ (alvo - ft)
+                if abs(g) <= FOLGA_BUSCA * abs(giro):
                     break
-            _, u, fi, K = melhor
-            if K is None or ut is not u:                                 # o estado das parcelas tem de ser o do `u` devolvido
+                if g > 0:
+                    if dir_ is None:                                     # a energia ainda cai no passo inteiro: basta ele
+                        break
+                    if esq[0] > 0:
+                        dir_ = dir_[0], dir_[1] / 2
+                    esq = a, g
+                else:
+                    if dir_ is not None and esq[0] == 0.0:
+                        esq = 0.0, esq[1] / 2
+                    dir_ = a, g
+                a = esq[0] + (dir_[0] - esq[0]) * esq[1] / (esq[1] - dir_[1])
+            u, fi, K = ut, ft, Kt
+            if K is None:
                 fi, K = self.avaliar(u)
             r = alvo - fi
             nr = np.linalg.norm(r)

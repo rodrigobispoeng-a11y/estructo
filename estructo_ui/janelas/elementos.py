@@ -583,7 +583,7 @@ CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
-    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes(el.TIPOS_LAJE)),
+    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t != el.ALVEOLAR])),
     Propriedade("espessura", "Altura (h)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
@@ -595,6 +595,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
 # P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
 # vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
 CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
+CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_ate", "nervura_apoio", "nervura_armacao")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
 DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
@@ -605,6 +606,39 @@ DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propri
                 ajuda=AJUDA_ANGULO_VIGOTAS),
     Propriedade("nervura_vazios", "Enchimentos", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_vazios")),
 ))
+
+# PRE.8: a alveolar muda pelo painel, não pelo tipo nem pela altura; sobre base elástica ela não existe
+ARMACAO_AUTOMATICA = "\x00automatica"
+DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
+    *(p for p in DESCRICAO_LAJE.propriedades if p.chave in ("nome", "rebaixo", "nivel_auxiliar")),
+    Propriedade("tipo", "Tipo", "Seção", CALCULADO, calcular=lambda o: o.get("tipo")),
+    Propriedade("nervura_forma", "Painel", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
+    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.03, casas=1),
+    Propriedade("nervura_altura", "Altura total", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_altura")),
+    Propriedade("nervura_angulo", "Direção", "Painéis", NUMERO, grandeza="angulo", casas=1,
+                ajuda="Direção do comprimento dos painéis, do eixo x da planta, anti-horário. Mudar redistribui os painéis."),
+    Propriedade("nervura_ate", "Apoio na viga", "Painéis", ESCOLHA, opcoes=_opcoes(("Até o eixo da viga", "Passa direto pelo apoio", "Entrada fixa")),
+                ajuda="Até onde o painel vai sobre a viga. «Passa direto pelo apoio» une as lajes escolhidas que o painel atravessa."),
+    Propriedade("nervura_apoio", "Entrada na viga", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda="Quanto o painel entra na viga em «Entrada fixa» e na aba da viga em T ou L invertido. Nos outros casos, a menor "
+                      "entrada sem aviso."),
+    Propriedade("nervura_paineis", "Quantidade", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_paineis")),
+    Propriedade("nervura_ajustes", "Recortes e pontas", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_ajustes")),
+    Propriedade("nervura_tabela", "Tabela", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_tabela")),
+    Propriedade("nervura_verificacao", "Verificação", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_verificacao")),
+))
+
+
+def descricao_alveolar(lajes) -> DescricaoObjeto:
+    """PRE.8b: com a mesma tabela em todas as `lajes`, a armação dela se escolhe no painel."""
+    tabelas = [x.nervura.tabela for x in lajes]
+    if not tabelas or tabelas[0] is None or any(t != tabelas[0] for t in tabelas[1:]):
+        return DESCRICAO_LAJE_ALVEOLAR
+    opcoes = (("Automática (a mais leve que atende)", ARMACAO_AUTOMATICA), *_opcoes([a.rotulo for a in tabelas[0].armacoes]))
+    ps = DESCRICAO_LAJE_ALVEOLAR.propriedades
+    return DescricaoObjeto("Laje", "laje_alveolar", (*ps[:-1], Propriedade(
+        "nervura_armacao", "Armação", "Tabela do fabricante", ESCOLHA, opcoes=opcoes,
+        ajuda="A armação do painel na tabela do fabricante. «Automática» escolhe a mais leve que atende e guarda o nome dela."), ps[-1]))
 
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -2059,8 +2093,8 @@ class AtributosLaje(_NaOcorrencia):
     """A laje como dicionário para o inspector; os títulos numeram por planta."""
     tipo_titulo = "Laje"
 
-    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None) -> None:
-        self.laje, self.pavimento = laje, pavimento
+    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None, edificio=None) -> None:
+        self.laje, self.pavimento, self.edificio = laje, pavimento, edificio
 
     def _elemento(self):
         return self.laje
@@ -2068,11 +2102,52 @@ class AtributosLaje(_NaOcorrencia):
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
 
+    def _verificacao_alveolar(self) -> str:
+        """PRE.8b: o resultado do painel mais desfavorável da laje, na ocorrência escolhida ou em todas."""
+        from estructo.lajes import paineis_alveolares as lpa
+        from estructo.modelo import pavimento_tipo as pt
+        from estructo.modelo.pecas_alveolares import texto_da_falta, texto_do_apoio
+        if self.edificio is None or self.pavimento is None:
+            return "—"
+        paineis = []
+        for i in self.edificio.instancias_de(self.pavimento.id):
+            if self.na_ocorrencia() and i.indice != self.ocorrencia:
+                continue
+            v = lpa.verificar(self.edificio, self.pavimento.id, pt.ler(self.laje, self.pavimento.id, i.indice), i.indice)
+            if v.motivo:
+                return f"NÃO VERIFICADA: {v.motivo}"
+            paineis += v.paineis
+        p = lpa.VerificacaoLaje(paineis=paineis).pior
+        if p is None or p.motivo:
+            return f"NÃO VERIFICADA: {p.motivo if p else 'sem painéis'}"
+        if not p.ok:
+            return f"NÃO ATENDE: {texto_da_falta(p)}"
+        curto = next((x for x in paineis if x.apoio_curto), None)
+        return f"Atende, {100 * p.aproveitamento:.0f} % da tabela" + (f"; {texto_do_apoio(curto)}" if curto else "")
+
     def get(self, chave: str, padrao: Any = None) -> Any:
         n = self.laje.nervura
         if chave.startswith("nervura_"):                 # P.11a
             if n is None:
                 return padrao
+            if n.painel is not None and chave == "nervura_forma":           # PRE.8
+                return f"{n.painel.nome} {n.painel.fabricante}".strip()
+            if chave == "nervura_altura":
+                return f"{self.laje.espessura * 100:g} cm".replace(".", ",")
+            if chave in ("nervura_apoio", "nervura_ate"):
+                from estructo.modelo.alveolares import criterios_guardados
+                return getattr(criterios_guardados(n), chave[8:])
+            if chave == "nervura_ajustes":
+                return f"{len(n.ajustes)} {'ajustes' if len(n.ajustes) > 1 else 'ajuste'} à mão" if n.ajustes else "Automáticos"
+            if chave == "nervura_armacao":
+                return n.armacao
+            if chave == "nervura_tabela":
+                from estructo.modelo.tabelas_alveolares import nome_da_tabela
+                return nome_da_tabela(n.tabela) if n.tabela is not None else "Nenhuma"
+            if chave == "nervura_verificacao":
+                return self._verificacao_alveolar()
+            if chave == "nervura_paineis":
+                return str(len(n.paineis))
             if chave == "nervura_forma":
                 return n.forma.nome or "—"
             if chave == "nervura_capa":

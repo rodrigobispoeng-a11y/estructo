@@ -1,0 +1,895 @@
+"""MET.13: calculadora de ligação metálica (Calculadora › Aço › Ligação metálica, `calculadora.ligacao_metalica`).
+
+A ligação fica em 3D no centro. À direita, em «Modelagem», a árvore de barras, esforços e operações e as propriedades do item escolhido; em
+«Verificação», o resumo e as tabelas de chapas, parafusos e soldas com a conta aberta da linha escolhida. Clicar numa peça do 3D escolhe o item
+ou a linha dela. A geometria se redesenha enquanto se edita; a análise por elementos finitos (`aco.ligacao_mef`) roda no Calcular, fora da
+linha da interface. A tela só monta a entrada e converte unidades.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from estructo import unidades as un
+from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacoes as lig
+from estructo.aco.materiais import ACOS
+from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.secoes import secao
+from estructo.modelo import perfis_metalicos as pf
+from estructo_ui import tema
+from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.ferramenta_isolada import (
+    ATUALIZADO,
+    FALHA,
+    CabecalhoFerramenta,
+    FaixaEstado,
+    FaixaInfo,
+    aplicar_estilo,
+    botao_calcular,
+    campo_numero,
+    cartao,
+    marcar_desatualizado,
+    secao_formulario,
+)
+from estructo_ui.janelas import vista_ligacao as vl
+from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _tabela
+
+from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
+from estructo_ui.tema.qt import pintar
+
+RASGAMENTO = "Rasgamento em bloco"
+# D-3053, aberta; vale também no memorial
+NOTA_RASGAMENTO = ("Rasgamento (D-3054): entra a resultante de cada grupo de parafusos, sem o momento dele, o que é contra a segurança em grupo que gira; "
+                   "força inclinada soma as duas direções em quadratura.")
+NOTA_ATRITO = "Atrito (D-3054): deslizamento em serviço, com 70 % das forças de cálculo e furo-padrão."
+NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cordões dela, e a média de 50 a 60 mm mais carregada é a conferida. O momento da chapa em "
+               "torno do cordão não entra na conta: em chapa que gira na solda, deixe folga ou use penetração total.")
+
+GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO = "geometria", "uso", "deformacao", "von_mises", "deslocamento"
+VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),
+          ("Deformação", DEFORMACAO, "Deformação equivalente das chapas, de zero ao limite"),
+          ("Tensão equivalente", VON_MISES, "Tensão de von Mises, a maior das duas faces"),
+          ("Deslocamento", DESLOCAMENTO, "Módulo do deslocamento"))
+MODELAGEM, VERIFICACAO = 0, 1
+VIGA, PILAR, ESFORCOS_ITEM, CHAPA, ENRIJECEDORES, PARAFUSOS, SOLDAS, ANALISE = (
+    "viga", "pilar", "esforcos", "chapa", "enrijecedores", "parafusos", "soldas", "analise")
+COM_PILAR = lt.COM_PILAR
+NENHUMA, REAL, AMPLIADA = "nenhuma", "real", "ampliada"
+ESFORCOS = ("N", "Vy", "Vz", "Mx", "My", "Mz")
+RAIZ2 = math.sqrt(2)
+
+
+def _numeros(texto: str, campo: str) -> list[float]:
+    try:
+        v = [un.ler_numero(t) for t in texto.replace("/", ";").split(";") if t.strip()]
+    except ValueError:
+        raise lm.LigacaoInvalida(f"{campo}: «{texto}» não é uma lista de números separados por ponto e vírgula") from None
+    if not v:
+        raise lm.LigacaoInvalida(f"{campo}: informe ao menos um valor")
+    return v
+
+
+def _lista(v) -> str:
+    return "; ".join(un.formatar_numero(x, 0 if abs(x - round(x)) < 1e-6 else 1) for x in v)
+
+
+class CalculadoraLigacaoMetalica(QWidget):
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Calculadora de ligação metálica")
+        self.resize(1680, 1000)
+        aplicar_estilo(self, so_folha=True)
+        self.resultado: lm.Resultado | None = None
+        self._malha = None
+        self.item = VIGA
+        self._itens = {}
+        self.casos_de_exemplo = True                          # até o usuário mexer nos esforços
+        self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
+        self._preenchendo = self._enquadrar = True
+
+        entrada = self._montar_entrada()
+        rolagem = QScrollArea()
+        rolagem.setWidget(entrada)
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setMinimumWidth(480)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rolagem = rolagem
+        self.divisor = QSplitter()
+        self.divisor.addWidget(self._montar_vista())
+        self.divisor.addWidget(self._montar_painel(rolagem))
+        self.divisor.setStretchFactor(0, 1)
+        self.divisor.setSizes([930, 730])
+
+        cabecalho = CabecalhoFerramenta("Calculadora de ligação metálica")
+        self.sugerir_bt = QPushButton("Sugerir medidas")
+        self.sugerir_bt.setObjectName("botaoSugerirLigacao")
+        self.sugerir_bt.setMinimumHeight(40)
+        self.sugerir_bt.setToolTip("Volta chapas, furos e soldas às medidas usuais para os perfis escolhidos. Não dimensiona: confira no Calcular")
+        self.sugerir_bt.clicked.connect(lambda *_: self.sugerir())
+        cabecalho.adicionar_acao(self.sugerir_bt)
+        self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
+        self.exportador = Exportador(self, "Calculadora de ligação metálica", nome=lambda: self.nome.text().strip(),
+                                     memorial=self._lados_do_memorial).no_cabecalho(cabecalho)
+        self.exportador.botao_dxf.hide()                           # ainda não há detalhe da ligação
+        corpo = QWidget()
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · chapas por elementos finitos com aço elastoplástico (NBR 8800:2024)",
+                               f"mm · {self.u_f} · {self.u_m}"))
+        cc.addWidget(self.divisor, 1)
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(cabecalho)
+        raiz.addWidget(corpo, 1)
+
+        self._espera = QTimer(self)
+        self._espera.setSingleShot(True)
+        self._espera.setInterval(300)
+        self._espera.timeout.connect(self.atualizar_previa)
+        self._preenchendo = False
+        self.sugerir()
+        self._ligar(entrada)
+        self.atualizar_previa()
+        self.vista.vista_inicial()
+        if calcular_ao_abrir:
+            self.calcular()
+
+    # --- montagem ----------------------------------------------------------------------------------------------------
+    def _perfis(self, atual: str) -> QComboBox:
+        c = QComboBox()
+        c.setMaxVisibleItems(18)
+        c.addItems([p.nome for p in pf.catalogo().values() if p.familia in (pf.W_HP, *pf.SOLDADO.values())])
+        c.setCurrentText(atual)
+        return c
+
+    def _acos(self, atual: str = "ASTM A572 Gr. 50") -> QComboBox:
+        c = QComboBox()
+        for a in ACOS:
+            c.addItem(f"{a.nome} (fy {a.fy:g})", a.nome)
+        c.setCurrentIndex(c.findData(atual))
+        return c
+
+    def _montar_entrada(self) -> QWidget:
+        self.nome = QLineEdit("L1")
+        self.tipo = QComboBox()
+        for chave, rotulo in lt.TIPOS.items():
+            self.tipo.addItem(rotulo, chave)
+        self.viga, self.pilar = self._perfis("W 310 × 38,7"), self._perfis("W 250 × 73,0")
+        self.aco_viga, self.aco_pilar, self.aco_chapa = self._acos(), self._acos(), self._acos()
+
+        mm = lambda lo, hi, v, casas=1: campo_numero(lo, hi, v, casas, "mm")  # noqa: E731
+        self.t_chapa, self.t_tala = mm(3, 100, 16), mm(3, 100, 12.5)
+        self.sobra_sup, self.sobra_inf, self.sobra_lat = mm(0, 500, 10, 0), mm(0, 500, 10, 0), mm(0, 300, 10, 0)
+        self.sobra_sup.setToolTip("Quanto a chapa passa da mesa de cima da viga")
+        self.sobra_inf.setToolTip("Quanto a chapa passa da mesa de baixo da viga")
+        self.altura_chapa, self.largura_chapa = mm(40, 2000, 200, 0), mm(30, 500, 90, 0)
+        self.folga = mm(0, 50, 10, 0)
+        self.folga.setToolTip("Entre a ponta da viga e a face do pilar, ou entre as duas pontas na emenda")
+        self.enrijecedores = mm(0, 50, 9.5)
+        self.enrijecedores.setSpecialValueText("sem enrijecedores")
+        self.enrijecedores.setToolTip("Espessura das quatro chapas entre as mesas do pilar, na altura das mesas da viga")
+
+        self.diametro = QComboBox()
+        for d in lig.DIAMETROS:
+            self.diametro.addItem(self._bitola(d), d)
+        self.classe = QComboBox()
+        self.classe.addItems([c.nome for c in lig.CLASSES])
+        self.aperto = QComboBox()
+        self.aperto.addItem("Normal, por contato", 0.0)
+        for nome, mu in lig.ATRITO.items():
+            self.aperto.addItem(f"Atrito · {nome[:1].lower() + nome[1:]} (μ = {un.formatar_numero(mu, 2)})", mu)
+        self.aperto.setToolTip("Por atrito, o parafuso é apertado com a protensão da norma (A325 ou A490) e a ligação não pode deslizar em serviço")
+        self.alturas, self.colunas = QLineEdit(), QLineEdit()
+        self.alturas.setToolTip("Altura de cada fila a partir do meio da viga, para cima positiva, separadas por ponto e vírgula")
+        self.gabarito = mm(20, 1000, 100, 0)
+        self.gabarito.setToolTip("Distância entre as duas colunas de parafusos, uma de cada lado da alma")
+        self.mesa_colunas, self.gabarito_mesa = QLineEdit(), mm(20, 1000, 90, 0)
+        self.mesa_colunas.setToolTip("Distância de cada fila à ponta da viga, separadas por ponto e vírgula; repetem-se do outro lado")
+
+        self.perna_mesa, self.perna_alma = mm(3, 40, 7), mm(3, 40, 5)
+        self.eletrodo = QComboBox()
+        for nome, fw in lig.ELETRODOS.items():
+            self.eletrodo.addItem(f"{nome} ({fw:g} MPa)", fw)
+        self.eletrodo.setCurrentIndex(1)
+
+        self.casos = QTableWidget(0, 1 + len(ESFORCOS))
+        self.casos.setObjectName("tabelaCasosLigacao")
+        self.casos.setHorizontalHeaderLabels(["Caso", *(f"{e}\n({self.u_f if e[0] in 'NV' else self.u_m})" for e in ESFORCOS)])
+        self.casos.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.casos.verticalHeader().setVisible(False)
+        self.casos.verticalHeader().setDefaultSectionSize(32)
+        self.casos.setMinimumHeight(150)
+        mais, menos = QPushButton("Acrescentar caso"), QPushButton("Tirar o caso")
+        mais.clicked.connect(lambda *_: self.acrescentar_caso())
+        menos.clicked.connect(lambda *_: self.tirar_caso())
+        botoes = QWidget()
+        lb = QHBoxLayout(botoes)
+        lb.setContentsMargins(0, 0, 0, 0)
+        lb.addWidget(mais)
+        lb.addWidget(menos)
+        lb.addStretch(1)
+        nota = QLabel("Valores de cálculo, na face do pilar ou no meio da emenda. N positivo é tração; Vz negativo aponta para baixo; "
+                      "My positivo traciona a mesa de cima.")
+        nota.setWordWrap(True)
+        nota.setObjectName("textoSecundario")
+        self._escrever_caso("ELU 1", self._caso_de_exemplo())
+
+        self.elemento = mm(15, 100, 35, 0)
+        self.elemento.setToolTip("Lado dos elementos longe dos furos. Menor dá mais detalhe e demora mais")
+        self.limite = campo_numero(0.5, 15.0, 5.0, 1, "%")
+        self.limite.setToolTip("Maior deformação equivalente aceita nas chapas; 5 % é o usual")
+
+        self.secoes = {
+            VIGA: secao_formulario("Viga", "I", (("Perfil", self.viga), ("Aço", self.aco_viga))),
+            PILAR: secao_formulario("Pilar", "I", (("Perfil", self.pilar), ("Aço", self.aco_pilar))),
+            ESFORCOS_ITEM: secao_formulario("Esforços", "↧", ((None, self.casos), (None, botoes), (None, nota))),
+            CHAPA: secao_formulario("Chapa", "▭", (
+                ("Aço das chapas", self.aco_chapa), ("Espessura", self.t_chapa), ("Sobra em cima", self.sobra_sup), ("Sobra embaixo", self.sobra_inf),
+                ("Sobra dos lados", self.sobra_lat), ("Altura", self.altura_chapa), ("Largura", self.largura_chapa),
+                ("Folga", self.folga), ("Espessura das talas das mesas", self.t_tala))),
+            ENRIJECEDORES: secao_formulario("Enrijecedores do pilar", "▤", (("Espessura", self.enrijecedores),)),
+            PARAFUSOS: secao_formulario("Parafusos", "⬡", (
+                ("Diâmetro", self.diametro), ("Classe", self.classe), ("Aperto", self.aperto), ("Alturas das filas (mm)", self.alturas),
+                ("Entre colunas", self.gabarito), ("Colunas (mm)", self.colunas), ("Filas nas mesas (mm)", self.mesa_colunas),
+                ("Entre colunas nas mesas", self.gabarito_mesa))),
+            SOLDAS: secao_formulario("Soldas de filete", "◣", (
+                ("Perna nas mesas", self.perna_mesa), ("Perna nas almas e chapas", self.perna_alma), ("Eletrodo", self.eletrodo))),
+            ANALISE: secao_formulario("Análise", "⚙", (("Tamanho do elemento", self.elemento), ("Limite de deformação", self.limite)))}
+        self.erro = QLabel()
+        self.erro.setWordWrap(True)
+        self.erro.setObjectName("textoErro")
+        self.erro.hide()
+        entrada = QWidget()
+        col = QVBoxLayout(entrada)
+        col.setContentsMargins(0, 0, 6, 0)
+        col.setSpacing(10)
+        for s in self.secoes.values():
+            col.addWidget(s)
+        col.addStretch(1)
+        return entrada
+
+    @staticmethod
+    def _bitola(d: float) -> str:
+        pol = {12.7: '1/2"', 15.9: '5/8"', 19.05: '3/4"', 22.2: '7/8"', 25.4: '1"', 28.6: '1 1/8"', 31.8: '1 1/4"', 38.1: '1 1/2"'}
+        return f"{pol[d]} ({un.formatar_numero(d, 1)} mm)" if d in pol else f"M{d:g}"
+
+    def _montar_vista(self) -> QWidget:
+        self.estado = FaixaEstado()
+        self.vista = vl.VistaLigacao()
+        self.vista.pecaClicada.connect(self.escolher)
+        self.caso = QComboBox()
+        self.caso.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.caso.setToolTip("Caso de esforços da deformada, das forças e das cores; a verificação geral mostra o pior de todos os casos")
+        self.deformada = QComboBox()
+        self.deformada.setToolTip("Ampliada: o maior deslocamento aparece com 1/12 do tamanho da ligação")
+        for rotulo, chave in (("Sem deformada", NENHUMA), ("Deformada real", REAL), ("Deformada ampliada", AMPLIADA)):
+            self.deformada.addItem(rotulo, chave)
+        self.ver_malha, self.ver_forcas = QCheckBox("Malha"), QCheckBox("Forças nos parafusos")
+        self.ver_forcas.setToolTip("Escreve a tração de cada parafuso ao lado dele")
+        self.botoes_vista: dict[str, QPushButton] = {}
+        grupo = QButtonGroup(self)
+        cores = QHBoxLayout()
+        cores.setSpacing(6)
+        for rotulo, chave, dica in VISTAS:
+            b = QPushButton(rotulo)
+            b.setCheckable(True)
+            b.setObjectName("botaoEsquema")
+            b.setToolTip(dica)
+            grupo.addButton(b)
+            self.botoes_vista[chave] = b
+            b.clicked.connect(lambda _=False, c=chave: self.ver(c))
+            cores.addWidget(b)
+        cores.addStretch(1)
+        cores.addWidget(self.caso)
+        self.qual = USO
+        self.botoes_vista[USO].setChecked(True)
+        opcoes = QHBoxLayout()
+        opcoes.setSpacing(12)
+        for w in (self.deformada, self.ver_malha, self.ver_forcas):
+            opcoes.addWidget(w)
+        opcoes.addStretch(1)
+        for w in (self.caso, self.deformada):
+            w.currentIndexChanged.connect(lambda *_: self.redesenhar())
+        for w in (self.ver_malha, self.ver_forcas):
+            w.toggled.connect(lambda *_: self.redesenhar())
+        self.barra_resultados = QWidget()
+        cb = QVBoxLayout(self.barra_resultados)
+        cb.setContentsMargins(0, 0, 0, 0)
+        cb.setSpacing(6)
+        cb.addLayout(cores)
+        cb.addLayout(opcoes)
+        pintar(self.barra_resultados, _estilo_dos_botoes)
+        caixa = QWidget()
+        cv = QVBoxLayout(caixa)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.addWidget(self.barra_resultados)
+        cv.addWidget(self.vista, 1)
+        lado = QWidget()
+        ld = QVBoxLayout(lado)
+        ld.setContentsMargins(0, 0, 0, 0)
+        ld.addWidget(self.estado)
+        ld.addWidget(self.erro)
+        ld.addWidget(cartao(caixa), 1)
+        return lado
+
+    def _montar_painel(self, propriedades: QWidget) -> QWidget:
+        self.arvore = QTreeWidget()
+        self.arvore.setObjectName("arvoreLigacao")
+        self.arvore.setHeaderHidden(True)
+        self.arvore.setFixedHeight(292)
+        self.arvore.currentItemChanged.connect(lambda i, _a: self._item_escolhido(i))
+        modelo = secao_formulario("Ligação", "⌗", (("Nome", self.nome), ("Modelo", self.tipo)))
+        self.secao_ligacao = modelo
+        pagina = QWidget()
+        cp = QVBoxLayout(pagina)
+        cp.setContentsMargins(0, 6, 0, 0)
+        cp.setSpacing(8)
+        cp.addWidget(modelo)
+        cp.addWidget(self.arvore)
+        cp.addWidget(propriedades, 1)
+
+        self.resumo = _tabela("tabelaResumoLigacao", ("Resumo", "Valor", "Limite", "Situação"))
+        self.resumo.setFixedHeight(5 * 32 + 44)
+        self.chapas = _tabela("tabelaChapasLigacao", ("Chapa", "t (mm)", "fyd (MPa)", "Tensão", "Deformação", "Rasgamento", "Caso", "Situação"))
+        self.parafusos = _tabela("tabelaParafusosLigacao", ("Parafuso", "Tração", "Corte", "Ut", "Uv", "Ut+v", "Uc", "Caso", "Situação"))
+        self.soldas = _tabela("tabelaSoldasLigacao", ("Cordão", "a (mm)", "Força", "Ângulo", "Uso", "Caso", "Situação"))
+        for j, dica in enumerate(("", "Força de tração", "Força cortante no plano mais carregado", "Aproveitamento na tração",
+                                  "Aproveitamento no corte", "Tração e corte combinados", "Pressão de contato no furo")):
+            self.parafusos.horizontalHeaderItem(j).setToolTip(dica)
+        self.chapas.horizontalHeaderItem(5).setToolTip("Rasgamento em bloco na região dos furos. «Não solta»: nenhum bloco tem saída por borda livre")
+        self.soldas.horizontalHeaderItem(2).setToolTip("No trecho de 50 mm mais carregado do cordão")
+        self.soldas.horizontalHeaderItem(3).setToolTip("Entre a força e o eixo do cordão")
+        self.abas = QTabWidget()
+        self._tabelas = {vl.CHAPAS: self.chapas, vl.PARAFUSOS: self.parafusos, vl.SOLDAS: self.soldas}
+        for nome, t in self._tabelas.items():
+            self.abas.addTab(t, nome)
+            t.setToolTip("Clique numa linha para ver a peça no 3D e a conta dela embaixo")
+            t.itemSelectionChanged.connect(lambda n=nome: self._linha_escolhida(n))
+        self.conta = _tabela("tabelaContaLigacao", ("Conta da linha escolhida", "Grandeza", "Valor", "NBR 8800"))
+        self.figura = FiguraDaLigacao(self.vista)
+        self.nota = QLabel()
+        self.nota.setObjectName("textoSecundario")
+        self.nota.setWordWrap(True)
+        self.nota.hide()
+        verificacao = QWidget()
+        lv = QVBoxLayout(verificacao)
+        lv.setContentsMargins(0, 6, 0, 0)
+        lv.setSpacing(8)
+        lv.addWidget(self.resumo)
+        lv.addWidget(self.nota)
+        lv.addWidget(self.figura)
+        lv.addWidget(self.abas, 5)
+        lv.addWidget(self.conta, 4)
+        self.pagina_verificacao = verificacao
+
+        self.modos = QTabWidget()
+        self.modos.setObjectName("modosLigacao")
+        self.modos.addTab(pagina, "Modelagem")
+        self.modos.addTab(verificacao, "Verificação")
+        self.modos.setMinimumWidth(500)
+        self.modos.currentChanged.connect(lambda *_: self.redesenhar())
+        return self.modos
+
+    # --- árvore ------------------------------------------------------------------------------------------------------
+    def _montar_arvore(self) -> None:
+        """Barras, esforços e operações da ligação escolhida, como na sequência de fabricação."""
+        t, atual = self.tipo.currentData(), self.item
+        ops = [(CHAPA, {lt.TOPO: "Chapa de topo", lt.EMENDA_TOPO: "Chapas de topo", lt.CHAPA_SIMPLES: "Chapa simples",
+                        lt.EMENDA_TALAS: "Talas", lt.CANTONEIRAS: "Cantoneiras"}.get(t)), (PARAFUSOS, "Parafusos" if t != lt.SOLDADA else None),
+               (SOLDAS, "Soldas" if t not in (lt.EMENDA_TALAS, lt.CANTONEIRAS) else None),
+               (ENRIJECEDORES, "Enrijecedores do pilar" if t in COM_PILAR else None)]
+        ramos = (("Barras", [(VIGA, "Viga"), (PILAR, "Pilar" if t in COM_PILAR else None)]), ("Esforços", [(ESFORCOS_ITEM, "Casos de cálculo")]),
+                 ("Operações", ops), ("Análise", [(ANALISE, "Malha e limite")]))
+        self.arvore.blockSignals(True)
+        self.arvore.clear()
+        self._itens: dict[str, QTreeWidgetItem] = {}
+        for ramo, filhos in ramos:
+            pai = QTreeWidgetItem([ramo])
+            fonte = pai.font(0)
+            fonte.setBold(True)
+            pai.setFont(0, fonte)
+            pai.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.arvore.addTopLevelItem(pai)
+            for chave, rotulo in filhos:
+                if rotulo:
+                    self._itens[chave] = f = QTreeWidgetItem([rotulo])
+                    f.setData(0, Qt.ItemDataRole.UserRole, chave)
+                    pai.addChild(f)
+            pai.setExpanded(True)
+        self.arvore.blockSignals(False)
+        self.escolher_item(atual if atual in self._itens else VIGA)
+
+    def _detalhar_arvore(self) -> None:
+        """O resumo de cada item ao lado do nome dele."""
+        textos = {VIGA: self.viga.currentText(), PILAR: self.pilar.currentText(), ESFORCOS_ITEM: f"{self.casos.rowCount()}",
+                  PARAFUSOS: f"{self.diametro.currentText()} {self.classe.currentText()}", CHAPA: self.t_chapa.text(),
+                  SOLDAS: f"perna {self.perna_alma.text()}", ENRIJECEDORES: self.enrijecedores.text(), ANALISE: self.elemento.text()}
+        for k, i in self._itens.items():
+            i.setText(0, f"{i.text(0).split('  ·  ')[0]}  ·  {textos[k]}")
+
+    def _item_escolhido(self, i) -> None:
+        chave = i.data(0, Qt.ItemDataRole.UserRole) if i is not None else None
+        if chave:
+            self.item = chave
+            for k, sec in self.secoes.items():
+                sec.setVisible(k == chave)
+
+    def escolher_item(self, chave: str) -> None:
+        self.arvore.setCurrentItem(self._itens[chave])
+        self._item_escolhido(self._itens[chave])
+
+    def _ligar(self, entrada: QWidget) -> None:
+        for w in entrada.findChildren(QDoubleSpinBox):
+            w.valueChanged.connect(self._entrada_mudou)
+        for w in (self.aco_viga, self.aco_pilar, self.aco_chapa, self.diametro, self.classe, self.aperto, self.eletrodo):
+            w.currentIndexChanged.connect(self._entrada_mudou)
+        for w in (self.tipo, self.viga, self.pilar):
+            w.currentIndexChanged.connect(lambda *_: self.sugerir())
+        for w in (self.alturas, self.colunas, self.mesa_colunas):
+            w.textChanged.connect(self._entrada_mudou)
+        self.casos.itemChanged.connect(self._casos_mudaram)
+
+    # --- entrada -----------------------------------------------------------------------------------------------------
+    def _mostrar_campos_do_tipo(self) -> None:
+        t = self.tipo.currentData()
+        cant = t == lt.CANTONEIRAS
+        topo, alma, talas = t in (lt.TOPO, lt.EMENDA_TOPO), t in (lt.CHAPA_SIMPLES, lt.EMENDA_TALAS) or cant, t == lt.EMENDA_TALAS
+        visiveis = {
+            CHAPA: {self.sobra_sup: topo, self.sobra_inf: topo, self.sobra_lat: topo, self.altura_chapa: alma,
+                    self.largura_chapa: cant or t == lt.CHAPA_SIMPLES, self.folga: alma, self.t_tala: talas},
+            PARAFUSOS: {self.gabarito: topo or cant, self.colunas: alma, self.mesa_colunas: talas, self.gabarito_mesa: talas},
+            SOLDAS: {self.perna_mesa: t in (lt.TOPO, lt.SOLDADA, lt.EMENDA_TOPO)}}
+        for nome, campos in visiveis.items():
+            form = self.secoes[nome].layout_conteudo.itemAt(0).layout()
+            for w, sim in campos.items():
+                form.setRowVisible(w, sim)
+                rotulo = {self.largura_chapa: ("Largura", "Aba"), self.gabarito: ("Entre colunas", "Entre colunas no pilar"),
+                          self.colunas: ("Colunas (mm)", "Colunas na viga (mm)")}.get(w)
+                if rotulo:
+                    form.labelForField(w).setText(rotulo[cant])
+        self._montar_arvore()
+
+    def _barras(self) -> tuple[lt.Barra, lt.Barra]:
+        aco = lambda c: lm.Aco(c.currentData(), buscar_aco(c.currentData()).fy, buscar_aco(c.currentData()).fu)  # noqa: E731
+        return (lt.Barra("Viga", secao(self.viga.currentText()), aco(self.aco_viga)),
+                lt.Barra("Pilar", secao(self.pilar.currentText()), aco(self.aco_pilar)))
+
+    def sugerir(self) -> None:
+        """As medidas usuais para o tipo e os perfis escolhidos, nos campos."""
+        p = lt.sugerir(self.tipo.currentData(), *self._barras())
+        self._preenchendo = self._enquadrar = True
+        if self.casos_de_exemplo:
+            self.casos.setRowCount(0)
+            self._escrever_caso("ELU 1", self._caso_de_exemplo())
+        for w, v in ((self.t_chapa, p.t_chapa), (self.t_tala, p.t_tala), (self.sobra_sup, p.sobra_sup), (self.sobra_inf, p.sobra_inf),
+                     (self.sobra_lat, p.sobra_lat), (self.altura_chapa, p.altura_chapa), (self.largura_chapa, p.largura_chapa), (self.folga, p.folga),
+                     (self.enrijecedores, p.enrijecedores), (self.perna_mesa, p.solda_mesa * RAIZ2), (self.perna_alma, p.solda_alma * RAIZ2)):
+            w.setValue(v)
+        self.diametro.setCurrentIndex(max(self.diametro.findData(p.furos.d), 0))
+        self.classe.setCurrentText(p.furos.classe)
+        pos = p.furos.posicoes
+        if p.tipo in (lt.TOPO, lt.EMENDA_TOPO):
+            self.gabarito.setValue(2 * max(abs(y) for y, _ in pos))
+        elif pos:
+            self.colunas.setText(_lista(sorted({x for x, _ in pos})))
+        if pos:
+            self.alturas.setText(_lista(sorted({z for _, z in pos}, reverse=True)))
+        if p.tipo == lt.CANTONEIRAS:
+            self.gabarito.setValue(2 * max(abs(y) for y, _ in p.furos_mesa.posicoes))
+        elif p.furos_mesa.posicoes:
+            self.mesa_colunas.setText(_lista(sorted({x for x, _ in p.furos_mesa.posicoes})))
+            self.gabarito_mesa.setValue(2 * max(abs(y) for _, y in p.furos_mesa.posicoes))
+        self._preenchendo = False
+        self._mostrar_campos_do_tipo()
+        self._entrada_mudou()
+        self._enquadrar = True
+
+    def _caso_de_exemplo(self) -> list[float]:
+        """Esforços de partida: cortante de 60 kN e, fora da chapa simples e das cantoneiras, 60 kN·m."""
+        m = 0.0 if self.tipo.currentData() in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) else 60.0
+        return [0.0, 0.0, un.de_interna(-60, "forca", self.u_f), 0.0, un.de_interna(m, "momento", self.u_m), 0.0]
+
+    def _escrever_caso(self, nome: str, valores) -> None:
+        i = self.casos.rowCount()
+        self.casos.insertRow(i)
+        self.casos.setItem(i, 0, QTableWidgetItem(nome))
+        for j, v in enumerate(valores):
+            item = QTableWidgetItem(un.formatar_numero(v, 2))
+            item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.casos.setItem(i, j + 1, item)
+
+    def acrescentar_caso(self) -> None:
+        self._escrever_caso(f"ELU {self.casos.rowCount() + 1}", [0.0] * 6)
+        self._casos_mudaram()
+
+    def tirar_caso(self) -> None:
+        if self.casos.rowCount() > 1:
+            self.casos.removeRow(self.casos.currentRow() if self.casos.currentRow() >= 0 else self.casos.rowCount() - 1)
+            self._casos_mudaram()
+
+    def _casos(self) -> dict[str, tuple[float, ...]]:
+        r = {}
+        for i in range(self.casos.rowCount()):
+            texto = [(self.casos.item(i, j).text().strip() if self.casos.item(i, j) else "") for j in range(1 + len(ESFORCOS))]
+            nome = texto[0] or f"ELU {i + 1}"
+            if nome in r:
+                raise lm.LigacaoInvalida(f"há dois casos com o nome «{nome}»")
+            v = []
+            for e, t in zip(ESFORCOS, texto[1:]):
+                g = "forca" if e[0] in "NV" else "momento"
+                try:
+                    v.append(un.para_interna(un.ler_numero(t) if t else 0.0, g, self.u_f if g == "forca" else self.u_m))
+                except ValueError:
+                    raise lm.LigacaoInvalida(f"{nome}, {e}: «{t}» não é um número") from None
+            r[nome] = tuple(v)
+        return r
+
+    def dados(self) -> lt.Parametros:
+        t = self.tipo.currentData()
+        viga, pilar = self._barras()
+        a = buscar_aco(self.aco_chapa.currentData())
+        fur = lambda pos: lt.Furacao(self.diametro.currentData(), self.classe.currentText(), posicoes=pos, atrito=self.aperto.currentData())  # noqa: E731
+        furos, mesa = fur([]), fur([])
+        if t != lt.SOLDADA:
+            zs = sorted(_numeros(self.alturas.text(), "Alturas das filas"))
+            meio = self.gabarito.value() / 2
+            ys = (-meio, meio) if t in (lt.TOPO, lt.EMENDA_TOPO) else _numeros(self.colunas.text(), "Colunas")
+            furos = fur([(y, z) for z in zs for y in ys])
+        if t == lt.CANTONEIRAS:
+            mesa = fur([(k * meio, z) for z in zs for k in (-1, 1)])
+        if t == lt.EMENDA_TALAS:
+            meio = self.gabarito_mesa.value() / 2
+            mesa = fur([(x, y) for x in _numeros(self.mesa_colunas.text(), "Filas nas mesas") for y in (-meio, meio)])
+        return lt.Parametros(
+            tipo=t, viga=viga, pilar=pilar, aco_chapa=lm.Aco(a.nome, a.fy, a.fu), t_chapa=self.t_chapa.value(), sobra_sup=self.sobra_sup.value(),
+            sobra_inf=self.sobra_inf.value(), sobra_lat=self.sobra_lat.value(), altura_chapa=self.altura_chapa.value(),
+            largura_chapa=self.largura_chapa.value(), t_tala=self.t_tala.value(), folga=self.folga.value(),
+            solda_mesa=self.perna_mesa.value() / RAIZ2, solda_alma=self.perna_alma.value() / RAIZ2, fw=self.eletrodo.currentData(), furos=furos,
+            furos_mesa=mesa, enrijecedores=self.enrijecedores.value(), casos=self._casos(), elemento=self.elemento.value())
+
+    def ligacao(self) -> lm.Ligacao:
+        g = lt.montar(self.dados())
+        g.limite = self.limite.value() / 100
+        return g
+
+    def _casos_mudaram(self, *_args) -> None:
+        if not self._preenchendo:
+            self.casos_de_exemplo = False
+            self._entrada_mudou()
+
+    def _entrada_mudou(self, *_args) -> None:
+        if self._preenchendo:
+            return
+        marcar_desatualizado(self.estado)
+        self._detalhar_arvore()
+        self._espera.start()
+
+    def atualizar_previa(self) -> bool:
+        """Redesenha a ligação com os dados de agora; o resultado antigo sai do 3D."""
+        self._espera.stop()
+        try:
+            g = self.ligacao()
+            _, _, malha, peca = lm.malhar(g)
+        except lm.LigacaoInvalida as erro:
+            self._avisar(f"⚠ {_frase(erro)}")
+            self._limpar()
+            self.redesenhar()
+            return False
+        self._avisar("")
+        if self.resultado is not None:
+            self._limpar()
+        self._malha = (g, malha.nos, malha.quads, peca)
+        self.redesenhar()
+        if self._enquadrar:
+            self._enquadrar = False
+            self.vista.enquadrar()
+        return True
+
+    # --- cálculo -----------------------------------------------------------------------------------------------------
+    def calcular(self) -> bool:
+        from estructo_ui.janelas import em_segundo_plano
+        self._espera.stop()
+        try:
+            g = self.ligacao()
+            n = len(g.casos)
+            r = em_segundo_plano.executar(
+                lambda aviso: lm.calcular(g, avanco=lambda c, f: aviso(int(100 * (g.casos.index(c) + f)), 100 * n, f"{c}: {100 * f:.0f} % da carga")),
+                "Analisando a ligação por elementos finitos…", self, titulo="Ligação metálica", com_aviso=True)
+        except lm.LigacaoInvalida as erro:
+            return self._falhou(_frase(erro))
+        self._mostrar(r)
+        return True
+
+    def _falhou(self, motivo: str) -> bool:
+        self._avisar(f"⚠ {motivo}")
+        self.estado.definir(FALHA, motivo)
+        self._limpar()
+        self.redesenhar()
+        return False
+
+    def _avisar(self, texto: str) -> None:
+        self.erro.setText(texto)
+        self.erro.setVisible(bool(texto))
+
+    def _limpar(self) -> None:
+        self.resultado = None
+        self.nota.setText("")
+        self.nota.hide()
+        for t in (self.resumo, self.chapas, self.parafusos, self.soldas, self.conta):
+            t.blockSignals(True)
+            t.setRowCount(0)
+            t.blockSignals(False)
+
+    def _valor(self, v: float, unidade: str) -> str:
+        if not math.isfinite(v):
+            return "—"
+        if unidade == "kN":
+            return f"{un.formatar_numero(un.de_interna(v, 'forca', self.u_f), 2)} {self.u_f}"
+        return f"{un.formatar_numero(v, 1 if unidade in ('mm', 'MPa', '°') else 2)} {unidade}".strip()
+
+    def _mostrar(self, r: lm.Resultado) -> None:
+        self._avisar("")
+        self.resultado = r
+        self._malha = (r.ligacao, r.nos, r.quads, r.peca_do_elemento)
+        # de cada conferência, o caso em que ela mais pesa
+        self._por_elemento: dict[tuple[str, str], list[lm.Verificacao]] = {}
+        for v in r.verificacoes:
+            lista = self._por_elemento.setdefault((v.grupo, v.elemento), [])
+            igual = next((k for k, x in enumerate(lista) if x.conferencia.titulo == v.conferencia.titulo), None)
+            if igual is None:
+                lista.append(v)
+            elif v.conferencia.aproveitamento > lista[igual].conferencia.aproveitamento:
+                lista[igual] = v
+        self.uso = {k: max(_peso(v.conferencia) for v in vs) for k, vs in self._por_elemento.items()}
+        self._linhas = {t: sorted((k for k in self._por_elemento if (vl.CHAPAS if k[0] == vl.PERFIS else k[0]) == t), key=lambda k: -self.uso[k])
+                        for t in self._tabelas}
+        self._tabela_chapas(r)
+        self._tabela_parafusos(r)
+        self._tabela_soldas(r)
+        self._resumo(r)
+        self.caso.blockSignals(True)
+        self.caso.clear()
+        self.caso.addItems([c.caso for c in r.casos])
+        self.caso.blockSignals(False)
+        maximos = r.maximos()
+        pior = max(maximos.items(), key=lambda kv: kv[1].conferencia.aproveitamento)
+        self.modos.setCurrentIndex(VERIFICACAO)
+        self.escolher(pior[1].grupo, pior[1].elemento)
+        self.redesenhar()
+        a = pior[1].conferencia.aproveitamento
+        reprovado = next((v for v in r.verificacoes if not v.conferencia.ok), None)
+        if r.ok:
+            texto = f"a ligação atende; {pior[0].lower()} governam com {_pct(a)}"
+        elif (menor := min(r.casos, key=lambda c: c.fator)).fator < 1:
+            texto = f"a ligação não atende: leva só {_pct(menor.fator)} da carga do caso {menor.caso} ({menor.parada})"
+        else:
+            texto = f"a ligação não atende: {reprovado.elemento}, {reprovado.conferencia.titulo[0].lower()}{reprovado.conferencia.titulo[1:]}"
+        self.estado.definir(ATUALIZADO, texto + f" · {len(r.quads)} elementos", nao_atende=not r.ok)
+
+    def _pior(self, k: tuple[str, str], titulo: str) -> lm.Verificacao:
+        return next(v for v in self._por_elemento[k] if v.conferencia.titulo.startswith(titulo))
+
+    def _situacao(self, k: tuple[str, str]) -> str:
+        falhas = [v.conferencia for v in self._por_elemento[k] if not v.conferencia.ok]
+        return "✓" if not falhas else "✕ " + falhas[0].titulo[:1].lower() + falhas[0].titulo[1:]
+
+    def _tabela_chapas(self, r: lm.Resultado) -> None:
+        linhas, furadas = [], {n for b in r.ligacao.parafusos for n in b.pecas}
+        for k in self._linhas[vl.CHAPAS]:
+            v = next((v for v in self._por_elemento[k] if v.conferencia.titulo == "Deformação da chapa"), self._por_elemento[k][0])
+            ras = next((_pct(x.conferencia.aproveitamento) + ("" if x.caso == v.caso else f" ({x.caso})") for x in self._por_elemento[k]
+                        if x.conferencia.titulo == RASGAMENTO), "não solta" if k[1] in furadas else "")
+            q = {p.simbolo: p.valor for p in v.conferencia.passos}
+            linhas.append((k[1], self._valor(q["t"], "mm")[:-3], self._valor(q["fyd"], "MPa")[:-4], self._valor(q["σvM"], "MPa"),
+                           self._valor(v.conferencia.sd, "%"), ras, v.caso, self._situacao(k)) if q else
+                          (k[1], "", "", "", "leva " + _pct(v.conferencia.rd / 100), "", v.caso, "✕"))
+        self._encher(self.chapas, linhas)
+
+    def _tabela_parafusos(self, r: lm.Resultado) -> None:
+        linhas = []
+        for k in self._linhas[vl.PARAFUSOS]:
+            t, v, c, f = (self._pior(k, x) for x in ("Tração no", "Cisalhamento", "Tração e", "Pressão"))
+            linhas.append((k[1], self._valor(t.conferencia.sd, "kN"), self._valor(v.conferencia.sd, "kN"),
+                           *(_pct(x.conferencia.aproveitamento) for x in (t, v, c, f)),
+                           max((t, v, c, f), key=lambda x: x.conferencia.aproveitamento).caso, self._situacao(k)))
+        self._encher(self.parafusos, linhas)
+
+    def _tabela_soldas(self, r: lm.Resultado) -> None:
+        linhas = []
+        garganta = {s.nome: s.garganta for s in r.ligacao.soldas}
+        for k in self._linhas[vl.SOLDAS]:
+            v = self._pior(k, "Solda de filete")
+            q = {p.simbolo: p.valor for p in v.conferencia.passos}
+            linhas.append((k[1], un.formatar_numero(garganta[k[1]], 1), self._valor(v.conferencia.sd, "kN"),
+                           self._valor(q["θ"], "°"), _pct(v.conferencia.aproveitamento), v.caso, self._situacao(k)))
+        self._encher(self.soldas, linhas)
+
+    def _encher(self, t: QTableWidget, linhas) -> None:
+        t.blockSignals(True)
+        _preencher(t, linhas)
+        ruim = QColor(tema.tokens()["vermelho"])
+        bom = QColor(tema.tokens()["verde_ok"])
+        for i in range(t.rowCount()):
+            nome = t.item(i, 0).text()
+            t.item(i, 0).setText(nome[:1].upper() + nome[1:])
+            t.item(i, 0).setToolTip(t.item(i, 0).text())
+            item = t.item(i, t.columnCount() - 1)
+            item.setForeground(bom if item.text().startswith("✓") else ruim)
+        t.blockSignals(False)
+
+    def _resumo(self, r: lm.Resultado) -> None:
+        """Análise, chapas, parafusos e soldas: o valor que governa, o limite e se passa."""
+        n, menor = un.formatar_numero, min(c.fator for c in r.casos)
+        linhas = [("Análise", f"{n(100 * menor, 1)} %", "100 % da carga", "✓" if menor >= 1 else "✕")]
+        eps = max((v.conferencia.sd for v in r.verificacoes if v.conferencia.titulo == "Deformação da chapa"), default=0.0)
+        linhas.append(("Chapas", f"{n(eps, 2)} %", f"{n(100 * r.ligacao.limite, 1)} % de deformação", "✓" if eps <= 100 * r.ligacao.limite else "✕"))
+        ras = max((v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == RASGAMENTO), default=0.0)
+        if ras:
+            linhas.append(("Rasgamento das chapas", f"{n(100 * ras, 1)} %", "100 %", "✓" if ras <= 1 else "✕"))
+        for g in (vl.PARAFUSOS, vl.SOLDAS):
+            ks = self._linhas[g]
+            if ks:
+                falha = any(not v.conferencia.ok for k in ks for v in self._por_elemento[k])
+                linhas.append((g, f"{n(100 * max(self.uso[k] for k in ks), 1)} %", "100 %", "✕" if falha else "✓"))
+        self._encher(self.resumo, linhas)
+        notas = []
+        if menor < 1:
+            notas.append(f"A análise parou em {_pct(menor)} da carga: os valores de chapas, parafusos e soldas são os dessa parcela, não os da carga toda.")
+        if self._linhas[vl.SOLDAS]:
+            notas.append(NOTA_SOLDAS)
+        if ras:
+            notas.append(NOTA_RASGAMENTO)
+        if any(b.atrito > 0 for b in r.ligacao.parafusos):
+            notas.append(NOTA_ATRITO)
+        self.nota.setText(" ".join(notas))
+        self.nota.setVisible(bool(notas))
+
+    def _linha_escolhida(self, tabela: str) -> None:
+        i = self._tabelas[tabela].currentRow()
+        if self.resultado is not None and 0 <= i < len(self._linhas[tabela]):
+            k = self._linhas[tabela][i]
+            self.vista.escolher(*k)
+            self._conta(k)
+
+    def escolher(self, grupo: str, nome: str) -> None:
+        """Peça clicada no 3D: na modelagem, o item da árvore; na verificação, a linha e a conta dela."""
+        self.vista.escolher(grupo, nome)
+        if self.modos.currentIndex() == MODELAGEM:
+            chave = (PARAFUSOS if grupo == vl.PARAFUSOS else SOLDAS if grupo == vl.SOLDAS else PILAR if nome.startswith("Pilar") else
+                     VIGA if nome.startswith("Viga") else ENRIJECEDORES if nome.startswith("Enrijecedor") else CHAPA)
+            if nome and chave in self._itens:
+                self.escolher_item(chave)
+            return
+        if self.resultado is None or (grupo, nome) not in self._por_elemento:
+            return
+        aba = vl.CHAPAS if grupo == vl.PERFIS else grupo
+        t, i = self._tabelas[aba], self._linhas[aba].index((grupo, nome))
+        self.abas.setCurrentWidget(t)
+        t.blockSignals(True)
+        t.selectRow(i)
+        t.scrollToItem(t.item(i, 0))
+        t.blockSignals(False)
+        self._conta((grupo, nome))
+
+    def _lados_do_memorial(self) -> tuple[QWidget, QWidget]:
+        """Todas as propriedades à vista e as contas que governam; a tela volta ao item escolhido logo depois."""
+        for k, sec in self.secoes.items():
+            sec.setVisible(k in self._itens)
+        self._contas_que_governam()
+        QTimer.singleShot(0, lambda: self._item_escolhido(self.arvore.currentItem()))
+        return self.modos.widget(MODELAGEM), self.pagina_verificacao
+
+    def _contas_que_governam(self) -> None:
+        """No memorial, a conta da verificação que governa em cada grupo e a do rasgamento."""
+        contas = list(self.resultado.maximos().values())
+        ras = [v for v in self.resultado.verificacoes if v.conferencia.titulo == RASGAMENTO]
+        if ras and all(v.conferencia.titulo != RASGAMENTO for v in contas):
+            contas.append(max(ras, key=lambda v: v.conferencia.aproveitamento))
+        self._escrever_contas(contas)
+
+    def _conta(self, k: tuple[str, str]) -> None:
+        self._escrever_contas(sorted(self._por_elemento[k], key=lambda v: -_peso(v.conferencia)))
+
+    def _escrever_contas(self, verificacoes: list[lm.Verificacao]) -> None:
+        linhas, titulos = [], []
+        for v in verificacoes:
+            c = v.conferencia
+            titulos.append(len(linhas))
+            linhas.append((f"{v.elemento} · {c.titulo}" + (f" ({v.caso})" if v.caso else ""), "Solicitante" if c.maximo else "Medida",
+                           self._valor(c.sd, c.unidade), c.item))
+            linhas += [("", q.simbolo, self._valor(q.valor, q.unidade), q.item) for q in c.passos]
+            linhas.append(("", "Resistente" if c.unidade == "kN" else "Limite", self._valor(c.rd, c.unidade), ""))
+            linhas.append(("", "Aproveitamento" if c.maximo else "Limite ÷ medida", _pct(c.aproveitamento), "✓" if c.ok else "✕"))
+        _preencher(self.conta, linhas)
+        for i in titulos:
+            fonte = self.conta.font()
+            fonte.setBold(True)
+            self.conta.item(i, 0).setFont(fonte)
+
+    # --- 3D ----------------------------------------------------------------------------------------------------------
+    def redesenhar(self) -> None:
+        if self._malha is None:
+            return
+        g, nos, quads, peca = self._malha
+        r = self.resultado if self.modos.currentIndex() == VERIFICACAO else None
+        c = r.casos[max(self.caso.currentIndex(), 0)] if r is not None else None
+        qual = self.qual
+        self.barra_resultados.setVisible(r is not None)
+        escala = 0.0
+        if c is not None and self.deformada.currentData() != NENHUMA:
+            maior = max(float(np.linalg.norm(c.u[:, :3], axis=1).max()), 1e-9)
+            escala = 1.0 if self.deformada.currentData() == REAL else max(1.0, float((nos.max(axis=0) - nos.min(axis=0)).max()) / 12 / maior)
+        lista = vl.corpos(g, nos, quads, peca, None if c is None else c.u, escala)
+        uso = campo = maximo = None
+        titulo = ""
+        if c is not None and qual == USO:
+            uso = self.uso
+        elif c is not None and qual == DESLOCAMENTO:
+            v = 1000 * np.linalg.norm(c.u[:, :3], axis=1)
+            campo, titulo = {p.nome: v for p in g.pecas}, "mm"
+        elif c is not None:
+            v, titulo = (c.von_mises, "MPa") if qual == VON_MISES else (100 * c.deformacao, "%")
+            maximo = 100 * g.limite if qual == DEFORMACAO else None
+            campo = {g.pecas[i].nome: x for i, x in vl.valores_nos_nos(len(nos), quads, peca, v).items()}
+        self.vista.mostrar(lista, uso, campo, titulo, self.ver_malha.isChecked() and r is not None, maximo)
+        forcas = {k: f"{k}: " + self._valor(b.tracao, "kN") for k, b in c.parafusos.items()} if c is not None and self.ver_forcas.isChecked() else {}
+        self.vista.escrever({x.nome: t for x in lista if x.grupo == vl.PARAFUSOS and (t := forcas.get(x.nome))})
+
+    def ver(self, qual: str) -> None:
+        self.qual = qual
+        self.botoes_vista[qual].setChecked(True)
+        self.redesenhar()
+
+    def closeEvent(self, evento) -> None:                       # noqa: N802 (nome do Qt)
+        self._espera.stop()
+        self.vista.encerrar()
+        super().closeEvent(evento)
+
+
+class FiguraDaLigacao(QWidget):
+    """O lugar da vista 3D no memorial; na tela não ocupa espaço."""
+
+    def __init__(self, vista: vl.VistaLigacao) -> None:
+        super().__init__()
+        self.vista = vista
+        self.setFixedHeight(0)
+
+    def imagem_do_memorial(self, w: int, h: int):
+        return self.vista.imagem_do_memorial(w, h)
+
+
+def _peso(c: lig.Conferencia) -> float:
+    """O aproveitamento, sem as distâncias e pernas que passam: 88 % da perna mínima não é aproveitamento."""
+    return -1.0 if c.unidade == "mm" and c.ok else c.aproveitamento
+
+
+def _frase(erro: Exception) -> str:
+    t = str(erro)
+    return t[:1].upper() + t[1:] + ("" if t.endswith(".") else ".")

@@ -42,11 +42,16 @@ def fatores(snap: ct.AnalysisSnapshot) -> tuple[float, float] | None:
     return principal, mulaxi
 
 
+def _area_de_base(b: ct.BarraAnalitica) -> float:
+    """D-2996: o fator de área que o lance já tem sem o MULAXI (0,1 no pilar de compatibilização; 1 nos outros)."""
+    return dict(b.modificadores).get("ELS", (1.0,))[0]
+
+
 def _vertical(b: ct.BarraAnalitica, m: tuple, mulaxi: float) -> tuple:
-    """Modificadores das verticais no VTN: área × MULAXI; no pilar-parede com faixas (D-2080), também a inércia do
+    """Modificadores das verticais no VTN: área × MULAXI (e × o fator de base da D-2996); no pilar-parede com faixas (D-2080), também a inércia do
     feixe com a área × MULAXI (fIy = MULAXI·ty + oy)."""
     if b.inercia_faixas is None:
-        return (mulaxi, *m[1:])
+        return (mulaxi * _area_de_base(b), *m[1:])
     ty, oy, tz, oz = b.inercia_faixas[:4]          # D-2080b: o par do Iyz segue com a área (fA = m[0]) no núcleo
     return (mulaxi, mulaxi * ty + oy, mulaxi * tz + oz, m[3])
 
@@ -89,7 +94,7 @@ def portico_sem_mulaxi(snap: ct.AnalysisSnapshot, hash_: str | None = None) -> c
     barras, mudou = [], False
     for b in snap.barras:
         m = dict(b.modificadores).get(CONJUNTO)
-        if b.origem and b.origem[0].motivo in MOTIVOS_PILAR and m is not None and abs(m[0] - 1.0) > 1e-12:
+        if b.origem and b.origem[0].motivo in MOTIVOS_PILAR and m is not None and abs(m[0] - _area_de_base(b)) > 1e-12:
             b = replace(b, modificadores=tuple((c, _vertical(b, mm, 1.0) if c == CONJUNTO else mm)
                                                for c, mm in b.modificadores))
             mudou = True

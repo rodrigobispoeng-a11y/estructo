@@ -511,6 +511,15 @@ def retangulo_cobertura(a, b) -> list[tuple[float, float]]:
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
+def sincronizar_perfil(barra) -> None:
+    """MET.20b: b e h da viga ou do lance de aço são sempre os do perfil. Nome fora do catálogo: ficam (a validação acusa)."""
+    if barra.perfil:
+        from estructo.modelo.perfis_metalicos import catalogo
+        p = catalogo().get(barra.perfil)
+        if p is not None:
+            barra.b, barra.h = p.b / 1000.0, p.h / 1000.0
+
+
 @dataclass
 class LancePilar:
     """Seção do pilar numa planta (lance entre esta planta e a de cima)."""
@@ -534,6 +543,9 @@ class LancePilar:
     # D-1553: faixas da torção laminar do TQS («LAMINAS» do LDF, um retângulo por faixa, m, referência qualquer: só a
     # forma entra no J). Importadas do TQS; sem elas, o pórtico divide as lâminas do Estructo (`pilares.torcao_laminar`)
     faixas_torcao: list[list[tuple[float, float]]] | None = None
+    # MET.20b: nome do perfil de aço do lance (`modelo.perfis_metalicos`); "" = concreto. Com ele, b e h são a caixa do perfil
+    # (mesa no x local e altura no y) e saem do catálogo; o polígono e as abas não valem
+    perfil: str = ""
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
@@ -542,6 +554,7 @@ class LancePilar:
             self.abas = [(float(c), float(e)) for c, e in self.abas]
         if self.faixas_torcao is not None:
             self.faixas_torcao = [[(float(u), float(v)) for u, v in r] for r in self.faixas_torcao]
+        sincronizar_perfil(self)
 
 
 @dataclass
@@ -679,6 +692,9 @@ class Viga:
     alinhamento: str = ALINHAMENTOS_VIGA[0]
     b: float = 0.14                    # m
     h: float = 0.40                    # m
+    # MET.20b: nome do perfil de aço (`modelo.perfis_metalicos`), com a alma em pé; "" = viga de concreto. Com ele, b e h
+    # são a mesa e a altura do perfil e saem do catálogo
+    perfil: str = ""
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
@@ -816,6 +832,7 @@ class Viga:
             if self.protensao == PROTENSAO_VIGA[0]:
                 self.protensao = PROTENSAO_VIGA[1]
             self.protendida = False
+        sincronizar_perfil(self)
 
 
 # PRE.4b: os campos da peça e o valor de fábrica de cada um
@@ -1836,7 +1853,7 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
     for p in plantas:
         lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h,
                                                  list(anterior.poligono) if anterior.poligono else None,
-                                                 list(anterior.abas) if anterior.abas else None)
+                                                 list(anterior.abas) if anterior.abas else None, perfil=anterior.perfil)
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
@@ -1910,8 +1927,8 @@ def problemas_abas(forma: str, abas) -> list[str]:
 
 
 def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: float | None = None,
-                  escopo: str = "atual") -> list[str]:
-    """Muda a seção do pilar na planta dada. Com escopo "todas", muda também as outras plantas
+                  escopo: str = "atual", perfil: str | None = None) -> list[str]:
+    """Muda a seção do pilar na planta dada (`perfil`: o de aço, "" volta ao concreto com o b × h que está). Com escopo "todas", muda também as outras plantas
     que tinham a mesma seção da planta dada (como no TQS). Devolve as plantas alteradas."""
     if escopo not in ESCOPOS_SECAO:
         raise ValueError(f"escopo desconhecido: {escopo}")
@@ -1921,9 +1938,16 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     if atual is None:
         raise KeyError(f"{pilar.nome} não passa pela planta {pavimento_id}")
     alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances
-                                               if (lc.b, lc.h, lc.poligono, lc.abas)
-                                               == (atual.b, atual.h, atual.poligono, atual.abas)]
+                                               if (lc.b, lc.h, lc.poligono, lc.abas, lc.perfil)
+                                               == (atual.b, atual.h, atual.poligono, atual.abas, atual.perfil)]
     for lc in alvos:
+        if perfil is not None:                 # MET.20b
+            lc.perfil = perfil
+            if perfil:
+                lc.poligono = lc.abas = lc.faixas_torcao = None
+                sincronizar_perfil(lc)
+        if lc.perfil:
+            continue
         if lc.abas is not None and pilar.forma in FORMAS_COM_ABAS:
             # K.2e3: no L e no U, b e h são os comprimentos das abas (o do x e o do y)
             abas = list(lc.abas)
@@ -1963,6 +1987,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
         antigo, f.id = f.id, _novo_id()
         familias[antigo] = f.id
+    for x in (*getattr(edificio, "barras_metalicas", ()), *getattr(edificio, "vistas_trabalho", ())):        # MET.20c
+        x.id = _novo_id()
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -2545,6 +2571,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     if plantas and not getattr(pilar, "apoio_na_planta", False) and ids_lances != [pv.id for pv in plantas]:
         p.append(Problema(ERRO, f"{base}.lances", f"{nome}: seções por planta não batem com nasce/morre."))
     for k, lc in enumerate(pilar.lances):
+        p.extend(problemas_do_perfil(lc, f"{base}.lances[{k}]", nome))
         if not (_positivo(lc.b) and _positivo(lc.h)):
             p.append(Problema(ERRO, f"{base}.lances[{k}]", f"{nome}: dimensões da seção devem ser maiores que zero."))
     if pilar.vinculo.startswith("Elástico"):
@@ -2619,6 +2646,11 @@ def validar_viga(viga: Viga, base: str) -> list:
     p.extend(problemas_das_cargas(viga, base, nome))
     p.extend(problemas_das_secoes_trecho(viga, base, nome))
     p.extend(problemas_da_peca(viga, base, nome))
+    p.extend(problemas_do_perfil(viga, base, nome))
+    if viga.perfil and viga.secoes_trecho:
+        p.append(Problema(ERRO, f"{base}.secoes_trecho", f"{nome}: viga de aço com seção por trecho; divida a viga."))
+    if viga.perfil and viga_protendida(viga):
+        p.append(Problema(ERRO, f"{base}.protensao", f"{nome}: viga de aço marcada como protendida."))
     for campo in ("dfs", "excentricidade"):
         if not _finito(getattr(viga, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
@@ -2634,6 +2666,15 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p
+
+
+def problemas_do_perfil(barra, base: str, nome: str) -> list:
+    """MET.20b: o perfil da viga ou do lance existe no catálogo."""
+    from estructo.modelo import ERRO, Problema
+    from estructo.modelo.perfis_metalicos import catalogo
+    if not barra.perfil or barra.perfil in catalogo():
+        return []
+    return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 
 def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
@@ -3417,6 +3458,10 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
         saida.append(ElementoFisico(pilar.id, pilar.revisao, "Pilar", pilar.nome, plantas, ((pilar.x, pilar.y),),
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
+    if aponta_para is None:                             # MET.20c
+        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
+                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
     for pav in edificio.pavimentos:
         fck_guardado: list = []
 

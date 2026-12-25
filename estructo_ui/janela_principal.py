@@ -39,6 +39,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.modelo.barras_de_aco import PADRAO as PERFIL_PADRAO
 from estructo.modelo.pre_moldado import e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
@@ -275,6 +276,13 @@ _ASSINATURA_LIVRE: dict[type, tuple[int, int]] = {}
 _REFS_DA_FUNCAO = 2
 
 
+def _por_perfil(barra, op: dict) -> None:
+    """MET.20b: o perfil escolhido na barra, na viga ou em todos os lances do pilar."""
+    for x in getattr(barra, "lances", [barra]):
+        x.perfil = op.get("perfil") or ""
+        el.sincronizar_perfil(x)
+
+
 def _ids_guardados(dono) -> set[int]:
     """Os `id` dos objetos guardados nos atributos de `dono` e, um nível abaixo, dentro das listas, tuplas, conjuntos e
     dicionários (valores) desses atributos. Complementa o `gc.get_referrers` da limpeza das janelas fechadas (IU.F22),
@@ -445,6 +453,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
+        self.vistas_de_trabalho: list = []   # MET.20c: janelas das vistas de trabalho
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.janelas_grelha: list = []       # fatia da viga: visualizadores de grelha abertos
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
@@ -1003,7 +1012,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aba.fechar_vistas3d()
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.fechar()
-        for janela in list(self.janelas_3d):
+        for janela in [*self.janelas_3d, *self.vistas_de_trabalho]:
             janela.close()
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         if getattr(self, "_preparo_folhas", None) is not None:
@@ -2112,6 +2121,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
         self.tabelas.selecionar(self._selecao_3d)
+        for janela in self.vistas_de_trabalho:
+            janela.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -2631,6 +2642,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
+            barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
+            if barra is not None:
+                return barra
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
             if eixo is not None:
                 return eixo
@@ -2827,6 +2841,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             e = next((e for e in self.projeto.edificios if any(x is objetos[0] for x in e.eixos)), None)
             self.inspector.mostrar(jel.DESCRICAO_EIXO, [jel.AtributosEixo(o, e) for o in objetos], objetos[0].nome)
             return
+        from estructo.modelo.barras_metalicas import BarraMetalica
+        if objetos and all(isinstance(o, BarraMetalica) for o in objetos):      # MET.20c
+            e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
+            adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
+            self.inspector.mostrar(jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
+            return
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == "Hachura" for o in objetos):   # 22/11/2026
             lista = self._hachuras_do_usuario()
             self.inspector.mostrar(jel.descricao_hachura([p.nome for p in lista]),
@@ -2973,7 +2993,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             pav = next((x for x in edificio.pavimentos if x.id == self.pavimento_atual), None)
             if pav is not None and not all(p.lance(pav.id) is not None for _, p in pares):
                 pav = None                               # J.9: só se todos passam pela planta de trabalho
-            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_pilar(edificio), objetos, pav), objetos,
+            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_pilar(edificio, objetos), objetos, pav), objetos,
                                    pares[0][1].nome)
         else:
             trecho = self._trecho_escolhido_na_planta(pares)
@@ -2986,13 +3006,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
-            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0]), objetos, pav), objetos,
+            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0], objetos), objetos, pav), objetos,
                                    pares[0][1].nome)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
         from estructo.modelo.trechos_viga import vaos_da_viga
-        if len(pares) != 1:
+        if len(pares) != 1 or pares[0][1].perfil:         # MET.20b: na de aço o perfil é da viga toda
             return None
         viga = pares[0][1]
         for planta in self._plantas():
@@ -3031,13 +3051,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         carga = carga if isinstance(carga, float) and carga > 0 else 0.0
         if self.barra_opcoes.comando == "modelagem.laje":
             return {"h": valores.get("h"), "carga": carga}
+        perfil = valores.get("perfil") if isinstance(valores.get("perfil"), str) else ""       # MET.20b
         if self.barra_opcoes.comando == "modelagem.pilar":
-            padrao = el.LancePilar("")
-            return {"b": b or padrao.b, "h": h or padrao.h, "angulo": valores.get("angulo") or 0.0,
+            padrao = el.LancePilar("", perfil=perfil)
+            return {"b": b or padrao.b, "h": h or padrao.h, "perfil": perfil, "angulo": valores.get("angulo") or 0.0,
                     "insercao": valores.get("insercao") or "Centro", "tem_secao": bool(b and h),
                     "forma": valores.get("forma") or "Retangular", "trabalho": valores.get("trabalho") or "Compressão"}
-        padrao = el.Viga()
-        return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0, "carga": carga,
+        padrao = el.Viga(perfil=perfil)
+        return {"b": b or padrao.b, "h": h or padrao.h, "perfil": perfil, "dfs": valores.get("dfs") or 0.0, "carga": carga,
                 "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
                 "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
 
@@ -3101,10 +3122,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return False
         op = self._opcoes_do_lancamento() if self.barra_opcoes.comando == "modelagem.viga" else {}
         if not op:
-            guardados = self.barra_opcoes._guardados.get("modelagem.viga", {})
-            padrao = el.Viga()
+            de_aco = self._em_edificio_metalico()
+            guardados = self.barra_opcoes.lembrados("modelagem.viga", de_aco)
+            perfil = guardados.get("perfil") or (PERFIL_PADRAO["modelagem.viga"] if de_aco else "")
+            padrao = el.Viga(perfil=perfil)
             b, h = (v if isinstance(v, float) and v > 0 else None for v in (guardados.get("b"), guardados.get("h")))
-            op = {"b": b or padrao.b, "h": h or padrao.h, "dfs": guardados.get("dfs") or 0.0, "carga": 0.0,
+            op = {"b": b or padrao.b, "h": h or padrao.h, "perfil": perfil, "dfs": guardados.get("dfs") or 0.0, "carga": 0.0,
                   "alinhamento": self._ALINHAMENTO.get(guardados.get("referencia"), padrao.alinhamento),
                   "tem_secao": bool(b and h)}
         if self.barra_opcoes.ativo:
@@ -3151,6 +3174,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             viga.pontos = [(float(a.x), float(a.y)), (float(b.x), float(b.y))]
             if op["tem_secao"]:
                 viga.b, viga.h = op["b"], op["h"]
+            _por_perfil(viga, op)
             viga.dfs, viga.alinhamento = op["dfs"], op["alinhamento"]
             viga.cargas = _carga_da_barra(op.get("carga", 0.0))
         criado = self.inserir_viga(ajustar_viga, selecionar=False)
@@ -3414,6 +3438,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 if op["tem_secao"]:
                     for lance in pilar.lances:
                         lance.b, lance.h = op["b"], op["h"]
+                _por_perfil(pilar, op)
                 pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
                 el.definir_forma(pilar, op["forma"])            # 20/11/2026: L, U, T e circular já no lançamento
                 pilar.trabalho = op["trabalho"]
@@ -3436,6 +3461,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 viga.pontos = [(float(x), float(y)) for x, y in pontos]
                 if op["tem_secao"]:
                     viga.b, viga.h = op["b"], op["h"]
+                _por_perfil(viga, op)
                 viga.dfs, viga.alinhamento = op["dfs"], op["alinhamento"]
                 viga.cargas = _carga_da_barra(op["carga"])
             criado = self.inserir_viga(ajustar_viga, selecionar=False)
@@ -4369,6 +4395,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for janela in self.janelas_3d:
             if shiboken6.isValid(janela):
                 janela.vista.aplicar(diferenca)
+        for janela in self.vistas_de_trabalho:
+            janela.aplicar(diferenca)
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -4797,6 +4825,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.close()
             else:
                 janela.vista.carregar(janela.edificio, janela.vista.cena.pavimento_ativo, enquadrar=False)
+        for janela in list(self.vistas_de_trabalho):
+            if self.projeto is None or not any(e is janela.edificio for e in self.projeto.edificios):
+                janela.close()
+            else:
+                janela.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -5696,26 +5729,30 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
         return resposta == QMessageBox.StandardButton.Yes
 
+    def _em_edificio_metalico(self) -> bool:
+        from estructo.modelo.pre_moldado import e_metalico
+        return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
+
     def _aplicar_tipo_de_estrutura(self) -> None:
         """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
         from estructo.modelo.pre_moldado import e_metalico
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
-        ids = frozenset()
-        if edificio is not None and e_metalico(edificio):
-            from estructo_ui.ferramentas_metalicas import fora
-            ids = fora(c.id for c in self.registro.todos())
+        from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
+        metalico = edificio is not None and e_metalico(edificio)
+        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO if edificio is not None else frozenset()
         if ids == self.registro.fora_do_tipo:
             return
         self.registro.fora_do_tipo = ids
         self.ribbon.definir_fora_do_tipo(ids)
         for numero, acao in self.acoes_etapa.items():
-            acao.setVisible(self.ribbon.etapa_a_vista(numero))
+            acao.setVisible(not metalico or self.ribbon.etapa_a_vista(numero))
         if not self.acoes_etapa[self.etapa_atual].isVisible():
             self.trocar_etapa(2)
 
     def _avisar_fora_do_tipo(self, id_comando: str) -> None:
-        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: fora do edifício metálico. "
+        from estructo_ui.ferramentas_metalicas import motivo
+        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: {motivo(id_comando)}. "
                                      "O tipo de estrutura se troca em Dados do edifício.", 6000)
 
     def oferecer_funcionalidade(self, id_comando: str) -> None:
@@ -6206,6 +6243,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaModeloAnalitico(self.projeto, e, pav)
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
         self.janelas_3d.append(janela)
+        janela.show()
+        return janela
+
+    def abrir_vista_de_trabalho(self):
+        """MET.20c: planos em qualquer posição do edifício para lançar pilares, vigas e barras de aço."""
+        from estructo_ui.vista_trabalho.janela import JanelaVistaTrabalho
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio)
+        janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
+        janela.recusa = lambda: self.statusBar().currentMessage()
+        janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
+        janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
+        self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
 
@@ -6704,7 +6757,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 padroes = {"b": el.Viga().b, "h": el.Viga().h}
         self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
                                   secoes=[(n, i) for n, i, _b, _h in lista],
-                                  dimensoes=dimensoes, padroes=padroes)
+                                  dimensoes=dimensoes, padroes=padroes, de_aco=self._em_edificio_metalico())
         # MOD-17: janela de inserção com a geometria e as configurações básicas (lembradas por tipo); resposta à D-38:
         # abre quando o tipo ainda não tem seção definida (pilar e viga: nenhuma seção "P…"/"V…" no catálogo; laje:
         # nenhum h usado nesta sessão). Com seção, o comando segue direto pela barra de opções
@@ -6713,7 +6766,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # força a janela) ou pelas propriedades do elemento
         forcar = getattr(self, "_forcar_insercao", False)
         self._forcar_insercao = False
-        sem_secao = forcar or (not self.barra_opcoes.tem_guardados(id_comando) and (
+        sem_secao = forcar or (not self.barra_opcoes.de_aco and not self.barra_opcoes.tem_guardados(id_comando) and (
             not do_tipo if prefixo else id_comando == "modelagem.laje"))
         if sem_secao:
             from estructo_ui.janelas.insercao import JanelaInsercao
@@ -6824,12 +6877,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if id_comando not in ("modelagem.pilar", "modelagem.viga") or self.projeto is None:
             return None
         b, h = (v if isinstance(v, float) and v > 0 else None for v in (valores.get("b"), valores.get("h")))
+        op = {"perfil": valores.get("perfil")}
         prefixo = "P" if id_comando == "modelagem.pilar" else "V"
         if id_comando == "modelagem.pilar":
             def ajustar_pilar(pilar):
                 if b and h:
                     for lance in pilar.lances:
                         lance.b, lance.h = b, h
+                _por_perfil(pilar, op)
                 pilar.angulo = valores.get("angulo", 0.0) or 0.0
                 pilar.insercao = valores.get("insercao") or pilar.insercao
                 el.definir_forma(pilar, valores.get("forma") or "Retangular")
@@ -6842,6 +6897,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         def ajustar_viga(viga):
             if b and h:
                 viga.b, viga.h = b, h
+            _por_perfil(viga, op)
             viga.dfs = valores.get("dfs", 0.0) or 0.0
             viga.alinhamento = {"eixo": "Eixo", "inferior": "Face inferior", "superior": "Face superior"}.get(
                 valores.get("referencia"), viga.alinhamento)

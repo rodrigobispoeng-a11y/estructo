@@ -81,7 +81,7 @@ def test_dois_edificios_a_ribbon_segue_o_pavimento_de_trabalho(janela):
     combo = janela.barra_topo.pavimento
     combo.setCurrentIndex(combo.findData(concreto.pavimentos[1].id))
     janela.trocar_etapa(10)
-    assert janela.registro.fora_do_tipo == frozenset() and not janela.ribbon.botoes["vigas.consolo"].isHidden()
+    assert janela.registro.fora_do_tipo == {"metalica.vista_trabalho"} and not janela.ribbon.botoes["vigas.consolo"].isHidden()
     combo.setCurrentIndex(combo.findData(aco.pavimentos[1].id))
     assert janela.etapa_atual == 2                         # a etapa Protensão saiu de vista
     assert janela.ribbon.botoes["vigas.consolo"].isHidden()

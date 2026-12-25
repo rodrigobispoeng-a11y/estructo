@@ -59,6 +59,8 @@ def _caso(ligado=True, p7=False):
     laje = el.Laje("L1", tipo="Nervurada", contorno=list(CONTORNO),
                    espessura=0.25, nervura=el.NervuraLaje(forma, 0.04, 0.0, 0.0, [el.VazioLaje(c) for c in VAZIOS]))
     cob.lajes.append(laje)
+    # D-2995: oráculos com a faixa de borda numa barra só (y = 2,2125)
+    proj.criterios.append(Criterio("grelha_nervurada_faixa_larga_tqs", False, "edifício", ed.id))
     if ligado:
         proj.criterios.append(Criterio("grelha_nervurada_celulas_tqs", 1.0, "edifício", ed.id))
     return proj, ed, cob

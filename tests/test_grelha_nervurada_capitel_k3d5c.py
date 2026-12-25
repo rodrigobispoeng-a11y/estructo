@@ -87,6 +87,7 @@ def test_pilar_dentro_do_capitel_apoia_no_centroide():
     assert b.modificadores[0][1] == pytest.approx((1.0, 1 / 64, 1 / 64, 1 / 6))
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 @pytest.mark.usefixtures("malha_no_pilar_antes_d2367")
 def test_pilar_de_nervurada_sem_capitel_segue_com_g11():
     """Fora de capitel (caso não medido no TQS) o pilar continua com o apoio G11 por barra: mais de um apoio."""

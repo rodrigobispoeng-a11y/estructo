@@ -684,6 +684,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; com `portico_vtn`, o do VTN; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
+    # D-2996 (VI.11h2, 25/12/2026): «Multipl de área p/pilares de compatibilização» do CRITPOR.DAT do TQS (0,1); o .POR
+    # da OBRA-3 (V22) e o da OBRA-8 (V26) dão área explícita b·h/10 a esses pilares, com as inércias inteiras
+    DefinicaoCriterio("portico_area_pilar_compatibilizacao", "Pórtico: multiplicador da área dos pilares de "
+                      "compatibilização (0,1 como o TQS; 1 usa a área inteira)",
+                      "Pórtico espacial", 0.1, 0.001, 1.0, "adimensional",
+                      "critério de modelo (D-2996; CRITPOR do TQS)", ("escritório", "edifício"), _GLOBAL),
     # D-2023 (VI.10b4k, 12/12/2026): o hiperestático de protensão no pórtico sem o MULAXI, como o TQS (CASSIM.DAT do
     # TQSW, caso HIPER «(0) não afetada por MULAXI»; FOR0001.RSX da OBRA-3 R02, caso 5 com a área dos pilares × 1)
     DefinicaoCriterio("portico_hiperestatico_sem_mulaxi", "Pórtico: hiperestático de protensão com a área dos pilares "
@@ -727,6 +733,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
                       "Pórtico espacial", 10.0, 1.0, 100.0, "adimensional",
                       "MULETR = 10 do TQS V26 (FRONTEIRA, D-996)", ("escritório", "edifício"), _GLOBAL),
+    # D-2994 (VI.11h2, 25/12/2026): «(0) Toda a viga (1) Somente tramos» do CRITPOR do TQS V26 (1 de fábrica)
+    DefinicaoCriterio("portico_transicao_extensao", "Pórtico: trecho da viga de transição com a inércia multiplicada (só o "
+                      "vão em que o pilar nasce, como o TQS V26, ou a viga inteira, como o V22; a viga marcada «Sempre» "
+                      "vai inteira)", "Pórtico espacial", "Só o vão em que o pilar nasce", 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2994)", ("escritório", "edifício"), _GLOBAL, tipo="escolha",
+                      opcoes=("Só o vão em que o pilar nasce", "Viga inteira")),
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
@@ -1634,6 +1646,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2421; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # D-2995 (sonda EST-SONDA-NERV, nervuradas em L, U e T): cada barra maciça leva ao menos p·b/2
+    DefinicaoCriterio("grelha_resto_nervurada_minimo_tqs",
+                      "Resto das cargas da laje nervurada: cada faixa e célula sem fôrma leva ao menos a metade da carga da "
+                      "largura dela, mesmo que o total passe da carga da laje (contorno recortado); sim, como o TQS; não, só "
+                      "o resto. Só vale com o critério «resto pela largura» ligado", "Modelo de grelha", True, 0.0, 0.0,
+                      "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_faixa_larga_tqs",
+                      "Nervurada bidirecional: faixa maciça de borda com mais de 4,5 larguras médias da nervura cortada em "
+                      "barras de quatro larguras a partir da face da viga, sem linhas de nervura dentro dela; sim, como o "
+                      "TQS; não, linhas de nervura no intereixo", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_linha_pilar_tqs",
+                      "Nervurada bidirecional: o pilar já cruzado por uma linha da malha numa das direções não ganha outra "
+                      "linha pelo centro; sim, como o TQS; não, uma linha em cada direção", "Modelo de grelha", True, 0.0,
+                      0.0, "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"),
+                      _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
                       "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
@@ -1962,6 +1992,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
     "grelha_resto_nervurada_pela_largura_tqs": ("Análise", "Lajes"),
+    "grelha_resto_nervurada_minimo_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_faixa_larga_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_linha_pilar_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
@@ -2030,10 +2063,12 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_area_pilar_compatibilizacao": ("Análise", "Pilares"),
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_hiperestatico_sem_mulaxi": ("Análise", "Pilares", "Lajes"),
     "cargas_reducao_sobrecarga": ("Análise", "Pilares", "Fundações"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
+    "portico_transicao_extensao": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_normal_portico": ("Análise", "Vigas", "Pilares"),

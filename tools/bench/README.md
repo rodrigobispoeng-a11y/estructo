@@ -45,6 +45,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
+| `faces_sobre_textos_vigas.py` | textos do detalhe das vigas cruzados pelas linhas das faces dos apoios, numa obra processada, e o que muda entre duas versões (CAL.22) | `faces_sobre_textos_vigas.py <raiz> <estado.pkl> <saida.json>` e `--comparar a.json b.json` |
 | `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 | `diag_vigas_obra.py` | vigas de uma obra do TQS sem a rodada inteira: envoltória nos 13 pontos, seções de flexão, lados do negativo; `--mesas` compara bw + abas com o BCs do RELGER (VI.11t/u) | `diag_vigas_obra.py <pasta TQS> --guardar <pkl> "Planta:Viga" ...` ou `--de <pkl>` |
@@ -57,6 +58,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cg_arranjo_relger.py` | «CG» das barras de flexão do RELGER do TQS × o arranjo do Estructo (sem e com a abertura do vibrador no negativo), por seção (VI.11w, D-2317) | `cg_arranjo_relger.py <pasta TQS> [--vibrador 4.0] [--lista]` |
 | `gre_tqs_solver.py` | solver independente do FOR*M.GRE do TQS (reproduz o RSX); carga que a laje entrega a uma linha de viga, com as cargas do TQS ou as do Estructo barra a barra (VI.11z3, D-2324) | `gre_tqs_solver.py <pasta TQS> Tipo --caso 4 --linha x=15:0:5 [--cargas-estructo Variável]` |
 | `mesas_grelha_tqs.py` | seção de cada trecho de viga do FOR*M.GRE do TQS × a da grelha do Estructo (bf, hf, inércia) (VI.11z5, D-2326/D-2327) | `mesas_grelha_tqs.py <pasta TQS> "Piso 2" [--dif 0.005]` |
+| `barras_de_laje_gre.py` | barras de laje que só o TQS (FOR*M.GRE) ou só o Estructo tem, pela posição; refaz só a grelha da planta (VI.11f4d, D-2986) | `barras_de_laje_gre.py <raiz> <obra.pkl> <pasta da planta no TQS> <nome da planta>` |
 | `secoes_laje_grelha.py` | b da seção das barras de laje do FOR*M.GRE do TQS × as da grelha do Estructo que fogem do espaçamento da malha (VI.11z13, D-2337) | `secoes_laje_grelha.py <pasta TQS> Tipo [--b 0.35]` |
 | `molas_g11_tqs.py` | Molas G11 do FOR*M.GRE do TQS (RIGID da face ao nó da mola, d, kz, b pelo kz e b da seção que chega) × o kz do G11 do Estructo no nó da face (VI.11z14, D-2338) | `molas_g11_tqs.py <pasta TQS> "Piso 2" [--h 3.0] [--estructo]` |
 | `medir_aberturas.py` | menus, janelas, propriedades e calculadoras pela janela principal até a janela pintada (P50/P95, bloqueio depois) | `[SO=id,...] [CALC=laje,...] xvfb-run -a python medir_aberturas.py <raiz> <obra.estr> <saida.json> [n] [menus,janelas,propriedades,calculadoras]` |
@@ -109,6 +111,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `lances_pg70.py`: os lances de pilar e a listagem por bitola de uma obra grande sem refazer o pórtico: `capturar` guarda os esforços dos lances, `rodar` faz tudo com o tempo de cada etapa e de cada lance, `amostra` faz um lance a cada k num processo só (para o perfil), `comparar` confere os textos dos resultados de dois ramos (PG.70).
 - `radier_pg75.py`: o passo «Radier» do global com o pórtico lido do arquivo, com o tempo e a memória de cada parte; `comparar` exige os textos dos radiers iguais (PG.75).
 - `segunda_ordem_pg71.py`: a 2ª ordem global e os esforços dos lances de pilar com o pórtico lido do arquivo, com o tempo de cada parte; `comparar` exige os esforços iguais bit a bit (PG.71).
+- `capturar_pre14.py`: captura a calculadora de cálice (corte, 3D e ferros em 3D, com `xvfb-run`) e as pranchas do cálice em sapata e em bloco (PRE.14).
 - `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
 - `grelha_do_tipo_pg74.py`: as grelhas da transferência nos processos do global com e sem a grelha única dos andares iguais do tipo, e a maior diferença entre as duas (PG.74; `MODO=com`/`sem` mede um lado só).
@@ -121,3 +124,5 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `capturar_pre11d.py`: captura a fôrma da viga em L invertido com as alças, o painel da viga e a página do memorial do içamento (PRE.11d).
 - `sap2000_mf10.py`: sólidos, pressão da água, P-Δ, modos de vibração e um hexaedro só, da calculadora de elementos finitos contra o SAP2000 (MF.10; Windows com SAP2000 24 e `pythonnet`).
 - `sap2000_elemento.py`: matriz de flexibilidade de UM elemento de casca do SAP2000; `--espessa` tira a «Shell-Thick» em várias espessuras (D-2651).
+- `portico_se_tqs.py`: resolve o pórtico do Modelo VI do TQS a partir dos arquivos dele (malha .GRE dos superelementos e casos de carga) e guarda os esforços de cada barra por caso, quando a obra só traz as envoltórias das vigas (VI.11f3).
+- `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).

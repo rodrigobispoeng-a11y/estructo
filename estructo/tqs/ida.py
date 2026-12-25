@@ -123,15 +123,30 @@ def ponto_interno(poligono) -> tuple[float, float]:
 
 
 def _transicao_tqs(v, transicao: set[str]) -> int | None:
-    """D-1624: «Considerar como viga de transição» do TQS (`BeamBond.transferGirder`: 0 pela geometria, 1 sim, 2 não)
-    pela regra do Estructo (`pilares_nascendo.vigas_de_transicao`: a viga INTEIRA que recebe um pilar que nasce nela,
-    mais as «Sempre», menos as «Nunca»; `transicao` = ids). Medido na OBRA-9 (rodada D-1623): o TQS V26 «pela geometria»
-    só enrijece o vão em que o pilar nasce, e o V22 da obra de origem e o Estructo enrijecem a viga inteira; com o vão
-    só, a V221 ficava rígida e a V301 não, e o P206 perdia a tração (−132,8 → −8,4 kN). Sem pilar nascendo e sem marca:
-    None (pela geometria)."""
+    """D-1624: «Considerar como viga de transição» do TQS (`BeamBond.transferGirder`: 0 pela geometria, 1 sim, 2 não);
+    `transicao` = ids das vigas que o Estructo enrijece inteiras. Medido na OBRA-9 (rodada D-1623): o TQS V26 «pela
+    geometria» só enrijece o vão em que o pilar nasce, e com «sim» a viga inteira, como o V22 da obra de origem. Sem
+    marca: None (pela geometria)."""
     if getattr(v, "transicao", "") == "Nunca":
         return 2
     return 1 if v.id in transicao else None
+
+
+def _vigas_inteiras_de_transicao(projeto, edificio) -> set[str]:
+    """D-2994: ids das vigas que vão com «sim»: as «Sempre», a que segura um tirante e, com o critério «Viga inteira»
+    (obra do V22), também as que recebem um pilar que nasce nelas. Com «Só o vão», essas vão pela geometria, que no V26
+    dá o mesmo vão."""
+    from estructo import criterios as cr
+    from estructo.analitico import pilares_nascendo as pn
+    if projeto is None:
+        extensao = cr.POR_CHAVE["portico_transicao_extensao"].padrao
+    else:
+        extensao = cr.valor_efetivo("portico_transicao_extensao", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    inteiras = {vid for (vid, _k), vaos in pn.trechos_de_transicao(edificio).items() if vaos is None or extensao == pn.VIGA_INTEIRA}
+    # D-1624: sem a viga em que um tirante nasce (pendurada, não transição: a obra de origem não a enrijecia, rodada R3F) e
+    # com a viga que o segura em cima
+    sempre = {v.id for p in edificio.pavimentos for v in p.vigas if getattr(v, "transicao", "") == "Sempre"}
+    return (inteiras - (_vigas_dos_tirantes(edificio, "base") - sempre)) | _vigas_dos_tirantes(edificio, "topo")
 
 
 def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
@@ -171,15 +186,10 @@ def _rpus(pav) -> list[dict]:
             for r in getattr(pav, "rpus", ()) or () if len(r.pontos) >= 2]
 
 
-def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None) -> dict[str, Any]:
-    from estructo.analitico.pilares_nascendo import vigas_de_transicao
+def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None,
+            transicao: set[str] = frozenset()) -> dict[str, Any]:
     vigas = []
     nome_viga = {v.id: v.nome for v in pav.vigas}
-    # D-1624: as de transição do Estructo, sem a viga em que um tirante nasce (pendurada, não transição: a obra de
-    # origem não a enrijecia, rodada R3F) e com a viga que o segura em cima
-    sempre = {v.id for p in edificio.pavimentos for v in p.vigas if getattr(v, "transicao", "") == "Sempre"}
-    transicao = (({vid for vid, _k in vigas_de_transicao(edificio)} - (_vigas_dos_tirantes(edificio, "base") - sempre))
-                 | _vigas_dos_tirantes(edificio, "topo"))
     for v in pav.vigas:
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         # D-798 (T.4f2) e PB.5: seção e DFS de cada trecho vão na chave «trechos» (um por segmento do eixo, cm); a
@@ -903,7 +913,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "folga": _cm(s.folga),
                       "base": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       # D-2943: a sapata de altura constante tem o topo igual à base (OBRA-10: «220 × 220 … 220 × 220»);
-                      # com o topo do pilar + colarinho num lado só (220 × 214,54), o FXEXTME parava
+                      # a parada do FXEXTME nela era o rebaixo de 70 cm, liberado na montagem (D-3030)
                       "topo": ([_cm(bx1 - bx0), _cm(by1 - by0)] if s.altura_borda >= s.altura - 1e-9 else
                                [_cm(px1 - px0 + 2 * s.folga), _cm(py1 - py0 + 2 * s.folga)]),
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
@@ -1588,10 +1598,16 @@ def analise(projeto, edificio) -> dict[str, Any]:
     v = edificio.vento
     vento = None
     if horizontais and v.informado:
+        # D-3091: a cota vazia é «Definir cota» desligado, e o TQS começa no Térreo. Com o critério desligado (ou o Térreo no
+        # último piso), o vento do Estructo vem da base: a cota vai escrita
+        terreo = min((p.cota for p in edificio.pavimentos if p.tipo == "Térreo"), default=None)
+        base = min((p.cota for p in edificio.pavimentos), default=None)
+        if terreo is None or terreo <= base + 1e-9 or av.cota_inicial_do_caso(projeto, edificio, None) is not None:
+            base = None
         vento = {"v0": v.v0, "s1": v.s1, "categoria": v.categoria, "classe": v.classe, "s3": v.s3,
                  "excentricidade": v.excentricidade,
                  "casos": [{"angulo": round(math.degrees(c.angulo), 6), "ca": c.ca,
-                            "cota_inicial": c.cota_inicial} for c in v.casos]}
+                            "cota_inicial": c.cota_inicial if c.cota_inicial is not None else base} for c in v.casos]}
     modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
     return {"acoes_horizontais": horizontais, "vento": vento, "p_delta": modo}
 
@@ -1616,7 +1632,8 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # o TQS e a montagem acham o caso pelo nome: dois casos iguais (ou um caso do usuário «G» ou «Q») se fundem
         avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
                       "renomeie no Estructo antes de enviar")
-    plantas = [_planta(edificio, pav, nomes, avisos, projeto) for pav in edificio.pavimentos]
+    transicao = _vigas_inteiras_de_transicao(projeto, edificio)
+    plantas = [_planta(edificio, pav, nomes, avisos, projeto, transicao) for pav in edificio.pavimentos]
     _pe_direito_pelas_cotas(plantas, avisos)
     _classes_em_ordem(plantas)
     fck_vl = edificio.fck                     # PB.8e (D-1257): só o fck do edifício vai ao TQS

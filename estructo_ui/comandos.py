@@ -148,6 +148,7 @@ class RegistroComandos(QObject):
     emConstrucao = Signal(str)
     acaoDefinida = Signal(str)   # P.10: o ribbon libera o botão do comando que ganhou ação
     funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
+    foraDoTipoDeEstrutura = Signal(str)     # MET.20a: comando de concreto no edifício metálico
     bloqueadoPelaLicenca = Signal(str)      # G15.2 (D-920): comando que edita, no modo de leitura e emissão
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
@@ -160,6 +161,8 @@ class RegistroComandos(QObject):
         self.funcionalidade_ligada: Callable[[str], bool] = lambda _f: True
         # Licença (G15.2): no modo de leitura e emissão a janela troca por `estructo.licenca.modo.livre_em_leitura`
         self.livre_na_licenca: Callable[[str], bool] = lambda _id: True
+        # MET.20a: comandos que o tipo de estrutura do edifício de trabalho tira da ribbon
+        self.fora_do_tipo: frozenset[str] = frozenset()
         for etapa in ETAPAS:
             for aba in etapa.abas:
                 self._registrar_aba(aba, etapa=etapa.numero, etapa_nome=etapa.nome)
@@ -219,6 +222,8 @@ class RegistroComandos(QObject):
     # --- execução -------------------------------------------------------------------
     def disponivel(self, id_comando: str) -> bool:
         comando = self.obter(id_comando)
+        if comando.id in self.fora_do_tipo:
+            return False
         return not comando.funcionalidade or self.funcionalidade_ligada(comando.funcionalidade)
 
     def executar(self, id_comando: str) -> None:
@@ -226,7 +231,10 @@ class RegistroComandos(QObject):
         if not self.livre_na_licenca(id_comando):   # modo de leitura e emissão (D-920), também no atalho
             self.bloqueadoPelaLicenca.emit(id_comando)
             return
-        if not self.disponivel(id_comando):   # vale também para atalho de teclado
+        if id_comando in self.fora_do_tipo:   # vale também para atalho de teclado
+            self.foraDoTipoDeEstrutura.emit(id_comando)
+            return
+        if not self.disponivel(id_comando):
             self.funcionalidadeDesligada.emit(id_comando)
             return
         funcao = self._acoes_executar.get(id_comando)

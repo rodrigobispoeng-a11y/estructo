@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
+from itertools import combinations
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
@@ -81,10 +82,10 @@ def livre_ate_o_furo(m, d, n, trecho, furo) -> float:
 def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
-                  "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
+                  "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_area_pilar_compatibilizacao", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
-                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular",
+                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular", "portico_mesa_nervurada_vi",
+                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -152,6 +153,10 @@ class _Gerador:
         self.projeto, self.ed = projeto, edificio
         self._pav_id, self._ligacoes_pre = "", {}                # PRE.6a: (planta, ocorrência) → ligações das vigas pré-moldadas
         self.par = _parametros(projeto, edificio)
+        if edificio.pavimentos and float(cr.valor_efetivo("gama_z_cota_do_pavimento", projeto.criterios, edificio.norma,
+                                                          edificio=edificio.id).valor) >= 0.5:        # D-3090
+            self.par[ct.COTA_DA_BASE] = ct.Parametro(ct.COTA_DA_BASE, float(min(p.cota for p in edificio.pavimentos)),
+                                                     "edifício")
         self.nos: dict[str, dict] = {}
         self.barras: list[ct.BarraAnalitica] = []
         self.offsets: dict[str, ct.Offset] = {}
@@ -320,6 +325,7 @@ class _Gerador:
     def pilares(self) -> None:
         auxiliares = sorted(self.niveis_auxiliares(), key=lambda a: a[:4])
         for pilar in sorted(self.ed.pilares, key=ordem_estavel):
+            area_reduzida = 1.0              # D-2996
             com_abas = pilar.forma in ("Em L", "Em U", "Em T") and all(lc.abas for lc in pilar.lances)      # K.2e3
             if pilar.forma not in ("Retangular", "Circular") and not com_abas \
                     and not all(lc.poligono for lc in pilar.lances):
@@ -423,6 +429,14 @@ class _Gerador:
                     (fy_v, fz_v), _ = inercia_faixas
                     mods_barra = tuple((c, (m[0], fy_v, fz_v, m[3]) if c == "ELU_vertical" else m)
                                        for c, m in mods_barra)
+
+                # D-2996 (OBRA-3 V22 e OBRA-8 V26, FOR0001.POR): o pilar de compatibilização tem a área × «Multipl de área
+                # p/pilares de compatibilização» do CRITPOR (0,1), em todos os conjuntos; as inércias ficam. O MULAXI
+                # multiplica essa área. A parede em lâminas ou em faixas (Modelo VI) fica com a área inteira: ali a área dá
+                # também a inércia; no Modelo IV a parede é barra única e recebe o fator
+                if p.trabalho == "Compatibilização" and not laminas and inercia_faixas is None:
+                    k_area = area_reduzida = self.p("portico_area_pilar_compatibilizacao")
+                    mods_barra = tuple((c, (k_area * m[0], *m[1:])) for c, m in mods_barra)
 
                 # D-1813 (OBRA-9, FOR0001.POR do TQS V22): o pilar «Só tração (tirante)» entra no pórtico como barra
                 # articulada nas duas pontas (P201 da Cobertura: seção 51 com o código de articulação, momentos e
@@ -533,8 +547,9 @@ class _Gerador:
                 if ultimo:                # o nível em que o pilar morre (o do topo do último lance)
                     self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, topo, corte_em(z1)))
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
+                area = f", com a área × {area_reduzida:g}".replace(".", ",") if area_reduzida < 1.0 else ""
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
-                           "linear (não linearidade no G09)", pilar.id)
+                           f"linear{area} (não linearidade no G09)", pilar.id)
 
     def rebaixo_do_topo(self, pilar, p, nivel=None) -> float:
         """D-1520 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o topo do pilar no pórtico desce só pelo rebaixo próprio
@@ -589,9 +604,9 @@ class _Gerador:
         Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4) da base de cada pilar a ele e o vínculo do
         primeiro pilar (pelo nome) movido para lá, com as origens de todos (motivo «base_bloco»; a ação de cada pilar
         no bloco sai do equilíbrio do nó da base dele, `combinacoes.acoes_na_fundacao`). Só bloco cujos pilares têm
-        apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta)."""
-        if self.p("portico_bloco_no_unico") < 0.5:
-            return
+        apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta).
+        SE.3f3 (D-2881): o bloco flexível da fundação discretizada fica com um apoio por pilar (`blocos_flexiveis`), que a malha dele liga."""
+        unico = self.p("portico_bloco_no_unico") >= 0.5
         pilares = {p.id: p for p in self.ed.pilares}
         por_pilar: dict[str, list[int]] = defaultdict(list)
         for k, v in enumerate(self.vinculos):
@@ -610,8 +625,15 @@ class _Gerador:
                 if any(p.nasce_em in ("Viga", "Laje") or getattr(p, "apoio_na_planta", False)
                        or str(getattr(p, "vinculo", "")).startswith("Elástico") or len(por_pilar.get(p.id, ())) != 1
                        for p in membros):
-                    self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
-                               "pilar (hipótese D-1964)", bloco.id)
+                    if unico:
+                        self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
+                                   "pilar (hipótese D-1964)", bloco.id)
+                    continue
+                if hasattr(bloco, "contorno") and molas_blocos.um_no_por_pilar(
+                        self, pav, bloco, membros, [self.xyz(self.vinculos[por_pilar[i][0]].no) for i in bloco.pilares if i in pilares]):
+                    self.blocos_flexiveis.add(bloco.id)
+                    continue
+                if not unico:
                     continue
                 vinculos = [self.vinculos[por_pilar[p.id][0]] for p in membros]
                 molas = {(v.restricoes, v.molas) for v in vinculos}
@@ -1738,7 +1760,8 @@ class _Gerador:
         10). A viga plana da planta que corre por cima da borda dela (y = 88,95 da TIPO_01, barras 1178 e 1181) sai
         retangular e com I3 = 0 (sem laje) no .POR; no Estructo ganhava mesa e o «10» da laje e prendia a faixa norte
         do pódio (vento X 0,88–0,95 do TQS). Laje da rampa: a que tem duas ou mais arestas do contorno sobre o eixo de
-        vigas inclinadas (`eh_rampa`) do nível, de duas vigas diferentes (a laje plana vizinha encosta numa só). Critério `portico_laje_rampa_so_inclinadas` (1); 0 = a laje vale para
+        vigas inclinadas (`eh_rampa`) do nível, de duas vigas diferentes (a laje plana vizinha encosta numa só) e com laje entre elas (D-2935: a L303 da OBRA-7, plana,
+        tem o recorte da rampa e encosta nas duas por fora; as vigas da planta perdiam a mesa e o «10»). Critério `portico_laje_rampa_so_inclinadas` (1); 0 = a laje vale para
         todas as vigas ao lado (antes da D-2019). Devolve os ids dessas lajes."""
         if self.p("portico_laje_rampa_so_inclinadas") < 0.5:
             return set()
@@ -1747,7 +1770,7 @@ class _Gerador:
             return set()
         saida = set()
         for laje, _rl, contorno, _vazios in self._nivel_lajes:
-            usadas = set()                                  # vigas inclinadas que levam uma aresta inteira do contorno
+            usadas = defaultdict(list)                      # viga inclinada → meios das arestas inteiras do contorno que ela leva
             for a, b in zip(contorno, contorno[1:] + contorno[:1]):
                 if math.dist(a, b) <= 0.05:
                     continue
@@ -1755,8 +1778,9 @@ class _Gerador:
                 for k, (r, eixo) in enumerate(rampas):
                     if all(any(pg.distancia_ponto_segmento(q, e0, e1) <= r.b / 2 + 0.02
                                for e0, e1 in zip(eixo, eixo[1:]) if math.dist(e0, e1) > pg.TOL) for q in (a, m, b)):
-                        usadas.add(k)
-            if len(usadas) >= 2:
+                        usadas[k].append(m)
+            meios = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for ps, qs in combinations(usadas.values(), 2) for p in ps for q in qs]
+            if any(pg.ponto_no_poligono(q, contorno) == pg.DENTRO for q in meios):
                 saida.add(laje.id)
         return saida
 
@@ -1796,7 +1820,7 @@ class _Gerador:
         carrega torção de 2 a 4 kN·m ao longo do vão e 7,6 no P29 (caso VTN do FOR0001.RSX); com o divisor 100 dos
         critérios a viga quase não torcia (0,4) e o P29 levava 9,8 contra 8,7 kN·m do TQS no topo do lance de baixo.
         Divisor à torção só com «e» = 1 (torção própria; 2 = a da viga ou a dos critérios); à flexão só se «c» > 0
-        (0 = a da viga). A mesa máxima/fixa do trecho (a, d, INF) não entra aqui (hipótese, D-2040). Critério
+        (0 = a da viga). A mesa máxima do trecho (a) entra em `mesa_maxima_do_trecho` (D-2935). Critério
         `portico_inercia_do_trecho` (1); 0 = a viga inteira com os divisores dela (antes da D-2040)."""
         if self.p("portico_inercia_do_trecho") < 0.5:
             return fj, ffle
@@ -1808,6 +1832,19 @@ class _Gerador:
         if float(ine.get("divisor_flexao") or 0.0) > 0.0:
             ffle = 1.0 / float(ine["divisor_flexao"])
         return fj, ffle
+
+    def mesa_maxima_do_trecho(self, r, s) -> float:
+        """D-2935 (OBRA-7, FOR0010MSE.GRE e FOR0014MSE.GRE): soma das abas (m) que o «INE a b c d e» do trecho deixa, com «a» a
+        largura colaborante máxima (alma mais abas): «INE 30» na viga de 0,20 m dá bf = 0,30; «INE 25» na de 0,25 m, a retangular.
+        O «d» = 2 (sem mesa colaborante) deixa a retangular; nenhuma obra lida tem (hipótese). A mesa fixa («INF») também não apareceu e
+        fica de fora (hipótese, D-2040)."""
+        ine = inercia_do_trecho(r, s) if self.p("portico_inercia_do_trecho") >= 0.5 else None
+        if not ine or r.mesa == "Fixa":
+            return math.inf
+        if not ine.get("mesa", True):
+            return 0.0
+        maxima = float(ine.get("mesa_max") or 0.0) / 100.0
+        return max(0.0, maxima - r.b) if maxima > 0.0 else math.inf
 
     def viga_no_trecho(self, v, r, sa, sb):
         """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra
@@ -1832,6 +1869,9 @@ class _Gerador:
         abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
         so_alma = self._mesa_so_dimensionamento
         flexao = self._abas_flexao
+        limite = self.mesa_maxima_do_trecho(r, (sa + sb) / 2)
+        if limite < math.inf:
+            abas, flexao = (None if x is None else _abas_ate(x, limite) for x in (abas, flexao))
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
         if peca.trabalha_como_peca(self.ed, r):
             sem_mesa = self.p("portico_secao_t") < 0.5
@@ -1841,7 +1881,7 @@ class _Gerador:
                 return self.secao_retangular(r.b, r.h), r.h / 2, com_laje
             self.secoes.setdefault(achada[0].id, achada[0])
             return achada[0].id, achada[1], com_laje
-        # D-1414/D-1415: no Modelo VI a mesa vem só das lajes MACIÇAS ao lado (a nervurada e a treliçada não dão mesa,
+        # D-1414/D-1415: no Modelo VI a mesa vem das lajes maciças ao lado e das nervuradas com capa (a treliçada não dá mesa,
         # ver `abas`): o TQS V26 põe a viga em T no superelemento e no .POR ao lado de laje maciça (EST-VI5-MACICA-V:
         # V6 bf 1,80, V5 bf 0,80; OBRA-9: hf = espessura da maciça) e retangular ao lado de treliçada (OBRA-10 19 × 60)
         if (self.p("portico_secao_t") < 0.5
@@ -1929,6 +1969,7 @@ class _Gerador:
         furo_na_viga = False
         lados = []
         lajes_lados = []
+        so_flexao_vi, fina_vi = [], False                   # D-2985: lados com a mesa da capa só na flexão (Modelo VI)
         for n in ((-d[1], d[0]), (d[1], -d[0])):            # esquerda, direita
             ts = r.b / 2 + 0.01
             q = (m[0] + n[0] * ts, m[1] + n[1] * ts)
@@ -1954,20 +1995,30 @@ class _Gerador:
             lajes_lados.append(laje.id)
             hf_laje = rl.espessura
             vao_nervuras = math.inf
-            if rl.tipo != "Maciça" and getattr(self.ed, "modelo_estrutural", "IV") == "VI":
-                # D-1415: no Modelo VI a nervurada e a treliçada não dão mesa à viga, como o TQS V26 (vigas ao lado
+            capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
+            # D-2935 (OBRA-7, FOR*MSE.GRE): no Modelo VI a nervurada de capa 0,07 dá mesa à viga como no IV: meio vazio das nervuras
+            com_capa = (rl.tipo == "Nervurada" and capa >= self.p("portico_mesa_capa_minima") - pg.TOL
+                        and self.p("portico_mesa_nervurada_vi") >= 0.5)
+            if rl.tipo != "Maciça" and not com_capa and getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+                # D-1415: no Modelo VI a treliçada e a nervurada de capa fina não dão mesa à viga, como o TQS V26 (vigas ao lado
                 # delas retangulares no FOR000xMSE.GRE da OBRA-9 e da OBRA-10); a laje já está no pórtico (ADR-0016)
-                capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
-                if (self.p("portico_mesa_capa_fina_vi_retangular") >= 0.5
-                        and capa < self.p("portico_mesa_capa_minima") - pg.TOL):
+                fina = capa < self.p("portico_mesa_capa_minima") - pg.TOL
+                if (capa > pg.TOL and self.p("portico_mesa_capa_nervurada") >= 0.5
+                        and self.p("grelha_mesa_vi_na_flexao") >= 0.5):
+                    # D-2985 (OBRA-10, VIGAS/RELGER.LST do TQS V26 em Modelo VI): sem mesa só na rigidez; a flexão usa a
+                    # mesa da capa (Esp.LS 0,04, BCs 1,28 na V306), como no Modelo IV (D-2326b)
+                    so_flexao_vi.append(len(lados))
+                    fina_vi = fina_vi or fina
+                elif self.p("portico_mesa_capa_fina_vi_retangular") >= 0.5 and fina:
                     # D-2046 (OBRA-9, FOR0001.POR do TQS V26 em Modelo VI): como no IV (D-1557), a capa fina de um lado
                     # deixa a viga RETANGULAR também do lado da maciça: as 82 barras de viga entre maciça e treliçada
                     # saem retangulares no .POR (V211 seção 40, 30×40, sem mesa), nenhuma em L
                     self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} de capa fina ao lado; sem mesa "
                                "colaborante dos dois lados no pórtico, como o TQS (D-2046)", v.id)
                     return [(0.0, 0.0), (0.0, 0.0)]
-                lados.append(None)
-                continue
+                else:
+                    lados.append(None)
+                    continue
             if (rl.tipo == "Treliçada" and self.p("portico_mesa_capa_nervurada") >= 0.5
                     and self.p("grelha_mesa_trelicada_retangular") >= 0.5):
                 # VI.11z5 (D-2326): com a mesa da capa ligada (a da grelha, `mesas_do_portico`), a treliçada deixa a viga
@@ -2059,6 +2110,13 @@ class _Gerador:
             self.aviso("K2-MESA-MESMA-LAJE", f"{v.nome}: mesma laje dos dois lados; sem mesa colaborante no pórtico, "
                        "como o TQS (D-1966)", v.id)
             return [(0.0, 0.0), (0.0, 0.0)]
+        if so_flexao_vi:
+            macica = any(x is not None for i, x in enumerate(lados) if i not in so_flexao_vi)
+            if macica and not fina_vi:                      # capa grossa: a rigidez fica com a mesa da maciça (D-1415)
+                lados = [None if i in so_flexao_vi else x for i, x in enumerate(lados)]
+                self._mesa_so_dimensionamento = False
+            else:
+                self._mesa_so_dimensionamento = True
         com = [x for x in lados if x is not None]
         # D-1557: uma espessura de mesa por vão, a menor dos lados com laje (Esp.LS do RELGER.LST do TQS)
         hf_vao = min((x[2] for x in com), default=0.0)
@@ -3173,6 +3231,8 @@ class _Gerador:
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
+        self.blocos_flexiveis: set[str] = set()          # SE.3f3: com um nó de apoio por pilar
+        self.memoria_das_molas: dict = {}                # de `molas_blocos`, no edifício
         self.blocos_com_varios_pilares()  # D-1964: depois das bases de todos os pilares
         molas_blocos.aplicar(self)       # P.12e6: molas dos blocos pela sondagem, no apoio de cada um
         self.muros()                     # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro
@@ -3215,6 +3275,16 @@ class _Gerador:
 def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
     """Pórtico espacial do Modelo IV do edifício (sem grelha; as cargas entram com `cargas.carregar_portico`, K.4b2). Erro nos diagnósticos bloqueia o solver."""
     return _Gerador(projeto, edificio).gerar()
+
+
+def _abas_ate(abas, limite: float) -> list[tuple[float, float]]:
+    """As abas (largura, espessura) reduzidas na mesma proporção até a soma `limite`."""
+    if any(math.isinf(b) for b, _hf in abas):                        # a mesa «Máxima» chega aqui sem limite: a largura toda é dela
+        abas = [(limite if math.isinf(b) else 0.0, hf) for b, hf in abas]
+    total = sum(b for b, _hf in abas)
+    if total <= limite + pg.TOL:
+        return abas
+    return [(b * limite / total, hf) if limite > pg.TOL else (0.0, 0.0) for b, hf in abas]
 
 
 def _trechos_dentro(eixo, dentro, poli) -> list[tuple[float, float]]:

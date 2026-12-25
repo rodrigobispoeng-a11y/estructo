@@ -385,6 +385,7 @@ class Ribbon(QTabWidget):
         self.contexto_atual: str | None = None
         self._aba_antes_do_contexto = 0
         self.ligadas: set[str] | None = None   # None: sem projeto, tudo à vista
+        self.fora_do_tipo: frozenset[str] = frozenset()   # MET.20a: comandos fora do tipo de estrutura
         self._funcionalidade_do_botao = {i.id: i.funcionalidade for e in etapas for a in e.abas
                                          for g in a.grupos for i in g.itens if i.funcionalidade}
         self.setFixedHeight(altura_ribbon())
@@ -516,7 +517,8 @@ class Ribbon(QTabWidget):
         botão dono de lista fica clicável se alguma opção da lista já funciona; a opção dele, no menu, é que bloqueia."""
         if implementado is not None:
             self.implementado = implementado
-        disponivel = lambda id_: self.disponivel(self._funcionalidade_do_botao.get(id_, ""))  # noqa: E731
+        disponivel = lambda id_: (id_ not in self.fora_do_tipo                    # noqa: E731
+                                  and self.disponivel(self._funcionalidade_do_botao.get(id_, "")))
         for grupo in self._grupos:
             grupo.marcar_em_construcao(self.implementado, self.ocultar_em_construcao, disponivel)
             if grupo.separador is not None:
@@ -556,8 +558,26 @@ class Ribbon(QTabWidget):
     def aplicar_funcionalidades(self, ligadas: set[str] | None) -> None:
         """Esconde abas e botões de funcionalidades desligadas (3.12); None mostra tudo."""
         self.ligadas = None if ligadas is None else set(ligadas)
+        self._refazer_abas()
+
+    def definir_fora_do_tipo(self, ids: frozenset[str]) -> None:
+        """MET.20a: esconde os comandos `ids`, que não servem ao tipo de estrutura do edifício de trabalho, e as abas em
+        que não sobra nenhum."""
+        if ids == self.fora_do_tipo:
+            return
+        self.fora_do_tipo = frozenset(ids)
+        self._refazer_abas()
+
+    def aba_a_vista(self, aba: AbaRibbon) -> bool:
+        return self.disponivel(aba.funcionalidade) and any(
+            i.id not in self.fora_do_tipo and i.id not in COMANDOS_EM_VARIAS_ABAS for g in aba.grupos for i in g.itens)
+
+    def etapa_a_vista(self, numero: int) -> bool:
+        return not self.fora_do_tipo or any(self.aba_a_vista(a) for a in self._etapas[numero].abas)
+
+    def _refazer_abas(self) -> None:
         for id_, funcionalidade in self._funcionalidade_do_botao.items():
-            self.botoes[id_].setVisible(self.disponivel(funcionalidade))
+            self.botoes[id_].setVisible(self.disponivel(funcionalidade) and id_ not in self.fora_do_tipo)
         self.marcar_em_construcao()             # grupos sem botão à vista somem; em construção segue a preferência
         if self.etapa_atual:
             aba = self.tabText(self.currentIndex())
@@ -575,7 +595,7 @@ class Ribbon(QTabWidget):
         while self.count():
             self.removeTab(0)   # a página continua viva; só sai de vista
         for aba in etapa_.abas + (self._ver,):
-            if self.disponivel(aba.funcionalidade):
+            if self.aba_a_vista(aba):
                 self.addTab(self._paginas[aba], aba.nome)
         self._marcar_abas_sem_comando()
         self.setCurrentIndex(0)

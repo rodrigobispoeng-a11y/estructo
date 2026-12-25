@@ -113,6 +113,39 @@ def _canto_vetor(a: np.ndarray, b: np.ndarray, h, nu: float) -> np.ndarray:
     return np.sign(a) * np.sign(b) * out
 
 
+class _Canto:
+    """SE.10e: `_canto_vetor` de um canto em várias profundidades: o que não depende dela é feito uma vez, e a divisa entre duas camadas
+    serve às duas. As mesmas operações na mesma ordem: igual bit a bit."""
+
+    def __init__(self, a: np.ndarray, b: np.ndarray):
+        lo, hi = np.minimum(np.abs(a), np.abs(b)), np.maximum(np.abs(a), np.abs(b))
+        self.ok = lo > 1e-9
+        self.sinal = np.sign(a) * np.sign(b)
+        self.lo = lo[self.ok]
+        self.m = hi[self.ok] / self.lo
+        self.m2 = self.m ** 2
+        self.raiz = np.sqrt(self.m2 + 1.0)
+        self.f: dict[float, tuple] = {}
+
+    def _f1_f2(self, h: float):
+        if h not in self.f:
+            m, n = self.m, h / self.lo
+            n2 = n ** 2
+            r = self.m2 + n2
+            s = np.sqrt(r + 1.0)
+            a0 = m * np.log((1.0 + self.raiz) * np.sqrt(r) / (m * (1.0 + s)))
+            a1 = np.log((m + self.raiz) * np.sqrt(1.0 + n2) / (m + s))
+            self.f[h] = (a0 + a1) / math.pi, n / (2.0 * math.pi) * np.arctan(m / (n * s))
+        return self.f[h]
+
+    def fator(self, h: float, nu: float) -> np.ndarray:
+        out = np.zeros(len(self.ok))
+        if h > 1e-9 and len(self.lo):
+            f1, f2 = self._f1_f2(h)
+            out[self.ok] = self.lo * (1.0 - nu ** 2) * (f1 + (1.0 - 2.0 * nu) / (1.0 - nu) * f2)
+        return self.sinal * out
+
+
 def recalque_retangulo(pontos: np.ndarray, x1: float, x2: float, y1: float, y2: float, q: float,
                        camadas: list[CamadaSolo], cota_apoio: float, limite: float) -> np.ndarray:
     """Recalque (m) nos pontos (n × 2, m) pela pressão uniforme q (kPa) no retângulo
@@ -123,16 +156,15 @@ def recalque_retangulo(pontos: np.ndarray, x1: float, x2: float, y1: float, y2: 
     if q <= 0.0:
         return total
     px, py = pts[:, 0], pts[:, 1]
+    cantos = [(sx * sy, _Canto(xx - px, yy - py)) for xx, sx in ((x2, 1.0), (x1, -1.0)) for yy, sy in ((y2, 1.0), (y1, -1.0))]
     for c in camadas:
         z0 = max(c.topo, cota_apoio) - cota_apoio
         z1 = min(c.base, limite) - cota_apoio
         if z1 <= z0 + 1e-9:
             continue
         soma = np.zeros(len(pts))
-        for xx, sx in ((x2, 1.0), (x1, -1.0)):
-            for yy, sy in ((y2, 1.0), (y1, -1.0)):
-                u, v = xx - px, yy - py
-                soma += sx * sy * (_canto_vetor(u, v, z1, c.nu) - _canto_vetor(u, v, z0, c.nu))
+        for sinal, canto in cantos:
+            soma += sinal * (canto.fator(z1, c.nu) - canto.fator(z0, c.nu))
         total += q * soma / (c.es * 1000.0)
     return total
 

@@ -24,6 +24,7 @@ Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747
 - escada: fundo (área em planta);
 - sapata: laterais do rodapé (perímetro × altura da borda h0), como a «Área de Formas» do TQS Fundações (DIMSAP.LST
   da OBRA-3 R02, 08/12/2026: S1 80 × 80 × 40, h0 30 → 3,2 × 0,30 = 0,96 m²); a parte inclinada não leva fôrma;
+  com vigas de rigidez, também as laterais delas acima da base (SE.3f2b);
 - bloco e viga alavanca: laterais (perímetro × altura);
 - muro e cortina: só o concreto (fôrma pela memória do muro).
 Volume do prisma: V = A·h (área pela fórmula do agrimensor, O'Rourke, Computational Geometry in C, 2ª ed., 1.3).
@@ -205,7 +206,8 @@ def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
         s_ = _sapata(edificio, p.elemento_id)
         if s_ is not None and s_.contorno:
             h0 = float(getattr(s_, "altura_borda", 0.0) or 0.0) or float(s_.altura)
-            return pg.comprimento(list(s_.contorno) + [s_.contorno[0]]) * min(h0, float(s_.altura))
+            from estructo.modelo.sapatas import forma_das_vigas_de_rigidez
+            return pg.comprimento(list(s_.contorno) + [s_.contorno[0]]) * min(h0, float(s_.altura)) + forma_das_vigas_de_rigidez(s_)
         return _perimetro(p) * p.altura
     if p.tipo == "Consolo":                               # P.12e1c: as duas laterais, a ponta e o fundo
         f = next(f for pav in edificio.pavimentos for c in pav.consolos if c.id == p.elemento_id

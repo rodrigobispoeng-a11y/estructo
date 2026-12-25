@@ -73,3 +73,21 @@ def test_trecho_longo_entre_furos_continua_erro(com_trecho):
     com_trecho(1.20, _dois)
     s = _gerar(proj, ed, cob)
     assert "K3-SEM-APOIO" in {d.codigo for d in s.erros}
+
+
+@pytest.mark.parametrize("folga, sai", [(0.0, True), (0.05, False)])
+def test_trecho_entre_o_furo_e_o_fim_do_macico(com_trecho, folga, sai):
+    """D-2933 (OBRA-7, L601 junto do P15): barra de 0,14 m com uma ponta no furo e a outra a meio intereixo (0,31 m) do
+    centro de um vazio da nervurada, onde o maciço acaba: sai como o trecho entre furos. A 0,05 m dali, continua erro."""
+    from estructo.modelo.elementos import FormaNervura, NervuraLaje, VazioLaje
+    proj, ed, cob, laje = _caso()
+    limpa = _gerar(proj, ed, cob)
+    forma = FormaNervura("62", "teste", "bidirecional", 0.15, 0.62, 0.495, 0.445, 0.62, 0.495, 0.445)
+    laje.nervura = NervuraLaje(forma, 0.07, 0.0, 0.0, [VazioLaje((X, Y0 + 0.14 + 0.31 + folga))])
+    com_trecho(0.14, lambda c: [(Y0 - 0.10, Y0)])
+    s = _gerar(proj, ed, cob)
+    if sai:
+        assert s.erros == [] and any(d.codigo == "K3-TRECHO-ISOLADO" for d in s.diagnosticos)
+        assert len(s.barras) == len(limpa.barras) and len(s.nos) == len(limpa.nos)
+    else:
+        assert "K3-SEM-APOIO" in {d.codigo for d in s.erros}

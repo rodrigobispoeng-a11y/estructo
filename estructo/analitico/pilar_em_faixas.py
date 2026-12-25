@@ -119,6 +119,7 @@ class _Expansao:
         mods = dict(b.modificadores)
         f = mods.get("ELU_horizontal", (1.0, 1.0, 1.0, 1.0))[1]                # redutor da não linearidade
         fa = mods.get("ELU_vertical", (1.0, 1.0, 1.0, 1.0))[0]                 # MULAXI (ou MULETR) das verticais
+        fa /= mods.get("ELS", (1.0,))[0]      # D-2996: a área reduzida do pilar de compatibilização não vale nas faixas
         fj = 1.0 / DIVISOR_TORCAO
         vertical = (("ELS", (1.0, 1.0, 1.0, fj)), ("ELU_horizontal", (f, f, f, fj)), ("ELU_vertical", (fa, f, f, fj)))
         # as horizontais ficam com a inércia bruta (campo nulo no .POR do TQS: calculada de b × h)

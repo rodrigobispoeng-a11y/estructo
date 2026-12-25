@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from contextlib import contextmanager
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMenu, QScrollArea, QSizePolicy, QSlider, QSplitter,
@@ -1662,6 +1662,45 @@ def resolver_modelo(projeto, edificio, chave: str):
     return p.snapshot, p.resultados, p.combinacoes, list(p.avisos)
 
 
+class TabelaDeDados(QTableWidget):
+    """SE.10e: a tabela dos dados do elemento. Com `medir_colunas`, a largura «pelo conteúdo» sai dos textos já medidos: a do Qt mede todas as
+    células de novo a cada troca de combinação da bacia (9 ms com 370 linhas). As larguras são as mesmas."""
+    LINHAS_DO_QT = 1000                                             # além delas o Qt mede só uma parte (`resizeContentsPrecision`)
+
+    def __init__(self) -> None:
+        super().__init__(0, 0)
+        self._medidos: dict[str, int] = {}
+        self._larguras: tuple[int, list[int]] | None = None         # (linhas, largura de cada coluna)
+
+    def medir_colunas(self, linhas: list[list[str]]) -> None:
+        """`linhas`: os textos que a tabela mostra, todos com a mesma letra."""
+        self._larguras = None
+        if not linhas or len(linhas) > self.LINHAS_DO_QT:
+            return
+        larguras = [0] * len(linhas[0])
+        for i, celulas in enumerate(linhas):
+            for col, txt in enumerate(celulas):
+                w = self._medidos.get(txt)
+                if w is None:
+                    w = self._medidos[txt] = self.sizeHintForIndex(self.model().index(i, col)).width()
+                if w > larguras[col]:
+                    larguras[col] = w
+        self._larguras = len(linhas), [w + int(self.showGrid()) for w in larguras]
+
+    def esquecer_colunas(self) -> None:
+        self._larguras = None
+
+    def sizeHintForColumn(self, coluna: int) -> int:                # noqa: N802 (Qt)
+        if self._larguras is not None and self._larguras[0] == self.rowCount() and coluna < len(self._larguras[1]):
+            return self._larguras[1][coluna]
+        return super().sizeHintForColumn(coluna)
+
+    def changeEvent(self, evento) -> None:                          # noqa: N802 (Qt)
+        if evento.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._medidos, self._larguras = {}, None
+        super().changeEvent(evento)
+
+
 class VisualizadorEsforcos(QWidget):
     """Janela do visualizador de esforços e deslocamentos (pórtico e grelhas), nas quatro regiões do TQS."""
     fechada = Signal(object)
@@ -1784,7 +1823,7 @@ class VisualizadorEsforcos(QWidget):
         self.titulo_dados.setObjectName("tituloDadosEsforcos")
         self.titulo_dados.setWordWrap(True)
         self.titulo_dados.setStyleSheet("font-weight: 600;")
-        self.tabela = QTableWidget(0, 0)
+        self.tabela = TabelaDeDados()
         self.tabela.setObjectName("tabelaEsforcos")
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -2194,7 +2233,7 @@ class VisualizadorEsforcos(QWidget):
                                          "outras: o recalque de cada pilar, a diferença e a distorção angular entre vizinhos.", nome="recalques")
         self.acao_recalques.toggled.connect(self._recalques_mudou)
         self.recalques = None                   # `bacia_visualizador.Recalques`
-        self._tabela_da_bacia: list[bool] = []      # se cada linha atende, com a tabela nos recalques
+        self._tabela_da_bacia: list[tuple[list[str], bool]] = []      # (textos, se atende) de cada linha, com a tabela nos recalques
         self.combinacao_bacia, self.molas_bacia = QComboBox(), QComboBox()
         for lista, nome, dica in ((self.combinacao_bacia, "combinacaoBacia", "Combinação de serviço dos recalques"),
                                   (self.molas_bacia, "molasBacia", "Molas do solo dos recalques")):
@@ -2687,8 +2726,11 @@ class VisualizadorEsforcos(QWidget):
         # VE.30: a indeformada não muda entre combinações: fica na cena (translúcida, não depende da ordem dos atores)
         # (guardada à parte, e não achada em `_atores`: um erro no meio do desenho os esvazia)
         antiga = self._indeformada
+        # SE.10e: de uma combinação da bacia para a outra os rótulos ficam na cena, com outro texto
+        bacia = self.recalques is not None and self.acao_recalques.isChecked()
+        rotulos_da_bacia = self._atores.get("valores", []) if bacia and "bacia" in self._atores else []
         descartados = [a for k, lista in self._atores.items() if k not in guardadas for a in lista
-                       if antiga is None or a is not antiga[1]]
+                       if (antiga is None or a is not antiga[1]) and not (rotulos_da_bacia and k == "valores")]
         for a in descartados:
             ren.RemoveViewProp(a)
 
@@ -2712,6 +2754,8 @@ class VisualizadorEsforcos(QWidget):
         self.vista.ver_molas_do_solo(reacoes is None)       # SE.7d: as setas das reações no lugar das molas
         if reacoes is not None:                 # SE.7c: no lugar dos diagramas, sobre as barras
             tirar_guardadas()
+            for a in rotulos_da_bacia:
+                ren.RemoveViewProp(a)
             self._atores = {"reacoes_solo": ef.atores_reacoes(self._molas, reacoes.reacoes, 0.04 * self._diagonal_do_modelo(),
                                                               self.texto.value(), self.vista.opcoes.ocultos, self.modo_valores)}
             for k in ("laje", "viga", "pilar", "estaca", "bloco"):
@@ -2721,14 +2765,18 @@ class VisualizadorEsforcos(QWidget):
                 ren.AddViewProp(a)
             self.vista.desenhar()
             return
-        if self.recalques is not None and self.acao_recalques.isChecked():
+        if bacia:
             tirar_guardadas()
-            self._atores = bv.atores(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(), self.texto.value(),
-                                     self.selecionado, self.acao_relevo_solo.isChecked(), self.modo_valores)
+            try:
+                self._atores = bv.atores(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(), self.texto.value(),
+                                         self.selecionado, self.acao_relevo_solo.isChecked(), self.modo_valores, rotulos_da_bacia)
+            finally:                             # os que sobram; com erro no meio, todos
+                for a in rotulos_da_bacia[len(self._atores.get("valores", [])):]:
+                    ren.RemoveViewProp(a)
             self._esconder_barras()
             for lista in self._atores.values():
                 for a in lista:
-                    ren.AddViewProp(a)
+                    ren.AddViewProp(a)           # os rótulos que já estão nela não entram de novo
             self.vista.desenhar()
             return
         if self.tensoes_solo is not None and self.acao_tensoes_solo.isChecked():
@@ -3005,6 +3053,7 @@ class VisualizadorEsforcos(QWidget):
         o leiaute da janela: 12–15 s no clique de uma viga longa (1760 células)."""
         cab = self.tabela.horizontalHeader()
         cab.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        self.tabela.esquecer_colunas()
         self.tabela.setUpdatesEnabled(False)
         try:
             yield
@@ -3285,7 +3334,7 @@ class VisualizadorEsforcos(QWidget):
         esquerda = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         cores = {True: QBrush(), False: QBrush(QColor("#d32f2f"))}
         titulo = self.tabela.horizontalHeaderItem(0)
-        if not self._tabela_da_bacia or titulo is None or titulo.text() != cab[0]:      # vinha de outra coisa; senão só muda o que mudou
+        if self.tabela.rowCount() != len(self._tabela_da_bacia) or titulo is None or titulo.text() != cab[0]:      # vinha de outra coisa; senão só muda o que mudou
             self._tabela_da_bacia = []
             self.tabela.clear()
             self.tabela.setColumnCount(len(cab))
@@ -3294,18 +3343,19 @@ class VisualizadorEsforcos(QWidget):
         with self._tabela_em_lote():
             self.tabela.setRowCount(len(linhas))
             for i, (_pilar, celulas, ok) in enumerate(linhas):
+                velhas, atendia = antes[i] if i < len(antes) else (None, ok)
                 for col, txt in enumerate(celulas):
-                    it = self.tabela.item(i, col)
-                    if it is None:
+                    if velhas is None:
                         it = QTableWidgetItem(txt)
                         it.setTextAlignment(direita if 2 <= col <= 4 else esquerda)
                         it.setForeground(cores[ok])
                         self.tabela.setItem(i, col, it)
-                    elif it.text() != txt:
-                        it.setText(txt)
-                    if i < len(antes) and antes[i] != ok:
-                        it.setForeground(cores[ok])
-        self._tabela_da_bacia = [ok for _p, _c, ok in linhas]
+                    elif velhas[col] != txt:
+                        self.tabela.item(i, col).setText(txt)
+                    if atendia != ok:
+                        self.tabela.item(i, col).setForeground(cores[ok])
+            self.tabela.medir_colunas([celulas for _p, celulas, _ok in linhas])
+        self._tabela_da_bacia = [(celulas, ok) for _p, celulas, ok in linhas]
         self._linha_do_pilar()
 
     def _linha_do_pilar(self) -> None:

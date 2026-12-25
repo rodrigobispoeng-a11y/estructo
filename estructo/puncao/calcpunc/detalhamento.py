@@ -21,6 +21,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 import unicodedata
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 
 from . import calculo as calc
 from . import geometria as geo
@@ -283,7 +284,8 @@ class DadosDetalhe:
     d: float
     h_laje: float
     cobrimento: float
-    diametro: float | None = None         # pilar circular (sempre interno)
+    diametro: float | None = None         # pilar circular
+    bordos: tuple = ()                    # VI.11e6b: contorno da laje e vazios (cm), só no pilar circular
     furos: list[geo.Furo] = field(default_factory=list)
     crit: pm.Criterios = field(default_factory=pm.Criterios)
     vertices: list[tuple[float, float]] | None = None   # pilar em L (D38): a seção real, em
@@ -335,6 +337,7 @@ def dados_do_resultado(res: calc.Resultado) -> DadosDetalhe:
         livres=frozenset() if p.circular else p.livres, tipo=a.tipo, phi=a.phi, n=a.n,
         n_linhas=a.n_linhas, so=a.so, sr=a.sr, se=a.se, d=res.d, h_laje=laje.h,
         cobrimento=float(laje.cobrimento), diametro=float(p.diametro) if p.circular else None,
+        bordos=(tuple(e.contorno_laje), *e.vazios_laje) if p.circular and e.contorno_laje is not None else (),
         furos=list(e.furos), crit=e.criterios,
         vertices=list(p.secao_l.vertices) if em_l else None, sem_armadura=sem)
 
@@ -508,6 +511,32 @@ def _segmentos_face(comprimento: float, s: float) -> int:
     return max(1, math.ceil(comprimento / s - 1e-9))
 
 
+def _distancia_ao_bordo_na_direcao(bordos: tuple, ux: float, uy: float) -> float:
+    """cm do centro do pilar ao primeiro bordo na direção (ux, uy); inf sem bordo nela."""
+    menor = math.inf
+    for anel in bordos:
+        for (xa, ya), (xb, yb) in zip(anel, [*anel[1:], anel[0]]):
+            va, vb = ya * ux - xa * uy, yb * ux - xb * uy
+            if (va > 0.0) != (vb > 0.0):
+                t = va / (va - vb)
+                ao_longo = (xa + t * (xb - xa)) * ux + (ya + t * (yb - ya)) * uy
+                if ao_longo > TOL:
+                    menor = min(menor, ao_longo)
+    return menor
+
+
+def _afastado_do_bordo(bordos: tuple, x: float, y: float, folga: float) -> bool:
+    """O ponto está a pelo menos `folga` (cm) de todo bordo da laje."""
+    for anel in bordos:
+        for (xa, ya), (xb, yb) in zip(anel, [*anel[1:], anel[0]]):
+            dx, dy = xb - xa, yb - ya
+            c2 = dx * dx + dy * dy
+            t = min(1.0, max(0.0, ((x - xa) * dx + (y - ya) * dy) / c2)) if c2 > 0.0 else 0.0
+            if math.hypot(x - xa - t * dx, y - ya - t * dy) < folga - TOL:
+                return False
+    return True
+
+
 def alinhamentos_radiais(dados: DadosDetalhe) -> tuple[list[Alinhamento], int, float | None]:
     """D21 (revisada, reproduz os detalhamentos de referência): alinhamentos radiais do pente e dos studs, com todas as
     pernas (antes das aberturas). Devolve (alinhamentos, partes de cada leque, espaçamento s nas
@@ -518,19 +547,35 @@ def alinhamentos_radiais(dados: DadosDetalhe) -> tuple[list[Alinhamento], int, f
     - Faces que não são borda livre: s = mín(se; (π/2)·2d/n_c), o espaçamento do leque medido
       no contorno C′; alinhamentos nas extremidades e igualmente espaçados, com vãos ≤ s.
     - Enquanto o total for menor que as barras do cálculo, n_c aumenta de 1 em todos os cantos.
-    - Pilar circular: N = máx(n; ⌈2π·(D/2 + r)/se⌉) alinhamentos igualmente espaçados."""
+    - Pilar circular: N = máx(n; ⌈2π·(D/2 + r)/se⌉) alinhamentos igualmente espaçados. Quando o bordo tira ou corta algum
+      alinhamento (VI.11e6b, D-2738), N é múltiplo de 4, saem os que têm o bordo a menos de 2d da face, como as faces voltadas para o bordo do retangular, e N cresce até sobrarem n inteiros; as pernas dos
+      outros param no cobrimento."""
     dist = dados.distancias
     r_ult, n, se = dist[-1], dados.n, dados.se
     if dados.diametro:
         raio = dados.diametro / 2.0
         total = max(n, math.ceil(2.0 * math.pi * (raio + r_ult) / se - 1e-9))
-        als = []
-        for i in range(total):
-            a = 2.0 * math.pi * i / total
-            ux, uy = math.cos(a), math.sin(a)
-            x0, y0 = raio * ux, raio * uy
-            als.append(Alinhamento(x0, y0, ux, uy, FACE, None, _pernas(x0, y0, ux, uy, dist)))
-        return als, 0, None
+        while True:
+            als = []
+            for i in range(total):
+                a = 2.0 * math.pi * i / total
+                ux, uy = math.cos(a), math.sin(a)
+                x0, y0 = raio * ux, raio * uy
+                livre = _distancia_ao_bordo_na_direcao(dados.bordos, ux, uy) - raio
+                if livre >= 2.0 * dados.d - TOL:
+                    # até a primeira que não cabe: as linhas são contadas a partir da face
+                    cabem = list(takewhile(lambda r: r < livre and _afastado_do_bordo(
+                        dados.bordos, x0 + r * ux, y0 + r * uy, dados.delta), dist))
+                    if cabem:
+                        als.append(Alinhamento(x0, y0, ux, uy, FACE, None, _pernas(x0, y0, ux, uy, cabem)))
+            if len(als) == total and all(len(a.pernas) == len(dist) for a in als):
+                return als, 0, None                  # o bordo não tira nem corta nenhum: como o interno
+            if total % 4:
+                total = 4 * math.ceil(total / 4)
+                continue
+            if sum(len(a.pernas) == len(dist) for a in als) >= n or not als or total > 40 * n:
+                return als, 0, None
+            total += 4
 
     faces = [f for f in _faces(dados.b, dados.h, dados.livres, dados.delta)
              if f.nome not in dados.fora]
@@ -587,7 +632,9 @@ def _espacamentos_radiais(dados: DadosDetalhe, partes: int,
     r_ult = dados.distancias[-1]
     if dados.diametro:
         als, _, _ = alinhamentos_radiais(dados)
-        return None, 2.0 * math.pi * (dados.diametro / 2.0 + r_ult) / len(als)
+        angulos = sorted(math.atan2(a.uy, a.ux) for a in als)
+        passo = min((b - a for a, b in zip(angulos, angulos[1:])), default=2.0 * math.pi)
+        return None, passo * (dados.diametro / 2.0 + r_ult)
     faces = [f for f in _faces(dados.b, dados.h, dados.livres, dados.delta)
              if f.nome not in dados.fora and f.comprimento > TOL]
     esp = [f.comprimento / _segmentos_face(f.comprimento, s) for f in faces]
@@ -2656,11 +2703,11 @@ def _bordas(f: _Folha, e: calc.Entrada, caixa: tuple[float, float, float, float]
     """Cada borda livre ao longo da face do pilar, passando 2·altura de texto além do
     desenho. Com o contorno da laje na entrada (D-2736), no bordo dela."""
     p = e.pilar
-    if p.circular:
+    if p.circular and e.contorno_laje is None:
         return
     x0, y0, x1, y1 = caixa
     m = 2.0 * f.t
-    px0, px1, py0, py1 = p.caixa                 # faces externas (no L, origem no CG)
+    px0, px1, py0, py1 = (0.0,) * 4 if p.circular else p.caixa                 # faces externas (no L, origem no CG)
     for lado in sorted(p.livres):
         c = geo.distancia_ao_bordo(e.contorno_laje, lado, e.vazios_laje) if e.contorno_laje is not None else None
         if c is not None and lado in (pm.ESQUERDA, pm.DIREITA):
@@ -3221,9 +3268,10 @@ def _alinhamento_cadeia(det: Detalhamento,
     cota à direita). Quando esse lado é borda livre, a outra extremidade, com a cota voltada
     para a laje: a cota não fica sobre a borda nem fora da laje. No circular, o de 0°."""
     if p.circular:
-        al = min(det.alinhamentos, key=lambda a: (abs(math.atan2(a.uy, a.ux)), -a.ux),
+        # perto do bordo (VI.11e6b), o completo mais próximo de um eixo: o de 0°, ou o seguinte
+        al = min(det.alinhamentos, key=lambda a: (-len(a.pernas), round(min(abs(a.ux), abs(a.uy)), 6), abs(math.atan2(a.uy, a.ux)), -a.ux),
                  default=None)
-        return None if al is None else (al, (0.0, -1.0))
+        return None if al is None else (al, (0.0, -1.0) if abs(al.ux) >= abs(al.uy) else (1.0, 0.0))
     for face in (pm.DIREITA, pm.ESQUERDA, pm.SUPERIOR, pm.INFERIOR):
         als = [a for a in det.alinhamentos if a.origem == FACE and a.face == face]
         if not als:

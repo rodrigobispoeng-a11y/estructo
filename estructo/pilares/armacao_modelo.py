@@ -35,6 +35,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from itertools import pairwise
 
+from estructo.modelo.pre_moldado import fck_do_pilar
 from estructo.pilares.armacao import (
     ArmacaoNaoCoberta,
     ArmacaoPilar,
@@ -360,7 +361,7 @@ def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolon
         p = pt.ler(pilar, planta, int(n) if n else 1)
         pav = next((x for x in edificio.pavimentos if x.id == planta), None)
         if pav is not None:
-            fcks.append(p.fck or edificio.fck_do_pavimento(pav, pilares=True))
+            fcks.append(fck_do_pilar(edificio, p, pav))
     kw = dict(opcoes) if n_phi is None else {"n_phi": n_phi, **opcoes}
     return armar_pilar(lances, fck=min(fcks), cobrimento=cobrimento,
                        prolongamento_topo=prolongamento_topo, embutimento_arranque=embutimento_arranque,

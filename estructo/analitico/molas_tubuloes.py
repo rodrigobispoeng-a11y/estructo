@@ -50,12 +50,12 @@ def dados_do_tubulao(projeto, edificio, pavimento, tubulao) -> DadosTubulao:
     from estructo.modelo import tubuloes as mt
     t, (x, y), z = mt.geometria(tubulao), tubulao.origem, mt.cota_do_topo(tubulao, pavimento.cota)
     criterio = valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor
-    regra, furos = mbl.SONDAGENS[round(float(criterio))], perfis.do_edificio(edificio)
+    (regra, furo), furos = perfis.da_fundacao(tubulao, mbl.SONDAGENS[round(float(criterio))]), perfis.do_edificio(edificio)
     if not furos:
         raise ValueError("sem sondagem com camadas classificadas e NSPT no edifício")
-    usados = tuple(perfis.pesos(furos, (x, y), regra))
+    usados = tuple(perfis.pesos(furos, (x, y), regra, furo))
     base = bases.Base.circular(tubulao.nome, float(x), float(y), z - t.comprimento, t.base)
-    solo = bases.solo(base, furos, regra, tensao=tubulao.tensao_admissivel)
+    solo = bases.solo(base, furos, regra, furo, tensao=tubulao.tensao_admissivel)
     if solo.kv <= 0.0:
         raise ValueError("NSPT zero na cota da base")
     avisos = [f"topo do tubulão acima da boca da {p.nome}: molas do fuste contadas do topo dele" for p, _w in usados

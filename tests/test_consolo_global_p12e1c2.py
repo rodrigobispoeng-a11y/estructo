@@ -58,12 +58,14 @@ def pre_moldado_continuo(xs, comprimento, consolos, repeticoes=1, largura=0.4, l
 
 def test_apoio_do_meio_dois_vaos_iguais():
     """Ligada na montagem com o fator 1, a viga é contínua já no peso próprio. w = 1,4 · 3 = 4,2 kN/m. A viga engastada nos três pilares por simetria não gira no do meio: V no meio fica entre a
-    articulada, wL/2 = 16,8, e a do vão com a ponta de fora solta, 5wL/8 = 21,0. O consolo não pode sair abaixo de 16,8."""
+    articulada, wL/2 = 16,8, e a do vão com o pilar de fora solto. Esse pilar leva o apoio no eixo, com o braço rígido de 0,4667 m; do lado do meio a
+    peça assenta a 0,4667 m do eixo, e a carga desse trecho desce ali (D-2838): V < 5w(8 − 0,4667)/8 + 0,4667w = 21,74. O consolo não pode sair
+    abaixo de 16,8. (PRE.6d: com o C40 das peças a reação passou de 20,90 a 21,01; o limite antigo, 5wL/8 = 21,0, supunha os apoios nos eixos.)"""
     p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)), ligacao=NA_MONTAGEM)
     e.pavimentos[1].vigas[0].articulacoes = [{"s": s, "lado": lado, "flexao": 1.0} for s in (0.0, 8.0, 16.0) for lado in ("inicio", "fim")]
     c1, c2, c3, c4 = cm.calcular(p, e, {})
     assert c1.reacao == pytest.approx(16.8, rel=0.01) and c4.reacao == pytest.approx(16.8, rel=0.01)
-    assert c2.reacao == pytest.approx(c3.reacao, rel=0.01) and 16.8 < c2.reacao <= 21.0
+    assert c2.reacao == pytest.approx(c3.reacao, rel=0.01) and 16.8 < c2.reacao <= 21.74
 
 
 def test_apoio_do_meio_com_o_peso_proprio_articulado():

@@ -11,6 +11,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("analise_divisoes_barra", "Estações por barra nos esforços e envoltórias", "Análise global",
                       10.0, 1.0, 100.0, "adimensional", "opção de modelo (S.4a; vigas pediram 10)", ("escritório", "edifício"),
                       _GLOBAL),
+    DefinicaoCriterio("analise_deslocamento_absurdo", "Aviso na Central: laje ou viga que desce mais que isto só com o peso "
+                      "próprio, em relação ao ponto dela que menos desce (0 = sem aviso)", "Análise global", 0.05, 0.0, 1.0,
+                      "comprimento", "opção de modelo (D-2911)", ("escritório", "edifício"), _GLOBAL),
     # S.4c: grelha com a rigidez fissurada (Branson); armadura sem detalhamento (hipótese conservadora, D-189)
     DefinicaoCriterio("grelha_nl_taxa_minima", "Grelha não linear: taxa de armadura das vigas sem detalhamento (face tracionada)",
                       "Análise global", 0.0015, 0.0005, 0.05, "adimensional", "17.3.5.2.1 (mínimo absoluto); D-189",
@@ -895,6 +898,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 10.0, "adimensional",
                       "critério de modelo (interação solo-estrutura, hipóteses D-2797 e D-2850)", ("escritório", "edifício"),
                       _GLOBAL),
+    # SE.3c: as duas escolhas do SISEs para o bloco e, à parte, a da D-211
+    DefinicaoCriterio("portico_bloco_das_estacas",
+                      "Fundação discretizada: bloco sobre estacas rígido ou flexível, em malha de barras (só no contorno retangular)",
+                      "Pórtico espacial", "rígido", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.7.1 e 22.7.2.2 (o bloco flexível pede a análise da distribuição dos esforços); hipótese D-2880",
+                      ("escritório", "edifício", "elemento"), _GLOBAL, tipo="escolha",
+                      opcoes=("rígido", "flexível", "flexível se a altura for menor que a do bloco rígido (D-211)")),
     # SE.5f (D-2851): a placa do SISEs tem a inércia bruta; as outras lajes sobre base elástica, a redução `inercia_lajes`
     DefinicaoCriterio("portico_radier_estacas_inercia",
                       "Radier com estacas pela sondagem: redução da inércia à flexão no pórtico (1: inércia bruta, como o SISEs do TQS)",
@@ -1097,6 +1107,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linha de bordo no furo)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11e6c (24/12/2026; D-192, D-1070 e D-2337): laje lisa maciça com bordo livre no .GRE do TQS V25 (EST-OP-LAJES-PUN)
+    DefinicaoCriterio("grelha_bordo_livre_tqs",
+                      "Grelha: malha da maciça junto do bordo livre como o TQS (1, padrão): sem barra sobre o próprio bordo, "
+                      "seção inteira na linha junto dele e sem linha extra no pilar que já recebe uma; 0 = como antes",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR000xM.GRE dos três pisos do EST-OP-LAJES-PUN; D-192, D-1070, D-2337)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1854,6 +1871,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_divisoes_barra": ("Análise",),
+    "analise_deslocamento_absurdo": ("Análise", "Lajes", "Vigas"),
     "grelha_nl_taxa_minima": ("Análise",),
     "grelha_nl_taxa_minima_lajes": ("Análise",),
     "grelha_nl_distancia_armadura": ("Análise",),
@@ -2021,6 +2039,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_molas_dos_blocos": ("Análise", "Pilares", "Fundações"),
     "portico_molas_sondagens": ("Análise", "Pilares", "Fundações"),
     "portico_molas_iteracoes": ("Análise", "Pilares", "Fundações"),
+    "portico_bloco_das_estacas": ("Análise", "Pilares", "Fundações"),
     "portico_radier_estacas_inercia": ("Análise", "Pilares", "Fundações"),
     "portico_molas_vertical_minimo": ("Análise", "Pilares", "Fundações"),
     "portico_molas_vertical_maximo": ("Análise", "Pilares", "Fundações"),
@@ -2149,6 +2168,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_macica_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
     "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
+    "grelha_bordo_livre_tqs": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

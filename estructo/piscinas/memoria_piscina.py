@@ -20,6 +20,7 @@ import math
 
 from estructo import memoria as me
 from estructo.desenho.ferros import massa_linear, texto_bitola
+from estructo.geometria.poligonos import area_comum
 from estructo.piscinas import armacao as ar
 
 
@@ -158,17 +159,28 @@ def _armacao_do_reservatorio(calc):
     return ar.ArmacaoPiscina(calc.nome, [], comum.cobrimento, comum.cobrimento_solo, comum.fck, comum.aco, avisos), linhas
 
 
+def capacidade(e) -> tuple[list[tuple[float, float, float]], float]:
+    """([(área, lâmina, volume) de cada célula], volume total), em m. A lâmina vai até o fundo da própria célula; com
+    fundos em desnível na mesma célula, o volume soma o trecho de cada laje e a lâmina é a maior."""
+    saida = []
+    for cel in e.celulas or (tuple(range(len(e.regioes_agua))),):
+        area = lamina = volume = 0.0
+        for i in cel:
+            for lj in e.lajes:
+                trecho = area_comum(e.regioes_agua[i], lj.contorno)
+                if trecho > 1e-6:
+                    h = max(0.0, e.nivel_agua - lj.z_topo)
+                    area, lamina, volume = area + trecho, max(lamina, h), volume + trecho * h
+        saida.append((area, lamina, volume))
+    return saida, sum(v for _a, _h, v in saida)
+
+
 def _secoes_do_reservatorio(m, calc) -> None:
     """Medidas, capacidade de cada célula, tampa e viga-parede."""
-    from estructo.piscinas import analise as an
     e = calc.entrada
     fundo = min(e.lajes, key=lambda q: q.z_fundo)
-    lamina = e.nivel_agua - fundo.z_topo
-    linhas, total = [], 0.0
-    for k, cel in enumerate(e.celulas or (tuple(range(len(e.regioes_agua))),), start=1):
-        area = sum(an.area_poligono(e.regioes_agua[i]) for i in cel)
-        total += area * lamina
-        linhas.append([f"Célula {k}", _br(area), _br(lamina), _br(area * lamina, 1)])
+    celulas, total = capacidade(e)
+    linhas = [[f"Célula {k}", _br(area), _br(lamina), _br(volume, 1)] for k, (area, lamina, volume) in enumerate(celulas, start=1)]
     m.secoes.append(me.Secao("Células", [me.Tabela(["Célula", "Área (m²)", "Lâmina (m)", "Volume (m³)"], linhas,
                                                     ["Total", "", "", _br(total, 1)])]))
     if e.tampas:

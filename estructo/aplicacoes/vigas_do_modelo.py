@@ -43,7 +43,10 @@ def _portico_das_vigas(projeto, edificio, avisos: list):
         return None
     from estructo.aplicacoes import pilares_do_modelo as pm
     try:
-        return pm.portico_resolvido(projeto, edificio, "vigas")
+        portico = pm.portico_resolvido(projeto, edificio, "vigas")
+        from estructo.puncao import do_portico
+        do_portico.guardar(projeto, edificio, portico)     # D-2739: a punção das lajes não o resolve de novo
+        return portico
     except Exception as erro:                    # noqa: BLE001 (pórtico que não monta: vigas pela grelha)
         avisos.append(f"vigas pela grelha: o pórtico não resolveu ({str(erro)[:160]})")
         return None
@@ -136,7 +139,7 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                 desenhar = _desenho_protendida(vp, viga, gabarito, protensao)
             else:
                 desenhar = _desenho_armada(vp, gabarito)
-            if viga is not None and pecas_pre_moldadas.secao_nao_calculada(edificio, viga):
+            if viga is not None and pecas_pre_moldadas.detalhe_nao_executivo(edificio, viga):
                 desenhar = _com_tarja_da_secao(desenhar)
             feitas.append((viga, vp, desenhar))
             avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
@@ -175,12 +178,12 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
 
 
 def _com_tarja_da_secao(desenhar):
-    """PRE.4b (D-2787): o detalhe da viga calculada como retângulo b × h leva a tarja «SEÇÃO NÃO CALCULADA»."""
-    from estructo.desenho.tarja_igualado import tarjar_secao_nao_calculada
+    """PRE.4b (D-2787): o detalhe por viga, que desenha a peça como a caixa b × h, leva a tarja «DETALHE NÃO EXECUTIVO»."""
+    from estructo.desenho.tarja_igualado import tarjar_nao_executivo
 
     def com_tarja(nome):
         doc = desenhar(nome)
-        tarjar_secao_nao_calculada(doc)
+        tarjar_nao_executivo(doc)
         return doc
     return com_tarja
 

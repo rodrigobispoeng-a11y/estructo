@@ -1292,6 +1292,10 @@ class JanelaVista3D(QWidget):
             a.triggered.connect(lambda _c=False, d=direcao: self.vista_padrao(d))
         add(_botao(barra, "vistas", "vista_iso", "Vistas padrão (clique: axonométrica)", menu_vistas)).clicked.connect(
             lambda: self.vista_padrao(None))
+        v.botao_mapa = add(_botao(barra, "mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou "
+                                  "pela situação do último processamento", marcavel=True))       # R.12
+        self.acoes_barra["mapa"].setVisible(False)
+        v.mostrar_botao_do_mapa = lambda: self.acoes_barra["mapa"].setVisible(True)
         proj = add(_botao(barra, "projecao", "ortogonal", "Projeção ortogonal (desmarcado: perspectiva)",
                           marcavel=True))
         proj.setChecked(v.ortogonal.isChecked())

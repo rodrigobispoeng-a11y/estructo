@@ -336,6 +336,14 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         self.botao_exibir.setMenu(menu_exibir)
         expandir_ao_passar.ligar(self.botao_exibir)
         self.rodape.addWidget(self.botao_exibir)
+        # R.12: cores pelo aproveitamento; aparece quando a janela principal liga a planta aos resultados
+        self.botao_mapa = QToolButton()
+        self.botao_mapa.setText("Aproveitamento")
+        self.botao_mapa.setObjectName("plantaMapa")
+        self.botao_mapa.setCheckable(True)
+        self.botao_mapa.setToolTip("Colorir os elementos pelo aproveitamento ou pela situação do último processamento")
+        self._acao_mapa = self.rodape.addWidget(self.botao_mapa)
+        self._acao_mapa.setVisible(False)
         enquadrar = QToolButton()
         enquadrar.setText("Enquadrar")
         enquadrar.setObjectName("plantaEnquadrar")
@@ -479,6 +487,9 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
         self._mostrar_escala()
+
+    def mostrar_botao_do_mapa(self) -> None:
+        self._acao_mapa.setVisible(True)
 
     def itens_da_camada(self) -> tuple:
         """M1a: itens da camada transitória (fora da cena da planta: não vão ao DXF, à folha nem ao Enquadrar)."""

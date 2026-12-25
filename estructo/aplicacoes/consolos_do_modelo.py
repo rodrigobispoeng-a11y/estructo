@@ -14,6 +14,7 @@ from estructo.concreto import consolo as cc
 from estructo.modelo import apoios_pre_moldados as ap
 from estructo.modelo import consolos as cs
 from estructo.modelo import pecas_pre_moldadas as pc
+from estructo.modelo.pre_moldado import fck_do_pilar
 from estructo.vigas.esforcos import ELU
 
 TIPO, PASTA = "armadura_consolo", "pre_moldados"
@@ -237,7 +238,7 @@ def _dados(projeto, edificio, pav, consolo, familia, fd: float) -> cc.DadosConso
     criterios = projeto.criterios
     fck = fck_final_da_peca(edificio, pilar, "Pilar")
     if fck is None:
-        fck, cob = edificio.fck_do_pavimento(pav, pilares=True), cobrimento_do_pilar(edificio, pilar)
+        fck, cob = fck_do_pilar(edificio, pilar, pav), cobrimento_do_pilar(edificio, pilar)
     else:
         cob = float(pilar.cobrimento) if pilar.cobrimento is not None else cobrimento_da_peca(edificio, "pilar") / 1000.0
     folga = pc._criterio("pre_moldados_folga_viga", edificio, criterios)

@@ -59,10 +59,10 @@ def test_elemento_e_fabricacao_desconhecidos():
 # --- fck das fases ----------------------------------------------------------------------------------
 def test_fck_das_fases_pelos_criterios_e_digitado():
     e = _edificio()
-    assert pm.fck_da_fase(e, "viga", pm.SAQUE) == pytest.approx(12.0)
+    assert pm.fck_da_fase(e, "viga", pm.SAQUE) == pytest.approx(20.0)              # 0,50 na viga (D-2925)
     assert pm.fck_da_fase(e, "viga", pm.LEVANTAMENTO) == pytest.approx(28.0)
-    e.pre_moldado.viga.fck_saque = 20.0
-    assert pm.fck_da_fase(e, "viga", pm.SAQUE) == 20.0 and pm.fck_da_fase(e, "pilar", pm.SAQUE) == pytest.approx(12.0)
+    e.pre_moldado.viga.fck_saque = 22.0
+    assert pm.fck_da_fase(e, "viga", pm.SAQUE) == 22.0 and pm.fck_da_fase(e, "pilar", pm.SAQUE) == pytest.approx(12.0)
     crit = [Criterio("pre_moldados_fck_saque", 0.5, "edifício", e.id)]
     assert pm.fck_da_fase(e, "pilar", pm.SAQUE, crit) == pytest.approx(20.0)
     minimo = [Criterio("pre_moldados_fck_minimo_norma", True, "edifício", e.id)]
@@ -74,7 +74,7 @@ def test_alertas_do_fck_do_cobrimento_e_da_central():
     e = _edificio()
     p = _projeto(e)
     codigos = [c for c, _f, _m in pm.alertas(e, p.criterios)]
-    assert codigos == ["PRE-02-viga-saque", "PRE-02-pilar-saque", "PRE-02-laje-saque"]        # 12 < 15 MPa
+    assert codigos == ["PRE-02-pilar-saque", "PRE-02-laje-saque"]        # 12 < 15 MPa
     for peca in (e.pre_moldado.viga, e.pre_moldado.pilar, e.pre_moldado.laje):
         peca.fck_saque = 15.0
     assert pm.alertas(e, p.criterios) == []
@@ -159,7 +159,7 @@ def test_variante_mostra_a_diferenca():
 
 
 def test_categoria_na_central_de_criterios():
-    assert cr.da_categoria("Pré-moldados") == ["pre_moldados_fck_saque", "pre_moldados_fck_levantamento",
+    assert cr.da_categoria("Pré-moldados") == ["pre_moldados_fck_saque", "pre_moldados_fck_saque_viga", "pre_moldados_fck_levantamento",
                                                "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_altura_aparelho",
                                                "pre_moldados_engaste_vigas", "pre_moldados_engaste_lateral_vigas",
                                                "pre_moldados_ponto_de_apoio", "pre_moldados_consolo_laje_no_pilar",
@@ -170,10 +170,10 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_alca_pilar", "pre_moldados_furo_pilar",
                                                "pre_moldados_furo_pilar_min", "pre_moldados_furo_pilar_max",
                                                "pre_moldados_dinamico", "pre_moldados_gama_f",
-                                               "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",
+                                               "pre_moldados_gama_f_montagem", "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",
                                                "pre_moldados_forma_com_armadura", "pre_moldados_hd_apoio",
                                                "pre_moldados_ponta_gama_n", "pre_moldados_ponta_pela_norma",
-                                               "pre_moldados_estribo_dente", "pre_moldados_vista_3d",
+                                               "pre_moldados_estribo_dente", "pre_moldados_kapa_capa", "pre_moldados_vista_3d",
                                                "pre_moldados_estribos_na_elevacao"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 
@@ -205,7 +205,7 @@ def test_tela_liga_a_aba_grava_e_desfaz(qtbot):
     aba = j.aba_pre_moldados
     assert _abas(j)[_abas(j).index("Cobrimentos") + 1] == "Pré-moldados"
     assert j.barra.botao_aplicar.isEnabled()
-    assert aba.fases["viga", pm.SAQUE].editor.placeholderText() == "12,0"
+    assert aba.fases["viga", pm.SAQUE].editor.placeholderText() == "20,0"
     assert aba.fases["viga", pm.LEVANTAMENTO].editor.placeholderText() == "28,0"
     assert aba.minimos["viga"].text() == "25" and aba.minimos["laje"].text() == "20"               # CAA II
     assert "abaixo de 15 MPa" in j.pendencias.text()

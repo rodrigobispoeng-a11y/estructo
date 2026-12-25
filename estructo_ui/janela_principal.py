@@ -79,6 +79,7 @@ from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes
 )
 from estructo_ui.principal.detalhes_tipicos import DetalhesTipicosMixin
 from estructo_ui.principal.edicao import EdicaoPlantaMixin
+from estructo_ui.principal.mapa import MapaAproveitamentoMixin
 from estructo_ui.principal.processamento import ProcessamentoMixin
 from estructo_ui.principal.referencias import ReferenciasExternasMixin
 from estructo_ui.principal.tela_inicial import TelaInicialMixin
@@ -216,8 +217,8 @@ class BarraTopo(QWidget):
         self.ambiente = RotuloEncurtavel("")
         self.ambiente.setObjectName("ambiente")
         linha.addWidget(self.ambiente, 1)
-        rotulo_pavimento = QLabel("Pavimento")
-        linha.addWidget(rotulo_pavimento)
+        self.rotulo_pavimento = QLabel("Pavimento")
+        linha.addWidget(self.rotulo_pavimento)
         self.pavimento = QComboBox()
         self.pavimento.setObjectName("seletorPavimento")
         self.pavimento.setMinimumWidth(150)
@@ -258,6 +259,10 @@ class BarraTopo(QWidget):
         self.processar.setAutoRaise(True)
         linha.addWidget(self.processar)
         self.botoes["analise.processar"] = self.processar
+
+    def mostrar_pavimento(self, sim: bool) -> None:
+        self.rotulo_pavimento.setVisible(sim)
+        self.pavimento.setVisible(sim)
 
 
 # PLA-43 (09/11/2026): selecionar um elemento (planta, 3D ou árvore) deixa ativa a aba do tipo no ribbon
@@ -321,7 +326,7 @@ class _RotuloUmaLinha(QLabel):
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
-                      ProcessamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
+                      ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -536,6 +541,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.barra.aplicar.connect(self._devolver_propriedades)     # 18h43: o OK devolve à lateral
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
+        self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -1289,6 +1295,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.inspector.limpar(itens[0].text(), "Clique duas vezes para abrir os dados deste item.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+        self.mostrar_resultado_da_selecao(itens)
 
     # --- seleção cruzada com as vistas 3D (I.4) ------------------------------------------------
     def _vistas_3d(self) -> list:
@@ -1347,6 +1354,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.anexoPedido.connect(lambda e=edificio, j=janela: self.anexar_do_3d(e, j))
         self.janelas_3d.append(janela)
         janela.show()
+        self.atualizar_mapa()                                # R.12
         return janela
 
     def pasta_anexos(self):
@@ -2282,6 +2290,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if getattr(self, "estado_plotagem", "modelador") != "modelador":   # planta nova segue o Ctrl+P / Ctrl+Shift+V
             planta.definir_estado_plotagem(self.estado_plotagem)
         QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
+        QTimer.singleShot(0, self.atualizar_mapa)          # R.12: idem
         planta.raio_snap_px = self.raio_de_captura()
         self._referencial_na_planta(planta)                 # J.19c
         planta.origemEscolhida.connect(lambda x, y: self._origem_pelo_ponto((x, y)))
@@ -4682,6 +4691,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if isinstance(aba, EditorEmConstrucao):
                 aba.recarregar_3d()
         self._atualizar_marcadores()
+        if self.mapa_ligado:
+            self.atualizar_mapa()                            # R.12
 
     def _so_configuracao_sem_3d(self, indice) -> bool:
         """11/12/2026 (modelador sem travar): os comandos de configuração que andaram desde a última vez (executar,
@@ -6449,7 +6460,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def _ao_trocar_aba(self, indice: int) -> None:
         if self.ribbon.etapa_atual:
             nome = etapa(self.ribbon.etapa_atual).nome
-            self.barra_topo.ambiente.setText(f"{nome} › {self.ribbon.tabText(indice)}")
+            aba = self.ribbon.tabText(indice)
+            self.barra_topo.ambiente.setText(nome if aba == nome else f"{nome} › {aba}")   # R.13: sem repetir o nome
 
     # --- etapas (ADR-0003, ACESSO-FERRAMENTAS 3.3) ------------------------------------------
     def _montar_barra_de_etapas(self) -> None:
@@ -6799,7 +6811,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def _atualizar_linha_contexto(self) -> None:
         """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""
         atual = self.abas_centrais.currentWidget()
-        vivas, alguma = [], False
+        vivas, alguma, seletor = [], False, None
         for barra, origem in self._barras_contexto:
             if not (shiboken6.isValid(barra) and shiboken6.isValid(origem)):
                 continue
@@ -6807,12 +6819,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             mostrar = atual is not None and atual.isAncestorOf(origem)
             barra.setVisible(mostrar)
             alguma = alguma or mostrar
+            if mostrar and seletor is None:
+                seletor = barra.findChild(QComboBox, "pavimentoModelador")
         self._barras_contexto = vivas
+        # R.13 (24/12/2026): com o seletor da planta à vista, o do topo repetia a mesma lista; ele volta nas outras guias.
+        # Com mais de um edifício ficam os dois: só o do topo lista os pavimentos de todos
+        varios = self.projeto is not None and len(self.projeto.edificios) > 1
+        self.barra_topo.mostrar_pavimento(seletor is None or varios)
+        self._seletor_a_vista = self.barra_topo.pavimento if seletor is None else seletor
         indice = self.abas_centrais.currentIndex()
         self.rotulo_contexto.setText("" if alguma else f"  {self.abas_centrais.tabText(indice)}" if indice >= 0 else "")
         self.rotulo_contexto.setVisible(not alguma)
 
     _seletores_planta: list = []
+    _seletor_a_vista = None               # R.13: a lista de pavimentos à vista (a da planta ou a do topo)
 
     def _escolher_na_barra(self, combo) -> None:
         topo = self.barra_topo.pavimento
@@ -6838,6 +6858,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             combo.setEnabled(combo.count() > 0)
             combo.blockSignals(False)
         self._seletores_planta = vivos
+        if self.mapa_ligado:
+            self.atualizar_mapa()                            # R.12: a contagem da legenda é a do pavimento da planta
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
@@ -6901,8 +6923,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Não há pavimento " + ("acima" if passo < 0 else "abaixo"), 3000)
 
     def _escolher_pavimento_atual(self) -> None:
-        if self.barra_topo.pavimento.isEnabled():
-            self.barra_topo.pavimento.showPopup()
+        combo = self._seletor_a_vista
+        if combo is None or not shiboken6.isValid(combo):
+            combo = self.barra_topo.pavimento
+        if combo.isEnabled():
+            combo.showPopup()
 
     def _definir_referencias(self, visiveis: bool) -> None:
         self.referencias_visiveis = visiveis
@@ -7385,6 +7410,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         guardado = getattr(self, "resultado_global", None)
         if guardado and guardado[0] == e.id:
             self.resultado_global = None
+            self.atualizar_mapa()                            # R.12: sem resultado, sem cores
         elementos = {x.id for p in e.pavimentos for campo in ("muros", "cortinas", "sapatas")
                      for x in getattr(p, campo, None) or ()}
         for nome in ("_calculos_muro", "_calculos_cortina", "_calculos_sapata"):

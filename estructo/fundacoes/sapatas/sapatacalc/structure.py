@@ -1559,8 +1559,6 @@ def _ancoragens(det, project, pilares, arm, d, B, L, h, cover, mat, isolada, h0=
         out.append(check('Fendilhamento (Ø ≥ 25 mm)', NAO_APLICAVEL, 'Barras com Ø < 25 mm.', rules.FONTES['fendilhamento']))
     return out
 
-pi_ = 3.141592653589793
-
 
 def _coords(r):
     xs = np.linspace(-r['B']/2, r['B']/2, r['nx']+1)

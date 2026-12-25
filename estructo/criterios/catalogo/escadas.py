@@ -34,11 +34,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de vigas",
                                                    "dimensionamento de pilares", "dimensionamento de sapatas"),
                       tipo="escolha", opcoes=("Sim", "Não")),
+    # VI.10e3 (D-2912): a ponta da rampa sobre viga fictícia
+    DefinicaoCriterio("rampa_carga_do_pe", "Rampa de escada: levar a carga do pé ao pavimento de baixo",
+                      "Escadas", "Sim", 0.0, 0.0, "adimensional",
+                      "Equilíbrio, como os lances de escada (D-2912, D-114); não: a carga do pé fica fora do modelo, como o TQS",
+                      ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de vigas",
+                                                   "dimensionamento de lajes", "dimensionamento de pilares",
+                                                   "dimensionamento de sapatas"),
+                      tipo="escolha", opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
-                                 "escadas_modulo_piso", "escadas_empuxo_no_portico")},   # K.10j, K.10l, K.9d4
+                                 "escadas_modulo_piso", "escadas_empuxo_no_portico", "rampa_carga_do_pe")},   # K.10j, K.10l, K.9d4, VI.10e3
 }

@@ -533,7 +533,7 @@ class CursorSnapsMixin:
             lados = [(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in faixa]
             return faixa_fina((q[0] + n[0] * min(lados), q[1] + n[1] * min(lados)),
                               (q[0] + n[0] * max(lados), q[1] + n[1] * max(lados)))
-        if self.comando == "articular_trecho":
+        if self.comando in ("articular_trecho", "ligacao_9062"):
             v, _trecho = viga_perto()
             if v is None:
                 self.brilho_ponta = None
@@ -618,7 +618,7 @@ class CursorSnapsMixin:
         caminho = QPainterPath()
         caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
         caminho.closeSubpath()
-        if self.comando == "articular_trecho":          # AT.1b: a ponta do trecho acende da face do pilar em diante
+        if self.comando in ("articular_trecho", "ligacao_9062"):          # AT.1b: a ponta do trecho acende da face do pilar em diante
             caminho = self.sem_pilares(caminho)
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(min(255, ALFA_BRILHO * 2))

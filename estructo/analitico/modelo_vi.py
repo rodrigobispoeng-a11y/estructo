@@ -650,8 +650,10 @@ class _Montagem:
         elif 1.0 > t >= 1.0 - cj / max(comp, 1e-9) - folga:
             t = 1.0
         junto = JUNTO_DO_APOIO / max(comp, 1e-9)
-        for off, na_ponta, tc in ((b.offset_i, t <= junto, junto), (b.offset_j, t >= 1.0 - junto, 1.0 - junto)):
-            if na_ponta and junto < 0.5 and off and self.offsets[off].motivo == MOTIVO_APOIO_DA_PECA:
+        # a viga que depois da solidarização vai até o pilar (PRE.6j) está solta dele no peso próprio: o nó da laje também é dela
+        for off, solta, na_ponta, tc in ((b.offset_i, b.liberacoes_caso_i, t <= junto, junto),
+                                         (b.offset_j, b.liberacoes_caso_j, t >= 1.0 - junto, 1.0 - junto)):
+            if na_ponta and junto < 0.5 and (solta or off and self.offsets[off].motivo == MOTIVO_APOIO_DA_PECA):
                 return self._na_ponta_da_peca(g, b, tc, chave)
         if t <= 1e-6 or t >= 1.0 - 1e-6:
             # no trecho rígido (ou na ponta do deformável): o nó de laje liga ao nó do pórtico da ponta por elo
@@ -1175,8 +1177,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.barras = [b for b in m.barras if not any(o.motivo == "faixa_laje_pilar_solto" for o in b.origem)]
     nos_do_portico = set(m.nos)
     topos_muro = topos_dos_muros(snap)
-    com_peca = {no for b in m.barras for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j))      # PRE.6b
-                if off and m.offsets[off].motivo == MOTIVO_APOIO_DA_PECA}
+    com_peca = {no for b in m.barras for no, off, solta in ((b.no_i, b.offset_i, b.liberacoes_caso_i), (b.no_j, b.offset_j, b.liberacoes_caso_j))
+                if off and m.offsets[off].motivo == MOTIVO_APOIO_DA_PECA or solta and b.tipo == "portico"}      # PRE.6b e PRE.6j
 
     for pav, oc, nv, g in grelhas:
         chave = (pav, oc, nv)

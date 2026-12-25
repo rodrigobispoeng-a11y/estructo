@@ -186,8 +186,9 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     fatores = dict(c.parcelas)
     if any(k.articulado for k in snap.casos if k.id in fatores):
         # PRE.6a (D-2836): numa resolução só, a combinação com o peso próprio fica toda com as pontas articuladas: mais
-        # positivo e mais flecha que somar os casos (hipótese conservadora; exata com o engaste 0 do padrão)
-        snap = articulacao.no_caso_articulado(snap)
+        # positivo e mais flecha que somar os casos (hipótese conservadora; exata com o engaste 0 do padrão). A viga que se
+        # solidariza com o pilar vai até o eixo dele também no peso próprio: o vão maior dos dois (D-2975)
+        snap = articulacao.no_caso_articulado(snap, ate_o_pilar=True)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
     if len(conjuntos) != 1:
         raise ValueError(f"{c.nome}: casos sem conjunto único de rigidez")

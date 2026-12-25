@@ -33,6 +33,7 @@ PASSO_SOLDA = 0.010                                         # m, entre os ligado
 RIGIDEZ_SOLDA = 0.7                                         # do cordão, por metro, ÷ E; hipótese (D-3052)
 FLAMBAGEM = "Flambagem da chapa, fator crítico"
 SONDAS = (0.2, 0.5, 0.75)                                   # parcelas da carga em que se lê o giro da ligação
+FORCA_MINIMA = 45.0                                          # kN, NBR 8800, 6.1.5.2
 FATOR_MINIMO, FATOR_FOLGADO = 3.0, 15.0                     # D-3231: abaixo do primeiro reprova, e entre os dois avisa
 
 
@@ -808,6 +809,21 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
         if g.base:
             r += [Verificacao(grupo, nome, c.caso, x) for grupo, nome, x in bp.verificar(g.base, c.base)]
     return r + _disposicao(g)
+
+
+def abaixo_do_minimo(g: Ligacao) -> list[tuple[str, float]]:
+    """As barras cuja maior força de cálculo, entre os casos, fica abaixo da mínima do 6.1.5.2 da NBR 8800: (nome, força em kN). Conta como força a resultante de
+    N e V ou, se maior, a do binário dos momentos nas mesas (D-3233)."""
+    r = []
+    for x in g.extremos:
+        if x.preso or not x.esforcos:
+            continue
+        pontos = np.concatenate([q for p in g.pecas if p.barra == x.barra for q in p.poligonos])
+        hy, hz = (float(np.ptp(pontos @ x.eixos[k])) for k in (1, 2))
+        f = max(max(math.hypot(*e[:3]), abs(e[4]) / hz + abs(e[5]) / hy) for e in x.esforcos.values())
+        if f < FORCA_MINIMA - 1e-9:
+            r.append((x.barra, f))
+    return r
 
 
 def _disposicao(g: Ligacao) -> list[Verificacao]:

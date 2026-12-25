@@ -1,7 +1,7 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d) rigidez com flambagem (MET.15) e a animação (MET.13c).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -63,6 +63,20 @@ def main(saida: Path, qual: str) -> None:
         c.abas.setCurrentWidget(c.parafusos)
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
+    if qual == "banzo":
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TRELICA))
+        for forma in "LU":
+            c.modos.setCurrentIndex(0)
+            c.banzo.setCurrentIndex(c.banzo.findData(forma))
+            c.atualizar_previa()
+            c.escolher_item(cj.PILAR if forma == "L" else cj.PARAFUSOS)
+            foto(f"met-14d-{forma}-modelagem")
+            c.casos.item(0, 1).setText("3")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver_forcas.setChecked(True)
+            foto(f"met-14d-{forma}-verificacao")
         os._exit(0)
     if qual == "animacao":
         c.enrijecedores.setValue(0)

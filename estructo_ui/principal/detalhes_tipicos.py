@@ -921,7 +921,7 @@ class DetalhesTipicosMixin:
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
         objetos = self.inspector.objetos
-        nervura = {k: alteracoes[k] for k in jel.CAMPOS_NERVURA if k in alteracoes}
+        nervura = {k: alteracoes[k] for k in jel.CAMPOS_ALVEOLAR if k in alteracoes}
         if nervura and objetos and all(isinstance(o, jel.AtributosLaje) for o in objetos):    # P.11a: pelo domínio
             alteracoes = {k: v for k, v in alteracoes.items() if k not in nervura}
             if not self._aplicar_nervura(objetos, nervura) or not alteracoes:
@@ -947,7 +947,8 @@ class DetalhesTipicosMixin:
                             else self._recarregar_3d)
             pilha.push(Avisar(ao_desfazer=atualizar_3d))
         for objeto in objetos:
-            if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
+            # desfazer por instantâneo (seções do pilar por planta, perfil da viga)
+            if hasattr(objeto, "estado") and getattr(objeto, "por_estado", lambda _c: True)(ordem):
                 antes = objeto.estado()
                 for chave in ordem:
                     objeto[chave] = alteracoes[chave]
@@ -972,10 +973,18 @@ class DetalhesTipicosMixin:
         e = next((x for x in self.projeto.edificios if any(lajes[0] in p.lajes for p in x.pavimentos)), None)
         if e is None:
             return False
+        angulo = math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos else None
         try:
+            if all(lj.nervura.painel is not None for lj in lajes):                      # PRE.8: redistribui os painéis
+                from estructo.modelo import alveolares
+                criterios = {k: campos[f"nervura_{k}"] for k in ("apoio", "ate") if f"nervura_{k}" in campos}
+                if "nervura_armacao" in campos:
+                    armacao = campos["nervura_armacao"]
+                    criterios["armacao"] = "" if armacao == jel.ARMACAO_AUTOMATICA else armacao
+                return bool(self._executar_dominio(alveolares.alterar(e, [lj.id for lj in lajes], campos.get("nervura_capa"), angulo,
+                                                                      **criterios)))
             dif = alterar_nervura(e, [lj.id for lj in lajes], capa=campos.get("nervura_capa"),
-                                  angulo=(math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos
-                                          else None))
+                                  angulo=angulo)
         except (ValueError, ComandoRecusado) as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False

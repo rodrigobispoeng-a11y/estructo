@@ -17,6 +17,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from estructo.modelo import barras_de_aco
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 
@@ -79,6 +80,23 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
 }
 
 
+# MET.20b: no edifício metálico, a família e o perfil do catálogo no lugar da seção b × h e da forma
+_PERFIL = (OpcaoEscolha("familia", "Série", tuple((f, f) for f in barras_de_aco.FAMILIAS)), OpcaoEscolha("perfil", "Perfil"))
+OPCOES_DE_ACO = {c: (*_PERFIL, *(o for o in OPCOES_DO_COMANDO[c] if o.chave not in ("secao", "b", "h", "forma", "trabalho")))
+                 for c in ("modelagem.viga", "modelagem.pilar")}
+
+
+def ligar_familia(campos: dict) -> None:
+    """Trocar a série refaz a lista de perfis, com o de altura mais próxima escolhido."""
+    familia, perfil = campos["familia"], campos["perfil"]
+
+    def trocar(_valor=None) -> None:
+        novo = barras_de_aco.parecido(perfil.valor() if isinstance(perfil.valor(), str) else "", familia.valor())
+        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.da_familia(familia.valor())], novo)
+        perfil.escolhaAlterada.emit(novo)
+    familia.escolhaAlterada.connect(trocar)
+
+
 # MOD-18 a MOD-20: as teclas do lançamento também como botões na barra
 TECLAS_DO_COMANDO: dict[str, tuple[tuple[str, str, str], ...]] = {
     "modelagem.pilar": (("Inserção (F2)", "F2", "Próximo ponto de inserção: centro, canto 1 a 4"),
@@ -101,6 +119,7 @@ class BarraOpcoes(QFrame):
         self._linha.setContentsMargins(8, 3, 8, 3)
         self._linha.setSpacing(6)
         self.comando: str | None = None
+        self.de_aco = False
         self.campos: dict[str, CampoNumerico | CampoEscolha] = {}
         self._guardados: dict[str, dict[str, Any]] = {}
         self._widgets: list[QWidget] = []
@@ -116,18 +135,23 @@ class BarraOpcoes(QFrame):
         return self.comando is not None
 
     def iniciar(self, id_comando: str, rotulo: str, *, perfil: str, secoes: list[tuple[str, str]],
-                dimensoes: dict[str, tuple[float, float]] | None = None, padroes: dict[str, float] | None = None) -> None:
+                dimensoes: dict[str, tuple[float, float]] | None = None, padroes: dict[str, float] | None = None,
+                de_aco: bool = False) -> None:
         """Mostra os campos do comando. `secoes` = [(nome, id)] do catálogo do projeto; `dimensoes` = id → (b, h) das
         seções retangulares (escolher uma preenche b e h, MOD-17); `padroes` = valores iniciais de b e h (os do
         modelo) quando o comando ainda não tem valores lembrados."""
         self._limpar()
         self.comando = id_comando
+        self.de_aco = de_aco and id_comando in OPCOES_DE_ACO
         self._dimensoes = dict(dimensoes or {})
-        guardados = {**(padroes or {}), **self._guardados.get(id_comando, {})}
+        guardados = {**(padroes or {}), **self.lembrados(id_comando, self.de_aco)}
+        if self.de_aco:
+            guardados.setdefault("perfil", barras_de_aco.PADRAO[id_comando])
+            guardados["familia"] = barras_de_aco.familia_de(guardados["perfil"])
         titulo = QLabel(f"<b>{rotulo}</b>")
         titulo.setObjectName("tituloBarraOpcoes")
         self._adicionar(titulo)
-        for opcao in OPCOES_DO_COMANDO[id_comando]:
+        for opcao in self.opcoes:
             self._adicionar(QLabel(opcao.rotulo))
             if isinstance(opcao, OpcaoNumerica):
                 from estructo.unidades import unidade_de_apresentacao
@@ -139,6 +163,8 @@ class BarraOpcoes(QFrame):
             else:
                 opcoes = (((("Pelas dimensões (b × h)", PELAS_DIMENSOES),) + tuple(secoes))
                           if opcao.fonte == FONTE_SECOES else opcao.opcoes)
+                if opcao.chave == "perfil":
+                    opcoes = [(n, n) for n in barras_de_aco.da_familia(guardados["familia"])]
                 valor = guardados.get(opcao.chave, opcoes[0][1])
                 campo = CampoEscolha(opcoes, valor if any(v == valor for _, v in opcoes) else opcoes[0][1])
                 campo.setMinimumWidth({"trabalho": 160, "forma": 100, "insercao": 100}.get(opcao.chave, 120))
@@ -160,6 +186,8 @@ class BarraOpcoes(QFrame):
             for chave in ("b", "h"):
                 self.campos[chave].valorAlterado.connect(self._dimensao_digitada)
             self._dimensao_digitada()
+        if "familia" in self.campos:
+            ligar_familia(self.campos)
         self._linha.addStretch(1)
         dica = QLabel("Enter aceita • Esc cancela")
         dica.setObjectName("dicaBarraOpcoes")
@@ -200,6 +228,17 @@ class BarraOpcoes(QFrame):
                       and abs(sb - b) <= TOLERANCIA and abs(sh - h) <= TOLERANCIA), PELAS_DIMENSOES)
         secao.definir_valor(igual)
 
+    @property
+    def opcoes(self) -> tuple:
+        return (OPCOES_DE_ACO if self.de_aco else OPCOES_DO_COMANDO)[self.comando]
+
+    @staticmethod
+    def _chave(id_comando: str, de_aco: bool) -> str:
+        return f"{id_comando}:aco" if de_aco and id_comando in OPCOES_DE_ACO else id_comando
+
+    def lembrados(self, id_comando: str, de_aco: bool = False) -> dict[str, Any]:
+        return self._guardados.get(self._chave(id_comando, de_aco), {})
+
     def tem_guardados(self, id_comando: str) -> bool:
         """O comando já tem valores lembrados nesta sessão."""
         return id_comando in self._guardados
@@ -207,7 +246,7 @@ class BarraOpcoes(QFrame):
     def guardar(self) -> None:
         """Lembra os valores atuais do comando (o próximo comando igual começa com eles)."""
         if self.ativo:
-            self._guardados[self.comando] = self.valores()
+            self._guardados[self._chave(self.comando, self.de_aco)] = self.valores()
 
     def valores(self) -> dict[str, Any]:
         return {chave: campo.valor() for chave, campo in self.campos.items()}
@@ -229,12 +268,12 @@ class BarraOpcoes(QFrame):
             return
         invalidos = self.invalidos()
         if invalidos:
-            rotulos = {o.chave: o.rotulo for o in OPCOES_DO_COMANDO[self.comando]}
+            rotulos = {o.chave: o.rotulo for o in self.opcoes}
             self.recusado.emit(self.comando, [rotulos[c] for c in invalidos])
             self.campos[invalidos[0]].setFocus()
             return
         valores = self.valores()
-        self._guardados[self.comando] = valores
+        self._guardados[self._chave(self.comando, self.de_aco)] = valores
         self.aceito.emit(self.comando, valores)
 
     def cancelar(self) -> None:

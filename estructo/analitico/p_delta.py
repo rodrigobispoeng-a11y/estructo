@@ -94,22 +94,26 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
         r1 = cm.combinar(resultados, replace(comb, parcelas=verticais))
         desl, esf = dict(r1.deslocamentos), dict(r1.esforcos)
         avisos += list(r1.avisos)
-    extras = {}
+    extras, arrastos = {}, {}
+    limpo, resultados = dp.sem_cobertura(snap, resultados)
     for caso, f in horizontais:
         try:
             rh = ss.resolver_snapshot(snap, caso, normais=normais_kg, metodo=metodo)
         except nu.Mecanismo as erro:
             raise Instavel(f"{comb.nome}: {caso} com a rigidez geométrica não tem solução estável ({erro})") from erro
-        trabalho = sum(c.forca[0] * rh.deslocamentos[c.no][0] + c.forca[1] * rh.deslocamentos[c.no][1]
+        # MET.21c2: o tombamento (trabalho e ΔM) é o do arrasto dos pisos, sem a pressão do telhado
+        so_arrasto = rh if limpo is snap else ss.resolver_snapshot(limpo, caso, normais=normais_kg, metodo=metodo)
+        trabalho = sum(c.forca[0] * so_arrasto.deslocamentos[c.no][0] + c.forca[1] * so_arrasto.deslocamentos[c.no][1]
                        for c in snap.cargas_nodais if c.caso == caso)
         if trabalho < 0.0:
             raise Instavel(f"{comb.nome}: {caso} com trabalho das horizontais negativo na 2ª ordem (K + KG indefinida)")
         desl = _somar(desl, rh.deslocamentos, f)
         esf = _somar(esf, rh.esforcos, f)
         extras[chave(comb.nome, caso)] = rh
-    todos = {**resultados, **extras}
+        arrastos[chave(comb.nome, caso)] = so_arrasto
+    todos = {**resultados, **arrastos}
     cu = replace(comb, parcelas=verticais + tuple((chave(comb.nome, c), f) for c, f in horizontais))
-    g = dp.gama_z(snap, todos, comb, deslocamentos=cu)
+    g = dp.gama_z(limpo, todos, comb, deslocamentos=cu)
     avisos += [a for a in g.avisos if not a.startswith(("S6-GAMA-Z-ACIMA", "S6-GAMA-Z-INSTAVEL"))]
     # D-1961: ΔM das ações ÷ γf3 × γf3 = Σ (P/γf3)·u; os esforços das barras já saem assim (M1 + (N/γf3)·u)
     delta_m = g.delta_m / gf3

@@ -228,6 +228,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 1.0 / 7.0, 0.0, 1.0, "adimensional",
                       "RELGER do TQS (D-3134); a mínima da 17.3.5.2.1 vale onde há momento fletor de cálculo",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11f4m (25/12/2026, D-3152): o RELGER marca «VIGA DE COMPATIBILIZACAO - ARMADURAS IMPOSTAS POR CRITERIOS» e dá a mínima
+    # em cima de todos os apoios e embaixo de todos os vãos (30 vigas de seis obras)
+    DefinicaoCriterio("vigas_compatibilizacao_armadura_minima", "Vigas do edifício: na viga marcada «de compatibilização», "
+                      "armadura mínima em todos os apoios e vãos, haja ou não momento de cálculo (como o TQS)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER do TQS (D-3152); mínima da NBR 6118 17.3.5.2.1",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -800,6 +807,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),
     "vigas_fracao_vao_apoio_sem_negativo": ("Vigas",),
+    "vigas_compatibilizacao_armadura_minima": ("Vigas",),
     "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",

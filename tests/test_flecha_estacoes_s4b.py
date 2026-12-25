@@ -65,6 +65,23 @@ def test_momento_concentrado_e_p1_recusados():
         cm.deslocamento_na_estacao(s2, replace(r["Lateral"], hash_snapshot=s2.hash), cm.Estacao(b.id, 2.0, "esq"))
 
 
+@pytest.mark.parametrize("x", [0.0, 0.6, 1.0, 1.7, 3.0])
+@pytest.mark.parametrize("momento", [(5.0, 0.0, 0.0), (0.0, -3.0, 0.0)])
+def test_momento_concentrado_no_vao_do_balanco(x, momento):
+    """MET.21a: pilar 20 × 60 de 3 m engastado com momento M a a = 1,0 m da base: a parte até a gira com curvatura M/EI e o resto
+    segue reto: y = M·x²/(2EI) até a e y = M·a·(2x − a)/(2EI) depois (Timoshenko & Gere, *Mecânica dos Sólidos*, ap. G). Regra da mão
+    direita: +Mx leva o topo a −Y; +My, a +X."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),), cargas=(), cargas_concentradas=(
+        ct.CargaConcentrada("M1", "Lateral", b.id, 1.0, (0.0, 0.0, 0.0), momento, ()),)))
+    r = cm.resolver_casos(s)["Lateral"]
+    g = _global(cm.deslocamento_na_estacao(s, r, cm.Estacao(b.id, x, "esq"), com_momento=True), r.eixos[b.id])
+    forma = x * x / 2 if x <= 1.0 else (2 * x - 1.0) / 2
+    esperado = [momento[1] * forma / (E_POR * 0.60 * 0.20 ** 3 / 12), -momento[0] * forma / (E_POR * 0.20 * 0.60 ** 3 / 12)]
+    assert list(g[:2]) == pytest.approx(esperado, rel=1e-9, abs=1e-15)
+
+
 def test_ponta_liberada_usa_o_giro_proprio():
     """Revisão do S.4b: RY preso nos dois apoios da viga da grelha e RY liberado na ponta i da 1.ª barra = viga
     apoiada em x = 0 e engastada em x = 4 (q = 5): w(x) = q·x·(L³ − 3·L·x² + 2·x³)/(48·E·I) (Timoshenko & Gere)."""

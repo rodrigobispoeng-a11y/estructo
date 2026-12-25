@@ -107,11 +107,20 @@ class Base:
     chave: Chave | None = None
     pilar: float = 0.0                                      # mm, altura do perfil, para a distância à mesa
     ancoragem: anc.Ancoragem | None = None                  # a de todos os chumbadores
+    mesa: tuple[float, float] | None = None                 # mm, largura e espessura da mesa do pilar
 
     @property
     def razao_areas(self) -> float:
         """A2/A1 da Figura 20: contorno homotético à placa que cabe no bloco, com a inclinação de 2 para 1."""
         return max(1.0, min(self.bx / self.lx, self.by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly))) ** 2
+
+    def rigidez_do_concreto(self, fy: float) -> float:
+        """kN/m³: k13 da EN 1993-1-8 (Tabela 6.11), Ecm·√A/1,275, por unidade de área. A é a área efetiva do T de uma mesa comprimida (6.2.5),
+        com a aba c = t·√(fyd/(3·fjd)) da placa de aço `fy`; o Ecm é o da EN 1992-1-1, como no programa de referência (D-3058)."""
+        b, tf = self.mesa or (self.ly, self.lx)
+        c = self.t * math.sqrt(fy / GAMA_A1 / (3 * self.sigma_rd))
+        area = min(tf + 2 * c, self.lx / 2 if self.mesa else self.lx) * min(b + 2 * c, self.ly)
+        return 1e6 * 22 * ((self.fck + 8) / 10) ** 0.3 / 1.275 / math.sqrt(area / 1e6)
 
     @property
     def sigma_rd(self) -> float:

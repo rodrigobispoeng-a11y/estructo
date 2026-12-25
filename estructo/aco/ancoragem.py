@@ -82,6 +82,12 @@ class Ancoragem:
         return self.hef - self.d - self.pino / 2
 
     @property
+    def alongado(self) -> float:
+        """mm de haste que se alongam dentro do bloco, com a força inteira: metade do embutimento quando a tração passa por aderência ao longo dele,
+        e no parabolt, sem aderência, o embutimento até os 8 diâmetros da EN 1993-1-8 (D-3058)."""
+        return min(self.hef, 8 * self.d) if self.tipo == PARABOLT else self.hef / 2
+
+    @property
     def nrk_s(self) -> float:
         return self.catalogo.nrk_s if self.catalogo else self.area * self.aco.fub / 1000
 

@@ -147,11 +147,13 @@ def gancho():
 
 
 def test_base_do_cype_connect_pela_analise(gancho):
-    """Trações do CYPE Connect: 71,7 e 69,8 kN nos dois da frente, 13,2 e 14,3 atrás. A análise daqui dá 14 % a menos na frente (D-3058)."""
+    """Trações do CYPE Connect: 71,7 e 69,8 kN nos dois da frente, 13,2 e 14,3 atrás. Com a haste do gancho alongada em meio
+    embutimento e o concreto rígido como o T da EN 1993-1-8, a análise fica a 4 % na frente e a 3 % na soma (D-3058)."""
     b = gancho.casos[0].base
     t = np.array([v[0] for v in b.chumbadores.values()])
     assert gancho.casos[0].fator == 1 and t.sum() - b.compressao == pytest.approx(40, abs=0.1)
-    assert 0.80 * 70.7 < t[2:].min() and t[2:].max() < 1.05 * 70.7 and t[:2].max() < 14.3
+    assert t[2:] == pytest.approx([70.7, 70.7], rel=0.04) and t[:2] == pytest.approx([13.75, 13.75], abs=1.0)
+    assert t.sum() == pytest.approx(169.02, rel=0.03)
     v = np.array(list(b.cortes.values()))
     assert v.sum(axis=0)[0] == pytest.approx(-20, abs=0.05) and v.sum(axis=0)[1] == pytest.approx(0, abs=0.05)
 

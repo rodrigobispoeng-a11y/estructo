@@ -22,7 +22,6 @@ from estructo.mef import malha as mm
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
 from estructo.mef import plasticidade as pl
-from estructo.normas import materiais_6118 as mt
 
 Z = np.array([0.0, 0.0, 1.0])
 PERFIL, CHAPA = "Perfil", "Chapa"
@@ -319,8 +318,7 @@ def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: l
     b, E, t = g.base, g.e * 1000, g.base.t / 1000
     solo = lambda nos: lg.Ponto(nos, np.zeros(nos.shape), np.zeros(3))  # noqa: E731
     eixo = _base(Z)
-    # EN 1993-1-8, Tabela 6.11 (k13): rigidez Ec·√A/1,275 da área carregada, aqui por unidade de área da placa
-    kc = 1000 * mt.modulo_secante(b.fck) / 1.275 / math.sqrt(b.lx * b.ly / 1e6)
+    kc = b.rigidez_do_concreto(g.peca(b.placa).aco.fy)
     nos, inf = chapa.areas_de_influencia()
     for k, s in zip(nos, inf):
         n4 = np.full((1, 4), k)
@@ -332,9 +330,11 @@ def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: l
         d, (lado, ta), (ft_rd, fv_rd, fub) = c.d / 1000, c.arruela, c.resistencia
         raio = (c.furo + lado) / 4000                                          # entre a borda do furo e a da arruela especial
         p = lg.ponto(chapa, c.centro + raio * (np.cos(ang)[:, None] * eixo[1] + np.sin(ang)[:, None] * eixo[2]), t / 2 * Z)
-        # comprimento livre: 8·d no concreto, argamassa, placa, arruela e meia porca (EN 1993-1-8, 6.2.6.12)
-        livre = 8.4 * d + (b.argamassa + b.t + ta) / 1000
-        puxa = L.novo(solo(p.nos), p, eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(c.d) / livre, 0.0, 0.0, fy_abre=ft_rd))
+        # alongam-se 8·d no concreto (EN 1993-1-8, 6.2.6.12) ou, nos chumbadores da EN 1992-4, o trecho do tipo, com a barra cheia; e, com a área da
+        # rosca, a argamassa, a placa, a arruela e meia porca
+        dentro = c.ancoragem.alongado / 1000 if c.ancoragem else 8 * d / 0.75
+        fora = 0.4 * d + (b.argamassa + b.t + ta) / 1000
+        puxa = L.novo(solo(p.nos), p, eixo, lg.Lei(E * 1e-6 * lig.area_bruta(c.d) / (dentro + fora / 0.75), 0.0, 0.0, fy_abre=ft_rd))
         # o cortante entra no plano médio: a flexão do chumbador até a arruela já está na resistência (6.7.2.5)
         corta = L.novo(solo(p.nos), replace(p, e=np.zeros(3)), eixo, lg.Lei(0.0, 0.0, 8 * d * d * fub * 1000 / 0.016,
                                                                            fy_corte=fv_rd)) if b.cortante == bp.ARRUELAS else None

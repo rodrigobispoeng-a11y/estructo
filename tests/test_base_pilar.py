@@ -118,13 +118,19 @@ def test_torcao_gasta_atrito():
     assert v[0] == pytest.approx(30, rel=1e-3) and 5 / 0.150 < v[1] - v[0] < 5 / 0.120
 
 
+def test_rigidez_do_concreto_a_mao():
+    """Placa de 300 × 450 × 20 em S275 sob mesa de 120 × 9,8, fck 25 e bloco com √(A2/A1) = 1,444: σ = 21,92 MPa, c = 20·√(250/65,77) = 39,0 mm; o T tem
+    (9,8 + 78) × (120 + 78) = 17,38 cm² × 10; Ecm = 31,48 GPa: 31,48e6/1,275/√0,01738 = 187 GN/m³."""
+    b = bp.Base("p", 300, 450, 20, 500, 650, 600, 25, 10, mesa=(120, 9.8))
+    assert b.rigidez_do_concreto(275) == pytest.approx(187.2e6, rel=0.003)
+
+
 def _placa_rigida(N: float, M: float, p: lt.Parametros) -> tuple[float, float]:
     """(compressão, tração por fila) da placa rígida que levanta: p(x) = k·(w − θ·x) onde positivo, e dois chumbadores em x = +a."""
     q, d = bp.TABELA_18[p.furos.d], p.furos.d / 1000
     lx, ly, a = p.placa_x / 1000, p.placa_y / 1000, max(x for x, _ in p.furos.posicoes) / 1000
-    k = 0.8 + 0.2 * p.fck / 80
-    ecs = k * 5600 * math.sqrt(p.fck) * 1000                                                       # NBR 6118, 8.2.8, granito
-    kc = ecs / 1.275 / math.sqrt(lx * ly)
+    ecm = 22e6 * ((p.fck + 8) / 10) ** 0.3                                                          # EN 1992-1-1, Tabela 3.1
+    kc = ecm / 1.275 / math.sqrt(lx / 2 * ly)                                                      # sem flexão, o T da mesa comprimida é meia placa
     ks = 2 * 200e6 * 0.75 * math.pi * d * d / 4 / (8.4 * d + (p.argamassa + p.t_chapa + q.t_arruela) / 1000)
     x = np.linspace(-lx / 2, lx / 2, 4001)
 

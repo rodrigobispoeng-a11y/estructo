@@ -44,7 +44,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pre_moldados_consolo_hk_min", "Pré-moldados: força horizontal mínima no consolo, fração da vertical", _G,
                       0.165, 0.0, 1.0, "adimensional", "D-2252 e D-2833", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_comprimento_maximo", "Pré-moldados: comprimento máximo da peça", _G,
-                      16.0, 3.0, 60.0, "comprimento", "D-2786 (fabricação e transporte)", _ESC, _DIM),
+                      12.0, 3.0, 60.0, "comprimento", "D-2786 e D-2974 (fabricação e transporte)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_peso_maximo", "Pré-moldados: peso máximo da peça", _G,
                       24.0 * KN_POR_TF, 10.0, 1000.0, "forca", "D-2786 (içamento e transporte)", _ESC, _DIM),
     # PRE.16a (D-2788): o desenho de fôrma no formato do TQS
@@ -64,7 +64,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.20, 0.05, 0.40, "adimensional", "D-2820", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_furo_pilar",
                       "Pré-moldados: distância do furo de levantamento ao topo do pilar, fração do comprimento", _G,
-                      0.17, 0.05, 0.40, "adimensional", "D-2820", _ESC, _DIM),
+                      0.1667, 0.05, 0.40, "adimensional", "D-2820 e D-2974", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_furo_pilar_min", "Pré-moldados: distância mínima do furo de levantamento ao topo do pilar",
                       _G, 0.90, 0.0, 5.0, "comprimento", "D-2820", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_furo_pilar_max", "Pré-moldados: distância máxima do furo de levantamento ao topo do pilar",
@@ -101,8 +101,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pre_moldados_cintamento_topo", "Pré-moldados: cintamento do topo do pilar em que a viga assenta", _G,
                       True, 0.0, 0.0, "adimensional", "D-2978 (NBR 9062:2017, 6.2.3)", _ESC, _DIM, tipo="sim/não"),
     # PRE.14 (D-2973): cálice de fundação
-    DefinicaoCriterio("pre_moldados_calice_interface", "Cálice: interface do furo com o pilar", _G, "Lisa", 0.0, 0.0, "adimensional",
-                      "NBR 9062:2017, 7.7.1.3; D-2973", _ESC, _DIM, tipo="escolha", opcoes=("Lisa", "Rugosa", "Com chaves")),
+    DefinicaoCriterio("pre_moldados_calice_interface", "Cálice: interface do furo com o pilar", _G, "Rugosa", 0.0, 0.0, "adimensional",
+                      "NBR 9062:2017, 7.7.1.3; D-2973 e D-2974", _ESC, _DIM, tipo="escolha", opcoes=("Lisa", "Rugosa", "Com chaves")),
     DefinicaoCriterio("pre_moldados_calice_parede", "Cálice: espessura da parede do colarinho; 0 = um terço do furo, 15 cm no mínimo", _G,
                       0.0, 0.0, 1.0, "dimensao_secao", "NBR 9062:2017, 7.7.5; D-2973", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_calice_folga", "Cálice: enchimento em volta e embaixo do pilar", _G,
@@ -136,6 +136,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pre_moldados_estribos_na_elevacao",
                       "Pré-moldados: estribos e laços um a um na elevação armada da viga", _G,
                       True, 0.0, 0.0, "adimensional", "D-2824", _ESC, _DIM, tipo="sim/não"),
+    # PRE.8 (D-3080): laje alveolar
+    DefinicaoCriterio("pre_moldados_alveolar_capa", "Laje alveolar: espessura da capa concretada no local", _G,
+                      0.05, 0.03, 0.15, "dimensao_secao", "NBR 9062:2017, 7.2.4.1.4.1; D-3080", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_apoio", "Laje alveolar: entrada do painel na viga", _G,
+                      0.10, 0.03, 0.30, "dimensao_secao", "D-3080", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_folga_pilar", "Laje alveolar: folga entre o painel recortado e o pilar", _G,
+                      0.01, 0.0, 0.10, "dimensao_secao", "D-3080", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_recorte_minimo", "Laje alveolar: largura mínima do painel cortado", _G,
+                      0.40, 0.10, 1.20, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_faixa_maxima", "Laje alveolar: largura máxima da faixa concretada no local", _G,
+                      0.25, 0.0, 0.60, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_escala", "Laje alveolar: escala da planta no desenho do painel, 1:N", _G,
+                      75.0, 10.0, 100.0, "adimensional", "D-3080", _ESC, _DIM),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

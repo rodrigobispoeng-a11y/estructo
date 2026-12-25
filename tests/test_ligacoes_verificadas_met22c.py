@@ -23,6 +23,7 @@ from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import ligacoes_projeto as lgp
 
 
 @pytest.fixture
@@ -265,3 +266,18 @@ def test_chumbador_deitado_perto_da_base_nao_derruba_a_prancha(g):
     novo.id, novo.nome, novo.direcao = "deitado", "CB9", (0.6, 0.0, -0.8)
     g.e.parafusos_metalicos.append(novo)
     assert md.documentos(g.e, g.projeto.criterios)[0]
+
+
+def test_a_troca_de_escala_mantem_o_que_a_prancha_diz(g):
+    """MET.28b: o desenho refeito noutra escala. Sem a chave do pórtico, a ligação com esforços lidos dele não conta como em dia."""
+    from estructo.aplicacoes import metalica_escala as ms
+    x = dimensionada(g, entrada(lt.BASE, casos={"ELU 1": (-100.0, 0.0, -10.0, 0.0, 5.0, 0.0)}), pes(g))
+    importar(g)
+    [doc] = md.documentos(g.e, g.projeto.criterios, md.Escolha(desenhos=frozenset({"Base 01"})))[0]
+    g.e.documentos.append(doc)
+    assert "VERIFICADA: LG1" in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25))
+    x = next(y for y in g.e.ligacoes_projeto if y.id == x.id)
+    x.origem, x.modelo = lgp.DO_PORTICO, "m1"
+    assert "VERIFICADA" in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25, "m1"))
+    assert "VERIFICADA" not in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25, "m2"))
+    assert "VERIFICADA" not in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25))

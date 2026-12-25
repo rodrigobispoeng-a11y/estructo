@@ -27,12 +27,15 @@ OPACIDADE_BLOQUEADO = 0.4          # IU.LM1: o elemento em layer bloqueado
 
 
 class EnchimentosMixin:
+    rotulo_enchimento = "Distribuir enchimentos"
+
     # --- enchimentos das lajes (P.14, pedido de 13/11/2026 16h27) ---------------------------------------------------
-    def iniciar_enchimento(self, lajes=()) -> None:
+    def iniciar_enchimento(self, lajes=(), rotulo: str = "Distribuir enchimentos") -> None:
         """Distribuir enchimentos: os cliques escolhem as lajes (as já selecionadas entram); Enter ou o botão direito
         concluem e a planta volta ao Selecionar."""
         self.ativar_selecionar()
         self.comando = "enchimento"
+        self.rotulo_enchimento = rotulo                     # PRE.8: a laje alveolar escolhe as lajes do mesmo modo
         self.lajes_enchimento = [i for i in lajes if self._figura_da_laje(i) is not None]
         self.selecionar(self.lajes_enchimento)
         self._atualizar_selecionar()
@@ -69,7 +72,7 @@ class EnchimentosMixin:
         ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         ident = self.laje_no_ponto(ponto)
         if not ident:
-            self.cursorMudou.emit("Distribuir enchimentos: clique dentro de uma laje; Enter ou botão direito conclui")
+            self.cursorMudou.emit(f"{self.rotulo_enchimento}: clique dentro de uma laje; Enter ou botão direito conclui")
             return ""
         if ident in self.lajes_enchimento:
             self.lajes_enchimento.remove(ident)
@@ -77,7 +80,7 @@ class EnchimentosMixin:
             self.lajes_enchimento.append(ident)
         self.selecionar(self.lajes_enchimento)
         n = len(self.lajes_enchimento)
-        self.cursorMudou.emit(f"Distribuir enchimentos: {n} laje(s) escolhida(s); Enter ou botão direito distribui, "
+        self.cursorMudou.emit(f"{self.rotulo_enchimento}: {n} laje(s) escolhida(s); Enter ou botão direito distribui, "
                               "Esc cancela")
         return ident
 

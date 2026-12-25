@@ -22,16 +22,17 @@ from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
+from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
-    ITEM, TIPO,
     CHAPAS,
     CONJUNTOS,
     ESCALA_DA_LISTA,
     ESCALAS_DE_PECA,
+    ITEM,
     LIGACOES,
     LINHA_MM,
     N_EIXO,
@@ -40,7 +41,9 @@ from estructo.aplicacoes.metalica_folha import (
     N_QUADRO,
     N_SUBTITULO,
     PECA_MM,
+    QUADRO,
     SUBTITULO_MM,
+    TIPO,
     TRACO_PONTO,
     _dec,
     _documento,
@@ -105,6 +108,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
     ligacoes = ml.detalhes(mc.nos(cena), len(torres) + 1)
     mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
+    o.escalas = ms.escolhidas(edificio, ligacoes, bases)
     lugares = mk.lugares(edificio, ligacoes, bases)
     return Obra(o, niveis, torres, ligacoes, bases, lugares, lv.verificacoes(edificio, criterios, lugares, modelo))
 
@@ -148,6 +152,7 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     # a vista fora da lista de emissão que já foi desenhada segue em dia com o modelo
     ja_desenhadas = {(d.aplicacao or {}).get("vista_id") for d in edificio.documentos if d.tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
+    ms.marcar(docs, o, obra.ligacoes, obra.bases)
     if not vistas:
         return docs, f.avisos
     criadas = mk.desenhos(o, o.cena, vistas, obra.lugares, {x.nome for x in itens})
@@ -192,7 +197,7 @@ def inventario(obra: Obra) -> list[Item]:
         saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.tipo}", frozenset(m.elementos), (k, m), True))
     com = _elementos_das_chapas(obra)
     for k, (c, marca) in enumerate(f.chapas.items()):
-        saida.append(Item(GRUPO_CHAPAS, f"Chapa {marca}", f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))
+        saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× Ch {_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", com.get(marca, frozenset()), (k, c, marca)))
     return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA)]
 
 
@@ -202,7 +207,7 @@ def _acos_dos_criterios(fab: fb.Fabricacao, r: fb.Regras) -> bool:
 
 
 RESISTENCIA = ("LIGAÇÃO VERIFICADA", 50)
-SIMBOLOGIA, LISTA, QUADRO = "Simbologia dos furos", "Lista de material", "Quadro de nós"
+SIMBOLOGIA, LISTA = "Simbologia dos furos", "Lista de material"
 
 
 def _elementos_das_chapas(obra: Obra) -> dict[str, frozenset]:
@@ -319,7 +324,10 @@ def _cabecalho(f: _Folha, marca: fb.Marca, descricao: str, segunda: str, x0: flo
 # --- treliças ---------------------------------------------------------------------------------------------------------
 def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     """Na primeira escala em que ela cabe num dos espaços `livre` (mm)."""
-    doc = _trelica_na_escala(o, marca, ordem, 0)
+    escolhida = o.escala(marca.marca, 0)
+    doc = _trelica_na_escala(o, marca, ordem, escolhida)
+    if escolhida:
+        return doc
     for esc in ESCALAS_DE_PECA:
         x0, y0, x1, y1 = fl.caixa_ocupada(doc)
         if not livre or any((x1 - x0) * 1000 / doc.escala <= a and (y1 - y0) * 1000 / doc.escala <= b for a, b in livre):

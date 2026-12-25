@@ -11,7 +11,6 @@ from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
-    ESCALA_DA_BASE,
     ESCALAS_DE_PLANTA,
     LIGACOES,
     MONTAGEM,
@@ -240,10 +239,13 @@ def _planas(c) -> list:
     return [c[0], c[fim]]
 
 
+LOCACAO = "Locação dos pilares"
+
+
 def locacao(o, cena: mc.Cena, lista: list[Base]):
     centros = [tuple(p.ponto(p.s0)[:2] / 1000) for b in lista for p in b.pilares]
     x0, y0, x1, y1 = caixa_em_planta([q for b in lista for q in _no_edificio(b, b.bloco)] + centros)
-    f = _Folha(_escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65)))
+    f = _Folha(o.escala(LOCACAO, _escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65))))
     oc = mv.Ocupado()
     for b in lista:
         c = _no_edificio(b, b.bloco)
@@ -267,7 +269,7 @@ def locacao(o, cena: mc.Cena, lista: list[Base]):
         mv.chamada_livre(f, oc, [f"BASE {b.numero:02d}", *(f"{k}X {m}" if k > 1 else m for m, k in marcas.items())], (float(cx), float(cy)), r,
                          preferir=(-fora[0] / n, -fora[1] / n))
     _rodape(f, "PLANTA DE LOCAÇÃO DOS PILARES", cena)
-    return _documento(f, "Locação dos pilares", MONTAGEM, 1)
+    return _documento(f, LOCACAO, MONTAGEM, 1)
 
 
 def _em(f: _Folha, b: Base) -> None:
@@ -439,12 +441,17 @@ def detalhes(o, cena: mc.Cena, lista: list[Base], verificada=None) -> list:
     return [_detalhe(o, cena, n, bs, 200 + n, (verificada or {}).get(f"Base {n:02d}", "")) for n, bs in sorted(por.items())]
 
 
+def nome_do_desenho(numero: int) -> str:
+    return f"Base {numero:02d}"
+
+
 def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int, sob: str = ""):
-    f = _Folha(ESCALA_DA_BASE)
+    nome = nome_do_desenho(numero)
+    f = _Folha(o.escala(nome, o.escala_tipica("base")))
     f.em(0.0, 0.0)
     desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)", sob=sob)
     marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
-    return _documento(f, f"Base {numero:02d}", LIGACOES, ordem, pecas=sorted(marcas))
+    return _documento(f, nome, LIGACOES, ordem, pecas=sorted(marcas))
 
 
 def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "", sob: str = "") -> None:

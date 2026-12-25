@@ -11,7 +11,6 @@ from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes.metalica_folha import (
-    ESCALA_DA_LIGACAO,
     LIGACOES,
     N_PERFIL,
     _documento,
@@ -67,6 +66,10 @@ def detalhes(nos, primeiro: int = 1) -> list[mn.Tipo]:
     return mn.tipos(nos, primeiro)
 
 
+def nome_do_desenho(d: mn.Tipo) -> str:
+    return f"Detalhe {d.numero:02d}"
+
+
 def desenhos(o, ds: list[mn.Tipo], verificada=None) -> list:
     """`verificada`: {«DET. 03»: a linha embaixo do título, da ligação dimensionada} (MET.22c)."""
     return [_detalhe(o, d, 300 + d.numero, (verificada or {}).get(d.nome, "")) for d in ds]
@@ -75,14 +78,15 @@ def desenhos(o, ds: list[mn.Tipo], verificada=None) -> list:
 # --- o desenho --------------------------------------------------------------------------------------------------------------
 def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     n = d.nos[0]
-    f = _Folha(ESCALA_DA_LIGACAO)
+    nome = nome_do_desenho(d)
+    f = _Folha(o.escala(nome, o.escala_tipica("ligacao")))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
     x0, y0, x1, _y1 = f.caixa()
     texto, espelhados = mn.titulo(d)
     mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob="; ".join(x for x in (espelhados, verificada) if x))
-    return _documento(f, f"Detalhe {d.numero:02d}", LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
+    return _documento(f, nome, LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
 def cortado(corpos, planos) -> list:

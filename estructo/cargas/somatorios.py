@@ -215,6 +215,9 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             if r.nervura.peso_enchimento > 0 and v_vazio > 0:
                 s.parcelas.append(Parcela("PP", laje.id, r.nome, "peso próprio do enchimento dos vazios",
                                           r.nervura.peso_enchimento, v_vazio, r.nervura.peso_enchimento * v_vazio))
+        elif r.tipo == el.ALVEOLAR and r.nervura is not None and r.nervura.paineis:
+            v -= _vazios_dos_paineis(r.nervura, obstaculos)
+            descricao = f"peso próprio de {len(r.nervura.paineis)} painéis, da capa e das faixas concretadas no local"
         elif r.tipo != "Maciça":
             descricao = "peso próprio como maciça (hipótese conservadora, D-57)"
             s.avisos.append(f"{r.nome}: laje {r.tipo.lower()} com peso próprio de maciça de {r.espessura * 100:g} cm "
@@ -593,6 +596,16 @@ def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | 
         s.avisos.append(f"{r.nome}: {parciais} bloco(s) entram na planta de viga ou pilar; descontada só a parte fora "
                         "(D-1815)")
     return volume, contados
+
+
+def _vazios_dos_paineis(n, obstaculos: list) -> float:
+    """PRE.8: o que os alvéolos e as juntas tiram do prisma da laje (m³), só fora das vigas e dos pilares: o recorte dos encontros já
+    tirou o resto. A junta entre painéis conta vazia, como no peso da seção do fabricante (D-3082)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    paineis = unary_union([Polygon(q.contorno, q.furos) for q in n.paineis])
+    fora = paineis.difference(unary_union([Polygon(o).buffer(0) for o in obstaculos]))
+    return fora.area * (n.painel.altura - n.painel.area / n.painel.largura)
 
 
 def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:

@@ -19,6 +19,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 
 A_CONFERIR = "A CONFERIR"
+SEM_CHAVE = "?"                                       # não se sabe a chave do pórtico: a ligação com esforços lidos dele não conta como em dia
 TIPICAS = "Ligações e bases típicas, montadas pelos critérios, sem verificação da resistência."
 PERTO = 0.7                                          # m: a ligação vizinha que divide o nó, também quando a prancha não a desenha
 CABEM = 6                                            # nomes por extenso numa nota
@@ -58,6 +59,14 @@ class Verificacao:
     @property
     def sob_o_titulo(self) -> str:
         return "\n".join(x for x in (self.no_titulo, self.bloco if self.ok else "") if x)
+
+
+def chave_do_modelo(projeto, edificio) -> str:
+    """A do pórtico de agora, para `verificacoes`; só se calcula quando há ligações dimensionadas."""
+    if not edificio.ligacoes_projeto:
+        return ""
+    from estructo.execucao_global import chave_do_portico
+    return chave_do_portico(projeto, edificio) or SEM_CHAVE
 
 
 class Verificacoes(dict):

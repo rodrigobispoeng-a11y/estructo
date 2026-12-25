@@ -688,6 +688,7 @@ def _pecas(projeto, edificio, grelhas=None):
     """As fôrmas das peças; as bainhas da armadura da capa saem nos pilares quando as vigas já estão calculadas (PRE.13b)."""
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.aplicacoes import painel_alveolar_desenho as pad
     from estructo.modelo import bainhas_da_capa as bc
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
@@ -699,7 +700,7 @@ def _pecas(projeto, edificio, grelhas=None):
     bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {})
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios), avisos
 
 
 def _metalicas(projeto, edificio, escolha=None):
@@ -710,10 +711,8 @@ def _metalicas(projeto, edificio, escolha=None):
     from estructo.modelo.pre_moldado import e_metalico
     if not e_metalico(edificio):
         return [], []
-    modelo = ""
-    if edificio.ligacoes_projeto:                            # MET.22c: a prancha diz quais estão em dia com o pórtico
-        from estructo.execucao_global import chave_do_portico
-        modelo = chave_do_portico(projeto, edificio) or ""
+    from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
+    modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
     return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
 
 
@@ -885,7 +884,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     _det("calices", "Cálices dos pilares pré-moldados", {("armadura_calice", "calice")}, _calices),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
-    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar")},
          lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
@@ -1138,6 +1137,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                     alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
+    from estructo.aplicacoes import metalica_escala as ms
+    res.diferenca = ms.vistas_junto(edificio, res.diferenca, getattr(projeto, "criterios_pranchas", None))
     return res
 
 
@@ -1276,6 +1277,8 @@ def sem_refazer(res: Resultado, ids) -> Resultado:
     ids = set(ids)
     alterados = []
     for e in res.diferenca.alterados:
+        if e.tipo == "VistaFolha" and e.antes.documento_id in ids:      # MET.28b: a vista segue o desenho, que não mudou
+            continue
         if e.id in ids:
             depois = copy.deepcopy(e.antes)
             depois.desatualizado = True
@@ -1321,9 +1324,10 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> 
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
-    return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
-                        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
-                                              depois=depois),))
+    from estructo.aplicacoes import metalica_escala as ms
+    return ms.vistas_junto(edificio, cm.Diferenca(
+        f"Refazer {doc.nome} pelo cálculo", edificio.id,
+        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=depois),)), getattr(projeto, "criterios_pranchas", None))
 
 
 def _sem_marca_rapida(doc):

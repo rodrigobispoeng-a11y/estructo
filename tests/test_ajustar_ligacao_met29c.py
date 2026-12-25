@@ -17,6 +17,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
+from estructo.aco import secoes as se
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_projeto as lj
@@ -67,6 +68,18 @@ def test_base_com_chumbador_maior_leva_junto_as_medidas_da_tabela_18():
     assert q.embutimento == t.h1 and q.bloco_x >= t.nb and q.bloco_h >= max(t.h1 + 150, t.nb) and q.bloco_y / 2 - y >= t.a3
     assert {m.o_que for m in a.mudancas} >= {"Chumbadores", "Embutimento", "Altura do bloco"}
     il.parametros(q)                                        # e a macro do 3D a repete
+
+
+def test_banzo_parafusado_troca_o_parafuso_e_mantem_as_filas():
+    """3 parafusos de 5/8" com ±170 kN a ±45°: a resultante é 170·√2 = 240 kN, 80 kN por parafuso mais o momento, acima dos 2 cortes de 5/8" A325.
+    O de 3/4" cabe nos mesmos espaçamentos (3·19,05 = 57,2 → 60 mm) e a quantidade fica."""
+    aco, barra = lm.Aco("ASTM A36", 250.0, 400.0), se.secao('L 2.1/2" × 1/4"')
+    p = lt.sugerir(lt.TRELICA, None, lt.Barra("Banzo", se.secao('L 3" × 5/16"'), aco), diagonais=[lt.Diagonal(lt.Barra(n, barra, aco), a) for n, a in (("D1", 45), ("D2", -45))])
+    p.casos, p.elemento = {"ELU 1": (170.0, -170.0)}, 60.0
+    a = aj.ajustar(p, 5.0, 5.0)
+    q = a.parametros
+    assert a.ok and lm.calcular(lt.montar(q)).ok and (p.furos.d, q.furos.d) == (15.9, 19.05)
+    assert (q.n_banzo, q.gabarito_banzo, q.entre_furos) == (p.n_banzo, p.gabarito_banzo, 60.0)
 
 
 def test_so_o_caso_que_reprova_se_repete_e_todos_fecham():
@@ -217,6 +230,58 @@ def test_parabolt_de_outro_produto_nao_se_adivinha():
     assert q.furos.d == 24.0 and q.ancoragem.nrk_p == anc.PARABOLTS[24.0].nrk_p[1]
     p.ancoragem = aj.replace(p.ancoragem, nrk_p=41.7)
     assert "acrescente chumbadores" in crescer(p, falha)[1]
+
+
+def test_placa_de_cisalhamento_fina_engrossa_pelo_que_pede():
+    """6.7.2.4: t = √(2·V·(bv + en)/(bh·fy/γa1)), escrita aqui à parte com V = 60 kN. A espessura mínima é em mm, mas sai do esforço."""
+    p = detalhe(lt.BASE, -200.0, 0.0, -60.0, 0.0, 5.0, 0.0, cortante=bp.CHAVE, chave_t=6.3)
+    pede = math.sqrt(2 * 60e3 * (p.chave_altura + p.argamassa) / (p.chave_largura * p.aco_chapa.fy / 1.1))
+    a = aj.ajustar(p, 5.0, 5.0)
+    q = a.parametros
+    assert a.ok and lm.calcular(lt.montar(q)).ok and 6.3 < pede <= q.chave_t == min(c for c in lt.CHAPAS_COMERCIAIS if c >= pede)
+    assert "Espessura da placa de cisalhamento" in {m.o_que for m in a.mudancas} and q.t_chapa >= q.chave_t
+
+
+def test_chumbador_recusado_nao_deixa_rastro_e_diz_o_fck():
+    """Tabela 18: 7/8" aceita fck 20 e 1" pede 25. Sem diâmetro que sirva, a resposta vem na primeira rodada."""
+    p = detalhe(lt.BASE, -20.0, 0.0, -5.0, 0.0, 75.0, 0.0)
+    a = aj._Ajustador(copy.deepcopy(p))
+    a.p.fck = 20.0
+    t = bp.TABELA_18[22.2]
+    a.p.furos = aj.replace(a.p.furos, d=22.2)
+    assert t.fck <= 20 < bp.TABELA_18[25.4].fck
+    antes = copy.deepcopy(a.p)
+    motivo = a.crescer(reprovado(a.p, ("Chumbadores", "B1", conf("Tração no chumbador", 1.3))))
+    assert a.p == antes and not a.feitos and not a.motivos
+    assert "fck de 25 MPa" in motivo and "é de 20 MPa" in motivo
+
+
+def test_o_bloco_acompanha_a_placa_que_cresce():
+    """Pressão no concreto pelo retângulo: a placa cresce 50 mm em cada direção e o bloco, só 20 mm maior que ela, vai junto."""
+    p = detalhe(lt.BASE, -100.0, 0.0, -30.0, 0.0, 40.0, 0.0)
+    lt.ancorar(p, anc.GANCHO)
+    p.bloco_x, p.bloco_y = p.placa_x + 20, p.placa_y + 20
+    pressao = conf("Pressão no concreto", 1.2, passos=[lig.Passo("σ ponderada", 1.0, "MPa"), lig.Passo("σ no retângulo", 2.0, "MPa")])
+    q, motivo = crescer(p, ("Concreto", "Argamassa", pressao))
+    assert not motivo and (q.placa_x, q.placa_y) == (p.placa_x + 50, p.placa_y + 50) and q.bloco_x >= q.placa_x and q.bloco_y >= q.placa_y
+    lt.montar(q)
+
+
+def test_muitas_medidas_minimas_de_uma_vez():
+    """Pernas, lados e altura do bloco, argamassa e embutimento abaixo do mínimo ao mesmo tempo: todas sobem."""
+    p = detalhe(lt.BASE, -20.0, 0.0, -5.0, 0.0, 5.0, 0.0)
+    um = {"solda_mesa": 2.8 / R2, "solda_alma": 2.8 / R2, "bloco_x": 460.0, "bloco_y": 460.0, "bloco_h": 500.0, "argamassa": 20.0, "embutimento": 300.0}
+    a = aj._Ajustador(aj.replace(copy.deepcopy(p), **um))
+    assert not a.acertar() and all(getattr(a.p, k) > v for k, v in um.items())
+    assert all(v.conferencia.ok for v in lm._disposicao(lt.montar(a.p)))
+
+
+def test_contato_no_perfil_nao_troca_a_classe():
+    """A pressão de contato não depende da classe do parafuso: com 7/8", o maior que cabe, não há o que subir."""
+    p = detalhe(lt.CHAPA_SIMPLES, 0.0, 0.0, -200.0, 0.0, 0.0, 0.0)
+    p.furos = aj.replace(p.furos, d=22.2)
+    q, motivo = crescer(p, ("Parafusos", "P1", conf("Pressão de contato no furo", 1.1, passos=[lig.Passo("t", 5.8, "mm")])))
+    assert q == p and motivo
 
 
 def test_perna_abaixo_da_minima_sobe_sozinha():

@@ -1145,7 +1145,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             p, limite, vao = self.dados(), self.limite.value(), self.vao.value()
             a = em_segundo_plano.executar(rodar, "Ajustando a ligação por elementos finitos…", self, titulo="Ligação metálica", com_aviso=True, cancelavel=True)
         except _Cancelado:
-            self.atualizar_previa()
+            if pronto is None:
+                self.atualizar_previa()
             self._avisar("Ajuste cancelado: o detalhe não mudou.")
             return False
         except lm.LigacaoInvalida as erro:

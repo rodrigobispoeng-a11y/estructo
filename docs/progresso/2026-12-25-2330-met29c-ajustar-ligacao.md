@@ -13,4 +13,8 @@ Testes: `tests/test_ajustar_ligacao_met29c.py` (a análise refeita do zero sobre
 
 Tempo na nuvem, malha de 35 mm e um caso: base 10 a 25 s, chapa simples 37 s, cantoneiras 70 s, emenda com chapa de topo 104 s, chapa de topo 2 a 5 min.
 
+Ao juntar com a MET.14d, a calculadora devolvia os parafusos do banzo em todos os tipos e a ligação aberta parecia mudada: esses campos só valem no nó de treliça com banzo parafusado (#2401).
+
 Pendência: MET.29b no roadmap.
+
+Revisão independente feita: cinco defeitos corrigidos, com teste (placa de cisalhamento fina, chumbador recusado que gastava análises, bloco menor que a placa, medidas mínimas demais e o cancelar que apagava o resultado).

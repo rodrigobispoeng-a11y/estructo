@@ -449,3 +449,15 @@ def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
     calc.nome.setText("LM-08")
     calc.t_chapa.setValue(calc.t_chapa.value() + 3)
     assert calc.exportador.exportar_dxf(str(tmp_path / "b.dxf")) is None and len(recados) == 2 and not (tmp_path / "b.dxf").exists()
+
+
+def test_cancelar_o_ajuste_guarda_o_resultado_que_estava_na_tela(calc, monkeypatch):
+    from estructo_ui.janelas import calculadora_ligacao_metalica as tela
+    from estructo_ui.janelas import em_segundo_plano
+    assert calc.calcular()
+    antes, r = calc.dados(), calc.resultado
+
+    def cancelado(*a, **k):
+        raise tela._Cancelado
+    monkeypatch.setattr(em_segundo_plano, "executar", cancelado)
+    assert not calc.ajustar() and calc.dados() == antes and calc.resultado is r

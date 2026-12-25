@@ -874,18 +874,20 @@ TOL_LARGURA_DA_VIGA = 0.01                   # m: folga da largura da RPU para a
 
 
 def rpu_de_viga(pavimento, rpu) -> bool:
-    """D-2992: a RPU é da viga (cabos da própria viga) quando tem a largura dela e corre dentro dela. No FOR0001.POR do TQS
+    """D-2992: a RPU é da viga (cabos da própria viga) quando não é mais larga que ela e corre dentro dela. No FOR0001.POR do TQS
     V26 só essas levam o «ENGAST» às barras da viga do pórtico: na OBRA-8, 35 barras da V851 e da V852 (RPUs de 0,25 m em
     vigas de 0,25) e nenhuma das 74 RPUs de laje, mais largas, que passam sobre outras vigas; na OBRA-3, as três RPUs são de
     viga. Das RPUs de laje chega ao pórtico só a ação da laje, pela transferência da grelha."""
+    from estructo.analitico.portico import _eixo_analitico
     from estructo.geometria import poligonos as pg
+    faixa = eixo_da_rpu(rpu)
+    meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(faixa, faixa[1:])]
     for v in getattr(pavimento, "vigas", []) or []:
-        if abs(float(v.b) - float(rpu.largura)) > TOL_LARGURA_DA_VIGA:
+        if float(rpu.largura) > float(v.b) + TOL_LARGURA_DA_VIGA or len(v.pontos) < 2:
             continue
-        pontos = [tuple(map(float, q[:2])) for q in v.pontos]
-        meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(rpu.pontos, rpu.pontos[1:])]
-        if pontos[1:] and all(min(pg.distancia_ponto_segmento(m, a, b) for a, b in zip(pontos, pontos[1:]))
-                              <= float(v.b) / 2 for m in meios):
+        eixo = _eixo_analitico([tuple(map(float, q[:2])) for q in v.pontos], v.b, v.alinhamento, v.excentricidade)
+        if meios and all(min(pg.distancia_ponto_segmento(m, a, b) for a, b in zip(eixo, eixo[1:]))
+                         <= float(v.b) / 2 + 1e-6 for m in meios):
             return True
     return False
 

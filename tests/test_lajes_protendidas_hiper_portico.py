@@ -163,3 +163,21 @@ def test_no_modelo_iv_so_a_rpu_de_viga_leva_o_engast_ao_portico(sobre_viga):
             assert bool(snap.engastamentos) is na_viga
     finally:
         pav.rpus[:] = original
+
+
+@pytest.mark.parametrize("alinhamento, excentricidade, eixo_y", [
+    ("Eixo", 0.0, 0.0), ("Eixo", 0.15, None), ("Face superior", 0.0, None), ("Face inferior", 0.05, None)])
+def test_rpu_no_eixo_da_viga_e_de_viga_com_qualquer_alinhamento(alinhamento, excentricidade, eixo_y):
+    """D-2992: a comparação é entre os eixos (faixa da RPU × viga analítica), não entre as linhas desenhadas."""
+    from types import SimpleNamespace
+
+    from estructo.analitico.portico import _eixo_analitico
+    v = SimpleNamespace(b=0.20, pontos=[(0.0, 0.0), (14.0, 0.0)], alinhamento=alinhamento, excentricidade=excentricidade)
+    eixo = _eixo_analitico(v.pontos, v.b, alinhamento, excentricidade)
+    if eixo_y is not None:
+        assert eixo[0][1] == eixo_y
+    pav = SimpleNamespace(vigas=[v])
+    assert hp.rpu_de_viga(pav, pl.RegiaoProtensaoUniforme(pontos=eixo, largura=0.20))
+    fora = [(x, y + 0.11) for x, y in eixo]                    # a mais de b/2 do eixo
+    assert not hp.rpu_de_viga(pav, pl.RegiaoProtensaoUniforme(pontos=fora, largura=0.20))
+    assert not hp.rpu_de_viga(pav, pl.RegiaoProtensaoUniforme(pontos=eixo, largura=0.47))

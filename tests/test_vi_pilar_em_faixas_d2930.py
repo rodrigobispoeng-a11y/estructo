@@ -279,3 +279,26 @@ def test_parede_que_nasce_em_viga_mantem_o_no_do_superelemento():
         assert bool(_faixas(s, pn.id)) == bool(ligado)
         avisos.append([d.mensagem for d in s.diagnosticos if d.codigo == "VI-TRANSICAO-SUPER"])
     assert avisos[0] and avisos[1] == avisos[0]
+
+
+def test_puncao_pelo_portico_soma_as_faixas():
+    """D-2739: a reação do pilar na laje é o salto dos esforços do pilar no piso. Nas faixas, as horizontais e os níveis do
+    meio do lance equilibram-se sozinhos: a soma das pontas dá o salto de N, Mx e My da seção inteira."""
+    from estructo.puncao import do_portico
+    proj, ed = _predio(viga=False)
+    for pav in ed.pavimentos[1:]:
+        pav.lajes.append(el.Laje("L1", contorno=[(-1.5, -1.0), (7.0, -1.0), (7.0, 6.0), (-1.5, 6.0)], espessura=0.20))
+    s = modelo_vi.incorporar_lajes(proj, ed, cargas.carregar_portico(proj, ed, portico.gerar(proj, ed)))
+    pid, piso = ed.pilares[0].id, ed.pavimentos[1].id
+    assert _faixas(s, pid)
+    s = dataclasses.replace(s, cargas_nodais=(ct.CargaNodal("Q", "PP", next(
+        b.no_i for b in s.barras if b.tipo == "grelha_laje" and abs(s.no(b.no_i).z - H) < 1e-6 and s.no(b.no_i).x > 1.5),
+        (0.0, 0.0, -80.0), (0.0, 0.0, 0.0), ()),))
+    r = ss.resolver_snapshot(s, "PP")
+    f, mx, my = do_portico.reacao_do_pilar(r, do_portico._pontas(s, {pid})[piso, 1, pid], (0.0, 0.0))
+    es = [e for e in cbn.esforcos_de_pilares(s, {"PP": r}, [cbn.CombinacaoAnalise("PP", "característica", (("PP", 1.0),))])
+          if e.pilar == pid and abs(e.cota - H) < 1e-6]
+    topo, base = next(e for e in es if e.estacao == "topo"), next(e for e in es if e.estacao == "base")
+    assert abs(f) > 10.0 and abs(my) > 1.0
+    assert abs(f) == pytest.approx(abs(topo.N - base.N), rel=1e-6)
+    assert (abs(mx), abs(my)) == pytest.approx((abs(topo.Mx - base.Mx), abs(topo.My - base.My)), abs=1e-4)

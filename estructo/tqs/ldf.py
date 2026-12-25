@@ -311,6 +311,7 @@ class PlantaLDF:
     capiteis_h: list[float | None] = field(default_factory=list)
     # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
     buracos: list[list[tuple[float, float]]] = field(default_factory=list)
+    buracos_pelos_nos: list[bool] = field(default_factory=list)       # D-2934: um por buraco; True = «buraco fictício» (nós)
     vazios_nervura: list[VazioNervura] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
@@ -434,6 +435,7 @@ class _Leitor:
             return
         if tokens[0] == "BURACO":
             pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice
+            pelos_nos = not pts
             if not pts:
                 # D-2051 (OBRA-7, «Buracos ficticios - laje dentro de laje»: «BURACO 5; 54; 55; 6; 5; NVD -1»): o
                 # buraco pelos números dos nós da geometria, não por coordenadas. Era descartado (leitura tolerante) e a
@@ -446,6 +448,7 @@ class _Leitor:
             if len(pts) < 3:
                 raise ValueError(f"linha {n}: BURACO com menos de 3 vértices")
             self.p.buracos.append(pts)
+            self.p.buracos_pelos_nos.append(pelos_nos)
             return
         if tokens[0] == "VNERV":
             (centro,) = _pares(linha)[:1] or [None]

@@ -323,10 +323,16 @@ def _dos_componentes(plano, trazidos) -> None:
 
 
 def _ausentes(plano, aqui, vistos) -> None:
-    faltam = {k: x for k, x in aqui.items() if k not in vistos}
+    saem = {i for i, _t in plano.apagados}
+    sumidas = [x for x in plano.e.ligacoes_metalicas if _sumiu(plano, x, vistos)]
+    dela = {i for x in sumidas for i in x.criadas.values()}
+    for x in sumidas:
+        if saem.isdisjoint(x.pecas):                                       # com a viga apagada, a ligação já sai com ela
+            plano.apagados.append((x.id, f"ligação {x.nome}, com as peças dela"))
+    faltam = {k: x for k, x in aqui.items() if k not in vistos and k[1] not in dela}
     apagadas = {}
     for (tipo, ident), x in faltam.items():
-        if tipo != "ChapaMetalica" or not any(g not in plano.no_modelo for g in plano.guids.get(ident, ())):
+        if tipo != "ChapaMetalica" or not _saiu(plano, ident):
             continue
         macro = lm.da_peca(plano.e, ident)
         apagadas[tipo, ident] = x
@@ -338,3 +344,21 @@ def _ausentes(plano, aqui, vistos) -> None:
     if nomes:
         mais = f" e mais {len(nomes) - 20}" if len(nomes) > 20 else ""
         plano.linhas.append(("Não estão no Tekla", f"{', '.join(nomes[:20])}{mais}. São novos aqui, ou foram apagados lá; ficam como estão"))
+
+
+def _saiu(plano, ident: str) -> bool:
+    """A chapa esteve no modelo do Tekla e não está mais."""
+    return any(g not in plano.no_modelo for g in plano.guids.get(ident, ()))
+
+
+def _sumiu(plano, x, vistos) -> bool:
+    """TK.5d: a ligação apagada inteira no Tekla: o componente e as peças. A do componente explodido, ou que ficou lá sem peças, não."""
+    if any(p.ligacao is x for p in plano.componentes) or any(i in x.criadas.values() for _t, i in vistos):
+        return False
+    guardados = (plano.e.ponte_tekla.get("componentes") or {}) if plano.conhecidas else {}
+    componentes = [g for g, c in guardados.items() if c["ligacao"] == x.id]
+    if set(componentes) & set(plano.lido.get("componentes") or ()):
+        return False
+    chapas = [c.id for c in plano.e.chapas_metalicas if c.id in x.criadas.values()]
+    # a chapa que a ligação ganhou aqui e ainda não foi enviada não conta
+    return all(_saiu(plano, i) or not plano.guids.get(i) for i in chapas) and any(_saiu(plano, i) for i in chapas) if chapas else bool(componentes)

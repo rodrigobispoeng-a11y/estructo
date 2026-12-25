@@ -700,6 +700,7 @@ class _Plano:
                               apagados=(*(x for x in dif.apagados if x.id not in saem), *corte.apagados))
 
     def registro(self, apagados: set[str]) -> dict:
+        apagados = apagados | {i for x in self.e.ligacoes_metalicas if x.id in apagados for i in x.criadas.values()}
         atual, saida, feitas = _marca_do_modelo(self.lido), dict(self.conhecidas), {}
         elementos = [(ident, f"{ident}:{oc or ':1'}", t) for (m, ts) in self.juntas for ident, oc in (m.chave,) for t in ts]
         elementos += [(ident, f"{ident}:{oc or ':1'}", t) for t, ident, oc in self.nascidos]

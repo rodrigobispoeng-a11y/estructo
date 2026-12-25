@@ -30,6 +30,9 @@ static class ComponentesTekla
             string arquivo = Path.Combine(bin, new System.Reflection.AssemblyName(e.Name).Name + ".dll");
             return File.Exists(arquivo) ? System.Reflection.Assembly.LoadFrom(arquivo) : null;
         };
+        // sem ela desde a primeira chamada o canal com o Tekla trava, e só reabrir o programa resolve
+        string insegura = Path.Combine(bin, "System.Runtime.CompilerServices.Unsafe.dll");
+        if (File.Exists(insegura)) System.Reflection.Assembly.LoadFrom(insegura);
         try { Rodar(a); return 0; }
         catch (Exception erro) { Console.Error.WriteLine(erro); return 1; }
     }

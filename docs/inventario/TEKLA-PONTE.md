@@ -88,7 +88,13 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
 - Alguns componentes afastam a chapa do plano do próprio contorno: o lugar dela vem do centro da peça.
 - A viga chega soldada por partes (alma e cada mesa), e a placa de base costuma ter furos sem parafuso nem chumbador (D-3333).
 - `componente.guid` é o do componente. O registro do edifício liga esse GUID à ligação e guarda os parâmetros lidos (TK.5c); as peças dele podem mudar de GUID.
+- `PonteTekla componentes` muda atributos de um componente (`SetAttribute`, `Modify`) e devolve os que ele tinha (TK.5d). O tipo conta: inteiro, medida e texto se
+  guardam à parte. O atributo em branco é o menor inteiro (−2147483648) ou o texto vazio.
+- Atributos usados, por conferir no Tekla (D-3335): `tpl1` espessura, `mat` aço, `diameter` e `screwdin` parafuso, `nb`/`lbd` linhas e espaçamentos ("80 100"), `nw`/`lwd`
+  colunas, `rb1`/`rb2`/`rw1`/`rw2` bordas, `lba` com `lbtyp` 1 do topo da viga ao primeiro parafuso, `lwa` com `lwtyp` 2 do meio, `bpl1`/`hpl1` lados da placa de base.
+- A leitura traz `componentes`, os GUIDs de todos eles, para separar o apagado do que ficou sem peças.
 - A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).
+- `tools/bench/tekla_componentes_daqui.py` muda um atributo por vez, anota o que cada um move e depois envia mudanças feitas no Estructo (TK.5d).
 - `tools/bench/tekla_componentes.py` põe cada componente entre peças de teste, lê e tira, sem salvar; `tekla_componentes_lidos.py` passa a leitura pela
   importação, sem o Tekla, e diz a ligação que saiu ou o motivo de ficar solta.
 

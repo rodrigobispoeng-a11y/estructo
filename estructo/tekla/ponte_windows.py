@@ -114,6 +114,11 @@ def gravar(dados: dict) -> dict:
     return _pela_pasta("gravar", dados)
 
 
+def componentes(dados: dict) -> dict:
+    """Muda atributos de componentes do modelo: {"componentes": [{guid, mudou, antes, erro}]}."""
+    return _pela_pasta("componentes", dados)
+
+
 def _pela_pasta(comando: str, entrada: dict | None) -> dict:
     with tempfile.TemporaryDirectory(prefix="estructo-tekla-") as pasta:
         saida = Path(pasta) / "saida.json"

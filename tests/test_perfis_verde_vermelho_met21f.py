@@ -12,8 +12,8 @@ from estructo import resultados_grupos as rgp
 VERDE, VERMELHO, ROXO, LARANJA = "#3E9F52", "#D32F2F", "#8E5CC9", "#EE8A1D"
 
 
-def _perfil(ident, fracao, situacao=rgp.ATENDE, lances=(), banzos=()):
-    return NS(elemento_id=ident, situacao=situacao, aproveitamento=fracao, lances=lances)
+def _perfil(ident, fracao, situacao=rgp.ATENDE, lances=()):
+    return NS(elemento_id=ident, situacao=situacao, aproveitamento=fracao, lances=lances, banzos=())
 
 
 def _mapa(*perfis, grupos=()):

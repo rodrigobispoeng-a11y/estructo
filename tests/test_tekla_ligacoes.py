@@ -15,7 +15,7 @@ from estructo.tekla.atualizar import planejar
 from estructo.tekla.casar import casar
 from estructo.tekla.componentes import equivalente
 from estructo.tekla.enviar import edificio_para_tekla
-from estructo.tekla.marca import iguais, marca
+from estructo.tekla.marca import LIMITE, iguais, marca
 from estructo.tekla.receber import tekla_para_edificio
 from tekla_de_mentira import leitura
 
@@ -358,3 +358,106 @@ def test_classe_do_parafuso_e_tipo_da_solda_trocados_no_tekla(g):
     lido["parafusos"][0]["norma"], lido["soldas"][0]["tipo"] = "A490", "WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT"
     cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
     assert g.e.parafusos_metalicos[-1].classe == "ASTM A490" and g.e.soldas_metalicas[-1].tipo == ps.TOTAL
+
+
+def _retangular(e, a, b, furos=()):
+    c = ps.ChapaMetalica("C9", origem=(20.0, 0.0, 1.0), u=(0.0, 1.0, 0.0), v=(0.0, 0.0, 1.0), contorno=[(0.0, 0.0), (a, 0.0), (a, b), (0.0, b)], espessura=12.5)
+    c.furos = list(furos)
+    e.chapas_metalicas.append(c)
+    return c
+
+
+def _girar(p, em):
+    """90° no plano y-z em torno de `em`, em mm."""
+    return [p[0], em[0] - (p[2] - em[1]), em[1] + (p[1] - em[0])]
+
+
+@pytest.mark.parametrize("mudanca", ("canto", "comprida", "diametro", "girada", "furos girados", "mesma area"))
+def test_mudanca_da_chapa_que_nao_muda_a_area_nem_o_centro(g, mudanca):
+    c = _retangular(g.e, *((0.5, 0.1) if mudanca == "comprida" else (0.3, 0.2)), [(0.1, 0.1, 20.0), (0.2, 0.1, 20.0)] if mudanca != "comprida" else ())
+    envio = edificio_para_tekla(g.e)
+    lido = leitura(envio)
+    [d] = [p for p in lido["pecas"] if p["id"].startswith(c.id)]
+    if mudanca == "canto":
+        d["contorno"][0].update(chanfro="CHAMFER_LINE", x=20.0, y=20.0)
+    elif mudanca == "comprida":                                            # +10 mm
+        for k in (1, 2):
+            d["contorno"][k]["p"][1] += 10.0
+    elif mudanca == "diametro":
+        for corte in d["cortes"]:
+            corte.update(perfil="D33", height=33.0, width=33.0)
+    elif mudanca == "girada":
+        for q in d["contorno"]:
+            q["p"] = _girar(q["p"], (150.0, 1100.0))
+    elif mudanca == "furos girados":
+        for corte in d["cortes"]:
+            corte["inicio"], corte["fim"] = (_girar(corte[k], (150.0, 1100.0)) for k in ("inicio", "fim"))
+            corte["linha"] = [corte["inicio"], corte["fim"]]
+    else:                                                                  # 300 × 200 para 400 × 150
+        for q in d["contorno"]:
+            q["p"] = [q["p"][0], 150.0 + (q["p"][1] - 150.0) * 4 / 3, 1100.0 + (q["p"][2] - 1100.0) * 0.75]
+    assert d["id"] in casar(envio, envio, lido)["manter"]
+    r = planejar(g.e, lido)
+    assert [q for q, _t in r.linhas] == ["Resultado", "Muda"], r.linhas
+    cmd.aplicar(g.e, r.diferenca)
+    depois = next(q for q in g.e.chapas_metalicas if q.id == c.id)
+    assert depois.area == pytest.approx({"canto": 0.06 - 0.0002, "comprida": 0.051}.get(mudanca, 0.06), abs=1e-7)
+    if mudanca == "diametro":
+        assert [f[2] for f in depois.furos] == [33.0, 33.0]
+
+
+@pytest.mark.parametrize("perfil", ("PL12.5", "CH12.5", "FL12.5", "12.5"))
+def test_chapa_igual_feita_no_tekla_nao_e_criada_de_novo(g, perfil):
+    c = _retangular(g.e, 0.3, 0.2)
+    envio = edificio_para_tekla(g.e)
+    lido = leitura(envio)
+    [d] = [p for p in lido["pecas"] if p["id"].startswith(c.id)]
+    lido["pecas"].remove(d)
+    lido["pecas"].append(_feita_no_tekla(d, perfil=perfil, tipo_material="STEEL"))
+    assert d["id"] not in {p["id"] for p in casar(envio, envio, lido)["pecas"]}
+
+
+def test_chapas_encostadas_sao_duas(g):
+    """Emenda com duas chapas de topo de 12,5 mm: só uma está no Tekla, e a outra vai."""
+    c = _retangular(g.e, 0.3, 0.2)
+    d = ps.ChapaMetalica("C10", origem=(20.0125, 0.0, 1.0), u=c.u, v=c.v, contorno=list(c.contorno), espessura=12.5)
+    g.e.chapas_metalicas.append(d)
+    envio = edificio_para_tekla(g.e)
+    lido = leitura(envio)
+    fica = next(p for p in lido["pecas"] if p["id"].startswith(c.id))
+    lido["pecas"] = [p for p in lido["pecas"] if not p["id"].startswith((c.id, d.id))] + [_feita_no_tekla(fica, tipo_material="STEEL")]
+    vao = {p["id"].split(":")[0] for p in casar(envio, envio, lido)["pecas"]}
+    assert d.id in vao and c.id not in vao
+
+
+def test_chumbador_inclinado_no_tekla_vem_com_a_direcao(g):
+    _c, p = _base_solta(g)
+    lido = leitura(edificio_para_tekla(g.e))
+    for d in lido["pecas"]:
+        if d["id"].startswith(p.id):
+            topo = d["contorno"][0]["p"][2]
+            for q in d["contorno"]:                                        # 30° no plano x-z, em torno da ponta de cima de cada um
+                x0, dz = d["contorno"][0]["p"][0], q["p"][2] - topo
+                dx = q["p"][0] - x0
+                q["novo"] = [x0 + dx * math.cos(math.pi / 6) - dz * math.sin(math.pi / 6), q["p"][1], topo + dx * math.sin(math.pi / 6) + dz * math.cos(math.pi / 6)]
+            for q in d["contorno"]:
+                q["p"] = q.pop("novo")
+    cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
+    [q] = [x for x in g.e.parafusos_metalicos if x.id == p.id]
+    assert q.direcao == pytest.approx((0.5, 0.0, -math.sqrt(0.75)), abs=1e-5) and q.embutimento == pytest.approx(500.0, abs=0.2)
+
+
+def test_eletrodo_que_nao_existe_aqui_e_dito(g):
+    c = _retangular(g.e, 0.3, 0.2)
+    d = ps.ChapaMetalica("C10", origem=(20.0125, 0.0, 1.0), u=c.u, v=c.v, espessura=12.5)
+    g.e.chapas_metalicas.append(d)
+    g.e.soldas_metalicas.append(ps.SoldaMetalica("S9", principal=c.id, secundarias=[d.id], perna=6.0))
+    lido = leitura(edificio_para_tekla(g.e))
+    lido["soldas"][0]["eletrodo"] = "WELD_ELECTRODE_CLASSIFICATION_E90XX"
+    assert [q for q, _t in planejar(g.e, lido).linhas] == ["Resultado", "Não veio"]
+
+
+def test_marca_da_chapa_cabe_na_propriedade_do_tekla():
+    longe = [[-98765.4 + a, -98765.4 + b, -98765.4 - (a + b) * 0.7] for a, b in ((0, 0), (2000, 0), (2000, 2000), (0, 2000))]
+    furos = [{"inicio": [q[0] + 10, q[1] + 10, q[2]], "fim": [q[0] + 10, q[1] + 10, q[2] + 20], "perfil": "D50"} for q in longe] * 10
+    assert len(marca({"classe": "ContourPlate", "perfil": "PL25", "contorno": longe, "cortes": furos})[0]) <= LIMITE

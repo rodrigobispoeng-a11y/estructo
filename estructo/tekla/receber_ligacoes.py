@@ -169,6 +169,7 @@ def _chumbadores(r) -> None:
                                   embutimento=round(1000.0 * float(np.linalg.norm(desce)), 1))
         _na_chapa(r, g)
         r.origem[g.id] = pecas
+        r.hastes[g.id] = [(str(p.dados.get("id") or ""), a, b) for p, (a, b, _g) in zip(pecas, pontas)]
         r.e.parafusos_metalicos.append(g)
 
 

@@ -117,6 +117,7 @@ class _Leitura:
         self.chapas: list[Peca] = []                               # TK.5
         self.chumbadores: list[Peca] = []
         self.grupos: dict[str, list[dict]] = {}                    # os grupos de parafusos e as soldas do Tekla de cada um montado
+        self.hastes: dict[str, list] = {}                                    # as pontas de cada chumbador (TK.5)
         self.quebradas: set[str] = set()                           # escadas helicoidais a que faltam placas, ou com alguma fora do lugar
         self.grossas: list[Peca] = []                              # placas grossas demais para laje: fundação, se houver pilar ou estaca
         for d in dados.get("pecas", ()):

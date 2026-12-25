@@ -4,13 +4,17 @@ Comparada com a peça lida, diz se ela mudou no Tekla; com a peça de agora, se 
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
+
+from estructo.tekla.perfis import eh_concreto
 
 LIMITE = 79               # caracteres de uma propriedade do usuário no Tekla
 TOL = 1.5                 # mm e centésimos da direção da altura
 TOL_AREA = 0.002
 JUNTOS = 0.5              # mm: dois pontos seguidos do contorno mais perto que isto são um só
+GIROS = ((0.82, 0.31, 0.48), (-0.27, 0.71, 0.65))      # duas direções fora dos eixos do modelo
 ARCO = 4                  # lados de cada canto arredondado
 
 
@@ -49,36 +53,53 @@ def marca(d: dict) -> list[str]:
 
 
 def chapa_de_aco(d: dict) -> bool:
-    return d.get("classe") == "ContourPlate" and str(d.get("perfil", "")).startswith("PL")
+    """Pelo tipo do material, que a peça lida traz: no Tekla a chapa pode ser PL, CH, FL... A do envio é sempre PL."""
+    return d.get("classe") == "ContourPlate" and (not eh_concreto(d) if d.get("tipo_material") else str(d.get("perfil", "")).startswith("PL"))
 
 
 def _da_chapa(d: dict) -> str:
-    """TK.5: a chapa de ligação é pequena. Área em cm², já com os cantos; centro e normal; e dos furos, quantos, o centro e o afastamento médio."""
+    """TK.5: a chapa de ligação é pequena. Área em cm², já com os cantos; centro e normal; raios de giração em duas direções fixas, que mudam quando
+    ela gira ou alonga; e dos furos, quantos, a soma dos diâmetros, o centro (a partir do da chapa) e os afastamentos nas duas direções."""
     p = cantos(d.get("contorno", ()))
     n = np.array(_normal(p))
     area, *c = _area_no_espaco(p, n)
-    furos = []
+    v = np.array(p) - c
+    w = np.roll(v, -1, axis=0)
+    fatias = np.cross(v, w) @ n                                           # os triângulos a partir do centro
+    giros = [math.sqrt(max(float(fatias @ (i * i + i * j + j * j) / fatias.sum() / 6), 0.0)) for i, j in ((v @ e, w @ e) for e in GIROS)]
+    furos, soma = [], 0.0
     for q in d.get("cortes", ()):
         pontos = [r["p"] if isinstance(r, dict) else r for r in q["contorno"]] if q.get("contorno") else [q[k] for k in ("inicio", "fim") if k in q]
         if pontos:
             f = np.mean(np.array(pontos, float), axis=0)
-            furos.append(f - ((f - c) @ n) * n)
-    m = np.mean(furos, axis=0) if furos else np.zeros(3)
-    longe = float(np.mean([np.linalg.norm(f - m) for f in furos])) if furos else 0.0
-    return " ".join(["S", f"{area / 100:.0f}", *(f"{v:.0f}" for v in (*c, *(100 * n))), str(len(furos)), *(f"{v:.0f}" for v in (*m, longe))])
+            furos.append(f - c - ((f - c) @ n) * n)
+            soma += _diametro(q, pontos)
+    saida = ["S", f"{area / 100:.0f}", *(f"{k:.0f}" for k in (*c, *(100 * n), *(2 * g for g in giros))), str(len(furos))]
+    if furos:
+        t = np.array(furos) @ np.array(GIROS).T
+        saida += [f"{k:.0f}" for k in (soma, *t.mean(axis=0), *t.std(axis=0))]
+    return " ".join(saida)
+
+
+def _diametro(corte: dict, pontos) -> float:
+    """O do corte redondo; o do círculo de mesma área, nos outros."""
+    if corte.get("contorno"):
+        return 2 * math.sqrt(_area_no_espaco(pontos, _normal(pontos))[0] / math.pi)
+    texto = re.search(r"\d+(\.\d+)?", str(corte.get("perfil") or ""))
+    return float(corte.get("height") or corte.get("width") or (texto[0] if texto else 0.0))
 
 
 def cantos(contorno) -> list[np.ndarray]:
     """Os vértices (mm), com os cantos chanfrados ou arredondados desenhados."""
     p = [np.array(q["p"] if isinstance(q, dict) else q, float) for q in contorno]
+    ficam = [k for k in range(len(p)) if np.linalg.norm(p[k] - p[k - 1]) >= JUNTOS]
+    contorno, p = [contorno[k] for k in ficam], [p[k] for k in ficam]
     saida = []
     for k, q in enumerate(contorno):
         q = q if isinstance(q, dict) else {}
         antes, depois = p[k - 1] - p[k], p[(k + 1) % len(p)] - p[k]
         a, b = (float(np.linalg.norm(w)) for w in (antes, depois))
         x, y, tipo = float(q.get("x") or 0.0), float(q.get("y") or 0.0), str(q.get("chanfro") or "")
-        if min(a, b) < JUNTOS:
-            continue
         if tipo == "CHAMFER_LINE" and x > 0:
             saida += [p[k] + antes / a * min(x, a), p[k] + depois / b * min(y or x, b)]
         elif tipo == "CHAMFER_ROUNDING" and x > 0:

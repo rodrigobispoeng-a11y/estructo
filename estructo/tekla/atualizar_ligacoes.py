@@ -84,8 +84,7 @@ def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica) -> bool:
     q = np.array([a.no_plano(p) for p in pb])
     if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > TOL:
         return False
-    p = Polygon(a.contorno)
-    return p.symmetric_difference(Polygon(q[:, :2])).area < TOL * p.length
+    return Polygon(a.contorno).exterior.hausdorff_distance(Polygon(q[:, :2]).exterior) < TOL
 
 
 def _mesmos_furos(a, b) -> bool:
@@ -152,16 +151,22 @@ def _mudar(plano, tipo: str, meu, a, x, nome: str) -> None:
         if tipo == "SoldaMetalica" and meu.uniao == ps.COMPOSTA and x.uniao == ps.FABRICA:
             mudou = [c for c in mudou if c != "uniao"]                     # a solda do Tekla não diz que a peça é composta
     if tipo == "ParafusosMetalicos" and meu.chumbador:
-        # a leitura não separa o graute do embutimento: vem o quanto ele e os lugares mudaram
-        depois.embutimento = round(meu.embutimento + x.embutimento - a.embutimento, 1)
-        if len(x.lugares) == len(a.lugares) == len(meu.lugares):
-            depois.lugares = [tuple(round(i + k - j, 6) for i, j, k in zip(*q)) for q in zip(meu.lugares, a.lugares, x.lugares)]
-        else:
-            depois.lugares = copy.deepcopy(x.lugares)
+        # a leitura não separa a ponta de cima, a chapa e o graute do embutimento: o chumbador daqui guarda os seus, e vem o quanto a barra mudou
+        eram, sao = (sorted(r.hastes[q.id], key=lambda h: h[0]) for r, q in ((plano.daqui, a), (plano.tekla, x)))
+        if len(eram) != len(meu.lugares):
+            plano.linhas.append(("Não veio", f"{nome}: está repetido em mais de um pavimento; mude aqui"))
+            return
+        (de, wa, ca), (_p, wx, cx) = ((np.array(h[1]), *_eixo(h)) for h in (eram[0], sao[0]))
+        fora = float((np.array(min(meu.lugares, key=lambda q: np.linalg.norm(np.cross(np.array(q) - de, wa)))) - de) @ wa)
+        depois.lugares = [tuple(round(float(c), 6) for c in np.array(h[1]) + fora * wx) for h in sao]
+        depois.embutimento = round(meu.embutimento + 1000.0 * (cx - ca), 1)
+        if float(wa @ wx) < 0.99999:
+            depois.direcao = tuple(round(float(c), 9) + 0.0 for c in wx)
         mudou = [c for c in ("diametro", "classe") if getattr(x, c) != getattr(a, c)]
     for c in mudou:
         setattr(depois, c, copy.deepcopy(getattr(x, c)))
     if depois == meu:
+        plano.linhas.append(("Não veio", f"{nome}: mudou no Tekla numa coisa que não se guarda aqui; confira lá"))
         return
     if list(ps.validar(depois, "")):
         plano.linhas.append(("Não veio", f"{nome}: a forma que ela tem no Tekla não se faz aqui"))
@@ -175,8 +180,15 @@ def _texto(tipo: str, x) -> str:
     if tipo == "ChapaMetalica":
         return f"{x.descricao} mm, {x.aco}, {len(x.furos)} furo(s)"
     if tipo == "ParafusosMetalicos":
-        return f"{len(x.lugares)} × {x.diametro} {x.classe}"
-    return f"{x.tipo.lower()}, perna {x.perna:g} mm, {x.lados.lower()}, {x.uniao.lower()}"
+        return f"{len(x.lugares)} × {x.diametro} {x.classe}" + (f", embutimento {x.embutimento:g} mm" if x.chumbador else "")
+    return f"{x.tipo.lower()}, perna {x.perna:g} mm, {x.lados.lower()}, {x.uniao.lower()}, {x.eletrodo}"
+
+
+def _eixo(haste) -> tuple[np.ndarray, float]:
+    """(direção, comprimento) da barra do chumbador."""
+    v = np.array(haste[2]) - np.array(haste[1])
+    c = float(np.linalg.norm(v))
+    return v / c, c
 
 
 def _criar(plano, tipo: str, x, origem, trazidos, item) -> None:

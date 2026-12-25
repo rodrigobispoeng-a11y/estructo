@@ -71,16 +71,16 @@ class _Lugar:
         return abs(self.topo - outro.topo) <= AO_LADO and self.planta.intersects(outro.planta) and (
             self.planta.intersection(outro.planta).area >= JUNTAS * min(self.planta.area, outro.planta.area))
 
-
     def _mesma_chapa(self, outro: _Lugar) -> bool:
-        """TK.5: a chapa de aço só é a mesma que outra no mesmo plano, com espessura parecida e pela metade dentro dela."""
+        """TK.5: a chapa de aço só é a mesma que outra no mesmo plano, com espessura parecida e pela metade dentro dela.
+        O contorno pode estar no meio ou na face: até meia espessura. Duas chapas encostadas ficam a uma espessura inteira."""
         a, b = self.dados, outro.dados
         if not (chapa_de_aco(a) and chapa_de_aco(b)):
             return False
         p, q = (np.array(cantos(x["contorno"])) for x in (a, b))
         n = np.array(_normal(p))
         t, w = (float(x.get("height") or 0.0) for x in (a, b))
-        if abs(float(n @ np.array(_normal(q)))) < PARALELAS or np.abs((q - p[0]) @ n).max() > max(t, w) or not 0.5 <= t / max(w, 0.1) <= 2.0:
+        if abs(float(n @ np.array(_normal(q)))) < PARALELAS or np.abs((q - p[0]) @ n).max() > 0.4 * (t + w) or not 0.5 <= t / max(w, 0.1) <= 2.0:
             return False
         u = np.cross(n, np.eye(3)[int(np.argmin(np.abs(n)))])
         u = u / np.linalg.norm(u)

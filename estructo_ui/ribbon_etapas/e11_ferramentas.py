@@ -99,6 +99,8 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
         GrupoRibbon("Aço e unidades", (_g("calculadora.perfil_metalico", "Perfil metálico", "perfil_metalico",
                                           palavras=("aço", "NBR 8800", "viga I", "tubo", "terça", "W", "MetalCheck", "dobrado",
                                                     "formado a frio", "NBR 14762", "cartola", "linha de corrente")),
+                                       _g("calculadora.ligacao_metalica", "Ligação metálica", "ligacao_metalica",
+                                          palavras=("aço", "chapa de topo", "chapa simples", "emenda", "tala", "parafuso", "solda", "NBR 8800")),
                                        _g("calculadora.unidades", "Conversor", "unidades",
                                           palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")))),
     )),

@@ -584,6 +584,12 @@ class VisualizadorBloco(QWidget):
         self._mostrar_estado()
 
     # ------------------------------------------------------------------ contexto de apresentação (P.12d1)
+    def escolher_combinacao(self, nome: str) -> None:
+        """Mostra a combinação `nome` nas vistas."""
+        k = self.combinacao.findData(nome)
+        if k >= 0:
+            self.combinacao.setCurrentIndex(k)
+
     def contexto(self) -> dict:
         """Escolhas de apresentação (combinação, métodos, camadas, aba, barra) para levar ao visualizador recalculado."""
         return {"combinacao": self.combinacao.currentData(), "metodo": self.metodo.currentIndex(),

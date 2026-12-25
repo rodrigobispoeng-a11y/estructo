@@ -45,6 +45,7 @@ class LigacaoVinculada(QObject):
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
+        c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
         c.mesmo_detalhe, c.casos_da_oposta = True, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
         for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio):
             w.setEnabled(False)

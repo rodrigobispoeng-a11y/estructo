@@ -269,7 +269,19 @@ static class Executor
     {
         BaseComponent c = o.GetFatherComponent();
         if (c == null) return null;
-        return new Dictionary<string, object> { { "guid", c.Identifier.GUID.ToString() }, { "nome", c.Name }, { "numero", c.Number } };
+        var d = new Dictionary<string, object> { { "guid", c.Identifier.GUID.ToString() }, { "nome", c.Name }, { "numero", c.Number } };
+        // as peças que ela liga: a que recebe primeiro
+        var ligadas = new List<object>();
+        Connection ligacao = c as Connection;
+        Detail detalhe = c as Detail;
+        if (ligacao != null)
+        {
+            ligadas.Add(Guid(ligacao.GetPrimaryObject()));
+            foreach (object q in ligacao.GetSecondaryObjects()) ligadas.Add(Guid(q as ModelObject));
+        }
+        else if (detalhe != null) ligadas.Add(Guid(detalhe.GetPrimaryObject()));
+        d["pecas"] = ligadas.Where(q => (string)q != "").Distinct().ToList();
+        return d;
     }
 
     static string Guid(ModelObject o) { return o == null ? "" : o.Identifier.GUID.ToString(); }

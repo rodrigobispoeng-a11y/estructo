@@ -60,10 +60,11 @@ Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois t
 | 38 | soma das larguras das nervuras no corte, cm (0 = maciça) | conferido pelo Mcab, 127/127 RPUs (D-1512) |
 | 39 | espessura da MESA, cm (nervura = altura − mesa) | conferido pelo Mcab, 127/127 RPUs (D-1512) |
 | 3/4, 5/6, 7/8, 9/10, 11/12 | (mínimo, máximo) de M/b na faixa da RPU, tf·m/m, nas barras de laje da grelha ELU (b = largura da seção da barra): ato (PP), QP, frequente, rara e HIPERESTÁTICO de protensão | conferido na grelha FOR000nM (VI.10d5c, D-1511): PP mediana 0,006–0,012 tf·m/m; hiper 0,011–0,054 onde a grelha é da mesma rodada |
-| 28–32 | MÉDIA na faixa (ou na RTE) do momento por metro das barras de laje, tf·m/m: ato (PP), QP, frequente, rara e hiperestático; na RPU sobre viga protendida, o da viga ÷ largura | conferido na OBRA-7 (25/12/2026) contra as grelhas resolvidas |
+| 28–32 | média SIMPLES, na faixa (ou na RTE), do momento por metro das barras de laje cortadas, tf·m/m (a barra estreita pesa como a larga; não é o total ÷ largura, D-3011): ato (PP), QP, frequente, rara e hiperestático; na RPU sobre viga protendida, o da viga ÷ largura | conferido na OBRA-7 (25/12/2026) contra as grelhas resolvidas |
 | 13, 34 | Mcab por metro com P∞ e com P0, tf·m/m: P·(e + k)/b, k = núcleo do lado OPOSTO ao cabo (e > 0: I/(A·(h − yc)); e ≤ 0: −I/(A·yc)), seção T pela mesa (39) e nervuras (38); sinal oposto ao `mcab_do_cabo` do Estructo | conferido, 8328/8328 valores a 0,2 % (`rpu_dat.mcab_por_metro`, D-1512) |
 | 14–19 | (momento usado: média + hiperestático médio ou, pelo critério, o máximo no positivo; D-2668) tensões, kgf/cm², tração +, pares (INFERIOR, superior): 14/15 ato (γp·P0), 16/17 QP, 18/19 frequente (P∞) | conferido na OBRA-4 (soma = −2P/A, mesmo momento externo nas duas fibras; D-1518) |
-| 22–25 | armadura passiva por face | hipótese |
+| 22, 23 | armadura passiva inferior (22) e superior (23), cm²/m; 22 cm²/m é a marca «sem solução»; a mínima dele é máx(0,15 % − 0,5·ρp; 0,05 %)·Ac | conferido na OBRA-7 (25/12/2026) |
+| 24, 25 | armadura passiva? | hipótese |
 | demais | zeros ou não decifrados | — |
 
 ## FOR<nnnn>.RPP (índice do editor)
@@ -78,6 +79,13 @@ Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois t
 RTE: conferidas na OBRA-4 (TIPO_01, 4 RTE) pela geometria: cada polígono contém por inteiro o eixo da RPU que grava
 1,0 para ele, e nenhuma outra. Na LAZER as 4 RTE têm marca 1 e só RPUs apagadas. O ângulo de projeção não foi achado
 (o leitor adota 0). As linhas são as de distribuição desenhadas em planta.
+
+## A grelha de onde saem os momentos
+
+FOR<nnnn>M.GRE, texto. No Modelo VI as seções têm 0,3·Ic (lajes) e 0,4·Ic (vigas) e as molas dos pilares são inteiras (D-3010); no
+Modelo IV e no GREELSM.GRE a inércia é inteira. Em RESTRICAO, as molas de giro RX e RY são os campos 4 e 5 (os 1 e 2 são as de
+translação). As cargas «ENGAST» são o P·e das RPUs (hiperestático). No Modelo VI o caso do hiperestático do FOR0001.POR fica
+vazio: ele entra no pórtico pelos superelementos FOR<nnnn>MSE.GRE.
 
 ## RPU2, RPU3, RPU4, RPU5<nnnn>.DAT
 

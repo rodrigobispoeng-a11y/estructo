@@ -562,6 +562,16 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(vs) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "metalicas", None) is not None:             # MET.21
+            from estructo.aco import relatorio as ra
+            av.montar_central(self.projeto, e, {av.PERFIS_DE_ACO: r.metalicas}, self.central, modelo=modelo_mudou)
+            mensagem = ra.mensagem(r.metalicas)
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if (r.metalicas.reprovados or r.metalicas.sem_verificacao) and estado == "ok":
+                estado = "aviso"
+        elif av.PERFIS_DE_ACO in self.central.por_origem:
+            self.central.registrar(av.PERFIS_DE_ACO, [])
         if getattr(r, "incendio", None) is not None:              # INC.3
             from estructo.incendio import relatorio as ri
             av.montar_central(self.projeto, e, {av.INCENDIO: r.incendio}, self.central, modelo=modelo_mudou)

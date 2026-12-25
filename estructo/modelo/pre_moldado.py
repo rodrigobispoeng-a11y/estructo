@@ -79,12 +79,16 @@ def sem_dados_inativos(dados: dict) -> dict:
     return {k: v for k, v in dados.items() if k not in fora}
 
 
+def criterios_de_outro_tipo(tipo_estrutura: str | None) -> tuple[str, ...]:
+    """Os prefixos dos critérios que só valem noutro tipo de estrutura."""
+    return tuple(p for p, tipo in (("pre_moldados_", PRE_MOLDADA), ("metalicas_", METALICA)) if tipo_estrutura != tipo)
+
+
 def criterios_lidos(edificio, criterios) -> list:
-    """Critérios para assinatura e hash: no moldado no local, sem os de pré-moldados, que a abertura do projeto
-    acrescenta aos edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê nele."""
-    if e_pre_moldado(edificio):
-        return list(criterios)
-    return [c for c in criterios if not c.chave.startswith("pre_moldados_")]
+    """Critérios para assinatura e hash: sem os de outro tipo de estrutura, que a abertura do projeto acrescenta aos
+    edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê neles."""
+    fora = criterios_de_outro_tipo(getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL))
+    return [c for c in criterios if not c.chave.startswith(fora)]
 
 
 def _criterio(chave: str, edificio, criterios):

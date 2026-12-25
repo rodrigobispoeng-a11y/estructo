@@ -352,6 +352,11 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
             t.append((f"Quantitativos {pav.nome if pav else partes[1]}", endereco))
     elif partes[0] == "incendio":                      # INC.3
         t.append(("Situação de incêndio", endereco))
+    elif partes[0] in ("perfis", "perfil"):            # MET.21
+        t.append(("Perfis de aço", "perfis"))
+        if len(partes) > 1:
+            from estructo.aco.relatorio import nome_do_elemento
+            t.append((nome_do_elemento(ctx, partes[1]), endereco))
     elif partes[0] == "pecas":                         # PRE.4
         t.append(("Peças pré-moldadas", endereco))
     elif partes[0] == "avaliacao":                     # FR.9b
@@ -432,6 +437,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
     if partes[0] == "incendio":                        # INC.3
         from estructo.incendio.relatorio import pagina as pagina_incendio
         return pagina_incendio(ctx)
+    if partes[0] in ("perfis", "perfil"):              # MET.21
+        from estructo.aco import relatorio as perfis
+        return perfis.pagina_do_elemento(ctx, partes[1]) if len(partes) > 1 else perfis.pagina(ctx)
     if partes[0] == "viga" and len(partes) == 2:
         return pagina_viga(ctx, partes[1])
     if partes[0] == "pilar" and len(partes) == 2:
@@ -503,6 +511,8 @@ def pagina_inicio(ctx: Contexto) -> str:
          'Por pavimento: geometria, flexão, cisalhamento, torção e reações de cada vão de todas as vigas'],
         ['<a href="estructo:incendio">Situação de incêndio</a>',                            # INC.3
          'Vigas, lajes e pilares contra as dimensões e distâncias mínimas do TRRF (NBR 15200)'],
+        *([['<a href="estructo:perfis">Perfis de aço</a>', "Aproveitamento de pilares, vigas e barras metálicas (NBR 8800 e NBR 14762)"]]
+          if getattr(ctx.resultado, "metalicas", None) is not None else []),                 # MET.21
         ['<a href="estructo:materiais">Resumo de plantas e materiais</a>',
          'Relação de plantas, aço por bitola, concreto, fôrmas e cordoalhas por pavimento, índices, custos por '
          'piso e preços cadastrados'],

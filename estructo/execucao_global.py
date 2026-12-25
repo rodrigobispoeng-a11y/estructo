@@ -45,14 +45,15 @@ PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS = "portico", "vigas", "pilares", "sapat
 BROCAS = "brocas"                                # BR.3: estacas broca pela reação (FundaCalc)
 RADIER = "radier"                                # SE.4b: radier sobre base elástica
 DETALHAR = "detalhamento"
+METALICAS = "metalicas"                          # MET.21: perfis de aço com os esforços do pórtico
 INCENDIO = "incendio"                            # INC.3: verificação pela NBR 15200, com o que os outros passos deixaram
 TITULOS = {PORTICO: "Pórtico espacial", VIGAS: "Grelhas e vigas", PILARES: "Pilares", SAPATAS: "Sapatas",
            BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", RADIER: "Radier", DETALHAR: "Detalhamento",
-           INCENDIO: "Situação de incêndio"}
+           METALICAS: "Perfis de aço", INCENDIO: "Situação de incêndio"}
 # grupos do plano (estructo.processamento.CHAVES) → passos desta execução
 DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pilares": (PORTICO, PILARES),
-            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS, RADIER)}
-ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, DETALHAR, INCENDIO)
+            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS, RADIER), "metalicas": (PORTICO, METALICAS)}
+ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, METALICAS, DETALHAR, INCENDIO)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
@@ -102,6 +103,7 @@ class ResultadoGlobal:
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
+    metalicas: object = None                             # aco.verificacao_edificio.ResultadoMetalicas (MET.21; None: não rodou)
     incendio: object = None                              # incendio.verificacao.ResultadoIncendio (INC.3; None: não rodou)
     piscinas: dict = field(default_factory=dict)         # id da piscina → ResumoPiscina (R.9, idem)
     escadas: dict = field(default_factory=dict)          # id da escada → ResumoEscada (R.9, idem)
@@ -134,13 +136,14 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False, trrf: int = 0) -> 
     """Os passos que rodam para os grupos escolhidos, só os que o edifício tem (planta sem vigas, edifício sem
     pilares ou sem sapatas/blocos ficam fora). `detalhar`: o passo de detalhamento no fim, quando algum grupo
     escolhido tem detalhe. `trrf` (min, do projeto): sem ele não há o que verificar em incêndio e o passo fica fora."""
+    from estructo.modelo.barras_de_aco import barras_do_edificio
     tem = {VIGAS: any(p.vigas for p in edificio.pavimentos),
            PILARES: bool(edificio.pilares),
            SAPATAS: any(getattr(p, "sapatas", None) for p in edificio.pavimentos),
            BLOCOS: any(getattr(p, "blocos", None) for p in edificio.pavimentos),
            BROCAS: any(getattr(p, "estaca_broca", False) for p in edificio.pilares),
-           RADIER: _tem_radier(edificio)}
-    escolhidos = {s for g in grupos for s in DO_GRUPO.get(g, ())}
+           RADIER: _tem_radier(edificio), METALICAS: bool(barras_do_edificio(edificio))}
+    escolhidos = {s for g in grupos if g != "metalicas" or tem[METALICAS] for s in DO_GRUPO.get(g, ())}
     passos = [s for s in ORDEM if s in escolhidos and (s == PORTICO or tem[s])]
     if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS, RADIER}) and not edificio.pilares:
         passos.remove(PORTICO)                   # sem pilares não há pórtico a montar
@@ -175,7 +178,7 @@ def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | 
         return None
     detalhou = r.detalhes is not None and r.detalhes_aplicados and DETALHAR not in r.erros
     feitos, falharam = {"formas", "grelhas", "portico"}, set()
-    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO) - {prc.INCENDIO}:
+    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO) - {prc.INCENDIO, prc.METALICAS}:
         tipos = set(DETALHES_DO_GRUPO.get(g, ()))
         if set(DO_GRUPO.get(g, ())) & set(r.erros) or tipos & set(r.tipos_com_falha):
             falharam.add(g)
@@ -193,7 +196,7 @@ def completar(edificio, r: ResultadoGlobal, anterior: ResultadoGlobal) -> None:
     import re
 
     from estructo.aplicacoes import detalhar as dt
-    for c in ("pilares", "sapatas", "blocos", "brocas"):
+    for c in ("pilares", "sapatas", "blocos", "brocas", "metalicas"):
         if getattr(r, c) is None:
             setattr(r, c, getattr(anterior, c))
     for c in ("lispil", "muros", "cortinas", "lajes", "piscinas", "escadas"):
@@ -691,6 +694,16 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     from estructo.fundacoes import radier
                     pronto = acoes.pop(passo, None)          # PG.75: calculado antes de o pórtico sair, ou com ele de volta
                     r.radiers = pronto if pronto is not None else radier.processar(projeto, edificio, portico=portico_da_fundacao(passo))
+                except Exception as erro:            # noqa: BLE001
+                    r.erros[passo] = str(erro)
+            elif passo == METALICAS:
+                avisar(passo, 0, 0, "Combinações e verificação dos perfis de aço")
+                voltar_portico()
+                try:
+                    from estructo.aco import verificacao_edificio as ve
+                    r.metalicas = ve.verificar(projeto, edificio, portico, checar=checar)
+                except Cancelado:
+                    raise
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio

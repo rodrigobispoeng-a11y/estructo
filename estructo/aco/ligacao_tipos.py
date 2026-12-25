@@ -19,6 +19,7 @@ from estructo.aco.secoes import SecaoAco, na_altura
 from estructo.modelo import perfis_metalicos as pf
 
 if TYPE_CHECKING:
+    from estructo.aco.ligacao_livres import Corte, Enrijecedor
     from estructo.aco.ligacao_portico import Portico
 
 X, Y, Z = np.eye(3)
@@ -164,6 +165,8 @@ class Parametros:
     # são os daqui, e `desnivel` conta do mesmo topo: o da viga de apoio ou, no pilar, o desta viga
     outra: Parametros | None = None
     portico: Portico | None = None                          # joelho e cumeeira
+    livres: list[Enrijecedor] = field(default_factory=list)         # enrijecedores e cortes acrescentados à ligação pronta (MET.13d, D-3351)
+    cortes: list[Corte] = field(default_factory=list)
 
 
 def _faixa(p0, p1, v) -> np.ndarray:
@@ -693,6 +696,9 @@ def montar(p: Parametros) -> Ligacao:
         _outro_lado(p, g, montador)
     if p.tipo not in (SOLDADA, BASE) and not (p.portico and not p.portico.parafusada) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
+    if p.livres or p.cortes:
+        from estructo.aco import ligacao_livres
+        ligacao_livres.aplicar(p, g)
     lm.acertar_gargantas(g)
     return g
 

@@ -1984,8 +1984,16 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
         antigo, f.id = f.id, _novo_id()
         familias[antigo] = f.id
-    for x in (*getattr(edificio, "barras_metalicas", ()), *getattr(edificio, "vistas_trabalho", ())):        # MET.20c
+    barras = {}
+    for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
+        antigo, b.id = b.id, _novo_id()
+        barras[antigo] = b.id
+    for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
+    for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
+        c.id = _novo_id()
+        c.base = [barras[i] for i in c.base if i in barras]
+        c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()

@@ -29,8 +29,8 @@ def test_aba_modelo_vem_primeiro_com_os_grupos_do_tqs():
     aba = etapa(2).abas[0]
     assert aba.nome == "Modelo"
     # IU.7 (Eng. Rodrigo, 28/11/2026): o grupo Pavimentos saiu; a troca fica na linha de contexto e na barra superior
-    assert [g.nome for g in aba.grupos] == ["Planta", "Modificar", "Elementos", "Visualização", "Consistência",
-                                            "Eixos"]   # R.13: Modificar em 2º; Configurações dentro de Visualização
+    assert [g.nome for g in aba.grupos] == ["Planta", "Aço", "Modificar", "Elementos", "Visualização", "Consistência",
+                                            "Eixos"]   # R.13: Configurações dentro de Visualização; MET.20c: Aço só no metálico
     ids = {i.id for g in aba.grupos for i in g.itens}
     assert {"modelagem.referencia", "modelo.referencias_visiveis", "modelagem.copiar_planta",
             "modelo.transformacao_global", "editar.filtro", "modelagem.consistencia",

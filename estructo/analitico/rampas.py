@@ -135,8 +135,8 @@ def _partes(r) -> list[list[tuple[float, float]]]:
 
 
 def _pilares_na_planta(edificio, pavimento_id: str) -> list:
-    from estructo.geometria.solidos import contorno_do_pilar
-    return [list(contorno_do_pilar(p, lance)) for p in edificio.pilares if (lance := p.lance(pavimento_id)) is not None]
+    from estructo.geometria.solidos import caixa_do_pilar
+    return [list(caixa_do_pilar(p, lance)) for p in edificio.pilares if (lance := p.lance(pavimento_id)) is not None]
 
 
 def _cruza(partes, outras, pilares, chega=None) -> bool:

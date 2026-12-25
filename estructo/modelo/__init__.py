@@ -16,8 +16,10 @@ from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.documentos_sob_demanda import ids_dos_documentos
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
+from estructo.modelo.barras_metalicas import BarraMetalica, validar_barra
 from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
+from estructo.modelo.vistas_trabalho import VistaTrabalho, validar_vistas_de_trabalho
 from estructo.modelo.organizador import GrupoOrganizador, validar_grupos
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
@@ -355,6 +357,8 @@ class Edificio:
     # LP.3c2 (06/12/2026): catálogo de perfis de cabo das lajes protendidas (PerfilCatalogado), como o PERFIS.DAT do TQS
     perfis_cabos: list[Any] = field(default_factory=list)
     familias_consolo: list[FamiliaConsolo] = field(default_factory=list)   # P.12e1c: medidas dos consolos do edifício
+    barras_metalicas: list[BarraMetalica] = field(default_factory=list)    # MET.20c: barras de aço em qualquer posição
+    vistas_trabalho: list[VistaTrabalho] = field(default_factory=list)     # MET.20c: planos criados para lançar (desenho)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -811,7 +815,8 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
-            ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo) if isinstance(x.id, str))
+            ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo, *e.barras_metalicas,
+                                      *e.vistas_trabalho) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas, *p.tubuloes,
@@ -1396,6 +1401,12 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             if pilar.nome and nomes_pilares.count(pilar.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
             yield
+        nomes_barras = _Contagem([b.nome for b in e.barras_metalicas])          # MET.20c
+        for k, barra in enumerate(e.barras_metalicas):
+            p.extend(validar_barra(barra, f"{base}.barras_metalicas[{k}]"))
+            if barra.nome and nomes_barras.count(barra.nome) > 1:
+                p.append(Problema(ERRO, f"{base}.barras_metalicas[{k}].nome", f"{e.nome}: nome de barra repetido ({barra.nome})."))
+        p.extend(Problema(ERRO, f"{base}.vistas_trabalho", f"{e.nome}: {m}") for m in validar_vistas_de_trabalho(e.vistas_trabalho))
         ids_pavimentos = {pv.id for pv in e.pavimentos}
         from estructo.desenho.esquema_plotagem import validar_sobreposicao
         from estructo.desenho.estilos_plotagem import validar as validar_estilos

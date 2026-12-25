@@ -23,7 +23,7 @@ class Layer:
     chave: str
     nome: str
     grupo: str
-    cor: str            # só a amostra da caixa; a planta e o 3D continuam com as cores do esquema
+    cor: str            # a amostra da caixa; o aço sai nela no 3D e nas vistas de trabalho, e o resto segue as cores do esquema
 
 
 LAYERS = (
@@ -79,6 +79,7 @@ LAYERS = (
     Layer("volumetria", "Volumetria", ANOTACAO, "#80A0C0"),
 )
 POR_CHAVE = {x.chave: x for x in LAYERS}
+_RGB = {x.chave: tuple(int(x.cor[i:i + 2], 16) / 255.0 for i in (1, 3, 5)) for x in LAYERS}
 COM_AS_ISOLADAS = frozenset({"eixos"})
 SEM_CONTAGEM = frozenset({"enchimentos", "vaos", "nos"})        # saem das lajes, das vigas e das barras: não são só os guardados
 
@@ -120,26 +121,36 @@ def da_barra(barra, no_trelicado: str = "") -> str:
     return DA_FUNCAO.get(barra.funcao, "barras")
 
 
-def dos_elementos(edificio) -> dict[str, str]:
-    """{id: layer} de tudo o que o edifício guarda e as vistas mostram."""
-    from estructo.fundacoes.kv_nspt import no_solo
+def do_aco(edificio) -> dict[str, str]:
+    """{id: layer} dos elementos metálicos."""
     from estructo.modelo.conjuntos_metalicos import PILAR
-    from estructo.modelo.rampas_lancamento import em_rampa
-    mapa = {}
-    for p in edificio.pilares:
-        mapa[p.id] = "pilares_metalicos" if any(lc.perfil for lc in p.lances) else "pilares"
+    mapa = {p.id: "pilares_metalicos" for p in edificio.pilares if any(lc.perfil for lc in p.lances)}
     trelicado = {ident: "BZ" if chave.rpartition("|")[2].startswith("BZ") else "alma"
                  for c in edificio.conjuntos_metalicos if c.tipo == PILAR for chave, ident in c.barras.items()}
     for b in edificio.barras_metalicas:
         mapa[b.id] = da_barra(b, trelicado.get(b.id, ""))
-    mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
     mapa.update((c.id, "chapas") for c in edificio.chapas_metalicas)
     mapa.update((g.id, "parafusos") for g in edificio.parafusos_metalicos)
+    mapa.update((v.id, "vigas_metalicas") for pav in edificio.pavimentos for v in pav.vigas if v.perfil)
+    return mapa
+
+
+def cores_do_aco(edificio) -> dict[str, tuple[float, float, float]]:
+    """{id: cor do layer, de 0 a 1} dos elementos metálicos, para o 3D («em cores de acordo com a layer», 25/12/2026)."""
+    return {i: _RGB[layer] for i, layer in do_aco(edificio).items()}
+
+
+def dos_elementos(edificio) -> dict[str, str]:
+    """{id: layer} de tudo o que o edifício guarda e as vistas mostram."""
+    from estructo.fundacoes.kv_nspt import no_solo
+    from estructo.modelo.rampas_lancamento import em_rampa
+    mapa = {p.id: "pilares" for p in edificio.pilares}
+    mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
     for pav in edificio.pavimentos:
         for v in pav.vigas:
-            mapa[v.id] = "vigas_metalicas" if v.perfil else "vigas"
+            mapa[v.id] = "vigas"
         for laje in pav.lajes:
             mapa[laje.id] = "rampas" if em_rampa(laje) else "radier" if no_solo(laje) else "lajes"
         for lista, layer in _DO_PAVIMENTO.items():
@@ -147,6 +158,7 @@ def dos_elementos(edificio) -> dict[str, str]:
                 mapa[x.id] = layer
         for d in pav.desenhos:
             mapa[d.id] = do_desenho(d)
+    mapa.update(do_aco(edificio))
     return mapa
 
 
@@ -195,6 +207,9 @@ class EstadoLayers:
     bloqueados: frozenset = frozenset()
     pecas: frozenset = frozenset()              # ids ocultos
     so_pecas: frozenset = frozenset()           # com algum, só estes elementos aparecem
+    # MET.22g: chaves dos grupos ocultos e dos bloqueados; vêm do projeto (`LayersDoEdificio.esquecer`), não se guardam aqui
+    dos_grupos: frozenset = field(default=frozenset(), compare=False)
+    presos: frozenset = field(default=frozenset(), compare=False)
     anteriores: list = field(default_factory=list, compare=False)       # os estados de antes de cada ação, do mais antigo ao último
     MAXIMO = 30
 
@@ -205,11 +220,21 @@ class EstadoLayers:
     @property
     def esconde(self) -> bool:
         """Alguma coisa não aparece, por layer ou por peça."""
-        return bool(self.fora or self.pecas or self.so_pecas)
+        return bool(self.fora or self.pecas or self.so_pecas or self.dos_grupos)
 
     @property
     def padrao(self) -> bool:
-        return not (self.esconde or self.bloqueados)
+        return not (self.esconde or self.prende)
+
+    @property
+    def prende(self) -> bool:
+        """Alguma coisa não se escolhe nem se altera, por layer ou por grupo."""
+        return bool(self.bloqueados or self.presos)
+
+    @property
+    def chave(self) -> tuple:
+        """Tudo o que decide o desenho da planta."""
+        return self.fora, self.bloqueados, self.pecas, self.so_pecas, self.dos_grupos, self.presos
 
     def _valor(self) -> tuple:
         return self.ocultos, self.congelados, self.bloqueados, self.pecas, self.so_pecas
@@ -287,11 +312,14 @@ class LayersDoEdificio:
     def __init__(self, edificio, estado: EstadoLayers | None = None) -> None:
         self.edificio, self.estado = edificio, estado or EstadoLayers()
         self._mapa = None
-        self._isoladas = (None, frozenset())
+        self.esquecer()
 
     def esquecer(self) -> None:
         self._mapa = None
         self._isoladas = (None, frozenset())
+        grupos = [g for g in self.edificio.grupos_3d if g.chaves]          # o por regra é da vista 3D
+        self.estado.dos_grupos = frozenset(c for g in grupos if not g.visivel for c in g.chaves)
+        self.estado.presos = frozenset(c.rsplit("@", 1)[0] for g in grupos if g.bloqueado for c in g.chaves)
 
     @property
     def mapa(self) -> dict[str, str]:
@@ -326,27 +354,39 @@ class LayersDoEdificio:
             return True
         layer = self.layer(ident, tipo)
         isoladas = self.isoladas
-        if estado.pecas or isoladas:
-            dono = ident if ident in self.mapa else ident.rsplit("@", 1)[0]
+        if estado.pecas or isoladas or estado.dos_grupos:
+            dono = self._dono(ident)
+            if ident in estado.dos_grupos or dono in estado.dos_grupos:
+                return False
             if dono in estado.pecas or isoladas and dono not in isoladas and layer not in COM_AS_ISOLADAS:
                 return False
         return self.ligado(layer)
 
     def bloqueado(self, ident: str, tipo: str = "") -> bool:
-        return bool(self.estado.bloqueados) and self.layer(ident, tipo) in self.estado.bloqueados
+        estado = self.estado
+        return bool(estado.bloqueados) and self.layer(ident, tipo) in estado.bloqueados or bool(estado.presos) and self._dono(ident) in estado.presos
+
+    def _dono(self, ident: str) -> str:
+        return ident if ident in self.mapa else ident.rsplit("@", 1)[0]
+
+    def onde_travou(self, ident: str) -> str:
+        """«o layer «Vigas metálicas»» ou «o grupo «Pórtico 2»», do elemento bloqueado, e onde se destrava."""
+        dono = self._dono(ident)
+        grupo = next((g for g in self.edificio.grupos_3d if g.bloqueado and any(c.rsplit("@", 1)[0] == dono for c in g.chaves)), None)
+        return f"o grupo «{grupo.nome}»" if grupo is not None else f"o layer «{POR_CHAVE[self.layer(ident)].nome}»"
 
     def recusa(self, diferenca) -> str:
-        """Por que a diferença não pode ser feita: altera ou apaga o que está num layer bloqueado. Vazio: pode."""
-        if not self.estado.bloqueados:
+        """Por que a diferença não pode ser feita: altera ou apaga o que está num layer ou grupo bloqueado. Vazio: pode."""
+        if not self.estado.prende:
             return ""
         presos: dict[str, list[str]] = {}
         for e in (*diferenca.apagados, *diferenca.alterados):
             if self.bloqueado(e.id):
                 nome = getattr(e.objeto if e.antes is None else e.antes, "nome", "") or ""
-                presos.setdefault(self.layer(e.id), []).append(nome)
+                presos.setdefault(self.onde_travou(e.id), []).append(nome)
         if not presos:
             return ""
-        chave, nomes = next(iter(presos.items()))
+        onde, nomes = next(iter(presos.items()))
         nomes = sorted({n for n in nomes if n})
         quais = f" ({', '.join(nomes[:3])}{'…' if len(nomes) > 3 else ''})" if nomes else ""
-        return f"o layer «{POR_CHAVE[chave].nome}»{quais} está bloqueado; desbloqueie na caixa de layers"
+        return f"{onde}{quais} está bloqueado; desbloqueie na caixa de {'grupos' if onde.startswith('o grupo') else 'layers'}"

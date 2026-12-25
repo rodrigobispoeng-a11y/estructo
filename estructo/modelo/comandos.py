@@ -39,6 +39,8 @@ from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo.vistas_desenho import VistaDesenho
+from estructo.modelo.vistas_desenho import transformar as transformar_vista
 from estructo.modelo.vistas_trabalho import VistaTrabalho
 from estructo.modelo import consolos as cs
 from estructo.modelo import pecas_detalhadas as pcd
@@ -67,6 +69,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
+          "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
+          "VistaDesenho": "vistas_desenho",       # MET.22g: vistas criadas para a prancha
           "FamiliaConsolo": "familias_consolo",   # P.12e1c: medidas dos consolos do edifício
           "Consolo": "consolos",         # P.12e1c: consolos hospedados em pilares e vigas
           "Parede": "paredes",           # PS.3: paredes de concreto
@@ -90,7 +94,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
-               "DetalhamentoMetalico", "VistaTrabalho")   # tipos guardados no edifício, não no pavimento
+               "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -719,6 +723,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         ps.transladar(obj, dx, dy)
     elif isinstance(obj, VistaTrabalho):
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy, obj.origem[2])
+    elif isinstance(obj, VistaDesenho):                 # MET.22g
+        transformar_vista(obj, lambda q: (q[0] + dx, q[1] + dy), lambda q: q)
     if isinstance(obj, (el.Pilar, Sondagem)):
         obj.x, obj.y = obj.x + dx, obj.y + dy
     elif isinstance(obj, el.Viga):
@@ -891,6 +897,7 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
+                            "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
                              "deslocamento_titulo_nascimento",        # 21/11/2026 23h37
@@ -2179,6 +2186,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     elif isinstance(obj, VistaTrabalho):
         obj.origem = (*ponto(obj.origem[:2]), obj.origem[2])
         obj.u, obj.v = (*vetor(obj.u[:2]), obj.u[2]), (*vetor(obj.v[:2]), obj.v[2])
+    elif isinstance(obj, VistaDesenho):                 # MET.22g
+        transformar_vista(obj, ponto, vetor)
     elif isinstance(obj, Sondagem):                     # P.17f: só o ponto
         obj.x, obj.y = ponto((obj.x, obj.y))
     elif isinstance(obj, el.Pilar):
@@ -2436,7 +2445,7 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
         raise ComandoRecusado("deslocamento e rotação nulos: nada a transformar")
     ids = [p.id for p in edificio.pilares] + [x.id for x in edificio.eixos]
     ids += [b.id for b in (*edificio.barras_metalicas, *edificio.nos_metalicos, *edificio.conjuntos_metalicos, *edificio.ligacoes_metalicas, *edificio.chapas_metalicas,
-                             *edificio.parafusos_metalicos, *edificio.detalhamentos_metalicos, *edificio.vistas_trabalho)]     # MET.20c
+                             *edificio.parafusos_metalicos, *edificio.detalhamentos_metalicos, *edificio.vistas_trabalho, *edificio.vistas_desenho)]     # MET.20c
     ids += [o.id for pav in edificio.pavimentos for t, lista in LISTAS.items() if t not in DO_EDIFICIO
             for o in getattr(pav, lista)]
     if not ids:
@@ -3264,6 +3273,17 @@ def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
                     for ident, (k, x) in de_depois.items() if ident not in de_antes]
     return Diferenca(descricao, antes.id, criados=tuple(criados), alterados=tuple(alterados),
                      apagados=tuple(apagados))
+
+
+def diferenca_dos_grupos(edificio, grupos) -> Diferenca:
+    """MET.22g: a diferença que leva os grupos do edifício à lista `grupos` (a do organizador da vista 3D)."""
+    antes, depois = {g.id: (k, g) for k, g in enumerate(edificio.grupos_3d)}, {g.id: (k, g) for k, g in enumerate(grupos)}
+    tipo = "GrupoOrganizador"
+    return Diferenca("Alterar grupos do organizador", edificio.id,
+                     criados=tuple(Entrada(i, tipo, "", k, objeto=copy.deepcopy(g)) for i, (k, g) in depois.items() if i not in antes),
+                     alterados=tuple(Entrada(i, tipo, "", antes=copy.deepcopy(antes[i][1]), depois=copy.deepcopy(g))
+                                     for i, (_k, g) in depois.items() if i in antes and g != antes[i][1]),
+                     apagados=tuple(Entrada(i, tipo, "", k, objeto=copy.deepcopy(g)) for i, (k, g) in antes.items() if i not in depois))
 
 
 _LISTAS_DA_PLANTA = tuple(lista for t, lista in LISTAS.items() if t not in DO_EDIFICIO)

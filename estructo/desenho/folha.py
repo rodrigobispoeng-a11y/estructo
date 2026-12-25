@@ -208,6 +208,7 @@ class Papel:
     carimbo: Retangulo
     faixas_livres: tuple[Retangulo, Retangulo]
     reservas: dict = None          # nome → retângulo: «notas», «corte» e «detalhes_tipicos» (as que os critérios pedem)
+    faixa: bool = False            # MET.22e: o carimbo é a faixa no pé da folha (`carimbo.desenhar_faixa`)
 
 
 def e_armadura(conteudo: str) -> bool:
@@ -229,6 +230,10 @@ def com_observacoes(conteudo: str, criterios=None) -> bool:
     if conteudo in ("Armação de vigas", "Armação de vigas protendidas"):
         return bool(getattr(c, "observacoes_vigas", False))
     return True
+
+
+FORMATOS_COM_FAIXA = ("A4", "A3")                       # da fabricação metálica: o carimbo inteiro tomaria a folha da peça
+LARGURA_DA_FAIXA, ALTURA_DA_FAIXA = 265.0, 24.0        # mm; no A4 a faixa vai de lado a lado da moldura
 
 
 def papel_da_folha(folha, criterios=None) -> Papel:
@@ -254,7 +259,8 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     c = criterios or CriteriosPranchas()
     w, h = FORMATOS_MM[formato]
     moldura = (c.margem_esquerda, c.margem_demais, w - c.margem_demais, h - c.margem_demais)
-    ls, hs = tamanho_do_carimbo(c, moldura)
+    faixa = conteudo == CONTEUDO_DA_PASTA["metalicas"] and formato in FORMATOS_COM_FAIXA
+    ls, hs = (min(LARGURA_DA_FAIXA, moldura[2] - moldura[0]), ALTURA_DA_FAIXA) if faixa else tamanho_do_carimbo(c, moldura)
     if moldura[2] - moldura[0] < ls or moldura[3] - moldura[1] < hs:
         raise FolhaInvalida(f"o carimbo de {ls:g} × {hs:g} mm não cabe na moldura do {formato}")
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
@@ -271,7 +277,7 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
         pe = float(getattr(c, "altura_pe_vigas_protendidas", 0.0) or 0.0)
         if pe > 0:           # o pé da folha (atenções, notas de protensão, ancoragens) é dos típicos
             reservas["detalhes_tipicos"] = (moldura[0], moldura[1], carimbo[0], min(moldura[1] + pe, moldura[3]))
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas, faixa)
 
 
 def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:

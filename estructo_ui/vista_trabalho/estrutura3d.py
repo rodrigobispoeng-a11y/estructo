@@ -269,6 +269,7 @@ class Modo3D:
         self.quadro_3d = Quadro3D()
         self.quadro_3d.pontosMarcados.connect(self._pontos_marcados_3d)
         self.quadro_3d.pecaClicada.connect(self._peca_clicada_3d)
+        self.quadro_3d.menuPedido.connect(self.menuPedido)
         self.quadro_3d.nosEscolhidos.connect(self._nos_escolhidos)
         self.quadro_3d.janelaEscolheu.connect(self._janela_escolheu)
         self.quadro_3d.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))

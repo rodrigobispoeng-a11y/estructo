@@ -2,6 +2,8 @@
 etapa; `dicas_botoes.DICAS_BOTOES` junta todos)."""
 from __future__ import annotations
 
+from estructo.estilo3d import EXIBICOES
+
 DICAS = {
     # --- Ver ------------------------------------------------------------------------------------------------------
     "ver.vista3d_janela": "Abre a vista 3D numa janela separada, para outro monitor.",
@@ -13,6 +15,7 @@ DICAS = {
     "ver.parametros": "Modelos de vista: conjuntos prontos de visibilidade e estilo para aplicar às vistas.",
     "ver.chamada": 'Clique a ponta da chamada (no trecho detalhado) e depois o centro da marca; o número segue o último.',
     "ver.estilos_plotagem": "Cor e espessura de impressão de cada elemento na vista.",
+    **{f"ver.exibicao_{k}": f"3D: {dica[0].lower()}{dica[1:]}." for k, (_rotulo, dica) in EXIBICOES.items()},
     "ver.distancia": "Clique dois pontos: mostra a distância, os deltas e o ângulo.",
     "ver.area": "Clique o contorno: mostra a área e o centro de gravidade.",
     "ver.inercia": 'Clique os vértices do contorno e Enter (dois cantos e Enter: retângulo); área, CG e inércias aparecem numa janela.',

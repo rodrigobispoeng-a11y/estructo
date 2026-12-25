@@ -60,6 +60,7 @@ class Contexto:
     piscinas: dict | None = None
     escadas: dict | None = None
     radiers: object = None                # SE.4b: `fundacoes.radier.ProcessamentoRadiers`
+    escolha: object = None                # MET.22e: `metalica_desenho.Escolha`; None = a estrutura metálica inteira
     interacao: dict | None = None         # SE.6c: a interação solo-estrutura já calculada para os blocos, que os tubulões reaproveitam
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
@@ -127,7 +128,7 @@ class Resultado:
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
           andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None, piscinas=None,
-          escadas=None, radiers=None) -> tuple[list, list[str]]:
+          escadas=None, radiers=None, escolha=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -142,9 +143,10 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
     restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
-    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9)."""
+    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9).
+    `escolha`: os desenhos da estrutura metálica pedidos (MET.22e)."""
     ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes,
-                   piscinas, escadas, radiers)
+                   piscinas, escadas, radiers, escolha)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -700,11 +702,15 @@ def _pecas(projeto, edificio, grelhas=None):
     return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
 
 
-def _metalicas(projeto, edificio):
-    """MET.22: a montagem e a fabricação da estrutura metálica, pela geometria do modelo e pelos critérios do detalhe."""
+def _metalicas(projeto, edificio, escolha=None):
+    """MET.22: a montagem e a fabricação da estrutura metálica, pela geometria do modelo e pelos critérios do detalhe. `escolha`
+    (`metalica_desenho.Escolha`): só esses desenhos."""
     from estructo.aplicacoes import metalica_desenho as md
+    from estructo.desenho import folhas_metalicas as fm
     from estructo.modelo.pre_moldado import e_metalico
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or ()) if e_metalico(edificio) else ([], [])
+    if not e_metalico(edificio):
+        return [], []
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)))
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -879,7 +885,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
-         lambda c: _metalicas(c.projeto, c.edificio)),
+         lambda c: _metalicas(c.projeto, c.edificio, c.escolha)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}
@@ -901,7 +907,7 @@ def chave(doc) -> tuple:
     tipo = a.get("tipo", "")
     if tipo == "impossivel_dimensionar":
         tipo = a.get("elemento", tipo)
-    return (doc.tipo, tipo, doc.pavimento_id, doc.nome)
+    return (doc.tipo, tipo, doc.pavimento_id, a.get("vista_id") or doc.nome)          # MET.22g: a vista criada muda de nome
 
 
 def _sem_ids(v):
@@ -918,7 +924,8 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros")}     # `numeros`: os da locação (SE.8b)
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
+                                               "vistas", "pecas_no_desenho")}                      # MET.30: só para as cotas e marcas do editor
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -1059,6 +1066,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             depois = copy.deepcopy(atual)
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+            depois.nome = novo.nome
             depois.desatualizado = False
             if forcar:
                 depois.verificacao = vf.GERADA

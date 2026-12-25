@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -60,6 +60,7 @@ class Ocupados:
 
 
 class QuadroVista(QWidget):
+    menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça, com nenhum ponto marcado: id e lugar na tela
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
     cursorMudou = Signal(str)
@@ -76,6 +77,7 @@ class QuadroVista(QWidget):
         self.ferramenta = SELECIONAR
         self.rotulo_do_traco = None              # (a, b) → texto ao lado do traço
         self.mostrar_fora = False
+        self.cores: dict[str, str] = {}          # do layer de cada peça de aço
         self.sem_nome: set[str] = set()          # montantes e diagonais das macros: o nome só com a barra escolhida, senão cobrem o desenho
         self.previa: list = []                   # pontas, no edifício, das barras que a macro vai criar
         self.grade_de_parafusos = None           # centro no plano → lugares e raio, com o grupo ainda no cursor
@@ -139,7 +141,10 @@ class QuadroVista(QWidget):
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
         elif ev.button() == Qt.MouseButton.RightButton:
-            self.largar_traco()
+            if not self.largar_traco():              # com traço começado, o botão direito só o larga
+                peca = av.peca_no_ponto(self.conteudo, self.no_plano(ev.position()), ESCOLHA_PX / self._escala)
+                if peca is not None:
+                    self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif ev.button() == Qt.MouseButton.LeftButton:
             self.apontar(ev.position(), ev.modifiers())
             if self.ferramenta in ESCOLHEM:
@@ -303,8 +308,8 @@ class QuadroVista(QWidget):
             if x.situacao == "fora":
                 continue
             escolhida = x.peca.id in self.selecao
-            cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else CORES.petroleo if x.peca.tipo == "Barra"
-                         else CORES.ambar if x.peca.tipo in av.DETALHES else CORES.texto_secundario)
+            cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else self.cores.get(x.peca.id) or (
+                CORES.petroleo if x.peca.tipo == "Barra" else CORES.ambar if x.peca.tipo in av.DETALHES else CORES.texto_secundario))
             if x.contorno and x.peca.tipo != av.PARAFUSOS:
                 fundo = QColor(cor)
                 fundo.setAlpha(70 if escolhida else 38)

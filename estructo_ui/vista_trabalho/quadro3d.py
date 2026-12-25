@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -32,6 +32,7 @@ MUITAS = 300
 
 class Quadro3D(QWidget):
     pecaClicada = Signal(str, bool)
+    menuPedido = Signal(str, QPoint)             # MET.30
     pontosMarcados = Signal(str, object)
     cursorMudou = Signal(str)
     nosEscolhidos = Signal(object, bool)      # pontos, somando
@@ -50,6 +51,7 @@ class Quadro3D(QWidget):
         self.ferramenta = qd.SELECIONAR
         self.rotulo_do_traco = None
         self.sem_nome: set[str] = set()
+        self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
         self.previa: list = []
         self.marcados: list = []
         self.apontado: e3.Apontado | None = None
@@ -153,7 +155,10 @@ class Quadro3D(QWidget):
         botao, self._botao = self._botao, None
         soma = bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if botao == Qt.MouseButton.RightButton and not self._andou:
-            self.largar_traco()
+            if not self.largar_traco():
+                peca = e3.peca_na_tela(self.conteudo, self._camera(), ev.position().toTuple(), detalhes=self._com_corpo)
+                if peca is not None:
+                    self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif botao == Qt.MouseButton.LeftButton and self._andou:
             ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple(), self._com_corpo)
             self.janelaEscolheu.emit(ids, nos, soma)
@@ -291,6 +296,8 @@ class Quadro3D(QWidget):
     def _cor(self, x) -> QColor:
         if x.peca.id in self.selecao:
             return QColor(CORES.vermelho if self.em_conjunto else CORES.selecao_vista)
+        if x.peca.id in self.cores:
+            return QColor(self.cores[x.peca.id])
         return QColor(CORES.ambar if x.peca.tipo in av.DETALHES else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
 
     @property
@@ -317,8 +324,8 @@ class Quadro3D(QWidget):
         corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
-            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo), []).append(x)
-        for (dentro, _tipo), pecas in sorted(grupos.items()):
+            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
+        for (dentro, *_tipo), pecas in sorted(grupos.items()):
             cor = self._cor(pecas[0])
             corpos = [self._linhas[id(x)] for x in pecas if id(x) in self._linhas] if corpo else []
             if corpos:

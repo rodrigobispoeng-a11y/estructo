@@ -1288,6 +1288,8 @@ class ComandosModelador:
         menu.addMenu(self.j.layers.menu(menu))
         if self.j.conjuntos.tem_aco():                      # MET.26
             menu.addMenu(self.j.conjuntos.menu(menu))
+        menu.addMenu(self.j.grupos.menu(menu))              # MET.22g
+        self.j.vistas_desenho.no_menu(menu)
         return menu
 
     def isolar(self) -> bool:

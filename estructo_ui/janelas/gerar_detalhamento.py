@@ -15,7 +15,8 @@ from estructo_ui.tema.qt import pintar
 
 
 class JanelaGerarDetalhamento(QDialog):
-    def __init__(self, edificio, pai: QWidget | None = None) -> None:
+    def __init__(self, edificio, pai: QWidget | None = None, metalica=None) -> None:
+        """`metalica` (MET.22e): o `EscolhaMetalica` do edifício metálico."""
         super().__init__(pai)
         self.setObjectName("janelaGerarDetalhamento")
         self.setWindowTitle(f"Gerar detalhamento — {edificio.nome}")
@@ -66,6 +67,12 @@ class JanelaGerarDetalhamento(QDialog):
         lp.addWidget(nota)
         linha.addWidget(caixa_pav, 1)
         coluna.addLayout(linha, 1)
+        self.metalica = metalica
+        if metalica is not None:
+            coluna.addWidget(metalica, 4)
+            metalica.setEnabled(False)
+            self.lista_pavimentos.setMinimumHeight(90)
+            self.resize(780, 860)
         # SF.1 (Eng. Rodrigo, 19/12/2026): as folhas já geradas que ficaram para trás do modelo ou dos detalhes são
         # atualizadas junto (planta, corte e notas refeitos, textos das lajes otimizados), sem mexer na disposição
         self.edificio = edificio
@@ -128,8 +135,14 @@ class JanelaGerarDetalhamento(QDialog):
                 else "Atualizar as folhas já geradas que ficaram desatualizadas (nenhuma)")
             self.atualizar_desatualizadas.setEnabled(bool(total))
         ok = bool(self.categorias())
+        motivo = "" if ok else "Escolha ao menos uma etapa."
+        if getattr(self, "metalica", None) is not None:
+            ligada = METALICAS in self.categorias()
+            self.metalica.setEnabled(ligada)
+            if ligada and not self.metalica.marcados():
+                ok, motivo = False, "Marque ao menos um desenho da estrutura metálica."
         self.barra.botao_aplicar.setEnabled(ok)
-        self.barra.motivo.setText("" if ok else "Escolha ao menos uma etapa.")
+        self.barra.motivo.setText(motivo)
 
 
 def _botoes_todos(pai: QWidget, prefixo: str, acao) -> QHBoxLayout:

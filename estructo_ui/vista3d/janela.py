@@ -29,6 +29,8 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, 
                                QStackedWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget, QWidgetAction)
 
+from estructo.estilo3d import EXIBICOES, OPACO
+from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista3d.widget import Vista3D
 
@@ -1311,6 +1313,10 @@ class JanelaVista3D(QWidget):
         fantasma.toggled.connect(self.definir_fantasma)
         add(_botao(barra, "visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, "
                    "transparência e cor", v.visibilidade.menu())).clicked.connect(v.ocultar_selecao)
+        estilo = add(_botao(barra, "exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe ou só as "
+                            "ligações opacas", v.menu_exibicao()))
+        estilo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        v.exibicaoMudou.connect(self._mudou_exibicao)
         # pedido de 27/11/2026: controle de visualização dos IFC das disciplinas (ocultar o que não se quer ver agora)
         self.menu_ifc = QMenu(barra)
         self.menu_ifc.setObjectName("tc_menu_ifc")
@@ -1403,6 +1409,11 @@ class JanelaVista3D(QWidget):
             b.blockSignals(False)
         v.desenhar()
 
+    def _mudou_exibicao(self, chave: str) -> None:
+        self.botoes["exibicao"].setIcon(icone(f"estilo_3d_{chave}"))
+        if self.camada_ifc is not None:
+            self.camada_ifc.definir_exibicao(chave)
+
     def definir_opacidade_modelos(self, opacidade: float) -> None:
         v = self.vista
         o = v.cena.definir_opacidade_modelos(opacidade)
@@ -1417,6 +1428,7 @@ class JanelaVista3D(QWidget):
         v = self.vista
         self.definir_fantasma(False)
         self.definir_opacidade_modelos(1.0)
+        v.definir_exibicao(OPACO)
         v.cena.definir_transparencia(list(v.cena.transparentes), False)
         v.cena.definir_cor(list(v.cena.cores), None)
         for acao in v.planos.values():
@@ -1871,6 +1883,7 @@ class JanelaVista3D(QWidget):
         if self.camada_ifc is None:
             self.camada_ifc = CamadaIFC(self.vista.renderer)
             self.camada_ifc.fator = self.vista.cena.opacidade_modelos
+            self.camada_ifc.exibicao = self.vista.cena.exibicao
             self.vista.escolha_ifc = self.camada_ifc.escolher
             self.vista.face_ifc = self.camada_ifc.face
             self.vista.aplicar_escolha_ifc = self.selecionar_ifc
@@ -2171,6 +2184,17 @@ class JanelaVista3D(QWidget):
             atalho = QShortcut(QKeySequence(tecla), self)
             atalho.setContext(Qt.ShortcutContext.WindowShortcut)
             atalho.activated.connect(acao)
+        self.atalhos_exibicao: dict[str, QShortcut] = {}
+        for chave in EXIBICOES:
+            atalho = QShortcut(QKeySequence(ATALHOS_PADRAO[f"ver.exibicao_{chave}"]), self)
+            atalho.activated.connect(lambda k=chave: v.definir_exibicao(k))
+            self.atalhos_exibicao[chave] = atalho
+
+    def definir_atalhos_da_exibicao(self, teclas: dict[str, str]) -> None:
+        """As teclas que o usuário escolheu em Preferências."""
+        for chave, atalho in self.atalhos_exibicao.items():
+            atalho.setKey(QKeySequence(teclas.get(chave, "")))
+        self.vista.mostrar_atalhos_da_exibicao(teclas)
 
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         super().resizeEvent(evento)

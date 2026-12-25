@@ -35,6 +35,7 @@ import shiboken6
 import estructo
 from estructo import funcionalidades as fn
 from estructo import versao as versao_programa
+from estructo.estilo3d import EXIBICOES
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
@@ -53,6 +54,8 @@ from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
+from estructo_ui.grupos_tela import ControleGrupos
+from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
@@ -75,6 +78,7 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
+from estructo_ui.principal.armaduras_elemento import ArmadurasElementoMixin
 from estructo_ui.principal.licenca import LicencaMixin
 from estructo_ui.principal.recuperacao import RecuperacaoMixin
 from estructo_ui.principal.verificacao_elemento import VerificacaoElementoMixin
@@ -339,7 +343,7 @@ class _RotuloUmaLinha(QLabel):
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
                       ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin,
-                      VerificacaoElementoMixin, QMainWindow):
+                      VerificacaoElementoMixin, ArmadurasElementoMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -351,6 +355,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.layers = ControleLayers(self)               # IU.LM1
         self.conjuntos = ControleConjuntos(self)         # MET.26
+        self.grupos = ControleGrupos(self)               # MET.22g
+        self.vistas_desenho = ControleVistasDesenho(self)
         self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
@@ -563,6 +569,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self.vistas_desenho.modelo_mudou())      # MET.22g: critérios do detalhe
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
@@ -787,10 +794,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.botao_layers = QToolButton()            # IU.LM1: só com layer oculto, congelado ou bloqueado; o clique abre a caixa
         self.botao_layers.setObjectName("botaoLayers")
         self.botao_layers.setAutoRaise(True)
-        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados, ou peças ocultas. Clique para abrir a caixa de layers.")
+        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados, peças ocultas ou grupos ocultos ou bloqueados. Clique para abrir a caixa.")
         pintar(self.botao_layers, lambda: f"color:{CORES.ambar}; font-weight:600;")
         self.botao_layers.setVisible(False)
-        self.botao_layers.clicked.connect(lambda: self.layers.abrir_caixa())
+        self.botao_layers.clicked.connect(self._abrir_o_que_esconde)
         barra.addPermanentWidget(self.botao_layers)
         rotulo_capturas = QLabel("Capturas:")
         barra.addPermanentWidget(rotulo_capturas)
@@ -1336,6 +1343,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
 
+    def _teclas_da_exibicao(self) -> dict[str, str]:
+        return {k: self.registro.atalho(f"ver.exibicao_{k}") for k in EXIBICOES}
+
+    def definir_exibicao_3d(self, exibicao: str) -> bool:
+        """Estilo de exibição do 3D em uso: o que está sob o mouse ou com o foco; senão, o primeiro à mostra."""
+        from PySide6.QtWidgets import QApplication
+        vistas = [v for v in self._vistas_3d() if v.isVisible() and v.cena.edificio is not None]
+        vista = next((v for v in vistas if v.underMouse()), None) or next(
+            (v for v in vistas if v.isAncestorOf(QApplication.focusWidget() or v)), None) or next(iter(vistas), None)
+        if vista is None:
+            self.statusBar().showMessage("Abra a vista 3D para trocar o estilo", 4000)
+            return False
+        vista.definir_exibicao(exibicao)
+        self.statusBar().showMessage(f"3D: {EXIBICOES[exibicao][0]}", 3000)
+        return True
+
     def abrir_vista3d_em_janela(self, edificio=None):
         """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
         from estructo_ui.vista3d.janela import JanelaVista3D
@@ -1349,6 +1372,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         self.layers.ligar_3d(janela.vista)               # IU.LM1
+        janela.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         self._ligar_menu_do_3d(janela.vista)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
@@ -2097,14 +2121,29 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def grupos_3d_alterados(self, edificio, grupos) -> None:
         """Os grupos do organizador mudados na vista 3D entram no projeto (com desfazer)."""
-        from estructo_ui.janelas.anotacoes import SubstituirGrupos3D
-        if grupos != edificio.grupos_3d:
-            self._configurar(SubstituirGrupos3D(self.projeto, edificio, grupos, self._grupos_nas_vistas))
+        from estructo.modelo import comandos as cm
+        antes, depois = {g.id: g for g in edificio.grupos_3d}, {g.id: g for g in grupos}
+        usados = [v.nome for v in edificio.vistas_desenho if v.grupo_id in antes.keys() - depois.keys()]
+        if usados:                                   # MET.22g
+            self.statusBar().showMessage(f"O grupo é usado por {', '.join(usados)}; apague antes a vista ou troque o grupo dela", 8000)
+            self._grupos_nas_vistas(edificio)
+            return
+        dif = cm.diferenca_dos_grupos(edificio, grupos)
+        if not dif.vazia and not self._executar_dominio(dif):
+            self._grupos_nas_vistas(edificio)        # recusado: a vista 3D volta ao que está no projeto
+
+    def _abrir_o_que_esconde(self) -> None:
+        """A caixa de grupos quando só há grupo oculto ou bloqueado; senão, a de layers."""
+        layers = self.layers.atual()
+        e = layers.estado if layers is not None else None
+        so_grupos = e is not None and (e.dos_grupos or e.presos) and not (e.fora or e.bloqueados or e.pecas or e.so_pecas)
+        (self.grupos if so_grupos else self.layers).abrir_caixa()
 
     def _grupos_nas_vistas(self, edificio) -> None:
         for janela in self.janelas_3d:
             if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
                 janela.definir_grupos_3d(edificio.grupos_3d)
+        self.grupos.mudaram()                        # MET.22g
 
     def abrir_3d_compatibilizacao(self, edificio=None):
         """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""
@@ -4465,6 +4504,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
+        mudados = {e.tipo for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)}
+        if "GrupoOrganizador" in mudados:            # MET.22g
+            self._grupos_nas_vistas(next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None))
+        self.vistas_desenho.modelo_mudou(so_elas=mudados <= {"VistaDesenho"})
         if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             from estructo.desenho import folha as fl
@@ -5021,6 +5064,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         propriedades.setEnabled(bool(sel))
         if ident in sel:                             # R.15: a calculadora do elemento com os resultados dele
             self.acao_verificacao(menu, ident, len(sel) == 1)
+            self.acao_armaduras(menu, ident, len(sel) == 1)       # R.16: o editor de armaduras dele
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
@@ -5039,6 +5083,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu.addMenu(self.layers.menu(menu))         # IU.LM1
         if self.conjuntos.tem_aco():                 # MET.26
             menu.addMenu(self.conjuntos.menu(menu))
+        menu.addMenu(self.grupos.menu(menu))         # MET.22g
+        self.vistas_desenho.no_menu(menu)
         cortes = [i for i in tudo if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1q: o corte escolhido no 3D
             menu.addSeparator()
@@ -5894,6 +5940,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            for v in self._vistas_3d():
+                v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
+            for x in self.janelas_3d:
+                if shiboken6.isValid(x):
+                    x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
@@ -6340,6 +6391,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         janela.ligar_propriedades(self.inspector)                              # MET.27
         janela.propriedades.aplicado.connect(self._aplicar_propriedades)
@@ -6350,6 +6402,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
+
+    def menu_da_vista_de_trabalho(self, janela, ident: str) -> QMenu:
+        """MET.30: o botão direito numa peça da vista de trabalho ou do 3D dela: o desenho da peça e o conjunto."""
+        if ident not in janela.selecao:
+            janela.definir_selecao(frozenset({ident}))
+            janela.elementoClicado.emit(ident, False)
+        menu = QMenu(janela)
+        menu.setObjectName("menuVistaTrabalho")
+        self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if self.conjuntos.tem_aco():
+            menu.addMenu(self.conjuntos.menu(menu))
+        return menu
 
     def soldar_pecas(self):
         """MET.25: as peças de aço selecionadas, soldadas num conjunto, numa peça composta ou na obra."""
@@ -6389,6 +6453,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
         return janela
+
+    def abrir_exportar_cnc(self, marcas=()):
+        """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
+        from estructo_ui.janelas import exportar_cnc
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        return exportar_cnc.abrir(self.projeto, e, self, marcas)
 
     def abrir_nos_e_barras(self):
         """MET.20g: a estrutura inteira em 3D, para lançar por nós e barras; aproveita a janela que já está aberta."""

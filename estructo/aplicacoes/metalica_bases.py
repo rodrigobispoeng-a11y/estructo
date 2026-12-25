@@ -35,6 +35,7 @@ from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
 IGUAL = 6.0                      # mm: a mesma base
+MESMA_ESPESSURA = 0.6            # mm: a placa de 1" ora é 25, ora 25,4
 NA_BORDA = 0.04                  # do tamanho da obra: o pilar é do contorno
 
 
@@ -74,13 +75,15 @@ class Base:
 
 def _iguais(a: Base, b: Base) -> int | None:
     """0 ou 1 (meia volta) se são a mesma base."""
-    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares)] or abs(a.altura - b.altura) > IGUAL:
+    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares)] or abs(a.altura - b.altura) > IGUAL or \
+            sorted(p.perfil for p in a.pilares) != sorted(p.perfil for p in b.pilares):
         return None
     for giro in (0, 1):
         s = -1.0 if giro else 1.0
         if _mesmos(a.bloco, [(s * x, s * y) for x, y in b.bloco]) and \
-                all(any(_mesmos(c[0], [(s * x, s * y) for x, y in d[0]]) for d in b.chapas) for c in a.chapas) and \
-                _mesmos([p[0][:2] for p, _d, _n in a.chumbadores], [s * p[0][:2] for p, _d, _n in b.chumbadores]) and \
+                all(any(_mesmos(c[0], [(s * x, s * y) for x, y in d[0]]) and abs((c[2] - c[1]) - (d[2] - d[1])) < MESMA_ESPESSURA for d in b.chapas)
+                    for c in a.chapas) and \
+                _mesmos([(*p[0], p[:, 2].min()) for p, _d, _n in a.chumbadores], [(s * p[0][0], s * p[0][1], p[0][2], p[:, 2].min()) for p, _d, _n in b.chumbadores]) and \
                 Counter(n for _p, _d, n in a.chumbadores) == Counter(n for _p, _d, n in b.chumbadores):
             return giro
     return None
@@ -429,9 +432,15 @@ def detalhes(o, cena: mc.Cena, lista: list[Base]) -> list:
 
 
 def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
-    b = bs[0]
     f = _Folha(ESCALA_DA_BASE)
     f.em(0.0, 0.0)
+    desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)")
+    marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
+    return _documento(f, f"Base {numero:02d}", LIGACOES, ordem, pecas=sorted(marcas))
+
+
+def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "") -> None:
+    """A planta da base com as cotas e, ao lado, a vista com os chumbadores."""
     _planta_da_base(f, b)
     xs, ys = zip(*b.bloco)
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -481,7 +490,8 @@ def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
         corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1 + 1.0 * f.mm * m)
     # a chapa e o grout
     letra = _letra_da_vista(numero)
-    mv.marca_de_vista(f, (x1 / m + 2.3 * passo, (y0 + 0.35 * (y1 - y0)) / m), (-1.0, 0.0), letra)
+    if com_vista:
+        mv.marca_de_vista(f, (x1 / m + 2.3 * passo, (y0 + 0.35 * (y1 - y0)) / m), (-1.0, 0.0), letra)
     p = b.pilares[0]
     perna = o.r_solda(p, b)
     mesa = min(((v[0], v[1]) for v in _secao(b, p)), key=lambda v: (v[1], v[0]))
@@ -489,10 +499,11 @@ def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
     alvo = f.p(mesa)
     _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), perna)
     baixo = y0 / m - 3.0 * passo
-    mv.titulo(f, f"DETALHE BASE {numero:02d}", (x0 / m - 0.2 * passo, baixo - 0.6 * passo))
-    marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
-    _vista(f, o, b, letra, x1 / m + 2.3 * passo + 50.0 * f.mm + 3.2 * passo, y0 / m, baixo - 0.6 * passo)
-    return _documento(f, f"Base {numero:02d}", LIGACOES, ordem, pecas=sorted(marcas))
+    if not titulo:
+        return
+    mv.titulo(f, titulo, (x0 / m - 0.2 * passo, baixo - 0.6 * passo))
+    if com_vista:
+        _vista(f, o, b, letra, x1 / m + 2.3 * passo + 50.0 * f.mm + 3.2 * passo, y0 / m, baixo - 0.6 * passo)
 
 
 def _letra_da_vista(numero: int) -> str:
@@ -653,7 +664,8 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
             q = f.p((max(v[1] for v in c[0]), c[2]))
             mv.chamada(f, [o.cena.nome(ar[0][0]), "(TÍP.)"], q, (q[0] + 5.0 * f.mm, q[1] + 4.5 * f.mm), 1.0)
     mv.chamada(f, ["VER INDICAÇÃO DO PILAR", "NA PLANTA DE LOCAÇÃO"], alvo, (alvo[0] + 6.0 * f.mm + max(0.0, f.p((hy[-1] if hy else 0, 0))[0] - alvo[0]), alto + 0.35 * passo), 1.0)
-    mv.titulo(f, f"VISTA {letra}", (esq + 0.35 * (y1 - y0) / m, base_do_titulo))
+    if letra:
+        mv.titulo(f, f"VISTA {letra}", (esq + 0.35 * (y1 - y0) / m, base_do_titulo))
 
 
 def _curva(q) -> list:

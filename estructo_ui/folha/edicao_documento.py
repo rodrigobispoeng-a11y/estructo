@@ -282,6 +282,19 @@ PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
+    # o que outro editor troca (MET.30: o das peças metálicas): botão do ribbon → ferramenta, e o painel de propriedades
+    ferramentas_do_ribbon = FERRAMENTA_DO_ID
+
+    def criar_ribbon(self, extra):
+        doc = getattr(self.vista, "doc", None)
+        return ribbon_do_editor(extra, getattr(doc, "tipo", ""), protendida=isinstance(getattr(doc, "aplicacao", None), dict) and "protensao" in doc.aplicacao)
+
+    def acoes_proprias(self) -> dict:
+        return {}
+
+    def criar_propriedades(self):
+        from estructo_ui.folha.propriedades_editor import PainelPropriedades
+        return PainelPropriedades(self.vista, self)
 
     def preparar_documento_no_editor(self) -> None:
         """O documento recém-posto na vista fica como o editor de armaduras abre: só os níveis dos ferros e o da
@@ -332,10 +345,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
                              "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None,
                              "traspasse_cm": None}
-        doc = self.vista.doc if getattr(self, "vista", None) is not None else None
-        self.ribbon = ribbon_do_editor(extra_desfazer, getattr(doc, "tipo", "") if doc is not None else "",
-                                       protendida=isinstance(getattr(doc, "aplicacao", None), dict)
-                                       and "protensao" in doc.aplicacao)
+        self.ribbon = self.criar_ribbon(extra_desfazer)
         self.ribbon.setObjectName("ribbonEditorArmaduras")
         if "Protensão" in self.ribbon.nomes_das_abas():      # a viga protendida abre na aba dos cabos (23/11/2026)
             self.ribbon.setCurrentIndex(self.ribbon.nomes_das_abas().index("Protensão"))
@@ -370,7 +380,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "prot_secoes_eixos": lambda: self.pedir_protensao({"tipo": "secoes_eixos"}),
                  "prot_gerar_cabos": self.gerar_cabos_da_viga,
                  "prot_diagramas": self.diagramas_da_protendida,
-                 **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
+                 **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}, **self.acoes_proprias()}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
                          "levar_ao_nivel": "levarAoNivel", "linha_em_ferro": "linhaEmFerro",
@@ -378,15 +388,15 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                          **{f"extra{k}": n for k, (_t, n, _a) in enumerate(extra_desfazer)}}
         for chave, botao in self.ribbon.botoes.items():
             local = chave.split(".", 1)[1]
-            if local == "selecionar" or local in FERRAMENTA_DO_ID:
+            if local == "selecionar" or local in self.ferramentas_do_ribbon:
                 botao.setCheckable(True)
                 self.grupo.addButton(botao)
             if local == "selecionar":
                 botao.setObjectName("ferramentaSelecionar")
                 botao.setChecked(True)
                 self.botao_selecionar = botao
-            elif local in FERRAMENTA_DO_ID:
-                nome = FERRAMENTA_DO_ID[local]
+            elif local in self.ferramentas_do_ribbon:
+                nome = self.ferramentas_do_ribbon[local]
                 botao.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
                 self.botoes[nome] = botao
             elif local in nomes_antigos:
@@ -416,8 +426,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         lateral = QVBoxLayout(self.barra_lateral)
         lateral.setContentsMargins(0, 0, 0, 0)
         # pedido do Eng. Rodrigo (23/11/2026): as propriedades do selecionado na barra lateral, editáveis na hora
-        from estructo_ui.folha.propriedades_editor import PainelPropriedades
-        self.propriedades = PainelPropriedades(self.vista, self)
+        self.propriedades = self.criar_propriedades()
         lateral.addWidget(self.propriedades)
         # P.15d2: armadura adotada × calculada por posição, refeita a cada edição; some sem exigência guardada
         from estructo_ui.janelas.conferencia_armadura import TabelaConferencia
@@ -537,8 +546,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if local == "liberar_tqs":
             self.liberar_tqs()
             return
-        if local in FERRAMENTA_DO_ID:
-            self.usar(FERRAMENTA_DO_ID[local])
+        if local in self.ferramentas_do_ribbon:
+            self.usar(self.ferramentas_do_ribbon[local])
         elif local in acoes:
             acoes[local]()
 

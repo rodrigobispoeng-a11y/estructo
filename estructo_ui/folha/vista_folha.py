@@ -548,7 +548,7 @@ class VistaFolha(VistaDesenho2D):
         """07/12/2026: o carimbo do template particular do escritório (quadros, logotipo, rótulos e revisões)."""
         from estructo.desenho import carimbo as cb
         from estructo.desenho import template_escritorio as te
-        if not te.disponivel(self.criterios):
+        if p.faixa or not te.disponivel(self.criterios):
             return
         try:
             from estructo_ui.folha.desenho_vista import grupo_do_carimbo

@@ -716,10 +716,47 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     return saida
 
 
+# MET.22e: a faixa no pé do A3 e do A4 da fabricação metálica. célula: (rótulo, x0, y0, x1, y1) em mm de uma faixa de 265 × 24
+FAIXA: dict[str, tuple[str, float, float, float, float]] = {
+    "obra": ("OBRA", 0.0, 16.0, 125.0, 24.0), "autores_lista": ("AUTOR DO PROJETO", 125.0, 16.0, 240.0, 24.0),
+    "cliente": ("PROPRIETÁRIO", 0.0, 8.0, 125.0, 16.0), "codigo": ("ARQUIVO", 125.0, 8.0, 195.0, 16.0),
+    "data": ("DATA", 195.0, 8.0, 220.0, 16.0), "revisao": ("REVISÃO", 220.0, 8.0, 240.0, 16.0),
+    "titulo": ("ASSUNTO", 0.0, 0.0, 195.0, 8.0), "escala": ("ESCALA", 195.0, 0.0, 220.0, 8.0),
+    "formato": ("FORMATO", 220.0, 0.0, 240.0, 8.0), "numero": ("FOLHA", 240.0, 0.0, 265.0, 24.0),
+}
+
+
+def desenhar_faixa(papel, dados: dict) -> list[ElementoCarimbo]:
+    x0, y0, x1, y1 = papel.carimbo
+    sx, sy = (x1 - x0) / 265.0, (y1 - y0) / 24.0
+    cel = {k: (x0 + a * sx, y0 + b * sy, x0 + c * sx, y0 + d * sy) for k, (_r, a, b, c, d) in FAIXA.items()}
+    saida = [ElementoCarimbo("linha", [a, b]) for a, b in _linhas_das_celulas(list(cel.values()))]
+    manuais = set(dados.get("manuais", ()))
+    for campo, (rotulo, *_r) in FAIXA.items():
+        a, b, c, d = cel[campo]
+        valor = dados.get(campo, "")
+        if campo == "titulo":
+            valor = " - ".join(x for x in valor if x)
+        elif campo == "autores_lista":
+            valor = " / ".join(_autor(x)[0] for x in valor)
+        elif campo == "revisao":
+            valor = "" if valor == "—" else valor                # ainda não emitida
+        t, h = ajustar(rotulo, c - a, 1.5, FATOR_ESCRITORIO)
+        saida.append(ElementoCarimbo("texto", [(a + FOLGA_X, d - 1.0 - h)], t, h, campo, True))
+        grande = campo == "numero"
+        t, h = ajustar(str(valor or "").upper(), c - a, H_FOLHA if grande else H_VALOR if campo == "titulo" else H_ROTULO, FATOR_ESCRITORIO)
+        if t:
+            x = (a + c - len(t) * FATOR_ESCRITORIO * h) / 2 if grande else a + FOLGA_X
+            saida.append(ElementoCarimbo("texto", [(x, (b + d - h) / 2 if grande else b + 1.2)], t, h, campo, manual=campo in manuais))
+    return saida
+
+
 def desenhar(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:
     """Linhas e textos do carimbo no papel (mm): o do escritório (P.7m5) ou o provisório (P.7b)."""
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
+    if papel.faixa:
+        return desenhar_faixa(papel, dados)
     if c.modelo_carimbo == "Escritório":
         return desenhar_escritorio(papel, dados, c)
     cel = celulas(papel)

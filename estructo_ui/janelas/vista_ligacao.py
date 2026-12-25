@@ -12,6 +12,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage
 from vtkmodules.util.numpy_support import numpy_to_vtk
 
+from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo_ui.mef import cena
@@ -123,24 +124,53 @@ def _caixa(lo, hi, grupo: str, nome: str) -> Corpo:
     return Corpo(grupo, nome, p, f, ln, np.zeros((0, 2), int))
 
 
+def _gancho(c: bp.Chumbador, z0: float, d: float) -> list:
+    """A dobra de 180° do J, virada para o eixo do pilar para não furar a face do bloco, e a ponta reta de 4 diâmetros."""
+    r, para = (c.ancoragem.pino / 1000 + d) / 2, -np.array([c.centro[0], c.centro[1], 0.0])
+    n = np.linalg.norm(para)
+    u, z = para / n if n > 1e-6 else np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    a = np.linspace(0, np.pi, 9)
+    eixo = c.centro + z0 * z + r * ((1 - np.cos(a))[:, None] * u - np.sin(a)[:, None] * z)
+    pontos = [*eixo, eixo[-1] + 4 * d * z]
+    b = 2 * np.pi * np.arange(12) / 12
+    saida = []
+    for p, q in zip(pontos, pontos[1:]):
+        t = (q - p) / np.linalg.norm(q - p)
+        v = np.cross(z, u)
+        saida.append(_prisma(p, q, d / 2 * (np.cos(b)[:, None] * v + np.sin(b)[:, None] * np.cross(t, v))))
+    return saida
+
+
 def _corpos_da_base(b: bp.Base) -> list[Corpo]:
-    """Bloco, argamassa, chumbadores com porca e arruela nas duas pontas e a placa de cisalhamento; não acompanham a deformada."""
+    """Bloco, argamassa, chumbadores com a ponta do tipo deles e a placa de cisalhamento; não acompanham a deformada."""
     en, z = b.argamassa / 1000, np.array([0.0, 0.0, 1.0])
     meia = lambda x, y: np.array([x, y]) / 2000  # noqa: E731
     (x, y), (gx, gy) = meia(b.bx, b.by), meia(min(b.bx, b.lx + b.argamassa), min(b.by, b.ly + b.argamassa))
     s = [_caixa((-x, -y, -en - b.altura / 1000), (x, y, -en), CONCRETO, "Bloco"), _caixa((-gx, -gy, -en), (gx, gy, 0.0), CONCRETO, "Argamassa")]
     vazio = np.zeros((0, 2), int)
     for c in b.chumbadores:
-        q, d = c.disposicao, c.d / 1000
+        (larg, ta), d = c.arruela, c.d / 1000
 
         def disco(r: float, k: int, fase: float = 0.0) -> np.ndarray:
             a = 2 * np.pi * np.arange(k) / k + fase
             return r * np.column_stack([np.cos(a), np.sin(a), 0 * a])
-        topo, pe, ta = b.t / 1000, -en - c.embutimento / 1000, q.t_arruela / 1000
-        lado = disco(q.lado_arruela / 2000 * 2 ** 0.5, 4, np.pi / 4)
-        partes = [(topo, topo + ta, lado), (topo + ta, topo + ta + d, disco(0.866 * d, 6)), (pe, topo + ta + 1.6 * d, disco(d / 2, 12)),
-                  (pe + 0.5 * d, pe + 1.5 * d, disco(0.866 * d, 6)), (pe + 1.5 * d, pe + 1.5 * d + ta, lado)]
-        p, f, ln = _juntar([_prisma(c.centro + a * z, c.centro + e * z, contorno) for a, e, contorno in partes])
+        topo, pe, ta = b.t / 1000, -en - c.embutimento / 1000, ta / 1000
+        lado = disco(larg / 2000 * 2 ** 0.5, 4, np.pi / 4)
+        tipo, fuste = c.ancoragem.tipo if c.ancoragem else anc.NBR8800, disco(d / 2, 12)
+        if tipo in (anc.PARABOLT, anc.QUIMICO):
+            lado = disco(larg / 2000, 20)
+        baixo = pe if tipo != anc.GANCHO else pe + d + c.ancoragem.pino / 2000
+        partes = [(topo, topo + ta, lado), (topo + ta, topo + ta + d, disco(0.866 * d, 6)), (baixo, topo + ta + 1.6 * d, fuste)]
+        if tipo == anc.NBR8800:
+            partes += [(pe + 0.5 * d, pe + 1.5 * d, disco(0.866 * d, 6)), (pe + 1.5 * d, pe + 1.5 * d + ta, lado)]
+        elif tipo == anc.QUIMICO:
+            partes.append((pe, -en, disco(c.furo / 2000, 20)))                            # o furo cheio de resina
+        elif tipo == anc.PARABOLT:
+            partes += [(pe + 0.2 * d, pe + 1.8 * d, disco(0.58 * d, 12)), (pe - 0.8 * d, pe + 0.2 * d, disco(0.56 * d, 12))]       # luva de expansão e cone
+        prismas = [_prisma(c.centro + a * z, c.centro + e * z, contorno) for a, e, contorno in partes]
+        if tipo == anc.GANCHO:
+            prismas += _gancho(c, baixo, d)
+        p, f, ln = _juntar(prismas)
         s.append(Corpo(CHUMBADORES, c.nome, p, f, ln, vazio))
     if b.chave is not None:
         t, w = meia(b.chave.t, b.chave.largura)

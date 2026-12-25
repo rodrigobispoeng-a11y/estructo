@@ -1,6 +1,7 @@
-"""Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b) e nó de treliça (MET.14c).
+"""Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c) e
+chumbadores em J, parabolt e químico (MET.10d).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|chumbadores. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtGui import QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
@@ -61,6 +63,21 @@ def main(saida: Path, qual: str) -> None:
         c.abas.setCurrentWidget(c.parafusos)
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
+    if qual == "chumbadores":
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+        for tipo in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO):
+            c.modos.setCurrentIndex(0)
+            c.tipo_chumbador.setCurrentIndex(c.tipo_chumbador.findData(tipo))
+            c.atualizar_previa()
+            c.escolher_item(cj.CHUMBADORES)
+            foto(f"met-10d-{tipo}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver_forcas.setChecked(True)
+            c.escolher(vl.CONCRETO, anc.ELEMENTO)
+            foto(f"met-10d-{tipo}-verificacao")
+        c.exportador.exportar_pdf(str(saida / "met-10d-memorial.pdf"))
         os._exit(0)
     base(bp.ATRITO)
     c.escolher_item(cj.CHUMBADORES)

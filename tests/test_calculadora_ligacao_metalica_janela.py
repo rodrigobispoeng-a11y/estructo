@@ -228,3 +228,34 @@ def test_corpos_tem_todas_as_pecas_na_largura_e_na_espessura():
 def test_cores_do_uso_nas_faixas():
     assert len({vl.cor_do_uso(v) for v in (0.3, 0.8, 0.97, 1.2)}) == 4
     assert vl.cor_do_uso(0.59) == vl.cor_do_uso(0.0) and vl.cor_do_uso(0.61) == vl.cor_do_uso(0.94)
+
+
+def test_chumbadores_em_j_parabolt_e_quimico(calc):
+    anc = cj.anc
+    _tipo(calc, lt.BASE)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.aco_chumbador.currentText() == "ASTM A36" and calc.fissurado.isHidden() and calc.dados().ancoragem is None
+    trocar = lambda t: calc.tipo_chumbador.setCurrentIndex(calc.tipo_chumbador.findData(t))  # noqa: E731
+    trocar(anc.QUIMICO)
+    a = calc.dados().ancoragem
+    assert a.aco.nome == "ASTM A193 B7" and a.tau == (4.5, 1.4) and not calc.tau_cr.isHidden() and calc.nrk_p.isHidden()
+    calc.fendilhamento.setChecked(False)
+    assert calc.calcular(), calc.erro.text()
+    assert "D-3058" in calc.nota.text() and "resina" in calc.nota.text() and "0,3 mm" in calc.nota.text() and "D-3056" not in calc.nota.text()
+    assert calc.concreto.item(0, 0).text() == "Ancoragem" and calc.chumbadores.rowCount() == 4
+    calc.escolher(vl.CONCRETO, anc.ELEMENTO)
+    calc.fissurado.setChecked(False)
+    assert calc.fendilhamento.isHidden()
+    trocar(anc.PARABOLT)
+    calc.d_chumbador.setCurrentIndex(calc.d_chumbador.findData(10.0))
+    p = calc.dados()
+    assert (p.embutimento, p.ancoragem.nrk_p) == (60, 18) and calc.tau_cr.isHidden() and calc.aco_chumbador.isHidden()
+    calc.fissurado.setChecked(True)
+    assert calc.dados().ancoragem.nrk_p == 9.5
+    trocar(anc.GANCHO)
+    assert calc.dados().ancoragem.gama_inst == 1 and calc.atualizar_previa(), calc.erro.text()
+    j = next(c for c in calc.vista.lista if c.grupo == vl.CHUMBADORES)
+    fundo = -(calc.argamassa.value() + calc.embutimento.value()) / 1000
+    assert j.p[:, 2].min() == pytest.approx(fundo, abs=0.002)                               # o fundo do gancho está no embutimento
+    trocar(anc.NBR8800)
+    assert calc.dados().ancoragem is None and calc.d_chumbador.currentData() in cj.bp.TABELA_18 and calc.atualizar_previa()

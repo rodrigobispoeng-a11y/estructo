@@ -329,15 +329,15 @@ def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: l
         mapa.concreto.append((L.novo(solo(n4), placa, eixo, lg.Lei(0.0, kc * s, corte)), int(k), float(s)))
     ang = 2 * np.pi * (np.arange(8) + 0.39) / 8
     for c in b.chumbadores:
-        q, d = c.disposicao, c.d / 1000
-        raio = (q.furo + q.lado_arruela) / 4000                                          # entre a borda do furo e a da arruela especial
+        d, (lado, ta), (ft_rd, fv_rd, fub) = c.d / 1000, c.arruela, c.resistencia
+        raio = (c.furo + lado) / 4000                                          # entre a borda do furo e a da arruela especial
         p = lg.ponto(chapa, c.centro + raio * (np.cos(ang)[:, None] * eixo[1] + np.sin(ang)[:, None] * eixo[2]), t / 2 * Z)
         # comprimento livre: 8·d no concreto, argamassa, placa, arruela e meia porca (EN 1993-1-8, 6.2.6.12)
-        livre = 8.4 * d + (b.argamassa + b.t + q.t_arruela) / 1000
-        puxa = L.novo(solo(p.nos), p, eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(c.d) / livre, 0.0, 0.0, fy_abre=lig.tracao(0, c.d, bp.A36).rd))
+        livre = 8.4 * d + (b.argamassa + b.t + ta) / 1000
+        puxa = L.novo(solo(p.nos), p, eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(c.d) / livre, 0.0, 0.0, fy_abre=ft_rd))
         # o cortante entra no plano médio: a flexão do chumbador até a arruela já está na resistência (6.7.2.5)
-        corta = L.novo(solo(p.nos), replace(p, e=np.zeros(3)), eixo, lg.Lei(0.0, 0.0, 8 * d * d * bp.A36.fub * 1000 / 0.016,
-                                                                           fy_corte=lig.corte(0, c.d, bp.A36).rd)) if b.cortante == bp.ARRUELAS else None
+        corta = L.novo(solo(p.nos), replace(p, e=np.zeros(3)), eixo, lg.Lei(0.0, 0.0, 8 * d * d * fub * 1000 / 0.016,
+                                                                           fy_corte=fv_rd)) if b.cortante == bp.ARRUELAS else None
         mapa.chumbadores[c.nome] = puxa, corta
     if b.cortante == bp.CHAVE:
         fundo = -(t / 2 + (b.chave.altura + b.argamassa) / 2000)                          # no meio do concreto que a placa comprime
@@ -407,7 +407,7 @@ def _sem_choque(g: Ligacao) -> None:
     lista = []
     for c in g.base.chumbadores if g.base else ():
         for p in g.pecas:                                                                 # a arruela especial tem de assentar na placa
-            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.disposicao.lado_arruela / 2000):
+            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.arruela[0] / 2000):
                 raise LigacaoInvalida(f"a arruela do chumbador {c.nome} bate na peça «{p.nome}»: afaste-o dela")
     for b in g.parafusos:
         n, d = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo), b.d / 1000
@@ -620,7 +620,7 @@ def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Map
         v = float(np.linalg.norm(q.sum(axis=0))) + torcao / raio
     return bp.EsforcoBase(total, (float(centro[0]), float(centro[1])), float(n @ p) / total / 1000 if total > 1e-9 else 0.0, float(p.max()) / 1000, campo,
                           {k: (max(0.0, float(f[i, 0])), 0.0 if j is None else float(np.linalg.norm(f[j, 1:]))) for k, (i, j) in mapa.chumbadores.items()},
-                          v)
+                          v, {k: tuple(-f[j, 1:] @ _base(Z)[1:, :2]) for k, (_, j) in mapa.chumbadores.items() if j is not None})
 
 
 def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:

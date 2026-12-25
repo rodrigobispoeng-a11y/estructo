@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
@@ -90,6 +91,7 @@ class Parametros:
     fck: float = 25.0
     argamassa: float = 40.0
     cortante: str = bp.ATRITO
+    ancoragem: anc.Ancoragem | None = None                  # em J, parabolt ou químico (diâmetro e hef são os de `furos` e `embutimento`); nada = Tabela 18
     chave_altura: float = 120.0
     chave_largura: float = 150.0
     chave_t: float = 19.0
@@ -252,6 +254,34 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     if tipo in (TOPO, SOLDADA):
         p.enrijecedores = _chapa(0.8 * tf)
     return p
+
+
+def _conferir_ancoragem(a: anc.Ancoragem, n: int) -> None:
+    if a.d not in anc.DIAMETROS[a.tipo]:
+        raise LigacaoInvalida("escolha um dos diâmetros da lista para este tipo de chumbador")
+    if not 2 <= n <= 9:
+        raise LigacaoInvalida("a base tem de ter de 2 a 9 chumbadores: a EN 1992-4 só trata de grupos de até três por três")
+    if a.d > a.aco.d_max:
+        raise LigacaoInvalida(f"o aço {a.aco.nome} não vale para este diâmetro")
+    if a.tipo == anc.GANCHO and a.reto <= 0:
+        raise LigacaoInvalida("o embutimento não deixa trecho reto acima do gancho: aumente-o")
+    if a.tipo == anc.PARABOLT and a.nrk_p <= 0:
+        raise LigacaoInvalida("informe a resistência ao arrancamento do parabolt, do catálogo do fabricante")
+    if a.tipo == anc.QUIMICO and not 0 < a.tau[1] <= a.tau[0]:
+        raise LigacaoInvalida("a aderência da resina no concreto fissurado tem de ser positiva e não maior que a do concreto sem fissura")
+
+
+def ancorar(p: Parametros, tipo: str) -> None:
+    """Troca os chumbadores da base sugerida para `tipo`, com o diâmetro, o aço e o embutimento usuais dele."""
+    if tipo == anc.NBR8800:
+        return
+    k = 0 if p.furos.d < 25 else 1 if p.furos.d < 30 else 2
+    d = {anc.GANCHO: (19.05, 25.4, 31.8), anc.PARABOLT: (16.0, 20.0, 24.0), anc.QUIMICO: (19.05, 25.4, 31.8)}[tipo][k]
+    hef = anc.PARABOLTS[d].hef if tipo == anc.PARABOLT else 10.0 * math.ceil((25 if tipo == anc.GANCHO else 12) * d / 10)
+    p.ancoragem = anc.Ancoragem(tipo, d, anc.ACOS[tipo][0], hef, nrk_p=anc.PARABOLTS[d].nrk_p[1] if tipo == anc.PARABOLT else 0.0,
+                                gama_inst=1.0 if tipo == anc.GANCHO else 1.2)
+    p.furos.d, p.furos.classe, p.embutimento = d, p.ancoragem.aco.nome, hef
+    p.bloco_h = max(p.bloco_h, 50.0 * math.ceil((hef + 100) / 50))
 
 
 def _sugerir_base(pilar: Barra) -> Parametros:
@@ -502,11 +532,14 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     """O pilar soldado na placa, com os esforços aplicados na face de baixo dela, e o bloco como apoio."""
     s, t, d = p.pilar.secao, p.t_chapa / 1000, p.furos.d
     lx, ly = p.placa_x / 1000, p.placa_y / 1000
-    if d not in bp.TABELA_18:
+    a = p.ancoragem and replace(p.ancoragem, d=d, hef=p.embutimento)
+    if a:
+        _conferir_ancoragem(a, len(p.furos.posicoes))
+    if a is None and d not in bp.TABELA_18:
         raise LigacaoInvalida("o chumbador tem de ter um dos diâmetros da Tabela 18 da NBR 8800: de 3/4\" a 2\"")
     if not p.furos.posicoes:
         raise LigacaoInvalida("a placa de base não tem chumbadores")
-    if not 4 <= len(p.furos.posicoes) <= 8:
+    if a is None and not 4 <= len(p.furos.posicoes) <= 8:
         raise LigacaoInvalida("a base tem de ter de 4 a 8 chumbadores: fora disso a Tabela 18 da NBR 8800 não vale, e com ela o arrancamento")
     if lx < s.h + 2 * p.solda_mesa / 1000 or ly < max(s.b, *(m[0] for m in s.mesas or ((s.b, 0),))):
         raise LigacaoInvalida("a placa de base é menor que o perfil do pilar com a solda")
@@ -514,7 +547,8 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
         raise LigacaoInvalida("o bloco de concreto é menor que a placa de base")
     if any(abs(x) >= p.placa_x / 2 or abs(y) >= p.placa_y / 2 for x, y in p.furos.posicoes):
         raise LigacaoInvalida("há chumbador fora da placa de base")
-    if any(math.hypot(a[0] - b[0], a[1] - b[1]) < bp.TABELA_18[d].lado_arruela for i, a in enumerate(p.furos.posicoes) for b in p.furos.posicoes[:i]):
+    medida = bp.Chumbador("", np.zeros(3), (), d, p.embutimento, a)
+    if any(math.dist(q, w) < medida.arruela[0] for i, q in enumerate(p.furos.posicoes) for w in p.furos.posicoes[:i]):
         raise LigacaoInvalida("as arruelas de dois chumbadores se sobrepõem: afaste-os")
     if p.embutimento > p.bloco_h - 50:
         raise LigacaoInvalida("o chumbador atravessa o bloco: aumente a altura do bloco ou diminua o embutimento")
@@ -526,12 +560,12 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
             raise LigacaoInvalida("a placa de cisalhamento é mais larga que a placa de base")
         if any(max(abs(c[1]), abs(c[3])) > 1e-9 for c in p.casos.values()):
             raise LigacaoInvalida("a placa de cisalhamento só leva o cortante na direção da alma: com Vy ou Mx, escolha o atrito ou os chumbadores")
-        if any(abs(x) < (p.chave_t + bp.TABELA_18[d].furo) / 2 and abs(y) < (p.chave_largura + bp.TABELA_18[d].furo) / 2 for x, y in p.furos.posicoes):
+        if any(abs(x) < (p.chave_t + medida.furo) / 2 and abs(y) < (p.chave_largura + medida.furo) / 2 for x, y in p.furos.posicoes):
             raise LigacaoInvalida("há chumbador no lugar da placa de cisalhamento: afaste-o ou diminua a largura dela")
         chave = bp.Chave(p.chave_altura, p.chave_largura, p.chave_t, p.aco_chapa.fy)
     placa = "Placa de base"
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
-        bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000)
+        bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a)
     H = t + max(1.1 * s.h, 0.25)
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
                 *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE)]

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import unidades as un
+from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
@@ -73,6 +74,12 @@ NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cord�
 
 NOTA_BASE = ("Base (D-3056): a norma dá o arrancamento do chumbador como verificado pelas disposições e pela armadura mínima do bloco da Tabela 18; o bloco e a "
              "armadura dele são dimensionados à parte, pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
+NOTA_ANCORAGEM = ("Chumbadores (D-3058): aço e concreto conferidos pela EN 1992-4, como no CYPE Connect; a armadura do bloco não entra na conta, e o bloco é dimensionado à parte, "
+                  "pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
+NOTAS_DA_ANCORAGEM = {
+    anc.GANCHO: "No gancho em J, o arrancamento conta só a aderência do trecho reto, sem a dobra. O furo da placa tem folga: as arruelas têm furo-padrão e são soldadas na placa.",
+    anc.PARABOLT: "Os valores do parabolt partem de uma avaliação técnica europeia (ETA 24/0932): troque o arrancamento pelo do produto que vai à obra e confira o aço dele.",
+    anc.QUIMICO: "A aderência da resina parte dos mínimos do ACI 318-19, para quando não há dado do produto: troque pela do catálogo da resina escolhida."}
 NOTAS_DO_CORTANTE = {bp.ATRITO: "O atrito conta só a compressão que o equilíbrio pede; quando a tração se equilibra só nos chumbadores, use arruelas soldadas ou placa de cisalhamento (6.7.2.3).",
                      bp.ARRUELAS: "As arruelas têm furo-padrão, e a solda delas na placa tem de resistir ao Fv,Rd do chumbador (6.7.2.5).",
                      bp.CHAVE: "A placa de cisalhamento tem solda de penetração total na placa de base, e a armadura do bloco tem de segurar o concreto na frente dela (6.7.2.4)."}
@@ -227,13 +234,26 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.mesa_colunas.setToolTip("Distância de cada fila à ponta da viga, separadas por ponto e vírgula; repetem-se do outro lado")
 
         self.placa_x, self.placa_y = mm(100, 3000, 400, 0), mm(100, 3000, 300, 0)
-        self.d_chumbador = QComboBox()
-        for d in bp.TABELA_18:
-            self.d_chumbador.addItem(self._bitola(d), d)
+        self.tipo_chumbador, self.d_chumbador, self.aco_chumbador = QComboBox(), QComboBox(), QComboBox()
+        for chave, rotulo in anc.TIPOS.items():
+            self.tipo_chumbador.addItem(rotulo, chave)
+        self._listar_chumbadores(anc.NBR8800)
+        self.fissurado = QCheckBox("Concreto fissurado")
+        self.fissurado.setChecked(True)
+        self.fissurado.setToolTip("Desmarque só se o concreto em volta dos chumbadores fica comprimido em serviço")
+        self.fendilhamento = QCheckBox("Conferir o fendilhamento do bloco")
+        self.fendilhamento.setChecked(True)
+        self.fendilhamento.setToolTip("Dispensado pela EN 1992-4 (7.2.1.7) com concreto fissurado e armadura do bloco que limita as fissuras a 0,3 mm")
+        self.tau_ucr, self.tau_cr = campo_numero(0.5, 40, 4.5, 1, "MPa"), campo_numero(0.5, 40, 1.4, 1, "MPa")
+        self.nrk_p, self.gama_inst = campo_numero(0.1, 1000, 10, 1, "kN"), campo_numero(1.0, 1.4, 1.2, 1)
+        for w in (self.tau_ucr, self.tau_cr):
+            w.setToolTip("Aderência característica da resina com a haste, do catálogo do produto (τRk)")
+        self.nrk_p.setToolTip("Valor característico do catálogo do produto (NRk,p), no concreto escolhido acima")
+        self.gama_inst.setToolTip("Coeficiente do produto para a instalação (γinst): 1,0; 1,2 ou 1,4")
         self.chumbador_x, self.chumbador_y = QLineEdit(), QLineEdit()
         for w, onde in ((self.chumbador_x, "da alma"), (self.chumbador_y, "das mesas")):
             w.setToolTip(f"Distância de cada fila ao eixo do pilar na direção {onde}, com sinal, separadas por ponto e vírgula")
-        self.embutimento = mm(100, 3000, 450, 0)
+        self.embutimento = mm(40, 3000, 450, 0)
         self.embutimento.setToolTip("Da face do bloco à ponta do chumbador")
         self.cortante = QComboBox()
         for chave, rotulo in bp.CORTANTE.items():
@@ -319,9 +339,10 @@ class CalculadoraLigacaoMetalica(QWidget):
                 ("Entre colunas nas mesas", self.gabarito_mesa), ("Entre furos", self.entre_furos), ("Do furo à ponta", self.ponta))),
             SOLDAS: secao_formulario("Soldas de filete", "◣", (
                 ("Perna nas mesas", self.perna_mesa), ("Perna nas almas e chapas", self.perna_alma), ("Eletrodo", self.eletrodo))),
-            CHUMBADORES: secao_formulario("Chumbadores ASTM A36", "⚓", (
-                ("Diâmetro", self.d_chumbador), ("Filas na direção da alma (mm)", self.chumbador_x), ("Filas na direção das mesas (mm)", self.chumbador_y),
-                ("Embutimento no concreto", self.embutimento))),
+            CHUMBADORES: secao_formulario("Chumbadores", "⚓", (
+                ("Tipo", self.tipo_chumbador), ("Diâmetro", self.d_chumbador), ("Aço", self.aco_chumbador), ("Filas na direção da alma (mm)", self.chumbador_x), ("Filas na direção das mesas (mm)", self.chumbador_y),
+                ("Embutimento no concreto", self.embutimento), ("", self.fissurado), ("", self.fendilhamento), ("Aderência sem fissura", self.tau_ucr),
+                ("Aderência fissurado", self.tau_cr), ("Arrancamento", self.nrk_p), ("Segurança de instalação", self.gama_inst))),
             CORTANTE: secao_formulario("Cortante na base", "⇆", (
                 ("Passa por", self.cortante), ("Altura da placa de cisalhamento", self.chave_altura), ("Largura", self.chave_largura),
                 ("Espessura", self.chave_t))),
@@ -428,7 +449,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.parafusos = _tabela("tabelaParafusosLigacao", ("Parafuso", "Tração", "Corte", "Ut", "Uv", "Ut+v", "Uc", "Caso", "Situação"))
         self.soldas = _tabela("tabelaSoldasLigacao", ("Cordão", "a (mm)", "Força", "Ângulo", "Uso", "Caso", "Situação"))
         self.chumbadores = _tabela("tabelaChumbadoresLigacao", ("Chumbador", "Tração", "Corte", "Ut", "Uv", "Caso", "Situação"))
-        self.concreto = _tabela("tabelaConcretoLigacao", ("Peça", "Verificação", "Solicitante", "Resistente", "Uso", "Caso", "Situação"))
+        self.concreto = _tabela("tabelaConcretoLigacao", ("Peça", "Verificação", "Solicitante", "Resistente", "Uso", "Caso", "Situação"), larga=1)
         for j, dica in enumerate(("", "Força de tração", "Força cortante no plano mais carregado", "Aproveitamento na tração",
                                   "Aproveitamento no corte", "Tração e corte combinados", "Pressão de contato no furo")):
             self.parafusos.horizontalHeaderItem(j).setToolTip(dica)
@@ -506,8 +527,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                   PARAFUSOS: f"{self.diametro.currentText()} {self.classe.currentText()}", CHAPA: self.t_chapa.text(),
                   SOLDAS: f"perna {self.perna_alma.text()}", ENRIJECEDORES: self.enrijecedores.text(), ANALISE: self.elemento.text(),
                   BARRAS: f"{self.barras.rowCount()}",
-                  CHUMBADORES: f"{self.d_chumbador.currentText()} ASTM A36", BLOCO: f"fck {self.fck.text()}",
-                  CORTANTE: {bp.ATRITO: "atrito", bp.ARRUELAS: "arruelas soldadas", bp.CHAVE: "placa de cisalhamento"}[self.cortante.currentData()]}
+                  CHUMBADORES: f"{self.d_chumbador.currentText()} {anc.CURTO[self.tipo_chumbador.currentData()]}", BLOCO: f"fck {self.fck.text()}",
+                  CORTANTE: {bp.ATRITO: "atrito", bp.ARRUELAS: "chumbadores", bp.CHAVE: "placa de cisalhamento"}[self.cortante.currentData()]}
         for k, i in self._itens.items():
             i.setText(0, f"{i.text(0).split('  ·  ')[0]}  ·  {textos[k]}")
 
@@ -525,11 +546,18 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _ligar(self, entrada: QWidget) -> None:
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
-        for w in (self.aco_viga, self.aco_pilar, self.aco_chapa, self.diametro, self.classe, self.aperto, self.eletrodo, self.d_chumbador, self.cortante, self.aco_barras):
+        for w in (self.aco_viga, self.aco_pilar, self.aco_chapa, self.diametro, self.classe, self.aperto, self.eletrodo, self.d_chumbador, self.aco_chumbador, self.cortante,
+                  self.aco_barras):
             w.currentIndexChanged.connect(self._entrada_mudou)
         for w in (self.tipo, self.viga, self.pilar):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
         self.cortante.currentIndexChanged.connect(lambda *_: self._mostrar_chave())
+        self.tipo_chumbador.currentIndexChanged.connect(lambda *_: self._trocar_chumbador())
+        self.d_chumbador.currentIndexChanged.connect(lambda *_: self._parabolt_do_catalogo(True))
+        self.fissurado.toggled.connect(lambda *_: self._parabolt_do_catalogo(False))
+        self.fissurado.toggled.connect(lambda *_: self._mostrar_chumbador())
+        for w in (self.fissurado, self.fendilhamento):
+            w.toggled.connect(self._entrada_mudou)
         for w in (self.alturas, self.colunas, self.mesa_colunas, self.chumbador_x, self.chumbador_y):
             w.textChanged.connect(self._entrada_mudou)
         self.casos.itemChanged.connect(self._casos_mudaram)
@@ -569,6 +597,54 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.ver(USO)
         self._montar_arvore()
 
+    def _listar_chumbadores(self, tipo: str) -> None:
+        """Os diâmetros e os aços do tipo."""
+        for w, itens in ((self.d_chumbador, [(self._bitola(d), d) for d in (bp.TABELA_18 if tipo == anc.NBR8800 else anc.DIAMETROS[tipo])]),
+                         (self.aco_chumbador, [(a.nome, a) for a in (anc.ACOS[tipo] if tipo != anc.NBR8800 else (bp.A36,))])):
+            w.blockSignals(True)
+            w.clear()
+            for rotulo, v in itens:
+                w.addItem(rotulo, v)
+            w.blockSignals(False)
+
+    def _escrever_chumbador(self, p: lt.Parametros) -> None:
+        """Tipo, bitola, aço, embutimento e caminho do cortante de `p` nos campos."""
+        a, tipo = p.ancoragem, self.tipo_chumbador.currentData()
+        self._listar_chumbadores(tipo)
+        self.d_chumbador.setCurrentIndex(self.d_chumbador.findData(p.furos.d))
+        self.embutimento.setValue(p.embutimento)
+        self.bloco_h.setValue(p.bloco_h)
+        self.cortante.setItemText(self.cortante.findData(bp.ARRUELAS), "Chumbadores, sem folga no furo" if tipo in (anc.PARABOLT, anc.QUIMICO) else
+                                  bp.CORTANTE[bp.ARRUELAS])
+        if a:
+            self.gama_inst.setValue(a.gama_inst)
+        self._parabolt_do_catalogo(True)
+        self._mostrar_chumbador()
+
+    def _trocar_chumbador(self) -> None:
+        if self._preenchendo:
+            return
+        p = lt.sugerir(lt.BASE, *self._barras())
+        lt.ancorar(p, self.tipo_chumbador.currentData())
+        self._preenchendo = True
+        self._escrever_chumbador(p)
+        self._preenchendo = False
+        self._entrada_mudou()
+
+    def _parabolt_do_catalogo(self, embutimento: bool) -> None:
+        q = anc.PARABOLTS.get(self.d_chumbador.currentData()) if self.tipo_chumbador.currentData() == anc.PARABOLT else None
+        if q:
+            self.nrk_p.setValue(q.nrk_p[self.fissurado.isChecked()])
+            if embutimento:
+                self.embutimento.setValue(q.hef)
+
+    def _mostrar_chumbador(self) -> None:
+        form, t = self.secoes[CHUMBADORES].layout_conteudo.itemAt(0).layout(), self.tipo_chumbador.currentData()
+        for w, sim in ((self.aco_chumbador, t != anc.PARABOLT), (self.fissurado, t != anc.NBR8800),
+                       (self.fendilhamento, t != anc.NBR8800 and self.fissurado.isChecked()), (self.tau_ucr, t == anc.QUIMICO), (self.tau_cr, t == anc.QUIMICO),
+                       (self.nrk_p, t == anc.PARABOLT), (self.gama_inst, t in (anc.PARABOLT, anc.QUIMICO))):
+            form.setRowVisible(w, sim)
+
     def _mostrar_chave(self) -> None:
         form = self.secoes[CORTANTE].layout_conteudo.itemAt(0).layout()
         for w in (self.chave_altura, self.chave_largura, self.chave_t):
@@ -602,11 +678,12 @@ class CalculadoraLigacaoMetalica(QWidget):
                      (self.enrijecedores, p.enrijecedores), (self.perna_mesa, p.solda_mesa * RAIZ2), (self.perna_alma, p.solda_alma * RAIZ2)):
             w.setValue(v)
         if p.tipo == lt.BASE:
+            lt.ancorar(p, self.tipo_chumbador.currentData())
             for w, v in ((self.placa_x, p.placa_x), (self.placa_y, p.placa_y), (self.embutimento, p.embutimento), (self.bloco_x, p.bloco_x),
                          (self.bloco_y, p.bloco_y), (self.bloco_h, p.bloco_h), (self.fck, p.fck), (self.argamassa, p.argamassa),
                          (self.chave_altura, p.chave_altura), (self.chave_largura, p.chave_largura), (self.chave_t, p.chave_t)):
                 w.setValue(v)
-            self.d_chumbador.setCurrentIndex(self.d_chumbador.findData(p.furos.d))
+            self._escrever_chumbador(p)
             self.chumbador_x.setText(_lista(sorted({x for x, _ in p.furos.posicoes})))
             self.chumbador_y.setText(_lista(sorted({y for _, y in p.furos.posicoes})))
             p.furos = lt.Furacao(self.diametro.currentData(), self.classe.currentText())        # os campos de parafuso ficam como estavam
@@ -749,10 +826,15 @@ class CalculadoraLigacaoMetalica(QWidget):
         viga, pilar = self._barras()
         a = buscar_aco(self.aco_chapa.currentData())
         fur = lambda pos: lt.Furacao(self.diametro.currentData(), self.classe.currentText(), posicoes=pos, atrito=self.aperto.currentData())  # noqa: E731
-        furos, mesa = fur([]), fur([])
+        furos, mesa, ancoragem = fur([]), fur([]), None
         if t == lt.BASE:
             xs, ys = _numeros(self.chumbador_x.text(), "Filas na direção da alma"), _numeros(self.chumbador_y.text(), "Filas na direção das mesas")
-            furos = lt.Furacao(self.d_chumbador.currentData(), bp.A36.nome, posicoes=[(x, y) for x in sorted(xs) for y in sorted(ys)])
+            d, aco, tipo = self.d_chumbador.currentData(), self.aco_chumbador.currentData(), self.tipo_chumbador.currentData()
+            if tipo != anc.NBR8800:
+                ancoragem = anc.Ancoragem(tipo, d, aco, self.embutimento.value(), self.fissurado.isChecked(), (self.tau_ucr.value(), self.tau_cr.value()),
+                                          self.nrk_p.value(), self.gama_inst.value() if tipo != anc.GANCHO else 1.0,
+                                          self.fendilhamento.isChecked())
+            furos = lt.Furacao(d, aco.nome, posicoes=[(x, y) for x in sorted(xs) for y in sorted(ys)])
         elif t == lt.TRELICA:
             furos = fur([])
         elif t != lt.SOLDADA:
@@ -773,7 +855,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             furos_mesa=mesa, enrijecedores=self.enrijecedores.value(),
             placa_x=self.placa_x.value(), placa_y=self.placa_y.value(), embutimento=self.embutimento.value(), bloco_x=self.bloco_x.value(),
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
-            cortante=self.cortante.currentData(), chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
+            cortante=self.cortante.currentData(), ancoragem=ancoragem, chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
             ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value())
 
@@ -938,7 +1020,7 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _tabelas_da_base(self) -> None:
         linhas = []
         for k in self._linhas[vl.CHUMBADORES]:
-            t = self._pior(k, "Tração no")
+            t = max((v for v in self._por_elemento[k] if v.conferencia.titulo in ("Tração no chumbador", "Arrancamento")), key=lambda v: v.conferencia.aproveitamento)
             c = next((v for v in self._por_elemento[k] if v.conferencia.titulo.startswith("Cortante")), None)
             linhas.append((k[1], self._valor(t.conferencia.sd, "kN"), self._valor(c.conferencia.sd, "kN") if c else "—", _pct(t.conferencia.aproveitamento),
                            _pct(c.conferencia.aproveitamento) if c else "—", (c if c and c.conferencia.aproveitamento > t.conferencia.aproveitamento else t).caso,
@@ -996,7 +1078,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         if self.tipo.currentData() == lt.TRELICA:
             notas.append(NOTA_TRELICA)
         if r.ligacao.base:
-            notas += [NOTA_BASE, NOTAS_DO_CORTANTE[r.ligacao.base.cortante]]
+            b = r.ligacao.base
+            notas += [NOTA_ANCORAGEM, NOTAS_DA_ANCORAGEM[b.ancoragem.tipo]] if b.ancoragem else [NOTA_BASE]
+            if b.ancoragem and b.ancoragem.fissurado and not b.ancoragem.fendilhamento:
+                notas.append("Fendilhamento não conferido: a armadura do bloco tem de resistir a ele e limitar as fissuras a 0,3 mm.")
+            if not (b.ancoragem and b.cortante == bp.ARRUELAS):
+                notas.append(NOTAS_DO_CORTANTE[b.cortante])
         self.nota.setText(" ".join(filter(None, notas)))
         self.nota.setVisible(bool(notas))
 
@@ -1080,7 +1167,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         uso = campo = maximo = None
         titulo = ""
         if c is not None and qual == USO:
-            uso = self.uso
+            uso, grupo = dict(self.uso), self.uso.get((vl.CONCRETO, anc.ELEMENTO))
+            if grupo is not None:                                                           # a ruptura do concreto aparece nos chumbadores que a provocam
+                uso |= {(vl.CHUMBADORES, k): max(uso[vl.CHUMBADORES, k], grupo) for k, (ft, _) in c.base.chumbadores.items()
+                        if ft > anc.NULA or g.base.cortante == bp.ARRUELAS}
         elif c is not None and qual == DESLOCAMENTO:
             v = 1000 * np.linalg.norm(c.u[:, :3], axis=1)
             campo, titulo = {p.nome: v for p in g.pecas}, "mm"

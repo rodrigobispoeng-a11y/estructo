@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.aco import ancoragem as anc
 from estructo.aco import ligacoes as lig
 from estructo.aco.barras import Passo
 from estructo.aco.ligacoes import ClasseParafuso, Conferencia
@@ -55,15 +56,29 @@ class Chumbador:
     pecas: tuple[str, ...]                                  # a placa de base
     d: float
     embutimento: float
+    ancoragem: anc.Ancoragem | None = None                  # nada = porca e arruela embutidas, pela Tabela 18 da NBR 8800
     eixo: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1.0]))
 
     @property
-    def disposicao(self) -> Disposicao:
-        return TABELA_18[self.d]
+    def furo(self) -> float:
+        return self.ancoragem.furo if self.ancoragem else TABELA_18[self.d].furo
+
+    @property
+    def arruela(self) -> tuple[float, float]:
+        """(lado, espessura)"""
+        return self.ancoragem.arruela if self.ancoragem else (TABELA_18[self.d].lado_arruela, TABELA_18[self.d].t_arruela)
+
+    @property
+    def resistencia(self) -> tuple[float, float, float]:
+        """Tração e corte do aço, kN, onde a haste escoa na análise; e fub, MPa."""
+        a = self.ancoragem
+        if a:
+            return a.nrd_s, a.vrk_s / a.gama_ms[1], a.aco.fub
+        return lig.tracao(0, self.d, A36).rd, lig.corte(0, self.d, A36).rd, A36.fub
 
     @property
     def folga(self) -> float:
-        return self.disposicao.furo - self.d
+        return self.furo - self.d
 
 
 @dataclass
@@ -91,6 +106,7 @@ class Base:
     chumbadores: list[Chumbador] = field(default_factory=list)
     chave: Chave | None = None
     pilar: float = 0.0                                      # mm, altura do perfil, para a distância à mesa
+    ancoragem: anc.Ancoragem | None = None                  # a de todos os chumbadores
 
     @property
     def razao_areas(self) -> float:
@@ -111,6 +127,7 @@ class EsforcoBase:
     pressao: np.ndarray                                     # MPa por nó da malha
     chumbadores: dict[str, tuple[float, float]]             # nome → (tração, corte)
     cortante: float                                         # kN, o que o atrito ou a placa de cisalhamento passa; no atrito, com a torção
+    cortes: dict[str, tuple[float, float]] = field(default_factory=dict)                # nome → cortante (x, y)
 
 
 # ------------------------------------------------------------------------------------------------ resistências
@@ -184,11 +201,13 @@ def conferir_chave(b: Base, v: float) -> list[Conferencia]:
 
 def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
     """Tabela 18 e as notas dela: com elas atendidas, a norma dá o arrancamento do chumbador e o concreto junto da porca como verificados."""
+    if b.ancoragem:
+        return anc.disposicoes(b)
     r = []
     pos = np.array([1000 * np.asarray(c.centro, float)[:2] for c in b.chumbadores])
     minimo = lambda t, v, lim: Conferencia(t, "Tabela 18", v, lim, "mm", False)  # noqa: E731
     for i, c in enumerate(b.chumbadores):
-        q, (x, y) = c.disposicao, np.abs(pos[i])
+        q, (x, y) = TABELA_18[c.d], np.abs(pos[i])
         borda = min(b.lx / 2 - x, b.ly / 2 - y)
         dist = [float(np.linalg.norm(pos[i] - pos[j])) for j in range(len(pos)) if j != i]
         r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - x, b.by / 2 - y), q.a3)),
@@ -198,7 +217,7 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
         if dist:
             r.append((c.nome, minimo("Distância entre chumbadores", min(dist), q.a2)))
     if b.chumbadores:
-        q = max((c.disposicao for c in b.chumbadores), key=lambda x: x.h1)
+        q = max((TABELA_18[c.d] for c in b.chumbadores), key=lambda x: x.h1)
         nb = max(q.nb, max(b.lx, b.ly) + 2 * (q.a3 - q.a1))
         r += [("Bloco", minimo("Comprimento do bloco", max(b.bx, b.by), nb)),
               ("Bloco", minimo("Largura do bloco", min(b.bx, b.by), min(b.lx, b.ly) + 2 * (q.a3 - q.a1))),
@@ -210,8 +229,8 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
 
 def verificar(b: Base, e: EsforcoBase) -> list[tuple[str, str, Conferencia]]:
     """(grupo, elemento, conferência) de um caso."""
-    r = []
-    for c in b.chumbadores:
+    r = anc.verificar(b, e) if b.ancoragem else []
+    for c in () if b.ancoragem else b.chumbadores:
         ft, fv = e.chumbadores[c.nome]
         r.append(("Chumbadores", c.nome, tracao(ft, c.d)))
         if b.cortante == ARRUELAS:

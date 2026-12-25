@@ -3105,9 +3105,10 @@ class _Gerador:
                 return False
             pontas[d] = min(faces), max(faces)
         lajes = [contorno, *(x.contorno for x in self.pav.lajes if len(x.contorno) >= 3)]
+        na_borda = self.p("grelha_nervurada_linha_na_viga_de_borda") >= 0.5       # D-2937: a viga do poço sem a linha é do V22
         tiras = pb.tiras(pontas, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, cubetas, furos, contorno, apoio,
                          [f for f in vazios if not any(f is g for g in furos)],
-                         lambda p: all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))
+                         lambda p: not na_borda and all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))
         fixas, larguras, presas = {}, {}, set()
         for d in ("y", "x"):
             e, o = nv["intereixo"][d], nv["origem"][d]

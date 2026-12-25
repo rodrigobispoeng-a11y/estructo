@@ -107,12 +107,10 @@ def main():
         envio.pop("malha")
         feito = ponte.gravar(casar(envio, simples, lido))
         lido = ponte.ler()
-        secao = {p["nome"]: p.get("volume") for p in envio["pecas"]}
         for p in meus(lido)["pecas"]:
             if p["nome"] in antes_v:
-                print("sem as ligações:", p["nome"], "antes", round(antes_v[p["nome"]] / 1e3), "agora", round(p["volume"] / 1e3), "cm³; esperado", secao[p["nome"]] and
-                      round(secao[p["nome"]] / 1e3), "comprimento", round(p["length"], 1), "cortes", len(p.get("cortes", ())), "caixa", p["minimo"], p["maximo"])
-        print("avisos:", feito["avisos"])
+                print("sem as ligações:", p["nome"], "antes", round(antes_v[p["nome"]] / 1e3), "agora", round(p["volume"] / 1e3), "cm³; comprimento", round(p["length"], 1), "cortes", len(p.get("cortes", ())), "caixa", p["minimo"], p["maximo"])
+        print("avisos:", feito["avisos"], "sobras:", feito["fora_do_estructo"])
     finally:
         if "--deixar" not in sys.argv:
             lido = ponte.ler()

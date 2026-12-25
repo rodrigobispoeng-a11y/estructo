@@ -18,6 +18,7 @@ Capturas: `tools/bench/capturar_met29.py`.
 
 Revisão independente: reprovou a primeira versão. Corrigido, com teste para cada ponto: a combinação de menos compressão saía da conta; juntar um nó a uma ligação de esforços digitados a deixava
 «Pronta» sem os esforços dele; a calculadora aberta não recebia os esforços novos; trocar o aço nos critérios não desatualizava; pilar que nasce em viga, laje ou outro pilar ganhava placa de base;
-parafuso de 16 mm virava 5/8"; parafuso por atrito ia ao 3D como comum.
+parafuso de 16 mm virava 5/8"; parafuso por atrito ia ao 3D como comum. Segunda rodada, também com testes: a
+ligação de esforços digitados passou a conferir o encontro e o perfil do nó, e não o de qualquer lance do pilar.
 
 Pendências: MET.29b e MET.29c no roadmap.

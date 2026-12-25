@@ -114,7 +114,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         ocupados, contas = set(), {}
         por_pecas = lida.por_pecas()
         for x in e.ligacoes_projeto:
-            s = il.situacao(e, x, chave, self.controle.j.projeto)
+            s = il.situacao(e, x, chave, self.controle.j.projeto, por_pecas)
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
@@ -176,7 +176,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         d = lida._demandas.get(pecas)  # noqa: SLF001 (só o que já foi lido: a lista não espera o pórtico)
         motivo = lugar.motivo if lugar is not None else "o nó não existe mais"
         if ligacao is not None:
-            motivo = motivo or il.perfis_do_lugar(self.controle.edificio, ligacao, next(q for q in ligacao.lugares if tuple(q.pecas) == pecas))
+            motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
                                 _maiores(d.valores) if d is not None else "", "", motivo])

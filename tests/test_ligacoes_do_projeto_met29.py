@@ -31,6 +31,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 
 A572 = "ASTM A572 Gr. 50"
+OUTRO_HP = "HP 200 × 53,0"
 RD = np.array([1000.0, 300.0, 300.0, 100.0, 100.0, 100.0])
 
 
@@ -235,9 +236,10 @@ def test_menos_compressao_nao_fica_coberta(forte, solta):
     assert set(lp.casos_de_calculo({"N1": demanda(forte, (forte[0], *solta[1:]))}, perfil)) == {"C1"}
 
 
-def test_menos_compressao_entra_entre_muitas():
+@pytest.mark.parametrize("semente", range(12))
+def test_menos_compressao_entra_entre_muitas(semente):
     """Chumbador a favor da segurança: braço de 0,40 m, T = |M|/0,40 − |N|/2. O maior T de 200 combinações está entre as escolhidas."""
-    sorte = np.random.default_rng(29)
+    sorte = np.random.default_rng(semente)
     v = np.zeros((200, 6))
     v[:, 0], v[:, 2], v[:, 4] = sorte.uniform(-600, 0, 200), sorte.uniform(-70, 70, 200), sorte.uniform(-90, 90, 200)
     casos = lp.casos_de_calculo({"N1": demanda(*v)}, np.array([2907.0, 1357.0, 409.0, 145.0, 308.0, 145.0]))
@@ -400,7 +402,7 @@ def test_esforcos_de_exemplo_nao_vao_ao_3d(g):
 def test_trocar_o_perfil_desatualiza(g):
     lugar = na_mesa(g)[0]
     x = dimensionada(g, entrada(lt.TOPO), [lugar])
-    cm.localizar(g.e, lugar[0])[3].perfil = "W 360 × 44,0"
+    cm.localizar(g.e, lugar[0])[3].perfil = "W 360 × 44,6"
     s = il.situacao(g.e, do_projeto(g, x.id))
     assert s.nome == il.DESATUALIZADA and W in s.motivo
 
@@ -452,12 +454,17 @@ def test_mudar_no_3d_volta_a_pronta(g):
 
 
 def test_a_que_nao_cabe_fica_de_fora_e_as_outras_entram(g):
-    lugares = na_mesa(g)
+    lugares, antes = na_mesa(g), il.lugares_por_pecas(g.e)
     cm.localizar(g.e, lugares[0][1])[3].angulo = 0.0                         # o pilar girou: a viga chega à alma dele, onde a chapa não cabe
     x = dimensionada(g, entrada(lt.TOPO, sobra_lat=40.0, furos=lt.Furacao(19.05, posicoes=[(y, z) for z in (-105, 105) for y in (-90, 90)])), lugares[:2])
-    r = importar(g)
+    # com o modelo de agora, a ligação toda para: um dos nós já não é o que foi calculado
+    s = il.situacao(g.e, x)
+    assert s.nome == il.DESATUALIZADA and "alma do pilar" in s.motivo
+    # e se o encontro passa mas a peça não cabe, só o nó dela fica de fora
+    r = il.importar(g.e, lugares=antes)
+    g.h.executar(r.diferenca)
     assert r.lugares == 1 and len(r.fora) == 1 and r.fora[0][0].startswith(f"{x.nome}, V1 com P")
-    s = il.situacao(g.e, do_projeto(g, x.id))
+    s = il.situacao(g.e, do_projeto(g, x.id), lugares=antes)
     assert (s.nome, s.no_3d) == (il.PRONTA, 1)
 
 
@@ -609,6 +616,36 @@ def test_o_no_que_entra_traz_os_esforcos_dele(g):
     sem = lj.Leitura(g.projeto, g.e, lida.lugares, None, "m1")
     with pytest.raises(LigacaoInvalida, match="esforços dos nós que entram"):
         lj.juntar(sem, [do_projeto(g, a.id), do_projeto(g, b.id)])
+
+
+def test_sem_esforcos_para_reler_o_resultado_nao_vale(g):
+    lida = leitura(g)
+    x = lj.nova(lida, [q for q in lida.lugares if q.no == lgp.MESA][:1])
+    x.resultado = {"ok": True, "assinatura": lgp.assinatura(x.entrada)}
+    g.h.executar(lgp.guardar(g.e, x))
+    lida._demandas.update({q.pecas: lp.Demanda(["ELU1"], np.zeros((1, 6))) for q in lida.lugares})  # noqa: SLF001
+    y = lj.reler(lida, do_projeto(g, x.id))
+    assert y.resultado == {} and y.modelo == "" and il.situacao(g.e, y, "m1").nome == il.A_DIMENSIONAR
+    g.h.executar(lgp.guardar(g.e, y))                                       # é um dado válido do projeto
+
+
+def test_digitada_segue_o_apoio_e_o_perfil_do_no(g):
+    """Os esforços digitados não mudam com o modelo, mas o detalhe calculado só vale para o encontro que foi calculado."""
+    q = g.e.pilares[0]
+    base = dimensionada(g, entrada(lt.BASE), [(q.id,)])
+    assert il.situacao(g.e, base).nome == il.PRONTA
+    q.nasce_em = "Viga"
+    s = il.situacao(g.e, base)
+    assert s.nome == il.DESATUALIZADA and "nasce em viga" in s.motivo and il.importar(g.e).diferenca is None
+    q.nasce_em = el.APOIOS_PILAR[0]
+    # o pilar com um perfil por lance: vale o do nó, não o de qualquer lance
+    viga = g.e.pavimentos[1].vigas[0]
+    mesa = dimensionada(g, entrada(lt.TOPO), [(viga.id, q.id)])
+    q.lances[1].perfil = OUTRO_HP
+    assert il.situacao(g.e, mesa).nome == il.PRONTA
+    q.lances[0].perfil, q.lances[1].perfil = OUTRO_HP, HP
+    s = il.situacao(g.e, mesa)
+    assert s.nome == il.DESATUALIZADA and OUTRO_HP in s.motivo
 
 
 def test_trocar_o_aco_nos_criterios_desatualiza(g):

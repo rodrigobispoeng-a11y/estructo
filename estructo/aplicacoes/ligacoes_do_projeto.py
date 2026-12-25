@@ -261,7 +261,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
                 entrada["casos"] = {k: list(v) for k, v in casos.items()}
             y.origem, y.modelo = lgp.DO_PORTICO, leitura.modelo
         elif y.origem == lgp.DO_PORTICO:
-            y.modelo, y.resultado = "", None         # sem esforços para ler, o resultado antigo não vale mais
+            y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
     y.entrada = entrada
     return y
 

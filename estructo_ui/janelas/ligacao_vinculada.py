@@ -81,13 +81,19 @@ class LigacaoVinculada(QObject):
 
     def _trocar_casos(self) -> None:
         """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam."""
-        e = self.entrada()
-        if e is None or self._partida is None or e["casos"] != self._partida["casos"]:
+        if self._partida is None or self._casos_da_tela() != self._partida["casos"]:
             return
         self.calc.escrever_casos({k: tuple(v) for k, v in self.x.entrada["casos"].items()})
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
-        self._partida = {**self._partida, "casos": self.entrada()["casos"]}
+        self._partida = {**self._partida, "casos": self._casos_da_tela()}
         self.calc._entrada_mudou()  # noqa: SLF001
+
+    def _casos_da_tela(self) -> dict | None:
+        """Só os esforços: outro campo que não se lê não impede de trocá-los."""
+        try:
+            return {k: list(v) for k, v in self.calc._casos().items()}  # noqa: SLF001
+        except LigacaoInvalida:
+            return None
 
     def entrada(self) -> dict | None:
         """A dos campos; None quando algum não se lê."""
@@ -229,7 +235,7 @@ class LigacaoVinculada(QObject):
         else:
             try:
                 il.parametros(gd.ler(y.entrada))
-                s = il.situacao(e, y, self.controle.chave(), self.controle.j.projeto)
+                s = il.situacao(e, y, self.controle.chave(), self.controle.j.projeto, self.controle.leitura(com_esforcos=False).por_pecas())
                 pode = s.nome == il.PRONTA
                 texto.append("No 3D com este detalhe." if s.nome == il.NO_3D else "Pronta para o 3D." if pode else
                              f"{s.nome}: {s.motivo}.")

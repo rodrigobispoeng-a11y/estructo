@@ -225,6 +225,22 @@ def test_esforcos_novos_entram_na_calculadora_que_esta_sendo_editada(j, qtbot, m
     assert [c[2] for c in y.entrada["casos"].values()] == [pytest.approx(-9.9 * 9.80665)] and y.origem == lgp.DIGITADOS
 
 
+def test_esforcos_novos_entram_mesmo_com_outro_campo_ilegivel(j, qtbot, monkeypatch):
+    from estructo.aco import ligacao_mef as lm
+    x, aberta = _abrir(j, lgp.MESA)
+    monkeypatch.setattr(lm, "calcular", lambda g, avanco=None: _aprovado(g))
+    monkeypatch.setattr(aberta.calc, "_mostrar", lambda r: None)
+    certo, novos = aberta.calc.alturas.text(), {"ELU novo": [0.0, 0.0, -191.0, 0.0, 97.0, 0.0]}
+    aberta.calc.alturas.setText("abc")
+    assert aberta.entrada() is None
+    _trocar_casos(j, x, novos)
+    qtbot.waitUntil(lambda: aberta._casos_da_tela() == novos)
+    aberta.calc.alturas.setText(certo)
+    assert aberta.calc.calcular()
+    y = j.ligacoes.ligacao(x.id)
+    assert y.entrada["casos"] == novos and y.origem == lgp.DO_PORTICO
+
+
 def test_calcular_usa_os_esforcos_de_agora(j, qtbot, monkeypatch):
     """Calcular logo depois de o projeto mudar usa os esforços novos; os que mudam durante o cálculo não ficam com o resultado dos velhos."""
     from estructo.aco import ligacao_mef as lm

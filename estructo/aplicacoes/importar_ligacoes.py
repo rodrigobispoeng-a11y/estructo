@@ -15,7 +15,8 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
-from estructo.aplicacoes.ligacoes_do_portico import aco_do_perfil
+from estructo.aplicacoes.ligacoes_do_portico import Lugar, aco_do_perfil
+from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -191,28 +192,33 @@ class Situacao:
     no_3d: int = 0                                   # quantos lugares já estão no 3D como calculados
 
 
-def perfis_do_lugar(edificio, x: lgp.LigacaoDeProjeto, lugar) -> str:
-    """O que mudou nas peças do lugar desde o cálculo; vazio quando os perfis são os da entrada."""
-    todas = ps.pecas(edificio)
-    if any(i not in todas for i in lugar.pecas):
-        return "uma das peças foi apagada"
-    ditos = [x.entrada.get(c) for c in (("pilar",) if x.no == lgp.BASE else ("viga", "viga") if x.no == lgp.EMENDA else ("viga", "pilar"))]
-    for i, q in zip(lugar.pecas, ditos):
-        tipo, o = todas[i]
-        if q and q["perfil"] not in ps.perfis_da_peca(tipo, o):
-            return f"{o.nome} não é mais {q['perfil']}"
+def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
+    """O que mudou no lugar desde o cálculo; vazio quando o encontro e os perfis são os da entrada. `agora`: o lugar lido do modelo."""
+    if agora is None:
+        return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar"
+    if agora.no != x.no:
+        return agora.motivo or "o nó mudou de tipo"
+    for c, perfil in zip(("viga", "pilar"), agora.perfis):
+        q = x.entrada.get(c)
+        if q and perfil and q["perfil"] != perfil:
+            return f"o perfil no nó é {perfil}, e o cálculo usou {q['perfil']}"
     return ""
 
 
-def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None) -> Situacao:
+def lugares_por_pecas(edificio) -> dict[tuple, Lugar]:
+    return {x.pecas: x for x in ler_lugares(edificio)}
+
+
+def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, lugares: dict[tuple, Lugar] | None = None) -> Situacao:
     """Onde a ligação está, do dimensionamento ao 3D. `modelo`: a chave do pórtico de agora, para saber se os esforços lidos ainda valem.
-    `projeto`: para conferir o aço dos perfis, que é critério."""
+    `projeto`: para conferir o aço dos perfis, que é critério. `lugares`: os do modelo de agora, pelas peças; sem eles, são lidos aqui."""
     if x.origem == lgp.DE_EXEMPLO:
         return Situacao(A_DIMENSIONAR, "faltam os esforços: os da calculadora são de exemplo")
     if not x.resultado or x.resultado.get("assinatura") != lgp.assinatura(x.entrada):
         return Situacao(A_DIMENSIONAR, "falta calcular com os dados de agora")
+    lugares = lugares_por_pecas(edificio) if lugares is None else lugares
     for q in x.lugares:
-        if mudou := perfis_do_lugar(edificio, x, q):
+        if mudou := mudou_no_lugar(x, lugares.get(tuple(q.pecas))):
             return Situacao(DESATUALIZADA, mudou)
     for q in (x.entrada.get("viga"), x.entrada.get("pilar")) if projeto is not None else ():
         if q and (aco := aco_do_perfil(projeto, edificio, q["perfil"])) != q["aco"]:
@@ -242,15 +248,16 @@ class Importacao:
     em_dia: list[str] = field(default_factory=list)
 
 
-def importar(edificio, ids=None, modelo: str = "", projeto=None) -> Importacao:
+def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[tuple, Lugar] | None = None) -> Importacao:
     """A diferença, desfeita de uma vez, que põe no 3D as ligações que atendem (todas ou só as de `ids`) e anota nelas a macro de cada lugar."""
     from estructo.modelo import comandos as cm
     r, novas, dono = Importacao(), [], {}
     existentes = {m.id: m for m in edificio.ligacoes_metalicas}
     nomes: list[str] = []
     quais = [x for x in edificio.ligacoes_projeto if ids is None or x.id in set(ids)]
+    lugares = lugares_por_pecas(edificio) if lugares is None else lugares
     for x in quais:
-        s = situacao(edificio, x, modelo, projeto)
+        s = situacao(edificio, x, modelo, projeto, lugares)
         if s.nome == NO_3D:
             r.em_dia.append(x.nome)
             continue

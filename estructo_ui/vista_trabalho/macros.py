@@ -108,7 +108,7 @@ class PainelMacro(QFrame):
         self._escrever({**cj.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
         self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
-        self.como.setText("Mude os valores e aplique. Barra mudada à mão volta a seguir a macro." if conjunto is not None else COMO[tipo])
+        self.como.setText("Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro." if conjunto is not None else COMO[tipo])
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
         self.botao_soltar.setVisible(conjunto is not None and tipo != cj.ABERTURA)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)

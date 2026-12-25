@@ -231,6 +231,51 @@ def test_perfil_trocado_a_mao_fica():
     assert [b[k].perfil[:6] for k in ("L3.3", "L2.1", "L2.1b", "L1.1")] == ["Ue 250", "Ue 250", "Ue 250", "Ue 200"]
 
 
+def test_perfil_da_ombreira_inteira_segue_a_abertura():
+    """Dois portões na mesma parede, cada um com o seu perfil; trocado no painel, só o dele muda."""
+    outro = "W 310 × 38,7"
+    p, e, f = _parede()
+    _por(e, cj.ABERTURA, **_na_lateral(11.0, 14.0, 0.0, 4.0), ombreiras=cj.INTEIRAS)
+    novo = _por(e, cj.ABERTURA, **PORTAO, ombreiras=cj.INTEIRAS, perfil_inteira=outro)
+
+    def perfis():
+        parede = next(c for c in e.conjuntos_metalicos if c.id == f.id)
+        return {b.inicio[1]: b.perfil for k, b in _das(e, parede).items() if k.rpartition("|")[2].startswith("O")}
+    assert perfis() == {5.5: outro, 9.5: outro, 11.0: "W 200 × 35,9", 14.0: "W 200 × 35,9"}
+    novo = next(c for c in e.conjuntos_metalicos if c.id == novo.id)
+    cm.aplicar(e, cj.lancar(e, replace(novo, parametros={**novo.parametros, "perfil_inteira": "W 200 × 35,9"})))
+    assert set(perfis().values()) == {"W 200 × 35,9"}
+
+
+@pytest.mark.parametrize("z", (2.8, 4.4))
+def test_perfil_trocado_a_mao_fica_no_lugar_quando_a_parede_renumera(z):
+    """Longarina do vão de 10 a 15 m trocada; o portão de 5,50 a 9,50 parte o vão do meio e muda a conta dos vãos."""
+    p, e, f = _parede()
+    b = next(b for b in _das(e, f).values() if _y(b) == (10.0, 15.0) and b.inicio[2] == z)
+    trocado = b.perfil = "Ue 250 × 85 × 25 × 2,65"
+    _por(e, cj.ABERTURA, **PORTAO, ombreiras=cj.INTEIRAS)
+    assert [(_y(x), x.inicio[2]) for x in e.barras_metalicas if x.perfil == trocado] == [((10.0, 15.0), z)]
+
+
+@pytest.mark.parametrize("copia, vao", (
+    (lambda e, ids: cm.espelhar(e, ids, (0.0, 7.5), (1.0, 7.5)), (11.5, 13.5)),
+    (lambda e, ids: cm.matriz(e, ids, 0.0, 0, 5.0, 1), (6.5, 8.5)),
+    (lambda e, ids: cm.girar(e, ids, (0.0, 7.5), np.pi, apagar_originais=False), (11.5, 13.5)),
+    (lambda e, ids: cm.matriz_polar(e, ids, (0.0, 7.5), 2, np.pi), (11.5, 13.5)),
+))
+def test_copias_da_abertura_abrem_a_parede(copia, vao):
+    """A longarina a 2,80 m, dentro da janela de 2,00 a 3,20 m, sai do vão da cópia e nenhum pedaço se repete."""
+    p, e, f = _parede()
+    a = _por(e, cj.ABERTURA, **_na_lateral(1.5, 3.5, 2.0, 3.2))
+    antes = copy.deepcopy(e)
+    cm.aplicar(e, copia(e, list(a.barras.values())))
+    trechos = sorted(_y(b) for b in e.barras_metalicas if b.funcao == bm.LONGARINA and b.inicio[0] == b.fim[0] == 0.0 and b.inicio[2] == 2.8)
+    assert not any(p < vao[1] - 1e-6 and q > vao[0] + 1e-6 for p, q in trechos)
+    assert all(q <= r + 1e-6 for (_, q), (r, _) in zip(trechos, trechos[1:]))
+    assert sum(q - p for p, q in trechos) == pytest.approx(15.0 - 4.0)
+    assert len(e.conjuntos_metalicos) == len(antes.conjuntos_metalicos) + 1
+
+
 def test_corrente_nao_acaba_na_longarina_que_saiu():
     _p, e, f = _parede(linhas=1)
     _por(e, cj.ABERTURA, **_na_lateral(1.5, 3.5, 2.0, 2.73))

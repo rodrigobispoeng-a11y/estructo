@@ -2089,7 +2089,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
                or o.hospedeiro_id in donos]
         if not ids:
             raise ComandoRecusado("o consolo se espelha junto com o pilar ou a viga dele")
-        dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
+        dif = copiar.__wrapped__(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
@@ -2269,6 +2269,7 @@ def _juntar(descricao: str, edificio, difs: Iterable[Diferenca]) -> Diferenca:
     return Diferenca(descricao, edificio.id, criados=tuple(criados))
 
 
+@_com_as_paredes
 def matriz(edificio, ids: Iterable[str], dx: float, nx: int, dy: float, ny: int,
            nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Copiar/Matriz (pedido de 09/11/2026 22h45): cópias em (i·dx; j·dy), i = 0..nx,
@@ -2285,11 +2286,12 @@ def matriz(edificio, ids: Iterable[str], dx: float, nx: int, dy: float, ny: int,
         for i in range(nx + 1):
             if i == 0 and j == 0:
                 continue
-            difs.append(copiar(edificio, ids, i * dx, j * dy, nomes.nomear))
+            difs.append(copiar.__wrapped__(edificio, ids, i * dx, j * dy, nomes.nomear))
             nomes.registrar(difs[-1])
     return _juntar(f"Matriz de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
 
 
+@_com_as_paredes
 def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entre: float,
                  girar_elementos: bool = True, nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Matriz polar: n_itens no total (o original conta), cada cópia k girada k·Δθ em volta
@@ -2299,7 +2301,7 @@ def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entr
     ids = list(dict.fromkeys(ids))
     difs, nomes = [], _NomesAcumulados(edificio, nomear)
     for k in range(1, int(n_itens)):
-        dif = copiar(edificio, ids, 0.0, 0.0, nomes.nomear)
+        dif = copiar.__wrapped__(edificio, ids, 0.0, 0.0, nomes.nomear)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, k * angulo_entre, girar_elementos)
             _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, k * angulo_entre, girar_elementos))
@@ -2318,7 +2320,7 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
         return (cx + c_ * (p[0] - cx) - s_ * (p[1] - cy), cy + s_ * (p[0] - cx) + c_ * (p[1] - cy))
     if not apagar_originais:
         ids = _com_consolos(edificio, ids)
-        dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
+        dif = copiar.__wrapped__(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, angulo)
             _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, angulo))

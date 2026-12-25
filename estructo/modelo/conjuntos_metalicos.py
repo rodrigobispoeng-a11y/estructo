@@ -875,6 +875,30 @@ def _paredes_com(edificio, *aberturas) -> list[ConjuntoMetalico]:
     return [c for c in edificio.conjuntos_metalicos if c.tipo == FECHAMENTO and any(ma.na_macro(c, v) for v in vaos)]
 
 
+def _perfil_de_origem(c: ConjuntoMetalico, chave: str) -> str:
+    """O perfil que os parâmetros dão à barra do fechamento ou da abertura; "" na ombreira do pé ao alto, que segue sempre a abertura."""
+    v, letra = {**padroes(c.tipo), **c.parametros}, chave.rpartition("|")[2][:1]
+    if c.tipo == FECHAMENTO:
+        return "" if letra == "O" else v[{"L": "perfil", "M": "perfil_montante", "C": "perfil_corrente"}.get(letra, "perfil_inclinada")]
+    return v["perfil_ombreira" if letra == "O" else "perfil"]
+
+
+def _trocado_a_mao(nova, antigas) -> str:
+    """O perfil trocado à mão no lugar da barra `nova`; `antigas`: [(barra, perfil de origem)]. "" quando não houve troca."""
+    comp, meio = nova.comprimento, tuple((p + q) / 2 for p, q in zip(nova.inicio, nova.fim))
+    eixo, em_cima = _unitario([q - p for p, q in zip(nova.inicio, nova.fim)]), []
+    for b, origem in antigas:
+        if b.funcao != nova.funcao or not origem:
+            continue
+        w = [[a - c for a, c in zip(p, nova.inicio)] for p in (b.inicio, b.fim)]
+        s = sorted(_escalar(x, eixo) for x in w)
+        if all(math.dist(x, [_escalar(x, eixo) * e for e in eixo]) <= PERTO for x in w) and min(s[1], comp) - max(s[0], 0.0) > PERTO:
+            if s[0] - PERTO <= math.dist(meio, nova.inicio) <= s[1] + PERTO:
+                return b.perfil if b.perfil != origem else ""
+            em_cima.append((b.perfil, origem))
+    return em_cima[0][0] if em_cima and all(p != o for p, o in em_cima) else ""
+
+
 def _aberturas_da_parede(edificio, fechamento) -> list[tuple]:
     """O que a parede vê de cada abertura, para saber se tem de se refazer."""
     from estructo.modelo import aberturas_metalicas as ma
@@ -923,7 +947,7 @@ def ajustar_paredes(edificio, dif):
 def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
-    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão."""
+    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar."""
     from estructo.modelo import comandos as cm
     conjunto = copy.deepcopy(conjunto)
     antigas = {b.id: b for b in edificio.barras_metalicas}
@@ -941,13 +965,14 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
+        de_antes = next((x for x in edificio.conjuntos_metalicos if x.id == c.id), c)
+        iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha = antigas.get(c.barras.get(chave, ""))
-            irma = velha or antigas.get(c.barras.get(chave.rstrip("bcdefghijk"), ""))        # o pedaço além do vão nasce com o perfil do outro
-            if manter and irma is not None and irma.perfil != b.perfil:
-                b.perfil = irma.perfil
+            if manter and (trocado := _trocado_a_mao(b, iguais)):
+                b.perfil = trocado
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:

@@ -66,6 +66,8 @@ if __name__ == "__main__":
     grupo.resize(620, 760)
     grupo.mostrar(ed, ed.vento)
     grupo.aberturas.setCurrentIndex(grupo.aberturas.count() - 2)
+    ed.vento.cpi_max, ed.vento.cpi_min = grupo.valores()[1:3]
+    grupo.mostrar(ed, ed.vento)
     grupo.show()
     foto(grupo, "aba-vento")
     grupo.hide()

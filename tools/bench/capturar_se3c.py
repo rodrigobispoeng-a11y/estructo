@@ -1,6 +1,8 @@
 """SE.3c: capturas do bloco flexível, em malha, no visualizador de esforços e na janela, no edifício de exemplo.
 
-capturar_se3c.py <raiz do repo> <projeto .estr> <pasta de saída>
+capturar_se3c.py <raiz do repo> <projeto .estr> <pasta de saída> [dois]
+
+«dois»: o B1 e o B2 num bloco só, de seis estacas sob o P4 e o P8 (SE.3f3).
 
 As sondagens, o vento e os fatores das molas são os de `capturar_se7.py`. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
 import os
@@ -37,6 +39,14 @@ if __name__ == "__main__":
     for nome, x, y, golpes in FUROS:
         pav.sondagens.append(Sondagem(nome, x=x, y=y, cota_boca=0.0, nivel_agua=6.0, nspt=[(float(i + 1), float(n)) for i, n in enumerate(golpes)],
                                       camadas=[CamadaSolo(a, b, s, s) for a, b, s in CAMADAS]))
+    if "dois" in sys.argv[4:]:
+        from estructo.fundacoes.blocos.contrato import Estaca
+        b1, b2 = (next(b for b in pav.blocos if b.nome == n) for n in ("B1", "B2"))
+        b1.pilares, b1.origem, b1.altura = [*b1.pilares, *b2.pilares], (14.0, 2.5), 0.60
+        b1.contorno = [(-1.0, -3.6), (1.0, -3.6), (1.0, 3.6), (-1.0, 3.6)]
+        e = b1.estacas[0]
+        b1.estacas = [Estaca(f"E{3 * i + k + 1}", x, y, e.diametro, comprimento=e.comprimento) for i, x in enumerate((-0.6, 0.6)) for k, y in enumerate((-3.0, 0.0, 3.0))]
+        pav.blocos.remove(b2)
     projeto.criterios.append(Criterio("portico_bloco_das_estacas", "flexível", "edifício", edificio.id))
     principal = JanelaPrincipal(QSettings(os.path.join(saida, "pref.ini"), QSettings.Format.IniFormat))
     principal.projeto = projeto

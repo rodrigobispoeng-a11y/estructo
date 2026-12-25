@@ -83,6 +83,9 @@ class ParametrosLaje:
     # no lugar da barra da outra camada (d = h − c − 1,0 − φ/2), nos positivos e nos negativos; desligado: positivo
     # principal embaixo, secundário por cima dele e negativos com d = h − c − φ/2
     camadas_tqs: bool = False
+    # D-2919: a laje ao lado de uma protendida leva o negativo de borda com a reta do de continuidade, esta fração do maior dos menores
+    # vãos das duas (critério `lajes_negativo_continuidade_fracao`)
+    fracao_continuidade: float = 0.25
     # VI.11e3c (D-2463, critério `lajes_minima_md_min_tqs`): mínima das maciças como o TQS grava nas faixas FAP/FAN:
     # As,mín = maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1 e Tabela
     # 17.3), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos

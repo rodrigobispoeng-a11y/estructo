@@ -12,6 +12,8 @@ transversal de borda em x = 2,70, b = 0,40; vigotas T de mesa 0,42), p = 2,0 kN/
 - A entre as faces = 2,80 · 2,20 = 6,16 m² → total 1,01 · 2,0 · 6,16 = 12,4432 kN;
 - faixa de 0,115: 1,01 · 2,0 · 0,115 = 0,2323 kN/m; transversal de 0,40: 1,01 · 2,0 · 0,40 = 0,808 kN/m;
 - vigotas: o resto, com o mesmo q por metro de mesa em todas.
+Nesta laje a malha cobre mais que a área (Σ b·L = 1,02·A), o caso da D-2947: aqui o critério dela fica em não, e o oráculo é o
+da D-2412 pura; a regra da D-2947 tem o teste dela.
 """
 import math
 
@@ -30,6 +32,7 @@ TOTAL = 1.01 * P * A                 # kN
 def _carregada(bordas: bool):
     proj, ed, cob, laje = _trelicada([(a + 0.07, b + 0.07) for a, b in FILEIRAS])
     proj.criterios.append(Criterio("cargas_trelicada_bordas_tqs", bordas, "edifício", ed.id))
+    proj.criterios.append(Criterio("cargas_trelicada_vigotas_sem_reduzir_tqs", False, "edifício", ed.id))
     laje.cargas.append(el.CargaAplicada("Variável", P, "acidental"))
     return grelha.carregada(proj, ed, cob.id, 1, 0)
 

@@ -16,7 +16,8 @@ largura, altura e profundidade; escolher no «Gerar detalhamento» o que vai par
   faixa no pé. As pranchas de concreto armado e protendido não mudam.
 - Montar a estrutura não abre mais os documentos do edifício só para saber os nomes: 8,7 para 2,5 s no edifício do IFC (441 ligações).
 
-**Pendências:** ok visual. A lista de ligações usa o nome típico da obra; os nomes dos nós iguais vêm de outra frente (`Detalhe.nome`).
+**Nomes dos nós:** juntado com a MET.28: a lista de ligações e as vistas criadas (elevação, corte e planta) usam «DET. 01». O quadro de nós é um item
+da lista. Telas e folhas aprovadas pelo Eng. Rodrigo em 25/12/2026.
 
 Revisão independente: 9 defeitos corrigidos, cada um com teste. Os que mudam o uso: os grupos do organizador do 3D entram no mesmo Ctrl+Z do
 modelo; grupo usado por vista não se apaga; «Atualizar folhas» guarda a vista desmarcada e acompanha a renomeada; refazer folhas se desfaz por

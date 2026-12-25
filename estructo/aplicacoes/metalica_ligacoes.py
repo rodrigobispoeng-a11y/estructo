@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
 
 import numpy as np
 
 from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes.metalica_folha import (
     ESCALA_DA_LIGACAO,
@@ -16,19 +16,13 @@ from estructo.aplicacoes.metalica_folha import (
     N_PERFIL,
     _documento,
     _Folha,
+    _largura,
 )
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
-MESMO_ANGULO = 4.0               # graus: a viga chega do mesmo jeito
 ALEM_DOS_PARAFUSOS = 260.0       # mm de viga mostrados depois da ligação
-
-
-@dataclass(eq=False)
-class Detalhe:
-    numero: int
-    nos: list = field(default_factory=list)
-    chegadas: list = field(default_factory=list)          # [(ângulo ou lado, altura, perfil, parafusos)]
 
 
 def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
@@ -68,76 +62,26 @@ def _afastado(c: vs.Corpo, p) -> float:
     return float(np.linalg.norm(np.maximum(np.maximum(c.caixa[0] - p, p - c.caixa[1]), 0.0)))
 
 
-def _parafusos(bs) -> tuple:
-    return tuple(sorted(Counter((b.nome, b.comprimento) for b in bs).items()))
+def detalhes(nos, primeiro: int = 1) -> list[mn.Tipo]:
+    """Um detalhe para cada nome de nó (MET.28): só os de mesma ligação ficam no mesmo. `primeiro`: depois dos detalhes das torres."""
+    return mn.tipos(nos, primeiro)
 
 
-def _chegadas(n: mc.No) -> list:
-    x, y = eixos_do_no(n)
-    saida = []
-    for v in n.vigas:
-        d = _saida(n, v)
-        bs = n.dos(v)
-        if n.tipo == mc.NO_PILAR:
-            onde = math.degrees(math.atan2(float(d @ y), float(d @ x))) % 360.0
-        else:
-            onde = 0.0 if float(d @ x) >= 0 else 180.0
-        saida.append((onde, round(v.topo - n.apoio.topo if n.tipo == mc.NA_VIGA else 0.0, -1), v.perfil, _parafusos(bs)))
-    return saida
-
-
-def _viradas(chegadas, pilar: bool) -> list:
-    v = [chegadas, [((180.0 - a) % 360.0, *r) for a, *r in chegadas]]
-    if pilar:
-        v += [[((-a) % 360.0, *r) for a, *r in w] for w in list(v)]
-    return v
-
-
-def _cabe(menor, maior, folga: float) -> bool:
-    """Todas as chegadas de um estão no outro."""
-    livres = list(maior)
-    for c in menor:
-        i = next((k for k, d in enumerate(livres) if abs((c[0] - d[0] + 180.0) % 360.0 - 180.0) <= folga and c[2:] == d[2:]
-                  and abs(c[1] - d[1]) <= 20.0), None)
-        if i is None:
-            return False
-        livres.pop(i)
-    return True
-
-
-def detalhes(nos, primeiro: int = 1) -> list[Detalhe]:
-    """Os nós de mesma forma num detalhe só; a viga que chega de um lado só vai no detalhe do encontro com os dois."""
-    grupos: list[tuple] = []
-    itens = sorted(((n, _chegadas(n)) for n in nos), key=lambda i: -len(i[1]))
-    for n, c in itens:
-        pilar = n.tipo == mc.NO_PILAR
-        for tipo, perfil, forma, g in grupos:
-            if tipo != n.tipo or perfil != n.apoio.perfil or pilar and len(forma) != len(c):
-                continue
-            if any(_cabe(w, forma, MESMO_ANGULO) for w in _viradas(c, pilar)):
-                g.append(n)
-                break
-        else:
-            grupos.append((n.tipo, n.apoio.perfil, c, [n]))
-    ordem = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3}
-    grupos.sort(key=lambda g: (ordem[g[0]], len(g[2]) if g[0] == mc.NO_PILAR else -len(g[2]), -len(g[3])))
-    return [Detalhe(primeiro + k, g[3], g[2]) for k, g in enumerate(grupos)]
-
-
-def desenhos(o, ds: list[Detalhe]) -> list:
+def desenhos(o, ds: list[mn.Tipo]) -> list:
     return [_detalhe(o, d, 300 + d.numero) for d in ds]
 
 
 # --- o desenho --------------------------------------------------------------------------------------------------------------
-def _detalhe(o, d: Detalhe, ordem: int):
+def _detalhe(o, d: mn.Tipo, ordem: int):
     n = d.nos[0]
     f = _Folha(ESCALA_DA_LIGACAO)
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
     x0, y0, x1, _y1 = f.caixa()
-    mv.titulo(f, f"DETALHE {d.numero:02d}", ((x0 + x1) / 2 - 16.0 * f.mm, y0 - 5.0 * f.mm))
-    return _documento(f, f"Detalhe {d.numero:02d}", LIGACOES, ordem)
+    texto, espelhados = mn.titulo(d)
+    mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob=espelhados)
+    return _documento(f, f"Detalhe {d.numero:02d}", LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
 def cortado(corpos, planos) -> list:

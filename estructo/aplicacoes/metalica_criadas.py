@@ -126,8 +126,12 @@ def recortada(cena: mc.Cena, janela: Janela | None, ids=None) -> mc.Cena:
 
     def fica(p) -> bool:
         return janela is None or janela.tem(p)
-    saida.parafusos = [replace(b, pecas=[novas[id(p)] for p in b.pecas if id(p) in novas]) for b in cena.parafusos
-                       if fica(b.meio) and any(id(p) in novas for p in b.pecas)]
+    ficam = [(b, replace(b, pecas=[novas[id(p)] for p in b.pecas if id(p) in novas])) for b in cena.parafusos
+             if fica(b.meio) and any(id(p) in novas for p in b.pecas)]
+    saida.parafusos = [x for _b, x in ficam]
+    if cena.nomes:                                          # o nome do nó (MET.28) fica com cada parafuso dele que aparece
+        do_no = {id(b): cena.nomes[n.chave] for n in mc.nos(cena) if n.chave in cena.nomes for b in n.parafusos}
+        saida.nomes = {id(x): do_no[id(b)] for b, x in ficam if id(b) in do_no}
     pes = [p.ponto(p.s0) for p in cena.pilares if id(p) in novas]
 
     def sob(c) -> bool:
@@ -194,6 +198,7 @@ def _de_lado(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     _marcas_das_deitadas(f, oc, parte, direita, centro, zp)
     me._cotas_de_cima(f, parte, pl, zt, zp)
     me._niveis(f, pl, o.edificio, u0, zp)
+    me._nomes_dos_nos(f, parte, pl, oc, (u0, zp, zt))
     _titulo(f, titulo, f.p((u0, 0))[0], f.caixa()[1] - 7.0 * f.mm, parte)
     return f
 
@@ -274,6 +279,7 @@ def _em_planta(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
             q = p.ponto(p.s0)
             c = (float((q - centro) @ u) / 1000, float((q - centro) @ v) / 1000)
             mv.chamada_livre(f, oc, [parte.nome(p.marca)], c, ml._meia_largura(p) / 1000)
+    mp.etiquetas(f, oc, parte, [(n, _no_plano(n.ponto / 1000, centro, u, v)) for n in mc.nos(parte)])
     bx0, by0, *_ = f.caixa()
     _titulo(f, titulo, bx0, by0 - 6.0 * f.mm, parte)
     return f
@@ -305,7 +311,7 @@ class Lugar:
     """Um nó da estrutura: o encontro parafusado ou a base de um pilar."""
     tipo: str
     ponto: np.ndarray                          # mm
-    detalhe: str                               # o nome do desenho típico dele: «Detalhe 03», «Base 01»
+    detalhe: str                               # o nome do detalhe típico dele: «DET. 03», «Base 01»
     onde: str                                  # «P3 com V12 e V14, nível +3,00»
     elementos: tuple = ()
     no: mc.No | None = None
@@ -313,7 +319,7 @@ class Lugar:
 
 
 def lugares(edificio, ligacoes, bases) -> list[Lugar]:
-    """Todos os nós, com o detalhe típico de que cada um faz parte. `ligacoes`: os `Detalhe` de `metalica_ligacoes`."""
+    """Todos os nós, com o detalhe típico de que cada um faz parte. `ligacoes`: os `Tipo` de `metalica_nos`."""
     nomes = {x.id: x.nome for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas), *edificio.barras_metalicas)}
 
     def nome(p: mc.Peca) -> str:
@@ -323,13 +329,9 @@ def lugares(edificio, ligacoes, bases) -> list[Lugar]:
     for d in ligacoes:
         for n in d.nos:
             z = f"{max((v.topo for v in n.vigas), default=n.ponto[2]) / 1000:+.2f}".replace(".", ",")
-            saida.append(Lugar(n.tipo, np.array(n.ponto, float), nome_do_detalhe(d), f"{nome(n.apoio)} com {_lista([nome(v) for v in n.vigas])}, nível {z}",
+            saida.append(Lugar(n.tipo, np.array(n.ponto, float), d.nome, f"{nome(n.apoio)} com {_lista([nome(v) for v in n.vigas])}, nível {z}",
                                tuple(p.elemento_id for p in (n.apoio, *n.vigas)), no=n))
     return saida
-
-
-def nome_do_detalhe(d) -> str:
-    return getattr(d, "nome", "") or f"Detalhe {d.numero:02d}"
 
 
 def nome_da_base(b: mb.Base) -> str:
@@ -433,7 +435,7 @@ def _parte(o, cena, vista, lugar: Lugar, qual: str, escala: int) -> tuple:
         mp.linhas_da_perspectiva(f, mp.da_perspectiva(parte), *mp.olhar(vista.azimute, vista.elevacao), mp.dos_furos(parte.pecas))
         return f, "PERSPECTIVA"
     if b is not None and qual == vd.SUPERIOR:
-        mb.desenhar(f, o, b.numero, b, com_vista=False, titulo=False)
+        mb.desenhar(f, o, b.numero, b, com_vista=False)
         return f, "VISTA SUPERIOR EM CORTE"
     if b is not None and qual == vd.LATERAL:
         mb._vista(f, o, b, "", 0.0, 0.0, 0.0)

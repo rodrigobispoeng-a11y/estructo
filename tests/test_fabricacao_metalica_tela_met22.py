@@ -28,7 +28,7 @@ def test_gerar_detalhamento_monta_as_folhas(qtbot, monkeypatch):
         return QDialog.DialogCode.Accepted
     monkeypatch.setattr(gd.JanelaGerarDetalhamento, "exec", escolher)
     r = j.gerar_detalhamento()
-    assert {f.conteudo for f in r.novas} == {"Estrutura metálica"} and len(e.folhas) == len(r.novas) == 6
+    assert {f.conteudo for f in r.novas} == {"Estrutura metálica"} and len(e.folhas) == len(r.novas) == 7
     # o pilar mudou: «Atualizar folhas» refaz o desenho dele
     for q in e.pilares:
         q.altura_fundacao = 0.80

@@ -317,3 +317,21 @@ def test_grupos_com_id_repetido_abrem_separados(obra, tmp_path):
     arquivo.salvar(p, tmp_path / "x.estructo")
     a, b = arquivo.abrir(tmp_path / "x.estructo").edificios
     assert a.grupos_3d[0].id == e.grupos_3d[0].id != b.grupos_3d[0].id
+
+
+def test_ligacoes_levam_o_nome_dos_nos(obra):
+    """MET.28: o mesmo nome na lista, no detalhe e nas vistas criadas; o nó recortado pela caixa continua com o dele."""
+    p, e, o = obra
+    itens = [x.nome for x in md.inventario(o) if x.grupo == md.GRUPO_LIGACOES]
+    nomes = [n for n in itens if n.startswith("DET. ")]
+    assert nomes[0] == "DET. 01" and md.QUADRO in itens and {x.detalhe for x in o.lugares if x.no} == set(nomes)
+    _em_folha(p, e, md.Escolha(desenhos=frozenset({"DET. 01"})))
+    doc, = e.documentos
+    assert any(t.startswith("DET. 01 (") for t in _textos(doc)) and len(fm.nas_folhas(e, {"DET. 01"})[0]) == 1
+    lugar = next(x for x in o.lugares if x.no)
+    x, y, _z = lugar.ponto / 1000
+    for tipo in (vd.ELEVACAO, vd.PLANTA):
+        v = vd.da_regiao(e, (x - 1.0, y - 1.0), (x + 1.0, y + 1.0), tipo)
+        d, aviso = mk.documento(o.o, o.cena, v)
+        assert d is not None, aviso
+        assert any(lugar.detalhe.removeprefix("DET. ") in t for t in _textos(d) if t.startswith("DET. ")), tipo

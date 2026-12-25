@@ -10,6 +10,7 @@ Medidas escritas em mm e níveis em m. As coordenadas do documento são em m de 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -21,6 +22,7 @@ from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -29,6 +31,7 @@ from estructo.aplicacoes.metalica_folha import (
     CONJUNTOS,
     ESCALA_DA_LISTA,
     ESCALAS_DE_PECA,
+    LIGACOES,
     LINHA_MM,
     N_EIXO,
     N_MARCA,
@@ -88,12 +91,10 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | Non
     cena = o.cena = mc.montar(edificio, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
-    nos = mc.nos(cena)
-    ligacoes = ml.detalhes(me.fora_das_torres(nos, torres), len(torres) + 1)
+    ligacoes = ml.detalhes(mc.nos(cena), len(torres) + 1)
+    mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
-    meus = {id(n) for d in ligacoes for n in d.nos}
-    das_torres = [ml.Detalhe(t.numero, [n for n in nos if id(n) not in meus and any(n.apoio is p for p in (*t.pilares, *t.vigas))]) for t in torres]
-    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, [*das_torres, *ligacoes], bases))
+    return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases))
 
 
 @dataclass(frozen=True)
@@ -159,10 +160,12 @@ def inventario(obra: Obra) -> list[Item]:
     por: dict[str, list] = {}
     for x in obra.lugares:
         por.setdefault(x.detalhe, []).append(x)
-    for d in (*(mk.nome_da_base(b) for b in {b.numero: b for b in obra.bases}.values()), *(mk.nome_do_detalhe(d) for d in obra.ligacoes)):
+    for d in (*(mk.nome_da_base(b) for b in {b.numero: b for b in obra.bases}.values()), *(d.nome for d in obra.ligacoes)):
         onde = por.get(d, [])
         saida.append(Item(GRUPO_LIGACOES, d, (onde[0].onde + (f" e mais {len(onde) - 1}" if len(onde) > 1 else "")) if onde else "",
                           frozenset(i for x in onde for i in x.elementos if i)))
+    if obra.ligacoes:
+        saida.append(Item(GRUPO_LIGACOES, QUADRO, f"{len(obra.ligacoes)} detalhes"))
     das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas}
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
         soldadas = {i for ids in f.conjuntos.get(m.marca, ()) for i in ids} - das_chapas       # a chapa escolhida pede só o desenho dela
@@ -175,7 +178,7 @@ def inventario(obra: Obra) -> list[Item]:
     return [*saida, Item(GRUPO_LISTAS, SIMBOLOGIA), Item(GRUPO_LISTAS, LISTA)]
 
 
-SIMBOLOGIA, LISTA = "Simbologia dos furos", "Lista de material"
+SIMBOLOGIA, LISTA, QUADRO = "Simbologia dos furos", "Lista de material", "Quadro de nós"
 
 
 def _elementos_das_chapas(obra: Obra) -> dict[str, frozenset]:
@@ -235,8 +238,27 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
     if quer(ELEVACOES):
         do_item(ELEVACOES, me.dos_eixos(o, cena))
     docs += mb.detalhes(o, cena, [b for b in obra.bases if quer(mk.nome_da_base(b))])
-    docs += ml.desenhos(o, [d for d in obra.ligacoes if quer(mk.nome_do_detalhe(d))])
+    for d in obra.ligacoes:
+        if quer(d.nome):
+            do_item(d.nome, ml.desenhos(o, [d]))
+    if quer(QUADRO):
+        docs.append(_quadro_de_nos(obra.bases, obra.ligacoes))
     return [d for d in docs if d is not None]
+
+
+def _quadro_de_nos(bases, nos):
+    """Cada nome de nó, quantas vezes ele se repete e o que ele liga (MET.28)."""
+    if not nos:
+        return None
+    f = _Folha(ESCALA_DA_LISTA)
+    linhas = mn.linhas_do_quadro(nos)
+    colunas = (("DETALHE", 18), ("QUANT.", 16), ("ESPELHADOS", 22), ("LIGAÇÃO", 34), ("APOIO", 34), ("PEÇAS QUE CHEGAM", 50), ("PARAFUSOS POR NÓ", 50))
+    x1, y = _em_colunas(f, 0.0, 0.0, "QUADRO DE DETALHES DOS NÓS", colunas, linhas, f"TOTAL {sum(t.quantidade for t in nos)} NÓS")
+    if bases:
+        quantas = sorted(Counter(b.numero for b in bases).items())
+        _tabela(f, 0.0, y - 8.0 * f.mm, "QUADRO DE BASES", (("BASE", 14), ("QUANT.", 16)), [[f"{n:02d}", str(q)] for n, q in quantas],
+                f"TOTAL {len(bases)}")
+    return _documento(f, QUADRO, LIGACOES, 999)
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------

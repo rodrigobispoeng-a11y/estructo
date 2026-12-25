@@ -62,9 +62,9 @@ def _afastado(c: vs.Corpo, p) -> float:
     return float(np.linalg.norm(np.maximum(np.maximum(c.caixa[0] - p, p - c.caixa[1]), 0.0)))
 
 
-def detalhes(nos) -> list[mn.Tipo]:
-    """Um detalhe para cada nome de nó (MET.28): só os de mesma ligação ficam no mesmo."""
-    return mn.tipos(nos)
+def detalhes(nos, primeiro: int = 1) -> list[mn.Tipo]:
+    """Um detalhe para cada nome de nó (MET.28): só os de mesma ligação ficam no mesmo. `primeiro`: depois dos detalhes das torres."""
+    return mn.tipos(nos, primeiro)
 
 
 def desenhos(o, ds: list[mn.Tipo]) -> list:
@@ -81,7 +81,7 @@ def _detalhe(o, d: mn.Tipo, ordem: int):
     x0, y0, x1, _y1 = f.caixa()
     texto, espelhados = mn.titulo(d)
     mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob=espelhados)
-    return _documento(f, f"Nó {d.nome}", LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
+    return _documento(f, f"Detalhe {d.numero:02d}", LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
 def cortado(corpos, planos) -> list:

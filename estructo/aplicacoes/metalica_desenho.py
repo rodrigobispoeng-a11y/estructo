@@ -72,7 +72,7 @@ def documentos(edificio, criterios=()) -> tuple[list[dd.DocumentoDesenho], list[
     cena = o.cena = mc.montar(edificio, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
-    ligacoes = ml.detalhes(mc.nos(cena))
+    ligacoes = ml.detalhes(mc.nos(cena), len(torres) + 1)
     mn.nomear(cena, ligacoes)
     escalas = {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
     docs = montagem(o, cena, niveis, torres, ligacoes)
@@ -106,8 +106,8 @@ def _quadro_de_nos(bases, nos):
         return None
     f = _Folha(ESCALA_DA_LISTA)
     linhas = mn.linhas_do_quadro(nos)
-    colunas = (("NÓ", 14), ("QUANT.", 16), ("ESPELHADOS", 22), ("LIGAÇÃO", 34), ("APOIO", 34), ("PEÇAS QUE CHEGAM", 50), ("PARAFUSOS POR NÓ", 50))
-    x1, y = _em_colunas(f, 0.0, 0.0, "QUADRO DE NÓS", colunas, linhas, f"TOTAL {sum(t.quantidade for t in nos)} NÓS")
+    colunas = (("DETALHE", 18), ("QUANT.", 16), ("ESPELHADOS", 22), ("LIGAÇÃO", 34), ("APOIO", 34), ("PEÇAS QUE CHEGAM", 50), ("PARAFUSOS POR NÓ", 50))
+    x1, y = _em_colunas(f, 0.0, 0.0, "QUADRO DE DETALHES DOS NÓS", colunas, linhas, f"TOTAL {sum(t.quantidade for t in nos)} NÓS")
     if bases:
         quantas = sorted(Counter(b.numero for b in bases).items())
         _tabela(f, 0.0, y - 8.0 * f.mm, "QUADRO DE BASES", (("BASE", 14), ("QUANT.", 16)), [[f"{n:02d}", str(q)] for n, q in quantas],

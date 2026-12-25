@@ -21,7 +21,7 @@ BRACO = 150.0                    # mm: a direção da peça que chega, medida a 
 BEIRA = 110.0                    # mm: o que o lado da cabeça do parafuso muda no alcance de `EM_VOLTA`
 MESMA_ESPESSURA = 0.6            # mm: a chapa de 1/2" ora é 12,5, ora 12,7
 TRECHO_LONGO = 1000.0            # mm: do perfil dobrado, o trecho que dá a direção
-PREFIXO = "N"
+PREFIXO = "DET. "
 
 
 @dataclass(eq=False)
@@ -33,7 +33,7 @@ class Tipo:
 
     @property
     def nome(self) -> str:
-        return f"{PREFIXO}{self.numero}"
+        return f"{PREFIXO}{self.numero:02d}"
 
     @property
     def quantidade(self) -> int:
@@ -239,8 +239,8 @@ def _lugar(n: mc.No) -> tuple:
     return tuple(np.round(n.ponto[[2, 1, 0]], -1))
 
 
-def tipos(nos) -> list[Tipo]:
-    """Os nós com nome: os do pilar primeiro, depois os de viga; em cada um, o que mais se repete na frente."""
+def tipos(nos, primeiro: int = 1) -> list[Tipo]:
+    """Os nós com nome: os do pilar primeiro, depois os de viga; em cada um, o que mais se repete na frente. `primeiro`: o número de onde continua."""
     grupos: dict[tuple, list] = defaultdict(list)            # {chave: [[(forma, mão)]]}
     for n in sorted(nos, key=_lugar):                        # a ordem das peças do arquivo não muda o nó desenhado
         f = _forma(n)
@@ -254,12 +254,17 @@ def tipos(nos) -> list[Tipo]:
     lista.sort(key=lambda g: (ORDEM[g[0][0].no.tipo], len(g[0][0].no.vigas), -len(g), g[0][0].no.apoio.perfil,
                               _lugar(g[0][0].no)))
     saida = []
-    for k, g in enumerate(lista, 1):
+    for k, g in enumerate(lista, primeiro):
         mao = Counter(m for _f, m in g)
         if mao[-1] > mao[1]:                                 # desenhado é o que mais se repete
             g.sort(key=lambda i: i[1])
         saida.append(Tipo(k, [f.no for f, _m in g], min(mao[1], mao[-1])))
     return saida
+
+
+def juntos(nomes) -> str:
+    """«DET. 20/29», dos nós que coincidem na vista."""
+    return PREFIXO + "/".join(sorted((n.removeprefix(PREFIXO) for n in nomes), key=int))
 
 
 def nomear(cena: mc.Cena, lista: list[Tipo]) -> None:
@@ -268,9 +273,9 @@ def nomear(cena: mc.Cena, lista: list[Tipo]) -> None:
 
 
 def titulo(t: Tipo) -> tuple[str, str]:
-    """«NÓ N3 (20X)» e, se há espelhados, quantos são."""
+    """«DET. 03 (20X)» e, se há espelhados, quantos são."""
     e = t.espelhados
-    return f"NÓ {t.nome} ({t.quantidade}X)", f"SENDO {e} ESPELHADO{'S' if e > 1 else ''}" if e else ""
+    return f"{t.nome} ({t.quantidade}X)", f"SENDO {e} ESPELHADO{'S' if e > 1 else ''}" if e else ""
 
 
 LIGACAO = {mc.NO_PILAR: "Viga em pilar", mc.NO_POSTE: "Pilar sob a viga", mc.NA_VIGA: "Viga em viga", mc.EMENDA: "Emenda de viga"}

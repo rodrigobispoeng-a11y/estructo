@@ -74,7 +74,7 @@ def _contagem(nos):
 # --- quais são iguais -------------------------------------------------------------------------------------------------
 def test_nos_do_galpao_contados_a_mao(cena):
     ts = mn.tipos(mc.nos(cena))
-    assert [(t.nome, t.quantidade, t.espelhados, len(t.nos[0].vigas)) for t in ts] == [("N1", 4, 0, 2), ("N2", 4, 0, 2), ("N3", 4, 0, 3)]
+    assert [(t.nome, t.quantidade, t.espelhados, len(t.nos[0].vigas)) for t in ts] == [("DET. 01", 4, 0, 2), ("DET. 02", 4, 0, 2), ("DET. 03", 4, 0, 3)]
     onde = [{(round(n.ponto[0] / 1000), round(n.ponto[1] / 1000)) for n in t.nos} for t in ts]
     assert onde == [{(0, 0), (12, 8)}, {(12, 0), (0, 8)}, {(6, 0), (6, 8)}]
 
@@ -82,7 +82,7 @@ def test_nos_do_galpao_contados_a_mao(cena):
 def test_nos_do_galpao_de_tesouras():
     p, e, *_ = _completo()
     c = mc.montar(e, fb.fabricacao(e, p.criterios), fb.regras(e, p.criterios))
-    assert [(t.nome, t.quantidade, len(t.nos[0].vigas)) for t in mn.tipos(mc.nos(c))] == [("N1", 4, 1), ("N2", 4, 2)]
+    assert [(t.nome, t.quantidade, len(t.nos[0].vigas)) for t in mn.tipos(mc.nos(c))] == [("DET. 01", 4, 1), ("DET. 02", 4, 2)]
 
 
 @pytest.mark.parametrize("graus", [15.0, 90.0, 137.0, 180.0])
@@ -96,7 +96,7 @@ def test_espelhado_tem_o_mesmo_nome_e_conta_a_parte(cena):
     outra = _levada(cena, ESPELHO, (-50000.0, 0.0, 0.0))
     ts = mn.tipos(mc.nos(cena) + mc.nos(outra))
     assert [(t.quantidade, t.espelhados) for t in ts] == [(8, 4)] * 3
-    assert mn.titulo(ts[0]) == ("NÓ N1 (8X)", "SENDO 4 ESPELHADOS")
+    assert mn.titulo(ts[0]) == ("DET. 01 (8X)", "SENDO 4 ESPELHADOS")
 
 
 def test_a_mao_desenhada_e_a_que_mais_se_repete(cena):
@@ -105,7 +105,7 @@ def test_a_mao_desenhada_e_a_que_mais_se_repete(cena):
     nos = [n for n in mc.nos(cena) if len(n.vigas) == 3]
     (t,) = mn.tipos(do_meio + nos)
     assert (t.quantidade, t.espelhados) == (5, 1) and t.nos[0].ponto[0] > 0 and t.nos[-1] is do_meio[0]
-    assert mn.titulo(t) == ("NÓ N1 (5X)", "SENDO 1 ESPELHADO")
+    assert mn.titulo(t) == ("DET. 01 (5X)", "SENDO 1 ESPELHADO")
 
 
 def test_a_ordem_das_pecas_nao_muda_os_nomes(cena):
@@ -226,31 +226,37 @@ def test_elevacao_tem_o_no_da_viga_que_chega_noutra(viga_em_viga):
     assert not me._nos_do_plano(viga_em_viga, longe)
 
 
+def test_numeros_continuam_depois_dos_detalhes_das_torres(cena):
+    """Com duas torres de escada («DETALHE 01» e «02»), o primeiro nó é o DET. 03: o número não se repete na obra."""
+    assert [t.nome for t in mn.tipos(mc.nos(cena), 3)] == ["DET. 03", "DET. 04", "DET. 05"]
+    assert mn.juntos(["DET. 29", "DET. 08"]) == "DET. 08/29"
+
+
 # --- os desenhos ------------------------------------------------------------------------------------------------------
 def test_detalhe_diz_o_nome_e_quantas_vezes_se_repete(desenhos):
     for k in (1, 2, 3):
-        assert f"NÓ N{k} (4X)" in _textos(desenhos[f"Nó N{k}"])
+        assert f"DET. {k:02d} (4X)" in _textos(desenhos[f"Detalhe {k:02d}"])
     assert "DETALHE BASE 01 (6X)" in [t for d in desenhos.values() for t in _textos(d)]
 
 
 def test_cada_no_leva_o_nome_na_planta(desenhos):
     """Seis nós por nível: três com a chamada do detalhe e os outros três com a etiqueta."""
     ts = _textos(desenhos["Planta de montagem das vigas - Mezanino"])
-    assert sorted(t for t in ts if re.fullmatch(r"N\d+", t)) == ["N1", "N2", "N3"]
-    assert sorted(re.search(r"N\d+", t)[0] for t in ts if t.startswith("NÓ ")) == ["N1", "N2", "N3"]
+    assert sorted(t for t in ts if re.fullmatch(r"DET\. \d+", t)) == ["DET. 01", "DET. 02", "DET. 03"]
+    assert sorted(t for t in ts if "(TÍP.)" in t and t.startswith("DET. ")) == [f"DET. {k:02d} (TÍP.)" for k in (1, 2, 3)]
 
 
 def test_cada_no_leva_o_nome_na_elevacao(desenhos):
-    nomes = [t for t in _textos(desenhos["Elevação do eixo 1"]) if re.fullmatch(r"N\d+", t)]
-    assert sorted(nomes) == ["N1", "N1", "N2", "N2"]
-    assert sorted(t for t in _textos(desenhos["Elevação do eixo 2"]) if re.fullmatch(r"N\d+", t)) == ["N3"] * 4
+    nomes = [t for t in _textos(desenhos["Elevação do eixo 1"]) if re.fullmatch(r"DET\. \d+", t)]
+    assert sorted(nomes) == ["DET. 01", "DET. 01", "DET. 02", "DET. 02"]
+    assert sorted(t for t in _textos(desenhos["Elevação do eixo 2"]) if re.fullmatch(r"DET\. \d+", t)) == ["DET. 03"] * 4
 
 
 def test_quadro_soma_os_nos_da_obra(desenhos):
     ts = _textos(desenhos["Quadro de nós"])
     assert "TOTAL 12 NÓS" in ts and "TOTAL 6" in ts
-    k = ts.index("N3")
-    assert ts[k:k + 7] == ["N3", "4", "-", "Viga em pilar", "W 310 × 52,0", "W 360 × 44,6 + 2x W 310 × 38,7", '6x ø3/4"x2.1/2" + 6x ø3/4"x2"']
+    k = ts.index("DET. 03")
+    assert ts[k:k + 7] == ["DET. 03", "4", "-", "Viga em pilar", "W 310 × 52,0", "W 360 × 44,6 + 2x W 310 × 38,7", '6x ø3/4"x2.1/2" + 6x ø3/4"x2"']
 
 
 def test_parafuso_desenhado_com_o_comprimento_da_lista():

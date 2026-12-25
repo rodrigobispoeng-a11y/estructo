@@ -107,7 +107,7 @@ class Cena:
     lajes: list = field(default_factory=list)
     grouts: list = field(default_factory=list)
     prefixo: str = ""
-    nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "N1"}, de `metalica_nos`
+    nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
 
     @property
     def pilares(self) -> list:

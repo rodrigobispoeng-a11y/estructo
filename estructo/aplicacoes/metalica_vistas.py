@@ -371,17 +371,17 @@ def etiqueta(f: _Folha, oc: Ocupado, texto: str, alvo, raio: float, altura: floa
     """O nome do nó na moldura, no lugar livre mais perto dele; afastado, com a linha até o nó. `raio` (m): do nó à borda da peça."""
     w, h = (_largura(texto, altura) / 2 + 0.9) * f.mm, (altura / 2 + 0.8) * f.mm
     melhor = None
-    for n, dist in enumerate((0.8, 2.0, 3.5, 5.5, 8.0, 11.0, 14.0)):
-        for k in range(16):
-            a = math.pi / 8 * k + math.pi / 4
+    for n, dist in enumerate((0.8, 2.0, 3.5, 5.0, 6.5, 8.0, 10.0, 12.0, 15.0, 18.0)):
+        for k in range(32):
+            a = math.pi / 16 * k + math.pi / 4
             ux, uy = math.cos(a), math.sin(a)
             borda = min(w / max(abs(ux), 1e-9), h / max(abs(uy), 1e-9))              # do centro da moldura à borda, nesta direção
             d = raio + dist * f.mm + borda
             c = (alvo[0] + d * ux, alvo[1] + d * uy)
-            v = oc.peso((c[0] - w, c[1] - h, c[0] + w, c[1] + h)) + 0.4 * n + (0.7 * oc.cruza(alvo, c) if n > 1 else 0.0)
+            v = oc.peso((c[0] - w, c[1] - h, c[0] + w, c[1] + h)) + 0.3 * n + (0.7 * oc.cruza(alvo, c) if n > 1 else 0.0)
             if melhor is None or v < melhor[0] - 1e-9:
                 melhor = (v, c, n, (alvo[0] + (d - borda) * ux, alvo[1] + (d - borda) * uy))
-        if melhor[0] < 0.4 * (n + 1):
+        if melhor[0] < 0.3 * (n + 1):
             break
     _v, c, n, ponta = melhor
     f.texto(nivel, texto, c, altura_mm=altura)

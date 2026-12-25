@@ -9,6 +9,7 @@ import numpy as np
 
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -308,7 +309,7 @@ def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
         elif nome not in perto[1]:
             perto[1].append(nome)
     for p, nomes in juntos:
-        mv.etiqueta(f, oc, "/".join(sorted(nomes, key=lambda t: int(t[1:]))), p, raio)
+        mv.etiqueta(f, oc, mn.juntos(nomes), p, raio)
 
 
 def cobertura(o, cena: mc.Cena, ordem: int):
@@ -396,7 +397,7 @@ def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> set:
         oc.caixa(c[0] - r, c[1] - r, c[0] + r, c[1] + r)
         marcados.append((c, r, d, n))
     for c, r, d, _n in marcados:
-        mv.chamada_livre(f, oc, ["DETALHE", f"NÓ {d.nome}{' (TÍP.)' if d.quantidade > 1 else ''}"], c, r, curto=[f"NÓ {d.nome}"])
+        mv.chamada_livre(f, oc, [f"{d.nome}{' (TÍP.)' if d.quantidade > 1 else ''}"], c, r, curto=[d.nome])
     for t in torres:
         q = np.array(t.contorno.exterior.coords)[:-1]
         meio = np.array([(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2])

@@ -27,7 +27,8 @@ from __future__ import annotations
 import re
 
 from estructo import memoria as me
-from estructo.modelo.pre_moldado import fck_do_pilar
+from estructo.modelo.pre_moldado import fck_do_pilar, fck_final_da_peca
+from estructo.pilares.dimensionamento import com_o_desaprumo_da_peca
 from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
 
@@ -171,18 +172,28 @@ def _estacao(e: str) -> str:
     return ESTACOES.get(e, e)
 
 
-def _origem(porque: str) -> str:
+MINIMO = "M1d,mín = Nd·(0,015 + 0,03·h)"
+
+
+def _minimo_da_peca(la, opcoes) -> str:
+    """PRE.13: a expressão do momento mínimo do lance pré-moldado, com a parcela fixa que H/400 aumenta."""
+    fixa, da_altura = opcoes.m1d_min_coef
+    fixa_da_peca, _h = com_o_desaprumo_da_peca(opcoes, la.cota_topo - la.cota_base, min(la.b, la.h)).m1d_min_coef
+    return f"M1d,mín = Nd·({_br(fixa_da_peca, 4)} + {_br(da_altura, 2)}·h), por H/400 da NBR 9062:2017, 5.2.3" if fixa_da_peca > fixa else MINIMO
+
+
+def _origem(porque: str, minimo: str = MINIMO) -> str:
     """A origem da seção para o memorial: as contas internas do motor (em kN) saem do texto."""
     if porque.startswith("envoltória mínima"):
-        return "envoltória mínima de 1ª ordem, M1d,mín = Nd·(0,015 + 0,03·h) (11.3.3.4.3)"
+        return f"envoltória mínima de 1ª ordem, {minimo} (11.3.3.4.3)"
     return me.limpar(porque).replace("(D-226)", "").strip()
 
 
-def _solicitacoes(la, res) -> me.Secao:
+def _solicitacoes(la, res, minimo: str = MINIMO) -> me.Secao:
     linhas = []
     for estacao, v in res.escolha.resultado.por_estacao().items():
         s = v.secao
-        linhas.append([_estacao(estacao), s.combinacao, _tf(s.n), _tf(s.mx), _tf(s.my), _origem(s.porque)])
+        linhas.append([_estacao(estacao), s.combinacao, _tf(s.n), _tf(s.mx), _tf(s.my), _origem(s.porque, minimo)])
     # níveis do memorial (28/11/2026): Nd, Mxd e Myd de cada estação já estão nas linhas da flexão; a tabela (com a
     # origem de cada momento) fica só no «Completo»
     return me.Secao(f"{la.nivel}: solicitações de cálculo (11.3.3.4.3 e 15.8)", [
@@ -258,7 +269,7 @@ def _texto(t: str) -> str:
                   f"{m.group(1)},{m.group(2)}", t)
 
 
-def _esbeltez(la, res) -> me.Secao | None:
+def _esbeltez(la, res, minimo: str = MINIMO) -> me.Secao | None:
     """λx e λy do lance (15.8.2) e o método de 2ª ordem local, quando o dimensionamento os guarda."""
     esb = tuple(getattr(res, "esbeltez", ()) or ())
     if not esb:
@@ -273,7 +284,7 @@ def _esbeltez(la, res) -> me.Secao | None:
     blocos.append(me.Paragrafo("O lance foi aceito pelo motor nos limites da 15.8.1 (λ ≤ 200, ou Nd < 0,10·fcd·Ac) "
                                "e com o método da 15.8.3 próprio da esbeltez; a 2ª ordem local entra nos Md,tot das "
                                "solicitações a seguir."))
-    blocos += _passo_da_segunda_ordem(res)
+    blocos += _passo_da_segunda_ordem(res, minimo)
     return me.Secao(f"{la.nivel}: esbeltez e 2ª ordem local (15.8)", blocos,
                     resumo=(COLUNAS_ESBELTEZ, [la.nivel, _br(lx, 1), _br(ly, 1), metodo]))
 
@@ -290,7 +301,7 @@ def _alfa_b(d) -> str:
     return f"{_br(e.alfa_b)} ({caso})"
 
 
-def _passo_da_segunda_ordem(res) -> list:
+def _passo_da_segunda_ordem(res, minimo: str = MINIMO) -> list:
     """U.15b: αb, λ1, M1d,mín e M2 de cada direção (15.8.2, 11.3.3.4.3 e 15.8.3.3), da combinação que governa a
     seção intermediária. Os números são os que o motor guardou (`secoes_lance.DirecaoLance.esbeltez`); no método geral
     e nos resultados antigos, sem esse registro, a seção fica só com o λ."""
@@ -310,7 +321,7 @@ def _passo_da_segunda_ordem(res) -> list:
         blocos.append(me.Paragrafo(f"Direção {nome} ({momento}, h = {_br(d.h * 100, 1)} cm)"))
         blocos.append(me.ChaveValor([
             ("M1d no topo; M1d na base", f"{_tf(d.m_topo)}; {_tf(d.m_base)} tf·m"),
-            ("M1d,mín = Nd·(0,015 + 0,03·h)", f"{_tf(e.m1d_min)} tf·m"),
+            (minimo, f"{_tf(e.m1d_min)} tf·m"),
             ("αb (15.8.2)", _alfa_b(d)),
             ("e1/h = M1d,A/(Nd·h)", _br(e.e1_sobre_h, 3)),
             ("λ1 = (25 + 12,5·e1/h)/αb, 35 ≤ λ1 ≤ 90", _br(e.lambda_1, 1)),
@@ -380,13 +391,14 @@ def _cortante(la, res) -> me.Secao:
 
 
 def secoes_do_lance(la, res, *, fck: float, cobrimento: float, opcoes=None, circular: bool = False,
-                    gama_c: float = 1.4) -> list:
+                    gama_c: float = 1.4, pre_moldado: bool = False) -> list:
     """As seções da memória de um lance dimensionado (`la`: `processamento.LanceProcessado`; `res`: o
     `ResultadoPilar` dele)."""
     from estructo.pilares.opcoes import OpcoesPilar
     opcoes = opcoes or OpcoesPilar()
-    secoes = [_dados(la, res, fck, cobrimento, gama_c), _dimensoes(la, res), _esbeltez(la, res),
-              _solicitacoes(la, res), _flexao(la, res), _longitudinal(la, res, cobrimento, opcoes, circular),
+    minimo = _minimo_da_peca(la, opcoes) if pre_moldado else MINIMO
+    secoes = [_dados(la, res, fck, cobrimento, gama_c), _dimensoes(la, res), _esbeltez(la, res, minimo),
+              _solicitacoes(la, res, minimo), _flexao(la, res), _longitudinal(la, res, cobrimento, opcoes, circular),
               _estribos(la, res), _cortante(la, res)]
     secoes = [x for x in secoes if x is not None]
     if res.pendencias:
@@ -396,13 +408,59 @@ def secoes_do_lance(la, res, *, fck: float, cobrimento: float, opcoes=None, circ
     return secoes
 
 
+LADOS_DA_MONTAGEM = ("+x", "+y", "−x", "−y")
+COLUNAS_PECA = ("Armadura", "ρ (%)", "Saque (%)", "Levantamento (%)", "Montagem (%)")
+
+
+def _da_montagem(m, d) -> me.Verificacao:
+    """D-2971: a pior seção do pilar em pé sozinho, com as vigas de um lado, ou de dois lados vizinhos."""
+    x, vigas = m.secao, " e ".join(LADOS_DA_MONTAGEM[k] for k in m.caso.lados)
+    termos = " + ".join(f"({_tf(abs(sd))}/{_tf(rd)})^1,2" for sd, rd in ((x.mu, m.mru), (x.mv, m.mrv)))
+    return me.Verificacao(
+        "Pilar sozinho na montagem", m.indice, 1.0, "", "NBR 9062:2017 5.2.3 e Anexo A; NBR 6118:2023 17.2.5.2", _situacao(m.atende),
+        combinacao=f"{f'vigas só do lado {vigas}' if vigas else 'sem vigas'}, seção a {_br(x.s)} m da base, Nd = {_tf(x.n)} tf",
+        expressao="[(Mdx/MRdx)^1,2 + (Mdy/MRdy)^1,2]^(1/1,2) ≤ 1,0", calculo=f"[{termos}]^(1/1,2) = {_br(m.indice)}")
+
+
+def secao_da_peca(peca) -> me.Secao:
+    """PRE.13: a armadura única da peça e as verificações dela antes da obra pronta. `peca`: a `peca_unica.PecaArmada`, ou o motivo da falta."""
+    titulo = "Peça pré-moldada: armadura única"
+    if isinstance(peca, str):
+        return me.Secao(titulo, [me.Aviso(f"Sem a armadura única da peça ({me.limpar(peca)}); vale a de cada lance.")])
+    d, arr = peca.dados, peca.arranjo
+    taxa = arr.area / (d.b * d.h) * 100.0
+    dados = [("Armadura", f"{arr.n_barras} ø {_br(arr.bitola_mm, 1).removesuffix(',0')}, As = {_br(arr.area * 1e4)} cm², ρ = {_br(taxa)} %, igual em "
+                          f"todos os lances (peça de {_br(d.comprimento)} m)"),
+             ("Estribos", "; ".join(f"{f.quantidade} c/{_br(f.espacamento_cm, 1).removesuffix(',0')} de {_br(f.s0)} a {_br(f.s1)} m" for f in peca.faixas)
+              + ", da base para o topo")]
+    m, da_montagem = peca.montagem, peca.dados_montagem
+    if m is not None:
+        dados.append(("Montagem", f"balanço de {_br(da_montagem.comprimento - da_montagem.embutimento)} m engastado no cálice, fck = {_br(da_montagem.fck, 0)} MPa, "
+                                  f"γf = {_br(da_montagem.gama_f)}, desaprumo H/400, peso das vigas onde assentam (o do balanço engastado, no centro de gravidade) e 2ª ordem com 0,4·Eci·Ic"))
+    blocos: list = [me.ChaveValor(dados)]
+    pior: dict[str, float] = {}
+    for v in peca.verificacoes:
+        uso = max(v.msd / v.mrd, v.sigma / v.limite)
+        pior[v.fase.nome] = max(pior.get(v.fase.nome, 0.0), uso)
+        blocos.append(me.Verificacao(f"Flexão no {v.fase.nome}", v.msd / KN_POR_TF, v.mrd / KN_POR_TF, "tf·m", "NBR 9062:2017 5.3.2", _situacao(v.atende),
+                                     combinacao=f"altura {v.face}, fck = {_br(v.fase.fck, 0)} MPa", expressao="MSd ≤ MRd; σs ≤ limite",
+                                     calculo=f"MSd = {_tf(v.msd)} ≤ MRd = {_tf(v.mrd)} tf·m; σs = {_br(v.sigma, 0)} ≤ {_br(v.limite, 0)} MPa"))
+    if m is not None:
+        blocos.append(_da_montagem(m, d))
+    blocos += [me.Aviso(me.limpar(x)) for x in peca.avisos]
+    usos = [_br(u * 100.0, 0) for u in pior.values()][:2]
+    return me.Secao(titulo, blocos, resumo=(COLUNAS_PECA, [f"{arr.n_barras} ø {_br(arr.bitola_mm, 1).removesuffix(',0')}", _br(taxa), *usos,
+                                                           _br(m.indice * 100.0, 0) if m is not None else "—"]))
+
+
 def memoria_do_pilar(pilar, *, fck, cobrimento: float, opcoes=None, circular: bool = False,
-                     gama_c: float = 1.4) -> me.Memoria:
+                     gama_c: float = 1.4, pecas=(), pre_moldado: bool = False) -> me.Memoria:
     """A memória do pilar (`processamento.PilarProcessado`), lance a lance, de baixo para cima. Lance sem
     dimensionamento (erro do motor ou sem esforços) entra como NÃO VERIFICADO, com o motivo, e vai às pendências.
     `fck`: MPa, ou uma função (lance) → MPa quando muda por pavimento (o mesmo do dimensionamento); `opcoes`:
     `OpcoesPilar`, ou uma função (lance) → `OpcoesPilar` (critérios por planta e elemento, como o processamento).
-    `gama_c`: o dos critérios (combinações normais)."""
+    `gama_c`: o dos critérios (combinações normais). `pecas`: as peças pré-moldadas dele (`secao_da_peca`).
+    `pre_moldado`: o momento mínimo dele olha o H/400."""
     secoes, pendencias = [], []
     for la in pilar.lances:
         if la.erro is not None:
@@ -414,16 +472,17 @@ def memoria_do_pilar(pilar, *, fck, cobrimento: float, opcoes=None, circular: bo
         f = fck(la) if callable(fck) else fck
         o = opcoes(la) if callable(opcoes) else opcoes
         secoes += secoes_do_lance(la, la.resultado, fck=float(f), cobrimento=cobrimento, opcoes=o,
-                                  circular=circular, gama_c=gama_c)
+                                  circular=circular, gama_c=gama_c, pre_moldado=pre_moldado)
         pendencias += [f"lance {la.nivel}: {me.limpar(p)}" for p in la.resultado.pendencias]
+    secoes += [secao_da_peca(x) for x in pecas]
     pendencias += [me.limpar(a) for a in pilar.avisos]
     return me.Memoria(pilar.pilar_id, f"Pilar {pilar.nome}", CATEGORIA, "", secoes, [], pendencias)
 
 
-def memorias_do_processamento(edificio, proc, opcoes_de=None, gama_c: float = 1.4) -> list[me.Memoria]:
+def memorias_do_processamento(edificio, proc, opcoes_de=None, gama_c: float = 1.4, pecas=None) -> list[me.Memoria]:
     """As memórias de todos os pilares de um `processamento.ProcessamentoPilares`, na ordem natural dos nomes.
     `opcoes_de(pilar_id, planta)`: as `OpcoesPilar` efetivas (as do processamento); None = as padrão. O fck de
-    cada lance é o do dimensionamento: o do pilar ou o da planta do lance (`Edificio.fck_do_pavimento`)."""
+    cada lance é o do dimensionamento: o do pilar ou o da planta do lance (`Edificio.fck_do_pavimento`). `pecas`: {id do pilar: [peça armada]} (PRE.13)."""
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     pilares = {p.id: p for p in edificio.pilares}
     pavs = {p.id: p for p in edificio.pavimentos}
@@ -439,5 +498,6 @@ def memorias_do_processamento(edificio, proc, opcoes_de=None, gama_c: float = 1.
         saida.append(memoria_do_pilar(pp, fck=fck, cobrimento=cobrimento_do_pilar(edificio, p),
                                       opcoes=((lambda la, pid=pp.pilar_id: opcoes_de(pid, la.lance_id.partition("#")[0]))
                                               if opcoes_de else None),
-                                      circular=getattr(p, "forma", "") == "Circular", gama_c=gama_c))
+                                      circular=getattr(p, "forma", "") == "Circular", gama_c=gama_c, pecas=(pecas or {}).get(p.id, ()),
+                                      pre_moldado=fck_final_da_peca(edificio, p, "Pilar") is not None))
     return saida

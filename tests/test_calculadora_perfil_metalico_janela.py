@@ -224,3 +224,19 @@ def test_caixao_e_cantoneira_dobrada_na_janela(calc):
         _acao(calc, i, 0, "0")
         _acao(calc, i, 3, "0,3")
     assert calc.calcular() and calc.resultado.secao.forma == "L"
+
+
+@pytest.mark.parametrize("travamentos", [0, 1])
+def test_diagrama_de_flecha_da_cantoneira_igual_a_verificacao(calc, travamentos):
+    from estructo_ui.janelas import croqui_perfil_metalico as cr
+    calc.escolher_perfil("Ld 75 × 50 × 3,00")
+    calc.vao.setValue(2.0)
+    calc.travamentos.setValue(travamentos)
+    calc.inclinacao.setValue(15.0)
+    _acao(calc, 0, 0, "0,03")
+    assert calc.calcular()
+    vistas = {v.nome: v.solicitante for v in calc.resultado.verificacoes}
+    barra = calc.findChild(cr.CroquiBarra)
+    for plano, nome in ((cr.PLANO_ALMA, "Flecha"), ("mesas", "Flecha lateral")):
+        barra.ver(plano=plano, combinacao=cr.ENVOLTORIA)
+        assert max(abs(c).max() for c in barra.curvas()[2][3]) == pytest.approx(vistas[nome], rel=0.01)

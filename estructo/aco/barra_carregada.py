@@ -689,7 +689,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
         itens = [replace(v, item=_ITEM_DOBRADO.get(v.item, v.item)) for v in itens]
     avisos = _avisos(d, s, tem_my, ligacoes)
     if dobrada:
-        avisos = [*_avisos_do_caixao(d, s, comprime, traciona), *_avisos_da_cantoneira(d, s, comprime), *avisos]
+        avisos = [*_avisos_do_caixao(d, s, comprime, traciona), *_avisos_da_cantoneira(d, s, comprime, traciona), *avisos]
     if sem_anexo_f:
         avisos.insert(0, f"Sucção sem o Anexo F: {sem_anexo_f}. Vale a flambagem lateral entre travamentos.")
     elif sob_telha is not None:
@@ -698,22 +698,43 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
                           tuple(avisos), ligacoes)
 
 
+def flecha_livre_da_cantoneira(d: DadosBarra, s: SecaoAco, e: Esforcos) -> tuple[float, float, dict[str, np.ndarray]]:
+    """Seção livre: com D = Ix·Iy − Ixy², cada plano flete com D/Iy ou D/Ix e ainda anda com a carga do outro, Ixy/D. As parcelas cruzadas
+    (m) somam em módulo, porque o lado para onde a aba está virada não é dado. Entre travamentos, a lateral é a da curvatura máxima."""
+    maior = float(np.abs(e.mx).max() + np.abs(e.my).max())
+    ix = min(do.inercia_efetiva(s, maior, k) for k in (1.0, -1.0))
+    determinante = s.ix * s.iy - s.ixy ** 2
+    reducao = ix * s.iy / determinante
+    cruzada = abs(s.ixy) / (reducao * determinante * E * 1e3)
+    if d.mesa_contida:
+        lateral = 0.0 * e.x
+    elif d.travamentos:
+        no_trecho = e.x / d.lb % 1.0
+        lateral = float(np.abs(e.mx).max()) * d.lb ** 2 / 2 * no_trecho * (1.0 - no_trecho)
+    else:
+        lateral = np.abs(e.wy)
+    return ix, reducao * do.inercia_lateral(s), {"Flecha": np.abs(e.wx) * cruzada, "Flecha lateral": lateral * cruzada}
+
+
 def _flechas(pior: _Pior, d: DadosBarra, s: SecaoAco, servico: list[tuple[str, Esforcos]], permanentes: Esforcos) -> None:
     dobro = 2.0 if d.esquema == BALANCO else 1.0                                  # Tabela B.1, nota a
     for combo, e in servico:
-        ix = s.ix
-        if do.e_dobrada(s):                                                       # 9.8.5, no momento de serviço
+        ix, iy, cruzadas = s.ix, s.iy, {}
+        if do.e_dobrada(s) and s.forma == pd.L:
+            ix, iy, cruzadas = flecha_livre_da_cantoneira(d, s, e)
+        elif do.e_dobrada(s):                                                     # 9.8.5, no momento de serviço
             ix = min(do.inercia_efetiva(s, float(np.maximum(k * e.mx, 0).max()), k) for k in (1.0, -1.0))
         for nome, w, w0, inercia, vao in (("Flecha", e.wy, permanentes.wy, ix, d.vao * dobro),
-                                          ("Flecha lateral", e.wx, permanentes.wx, do.inercia_lateral(s), d.lb * (dobro if not d.travamentos else 1.0))):
+                                          ("Flecha lateral", e.wx, permanentes.wx, iy, d.lb * (dobro if not d.travamentos else 1.0))):
             i = int(np.abs(w).argmax())
             flecha = float(w[i]) / (E * inercia * 1e3)
             if nome == "Flecha" and flecha > 0 and d.contraflecha:                 # B.3.2: até a flecha da permanente
                 flecha -= min(d.contraflecha, max(float(w0[i]) / (E * inercia * 1e3), 0.0))
-            if abs(flecha) > 1e-7:
+            flecha = abs(flecha) + (float(cruzadas[nome].max()) if cruzadas else 0.0)
+            if flecha > 1e-7:
                 limite = vao / d.limite_flecha
-                pior(Verificacao(nome, abs(flecha) * 1e3, limite * 1e3, "mm", abs(flecha) / limite, combo,
-                                 f"vão/{vao / abs(flecha):.0f}, limite vão/{d.limite_flecha:.0f}", float(e.x[i]), "Tabela B.1"))
+                pior(Verificacao(nome, flecha * 1e3, limite * 1e3, "mm", flecha / limite, combo,
+                                 f"vão/{vao / flecha:.0f}, limite vão/{d.limite_flecha:.0f}", float(e.x[i]), "Tabela B.1"))
 
 
 def _reacoes(e: Esforcos, d: DadosBarra, p: float) -> tuple[float, float, float, float]:
@@ -747,13 +768,15 @@ def _avisos_do_caixao(d: DadosBarra, s: SecaoAco, comprime: bool, traciona: bool
             "concentradas. O cordão não está verificado."]
 
 
-def _avisos_da_cantoneira(d: DadosBarra, s: SecaoAco, comprime: bool) -> list[str]:
+def _avisos_da_cantoneira(d: DadosBarra, s: SecaoAco, comprime: bool, traciona: bool) -> list[str]:
     if s.forma != pd.L:
         return []
-    a = ["Cantoneira: a carga foi considerada no encontro das abas, sem torção, e a seção flete livre nos eixos principais. Ela também se "
-         "desloca de lado, e a flecha mostrada é só a do plano da carga."]
+    a = ["Cantoneira: a carga foi considerada no encontro das abas, sem torção, e a seção flete livre nos eixos principais. Por isso ela "
+         "também se desloca de lado, mesmo só com carga vertical."]
     if comprime and not d.por_uma_aba:
         a.append("A força axial foi considerada no centroide. Ligada só por uma aba, a cantoneira resiste bem menos: marque a opção no perfil.")
+    if traciona:
+        a.append("Na tração, a ligação só por uma aba não está na conta: reduza a área líquida pelo Ct e some a excentricidade.")
     return a
 
 

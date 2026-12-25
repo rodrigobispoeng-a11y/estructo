@@ -1,4 +1,4 @@
-"""Captura do caixão e da cantoneira dobrada na calculadora «Perfil metálico» (MET.9d). Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met9d.py PASTA"""
+"""Captura do caixão e da cantoneira dobrada na calculadora «Perfil metálico» (MET.9d). Uso: PYTHONPATH=. QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met9d.py PASTA"""
 from __future__ import annotations
 
 import sys

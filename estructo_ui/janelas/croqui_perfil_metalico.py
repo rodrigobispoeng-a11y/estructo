@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
 from estructo.aco import dobrados as do
+from estructo.aco import perfis_dobrados as pd
 from estructo.aco import terca_continua as tc
 from estructo.aco.materiais import E
 from estructo.aco.secoes import SecaoAco
@@ -215,10 +216,21 @@ class CroquiBarra(QWidget):
                 return []
             return curvas if len(curvas) == 1 else [np.max(curvas, axis=0), np.min(curvas, axis=0)]
         x = r.ultimas[0][1].x
+
+        def flechas() -> list[np.ndarray]:
+            if r.secao.forma != pd.L or not do.e_dobrada(r.secao):
+                return grupo(r.servico, "wy" if alma else "wx", 1.0 / (E * inercia))
+            curvas = []                                         # seção livre: a carga de um plano também desloca o outro
+            for c, e in r.servico:
+                if self.combinacao in (ENVOLTORIA, c):
+                    ix, iy, cruzadas = bc.flecha_livre_da_cantoneira(r.dados, r.secao, e)
+                    w = (e.wy / ix if alma else e.wx / iy) / E
+                    curvas.append(w + np.where(w < 0, -1e3, 1e3) * cruzadas["Flecha" if alma else "Flecha lateral"])
+            return curvas if len(curvas) < 2 else [np.max(curvas, axis=0), np.min(curvas, axis=0)]
         eixo = "x" if alma else "y"
         return [(f"M{eixo},sd", u_m, x, grupo(r.ultimas, "mx" if alma else "my", un.de_interna(1.0, "momento", u_m)), True),
                 (f"V{'y' if alma else 'x'},sd", u_f, x, grupo(r.ultimas, "vy" if alma else "vx", un.de_interna(1.0, "forca", u_f)), False),
-                ("Flecha", "mm", x, grupo(r.servico, "wy" if alma else "wx", 1.0 / (E * inercia)), True)]
+                ("Flecha", "mm", x, flechas(), True)]
 
     # --- desenho ---------------------------------------------------------------------------------------------------
     def paintEvent(self, _ev) -> None:

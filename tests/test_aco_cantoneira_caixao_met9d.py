@@ -103,6 +103,35 @@ def test_cortante_flecha_e_limites_da_cantoneira():
         d.forca_concentrada(L50, A300, 0.05, False)
 
 
+@pytest.mark.parametrize("inclinacao", [20.0, -20.0])
+def test_flecha_da_cantoneira_com_carga_nos_dois_planos(inclinacao):
+    """À mão, nos eixos principais: cada componente da carga dá 5qL⁴/384EI no seu eixo; vale o pior dos dois lados da aba."""
+    q, vao = 0.42, 2.0
+    r = bc.calcular(bc.DadosBarra(perfil="Ld 75 × 50 × 3,00", aco="NBR 6650 CF-30", vao=vao, travamentos=0, peso_proprio=False,
+                                  permanente=bc.Carga(q=q), variavel=bc.Carga(), inclinacao=inclinacao))
+    p, k = d.nos_eixos_principais(d.pela_designacao("Ld 75 × 50 × 3,00")), 5 * q * vao ** 4 / 384 / (E * 1e3) * 1e3
+    vertical, lateral = [], []
+    for lado in (1, -1):
+        qy, qx = math.cos(math.radians(20)), lado * math.sin(math.radians(20))
+        c, z = math.cos(p.giro), math.sin(p.giro)
+        v1, v2 = k * (qy * c - qx * z) / p.ix, k * (qy * z + qx * c) / p.iy
+        vertical.append(abs(v1 * c + v2 * z))
+        lateral.append(abs(-v1 * z + v2 * c))
+    f = {v.nome: v.solicitante for v in r.verificacoes}
+    assert (f["Flecha"], f["Flecha lateral"]) == pytest.approx((max(vertical), max(lateral)), rel=0.005)
+    assert max(lateral) > 5.7                                                    # o limite, vão/350
+
+
+def test_flecha_lateral_da_cantoneira_so_com_carga_vertical():
+    dados = bc.DadosBarra(perfil="Ld 50 × 50 × 3,00", aco="NBR 6650 CF-30", vao=1.2, travamentos=0, permanente=bc.Carga(q=0.2), variavel=bc.Carga())
+    f = {v.nome: v.solicitante for v in bc.calcular(dados).verificacoes}
+    s = d.pela_designacao(dados.perfil)
+    assert f["Flecha lateral"] / f["Flecha"] == pytest.approx(abs(s.ixy) / s.iy, rel=1e-3)
+    travada = {v.nome: v.solicitante for v in bc.calcular(replace(dados, travamentos=1)).verificacoes}
+    assert travada["Flecha lateral"] == pytest.approx(f["Flecha lateral"] * 48 / 5 / 8 / 4, rel=1e-3)      # M·lb²/8 contra 5·M·L²/48
+    assert "Flecha lateral" not in {v.nome for v in bc.calcular(replace(dados, mesa_contida=True)).verificacoes}
+
+
 # --- caixão -------------------------------------------------------------------------------------------------------
 def test_caixao_de_dois_u_e_o_tubo_retangular():
     s, tubo = _caixao(pd.CAIXA_U), secoes.secao_tubo_retangular(0.150, 0.100, 0.003, 0.006)

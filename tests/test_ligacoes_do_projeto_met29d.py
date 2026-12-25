@@ -201,6 +201,16 @@ def test_mudar_o_nivel_da_viga_em_viga_desatualiza():
     assert lj.reler(leitura(g), x).entrada["desnivel"] == 50.0
 
 
+def test_reler_manda_separar_a_viga_que_mudou_de_nivel_sozinha():
+    g = com_viga_em_viga()
+    g.e.pavimentos[1].vigas.append(el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil=W20))
+    a, b = na_v1(g)
+    x = dimensionada_no(g, lgp.VIGA, na_entrada(lgp.VIGA, lt.CHAPA_SIMPLES, W20, W), [a.pecas, b.pecas])
+    cm.localizar(g.e, a.pecas[0])[3].dfs = 0.05
+    with pytest.raises(lm.LigacaoInvalida, match="Separe"):
+        lj.reler(leitura(g), x)
+
+
 def dimensionada_no(g, no, p, lugares):
     x = dimensionada(g, p, lugares)
     y = copy.deepcopy(x)
@@ -255,6 +265,19 @@ def test_refazer_as_duas_nao_perde_parafuso():
     assert il.situacao(g.e, do_projeto(g, x.id)).nome == il.NO_3D
     ys = {round(abs(q[1]), 4) for q in parafusos(g)}
     assert len(parafusos(g)) == len(y.entrada["furos"]["posicoes"]) and ys == {round(abs(y.entrada["furos"]["posicoes"][0][0]) / 1000, 4)}
+
+
+def test_mudar_uma_viga_devolve_os_parafusos_a_do_outro_lado():
+    """Os parafusos comuns são da primeira. As fiadas distam 100, 200 e 300 mm: com ela 70 mm mais baixa nenhuma coincide, e a outra tem de ficar com todos os seus."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = com_opostas(False, W)
+    a, b = no_meio(g, lgp.ALMA)
+    x = aprovada(g, lj.nova(leitura(g), [a, b], lt.TOPO))
+    importar(g)
+    n = len(x.entrada["furos"]["posicoes"])
+    assert len(parafusos(g)) == n
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.alterar(g.e, g.e.ligacoes_metalicas[0].pecas[0], dfs=0.07)))
+    assert len(parafusos(g)) == 2 * n
 
 
 def test_vigas_diferentes_na_mesa_cada_uma_com_a_sua_chapa():

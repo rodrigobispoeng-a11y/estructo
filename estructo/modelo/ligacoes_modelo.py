@@ -433,8 +433,10 @@ def ajustar_ligacoes(edificio, dif):
     mudaram = {e.id for e in dif.alterados}
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
-    alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and mudaram.intersection(x.pecas)
-            and not any(e.id in x.pecas for e in dif.apagados)]
+    podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
+    # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
+    mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
+    alvo = [x for x in podem if mudaram.intersection(x.pecas)]
     if not alvo:
         return dif
     depois = _depois(edificio, dif)

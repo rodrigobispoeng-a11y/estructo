@@ -383,7 +383,9 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     elif len({q.perfis for q in lugares}) != 1:
         raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis. Separe os que mudaram")
     else:
-        perfis = lugares[0].perfis
+        perfis, niveis = lugares[0].perfis, [q.desnivel for q in lugares]
+        if y.no == lgp.VIGA and max(niveis) - min(niveis) > 1000 * lp.MESMO_NIVEL:
+            raise lm.LigacaoInvalida(f"{x.nome}: as vigas não estão mais todas no mesmo nível em relação à de apoio. Separe as que mudaram")
         if y.no == lgp.VIGA and abs(entrada.get("desnivel", 0.0) - lugares[0].desnivel) > 1000 * lp.MESMO_NIVEL:
             entrada["desnivel"] = lugares[0].desnivel
     for chave, perfil in zip(("viga", "pilar"), perfis):

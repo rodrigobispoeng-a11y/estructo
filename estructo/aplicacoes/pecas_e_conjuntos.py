@@ -10,7 +10,6 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo import perfis_metalicos as pf
 
 CONJUNTOS, INDIVIDUAIS, PARAFUSOS = "Conjuntos de fábrica", "Peças individuais", "Parafusos e chumbadores"
 GRUPOS = (CONJUNTOS, INDIVIDUAIS, PARAFUSOS)

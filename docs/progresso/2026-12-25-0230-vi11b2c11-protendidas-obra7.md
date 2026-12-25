@@ -34,9 +34,16 @@ M de peso próprio 36 (9,2 %), M quase permanente 42 (9,8 %), hiperestático 27 
 **Pilares do pavimento-tipo na grelha (peso próprio, 21 pilares, contra o .GRE do TQS com a mesma inércia):** diferença média de 4,1 % para 3,6 %;
 P1 e P17 7 % abaixo, P6 e P16 9 % acima (VI.11b2c12).
 
-**Placar das vigas e da obra inteira:** PLACAR_GERAL
+**Placar das vigas e da obra inteira:** na meta, main de 24/12 → este PR com a main de 25/12 e os #2337 e #2339 (na fila) juntos. Entre parênteses, a diferença média.
+- Esforços 1.776 → 2.289 de 3.782 (17,1 → 11,4 %); reações 300 → 415 de 1.104 (39,0 → 27,7 %); aço 219 → 247 de 543 (15,4 → 14,0 %); γz 4 de 4.
+- Contra a rodada só do #2335 (esforços 1.949 de 3.798, reações 304, aço 230) também sobe nas três.
+- Vigas da TELHADO que recebem protensão: a V901 fica 3 % do Mk+ do TQS, mas o cortante no P1 não (120 × 263 kN), nem a reação mínima da V902 e da
+  V911 (picos do TQS num pedaço de 0,10 m junto do pilar). É a posição das linhas da malha (VI.11b2c12).
+- V233 do TÉRREO: batia com o TQS (199 × 198 kN·m) porque a grelha pendurava nela a laje da rampa; o .GRE do TQS separa a V8002 da V233, como a D-2998
+  (#2339), e os nós ficaram iguais. O que falta de momento nela (81 × 198) segue com a VI.11h6.
 
-**Outras obras-padrão:** SEM_REGRESSAO
+**Outras obras-padrão:** TRANS-5, TRANS-16, LAJES, 5V, CARGAS-16B e 19V sem nenhuma linha a menos na meta; 5VI ganha 3 (692 de 692 esforços). OBRA-4
+(contra 24/12, com o que já entrou na main): esforços 2.371 → 2.765 de 4.397, reações 442 → 527 de 1.112, aço 24 → 34 de 54, equilíbrio 4 → 10 de 10.
 
 **Pendências:** VI.11b2c12 (malha da grelha nas faixas maciças) e VI.11b2c13 (lajes sem RPU do Modelo VI pela grelha reduzida). Reprocessar
 edifícios com RPU no Modelo VI, nervurada com passo diferente da fôrma ou faixa maciça larga, viga apoiada em pilar fora do eixo, RPUs importadas do TQS, ponta livre

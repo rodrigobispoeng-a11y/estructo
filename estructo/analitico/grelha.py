@@ -1196,7 +1196,7 @@ class _Gerador:
             if len(r.contorno) < 3:
                 self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
                 continue
-            self._nerv = None
+            self._nerv, self._laje_atual = None, laje
             if r.tipo != "Maciça":
                 self._nerv = self.nervuras(laje, r)
                 if self._nerv is None:
@@ -2858,8 +2858,10 @@ class _Gerador:
                 bj = self.justaposta(dv, m[1] if dv == "x" else m[0])
                 if bj is not None:                        # D-1395: vigota justaposta, seção própria (como o .GRE do TQS)
                     return self.secao_justaposta(*bj, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
-                if any(abs(c0 - (m[1] if dv == "x" else m[0])) < 1e-6 for c0 in nv.get("correntes_borda", ())):
-                    largura = nv["intereixo"][dv]          # D-2947: vigota na sobra da borda, com a mesa inteira
+                e = nv["intereixo"][dv]
+                if nv.get("fileiras") and self.p("grelha_trelicada_borda_estreita_tqs") >= 0.5 and (
+                        largura > e or not self._mesa_cortada_por_furo(r, m, dv, e)):
+                    largura = e                            # D-2947: com blocos, a mesa é o intereixo (.GRE do TQS)
                 return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p(nv["divisor"]), 1.0
             return self.secao(largura, nv["capa"]), fj, 1.0
         b = self.faixa_de_borda(direcao, m[1] if direcao == "x" else m[0])
@@ -2918,6 +2920,16 @@ class _Gerador:
             if e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and not self._ao_longo_de_viga(m, direcao):
                 largura = s.largura_mesa
         return self.secao_nervura(s, largura), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0
+
+    def _mesa_cortada_por_furo(self, r, m, direcao: str, e: float) -> bool:
+        """D-2947: um furo da laje entra na mesa (± e/2) da vigota no meio `m` da barra; ali o TQS põe menos que a T inteira
+        (EST-OP-TRE-SHAFT, FOR0003M.GRE, L2 junto do shaft) e a largura tributária fica."""
+        k = 1 if direcao == "x" else 0
+        for f in [*(r.furos or ()), *self._aberturas.get(self._laje_atual.id, ())]:
+            if len(f) >= 3 and any(pg.ponto_no_poligono(tuple(m[j] + (i * e / 16 if j == k else 0.0) for j in (0, 1)), f)
+                                   != pg.FORA for i in range(-8, 9)):
+                return True
+        return False
 
     def _ao_longo_de_viga(self, m, direcao: str) -> bool:
         """D-2415: o ponto `m` dentro da faixa de uma viga paralela à barra (a linha da laje que corre por dentro da
@@ -3341,7 +3353,7 @@ class _Gerador:
         estreita = uni is None and dv is not None and self.p("grelha_trelicada_borda_estreita_tqs") >= 0.5
         nervura = nv["intereixo"][dv] - nv["bloco"] if estreita else 0.0                      # entre os contornos dos blocos
         minima = max(0.01, nervura / 2 - 5e-4)
-        correntes = nv["correntes_borda"] = set()
+        correntes = set()
         if uni is not None:
             grupos = []
         elif dv is not None:

@@ -1395,8 +1395,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_borda_estreita_tqs", "Grelha: a sobra da treliçada até a viga com menos de meia "
-                      "nervura não tem barra, e a da largura da nervura é uma vigota corrente (1 = sim, como o TQS; 0 = "
-                      "faixa maciça da largura da sobra)",
+                      "nervura não tem barra, a da largura da nervura é uma vigota corrente, e a mesa das vigotas é o "
+                      "intereixo (1 = sim, como o TQS; 0 = faixa maciça da largura da sobra)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4b, D-2947: FOR*M.GRE de sete obras)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),

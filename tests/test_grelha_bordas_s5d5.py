@@ -186,5 +186,8 @@ def test_d2947_sobra_estreita_ate_a_viga(sobra, primeira):
             assert sec.forma == "T_nervura" and dict(sec.dimensoes)["largura"] == pytest.approx(0.42)
         else:
             assert sec.iy == pytest.approx(sobra * 0.16 ** 3 / 12, rel=1e-6)
+    # seções T dos .GRE (0,09 × h, mesa 0,49 na OBRA-3 e na OBRA-13): nenhuma vigota, nem a da borda, tem outra mesa
+    mesas = [dict(x.dimensoes)["largura"] for x in s.secoes if x.forma == "T_nervura"]
+    assert mesas and all(m == pytest.approx(0.42) for m in mesas)
     proj.criterios.append(Criterio("grelha_trelicada_borda_estreita_tqs", 0.0, "edifício", ed.id))
     assert _linhas(_gerar(proj, ed, cob), "x")[0] == pytest.approx(0.10 + sobra / 2)      # a regra anterior

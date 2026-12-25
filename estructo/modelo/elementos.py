@@ -2018,6 +2018,11 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
                          *getattr(pav, "consolos", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
+    for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
+        d.id = _novo_id()
+        d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
+        for lugar in (x for p in d.pecas for x in p.lugares):
+            lugar.elemento_id = mapa.get(lugar.elemento_id, "")
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"

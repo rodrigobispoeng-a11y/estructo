@@ -54,6 +54,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
           "BarraMetalica": "barras_metalicas",    # MET.20c: barras de aço em qualquer posição
           "ConjuntoMetalico": "conjuntos_metalicos",   # MET.20d: macros de tesoura, terças, contraventamento e pilar treliçado
+          "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "FamiliaConsolo": "familias_consolo",   # P.12e1c: medidas dos consolos do edifício
           "Consolo": "consolos",         # P.12e1c: consolos hospedados em pilares e vigas
@@ -76,7 +77,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "CaboLaje": "cabos_laje",                 # LP.5: cabos em planta das lajes protendidas
           "LinhaCotagemCabos": "linhas_cotagem_cabos"}   # LP.6: linhas adicionais de cotagem dos cabos
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
-               "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "ConjuntoMetalico", "VistaTrabalho")   # tipos guardados no edifício, não no pavimento
+               "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "ConjuntoMetalico",
+               "DetalhamentoMetalico", "VistaTrabalho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -2378,7 +2380,7 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
     if abs(dx) < pg.TOL and abs(dy) < pg.TOL and abs(angulo) < 1e-12:
         raise ComandoRecusado("deslocamento e rotação nulos: nada a transformar")
     ids = [p.id for p in edificio.pilares] + [x.id for x in edificio.eixos]
-    ids += [b.id for b in (*edificio.barras_metalicas, *edificio.conjuntos_metalicos, *edificio.vistas_trabalho)]     # MET.20c
+    ids += [b.id for b in (*edificio.barras_metalicas, *edificio.conjuntos_metalicos, *edificio.detalhamentos_metalicos, *edificio.vistas_trabalho)]     # MET.20c
     ids += [o.id for pav in edificio.pavimentos for t, lista in LISTAS.items() if t not in DO_EDIFICIO
             for o in getattr(pav, lista)]
     if not ids:

@@ -56,6 +56,9 @@ def _solido(vert, faces):
     return s
 
 
+solido_da_malha = _solido         # AS.1: a conferência do modelo de aço
+
+
 def _resultado(obj, n: int):
     m3 = _kernel()
     tipos = {"União": m3.OpType.Add, "Diferença": m3.OpType.Subtract, "Interseção": m3.OpType.Intersect}

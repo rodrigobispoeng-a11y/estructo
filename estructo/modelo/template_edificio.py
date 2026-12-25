@@ -50,7 +50,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.familias_consolo = []        # nem as famílias de consolo (P.12e1c)
     copia.detalhamentos_metalicos = []
     copia.chapas_metalicas, copia.parafusos_metalicos, copia.soldas_metalicas = [], [], []           # MET.25
-    copia.ligacoes_metalicas, copia.ligacoes_projeto = [], []      # MET.28 e MET.29
+    copia.ligacoes_metalicas, copia.ligacoes_projeto, copia.casos_ignorados = [], [], []      # MET.28, MET.29 e AS.1
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
     copia.nos_metalicos = []           # MET.20g
     copia.vistas_desenho = []          # MET.22g
@@ -123,7 +123,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("barras_metalicas", None)
     bruto.pop("conjuntos_metalicos", None)
     bruto.pop("detalhamentos_metalicos", None)
-    for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto"):
+    for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "casos_ignorados"):
         bruto.pop(campo, None)
     bruto.pop("nos_metalicos", None)
     bruto.pop("vistas_trabalho", None)

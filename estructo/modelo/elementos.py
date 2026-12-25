@@ -2145,6 +2145,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "ligacoes_projeto", ()):
         x.id = _novo_id()
         trocar_lugares(x, pecas)
+    for x in getattr(edificio, "casos_ignorados", ()):                   # AS.1
+        x.id, x.pecas = _novo_id(), [pecas.get(i, i) for i in x.pecas]
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
         d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}

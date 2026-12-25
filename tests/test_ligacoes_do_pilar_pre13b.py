@@ -1,4 +1,6 @@
 """PRE.13b (D-2977 e D-2978): a face do pilar atrás do consolo e o cintamento do topo. Oráculos calculados à mão nos testes."""
+import copy
+import math
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -9,6 +11,7 @@ from estructo.aplicacoes import detalhar, memorias
 from estructo.aplicacoes import ligacoes_do_pilar as lp
 from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.modelo import Criterio
+from estructo.modelo import elementos as el
 from estructo.modelo import bainhas_da_capa as bc
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.pilares import peca_ligacoes as plg
@@ -239,6 +242,98 @@ def test_pilar_girado_leva_a_bainha_no_outro_eixo(com_bainhas):
     lp.do_modelo(p, e, grelhas)
     dele = lp.bainhas_dos_pilares(p, e, grelhas)[pilar.id]
     assert {b.eixo for b in dele} == {"v"} and [b.posicao for b in dele] == pytest.approx([0.0893, 0.1631, 0.2369, 0.3107], abs=2e-4)
+
+
+def _duas_vigas(e, q=30.0):
+    """A viga de dois vãos vira duas de um vão, que se encontram no P2."""
+    v = e.pavimentos[1].vigas[0]
+    w = copy.deepcopy(v)
+    w.id, w.nome, v.pontos, w.pontos = "outra", "V2", [(0.0, 0.0), (6.0, 0.0)], [(6.0, 0.0), (12.0, 0.0)]
+    v.cargas, w.cargas = ([el.CargaAplicada("Permanente", q)] for _ in range(2))
+    e.pavimentos[1].vigas.append(w)
+
+
+def test_duas_vigas_no_mesmo_pilar_dividem_a_bainha():
+    """As duas barras não cabem no furo de uma: ø do furo ≥ φ1 + φ2 + 1 cm, com aviso."""
+    p, e = _dois_andares()
+    _duas_vigas(e, 75.0)
+    grelhas = {}
+    _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
+    dele = lp.bainhas_dos_pilares(p, e, grelhas)[e.pilares[1].id]
+    assert dele and all(b.duas == ("V1", "V2") for b in dele)
+    assert all(b.diametro == pytest.approx(max(0.038, b.barra / 1000.0 + 0.01)) and b.barra >= 25.0 for b in dele)
+    docs, avisos = detalhar.gerar(p, e, ("pecas",), grelhas=grelhas)
+    assert sum("V1 e V2 se encontram na mesma bainha" in a for a in avisos) == 1
+
+
+def test_juntar_as_barras_de_duas_vigas():
+    a = bc.BainhaDaCapa("P", 4.0, "u", 0.10, 0.038, 20.0, "V1")
+    junta, = bc.juntar([a, replace(a, viga="V2")])
+    assert junta.diametro == pytest.approx(0.050) and junta.duas == ("V1", "V2")           # 20 + 20 + 10 mm
+    junta, = bc.juntar([a, replace(a, viga="V2", barra=25.0, cota=3.9975)])
+    assert junta.diametro == pytest.approx(0.0575)                                         # 20 + 25 + 2,5 + 10 mm
+    assert len(bc.juntar([a, replace(a, posicao=0.17), replace(a, viga="V2", eixo="v")])) == 3
+    assert bc.juntar([a, a]) == [a]
+
+
+def test_viga_dobrada_usa_o_trecho_do_apoio():
+    """O eixo de V1 dobra em planta: no P3 a direção é a do segundo trecho, e não a da corda. No P2, a dobra fica dentro do apoio."""
+    p, e = _dois_andares()
+    e.pavimentos[1].vigas[0].pontos, e.pilares[2].y = [(0.0, 0.0), (6.0, 0.0), (12.0, 3.0)], 3.0
+    e.pilares[2].angulo = math.atan2(3.0, 6.0)
+    grelhas = {}
+    _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
+    de = {q.nome: lp.bainhas_dos_pilares(p, e, grelhas).get(q.id, []) for q in e.pilares}
+    for nome in ("P1", "P3"):                            # centradas no pilar de 40, que está no eixo do trecho dele
+        assert {b.eixo for b in de[nome]} == {"u"}
+        assert sum(b.posicao for b in de[nome]) / len(de[nome]) == pytest.approx(0.20, abs=1e-3)
+    assert de["P2"] == [] and any("P2 é inclinado, ou a viga chega nele em ângulo ou dobra nele" in a for a in avisos)
+
+
+def test_viga_dobrada_com_a_corda_alinhada():
+    """Eixo em V: a corda é horizontal e passa a 1 m do P2. Nenhum pilar a recebe de frente: sem bainha, com aviso."""
+    p, e = _dois_andares()
+    e.pavimentos[1].vigas[0].pontos, e.pilares[1].y = [(0.0, 0.0), (6.0, 1.0), (12.0, 0.0)], 1.0
+    grelhas = {}
+    _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
+    assert lp.bainhas_dos_pilares(p, e, grelhas) == {}
+    for nome in ("P1", "P2", "P3"):
+        assert any(f"o pilar {nome} é inclinado" in a for a in avisos)
+
+
+def test_barra_rente_a_face_avisa_e_nao_e_desenhada(com_bainhas):
+    """A viga afastada 14 cm: a barra da ponta, a 11,07 cm do eixo dela, fica a 20 − 25,07 = −5,07 cm da face (fora) e a seguinte a
+    20 − 17,69 = 2,31 cm: cabe o raio de 1,9 e avisa. Com 15 cm, fica a 1,31: rente, sem bainha."""
+    for afastada, quantas, texto in ((0.14, 3, "menos de 2,5 cm da face lateral"), (0.15, 2, "passa rente à face lateral")):
+        p, e = _dois_andares()
+        e.pavimentos[1].vigas[0].excentricidade = afastada
+        grelhas = {}
+        _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
+        assert len(lp.bainhas_dos_pilares(p, e, grelhas)[e.pilares[1].id]) == quantas
+        assert any(texto in a for a in avisos)
+
+
+def test_largura_do_contato_segue_a_excentricidade():
+    """Alma de 20 num topo de 40 × 40: centrada, assenta nos 20; afastada 15 cm, de 5 a 25 do eixo, só até a face, a 20: 15 cm."""
+    p, e = _no_topo((0.0, 4.0, 16.0), ((0.0, 0.0), (4.0, 0.0), (16.0, 0.0)))
+    for q in e.pilares:
+        for lance in q.lances:
+            lance.b = lance.h = 0.40
+    for afastada, largura in ((0.0, 0.20), (0.15, 0.15)):
+        e.pavimentos[1].vigas[0].excentricidade = afastada
+        assert lp.do_modelo(p, e, {})[e.pilares[1].id].topo[0].largura == pytest.approx(largura)
+
+
+def test_relatorio_calcula_as_ligacoes_uma_vez(com_vigas_no_topo, monkeypatch):
+    from estructo import relatorios_resultados as rr
+    p, e, proc, ligacoes, grelhas = com_vigas_no_topo
+    chamadas = []
+    monkeypatch.setattr(lp, "do_modelo", lambda *a, **k: chamadas.append(1) or ligacoes)
+    monkeypatch.setattr(rr.rgp, "grupos", lambda *a: [])
+    r = rr.Contexto(e, SimpleNamespace(pilares=proc, vigas=grelhas), projeto=p)
+    for q in e.pilares:
+        assert "Cintamento do topo" in repr(r.memoria_do_lance(q.id, 1))
+    assert len(chamadas) == 1
 
 
 def test_conferencia_das_bainhas():

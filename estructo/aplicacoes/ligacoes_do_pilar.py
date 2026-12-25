@@ -6,6 +6,7 @@ import math
 from dataclasses import replace
 
 from estructo.aplicacoes import consolos_do_modelo as cdm
+from estructo.geometria.solidos import faixa_viga, solidos_do_pilar
 from estructo.modelo import apoios_pre_moldados as ap
 from estructo.modelo import bainhas_da_capa as bc
 from estructo.modelo import ligacoes_pre_moldadas as lig
@@ -35,6 +36,18 @@ def _no_topo(edificio, pav, criterios) -> list[tuple]:
                 if a.tipo == PILAR and s1 > s0:
                     saida.setdefault((x.viga.id, a.nome, round(a.centro, 4), lados), (x.viga, x.entrada, a, lados, s1 - s0, (s0 + s1) / 2.0))
     return list(saida.values())
+
+
+def _de_traves(edificio, viga, entrada, apoio, pilar, s: float) -> float:
+    """m, a largura em que a alma da viga assenta no topo do pilar, com a excentricidade dela e o lugar dele."""
+    (x0, y0), (ux, uy), _dobra = bc.no_eixo(entrada, apoio)
+
+    def lado(q):
+        return (q[0] - x0) * -uy + (q[1] - y0) * ux
+    faixa = [lado(q) for q in faixa_viga((x0, y0), (x0 + ux, y0 + uy), float(viga.b), viga.alinhamento, float(viga.excentricidade))]
+    alma, meio = entrada.alma(entrada.secao(s)[0]), (min(faixa) + max(faixa)) / 2.0
+    do_pilar = [lado(q) for q in max(solidos_do_pilar(edificio, pilar), key=lambda p: p.z1).contorno]
+    return max(min(meio + alma / 2.0, max(do_pilar)) - max(meio - alma / 2.0, min(do_pilar)), 0.0)
 
 
 def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[str, LigacoesDoPilar]:
@@ -74,9 +87,8 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[s
             comprimento = sum(math.dist(p, q) for p, q in zip(viga.pontos, viga.pontos[1:]))
             _ponto, (ux, uy) = ponto_na_viga(viga, min(max(s, 0.0), comprimento))
             eixo = _eixo(math.atan2(uy, ux) - pilar.angulo)
-            de_traves = min(x.h if eixo == "x" else x.b for x in pilar.lances) if pilar.lances else math.inf
-            topo.setdefault(pilar.id, []).append(VigaNoTopo(viga.nome, fd, eixo, contato, min(entrada.alma(entrada.secao(s)[0]), de_traves)))
-    bainhas = bainhas_dos_pilares(projeto, edificio, grelhas)
+            topo.setdefault(pilar.id, []).append(VigaNoTopo(viga.nome, fd, eixo, contato, _de_traves(edificio, viga, entrada, a, pilar, s)))
+    bainhas = bainhas_dos_pilares(projeto, edificio, grelhas) if processar else {}      # o memorial não tem o que dizer delas
     for k, dele in bainhas.items():
         avisos.setdefault(k, []).extend(bc.conferir(dele))
     return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))), tuple(bainhas.get(k, ())))
@@ -87,11 +99,10 @@ def bainhas_dos_pilares(projeto, edificio, grelhas) -> dict[str, list]:
     """{id do pilar: [`BainhaDaCapa`]} pelas vigas já calculadas em `grelhas`."""
     from estructo.aplicacoes.viga_pre_moldada_armadura import bainhas_da_capa
     processadas = {k: (proc, vp) for proc in grelhas.values() for k, vp in (getattr(proc, "vigas", None) or {}).items()}
-    saida: dict[str, dict] = {}
-    for b in bainhas_da_capa(projeto, edificio, processadas):      # as vigas que se encontram no pilar usam a mesma bainha
-        dele = saida.setdefault(b.pilar_id, {})
-        dele[b.lugar] = max(b, dele.get(b.lugar, b), key=lambda x: x.diametro)
-    return {k: sorted(v.values(), key=lambda b: b.lugar) for k, v in saida.items()}
+    saida: dict[str, list] = {}
+    for b in bainhas_da_capa(projeto, edificio, processadas):
+        saida.setdefault(b.pilar_id, []).append(b)
+    return {k: bc.juntar(v) for k, v in saida.items()}
 
 
 def _com_capa(edificio, criterios) -> list:

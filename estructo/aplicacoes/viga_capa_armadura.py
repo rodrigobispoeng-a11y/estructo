@@ -7,7 +7,6 @@ PRE.13b, D-2979), e as do pilar extremo ficam retas, porque o gancho não entra 
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field, replace
 
 from estructo.concreto import ancoragem as anc
@@ -113,7 +112,11 @@ def _bainhas(projeto, edificio, viga, pav, pecas, ent, apoios) -> tuple[list, se
         dele, novos = bc.no_apoio(edificio, pav, viga, ent, a, _altura_da_peca(pecas), meio, furo)
         saida += dele
         com_bainha |= {a.nome} if dele else set()
-        avisos += novos
+        avisos += novos + [f"{x} (pilar {a.nome})" for x in bc.conferir(dele)]
+        extremo = a.nome in (ent.apoios[0].nome, ent.apoios[-1].nome)
+        if dele and extremo and len({b.cota for b in dele if b.posicao == dele[0].posicao}) < len(edificio.instancias_de(pav.id)):
+            avisos.append(f"o pilar {a.nome} não tem bainha em todos os pavimentos desta planta, e as barras da capa saem retas em todos: no pavimento sem ela, "
+                          "ancore a ponta ou separe-o da planta repetida")
     return saida, com_bainha, avisos
 
 
@@ -236,18 +239,17 @@ def _fracoes(edificio, viga, pav, ent, apoios) -> list[tuple[str, float]]:
     """[(pilar, parte das barras da capa que o atravessa)]."""
     from estructo.geometria.solidos import faixa_viga
     from estructo.vigas.entrada import PILAR, figuras_ativas
+    # a direção e o ponto são os do trecho do eixo no apoio: a viga pode dobrar em planta
     contornos = {f.nome: f.contorno_abaixo or f.contornos[0] for f in figuras_ativas(edificio, pav.id) if f.tipo == "Pilar" and f.contornos}
-    (xa, ya), (xb, yb) = (tuple(map(float, ent.eixo[k])) for k in (0, -1))
-    comprimento = math.hypot(xb - xa, yb - ya)
-    n = (-(yb - ya) / comprimento, (xb - xa) / comprimento)
-
-    def lado(q):
-        return (q[0] - xa) * n[0] + (q[1] - ya) * n[1]
-    da_viga = [lado(q) for q in faixa_viga((xa, ya), (xb, yb), float(viga.b), viga.alinhamento, float(viga.excentricidade))]
-    meio = (min(da_viga) + max(da_viga)) / 2.0
-    tipos, saida = {a.nome: a.tipo for a in ent.apoios}, []
+    no_apoio, saida = {a.nome: a for a in ent.apoios}, []
     for a in apoios:
-        if tipos[a.nome] == PILAR and a.nome in contornos:
-            t = [lado(q) - meio for q in contornos[a.nome]]
-            saida.append((a.nome, cn.fracao_no_pilar([p[0] for p in a.posicoes], a.largura, (min(t), max(t)))))
+        if no_apoio[a.nome].tipo != PILAR or a.nome not in contornos:
+            continue
+        (x0, y0), (ux, uy), _dobra = bc.no_eixo(ent, no_apoio[a.nome])
+
+        def lado(q, x0=x0, y0=y0, ux=ux, uy=uy):
+            return (q[0] - x0) * -uy + (q[1] - y0) * ux
+        da_viga = [lado(q) for q in faixa_viga((x0, y0), (x0 + ux, y0 + uy), float(viga.b), viga.alinhamento, float(viga.excentricidade))]
+        t = [lado(q) - (min(da_viga) + max(da_viga)) / 2.0 for q in contornos[a.nome]]
+        saida.append((a.nome, cn.fracao_no_pilar([p[0] for p in a.posicoes], a.largura, (min(t), max(t)))))
     return saida

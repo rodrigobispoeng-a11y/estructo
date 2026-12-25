@@ -81,16 +81,19 @@ def bainhas_da_capa(projeto, edificio, processadas: dict) -> list:
         if p.elemento == pc.VIGA and p.com_capa and p.elemento_id in processadas:
             por_viga.setdefault(p.elemento_id, []).append(p)
     vigas, saida = {v.id: v for pav in edificio.pavimentos for v in pav.vigas}, []
+    chave = hash(repr((edificio, criterios))) if por_viga else 0
     for viga_id, pecas in por_viga.items():
         proc, vp = processadas[viga_id]
         if getattr(vigas[viga_id], "armadura_tqs", None):
             continue
-        try:
-            da_viga = _da_viga(projeto, edificio, vigas[viga_id], pecas, proc, vp, criterios)
-        except (ValueError, KeyError):                      # o detalhe da viga dá o motivo
-            continue
-        if da_viga[0].capa is not None:
-            saida += da_viga[0].capa.bainhas
+        # a prancha do pilar e a fôrma pedem as mesmas: a conta fica na viga processada enquanto o modelo é o mesmo
+        if vp.bainhas_da_capa is None or vp.bainhas_da_capa[0] != chave:
+            try:
+                capa = _da_viga(projeto, edificio, vigas[viga_id], pecas, proc, vp, criterios)[0].capa
+            except (ValueError, KeyError):                  # o detalhe da viga dá o motivo
+                capa = None
+            vp.bainhas_da_capa = (chave, tuple(capa.bainhas) if capa is not None else ())
+        saida += vp.bainhas_da_capa[1]
     return saida
 
 

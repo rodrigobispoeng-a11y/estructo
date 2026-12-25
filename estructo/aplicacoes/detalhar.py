@@ -643,6 +643,7 @@ def _pecas(projeto, edificio, grelhas=None):
     """As fôrmas das peças; as bainhas da armadura da capa saem nos pilares quando as vigas já estão calculadas (PRE.13b)."""
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.modelo import bainhas_da_capa as bc
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
     lista = pc.pecas(edificio, criterios)
@@ -650,7 +651,10 @@ def _pecas(projeto, edificio, grelhas=None):
     avisos = []
     if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
         avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, lp.bainhas_dos_pilares(projeto, edificio, grelhas or {}))), avisos
+    bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {})
+    for p in lista:
+        avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
 
 
 def _muros(projeto, edificio, calculados=None):

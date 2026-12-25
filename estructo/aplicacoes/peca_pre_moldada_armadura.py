@@ -260,7 +260,7 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
     cinta, da_cinta = None, sum(f.quantidade for f in faixas if f.cinta_mm)
     if grossa:                                              # numerada depois dos grampos: as outras posições não mudam
         cinta = replace(estribo, numero=n + 2 + len(grampos), bitola_mm=cintamento.phi, quantidade=da_cinta, quantidades=[da_cinta], espacamento_cm=None,
-                        comprimento_cm=ar.comprimento_estribo_cm(*(v / 100.0 for v in estribo.medidas_cm), cintamento.phi,
+                        comprimento_cm=ar._comprimento_estribo_cm(*(v / 100.0 for v in estribo.medidas_cm), cintamento.phi,
                                                                  pdt.ACO_FERRO[_aco_da_cinta(replace(estribo, bitola_mm=cintamento.phi))]))
     estribo = replace(estribo, numero=n + 1, quantidade=camadas - da_cinta, quantidades=[camadas - da_cinta], espacamento_cm=unico)
     verificacoes = pu.verificar_fases(arranjo, dados, max(phi_t, cintamento.phi if grossa else 0.0))
@@ -319,6 +319,7 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
             armado = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque, reacoes, (ligacoes or {}).get(pilar.id))
         except (ValueError, KeyError) as erro:
             avisos.append(f"{peca.nome}: sem a armadura única da peça ({erro}); sai o detalhe por lance")
+            avisos += [f"{peca.nome}: {x}" for x in (ligacoes or {}).get(pilar.id, plg.LigacoesDoPilar()).avisos]
             continue
         feitos.add(pilar.id)
         if len(armado.armada.barras) > 1 and estribos_traspasse != ar.TRASPASSE_CONSTANTE:

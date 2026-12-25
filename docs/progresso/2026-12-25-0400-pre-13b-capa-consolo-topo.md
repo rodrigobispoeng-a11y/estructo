@@ -6,4 +6,6 @@
 - Prancha do pilar: estribo do cintamento em posição própria quando é mais grosso; bainhas nas vistas e num corte cotado. Armadura da capa: barras retas no pilar extremo com bainha.
 - Memorial do pilar: verificações da face e do cintamento. Critérios `pre_moldados_face_do_consolo` (desligado) e `pre_moldados_cintamento_topo` (ligado).
 - Dúvidas D-2977 a D-2979. Testes em `tests/test_ligacoes_do_pilar_pre13b.py`; capturas `docs/capturas/pre-13b-*.png` (`tools/bench/capturar_pre13b.py`).
+- Revisão independente: reprovada na 1ª rodada e corrigida (duas vigas na mesma bainha, viga dobrada em planta, ligações calculadas uma vez por processamento, avisos da fôrma,
+  barra rente à face, largura do contato com excentricidade), com testes.
 - Pendências: bainhas no modelo 3D; tensão de contato no topo do pilar.

@@ -167,3 +167,27 @@ def test_nervurada_com_a_faixa_de_borda():
     assert secoes[barra.secao_id].iy == pytest.approx(0.575 * 0.25 ** 3 / 12, rel=1e-9)
     assert 0.575 * 0.25 ** 3 / 12 == pytest.approx(7.48698e-4, rel=1e-5)
     assert dict(barra.modificadores)["grelha"][3] == pytest.approx(1 / 100)
+
+
+@pytest.mark.parametrize("sobra,primeira", [(0.043, None), (0.045, 0.1225), (0.09, 0.145)])
+def test_d2947_sobra_estreita_ate_a_viga(sobra, primeira):
+    """D-2947 (FOR*M.GRE do TQS V26 em sete obras, nervura de 0,09): sobra da fileira até a viga com menos de meia nervura não tem
+    barra (L207 da OBRA-9, 0,043); com 0,045 tem o retângulo dela (L209); com a largura da nervura, 0,09, é uma vigota
+    corrente, T de mesa 0,42 (o intereixo), e não um retângulo (L204). À mão: a 1ª vigota entre blocos fica a sobra + 0,33 +
+    0,045 da face (0,10); a linha da sobra, no meio dela."""
+    d = 0.10 + sobra - FILEIRAS[0][0]
+    proj, ed, cob, _laje = _trelicada([(a + d, b + d) for a, b in FILEIRAS])
+    s = _gerar(proj, ed, cob)
+    linhas = _linhas(s, "x")
+    assert linhas[0] == pytest.approx(primeira or 0.10 + sobra + 0.33 + 0.045, abs=1e-6)
+    if primeira:
+        sec = {x.id: x for x in s.secoes}[_barra_em(s, "x", linhas[0], 1.5).secao_id]
+        if sobra == 0.09:
+            assert sec.forma == "T_nervura" and dict(sec.dimensoes)["largura"] == pytest.approx(0.42)
+        else:
+            assert sec.iy == pytest.approx(sobra * 0.16 ** 3 / 12, rel=1e-6)
+    # seções T dos .GRE (0,09 × h, mesa 0,49 na OBRA-3 e na OBRA-13): nenhuma vigota, nem a da borda, tem outra mesa
+    mesas = [dict(x.dimensoes)["largura"] for x in s.secoes if x.forma == "T_nervura"]
+    assert mesas and all(m == pytest.approx(0.42) for m in mesas)
+    proj.criterios.append(Criterio("grelha_trelicada_borda_estreita_tqs", 0.0, "edifício", ed.id))
+    assert _linhas(_gerar(proj, ed, cob), "x")[0] == pytest.approx(0.10 + sobra / 2)      # a regra anterior

@@ -224,7 +224,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             ap = painel.apoios[lado]
             # além da face: `negativo_borda_fracao` × lx (0,15 na regra antiga; critério `lajes_negativo_borda_fracao`)
             # e, com `negativo_borda_ancoragem` (D-1032, como o ARN0006 do TQS), + ℓb,nec da barra (9.4.2.5)
-            alem = negativo_borda_fracao * painel.lx
+            alem = max(negativo_borda_fracao * painel.lx, ap.alem_minimo)
             if ap.acao_local == "Impacto de veículo":      # FR.3b2 (D-1163): reta além da face ≥ ℓx/4
                 alem = max(alem, painel.lx / 4.0)
             if negativo_borda_ancoragem:

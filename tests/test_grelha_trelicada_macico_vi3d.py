@@ -75,6 +75,7 @@ def test_regra_pura_pilar_no_buraco_divide_as_faixas():
 
 def test_grelha_com_o_macico_do_buraco():
     proj, ed, cob, _laje = _laje_com_buraco()
+    proj.criterios.append(Criterio("grelha_trelicada_macico_cortes_dos_blocos", 0.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     assert s.erros == []
     secoes = {x.id: x for x in s.secoes}
@@ -97,3 +98,48 @@ def test_criterio_desligado_volta_ao_travamento():
     secoes = {x.id: x for x in s.secoes}
     t = _barra_em(s, "y", 1.0, 0.845)                                     # D-1280: uma faixa de 0,60 no meio
     assert secoes[t.secao_id].iy == pytest.approx(0.60 * 0.13 ** 3 / 12, rel=1e-9)
+
+
+def test_d2949_as_pontas_dos_blocos_das_outras_colunas_dividem_o_buraco():
+    """OBRA-10 limpa, Cobertura, L305 (FOR0007M.GRE, TQS V26), junto do P305: coluna de x 23,327 a 23,727 com o buraco de y
+    21,3093 a 22,3093; pontas de blocos recortados de outras colunas em 21,4832, 22,0856 e 22,1443. Lido no TQS: transversais
+    em 21,396 (0,1739), 21,784 (0,6024), 22,115 (0,0587) e 22,227 (0,1650), de x 23,152 a 23,772; longitudinais 0,1333 em
+    23,394, 23,527 e 23,660, de 21,396 a 22,227. A face do pilar (22,0043) não corta."""
+    def coluna(x0, *trechos):
+        return [C(x0, x0 + 0.40, a, b) for a, b in trechos]
+    corrida = ((20.7143, 21.3093), (21.3093, 22.3093), (22.3093, 23.3093))
+    blocos = [*coluna(17.677, (22.1443, 22.3093), corrida[2]), *coluna(18.167, (22.0856, 22.3093), corrida[2]),
+              *coluna(22.577, *corrida), *coluna(23.327, corrida[0], corrida[2]), *coluna(23.817, *corrida),
+              *coluna(37.567, corrida[0], (21.4832, 22.3093), corrida[2])]
+    vigotas = (18.122, 22.532, 23.035, 23.152, 23.269, 23.772, 24.262)
+    pilar = [(23.157, 22.0043), (23.457, 22.0043), (23.457, 22.1443), (23.157, 22.1443)]
+    m = tl.macicos_dos_enchimentos(blocos, "y", vigotas, 0.13, [pilar], cortes_dos_blocos=True)
+    assert len(m) == 1
+    assert [t[0] for t in m[0]["transversais"]] == pytest.approx([21.396, 21.784, 22.115, 22.227], abs=1e-3)
+    assert [t[1] for t in m[0]["transversais"]] == pytest.approx([0.1739, 0.6024, 0.0587, 0.1650], abs=1e-4)
+    assert all(t[2] == (23.152, 23.772) for t in m[0]["transversais"])
+    assert m[0]["longitudinais"] == pytest.approx([23.394, 23.527, 23.660], abs=1e-3)
+    assert m[0]["limite"] == pytest.approx((21.396, 22.227), abs=1e-3)
+
+
+def test_d2949_sem_ponta_de_bloco_dentro_do_buraco_e_so_travamento():
+    """L302 da mesma planta: buraco de 1,00 sem ponta de bloco dentro → uma barra de 1,00 × 0,17 no meio (y = 32,551), sem
+    longitudinais, mesmo com o P302 dentro. Na grelha do caso de cima: o travamento de 0,60 × 0,13 em x = 1,0."""
+    assert tl.macicos_dos_enchimentos(_blocos(), "x", (0.635, 1.055, 1.475), 0.13, cortes_dos_blocos=True) == []
+    proj, ed, cob, _laje = _laje_com_buraco()
+    s = _gerar(proj, ed, cob)
+    secoes = {x.id: x for x in s.secoes}
+    assert secoes[_barra_em(s, "y", 1.0, 0.845).secao_id].iy == pytest.approx(0.60 * 0.13 ** 3 / 12, rel=1e-9)
+    assert not any(_direcao(s, b) == "x" and abs(_pontos(s, b)[0][1] - 0.7625) < 1e-6 for b in _de_tipo(s, "grelha_laje"))
+
+
+def test_d2949_o_travamento_termina_na_vigota_do_meio_das_justapostas():
+    """L302: blocos de x 28,717–29,117, 29,207–29,607 e 29,957–30,357; vigotas 29,162 e, no vão de 0,35, 29,665, 29,782 e
+    29,899. Lido no TQS: a barra de 1,00 (y = 32,551) vai de 29,162 a 29,782, a do meio, e não a 29,665, a encostada."""
+    corrida = ((31.0511, 32.0511), (32.0511, 33.0511), (33.0511, 34.0511))
+    blocos = [C(x, x + 0.40, a, b) for x in (28.717, 29.207, 29.957) for a, b in corrida if (x, a) != (29.207, 32.0511)]
+    vigotas = (29.162, 29.665, 29.782, 29.899)
+    for degraus in (False, True):
+        for meio, fim in ((True, 29.782), (False, 29.665)):
+            c, b, lim = tl.travamentos_dos_enchimentos(blocos, "y", vigotas, degraus=degraus, ate_o_meio=meio)[0]
+            assert (c, b) == pytest.approx((32.5511, 1.0)) and lim == (29.162, fim)

@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo import protensao_lajes as pl
 
 Ponto = tuple[float, float]
 Caixa = tuple[float, float, float, float]
@@ -40,6 +41,7 @@ Caixa = tuple[float, float, float, float]
 TOL_DIRECAO = 1.0                 # graus: trecho da RPU paralelo à nervura (HIPÓTESE D-1273; a OBRA-4 não mede)
 FAIXA_DE_APOIO_H = 3.5            # NBR 6118:2023, 20.3.2.2: 3,5 vezes a espessura da laje de cada lado do pilar
 CORDOALHAS_POR_NERVURA = 3        # Manual PavPlus (Impacto, 2021), 5.4: até 3 cordoalhas por nervura
+FRACAO_PROTENDIDA = 0.5           # da área da laje sob as RPUs (HIPÓTESE D-2919)
 PASSO_AMOSTRA = 0.25              # m, amostragem da linha da RPU para achar as lajes sob ela
 
 
@@ -91,6 +93,21 @@ def lajes_sob_a_rpu(pavimento, rpu, lajes: Sequence | None = None) -> list:
         if len(c) >= 3 and any(pg.ponto_no_poligono(p, c) == pg.DENTRO for p in amostras):
             saida.append(la)
     return saida
+
+
+def fracao_sob_rpus(pavimento, laje) -> float:
+    """D-2919: parte da área da `laje` (já lida na ocorrência) coberta pelas faixas das RPUs do pavimento, 0 a 1. Acima de
+    `FRACAO_PROTENDIDA` a laje é protendida (nas obras, 97 a 99 %); a laje comum ao lado de uma protendida ou de uma viga-faixa protendida
+    só tem a ponta ou a borda sob elas (até 21 %)."""
+    faixas = [c for r in getattr(pavimento, "rpus", None) or () if len(c := pl.contorno(r)) >= 3]
+    if not faixas or len(laje.contorno) < 3:
+        return 0.0
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    area = Polygon(laje.contorno).buffer(0)
+    if area.area <= 0:
+        return 0.0
+    return area.intersection(unary_union([Polygon(c).buffer(0) for c in faixas])).area / area.area
 
 
 def fora_da_direcao(pavimento, rpu, tol: float = TOL_DIRECAO) -> list:
@@ -180,7 +197,6 @@ def eixos_na_faixa(rpu, lajes: Sequence) -> list[float]:
     eixos das nervuras paralelas à RPU que ficam dentro da faixa dela, em ordem crescente. Eixo da nervura = centro da
     cubeta ± meio intereixo (`nervurada.eixos_das_nervuras`); medido no primeiro trecho da linha."""
     from estructo.lajes import nervurada as nv
-    from estructo.modelo import protensao_lajes as pl
     eixo = _eixo_da_planta(rpu)
     if eixo is None or len(rpu.pontos) < 2:
         return []
@@ -242,7 +258,6 @@ def posicoes_dos_cabos(pavimento, rpu, numero_cabos: int | None = None, central:
     """Posições dos cabos da RPU com a regra da PavPlus: o cabo do espaçamento uniforme (`protensao_lajes`) cuja
     linha passa sobre uma cubeta vai para o eixo de uma nervura da faixa; os demais (na região maciça) ficam.
     Critérios: `cabos_nas_nervuras` («Sim»/«Não») e `cordoalhas_por_nervura`."""
-    from estructo.modelo import protensao_lajes as pl
     c = central or {}
     uniforme = pl.posicoes_dos_cabos(rpu, numero_cabos)
     res = PosicoesPavPlus(list(uniforme))
@@ -284,7 +299,6 @@ def faixa_de_apoio(edificio, pavimento, rpu) -> list[str]:
     """RPU concentrada (sem cubeta sob a faixa) que atravessa pilar: os cabos têm que ficar dentro da largura do pilar
     (transversal à RPU) mais 3,5h de cada lado (NBR 6118:2023, 20.3.2.2). Devolve as mensagens de aviso. Com o número
     de cabos conhecido (dados ou último detalhamento), vale a posição dos cabos; sem ele, a faixa inteira."""
-    from estructo.modelo import protensao_lajes as pl
     if len(rpu.pontos) < 2 or rpu.largura <= 0:
         return []
     faixa = pl.contorno(rpu)
@@ -320,7 +334,6 @@ def cabos_sobre_cubetas(pavimento) -> list[tuple[str, str]]:
     eixo do cabo menos o raio com a capa fica abaixo do topo da cubeta (altura da fôrma). Sem as alturas gravadas pelo
     «Gerar todos», o cabo é tratado como baixo (HIPÓTESE conservadora, D-1273)."""
     from estructo.lajes import edicao_cabos as ec
-    from estructo.modelo import protensao_lajes as pl
     lajes = nervuradas(pavimento)
     if not lajes:
         return []
@@ -381,7 +394,6 @@ def consistencia(pavimento, edificio=None) -> list[tuple[str, str, str]]:
 
 def posicoes_aceitas(pavimento, rpu, numero_cabos: int) -> list[list[float]]:
     """As listas de afastamentos que a consistência dos cabos aceita como «gerados»: a uniforme e a da PavPlus."""
-    from estructo.modelo import protensao_lajes as pl
     uniforme = pl.posicoes_dos_cabos(rpu, numero_cabos)
     pav = posicoes_dos_cabos(pavimento, rpu, numero_cabos).posicoes
     return [uniforme] if pav == uniforme else [uniforme, pav]

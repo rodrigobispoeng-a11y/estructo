@@ -135,7 +135,8 @@ def test_dobrado_sob_medida_com_terca(calc):
     assert "sem sentido" in calc.erro.text() and not calc.calcular()
 
 
-@pytest.mark.parametrize("perfil", ["Ue 200 × 75 × 25 × 2,00", "U 150 × 50 × 3,00", "Ze 200 × 65 × 20 × 2,00", "Cartola 100 × 80 × 25 × 2,65"])
+@pytest.mark.parametrize("perfil", ["Ue 200 × 75 × 25 × 2,00", "U 150 × 50 × 3,00", "Ze 200 × 65 × 20 × 2,00", "Cartola 100 × 80 × 25 × 2,65",
+                                    "Ld 75 × 50 × 3,00", "2Ue 200 × 75 × 20 × 2,00", "2U 150 × 50 × 3,00"])
 def test_figuras_dos_dobrados(calc, perfil):
     from estructo_ui.janelas import cenas_calculadoras as cenas
     calc.escolher_perfil(perfil)
@@ -199,3 +200,27 @@ def test_corrente_inclinada_e_escora_na_janela(calc):
     d = calc.dados()
     assert calc.escora.isEnabled() and (d.espacamento_tercas, d.escora) == (1.5, "TC 42,20 × 2,00")
     assert calc.calcular() and {"Corrente inclinada", "Escora da cumeeira"} <= {v.nome for v in calc.resultado.verificacoes}
+
+
+def test_caixao_e_cantoneira_dobrada_na_janela(calc):
+    form = calc.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
+    assert not form.isRowVisible(calc.solda) and not form.isRowVisible(calc.por_uma_aba)
+    calc.familia.setCurrentText(bc.CAIXAO_UE)
+    assert form.isRowVisible(calc.solda) and calc.perfil.currentText().startswith("2Ue") and calc.dados().aco == "NBR 6650 CF-30"
+    calc.espacamento_solda.setValue(300)
+    assert calc.dados().espacamento_solda == pytest.approx(0.3) and not calc.dados().solda_continua
+    calc.solda.definir_valor(True)
+    calc.solda.escolhaAlterada.emit(True)                                    # como no clique
+    assert calc.dados().solda_continua and calc.dados().espacamento_solda == 0 and not calc.espacamento_solda.isEnabled()
+    assert calc.calcular() and calc.resultado.secao.solda_continua
+    calc.escolher_perfil("2U 180 × 60 × 4,00")
+    assert calc.familia.currentText() == bc.SOB_MEDIDA and calc.medidas[1].value() == 60 and not calc.medidas[2].isEnabled()
+    calc.escolher_perfil("Ld 75 × 50 × 3,00")
+    assert form.isRowVisible(calc.por_uma_aba) and not form.isRowVisible(calc.solda)
+    calc.por_uma_aba.setChecked(True)
+    assert calc.nome_do_perfil() == "Ld 75 × 50 × 3,00" and calc.dados().por_uma_aba
+    calc.vao.setValue(1.5)
+    for i in range(2):
+        _acao(calc, i, 0, "0")
+        _acao(calc, i, 3, "0,3")
+    assert calc.calcular() and calc.resultado.secao.forma == "L"

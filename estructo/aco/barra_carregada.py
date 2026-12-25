@@ -22,6 +22,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import monossimetricas as mono
+from estructo.aco import perfis_dobrados as pd
 from estructo.aco.materiais import GAMA_A1, GAMA_A2, MASSA_ESPECIFICA, Aco, E
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao, secao_2l
@@ -32,9 +33,10 @@ CONTINUA = "Contínua com transpasse"        # terça de vários vãos: `aco.ter
 ESQUEMAS = (BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO, CONTINUA)
 K_FLAMBAGEM = {BIAPOIADA: 1.0, ENGASTE_APOIO: 0.80, BIENGASTADA: 0.65, BALANCO: 2.10}       # valores de projeto (NBR 8800:2008, E.1)
 DUPLA_CANTONEIRA = "Dupla cantoneira em T"
+CAIXAO_U, CAIXAO_UE = "Caixão de dois U dobrados", "Caixão de dois Ue dobrados"
 FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, DUPLA_CANTONEIRA, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR, pf.U_DOBRADO,
-            pf.UE_DOBRADO)
-SOB_MEDIDA = "Dobrado sob medida"           # qualquer U, Ue, Z, Ze ou cartola, pela designação
+            pf.UE_DOBRADO, CAIXAO_U, CAIXAO_UE)
+SOB_MEDIDA = "Dobrado sob medida"           # qualquer U, Ue, Z, Ze, cartola, cantoneira ou caixão, pela designação
 ACO_DA_CORRENTE = "ASTM A36"
 ACO_DO_TUBO = "NBR 8261 C circular"
 # Tabela B.1: uso e denominador do vão (no balanço vale o dobro do comprimento)
@@ -102,6 +104,9 @@ class DadosBarra:
     afastamento: float = 0.008              # entre as duas cantoneiras: a espessura da chapa de ligação (m)
     ligacoes: int | None = None             # ligações intermediárias da dupla cantoneira; None: o menor número que atende
     aperto_normal: bool = False             # ligações intermediárias com parafusos sem protensão
+    solda_continua: bool = False            # do caixão de dois perfis dobrados; False: cordões intermitentes
+    espacamento_solda: float = 0.0          # entre os cordões intermitentes (m); zero: o maior que atende
+    por_uma_aba: bool = False               # cantoneira dobrada comprimida ligada nas pontas só pela aba vertical
     # terça contínua: `vao` é o dos vãos internos; com dois vãos não há extremo diferente
     numero_vaos: int = 3
     vao_extremo: float | None = None        # None: igual aos internos
@@ -130,6 +135,8 @@ class DadosBarra:
             raise ValueError("a relação entre a área líquida efetiva e a bruta fica entre 0 e 1")
         if self.afastamento < 0:
             raise ValueError("o afastamento entre as cantoneiras não pode ser negativo")
+        if self.espacamento_solda < 0:
+            raise ValueError("o espaçamento da solda não pode ser negativo")
         if self.ligacoes is not None and self.ligacoes < 0:
             raise ValueError("o número de ligações intermediárias não pode ser negativo")
         if self.esquema == CONTINUA:
@@ -355,10 +362,12 @@ def massa(s: SecaoAco) -> float:
 # --- catálogo da calculadora ----------------------------------------------------------------------------------------
 @lru_cache(maxsize=1)
 def catalogo() -> dict[str, pf.Perfil]:
-    """O catálogo mais as duplas cantoneiras, com as medidas e a massa do conjunto (sem o afastamento)."""
+    """O catálogo mais as duplas cantoneiras e os caixões, com as medidas e a massa do conjunto (sem o afastamento)."""
     duplas = [replace(p, nome=f"2{p.nome}", familia=DUPLA_CANTONEIRA, forma="2L", b=2 * p.b, massa=2 * p.massa, area=2 * p.area)
               for p in pf.catalogo().values() if p.familia == pf.CANTONEIRA]
-    return pf.catalogo() | {p.nome: p for p in duplas}
+    caixoes = [replace(p, nome=f"2{p.nome}", familia=familia, forma=f"2{p.forma}", b=2 * p.b, massa=2 * p.massa, area=0.0)
+               for p in pf.catalogo().values() for familia in [{pf.U_DOBRADO: CAIXAO_U, pf.UE_DOBRADO: CAIXAO_UE}.get(p.familia)] if familia]
+    return pf.catalogo() | {p.nome: p for p in (*duplas, *caixoes)}
 
 
 def perfil(nome: str) -> pf.Perfil:
@@ -367,14 +376,26 @@ def perfil(nome: str) -> pf.Perfil:
 
 
 @lru_cache(maxsize=512)
-def secao_da_barra(nome: str, afastamento: float = 0.0) -> SecaoAco:
+def secao_da_barra(nome: str, afastamento: float = 0.0, solda_continua: bool = False) -> SecaoAco:
     """Do catálogo da calculadora ou, fora dele, dobrada pela designação."""
-    if nome not in catalogo():
-        return do.pela_designacao(nome)
-    p = perfil(nome)
+    p = catalogo().get(nome)
+    if p is None or p.forma in do.CAIXAS:
+        return do.pela_designacao(nome, solda_continua)
     if p.forma != "2L":
         return secao(nome)
     return replace(secao_2l(p.h / 1000, p.b / 2000, p.tf / 1000, afastamento, p.area / 2e4), nome=nome)
+
+
+def espacamento_da_solda(d: DadosBarra, s: SecaoAco, comprimida: bool, tracionada: bool) -> float:
+    """Maior distância (m) entre os cordões do caixão: um sexto do vão (9.8.6); na compressão, cada perfil com até metade da esbeltez do
+    conjunto (9.7.5); na tração, até 300 (9.6.3)."""
+    klx, kly = d.comprimentos_de_flambagem
+    limites = [d.vao / 6]
+    if comprimida:
+        limites.append(0.5 * max(klx / s.rx, kly / s.ry) * s.rmin_componente)
+    if tracionada:
+        limites.append(ESBELTEZ_COMPONENTE * s.rmin_componente)
+    return min(limites)
 
 
 def ligacoes_intermediarias(d: DadosBarra, s: SecaoAco, comprimida: bool) -> int:
@@ -578,13 +599,15 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     elif s.forma == "2L":
         n_c = mono.compressao_composta(s, aco, klx, kly, d.vao / (ligacoes + 1), None, d.aperto_normal, ligacoes)
     else:
-        n_c = norma.compressao(s, aco, klx, kly)
+        n_c = do.compressao(s, aco, klx, kly, por_uma_aba=d.por_uma_aba) if dobrada else ba.compressao(s, aco, klx, kly)
     n_t = norma.tracao(s, aco, d.area_liquida * s.area) if traciona else None
     tem_my = any(np.abs(e.my).max() > 1e-6 for _, e in ultimas)
     r_my = (do.flexao_y(s, aco, d.lb) if dobrada else ba.flexao_y(s, aco)) if tem_my else None
     r_vy, r_vx = norma.cortante_y(s, aco), norma.cortante_x(s, aco) if tem_my else None
     k1 = K_FLAMBAGEM[BALANCO] if d.esquema == BALANCO else 1.0                     # C.2.2: comprimento real; no balanço, KL
-    nex, ney = (math.pi ** 2 * E * i / (k1 * comp) ** 2 * 1e3 for i, comp in ((s.ix, d.vao), (min(s.iy, s.i2), d.lb)))
+    cantoneira = dobrada and s.forma == pd.L                                      # flamba nos eixos principais, com o maior comprimento
+    nex, ney = (math.pi ** 2 * E * i / (k1 * comp) ** 2 * 1e3
+                for i, comp in (((s.i2, d.vao),) * 2 if cantoneira else ((s.ix, d.vao), (min(s.iy, s.i2), d.lb))))
     def flexao(lb: float, cb: float = 1.0, sinal: float = 1.0) -> ba.Resistencia:
         return do.flexao_x(s, aco, lb, cb, sinal) if dobrada else ba.flexao_x(s, aco, lb, cb, comprime_em_cima=sinal > 0)
     sob_telha, sem_anexo_f = _sob_telha(d, s, aco) if dobrada else (None, "")
@@ -640,10 +663,15 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     if comprime or traciona:
         limite = ESBELTEZ_COMPRESSAO if comprime else ESBELTEZ_TRACAO
         cx, cy = (klx, kly) if comprime else (d.vao, d.lb)
-        eixos = {"eixo x": cx / s.rx, "eixo y": cy / s.ry, "eixo de menor inércia": min(cx, cy) / s.rmin}      # o último, no Z
+        eixos = {"eixo x": cx / s.rx, "eixo y": cy / s.ry, "eixo de menor inércia": (max if cantoneira else min)(cx, cy) / s.rmin}      # o último, no Z
         eixo = max(eixos, key=lambda k: eixos[k] + 1e-9 * (k != "eixo de menor inércia"))
         pior(Verificacao("Esbeltez", eixos[eixo], limite, "", eixos[eixo] / limite, "—", eixo, None, "5.3.7" if comprime else "5.2.8",
                          tuple(ba.Passo(nome, v) for nome, v in zip(("λx", "λy", "λmín"), eixos.values(), strict=True))))
+    if dobrada and s.forma in do.CAIXAS and d.espacamento_solda and not d.solda_continua:
+        maximo = espacamento_da_solda(d, s, comprime, traciona)
+        pior(Verificacao("Espaçamento da solda", d.espacamento_solda * 1e3, maximo * 1e3, "mm", d.espacamento_solda / maximo, "—", "", None,
+                         "9.7.5 e 9.8.6", (ba.Passo("rmín de um perfil", s.rmin_componente * 100, "cm"),
+                                           ba.Passo("Esbeltez de um perfil entre cordões", d.espacamento_solda / s.rmin_componente))))
     if ligacoes is not None and traciona:
         entre = d.vao / (ligacoes + 1)
         lam = entre / s.rmin_componente
@@ -660,6 +688,8 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
     if dobrada:
         itens = [replace(v, item=_ITEM_DOBRADO.get(v.item, v.item)) for v in itens]
     avisos = _avisos(d, s, tem_my, ligacoes)
+    if dobrada:
+        avisos = [*_avisos_do_caixao(d, s, comprime, traciona), *_avisos_da_cantoneira(d, s, comprime), *avisos]
     if sem_anexo_f:
         avisos.insert(0, f"Sucção sem o Anexo F: {sem_anexo_f}. Vale a flambagem lateral entre travamentos.")
     elif sob_telha is not None:
@@ -675,7 +705,7 @@ def _flechas(pior: _Pior, d: DadosBarra, s: SecaoAco, servico: list[tuple[str, E
         if do.e_dobrada(s):                                                       # 9.8.5, no momento de serviço
             ix = min(do.inercia_efetiva(s, float(np.maximum(k * e.mx, 0).max()), k) for k in (1.0, -1.0))
         for nome, w, w0, inercia, vao in (("Flecha", e.wy, permanentes.wy, ix, d.vao * dobro),
-                                          ("Flecha lateral", e.wx, permanentes.wx, s.iy, d.lb * (dobro if not d.travamentos else 1.0))):
+                                          ("Flecha lateral", e.wx, permanentes.wx, do.inercia_lateral(s), d.lb * (dobro if not d.travamentos else 1.0))):
             i = int(np.abs(w).argmax())
             flecha = float(w[i]) / (E * inercia * 1e3)
             if nome == "Flecha" and flecha > 0 and d.contraflecha:                 # B.3.2: até a flecha da permanente
@@ -707,6 +737,26 @@ def _avisos_da_cumeeira(d: DadosBarra) -> list[str]:
     return a
 
 
+def _avisos_do_caixao(d: DadosBarra, s: SecaoAco, comprime: bool, traciona: bool) -> list[str]:
+    if s.forma not in do.CAIXAS:
+        return []
+    if d.solda_continua:
+        return ["Caixão com solda contínua nas duas juntas, em toda a barra. A solda não está verificada."]
+    maximo = math.floor(espacamento_da_solda(d, s, comprime, traciona) * 200 + 1e-6) * 5
+    return [f"Caixão com solda intermitente nas duas juntas: cordões a cada {maximo} mm no máximo, e contínuos junto dos apoios e das cargas "
+            "concentradas. O cordão não está verificado."]
+
+
+def _avisos_da_cantoneira(d: DadosBarra, s: SecaoAco, comprime: bool) -> list[str]:
+    if s.forma != pd.L:
+        return []
+    a = ["Cantoneira: a carga foi considerada no encontro das abas, sem torção, e a seção flete livre nos eixos principais. Ela também se "
+         "desloca de lado, e a flecha mostrada é só a do plano da carga."]
+    if comprime and not d.por_uma_aba:
+        a.append("A força axial foi considerada no centroide. Ligada só por uma aba, a cantoneira resiste bem menos: marque a opção no perfil.")
+    return a
+
+
 def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = None) -> list[str]:
     a = []
     if ligacoes is not None:
@@ -723,7 +773,7 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = Non
     if d.travamentos and tem_my:
         a.append("Os travamentos laterais também servem de apoio à flexão no plano das mesas.")
     dobrada = do.e_dobrada(s)
-    if dobrada and not d.apoio:
+    if dobrada and not d.apoio and s.forma != pd.L:
         a.append("Alma sem esmagamento: a barra está presa pela alma nos apoios. Mesa apoiada pede o comprimento do apoio.")
     if dobrada and not d.apoio_p and (d.permanente.p or d.variavel.p or d.vento.p):
         a.append("Alma sem esmagamento sob P: a carga está ligada na alma. Carga sobre a mesa pede o comprimento em que ela assenta.")
@@ -746,7 +796,7 @@ def _verificador(d: DadosBarra) -> Callable[[DadosBarra, SecaoAco, Aco], Resulta
 
 
 def calcular(d: DadosBarra) -> ResultadoBarra:
-    return _verificador(d)(d, secao_da_barra(d.perfil, d.afastamento), buscar_aco(d.aco))
+    return _verificador(d)(d, secao_da_barra(d.perfil, d.afastamento, d.solda_continua), buscar_aco(d.aco))
 
 
 def perfis_da_familia(familia: str) -> list[pf.Perfil]:
@@ -764,7 +814,7 @@ def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | Non
             return None
         if altura_maxima is not None and p.h / 1000 > altura_maxima + TOL:
             continue
-        dados, s = replace(d, perfil=p.nome), secao_da_barra(p.nome, d.afastamento)
+        dados, s = replace(d, perfil=p.nome), secao_da_barra(p.nome, d.afastamento, d.solda_continua)
         try:
             if do.e_dobrada(s):
                 with do.limite_superior():                                        # poupa as faixas finitas de quem já não passa

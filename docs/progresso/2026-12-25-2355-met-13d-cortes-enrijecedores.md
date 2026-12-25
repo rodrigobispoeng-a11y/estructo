@@ -1,0 +1,10 @@
+## 25/12/2026 — MET.13d: cortes e enrijecedores livres na calculadora
+
+- Em qualquer ligação da calculadora «Ligação metálica», botões «+ Enrijecedor», «+ Morris» e «+ Corte» junto da árvore. Cada um é uma operação da árvore, com formulário próprio, e o clique no 3D escolhe o enrijecedor.
+- Enrijecedor reto, inclinado ou dobrado (Morris), nas duas mesas ou só em uma, dos dois lados da alma ou de um. Corte redondo ou retangular em qualquer alma, mesa ou chapa; o que passa da borda vira recorte e encurta as soldas.
+- Entram na malha, nas soldas, na flambagem, no 3D, no memorial e no detalhe em DXF: o Morris sai aberto numa chapa só, com a linha e o ângulo da dobra; as aberturas saem cotadas na folha da barra; a elevação cota onde cada um encosta.
+- Conferido à mão: seção líquida da barra com abertura, área e malha do corte redondo, medidas e soldas do Morris, comprimento aberto, peso com a janela, igualdade com o enrijecedor de sempre quando posto no mesmo lugar, e equilíbrio.
+- Comparado com o CYPE Connect o joelho sem e com mísula (D-3350): parafuso mais tracionado a 1,5 e 2,0 %.
+- A busca do fator de flambagem para em 200 passos: em peça só puxada ela não acabava.
+- Hipóteses na D-3351.
+- Pendências: comparar no CYPE Connect um caso com o enrijecedor inclinado e outro com abertura.

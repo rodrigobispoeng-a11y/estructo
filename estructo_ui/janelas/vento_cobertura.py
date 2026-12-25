@@ -1,0 +1,120 @@
+"""Grupo «Vento na cobertura» da aba Vento, só no edifício metálico (MET.21c2, D-3078)."""
+from __future__ import annotations
+
+import copy
+from html import escape
+
+from PySide6.QtCore import QLocale, Signal
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel, QVBoxLayout
+
+from estructo.modelo import pre_moldado as pm
+from estructo.modelo.vento import FAIXA_CPI, Vento
+
+# NBR 6123:2023, 6.3.2.1 a) e b) e 6.3.2.2
+ABERTURAS = (("Faces opostas ou todas permeáveis", (0.2, -0.3)),
+             ("Quatro faces igualmente permeáveis", (0.0, -0.3)),
+             ("Estanque, com janelas fixas", (0.0, -0.2)))
+DIGITADO = "Abertura dominante (digitar)"
+
+
+class GrupoVentoCobertura(QGroupBox):
+    alterado = Signal()
+
+    def __init__(self, vento: Vento) -> None:
+        super().__init__("Vento na cobertura (terças)")
+        self.setObjectName("ventoCobertura")
+        caixa = QVBoxLayout(self)
+        self.ligado = QCheckBox("Levar a pressão do vento no telhado às terças")
+        self.ligado.setObjectName("ventoNaCobertura")
+        self.ligado.setChecked(vento.cobertura)
+        caixa.addWidget(self.ligado)
+        form = QFormLayout()
+        caixa.addLayout(form)
+        self.aberturas = QComboBox()
+        self.aberturas.setObjectName("aberturasCpi")
+        for texto, valores in ABERTURAS:
+            self.aberturas.addItem(texto, valores)
+        self.aberturas.addItem(DIGITADO, None)
+        self.aberturas.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.aberturas.setMinimumContentsLength(24)
+        self.cpi_max, self.cpi_min = self._campo(vento.cpi_max, "cpiMax"), self._campo(vento.cpi_min, "cpiMin")
+        form.addRow("Aberturas do edifício", self.aberturas)
+        form.addRow("Pressão interna: cpi maior", self.cpi_max)
+        form.addRow("Pressão interna: cpi menor", self.cpi_min)
+        self.quadro = QLabel()
+        self.quadro.setObjectName("quadroVentoCobertura")
+        self.quadro.setWordWrap(True)
+        caixa.addWidget(self.quadro)
+        self._pela_abertura()
+        self.aberturas.currentIndexChanged.connect(self._escolheu)
+        for c in (self.cpi_max, self.cpi_min):
+            c.valueChanged.connect(self._digitou)
+        self.ligado.toggled.connect(self._mudou)
+        self._mudou()
+
+    @staticmethod
+    def _campo(valor: float, nome: str) -> QDoubleSpinBox:
+        c = QDoubleSpinBox()
+        c.setObjectName(nome)
+        c.setRange(*FAIXA_CPI)
+        c.setDecimals(2)
+        c.setSingleStep(0.1)
+        c.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+        c.setValue(valor)
+        return c
+
+    def valores(self) -> tuple[bool, float, float]:
+        return self.ligado.isChecked(), round(self.cpi_max.value(), 2), round(self.cpi_min.value(), 2)
+
+    def carregar(self, vento: Vento) -> None:
+        for campo, v in ((self.cpi_max, vento.cpi_max), (self.cpi_min, vento.cpi_min)):
+            campo.setValue(v)
+        self.ligado.setChecked(vento.cobertura)
+
+    def _pela_abertura(self) -> None:
+        par = self.valores()[1:]
+        k = next((k for k, (_t, v) in enumerate(ABERTURAS) if v == par), len(ABERTURAS))
+        antes = self.aberturas.blockSignals(True)
+        self.aberturas.setCurrentIndex(k)
+        self.aberturas.blockSignals(antes)
+
+    def _escolheu(self) -> None:
+        k = self.aberturas.currentIndex()
+        if k < len(ABERTURAS):
+            for campo, v in zip((self.cpi_max, self.cpi_min), ABERTURAS[k][1]):
+                campo.blockSignals(True)
+                campo.setValue(v)
+                campo.blockSignals(False)
+        else:
+            self.cpi_max.setFocus()
+        self._mudou()
+
+    def _digitou(self) -> None:
+        self._pela_abertura()
+        self._mudou()
+
+    def _mudou(self) -> None:
+        for w in (self.aberturas, self.cpi_max, self.cpi_min, self.quadro):
+            w.setEnabled(self.ligado.isChecked())
+        self.alterado.emit()
+
+    def mostrar(self, edificio, vento: Vento) -> None:
+        """Os coeficientes do telhado lançado, com o vento da tela."""
+        from estructo.analitico import vento_cobertura as vcb
+        e = copy.copy(edificio)
+        e.tipo_estrutura, e.vento = pm.METALICA, vento
+        if not vento.cobertura:
+            self.quadro.setText("")
+            return
+        if vento.cpi_min > vento.cpi_max:
+            self.quadro.setText("O cpi menor não pode passar do maior.")
+            return
+        if not vento.informado:
+            self.quadro.setText("Informe V0 para calcular o vento no telhado.")
+            return
+        partes = []
+        for titulo, linhas in vcb.quadro(e):
+            partes.append(f"<b>{escape(titulo)}</b><br>Ce pela NBR 6123:2023, 6.2:<br>"
+                          + "<br>".join(f"{escape(a)}: {escape(t)}" for a, t in linhas))
+        partes += [escape(a) for a in vcb.coberturas(e)[1]]
+        self.quadro.setText("<br><br>".join(partes) or "Sem terças lançadas: o vento na cobertura aparece aqui depois de lançá-las.")

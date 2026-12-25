@@ -1,4 +1,4 @@
-"""Aços estruturais e constantes da NBR 8800:2024 (4.6.2.9 e Anexo A). Tensões em MPa, peso específico em kN/m³."""
+"""Aços estruturais e constantes da NBR 8800:2024 (4.6.2.9 e Anexo A) e chapas para dobrados da NBR 14762:2010 (Tabela 1). Tensões em MPa, peso específico em kN/m³."""
 from __future__ import annotations
 
 from dataclasses import dataclass

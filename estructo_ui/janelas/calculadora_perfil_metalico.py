@@ -72,6 +72,7 @@ ACO_DA_FAMILIA = {**dict.fromkeys((pf.U_LAMINADO, bc.DUPLA_CANTONEIRA), "ASTM A3
                   pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular",
                   **dict.fromkeys((pf.U_DOBRADO, pf.UE_DOBRADO, bc.SOB_MEDIDA), "NBR 6650 CF-30")}
 ACAO_LINHAS = (("permanente", "Permanente G"), ("variavel", "Variável Q"), ("vento", "Vento V"))
+COLUNAS_REACOES = ("Ação (característica)", "Apoio esquerdo", "Apoio direito", "Momento à esquerda", "Momento à direita")
 APROVEITAMENTO = Qt.ItemDataRole.UserRole + 1
 
 
@@ -208,7 +209,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.travamentos = QSpinBox()
         self.travamentos.setRange(0, 30)
         self.travamentos.setValue(d.travamentos)
-        self.travamentos.setToolTip("Travamentos laterais intermediários, igualmente espaçados: vigas secundárias, linhas de corrente, "
+        self.travamentos.setToolTip("Travamentos laterais intermediários em cada vão, igualmente espaçados: vigas secundárias, linhas de corrente, "
                                     "contraventamentos")
         self.mesa_contida = QCheckBox("Laje ou telha segura a mesa de cima")
         self.mesa_contida.setToolTip("O momento que comprime a mesa de cima não sofre flambagem lateral; o contrário (sucção) continua com o "
@@ -233,7 +234,7 @@ class CalculadoraPerfilMetalico(QWidget):
         nota.setObjectName("textoSecundario")
 
         self.succao_na_telha = QCheckBox("Sucção com telha parafusada (Anexo F)")
-        self.succao_na_telha.setToolTip("Dobrados Ue e Ze biapoiados: a telha presa na mesa de cima segura parte da flambagem na sucção. Vale a "
+        self.succao_na_telha.setToolTip("Dobrados Ue e Ze, biapoiados ou contínuos com transpasse: a telha presa na mesa de cima segura parte da flambagem na sucção. Vale a "
                                         "maior entre ela e a flambagem lateral entre travamentos")
         self.apoio = campo_numero(0.0, 500.0, 0.0, 0, "mm")
         self.apoio.setSpecialValueText("presa pela alma")
@@ -250,6 +251,30 @@ class CalculadoraPerfilMetalico(QWidget):
             self.corrente_diametro.addItem(texto, mm / 1000)
         self.corrente_diametro.setCurrentIndex(1)
         self.corrente_diametro.setToolTip("Barra redonda rosqueada de aço ASTM A36")
+
+        self.numero_vaos = QSpinBox()
+        self.numero_vaos.setRange(2, 20)
+        self.numero_vaos.setValue(d.numero_vaos)
+        self.vao_extremo = campo_numero(0.0, 60.0, 0.0, 2, "m")
+        self.vao_extremo.setSpecialValueText("igual aos internos")
+        self.espessura_extremo = campo_numero(0.0, 8.0, 0.0, 2, "mm")
+        self.espessura_extremo.setSpecialValueText("a mesma")
+        self.espessura_extremo.setToolTip("Os vãos extremos costumam mandar: um perfil mais grosso neles, com as mesmas medidas externas, "
+                                          "deixa os internos mais leves")
+        dica = "Do eixo do apoio até a ponta do perfil. Mínimo de 1,5 vez a altura; zero nos três campos: perfil corrido, sem emenda"
+        self.transpasses = [campo_numero(0.0, 5000.0, 600.0, 0, "mm") for _ in range(3)]
+        for w in self.transpasses:
+            w.setToolTip(dica)
+        self.rigidez_transpasse = campo_numero(25.0, 100.0, 100.0, 0, "%")
+        self.rigidez_transpasse.setToolTip("Da soma das inércias dos dois perfis. 100 %: transpasse bem parafusado; 50 %: como um perfil só, para furo "
+                                           "com folga, que alivia o apoio e carrega o vão")
+        self.inflexao_trava = QCheckBox("Ponto de inflexão trava a mesa de baixo")
+        self.inflexao_trava.setToolTip("Junto do apoio, conta a flambagem lateral só do fim do transpasse até onde o momento muda de sinal. Desligado, "
+                                       "conta até o travamento seguinte, a favor da segurança")
+
+        self.alternar = QCheckBox("Alternar a carga variável entre os vãos")
+        self.alternar.setChecked(d.alternar)
+        self.alternar.setToolTip("Além de todos os vãos carregados: só os ímpares, só os pares e os dois vizinhos de cada apoio. O vento fica em todos")
 
         self.uso = QComboBox()
         for nome, lim in bc.USOS:
@@ -281,6 +306,11 @@ class CalculadoraPerfilMetalico(QWidget):
             "Barra": secao_formulario("Barra", "↔", (
                 ("Apoios", self.esquema), ("Vão ou comprimento", self.vao), ("Travamentos laterais", self.travamentos),
                 (None, self.mesa_contida), ("Inclinação da seção", self.inclinacao))),
+            "Continuidade": secao_formulario("Continuidade", "⌒", (
+                ("Número de vãos", self.numero_vaos), ("Vãos extremos", self.vao_extremo), ("Espessura nos extremos", self.espessura_extremo),
+                ("Transpasse no 1º apoio, lado extremo", self.transpasses[0]), ("Transpasse no 1º apoio, lado interno", self.transpasses[1]),
+                ("Transpasse nos demais, cada lado", self.transpasses[2]), ("Rigidez no transpasse", self.rigidez_transpasse),
+                (None, self.alternar), (None, self.inflexao_trava))),
             "Terça": secao_formulario("Terça", "⌂", (
                 (None, self.succao_na_telha), ("Mesa apoiada em", self.apoio), ("Carga P sobre", self.apoio_p),
                 ("Terças por corrente", self.corrente_tercas),
@@ -348,8 +378,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.verificacoes.setToolTip("Duplo clique numa linha abre a conta dela")
         self.verificacoes.cellDoubleClicked.connect(lambda i, _c: self.abrir_conta(i))
         self.conta = _tabela("tabelaContaPerfil", ("Verificação", "Grandeza", "Valor", "Item da norma"))
-        self.reacoes = _tabela("tabelaReacoesPerfil", ("Ação (característica)", "Apoio esquerdo", "Apoio direito", "Momento à esquerda",
-                                                       "Momento à direita"))
+        self.reacoes = _tabela("tabelaReacoesPerfil", COLUNAS_REACOES)
         self.propriedades = _tabela("tabelaPropriedadesPerfil", ("Propriedade", "Valor", "Propriedade ", "Valor "))
         self.propriedades.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.abas = QTabWidget()
@@ -374,13 +403,17 @@ class CalculadoraPerfilMetalico(QWidget):
         form = self.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
         for w in self.so_dupla:
             form.setRowVisible(w, self.familia.currentText() == bc.DUPLA_CANTONEIRA)
+        self.secoes["Continuidade"].setVisible(self.esquema.currentText() == bc.CONTINUA)
+        campos = (*self.transpasses, self.vao_extremo, self.espessura_extremo)
+        for w, minimo in zip(campos, (2, 3, 4, 3, 3), strict=True):             # com 2 vãos há um apoio interno; com 3, dois iguais
+            w.setEnabled(self.numero_vaos.value() >= minimo)
 
     def _ligar(self, entrada: QWidget) -> None:
-        for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos, self.corrente_tercas, self.ligacoes):
+        for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos, self.corrente_tercas, self.ligacoes, self.numero_vaos):
             w.valueChanged.connect(self._entrada_mudou)
         for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao, self.forma, self.corrente_diametro):
             w.currentIndexChanged.connect(self._entrada_mudou)
-        for w in (self.mesa_contida, self.peso_proprio, self.succao_na_telha, self.aperto_normal):
+        for w in (self.mesa_contida, self.peso_proprio, self.succao_na_telha, self.aperto_normal, self.inflexao_trava, self.alternar):
             w.toggled.connect(self._entrada_mudou)
         self.familia.currentIndexChanged.connect(self._familia_mudou)
         self.busca.escolhaAlterada.connect(self._entrada_mudou)
@@ -495,7 +528,10 @@ class CalculadoraPerfilMetalico(QWidget):
             succao_na_telha=self.succao_na_telha.isChecked(), apoio=self.apoio.value() / 1000, apoio_p=self.apoio_p.value() / 1000,
             corrente_tercas=self.corrente_tercas.value(), corrente_diametro=self.corrente_diametro.currentData(),
             afastamento=self.afastamento.value() / 1000, ligacoes=None if self.ligacoes.value() < 0 else self.ligacoes.value(),
-            aperto_normal=self.aperto_normal.isChecked())
+            aperto_normal=self.aperto_normal.isChecked(), numero_vaos=self.numero_vaos.value(), vao_extremo=self.vao_extremo.value() or None,
+            espessura_extremo=self.espessura_extremo.value() / 1000 or None,
+            transpasses=tuple(w.value() / 1000 if w.isEnabled() else 0.0 for w in self.transpasses),
+            rigidez_transpasse=self.rigidez_transpasse.value() / 100, inflexao_trava=self.inflexao_trava.isChecked(), alternar=self.alternar.isChecked())
 
     def _entrada_mudou(self, *_args) -> None:
         self._mostrar_campos_da_familia()
@@ -588,7 +624,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.ind_uso.definir(_pct(cr.aproveitamento), cr.nome, tema.tokens()[cor_do_aproveitamento(cr.aproveitamento)])
         fl = next((v for v in r.verificacoes if v.nome == "Flecha"), None)
         self.ind_flecha.definir(self._valor(fl.solicitante, "mm") if fl else "—", f"{fl.modo}" if fl else "")
-        self.ind_peso.definir(f"{n(bc.massa(r.secao), 1)} kg/m", f"{r.secao.nome} · {n(r.peso, 0)} kg na barra")
+        self.ind_peso.definir(f"{n(bc.massa(r.secao), 1)} kg/m", f"{r.secao.nome} · {n(r.peso, 0)} kg {'na linha' if r.dados.esquema == bc.CONTINUA else 'na barra'}")
 
         self.verificacoes.setRowCount(len(r.verificacoes))
         for i, v in enumerate(r.verificacoes):
@@ -598,7 +634,11 @@ class CalculadoraPerfilMetalico(QWidget):
                 self.verificacoes.setItem(i, j, QTableWidgetItem(texto))
             self.verificacoes.item(i, 3).setData(APROVEITAMENTO, v.aproveitamento)
         self._conta(r)
-        _preencher(self.reacoes, [(nome, *(self._valor(v, "kN") for v in f[:2]), *(self._valor(v, "kN·m") for v in f[2:]))
+        forcas = len(r.reacoes[0][1]) if r.dados.esquema == bc.CONTINUA else 2
+        colunas = (COLUNAS_REACOES[0], *(f"Apoio {i + 1}" for i in range(forcas))) if r.dados.esquema == bc.CONTINUA else COLUNAS_REACOES
+        self.reacoes.setColumnCount(len(colunas))
+        self.reacoes.setHorizontalHeaderLabels(colunas)
+        _preencher(self.reacoes, [(nome, *(self._valor(v, "kN") for v in f[:forcas]), *(self._valor(v, "kN·m") for v in f[forcas:]))
                                   for nome, f in r.reacoes])
         self._propriedades(r.secao)
         self.avisos.clear()

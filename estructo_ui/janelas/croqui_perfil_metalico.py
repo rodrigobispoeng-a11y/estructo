@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
 from estructo.aco import dobrados as do
+from estructo.aco import terca_continua as tc
 from estructo.aco.materiais import E
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
@@ -227,7 +228,7 @@ class CroquiBarra(QWidget):
         if d is None or d.vao <= 0:
             p.end()
             return
-        self.x0, self.k = float(self.ESQ), (self.width() - self.ESQ - self.DIR) / d.vao
+        self.x0, self.k = float(self.ESQ), (self.width() - self.ESQ - self.DIR) / d.comprimento
         topo = min(170.0, 0.36 * self.height())
         self._barra(p, topo)
         if self.resultado is None:
@@ -266,7 +267,8 @@ class CroquiBarra(QWidget):
         u_q, u_f = un.unidade_de_apresentacao("forca_por_comprimento"), un.unidade_de_apresentacao("forca")
         n = un.formatar_numero
         y = topo - 46.0
-        a, b = self._px(0), self._px(d.vao)
+        a, b = self._px(0), self._px(d.comprimento)
+        linha = tc.linha_da_terca(d, (1.0,) * d.numero_vaos) if d.esquema == bc.CONTINUA else None
         # cargas distribuídas: uma faixa por ação, da barra para cima
         nivel = y - (14 if d.mesa_contida else 8)
         acoes = (("G", d.permanente, "texto_secundario"), ("Q", d.variavel, "petroleo"), ("V", d.vento, "ambar"))
@@ -300,13 +302,21 @@ class CroquiBarra(QWidget):
             p.setPen(QPen(QColor(t["petroleo"]), 1.2))
             for i in range(int((b - a) // 9)):
                 p.drawLine(QPointF(a + 9 * i, y - 3), QPointF(a + 9 * i + 5, y - 7))
-        for i in range(1, d.travamentos + 1):
-            x = self._px(d.lb * i)
+        if linha is not None:                                                   # no transpasse, o segundo perfil logo abaixo
+            p.setPen(QPen(QColor(t["petroleo"]), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            for k in range(1, d.numero_vaos):
+                de, ate = linha.transpasse(k)
+                p.drawLine(QPointF(self._px(de), y + 4), QPointF(self._px(ate), y + 4))
+        travas = tc.travamentos_da_linha(d, linha) if linha is not None else [d.lb * i for i in range(1, d.travamentos + 1)]
+        for x in map(self._px, travas):
             p.setPen(QPen(QColor(t["petroleo"]), 2))
             p.drawLine(QPointF(x - 5, y - 5), QPointF(x + 5, y + 5))
             p.drawLine(QPointF(x - 5, y + 5), QPointF(x + 5, y - 5))
-        self._apoio(p, a, y, d.esquema != bc.BIAPOIADA, -1)
-        if d.esquema != bc.BALANCO:
+        for x in linha.apoios if linha is not None else ():
+            self._apoio(p, self._px(x), y + 4, False, 1)
+        if linha is None:
+            self._apoio(p, a, y, d.esquema != bc.BIAPOIADA, -1)
+        if linha is None and d.esquema != bc.BALANCO:
             self._apoio(p, b, y, d.esquema == bc.BIENGASTADA, 1)
         for nome, c, cor in acoes:
             if c.n:
@@ -317,17 +327,17 @@ class CroquiBarra(QWidget):
             self._texto(p, 4, y - 14 - 15 * i, f"N {nome} {n(un.de_interna(v, 'forca', u_f), 2)} {u_f}", cor, centro=False)
         # cota do vão e dos travamentos
         yc = topo - 14
-        marcas = [d.lb * i for i in range(d.travamentos + 2)]
+        marcas = list(linha.apoios) if linha is not None else [d.lb * i for i in range(d.travamentos + 2)]
         p.setPen(QPen(QColor(t["texto_secundario"]), 1))
         p.drawLine(QPointF(a, yc), QPointF(b, yc))
         for m in marcas:
             p.drawLine(QPointF(self._px(m) - 4, yc + 4), QPointF(self._px(m) + 4, yc - 4))
-        if d.travamentos and self.k * d.lb > 60:
+        if len(marcas) > 2 and self.k * min(q - o for o, q in itertools.pairwise(marcas)) > (44 if linha is not None else 60):
             for m, m2 in itertools.pairwise(marcas):
-                self._texto(p, self._px((m + m2) / 2), yc, _f(d.lb, 2))
-            self._texto(p, b + 46, yc, f"= {_f(d.vao, 2)} m")
+                self._texto(p, self._px((m + m2) / 2), yc, _f(m2 - m, 2))
+            self._texto(p, b + 46, yc, f"= {_f(d.comprimento, 2)} m")
         else:
-            self._texto(p, (a + b) / 2, yc, f"{_f(d.vao, 2)} m")
+            self._texto(p, (a + b) / 2, yc, f"{_f(d.comprimento, 2)} m")
 
     def _apoio(self, p: QPainter, x: float, y: float, engaste: bool, lado: int) -> None:
         cor = QColor(self.t["texto"])
@@ -345,7 +355,7 @@ class CroquiBarra(QWidget):
     def _diagrama(self, p: QPainter, y0: float, alto: float, titulo: str, unidade: str, x: np.ndarray, curvas: list[np.ndarray],
                   para_baixo: bool) -> None:
         t = self.t
-        a, b = self._px(0), self._px(self.dados.vao)
+        a, b = self._px(0), self._px(self.dados.comprimento)
         p.setPen(QColor(t["texto_secundario"]))
         p.drawText(QRectF(6, y0, self.ESQ - 10, alto), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"{titulo}\n({unidade})")
         maior = max((float(c.max()) for c in curvas), default=0.0)

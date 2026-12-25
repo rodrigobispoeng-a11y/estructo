@@ -574,7 +574,7 @@ def calcular(d: DadosCalice) -> ResultadoCalice:
         if lado > 0:
             lista.append(Verificacao(f"Base em volta do colarinho, direção {q}", 100 * min(d.borda(q, -1), d.borda(q, 1)), 50 * d.ext(q), "cm",
                                      minimo=True))
-    if d.bordas and max(d.bordas) > 1.05 * min(d.bordas) and not any(p.nome.endswith("a 2d") for p in puncoes):
+    if d.bordas and max(d.bordas) > 1.05 * min(d.bordas) and not any(p.nome.endswith("em uso, a 2d") for p in puncoes):
         avisos.append("O contorno da punção a 2d passa da borda da fundação perto do pilar e não foi verificado no fundo do cálice.")
     return ResultadoCalice(d, dx, dy, as_h, as_h2, n_h, phi_h, s_h, n_h2, phi_h2, s_h2, as_canto, phi_canto, por_metro * max(vaos),
                            phi_parede, n_parede, as_susp, n_susp, phi_susp, lb_canto, pe_canto, tuple(puncoes), tuple(lista),

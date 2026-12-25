@@ -211,11 +211,11 @@ def _planta(f: _Folha, r, base, forma: bool, pos=()) -> None:
         for a, b in zip(cantos, cantos[1:] + cantos[:1]):
             f.tracos(vd.N_TEXTOS, a, b)
         f.ao_centro(vd.N_TEXTOS, "PILAR", P(0, -0.02))
-        _cadeia(f, paredes_x, lambda v: P(v, -y0), (0.0, -1.0), 0.6)
-        _cadeia(f, paredes_y, lambda v: P(-x0, v), (-1.0, 0.0), 0.6)
+        _cadeia(f, paredes_x, lambda v: P(v, -ey - ABA), (0.0, -1.0), 0.6)
+        _cadeia(f, paredes_y, lambda v: P(-ex - ABA, v), (-1.0, 0.0), 0.6)
         if d.colarinho > 0:
-            _cadeia(f, [-ex, ex], lambda v: P(v, -y0), (0.0, -1.0), 1.15)
-            _cadeia(f, [-ey, ey], lambda v: P(-x0, v), (-1.0, 0.0), 1.15)
+            _cadeia(f, [-ex, ex], lambda v: P(v, -ey - ABA), (0.0, -1.0), 1.15)
+            _cadeia(f, [-ey, ey], lambda v: P(-ex - ABA, v), (-1.0, 0.0), 1.15)
         # as marcas dos cortes na aba da fundação, longe das cotas
         f.marca_deitada(P(-ex, 0)[0] - 0.08, cy, "A", False)
         f.marca_deitada(P(ex, 0)[0] + 0.08, cy, "A", True)

@@ -238,3 +238,11 @@ def test_estaca_que_chega_ao_furo_e_recusada():
 def test_colarinho_maior_que_a_base():
     r = ca.calcular(ca.DadosCalice(lado_x=0.80))
     assert [v.nome for v in r.verificacoes if not v.ok] == ["Base em volta do colarinho, direção x"]
+
+
+@pytest.mark.parametrize("montagem", [0.0, 150.0])
+def test_contorno_em_uso_que_passa_da_borda_avisa(montagem):
+    """Sapata de 3,50 com o pilar a 80 cm do centro: o contorno em uso não fecha; o da montagem, menor, fecha e não cala o aviso."""
+    r = ca.calcular(ca.DadosCalice(hx=0.5, hy=0.5, interface=ca.CHAVES, colarinho=0.65, altura=0.70, altura_borda=0.30, lado_x=1.9, lado_y=3.5,
+                                   bordas=(0.95, 2.55, 1.75, 1.75), fck=30.0, n_montagem=montagem, cargas=(ca.Carga(2500.0),)))
+    assert any("não foi verificado" in a for a in r.avisos)

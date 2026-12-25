@@ -14,7 +14,7 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 
 | Elemento | Modelo | Molas |
 |---|---|---|
-| Sapata isolada | malha de barras; retangular | CRV e CRH por nó, borda com metade da área |
+| Sapata isolada | malha de barras; retangular; pilar ligado a todos os nós na rígida (D-2882) | CRV e CRH por nó, borda com metade da área |
 | Sapata associada e radier | regiões retangulares com altura própria, com ou sem pilar | idem |
 | Bloco sobre estacas | rígido, ou flexível em malha (retangular) | nas estacas, a cada metro e na ponta |
 | Estaca | barra vertical ou inclinada; topo articulado ou engastado | vertical no fuste e na ponta, ou só na ponta; horizontal no fuste |

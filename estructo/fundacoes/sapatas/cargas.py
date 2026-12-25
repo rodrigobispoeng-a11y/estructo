@@ -132,8 +132,7 @@ def combinacoes_dos_casos(combs, casos) -> list[CombinacaoSapata]:
     for c in combs:
         if c.finalidade not in NATUREZA:
             continue
-        vento = (c.finalidade == cb.CARACTERISTICA
-                 and any(tipos.get(p.caso) == cb.VENTO and abs(p.fator - 1.0) < 1e-9 for p in c.parcelas))
+        vento = (c.finalidade == cb.CARACTERISTICA and cb.vento_principal(tipos, ((p.caso, p.fator) for p in c.parcelas)))
         car = c.carregamento
         saida.append(CombinacaoSapata(c.nome, c.finalidade, dict(car.esforcos),
                                       float(car.fator_peso_proprio) if car.com_peso_proprio else 1.0, vento))
@@ -148,8 +147,7 @@ def combinacoes_da_analise(combs, acoes: dict, tipos: dict) -> list[CombinacaoSa
     saida = []
     for c in combs:
         perm = [f for n, f in c.parcelas if tipos.get(n) in (cb.PERMANENTE, cb.MISTO)]
-        vento = (c.finalidade == cb.CARACTERISTICA
-                 and any(tipos.get(n) == cb.VENTO and abs(f - 1.0) < 1e-9 for n, f in c.parcelas))
+        vento = (c.finalidade == cb.CARACTERISTICA and cb.vento_principal(tipos, c.parcelas))
         saida.append(CombinacaoSapata(c.nome, c.finalidade, dict(acoes.get(c.nome, {})),
                                       max(perm) if perm else 1.0, vento))
     return saida

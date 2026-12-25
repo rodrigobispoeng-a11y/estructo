@@ -272,6 +272,23 @@ def _calcular_a_interacao(projeto, edificio):
         return None, [f"Fundações profundas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
 
 
+def _interacao_das_sapatas(projeto, edificio, guardada=None):
+    """(`ModeloConjunto`, avisos) para as vigas de rigidez, com a fundação agregada ao pórtico ou não: sem os esforços da interação elas não têm outro
+    dimensionamento. Com a sapata rígida elas não trabalham: (None, []), a armadura mínima."""
+    from estructo.analitico import molas_sapatas
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    if guardada and (guardada["conjunto"] is not None or guardada["avisos"]):     # já calculado com os blocos, ou o pórtico não resolveu e eles avisaram
+        return guardada["conjunto"], []
+    if valor_efetivo(molas_sapatas.CRITERIO, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor == molas_sapatas.RIGIDA:
+        return None, []
+    try:
+        m = mc.calcular(projeto, edificio, sapatas=True)
+        return m, [f"Interação solo-estrutura, pórtico: {a}" for a in m.avisos]
+    except Exception as erro:            # noqa: BLE001 (o pórtico que não resolve não tira os outros detalhes)
+        return None, [f"Vigas de rigidez das sapatas sem os esforços da interação solo-estrutura: {erro}"]
+
+
 def _brocas(projeto, edificio):
     from estructo.fundacoes.estacas import broca
     return broca.documentos(projeto, edificio)
@@ -284,7 +301,23 @@ def _radier(projeto, edificio, proc=None):
     return radier_desenho.documentos(projeto, edificio, proc if proc is not None else radier.processar(projeto, edificio))
 
 
-def _sapatas(projeto, edificio, proc=None):
+def _sapatas_e_vigas(projeto, edificio, proc=None, interacao=None):
+    """`_sapatas` e, das que têm, a prancha das vigas de rigidez (SE.3f2b)."""
+    from estructo.aplicacoes import vigas_rigidez_desenho as vr
+    malhas: dict[str, float] = {}
+    docs, avisos = _sapatas(projeto, edificio, proc, malhas)
+    if not _tem_vigas_de_rigidez(edificio):
+        return docs, avisos
+    conjunto, novos = _interacao_das_sapatas(projeto, edificio, interacao)
+    das_vigas, faltas = vr.documentos(projeto, edificio, malhas, conjunto)
+    return docs + das_vigas, avisos + novos + faltas
+
+
+def _tem_vigas_de_rigidez(edificio) -> bool:
+    return any(s.vigas_rigidez for pav in edificio.pavimentos for s in getattr(pav, "sapatas", None) or [])
+
+
+def _sapatas(projeto, edificio, proc=None, malhas: dict | None = None):
     """Sapatas isoladas e vigas alavanca (a sapata de divisa e a do equilíbrio saem no detalhe da alavanca, P.6a4),
     com os dados iniciais das aplicações completados pelo modelo (`do_modelo`), como a prancha da P.7h."""
     from estructo.aplicacoes import alavanca as av
@@ -336,6 +369,8 @@ def _sapatas(projeto, edificio, proc=None):
                 docs.append(imp.de_sapata(edificio, pav.id, s, motivo))
             except (ValueError, KeyError, IndexError) as erro:
                 avisos.append(f"{s.nome}: {erro}")
+        if malhas is not None:                 # cm, a armadura de baixo das duas direções, onde a viga de rigidez apoia
+            malhas.update({s.id: sum(m.phi for k, m in d.malhas.items() if k.startswith("inferior")) / 10.0 for s, d in feitos})
         chaves = {s.id: assinatura_sapata(d) for s, d in feitos}
         grupos: dict[str, list] = {}
         for s, d in feitos:
@@ -777,8 +812,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("tubuloes", "Tubulões", {("armadura_fundacao", "tubulao")},
          lambda c: _tubuloes(c.projeto, c.edificio, _guardar(c, "interacao"))),
     _det("sapatas", "Sapatas e vigas alavanca", {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca"),
-                                                 ("armadura_fundacao", "reserva_tqs_sapata")},
-         lambda c: _sapatas(c.projeto, c.edificio, c.sapatas), lambda c: chaves_sapatas(c.edificio, c.sapatas),
+                                                 ("armadura_fundacao", "viga_rigidez"), ("armadura_fundacao", "reserva_tqs_sapata")},
+         lambda c: _sapatas_e_vigas(c.projeto, c.edificio, c.sapatas, _guardar(c, "interacao")), lambda c: chaves_sapatas(c.edificio, c.sapatas),
          ("sapata",)),
     # BR.1 (D-1400): estaca broca, o pilar marcado, detalhada como estaca pelo FundaCalc na prancha de fundações
     _det("brocas", "Estacas broca (FundaCalc)", {("armadura_fundacao", "broca")},

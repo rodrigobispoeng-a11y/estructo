@@ -86,7 +86,7 @@ def test_hiperestatico_repete_ate_fechar():
         s = mbl.com_reacoes(projeto, ed, carregado(projeto, ed, {"PP": [(0.0, 900.0), (0.0, 900.0)]}))
         r = ss.resolver_snapshot(s, "PP")
         usadas = mbl.cargas_usadas(s)
-        erros[voltas] = max(abs((r.reacoes[s.vinculos[i].no][2] + PESO) / usadas[b.id] - 1.0) for i, _p, b in
+        erros[voltas] = max(abs((r.reacoes[s.vinculos[i].no][2] + PESO) / usadas[b.id] - 1.0) for (i,), _p, b in
                             mbl.apoios_discretizados(ed, s))
         assert not any("não se repetiram" in a for a in _avisos(s))
     assert erros[10] <= mbl.TOLERANCIA < erros[1]
@@ -156,7 +156,7 @@ def test_estaca_unica_excentrica_com_fatores():
     ed, _p, projeto = _edificio([(0.10, 0.10)], modelo=3)
     criterio(projeto, ed, "portico_mola_base_torcao", 10.0)
     criterio(projeto, ed, "portico_molas_horizontal_maximo", 4.0)
-    s, _f = mbl.modelo_com_fatores(projeto, ed, portico.gerar(projeto, ed), mbl.MAXIMO)
+    s, _f, _s = mbl.modelo_com_fatores(projeto, ed, portico.gerar(projeto, ed), mbl.MAXIMO)
     [v] = s.vinculos
     k = np.diag([dict(v.molas)[gl] for gl in ct.GLS])
     for a, b, x in v.acopladas:

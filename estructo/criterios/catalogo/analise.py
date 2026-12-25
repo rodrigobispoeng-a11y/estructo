@@ -878,16 +878,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
     DefinicaoCriterio("portico_bloco_no_unico",
                       "Pórtico: bloco com vários pilares com um apoio só no centro, ligado aos pilares por trechos "
-                      "rígidos (1 sim, 0 um apoio por pilar)",
+                      "rígidos (1 sim, 0 um apoio por pilar); não vale no bloco flexível da fundação discretizada, sempre com um por pilar",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (hipótese D-1964, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      "critério de modelo (hipóteses D-1964, como o Modelo IV do TQS, e D-2881)", ("escritório", "edifício"),
                       _GLOBAL),
     # P.12e6 (decisão do Eng. Rodrigo de 13/12/2026): interação solo-estrutura simplificada nos blocos sobre estacas, pelo
     # motor da calculadora de molas; desligado por padrão, como no TQS (a mola só entra quando o engenheiro a dá)
     DefinicaoCriterio("portico_molas_dos_blocos",
                       "Pórtico: base nas molas dos blocos sobre estacas pela sondagem mais próxima (0 não; 1 estacas no "
                       "meio elástico, Mindlin; 2 estacas com a ponta presa, E·A/L; 3 fundação discretizada: estacas com molas a "
-                      "cada metro)",
+                      "cada metro e sapatas em malha)",
                       "Pórtico espacial", 0.0, 0.0, 3.0, "adimensional",
                       "critério de modelo (interação solo-estrutura, hipóteses D-2740 e D-2795)", ("escritório", "edifício"),
                       _GLOBAL),
@@ -912,6 +912,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118:2023, 22.7.1 e 22.7.2.2 (o bloco flexível pede a análise da distribuição dos esforços); hipótese D-2880",
                       ("escritório", "edifício", "elemento"), _GLOBAL, tipo="escolha",
                       opcoes=("rígido", "flexível", "flexível se a altura for menor que a do bloco rígido (D-211)")),
+    # SE.3f: no SISEs a sapata entra em malha, com o pilar preso a todos os nós dela
+    DefinicaoCriterio("portico_sapatas_no_solo",
+                      "Fundação discretizada: sapata com as molas do solo, em malha de barras (só no contorno retangular e sem viga alavanca)",
+                      "Pórtico espacial", "rígida", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.6.1 (sapata rígida ou flexível); hipótese D-2882",
+                      ("escritório", "edifício", "elemento"), _GLOBAL, tipo="escolha",
+                      opcoes=("rígida", "flexível", "flexível se a altura for menor que a da sapata rígida (22.6.1)", "base dos critérios")),
     # SE.5f (D-2851): a placa do SISEs tem a inércia bruta; as outras lajes sobre base elástica, a redução `inercia_lajes`
     DefinicaoCriterio("portico_radier_estacas_inercia",
                       "Radier com estacas pela sondagem: redução da inércia à flexão no pórtico (1: inércia bruta, como o SISEs do TQS)",
@@ -2027,6 +2034,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_molas_sondagens": ("Análise", "Pilares", "Fundações"),
     "portico_molas_iteracoes": ("Análise", "Pilares", "Fundações"),
     "portico_bloco_das_estacas": ("Análise", "Pilares", "Fundações"),
+    "portico_sapatas_no_solo": ("Análise", "Pilares", "Fundações"),
     "portico_radier_estacas_inercia": ("Análise", "Pilares", "Fundações"),
     "portico_molas_vertical_minimo": ("Análise", "Pilares", "Fundações"),
     "portico_molas_vertical_maximo": ("Análise", "Pilares", "Fundações"),

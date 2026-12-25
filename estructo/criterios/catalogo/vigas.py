@@ -214,11 +214,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11z20 (16/12/2026, D-2352): o RELGER do TQS V26 não arma o negativo de «-0.0» tf·m (|Mk| < 0,05 tf·m) no apoio
     # extremo em viga (obra-padrão V9: Mk −0,08 kN·m, As 0; V10: −0,61 kN·m, As mínima); a ponta vem da torção de
-    # compatibilidade, que se pode desprezar (17.5.1.2). 0,69 kN·m = 1,4 × 0,05 tf·m (Md); 0 = dimensiona todo negativo
+    # compatibilidade, que se pode desprezar (17.5.1.2). 0 = dimensiona todo negativo. VI.11f4h (D-3134): o corte medido em
+    # sete obras é Mk = 0,02 tf·m (nada até 0,196 kN·m, a mínima desde 0,206), não o arredondamento; Md = 1,4 × 0,2 = 0,28
     DefinicaoCriterio("vigas_negativo_desprezivel_apoio_viga", "Vigas do edifício: no apoio extremo em viga e em trecho "
                       "separado no meio do vão, negativo abaixo deste |Md| sem armadura própria (como o TQS; "
                       "0 = dimensiona todo negativo)", "Vigas: dimensionamento",
-                      0.69, 0.0, 10.0, "momento", "NBR 6118 17.5.1.2; RELGER do TQS V26 na obra-padrão (D-2352)",
+                      0.28, 0.0, 10.0, "momento", "NBR 6118 17.5.1.2; RELGER do TQS (D-2352, D-3134)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11f4h (25/12/2026, D-3134): no apoio extremo em pilar com o negativo de «0.0» tf·m, o RELGER do TQS arma em cima
+    # 1/7 das barras de baixo do vão (71 apoios de sete obras processadas, sem exceção); em viga, nada (D-2352)
+    DefinicaoCriterio("vigas_fracao_vao_apoio_sem_negativo", "Vigas do edifício: no apoio extremo em pilar com negativo "
+                      "desprezível, fração das barras de baixo do vão adotada em cima (como o TQS; 0 = a mínima inteira)",
+                      "Vigas: dimensionamento", 1.0 / 7.0, 0.0, 1.0, "adimensional",
+                      "RELGER do TQS (D-3134); a mínima da 17.3.5.2.1 vale onde há momento fletor de cálculo",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
@@ -791,6 +799,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_negativo_por_lado": ("Vigas",),
     "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),
+    "vigas_fracao_vao_apoio_sem_negativo": ("Vigas",),
     "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",

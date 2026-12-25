@@ -46,7 +46,7 @@ def pecas_do_modelo(guardado: dict, lido: dict) -> dict[str, dict]:
 
 def identificar(lido: dict, pecas: dict[str, dict]) -> dict:
     """A leitura com cada peça reconhecida pelo GUID (`vinculo`: os ids que o edifício guarda). A cópia feita no Tekla leva junto a identificação
-    da original: aqui ela a perde (fica em `id_alheio`), e vale como peça feita lá."""
+    da original: aqui ela a perde (fica em `id_alheio` e `tipo_alheio`), e vale como peça feita lá."""
     donos = {i: g for g, d in pecas.items() for i in d["ids"]}
     por_id: dict[str, list[dict]] = {}
     for p in lido.get("pecas", ()):
@@ -64,7 +64,7 @@ def identificar(lido: dict, pecas: dict[str, dict]) -> dict:
         propria = ident and originais[ident] == id(p) and (
             dela is None or chave_da_peca(ident)[0] in {chave_da_peca(i)[0] for i in dela["ids"]})
         if ident and not propria:
-            p = {**p, "id": "", "tipo": "", "pavimento": "", "base": None, "id_alheio": ident}
+            p = {**p, "id": "", "tipo": "", "pavimento": "", "base": None, "id_alheio": ident, "tipo_alheio": p.get("tipo", "")}
         if dela is not None and not propria:
             p = {**p, "vinculo": dela["ids"], "base": dela.get("marca")}
         saida.append(p)

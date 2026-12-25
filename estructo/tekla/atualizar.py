@@ -27,6 +27,7 @@ from estructo.tekla.casar import _Lugar, no_mesmo_lugar
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import iguais, marca
 from estructo.tekla.receber import TOL_NIVEL, ler_modelo
+from estructo.tekla.receber_fundacoes import CHANFRO
 from estructo.tekla.simular import leitura
 from estructo.tekla.vinculo import _marca_do_modelo, chave_da_peca, guardar, ligada, pecas_do_modelo
 
@@ -480,10 +481,31 @@ class _Plano:
                 c.id for c in self.criados if c.tipo == "Pilar" and c.objeto.nasce_pavimento_id == pav.id}
             novo.pilares = [k for i in novo.pilares if (k := self.pilares_daqui.get(i)) in nascem and sp.fundacao_do_pilar(pav, k) is None]
         lista = getattr(pav, FUNDACOES[t.tipo])
+        if t.tipo == "Sapata" and not novo.pilares:
+            self._chanfro_da_copia(novo, t, nome)
         novo.nome = self._nome(t.tipo, novo.nome, [x.nome for x in lista], pav.id)
         self.pilares_daqui[t.obj.id] = novo.id
         self.nascidos.append((t, novo.id, f"{pav.id}:1"))
         self._entrada(t.tipo, pav, lista, novo)
+
+    def _chanfro_da_copia(self, novo, t: _Item, nome: str) -> None:
+        """Sem pilar, a peça não diz onde é o topo do chanfro: a cópia, feita no Tekla, de uma sapata daqui usa o da original."""
+        d = t.pecas[0].dados
+        volume = float(d.get("volume") or 0.0) / 1e9
+        if not volume or volume >= CHANFRO * Polygon(novo.contorno).area * novo.altura:
+            return
+        ident = chave_da_peca(d.get("id_alheio") or "")[0]
+        for pav in self.e.pavimentos:
+            for s in pav.sapatas:
+                topo = sp.plataforma(self.e, pav.id, s) if s.id == ident else None
+                a, b = ((max(q[k] for q in x.contorno) - min(q[k] for q in x.contorno) for k in (0, 1)) for x in (s, novo))
+                if topo is None or any(abs(p - q) > TOL for p, q in zip(a, b)) or abs(s.altura - novo.altura) > TOL or (
+                        abs(math.remainder(s.angulo - novo.angulo, 2 * math.pi)) > 1e-3):
+                    continue
+                du, dv = (min(q[k] for q in s.contorno) - min(q[k] for q in novo.contorno) for k in (0, 1))
+                novo.altura_borda, novo.plataforma_solta = s.altura_borda, (topo[0] - du, topo[1] - du, topo[2] - dv, topo[3] - dv)
+                return
+        self.linhas.append(("Não veio", f"{nome}: o chanfro; sem pilar em cima, ela entra reta, com {novo.altura * 100:.0f} cm. Acerte a altura da borda aqui"))
 
     def _criar_no_edificio(self, t: _Item) -> None:
         novo = copy.deepcopy(t.obj)

@@ -27,6 +27,8 @@ BLOCO = re.compile(r"BLOCO|PILE ?CAP", re.I)
 COMPRIDA = 3.0            # comprimento sobre largura da corrida que não diz o nome
 TUBULAO = re.compile(r"TUBUL|CAISSON", re.I)
 ALAVANCA = re.compile(r"ALAVANCA|EQUIL[IÍ]BRIO|STRAP", re.I)
+TIPOS = {"Sapata": "Sapata", "Bloco": "BlocoEstacas", "Estaca": "BlocoEstacas", "Tubulao": "Tubulao", "Tubulão": "Tubulao",
+         "VigaAlavanca": "VigaAlavanca"}                                  # tipo da peça → elemento
 ESTACA = re.compile(r"ESTACA|PILE(?! ?CAP)", re.I)
 
 

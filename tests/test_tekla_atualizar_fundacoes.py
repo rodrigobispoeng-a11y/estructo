@@ -137,7 +137,7 @@ def test_sapata_nova_e_sapata_apagada(caso):
     lido["pecas"].append(p)
     n = len(f.sapatas)
     linhas = _aplicar(e, lido)
-    assert [r for r, _t in linhas] == ["Cria"] and len(f.sapatas) == n + 1 and f.sapatas[-1].pilares == []
+    assert sorted(r for r, _t in linhas) == ["Cria", "Não veio"] and len(f.sapatas) == n + 1 and f.sapatas[-1].pilares == []
     e.ponte_tekla = planejar(e, lido).registro()                       # a primeira comparação ligou as peças
     lido["pecas"] = [q for q in lido["pecas"] if q["nome"] != "S8"]
     plano = planejar(e, lido)
@@ -149,3 +149,32 @@ def test_viga_alavanca_mais_larga(exemplo):  # noqa: F811
     p = _peca(lido, "VA1")
     p.update(width=300.0, perfil="700*300")
     assert _aplicar(e, lido) == [("Muda", "VA1: seção 25×70 → 30×70")] and e.pavimentos[0].vigas_alavanca[0].b == 0.3
+
+
+def test_copia_de_fundacoes_feita_no_tekla(exemplo):  # noqa: F811
+    """A cópia leva o nome e a identificação da original e não tem pilar em cima: é fundação do mesmo tipo, com o mesmo chanfro."""
+    e, lido, _ = exemplo
+    f = e.pavimentos[0]
+    s6 = _por_nome(f.sapatas, "S6")
+    borda, altura = s6.altura_borda, s6.altura
+    estacas = [p for p in lido["pecas"] if p["nome"] == "ESTACA" and p["linha"][0][1] == pytest.approx(10500.0, abs=1.0)]
+    for k, p in enumerate([_peca(lido, "S6"), _peca(lido, "B3"), *estacas]):
+        nova = copy.deepcopy(p)
+        _mover(nova, 0.0, 20000.0, 0.0)
+        nova["guid"] = f"copia{k}"
+        lido["pecas"].append(nova)
+    sapatas, blocos = len(f.sapatas), len(f.blocos)
+    assert sorted(t.split()[0] for _r, t in _aplicar(e, lido)) == ["bloco", "sapata"]
+    assert (len(f.sapatas), len(f.blocos)) == (sapatas + 1, blocos + 1)
+    s, b = f.sapatas[-1], f.blocos[-1]
+    assert (s.altura, s.altura_borda, s.pilares) == (altura, borda, []) and s.plataforma_solta and len(b.estacas) == len(estacas)
+    assert (3.85, 5.15, 24.2, 25.8) == _caixa(s)
+
+
+def test_copia_de_escada_continua_fora(exemplo):  # noqa: F811
+    e, lido, _ = exemplo
+    p = copy.deepcopy(next(q for q in lido["pecas"] if q["tipo"] == "Escada"))
+    _mover(p, 0.0, 20000.0, 0.0)
+    p["guid"] = "copia"
+    lido["pecas"].append(p)
+    assert _aplicar(e, lido) == []

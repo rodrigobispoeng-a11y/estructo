@@ -612,8 +612,8 @@ def malhar(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]], mm.MalhaGerada,
     return m, areas, malha, peca
 
 
-def calcular(g: Ligacao, avanco=None) -> Resultado:
-    """Todos os casos. `avanco(caso, parte)` acompanha a carga."""
+def calcular(g: Ligacao, avanco=None, rigidez: bool = True) -> Resultado:
+    """Todos os casos. `avanco(caso, parte)` acompanha a carga. Sem `rigidez`, fica de fora a análise à parte dela, que nenhuma conferência usa."""
     if g.base is None and not any(x.preso for x in g.extremos):
         raise LigacaoInvalida("nenhuma ponta de barra está presa: marque a barra portante")
     m, areas, malha, peca = malhar(g)
@@ -635,7 +635,7 @@ def calcular(g: Ligacao, avanco=None) -> Resultado:
                                flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
                                avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
             puro = [(x, e * [1, 0, 0, 1, 1, 1]) for x, e in carga]
-            trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante else r.trajeto) if com_momento else []
+            trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante else r.trajeto) if com_momento and rigidez else []
             vm, eps = _nos_elementos(g, r)
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,

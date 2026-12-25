@@ -376,6 +376,63 @@ def test_trelica_nao_tem_vao_nem_rigidez(calc):
     assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.pagina_rigidez)) and calc.vao.isHidden()
 
 
+# --- MET.29c: ajustar até passar ------------------------------------------------------------------------------------------
+def _preparar(calc, tipo, caso, **campos):
+    calc.tipo.setCurrentIndex(calc.tipo.findData(tipo))
+    calc.escrever_casos({"ELU 1": caso})
+    calc.elemento.setValue(80.0)
+    for nome, v in campos.items():
+        getattr(calc, nome).setValue(v)
+    assert calc.atualizar_previa()
+
+
+def test_ajustar_ate_passar_escreve_o_detalhe_e_mostra_o_que_mudou(calc):
+    _preparar(calc, lt.SOLDADA, (0.0, 0.0, -60.0, 0.0, 150.0, 0.0))
+    antes, feitos = calc.dados(), []
+    calc.calculada.connect(feitos.append)
+    calc.ajustar_bt.click()
+    assert calc.resultado is not None and calc.resultado.ok and feitos == [calc.resultado] and not calc._espera.isActive()
+    assert calc.dados().solda_mesa > antes.solda_mesa and calc.dados().solda_alma == antes.solda_alma
+    # o resultado é o do que está nos campos
+    assert {s.garganta for s in calc.ligacao().soldas} == {s.garganta for s in calc.resultado.ligacao.soldas}
+    i = calc.abas.indexOf(calc.mudancas)
+    assert calc.abas.isTabVisible(i) and calc.abas.currentIndex() == i
+    assert [calc.mudancas.item(0, k).text() for k in range(2)] == ["Perna da solda das mesas", "7 mm"]
+    # editar outra vez tira o resultado e a aba dele
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)
+    calc.atualizar_previa()
+    assert calc.resultado is None and not calc.abas.isTabVisible(i)
+
+
+@pytest.mark.parametrize("tipo", ["nbr8800", "gancho", "parabolt", "quimico"])
+def test_os_campos_guardam_o_chumbador_ajustado(calc, tipo):
+    """Diâmetro, embutimento, placa, bloco e cortante voltam dos campos iguais aos do ajuste."""
+    from dataclasses import replace
+
+    from estructo.aco import ancoragem as anc
+    from estructo.aco import base_pilar as bp
+    from estructo.aco import ligacao_guardada as gd
+    from estructo.aplicacoes import ajustar_ligacao as aj
+    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.BASE))
+    calc.tipo_chumbador.setCurrentIndex(calc.tipo_chumbador.findData(tipo))
+    a = aj._Ajustador(calc.dados())
+    assert a._chumbador("teste")
+    p = replace(a.p, cortante=bp.ARRUELAS)
+    if tipo == anc.PARABOLT:                                  # mais fundo que o do catálogo
+        p = replace(p, embutimento=p.embutimento + 20, ancoragem=replace(p.ancoragem, hef=p.embutimento + 20))
+    calc._escrever_ajuste(p)
+    assert gd.guardar(calc.dados()) == gd.guardar(p)
+
+
+def test_ajuste_sem_solucao_nao_mexe_no_detalhe(calc, monkeypatch):
+    from estructo.aplicacoes import ajustar_ligacao as aj
+    _preparar(calc, lt.SOLDADA, (0.0, 0.0, -60.0, 0.0, 60.0, 0.0))
+    antes = calc.dados()
+    monkeypatch.setattr(aj, "ajustar", lambda p, *a: aj.Ajuste(p, None, False, [], "a alma da viga não resiste"))
+    assert not calc.ajustar() and calc.dados() == antes
+    assert "A alma da viga não resiste." in calc.erro.text() and not calc.erro.isHidden() and ".." not in calc.erro.text()
+
+
 def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
     """MET.13b: sem Calcular, ou com uma entrada mudada depois, o botão recusa; com o resultado, grava a ligação calculada."""
     import ezdxf
@@ -533,3 +590,15 @@ def test_trocar_o_perfil_de_um_lado_guarda_o_que_se_digitou_no_outro(calc):
     calc.sugerir_bt.click()                                 # o botão refaz as medidas dos dois lados; o aperto e o vão ficam
     q = calc.dados().outra
     assert q.t_chapa != 31.5 and q.vao == 3 and q.furos.atrito == de_la.furos.atrito
+
+
+def test_cancelar_o_ajuste_guarda_o_resultado_que_estava_na_tela(calc, monkeypatch):
+    from estructo_ui.janelas import calculadora_ligacao_metalica as tela
+    from estructo_ui.janelas import em_segundo_plano
+    assert calc.calcular()
+    antes, r = calc.dados(), calc.resultado
+
+    def cancelado(*a, **k):
+        raise tela._Cancelado
+    monkeypatch.setattr(em_segundo_plano, "executar", cancelado)
+    assert not calc.ajustar() and calc.dados() == antes and calc.resultado is r

@@ -49,6 +49,7 @@ from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import ACOS
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
+from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.modelo import perfis_metalicos as pf
 from estructo_ui import tema
 from estructo_ui.exportar_calculadora import Exportador
@@ -121,7 +122,8 @@ VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela
 MODELAGEM, VERIFICACAO = 0, 1
 SUBIDA, PARADA, OSCILACAO = 4.0, 1.2, 2.0                 # s da animação: de zero à carga toda, no fim dela e um ciclo do modo de flambagem
 QUADROS, LARGURA_GIF = 40, 900
-ABA_RIGIDEZ, ABA_FLAMBAGEM = "Rigidez", "Flambagem"
+ABA_RIGIDEZ, ABA_FLAMBAGEM, ABA_AJUSTE = "Rigidez", "Flambagem", "Ajuste"
+NOTA_BLOCO = "O bloco de concreto cresceu com a base: leve estas medidas ao projeto da fundação."
 VIGA, PILAR, ESFORCOS_ITEM, CHAPA, ENRIJECEDORES, PARAFUSOS, SOLDAS, ANALISE, CHUMBADORES, CORTANTE, BLOCO, BARRAS, RECORTE, OUTRA_VIGA = (
     "viga", "pilar", "esforcos", "chapa", "enrijecedores", "parafusos", "soldas", "analise", "chumbadores", "cortante", "bloco", "barras", "recorte", "outra_viga")
 PLANOS = {rl.XZ: "alma", rl.XY: "mesas"}
@@ -208,6 +210,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.sugerir_bt.setToolTip("Volta chapas, furos e soldas às medidas usuais para os perfis escolhidos. Não dimensiona: confira no Calcular")
         self.sugerir_bt.clicked.connect(lambda *_: self.sugerir(False))
         cabecalho.adicionar_acao(self.sugerir_bt)
+        self.ajustar_bt = QPushButton("Ajustar até passar")
+        self.ajustar_bt.setObjectName("botaoAjustarLigacao")
+        self.ajustar_bt.setMinimumHeight(40)
+        self.ajustar_bt.setToolTip("Calcula e engrossa só o que reprova: solda, chapa e parafuso, uma medida comercial por vez, até a ligação atender. "
+                                   "Os perfis não mudam. Se não achar, o detalhe fica como está e o motivo aparece")
+        self.ajustar_bt.clicked.connect(lambda *_: self.ajustar())
+        cabecalho.adicionar_acao(self.ajustar_bt)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de ligação metálica", nome=lambda: self.nome.text().strip(),
                                      documentos=self.documentos_do_detalhe, memorial=self._lados_do_memorial).no_cabecalho(cabecalho)
@@ -616,6 +625,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.flambagem.setToolTip("Clique numa linha para ver a forma no 3D. Fator crítico: quantas vezes a carga do caso cabe antes de a chapa flambar")
         self.flambagem.itemSelectionChanged.connect(self._modo_da_linha)
         self.abas.addTab(self.flambagem, ABA_FLAMBAGEM)
+        self.mudancas = _tabela("tabelaAjusteLigacao", ("Medida", "Antes", "Depois", "Por quê"), larga=3)
+        self.mudancas.setToolTip("O que o «Ajustar até passar» mudou no detalhe")
+        self.abas.addTab(self.mudancas, ABA_AJUSTE)
+        self.abas.setTabVisible(self.abas.indexOf(self.mudancas), False)
         self.abas.currentChanged.connect(lambda *_: self._mostrar_notas())
         self.conta = _tabela("tabelaContaLigacao", ("Conta da linha escolhida", "Grandeza", "Valor", "Norma"))
         self.figura = FiguraDaLigacao(self.vista)
@@ -1392,6 +1405,68 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.calculada.emit(r)
         return True
 
+    def ajustar(self) -> bool:
+        """MET.29c: engrossa o que reprova até a ligação atender. Sem solução, os campos ficam como estavam."""
+        from estructo_ui.janelas import em_segundo_plano
+        pronto = self.resultado if not self._espera.isActive() else None
+        self._espera.stop()
+        self.vai_calcular.emit()
+        if self._espera.isActive():                           # o projeto trouxe esforços novos
+            self._espera.stop()
+            pronto = None
+
+        def rodar(aviso):
+            def avanco(n, caso, parte):
+                if aviso.cancelar():
+                    raise _Cancelado
+                aviso(int(100 * (n - 1 + parte)), 100 * aj.RODADAS, f"Análise {n}, {caso}: {100 * parte:.0f} % da carga")
+            return aj.ajustar(p, limite, vao, avanco, pronto)
+        try:
+            p, limite, vao = self.dados(), self.limite.value(), self.vao.value()
+            a = em_segundo_plano.executar(rodar, "Ajustando a ligação por elementos finitos…", self, titulo="Ligação metálica", com_aviso=True, cancelavel=True)
+        except _Cancelado:
+            if pronto is None:
+                self.atualizar_previa()
+            self._avisar("Ajuste cancelado: o detalhe não mudou.")
+            return False
+        except lm.LigacaoInvalida as erro:
+            return self._falhou(_frase(erro))
+        if not a.ok:
+            if pronto is None:
+                self.atualizar_previa()
+            self._avisar(f"⚠ Não achei ajuste que atenda, e o detalhe não mudou. {_frase(a.motivo)}")
+            return False
+        self._escrever_ajuste(a.parametros)
+        self.vai_calcular.emit()                              # a entrada do resultado é a que está agora nos campos
+        if self._espera.isActive():
+            self._espera.stop()
+            return self._falhou("os esforços do projeto mudaram durante o ajuste: calcule de novo")
+        self._mostrar(a.resultado)
+        if a.mudancas:
+            _preencher(self.mudancas, [(m.o_que, m.antes, m.depois, m.motivo[:1].upper() + m.motivo[1:]) for m in a.mudancas])
+            for i, m in enumerate(a.mudancas):
+                self.mudancas.item(i, 3).setToolTip(m.motivo)
+            if any(m.o_que.startswith(("Bloco", "Altura do bloco")) for m in a.mudancas):
+                self._notas.append((ABA_AJUSTE, NOTA_BLOCO))
+            self.abas.setTabVisible(self.abas.indexOf(self.mudancas), True)
+            self.abas.setCurrentWidget(self.mudancas)
+        self._mostrar_notas()
+        self.calculada.emit(a.resultado)
+        return True
+
+    def _escrever_ajuste(self, p: lt.Parametros) -> None:
+        self._escrever(p)
+        self._preenchendo = True
+        self.cortante.setCurrentIndex(self.cortante.findData(p.cortante))
+        if p.tipo == lt.BASE:                                 # o parabolt trouxe os do catálogo
+            self.embutimento.setValue(p.embutimento)
+            if p.ancoragem:
+                self.aco_chumbador.setCurrentIndex(next(i for i in range(self.aco_chumbador.count()) if self.aco_chumbador.itemData(i).nome == p.ancoragem.aco.nome))
+                self.nrk_p.setValue(p.ancoragem.nrk_p)
+        self._preenchendo = False
+        self._mostrar_chave()
+        self._espera.stop()                                   # a prévia apagaria o resultado que vem com o ajuste
+
     def _falhou(self, motivo: str) -> bool:
         self._avisar(f"⚠ {motivo}")
         self.estado.definir(FALHA, motivo)
@@ -1409,7 +1484,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._mostrar_notas()
         self.animar_bt.setChecked(False)
         self.diagrama.mostrar(None)
-        for t in (self.resumo, *self._tabelas.values(), self.rigidez, self.flambagem, self.conta):
+        self.abas.setTabVisible(self.abas.indexOf(self.mudancas), False)
+        for t in (self.resumo, *self._tabelas.values(), self.rigidez, self.flambagem, self.mudancas, self.conta):
             t.blockSignals(True)
             t.setRowCount(0)
             t.blockSignals(False)
@@ -1424,6 +1500,7 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _mostrar(self, r: lm.Resultado) -> None:
         self._avisar("")
         self.resultado = r
+        self.abas.setTabVisible(self.abas.indexOf(self.mudancas), False)
         self.animar_bt.setChecked(False)
         self.carga.blockSignals(True)
         self.carga.setValue(1000)
@@ -1660,7 +1737,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         textos = [t for onde, t in self._notas if t and (todas or onde in ("", aba))]
         self.nota.setText(" ".join(textos))
         self.nota.setVisible(bool(textos))
-        self.conta.setVisible(todas or aba not in (ABA_RIGIDEZ, ABA_FLAMBAGEM))
+        self.conta.setVisible(todas or aba not in (ABA_RIGIDEZ, ABA_FLAMBAGEM, ABA_AJUSTE))
 
     def _linha_escolhida(self, tabela: str) -> None:
         i = self._tabelas[tabela].currentRow()
@@ -1925,6 +2002,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._espera.stop()
         self.vista.encerrar()
         super().closeEvent(evento)
+
+
+class _Cancelado(Exception):
+    pass
 
 
 class FiguraDaLigacao(QWidget):

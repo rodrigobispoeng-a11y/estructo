@@ -126,6 +126,13 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
 
 
+def _comprimentos(p: PerfilVerificado) -> str:
+    kl = [f"{_n(v)} m" for v in p.flambagem]
+    if p.banzos:
+        return f"KL na largura = {kl[0]}; na outra direção = {kl[1]}"
+    return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
+
+
 def pagina_do_elemento(ctx, elemento_id: str) -> str:
     """Todas as verificações do elemento, com a conta das resistências."""
     from estructo import relatorios_resultados as rr
@@ -137,8 +144,7 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
     corpo = [f"<h1>{nome}</h1>"]
     for p in sorted(lista, key=lambda p: p.nome):
         corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
-                  f"<p class='sub'>L = {_n(p.comprimento)} m; KLx = {_n(p.flambagem[0])} m; KLy = {_n(p.flambagem[1])} m; "
-                  f"distância entre travamentos laterais Lb = {_n(p.destravado)} m. {_situacao(p)}</p>"]
+                  f"<p class='sub'>L = {_n(p.comprimento)} m; {_comprimentos(p)}. {_situacao(p)}</p>"]
         if p.motivo:
             corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
             continue

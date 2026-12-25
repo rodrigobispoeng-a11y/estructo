@@ -81,6 +81,8 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
             setattr(copia, nome, [_carga_linear(c) for c in valor])
         elif nome == "estacas" and isinstance(copia, el.Laje) and isinstance(valor, list):        # SE.5: idem, as estacas do radier
             setattr(copia, nome, [el.EstacaRadier(**e) if isinstance(e, dict) else copy.deepcopy(e) for e in valor])
+        elif nome == "vigas_rigidez" and isinstance(valor, list):      # SE.3f2: idem
+            setattr(copia, nome, [el.VigaRigidez(**v) if isinstance(v, dict) else copy.deepcopy(v) for v in valor])
         elif nome == "nervura" and isinstance(valor, dict):            # K.3d8a: idem, fôrma e vazios
             setattr(copia, nome, el.nervura_do_dicionario(valor))
         elif nome == "etapas" and isinstance(valor, list):            # P.6c7b: idem, as etapas do muro

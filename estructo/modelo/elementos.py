@@ -1162,6 +1162,17 @@ TIPOS_SAPATA = ("Isolada", "Associada", "Divisa", "Corrida")   # P.6i1: Divisa =
 
 
 @dataclass
+class VigaRigidez:
+    """SE.3f2: viga de rigidez da sapata reta, de borda a borda, em pé sobre o fundo dela. `posicao`: a do eixo, no sistema local da sapata (y na viga ao
+    longo do x local, x na outra)."""
+    nome: str = "VR1"
+    direcao: str = "x"                                 # eixo local da sapata ao longo do qual a viga corre: "x" ou "y"
+    posicao: float = 0.0                               # m
+    b: float = 0.20                                    # m
+    h: float = 0.80                                    # m, do fundo da sapata ao topo da viga
+
+
+@dataclass
 class Sapata:
     """P.6i1 (pedido de 13/11/2026 16h48; domínio combinado com a frente de Blocos): sapata como elemento da planta
     (normalmente a Fundação), no padrão do `BlocoEstacas`. Sistema local: origem em `origem` (m, planta), x local
@@ -1208,6 +1219,7 @@ class Sapata:
     # ângulo reto; vazio = corrida reta ao longo do y local. Carga linear None sob parede = a das paredes do
     # pavimento de cima (`modelo.sapatas.carga_das_paredes_acima`, mesma data)
     eixo_parede: list[tuple[float, float]] = field(default_factory=list)
+    vigas_rigidez: list[VigaRigidez] = field(default_factory=list)      # SE.3f2, só na sapata reta e retangular
     # T.5N3e: armação lida do desenho da sapata do TQS (`tqs.armadura_sapatas`); vazio = a calculada pelo Estructo
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
     # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
@@ -2339,7 +2351,17 @@ def construir_sapata(dados: dict[str, Any], construir) -> Sapata:
     bruto = _geometria_do_arquivo(dados)
     if isinstance(bruto, dict) and isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
         bruto["origem"] = tuple(bruto["origem"])
-    return construir(Sapata, bruto, "sapata")
+    excecoes = bruto.get("excecoes") if isinstance(bruto, dict) else None
+    if isinstance(excecoes, dict):
+        bruto["excecoes"] = {k: _vigas_de_rigidez_do_arquivo(dict(v), construir) if isinstance(v, dict) else v for k, v in excecoes.items()}
+    return construir(Sapata, _vigas_de_rigidez_do_arquivo(bruto, construir), "sapata")
+
+
+def _vigas_de_rigidez_do_arquivo(bruto: Any, construir) -> Any:
+    if isinstance(bruto, dict) and isinstance(bruto.get("vigas_rigidez"), list):
+        bruto["vigas_rigidez"] = [construir(VigaRigidez, v, f"vigas_rigidez[{i}]") if isinstance(v, dict) else v
+                                  for i, v in enumerate(bruto["vigas_rigidez"])]
+    return bruto
 
 
 def construir_tubulao(dados: dict[str, Any], construir) -> Tubulao:

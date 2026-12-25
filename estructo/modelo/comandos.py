@@ -293,6 +293,11 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
+    if tipo == "Sapata" and depois.vigas_rigidez:       # SE.3f2: a base que muda não pode deixar a viga de fora
+        from estructo.modelo.sapatas import erro_das_vigas_de_rigidez
+        erro = erro_das_vigas_de_rigidez(depois)
+        if erro:
+            raise ComandoRecusado(erro)
     alterados = [Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois)]
     if tipo == "FamiliaConsolo":                        # P.12e1c: as medidas mudam em todos os consolos dela
         alterados += [Entrada(c.id, "Consolo", pav.id, antes=copy.deepcopy(c), depois=copy.deepcopy(c))
@@ -1960,6 +1965,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.origem = ponto(obj.origem)
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.contorno = [(u, -v) for u, v in reversed(obj.contorno)]
+        for viga in obj.vigas_rigidez:
+            if viga.direcao == "x":
+                viga.posicao = -viga.posicao
     elif isinstance(obj, el.Tubulao):
         obj.origem = ponto(obj.origem)
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)

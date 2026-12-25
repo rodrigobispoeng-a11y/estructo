@@ -140,6 +140,8 @@ class Problema:
     cascas: list = field(default_factory=list)            # S.7b0: `casca.Casca` (ADR-0012)
     # VI.1 (ADR-0016): superelementos condensados (`superelemento.Montado`: nós globais, K e F nos 6 GL de cada nó)
     superelementos: list = field(default_factory=list)
+    # SE.3f: (GL global, GL global, k), simétricos, entre nós diferentes: os pilares de uma sapata
+    molas_entre_nos: tuple[tuple[int, int, float], ...] = ()
 
 
 @dataclass
@@ -931,7 +933,7 @@ class MontagemGuardada:
         linhas.append(idx)
         colunas.append(idx)
         valores.append(mola)
-        acop = [(6 * no + a, 6 * no + b, k) for no, termos in p.molas_acopladas.items() for a, b, k in termos if a != b]
+        acop = _acoplados(p)
         if acop:
             ga, gb, ka = (np.array(x) for x in zip(*acop))
             linhas += [ga, gb]
@@ -984,7 +986,7 @@ class MontagemGuardada:
             return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, T.T @ F, livre
         n, dados, cascas, F, mola, acop, K = r
         _somar_cargas_nodais(p, F)
-        chave = (n, p.nos, p.ligacoes, p.restricoes, p.gl_ativos, p.molas, p.molas_acopladas)
+        chave = (n, p.nos, p.ligacoes, p.restricoes, p.gl_ativos, p.molas, p.molas_acopladas, p.molas_entre_nos)
         red = self._red
         if red is None or not all(_mesmo(a, b) for a, b in zip(red[0], chave)):
             preso, inativo = _inativos(p, n)
@@ -1123,6 +1125,11 @@ def _rigidez(p: Problema, dados: list | None = None):
     return n, dados, cascas, F, mola, acop, K
 
 
+def _acoplados(p: Problema) -> list[tuple[int, int, float]]:
+    """Os termos das molas fora da diagonal, em GL globais."""
+    return [(6 * no + a, 6 * no + b, k) for no, termos in p.molas_acopladas.items() for a, b, k in termos if a != b] + list(p.molas_entre_nos)
+
+
 def _somar_molas(p: Problema, n: int, linhas: list, colunas: list, valores: list) -> tuple:
     """(molas por GL, termos acoplados, K): as molas dos nós depois das partes já nas listas (que se esvaziam) e a CSR."""
     mola = np.zeros(6 * n)
@@ -1132,7 +1139,7 @@ def _somar_molas(p: Problema, n: int, linhas: list, colunas: list, valores: list
     linhas.append(idx)
     colunas.append(idx)
     valores.append(mola)
-    acop = [(6 * no + a, 6 * no + b, k) for no, termos in p.molas_acopladas.items() for a, b, k in termos if a != b]
+    acop = _acoplados(p)
     if acop:
         ga, gb, ka = (np.array(x) for x in zip(*acop))
         linhas += [ga.astype(np.int32), gb.astype(np.int32)]

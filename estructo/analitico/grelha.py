@@ -3471,7 +3471,8 @@ class _Gerador:
                         continue
                     s_x = borda + (s_ap - borda) * math.dist(x, pa) / max(abs(s_ap - borda), pg.TOL)
                     if abs(s_x - s_ap) > JUNTO_DO_APOIO:   # D-3016: a zona da viga que acaba no pilar encolhe até o apoio
-                        self.zonas[v.id] = [(s_ap, s_ap, s_, n_) if n_ == no_ap else (z0, z1, s_, n_) for z0, z1, s_, n_ in self.zonas[v.id]]
+                        self.zonas[v.id] = [(s_ap, s_ap, s_, n_) if n_ == no_ap and z0 - pg.TOL <= s_ap <= z1 + pg.TOL else (z0, z1, s_, n_)
+                                            for z0, z1, s_, n_ in self.zonas[v.id]]
                     if self.zona(v.id, s_x) is not None:
                         pontos.append((t, no_ap))      # dentro da zona do apoio: o nó dele (TQS: 5 a 8 mm do apoio)
                         continue
@@ -4401,8 +4402,13 @@ class _Gerador:
         if na_viga:
             return True
         folga = self.p("grelha_folga_laje_viga")
-        return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL
-                       for _v, r, eixo in self.vigas if not acaba(eixo) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL)
+
+        def no_pilar(a, b):                         # D-3016: o ponto do eixo mais perto da saída, na viga que acaba no pilar, está dentro dele
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            t = min(1.0, max(0.0, ((fora[0] - a[0]) * (b[0] - a[0]) + (fora[1] - a[1]) * (b[1] - a[1])) / L2))
+            return pg.ponto_no_poligono((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), poli) != pg.FORA
+        return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL and not (acaba(eixo) and no_pilar(a, b))
+                       for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL)
 
     def _viga_logo_alem_do_pilar(self, q, u, corda, lado) -> bool:
         """D-1975 (hipótese medida num par, OBRA-9, Superior, P26 circular de 40 cm; FOR0004MSE.GRE do TQS V22): a linha

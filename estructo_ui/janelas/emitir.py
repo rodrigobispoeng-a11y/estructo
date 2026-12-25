@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout,
+    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from estructo.desenho.emitir import AVISO_SEM_REVISAO, e_de_planta
 from estructo.modelo.emissao import ATUALIZAR, EMITIDA, ROTULO_ATUALIZAR, e_memorial
+from estructo_ui.janelas.tabela_de_folhas import TabelaDeFolhas
 
 COLUNAS = ("Folha", "Conteúdo", "Status", "Revisão", "Sai como")
 VERMELHO = "#C62828"
@@ -38,7 +39,7 @@ class JanelaEmitir(QDialog):
         self.aviso_conferencia.setVisible(bool(texto))
         coluna.addWidget(self.aviso_conferencia)
         coluna.addWidget(QLabel("Folhas a emitir (as que não estão emitidas em dia vêm marcadas):"))
-        self.tabela = QTableWidget(len(edificio.folhas), len(COLUNAS))
+        self.tabela = TabelaDeFolhas(len(edificio.folhas), len(COLUNAS), edificio)      # LF.1: elementos por folha
         self.tabela.setObjectName("tabelaEmitir")
         self.tabela.setHorizontalHeaderLabels(COLUNAS)
         self.tabela.verticalHeader().hide()
@@ -56,7 +57,9 @@ class JanelaEmitir(QDialog):
                 if f.status == ATUALIZAR:
                     item.setForeground(Qt.GlobalColor.red)
                 self.tabela.setItem(r, k, item)
+            self.tabela.por_folha(r, f)
         self.tabela.resizeColumnsToContents()
+        self.tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         coluna.addWidget(self.tabela, 1)
         # P.7p: emitir em lote pela lista — marcar todas ou só as pendentes (as que não estão emitidas em dia)
         lote = QHBoxLayout()
@@ -67,6 +70,7 @@ class JanelaEmitir(QDialog):
         self.pendentes.clicked.connect(lambda: self._marcar(lambda f: f.status != EMITIDA))
         lote.addWidget(self.todas)
         lote.addWidget(self.pendentes)
+        lote.addWidget(self.tabela.botao_todas)
         lote.addStretch(1)
         coluna.addLayout(lote)
         formatos = QHBoxLayout()
@@ -127,7 +131,7 @@ class JanelaEmitir(QDialog):
 
     def _marcar(self, criterio) -> None:
         folhas = {f.id: f for f in self.edificio.folhas}
-        for r in range(self.tabela.rowCount()):
+        for r in self.tabela.linhas_de_folhas():
             item = self.tabela.item(r, 0)
             f = folhas.get(item.data(Qt.ItemDataRole.UserRole))
             item.setCheckState(Qt.CheckState.Checked if f is not None and criterio(f) else Qt.CheckState.Unchecked)
@@ -143,7 +147,7 @@ class JanelaEmitir(QDialog):
             self.pasta.setText(pasta)
 
     def escolhidas(self) -> list[str]:
-        return [self.tabela.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in range(self.tabela.rowCount())
+        return [self.tabela.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in self.tabela.linhas_de_folhas()
                 if self.tabela.item(r, 0).checkState() == Qt.CheckState.Checked]
 
     def formatos(self) -> list[str]:

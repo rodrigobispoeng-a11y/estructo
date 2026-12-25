@@ -3,7 +3,7 @@
 
 Com solda contínua a seção é fechada e é analisada inteira nas faixas finitas (casos d da Tabela 9 e c da Tabela 12). Com solda intermitente
 a norma manda tomar a flambagem local de cada perfil isolado; aqui também a distorcional dele, entre um cordão e outro (D-3067).
-As contas de resistência são as de `estructo.aco.dobrados`.
+As contas de resistência são as de `estructo.aco.dobrados`; a da solda das juntas está aqui (10.2), com as forças de `aco.perfil_mef`.
 """
 from __future__ import annotations
 
@@ -12,8 +12,13 @@ import math
 import numpy as np
 
 from estructo.aco import faixas_finitas as ff
+from estructo.aco import ligacoes as lg
 from estructo.aco import perfis_dobrados as pd
+from estructo.aco.barras import Passo
+from estructo.aco.materiais import Aco
 from estructo.aco.perfis_dobrados import LinhaMedia
+
+T_MAXIMA_DA_SOLDA = 4.75e-3                                              # 10.2.1; acima vale a NBR 8800 (m)
 
 
 def perfil_isolado(forma: str, h: float, b: float, t: float, d: float, raio: float, **malha) -> LinhaMedia:
@@ -65,3 +70,31 @@ def criticos(forma: str, h: float, b: float, t: float, d: float, raio: float, co
     onda, fator = min(minimos, key=lambda m: m[1])
     return ff.Criticos(ff.Critico(fator, onda, ff.MINIMO), None)
 
+
+
+def conferir_solda(forma: str, t: float, re: float, aco: Aco, longitudinal: float, lateral: float, vertical: float, momento: float,
+                   fw: float) -> tuple[lg.Conferencia, ...]:
+    """Uma junta do caixão, por metro de cordão: forças em kN/m, `momento` (que dobra a junta) em kN·m/m, `t` e o raio externo `re` em mm.
+
+    Dois U: topo com penetração total, garganta igual à chapa (10.2.2). Dois Ue: solda entre as duas dobras, rente à face das mesas (10.2.4). O
+    momento vira tensão normal na garganta, como numa chapa (D-3191)."""
+    if forma == pd.CAIXA_U:
+        normal = lateral + 6 * momento / (t / 1000)
+        corte = math.hypot(longitudinal, vertical)
+        n_rd, v_rd = t * aco.fy / 1.10, t * min(0.6 * fw / 1.25, 0.6 * aco.fy / 1.10)
+        return (lg.Conferencia("Solda de topo, normal ao cordão", "10.2.2-a", normal, n_rd, "kN/m", passos=(
+                    Passo("tef", t, "mm"), Passo("fy", aco.fy, "MPa"), Passo("γ", 1.10))),
+                lg.Conferencia("Solda de topo, cisalhamento", "10.2.2-b", corte, v_rd, "kN/m", passos=(
+                    Passo("tef", t, "mm"), Passo("fw", fw, "MPa"), Passo("fy", aco.fy, "MPa"))),
+                lg.Conferencia("Solda de topo, normal e cisalhamento somados", "D-3191", math.hypot(normal / n_rd, corte / v_rd), 1.0, ""))
+    tef = (0.5 if re <= 12.5 else 0.37) * re
+    normal = math.hypot(lateral + 6 * momento / (tef / 1000), vertical)
+    n_rd, v_rd = 0.83 * t * aco.fu / 1.65, 0.75 * t * aco.fu / 1.80
+    passos = (Passo("tef", tef, "mm"), Passo("t", t, "mm"), Passo("fu", aco.fu, "MPa"))
+    saida = [lg.Conferencia("Metal-base, força normal ao cordão", "10.2.4-a", normal, n_rd, "kN/m", passos=passos),
+             lg.Conferencia("Metal-base, força ao longo do cordão", "10.2.4-b", longitudinal, v_rd, "kN/m", passos=passos),
+             lg.Conferencia("Metal-base, normal e ao longo somadas", "D-3191", math.hypot(normal / n_rd, longitudinal / v_rd), 1.0, "")]
+    if t > 2.5:
+        saida.append(lg.Conferencia("Metal da solda", "10.2.4-c", math.hypot(normal, longitudinal), 0.75 * tef * fw / 1.65, "kN/m", passos=(
+            *passos, Passo("fw", fw, "MPa"))))
+    return tuple(saida)

@@ -325,6 +325,12 @@ class CroquiBarra(QWidget):
             for k in range(1, d.numero_vaos):
                 de, ate = linha.transpasse(k)
                 p.drawLine(QPointF(self._px(de), y + 4), QPointF(self._px(ate), y + 4))
+            if d.parafuso_diametro and self.plano == PLANO_ALMA:                # nas pontas do transpasse e nos suportes
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(QColor(t["ambar"])))
+                for x, dy in tc.linhas_de_parafusos(d, linha):
+                    p.drawEllipse(QPointF(self._px(x), y + dy), 2.6, 2.6)
+                p.setBrush(Qt.BrushStyle.NoBrush)
         travas = tc.travamentos_da_linha(d, linha) if linha is not None else [d.lb * i for i in range(1, d.travamentos + 1)]
         for x in map(self._px, travas):
             p.setPen(QPen(QColor(t["petroleo"]), 2))

@@ -379,6 +379,8 @@ def _conferir(p: Parametros) -> None:
         raise LigacaoInvalida("com a chapa deitada, a mísula do pilar só cabe do lado de dentro do pórtico")
     if q.chapa == VERTICAL and p.tipo == lt.JOELHO and not q.parafusada and q.fim == INCLINADO:
         raise LigacaoInvalida("com a viga soldada no pilar, a ponta dele não pode acabar na mesa da viga, onde a solda se apoia: termine-a reta, acima dela, ou contínua")
+    if q.nervura > 0 and not q.parafusada:
+        raise LigacaoInvalida("na ligação soldada não há sobra de chapa para a nervura: tire-a")
     if max(abs(math.degrees(v)) for v in angulos(p)[:2]) > ANGULO_MAXIMO:
         raise LigacaoInvalida(f"a barra faz mais de {ANGULO_MAXIMO:.0f}° com a perpendicular à chapa: mude o ângulo ou a posição da chapa")
 

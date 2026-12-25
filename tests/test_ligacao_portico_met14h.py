@@ -177,6 +177,7 @@ def test_soldas_que_nao_sao_filete():
     ("mais de 60°", lt.JOELHO, {"misula": po.NENHUMA}, lambda p: setattr(p.portico, "angulo", 65.0)),
     ("dê espessura aos enrijecedores", lt.JOELHO, {"diagonal": 9.5}, lambda p: setattr(p, "enrijecedores", 0.0)),
     ("não pode acabar na mesa da viga", lt.JOELHO, {"parafusada": False}, lambda p: setattr(p.portico, "fim", po.INCLINADO)),
+    ("não há sobra de chapa para a nervura", lt.JOELHO, {"parafusada": False}, lambda p: setattr(p.portico, "nervura", 8.0)),
     ("alto e estreito demais", lt.JOELHO, {}, lambda p: (setattr(p, "pilar", replace(p.pilar, secao=se.secao("W 200 × 26,6"))), setattr(p.portico, "diagonal", 9.5))),
     ("na cumeeira a chapa fica", lt.CUMEEIRA, {}, lambda p: setattr(p.portico, "chapa", po.HORIZONTAL)),
     ("a nervura precisa", lt.JOELHO, {}, lambda p: (setattr(p.portico, "nervura", 8.0), setattr(p, "sobra_sup", 10.0), setattr(p.furos, "posicoes", [x for x in p.furos.posicoes if x[1] < 150]))),

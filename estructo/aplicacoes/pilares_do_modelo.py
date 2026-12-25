@@ -845,7 +845,9 @@ def snapshot_enrijecido(projeto, edificio, snap, hash_: str | None = None):
     from estructo.analitico import pilares_nascendo as pn
     fator = float(cr.valor_efetivo("portico_transicao_multiplicador", projeto.criterios, edificio.norma,
                                    edificio=edificio.id).valor)
-    return pn.portico_enrijecido(snap, pn.vigas_de_transicao(edificio), fator, hash_=hash_)
+    extensao = cr.valor_efetivo("portico_transicao_extensao", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    trechos = pn.trechos_de_transicao(edificio) if fator > 1.0 else {}
+    return pn.portico_enrijecido(snap, set(trechos) if extensao == pn.VIGA_INTEIRA else trechos, fator, hash_=hash_)
 
 
 def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=None) -> tuple[dict, list, list[str]]:

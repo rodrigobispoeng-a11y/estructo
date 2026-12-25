@@ -447,7 +447,9 @@ tem.
 | (sem chave) | Deformação por cortante | CRITPOR L66 | Não |
 | (sem chave) | Comprimento máximo de viga e de pilar para discretizar | CRITPOR L82, L83 | Não |
 | (sem chave) | Divisor de torção de pilar-parede e de pilar discretizado; barra no nível do pavimento | CRITPOR L106, L132, L133 | Não |
-| (sem chave) | Trecho rígido vertical das vigas; multiplicador de área do pilar de compatibilização | CRITPOR L73, L75 | Não |
+| (sem chave) | Trecho rígido vertical das vigas | CRITPOR L73 | Não |
+| (sem chave) | Multiplicador de área do pilar de compatibilização | CRITPOR L75 | `portico_area_pilar_compatibilizacao` (D-2996) |
+| (sem chave) | Viga de transição: toda a viga ou só o vão em que o pilar nasce | CRITPOR do V26 | `portico_transicao_extensao` (D-2994) |
 | `CRITPOR_IECIGAMZ` | Módulo usado no γz (Ecs, Eci ou Ecs+10%) | NBR (CRITPOR); CRITPOR L50 | `portico_fator_modulo` |
 
 ### Trechos rígidos

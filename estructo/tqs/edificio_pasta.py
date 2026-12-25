@@ -313,8 +313,9 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     ed.criterios_modelo = ler_criterios_modelo(raiz)
     ed.avisos += ed.criterios_modelo.avisos
     from estructo.criterios import POR_CHAVE
-    fora = [f"{POR_CHAVE[k].rotulo} = {v:g} ({arq})" for k, (v, arq) in ed.criterios_modelo.valores.items()
-            if abs(v - float(POR_CHAVE[k].padrao)) > 1e-9]
+    fora = [f"{POR_CHAVE[k].rotulo} = {v if isinstance(v, str) else format(v, 'g')} ({arq})"
+            for k, (v, arq) in ed.criterios_modelo.valores.items()
+            if (v != POR_CHAVE[k].padrao if isinstance(v, str) else abs(v - float(POR_CHAVE[k].padrao)) > 1e-9)]
     if fora:
         ed.avisos.append("critérios do modelo do TQS diferentes do padrão do Estructo, usados na obra importada: "
                          + "; ".join(fora))

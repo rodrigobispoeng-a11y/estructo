@@ -12,6 +12,7 @@ import math
 
 from shapely.geometry import MultiPoint, Polygon
 
+from estructo.tekla import ligacoes
 from estructo.tekla.marca import _normal, iguais, marca
 from estructo.tekla.receber import Peca, _Leitura, _m
 from estructo.tekla.simular import leitura
@@ -152,9 +153,10 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False,
         if g in ligadas:                                                  # a seção que o Tekla vai receber agora
             q = next(x.dados for x in livres if x.dados.get("guid") == g)
             ligadas[g]["marca"] = marca({**q, "perfil": s["perfil"], "material": s["material"] or q.get("material", "")})
-    return {**envio, "pecas": pecas, "manter": manter, "secoes": list(secoes.values()), "avisos": [*envio["avisos"], *avisos],
+    feito = {**envio, "pecas": pecas, "manter": manter, "secoes": list(secoes.values()), "avisos": [*envio["avisos"], *avisos],
             "mudadas_no_tekla": sorted(set(mudadas)), "apagadas_no_tekla": sorted(set(apagadas)), "reconhecidas": reconhecidas, "ligadas": ligadas,
             "feitas_la": feitas_la}
+    return ligacoes.nas_pecas_do_envio(feito, lido, substituir)
 
 
 def _secao(d: dict, p: Peca, q: Peca) -> dict | None:

@@ -67,6 +67,23 @@ A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
+## Ligações metálicas (TK.5)
+
+| Estructo | Tekla |
+|---|---|
+| `ChapaMetalica` | `ContourPlate` com o perfil `PL{espessura}`, no plano do meio; os furos que não são de parafuso, como cortes redondos |
+| `ParafusosMetalicos` | um `BoltXYList` para cada conjunto de peças que o grupo aperta; é ele que fura as peças |
+| chumbador | barra redonda (`Beam` ou, com o gancho, `PolyBeam`) e o furo na chapa |
+| `SoldaMetalica` | um `Weld` para cada par de peças |
+| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas |
+
+- O grupo de parafusos é lançado num plano de trabalho com o eixo z na direção do parafuso, e a ponte confere o lugar de cada um (1 mm).
+- `ESTRUCTO_ID` identifica o grupo e a solda, `ESTRUCTO_GEO` guarda a marca do envio e `ESTRUCTO_SEC`, um resumo que a leitura refaz: diferente, mudou no Tekla.
+- A norma do parafuso sai do catálogo (`CatalogHandler.GetBoltItems`), pela classe no nome e o diâmetro.
+- `GetFatherComponent` diz a macro do Tekla que fez cada peça. `estructo/tekla/componentes.py` tem o tipo de ligação do Estructo que corresponde a ela.
+
+A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
+
 ## Conferência
 
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O

@@ -16,10 +16,11 @@ def marca(d: dict) -> list[str]:
     if d.get("classe") == "ContourPlate":
         contorno = [q["p"] if isinstance(q, dict) else q for q in d.get("contorno", ())]
         n = _normal(contorno)
-        if abs(n[2]) < 0.9999:                                           # placa em pé ou inclinada
+        de_aco = str(d.get("perfil", "")).startswith("PL")               # TK.5: a chapa tem furos redondos
+        if abs(n[2]) < 0.9999 or de_aco:                                 # placa em pé ou inclinada
             area, *c = _area_no_espaco(contorno, n)
             z = d.get("meia_altura", 0.0)
-            furos = sum(q.get("classe") == "ContourPlate" for q in d.get("cortes", ()))
+            furos = sum(q.get("classe") == "ContourPlate" or de_aco and q.get("classe") in ("Beam", "Viga") for q in d.get("cortes", ()))
             return [f"Q {area / 1e4:.0f} {c[0]:.0f} {c[1]:.0f} {c[2] + z:.0f} {100 * n[0]:.0f} {100 * n[1]:.0f} {100 * n[2]:.0f} {furos}", secao]
         area, x, y = _area(contorno)
         furos = [_area([q["p"] if isinstance(q, dict) else q for q in c.get("contorno", ())]) for c in d.get("cortes", ())
@@ -28,7 +29,11 @@ def marca(d: dict) -> list[str]:
         fx, fy = ((sum(f[0] * f[k] for f in furos) / a for k in (1, 2)) if a else (0.0, 0.0))
         z = sum(q[2] for q in contorno) / max(len(contorno), 1) + d.get("meia_altura", 0.0)
         return [f"P {area / 1e4:.0f} {x:.0f} {y:.0f} {z:.0f} {len(furos)} {a / 1e4:.0f} {fx:.0f} {fy:.0f}", secao]
-    p, q = ([*r[:2], r[2] + d.get("meia_altura", 0.0)] for r in (d["inicio"], d["fim"]))
+    if d.get("classe") == "PolyBeam":                                    # o chumbador com gancho
+        pontas = [q["p"] if isinstance(q, dict) else q for q in (d["contorno"][0], d["contorno"][-1])]
+    else:
+        pontas = [d["inicio"], d["fim"]]
+    p, q = ([*r[:2], r[2] + d.get("meia_altura", 0.0)] for r in pontas)
     c = math.dist(p, q) or 1.0
     x = [(s - r) / c for r, s in zip(p, q)]
     h = d.get("altura") or d.get("eixo_y") or [0.0, 0.0, 0.0]

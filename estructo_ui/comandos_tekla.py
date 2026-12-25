@@ -187,6 +187,10 @@ def resumo_envio(dados: dict, feito: dict) -> list[tuple[str, str]]:
     if armadas.get("barras") or armadas.get("iguais"):
         iguais = f"; {armadas['iguais']} peça(s) já estavam com as mesmas" if armadas.get("iguais") else ""
         linhas.append(("Armaduras", f"{armadas['barras']} barras em {armadas['grupos']} grupo(s){iguais}"))
+    ligacoes = feito.get("ligacoes") or {}
+    if any(ligacoes.get(k) for k in ("parafusos", "soldas", "iguais")):
+        iguais = f"; {ligacoes['iguais']} grupo(s) e solda(s) já estavam iguais" if ligacoes.get("iguais") else ""
+        linhas.append(("Ligações", f"{ligacoes['parafusos']} parafusos e {ligacoes['soldas']} soldas{iguais}"))
     if feito.get("apagadas"):
         linhas.append(("Peças apagadas", str(feito["apagadas"])))
     sobras = len(feito.get("fora_do_estructo", ())) - int(feito.get("apagadas") or 0)

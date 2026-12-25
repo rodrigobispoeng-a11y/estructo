@@ -1,5 +1,6 @@
 """SE.3f: a sapata em malha na base do pórtico, no modelo conjunto e no pórtico com a fundação. Contas de equilíbrio e de mola feitas aqui, e o pórtico
 resolvido de uma vez com todas as barras e molas."""
+import copy
 from dataclasses import replace
 
 import numpy as np
@@ -28,6 +29,7 @@ FORCAS = {"PP": [(0.0, 600.0)], "Variável": [(20.0, 150.0)]}
 def modelo(lx=2.4, ly=1.6, pilares=(0.0,), *, dono=None, criterios=(), viga=True, altura=H, **sapata):
     """Uma sapata lx × ly na origem com um pilar em cada x de `pilares`; `dono`: o índice da sapata de cada pilar (padrão, todos na primeira)."""
     ed, projeto = edificio([furo("SP-01", 3.0, 10)])
+    sapata = copy.deepcopy(sapata)                                             # quem espelha ou move não mexe nas vigas do módulo de teste
     fund = ed.pavimentos[0]
     fund.blocos.clear()
     if pilares != (0.0,):

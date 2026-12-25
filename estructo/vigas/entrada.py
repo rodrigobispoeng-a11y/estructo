@@ -170,6 +170,8 @@ class VigaEntrada:
     # laje maciça ou a capa da nervurada/treliçada, como o TQS desenha. Só desenho: o cálculo usa `mesas`
     lajes_lado: tuple = ()
     peca: SecaoDaPeca | None = None           # PRE.6d
+    # D-2988: m, o pedaço livre de até este comprimento além do pilar da ponta não conta como balanço na mesa (`vao_extremo`)
+    ponta_curta: float = 0.0
 
     def alma(self, b: float) -> float:
         """m, a largura que resiste: a caixa `b` ou a alma da peça pré-moldada."""
@@ -253,10 +255,14 @@ class VigaEntrada:
         abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
         return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
 
+    def e_ponta_curta(self, v) -> bool:
+        """D-2988: o balanço `v` é só o pedaço da viga além do pilar da ponta (até `ponta_curta`)?"""
+        return v.balanco and (v.apoio_esq or v.apoio_dir).tipo == PILAR and v.s1 - v.s0 <= self.ponta_curta + 1e-9
+
     def vao_extremo(self, ap):
         """O único vão (não balanço) que chega ao apoio `ap`, se ele for apoio extremo (sem vão nem balanço do outro
-        lado); None nos apoios intermediários."""
-        vizinhos = [v for v in self.vaos if v.apoio_esq is ap or v.apoio_dir is ap]
+        lado, fora a ponta curta da D-2988); None nos apoios intermediários."""
+        vizinhos = [v for v in self.vaos if (v.apoio_esq is ap or v.apoio_dir is ap) and not self.e_ponta_curta(v)]
         if len(vizinhos) != 1 or vizinhos[0].balanco:
             return None
         return vizinhos[0]

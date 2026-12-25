@@ -19,7 +19,7 @@ perpendicular ao vento (ver `estructo.cargas.arrasto`, D-472). Dois modos (crit�
   Fa da faixa inteira, metade para cada piso;
 - «cota do piso» (roteiro do IBRACON, vol. 2, 12.7.3): S2 na cota do piso, área da metade da faixa de baixo e da metade
   da de cima.
-A altura z sobre o terreno é medida a partir da cota inicial do caso (vazia = o piso mais baixo). A parte das faixas
+A altura z sobre o terreno é medida a partir da cota inicial do caso (None = o piso mais baixo; quem chama escolhe o Térreo, D-3091). A parte das faixas
 abaixo da cota inicial não recebe vento; o que cai no piso mais baixo vai direto ao apoio (fica registrado, sem efeito).
 """
 from __future__ import annotations

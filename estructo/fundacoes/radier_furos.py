@@ -70,10 +70,35 @@ def na_zona(furo, direcao: str, s: tuple[float, float], t: tuple[float, float]) 
     return s0 < s[1] - 1e-6 and s1 > s[0] + 1e-6 and t0 < t[1] - 1e-6 and t1 > t[0] + 1e-6
 
 
+def _bordas_do_recorte(fora, furos, direcao: str) -> list[tuple]:
+    """As bordas de fora do radier paralelas às barras, menos as dos extremos dele e as de um furo que chega à borda."""
+    from shapely.geometry import Point, Polygon
+    j = 1 if direcao == "x" else 0
+    a, b = min(q[j] for q in fora), max(q[j] for q in fora)
+    aneis = [Polygon(f).exterior for f in furos]
+    return [(p, q) for p, q in zip(fora, fora[1:] + fora[:1]) if abs(p[j] - q[j]) < 1e-6 and a + 1e-6 < p[j] < b - 1e-6
+            and not any(z.distance(Point((p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0)) < 1e-4 for z in aneis)]
+
+
+def beiras(fora, furos, direcao: str, cobrimento: float) -> list[float]:
+    """O t da barra da malha junto de cada borda de um recorte, a um cobrimento dela, no concreto."""
+    from estructo.geometria import poligonos as pg
+    j, saida = (1 if direcao == "x" else 0), set()
+    for p, q in _bordas_do_recorte(fora, furos, direcao):
+        meio = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0]
+        for lado in (-1.0, 1.0):
+            ponto = list(meio)
+            ponto[j] += lado * cobrimento
+            if pg.ponto_no_poligono(tuple(ponto), fora) == pg.DENTRO:
+                saida.add(round(ponto[j], 6))
+    return sorted(saida)
+
+
 def contornos_da_malha(contornos, furos, direcao: str, cobrimento: float) -> list[list[tuple[float, float]]]:
-    """O concreto que as barras em `direcao` podem usar: cada furo alargado de um cobrimento através delas. O furo redondo pequeno entra pelo
+    """O concreto que as barras em `direcao` podem usar: cada furo, e a borda de um recorte paralela a elas, com um cobrimento. O furo redondo pequeno entra pelo
     retângulo em volta, para as barras dele saírem com um comprimento só."""
-    if not furos:
+    recortes = _bordas_do_recorte(contornos[0], furos, direcao)          # as dos extremos já ficam a um cobrimento (`linhas_da_malha`)
+    if not furos and not recortes:
         return contornos
     from shapely.geometry import MultiPoint, Polygon
     from shapely.ops import unary_union
@@ -84,7 +109,7 @@ def contornos_da_malha(contornos, furos, direcao: str, cobrimento: float) -> lis
     furos = [f if max(c[2] - c[0], c[3] - c[1]) > FURO_PELA_CAIXA else [(c[0], c[1]), (c[2], c[1]), (c[2], c[3]), (c[0], c[3])]
              for f, c in ((f, caixa(f)) for f in furos)]
     varridos = [MultiPoint([(x + k * dx, y + k * dy) for x, y in (p, q) for k in (-1, 1)]).convex_hull
-                for f in furos for p, q in zip(f, f[1:] + f[:1])]
+                for p, q in (*recortes, *(ab for f in furos for ab in zip(f, f[1:] + f[:1])))]
     return ra.aneis(regiao.difference(unary_union([*varridos, *(Polygon(f) for f in furos)])))
 
 
@@ -198,7 +223,7 @@ def _do_conjunto(laje, furos, conjunto, malhas, reforcos, par, alem_da_face: flo
         face, d = malha.face, malha.direcao
         do_momento, dos_vizinhos = ([r for r in lista if (r.face, r.direcao) == (face, d)] for lista in (reforcos, prontos))
         cortadas = defaultdict(int)
-        for t in rar.linhas_da_malha(contornos, d, malha.espacamento, cob):
+        for t in rar.linhas_da_malha(contornos, d, malha.espacamento, cob, beiras(contorno, furos, d, cob)):
             cortadas[malha.bitola] += any(_corta(c, d, t, cob) for c in caixas)
         for r in do_momento:
             for t in linhas_do_reforco(r):

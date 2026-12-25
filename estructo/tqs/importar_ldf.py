@@ -1035,6 +1035,31 @@ def _patamar_comum(lances) -> float | None:
     return comuns.pop() if len(comuns) == 1 else None
 
 
+def _patamares_pela_metade(pav: Pavimento, nome: str, avisos: list[str]) -> None:
+    """VI.10e8 (D-1428, D-3004; OBRA-7): o patamar de escada em nível auxiliar com só três vértices no LDF, um triângulo retângulo, é a
+    metade do retângulo que o TQS calcula (a área da GREFOR.LST é a do retângulo). Com a ponta de dois lances na cota dele e na borda do
+    retângulo, entra o quarto canto."""
+    from estructo.modelo import desnivel_do_nivel
+    for laje in pav.lajes:
+        if not laje.nivel_auxiliar or len(laje.contorno) != 3:
+            continue
+        a, b, c = laje.contorno
+        cantos = [(p, q, r) for p, q, r in ((a, b, c), (b, c, a), (c, a, b))
+                  if abs((p[0] - q[0]) * (r[0] - q[0]) + (p[1] - q[1]) * (r[1] - q[1])) <= 0.01 * math.dist(p, q) * math.dist(r, q)]
+        if not cantos:
+            continue
+        p, q, r = cantos[0]                                  # o ângulo reto em q
+        quarto = (p[0] + r[0] - q[0], p[1] + r[1] - q[1])
+        ret = [p, q, r, quarto]
+        desnivel = desnivel_do_nivel(pav, laje.nivel_auxiliar)
+        pontas = [pt for e in pav.escadas for pt, d in zip(e.pontos, (e.desnivel_inicio, e.desnivel_fim)) if abs(d - desnivel) <= 0.05]
+        if sum(min(pg.distancia_ponto_segmento(x, u, v) for u, v in zip(ret, ret[1:] + ret[:1])) <= 0.02 for x in pontas) < 2:
+            continue
+        laje.contorno = ret
+        avisos.append(f"{nome} {laje.nome}: patamar de escada com três vértices no LDF, a metade do retângulo que o TQS calcula; importado "
+                      "com o retângulo inteiro (D-3004)")
+
+
 def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
     """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
     sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
@@ -1105,6 +1130,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _lajes_sobre_as_faixas(pav, pt, avisos)
         _pontuais(pav, pt, avisos)
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
+        _patamares_pela_metade(pav, pt.nome, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
     _apoios_das_escadas(e, plantas, avisos)

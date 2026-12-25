@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
 from estructo.normas.materiais_6118 import PESO_ESPECIFICO_CONCRETO_ARMADO
 from estructo.unidades import KN_POR_TF
@@ -75,6 +76,10 @@ class Peca:
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
     nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
+    pinos: tuple = ()               # pilar: (diâmetro, distância da face, altura acima do topo) ou None, por consolo (D-2972)
+    furos_pino: tuple = ()          # viga: (s, u, diâmetro do pino) do furo em pé de cada pino de consolo (D-2976)
+    bainhas: tuple = ()             # pilar: (s, eixo da seção que ela segue, posição no outro, diâmetro) de cada bainha da armadura da capa (D-2979)
+    pino_fora: bool = False         # o pino de um consolo não cai dentro da viga, ou ela é inclinada
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
     alca: float | None = None       # viga: a distância digitada das alças às pontas (PRE.11d)
@@ -104,6 +109,9 @@ class Peca:
                 tuple((mm(s), mm(b), mm(h), mm(z), c) for s, b, h, z, c in self.furos), mm(self.embutimento),
                 tuple((mm(s), round(giro, 1)) for s, giro in self.dobras),
                 tuple((mm(s), round(direcao, 3), *map(mm, resto)) for s, direcao, *resto in self.consolos),
+                tuple(p and tuple(map(mm, p)) for p in self.pinos),
+                *((tuple(tuple(map(mm, p)) for p in self.furos_pino),) if self.furos_pino else ()),
+                *((tuple((mm(s), eixo, mm(x), mm(d)) for s, eixo, x, d in self.bainhas),) if self.bainhas else ()),
                 None if self.alca is None else mm(self.alca))
 
 
@@ -140,8 +148,8 @@ def pecas(edificio, criterios=()) -> list[Peca]:
     from estructo.modelo.pre_moldado import e_pre_moldado
     if not e_pre_moldado(edificio):
         return []
-    saida = [p for q in edificio.pilares if (p := _do_pilar(edificio, q)) is not None]
     folga = _criterio("pre_moldados_folga_viga", edificio, criterios)
+    saida = [p for q in edificio.pilares if (p := _do_pilar(edificio, q, folga)) is not None]
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         saida += _das_vigas(edificio, pav, folga)
     return _nomes_por_forma(_nomes_por_pavimento(edificio, saida))
@@ -242,7 +250,15 @@ def detalhe_nao_executivo(edificio, viga) -> bool:
 def _da_planta(edificio, pav, folga: float, terminam: frozenset[str]) -> list[Peca]:
     """`terminam`: ids dos pilares que acabam nesta planta; nos outros a viga não passa por cima."""
     return [p for v, entrada, recebem, auxiliar in entradas_da_planta(edificio, pav, terminam)
-            for p in _cortar(v, pav.id, entrada, recebem, folga, auxiliar, _consolos_da_viga(edificio, pav, v))]
+            for p in _cortar(v, pav.id, entrada, recebem, folga, auxiliar, _consolos_da_viga(edificio, pav, v),
+                             pinos_dos_consolos(edificio, pav))]
+
+
+def pinos_dos_consolos(edificio, pav) -> tuple:
+    """(edifício, planta, consolos com a família) para achar o pino em que cada ponta de viga entra; vazio sem consolo."""
+    familias = {f.id: f for f in edificio.familias_consolo}
+    consolos = tuple((c, f) for c in pav.consolos if (f := familias.get(c.familia_id)) is not None and f.pino > 0.0)
+    return (edificio, pav, consolos) if consolos else ()
 
 
 def _consolos_da_viga(edificio, pav, viga) -> list[tuple]:
@@ -621,7 +637,83 @@ def vaos_da_viga(viga, entrada, recebem, folga: float, auxiliar: float) -> list[
         fora |= sem
 
 
-def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: float, consolos=()) -> list[Peca]:
+FOLGA_DO_PINO = 0.01                 # m, o furo da viga é pelo menos isto maior que o pino (D-2976)
+CONCRETO_NO_FURO = 0.025             # m, do furo do pino às faces da viga (D-2976)
+
+
+def diametro_do_furo(pino: float, criterio: float) -> float:
+    return max(criterio, pino + FOLGA_DO_PINO)
+
+
+def _concreto_ao_lado(poligono, u: float) -> float:
+    """A menor distância na horizontal da linha em pé em `u` à face da seção, em toda a altura dela; 0 onde falta concreto na linha."""
+    from estructo.geometria.arestas_peca import _cortes
+    deitado = [(v, x) for x, v in poligono]
+    niveis = sorted({v for v, _x in deitado})
+    livre = math.inf
+    for a, b in zip(niveis, niveis[1:]):
+        if b - a < TOL:
+            continue
+        for v in (a + 1e-6, b - 1e-6):                     # entre dois vértices a face é reta: os extremos bastam
+            faces = _cortes(deitado, v)
+            livre = min(livre, max((min(u - x0, x1 - u) for x0, x1 in zip(faces[::2], faces[1::2])), default=0.0))
+    return max(livre, 0.0)
+
+
+def _furo_junto_da_face(peca, criterio: float) -> bool:
+    for s, u, pino in peca.furos_pino:
+        t = next(t for t in peca.trechos if t.s0 - TOL <= s <= t.s1 + TOL)
+        livre = min(s, peca.comprimento - s, _concreto_ao_lado(t.poligono, u)) - diametro_do_furo(pino, criterio) / 2
+        if livre < CONCRETO_NO_FURO - TOL:
+            return True
+    return False
+
+
+def _pino_na_ponta(pinos, entrada, ponta, sentido: float, folga: float) -> tuple[float, float, float] | None:
+    """(s, afastamento do eixo lançado para a esquerda, diâmetro) do pino do consolo em que a ponta assenta (D-2976)."""
+    from estructo.modelo import apoios_pre_moldados as ap
+    from estructo.modelo import consolos as cs
+    from estructo.vigas.entrada import posicao_no_eixo
+    if not pinos or ponta.apoio is None or not ponta.na_face or ponta.na_aba:
+        return None
+    vista, planta, consolos = pinos
+    apoio = next((x.id for x in (*vista.pilares, *planta.vigas) if x.nome == ponta.apoio.nome), "")
+    faces = ap.face_do_apoio(SimpleNamespace(pontos=list(entrada.eixo)), entrada, ponta.apoio, DEPOIS if sentido > 0 else ANTES)
+    achado = ap.consolo_na_face(vista, planta, consolos, apoio, faces[0], folga) if faces and apoio else None
+    if achado is None:
+        return None
+    c, familia = achado
+    phi, distancia, _altura = familia.do_pino(folga, float(c.rebaixo))
+    x, y = cs.lugar(vista, planta, c).ponto(distancia)
+    s, giro = posicao_no_eixo(entrada.eixo, (x, y))
+    (px, py), (ux, uy) = _no_eixo_lancado(entrada.eixo, s), (math.cos(giro), math.sin(giro))
+    return s, (y - py) * ux - (x - px) * uy, phi
+
+
+def _no_eixo_lancado(eixo, s: float) -> tuple[float, float]:
+    for a, b in zip(eixo, eixo[1:]):
+        comp = math.dist(a, b)
+        if s <= comp + TOL and comp > 0.0:
+            return a[0] + (b[0] - a[0]) * s / comp, a[1] + (b[1] - a[1]) * s / comp
+        s -= comp
+    return tuple(eixo[-1])
+
+
+def _furos_do_pino(pinos, entrada, p, q, trechos, folga: float) -> tuple[tuple, bool]:
+    """(furos em pé na peça, se algum pino ficou fora dela); `trechos`: com o u a partir do eixo lançado."""
+    achados = [x for ponta, sentido in ((p, 1.0), (q, -1.0)) if (x := _pino_na_ponta(pinos, entrada, ponta, sentido, folga))]
+    if not achados:
+        return (), False
+    x0, borda = p.s + p.folga, min(t.u0 for t in trechos)
+    furos = []
+    for s, u, phi in achados:
+        t = next((t for t in trechos if t.s0 - TOL <= s - x0 <= t.s1 + TOL), None)
+        if t is not None and not entrada.inclinacao and t.u0 + phi / 2 <= u <= t.u1 - phi / 2:
+            furos.append((s - x0, u - borda, phi))
+    return tuple(furos), len(furos) < len(achados)
+
+
+def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: float, consolos=(), pinos=()) -> list[Peca]:
     from estructo.geometria.secoes_pecas import altura_da_capa
     from estructo.modelo.elementos import NA_MONTAGEM, nome_exibido
     entrada = com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
@@ -629,9 +721,11 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
     nome, dobras = nome_exibido(viga), _dobras(entrada)
     saida = []
     for i, (p, q, x0, x1, dentes, de_fora) in enumerate(pontas, 1):
+        trechos = trechos_no_eixo(viga, entrada, x0, x1, dentes)
+        furos_pino, pino_fora = _furos_do_pino(pinos, entrada, p, q, trechos, folga)
         saida.append(Peca(
             VIGA, viga.id, pavimento_id, nome if len(pontas) == 1 else f"{nome}-{i}",
-            _no_canto(trechos_no_eixo(viga, entrada, x0, x1, dentes)), dentes=dentes, dentes_de_fora=de_fora,
+            _no_canto(trechos), furos_pino=furos_pino, pino_fora=pino_fora, dentes=dentes, dentes_de_fora=de_fora,
             com_capa=altura_da_capa(viga) > 0.0,
             folgas=(p.folga, q.folga), vao_livre=q.s - p.s if p.na_face and q.na_face else None,
             balanco=viga.capa_ligacao != NA_MONTAGEM and _em_balanco(entrada, p, q),
@@ -727,7 +821,7 @@ def _no_canto(trechos) -> tuple[TrechoPeca, ...]:
 
 
 # --- pilares ----------------------------------------------------------------------------------------
-def _do_pilar(edificio, pilar) -> Peca | None:
+def _do_pilar(edificio, pilar, folga: float) -> Peca | None:
     from estructo.geometria.solidos import solidos_do_consolo, solidos_do_pilar
     from estructo.modelo.elementos import APOIOS_PILAR, nome_exibido
     if not _pre_moldada(pilar) or pilar.estaca_broca or pilar.apoio_na_planta or pilar.ficticio:
@@ -751,9 +845,11 @@ def _do_pilar(edificio, pilar) -> Peca | None:
             f = familias.get(c.familia_id) if c.hospedeiro_id == pilar.id else None
             if f is not None:
                 consolos += [(((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta,
-                               f.h_misula), f.nome) for s in solidos_do_consolo(edificio, c, pav.id)]
+                               f.h_misula), f.nome, f.do_pino(folga, float(c.rebaixo))) for s in solidos_do_consolo(edificio, c, pav.id)]
+    consolos.sort(key=lambda x: x[:2])
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(x for x, _nome in sorted(consolos)), nomes_consolos=tuple(nome for _x, nome in sorted(consolos)),
+                consolos=tuple(x for x, *_resto in consolos), nomes_consolos=tuple(nome for _x, nome, _pino in consolos),
+                pinos=tuple(pino for *_x, pino in consolos),
                 cota_base=None if k != 1.0 else z0, sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 
@@ -859,15 +955,24 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if alcas:
         saida.append(("PRE-20", f"a distância digitada da alça à ponta passa de {ALCA_MAXIMA * 100:.0f} % do comprimento; as alças ficaram nesse limite: "
                                 f"{_nomes(alcas)}."))
-    com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos))
+    com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos and p.elemento == VIGA))
     if com_consolo:
-        saida.append(("PRE-15", "o cálculo do pilar não conta a excentricidade da carga nos consolos, e o consolo na lateral da "
-                                f"viga conta no peso mas não sai no desenho de fôrma dela: {_nomes(com_consolo)}."))
+        saida.append(("PRE-15", "o consolo na lateral da viga conta no peso dela, mas não sai no desenho de fôrma: "
+                                f"{_nomes(com_consolo)}."))
     soltos_da_peca = [p.nome for p in lista if p.elemento == PILAR and any(
         s > p.comprimento + TOL or s - h_ponta - h_misula < -TOL for s, *_onde, h_ponta, h_misula in p.consolos)]
     if soltos_da_peca:
         saida.append(("PRE-16", "o consolo passa do topo ou da base do pilar; reveja a distância dele ao nível: "
                                 f"{_nomes(soltos_da_peca)}."))
+    sem_furo = list(dict.fromkeys(p.nome for p in lista if p.pino_fora))
+    if sem_furo:
+        saida.append(("PRE-21", "o pino do consolo não cai dentro da viga, ou ela é inclinada, e o furo não sai na fôrma: "
+                                f"{_nomes(sem_furo)}."))
+    furo = _criterio("pre_moldados_furo_pino", edificio, criterios)
+    na_face = list(dict.fromkeys(p.nome for p in lista if _furo_junto_da_face(p, furo)))
+    if na_face:
+        saida.append(("PRE-22", f"o furo do pino do consolo fica a menos de {_numero(CONCRETO_NO_FURO * 100, 1)} cm da ponta ou da lateral da viga: "
+                                f"{_nomes(na_face)}."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

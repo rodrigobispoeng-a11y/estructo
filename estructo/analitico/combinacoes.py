@@ -691,13 +691,13 @@ def _green_biengastada(x: float, a: float, L: float) -> float:
     return b * b * x * x * (3 * a * L - 3 * a * x - b * x) / (6 * L ** 3)
 
 
-def _green_do_momento(x: float, a: float, L: float) -> float:
-    """MET.21b: flecha em x por momento unitário em a na barra biengastada, vezes EI: a derivada de `_green_biengastada` em a (o momento é um
-    par de forças que se aproximam)."""
+def _green_momento(x: float, a: float, L: float) -> float:
+    """Flecha em x da barra biengastada por momento unitário em a, vezes EI: pela reciprocidade de Maxwell-Betti é a derivada em a de
+    `_green_biengastada`, positiva para o momento que gira no sentido de dy/dx."""
     if x > a:
-        return -_green_do_momento(L - x, L - a, L)
+        return -_green_momento(L - x, L - a, L)
     b = L - a
-    return b * x * x * (b * (3 * L - 2 * x) - 2 * (3 * a * L - 3 * a * x - b * x)) / (6 * L ** 3)
+    return b * x * x * (b * (3 * L - 2 * x) - 2 * (3 * a * L - 2 * a * x - L * x)) / (6 * L ** 3)
 
 
 def _momento_no_vao(p: float, m, L: float) -> bool:
@@ -706,8 +706,9 @@ def _momento_no_vao(p: float, m, L: float) -> bool:
     return TOL_PONTA < p < L - TOL_PONTA and any(abs(v) > 0.0 for v in m)
 
 
-def _particular(x: float, L: float, unif, pont, k: int, momentos: bool = False) -> float:
-    """Parcela das cargas no vão, com as pontas presas (componente local k = 1 ou 2), vezes EI. `momentos`: leva também o momento concentrado."""
+def _particular(x: float, L: float, unif, pont, k: int, com_momento: bool = False) -> float:
+    """Parcela das cargas no vão, com as pontas presas (componente local k = 1 ou 2), vezes EI. O momento concentrado só com
+    `com_momento` (dv/dx = θz, dw/dx = −θy); sem ele, a recusa."""
     total = 0.0
     for a, b, q in unif:
         for lo, hi in ((a, min(b, x)), (max(a, x), b)):        # o núcleo de Green é cúbico de cada lado de x
@@ -716,9 +717,9 @@ def _particular(x: float, L: float, unif, pont, k: int, momentos: bool = False) 
                 total += sum(w * meia * q[k] * _green_biengastada(x, meio + t * meia, L) for t, w in GAUSS2)
     for p, f, m in pont:
         if _momento_no_vao(p, m, L):
-            if not momentos:
+            if not com_momento:
                 raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
-            total += (m[2] if k == 1 else -m[1]) * _green_do_momento(x, p, L)       # θz = dv/dx e θy = −dw/dx
+            total += (m[2] if k == 1 else -m[1]) * _green_momento(x, p, L)
         total += f[k] * _green_biengastada(x, p, L)
     return total
 
@@ -775,8 +776,8 @@ def pontos_das_estacoes(snap: ct.AnalysisSnapshot, barra_id: str, ests) -> list[
     return list(zip(*colunas))
 
 def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot,
-                            est: Estacao, momentos: bool = False) -> tuple[float, float, float]:
-    """`momentos` (MET.21b): com o momento concentrado no vão, que sem ele é recusado, como no caminho em vetores. (u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
+                            est: Estacao, com_momento: bool = False) -> tuple[float, float, float]:
+    """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
     do núcleo (offset pela cinemática de corpo rígido, u_ponta = u_nó + θ × o, e giro próprio da ponta liberada); u linear; v e w pelas funções de forma cúbicas de Hermite com os
     giros (dv/dx = θz, dw/dx = −θy; McGuire, Gallagher & Ziemian, *Matrix Structural Analysis*, 2.ª ed., cap. 4) mais a
     parcela das cargas no vão com as pontas presas (superposição, exata no elemento de Euler-Bernoulli). E·I do
@@ -809,8 +810,8 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
         L * (-xi ** 2 + xi ** 3)
     unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
     u = ti[0] + (tj[0] - ti[0]) * xi
-    v = n1 * ti[1] + n2 * gi[2] + n3 * tj[1] + n4 * gj[2] + _particular(est.x, L, unif, pont, 1, momentos) / (e * secao.iz * fiz)
-    w = n1 * ti[2] - n2 * gi[1] + n3 * tj[2] - n4 * gj[1] + _particular(est.x, L, unif, pont, 2, momentos) / (e * secao.iy * fiy)
+    v = n1 * ti[1] + n2 * gi[2] + n3 * tj[1] + n4 * gj[2] + _particular(est.x, L, unif, pont, 1, com_momento) / (e * secao.iz * fiz)
+    w = n1 * ti[2] - n2 * gi[1] + n3 * tj[2] - n4 * gj[1] + _particular(est.x, L, unif, pont, 2, com_momento) / (e * secao.iy * fiy)
     return (u, v, w)
 
 

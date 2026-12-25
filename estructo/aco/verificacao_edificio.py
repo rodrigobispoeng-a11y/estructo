@@ -476,7 +476,7 @@ def _descidas(p: _Peca, snap, resultados, raras, ests) -> dict | None:
     w = {}
     for caso in casos:
         r = resultados[caso]
-        desl = [(cm.deslocamento_na_estacao(snap, r, e, momentos=True), r.eixos[e.barra]) for e in ests]
+        desl = [(cm.deslocamento_na_estacao(snap, r, e, com_momento=True), r.eixos[e.barra]) for e in ests]
         w[caso] = np.array([-(d[0] * ex[0][2] + d[1] * ex[1][2] + d[2] * ex[2][2]) for d, ex in desl])
     return w
 

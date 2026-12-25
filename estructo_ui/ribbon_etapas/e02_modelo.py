@@ -154,6 +154,17 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                        palavras=("treliçada", "alvenaria", "parede", "vigota dupla", "EPS")),
                                     _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                        palavras=("cubetas", "limpar")))),
+        GrupoRibbon("Pré-moldados", (_g("lajes.alveolar", "Laje alveolar", "laje_alveolar", funcionalidade="pre_moldados",     # PRE.8
+                                        palavras=("painel", "alvéolo", "laje protendida", "LP", "pré-moldado", "capa")),
+                                     # PRE.8d: os encontros dos painéis
+                                     _g("lajes.painel_no_elemento", "Recortar no elemento", "painel_no_elemento", funcionalidade="pre_moldados",
+                                        palavras=("pilar", "folga", "encontro", "painel alveolar", "recorte")),
+                                     _g("lajes.recortar_painel", "Recortar painel", "recortar_painel", funcionalidade="pre_moldados",
+                                        palavras=("recorte", "contorno", "painel alveolar", "furo")),
+                                     _g("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta", funcionalidade="pre_moldados",
+                                        palavras=("encurtar", "esticar", "comprimento do painel", "apoio")),
+                                     _g("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes", funcionalidade="pre_moldados",
+                                        palavras=("painel alveolar", "distribuição automática", "desfazer recortes")))),
         GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
                                             _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
                                                palavras=("capitel em L", "capitel em cruz", "região maciça")),

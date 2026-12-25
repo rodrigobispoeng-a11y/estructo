@@ -2075,14 +2075,14 @@ class _Gerador:
                 else:
                     lados.append(None)
                     continue
-            if (rl.tipo == "Treliçada" and self.p("portico_mesa_capa_nervurada") >= 0.5
+            if (rl.tipo in ("Treliçada", "Alveolar") and self.p("portico_mesa_capa_nervurada") >= 0.5
                     and self.p("grelha_mesa_trelicada_retangular") >= 0.5):
                 # VI.11z5 (D-2326): com a mesa da capa ligada (a da grelha, `mesas_do_portico`), a treliçada deixa a viga
                 # retangular dos dois lados, como o FOR0004M.GRE do TQS V26 na obra-padrão (V1, V2, V3, V5 e V6 do
                 # Piso 2 ao lado da treliçada de capa 0,04, sem mesa); a nervurada segue com a capa (D-1056)
                 # D-2326b: só na rigidez; a mesa da capa segue para a flexão da viga (o TQS dimensiona com o BCs do
                 # RELGER, 0,90 na V5 do Piso 2, com a capa): a seção da barra fica T com a inércia da alma
-                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje treliçada ao lado; sem mesa colaborante na rigidez da "
+                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado; sem mesa colaborante na rigidez da "
                            "grelha, como o TQS (D-2326)", v.id)
                 self._mesa_so_dimensionamento = True
             if rl.tipo != "Maciça":
@@ -2145,7 +2145,7 @@ class _Gerador:
                 self.aviso("K2-MESA-TIPO", f"{v.nome}: laje nervurada unidirecional ao lado; sem mesa colaborante na "
                            "rigidez, como o TQS (D-2551)", v.id)
                 self._mesa_so_dimensionamento = True
-            so_na_flexao = (rl.tipo == "Treliçada" and self.p("portico_mesa_capa_nervurada") >= 0.5
+            so_na_flexao = (rl.tipo in ("Treliçada", "Alveolar") and self.p("portico_mesa_capa_nervurada") >= 0.5
                             and self.p("grelha_mesa_trelicada_retangular") >= 0.5) or (
                 rl.tipo == "Nervurada" and self.p("portico_mesa_nervurada_uni_retangular") >= 0.5
                 and getattr(getattr(rl.nervura, "forma", None), "tipo", "") == "unidirecional")

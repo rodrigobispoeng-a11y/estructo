@@ -346,3 +346,32 @@ def test_viga_e_pilar_mistos_avisam_o_que_se_perde():
     _, avisos = edificio_de_ldf("Misto", plantas, 25.0)
     assert any("P1: perfil de aço que virou polígono de concreto" in a and "Cobertura (W 200 × 35,9)" in a for a in avisos)
     assert any("V1: trechos de concreto e em perfil" in a for a in avisos)
+
+
+def test_segunda_secao_do_pilar_em_coordenadas_da_planta(monkeypatch):
+    """EST-MET-11: com o contorno em volta da origem a viga da Cobertura ficava sem apoio."""
+    from types import SimpleNamespace
+
+    from tests.test_tqs_montar import _Gravador
+    mt, aq = _modulos()
+    log = []
+    monkeypatch.setattr(aq, "gravar_texto", lambda *_: None)
+    m = mt.Montador(None, SimpleNamespace(COLUMNTYPE_N=5), log=lambda s: None)
+    m._com_aco, m._perfil = True, ida.pacote(edificio())["pilares"][0]["lances"][0]["perfil"]
+    m._secao_nova((_Gravador(log, "CreateColumn"), ["Piso"]), 1, "R", 16.5, 20.1, 0.0, (600.0, 400.0), "P3", "Cobertura", "Cobertura")
+    pontos = [c[1] for c in log if c[0].endswith("sectionPolig.Enter")]
+    assert len(pontos) == 13 and pontos[0] == pytest.approx((591.75, 389.95))
+    assert not any(c[0].endswith("ColumnSectionUpdateGeometry") for c in log)
+
+
+def test_pilar_de_aco_nao_recebe_armadura_dos_desenhos(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from estructo.tqs import armadura_pilares, edificio_pasta
+    (tmp_path / "PILAR").mkdir()
+    monkeypatch.setattr(armadura_pilares, "mapa_de_pilares", lambda _p: {"P1": tmp_path / "x.dwg"})
+    monkeypatch.setattr(armadura_pilares, "ler_pilar", lambda _a: {"ferros": []})
+    e = edificio()
+    assert edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e) == []
+    e.pilares[0].lances[0].perfil = ""
+    assert "armadura de 1 pilar(es)" in edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e)[0]

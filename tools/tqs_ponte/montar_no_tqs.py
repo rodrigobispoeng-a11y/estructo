@@ -1533,7 +1533,7 @@ class Montador:
         # manual Programação TQS Python, SMObjectIdent.renumerable: (0) não, (1) sim).
         ident.renumerable = 0
 
-    def _geometria(self, geo, poligonal, sec, b, h, ang, rel) -> None:
+    def _geometria(self, geo, poligonal, sec, b, h, ang, rel, base=(0.0, 0.0)) -> None:
         """Seção do pilar: retangular, circular ou poligonal (L, U, T e polígono vão como COLUMNTYPE_P com os vértices
         relativos ao ponto de inserção, hipótese D-681; manual Programação TQS Python, ColumnGeometry e Polygon)."""
         M = self.M
@@ -1544,7 +1544,7 @@ class Montador:
             geo.sectionAngle = ang
             poligonal.Clear()
             for x, y in _fechado(_aco().contorno(perfil, ang)):
-                poligonal.Enter(x, y)
+                poligonal.Enter(x + base[0], y + base[1])        # `base`: ver _secao_nova
             return
         if sec == "P":
             geo.sectionType = M.COLUMNTYPE_P
@@ -1782,7 +1782,9 @@ class Montador:
         # leitura e gravação no pacote TQS, BASME_SECPIL_PLAMORRE_DEF).
         col.ColumnGetSection(k - 1).sectionLastFloor = fins[k - 1]
         s.sectionLastFloor = ate
-        self._geometria(s.columnGeometry, s.sectionPolig if sec == "P" or getattr(self, "_perfil", None) else None, sec, b, h, ang, rel)
+        # EST-MET-11: sem o ColumnSectionUpdateGeometry, abaixo, o contorno do perfil tem de vir nas coordenadas da planta
+        self._geometria(s.columnGeometry, s.sectionPolig if sec == "P" or getattr(self, "_perfil", None) else None, sec, b, h, ang, rel,
+                        centro)
         # rodada PB.5 (06/12/2026): a seção criada por ColumnCreateSection vem com inserção pelo canto
         # (columnInsertion.insertionType 1, insertionCorner 1) e o TQS lia insertionX/Y como canto: o P8 inclinado
         # andou meia seção e o FXEXTME parou na Cobertura. Pelo centro, como a seção 0
@@ -2607,6 +2609,8 @@ def main(argv=None) -> int:
         for falta in completar_enchimentos(Path(m.raiz()) / nome, ops, enchtre):
             print(f"AVISO: enchimento {falta} fora do ENCHTRE.DAT do edifício: a laje treliçada fica sem altura e a "
                   "extração de fôrmas do TQS para; passe o da obra com --enchtre (D-2942)")
+        if (pasta_nova := Path(m.raiz()) / nome).is_dir():
+            os.chdir(pasta_nova)             # fora dela o OpenNewModel para com access violation (EST-MET-01 e 10)
         m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "acoes_indiretas",
                                                        "pisos_auxiliares", "protendido", "estacas_radier")])
     if vigia.fechadas:

@@ -618,7 +618,7 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
             continue
         mapa = mapa_de_vigas(pasta)
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
-        if pav is None or not mapa:
+        if pav is None or not mapa or pav.vigas and all(v.perfil for v in pav.vigas):       # MET.21d: aço não tem armadura
             continue
         for v in pav.vigas:                     # D-1692: a viga fora do NOMVIG.DAT pelo número do desenho
             if v.nome not in mapa and (arq := desenho_pelo_numero(pasta, mapa, v.nome)) is not None:
@@ -626,7 +626,7 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         lidas = 0
         for v in pav.vigas:
             arq = mapa.get(v.nome)
-            if arq is None:
+            if arq is None or v.perfil:
                 continue
             try:
                 dados = ler_viga(arq)
@@ -643,7 +643,7 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
             lidas += 1
             avisos += criar_furos(edificio, pav, v)
         avisos += igualar_protendidas_do_tqs(pav)
-        sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
+        sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa and not v.perfil)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
                       + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
     return avisos
@@ -865,7 +865,11 @@ def armaduras_dos_pilares(ed: EdificioPasta, edificio) -> list[str]:
     if not mapa:
         return []
     avisos: list[str] = []
-    pilares = [p for p in getattr(edificio, "pilares", [])]
+    from estructo.modelo.barras_de_aco import de_aco
+    # MET.21d (rodada EST-MET-10): o pilar em perfil não tem armadura, e a pasta PILAR traz desenho do modelo padrão
+    pilares = [p for p in getattr(edificio, "pilares", []) if not de_aco(p)]
+    if not pilares:
+        return []
     lidos = 0
     for p in pilares:
         arq = mapa.get(p.nome)

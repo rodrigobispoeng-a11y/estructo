@@ -95,7 +95,7 @@ def test_peca_sem_verificacao_e_familia_que_nao_atende_ficam_como_estao():
 def test_peca_fora_da_escolha_que_deixa_de_atender_e_avisada():
     from types import SimpleNamespace as NS
     peca = lambda i, nome: NS(elemento_id=i, nome=nome)
-    aviso, = tp._fora_da_escolha(NS(reprovados=[peca("a", "V1")]), NS(reprovados=[peca("a", "V1"), peca("b", "V2"), peca("c", "P1")]), {"c"})      # noqa: SLF001
+    aviso, = tp._deixam_de_atender(NS(reprovados=[peca("a", "V1")]), NS(reprovados=[peca("a", "V1"), peca("b", "V2"), peca("c", "P1")]), {"c"})      # noqa: SLF001
     assert "V2" in aviso and "V1" not in aviso and "P1" not in aviso
 
 
@@ -207,3 +207,63 @@ def test_validacao_dos_relatorios_conta_cada_peca_de_aco_uma_vez():
     html = rr._validacao(ctx)
     linha = html[html.index("Perfis de aço"):]
     assert f">{len({x.elemento_id for x in r.perfis})}<" in linha and "grupo/vigas" not in html
+
+
+def test_depois_da_trava_o_perfil_ainda_desce_ate_o_mais_leve(monkeypatch):
+    p, e, t = _com_travessa()
+    t.perfil = "W 410 × 60,0"
+    monkeypatch.setattr(tp, "VOLTAS_LIVRES", 0)                       # a trava vale desde a 1ª volta: o perfil só poderia subir
+    g, = tp.otimizar(p, e, ids={t.id}).grupos
+    assert g.novo == _a_mao() and pf.perfil(g.novo).massa < 60.0 and g.depois <= 1.0
+
+
+def test_sem_acerto_nas_voltas_a_proposta_nao_se_aplica(monkeypatch):
+    p, e, t = _com_travessa()
+    monkeypatch.setattr(tp, "VOLTAS", 1)
+    assert "não se estabilizaram" in tp.otimizar(p, e, ids={t.id}).impedimento
+
+
+@pytest.mark.parametrize("outro", ["W 200 × 26,6", "W 410 × 60,0"])
+def test_flecha_com_outro_perfil_acompanha_a_inercia(outro):
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
+    p, e, t = _com_travessa()
+    v = ve.Verificador(p, e, portico_resolvido(p, e, "teste"))
+    k = next(i for i, q in enumerate(v.pecas) if q.elemento is t)
+    flecha = next(q for q in v.peca(k, outro).verificacoes if "lecha" in q.nome)
+    q = 77.0 * secao(W).area + PERMANENTE + VARIAVEL                  # o peso ainda é o do perfil do pórtico
+    assert flecha.aproveitamento == pytest.approx(5 * q * L ** 4 / (384 * 200e6 * secao(outro).ix) / (L / 350), rel=0.02)
+
+
+def test_descarte_rapido_so_tira_o_que_nao_passa():
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
+    p, e, t = _com_travessa()
+    t.carga_permanente, t.carga_variavel, t.perfil = 0.5, 1.0, "Ue 200 × 75 × 20 × 2,00"
+    v = ve.Verificador(p, e, portico_resolvido(p, e, "teste"))
+    k = next(i for i, q in enumerate(v.pecas) if q.elemento is t)
+    nomes = [x.nome for x in tp._candidatos(t.perfil, None)][::12]
+    fora = [n for n in nomes if v.nao_passa(k, n, 1.0)]
+    assert fora and len(fora) < len(nomes) and not any(tp._passa(v.peca(k, n), 1.0) for n in fora)
+
+
+def test_motivo_diz_o_limite_que_barrou():
+    p, e, t = _com_travessa()
+    g, = tp.otimizar(p, e, ids={t.id}, altura_maxima=0.11).grupos
+    assert g.motivo == "nenhum perfil da família até 11,0 cm atende" and g.novo == W
+
+
+def test_cartao_do_pilar_de_concreto_e_aco_mostra_o_pior():
+    from types import SimpleNamespace as NS
+
+    from estructo import resultado_do_elemento as rde
+    p, e, _t = _com_travessa()
+    e.pilares[0].lances[1].perfil = "W 150 × 13,0"
+    e.pavimentos[1].vigas[0].cargas = []
+    v = _verificar(p, e)
+    ident = e.pilares[0].id
+    pior = rgp.pior(*(x.situacao for x in v.perfis if x.elemento_id == ident))
+    concreto = NS(elemento_id=ident, nome="P1", situacao=rgp.ATENDE, motivos=[], valores=[])
+    ctx = NS(grupos=[NS(chave="outro", elementos=[concreto])], resultado=NS(metalicas=v))
+    cartao = rde.do_elemento(ctx, ident)
+    assert cartao.situacao == pior and any(x.rotulo == "Perfil" for x in cartao.linhas)

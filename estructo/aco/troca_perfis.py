@@ -14,6 +14,7 @@ from estructo.aco import verificacao_edificio as ve
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import comandos as cm
 from estructo.modelo import perfis_metalicos as pf
+from estructo.unidades import formatar_numero
 
 POR_PERFIL, POR_PECA = "perfil", "peca"
 AGRUPAR = ((POR_PERFIL, "Mesmo perfil para as peças que hoje têm o mesmo"), (POR_PECA, "Um perfil para cada peça"))
@@ -95,7 +96,7 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
     saida = []
     for k, p in enumerate(v.pecas):
         plantas = g.alvos.get(p.elemento.id)
-        # a exceção do pavimento-tipo com outro perfil não é do grupo
+        # os outros lances do mesmo pilar podem ter outro perfil
         if plantas is not None and p.perfil == g.novo and (not plantas or any(planta in plantas for planta, _oc in p.lances)):
             saida.append(k)
     return saida
@@ -111,6 +112,10 @@ def _pior(verificados) -> float | None:
     return max((q.aproveitamento for q in verificados if q.aproveitamento is not None), default=None)
 
 
+def _passa(q, limite: float) -> bool:
+    return q.verificado and q.ok and (q.aproveitamento or 0.0) <= limite + 1e-6
+
+
 def _mais_leve(v, pecas, candidatos, limite: float, massa_minima: float) -> str:
     """O primeiro candidato em que todas as peças passam. A peça que reprovou o anterior é conferida primeiro."""
     ordem = list(pecas)
@@ -118,8 +123,7 @@ def _mais_leve(v, pecas, candidatos, limite: float, massa_minima: float) -> str:
         if c.massa < massa_minima - 1e-9:
             continue
         for n, k in enumerate(ordem):
-            q = v.peca(k, c.nome)
-            if not q.verificado or not q.ok or (q.aproveitamento or 0.0) > limite + 1e-6:
+            if v.nao_passa(k, c.nome, limite) or not _passa(v.peca(k, c.nome), limite):
                 ordem.insert(0, ordem.pop(n))
                 break
         else:
@@ -145,22 +149,34 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
     if not grupos:
         proposta.impedimento = "Nenhuma peça em perfil de aço na escolha."
         return proposta
-    alvo_ids = {i for g in grupos for i in g.alvos}
     parados: set[int] = set()                        # grupos que ficam como estão
-    primeiro = final = None
-    for volta in range(1, VOLTAS + 1):
-        proposta.voltas = volta
-        avisar(f"Pórtico e verificação, volta {volta}")
+    condicao = " ".join(t for t in (f"até {formatar_numero(altura_maxima * 100, 1)} cm" if altura_maxima else "",
+                                    f"com até {formatar_numero(aproveitamento * 100, 0)} %" if aproveitamento < 1.0 else "") if t)
+    sem_perfil = " ".join(t for t in ("nenhum perfil da família", condicao, "atende") if t)
+
+    def trocar(mudou) -> None:
+        trocas = []
+        for g, perfil in mudou:
+            g.novo = perfil
+            trocas += [{"id": i, "perfil": perfil, "pavimentos": list(ps)} for i, ps in g.alvos.items()]
+        cm.aplicar(copia_ed, ba.trocar_perfis(copia_ed, trocas))
+
+    def refazer(texto: str):
+        """(verificador, resultado, peças de cada grupo) com os perfis de agora na cópia."""
+        proposta.voltas += 1
+        avisar(texto)
         checar()
         v = ve.Verificador(copia, copia_ed, portico_resolvido(copia, copia_ed, "perfis de aço", extras=False), checar)
-        final = v.resultado()
-        pecas = [_pecas_do_grupo(v, g) for g in grupos]
-        for g, ks in zip(grupos, pecas):
-            g.depois = _pior(final.perfis[k] for k in ks)
-            if primeiro is None:
-                g.antes = g.depois
-                g.massa_antes = g.massa_depois = sum(v.pecas[k].L for k in ks) * pf.perfil(g.atual).massa
-        primeiro = primeiro or final
+        return v, v.resultado(), [_pecas_do_grupo(v, g) for g in grupos]
+
+    primeiro = None
+    for volta in range(1, VOLTAS + 1):
+        v, final, pecas = refazer(f"Pórtico e verificação, volta {volta}")
+        if primeiro is None:
+            primeiro = final
+            for g, ks in zip(grupos, pecas):
+                g.antes = _pior(final.perfis[k] for k in ks)
+                g.massa_antes = sum(v.pecas[k].L for k in ks) * pf.perfil(g.atual).massa
         if volta == VOLTAS:
             proposta.impedimento = "Os perfis não se estabilizaram: a cada troca os esforços mudam. Restrinja a escolha ou agrupe as peças."
             break
@@ -180,30 +196,55 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
                     if melhor != g.novo:
                         mudou.append((g, melhor))
                     continue
-                g.motivo = "nenhum perfil da família atende"
+                g.motivo = sem_perfil
             parados.add(n)
             if g.muda:
                 mudou.append((g, g.atual))
         if not mudou:
             break
-        trocas = []
-        for g, perfil in mudou:
-            g.novo = perfil
-            trocas += [{"id": i, "perfil": perfil, "pavimentos": list(ps)} for i, ps in g.alvos.items()]
-        cm.aplicar(copia_ed, ba.trocar_perfis(copia_ed, trocas))
+        trocar(mudou)
+
+    def boas(resultado, pecas) -> bool:
+        return not any(a.startswith(GRANDE) for a in resultado.avisos) and \
+            all(_passa(resultado.perfis[k], aproveitamento) for n, ks in enumerate(pecas) if n not in parados for k in ks)
+
+    def reprovadas(resultado) -> set:
+        return {(q.elemento_id, q.nome) for q in resultado.reprovados}
+    # a trava da massa pode ter parado um grupo acima do mais leve: tenta descer um de cada vez, com o pórtico refeito
+    tentados: set[tuple[int, str]] = set()
+    desceu = proposta.voltas > VOLTAS_LIVRES and not proposta.impedimento and boas(final, pecas)
+    while desceu:
+        desceu = False
+        for n, g in enumerate(grupos):
+            if n in parados:
+                continue
+            leves = [c for c in _candidatos(g.atual, altura_maxima) if c.massa < pf.perfil(g.novo).massa - 1e-9 and (n, c.nome) not in tentados]
+            leve = _mais_leve(v, pecas[n], leves, aproveitamento, 0.0)
+            if not leve:
+                continue
+            tentados.add((n, leve))
+            antigo = g.novo
+            trocar([(g, leve)])
+            novo = refazer(f"Tentando {g.tipo.lower()} {leve}")
+            if boas(novo[1], novo[2]) and reprovadas(novo[1]) <= reprovadas(final):
+                (v, final, pecas), desceu = novo, True
+            else:
+                trocar([(g, antigo)])
+    for g, ks in zip(grupos, pecas):
+        g.depois = _pior(final.perfis[k] for k in ks)
     for g in grupos:
         g.massa_depois = g.massa_antes * pf.perfil(g.novo).massa / pf.perfil(g.atual).massa
     grande = next((a for a in final.avisos if a.startswith(GRANDE)), "")
     if grande and not proposta.impedimento:
         proposta.impedimento = grande
     proposta.avisos = [a for a in final.avisos if a != grande and not a.startswith("S6-")]
-    proposta.avisos += _fora_da_escolha(primeiro, final, alvo_ids)
+    proposta.avisos += _deixam_de_atender(primeiro, final, {i for g in grupos if g.muda for i in g.alvos})
     return proposta
 
 
-def _fora_da_escolha(antes, depois, alvo_ids) -> list[str]:
-    """As peças que não entraram na escolha e deixaram de atender com os esforços novos."""
+def _deixam_de_atender(antes, depois, trocados) -> list[str]:
+    """As peças que ficam com o perfil de agora e deixam de atender com os esforços novos."""
     ruins = {(p.elemento_id, p.nome) for p in antes.reprovados}
-    novos = [p.nome for p in depois.reprovados if p.elemento_id not in alvo_ids and (p.elemento_id, p.nome) not in ruins]
-    return [f"Fora da escolha, deixam de atender com os esforços novos: {', '.join(novos[:12])}"
+    novos = [p.nome for p in depois.reprovados if p.elemento_id not in trocados and (p.elemento_id, p.nome) not in ruins]
+    return [f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
             + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + "."] if novos else []

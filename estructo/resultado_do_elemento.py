@@ -95,6 +95,10 @@ def do_elemento(ctx, elemento_id: str) -> ResultadoElemento | None:
                       else _fundacao(el, g.chave == rgp.SAPATAS) if g.chave in (rgp.SAPATAS, rgp.BLOCOS)
                       else _laje(el) if g.chave == rgp.LAJES else [])
             motivos = el.motivos
+            if (aco := _perfil_de_aco(ctx, elemento_id)) is not None:        # pilar com lances de concreto e de aço: vale o pior dos dois
+                if rgp.pior(el.situacao, aco.situacao) != el.situacao:
+                    return aco
+                linhas = [*linhas, *aco.linhas]
             return ResultadoElemento(elemento_id, el.situacao, tuple(linhas),
                                      rr.motivo_curto(el.nome, motivos[0]) if motivos else "", max(0, len(motivos) - 1),
                                      rr.endereco_do_elemento(ctx, elemento_id))

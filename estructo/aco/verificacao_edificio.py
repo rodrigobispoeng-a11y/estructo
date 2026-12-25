@@ -526,27 +526,53 @@ class Verificador:
             g += len(p.barras)
             i += len(ests)
 
-    def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
-        self.checar()
-        p, (ests, x, bloco) = self.pecas[k], self._estacoes[k]
-        fator = 1.0
+    def _com(self, k: int, perfil: str) -> tuple[_Peca, Aco, float]:
+        """(peça com o perfil pedido, aço dele, fator da descida pela inércia)."""
+        p, fator = self.pecas[k], 1.0
         if perfil and perfil != p.perfil:
             antes, depois = secao(p.perfil), secao(perfil)
             fator = antes.ix / depois.ix if not getattr(p.elemento, "angulo", 0.0) or p.tipo == "Viga" else \
                 max(antes.ix / depois.ix, antes.iy / depois.iy)
             p = replace(p, perfil=perfil)
-        aco = buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia]))
+        return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
+
+    def _por_flecha(self, k: int, p: _Peca, fator: float, pior: _Pior) -> None:
+        if p.tipo == "Pilar" or p.tipo in SEM_TRAVAR or not self.raras:
+            return
+        ests, x, _bloco = self._estacoes[k]
+        if k not in self._w:
+            self._w[k] = _descidas(p, self.snap, self.resultados, self.raras, ests)
+        if self._w[k] is not None:
+            limite = self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
+            _flecha(p, self._w[k], self.raras, x, limite, pior, fator)
+
+    def _esforcos(self, k: int) -> np.ndarray:
+        return np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
+
+    def nao_passa(self, k: int, perfil: str, limite: float) -> bool:
+        """MET.21b: descarte rápido, sem a flambagem da seção: a flecha ou, no perfil dobrado, o momento com o escoamento da seção bruta,
+        que é o teto da resistência. Falso não quer dizer que passa."""
+        p, aco, fator = self._com(k, perfil)
+        pior = _Pior()
+        self._por_flecha(k, p, fator, pior)
+        if any(q.aproveitamento > limite + 1e-6 for q in pior.values()):
+            return True
+        if pf.perfil(perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+            return False
+        s, esf = secao(perfil), np.abs(self._esforcos(k)).max(axis=(0, 1))
+        teto = aco.fy / do.GAMA * 1e3
+        return max(esf[4] / (s.wx * teto), esf[5] / (s.wy * teto)) > limite + 1e-6
+
+    def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
+        """A peça com o perfil dela ou com outro, sob os mesmos esforços; a flecha acompanha a inércia."""
+        self.checar()
+        p, aco, fator = self._com(k, perfil)
         dados = dict(elemento_id=p.elemento.id, nome=p.rotulo, local=self._locais.get(p.elemento.id, ""), tipo=p.tipo, perfil=p.perfil,
                      aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=max(b - a for a, b in p.trechos),
                      barras=tuple(b.id for b in p.barras), lances=p.lances)
         try:
-            pior, notas = _verificar_peca(p, aco, self._nomes, x, np.tensordot(self._fatores, bloco, axes=(1, 0)))
-            if p.tipo != "Pilar" and p.tipo not in SEM_TRAVAR and self.raras:
-                if k not in self._w:
-                    self._w[k] = _descidas(p, self.snap, self.resultados, self.raras, ests)
-                if self._w[k] is not None:
-                    limite = self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
-                    _flecha(p, self._w[k], self.raras, x, limite, pior, fator)
+            pior, notas = _verificar_peca(p, aco, self._nomes, self._estacoes[k][1], self._esforcos(k))
+            self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
         return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda q: (q.nome == "Esbeltez" and q.ok, -q.aproveitamento))),

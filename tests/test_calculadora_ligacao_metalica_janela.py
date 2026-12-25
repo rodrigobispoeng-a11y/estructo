@@ -1,0 +1,132 @@
+"""MET.13: janela da calculadora de ligação metálica. O cálculo é o do núcleo (oráculos em test_ligacao_mef.py e test_aco_ligacoes.py);
+aqui se confere a ligação com a tela: botão, unidades, árvore, vista 3D, tabelas e memorial."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_tipos as lt
+from estructo.aco import secoes as se
+from estructo_ui.janelas import calculadora_ligacao_metalica as cj
+from estructo_ui.janelas import vista_ligacao as vl
+
+ACO = lm.Aco("aço", 345.0, 450.0)
+VIGA, PILAR = lt.Barra("Viga", se.secao("W 310 × 38,7"), ACO), lt.Barra("Pilar", se.secao("W 250 × 73,0"), ACO)
+
+
+@pytest.fixture
+def calc(qtbot):
+    from estructo_ui.janelas.calculadora_ligacao_metalica import (
+        CalculadoraLigacaoMetalica,
+    )
+    c = CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
+    qtbot.addWidget(c)
+    return c
+
+
+def _tipo(calc, tipo: str) -> None:
+    calc.tipo.setCurrentIndex(calc.tipo.findData(tipo))
+
+
+def test_botao_abre_na_modelagem_sem_calcular(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.registro.executar("calculadora.ligacao_metalica")
+    c = j._calculadora_ligacao_metalica
+    qtbot.addWidget(c)
+    assert c.resultado is None and c.modos.currentIndex() == 0
+
+
+@pytest.mark.parametrize("tipo", list(lt.TIPOS))
+def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
+    _tipo(calc, tipo)
+    assert calc.atualizar_previa(), calc.erro.text()
+    assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
+    assert (cj.PARAFUSOS in calc._itens) == (tipo != lt.SOLDADA)
+    assert (cj.SOLDAS in calc._itens) == (tipo != lt.EMENDA_TALAS)
+
+
+def test_esforcos_chegam_ao_calculo_em_kn(calc):
+    calc.casos.item(0, 3).setText("-7,5")
+    calc.casos.item(0, 5).setText("4")
+    n, _, vz, _, my, _ = calc.dados().casos["ELU 1"]
+    assert (n, vz, my) == pytest.approx((0.0, -7.5 * 9.80665, 4 * 9.80665)) and calc.u_f == "tf"
+
+
+def test_esforco_que_nao_e_numero_e_medida_que_nao_cabe_dizem_o_motivo(calc):
+    calc.casos.item(0, 3).setText("abc")
+    assert not calc.calcular() and "abc" in calc.erro.text() and calc.estado.estado == "falha"
+    calc.casos.item(0, 3).setText("-5")
+    calc.gabarito.setValue(400)
+    assert not calc.atualizar_previa() and calc.erro.text() and not calc.erro.isHidden()
+
+
+def test_calculo_preenche_as_tabelas_e_o_clique_na_peca_acha_a_linha(calc, tmp_path):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.calcular(), calc.erro.text()
+    r = calc.resultado
+    assert calc.modos.currentIndex() == 1 and calc.parafusos.rowCount() == len(r.ligacao.parafusos)
+    assert calc.soldas.rowCount() == len(r.ligacao.soldas)
+    calc.escolher(vl.PARAFUSOS, "P2")
+    linha = calc.parafusos.currentRow()
+    assert calc.abas.currentWidget() is calc.parafusos and calc.parafusos.item(linha, 0).text() == "P2"
+    pdf = tmp_path / "ligacao.pdf"
+    calc.exportador.exportar_pdf(str(pdf))
+    assert pdf.read_bytes()[:4] == b"%PDF" and pdf.stat().st_size > 50_000                 # com a figura 3D
+    calc.casos.item(0, 3).setText("-1")                                                     # entrada nova: o resultado não vale mais
+    assert calc.estado.estado == "desatualizado"
+    calc.atualizar_previa()
+    assert calc.resultado is None and calc.parafusos.rowCount() == 0
+
+
+def test_calculo_que_falha_tira_o_resultado_antigo_do_3d(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.calcular()
+    calc.ver(cj.VON_MISES)
+    assert not calc.barra_resultados.isHidden()
+    calc.casos.item(0, 3).setText("abc")
+    assert not calc.calcular()
+    assert calc.resultado is None and calc.barra_resultados.isHidden() and calc.soldas.rowCount() == 0
+
+
+def test_dois_casos_carga_que_nao_cabe_e_aviso_da_parcela(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.acrescentar_caso()
+    calc.casos.item(1, 3).setText("-200")
+    assert calc.calcular()
+    r = calc.resultado
+    assert [c.fator for c in r.casos][0] == 1 and r.casos[1].fator < 1 and not r.ok and calc.caso.count() == 2
+    assert "não atende" in calc.estado.texto.text() and "dessa parcela" in calc.nota.text() and calc.resumo.item(0, 3).text() == "✕"
+
+
+def test_hipotese_da_solda_da_mesa_aparece_na_verificacao(calc):
+    _tipo(calc, lt.SOLDADA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.calcular() and "D-3052" in calc.nota.text()
+
+
+def test_furos_repetidos_dizem_a_causa(calc):
+    calc.alturas.setText("30; 30")
+    assert not calc.atualizar_previa() and "furos" in calc.erro.text()
+
+
+def test_corpos_tem_todas_as_pecas_na_largura_e_na_espessura():
+    p = lt.sugerir(lt.SOLDADA, VIGA, PILAR)
+    p.casos = {"A": (0, 0, -60, 0, 0, 0)}
+    g = lt.montar(p)
+    _, _, malha, peca = lm.malhar(g)
+    chapas = [c for c in vl.corpos(g, malha.nos, malha.quads, peca) if c.grupo in (vl.PERFIS, vl.CHAPAS)]
+    assert {c.nome for c in chapas} == {q.nome for q in g.pecas}
+    mesa = next(c for c in chapas if c.nome == "Viga mesa superior")
+    lados = np.ptp(mesa.p, axis=0)
+    assert lados[1:] == pytest.approx((VIGA.secao.b, VIGA.secao.tf), rel=1e-6)
+
+
+def test_cores_do_uso_nas_faixas():
+    assert len({vl.cor_do_uso(v) for v in (0.3, 0.8, 0.97, 1.2)}) == 4
+    assert vl.cor_do_uso(0.59) == vl.cor_do_uso(0.0) and vl.cor_do_uso(0.61) == vl.cor_do_uso(0.94)

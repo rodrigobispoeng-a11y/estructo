@@ -174,13 +174,15 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
     from collections import defaultdict
 
     from estructo.concreto.secao.elu import aproveitamentos_em_ordem
+    from estructo.pilares.tracao import secao_resistente
 
     grupos = defaultdict(list)
     for s in secoes:
-        grupos[s.n].append(s)
-    for n, ss in grupos.items():
+        grupos[s.n, getattr(s, "fator_as", 1.0)].append(s)
+    resistente = {f: secao_resistente(secao, f) for f in {f for _n, f in grupos}}          # D-3131
+    for (n, f), ss in grupos.items():
         # PG.18: um a um, parando na primeira falha (os momentos seguintes do mesmo N não são calculados)
-        for s, u in zip(ss, aproveitamentos_em_ordem(secao, n, [(s.mx, s.my) for s in ss])):
+        for s, u in zip(ss, aproveitamentos_em_ordem(resistente[f], n, [(s.mx, s.my) for s in ss])):
             if memo is not None:            # chave id(s): vale porque cada SecaoLance cai num só grupo (um sf)
                 memo[id(s)] = u
             if u > 1.0 + 1e-9:

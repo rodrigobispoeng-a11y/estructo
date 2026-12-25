@@ -38,11 +38,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   parafuso autoatarraxante (14762, 10.5)
 - [x] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
   colapso plástico, contra a solução exata
-- [ ] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas; protensão e atrito depois. Pronto com emenda, T e efeito de
-  alavanca contra a conta da norma
+- [x] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas. Pronto com emenda, T e efeito de
+  alavanca contra a conta da norma (D-3052; provado também com a chapa de topo do CYPE Connect)
+- [ ] MET.12b Protensão e atrito nos parafusos; rasgamento em bloco; segundo caso do CYPE Connect e a solda da mesa comprimida (D-3052)
 - [ ] MET.13 Calculadora «Ligação metálica»: barras que chegam ao nó, chapas, cortes, parafusos e soldas; malha automática; tensões e deformação
   plástica em cores; tabela por chapa, parafuso e solda; memória em PDF. Pronto com ok visual
-- [ ] MET.14 Modelos prontos: chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
+- [ ] MET.14 Modelos prontos (chapa de topo, viga soldada, chapa simples e emendas já calculam, `ligacao_tipos.py`): chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
 - [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
 
 **E. Cobertura metálica sobre o edifício**

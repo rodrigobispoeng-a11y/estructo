@@ -199,6 +199,12 @@ class _Envio:
 
     def malha(self, p, inteira) -> None:
         """TK.3: sapata chanfrada, lance de escada, muro, tubulão e consolo, como placas cortadas por planos. O que tem outra forma fica fora."""
+        if p.tipo == "Pilar" and self.pilar_inclinado(inteira):
+            return
+        if getattr(self.elementos.get(p.elemento_id), "tipo", "") == "Helicoidal":
+            if p is not inteira:
+                self.inteiras[p.tipo] = self.inteiras.get(p.tipo, 0) + 1
+            return self.helicoidal(inteira)
         if p.tipo == "VigaAlavanca":                                     # recortada na sapata chanfrada: vai inteira, por dentro dela
             return self.viga(inteira, inteira, "VigaAlavanca")
         enviado, placas = p, self._placas(p)
@@ -221,13 +227,85 @@ class _Envio:
                 dados = {"classe": "Pilar", "perfil": f"D{_medida(d)}", "material": material, "inicio": _p3(x, y, z - q.espessura / 2),
                          "fim": _p3(x, y, z + q.espessura / 2)}
             else:
-                dados = {"classe": "ContourPlate", "perfil": _medida(q.espessura), "contorno": [_p3(*c) for c in q.contorno], "material": material,
-                         "cortes": [{"classe": "ContourPlate", "nome": FURO, "material": material, "perfil": _medida(q.espessura + 2 * FOLGA),
-                                     "contorno": [_p3(*c) for c in f]} for f in q.furos],
-                         "planos": [[_p3(*o), [round(c, 9) + 0.0 for c in n]] for o, n in q.planos]}
+                dados = self._da_placa(q, material)
             if len(placas) == 1:
                 dados["volume"] = round(enviado.volume * 1e9)
             self.por(p, p.id if len(placas) == 1 else f"{p.id}~{k}", p.tipo, dados)
+
+    def pilar_inclinado(self, p) -> bool:
+        """TK.3c: o lance como pilar nativo na reta do eixo, com a seção transversal, passando dos dois níveis e cortado neles. Falso na forma que
+        não se inclina (D-576)."""
+        from estructo.modelo import pavimento_tipo as pt
+        pilar = pt.ler(self.elementos[p.elemento_id], p.pavimento_id, p.ocorrencia)
+        lance = pilar.lance(p.pavimento_id)
+        if not lance.perfil and pilar.forma not in ("Retangular", "Circular"):
+            return False
+        n = len(p.vertices) // 2                                         # os cortes de baixo e de cima, com os mesmos vértices
+        a, b = ((*pg.centroide([v[:2] for v in q]), q[0][2]) for q in (p.vertices[:n], p.vertices[n:]))
+        if lance.perfil:                                                 # no perfil sem dupla simetria, o eixo é o do meio da caixa
+            a, b = (self._meio_da_caixa(pilar, lance, self._corte(p, pilar, k)) + (q[2],) for k, q in enumerate((a, b)))
+        c = math.dist(a, b)
+        x = tuple((q - r) / c for q, r in zip(b, a))
+        d = math.hypot(x[0], x[1])
+        if d < 1e-9:
+            u, tomba = (1.0, 0.0), (1.0, 0.0, 0.0)
+        else:
+            u = (x[0] / d, x[1] / d)
+            tomba = (u[0] * x[2], u[1] * x[2], -d)                       # a direção da inclinação, no plano da seção
+
+        def na_secao(v):
+            s, t = v[0] * u[0] + v[1] * u[1], -v[0] * u[1] + v[1] * u[0]
+            return (s * tomba[0] - t * u[1], s * tomba[1] + t * u[0], s * tomba[2])
+        largura, altura = (math.cos(pilar.angulo), math.sin(pilar.angulo)), (-math.sin(pilar.angulo), math.cos(pilar.angulo))
+        h = lance.b if pilar.forma == "Circular" and not lance.perfil else lance.h
+        meia = sum(m / 2 * abs(v[0] * u[0] + v[1] * u[1]) for m, v in ((lance.b, largura), (h, altura)))
+        passa = meia * d / x[2] + FOLGA
+        ini, fim = (tuple(q + s * passa * r for q, r in zip(z, x)) for z, s in ((a, -1), (b, 1)))
+        if lance.perfil:
+            dados = _aco(lance.perfil, ini, fim, na_secao(altura), na_secao(largura), self.catalogo, self.criterios)
+        else:
+            dados = {"material": self.concreto(p), "inicio": _p3(*ini), "fim": _p3(*fim),
+                     "perfil": f"D{_medida(lance.b)}" if pilar.forma == "Circular" else f"{_medida(lance.h)}*{_medida(lance.b)}"}
+            if pilar.forma != "Circular":
+                dados["altura"] = [round(q, 9) + 0.0 for q in na_secao(altura)]
+        self.por(p, p.id, "Pilar", {"classe": "Pilar", **dados, "volume": round(p.volume * 1e9),
+                                    "planos": [[_p3(*a), [0.0, 0.0, -1.0]], [_p3(*b), [0.0, 0.0, 1.0]]]})
+        return True
+
+    @staticmethod
+    def _corte(p, pilar, k: int):
+        n = len(p.vertices) // 2
+        return [v[:2] for v in p.vertices[k * n:(k + 1) * n]]
+
+    @staticmethod
+    def _meio_da_caixa(pilar, lance, corte) -> tuple[float, float]:
+        """O meio da caixa do perfil no corte horizontal: os lados da caixa continuam paralelos depois de esticada."""
+        from estructo.modelo.pilar_inclinado import esticar
+        e = pilar.estiramento
+        volta = esticar(corte, corte[0], (1.0 / e[0], e[1], e[2])) if e else corte
+        w = (math.cos(pilar.angulo), math.sin(pilar.angulo))
+        s0, s1, n0, n1 = _caixa_girada(volta, w)
+        meio = _de_volta(w, (s0 + s1) / 2, (n0 + n1) / 2)
+        return tuple(esticar([meio], corte[0], e)[0]) if e else meio
+
+    def helicoidal(self, p) -> None:
+        """TK.3c: uma placa por fatia de degrau; no Tekla elas ficam numa unidade só (`conjunto`)."""
+        from estructo.modelo import pavimento_tipo as pt
+        from estructo.tekla import helicoidal
+        r = pt.ler(self.elementos[p.elemento_id], p.pavimento_id, p.ocorrencia)
+        cota = next(i.cota for i in self.e.instancias_de(p.pavimento_id) if i.indice == p.ocorrencia)
+        material = self.concreto(p)
+        placas = helicoidal.placas(r, cota - float(r.desnivel_inicio))
+        ids = [helicoidal.identificacao(p.id, k, len(placas)) for k in range(1, len(placas) + 1)]
+        for ident, (q, volume) in zip(ids, placas):
+            self.por(p, ident, helicoidal.TIPO, {**self._da_placa(q, material), "volume": round(volume * 1e9), "conjunto": _identificacao(ids[0])})
+
+    @staticmethod
+    def _da_placa(q, material: str) -> dict:
+        return {"classe": "ContourPlate", "perfil": _medida(q.espessura), "contorno": [_p3(*c) for c in q.contorno], "material": material,
+                "cortes": [{"classe": "ContourPlate", "nome": FURO, "material": material, "perfil": _medida(q.espessura + 2 * FOLGA),
+                            "contorno": [_p3(*c) for c in f]} for f in q.furos],
+                "planos": [[_p3(*o), [round(c, 9) + 0.0 for c in n]] for o, n in q.planos]}
 
     def _placas(self, p) -> list:
         from estructo.modelo import tubuloes

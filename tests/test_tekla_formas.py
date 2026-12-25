@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point, Polygon
 
+from estructo.geometria.solidos import solidos_do_edificio
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import elementos as el
 from estructo.modelo.muros import Muro
@@ -43,7 +44,7 @@ def _volume(d, passos=60):
         return np.column_stack([w @ x, w @ y])
     area = Polygon(no_plano(c), [no_plano(np.array(f["contorno"]) / 1000.0) for f in d["cortes"]])
     h = float(d["perfil"]) / 1000.0
-    if not d["planos"]:
+    if not d.get("planos"):
         return area.area * h
     x0, y0, x1, y1 = area.bounds
     dx, dy = (x1 - x0) / passos, (y1 - y0) / passos
@@ -87,6 +88,15 @@ def test_escada_lisa_e_um_perfil_na_largura():
     from estructo.modelo.escadas import volume
     assert _volume(d) == pytest.approx(volume(esc), rel=0.001)
     assert {q[1] for q in d["contorno"]} == {0.0}
+
+
+@pytest.mark.parametrize("tipo", ("Plissada", "Espinha de peixe", "Balanço", "Em L", "Em U"))
+def test_as_outras_escadas_vao_com_o_volume_delas(tipo):
+    esc = el.Escada("E1", id="E1", tipo=tipo, pontos=[(0.0, 0.0), (4.2, 0.0)], desnivel_inicio=2.8)
+    e = _edificio(escadas=[esc])
+    envio = edificio_para_tekla(e)
+    assert not envio["avisos"]
+    assert sum(_volume(d, 120) for d in envio["pecas"]) == pytest.approx(sum(p.volume for p in solidos_do_edificio(e)["E1"]), rel=0.01)
 
 
 def test_muro_em_L_vai_em_dois_trechos_com_esquadria():

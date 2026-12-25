@@ -23,7 +23,7 @@ import numpy as np
 import shiboken6
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QGuiApplication
+from PySide6.QtGui import QAction, QColor, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
@@ -1223,9 +1223,13 @@ class Vista3D(PlanosDeCorte, QWidget):
             return self.cena.chave_escolhida(self.renderer.escolher(x, y, peca=True))
         return self.renderer.escolher(x, y)
 
+    conjunto = None              # MET.26: `ConjuntoMarcado`, posto pela janela
+
     def selecionar(self, ids) -> frozenset:
         """Seleção pedida (árvore, outra vista); o escondido fica de fora até voltar a aparecer."""
         self._pedida = frozenset(ids)
+        em_conjunto = self.conjunto is not None and self.conjunto.e_a_selecao(self._pedida)             # MET.26
+        self.renderer.definir_cor_do_conjunto(QColor(CORES.vermelho).getRgbF()[:3] if em_conjunto else None)
         sel = self.cena.selecionar(self._pedida)
         self.desenhar()
         self.selecaoMudou.emit(sel)

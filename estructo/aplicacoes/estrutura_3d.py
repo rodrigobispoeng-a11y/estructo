@@ -120,6 +120,7 @@ class Estrutura:
     eixos: list[tuple[str, Ponto2, Ponto2]] = field(default_factory=list)
     base: float = 0.0
     apoiam: frozenset[int] = frozenset()        # posição em `nos` dos que o cálculo apoia sozinho
+    detalhes: list[Item] = field(default_factory=list)      # MET.26: chapas e parafusos, que se escolhem mas não dão captura
 
     @property
     def pontos(self) -> list[Ponto3]:
@@ -146,7 +147,8 @@ def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
         pecas, nos, apoiam = vistas, [nos[k] for k in ficam], frozenset(i for i, k in enumerate(ficam) if k in apoiam)
     eixos = [(x.nome, *x.pontos) for x in edificio.eixos if len(x.pontos) == 2 and math.dist(*x.pontos) > 1e-6]
     return Estrutura([Item(p, _arestas(edificio, p, guardados) if com_perfis else ()) for p in pecas], nos,
-                     sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam)
+                     sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam,
+                     [Item(p, _arestas(edificio, p, guardados)) for p in av.detalhes(edificio) if com_perfis and (mostra is None or mostra(p))])
 
 
 def _arestas(edificio, peca, guardados) -> tuple:
@@ -252,6 +254,10 @@ def _cruzamentos(e) -> list[tuple[Ponto2, str]]:
 
 def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0) -> av.Peca | None:
     """A peça sob o cursor; entre as que se cobrem, a da frente."""
+    detalhes = [(d, camera.fundo(x.arestas[0][0]), k) for k, x in enumerate(e.detalhes) if x.arestas
+                and (d := min(av._distancia_ao_segmento(q, camera.na_tela(a), camera.na_tela(b))[0] for a, b in x.arestas)) <= raio / 2]  # noqa: SLF001
+    if detalhes:                                         # MET.26: a chapa e o parafuso, pequenos, ganham da barra
+        return e.detalhes[min(detalhes)[2]].peca
     achados = []
     for k, x in enumerate(e.pecas):
         d, t = av._distancia_ao_segmento(q, camera.na_tela(x.peca.a), camera.na_tela(x.peca.b))  # noqa: SLF001
@@ -271,6 +277,10 @@ def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2) -> tuple[list[
             ids[x.peca.id] = None
         else:
             fora.add(x.peca.id)
+    for x in e.detalhes:                                 # MET.26
+        linhas = [LineString([camera.na_tela(a), camera.na_tela(b)]) for a, b in x.arestas]
+        if linhas and (any if corta else all)(y.intersects(caixa) if corta else y.within(caixa) for y in linhas):
+            ids[x.peca.id] = None
     return [i for i in ids if corta or i not in fora], \
         [n.ponto for n in e.nos if all(min(a, b) <= c <= max(a, b) for a, b, c in zip(p, q, camera.na_tela(n.ponto)))]
 

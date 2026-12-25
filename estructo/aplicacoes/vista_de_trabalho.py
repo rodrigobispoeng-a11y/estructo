@@ -134,7 +134,7 @@ def detalhes(edificio) -> list[Peca]:
 
 # --- a vista --------------------------------------------------------------------------------------------------------
 def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None) -> Conteudo:
-    """`mostra`: Peca → False na que está em layer oculto (IU.LM1)."""
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1) ou oculta com o conjunto dela (MET.26)."""
     c = Conteudo(vista, referencias=referencias(edificio, vista))
     solidos: dict[str, list] = {}
     for p in pecas(edificio) if mostra is None else filter(mostra, pecas(edificio)):
@@ -154,7 +154,7 @@ def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: fl
         if situacao == "no plano" or reto:
             contorno, arestas = _corpo(edificio, p, vista, solidos)
         c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
-    for p in detalhes(edificio):
+    for p in detalhes(edificio) if mostra is None else filter(mostra, detalhes(edificio)):
         solidos[p.id] = _solidos(edificio, p)
         ds = [vista.no_plano(q)[2] for s in solidos[p.id] for q in s.vertices]
         if ds and min(ds) <= profundidade and max(ds) >= -profundidade:

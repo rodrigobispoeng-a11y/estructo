@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import nos_metalicos as nm
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
@@ -44,6 +45,7 @@ class Quadro3D(QWidget):
         self.conteudo = e3.Estrutura()
         self.camera = e3.Camera()
         self.selecao: frozenset[str] = frozenset()
+        self.em_conjunto = False                              # MET.26: a seleção é um conjunto inteiro, em vermelho
         self.nos_escolhidos: list = []
         self.ferramenta = qd.SELECIONAR
         self.rotulo_do_traco = None
@@ -64,7 +66,7 @@ class Quadro3D(QWidget):
         self._linhas = {}
         tamanhos = sorted(math.dist(x.peca.a, x.peca.b) for x in conteudo.pecas if x.peca.id not in self.sem_nome)
         self._mediana = tamanhos[len(tamanhos) // 2] if tamanhos else math.inf
-        for x in conteudo.pecas:
+        for x in (*conteudo.pecas, *conteudo.detalhes):
             if x.arestas:
                 self._linhas[id(x)] = np.asarray(x.arestas, dtype=float).reshape(-1, 6)
         self.update()
@@ -286,7 +288,9 @@ class Quadro3D(QWidget):
             self._ocupados.append(QRectF(x, q.y() - 16, p.fontMetrics().horizontalAdvance(texto), 15))
 
     def _cor(self, x) -> QColor:
-        return QColor(CORES.selecao_vista if x.peca.id in self.selecao else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
+        if x.peca.id in self.selecao:
+            return QColor(CORES.vermelho if self.em_conjunto else CORES.selecao_vista)
+        return QColor(CORES.ambar if x.peca.tipo in av.DETALHES else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
 
     @property
     def _girando(self) -> bool:
@@ -318,6 +322,10 @@ class Quadro3D(QWidget):
                 p.drawLines(self._na_tela_em_bloco(np.concatenate(corpos)))
             p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8))  # noqa: SLF001
             p.drawLines(self._na_tela_em_bloco(np.array([(*x.peca.a, *x.peca.b) for x in pecas], dtype=float)))
+        for x in self.conteudo.detalhes if not self._girando else ():            # MET.26: a chapa e o parafuso só têm corpo
+            if id(x) in self._linhas and (corpo or x.peca.id in self.selecao):
+                p.setPen(qd._caneta(self._cor(x), 1.6 if x.peca.id in self.selecao else 1.0))  # noqa: SLF001
+                p.drawLines(self._na_tela_em_bloco(self._linhas[id(x)]))
 
     def _previa(self, p) -> None:
         p.setPen(qd._caneta(CORES.ambar, 2.0))  # noqa: SLF001
@@ -462,7 +470,7 @@ class Quadro3D(QWidget):
             fundo = QColor(CORES.fundo_vista)
             fundo.setAlpha(200)
             p.fillRect(r, fundo)
-            p.setPen(QColor(CORES.petroleo if dentro else CORES.texto))
+            p.setPen(QColor((CORES.vermelho if self.em_conjunto else CORES.petroleo) if dentro else CORES.texto))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
             return True

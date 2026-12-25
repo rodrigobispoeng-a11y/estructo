@@ -52,6 +52,7 @@ from estructo_ui.teclas_globais import vigiar_verificacao
 from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
+from estructo_ui.conjuntos_tela import ControleConjuntos
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
@@ -346,6 +347,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         import shapely.ops  # noqa: F401
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.layers = ControleLayers(self)               # IU.LM1
+        self.conjuntos = ControleConjuntos(self)         # MET.26
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
@@ -780,7 +782,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.botao_layers = QToolButton()            # IU.LM1: só com layer oculto, congelado ou bloqueado; o clique abre a caixa
         self.botao_layers.setObjectName("botaoLayers")
         self.botao_layers.setAutoRaise(True)
-        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados. Clique para abrir a caixa de layers.")
+        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados, ou peças ocultas. Clique para abrir a caixa de layers.")
         pintar(self.botao_layers, lambda: f"color:{CORES.ambar}; font-weight:600;")
         self.botao_layers.setVisible(False)
         self.botao_layers.clicked.connect(lambda: self.layers.abrir_caixa())
@@ -2128,6 +2130,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self._chaves_3d = None                  # seleção pela árvore: o elemento inteiro, sem peça
         for vista in self._vistas_3d():
             if vista.cena.edificio is not None:
+                vista.conjunto = self.conjuntos.marcado         # MET.26
                 vista.selecionar(self._selecao_das_vistas())
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
@@ -5020,6 +5023,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if origem:
             aplicar.setToolTip(f"De {origem[2]} ({origem[1].lower()})")
         menu.addMenu(self.layers.menu(menu))         # IU.LM1
+        if self.conjuntos.tem_aco():                 # MET.26
+            menu.addMenu(self.conjuntos.menu(menu))
         cortes = [i for i in tudo if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1q: o corte escolhido no 3D
             menu.addSeparator()
@@ -6303,10 +6308,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio, layers_de=self.layers.do)
+        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio, layers_de=self.layers.do, conjunto=self.conjuntos.marcado)
+        janela.mudar_layers = lambda acao, ids=None, ed=e: self.layers.aplicar(acao, ids, ed)          # MET.26
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
+        janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         self.vistas_de_trabalho.append(janela)
         janela.show()
@@ -6349,6 +6356,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
+        return janela
 
     def abrir_nos_e_barras(self):
         """MET.20g: a estrutura inteira em 3D, para lançar por nós e barras; aproveita a janela que já está aberta."""

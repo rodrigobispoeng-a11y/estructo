@@ -20,6 +20,7 @@ from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import conjunto_de_pecas as cp
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import vistas_trabalho as vt
@@ -48,10 +49,12 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
 class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
+    conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
-    def __init__(self, projeto, edificio, executor, pai=None, layers_de=None) -> None:
+    def __init__(self, projeto, edificio, executor, pai=None, layers_de=None, conjunto=None) -> None:
         super().__init__(pai)
         self.projeto, self.edificio, self.executor = projeto, edificio, executor
+        self.conjunto = conjunto if conjunto is not None else cp.ConjuntoMarcado()              # MET.26: o que está em vermelho
         self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
@@ -172,6 +175,17 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
                 ("soldar", "Soldar", "soldar_pecas", "Une as peças escolhidas num conjunto de fábrica, numa peça composta ou com solda de obra.", self.soldar_escolhidas),
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
                 ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos)):
+            acao = QAction(icone(desenho), texto, self, toolTip=dica)
+            acao.triggered.connect(lambda _=False, f=funcao: f())
+            barra.addAction(acao)
+            self.acoes[nome] = acao
+        barra.addSeparator()
+        for nome, texto, desenho, dica, funcao in (            # MET.26
+                ("selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",
+                 "Marca em vermelho todas as peças soldadas à escolhida, com os parafusos delas.", self.selecionar_conjunto),
+                ("isolar_conjunto", "Isolar", "isolar", "Deixa só o conjunto da peça escolhida à vista.", self.isolar_conjunto),
+                ("ocultar_conjunto", "Ocultar", "sel_ocultar", "Oculta o conjunto da peça escolhida.", self.ocultar_conjunto),
+                ("reexibir_pecas", "Reexibir", "mostrar_tudo", "Traz de volta as peças ocultas ou isoladas.", self.reexibir_pecas)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
             acao.triggered.connect(lambda _=False, f=funcao: f())
             barra.addAction(acao)
@@ -670,6 +684,62 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             self.avisar(f"Não separado: {recusa}.")
             return False
 
+    # --- o conjunto da peça (MET.26) ----------------------------------------------------------------------------------
+    def _anexadas(self):
+        achado = cp.anexadas(self.edificio, self.selecao)
+        if not achado.ids:
+            self.usar(qd.SELECIONAR)
+            self.avisar("Escolha uma peça de aço e repita o comando.")
+        return achado
+
+    def selecionar_conjunto(self) -> bool:
+        achado = self._anexadas()
+        if not achado.ids:
+            return False
+        self.usar(qd.SELECIONAR)
+        self.conjunto.ids = frozenset(i for i in achado.ids if self.layers is None or not self.layers.bloqueado(i))
+        self.definir_selecao(self.conjunto.ids)
+        self.conjuntoEscolhido.emit(self.conjunto.ids)
+        self.avisar(f"{achado.texto}.")
+        return True
+
+    def ocultar_conjunto(self) -> bool:
+        achado = self._anexadas()
+        if not achado.ids or not self.mudar_layers("ocultar_pecas", achado.ids):
+            return False
+        self.definir_selecao(())
+        self.elementoClicado.emit("", False)
+        self.avisar(f"Oculto: {achado.texto}. «Reexibir» traz de volta.")
+        return True
+
+    def isolar_conjunto(self) -> bool:
+        achado = self._anexadas()
+        if not achado.ids:
+            return False
+        self.mudar_layers("isolar_pecas", achado.ids)
+        self.selecionar_conjunto()
+        self.avisar(f"Isolado: {achado.texto}. «Reexibir» traz o resto de volta.")
+        return True
+
+    def reexibir_pecas(self) -> bool:
+        if self.mudar_layers("reexibir_pecas"):
+            return True
+        self.avisar("Nenhuma peça oculta ou isolada.")
+        return False
+
+    def mudar_layers(self, acao: str, ids=None) -> bool:
+        """Sem a janela principal, só esta vista muda; ela troca esta função pela que leva a todas as telas."""
+        if self.layers is None:
+            from estructo.modelo.layers_modelo import LayersDoEdificio
+            proprios = LayersDoEdificio(self.edificio)
+            self._layers_de = lambda _e: proprios
+        self.layers.esquecer()
+        funcao = getattr(self.layers.estado, acao)
+        mudou = funcao() if ids is None else funcao(ids)
+        if mudou:
+            self.layers_mudaram()
+        return mudou
+
     def abrir_pecas_e_conjuntos(self):
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
         janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self)
@@ -755,7 +825,10 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             self.campos["angulo"].definir_valor(obj.angulo)
 
     def definir_selecao(self, ids) -> None:
-        existentes = {p.peca.id for p in self.quadro.conteudo.pecas}
+        em_conjunto = self.conjunto.e_a_selecao(ids := frozenset(ids))
+        for quadro in (self.quadro_plano, self.quadro_3d):
+            quadro.em_conjunto = em_conjunto
+        existentes = {p.peca.id for p in (*self.quadro.conteudo.pecas, *getattr(self.quadro.conteudo, "detalhes", ()))}
         self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(
             i for i in ids if i in existentes and (self.layers is None or not self.layers.bloqueado(i)))
         self.botao_aplicar.setEnabled(bool(self.selecao))
@@ -770,7 +843,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     def _mostra(self):
         """Peca → aparece, pelos layers; None com todos ligados."""
         layers = self.layers
-        return None if layers is None or not layers.estado.fora else lambda p: layers.visivel(p.id, p.tipo)
+        return None if layers is None or not layers.estado.esconde else lambda p: layers.visivel(p.id, p.tipo)
 
     def layers_mudaram(self) -> None:
         self._mostrar()

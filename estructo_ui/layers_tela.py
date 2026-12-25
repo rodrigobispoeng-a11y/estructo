@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import shiboken6
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QMenu
 
 from estructo.modelo import layers_modelo as lm
@@ -39,6 +39,8 @@ class ControleLayers(QObject):
         """O layer de cada elemento se refaz na próxima consulta."""
         for x in self._por_edificio.values():
             x.esquecer()
+            if x.estado.so_pecas and x.estado.so_pecas.isdisjoint(x.mapa):          # MET.26: apagadas as isoladas, o resto volta
+                QTimer.singleShot(0, lambda e=x.edificio: self.aplicar("reexibir_pecas", edificio=e))
         if self.caixa is not None and shiboken6.isValid(self.caixa) and self.caixa.isVisible():
             self.caixa.atualizar_logo()
 
@@ -50,18 +52,20 @@ class ControleLayers(QObject):
 
     def _guardar(self, layers) -> None:
         chave = f"layers/{layers.edificio.id}"
-        if layers.estado.padrao:
+        if not any(layers.estado.para_dados().values()):         # só peças ocultas: não se guardam
             self.j.configuracoes.remove(chave)
         else:
             self.j.configuracoes.setValue(chave, json.dumps(layers.estado.para_dados()))
 
     # --- telas --------------------------------------------------------------------------------------------------------
     def ligar_planta(self, planta) -> None:
+        planta.conjunto = self.j.conjuntos.marcado               # MET.26
         planta.layers_de = self.do
         if planta.edificio is not None and not self.do(planta.edificio).estado.padrao:
             planta.layers_mudaram()
 
     def ligar_3d(self, vista) -> None:
+        vista.conjunto = self.j.conjuntos.marcado
         vista.cena.layers_de = self.do
         if vista.cena.edificio is not None and not self.do(vista.cena.edificio).estado.padrao:
             vista.layers_mudaram()
@@ -72,9 +76,9 @@ class ControleLayers(QObject):
         return [*(p for p in j._plantas() if p.layers_de is not None), *vistas,  # noqa: SLF001
                 *(x for x in j.vistas_de_trabalho if shiboken6.isValid(x))]
 
-    def aplicar(self, acao: str, chaves=None) -> bool:
-        """`acao`: o nome de um método de `EstadoLayers`. As telas abertas seguem na hora."""
-        layers = self.atual()
+    def aplicar(self, acao: str, chaves=None, edificio=None) -> bool:
+        """`acao`: o nome de um método de `EstadoLayers`; sem `edificio`, no de trabalho. As telas abertas seguem na hora."""
+        layers = self.atual() if edificio is None else self.do(edificio)
         if layers is None:
             return False
         funcao = getattr(layers.estado, acao)
@@ -124,7 +128,10 @@ class ControleLayers(QObject):
     def avisar_criados(self, edificio, diferenca) -> None:
         """O que se lança num layer oculto não aparece: a barra de estado diz onde foi parar."""
         layers = self.do(edificio)
-        if layers is None or not layers.estado.fora or not diferenca.criados:
+        if layers is None or not layers.estado.esconde or not diferenca.criados:
+            return
+        if layers.estado.so_pecas and not all(layers.visivel(e.id) for e in diferenca.criados if layers.layer(e.id)):
+            self.j.statusBar().showMessage("Lançado, mas há peças isoladas e só elas aparecem. «Reexibir peças» traz o resto de volta", 8000)
             return
         escondidos = {c for e in diferenca.criados if (c := layers.layer(e.id)) and not layers.ligado(c)}
         if escondidos:
@@ -141,7 +148,11 @@ class ControleLayers(QObject):
         partes = [f"{len(quais & tem)} {um if len(quais & tem) == 1 else varios}" for quais, um, varios in (
             (estado.ocultos - estado.congelados, "oculto", "ocultos"), (estado.congelados, "congelado", "congelados"),
             (estado.bloqueados, "bloqueado", "bloqueados")) if quais & tem]
-        return f"Layers: {', '.join(partes)}" if partes else ""
+        textos = [f"Layers: {', '.join(partes)}"] if partes else []
+        for quais, um, varias in ((estado.so_pecas, "peça isolada", "peças isoladas"), (estado.pecas, "peça oculta", "peças ocultas")):   # MET.26
+            if n := len(quais & layers.mapa.keys()):
+                textos.append(f"{n} {um if n == 1 else varias}")
+        return " · ".join(textos)
 
     def avisar_estado(self) -> None:
         botao = self.j.botao_layers
@@ -162,7 +173,8 @@ class ControleLayers(QObject):
         menu.addSeparator()
         layers = self.atual()
         estado = layers.estado if layers is not None else lm.EstadoLayers()
-        menu.addAction(icone("lampada_acesa"), "Reexibir todos os layers", lambda: self.aplicar("reexibir")).setEnabled(bool(estado.ocultos))
+        menu.addAction(icone("lampada_acesa"), "Reexibir todos os layers", lambda: self.aplicar("reexibir")).setEnabled(
+            bool(estado.ocultos or estado.pecas or estado.so_pecas))
         menu.addAction(icone("descongelar"), "Descongelar todos", lambda: self.aplicar("descongelar")).setEnabled(bool(estado.congelados))
         menu.addAction(icone("cadeado_aberto"), "Desbloquear todos", lambda: self.aplicar("desbloquear")).setEnabled(bool(estado.bloqueados))
         menu.addAction(icone("desfazer"), "Estado anterior dos layers", lambda: self.aplicar("anterior")).setEnabled(bool(estado.anteriores))

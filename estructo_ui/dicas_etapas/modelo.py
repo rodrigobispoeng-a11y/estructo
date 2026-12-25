@@ -18,6 +18,11 @@ DICAS = {
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
     "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
     "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
+    "metalica.selecionar_conjunto": "Marca em vermelho todas as peças soldadas na fábrica à peça escolhida, com os parafusos delas. Na tesoura e no "
+                                    "pilar treliçado, a treliça inteira.",
+    "metalica.isolar_conjunto": "Deixa só o conjunto da peça escolhida à vista, com os eixos, na planta, no 3D e nas vistas de trabalho.",
+    "metalica.ocultar_conjunto": "Oculta o conjunto da peça escolhida em todas as vistas do modelador. As pranchas saem completas.",
+    "metalica.reexibir_pecas": "Traz de volta as peças ocultas ou isoladas.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "

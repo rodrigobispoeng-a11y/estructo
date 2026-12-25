@@ -63,6 +63,8 @@ LAYERS = (
     Layer("montantes_fechamento", "Montantes de fechamento", ACO, "#A1887F"),
     Layer("maos_francesas", "Mãos-francesas", ACO, "#C0CA33"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),
+    Layer("chapas", "Chapas", ACO, "#EF6C00"),
+    Layer("parafusos", "Parafusos", ACO, "#8D6E63"),
     Layer("nos", "Nós", ACO, "#37474F"),
     Layer("cargas", "Cargas", CARGAS, "#2E9E5B"),
     Layer("eixos", "Eixos de locação", ANOTACAO, "#AA5500"),
@@ -77,6 +79,7 @@ LAYERS = (
     Layer("volumetria", "Volumetria", ANOTACAO, "#80A0C0"),
 )
 POR_CHAVE = {x.chave: x for x in LAYERS}
+COM_AS_ISOLADAS = frozenset({"eixos"})
 SEM_CONTAGEM = frozenset({"enchimentos", "vaos", "nos"})        # saem das lajes, das vigas e das barras: não são só os guardados
 
 DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça": "tercas", "Viga de cobertura": "vigas_cobertura",
@@ -94,7 +97,8 @@ _DO_PAVIMENTO = {"aberturas": "aberturas", "bordos": "bordos", "furos_viga": "fu
 DO_TIPO = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "Bordo": "bordos", "Escada": "escadas",
            "Cubeta": "enchimentos", "Muro": "muros", "Parede": "paredes", "Bloco": "blocos", "Cortina": "cortinas", "Sondagem": "sondagens",
            "Carga": "cargas", "Eixo": "eixos", "Sapata": "sapatas", "Tubulão": "tubuloes", "Consolo": "consolos", "Estaca": "blocos",
-           "VigaAlavanca": "vigas_alavanca", "Barra metálica": "barras", "Barra": "barras", "Volumetria": "volumetria"}
+           "VigaAlavanca": "vigas_alavanca", "Barra metálica": "barras", "Barra": "barras", "Volumetria": "volumetria",
+           "Chapa": "chapas", "Parafusos": "parafusos"}
 _DO_DESENHO = {"Texto": "textos", "Nota": "textos", "Título": "textos", "Chamada": "textos", "Hachura": "hachuras"}
 
 
@@ -129,6 +133,8 @@ def dos_elementos(edificio) -> dict[str, str]:
     for b in edificio.barras_metalicas:
         mapa[b.id] = da_barra(b, trelicado.get(b.id, ""))
     mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
+    mapa.update((c.id, "chapas") for c in edificio.chapas_metalicas)
+    mapa.update((g.id, "parafusos") for g in edificio.parafusos_metalicos)
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
     for pav in edificio.pavimentos:
@@ -181,10 +187,14 @@ class EstadoLayers:
     """O que a caixa de layers de um edifício tem ligado, como no AutoCAD.
 
     Oculto (lâmpada apagada): não se desenha nem se escolhe; «Reexibir todos» acende. Congelado: além disso sai do enquadrar da planta e
-    só volta com «Descongelar». Bloqueado: aparece esmaecido na planta, dá captura, mas não se escolhe nem se altera."""
+    só volta com «Descongelar». Bloqueado: aparece esmaecido na planta, dá captura, mas não se escolhe nem se altera.
+
+    `pecas` e `so_pecas` (MET.26) ocultam e isolam elementos escolhidos, por cima dos layers; como no AutoCAD, duram a sessão."""
     ocultos: frozenset = frozenset()
     congelados: frozenset = frozenset()
     bloqueados: frozenset = frozenset()
+    pecas: frozenset = frozenset()              # ids ocultos
+    so_pecas: frozenset = frozenset()           # com algum, só estes elementos aparecem
     anteriores: list = field(default_factory=list, compare=False)       # os estados de antes de cada ação, do mais antigo ao último
     MAXIMO = 30
 
@@ -193,27 +203,46 @@ class EstadoLayers:
         return self.ocultos | self.congelados
 
     @property
+    def esconde(self) -> bool:
+        """Alguma coisa não aparece, por layer ou por peça."""
+        return bool(self.fora or self.pecas or self.so_pecas)
+
+    @property
     def padrao(self) -> bool:
-        return not (self.ocultos or self.congelados or self.bloqueados)
+        return not (self.esconde or self.bloqueados)
 
     def _valor(self) -> tuple:
-        return self.ocultos, self.congelados, self.bloqueados
+        return self.ocultos, self.congelados, self.bloqueados, self.pecas, self.so_pecas
 
-    def _mudar(self, ocultos=None, congelados=None, bloqueados=None) -> bool:
+    def _mudar(self, ocultos=None, congelados=None, bloqueados=None, pecas=None, so_pecas=None) -> bool:
         antes = self._valor()
-        novo = tuple(a if n is None else frozenset(n) & POR_CHAVE.keys() for a, n in zip(antes, (ocultos, congelados, bloqueados)))
+        novo = (*(a if n is None else frozenset(n) & POR_CHAVE.keys() for a, n in zip(antes, (ocultos, congelados, bloqueados))),
+                *(a if n is None else frozenset(n) for a, n in zip(antes[3:], (pecas, so_pecas))))
         if novo == antes:
             return False
         self.anteriores = [*self.anteriores, antes][-self.MAXIMO:]
-        self.ocultos, self.congelados, self.bloqueados = novo
+        self.ocultos, self.congelados, self.bloqueados, self.pecas, self.so_pecas = novo
         return True
 
     def ocultar(self, chaves) -> bool:
         return self._mudar(ocultos=self.ocultos | set(chaves))
 
     def reexibir(self, chaves=None) -> bool:
-        """Acende os layers (sem `chaves`, todos). O congelado continua congelado."""
-        return self._mudar(ocultos=() if chaves is None else self.ocultos - set(chaves))
+        """Acende os layers. Sem `chaves`, todos, com as peças ocultas ou isoladas. O congelado continua congelado."""
+        return self._mudar(ocultos=(), pecas=(), so_pecas=()) if chaves is None else self._mudar(ocultos=self.ocultos - set(chaves))
+
+    def ocultar_pecas(self, ids) -> bool:
+        ids = frozenset(ids)
+        resto = self.so_pecas - ids                    # ocultas todas as isoladas, o isolamento acaba
+        return self._mudar(pecas=self.pecas | ids, so_pecas=resto)
+
+    def isolar_pecas(self, ids) -> bool:
+        """Só estes elementos à vista, com os eixos de locação."""
+        ids = frozenset(ids)
+        return bool(ids) and self._mudar(pecas=self.pecas - ids, so_pecas=ids)
+
+    def reexibir_pecas(self) -> bool:
+        return self._mudar(pecas=(), so_pecas=())
 
     def congelar(self, chaves) -> bool:
         return self._mudar(congelados=self.congelados | set(chaves))
@@ -235,7 +264,7 @@ class EstadoLayers:
     def anterior(self) -> bool:
         if not self.anteriores:
             return False
-        self.ocultos, self.congelados, self.bloqueados = self.anteriores.pop()
+        self.ocultos, self.congelados, self.bloqueados, self.pecas, self.so_pecas = self.anteriores.pop()
         return True
 
     def para_dados(self) -> dict:
@@ -274,8 +303,20 @@ class LayersDoEdificio:
     def ligado(self, layer: str) -> bool:
         return layer not in self.estado.ocultos and layer not in self.estado.congelados
 
+    def desenhado(self, layer: str) -> bool:
+        """O que se desenha sem ser de um elemento só (vãos, cargas, nós): com peças isoladas, só os eixos ficam."""
+        return self.ligado(layer) and (not self.estado.so_pecas or layer in COM_AS_ISOLADAS)
+
     def visivel(self, ident: str, tipo: str = "") -> bool:
-        return not self.estado.fora or self.ligado(self.layer(ident, tipo))
+        estado = self.estado
+        if not estado.esconde:
+            return True
+        layer = self.layer(ident, tipo)
+        if estado.pecas or estado.so_pecas:
+            dono = ident if ident in self.mapa else ident.rsplit("@", 1)[0]
+            if dono in estado.pecas or estado.so_pecas and dono not in estado.so_pecas and layer not in COM_AS_ISOLADAS:
+                return False
+        return self.ligado(layer)
 
     def bloqueado(self, ident: str, tipo: str = "") -> bool:
         return bool(self.estado.bloqueados) and self.layer(ident, tipo) in self.estado.bloqueados

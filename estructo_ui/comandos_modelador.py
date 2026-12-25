@@ -1286,6 +1286,8 @@ class ComandosModelador:
         menu.addAction("Mostrar tudo", self.mostrar_tudo)
         menu.addSeparator()
         menu.addMenu(self.j.layers.menu(menu))
+        if self.j.conjuntos.tem_aco():                      # MET.26
+            menu.addMenu(self.j.conjuntos.menu(menu))
         return menu
 
     def isolar(self) -> bool:

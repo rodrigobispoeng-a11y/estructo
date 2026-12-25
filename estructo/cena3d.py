@@ -830,7 +830,7 @@ class Cena3D:
     def _fora_por_layer(self) -> set[str]:
         """Elementos de layer oculto ou congelado na caixa de layers do modelador."""
         layers = self.layers_de(self.edificio) if self.layers_de is not None and self.edificio is not None else None
-        if layers is None or not layers.estado.fora:
+        if layers is None or not layers.estado.esconde:
             return set()
         return {i for i, prismas in self.por_elemento.items() if not layers.visivel(i, prismas[0].tipo if prismas else "")}
 

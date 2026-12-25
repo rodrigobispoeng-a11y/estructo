@@ -2721,7 +2721,7 @@ class DesenhoPlantaMixin:
                                                        key=lambda k: ordem.get(k, fim))]
         cores = self.cores
         cores_do_mapa = self._cores_do_mapa()                               # R.12
-        cor_selecao = QColor(CORES.selecao_vista)
+        cor_selecao = QColor(self.cor_da_selecao())
         for ident, partes in entradas(getattr(self, "partes_rotulo", {})):   # título e dimensão do escolhido (10/11/2026)
             if not conta(ident):
                 continue
@@ -2756,7 +2756,7 @@ class DesenhoPlantaMixin:
                 continue
             yield
             base = itens[0].data(6) or cores["titulo"]                       # eixo: a cor dos eixos (J.3i)
-            cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(base)
+            cor = QColor(self.cor_da_selecao()) if ident in self.selecao else QColor(base)
             for item in itens:
                 if isinstance(item, QGraphicsSimpleTextItem):
                     fixa = item.data(7)                        # número da nuvem: vermelho fora da seleção
@@ -2779,7 +2779,7 @@ class DesenhoPlantaMixin:
             if f.tipo == "Cubeta":
                 cubetas_juntas.marcar_laje(self.cena, f.elemento_id)     # IU.F131: a laje junta confere as canetas
             contorno, preenchimento = cores[f.tipo]
-            cor = QColor(CORES.selecao_vista) if selecionado else QColor(contorno)
+            cor = QColor(self.cor_da_selecao()) if selecionado else QColor(contorno)
             if selecionado:
                 caneta = QPen(cor, 2.6)
                 caneta.setCosmetic(True)
@@ -2857,10 +2857,10 @@ class DesenhoPlantaMixin:
                     continue
                 if filho.data(1) == "secao_abaixo":         # a parte da seção de baixo que acaba aqui: cinza cheio
                     filho.setPen(caneta)
-                    filho.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
+                    filho.setBrush(QBrush(QColor(self.cor_da_selecao()) if selecionado else QColor(cores["morre"])))
                     continue
                 # 22/11/2026 21h19: linhas do pilar que continua com a espessura da parte (1 px no modelador)
-                fina = QPen(QColor(CORES.selecao_vista) if selecionado else
+                fina = QPen(QColor(self.cor_da_selecao()) if selecionado else
                             QColor(cores["hachura"] if f.preenchimento == "hachura" else contorno),
                             max(self.parte("Pilar", "hachura_continua").espessura_px, 1) if f.preenchimento == "hachura"
                             else 0.9)
@@ -2869,26 +2869,26 @@ class DesenhoPlantaMixin:
                     # 05/12/2026 (Eng. Rodrigo): na plotagem, a hachura do pilar que continua com a pena impressa do
                     # nível dela (mais grossa que o 1 px da tela)
                     fina = self.caneta_parte("Pilar", "hachura_continua",
-                                             QColor(CORES.selecao_vista) if selecionado else None)
+                                             QColor(self.cor_da_selecao()) if selecionado else None)
                 elif not selecionado and f.elemento_id in cores_do_mapa:
                     fina.setColor(self._neutro_do_mapa())
                 filho.setPen(fina)
             if f.preenchimento == "cheio":
-                item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
+                item.setBrush(QBrush(QColor(self.cor_da_selecao()) if selecionado else QColor(cores["morre"])))
             elif f.preenchimento in ("hachura", "vazio"):
-                fundo = QColor(CORES.selecao_vista)
+                fundo = QColor(self.cor_da_selecao())
                 fundo.setAlpha(70)
                 tampa = self.fundo_pintado()
                 if f.contorno_abaixo:                       # tampa o cinza de baixo onde a seção continua
-                    item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else tampa))
+                    item.setBrush(QBrush(QColor(self.cor_da_selecao()) if selecionado else tampa))
                 elif f.tipo == "Pilar" and f.situacao == "nasce":
                     branco = QColor(BRANCO_PILAR_NASCE)
-                    item.setBrush(QBrush(_misturar(branco, QColor(CORES.selecao_vista), 70 / 255) if selecionado
+                    item.setBrush(QBrush(_misturar(branco, QColor(self.cor_da_selecao()), 70 / 255) if selecionado
                                          else branco))
                 elif f.tipo == "Pilar":
                     # seção do pilar sólida (Eng. Rodrigo, 09/11/2026): o fundo opaco esconde as linhas das vigas
                     # que chegam nele; selecionado, a cor da seleção já misturada com o fundo
-                    item.setBrush(QBrush(_misturar(tampa, QColor(CORES.selecao_vista), 70 / 255) if selecionado
+                    item.setBrush(QBrush(_misturar(tampa, QColor(self.cor_da_selecao()), 70 / 255) if selecionado
                                          else tampa))
                 else:
                     item.setBrush(QBrush(fundo) if selecionado else Qt.BrushStyle.NoBrush)
@@ -2897,7 +2897,7 @@ class DesenhoPlantaMixin:
                 if f.tipo == "Laje" and f.elemento_id in getattr(self, "_lajes_com_carga", ()):
                     fundo = QColor(CORES_CARGAS[self.fundo_e_escuro()]["laje"])     # D-461: laje com carga, verde
                 if selecionado:
-                    fundo = QColor(CORES.selecao_vista)
+                    fundo = QColor(self.cor_da_selecao())
                     fundo.setAlpha(70)
                 # 22/11/2026 00h28: o padrão da hachura de preenchimento (esquema ou estilo de plotagem)
                 parte_cheia = PARTES_DA_FIGURA[f.tipo][1]

@@ -70,6 +70,7 @@ class QuadroVista(QWidget):
         self.setMinimumSize(420, 320)
         self.conteudo = av.Conteudo(av.VistaTrabalho("", (0.0, 0.0, 0.0)))
         self.selecao: frozenset[str] = frozenset()
+        self.em_conjunto = False                              # MET.26: a seleção é um conjunto inteiro, em vermelho
         self.ferramenta = SELECIONAR
         self.rotulo_do_traco = None              # (a, b) → texto ao lado do traço
         self.mostrar_fora = False
@@ -300,7 +301,7 @@ class QuadroVista(QWidget):
             if x.situacao == "fora":
                 continue
             escolhida = x.peca.id in self.selecao
-            cor = QColor(CORES.selecao_vista if escolhida else CORES.petroleo if x.peca.tipo == "Barra"
+            cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else CORES.petroleo if x.peca.tipo == "Barra"
                          else CORES.ambar if x.peca.tipo in av.DETALHES else CORES.texto_secundario)
             if x.contorno and x.peca.tipo != av.PARAFUSOS:
                 fundo = QColor(cor)
@@ -353,7 +354,7 @@ class QuadroVista(QWidget):
         p.save()
         p.translate(base)
         p.rotate(ang)
-        p.setPen(QColor(CORES.texto if x.peca.id not in self.selecao else CORES.petroleo))
+        p.setPen(QColor(CORES.texto if x.peca.id not in self.selecao else CORES.vermelho if self.em_conjunto else CORES.petroleo))
         p.drawText(QPointF(-largo(texto) / 2, 0), texto)
         p.restore()
 

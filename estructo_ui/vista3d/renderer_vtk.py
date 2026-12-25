@@ -246,6 +246,7 @@ class RendererVTK:
         self.preselecao: str | None = None
         self.tipos_sem_escolha: frozenset[str] = frozenset()   # o clique e a pré-seleção atravessam esses tipos
         self.cores_vivas = False                 # metal colorido (por bitola): menos brilho branco, mais cor
+        self.cor_conjunto: tuple | None = None   # MET.26: o conjunto de fábrica inteiro escolhido
         self.cor_selecao: tuple | None = None    # None = COR_SELECAO; a janela da armadura troca no fundo escuro
         self.escondidos: frozenset[str] = frozenset()
         # quem entra no lote transparente além do estado do pavimento (o visualizador de esforços restringe a grelha a
@@ -508,6 +509,12 @@ class RendererVTK:
     def definir_selecao(self, ids: frozenset[str]) -> None:
         self.selecao = frozenset(ids)
         self._selecao_suja = True
+
+    def definir_cor_do_conjunto(self, cor: tuple | None) -> None:
+        """MET.26: a cor da seleção enquanto ela é um conjunto de fábrica inteiro; None volta à de sempre."""
+        if cor != self.cor_conjunto:
+            self.cor_conjunto = cor
+            self._selecao_suja = True
 
     def definir_cores_vivas(self, ligado: bool) -> None:
         """Acabamento do metal colorido (cor por bitola): refaz os lotes de metal."""
@@ -1264,7 +1271,8 @@ class RendererVTK:
         sel.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
                        if na_chave(p, self.selecao) and not na_chave(p, self.escondidos)
                        and self.estados.get(p.pavimento_id, NORMAL) != OCULTO}
-        cor = self.cor_selecao or (COR_SELECAO_FACE if self.selecao_contorno else COR_SELECAO)
+        propria = self.cor_conjunto or self.cor_selecao
+        cor = propria or (COR_SELECAO_FACE if self.selecao_contorno else COR_SELECAO)
         largura = LARGURA_ARESTA if self.selecao_contorno else LARGURA_ARESTA_SELECAO
         self._montar(sel, cor, largura, tuple(c * 0.45 for c in cor),
                      list(sel.prismas.values()))
@@ -1272,9 +1280,9 @@ class RendererVTK:
         if sel.solido is None:
             return
         sel.solido.PickableOff()       # só realce: o clique vai ao lote do pavimento (o esmaecido não conta, D-27)
-        if self.selecao_contorno and self.cor_selecao is None:
+        if self.selecao_contorno and propria is None:
             self._tingir_selecao(sel)
-        if self.cor_selecao is not None:
+        if propria is not None:
             sel.solido.GetProperty().SetAmbient(0.8)      # a cor de seleção própria acesa, quase sem sombra
         for ator in (sel.solido, sel.linhas):
             m = ator.GetMapper()
@@ -1365,9 +1373,9 @@ class RendererVTK:
             pr.RenderPointsAsSpheresOn()
             return ator
         if self.aparencia_trimble:
-            self._brilho_selecao = camada(COR_BRILHO_SELECAO, LARGURA_BRILHO_SELECAO, OPACIDADE_BRILHO_SELECAO)
+            self._brilho_selecao = camada(self.cor_conjunto or COR_BRILHO_SELECAO, LARGURA_BRILHO_SELECAO, OPACIDADE_BRILHO_SELECAO)
             self.ren_sobre.AddActor(self._brilho_selecao)
-        ator = camada(COR_SELECAO_CONTORNO, LARGURA_SELECAO_CONTORNO, 1.0)
+        ator = camada(self.cor_conjunto or COR_SELECAO_CONTORNO, LARGURA_SELECAO_CONTORNO, 1.0)
         self.ren_sobre.AddActor(ator)
         self._contorno_selecao = ator
 

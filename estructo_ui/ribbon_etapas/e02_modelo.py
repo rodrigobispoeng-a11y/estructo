@@ -46,7 +46,12 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("solda", "conjunto", "composta", "chapa", "fábrica", "multiple part", "weld")),
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
-                               palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")))),
+                               palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
+                               palavras=("filtro", "anexadas", "soldadas", "assembly", "vermelho", "fábrica")),
+                            _p("metalica.isolar_conjunto", "Isolar conjunto", "isolar", palavras=("filtro", "só o conjunto", "esconder")),
+                            _p("metalica.ocultar_conjunto", "Ocultar conjunto", "sel_ocultar", palavras=("filtro", "esconder")),
+                            _p("metalica.reexibir_pecas", "Reexibir peças", "mostrar_tudo", palavras=("mostrar", "desisolar", "conjunto")))),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),

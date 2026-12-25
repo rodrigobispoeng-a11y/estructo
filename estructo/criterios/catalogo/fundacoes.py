@@ -172,6 +172,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_coef_altura_util", "Blocos: coeficiente da altura útil do MBT (0 = d pela bitola do "
                       "tirante)", "Blocos sobre estacas", 0.9, 0.0, 1.0, "adimensional",
                       "COEFRED 0,90 do TQS: z = 0,9·(h − estaca no bloco − x/2); D-2365", _B_ESC, _BLOCOS),
+    # D-3122 (25/12/2026, BLOCO.LST da OBRA-8, 20 blocos): com o pilar fora do centro o TQS faz a mesma conta com ele no centro das
+    # estacas e a excentricidade como momento; 0 = só a treliça com a posição real (D-709, D-710)
+    DefinicaoCriterio("blocos_mbt_pilar_excentrico", "Blocos: MBT também com o pilar fora do centro das estacas (1 sim, 0 não)",
+                      "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: FEq com a excentricidade como momento; D-3122", _B_ESC, _BLOCOS),
     # D-2446 (22/12/2026, BLOCO.LST do TQS V26, 13 blocos): a área espraiada do nó sob o pilar não passa de 0,85 da largura
     DefinicaoCriterio("blocos_largura_no_superior", "Blocos: largura máxima do nó sob o pilar, fração da largura do "
                       "bloco (0 = sem limite)", "Blocos sobre estacas", 0.85, 0.0, 1.0, "adimensional",
@@ -273,6 +278,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
+                                   "blocos_mbt_pilar_excentrico",
                                    "blocos_largura_no_superior",
                                    "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min", "estacas_armadura_por",

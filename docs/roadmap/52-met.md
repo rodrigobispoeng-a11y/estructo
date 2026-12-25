@@ -36,7 +36,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 - [ ] MET.10 Resistência de parafuso, solda, furo, rasgamento e chumbador pela NBR 8800 (5.7, 6 e 6.7), que verifica o que a análise entrega;
   parafuso autoatarraxante (14762, 10.5)
-- [ ] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
+- [x] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
   colapso plástico, contra a solução exata
 - [ ] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas; protensão e atrito depois. Pronto com emenda, T e efeito de
   alavanca contra a conta da norma

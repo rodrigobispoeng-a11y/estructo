@@ -1,0 +1,317 @@
+"""MET.9l: a chapa que liga cada terça de perfil dobrado à viga ou ao banzo, com os esforços do pórtico (D-3324). Sem Qt.
+
+A cada nó em que a terça se apoia chegam as pontas dela, a da terça seguinte, quando são biapoiadas, e as correntes presas ali. A soma é o que a
+chapa leva à viga. As terças de uma macro, ou as avulsas do mesmo perfil, têm a mesma espessura de chapa: a do critério ou a menor da lista em que
+todos os suportes passam. As contas são as de `suporte_terca`.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.aco import ligacoes as lg
+from estructo.aco import suporte_terca as st
+from estructo.aco import terca_continua as tc
+from estructo.aco import terca_do_edificio as te
+from estructo.aco import verificacao_edificio as ve
+from estructo.aco.barra_carregada import Verificacao
+from estructo.aco.barras import NaoPrevisto
+from estructo.aco.materiais import DIAMETROS, Aco
+from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.secoes import SecaoAco, secao
+from estructo.criterios.catalogo.metalicas import CHAPA_AUTOMATICA, CHAPAS_DO_SUPORTE, SEM_PARAFUSO
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import perfis_metalicos as pf
+
+ACO, PERNA = "ASTM A36", 0.005
+LARGURA_MINIMA, ENTRE_PONTAS = 0.10, 0.010       # m; a segunda, entre as duas terças biapoiadas
+QUEM_APOIA = ("Viga de cobertura", "Banzo")      # antes das outras barras que chegam ao nó
+
+
+@dataclass
+class _NoDeApoio:
+    tercas: list                                 # BarraMetalica, uma ou duas
+    pontas: tuple[st.Ponta, ...]
+    forcas: np.ndarray                           # combinação × ponta × (p, t, a) de `suporte_terca`
+    nomes: list[str]
+    viga: SecaoAco | None
+    aco_da_viga: Aco | None
+    na_ponta: bool
+    eixos: tuple[np.ndarray, np.ndarray, np.ndarray]        # da terça: comprimento, largura e altura
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def largura(self) -> float:
+        """Da chapa (m), de 10 em 10 mm."""
+        lateral = max(max(2 * q.diametro, lg.borda_minima(q.diametro * 1000) / 1000) + abs(q.x) for q in self.pontas)
+        return max(LARGURA_MINIMA, math.ceil(200 * lateral - 1e-6) / 100)
+
+
+@dataclass
+class _SemConta:
+    """O nó em que o suporte não pôde ser verificado."""
+    tercas: list
+    motivo: str
+
+
+@dataclass
+class _Grupo:
+    nome: str
+    nos: list[_NoDeApoio | _SemConta] = field(default_factory=list)
+
+
+class _Leitor:
+    def __init__(self, v):
+        self.v, self.j = v, v._juncoes
+        self.onde: dict[str, tuple[int, int, int]] = {}              # barra → (peça, primeira e última estação)
+        for k in range(len(v.pecas)):
+            for i, e in enumerate(v._estacoes[k][0]):
+                peca, a, _b = self.onde.get(e.barra, (k, i, i))
+                self.onde[e.barra] = (peca, a, i)
+        self._esf: dict[int, np.ndarray] = {}
+        d, f = v._parafusos_das_tercas(), v._v
+        self.parafusos, self.folga = d, f("metalicas_suporte_folga") / 1000
+        self.nomes = [*v._nomes, *v._nomes_locais]
+
+    def esforcos(self, k: int) -> np.ndarray:
+        """Todas as combinações da peça e, no fim, as da sucção local, na mesma ordem em todas as peças."""
+        if k not in self._esf:
+            v, esf = self.v, self.v._esforcos(k)
+            if k not in v._acrescimo and len(v._repetidas):
+                esf = np.concatenate([esf, esf[v._repetidas] + np.tensordot(v._fatores_locais, v._em_local[k], axes=(1, 0))])
+            self._esf[k] = esf
+        return self._esf[k]
+
+    def no_no(self, b, no: str) -> np.ndarray:
+        """Combinação × 3: a força que a barra faz no nó, nos eixos globais. A tração puxa o nó para dentro da barra."""
+        k, i, f = self.onde[b.id]
+        no_inicio = self.j.raiz(b.no_i) == no
+        esf = self.esforcos(k)[:, i, :3] if no_inicio else -self.esforcos(k)[:, f, :3]
+        return esf @ np.array(self.j.eixos[b.id], float)
+
+    # --- nós --------------------------------------------------------------------------------------------------------
+    def nos(self) -> list[_NoDeApoio]:
+        saida, vistos = [], set()
+        for p in self.v.pecas:
+            if p.tipo != "Terça" or pf.perfil(p.perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+                continue
+            for b in p.barras:
+                for no in (self.j.raiz(b.no_i), self.j.raiz(b.no_j)):
+                    if no not in vistos and (apoios := self._apoios(no, b)):
+                        vistos.add(no)
+                        saida.append(self._ler(no, apoios))
+        return saida
+
+    def _apoios(self, no: str, terca) -> list:
+        """As vigas, os banzos e os pilares em que a terça se apoia no nó, os de cobertura primeiro."""
+        ident, eixo = terca.origem[0].elemento_id, self.j.direcao(terca)
+        achados = [b for b in self.j.outras(no, ident) if self.j.funcao(b) not in ("Terça", *bm.SECUNDARIAS, *bm.PASSAM)
+                   and abs(float(np.dot(self.j.direcao(b), eixo))) < 0.87]
+        return sorted(achados, key=lambda b: (self.j.funcao(b) not in QUEM_APOIA, abs(self.j.direcao(b)[2])))
+
+    def _ler(self, no: str, apoios) -> _NoDeApoio | _SemConta:
+        por_terca = defaultdict(list)
+        for b in self.j.chegam[no]:
+            if self.j.funcao(b) == "Terça" and b.id in self.onde:
+                por_terca[b.origem[0].elemento_id].append(b)
+        try:
+            return self._somar(no, apoios, por_terca)
+        except NaoPrevisto as motivo:
+            return _SemConta([self.j.elementos[i] for i in por_terca], str(motivo))
+
+    def _somar(self, no: str, apoios, por_terca: dict[str, list]) -> _NoDeApoio:
+        if len(por_terca) > 2 or len(por_terca) == 2 and any(len(bs) > 1 for bs in por_terca.values()):
+            raise NaoPrevisto("chegam mais de duas pontas de terça ao mesmo suporte")
+        pecas = [self.v.pecas[self.onde[bs[0].id][0]] for bs in por_terca.values()]
+        for p in pecas:
+            if p.motivo:
+                raise NaoPrevisto(p.motivo)
+        x, largura, altura = (np.array(e, float) for e in self.j.eixos[next(iter(por_terca.values()))[0].id])
+        viga, avisos = apoios[0], self._de_pe(apoios, altura)
+        correntes = sum((self.no_no(b, no) for b in self.j.chegam[no] if self.j.funcao(b) == bm.CORRENTE and b.id in self.onde),
+                        np.zeros((len(self.nomes), 3)))
+        tercas, pontas, forcas = [], [], []
+        for (ident, bs), peca in zip(por_terca.items(), pecas, strict=True):
+            e = self.j.elementos[ident]
+            lado = 0 if len(por_terca) == 1 else 1 if self._depois(bs[0], no, x) else -1
+            tercas.append(e)
+            pontas.append(self._ponta(peca, e, bs, no, lado))
+            forcas.append(sum(self.no_no(b, no) for b in bs) + correntes / len(por_terca))
+        forcas, nomes = self._alternadas([(p, bs[0]) for p, bs in zip(pecas, por_terca.values(), strict=True)], no, np.stack(forcas, axis=1))
+        # nos eixos da primeira terça; `p` para baixo
+        forcas = np.stack([-(forcas @ altura), forcas @ largura, forcas @ x], axis=2)
+        s, aco = self._viga(viga)
+        return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
+                          (x, largura, altura), avisos)
+
+    def _de_pe(self, apoios, altura) -> tuple[str, ...]:
+        """A chapa acompanha a alma da terça: a conta vale com a alma de pé sobre a viga. Na cumeeira, a referência é a média das duas águas."""
+        viga = np.array(self.j.direcao(apoios[0]), float)
+        if abs(viga[2]) > 0.7:                                      # apoiada no topo de um pilar
+            return ()
+        media, planta = np.zeros(3), viga[:2] / np.linalg.norm(viga[:2])
+        for b in apoios:
+            d = np.array(self.j.direcao(b), float)
+            if self.j.funcao(b) == self.j.funcao(apoios[0]) and abs(d[:2] @ planta) > 0.98 * np.linalg.norm(d[:2]) and abs(d[2]) <= 0.7:
+                media += d if d[:2] @ planta > 0 else -d
+        inclinada = abs(float(media @ altura)) / float(np.linalg.norm(media))
+        if inclinada > 0.5:
+            raise NaoPrevisto("a alma da terça não está de pé sobre a viga")
+        return ("A alma da terça não é perpendicular à viga: a conta vale com a chapa no plano da alma.",) if inclinada > 0.05 else ()
+
+    def _perto_da_ponta(self, viga, no: str, limite: float) -> bool:
+        """5.7.2 e 5.7.3 da NBR 8800: se uma das extremidades da viga fica a menos de `limite` (m) do nó. A viga acaba onde
+        muda a peça, também na que segue adiante depois da emenda."""
+        eixo = np.array(self.j.direcao(viga), float)
+        for sentido in (eixo, -eixo):
+            n, falta = no, limite
+            while falta > 1e-6:
+                b = next((b for b in self.j.chegam[n] if b.origem[0].elemento_id == viga.origem[0].elemento_id and self._sai(b, n, sentido)), None)
+                if b is None:
+                    return True
+                falta -= math.dist(self.j.xyz[b.no_i], self.j.xyz[b.no_j])
+                n = self.j._na_outra_ponta(b, n)
+        return False
+
+    def _sai(self, b, no: str, sentido) -> bool:
+        """Se a barra segue do nó nesse sentido."""
+        return (1.0 if self.j.raiz(b.no_i) == no else -1.0) * float(np.dot(self.j.direcao(b), sentido)) > 0.98
+
+    def _depois(self, b, no: str, x) -> bool:
+        """Se a terça sai do nó no sentido de `x`."""
+        sentido = 1.0 if self.j.raiz(b.no_i) == no else -1.0
+        return sentido * float(np.dot(self.j.direcao(b), x)) > 0
+
+    def _ponta(self, p, e, bs, no: str, lado: int) -> st.Ponta:
+        d = self.parafusos
+        perfis, aco = (secao(p.perfil),), self.v._aco_do(p.perfil)
+        if p.continua is not None:                                  # os furos dela já estão na conta da terça
+            s = self._abscissa(p, bs[0], no)
+            perfis, aco = tuple(secao(n) for a, b, n in bm.pecas_da_linha(e, p.perfil) if a - 1e-3 <= s <= b + 1e-3), None
+        return st.Ponta(perfis, d.diametro, d.classe, d.no_suporte, 0.0, lado * (d.borda + ENTRE_PONTAS / 2), d.borda, aco)
+
+    def _abscissa(self, p, b, no: str) -> float:
+        i = next(i for i, q in enumerate(p.barras) if q.id == b.id)
+        return p.x[i] if self.j.raiz(b.no_i) == no else p.x[i + 1]
+
+    def _alternadas(self, tercas, no: str, forcas):
+        """Repete as combinações sem vento com a carga variável em vãos alternados de cada terça contínua que chega ao nó, como na conta dela.
+        `tercas`: a peça e uma barra dela no nó; `forcas`: combinação × terça × 3, nos eixos globais."""
+        opcoes = [[("", np.zeros(3)), *self._mudancas(p, b, no)] for p, b in tercas]
+        com, partes, nomes = ve._sem_vento(self.v.ultimas), [forcas], list(self.nomes)
+        for quais in itertools.islice(itertools.product(*opcoes), 1, None):
+            muda = np.stack([m for _nome, m in quais])
+            onde = " e ".join(dict.fromkeys(nome for nome, _m in quais if nome))
+            for i, f in com.items():
+                partes.append(forcas[i:i + 1] + f * muda)
+                nomes.append(f"{self.nomes[i]}, {onde}")
+        return np.concatenate(partes), nomes
+
+    def _mudancas(self, p, b, no: str) -> list[tuple[str, np.ndarray]]:
+        """O que muda na força da terça contínua no nó (eixos globais, variável característica) em cada arranjo de vãos carregados."""
+        if p.continua is None:
+            return []
+        v = self.v
+        x, s = v._estacoes[self.onde[b.id][0]][1], self._abscissa(p, b, no)
+        x = x[te.em_pares(x)]
+        t = te.montar(p.continua, secao(p.perfil), v._aco_do(p.perfil), te.Parafusos(), extremo=secao(v._extremo(p)))
+        onde = min(t.linha.apoios, key=lambda a: abs(a - s))
+        _x, largura, altura = (np.array(e, float) for e in self.j.eixos[b.id])
+        return [(qual, -tc._salto(x, mais.vy, onde) * altura - tc._salto(x, mais.vx, onde) * largura)
+                for qual, mais in te.acrescimos(p.continua, t, x, todos=True).items()]
+
+    def _viga(self, b) -> tuple[SecaoAco | None, Aco | None]:
+        """A seção da viga, para a mesa e a alma dela: só a I de pé."""
+        nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
+        if not nome or getattr(e, "angulo", 0.0) or abs(self.j.direcao(b)[2]) > 0.7 or secao(nome).forma != "I":
+            return None, None
+        return secao(nome), self.v._aco_do(nome)
+
+
+# --- dimensionamento ------------------------------------------------------------------------------------------------
+def _chapa(n: _NoDeApoio, espessura: float, folga: float) -> st.Suporte:
+    perna = max(PERNA, lg.perna_minima(espessura * 1000) / 1000)
+    altura = max(st.altura_automatica(q, folga) for q in n.pontas)
+    return st.Suporte(buscar_aco(ACO), espessura, n.largura, altura, folga, perna)
+
+
+def _verificar(n: _NoDeApoio, espessura: float, folga: float) -> dict[str, Verificacao]:
+    return st.verificar(_chapa(n, espessura, folga), n.pontas, *(n.forcas[:, :, q] for q in range(3)), n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta)
+
+
+def suportes(v) -> list:
+    """`v`: o `Verificador` do edifício. Um `SuporteVerificado` por macro de terças e tamanho de chapa."""
+    escolha = v._v("metalicas_suporte_chapa")
+    if escolha == SEM_PARAFUSO or v._v("metalicas_terca_parafuso") == SEM_PARAFUSO or not v.pecas:
+        return []
+    leitor, grupos = _Leitor(v), {}
+    for n in leitor.nos():
+        macro = cj.da_barra(leitor.j.ed, n.tercas[0].id)
+        chave, nome = (macro.id, macro.nome) if macro is not None else (n.tercas[0].perfil, f"terças {n.tercas[0].perfil}")
+        grupos.setdefault(chave, _Grupo(nome)).nos.append(n)
+    saida = []
+    for g in grupos.values():
+        v.checar()
+        saida += _do_grupo(g, escolha, leitor)
+    return saida
+
+
+def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
+    lista = [t for nome, t in CHAPAS_DO_SUPORTE if escolha in (CHAPA_AUTOMATICA, nome)]
+    sem_conta, por_tamanho, feitos, espessura = [], defaultdict(list), defaultdict(list), lista[0]
+    for n in g.nos:
+        if isinstance(n, _NoDeApoio):
+            try:
+                r, s = _verificar(n, espessura, leitor.folga), _chapa(n, espessura, leitor.folga)
+            except NaoPrevisto as motivo:
+                n = _SemConta(n.tercas, str(motivo))
+            else:
+                feitos[(s.largura, s.altura)].append(r)
+                por_tamanho[(s.largura, s.altura)].append(n)
+        if isinstance(n, _SemConta):
+            sem_conta.append(n)
+    for t in lista[1:]:
+        if all(q.ok for lado in feitos.values() for r in lado for q in r.values()):
+            break
+        try:
+            feitos, espessura = {k: [_verificar(n, t, leitor.folga) for n in nos] for k, nos in por_tamanho.items()}, t
+        except NaoPrevisto:                                         # a mais grossa não cabe: fica a última que coube
+            break
+    saida = [_juntar(g.nome, nos, feitos[k], espessura, leitor) for k, nos in sorted(por_tamanho.items())]
+    por_motivo = defaultdict(list)
+    for n in sem_conta:
+        por_motivo[n.motivo].append(n)
+    for motivo, nos in por_motivo.items():
+        saida.append(_resultado(g.nome, tuple(dict.fromkeys(e.id for n in nos for e in n.tercas)), "Chapa do suporte", len(nos), motivo=motivo))
+    return saida
+
+
+def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], t: float, leitor: _Leitor):
+    pior, quem = {}, {}
+    for n, r in zip(nos, feitos, strict=True):
+        for chave, q in r.items():
+            if chave not in pior or q.aproveitamento > pior[chave].aproveitamento:
+                pior[chave], quem[chave] = q, n
+    s, d = _chapa(nos[0], t, leitor.folga), leitor.parafusos
+    verificacoes = ve._em_ordem(pior)
+    n = quem[verificacoes[0].nome] if verificacoes else nos[0]
+    mm = " × ".join(f"{1000 * x:.0f}" for x in (s.largura, s.altura)) + f" × {1000 * t:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    parafuso = next(nome for nome, x in DIAMETROS if abs(x - d.diametro) < 1e-9)
+    por_terca = f"{d.no_suporte} parafuso{'s' if d.no_suporte > 1 else ''} {d.classe} de {parafuso}" + (" em cada terça" if len(nos[0].pontas) > 1 else "")
+    avisos = [f"Chapa de pé soldada na viga, com {1000 * s.folga:.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
+              f"Suporte mais solicitado: {' e '.join(e.nome for e in n.tercas)}."]
+    if any(x.viga is None for x in nos):
+        avisos.append("A mesa e a alma de quem recebe a chapa só são verificadas na viga I de pé.")
+    avisos += dict.fromkeys(a for x in nos for a in x.avisos)
+    ids = tuple(dict.fromkeys(e.id for x in (n, *nos) for e in x.tercas))
+    return _resultado(nome, ids, f"Chapa {mm} mm", len(nos), tuple(verificacoes), avisos=tuple(avisos), altura=s.altura)
+
+
+def _resultado(nome: str, ids: tuple[str, ...], chapa: str, quantos: int, verificacoes=(), avisos=(), motivo: str = "", altura: float = 0.0):
+    return ve.SuporteVerificado(ids[0], f"Suportes de {nome}", ve.SUPORTE, chapa, ACO, altura, (0.0, 0.0), 0.0, (), verificacoes=verificacoes,
+                                motivo=motivo, avisos=avisos, banzos=ids[1:], quantos=quantos)

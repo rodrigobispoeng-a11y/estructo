@@ -28,7 +28,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
-from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_TELHA, TELHA_COM_ANEXO_F
+from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_PARAFUSO, SEM_TELHA, TELHA_COM_ANEXO_F
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
@@ -41,6 +41,7 @@ COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
 PILAR_TRELICADO = "Pilar treliçado"
+SUPORTE = "Suporte de terça"
 CURTO = 0.01                                 # m: a resistência do banzo sem flambagem da barra
 SEGURA = 0.3                                 # cosseno: a barra da alma a menos disto do eixo da seção não segura a flambagem nele
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
@@ -95,10 +96,17 @@ class PerfilVerificado:
         return rgp.ATENDE if self.ok else rgp.NAO_ATENDE if self.verificado else rgp.SEM_DIMENSIONAMENTO
 
 
+@dataclass(frozen=True)
+class SuporteVerificado(PerfilVerificado):
+    """MET.9l: as chapas de suporte iguais das terças de uma macro; `perfil` é a chapa e `banzos`, as outras terças."""
+    quantos: int = 0
+
+
 @dataclass
 class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    suportes: list[SuporteVerificado] = field(default_factory=list)         # à parte: não entram no aproveitamento do perfil
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -107,6 +115,11 @@ class ResultadoMetalicas:
     @property
     def sem_verificacao(self) -> list[PerfilVerificado]:
         return [p for p in self.perfis if not p.verificado]
+
+    @property
+    def suportes_a_ver(self) -> list[SuporteVerificado]:
+        """Os que não atendem ou não foram verificados."""
+        return [s for s in self.suportes if not s.ok]
 
     def por_elemento(self) -> dict[str, float]:
         """O maior aproveitamento de cada elemento verificado."""
@@ -762,12 +775,14 @@ class Verificador:
         self._local = (local, cm.resolver_casos(local)) if local is not None else (None, {})
         em_local = np.stack([np.asarray(cm.esforcos_em_bloco(local, self._local[1][c.id], grupos)) for c in local.casos]) if local is not None else None
         self._estacoes, i, g = [], 0, 0
+        self._em_local: list = []                                # peça → caso da sucção local × estação × 6
         self._acrescimo: dict[int, np.ndarray] = {}              # terça → caso da sucção local × estação × 6
         for p in self.pecas:
             meus = grupos[g:g + len(p.barras)]
             ests = [e for _b, es in meus for e in es]
             x = np.array([p.x[k] + e.x for k, (_b, es) in enumerate(meus) for e in es])
             self._estacoes.append((ests, x, blocos[:, i:i + len(ests)]))
+            self._em_local.append(em_local[:, i:i + len(ests)] if em_local is not None else None)
             if p.tipo in NAS_TELHAS and em_local is not None and np.abs(em_local[:, i:i + len(ests)]).max() > 1e-6:
                 self._acrescimo[len(self._estacoes) - 1] = em_local[:, i:i + len(ests)]
             g += len(p.barras)
@@ -983,6 +998,9 @@ class Verificador:
                      passos, math.inf if fora.any() else None)
         return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda v: (v.nome == "Esbeltez" and v.ok, -v.aproveitamento))))
 
+    def _aco_do(self, perfil: str) -> Aco:
+        return buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(perfil).familia]))
+
     def _com(self, k: int, perfil: str) -> tuple[_Peca, Aco, float]:
         """(peça com o perfil pedido, aço dele, fator da descida pela inércia)."""
         p, fator = self.pecas[k], 1.0
@@ -994,7 +1012,7 @@ class Verificador:
                 de, para = (secao(self._extremo(q)) for q in (p, replace(p, perfil=perfil)))
                 fator = max(fator, de.ix / para.ix, de.iy / para.iy if getattr(p.elemento, "angulo", 0.0) else 0.0)
             p = replace(p, perfil=perfil)
-        return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
+        return p, self._aco_do(p.perfil), fator
 
     @staticmethod
     def _extremo(p: _Peca) -> str:
@@ -1036,6 +1054,8 @@ class Verificador:
             for v in te.flechas(t, p.continua, [c.nome for c in raras], x, desce, forcas, _sem_vento(self.raras),
                                 self._v("metalicas_flecha_cobertura"), fator).itens.values():
                 pior(v)
+        if self._v("metalicas_terca_parafuso") != SEM_PARAFUSO and self._v("metalicas_suporte_chapa") == SEM_PARAFUSO:
+            notas = [*notas, "A chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas."]
         return pior.itens, notas
 
     def _por_flecha(self, k: int, p: _Peca, fator: float, pior: _Pior) -> None:
@@ -1141,8 +1161,9 @@ class Verificador:
         return PerfilVerificado(**dados, verificacoes=_em_ordem(pior), avisos=(*notas, *p.notas))
 
     def resultado(self) -> ResultadoMetalicas:
+        from estructo.aco.suportes_do_edificio import suportes
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos, suportes(self))
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

@@ -121,14 +121,14 @@ def _interno(t: tc._Terca) -> SecaoAco:
     return t.perfis[t.linha.inercias.index(1.0)]
 
 
-def acrescimos(c: Continua, t: tc._Terca, x: np.ndarray) -> dict[str, bc.Esforcos]:
+def acrescimos(c: Continua, t: tc._Terca, x: np.ndarray, todos: bool = False) -> dict[str, bc.Esforcos]:
     """O que muda na carga variável (característica) quando ela sai dos outros vãos, na viga contínua sobre apoios fixos. `wy`, `wx`: flecha·EI do
-    perfil interno."""
+    perfil interno. `todos`: também os arranjos espelhados da linha simétrica, para a conta de cada apoio."""
     if not c.variavel:
         return {}
     linha, s = t.linha, _interno(t)
     vaos, nas_mesas = linha.vaos, replace(linha, inercias=tuple(p.iy / s.iy for p in t.perfis))
-    simetrica = all(abs(a - b) < 1e-6 for a, b in zip((*vaos, *linha.inercias), (*reversed(vaos), *reversed(linha.inercias)), strict=True)) and len(linha.balancos) != 1 and all(
+    simetrica = not todos and all(abs(a - b) < 1e-6 for a, b in zip((*vaos, *linha.inercias), (*reversed(vaos), *reversed(linha.inercias)), strict=True)) and len(linha.balancos) != 1 and all(
         abs(a[0] - b[1]) + abs(a[1] - b[0]) < 1e-6 for a, b in zip(linha.transpasses, reversed(linha.transpasses), strict=True))
     qy, qx = c.variavel * c.altura[2], c.variavel * c.largura[2]
     dentro = x.copy()
@@ -199,9 +199,7 @@ def notas(t: tc._Terca, variavel: float) -> list[str]:
         motivos = {i + 1: m for i in range(len(t.perfis)) if (m := _sem_anexo_f(t, i))}
         iguais = len(motivos) == len(t.perfis) and len(set(motivos.values())) == 1
         texto += notas_da_telha(d.succao_na_telha, next(iter(motivos.values())) if iguais else "; ".join(f"no vão {k}, {m}" for k, m in motivos.items()))
-    if d.parafuso_diametro:
-        texto.append("Parafusos na alma: a chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas.")
-    else:
+    if not d.parafuso_diametro:
         texto.append("Os parafusos do transpasse e do suporte não estão verificados.")
     return texto
 

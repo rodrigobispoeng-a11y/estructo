@@ -1,0 +1,221 @@
+"""Painel das macros da estrutura metálica na vista de trabalho (MET.20d): os parâmetros da que vai ser criada ou da escolhida no desenho.
+
+Como no Advance Steel, a macro nasce com os valores do painel e se muda por ele depois. O painel não toca no modelo: avisa a janela.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+                               QWidget)
+
+from estructo.modelo import barras_de_aco as ba
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo_ui.barra_opcoes import ligar_familia
+from estructo_ui.entrada import CampoEscolha, CampoNumerico
+
+DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
+            cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
+            cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa"}
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes"}
+COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
+        cj.PILAR: "Marque a base e o topo do pilar.",
+        cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
+        cj.TERCAS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos.",
+        cj.COBERTURA: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos.",
+        cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
+        cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
+        cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
+ESCOLHA = {cj.CORRENTES: "Escolha terças."}
+
+
+class _CampoPerfil(QWidget):
+    mudou = Signal()
+
+    def __init__(self, valor: str) -> None:
+        super().__init__()
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(0, 0, 0, 0)
+        familia = ba.familia_de(valor)
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], familia),
+                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia)], valor)}
+        ligar_familia(self.campos)
+        self.campos["familia"].setMinimumWidth(84)
+        self.campos["familia"].setToolTip("Série")
+        self.campos["perfil"].setMinimumWidth(120)
+        linha.addWidget(self.campos["familia"], 2)
+        linha.addWidget(self.campos["perfil"], 3)
+        self.campos["perfil"].escolhaAlterada.connect(lambda _v: self.mudou.emit())
+
+    def valor(self) -> str:
+        return self.campos["perfil"].valor()
+
+    def definir(self, valor: str) -> None:
+        familia = ba.familia_de(valor)
+        self.campos["familia"].definir_valor(familia)
+        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], valor)
+
+
+class PainelMacro(QFrame):
+    mudou = Signal()                 # um parâmetro mudou: refazer a prévia
+    aplicar = Signal()
+    soltar = Signal()
+    apagar = Signal()
+    fechar = Signal()
+
+    def __init__(self, pai=None) -> None:
+        super().__init__(pai)
+        self.setMinimumWidth(340)
+        self.tipo = ""
+        self.guardados = {t: cj.padroes(t) for t in cj.TIPOS}         # os últimos usados de cada macro, para a próxima
+        self.campos: dict[str, QWidget] = {}
+        self._rotulos: dict[str, QLabel] = {}
+        self._calado = False
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(10, 8, 10, 8)
+        topo = QHBoxLayout()
+        self.titulo = QLabel()
+        self.titulo.setStyleSheet("font-weight: 600; font-size: 14px")
+        fechar = QPushButton("Fechar", flat=True, toolTip="Volta a selecionar (Esc)")
+        fechar.clicked.connect(self.fechar)
+        topo.addWidget(self.titulo, 1)
+        topo.addWidget(fechar)
+        self.como = QLabel(wordWrap=True)
+        self.rolagem = QScrollArea(widgetResizable=True)
+        self.rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.resumo = QLabel(wordWrap=True)
+        botoes = QHBoxLayout()
+        self.botao_aplicar = QPushButton("Criar", default=True)
+        self.botao_soltar = QPushButton("Soltar barras", toolTip="As barras ficam e deixam de seguir os parâmetros da macro")
+        self.botao_apagar = QPushButton("Apagar", toolTip="Apaga a macro com todas as barras dela")
+        for botao, sinal in ((self.botao_aplicar, self.aplicar), (self.botao_soltar, self.soltar), (self.botao_apagar, self.apagar)):
+            botao.clicked.connect(sinal)
+            botoes.addWidget(botao)
+        coluna.addLayout(topo)
+        coluna.addWidget(self.como)
+        coluna.addWidget(self.rolagem, 1)
+        coluna.addWidget(self.resumo)
+        coluna.addLayout(botoes)
+
+    # --- montagem -------------------------------------------------------------------------------------------------
+    def abrir(self, tipo: str, conjunto=None) -> None:
+        """Os parâmetros da macro que vai ser criada ou, com `conjunto`, os dela."""
+        self._calado = True
+        if tipo != self.tipo:
+            self._montar(tipo)
+        self._escrever({**cj.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
+        self._calado = False
+        self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
+        self.como.setText("Mude os valores e aplique. Barra mudada à mão volta a seguir a macro." if conjunto is not None else COMO[tipo])
+        self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
+        self.botao_soltar.setVisible(conjunto is not None)
+        self.botao_apagar.setVisible(conjunto is not None)
+        self._mostrar_os_que_valem()
+
+    def _montar(self, tipo: str) -> None:
+        self.tipo, self.campos, self._rotulos, self._grupos = tipo, {}, {}, {}
+        corpo = QWidget()
+        grade = QGridLayout(corpo)
+        grade.setContentsMargins(0, 4, 6, 4)
+        grade.setColumnStretch(1, 1)
+        grupo, linha = "", 0
+        for p in cj.PARAMETROS[tipo]:
+            if p.grupo != grupo:
+                grupo = p.grupo
+                titulo = QLabel(grupo)
+                titulo.setStyleSheet("font-weight: 600; margin-top: 6px")
+                grade.addWidget(titulo, linha, 0, 1, 2)
+                linha += 1
+            campo = self._campo(p)
+            campo.setToolTip(p.ajuda)
+            rotulo = QLabel(p.rotulo, toolTip=p.ajuda)
+            grade.addWidget(rotulo, linha, 0)
+            grade.addWidget(campo, linha, 1)
+            self.campos[p.chave], self._rotulos[p.chave] = campo, rotulo
+            linha += 1
+        grade.setRowStretch(linha, 1)
+        self.rolagem.setWidget(corpo)
+
+    def _largura(self) -> None:
+        """A dos campos inteiros: a lista só rola na vertical."""
+        corpo = self.rolagem.widget()
+        if corpo is not None:
+            corpo.ensurePolished()
+            corpo.layout().activate()
+            self.rolagem.setMinimumWidth(corpo.minimumSizeHint().width() + self.rolagem.verticalScrollBar().sizeHint().width() + 4)
+            self.setMinimumWidth(max(self.minimumWidth(), self.rolagem.minimumWidth() + 20))       # não encolhe ao trocar de macro
+
+    def showEvent(self, ev) -> None:  # noqa: N802
+        super().showEvent(ev)
+        self._largura()
+
+    def _campo(self, p) -> QWidget:
+        if p.perfil:
+            campo = _CampoPerfil(p.padrao)
+            campo.mudou.connect(self._ao_mudar)
+        elif p.opcoes:
+            campo = CampoEscolha([(o, o) for o in p.opcoes], p.padrao)
+            campo.escolhaAlterada.connect(lambda _v: self._ao_mudar())
+        elif isinstance(p.padrao, bool):
+            campo = QCheckBox(checked=p.padrao)
+            campo.toggled.connect(lambda _v: self._ao_mudar())
+        elif p.inteiro:
+            campo = QSpinBox(minimum=int(p.minimo), maximum=int(p.maximo), value=p.padrao)
+            campo.valueChanged.connect(lambda _v: self._ao_mudar())
+        elif p.grandeza:
+            campo = CampoNumerico(p.grandeza, p.padrao, minimo=p.minimo, maximo=p.maximo, casas=p.casas, **({"unidade": p.unidade} if p.unidade else {}))
+            campo.valorAlterado.connect(lambda _v: self._ao_mudar())
+        else:
+            campo = QLineEdit(p.padrao)
+            campo.textChanged.connect(lambda _v: self._ao_mudar())
+        return campo
+
+    # --- valores --------------------------------------------------------------------------------------------------
+    def valores(self) -> dict:
+        saida = {}
+        for chave, c in self.campos.items():
+            saida[chave] = (c.isChecked() if isinstance(c, QCheckBox) else c.value() if isinstance(c, QSpinBox) else c.text().strip()
+                            if isinstance(c, QLineEdit) else c.valor())
+        return saida
+
+    def valido(self) -> bool:
+        valem = cj.valendo(self.tipo, self.valores())
+        return all(c.valido() for k, c in self.campos.items() if k in valem and isinstance(c, CampoNumerico))
+
+    def _escrever(self, valores: dict) -> None:
+        for chave, c in self.campos.items():
+            v = valores[chave]
+            if isinstance(c, _CampoPerfil):
+                c.definir(v)
+            elif isinstance(c, QCheckBox):
+                c.setChecked(v)
+            elif isinstance(c, QSpinBox):
+                c.setValue(int(v))
+            elif isinstance(c, QLineEdit):
+                c.setText(str(v))
+            else:
+                if isinstance(c, CampoEscolha):
+                    c.trocar_opcoes([(o, o) for o in cj.opcoes(self.tipo, chave, valores)], v)
+                c.definir_valor(v)
+
+    def _ao_mudar(self) -> None:
+        if not self._calado:
+            self._mostrar_os_que_valem()
+            self.mudou.emit()
+
+    def _mostrar_os_que_valem(self) -> None:
+        """Esconde o que não conta e troca as listas que dependem de outro campo."""
+        v = self.valores()
+        for p in cj.PARAMETROS[self.tipo]:
+            lista = cj.opcoes(self.tipo, p.chave, v)
+            campo = self.campos[p.chave]
+            if p.opcoes and lista != p.opcoes or p.opcoes and campo.count() != len(lista):
+                self._calado, antes = True, self._calado
+                campo.trocar_opcoes([(o, o) for o in lista], v[p.chave] if v[p.chave] in lista else lista[0])
+                self._calado = antes
+        valem = cj.valendo(self.tipo, self.valores())
+        for chave, campo in self.campos.items():
+            campo.setVisible(chave in valem)
+            self._rotulos[chave].setVisible(chave in valem)
+        if self.isVisible():
+            self._largura()

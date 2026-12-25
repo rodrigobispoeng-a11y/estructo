@@ -74,7 +74,8 @@ class Parafusos:
     borda: float = 0.04
 
 
-def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos) -> tc._Terca:
+def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos, telha: bool = False, anexo_f: bool = False) -> tc._Terca:
+    """`telha`: segura a mesa de cima ao longo da linha; `anexo_f`: e vale o Anexo F na sucção (D-3321)."""
     if not do.e_dobrada(s) or s.forma not in ("U", "Ue"):
         raise ba.NaoPrevisto("o transpasse é para terça de perfil U ou Ue dobrado")
     linha = c.linha()
@@ -88,7 +89,7 @@ def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos) -> tc._Terc
         raise ba.NaoPrevisto("os transpasses não cabem no vão")
     d = bc.DadosBarra(perfil=s.nome, esquema=bc.CONTINUA, numero_vaos=len(linha.vaos), vao=max(linha.vaos), parafuso_diametro=parafusos.diametro,
                       parafuso_classe=parafusos.classe, parafusos_ponta=parafusos.na_ponta, parafusos_suporte=parafusos.no_suporte,
-                      parafuso_borda=parafusos.borda)
+                      parafuso_borda=parafusos.borda, mesa_contida=telha, succao_na_telha=anexo_f)
     return tc._Terca(d, (s,) * len(linha.vaos), aco, linha, c.travados, c.flambagem(), True)
 
 
@@ -147,6 +148,25 @@ def verificar(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, esf: n
     return pior, notas(t, c.variavel)
 
 
+def notas_da_telha(anexo_f: bool, motivo: str) -> list[str]:
+    """`motivo`: por que o Anexo F não valeu; vazio quando valeu."""
+    if not anexo_f:
+        return ["A telha segura a mesa de cima (critério do edifício). Na sucção vale a flambagem lateral entre travamentos."]
+    if motivo:
+        return [f"A telha segura a mesa de cima (critério do edifício). Sucção sem o Anexo F: {motivo}."]
+    return ["A telha segura a mesa de cima (critério do edifício). Na sucção vale a maior resistência entre a flambagem lateral e o Anexo F da "
+            "NBR 14762. Confira a telha, os parafusos dela e o travamento das duas mesas nos apoios (F.1)."]
+
+
+def _sem_anexo_f(t: tc._Terca, i: int) -> str:
+    try:
+        if t.d.succao_na_telha:
+            tc._sob_telha(t, i)
+    except ba.NaoPrevisto as motivo:
+        return str(motivo)
+    return ""
+
+
 def notas(t: tc._Terca, variavel: float) -> list[str]:
     def m(v: float) -> str:
         return f"{v:.2f}".replace(".", ",")
@@ -157,6 +177,9 @@ def notas(t: tc._Terca, variavel: float) -> list[str]:
     if variavel:
         texto.append("Sobrecarga em vãos alternados: só nas combinações sem vento.")
     d = t.d
+    if d.mesa_contida:
+        motivos = dict.fromkeys(filter(None, (_sem_anexo_f(t, i) for i in range(len(t.perfis)))))
+        texto += notas_da_telha(d.succao_na_telha, "; ".join(motivos))
     if d.parafuso_diametro:
         texto.append("Parafusos na alma: a chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas.")
     else:

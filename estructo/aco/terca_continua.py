@@ -360,10 +360,12 @@ def _anexo_f(t: _Terca, i: int) -> ba.Resistencia | None:
 
 def _sob_telha(t: _Terca, i: int) -> ba.Resistencia:
     """Anexo F no vão `i`, com o R das contínuas quando os vãos vizinhos não passam da relação 1,2."""
+    if i in t.linha.balancos:
+        raise ba.NaoPrevisto("o Anexo F não vale no balanço (F.4)")
     if t.corrida:
         raise ba.NaoPrevisto("o Anexo F trata da continuidade por transpasse, não do perfil corrido")
     v = t.linha.vaos
-    vizinhos = [max(v[i], v[j]) / min(v[i], v[j]) for j in (i - 1, i + 1) if 0 <= j < len(v)]
+    vizinhos = [max(v[i], v[j]) / min(v[i], v[j]) for j in (i - 1, i + 1) if 0 <= j < len(v) and j not in t.linha.balancos]
     continua, um_vao = (do.flexao_sob_telha(t.perfis[i], t.aco, v[i], c) for c in (True, False))
     return continua if max(vizinhos) <= RELACAO_DE_VAOS + 1e-9 else um_vao
 

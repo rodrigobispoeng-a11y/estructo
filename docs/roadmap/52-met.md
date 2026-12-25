@@ -38,6 +38,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   compressão da corrente inclinada na terça da cumeeira (D-3069). Pronto com ok visual
 - [x] MET.9g Terça contínua com transpasse no edifício metálico (`aco/terca_do_edificio.py`, D-3320): opção na macro de terças, dois perfis no
   transpasse no pórtico, linha inteira verificada com os esforços do edifício, parafusos pelos critérios e relatório. Pronto com ok visual
+- [x] MET.9h Telha como travamento das terças no edifício metálico, com o Anexo F na sucção, por critério (D-3321). Pronto com ok visual
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**

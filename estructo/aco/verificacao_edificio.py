@@ -28,7 +28,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
-from estructo.criterios.catalogo.metalicas import NAS_PECAS
+from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_TELHA, TELHA_COM_ANEXO_F
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
@@ -133,6 +133,8 @@ class _Peca:
     lances: tuple[tuple[str, int], ...] = ()
     continua: te.Continua | None = None     # MET.9g: a terça com transpasse, a linha inteira numa peça só
     motivo: str = ""                        # por que não dá para verificar
+    telha: str = SEM_TELHA                  # D-3321: o que a telha faz pela terça
+    um_vao: bool = False                    # rotulada nos dois apoios, sem balanço nem emenda
 
     @property
     def L(self) -> float:
@@ -557,6 +559,19 @@ def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: fl
             "VY": tentar(lambda: m.cortante_y(s, aco)), "VX": tentar(lambda: m.cortante_x(s, aco))}
 
 
+@lru_cache(maxsize=4096)
+def _anexo_f(s: SecaoAco, aco: Aco, dobrado: bool, vao: float, um_vao: bool) -> ba.Resistencia | str:
+    """Resistência à sucção com a telha na mesa tracionada, ou por que o Anexo F não vale."""
+    if not dobrado:
+        return "o anexo é só para perfil dobrado"
+    if not um_vao:
+        return "o anexo pede terça biapoiada ou com transpasse"
+    try:
+        return do.flexao_sob_telha(s, aco, vao)
+    except ba.NaoPrevisto as motivo:
+        return str(motivo)
+
+
 def _exigir(r):
     if isinstance(r, str):
         raise ba.NaoPrevisto(r)
@@ -626,6 +641,10 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         c, k = np.unravel_index(mya.argmax(), mya.shape)
         pior.por(MY, mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", r_my.passos)
     razao_x = np.zeros_like(n)
+    telha = p.telha != SEM_TELHA
+    sob_telha = _anexo_f(s, aco, dobrado, round(p.L, 4), p.um_vao) if tem_mx and p.telha == TELHA_COM_ANEXO_F else ""
+    if telha and tem_mx:
+        avisos += te.notas_da_telha(p.telha == TELHA_COM_ANEXO_F, sob_telha if isinstance(sob_telha, str) else "")
     if tem_mx:
         for a, b in p.trechos:
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
@@ -633,11 +652,18 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b))
-                razao_x[c, dentro] = np.maximum(razao_x[c, dentro], mxa[c, dentro] / rd.rd)
-                if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
-                    k = int(np.where(dentro, mxa[c], -1.0).argmax())
-                    pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
+                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b))
+                lados = ((mxa[c], solta),)
+                if telha:                                                         # My negativo comprime a mesa de cima, a da telha
+                    presa, anexo = _rd_mx(s, aco, dobrado, 0.0, 1.0), not isinstance(sob_telha, str)
+                    lados = ((np.where(mx[c] < 0, mxa[c], 0.0), presa),
+                             (np.where(mx[c] > 0, mxa[c], 0.0), max(solta, sob_telha, key=lambda q: q.rd) if anexo else solta))
+                for momento, rd in lados:
+                    pico = float(momento[dentro].max())
+                    razao_x[c, dentro] = np.maximum(razao_x[c, dentro], momento[dentro] / rd.rd)
+                    if pico > tol and (MX not in pior or pico / rd.rd > pior[MX].aproveitamento):
+                        k = int(np.where(dentro, momento, -1.0).argmax())
+                        pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
         soma = (mxa / (s.wx * aco.fy / do.GAMA * 1e3)) ** 2 + (np.abs(vy) / rd.rd) ** 2
@@ -708,6 +734,7 @@ class Verificador:
         um = next(iter(resultados.values()))
         self._juncoes = _Pecas(edificio, snap, um.eixos, self._v("metalicas_travamento_lateral") == NAS_PECAS)
         self.pecas = self._juncoes.todas()
+        self._telha_nas_tercas(self._v("metalicas_telha_nas_tercas"))
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
         if not self.pecas:
@@ -963,6 +990,14 @@ class Verificador:
             p = replace(p, perfil=perfil)
         return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
 
+    def _telha_nas_tercas(self, telha: str) -> None:
+        """D-3321: só na terça com a altura da seção virada para cima, onde a telha fica na mesa de cima."""
+        for p in self.pecas if telha != SEM_TELHA else ():
+            if p.tipo == "Terça" and self._juncoes.eixos[p.barras[0].id][2][2] > 0.5:
+                e = p.elemento
+                p.telha = telha
+                p.um_vao = bool(e.articulada_inicio and e.articulada_fim) and not p.livre and abs(p.L - e.comprimento) < 1e-3 and p.lx < p.L + 1e-3
+
     def _parafusos_das_tercas(self) -> te.Parafusos:
         v = self._v
         return te.Parafusos(dict(ptr.DIAMETROS).get(v("metalicas_terca_parafuso"), 0.0), v("metalicas_terca_parafuso_classe"),
@@ -971,7 +1006,7 @@ class Verificador:
 
     def _terca_continua(self, k: int, p: _Peca, aco: Aco, fator: float, so_flecha: bool = False) -> tuple[dict, list[str]]:
         """MET.9g: {nome: verificação} da linha inteira e as notas dela."""
-        t = te.montar(p.continua, secao(p.perfil), aco, self._parafusos_das_tercas())
+        t = te.montar(p.continua, secao(p.perfil), aco, self._parafusos_das_tercas(), p.telha != SEM_TELHA, p.telha == TELHA_COM_ANEXO_F)
         ests, x, blocos = self._estacoes[k]
         pior, notas = (te.bc._Pior(), []) if so_flecha else te.verificar(t, p.continua, self._nomes_da(k), x, self._esforcos(k), _sem_vento(self.ultimas))
         if k not in self._w:

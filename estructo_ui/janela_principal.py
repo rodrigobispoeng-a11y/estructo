@@ -6366,7 +6366,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return janela
 
     def abrir_exportar_cnc(self, marcas=()):
-        """MET.30: as peças metálicas nos arquivos das máquinas CNC."""
+        """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
         from estructo_ui.janelas import exportar_cnc
         e = self._edificio_de_trabalho()
         if e is None:

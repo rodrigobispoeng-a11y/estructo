@@ -1,4 +1,4 @@
-"""MET.30: «Exportar para CNC» — escolher as peças da estrutura metálica, conferir o contorno e os furos de cada uma e gravar os arquivos da
+"""MET.31: «Exportar para CNC» — escolher as peças da estrutura metálica, conferir o contorno e os furos de cada uma e gravar os arquivos da
 máquina (NC no padrão DSTV e DXF das chapas). A janela não muda o modelo."""
 from __future__ import annotations
 

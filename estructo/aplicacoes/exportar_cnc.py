@@ -1,4 +1,4 @@
-"""Exportar para CNC (MET.30): das marcas da fabricação aos arquivos das máquinas, uma peça simples por arquivo. Sem Qt.
+"""Exportar para CNC (MET.31): das marcas da fabricação aos arquivos das máquinas, uma peça simples por arquivo. Sem Qt.
 
 Saem o NC (DSTV, `.nc1`) dos perfis e das chapas e o DXF das chapas, com a marca no nome do arquivo e a quantidade da obra dentro dele. O que
 não sai aparece na lista com o motivo: nunca se grava uma peça com medida que não é a de fabricação.

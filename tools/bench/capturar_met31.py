@@ -1,4 +1,4 @@
-"""Capturas da MET.30 (Exportar para CNC): python tools/bench/capturar_met30.py <pasta> [projeto.estructo]
+"""Capturas da MET.31 (Exportar para CNC): python tools/bench/capturar_met31.py <pasta> [projeto.estructo]
 
 Sem projeto, o galpão da MET.25. Com `QT_SCALE_FACTOR=2`, na resolução das capturas para revisão."""
 from __future__ import annotations
@@ -35,7 +35,7 @@ def main(pasta: str, arquivo_projeto: str = "", mostrar=("PL2", "CH2", "VG1")) -
         j.tabela.setCurrentCell(r, 0)
         for _ in range(4):
             app.processEvents()
-        j.grab().save(str(saida / f"met30-{k}-{marca}.png"))
+        j.grab().save(str(saida / f"met31-{k}-{marca}.png"))
 
 
 if __name__ == "__main__":

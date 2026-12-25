@@ -1,4 +1,4 @@
-"""O DXF das chapas para o corte (MET.30): a mesma peça do arquivo NC, em escala 1:1 e em mm. Sem Qt; ezdxf (MIT).
+"""O DXF das chapas para o corte (MET.31): a mesma peça do arquivo NC, em escala 1:1 e em mm. Sem Qt; ezdxf (MIT).
 
 As camadas são as do conversor do Tekla Structures 2025 (NC para DXF, configuração padrão): o contorno, as janelas e os textos cada um na sua, e
 os furos numa camada por diâmetro, que é o que a máquina usa para escolher a ferramenta.

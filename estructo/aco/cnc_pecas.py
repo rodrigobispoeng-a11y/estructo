@@ -1,4 +1,4 @@
-"""Do corpo da peça às faces do arquivo NC (MET.30): contornos, recortes, pontas inclinadas, furos e rasgos de perfis e chapas. Sem Qt.
+"""Do corpo da peça às faces do arquivo NC (MET.31): contornos, recortes, pontas inclinadas, furos e rasgos de perfis e chapas. Sem Qt.
 
 O perfil chega como as faces do corpo dele, dos critérios (`conjuntos_soldados.faces_do_perfil`) ou lidas do IFC. Cada parede (alma, mesa, aba)
 é cortada junto das duas superfícies: a união dos cortes é o contorno, e a diferença entre eles, o chanfro. As convenções são as da norma DSTV

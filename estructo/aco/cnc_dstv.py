@@ -1,4 +1,4 @@
-"""O arquivo NC das máquinas de corte e furação de perfis e chapas de aço (MET.30, pedido do Eng. Rodrigo de 25/12/2026: «exportação do detalhe
+"""O arquivo NC das máquinas de corte e furação de perfis e chapas de aço (MET.31, pedido do Eng. Rodrigo de 25/12/2026: «exportação do detalhe
 das peças para CNC como no tekla e advance steel»). Sem Qt.
 
 Formato: «Standard Description for Steel Structure Pieces for the Numerical Controls», Deutscher Stahlbau-Verband (DSTV), 7ª edição, julho de

@@ -1,4 +1,4 @@
-"""MET.30: exportar as peças de aço para as máquinas CNC (NC no formato DSTV e DXF das chapas).
+"""MET.31: exportar as peças de aço para as máquinas CNC (NC no formato DSTV e DXF das chapas).
 
 Oráculo: os arquivos que o Tekla Structures 2025 gerou de peças criadas com estas medidas (`dados/cnc_tekla.txt`). Aqui cada peça é montada de
 novo como um corpo sólido, a partir das medidas com que foi criada no Tekla, e o arquivo tem de sair com os mesmos números."""

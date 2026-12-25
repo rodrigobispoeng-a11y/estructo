@@ -10,8 +10,8 @@
 **Oráculo** (`tests/test_tekla_componentes_tk5b.py`): os parâmetros de partida de cada ligação, devolvidos depois da ida e da volta simuladas, e chapas, furos e
 soldas com as medidas que os componentes têm no Tekla 2025.
 
-**Conferido com a leitura do Tekla 2025** (25/12, 38 casos): 15 viraram ligação, 19 ficaram soltos com o motivo e em 4 o componente não montou.
-Os casos da viga na mesa do pilar saíram com o pilar girado errado pelo roteiro; o roteiro foi corrigido e a leitura nova está pendente.
+**Conferido com a leitura do Tekla 2025** (25/12, 38 casos, com o código do 2bb401115): 22 viraram ligação, 13 ficaram soltos com o motivo e em 3 o
+componente não montou. A viga na alma e na mesa do pilar sai com as mesmas medidas da chapa. O resto do modelo ficou como estava, e nada foi salvo.
 
 **Revisão**: reprovou três vezes. Na primeira, solda, furo, aço e folga diferentes entravam sem aviso, e a placa de base de 500 × 450 lançada como barra vinha
 com 450 × 450. Na segunda, a correção dobrava os parafusos no «Atualizar» de uma ligação com enrijecedor solto ao lado. Na terceira, o mesmo com
@@ -19,6 +19,7 @@ as soldas da viga soldada. Tudo corrigido, com teste, e o último caso repetido 
 leitura real passou de novo pela importação: os mesmos 15 casos, com a placa de base na medida certa.
 
 **Pendências**
+- O componente 32 usa um T cortado de perfil, e não uma chapa: fica solto com o motivo «não tem uma chapa de topo só», que não explica isso.
 - Mudar os parâmetros da ligação daqui quando o componente mudou lá.
 - Solda de penetração na viga soldada; viga em viga com chapa de topo e recorte; chapa de nó.
 - Parafusos de um componente mudados de lugar no Tekla entram como grupo novo no «Atualizar», ao lado dos da ligação (já era assim na TK.5).

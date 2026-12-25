@@ -76,7 +76,7 @@ def _situacao(p: PerfilVerificado) -> str:
 
 def _aproveitamento(v) -> str:
     from estructo import relatorios_resultados as rr
-    return rr.barra(min(v.aproveitamento, 9.99), _pct(v.aproveitamento)) if v is not None else "—"
+    return rr.barra(min(v.aproveitamento, 9.99), _pct(v.aproveitamento), cor=rr.cor_do_perfil(v.aproveitamento)) if v is not None else "—"
 
 
 def _ordem(p: PerfilVerificado):

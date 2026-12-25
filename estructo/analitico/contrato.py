@@ -172,6 +172,10 @@ class BarraAnalitica:
     # entra antes da solidarização); nos outros casos vale o engaste acima. Falso: fora do hash
     rotula_caso_i: bool = False
     rotula_caso_j: bool = False
+    # PRE.6j (D-2975): os 6 GL liberados na ponta nos casos `articulado`, no lugar das liberações e do engaste dela (a viga solidarizada só
+    # assenta no consolo no peso próprio; depois vai até o pilar). Vazio: a ponta de sempre, fora do hash
+    liberacoes_caso_i: tuple[bool, ...] = ()
+    liberacoes_caso_j: tuple[bool, ...] = ()
     # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
     # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
     inercia_faixas: tuple[float, ...] | None = None
@@ -554,7 +558,7 @@ def _sem_fixidez(d) -> None:
     """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
     if isinstance(d, dict):
         for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
-                  "momento_imposto_j", "rotula_caso_i", "rotula_caso_j"):
+                  "momento_imposto_j", "rotula_caso_i", "rotula_caso_j", "liberacoes_caso_i", "liberacoes_caso_j"):
             if not d.get(k, True):
                 d.pop(k, None)
 
@@ -584,7 +588,7 @@ _escapar = json.encoder.encode_basestring              # o do `ensure_ascii=Fals
 _PARTES: dict = {}                                     # tipo → [(«"campo":», campo)] em ordem de chave
 # campos fora do texto quando vazios (`_ajustar` e `_sem_fixidez`): os da barra e o da ligação dela
 _VAZIOS_FORA = frozenset({"fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
-                          "momento_imposto_j", "rotula_caso_i", "rotula_caso_j"})
+                          "momento_imposto_j", "rotula_caso_i", "rotula_caso_j", "liberacoes_caso_i", "liberacoes_caso_j"})
 _VAZIOS = frozenset({"null", "false", "0", "0.0", "[]", "{}", '""'})
 _FIXOS = {None: "null", True: "true", False: "false"}
 

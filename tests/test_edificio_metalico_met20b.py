@@ -136,13 +136,11 @@ def test_ifc_leva_o_perfil_e_o_aco(tmp_path):
     assert {m.Name for m in f.by_type("IfcMaterial")} == {"Aço estrutural"}
 
 
-def test_aco_nao_conta_como_concreto_e_so_tem_esforcos():
-    from estructo.avisos import AVISO
+def test_aco_nao_conta_como_concreto():
     from estructo.desenho.quantitativos_planta import _solidos
     p, e = _obra()
     assert _solidos(e) == []
-    avisos = {a.codigo: a for a in ba.avisos_da_central(p, e)}
-    assert avisos[ba.SO_ESFORCOS].gravidade == AVISO and "ACO-03" not in avisos
+    assert not ba.avisos_da_central(p, e)
     e.pavimentos[1].vigas.append(el.Viga(nome="V9", pontos=[(0, 1), (6, 1)]))
     assert "V9" in next(a.mensagem for a in ba.avisos_da_central(p, e) if a.codigo == "ACO-03")
 

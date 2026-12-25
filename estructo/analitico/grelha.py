@@ -194,7 +194,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_nervurada_faixa_larga_tqs", "grelha_nervurada_linha_pilar_tqs",
               "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs", "grelha_nervurada_bi_furo_tqs",
-              "grelha_nervurada_bi_particao_furos",
+              "grelha_nervurada_bi_particao_furos", "grelha_nervurada_linha_na_viga_de_borda",
               "grelha_trelicada_borda_estreita_tqs", "grelha_trelicada_toco_viga_vigota",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
@@ -2742,11 +2742,31 @@ class _Gerador:
             return memo[(direcao, c)]
         k = 0 if direcao == "y" else 1
         saida = memo[(direcao, c)] = set()
+        na_borda = self._linha_na_viga_de_borda()       # D-2937: no Modelo VI o TQS não a tem
         for _v, r, eixo, fx in self.faixas:
             for (a, b), poli in zip([(a, b) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL], fx):
-                if abs(a[k] - b[k]) <= pg.TOL and abs(c - a[k]) < float(r.b) / 2 - pg.TOL:
+                if abs(a[k] - b[k]) <= pg.TOL and abs(c - a[k]) < float(r.b) / 2 - pg.TOL \
+                        and (na_borda or not self._viga_na_borda(a, b, float(r.b))):
                     saida.add(id(poli))
         return saida
+
+    def _linha_na_viga_de_borda(self) -> bool:
+        """D-2937: a linha corre dentro da viga sem laje do outro lado: no TQS, no Modelo IV sim e no VI não."""
+        modo = self.p("grelha_nervurada_linha_na_viga_de_borda")
+        return modo >= (1.5 if self.ed.modelo_estrutural == "VI" else 0.5)
+
+    def _viga_na_borda(self, a, b, largura: float) -> bool:
+        """D-2937: na maior parte de um dos lados do trecho a–b da viga não há laje nenhuma deste nível."""
+        L = math.dist(a, b)
+        u = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        lajes = [x[2] for x in self._lajes_do_nivel]
+        n = max(4, math.ceil(L / 0.25))
+        for lado in (-1.0, 1.0):
+            d = lado * (largura / 2 + 0.05)
+            pontos = [(a[0] + u[0] * L * (i + 0.5) / n - u[1] * d, a[1] + u[1] * L * (i + 0.5) / n + u[0] * d) for i in range(n)]
+            if sum(all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes) for p in pontos) > n / 2:
+                return True
+        return False
 
     def larga(self, direcao, c) -> float | None:
         """D-1941: largura da nervura larga da linha `c` (`nervuras_largas`); None nas outras."""
@@ -3290,9 +3310,10 @@ class _Gerador:
                 return False
             pontas[d] = min(faces), max(faces)
         lajes = [contorno, *(x.contorno for x in self.pav.lajes if len(x.contorno) >= 3)]
+        na_borda = self._linha_na_viga_de_borda()       # D-2937: a viga do poço sem a linha é do Modelo VI
         tiras = pb.tiras(pontas, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, cubetas, furos, contorno, apoio,
                          [f for f in vazios if not any(f is g for g in furos)],
-                         lambda p: all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))
+                         lambda p: not na_borda and all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))
         fixas, larguras, presas = {}, {}, set()
         for d in ("y", "x"):
             e, o = nv["intereixo"][d], nv["origem"][d]

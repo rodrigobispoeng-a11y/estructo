@@ -107,13 +107,14 @@ def diferenca(edificio, doc, novo, pranchas=None, **campos) -> cm.Diferenca:
     """Põe no projeto o desenho refeito, com as vistas das folhas na escala dele e no lugar em que cabem. `pranchas`: os critérios de
     pranchas; `campos`: outros do documento. Uma ação do desfazer."""
     mudou = cm.alterar(edificio, doc.id, escala=novo.escala, niveis=novo.niveis, objetos=novo.objetos, aplicacao=novo.aplicacao, **campos)
-    vista = _da_vista_criada(edificio, novo, novo.escala)
+    vista = _da_vista_criada(edificio, doc, novo.escala)
     return vistas_junto(edificio, replace(mudou, descricao=f"Escala de {doc.nome} 1:{novo.escala}", alterados=mudou.alterados + vista), pranchas)
 
 
 def _da_vista_criada(edificio, doc, n: int) -> tuple:
     vista = (doc.aplicacao or {}).get("vista_id")
-    if not any(v.id == vista for v in edificio.vistas_desenho):
+    dono = next((d for d in edificio.documentos if d.aplicacao.get("vista_id") == vista), None)
+    if dono is None or dono.nome != doc.nome or not any(v.id == vista for v in edificio.vistas_desenho):     # a cópia não manda na vista
         return ()
     return cm.alterar(edificio, vista, escala=int(n)).alterados
 

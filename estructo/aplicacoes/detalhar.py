@@ -1273,6 +1273,8 @@ def sem_refazer(res: Resultado, ids) -> Resultado:
     ids = set(ids)
     alterados = []
     for e in res.diferenca.alterados:
+        if e.tipo == "VistaFolha" and e.antes.documento_id in ids:      # MET.28b: a vista segue o desenho, que não mudou
+            continue
         if e.id in ids:
             depois = copy.deepcopy(e.antes)
             depois.desatualizado = True

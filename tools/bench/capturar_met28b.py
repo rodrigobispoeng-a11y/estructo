@@ -41,7 +41,7 @@ def main(pasta: Path) -> None:
     e.folhas.append(lado)
     postos = []
     for nome, escalas in (("Detalhe 01", (5, 10, 20)), ("Base 01", (10, 20))):
-        x, y = 40.0, 330.0 if nome == "Detalhe 01" else 30.0
+        x, y = 40.0, 430.0 if nome == "Detalhe 01" else 240.0
         for n in escalas:
             novo = ms.na_escala(e, p.criterios, doc[nome], n)
             novo.nome = f"{nome} 1:{n}"

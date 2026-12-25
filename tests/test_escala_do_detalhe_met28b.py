@@ -177,6 +177,11 @@ def test_vista_criada_guarda_a_escala_nela(obra):
     cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, "Base do canto").id, 5))
     assert e.vistas_desenho[0].escala == 5 == _doc(e, "Base do canto").escala
     assert not etapas.estrutura_metalica(p, e).diferenca.alterados
+    copia = copy.deepcopy(_doc(e, "Base do canto"))
+    copia.id, copia.nome = dd._novo_id(), "Base do canto, cópia"
+    e.documentos.append(copia)
+    cm.aplicar(e, ms.trocar(e, p.criterios, copia.id, 2))                         # a cópia não muda a escala da vista
+    assert (_doc(e, copia.nome).escala, e.vistas_desenho[0].escala) == (2, 5)
 
 
 def test_quadros_e_listas_nao_tem_escala(obra):
@@ -247,3 +252,23 @@ def test_editado_e_refeito_pelo_calculo_fica_na_escala_escolhida(obra):
     assert not etapas.estrutura_metalica(p, e).diferenca.alterados                # nem ganha a marca de desatualizado
     cm.aplicar(e, dt.refazer_pelo_calculo(p, e, d.id))
     assert (_doc(e, "Detalhe 01").escala, _vista(e, "Detalhe 01").escala, _doc(e, "Detalhe 01").verificacao) == (5, 5, vf.GERADA)
+
+
+def test_recusar_refazer_na_folha_emitida_deixa_a_vista_como_estava(obra):
+    from estructo.aplicacoes import detalhar as dt
+    p, e = obra
+    _nas_folhas(p, e)
+    p.criterios = [*p.criterios, Criterio("metalicas_detalhe_escala_ligacao", "5", "edifício", e.id)]
+    antes, d = copy.deepcopy(_vista(e, "Detalhe 01")), _doc(e, "Detalhe 01")
+    cm.aplicar(e, dt.sem_refazer(dt.detalhar(p, e, ("metalicas",)), [d.id]).diferenca)
+    assert _doc(e, "Detalhe 01").escala == 10 and _vista(e, "Detalhe 01") == antes
+    assert (_doc(e, "Detalhe 02").escala, _vista(e, "Detalhe 02").escala) == (5, 5)
+
+
+def test_o_nome_da_vista_traz_a_escala_nova(obra):
+    p, e = obra
+    _nas_folhas(p, e)
+    v = _vista(e, "Detalhe 01")
+    cm.aplicar(e, cm.alterar(e, v.id, nome="Detalhe 01 1:10"))
+    cm.aplicar(e, ms.trocar(e, p.criterios, v.documento_id, 5, p.criterios_pranchas))
+    assert _vista(e, "Detalhe 01").nome == "Detalhe 01 1:5"

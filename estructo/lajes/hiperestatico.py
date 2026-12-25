@@ -79,13 +79,18 @@ def momento_isostatico(ev, rpu=None) -> tuple[list[float], list[float]]:
     VI.10b3e (D-1664): RPU importada do TQS sem mudança (`protensao_lajes.forca_do_tqs`): P∞(x) ponto a ponto, a força
     que o EAGLPRO gravou no RPU-DAT, como o «ENGAST» do TQS (OBRA-3: My = P∞(x)·e(x) nas barras da V901).
     D-2595: nela, e(x) vem de retas entre os pontos da tabela do cabo, também como o «ENGAST» do TQS, e não da curva suave
-    da elevação."""
+    da elevação. D-2999: com a excentricidade gravada pelo TQS (medida do CG da seção dele), é ela que vale; a do CG da seção do
+    Estructo fica para a RPU importada antes disso."""
     p = ev.p_por_metro
     estacoes = [float(s) for s in ev.estacoes]
     from estructo.modelo import protensao_lajes as pl
     tqs = pl.forca_do_tqs(rpu) if rpu is not None else None
     if tqs is not None and len(tqs.get("x") or ()) >= 2 and len(tqs.get("pinf") or ()) == len(tqs["x"]):
         n_b = ev.n_adotado / ev.largura
+        if len(tqs.get("e") or ()) == len(tqs["x"]):          # D-2999: a excentricidade do próprio TQS
+            estacoes = sorted(set(estacoes) | {float(x) for x in tqs["x"] if estacoes[0] < x < estacoes[-1]})
+            return estacoes, [n_b * _interpolar_dentro(tqs["x"], tqs["pinf"], s) * _interpolar_dentro(tqs["x"], tqs["e"], s)
+                              for s in estacoes]
         pontos = [(float(q[0]) / 100.0, float(q[1]) / 100.0) for q in rpu.perfil]      # (s, z do cabo) em m
         xs, zs = [q[0] for q in pontos], [q[1] for q in pontos]
 

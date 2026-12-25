@@ -70,6 +70,7 @@ def test_peso_dos_vazios_sai_das_barras_em_volta(monkeypatch):
         assert novo[k] == pytest.approx(q * fator + tocam.get(chave, 0.0), abs=1e-9), chave
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_pilar_dentro_do_capitel_apoia_no_centroide():
     from tests.test_laje_lisa_nervurada import lisa
     proj, ed, cob = lisa()
@@ -106,6 +107,7 @@ def test_pilar_de_nervurada_sem_capitel_segue_com_g11():
 # contorno 12 × 10.
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_linha_do_pilar_na_nervurada_fica_na_parte_macica():
     """Nenhuma nervura passa pelo P5 (x = 5,695 e 6,305 ficam fora da face 5,90–6,10): a linha x = 6,0 entra pelo
     pilar. Ela passa pelos centros dos vazios da coluna x = 6,0 (0,51 + 9 · 0,61), que ficam em y = 3,475 e 6,525

@@ -40,7 +40,7 @@ ANGULOS_PADRAO = (90.0, 270.0, 0.0, 180.0)   # graus, na ordem do TQS: +Y, -Y, +
 class CasoVento:
     angulo: float                      # rad, a partir do eixo X do edifício, anti-horário (ADR-0001)
     ca: float | None = None            # coeficiente de arrasto; None = não informado (cálculo no G05)
-    cota_inicial: float | None = None  # m; None = o vento atua no edifício todo
+    cota_inicial: float | None = None  # m; None = começa no Térreo, como o TQS (sem ele, no piso mais baixo; D-3091)
 
 
 def casos_padrao() -> list[CasoVento]:

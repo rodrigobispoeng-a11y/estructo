@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from types import SimpleNamespace
 
+from estructo.modelo import Criterio, Projeto
 from estructo.modelo.elementos import TRABALHO_PILAR
 from estructo.tqs import atualizar_original as ao
 from estructo.tqs import ida
@@ -133,8 +134,9 @@ def test_tirante_ou_escora_liga_o_p_delta_na_montagem():
 
 
 def test_viga_que_recebe_pilar_vai_ao_tqs_como_transicao_inteira():
-    """D-1624 (rodada D-1623 na OBRA-9): o TQS V26 «pela geometria» só enrijece o vão em que o pilar nasce; o Estructo (e
-    o V22 da obra de origem) enrijece a viga inteira. A ida marca `transicao` 1 na viga em que o pilar nasce; no
+    """D-1624 (rodada D-1623 na OBRA-9): o TQS V26 «pela geometria» só enrijece o vão em que o pilar nasce; o V22 da obra
+    de origem enrijece a viga inteira. Com o critério «Viga inteira», que a importação de uma obra do V22 traz (D-2994),
+    a ida marca `transicao` 1 na viga em que o pilar nasce; com «só o vão» (padrão) ela vai pela geometria. No
     tirante, na viga em que ele morre (a V301 que «recebe» o P201, «3RP201») e não na de baixo, pendurada (a original não
     a enrijecia, rodada EST-OBRA9-R3F); o plano grava em
     `BeamBond.transferGirder`; «Nunca» vai como 2. Planta «Fundo» embaixo para o P201 nascer na V201, não no solo."""
@@ -160,7 +162,9 @@ FIM
         return e
     e = ed(baixo.replace(" TIRANTE NDETALHAR", ""), CIMA.replace(" TIRANTE NDETALHAR", ""))
     assert _pilar(e, "P201").nasce_em == "Viga"
-    vigas = {v["nome"]: v for pl in ida.pacote(e)["plantas"] for v in pl["vigas"]}
+    assert all("transicao" not in v for pl in ida.pacote(e)["plantas"] for v in pl["vigas"])       # D-2994: só o vão
+    v22 = Projeto(edificios=[e], criterios=[Criterio("portico_transicao_extensao", "Viga inteira", "edifício", e.id)])
+    vigas = {v["nome"]: v for pl in ida.pacote(e, v22)["plantas"] for v in pl["vigas"]}
     assert vigas["V201"].get("transicao") == 1 and "transicao" not in vigas["V301"]
     assert "transicao" not in vigas["V101"]
     e = ed(baixo, CIMA)              # P201 tirante: a V301, que o segura, sim; a V201, pendurada, não (rodada R3F)

@@ -22,13 +22,14 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from estructo.analitico import rampas
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, CargaAplicada, CargaLinearLaje,
+from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, TRANSICAO_VIGA, CargaAplicada, CargaLinearLaje,
                                        CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
@@ -468,6 +469,10 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()
         if "EMCONTSOL" in (v.extras or "").split():     # «Em contato com o solo» (exposure 1), rodada EST-PB7
             nova.ambiente = "Solo"
+        # D-2987 e D-2994: «TRANSIC» é o «Considerar como viga de transição: sim» do TQS (`transferGirder` 1): o MULETR vale na viga inteira,
+        # também no V26 (V1, V5, V6 e V8 da TRANS-5 no FOR0001SE.POR), e na que só apoia onde o pilar nasce
+        if "TRANSIC" in (v.extras or "").split():
+            nova.transicao = TRANSICAO_VIGA[1]
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 da OBRA-3)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
         # OBRA-3 R02 (09/12/2026): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «… VOL … PROTENDIDA») é a viga
@@ -837,17 +842,54 @@ def _capiteis_macica(nova: Laje, planta: PlantaLDF) -> None:
         nova.espessura_capitel = max(nova.espessura_capitel, hc)
 
 
+def _bloco_corrente(laje, contorno, planta: PlantaLDF, usados: set[int]) -> dict[str, float]:
+    """D-2933 (VI.11f3, OBRA-7): {"x" | "y": vazio médio} da fôrma bidirecional pelos blocos lançados (VNERV), nas
+    direções em que eles diferem do NERV. O NERV da OBRA-7 diz DNX = 46 (intereixo 61), mas os blocos são de 47 a cada 62
+    cm, e a malha do .GRE do TQS segue os blocos (nervura de 0,15 e linhas a cada 0,62). Só troca quando a medida mais
+    comum e o passo mais comum concordam entre si: passo = bloco + (LN + LS)/2, a 1 mm."""
+    n = laje.nervura
+    if not all(getattr(n, d)[1] > 0 for d in ("x", "y")):
+        return {}                                        # fôrma numa direção só: o VNERV não dá o intereixo
+    ang = math.radians(laje.angulo)
+    c, s = math.cos(ang), math.sin(ang)
+    blocos = []
+    for k, v in enumerate(planta.vazios_nervura):
+        if k in usados or pg.ponto_no_poligono(tuple(v.centro), contorno) != pg.DENTRO:
+            continue
+        (x, y), (dx, dy) = v.centro, (v.dx, v.dy)
+        if round((v.angulo - laje.angulo) / 90.0) % 2:
+            dx, dy = dy, dx
+        blocos.append((x * c + y * s, y * c - x * s, dx, dy))
+    saida = {}
+    for i, d in enumerate(("x", "y")):
+        inf, vazio, sup = getattr(n, d)
+        nervura = (inf + (sup if sup > 0 else inf)) / 2
+        if not blocos:
+            break
+        bloco = Counter(round(b[2 + i], 3) for b in blocos).most_common(1)[0][0]
+        if abs(bloco - vazio) <= 1e-3:
+            continue
+        fila = sorted((round(b[1 - i], 2), b[i]) for b in blocos)
+        passos = Counter(round(q[1] - p[1], 3) for p, q in zip(fila, fila[1:]) if p[0] == q[0])
+        if passos and abs(passos.most_common(1)[0][0] - bloco - nervura) <= 1e-3:
+            saida[d] = bloco
+    return saida
+
+
 def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:
     """K.3d8a (D-99): fôrma pelas medidas do NERV (nervura embaixo LN, vazio médio DN, nervura em cima LS por direção;
     intereixo = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS), capa, ângulo da laje,
     enchimento (ENCH lido como tf/m³, hipótese da D-99) e os vazios (VNERV) com o centro dentro do contorno.
+    D-2933: DN é o dos blocos lançados, quando a medida e o passo deles são outros (`_bloco_corrente`).
     As medidas X do NERV (DNX = ESX do VNERV) são ao longo de x: nervuras que correm em y, os campos `_y` da fôrma
     (convenção de `formas_nervura.extensoes_do_vazio`, D-99). Eixos da fôrma: os da laje (ANG); o VNERV girado de 90°
     em relação a ela troca ESX e ESY."""
     n = laje.nervura
+    corrente = {} if n.trelicada is not None else _bloco_corrente(laje, contorno, planta, usados)
     medidas = {}
     for d in ("x", "y"):
         inf, vazio, sup = getattr(n, d)
+        vazio = corrente.get(d, vazio)
         if inf > 0 and sup <= 0 < vazio:
             sup = inf          # T.1 (D-521, hipótese): LS = 0 com LN > 0 = nervura de faces verticais
         e = vazio + (inf + sup) / 2 if vazio > 0 else n.intereixo(d)
@@ -933,7 +975,7 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     de laje: aviso. O tipo «Furo em laje» não mexe na distribuição das nervuras (o TQS não traz o tipo)."""
     from estructo.modelo.elementos import Abertura
     k = len(pav.aberturas)
-    for poli in pt.planta.buracos:
+    for poli, pelos_nos in zip(pt.planta.buracos, pt.planta.buracos_pelos_nos):
         pts = [tuple(q) for q in poli]
         if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
             pts = pts[:-1]
@@ -950,7 +992,8 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                           "importado")
             continue
         k += 1
-        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje"))
+        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje",
+                                      pelos_nos=pelos_nos))
 
 
 def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
@@ -1455,6 +1498,22 @@ def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:
     return round(max(0.0, min(folgas)), 4), max(folgas) - min(folgas) <= 1e-3
 
 
+def _transicao_ao_lado_do_pilar(e: Edificio, pt: PlantaTQS, p, pilar: Pilar, avisos: list[str]) -> None:
+    """D-3130 (OBRA-13, FOR0001.POR do TQS V22): o pilar «NAS» com o centro ao lado do pilar que morre embaixo dele. O pórtico
+    liga os dois por trecho rígido, como no nascimento sobre pilar, e as vigas que o listam com «RP» (V110; V5 e V13) são
+    enrijecidas inteiras como transição. A geometria do modelo não as acha, porque o pilar nasce em pilar: marca «Sempre».
+    HIPÓTESE no V26 e nas repetições da planta-tipo: também inteira, em todas as ocorrências."""
+    if p.apoio or pilar.trabalho != TRABALHO_PILAR[0]:
+        return
+    recebem = {v.nome for v in pt.planta.vigas if any(a.tipo == "RP" and a.ref == p.nome for a in v.nos)}
+    pav = next((q for q in e.pavimentos if q.nome == pt.nome), None)
+    for v in (pav.vigas if pav is not None else ()):
+        if v.nome in recebem:
+            v.transicao = TRANSICAO_VIGA[1]
+            avisos.append(f"{v.nome} ({pt.nome}): recebe o {p.nome}, que nasce sobre outro pilar; importada como viga de "
+                          "transição inteira (D-3130)")
+
+
 def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
     """T.1b (D-523): o pilar que nasce acima da planta mais baixa se apoia no que estiver embaixo dele, como o TQS acha
     sozinho: outro pilar (`AP<pilar>` ou seção da planta de baixo), uma viga (de transição) ou uma laje da planta em que
@@ -1521,6 +1580,8 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
         for candidato in (abaixo, viga, laje):
             pil.nasce_em = candidato
             if apoio_do_pilar(e, pil):
+                if candidato == abaixo:
+                    _transicao_ao_lado_do_pilar(e, pt0, p0, pil, avisos)
                 break
         else:
             pil.nasce_em = solo

@@ -127,7 +127,7 @@ class CargasDoGamaZ:
         self.a, self.b, self.com_trecho = a, b, com
         self.comp = np.where(com, b - a, self.L)
         self.comp[n:] = 1.0
-        self.z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(k.z for k in snap.nos)
+        self.z0 = dp.cota_da_base(snap)
         self.empuxos = dp.empuxos(snap, [*self.casos, *(x.caso for x in snap.cargas_nodais)])
         self.pontos: dict = {}                      # {casos: _Pontos}
         self.fila = []                              # [(barras, x)] dos pontos novos de cada conjunto de casos

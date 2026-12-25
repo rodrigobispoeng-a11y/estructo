@@ -82,7 +82,8 @@ def test_nos_do_galpao_contados_a_mao(cena):
 def test_nos_do_galpao_de_tesouras():
     p, e, *_ = _completo()
     c = mc.montar(e, fb.fabricacao(e, p.criterios), fb.regras(e, p.criterios))
-    assert [(t.nome, t.quantidade, len(t.nos[0].vigas)) for t in mn.tipos(mc.nos(c))] == [("DET. 01", 4, 1), ("DET. 02", 4, 2)]
+    assert [(t.nome, t.quantidade, len(t.nos[0].vigas)) for t in mn.tipos(n for n in mc.nos(c) if n.tipo != mc.DE_BARRA)] == [
+        ("DET. 01", 4, 1), ("DET. 02", 4, 2)]                # os dos contraventamentos, em `test_chapas_de_no_met22b`
 
 
 @pytest.mark.parametrize("graus", [15.0, 90.0, 137.0, 180.0])

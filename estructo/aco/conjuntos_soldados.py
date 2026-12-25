@@ -408,7 +408,8 @@ class Montagem:
     def _conferir(self) -> None:
         for a, b in sem_contato(self.e):
             self.m.f.avisos.append(f"{a} e {b} estão soldadas, mas não se encostam; confira a posição.")
-        if any(s.uniao != ps.OBRA for s in self.e.soldas_metalicas):
+        tipicas = self.m.tipicos.ids if self.m.tipicos is not None else ()               # as das chapas de nó típicas já têm o aviso das ligações
+        if any(s.uniao != ps.OBRA and s.id not in tipicas for s in self.e.soldas_metalicas):
             self.m.f.avisos.append("soldas dos conjuntos sem verificação da resistência: confira na calculadora «Ligação metálica» antes de fabricar.")
 
     # -- as marcas

@@ -328,9 +328,8 @@ def test_dxf_da_chapa(tmp_path):
 # --- da obra aos arquivos -----------------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def obra():
-    from tools.bench.capturar_met21b import galpao
-    p, e = galpao()
-    return p, e
+    from tests.test_fabricacao_metalica_met22 import galpao
+    return galpao()
 
 
 def test_pecas_da_obra_com_as_medidas_da_fabricacao(obra):
@@ -347,7 +346,7 @@ def test_pecas_da_obra_com_as_medidas_da_fabricacao(obra):
     assert len(ys) == 2 and sum(ys) == pytest.approx(167)
     assert xs["B1"].quantidade == 6 and len(xs["B1"].peca.furos) == 4 and xs["B1"].conjuntos == ["PL1", "PL2"]
     # de eixo a eixo não sai: o comprimento não é o de corte
-    for marca in ("TR1", "CV1"):
+    for marca in ("TR1", "VC1"):
         assert xs[marca].peca is None and ec.EIXO_A_EIXO in xs[marca].avisos
 
 

@@ -329,8 +329,8 @@ def lugares(edificio, ligacoes, bases) -> list[Lugar]:
     for d in ligacoes:
         for n in d.nos:
             z = f"{max((v.topo for v in n.vigas), default=n.ponto[2]) / 1000:+.2f}".replace(".", ",")
-            saida.append(Lugar(n.tipo, np.array(n.ponto, float), d.nome, f"{nome(n.apoio)} com {_lista([nome(v) for v in n.vigas])}, nível {z}",
-                               tuple(p.elemento_id for p in (n.apoio, *n.vigas)), no=n))
+            saida.append(Lugar(n.tipo, np.array(n.ponto, float), d.nome, f"{nomes.get(n.apoio_id) or n.apoio.marca} com {_lista([nome(v) for v in n.vigas])}, nível {z}",
+                               (n.apoio_id, *(p.elemento_id for p in n.vigas)), no=n))
     return saida
 
 
@@ -444,7 +444,7 @@ def _parte(o, cena, vista, lugar: Lugar, qual: str, escala: int) -> tuple:
         ml._no_pilar(f, oc, n)
         return f, "VISTA SUPERIOR EM CORTE"
     if n is not None and n.tipo != mc.NO_PILAR and qual == vd.FRONTAL:
-        ml._em_vista(f, oc, n)
+        ml._contraventamento(o, f, oc, n, False) if n.tipo == mc.DE_BARRA else ml._em_vista(f, oc, n)
         return f, "VISTA FRONTAL"
     frente, lado = horizontais(lugar)
     if qual == vd.SUPERIOR:

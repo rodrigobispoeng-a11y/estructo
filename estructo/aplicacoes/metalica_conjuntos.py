@@ -43,6 +43,7 @@ from estructo.aplicacoes.sapata_desenho import N_COTA
 from estructo.desenho import documento as dd
 from estructo.desenho.cotas_metalica import ACUMULADAS, COTA
 from estructo.desenho import folha as fl
+from estructo.desenho import furos_metalica as sf
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
@@ -315,14 +316,6 @@ def _espessura_no_furo(c: vs.Corpo, p: np.ndarray, d: np.ndarray) -> tuple[float
     return min(pares, key=lambda t: abs(t[0] + t[1])) if pares else (-5.0, 5.0)
 
 
-# os quadrantes cheios de cada diâmetro de furo (mm, até), a partir do de cima à direita, no sentido anti-horário
-SIMBOLOS = ((14.0, ()), (18.0, (0,)), (21.0, (0, 2)), (24.0, (0, 1)), (27.0, (0, 1, 2)), (34.0, (0, 1, 2, 3)))
-
-
-def simbolo(d: float) -> tuple:
-    return next((q for ate, q in SIMBOLOS if d <= ate + 0.5), ())
-
-
 def furo(f: _Folha, c, d: float, encoberto: bool = False) -> None:
     x, y = c
     r = d / 2000.0
@@ -330,18 +323,20 @@ def furo(f: _Folha, c, d: float, encoberto: bool = False) -> None:
         f.prim(N_OCULTA, "Círculo", [(x, y)], raio=r)
         return
     f.prim(N_FURO, "Círculo", [(x, y)], raio=r)
-    a = max(1.6 * r, 0.8 * f.mm)
-    f.prim(N_FURO, "Linha", [(x - a, y), (x + a, y)])
-    f.prim(N_FURO, "Linha", [(x, y - a), (x, y + a)])
-    _quadrantes(f, c, r, d)
+    _simbolo(f, c, r, d)
+    if sf.simbolo(d) is sf.SO_CRUZ:                          # fora do quadro, o diâmetro ao lado diz qual é
+        f.texto(N_FURO, f"ø{_mm(d)}", (x + 1.8 * max(r, 0.5 * f.mm), y + 1.2 * f.mm), alinhar="esquerda")
 
 
-def _quadrantes(f: _Folha, c, r: float, d: float) -> None:
-    x, y = c
-    for q in simbolo(d):
-        arco = [(x + r * math.cos((q + k / 6) * math.pi / 2), y + r * math.sin((q + k / 6) * math.pi / 2)) for k in range(7)]
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FURO, anotacao=DesenhoPlanta(tipo="Hachura", pontos=[(x, y), *arco], padrao_hachura="Sólida",
-                                                                               borda_hachura="Sem borda")))
+def _simbolo(f: _Folha, c, r: float, d: float) -> None:
+    """O miolo do furo, pelo quadro do escritório (`desenho.furos_metalica`); a cruz não fica menor que 1,6 mm no papel."""
+    s = sf.simbolo(d)
+    linhas, _nada = sf.tracos(s, c, max(r, 0.5 * f.mm))
+    for q in linhas:
+        f.prim(N_FURO, "Linha", list(q))
+    cheio = sf.tracos(s, c, r)[1]
+    if cheio:
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FURO, anotacao=DesenhoPlanta(tipo="Hachura", pontos=cheio, padrao_hachura="Sólida", borda_hachura="Sem borda")))
 
 
 # --- cotas e marcas da vista ----------------------------------------------------------------------------------------------
@@ -888,22 +883,21 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
                       **({"elementos": ids} if (ids := [i for i, q in o.f.formas_do_modelo.items() if q == c]) else {}))
 
 
-def simbologia():
-    """O quadro com o símbolo de cada furo e o parafuso dele."""
+def simbologia(furos=()):
+    """O quadro com o símbolo de cada furo e o parafuso dele: os do quadro do escritório e os outros diâmetros da obra (`furos`, mm)."""
     f = _Folha(1)
     mm = f.mm
-    itens = [(d, nome) for nome, (_p, d, _r) in fb.PARAFUSOS.items()]
+    parafusos = {d: nome for nome, (_p, d, _r) in fb.PARAFUSOS.items()}
+    itens = sf.quadro([(d, parafusos[d]) for d in sorted(set(furos)) if d in parafusos])
     w, h, por_linha = 42.0 * mm, 8.0 * mm, 5
     f.texto(N_SUBTITULO, "SIMBOLOGIA DOS FUROS", (0.0, 4.0 * mm), altura_mm=SUBTITULO_MM, alinhar="esquerda")
-    for k, (d, nome) in enumerate(itens):
+    for k, (_s, d, nome) in enumerate(itens):
         x, y = (k % por_linha) * w, -(k // por_linha) * h
         f.prim(N_QUADRO, "Polilinha", [(x, y), (x + w, y), (x + w, y - h), (x, y - h)], fechada=True)
         r = 1.5 * mm
         c = (x + 5.0 * mm, y - h / 2)
         f.prim(N_FURO, "Círculo", [c], raio=r)
-        for a in ((1.6 * r, 0.0), (0.0, 1.6 * r)):
-            f.prim(N_FURO, "Linha", [(c[0] - a[0], c[1] - a[1]), (c[0] + a[0], c[1] + a[1])])
-        _quadrantes(f, c, r, d)
+        _simbolo(f, c, r, d)
         f.texto(N_QUADRO, f"ø{_mm(d)} | Par. {nome}", (x + 9.0 * mm, y - h / 2), alinhar="esquerda")
     return _documento(f, "Simbologia dos furos", CHAPAS, 1998)
 

@@ -145,8 +145,8 @@ def _nos_do_plano(cena: mc.Cena, pl: Plano) -> list:
     """[(nó, x, z)] em mm: os que têm o apoio no plano, ou que ficam nele e recebem uma viga dele."""
     meus = {id(p) for p in pl.pecas}
     fora = np.cross(pl.direita, mv.Z)
-    return [(n, float((n.ponto - pl.origem) @ pl.direita), float(n.ponto[2])) for n in mc.nos(cena)
-            if id(n.apoio) in meus or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
+    return [(n, float((n.lugar - pl.origem) @ pl.direita), float(n.lugar[2])) for n in mc.nos(cena)
+            if (id(n.apoio) in meus and (n.tipo != mc.DE_BARRA or any(id(v) in meus for v in n.vigas))) or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
 
 
 def _sob(b, p: mc.Peca) -> bool:

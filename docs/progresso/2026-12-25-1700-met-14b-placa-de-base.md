@@ -5,4 +5,4 @@
 - Calculadora: modelo «Placa de base com chumbadores», com o bloco transparente no 3D, a vista «Pressão no concreto» e as tabelas de chumbadores e concreto.
 - Provas à mão: fórmulas da norma, equilíbrio, placa rígida contra a solução fechada e pressão uniforme sob compressão centrada.
 - Pendências: comparar com o CYPE Connect (D-3056); nó de treliça (MET.14c).
-- Revisor: na 1ª rodada achou o atrito contado em base tracionada; corrigido, com a conferência da distância à mesa e o limite de 4 a 8 chumbadores.
+- Revisor: achou o atrito contado sobre a alavanca da placa em base tracionada; agora vale a menor compressão que o equilíbrio pede. Também entraram a distância à mesa e o limite de 4 a 8 chumbadores.

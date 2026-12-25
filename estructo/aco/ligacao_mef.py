@@ -605,13 +605,14 @@ def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Map
     campo = np.zeros(len(malha.nos))
     campo[nos] = p / 1000
     total = float(n.sum())
-    centro = (n @ malha.nos[nos, :2] / total) if total > 1e-9 else np.zeros(2)
+    peso = n / total if total > bp.FORCA_NULA else area / area.sum()                       # sem contato, a placa toda
+    centro = peso @ malha.nos[nos, :2]
     if g.base.cortante == bp.CHAVE:
         v = float(np.linalg.norm(f[mapa.chave, 1:].sum(axis=0)))
     else:                                                                                 # a torção gasta atrito no raio médio da pressão
         r, q = malha.nos[nos, :2] - centro, f[quais, 1:] @ _base(Z)[1:, :2]
-        torcao, raio = abs(float((r[:, 0] * q[:, 1] - r[:, 1] * q[:, 0]).sum())), float(n @ np.linalg.norm(r, axis=1)) / max(total, 1e-9)
-        v = float(np.linalg.norm(q.sum(axis=0))) + (torcao / raio if raio > 1e-6 else 0.0)
+        torcao, raio = abs(float((r[:, 0] * q[:, 1] - r[:, 1] * q[:, 0]).sum())), float(peso @ np.linalg.norm(r, axis=1))
+        v = float(np.linalg.norm(q.sum(axis=0))) + torcao / raio
     return bp.EsforcoBase(total, (float(centro[0]), float(centro[1])), float(n @ p) / total / 1000 if total > 1e-9 else 0.0, float(p.max()) / 1000, campo,
                           {k: (max(0.0, float(f[i, 0])), 0.0 if j is None else float(np.linalg.norm(f[j, 1:]))) for k, (i, j) in mapa.chumbadores.items()},
                           v)

@@ -130,22 +130,27 @@ def pressao(b: Base, e: EsforcoBase) -> Conferencia:
         Passo("fck", b.fck, "MPa"), Passo("γc", GAMA_C)))
 
 
-def suspensa(b: Base, e: EsforcoBase) -> bool:
-    """Casos T1 e T2 (6.7.1.4): a tração passa entre os chumbadores e se equilibra só com eles; a compressão que sobra é alavanca da placa."""
-    from shapely.geometry import MultiPoint, Point
+def compressao_necessaria(b: Base, e: EsforcoBase) -> float:
+    """kN: a menor compressão que equilibra a base com o concreto em até σc,Rd e os chumbadores à tração. Dá as equações de ℓc dos casos C1 a C3 e
+    T3 (6.7.2.2) e vale nos dois eixos; nos casos T1 e T2 é zero. A alavanca da placa, que a análise soma, fica de fora."""
+    from scipy.optimize import linprog
+    nx, ny = (max(8, math.ceil(m / 10)) for m in (b.lx, b.ly))
+    x, y = (l / 1000 * ((np.arange(k) + 0.5) / k - 0.5) for l, k in ((b.lx, nx), (b.ly, ny)))
+    gx, gy = (m.ravel() for m in np.meshgrid(x, y))
     t = np.array([e.chumbadores[c.nome][0] for c in b.chumbadores])
-    pos = np.array([np.asarray(c.centro, float)[:2] for c in b.chumbadores])
-    n = float(t.sum()) - e.compressao
-    if n <= FORCA_NULA:
-        return False
-    return MultiPoint(pos).convex_hull.distance(Point((t @ pos - e.compressao * np.asarray(e.centro)) / n)) < 1e-4
+    pos = np.array([np.asarray(c.centro, float)[:2] for c in b.chumbadores]).reshape(-1, 2)
+    alvo = np.array([e.compressao - t.sum(), *(e.compressao * np.asarray(e.centro) - t @ pos)])
+    cheio = b.sigma_rd * b.lx * b.ly / 1000 / len(gx)                                    # kN por quadrado da placa
+    A = np.column_stack([np.vstack([np.ones(len(gx)), gx, gy]), -np.vstack([np.ones(len(t)), pos.T])])
+    r = linprog(np.r_[np.ones(len(gx)), np.zeros(len(t))], A_eq=A, b_eq=alvo, bounds=[(0, cheio)] * len(gx) + [(0, None)] * len(t))
+    return min(float(r.fun), e.compressao) if r.success else 0.0
 
 
 def atrito(b: Base, e: EsforcoBase) -> Conferencia:
-    """6.7.2.2: VRd = μ·σc·ℓc·ℓy/γa2 ≤ τc,Rd·ℓx·ℓy; σc·ℓc·ℓy é a compressão no contato, que na base suspensa não conta (6.7.2.3)."""
-    tau, nc = min(0.2 * b.fck / GAMA_C, 4.0), 0.0 if suspensa(b, e) else e.compressao
+    """6.7.2.2: VRd = μ·σc·ℓc·ℓy/γa2 ≤ τc,Rd·ℓx·ℓy; sem compressão necessária, o atrito não leva cortante (6.7.2.3)."""
+    tau, nc = min(0.2 * b.fck / GAMA_C, 4.0), compressao_necessaria(b, e)
     return Conferencia("Cortante por atrito", "6.7.2.2", e.cortante, min(MU * nc / GAMA_A2, tau * b.lx * b.ly / 1000), passos=(
-        Passo("Compressão", nc, "kN"), Passo("μ", MU), Passo("τc,Rd", tau, "MPa"), Passo("γa2", GAMA_A2)))
+        Passo("σc·ℓc·ℓy do equilíbrio", nc, "kN"), Passo("μ", MU), Passo("τc,Rd", tau, "MPa"), Passo("γa2", GAMA_A2)))
 
 
 def tracao(ft: float, d: float) -> Conferencia:

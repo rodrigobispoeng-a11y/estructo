@@ -167,6 +167,24 @@ def test_alavanca_da_placa_nao_vale_como_atrito(casos, passa):
     assert passa or v[0].rd == 0
 
 
+@pytest.mark.parametrize("N, M", ((100, 19.0), (100, 20.0), (100, 25.0), (-300, 90.0)))
+def test_atrito_com_a_compressao_da_norma(N, M):
+    """Casos T3 e C3 à mão: momento em torno dos chumbadores tracionados, C·(L − ℓc/2) = M − N·a, com C = σc,Rd·ℓc·ℓy e L = ℓx/2 + a = 410 mm.
+    A placa de 16 mm soma alavanca à compressão da análise, que não vale como atrito."""
+    r = lm.calcular(lt.montar(_base((N, 0, -5, 0, M, 0), t_chapa=16.0)))
+    b, a, L = r.ligacao.base, 180, 410
+    c = b.sigma_rd * 280 * (L - math.sqrt(L * L - 2 * 1000 * (1000 * M - N * a) / (b.sigma_rd * 280))) / 1000
+    v = next(x.conferencia for x in r.verificacoes if x.conferencia.titulo == "Cortante por atrito")
+    assert v.rd == pytest.approx(0.45 * c / 1.35, rel=0.015) and r.casos[0].base.compressao > 1.1 * c
+
+
+def test_torcao_na_base_tracionada_nao_passa_por_atrito():
+    """N = +200 kN e Mx = 5 kN·m: a placa de 50 mm sai toda do concreto e nada segura a torção."""
+    r = lm.calcular(lt.montar(_base((200, 0, 0, 5, 0, 0), t_chapa=50.0)))
+    v = next(x.conferencia for x in r.verificacoes if x.conferencia.titulo == "Cortante por atrito")
+    assert not r.ok and v.rd == 0 and 5 / 0.150 < v.sd < 5 / 0.120
+
+
 def test_chumbador_perto_da_mesa_reprova():
     """165 − 253/2 = 38,5 mm, menor que o a1 de 50 mm da Tabela 18."""
     b = lt.montar(_base((-600, 0, 0, 0, 0, 0), furos=lt.Furacao(25.4, posicoes=[(x, y) for x in (-165, 165) for y in (-90, 90)]))).base

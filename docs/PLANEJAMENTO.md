@@ -70,7 +70,7 @@ recursos disponíveis. A tabela de comparação, recurso a recurso, está em
   Eles viram casos de desempenho no G02, no G05A e no G04/G05.
 - Todo recurso marcado no Pleno entra no escopo final; os opcionais do TQS (protensão, sísmica)
   viram funcionalidades opcionais. O que só existe no Advanced ou em outro pacote fica além da meta,
-  sem bloquear a equivalência. É o caso dos pilares e vigas metálicos e dos pilares mistos (decisão de 09/11/2026: atualização futura, depois do software implantado, junto com estruturas de madeira), da fluência e retração na análise, do Alvest, das paredes de
+  sem bloquear a equivalência. É o caso dos pilares e vigas metálicos e dos pilares mistos (decisão de 09/11/2026: atualização futura, junto com estruturas de madeira; em 25/12/2026 o Eng. Rodrigo mandou implementar os perfis metálicos: ROADMAP fase MET, `docs/analise/PERFIS-METALICOS-ESCOPO.md`), da fluência e retração na análise, do Alvest, das paredes de
   concreto e dos pré-moldados. [v0.22] O edifício pré-moldado ganhou frente própria (ROADMAP fase PRE,
   `docs/analise/PRE-MOLDADO-ESCOPO.md`) e continua fora da meta de equivalência.
 - Recursos que passam a ter gate:

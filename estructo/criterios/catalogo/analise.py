@@ -885,9 +885,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
     DefinicaoCriterio("portico_bloco_no_unico",
                       "Pórtico: bloco com vários pilares com um apoio só no centro, ligado aos pilares por trechos "
-                      "rígidos (1 sim, 0 um apoio por pilar)",
+                      "rígidos (1 sim, 0 um apoio por pilar); não vale no bloco flexível da fundação discretizada, sempre com um por pilar",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (hipótese D-1964, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      "critério de modelo (hipóteses D-1964, como o Modelo IV do TQS, e D-2881)", ("escritório", "edifício"),
                       _GLOBAL),
     # P.12e6 (decisão do Eng. Rodrigo de 13/12/2026): interação solo-estrutura simplificada nos blocos sobre estacas, pelo
     # motor da calculadora de molas; desligado por padrão, como no TQS (a mola só entra quando o engenheiro a dá)

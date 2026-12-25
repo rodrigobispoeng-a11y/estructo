@@ -355,15 +355,30 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
         _refazer(depois, vigas, pilares, aberturas)
         if not depois.nervura.paineis:
             raise cm.ComandoRecusado(f"{laje.nome}: não cabe nenhum painel entre as vigas")
+        _levar_as_repeticoes(depois)
         if tabela is not None and not armacao:
             from estructo.lajes.paineis_alveolares import escolher_armacao
             depois.nervura.armacao = escolher_armacao(edificio, pav_id, depois, [i.indice for i in edificio.instancias_de(pav_id)])
+            _levar_as_repeticoes(depois)
         total += len(depois.nervura.paineis)
         nomes.append(laje.nome)
         alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
     if not alterados:
         raise cm.ComandoRecusado("selecione ao menos uma laje")
     return cm.Diferenca(f"Laje alveolar em {', '.join(nomes)} ({total} painéis)", edificio.id, alterados=tuple(alterados))
+
+
+def _levar_as_repeticoes(laje) -> None:
+    """A repetição com painéis próprios fica com a capa e a distribuição dela; a seção, a tabela e a armação são as da laje."""
+    n = laje.nervura
+    for chave, valores in list((laje.excecoes or {}).items()):
+        propria = valores.get("nervura") if isinstance(valores, dict) else None
+        if getattr(propria, "painel", None) is not None:
+            nova = copy.deepcopy(propria)
+            nova.forma, nova.painel, nova.tabela, nova.armacao = copy.deepcopy((n.forma, n.painel, n.tabela, n.armacao))
+            laje.excecoes[chave] = {**valores, "nervura": nova}
+            if "espessura" in valores:
+                laje.excecoes[chave]["espessura"] = round(nova.capa + n.painel.altura, 9)
 
 
 def conferir_tabela(tabela, secao: SecaoPainel, capa: float, armacao: str) -> None:

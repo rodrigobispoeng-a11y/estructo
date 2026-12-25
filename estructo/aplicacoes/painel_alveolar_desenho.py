@@ -141,6 +141,9 @@ def _da_tabela(posicao) -> list[str]:
     if motivo:
         return [f"PAINEL NÃO VERIFICADO: {motivo}."]
     notas = [f"Armação: {posicao.armacao}, tabela {posicao.tabela}."]
+    curto = next((x for _l, _m, x in posicao.verificacoes if x is not None and x.apoio_curto), None)
+    if curto is not None:
+        notas.append(f"ATENÇÃO: {pal.texto_do_apoio(curto)}.")
     if v.motivo:
         return [*notas, f"PAINEL NÃO VERIFICADO na {laje}: {v.motivo}."]
     if not v.ok:

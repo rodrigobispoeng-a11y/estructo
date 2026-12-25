@@ -193,7 +193,6 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
 
 
 def _da_tabela(lista) -> list[tuple[str, str]]:
-    from estructo.lajes.paineis_alveolares import TOL_APOIO
     from estructo.modelo.pecas_pre_moldadas import _nomes, _numero
     lajes, paineis, passam, apoios = {}, {}, {}, {}
     for p in lista:
@@ -206,7 +205,7 @@ def _da_tabela(lista) -> list[tuple[str, str]]:
                 paineis[f"{onde} ({v.motivo})"] = None
             elif not v.ok:
                 passam[f"{onde} ({texto_da_falta(v)})"] = None
-            if v.apoio_minimo and 0 < v.apoio < v.apoio_minimo - TOL_APOIO:
+            if v.apoio_curto:
                 apoios[f"{onde} ({_numero(v.apoio * 100, 1)} cm; pede {_numero(v.apoio_minimo * 100, 1)} cm)"] = None
     saida = []
     if lajes:
@@ -219,6 +218,11 @@ def _da_tabela(lista) -> list[tuple[str, str]]:
     if apoios:
         saida.append(("PRE-39", f"painéis alveolares com apoio menor que o mínimo do fabricante: {_nomes(list(apoios))}."))
     return saida
+
+
+def texto_do_apoio(v) -> str:
+    from estructo.modelo.pecas_pre_moldadas import _numero
+    return f"apoio de {_numero(v.apoio * 100, 1)} cm, menor que o mínimo de {_numero(v.apoio_minimo * 100, 1)} cm do fabricante"
 
 
 def texto_da_falta(v) -> str:

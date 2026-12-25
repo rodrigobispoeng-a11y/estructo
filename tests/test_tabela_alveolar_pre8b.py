@@ -158,7 +158,7 @@ def test_recorte_aumenta_a_carga():
 
 def test_faixa_concretada_no_local_descarrega_no_painel():
     """Painel de 1,30: cinco dão 6,50 e a sobra de 20 cm é concretada. O último leva a faixa, 0,20 × 4,70 m menos o
-    canto do pilar de 6 × 6 cm: 0,9364 × (25 × 0,25 + 4,0) / (1,30 × 4,70)."""
+    canto do pilar de 6 × 6 cm: 0,9364 × (25 × 0,25 + 4,0) = w × 4,70, nos 4,70 m livres de um vão de 4,85: M = w (2,35 × 2,425 − 2,35²/2)."""
     projeto, e, pav = edificio_com_laje()
     pav.lajes[0].cargas = [CargaAplicada("Permanente", 4.0)]
     cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(1.30), 0.05, tabela=tabela(), armacao="pesada"))
@@ -166,7 +166,8 @@ def test_faixa_concretada_no_local_descarrega_no_painel():
     assert len(n.paineis) == 5 and len(n.faixas_moldadas) == 1
     p = [x.sobrecarga for x in verificada(e, pav).paineis]
     assert p[1:4] == [pytest.approx(4.0)] * 3
-    assert p[4] == pytest.approx(4.0 + 0.9364 * (25 * 0.25 + 4.0) / (1.30 * 4.70))
+    w = 0.9364 * (25 * 0.25 + 4.0) / 4.70
+    assert p[4] == pytest.approx(4.0 + 8 * w * (2.35 * 2.425 - 2.35 ** 2 / 2) / VAO ** 2 / 1.30, rel=1e-4)
     proprio = 25.0 * ((area_da_secao_na_mao() + 0.10 * 0.20) / 1.30 + 0.05)           # o primeiro só tem o recorte do pilar
     assert p[0] == pytest.approx((proprio + 4.0) * 1.30 / 1.24 - proprio)
 
@@ -181,6 +182,77 @@ def test_o_que_a_tabela_nao_cobre():
     _p, e, pav = com_tabela("pesada")
     pav.vigas = [x for x in pav.vigas if x.nome != "V1"]
     assert {p.motivo for p in verificada(e, pav).paineis} == {"ponta sem viga"}
+
+
+def test_pe_de_rampa_no_painel(monkeypatch):
+    from types import SimpleNamespace
+
+    from estructo.analitico import rampas
+    _p, e, pav = com_tabela("pesada")
+    pe = SimpleNamespace(nome="LR1", pontos=[(3.3, 2.5), (4.3, 2.5)], fator=0.5, patamares=())
+    monkeypatch.setattr(rampas, "pes_do_edificio", lambda _e: [pe])
+    monkeypatch.setattr(rampas, "grelha_da_ponta", lambda _e, _p: (pav.id, 1, 0))
+    assert [bool(p.motivo) for p in verificada(e, pav).paineis] == [False, False, True, False, False, False]
+
+
+def test_viga_rebaixada_nao_e_apoio():
+    """O fundo do painel está 25 cm abaixo do piso: a viga 20 cm abaixo ainda apoia, a 1 m abaixo não."""
+    for dfs, motivos in ((0.20, {""}), (1.0, {"ponta sem viga"})):
+        _p, e, pav = com_tabela("pesada")
+        next(x for x in pav.vigas if x.nome == "V2").dfs = dfs
+        assert {p.motivo for p in verificada(e, pav).paineis} == motivos
+
+
+def test_vizinho_do_painel_partido():
+    """A abertura parte o terceiro painel: as metades ficam sem apoio numa ponta e o suporte delas vai para os dois vizinhos."""
+    def corte(pav):
+        pav.aberturas = [Abertura("A1", laje_id=pav.lajes[0].id, contorno=[(3.25, 2.0), (4.45, 2.0), (4.45, 3.0), (3.25, 3.0)])]
+    _p, e, pav = com_tabela("pesada", antes=corte)
+    motivos = [p.motivo for p in verificada(e, pav).paineis]
+    assert len(motivos) == 7 and motivos.count("ponta sem viga") == 2 and sum(m.startswith("ao lado") for m in motivos) == 2
+
+
+def test_repeticoes_do_pavimento():
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo_ui.janelas import elementos as jel
+    projeto, e, pav = com_tabela("leve", permanente=0.5, variavel=1.0)
+    pav.repeticoes = 2
+    h, laje = cm.Historico(projeto), pav.lajes[0]
+    propria = copy.deepcopy(laje.nervura)
+    propria.capa = 0.08
+    h.executar(pt.alterar_ocorrencia(e, laje.id, pav.id, 2, nervura=propria, espessura=0.28,
+                                     cargas=[CargaAplicada("Permanente", 20.0)]))
+    a = jel.AtributosLaje(pav.lajes[0], pav, e)
+    assert a.get("nervura_verificacao").startswith("NÃO ATENDE")                                # a segunda, com 20 kN/m²
+    a.pavimento_ocorrencia, a.ocorrencia = pav.id, 1
+    assert a.get("nervura_verificacao").startswith("Atende")
+    h.executar(al.alterar(e, laje.id, armacao="pesada"))
+    lida = pt.ler(pav.lajes[0], pav.id, 2).nervura
+    assert (lida.armacao, lida.capa) == ("pesada", 0.08)
+
+
+def test_limite_zero_sem_carga():
+    from estructo.aplicacoes import detalhar
+    from estructo.lajes import memoria
+    from estructo.lajes import processamento as lpr
+    projeto, e, pav = com_tabela("z", tabela(armacoes=[ArmacaoPainel("z", False, [(4.0, 5.0), (5.0, 0.0)])]), permanente=0.0, variavel=0.0)
+    pav.lajes[0].cargas = []
+    # o recorte do pilar tira os painéis das pontas; os do meio têm 0 de 0
+    assert verificada(e, pav).paineis[2].aproveitamento == 0.0
+    res, = lpr.processar_pavimento(projeto, e, pav.id).lajes.values()
+    assert memoria.memoria_laje(res) and detalhar._pecas(projeto, e)[0]
+
+
+@pytest.mark.parametrize("dados", [b"a\rb\rc", "fabricante\n".encode("utf-16"), b'"' + b"a" * 140000, b"\x81\x00\xff", b""])
+def test_arquivo_estragado_vira_mensagem(tmp_path, dados):
+    (tmp_path / "x.csv").write_bytes(dados)
+    with pytest.raises(ValueError):
+        ta.do_arquivo(tmp_path / "x.csv")
+
+
+def test_tabela_estragada_no_projeto():
+    for a in (ArmacaoPainel(None, False, [(4.0, 1.0)]), ArmacaoPainel("x", False, [4.0, 5.0]), ArmacaoPainel("x", False, 3)):
+        assert ta.problemas_da_tabela(tabela(armacoes=[a]))
 
 
 def test_recusas_do_comando():
@@ -227,6 +299,8 @@ def test_avisos():
     projeto, e, pav = com_tabela("", curta)
     codigos = dict(pal.avisos(e, projeto.criterios))
     assert "a tabela vai até 4,00 m" in codigos["PRE-38"] and "pede 12" in codigos["PRE-39"]
+    from estructo.aplicacoes import painel_alveolar_desenho as pad
+    assert any("menor que o mínimo de 12" in x for x in pad._da_tabela(pal.posicoes(e)[0]))
     pav.vigas = [x for x in pav.vigas if x.nome != "V1"]
     assert "ponta sem viga" in dict(pal.avisos(e, projeto.criterios))["PRE-37"]
 

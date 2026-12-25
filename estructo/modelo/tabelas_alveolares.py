@@ -29,16 +29,19 @@ ARQUIVO, VARIAVEL = "tabelas-alveolares.csv", "ESTRUCTO_TABELAS_ALVEOLARES"
 def problemas_da_tabela(t) -> list[str]:
     def numero(v) -> bool:
         return isinstance(v, (int, float)) and math.isfinite(v)
-    nome = f"tabela {nome_da_tabela(t)}" if isinstance(t, TabelaPainel) else "tabela do fabricante"
-    if not isinstance(t, TabelaPainel) or not all(numero(v) for v in (t.altura, t.capa, t.apoio_minimo)) or not t.altura > 0 or \
+    if not isinstance(t, TabelaPainel) or not all(isinstance(x, str) for x in (t.fabricante, t.painel, t.fonte)):
+        return ["tabela do fabricante com nome inválido"]
+    nome = f"tabela {nome_da_tabela(t)}"
+    if not all(numero(v) for v in (t.altura, t.capa, t.apoio_minimo)) or not t.altura > 0 or \
             t.capa < 0 or t.apoio_minimo < 0:
         return [f"{nome} com altura, capa ou apoio inválido"]
-    if not isinstance(t.armacoes, list) or not t.armacoes or not all(isinstance(a, ArmacaoPainel) and a.pontos for a in t.armacoes):
+    if not isinstance(t.armacoes, list) or not t.armacoes or not all(
+            isinstance(a, ArmacaoPainel) and isinstance(a.nome, str) and isinstance(a.pontos, list) and a.pontos for a in t.armacoes):
         return [f"{nome} sem armação ou sem pontos"]
     if len({a.rotulo for a in t.armacoes}) < len(t.armacoes):
         return [f"{nome} com armação repetida"]
     for a in t.armacoes:
-        if not all(len(p) == 2 and numero(p[0]) and numero(p[1]) and p[0] > 0 and p[1] >= 0 for p in a.pontos):
+        if not all(isinstance(p, (list, tuple)) and len(p) == 2 and numero(p[0]) and numero(p[1]) and p[0] > 0 and p[1] >= 0 for p in a.pontos):
             return [f"{nome}, {a.rotulo}: vão ou sobrecarga inválida"]
         if any(v1 <= v0 or q1 > q0 for (v0, q0), (v1, q1) in zip(a.pontos, a.pontos[1:])):
             return [f"{nome}, {a.rotulo}: a sobrecarga não pode crescer com o vão, nem o vão se repetir"]
@@ -87,7 +90,10 @@ def _numero(texto: str, coluna: str, linha: int) -> float:
 
 def do_texto(texto: str) -> list[TabelaPainel]:
     """As tabelas do CSV; `ValueError` com a linha do primeiro erro."""
-    linhas = list(csv.reader(io.StringIO(texto.lstrip("\ufeff")), delimiter=";"))
+    try:
+        linhas = list(csv.reader(io.StringIO(texto.lstrip("\ufeff"), newline=None), delimiter=";"))
+    except csv.Error as erro:
+        raise ValueError(f"arquivo que não se lê como CSV ({erro})") from None
     cabecalho = [c.strip().casefold() for c in linhas[0]] if linhas else []
     faltam = [c for c in COLUNAS if c not in cabecalho and c != "fonte"]
     if faltam:
@@ -128,10 +134,12 @@ def do_texto(texto: str) -> list[TabelaPainel]:
 
 def do_arquivo(caminho: str | Path) -> list[TabelaPainel]:
     dados = Path(caminho).read_bytes()
+    if dados[:2] in (b"\xff\xfe", b"\xfe\xff"):                # «Texto Unicode» do Excel
+        return do_texto(dados.decode("utf-16", "replace"))
     try:
         texto = dados.decode("utf-8-sig")
     except UnicodeDecodeError:                                # o «CSV» do Excel em português
-        texto = dados.decode("cp1252")
+        texto = dados.decode("cp1252", "replace")
     return do_texto(texto)
 
 

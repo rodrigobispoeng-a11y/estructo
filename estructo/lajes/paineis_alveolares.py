@@ -6,10 +6,10 @@ usado inteiro). A sobrecarga reúne tudo o que não é o painel nem a capa da ta
 - as cargas por área da laje e a capa além da tabela;
 - as paredes e as cargas concentradas ou em região sobre o painel, sem repartir com o vizinho, pela carga uniforme de mesmo momento
   máximo ou de mesma cortante, a maior: q = máx(8·M/(b·l²); 2·V/(b·l));
-- o peso e a carga da faixa concretada no local que encosta nele.
+- o peso e a carga da faixa concretada no local que encosta nele, no trecho dela.
 
 O recorte dentro do vão aumenta a carga pela razão entre a largura do painel e a que sobra. O que a tabela não cobre (ponta sem viga,
-pilar, escada ou momento sobre o painel, recorte de mais da metade da largura) sai como NÃO VERIFICADO, com o motivo.
+vizinho com ponta sem viga, pilar, escada, rampa, piscina ou momento sobre o painel, recorte de mais da metade da largura) sai como NÃO VERIFICADO, com o motivo.
 """
 from __future__ import annotations
 
@@ -30,6 +30,8 @@ ENCOSTA = 0.02                   # m, da faixa concretada no local ao painel
 TOL = 1e-6
 TOL_CAPA = 1e-4                  # m
 TOL_APOIO = 0.005                # m
+TOL_NIVEL = 0.05                 # m, do topo da viga ao fundo do painel: calço ou graute
+SEM_VIGA = "ponta sem viga"
 LARGURA_LIQUIDA_MINIMA = 0.5     # da largura do painel
 
 
@@ -50,9 +52,16 @@ class VerificacaoPainel:
 
     @property
     def aproveitamento(self) -> float | None:
-        if self.motivo or not self.limite:
+        if self.motivo or self.limite is None:
             return None
+        if not self.limite:
+            return 0.0 if self.ok else None
         return self.sobrecarga / self.limite
+
+    @property
+    def apoio_curto(self) -> bool:
+        """Menor que o que a tabela pressupõe."""
+        return 0 < self.apoio < self.apoio_minimo - TOL_APOIO
 
 
 @dataclass
@@ -127,8 +136,7 @@ def _com_a_armacao(solicitados, tabela, rotulo: str) -> VerificacaoLaje:
 def solicitacoes(edificio, pavimento_id: str, laje, ocorrencia: int = 1) -> list[VerificacaoPainel]:
     """O vão e a sobrecarga de cada painel, sem o limite da tabela."""
     n = laje.nervura
-    vigas_da_laje, _pilares, _aberturas = al.obstaculos(edificio, pavimento_id, laje)
-    vigas = al._uniao(vigas_da_laje)
+    vigas = _apoios(edificio, pavimento_id, laje, ocorrencia)
     concentradas = _concentradas(edificio, pavimento_id, laje, ocorrencia)
     impedimentos = _impedimentos(edificio, pavimento_id, ocorrencia, vigas)
     paineis = [Polygon(q.contorno, q.furos) for q in n.paineis]
@@ -137,8 +145,33 @@ def solicitacoes(edificio, pavimento_id: str, laje, ocorrencia: int = 1) -> list
     uniforme = _por_area(laje)
     capa_a_mais = GAMA * max(0.0, n.capa - (n.tabela.capa if n.tabela is not None else n.capa))
     proprio = al.peso_do_painel(n.painel, GAMA) + GAMA * n.capa
-    return [_do_painel(k, q, n, vigas, paineis, faixas, contatos, uniforme + capa_a_mais, uniforme, proprio, concentradas, impedimentos)
-            for k, q in enumerate(n.paineis)]
+    saida = [_do_painel(k, q, n, vigas, paineis, faixas, contatos, uniforme + capa_a_mais, uniforme, proprio, concentradas, impedimentos)
+             for k, q in enumerate(n.paineis)]
+    soltos = [paineis[k].buffer(ENCOSTA, join_style=2) for k, v in enumerate(saida) if v.motivo == SEM_VIGA]
+    for v, p in zip(saida, paineis):                 # o suporte da ponta solta descarrega nos painéis ao lado
+        if not v.motivo and any(p.intersection(x).length > 4 * ENCOSTA for x in soltos):
+            v.motivo = "ao lado de painel com ponta sem viga, que pode descarregar nele"
+    return saida
+
+
+def _apoios(edificio, pavimento_id: str, laje, ocorrencia: int):
+    """A união das vigas e muros em que o painel apoia. A viga com o topo abaixo do fundo do painel não é apoio."""
+    from estructo import planta as pl
+    from estructo.geometria.solidos import _desnivel_auxiliar
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.elementos import _dfs_dos_trechos
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    fundo = _desnivel_auxiliar(edificio, pavimento_id, laje) + laje.rebaixo + laje.espessura
+    baixas = set()
+    for viga in pav.vigas:
+        v = pt.ler(viga, pavimento_id, ocorrencia)
+        desniveis = [v.dfs, v.dfs_fim if v.dfs_fim is not None else v.dfs, *_dfs_dos_trechos(v).values()]
+        if _desnivel_auxiliar(edificio, pavimento_id, v) + max(desniveis) > fundo + TOL_NIVEL:
+            baixas.add(viga.id)
+    area = Polygon(laje.contorno).buffer(0.02)
+    contornos = [Polygon(c).buffer(0) for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum")
+                 if f.camada == "ativo" and f.tipo in ("Viga", "Muro") and f.elemento_id not in baixas for c in f.contornos if len(c) >= 3]
+    return unary_union([c for c in contornos if c.intersects(area)])
 
 
 def _por_area(laje) -> float:
@@ -152,7 +185,7 @@ def _do_painel(k, q, n, vigas, paineis, faixas, contatos, por_area, da_faixa, pr
     a, b = m.apoios
     v = VerificacaoPainel(vao=m.comprimento - a - b + 0.6 * h, apoio=min(m.apoios))
     if min(m.apoios) <= 0:
-        v.motivo = "ponta sem viga"
+        v.motivo = SEM_VIGA
         return v
     planta = paineis[k]
     # a zona do painel: ele e as faixas concretadas no local que encostam nele; a carga sobre a junta entra nos dois lados
@@ -162,19 +195,19 @@ def _do_painel(k, q, n, vigas, paineis, faixas, contatos, por_area, da_faixa, pr
     if achado:
         v.motivo = achado
         return v
-    livre = m.comprimento - a - b
     liquida = _largura_liquida(q, n.angulo, a, b)
     if liquida < LARGURA_LIQUIDA_MINIMA * m.largura:
         v.motivo = "recorte de mais da metade da largura"
         return v
-    faixa = sum(faixas[i].area * contatos[i][k] / sum(contatos[i]) for i in vizinhas) * (GAMA * h + da_faixa) / (m.largura * livre)
     forcas, momento = _forcas(zona, vigas, concentradas, m, a, h)
     if momento:
         v.motivo = f"momento concentrado de {momento} sobre o painel"
         return v
+    for i in vizinhas:                                       # a faixa, no trecho dela ao longo do painel
+        forcas += _da_faixa(faixas[i], faixas[i].area * contatos[i][k] / sum(contatos[i]) * (GAMA * h + da_faixa), m, a, h)
     equivalente = carga_equivalente(forcas, v.vao) / m.largura
     fator = m.largura / liquida
-    v.sobrecarga = (proprio + por_area + faixa + equivalente) * fator - proprio
+    v.sobrecarga = (proprio + por_area + equivalente) * fator - proprio
     return v
 
 
@@ -209,6 +242,15 @@ def _forcas(zona, vigas, concentradas, m, apoio_0: float, h: float) -> tuple[lis
             pontos = [(x, y, valor * ds) for x, y, ds in _pedacos(geometria.intersection(livre))]
         saida += [((x - xa) * ux + (y - ya) * uy - apoio_0 + 0.3 * h, p) for x, y, p in pontos]
     return saida, ""
+
+
+def _da_faixa(faixa, carga: float, m, apoio_0: float, h: float) -> list[tuple[float, float]]:
+    (xa, ya), (xb, yb) = m.eixo
+    ux, uy = (xb - xa) / m.comprimento, (yb - ya) / m.comprimento
+    ao_longo = [(x - xa) * ux + (y - ya) * uy for x, y in faixa.exterior.coords]
+    de, ate = max(min(ao_longo), 0.0), min(max(ao_longo), m.comprimento)
+    partes = max(1, int((ate - de) / PASSO + 0.999999))
+    return [(de + (i + 0.5) * (ate - de) / partes - apoio_0 + 0.3 * h, carga / partes) for i in range(partes)]
 
 
 def _pedacos(linhas):
@@ -259,10 +301,11 @@ def _concentradas(edificio, pavimento_id: str, laje, ocorrencia: int) -> list[tu
 
 
 def _impedimentos(edificio, pavimento_id: str, ocorrencia: int, vigas) -> list[tuple[str, object]]:
-    """(motivo, onde) do que apoia na laje e a tabela não cobre: pilar que nasce nela e ponta de escada."""
+    """(motivo, onde) do que apoia na laje e a tabela não cobre: pilar que nasce nela, ponta de escada ou de rampa e piscina elevada."""
     from estructo.analitico import escadas as ae
     from estructo.analitico import rampas
     from estructo.analitico.cargas import _contornos_dos_pilares
+    from estructo.piscinas.cargas_edificio import piscinas_elevadas
     saida = []
     contornos = _contornos_dos_pilares(edificio, pavimento_id)
     for p in edificio.pilares:
@@ -270,13 +313,18 @@ def _impedimentos(edificio, pavimento_id: str, ocorrencia: int, vigas) -> list[t
             em_volta = Polygon(contornos[p.id]).buffer(0.05)               # o desenho da viga para na face do pilar
             if not vigas.intersects(em_volta):
                 saida.append((f"o pilar {p.nome} nasce sobre o painel", em_volta))
-    for p in ae.pontas(edificio):
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    elevadas = {i: p.nome for p in piscinas_elevadas(pav) for i in p.lajes}
+    for x in pav.lajes:
+        if x.id in elevadas and len(x.contorno) >= 3:
+            saida.append((f"a piscina {elevadas[x.id]} apoia no painel", Polygon(x.contorno).buffer(0)))
+    for p in [*ae.pontas(edificio), *rampas.pes_do_edificio(edificio)]:
         alvo = rampas.grelha_da_ponta(edificio, p)
         if alvo is None or tuple(alvo[:2]) != (pavimento_id, ocorrencia) or (p.fator == 0.0 and not p.patamares):
             continue
         fora = LineString(p.pontos).difference(vigas.buffer(JUNTA))
         if fora.length > 0.02:
-            saida.append((f"a escada {p.nome} apoia no painel", fora))
+            saida.append((f"a escada ou rampa {p.nome} apoia no painel", fora))
     return saida
 
 

@@ -2039,18 +2039,27 @@ class AtributosLaje(_NaOcorrencia):
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
 
     def _verificacao_alveolar(self) -> str:
-        """PRE.8b: o resultado do painel mais desfavorável da laje."""
+        """PRE.8b: o resultado do painel mais desfavorável da laje, na ocorrência escolhida ou em todas."""
         from estructo.lajes import paineis_alveolares as lpa
-        from estructo.modelo.pecas_alveolares import texto_da_falta
-        motivo = lpa.motivo_da_laje(self.laje.nervura)
-        if motivo:
-            return f"NÃO VERIFICADA: {motivo}"
+        from estructo.modelo import pavimento_tipo as pt
+        from estructo.modelo.pecas_alveolares import texto_da_falta, texto_do_apoio
         if self.edificio is None or self.pavimento is None:
             return "—"
-        p = lpa.verificar(self.edificio, self.pavimento.id, self.laje).pior
+        paineis = []
+        for i in self.edificio.instancias_de(self.pavimento.id):
+            if self.na_ocorrencia() and i.indice != self.ocorrencia:
+                continue
+            v = lpa.verificar(self.edificio, self.pavimento.id, pt.ler(self.laje, self.pavimento.id, i.indice), i.indice)
+            if v.motivo:
+                return f"NÃO VERIFICADA: {v.motivo}"
+            paineis += v.paineis
+        p = lpa.VerificacaoLaje(paineis=paineis).pior
         if p is None or p.motivo:
             return f"NÃO VERIFICADA: {p.motivo if p else 'sem painéis'}"
-        return f"Atende, {100 * p.aproveitamento:.0f} % da tabela" if p.ok else f"NÃO ATENDE: {texto_da_falta(p)}"
+        if not p.ok:
+            return f"NÃO ATENDE: {texto_da_falta(p)}"
+        curto = next((x for x in paineis if x.apoio_curto), None)
+        return f"Atende, {100 * p.aproveitamento:.0f} % da tabela" + (f"; {texto_do_apoio(curto)}" if curto else "")
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         n = self.laje.nervura

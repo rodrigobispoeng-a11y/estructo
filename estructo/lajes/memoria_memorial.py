@@ -217,10 +217,11 @@ def _nervurada(lp, itens) -> list[me.Secao]:
 
 def _alveolar(lp) -> me.Secao:
     """PRE.8b: a sobrecarga de cada grupo de painéis iguais contra a da tabela do fabricante."""
+    from estructo.modelo.pecas_alveolares import texto_do_apoio
     from estructo.unidades import KN_POR_TF
     v, grupos = lp.alveolar, {}
     for p in v.paineis:
-        grupos.setdefault((round(p.vao, 3), round(p.sobrecarga, 3), p.motivo), []).append(p)
+        grupos.setdefault((round(p.vao, 3), round(p.sobrecarga, 3), p.motivo, p.apoio_curto), []).append(p)
     blocos = [me.Paragrafo(f"Laje de {_br(lp.altura_alveolar * 100, 1)} cm, {len(v.paineis)} painéis biapoiados, armação: {v.armacao}. A "
                            "sobrecarga não inclui o peso do painel nem da capa.")]
     for lista in grupos.values():
@@ -231,6 +232,8 @@ def _alveolar(lp) -> me.Secao:
             continue
         em_kgf = 1000.0 / KN_POR_TF
         alem = "" if p.limite is not None else f"a tabela vai até {_br(p.vao_maximo)} m"
+        if p.apoio_curto:
+            alem = "; ".join(x for x in (alem, texto_do_apoio(p)) if x)
         blocos.append(me.Verificacao(nome, p.sobrecarga * em_kgf, (p.limite or 0.0) * em_kgf, "kgf/m²", "tabela do fabricante; vão pela "
                                      f"{NORMA}, 14.6.2.4", _situacao(p.ok), observacao=alem))
     return me.Secao("Painéis alveolares", blocos)

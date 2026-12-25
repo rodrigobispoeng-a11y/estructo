@@ -200,6 +200,38 @@ def _no_ponto(esforco, x: float, nome: str, maior: bool, lado: str = "dir") -> f
     return max(vals) if maior else min(vals)
 
 
+def _trocar(serie, i: int, valor: float) -> tuple[float, ...]:
+    saida = list(serie)
+    saida[i] = valor
+    return tuple(saida)
+
+
+def _cortantes_na_ponta(esforco, x: float, inicio: bool, tol: float = 1e-6) -> list[float]:
+    """D-3125 (OBRA-8, V514 no P21): o cortante de cada combinação ELU na ponta `x` do vão do lado do apoio, antes das cargas
+    concentradas que a laje entrega à viga nesse mesmo ponto, como o TQS lê (o esforço da ponta da barra). Vazio quando não há carga na
+    ponta: vale a leitura normal."""
+    from estructo.vigas.esforcos import ELU
+    saida = []
+    for d in esforco.do_tipo(ELU):
+        juntos = [i for i, s in enumerate(d.x) if abs(s - x) <= tol]
+        cargas = set(d.cargas)
+        if not d.v or not juntos or not any(i in cargas and i + 1 in juntos for i in juntos):
+            return []
+        i = juntos[-1] if inicio else juntos[0]
+        if inicio and juntos[0] == 0:                      # a viga começa aqui: a primeira estação é a ponta da barra
+            i = 0
+        elif not inicio and juntos[-1] == len(d.x) - 1:
+            i = juntos[-1]
+        elif inicio:
+            while i - 1 in cargas:
+                i -= 1
+        else:
+            while i in cargas:
+                i += 1
+        saida.append(d.v[i])
+    return saida
+
+
 def _lado_do_salto(nome: str, i: int) -> str:
     """VI.11c2n (D-2422): o lado que a VGESFS do TQS lê no ponto i (0 a 12) do vão quando uma carga concentrada da
     laje cai nele (o diagrama salta). Medido na geometria especial (VI.11c, FOR0001.RSX e VGESFS do TQS V25: 48 pontos
@@ -337,7 +369,7 @@ def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
             cc = min(max(c, d.x[0]), d.x[-1])
             # VI.10b7 (C1b): com duas ou mais estações dentro do apoio, a soma dos saltos dentro dele (o salto da
             # viga transversal alinhada pela face do pilar fica fora do eixo; a leitura no eixo dava zero)
-            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1)
+            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1, cargas=d.cargas)
             if r is not None:
                 vals.append(r / gama_f)
                 continue
@@ -492,6 +524,12 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                                   else _interp(xs, ys, s)) / gama_f for i, s in enumerate(pos))
                 serie.m_min_est, serie.m_max_est = _p(env.m_min, "m", False), _p(env.m_max, "m", True)
                 serie.v_min_est, serie.v_max_est = _p(env.v_min, "v", False), _p(env.v_max, "v", True)
+                if esf is not None:                        # D-3125: na ponta, o cortante antes da carga aplicada junto do apoio
+                    for i, x in ((0, a), (-1, b)):
+                        vs = _cortantes_na_ponta(esf, x, i == 0)
+                        if vs:
+                            serie.v_min_est = _trocar(serie.v_min_est, i, min(vs) / gama_f)
+                            serie.v_max_est = _trocar(serie.v_max_est, i, max(vs) / gama_f)
         c.series.append(serie)
         vtev = vao_tev_correspondente(tv, vt) if tv is not None else None
         if vtev is not None and vtev.series.get("NMX") and vtev.series.get("NMN"):

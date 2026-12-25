@@ -63,11 +63,23 @@ def completar_ldf(texto: str, perfis: list[dict]) -> str:
     """O LDF com as tabelas e a caixa do perfil em cada trecho de viga. ValueError se sobrar viga sem seção ou perfil sem tabela."""
     texto = texto.replace("\r\n", "\n")
     caixas = {nome_do_perfil(p): f"{p['b']:g}/{p['h']:g}" for p in perfis}
-    if fora := sorted(set(re.findall(r"(?<!\S)SEC\s+'([^']*)'", texto)) - caixas.keys()):
+    if fora := sorted(set(re.findall(r"(?<!\S)SEC\s+(?:-\n\s*)?'([^']*)'", texto)) - caixas.keys()):
         raise ValueError(f"perfil fora do pacote de ida: {', '.join(fora)}")
-    texto = re.sub(r"(?<!\S)(S\d+)\s+[\d.]+/[\d.]+(\s+SEC\s+'([^']*)')", lambda m: f"{m[1]} {caixas[m[3]]}{m[2]}", texto)
-    if zeradas := re.findall(r"(?m)^\s*(\S+)\s+S\d+\s+0+(?:\.0*)?/0+(?:\.0*)?(?=\s|$)", texto):
-        raise ValueError(f"viga sem seção no LDF: {', '.join(zeradas)}")
+    # o SEC pode vir depois do DFS e do EXC, em qualquer trecho e na linha de continuação (« -» no fim)
+    trechos = list(re.finditer(r"(?<!\S)(S\d+[ \t]+)([\d.]+)/([\d.]+)(?!\S)", texto))
+    partes, fim, zeradas = [], 0, []
+    for m, seguinte in zip(trechos, [*trechos[1:], None]):
+        resto = texto[m.end():seguinte.start() if seguinte else None]
+        resto = resto[:q.start() if (q := re.search(r"(?<! -)\n", resto)) else None]
+        sec = re.search(r"(?<!\S)SEC\s+(?:-\n\s*)?'([^']*)'", resto)
+        if sec:
+            partes += [texto[fim:m.start()], m[1], caixas[sec[1]]]
+            fim = m.end()
+        elif not float(m[2]) or not float(m[3]):
+            zeradas.append(re.findall(r"(?m)^[ \t]*([^\s\d]\S*)[ \t]+S\d+[ \t]", texto[:m.end()])[-1])
+    if zeradas:
+        raise ValueError(f"viga sem seção no LDF: {', '.join(dict.fromkeys(zeradas))}")
+    texto = "".join([*partes, texto[fim:]])
     if re.search(r"(?m)^\s*TSECOES\s*$", texto):
         return texto
     novo, n = re.subn(r"(?m)^(PROJETO\s+\d+[ \t]*\n)", lambda m: m[1] + tabelas(perfis), texto, count=1)

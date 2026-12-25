@@ -581,7 +581,10 @@ class _Plano:
             if acao == "conflito":
                 self._conflito(onde, "seção (cm)", ci._secao_txt(z), ci._secao_txt(y))
             elif acao == "tqs":
-                if y["secao"] != z["secao"] or y["secao"] == "P":
+                if caixa := z.get("perfil_em_caixa"):
+                    self.linhas.append(("Fica", f"{onde}: seção {caixa} → {ci._secao_txt(y)} no TQS; o perfil foi ao TQS como caixa "
+                                                "de concreto, altere à mão"))
+                elif y["secao"] != z["secao"] or y["secao"] == "P":
                     self.linhas.append(("Fica", f"{onde}: seção {ci._secao_txt(z)} → {ci._secao_txt(y)} no TQS; "
                                                 "troca de forma ou poligonal, altere à mão"))
                 else:
@@ -705,14 +708,9 @@ class _Plano:
             # (`_viga_pb5`): a «seção da viga» da importação é a predominante do TQS (D-523) e pode trocar de lugar
             # com a de um trecho sem nada mudar
             por_trecho = any(v.get("trechos") for v in (b, t, a))
-            acao = _decide(b, t, a, lambda x, y: ci.perfil(x) == ci.perfil(y))     # MET.21d: as medidas vão com o perfil
-            if acao == "conflito":
-                self._conflito(onde, "perfil", ci.perfil(a) or "concreto", ci.perfil(t) or "concreto")
-            elif acao == "tqs":
-                depois = self._depois(a["id"])
-                depois.perfil, depois.b, depois.h = ci.perfil(t), t["b"] / CM, t["h"] / CM
-                self._muda(onde, "perfil", ci.perfil(a) or "concreto", ci.perfil(t) or "concreto")
-            de_aco = bool(ci.perfil(a) or ci.perfil(t))
+            de_aco = any(ci.perfil(v) or v.get("perfil_em_caixa") for v in (b, t, a))
+            if de_aco:                              # MET.21d: o perfil e a seção de concreto são um campo só
+                self._secao_de_aco(onde, b, t, a)
             for campo, rotulo in () if por_trecho else (("b", "b (cm)"), ("h", "h (cm)"), ("dfs", "DFS (cm)")):
                 if de_aco and campo != "dfs":
                     continue
@@ -886,6 +884,26 @@ class _Plano:
             depois.cargas = [c for c in depois.cargas if c.trecho is None
                              or ida.nome_do_caso(self.e, c) not in self.casos_lidos] + novas
             self._muda(onde, "cargas em trecho", f"{len(ca)}", f"{len(ct)} (do TQS)")
+
+    def _secao_de_aco(self, onde: str, b: dict, t: dict, a: dict) -> None:
+        def texto(v):
+            return ci.perfil(v) or v.get("perfil_em_caixa") or f"{_n(v['b'])} × {_n(v['h'])}"
+
+        def igual(x, y):
+            if ci.perfil(x) or ci.perfil(y):
+                return ci.perfil(x) == ci.perfil(y)
+            return _num(x["b"], y["b"]) and _num(x["h"], y["h"])
+        acao = _decide(b, t, a, igual)
+        fora = (t.get("perfil") or {}).get("fora_do_catalogo")
+        if acao == "conflito":
+            self._conflito(onde, "seção (cm)", texto(a), texto(t))
+        elif acao == "tqs" and (fora or a.get("perfil_em_caixa")):
+            motivo = "o catálogo não tem esse perfil" if fora else "o perfil foi ao TQS como caixa de concreto"
+            self.linhas.append(("Fica", f"{onde}: seção {texto(a)} → {texto(t)} no TQS; {motivo}, altere à mão"))
+        elif acao == "tqs":
+            depois = self._depois(a["id"])
+            depois.perfil, depois.b, depois.h = ci.perfil(t), t["b"] / CM, t["h"] / CM
+            self._muda(onde, "seção (cm)", texto(a), texto(t))
 
     def _aplicar_perfil(self, onde: str, ident: str, a: dict, pt: list, pa: list) -> None:
         """Perfil do TQS → `secoes_trecho` do original, trecho a trecho do eixo dele; a mudança de seção do TQS fora
@@ -1416,6 +1434,11 @@ def planejar(original, base: dict, tqs: dict, montado, com_criterios: bool = Fal
     p = _Plano(original, base, tqs, montado)
     p.pilares()
     p.plantas()
+    for pav in montado.pavimentos:
+        for v in pav.vigas:
+            if nome := getattr(v, "_perfil_tqs", ""):
+                p.linhas.append(("Aviso", f"{v.nome} ({pav.nome}): o perfil {nome} do TQS não está no catálogo; se a viga é nova, entra "
+                                          f"como {v.perfil}, troque o perfil dela"))
     criterios = p.criterios() if com_criterios else []
     if not com_criterios:
         p.linhas.append(("Aviso", "sem o volta.json do TQS: fck, CAA, cobrimentos, vento e casos não foram lidos "

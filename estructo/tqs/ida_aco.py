@@ -47,7 +47,10 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
                 continue
             if pf.perfil(v.perfil).forma in FORMAS:
                 d["perfil"] = do_perfil(v.perfil, projeto, edificio)
+                if desconhecido := getattr(v, "_perfil_tqs", ""):
+                    d["perfil"]["fora_do_catalogo"] = desconhecido
             else:
+                d["perfil_em_caixa"] = v.perfil
                 caixas.append(f"{v.nome} ({v.perfil})")
     por_id = {p.id: p for p in edificio.pilares}
     for d in pilares:
@@ -57,6 +60,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
             if pf.perfil(lc.perfil).forma in FORMAS:
                 lance["perfil"] = do_perfil(lc.perfil, projeto, edificio)
             else:
+                lance["perfil_em_caixa"] = lc.perfil
                 caixas.append(f"{d['nome']} ({lc.perfil})")
     if caixas:
         avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I como aço em vigas e pilares; vai a caixa de concreto com as medidas de "

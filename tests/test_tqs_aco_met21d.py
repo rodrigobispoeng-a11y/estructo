@@ -270,3 +270,79 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
     assert "Material indefinido" in aq.formas(tmp_path, ["Ruim"], perfis, tmp_path, rodar)
     os.utime(tmp_path / "Cobertura" / "Cobertura.LDF", (1, 1))                 # o LDF de uma rodada antiga não serve
     assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], perfis, tmp_path, lambda *a: 1)
+
+
+# --- achados da revisão -----------------------------------------------------------------------------------------------
+W = "SEC 'W 310 x 38,7' MAT 'ASTM A572 50 345MPa'"
+
+
+@pytest.mark.parametrize("linha", (f"V1 S1 0.0/0.0 {W} S2 0.0/0.0 DFS 10.00 {W}", f"V1 S1 0.0/0.0 DFS 10.00 EXC -5.00 {W}",
+                                   f"V1 S1 0.0/0.0 {W} S2 0.0/0.0 -\n     {W}", f"V1 S1 0.0/0.0 {W} -\n     S2 0.0/0.0 {W} NDETALHAR"))
+def test_todos_os_trechos_da_viga_ganham_a_caixa(linha):
+    _, aq = _modulos()
+    novo = aq.completar_ldf(f"PROJETO 0\n  {linha}\n  V2 S1 20.0/50.0\n", aq.perfis_do_pacote(pacote(edificio())))
+    assert "0.0/0.0" not in novo and novo.count("16.5/31") == linha.count("0.0/0.0") and "V2 S1 20.0/50.0" in novo
+
+
+@pytest.mark.parametrize("linha", (f"V1 S1 0.0/0.0 {W} S2 0.0/0.0 NDETALHAR", f"V1 S1 0.0/0.0 {W} -\n   S2 0.0/0.0\n  V3 S1 20.0/50.0 {W}"))
+def test_trecho_sem_secao_para_o_lote(linha):
+    _, aq = _modulos()
+    with pytest.raises(ValueError, match="viga sem seção no LDF: V1$"):
+        aq.completar_ldf(f"PROJETO 0\n  {linha}\n", aq.perfis_do_pacote(pacote(edificio())))
+
+
+def _atualizar(e, muda, no_estructo=lambda e: None):
+    import copy
+
+    from estructo.tqs import atualizar_original as ao
+    base = ida.pacote(e)
+    montado = copy.deepcopy(e)
+    muda(montado)
+    no_estructo(e)
+    return ao.planejar(e, base, ida.pacote(montado), montado)
+
+
+def test_perfil_do_tqs_fora_do_catalogo_nao_troca_o_original():
+    def muda(m):
+        v = m.pavimentos[1].vigas[0]
+        v.perfil, v._perfil_tqs = "W 310 × 38,7", "WF 6x15"
+        el.sincronizar_perfil(v)
+    plano = _atualizar(edificio(viga="W 360 × 44,6"), muda)
+    assert plano.diferenca.vazia and any(t == "Fica" and "WF 6x15" in x for t, x in plano.linhas)
+    assert any(t == "Aviso" and "WF 6x15" in x for t, x in plano.linhas)
+
+
+def test_concreto_mudado_no_tqs_e_trocado_por_aco_no_estructo_e_conflito():
+    def aco(e):
+        v = e.pavimentos[1].vigas[0]
+        v.perfil = "W 310 × 38,7"
+        el.sincronizar_perfil(v)
+    e = edificio(viga="")
+    plano = _atualizar(e, lambda m: setattr(m.pavimentos[1].vigas[0], "h", 0.7), aco)
+    assert plano.conflitos == 1 and plano.diferenca.vazia
+
+
+def test_tubo_mudado_no_tqs_fica_com_aviso():
+    from estructo.modelo import perfis_metalicos as pf
+    tubo = next(p.nome for p in pf.catalogo().values() if p.familia == pf.TUBO_RETANGULAR)
+
+    def muda(m):
+        for x in (m.pavimentos[1].vigas[0], m.pilares[0].lances[0]):
+            x.perfil, x.b, x.h = "", 0.30, 0.40
+    plano = _atualizar(edificio(viga=tubo, pilar=tubo), muda)
+    assert plano.diferenca.vazia and sum(t == "Fica" and tubo in x for t, x in plano.linhas) == 2
+
+
+def test_viga_e_pilar_mistos_avisam_o_que_se_perde():
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    circular = ["P1 C 30.0 BASE 0.0,0.0", "P2 C 30.0 BASE 0.0,0.0"]
+    em_w = [_pilar(1, 0.0, False), _pilar(2, 600.0, False)]
+    f, c = _ldf("F", circular, vigas=False), _ldf("C", em_w)
+    meio = _ldf("C", circular).replace("MOR", "CON").replace("V1 S1 0.0/0.0", "V1 S1 20.0/50.0 S2 0.0/0.0").replace("1P1 2P2", "1P1 3N 2P2")
+    meio = meio.replace("V1 EIXO", "3 300.0, 0.0\nV1 EIXO")
+    plantas = [PlantaTQS(n, t, z, h, ler_ldf(x, 9.80665)) for n, t, z, h, x in (
+        ("Fundação", "Fundação", 0.0, 4.0, f), ("Piso", "Tipo", 4.0, 4.0, meio), ("Cobertura", "Cobertura", 8.0, 0.0, c))]
+    _, avisos = edificio_de_ldf("Misto", plantas, 25.0)
+    assert any("P1: perfil de aço que virou polígono de concreto" in a and "Cobertura (W 200 × 35,9)" in a for a in avisos)
+    assert any("V1: trechos de concreto e em perfil" in a for a in avisos)

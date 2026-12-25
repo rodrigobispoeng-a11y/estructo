@@ -179,7 +179,10 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             retangular, forma = False, "Poligonal"
             avisos.append(f"{nome}: formas diferentes entre os lances ({', '.join(sorted(formas))}); importado como "
                           "pilar poligonal, cada lance com o contorno do TQS")
-        elif girados:
+        if (misto or girados) and (em_perfil := [f"{pt.nome} ({p.perfil})" for pt, p in map(fonte, faixa) if p.perfil]):
+            avisos.append(f"{nome}: perfil de aço que virou polígono de concreto, porque a forma ou o ângulo muda entre os lances: "
+                          f"{', '.join(em_perfil)}. Escolha o perfil certo antes de processar")
+        if girados and not misto:
             misto, retangular, forma = True, False, "Poligonal"
             avisos.append(f"{nome}: seção girada em {', '.join(girados)} em relação ao primeiro lance; importado como "
                           "pilar poligonal, cada lance com o contorno do TQS (D-2401)")
@@ -458,6 +461,8 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga,
                     perfil=v.perfil,                                                  # MET.21d (D-3079)
                     titulo_tqs=v.titulo if v.titulo and v.titulo != v.nome else "")   # 'VP101' da V901 (09/12/2026)
+        if v.perfil_tqs:
+            nova._perfil_tqs = v.perfil_tqs      # só nesta importação: a atualização não troca pelo perfil provisório
         # PB.7 (D-1175): «CORTINA» nas dimensões (`V901 S1 19.0/340.0 … COBR 4.00 CORTINA`) é o «Simula cortina» do TQS
         # (`BeamDetailing.simulatesCurtain`)
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()

@@ -108,8 +108,9 @@ def _lances(pilar: dict, nome_planta: dict[str, str]) -> dict[str, dict]:
 
 
 def perfil(d: dict) -> str:
-    """MET.21d: o nome do perfil de aço da viga ou do lance no pacote; "" no concreto."""
-    return (d.get("perfil") or {}).get("nome", "")
+    """MET.21d: o nome do perfil de aço da viga ou do lance no pacote (o do TQS, se o catálogo não o tem); "" no concreto."""
+    p = d.get("perfil") or {}
+    return p.get("fora_do_catalogo") or p.get("nome", "")
 
 
 def _mesma_secao(a: dict, b: dict) -> bool:

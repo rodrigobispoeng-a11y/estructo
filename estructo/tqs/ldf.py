@@ -92,6 +92,7 @@ class VigaLDF:
     # MET.21d (D-3079): nome do perfil no catálogo do Estructo («SEC») e o material como o TQS o escreve («MAT»); "" = concreto
     perfil: str = ""
     material: str = ""
+    perfil_tqs: str = ""                                                # o nome no TQS quando o catálogo não o tem
 
 
 @dataclass
@@ -620,9 +621,12 @@ class _Leitor:
         if outros := {x for x in re.findall(r"(?<!\S)SEC\s+'([^']*)'", texto) if x.strip() != nome}:
             self.p.avisos.append(f"linha {n}: viga {viga.nome}: perfis diferentes por trecho ({nome}, {', '.join(sorted(outros))}); "
                                  "fica o do primeiro trecho")
+        if texto.count("SEC '") < len(viga.secoes):
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: trechos de concreto e em perfil no TQS; entrou toda em {nome}. "
+                                 "Divida a viga se a seção muda mesmo")
         viga.perfil = perfis_ldf.do_catalogo(nome)
         if not viga.perfil:
-            viga.perfil = PERFIL_SEM_CATALOGO
+            viga.perfil, viga.perfil_tqs = PERFIL_SEM_CATALOGO, nome
             self.p.avisos.append(f"linha {n}: viga {viga.nome}: o perfil {nome} não está no catálogo; entrou como {viga.perfil}. "
                                  "Escolha o perfil certo antes de processar")
         q = pf.perfil(viga.perfil)

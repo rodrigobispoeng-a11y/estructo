@@ -66,16 +66,27 @@ def test_sem_o_criterio_a_viga_e_retangular():
 PILAR = [(-0.3, 4.8), (0.0, 4.8), (0.0, 5.2), (-0.3, 5.2)]
 
 
-def _pedacos(trechos, vigotas, fator=0.5, bloco=0.40, trav=True, pilares=()):
-    g = SimpleNamespace(p=lambda _k: fator, _nerv={"trelicada": "y", "bloco": bloco, "trav": {"x": {5.0: 0.1} if trav else {}}},
-                        pilares=[(None, p, None) for p in pilares])
-    return grelha._Gerador.sem_toco_da_viga_a_vigota(g, "x", 5.0, trechos, vigotas)
+VIGA_ANTES = [(-0.19, 4.0), (0.0, 4.0), (0.0, 6.0), (-0.19, 6.0)]                 # face em 0, com a transversal em 5,0
+VIGA_DEPOIS = [(a + 0.19 + 0.1, b) for a, b in VIGA_ANTES]                         # face em 0,1
 
 
+def _pedacos(trechos, vigotas, fator=0.5, bloco=0.40, trav=True, pilares=(), vigas=(VIGA_ANTES,), direcao="x"):
+    def gira(poli):
+        return poli if direcao == "x" else [(b, a) for a, b in poli]
+    g = SimpleNamespace(p=lambda _k: fator, _nerv={"trelicada": "y" if direcao == "x" else "x", "bloco": bloco,
+                                                   "trav": {direcao: {5.0: 0.1} if trav else {}}},
+                        pilares=[(None, gira(p), None) for p in pilares], faixas=[(None, None, None, [gira(v) for v in vigas])])
+    return grelha._Gerador.sem_toco_da_viga_a_vigota(g, direcao, 5.0, trechos, vigotas)
+
+
+@pytest.mark.parametrize("direcao", ["x", "y"])
 @pytest.mark.parametrize("livre", [0.042, 0.050, 0.073, 0.144, 0.185])
-def test_toco_ate_meio_bloco_sem_barra(livre):
-    assert _pedacos([(0.0, livre)], [livre, livre + 0.49]) == []
-    assert _pedacos([(0.0, livre)], [0.0, -0.49]) == []                # a viga do outro lado
+def test_toco_ate_meio_bloco_sem_barra(livre, direcao):
+    assert _pedacos([(0.0, livre)], [livre, livre + 0.49], direcao=direcao) == []
+
+
+def test_toco_com_a_viga_do_outro_lado():
+    assert _pedacos([(0.0, 0.1)], [0.0, -0.49], vigas=(VIGA_DEPOIS,)) == []
 
 
 @pytest.mark.parametrize("livre", [0.202, 0.216, 0.233, 0.279, 0.327])
@@ -84,6 +95,7 @@ def test_a_partir_de_meio_bloco_tem_barra(livre):
 
 
 @pytest.mark.parametrize("muda", [dict(fator=0.0), dict(trav=False), dict(pilares=[PILAR]),      # D-2982: chega ao pilar
+                                  dict(vigas=()),                                                 # muro, furo ou bordo
                                   dict(vigotas=[0.0, 0.1]),                                        # liga duas vigotas
                                   dict(vigotas=[0.05])])                                          # segue além da vigota
 def test_o_que_fica(muda):

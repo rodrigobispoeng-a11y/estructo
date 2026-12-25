@@ -59,11 +59,12 @@ from estructo_ui.ferramenta_isolada import (
 from estructo_ui.janelas import vista_ligacao as vl
 from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _tabela
 
+from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
+from estructo_ui.tema.qt import pintar
+
 # D-3052, aberta: a rigidez transversal do filete é hipótese, e a divisão da força entre os cordões de fora e de dentro depende dela
 NOTA_SOLDA_DE_MESA = ("Hipótese (D-3052): a força da mesa comprimida divide-se entre os cordões de fora e de dentro pela rigidez adotada para o filete. "
                       "No caso de calibração, o cordão de fora saiu 11 % menor que na referência: acima de 85 %, aumente a perna.")
-from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
-from estructo_ui.tema.qt import pintar
 
 GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO = "geometria", "uso", "deformacao", "von_mises", "deslocamento"
 VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),

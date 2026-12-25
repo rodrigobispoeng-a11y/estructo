@@ -1,0 +1,43 @@
+"""Aços estruturais e constantes da NBR 8800:2024 (4.6.2.9 e Anexo A) e chapas para dobrados da NBR 14762:2010 (Tabela 1).
+Tensões em MPa, peso específico em kN/m³."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+E, G, NI = 200_000.0, 77_000.0, 0.3
+PESO_ESPECIFICO, MASSA_ESPECIFICA = 77.0, 7850.0        # kN/m³, kg/m³
+GAMA_A1, GAMA_A2 = 1.10, 1.35                           # combinações normais, escoamento e ruptura
+
+
+@dataclass(frozen=True)
+class Aco:
+    nome: str
+    fy: float
+    fu: float
+
+
+# fu é o menor valor da faixa. Os limites de espessura de cada produto ficam por conta de quem escolhe o aço.
+ACOS = tuple(Aco(*a) for a in (
+    ("ASTM A572 Gr. 50", 345, 450), ("ASTM A992", 345, 450), ("ASTM A36", 250, 400), ("ASTM A572 Gr. 42", 290, 415),
+    ("ASTM A572 Gr. 55", 380, 485), ("ASTM A572 Gr. 60", 415, 520), ("ASTM A572 Gr. 65", 450, 550), ("ASTM A588", 345, 485),
+    ("ASTM A913 Gr. 50", 345, 450), ("ASTM A913 Gr. 60", 415, 520), ("ASTM A913 Gr. 65", 450, 550),
+    ("ASTM A500 Gr. A", 230, 310), ("ASTM A500 Gr. B", 290, 400),
+    ("NBR 7007 MR 250", 250, 400), ("NBR 7007 AR 350", 350, 450), ("NBR 7007 AR 350 COR", 350, 485), ("NBR 7007 AR 415", 415, 520),
+    ("NBR 6648 CG-26", 255, 410), ("NBR 6648 CG-28", 275, 440),
+    ("NBR 6649/6650 CF-26", 260, 400), ("NBR 6649/6650 CF-28", 280, 440), ("NBR 6650 CF-30", 300, 490),
+    ("NBR 5008 CGR 400", 250, 380), ("NBR 5008 CGR 500", 370, 490),
+    ("NBR 8261 B circular", 290, 400), ("NBR 8261 C circular", 317, 427),
+    ("NBR 8261 B quadrado e retangular", 317, 400), ("NBR 8261 C quadrado e retangular", 345, 427),
+    # os que a NBR 14762 acrescenta
+    ("NBR 5920/5921 CFR 400", 250, 380), ("NBR 5920/5921 CFR 500 a frio", 310, 450),
+    ("NBR 5004 F-32/Q-32", 310, 410), ("NBR 5004 F-35/Q-35", 340, 450), ("NBR 5004 Q-40", 380, 480), ("NBR 5004 Q-42", 410, 520),
+    ("NBR 5004 Q-45", 450, 550), ("NBR 7008 ZAR 250", 250, 360), ("NBR 7008 ZAR 280", 280, 380), ("NBR 7008 ZAR 320", 320, 390),
+    ("NBR 7008 ZAR 345", 345, 430), ("NBR 7008 ZAR 400", 400, 450)))
+_POR_NOME = {a.nome: a for a in ACOS}
+
+
+def aco(nome: str) -> Aco:
+    a = _POR_NOME.get(nome)
+    if a is None:
+        raise ValueError(f"aço fora da lista: {nome or 'vazio'}")
+    return a

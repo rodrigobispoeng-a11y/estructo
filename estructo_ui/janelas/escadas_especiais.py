@@ -653,7 +653,7 @@ class JanelaEscadasEspeciais(QWidget):
             if any(x.extras):
                 k = x.extras
                 tem += f" + {k[0] if k[0] == k[1] else f'{k[0]} e {k[1]}'} Ø {n(x.bitola_extra, 1)} por borda"
-            uso = max([max(x.as_miolo, x.as_minima) / x.area, *(a / x.area_na_borda(i, r.faixa) for i, a in enumerate(x.as_bordas))])
+            uso = max([max(x.as_miolo, x.as_minima) / x.area, *(a / x.area_na_borda(i, r.faixa_de(x.trecho)) for i, a in enumerate(x.as_bordas))])
             linha(onde, nec, tem, uso)
             if x.corte:
                 pede = max(x.as_corrida, x.as_minima)

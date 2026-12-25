@@ -268,26 +268,55 @@ def _dados(projeto, edificio, pav, consolo, familia, fd: float, vigas=()) -> cc.
     return replace(base, fg=fd / base.gama_f)
 
 
+SEM_REACAO = (AttributeError, KeyError, ValueError, StopIteration)        # o que `leitor_de_reacoes` levanta quando a viga não chega ao apoio
+
+
+def completar_grelhas(projeto, edificio, grelhas: dict, plantas) -> list[str]:
+    """Processa e guarda em `grelhas` as das `plantas` que faltam; devolve os avisos."""
+    from estructo.aplicacoes import vigas_do_modelo as vm
+    faltam = {p.id for p in plantas if not getattr(grelhas.get(p.id), "vigas", None)}
+    return vm._dimensionadas(projeto, edificio, grelhas, faltam)[1] if faltam else []
+
+
+def leitor_de_reacoes(projeto, edificio, assentos):
+    """A função (planta, grelha, id da viga, id do apoio, centro dele no eixo, lado) → kN, a reação de cálculo da peça que chega («antes») ou
+    sai («depois») do apoio. Os diagramas de cada viga são montados uma vez."""
+    from estructo.vigas import diagramas as dg
+    pilares, montados = {q.id for q in edificio.pilares}, {}
+    pontas_no_apoio = {(a.apoio_id, a.viga_id, a.lado) for a in assentos}
+    com_a_laje = pc._criterio("pre_moldados_consolo_laje_no_pilar", edificio, projeto.criterios) >= 0.5
+
+    def reacao(pav, proc, viga_id: str, apoio_id: str, s_centro: float, lado: str) -> float:
+        chave = (pav.id, viga_id)
+        if chave not in montados:
+            montados[chave] = dg.montar(proc, viga_id)
+        d = montados[chave]
+        nome = _nome_na_analise(edificio, pav, apoio_id)
+        apoio = min((x for x in d.apoios if x.nome == nome), key=lambda x: abs(x.centro - s_centro))
+        da_laje = None
+        if com_a_laje and apoio_id in pilares:
+            outro = "depois" if lado == "antes" else "antes"
+            da_laje = laje_direto_no_pilar(proc, apoio_id, proc.vigas[viga_id].entrada.eixo, apoio, lado, (apoio_id, viga_id, outro) in pontas_no_apoio)
+        na_barra = reacao_na_barra_rigida(proc, viga_id, d, s_centro, lado, da_laje)
+        return reacao_da_peca(d, apoio, lado) if na_barra is None else na_barra
+    return reacao
+
+
 def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCalculado]:
     """Cada consolo das plantas com a reação das vigas que assentam nele. `grelhas`: {id do pavimento: ProcessamentoGrelha}
     do global; a planta que falta é processada aqui e guardada nele."""
-    from estructo.aplicacoes import vigas_do_modelo as vm
-    from estructo.vigas import diagramas as dg
     plantas = [p for p in edificio.pavimentos if p.consolos and (pavimentos is None or p.id in pavimentos)]
     if not plantas:
         return []
     grelhas = {} if grelhas is None else grelhas
-    faltam = {p.id for p in plantas if not getattr(grelhas.get(p.id), "vigas", None)}
-    falhas_da_grelha = vm._dimensionadas(projeto, edificio, grelhas, faltam)[1] if faltam else []
+    falhas_da_grelha = completar_grelhas(projeto, edificio, grelhas, plantas)
+    assentos = ap.assentos(edificio, projeto.criterios)
+    reacao = leitor_de_reacoes(projeto, edificio, assentos)
     sobre: dict[str, dict[tuple[str, str], ap.Assento]] = {}
-    pontas_no_apoio, pilares = set(), {q.id for q in edificio.pilares}
-    com_a_laje = pc._criterio("pre_moldados_consolo_laje_no_pilar", edificio, projeto.criterios) >= 0.5
-    for a in ap.assentos(edificio, projeto.criterios):
-        pontas_no_apoio.add((a.apoio_id, a.viga_id, a.lado))
+    for a in assentos:
         if a.consolo_id:
             sobre.setdefault(a.consolo_id, {})[(a.viga_id, a.lado)] = a
     familias = {f.id: f for f in edificio.familias_consolo}
-    montados: dict[tuple[str, str], object] = {}
     saida = []
     for pav in plantas:
         proc = grelhas.get(pav.id)
@@ -306,20 +335,8 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
                 continue
             for (viga_id, lado), a in dele.items():
                 try:
-                    chave = (pav.id, viga_id)
-                    if chave not in montados:
-                        montados[chave] = dg.montar(proc, viga_id)
-                    d = montados[chave]
-                    nome = _nome_na_analise(edificio, pav, a.apoio_id)
-                    apoio = min((x for x in d.apoios if x.nome == nome), key=lambda x: abs(x.centro - a.s_centro))
-                    da_laje = None
-                    if com_a_laje and a.apoio_id in pilares:
-                        outro = (viga_id, "depois" if lado == "antes" else "antes")
-                        da_laje = laje_direto_no_pilar(proc, a.apoio_id, proc.vigas[viga_id].entrada.eixo, apoio, lado,
-                                                       (a.apoio_id, *outro) in pontas_no_apoio)
-                    na_barra = reacao_na_barra_rigida(proc, viga_id, d, a.s_centro, lado, da_laje)
-                    item.reacao += reacao_da_peca(d, apoio, lado) if na_barra is None else na_barra
-                except (AttributeError, KeyError, ValueError, StopIteration) as erro:
+                    item.reacao += reacao(pav, proc, viga_id, a.apoio_id, a.s_centro, lado)
+                except SEM_REACAO as erro:
                     item.aviso = f"sem a reação da {a.viga} ({erro})"
             if item.aviso:
                 continue

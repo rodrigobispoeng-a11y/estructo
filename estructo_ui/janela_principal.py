@@ -5700,6 +5700,28 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
         return resposta == QMessageBox.StandardButton.Yes
 
+    def _aplicar_tipo_de_estrutura(self) -> None:
+        """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
+        from estructo.modelo.pre_moldado import e_metalico
+        edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
+                        None) if self.projeto is not None else None
+        ids = frozenset()
+        if edificio is not None and e_metalico(edificio):
+            from estructo_ui.ferramentas_metalicas import fora
+            ids = fora(c.id for c in self.registro.todos())
+        if ids == self.registro.fora_do_tipo:
+            return
+        self.registro.fora_do_tipo = ids
+        self.ribbon.definir_fora_do_tipo(ids)
+        for numero, acao in self.acoes_etapa.items():
+            acao.setVisible(self.ribbon.etapa_a_vista(numero))
+        if not self.acoes_etapa[self.etapa_atual].isVisible():
+            self.trocar_etapa(2)
+
+    def _avisar_fora_do_tipo(self, id_comando: str) -> None:
+        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: fora do edifício metálico. "
+                                     "O tipo de estrutura se troca em Dados do edifício.", 6000)
+
     def oferecer_funcionalidade(self, id_comando: str) -> None:
         """Comando de funcionalidade desligada (busca ou atalho): oferece ligar e então executa."""
         comando = self.registro.obter(id_comando)
@@ -6419,6 +6441,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.comandos_modelador.registrar(r)
         r.funcionalidade_ligada = self.ribbon.disponivel
         r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
+        r.foraDoTipoDeEstrutura.connect(self._avisar_fora_do_tipo)
         r.emConstrucao.connect(self._comando_em_construcao)
         # P.10 (Eng. Rodrigo, 13/11/2026): botão em construção bloqueado para clique; o atalho e a linha de comando
         # continuam avisando «em construção» pelo registro
@@ -6870,6 +6893,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         combo.setEnabled(combo.currentData() is not None)
         combo.blockSignals(False)
         self.pavimento_atual = combo.currentData()
+        self._aplicar_tipo_de_estrutura()
         self._ativar_pilha_do_pavimento()
         self._sincronizar_seletores_planta()
         self._atualizar_tabelas()
@@ -6980,6 +7004,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+        self._aplicar_tipo_de_estrutura()
         planta = self._planta_de_trabalho()
         if planta is not None and planta.edificio is not None and self.pavimento_atual:   # 26/11/2026: planta aberta
             self.pedir_miniatura(("pavimento", planta.edificio.id, self.pavimento_atual))

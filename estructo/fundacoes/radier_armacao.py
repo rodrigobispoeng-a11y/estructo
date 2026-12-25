@@ -25,6 +25,7 @@ REFORCO = "reforço do radier"
 USINA = 1200                                      # cm, barra comercial
 MENOR_PEDACO = 300                                # cm, com a dobra, para não emendar um toco
 SOBRA_DA_EMENDA = 50                              # cm retos além do traspasse no pedaço da ponta (radier alto: a dobra é grande)
+BEIRAS_JUNTAS = 0.05                              # m: bordas a menos disso ficam com uma barra só
 VARIACAO = 300                                    # cm, a maior diferença de comprimento numa faixa de barras emendadas
 POS_NA_PLANTA = {"x": 0.30, "y": 0.70}            # onde a barra representativa cruza a planta, como nas lajes
 FRACOES = (0.0, 0.05, -0.05, 0.10, -0.10, 0.15, -0.15)       # tentativas em volta dela, para sair dos pilares
@@ -42,20 +43,26 @@ def _intervalos(contornos, direcao: str, t: float) -> list[tuple[float, float]]:
     return list(zip(cortes[::2], cortes[1::2]))
 
 
-def linhas_da_malha(contornos, direcao: str, s: float, cob: float) -> list[float]:
-    """O t de cada barra da malha: a primeira e a última a um cobrimento da borda."""
+def linhas_da_malha(contornos, direcao: str, s: float, cob: float, beiras=()) -> list[float]:
+    """O t de cada barra da malha: a primeira e a última a um cobrimento da borda. `beiras` (`radier_furos.beiras`): onde também há uma, junto
+    de um recorte do contorno; o espaçamento se ajusta entre elas."""
     ts = [q[1 if direcao == "x" else 0] for c in contornos for q in c]
     t0, t1 = min(ts) + cob, max(ts) - cob
-    n = ds.quantidade(t1 - t0, s)
-    passo = (t1 - t0) / (n - 1) if n > 1 else 0.0
-    return [t0 + k * passo for k in range(n)]
+    linhas = [t0]
+    fixas = [t for t in beiras if t0 + BEIRAS_JUNTAS < t < t1 - BEIRAS_JUNTAS]
+    fixas = [t for k, t in enumerate(fixas) if k == 0 or t - fixas[k - 1] > BEIRAS_JUNTAS]
+    for a, b in zip([t0, *fixas], [*fixas, t1]):
+        n = ds.quantidade(b - a, s)
+        passo = (b - a) / (n - 1) if n > 1 else 0.0
+        linhas += [a + k * passo for k in range(1, n - 1)] + [b] * (n > 1)
+    return linhas
 
 
-def _tiras(contornos, direcao: str, s: float, cob: float) -> list[tuple[list[float], list[tuple[float, float]], list[tuple[float, float]]]]:
+def _tiras(contornos, direcao: str, s: float, cob: float, beiras=()) -> list[tuple[list[float], list[tuple[float, float]], list[tuple[float, float]]]]:
     """[(linhas t, (a, b) da primeira, (a, b) da última)]: as barras da malha juntas por trecho reto da borda."""
     j = 1 if direcao == "x" else 0
     ts = sorted({round(q[j], 6) for c in contornos for q in c})
-    linhas = linhas_da_malha(contornos, direcao, s, cob)
+    linhas = linhas_da_malha(contornos, direcao, s, cob, beiras)
     tiras: list = []
     for a, b in zip(ts, ts[1:]):
         dentro = [t for t in linhas if a < t <= b]
@@ -176,11 +183,11 @@ def _repartir(n: int, p, q, dobras) -> list[tuple[int, int]]:
     return partes(0, n - 1)
 
 
-def _por_malha(saida: _Posicoes, malha, contornos, h: float, par, pilares=()) -> list[str]:
+def _por_malha(saida: _Posicoes, malha, contornos, h: float, par, pilares=(), beiras=()) -> list[str]:
     """As barras da malha (com a emenda anotada nela); devolve os avisos."""
     cob, d, dobra = par.cobrimento, malha.direcao, dobra_da_borda(h, par.cobrimento)
     avisos = []
-    for tira, p, q in _tiras(contornos, d, malha.espacamento, cob):
+    for tira, p, q in _tiras(contornos, d, malha.espacamento, cob, beiras):
         p, q = ((z[0] + cob, z[1] - cob) for z in (p, q))
         if (p[1] - p[0] + q[1] - q[0]) / 2.0 < 0.10:
             avisos.append(f"trecho do radier estreito demais para a malha em {d}: detalhe à parte")
@@ -262,7 +269,8 @@ def posicoes(malhas, reforcos, contornos, h: float, par, pilares=(), furos=(), d
         ps = _Posicoes()
         for m in malhas:
             if m.face == face:
-                avisos += _por_malha(ps, m, rf.contornos_da_malha(contornos, furos, m.direcao, par.cobrimento), h, par, pilares)
+                avisos += _por_malha(ps, m, rf.contornos_da_malha(contornos, furos, m.direcao, par.cobrimento), h, par, pilares,
+                                     rf.beiras(contornos[0], furos, m.direcao, par.cobrimento))
         for r in reforcos:
             if r.face == face:
                 partes = rf.partes(r, par.cobrimento)

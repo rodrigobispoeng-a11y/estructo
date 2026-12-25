@@ -8,6 +8,8 @@ sem ambiguidade (D-930):
   z = 0 no pé do lance (cota da ocorrência − desnível + deslocamento do concreto, `geometria.solidos.solidos_da_escada`).
 - escada em L, em U e helicoidal (K.9d6, D-2803): origem no meio do pé (`pontos[0]`), x local na subida do primeiro lance, z = 0 no piso do
   pé (cota da ocorrência − desnível); o giro para a direita já vem nas barras;
+- lances lisos com o patamar que só eles sustentam (VI.10e8, D-3000): como a escada que gira, com o x ao longo do primeiro lance e a
+  origem no primeiro espelho dele;
 - pilar (BIM.8b): x local ao longo de b, y ao longo de h, o eixo do lance na origem e z na COTA DO EDIFÍCIO
   (`colocacao.barras_pilar`, lances centrados, D-388): origem no centro da seção do lance de baixo, ângulo do pilar,
   z = 0 e `"cota": "edificio"` (as barras vão uma vez, não por ocorrência da planta). Só retangular e circular; o
@@ -89,6 +91,10 @@ def posicao_analitica(edificio, doc) -> dict:
         return {}
     if tipo == "pilar":
         return _posicao_dos_pilares(edificio, doc)
+    if ap.get("conjunto"):                                 # VI.10e8: dois lances e o patamar, pelo pé do primeiro
+        from estructo.aplicacoes import escada_com_patamar as ecp
+        c = ecp.da_escada(edificio, ap.get("escada_id"))
+        return {"elementos": [ecp.posicao(c)]} if c is not None else {}
     por_nome = _elementos_por_nome(edificio)
     if tipo in ("escada", "escada_especial") and ap.get("escada_id"):
         alvos = [el for pav in edificio.pavimentos for el in getattr(pav, "escadas", None) or ()

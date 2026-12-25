@@ -524,6 +524,12 @@ BALANCO_MIN_TQS_CM = 10.0
 BALANCO_FRACAO_LIVRE_TQS = 0.30
 PARFOR_BALANCO_MIN = "Espessura mínima de laje em balanço"
 
+# D-3030 (OBRA-10, 25/12/2026, medido no TQS V25 com EST-SA4-*): com o critério «Libera rebaixo de 60 cm da fundação» do
+# PARFOR.DAT desligado (0, o de fábrica), o FXEXTME para na planta com a fundação rebaixada (DFS) mais de 60 cm: 60
+# passa, 61 e 70 param, com um ou quatro pilares. A obra de origem tinha o critério ligado (1), e com ele a de 70 passa
+DFS_FUNDACAO_LIVRE_TQS_CM = 60.0
+PARFOR_LIBERA_REBAIXO = "Libera rebaixo de 60 cm"
+
 
 def lajes_em_balanco_finas(lajes: list[dict], minimo: float = BALANCO_MIN_TQS_CM) -> list[tuple[str, float]]:
     """Lajes maciças que o TQS toma por balanço (bordos livres ≥ 30 % do perímetro do contorno) com h < `minimo` cm."""
@@ -556,18 +562,42 @@ def analise_do_pacote(dados: dict) -> dict | None:
 TRABALHO_SO_P_DELTA = ("Só tração (tirante)", "Só compressão (escora)")
 
 
-def gravar_balanco_min(pasta_tqs, cm: float) -> bool:
-    """Grava no PARFOR.DAT do edifício montado a espessura mínima de laje em balanço (cm), na linha do rótulo; o
-    arquivo é do TQS em cp1252. Devolve False se a linha não existe."""
+def _gravar_parfor(pasta_tqs, rotulo: str, novo: str) -> bool:
+    """Troca o valor da linha do `rotulo` no PARFOR.DAT do edifício montado, na mesma coluna; o arquivo é do TQS em
+    cp1252. Devolve False se a linha não existe."""
     arq = Path(pasta_tqs) / "PARFOR.DAT"
     linhas = arq.read_text(encoding="cp1252").splitlines()
     for i, ln in enumerate(linhas):
-        if PARFOR_BALANCO_MIN in ln:
-            brancos, valor, rotulo = re.match(r"(\s*)(\S+)(.*)$", ln).groups()
-            linhas[i] = f"{cm:.3f}".rjust(len(brancos) + len(valor)) + rotulo     # mesma coluna do valor
+        if rotulo in ln:
+            brancos, valor, resto = re.match(r"(\s*)(\S+)(.*)$", ln).groups()
+            linhas[i] = novo.rjust(len(brancos) + len(valor)) + resto
             arq.write_text("\n".join(linhas) + "\n", encoding="cp1252", newline="\r\n")
             return True
     return False
+
+
+def gravar_balanco_min(pasta_tqs, cm: float) -> bool:
+    """Grava no PARFOR.DAT do edifício montado a espessura mínima de laje em balanço (cm)."""
+    return _gravar_parfor(pasta_tqs, PARFOR_BALANCO_MIN, f"{cm:.3f}")
+
+
+def fundacoes_rebaixadas(ops) -> list[tuple[str, str, float]]:
+    """D-3030: (planta, fundação, DFS) das que passam do rebaixo que o TQS aceita sem o critério ligado."""
+    return [(op[1], op[2], op[3]) for op in ops
+            if op[0] == "fundacao_dfs" and op[3] > DFS_FUNDACAO_LIVRE_TQS_CM + 1e-9]
+
+
+def liberar_rebaixo_fundacao(pasta_tqs, ops) -> list[str]:
+    """D-3030: liga no PARFOR.DAT o critério que libera a fundação rebaixada mais de 60 cm, só quando há alguma.
+    Devolve as linhas do registro da montagem."""
+    fundas = fundacoes_rebaixadas(ops)
+    if not fundas:
+        return []
+    quais = ", ".join(f"{nome} ({pl}, DFS {dfs:g})" for pl, nome, dfs in fundas)
+    if _gravar_parfor(pasta_tqs, PARFOR_LIBERA_REBAIXO, "1"):
+        return [f"PARFOR.DAT: «{PARFOR_LIBERA_REBAIXO} da fundação» ligado por causa de {quais} (D-3030)"]
+    return [f"AVISO: o PARFOR.DAT não tem a linha «{PARFOR_LIBERA_REBAIXO}»; com {quais} a extração de fôrmas do TQS "
+            "pode parar: ligue o critério no TQS (D-3030)"]
 
 
 def plano(dados: dict) -> tuple[list[tuple], list[str]]:
@@ -2539,6 +2569,8 @@ def main(argv=None) -> int:
             print(f"PARFOR.DAT: {PARFOR_BALANCO_MIN} = {args.balanco_min:g} cm (--balanco-min)")
         else:
             print(f"AVISO: o PARFOR.DAT de {pasta_tqs} não tem a linha «{PARFOR_BALANCO_MIN}»; --balanco-min não valeu")
+    for linha in liberar_rebaixo_fundacao(pasta_tqs, ops):
+        print(linha)
     ests = [op[1:] for op in ops if op[0] == "estacas_radier" and op[1:3] not in m._lajes_falhas]
     erro = inserir_estacas(TQSBuild, nome, pasta_tqs, ests) if ests else None
     if args.processar and not erro:

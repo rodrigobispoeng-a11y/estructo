@@ -22,13 +22,14 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from estructo.analitico import rampas
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, CargaAplicada, CargaLinearLaje,
+from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, TRANSICAO_VIGA, CargaAplicada, CargaLinearLaje,
                                        CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
@@ -462,6 +463,10 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()
         if "EMCONTSOL" in (v.extras or "").split():     # «Em contato com o solo» (exposure 1), rodada EST-PB7
             nova.ambiente = "Solo"
+        # D-2994: «TRANSIC» é o «Considerar como viga de transição: sim» do TQS (`transferGirder` 1): o MULETR vale na viga inteira,
+        # também no V26 (V1, V5, V6 e V8 da TRANS-5 no FOR0001SE.POR), e na que só apoia onde o pilar nasce
+        if "TRANSIC" in (v.extras or "").split():
+            nova.transicao = TRANSICAO_VIGA[1]
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 da OBRA-3)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
         # OBRA-3 R02 (09/12/2026): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «… VOL … PROTENDIDA») é a viga
@@ -831,17 +836,54 @@ def _capiteis_macica(nova: Laje, planta: PlantaLDF) -> None:
         nova.espessura_capitel = max(nova.espessura_capitel, hc)
 
 
+def _bloco_corrente(laje, contorno, planta: PlantaLDF, usados: set[int]) -> dict[str, float]:
+    """D-2933 (VI.11f3, OBRA-7): {"x" | "y": vazio médio} da fôrma bidirecional pelos blocos lançados (VNERV), nas
+    direções em que eles diferem do NERV. O NERV da OBRA-7 diz DNX = 46 (intereixo 61), mas os blocos são de 47 a cada 62
+    cm, e a malha do .GRE do TQS segue os blocos (nervura de 0,15 e linhas a cada 0,62). Só troca quando a medida mais
+    comum e o passo mais comum concordam entre si: passo = bloco + (LN + LS)/2, a 1 mm."""
+    n = laje.nervura
+    if not all(getattr(n, d)[1] > 0 for d in ("x", "y")):
+        return {}                                        # fôrma numa direção só: o VNERV não dá o intereixo
+    ang = math.radians(laje.angulo)
+    c, s = math.cos(ang), math.sin(ang)
+    blocos = []
+    for k, v in enumerate(planta.vazios_nervura):
+        if k in usados or pg.ponto_no_poligono(tuple(v.centro), contorno) != pg.DENTRO:
+            continue
+        (x, y), (dx, dy) = v.centro, (v.dx, v.dy)
+        if round((v.angulo - laje.angulo) / 90.0) % 2:
+            dx, dy = dy, dx
+        blocos.append((x * c + y * s, y * c - x * s, dx, dy))
+    saida = {}
+    for i, d in enumerate(("x", "y")):
+        inf, vazio, sup = getattr(n, d)
+        nervura = (inf + (sup if sup > 0 else inf)) / 2
+        if not blocos:
+            break
+        bloco = Counter(round(b[2 + i], 3) for b in blocos).most_common(1)[0][0]
+        if abs(bloco - vazio) <= 1e-3:
+            continue
+        fila = sorted((round(b[1 - i], 2), b[i]) for b in blocos)
+        passos = Counter(round(q[1] - p[1], 3) for p, q in zip(fila, fila[1:]) if p[0] == q[0])
+        if passos and abs(passos.most_common(1)[0][0] - bloco - nervura) <= 1e-3:
+            saida[d] = bloco
+    return saida
+
+
 def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:
     """K.3d8a (D-99): fôrma pelas medidas do NERV (nervura embaixo LN, vazio médio DN, nervura em cima LS por direção;
     intereixo = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS), capa, ângulo da laje,
     enchimento (ENCH lido como tf/m³, hipótese da D-99) e os vazios (VNERV) com o centro dentro do contorno.
+    D-2933: DN é o dos blocos lançados, quando a medida e o passo deles são outros (`_bloco_corrente`).
     As medidas X do NERV (DNX = ESX do VNERV) são ao longo de x: nervuras que correm em y, os campos `_y` da fôrma
     (convenção de `formas_nervura.extensoes_do_vazio`, D-99). Eixos da fôrma: os da laje (ANG); o VNERV girado de 90°
     em relação a ela troca ESX e ESY."""
     n = laje.nervura
+    corrente = {} if n.trelicada is not None else _bloco_corrente(laje, contorno, planta, usados)
     medidas = {}
     for d in ("x", "y"):
         inf, vazio, sup = getattr(n, d)
+        vazio = corrente.get(d, vazio)
         if inf > 0 and sup <= 0 < vazio:
             sup = inf          # T.1 (D-521, hipótese): LS = 0 com LN > 0 = nervura de faces verticais
         e = vazio + (inf + sup) / 2 if vazio > 0 else n.intereixo(d)
@@ -927,7 +969,7 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     de laje: aviso. O tipo «Furo em laje» não mexe na distribuição das nervuras (o TQS não traz o tipo)."""
     from estructo.modelo.elementos import Abertura
     k = len(pav.aberturas)
-    for poli in pt.planta.buracos:
+    for poli, pelos_nos in zip(pt.planta.buracos, pt.planta.buracos_pelos_nos):
         pts = [tuple(q) for q in poli]
         if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
             pts = pts[:-1]
@@ -944,7 +986,8 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                           "importado")
             continue
         k += 1
-        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje"))
+        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje",
+                                      pelos_nos=pelos_nos))
 
 
 def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
@@ -1035,6 +1078,31 @@ def _patamar_comum(lances) -> float | None:
     return comuns.pop() if len(comuns) == 1 else None
 
 
+def _patamares_pela_metade(pav: Pavimento, nome: str, avisos: list[str]) -> None:
+    """VI.10e8 (D-1428, D-3004; OBRA-7): o patamar de escada em nível auxiliar com só três vértices no LDF, um triângulo retângulo, é a
+    metade do retângulo que o TQS calcula (a área da GREFOR.LST é a do retângulo). Com a ponta de dois lances na cota dele e na borda do
+    retângulo, entra o quarto canto."""
+    from estructo.modelo import desnivel_do_nivel
+    for laje in pav.lajes:
+        if not laje.nivel_auxiliar or len(laje.contorno) != 3:
+            continue
+        a, b, c = laje.contorno
+        cantos = [(p, q, r) for p, q, r in ((a, b, c), (b, c, a), (c, a, b))
+                  if abs((p[0] - q[0]) * (r[0] - q[0]) + (p[1] - q[1]) * (r[1] - q[1])) <= 0.01 * math.dist(p, q) * math.dist(r, q)]
+        if not cantos:
+            continue
+        p, q, r = cantos[0]                                  # o ângulo reto em q
+        quarto = (p[0] + r[0] - q[0], p[1] + r[1] - q[1])
+        ret = [p, q, r, quarto]
+        desnivel = desnivel_do_nivel(pav, laje.nivel_auxiliar)
+        pontas = [pt for e in pav.escadas for pt, d in zip(e.pontos, (e.desnivel_inicio, e.desnivel_fim)) if abs(d - desnivel) <= 0.05]
+        if sum(min(pg.distancia_ponto_segmento(x, u, v) for u, v in zip(ret, ret[1:] + ret[:1])) <= 0.02 for x in pontas) < 2:
+            continue
+        laje.contorno = ret
+        avisos.append(f"{nome} {laje.nome}: patamar de escada com três vértices no LDF, a metade do retângulo que o TQS calcula; importado "
+                      "com o retângulo inteiro (D-3004)")
+
+
 def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
     """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
     sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
@@ -1105,6 +1173,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _lajes_sobre_as_faixas(pav, pt, avisos)
         _pontuais(pav, pt, avisos)
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
+        _patamares_pela_metade(pav, pt.nome, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
     _apoios_das_escadas(e, plantas, avisos)

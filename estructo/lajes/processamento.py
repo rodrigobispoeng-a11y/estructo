@@ -472,7 +472,7 @@ def _porque_sem_barras(edificio, pav, lida, ocorrencia: int) -> str | None:
         return None
     if lida.id in escadas.patamares_soltos(edificio, pav.id, ocorrencia):
         return (f"{lida.nome}: patamar de escada sem viga, pilar nem laje que o apoie no nível auxiliar {nivel}: só os lances o "
-                "sustentam, ele fica fora da grelha e a armadura dele não é calculada; detalhe-o com a escada ou lance o apoio")
+                "sustentam. Ele fica fora da grelha e a armadura sai no detalhe da escada, junto com os lances, no «Gerar detalhamento»")
     if rampas.nivel_na_grelha(lida, rampas.grupo(edificio, pav.id, ocorrencia)):
         return (f"{lida.nome}: laje no nível auxiliar {nivel}, fora da grelha do nível do pavimento, a única que a armadura das lajes lê: "
                 "a armadura dela não é calculada")

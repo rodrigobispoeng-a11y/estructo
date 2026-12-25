@@ -352,18 +352,29 @@ def cobrimento_da_escada(edificio) -> float:
     return c.valor / 1000.0
 
 
-def documentos(edificio, pavimento, inclinada: bool = False) -> tuple[list, list[str]]:
+def documentos(edificio, pavimento, inclinada: bool = False, conjuntos=None) -> tuple[list, list[str]]:
     """Os documentos de armação das escadas lisas do pavimento, com o multiplicador das repetições do pavimento (a
     prancha de escada do escritório escreve «(X14)» no pavimento tipo de 14 andares); as que estão fora do arranjo
     vão para os avisos. As em L, em U e helicoidais vão pelo cálculo em cascas (K.9d5); `inclinada`: a carga delas vale na
-    área inclinada dos lances (D-1676)."""
+    área inclinada dos lances (D-1676). VI.10e8: os lances que sustentam um patamar solto saem com ele, num detalhe só, no
+    pavimento do patamar; `conjuntos`: o que `escada_com_patamar.detalhados` já fez no edifício."""
     from estructo.aplicacoes import escada_aplicacao as ea
+    from estructo.aplicacoes import escada_com_patamar as ecp
     docs, avisos = [], []
+    feitos, sem, prontos = ecp.detalhados(edificio, inclinada) if conjuntos is None else conjuntos
+    for c in feitos:
+        if c.pavimento is pavimento:
+            doc, dele = prontos[c.laje.id]
+            docs.append(doc)
+            avisos += dele
+    avisos += [f"{laje.nome}: patamar sustentado só pelos lances, sem armadura no detalhe da escada: {motivo}"
+               for pav, laje, motivo in sem if pav is pavimento]
+    com_patamar = {i for c in feitos for i in c.ids}
     # a escada de piscina são degraus maciços sobre o fundo, carga da piscina sem rigidez (D-819): não é lance de
     # escada lisa e não se detalha aqui (revisão PS.3b, B9: a escada era contada duas vezes)
     da_piscina = {i for pis in getattr(pavimento, "piscinas", None) or [] for i in pis.escadas}
     for e in getattr(pavimento, "escadas", []):
-        if e.id in da_piscina:
+        if e.id in da_piscina or e.id in com_patamar:
             continue
         if es.muda_de_direcao(e):       # K.9d5 (D-2802)
             from estructo.aplicacoes import escada_especial_modelo as em

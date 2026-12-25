@@ -21,6 +21,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import conjunto_de_pecas as cp
+from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import nos_metalicos as nm
@@ -349,6 +350,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO)}
+        self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         self._reler_ligacao()
         if self.em_3d:
             self._mostrar_3d(enquadrar)

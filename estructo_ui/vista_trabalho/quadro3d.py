@@ -50,6 +50,7 @@ class Quadro3D(QWidget):
         self.ferramenta = qd.SELECIONAR
         self.rotulo_do_traco = None
         self.sem_nome: set[str] = set()
+        self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
         self.previa: list = []
         self.marcados: list = []
         self.apontado: e3.Apontado | None = None
@@ -291,6 +292,8 @@ class Quadro3D(QWidget):
     def _cor(self, x) -> QColor:
         if x.peca.id in self.selecao:
             return QColor(CORES.vermelho if self.em_conjunto else CORES.selecao_vista)
+        if x.peca.id in self.cores:
+            return QColor(self.cores[x.peca.id])
         return QColor(CORES.ambar if x.peca.tipo in av.DETALHES else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
 
     @property
@@ -317,8 +320,8 @@ class Quadro3D(QWidget):
         corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
-            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo), []).append(x)
-        for (dentro, _tipo), pecas in sorted(grupos.items()):
+            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
+        for (dentro, *_tipo), pecas in sorted(grupos.items()):
             cor = self._cor(pecas[0])
             corpos = [self._linhas[id(x)] for x in pecas if id(x) in self._linhas] if corpo else []
             if corpos:

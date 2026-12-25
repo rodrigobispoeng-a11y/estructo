@@ -23,7 +23,7 @@ class Layer:
     chave: str
     nome: str
     grupo: str
-    cor: str            # só a amostra da caixa; a planta e o 3D continuam com as cores do esquema
+    cor: str            # a amostra da caixa; o aço sai nela no 3D e nas vistas de trabalho, e o resto segue as cores do esquema
 
 
 LAYERS = (
@@ -79,6 +79,7 @@ LAYERS = (
     Layer("volumetria", "Volumetria", ANOTACAO, "#80A0C0"),
 )
 POR_CHAVE = {x.chave: x for x in LAYERS}
+_RGB = {x.chave: tuple(int(x.cor[i:i + 2], 16) / 255.0 for i in (1, 3, 5)) for x in LAYERS}
 COM_AS_ISOLADAS = frozenset({"eixos"})
 SEM_CONTAGEM = frozenset({"enchimentos", "vaos", "nos"})        # saem das lajes, das vigas e das barras: não são só os guardados
 
@@ -120,26 +121,36 @@ def da_barra(barra, no_trelicado: str = "") -> str:
     return DA_FUNCAO.get(barra.funcao, "barras")
 
 
-def dos_elementos(edificio) -> dict[str, str]:
-    """{id: layer} de tudo o que o edifício guarda e as vistas mostram."""
-    from estructo.fundacoes.kv_nspt import no_solo
+def do_aco(edificio) -> dict[str, str]:
+    """{id: layer} dos elementos metálicos."""
     from estructo.modelo.conjuntos_metalicos import PILAR
-    from estructo.modelo.rampas_lancamento import em_rampa
-    mapa = {}
-    for p in edificio.pilares:
-        mapa[p.id] = "pilares_metalicos" if any(lc.perfil for lc in p.lances) else "pilares"
+    mapa = {p.id: "pilares_metalicos" for p in edificio.pilares if any(lc.perfil for lc in p.lances)}
     trelicado = {ident: "BZ" if chave.rpartition("|")[2].startswith("BZ") else "alma"
                  for c in edificio.conjuntos_metalicos if c.tipo == PILAR for chave, ident in c.barras.items()}
     for b in edificio.barras_metalicas:
         mapa[b.id] = da_barra(b, trelicado.get(b.id, ""))
-    mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
     mapa.update((c.id, "chapas") for c in edificio.chapas_metalicas)
     mapa.update((g.id, "parafusos") for g in edificio.parafusos_metalicos)
+    mapa.update((v.id, "vigas_metalicas") for pav in edificio.pavimentos for v in pav.vigas if v.perfil)
+    return mapa
+
+
+def cores_do_aco(edificio) -> dict[str, tuple[float, float, float]]:
+    """{id: cor do layer, de 0 a 1} dos elementos metálicos, para o 3D («em cores de acordo com a layer», 25/12/2026)."""
+    return {i: _RGB[layer] for i, layer in do_aco(edificio).items()}
+
+
+def dos_elementos(edificio) -> dict[str, str]:
+    """{id: layer} de tudo o que o edifício guarda e as vistas mostram."""
+    from estructo.fundacoes.kv_nspt import no_solo
+    from estructo.modelo.rampas_lancamento import em_rampa
+    mapa = {p.id: "pilares" for p in edificio.pilares}
+    mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
     for pav in edificio.pavimentos:
         for v in pav.vigas:
-            mapa[v.id] = "vigas_metalicas" if v.perfil else "vigas"
+            mapa[v.id] = "vigas"
         for laje in pav.lajes:
             mapa[laje.id] = "rampas" if em_rampa(laje) else "radier" if no_solo(laje) else "lajes"
         for lista, layer in _DO_PAVIMENTO.items():
@@ -147,6 +158,7 @@ def dos_elementos(edificio) -> dict[str, str]:
                 mapa[x.id] = layer
         for d in pav.desenhos:
             mapa[d.id] = do_desenho(d)
+    mapa.update(do_aco(edificio))
     return mapa
 
 

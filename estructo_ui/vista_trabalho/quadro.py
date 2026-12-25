@@ -76,6 +76,7 @@ class QuadroVista(QWidget):
         self.ferramenta = SELECIONAR
         self.rotulo_do_traco = None              # (a, b) → texto ao lado do traço
         self.mostrar_fora = False
+        self.cores: dict[str, str] = {}          # do layer de cada peça de aço
         self.sem_nome: set[str] = set()          # montantes e diagonais das macros: o nome só com a barra escolhida, senão cobrem o desenho
         self.previa: list = []                   # pontas, no edifício, das barras que a macro vai criar
         self.grade_de_parafusos = None           # centro no plano → lugares e raio, com o grupo ainda no cursor
@@ -303,8 +304,8 @@ class QuadroVista(QWidget):
             if x.situacao == "fora":
                 continue
             escolhida = x.peca.id in self.selecao
-            cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else CORES.petroleo if x.peca.tipo == "Barra"
-                         else CORES.ambar if x.peca.tipo in av.DETALHES else CORES.texto_secundario)
+            cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else self.cores.get(x.peca.id) or (
+                CORES.petroleo if x.peca.tipo == "Barra" else CORES.ambar if x.peca.tipo in av.DETALHES else CORES.texto_secundario))
             if x.contorno and x.peca.tipo != av.PARAFUSOS:
                 fundo = QColor(cor)
                 fundo.setAlpha(70 if escolhida else 38)

@@ -168,6 +168,7 @@ class Lote:
     cor: tuple | None = None                 # a das faces (as arestas do wireframe no fundo escuro)
     opacidades: tuple = (1.0, 1.0)           # (face, aresta) antes do estilo de exibição
     sem_faces: bool = False                  # wireframe
+    linhas_coloridas: bool = False           # há cor por linha, usada só no wireframe
     plano: object = None                     # o plano do corte, no lote da seção cortada
 
 
@@ -699,6 +700,9 @@ class RendererVTK:
         cor = COR_ARESTA_ESMAECIDA if self.estados.get(lote.chave[0], NORMAL) == ESMAECIDO else lote.cor_aresta or COR_ARESTA
         if self.exibicao == WIREFRAME and self.escuro and lote.cor is not None:
             cor = lote.cor                       # sem a face atrás, a aresta escura some no fundo escuro
+        if lote.linhas_coloridas:
+            colorir = self.exibicao == WIREFRAME and self.estados.get(lote.chave[0], NORMAL) == NORMAL
+            lote.linhas.GetMapper().SetScalarVisibility(colorir)
         lote.linhas.GetProperty().SetColor(*cor)
 
     @contextmanager
@@ -1323,6 +1327,18 @@ class RendererVTK:
         else:
             ml.SetInputData(arestas)
         ml.ScalarVisibilityOff()
+        realce = any(lote is x for x in (self.lote_selecao, self.lote_preselecao, self.lote_previa))
+        lote.linhas_coloridas = not realce and not curvos and len(m.arestas) > 0 and any(na_chave(p, self.cores) for p in prismas)
+        if lote.linhas_coloridas:                 # sem as faces, a cor do elemento (a do layer, no aço) vai para as linhas
+            padrao = cor if self.escuro else cor_aresta
+            tabela = np.array([valor_da_chave(p, self.cores, padrao) for p in prismas], dtype=np.float64)
+            do_vertice = np.zeros(len(m.pontos), dtype=np.int64)
+            do_vertice[m.triangulos] = m.elemento[:, None]
+            rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[do_vertice[m.arestas[:, 0]]] * 255).astype(np.uint8)), deep=True)
+            rgb.SetName("cor")
+            arestas.GetCellData().SetScalars(rgb)
+            ml.SetScalarModeToUseCellData()
+            ml.SetColorModeToDirectScalars()
         fator, unidades = reference(0.0), reference(0.0)
         vtkMapper.GetResolveCoincidentTopologyLineOffsetParameters(fator, unidades)
         ml.SetRelativeCoincidentTopologyLineOffsetParameters(-float(fator), -float(unidades))   # aresta sem puxão

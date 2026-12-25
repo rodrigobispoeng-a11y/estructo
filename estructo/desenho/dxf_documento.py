@@ -62,9 +62,15 @@ def _e_detalhe(doc) -> bool:
     return tipo.startswith("armadura_") or tipo == "puncao"
 
 
+# MET.22d: os níveis das perspectivas da estrutura metálica, com a pena mais fina que o PDF imprime
+PERSPECTIVA, ESPESSURA_DA_PERSPECTIVA = "(perspectiva)", 13
+
+
 def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     """Lineweight do nível no DXF: 0,35 mm no contorno da seção e nos ferros (barras, armaduras, estribos) dos
     detalhes de armadura; None = o da camada (cotas, textos, tabelas, círculos e pontos das barras cortadas)."""
+    if (nome_nivel or "").endswith(PERSPECTIVA):
+        return ESPESSURA_DA_PERSPECTIVA
     if not _e_detalhe(doc):
         return None
     n = (nome_nivel or "").strip().lower()

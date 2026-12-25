@@ -25,6 +25,7 @@ from estructo.aplicacoes.metalica_folha import (
     _largura,
     _unicos,
 )
+from estructo.desenho.dxf_documento import PERSPECTIVA
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
@@ -60,7 +61,11 @@ def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=
     mv.desenhar(f, ls)
     x0, y0, x1, _y1 = f.caixa()
     mv.titulo(f, titulo, ((x0 + x1) / 2 - _largura(titulo, 4.0) / 2 * f.mm, y0 - 8.0 * f.mm))
-    return _documento(f, titulo.capitalize(), MONTAGEM, ordem)
+    d = _documento(f, titulo.capitalize(), MONTAGEM, ordem)
+    for n in d.niveis:                                       # a pena fina: na escala dela, parafusos e chapas ficam a menos de 0,3 mm um do outro
+        if n.numero in mv.NIVEL_DO_TIPO.values():
+            n.nome += " " + PERSPECTIVA
+    return d
 
 
 def da_perspectiva(cena: mc.Cena) -> list:

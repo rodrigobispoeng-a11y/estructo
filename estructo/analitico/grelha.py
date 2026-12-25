@@ -3699,9 +3699,10 @@ class _Gerador:
         contorno = self._laje_atual.contorno
         ponta = (min if lado == 0 else max)(float(q[k]) for q in contorno)
         w = face - ponta if lado == 0 else ponta - face
-        if w <= 0.01 or any(pg.ponto_no_poligono(q, f) != pg.FORA for q in contorno if abs(q[k] - ponta) <= 0.02
-                            for _v, _r, _e, fx in self.faixas for f in fx):
-            return
+        vigas = [f for _v, _r, _e, fx in self.faixas for f in fx]
+        if w <= 0.01 or not any(abs(q[k] - face) <= 0.02 for f in vigas for q in f) or \
+                any(pg.ponto_no_poligono(q, f) != pg.FORA for q in contorno if abs(q[k] - ponta) <= 0.02 for f in vigas):
+            return                                       # sem viga (laje lisa, a face é a do pilar) ou com a ponta sobre ela
         sentido = 1 if lado == 0 else -1
         linhas[d] = [c for c in linhas[d] if not (min(ponta, face) - pg.TOL < c < max(ponta, face) + pg.TOL)]
         q = ponta

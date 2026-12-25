@@ -148,7 +148,7 @@ PARTES_DO_CONTEUDO = {
     "Armação de lajes protendidas": ("ARM", "PRO"), "Escadas e reservatórios": ("ARM", "ESC"),
     "Armação de vigas protendidas": ("ARM", "VIG"),          # 016-SCO-PE-ARM-VIG-SUP da OBRA-3
     "Peças pré-moldadas": ("DET", "PRE"),                     # PRE.4 (hipótese, D-2786)
-    "Estrutura metálica": ("DET", "MET"),                     # MET.22 (hipótese, D-3153)
+    "Estrutura metálica": ("DET", "MET"),                     # MET.22 (hipótese, D-3163)
     "Cortes": ("CRT", "FOR"), "Detalhes": ("DET", "DET"), "Memorial": ("GER", "CAL"),
 }
 

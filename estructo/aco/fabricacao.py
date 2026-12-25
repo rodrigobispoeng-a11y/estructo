@@ -3,7 +3,7 @@ marca de montagem de cada peça. Sem Qt.
 
 O modelo guarda os eixos e os perfis; daqui saem os conjuntos (pilar com a base, os enrijecedores e as chapas que recebem as vigas; viga com
 os recortes, os furos e as chapas de topo), as chapas iguais juntas, os parafusos e os chumbadores. As ligações são típicas, montadas pelos
-critérios «Metálicas: detalhe» e pelas distâncias da NBR 8800:2024 (6.3.9 e 6.3.11); a resistência delas não é verificada aqui (D-3150).
+critérios «Metálicas: detalhe» e pelas distâncias da NBR 8800:2024 (6.3.9 e 6.3.11); a resistência delas não é verificada aqui (D-3160).
 
 Tudo em mm. Cada conjunto tem eixos próprios: `s` ao longo da peça, `u` na largura da mesa e `v` na altura do perfil, com a origem de `u` e
 `v` no centro da caixa. As chapas são caixas nesses eixos e os furos, cilindros paralelos a um deles.
@@ -367,7 +367,7 @@ def linhas_de_parafusos(altura: float, passo: float, borda: float, d: float) -> 
 
 
 def comprimento_do_parafuso(nome: str, pega: float) -> str:
-    """O comercial, de 1/4" em 1/4", que passa da pega com a porca e uma arruela (D-3151)."""
+    """O comercial, de 1/4" em 1/4", que passa da pega com a porca e uma arruela (D-3161)."""
     quartos = math.ceil((pega + PARAFUSOS[nome][2]) / (POLEGADA / 4) - 1e-9)
     inteiro, resto = divmod(quartos, 4)
     return " ".join(x for x in (str(inteiro) if inteiro else "", {0: "", 1: "1/4", 2: "1/2", 3: "3/4"}[resto]) if x) + '"'
@@ -805,7 +805,7 @@ class _Montador:
         self.f.parafusos[(r.parafuso, comprimento_do_parafuso(r.parafuso, 2 * r.t_topo), r.classe)] += len(furos)
 
     def montar_barras(self) -> None:
-        """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3152)."""
+        """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162)."""
         por_id = {b.id: b for b in self.e.barras_metalicas}
         nas_trelicas: set[str] = set()
         for c in self.e.conjuntos_metalicos:

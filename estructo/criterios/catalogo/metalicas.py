@@ -20,13 +20,13 @@ def _numero(chave: str, rotulo: str, padrao: float, minimo: float, maximo: float
 
 
 def _escolha(chave: str, rotulo: str, padrao: str, opcoes: tuple) -> DefinicaoCriterio:
-    return DefinicaoCriterio("metalicas_detalhe_" + chave, f"Metálicas: detalhe, {rotulo}", _G, padrao, 0.0, 0.0, "adimensional", "D-3150",
+    return DefinicaoCriterio("metalicas_detalhe_" + chave, f"Metálicas: detalhe, {rotulo}", _G, padrao, 0.0, 0.0, "adimensional", "D-3160",
                              _ESC, _DIM, tipo="escolha", opcoes=opcoes)
 
 
 def _medida(chave: str, rotulo: str, padrao: float, minimo: float, maximo: float) -> DefinicaoCriterio:
     return DefinicaoCriterio("metalicas_detalhe_" + chave, f"Metálicas: detalhe, {rotulo}", _G, padrao, minimo, maximo, "adimensional",
-                             "D-3150", _ESC, _DIM)
+                             "D-3160", _ESC, _DIM)
 
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
@@ -44,7 +44,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _numero("metalicas_flecha_viga", "flecha das vigas, vão dividido por", 350.0, 100.0, 1000.0, "NBR 8800:2024, Tabela B.1"),
     _numero("metalicas_flecha_cobertura", "flecha das terças e vigas de cobertura, vão dividido por", 250.0, 100.0, 1000.0,
             "NBR 8800:2024, Tabela B.1"),
-    # MET.22 (D-3150): as ligações típicas e as bases do detalhe de fabricação, em mm
+    # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
              ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
     _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),

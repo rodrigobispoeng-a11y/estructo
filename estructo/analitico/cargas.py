@@ -513,7 +513,8 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
         if chave not in somas:
             somas[chave] = _totais_da_planta(projeto, edificio, chave, das_rampas)
         if p.especial:
-            saida += _reacao_da_escada_especial(projeto, edificio, geo, grelha, barras, vigas, p, somas, diag, concentradas)
+            saida += _reacao_da_escada_especial(projeto, edificio, geo, grelha, barras, vigas, p, somas, diag, concentradas,
+                                                 das_rampas)
             continue
         if p.patamares or p.fator != 0.5:
             nomes = {x.id: x.nome for x in next(v for v in edificio.pavimentos if v.id == p.pavimento_id).lajes}
@@ -592,14 +593,15 @@ def _totais_da_planta(projeto, edificio, chave: tuple[str, int], das_rampas=froz
     return saida
 
 
-def _acoes_da_escada_na_ponta(projeto, edificio, p, somas: dict) -> dict[str, tuple[tuple, tuple]]:
+def _acoes_da_escada_na_ponta(projeto, edificio, p, somas: dict, das_rampas=frozenset()) -> dict[str, tuple[tuple, tuple]]:
     """{caso: (força, momento no meio da linha da ponta)}, em kN e kN·m nos eixos da planta, do que a escada em L, em U ou helicoidal
-    (D-2801), ou o conjunto de dois lances e um patamar solto (D-3006), aplica no apoio da ponta `p`. `somas`: os totais já lidos."""
+    (D-2801), ou o conjunto de dois lances e um patamar solto (D-3006), aplica no apoio da ponta `p`. `somas`: os totais já lidos, que os
+    pés das rampas também usam (`das_rampas`, `_totais_da_planta`)."""
     from estructo.escadas_especiais import no_modelo as nm
 
     def totais(chave):
         if chave not in somas:
-            somas[chave] = _totais_da_planta(projeto, edificio, chave)
+            somas[chave] = _totais_da_planta(projeto, edificio, chave, das_rampas)
         return somas[chave]
     parcelas = []                                     # (caso, kN, reação por kN)
     if p.conjunto is not None:
@@ -617,6 +619,9 @@ def _acoes_da_escada_na_ponta(projeto, edificio, p, somas: dict) -> dict[str, tu
     for caso, total, u in parcelas:
         f, m = saida.get(caso, ((0.0,) * 3, (0.0,) * 3))
         saida[caso] = (tuple(a + total * x for a, x in zip(f, u.forca)), tuple(a + total * x for a, x in zip(m, u.momento)))
+    if p.conjunto is not None:             # o lance torto ou com sobra acaba fora do fim do eixo calculado: o momento vai com a força
+        dx, dy = (q - (a + b) / 2 for q, a, b in zip(p.conjunto.ponto, *p.pontos))
+        saida = {c: (f, (m[0] + dy * f[2], m[1] - dx * f[2], m[2] + dx * f[1] - dy * f[0])) for c, (f, m) in saida.items()}
     return saida
 
 
@@ -624,12 +629,12 @@ FATIAS_DA_PONTA = 6              # pedaços da linha da ponta em que a reação 
 
 
 def _reacao_da_escada_especial(projeto, edificio, geo, grelha, barras, vigas, p, somas, diag,
-                               concentradas: list | None) -> list[ct.CargaBarra]:
+                               concentradas: list | None, das_rampas=frozenset()) -> list[ct.CargaBarra]:
     """K.9d4 (D-2801, D-3006): a reação da escada em L, em U ou helicoidal na ponta `p`. A vertical vai na linha da ponta variando
     linearmente na largura, com a resultante e o momento em torno do eixo do lance que a análise dá; o momento do engaste, em torno da
     linha, na barra mais carregada, como a torção do balanço. O empuxo e o momento de eixo vertical não têm
     grau de liberdade na grelha: vão ao pórtico (`_empuxo_das_escadas`)."""
-    acoes = _acoes_da_escada_na_ponta(projeto, edificio, p, somas)
+    acoes = _acoes_da_escada_na_ponta(projeto, edificio, p, somas, das_rampas)
     if not acoes:
         return []
     if not barras and not vigas:
@@ -690,9 +695,8 @@ def _reacao_da_escada_especial(projeto, edificio, geo, grelha, barras, vigas, p,
 
 def _empuxo_das_escadas(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> list[ct.CargaNodal]:
     """K.9d4 (D-2801): o empuxo horizontal e o momento de eixo vertical das pontas das escadas em L, em U e helicoidais e, D-3006, dos
-    dois lances com um patamar solto,
-    como cargas nodais no pórtico: no mestre do diafragma da planta ou, sem ele, repartidos nos nós da cota ligados a ela por
-    viga ou laje, como num corpo rígido. As forças das pontas de uma escada somam zero. A ponta na planta da fundação vai direto à fundação."""
+    dois lances com um patamar solto, como cargas nodais no pórtico: no mestre do diafragma da planta ou, sem ele, repartidos nos nós da
+    cota ligados a ela por viga ou laje, como num corpo rígido. As forças das pontas de uma escada somam zero. A ponta na planta da fundação vai direto à fundação."""
     from estructo.analitico import escadas as ae
     if not _empuxo_no_portico(projeto, edificio):
         return []

@@ -13,7 +13,7 @@ import pytest
 
 from estructo.analitico import cargas as cg
 from estructo.analitico import escadas as ae
-from estructo.analitico import grelha_repetida, portico
+from estructo.analitico import grelha, grelha_repetida, portico
 from estructo.analitico import transferencia as tr
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
@@ -22,6 +22,7 @@ from estructo.escadas_especiais import dimensionamento as di
 from estructo.escadas_especiais import no_modelo as nm
 from estructo.geometria.secoes import j_retangulo
 from estructo.modelo import Criterio
+from estructo.modelo import elementos as el
 
 from test_escada_com_patamar_modelo_vi10e8 import em_l, em_u
 from test_patamar_solto_bot4 import PP_LANCE, PP_PATAMAR
@@ -53,6 +54,47 @@ def test_cada_peca_em_equilibrio(caso, centros):
             M += np.array(r[trecho].momento) + np.cross(meio, r[trecho].forca)
         assert F == pytest.approx([0.0, 0.0, -1.0], abs=1e-6)
         assert M == pytest.approx([-yg, xg, 0.0], abs=1e-6)
+
+
+def test_lance_torto_e_com_sobra_segue_em_equilibrio():
+    """O pé do E3 lançado 8 cm além do último piso e 4 cm fora do eixo, e o topo do E4 4 cm fora: as reações vão no meio das pontas lançadas e,
+    com os momentos delas, equilibram o peso das três peças nos centros do eixo calculado (os de `test_cada_peca_em_equilibrio`)."""
+    from estructo.cargas import somatorios as som
+    proj, ed = em_l()
+    med, ter = ed.pavimentos[1:]
+    med.escadas[0].pontos[0] = (-0.08, 0.04)
+    ter.escadas[0].pontos[1] = (2.75, 3.12)
+    pontas = _de_fora(ed)
+    assert [p.conjunto.ponto for p in pontas] == [pytest.approx((0.0, 0.0), abs=1e-9), pytest.approx((2.71, 3.12))]
+    F, M, somas = np.zeros(3), np.zeros(3), {}
+    for p in pontas:
+        f, m = cg._acoes_da_escada_na_ponta(proj, ed, p, somas)["PP"]
+        F += f
+        M += np.array(m) + np.cross(np.append(np.mean(p.pontos, axis=0), p.z), f)
+    pesos = {q.elemento_id: q.total for x in (med, ter) for q in som.somar(proj, ed, x.id, 1).parcelas if q.caso == "PP"}
+    centros = {"E3": (0.98, 0.0), "LQ": (2.71, 0.0), "E4": (2.71, 1.86)}
+    W = sum(pesos[i] for i in centros)
+    assert F == pytest.approx([0.0, 0.0, -W], abs=1e-4)
+    assert M == pytest.approx([-sum(pesos[i] * y for i, (_x, y) in centros.items()), sum(pesos[i] * x for i, (x, _y) in centros.items()), 0.0],
+                              abs=1e-4)
+
+
+def test_carga_linear_da_rampa_no_nivel_do_conjunto_nao_some():
+    """Rampa de 4 m no mesmo nível auxiliar do E3, com 10 kN/m em 3 m centrados: o pé dela leva metade, 15 kN, à viga VR."""
+    proj, ed = em_l()
+    sub, _med, ter = ed.pavimentos
+    ter.lajes.append(el.Laje("R1", id="R1", contorno=[(8.0, -1.0), (12.0, -1.0), (12.0, 1.0), (8.0, 1.0)], espessura=0.15,
+                             rampa=[3.06, 0.0, 0.0, 3.06], rampa_apoiada=[True, False],
+                             cargas_lineares=[el.CargaLinearLaje(natureza="Permanente", valor=10.0, pontos=[(8.5, 0.0), (11.5, 0.0)])]))
+    sub.vigas.append(el.Viga("VR", id="VR", b=0.2, h=0.5, pontos=[(8.0, -2.0), (8.0, 2.0)]))
+    g = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, sub.id), sub.id)
+    assert any(c.origem[0].elemento_id == "E3" for c in g.cargas)            # o pé do conjunto está na mesma grelha
+    no, barra, total = {n.id: (n.x, n.y) for n in g.nos}, {b.id: b for b in g.barras}, 0.0
+    for c in g.cargas:
+        if c.origem[0].elemento_id == "R1" and c.caso == "Permanente":
+            b = barra[c.barra_id]
+            total += c.q[2] * (math.dist(no[b.no_i], no[b.no_j]) if c.trecho is None else c.trecho[1] - c.trecho[0])
+    assert total == pytest.approx(-15.0, rel=1e-6)
 
 
 def test_patamar_do_l_tem_os_dois_lances_de_plantas_diferentes():

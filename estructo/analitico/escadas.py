@@ -66,6 +66,7 @@ class NoConjunto:
     direita: bool
     sentido: tuple[float, float]          # da subida do primeiro lance, na planta
     ponta: str                            # "pe" ou "topo"
+    ponto: tuple[float, float]            # m: o fim do eixo calculado nesta ponta, na planta
     pecas: tuple[tuple[str, str, str, int], ...]    # (trecho do motor, id do elemento, planta, ocorrência)
     nome: str
 
@@ -210,10 +211,10 @@ def _dos_conjuntos(edificio, saida: list[PontaEscada], contornos: dict) -> list[
             continue                             # fica na divisão da D-1428
         (a, b), (pa, pb), (ka, kb) = c.ids, c.pavimentos, c.ocorrencias
         pecas = (("Lance 1", a, pa.id, ka), ("Patamar", c.laje.id, c.pavimento.id, c.ocorrencia), ("Lance 2", b, pb.id, kb))
-        for i, k, de_fora, ponta in ((a, ka, "pé", "pe"), (b, kb, "topo", "topo")):
+        for i, k, de_fora, ponta, ponto in ((a, ka, "pé", "pe", c.pe), (b, kb, "topo", "topo", c.chegada)):
             fora, dentro = onde[(i, k, de_fora)], onde[(i, k, "topo" if de_fora == "pé" else "pé")]
             novo[dentro] = replace(novo[dentro], fator=0.0)
-            novo[fora] = replace(novo[fora], especial=True, conjunto=NoConjunto(e, c.direita, c.sentido, ponta, pecas, c.nome))
+            novo[fora] = replace(novo[fora], especial=True, conjunto=NoConjunto(e, c.direita, c.sentido, ponta, ponto, pecas, c.nome))
     return novo
 
 

@@ -23,6 +23,8 @@ LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente
 LIMITE = "deformação plástica no limite"
 SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
 TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 16, 400, 1e-3
+# Busca de cada passo: avaliações, sem montar a matriz, e a parcela de du·r com que ela se contenta.
+BUSCAS, FOLGA_BUSCA = 12, 0.5
 
 
 @dataclass
@@ -96,18 +98,29 @@ class Sistema:
             if not np.isfinite(du).all():
                 return None
             giro = du @ r
-            melhor = None
-            for a in (1.0, 0.5, 0.25, 0.1):                              # busca pela energia: du·r tem de cair (Crisfield, 9.2)
+            # busca pela energia (Crisfield, 9.2): g(a) = du·r(a) cai com `a`, e a energia é mínima em g = 0. O passo inteiro quase
+            # sempre serve; quando o contato fecha ou abre no caminho, a raiz é procurada por falsa posição (Illinois).
+            a, esq, dir_ = 1.0, (0.0, giro), None
+            for _ in range(BUSCAS):
                 ut = u.copy()
                 ut[il] += a * du
-                ft, Kt = self.avaliar(ut, a == 1.0)                      # quase sempre o passo inteiro serve
-                resta = abs(du @ (alvo - ft))
-                if melhor is None or resta < melhor[0]:
-                    melhor = resta, ut, ft, Kt
-                if resta < 0.8 * abs(giro):
+                ft, Kt = self.avaliar(ut, a == 1.0)
+                g = du @ (alvo - ft)
+                if abs(g) <= FOLGA_BUSCA * abs(giro):
                     break
-            _, u, fi, K = melhor
-            if K is None or ut is not u:                                 # o estado das parcelas tem de ser o do `u` devolvido
+                if g > 0:
+                    if dir_ is None:                                     # a energia ainda cai no passo inteiro: basta ele
+                        break
+                    if esq[0] > 0:
+                        dir_ = dir_[0], dir_[1] / 2
+                    esq = a, g
+                else:
+                    if dir_ is not None and esq[0] == 0.0:
+                        esq = 0.0, esq[1] / 2
+                    dir_ = a, g
+                a = esq[0] + (dir_[0] - esq[0]) * esq[1] / (esq[1] - dir_[1])
+            u, fi, K = ut, ft, Kt
+            if K is None:
                 fi, K = self.avaliar(u)
             r = alvo - fi
             nr = np.linalg.norm(r)

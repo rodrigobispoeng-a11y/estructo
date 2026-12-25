@@ -138,18 +138,35 @@ class CascaPlastica:
         return s, D, est, n, np.einsum("mg,mgij,mgi->mj", self.w[k], self.bi[k], n)
 
     def _equilibrar_bolha(self, em, eb) -> np.ndarray:
+        """Newton em cada elemento, com busca: a energia é convexa em `x`, mas no patamar o passo inteiro pode passar muito do mínimo
+        e não voltar mais."""
         x = self.bolha.copy()
-        falta = np.arange(len(x))
         escala = (self.lei.fy[:, 0, 0] * self.p.sum(axis=1) * np.abs(self.bi).max(axis=(1, 2, 3)) * self.w.sum(axis=1))
-        for _ in range(25):
-            _, D, _, _, r = self._integrar(em[falta], eb[falta], x[falta], True, falta)
+        falta = np.arange(len(x))
+        _, D, _, _, r = self._integrar(em, eb, x, True, falta)
+        for _ in range(60):
             sim = np.abs(r).max(axis=1) > 1e-10 * escala[falta]
             if not sim.any():
                 break
-            falta = falta[sim]
-            A = np.einsum("ml,mglij->mgij", self.p[falta], D[sim])
+            falta, r, D = falta[sim], r[sim], D[sim]
+            A = np.einsum("ml,mglij->mgij", self.p[falta], D)
             bi = self.bi[falta]
-            x[falta] -= np.linalg.solve(np.einsum("mg,mgia,mgij,mgjb->mab", self.w[falta], bi, A, bi, optimize=True), r[sim][..., None])[..., 0]
+            dx = -np.linalg.solve(np.einsum("mg,mgia,mgij,mgjb->mab", self.w[falta], bi, A, bi, optimize=True), r[..., None])[..., 0]
+            g0 = (r * dx).sum(axis=1)                                    # < 0: a energia desce por dx
+            x0, a = x[falta], np.ones(len(falta))
+            x[falta] = x0 + dx
+            _, D, _, _, r = self._integrar(em[falta], eb[falta], x[falta], True, falta)
+            baixo, alto = np.zeros(len(falta)), np.ones(len(falta))
+            for _ in range(30):                                          # passou do mínimo: bisseção até a inclinação cair à metade
+                g = (r * dx).sum(axis=1)
+                k = np.flatnonzero(np.abs(g) > 0.5 * np.abs(g0))
+                k = k[(g[k] > 0) | (a[k] < 1)]
+                if not len(k):
+                    break
+                alto[k], baixo[k] = np.where(g[k] > 0, a[k], alto[k]), np.where(g[k] > 0, baixo[k], a[k])
+                a[k] = (baixo[k] + alto[k]) / 2
+                x[falta[k]] = x0[k] + a[k, None] * dx[k]
+                _, D[k], _, _, r[k] = self._integrar(em[falta[k]], eb[falta[k]], x[falta[k]], True, falta[k])
         return x
 
     def _avaliar(self, ue: np.ndarray, matriz: bool):

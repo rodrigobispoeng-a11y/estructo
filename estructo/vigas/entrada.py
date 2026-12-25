@@ -659,13 +659,13 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
 def _apoios_na_planta(edificio, pavimento_id: str) -> list[tuple[str, list[Ponto]]]:
     """IP.1 (D-1370): (nome, contorno) dos apoios elásticos na planta (fundação fictícia do TQS, sem lance e fora da
     planta de fôrmas): a viga apoia neles como num pilar que morre no nível, como o TQS detalha a V301 do ático."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     saida = []
     for p in edificio.pilares:
         if getattr(p, "apoio_na_planta", False) and p.nasce_pavimento_id == pavimento_id:
             lance = p.lance(pavimento_id)
             if lance is not None:
-                saida.append((p.nome, [tuple(q) for q in contorno_do_pilar(p, lance)]))
+                saida.append((p.nome, [tuple(q) for q in caixa_do_pilar(p, lance)]))
     return saida
 
 
@@ -708,8 +708,8 @@ def _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, ja: 
     dentro de pilar e o vão virava balanço. Mesma regra do pórtico (D-2442). Sem efeito se há pilar que passa ou morre no
     ponto, ou se a outra foi declarada apoiada nesta."""
     from estructo import planta as pl
-    from estructo.geometria.solidos import contorno_do_pilar
-    nascem = [[tuple(q) for q in contorno_do_pilar(p, p.lances[0])] for p in edificio.pilares
+    from estructo.geometria.solidos import caixa_do_pilar
+    nascem = [[tuple(q) for q in caixa_do_pilar(p, p.lances[0])] for p in edificio.pilares
               if p.nasce_em == "Viga" and p.lances and p.nasce_pavimento_id == pavimento.id]
     eixo = [tuple(p) for p in viga.pontos]
     if not nascem or len(eixo) < 2:

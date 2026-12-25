@@ -93,21 +93,23 @@ static class Executor
         return d;
     }
 
-    // quantas peças o modelo tem e quantas delas o Estructo criou
+    // quantas peças o modelo tem e, das que o Estructo criou, quantas são de cada elemento dele
     static Dictionary<string, object> Contado(Dictionary<string, object> d)
     {
         if (!(bool)d["ligado"]) return d;
-        int todas = 0, daqui = 0;
+        int todas = 0;
+        var elementos = new Dictionary<string, int>();
         ModelObjectEnumerator.AutoFetch = true;
         ModelObjectEnumerator en = Aberto().GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Part) });
         while (en.MoveNext())
         {
             if (!(en.Current is Part)) continue;
             todas++;
-            if (Uda(en.Current, ID) != "") daqui++;
+            string id = Uda(en.Current, ID).Split(':')[0];
+            if (id != "") elementos[id] = (elementos.ContainsKey(id) ? elementos[id] : 0) + 1;
         }
         d["pecas"] = todas;
-        d["do_estructo"] = daqui;
+        d["elementos"] = elementos;
         return d;
     }
 

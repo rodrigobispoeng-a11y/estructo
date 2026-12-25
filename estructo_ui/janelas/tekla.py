@@ -36,6 +36,10 @@ class DialogoTekla(QDialog):
         super().__init__(pai)
         self.modo, self.ponte = modo, ponte
         self.estado: dict = {}
+        self.do_edificio: set[str] = set()
+        if edificio is not None:
+            from estructo.geometria.solidos import solidos_do_edificio
+            self.do_edificio = set(solidos_do_edificio(edificio))
         self.setObjectName("dialogoTekla")
         self.setWindowTitle("Importar do Tekla" if modo == "importar" else "Enviar ao Tekla")
         self.setMinimumWidth(560)
@@ -97,7 +101,7 @@ class DialogoTekla(QDialog):
         self.programa.setText(f"Tekla Structures {estado.get('versao', '')}".strip() if ligado else "não está aberto")
         self.modelo.setText(modelo or "nenhum")
         self.modelo.setToolTip(str(estado.get("pasta") or ""))
-        pecas, daqui = int(estado.get("pecas") or 0), int(estado.get("do_estructo") or 0)
+        pecas, daqui = int(estado.get("pecas") or 0), sum((estado.get("elementos") or {}).values())
         self.pecas.setText(f"{pecas}, sendo {daqui} do Estructo" if daqui else str(pecas) if modelo else "—")
         if modelo and not self.nome.text():
             self.nome.setText(modelo)
@@ -106,9 +110,12 @@ class DialogoTekla(QDialog):
             aviso = "Abra o Tekla Structures, entre na sua conta e abra o modelo. Depois clique em «Verificar de novo»."
         elif not erro and self.modo == "importar" and not pecas:
             aviso = "O modelo aberto no Tekla não tem peças."
-        elif not erro and self.modo == "enviar" and pecas > daqui:
-            aviso = (f"O modelo tem {pecas - daqui} peça(s) feitas no Tekla, que o envio não muda. Se este edifício veio desse modelo, "
-                     "envie para um modelo novo, senão as peças ficam em dobro.")
+        elif not erro and self.modo == "enviar":
+            outras = pecas - sum(n for i, n in (estado.get("elementos") or {}).items() if i in self.do_edificio)
+            if outras:
+                aviso = (f"O modelo já tem {outras} peça(s) que não são deste edifício (feitas no Tekla ou enviadas de outra obra), e o envio "
+                         "não mexe nelas. Se este edifício foi importado desse modelo, envie para um modelo novo; senão, as peças ficam "
+                         "em dobro.")
         self.aviso.setText(aviso)
         self._liberar()
 

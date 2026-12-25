@@ -94,7 +94,8 @@ def chamar(*argumentos: str, tempo: float = TEMPO_CURTO) -> str:
 
 
 def estado() -> dict:
-    """{"ligado", "versao", "modelo", "pasta", "pecas", "do_estructo"} do Tekla aberto."""
+    """{"ligado", "versao", "modelo", "pasta", "pecas", "elementos"} do Tekla aberto; `elementos` conta as peças de cada
+    elemento do Estructo no modelo."""
     linhas = [t for t in chamar("info").splitlines() if t.startswith("{")]
     if not linhas:
         raise ErroDoTekla("O Tekla não respondeu.")

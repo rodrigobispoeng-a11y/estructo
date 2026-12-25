@@ -16,7 +16,8 @@ class Ponte:
 
     def __init__(self, envio=None, estado=None):
         self.envio, self.recebido = envio, None
-        self._estado = estado or {"ligado": True, "versao": "2025", "modelo": "EST-1.db1", "pasta": "C:/M/EST-1", "pecas": 12, "do_estructo": 12}
+        self._estado = estado or {"ligado": True, "versao": "2025", "modelo": "EST-1.db1", "pasta": "C:/M/EST-1", "pecas": 12,
+                                  "elementos": {"x": 12}}
 
     def estado(self):
         return self._estado
@@ -92,8 +93,8 @@ def test_enviar_manda_o_edificio_de_trabalho(janela, monkeypatch):
 @pytest.mark.parametrize("estado,importa,envia,aviso", [
     ({"ligado": False}, False, False, "Abra o Tekla"),
     ({"ligado": True, "versao": "2025", "modelo": ""}, False, False, "Abra o Tekla"),
-    ({"ligado": True, "versao": "2025", "modelo": "M.db1", "pecas": 0, "do_estructo": 0}, False, True, ""),
-    ({"ligado": True, "versao": "2025", "modelo": "M.db1", "pecas": 5, "do_estructo": 2}, True, True, "3 peça(s) feitas no Tekla"),
+    ({"ligado": True, "versao": "2025", "modelo": "M.db1", "pecas": 0, "elementos": {}}, False, True, ""),
+    ({"ligado": True, "versao": "2025", "modelo": "M.db1", "pecas": 5, "elementos": {"x": 2}}, True, True, "5 peça(s) que não são deste edifício"),
 ])
 def test_janela_so_libera_com_modelo_aberto(qtbot, estado, importa, envia, aviso):
     for modo, libera in (("importar", importa), ("enviar", envia)):
@@ -106,6 +107,14 @@ def test_janela_so_libera_com_modelo_aberto(qtbot, estado, importa, envia, aviso
             assert aviso in d.aviso.text()
         elif libera:
             assert d.nome.text() == "M"
+
+
+def test_segundo_envio_do_mesmo_edificio_nao_avisa_de_dobro(qtbot):
+    e = edificio_metalico()
+    d = DialogoTekla("enviar", Ponte(estado={"ligado": True, "modelo": "M.db1", "pecas": 3, "elementos": {e.pilares[0].id: 3}}), e)
+    qtbot.addWidget(d)
+    d.verificar()
+    assert not d.aviso.text() and d.pecas.text() == "3, sendo 3 do Estructo"
 
 
 def test_janela_explica_a_falha(qtbot):

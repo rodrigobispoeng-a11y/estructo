@@ -634,7 +634,10 @@ def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
         return
     mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
     if mesas:
-        vp.entrada = replace(vp.entrada, mesas=mesas)
+        from estructo import criterios as cr
+        curta = cr.valor_efetivo("portico_mesa_ponta_curta", getattr(projeto, "criterios", ()) or (), edificio.norma,
+                                 edificio=edificio.id)
+        vp.entrada = replace(vp.entrada, mesas=mesas, ponta_curta=float(curta.valor))
 
 
 def _secao_da_peca(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:

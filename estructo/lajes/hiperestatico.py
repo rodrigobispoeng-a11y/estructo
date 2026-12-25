@@ -732,9 +732,29 @@ def guardar_novos(projeto, edificio, pavimento, novos: dict) -> None:
     guardados[chave] = (edificio, _com_novos(pavimento, novos))
 
 
+TOL_LARGURA_DA_VIGA = 0.01                   # m: folga da largura da RPU para a da viga (importação em cm)
+
+
+def rpu_de_viga(pavimento, rpu) -> bool:
+    """D-2992: a RPU é da viga (cabos da própria viga) quando tem a largura dela e corre dentro dela. No FOR0001.POR do TQS
+    V26 só essas levam o «ENGAST» às barras da viga do pórtico: na OBRA-8, 35 barras da V851 e da V852 (RPUs de 0,25 m em
+    vigas de 0,25) e nenhuma das 74 RPUs de laje, mais largas, que passam sobre outras vigas; na OBRA-3, as três RPUs são de
+    viga. Das RPUs de laje chega ao pórtico só a ação da laje, pela transferência da grelha."""
+    from estructo.geometria import poligonos as pg
+    for v in getattr(pavimento, "vigas", []) or []:
+        if abs(float(v.b) - float(rpu.largura)) > TOL_LARGURA_DA_VIGA:
+            continue
+        pontos = [tuple(map(float, q[:2])) for q in v.pontos]
+        meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(rpu.pontos, rpu.pontos[1:])]
+        if pontos[1:] and all(min(pg.distancia_ponto_segmento(m, a, b) for a, b in zip(pontos, pontos[1:]))
+                              <= float(v.b) / 2 for m in meios):
+            return True
+    return False
+
+
 def portico_com_hiperestatico(projeto, edificio, snap):
     """O pórtico com o caso «Hiperestático de protensão»: o «ENGAST» (P·e) nas barras das vigas sob as RPUs de cada
-    pavimento (`engastamentos`, D-1663) e o caso, para a transferência das grelhas trazer a ação das lajes
+    pavimento (`engastamentos`, D-1663; no Modelo IV só as RPUs de viga, D-2992) e o caso, para a transferência das grelhas trazer a ação das lajes
     (`grelha_da_transferencia`). Só com o critério ligado e alguma RPU com o hiperestático (calculado ou do
     processamento); senão o mesmo pórtico."""
     from estructo.analitico import contrato as ct
@@ -747,6 +767,8 @@ def portico_com_hiperestatico(projeto, edificio, snap):
         ef = pavimento_efetivo(projeto, edificio, pav)
         if _rpus_com_dados(ef, "m1"):
             tem = True
+            if getattr(edificio, "modelo_estrutural", "IV") != "VI":
+                ef = replace(ef, rpus=[r for r in ef.rpus if rpu_de_viga(ef, r)])
             eng += engastamentos(snap, ef)
     if not tem:
         return snap

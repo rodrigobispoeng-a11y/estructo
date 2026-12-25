@@ -96,7 +96,7 @@ def sobre_viga():
     pav = next(p for p in ed.pavimentos if p.lajes and any(len(v.pontos) == 2 for v in p.vigas))
     viga = max((v for v in pav.vigas if len(v.pontos) == 2), key=lambda v: math.dist(*v.pontos))
     (x0, y0), (x1, y1) = viga.pontos
-    rpu = pl.RegiaoProtensaoUniforme(nome="RPU V", pontos=[(x0, y0), (x1, y1)], largura=0.3, cordoalhas_por_cabo=2,
+    rpu = pl.RegiaoProtensaoUniforme(nome="RPU V", pontos=[(x0, y0), (x1, y1)], largura=viga.b, cordoalhas_por_cabo=2,
                                      numero_cabos=4)
     pav.protendido = True
     pav.rpus.append(rpu)
@@ -141,3 +141,25 @@ def test_portico_com_o_hiperestatico_calculado_no_processamento(sobre_viga):
                                                       Criterio(hp.CRITERIO_PORTICO, "Não", "edifício", ed.id)]})
     snap2, _r, combs2, _a = pm.portico_resolvido(proj2, ed, extras=False)
     assert all(c.id != hp.CASO for c in snap2.casos) and all(hp.CASO not in dict(c.parcelas) for c in combs2)
+
+
+def test_no_modelo_iv_so_a_rpu_de_viga_leva_o_engast_ao_portico(sobre_viga):
+    """D-2992. Oráculo: o FOR0001.POR da OBRA-8 (TQS V26, só leitura): caso «Hiperestático de protensão» com 35 barras no
+    «ENGAST», todas da V851 e da V852 (0,25 m, RPUs de 0,25 m); nenhuma sob as 74 RPUs de laje (0,47 a 7,32 m) que passam
+    sobre outras vigas. No Modelo VI as lajes estão no pórtico e a faixa inteira continua nele (D-2533)."""
+    from dataclasses import replace
+
+    from estructo.analitico import cargas, portico
+    proj, ed, pav, viga, rpu = sobre_viga
+    Lv = math.dist(*viga.pontos)
+    dados = {"s": [0.0, Lv / 2, Lv], "m1": [0.0, -100.0, 0.0]}
+    base = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    original = list(pav.rpus)
+    try:
+        for largura, na_viga in ((viga.b, True), (viga.b + 1.0, False)):
+            pav.rpus[:] = [replace(rpu, largura=largura, hiperestatico=dados, hiperestatico_calculado=True)]
+            snap = hp.portico_com_hiperestatico(proj, ed, base)
+            assert any(c.id == hp.CASO for c in snap.casos)      # o caso existe: a ação das lajes chega pela grelha
+            assert bool(snap.engastamentos) is na_viga
+    finally:
+        pav.rpus[:] = original

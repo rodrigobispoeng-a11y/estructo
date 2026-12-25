@@ -30,7 +30,7 @@ def _projeto(sem_mulaxi: float | None = None):
     viga = max((v for v in pav.vigas if len(v.pontos) == 2), key=lambda v: math.dist(*v.pontos))
     (x0, y0), (x1, y1) = viga.pontos
     pav.protendido = True
-    pav.rpus.append(pl.RegiaoProtensaoUniforme(nome="RPU V", pontos=[(x0, y0), (x1, y1)], largura=0.3,
+    pav.rpus.append(pl.RegiaoProtensaoUniforme(nome="RPU V", pontos=[(x0, y0), (x1, y1)], largura=viga.b,
                                                cordoalhas_por_cabo=2, numero_cabos=4))
     if sem_mulaxi is not None:
         proj.criterios.append(Criterio(vt.CRITERIO_HIPERESTATICO, sem_mulaxi, "edifício", ed.id))

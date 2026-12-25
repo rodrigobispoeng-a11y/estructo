@@ -18,6 +18,7 @@ from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import recalque as rec
 from estructo.fundacoes.interacao import padrao, tabelas
 from estructo.fundacoes.interacao.perfis import Perfil, pesos
+from estructo.geometria import nucleo
 
 FATIA = 0.10                             # m, do atrito
 ANEIS = 6                                # da ponta, de áreas iguais, com a carga no raio do centroide (D-2796)
@@ -67,6 +68,18 @@ def mindlin(c, r, z, nu):
     a = 3.0 - 4.0 * nu
     return (1.0 + nu) / (8.0 * math.pi * (1.0 - nu)) * (
         i1 * (a + d2 * i1 * i1) + i2 * (8.0 * (1.0 - nu) ** 2 - a + q2 * (a * s2 - 2.0 * cz + 6.0 * cz * s2 * q2)))
+
+
+def somas_de_mindlin(subcamadas, q, c, r):
+    """Para cada linha de `r` (m; uma coluna, ou uma por carga), o que as cargas `q` às profundidades `c` encolhem das `subcamadas` (início, fim, E, ν).
+    SE.10e: no núcleo compilado, igual bit a bit à conta daqui, que é a referência."""
+    m = nucleo.modulo()
+    if hasattr(m, "mindlin_somas"):
+        saida = m.mindlin_somas([tuple(v) for v in subcamadas.tolist()], list(zip(q.tolist(), c.tolist())), r.ravel().tolist(), r.shape[1])
+        if saida is not None:
+            return saida
+    a, b, e, nu = (v[:, None] for v in subcamadas.T)
+    return [float((q * (mindlin(c, x, a, nu) - mindlin(c, x, b, nu)) / e).sum()) for x in r]
 
 
 class Fonte:
@@ -135,14 +148,13 @@ class Fonte:
         chaves = [(x, round(prof, 6), round(fundo, 6)) for x in d]
         faltam = sorted({k[0] for k in chaves if k not in self._memoria})
         if faltam:
-            a, b, e, nu = (v[:, None] for v in self.subcamadas(prof, fundo).T)
-
-            def soma(q, c, r):
-                return float((q * (mindlin(c, r, a, nu) - mindlin(c, r, b, nu)) / e).sum())
+            sub = self.subcamadas(prof, fundo)
             peso, raio = self._ponta
-            for x in faltam:
-                fuste = soma(*self._fuste.T, x or self.res.geometria.d / 2.0) if len(self._fuste) else 0.0
-                self._memoria[(x, round(prof, 6), round(fundo, 6))] = (fuste, soma(peso, self.ponta, raio if x == 0.0 else np.full(ANEIS, x)))
+            fuste = (somas_de_mindlin(sub, *self._fuste.T, np.array([[x or self.res.geometria.d / 2.0] for x in faltam])) if len(self._fuste)
+                     else np.zeros(len(faltam)))
+            ponta = somas_de_mindlin(sub, peso, np.full(ANEIS, self.ponta), np.array([raio if x == 0.0 else np.full(ANEIS, x) for x in faltam]))
+            for x, f, p in zip(faltam, fuste, ponta):
+                self._memoria[(x, round(prof, 6), round(fundo, 6))] = (float(f), float(p))
         return tuple(np.array([self._memoria[k] for k in chaves]).T)
 
     def recalques_ao_longe(self, distancias, cota: float, fundo: float = 0.0) -> tuple[np.ndarray, np.ndarray]:

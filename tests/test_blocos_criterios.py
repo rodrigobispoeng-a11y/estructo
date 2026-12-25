@@ -24,7 +24,7 @@ def test_padroes_iguais_as_constantes_do_codigo():
     assert (p.consumo_cimento, p.wk_pele, p.phi_pele) == (cp.CONSUMO_CIMENTO, cp.WK_PELE, cp.PHI_PELE)
     assert p.phi_d_linha == 25.0 and p.phi_tirante == 20.0
     assert all("Fundações" in cr.POR_CHAVE[k].elementos for k in cr.da_categoria("Fundações") if k.startswith("blocos_"))
-    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 36   # + 1 (D-2590: blocos_bielas_rasas) + 1 (D-2446: blocos_largura_no_superior) + 2 (D-2444: blocos_tirante_7_24, blocos_ceb_mult) + 3 (D-2365: blocos_tirante_principal, blocos_coef_altura_util, blocos_quadrado_tolerancia) + 1 (D-2079: blocos_gama_n_no_estaca) + 1 (D-2074: blocos_no_pilar) + 1 (D-706: blocos_braco_bielas) + 1 (D-705: blocos_mult_malha) + 1 (D-704: blocos_gama_n) + 1 (Q.5j2: blocos_taxa_pilar_fusco) + 1 (Q.5j1: blocos_secao_pilar_b1) + 2 (D-653) + 1 (Q.7a: blocos_flexivel) + 1 (Q.4d: blocos_gama_solo)
+    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 37   # + 1 (D-3122: blocos_mbt_pilar_excentrico) + 1 (D-2590: blocos_bielas_rasas) + 1 (D-2446: blocos_largura_no_superior) + 2 (D-2444: blocos_tirante_7_24, blocos_ceb_mult) + 3 (D-2365: blocos_tirante_principal, blocos_coef_altura_util, blocos_quadrado_tolerancia) + 1 (D-2079: blocos_gama_n_no_estaca) + 1 (D-2074: blocos_no_pilar) + 1 (D-706: blocos_braco_bielas) + 1 (D-705: blocos_mult_malha) + 1 (D-704: blocos_gama_n) + 1 (Q.5j2: blocos_taxa_pilar_fusco) + 1 (Q.5j1: blocos_secao_pilar_b1) + 2 (D-653) + 1 (Q.7a: blocos_flexivel) + 1 (Q.4d: blocos_gama_solo)
     assert (p.metodo_reacoes, p.estacas_sem_tracao, p.solucao_trelica, p.tirantes) == (
         "Rígido 6 GL (R2)", False, "elástica", "contorno")
 

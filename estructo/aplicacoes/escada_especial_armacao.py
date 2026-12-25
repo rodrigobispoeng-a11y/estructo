@@ -111,6 +111,12 @@ class Lance:
     h: float
     patamar_antes: float = 0.0   # m, comprimento no sentido do lance; 0 = apoio
     patamar_depois: float = 0.0
+    h_patamar: float = 0.0       # m; 0 = `h`
+    no_patamar: float = 0.0      # m do fim do lance (o último piso) que já são o patamar (D-3000)
+
+    @property
+    def hp(self) -> float:
+        return self.h_patamar or self.h
 
     @property
     def L(self) -> float:
@@ -130,16 +136,18 @@ class Lance:
 
     @property
     def quina(self) -> float:
-        """Quanto a quina de baixo fica depois da de cima (m)."""
-        return self.h * (self.u - 1) / self.tg
+        """Quanto a quina de baixo fica depois da de cima (m); negativo com o patamar bem mais espesso que o lance."""
+        return (self.h * self.u - self.hp) / self.tg
 
 
 def lances(e: an.EscadaEspecial) -> list[Lance]:
     if e.tipo == "Helicoidal":
         return [Lance("Lance", e.degraus, e.piso, e.espelho, e.espessura)]
-    pat = e.patamar if e.tipo == "Em U" else e.largura
-    return [Lance("Lance 1", e.degraus, e.piso, e.espelho, e.espessura, patamar_depois=pat),
-            Lance("Lance 2", e.degraus_2, e.piso, e.espelho, e.espessura, patamar_antes=pat)]
+    # com `degrau_no_patamar`, o último piso do 1º lance é o começo do patamar e o do 2º entra na chegada: o corte tem n pisos
+    dentro, hp = e.piso if e.degrau_no_patamar else 0.0, e.espessura_de("Patamar")
+    return [Lance("Lance 1", e.degraus, e.piso, e.espelho, e.espessura, patamar_depois=e.patamar_x - dentro, h_patamar=hp, no_patamar=dentro),
+            Lance("Lance 2", e.degraus_2, e.piso, e.espelho, e.espessura, patamar_antes=e.patamar if e.tipo == "Em U" else e.patamar_y,
+                  h_patamar=hp)]
 
 
 def perfil(ln: Lance) -> list[tuple[float, float]]:
@@ -148,11 +156,11 @@ def perfil(ln: Lance) -> list[tuple[float, float]]:
     topo = [pt for k in range(ln.n) for pt in ((k * p, k * e), (k * p, (k + 1) * e))] + [(L, H)]
     if ln.patamar_antes:
         topo.insert(0, (-ln.patamar_antes, 0.0))
-        fundo_ini = [(q, -h), (-ln.patamar_antes, -h)]
+        fundo_ini = [(q, -ln.hp), (-ln.patamar_antes, -ln.hp)]
     else:
         fundo_ini = [(0.0, -h * ln.u)]
     if ln.patamar_depois:
-        fim = [(L + ln.patamar_depois, H), (L + ln.patamar_depois, H - h), (L + q, H - h)]
+        fim = [(L + ln.patamar_depois, H), (L + ln.patamar_depois, H - ln.hp), (L + q, H - ln.hp)]
     else:
         fim = [(L, H - h * ln.u)]
     return topo + fim + fundo_ini
@@ -258,9 +266,9 @@ def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: fl
                 if sinal > 0 or not andado:
                     raise
                 return na_vertical(lb, ap, piso)
-        lugar, esp, dq = "patamar", h, q
+        lugar, esp, dq = "patamar", ln.hp, q
         if not pat:                                        # no pé o lance não perde o canto de baixo: a quina é a ponta
-            lugar, pat, esp, piso = "laje de apoio", ap.largura, ap.altura, piso - ap.rebaixo
+            lugar, pat, esp, piso = "laje de apoio", ap.largura - ap.dentro, ap.altura, piso - ap.rebaixo
             dq = max(quina_da_laje(ln, ap), 0.0) if sinal > 0 else 0.0
         # no patamar: a face que a barra encontra. Reentrante embaixo no fim do lance e em cima no começo
         reentra = inf == (sinal > 0)
@@ -299,29 +307,30 @@ def barra_curta(pontos: list, no_pe: bool, comp: float) -> list:
 
 def barra_do_patamar(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: float, c: float) -> list:
     """A barra do patamar que entra no lance `ln`: gancho na borda livre, reta no patamar e ℓb depois da quina."""
-    tg, u, h, L, H, q = ln.tg, ln.u, ln.h, ln.L, ln.H, ln.quina
+    tg, u, h, hp, L, H, q = ln.tg, ln.u, ln.h, ln.hp, ln.L, ln.H, ln.quina
     inf = face == "inferior"
     pat, piso, sinal, s_face = (ln.patamar_depois, H, 1, L) if ln.patamar_depois else (ln.patamar_antes, 0.0, -1, 0.0)
-    z = piso - h + ap_ if inf else piso - ap_
+    z = piso - hp + ap_ if inf else piso - ap_
     # a face do lance que a barra vai seguir: na quina reentrante, a oposta
     reentra = inf == (sinal > 0)
     segue_cima = (not inf) != reentra
     b0 = -a * u if segue_cima else -(h - a) * u
     s = (z - b0) / tg
     s_quina = s_face + (q if inf else 0.0)
-    comp = max(lb - (abs(s - s_quina) if reentra else 0.0), 10 * fi / 1000)
+    comp = max(lb - (abs(s - s_quina) if reentra else 0.0), 10 * fi / 1000) + ln.no_patamar * u      # ℓb conta da borda em planta
     s1 = s - sinal * comp / u
     if not c <= s1 <= L - c:
         raise SemArranjo(f"{ln.nome}: a barra ø{fi:g} do patamar não ancora no lance; aumente o lance")
     borda = s_face + sinal * (pat - c - fi / 2000)
-    return [(borda, z + (1 if inf else -1) * (h - 2 * ap_)), (borda, z), (s, z), (s1, b0 + s1 * tg)]
+    return [(borda, z + (1 if inf else -1) * (hp - 2 * ap_)), (borda, z), (s, z), (s1, b0 + s1 * tg)]
 
 
 def _laje(arm: Armacao) -> None:
     e, r, par = arm.escada, arm.resultado, arm.resultado.parametros
-    c, b, h, heli = par.cobrimento, e.largura, e.espessura, e.tipo == "Helicoidal"
+    c, h, heli = par.cobrimento, e.espessura, e.tipo == "Helicoidal"
     reduzidas: list = []
     for ln in lances(e):
+        b, vao = e.largura_de(ln.nome), e.planta_de(ln.nome)       # `vao`: o do cálculo, de que o corte das barras é fração (D-3000)
         trans = r.malha(ln.nome, 2, "inferior")
         ft = trans.bitola
         pat = "Patamar" if ln.patamar_antes or ln.patamar_depois else ""
@@ -344,14 +353,14 @@ def _laje(arm: Armacao) -> None:
                     ap_ = c + fi / 2000
                 lb = _lb(e.fck, fi, False)
                 pts = barra_do_lance(ln, face, a, ap_, fi, lb, arm.apoios(ln), c, alta=h > 0.30, usadas=reduzidas,
-                                     lb_nec=_lb_nec(arm, ln, x, fi, lb))
+                                     lb_nec=_lb_nec(arm, ln, x, fi, lb, vao))
                 # (nome, forma, o que passa do corte): inteira ou as duas pontas
                 partes = [(nome, pts, 0.0)]
                 if curta:
                     alem = di.comprimento_alem_do_corte(e, par, fi, ft)
                     vaos = ((True, x.corte[0]), (False, 1 - x.corte[1]))
-                    partes = [(f"{nome} {'pé' if no_pe else 'topo'}", barra_curta(pts, no_pe, v * ln.L + alem / ln.u if no_pe
-                                                                                 else ln.L - v * ln.L - alem / ln.u), alem)
+                    partes = [(f"{nome} {'pé' if no_pe else 'topo'}", barra_curta(pts, no_pe, v * vao + alem / ln.u if no_pe
+                                                                                 else vao - v * vao - alem / ln.u), alem)
                               for no_pe, v in vaos if v > 1e-9]
                 for nome_, forma, alem in partes:
                     if not heli:
@@ -376,12 +385,13 @@ def _laje(arm: Armacao) -> None:
         _patamar(arm)
 
 
-def _lb_nec(arm: Armacao, ln: Lance, x: di.Malha, fi: float, lb: float) -> tuple | None:
-    """ℓb,nec (9.4.2.5) da barra ø`fi` da malha `x` nos apoios do começo e do fim do lance; None sem as As por fila."""
+def _lb_nec(arm: Armacao, ln: Lance, x: di.Malha, fi: float, lb: float, vao: float = 0.0) -> tuple | None:
+    """ℓb,nec (9.4.2.5) da barra ø`fi` da malha `x` nos apoios do começo e do fim do lance; None sem as As por fila. `vao`: m em planta do
+    lance no cálculo; 0 = o do desenho."""
     r = arm.resultado
     if (ln.nome, x.face) not in r.necessarias:
         return None
-    return tuple(max(lb * min(1.0, di.as_no_apoio(r, ln.nome, x.face, k == 1, d / ln.L) / x.area), 0.3 * lb, 10 * fi / 1000, 0.10)
+    return tuple(max(lb * min(1.0, di.as_no_apoio(r, ln.nome, x.face, k == 1, d / (vao or ln.L)) / x.area), 0.3 * lb, 10 * fi / 1000, 0.10)
                  for k, d in enumerate(arm.dentro(ln)))
 
 
@@ -394,18 +404,18 @@ def _estribo(arm: Armacao, vista: str, fi: float, s: float, n: int, bw: float, h
 
 def _patamar(arm: Armacao) -> None:
     e, r = arm.escada, arm.resultado
-    c, b, h = r.parametros.cobrimento, e.largura, e.espessura
+    c, b, h, faixa = r.parametros.cobrimento, e.largura, e.espessura_de("Patamar"), r.faixa_de("Patamar")
     l1, l2 = lances(e)
     em_u = e.tipo == "Em U"
-    comp = {1: e.patamar if em_u else b, 2: 2 * b + e.vao_central if em_u else b}      # a planta do patamar: x e y
+    comp = {1: e.patamar_x, 2: e.patamar_y}                 # a planta do patamar: x e y
     for direcao in (1, 2):
         for face in ("inferior", "superior"):
             x = r.malha("Patamar", direcao, face)
             onde_ = comp[3 - direcao]
-            xs, mais = di.barras_da_malha(onde_, x, c + x.bitola / 2000, r.faixa)
+            xs, mais = di.barras_da_malha(onde_, x, c + x.bitola / 2000, faixa)
             for nome, fi, s, onde in ((face, x.bitola, x.espacamento, xs), (f"{face} borda", x.bitola_extra, 0.0, sorted(mais))):
                 # a coordenada na planta: y do patamar começa em −b/2, x no fim do 1º lance
-                onde = [v + onde_ / 2 + (-b / 2 if direcao == 1 else l1.L) for v in onde]
+                onde = [v + onde_ / 2 + (-b / 2 if direcao == 1 else e.planta_1) for v in onde]
                 if direcao == 1:
                     por_fora = [r.malha("Patamar", 2, face).bitola]
                     if not em_u and face == "inferior":    # em L, as do 2º lance ancoram embaixo, na mesma camada (K.9d6)

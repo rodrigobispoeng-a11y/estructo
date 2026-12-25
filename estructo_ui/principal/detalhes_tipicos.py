@@ -237,6 +237,8 @@ class DetalhesTipicosMixin:
             return False
         if escada.tipo in el.TIPOS_ESCADA_GIRO:         # K.9d4: cálculo em cascas e detalhe na janela delas
             return self._abrir_escada_que_gira(e, pav, escada)
+        if self._abrir_escada_com_patamar(e, escada):
+            return True
         gravados = ea.documentos_da_escada(e, escada.id)
         try:
             doc = copy.deepcopy(gravados[0]) if gravados else ea.novo(ea.dados_da_escada(e, pav, escada))
@@ -248,6 +250,24 @@ class DetalhesTipicosMixin:
                               gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_escada = janela
+        return True
+
+    def _abrir_escada_com_patamar(self, e, escada) -> bool:
+        """VI.10e8: o lance que sustenta um patamar solto não tem detalhe só dele: abre o do conjunto; sem ele, diz onde sai. False para
+        os outros lances."""
+        from estructo.aplicacoes import escada_aplicacao as ea
+        from estructo.aplicacoes import escada_com_patamar as ecp
+        conjunto = ecp.da_escada(e, escada.id)
+        if conjunto is None:
+            return False
+        doc = next((d for d in e.documentos if escada.id in (((d.aplicacao or {}).get("conjunto") or {}).get("lances") or ())), None)
+        if doc is None and ea.documentos_da_escada(e, escada.id):       # o cálculo em conjunto não fechou: cada lance com o seu
+            return False
+        if doc is None:
+            self.statusBar().showMessage(f"{escada.nome} sustenta o patamar {conjunto.laje.nome}: os lances e o patamar saem num detalhe só, "
+                                         "no «Gerar detalhamento»", 8000)
+        else:
+            self.abrir_detalhe(doc.id)
         return True
 
     def _abrir_escada_que_gira(self, e, pav, escada) -> bool:

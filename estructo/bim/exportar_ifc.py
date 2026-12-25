@@ -965,6 +965,10 @@ def _forma_do_detalhe(edificio, pavimento_id: str, ocorrencia: int, escada_id: s
     """K.9d6: a escada em L, em U ou helicoidal tem, nessa ocorrência, a forma do detalhe `doc`?"""
     from estructo.aplicacoes import escada_especial_modelo as em
     from estructo.modelo import pavimento_tipo as pt
+    if doc.aplicacao.get("conjunto"):                      # VI.10e8: lances e patamar; as repetições do pavimento são iguais
+        from estructo.aplicacoes import escada_com_patamar as ecp
+        c = ecp.da_escada(edificio, escada_id)
+        return c is not None and ecp.mesma_geometria(doc.aplicacao["dados"], c)
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     escada = next((e for e in getattr(pav, "escadas", ()) or () if e.id == escada_id), None)
     return escada is not None and em.mesma_geometria(doc.aplicacao["dados"], pt.ler(escada, pavimento_id, ocorrencia))

@@ -69,16 +69,23 @@ if laje.rampa:
 else:
     pe, topo = (float(x) for x in os.environ["DESNIVEIS"].split(","))
 print(f"{pav.nome} {laje.nome}: {len(pav.lajes)} lajes, {len(pav.vigas)} vigas, {len(ed.pavimentos)} pavimentos, "
-      f"desníveis {pe:.2f} e {topo:.2f} m", flush=True)
+      f"desníveis {pe:.2f} e {topo:.2f} m; 3D à vista: {sum(v.isVisible() for v in j._vistas_3d())}", flush=True)
 j._executar_dominio(cmd.apagar(ed, [laje.id]))
 girar(1.0)
 
 
+vez = 0
+
+
 def lancar(rampa: bool, perfil=None) -> tuple[float, float]:
+    """Cada vez 1 mm ao lado da anterior: as guardadas por geometria não respondem pela peça nova."""
+    global vez
+    vez += 1
+    lugar = [(x + 0.001 * vez, y) for x, y in pontos]
     if rampa:
         j.comecar_rampa(DadosRampa(Nivel(pav.id, pe), Nivel(pav.id, topo), "Poligonal", laje.espessura))
         girar(0.2)
-        for q in pontos:
+        for q in lugar:
             planta.ponto_escolhido(q)
             girar(0.05)
     girar(0.5)
@@ -90,7 +97,7 @@ def lancar(rampa: bool, perfil=None) -> tuple[float, float]:
         planta.botao_direito(None)
     else:
         from estructo.modelo import elementos as el
-        j._executar_dominio(cmd.criar(ed, el.Laje("LX", contorno=[tuple(q) for q in pontos], espessura=laje.espessura), pav.id))
+        j._executar_dominio(cmd.criar(ed, el.Laje("LX", contorno=[tuple(q) for q in lugar], espessura=laje.espessura), pav.id))
     t1 = time.perf_counter()
     if perfil:
         perfil.disable()

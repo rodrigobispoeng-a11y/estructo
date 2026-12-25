@@ -593,9 +593,9 @@ class Cena3D:
         # RS.4: a tampa segue as paredes e o fundo do reservatório
         afetados |= {pis.id for pav in self.edificio.pavimentos for pis in getattr(pav, "piscinas", ())
                      if not afetados.isdisjoint((*pis.paredes, *pis.lajes))}
-        # D-2913: a ponta da rampa de escada segue o topo do patamar em que chega
-        afetados |= {x.id for pav in self.edificio.pavimentos for x in pav.lajes if tem_rampa(x)
-                     and any(y.id in afetados for y in pav.lajes)}
+        # D-2913: a ponta da rampa de escada segue o topo do patamar em que chega; só entra se o sólido dela mudou
+        rampas = {x.id for pav in self.edificio.pavimentos for x in pav.lajes if tem_rampa(x)
+                  and any(y.id in afetados for y in pav.lajes)}
         from estructo.modelo.consolos import hospedados
         afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
         antes = {ident: self.por_elemento.get(ident, []) for ident in afetados}
@@ -619,7 +619,7 @@ class Cena3D:
                 self.por_elemento[ident] = novos
             else:
                 self.por_elemento.pop(ident, None)
-        for ident in sorted(perto):
+        for ident in sorted(perto | (rampas - afetados)):
             novos = com_as_pecas(solidos_do_elemento(self.edificio, ident), pecas.get(ident, []))
             if novos != self.por_elemento.get(ident, []):
                 antes[ident] = self.por_elemento.get(ident, [])

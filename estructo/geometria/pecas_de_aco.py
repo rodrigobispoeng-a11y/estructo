@@ -18,6 +18,7 @@ from estructo.modelo import pecas_soldadas as ps
 ALCANCE = 0.15                   # m, do ponto lançado à face da peça que o parafuso prende
 FOLGA_NA_PEGA = 0.003            # m entre peças apertadas pelo mesmo parafuso
 CONTATO = 0.003                  # m: folga até a qual as peças se tocam para soldar (D-3202)
+DIRETO = 0.995                   # cosseno: o parafuso é perpendicular à parede que fura
 PASSO = 0.004                    # m entre os pontos com que se mede a folga
 
 
@@ -282,10 +283,13 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
     z0, z1 = chapa.faixa
     contorno = None
     for g in edificio.parafusos_metalicos:
-        if abs(abs(ps.escalar(g.direcao, n)) - 1.0) > 1e-4:
+        cos = ps.escalar(g.direcao, n)
+        if abs(cos) < DIRETO:
             continue
         for p in g.lugares:
             x, y, z = chapa.no_plano(p)
+            t = ((z0 + z1) / 2 - z) / cos                        # o furo é onde o parafuso passa no meio da espessura
+            x, y = x + t * ps.escalar(g.direcao, chapa.u), y + t * ps.escalar(g.direcao, chapa.v)
             if z0 - ALCANCE <= z <= z1 + ALCANCE:
                 contorno = contorno or Polygon(chapa.contorno)
                 if contorno.contains(Point(x, y)):
@@ -302,12 +306,19 @@ def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float
     return saida
 
 
-def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
+def furos_na_borda(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
+    """Os furos que cortam a borda da chapa ou outro furo."""
     from shapely.geometry import Polygon
+    furos, contorno = furos_da_chapa(edificio, chapa), Polygon(chapa.contorno)
+    return [f for k, f in enumerate(furos)
+            if not contorno.contains(ps._disco(f)) or any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
+
+
+def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     furos = furos_da_chapa(edificio, chapa)
-    contorno = Polygon(chapa.contorno)
     # o furo que corta a borda aparece no aviso da fabricação; aqui a chapa fica inteira
-    dentro = [f for k, f in enumerate(furos) if contorno.contains(ps._disco(f)) and not any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
+    fora = furos_na_borda(edificio, chapa) if furos else []
+    dentro = [f for f in furos if f not in fora]
     aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
     return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)

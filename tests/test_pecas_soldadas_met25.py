@@ -362,3 +362,53 @@ def test_viga_soldada_no_pilar_na_fabrica_perde_a_ligacao_parafusada(obra):
     assert viga.id in {i for js in f.conjuntos[m.marca] for i in js}
     assert len(m.peca.geometria.perfis) == 2                                 # o pilar com o trecho da viga
     assert sum(antes.parafusos.values()) - sum(f.parafusos.values()) == 6
+
+
+# --- o que a revisão independente achou ---------------------------------------------------------------------------------
+def test_viga_continua_soldada_no_pilar_do_meio_leva_os_dois_trechos(obra):
+    _p, e, h, _v = obra
+    antes = fb.fabricacao(e)
+    p1, p2, p3 = e.pilares[:3]
+    pav = next(p for p in reversed(e.pavimentos) if p.vigas)
+    viga = next(v for v in pav.vigas if math.dist(v.pontos[0], (p1.x, p1.y)) < 0.01 and math.dist(v.pontos[-1], (p3.x, p3.y)) < 0.01)
+    h.executar(ps.soldar(e, p2.id, [viga.id]))
+    f = fb.fabricacao(e)
+    m = _marca(f, "P2")
+    assert len(m.peca.geometria.perfis) == 3                                 # o pilar e a viga dos dois lados
+    assert sum(antes.parafusos.values()) - sum(f.parafusos.values()) == 6    # a ligação dos dois lados dividia os seis
+    h.desfazer()
+    h.executar(ps.soldar(e, p1.id, [viga.id]))
+    h.executar(ps.soldar(e, p3.id, [viga.id]))
+    f = fb.fabricacao(e)
+    a, b = _marca(f, "P1"), _marca(f, "P3")
+    assert len(a.peca.geometria.perfis) == len(b.peca.geometria.perfis) == 2          # dois conjuntos, cada um com o trecho dele
+    assert all(x.peca.acabado[1] - x.peca.acabado[0] < 8000 for x in (a, b))
+    assert _marca(f, "P2").peca.elemento_id == p2.id
+
+
+def test_parafusos_vao_com_a_peca_se_so_prendem_o_que_vai(obra):
+    _p, e, h, v = obra
+    c = _chapa(obra, (-0.11, 1.0), (0.11, 1.4), onde=lp.FACE_DA_FRENTE)
+    h.executar(lp.parafusos(e, v, (0.0, 1.2), lp.ValoresDosParafusos(passo_h=0.13, onde=lp.FACE_DA_FRENTE)).diferenca)
+    p1 = e.pilares[0].id
+    furos = sorted(pa.furos_da_chapa(e, c))
+    h.executar(cm.mover(e, [p1], 0.02, 0.0))
+    assert [x for f in sorted(pa.furos_da_chapa(e, e.chapas_metalicas[0])) for x in f] == pytest.approx([x for f in furos for x in f])
+    h.executar(cm.copiar(e, [p1], 0.0, -3.0))
+    assert len(e.parafusos_metalicos) == 2
+    f = fb.fabricacao(e)
+    c1, c2 = e.chapas_metalicas
+    assert cs.chapa_exata(e, c1) == cs.chapa_exata(e, c2) and len(cs.chapa_exata(e, c2).furos) == 4      # a cópia sai furada, com a mesma marca
+    assert f.quantas[cs.chapa_exata(e, c1)] == 2
+    # a chapa sozinha não leva o parafuso, que também prende o pilar
+    h.executar(cm.mover(e, [e.chapas_metalicas[0].id], 0.0, -1.0))
+    assert len(pa.furos_da_chapa(e, e.chapas_metalicas[0])) == 0
+
+
+def test_furo_na_borda_avisa(obra):
+    _p, e, h, v = obra
+    _chapa(obra, (-0.11, 1.0), (0.11, 1.4), onde=lp.FACE_DA_FRENTE)
+    h.executar(lp.parafusos(e, v, (0.1, 1.2), lp.ValoresDosParafusos(linhas=1, colunas=1, onde=lp.FACE_DA_FRENTE)).diferenca)
+    assert any("cortando a borda" in a and "C1" in a for a in fb.fabricacao(e).avisos)          # centro a 10 mm da borda, furo de 21 mm
+    h.executar(cm.mover(e, [e.parafusos_metalicos[0].id], -0.04, 0.0))
+    assert not any("borda" in a for a in fb.fabricacao(e).avisos)

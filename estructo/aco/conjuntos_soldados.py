@@ -20,8 +20,8 @@ from estructo.modelo import perfis_metalicos as pf
 
 PREFIXO_DA_CHAPA, PREFIXO_DO_CONJUNTO = "CH", "CJ"          # a chapa do modelo; o conjunto sem perfil
 MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medidas terminadas em meio milímetro
+MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
 MEIA_ALMA = 25.0                 # mm, do eixo da peça
-DIRETO = 0.995                   # cosseno: o parafuso é paralelo a um eixo da peça
 
 
 # --- faces das peças pelos critérios ------------------------------------------------------------------------------------
@@ -99,7 +99,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
 
 
 def _dec(*v) -> tuple:
-    return tuple(round(x, 1) + 0.0 for x in v)
+    return tuple(round(x + 0.001, 1) + 0.0 for x in v)               # a medida terminada em 0,05 arredonda igual na chapa girada
 
 
 # --- as partes, no edifício ---------------------------------------------------------------------------------------------
@@ -225,7 +225,7 @@ class Montagem:
         self.m, self.e = montador, montador.e
         self.ativa = bool(self.e.chapas_metalicas or self.e.parafusos_metalicos or self.e.soldas_metalicas)
         self.conjuntos = ps.conjuntos(self.e) if self.ativa else []
-        self.do_conjunto = {i: k for k, c in enumerate(self.conjuntos) for i in c.ids}
+        self.unidas = {frozenset((s.principal, i)) for s in self.e.soldas_metalicas if s.uniao != ps.OBRA for i in s.secundarias}
         self.soldados: list[Soldado] = []
         self.absorvidos: list = []                   # as peças pelos critérios que viraram parte de um conjunto
         self.soltas: Counter = Counter()             # ChapaExata → quantidade, das chapas sem solda de fábrica
@@ -234,8 +234,8 @@ class Montagem:
         self.substituidos: set[int] = set()          # id() dos lugares de um detalhamento lido que passaram a um conjunto daqui
 
     def juntas(self, a: str, b: str) -> bool:
-        """As duas saem da fábrica já soldadas uma na outra."""
-        return a in self.do_conjunto and self.do_conjunto[a] == self.do_conjunto.get(b)
+        """Uma solda de fábrica une as duas."""
+        return frozenset((a, b)) in self.unidas
 
     # -- parafusos
     def furar(self) -> None:
@@ -262,6 +262,14 @@ class Montagem:
             inclinados += [c.nome] if len(novos) < len(meus) else []
             if novos:
                 self.m.prontos[k] = replace(c, furos=(*c.furos, *novos))
+        da_trelica = {b.id: t.nome for t in self.m.trelicas for _k, b in t.barras}
+        na_trelica = [da_trelica[i] for i in self.furos if i in da_trelica]
+        if na_trelica:
+            f.avisos.append("parafusos em barras de treliça, contados e sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
+        na_borda = [c.nome for c in self.e.chapas_metalicas if pa.furos_na_borda(self.e, c)]
+        if na_borda:
+            f.avisos.append("chapas com furo cortando a borda ou outro furo: " + ", ".join(na_borda) + ".")
+        inclinados += [c.nome for c in self.e.chapas_metalicas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
         if soltos:
             f.avisos.append("parafusos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
         if inclinados:
@@ -308,32 +316,47 @@ class Montagem:
         return [x for g in self.m.grupos for x in g[3] if x.elemento_id == ident]
 
     def _montar(self, c: ps.ConjuntoSoldado, chapas, partes) -> set[str]:
-        principais = self._candidatas(c.principal, chapas)
-        if not principais:                           # sem detalhe de fabricação: o aviso dela já diz por quê
+        """Uma solda do modelo pode dar mais de um conjunto (a viga soldada nas duas pontas, com emenda no meio) ou juntar dois trechos da mesma
+        viga (soldada no pilar em que ela passa): quem se junta são as peças de fabricação que chegam ao mesmo lugar."""
+        nos = [(i, x) for i in c.ids for x in self._candidatas(i, chapas)]
+        if not any(i == c.principal for i, _x in nos):           # sem detalhe de fabricação: o aviso dela já diz por quê
             return set()
-        eixos = [_eixo(x) for x in principais]
-        juntos: list[list] = [[] for _ in principais]
-        for i in c.ids[1:]:
-            outras = self._candidatas(i, chapas)
-            if not outras:
-                continue
-            _d, k, q = min(((_entre_eixos(_eixo(q), a), k, n) for n, q in enumerate(outras) for k, a in enumerate(eixos)), key=lambda x: x[:2])
-            juntos[k].append((i, outras[q]))
+        grupo = list(range(len(nos)))
+        for a, b in self._encontros(nos, chapas):
+            novo, velho = sorted((grupo[a], grupo[b]))
+            grupo = [novo if g == velho else g for g in grupo]
+        de_fabrica = [s for s in self.e.soldas_metalicas if s.uniao != ps.OBRA]
+        cabecas = {s.principal for s in de_fabrica} - {i for s in de_fabrica for i in s.secundarias}
         usadas: set[str] = set()
-        for x, meus in zip(principais, juntos):
-            if not meus:
+        for g in dict.fromkeys(grupo):
+            todas = [n for k, n in enumerate(nos) if grupo[k] == g]
+            if len(todas) < 2:
                 continue
-            todas = [(c.principal, x), *meus]
-            corpos = [p for i, q in todas for p in self._partes(i, q, partes)]
+            # sem a principal do conjunto neste pedaço, manda a principal de uma das soldas dele, de preferência um perfil
+            todas.sort(key=lambda n: (n[0] != c.principal, n[0] not in cabecas, n[0] in chapas))
+            i, x = todas[0]
+            corpos = [p for j, q in todas for p in self._partes(j, q, partes)]
             soldas = self._soldas(todas, partes)
-            for _i, q in todas:
+            for _j, q in todas:
                 self._tirar(q)
-            usadas |= {i for i, _q in todas if i in chapas}
+            usadas |= {j for j, _q in todas if j in chapas}
             o, R = _quadro(x)
-            elemento = getattr(x, "elemento", ps.CHAPA)
-            self.soldados.append(Soldado(elemento, c.principal, x.nome, getattr(x, "funcao", ""), corpos, o, R, tuple(i for i, _q in todas), c.composta,
-                                         getattr(x, "eixo_a_eixo", False), soldas))
+            self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
+                                         tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas))
         return usadas
+
+    def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
+        """Os pares de peças de fabricação que as soldas unem. A chapa vai só na peça mais perto dela; o perfil, em cada trecho que chega ali."""
+        saida = []
+        for s in self.e.soldas_metalicas:
+            for i in s.secundarias if s.uniao != ps.OBRA else ():
+                a, b = ([k for k, (j, _x) in enumerate(nos) if j == quem] for quem in (s.principal, i))
+                pares = sorted((_entre_eixos(_eixo(nos[p][1]), _eixo(nos[q][1])), p, q) for p in a for q in b)
+                if not pares:
+                    continue
+                perto = pares[:1] if s.principal in chapas or i in chapas else [x for x in pares if x[0] <= pares[0][0] + MESMO_ENCONTRO]
+                saida += [(p, q) for _d, p, q in perto]
+        return saida
 
     def _soldas(self, todas, partes) -> tuple[SoldaNoDetalhe, ...]:
         """As do modelo entre as peças deste conjunto e as das chapas que os critérios já tinham posto nelas."""
@@ -413,7 +436,7 @@ def _furo_local(c, furo):
     o, *eixos = (np.array(x, float) for x in c.origem)
     cos = [abs(float(d @ e)) for e in eixos]
     k = int(np.argmax(cos))
-    return Furo("suv"[k], *(float((ponto - o) @ e) for e in eixos), n) if cos[k] > DIRETO else None
+    return Furo("suv"[k], *(float((ponto - o) @ e) for e in eixos), n) if cos[k] > pa.DIRETO else None
 
 
 def _quadro(x) -> tuple[np.ndarray, np.ndarray]:

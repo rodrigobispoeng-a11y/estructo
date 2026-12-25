@@ -394,7 +394,7 @@ class JanelaPerfilMEF(QWidget):
         for i, c in enumerate(malha.contorno.chapas):
             k = int(np.argmax(dona == i))
             pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=c.t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),)))
-        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=())
+        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None)
         return vl.corpos(g, malha.nos, malha.quads, dona, u, escala), dona
 
     def _previa(self, secao) -> None:

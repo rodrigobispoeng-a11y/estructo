@@ -109,6 +109,7 @@ class Ligadores:
     def __init__(self) -> None:
         self._itens: list = []
         self.lotes: list[_Lote] = []
+        self.solo: list[int] = []                                 # nós com ligador ao chão: o ponto A deles tem peso zero
 
     def novo(self, a: Ponto, b: Ponto, eixos: np.ndarray, lei: Lei) -> int:
         """`eixos` (3, 3): linhas normal (de A para B), t1 e t2. Devolve o número do ligador."""

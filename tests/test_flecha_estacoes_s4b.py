@@ -65,6 +65,23 @@ def test_momento_concentrado_e_p1_recusados():
         cm.deslocamento_na_estacao(s2, replace(r["Lateral"], hash_snapshot=s2.hash), cm.Estacao(b.id, 2.0, "esq"))
 
 
+@pytest.mark.parametrize("x", [0.4, 1.0, 1.7, 3.0])
+def test_balanco_com_momento_no_vao(x):
+    """MET.21b: M = 7 kN·m a 1,0 m da base do balanço: w = M·x²/(2EI) até o ponto e M·a·(2x − a)/(2EI) depois (Timoshenko & Gere). O giro em
+    torno de +X leva o topo para −Y, e o em torno de +Y, para +X."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    a, m = 1.0, 7.0
+    for eixo, i, sinal, k in ((0, 0.20 * 0.60 ** 3 / 12, -1, 1), (1, 0.60 * 0.20 ** 3 / 12, 1, 0)):
+        momento = tuple(m if j == eixo else 0.0 for j in range(3))
+        q = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),), cargas=(), cargas_concentradas=(
+            ct.CargaConcentrada("M1", "Lateral", b.id, a, (0.0, 0.0, 0.0), momento, ()),)))
+        r = cm.resolver_casos(q)["Lateral"]
+        esperado = m * (x * x if x <= a else a * (2 * x - a)) / (2 * E_POR * i)
+        g = _global(cm.deslocamento_na_estacao(q, r, cm.Estacao(b.id, x, "esq"), momentos=True), r.eixos[b.id])
+        assert g[k] == pytest.approx(sinal * esperado, rel=1e-9) and abs(g[1 - k]) < 1e-15
+
+
 def test_ponta_liberada_usa_o_giro_proprio():
     """Revisão do S.4b: RY preso nos dois apoios da viga da grelha e RY liberado na ponta i da 1.ª barra = viga
     apoiada em x = 0 e engastada em x = 4 (q = 5): w(x) = q·x·(L³ − 3·L·x² + 2·x³)/(48·E·I) (Timoshenko & Gere)."""

@@ -6,3 +6,4 @@
   (D-3076). Aplicar troca no modelo num comando só e processa de novo; `trocar_perfis` também está no catálogo do MCP.
 - Testes: `tests/test_troca_perfis_met21b.py`. Capturas `docs/capturas/MET.21b-*.png`, pelo `tools/bench/capturar_met21b.py`.
 - Pendências: o deslocamento lateral e as ligações não entram na escolha; a planta ainda não desenha as barras em qualquer posição.
+- Corrigido: a flecha da viga de aço com momento concentrado no vão (escada, bloco de laje) parava a verificação de todos os perfis.

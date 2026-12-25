@@ -9,7 +9,7 @@ if __name__ == "__main__":
     from types import SimpleNamespace
 
     from capturar_met21b import galpao
-    from PySide6.QtWidgets import QApplication, QScrollArea
+    from PySide6.QtWidgets import QApplication, QScrollArea, QWidget
 
     from estructo.aco import relatorio, verificacao_edificio
     from estructo.analitico import cargas, combinacoes, portico, vento
@@ -40,15 +40,19 @@ if __name__ == "__main__":
     snap, _avisos = vento.acoes_horizontais(projeto, ed, cargas.carregar_portico(projeto, ed, portico.gerar(projeto, ed)))
     r = verificacao_edificio.verificar(projeto, ed, (snap, combinacoes.resolver_casos(snap)))
     ctx = SimpleNamespace(projeto=projeto, edificio=ed, resultado=SimpleNamespace(metalicas=r))
-    t = NavegadorRelatorios()
+    janela = QWidget()
+    janela.contexto = ctx
+    janela.resize(1300, 1150)
+    t = NavegadorRelatorios(janela)
     t.resize(1300, 1150)
+    janela.show()
     t.setHtml(relatorio.pagina(ctx))
     t.show()
-    foto(t, "relatorio-perfis")
+    foto(janela, "relatorio-perfis")
     t.verticalScrollBar().setValue(t.verticalScrollBar().maximum())
-    foto(t, "relatorio-vento")
+    foto(janela, "relatorio-vento")
     terca = next(b for b in ed.barras_metalicas if b.funcao == "Terça")
     t.setHtml(relatorio.pagina_do_elemento(ctx, terca.id))
-    foto(t, "terca-de-borda")
+    foto(janela, "terca-de-borda")
     sys.stdout.flush()
     os._exit(0)

@@ -300,6 +300,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     pos.marca = len(lp.armacao.posicoes) + 1
                     lp.armacao.posicoes.append(pos)
                 lp.avisos += [a for f in lp.faixas_pilar for a in f.avisos]
+        except es.SemBarras as erro:
+            lp.erro = _porque_sem_barras(edificio, pav, lida, ocorrencia) or str(erro)
+            continue
         except (pn.ErroPainel, ValueError) as erro:
             lp.erro = str(erro)
             continue
@@ -418,6 +421,33 @@ def _macica_recortada(lp, lida, edificio, pav, ocorrencia, recortadas, juntas, p
         raise
     if lp.faixas_editadas:
         lp.avisos.append("faixas de esforços editadas não valem na laje de contorno recortado (D-2914)")
+
+
+def _porque_sem_barras(edificio, pav, lida, ocorrencia: int) -> str | None:
+    """VI.10e6 (D-2919): o motivo de a laje não ter barra na grelha do pavimento. O patamar que só os lances da escada sustentam fica
+    fora da grelha (D-1428); a laje de nível auxiliar está na grelha desse nível, que este processamento não lê."""
+    from estructo.analitico import escadas, rampas
+    nivel = getattr(lida, "nivel_auxiliar", 0)
+    if not nivel:
+        return None
+    if lida.id in escadas.patamares_soltos(edificio, pav.id, ocorrencia):
+        return (f"{lida.nome}: patamar de escada sem viga, pilar nem laje que o apoie no nível auxiliar {nivel}: só os lances o "
+                "sustentam, ele fica fora da grelha e a armadura dele não é calculada; detalhe-o com a escada ou lance o apoio")
+    if rampas.nivel_na_grelha(lida, rampas.grupo(edificio, pav.id, ocorrencia)):
+        return (f"{lida.nome}: laje no nível auxiliar {nivel}, fora da grelha do nível do pavimento, a única que a armadura das lajes lê: "
+                "a armadura dela não é calculada")
+    return None
+
+
+def _com_a_protensao(pav, lida, motivo: str) -> str:
+    """VI.10e6 (D-2919): o `motivo` da recusa da nervurada e, com RPUs sobre ela, onde está a armadura passiva: é protendida, e armá-la como
+    concreto armado, sem a protensão, seria errado."""
+    from estructo.lajes import pavplus
+    n = sum(1 for r in getattr(pav, "rpus", None) or () if pavplus.lajes_sob_a_rpu(pav, r, [lida]))
+    if not n:
+        return motivo
+    return (f"{motivo}; ela é protendida ({n} RPU{'s' if n > 1 else ''}): a armadura passiva de cada RPU está no editor de lajes protendidas "
+            "(Elevação, modo Armaduras)")
 
 
 def _e_radier(edificio, pav, laje, ocorrencia: int) -> bool:
@@ -807,6 +837,9 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             estribar_junto_dos_shafts()
         if estribos is not None and estribos.simples:
             lp.trelicada.avisos += eds.avisos_de_cruzamento(lp, par)
+    except es.SemBarras as erro:
+        lp.erro = _porque_sem_barras(edificio, pav, lida, ocorrencia) or str(erro)
+        return
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return
@@ -1008,6 +1041,12 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         for i, p in enumerate(lp.armacao.posicoes, start=1):
             p.marca = i
         lp.armacao.avisos += am.avisos_corte_dobra(positivos)
+    except es.SemBarras as erro:
+        lp.erro = _porque_sem_barras(edificio, pav, lida, ocorrencia) or str(erro)
+        return
+    except pn.ErroContorno as erro:
+        lp.erro = _com_a_protensao(pav, lida, str(erro))
+        return
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         if lp.painel is not None and any(a.livre for a in lp.painel.apoios.values()) and "aumente a altura" in lp.erro:

@@ -104,7 +104,7 @@ def test_com_titulo_e_escala_no_mesmo_passo(galpao, folhas):  # noqa: F811
     s = Sessao(folhas["PL3"])
     s.fazer(mp.alterar(s.doc, "alma", titulo="ELEVAÇÃO", escala=5, vao=10.0, refazer=_refazer(s, galpao)))
     q = mp.ler(s.doc, "alma")
-    assert (q.titulo, q.escala, q.vao) == ("ELEVAÇÃO", 5, 10.0) and set(map(lambda x: round(x, 5), _vaos(s.vista("mesa 0")))) == {0.1}
+    assert (q.titulo, q.escala, q.vao) == ("ELEVAÇÃO", 5, 10.0) and {round(x, 5) for n in ("alma", "mesa 0") for x in _vaos(s.vista(n))} == {0.2}       # MET.30f: as duas em 1:5
     p, e = galpao
     r, _novo = _refeito(e, p.criterios, s.gravado())
     assert r.igual and len(s.acoes) == 1

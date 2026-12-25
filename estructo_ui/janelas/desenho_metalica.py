@@ -376,14 +376,14 @@ class _JanelaDoModelo(_Janela):
 
 class JanelaCorte(_JanelaDoModelo):
     """Como sai o corte: até onde ele vê e o que mostra. A escala é a do desenho, como nos outros cortes. A linha se marca depois, no desenho."""
-    ATE_ONDE = (("Toda a peça depois do corte", "tudo"), ("Até o ponto clicado no lado para onde se olha", "clique"), ("Até a distância:", "distancia"))
+    ATE_ONDE = (("Até o fundo da caixa de escopo", "clique"), ("Toda a peça depois do corte", "tudo"), ("Até a distância:", "distancia"))
 
-    def __init__(self, letra: str, cotas: bool = True, ocultas: bool = True, ate: str = "tudo", distancia: float = 100.0, parent=None) -> None:
+    def __init__(self, letra: str, cotas: bool = True, ocultas: bool = True, ate: str = "clique", distancia: float = 100.0, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaCorte")
         self.setWindowTitle(f"Corte {letra}-{letra}")
         coluna = QVBoxLayout(self)
-        dica = QLabel("Depois de OK, clique no começo e no fim da linha de corte, no lado para onde se olha e no lugar do corte. "
+        dica = QLabel("Depois de OK, clique no começo e no fim da linha de corte, no fundo da caixa de escopo (o lado e a profundidade da vista) e no lugar do corte. "
                       "Ele sai na escala do desenho, como os outros cortes; para outra escala, clique nele com o botão direito, em «Propriedades da vista».")
         dica.setWordWrap(True)
         coluna.addWidget(dica)
@@ -438,6 +438,10 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
         self.escala.setCurrentIndex(self.escala.findData(p.escala))
         self._como_estava = self.escala.currentText()
         form.addRow("Escala", self.escala)
+        if p.vinculadas:                                     # MET.30f
+            junto = QLabel("Vale também para a outra vista da peça" if p.vinculadas == 1 else "Vale também para as outras vistas da peça")
+            junto.setObjectName("vistasVinculadas")
+            form.addRow("", junto)
         self.mostrar_escala = QCheckBox("Escrever a escala embaixo do título")
         self.mostrar_escala.setObjectName("mostrarEscala")
         self.mostrar_escala.setChecked(p.escala_escrita)

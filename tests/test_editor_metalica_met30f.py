@@ -1,0 +1,137 @@
+"""MET.30f e MET.30g: a vista de cima e a de frente vinculadas, e o corte de seção em qualquer ponto da peça.
+
+Oráculo à mão, da VG1 do galpão de exemplo em 1:5: as duas vistas mostram os mesmos trechos da peça. Em 1:2 o contorno das duas cresce 2,5 vezes no
+documento, a partir do mesmo começo; a distância entre as molduras é de papel e não muda. No corte, 50 mm da peça são 0,05 m do documento."""
+from __future__ import annotations
+
+import copy
+
+import pytest
+from test_editor_metalica_met30b import (  # noqa: F401
+    M,
+    Sessao,
+    _refeito,
+    folhas,
+    galpao,
+    pecas,
+)
+from test_editor_metalica_met30d import _criada, _lados, _refazer, editor  # noqa: F401
+
+from estructo.aplicacoes import metalica_propriedades as mp
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import ferramentas_documento as fd
+from estructo.desenho import projecao_metalica as pj
+
+
+# --- as vistas vinculadas (MET.30f) --------------------------------------------------------------------------------------------
+def test_quem_se_vincula(folhas):  # noqa: F811
+    assert pj.vinculadas(folhas["VG1"], "alma") == ["mesa 0", "alma"] == pj.vinculadas(folhas["VG1"], "mesa 0")
+    assert pj.vinculadas(folhas["VG1"], "corte A") == ["corte A"]
+    assert pj.vinculadas(folhas["PL3"], "alma")[:2] == ["mesa 0", "alma"]
+
+
+@pytest.mark.parametrize("peca,nome", [("VG1", "alma"), ("VG1", "mesa 0"), ("PL3", "alma"), ("PL3", "mesa 0")])
+def test_a_escala_de_uma_e_a_das_outras(galpao, folhas, peca, nome):  # noqa: F811
+    s, (p, e) = Sessao(folhas[peca]), galpao
+    juntas, antes, k = pj.vinculadas(s.doc, nome), {v["nome"]: v for v in pj.projecoes(folhas[peca])}, s.doc.escala / 2.0
+    em_pe, molduras = antes[nome]["eixo"] == "y", mp.molduras(s.doc)
+    s.fazer(mp.alterar(s.doc, nome, escala=2, escala_escrita=False))
+    for n in juntas:
+        assert mp.ler(s.doc, n).escala == 2 and _lados(s.vista(n)) == pytest.approx([x * k for x in _lados(antes[n])], abs=1e-5)
+    ao_longo = {tuple(round(s.vista(n)["caixa"][i], 5) for i in ((1, 3) if em_pe else (0, 2))) for n in juntas}
+    assert len(ao_longo) == 1                                # começam e acabam no mesmo lugar
+    depois = mp.molduras(s.doc)
+    for a, b in zip(juntas, juntas[1:]):                     # a distância de papel entre as molduras
+        i, j = (0, 2) if em_pe else (1, 3)
+        assert abs(depois[b][i] - depois[a][j]) == pytest.approx(abs(molduras[b][i] - molduras[a][j]), abs=1e-5) if em_pe else \
+            abs(depois[a][i] - depois[b][j]) == pytest.approx(abs(molduras[a][i] - molduras[b][j]), abs=1e-5)
+    assert not any(mp._cruzam(depois[a], c) for a in juntas for n, c in depois.items() if n != a)
+    assert _refeito(e, p.criterios, s.gravado())[0].igual and len(s.acoes) == 1
+
+
+def test_o_que_se_desenhou_a_mao_continua_na_vista_dele(folhas):  # noqa: F811
+    s = Sessao(folhas["VG1"])
+    ids = {}
+    for n in ("mesa 0", "alma"):
+        c = s.vista(n)["caixa"]
+        ids[n] = s.usar("Cota horizontal", (c[0], c[1]), (c[2], c[1]), None, (c[0], c[1] - 0.05))[0].id
+    s.fazer(mp.alterar(s.doc, "mesa 0", escala=2))
+    for n, i in ids.items():
+        c = s.vista(n)["caixa"]
+        assert i in pj.da_vista(s.doc, n) and next(o for o in s.doc.objetos if o.id == i).anotacao.pontos[0][1] == pytest.approx(c[1], abs=1e-6)
+    assert set(s.doc.aplicacao.get("textos_das_vistas") or {}).isdisjoint(ids.values())
+
+
+def test_mover_ao_longo_da_peca_leva_as_duas(galpao, folhas):  # noqa: F811
+    s, (p, e) = Sessao(folhas["VG1"]), galpao
+    antes = {n: s.vista(n)["caixa"] for n in ("mesa 0", "alma", "corte A")}
+    c = antes["alma"]
+    meio = ((c[0] + c[2]) / 2, (c[1] + c[3]) / 2)
+    s.usar("Mover vista", meio, (meio[0] - 0.3, meio[1] - 0.2))
+    assert s.vista("alma")["caixa"] == pytest.approx([c[0] - 0.3, c[1] - 0.2, c[2] - 0.3, c[3] - 0.2])
+    m = antes["mesa 0"]
+    assert s.vista("mesa 0")["caixa"] == pytest.approx([m[0] - 0.3, m[1], m[2] - 0.3, m[3]]) and s.vista("corte A")["caixa"] == antes["corte A"]
+    assert len(s.acoes) == 1 and _refeito(e, p.criterios, s.gravado())[0].igual
+
+
+# --- o corte de seção (MET.30g) ------------------------------------------------------------------------------------------------
+def _secao(folhas, pecas, nome="VG1", vista="alma", ao_longo=0.1, fundo=0.05, **opcoes):  # noqa: F811
+    s = Sessao(folhas[nome])
+    c, em_pe = s.vista(vista)["caixa"], s.vista(vista)["eixo"] == "y"
+    p = ((c[0] + c[2]) / 2, c[1] + ao_longo) if em_pe else (c[0] + ao_longo, (c[1] + c[3]) / 2)
+    q = (p[0], p[1] + fundo) if em_pe else (p[0] + fundo, p[1])
+    s.usar("Corte de seção", p, q, (4.0, -3.0), peca=copy.deepcopy(pecas[nome]), **opcoes)
+    return s
+
+
+def test_corte_de_secao_com_tres_cliques(galpao, folhas, pecas):  # noqa: F811
+    s, (p, e) = _secao(folhas, pecas), galpao
+    d = s.doc.aplicacao["criadas"][-1]
+    assert (d["titulo"], d["ve"], d["para"], d["escala"], d["limites"]) == ("CORTE B-B", 50.0, [-1.0, 0.0, 0.0], 5, None)
+    assert d["ponto"][0] - pecas["VG1"].desenho.acabado[0] == pytest.approx(100.0, abs=0.1)
+    assert _lados(s.vista(_criada(s))) == pytest.approx([0.165, 0.310], abs=1e-3)                   # só o W 310 x 38,7, em tamanho natural
+    outro = _secao(folhas, pecas, fundo=-0.08).doc.aplicacao["criadas"][-1]                         # a caixa para o outro lado
+    assert (outro["ve"], outro["para"]) == (80.0, [1.0, 0.0, 0.0])
+    assert _refeito(e, p.criterios, s.gravado())[0].igual and len(s.acoes) == 1
+
+
+def test_a_profundidade_da_caixa_diz_o_que_o_corte_mostra(folhas, pecas):  # noqa: F811
+    curto, fundo = (_secao(folhas, pecas, fundo=-x) for x in (0.05, 0.099))                         # a chapa de topo começa a 88 mm da linha
+    alto = [_lados(s.vista(_criada(s)))[1] for s in (curto, fundo)]
+    assert alto == pytest.approx([0.310, 0.340], abs=1e-3)
+
+
+def test_corte_de_secao_no_pilar_e_na_vista_de_cima(folhas, pecas):  # noqa: F811
+    d = _secao(folhas, pecas, "PL3", ao_longo=0.7).doc.aplicacao["criadas"][-1]
+    assert abs(d["para"][0]) == 1.0 and d["ve"] > 0
+    d = _secao(folhas, pecas, vista="mesa 0").doc.aplicacao["criadas"][-1]
+    assert (d["mae"], d["ve"]) == ("mesa 0", 50.0)
+
+
+def test_previa_e_recusas_do_corte_de_secao(folhas, pecas):  # noqa: F811
+    s = Sessao(folhas["VG1"])
+    f, c = fd.nova(M + "Corte de seção", nivel=232, peca=copy.deepcopy(pecas["VG1"])), s.vista("alma")["caixa"]
+    p = (c[0] + 0.1, (c[1] + c[3]) / 2)
+    assert f.objetos_da_previa(s.doc, (50.0, 50.0)) == [] and "Ponto da peça" in f.pedido
+    (linha,) = f.objetos_da_previa(s.doc, p)
+    assert linha.primitiva.pontos == [pytest.approx((p[0], c[1] - 0.02)), pytest.approx((p[0], c[3] + 0.02))]
+    with pytest.raises(cd.ComandoRecusado, match="dentro de uma das vistas"):
+        f.clicar(s.doc, [], (50.0, 50.0))
+    assert not f.pontos and f.clicar(s.doc, [], p) is None and "Caixa de escopo" in f.pedido
+    previa = f.objetos_da_previa(s.doc, (p[0] + 0.12, p[1]))
+    assert "PROFUNDIDADE 120 mm" in [o.anotacao.texto for o in previa if o.anotacao is not None]
+    f.desfazer_ponto()
+    assert not f.pontos
+
+
+def test_corte_de_secao_pelo_botao(editor):  # noqa: F811
+    from estructo_ui.folha.editor_metalica import SECAO
+    v = editor.vista
+    c = next(x["caixa"] for x in v.doc.aplicacao["projecoes"] if x["nome"] == "alma")
+    editor.botoes[SECAO].click()
+    for q in ((c[0] + 0.1, c[1] + 0.1), (c[0] + 0.2, c[1] + 0.1), (4.0, -2.0)):
+        v._mostrar_previa(q)
+        v.clicar_ponto(q)
+    assert v.doc.aplicacao["criadas"][-1]["ve"] == 100.0
+    v.desfazer()
+    assert not editor.alterado()

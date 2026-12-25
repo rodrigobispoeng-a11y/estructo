@@ -19,7 +19,7 @@ def capturar(pasta: str) -> None:
     from estructo.desenho import folha as fl
     from estructo.desenho import projecao_metalica as pj
     from estructo_ui.folha.editor_documento import janela_do_documento
-    from estructo_ui.folha.editor_metalica import CORTE
+    from estructo_ui.folha.editor_metalica import CORTE, SECAO
     from estructo_ui.janelas.desenho_metalica import JanelaPropriedadesDaVista
     from estructo_ui.tema.qt import aplicar_tema
     app = QApplication.instance() or QApplication([])
@@ -74,6 +74,25 @@ def capturar(pasta: str) -> None:
     v.enquadrar()
     passar("alma")
     gravar(w, "5-1100-mm-da-peca")
+    # MET.30f e MET.30g: a caixa de escopo do corte de seção e as vistas de cima e de frente na mesma escala
+    w = janela_do_documento(doc, projeto=p, edificio=e)
+    w.showNormal()
+    w.resize(1760, 1000)
+    v = w.vista
+    v.enquadrar()
+    w.botoes[SECAO].click()
+    v.clicar_ponto((a[0] + 0.12, (a[1] + a[3]) / 2))
+    v._mostrar_previa((a[0] + 0.24, (a[1] + a[3]) / 2))
+    gravar(w, "6-caixa-de-escopo")
+    v.clicar_ponto((a[0] + 0.24, (a[1] + a[3]) / 2))
+    v.clicar_ponto((x0 + 0.25, y0 - 0.3))
+    v.ativar_selecionar()
+    w.perguntar_propriedades_da_vista = lambda _p, _n: {"titulo": "", "escala": 4.0, "escala_escrita": True}
+    assert w.propriedades_da_vista("alma")
+    v.selecionar([])
+    v.enquadrar()
+    passar("alma")
+    gravar(w, "7-vistas-vinculadas")
 
 
 if __name__ == "__main__":

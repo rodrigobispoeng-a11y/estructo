@@ -312,7 +312,8 @@ def test_a_escala_vai_e_volta_sem_nada_mudar_de_lugar(galpao, folhas, nome):  # 
         s.fazer(mp.alterar(s.doc, v, escala=n, escala_escrita=False))
         c = s.vista(v)["caixa"]
         if abs(c[0] - x) + abs(c[3] - y) > 1e-9:             # tinha ido para o lado
-            s.fazer(pj.mover_vista(s.doc, v, x - c[0], y - c[3]))
+            for w in pj.vinculadas(s.doc, v):
+                s.fazer(pj.mover_vista(s.doc, w, x - c[0], y - c[3]))
         era = {o.id: [tuple(map(float, q)) for q in (o.primitiva or o.anotacao).pontos] for o in folhas[nome].objetos}
         for i, pontos in _lugares(s).items():
             assert pontos == [pytest.approx(q, abs=5e-6) for q in era[i]]

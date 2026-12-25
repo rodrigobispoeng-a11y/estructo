@@ -24,7 +24,7 @@ from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
 from estructo_ui.folha.propriedades_editor import PainelPropriedades
 
 M = fm.PREFIXO
-CORTE, VISTA = M + "Criar corte", M + "Criar vista"
+CORTE, SECAO, VISTA = M + "Criar corte", M + "Corte de seção", M + "Criar vista"
 SOLDA = M + "Símbolo de solda"
 # botão → ferramenta
 FERRAMENTAS = {
@@ -38,7 +38,7 @@ FERRAMENTAS = {
         "tag_espessura": "Espessura da peça", "tag_dimensao": "Dimensão da peça", "tag_marca_dimensao": "Marca e dimensão", "seta_mais": "Adicionar seta",
         "marca": "Marca da peça", "nota_associativa": "Nota associativa", "marca_furos": "Marca de furos", "texto": "Texto", "texto_linha": "Texto com linha",
         "nivel": "Nível", "revisao": "Revisão", "marca_corte": "Marca de corte", "marca_detalhe": "Marca de detalhe", "vista_detalhe": "Vista de detalhe",
-        "criar_corte": "Criar corte", "criar_vista": "Criar vista", "mover_vista": "Mover vista",
+        "corte_secao": "Corte de seção", "criar_corte": "Criar corte", "criar_vista": "Criar vista", "mover_vista": "Mover vista",
         "aparar": "Aparar", "prolongar": "Prolongar", "quebrar": "Quebrar linha", "dividir": "Dividir linha", "paralela": "Cópia paralela",
         "arredondar": "Arredondar canto"}.items()},
     "linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "poligono": "Polígono", "circulo": "Círculo", "arco": "Arco",
@@ -84,8 +84,8 @@ def ribbon_da_metalica(extra=()):
                                          p("nivel", "Nível", "nivel_vista"), p("revisao", "Revisão", "triangulo_revisao")))
     chamadas = GrupoRibbon("Organizar", (p("seta_mais", "Adicionar seta", "seta_mais"), p("arrumar", "Arrumar tags", "arrumar_marcas"),
                                          p("marcar_todas", "Marcar todas as peças", "marcar_todas")))
-    vistas = GrupoRibbon("Vistas", (g("criar_corte", "Criar corte", "vista_corte"), g("criar_vista", "Criar vista", "vista3d"),
-                                    g("vista_detalhe", "Vista de detalhe", "vista_detalhe"), p("mover_vista", "Mover vista", "mover"),
+    vistas = GrupoRibbon("Vistas", (g("corte_secao", "Corte de seção", "vista_corte"), g("criar_vista", "Criar vista", "vista3d"),
+                                    g("vista_detalhe", "Vista de detalhe", "vista_detalhe"), p("criar_corte", "Corte por linha", "plano_corte"), p("mover_vista", "Mover vista", "mover"),
                                     p("marca_corte", "Marca de corte", "plano_corte"), p("marca_detalhe", "Marca de detalhe", "chamada_detalhe")))
     modelo = GrupoRibbon("Modelo", (g("refazer_modelo", "Refazer do modelo", "vista_atualizar"),))
     anotar = AbaRibbon("Cotas e vistas", (historico, cotas, editar_cota, vistas, modelo))
@@ -352,6 +352,9 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         if nome == M + "Revisão":
             t = self.perguntar_linha("Revisão", "Número da revisão:", "1")
             return None if not t else {"texto": t}
+        if nome == SECAO:                                    # MET.30g: direto ao desenho; as propriedades da vista mudam o resto depois
+            peca = self.peca_do_modelo()
+            return None if peca is None else {"peca": peca}
         if nome in (CORTE, VISTA):
             return self._opcoes_da_vista(nome)
         if nome in COM_NUMERO:

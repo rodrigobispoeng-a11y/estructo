@@ -220,7 +220,10 @@ def test_mover_vista_leva_o_que_e_dela(folhas):
     depois = next(o for o in s.doc.objetos if o.id == cota.id).anotacao.pontos[0]
     assert (depois[0] - antes[0], depois[1] - antes[1]) == pytest.approx((-1.0, 0.5))
     assert s.vista("mesa 0")["caixa"][0] == pytest.approx(m[0] - 1.0)
-    assert outra and all(o == outra[o.id] for o in s.doc.objetos if o.id in outra)
+    assert outra                                             # MET.30f: a vinculada vai junto ao longo do pilar, e só
+    for o in (o for o in s.doc.objetos if o.id in outra):
+        for a, b in zip((outra[o.id].primitiva or outra[o.id].anotacao).pontos, (o.primitiva or o.anotacao).pontos):
+            assert (b[0] - a[0], b[1] - a[1]) == pytest.approx((0.0, 0.5))
 
 
 def test_criar_e_mover_se_desfazem(folhas, pecas):

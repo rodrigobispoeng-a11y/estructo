@@ -10,6 +10,7 @@ import dataclasses
 import math
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 from types import SimpleNamespace
 
 from estructo.aplicacoes import metalica_conjuntos as mj
@@ -46,6 +47,7 @@ class Propriedades:
     mostrada: float = 0.0                                   # mm da peça que aparecem; 0: automático; `metalica_conjuntos.INTEIRA`
     aparece: float = 0.0                                    # mm da peça que se veem agora
     comprimento: float = 0.0                                # mm, da peça
+    vinculadas: int = 0                                     # quantas outras vistas da peça mudam de escala com esta (MET.30f)
     ve: float = 0.0                                         # mm, do corte criado; 0: a peça toda
 
 
@@ -122,7 +124,7 @@ def ler(doc, nome: str) -> Propriedades:
     vao, mostrada = (escolhida or (mj.VAO_MM, 0.0)) if interrompe else (None, 0.0)
     aparece, comprimento = pj.mostrado(doc) if interrompe else (0.0, 0.0)
     return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None, vao=vao,
-                        mostrada=mostrada, aparece=aparece, comprimento=comprimento,
+                        mostrada=mostrada, aparece=aparece, comprimento=comprimento, vinculadas=len(pj.vinculadas(doc, nome)) - 1,
                         **({"cotas": c.get("cotas", True), "ocultas": c.get("ocultas", True), "ve": float(c.get("ve") or 0.0)} if c else {}))
 
 
@@ -374,20 +376,61 @@ def _cruzam(a: Caixa, b: Caixa) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
+def _embaixo(doc, nomes) -> tuple[list[Caixa], list[Caixa]]:
+    """(as molduras das vistas, as caixas do que não é delas)."""
+    ids = {i for n in nomes for i in pj.da_vista(doc, n)}
+    return [c for n in nomes if (c := moldura(doc, n)) is not None], [q for o in doc.objetos if o.id not in ids and (q := _caixa_do(doc, o)) is not None]
+
+
 def _por_baixo(doc, nome: str) -> int:
-    """Quantos objetos que não são da vista caem na moldura dela."""
-    ids, c = set(pj.da_vista(doc, nome)), moldura(doc, nome)
-    return sum(_cruzam(c, q) for o in doc.objetos if o.id not in ids and (q := _caixa_do(doc, o)) is not None)
+    """Quantos objetos que não são da vista nem das vinculadas caem nas molduras delas."""
+    molduras, outras = _embaixo(doc, pj.vinculadas(doc, nome))
+    return sum(any(_cruzam(c, q) for c in molduras) for q in outras)
 
 
 def _ao_lado(doc, nome: str, antes: int) -> None:
-    """A vista que cresceu por cima do que não é dela (`antes`: quantos objetos já estavam) vai para a direita do desenho, na mesma altura."""
-    ids, c = set(pj.da_vista(doc, nome)), moldura(doc, nome)
-    outras = [q for o in doc.objetos if o.id not in ids and (q := _caixa_do(doc, o)) is not None]
-    if sum(_cruzam(c, q) for q in outras) <= antes:
+    """A vista que cresceu por cima do que não é dela (`antes`: quantos objetos já estavam) vai para a direita do desenho, na mesma altura, com
+    as vinculadas."""
+    nomes = pj.vinculadas(doc, nome)
+    molduras, outras = _embaixo(doc, nomes)
+    if sum(any(_cruzam(c, q) for c in molduras) for q in outras) <= antes:
         return
-    dx = max(q[2] for q in outras) + ENTRE_VISTAS_MM * doc.escala / 1000.0 - c[0]
-    cd.aplicar(doc, pj.mover_vista(doc, nome, dx, 0.0))
+    dx = max(q[2] for q in outras) + ENTRE_VISTAS_MM * doc.escala / 1000.0 - min(c[0] for c in molduras)
+    dela = {n: pj.da_vista(doc, n) for n in nomes}
+    for n in nomes:
+        cd.aplicar(doc, pj.mover_vista(doc, n, dx, 0.0, dela[n]))
+
+
+def _presos(doc) -> dict[str, str]:
+    """De que vista é cada objeto desenhado à mão, para ele não mudar de dona enquanto as vistas crescem umas sobre as outras."""
+    donas = {i: v["nome"] for v in pj.projecoes(doc) if not v.get("apagada") for i in pj.da_vista(doc, v["nome"])}
+    gerados = set(doc.aplicacao.get("objetos") or ()) | set(pj.vista_do_objeto(doc))
+    return {o.id: donas.get(o.id, "") for o in doc.objetos if o.id not in gerados}
+
+
+def _espacar(doc, nomes, antes: dict[str, Caixa]) -> None:
+    """Entre uma moldura e a seguinte, a distância que havia."""
+    em_pe = next(v["eixo"] for v in pj.projecoes(doc) if v["nome"] == nomes[0]) == "y"
+    for a, b in pairwise(nomes):
+        c, d = moldura(doc, a), moldura(doc, b)
+        dx, dy = (c[2] + antes[b][0] - antes[a][2] - d[0], 0.0) if em_pe else (0.0, c[1] + antes[b][3] - antes[a][1] - d[3])
+        if abs(dx) + abs(dy) > 1e-9:
+            cd.aplicar(doc, pj.mover_vista(doc, b, dx, dy))
+
+
+def _mudar_a_escala(doc, nome: str, escala: float, escrita: bool) -> None:
+    """MET.30f: a vista gerada e as vinculadas na escala nova, no próprio `doc`."""
+    nomes, escritos, antes = pj.vinculadas(doc, nome), dict(doc.aplicacao.get("textos_das_vistas") or {}), molduras(doc)
+    presos = _presos(doc)
+    doc.aplicacao = {**doc.aplicacao, "textos_das_vistas": {**presos, **escritos}}
+    for n in nomes:
+        ampliar(doc, n, doc.escala / escala)
+    _espacar(doc, nomes, antes)
+    for n in nomes:
+        _escrever(doc, n, None, escala, escrita)
+    _espacar(doc, nomes, antes)
+    escritos = {i: n for i, n in doc.aplicacao["textos_das_vistas"].items() if i in escritos or i not in presos}
+    doc.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != "textos_das_vistas"} | ({"textos_das_vistas": escritos} if escritos else {})
 
 
 def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = None, escala_escrita: bool | None = None, refazer=None,
@@ -444,9 +487,9 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
             r = refazer(novo, {_definicao(doc, nome)["id"]: trocas})
             cd.aplicar(novo, getattr(r, "diferenca", r))
         else:
-            ampliar(novo, nome, doc.escala / float(escala))
-    if not p.criada and (outra_escala or escrita != p.escala_escrita):
-        _escrever(novo, nome, None, float(escala) if outra_escala else p.escala, escrita)
+            _mudar_a_escala(novo, nome, float(escala), escrita)
+    if not p.criada and not outra_escala and escrita != p.escala_escrita:
+        _escrever(novo, nome, None, p.escala, escrita)
     if outra_escala:
         _ao_lado(novo, nome, _por_baixo(doc, nome))
     dif = dataclasses.replace(mr._diferenca(doc, novo), descricao=DO_MODELO if p.criada and (outra_escala or trocas) else "Propriedades da vista")

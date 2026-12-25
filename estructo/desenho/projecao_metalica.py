@@ -276,9 +276,37 @@ def escala_inteira(e: float) -> int | float:
     return round(e) if abs(e - round(e)) < 1e-6 * e else round(e, 9)
 
 
-def mover_vista(doc, nome: str, dx: float, dy: float) -> cd.DiferencaDocumento:
+def vinculadas(doc, nome: str) -> list[str]:
+    """MET.30f: a vista e as que mostram a mesma peça ao lado dela (a de cima, a de frente e a outra mesa), da primeira à última do desenho. A escala
+    e a posição ao longo da peça são as mesmas em todas; o corte e a vista criada no editor andam sozinhos."""
+    vivas = [v for v in _com_desenho(doc.aplicacao or {}) if v["eixo"] and "plano" not in v and not v["nome"].startswith(CRIADA)]
+    esta = next((v for v in vivas if v["nome"] == nome), None)
+    if esta is None:
+        return [nome]
+    juntas = [v for v in vivas if v["eixo"] == esta["eixo"]]
+    return [v["nome"] for v in sorted(juntas, key=lambda v: v["caixa"][0] if v["eixo"] == "y" else -v["caixa"][3])]
+
+
+def mover_com_as_vinculadas(doc, nome: str, dx: float, dy: float) -> cd.DiferencaDocumento:
+    """MET.30f: a vista noutro lugar; ao longo da peça, as vinculadas vão junto."""
+    nomes = vinculadas(doc, nome)
+    if len(nomes) < 2:
+        return mover_vista(doc, nome, dx, dy)
+    em_pe = next(v["eixo"] for v in projecoes(doc) if v["nome"] == nome) == "y"
+    dela, novo, alterados = {n: da_vista(doc, n) for n in nomes}, copy.deepcopy(doc), []
+    for n in nomes:
+        x, y = (dx, dy) if n == nome else (0.0, dy) if em_pe else (dx, 0.0)
+        if x or y:
+            dif = mover_vista(novo, n, x, y, dela[n])
+            cd.aplicar(novo, dif)
+            alterados += dif.alterados
+    return cd.DiferencaDocumento("Mover vista", doc.id, alterados=tuple(alterados),
+                                 propriedades=(("aplicacao", copy.deepcopy(doc.aplicacao), copy.deepcopy(novo.aplicacao)),))
+
+
+def mover_vista(doc, nome: str, dx: float, dy: float, ids: list[str] | None = None) -> cd.DiferencaDocumento:
     """A vista inteira noutro lugar, com as cotas e as marcas dela. O refazer do modelo a põe de novo nesse lugar."""
-    ids = da_vista(doc, nome)
+    ids = da_vista(doc, nome) if ids is None else ids
     if not ids:
         raise cd.ComandoRecusado("clique numa vista da peça")
     dif = cd.mover(doc, ids, dx, dy)

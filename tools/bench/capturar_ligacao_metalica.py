@@ -1,7 +1,7 @@
-"""Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c) e
-chumbadores em J, parabolt e químico (MET.10d).
+"""Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
+chumbadores em J, parabolt e químico (MET.10d) e rigidez com flambagem (MET.15).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|chumbadores. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|chumbadores|rigidez. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -63,6 +63,20 @@ def main(saida: Path, qual: str) -> None:
         c.abas.setCurrentWidget(c.parafusos)
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
+    if qual == "rigidez":
+        c.enrijecedores.setValue(0)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.abas.setCurrentWidget(c.pagina_rigidez)
+        foto("met-15-rigidez")
+        c.abas.setCurrentWidget(c.flambagem)
+        c.flambagem.selectRow(0)
+        foto("met-15-flambagem")
+        c.exportador.exportar_pdf(str(saida / "met-15-memorial.pdf"))
+        c.modos.setCurrentIndex(0)
+        c.escolher_item(cj.ANALISE)
+        foto("met-15-vao")
         os._exit(0)
     if qual == "chumbadores":
         c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))

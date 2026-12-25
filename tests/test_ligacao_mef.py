@@ -81,6 +81,14 @@ def test_chapa_de_topo_como_o_programa_de_referencia():
     assert c.soldas["mesa inferior, por fora"].trecho == pytest.approx(60)
     assert 1e3 * np.linalg.norm(c.u[:, :3], axis=1).max() == pytest.approx(1.3, abs=0.08)
     assert 0 < c.deformacao.max() < 0.01
+    # rigidez (D-3230): os limites são os do programa, com EI/L de 5 m; a daqui sai 2,5 % maior, e a inicial, 4 %
+    q = c.rigidez[0]
+    assert [x.plano for x in c.rigidez] == ["XZ"] and q.classe == "Semirrígida"
+    assert (q.rigida, q.rotulada) == pytest.approx((83989.36, 1679.79), rel=1e-5)
+    assert q.sj == pytest.approx(12525.40, rel=0.04) and q.sj < q.sj_ini == pytest.approx(12598.68, rel=0.05)
+    assert [m for _, m in q.curva] == pytest.approx([0, 5, 12.5, 18.75, 25], abs=1e-6)
+    # flambagem (D-3231): o primeiro fator é 67,3 no programa; o daqui é menor, a favor da segurança
+    assert [m.fator for m in c.flambagem] == sorted(m.fator for m in c.flambagem) and 0.78 * 67.3 < c.flambagem[0].fator < 67.3
 
 
 @pytest.mark.lento
@@ -147,6 +155,8 @@ def test_viga_girada_como_o_programa_de_referencia():
     direcao = lambda teta: 1 + 0.5 * np.sin(np.radians(teta)) ** 1.5  # noqa: E731           # o que o ângulo muda na resistência
     for k, teta in ref.items():
         assert direcao(c.soldas[k].teta) == pytest.approx(direcao(teta), rel=0.02), k
+    assert c.rigidez[0].sj == pytest.approx(9953.81, rel=0.04) and c.rigidez[0].sj_ini == pytest.approx(10163.08, rel=0.05)
+    assert 0.78 * 66.3 < c.flambagem[0].fator < 66.3
     # a mesa comprimida soma o mesmo, mais concentrada na alma: por fora fica a favor da segurança (70,3 contra 53,1 kN)
     soma = sum(f[k] for k in f if k.startswith("mesa inferior"))
     assert soma == pytest.approx(53.10 + 24.91 + 16.17, rel=0.10) and f["mesa inferior, por fora"] > 53.10

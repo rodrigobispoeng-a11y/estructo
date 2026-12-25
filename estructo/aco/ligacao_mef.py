@@ -4,7 +4,8 @@ A ligação é um conjunto de peças planas (mesas e almas dos perfis, chapas), 
 as pontas das barras presas ou carregadas. `calcular` gera a malha, resolve cada caso de carga com o aço elastoplástico e devolve as
 conferências da NBR 8800:2024 e os campos para o desenho. Geometria em m, no sistema global; forças em kN; tensões em MPa.
 
-Rigidezes dos ligadores e comparação com o programa de referência: D-3052 e D-3053; base sobre concreto, D-3056.
+Rigidezes dos ligadores e comparação com o programa de referência: D-3052 e D-3053; base sobre concreto, D-3056; rigidez da ligação, D-3230;
+flambagem das chapas, D-3231.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import numpy as np
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacoes as lig
 from estructo.aco import rasgamento
+from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import GAMA_A1
 from estructo.mef import ligadores as lg
 from estructo.mef import malha as mm
@@ -28,6 +30,8 @@ PERFIL, CHAPA = "Perfil", "Chapa"
 LADOS_FURO = 8                                              # o furo entra na malha como polígono
 PASSO_SOLDA = 0.010                                         # m, entre os ligadores do cordão
 RIGIDEZ_SOLDA = 0.7                                         # do cordão, por metro, ÷ E; hipótese (D-3052)
+FLAMBAGEM = "Flambagem da chapa, fator crítico"
+FATOR_MINIMO, FATOR_FOLGADO = 3.0, 15.0                     # D-3231: abaixo do primeiro reprova, e entre os dois avisa
 
 
 class LigacaoInvalida(ValueError):
@@ -121,6 +125,8 @@ class Ligacao:
     limite: float = nl.LIMITE_PLASTICO
     media_solda: float = 0.050                              # m, comprimento de média da força na solda
     e: float = 200000.0                                     # MPa
+    vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
+    flambagem: int = 5                                      # quantos modos; 0 = não calcular
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:
@@ -145,6 +151,13 @@ class EsforcoSolda:
 
 
 @dataclass
+class ModoFlambagem:
+    fator: float                                            # × a carga do caso
+    peca: str                                               # a que mais sai do plano
+    forma: np.ndarray                                       # (nós, 6), maior deslocamento 1
+
+
+@dataclass
 class ResultadoCaso:
     caso: str
     fator: float
@@ -157,6 +170,8 @@ class ResultadoCaso:
     reacoes: np.ndarray
     contato: float                                          # kN, soma da compressão entre chapas
     base: bp.EsforcoBase | None = None
+    rigidez: list[rl.Rigidez] = field(default_factory=list)
+    flambagem: list[ModoFlambagem] = field(default_factory=list)
 
 
 @dataclass
@@ -238,15 +253,15 @@ def _modelo(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]]]:
     return m, areas
 
 
-def _cortes(g: Ligacao, x: Extremo) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Os lados das peças da barra que estão no plano do extremo."""
+def _cortes(g: Ligacao, x: Extremo, espessura: bool = False) -> list[tuple]:
+    """Os lados das peças da barra que estão no plano do extremo e, com `espessura`, a de cada um."""
     s = []
     for p in g.pecas:
         if p.barra != x.barra:
             continue
         for pol in p.poligonos:
             d = np.abs((pol - x.origem) @ x.eixos[0]) < 1e-6
-            s += [(pol[k], pol[(k + 1) % len(pol)]) for k in range(len(pol)) if d[k] and d[(k + 1) % len(pol)]]
+            s += [(pol[k], pol[(k + 1) % len(pol)], *((p.t,) if espessura else ())) for k in range(len(pol)) if d[k] and d[(k + 1) % len(pol)]]
     if not s:
         raise LigacaoInvalida(f"nenhuma peça da barra «{x.barra}» chega ao extremo dela")
     return s
@@ -499,15 +514,24 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
 
 
 # ------------------------------------------------------------------------------------------------ cargas
+def _no_corte(x: Extremo, esforcos) -> np.ndarray:
+    """(6,) nos eixos da barra: os esforços dados em `aplicacao`, levados ao corte."""
+    F, M = np.asarray(esforcos[:3], float), np.asarray(esforcos[3:], float)
+    apl = x.origem if x.aplicacao is None else np.asarray(x.aplicacao, float)
+    return np.concatenate([F, M + np.cross(np.asarray(x.eixos, float) @ (apl - x.origem), F)])
+
+
+def _nos_do_corte(malha: mm.MalhaGerada, x: Extremo) -> np.ndarray:
+    return np.abs((malha.nos - x.origem) @ np.asarray(x.eixos, float)[0]) < 1e-6
+
+
 def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: Extremo, esforcos) -> np.ndarray:
     """Forças nos nós do corte da barra (6·nós,) equivalentes aos esforços: N, My e Mz como tensões lineares na seção; Vy, Vz e Mx pelas
     paredes, na direção de cada uma (as mesas levam Vy e a alma, Vz)."""
     f = np.zeros((len(malha.nos), 3))
     r = np.asarray(x.eixos, float)
-    F, M = np.asarray(esforcos[:3], float), np.asarray(esforcos[3:], float)
-    apl = x.origem if x.aplicacao is None else np.asarray(x.aplicacao, float)
-    M = M + np.cross(r @ (apl - x.origem), F)                                               # nos eixos da barra
-    no = np.abs((malha.nos - x.origem) @ r[0]) < 1e-6
+    F, M = np.split(_no_corte(x, esforcos), 2)
+    no = _nos_do_corte(malha, x)
     ar, esp = [], []
     for p in g.pecas:
         if p.barra == x.barra:
@@ -571,16 +595,60 @@ def calcular(g: Ligacao, avanco=None) -> Resultado:
             if not f.any():
                 raise LigacaoInvalida(f"o caso «{caso}» não tem esforços")
             L, mapa = _ligar(g, malha, areas)
-            r = nl.calcular(m, "Q", acos, g.limite, malha=malha, ligadores=L, forcas=f, precisao=0.01,
+            r = nl.calcular(m, "Q", acos, g.limite, malha=malha, ligadores=L, forcas=f, precisao=0.01, modos=g.flambagem,
+                            sondas=(0.2, 0.5, 0.75) if any(np.any(x.esforcos.get(caso, np.zeros(6))[4:]) for x in g.extremos if not x.preso) else (),
+                            flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
                             avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
             vm = r.von_mises.max(axis=(1, 2)) / 1000
             eps = (r.deformacao_plastica + r.von_mises / 1000 / g.e).max(axis=(1, 2))
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
-                                       _forcas_da_base(g, malha, L.forca, mapa) if g.base else None))
+                                       _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
+                                       _rigidezes(g, malha, caso, r.trajeto),
+                                       [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem]))
     except mo.ModeloInvalido as erro:
         raise LigacaoInvalida(str(erro)) from erro
     return Resultado(g, malha.nos, malha.quads, peca, casos, _verificar(g, peca, casos))
+
+
+def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, caso: str, trajeto: list[tuple[float, np.ndarray]]) -> list[rl.Rigidez]:
+    """Uma por barra carregada e por plano em que ela tem momento."""
+    r = []
+    secao = lambda x: rl.secao_do_corte(_cortes(g, x, True), x.origem, np.asarray(x.eixos, float))  # noqa: E731
+    for x in g.extremos:
+        dados = np.asarray(x.esforcos.get(caso, np.zeros(6)), float)
+        if x.preso or not trajeto or not dados[4:].any():
+            continue
+        s, eixos = secao(x), np.asarray(x.eixos, float)
+        no = x.origem if x.aplicacao is None else np.asarray(x.aplicacao, float)
+        portantes = []
+        for q in (y for y in g.extremos if y.preso):
+            if not portantes:
+                no = q.origem + q.eixos[0] * (q.eixos[0] @ (no - q.origem))                 # o nó fica no eixo da barra que o segura
+            portantes.append((secao(q), np.asarray(q.eixos, float), q.origem))
+        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000)
+        corte = np.flatnonzero(_nos_do_corte(malha, x))
+        giros = [(p, rl.giro_do_corte(malha.nos[corte], u[corte], x.origem, eixos) - p * barras) for p, u in trajeto]
+        fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
+        for k, plano, inercia, w in ((1, rl.XZ, s.iy, s.wy), (2, rl.XY, s.iz, s.wz)):
+            m = dados[3 + k]
+            if abs(m) < rl.MOMENTO_MINIMO * w * fy:
+                continue
+            curva = [(abs(m) * p, float(gi[k]) * math.copysign(1, m)) for p, gi in giros]
+            sj = [q / fi if fi > 1e-12 else math.inf for q, fi in curva]                    # giro nulo ou contrário: não há folga na ligação
+            ei = g.e * 1000 * inercia / g.vao
+            r.append(rl.Rigidez(x.barra, plano, g.vao, *curva[-1], sj[-1], sj[0], (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei,
+                                rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)]))
+    return r
+
+
+def _conferencia_da_flambagem(fator: float) -> lig.Conferencia:
+    return lig.Conferencia(FLAMBAGEM, "EN 1993-1-5, 10", fator, FATOR_MINIMO, "", False)
+
+
+def _peca_que_flamba(g: Ligacao, malha: mm.MalhaGerada, peca: np.ndarray, forma: np.ndarray) -> str:
+    fora = [float(np.abs(forma[np.unique(malha.quads[peca == i]), :3] @ p.normal).max()) for i, p in enumerate(g.pecas)]
+    return g.pecas[int(np.argmax(fora))].nome
 
 
 def _forcas_parafusos(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, EsforcoParafuso]:
@@ -674,6 +742,9 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             r.append(Verificacao("Perfis" if p.grupo == PERFIL else "Chapas", p.nome, c.caso, lig.Conferencia(
                 "Deformação da chapa", "", 100 * eps, 100 * g.limite, "%", passos=(
                     lig.Passo("σvM", vm, "MPa"), lig.Passo("fyd", p.aco.fy / GAMA_A1, "MPa"), lig.Passo("t", 1000 * p.t, "mm")))))
+        if c.flambagem:
+            modo = c.flambagem[0]
+            r.append(Verificacao("Perfis" if g.peca(modo.peca).grupo == PERFIL else "Chapas", modo.peca, c.caso, _conferencia_da_flambagem(modo.fator)))
         for b in g.parafusos:
             f, k = c.parafusos[b.nome], lig.classe(b.classe)
             confs = [lig.tracao(f.tracao, b.d, k), lig.corte(f.corte, b.d, k, 1, b.rosca_no_plano),

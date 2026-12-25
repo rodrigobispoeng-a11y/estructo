@@ -145,6 +145,14 @@ class _Lote:
                                                                  ("abre", "fecha", "corte", "fy_abre", "fy_corte"))
         self.aceito = np.zeros((n, 5))                          # δp normal, δp1, δp2 e o encruamento de cada uma das duas direções
         self.forca = np.zeros((n, 3))
+        self.rigidez_inicial = self.avaliar(np.zeros(int(self.gl.max()) + 1), True)[1]
+
+    def rigidez_do_estado(self) -> np.ndarray:
+        """A rigidez elástica do último estado aceito: haste puxada, contato fechado e corte; aberto não segura."""
+        C = np.zeros((len(self.forca), 3, 3))
+        C[:, 0, 0] = np.where(self.forca[:, 0] > 0, self.abre, np.where(self.forca[:, 0] < 0, self.fecha, 0.0))
+        C[:, 1, 1] = C[:, 2, 2] = self.corte
+        return np.einsum("nia,nij,njb->nab", self.b, C, self.b, optimize=True)
 
     def avaliar(self, u: np.ndarray, matriz: bool):
         d = np.einsum("nij,nj->ni", self.b, u[self.gl])

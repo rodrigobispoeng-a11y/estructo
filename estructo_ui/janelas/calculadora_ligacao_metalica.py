@@ -39,6 +39,7 @@ from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
+from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import ACOS
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
@@ -60,7 +61,7 @@ from estructo_ui.ferramenta_isolada import (
 )
 from estructo_ui.janelas import vista_ligacao as vl
 from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _tabela
-
+from estructo_ui.janelas.diagrama_momento_rotacao import DiagramaMomentoRotacao
 from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
 from estructo_ui.tema.qt import pintar
 
@@ -74,8 +75,8 @@ NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cord�
 
 NOTA_BASE = ("Base (D-3056): a norma dá o arrancamento do chumbador como verificado pelas disposições e pela armadura mínima do bloco da Tabela 18; o bloco e a "
              "armadura dele são dimensionados à parte, pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
-NOTA_ANCORAGEM = ("Chumbadores (D-3058): aço e concreto conferidos pela EN 1992-4, como no CYPE Connect, mas no caso comparado a força no chumbador mais tracionado saiu 14 % "
-                  "menor que a dele. A armadura do bloco não entra na conta, e o bloco é dimensionado à parte, "
+NOTA_ANCORAGEM = ("Chumbadores (D-3058): aço e concreto conferidos pela EN 1992-4, como no CYPE Connect; no caso comparado, a força no chumbador mais tracionado saiu "
+                  "2 % maior que a dele. A armadura do bloco não entra na conta, e o bloco é dimensionado à parte, "
                   "pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
 NOTAS_DA_ANCORAGEM = {
     anc.GANCHO: "No gancho em J, o arrancamento conta só a aderência do trecho reto, sem a dobra. O furo da placa tem folga: as arruelas têm furo-padrão e são soldadas na placa.",
@@ -84,18 +85,27 @@ NOTAS_DA_ANCORAGEM = {
 NOTAS_DO_CORTANTE = {bp.ATRITO: "O atrito conta só a compressão que o equilíbrio pede; quando a tração se equilibra só nos chumbadores, use arruelas soldadas ou placa de cisalhamento (6.7.2.3).",
                      bp.ARRUELAS: "As arruelas têm furo-padrão, e a solda delas na placa tem de resistir ao Fv,Rd do chumbador (6.7.2.5).",
                      bp.CHAVE: "A placa de cisalhamento tem solda de penetração total na placa de base, e a armadura do bloco tem de segurar o concreto na frente dela (6.7.2.4)."}
-NOTA_TRELICA = ("Treliça (D-3057): cada barra são duas cantoneiras unidas por chapas espaçadoras, com força só no eixo delas. A flambagem da chapa de nó e a das barras "
-                "não são conferidas aqui. A NBR 8800 (6.1.5.2) pede ao menos 45 kN de cálculo por ligação: informe a força já com esse mínimo.")
+NOTA_TRELICA = ("Treliça (D-3057): cada barra são duas cantoneiras unidas por chapas espaçadoras, com força só no eixo delas. A flambagem da chapa de nó supõe as barras presas para fora do "
+                "plano; a das barras não é conferida aqui. A NBR 8800 (6.1.5.2) pede ao menos 45 kN de cálculo por ligação: informe a força já com esse mínimo.")
 
-GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO, PRESSAO = "geometria", "uso", "deformacao", "von_mises", "deslocamento", "pressao"
+NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, já descontadas as barras. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
+                "de rígida só vale em estrutura em que as vigas travam os pilares (6.1.2.2).")
+NOTA_FLAMBAGEM = ("Flambagem (D-3231): o menor fator crítico está abaixo de {folga}, e a deformação das chapas não conta esse efeito. Confira se a peça que flamba precisa de "
+                  "enrijecedor.")
+
+GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO, PRESSAO, FLAMBAGEM = (
+    "geometria", "uso", "deformacao", "von_mises", "deslocamento", "pressao", "flambagem")
 VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),
           ("Deformação", DEFORMACAO, "Deformação equivalente das chapas, de zero ao limite"),
           ("Tensão equivalente", VON_MISES, "Tensão de von Mises, a maior das duas faces"),
           ("Deslocamento", DESLOCAMENTO, "Módulo do deslocamento"),
+          ("Flambagem", FLAMBAGEM, "Forma em que as chapas flambam, ampliada; escolha o modo ao lado"),
           ("Pressão no concreto", PRESSAO, "Pressão da placa de base no bloco, vista sem o pilar e a placa"))
 MODELAGEM, VERIFICACAO = 0, 1
+ABA_RIGIDEZ, ABA_FLAMBAGEM = "Rigidez", "Flambagem"
 VIGA, PILAR, ESFORCOS_ITEM, CHAPA, ENRIJECEDORES, PARAFUSOS, SOLDAS, ANALISE, CHUMBADORES, CORTANTE, BLOCO, BARRAS = (
     "viga", "pilar", "esforcos", "chapa", "enrijecedores", "parafusos", "soldas", "analise", "chumbadores", "cortante", "bloco", "barras")
+PLANOS = {rl.XZ: "alma", rl.XY: "mesas"}
 COM_PILAR = lt.COM_PILAR
 ABA_DO_GRUPO = {vl.PERFIS: vl.CHAPAS, vl.CHAVE: vl.CONCRETO}
 NENHUMA, REAL, AMPLIADA = "nenhuma", "real", "ampliada"
@@ -128,6 +138,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._malha = None
         self.item = VIGA
         self._itens = {}
+        self._notas: list[tuple[str, str]] = []
         self._casos_por_barra = False
         self.casos_de_exemplo = True                          # até o usuário mexer nos esforços
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
@@ -324,6 +335,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.limite = campo_numero(0.5, 15.0, 5.0, 1, "%")
         self.limite.setToolTip("Maior deformação equivalente aceita nas chapas; 5 % é o usual")
 
+        self.vao = campo_numero(0.5, 60, 5, 2, "m")
+        self.vao.setToolTip("Vão da viga, ou altura do pilar na base, que classifica a ligação em rígida, semirrígida ou rotulada")
+
         self.secoes = {
             VIGA: secao_formulario("Viga", "I", (("Perfil", self.viga), ("Aço", self.aco_viga))),
             PILAR: secao_formulario("Pilar", "I", (("Perfil", self.pilar), ("Aço", self.aco_pilar))),
@@ -350,7 +364,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             BLOCO: secao_formulario("Bloco de concreto", "▣", (
                 ("Na direção da alma", self.bloco_x), ("Na direção das mesas", self.bloco_y), ("Altura", self.bloco_h), ("fck", self.fck),
                 ("Argamassa sob a placa", self.argamassa))),
-            ANALISE: secao_formulario("Análise", "⚙", (("Tamanho do elemento", self.elemento), ("Limite de deformação", self.limite)))}
+            ANALISE: secao_formulario("Análise", "⚙", (("Tamanho do elemento", self.elemento), ("Limite de deformação", self.limite), ("Vão da barra", self.vao)))}
         self.erro = QLabel()
         self.erro.setWordWrap(True)
         self.erro.setObjectName("textoErro")
@@ -396,6 +410,11 @@ class CalculadoraLigacaoMetalica(QWidget):
             b.clicked.connect(lambda _=False, c=chave: self.ver(c))
             cores.addWidget(b)
         cores.addStretch(1)
+        self.modo = QComboBox()
+        self.modo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.modo.setToolTip("Modos de flambagem do caso, do menor fator para o maior")
+        self.modo.hide()
+        cores.addWidget(self.modo)
         cores.addWidget(self.caso)
         self.qual = USO
         self.botoes_vista[USO].setChecked(True)
@@ -404,7 +423,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         for w in (self.deformada, self.ver_malha, self.ver_forcas):
             opcoes.addWidget(w)
         opcoes.addStretch(1)
-        for w in (self.caso, self.deformada):
+        self.caso.currentIndexChanged.connect(lambda *_: self._listar_modos())
+        for w in (self.caso, self.deformada, self.modo):
             w.currentIndexChanged.connect(lambda *_: self.redesenhar())
         for w in (self.ver_malha, self.ver_forcas):
             w.toggled.connect(lambda *_: self.redesenhar())
@@ -464,6 +484,24 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.abas.addTab(t, nome)
             t.setToolTip("Clique numa linha para ver a peça no 3D e a conta dela embaixo")
             t.itemSelectionChanged.connect(lambda n=nome: self._linha_escolhida(n))
+        self.rigidez = _tabela("tabelaRigidezLigacao", ("Barra, plano", "Momento", "Rotação\n(mrad)", "Sj", "Sj,ini", "Rotulada\naté", "Rígida\ndesde", "Classe", "Caso"))
+        for j, dica in enumerate(("", "Momento na ligação", "Só da ligação, sem a das barras", "Rigidez secante no momento do caso", "Rigidez inicial, que dá a classe",
+                                  "0,5·EI/L", "25·EI/L na viga; 30·EI/L na base do pilar")):
+            self.rigidez.horizontalHeaderItem(j).setToolTip(dica)
+        self.diagrama = DiagramaMomentoRotacao(self.u_m)
+        self.rigidez.itemSelectionChanged.connect(self._diagrama_da_linha)
+        pagina_rigidez = QWidget()
+        lr = QVBoxLayout(pagina_rigidez)
+        lr.setContentsMargins(0, 0, 0, 0)
+        lr.addWidget(self.rigidez, 2)
+        lr.addWidget(self.diagrama, 5)
+        self.abas.addTab(pagina_rigidez, ABA_RIGIDEZ)
+        self.pagina_rigidez = pagina_rigidez
+        self.flambagem = _tabela("tabelaFlambagemLigacao", ("Peça que flamba", "Caso", "Modo", "Fator crítico", "Situação"))
+        self.flambagem.setToolTip("Clique numa linha para ver a forma no 3D. Fator crítico: quantas vezes a carga do caso cabe antes de a chapa flambar")
+        self.flambagem.itemSelectionChanged.connect(self._modo_da_linha)
+        self.abas.addTab(self.flambagem, ABA_FLAMBAGEM)
+        self.abas.currentChanged.connect(lambda *_: self._mostrar_notas())
         self.conta = _tabela("tabelaContaLigacao", ("Conta da linha escolhida", "Grandeza", "Valor", "Norma"))
         self.figura = FiguraDaLigacao(self.vista)
         self.nota = QLabel()
@@ -591,6 +629,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             "do lado positivo dela; Mz positivo traciona os do lado positivo das mesas, e Vy positivo aponta para o lado negativo delas." if base else
             "Valores de cálculo, na face do pilar ou no meio da emenda. N positivo é tração; Vz negativo aponta para baixo; My positivo traciona a mesa de cima.")
         self.botoes_vista[PRESSAO].setVisible(base)
+        self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not trelica)
+        self.abas.setTabVisible(self.abas.indexOf(self.pagina_rigidez), not trelica)
         self.ver_forcas.setText("Forças nos chumbadores" if base else "Forças nos parafusos")
         for g, sim in ((vl.PARAFUSOS, t not in (lt.SOLDADA, lt.BASE)), (vl.CHUMBADORES, base), (vl.CONCRETO, base)):
             self.abas.setTabVisible(self.abas.indexOf(self._tabelas[g]), sim)
@@ -863,6 +903,7 @@ class CalculadoraLigacaoMetalica(QWidget):
     def ligacao(self) -> lm.Ligacao:
         g = lt.montar(self.dados())
         g.limite = self.limite.value() / 100
+        g.vao = self.vao.value()
         return g
 
     def _casos_mudaram(self, *_args) -> None:
@@ -926,9 +967,10 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _limpar(self) -> None:
         self.resultado = None
-        self.nota.setText("")
-        self.nota.hide()
-        for t in (self.resumo, *self._tabelas.values(), self.conta):
+        self._notas = []
+        self._mostrar_notas()
+        self.diagrama.mostrar(None)
+        for t in (self.resumo, *self._tabelas.values(), self.rigidez, self.flambagem, self.conta):
             t.blockSignals(True)
             t.setRowCount(0)
             t.blockSignals(False)
@@ -960,11 +1002,14 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._tabela_parafusos(r)
         self._tabela_soldas(r)
         self._tabelas_da_base()
+        self._tabela_rigidez(r)
+        self._tabela_flambagem(r)
         self._resumo(r)
         self.caso.blockSignals(True)
         self.caso.clear()
         self.caso.addItems([c.caso for c in r.casos])
         self.caso.blockSignals(False)
+        self._listar_modos()
         maximos = r.maximos()
         pior = max(maximos.items(), key=lambda kv: kv[1].conferencia.aproveitamento)
         self.modos.setCurrentIndex(VERIFICACAO)
@@ -1035,6 +1080,51 @@ class CalculadoraLigacaoMetalica(QWidget):
             linhas.append((k[1], c.titulo, self._valor(c.sd, c.unidade), self._valor(c.rd, c.unidade), _pct(c.aproveitamento), v.caso, self._situacao(k)))
         self._encher(self.concreto, linhas)
 
+    def _rigido(self, v: float) -> str:
+        return un.formatar_numero(un.de_interna(v, "momento", self.u_m), 0) if math.isfinite(v) else "sem giro"
+
+    def _tabela_rigidez(self, r: lm.Resultado) -> None:
+        self._rigidezes = sorted(((q.sj_ini / q.rigida, k, c.caso, q) for k, c in enumerate(r.casos) for q in c.rigidez), key=lambda x: x[:2])
+        t = self.rigidez
+        t.blockSignals(True)
+        _preencher(t, [(f"{q.barra}, {PLANOS[q.plano]}", self._momento(q.momento), un.formatar_numero(1000 * max(q.giro, 0.0), 2), self._rigido(q.sj),
+                        self._rigido(q.sj_ini), self._rigido(q.rotulada), self._rigido(q.rigida), q.classe, caso) for _, _, caso, q in self._rigidezes])
+        for j, nome in ((3, "Sj"), (4, "Sj,ini")):
+            t.horizontalHeaderItem(j).setText(f"{nome}\n({self.u_m}/rad)")
+        t.blockSignals(False)
+        t.setFixedHeight(min(max(t.rowCount(), 1), 4) * 32 + 54)
+        self.diagrama.mostrar(self._rigidezes[0][3] if self._rigidezes else None)
+
+    def _momento(self, v: float) -> str:
+        return f"{un.formatar_numero(un.de_interna(v, 'momento', self.u_m), 2)} {self.u_m}"
+
+    def _diagrama_da_linha(self) -> None:
+        i = self.rigidez.currentRow()
+        if self.resultado is not None and 0 <= i < len(self._rigidezes):
+            self.diagrama.mostrar(self._rigidezes[i][3])
+
+    def _tabela_flambagem(self, r: lm.Resultado) -> None:
+        self._modos = sorted(((m.fator, k, j, m) for k, c in enumerate(r.casos) for j, m in enumerate(c.flambagem)), key=lambda x: x[:3])
+        self._encher(self.flambagem, [(m.peca, r.casos[k].caso, str(j + 1), un.formatar_numero(a, 1), "✕ flamba" if a < lm.FATOR_MINIMO else
+                                       "✓" if a >= lm.FATOR_FOLGADO else "✓ com aviso") for a, k, j, m in self._modos])
+
+    def _modo_da_linha(self) -> None:
+        i = self.flambagem.currentRow()
+        if self.resultado is not None and 0 <= i < len(self._modos):
+            _, k, j, _ = self._modos[i]
+            self.caso.setCurrentIndex(k)
+            self.modo.setCurrentIndex(j)
+            self.ver(FLAMBAGEM)
+
+    def _listar_modos(self) -> None:
+        """Os modos do caso escolhido, no seletor da vista «Flambagem»."""
+        self.modo.blockSignals(True)
+        self.modo.clear()
+        if self.resultado is not None:
+            self.modo.addItems([f"Modo {j + 1} · fator {un.formatar_numero(m.fator, 1)}" for j, m in
+                                enumerate(self.resultado.casos[max(self.caso.currentIndex(), 0)].flambagem)])
+        self.modo.blockSignals(False)
+
     def _encher(self, t: QTableWidget, linhas) -> None:
         t.blockSignals(True)
         _preencher(t, linhas)
@@ -1066,28 +1156,50 @@ class CalculadoraLigacaoMetalica(QWidget):
             if ks:
                 falha = any(not v.conferencia.ok for k in ks for v in self._por_elemento[k])
                 linhas.append((g if g != vl.CONCRETO else "Concreto e cortante", self._maior_uso(ks), "100 %", "✕" if falha else "✓"))
+        if self._modos:
+            a = self._modos[0][0]
+            linhas.append(("Flambagem das chapas", f"{n(a, 1)} ×" if a < 1000 else "> 999 ×", f"{n(lm.FATOR_MINIMO, 0)} × a carga", "✓" if a >= lm.FATOR_MINIMO else "✕"))
+        if self._rigidezes:
+            q = self._rigidezes[0][3]
+            linhas.append(("Rigidez da ligação", q.classe, f"rígida desde {self._rigido(q.rigida)} {self.u_m}/rad", f"Sj {self._rigido(q.sj)}"))
         self._encher(self.resumo, linhas)
+        if self._rigidezes:
+            self.resumo.item(len(linhas) - 1, 3).setForeground(QColor(tema.tokens()["texto"]))                  # informa, não aprova nem reprova
         self.resumo.setFixedHeight(max(5, len(linhas)) * 32 + 44)
-        notas = []
+        notas = []                                             # (aba em que aparece, texto); sem aba, em todas
         if menor < 1:
-            notas.append(f"A análise parou em {_pct(menor)} da carga: os valores de chapas, parafusos e soldas são os dessa parcela, não os da carga toda.")
+            notas.append(("", f"A análise parou em {_pct(menor)} da carga: os valores de chapas, parafusos e soldas são os dessa parcela, não os da carga toda."))
         if self._linhas[vl.SOLDAS]:
-            notas.append(NOTA_SOLDAS)
+            notas.append((vl.SOLDAS, NOTA_SOLDAS))
         if ras:
-            notas.append(NOTA_RASGAMENTO)
+            notas.append((vl.CHAPAS, NOTA_RASGAMENTO))
         if any(b.atrito > 0 for b in r.ligacao.parafusos):
-            notas.append(NOTA_ATRITO)
+            notas.append((vl.PARAFUSOS, NOTA_ATRITO))
+        if self._modos and self._modos[0][0] < lm.FATOR_FOLGADO:
+            notas.append(("", NOTA_FLAMBAGEM.format(folga=n(lm.FATOR_FOLGADO, 0))))
+        elif not all(c.flambagem for c in r.casos):
+            notas.append((ABA_FLAMBAGEM, "Flambagem: não há fator crítico em algum dos casos, por não haver chapa comprimida ou por uma peça ficar solta sem o contato."))
+        if self._rigidezes:
+            notas.append((ABA_RIGIDEZ, NOTA_RIGIDEZ))
         if self.tipo.currentData() == lt.TRELICA:
-            notas.append(NOTA_TRELICA)
+            notas.append(("", NOTA_TRELICA))
         if r.ligacao.base:
             b = r.ligacao.base
-            notas += [NOTA_ANCORAGEM, NOTAS_DA_ANCORAGEM[b.ancoragem.tipo]] if b.ancoragem else [NOTA_BASE]
+            notas += [("", NOTA_ANCORAGEM), (vl.CHUMBADORES, NOTAS_DA_ANCORAGEM[b.ancoragem.tipo])] if b.ancoragem else [("", NOTA_BASE)]
             if b.ancoragem and b.ancoragem.fissurado and not b.ancoragem.fendilhamento:
-                notas.append("Fendilhamento não conferido: a armadura do bloco tem de resistir a ele e limitar as fissuras a 0,3 mm.")
+                notas.append((vl.CONCRETO, "Fendilhamento não conferido: a armadura do bloco tem de resistir a ele e limitar as fissuras a 0,3 mm."))
             if not (b.ancoragem and b.cortante == bp.ARRUELAS):
-                notas.append(NOTAS_DO_CORTANTE[b.cortante])
-        self.nota.setText(" ".join(filter(None, notas)))
-        self.nota.setVisible(bool(notas))
+                notas.append((vl.CONCRETO, NOTAS_DO_CORTANTE[b.cortante]))
+        self._notas = notas
+        self._mostrar_notas()
+
+    def _mostrar_notas(self, todas: bool = False) -> None:
+        """As hipóteses da aba aberta; no memorial, todas. A conta dá lugar ao diagrama e aos modos."""
+        aba = self.abas.tabText(self.abas.currentIndex())
+        textos = [t for onde, t in self._notas if t and (todas or onde in ("", aba))]
+        self.nota.setText(" ".join(textos))
+        self.nota.setVisible(bool(textos))
+        self.conta.setVisible(todas or aba not in (ABA_RIGIDEZ, ABA_FLAMBAGEM))
 
     def _linha_escolhida(self, tabela: str) -> None:
         i = self._tabelas[tabela].currentRow()
@@ -1122,7 +1234,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         for k, sec in self.secoes.items():
             sec.setVisible(k in self._itens)
         self._contas_que_governam()
-        QTimer.singleShot(0, lambda: self._item_escolhido(self.arvore.currentItem()))
+        self._mostrar_notas(todas=True)
+
+        def voltar() -> None:
+            self._item_escolhido(self.arvore.currentItem())
+            self._mostrar_notas()
+        QTimer.singleShot(0, voltar)
         return self.modos.widget(MODELAGEM), self.pagina_verificacao
 
     def _contas_que_governam(self) -> None:
@@ -1165,7 +1282,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         if c is not None and self.deformada.currentData() != NENHUMA:
             maior = max(float(np.linalg.norm(c.u[:, :3], axis=1).max()), 1e-9)
             escala = 1.0 if self.deformada.currentData() == REAL else max(1.0, float((nos.max(axis=0) - nos.min(axis=0)).max()) / 12 / maior)
-        lista = vl.corpos(g, nos, quads, peca, None if c is None else c.u, escala)
+        u, flamba = None if c is None else c.u, c is not None and qual == FLAMBAGEM and bool(c.flambagem)
+        self.modo.setVisible(flamba)
+        self.deformada.setEnabled(not flamba)
+        if flamba:
+            u = c.flambagem[max(self.modo.currentIndex(), 0)].forma
+            escala = float((nos.max(axis=0) - nos.min(axis=0)).max()) / 12
+        lista = vl.corpos(g, nos, quads, peca, u, escala)
         uso = campo = maximo = None
         titulo = ""
         if c is not None and qual == USO:
@@ -1176,11 +1299,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         elif c is not None and qual == DESLOCAMENTO:
             v = 1000 * np.linalg.norm(c.u[:, :3], axis=1)
             campo, titulo = {p.nome: v for p in g.pecas}, "mm"
+        elif flamba:
+            campo, titulo, maximo = {p.nome: np.linalg.norm(u[:, :3], axis=1) for p in g.pecas}, "", 1.0
         elif c is not None and qual == PRESSAO and c.base is not None:
             pe = vl.corpo_da_pressao(g, nos, quads, peca)
             lista = [x for x in lista if x.grupo in (vl.CONCRETO, vl.CHUMBADORES, vl.CHAVE)] + [pe]
             campo, titulo = {pe.nome: c.base.pressao}, "MPa"
-        elif c is not None:
+        elif c is not None and qual != FLAMBAGEM:
             v, titulo = (c.von_mises, "MPa") if qual == VON_MISES else (100 * c.deformacao, "%")
             maximo = 100 * g.limite if qual == DEFORMACAO else None
             campo = {g.pecas[i].nome: x for i, x in vl.valores_nos_nos(len(nos), quads, peca, v).items()}

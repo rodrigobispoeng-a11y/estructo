@@ -108,7 +108,9 @@ def test_dois_casos_carga_que_nao_cabe_e_aviso_da_parcela(calc):
 def test_hipotese_das_soldas_aparece_na_verificacao_e_no_memorial(calc):
     _tipo(calc, lt.SOLDADA)
     calc.elemento.setValue(calc.elemento.maximum())
-    assert calc.calcular() and "D-3053" in calc.nota.text() and not calc.nota.isHidden()
+    assert calc.calcular()
+    calc.abas.setCurrentWidget(calc.soldas)
+    assert "D-3053" in calc.nota.text() and not calc.nota.isHidden()
     assert calc._lados_do_memorial()[1].isAncestorOf(calc.nota)
 
 
@@ -134,6 +136,7 @@ def test_aperto_por_atrito_e_rasgamento_chegam_as_tabelas(calc):
     assert "Rasgamento das chapas" in resumo
     linha = next(i for i in range(calc.chapas.rowCount()) if calc.chapas.item(i, 0).text() == "Chapa simples")
     assert calc.chapas.item(linha, 5).text().endswith("%")
+    calc._lados_do_memorial()
     assert "sem o momento" in calc.nota.text() and "70 %" in calc.nota.text()                    # hipóteses da D-3054, também no memorial
     calc._contas_que_governam()
     assert any("Rasgamento em bloco" in calc.conta.item(i, 0).text() for i in range(calc.conta.rowCount()))
@@ -241,6 +244,7 @@ def test_chumbadores_em_j_parabolt_e_quimico(calc):
     assert a.aco.nome == "ASTM A193 B7" and a.tau == (4.5, 1.4) and not calc.tau_cr.isHidden() and calc.nrk_p.isHidden()
     calc.fendilhamento.setChecked(False)
     assert calc.calcular(), calc.erro.text()
+    calc._lados_do_memorial()
     assert "D-3058" in calc.nota.text() and "resina" in calc.nota.text() and "0,3 mm" in calc.nota.text() and "D-3056" not in calc.nota.text()
     assert calc.concreto.item(0, 0).text() == "Ancoragem" and calc.chumbadores.rowCount() == 4
     pior = max((v.conferencia for v in calc._por_elemento[vl.CONCRETO, anc.ELEMENTO]), key=lambda c: c.aproveitamento)
@@ -261,3 +265,38 @@ def test_chumbadores_em_j_parabolt_e_quimico(calc):
     assert j.p[:, 2].min() == pytest.approx(fundo, abs=0.002)                               # o fundo do gancho está no embutimento
     trocar(anc.NBR8800)
     assert calc.dados().ancoragem is None and calc.d_chumbador.currentData() in cj.bp.TABELA_18 and calc.atualizar_previa()
+
+
+def test_rigidez_e_flambagem_vao_as_abas_ao_3d_e_ao_memorial(calc):
+    calc.enrijecedores.setValue(0)
+    calc.vao.setValue(8)
+    calc.elemento.setValue(50)
+    assert calc.calcular()
+    c = calc.resultado.casos[0]
+    q = c.rigidez[0]
+    assert q.vao == 8 and calc.rigidez.item(0, 7).text() == q.classe == "Semirrígida" and calc.rigidez.item(0, 0).text() == "Viga, alma"
+    assert calc.diagrama.rigidez is q and calc.diagrama.pontos()[-1][1] == pytest.approx(cj.un.de_interna(60, "momento", calc.u_m), abs=0.005)      # a tela arredonda a 0,01
+    calc.abas.setCurrentWidget(calc.pagina_rigidez)
+    assert "D-3230" in calc.nota.text() and "D-3053" not in calc.nota.text() and calc.conta.isHidden()
+    assert calc.diagrama.grab().width() > 0
+    resumo = {calc.resumo.item(i, 0).text(): calc.resumo.item(i, 1).text() for i in range(calc.resumo.rowCount())}
+    assert resumo["Rigidez da ligação"] == "Semirrígida" and resumo["Flambagem das chapas"].startswith(cj.un.formatar_numero(c.flambagem[0].fator, 1))
+    calc.flambagem.selectRow(2)
+    assert calc.qual == cj.FLAMBAGEM and calc.modo.currentIndex() == 2 and not calc.modo.isHidden() and not calc.deformada.isEnabled()
+    calc.ver(cj.USO)
+    assert calc.modo.isHidden() and calc.deformada.isEnabled()
+    calc._lados_do_memorial()
+    assert "D-3230" in calc.nota.text() and "D-3053" in calc.nota.text() and not calc.conta.isHidden()
+
+
+def test_chapa_que_flamba_cedo_reprova_na_tela(calc, monkeypatch):
+    calc.elemento.setValue(50)
+    monkeypatch.setattr(lm, "FATOR_MINIMO", 1e4)
+    assert calc.calcular() and not calc.resultado.ok
+    linha = next(i for i in range(calc.resumo.rowCount()) if calc.resumo.item(i, 0).text() == "Flambagem das chapas")
+    assert calc.resumo.item(linha, 3).text() == "✕" and "flamba" in calc.flambagem.item(0, 4).text()
+
+
+def test_trelica_nao_tem_vao_nem_rigidez(calc):
+    _tipo(calc, lt.TRELICA)
+    assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.pagina_rigidez)) and calc.vao.isHidden()

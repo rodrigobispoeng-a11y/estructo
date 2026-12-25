@@ -56,10 +56,17 @@ def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
     return saida
 
 
+def interrupcoes(documentos) -> dict[str, tuple[float, float]]:
+    """{nome do desenho da peça: a interrupção escolhida} (MET.30e)."""
+    return {d.nome: tuple(x) for d in documentos if d.tipo == TIPO and (x := (d.aplicacao or {}).get("interrupcao"))}
+
+
 def escolher(o, doc, nome: str) -> None:
     """A escala escolhida de `doc`, para o desenho que sai agora com o nome `nome` (a marca pode ter mudado)."""
     n = (doc.aplicacao or {}).get(ESCOLHIDA)
     o.escalas = {nome: int(n)} if n else {}
+    x = (doc.aplicacao or {}).get("interrupcao")
+    o.interrupcoes = {nome: tuple(x)} if x else {}
 
 
 def marcar(docs, o, ligacoes, bases) -> None:

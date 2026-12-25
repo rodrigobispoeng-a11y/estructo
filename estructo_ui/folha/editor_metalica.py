@@ -272,7 +272,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
     def peca_do_modelo(self) -> vp.Peca | None:
         doc = self.vista.doc
         if self._peca is not None and self._peca.ancoras == doc.aplicacao.get("ancoras"):
-            return self._peca
+            return vp.com_a_interrupcao(self._peca, doc)
         self._peca = self._do_modelo(lambda: vp.peca_do_documento(self.edificio, self.projeto.criterios, doc), f"Lendo {doc.nome} no modelo…")
         return self._peca
 
@@ -410,11 +410,11 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             return False
         avisos: list[str] = []
 
-        def refazer(novo, trocas):
-            feito = mr.refazer(self.edificio, self.projeto.criterios, novo, mr.base_do_desenho(original, feitas), trocas)
+        def refazer(novo, trocas, interrupcao=None, antes=()):
+            feito = mr.refazer(self.edificio, self.projeto.criterios, novo, mr.base_do_desenho(original, [*feitas, *antes]), trocas, interrupcao)
             avisos.extend((["a peça mudou no modelo: o desenho inteiro é atualizado, não só esta vista"] if feito.mudou else []) + feito.avisos)
             return feito.diferenca
-        if p.criada and mp.pede_modelo(p, r):
+        if mp.pede_modelo(p, r):
             dif = self._do_modelo(lambda: mp.alterar(doc, nome, refazer=refazer, **r), f"Refazendo {doc.nome} com o modelo de agora…")
         else:
             try:
@@ -422,7 +422,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             except cd.ComandoRecusado as recusa:
                 self.mensagem.setText(str(recusa)[0].upper() + str(recusa)[1:])
                 return False
-        if dif is None or avisos and not self.confirmar("Mudar a vista? Ela é desenhada de novo do modelo. Confira:\n\n• " + "\n• ".join(avisos)):
+        if dif is None or avisos and not self.confirmar("Mudar a vista? Ela é desenhada de novo do modelo. Confira:\n\n• " + "\n• ".join(dict.fromkeys(avisos))):
             return False
         if not self.vista.executar(dif):
             return False

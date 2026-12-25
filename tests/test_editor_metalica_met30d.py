@@ -40,8 +40,8 @@ def _da(s, nome: str) -> list:
 def _refazer(s, galpao):  # noqa: F811
     p, e = galpao
 
-    def f(novo, trocas):
-        return mr.refazer(e, p.criterios, novo, mr.base_do_desenho(s.original, s.acoes), trocas)
+    def f(novo, trocas, interrupcao=None, antes=()):
+        return mr.refazer(e, p.criterios, novo, mr.base_do_desenho(s.original, [*s.acoes, *antes]), trocas, interrupcao)
     return f
 
 

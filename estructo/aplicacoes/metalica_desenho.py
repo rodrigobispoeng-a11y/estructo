@@ -107,7 +107,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | Non
     ligacoes = ml.detalhes(mc.nos(cena), len(torres) + 1)
     mn.nomear(cena, ligacoes)
     bases = mb.bases(cena)
-    o.escalas = ms.escolhidas(edificio, ligacoes, bases)
+    o.escalas, o.interrupcoes = ms.escolhidas(edificio, ligacoes, bases), ms.interrupcoes(edificio.documentos)
     return Obra(o, niveis, torres, ligacoes, bases, mk.lugares(edificio, ligacoes, bases))
 
 
@@ -329,7 +329,7 @@ def desenho_da_peca(edificio, criterios, doc):
     ms.escolher(o, doc, mj.nome_do_perfil(m.marca) if simples else m.marca)
     novo = mj.conjunto(o, m, marcas.index(m), _cabecalho, _escalas(edificio, criterios), limites.get(CONJUNTOS), simples=simples)
     ms.marcar([novo], o, (), ())
-    return novo, vp.na_fabricacao(o, m.marca, simples)
+    return novo, vp.com_a_interrupcao(vp.na_fabricacao(o, m.marca, simples), doc)
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------

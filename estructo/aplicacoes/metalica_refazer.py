@@ -669,15 +669,20 @@ class Refeito:
     igual: bool = False                                     # o desenho sai como já estava: não há o que refazer
 
 
-def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | None = None) -> Refeito:
+def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | None = None,
+            interrupcao: tuple | None = None) -> Refeito:
     """A diferença que põe no documento a peça de agora com as edições dele. `base`: {id: objeto gerado, antes da edição}; None: a do próprio
-    documento (`aplicacao["originais"]`). `trocas` (MET.30d): {id da vista criada: campos novos da definição dela}."""
+    documento (`aplicacao["originais"]`). `trocas` (MET.30d): {id da vista criada: campos novos da definição dela}.
+    `interrupcao` (MET.30e): (vão, peça de cada lado), mm de papel, da peça comprida; None: a que o desenho já tem."""
     from estructo.aplicacoes import metalica_desenho as md
     vp._exigir_peca(doc)
     base = dict(_base_de(doc) if base is None else base)
     sem_edicao = {o.id for o in doc.objetos if iguais(o, base.get(o.id))}
     editado = copy.deepcopy(doc)
-    novo, peca = md.desenho_da_peca(edificio, criterios, doc)
+    com_ela = copy.copy(doc)
+    if interrupcao is not None:
+        com_ela.aplicacao = {**doc.aplicacao, "interrupcao": list(interrupcao)}
+    novo, peca = md.desenho_da_peca(edificio, criterios, com_ela)
     a = editado.aplicacao
     escala, gerada = editado.escala, int(a.get("escala_gerada") or editado.escala)
     if escala != gerada:                                     # compara na escala em que a folha saiu; a escolhida volta no fim

@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import N_CORTE, N_COTA, N_QUADRO, N_SUBTITULO, SUBTITULO_MM
@@ -23,6 +24,8 @@ from estructo.modelo.elementos import DesenhoPlanta
 
 FOLGA_DA_MOLDURA_MM = 3.0                                   # de papel, entre o que é da vista e a moldura
 ENTRE_VISTAS_MM = 12.0
+VAO_MIN, VAO_MAX, LADO_MAX = 1.0, 100.0, 300.0             # mm de papel, da interrupção
+SEM_MODELO = "abra o desenho da peça pelo projeto: a vista é desenhada de novo do modelo"
 DO_MODELO = "Propriedades da vista, refeita do modelo"
 _ESCALA = re.compile(r"ESCALA 1:([\d.,]+)")
 
@@ -39,6 +42,8 @@ class Propriedades:
     criada: bool
     cotas: bool = True
     ocultas: bool = True
+    vao: float | None = None                                # mm de papel, da interrupção da peça comprida; None: a vista não tem
+    lado: float = 0.0                                       # mm de papel, da peça mostrada de cada lado dela; 0: automático
     ve: float = 0.0                                         # mm, do corte criado; 0: a peça toda
 
 
@@ -110,7 +115,10 @@ def ler(doc, nome: str) -> Propriedades:
     v, c = _projecao(doc, nome), _definicao(doc, nome)
     titulo, escala = _textos(doc, nome)
     tipo = c["tipo"] if c else vp.CORTE if "plano" in v else vp.VISTA
-    return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None,
+    escolhida = doc.aplicacao.get("interrupcao")
+    interrompe = tipo in (vp.CORTE, vp.VISTA) and v["eixo"] and (len(v["passos"]) > 2 or escolhida)
+    vao, lado = (escolhida or (mj.VAO_MM, 0.0)) if interrompe else (None, 0.0)
+    return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None, vao=vao, lado=lado,
                         **({"cotas": c.get("cotas", True), "ocultas": c.get("ocultas", True), "ve": float(c.get("ve") or 0.0)} if c else {}))
 
 
@@ -120,8 +128,10 @@ def como_se_chama(doc, nome: str) -> str:
 
 
 def pede_modelo(p: Propriedades, r: dict) -> bool:
-    """O que se mudou na vista criada precisa da peça do modelo: tudo, menos o título."""
-    return any(v is not None and v != getattr(p, k) for k, v in r.items() if k != "titulo")
+    """O que se mudou precisa da peça do modelo: a interrupção e, na vista criada, tudo menos o título."""
+    if any(r.get(k) is not None and r[k] != getattr(p, k) for k in ("vao", "lado")):
+        return True
+    return p.criada and any(v is not None and v != getattr(p, k) for k, v in r.items() if k != "titulo")
 
 
 # --- a escala da vista gerada ---------------------------------------------------------------------------------------------------
@@ -171,7 +181,7 @@ def _ancoras(doc, v: dict, objetos) -> dict[str, tuple[float, float]]:
             c[n] = perto if abs(perto - c[n]) <= 10.0 * mm else c[n]
             saida[o.id] = tuple(c)
         elif q is not None and o.nivel == N_COTA and all(abs(a - b) > 1e-9 for a, b in zip(*q.pontos[:2])) or d is not None and d.tipo == "Texto":
-            saida[o.id] = _centro(doc, o)
+            saida[o.id] = d.pontos[0] if o.nivel == N_SUBTITULO else _centro(doc, o)                    # o título, pela ponta esquerda, seja qual for o texto
     caixa = v["caixa"]
     for partes in chamadas.values():                         # o texto fora do contorno continua fora; o de dentro anda com a ponta
         if len(partes) == 2:
@@ -377,11 +387,29 @@ def _ao_lado(doc, nome: str, antes: int) -> None:
 
 
 def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = None, escala_escrita: bool | None = None, refazer=None,
-            **mostra) -> cd.DiferencaDocumento:
+            vao: float | None = None, lado: float | None = None, **mostra) -> cd.DiferencaDocumento:
     """As propriedades novas da vista num passo de desfazer. `mostra`: `cotas`, `ocultas` e `ve` (mm), só da vista criada no editor;
-    `refazer(documento, {id da vista: campos da definição})`: a diferença que a desenha de novo do modelo (`metalica_refazer.refazer`)."""
+    `vao` e `lado`: a interrupção da peça, que vale para todas as vistas dela.
+    `refazer(documento, {id da vista: campos da definição}, interrupcao=None, antes=())`: a diferença que a desenha de novo do modelo
+    (`metalica_refazer.refazer`), depois das diferenças `antes`."""
     from estructo.aplicacoes import metalica_refazer as mr
     p, novo = ler(doc, nome), copy.deepcopy(doc)
+    interrupcao = (p.vao if vao is None else float(vao), p.lado if lado is None else float(lado))
+    if interrupcao != (p.vao, p.lado):
+        if p.vao is None:
+            raise cd.ComandoRecusado("esta vista não tem trecho interrompido")
+        if not (VAO_MIN <= interrupcao[0] <= VAO_MAX and 0.0 <= interrupcao[1] <= LADO_MAX):
+            raise cd.ComandoRecusado(f"interrupção de {VAO_MIN:g} a {VAO_MAX:g} mm, com até {LADO_MAX:g} mm de peça de cada lado")
+        if refazer is None:
+            raise cd.ComandoRecusado(SEM_MODELO)
+        feitas = []
+        if titulo not in (None, p.titulo) or escala not in (None, p.escala) or escala_escrita not in (None, p.escala_escrita) or \
+                any(v is not None and v != getattr(p, k) for k, v in mostra.items()):
+            feitas.append(alterar(doc, nome, titulo, escala, escala_escrita, refazer, **mostra))
+            cd.aplicar(novo, feitas[0])
+        r = refazer(novo, {}, interrupcao=interrupcao, antes=feitas)
+        cd.aplicar(novo, getattr(r, "diferenca", r))
+        return dataclasses.replace(mr._diferenca(doc, novo), descricao=DO_MODELO)
     trocas = {k: v for k, v in mostra.items() if v is not None and v != getattr(p, k)}
     outra_escala = escala is not None and abs(float(escala) - p.escala) > 1e-9
     if outra_escala and not dd.ESCALA_MIN <= float(escala) <= dd.ESCALA_MAX:
@@ -400,7 +428,7 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
     if outra_escala or trocas:
         if p.criada:
             if refazer is None:
-                raise cd.ComandoRecusado("abra o desenho da peça pelo projeto: a vista é desenhada de novo do modelo")
+                raise cd.ComandoRecusado(SEM_MODELO)
             if outra_escala:
                 trocas |= {"k": doc.escala / float(escala) / _da_mae(doc, nome)} if p.tipo == vp.DETALHE else {"escala": pj.escala_inteira(float(escala))}
             r = refazer(novo, {_definicao(doc, nome)["id"]: trocas})

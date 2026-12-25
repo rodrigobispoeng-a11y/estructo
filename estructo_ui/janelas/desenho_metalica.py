@@ -462,9 +462,33 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
             self.ate.currentIndexChanged.connect(lambda k: self.distancia.setEnabled(k == 1))
             form.addRow("O corte mostra", self.ate)
             form.addRow("Distância", self.distancia)
+        self.vao = self.lado = None
+        if p.vao is not None:
+            form.addRow(self._da_interrupcao())
         self._botoes(coluna, "OK")
         self._do_desenho = escala_do_desenho
         self.escala.currentTextChanged.connect(lambda _t: self._mudou())
+
+    def _da_interrupcao(self) -> QGroupBox:
+        from estructo.aplicacoes import metalica_propriedades as mp
+        caixa = QGroupBox("Interrupção da peça (em todas as vistas)")
+        form = QFormLayout(caixa)
+
+        def campo(nome: str, menor: float, maior: float, valor: float, dica: str) -> QDoubleSpinBox:
+            w = QDoubleSpinBox()
+            w.setObjectName(nome)
+            w.setRange(menor, maior)
+            w.setDecimals(1)
+            w.setSuffix(" mm no papel")
+            w.setValue(valor)
+            w.setToolTip(dica)
+            return w
+        self.vao = campo("larguraDaInterrupcao", mp.VAO_MIN, mp.VAO_MAX, self._p.vao, "Distância entre as duas linhas de interrupção")
+        self.lado = campo("pecaDeCadaLado", 0.0, mp.LADO_MAX, self._p.lado, "Quanto da peça lisa aparece até a linha de interrupção")
+        self.lado.setSpecialValueText("Automática")
+        form.addRow("Largura da interrupção", self.vao)
+        form.addRow("Peça lisa de cada lado", self.lado)
+        return caixa
 
     def _escala(self) -> float | None:
         """O número escrito: «1:7,5» ou «7,5»."""
@@ -492,6 +516,8 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
             r |= {"cotas": self.cotas.isChecked(), "ocultas": self.ocultas.isChecked()}
         if self.ate is not None:
             r["ve"] = self.distancia.value() if self.ate.currentData() else 0.0
+        if self.vao is not None:
+            r |= {"vao": self.vao.value(), "lado": self.lado.value()}
         return r
 
 

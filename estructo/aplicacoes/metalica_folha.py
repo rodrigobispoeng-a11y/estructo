@@ -363,6 +363,8 @@ class _Obra:
     cena: object = None           # metalica_cena.Cena
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
+    interrupcoes: dict = field(default_factory=dict)         # {nome do desenho: (vão, peça de cada lado)} (`metalica_propriedades`)
+
     def escala(self, nome: str, padrao: int) -> int:
         return self.escalas.get(nome) or padrao
 

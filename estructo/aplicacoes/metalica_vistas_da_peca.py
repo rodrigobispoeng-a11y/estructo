@@ -94,7 +94,14 @@ def peca_do_documento(edificio, criterios, doc) -> Peca:
     from estructo.aplicacoes import metalica_desenho as md
     _exigir_peca(doc)
     o, chapa = md._obra(edificio, criterios, fb.fabricacao(edificio, criterios)), _folha_do(doc) == CHAPAS
-    return conferida(na_fabricacao(o, md.marca_da_chapa(o, doc) if chapa else md.marca_do_conjunto(o, doc).marca, bool(doc.aplicacao.get("peca_simples")), chapa), doc)
+    return conferida(com_a_interrupcao(na_fabricacao(o, md.marca_da_chapa(o, doc) if chapa else md.marca_do_conjunto(o, doc).marca, bool(doc.aplicacao.get("peca_simples")), chapa), doc), doc)
+
+
+def com_a_interrupcao(p: Peca, doc) -> Peca:
+    """A peça com a interrupção escolhida no desenho (MET.30e), para as vistas criadas saírem como as da folha."""
+    x = (doc.aplicacao or {}).get("interrupcao")
+    p.desenho.interrupcao = tuple(x) if x else None
+    return p
 
 
 def conferida(p: Peca, doc) -> Peca:
@@ -172,7 +179,7 @@ def fatiado(d: mj.Desenho, planos, para, corta: bool = False) -> tuple[mj.Desenh
     perfil = dentro(d.do_perfil)
     if perfil[1] - perfil[0] < 1.0:
         perfil = dentro(d.acabado)
-    return mj.Desenho(corpos, nomes, furos, dentro(d.acabado), perfil, d.vertical, d.simples, d.escada, zero=d.do_perfil[0]), secoes
+    return mj.Desenho(corpos, nomes, furos, dentro(d.acabado), perfil, d.vertical, d.simples, d.escada, zero=d.do_perfil[0], interrupcao=d.interrupcao), secoes
 
 
 # --- desenhar ---------------------------------------------------------------------------------------------------------------
@@ -294,7 +301,7 @@ def _ao_longo(f: _Folha, inteira: mj.Desenho, d: mj.Desenho, secoes, c: dict, di
     """A peça deitada ou em pé, com os trechos lisos interrompidos, como nas vistas do conjunto."""
     tr = mj.trechos(d, f.escala)
     for m in (24.0, 34.0, 48.0):
-        if tr.cortes and tr.comprimento / f.escala < mj.CURTA_MM:
+        if tr.curta(f.escala):
             tr = mj.trechos(d, f.escala, m)
     outro = direita if d.vertical else cima
     v = mj.Vista(f, d, tr, outro, 0.0, 0.0, por_tras=not d.vertical and float(direita @ ES) < 0)

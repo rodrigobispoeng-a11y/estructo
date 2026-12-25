@@ -62,6 +62,16 @@ def capturar(pasta: str) -> None:
     v.enquadrar()
     passar("corte A")
     gravar(w, "3-corte-em-1-2")
+    # MET.30e: a interrupção da peça com 30 mm de papel
+    j = JanelaPropriedadesDaVista(mp.ler(v.doc, "alma"), mp.como_se_chama(v.doc, "alma"), int(v.doc.escala))
+    j.vao.setValue(30.0)
+    j.show()
+    gravar(j, "4-largura-da-interrupcao")
+    w.perguntar_propriedades_da_vista = lambda _p, _n: j.valores()
+    assert w.propriedades_da_vista("alma")
+    v.enquadrar()
+    passar("alma")
+    gravar(w, "5-interrupcao-de-30-mm")
 
 
 if __name__ == "__main__":

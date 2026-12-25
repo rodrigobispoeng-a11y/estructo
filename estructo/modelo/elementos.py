@@ -757,7 +757,8 @@ class Viga:
     # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
     # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga), salvo a
     # chave opcional "dfs" (m, positivo para baixo, como `dfs`): o desnível do topo só nesse trecho (D-798, «DFS» por
-    # trecho do LDF do TQS, V209 da OBRA-5); sem ela, o `dfs` da viga
+    # trecho do LDF do TQS, V209 da OBRA-5); sem ela, o `dfs` da viga. "exc" (m, à esquerda) vale do mesmo jeito, no
+    # lugar da `excentricidade` da viga (D-2927)
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
     # FR.3a (procedimento França 9074, D-1163): balancim, gancho de fachada ou impacto de veículo na borda; a armadura
@@ -979,6 +980,9 @@ class Laje:
     # positivo para baixo); [] = laje plana. O contorno e as cargas são em projeção
     rampa: list[float] = field(default_factory=list)
     rampa_apoiada: list[bool] = field(default_factory=lambda: [False, False])    # pé, topo: ponta apoiada em linha (Z)
+    # VI.10e7 (D-2917): níveis vinculados do pé e do topo da rampa (`modelo.niveis`); None = o desnível digitado
+    nivel_inicio: NivelVinculado | None = None
+    nivel_fim: NivelVinculado | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -2270,6 +2274,10 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
     if isinstance(bruto, dict) and isinstance(bruto.get("nervura"), dict):        # K.3d8a
         bruto["nervura"] = nervura_do_dicionario(bruto["nervura"], construir)
+    if isinstance(bruto, dict) and (bruto.get("nivel_inicio") or bruto.get("nivel_fim")):       # VI.10e7
+        from estructo.modelo.niveis import nivel_do_dicionario
+        for campo in ("nivel_inicio", "nivel_fim"):
+            bruto[campo] = nivel_do_dicionario(bruto.get(campo), construir, campo)
     bruto = _estacas_do_arquivo(_cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), construir)
     return construir(Laje, bruto, "laje")
 
@@ -2662,13 +2670,13 @@ def _dfs_dos_trechos(viga) -> dict[int, float]:
 
 
 def excentricidade_do_trecho(viga, i: int) -> float:
-    """T.10f: deslocamento lateral (m, positivo à esquerda do sentido, como `Viga.excentricidade`) do trecho i: o da
-    viga mais o "exc" da entrada do trecho em `secoes_trecho` (o «EXC» do trecho no TQS, V36 da OBRA-2)."""
-    extra = 0.0
+    """T.10f e D-2927: deslocamento lateral (m, positivo à esquerda do sentido, como `Viga.excentricidade`) do trecho i,
+    medido do eixo desenhado: o "exc" da entrada do trecho em `secoes_trecho` (o «EXC» do trecho no TQS, V36 da OBRA-2),
+    ou a excentricidade da viga. O do trecho vale no lugar do da viga, não soma, como b, h e "dfs"."""
     for t in getattr(viga, "secoes_trecho", None) or []:
-        if isinstance(t, dict) and t.get("trecho") == i and _finito(t.get("exc", 0.0)):
-            extra = float(t.get("exc", 0.0))
-    return float(getattr(viga, "excentricidade", 0.0) or 0.0) + extra
+        if isinstance(t, dict) and t.get("trecho") == i and "exc" in t and _finito(t["exc"]):
+            return float(t["exc"])
+    return float(getattr(viga, "excentricidade", 0.0) or 0.0)
 
 
 def dfs_do_trecho(viga, i: int) -> float:
@@ -3093,6 +3101,11 @@ def validar_laje(laje: Laje, base: str) -> list:
     if laje.rampa and len(laje.rampa) != len(laje.contorno):                         # D-2910
         p.append(Problema(AVISO, f"{base}.rampa", f"{nome}: a rampa tem {len(laje.rampa)} desníveis para {len(laje.contorno)} "
                                                   "vértices do contorno; entra na análise como laje plana, solta dos patamares."))
+    elif laje.rampa and not erros:                                                   # VI.10e7
+        from estructo.analitico.rampas import pontas
+        if not pontas([tuple(q[:2]) for q in laje.contorno], laje.rampa):
+            p.append(Problema(AVISO, f"{base}.rampa", f"{nome}: os desníveis da rampa não formam um plano com o pé de um lado e o "
+                                                      "topo do outro; entra na análise como laje plana, solta dos patamares."))
     return p
 
 

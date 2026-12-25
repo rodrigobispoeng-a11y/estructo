@@ -155,12 +155,14 @@ def _invertida(base_pts, tqs_pts) -> bool:
             < math.dist(tqs_pts[0], base_pts[0]) + math.dist(tqs_pts[-1], base_pts[-1]))
 
 
-def _perfil(v: dict, inverter: bool = False) -> list[tuple[float, float, float, float]]:
-    """PB.5: seção e DFS ao longo do eixo da viga do pacote (cm): [(s de início, b, h, dfs)], juntando trechos iguais
-    seguidos (os nós das interseções do TQS não mudam o perfil). `inverter`: medido do outro extremo."""
+def _perfil(v: dict, inverter: bool = False) -> list[tuple[float, float, float, float, float]]:
+    """PB.5: seção, DFS e excentricidade ao longo do eixo da viga do pacote (cm): [(s de início, b, h, dfs, exc)], juntando
+    trechos iguais seguidos (os nós das interseções do TQS não mudam o perfil). `inverter`: medido do outro extremo, onde a
+    excentricidade (positiva à direita do sentido, D-2927) troca de sinal."""
     pts = v["pontos"]
-    por = {t["trecho"]: (t["b"], t["h"], t["dfs"]) for t in v.get("trechos", ())}
-    geral = (v["b"], v["h"], v.get("dfs", 0.0))
+    sinal = -1.0 if inverter else 1.0
+    por = {t["trecho"]: (t["b"], t["h"], t["dfs"], sinal * t.get("exc", 0.0)) for t in v.get("trechos", ())}
+    geral = (v["b"], v["h"], v.get("dfs", 0.0), 0.0)
     pedacos, s = [], 0.0
     for i, (p0, p1) in enumerate(zip(pts, pts[1:])):
         lado = math.dist(p0, p1)
@@ -168,7 +170,7 @@ def _perfil(v: dict, inverter: bool = False) -> list[tuple[float, float, float, 
         s += lado
     if inverter:
         pedacos = [(s - b, s - a, x) for a, b, x in reversed(pedacos)]
-    saida: list[tuple[float, float, float, float]] = []
+    saida: list[tuple[float, float, float, float, float]] = []
     for a, _b, x in pedacos:
         if not saida or not all(_num(u, w) for u, w in zip(saida[-1][1:], x)):
             saida.append((round(a, 4), *x))
@@ -180,10 +182,11 @@ def _perfis_iguais(a, b) -> bool:
 
 
 def _perfil_txt(p) -> str:
-    return "; ".join(f"{_n(b)}/{_n(h)} DFS {_n(d)}" + (f" desde {_n(s)} cm" if s else "") for s, b, h, d in p)
+    return "; ".join(f"{_n(b)}/{_n(h)} DFS {_n(d)}" + (f" EXC {_n(e)}" if e else "") + (f" desde {_n(s)} cm" if s else "")
+                     for s, b, h, d, e in p)
 
 
-def _no_perfil(p, s: float) -> tuple[float, float, float]:
+def _no_perfil(p, s: float) -> tuple[float, float, float, float]:
     x = p[0][1:]
     for s0, *y in p:
         if s >= s0 - 1e-6:
@@ -885,18 +888,29 @@ class _Plano:
             self.linhas.append(("Fica", f"{onde}: seção/DFS do TQS muda fora dos vértices da viga do Estructo "
                                         f"({_perfil_txt(pt)}); altere à mão"))
             return
+        centro = solidos.deslocamento_do_centroide(depois.b, depois.alinhamento, depois.excentricidade)
+
+        def excentricidade(largura_cm: float, exc_cm: float) -> float:     # D-2927: do EXC do TQS à do Estructo (m, à esquerda)
+            return round(centro - exc_cm / CM - solidos.deslocamento_do_centroide(largura_cm / CM, depois.alinhamento), 6)
+        inercias = {t["trecho"]: t["inercia"] for t in depois.secoes_trecho if t.get("inercia")}      # não vêm no perfil
         if len(pt) == 1:                     # o TQS deixou a viga com uma seção só
-            depois.b, depois.h, depois.dfs = (x / CM for x in pt[0][1:])
-            depois.secoes_trecho = []
+            _s, bb, hh, dd, ee = pt[0]
+            if not _num(ee, 0.0):
+                depois.excentricidade = excentricidade(bb, ee)
+            depois.b, depois.h, depois.dfs = bb / CM, hh / CM, dd / CM
+            depois.secoes_trecho = [{"trecho": i, "b": depois.b, "h": depois.h, "inercia": x} for i, x in sorted(inercias.items())]
             self._muda(onde, "seção/DFS por trecho", _perfil_txt(pa), _perfil_txt(pt))
             return
-        geral = (depois.b * CM, depois.h * CM, depois.dfs * CM)
+        geral = (depois.b * CM, depois.h * CM, depois.dfs * CM, 0.0)
         novas = []
         for i, (m0, m1) in enumerate(zip(marcos, marcos[1:])):
-            bb, hh, dd = _no_perfil(pt, (m0 + m1) / 2)
-            if not all(_num(x, y) for x, y in zip((bb, hh, dd), geral)):
+            bb, hh, dd, ee = _no_perfil(pt, (m0 + m1) / 2)
+            if i in inercias or not all(_num(x, y) for x, y in zip((bb, hh, dd, ee), geral)):
+                exc = excentricidade(bb, ee)
                 novas.append({"trecho": i, "b": bb / CM, "h": hh / CM}
-                             | ({"dfs": dd / CM} if not _num(dd, geral[2]) else {}))
+                             | ({"dfs": dd / CM} if not _num(dd, geral[2]) else {})
+                             | ({"exc": exc} if not _num(exc * CM, depois.excentricidade * CM) else {})
+                             | ({"inercia": inercias[i]} if i in inercias else {}))
         depois.secoes_trecho = novas
         self._muda(onde, "seção/DFS por trecho", _perfil_txt(pa), _perfil_txt(pt))
 

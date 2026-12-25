@@ -56,11 +56,29 @@ def test_elemento_igual_ao_do_sap2000(k):
     meu = np.linalg.inv(lote.rigidez()[0][6:, 6:])
     assert np.abs(meu - u[6:]).max() <= 1e-9 * np.abs(u).max()
     s = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.esforcos(u[None]))
-    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:]))
+    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:], u[None]))
     assert np.abs(np.concatenate([s, q], axis=2)[0] - SAP["esf"][k]).max() <= 1e-9 * np.abs(SAP["esf"][k]).max()
 
 
-def test_apoio_elastico_em_lote_igual_ao_do_solver():
+ESPESSA = np.load(Path(__file__).parent / "dados" / "sap2000_placa_espessa.npz")
+
+
+@pytest.mark.parametrize("k", range(len(ESPESSA["nu"])),
+                         ids=[f"{f}-{v}-{t}" for f, v, t in zip(ESPESSA["forma"], ESPESSA["nu"], ESPESSA["t"])])
+def test_placa_espessa_igual_a_do_sap2000(k):
+    """O mesmo para um elemento «Shell-Thick» (`sap2000_elemento.py --espessa`): D-2651."""
+    um = np.ones(1)
+    e, nu_, t, u = (ESPESSA[c][k] for c in ("e", "nu", "t", "u"))
+    lote = cl.Lote(ESPESSA["xy"][k][None], um * e, um * nu_, um * t, um * 0, um * e, um * nu_, np.array([False]))
+    meu = np.linalg.inv(lote.rigidez()[0][6:, 6:])
+    assert np.abs(meu - u[6:]).max() <= 1e-9 * np.abs(u).max()
+    s = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.esforcos(u[None]))
+    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:], u[None]))
+    assert np.abs(np.concatenate([s, q], axis=2)[0] - ESPESSA["esf"][k]).max() <= 1e-9 * np.abs(ESPESSA["esf"][k]).max()
+
+
+def test_apoio_elastico_em_lote_nos_nos():
+    """Nos nós, como o SAP2000 (D-2658): em cada nó, a soma da linha da matriz consistente do solver."""
     x = np.array([[0, 0, 0], [1.1, 0.1, 0], [1.3, 0.9, 0], [-0.1, 1.0, 0]], float)
     um = np.ones(1)
 
@@ -69,7 +87,9 @@ def test_apoio_elastico_em_lote_igual_ao_do_solver():
         loc = ca._Local(ca.Casca((0, 1, 2, 3), 3e7, 0.2, 0.15, kv=kv), x)
         return lote.rigidez()[0], loc.t.T @ loc.k @ loc.t
     (meu, kc), (com, ck) = k(0.0), k(5e6)
-    assert np.allclose(com - meu, ck - kc, rtol=0, atol=1e-7 * np.abs(kc).max())
+    w, solo = 6 * np.arange(4) + 2, np.zeros((24, 24))
+    solo[w, w] = (ck - kc)[np.ix_(w, w)].sum(axis=1)
+    assert np.allclose(com - meu, solo, rtol=0, atol=1e-7 * np.abs(kc).max())
 
 
 @pytest.mark.parametrize("fina", (True, False))

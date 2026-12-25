@@ -19,6 +19,7 @@ from estructo.concreto import ancoragem as anc
 from estructo.geometria import secoes_pecas as sp
 from estructo.geometria.secoes import _poligono
 from estructo.pilares import peca_unica as pu
+from estructo.vigas import capa_negativa as cn
 from estructo.vigas import cortante as ct
 from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
@@ -63,6 +64,17 @@ def biapoiados(diagramas, x0: float, sa: float, sb: float) -> list[tuple[list, l
         saida.append(([x - x0 for x, _l in pontos],
                       [d.valor("m", x, lado) - ma - inclinacao * (x - sa) for x, lado in pontos],
                       [d.valor("v", x, lado) - inclinacao for x, lado in pontos]))
+    return saida
+
+
+def do_portico(diagramas, x0: float, sa: float, sb: float) -> list[tuple[list, list, list]]:
+    """O mesmo de `biapoiados`, com os momentos do pórtico nas pontas: a peça com capa e engaste na ligação (PRE.11b, D-2928)."""
+    saida = []
+    for d in diagramas:
+        pontos = [(sa, "dir")] + [(x, lado) for x in sorted({x for x in d.x if sa + 1e-6 < x < sb - 1e-6})
+                                  for lado in ("esq", "dir")] + [(sb, "esq")]
+        saida.append(([x - x0 for x, _l in pontos], [d.valor("m", x, lado) for x, lado in pontos],
+                      [d.valor("v", x, lado) for x, lado in pontos]))
     return saida
 
 
@@ -184,6 +196,8 @@ class DadosViga:
     montagem: list = field(default_factory=list)                    # `biapoiados` do peso próprio, sem γf
     gama_montagem: float = 1.2
     capa: pe.Capa | None = None
+    # PRE.11b (D-2928): em cada ponta com engaste, (largura, altura útil, fck) da seção em que a armadura da capa trabalha
+    negativas: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
 
     @property
     def acima(self) -> float:
@@ -386,7 +400,8 @@ def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, sa
 
 
 def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.LigacaoComCapa:
-    """A combinação que mais pede da junta: a compressão da capa no maior momento, na distância até o apoio mais perto ou a ponta da peça."""
+    """A combinação que mais pede da junta: a compressão da capa no maior momento, na distância até o momento nulo ou a ponta da peça; com
+    engaste, também a tração das barras da capa no trecho negativo."""
     if d.capa.altura - d.cobrimento < pe.ESTRIBO_NA_CAPA - 1e-9:
         raise PecaNaoCoberta("a capa é fina demais para receber os estribos da peça")
     meio = sum(d.secao.alma) / 2.0                  # os estribos das pontas têm a largura da parte engrossada
@@ -404,6 +419,11 @@ def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.Ligacao
         r = pe.ligar(area * 0.85 * min(fck, 50.0) / anc.GAMA_C * 1000.0, av, b, fck)
         if pior is None or r.tau_sd > pior.tau_sd:
             pior = r
+    for final, na_ponta in zip((False, True), d.negativas or ()):
+        for xs, ms, _vs in d.elu:
+            t = cn.tracao_na_ponta(xs, ms, d.comprimento, final, *na_ponta)
+            if t is not None and (pior is None or pe.ligar(*t, b, fck).tau_sd > pior.tau_sd):
+                pior = pe.ligar(*t, b, fck)
     if pior is None:
         return pe.ligar(0.0, d.vao / 2.0, b, fck)
     if not pior.atende:
@@ -421,7 +441,7 @@ def _da_montagem(d: DadosViga, ligacao) -> list[str]:
             saida.append(f"peça esbelta {onde}, {esbelta}: verifique o tombamento lateral ou trave a peça")
     if not d.montagem:
         saida.append("sem o caso do peso próprio: a peça sozinha na montagem não foi verificada")
-    if ligacao is not None:
+    if ligacao is not None and d.negativas is None:
         saida.append("a armadura da capa não sai no desenho da peça")
     return saida
 

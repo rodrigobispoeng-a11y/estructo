@@ -4,6 +4,7 @@ vigas mostram o elemento no quadro do clique e refazem o resto da planta logo de
 - 1ª etapa: os itens antigos do elemento saem de vista, a figura nova dele vai para a cena; os demais itens da planta
   são os mesmos objetos de antes;
 - 2ª etapa (depois do quadro): a planta é igual à desenhada inteira (oráculo: retrato do MS.2 de uma vista nova);
+- a laje lançada (e a rampa) também entra sozinha na 1ª etapa (VI.10e7);
 - as lajes que o comando ajusta ficam como estão até a 2ª etapa;
 - dois comandos no mesmo quadro: a 2ª etapa do primeiro roda antes do segundo.
 """
@@ -103,9 +104,35 @@ def test_laje_apagada_sai_na_1a_etapa(qtbot, montado):
     assert _visiveis(vista) < antes
     vista._completar_etapa2()
     _igual_a_inteira(vista)
-    vista.aplicar(h.desfazer())            # a laje de volta: sem figura sozinha, o redesenho de sempre
-    assert not vista._etapa2_pendente
+    depois = _visiveis(vista)
+    vista.aplicar(h.desfazer())            # VI.10e7: a laje de volta, desenhada sozinha; o resto, depois
+    assert vista._etapa2_pendente
+    novos = {i for i in _visiveis(vista) - depois if i.parentItem() is None}
+    assert novos and novos <= set(vista._fantasmas)
+    vista._completar_etapa2()
     _igual_a_inteira(vista)
+
+
+def test_laje_e_rampa_lancadas_na_1a_etapa(qtbot, montado):
+    """VI.10e7: a laje e a rampa lançadas aparecem no quadro do clique; a planta final é a desenhada inteira."""
+    from estructo.modelo import elementos as el
+    ed, pav, vista, h, cm = montado
+    velha = pav.lajes[0]
+    contorno, y0 = [tuple(q) for q in velha.contorno], min(y for _x, y in velha.contorno)
+    vista.aplicar(h.executar(cm.apagar(ed, [velha.id], propagar=True)))
+    vista._completar_etapa2()
+    for laje in (el.Laje("LX1", contorno=contorno, espessura=0.12),
+                 el.Laje("LX2", contorno=contorno, espessura=0.12, rampa=[0.1 * (y - y0) for _x, y in contorno])):
+        antes = _visiveis(vista)
+        vista.aplicar(h.executar(cm.criar(ed, laje, pav.id)))
+        assert vista._etapa2_pendente
+        novos = {i for i in _visiveis(vista) - antes if i.parentItem() is None}
+        assert novos and novos <= set(vista._fantasmas) and _visiveis(vista) >= antes
+        vista._completar_etapa2()
+        assert laje.id in {f.elemento_id for f in vista.figuras}
+        _igual_a_inteira(vista)
+        vista.aplicar(h.desfazer())
+        vista._completar_etapa2()
 
 
 def test_laje_movida_segue_o_redesenho_de_sempre(qtbot, montado):

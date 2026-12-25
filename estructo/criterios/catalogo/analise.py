@@ -1377,6 +1377,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (FOR0004M.GRE do TQS V26 na obra-padrão, D-2326)", ("escritório", "edifício"),
                       _GLOBAL),
+    # VI.11f4d (25/12/2026, D-2985): no Modelo VI a laje nervurada ou treliçada não dá mesa à viga na rigidez (D-1415), mas a
+    # flexão usa a mesa da capa (VIGAS/RELGER.LST da OBRA-10: Esp.LS 0,04 e BCs 0,36 a 1,61 nas vigas da Cobertura)
+    DefinicaoCriterio("grelha_mesa_vi_na_flexao", "Modelo VI: a flexão da viga ao lado de laje nervurada ou treliçada "
+                      "usa a mesa da capa (1 sim, como o TQS; 0 seção retangular)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (RELGER do TQS V26, D-2985); largura pelo item 14.6.2.2 da NBR 6118",
+                      ("escritório", "edifício"), _GLOBAL),
     # VI.11e3e5 (22/12/2026, D-2551): ao lado de nervurada UNIDIRECIONAL a viga fica retangular na grelha e no pórtico do
     # TQS V26 (EST-OP-LAJES-UNI2, Piso 1: 142 barras 15 × 50 sem mesa no FOR0003M.GRE; I2 = 0,4·b·h³/12 no FOR0001.POR),
     # mesmo com a capa de 5 cm, que na bidirecional dá mesa (D-2307); a flexão segue com a mesa da capa (BCs do RELGER)
@@ -1484,6 +1491,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "intereixo (1 = sim, como o TQS; 0 = faixa maciça da largura da sobra)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4b, D-2947: FOR*M.GRE de sete obras)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_toco_viga_vigota", "Grelha: o pedaço de nervura de travamento entre a viga e a "
+                      "primeira vigota não tem barra quando é mais curto que esta fração da largura do bloco (0,5 = como o "
+                      "TQS; 0 = sempre com barra)",
+                      "Modelo de grelha", 0.5, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4d, D-2986: FOR*M.GRE da OBRA-2, da OBRA-10 e da OBRA-12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_macico_cortes_dos_blocos", "Grelha: o buraco de bloco da treliçada se divide nas "
                       "pontas dos blocos das outras fileiras; sem nenhuma dentro dele, é só o travamento (1 = sim, como o "
@@ -2150,6 +2163,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_ate_o_furo": ("Análise", "Vigas"),
     "portico_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
+    "grelha_mesa_vi_na_flexao": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_nervurada_uni_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
@@ -2217,6 +2231,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_macico_cortes_dos_blocos": ("Análise", "Lajes"),
     "grelha_trelicada_borda_estreita_tqs": ("Análise", "Lajes"),
+    "grelha_trelicada_toco_viga_vigota": ("Análise", "Lajes"),
     "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
     "grelha_trelicada_sobra_no_furo": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),

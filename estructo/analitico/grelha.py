@@ -188,7 +188,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_nervurada_faixa_larga_tqs", "grelha_nervurada_linha_pilar_tqs",
               "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs", "grelha_nervurada_bi_furo_tqs",
-              "grelha_trelicada_borda_estreita_tqs",
+              "grelha_trelicada_borda_estreita_tqs", "grelha_trelicada_toco_viga_vigota",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
@@ -1470,6 +1470,8 @@ class _Gerador:
                                                if min(b, hi) - max(a, lo) > pg.TOL]
                         trechos[direcao][c] = self.ate_a_vigota_na_faixa_da_viga(
                             direcao, c, trechos[direcao][c], limites[(direcao, c)], linhas["x" if direcao == "y" else "y"])
+                    trechos[direcao][c] = self.sem_toco_da_viga_a_vigota(
+                        direcao, c, trechos[direcao][c], linhas["x" if direcao == "y" else "y"])
                 sem_transversal = self._nerv is not None and direcao not in self._nerv["intereixo"] and \
                     self._nerv.get("espacamento", 1.0) <= 0.0
                 if not any(trechos[direcao].values()) and not sem_transversal:   # laje menor que a malha: pelo centroide
@@ -1629,6 +1631,27 @@ class _Gerador:
                         continue
                     self._nos_na_faixa.setdefault(("y" if direcao == "x" else "x", vigota), []).append(c)
                     t0, t1 = (vigota, t1) if ponta == t0 else (t0, vigota)
+            saida.append((t0, t1))
+        return saida
+
+    def sem_toco_da_viga_a_vigota(self, direcao, c, trechos, vigotas) -> list:
+        """D-2986: o pedaço de uma nervura de travamento que só liga uma viga à primeira vigota ao lado dela, mais curto que meio
+        bloco (`grelha_trelicada_toco_viga_vigota` × largura do bloco), não tem barra. FOR*M.GRE do TQS da OBRA-10, da OBRA-2 e da
+        OBRA-12: sem barra os 9 pedaços de até 0,185 m, com barra os 6 a partir de 0,202 m (blocos de 0,40 m). O que chega a um
+        pilar fica (D-2982). É a mesma razão do D-1450: o toco não trava nada, e aqui ele leva a carga da vigota à viga errada."""
+        nv = self._nerv or {}
+        limite = self.p("grelha_trelicada_toco_viga_vigota") * (nv.get("bloco") or 0.0)
+        if limite <= 0.0 or c not in nv.get("trav", {}).get(direcao, {}):
+            return trechos
+        saida = []
+        for t0, t1 in trechos:
+            dentro = [x for x in vigotas if t0 - pg.TOL <= x <= t1 + pg.TOL]
+            if len(dentro) == 1 and t1 - t0 < limite - pg.TOL and min(dentro[0] - t0, t1 - dentro[0]) <= pg.TOL:
+                alem = t1 + 1e-3 if dentro[0] - t0 <= pg.TOL else t0 - 1e-3               # logo depois da ponta do lado da viga
+                q = (alem, c) if direcao == "x" else (c, alem)
+                na_viga = any(pg.ponto_no_poligono(q, poli) != pg.FORA for _v, _r, _e, fx in self.faixas for poli in fx)
+                if na_viga and not any(pg.ponto_no_poligono(q, poli) != pg.FORA for _p, poli, _c in self.pilares):
+                    continue                              # muro, furo e bordo livre ficam: não há caso medido
             saida.append((t0, t1))
         return saida
 

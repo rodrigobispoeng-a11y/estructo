@@ -14,7 +14,7 @@ Continuação da MET.31, pedida pelo Eng. Rodrigo em 25/12/2026.
   523,9 para 544,1 mm, e a obra ganha 216 kg. A medida nova vale também nas pranchas.
 - Revisão independente: chapas dobradas com a dobra para lados opostos, ou em outro lugar em relação aos furos, saíam com a mesma marca; agora são peças
   diferentes. Também com teste: arcos que não se reconhecem não viram dobras falsas, e dois detalhes com a mesma marca de conjunto não se misturam na lista.
+- Decisão do Eng. Rodrigo (25/12/2026): a chapa dobrada abre pela medida do desenho. O oráculo da MET.22d mudou com ela.
 
-**Pendências:** o Eng. Rodrigo decide a largura da chapa dobrada: `test_dobra_em_arco_com_a_espessura_do_nome_arredondada` (MET.22d) divide a área pela espessura do
-nome, e três dos quatro casos falham com a medida do desenho; o teste não foi mudado. Comparar com uma chapa dobrada e um conjunto exportados pelo Tekla (D-3272 e D-3273); barras da cobertura e das treliças quando a MET.22b lhes
+**Pendências:** comparar com uma chapa dobrada e um conjunto exportados pelo Tekla (D-3272 e D-3273); barras da cobertura e das treliças quando a MET.22b lhes
 der o comprimento de corte.

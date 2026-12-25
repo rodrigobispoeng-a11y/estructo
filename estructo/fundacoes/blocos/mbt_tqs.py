@@ -18,8 +18,10 @@ Conferência (cm², BLOCO.LST): B1 Rd = 1,4·182,5/4 = 63,88 tf, x 10,1, z = 0,9
 37,5: As = 1,2·63,88·37,5/44,96/4,348 = 14,70 (TQS 14,7); B2 14,06 (14,1); B3 15,43 (15,4); B4 em y: Rd = 1,4·30,2,
 cy = 85 − 50 = 35, z = 0,9·105 = 94,5: 4,32 (4,3); em x, cx = 90 − 20/3 = 83,3: 10,29 (TQS 10,3; três colunas, D-2447).
 
-Vale só para o pilar único centrado nas estacas em grade completa (D-709: com vários pilares ou pilar excêntrico o
-TQS usa um pilar fictício envolvente, que o Estructo não copia); nos demais, fica a treliça (B3).
+Vale para o pilar único com as estacas em grade completa. Pilar fora do centro (D-3122, BLOCO.LST da OBRA-8, 20 blocos de
+duas estacas): o TQS faz a mesma conta com o pilar no centro das estacas e a excentricidade como momento, já dentro da FEq
+(`centrado`); sobre a estaca, a treliça com a posição real daria tirante zero. O tirante com a posição e as reações reais fica como
+piso (D-710). Com vários pilares (D-709) o TQS usa um pilar fictício, que o Estructo não copia: fica a treliça (B3).
 """
 from __future__ import annotations
 
@@ -33,12 +35,13 @@ ESTACAS_MBT = (2, 6)          # «Método de cálculo (2 a 6 est.): Ibracon-MBT�
 TOL_CENTRO = 1e-3             # m, pilar no centroide das estacas
 
 
-def aplica(bloco: Bloco) -> bool:
-    """MBT do TQS: um pilar, centrado no centroide das estacas, 2 a 6 estacas verticais em grade completa."""
-    return grade_com_pilar_centrado(bloco, ESTACAS_MBT)
+def aplica(bloco: Bloco, excentrico: bool = False) -> bool:
+    """MBT do TQS: um pilar, centrado no centroide das estacas (ou fora dele, com `excentrico`, D-3122), 2 a 6 estacas
+    verticais em grade completa."""
+    return grade_com_pilar_centrado(bloco, ESTACAS_MBT, excentrico)
 
 
-def grade_com_pilar_centrado(bloco: Bloco, limites: tuple[int, int]) -> bool:
+def grade_com_pilar_centrado(bloco: Bloco, limites: tuple[int, int], excentrico: bool = False) -> bool:
     """Um pilar no centroide das estacas, verticais, em grade completa e com o número dentro de `limites` (D-2444)."""
     from estructo.fundacoes.blocos.armacao import em_grade
     n = len(bloco.estacas)
@@ -46,10 +49,32 @@ def grade_com_pilar_centrado(bloco: Bloco, limites: tuple[int, int]) -> bool:
         return False
     if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
         return False
-    p = bloco.pilares[0]
-    cx = sum(e.x for e in bloco.estacas) / n
-    cy = sum(e.y for e in bloco.estacas) / n
-    return math.hypot(p.x - cx, p.y - cy) <= TOL_CENTRO
+    return excentrico or _fora_do_centro(bloco) <= TOL_CENTRO
+
+
+def _centro_das_estacas(bloco: Bloco) -> tuple[float, float]:
+    n = len(bloco.estacas)
+    return sum(e.x for e in bloco.estacas) / n, sum(e.y for e in bloco.estacas) / n
+
+
+def _fora_do_centro(bloco: Bloco) -> float:
+    p, (cx, cy) = bloco.pilares[0], _centro_das_estacas(bloco)
+    return math.hypot(p.x - cx, p.y - cy)
+
+
+def centrado(bloco: Bloco, carga: Carregamento) -> tuple[Bloco, Carregamento]:
+    """D-3122: o bloco com o pilar no centro das estacas e os esforços dele transportados para lá (estática: M' = M + r × F),
+    com as mesmas reações de estaca. É o modelo do TQS no pilar excêntrico."""
+    p, (cx, cy) = bloco.pilares[0], _centro_das_estacas(bloco)
+    pts = p.contorno()
+    meio = [(min(q[k] for q in pts) + max(q[k] for q in pts)) / 2 for k in (0, 1)]
+    dx, dy = meio[0] - cx, meio[1] - cy                       # do centro das estacas ao centro da seção
+    e = carga.esforcos.get(p.id)
+    novo = replace(p, x=p.x - dx, y=p.y - dy)
+    if e is None:
+        return replace(bloco, pilares=(novo,)), carga
+    e2 = replace(e, Mx=e.Mx - dy * e.N, My=e.My + dx * e.N, T=e.T + dx * e.Vy - dy * e.Vx)
+    return replace(bloco, pilares=(novo,)), replace(carga, esforcos={**carga.esforcos, p.id: e2})
 
 
 def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d: float,
@@ -58,9 +83,14 @@ def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d:
     from estructo.fundacoes.blocos.bielas import braco_tqs, recuo_no_tqs
     from estructo.fundacoes.blocos.calculo import com_gama_n
     from estructo.fundacoes.blocos.reacoes import rigido_6gl
-    rmax = max(r.normal for r in rigido_6gl(bloco, carga).estacas)
+    reais = {r.id: r.normal for r in rigido_6gl(bloco, carga).estacas}
+    rmax = max(reais.values())
     if rmax <= 0:
         return {}
+    excentrico = _fora_do_centro(bloco) > TOL_CENTRO
+    real = bloco.pilares[0].contorno()
+    if excentrico:                                                      # D-3122
+        bloco, carga = centrado(bloco, carga)
     so_pilares = com_gama_n(replace(carga, com_peso_proprio=False), gama_n)
     _x, z = braco_tqs(bloco, so_pilares, d, coef_d, largura_no)
     p = bloco.pilares[0]
@@ -70,6 +100,13 @@ def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d:
     recuo_x, recuo_y = rx * (max(xs) - min(xs)), ry * (max(ys) - min(ys))
     fyd = bloco.fyk / GAMA_S * 1000.0                                   # kPa
     saida: dict[tuple[str, float], float] = {}
+    if excentrico:                    # piso: a reação de cada estaca no braço até o pilar na posição real (D-710)
+        mx, my = ((min(q[k] for q in real) + max(q[k] for q in real)) / 2 for k in (0, 1))
+        for est in bloco.estacas:
+            for direcao, c, pos in (("x", abs(est.x - mx) - recuo_x, est.y), ("y", abs(est.y - my) - recuo_y, est.x)):
+                if c > 1e-9 and reais[est.id] > 0:
+                    chave = (direcao, round(pos, 6))
+                    saida[chave] = max(saida.get(chave, 0.0), 1e4 * gama_n * reais[est.id] * c / z / fyd)
     for est in bloco.estacas:
         for direcao, c, pos in (("x", max(abs(est.x - p.x) - recuo_x, 0.0), est.y),
                                 ("y", max(abs(est.y - p.y) - recuo_y, 0.0), est.x)):
@@ -80,12 +117,13 @@ def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d:
     return saida
 
 
-def faixas(bloco: Bloco, combinacoes, gama_n: float, coef_d: float, d: float, largura_no: float = 0.0):
+def faixas(bloco: Bloco, combinacoes, gama_n: float, coef_d: float, d: float, largura_no: float = 0.0,
+           excentrico: bool = False):
     """Envoltória das combinações ELU: tupla de `armacao.Faixa` (ordenada) ou None se o MBT não se aplica."""
     from estructo.fundacoes.blocos.armacao import Faixa
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
-    if not aplica(bloco):
+    if not aplica(bloco, excentrico):
         return None
     linhas: dict[tuple[str, float], float] = {}
     for c in combinacoes:

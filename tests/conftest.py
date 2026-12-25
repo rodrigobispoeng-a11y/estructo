@@ -959,6 +959,14 @@ def malha_da_nervurada_antes_d2995(monkeypatch):
 
 
 @pytest.fixture
+def malha_dos_furos_tambem_no_iv(monkeypatch):
+    """VI.11h5 (D-3123, 25/12/2026): a malha pela partição dos furos (D-2934) passou a valer só no Modelo VI. Os testes dela usam
+    edifícios no Modelo IV e ligam a opção 2 aqui, sem mudar o oráculo; o padrão tem o próprio teste (test_malha_dos_furos_por_modelo_d3123)."""
+    _padrao_antigo("grelha_nervurada_bi_particao_furos", 2.0, monkeypatch)
+    yield
+
+
+@pytest.fixture
 def faixa_nervurada_na_base_antes_d2333(monkeypatch):
     """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
     (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de

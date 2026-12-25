@@ -4,6 +4,8 @@ ponte com o Tekla aberto neste computador. O trabalho corre em segundo plano; a 
 from __future__ import annotations
 
 from estructo.tekla import ponte_windows
+from estructo.tekla.pedido_ia import criterios_do_edificio
+from estructo.tekla.ponte_windows import ErroDoTekla
 from estructo_ui.janelas.em_segundo_plano import executar
 from estructo_ui.janelas.tekla import DialogoTekla, nome_do_modelo
 
@@ -11,16 +13,46 @@ NOTA_ATUALIZAR = ("Aplicar muda este edifício num passo só; Ctrl+Z desfaz. Dep
 NOTA_APAGADOS = "O que foi apagado no Tekla continua aqui: marque na lista os elementos que devem ser apagados neste edifício também."
 
 
-def pedir(j, modo: str, ponte, edificio=None):
-    """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla, enviar as armaduras) ou None. Gancho dos testes."""
+def pedir(j, modo: str, ponte, edificio=None, ia=None):
+    """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla, enviar as armaduras) ou None. Gancho dos testes.
+    `ia` (TK.6): o `PedidoIA` que a janela mostra marcado e que guarda o modelo confirmado."""
     dialogo = DialogoTekla(modo, ponte, edificio, j)
+    if ia is not None:
+        dialogo.pedido_da_ia(ia)
     dialogo.verificar()
     try:
+        if ia is not None and modo == "enviar":
+            try:
+                ia.conferir_gravacao(dialogo.estado)
+            except ErroDoTekla as erro:
+                ia.erro = str(erro)
+                return None
         if not dialogo.exec():
             return None
+        if ia is not None:
+            ia.confirmado = dict(dialogo.estado)
         return dialogo.nome.text().strip(), dialogo.apagar.isChecked(), dialogo.substituir.isChecked(), dialogo.armaduras.isChecked()
     finally:
         dialogo.deleteLater()
+
+
+def _relatar(j, ia, titulo: str, linhas, nota: str = "", erro: str = "") -> None:
+    """O relatório na tela. No pedido da IA (TK.6) ele vai também para ela, e a janela fica solta, para a resposta não esperar o «Fechar»."""
+    if ia is None:
+        j.comandos_modelador.mostrar_consulta(titulo, linhas, nota)
+        return
+    ia.relatorio, ia.erro = [tuple(q) for q in linhas], erro
+    mostrar_solta(j, titulo, linhas, nota)
+
+
+def mostrar_solta(j, titulo: str, linhas, nota: str) -> None:
+    """Gancho dos testes."""
+    from PySide6.QtCore import Qt
+
+    from estructo_ui.janelas.consultas import JanelaResultadoConsulta
+    janela = JanelaResultadoConsulta(titulo, linhas, nota, j)
+    janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    janela.show()
 
 
 def confirmar(j, titulo: str, plano) -> set[str] | None:
@@ -59,7 +91,7 @@ def _aplicar(j, e, diferenca, registro: dict) -> bool:
     return feito
 
 
-def importar(j, ponte=ponte_windows) -> bool:
+def importar(j, ponte=ponte_windows, ia=None) -> bool:
     """O modelo aberto no Tekla vira uma OBRA NOVA, como na importação do TQS; antes, pergunta pelas alterações não salvas da aberta."""
     from datetime import date
 
@@ -67,7 +99,7 @@ def importar(j, ponte=ponte_windows) -> bool:
     from estructo.tekla.receber import tekla_para_edificio
     from estructo_ui.comandos_modelador import resumo_importacao
     c = j.comandos_modelador
-    pedido = pedir(j, "importar", ponte)
+    pedido = pedir(j, "importar", ponte, ia=ia)
     if pedido is None:
         return False
     nome = pedido[0]
@@ -78,7 +110,7 @@ def importar(j, ponte=ponte_windows) -> bool:
     try:
         dados, edificio, avisos = executar(ler, "Lendo o modelo do Tekla…", j, "Importar do Tekla")
     except (OSError, ValueError, RuntimeError) as erro:
-        c.mostrar_consulta("Importar do Tekla", [("Não foi importado", str(erro))], "A obra aberta não mudou.")
+        _relatar(j, ia, "Importar do Tekla", [("Não foi importado", str(erro))], "A obra aberta não mudou.", str(erro))
         return False
     if j.projeto is not None and not j.pode_descartar_alteracoes():
         return False
@@ -86,16 +118,10 @@ def importar(j, ponte=ponte_windows) -> bool:
     adicionar_edificio(projeto, edificio, date.today().strftime("%d/%m/%Y"))
     novo = c.abrir_obra_importada(projeto)
     c.avisar(f"Obra nova {nome} importada do Tekla ({len(novo.pavimentos)} plantas)")
-    c.mostrar_consulta(f"Importar do Tekla: {novo.nome}", resumo_importacao(novo, avisos),
-                       f"Modelo lido: {nome_do_modelo(dados.get('tekla', {}))}. Nada mudou no Tekla. O edifício entrou numa obra nova; "
-                       "salve-a com Ctrl+S.")
+    _relatar(j, ia, f"Importar do Tekla: {novo.nome}", resumo_importacao(novo, avisos),
+             f"Modelo lido: {nome_do_modelo(dados.get('tekla', {}))}. Nada mudou no Tekla. O edifício entrou numa obra nova; "
+             "salve-a com Ctrl+S.")
     return True
-
-
-def _criterios(j, e):
-    from estructo import criterios as cr
-    sobrescritas = j.projeto.criterios
-    return lambda chave: cr.valor_efetivo(chave, sobrescritas, e.norma, edificio=e.id).valor
 
 
 def _edificio(j, titulo: str):
@@ -105,51 +131,55 @@ def _edificio(j, titulo: str):
     return e
 
 
-def atualizar(j, ponte=ponte_windows) -> bool:
+def atualizar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
     """TK.2: o que mudou no modelo do Tekla entra neste edifício por um comando só (um Ctrl+Z), depois de mostrar a lista."""
     from estructo.tekla.atualizar import planejar
     titulo, c = "Atualizar pelo Tekla", j.comandos_modelador
-    e = _edificio(j, titulo)
-    if e is None or pedir(j, "atualizar", ponte, e) is None:
+    e = edificio or _edificio(j, titulo)
+    if e is None or pedir(j, "atualizar", ponte, e, ia) is None:
         return False
     try:
-        plano = executar(lambda: planejar(e, ponte.ler(), ponte.catalogo(), _criterios(j, e)), "Comparando com o modelo do Tekla…", j, titulo)
+        plano = executar(lambda: planejar(e, ponte.ler(), ponte.catalogo(), criterios_do_edificio(j.projeto, e)),
+                         "Comparando com o modelo do Tekla…", j, titulo)
     except (OSError, ValueError, RuntimeError) as erro:
-        c.mostrar_consulta(titulo, [("Não foi comparado", str(erro))], "O edifício não mudou.")
+        _relatar(j, ia, titulo, [("Não foi comparado", str(erro))], "O edifício não mudou.", str(erro))
         return False
     if plano.diferenca.vazia and not plano.apagados:
         _guardar_pecas(j, e, plano.registro())
-        c.mostrar_consulta(f"{titulo}: {e.nome}", plano.linhas, "O edifício não mudou.")
+        _relatar(j, ia, f"{titulo}: {e.nome}", plano.linhas, "O edifício não mudou.")
         return True
     marcados = confirmar(j, f"{titulo}: {e.nome}", plano)
     if marcados is None or not _aplicar(j, e, plano.com_apagados(marcados), plano.registro(marcados)):
         return False
+    if ia is not None:
+        ia.relatorio = [tuple(q) for q in plano.linhas] + [("Apagados aqui", str(len(marcados)))]
     apagados = f", {len(marcados)} apagado(s)" if marcados else ""
     c.avisar(f"{titulo}: {plano.resumo}{apagados}. Ctrl+Z desfaz", 8000)
     return True
 
 
-def enviar(j, ponte=ponte_windows) -> bool:
+def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
     """O edifício de trabalho no modelo aberto no Tekla: cria as peças ou atualiza as que o Estructo já tinha criado."""
     from estructo.tekla import armaduras as arm
     from estructo.tekla.casar import casar
     from estructo.tekla.enviar import edificio_para_tekla
     from estructo.tekla.vinculo import depois_do_envio, nova_marca, pecas_do_modelo
-    c = j.comandos_modelador
-    e = _edificio(j, "Enviar ao Tekla")
+    e = edificio or _edificio(j, "Enviar ao Tekla")
     if e is None:
         return False
-    pedido = pedir(j, "enviar", ponte, e)
+    pedido = pedir(j, "enviar", ponte, e, ia)
     if pedido is None:
         return False
     def criar(aviso):
         aviso(0, 0, "Preparando as peças…")
         catalogo = ponte.catalogo()
-        dados = edificio_para_tekla(e, catalogo, _criterios(j, e))
+        dados = edificio_para_tekla(e, catalogo, criterios_do_edificio(j.projeto, e))
         if not dados["pecas"]:
             raise ValueError("O edifício ainda não tem peças para enviar.")
         aviso(0, 0, "Vendo o que já está no modelo…")
         lido, envio = ponte.ler(), nova_marca()
+        if ia is not None:
+            ia.conferir_gravacao(lido.get("tekla") or {})
         sem_catalogo = edificio_para_tekla(e)
         dados = casar(dados, sem_catalogo, lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido))
         if pedido[3]:
@@ -165,12 +195,12 @@ def enviar(j, ponte=ponte_windows) -> bool:
     try:
         dados, feito, registro = executar(criar, "Preparando as peças…", j, "Enviar ao Tekla", com_aviso=True)
     except (OSError, ValueError, RuntimeError) as erro:
-        c.mostrar_consulta("Enviar ao Tekla", [("O envio não terminou", str(erro))],
-                           "Confira o modelo no Tekla antes de salvá-lo.")
+        _relatar(j, ia, "Enviar ao Tekla", [("O envio não terminou", str(erro))],
+                 "Confira o modelo no Tekla antes de salvá-lo.", str(erro))
         return False
     _guardar_pecas(j, e, registro)
-    c.mostrar_consulta(f"Enviar ao Tekla: {e.nome}", resumo_envio(dados, feito),
-                       "O modelo ainda não está salvo: salve-o no Tekla (Ctrl+S), e o projeto aqui também. Para desfazer, feche o modelo sem salvar.")
+    _relatar(j, ia, f"Enviar ao Tekla: {e.nome}", resumo_envio(dados, feito),
+             "O modelo ainda não está salvo: salve-o no Tekla (Ctrl+S), e o projeto aqui também. Para desfazer, feche o modelo sem salvar.")
     return True
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from estructo.analitico import rampas
@@ -831,17 +832,54 @@ def _capiteis_macica(nova: Laje, planta: PlantaLDF) -> None:
         nova.espessura_capitel = max(nova.espessura_capitel, hc)
 
 
+def _bloco_corrente(laje, contorno, planta: PlantaLDF, usados: set[int]) -> dict[str, float]:
+    """D-2933 (VI.11f3, OBRA-7): {"x" | "y": vazio médio} da fôrma bidirecional pelos blocos lançados (VNERV), nas
+    direções em que eles diferem do NERV. O NERV da OBRA-7 diz DNX = 46 (intereixo 61), mas os blocos são de 47 a cada 62
+    cm, e a malha do .GRE do TQS segue os blocos (nervura de 0,15 e linhas a cada 0,62). Só troca quando a medida mais
+    comum e o passo mais comum concordam entre si: passo = bloco + (LN + LS)/2, a 1 mm."""
+    n = laje.nervura
+    if not all(getattr(n, d)[1] > 0 for d in ("x", "y")):
+        return {}                                        # fôrma numa direção só: o VNERV não dá o intereixo
+    ang = math.radians(laje.angulo)
+    c, s = math.cos(ang), math.sin(ang)
+    blocos = []
+    for k, v in enumerate(planta.vazios_nervura):
+        if k in usados or pg.ponto_no_poligono(tuple(v.centro), contorno) != pg.DENTRO:
+            continue
+        (x, y), (dx, dy) = v.centro, (v.dx, v.dy)
+        if round((v.angulo - laje.angulo) / 90.0) % 2:
+            dx, dy = dy, dx
+        blocos.append((x * c + y * s, y * c - x * s, dx, dy))
+    saida = {}
+    for i, d in enumerate(("x", "y")):
+        inf, vazio, sup = getattr(n, d)
+        nervura = (inf + (sup if sup > 0 else inf)) / 2
+        if not blocos:
+            break
+        bloco = Counter(round(b[2 + i], 3) for b in blocos).most_common(1)[0][0]
+        if abs(bloco - vazio) <= 1e-3:
+            continue
+        fila = sorted((round(b[1 - i], 2), b[i]) for b in blocos)
+        passos = Counter(round(q[1] - p[1], 3) for p, q in zip(fila, fila[1:]) if p[0] == q[0])
+        if passos and abs(passos.most_common(1)[0][0] - bloco - nervura) <= 1e-3:
+            saida[d] = bloco
+    return saida
+
+
 def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:
     """K.3d8a (D-99): fôrma pelas medidas do NERV (nervura embaixo LN, vazio médio DN, nervura em cima LS por direção;
     intereixo = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS), capa, ângulo da laje,
     enchimento (ENCH lido como tf/m³, hipótese da D-99) e os vazios (VNERV) com o centro dentro do contorno.
+    D-2933: DN é o dos blocos lançados, quando a medida e o passo deles são outros (`_bloco_corrente`).
     As medidas X do NERV (DNX = ESX do VNERV) são ao longo de x: nervuras que correm em y, os campos `_y` da fôrma
     (convenção de `formas_nervura.extensoes_do_vazio`, D-99). Eixos da fôrma: os da laje (ANG); o VNERV girado de 90°
     em relação a ela troca ESX e ESY."""
     n = laje.nervura
+    corrente = {} if n.trelicada is not None else _bloco_corrente(laje, contorno, planta, usados)
     medidas = {}
     for d in ("x", "y"):
         inf, vazio, sup = getattr(n, d)
+        vazio = corrente.get(d, vazio)
         if inf > 0 and sup <= 0 < vazio:
             sup = inf          # T.1 (D-521, hipótese): LS = 0 com LN > 0 = nervura de faces verticais
         e = vazio + (inf + sup) / 2 if vazio > 0 else n.intereixo(d)

@@ -5576,6 +5576,7 @@ class _Gerador:
         trecho solto. Grupo só de barras de laje, todas na mesma reta, com as duas pontas na borda de furo ou
         abertura, sem apoio e com até `TRECHO_ISOLADO` de comprimento sai como a lasca da D-1425, com aviso
         K3-TRECHO-ISOLADO: a carga de uma faixa de nervura de meio metro (≈ 0,1 tf) é desprezível diante da planta.
+        D-2933: a outra ponta também pode estar onde o maciço acaba e começam os vazios da nervurada.
         O trecho solto no meio da laje, longe de furo, continua erro (pode ser laje de verdade sem apoio)."""
         if not grupo:
             return False
@@ -5590,7 +5591,25 @@ class _Gerador:
         lajes, aberturas = self._regioes_de_laje()
         vazios = aberturas + [f for _c, fs in lajes for f in fs]
         # as duas pontas na borda de um furo ou abertura: o trecho no meio da laje (D-1425) continua erro
-        return all(any(_distancia_poligono(q, v) <= 1e-3 for v in vazios) for q in (a, b))
+        no_furo = [any(_distancia_poligono(q, v) <= 1e-3 for v in vazios) for q in (a, b)]
+        if any(no_furo) and not all(no_furo):
+            no_furo[no_furo.index(False)] = self._onde_acaba_o_macico(grupo[0], a if no_furo[1] else b)
+        return all(no_furo)
+
+    def _onde_acaba_o_macico(self, barra, q) -> bool:
+        """D-2933 (OBRA-7, L601 junto do P15): a linha do maciço nasce na borda da célula do último vazio, a meio intereixo
+        do centro dele. Quando logo depois ela morre num furo, sobra um trecho de 0,14 m sem cruzamento."""
+        laje = next((x for x in self.pav.lajes if barra.origem and x.id == barra.origem[0].elemento_id), None)
+        n = getattr(laje and pt.ler(laje, self.pav.id, self.k), "nervura", None)
+        if n is None or getattr(n.forma, "tipo", "") != "bidirecional" or not _nos_eixos(n.angulo):
+            return False
+        meio_x, meio_y = n.forma.intereixo_y / 2, n.forma.intereixo_x / 2          # ao longo de x e de y da planta
+        if round(n.angulo / 90.0) % 2:
+            meio_x, meio_y = meio_y, meio_x
+        i = 0 if barra.origem[0].motivo.startswith("malha_x") else 1
+        meios = (meio_x, meio_y)
+        return any(abs(abs(q[i] - float(v.centro[i])) - meios[i]) <= 1e-3 and
+                   abs(q[1 - i] - float(v.centro[1 - i])) <= meios[1 - i] + 1e-3 for v in n.vazios)
 
     def _barras_soltas(self, barras) -> list:
         """As barras da lista que não chegam a um apoio pela grelha montada até aqui. SE.4b: um trecho reto só sobre molas do solo conta como solto, porque

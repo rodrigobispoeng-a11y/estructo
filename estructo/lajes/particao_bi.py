@@ -34,7 +34,6 @@ AO_LADO = (0.01, 0.03)   # m da borda do furo: com concreto da laje nos dois pon
 VIGA_FINA = 0.20         # m: na viga até esta largura chega também a faixa maciça que só cruza uma tira (15 e 20 cm sim; 25 e 35 não)
 ALCANCE = 1.0            # m do eixo da única tira até o apoio da linha
 PASSO_DA_VIGA = 0.02     # m, para medir a extensão da viga nas duas direções
-VIGA_AO_LONGO = 0.50     # m de viga para um lado e outro do ponto: o toco de viga (V615, 33 cm) não tira a linha
 DIRECOES = ("y", "x")
 
 
@@ -155,7 +154,7 @@ def _viga_do_poco(apoio, vazio, p) -> str | None:
             k += 1
     a, b, c, e = ate_sair(1, 0), ate_sair(-1, 0), ate_sair(0, 1), ate_sair(0, -1)
     em_x, em_y = a[0] + b[0], c[0] + e[0]
-    if abs(em_x - em_y) < 1.5 * PASSO_DA_VIGA or max(em_x, em_y) < VIGA_AO_LONGO:
+    if abs(em_x - em_y) < 1.5 * PASSO_DA_VIGA:
         return None
     d, lados = ("x", (c, e)) if em_x > em_y else ("y", (a, b))
     return d if any(vazio(q) for _n, q in lados) else None

@@ -295,8 +295,10 @@ class _Envio:
         r = pt.ler(self.elementos[p.elemento_id], p.pavimento_id, p.ocorrencia)
         cota = next(i.cota for i in self.e.instancias_de(p.pavimento_id) if i.indice == p.ocorrencia)
         material = self.concreto(p)
-        for k, (q, volume) in enumerate(helicoidal.placas(r, cota - float(r.desnivel_inicio)), start=1):
-            self.por(p, f"{p.id}~{k}", helicoidal.TIPO, {**self._da_placa(q, material), "volume": round(volume * 1e9), "conjunto": _identificacao(f"{p.id}~1")})
+        placas = helicoidal.placas(r, cota - float(r.desnivel_inicio))
+        ids = [helicoidal.identificacao(p.id, k, len(placas)) for k in range(1, len(placas) + 1)]
+        for ident, (q, volume) in zip(ids, placas):
+            self.por(p, ident, helicoidal.TIPO, {**self._da_placa(q, material), "volume": round(volume * 1e9), "conjunto": _identificacao(ids[0])})
 
     @staticmethod
     def _da_placa(q, material: str) -> dict:

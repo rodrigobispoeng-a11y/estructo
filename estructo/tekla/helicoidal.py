@@ -89,9 +89,15 @@ class Lida:
     subida: float
 
 
-def _parte(ident: str) -> int:
-    fim = str(ident).rpartition("~")[2]
-    return int(fim) if fim.isdigit() else 0
+def identificacao(escada: str, k: int, total: int) -> str:
+    """A da placa `k`. Leva o total, para a falta das últimas aparecer na volta."""
+    return f"{escada}~{k}-{total}"
+
+
+def _parte(ident: str) -> tuple[int, int]:
+    """(placa, total); (0, 0) fora do que `identificacao` escreve."""
+    k, _t, total = str(ident).rpartition("~")[2].partition("-")
+    return (int(k), int(total)) if k.isdigit() and total.isdigit() else (0, 0)
 
 
 def _radiais(contorno) -> tuple | None:
@@ -113,7 +119,8 @@ def ler(pecas: list[dict]) -> Lida | None:
         if radiais is None or max(q[2] for q in contorno) - min(q[2] for q in contorno) > TOL:
             return None
         fatias.append((radiais, d["maximo"][2] / 1000.0, float(d.get("volume") or 0.0) / 1e9))
-    if len(fatias) < 2 or [_parte(q.get("id")) for q in sorted(pecas, key=lambda q: _parte(q.get("id")))] != list(range(1, len(fatias) + 1)):
+    n = len(fatias)
+    if n < 2 or sorted(_parte(q.get("id")) for q in pecas) != [(k, n) for k in range(1, n + 1)]:
         return None
     # o centro: o ponto comum às retas dos lados radiais
     m, v = np.zeros((2, 2)), np.zeros(2)

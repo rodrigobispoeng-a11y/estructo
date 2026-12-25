@@ -254,9 +254,15 @@ class _Plano:
 
     def _pilar(self, m: _Item, t: _Item):
         a, b = m.obj, t.obj
-        if math.dist((a.x, a.y), (b.x, b.y)) > TOL:
-            yield "posicao", None, (round(b.x - a.x, 6), round(b.y - a.y, 6)), "posição", _xy(a.x, a.y), _xy(b.x, b.y)
-        yield from self._inclinacao(m, t)
+        niveis = [(titulo, *(self._cota(e, getattr(x, campo)) for e, x in ((self.daqui.e, a), (self.tekla.e, b)))) for campo, titulo in (
+            ("nasce_pavimento_id", "nível em que nasce"), ("morre_pavimento_id", "nível em que morre"))]
+        niveis = [q for q in niveis if abs(q[1] - q[2]) > TOL_NIVEL]
+        if niveis and (a.inclinado or b.inclinado):                # a base e o topo lidos são os de outros níveis: não se comparam com os daqui
+            self.linhas.append(("Não veio", f"{a.nome}: a posição e a inclinação, porque no Tekla o pilar nasce ou morre em outro nível"))
+        else:
+            if math.dist((a.x, a.y), (b.x, b.y)) > TOL:
+                yield "posicao", None, (round(b.x - a.x, 6), round(b.y - a.y, 6)), "posição", _xy(a.x, a.y), _xy(b.x, b.y)
+            yield from self._inclinacao(m, t)
         cruzado = False
         redondo = a.forma == b.forma == "Circular"
         if a.forma == b.forma == "Retangular":
@@ -288,14 +294,13 @@ class _Plano:
                 if abs(q.b - rb) > TOL or abs(q.h - rh) > TOL:
                     yield "secao", c, (round(rb, 4), round(rh, 4)), "seção", _bh(q.b, q.h) if not redondo else _bh(q.b), (
                         _bh(rb, rh) if not redondo else _bh(rb))
-        for campo, titulo in (("nasce_pavimento_id", "nível em que nasce"), ("morre_pavimento_id", "nível em que morre")):
-            p, q = (self._cota(e, getattr(x, campo)) for e, x in ((self.daqui.e, a), (self.tekla.e, b)))
-            if abs(p - q) > TOL_NIVEL:
-                self.pendentes.add(m.chave[0])
-                self.linhas.append(("Não veio", f"{a.nome}: {titulo} no Tekla é {_cota(q)} e aqui é {_cota(p)}; mude aqui se for o caso"))
+        for titulo, p, q in niveis:
+            self.pendentes.add(m.chave[0])
+            self.linhas.append(("Não veio", f"{a.nome}: {titulo} no Tekla é {_cota(q)} e aqui é {_cota(p)}; mude aqui se for o caso"))
 
     def _inclinacao(self, m: _Item, t: _Item):
-        """O topo do pilar em relação à base e, no eixo quebrado, o de cada lance."""
+        """O topo do pilar em relação à base e, no eixo quebrado, o de cada lance. As peças dão o eixo dos centros, e o pilar guarda o do ponto de
+        inserção: vem o quanto o topo andou de uma leitura para a outra, somado ao que o pilar tem."""
         a, b = m.obj, t.obj
 
         def topos(e, x):
@@ -307,6 +312,10 @@ class _Plano:
         d, e = ((x.topo_dx, x.topo_dy) if x.inclinado else (0.0, 0.0) for x in (a, b))
         if iguais and math.dist(d, e) <= TOL:
             return
+        x = cmd.localizar(self.e, m.chave[0])[3]
+        meu = (x.topo_dx, x.topo_dy) if x.inclinado else (0.0, 0.0)
+        # posto a prumo, não sobra inclinação nenhuma
+        topo = tuple(round(i + k - j, 6) for i, j, k in zip(meu, d, e)) if b.inclinado else (0.0, 0.0)
         lances = {}
         for c, v in q.items():
             nivel = self._nivel(c)
@@ -314,8 +323,9 @@ class _Plano:
                 self.pendentes.add(m.chave[0])
                 self.linhas.append(("Não veio", f"{a.nome}: no Tekla o eixo muda de inclinação dentro de um pavimento que se repete; mude aqui se for o caso"))
                 return
-            lances[nivel.pavimento_id] = v
-        yield "inclinacao", None, (e, lances), "topo em relação à base", _xy(*d), _xy(*e) + (", com o eixo quebrado nos níveis" if q else "")
+            antes, lido = pilar_inclinado.deslocamento_em(self.e, x, c), pilar_inclinado.deslocamento_em(self.daqui.e, a, c)
+            lances[nivel.pavimento_id] = tuple(round(i + k - j, 6) for i, j, k in zip(antes, lido, v))
+        yield "inclinacao", None, (topo, lances), "topo em relação à base", _xy(*meu), _xy(*topo) + (", com o eixo quebrado nos níveis" if q else "")
 
     @staticmethod
     def _cota(e, pav_id: str) -> float:

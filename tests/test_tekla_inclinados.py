@@ -13,6 +13,7 @@ from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
 from estructo.modelo import escadas_giro as eg
+from estructo.modelo import pilar_inclinado
 from estructo.tekla import helicoidal
 from estructo.tekla.atualizar import planejar
 from estructo.tekla.casar import casar
@@ -207,10 +208,13 @@ def _lida(e):
     return leitura(edificio_para_tekla(e))
 
 
-def test_helicoidal_incompleta_nao_e_inventada():
+@pytest.mark.parametrize("quais", ("uma do meio", "o último degrau"))
+def test_helicoidal_incompleta_nao_e_inventada(quais):
     dados = _lida(_com_escada())
     placas = [p for p in dados["pecas"] if p["tipo"] == helicoidal.TIPO]
-    dados["pecas"].remove(placas[7])
+    topo = max(p["maximo"][2] for p in placas)
+    for p in [placas[7]] if quais == "uma do meio" else [p for p in placas if p["maximo"][2] > topo - 1.0]:
+        dados["pecas"].remove(p)
     novo, avisos = tekla_para_edificio(dados)
     assert not novo.pavimentos[1].escadas and any("escada helicoidal" in a for a in avisos)
 
@@ -266,6 +270,50 @@ def test_topo_do_pilar_movido_e_pilar_posto_a_prumo():
     assert not p.inclinado and (p.x, p.y, p.topo_dx, p.topo_dy) == pytest.approx((1.0, 2.0, 0.0, 0.0), abs=1e-5)
 
 
+@pytest.mark.parametrize("sai", (0, 1))
+def test_lance_do_inclinado_apagado_no_tekla_nao_muda_a_inclinacao(sai):
+    """Sem um dos lances, a base ou o topo lidos são os de outro nível, e não os do pilar daqui."""
+    e = _com_viga()
+    p = _inclinado(e)
+    lido = _lida(e)
+    e.ponte_tekla = {"envios": [], "pecas": {d["guid"]: {"ids": [d["id"]], "envio": "", "marca": None} for d in lido["pecas"]}}
+    lances = sorted((d for d in lido["pecas"] if d["nome"] == "P1"), key=lambda d: d["minimo"][2])
+    lido["pecas"].remove(lances[sai])
+    _mover(lances[1 - sai], (300.0, 0.0, 0.0))
+    antes = (p.x, p.y, p.topo_dx, p.topo_dy)
+    r = planejar(e, lido)
+    assert any(q == "Não veio" and "a posição e a inclinação" in t for q, t in r.linhas), r.linhas
+    cmd.aplicar(e, r.diferenca)
+    p = next(q for q in e.pilares if q.nome == "P1")
+    assert (p.x, p.y, p.topo_dx, p.topo_dy) == antes
+
+
+def test_topo_movido_com_insercao_de_canto_e_secoes_diferentes():
+    """O topo anda 0,30 m só em x: o eixo anda isso em cima e fica igual no nível do meio (3/7 da reta) e na base."""
+    e = _com_viga()
+    p = _inclinado(e, insercao="Canto 1")
+    p.lances[1].h = 0.30
+    pilar_inclinado.atualizar(e, p)
+    lido = _lida(e)
+    antes = [s.vertices for s in solidos_do_edificio(e)[p.id]]
+    d = max((d for d in lido["pecas"] if d["nome"] == "P1"), key=lambda d: d["minimo"][2])
+    for k in ("inicio", "fim"):
+        x, y, z = d[k]
+        d[k] = [x + 300.0 * (z - 3000.0) / 4000.0, y, z]
+    d["linha"] = [d["inicio"], d["fim"]]
+    r = planejar(e, lido)
+    assert [t for q, t in r.linhas if q == "Muda"] and "(1,40; 0,90) → (1,70; 0,90)" in " ".join(t for _q, t in r.linhas), r.linhas
+    cmd.aplicar(e, r.diferenca)
+    p = next(q for q in e.pilares if q.nome == "P1")
+    depois = [s.vertices for s in solidos_do_edificio(e)[p.id]]
+    assert (p.x, p.y) == (1.0, 2.0)
+    for z, d in ((0.0, (0.0, 0.0)), (3.0, (1.4 * 3 / 7, 0.9 * 3 / 7)), (7.0, (1.7, 0.9))):
+        assert pilar_inclinado.deslocamento_em(e, p, z) == pytest.approx(d, abs=1e-5)
+    for v, w in zip(antes[1], depois[1]):
+        if abs(v[2] - 7.0) < 1e-6:                                 # o corte horizontal estica com a inclinação: menos de 1 cm
+            assert w == pytest.approx((v[0] + 0.30, v[1], v[2]), abs=0.01)
+
+
 def test_helicoidal_movida_e_desnivelada():
     e = _com_escada()
     lido = _lida(e)
@@ -286,7 +334,7 @@ def test_placa_da_helicoidal_apagada_no_tekla_nao_apaga_a_escada():
     e = _com_escada()
     lido = _lida(e)
     e.ponte_tekla = {"envios": [], "pecas": {p["guid"]: {"ids": [p["id"]], "envio": "", "marca": None} for p in lido["pecas"]}}
-    lido["pecas"].remove(next(p for p in lido["pecas"] if p["id"].endswith("~9")))
+    lido["pecas"].remove(next(p for p in lido["pecas"] if "~9-" in p["id"]))
     r = planejar(e, lido)
     assert not r.apagados and r.diferenca.vazia and any("placas a menos" in t for _q, t in r.linhas)
 

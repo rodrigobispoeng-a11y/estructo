@@ -326,7 +326,7 @@ static class Executor
     static double Angulo(Vector x, Vector de, Vector para)
     {
         // graus de `de` a `para` em torno de x, as duas direções postas no plano da seção
-        Vector a = de - x * de.Dot(x), b = para - x * para.Dot(x);
+        Vector a = new Vector(de - x * de.Dot(x)), b = new Vector(para - x * para.Dot(x));
         if (a.GetLength() < 1e-6 || b.GetLength() < 1e-6) return 0.0;
         return Math.Atan2(x.Dot(a.Cross(b)), a.Dot(b)) * 180.0 / Math.PI;
     }

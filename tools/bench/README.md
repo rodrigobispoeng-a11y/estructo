@@ -58,6 +58,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cg_arranjo_relger.py` | «CG» das barras de flexão do RELGER do TQS × o arranjo do Estructo (sem e com a abertura do vibrador no negativo), por seção (VI.11w, D-2317) | `cg_arranjo_relger.py <pasta TQS> [--vibrador 4.0] [--lista]` |
 | `gre_tqs_solver.py` | solver independente do FOR*M.GRE do TQS (reproduz o RSX); carga que a laje entrega a uma linha de viga, com as cargas do TQS ou as do Estructo barra a barra (VI.11z3, D-2324) | `gre_tqs_solver.py <pasta TQS> Tipo --caso 4 --linha x=15:0:5 [--cargas-estructo Variável]` |
 | `mesas_grelha_tqs.py` | seção de cada trecho de viga do FOR*M.GRE do TQS × a da grelha do Estructo (bf, hf, inércia) (VI.11z5, D-2326/D-2327) | `mesas_grelha_tqs.py <pasta TQS> "Piso 2" [--dif 0.005]` |
+| `barras_de_laje_gre.py` | barras de laje que só o TQS (FOR*M.GRE) ou só o Estructo tem, pela posição; refaz só a grelha da planta (VI.11f4d, D-2986) | `barras_de_laje_gre.py <raiz> <obra.pkl> <pasta da planta no TQS> <nome da planta>` |
 | `secoes_laje_grelha.py` | b da seção das barras de laje do FOR*M.GRE do TQS × as da grelha do Estructo que fogem do espaçamento da malha (VI.11z13, D-2337) | `secoes_laje_grelha.py <pasta TQS> Tipo [--b 0.35]` |
 | `molas_g11_tqs.py` | Molas G11 do FOR*M.GRE do TQS (RIGID da face ao nó da mola, d, kz, b pelo kz e b da seção que chega) × o kz do G11 do Estructo no nó da face (VI.11z14, D-2338) | `molas_g11_tqs.py <pasta TQS> "Piso 2" [--h 3.0] [--estructo]` |
 | `medir_aberturas.py` | menus, janelas, propriedades e calculadoras pela janela principal até a janela pintada (P50/P95, bloqueio depois) | `[SO=id,...] [CALC=laje,...] xvfb-run -a python medir_aberturas.py <raiz> <obra.estr> <saida.json> [n] [menus,janelas,propriedades,calculadoras]` |
@@ -123,3 +124,5 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `capturar_pre11d.py`: captura a fôrma da viga em L invertido com as alças, o painel da viga e a página do memorial do içamento (PRE.11d).
 - `sap2000_mf10.py`: sólidos, pressão da água, P-Δ, modos de vibração e um hexaedro só, da calculadora de elementos finitos contra o SAP2000 (MF.10; Windows com SAP2000 24 e `pythonnet`).
 - `sap2000_elemento.py`: matriz de flexibilidade de UM elemento de casca do SAP2000; `--espessa` tira a «Shell-Thick» em várias espessuras (D-2651).
+- `portico_se_tqs.py`: resolve o pórtico do Modelo VI do TQS a partir dos arquivos dele (malha .GRE dos superelementos e casos de carga) e guarda os esforços de cada barra por caso, quando a obra só traz as envoltórias das vigas (VI.11f3).
+- `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).

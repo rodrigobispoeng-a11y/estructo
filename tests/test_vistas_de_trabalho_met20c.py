@@ -152,13 +152,6 @@ def test_arquivo_hash_e_validacao():
     assert any("comprimento menor" in x.mensagem for x in validar(p))
 
 
-def test_aviso_de_que_a_barra_ainda_nao_calcula():
-    from estructo.modelo.barras_de_aco import avisos_da_central
-    p, e, _b = _com_barra()
-    aviso, = [a for a in avisos_da_central(p, e) if a.codigo == "ACO-04"]
-    assert "fora do pórtico" in aviso.mensagem and "B1" in aviso.mensagem
-
-
 def test_mover_girar_espelhar_apagar_e_desfazer():
     p, e, b = _com_barra()
     h = cm.Historico(p)

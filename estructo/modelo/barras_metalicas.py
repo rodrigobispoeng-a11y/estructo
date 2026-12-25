@@ -29,6 +29,8 @@ class BarraMetalica:
     angulo: float = 0.0              # rad: giro da seção em torno do eixo (0 = alma no plano vertical da barra)
     articulada_inicio: bool = False
     articulada_fim: bool = False
+    carga_permanente: float = 0.0    # kN por metro de barra, para baixo, além do peso próprio
+    carga_variavel: float = 0.0
     revisao: int = 0
 
     @property
@@ -66,6 +68,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("funcao", f"função desconhecida ({b.funcao}).")
     if not isinstance(b.angulo, (int, float)) or not math.isfinite(b.angulo):
         erro("angulo", "giro da seção inválido.")
+    if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
+        erro("cargas", "carga inválida.")
     return saida
 
 

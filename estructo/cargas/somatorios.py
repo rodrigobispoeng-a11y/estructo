@@ -37,6 +37,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
+from estructo.modelo.barras_metalicas import pavimento_da_barra
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
 
@@ -161,6 +162,10 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     for pilar_id, v in sorted(volumes["Aco"].items()):                                  # MET.20b2: os lances em perfil
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
+        for barra in edificio.barras_metalicas:
+            if pavimento_da_barra(edificio, barra) == pavimento_id:
+                _barra_metalica(barra, s)
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -278,6 +283,15 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _piscinas(projeto, edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
+
+
+def _barra_metalica(barra, s: Somatorio) -> None:
+    from estructo.aco.secoes import secao
+    v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
+    s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
+        if q:
+            s.parcelas.append(Parcela(caso, barra.id, barra.nome, "carga por metro da barra", q, comp, q * comp))
 
 
 def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:

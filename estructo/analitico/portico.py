@@ -28,7 +28,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
-from estructo.analitico import aco, articulacao, checagem
+from estructo.analitico import aco, articulacao, barras_soltas, checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import molas_blocos
@@ -1623,6 +1623,7 @@ class _Gerador:
                        trabalho=rk.trabalho)
             if len(self.barras) > n_antes:
                 criadas.append((n_antes, ini, fim, ea, eb))
+                self._trecho_deformavel[self.barras[n_antes].id] = (ini, fim)
         eixo = eixo_viga
         self.engaste_parcial(v, criadas)
         self.articulacoes_em_trecho(v, criadas)
@@ -3180,7 +3181,7 @@ class _Gerador:
                 grupos[raiz(b.no_i if hasattr(b, "no_i") else b.nos[0])].add(o.elemento_id)
         nomes = {p.id: p.nome for p in self.ed.pilares} | {v.id: v.nome for p in self.ed.pavimentos for v in p.vigas} \
             | {m.id: m.nome for p in self.ed.pavimentos for m in (getattr(p, "muros", ()) or ())} \
-            | {la.id: la.nome for p in self.ed.pavimentos for la in p.lajes}
+            | {la.id: la.nome for p in self.ed.pavimentos for la in p.lajes} | {b.id: b.nome for b in self.ed.barras_metalicas}
         for r, elementos in sorted(grupos.items()):
             if r not in apoiados:
                 lista = sorted(nomes.get(e, e) for e in elementos)
@@ -3196,6 +3197,9 @@ class _Gerador:
         self._vigas_escada = self.vigas_de_escada()
         self._z_rampa = self.cotas_das_rampas()          # D-2011: depois da escada, que cria `_cotas_escada`
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
+        self._trecho_deformavel: dict[str, tuple[float, float]] = {}      # MET.20c2: barra de viga → abscissas das pontas
+        soltas = barras_soltas.BarrasSoltas(self)
+        soltas.preparar()                # MET.20c2: as cotas em que as barras chegam aos pilares
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
         self.blocos_com_varios_pilares()  # D-1964: depois das bases de todos os pilares
@@ -3205,6 +3209,7 @@ class _Gerador:
         self.pilares_nos_muros()
         self.escadas_em_balanco()
         self.elos_de_encontro()
+        soltas.ligar()                   # MET.20c2
         self.faixas_de_laje()
         self.diafragmas()
         self.conferir_nascimentos()

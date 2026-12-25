@@ -2169,6 +2169,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         *pontas,
         Propriedade("comprimento", "Comprimento", "Pontas", CALCULADO, calcular=lambda o: o.get("comprimento")),
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
+        *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
+          for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True)))))
 
@@ -2207,7 +2209,7 @@ class AtributosBarraMetalica:
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in ("nome", "funcao", "angulo", "articulada_inicio", "articulada_fim",
-                                                                   "perfil")}
+                                                                   "perfil", "carga_permanente", "carga_variavel")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             for ponta in ("inicio", "fim"):

@@ -223,7 +223,7 @@ def dimensionada_no(g, no, p, lugares):
 def test_chapa_de_topo_na_alma_do_pilar():
     g = galpao(False)
     lugar = next(x for x in do_no(g, lgp.ALMA) if len(x.pontas) == 1)
-    p = na_entrada(lgp.ALMA, lt.TOPO, t_chapa=16.0, enrijecedores=12.5)
+    p = na_entrada(lgp.ALMA, lt.TOPO, t_chapa=16.0, enrijecedores=12.5, chanfro=30.0)
     x = dimensionada_no(g, lgp.ALMA, p, [lugar.pecas])
     assert not importar(g).fora and il.situacao(g.e, x := do_projeto(g, x.id)).nome == il.NO_3D
     m = macro(g, x)
@@ -235,8 +235,20 @@ def test_chapa_de_topo_na_alma_do_pilar():
     # os enrijecedores só atrás da alma, um na altura de cada mesa: 310/2 − 9,7/2 = 150,15 mm do eixo da viga
     ens = [chapa(g, m, k) for k in m.criadas if k.startswith("EN")]
     assert len(ens) == 2 and all(lado * (np.mean([c.ponto(*q)[0] for q in c.contorno]) - pilar.x) < 0 for c in ens)
+    # os dois cantos junto da alma chanfrados na medida do cálculo: hexágono com o lado da alma 2 × 30 mm menor
+    assert all(len(c.contorno) == 6 for c in ens)
+    na_alma = [y for x_, y in ens[0].contorno if abs(x_ - min(q[0] for q in ens[0].contorno)) < 1e-6]
+    assert max(q[1] for q in ens[0].contorno) - max(na_alma) == pytest.approx(0.030)
     zs = sorted(c.origem[2] for c in ens)
     assert (zs[1] - zs[0]) == pytest.approx(2 * 0.15015, abs=1e-4)
+
+
+def test_enrijecedor_estreito_aceita_o_chanfro_do_calculo():
+    """50 mm de largura com 25 de chanfro só nos cantos da alma: sobram 25 para a solda na mesa. Nos quatro cantos não cabe."""
+    from estructo.geometria import ligacoes_metalicas as geo
+    assert len(geo._retangulo(0.0, 50.0, 0.0, 200.0, 25.0, (0, 3))) == 6  # noqa: SLF001
+    with pytest.raises(geo.LigacaoInvalida):
+        geo._retangulo(0.0, 50.0, 0.0, 200.0, 25.0)  # noqa: SLF001
 
 
 def test_os_parafusos_comuns_atravessam_a_alma_uma_vez_so():

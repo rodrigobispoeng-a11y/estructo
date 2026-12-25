@@ -117,7 +117,8 @@ def _mesas_do_apoio(p: lt.Parametros) -> float:
 
 
 def _enrijecer(p: lt.Parametros) -> dict:
-    return {"enrijecer": p.enrijecedores > 0, "atras": p.enrijecedores > 0 and p.apoio == lt.ALMA, "t_enrijecedor": p.enrijecedores or None}
+    return {"enrijecer": p.enrijecedores > 0, "atras": p.enrijecedores > 0 and p.apoio == lt.ALMA, "t_enrijecedor": p.enrijecedores or None,
+            **({"chanfro_enrijecedor": p.chanfro} if p.enrijecedores > 0 else {})}
 
 
 def _na_chapa_de_topo(p: lt.Parametros) -> dict:

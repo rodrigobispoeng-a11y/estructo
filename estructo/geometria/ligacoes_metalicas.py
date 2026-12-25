@@ -98,7 +98,8 @@ def _abaixo(x: float, passo: float = 5.0) -> float:
 
 def _retangulo(x0, x1, y0, y1, c: float = 0.0, cantos=(0, 1, 2, 3)) -> list:
     """`cantos` chanfrados: 0 embaixo à esquerda, 1 embaixo à direita, 2 em cima à direita, 3 em cima à esquerda."""
-    if c > 0 and 2 * c >= min(x1 - x0, y1 - y0) - 1.0:
+    na_largura, na_altura = (1 + any(a in cantos and b in cantos for a, b in pares) for pares in (((0, 1), (3, 2)), ((0, 3), (1, 2))))
+    if c > 0 and (na_largura * c >= x1 - x0 - 1.0 or na_altura * c >= y1 - y0 - 1.0):
         raise LigacaoInvalida("o chanfro é maior que a chapa")
     retos = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
     cortados = (((x0, y0 + c), (x0 + c, y0)), ((x1 - c, y0), (x1, y0 + c)), ((x1, y1 - c), (x1 - c, y1)), ((x0 + c, y1), (x0, y1 - c)))
@@ -483,7 +484,7 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
         for letra, lado in (("1", 1.0), ("2", -1.0)):
             if atras and lado * float(u @ e.X) > 0:
                 continue
-            c = 20.0
+            c = v["chanfro_enrijecedor"]
             f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, -meia, meia, c, (0, 3)), t, v["aco"])
             feitas.append(f"EN{nome}{letra}{s}")
     if feitas:

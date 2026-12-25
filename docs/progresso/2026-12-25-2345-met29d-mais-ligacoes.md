@@ -9,4 +9,5 @@
 - Testes novos em `test_ligacoes_do_projeto_met29d.py`, com medidas à mão (chapa encostada na alma, recorte de 20 × 90 mm, ponta da viga antes das mesas, parafusos contados). Mudaram os três testes que
   diziam que a alma e a viga em viga não iam ao 3D.
 - Revisão: dois defeitos corrigidos com teste (os parafusos comuns, acima, e a releitura que dava a todos os nós o nível do primeiro).
-- Pendências: cantoneiras e nó de treliça ainda sem macro no 3D; viga em perfil U na alma ou em viga.
+- O chanfro dos enrijecedores do cálculo (MET.14g) vai ao 3D.
+- Pendências: raio do canto do recorte no 3D, na prancha e no CNC; cantoneiras e nó de treliça ainda sem macro no 3D; viga em perfil U na alma ou em viga.

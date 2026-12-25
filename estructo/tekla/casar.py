@@ -4,6 +4,7 @@
 - A peça feita no Tekla, no mesmo lugar de uma do edifício, é a mesma peça: não se cria outra. Só a seção acompanha o Estructo; a
   posição, os cortes e as ligações feitas nela ficam.
 - A peça de outra obra do Estructo no mesmo lugar passa a ser deste edifício (o edifício importado do modelo e enviado a ele).
+- A peça que o modelo já teve e que foi apagada no Tekla não é criada de novo, a não ser que se peça para substituir (TK.2b).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from shapely.geometry import MultiPoint, Polygon
 from estructo.tekla.marca import _normal, iguais, marca
 from estructo.tekla.receber import Peca, _Leitura, _m
 from estructo.tekla.simular import leitura
+from estructo.tekla.vinculo import chave_da_peca, identificar, ligada
 
 AO_LADO = 0.10            # m: afastamento entre os eixos de duas barras no mesmo lugar
 PARALELAS = 0.999
@@ -22,6 +24,12 @@ JUNTAS = 0.50             # parte da menor que fica dentro da outra
 
 def mudou_no_tekla(lida: dict) -> bool:
     return bool(lida.get("base")) and not iguais(marca(lida), lida["base"])
+
+
+def _chave(ident: str) -> tuple[str, str]:
+    """O elemento e a ocorrência do pavimento; o pilar e a barra feitos no Tekla são ligados sem a ocorrência."""
+    elemento, ocorrencia, _t = chave_da_peca(ident)
+    return elemento, "" if ocorrencia.startswith(":") else ocorrencia
 
 
 def no_mesmo_lugar(a, b, c, d) -> bool:
@@ -41,10 +49,15 @@ class _Lugar:
     """Onde a peça está, seja de que tipo for (também as que a importação não traz, como blocos e estacas)."""
 
     def __init__(self, d: dict):
-        self.dados, self.id = d, d.get("id") or ""
+        self.dados, self.id = d, d.get("id") or d.get("id_alheio") or ""
+        self.ligada_a = {_chave(i) for i in d.get("vinculo") or ()}
         self.topo = d["maximo"][2] / 1000.0
         self.planta = _planta(d) if d.get("classe") == "ContourPlate" else None
         self.linha = [_m(q) for q in d.get("linha", ())]
+
+    def e_de(self, ident: str) -> bool:
+        elemento, ocorrencia = _chave(ident)
+        return (elemento, ocorrencia) in self.ligada_a or (elemento, "") in self.ligada_a
 
     def junto(self, outro: _Lugar) -> bool:
         if (self.planta is None) != (outro.planta is None):
@@ -70,15 +83,23 @@ def _pecas(dados: dict) -> dict[int, Peca]:
     return {id(p.dados): p for p in (*r.pilares, *r.vigas, *r.lajes, *r.barras)}
 
 
-def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False) -> dict:
-    """O envio pronto para `gravar`. `sem_catalogo`: o mesmo envio com os nomes paramétricos, para medir as seções."""
+def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False, conhecidas: dict | None = None) -> dict:
+    """O envio pronto para `gravar`. `sem_catalogo`: o mesmo envio com os nomes paramétricos, para medir as seções.
+    `conhecidas`: as peças do modelo que o edifício guarda (`vinculo.pecas_do_modelo`)."""
+    conhecidas = conhecidas or {}
+    lido = identificar(lido, conhecidas)
+    no_modelo = {d.get("guid") for d in lido.get("pecas", ())}
+    sumidas = {i for g, k in conhecidas.items() if g not in no_modelo for i in k["ids"]}
+    sumidos = {_chave(i) for g, k in conhecidas.items() if g not in no_modelo and k.get("marca") is not None for i in k["ids"]}
     lidas = {d["id"]: d for d in lido.get("pecas", ()) if d.get("id")}
     ids = {d["id"] for d in envio["pecas"]}
     livres = [_Lugar(d) for d in lido.get("pecas", ()) if d.get("id") not in ids]
     simulado = leitura(sem_catalogo) if livres else {"pecas": []}
     daqui = {d["id"]: _Lugar(d) for d in simulado["pecas"]}
     secao = {**_pecas(simulado), **_pecas(lido)} if livres else {}
-    pecas, manter, mudadas, secoes, avisos = [], [], [], {}, []
+    pecas, manter, mudadas, apagadas, secoes, avisos = [], [], [], [], {}, []
+    ligadas: dict[str, dict] = {}
+    feitas_la: dict[str, str] = {}                                        # peça daqui → GUID da feita no Tekla, que recebe as armaduras
     reconhecidas = 0
     tomadas: set[str] = set()
     for d in envio["pecas"]:
@@ -88,13 +109,26 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False)
                 manter.append(d["id"])
                 mudadas.append(d["nome"])
             else:
-                pecas.append(d)
+                pecas.append({**d, "guid": lida["guid"]} if lida.get("guid") else d)
             continue
         p = daqui.get(d["id"])
         iguais_a = [q for q in livres if p.junto(q)] if p is not None else []
         do_tekla = [q for q in iguais_a if not q.id]
-        if do_tekla:
+        movidas = [q for q in livres if q.e_de(d["id"])] if not iguais_a else []
+        if do_tekla or movidas:
             reconhecidas += 1
+            como_la = not substituir and any(mudou_no_tekla(q.dados) for q in do_tekla) or bool(movidas)
+            if como_la:
+                mudadas.append(d["nome"])
+            for q in do_tekla or movidas:
+                g = q.dados.get("guid")
+                nova = ligada([], q.dados) if not como_la else {"ids": [], "envio": "", "marca": q.dados.get("base") or ["", ""]}
+                if g:
+                    ligadas.setdefault(g, nova)["ids"].append(":".join(d["id"].split(":")[:3]).split("~")[0])
+            if como_la:
+                continue
+            if do_tekla[0].dados.get("guid"):
+                feitas_la[d["id"]] = do_tekla[0].dados["guid"]
             pares = [(secao.get(id(p.dados)), secao.get(id(q.dados))) for q in do_tekla]
             pares = [(a, b, _secao(d, a, b)) for a, b in pares if a is not None and b is not None]
             for _a, b, nova in pares if all(n for *_q, n in pares) else ():          # com placas empilhadas, basta uma igual
@@ -105,10 +139,22 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False)
         outra = next((q for q in iguais_a if q.dados["guid"] not in tomadas), None)
         if outra is not None:
             tomadas.add(outra.dados["guid"])
+            if not substituir and mudou_no_tekla(outra.dados):
+                manter.append(outra.id)
+                mudadas.append(d["nome"])
+                continue
             d = {**d, "guid": outra.dados["guid"]}
+        elif not substituir and (d["id"] in sumidas or {_chave(d["id"]), (_chave(d["id"])[0], "")} & sumidos):
+            apagadas.append(d["nome"])
+            continue
         pecas.append(d)
+    for g, s in secoes.items():
+        if g in ligadas:                                                  # a seção que o Tekla vai receber agora
+            q = next(x.dados for x in livres if x.dados.get("guid") == g)
+            ligadas[g]["marca"] = marca({**q, "perfil": s["perfil"], "material": s["material"] or q.get("material", "")})
     return {**envio, "pecas": pecas, "manter": manter, "secoes": list(secoes.values()), "avisos": [*envio["avisos"], *avisos],
-            "mudadas_no_tekla": sorted(set(mudadas)), "reconhecidas": reconhecidas}
+            "mudadas_no_tekla": sorted(set(mudadas)), "apagadas_no_tekla": sorted(set(apagadas)), "reconhecidas": reconhecidas, "ligadas": ligadas,
+            "feitas_la": feitas_la}
 
 
 def _secao(d: dict, p: Peca, q: Peca) -> dict | None:

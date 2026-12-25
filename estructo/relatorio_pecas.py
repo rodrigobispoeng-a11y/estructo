@@ -4,7 +4,9 @@ from __future__ import annotations
 from html import escape
 
 from estructo.modelo import pecas_alveolares as pa
+from estructo.lajes import vigota_montagem as vm
 from estructo.modelo import pecas_pre_moldadas as pc
+from estructo.modelo import pre_moldado as pm
 from estructo.unidades import KN_POR_TF
 
 TITULO = "Peças pré-moldadas"
@@ -18,8 +20,11 @@ def pagina(ctx) -> str:
     lista = pc.pecas(e, criterios)
     corpo = [f"<h1>{TITULO} — {escape(e.nome)}</h1>"]
     paineis = pa.posicoes(e)
-    if not lista and not paineis:
-        return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar nem painel pré-moldado.</p>")
+    lajes = getattr(ctx.resultado, "lajes", None) or {}
+    vigotas = vm.pecas(e, lajes)
+    sem_calculo = pm.e_pre_moldado(e) and any(x.tipo == "Treliçada" for p in e.pavimentos if p.id not in lajes for x in p.lajes)
+    if not lista and not paineis and not vigotas and not sem_calculo:
+        return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar, painel nem vigota pré-moldada.</p>")
     corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.</p>")
     grupos = pc.grupos(lista)
     for elemento, titulo in ((pc.PILAR, "Pilares"), (pc.VIGA, "Vigas")):
@@ -36,10 +41,16 @@ def pagina(ctx) -> str:
         corpo.append("<h2>Painéis alveolares pela tabela do fabricante</h2>")
         corpo.append(_tabela(["Posição", "Tabela", "Armação", "Laje mais desfavorável", "Vão (m)", "Sobrecarga (kgf/m²)", "Limite (kgf/m²)",
                               "Situação"], [_da_tabela(p) for p in paineis], ALINHAR))
-    todas = [*lista, *paineis]
+    if vigotas:
+        corpo.append("<h2>Vigotas treliçadas</h2>")
+        corpo.append(_tabela(["Vigota", "Peças", "Laje", "Treliça", "Comprimento (m)", "Volume (m³)", "Peso (kgf)", "Total (tf)"],
+                             [_da_vigota(v) for v in vigotas], ALINHAR))
+    if sem_calculo:
+        corpo.append("<p>As vigotas das lajes treliçadas dependem do cálculo da laje: rode o processamento global.</p>")
+    todas = [*lista, *paineis, *vigotas]
     volume = sum(p.volume * p.quantidade for p in todas)
     peso = sum(p.peso * p.quantidade for p in todas) / KN_POR_TF
-    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in todas)} peças em {len(grupos) + len(paineis)} fôrmas, "
+    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in todas)} peças em {len(grupos) + len(paineis) + len(vigotas)} fôrmas, "
                  f"{pc._numero(volume)} m³ de concreto e {pc._numero(peso)} tf.</p>")
     avisos = pc.avisos(e, criterios, lista) + pa.avisos(e, criterios)
     if avisos:
@@ -47,6 +58,13 @@ def pagina(ctx) -> str:
     corpo.append(_notas("Comprimento da viga: distância entre as faces dos apoios menos a folga em cada ponta.",
                         "Volume e peso de uma peça, sem descontar os furos; peso com 25 kN/m³ (NBR 6118, 8.2.2)."))
     return _pagina("".join(corpo))
+
+
+def _da_vigota(v) -> list[str]:
+    n, phi = v.adicional
+    trelica = v.trelica + (f" + {n} ø{phi:g}".replace(".", ",") if n else "")
+    return [v.nome, str(v.quantidade), escape(f"{v.laje} ({v.pavimento})"), trelica, pc._numero(v.comprimento), pc._numero(v.volume, 3),
+            pc._numero(1000 * v.peso / KN_POR_TF, 0), pc._numero(v.quantidade * v.peso / KN_POR_TF)]
 
 
 def _linha(g) -> list[str]:

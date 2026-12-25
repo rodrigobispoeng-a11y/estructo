@@ -151,6 +151,7 @@ def test_engaste_da_ligacao_na_barra_rigida():
     p, e, v = com_consolos()
     v.capa_ligacao = el.SOLIDARIZADA
     _criterio(p, e, "pre_moldados_engaste_vigas", 0.7)
+    _criterio(p, e, "pre_moldados_solidarizada_no_consolo", True)              # o vão até o pilar é da PRE.6j
     _s, g = _snaps(p, e)
     a, b = _rigidas(g, v)
     assert (a.rotula_caso_j, a.momento_imposto_j, a.rotula_caso_i) == (True, (0.7,), False)
@@ -413,6 +414,7 @@ def test_consolo_com_a_outra_ponta_no_topo_do_pilar(largura, ponta, modo):
     v.capa_ligacao = el.SOLIDARIZADA
     v.cargas.append(el.CargaAplicada("Permanente", 10.0))
     v.pontos = [(0.0, 0.0), (ponta, 0.0)]
+    _criterio(p, e, "pre_moldados_solidarizada_no_consolo", True)              # o vão até o pilar é da PRE.6j
     if modo == "engaste":
         _criterio(p, e, "pre_moldados_engaste_vigas", 0.7)
     else:
@@ -430,6 +432,7 @@ def test_consolos_das_pontas_com_o_pilar_do_meio_sem_consolo(fator):
     p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (2, 180)), ligacao=el.SOLIDARIZADA)
     e.pavimentos[1].vigas[0].cargas.append(el.CargaAplicada("Permanente", 10.0))
     _criterio(p, e, "pre_moldados_engaste_vigas", fator)
+    _criterio(p, e, "pre_moldados_solidarizada_no_consolo", True)              # o vão até o pilar é da PRE.6j
     assert [x.reacao for x in cdm.calcular(p, e, {})] == [pytest.approx(77.05, rel=0.01)] * 2
 
 

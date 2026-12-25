@@ -70,6 +70,7 @@ class QuadroVista(QWidget):
         self.setMinimumSize(420, 320)
         self.conteudo = av.Conteudo(av.VistaTrabalho("", (0.0, 0.0, 0.0)))
         self.selecao: frozenset[str] = frozenset()
+        self.mostrar_rotulos = True                           # MET.27: o nome e o perfil ao lado de cada peça
         self.em_conjunto = False                              # MET.26: a seleção é um conjunto inteiro, em vermelho
         self.ferramenta = SELECIONAR
         self.rotulo_do_traco = None              # (a, b) → texto ao lado do traço
@@ -325,7 +326,7 @@ class QuadroVista(QWidget):
                 for d in (4.0, -4.0):
                     p.drawLine(QPointF(c.x() - 4, c.y() - d), QPointF(c.x() + 4, c.y() + d))
         self._ocupados = Ocupados()
-        for x, cor in sorted(nomes, key=lambda n: n[0].peca.id not in self.selecao):
+        for x, cor in sorted(nomes if self.mostrar_rotulos else (), key=lambda n: n[0].peca.id not in self.selecao):
             if x.peca.id not in self.sem_nome or self.selecao == {x.peca.id}:
                 self._nome(p, x, cor)
 

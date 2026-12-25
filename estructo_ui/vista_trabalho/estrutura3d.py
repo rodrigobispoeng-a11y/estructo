@@ -296,7 +296,7 @@ class Modo3D:
         self.plano = CampoEscolha([(p, p) for p in e3.PLANOS], e3.HORIZONTAL)
         self.plano.setToolTip("Onde cai o ponto que não prende em nó, barra ou eixo: no nível escolhido e, depois do primeiro ponto, no plano dele")
         self.plano.escolhaAlterada.connect(self._mudar_plano)
-        self.caixa_nomes = QCheckBox("Nomes", checked=True)
+        self.caixa_nomes = QCheckBox("Nomes dos nós", checked=True)
         self.caixa_nomes.toggled.connect(self._mostrar_nomes)
         for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes):
             linha.addWidget(w)
@@ -324,6 +324,7 @@ class Modo3D:
             self.acoes[nome].setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
+        self._mostrar_ou_nao_propriedades()
         self.coordenada.setPlaceholderText("x;y;z ou @dx;dy;dz ou L" if em_3d else self._dica_plana[0])
         self.coordenada.setToolTip(DICA_COORDENADA if em_3d else self._dica_plana[1])
         ferramenta = next((n for n, a in self.acoes.items() if a.isChecked()), qd.BARRA)
@@ -394,6 +395,7 @@ class Modo3D:
         casos = [(n, f"{n}|") for n in NATUREZAS_CARGA] + [(c.nome, f"{c.natureza}|{c.id}") for c in self.edificio.casos_carga]
         self.painel_nos.mostrar(nos, pecas, casos, self.quadro_3d.conteudo.base)
         self._previa_da_copia()
+        self._mostrar_ou_nao_propriedades()
 
     # --- lançar e mudar -----------------------------------------------------------------------------------------------
     def _pontos_marcados_3d(self, ferramenta: str, pontos) -> None:

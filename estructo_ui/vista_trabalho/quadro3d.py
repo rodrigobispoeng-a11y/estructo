@@ -54,7 +54,8 @@ class Quadro3D(QWidget):
         self.marcados: list = []
         self.apontado: e3.Apontado | None = None
         self.plano, self.cota, self.divisoes = e3.HORIZONTAL, 0.0, 2
-        self.mostrar_nomes = True
+        self.mostrar_nomes = True                             # dos nós
+        self.mostrar_rotulos = True                           # MET.27: dos perfis
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
@@ -431,15 +432,15 @@ class Quadro3D(QWidget):
         """Dos escolhidos sempre; dos outros, de perto, os que não caem sobre outro."""
         if self._girando:
             return
-        escolhidos, m, todos = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics(), self.mostrar_nomes and self._de_perto
+        escolhidos, m, perto = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics(), self._de_perto
         retangulo = QRectF(self.rect()).adjusted(4, 4, -4, -4)
         for n in sorted(self.conteudo.nos if self.mostrar_nos else (), key=lambda n: (_chave(n.ponto) not in escolhidos, self.camera.fundo(n.ponto))):
             q, dentro = self._t(n.ponto), _chave(n.ponto) in escolhidos
-            if (todos or dentro) and retangulo.contains(q):
+            if (self.mostrar_nomes and perto or dentro) and retangulo.contains(q):
                 self._texto(p, QPointF(q.x() + 8, q.y() - 10), n.nome, QColor(CORES.petroleo if dentro else CORES.texto_secundario), sempre=dentro)
-        for x in sorted(self.conteudo.pecas, key=lambda x: (x.peca.id not in self.selecao, self.camera.fundo(x.peca.a))):
+        for x in sorted(self.conteudo.pecas if self.mostrar_rotulos else (), key=lambda x: (x.peca.id not in self.selecao, self.camera.fundo(x.peca.a))):
             dentro = x.peca.id in self.selecao
-            if not dentro and (not todos or x.peca.id in self.sem_nome):
+            if not dentro and (not perto or x.peca.id in self.sem_nome):
                 continue
             a, b = self._t(x.peca.a), self._t(x.peca.b)
             tamanho = math.hypot(b.x() - a.x(), b.y() - a.y())

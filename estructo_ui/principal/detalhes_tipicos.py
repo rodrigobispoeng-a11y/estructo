@@ -1140,5 +1140,16 @@ class DetalhesTipicosMixin:
         self.avisar_mapa_do_modelo_mudado()                                  # R.12
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
-        if selecionar:
+        if selecionar and (pecas := self._pecas_de_aco_escolhidas()):       # MET.27: a barra ou a chapa segue escolhida, como o pilar e a viga
+            self._selecionar_do_3d(pecas)
+        elif selecionar:
             self._ao_selecionar()
+
+    def _pecas_de_aco_escolhidas(self) -> frozenset[str]:
+        """A seleção que ainda existe, se há nela barra, chapa ou parafuso, que não estão na árvore."""
+        from estructo.modelo.barras_metalicas import BarraMetalica
+        from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+        fora = {i: self._elemento_fora_da_arvore(i) for i in getattr(self, "_fora_da_arvore", ())}
+        if not any(isinstance(o, (BarraMetalica, ChapaMetalica, ParafusosMetalicos)) for o in fora.values()):
+            return frozenset()
+        return frozenset(i for i in self._selecao_3d if fora.get(i, i) is not None)

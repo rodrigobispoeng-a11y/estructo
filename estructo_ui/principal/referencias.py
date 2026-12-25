@@ -130,8 +130,10 @@ class ReferenciasExternasMixin:
             self.statusBar().showMessage(f"{n} referência(s) externa(s) recarregada(s): o DXF mudou", 5000)
         return n
 
-    def _acao_campo(self, chave: str, acao: str) -> None:
-        objetos = self.inspector.objetos
+    def _acao_campo(self, chave: str, acao: str, painel=None) -> None:
+        """`painel`: o da vista de trabalho; sem ele, o da janela."""
+        painel = painel or self.inspector
+        objetos = painel.objetos
         if not objetos or self.projeto is None:
             return
         objeto = objetos[0]
@@ -141,7 +143,7 @@ class ReferenciasExternasMixin:
             atual = objeto.get("nome")
             titulo = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo, tipo), objeto.titulos_em_uso(),
                                     ignorar=atual)
-            self.inspector.preencher(chave, titulo)
+            painel.preencher(chave, titulo)
             self.statusBar().showMessage(f"Próximo título disponível: {titulo} (Aplicar para confirmar)", 5000)
         elif acao == "padrao_titulo":
             self.editar_padroes_titulo(tipo)
@@ -154,7 +156,7 @@ class ReferenciasExternasMixin:
             atual = objeto.get(chave) or "#808080"
             cor = QColorDialog.getColor(QColor(atual), self, "Cor da hachura")
             if cor.isValid():
-                self.inspector.preencher(chave, cor.name().upper())
+                painel.preencher(chave, cor.name().upper())
         elif acao == jel.ACAO_DADOS_SONDAGEM:                              # P.17f
             self.editar_dados_sondagem(objeto)
         elif acao == jel.ACAO_SONDAGEM_CORTINA:                            # P.6h6 (D-683)

@@ -27,6 +27,7 @@ from estructo.modelo import vistas_trabalho as vt
 from estructo.unidades import formatar_numero
 from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.inspector import Inspector
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import estrutura3d as m3
 from estructo_ui.vista_trabalho import macros as mc
@@ -49,6 +50,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
 class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
+    rotulosMudaram = Signal(bool)                # MET.27
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
     def __init__(self, projeto, edificio, executor, pai=None, layers_de=None, conjunto=None) -> None:
@@ -125,6 +127,11 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
         self.painel_pecas.hide()
         self.quadro_plano.grade_de_parafusos = self._grade_de_parafusos
+        self.propriedades = Inspector()                    # MET.27: o mesmo conteúdo do painel Propriedades do modelador
+        self._de_propriedades = None
+        self._reler = QTimer(self)
+        self._reler.setSingleShot(True)
+        self._reler.timeout.connect(self._ler_propriedades)
         self.macro = None                                  # a do edifício que o painel mostra; None quando ele cria uma nova
 
         lado = QWidget()
@@ -147,11 +154,14 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         divisao = QSplitter()
         divisao.addWidget(lado)
         divisao.addWidget(centro)
-        divisao.addWidget(self.painel)
-        divisao.addWidget(self.painel_nos)
-        divisao.addWidget(self.painel_pecas)
+        direita = QWidget()
+        self.lado_direito = QVBoxLayout(direita)
+        self.lado_direito.setContentsMargins(0, 0, 0, 0)
+        for painel in (self.propriedades, self.painel, self.painel_nos, self.painel_pecas):
+            self.lado_direito.addWidget(painel, 1)
+        divisao.addWidget(direita)
         divisao.setStretchFactor(1, 1)
-        divisao.setSizes([270, 1010, 340, 340, 300])
+        divisao.setSizes([270, 1010, 340])
         self.setCentralWidget(divisao)
         self.rotulo_cursor = QLabel("")
         self.statusBar().addPermanentWidget(self.rotulo_cursor)
@@ -190,7 +200,19 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             acao.triggered.connect(lambda _=False, f=funcao: f())
             barra.addAction(acao)
             self.acoes[nome] = acao
+        barra.addSeparator()
+        self.acao_rotulos = QAction(icone("tag"), "Rótulos dos perfis", self, checkable=True, checked=True,
+                                    toolTip="Mostra ou oculta o nome e o perfil ao lado das peças. As propriedades da peça clicada aparecem no "
+                                            "painel à direita.")            # MET.27
+        self.acao_rotulos.toggled.connect(self._mostrar_rotulos)
+        barra.addAction(self.acao_rotulos)
         return barra
+
+    def _mostrar_rotulos(self, ligado: bool) -> None:
+        for quadro in (self.quadro_plano, self.quadro_3d):
+            quadro.mostrar_rotulos = ligado
+            quadro.update()
+        self.rotulosMudaram.emit(ligado)
 
     def _barra_do_perfil(self) -> QToolBar:
         barra = QToolBar("Perfil")
@@ -403,6 +425,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.tipo_da_macro = ferramenta if macro else ""
         self.painel.setVisible(macro)
         self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and not self.em_3d)
+        self._mostrar_ou_nao_propriedades()
         if self.em_3d:
             self.quadro.definir_ferramenta(ferramenta)
             self.acoes[ferramenta].setChecked(True)
@@ -501,6 +524,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     def _mostrar_macro(self, conjunto, escolher: bool = False) -> None:
         self.macro = conjunto
         self.painel.setVisible(conjunto is not None)
+        self._mostrar_ou_nao_propriedades()
         if conjunto is not None:
             self._mostrados = dict(conjunto.parametros)
             self.painel.abrir(conjunto.tipo, conjunto)
@@ -836,6 +860,28 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.quadro.update()
         self._painel_pela_selecao()
+        self._reler.start(0)
+
+    # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
+    def ligar_propriedades(self, inspector) -> None:
+        """`inspector`: o painel Propriedades do modelador, que esta janela repete enquanto houver peça escolhida aqui."""
+        self._de_propriedades = inspector
+        inspector.trocou.connect(self._reler.start)
+
+    def _ler_propriedades(self) -> None:
+        if self._de_propriedades is None:
+            return
+        if self.selecao:
+            self.propriedades.espelhar(self._de_propriedades)
+        else:
+            self.propriedades.limpar(dica="Clique num perfil ou numa peça para ver as propriedades.")
+        self._mostrar_ou_nao_propriedades()
+
+    def _mostrar_ou_nao_propriedades(self) -> None:
+        """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada e o nó escolhido."""
+        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden()
+        self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
+        self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------
     @property

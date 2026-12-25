@@ -315,10 +315,10 @@ def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot,
     av = av + av_din
     snap, avisos = desaprumo_do_edificio(projeto, edificio, snap, casos)
     from estructo.analitico import vento_cobertura as vcb
-    na_cobertura = vcb.ligado(edificio)
+    na_cobertura = vcb.com_cpi(edificio)
     snap, av2 = com_vento(snap, edificio, casos, base_no_primeiro_piso(projeto, edificio),
                           faixa_de_cima_no_pe(projeto, edificio), _hash=_hash and not na_cobertura)
-    if na_cobertura:                       # MET.21c2: a pressão do telhado nas terças, com os cpi
+    if na_cobertura:                       # MET.21c2 e MET.21e: a pressão do telhado nas terças e a da parede nos pilares, com os cpi
         snap, av3 = vcb.com_vento_na_cobertura(edificio, snap, {c.nome: c.angulo for c in casos})
         av2 = av2 + av3
         snap = ct.com_hash(snap) if _hash else snap

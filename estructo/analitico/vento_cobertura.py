@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 
 from estructo.analitico import barras_soltas
 from estructo.analitico import contrato as ct
+from estructo.analitico import vento_paredes as vpa
 from estructo.analitico.desaprumo import VENTO_NA_COBERTURA
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
@@ -66,6 +67,8 @@ class Cobertura:
     inclinacoes: tuple[float, float]         # das águas antes e depois da cumeeira
     coberto: float = 1.0                     # área dos panos em planta ÷ retângulo a × b
     paredes: tuple[float, float, float, float] | None = None        # (t0, t1, s0, s1) dos pilares; fora disso é beiral
+    s0: float = 0.0         # as bordas do telhado, com o beiral
+    s1: float = 0.0
 
     @property
     def v(self) -> tuple[float, float]:
@@ -324,7 +327,7 @@ def _cobertura(edificio, u, tercas, panos, base):
     if h <= 0.0:
         return "terças abaixo do piso mais baixo"
     c = Cobertura(u, forma, max(media), max(lados), min(lados), h, max(x.z for x in tercas) - base, t0, t1, meio, 1 if sobem else -1,
-                  tuple(panos), tuple(media), sum(_em_planta(p) * (p.t1 - p.t0) for p in panos) / (lados[0] * lados[1]), paredes)
+                  tuple(panos), tuple(media), sum(_em_planta(p) * (p.t1 - p.t0) for p in panos) / (lados[0] * lados[1]), paredes, s0, s1)
     try:
         for angulo in (math.atan2(u[1], u[0]), math.atan2(u[0], -u[1])):
             for s in (s0, s1):
@@ -335,8 +338,8 @@ def _cobertura(edificio, u, tercas, panos, base):
 
 
 def _ressalvas(c: Cobertura) -> list[str]:
-    saida = [f"Vento na {c.nome}: junto às bordas a sucção local chega a cpe {_c(vc.cpe_medio(c.forma, c.theta, c.h / c.b))}. Ela não entra no "
-             "pórtico: confira à parte as telhas, as fixações e as terças de borda."]
+    saida = [f"Vento na {c.nome}: na faixa de {_n(faixa_local(c), 1)} m junto às bordas, a sucção local chega a "
+             f"cpe {_c(vc.cpe_medio(c.forma, c.theta, c.h / c.b))}. As terças são verificadas com ela; confira à parte as telhas e as fixações."]
     if c.coberto < COBERTO:
         saida.append(f"Vento na {c.nome}: as terças cobrem {100 * c.coberto:.0f} % do retângulo do telhado. Telhado recortado ou de quatro águas não está nas "
                      "tabelas de planta retangular: confira os coeficientes e se faltam terças.")
@@ -361,9 +364,14 @@ def ligado(edificio) -> bool:
     return pm.e_metalico(edificio) and edificio.vento.cobertura and edificio.vento.informado
 
 
+def com_cpi(edificio) -> bool:
+    """Se os casos de vento se desdobram pelos cpi: pelo telhado, pelas paredes ou pelos dois."""
+    return ligado(edificio) or vpa.ligado(edificio)
+
+
 def avisos_do_edificio(edificio) -> list[str]:
     if not ligado(edificio):
-        return []
+        return vpa.avisos_do_edificio(edificio)
     achadas, avisos = coberturas(edificio)
     for c in achadas:
         avisos += _ressalvas(c)
@@ -371,16 +379,22 @@ def avisos_do_edificio(edificio) -> list[str]:
             avisos.append(f"Vento na {c.nome}: a norma tem coeficientes próprios, em parte maiores, para o vento a 45°. Acrescente esses casos na aba Vento.")
         if any(c.ce(k.angulo).obliquo for k in edificio.vento.casos):
             avisos.append(f"Vento oblíquo na {c.nome}: usados os coeficientes da direção principal mais próxima.")
-    return avisos
+    return avisos + vpa.avisos_do_edificio(edificio)
 
 
 def com_vento_na_cobertura(edificio, snap: ct.AnalysisSnapshot, angulos: dict[str, float]) -> tuple[ct.AnalysisSnapshot, list[str]]:
-    """Desdobra cada caso de vento (`angulos`: nome → rad) pelos cpi e põe a pressão do telhado nas barras das terças."""
-    if not ligado(edificio) or not angulos:
+    """Desdobra cada caso de vento (`angulos`: nome → rad) pelos cpi e põe a pressão do telhado nas barras das terças e a das paredes nos
+    pilares (MET.21e)."""
+    if not com_cpi(edificio) or not angulos:
         return snap, []
-    achadas, avisos = coberturas(edificio)[0], avisos_do_edificio(edificio)
-    if not achadas:
+    achadas, avisos = coberturas(edificio)[0] if ligado(edificio) else [], avisos_do_edificio(edificio)
+    paredes = vpa.Paredes(edificio, snap) if vpa.ligado(edificio) else None
+    if paredes is not None:
+        avisos += paredes.avisos
+    if not achadas and not (paredes and paredes.fachadas):
         return snap, avisos
+    inicio = {round(math.degrees(k.angulo), 6): k.cota_inicial for k in edificio.vento.casos}
+    nos_pilares = list(snap.cargas_concentradas)
     cpis = sorted({edificio.vento.cpi_max, edificio.vento.cpi_min}, reverse=True)
     barras = _barras_das_tercas(snap)
     novos, nodais, cargas = [], [x for x in snap.cargas_nodais if x.caso not in angulos], list(snap.cargas)
@@ -390,11 +404,73 @@ def com_vento_na_cobertura(edificio, snap: ct.AnalysisSnapshot, angulos: dict[st
             continue
         for cpi in cpis:
             nome = nome_com_cpi(caso.id, cpi)
-            novos.append(replace(caso, id=nome, descricao=f"{caso.descricao}; cobertura com cpi = {_c(cpi)}", tipo=cb.VENTO))
+            novos.append(replace(caso, id=nome, descricao=f"{caso.descricao}; pressão interna com cpi = {_c(cpi)}", tipo=cb.VENTO))
             nodais += [replace(x, id=ct.id_curto("CV", nome, x.no), caso=nome) for x in snap.cargas_nodais if x.caso == caso.id]
             for c in achadas:
                 cargas += _cargas(c, pressao_dinamica(edificio, c), nome, angulos[caso.id], cpi, barras)
-    return replace(snap, casos=tuple(novos), cargas_nodais=tuple(nodais), cargas=tuple(cargas), hash=""), avisos
+            if paredes is not None:
+                uniformes, no_no = paredes.cargas(nome, angulos[caso.id], cpi, inicio.get(round(math.degrees(angulos[caso.id]), 6)))
+                cargas += uniformes
+                nos_pilares += no_no
+    return replace(snap, casos=tuple(novos), cargas_nodais=tuple(nodais), cargas=tuple(cargas), cargas_concentradas=tuple(nos_pilares),
+                   hash=""), avisos
+
+
+# --- sucção local (MET.21e, D-3080) ---------------------------------------------------------------------------------
+def faixa_local(c: Cobertura) -> float:
+    """m: a largura da faixa de sucção alta junto às bordas e à cumeeira, o menor entre h e 0,15·b (figura da Tabela 7)."""
+    return min(c.h, 0.15 * c.b)
+
+
+def _na_faixa(p: Pano, a: float, b: float) -> float:
+    """A parte da largura do pano entre `a` e `b` na transversal."""
+    meia = _em_planta(p) / 2
+    return max(0.0, min(p.s + meia, b) - max(p.s - meia, a)) / (2 * meia)
+
+
+def _acrescimos(c: Cobertura, p: Pano, coef: Coeficientes):
+    """(t0, t1, ΔCe médio na largura do pano) da sucção local sobre a do caso de vento; ΔCe negativo."""
+    y, h_b = faixa_local(c), c.h / c.b
+    borda, cumeeira = vc.cpe_medio(c.forma, c.theta, h_b), vc.cpe_medio_na_cumeeira(c.forma, c.theta, h_b)
+    no_beiral = min(1.0, _na_faixa(p, c.s0, c.s0 + y) + _na_faixa(p, c.s1 - y, c.s1))
+    no_alto = min(1.0 - no_beiral, _na_faixa(p, c.s_meio - y, c.s_meio + y)) if cumeeira is not None else 0.0
+    cortes = sorted({c.t0, min(c.t0 + y, c.t1), max(c.t1 - y, c.t0), c.t1})
+    for f0, f1, ce in coef.faixas(p.s):
+        for t0, t1 in zip(cortes, cortes[1:]):
+            a, b = max(p.t0, f0, t0), min(p.t1, f1, t1)
+            if b - a < 1e-6:
+                continue
+            mais = min(0.0, borda - ce)
+            if (a + b) / 2 < c.t0 + y or (a + b) / 2 > c.t1 - y:                 # junto ao oitão, o pano inteiro
+                yield a, b, mais
+            else:
+                yield a, b, no_beiral * mais + (no_alto * min(0.0, cumeeira - ce) if no_alto else 0.0)
+
+
+def com_succao_local(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot | None, dict[str, str]]:
+    """O pórtico só com o que a sucção local acrescenta às terças, um caso por direção de vento, e {caso de vento: caso do acréscimo}. Serve
+    às terças e a mais nenhuma peça (6.1.1). (None, {}) quando não há."""
+    if not ligado(edificio):
+        return None, {}
+    from estructo.analitico.vento import nome_do_caso
+    achadas, barras = coberturas(edificio)[0], _barras_das_tercas(snap)
+    casos, cargas, de_qual = [], [], {}
+    for k in edificio.vento.casos:
+        direcao = nome_do_caso(k.angulo, 0)
+        meus = [x for x in snap.casos if x.tipo == cb.VENTO and x.id.startswith(f"{direcao} ")]
+        if not meus:
+            continue
+        nome, novas = f"{direcao} sucção local", []
+        for c in achadas:
+            novas += _cargas_nas_tercas(c, pressao_dinamica(edificio, c), nome, barras, lambda p, c=c, coef=c.ce(k.angulo): _acrescimos(c, p, coef))
+        if novas:
+            casos.append(replace(meus[0], id=nome, descricao="o que a sucção local acrescenta às terças"))
+            cargas += novas
+            de_qual.update((x.id, nome) for x in meus)
+    if not casos:
+        return None, {}
+    return replace(snap, casos=tuple(casos), cargas=tuple(cargas), cargas_concentradas=(), cargas_nodais=(), cargas_de_superficie=(),
+                   engastamentos=(), deformacoes_impostas=(), hash=""), de_qual
 
 
 def _barras_das_tercas(snap) -> dict[str, list]:
@@ -409,15 +485,22 @@ def _barras_das_tercas(snap) -> dict[str, list]:
 
 
 def _cargas(c: Cobertura, q: float, caso: str, angulo: float, cpi: float, barras) -> list[ct.CargaBarra]:
-    coef, v, juntas = c.ce(angulo), c.v, {}
+    coef = c.ce(angulo)
+    return _cargas_nas_tercas(c, q, caso, barras, lambda p: ((t0, t1, ce - dentro) for t0, t1, ce, dentro in
+                                                             coef.com_beiral(p, cpi, c.fora_da_parede(p, coef))))
+
+
+def _cargas_nas_tercas(c: Cobertura, q: float, caso: str, barras, trechos) -> list[ct.CargaBarra]:
+    """`trechos(pano)`: (t0, t1, coeficiente de pressão para dentro do telhado) ao longo da terça."""
+    v, juntas = c.v, {}
     for p in c.panos:
         cos = 1.0 / math.hypot(1.0, p.rampa)
         normal = (-p.rampa * cos * v[0], -p.rampa * cos * v[1], cos)                 # para fora do telhado
-        fora = c.fora_da_parede(p, coef)
+        pressoes = tuple(trechos(p))
         for barra, pi, pj in barras.get(p.terca_id, ()):
             ti, tj = (x[0] * c.u[0] + x[1] * c.u[1] for x in (pi, pj))
             comp = math.dist(pi, pj)
-            for f0, f1, ce, dentro in coef.com_beiral(p, cpi, fora):
+            for f0, f1, cp in pressoes:
                 a, b = max(p.t0, f0, min(ti, tj)), min(p.t1, f1, max(ti, tj))
                 if b - a < 1e-6:
                     continue
@@ -425,7 +508,7 @@ def _cargas(c: Cobertura, q: float, caso: str, angulo: float, cpi: float, barras
                 trecho = None if xa < 1e-6 and xb > comp - 1e-6 else (ct.arred(xa), ct.arred(xb))
                 soma = juntas.setdefault((barra.id, trecho), [barra, 0.0, 0.0, 0.0])
                 for k in range(3):
-                    soma[k + 1] -= (ce - dentro) * q * p.largura * normal[k]
+                    soma[k + 1] -= cp * q * p.largura * normal[k]
     return [ct.CargaBarra(ct.id_curto("CVC", caso, bid, trecho), caso, bid, tuple(ct.arred(x) for x in soma[1:]),
                           (replace(soma[0].origem[0], papel="carga", motivo=VENTO_NA_COBERTURA),), trecho)
             for (bid, trecho), soma in juntas.items() if any(abs(x) > 1e-9 for x in soma[1:])]
@@ -433,14 +516,15 @@ def _cargas(c: Cobertura, q: float, caso: str, angulo: float, cpi: float, barras
 
 def quadro(edificio) -> list[tuple[str, list[tuple[str, str]]]]:
     """[(telhado e pressão, [(direção do vento, coeficientes)])] para a tela e o relatório."""
-    if not ligado(edificio):
-        return []
     saida = []
-    for c in coberturas(edificio)[0]:
+    for c in coberturas(edificio)[0] if ligado(edificio) else ():
         q = pressao_dinamica(edificio, c)
         titulo = f"{c.nome[0].upper()}{c.nome[1:]}, beiral a {_n(c.h, 1)} m: q = {_n(q, 2)} kN/m²"
         por_texto: dict[str, list[str]] = {}
         for k in edificio.vento.casos:
             por_texto.setdefault(c.ce(k.angulo).texto(), []).append(f"{round(math.degrees(k.angulo), 6):g}°")
-        saida.append((titulo, [(" e ".join(angulos), texto) for texto, angulos in por_texto.items()]))
+        alta, alto = vc.cpe_medio(c.forma, c.theta, c.h / c.b), vc.cpe_medio_na_cumeeira(c.forma, c.theta, c.h / c.b)
+        local = (f"cpe médio {_c(alta)} nas bordas" + (f" e {_c(alto)} na cumeeira" if alto is not None else "")
+                 + f", na faixa de {_n(faixa_local(c), 1)} m")
+        saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", local)]))
     return saida

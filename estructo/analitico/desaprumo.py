@@ -284,21 +284,23 @@ def _nodais_gz(snap, fatores, v_de):
 
 
 VENTO_NA_COBERTURA = "vento na cobertura"
+VENTO_NA_PAREDE = "vento na parede"
 
 
 def sem_cobertura(snap: ct.AnalysisSnapshot, resultados: dict) -> tuple[ct.AnalysisSnapshot, dict]:
     """O pórtico e os resultados com os casos de vento só com o arrasto dos pisos (MET.21c2, D-3078): a pressão do telhado, quase toda
-    vertical, não é o tombamento que o γz mede. Sem carga de telhado, devolve o que recebeu. Os casos de arrasto se resolvem uma vez por
+    vertical, não é o tombamento que o γz mede, e a da parede (MET.21e, D-3081) se equilibra em cada fachada. Sem essas cargas, devolve o que recebeu. Os casos de arrasto se resolvem uma vez por
     pórtico e ficam guardados nele."""
     g = snap.__dict__.get("_sem_cobertura")
     if g is None:
-        do_telhado = lambda x: bool(x.origem) and x.origem[0].motivo == VENTO_NA_COBERTURA  # noqa: E731
-        casos = sorted({x.caso for x in snap.cargas if do_telhado(x)})
+        local = lambda x: bool(x.origem) and x.origem[0].motivo in (VENTO_NA_COBERTURA, VENTO_NA_PAREDE)  # noqa: E731
+        casos = sorted({x.caso for x in snap.cargas if local(x)})
         if not casos:
             g = (None, None)
         else:
             # o hash fica o do pórtico inteiro: os resultados dos outros casos são os dele
-            limpo = replace(snap, cargas=tuple(x for x in snap.cargas if not do_telhado(x)))
+            limpo = replace(snap, cargas=tuple(x for x in snap.cargas if not local(x)),
+                            cargas_concentradas=tuple(x for x in snap.cargas_concentradas if not local(x)))
             feitos, por_carga = {}, {}
             for caso in casos:              # os casos que só diferem no cpi têm o mesmo arrasto
                 chave = tuple(sorted((x.no, x.forca, x.momento) for x in limpo.cargas_nodais if x.caso == caso))

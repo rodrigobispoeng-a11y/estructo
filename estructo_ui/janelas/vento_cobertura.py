@@ -1,4 +1,4 @@
-"""Grupo «Vento na cobertura» da aba Vento, só no edifício metálico (MET.21c2, D-3078)."""
+"""Grupo «Vento na cobertura e nas paredes» da aba Vento, só no edifício metálico (MET.21c2 e MET.21e, D-3078, D-3080 e D-3081)."""
 from __future__ import annotations
 
 import copy
@@ -21,13 +21,17 @@ class GrupoVentoCobertura(QGroupBox):
     alterado = Signal()
 
     def __init__(self, vento: Vento) -> None:
-        super().__init__("Vento na cobertura (terças)")
+        super().__init__("Vento na cobertura e nas paredes")
         self.setObjectName("ventoCobertura")
         caixa = QVBoxLayout(self)
         self.ligado = QCheckBox("Levar a pressão do vento no telhado às terças")
         self.ligado.setObjectName("ventoNaCobertura")
         self.ligado.setChecked(vento.cobertura)
         caixa.addWidget(self.ligado)
+        self.paredes = QCheckBox("Levar a pressão do vento nas paredes aos pilares")
+        self.paredes.setObjectName("ventoNasParedes")
+        self.paredes.setChecked(vento.paredes)
+        caixa.addWidget(self.paredes)
         form = QFormLayout()
         caixa.addLayout(form)
         self.aberturas = QComboBox()
@@ -49,7 +53,8 @@ class GrupoVentoCobertura(QGroupBox):
         self.aberturas.currentIndexChanged.connect(self._escolheu)
         for c in (self.cpi_max, self.cpi_min):
             c.valueChanged.connect(self._digitou)
-        self.ligado.toggled.connect(self._mudou)
+        for c in (self.ligado, self.paredes):
+            c.toggled.connect(self._mudou)
         self._mudou()
 
     @staticmethod
@@ -63,16 +68,17 @@ class GrupoVentoCobertura(QGroupBox):
         c.setValue(valor)
         return c
 
-    def valores(self) -> tuple[bool, float, float]:
-        return self.ligado.isChecked(), round(self.cpi_max.value(), 2), round(self.cpi_min.value(), 2)
+    def valores(self) -> tuple[bool, float, float, bool]:
+        return self.ligado.isChecked(), round(self.cpi_max.value(), 2), round(self.cpi_min.value(), 2), self.paredes.isChecked()
 
     def carregar(self, vento: Vento) -> None:
         for campo, v in ((self.cpi_max, vento.cpi_max), (self.cpi_min, vento.cpi_min)):
             campo.setValue(v)
         self.ligado.setChecked(vento.cobertura)
+        self.paredes.setChecked(vento.paredes)
 
     def _pela_abertura(self) -> None:
-        par = self.valores()[1:]
+        par = self.valores()[1:3]
         k = next((k for k, (_t, v) in enumerate(ABERTURAS) if v == par), len(ABERTURAS))
         antes = self.aberturas.blockSignals(True)
         self.aberturas.setCurrentIndex(k)
@@ -95,26 +101,29 @@ class GrupoVentoCobertura(QGroupBox):
 
     def _mudou(self) -> None:
         for w in (self.aberturas, self.cpi_max, self.cpi_min, self.quadro):
-            w.setEnabled(self.ligado.isChecked())
+            w.setEnabled(self.ligado.isChecked() or self.paredes.isChecked())
         self.alterado.emit()
 
     def mostrar(self, edificio, vento: Vento) -> None:
-        """Os coeficientes do telhado lançado, com o vento da tela."""
-        from estructo.analitico import vento_cobertura as vcb
+        """Os coeficientes do telhado e das paredes lançados, com o vento da tela."""
+        from estructo.analitico import vento_cobertura as vcb, vento_paredes as vpa
         e = copy.copy(edificio)
         e.tipo_estrutura, e.vento = pm.METALICA, vento
-        if not vento.cobertura:
+        if not (vento.cobertura or vento.paredes):
             self.quadro.setText("")
             return
         if vento.cpi_min > vento.cpi_max:
             self.quadro.setText("O cpi menor não pode passar do maior.")
             return
         if not vento.informado:
-            self.quadro.setText("Informe V0 para calcular o vento no telhado.")
+            self.quadro.setText("Informe V0 para calcular o vento no telhado e nas paredes.")
             return
-        partes = []
-        for titulo, linhas in vcb.quadro(e):
-            partes.append(f"<b>{escape(titulo)}</b><br>Ce pela NBR 6123:2023, 6.2:<br>"
-                          + "<br>".join(f"{escape(a)}: {escape(t)}" for a, t in linhas))
-        partes += [escape(a) for a in vcb.coberturas(e)[1]]
-        self.quadro.setText("<br><br>".join(partes) or "Sem terças lançadas: o vento na cobertura aparece aqui depois de lançá-las.")
+        partes = [f"<b>{escape(titulo)}</b><br>Ce pela NBR 6123:2023:<br>" + "<br>".join(f"{escape(a)}: {escape(t)}" for a, t in linhas)
+                  for titulo, linhas in (*vcb.quadro(e), *vpa.quadro(e))]
+        if vento.cobertura:
+            achadas, avisos = vcb.coberturas(e)
+            partes += [escape(a) for a in avisos]
+            if not achadas and not avisos:
+                partes.append("Sem terças lançadas: o vento na cobertura aparece aqui depois de lançá-las.")
+        partes += [escape(a) for a in vpa.paredes(e)[1]] if vento.paredes else []
+        self.quadro.setText("<br><br>".join(partes))

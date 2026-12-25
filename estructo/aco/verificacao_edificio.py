@@ -16,6 +16,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo import resultados_grupos as rgp
+from estructo.aco import altura_variavel as av
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import monossimetricas as mono
@@ -54,7 +55,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
-                   **{f: "metalicas_perfil_soldado" for f in pf.SOLDADO.values()}}
+                   **{f: "metalicas_perfil_soldado" for f in (*pf.SOLDADO.values(), pf.VARIAVEL)}}
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -251,7 +252,7 @@ class _Pecas:
     def _partir(self, bs, corta) -> list[list]:
         partes = [[bs[0]]]
         for a, b in zip(bs, bs[1:]):
-            if corta(b.no_i) or corta(a.no_j) or a.secao_id != b.secao_id:
+            if corta(b.no_i) or corta(a.no_j) or self.perfil[a.secao_id] != self.perfil[b.secao_id]:
                 partes.append([])
             partes[-1].append(b)
         return partes
@@ -397,7 +398,7 @@ class _Pecas:
                 lances[nome].append(x[b] - x[a] if b is not None else K_FLAMBAGEM[BALANCO] * (x[-1] - x[a]))
         partes, atual = [], [0]
         for k in range(1, len(bs)):
-            if bs[k].secao_id != bs[k - 1].secao_id or dono(bs[k]) != dono(bs[k - 1]) or any(
+            if self.perfil[bs[k].secao_id] != self.perfil[bs[k - 1].secao_id] or dono(bs[k]) != dono(bs[k - 1]) or any(
                     self.funcao(o) not in bm.NAO_CRUZAM for o in self.outras(nos[k], *ids)):
                 partes.append(atual)
                 atual = []
@@ -562,6 +563,11 @@ def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: b
 
 def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
+    if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
+        pior, de, ate = _Pior(), *(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
+        av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
+                     ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA)
+        return pior, []
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
@@ -818,6 +824,9 @@ class Verificador:
             ks = [onde.get(b.id) for b in q.banzos]
             if None in ks:
                 self.conjuntos.append((None, q, "falta banzo no pórtico", [], []))
+                continue
+            if any(pf.perfil(b.perfil).alturas for b in q.banzos):
+                self.conjuntos.append((None, q, "banzo de altura variável: fora do cálculo do pilar treliçado", ks, []))
                 continue
             presos, livre = self._travamentos(q, ks)
             try:

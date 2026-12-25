@@ -280,8 +280,8 @@ class _Gerador:
         self.materiais.setdefault(aco.MATERIAL, aco.material())
         return aco.MATERIAL
 
-    def secao_de_aco(self, nome: str) -> str:
-        s = aco.secao(nome)
+    def secao_de_aco(self, nome: str, t: float | None = None) -> str:
+        s = aco.secao(nome, t)
         self.secoes.setdefault(s.id, s)
         return s.id
 

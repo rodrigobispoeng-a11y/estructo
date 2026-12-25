@@ -105,12 +105,23 @@ class Trecho:
     b: tuple
     na: tuple
     nb: tuple
+    t0: float = 0.0                  # as frações da barra em `a` e em `b`: a altura variável muda entre elas (AS.4b)
+    t1: float = 1.0
+
+
+def eixos_do_trecho(barra, t: Trecho) -> tuple:
+    """Os eixos locais do trecho. Na altura variável são os da linha lançada: as seções ficam no esquadro dela, e o eixo de `a` a `b`, inclinado,
+    só diz onde está o meio de cada uma."""
+    from estructo.modelo.barras_metalicas import eixos_locais
+    from estructo.modelo.perfis_metalicos import perfil
+    return eixos_locais(barra.inicio, barra.fim, barra.angulo) if perfil(barra.perfil).alturas else eixos_locais(t.a, t.b, barra.angulo)
 
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira, na posição dela em relação à linha (MET.32), ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem
     o que as ligações cortam (MET.28)."""
-    from estructo.modelo.barras_metalicas import eixo_montado
+    from estructo.modelo.barras_metalicas import eixo_montado, eixos_locais
+    from estructo.modelo.perfis_metalicos import catalogo
     a, b = (np.array(p, float) for p in eixo_montado(barra))
     if x is not None and x.desvios:
         a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
@@ -118,7 +129,8 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
     if L <= pg.TOL:
         return []
     d = (b - a) / L
-    reta = tuple(d.tolist())
+    p = catalogo().get(barra.perfil)
+    reta = tuple(d.tolist()) if p is None or not p.alturas else tuple(eixos_locais(barra.inicio, barra.fim)[0])
     if x is None or not x.cortes:
         return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta)]
     limites = []
@@ -136,7 +148,7 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
             s, ns = s1, n1
     if L - s > SOBRA:
         saida.append((s, L, ns, reta))
-    return [Trecho(tuple((a + p * d).tolist()), tuple((a + q * d).tolist()), n0, n1) for p, q, n0, n1 in saida]
+    return [Trecho(tuple((a + p * d).tolist()), tuple((a + q * d).tolist()), n0, n1, p / L, q / L) for p, q, n0, n1 in saida]
 
 
 @lru_cache(maxsize=512)
@@ -168,24 +180,44 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo import barras_metalicas as bm
     from estructo.modelo.ligacoes_modelo import dos_perfis
-    from estructo.modelo.perfis_metalicos import catalogo
+    from estructo.modelo.perfis_metalicos import catalogo, na_altura
     p = catalogo().get(barra.perfil)
     if p is None or barra.comprimento <= pg.TOL:
         return []
     secao, faces, ao_contrario, arestas, area = _reta(p)
+    if p.alturas:                                            # a volta do contorno é a mesma em qualquer altura
+        area = _reta(na_altura(p, 0.5))[4]
     pav = bm.pavimento_da_barra(edificio, barra)
     saida = []
     for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
-        x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo)
-        fora, eixo = secao @ np.array([largura, altura], float), np.array(x, float)
-        pontos = [np.array(ponta, float) + fora - np.outer(fora @ np.array(normal, float) / float(eixo @ np.array(normal, float)), eixo)      # até o plano do corte
-                  for ponta, normal in ((t.a, t.na), (t.b, t.nb))]
+        x, largura, altura = eixos_do_trecho(barra, t)
+        if p.alturas:
+            pontos = _ate_os_cortes(t, *(np.array(ponta, float) + _reta(na_altura(p, f))[0] @ np.array([largura, altura], float)
+                                         for ponta, f in ((t.a, t.t0), (t.b, t.t1))))
+        else:
+            fora, eixo = secao @ np.array([largura, altura], float), np.array(x, float)
+            pontos = [np.array(ponta, float) + fora - np.outer(fora @ np.array(normal, float) / float(eixo @ np.array(normal, float)), eixo)      # até o plano do corte
+                      for ponta, normal in ((t.a, t.na), (t.b, t.nb))]
         vertices = tuple(map(tuple, np.concatenate(pontos).tolist()))
         direto = sum(a * b for a, b in zip(bm._vetorial(largura, altura), x)) > 0.0
         zs = [v[2] for v in vertices]
         saida.append(SolidoMalha(f"{barra.id}:{pav}:{k}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
                                  vertices=vertices, triangulos=faces if direto else ao_contrario, arestas=arestas, cor=COR_ACO,
-                                 volume_exato=area * math.dist(t.a, t.b), nome=barra.nome))
+                                 volume_exato=_area_media(p, t, area) * float(np.dot(np.subtract(t.b, t.a), x)), nome=barra.nome))
+    return saida
+
+
+def _area_media(p, t: Trecho, area: float) -> float:
+    from estructo.modelo.perfis_metalicos import na_altura
+    return _reta(na_altura(p, (t.t0 + t.t1) / 2))[4] if p.alturas and (t.t0, t.t1) != (0.0, 1.0) else area
+
+
+def _ate_os_cortes(t: Trecho, comeco: np.ndarray, fim: np.ndarray) -> list[np.ndarray]:
+    """Os vértices das duas pontas, cada um levado pela aresta dele até o plano do corte da ponta (AS.4b)."""
+    aresta, saida = fim - comeco, []
+    for pontos, ponta, normal in ((comeco, t.a, t.na), (fim, t.b, t.nb)):
+        n = np.array(normal, float)
+        saida.append(pontos - ((pontos - np.array(ponta, float)) @ n / (aresta @ n))[:, None] * aresta)
     return saida
 
 

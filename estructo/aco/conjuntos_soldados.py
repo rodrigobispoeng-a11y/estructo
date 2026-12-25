@@ -73,7 +73,7 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
                     na_ponta = np.abs(f[:, 0] - s) < 1e-6
                     f[na_ponta, 0] = eixo - (n[1] * f[na_ponta, 1] + n[2] * f[na_ponta, 2]) / n[0]
         vazios += [(len(faces) + k, r) for k, r in aneis]
-        faces += novas
+        faces += [c.afunilado(f) for f in novas]
     return faces, vazios
 
 

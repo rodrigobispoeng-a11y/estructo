@@ -219,6 +219,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
+        if p.perfil and catalogo()[x].alturas:
+            raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:
             if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or p.inteiro and x != int(x):
                 raise ConjuntoInvalido(f"{p.rotulo}: valor inválido")

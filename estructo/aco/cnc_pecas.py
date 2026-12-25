@@ -409,6 +409,8 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     """(a peça, o que não coube no arquivo). `furos`: [(ponto, direção, ø, distância de cada face furada ao ponto...)]. `massa` (kg/m): do
     perfil fora do catálogo."""
     q, avisos = perfil_pelo_nome(nome, massa), []
+    if q.alturas:                                            # AS.4b: o DSTV só descreve o I de altura constante
+        raise SemNC("perfil soldado de altura variável: corta-se em chapas, que ainda não saem no arquivo")
     dentro: dict[int, list] = {}
     for k, anel in vazios:
         dentro.setdefault(k, []).append(np.asarray(anel, float))

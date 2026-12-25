@@ -2818,10 +2818,10 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     from estructo.modelo.perfis_metalicos import catalogo
     if not barra.perfil:
         return []
-    p = catalogo().get(barra.perfil)
-    if p is not None:
-        return [] if p.forma != "2L" else [Problema(ERRO, f"{base}.perfil", f"{nome}: a dupla cantoneira só se lança como barra, não como viga "
-                                                    "nem pilar.")]
+    if barra.perfil in catalogo():
+        from estructo.modelo.barras_de_aco import so_de_barra
+        recusa = so_de_barra(barra.perfil)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {recusa}.")] if recusa else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 

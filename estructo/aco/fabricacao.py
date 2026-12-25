@@ -145,6 +145,7 @@ class Conjunto:
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
+    alturas: tuple = ()          # AS.4b: na altura variável, (altura, v do meio da seção) em `s0` e em `s1`
 
     @property
     def comprimento(self) -> float:
@@ -156,8 +157,39 @@ class Conjunto:
         return (min([self.s0, *(p.caixa[0] for p in self.partes)]), max([self.s1, *(p.caixa[1] for p in self.partes)]))
 
     @property
+    def seccao_media(self) -> pf.Perfil:
+        """O perfil ou, na altura variável, o da altura média da peça, que dá o peso e a pintura."""
+        p = pf.perfil(self.perfil)
+        if not p.alturas:
+            return p
+        (h0, _c0), (h1, _c1) = self.variacao
+        return pf.na_altura(replace(p, alturas=(h0, h1)), 0.5)
+
+    @property
+    def variacao(self) -> tuple:
+        """`alturas`; na peça que não as traz (a barra de treliça), as do perfil inteiro. Vazio na altura constante."""
+        return self.alturas or tuple((h, 0.0) for h in pf.perfil(self.perfil).alturas)
+
+    def em(self, s: float) -> tuple[float, float]:
+        """(altura, v do meio) da seção variável na abscissa `s`."""
+        (h0, c0), (h1, c1) = self.variacao
+        t = (s - self.s0) / self.comprimento
+        return h0 + (h1 - h0) * t, c0 + (c1 - c0) * t
+
+    def afunilado(self, pontos):
+        """Os pontos (s, u, v) da peça com a maior altura constante levados à altura de cada seção: a mesa acompanha a inclinação e a alma
+        encolhe. Sem mudança no perfil de altura constante."""
+        if not self.variacao:
+            return pontos
+        import numpy as np
+        p = np.array(pontos, float)
+        h, c = self.em(p[..., 0])
+        p[..., 2] = c + np.sign(p[..., 2]) * (h / 2 - (pf.perfil(self.perfil).h / 2 - np.abs(p[..., 2])))
+        return p
+
+    @property
     def peso_do_perfil(self) -> float:
-        return pf.perfil(self.perfil).massa * self.comprimento / 1000.0
+        return self.seccao_media.massa * self.comprimento / 1000.0
 
     @property
     def peso(self) -> float:
@@ -165,7 +197,7 @@ class Conjunto:
 
     @property
     def pintura(self) -> float:
-        return perimetro(self.perfil) * self.comprimento / 1000.0 + sum(p.chapa.pintura for p in self.partes)
+        return perimetro_da_secao(self.seccao_media) * self.comprimento / 1000.0 + sum(p.chapa.pintura for p in self.partes)
 
     def ponto(self, s: float, u: float, v: float) -> tuple[float, float, float]:
         o, es, eu, ev = self.origem
@@ -188,7 +220,9 @@ class Conjunto:
         o, es, eu, ev = self.origem
         neg = lambda e: tuple(-x for x in e)
         origem = (self.ponto(a + b, 0.0, 0.0), neg(es), neg(eu), ev) if k == 1 else (o, es, neg(eu), neg(ev))
+        alturas = tuple((h, fv * c) for h, c in self.variacao)
         return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem,
+                       perfil=pf.invertido(self.perfil) if k == 1 else self.perfil, alturas=alturas[::-1] if k == 1 else alturas,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
                        recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes))
@@ -201,7 +235,8 @@ class Conjunto:
 
         def furo(f):
             return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)
-        return (self.elemento, self.funcao, self.perfil, self.aco, n(self.s0 - a), n(self.s1 - a),
+        return (self.elemento, self.funcao, self.perfil, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
+                n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
                 tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)))
@@ -209,12 +244,16 @@ class Conjunto:
     @property
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
-        return min(self._virado(k)._chave() for k in (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0)))
+        return min(self._virado(k)._chave() for k in ((0, 1, 2) if self.variacao else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
 
 
 def perimetro(nome: str) -> float:
     """m, o contorno de fora da seção; na dupla cantoneira, o das duas."""
-    return sum(math.dist(a, b) for c in pf.contornos(pf.perfil(nome)) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]))
+    return perimetro_da_secao(pf.na_altura(pf.perfil(nome), 0.5))
+
+
+def perimetro_da_secao(p: pf.Perfil) -> float:
+    return sum(math.dist(a, b) for c in pf.contornos(p) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]))
 
 
 @dataclass
@@ -879,7 +918,7 @@ class _Montador:
     def montar_barras(self) -> None:
         """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162) ou como as ligações do modelo as
         cortam (MET.28)."""
-        from estructo.geometria.solidos_metalicos import trechos_da_barra
+        from estructo.geometria.solidos_metalicos import eixos_do_trecho, trechos_da_barra
         por_id = {b.id: b for b in self.e.barras_metalicas}
         nas_trelicas: set[str] = set()
         for c in self.e.conjuntos_metalicos:
@@ -898,18 +937,23 @@ class _Montador:
                 continue
             x = self.ligadas.get(b.id)
             for t in trechos_da_barra(b, x):
-                es, eu, ev = bm.eixos_locais(t.a, t.b, b.angulo)
+                es, eu, ev = eixos_do_trecho(b, t)
+                p, reta = pf.perfil(b.perfil), [1000 * (q - r) for q, r in zip(t.b, t.a)]
+                comprimento, alturas = math.dist(t.a, t.b) * 1000, ()
+                if p.alturas:                                # AS.4b: `s` corre na linha lançada, e o meio da seção se afasta dela
+                    comprimento = _esc(reta, es)
+                    alturas = ((pf.na_altura(p, t.t0).h, 0.0), (pf.na_altura(p, t.t1).h, _esc(reta, ev)))
                 R = [es, eu, ev]
                 # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
                 normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
-                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(b.perfil)))) if abs(n[0]) < 0.99999 else 0.0
+                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(p))) if abs(n[0]) < 0.99999 else 0.0
                           for k, n in ((-1, normais[0]), (1, normais[1]))]
                 prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
-                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
+                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), -sobras[0], comprimento + sobras[1],
                                              recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                              1000 * r[3]) for r in (x.recortes if x else ())),
                                              funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),
-                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras))))
+                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas))
 
     # -- marcas
     def montar(self) -> Fabricacao:

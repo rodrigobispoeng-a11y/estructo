@@ -36,6 +36,7 @@ class PrismaDeAco:
     nome: str = field(default="", compare=False)     # o perfil
     n0: tuple | None = field(default=None, compare=False)      # a normal do corte em cada ponta, nos eixos da peça; None: no esquadro (MET.28)
     n1: tuple | None = field(default=None, compare=False)
+    secao1: tuple = ()                               # AS.4b: o contorno em `s1`, com os mesmos vértices, na altura variável
 
     def local(self, p) -> np.ndarray:
         return (np.asarray(p, float) - self.origem) @ self.R
@@ -44,8 +45,8 @@ class PrismaDeAco:
     def faces(self) -> list[np.ndarray]:
         """Os polígonos da superfície, nos eixos do edifício (o tubo, fechado na ponta)."""
         n = len(self.secao)
-        a, b = (np.array([(s - ((c[1] * u + c[2] * v) / c[0] if c else 0.0), u, v) for u, v in self.secao])
-                for s, c in ((self.s0, self.n0), (self.s1, self.n1)))
+        a, b = (np.array([(s - ((c[1] * u + c[2] * v) / c[0] if c else 0.0), u, v) for u, v in q])
+                for s, c, q in ((self.s0, self.n0, self.secao), (self.s1, self.n1, self.secao1 or self.secao)))
         locais = [a, b, *(np.array([a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]]) for i in range(n))]
         return [f @ self.R.T + self.origem for f in locais]
 
@@ -59,6 +60,13 @@ class PrismaDeAco:
         from shapely.geometry import Polygon
         return Polygon(self.secao, [self.vazio] if self.vazio else [])
 
+    def _poligono_em(self, s: float):
+        if not self.secao1:
+            return self.poligono
+        from shapely.geometry import Polygon
+        t = min(1.0, max(0.0, (s - self.s0) / (self.s1 - self.s0)))
+        return Polygon(np.array(self.secao) * (1.0 - t) + np.array(self.secao1) * t)
+
     def trechos(self, p, d) -> list[tuple[float, float]]:
         """Onde a reta p + t·d passa por dentro da peça: [(t0, t1)]."""
         from shapely.geometry import LineString, Point
@@ -69,10 +77,11 @@ class PrismaDeAco:
         elif not self.s0 <= q[0] <= self.s1:
             return []
         no_plano = math.hypot(w[1], w[2])
+        poligono = self._poligono_em(q[0])                   # o parafuso é quase perpendicular ao eixo: a seção é a do ponto dado
         if no_plano < 1e-6:
-            return [(t0, t1)] if self.poligono.contains(Point(q[1], q[2])) else []
+            return [(t0, t1)] if poligono.contains(Point(q[1], q[2])) else []
         a, b = (q[1:] + t * w[1:] for t in (t0, t1))
-        corte = self.poligono.intersection(LineString([a, b]))
+        corte = poligono.intersection(LineString([a, b]))
         partes = [g for g in getattr(corte, "geoms", [corte]) if g.geom_type == "LineString" and g.length > 1e-7]
         saida = []
         for g in partes:
@@ -90,9 +99,9 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     cortam (MET.28)."""
     from estructo.aco.fabricacao import _retas_da_viga
     from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
-    from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, trechos_da_barra
+    from estructo.geometria.solidos_metalicos import das_vigas, do_pilar, eixos_do_trecho, trechos_da_barra
     from estructo.modelo.ligacoes_modelo import dos_perfis
-    from estructo.modelo.perfis_metalicos import catalogo, contornos
+    from estructo.modelo.perfis_metalicos import catalogo, contorno, contornos, na_altura
     cat = catalogo()
     ligadas = {} if inteiras else dos_perfis(edificio)
 
@@ -132,7 +141,12 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     for b in edificio.barras_metalicas:
         if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5):
             for t in trechos_da_barra(b, ligadas.get(b.id)):
-                R = np.column_stack(bm.eixos_locais(t.a, t.b, b.angulo))
+                R = np.column_stack(eixos_do_trecho(b, t))
+                if cat[b.perfil].alturas:                    # AS.4b
+                    fim = (np.array(t.b, float) - t.a) @ R
+                    pontas = [tuple((u, v + d) for u, v in contorno(na_altura(cat[b.perfil], f))) for f, d in ((t.t0, 0.0), (t.t1, fim[2]))]
+                    saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, pontas[0], 0.0, float(fim[0]), (), b.perfil, secao1=pontas[1]))
+                    continue
                 n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
                 saida += [PrismaDeAco(b.id, np.array(t.a, float), R, cs, 0.0, math.dist(t.a, t.b), vz, b.perfil, n0, n1)
                           for cs, vz in corpos(b.perfil)]

@@ -282,6 +282,8 @@ def _arestas(c: fb.Conjunto):
         saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
         saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
+    if c.variacao:                                                                   # AS.4b
+        saida = [(*map(tuple, c.afunilado([a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida
 
 

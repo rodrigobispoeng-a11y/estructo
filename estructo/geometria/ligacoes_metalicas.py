@@ -146,6 +146,8 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto. A viga inclinada se lança como barra (D-3204)")
             if pf.perfil(self.de[i][0].nome).forma == "2L":
                 raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
+            if pf.perfil(self.de[i][0].nome).alturas:
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: as ligações dela ainda não existem (D-3504)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome

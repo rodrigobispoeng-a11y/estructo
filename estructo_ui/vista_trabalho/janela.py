@@ -241,7 +241,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.campos["perfil"].setMinimumWidth(150)
         self.campos["angulo"].setFixedWidth(90)
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
-                                       "pavimento vira viga, e o resto vira barra. A dupla cantoneira é sempre barra. Só barra: tudo vira barra.")
+                                       "pavimento vira viga, e o resto vira barra. A dupla cantoneira e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
                                            "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
@@ -250,6 +250,12 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             rotulo = QLabel(f"  {texto} ")
             barra.addWidget(rotulo)
             barra.addWidget(self.campos[chave])
+            if chave == "perfil":                            # AS.4b: a série sem tabela
+                botao = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")
+                botao.clicked.connect(self.editar_medidas)
+                self.acao_medidas = barra.addWidget(botao)
+        self.campos["perfil"].escolhaAlterada.connect(self._mostrar_medidas)
+        self._mostrar_medidas()
         self.botao_aplicar = QToolButton(text="Aplicar aos escolhidos", enabled=False,
                                          toolTip="Leva a série e o perfil acima aos elementos escolhidos; nas barras, também a "
                                                  "função, os extremos e o giro.")
@@ -263,6 +269,26 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             botao.clicked.connect(funcao)
             barra.addWidget(botao)
         return barra
+
+    def _mostrar_medidas(self, _valor=None) -> None:
+        self.acao_medidas.setVisible(self.campos["familia"].valor() in ba.COM_MEDIDAS)
+
+    def editar_medidas(self) -> None:
+        from estructo_ui.janelas.perfil_variavel import JanelaPerfilVariavel
+        janela = JanelaPerfilVariavel(self.campos["perfil"].valor(), self)
+        if janela.exec():
+            self.definir_perfil(janela.nome())
+
+    def definir_perfil(self, nome: str) -> None:
+        """O perfil das próximas peças."""
+        self._mostrar_perfil(nome)
+        self.campos["perfil"].escolhaAlterada.emit(nome)
+
+    def _mostrar_perfil(self, nome: str) -> None:
+        familia = ba.familia_de(nome)
+        self.campos["familia"].definir_valor(familia)
+        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.opcoes_da_familia(familia, nome)], nome)
+        self._mostrar_medidas()
 
     def _botoes_da_vista(self) -> QHBoxLayout:
         linha = QHBoxLayout()
@@ -882,9 +908,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return
         perfil = obj.lances[0].perfil if tipo == "Pilar" and obj.lances else getattr(obj, "perfil", "")
         if perfil:
-            familia = ba.familia_de(perfil)
-            self.campos["familia"].definir_valor(familia)
-            self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], perfil)
+            self._mostrar_perfil(perfil)
         if tipo == "BarraMetalica":
             self.campos["funcao"].definir_valor(obj.funcao)
             self.campos["extremos"].definir_valor(SO_TRACAO if obj.so_tracao else int(obj.articulada_inicio and obj.articulada_fim))

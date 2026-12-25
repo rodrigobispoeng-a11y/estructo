@@ -147,8 +147,9 @@ class _Envio:
         self.por(p, p.id, "Pilar", dados)
 
     def composto(self, x, perfil: str) -> bool:
-        """AS.4a: a dupla cantoneira e os caixões não têm perfil paramétrico no Tekla. Ficam fora, com aviso."""
-        if tp.pm.perfil(perfil).forma.startswith("2"):
+        """AS.4a: a dupla cantoneira, os caixões e o I de altura variável (AS.4b) não têm aqui o perfil do Tekla. Ficam fora, com aviso."""
+        p = tp.pm.perfil(perfil)
+        if p.alturas or p.forma.startswith("2"):
             self.compostos[x.id] = x.nome
             return True
         return False
@@ -446,7 +447,7 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.fora.items())) + ".")
     if envio.compostos:
         nomes = sorted(set(envio.compostos.values()))
-        envio.avisos.append("Não foram ao Tekla (perfil composto, que ele não tem no catálogo): " + ", ".join(nomes[:12])
+        envio.avisos.append("Não foram ao Tekla (perfil composto ou de altura variável, sem equivalente no envio): " + ", ".join(nomes[:12])
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.inteiras:
         envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "

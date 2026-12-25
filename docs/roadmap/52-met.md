@@ -45,8 +45,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas. Pronto com emenda, T e efeito de
   alavanca contra a conta da norma (D-3052; provado também com a chapa de topo do CYPE Connect)
 - [ ] MET.12b Protensão e atrito nos parafusos; rasgamento em bloco; segundo caso do CYPE Connect e a solda da mesa comprimida (D-3052)
-- [ ] MET.13 Calculadora «Ligação metálica»: barras que chegam ao nó, chapas, cortes, parafusos e soldas; malha automática; tensões e deformação
-  plástica em cores; tabela por chapa, parafuso e solda; memória em PDF. Pronto com ok visual
+- [x] MET.13 Calculadora «Ligação metálica» (Ferramentas, grupo Aço e unidades): cinco modelos, árvore de barras, esforços e operações, medidas
+  sugeridas, malha automática, vista 3D com verificação geral, deformação plástica, tensão, deslocamento e forças nos parafusos, tabelas por
+  chapa, parafuso e solda com a conta e memorial em PDF
+- [ ] MET.13b Detalhe da ligação em DXF e cortes ou enrijecedores livres na calculadora
 - [ ] MET.14 Modelos prontos (chapa de topo, viga soldada, chapa simples e emendas já calculam, `ligacao_tipos.py`): chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
 - [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
 
@@ -66,7 +68,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20c1 Vistas de trabalho em qualquer plano (pavimento, eixo, alinhamento, dois e três pontos, paralela) e barras de aço em
       qualquer posição lançadas nelas, no 3D e no IFC (pedido do Eng. Rodrigo, 25/12/2026; referências: CYPE 3D e SCIA Engineer; D-3073)
 - [x] MET.20c2 As barras em qualquer posição no pórtico, no peso próprio, com carga por metro e nos esforços (D-3074)
-- [ ] MET.21 Verificação no processamento global, aproveitamento em cores na planta e no 3D, relatório; importar e enviar ao TQS
+- [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
+- [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
+- [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)
+- [ ] MET.21c2 Vento na cobertura e nas terças, com pressão interna (NBR 6123:2023)
+- [ ] MET.21d Importar e enviar ao TQS
 
 **G. Pranchas**
 

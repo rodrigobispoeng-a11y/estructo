@@ -109,6 +109,13 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
                         motivo = ""
                 add(ERRO, "Blocos", nomes.get(getattr(b, "pavimento_id", ""), ""), b.nome,
                     motivo or "o bloco não atende (ver Central)")
+    if getattr(r, "metalicas", None) is not None:             # MET.21
+        from estructo.aco import relatorio as ra
+        nomes_aco = {x.id: x.nome for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas),
+                                            *edificio.barras_metalicas)}
+        for a in ra.avisos_dos_perfis(None, edificio, r.metalicas):
+            add({ra.NAO_ATENDE: ERRO, ra.NAO_VERIFICADO: SEM_DIMENSIONAMENTO}.get(a.codigo, AVISO), "Perfis de aço", "",
+                nomes_aco.get(a.elemento_id, ""), a.mensagem)
     muros = {m.id: (m.nome, p.nome) for p in edificio.pavimentos for m in getattr(p, "muros", None) or []}
     for muro_id, res in r.muros.items():
         if res.erro:

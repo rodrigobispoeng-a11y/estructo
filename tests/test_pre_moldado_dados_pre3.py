@@ -140,14 +140,14 @@ def test_moldado_no_local_mantem_a_assinatura_e_o_hash_de_antes():
     e = _edificio(pm.MOLDADA_NO_LOCAL)
     p = _projeto(e)
     dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo", "barras_metalicas")
-    crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith("pre_moldados_")), key=lambda d: d["id"])
+    crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith(("pre_moldados_", "metalicas_"))), key=lambda d: d["id"])
     antes = prc._resumo([dados, [], crit])
     assert prc.assinatura_edificio(e, p.criterios) == antes
     hash_antes = revisoes.calcular_hash(p, e)
     e.pre_moldado.viga.fck = 60.0                                  # guardado, mas nada o lê
     assert prc.assinatura_edificio(e, p.criterios) == antes and revisoes.calcular_hash(p, e) == hash_antes
     # projeto gravado antes dos critérios novos: a abertura os acrescenta e a assinatura e o hash gravados valem
-    p.criterios = [c for c in p.criterios if not c.chave.startswith("pre_moldados_")]
+    p.criterios = [c for c in p.criterios if not c.chave.startswith(("pre_moldados_", "metalicas_"))]
     assert prc.assinatura_edificio(e, p.criterios) == antes and revisoes.calcular_hash(p, e) == hash_antes
     e.tipo_estrutura = pm.PRE_MOLDADA
     assert prc.assinatura_edificio(e, p.criterios) != antes and revisoes.calcular_hash(p, e) != hash_antes

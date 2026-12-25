@@ -367,7 +367,7 @@ def _pavimentos_do_pilar(edificio, z0: float, z1: float) -> tuple[str, str] | No
 
 
 def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str = bm.FUNCOES[0], angulo: float = 0.0,
-           articulada: bool = False, padroes=()) -> cm.Diferenca:
+           articulada: bool = False, so_tracao: bool = False, padroes=()) -> cm.Diferenca:
     """A diferença que lança o perfil de `a` a `b` (x, y e cota). `angulo` em rad."""
     from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
     a, b = (tuple(round(float(c), 6) for c in p) for p in (a, b))
@@ -395,7 +395,7 @@ def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str =
         if min(math.dist(a, x.inicio) + math.dist(b, x.fim), math.dist(a, x.fim) + math.dist(b, x.inicio)) < 0.01:
             raise cm.ComandoRecusado(f"a barra {x.nome} já está nesse lugar")
     return cm.criar(edificio, bm.BarraMetalica(bm.proximo_nome(edificio), inicio=a, fim=b, perfil=perfil, funcao=funcao,
-                                               angulo=angulo, articulada_inicio=articulada, articulada_fim=articulada))
+                                               angulo=angulo, articulada_inicio=articulada, articulada_fim=articulada, so_tracao=so_tracao))
 
 
 def _pilar_ali(edificio, a, b):

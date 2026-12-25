@@ -26,7 +26,7 @@ FORA_IDS = frozenset({
 FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensionamento.lajes.",
                  "dimensionamento.outros.", "dimensionamento.protensao.", "protensao.", "protensao_isolada.", "piscinas.")
 
-SO_NO_METALICO = frozenset({"metalica.vista_trabalho"})      # MET.20c
+SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.otimizar_perfis"})      # MET.20c e MET.21b
 
 
 def fora(ids) -> frozenset[str]:

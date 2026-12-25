@@ -455,6 +455,16 @@ def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
     return _diferenca(edificio, pares)
 
 
+def mexidas(edificio, ids) -> set[str]:
+    """Das ligações `ids`, as que já não têm no modelo as peças que elas geram: alguém trocou, tirou ou moveu uma chapa, um parafuso ou uma solda."""
+    alvo = [x for x in edificio.ligacoes_metalicas if x.id in ids]
+    if not alvo:
+        return set()
+    criados, alterados, apagados = _refeitas(edificio, alvo)
+    mudaram = {e.id for e in (*alterados, *apagados)}
+    return {x.id for x in alvo if x.id in mudaram or mudaram.intersection(x.criadas.values())}
+
+
 def _depois(edificio, dif):
     """O edifício com a diferença aplicada, sem copiar o que não muda."""
     novo = copy.copy(edificio)

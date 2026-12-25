@@ -721,7 +721,7 @@ def _corpos_da_torre(cena: mc.Cena, t: Torre) -> list:
     perto = lambda q: any((a < q).all() and (q < b).all() for a, b in caixas)                             # noqa: E731
     junto = lambda corpos: [c for c in corpos if perto((c.caixa[0] + c.caixa[1]) / 2)]                    # noqa: E731
     blocos = [*(b for b, _p in _blocos(cena, t.pilares)), *(b for b in cena.blocos if any(_sob(b, e) for e in t.escadas))]
-    return [*(c for p in t.pecas for c in p.corpos), *blocos, *junto(cena.grouts), *junto(cena.arruelas), *junto(cena.porcas),
+    return [*(c for p in t.pecas for c in p.corpos), *blocos, *junto(cena.grouts), *junto(cena.arruelas), *junto(cena.porcas), *junto(cena.ancoras),
             *mp.miudos([b for b in cena.parafusos if b.pecas and all(id(p) in meus for p in b.pecas)], [c for c in cena.chumbadores if perto(c.eixo[0])])]
 
 

@@ -85,7 +85,7 @@ def linhas_da_perspectiva(f: _Folha, corpos, x, y, furos=()) -> None:
 def da_perspectiva(cena: mc.Cena) -> list:
     """Tudo, menos as lajes, que esconderiam a estrutura."""
     return [*(c for p in cena.pecas for c in p.corpos), *cena.blocos, *cena.grouts, *miudos(cena.parafusos, cena.chumbadores),
-            *cena.arruelas, *cena.porcas]
+            *cena.arruelas, *cena.porcas, *cena.ancoras]
 
 
 def miudos(parafusos, chumbadores) -> list:

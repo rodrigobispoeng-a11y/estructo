@@ -29,6 +29,11 @@ ELEMENTO = "Ancoragem"
 NULA = 0.01                                                 # kN
 
 
+def pino_de_dobramento(d: float, fyb: float) -> float:
+    """mm, o diâmetro interno da dobra (NBR 6118, 9.4.2.3, conforme o aço)."""
+    return d * ((8 if fyb >= 500 else 5) if d >= 20 else 5 if fyb >= 500 else 4)
+
+
 @dataclass(frozen=True)
 class Parabolt:
     """Valores de avaliação técnica: mm e kN, concreto C20/25."""
@@ -75,7 +80,7 @@ class Ancoragem:
     @property
     def pino(self) -> float:
         """Diâmetro interno da dobra do gancho (NBR 6118, 9.4.2.3, conforme o aço)."""
-        return self.d * ((8 if self.aco.fyb >= 500 else 5) if self.d >= 20 else 5 if self.aco.fyb >= 500 else 4)
+        return pino_de_dobramento(self.d, self.aco.fyb)
 
     @property
     def reto(self) -> float:

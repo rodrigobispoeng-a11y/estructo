@@ -14,9 +14,11 @@ import numpy as np
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 polegadas = fb.polegadas
@@ -91,6 +93,17 @@ class Parafuso:
         return self.p + self.d * (self.mm - 1.1 * self.ø) / 2
 
 
+@dataclass(frozen=True)
+class DaBase:
+    """O que a placa de base do modelo tem e o desenho das linhas não mostra."""
+    chumbador: str                            # o tipo
+    classe: str
+    aco: str                                  # da placa
+    perna: float = 0.0                        # mm; 0: a mínima
+    de_obra: bool = False
+    contorno: bool = True
+
+
 @dataclass(eq=False)
 class Chumbador:
     eixo: np.ndarray                          # (n, 3), da ponta de cima ao fim do gancho
@@ -104,6 +117,8 @@ class Cena:
     pecas: list = field(default_factory=list)
     parafusos: list = field(default_factory=list)
     chumbadores: list = field(default_factory=list)
+    ancoras: list = field(default_factory=list)              # a porca e a placa no fundo do chumbador reto
+    bases_do_modelo: dict = field(default_factory=dict)      # id do pilar → DaBase, das placas de base do modelo
     porcas: list = field(default_factory=list)           # corpos
     arruelas: list = field(default_factory=list)
     blocos: list = field(default_factory=list)
@@ -206,9 +221,13 @@ def _blocos_que_faltam(cena: Cena, r: fb.Regras) -> None:
             continue
         c = min(chapas, key=lambda c: c.caixa[0][2])
         lo, hi = c.caixa
-        a, h = FORA_DA_BASE, r.embutimento + COBRE_O_CHUMBADOR
+        grout = min((float(g.caixa[0][2]) for g in cena.grouts if (g.caixa[0][:2] < pe[:2]).all() and (pe[:2] < g.caixa[1][:2]).all()
+                     and abs(g.caixa[1][2] - lo[2]) < 1.0), default=float(lo[2]))
+        fundos = [float(b.eixo[:, 2].min()) for b in cena.chumbadores if (np.abs((b.eixo[0] - pe) @ q.R[:, 1:]) < np.abs((np.vstack(c.faces) - pe) @ q.R[:, 1:]).max(0)).all()
+                  and abs(b.eixo[0][2] - lo[2]) < 600]
+        a, h = FORA_DA_BASE, (grout - min(fundos) if fundos else r.embutimento) + COBRE_O_CHUMBADOR
         meia = np.abs((np.vstack(c.faces) - pe) @ q.R[:, 1:]).max(0) + a
-        topo = float(lo[2])
+        topo = grout
         eixos = np.column_stack([q.R[:, 1], q.R[:, 2], np.cross(q.R[:, 1], q.R[:, 2])])
         if eixos[2, 2] < 0:
             eixos = np.column_stack([q.R[:, 1], -q.R[:, 2], -eixos[:, 2]])
@@ -220,7 +239,8 @@ def corpo_da_parte(q: fb.Parte) -> vs.Corpo:
     return vs.corpo(cs.faces_da_parte(q), pd.CHAPA, None, q)
 
 
-def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: set) -> None:
+def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: set) -> list:
+    """Devolve os furos, à espera dos parafusos: a outra peça da ligação pode ser um conjunto do modelo."""
     furos: list[tuple] = []                                  # (ponto, direção, espessura, peça, da base)
     elementos = {fb.PILAR: pd.PILAR, fb.VIGA: pd.VIGA}
     for m in (*f.pilares, *f.vigas, *f.barras):
@@ -246,7 +266,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
             cena.pecas.append(q)
             _base_dos_criterios(cena, c, q, r)
     cena.pecas += [_da_trelica(m.marca, x) for m in f.trelicas for x in m.pecas]
-    _parafusos_dos_furos(cena, furos, r)
+    return furos
 
 
 def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
@@ -305,6 +325,58 @@ def _base_dos_criterios(cena: Cena, c: fb.Conjunto, q: Peca, r: fb.Regras) -> No
         cena.grouts.append(vs.corpo([a, b, *(np.array([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]]) for i in range(4))], pd.GROUT))
 
 
+def _chumbadores_do_modelo(cena: Cena, edificio) -> None:
+    """Os das bases lançadas ou importadas: a barra, as porcas, a arruela, o que ancora embaixo e o grout, com as medidas do 3D (`geometria.pecas_de_aco`)."""
+    chapas = {c.id: c for c in edificio.chapas_metalicas}
+    pilares, com_grout = {p.id for p in edificio.pilares}, set()
+    for g in (g for g in edificio.parafusos_metalicos if g.chumbador):
+        d = fb.PARAFUSOS[g.diametro][0]
+        w = -np.array(g.direcao, float)                      # para fora do concreto
+        eixos = _eixos(w)
+        centro = 1000 * np.mean(np.array(g.lugares, float), axis=0)
+        hexa = [(0.92 * d * math.cos(k * math.pi / 3), 0.92 * d * math.sin(k * math.pi / 3)) for k in range(6)]
+        roda = [(1.3 * d * math.cos(k * math.pi / 8), 1.3 * d * math.sin(k * math.pi / 8)) for k in range(16)]
+        for p, lugar in zip(pa.pegas(edificio, g), g.lugares):
+            o, t = 1000 * np.array(p.cabeca if p.trechos else lugar, float), 1000 * p.espessura
+            face = -(t + g.graute)                           # a do concreto, a partir do topo da chapa
+            topo, fundo = face + pa.rosca_do_chumbador(g, t), face - g.embutimento
+            cena.arruelas.append(vs.prisma(roda, 0.0, 9.5, eixos, o, tipo=pd.CHAPA))
+            cena.porcas += [vs.prisma(hexa, z, z + alto, eixos, o, tipo=pd.PORCA) for z, alto in ((9.5, 0.98 * d), (9.5 + 0.98 * d, 0.62 * d))]
+            pontos = [o + topo * w, o + fundo * w]
+            if g.tipo == ps.GANCHO:
+                raio, r = pa.raio_do_gancho(g), centro - o
+                r = r - (r @ w) * w
+                r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1e-3 else eixos[:, 0]
+                pontos[1:] = [o + (fundo + d / 2 + raio * (1 - math.sin(a))) * w + raio * (1 - math.cos(a)) * r for a in (math.pi * k / 10 for k in range(11))]
+                pontos.append(pontos[-1] + 2 * d * w)
+            elif g.tipo == ps.COM_PLACA:
+                lado = 2 * d
+                cena.ancoras += [vs.prisma([(-lado, -lado), (lado, -lado), (lado, lado), (-lado, lado)], fundo + d, fundo + d + 9.5, eixos, o, tipo=pd.CHAPA),
+                                 vs.prisma(hexa, fundo + 0.1 * d, fundo + d, eixos, o, tipo=pd.PORCA)]
+            cena.chumbadores.append(Chumbador(np.array(pontos), d, g.diametro))
+            for i in (i for i in p.ids if i in chapas):
+                c = chapas[i]
+                for x in edificio.soldas_metalicas:
+                    if i in x.ids:
+                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO)
+                                                     for k in x.ids if k in pilares})
+                if g.graute > 0 and c.id not in com_grout and w[2] > 0.95:
+                    com_grout.add(c.id)
+                    borda = np.array([c.ponto(x, y, c.faixa[0]) for x, y in c.contorno]) * 1000
+                    _grout(cena, borda, float(o[2] + face), g.graute)
+
+
+def _grout(cena: Cena, borda, concreto: float, alto: float) -> None:
+    """Embaixo da placa de base, aberto a 45° até o concreto."""
+    from shapely.geometry import Polygon
+    alto_ = [(x, y) for x, y, _z in borda]
+    baixo = list(Polygon(alto_).buffer(alto, join_style="mitre").exterior.coords)[:-1]
+    baixo = [min(baixo, key=lambda b, a=a: math.dist(a, b)) for a in alto_]          # cada canto com o dele
+    n = len(alto_)
+    a, b = np.array([(x, y, concreto) for x, y in baixo]), np.array([(x, y, concreto + alto) for x, y in alto_])
+    cena.grouts.append(vs.corpo([a, b, *(np.array([a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]]) for i in range(n))], pd.GROUT))
+
+
 ENCOSTADAS, CHAPA_GROSSA = 3.0, 110.0          # mm: a folga entre as que o parafuso aperta e a mais grossa delas
 
 
@@ -340,9 +412,11 @@ def _no_corpo(c: vs.Corpo, p) -> bool:
     return n % 2 == 1
 
 
-def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras) -> None:
-    """Um parafuso por linha de furos alinhados, com a cabeça na face de fora e o comprimento da pega."""
-    itens = []
+def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:
+    """Um parafuso por linha de furos alinhados, com a cabeça na face de fora e o comprimento da pega. `exatas`: as peças que já têm os furos no lugar e
+    podem receber uma ligação típica na outra ponta; os furos delas com parafuso do modelo ficam de fora."""
+    itens = [(p, d, 0.0, q) for q in exatas for p, d in q.furos
+             if not any(np.linalg.norm((w := p - b.p) - (w @ b.d) * b.d) < NO_FURO and -10.0 < w @ b.d < b.mm for b in cena.parafusos)]
     for q, x, t, base in furos:
         if base:
             continue
@@ -380,9 +454,11 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
         _fora, sai, dos_nos = px.validas(edificio, d)
         cobre |= _das_detalhadas(cena, d, sai | set(f.trocados) if f is not None else sai, dos_nos)
     if f is not None:
-        _dos_criterios(cena, edificio, f, r, cobre)
+        furos, n = _dos_criterios(cena, edificio, f, r, cobre), len(cena.pecas)
         if f.do_modelo is not None:                          # MET.25: os conjuntos soldados, as chapas e os parafusos lançados
-            _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos])
+            _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos if "mm" not in b.comprimento])
+            _chumbadores_do_modelo(cena, edificio)
+        _parafusos_dos_furos(cena, furos, r, cena.pecas[n:])
     if r is not None:
         _blocos_que_faltam(cena, r)
     _ligar(cena)

@@ -67,12 +67,13 @@ def detalhes(nos, primeiro: int = 1) -> list[mn.Tipo]:
     return mn.tipos(nos, primeiro)
 
 
-def desenhos(o, ds: list[mn.Tipo]) -> list:
-    return [_detalhe(o, d, 300 + d.numero) for d in ds]
+def desenhos(o, ds: list[mn.Tipo], verificada=None) -> list:
+    """`verificada`: {«DET. 03»: a linha embaixo do título, da ligação dimensionada} (MET.22c)."""
+    return [_detalhe(o, d, 300 + d.numero, (verificada or {}).get(d.nome, "")) for d in ds]
 
 
 # --- o desenho --------------------------------------------------------------------------------------------------------------
-def _detalhe(o, d: mn.Tipo, ordem: int):
+def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     n = d.nos[0]
     f = _Folha(ESCALA_DA_LIGACAO)
     f.em(0.0, 0.0)
@@ -80,7 +81,7 @@ def _detalhe(o, d: mn.Tipo, ordem: int):
     {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
     x0, y0, x1, _y1 = f.caixa()
     texto, espelhados = mn.titulo(d)
-    mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob=espelhados)
+    mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob="; ".join(x for x in (espelhados, verificada) if x))
     return _documento(f, f"Detalhe {d.numero:02d}", LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 

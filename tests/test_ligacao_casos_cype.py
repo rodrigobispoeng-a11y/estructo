@@ -62,10 +62,13 @@ def test_viga_na_alma_do_pilar():
 def test_uma_cantoneira_so():
     """A borda da aba, a 28,5 mm do furo, governa a pressão de contato: 19,5 mm livres, medidos da quina."""
     L = se.secao_l(0.063, 0.063, 0.006)
-    r = lm.calcular(lt.montar(lt.Parametros(
+    g = lt.montar(lt.Parametros(
         tipo=lt.TRELICA, pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), diagonais=[lt.Diagonal(lt.Barra("V1", L, S275), 0.0, 2, 28.5, 1)],
         aco_chapa=S275, t_chapa=10, altura_chapa=160, folga=15, solda_alma=5 / 2 ** 0.5, fw=427.62, entre_furos=60, ponta=30, no_x=100,
-        furos=lt.Furacao(16, "8.8", 2, []), casos={"LC1": (60,)})))
+        furos=lt.Furacao(16, "8.8", 2, []), casos={"LC1": (60,)}))
+    g.peca(lt.CHAPA_DE_NO).poligonos = [np.array([[0.1, 0, -0.08], [0.1, 0, 0.08], [0.235, 0, 0.08], [0.235, 0, -0.08]])]          # retangular, como no caso
+    r = lm.calcular(g)
+    assert max(_aproveitamentos(r, "Solda de filete")) == pytest.approx(32.10, rel=0.03)
     corte = sorted(float(np.linalg.norm(b.corte)) if np.ndim(b.corte) else float(b.corte) for b in r.casos[0].parafusos.values())
     assert corte == pytest.approx([31.26, 31.79], rel=0.02)
     assert _aproveitamentos(r, "Pressão de contato") == pytest.approx([71.10, 69.89], rel=0.02)

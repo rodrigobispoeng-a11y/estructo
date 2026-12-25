@@ -133,3 +133,54 @@ def test_rpu_sobre_viga_protendida_tira_o_momento_da_viga():
     # a mais, só a faixa de laje sobre a viga, que já entrava com a viga armada
     assert [a - b for a, b in zip(env.total[i], armada.total[i])] == pytest.approx(esperado, rel=1e-6)
     assert max(abs(v) for v in armada.total[i]) < 0.01 * max(esperado)      # a viga armada não entra
+
+
+# ---------------------------------------------------------------- D-2666
+@pytest.mark.parametrize("w, larguras", [       # medidos no FOR####M.GRE do TQS da OBRA-7 (fôrma de 0,61)
+    (0.59, [0.59]), (0.66, [0.66]), (0.70, [0.60, 0.10]), (0.92, [0.60, 0.32]), (0.96, [0.60, 0.36]),
+    (1.22, [0.60, 0.62]), (1.78, [0.60, 0.60, 0.58])])
+def test_tiras_da_faixa_macica_de_borda(w, larguras):
+    from estructo.analitico import grelha
+    assert grelha._tiras_do_macico_de_borda(w, 0.61) == pytest.approx(larguras)
+
+
+def test_faixa_macica_larga_na_grelha():
+    """Tirando as duas primeiras colunas de vazios de 0,62, o primeiro vazio médio (0,47 de largura; o corte da fôrma) fica em x = 0,30 +
+    2,5·0,62 = 1,85 → face do vazio em 1,85 − 0,23 = 1,62 (largura média da fôrma 0,46). Face da viga em 0,10: w = 1,52 = 0,60 +
+    0,60 + 0,32 → linhas em x = 0,40; 1,00; 1,46, todas retangulares com a altura da laje."""
+    proj, ed, cob, xs = _nervurada_longa(0.62, 12)
+    nerv = cob.lajes[0].nervura
+    nerv.vazios = [v for v in nerv.vazios if v.centro[0] > xs[1] + 0.1]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    secoes = {x.id: x for x in s.secoes}
+    na_faixa = {}
+    for b in _de_tipo(s, "grelha_laje"):
+        x = _pontos(s, b)[0][0]
+        if _direcao(s, b) == "y" and 0.05 < x < 1.61:
+            sec = secoes[b.secao_id]
+            assert sec.forma == "Retangular"
+            na_faixa.setdefault(x, dict(sec.dimensoes)["b"])
+    assert sorted(na_faixa) == pytest.approx([0.40, 1.00, 1.46], abs=2e-3)
+    assert [na_faixa[x] for x in sorted(na_faixa)] == pytest.approx([0.60, 0.60, 0.32], abs=2e-3)
+
+
+# ---------------------------------------------------------------- D-2667
+def test_pico_da_rte_fica_por_metro_da_rpu():
+    """RTE de 3 m com três faixas de 1 m (m = 10, 20 e 60 kN·m/m) e RPU de 1 m, 100 % da RTE. Total = 90 kN·m → médio de 90 por
+    metro de RPU. O pico da laje, 60 por metro de laje, vale 60 × 3/1 = 180 por metro de RPU, na mesma base da força P/b
+    e da seção (3 m de laje ÷ 1 m); antes ficava em 60, abaixo do médio. Com metade da RTE para a RPU: 45 e 90."""
+    from estructo.lajes.elevacao_rpu import momentos_de_projeto
+    campos = [er.CampoBarra((0.0, y), (8.0, y), 1.0, [0.0, 8.0], [[m], [m]]) for y, m in ((-1.0, 10.0), (0.0, 20.0), (1.0, 60.0))]
+    rpu = pl.RegiaoProtensaoUniforme(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=1.0)
+    rte = [(0.0, -1.5), (8.0, -1.5), (8.0, 1.5), (0.0, 1.5)]
+    for fracao in (1.0, 0.5):
+        env = er.extrair(campos, ["C"], rpu, [(rte, fracao, 0.0)], passo=2.0)
+        assert env.por_metro_max()[2] == pytest.approx(90.0 * fracao)
+        assert env.pico_por_metro_max()[2] == pytest.approx(180.0 * fracao)
+        assert env.pico_por_metro_min()[2] == pytest.approx(30.0 * fracao)
+        assert momentos_de_projeto(env.por_metro_max(), env.pico_por_metro_max(), env.pico_por_metro_min())[2] == \
+            pytest.approx(180.0 * fracao)
+    # sem RTE, a própria faixa: o pico não muda
+    env = er.extrair(campos, ["C"], rpu, [(pl.contorno(rpu), 1.0, 0.0)], passo=2.0)
+    assert (env.pico_por_metro_max()[2], env.por_metro_max()[2]) == pytest.approx((20.0, 20.0))

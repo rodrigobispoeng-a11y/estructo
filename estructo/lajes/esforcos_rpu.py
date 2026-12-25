@@ -233,6 +233,26 @@ def momento_no_corte(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto,
     return total, pmax, pmin
 
 
+def _comprimento_coberto(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto, regiao: Sequence[Ponto]) -> float:
+    """D-2667: o comprimento (m) da linha de corte dentro da `regiao` e das faixas das barras que ela cruza, sem contar duas
+    vezes o que duas barras cobrem (o corte num nó)."""
+    u = (-normal[1], normal[0])
+    dentro = _intervalos_no_poligono(origem, u, regiao)
+    trechos = []
+    for c in campos:
+        d = c.direcao()
+        if (d[0] * normal[0] + d[1] * normal[1]) ** 2 < 1e-12:
+            continue
+        faixa = _intervalo_na_faixa(origem, u, c)
+        if faixa is not None:
+            trechos.extend(_sobrepor(dentro, faixa))
+    soma, fim = 0.0, -math.inf
+    for t0, t1 in sorted(trechos):
+        soma += max(0.0, t1 - max(t0, fim))
+        fim = max(fim, t1)
+    return soma
+
+
 # --- ao longo da RPU ---------------------------------------------------------------------------
 def _estacoes_na_linha(pontos: Sequence[Ponto], passo: float) -> list[tuple[float, Ponto, Ponto]]:
     """(s, ponto, tangente) ao longo da polilinha, com o passo dado e as pontas; nos desvios, a tangente do trecho
@@ -282,23 +302,32 @@ def _na_caixa(campos: Sequence[CampoBarra], poligono: Sequence[Ponto], folga: fl
 
 def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regioes, passo: float = 0.10) -> EnvoltoriaRpu:
     """Momentos da RPU estação a estação, ao longo do eixo da faixa (linha de referência deslocada para o meio da
-    largura), a cada `passo` m. `regioes` como em `regioes_da_rpu`."""
+    largura), a cada `passo` m. `regioes` como em `regioes_da_rpu`.
+    D-2667: com RTE, o pico fica por metro da RPU, como o médio (total ÷ largura da RPU), a força P/b e a seção: pico na laje ×
+    (Σ fração·comprimento do corte na RTE)/b. Antes ele ficava por metro de laje e, com a RTE mais larga que a RPU, o «positivo
+    máximo» das tensões, dos cabos e da passiva perdia para o médio (contra a segurança)."""
     from estructo.modelo import protensao_lajes as pl
     esq, dir_ = pl.deslocamentos_laterais(rpu)
     eixo = pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
     nc = len(combinacoes)
     env = EnvoltoriaRpu(rpu.id, float(rpu.largura), list(combinacoes))
     perto = [_na_caixa(campos, poligono) for poligono, _f, _a in regioes]          # RR.19
+    faixa = [tuple(map(float, q)) for q in pl.contorno(rpu)]
+    com_rte = any([tuple(map(float, q)) for q in poligono] != faixa for poligono, _f, _a in regioes)
     for s, p, t in _estacoes_na_linha(eixo, passo):
-        total, pmax, pmin = [0.0] * nc, [-math.inf] * nc, [math.inf] * nc
+        total, pmax, pmin, coberto = [0.0] * nc, [-math.inf] * nc, [math.inf] * nc, 0.0
         for (poligono, fracao, angulo), campos_perto in zip(regioes, perto):
             g = math.radians(angulo)
             normal = (t[0] * math.cos(g) - t[1] * math.sin(g), t[0] * math.sin(g) + t[1] * math.cos(g))
             tot, mx, mn = momento_no_corte(campos_perto, p, normal, poligono, nc)
+            if com_rte:
+                coberto += fracao * _comprimento_coberto(campos_perto, p, normal, poligono)
             for k in range(nc):
                 total[k] += fracao * tot[k]
                 pmax[k] = max(pmax[k], mx[k])
                 pmin[k] = min(pmin[k], mn[k])
+        if com_rte:
+            pmax, pmin = ([v * coberto / env.largura if math.isfinite(v) else v for v in q] for q in (pmax, pmin))
         env.s.append(s)
         env.pontos.append(p)
         env.tangentes.append(t)

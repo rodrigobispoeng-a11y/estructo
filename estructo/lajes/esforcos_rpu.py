@@ -308,11 +308,22 @@ def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regio
     return env
 
 
-def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=()) -> tuple[list[CampoBarra], list[str]]:
+def vigas_protendidas(pavimento) -> dict[str, float]:
+    """D-2662: {id: largura (m)} das vigas do pavimento marcadas como protendidas (`campos_da_grelha`)."""
+    from estructo.modelo.elementos import viga_protendida
+    return {str(v.id): float(v.b) for v in getattr(pavimento, "vigas", []) or [] if viga_protendida(v) and float(v.b) > 0.0}
+
+
+def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=(),
+                     vigas: dict[str, float] | None = None) -> tuple[list[CampoBarra], list[str]]:
     """As barras de laje da grelha resolvida `proc` (`vigas.processamento.ProcessamentoGrelha`) das lajes `lajes_ids`
     como campos de momento por metro, m = −Σ f·My / b em cada combinação da `finalidade` (a mesma conta de
     `lajes.visualizar.diagramas`); `finalidade` None = todas as combinações (ELU e serviço, para o modo Elevação).
-    `extras`: combinações a mais, depois das da grelha (HIPER, ATOPRO, ALÍVIO da LP.4b)."""
+    `extras`: combinações a mais, depois das da grelha (HIPER, ATOPRO, ALÍVIO da LP.4b).
+    `vigas`: {id: bw} das vigas protendidas (`vigas_protendidas`), cujas barras entram como as de laje, com m = M / bw
+    (D-2662): a RPU lançada sobre a viga protendida tira os esforços da viga. A viga armada dentro da região não entra.
+    Medido na OBRA-7 (RPU-####.DAT do TQS V26 contra o FOR####M.GRE resolvido): 07-TIPO-01, RPU 26 sobre a V504 (20/80), até
+    22,7 tf·m/m de peso próprio; 04-TÉRREO, RPU 5 com a V201 (20/70, armada) na região, só as barras de laje."""
     from estructo.analitico import combinacoes as cm
     from estructo.lajes.esforcos import _direcao
     snap = proc.snapshot
@@ -321,10 +332,13 @@ def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=())
     casos = sorted({caso for c in combs for caso, _f in c.parcelas})
     campos = []
     for b in snap.barras:
-        if b.tipo != "grelha_laje" or str(b.origem[0].elemento_id) not in ids or _direcao(b) is None \
-                or not (b.largura_tributaria or 0) > 0:
+        if b.tipo == "grelha_viga":
+            largura = (vigas or {}).get(str(b.origem[0].elemento_id), 0.0) if b.origem else 0.0
+        else:
+            largura = float(b.largura_tributaria or 0.0) if b.tipo == "grelha_laje" and \
+                str(b.origem[0].elemento_id) in ids and _direcao(b) is not None else 0.0
+        if not largura > 0.0:
             continue
-        largura = float(b.largura_tributaria)
         pts, ms = [], []
         for e in cm.estacoes(snap, b.id):
             q = cm.ponto_da_estacao(snap, e)
@@ -358,17 +372,18 @@ def campos_guardados():
             _CAMPOS.update(chave=None, entradas=None, valor=None)
 
 
-def _campos(proc, lajes_ids, finalidade, extras):
+def _campos(proc, lajes_ids, finalidade, extras, vigas=None):
+    das_vigas = {"vigas": vigas} if vigas else {}
     if not _CAMPOS["ativo"]:
-        return campos_da_grelha(proc, lajes_ids, finalidade, extras)
+        return campos_da_grelha(proc, lajes_ids, finalidade, extras, **das_vigas)
     extras = list(extras)
     entradas = (proc, proc.snapshot, proc.resultados, proc.combinacoes, tuple(proc.resultados.values()))
-    chave = (tuple(id(x) for x in entradas[:4]), tuple(id(x) for x in entradas[4]), tuple(map(str, lajes_ids)),
+    chave = (tuple(id(x) for x in entradas[:4]), tuple(id(x) for x in entradas[4]), tuple(map(str, lajes_ids)), tuple(sorted(das_vigas.get("vigas", {}).items())),
              finalidade, tuple((c.nome, c.finalidade, tuple(c.parcelas)) for c in extras),
              tuple((c.nome, c.finalidade, tuple(c.parcelas)) for c in proc.combinacoes))
     if _CAMPOS["chave"] != chave:
         _CAMPOS.update(chave=None, entradas=None, valor=None)
-        valor = campos_da_grelha(proc, lajes_ids, finalidade, extras)
+        valor = campos_da_grelha(proc, lajes_ids, finalidade, extras, **das_vigas)
         _CAMPOS.update(chave=chave, entradas=entradas, valor=valor)
     campos, nomes = _CAMPOS["valor"]
     return list(campos), list(nomes)
@@ -376,6 +391,6 @@ def _campos(proc, lajes_ids, finalidade, extras):
 
 def envoltoria_da_rpu(proc, pavimento, rpu, passo: float = 0.10, finalidade: str | None = "ELU",
                       extras=()) -> EnvoltoriaRpu:
-    """Atalho: campos da grelha das lajes do pavimento, regiões da RPU (RTEs ou a faixa) e a extração."""
-    campos, nomes = _campos(proc, [la.id for la in pavimento.lajes], finalidade, extras)
+    """Atalho: campos da grelha das lajes e das vigas protendidas do pavimento, regiões da RPU (RTEs ou a faixa) e a extração."""
+    campos, nomes = _campos(proc, [la.id for la in pavimento.lajes], finalidade, extras, vigas_protendidas(pavimento))
     return extrair(campos, nomes, rpu, regioes_da_rpu(pavimento, rpu), passo)

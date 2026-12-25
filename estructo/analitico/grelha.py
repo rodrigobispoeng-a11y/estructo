@@ -140,6 +140,7 @@ CONJUNTO = "grelha"
 MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
 MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
+RESTO_ISOLADO = 0.20   # m: o mesmo com uma ponta só na borda do furo (resto entre o furo e o vazio da nervurada, D-2661)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
@@ -939,6 +940,11 @@ class _Gerador:
                     # menos `_SOBREPOSICAO_MINIMA` na seção (D-1525; encostada basta, D-1845) também se apoia no pilar na grelha, como no pórtico; aqui ela passava
                     # solta e a laje em volta do P26 descarregava metade do que descarrega no TQS
                     s = _estacao_na_largura(eixo, acum, float(r.b), poli, c)
+                    if s is None and pilar.id in (getattr(r, "apoios", None) or ()) \
+                            and getattr(self.leitura.get(pilar.id, pilar), "forma", "") != "Circular":
+                        # D-2660: o apoio no pilar declarado (LDF «P<n>» ou escolha do usuário) com a viga a alguns
+                        # centímetros da face, como no pórtico (D-1857); a ponta junto do circular segue a D-1433
+                        s = _estacao_do_apoio_declarado(eixo, acum, float(r.b), poli, c)
                     if s is not None:
                         faixa += [s, s]
                 if not faixa:
@@ -2501,6 +2507,9 @@ class _Gerador:
             # VI.11z9 (D-2333): o vazio na largura média (meia altura), a que o TQS mede da face à faixa de borda
             mx, my = ((ly + ly_s) / 2, (lx + lx_s) / 2) if girada else ((lx + lx_s) / 2, (ly + ly_s) / 2)
             medias.append((cx - mx / 2, cx + mx / 2, cy - my / 2, cy + my / 2))
+        # D-2661: as linhas seguem os vazios lançados: o passo deles manda quando não é o intereixo da fôrma
+        intereixo = {d: fn.passo_dos_vazios([tuple(map(float, v.centro)) for v in n.vazios], 0 if d == "y" else 1, e)
+                     for d, e in intereixo.items()}
         cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
         medidos = [v for v in n.vazios if v.medida_x and v.medida_y]
         if cheio is None and medidos:
@@ -5324,7 +5333,9 @@ class _Gerador:
         trecho solto. Grupo só de barras de laje, todas na mesma reta, com as duas pontas na borda de furo ou
         abertura, sem apoio e com até `TRECHO_ISOLADO` de comprimento sai como a lasca da D-1425, com aviso
         K3-TRECHO-ISOLADO: a carga de uma faixa de nervura de meio metro (≈ 0,1 tf) é desprezível diante da planta.
-        O trecho solto no meio da laje, longe de furo, continua erro (pode ser laje de verdade sem apoio)."""
+        O trecho solto no meio da laje, longe de furo, continua erro (pode ser laje de verdade sem apoio).
+        D-2661 (OBRA-7 07-TIPO-01, L503): o trecho de até `RESTO_ISOLADO` basta ter uma ponta na borda do furo; é o resto de
+        13,5 cm da linha y = 7,156 entre o vazio da nervurada (x = 53,98) e a abertura (x = 54,115)."""
         if not grupo:
             return False
         pts = [self.nos[n]["xyz"][:2] for x in grupo for n in (x.no_i, x.no_j)]
@@ -5338,7 +5349,8 @@ class _Gerador:
         lajes, aberturas = self._regioes_de_laje()
         vazios = aberturas + [f for _c, fs in lajes for f in fs]
         # as duas pontas na borda de um furo ou abertura: o trecho no meio da laje (D-1425) continua erro
-        return all(any(_distancia_poligono(q, v) <= 1e-3 for v in vazios) for q in (a, b))
+        na_borda = [any(_distancia_poligono(q, v) <= 1e-3 for v in vazios) for q in (a, b)]
+        return all(na_borda) or (L <= RESTO_ISOLADO and any(na_borda))
 
     def _barras_soltas(self, barras) -> list:
         """As barras da lista que não chegam a um apoio pela grelha montada até aqui. SE.4b: um trecho reto só sobre molas do solo conta como solto, porque
@@ -6023,6 +6035,27 @@ def _estacao_na_largura(eixo, acum, b, poli, c) -> float | None:
     # com o eixo fora do círculo não apoia nele (D-1433, GREFOR.LST do Subsolo)
     alcance = max(math.dist(v, c) for v in poli)
     return melhor[1] if acum[0] + alcance < melhor[1] < acum[-1] - alcance else None
+
+
+def _estacao_do_apoio_declarado(eixo, acum, b, poli, c) -> float | None:
+    """D-2660: abscissa da projeção do centro do pilar declarado como apoio no trecho mais perto do eixo da viga (a
+    mesma conta do pórtico, D-1857). OBRA-7 (TQS V26, FOR0004M.GRE do 04-TÉRREO): a V238 e a V239 (20/70) contornam o P6 e
+    o P1 com 3 cm de folga, o LDF traz «135P6» e «128P1» no EIXO e a grelha do TQS tem as molas do pilar nos nós 2444 e
+    2215, na projeção do centro; aqui as duas passavam soltas e a borda das lajes protendidas descia 5 cm.
+    None se a largura da viga entra na seção do pilar: aí valem as outras regras (a V525 (65/65) do 07-TIPO-01 cobre o P1 e o
+    TQS não dá apoio próprio a ela, só à laje sobre o pilar)."""
+    if min(pg.distancia_ponto_segmento(q, p0, p1) for q in poli for p0, p1 in zip(eixo, eixo[1:])) <= b / 2 + 1e-3:
+        return None
+    melhor = None
+    for i, (a, q) in enumerate(zip(eixo, eixo[1:])):
+        L = math.dist(a, q)
+        if L <= pg.TOL:
+            continue
+        d = pg.distancia_ponto_segmento(c, a, q)
+        if melhor is None or d < melhor[0] - 1e-9:
+            t = ((c[0] - a[0]) * (q[0] - a[0]) + (c[1] - a[1]) * (q[1] - a[1])) / (L * L)
+            melhor = (d, acum[i] + min(max(t, 0.0), 1.0) * L)
+    return melhor[1] if melhor else None
 
 
 class _IndiceBases:

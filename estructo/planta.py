@@ -2183,6 +2183,12 @@ def variante_da_estaca(diametro: float, diametros: tuple[float, ...]) -> int:
 
 
 def simbolo_da_estaca(cx: float, cy: float, r: float, variante: int = 0) -> list[tuple[Ponto, Ponto]]:
+    """Símbolo da estaca em planta (`_segmentos_da_estaca`, guardado: a planta com blocos o refazia a cada comando)."""
+    return list(_segmentos_da_estaca(cx, cy, r, variante))
+
+
+@functools.lru_cache(maxsize=4096)
+def _segmentos_da_estaca(cx: float, cy: float, r: float, variante: int) -> list[tuple[Ponto, Ponto]]:
     """Símbolo da estaca em planta (figuras do Eng. Rodrigo de 21/11/2026 23h10 e 23h26), em segmentos:
     - setor da `variante` (`VARIANTES_ESTACA`): arco cheio, os dois raios das bordas e o leque de raios a cada
       `PASSO_LEQUE_ESTACA` graus;

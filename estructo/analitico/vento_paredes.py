@@ -18,7 +18,6 @@ from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.cargas import vento_paredes as vp
 from estructo.modelo import aberturas_metalicas as ma
-from estructo.modelo import barras_metalicas as bm
 from estructo.geometria.solidos import _casco_convexo
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pre_moldado as pm
@@ -157,7 +156,8 @@ def sem_vento(edificio, faixas=(), motivo: str = "") -> list[str]:
 
 def avisos_do_edificio(edificio) -> list[str]:
     if not ligado(edificio):
-        return sem_vento(edificio)
+        na_cobertura = pm.e_metalico(edificio) and edificio.vento.cobertura and edificio.vento.informado
+        return sem_vento(edificio) + (da_abertura_dominante(edificio) if na_cobertura else [])
     faixas, avisos = paredes(edificio)
     avisos += sem_vento(edificio, faixas)
     avisos += da_abertura_dominante(edificio)
@@ -200,6 +200,15 @@ def cpi_a_adotar(edificio) -> tuple[float, float] | None:
 
 def da_abertura_dominante(edificio) -> list[str]:
     v, achado = edificio.vento, cpi_das_aberturas(edificio)
+    todos = [x.nome for x in ma.vaos(edificio.conjuntos_metalicos) if x.dominante]
+    fora = [n for n in todos if achado is None or n not in achado[2]]
+    if fora:
+        return [f"Pressão interna: o cpi com a abertura aberta ({_lista(fora)}) não foi calculado, porque a planta não é retangular ou ela não está numa "
+                "fachada. Digite na aba Vento o Ce do lugar dela (NBR 6123:2023, 6.3.2.1 c)."] + _falta_cpi(v, achado)
+    return _falta_cpi(v, achado)
+
+
+def _falta_cpi(v, achado) -> list[str]:
     if achado is None or v.cpi_max >= achado[0] - 0.005 and v.cpi_min <= achado[1] + 0.005:
         return []
     return [f"Pressão interna: com a abertura aberta ({_lista(achado[2])}), o cpi vai de {_c(achado[1])} a {_c(achado[0])}, e o edifício está com "
@@ -389,9 +398,11 @@ class Paredes:
             if not barras:
                 self.avisos.append(f"{a.nome}: falta a ombreira em que a folha se apoia, e o vento desse lado ficou de fora.")
                 continue
-            for z0, z1 in ((max(a.z0, f.z0), min(a.z1, f.z1)), *(((max(a.z0, f.z1), a.z1),) if ultima else ())):
-                if z1 - z0 > 1e-6:
-                    saida.append(_Area(barras, (z0 + z1) / 2, a.x0, a.x1, z0, z1))
+            cotas = sorted({a.z0, a.z1, *(z for z in (f.z0, f.z1, *(p[2] for _b, i, j in barras for p in (i, j))) if a.z0 < z < a.z1)})
+            for z0, z1 in zip(cotas, cotas[1:]):             # onde há duas ombreiras lado a lado, dividem
+                aqui = tuple(x for x in barras if min(x[1][2], x[2][2]) < (z0 + z1) / 2 < max(x[1][2], x[2][2]))
+                if aqui and z0 >= f.z0 - 1e-6 and (ultima or z1 <= f.z1 + 1e-6):
+                    saida.append(_Area(aqui, (z0 + z1) / 2, a.x0, a.x1, z0, z1))
         return saida
 
     def _nas_ombreiras(self, f: Faixa, eixo: int, lados, coeficientes, base: float):
@@ -400,7 +411,7 @@ class Paredes:
             if max(a.z0, base) >= a.z1 - 1e-6:
                 continue
             q = pressao_dinamica(self.ed, (a.z1 if a.z0 >= f.z1 - 1e-6 else f.z1) - base, CLASSE_DA_VEDACAO)
-            w = sum(c * (ate - de) for de, ate, c in coeficientes(a.x0, a.x1)) * q / 2
+            w = sum(c * (ate - de) for de, ate, c in coeficientes(a.x0, a.x1)) * q / 2 / len(a.barras)
             for b, pi, pj in a.barras if w else ():
                 z0, z1 = max(a.z0, base, min(pi[2], pj[2])), min(a.z1, max(pi[2], pj[2]))
                 if z1 - z0 < 1e-6:

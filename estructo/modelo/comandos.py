@@ -16,6 +16,7 @@ campo a campo no próprio objeto.
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import time
 from collections import Counter
@@ -939,6 +940,15 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
     cota.pontos = [tuple(q) for q in cota.pontos[:k]] + [(x + dx, y + dy) for x, y in cota.pontos[k:]]
 
 
+def _com_as_paredes(comando):
+    """MET.20h: depois do comando, a parede do fechamento metálico se abre ou se fecha onde uma porta ou janela entrou ou saiu."""
+    @functools.wraps(comando)
+    def feito(edificio, *args, **kwargs) -> Diferenca:
+        return cjm.ajustar_paredes(edificio, comando(edificio, *args, **kwargs))
+    return feito
+
+
+@_com_as_paredes
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     from estructo.modelo import cargas_internas as ci
     from estructo.modelo import enchimentos as en
@@ -1231,6 +1241,7 @@ def _com_consolos(edificio, ids) -> list[str]:
     return list(dict.fromkeys([*ids, *(c.id for _p, c in cs.hospedados(edificio, ids)), *cjm.inteiros(edificio, ids)]))
 
 
+@_com_as_paredes
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None, assentar: bool = True) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
@@ -2057,6 +2068,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
+@_com_as_paredes
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
              nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Espelhar a seleção pela reta de a a b (pedido de 09/11/2026 22h34). Sem apagar os originais: cópias
@@ -2296,6 +2308,7 @@ def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entr
     return _juntar(f"Matriz polar de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
 
 
+@_com_as_paredes
 def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais: bool = True,
           nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Girar: os elementos giram em volta do centro (ou, sem apagar os originais, as cópias)."""
@@ -2529,6 +2542,7 @@ class _NomesAcumulados:
             self.extras.setdefault(type(e.objeto).__name__, []).append(e.objeto.nome)
 
 
+@_com_as_paredes
 def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes

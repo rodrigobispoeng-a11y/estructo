@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from estructo.aco import verificacao_edificio as ve
+from estructo.analitico import vento_cobertura as vcb
 from estructo.analitico import vento_paredes as vpa
 from estructo.analitico.cargas import _Geometria
 from estructo.aplicacoes import pilares_do_modelo as pdm
@@ -21,7 +22,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import validar
 from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
-from tests.test_macros_metalicas_met20d import _das, _galpao, _por
+from tests.test_macros_metalicas_met20d import H, _das, _galpao, _por
 from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas, _vento
 
 
@@ -111,7 +112,7 @@ def test_apagar_a_abertura_fecha_a_parede_e_a_ida_e_volta():
     cm.aplicar(e, cj.lancar(e, replace(a, parametros={**a.parametros, "andar": 5.0})))
     b = _das(e, next(c for c in e.conjuntos_metalicos if c.id == f.id))
     assert "L2.1b" not in b and _y(b["L2.2"]) == (5.0, 6.5) and _y(b["L2.2b"]) == (8.5, 10.0)
-    cm.aplicar(e, cj.apagar(e, next(c for c in e.conjuntos_metalicos if c.id == a.id)))
+    cm.aplicar(e, cm.apagar(e, [*a.barras.values(), a.id]))
     assert [c.tipo for c in e.conjuntos_metalicos] == [cj.FECHAMENTO]
     assert {(b.nome, b.inicio, b.fim, b.carga_permanente) for b in e.barras_metalicas} == {(b.nome, b.inicio, b.fim, b.carga_permanente) for b in antes.values()}
 
@@ -145,6 +146,96 @@ def test_montante_no_meio_do_portao_pede_ombreira_inteira():
     _por(e, cj.ABERTURA, **PORTAO, ombreiras=cj.INTEIRAS)
     f = _das(e, e.conjuntos_metalicos[0])
     assert {round(b.inicio[1], 2) for k, b in f.items() if k[0] in "MO"} == {2.5, 5.5, 9.5, 12.5}
+
+
+def _lado(a, b, **k):
+    return {**_na_lateral(*a), **k}, {**_na_lateral(*b), **k}
+
+
+@pytest.mark.parametrize("vaos, macro", (
+    (_lado((1.5, 2.5, 0.0, 2.1), (2.5, 3.5, 2.6, 3.4)), {}),                               # em diagonal, com a ombreira comum
+    (_lado((1.5, 2.5, 0.0, 2.1), (2.5, 3.5, 1.6, 2.6)), {}),                               # lado a lado
+    (_lado((1.5, 3.5, 1.6, 2.2), (1.5, 3.5, 2.4, 3.2)), {}),                               # uma sobre a outra
+    (_lado((1.0, 3.5, 1.6, 2.2), (1.5, 3.0, 2.4, 3.2)), {}),
+    (_lado((7.6, 8.6, 2.0, 3.2), (6.0, 7.4, 0.0, 2.1)), {"vao_maximo": 3.0}),              # dos dois lados do montante em 7,50
+    (_lado((5.5, 9.5, 0.0, 4.0), (1.5, 2.5, 0.0, 2.1), ombreiras=cj.INTEIRAS), {}),
+    (_lado((0.1, 1.1, 0.0, 2.1), (4.0, 4.9, 1.6, 2.7)), {"linhas": 2})))
+def test_aberturas_vizinhas_ficam_de_pe(vaos, macro):
+    """Toda peça com apoio: o pórtico resolve e a reação somada do vento é a do arrasto."""
+    p, e = _galpao()
+    _por(e, cj.FECHAMENTO, **LATERAL, **{"linhas": 0, **macro})
+    for v in vaos:
+        _por(e, cj.ABERTURA, **v, folha=cj.FOLHA_NOS_LADOS)
+    _vento(e)
+    por, reacao = _forca(p, e)
+    assert all(np.isfinite(reacao)) and abs(reacao[0]) > 5.0
+    base, _b, _f = _parede()
+    _vento(_b)
+    assert sum(por.values()) == pytest.approx(sum(_forca(base, _b)[0].values()), rel=0.01)
+
+
+def test_ombreiras_sobrepostas_dividem_o_vento_da_folha(fechada):
+    p, e = _galpao()
+    _por(e, cj.FECHAMENTO, **LATERAL, linhas=0)
+    for y0, y1, z0, z1 in ((1.5, 2.5, 0.0, 2.1), (2.5, 3.5, 1.6, 2.6)):
+        _por(e, cj.ABERTURA, **_na_lateral(y0, y1, z0, z1), folha=cj.FOLHA_NOS_LADOS)
+    _vento(e)
+    pr, por = fechada[0]["FE1-L2.1"] / 8.0, _forca(p, e)[0]
+    # em y = 2,50: meia porta, 0,50 × 2,10, e meia janela, 0,50 × 1,00
+    assert por["AB1-O2"] + por["AB2-O1"] == pytest.approx(pr * (0.5 * 2.1 + 0.5 * 1.0), rel=1e-6)
+
+
+@pytest.mark.parametrize("fecha, vao, texto", (
+    ({"vaos": cj.EXTREMOS}, dict(_na_lateral(6.0, 8.0, 0.0, 2.1), ombreiras=cj.INTEIRAS), "ponta sem apoio"),
+    ({"pontos": [(0.0, 0.0, 1.5), (0.0, 15.0, 1.5), (0.0, 15.0, H), (0.0, 0.0, H)]}, _na_lateral(1.5, 2.5, 1.5, 3.6), "ponta sem apoio")))
+def test_recusa_peca_no_ar(fecha, vao, texto):
+    _p, e = _galpao()
+    _por(e, cj.FECHAMENTO, **{**LATERAL, **fecha}, linhas=0)
+    with pytest.raises(cm.ComandoRecusado, match=texto):
+        _por(e, cj.ABERTURA, **vao)
+
+
+def _pedacos(e, z=2.8):
+    return sorted(_y(b) for b in e.barras_metalicas if b.nome.startswith("FE") and b.funcao == bm.LONGARINA and abs(b.inicio[2] - z) < 0.01)
+
+
+def test_apagar_mover_e_copiar_so_a_abertura():
+    inteiras = [(0.0, 5.0), (5.0, 10.0), (10.0, 15.0)]
+    _p, e, _f = _parede()
+    a = _por(e, cj.ABERTURA, **_na_lateral(1.5, 3.5, 2.0, 3.2))
+    base = copy.deepcopy(e)
+    cm.aplicar(e, cm.apagar(e, list(a.barras.values())))                                    # como o Delete na vista de trabalho
+    assert _pedacos(e) == inteiras and len(e.conjuntos_metalicos) == 1
+    e = copy.deepcopy(base)
+    cm.aplicar(e, cm.mover(e, list(a.barras.values()), 0.0, 10.0))
+    assert _pedacos(e) == [(0.0, 5.0), (5.0, 10.0), (10.0, 11.5), (13.5, 15.0)]
+    e = copy.deepcopy(base)
+    cm.aplicar(e, cm.copiar(e, list(a.barras.values()), 0.0, 5.0))
+    assert _pedacos(e) == [(0.0, 1.5), (3.5, 5.0), (5.0, 6.5), (8.5, 10.0), (10.0, 15.0)]
+    with pytest.raises(cm.ComandoRecusado, match="fora da parede"):
+        cm.mover(e, list(a.barras.values()), 3.0, 0.0)
+    e = copy.deepcopy(base)                                                                  # sem a parede, a abertura sai junto
+    cm.aplicar(e, cm.apagar(e, list(e.conjuntos_metalicos[0].barras.values())))
+    assert not e.barras_metalicas and not e.conjuntos_metalicos
+    e = copy.deepcopy(base)                                                                  # as duas juntas: nada se refaz
+    dif = cm.mover(e, [b.id for b in e.barras_metalicas], 12.0, 0.0)
+    assert len(dif.alterados) == len(e.barras_metalicas) + 2 and not dif.criados and not dif.apagados
+
+
+def test_perfil_trocado_a_mao_fica():
+    _p, e, f = _parede()
+    b = _das(e, f)
+    b["L3.3"].perfil, b["L2.1"].perfil = "Ue 250 × 85 × 25 × 2,65", "Ue 250 × 85 × 25 × 2,65"
+    _por(e, cj.ABERTURA, **_na_lateral(1.5, 3.5, 2.0, 3.2))
+    b = _das(e, next(c for c in e.conjuntos_metalicos if c.id == f.id))
+    assert [b[k].perfil[:6] for k in ("L3.3", "L2.1", "L2.1b", "L1.1")] == ["Ue 250", "Ue 250", "Ue 250", "Ue 200"]
+
+
+def test_corrente_nao_acaba_na_longarina_que_saiu():
+    _p, e, f = _parede(linhas=1)
+    _por(e, cj.ABERTURA, **_na_lateral(1.5, 3.5, 2.0, 2.73))
+    b = _das(e, next(c for c in e.conjuntos_metalicos if c.id == f.id))
+    assert not [k for k in b if k[:2] in ("C1", "E1", "I1")] and "E2.1.2" in b
 
 
 # --- vento ----------------------------------------------------------------------------------------------------------
@@ -235,6 +326,15 @@ def test_abertura_dominante_usa_o_ce_do_lugar_dela():
     assert len(aviso) == 1 and "AB1" in aviso[0]
     e.vento.cpi_max, e.vento.cpi_min = vpa.cpi_a_adotar(e)
     assert not vpa.da_abertura_dominante(e) and e.vento.cpi_max >= 0.6 and e.vento.cpi_min <= -0.5
+
+
+def test_aviso_da_abertura_dominante_so_com_o_vento_do_telhado():
+    _p, e, _f = _parede(portao={"aberta": True})
+    _vento(e, paredes=False, cobertura=True)
+    assert [x for x in vcb.avisos_do_edificio(e) if x.startswith("Pressão interna: com a abertura aberta (AB1)")]
+    e.pilares[-1].x -= 6.0                                                                   # planta que não é retangular
+    e.pavimentos[1].vigas.clear()
+    assert vpa.cpi_das_aberturas(e) is None and [x for x in vcb.avisos_do_edificio(e) if "não foi calculado" in x and "AB1" in x]
 
 
 def test_porta_fechada_no_vento_forte_nao_muda_o_cpi():

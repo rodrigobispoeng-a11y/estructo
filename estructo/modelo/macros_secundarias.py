@@ -6,12 +6,12 @@ O fechamento são as longarinas de pilar a pilar, os montantes que dividem o vã
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
-from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, passa
-from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _entre, _escalar, _partes, _soma, _unitario
+from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, na_viga, passa
+from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _escalar, _partes, _soma, _unitario
 
 NA_LINHA = 0.05              # m: folga entre a terça e o que a apoia
 VIZINHA = 4.0                # m: terças ou longarinas mais afastadas que isto não formam painel de corrente
@@ -184,13 +184,7 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
         p = ponto(x, z)
         if any(x0 - NA_LINHA <= x <= x1 + NA_LINHA and abs(z0 + (z1 - z0) * (x - x0) / (x1 - x0) - z) <= NA_LINHA for x0, z0, x1, z1 in travessas):
             return True
-        for i, j, cota, h in vigas:
-            comp = math.dist(i, j)
-            if comp > PERTO and -h - NA_LINHA <= z - cota <= h / 2:
-                t = min(1.0, max(0.0, ((p[0] - i[0]) * (j[0] - i[0]) + (p[1] - i[1]) * (j[1] - i[1])) / comp ** 2))
-                if math.dist(p[:2], _entre(i, j, t)) <= NA_LINHA:
-                    return True
-        return False
+        return na_viga((p[0], p[1], z), vigas)
     abertos = _abertos(aberturas, pe, u, largura, dos_pilares, max([topo, *(z for q in cobertura if v["oitao"] for z in (q[1], q[3]))]))
     montantes: dict[float, float] = {}                       # x → cota do topo
     ombreiras: dict[float, str] = {}                         # x → perfil das que vão do pé ao alto da parede
@@ -204,6 +198,7 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
         for a, b in zip([x0, *sorted(lados)], [*sorted(lados), x1]):
             m = 1 if any(q.x0 <= (a + b) / 2 <= q.x1 for q in dentro) else _partes(b - a, v["vao_maximo"])
             xs += [a + (b - a) * k / m for k in range(1, m + 1)]
+        abertos = [q if q.inteira else replace(q, x0=_encostado(q.x0, xs[1:-1]), x1=_encostado(q.x1, xs[1:-1])) for q in abertos]
         if cai := next(((x, q) for x in xs[1:-1] for q in abertos if not q.inteira and q.x0 + PERTO < x < q.x1 - PERTO), None):
             raise ConjuntoInvalido(f"{cai[1].nome} passa por um montante de fechamento; escolha ombreiras do pé ao alto da parede, mude a abertura ou "
                                    "aumente o vão da longarina")
@@ -270,13 +265,18 @@ class _Aberto:
     perfil: str
 
 
+def _encostado(x: float, apoios) -> float:
+    """O apoio a até 15 cm de `x`, ou o próprio."""
+    return min((a for a in apoios if abs(a - x) <= NO_APOIO), key=lambda a: abs(a - x), default=x)
+
+
 def _abertos(vaos, pe, u, largura: float, dos_pilares, maximo: float) -> list[_Aberto]:
     saida: list[_Aberto] = []
     for vao in vaos:
         trecho = na_parede(vao, pe, u, largura)
         if trecho is None or vao.z1 <= pe[2] or vao.z0 >= maximo:
             continue
-        x0, x1 = (next((p for p in dos_pilares if abs(p - x) <= NO_APOIO), x) for x in trecho)
+        x0, x1 = (_encostado(x, dos_pilares) for x in trecho)
         if x0 < -NA_LINHA or x1 > largura + NA_LINHA or vao.z1 > maximo + NA_LINHA:
             raise ConjuntoInvalido(f"{vao.nome} passa da parede do fechamento")
         if any(x0 + NA_LINHA < p < x1 - NA_LINHA for p in dos_pilares):
@@ -300,8 +300,8 @@ def _fora(x0: float, x1: float, abertos) -> list[tuple[float, float]]:
 
 
 def _passa(p, q, a: _Aberto) -> bool:
-    """Se o segmento p–q entra no retângulo da abertura."""
-    return passa(p, q, (a.x0 - PERTO, a.x1 + PERTO), (a.z0 + PERTO, a.z1 - PERTO))
+    """Se o segmento p–q entra na abertura ou acaba numa longarina que deu lugar à verga ou ao peitoril."""
+    return passa(p, q, (a.x0 - PERTO, a.x1 + PERTO), (a.z0 - JUNTO, a.z1 + JUNTO))
 
 
 # --- mão-francesa ---------------------------------------------------------------------------------------------------

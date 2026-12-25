@@ -464,12 +464,8 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
 
     def apagar_macro(self) -> None:
         if self.macro is not None:
-            try:
-                dif = cj.apagar(self.edificio, self.macro)
-            except cm.ComandoRecusado as recusa:
-                self.avisar(f"Não feito: {recusa}.")
-                return
-            if self.executor(dif):
+            existem = {b.id for b in self.edificio.barras_metalicas}
+            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id])):
                 self._mostrar_macro(None)
                 self.recarregar()
 

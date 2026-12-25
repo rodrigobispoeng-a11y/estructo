@@ -1,0 +1,148 @@
+"""Relatório e avisos da verificação dos perfis de aço (MET.21, D-3075), a partir do `verificacao_edificio.ResultadoMetalicas`. Sem Qt.
+Nada se calcula aqui."""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from html import escape
+
+from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
+
+NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
+GRANDEZA = {"kN": "forca", "kN·m": "momento"}
+
+
+def _n(v: float, casas: int = 2) -> str:
+    return "—" if not math.isfinite(v) else f"{v:.{casas}f}".replace(".", ",")
+
+
+def _pct(v: float) -> str:
+    return "não resiste" if not math.isfinite(v) else f"{100 * v:.0f} %"
+
+
+def _valor(v: float, unidade: str) -> str:
+    from estructo import relatorios_resultados as rr
+    if not math.isfinite(v):
+        return "—"
+    if unidade in GRANDEZA:
+        return f"{rr._g(v, GRANDEZA[unidade])} {rr._u(GRANDEZA[unidade])}"
+    return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
+
+
+def _local(p: PerfilVerificado) -> str:
+    return f", {p.local}" if p.local else ""
+
+
+def mensagem(r: ResultadoMetalicas) -> str:
+    """A linha do painel Processamento."""
+    n = len(r.perfis)
+    texto = f"Perfis de aço: {sum(p.ok for p in r.perfis)} de {n} trechos atendem"
+    return texto + (f"; {len(r.sem_verificacao)} não verificado(s)" if r.sem_verificacao else "")
+
+
+def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
+    """A lista da Central: um item por elemento que não atende (erro) ou não foi verificado (aviso) e os avisos gerais."""
+    from estructo import avisos as av
+    if r is None:
+        return []
+    saida = [av.Aviso(GERAL, av.AVISO, texto, None, av.PERFIS_DE_ACO) for texto in r.avisos if not texto.startswith("S6-")]
+    for codigo, gravidade, lista in ((NAO_ATENDE, av.ERRO, r.reprovados), (NAO_VERIFICADO, av.AVISO, r.sem_verificacao)):
+        por_elemento: dict[str, list[PerfilVerificado]] = defaultdict(list)
+        for p in lista:
+            por_elemento[p.elemento_id].append(p)
+        for ident, ps in por_elemento.items():
+            if codigo == NAO_ATENDE:
+                pior = max(ps, key=lambda p: p.aproveitamento)
+                v = pior.verificacoes[0]
+                texto = f"{pior.nome}{_local(pior)} ({pior.perfil}): {v.nome.lower()} com {_pct(v.aproveitamento)}" + (f", {v.modo.lower()}" if v.modo else "")
+            else:
+                texto = f"{ps[0].nome}{_local(ps[0])} ({ps[0].perfil}) sem verificação: {ps[0].motivo}"
+            mais = f"; e mais {len(ps) - 1} trecho(s)" if len(ps) > 1 else ""
+            saida.append(av.Aviso(codigo, gravidade, f"{texto}{mais}.", ident, av.PERFIS_DE_ACO))
+    return saida
+
+
+def nome_do_elemento(ctx, elemento_id: str) -> str:
+    e = ctx.edificio
+    return next((x.nome for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas), *e.barras_metalicas) if x.id == elemento_id),
+                elemento_id)
+
+
+def _situacao(p: PerfilVerificado) -> str:
+    from estructo import relatorios_resultados as rr
+    cor, texto = ("aviso", "Não verificado") if not p.verificado else ("ok", "Atende") if p.ok else ("erro", "Não atende")
+    return f'<span style="color:{rr.COR[cor]}; font-weight:600">{texto}</span>'
+
+
+def _aproveitamento(v) -> str:
+    from estructo import relatorios_resultados as rr
+    return rr.barra(min(v.aproveitamento, 9.99), _pct(v.aproveitamento)) if v is not None else "—"
+
+
+def _ordem(p: PerfilVerificado):
+    return p.verificado, -(p.aproveitamento or 0.0), p.nome
+
+
+def pagina(ctx) -> str:
+    """«Perfis de aço»: um quadro por tipo de peça, do pior ao melhor."""
+    from estructo import relatorios_resultados as rr
+    r = getattr(ctx.resultado, "metalicas", None)
+    if r is None:
+        return rr._pagina("<h1>Perfis de aço</h1><p>O processamento não verificou os perfis. Marque o grupo Estruturas metálicas no "
+                          "Processamento global.</p>")
+    por_tipo: dict[str, list] = defaultdict(list)
+    for p in r.perfis:
+        por_tipo[p.tipo].append(p)
+    corpo = ["<h1>Perfis de aço</h1>", "<p class='sub'>NBR 8800:2024 e, nos perfis dobrados, NBR 14762:2010. " + escape(mensagem(r).partition(": ")[2]) + ".</p>"]
+    corpo += [f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(a)}</span></p>" for a in r.avisos if not a.startswith("S6-")]
+    ordem = {"Pilar": 0, "Viga": 1}
+    for tipo, lista in sorted(por_tipo.items(), key=lambda t: (ordem.get(t[0], 2), t[0])):
+        linhas, com_local = [], any(p.local for p in lista)
+        for p in sorted(lista, key=_ordem):
+            v = p.verificacoes[0] if p.verificacoes else None
+            linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>', *([escape(p.local)] if com_local else []), escape(p.perfil), escape(p.aco), _n(p.comprimento),
+                           escape(v.nome + (f" ({v.modo.lower()})" if v.modo and v.nome != "Flecha" else "")) if v else escape(p.motivo or "Sem esforço"),
+                           _aproveitamento(v), _situacao(p)])
+        corpo += [f"<h2>{escape(PLURAL.get(tipo, tipo))}</h2>",
+                  rr._tabela(["Peça", *(["Pavimento"] if com_local else []), "Perfil", "Aço", "L (m)", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
+                             ["left"] * (4 if com_local else 3) + ["center", "left", "left", "left"])]
+    corpo.append(rr._notas(
+        "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
+        "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
+        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação."))
+    return rr._pagina("".join(corpo))
+
+
+PLURAL = {"Pilar": "Pilares", "Viga": "Vigas", "Barra": "Barras", "Contraventamento": "Contraventamentos", "Terça": "Terças",
+          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
+
+
+def pagina_do_elemento(ctx, elemento_id: str) -> str:
+    """Todas as verificações do elemento, com a conta das resistências."""
+    from estructo import relatorios_resultados as rr
+    r = getattr(ctx.resultado, "metalicas", None)
+    lista = [p for p in r.perfis if p.elemento_id == elemento_id] if r is not None else []
+    nome = escape(nome_do_elemento(ctx, elemento_id))
+    if not lista:
+        return rr._pagina(f"<h1>{nome}</h1><p>Sem verificação de perfil de aço no último processamento.</p>")
+    corpo = [f"<h1>{nome}</h1>"]
+    for p in sorted(lista, key=lambda p: p.nome):
+        corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
+                  f"<p class='sub'>L = {_n(p.comprimento)} m; KLx = {_n(p.flambagem[0])} m; KLy = {_n(p.flambagem[1])} m; "
+                  f"distância entre travamentos laterais Lb = {_n(p.destravado)} m. {_situacao(p)}</p>"]
+        if p.motivo:
+            corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
+            continue
+        corpo.append(rr._tabela(
+            ["Verificação", "Solicitante", "Limite", "Aproveitamento", "Combinação", "x (m)", "Item"],
+            [[escape(v.nome) + (f"<br><span style='color:{rr.COR['secundario']}'>{escape(v.modo)}</span>" if v.modo else ""),
+              _valor(v.solicitante, v.unidade), _valor(v.resistente, v.unidade), _aproveitamento(v), escape(v.combinacao),
+              _n(v.x) if v.x is not None else "—", escape(v.item)] for v in p.verificacoes],
+            ["left", "center", "center", "left", "center", "center", "center"]))
+        v = p.verificacoes[0] if p.verificacoes else None
+        if v is not None and v.passos:
+            corpo += [f"<h3>Conta de {escape(v.nome[0].lower() + v.nome[1:])}</h3>",
+                      rr._tabela(["Grandeza", "Valor", "Item"], [[escape(q.simbolo), _valor(q.valor, q.unidade), escape(q.item) or "—"]
+                                                                   for q in v.passos], ["left", "center", "center"])]
+        corpo += [f"<p>{escape(a)}</p>" for a in p.avisos]
+    return rr._pagina("".join(corpo))

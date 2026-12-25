@@ -3,6 +3,7 @@ em poucas linhas, para o alto do painel Propriedades. Só lê o que as páginas 
 recalculado aqui."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from estructo import relatorios_resultados as rr
@@ -94,7 +95,26 @@ def do_elemento(ctx, elemento_id: str) -> ResultadoElemento | None:
                       else _fundacao(el, g.chave == rgp.SAPATAS) if g.chave in (rgp.SAPATAS, rgp.BLOCOS)
                       else _laje(el) if g.chave == rgp.LAJES else [])
             motivos = el.motivos
+            if (aco := _perfil_de_aco(ctx, elemento_id)) is not None:        # pilar com lances de concreto e de aço: vale o pior dos dois
+                if rgp.pior(el.situacao, aco.situacao) != el.situacao:
+                    return aco
+                linhas = [*linhas, *aco.linhas]
             return ResultadoElemento(elemento_id, el.situacao, tuple(linhas),
                                      rr.motivo_curto(el.nome, motivos[0]) if motivos else "", max(0, len(motivos) - 1),
                                      rr.endereco_do_elemento(ctx, elemento_id))
-    return None
+    return _perfil_de_aco(ctx, elemento_id)
+
+
+def _perfil_de_aco(ctx, elemento_id: str) -> ResultadoElemento | None:
+    """MET.21b: a peça de aço, pelo trecho que governa, com as duas verificações mais altas dele."""
+    metalicas = getattr(getattr(ctx, "resultado", None), "metalicas", None)
+    trechos = [p for p in getattr(metalicas, "perfis", ()) if p.elemento_id == elemento_id]
+    if not trechos:
+        return None
+    sem = [p for p in trechos if not p.verificado]
+    p = sem[0] if sem else max(trechos, key=lambda q: q.aproveitamento or 0.0)
+    linhas = [LinhaResultado("Trecho que governa", p.nome)] if len(trechos) > 1 else []
+    linhas.append(LinhaResultado("Perfil", p.perfil))
+    linhas += [LinhaResultado(v.nome, rr._pct(v.aproveitamento) if math.isfinite(v.aproveitamento) else "não resiste", min(v.aproveitamento, 9.99))
+               for v in p.verificacoes[:2]]
+    return ResultadoElemento(elemento_id, rgp.pior(*(q.situacao for q in trechos)), tuple(linhas), p.motivo, 0, rr.endereco_do_elemento(ctx, elemento_id))

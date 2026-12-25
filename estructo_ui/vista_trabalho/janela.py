@@ -1,0 +1,441 @@
+"""Janela da vista de trabalho (MET.20c, pedido do Eng. Rodrigo de 25/12/2026): escolher ou criar um plano em qualquer posição
+e lançar nele pilares, vigas e barras de aço, como no CYPE 3D e no SCIA Engineer.
+
+O modelo só muda pelos comandos do domínio, entregues à janela principal em `executor`; `aplicar` recebe as diferenças
+de qualquer tela aberta.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSpinBox, QSplitter, QToolBar,
+                               QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+from estructo.aplicacoes import vista_de_trabalho as av
+from estructo.modelo import barras_de_aco as ba
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import comandos as cm
+from estructo.modelo import vistas_trabalho as vt
+from estructo.unidades import formatar_numero
+from estructo_ui.barra_opcoes import ligar_familia
+from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import quadro as qd
+
+SO_TRACAO = 2                       # valor do campo Extremos
+TERCA = "Terça"
+PAPEL = Qt.ItemDataRole.UserRole
+INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delete apaga.",
+             qd.BARRA: "Marque as duas pontas, ou digite a coordenada. Shift trava a 45°, Esc larga o traço.",
+             qd.PLANO_2: "Plano vertical: marque dois pontos aqui ou no edifício ao lado.",
+             qd.PLANO_3: "Plano inclinado: marque três pontos aqui ou no edifício ao lado. Dá para trocar de vista entre eles."}
+
+
+class JanelaVistaTrabalho(QMainWindow):
+    fechada = Signal(object)
+    elementoClicado = Signal(str, bool)
+
+    def __init__(self, projeto, edificio, executor, pai=None) -> None:
+        super().__init__(pai)
+        self.projeto, self.edificio, self.executor = projeto, edificio, executor
+        self.desfazer = self.refazer = lambda: None
+        self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
+        self.selecao: frozenset[str] = frozenset()
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setWindowTitle(f"Vista de trabalho: {edificio.nome}")
+        self.resize(1280, 800)
+        self.vistas: list[vt.VistaTrabalho] = []
+        self.vista = None
+        self._montar()
+        self._refazer = QTimer(self)
+        self._refazer.setSingleShot(True)
+        self._refazer.timeout.connect(self.recarregar)
+        self.recarregar()
+        inicial = next((v for v in self.vistas if v.grupo in (vt.EIXO, vt.ALINHAMENTO)), self.vistas[0] if self.vistas else None)
+        if inicial is not None:
+            self.abrir_vista(inicial)
+        self.usar(qd.BARRA)
+
+    # --- montagem -------------------------------------------------------------------------------------------------
+    def _montar(self) -> None:
+        barra = QToolBar("Ferramentas")
+        barra.setMovable(False)
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.addToolBar(barra)
+        grupo = QActionGroup(self)
+        self.acoes: dict[str, QAction] = {}
+        for nome, texto, desenho, dica in ((qd.SELECIONAR, "Selecionar", "selecionar", INSTRUCAO[qd.SELECIONAR]),
+                                           (qd.BARRA, "Lançar perfil", "barra_metalica", INSTRUCAO[qd.BARRA]),
+                                           (qd.PLANO_2, "Plano por 2 pontos", "plano_dois_pontos", INSTRUCAO[qd.PLANO_2]),
+                                           (qd.PLANO_3, "Plano por 3 pontos", "plano_tres_pontos", INSTRUCAO[qd.PLANO_3])):
+            acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=dica))
+            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
+            barra.addAction(acao)
+            self.acoes[nome] = acao
+        barra.addSeparator()
+        for nome, texto, desenho, funcao in (("desfazer", "Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()),
+                                             ("refazer", "Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
+                                             ("enquadrar", "Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
+            botao = QToolButton(icon=icone(desenho), toolTip=texto)
+            botao.clicked.connect(funcao)
+            barra.addWidget(botao)
+        self.addToolBarBreak()
+        self.addToolBar(self._barra_do_perfil())
+
+        self.arvore = QTreeWidget(headerHidden=True, minimumWidth=210)
+        self.arvore.itemClicked.connect(lambda item, _c: item.data(0, PAPEL) is not None and self.abrir_vista(item.data(0, PAPEL)))
+        self.posicao = qd.PosicaoNoEdificio()
+        self.posicao.noMarcado.connect(self._no_marcado)
+        self.quadro = qd.QuadroVista()
+        self.quadro.pontosMarcados.connect(self._pontos_marcados)
+        self.quadro.pecaClicada.connect(self._peca_clicada)
+        self.quadro.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
+        self.quadro.rotulo_do_traco = self._rotulo_do_traco
+
+        lado = QWidget()
+        coluna = QVBoxLayout(lado)
+        coluna.setContentsMargins(6, 6, 6, 6)
+        coluna.addWidget(self.arvore, 3)
+        coluna.addLayout(self._botoes_da_vista())
+        coluna.addWidget(self.posicao, 2)
+        centro = QWidget()
+        linhas = QVBoxLayout(centro)
+        linhas.setContentsMargins(0, 0, 0, 0)
+        linhas.setSpacing(0)
+        linhas.addWidget(self.quadro, 1)
+        linhas.addWidget(self._linha_de_coordenada())
+        divisao = QSplitter()
+        divisao.addWidget(lado)
+        divisao.addWidget(centro)
+        divisao.setStretchFactor(1, 1)
+        divisao.setSizes([270, 1010])
+        self.setCentralWidget(divisao)
+        self.rotulo_cursor = QLabel("")
+        self.statusBar().addPermanentWidget(self.rotulo_cursor)
+        for tecla, funcao in (("Esc", self._esc), ("Delete", self.apagar_escolhidos), ("Ctrl+Z", lambda: self.desfazer()),
+                              ("Ctrl+Y", lambda: self.refazer()), ("F", self.quadro.enquadrar), ("PgUp", lambda: self.ir_para_vizinha(1)),
+                              ("PgDown", lambda: self.ir_para_vizinha(-1))):
+            QShortcut(QKeySequence(tecla), self, activated=funcao)
+
+    def _barra_do_perfil(self) -> QToolBar:
+        barra = QToolBar("Perfil")
+        barra.setMovable(False)
+        padrao = ba.PADRAO["modelagem.viga"]
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], ba.familia_de(padrao)),
+                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao))], padrao),
+                       "modo": CampoEscolha([("Automático", av.AUTOMATICO), ("Só barra", av.SO_BARRA)], av.AUTOMATICO),
+                       "funcao": CampoEscolha([(f, f) for f in bm.FUNCOES], bm.FUNCOES[0]),
+                       "extremos": CampoEscolha([("Engastados", 0), ("Articulados", 1), ("Só à tração (em X)", SO_TRACAO)], 0),
+                       "angulo": CampoNumerico("angulo", 0.0, casas=1)}
+        ligar_familia(self.campos)
+        self.campos["perfil"].setMinimumWidth(150)
+        self.campos["angulo"].setFixedWidth(90)
+        self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
+                                       "pavimento vira viga, e o resto vira barra. Só barra: tudo vira barra.")
+        self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
+                                           "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
+        self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
+        for chave, texto in (("familia", "Série"), ("perfil", "Perfil"), ("modo", "Criar"), ("funcao", "Função"), ("extremos", "Extremos"),
+                             ("angulo", "Giro")):
+            rotulo = QLabel(f"  {texto} ")
+            barra.addWidget(rotulo)
+            barra.addWidget(self.campos[chave])
+        self.botao_aplicar = QToolButton(text="Aplicar aos escolhidos", enabled=False,
+                                         toolTip="Leva a série e o perfil acima aos elementos escolhidos; nas barras, também a "
+                                                 "função, os extremos e o giro.")
+        self.botao_aplicar.clicked.connect(self.aplicar_aos_escolhidos)
+        barra.addWidget(self.botao_aplicar)
+        return barra
+
+    def _botoes_da_vista(self) -> QHBoxLayout:
+        linha = QHBoxLayout()
+        self.botoes: dict[str, QToolButton] = {}
+        for nome, desenho, dica, funcao in (("anterior", "seta_baixo", "Vista paralela mais para dentro (Page Down)", lambda: self.ir_para_vizinha(-1)),
+                                            ("proxima", "seta_cima", "Vista paralela mais para fora (Page Up)", lambda: self.ir_para_vizinha(1)),
+                                            ("paralela", "", "Cria a vista paralela a uma distância", self.criar_paralela),
+                                            ("renomear", "", "Renomeia a vista criada", self.renomear_vista),
+                                            ("apagar", "apagar", "Apaga a vista criada", self.apagar_vista)):
+            botao = QToolButton(toolTip=dica)
+            if desenho:
+                botao.setIcon(icone(desenho))
+            else:
+                botao.setText({"paralela": "Paralela", "renomear": "Renomear"}[nome])
+            botao.clicked.connect(funcao)
+            linha.addWidget(botao)
+            self.botoes[nome] = botao
+        linha.addStretch(1)
+        return linha
+
+    def _linha_de_coordenada(self) -> QWidget:
+        caixa = QWidget()
+        linha = QHBoxLayout(caixa)
+        linha.setContentsMargins(8, 4, 8, 4)
+        self.rotulo_instrucao = QLabel("")
+        self.coordenada = QLineEdit(placeholderText="x;y   ou   @dx;dy   ou   L<ângulo   ou   L", maximumWidth=260)
+        self.coordenada.setToolTip("Na vista, em metros: x;y (nas vistas de pé, y é a cota), @dx;dy a partir do último ponto, "
+                                   "comprimento<ângulo, ou só o comprimento na direção do cursor. Três valores, x;y;z, são do edifício.")
+        self.coordenada.returnPressed.connect(self._ponto_digitado)
+        self.divisoes = QSpinBox(minimum=1, maximum=20, value=2, toolTip="Em quantas partes a captura divide cada barra")
+        self.divisoes.valueChanged.connect(lambda _v: self._mostrar())
+        self.caixa_fora = QCheckBox("Mostrar o que está fora do plano")
+        self.caixa_fora.toggled.connect(self._mostrar_fora)
+        linha.addWidget(self.rotulo_instrucao, 1)
+        linha.addWidget(self.caixa_fora)
+        linha.addWidget(QLabel("Dividir em"))
+        linha.addWidget(self.divisoes)
+        linha.addWidget(QLabel("Coordenada (m)"))
+        linha.addWidget(self.coordenada)
+        return caixa
+
+    # --- vistas ---------------------------------------------------------------------------------------------------
+    def recarregar(self) -> None:
+        """As vistas e o desenho pelo modelo de agora."""
+        self.vistas = vt.prontas(self.edificio)
+        atual = next((v for v in self.vistas if self.vista is not None and v.id == self.vista.id), None)
+        self.arvore.clear()
+        for grupo in vt.GRUPOS:
+            do_grupo = [v for v in self.vistas if v.grupo == grupo]
+            if not do_grupo:
+                continue
+            pai = QTreeWidgetItem([grupo])
+            pai.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.arvore.addTopLevelItem(pai)
+            for v in reversed(do_grupo) if grupo == vt.PLANTA else do_grupo:
+                item = QTreeWidgetItem([v.nome])
+                item.setData(0, PAPEL, v)
+                pai.addChild(item)
+            pai.setExpanded(True)
+        if atual is not None:
+            self.vista = atual
+        elif self.vista is not None and self.vista.grupo != vt.PLANTA and self.vistas:
+            self.vista = self.vistas[0]                    # a vista aberta deixou de existir
+        self._mostrar()
+
+    def abrir_vista(self, vista) -> None:
+        self.vista = vista
+        self._mostrar(enquadrar=True)
+
+    def _mostrar(self, enquadrar: bool = False) -> None:
+        if self.vista is None:
+            return
+        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value()), enquadrar)
+        self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
+        criada = self.vista.grupo == vt.SALVA
+        self.botoes["renomear"].setEnabled(criada)
+        self.botoes["apagar"].setEnabled(criada)
+        for nome, passo in (("anterior", -1), ("proxima", 1)):
+            self.botoes[nome].setEnabled(vt.vizinha(self.vistas, self.vista, passo) is not None)
+        for i in range(self.arvore.topLevelItemCount()):
+            pai = self.arvore.topLevelItem(i)
+            for k in range(pai.childCount()):
+                if pai.child(k).data(0, PAPEL).id == self.vista.id:
+                    self.arvore.setCurrentItem(pai.child(k))
+        self.definir_selecao(self.selecao)
+
+    def _mostrar_fora(self, ligado: bool) -> None:
+        self.quadro.mostrar_fora = ligado
+        self.quadro.update()
+
+    def ir_para_vizinha(self, passo: int) -> None:
+        v = vt.vizinha(self.vistas, self.vista, passo) if self.vista is not None else None
+        if v is not None:
+            self.abrir_vista(v)
+
+    def _criar_vista(self, vista) -> None:
+        usados = {v.nome.casefold() for v in self.edificio.vistas_trabalho}
+        nome, k = vista.nome or "Plano 1", 1
+        while nome.casefold() in usados:
+            k += 1
+            nome = f"{vista.nome or 'Plano'} ({k})" if vista.nome else f"Plano {k}"
+        nova = replace(vista, nome=nome, grupo=vt.SALVA)
+        if self.executor(cm.criar(self.edificio, nova)):
+            self.recarregar()
+            self.abrir_vista(next(v for v in self.vistas if v.id == nova.id))
+            self.avisar(f"{nome} criado. A vista fica no projeto.")
+
+    def criar_paralela(self) -> None:
+        d, ok = QInputDialog.getDouble(self, "Vista paralela", "Distância (m), positiva para quem olha a vista:", 1.0, -1000.0, 1000.0, 3)
+        if ok and abs(d) > 1e-6:
+            self._criar_vista(replace(self.vista.paralela(d), nome=f"{self.vista.nome} {'+' if d > 0 else '−'} {formatar_numero(abs(d), 2)} m"))
+
+    def renomear_vista(self) -> None:
+        nome, ok = QInputDialog.getText(self, "Renomear vista", "Nome:", text=self.vista.nome)
+        if ok and nome.strip() and nome.strip() != self.vista.nome:
+            if any(v.nome.casefold() == nome.strip().casefold() for v in self.edificio.vistas_trabalho if v.id != self.vista.id):
+                self.avisar(f"Já existe a vista {nome.strip()}.")
+            elif self.executor(cm.alterar(self.edificio, self.vista.id, nome=nome.strip())):
+                self.recarregar()
+
+    def apagar_vista(self) -> None:
+        if self.executor(cm.apagar(self.edificio, [self.vista.id])):
+            self.recarregar()
+
+    # --- ferramentas ----------------------------------------------------------------------------------------------
+    def usar(self, ferramenta: str) -> None:
+        self.quadro.definir_ferramenta(ferramenta)
+        self.acoes[ferramenta].setChecked(True)
+        self.posicao.marcando = ferramenta in (qd.PLANO_2, qd.PLANO_3)
+        self.posicao.marcados = self.quadro.marcados
+        self.posicao.update()
+        self.rotulo_instrucao.setText(INSTRUCAO[ferramenta])
+
+    def _esc(self) -> None:
+        if not self.quadro.largar_traco() and self.quadro.ferramenta != qd.SELECIONAR:
+            self.usar(qd.SELECIONAR)
+        elif self.quadro.ferramenta == qd.SELECIONAR:
+            self._peca_clicada("", False)
+        self.posicao.marcados = self.quadro.marcados
+        self.posicao.update()
+
+    def _no_marcado(self, ponto) -> None:
+        self.quadro.marcar(ponto)
+        self.posicao.marcados = self.quadro.marcados
+        self.posicao.update()
+
+    def _ponto_digitado(self) -> None:
+        if self.quadro.ferramenta == qd.SELECIONAR:
+            self.usar(qd.BARRA)
+        try:
+            p = av.ponto_digitado(self.coordenada.text(), self.vista, self.quadro.ultimo_ponto, self.quadro.cursor_no_plano)
+        except ValueError as erro:
+            self.avisar(str(erro).capitalize() + ".")
+            return
+        self.coordenada.clear()
+        self.quadro.marcar(self.vista.no_espaco(*p))
+
+    def _pontos_marcados(self, ferramenta: str, pontos) -> None:
+        self.posicao.marcados = []
+        if ferramenta == qd.BARRA:
+            self.lancar(*pontos)
+            return
+        try:
+            vista = (vt.por_dois_pontos if ferramenta == qd.PLANO_2 else vt.por_tres_pontos)(*pontos)
+        except vt.PlanoInvalido as erro:
+            self.avisar(str(erro).capitalize() + ".")
+            return
+        if ferramenta == qd.PLANO_2:
+            vista = replace(vista, origem=(*vista.origem[:2], 0.0))        # de pé: a vertical da vista é a cota
+        self._criar_vista(vista)
+        self.usar(qd.BARRA)
+
+    # --- lançar e editar ------------------------------------------------------------------------------------------
+    def _valores(self) -> dict:
+        v = {c: campo.valor() for c, campo in self.campos.items()}
+        if v["extremos"] == SO_TRACAO and v["funcao"] not in bm.PASSAM:
+            v["funcao"] = bm.PASSAM[0]                   # só o contraventamento e o tirante formam o X só à tração
+        return v
+
+    def _rotulo_do_traco(self, a, b) -> str:
+        tipo = av.tipo_do_traco(self.edificio, a, b, self.campos["modo"].valor())
+        return f"{tipo}  {formatar_numero(math.dist(a, b), 3)} m"
+
+    def lancar(self, a, b) -> bool:
+        v = self._valores()
+        if not self.campos["angulo"].valido():
+            self.avisar("Corrija o giro da seção.")
+            return False
+        giro = v["angulo"] or 0.0
+        if v["funcao"] == TERCA and not self.vista.vertical and av.tipo_do_traco(self.edificio, a, b, v["modo"]) == "Barra":
+            normal = self.vista.normal
+            giro += bm.giro_para(a, b, normal if normal[2] > 0 else tuple(-c for c in normal))       # de pé sobre a água
+        try:
+            dif = av.lancar(self.edificio, a, b, v["perfil"], v["modo"], funcao=v["funcao"], angulo=giro,
+                            articulada=bool(v["extremos"]), so_tracao=v["extremos"] == SO_TRACAO,
+                            padroes=self.projeto.padroes_titulo)
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não lançado: {recusa}.")
+            return False
+        if not self.executor(dif):
+            self.avisar(self.recusa() or "Não lançado: o modelo recusou.")
+            return False
+        novo = dif.criados[0]
+        rotulo = {"Pilar": "Pilar", "Viga": "Viga"}.get(novo.tipo, "Barra")
+        self.avisar(f"{rotulo} {novo.objeto.nome} em {v['perfil']}.")
+        return True
+
+    def aplicar_aos_escolhidos(self) -> bool:
+        v, alterados = self._valores(), []
+        for ident in sorted(self.selecao):
+            try:
+                tipo, _pav, _i, obj = cm.localizar(self.edificio, ident)
+                if tipo == "BarraMetalica":
+                    dif = cm.alterar(self.edificio, ident, perfil=v["perfil"], funcao=v["funcao"], angulo=v["angulo"] or 0.0,
+                                     articulada_inicio=bool(v["extremos"]), articulada_fim=bool(v["extremos"]),
+                                     so_tracao=v["extremos"] == SO_TRACAO)
+                elif tipo == "Viga":
+                    dif = cm.alterar(self.edificio, ident, perfil=v["perfil"])
+                elif tipo == "Pilar":
+                    dif = cm.alterar(self.edificio, ident, lances=[_com_perfil(x, v["perfil"]) for x in obj.lances])
+                else:
+                    continue
+            except cm.ComandoRecusado as recusa:
+                self.avisar(f"Não aplicado: {recusa}.")
+                return False
+            alterados += dif.alterados
+        if not alterados:
+            return False
+        ok = self.executor(cm.Diferenca(f"Perfil {v['perfil']} em {len(alterados)} elemento(s)", self.edificio.id, alterados=tuple(alterados)))
+        if ok:
+            self.avisar(f"{v['perfil']} em {len(alterados)} elemento(s).")
+        return ok
+
+    def apagar_escolhidos(self) -> bool:
+        if not self.selecao:
+            return False
+        try:
+            return self.executor(cm.apagar(self.edificio, sorted(self.selecao), propagar=True))
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não apagado: {recusa}.")
+            return False
+
+    def _peca_clicada(self, ident: str, somando: bool) -> None:
+        novo = (self.selecao ^ {ident} if ident else self.selecao) if somando else frozenset({ident} if ident else ())
+        self.definir_selecao(novo)
+        if len(novo) == 1:
+            self._ler_do_escolhido(ident)
+        self.elementoClicado.emit(ident, somando)
+
+    def _ler_do_escolhido(self, ident: str) -> None:
+        """A barra de cima passa a mostrar o perfil do elemento escolhido."""
+        try:
+            tipo, _pav, _i, obj = cm.localizar(self.edificio, ident)
+        except cm.ComandoRecusado:
+            return
+        perfil = obj.lances[0].perfil if tipo == "Pilar" and obj.lances else getattr(obj, "perfil", "")
+        if perfil:
+            familia = ba.familia_de(perfil)
+            self.campos["familia"].definir_valor(familia)
+            self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], perfil)
+        if tipo == "BarraMetalica":
+            self.campos["funcao"].definir_valor(obj.funcao)
+            self.campos["extremos"].definir_valor(SO_TRACAO if obj.so_tracao else int(obj.articulada_inicio and obj.articulada_fim))
+            self.campos["angulo"].definir_valor(obj.angulo)
+
+    def definir_selecao(self, ids) -> None:
+        existentes = {p.peca.id for p in self.quadro.conteudo.pecas}
+        self.selecao = self.quadro.selecao = frozenset(i for i in ids if i in existentes)
+        self.botao_aplicar.setEnabled(bool(self.selecao))
+        self.quadro.update()
+
+    def avisar(self, texto: str) -> None:
+        self.statusBar().showMessage(texto, 8000)
+
+    # --- a janela principal ---------------------------------------------------------------------------------------
+    def aplicar(self, diferenca) -> None:
+        """Uma diferença do modelo, desta janela ou de outra tela. Várias seguidas refazem o desenho uma vez."""
+        if not diferenca.edificio_id or diferenca.edificio_id == self.edificio.id:
+            self._refazer.start(0)
+
+    def closeEvent(self, ev) -> None:  # noqa: N802
+        self.fechada.emit(self)
+        super().closeEvent(ev)
+
+
+def _com_perfil(lance, perfil: str):
+    from estructo.modelo.elementos import sincronizar_perfil
+    novo = replace(lance, perfil=perfil)
+    sincronizar_perfil(novo)
+    return novo

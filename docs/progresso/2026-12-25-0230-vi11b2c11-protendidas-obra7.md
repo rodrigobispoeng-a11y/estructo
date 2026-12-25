@@ -48,6 +48,12 @@ P1 e P17 7 % abaixo, P6 e P16 9 % acima (VI.11b2c12).
 **Outras obras-padrão:** TRANS-5, TRANS-16, LAJES, 5V, CARGAS-16B e 19V sem nenhuma linha a menos na meta; 5VI ganha 3 (692 de 692 esforços). OBRA-4
 (contra 24/12, com o que já entrou na main): esforços 2.371 → 2.765 de 4.397, reações 442 → 527 de 1.112, aço 24 → 34 de 54, equilíbrio 4 → 10 de 10.
 
+**Conferência depois do #2339 (25/12, 11h):** na OBRA-8 as faixas divididas nas bordas dos furos (D-3013 e D-3017), a célula rente à borda (D-3015) e a
+linha que atravessa o pilar em laje maciça (D-3016) davam uma malha que o TQS não tem no Modelo IV: 62 esforços e 6 reações a menos na meta. As quatro
+foram lidas na OBRA-7 (Modelo VI) e agora valem só lá; a D-3016 segue no IV na nervurada, como no FOR0008M.GRE. A grelha da OBRA-7 não muda em nenhuma planta.
+Contra a main com o #2339: OBRA-8 esforços 3.306 → 3.324 de 5.298 e reações 535 → 534 de 1.112; OBRA-4 esforços 3.306 → 3.324 e reações 535 → 535.
+Carga por área das lajes da OBRA-7 com a partição dos furos: não falta (D-3123).
+
 **Pendências:** VI.11b2c12 (malha da grelha nas faixas maciças) e VI.11b2c13 (lajes sem RPU do Modelo VI pela grelha reduzida). Reprocessar
 edifícios com RPU no Modelo VI, nervurada com passo diferente da fôrma ou faixa maciça larga, viga apoiada em pilar fora do eixo, RPUs importadas do TQS, ponta livre
 da laje além da viga, furos nas faixas sem cubetas ou ao lado delas, faixa sem cubetas ao longo de viga de borda laje em pilar no qual uma viga acaba, Modelo VI com pilar

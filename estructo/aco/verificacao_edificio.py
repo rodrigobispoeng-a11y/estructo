@@ -29,11 +29,14 @@ from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.conjuntos_metalicos import PILAR
 from estructo.modelo.elementos import trechos_do_pilar
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
-COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Diagonal", "Montante")
+COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante")
+BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
+SEGURA = 0.3                                 # cosseno: a barra da alma a menos disto do eixo da seção não segura a flambagem nele
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
 MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da média e da grande deslocabilidade
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
@@ -212,7 +215,48 @@ class _Pecas:
             x.append(x[-1] + cm._comprimento(self.snap, b))  # noqa: SLF001
         return _Peca(e, tipo, self.perfil[bs[0].secao_id], list(bs), x)
 
+    def _contraventada(self, no: str, eixo) -> bool:
+        """Se a linha reta de peças que passa pelo nó na direção `eixo` chega a uma diagonal que a segura ao longo dela."""
+        vistos, fila = set(), [self.raiz(no)]
+        while fila:
+            n = fila.pop()
+            if n in vistos:
+                continue
+            vistos.add(n)
+            for b in self.chegam[n]:
+                cosseno = abs(float(np.dot(self.direcao(b), eixo)))
+                if self.funcao(b) in SEM_TRAVAR and cosseno > SEGURA:
+                    return True
+                if self.funcao(b) not in SEM_TRAVAR and cosseno > 0.98:
+                    fila += [self.raiz(b.no_i), self.raiz(b.no_j)]
+        return False
+
+    def _do_banzo(self, p: _Peca, ident: str) -> None:
+        """D-3141: o banzo contínuo flamba entre os nós da alma no plano da treliça e, fora dele, entre as linhas de terças ou escoras que chegam
+        a um nó de contraventamento; com o critério de travamento nas peças, entre todas as que chegam a ele."""
+        _x, largura, altura = self.eixos[p.barras[0].id]
+        nos = [p.barras[0].no_i, *(b.no_i for b in p.barras[1:]), p.barras[-1].no_j]
+        comprimentos, livres = {}, []
+        for k in (0, len(nos) - 1):
+            segue = [b for b in self.chegam[self.raiz(nos[k])] if b.id not in {x.id for x in p.barras}]
+            livres.append(not segue and self.raiz(nos[k]) not in self.apoiados)
+        for nome, eixo in (("x", altura), ("y", largura)):
+            presos = [0.0, p.L]
+            for k in range(1, len(nos) - 1):
+                if any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), eixo))) > SEGURA
+                       and (self.funcao(o) in ALMA or self.nas_pecas or self._contraventada(nos[k], self.direcao(o)))
+                       for o in self.outras(nos[k], ident)):
+                    presos.append(p.x[k])
+            presos.sort()
+            trechos = list(zip(presos, presos[1:]))
+            balanco = {q for q, livre in ((0, livres[0]), (len(trechos) - 1, livres[1])) if livre}
+            comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 1.0) for q, (a, b) in enumerate(trechos))
+        p.lx, p.ly, p.trechos = comprimentos["x"], comprimentos["y"], trechos
+
     def _comprimentos(self, p: _Peca, ident: str) -> None:
+        if p.tipo in BANZOS:
+            self._do_banzo(p, ident)
+            return
         cortes = [0.0, p.L]
         if self.nas_pecas:
             for k, b in enumerate(p.barras[1:], 1):
@@ -517,6 +561,10 @@ class Verificador:
         self.avisos += vento_cobertura.avisos_do_edificio(edificio) if vento.ligado(projeto, edificio) else []
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
             self.avisos += vento_paredes.Paredes(edificio, snap).avisos
+        trelicados = [c.nome for c in edificio.conjuntos_metalicos if c.tipo == PILAR]
+        if trelicados:
+            self.avisos.append(f"Pilar treliçado ({', '.join(trelicados)}): cada barra está verificada com o esforço do pórtico. A flambagem do pilar "
+                               "inteiro no plano do treliçado e o vento direto nele não estão na conta.")
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
@@ -627,7 +675,7 @@ class Verificador:
         return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
 
     def _por_flecha(self, k: int, p: _Peca, fator: float, pior: _Pior) -> None:
-        if p.tipo == "Pilar" or p.tipo in SEM_TRAVAR or not self.raras:
+        if p.tipo in ("Pilar", *SEM_TRAVAR, *ALMA) or not self.raras or secao(p.perfil).forma == "L":
             return
         ests, x, _bloco = self._estacoes[k]
         if k not in self._w:

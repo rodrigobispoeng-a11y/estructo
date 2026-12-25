@@ -122,7 +122,7 @@ def pagina(ctx) -> str:
 
 
 PLURAL = {"Pilar": "Pilares", "Viga": "Vigas", "Barra": "Barras", "Contraventamento": "Contraventamentos", "Terça": "Terças",
-          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
+          "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
 
 
 def pagina_do_elemento(ctx, elemento_id: str) -> str:

@@ -2078,6 +2078,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             viga.apoios = [mapa.get(i, "") for i in viga.apoios]
         for laje in pav.lajes:
             laje.vigas_contorno = [mapa.get(i, "") for i in laje.vigas_contorno]
+            ajustes_da_copia(laje, mapa)
         for abertura in pav.aberturas:
             abertura.laje_id = mapa.get(abertura.laje_id, "")
         for furo in getattr(pav, "furos_viga", ()):  # J.3b
@@ -2806,6 +2807,13 @@ def tem_desnivel_por_trecho(viga) -> bool:
     return any(abs(d - float(viga.dfs)) > 1e-9 for d in _dfs_dos_trechos(viga).values())
 
 
+def ajustes_da_copia(laje, mapa: dict[str, str]) -> None:
+    """PRE.8d: o recorte num elemento copiado junto com a laje passa a acompanhar a cópia dele."""
+    for n in (laje.nervura, *(v.get("nervura") for v in (laje.excecoes or {}).values() if isinstance(v, dict))):
+        for a in getattr(n, "ajustes", None) or ():
+            a.elemento_id = mapa.get(a.elemento_id, a.elemento_id)
+
+
 def trechos_ao_longo(viga) -> list[tuple[float, float, float, float]]:
     """D-411 e D-798: [(s de início, b, h, dfs), ...] ao longo do eixo (m), um por mudança de seção ou de desnível do
     topo; o primeiro começa em s = 0. Sem `secoes_trecho`, [(0, b, h, dfs)]."""
@@ -3104,7 +3112,9 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
         p.append(Problema(ERRO, f"{caminho}.painel", f"{nome}: laje alveolar sem a seção do painel." if n.painel is None
                           else f"{nome}: laje {str(laje.tipo).lower()} com seção de painel alveolar."))
     elif n.painel is not None:
-        from estructo.modelo.alveolares import problemas_da_secao
+        from estructo.modelo.alveolares import APOIOS, problemas_da_secao
+        if isinstance(n.distribuicao, dict) and n.distribuicao.get("ate", APOIOS[0]) not in APOIOS:
+            p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: apoio do painel na viga desconhecido."))
         p.extend(Problema(ERRO, f"{caminho}.painel", f"{nome}: {m}.") for m in problemas_da_secao(n.painel))
         if not isinstance(n.paineis, list) or not all(isinstance(q, PainelLaje) and _pontos_validos(q.contorno)
                                                       and not pg.problemas_poligono(q.contorno) for q in n.paineis):

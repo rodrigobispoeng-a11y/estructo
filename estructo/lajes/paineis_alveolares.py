@@ -216,11 +216,19 @@ def _do_painel(k, q, n, vigas, paineis, faixas, contatos, por_area, da_faixa, pr
 
 
 def _passa_por_apoio(q, angulo: float, vigas) -> bool:
-    """Uma viga de través, em ao menos meia largura do painel, que não chega à ponta dele."""
-    p = Polygon(q.contorno, q.furos)
-    x0, y0, x1, y1 = al._girado(p, angulo).bounds
-    return any(g.bounds[0] > x0 + 0.05 and g.bounds[2] < x1 - 0.05 and g.bounds[3] - g.bounds[1] >= (y1 - y0) / 2
-               for g in al._partes(al._girado(p.intersection(vigas), angulo)))
+    """Uma viga que o painel cruza antes da ponta, em mais de um quinto da largura (medida em vinte linhas ao longo dele: a viga oblíqua
+    que toca as duas não esconde a do meio)."""
+    p, v = al._girado(Polygon(q.contorno, q.furos), angulo), al._girado(vigas, angulo)
+    x0, y0, x1, y1 = p.bounds
+    cruzam = 0
+    for i in range(20):
+        linha = LineString([(x0 - 1.0, y := y0 + (i + 0.5) * (y1 - y0) / 20), (x1 + 1.0, y)])
+        dele = p.intersection(linha)
+        if not dele.is_empty:
+            a, _y, b, _z = dele.bounds
+            sobre = linha.intersection(v)
+            cruzam += any(g.bounds[0] > a + 0.05 and g.bounds[2] < b - 0.05 for g in getattr(sobre, "geoms", [sobre]) if g.length > 0.01)
+    return cruzam > 4
 
 
 def _largura_liquida(q, angulo: float, apoio_0: float, apoio_1: float) -> float:

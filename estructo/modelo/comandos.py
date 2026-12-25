@@ -1243,6 +1243,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.apoios = apoios_da_copia(novo.apoios, mapa)         # K.10c
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            el.ajustes_da_copia(novo, mapa)
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
         elif isinstance(novo, cs.Consolo):
@@ -3321,6 +3322,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
             novo.apoios = apoios_da_copia(novo.apoios, mapa, pilares_no_destino)
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            el.ajustes_da_copia(novo, mapa)
             if novo.rampa:                             # VI.10e7: fica o nível da própria planta que o destino também tem
                 numeros = {None, *(a.numero for a in destino.niveis_auxiliares)}
                 for campo in ("nivel_inicio", "nivel_fim"):

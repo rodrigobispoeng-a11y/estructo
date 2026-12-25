@@ -288,3 +288,106 @@ def test_janela_guarda_o_apoio(qtbot):
     folga = JanelaFolgaDoRecorte(0.02)
     qtbot.addWidget(folga)
     assert folga.folga() == pytest.approx(0.02)
+
+
+# --- pontos da revisão ---------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("largura", [0.20, 0.30, 0.40])
+def test_laje_em_l_nao_estica_o_painel_sobre_a_viga_paralela(largura):
+    """Canto reentrante em (5; 5): nenhum painel de cima passa do eixo x = 5, nem os de baixo, do eixo x = 10."""
+    ele = [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (5.0, 5.0), (5.0, 10.0), (0.0, 10.0)]
+    m = largura / 2
+    vigas = [[(min(a[0], b[0]) - m, min(a[1], b[1]) - m), (max(a[0], b[0]) + m, min(a[1], b[1]) - m),
+              (max(a[0], b[0]) + m, max(a[1], b[1]) + m), (min(a[0], b[0]) - m, max(a[1], b[1]) + m)]
+             for a, b in zip(ele, ele[1:] + ele[:1])]
+    for angulo in (0.0, 90.0):
+        paineis, _f = al.distribuir(ele, 1.20, angulo, vigas=vigas)
+        xs = {round(x if angulo == 0.0 else y, 3) for p in paineis for x, y in p.contorno}
+        assert xs == {0.0, 5.0, 10.0}
+
+
+def ponta_na_grelha(projeto, e, pav, y):
+    from estructo.vigas import processamento as vp
+    s = vp.resolver_grelha(projeto, e, pav.id).snapshot
+    nos = {n.id: n for n in s.nos}
+    return [b.modificadores[0][1][1] for b in s.barras if b.tipo == "grelha_laje"
+            and min(abs(nos[n].y - y) for n in (b.no_i, b.no_j)) < 1e-6]
+
+
+def test_ponta_que_passa_do_eixo_continua_articulada():
+    """A ponta levada até a face de fora da viga da borda (y = −0,15) não faz o painel contínuo."""
+    projeto, e, pav, h = com_paineis()
+    h.executar(aj.ajustar_ponta(e, pav.id, (5.0, 0.5), (5.0, -0.15)))
+    assert caixa(pav.lajes[0].nervura.paineis[1])[1] == -0.15
+    assert max(ponta_na_grelha(projeto, e, pav, 0.0)) < 0.05
+
+
+@pytest.mark.parametrize("copia", ["copiar", "espelhar", "edificio"])
+def test_recorte_no_elemento_segue_a_copia_dele(copia):
+    from estructo.modelo.volumetria import ObjetoVolumetria
+    projeto, e, pav, h = com_paineis()
+    h.executar(cm.criar(e, ObjetoVolumetria(nome="Duto", tipo="Extrusão", contorno=[(4.8, 2.0), (5.2, 2.0), (5.2, 2.4), (4.8, 2.4)]), pav.id))
+    duto = pav.volumetria[0].id
+    h.executar(aj.recortar_no_elemento(e, pav.id, duto, 0.05))
+    recortada = pytest.approx(6.0 - 0.50 * 0.50, abs=1e-5)
+    assert area(pav.lajes[0].nervura.paineis[1]) == recortada
+    ids = [pav.lajes[0].id, duto, *(v.id for v in pav.vigas)]
+    if copia == "edificio":
+        from estructo.modelo.elementos import religar_elementos
+        outro = copy.deepcopy(e)
+        religar_elementos(outro, {p.id: p.id for p in outro.pavimentos})
+        nova = outro.pavimentos[[p.id for p in e.pavimentos].index(pav.id)]
+        assert nova.lajes[0].nervura.ajustes[0].elemento_id == nova.volumetria[0].id != duto
+        return
+    h.executar(cm.copiar(e, ids, 20.0, 0.0) if copia == "copiar" else cm.espelhar(e, ids, (10.0, 0.0), (10.0, 1.0)))
+    laje = pav.lajes[1]
+    assert laje.nervura.ajustes[0].elemento_id == pav.volumetria[-1].id != duto
+    assert min(area(p) for p in laje.nervura.paineis[1:-1]) == recortada
+
+
+def test_recorte_na_viga_segue_a_copia_da_planta():
+    """Recorte de 2 cm na face da V1 (y = 0,15): o painel começa em 0,17 na planta e na cópia dela."""
+    _p, e, pav, h = com_paineis()
+    v1 = next(v for v in pav.vigas if {float(p[1]) for p in v.pontos} == {0.0})
+    h.executar(aj.recortar_no_elemento(e, pav.id, v1.id, 0.02))
+    assert caixa(pav.lajes[0].nervura.paineis[1])[1] == 0.17
+    destino = next(p for p in e.pavimentos if p.id != pav.id)
+    h.executar(cm.copiar_planta(e, pav.id, list(cm.GRUPOS_COPIAR_PLANTA), destino.id))
+    assert caixa(destino.lajes[0].nervura.paineis[1])[1] == 0.17
+    assert destino.lajes[0].nervura.ajustes[0].elemento_id in {v.id for v in destino.vigas}
+
+
+def test_arquivo_sem_a_chave_do_apoio_fica_com_a_entrada_fixa():
+    _p, e, pav, h = com_paineis(FIXA)
+    del pav.lajes[0].nervura.distribuicao["ate"]
+    furo = Abertura("S1", laje_id=pav.lajes[0].id, contorno=[(1.0, 2.0), (1.2, 2.0), (1.2, 2.2), (1.0, 2.2)])
+    h.executar(cm.criar(e, furo, pav.id))
+    assert caixa(pav.lajes[0].nervura.paineis[1])[1::2] == (0.05, 4.95)
+
+
+def test_viga_obliqua_nao_esconde_o_apoio_do_meio():
+    """A viga oblíqua cruza a do meio e chega à ponta do painel: ele passa direto do mesmo jeito."""
+    from shapely.geometry import LineString
+    painel = al.PainelLaje([(3.25, 0.0), (4.45, 0.0), (4.45, 10.0), (3.25, 10.0)])
+    do_meio = LineString([(0, 6.345), (7, 4.905)]).buffer(0.22, cap_style=2)
+    obliqua = LineString([(1.755, 0), (4.175, 10)]).buffer(0.18, cap_style=2)
+    borda = LineString([(0, 0), (7, 0)]).buffer(0.15, cap_style=2)
+    assert lpa._passa_por_apoio(painel, 90.0, do_meio.union(obliqua).union(borda))
+    assert not lpa._passa_por_apoio(painel, 90.0, borda)
+
+
+def test_t_invertido_no_meio_nao_une_as_lajes():
+    from estructo.geometria.secoes_pecas import T_INVERTIDO
+    projeto, e, pav = dois_vaos()
+    v2 = next(v for v in pav.vigas if {p[1] for p in v.pontos} == {5.0} or {p[1] for p in v.pontos} == {5})
+    v2.secao_peca = T_INVERTIDO
+    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [x.id for x in pav.lajes], secao(), 0.05, criterios=PASSA))
+    assert len(pav.lajes) == 2
+
+
+def test_apoio_desconhecido_e_acusado():
+    from estructo.modelo.elementos import problemas_da_nervura
+    _p, _e, pav, _h = com_paineis()
+    laje = pav.lajes[0]
+    assert not problemas_da_nervura(laje, "", "")
+    laje.nervura.distribuicao["ate"] = "xx"
+    assert problemas_da_nervura(laje, "", "")

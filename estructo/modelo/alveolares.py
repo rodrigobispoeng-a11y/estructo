@@ -173,9 +173,10 @@ def _estendido(p: Polygon, a: float):
     return unary_union(partes)
 
 
-def _entre_trechos(trechos: list[Polygon], k: int, y0: float, y1: float) -> tuple[float, float]:
-    """A largura da viga que separa o trecho `k` do vizinho de cada lado ao longo do painel; infinita quando não há vizinho."""
-    antes = depois = math.inf
+def _ate_onde(trechos: list[Polygon], k: int, laje, y0: float, y1: float) -> tuple[float, float]:
+    """Quanto o trecho `k` avança em cada ponta: até o meio da viga que o separa do vizinho ou, sem vizinho, até a borda da laje. Vale
+    a menor medida na largura do painel: no canto reentrante a borda paralela a ele não o estica."""
+    vaos, bordas = ([], []), ([], [])
     a0, _b, a1, _c = trechos[k].bounds
     for i in range(AMOSTRAS):
         linha = LineString([(a0 - MAIOR_VIGA, y := y0 + (i + 0.5) * (y1 - y0) / AMOSTRAS), (a1 + MAIOR_VIGA, y)])
@@ -183,18 +184,23 @@ def _entre_trechos(trechos: list[Polygon], k: int, y0: float, y1: float) -> tupl
         if meu.is_empty:
             continue
         x0, _y, x1, _z = meu.bounds
-        for j, outro in enumerate(trechos):
-            dele = outro.intersection(linha) if j != k else None
-            if dele is None or dele.is_empty:
-                continue
-            if dele.bounds[0] >= x1 - 1e-9:
-                depois = min(depois, dele.bounds[0] - x1)
-            elif dele.bounds[2] <= x0 + 1e-9:
-                antes = min(antes, x0 - dele.bounds[2])
-    return antes, depois
+        dentro = laje.intersection(linha).buffer(1e-6)
+        da_laje = next((g for g in getattr(dentro, "geoms", [dentro]) if g.intersects(meu)), None)
+        if da_laje is None:
+            continue
+        a, _y, b, _z = da_laje.bounds
+        vizinhos = [d.bounds for j, outro in enumerate(trechos) if j != k and not (d := outro.intersection(linha)).is_empty]
+        depois = min((d[0] for d in vizinhos if x1 - 1e-9 <= d[0] <= b), default=None)
+        antes = max((d[2] for d in vizinhos if a <= d[2] <= x0 + 1e-9), default=None)
+        for lado, vizinho, face, borda in ((0, antes, x0, a), (1, depois, x1, b)):
+            if vizinho is not None:
+                vaos[lado].append(abs(vizinho - face) / 2)
+            elif abs(borda - face) > 0.01:                       # sem viga nessa linha: não mede nada
+                bordas[lado].append(abs(borda - face) - 1e-6)
+    return tuple(min(v or w, default=0.0) for v, w in zip(vaos, bordas))
 
 
-def _corpos(livre, faixa, crit: CriteriosPaineis, com_aba) -> list:
+def _corpos(laje, livre, faixa, crit: CriteriosPaineis, com_aba) -> list:
     """[(planta do painel antes dos recortes, o que dela está fora das vigas)] numa faixa da distribuição. `com_aba`: as vigas em
     que a alma sobe ao lado do painel; nelas ele entra só a medida fixa, na aba."""
     trechos = _partes(livre.intersection(faixa))
@@ -204,8 +210,8 @@ def _corpos(livre, faixa, crit: CriteriosPaineis, com_aba) -> list:
     corpos = []
     for k, t in enumerate(trechos):
         lados = []
-        for sinal, vao in zip((-1.0, 1.0), _entre_trechos(trechos, k, y0, y1)):
-            ate = min(vao / 2 + (TIRA if crit.ate == PASSA else 0.0), MAIOR_VIGA)
+        for sinal, vao in zip((-1.0, 1.0), _ate_onde(trechos, k, laje, y0, y1)):
+            ate = min(vao + (TIRA if crit.ate == PASSA else 0.0), MAIOR_VIGA)
             lados.append(_varrido(t, sinal * ate))
         corpos.append(unary_union([t, *lados]))
     if not com_aba.is_empty:
@@ -265,7 +271,7 @@ def distribuir(contorno, largura_painel: float, angulo: float, crit: CriteriosPa
         faixa = box(x_min - 1.0, y, x_max + 1.0, y + largura)
         if e_painel:
             borda = 0.0 if largura >= largura_painel - 1e-9 or crit.lado == FIM else largura_painel - largura
-            for inteiro, trecho in _corpos(livre, faixa, crit, abas):
+            for inteiro, trecho in _corpos(laje, livre, faixa, crit, abas):
                 corpo = inteiro.intersection(faixa).intersection(laje).difference(pilar).difference(furos)
                 corpo = aj.com_as_pontas(corpo, pontas, faixa, onde_ha_viga, unary_union([pilar, furos])) if pontas else corpo
                 corpo = corpo.difference(unary_union(ocupado)) if ocupado else corpo
@@ -302,7 +308,8 @@ def e_alveolar(laje) -> bool:
 
 
 def criterios_guardados(nervura) -> CriteriosPaineis:
-    dados = {k: v for k, v in (nervura.distribuicao or {}).items() if k in CriteriosPaineis.__dataclass_fields__}
+    antiga = {"ate": ENTRADA} if nervura.distribuicao else {}      # a distribuição da PRE.8a, sem a chave, é de entrada fixa
+    dados = antiga | {k: v for k, v in (nervura.distribuicao or {}).items() if k in CriteriosPaineis.__dataclass_fields__}
     return CriteriosPaineis(**dados)
 
 
@@ -459,7 +466,8 @@ def _unir_as_que_passam(edificio, laje_ids, angulo: float | None) -> tuple[dict,
     from estructo.modelo import elementos as el
     from estructo.modelo import enchimentos as en
     lidas = [(pav_id, laje) for pav_id, laje in (en._laje(edificio, i) for i in laje_ids) if len(laje.contorno) >= 3]
-    direcoes = {}
+    direcoes, abas = {}, {p: _uniao(_vigas_com_aba(edificio, next(x for x in edificio.pavimentos if x.id == p)))
+                          for p in {pav_id for pav_id, _laje in lidas}}
     for pav_id, laje in lidas:
         direcoes[laje.id] = float(angulo) if angulo is not None else \
             angulo_do_menor_vao(laje.contorno, *obstaculos(edificio, pav_id, laje)[:2])
@@ -471,7 +479,7 @@ def _unir_as_que_passam(edificio, laje_ids, angulo: float | None) -> tuple[dict,
         for atual in grupo:                                    # cresce enquanto acha vizinha atravessada
             grupo += [x for p, x in lidas if p == pav_id and x.id not in usadas and all(x is not g for g in grupo)
                       and math.isclose(math.remainder(direcoes[x.id] - direcoes[laje.id], 180.0), 0.0, abs_tol=0.01)
-                      and _divisa_atravessada(atual.contorno, x.contorno, direcoes[laje.id]) > 0.10]
+                      and _divisa_atravessada(atual.contorno, x.contorno, direcoes[laje.id], abas[pav_id]) > 0.10]
         usadas |= {x.id for x in grupo}
         if len(grupo) == 1:
             continue
@@ -506,9 +514,9 @@ def _unir_as_que_passam(edificio, laje_ids, angulo: float | None) -> tuple[dict,
     return unidas, apagados, alterados
 
 
-def _divisa_atravessada(a, b, angulo: float) -> float:
-    """O comprimento, na largura dos painéis, da divisa de dois contornos que eles atravessam (m)."""
-    comum = _girado(Polygon(a).buffer(0).buffer(MM).intersection(Polygon(b).buffer(0).buffer(MM)), angulo)
+def _divisa_atravessada(a, b, angulo: float, abas) -> float:
+    """O comprimento, na largura dos painéis, da divisa de dois contornos que eles atravessam (m). Nas `abas` nenhum passa."""
+    comum = _girado(Polygon(a).buffer(0).buffer(MM).intersection(Polygon(b).buffer(0).buffer(MM)).difference(abas), angulo)
     return max((p.bounds[3] - p.bounds[1] for p in _partes(comum)), default=0.0)
 
 

@@ -651,6 +651,18 @@ def alturas_uteis(h_cm: float, c_cm: float, phi_flexao_mm: float, phi_t_mm: floa
     return h_cm - c_cm - f / 2.0, h_cm - c_cm - f - f / 2.0
 
 
+ATE_O_CG_CM = 1.0                # do cobrimento ao centro da armadura negativa na punção do TQS (D-3020)
+
+
+def altura_util_tqs(h_cm: float, c_cm: float) -> float:
+    """D-3020: a altura útil única da punção do TQS, cm: h − (cobrimento + 1,0 cm), sem descontar o estribo de punção nem
+    separar as camadas."""
+    return h_cm - c_cm - ATE_O_CG_CM
+
+
+FOLGA_BORDO = 0.05               # m: a barra que chega a até isto do bordo livre conta como ancorada nele (D-3021)
+
+
 # --- L.10n7 (D-506): ρ pelas barras do capitel ------------------------------------------------------------------------
 @dataclass
 class TaxaFlexao:
@@ -678,15 +690,15 @@ def faixa_de_referencia(p0: float, p1: float, d_m: float, lim0: float, lim1: flo
     return max(lim0, p0 - 3.0 * d_m), min(lim1, p1 + 3.0 * d_m)
 
 
-def barras_da_faixa_dentro(faixa, direcao: str, b0: float, b1: float) -> int:
+def barras_da_faixa_dentro(faixa, direcao: str, b0: float, b1: float, fora=()) -> int:
     """Quantas barras da `faixa` (armacao.Faixa: 1ª e última barra em `inicio` e `fim`, `quantidade` igualmente
-    espaçadas) ficam em [b0, b1], na coordenada transversal às barras da `direcao`."""
+    espaçadas) ficam em [b0, b1], na coordenada transversal às barras da `direcao`; as que caem nos intervalos `fora` não contam."""
     i = 1 if direcao == "x" else 0
     c0, c1, n = float(faixa.inicio[i]), float(faixa.fim[i]), int(faixa.quantidade)
     if n <= 0:
         return 0
     pos = [c0] if n == 1 else [c0 + k * (c1 - c0) / (n - 1) for k in range(n)]
-    return sum(1 for t in pos if b0 - 1e-6 <= t <= b1 + 1e-6)
+    return sum(1 for t in pos if b0 - 1e-6 <= t <= b1 + 1e-6 and not any(a - 1e-6 <= t <= b + 1e-6 for a, b in fora))
 
 
 def barras_de_cima_sobre(posicoes, direcao: str, u0: float, u1: float) -> list:
@@ -710,21 +722,34 @@ def barras_de_cima_sobre(posicoes, direcao: str, u0: float, u1: float) -> list:
     return saida
 
 
-def taxa_na_direcao(posicoes, direcao: str, caixa_pilar, d_m: float, limites, d_de_phi, rho_min: float
-                    ) -> TaxaFlexao:
+def taxa_na_direcao(posicoes, direcao: str, caixa_pilar, d_m: float, limites, d_de_phi, rho_min: float,
+                    bordos=(False,) * 4) -> TaxaFlexao:
     """L.10n7 (D-506): ρ da `direcao` pelas barras de cima que passam sobre o pilar (trecho reto cobrindo a face do
     pilar mais 3d dos dois lados) e caem na faixa de referência (19.5.3.2); ρ = ΣAs/(largura·d), a largura inteira
     mesmo onde a faixa sai do capitel (lá as barras das nervuras não contam: conservador). `caixa_pilar` = (x0, x1,
-    y0, y1) m; `limites` = (x0, x1, y0, y1) m da laje; `d_de_phi(φ) -> d` (cm) da direção; sem barra: `rho_min`."""
+    y0, y1) m; `limites` = (x0, x1, y0, y1) m da laje; `d_de_phi(φ) -> d` (cm) da direção; sem barra: `rho_min`. `bordos`:
+    quais dos `limites` são bordo livre; neles a barra que chega ao bordo conta, com menos de 3d além do pilar (D-3021)."""
     x0, x1, y0, y1 = caixa_pilar
     lx0, lx1, ly0, ly1 = limites
     (u0, u1), (p0, p1), (l0, l1) = ((x0, x1), (y0, y1), (ly0, ly1)) if direcao == "x" else \
         ((y0, y1), (x0, x1), (lx0, lx1))
     b0, b1 = faixa_de_referencia(p0, p1, d_m, l0, l1)
-    sobre = barras_de_cima_sobre(posicoes, direcao, u0 - 3.0 * d_m, u1 + 3.0 * d_m)
+    (e0, e1), (livre0, livre1) = (limites[:2], bordos[:2]) if direcao == "x" else (limites[2:], bordos[2:])
+    ate0, ate1 = u0 - 3.0 * d_m, u1 + 3.0 * d_m
+    if livre0:
+        ate0 = max(ate0, e0 + FOLGA_BORDO)
+    if livre1:
+        ate1 = min(ate1, e1 - FOLGA_BORDO)
+    sobre = barras_de_cima_sobre(posicoes, direcao, ate0, ate1)
     n, area, phi = 0, 0.0, 0.0
-    for p, f in sobre:
-        k = barras_da_faixa_dentro(f, direcao, b0, b1)
+    # D-3021: faixas de pilares desalinhados se sobrepõem na mesma camada; no trecho comum conta só a de mais aço por metro
+    from estructo.lajes import dimensionamento as ldm
+    i, cobertos = (1 if direcao == "x" else 0), []
+    for p, f in sorted(sobre, key=lambda pf: -pm.area_barra(pf[0].bitola) / pf[0].espacamento):
+        negativo = p.papel == ldm.NEGATIVA_PILAR
+        k = barras_da_faixa_dentro(f, direcao, b0, b1, cobertos if negativo else ())
+        if negativo:
+            cobertos.append(sorted((float(f.inicio[i]), float(f.fim[i]))))
         if k:
             n += k
             area += k * pm.area_barra(p.bitola)
@@ -736,15 +761,19 @@ def taxa_na_direcao(posicoes, direcao: str, caixa_pilar, d_m: float, limites, d_
 
 
 def taxas_do_capitel(posicoes, caixa_pilar, limites, h_cm: float, c_cm: float, phi_t_mm: float | None,
-                     phi_padrao_mm: float, rho_min: float) -> tuple[TaxaFlexao, TaxaFlexao]:
+                     phi_padrao_mm: float, rho_min: float, d_unico: float | None = None, bordos=(False,) * 4
+                     ) -> tuple[TaxaFlexao, TaxaFlexao]:
     """(ρx, ρy) pelas barras do capitel (L.10n7, D-506). Alturas úteis pela regra do CalcPunc (`alturas_uteis`: estribo
     entre a face e as barras, camada externa em x) com a bitola REAL de cada direção (revisão da D-490):
     dx = h − c − φt − φx/2, dy = h − c − φt − φx − φy/2; sem barra numa direção, a bitola dos critérios. A faixa de
-    referência usa o d médio; duas passadas (a 1ª com a bitola dos critérios)."""
+    referência usa o d médio; duas passadas (a 1ª com a bitola dos critérios). `d_unico` (cm): a altura útil das duas direções,
+    no lugar dessa regra (`altura_util_tqs`, D-3020)."""
     ct = c_cm + (phi_t_mm / 10.0 if phi_t_mm else 0.0)
     phis = {"x": phi_padrao_mm, "y": phi_padrao_mm}
 
     def ds(px, py):
+        if d_unico is not None:
+            return d_unico, d_unico
         return h_cm - ct - px / 20.0, h_cm - ct - px / 10.0 - py / 20.0
 
     taxas = {}
@@ -752,9 +781,9 @@ def taxas_do_capitel(posicoes, caixa_pilar, limites, h_cm: float, c_cm: float, p
         dx, dy = ds(phis["x"], phis["y"])
         d_m = (dx + dy) / 200.0
         taxas = {"x": taxa_na_direcao(posicoes, "x", caixa_pilar, d_m, limites,
-                                      lambda f, ph=phis: ds(f or ph["x"], ph["y"])[0], rho_min),
+                                      lambda f, ph=phis: ds(f or ph["x"], ph["y"])[0], rho_min, bordos),
                  "y": taxa_na_direcao(posicoes, "y", caixa_pilar, d_m, limites,
-                                      lambda f, ph=phis: ds(ph["x"], f or ph["y"])[1], rho_min)}
+                                      lambda f, ph=phis: ds(ph["x"], f or ph["y"])[1], rho_min, bordos)}
         novas = {k: (t.bitola or phi_padrao_mm) for k, t in taxas.items()}
         if novas == phis:
             break
@@ -840,7 +869,16 @@ def _laje_processada(projeto, edificio, pav, laje, lajes, proc):
     return lp
 
 
-def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, phi_t, phi_f, rho_min, pilar_nome
+def _bordos_livres(pavimento, limites, centro) -> tuple[bool, bool, bool, bool]:
+    """D-3021: quais dos `limites` (x0, x1, y0, y1) da laje são bordo livre na linha do pilar (sem outra laje logo além)."""
+    x0, x1, y0, y1 = limites
+    cx, cy = centro
+    alem = ((x0 - FOLGA_BORDO, cy), (x1 + FOLGA_BORDO, cy), (cx, y0 - FOLGA_BORDO), (cx, y1 + FOLGA_BORDO))
+    return tuple(not any(pg.ponto_no_poligono(p, x.contorno) != pg.FORA for x in pavimento.lajes if len(x.contorno) >= 3)
+                 for p in alem)
+
+
+def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, phi_t, phi_f, rho_min, pilar_nome, d_unico=None
                         ) -> tuple[tuple[TaxaFlexao, TaxaFlexao], str, object] | None:
     """As taxas do pilar pelas barras dimensionadas: num capitel da nervurada (L.10n7, D-506) ou num pilar interno da
     laje lisa maciça com o negativo sobre ele (L.7c1, D-1031; L.7c2, D-495). (taxas, origem, laje processada); None
@@ -861,9 +899,9 @@ def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, p
         if not any(f.pilar == pilar_nome and f.camada.papel == ldm.NEGATIVA_PILAR for f in lp.faixas_pilar):
             return None
     xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
-    caixa = _caixa(poli)
-    return (taxas_do_capitel(lp.armacao.posicoes, caixa, (min(xs), max(xs), min(ys), max(ys)), h, c, phi_t, phi_f,
-                             rho_min), origem, lp)
+    limites = (min(xs), max(xs), min(ys), max(ys))
+    return (taxas_do_capitel(lp.armacao.posicoes, _caixa(poli), limites, h, c, phi_t, phi_f, rho_min, d_unico,
+                             _bordos_livres(pav, limites, (cx, cy))), origem, lp)
 
 
 def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None) -> PuncaoPilar:
@@ -893,15 +931,19 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     fck = float(edificio.fck_do_pavimento(pav))
     h = round(laje.espessura * 100.0, 6)
     c = round(cobrimento_da_laje(edificio) * 100.0, 6)
-    dx, dy = alturas_uteis(h, c, phi_f, phi if tipo == pm.ESTRIBO else None)
+    d_unico = altura_util_tqs(h, c) if _sim(_crit(projeto, edificio, "puncao_altura_util_tqs", pav.id)) else None
+    dx, dy = (d_unico, d_unico) if d_unico is not None else alturas_uteis(h, c, phi_f, phi if tipo == pm.ESTRIBO else None)
     avisos = []
+    if d_unico is not None:
+        avisos.append(f"{pilar.nome}: altura útil d = h − (cobrimento + 1,0 cm) = {_br(d_unico, 1)} cm nas duas direções, como o TQS, "
+                      "sem descontar o estribo de punção (D-3020)")
     rho_x = rho_y = None
     taxas = None
     origem, lp_barras, pos_x, pos_y = "", None, None, None
     adic_x = adic_y = None
     if bool(_crit(projeto, edificio, "puncao_rho_pelas_barras", pav.id)):
         achado = _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c,
-                                     phi if tipo == pm.ESTRIBO else None, phi_f, rho_min_tabela(fck), pilar.nome)
+                                     phi if tipo == pm.ESTRIBO else None, phi_f, rho_min_tabela(fck), pilar.nome, d_unico)
         if achado is not None:
             taxas, origem, lp_barras = achado
     if taxas is not None:

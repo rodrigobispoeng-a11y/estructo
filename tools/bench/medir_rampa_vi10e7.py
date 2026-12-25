@@ -21,7 +21,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
-from estructo.modelo import arquivo_provisorio, comandos as cmd  # noqa: E402
+from estructo.modelo import arquivo, arquivo_provisorio, comandos as cmd  # noqa: E402
 from estructo.modelo.niveis import NivelVinculado as Nivel  # noqa: E402
 from estructo_ui import coleta_lixo, prioridade_tela  # noqa: E402
 from estructo_ui.janela_principal import JanelaPrincipal  # noqa: E402
@@ -32,7 +32,9 @@ aplicar_tema(app, "claro")
 coleta_lixo.instalar(app)
 prioridade_tela.instalar()
 
-projeto = arquivo_provisorio.abrir(ARQ)
+with open(ARQ, "rb") as fluxo:
+    abrir = arquivo.abrir if fluxo.read(15) == b"SQLite format 3" else arquivo_provisorio.abrir
+projeto = abrir(ARQ)
 projeto = projeto[0] if isinstance(projeto, tuple) else projeto
 ed = projeto.edificios[0]
 

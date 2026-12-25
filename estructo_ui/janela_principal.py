@@ -76,6 +76,7 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
+from estructo_ui.principal.armaduras_elemento import ArmadurasElementoMixin
 from estructo_ui.principal.licenca import LicencaMixin
 from estructo_ui.principal.recuperacao import RecuperacaoMixin
 from estructo_ui.principal.verificacao_elemento import VerificacaoElementoMixin
@@ -340,7 +341,7 @@ class _RotuloUmaLinha(QLabel):
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
                       ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin,
-                      VerificacaoElementoMixin, QMainWindow):
+                      VerificacaoElementoMixin, ArmadurasElementoMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -5038,6 +5039,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         propriedades.setEnabled(bool(sel))
         if ident in sel:                             # R.15: a calculadora do elemento com os resultados dele
             self.acao_verificacao(menu, ident, len(sel) == 1)
+            self.acao_armaduras(menu, ident, len(sel) == 1)       # R.16: o editor de armaduras dele
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
@@ -6358,6 +6360,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         janela.ligar_propriedades(self.inspector)                              # MET.27
         janela.propriedades.aplicado.connect(self._aplicar_propriedades)
@@ -6368,6 +6371,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
+
+    def menu_da_vista_de_trabalho(self, janela, ident: str) -> QMenu:
+        """MET.30: o botão direito numa peça da vista de trabalho ou do 3D dela: o desenho da peça e o conjunto."""
+        if ident not in janela.selecao:
+            janela.definir_selecao(frozenset({ident}))
+            janela.elementoClicado.emit(ident, False)
+        menu = QMenu(janela)
+        menu.setObjectName("menuVistaTrabalho")
+        self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if self.conjuntos.tem_aco():
+            menu.addMenu(self.conjuntos.menu(menu))
+        return menu
 
     def soldar_pecas(self):
         """MET.25: as peças de aço selecionadas, soldadas num conjunto, numa peça composta ou na obra."""

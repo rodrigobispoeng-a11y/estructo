@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -59,6 +59,7 @@ class Ocupados:
 
 
 class QuadroVista(QWidget):
+    menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça, com nenhum ponto marcado: id e lugar na tela
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
     cursorMudou = Signal(str)
@@ -138,7 +139,10 @@ class QuadroVista(QWidget):
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
         elif ev.button() == Qt.MouseButton.RightButton:
-            self.largar_traco()
+            if not self.largar_traco():              # com traço começado, o botão direito só o larga
+                peca = av.peca_no_ponto(self.conteudo, self.no_plano(ev.position()), ESCOLHA_PX / self._escala)
+                if peca is not None:
+                    self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif ev.button() == Qt.MouseButton.LeftButton:
             self.apontar(ev.position(), ev.modifiers())
             if self.ferramenta in ESCOLHEM:

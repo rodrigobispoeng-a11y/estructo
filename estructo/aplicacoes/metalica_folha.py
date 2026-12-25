@@ -64,6 +64,8 @@ class _Folha(sd._Folha):
         super().__init__(escala)
         self.x0 = self.y0 = 0.0
         self.k = 1.0
+        self.vistas: list[dict] = []              # MET.30: como as vistas fora da escala levam o desenho à peça (`desenho.cotas_metalica`)
+        self._desde = 0                           # o primeiro objeto feito na ampliação atual
 
     def texto(self, nivel, texto, centro, altura_mm=sd.TEXTO_MM, angulo=0.0, alinhar="centro") -> None:
         """Pela largura exata da letra: as tabelas e as chamadas ficam justas."""
@@ -71,7 +73,21 @@ class _Folha(sd._Folha):
         d = {"centro": -w / 2, "direita": -w}.get(alinhar, 0.0)
         super().texto(nivel, texto, (centro[0] + d * math.cos(angulo), centro[1] + d * math.sin(angulo)), altura_mm, angulo, "esquerda")
 
+    def guardar_ampliada(self) -> None:
+        """O que se desenhou com `k` diferente de 1 vira uma vista, para a cota do editor sair na medida da peça."""
+        feitos = [c for o in self.objetos[self._desde:] for c in [dd.caixa_objeto(o)] if c is not None]
+        if abs(self.k - 1.0) > 1e-9 and feitos:
+            caixa = [min(c[0] for c in feitos), min(c[1] for c in feitos), max(c[2] for c in feitos), max(c[3] for c in feitos)]
+            self.vistas.append({"caixa": [round(float(v), 5) for v in caixa], "eixo": "", "k": float(self.k), "passos": []})
+
+    def juntar(self, prefixo: str, desde: int) -> None:
+        """MET.30: os objetos a partir de `desde` saem num grupo só (a corrente de cotas, a chamada), que o editor escolhe de uma vez."""
+        for o in self.objetos[desde:]:
+            o.conjunto = f"{prefixo} {desde}"
+
     def em(self, x0: float, y0: float, k: float = 1.0) -> _Folha:
+        self.guardar_ampliada()
+        self._desde = len(self.objetos)
         self.x0, self.y0, self.k = x0, y0, k
         return self
 
@@ -373,7 +389,9 @@ def _documento(f: _Folha, nome: str, folha: str, ordem: int, **dados) -> dd.Docu
     from estructo.aplicacoes import trelicada_desenho as td
     doc = dd.DocumentoDesenho(tipo=TIPO, nome=nome, escala=f.escala, niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS], objetos=list(f.objetos))
     doc.pasta = PASTA
-    doc.aplicacao = {"tipo": APLICACAO, td.FOLHA_LAJES: folha, td.ORDEM_NA_FOLHA: ordem, **dados, "objetos": [x.id for x in doc.objetos]}
+    f.guardar_ampliada()
+    doc.aplicacao = {"tipo": APLICACAO, td.FOLHA_LAJES: folha, td.ORDEM_NA_FOLHA: ordem, **dados, **({"vistas": f.vistas} if f.vistas else {}),
+                     "objetos": [x.id for x in doc.objetos]}
     return doc
 
 

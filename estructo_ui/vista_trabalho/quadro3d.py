@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -32,6 +32,7 @@ MUITAS = 300
 
 class Quadro3D(QWidget):
     pecaClicada = Signal(str, bool)
+    menuPedido = Signal(str, QPoint)             # MET.30
     pontosMarcados = Signal(str, object)
     cursorMudou = Signal(str)
     nosEscolhidos = Signal(object, bool)      # pontos, somando
@@ -153,7 +154,10 @@ class Quadro3D(QWidget):
         botao, self._botao = self._botao, None
         soma = bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if botao == Qt.MouseButton.RightButton and not self._andou:
-            self.largar_traco()
+            if not self.largar_traco():
+                peca = e3.peca_na_tela(self.conteudo, self._camera(), ev.position().toTuple(), detalhes=self._com_corpo)
+                if peca is not None:
+                    self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif botao == Qt.MouseButton.LeftButton and self._andou:
             ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple(), self._com_corpo)
             self.janelaEscolheu.emit(ids, nos, soma)

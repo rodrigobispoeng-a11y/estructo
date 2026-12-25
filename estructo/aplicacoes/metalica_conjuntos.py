@@ -41,6 +41,7 @@ from estructo.aplicacoes.metalica_folha import (
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA
 from estructo.desenho import documento as dd
+from estructo.desenho.cotas_metalica import ACUMULADAS, COTA
 from estructo.desenho import folha as fl
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -209,6 +210,29 @@ class Vista:
                 self._interrupcao(s, w0, w1)
         self._furos()
 
+    def do_editor(self) -> dict:
+        """MET.30: como a vista leva o desenho à peça, para as cotas escritas no editor: o lugar de cada ponta dos trechos que ficaram."""
+        s0, s1 = float(self.tr.a), float(self.tr.b)
+        w0, w1 = self.largura()
+        (xa, ya), (xb, yb) = self.p(s0, w0), self.p(s1, w1)
+        k = 1 if self.em_pe else 0
+        passos = [[round(float(self.p(s, 0.0)[k]), 6), round(float(s), 2)] for s in (x for t in self.tr.fica for x in t)]
+        return {"caixa": [round(float(v), 5) for v in (min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb))], "eixo": "y" if self.em_pe else "x", "k": 1.0,
+                "passos": passos if self.tr.cortes else []}
+
+    def pecas(self, soldas: dict) -> list[dict]:
+        """MET.30: a marca e o lugar de cada corpo na vista, para marcar as peças no editor; `soldas`: {marca: especificação}."""
+        saida, vistos = [], set()
+        for c, nome in zip(self.d.corpos, self.d.nomes):
+            w0, w1 = self.largura([c])
+            (xa, ya), (xb, yb) = self.p(float(c.caixa[0][0]), w0), self.p(float(c.caixa[1][0]), w1)
+            caixa = [round(float(v), 4) for v in (min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb))]
+            if nome and (nome, *caixa) not in vistos:
+                vistos.add((nome, *caixa))
+                saida.append({"marca": nome, "tipo": "Chapa" if c.tipo == pd.CHAPA else "Perfil", "caixa": caixa,
+                              **({"solda": soldas[nome]} if nome in soldas else {})})
+        return saida
+
     def _interrupcao(self, s: float, w0: float, w1: float) -> None:
         """A linha fina com o raio no meio, um pouco para fora da peça."""
         f, e = self.f, self.f.escala
@@ -337,11 +361,13 @@ def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas
     pos = {v.p(s, 0.0)[k]: s for s in ss}
     if len(pos) < 2:
         return
+    desde = len(f.objetos)
     apertadas = acumuladas and any(q2 - q0 < 7.0 * f.mm for q0, q2 in zip(sorted(pos), sorted(pos)[2:]))
     if apertadas:                                            # duas cotas curtas seguidas: só as acumuladas dizem onde é
         mv.corrente(f, _folgadas(sorted(pos), 3.5 * f.mm), onde, em_pe=v.em_pe, pes={}, oc=v.oc, medidas=pos)
         for q in pos:
             f.prim(N_COTA, "Linha", [(pe, q), (onde, q)] if v.em_pe else [(q, pe), (q, onde)])
+        f.juntar(COTA, desde)
     else:
         mv.corrente(f, list(pos), onde, em_pe=v.em_pe, pes={q: pe for q in pos}, oc=v.oc, medidas=pos)
     if texto:
@@ -349,6 +375,7 @@ def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas
         m, w = (a + b) / 2, onde + (1.6 if v.em_pe else -1.6) * f.mm
         f.texto(N_COTA, texto, (w, m) if v.em_pe else (m, w), angulo=math.pi / 2 if v.em_pe else 0.0)
     if acumuladas:
+        desde = len(f.objetos)
         lugares = _espalhar(list(pos), 2.9 * f.mm)
         for (q, s), lugar in zip(pos.items(), lugares):
             t = f"{s - v.d.do_perfil[0]:.0f}"
@@ -358,6 +385,7 @@ def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas
             if abs(lugar - q) > 0.4 * f.mm:
                 fim = onde + sentido * 1.7 * f.mm
                 f.prim(N_COTA, "Linha", [(onde, q), (fim, lugar)] if v.em_pe else [(q, onde), (lugar, fim)])
+        f.juntar(ACUMULADAS, desde)
 
 
 def _referencias(v: Vista, dos_furos: bool) -> list[float]:
@@ -600,20 +628,35 @@ def _mostra(d: Desenho, para: np.ndarray) -> bool:
     return bool(deste(1) - deste(-1) or chapas(1) - chapas(-1))
 
 
-def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=None):
-    """A folha da peça. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a escala dos pilares e a das vigas. O
-    desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma A1) vai para a escala seguinte."""
-    d = da_peca(o, marca.peca)
+def so_o_perfil(d: Desenho) -> Desenho:
+    """MET.30: o desenho da peça simples, o perfil do conjunto com os furos e os cortes dele, sem o que se solda nele."""
+    return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples)
+
+
+def peso_do_perfil(peca) -> float:
+    return peca.geometria.perfis[0][1].peso if isinstance(peca, px.Exata) else peca.peso_do_perfil
+
+
+def ids_do_modelo(o, marca: fb.Marca) -> list[str]:
+    """O que a marca cobre no modelo: as peças e, no conjunto soldado, as chapas e os perfis unidos a elas."""
+    return list(dict.fromkeys([*marca.elementos, *(i for ids in o.f.conjuntos.get(marca.marca, ()) for i in ids)]))
+
+
+def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=None, simples: bool = False):
+    """A folha da peça; `simples` (MET.30), só do perfil dela. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a
+    escala dos pilares e a das vigas. O desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma
+    A1) vai para a escala seguinte."""
+    d = so_o_perfil(da_peca(o, marca.peca)) if simples else da_peca(o, marca.peca)
     esc = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
     while True:
-        doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc)
+        doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc, simples)
         maiores = [x for x in ESCALAS if x > esc]
         if not maiores or any(w <= a and h <= b for a, b in livre or LIVRE_NA_A1):
             return doc
         esc = maiores[0]
 
 
-def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int):
+def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int, simples: bool = False):
     """(documento, largura, altura em mm do papel, escala usada)."""
     peca = marca.peca
     esc, tr = _escala_do(d, preferida)
@@ -675,11 +718,13 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     for v, qual in vistas:
         _marcas(v, qual == "alma")
     x0, y0, x1, y1 = f.caixa()
+    caixas = []
     # os cortes, ao lado da vista curta ou do pilar, ou embaixo
     if d.vertical or (x1 - x0) / mm < CORTES_AO_LADO_MM:
         x, y, borda = x1 + 12.0 * mm, y1, x1
         for c in lista:
             dir_, fundo = _corte(o, f, d, c, x, y)
+            caixas.append((x, fundo, dir_, y))
             borda = max(borda, dir_)
             y = fundo - 12.0 * mm
             if y < y0 + 40.0 * mm and c is not lista[-1]:
@@ -688,19 +733,22 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         x, y, fundo = x0, y0 - 9.0 * mm, y0
         for c in lista:
             dir_, baixo = _corte(o, f, d, c, x, y)
+            caixas.append((x, baixo, dir_, y))
             fundo = min(fundo, baixo)
             x = dir_ + 4.0 * mm
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
     x0, y0, _x1, y1 = f.caixa()
-    aco = peca.aco
-    segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peca.peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
+    aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
+    segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
     if d.simples:
         notas.append("Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
-    if (soldas := _soldas(o, peca)):
+    if simples:
+        notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
+    elif (soldas := _soldas(o, peca)):
         notas += soldas
     k = 0
     for nota in notas:
@@ -708,16 +756,40 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             f.texto(N_QUADRO, linha, (x0, y0 - (4.0 + 3.6 * k) * mm), alinhar="esquerda")
             k += 1
     x0, y0, x1, y1 = f.caixa()
-    doc = _documento(f, marca.marca, CONJUNTOS, 1000 + ordem, marca=marca.marca, elemento_id=peca.elemento_id, elementos=marca.elementos,
-                     pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peca.peso, 3))
+    if tr.cortes:                                            # sem trecho interrompido, o desenho já mede a peça
+        f.vistas += [v.do_editor() for v, _qual in vistas]
+        f.vistas += [{"caixa": [round(float(v), 5) for v in c], "eixo": "", "k": 1.0, "passos": []} for c in caixas]
+    simbolos = {} if simples else _soldas_do_editor(o, peca)
+    doc = _documento(f, f"Perfil {marca.marca}" if simples else marca.marca, CONJUNTOS, (1500 if simples else 1000) + ordem, marca=marca.marca,
+                     elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
+                     pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True} if simples else {}),
+                     **({"pecas_no_desenho": p} if (p := [x for v, _qual in vistas for x in v.pecas(simbolos)]) else {}))
     return doc, (x1 - x0) / mm, (y1 - y0) / mm, esc
 
 
-def _soldas(o, c) -> list[str]:
-    """As notas de solda: a perna mínima das chapas que os critérios montam e, no conjunto soldado no modelo (MET.25), a solda de cada peça.
-    As lidas de um projeto de fabricação trazem a solda dele."""
+def _lista_de_soldas(c) -> list:
+    """A perna mínima das chapas que os critérios montam ou, no conjunto soldado no modelo (MET.25), a solda de cada peça."""
+    return c.soldas if isinstance(c, px.Exata) else [cs.SoldaNoDetalhe(forma, perna) for forma, perna in fb.pernas_dos_criterios(c)]
+
+
+def _soldas_do_editor(o, c) -> dict:
+    """MET.30: {marca da peça: especificação do símbolo de solda}, pela AWS A2.4 (`desenho.simbolos_metalica`)."""
+    from estructo.desenho import simbolos_metalica as sm
     from estructo.modelo import pecas_soldadas as ps
-    soldas = c.soldas if isinstance(c, px.Exata) else [cs.SoldaNoDetalhe(forma, perna) for forma, perna in fb.pernas_dos_criterios(c)]
+    saida = {}
+    for s in _lista_de_soldas(c):
+        filete = s.tipo == ps.FILETE
+        q = sm.lado("Filete", tamanho=_mm(s.perna) if s.perna else "") if filete else sm.lado("Meio V (bisel)")
+        cauda = "\n".join(x for x in ("" if filete else s.tipo.upper(), "" if s.eletrodo == ps.ELETRODOS[0] else s.eletrodo) if x)   # E70XX: nota geral
+        saida[o.f.chapas.get(s.peca) or str(s.peca)] = sm.solda(q, dict(q) if s.lados == ps.DOIS_LADOS else None, contorno=s.lados == ps.CONTORNO,
+                                                                cauda=cauda)
+    return saida
+
+
+def _soldas(o, c) -> list[str]:
+    """As notas de solda (`_lista_de_soldas`). As lidas de um projeto de fabricação trazem a solda dele."""
+    from estructo.modelo import pecas_soldadas as ps
+    soldas = _lista_de_soldas(c)
     por: dict[tuple, dict[str, float]] = {}
     for s in soldas:
         por.setdefault((s.tipo, s.lados, s.eletrodo), {})[o.f.chapas.get(s.peca) or str(s.peca)] = s.perna
@@ -767,11 +839,12 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         mv.corrente(f, list(pos), onde, em_pe=em_pe, pes={q: pe for q in pos}, oc=oc, medidas=pos)
         if not acumular:
             return
-        s = -1.0 if em_pe else 1.0
+        s, desde = -1.0 if em_pe else 1.0, len(f.objetos)
         for (q, v), lugar in zip(pos.items(), _espalhar(list(pos), 2.9 * mm)):
             t = f"{v:.0f}"
             z = onde + s * (3.4 * mm + _largura(t, sd.TEXTO_MM) * mm / 2)
             f.texto(N_COTA, t, (z, lugar) if em_pe else (lugar, z), angulo=0.0 if em_pe else math.pi / 2)
+        f.juntar(ACUMULADAS, desde)
     xs, ys = [x for x, _y, _d in c.furos], [y for _x, y, _d in c.furos]
     fila([0.0, L, *xs], alto + FILA_MM * mm, alto, False, bool(xs))
     numeros = (_largura(f"{L:.0f}", sd.TEXTO_MM) + 3.4) * mm if xs else 0.0
@@ -798,7 +871,8 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         f.em(0.0, 0.0)
     descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
-    return _documento(f, f"Chapa {marca}", CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3))
+    return _documento(f, f"Chapa {marca}", CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),
+                      **({"elementos": ids} if (ids := [i for i, q in o.f.formas_do_modelo.items() if q == c]) else {}))
 
 
 def simbologia():

@@ -296,6 +296,7 @@ class Fabricacao:
     do_modelo: object = None                          # MET.25: os conjuntos soldados e as chapas lançadas, como peças já detalhadas
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
+    formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
 
     @property
     def marcas(self) -> list[Marca]:
@@ -965,6 +966,7 @@ class _Montador:
         f.quantas.update(self.soldadas.soltas)
         f.avulsas = f.avulsas + self.soldadas.soltas
         f.trocados = self.soldadas.substituidos
+        f.formas_do_modelo = self.soldadas.formas
         return saida
 
     def _arruela(self) -> Chapa:

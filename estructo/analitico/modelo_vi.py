@@ -34,6 +34,7 @@ from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import grelha as gr
+from estructo.analitico import pilar_em_faixas as pf
 from estructo.analitico import rampas
 from estructo.analitico.articulacao import ponta_interna
 from estructo.fundacoes import radier_estacas as res
@@ -74,6 +75,9 @@ class _Montagem:
         self._pilares = None        # D-1972: pilares do edifício por id e os nós deles (`no_do_pilar`)
         self._por_pilar = None
         self._fck_pilar = None      # D-2628: nó do pórtico → menor fck dos lances de pilar que chegam nele
+        self.nos_de_faixa: set[str] = set()     # D-2930: nós das faixas dos pilares-parede (a laje liga por RIGID)
+        self.nos_do_pilar_em_faixas: dict[str, set] = {}        # D-2930: pilar → os nós dos níveis (a barra única saiu)
+        self.centros_de_faixa: set[str] = set() # D-2930: nós do centro desses pilares, fora da ligação da laje
         self.centrais: dict[tuple, str] = {}   # D-2406: (x, y, z) do centro do pilar → nó central da viga
 
     def xyz(self, no: str) -> tuple[float, float, float]:
@@ -124,6 +128,8 @@ class _Montagem:
         if self._por_pilar is None:
             self._por_pilar = {}
             for k in sorted(self.nos):
+                if k in self.centros_de_faixa:
+                    continue
                 for o in self.nos[k].origem:
                     if o.motivo == "pilar" and o.elemento_id in self._pilares:
                         self._por_pilar.setdefault(o.elemento_id, []).append((k, self._pilares[o.elemento_id]))
@@ -438,7 +444,8 @@ class _Montagem:
         a_set, b_set = set(), set()
         for pid in sorted(nasce_viga):
             nos_p = [n for b in self.barras if b.tipo == "portico" and any(o.elemento_id == pid for o in b.origem)
-                     for n in (b.no_i, b.no_j)]
+                     for n in (b.no_i, b.no_j) if n not in self.nos_de_faixa]
+            nos_p += self.nos_do_pilar_em_faixas.get(pid, ())       # D-2930: a viga chega ao nó do centro
             if not nos_p:
                 continue
             base = min(nos_p, key=lambda n: (self.nos[n].z, n))
@@ -909,7 +916,7 @@ def _dist_segmento(p, a, b) -> float:
 def _nos_de_pilar(m: _Montagem, pilares: dict, z: float) -> list[tuple[str, object]]:
     out = []
     for n in m.nos.values():
-        if abs(n.z - z) > TOL:
+        if abs(n.z - z) > TOL or n.id in m.centros_de_faixa:
             continue
         for o in n.origem:
             if o.motivo == "pilar" and o.elemento_id in pilares:
@@ -1064,6 +1071,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
     m._pilares = pilares
+    if _criterio(projeto, edificio, "portico_vi_pilar_em_faixas") >= 0.5:   # D-2930
+        snap = pf.cargas_nas_faixas(snap, pf.expandir(projeto, edificio, m))
     lajes_no_solo = {laje.id: laje for pav in edificio.pavimentos for laje in pav.lajes}
     pavs = {p.id: p for p in edificio.pavimentos}
     estacas: dict = {}
@@ -1218,7 +1227,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                                                                      m.nos[perto[0]].y - n.y) <= _raio_do_pilar(perto[1]) + TOL:
                 # + TOL (24/12/2026): a face no canto exato do pilar (P5 40 × 80 do EST-OP-LAJES-PUN, linha x = 0,70 sobre a
                 # face) ficava solta no arredondamento, e a laje perdia a ligação com o pilar ali
-                if laje_lisa and not nv and org.motivo in ("malha_x_pilar", "malha_y_pilar"):
+                if laje_lisa and not nv and perto[0] not in m.nos_de_faixa and org.motivo in ("malha_x_pilar", "malha_y_pilar"):
                     lisas.setdefault(perto[0], (perto[1], []))[1].append((gid, n.id, org))
                     continue
                 m.elo(perto[0], n.id, org, "vi_laje_pilar")
@@ -1271,7 +1280,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 perto = proprio
             if perto is not None and math.hypot(m.nos[perto[0]].x - n.x, m.nos[perto[0]].y - n.y) \
                     <= _raio_do_pilar(perto[1]) + 0.5:
-                if perto[0] != n.id and not (ligacao_p1 and m.ligacao_g11(
+                if perto[0] != n.id and not (ligacao_p1 and perto[0] not in m.nos_de_faixa and m.ligacao_g11(
                         perto[0], n.id, v, chave, _fator_g11(projeto, edificio, m, g, perto[0], v),
                         v.no in cordas_unicas)):
                     m.elo(perto[0], n.id, v.origem[0], "vi_laje_pilar")

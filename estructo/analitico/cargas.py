@@ -2346,6 +2346,21 @@ def _area_sem_pilares_ligada(projeto, edificio) -> bool:
                                  edificio=edificio.id).valor)
 
 
+def _resto_com_minimo(projeto, edificio, laje, resto: float, p: float, soma_larguras: float) -> float:
+    """D-2995: o resto que vai às faixas e células, nunca abaixo de p · Σ(largura de carga · comprimento)/2: cada barra maciça
+    leva ao menos a metade da carga da largura dela (a outra metade é da direção perpendicular). Medido barra a barra no
+    FOR0003M.GRE do TQS V25/V26 (sonda de doze nervuradas, `tools/sonda_nervurada_recortada_tqs.py`): com contorno recortado as
+    nervuras, que contam até o eixo da viga, levam quase todo o total, e o total lançado passa de 1,01 · p · A.
+    No peso próprio, os totais do GREFOR.LST da OBRA-8 (L110 99,06 tf, L501 126,20, L603 84,31) também passam de 1,01 · γ·V.
+    `p`: carga por m² da laje maciça no caso (γ·h no peso próprio); com o critério desligado, o resto como veio."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("grelha_resto_nervurada_minimo_tqs", projeto.criterios, edificio.norma,
+                            edificio=edificio.id, elemento=laje.id).valor:
+        return resto
+    minimo = p * soma_larguras / 2.0
+    return minimo if resto * p < minimo * p else resto
+
+
 def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, tot_laje, s):
     """VI.11z30 (D-2358): com o critério `grelha_cargas_nervurada_tqs` (padrão sim, como o TQS), as cargas por área da
     nervurada bidirecional (os casos que não são o peso próprio) vão à grelha fixas por seção, como o PP (D-2355):
@@ -2356,7 +2371,8 @@ def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocor
     0,046 tf/m (= p · 0,6095/2), faixas 0,028 e 0,042 (= o resto de 1,01 · p · 23,52); o GREFOR.LST lança 2,38 e
     3,56 tf (1,01 · p · 23,52), contra 2,35 e 3,53 da maciça vizinha de mesma área. None sem o critério, fora da
     nervurada bidirecional, com capitéis sem o critério da D-2417 ou sem as áreas do somatório. D-2417: com capitéis, a
-    barra do maciço do capitel leva p·w (`_barras_do_capitel`) e sai do resto."""
+    barra do maciço do capitel leva p·w (`_barras_do_capitel`) e sai do resto. D-2995: o resto tem mínimo, p·b/2 em cada
+    barra (`_resto_com_minimo`), e então o total lançado passa de T."""
     if not _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, "grelha_cargas_nervurada_tqs"):
         return None
     casos = sorted(k[1] for k in tot_laje if k[0] == laje.id and k[1] != "PP")
@@ -2384,6 +2400,8 @@ def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocor
         p = total / area
         resto = fator * total - sum(p * e / 2 * c for e, c in nervuras.values()) - \
             sum(p * w * geo.trecho(i)[2] for i, w in capitel.items())
+        if larguras_resto:
+            resto = _resto_com_minimo(projeto, edificio, laje, resto, p, soma_resto)
         q_resto = resto / sum(outras.values())
         if p * q_resto < 0.0:              # a faixa levaria carga ao contrário: fica a regra geral (D-59)
             return None
@@ -2412,7 +2430,8 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
       volume sem descontar os cantos dos pilares (D-2358).
     - D-2417: com capitéis (critério `grelha_cargas_nervurada_capitel_tqs`), a barra do maciço do capitel leva γ·h·w,
       com w a largura de carga de `_barras_do_capitel` (0,156 tf/m = 2,5 · 0,30 · 0,2085 no FOR0003M.GRE da geometria
-      especial), e sai do resto.
+      especial), e sai do resto;
+    - D-2995: o resto tem mínimo, γ·h·b/2 em cada barra (`_resto_com_minimo`), e então o total lançado passa de T.
     γ = peso específico do concreto armado (NBR 6120:2019, tabela 1) e γe o do enchimento. None sem o critério, fora da
     nervurada bidirecional, com capitéis sem o critério da D-2417 ou com o resto ≤ 0."""
     from estructo import criterios as cr
@@ -2451,11 +2470,15 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
         for i, w in _capitel_com_o_pilar(snap, geo, _barras_do_capitel(snap, geo, r, outras)).items():
             nervuras[i] = (gama * float(r.espessura) * w, outras.pop(i))
     resto = total - sum(q * c for q, c in nervuras.values())
-    if not outras or resto <= 0.0 or sum(outras.values()) <= 0.0:
+    if not outras or sum(outras.values()) <= 0.0:
         return None
-    q_resto = {i: resto / sum(outras.values()) for i in outras}
     larguras_resto = _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras)       # D-2421
     soma_resto = sum(larguras_resto[i] * c for i, c in outras.items()) if larguras_resto else 0.0
+    if soma_resto > 0.0:
+        resto = _resto_com_minimo(projeto, edificio, laje, resto, gama * float(r.espessura), soma_resto)
+    if resto <= 0.0:
+        return None
+    q_resto = {i: resto / sum(outras.values()) for i in outras}
     if soma_resto > 0.0:
         q_resto = {i: resto * larguras_resto[i] / soma_resto for i in outras}
     origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO["PP"]),)

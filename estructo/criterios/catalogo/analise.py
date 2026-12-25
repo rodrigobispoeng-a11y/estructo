@@ -1646,6 +1646,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2421; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # D-2995 (sonda EST-SONDA-NERV, nervuradas em L, U e T): cada barra maciça leva ao menos p·b/2
+    DefinicaoCriterio("grelha_resto_nervurada_minimo_tqs",
+                      "Resto das cargas da laje nervurada: cada faixa e célula sem fôrma leva ao menos a metade da carga da "
+                      "largura dela, mesmo que o total passe da carga da laje (contorno recortado); sim, como o TQS; não, só "
+                      "o resto. Só vale com o critério «resto pela largura» ligado", "Modelo de grelha", True, 0.0, 0.0,
+                      "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_faixa_larga_tqs",
+                      "Nervurada bidirecional: faixa maciça de borda com mais de 4,5 larguras médias da nervura cortada em "
+                      "barras de quatro larguras a partir da face da viga, sem linhas de nervura dentro dela; sim, como o "
+                      "TQS; não, linhas de nervura no intereixo", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_linha_pilar_tqs",
+                      "Nervurada bidirecional: o pilar já cruzado por uma linha da malha numa das direções não ganha outra "
+                      "linha pelo centro; sim, como o TQS; não, uma linha em cada direção", "Modelo de grelha", True, 0.0,
+                      0.0, "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"),
+                      _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
                       "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
@@ -1974,6 +1992,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
     "grelha_resto_nervurada_pela_largura_tqs": ("Análise", "Lajes"),
+    "grelha_resto_nervurada_minimo_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_faixa_larga_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_linha_pilar_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),

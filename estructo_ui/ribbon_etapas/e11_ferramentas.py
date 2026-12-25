@@ -95,7 +95,10 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                      palavras=("FNSvigas", "cabos")),
                                   _g("calculadora.laje_protendida", "Laje protendida", "laje_protendida",
                                      palavras=("cordoalhas", "cabos")))),
-        GrupoRibbon("Unidades", (_g("calculadora.unidades", "Conversor", "unidades",
-                                    palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")),)),
+        # MET.5: o conversor divide o grupo com o aço porque a aba tem no máximo 8 grupos
+        GrupoRibbon("Aço e unidades", (_g("calculadora.perfil_metalico", "Perfil metálico", "perfil_metalico",
+                                          palavras=("aço", "NBR 8800", "viga I", "tubo", "terça", "W", "MetalCheck")),
+                                       _g("calculadora.unidades", "Conversor", "unidades",
+                                          palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")))),
     )),
 ))

@@ -21,9 +21,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   a barra carregada da MET.5
 - [x] MET.4b I de mesas diferentes, T e dupla cantoneira fletidos (D.2.3, D.2.4, D.2.8), barra composta de duas cantoneiras (5.3.6) e torção em
   tubos (5.5.2), em `aco/monossimetricas.py` (D-3046)
-- [ ] MET.4c Dupla cantoneira e cantoneira na calculadora «Perfil metálico», com as ligações intermediárias
-- [ ] MET.5 Calculadora «Perfil metálico»: barra com vão, apoios, travamentos e cargas; aproveitamento por verificação com a conta aberta; botão que
-  acha o perfil mais leve; esquema 3D; memória em PDF. Pronto com ok visual
+- [x] MET.4c Dupla cantoneira na calculadora «Perfil metálico»: afastamento, ligações intermediárias e momento dos dois sinais
+- [x] MET.5 Calculadora «Perfil metálico» (`aco/barra_carregada.py`): barra com vão, apoios, travamentos e cargas; combinações, diagramas e
+  flecha; aproveitamento por verificação com a conta aberta; «Achar o mais leve»; seção, esquema 3D e memória em PDF (D-3045)
 - [ ] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024 (notebook), com tolerância aprovada antes `[validação]`
 
 **C. Formados a frio (NBR 14762)**
@@ -36,7 +36,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 - [ ] MET.10 Resistência de parafuso, solda, furo, rasgamento e chumbador pela NBR 8800 (5.7, 6 e 6.7), que verifica o que a análise entrega;
   parafuso autoatarraxante (14762, 10.5)
-- [ ] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
+- [x] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
   colapso plástico, contra a solução exata
 - [ ] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas; protensão e atrito depois. Pronto com emenda, T e efeito de
   alavanca contra a conta da norma

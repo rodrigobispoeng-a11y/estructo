@@ -1384,8 +1384,8 @@ class JanelaEdificio(QDialog):
         self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
         caixa.addWidget(self.casos_nas_plantas)
         self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado ou por «Calcular Ca» "
-                              "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento atua "
-                              "no edifício todo.")
+                              "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento começa "
+                              "no Térreo, como no TQS (sem Térreo, no pavimento mais baixo).")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
         pintar(self.nota_ca, lambda: f"color:{CORES.texto_secundario};")
@@ -1410,6 +1410,7 @@ class JanelaEdificio(QDialog):
 
     def calcular_ca(self) -> None:
         """D-472: Ca de cada caso pelas dimensões do edifício; o caso que não fecha fica como estava, com o motivo."""
+        from estructo.analitico import vento as vt
         from estructo.cargas import arrasto as ar
         modelo = self.tabela_vento.modelo
         k_ca = next(k for k, c in enumerate(modelo.colunas) if c.chave == "ca")
@@ -1419,7 +1420,10 @@ class JanelaEdificio(QDialog):
             angulo, cota = l.get("angulo"), l.get("cota_inicial")
             if not isinstance(angulo, (int, float)):
                 continue
-            res = ar.calcular(self.original, angulo, cota if isinstance(cota, (int, float)) else None, turbulencia)
+            cota = cota if isinstance(cota, (int, float)) else None
+            if self.projeto is not None:             # D-3091: cota vazia = Térreo, como nas forças
+                cota = vt.cota_inicial_do_caso(self.projeto, self.original, cota)
+            res = ar.calcular(self.original, angulo, cota, turbulencia)
             graus = f"{math.degrees(angulo):.0f}°"
             if res.ca is None:
                 linhas.append(f"{graus}: {res.motivo}")

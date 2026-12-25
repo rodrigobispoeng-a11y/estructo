@@ -69,12 +69,28 @@ def test_viga_com_o_no_no_topo_rebaixado_do_pilar_segue_no_piso():
         assert m["v"] == pytest.approx((-20.0 * 2 / 3,) * 2, rel=1e-9) and m["n1"] == pytest.approx((-20.0 / 6,) * 2, rel=1e-9)
 
 
-def test_a_viga_conta_onde_nao_tem_barra():
-    """D-1231: a linha da viga (0,60) continua na soma no trecho sem barra dela: a laje fica com 0,15/0,90 = 1/6."""
-    m = _repartir([("n1", 1.0, 2.0, -0.6, 0.0, "NERVURA", "grelha_laje"), ("p1", 1.0, 2.0, 0.6, 0.0, "NERVURA", "grelha_laje"),
+SECOES_FAIXA = (*SECOES, NS(id="FAIXA15", forma="Retangular", iy=0.15 * H3, dimensoes=(("b", 0.15), ("h", 0.22))))
+
+
+def test_a_viga_conta_onde_nao_tem_barra(monkeypatch):
+    """D-1231 (medida no TQS numa laje maciça, a RPU 5 do EST-LAJE-PROT): a linha da viga (0,60) continua na soma no trecho sem
+    barra dela: a laje fica com 0,15/0,90 = 1/6."""
+    monkeypatch.setitem(globals(), "SECOES", SECOES_FAIXA)
+    m = _repartir([("n1", 1.0, 2.0, -0.6, 0.0, "FAIXA15", "grelha_laje"), ("p1", 1.0, 2.0, 0.6, 0.0, "FAIXA15", "grelha_laje"),
                    ("v", 2.0, 3.0, 0.0, 0.0, "VIGA", "grelha_viga")])
     assert m["n1"] == pytest.approx((-20.0 / 6, -20.0 / 6), rel=1e-9)
     assert m["v"] == pytest.approx((-20.0, -20.0), rel=1e-9)
+
+
+def test_na_nervurada_a_viga_so_conta_entre_as_barras_dela():
+    """D-3120: lido do «ENGAST» do FOR0006M.GRE da OBRA-8 (nervurada, só leitura): antes da primeira barra da viga e depois da
+    última a seção é só das barras que ela corta, e no vazio dentro do pilar a viga segue na conta. À mão, duas nervuras de 0,15
+    e a viga de 0,60 com barras de 1 a 2 e de 3 a 4 m: 1/2 fora, 0,15/0,90 = 1/6 no vazio."""
+    laje = "grelha_laje"
+    nervuras = [(f"{r}{x}", float(x), x + 1.0, y, 0.0, "NERVURA", laje) for r, y in (("n", -0.6), ("p", 0.6)) for x in range(5)]
+    m = _repartir([*nervuras, ("v1", 1.0, 2.0, 0.0, 0.0, "VIGA", "grelha_viga"), ("v3", 3.0, 4.0, 0.0, 0.0, "VIGA", "grelha_viga")])
+    for x, parte in ((0, 1 / 2), (1, 1 / 6), (2, 1 / 6), (3, 1 / 6), (4, 1 / 2)):
+        assert m[f"n{x}"] == pytest.approx((-20.0 * parte,) * 2, rel=1e-9), x
 
 
 def _barra(i, x0, x1, y, sec="NERVURA", tipo="grelha_laje"):

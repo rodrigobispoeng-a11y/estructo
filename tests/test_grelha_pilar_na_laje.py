@@ -8,6 +8,7 @@ nas faces do P5 em (1,2; 1,1), (1,2; 1,3), (1,1; 1,2) e (1,3; 1,2). Oráculos à
 import pytest
 
 from estructo import criterios as cr
+from estructo.analitico import grelha
 from estructo.modelo import Criterio
 from tests.test_grelha_pavimento import _caso, _de_tipo, _gerar, _no_em, _pilar
 
@@ -284,3 +285,28 @@ def test_vizinha_do_pilar_sem_viga_tem_a_largura_da_malha_e_nao_cruza_junto_da_f
     assert junto.secao_id == longe.secao_id
     (a,), (b,) = _no_em(s, 0.70, 1.2), _no_em(s, 1.09, 1.2)
     assert [x for x in s.barras if {x.no_i, x.no_j} == {a.id, b.id}]
+
+
+def test_g11_da_barra_com_a_outra_ponta_num_no_a_menos_da_precisao(monkeypatch):
+    """D-2934 (P11 da OBRA-7, planta 07-TIPO-01): a outra ponta da barra que chega ao pilar cai num nó 0,9 mm fora da linha dela, menos
+    que a precisão que junta os nós (2 mm). A direção é a da linha: as molas são as da barra reta. Antes ficava «sem fórmula» e a grelha
+    não resolvia."""
+    desligados = ("grelha_pilar_sem_viga_no_centroide", 0.0), ("grelha_linha_atravessa_pilar_no_centroide", 0.0)
+    proj, ed, cob, _l, p5 = _p5(*desligados)
+
+    def molas(s):
+        return {v.no: v.mola_regra.coeficientes for v in s.vinculos if v.origem[0].elemento_id == p5.id}
+    retas = molas(_gerar(proj, ed, cob))
+    assert len(retas) == 4 and all(retas.values())
+    original = grelha._Gerador.molas_g11
+
+    def com_o_no_fora_da_linha(self):
+        for b in self.barras:
+            if b.tipo == "grelha_laje" and (b.no_i in self._g11_pilar) != (b.no_j in self._g11_pilar):
+                no, outro = (b.no_i, b.no_j) if b.no_i in self._g11_pilar else (b.no_j, b.no_i)
+                (xa, ya, _), (x, y, z) = self.nos[no]["xyz"], self.nos[outro]["xyz"]
+                self.nos[outro]["xyz"] = (x + 0.0009, y, z) if abs(x - xa) < 1e-9 else (x, y + 0.0009, z) if abs(y - ya) < 1e-9 else (x, y, z)
+        original(self)
+    monkeypatch.setattr(grelha._Gerador, "molas_g11", com_o_no_fora_da_linha)
+    tortas = molas(_gerar(proj, ed, cob))
+    assert tortas == retas

@@ -70,6 +70,46 @@ class EscadaEspecial:
     apoio_topo: str = "Engastado"
     patamar_apoiado: bool = False
     modulo: float | None = None  # kN/m²; None = o secante da NBR 6118:2023, 8.2.8
+    # VI.10e8 (D-3000, D-3001): os lances lisos do modelo com o patamar que só eles sustentam (Em L e Em U)
+    espessura_patamar: float = 0.0    # m; 0 = a dos lances
+    largura_2: float = 0.0            # m, do segundo lance; 0 = a do primeiro
+    degrau_no_patamar: bool = False   # o último piso de cada lance é o patamar ou a chegada: n espelhos e n − 1 pisos
+    revestimento_patamar: float | None = None     # kN/m²; None = o dos lances
+    acidental_patamar: float | None = None        # kN/m²; None = a dos lances
+
+    @property
+    def b2(self) -> float:
+        return self.largura_2 or self.largura
+
+    @property
+    def planta_1(self) -> float:
+        """m, o comprimento do primeiro lance em planta."""
+        return (self.degraus - self.degrau_no_patamar) * self.piso
+
+    @property
+    def planta_2(self) -> float:
+        return (self.degraus_2 - self.degrau_no_patamar) * self.piso
+
+    @property
+    def patamar_x(self) -> float:
+        """m, o patamar no sentido do primeiro lance."""
+        return self.patamar if self.tipo == "Em U" else self.b2
+
+    @property
+    def patamar_y(self) -> float:
+        """m, o patamar na largura do primeiro lance."""
+        return self.largura + self.vao_central + self.b2 if self.tipo == "Em U" else self.largura
+
+    def planta_de(self, trecho: str) -> float:
+        """m, o comprimento do lance em planta."""
+        return self.planta_2 if trecho == "Lance 2" else self.planta_1
+
+    def espessura_de(self, trecho: str) -> float:
+        return self.espessura_patamar or self.espessura if trecho == "Patamar" else self.espessura
+
+    def largura_de(self, trecho: str) -> float:
+        """m, a largura do lance."""
+        return self.b2 if trecho == "Lance 2" else self.largura
 
 
 @dataclass
@@ -106,7 +146,7 @@ def validar(e: EscadaEspecial) -> None:
             raise ErroEscada(f"{nome}: precisa ser maior que zero")
     if e.degraus < 1:
         raise ErroEscada("degraus: pelo menos um")
-    if e.revestimento < 0 or e.acidental < 0:
+    if min(e.revestimento, e.acidental, e.revestimento_patamar or 0.0, e.acidental_patamar or 0.0) < 0:
         raise ErroEscada("cargas negativas")
     if e.apoio_pe not in APOIOS or e.apoio_topo not in APOIOS:
         raise ErroEscada(f"apoio: {' ou '.join(APOIOS)}")
@@ -119,6 +159,12 @@ def validar(e: EscadaEspecial) -> None:
         raise ErroEscada("degraus do segundo lance: pelo menos um")
     if e.tipo == "Em U" and (e.patamar <= 0 or e.vao_central < 0):
         raise ErroEscada("patamar: comprimento maior que zero e vão central não negativo")
+    if (e.espessura_patamar or e.largura_2 or e.degrau_no_patamar) and e.tipo not in ("Em L", "Em U"):
+        raise ErroEscada("patamar com espessura própria, lances de larguras diferentes e degrau no patamar: só em L e em U")
+    if not all(math.isfinite(v) and v >= 0 for v in (e.espessura_patamar, e.largura_2)):
+        raise ErroEscada("espessura do patamar e largura do segundo lance: não negativas")
+    if e.degrau_no_patamar and min(e.degraus, e.degraus_2) < 2:
+        raise ErroEscada("degraus: pelo menos dois por lance")
     if e.tipo in COM_VIGA:
         if e.viga_b <= 0 or e.viga_h <= 0:
             raise ErroEscada("viga: largura e altura maiores que zero")
@@ -167,30 +213,31 @@ def gerar_malha(e: EscadaEspecial, tamanho: float = 0.15) -> Malha:
         return m
     if e.tipo in COM_VIGA:
         return _malha_com_viga(e, m, tamanho)
-    L1, H1, L2, H2 = e.degraus * p, e.degraus * h, e.degraus_2 * p, e.degraus_2 * h
+    L1, H1, L2, H2 = e.planta_1, e.degraus * h, e.planta_2, e.degraus_2 * h
+    b2, nt2 = e.b2, max(2, _div(e.b2, tamanho))
     n1, n2 = _div(math.hypot(L1, H1), tamanho), _div(math.hypot(L2, H2), tamanho)
     a = _grade(m, lambda i, j: (L1 * i / n1, -b / 2 + b * j / nt, H1 * i / n1), n1, nt, "Lance 1")
     m.pe = a[0]
     if e.tipo == "Em L":
-        np_ = nt
-        c = _grade(m, lambda i, j: (L1 + b * i / np_, -b / 2 + b * j / nt, H1), np_, nt, "Patamar",
+        np_ = nt2
+        c = _grade(m, lambda i, j: (L1 + b2 * i / np_, -b / 2 + b * j / nt, H1), np_, nt, "Patamar",
                    {(0, j): a[-1][j] for j in range(nt + 1)})
         # o segundo lance sobe para a esquerda (+y); a esquerda dele é −x
-        d = _grade(m, lambda i, j: (L1 + b - b * j / nt, b / 2 + L2 * i / n2, H1 + H2 * i / n2), n2, nt, "Lance 2",
-                   {(0, j): c[np_ - j][nt] for j in range(nt + 1)})
+        d = _grade(m, lambda i, j: (L1 + b2 - b2 * j / nt2, b / 2 + L2 * i / n2, H1 + H2 * i / n2), n2, nt2, "Lance 2",
+                   {(0, j): c[np_ - j][nt] for j in range(nt2 + 1)})
         m.topo = d[-1]
         m.patamar = c[-1] if e.patamar_apoiado else []
         return m
     ng = _div(e.vao_central, tamanho) if e.vao_central > 1e-9 else 0
     ys = [-b / 2 + b * j / nt for j in range(nt + 1)] + [b / 2 + e.vao_central * j / ng for j in range(1, ng + 1)]
     y2 = b / 2 + e.vao_central
-    ys += [y2 + b * j / nt for j in range(1, nt + 1)]
+    ys += [y2 + b2 * j / nt2 for j in range(1, nt2 + 1)]
     np_ = _div(e.patamar, tamanho)
     c = _grade(m, lambda i, j: (L1 + e.patamar * i / np_, ys[j], H1), np_, len(ys) - 1, "Patamar",
                {(0, j): a[-1][j] for j in range(nt + 1)})
     ult = len(ys) - 1                                      # o segundo lance volta (−x); a esquerda dele é −y
-    d = _grade(m, lambda i, j: (L1 - L2 * i / n2, y2 + b - b * j / nt, H1 + H2 * i / n2), n2, nt, "Lance 2",
-               {(0, j): c[0][ult - j] for j in range(nt + 1)})
+    d = _grade(m, lambda i, j: (L1 - L2 * i / n2, y2 + b2 - b2 * j / nt2, H1 + H2 * i / n2), n2, nt2, "Lance 2",
+               {(0, j): c[0][ult - j] for j in range(nt2 + 1)})
     m.topo = d[-1]
     m.patamar = c[-1] if e.patamar_apoiado else []
     return m
@@ -245,13 +292,14 @@ def _parte_do_degrau(e: EscadaEspecial) -> float:
 def _cargas_por_area(e: EscadaEspecial, caso: str, patamar: bool) -> tuple[float, float]:
     """(por m² da superfície média, por m² em planta), kN/m², para baixo."""
     if caso == "Q":
-        return 0.0, e.acidental
+        return 0.0, e.acidental if not patamar or e.acidental_patamar is None else e.acidental_patamar
     if caso == CASO_UM_LADO:
         # meia largura carregada, q·b/2 no braço b/4; o degrau (vão l, a partir da face da viga) leva a parte que dá o
         # mesmo momento de torção no eixo da viga, e a viga o resto da carga, sem excentricidade (`_barras`)
         return 0.0, e.acidental * _parte_do_degrau(e)
     degraus = 0.0 if patamar or e.tipo in COM_VIGA else GAMA * e.espelho / 2       # triângulo e·p/2 por piso p
-    return GAMA * e.espessura, e.revestimento + degraus
+    revestimento = e.revestimento if not patamar or e.revestimento_patamar is None else e.revestimento_patamar
+    return GAMA * e.espessura_de("Patamar" if patamar else "Lance"), revestimento + degraus
 
 
 def partes_da_acidental(e: EscadaEspecial, m: Malha) -> dict[str, set[int]]:
@@ -279,7 +327,7 @@ def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
             nz = float(cs.eixos(np.array([m.nos[i] for i in m.cascas[k]]))[2][2])        # área em planta / área
             fora = k not in parte if parte is not None else caso == CASO_UM_LADO and m.nos[m.cascas[k][0]][1] < 0
             q = 0.0 if fora else planta
-            saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura, carga=(0.0, 0.0, -(propria + q * abs(nz))),
+            saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura_de(nome), carga=(0.0, 0.0, -(propria + q * abs(nz))),
                                   empenada=e.tipo == "Helicoidal", drilling=DRILLING))
     return saida
 

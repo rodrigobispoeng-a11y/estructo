@@ -517,20 +517,22 @@ def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
 
 def _escadas(projeto, edificio, resumos=None):
     """As escadas de cada pavimento; `resumos`: {id: ResumoEscada} preenchido para os Relatórios (R.9)."""
+    from estructo.aplicacoes import escada_com_patamar as ecp
     from estructo.aplicacoes import escada_lisa as el
     from estructo.cargas.somatorios import escada_na_area_inclinada
     docs, avisos = [], []
     inclinada = escada_na_area_inclinada(projeto, edificio)
+    conjuntos = ecp.detalhados(edificio, inclinada)
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
-            d, a = el.documentos(edificio, pav, inclinada)
+            d, a = el.documentos(edificio, pav, inclinada, conjuntos)
             for doc in d:
                 doc.pavimento_id = pav.id
             docs += d
             avisos += a
             if resumos is not None:
                 from estructo import resumos_piscinas_escadas as rpe
-                resumos.update(rpe.resumos_das_escadas(edificio, pav, inclinada))
+                resumos.update(rpe.resumos_das_escadas(edificio, pav, inclinada, conjuntos))
     return docs, avisos
 
 
@@ -1032,7 +1034,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
-            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)):
+            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)) or _lances_em_outro(d, criaveis):
                 if d.verificacao == vf.GERADA:
                     res.divididos.append(d.nome)
                     apagados += _entradas_apagar(edificio, d)
@@ -1079,6 +1081,23 @@ def _outras_estacas(doc, sem_detalhe: set[str] | None) -> bool:
         return False
     diametro = re.match(r"Estacas Ø(\d+(?:[.,]\d+)?)", doc.nome)
     return diametro[1].replace(",", ".") not in sem_detalhe if diametro else not sem_detalhe
+
+
+def _lances_do_detalhe(doc) -> set[str]:
+    """Os ids das escadas do detalhe: um, ou os dois lances do conjunto com o patamar (VI.10e8)."""
+    a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    if doc.tipo != "armadura_escada":
+        return set()
+    return set((a.get("conjunto") or {}).get("lances") or [i for i in (a.get("escada_id") or a.get("elemento_id"),) if i])
+
+
+def _lances_em_outro(doc, docs) -> bool:
+    """VI.10e8: os lances do detalhe sem correspondente saem agora no detalhe do conjunto com o patamar, ou, se ele era o do conjunto, cada
+    um no seu."""
+    lances = _lances_do_detalhe(doc)
+    novos = [d for d in docs if _lances_do_detalhe(d) & lances]
+    return bool(lances) and any((d.aplicacao or {}).get("conjunto") for d in (doc, *novos)) and \
+        lances <= set().union(*map(_lances_do_detalhe, novos))
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

@@ -88,6 +88,9 @@ class Ferro:
     # do lado de fora do retorno (+1) ou de dentro do U (−1), na fração `fracao_texto_retorno` do retorno
     lado_texto_retorno: float = 1.0
     fracao_texto_retorno: float = 0.5
+    # planta do radier com furos (SE.4d): por trecho da barra, a fração da dobra em que fica o comprimento dela e o lado (+1 = o de fora, −1 =
+    # o do trecho reto); None = no meio da dobra, do lado de fora
+    textos_das_dobras: dict | None = None
     # planta de lajes, negativo de continuidade (22/11/2026): a chamada fica numa das metades (fora da viga) e o
     # comprimento do trecho reto na outra; `vao_chamada` (m) é o comprimento livre para decidir uma ou duas linhas
     meio_reta: list | None = None
@@ -968,6 +971,9 @@ def _textos_laje(f: Ferro, mm: float) -> list:
             saida.append(_texto(t, em(af if lado_n > 0 else -(af + alt), pr), ang, alt))
             continue
         lado = 1.0 if (md[0] - meio_reta[0]) * u[0] + (md[1] - meio_reta[1]) * u[1] > 0 else -1.0
+        if f.textos_das_dobras and str(j) in f.textos_das_dobras:
+            fr, sentido = f.textos_das_dobras[str(j)]
+            md, lado = (p0[0] + fr * (p1[0] - p0[0]), p0[1] + fr * (p1[1] - p0[1])), lado * sentido
         dx = lado * (af + largura_do_texto(t, alt) / 2) * mm
         saida.append(_texto(t, em(-alt / 2, md, dx), ang, alt))
     return saida

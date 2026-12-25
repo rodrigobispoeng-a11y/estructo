@@ -62,6 +62,8 @@ class VigaProcessada:
     avisos: list[str] = field(default_factory=list)
     sem_barra: tuple[str, ...] = ()   # D-2707: trechos com momento e nenhuma barra (`armacao.sem_barra`); não atende
     ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
+    flechas_da_peca: tuple = ()                    # PRE.11c: ((nome da peça, `peca_flecha.FlechaDaPeca`), ...), do detalhe por peça
+    icamentos_da_peca: tuple = ()                  # PRE.11d: ((nome da peça, `peca_icamento.Icamento`), ...)
 
     @property
     def ok(self) -> bool:
@@ -784,6 +786,35 @@ def esforco_do_peso_proprio(proc, viga_id: str, vp: VigaProcessada, ocorrencia: 
     except (lt.ErroLeitura, ValueError, KeyError):
         return None
     return esf.em_verdadeira_grandeza(esforco, 1.0 / math.cos(vp.entrada.inclinacao)) if vp.entrada.inclinacao else esforco
+
+
+def esforcos_da_flecha_da_peca(proc, projeto, edificio, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> list[tuple]:
+    """PRE.11c (D-2929): [(demais permanentes, tudo menos o peso próprio)], um par de `EsforcoViga` por quase permanente, com as cargas
+    vezes o fator do módulo (D-2603). Vazia sem a grelha ou sem a combinação."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import els_grelha as eg
+    from estructo.fundacoes.blocos.processamento import tipos_dos_casos
+    from estructo.lajes import hiperestatico as hp
+    snap = getattr(proc, "snapshot", None)
+    if snap is None:
+        return []
+
+    def ler(parcelas):
+        soma = cm.CombinacaoAnalise("flecha", cb.ELU, tuple(parcelas))
+        e = lt.esforco_do_solver(snap, proc.resultados, [soma], viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+        return esf.em_verdadeira_grandeza(e, 1.0 / math.cos(vp.entrada.inclinacao)) if vp.entrada.inclinacao else e
+    saida, tipos = [], tipos_dos_casos(snap)
+    for variante in hp.variantes_de_flecha(proc.combinacoes):
+        qp = hp.qp_de_flecha(variante, projeto, edificio)
+        if qp is None:
+            continue
+        imediata, permanentes, _resto = eg.grupos_da_flecha(qp, tipos)
+        try:
+            saida.append((ler([(c, k if c in permanentes else 0.0) for c, k in qp.parcelas]),
+                          ler([(c, 0.0 if c in imediata else k) for c, k in qp.parcelas])))
+        except (lt.ErroLeitura, ValueError, KeyError):
+            return []
+    return saida
 
 
 def _fissuracao(projeto, edificio, viga, vp: VigaProcessada, esforco: EsforcoViga | None = None) -> None:

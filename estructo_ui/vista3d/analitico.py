@@ -86,6 +86,16 @@ def mola_do_solo(p, lado: float) -> list[tuple]:
     return saida + list(zip(volta, volta[1:]))
 
 
+def molas_da_sapata(pontos) -> list[tuple]:
+    """SE.3f: um ziguezague vertical embaixo de cada nó da malha, do tamanho da célula dela, com um traço na ponta fixa."""
+    pontos = [tuple(map(float, p)) for p in pontos]
+    x0, y0 = pontos[0][:2]
+    celula = min((math.hypot(x - x0, y - y0) for x, y, _z in pontos[1:]), default=0.2)
+    c, fio = 2.0 * celula, [(0.0, 0.0), (0.2, 0.0), (0.275, 0.14), (0.425, -0.14), (0.575, 0.14), (0.725, -0.14), (0.8, 0.0), (1.0, 0.0)]
+    return [((x + t0 * c, y, z - s0 * c), (x + t1 * c, y, z - s1 * c)) for x, y, z in pontos
+            for (s0, t0), (s1, t1) in (*zip(fio, fio[1:]), ((1.0, -0.14), (1.0, 0.14)))]
+
+
 def _cubos_tqs(ator):
     ator.GetProperty().SetOpacity(OPACIDADE_CUBO_MOLA_TQS)
     return ator
@@ -182,7 +192,7 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         poly.SetVerts(cel)
         saida["nos"] = [ator_de(poly, CAMADAS["nos"][1], pontos=max(2.0, 4.0 * opcoes.escala))]
     if "apoios" in opcoes.camadas:
-        cubos, esferas, muro, do_solo = [], [], [], []
+        cubos, esferas, muro, do_solo, das_sapatas = [], [], [], [], {}
         for ap in cena.apoios:
             if ap.elemento_id in ocultos:
                 continue
@@ -197,6 +207,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 muro.append(f)
             elif ap.tipo == "mola" and opcoes.molas_em_cubo and ":estaca:" in ap.elemento_id:      # SE.7d
                 do_solo += mola_do_solo(ap.p, lado)
+            elif ap.tipo == "mola" and opcoes.molas_em_cubo and ap.na_sapata:
+                das_sapatas.setdefault(ap.elemento_id, []).append(ap.p)
             elif ap.tipo == "mola" and opcoes.molas_em_cubo:
                 f = vtkCubeSource()
                 for setar in (f.SetXLength, f.SetYLength, f.SetZLength):
@@ -221,6 +233,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             ([_cubos_tqs(solidos(esferas, COR_CUBO_MOLA_TQS)) if opcoes.molas_em_cubo
               else solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
             ([solidos(muro, COR_APOIO_MURO)] if muro else [])
+        for pontos in das_sapatas.values():
+            do_solo += molas_da_sapata(pontos)
         if do_solo:                             # camada à parte: as setas das reações entram no lugar dela
             saida["molas_solo"] = [linhas(do_solo, COR_MOLA_SOLO, 1.8)]
     elemento_da_barra = {t.barra_id: t.elemento_id for t in cena.tracos}

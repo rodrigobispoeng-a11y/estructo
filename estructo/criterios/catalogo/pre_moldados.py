@@ -53,6 +53,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pre_moldados_alca_viga",
                       "Pré-moldados: distância da alça de içamento à ponta da viga armada, fração do comprimento", _G,
                       0.20, 0.05, 0.40, "adimensional", "D-2788", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alca_viga_iguala",
+                      "Pré-moldados: alça da viga onde o momento nela iguala o do meio, no lugar da fração do comprimento", _G,
+                      False, 0.0, 0.0, "adimensional", "D-2970", _ESC, _DIM, tipo="sim/não"),
     # PRE.16b (D-2820): armadura única do pilar e a prancha dela
     DefinicaoCriterio("pre_moldados_alca_pilar",
                       "Pré-moldados: distância da alça de içamento à ponta do pilar, fração do comprimento", _G,

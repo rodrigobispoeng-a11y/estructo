@@ -2051,12 +2051,12 @@ class VisualizadorEsforcos(QWidget):
             a.toggled.connect(lambda _v: self._nomes_mudaram())
             self.acoes_nomes[chave] = a
         # SE.7c: o pórtico com a fundação (as estacas e as molas do solo)
-        self.acao_so_fundacao = self._acao("Somente a fundação", "somente_fundacao", "Mostra só os blocos, as estacas e as molas do solo.",
+        self.acao_so_fundacao = self._acao("Somente a fundação", "somente_fundacao", "Mostra só as fundações e as molas do solo.",
                                            nome="somenteFundacao")
         self.acao_so_fundacao.toggled.connect(lambda _v: self._so_fundacao_mudou())
-        self.acao_reacoes_solo = self._acao("Reações do solo", "reacoes_solo", "Mostra a reação do solo em cada nó das estacas, na combinação ou "
-                                            "no caso escolhido: horizontal em azul e vertical em verde, com o maior valor de cada estaca. Com "
-                                            "uma estaca escolhida, a tabela lista as molas e as reações.", nome="reacoesSolo")
+        self.acao_reacoes_solo = self._acao("Reações do solo", "reacoes_solo", "Mostra a reação do solo em cada nó das estacas e das sapatas, na combinação ou "
+                                            "no caso escolhido: horizontal em azul e vertical em verde, com o maior valor de cada uma. Com "
+                                            "uma estaca ou sapata escolhida, a tabela lista as molas e as reações.", nome="reacoesSolo")
         self.acao_reacoes_solo.toggled.connect(self._reacoes_solo_mudou)
         self._molas: dict = {}                  # as molas dos nós das estacas (`ef.molas`) do modelo aberto
         self._pixels_molas = None
@@ -2383,7 +2383,7 @@ class VisualizadorEsforcos(QWidget):
         return g[2]
 
     def _cursor_andou(self, interator, _evento) -> None:
-        """Os coeficientes das molas do nó de estaca sob o cursor."""
+        """Os coeficientes das molas do nó de estaca ou de sapata sob o cursor."""
         from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QToolTip
         no = self.mola_no_pixel(*interator.GetEventPosition()) if self._molas else None
@@ -2408,7 +2408,7 @@ class VisualizadorEsforcos(QWidget):
 
     def _tabela_da_estaca(self, elemento_id: str) -> None:
         r = self._resultado_no_solo()
-        cab = ef.cabecalho_da_estaca()
+        cab = ef.cabecalho_da_estaca(ef.e_sapata(self._molas, elemento_id))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
         nome = self._nomes().get(elemento_id, elemento_id)
@@ -2585,13 +2585,21 @@ class VisualizadorEsforcos(QWidget):
                     it = QTreeWidgetItem([nomes[ident]])
                     it.setData(0, Qt.ItemDataRole.UserRole, ident)
                     g.addChild(it)
-            dos_tubuloes = {n.origem[0].elemento_id for n, _k in self._molas.values()}
+            das_molas = {n.origem[0].elemento_id for n, _k in self._molas.values()}
             for t in getattr(pav, "tubuloes", ()) or ():               # SE.6b2: um fuste só, sem grupo
                 ident = ef.pf.elemento_da_estaca(t, 0)
-                if ident in dos_tubuloes:
+                if ident in das_molas:
                     it = QTreeWidgetItem([nomes[ident]])
                     it.setData(0, Qt.ItemDataRole.UserRole, ident)
                     raiz.addChild(it)
+            sapatas = [s for s in getattr(pav, "sapatas", ()) or () if s.id in das_molas]
+            if sapatas:                                                # SE.3f
+                g = QTreeWidgetItem([f"Sapatas ({len(sapatas)})"])
+                raiz.addChild(g)
+                for s in sorted(sapatas, key=lambda x: x.nome):
+                    it = QTreeWidgetItem([s.nome])
+                    it.setData(0, Qt.ItemDataRole.UserRole, s.id)
+                    g.addChild(it)
         for pav in sorted(self.edificio.pavimentos, key=lambda p: -p.cota):
             vigas = [v for v in pav.vigas if v.id in com_barra]
             lajes = [x for x in pav.lajes if x.id in com_barra]
@@ -3248,8 +3256,11 @@ class VisualizadorEsforcos(QWidget):
             if aviso is not None and aviso.cancelar():
                 raise Cancelado
         chave = modelo_conjunto.chave(self.projeto, self.edificio)
+        pronto = modelo_conjunto.guardado(chave)
+        if pronto is not None and not modelo_conjunto.serve(self.projeto, self.edificio, pronto):
+            pronto = None
         try:
-            r = bv.calcular(self.projeto, self.edificio, modelo_conjunto.guardado(chave), checar)
+            r = bv.calcular(self.projeto, self.edificio, pronto, checar)
         except Cancelado:
             return None
         modelo_conjunto.guardar(chave, r.modelo)

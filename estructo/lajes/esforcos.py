@@ -67,6 +67,10 @@ def larguras_das_secoes(snap) -> dict:
             if b.tipo == "grelha_laje" and secoes.get(b.secao_id, {}).get("b", 0) > 0}
 
 
+class SemBarras(ValueError):
+    """A laje não tem barra na grelha do pavimento; o porquê é de quem processa (`processamento._porque_sem_barras`)."""
+
+
 def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
              regra_demais: str = fx.DEMAIS_MEDIA, torcao=None, bases: dict | None = None,
              bases_em_cima: bool = True) -> MomentosLaje:
@@ -79,7 +83,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == painel.laje_id
               and _direcao(b) is not None and (b.largura_tributaria or 0) > 0]
     if not barras:
-        raise ValueError(f"{painel.nome}: nenhuma barra da laje na grelha")
+        raise SemBarras(f"{painel.nome}: nenhuma barra da laje na grelha")
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
     if not elu:
         raise ValueError("sem combinação de ELU no projeto")

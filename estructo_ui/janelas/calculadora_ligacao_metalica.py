@@ -78,7 +78,7 @@ VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela
 MODELAGEM, VERIFICACAO = 0, 1
 VIGA, PILAR, ESFORCOS_ITEM, CHAPA, ENRIJECEDORES, PARAFUSOS, SOLDAS, ANALISE = (
     "viga", "pilar", "esforcos", "chapa", "enrijecedores", "parafusos", "soldas", "analise")
-COM_PILAR = (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES)
+COM_PILAR = lt.COM_PILAR
 NENHUMA, REAL, AMPLIADA = "nenhuma", "real", "ampliada"
 ESFORCOS = ("N", "Vy", "Vz", "Mx", "My", "Mz")
 RAIZ2 = math.sqrt(2)
@@ -402,8 +402,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         """Barras, esforços e operações da ligação escolhida, como na sequência de fabricação."""
         t, atual = self.tipo.currentData(), self.item
         ops = [(CHAPA, {lt.TOPO: "Chapa de topo", lt.EMENDA_TOPO: "Chapas de topo", lt.CHAPA_SIMPLES: "Chapa simples",
-                        lt.EMENDA_TALAS: "Talas"}.get(t)), (PARAFUSOS, "Parafusos" if t != lt.SOLDADA else None),
-               (SOLDAS, "Soldas" if t != lt.EMENDA_TALAS else None),
+                        lt.EMENDA_TALAS: "Talas", lt.CANTONEIRAS: "Cantoneiras"}.get(t)), (PARAFUSOS, "Parafusos" if t != lt.SOLDADA else None),
+               (SOLDAS, "Soldas" if t not in (lt.EMENDA_TALAS, lt.CANTONEIRAS) else None),
                (ENRIJECEDORES, "Enrijecedores do pilar" if t in COM_PILAR else None)]
         ramos = (("Barras", [(VIGA, "Viga"), (PILAR, "Pilar" if t in COM_PILAR else None)]), ("Esforços", [(ESFORCOS_ITEM, "Casos de cálculo")]),
                  ("Operações", ops), ("Análise", [(ANALISE, "Malha e limite")]))
@@ -459,16 +459,21 @@ class CalculadoraLigacaoMetalica(QWidget):
     # --- entrada -----------------------------------------------------------------------------------------------------
     def _mostrar_campos_do_tipo(self) -> None:
         t = self.tipo.currentData()
-        topo, alma, talas = t in (lt.TOPO, lt.EMENDA_TOPO), t in (lt.CHAPA_SIMPLES, lt.EMENDA_TALAS), t == lt.EMENDA_TALAS
+        cant = t == lt.CANTONEIRAS
+        topo, alma, talas = t in (lt.TOPO, lt.EMENDA_TOPO), t in (lt.CHAPA_SIMPLES, lt.EMENDA_TALAS) or cant, t == lt.EMENDA_TALAS
         visiveis = {
             CHAPA: {self.sobra_sup: topo, self.sobra_inf: topo, self.sobra_lat: topo, self.altura_chapa: alma,
-                    self.largura_chapa: t == lt.CHAPA_SIMPLES, self.folga: alma, self.t_tala: talas},
-            PARAFUSOS: {self.gabarito: topo, self.colunas: alma, self.mesa_colunas: talas, self.gabarito_mesa: talas},
+                    self.largura_chapa: cant or t == lt.CHAPA_SIMPLES, self.folga: alma, self.t_tala: talas},
+            PARAFUSOS: {self.gabarito: topo or cant, self.colunas: alma, self.mesa_colunas: talas, self.gabarito_mesa: talas},
             SOLDAS: {self.perna_mesa: t in (lt.TOPO, lt.SOLDADA, lt.EMENDA_TOPO)}}
         for nome, campos in visiveis.items():
             form = self.secoes[nome].layout_conteudo.itemAt(0).layout()
             for w, sim in campos.items():
                 form.setRowVisible(w, sim)
+                rotulo = {self.largura_chapa: ("Largura", "Aba"), self.gabarito: ("Entre colunas", "Entre colunas no pilar"),
+                          self.colunas: ("Colunas (mm)", "Colunas na viga (mm)")}.get(w)
+                if rotulo:
+                    form.labelForField(w).setText(rotulo[cant])
         self._montar_arvore()
 
     def _barras(self) -> tuple[lt.Barra, lt.Barra]:
@@ -496,7 +501,9 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.colunas.setText(_lista(sorted({x for x, _ in pos})))
         if pos:
             self.alturas.setText(_lista(sorted({z for _, z in pos}, reverse=True)))
-        if p.furos_mesa.posicoes:
+        if p.tipo == lt.CANTONEIRAS:
+            self.gabarito.setValue(2 * max(abs(y) for y, _ in p.furos_mesa.posicoes))
+        elif p.furos_mesa.posicoes:
             self.mesa_colunas.setText(_lista(sorted({x for x, _ in p.furos_mesa.posicoes})))
             self.gabarito_mesa.setValue(2 * max(abs(y) for _, y in p.furos_mesa.posicoes))
         self._preenchendo = False
@@ -505,8 +512,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._enquadrar = True
 
     def _caso_de_exemplo(self) -> list[float]:
-        """Esforços de partida: cortante de 60 kN e, fora da chapa simples, 60 kN·m."""
-        m = 0.0 if self.tipo.currentData() == lt.CHAPA_SIMPLES else 60.0
+        """Esforços de partida: cortante de 60 kN e, fora da chapa simples e das cantoneiras, 60 kN·m."""
+        m = 0.0 if self.tipo.currentData() in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) else 60.0
         return [0.0, 0.0, un.de_interna(-60, "forca", self.u_f), 0.0, un.de_interna(m, "momento", self.u_m), 0.0]
 
     def _escrever_caso(self, nome: str, valores) -> None:
@@ -555,6 +562,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             meio = self.gabarito.value() / 2
             ys = (-meio, meio) if t in (lt.TOPO, lt.EMENDA_TOPO) else _numeros(self.colunas.text(), "Colunas")
             furos = fur([(y, z) for z in zs for y in ys])
+        if t == lt.CANTONEIRAS:
+            mesa = fur([(k * meio, z) for z in zs for k in (-1, 1)])
         if t == lt.EMENDA_TALAS:
             meio = self.gabarito_mesa.value() / 2
             mesa = fur([(x, y) for x in _numeros(self.mesa_colunas.text(), "Filas nas mesas") for y in (-meio, meio)])

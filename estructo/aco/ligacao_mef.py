@@ -353,6 +353,20 @@ def pontas_do_parafuso(g: Ligacao, b: Parafuso) -> tuple[np.ndarray, np.ndarray]
     return cabeca, porca
 
 
+def _sem_choque(g: Ligacao) -> None:
+    """Recusa parafusos perpendiculares cuja cabeça ou porca ocupa o mesmo lugar: três intervalos, nos dois eixos e na direção comum."""
+    lista = []
+    for b in g.parafusos:
+        n, d = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo), b.d / 1000
+        cabeca, porca = pontas_do_parafuso(g, b)
+        lista.append((b.nome, n, cabeca, float(n @ cabeca) - 0.8 * d, float(n @ porca) + 0.8 * d, 0.866 * d))
+    for k, (nome, n, c, ini, fim, r) in enumerate(lista):
+        for outro, n2, c2, ini2, fim2, r2 in lista[:k]:
+            if abs(n @ n2) < 0.01 and ini < n @ c2 + r2 and fim > n @ c2 - r2 and ini2 < n2 @ c + r and fim2 > n2 @ c - r and \
+                    abs(np.cross(n, n2) @ (c - c2)) < r + r2:
+                raise LigacaoInvalida(f"os parafusos {outro} e {nome} batem um no outro: afaste as colunas")
+
+
 def _caber(g: Ligacao, b: Parafuso, face: np.ndarray, fora: np.ndarray) -> None:
     """Recusa a cabeça ou a porca (hexágono de 1,5·d entre faces, 0,8·d de altura) que bate noutra peça."""
     from shapely.geometry import LineString
@@ -471,8 +485,7 @@ def malhar(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]], mm.MalhaGerada,
     """O modelo, as áreas de cada peça, a malha e o índice da peça de cada elemento; também confere os parafusos, para a prévia da tela."""
     if not g.pecas:
         raise LigacaoInvalida("a ligação não tem peças")
-    for b in g.parafusos:
-        pontas_do_parafuso(g, b)
+    _sem_choque(g)
     try:
         m, areas = _modelo(g)
         malha = mm.gerar(m)

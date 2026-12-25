@@ -46,7 +46,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   sugeridas, malha automática, vista 3D com verificação geral, deformação plástica, tensão, deslocamento e forças nos parafusos, tabelas por
   chapa, parafuso e solda com a conta e memorial em PDF
 - [ ] MET.13b Detalhe da ligação em DXF e cortes ou enrijecedores livres na calculadora
-- [ ] MET.14 Modelos prontos (chapa de topo, viga soldada, chapa simples e emendas já calculam, `ligacao_tipos.py`): chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
+- [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
+- [ ] MET.14 Modelos prontos que faltam: nó de treliça com chapa e placa de base sobre concreto
 - [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
 
 **E. Cobertura metálica sobre o edifício**

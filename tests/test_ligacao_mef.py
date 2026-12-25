@@ -284,3 +284,50 @@ def test_ligacao_errada_diz_o_motivo():
         lm.calcular(g)
     with pytest.raises(lm.LigacaoInvalida, match="perfis"):
         lt.montar(lt.Parametros())
+
+
+def _cantoneiras(casos, zs, h) -> lm.Resultado:
+    v = lt.Barra("V1", se.secao_i(0.310, 0.165, 0.0058, 0.0097, 0.010), A572)
+    p = lt.Parametros(tipo=lt.CANTONEIRAS, viga=v, pilar=lt.Barra("P1", se.secao_i(0.250, 0.254, 0.0086, 0.0142, 0.013), A572), t_chapa=6.3,
+                      altura_chapa=h, largura_chapa=76.2, furos=lt.Furacao(19.05, posicoes=[(45, z) for z in zs]),
+                      furos_mesa=lt.Furacao(19.05, posicoes=[(y, z) for z in zs for y in (-50, 50)]), casos=casos, elemento=50)
+    return lm.calcular(lt.montar(p))
+
+
+def test_cantoneiras_repartem_o_cortante_como_a_conta_dos_parafusos():
+    """120 kN na face do pilar, quatro parafusos na alma a 45 mm dela, de 60 em 60 mm. Cada um: 120/4 = 30 kN na vertical e, do momento de
+    5,4 kN·m, M·z/Σz² = 5,4·0,09/0,018 = 27 e 9 kN na horizontal. Cada aba no pilar leva metade do cortante."""
+    r = _cantoneiras({"A": (0, 0, -120, 0, 0, 0)}, (-90, -30, 30, 90), 250)
+    c = r.casos[0]
+    alma = np.array([c.parafusos[f"A{k}"].no_furo["V1 alma"] for k in (1, 2, 3, 4)])
+    assert c.fator == 1.0 and alma[:, 2] == pytest.approx([30] * 4, rel=0.01)
+    assert alma[:, 0] == pytest.approx([-27, -9, 9, 27], abs=0.8) and np.abs(alma[:, 1]).max() < 0.1
+    for lado in ("esq.", "dir."):
+        aba = f"Aba no pilar, {lado}"
+        assert sum(f.no_furo[aba][2] for f in c.parafusos.values() if aba in f.no_furo) == pytest.approx(60, rel=0.01)
+
+
+def test_cantoneiras_tracionadas_param_no_mecanismo_das_abas():
+    """Tração na viga: em cada aba do pilar abrem-se duas charneiras, uma no canto e outra junto do parafuso. Mp = 6,3²/4·313,6 = 3,112 kN·mm
+    por mm. Do canto ao parafuso são 50 − 6,05 = 43,95 mm; até a borda da cabeça, 14,3 a menos, 29,7. Para as duas cantoneiras, 4·Mp·h/m com
+    h = 130: entre 36,8 e 54,6 kN; na chapa larga, sem deformação transversal, até 2/√3 vezes isso, 63,0 kN."""
+    r = _cantoneiras({"A": (75, 0, 0, 0, 0, 0)}, (-30, 30), 130)
+    assert "plástica" in r.casos[0].parada and 36.8 < 75 * r.casos[0].fator < 63.0
+
+
+def test_cantoneiras_que_nao_montam_dizem_o_motivo():
+    """Parafusos de 19 mm, abas de 12,5: o da viga vai a 12,5 + 15,2 = 27,7 mm da alma e o do pilar tem a borda da cabeça a 33 − 16,5 = 16,5."""
+    v, pilar = lt.Barra("V1", se.secao_i(0.310, 0.165, 0.0058, 0.0097, 0.010), A572), lt.Barra("P1", se.secao_i(0.250, 0.254, 0.0086, 0.0142, 0.013), A572)
+    p = lt.sugerir(lt.CANTONEIRAS, v, pilar)
+    p.casos, zs = {"A": (0, 0, -60, 0, 0, 0)}, sorted({z for _, z in p.furos.posicoes})
+    lm.malhar(lt.montar(p))
+    p.t_chapa, p.furos.posicoes, p.furos_mesa.posicoes = 12.5, [(36, z) for z in zs], [(y, z) for z in zs for y in (-36, 36)]
+    with pytest.raises(lm.LigacaoInvalida, match="batem um no outro"):
+        lm.malhar(lt.montar(p))
+    p.furos_mesa.posicoes = [(-50, z) for z in zs]
+    with pytest.raises(lm.LigacaoInvalida, match="dos dois lados"):
+        lt.montar(p)
+    estreito = lt.sugerir(lt.CANTONEIRAS, v, lt.Barra("P1", se.secao_i(0.200, 0.110, 0.006, 0.010, 0.010), A572))
+    assert estreito.furos.d < p.furos.d
+    estreito.casos = p.casos
+    lm.malhar(lt.montar(estreito))

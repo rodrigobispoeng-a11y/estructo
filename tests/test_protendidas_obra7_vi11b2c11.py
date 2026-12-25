@@ -1,4 +1,4 @@
-"""VI.11b2c10 (25/12/2026): três causas das diferenças das RPUs da OBRA-7 para o TQS V26, na grelha do pavimento.
+"""VI.11b2c11 (25/12/2026): três causas das diferenças das RPUs da OBRA-7 para o TQS V26, na grelha do pavimento.
 
 D-2660, apoio no pilar declarado com a viga a centímetros da face. Conta à mão: pilar 0,20 × 0,40 com centro em (cx; cy) e
 viga de 0,20 em y = 0; face do pilar a 0,03 m da face da viga → cy = 0,10 + 0,03 + 0,20 = 0,33. A projeção do centro no

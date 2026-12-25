@@ -1,4 +1,4 @@
-"""VI.11b2c10: lajes com RPU × TQS, região a região, contra o RPU-<nnnn>.DAT da obra.
+"""VI.11b2c11: lajes com RPU × TQS, região a região, contra o RPU-<nnnn>.DAT da obra.
 
 Uso: python tools/bench/protendidas_rpu_tqs.py <pasta do edifício no TQS> [--plantas A B] [--guardar pasta] [--saida placar.json]
 

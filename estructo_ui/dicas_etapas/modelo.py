@@ -8,6 +8,16 @@ DICAS = {
     # --- Modelo › Modelo ------------------------------------------------------------------------------------------
     "metalica.vista_trabalho": "Abre um plano do edifício (pavimento, eixo, alinhamento, por 2 ou 3 pontos) para lançar nele "
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
+    "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
+    "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
+                       + CTRL_Z,
+    "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,
+    "metalica.contraventamento": "Contraventa um painel entre pilares, pelos dois cantos: X, diagonal ou V invertido. " + CTRL_Z,
+    "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
+    "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
+    "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
+                           "agir nas longarinas. " + CTRL_Z,
+    "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
     "metalica.agrupar": "As peças de aço selecionadas passam a dividir perfil, extremos e giro: mudar uma muda todas. Valem as propriedades da "
                         "peça de perfil mais pesado. " + CTRL_Z,
     "metalica.desagrupar": "As peças selecionadas saem do grupo e ficam com as propriedades que têm. " + CTRL_Z,

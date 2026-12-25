@@ -313,6 +313,21 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
             memo.guardar(lugar, chave, figura)
         if figura is not None:
             saida.append(figura)
+    return saida + _figuras_dos_trelicados(edificio, pavimento)
+
+
+def _figuras_dos_trelicados(edificio, pavimento) -> list[Figura]:
+    """O pilar treliçado metálico (MET.20f2) nas plantas por onde passa: as seções dos banzos e o nome dele. A figura leva o id do primeiro banzo."""
+    from estructo.modelo.conjuntos_metalicos import contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados
+    feitos = {q.id: q for q in pilares_trelicados(edificio)[0]}
+    saida = []
+    for pilar in pilares_da_fundacao(edificio) if feitos else ():
+        f = _figura_do_pilar(edificio, pavimento, pilar) if pilar.id in feitos else None
+        if f is not None:
+            q = feitos[pilar.id]
+            perfis = list(dict.fromkeys(b.perfil for b in q.banzos))
+            saida.append(replace(f, elemento_id=q.banzos[0].id, contornos=tuple(_anti_horario(c) for c in contornos_dos_banzos(q)),
+                                 dimensao=f"{len(q.banzos)} × {perfis[0]}" if len(perfis) == 1 else " + ".join(perfis)))
     return saida
 
 

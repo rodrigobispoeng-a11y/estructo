@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 LIMITE_DISTORCAO = 1 / 500        # Skempton & MacDonald (1956); Bjerrum (1963)
 TOL = 1e-9
@@ -149,7 +150,7 @@ def _alavancas(edificio, pav, acoes, avisos: list[str]) -> dict[str, float]:
     alívio), com o N do P1 na quase permanente."""
     from estructo.fundacoes.sapatas import cargas as sc
     sapatas = {s.id: s for s in getattr(pav, "sapatas", []) or []}
-    pilares = {p.id: p for p in edificio.pilares}
+    pilares = {p.id: p for p in pilares_da_fundacao(edificio)}
     saida_ = {}
     for va in getattr(pav, "vigas_alavanca", []) or []:
         s1 = sapatas.get(va.sapata_divisa)

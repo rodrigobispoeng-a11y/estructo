@@ -1503,11 +1503,39 @@ def _nos_das_bases(snap) -> tuple[dict[str, str], dict[str, str]]:
     return bases, bloco
 
 
+def _bases_dos_trelicados(snap) -> dict[str, list[str]]:
+    """{pilar treliçado metálico: nós dos apoios dos banzos dele} (D-3146)."""
+    saida: dict[str, list[str]] = {}
+    for v in snap.vinculos:
+        for o in v.origem[1:]:
+            if o.motivo == ct.BASE_TRELICADO:
+                saida.setdefault(o.elemento_id, []).append(v.no)
+    return saida
+
+
+def _centro_dos_nos(snap, nos) -> tuple[float, float, float]:
+    return tuple(sum(getattr(snap.no(n), k) for n in nos) / len(nos) for k in "xyz")
+
+
+def _reacao_no_centro(snap, reacoes, nos) -> list[float]:
+    """As reações dos nós levadas ao centro deles: F = ΣFi e M = Σ(Mi + ri × Fi)."""
+    c, soma = _centro_dos_nos(snap, nos), [0.0] * 6
+    for n in nos:
+        p, r = snap.no(n), reacoes[n]
+        d = (p.x - c[0], p.y - c[1], p.z - c[2])
+        giro = (d[1] * r[2] - d[2] * r[1], d[2] * r[0] - d[0] * r[2], d[0] * r[1] - d[1] * r[0])
+        for k in range(3):
+            soma[k] += r[k]
+            soma[3 + k] += r[3 + k] + giro[k]
+    return soma
+
+
 def posicoes_das_bases(snap) -> dict[str, tuple[float, float]]:
     """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base)."""
     bases, bloco = _nos_das_bases(snap)
     nos = {n.id: (float(n.x), float(n.y)) for n in snap.nos}
-    return {p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos}
+    return {**{p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos},
+            **{p: _centro_dos_nos(snap, ns)[:2] for p, ns in _bases_dos_trelicados(snap).items()}}
 
 
 def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
@@ -1547,7 +1575,7 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
         if q.no in corpo:
             nodais[corpo[q.no]].append(q)
     ids = {b.id for bs in barras.values() for b, _lado in bs}
-    todas = {**bases, **bloco}
+    todas, trelicados = {**bases, **bloco}, _bases_dos_trelicados(snap)
     for c in combs:
         cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
         usados, _conjunto, _avisos = _conferir_superposicao(resultados, cc)
@@ -1558,6 +1586,9 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
             r[no] = _forca_do_elo(snap, esforcos, eixos, no, cc, barras[no], nodais[no])
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
                          for p, no in sorted(todas.items())}
+        for p, nos in trelicados.items():
+            x = _reacao_no_centro(snap, r, nos)
+            saida[c.nome][p] = Esforcos(x[2], -x[0], -x[1], -x[3], -x[4], -x[5])
     return saida
 
 

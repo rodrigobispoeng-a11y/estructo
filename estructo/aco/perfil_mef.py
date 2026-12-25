@@ -488,10 +488,10 @@ class Modelo:
         k = K[i][:, i].tocsr()
         mi, x = eigsh(kg, k=quantos, M=k, Minv=LinearOperator((n, n), matvec=lu.solve), which="LA", tol=1e-7,
                       v0=np.random.default_rng(0).standard_normal(n), ncv=max(4 * quantos, 24))
+        ordem = [j for j in np.argsort(-mi) if mi[j] > 1e-9]
+        mi, x = mi[ordem], _repetivel(mi[ordem], x[:, ordem])
         modos = []
-        for j in np.argsort(-mi):
-            if mi[j] <= 1e-9:
-                continue
+        for j in range(len(mi)):
             forma = np.zeros(self.K.shape[0])
             forma[i] = x[:, j]
             forma = forma.reshape(-1, 6)
@@ -569,24 +569,30 @@ class Modelo:
         anda = forma[:, 1:3].reshape(len(self.malha.x), -1, 2).mean(axis=1)
         return float((anda[:, 1] ** 2).sum()) > 0.02 * float((anda ** 2).sum())
 
-    def imperfeicao(self, modos: tuple[Modo, ...], glob: Modo | None = None, lado: int = 1) -> tuple[np.ndarray, tuple[str, ...]]:
+    def imperfeicao(self, modos: tuple[Modo, ...], glob: Modo | None = None, lado: int = 1,
+                    onda: int = 1) -> tuple[np.ndarray, tuple[str, ...]]:
         """(nós, 3), m: o primeiro modo global e o primeiro de chapa, com a amplitude de fabricação de cada um."""
         d0, notas = np.zeros((len(self.malha.nos), 3)), []
         n = "{:.1f}".format
         glob = glob or next((x for x in modos if x.tipo in GLOBAIS), None)
-        chapa = next((x for x in modos if x.tipo not in GLOBAIS), None)
+        chapa = self._modo_de_chapa(modos)
         if glob is not None and self.op.torta:
-            onda = min(self.comprimento * (2 if self.d.esquema == bc.BALANCO else 1) / self._meias_ondas(glob.forma), 2 * self.maior_vao)
-            d0 += lado * self.op.torta * onda * glob.forma[:, :3]
-            notas.append(f"{glob.tipo}: {n(1000 * self.op.torta * onda)} mm".replace(".", ","))
-        if chapa is not None and self.op.ondulada and chapa.fator < 4 * modos[0].fator:
+            meia = min(self.comprimento * (2 if self.d.esquema == bc.BALANCO else 1) / self._meias_ondas(glob.forma), 2 * self.maior_vao)
+            d0 += lado * self.op.torta * meia * glob.forma[:, :3]
+            notas.append(f"{glob.tipo}: {n(1000 * self.op.torta * meia)} mm".replace(".", ","))
+        if chapa is not None:
             amp = self.op.ondulada * self.contorno.maior_chapa
             if chapa.tipo == COMPONENTE:                                          # cada perfil torto entre uma ligação e outra
                 amp = self.op.torta * max(b - a for (_, a), (b, _) in zip(self.malha.ligados, self.malha.ligados[1:]))
             formas = [chapa] if chapa.tipo != ENRUGAMENTO else self._um_por_lugar(modos)
-            d0 += amp * sum(k.forma[:, :3] for k in formas)
+            d0 += onda * amp * sum(k.forma[:, :3] for k in formas)
             notas.append(f"{chapa.tipo}: {n(1000 * amp)} mm".replace(".", ","))
         return d0, tuple(notas)
+
+    def _modo_de_chapa(self, modos: tuple[Modo, ...]) -> Modo | None:
+        """O que ondula as chapas na imperfeição, se estiver perto do primeiro modo."""
+        chapa = next((x for x in modos if x.tipo not in GLOBAIS), None)
+        return chapa if chapa is not None and self.op.ondulada and chapa.fator < 4 * modos[0].fator else None
 
     def _um_por_lugar(self, modos: tuple[Modo, ...]) -> list[Modo]:
         """O primeiro modo de enrugamento de cada apoio e da carga: a alma nasce ondulada em todos."""
@@ -609,11 +615,12 @@ class Modelo:
         return 1 + int((np.diff(s) != 0).sum())
 
     def colapso(self, f: np.ndarray, modos: tuple[Modo, ...], primeiro: float, gama: float = GAMA_A1, maximo: float = MAIOR_FATOR,
-                avanco: Callable[[float], None] | None = None, glob: Modo | None = None, lado: int = 1) -> Colapso:
-        """Sobe a carga `f` até o último equilíbrio estável. `primeiro`: estimativa do fator, para o tamanho dos passos."""
+                avanco: Callable[[float], None] | None = None, glob: Modo | None = None, lado: int = 1, onda: int = 1) -> Colapso:
+        """Sobe a carga `f` até o último equilíbrio estável. `primeiro`: estimativa do fator, para o tamanho dos passos. `lado` e `onda`: os
+        sinais da barra torta e da chapa ondulada."""
         maximo = maximo * gama
         m, nq = self.malha, len(self.malha.quads)
-        d0, notas = self.imperfeicao(modos, glob, lado)
+        d0, notas = self.imperfeicao(modos, glob, lado, onda)
         et = PATAMAR
         fy = np.where(self.solta, 1e3, 1.0) * 1000.0 * self.aco.fy                # as ligações ficam elásticas
         casca = CascaCorrotacional(self.lote, m.quads, fy, np.full(nq, 1000 * E * et / (E - et)), m.nos + d0, self.tensao_residual())
@@ -661,12 +668,14 @@ class Modelo:
 
     def pior_colapso(self, fatores: dict[str, float], e: np.ndarray, modos: tuple[Modo, ...], primeiro: float,
                      avanco: Callable[[float], None] | None = None) -> Colapso:
-        """O colapso com a barra torta para o lado mais desfavorável. O segundo lado só sobe até onde o primeiro chegou."""
+        """O colapso com a imperfeição mais desfavorável: a barra torta para um lado e para o outro ou, se eles são iguais, a chapa ondulada nos dois
+        sentidos, que somam com a barra torta ou a aliviam. O segundo lado só sobe até onde o primeiro chegou."""
         f, gama, glob = self.carga(fatores), self.gama(fatores), self.modo_global(e, modos) if self.op.torta else None
         um = self.colapso(f, modos, primeiro, gama, avanco=avanco, glob=glob)
-        if glob is None or not self.lado_importa(glob.forma, fatores):
+        lado = glob is not None and self.lado_importa(glob.forma, fatores)
+        if not lado and (glob is None or self._modo_de_chapa(modos) is None):
             return um
-        outro = self.colapso(f, modos, min(primeiro, um.fator * gama), gama, um.fator, avanco, glob, -1)
+        outro = self.colapso(f, modos, min(primeiro, um.fator * gama), gama, um.fator, avanco, glob, *((-1, 1) if lado else (1, -1)))
         return replace(um if outro.parada == FOLGA else outro, juntas=um.juntas + outro.juntas)
 
     # -------------------------------------------------------------------------------------------- solda entre a alma e as mesas
@@ -770,6 +779,21 @@ class _Montagem:
     kl: sp.csr_matrix
     il: np.ndarray
     g: object
+
+
+def _repetivel(mi: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """O sinal de um autovetor, e a base dos que têm o mesmo autovalor, saem ao acaso do processador. Aqui ficam presos a direções fixas: a
+    decomposição QR das projeções nelas, com a diagonal positiva, é a mesma para qualquer sinal ou base de partida."""
+    x, inicio = x.copy(), 0
+    fixas = np.random.default_rng(1).standard_normal(x.shape)
+    for fim in range(1, len(mi) + 1):
+        if fim < len(mi) and mi[fim - 1] - mi[fim] < 1e-5 * mi[fim - 1]:
+            continue
+        k = slice(inicio, fim)
+        q, r = np.linalg.qr(x[:, k].T @ fixas[:, :fim - inicio])
+        x[:, k] = x[:, k] @ (q * np.where(np.diag(r) < 0, -1.0, 1.0))
+        inicio = fim
+    return x
 
 
 def _vm(s: np.ndarray) -> np.ndarray:

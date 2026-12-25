@@ -20,6 +20,7 @@ from estructo.fundacoes.blocos import edicao_trelica as et
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo_ui.blocos.visualizador import VisualizadorBloco
 from estructo_ui.ferramenta_isolada import aplicar_estilo, botao_principal
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
@@ -41,7 +42,7 @@ class JanelaBlocoDoModelo(QWidget):
         # γ e ψ das combinações: os dos critérios do projeto (`analitico.combinacoes.coeficientes_do_projeto`, D-215),
         # os mesmos do processamento; sem projeto, os padrões do gerador
         self.coef, self.psi_variavel = coeficientes if coeficientes is not None else (cg.Coeficientes(), None)
-        nomes = {p.id: p.nome for p in edificio.pilares}
+        nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
         # Q.4d (D-700): solo sobre o topo com o γ dos critérios do bloco (os mesmos do processamento)
         from estructo.fundacoes.blocos.criterios import parametros as _parametros
         gama_solo = (criterios if criterios is not None else _parametros(elemento=bloco.id)).gama_solo

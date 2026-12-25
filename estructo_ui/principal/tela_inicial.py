@@ -1302,7 +1302,7 @@ class TelaInicialMixin:
         """A edição do editor no projeto, com a escala nova nas vistas das folhas. O desenho metálico só refeito noutra escala continua «Gerada»."""
         from estructo.aplicacoes import metalica_escala as ms
         from estructo.desenho import verificacao as vf
-        refeito = janela.so_a_escala()
+        refeito = janela.so_a_escala() if ms.tem_escala(doc) else None
         if refeito is not None and not set(campos) - {"objetos", "escala", "aplicacao", "verificacao"}:
             outros = {k: v for k, v in campos.items() if k == "verificacao"}
             self._executar_dominio(ms.diferenca(edificio, doc, refeito, self.projeto.criterios_pranchas, **outros))

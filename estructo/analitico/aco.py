@@ -15,6 +15,7 @@ from estructo.analitico import contrato as ct
 FORMA = "Perfil de aço"
 MATERIAL = "ACO"
 SEM_REDUCAO = tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in ("ELS", "ELU_horizontal", "ELU_vertical"))
+MEIA_AREA = tuple((c, (0.5, 1.0, 1.0, 1.0)) for c, _f in SEM_REDUCAO)     # D-3077: no X só à tração as duas metades valem uma diagonal
 
 
 def material() -> ct.MaterialAnalitico:

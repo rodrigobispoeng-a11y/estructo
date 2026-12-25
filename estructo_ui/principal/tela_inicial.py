@@ -728,6 +728,7 @@ class TelaInicialMixin:
         # 07/12/2026: com `fator`, o corte refeito mais fino (sem ele, a largura guardada no documento)
         aba.refazer_corte = lambda doc, n, fator=None, e=edificio: self.corte_para_folha(
             e, doc.pavimento_id, n, plf_fator(doc) if fator is None else fator)
+        aba.refazer_metalica = lambda doc, n, e=edificio: self._escala_metalica_na_folha(e, doc, n)
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -1267,6 +1268,55 @@ class TelaInicialMixin:
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
+    def _escala_metalica_na_folha(self, edificio, doc, n: int):
+        """MET.28b: a diferença da troca de escala na folha, com o aviso do detalhe verificado ou emitido (DOC-22); None se foi recusada."""
+        from estructo.desenho import verificacao as vf
+        aviso = vf.aviso_de_reedicao(edificio, doc.id)
+        if aviso and not self._confirmar_reedicao(doc.nome, aviso):
+            return None
+        return self._metalica_na_escala(lambda ms, criterios: ms.trocar(edificio, criterios, doc.id, n, self.projeto.criterios_pranchas), doc.nome)
+
+    def _metalica_na_escala(self, fazer, nome: str):
+        """MET.28b: `fazer(metalica_escala, critérios)` fora da linha da interface (monta a estrutura inteira); None, com o motivo na barra de
+        estado, quando a escala é recusada."""
+        from estructo.aplicacoes import metalica_escala as ms
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas import em_segundo_plano
+        criterios = tuple(self.projeto.criterios or ())
+        try:
+            return em_segundo_plano.executar(lambda: fazer(ms, criterios), f"Refazendo {nome} na escala nova…", QApplication.activeWindow() or self,
+                                             "Escala do detalhe")
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(str(recusa), 8000)
+            return None
+
+    def _refeito_na_escala(self, edificio, doc, n: int):
+        """Para a caixa de escala do editor; None: não é desenho metálico com escala ou já foi editado."""
+        from estructo.aplicacoes import metalica_escala as ms
+        from estructo.desenho import verificacao as vf
+        if doc.verificacao != vf.GERADA or not ms.tem_escala(doc):
+            return None
+        return self._metalica_na_escala(lambda ms, criterios: ms.na_escala(edificio, criterios, doc, n), doc.nome)
+
+    def _gravar_edicao(self, edificio, janela, doc, campos) -> None:
+        """A edição do editor no projeto, com a escala nova nas vistas das folhas. O desenho metálico só refeito noutra escala continua «Gerada»."""
+        from estructo.aplicacoes import metalica_escala as ms
+        from estructo.desenho import verificacao as vf
+        refeito = janela.so_a_escala() if ms.tem_escala(doc) else None
+        if refeito is not None and not set(campos) - {"objetos", "escala", "aplicacao", "verificacao"}:
+            outros = {k: v for k, v in campos.items() if k == "verificacao"}
+            self._executar_dominio(ms.diferenca(edificio, doc, refeito, self.projeto.criterios_pranchas, **outros))
+            return
+        if {"escala", "aplicacao"} & set(campos) and ms.tem_escala(doc):
+            dif = self._metalica_na_escala(lambda ms, criterios: ms.editada(edificio, criterios, doc, campos, self.projeto.criterios_pranchas), doc.nome)
+            if dif is not None:
+                self._executar_dominio(dif)
+            return
+        escala_antes = doc.escala
+        self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+        if "escala" in campos:                      # a escala do detalhe vai para a prancha (23/11/2026 19h26)
+            self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
+
     def _escala_nas_vistas(self, edificio, documento_id: str, antes: int, depois: int) -> None:
         """As vistas do detalhe nas folhas que estavam na escala do documento passam para a escala nova (a vista com
         escala própria, trocada na folha, fica como está)."""
@@ -1386,6 +1436,7 @@ class TelaInicialMixin:
             janela.continuar_de(continuar)
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         janela.aplicar_no_modelo = lambda j: self.aplicar_no_editor(edificio, j)
+        janela.refazer_na_escala = lambda d, n: self._refeito_na_escala(edificio, d, n)
         # Detalhe BIM (01/12/2026): os ferros em 3D vão para a prancha do detalhe 2D, ao lado dele
         janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id, **op: self.detalhe_3d_para_folha(
             edificio, d, jpeg, w, h, lm, nome, **op)
@@ -1404,13 +1455,10 @@ class TelaInicialMixin:
         if janela.verificar_pedido and doc.verificacao != vf.VERIFICADA:
             campos["verificacao"] = vf.VERIFICADA                     # P.7j (DOC-17): salvar e verificar
         if campos:
-            escala_antes = doc.escala
             antes_da_edicao = copy.deepcopy(doc) if "objetos" in campos else None
-            self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+            self._gravar_edicao(edificio, janela, doc, campos)
             if antes_da_edicao is not None:
                 self._barras_do_editor_no_reservatorio(edificio, antes_da_edicao, campos["objetos"])
-            if "escala" in campos:                  # a escala do detalhe vai para a prancha (23/11/2026 19h26)
-                self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
             self.redesenhar_folhas()
         seguinte = self._pedido_de_arquivo(edificio, janela, doc.id)    # menu Arquivo do editor (23/11/2026)
         if seguinte is not None:
@@ -1621,10 +1669,7 @@ class TelaInicialMixin:
         aviso = vf.aviso_de_reedicao(edificio, doc.id)
         if aviso and not self._confirmar_reedicao(doc.nome, aviso):
             return False
-        escala_antes = doc.escala
-        self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
-        if "escala" in campos:
-            self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
+        self._gravar_edicao(edificio, janela, doc, campos)
         self.redesenhar_folhas()
         return True
 
@@ -1667,8 +1712,8 @@ class TelaInicialMixin:
         from estructo.desenho import arquivo_editor as ae
         from estructo.desenho import documento as dd
         from estructo.modelo import comandos as cm
-        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
-        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
+        from estructo_ui.folha.editor_documento import janela_do_documento
+        janela = janela_do_documento(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
         if not janela.exec():
             return janela
         salvo_id = None

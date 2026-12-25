@@ -19,6 +19,7 @@ import numpy as np
 from estructo.aco import barra_carregada as bc
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
+from estructo.aco import perfis_dobrados as pd
 from estructo.aco.barra_carregada import (
     TOL,
     DadosBarra,
@@ -173,6 +174,8 @@ def _validar(d: DadosBarra, s: SecaoAco, x: SecaoAco) -> None:
     d.validar()
     if not do.e_dobrada(s):
         raise ValueError("a terça contínua é só para perfil dobrado")
+    if s.forma in (pd.L, *do.CAIXAS):
+        raise ValueError("a terça contínua é para perfil U, Z ou cartola")
     if any(c.p or c.n for c in (d.permanente, d.variavel, d.vento)):
         raise ValueError("a terça contínua não aceita carga concentrada nem força axial: use a barra de um vão")
     corrida = not any(d.transpasses)

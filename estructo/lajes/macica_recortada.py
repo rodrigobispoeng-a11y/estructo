@@ -245,9 +245,10 @@ def _anti_horario(pts: list) -> list:
     return pts if area > 0 else pts[::-1]
 
 
-def contorno(pavimento, laje, cobrimento_viga, cobrimento_borda: float, pilares=(), vizinhos=(), juntas=frozenset()) -> Contorno:
+def contorno(pavimento, laje, cobrimento_viga, cobrimento_borda: float, pilares=(), vizinhos=(), juntas=frozenset(),
+             tratar=lambda apoio: apoio) -> Contorno:
     """O contorno da `laje` (já lida na ocorrência) com o apoio de cada trecho. `vizinhos`: [(a, b, laje)] dos lados comuns
-    com as outras maciças (`lados_comuns`)."""
+    com as outras maciças (`lados_comuns`). `tratar`: o apoio de cada trecho passa por ela (a vizinha protendida, D-2919)."""
     lido = rc.contorno_com_chanfros(laje.contorno)
     if lido is None:
         raise pn.ErroPainel(f"{laje.nome}: contorno sem área")
@@ -258,6 +259,7 @@ def contorno(pavimento, laje, cobrimento_viga, cobrimento_borda: float, pilares=
                 raise pn.ErroPainel(f"{laje.nome}: o contorno cruza a si mesmo")
     por_lado = [_do_lado(a, b, pavimento.vigas, pilares, vizinhos, (laje.id, juntas), cobrimento_viga, cobrimento_borda)
                 for a, b in zip(pts, pts[1:] + pts[:1])]
+    por_lado = [[(s0, s1, tratar(ap)) for s0, s1, ap in trechos] for trechos in por_lado]
     lados = []
     n = len(pts)
     for i, trechos in enumerate(por_lado):

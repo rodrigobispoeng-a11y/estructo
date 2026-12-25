@@ -845,8 +845,9 @@ class _Gerador:
     def inercia_vertical_parede(self, pilar, p, lance, secao, fa, f) -> tuple | None:
         """D-2080: (fatores do ELU_vertical (fIy, fIz), (ty, oy, tz, oz)) do lance do pilar-parede com «Inércia à
         torção aproximada», pela regra das faixas do TQS (`pilares.inercia_faixas`): I = (fA·ty + f·oy)·Iy; None sem
-        a opção, com o critério desligado, com uma faixa só ou com o feixe diferente da seção."""
-        if self.p("portico_parede_inercia_faixas") < 0.5:
+        a opção, com o critério desligado, com uma faixa só ou com o feixe diferente da seção. D-2991: só no Modelo VI, onde
+        a regra foi medida; no Modelo IV o .RSX do TQS dá a mesma rigidez nas verticais e nos ventos (OBRA-8)."""
+        if self.p("portico_parede_inercia_faixas") < 0.5 or getattr(self.ed, "modelo_estrutural", "IV") != "VI":
             return None
         faixas = self.faixas_parede(pilar, p, lance)
         if not faixas or len(faixas) < 2:

@@ -4483,15 +4483,17 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             ay1 = max(q[1] for q in a.contorno)
             w = largura_do_texto_mm(a.nome, DIM_MM) * mm
             objetos.append(_texto(N_NOME, a.nome, ((ax0 + ax1) / 2 - w / 2, ay1 - (DIM_MM + 1.5) * mm), DIM_MM))
+    # os detalhes vão abaixo de todas as lajes da planta, também das que não foram armadas (D-2919: a L203 protendida ficava por baixo deles)
+    abaixo = min([*ys, *(q[1] for c in contornos.values() for q in c)], default=0.0) - 2 * AFASTA_DETALHE_MM * mm
     if face == dm.SUPERIOR and xs and any(getattr(lp, "vazios_laje", None) for lp in processadas):
-        detalhes_dos_shafts(objetos, pavimento, processadas, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
+        detalhes_dos_shafts(objetos, pavimento, processadas, escala, abaixo, min(xs))
     if croquis_estribos and xs:
-        detalhes_dos_estribos(objetos, croquis_estribos, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs), max(xs))
+        detalhes_dos_estribos(objetos, croquis_estribos, escala, abaixo, min(xs), max(xs))
     if croquis_borda and xs:
         # L.7c4b (D-1141): as faces do furo fora da dispensa também são bordas livres (o U só na relação e aqui)
         do_furo = any(getattr(fx, "face_do_furo", False) for lp in processadas if lp.armacao is not None
                       for p_ in lp.armacao.posicoes for fx in p_.faixas)
-        detalhes_da_borda_livre(objetos, croquis_borda, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs),
+        detalhes_da_borda_livre(objetos, croquis_borda, escala, abaixo, min(xs),
                                 TITULO_BORDA_LIVRE_FURO if do_furo else TITULO_BORDA_LIVRE)
     _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None
                               and not getattr(o.ferro, "faixa_obliqua", False)], mm)
@@ -4859,7 +4861,9 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                   for face in (dm.INFERIOR, dm.SUPERIOR)
                   if any(p.face == face for lp in boas for p in lp.armacao.posicoes)
                   # CT.4: laje só com as barras de cima das nervuras transversais (as de baixo saem na montagem)
-                  or face == dm.SUPERIOR and any(p.face == face for lp in boas for p in lp.transversais)]
+                  or face == dm.SUPERIOR and any(p.face == face for lp in boas for p in lp.transversais)
+                  # D-2919: com laje não armada aqui, a armação importada dela sai nas duas faces
+                  or ruins and ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(face) or {}).get("ferros")]
         if ruins and not feitas:        # só lajes recusadas: a planta positiva com a fôrma, sem ferro
             feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos, janela))
         if com_estribos:                # D-2615: a planta só com os estribos, separada das de flexão

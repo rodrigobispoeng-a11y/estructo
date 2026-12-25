@@ -406,7 +406,7 @@ def ler(proc, laje, estacas) -> list[EstacaResultado]:
             recalques[c.nome] = float(sum(f * w[caso] for caso, f in c.parcelas))
             if not any(f and tipos.get(caso) in cb.HORIZONTAIS for caso, f in c.parcelas):
                 sem_vento.append(float(comp))
-            taxa = _taxa(e, float(comp), any(f and tipos.get(caso) == cb.VENTO for caso, f in c.parcelas))
+            taxa = _taxa(e, float(comp), cb.vento_principal(tipos, c.parcelas))
             if taxa is not None:
                 piores.append((taxa, c.nome))
         if not cargas:

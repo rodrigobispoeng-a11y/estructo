@@ -9,6 +9,8 @@ O peso do bloco, que não é carga do pórtico, entra aqui como mais um caso, no
 peso próprio na combinação. O peso das estacas e a majoração da 2ª ordem global ficam de fora (D-2797).
 
 SE.6b2: os tubulões ficam em `tubuloes` (`tubuloes_do_conjunto`), com as mesmas consultas de esforços pelo id. O peso deles entra ao longo do fuste.
+SE.3f: as sapatas em malha ficam em `sapatas_no_solo` (`sapatas_do_conjunto`), com o peso delas e do reaterro. No edifício sem bloco nem tubulão elas só saem
+da base dos critérios quando se pede (`sapatas=True`, a janela da interação) ou com a fundação agregada: a bacia do global usa o pórtico dele.
 """
 from __future__ import annotations
 
@@ -18,9 +20,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from estructo.analitico import molas_blocos as mbl
+from estructo.analitico import molas_sapatas as msa
 from estructo.analitico import molas_tubuloes as mtb
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.fundacoes.interacao import capacidade, discretizada, fundacoes_rasas, tubuloes_do_conjunto
+from estructo.fundacoes.interacao import capacidade, discretizada, fundacoes_rasas, sapatas_do_conjunto, tubuloes_do_conjunto
 from estructo.fundacoes.recalques import LIMITE_DISTORCAO, _centro_pilar
 from estructo.modelo.blocos import contorno_na_planta
 
@@ -119,6 +122,9 @@ class ModeloConjunto:
         self._gaiolas: dict = {}                                    # {bloco: os dados do dimensionamento}, de `calcular`
         self.tubuloes: tuple[tubuloes_do_conjunto.ElementoTubulao, ...] = ()                                # de `calcular`
         self._dados_tubuloes: dict = {}                             # {tubulão: `molas_tubuloes.DadosTubulao`}, de `calcular`
+        self.sapatas_no_solo: tuple[sapatas_do_conjunto.ElementoSapata, ...] = ()                           # de `calcular`
+        self._sapatas: dict = {}                                    # {modelo: {sapata: (`SapataNoPortico`, {caso: n × 6 dos nós}, com o peso)}}
+        self.completo = True                                        # False: há sapata que a interação tira da base dos critérios e ficou nela
         self.lugares: dict[str, Lugar] = {}                         # {bloco: `Lugar`}, de `calcular`
         self.sem_armadura: dict[str, str] = {}                      # {tubulão: por que o fuste não se dimensiona}
         self.distorcao_limite = LIMITE_DISTORCAO
@@ -166,9 +172,29 @@ class ModeloConjunto:
         [e], base = self.esforcos(tubulao, combinacao, modelo), self.fuste(tubulao, 0, modelo).nos[-1]
         return float(base.kz * e.recalque[-1]), float(e.mx[-1]), float(e.my[-1])
 
+    def malha_da_sapata(self, sapata: str, modelo: str = mbl.MINIMO):
+        """A `sapata_malha.Malha` com as molas do `modelo`."""
+        return self._sapatas[modelo][sapata][0].malha
+
+    def dados_da_sapata(self, sapata: str):
+        """O `molas_sapatas.DadosSapata`: contorno, pilares e solo."""
+        return next(iter(self._sapatas.values()))[sapata][0].dados
+
+    def tensoes_na_sapata(self, sapata: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
+        """kPa em cada nó da malha, compressão positiva, com o peso da sapata e do reaterro."""
+        chave = ("tensões", sapata, combinacao, modelo)
+        if chave not in self._guardados:
+            self._guardados[chave] = self.malha_da_sapata(sapata, modelo).tensoes(self.deslocamentos_da_sapata(sapata, combinacao, modelo))
+        return self._guardados[chave]
+
+    def deslocamentos_da_sapata(self, sapata: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
+        """n × 6 dos pilares e da malha, com o peso da sapata e do reaterro no coeficiente do peso próprio."""
+        casos, c = self._sapatas[modelo][sapata][1], self._combinacao(combinacao)
+        return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
+
     def elemento(self, ident: str):
-        """O `Elemento` do bloco ou o `ElementoTubulao`."""
-        return next(e for e in (*self.elementos, *self.tubuloes) if e.id == ident)
+        """O `Elemento` do bloco, o `ElementoTubulao` ou o `ElementoSapata`."""
+        return next(e for e in (*self.elementos, *self.tubuloes, *self.sapatas_no_solo) if e.id == ident)
 
     def recalque_em(self, bloco: str, ponto, combinacao: str, modelo: str = mbl.MINIMO) -> float:
         """Recalque (m) no `ponto` (x, y), em m no edifício, do bloco rígido ou de um pilar do flexível, todos presos ao nó."""
@@ -246,10 +272,10 @@ def _extremos(nome: str, casos) -> list[Extremo]:
     return achados
 
 
-def com_fundacao_discretizada(projeto, edificio):
-    """O próprio projeto, se o critério dele já é esse ou se não há bloco nem tubulão que ele mude; senão, uma cópia rasa com ele, sempre com o mesmo conteúdo,
+def com_fundacao_discretizada(projeto, edificio, sapatas: bool = False):
+    """O próprio projeto, se o critério dele já é esse ou se não há bloco nem tubulão que ele mude (`sapatas`: nem sapata); senão, uma cópia rasa com ele, sempre com o mesmo conteúdo,
     para o pórtico guardado servir na vez seguinte. O original não muda."""
-    if not tem_fundacao_profunda(edificio):
+    if not (muda_o_portico(edificio) if sapatas else tem_fundacao_profunda(edificio)):
         return projeto
     from estructo.criterios import valor_efetivo
     from estructo.modelo import Criterio
@@ -270,6 +296,12 @@ def chave(projeto, edificio) -> str | None:
 
 
 _ULTIMO: dict[str, ModeloConjunto] = {}
+
+
+def serve(projeto, edificio, modelo) -> bool:
+    """Se o `modelo` guardado vale como está: no edifício só com sapatas, com a fundação agregada, o de sapatas na base dos critérios não vale mais."""
+    from estructo.criterios import valor_efetivo
+    return modelo.completo or round(float(valor_efetivo(BASE_DO_PORTICO, projeto.criterios, edificio.norma, edificio=edificio.id).valor)) != mbl.DISCRETIZADA
 
 
 def guardar(chave_: str | None, modelo: ModeloConjunto) -> None:
@@ -323,6 +355,11 @@ def tem_fundacao_profunda(edificio) -> bool:
         t.pilares for pav in edificio.pavimentos for t in getattr(pav, "tubuloes", ()) or ())
 
 
+def muda_o_portico(edificio) -> bool:
+    """Se há bloco, tubulão ou sapata que a fundação discretizada tira da base dos critérios."""
+    return tem_fundacao_profunda(edificio) or msa.tem_molas(edificio)
+
+
 def _topo_do_tubulao(edificio, pav, tubulao, acoes: dict, fuste: float, fcd: float):
     """SE.6d: `topo_tubulao.Topo` com as cargas dos pilares na base deles, de `combinacoes.acoes_na_fundacao`."""
     from estructo.fundacoes import topo_tubulao as tt
@@ -347,7 +384,7 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
     modelo._dados_tubuloes = {t.id: mtb.dados_do_tubulao(projeto, edificio, pav, t) for pav, t in lista}
     tipos = {c.id: c.tipo for c in snap.casos}
     modelo.tubuloes = tuple(tubuloes_do_conjunto.elementos(
-        edificio, modelo, lista, modelo._dados_tubuloes, lambda c: any(g and tipos.get(k) == cb.VENTO for k, g in c.parcelas),
+        edificio, modelo, lista, modelo._dados_tubuloes, lambda c: cb.vento_principal(tipos, c.parcelas),
         {m: mbl.fatores(projeto, edificio, m)[0] for m in modelo.modelos}))
     if modelo.tubuloes:
         outras = bool(modelo.elementos or modelo.rasas)
@@ -380,10 +417,22 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
                                                  "barras_min": round(float(barras)), "cobrimento": {"cobrimento_cm": 100.0 * d.cobrimento} if d.cobrimento else {}}
 
 
-def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
+def _sapatas(projeto, edificio, snap, modelo: ModeloConjunto, por_modelo: dict) -> None:
+    for sapatas in por_modelo.values():
+        for s, casos in sapatas.values():
+            casos[PESO_DO_BLOCO] = s.deslocamentos_do_peso()
+    modelo._sapatas = por_modelo
+    lista, tipos = [(pav, s) for _i, pav, s in msa.discretizadas(edificio, snap)], {c.id: c.tipo for c in snap.casos}
+    modelo.sapatas_no_solo = tuple(sapatas_do_conjunto.elementos(edificio, modelo, lista, lambda c: cb.vento_principal(tipos, c.parcelas)))
+    modelo.sapatas -= len(lista)
+    modelo.completo = bool(lista) or any(i in {s.id for pav in edificio.pavimentos for s in getattr(pav, "sapatas", ()) or ()} for i, _t in modelo.fora) or not (
+        msa.tem_molas(edificio))
+
+
+def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = False) -> ModeloConjunto:
     """Processa a interação. `resolver(projeto, edificio)` dá o `PorticoResolvido` (padrão: o guardado do mesmo modelo ou um novo).
     ValueError sem bloco com pilar e estacas, tubulão com pilar, sapata nem radier. `checar`: chamada nos pontos de parada, levanta a exceção de quem
-    cancela."""
+    cancela. `sapatas`: também no edifício sem bloco nem tubulão."""
     if not tem_fundacao_profunda(edificio) and not fundacoes_rasas.tem(edificio):
         raise ValueError("O edifício não tem blocos sobre estacas, tubulões, sapatas nem radier ligados a pilares.")
     if resolver is None:
@@ -396,12 +445,13 @@ def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
     from estructo.fundacoes.estacas.fundacalc.armadura import BITOLAS_LONGITUDINAIS
     do_escritorio = ferros.bitolas_disponiveis(projeto, edificio.norma)
     bitolas = tuple(b for b in BITOLAS_LONGITUDINAIS if b in do_escritorio)     # nenhuma: não dimensiona
-    projeto = com_fundacao_discretizada(projeto, edificio)
+    projeto = com_fundacao_discretizada(projeto, edificio, sapatas)
     portico = resolver(projeto, edificio)
     if checar is not None:
         checar()
     snap, _resultados, combinacoes = portico[:3]
-    fundacoes = mbl.deslocamentos_das_fundacoes(projeto, edificio, portico)
+    nos_modelos = mbl.deslocamentos_das_fundacoes(projeto, edificio, portico)
+    fundacoes, das_sapatas = ({m: par[i] for m, par in nos_modelos.items()} for i in (0, 1))
     todas, cargas = mbl.todas_as_estacas(projeto, edificio), mbl.cargas_usadas(snap)
     blocos = [(pav, b) for _i, pav, b in mbl.apoios_discretizados(edificio, snap)]
     for por_bloco in fundacoes.values():
@@ -409,12 +459,12 @@ def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
             f, casos = por_bloco[b.id]
             casos.update({c: f.subestrutura.estado(u) for c, u in casos.items()})
             casos[PESO_DO_BLOCO] = _deslocamentos_do_peso(f, mbl.peso_do_bloco(b))
-    dentro = {b.id for _pav, b in blocos} | {t.id for _i, _pav, t in mbl.tubuloes_discretizados(edificio, snap)}
+    dentro = {b.id for _pav, b in blocos} | {x.id for _i, _pav, x in (*mbl.tubuloes_discretizados(edificio, snap), *msa.discretizadas(edificio, snap))}
     fora = [(d.elemento_id, d.mensagem) for d in snap.diagnosticos if d.codigo == mbl.CODIGO and d.elemento_id not in dentro]
-    completas = [c for c in combinacoes if all(k in next(iter(p.values()))[1] for p in fundacoes.values() if p for k, _g in c.parcelas)]
-    sapatas = sum(len(getattr(pav, "sapatas", ()) or ()) for pav in edificio.pavimentos)
+    completas = [c for c in combinacoes if all(k in next(iter(p.values()))[1] for p in (*fundacoes.values(), *das_sapatas.values()) if p for k, _g in c.parcelas)]
+    n_sapatas = sum(len(getattr(pav, "sapatas", ()) or ()) for pav in edificio.pavimentos)
     avisos = [re.sub(r"^[A-Z0-9-]+: ", "", a) for a in portico[3] if not a.startswith(INFORMATIVOS)]
-    modelo = ModeloConjunto((), fora, completas, fundacoes, sapatas, avisos)
+    modelo = ModeloConjunto((), fora, completas, fundacoes, n_sapatas, avisos)
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))
@@ -434,4 +484,5 @@ def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
         modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, {"comprimento": float(comprimento), "bitolas": bitolas,
                                                                           "uma_por_bloco": por == "uma por bloco", "barras_min": round(float(barras))}
     _tubuloes(projeto, edificio, portico, modelo, bitolas, do_escritorio)
+    _sapatas(projeto, edificio, snap, modelo, das_sapatas)
     return modelo

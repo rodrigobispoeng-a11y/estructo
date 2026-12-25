@@ -80,6 +80,7 @@ class _Montagem:
         self.nos_do_pilar_em_faixas: dict[str, set] = {}        # D-2930: pilar → os nós dos níveis (a barra única saiu)
         self.centros_de_faixa: set[str] = set() # D-2930: nós do centro desses pilares, fora da ligação da laje
         self.centrais: dict[tuple, str] = {}   # D-2406: (x, y, z) do centro do pilar → nó central da viga
+        self.nos_centrais: set[str] = set()    # todos (D-2946: um por eixo de viga, pode haver mais de um no pilar)
 
     def xyz(self, no: str) -> tuple[float, float, float]:
         n = self.nos[no]
@@ -118,9 +119,8 @@ class _Montagem:
             return None
         # D-2561: o nó central da viga (D-2406) fica no mesmo ponto e com a mesma origem; não é o nó do pilar (a P1 da laje
         # vai ao 3280, não ao 1503), e o empate saía pela ordem dos ids
-        centrais = set(self.centrais.values())
         cand = [(k, p) for k, p in self._nos_pilar_por_id().get(pilar_id, ())
-                if k not in centrais and abs(self.nos[k].z - n.z) <= alcance_z]
+                if k not in self.nos_centrais and abs(self.nos[k].z - n.z) <= alcance_z]
         return min(cand, key=lambda q: (abs(self.nos[q[0]].z - n.z), math.hypot(self.nos[q[0]].x - n.x,
                                                                                  self.nos[q[0]].y - n.y), q[0]),
                    default=None)
@@ -419,7 +419,10 @@ class _Montagem:
                                             modelo.material_id, modelo.formulacao, (False,) * 6,
                                             (False,) * 6, None, None, None, off, mods, "", (o,)))
         q = self.nos[c_id]
-        self.centrais[(round(q.x, 3), round(q.y, 3), round(q.z, 3))] = c_id
+        onde = (round(q.x, 3), round(q.y, 3), round(q.z, 3))
+        if chave[0] != "vi_trans_no_super" or onde not in self.centrais:
+            self.centrais[onde] = c_id
+        self.nos_centrais.add(c_id)
 
     def transicao_no_do_superelemento(self, edificio) -> int:
         """D-2440 (VI.11d2f; FOR0001.POR/.RSX e FOR0003MSE.GRE + FOR0003MSEE5p01.RSX da Transição do EST-OP-TRANS-5,
@@ -435,6 +438,10 @@ class _Montagem:
         (pilar de 40, h = 60: 2 cm; é o que afasta a V3 no canto P1), os nós não coincidem: ela não hospeda nem entra
         no nó de outra, e trabalha com a P1 própria (V6 no P12, 5072 com 7,05 tf·m; V7 no P3, 5073; na TRANS-5, com o
         pilar de 25, os nós coincidem e a própria leva zero).
+        D-2946 (VI.11f4b; FOR0001.POR/.RSX + FOR0006MSE.GRE da OBRA-10 limpa, Modelo VI): o mesmo vale de lado. O nó
+        da viga no superelemento é a projeção do centro do pilar no eixo DELA; com eixos fora do centro (V208 a 5,5 cm e
+        V213 a 8 cm no P31) os nós não coincidem e cada viga trabalha com a P1 própria: a da V208 em dobro (725 do
+        pórtico, 1,50 tf·m, com a 1846 do superelemento, 1,56), sem a P1 perpendicular da V213 a prendê-la.
         Aqui: nó central (D-2406) da viga hospedeira; as barras A/B que chegam ao pilar saem dele sem a mola; cada viga
         A soma a P1 própria em paralelo. Devolve o número de pilares mudados."""
         nasce_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
@@ -489,6 +496,20 @@ class _Montagem:
             v, comp = self.offsets[off].vetor, math.hypot(*u)
             return comp > TOL and (v[0] * u[0] + v[1] * u[1]) / comp > TOL
 
+        def de_lado(barras_k, no):
+            """D-2946: a parte do offset da ponta no pilar perpendicular à viga (o nó dela é o do eixo dela)."""
+            for b in barras_k:
+                off = b.offset_i if b.no_i == no else b.offset_j
+                if off is None:
+                    continue
+                a, c = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+                u, v = (c[0] - a[0], c[1] - a[1]), self.offsets[off].vetor
+                l2 = u[0] * u[0] + u[1] * u[1]
+                if l2 > 1e-12:
+                    t = (v[0] * u[0] + v[1] * u[1]) / l2
+                    return (v[0] - t * u[0], v[1] - t * u[1])
+            return (0.0, 0.0)
+
         # 2) os pilares onde barras A/B chegam com a mola P1
         alvos = sorted({n for b in self.barras if b.tipo == "portico" and da_viga(b) in a_set | b_set
                         for n in (b.no_i, b.no_j) if com_mola(b, n)})
@@ -502,44 +523,67 @@ class _Montagem:
                 if k is not None:
                     por.setdefault(k, []).append(b)
             fora = {k for k, bs in por.items() if fora_do_centro(bs, pilar)}
-            trans = [k for k in sorted(por) if k in a_set or (k in b_set and k not in fora)]
-            if not trans:
-                continue                          # só B com o nó fora do centro: a P1 própria, como está
-            propria = any(k in fora for k in trans)      # A com o nó fora do centro: não entra no de outra viga
-            termina_todas = all(len(por[k]) == 1 for k in trans)
-            comuns = sorted((k for k in por if k not in a_set and k not in b_set and k not in fora),
-                            key=lambda k: (-len(por[k]), k))
             q = self.nos[pilar]
             c_existente = self.centrais.get((round(q.x, 3), round(q.y, 3), round(q.z, 3)))
-            hospede = None
-            for k in comuns:
-                if propria or (len(por[k]) == 1 and termina_todas):
-                    continue                      # canto em L: o TQS afasta o nó da outra viga (2 cm)
-                lados = [b for b in por[k] if com_mola(b, pilar)]
-                if lados or c_existente:
-                    hospede = (k, lados)
-                    break
-            if hospede is None and not any(k in a_set for k in trans):
-                continue                          # B sozinha: fica como está
-            chave = ("vi_trans_no_super", pilar)
-            c_id = c_existente or ct.id_curto("N", *chave)
-            if c_id not in self.nos:
-                self.nos[c_id] = replace(q, id=c_id)
-            if hospede is not None and hospede[1]:
-                mola, t = self._ao_no_central(c_id, pilar, hospede[1])
-                self._ligacao_p1_central(c_id, pilar, mola, t, hospede[1][0], chave + (hospede[0][0],))
-            for k in trans:
-                lados = [b for b in self.barras if b.tipo == "portico" and da_viga(b) == k and com_mola(b, pilar)]
-                if not lados:
-                    continue
-                mola, t = self._ao_no_central(c_id, pilar, lados)
-                if k in a_set:
-                    self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave + (k[0],))
-                    if hospede is None:           # a viga A é a hospedeira: a P1 do superelemento em paralelo
-                        self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave + (k[0], "super"))
-                        hospede = (k, lados)
-            feitos += 1
+            lado_c = None if c_existente is None else de_lado(
+                [b for b in self.barras if b.tipo == "portico" and c_existente in (b.no_i, b.no_j)
+                 and da_viga(b) is not None and not any(o.motivo == "vi_viga_p1_central" for o in b.origem)], c_existente)
+            grupos: list = []                     # D-2946: as vigas com o nó no mesmo ponto, por afastamento lateral
+            for k in sorted(por):
+                lado = de_lado(por[k], pilar)
+                g = next((g for g in grupos if math.dist(g[0], lado) <= TOL), None)
+                if g is None:
+                    grupos.append((lado, [k]))
+                else:
+                    g[1].append(k)
+            mudou = False
+            for lado, ks in grupos:
+                existente = c_existente if lado_c is not None and math.dist(lado_c, lado) <= TOL else None
+                chave = ("vi_trans_no_super", pilar) if math.hypot(*lado) <= TOL else \
+                    ("vi_trans_no_super", pilar, ct.arred(lado[0]), ct.arred(lado[1]))
+                mudou = self._transicao_num_no(pilar, {k: por[k] for k in ks}, a_set, b_set, fora, existente, chave,
+                                               da_viga, com_mola) or mudou
+            feitos += mudou
         return feitos
+
+    def _transicao_num_no(self, pilar: str, por: dict, a_set: set, b_set: set, fora: set, c_existente, chave,
+                          da_viga, com_mola) -> bool:
+        """As vigas `por` (com o nó no mesmo ponto do `pilar`, D-2946) no nó central da hospedeira, ou no da própria
+        viga de transição (D-2440 e D-2564). Devolve se mudou o pilar."""
+        trans = [k for k in sorted(por) if k in a_set or (k in b_set and k not in fora)]
+        if not trans:
+            return False                          # só B com o nó fora do centro: a P1 própria, como está
+        propria = any(k in fora for k in trans)          # A com o nó fora do centro: não entra no de outra viga
+        termina_todas = all(len(por[k]) == 1 for k in trans)
+        comuns = sorted((k for k in por if k not in a_set and k not in b_set and k not in fora),
+                        key=lambda k: (-len(por[k]), k))
+        hospede = None
+        for k in comuns:
+            if propria or (len(por[k]) == 1 and termina_todas):
+                continue                          # canto em L: o TQS afasta o nó da outra viga (2 cm)
+            lados = [b for b in por[k] if com_mola(b, pilar)]
+            if lados or c_existente:
+                hospede = (k, lados)
+                break
+        if hospede is None and not any(k in a_set for k in trans):
+            return False                          # B sozinha: fica como está
+        c_id = c_existente or ct.id_curto("N", *chave)
+        if c_id not in self.nos:
+            self.nos[c_id] = replace(self.nos[pilar], id=c_id)
+        if hospede is not None and hospede[1]:
+            mola, t = self._ao_no_central(c_id, pilar, hospede[1])
+            self._ligacao_p1_central(c_id, pilar, mola, t, hospede[1][0], chave + (hospede[0][0],))
+        for k in trans:
+            lados = [b for b in self.barras if b.tipo == "portico" and da_viga(b) == k and com_mola(b, pilar)]
+            if not lados:
+                continue
+            mola, t = self._ao_no_central(c_id, pilar, lados)
+            if k in a_set:
+                self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave + (k[0],))
+                if hospede is None:               # a viga A é a hospedeira: a P1 do superelemento em paralelo
+                    self._ligacao_p1_central(c_id, pilar, mola, t, lados[0], chave + (k[0], "super"))
+                    hospede = (k, lados)
+        return True
 
     # --- nós ------------------------------------------------------------------------------------------------------
     def no_coincidente(self, x, y, z) -> str | None:

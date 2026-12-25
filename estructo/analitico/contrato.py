@@ -186,6 +186,8 @@ class Vinculo:
     mola_regra: MolaLigacao | None = None        # mola de rigidez a calcular com o material no G04 (G7, G11)
     # SE.3b: termos cruzados (GL a, GL b, rigidez), a ≠ b, simétricos, na unidade de `molas`; vazio fica fora do hash
     acopladas: tuple[tuple[str, str, float], ...] = ()
+    # SE.3f: termos com outro nó da mesma fundação (GL deste, nó, GL dele, rigidez), simétricos, só num dos dois vínculos; idem fora do hash
+    entre_nos: tuple[tuple[str, str, str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -462,7 +464,7 @@ _CAMPOS: dict = {}
 
 # chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
 _FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
-_SO_COM_VALOR = frozenset({"acopladas"})         # SE.3b: vazio não entra, e o hash dos modelos sem ele não muda
+_SO_COM_VALOR = frozenset({"acopladas", "entre_nos"})         # SE.3b e SE.3f: vazio não entra, e o hash dos modelos sem eles não muda
 
 
 def _canonico_direto(valor: Any) -> Any:

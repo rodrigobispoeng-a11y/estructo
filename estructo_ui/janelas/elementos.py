@@ -905,6 +905,86 @@ class AtributosEscada(_ComNiveis):
         return campos
 
 
+# VI.10e7 (24/12/2026): a rampa (laje com desnível por vértice). Os níveis são os da escada; o painel vale também para a rampa
+# importada, que chega sem nível vinculado
+AJUDA_DESNIVEL_RAMPA = ("Desnível em relação à cota da planta, <b>positivo para baixo</b>. Mudar o pé ou o topo inclina a rampa "
+                        "inteira; o contorno em planta não muda.")
+AJUDA_APOIO_RAMPA = ("<b>Patamar ou viga</b>: a ponta liga-se ao que houver no nível dela. <b>Apoio em linha</b>: a ponta apoia numa "
+                     "linha, sem viga desenhada, e metade da carga da rampa vai ao pavimento da cota dela.")
+OPCOES_APOIO_RAMPA = (("Patamar ou viga", False), ("Apoio em linha", True))
+DESCRICAO_RAMPA = DescricaoObjeto("Rampa", "rampa", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("espessura", "Espessura (h)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("inclinacao", "Inclinação", "Rampa", CALCULADO, calcular=lambda o: o.get("inclinacao")),
+    Propriedade("comprimento", "Comprimento", "Rampa", CALCULADO, calcular=lambda o: o.get("comprimento"),
+                ajuda="Entre o pé e o topo, em planta."),
+    Propriedade("apoio_pe", "Apoio do pé", "Rampa", ESCOLHA, opcoes=OPCOES_APOIO_RAMPA, ajuda=AJUDA_APOIO_RAMPA),
+    Propriedade("apoio_topo", "Apoio do topo", "Rampa", ESCOLHA, opcoes=OPCOES_APOIO_RAMPA, ajuda=AJUDA_APOIO_RAMPA),
+    Propriedade("desnivel_inicio", "Desnível do pé", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_DESNIVEL_RAMPA),
+    Propriedade("desnivel_fim", "Desnível do topo", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_DESNIVEL_RAMPA),
+    *_propriedades_nivel("nivel_inicio", "Pé"),
+    *_propriedades_nivel("nivel_fim", "Topo"),
+))
+
+
+def e_rampa(laje: el.Laje) -> bool:
+    """A laje maciça em rampa tem painel próprio; a nervurada em rampa fica no da fôrma."""
+    from estructo.modelo.rampas_lancamento import em_rampa
+    return laje.nervura is None and em_rampa(laje)
+
+
+class AtributosRampa(_ComNiveis):
+    """VI.10e7: adaptador do painel da rampa; aplica pelo comando de domínio, como a escada."""
+    tipo_titulo = "Laje"
+    dominio = True
+    lista = "lajes"
+    NIVEIS = (("nivel_inicio", "desnivel_inicio", "inicio"), ("nivel_fim", "desnivel_fim", "fim"))
+
+    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = laje, pavimento, edificio
+
+    def _equivalente(self, campo: str) -> float:
+        return float(max(self.obj.rampa) if campo == "nivel_inicio" else min(self.obj.rampa))
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo.rampas_lancamento import comprimento
+        lido = self._ler_nivel(chave)
+        if lido is not _NADA:
+            return lido
+        if chave in ("desnivel_inicio", "desnivel_fim"):
+            return self._equivalente(chave.replace("des", ""))
+        if chave in ("apoio_pe", "apoio_topo"):
+            return bool((list(self.obj.rampa_apoiada or ()) + [False, False])[chave == "apoio_topo"])
+        if chave in ("inclinacao", "comprimento"):
+            comp = comprimento(self.obj)
+            if comp <= 0:
+                return "—"
+            texto = f"{comp:.2f} m" if chave == "comprimento" else \
+                f"{(max(self.obj.rampa) - min(self.obj.rampa)) / comp * 100:.1f} %"
+            return texto.replace(".", ",")
+        return getattr(self.obj, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        from estructo.modelo.rampas_lancamento import novos_desniveis
+        campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in ("inclinacao", "comprimento")})
+        d_pe, d_topo = campos.pop("desnivel_inicio", None), campos.pop("desnivel_fim", None)
+        if d_pe is not None or d_topo is not None:
+            campos["rampa"] = novos_desniveis(self.obj, max(self.obj.rampa) if d_pe is None else float(d_pe),
+                                              min(self.obj.rampa) if d_topo is None else float(d_topo))
+        apoios = {k: campos.pop(k) for k in ("apoio_pe", "apoio_topo") if k in campos}
+        if apoios:
+            campos["rampa_apoiada"] = [bool(apoios.get("apoio_pe", self.get("apoio_pe"))),
+                                       bool(apoios.get("apoio_topo", self.get("apoio_topo")))]
+        return campos
+
+
 # P.6c2 (D-158): muro de arrimo em L no painel. A linha é editada na planta; a seção aqui. As medidas da seção seguem a
 # figura de ajuda (a convenção do MuroCalc: x para o aterro, origem na borda externa da base). P.6c3a (D-270): as
 # armaduras não são dado do modelador; o detalhamento sai do dimensionamento no processamento (P.6c8).

@@ -309,6 +309,7 @@ def _parametros(nome, e, tipo, vol):
             "criar_muro": {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [26.0, 0.0]]},
             "criar_cortina": {"pavimento_id": tipo.id, "pontos": [[30.0, 0.0], [36.0, 0.0]]},
             "criar_escada": {"pavimento_id": tipo.id, "pe": [10.0, 0.0], "topo": [10.0, 4.0]},
+            "criar_rampa": {"pavimento_id": tipo.id, "contorno": [[40.0, 0.0], [40.0, 1.2], [44.0, 1.2], [44.0, 0.0]]},
             "criar_carga_pontual": {"pavimento_id": tipo.id, "ponto": [2.5, 3.0], "permanente": [0, 0, 1.0, 0, 0]},
             "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
@@ -336,6 +337,7 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 # detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; fundações (na Fundação): m2k e m2m
 FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5: em test_volumetria_booleanas
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
+                         "alterar_rampa",                # pede uma rampa na planta: em test_rampa_comando_vi10e7
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
                          "otimizar_textos_lajes",        # PG.34: em test_lajes_textos_rapidos_pg34
                          "criar_sapata", "criar_bloco", "criar_tubulao", "criar_sapata_corrida", "criar_viga_alavanca",
@@ -361,7 +363,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
                               "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
-                              "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
+                              "criar_furo_viga", "aplicar_carga", "criar_carga_pontual", "criar_rampa",
+                              "alterar_rampa",
                               "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco", "criar_tubulao",
                               "criar_muro", "criar_escada", "criar_sapata_corrida", "criar_viga_alavanca",
                               "criar_cortina", "redefinir_detalhes", "manter_armadura_tqs", "otimizar_textos_lajes",

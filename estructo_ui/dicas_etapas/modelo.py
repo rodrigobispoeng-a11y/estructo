@@ -80,6 +80,8 @@ DICAS = {
                    "vértice, Esc sai.",
     "lajes.escada": "A janela pede o tipo e os níveis onde a escada nasce e morre; Aplicar segue para os cliques "
                     "na planta.",
+    "lajes.rampa": "Laje inclinada de lados livres: a janela pede os níveis do pé e do topo, a espessura e as cargas; os "
+                   "cliques marcam o pé e o topo, que se ligam ao patamar ou à viga do nível deles.",
     "lajes.dados": "Dados de partida das próximas lajes lançadas: tipo, espessura, desnível e cargas.",
     "lajes.carregamentos": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
     "lajes.vinculacoes": "Mostra e troca a vinculação das bordas das lajes (apoiada, engastada, livre).",

@@ -1946,7 +1946,9 @@ class _Gerador:
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
         if r.perfil:                                       # MET.20b2: sem a mesa da laje (a viga mista é da MET.23)
             return self.secao_de_aco(r.perfil), aco.altura_do_centroide(r.perfil), com_laje
-        ie, id_, hi = (0.0, 0.0, 0.0) if so_alma or not self._nivel_lajes or limite < math.inf else self.abas_inferiores(v, r, eixo, sa, sb, abas)
+        nada = (0.0, 0.0, 0.0)
+        inf_flexao = nada if not self._nivel_lajes or limite < math.inf else self.abas_inferiores(v, r, eixo, sa, sb, abas)
+        ie, id_, hi = nada if so_alma or inf_flexao == nada or self._so_flexao_inf else inf_flexao
         if peca.trabalha_como_peca(self.ed, r):
             sem_mesa = self.p("portico_secao_t") < 0.5
             achada = peca.secao(self.ed, pav, lida or r, r.b, r.h, peca.SEM_ABAS if sem_mesa else abas,
@@ -1959,13 +1961,16 @@ class _Gerador:
         # ver `abas`): o TQS V26 põe a viga em T no superelemento e no .POR ao lado de laje maciça (EST-VI5-MACICA-V:
         # V6 bf 1,80, V5 bf 0,80; OBRA-9: hf = espessura da maciça) e retangular ao lado de treliçada (OBRA-10 19 × 60)
         if (self.p("portico_secao_t") < 0.5
-                or not any(b > 0 for b in (abas[0][0], abas[1][0], ie, id_))):
+                or not any(b > 0 for b in (abas[0][0], abas[1][0], *inf_flexao))):
             return self.secao_retangular(r.b, r.h), r.h / 2, com_laje
         (be, he), (bd, hd) = abas
         pr = sec.viga_com_mesas(r.b, r.h, be, he, bd, hd, ie, id_, hi)
         dims = (("bw", r.b), ("h", r.h), ("b_esq", be), ("hf_esq", he), ("b_dir", bd), ("hf_dir", hd))
         if ie > 0 or id_ > 0:                                   # D-3151: só quando existe, para não mudar as outras seções
             dims += (("b_esq_inf", ie), ("b_dir_inf", id_), ("hf_inf", hi))
+        elif inf_flexao != nada:                                # D-3153: a mesa de baixo só na flexão, ao lado da treliçada
+            dims += tuple(zip(("b_esq_inf_flexao", "b_dir_inf_flexao", "hf_inf_flexao"), inf_flexao))
+            so_alma = so_alma or not any(b > 0 for b in (abas[0][0], abas[1][0]))
         if flexao is not None and any(abs(f[0] - x[0]) > pg.TOL for f, x in zip(flexao, abas)):
             # D-2363: a mesa da flexão da viga (`mesas_da_viga`) maior que a da rigidez, só nas dimensões
             dims += (("b_esq_flexao", flexao[0][0]), ("b_dir_flexao", flexao[1][0]))
@@ -2040,7 +2045,7 @@ class _Gerador:
                 ell = max((f1[0] + min(0.5 * (f1[1] - f1[0]), 0.3 * r.h))
                           - (f0[1] - min(0.5 * (f0[1] - f0[0]), 0.3 * r.h)), pg.TOL)
             a = ell * {0: 1.0, 1: 0.75, 2: 0.60}[continuas]
-            self._a_inferior = ell * {0: 0.0, 1: 0.25, 2: 0.40}[continuas_inf]        # D-3151
+            self._a_inferior = ell * {0: 0.0, 1: 0.25, 2: 0.20}[continuas_inf]        # D-3151, D-3153
         elif antes or depois:                               # balanço: do apoio até a ponta livre
             a = 2.0 * (fim_viga - max(antes) if antes else min(depois) - inicio)
             self._a_inferior = a + 2.0 * self.meia_viga_na_ponta(v, eixo, fim_viga if antes else inicio)
@@ -2290,10 +2295,11 @@ class _Gerador:
         """D-3151 (FOR0001.POR do TQS V22/V25 da OBRA-3, OBRA-11, OBRA-12 e OBRA-13, campos bf e hf inferiores da SECOES): a viga com a
         laje maciça encostada embaixo, fundo com fundo, tem mesa inferior. De cada lado com laje, b = 0,1·a (NBR 6118, 14.6.2.2),
         com `a` = trecho de momento negativo do vão, o que sobra do da mesa de cima: 0 no vão biapoiado, 0,25·ℓ com um apoio
-        contínuo, 0,40·ℓ com dois (hipótese, sem caso medido) e 2·ℓ no balanço, até a face de fora da viga da ponta. Com treliçada ou nervurada
-        encostada do outro lado, nada (OBRA-3, V901, vãos 2 a 6). Chamada logo
+        contínuo, 0,20·ℓ com dois (D-3153) e 2·ℓ no balanço, até a face de fora da viga da ponta. Com treliçada ou nervurada
+        encostada do outro lado, nada na rigidez (OBRA-3, V901, vãos 2 a 6), só na flexão da viga (`_so_flexao_inf`, D-3153). Chamada logo
         depois de `abas`, que acha o vão. Devolve (esquerda, direita, espessura)."""
         nada = (0.0, 0.0, 0.0)
+        self._so_flexao_inf = False
         b = 0.1 * self._a_inferior
         if b <= pg.TOL or r.mesa in ("Fixa", "Sem mesa") or self.p("portico_mesa_inferior") < 0.5:
             return nada
@@ -2309,7 +2315,7 @@ class _Gerador:
                     and all(pg.ponto_no_poligono(q, vz) == pg.FORA for vz in vazios)]
             if any(rl.tipo != "Maciça" and rl.rebaixo < r.dfs + r.h - pg.TOL and rl.rebaixo + rl.espessura > r.dfs + pg.TOL
                    for _id, rl in aqui):
-                return nada                                 # nervurada ou treliçada encostada: retangular, como em cima (D-1557)
+                self._so_flexao_inf = True                  # nervurada ou treliçada encostada: retangular, como em cima (D-1557)
             lados.append(next(((ident, rl.espessura) for ident, rl in aqui
                                if rl.tipo == "Maciça" and abs(r.dfs + r.h - rl.rebaixo - rl.espessura) <= MESMO_FUNDO), None))
         com = [x for x in lados if x is not None]

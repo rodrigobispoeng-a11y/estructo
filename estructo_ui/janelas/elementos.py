@@ -535,7 +535,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
 # P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
 # vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
 CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
-CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_apoio", "nervura_armacao")       # PRE.8
+CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_ate", "nervura_apoio", "nervura_armacao")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
 DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
@@ -557,9 +557,13 @@ DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
     Propriedade("nervura_altura", "Altura total", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_altura")),
     Propriedade("nervura_angulo", "Direção", "Painéis", NUMERO, grandeza="angulo", casas=1,
                 ajuda="Direção do comprimento dos painéis, do eixo x da planta, anti-horário. Mudar redistribui os painéis."),
-    Propriedade("nervura_apoio", "Entrada na viga", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
-                ajuda="Quanto a ponta do painel passa da face da viga."),
+    Propriedade("nervura_ate", "Apoio na viga", "Painéis", ESCOLHA, opcoes=_opcoes(("Até o eixo da viga", "Passa direto pelo apoio", "Entrada fixa")),
+                ajuda="Até onde o painel vai sobre a viga. «Passa direto pelo apoio» une as lajes escolhidas que o painel atravessa."),
+    Propriedade("nervura_apoio", "Entrada fixa ou mínima", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda="Quanto o painel entra na viga em «Entrada fixa» e na aba da viga em T ou L invertido. Nos outros casos, a menor "
+                      "entrada sem aviso."),
     Propriedade("nervura_paineis", "Quantidade", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_paineis")),
+    Propriedade("nervura_ajustes", "Recortes e pontas", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_ajustes")),
     Propriedade("nervura_tabela", "Tabela", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_tabela")),
     Propriedade("nervura_verificacao", "Verificação", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_verificacao")),
 ))
@@ -2070,9 +2074,11 @@ class AtributosLaje(_NaOcorrencia):
                 return f"{n.painel.nome} {n.painel.fabricante}".strip()
             if chave == "nervura_altura":
                 return f"{self.laje.espessura * 100:g} cm".replace(".", ",")
-            if chave == "nervura_apoio":
+            if chave in ("nervura_apoio", "nervura_ate"):
                 from estructo.modelo.alveolares import criterios_guardados
-                return criterios_guardados(n).apoio
+                return getattr(criterios_guardados(n), chave[8:])
+            if chave == "nervura_ajustes":
+                return f"{len(n.ajustes)} {'ajustes' if len(n.ajustes) > 1 else 'ajuste'} à mão" if n.ajustes else "Automáticos"
             if chave == "nervura_armacao":
                 return n.armacao
             if chave == "nervura_tabela":

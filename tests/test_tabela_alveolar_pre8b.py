@@ -15,7 +15,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import pecas_alveolares as pal
 from estructo.modelo import tabelas_alveolares as ta
 from estructo.modelo.elementos import Abertura, ArmacaoPainel, CargaAplicada, CargaLinearLaje, CargaPontual, TabelaPainel
-from tests.test_laje_alveolar_pre8 import area_da_secao_na_mao, edificio_com_laje, secao
+from tests.test_laje_alveolar_pre8 import FIXA, area_da_secao_na_mao, edificio_com_laje, secao
 
 VAO = 4.85
 
@@ -33,7 +33,7 @@ def com_tabela(armacao="", t=None, capa=0.05, permanente=1.0, variavel=3.0, ante
     pav.lajes[0].cargas = [CargaAplicada("Permanente", permanente), CargaAplicada("Variável", variavel)]
     if antes:
         antes(pav)
-    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), capa, tabela=t or tabela(), armacao=armacao))
+    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), capa, criterios=FIXA, tabela=t or tabela(), armacao=armacao))
     return projeto, e, pav
 
 

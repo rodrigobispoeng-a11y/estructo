@@ -1,9 +1,10 @@
 """PRE.8: laje alveolar do edifício pré-moldado: os painéis distribuídos no contorno, com a capa. Sem Qt.
 
-O contorno da laje vai até o eixo das vigas. Os painéis correm na direção do `angulo` da laje, entram em cada viga o apoio pedido
-(sem passar do eixo dela) e ficam lado a lado a partir da face da viga paralela a eles. O que sobra da largura vira um painel
-cortado, dois cortados quando um só ficaria estreito, ou uma faixa concretada no local (D-3080). Perto do pilar o painel é
-recortado, com a folga dos critérios.
+O contorno da laje vai até o eixo das vigas. Os painéis correm na direção do `angulo` da laje e apoiam sobre as vigas até o eixo
+delas, passam direto pelo apoio do meio ou entram uma medida fixa (`CriteriosPaineis.ate`, D-3084). Ficam lado a lado a partir da
+face da viga paralela a eles. O que sobra da largura vira um painel cortado, dois cortados quando um só ficaria estreito, ou uma
+faixa concretada no local (D-3080). Perto do pilar o painel é recortado, com a folga dos critérios; os ajustes feitos à mão
+(`ajustes_alveolares`) entram em toda distribuição.
 
 Um painel é sempre consequência do contorno, das vigas, dos pilares e das aberturas: mudou um deles, a laje se redistribui na
 mesma ação (`redistribuir_na_diferenca`). Unidades: m, graus.
@@ -15,7 +16,7 @@ import math
 from dataclasses import asdict, dataclass
 
 from shapely import affinity
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from estructo.geometria import poligonos as pg
@@ -24,6 +25,10 @@ from estructo.modelo.formas_nervura import FormaNervura
 
 FIM, INICIO = "No fim", "No início"
 LADOS = (FIM, INICIO)
+ATE_O_EIXO, PASSA, ENTRADA = "Até o eixo da viga", "Passa direto pelo apoio", "Entrada fixa"
+APOIOS = (ATE_O_EIXO, PASSA, ENTRADA)
+MAIOR_VIGA = 3.0             # m: até onde a ponta procura o eixo da viga
+AMOSTRAS = 5                 # linhas ao longo do painel que medem a largura da viga do meio
 FOLGA_DA_JUNTA = 0.005       # sobra da largura que se perde nas juntas
 AREA_MINIMA = 0.02           # m²: o pedaço de painel menor que isso é concretado no local
 FRESTA = 0.011               # meia largura do vão que não é faixa a concretar (a folga do pilar, 1 cm, fica fora)
@@ -35,11 +40,13 @@ LINHA_LIVRE = 0.05           # faixa contínua mais estreita que isso não leva 
 
 @dataclass(frozen=True)
 class CriteriosPaineis:
-    apoio: float = 0.10              # entrada do painel na viga
+    apoio: float = 0.10              # entrada do painel na viga: a de «Entrada fixa» e da aba do T e do L invertidos; no
+                                     # resto, a menor sem aviso
     folga_pilar: float = 0.01
     recorte_minimo: float = 0.40     # largura mínima do painel cortado
     faixa_maxima: float = 0.25       # sobra até aqui é concretada no local
     lado: str = FIM                  # onde fica o painel cortado ou a faixa
+    ate: str = ATE_O_EIXO            # até onde o painel vai sobre a viga
 
 
 CHAVES = {"apoio": "pre_moldados_alveolar_apoio", "folga_pilar": "pre_moldados_alveolar_folga_pilar",
@@ -166,6 +173,55 @@ def _estendido(p: Polygon, a: float):
     return unary_union(partes)
 
 
+def _entre_trechos(trechos: list[Polygon], k: int, y0: float, y1: float) -> tuple[float, float]:
+    """A largura da viga que separa o trecho `k` do vizinho de cada lado ao longo do painel; infinita quando não há vizinho."""
+    antes = depois = math.inf
+    a0, _b, a1, _c = trechos[k].bounds
+    for i in range(AMOSTRAS):
+        linha = LineString([(a0 - MAIOR_VIGA, y := y0 + (i + 0.5) * (y1 - y0) / AMOSTRAS), (a1 + MAIOR_VIGA, y)])
+        meu = trechos[k].intersection(linha)
+        if meu.is_empty:
+            continue
+        x0, _y, x1, _z = meu.bounds
+        for j, outro in enumerate(trechos):
+            dele = outro.intersection(linha) if j != k else None
+            if dele is None or dele.is_empty:
+                continue
+            if dele.bounds[0] >= x1 - 1e-9:
+                depois = min(depois, dele.bounds[0] - x1)
+            elif dele.bounds[2] <= x0 + 1e-9:
+                antes = min(antes, x0 - dele.bounds[2])
+    return antes, depois
+
+
+def _corpos(livre, faixa, crit: CriteriosPaineis, com_aba) -> list:
+    """[(planta do painel antes dos recortes, o que dela está fora das vigas)] numa faixa da distribuição. `com_aba`: as vigas em
+    que a alma sobe ao lado do painel; nelas ele entra só a medida fixa, na aba."""
+    trechos = _partes(livre.intersection(faixa))
+    if crit.ate not in (ATE_O_EIXO, PASSA):
+        return [(_estendido(t, crit.apoio), t) for t in trechos]
+    _x, y0, _x1, y1 = faixa.bounds
+    corpos = []
+    for k, t in enumerate(trechos):
+        lados = []
+        for sinal, vao in zip((-1.0, 1.0), _entre_trechos(trechos, k, y0, y1)):
+            ate = min(vao / 2 + (TIRA if crit.ate == PASSA else 0.0), MAIOR_VIGA)
+            lados.append(_varrido(t, sinal * ate))
+        corpos.append(unary_union([t, *lados]))
+    if not com_aba.is_empty:
+        corpos = [unary_union([c.difference(com_aba), _estendido(t, crit.apoio)]) for c, t in zip(corpos, trechos)]
+    if crit.ate == PASSA:
+        juntos = _partes(unary_union(corpos))
+        return [(c, unary_union([t for t in trechos if c.intersects(t)])) for c in juntos]
+    return list(zip(corpos, trechos))
+
+
+def _varrido(p: Polygon, dx: float):
+    """`p` arrastado `dx` ao longo de x."""
+    metade = affinity.translate(p, dx / 2)
+    return _estendido(metade, abs(dx) / 2)
+
+
 def _pontos(anel, angulo: float) -> list[tuple[float, float]]:
     c, s = math.cos(math.radians(angulo)), math.sin(math.radians(angulo))
     return [(round(c * x - s * y, 6), round(s * x + c * y, 6)) for x, y in list(anel.coords)[:-1]]
@@ -187,35 +243,44 @@ def angulo_do_menor_vao(contorno, vigas=(), pilares=()) -> float:
 
 
 def distribuir(contorno, largura_painel: float, angulo: float, crit: CriteriosPaineis = CriteriosPaineis(), vazios=(), vigas=(),
-               pilares=()) -> tuple[list[PainelLaje], list[list[tuple[float, float]]]]:
-    """Os painéis e as faixas a concretar no local, da borda de baixo para a de cima no sistema dos painéis."""
+               pilares=(), com_aba=(), ajustes=()) -> tuple[list[PainelLaje], list[list[tuple[float, float]]]]:
+    """Os painéis e as faixas a concretar no local, da borda de baixo para a de cima no sistema dos painéis. `com_aba`: as
+    vigas em T ou L invertido, que recebem o painel na aba. `ajustes`: os feitos à mão, resolvidos (`ajustes_alveolares.resolver`)."""
+    from estructo.modelo import ajustes_alveolares as aj
     laje = _girado(Polygon(contorno).buffer(0), angulo)
     livre = laje.difference(_girado(_uniao([*vigas, *pilares]), angulo))        # o desenho da viga para na face do pilar
     if livre.is_empty:
         return [], []
     _x0, y0, _x1, y1 = livre.bounds
     x_min, _y, x_max, _y2 = laje.bounds
-    cheios = [Polygon(p).buffer(0).buffer(crit.folga_pilar, join_style=2) for p in pilares if len(p) >= 3]
-    pilar = _girado(unary_union(cheios), angulo) if cheios else Polygon()
+    cheios = [Polygon(p).buffer(0).buffer(folga, join_style=2) for p in pilares if len(p) >= 3
+              for folga in (aj.folga_do_pilar(p, ajustes, crit.folga_pilar),)]
+    pilar = _girado(unary_union([*cheios, *aj.recortes(ajustes)]), angulo) if cheios or ajustes else Polygon()
+    abas = _girado(_uniao(com_aba), angulo)
     furos = _girado(_uniao(vazios), angulo)
+    pontas = [(_girado(Point(a), angulo), _girado(Point(b), angulo).x) for a, b in aj.pontas(ajustes)]
+    onde_ha_viga = unary_union([laje, _girado(_uniao(vigas), angulo)]) if pontas else laje
     paineis, ocupado, y = [], [], y0
     for largura, e_painel in larguras(y1 - y0, largura_painel, crit):
         faixa = box(x_min - 1.0, y, x_max + 1.0, y + largura)
         if e_painel:
             borda = 0.0 if largura >= largura_painel - 1e-9 or crit.lado == FIM else largura_painel - largura
-            for trecho in _partes(livre.intersection(faixa)):
-                corpo = _estendido(trecho, crit.apoio).intersection(faixa).intersection(laje).difference(pilar).difference(furos)
+            for inteiro, trecho in _corpos(livre, faixa, crit, abas):
+                corpo = inteiro.intersection(faixa).intersection(laje).difference(pilar).difference(furos)
+                corpo = aj.com_as_pontas(corpo, pontas, faixa, onde_ha_viga, unary_union([pilar, furos])) if pontas else corpo
                 corpo = corpo.difference(unary_union(ocupado)) if ocupado else corpo
                 corpo = corpo.buffer(-TIRA, join_style=2).buffer(TIRA, join_style=2)
                 for p in sorted(_partes(corpo), key=lambda q: q.bounds):
                     p = p.simplify(1e-5)
-                    if p.area < AREA_MINIMA or p.buffer(-0.05).is_empty:
+                    if p.area < AREA_MINIMA or p.buffer(-0.05).is_empty or p.intersection(trecho).area < AREA_MINIMA:
                         continue
                     ocupado.append(p)
                     paineis.append(PainelLaje(_pontos(p.exterior, angulo), [_pontos(f, angulo) for f in p.interiors],
                                               *(round(borda + p.bounds[k] - y, 6) + 0.0 for k in (1, 3))))
         y += largura
-    sobra = livre.difference(unary_union([*ocupado, pilar, furos]))
+    # o que o ajuste tirou do painel também é concretado no local, até a face do elemento
+    dentro = _girado(unary_union([*cheios, *aj.elementos(ajustes)]), angulo) if cheios or ajustes else Polygon()
+    sobra = livre.difference(unary_union([*ocupado, dentro, furos]))
     faixas = [_pontos(q.exterior, angulo) for p in _partes(sobra.buffer(-FRESTA, join_style=2).buffer(FRESTA, join_style=2))
               for q in _sem_furos(p.simplify(1e-5))]
     return paineis, faixas
@@ -307,6 +372,16 @@ def linhas_da_grelha(nervura: NervuraLaje) -> dict[float, float]:
     return saida
 
 
+def trechos_ao_longo(nervura: NervuraLaje) -> list[tuple[float, float, float, float]]:
+    """(início e fim através, início e fim ao longo) de cada painel, em coordenadas da planta. Só para painéis a 0° ou 90°."""
+    deitado = round(nervura.angulo / 90.0) % 2 == 0
+    saida = []
+    for q in nervura.paineis:
+        x0, y0, x1, y1 = Polygon(q.contorno).bounds
+        saida.append((y0, y1, x0, x1) if deitado else (x0, x1, y0, y1))
+    return saida
+
+
 def transformar(nervura: NervuraLaje, ponto, angulo: float | None = None, espelhada: bool = False) -> None:
     """Move, gira ou espelha os painéis com a laje. `ponto`: a transformação de um ponto da planta."""
     for q in nervura.paineis:
@@ -317,6 +392,8 @@ def transformar(nervura: NervuraLaje, ponto, angulo: float | None = None, espelh
     if espelhada and nervura.distribuicao:                  # o lado do painel cortado troca com o y deles
         nervura.distribuicao["lado"] = INICIO if criterios_guardados(nervura).lado == FIM else FIM
     nervura.faixas_moldadas = [[ponto(p) for p in c] for c in nervura.faixas_moldadas]
+    for a in nervura.ajustes:
+        a.pontos = [ponto(q) for q in a.pontos]
     if angulo is not None:
         nervura.angulo = angulo % 360.0
 
@@ -338,21 +415,26 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
     if not capa >= CAPA_MINIMA - 1e-9:
         raise cm.ComandoRecusado("a capa da laje alveolar tem no mínimo 3 cm (NBR 9062:2017, 7.2.4.1.4.1)")
     conferir_tabela(tabela, secao, capa, armacao)
-    alterados, nomes, total = [], [], 0
-    for laje_id in dict.fromkeys(laje_ids):
-        pav_id, laje = en._laje(edificio, laje_id)
+    laje_ids, nomes, total = list(dict.fromkeys(laje_ids)), [], 0
+    unidas, apagados, alterados = _unir_as_que_passam(edificio, laje_ids, angulo) if criterios.ate == PASSA else ({}, [], [])
+    for laje_id in (i for i in laje_ids if i not in {x.id for x in apagados}):
+        pav_id, original = en._laje(edificio, laje_id)
+        laje, furos_das_outras, direcao = unidas.get(laje_id, (original, [], angulo))
         if len(laje.contorno) < 3:
             raise cm.ComandoRecusado(f"{laje.nome}: laje sem contorno fechado")
         if laje.base_elastica or laje.base_elastica_kv or laje.rampa:
             raise cm.ComandoRecusado(f"{laje.nome}: laje sobre o solo ou em rampa não recebe painéis alveolares")
         depois = copy.deepcopy(laje)
-        vigas, pilares, aberturas = obstaculos(edificio, pav_id, laje)
-        direcao = angulo_do_menor_vao(laje.contorno, vigas, pilares) if angulo is None else float(angulo)
+        em_volta = obstaculos(edificio, pav_id, laje)
+        vigas, pilares = em_volta[:2]
+        em_volta[2].extend(furos_das_outras)
+        guardados = copy.deepcopy(laje.nervura.ajustes) if e_alveolar(laje) else []
+        direcao = angulo_do_menor_vao(laje.contorno, vigas, pilares) if direcao is None else float(direcao)
         depois.tipo, depois.espessura = ALVEOLAR, round(capa + secao.altura, 9)
         depois.nervura = NervuraLaje(forma=forma_equivalente(secao), capa=capa, angulo=direcao, painel=copy.deepcopy(secao),
                                      distribuicao=asdict(criterios), tabela=copy.deepcopy(tabela),
-                                     armacao=armacao if tabela is not None else "")
-        _refazer(depois, vigas, pilares, aberturas)
+                                     armacao=armacao if tabela is not None else "", ajustes=guardados)
+        _refazer(depois, *em_volta)
         if not depois.nervura.paineis:
             raise cm.ComandoRecusado(f"{laje.nome}: não cabe nenhum painel entre as vigas")
         _levar_as_repeticoes(depois)
@@ -362,10 +444,89 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
             _levar_as_repeticoes(depois)
         total += len(depois.nervura.paineis)
         nomes.append(laje.nome)
-        alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
-    if not alterados:
+        alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(original), depois=depois))
+    if not nomes:
         raise cm.ComandoRecusado("selecione ao menos uma laje")
-    return cm.Diferenca(f"Laje alveolar em {', '.join(nomes)} ({total} painéis)", edificio.id, alterados=tuple(alterados))
+    return cm.Diferenca(f"Laje alveolar em {', '.join(nomes)} ({total} painéis)", edificio.id, alterados=tuple(alterados),
+                        apagados=tuple(apagados))
+
+
+def _unir_as_que_passam(edificio, laje_ids, angulo: float | None) -> tuple[dict, list, list]:
+    """«Passa direto pelo apoio»: as lajes pedidas que dividem uma viga atravessada pelos painéis viram uma só, porque o painel é de
+    uma laje. Devolve ({id da que fica: (laje unida, aberturas das outras, direção)}, as que saem e as aberturas que trocam de laje)."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import contorno_lajes as cl
+    from estructo.modelo import elementos as el
+    from estructo.modelo import enchimentos as en
+    lidas = [(pav_id, laje) for pav_id, laje in (en._laje(edificio, i) for i in laje_ids) if len(laje.contorno) >= 3]
+    direcoes = {}
+    for pav_id, laje in lidas:
+        direcoes[laje.id] = float(angulo) if angulo is not None else \
+            angulo_do_menor_vao(laje.contorno, *obstaculos(edificio, pav_id, laje)[:2])
+    unidas, apagados, alterados, usadas = {}, [], [], set()
+    for pav_id, laje in lidas:
+        if laje.id in usadas:
+            continue
+        grupo = [laje]
+        for atual in grupo:                                    # cresce enquanto acha vizinha atravessada
+            grupo += [x for p, x in lidas if p == pav_id and x.id not in usadas and all(x is not g for g in grupo)
+                      and math.isclose(math.remainder(direcoes[x.id] - direcoes[laje.id], 180.0), 0.0, abs_tol=0.01)
+                      and _divisa_atravessada(atual.contorno, x.contorno, direcoes[laje.id]) > 0.10]
+        usadas |= {x.id for x in grupo}
+        if len(grupo) == 1:
+            continue
+        _conferir_as_que_se_unem(edificio, grupo)
+        pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+        unida = unary_union([Polygon(x.contorno).buffer(MM, join_style=2) for x in grupo]).buffer(-MM, join_style=2).simplify(1e-6)
+        if not isinstance(unida, Polygon) or unida.interiors:
+            raise cm.ComandoRecusado(f"{', '.join(x.nome for x in grupo)}: juntas não formam um contorno só; escolha menos lajes")
+        nova = copy.deepcopy(laje)
+        nova.contorno = [(round(x, 6), round(y, 6)) for x, y in list(unida.exterior.coords)[:-1]]
+        nova.deslocamento_titulo, nova.deslocamento_dimensao, nova.marcas_nivel, nova.faixas_editadas = None, None, None, []
+        linhas = [(v.id, v.pontos) for v in (*pav.vigas, *pav.bordos)]
+        nova.vigas_contorno = [i for i, pts in linhas if cl._no_painel(pts, nova.contorno)]
+        ids = {x.id for x in grupo[1:]}
+        for x in grupo[1:]:
+            nova.furos += copy.deepcopy(x.furos)
+            nova.cargas += [copy.deepcopy(c) for c in x.cargas if getattr(c, "regiao", None)]
+            nova.cargas_lineares += copy.deepcopy(x.cargas_lineares)
+            if e_alveolar(x) and e_alveolar(nova):
+                nova.nervura.ajustes += [copy.deepcopy(a) for a in x.nervura.ajustes if a not in nova.nervura.ajustes]
+            tipo, p, k, obj = cm.localizar(edificio, x.id)
+            apagados.append(cm.Entrada(x.id, tipo, p, k, obj))
+        delas = [a for a in pav.aberturas if a.laje_id in ids]
+        for a in delas:
+            depois = copy.deepcopy(a)
+            depois.laje_id = laje.id
+            alterados.append(cm.Entrada(a.id, "Abertura", pav_id, antes=copy.deepcopy(a), depois=depois))
+        unidas[laje.id] = (nova, [list(a.contorno) for a in delas if len(a.contorno) >= 3], direcoes[laje.id])
+        presos = [d.nome for i in ids for d in el.dependentes(edificio, i) if d.tipo != "Abertura"]
+        if presos:
+            raise cm.ComandoRecusado(f"para o painel passar direto as lajes viram uma só, e {', '.join(presos)} depende de uma delas")
+    return unidas, apagados, alterados
+
+
+def _divisa_atravessada(a, b, angulo: float) -> float:
+    """O comprimento, na largura dos painéis, da divisa de dois contornos que eles atravessam (m)."""
+    comum = _girado(Polygon(a).buffer(0).buffer(MM).intersection(Polygon(b).buffer(0).buffer(MM)), angulo)
+    return max((p.bounds[3] - p.bounds[1] for p in _partes(comum)), default=0.0)
+
+
+def _conferir_as_que_se_unem(edificio, grupo) -> None:
+    from estructo.modelo import comandos as cm
+
+    def retrato(x):
+        cargas = sorted(repr(sorted((k, v) for k, v in asdict(c).items() if k != "id")) for c in x.cargas if not getattr(c, "regiao", None))
+        return cargas, round(x.rebaixo, 6), x.nivel_auxiliar
+    a = retrato(grupo[0])
+    for x in grupo[1:]:
+        b = retrato(x)
+        diferem = [nome for nome, p, q in zip(("cargas", "rebaixo", "nível auxiliar"), a, b) if p != q]
+        if diferem:
+            raise cm.ComandoRecusado(f"para o painel passar direto, {grupo[0].nome} e {x.nome} viram uma laje só, e elas têm "
+                                     f"{' e '.join(diferem)} diferentes")
+    if any(x.excecoes for x in grupo):
+        raise cm.ComandoRecusado("laje com valores próprios numa repetição do pavimento não se une à vizinha para o painel passar direto")
 
 
 def _levar_as_repeticoes(laje) -> None:
@@ -375,7 +536,8 @@ def _levar_as_repeticoes(laje) -> None:
         propria = valores.get("nervura") if isinstance(valores, dict) else None
         if getattr(propria, "painel", None) is not None:
             nova = copy.deepcopy(propria)
-            nova.forma, nova.painel, nova.tabela, nova.armacao = copy.deepcopy((n.forma, n.painel, n.tabela, n.armacao))
+            nova.forma, nova.painel, nova.tabela, nova.armacao, nova.ajustes = copy.deepcopy(
+                (n.forma, n.painel, n.tabela, n.armacao, n.ajustes))
             laje.excecoes[chave] = {**valores, "nervura": nova}
             if "espessura" in valores:
                 laje.excecoes[chave]["espessura"] = round(nova.capa + n.painel.altura, 9)
@@ -395,9 +557,10 @@ def conferir_tabela(tabela, secao: SecaoPainel, capa: float, armacao: str) -> No
         raise cm.ComandoRecusado(motivo)
 
 
-def obstaculos(edificio, pav_id: str, laje) -> tuple[list, list, list]:
-    """(vigas, pilares, aberturas) que tocam a laje. Todas as aberturas dela contam, também o «Furo em laje»: o painel sai de
-    fábrica com o recorte."""
+def obstaculos(edificio, pav_id: str, laje) -> tuple[list, list, list, list, dict]:
+    """(vigas, pilares, aberturas, vigas com aba, contornos dos elementos com recorte pedido) que tocam a laje. Todas as aberturas dela
+    contam, também o «Furo em laje»: o painel sai de fábrica com o recorte."""
+    from estructo.modelo import ajustes_alveolares as aj
     from estructo.modelo import enchimentos as en
     vigas, pilares, _shafts = en.obstaculos_da_planta(edificio, pav_id)
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
@@ -405,13 +568,24 @@ def obstaculos(edificio, pav_id: str, laje) -> tuple[list, list, list]:
 
     def perto(lista):
         return [c for c in lista if len(c) >= 3 and Polygon(c).buffer(0).intersects(area)]
-    return perto(vigas), perto(pilares), [list(a.contorno) for a in pav.aberturas if a.laje_id == laje.id and len(a.contorno) >= 3]
+    return (perto(vigas), perto(pilares), [list(a.contorno) for a in pav.aberturas if a.laje_id == laje.id and len(a.contorno) >= 3],
+            perto(_vigas_com_aba(edificio, pav)), aj.contornos(edificio, pav, laje))
 
 
-def _refazer(laje, vigas, pilares, aberturas) -> None:
+def _vigas_com_aba(edificio, pav) -> list:
+    """As pré-moldadas em T ou L invertido: a alma sobe ao lado do painel, que apoia só na aba."""
+    from estructo import planta as pl
+    from estructo.geometria.secoes_pecas import L_INVERTIDO, T_INVERTIDO
+    ids = {v.id for v in pav.vigas if not v.moldada_no_local and v.secao_peca in (T_INVERTIDO, L_INVERTIDO)}
+    return [list(c) for f in pl.figuras_da_planta(edificio, pav.id, "Nenhum") if ids and f.camada == "ativo" and f.elemento_id in ids
+            for c in f.contornos if len(c) >= 3]
+
+
+def _refazer(laje, vigas, pilares, aberturas, com_aba=(), elementos=None) -> None:
+    from estructo.modelo import ajustes_alveolares as aj
     n = laje.nervura
     n.paineis, n.faixas_moldadas = distribuir(laje.contorno, n.painel.largura, n.angulo, criterios_guardados(n),
-                                              [*laje.furos, *aberturas], vigas, pilares)
+                                              [*laje.furos, *aberturas], vigas, pilares, com_aba, aj.resolver(n.ajustes, elementos or {}))
 
 
 def _refazer_excecoes(laje, em_volta) -> None:
@@ -434,7 +608,14 @@ def alterar(edificio, laje_ids, capa: float | None = None, angulo: float | None 
     os painéis, numa ação só."""
     from estructo.modelo import comandos as cm
     difs = []
-    for laje_id in [laje_ids] if isinstance(laje_ids, str) else laje_ids:
+    laje_ids = [laje_ids] if isinstance(laje_ids, str) else list(laje_ids)
+    if criterios.get("ate") == PASSA and len(laje_ids) > 1:            # as vizinhas viram uma laje só: tudo junto
+        ns = [_alveolar(edificio, i)[1].nervura for i in laje_ids]
+        n, crit = ns[0], CriteriosPaineis(**{**asdict(criterios_guardados(ns[0])), **criterios})
+        if all((x.painel, x.capa, x.tabela, x.angulo) == (n.painel, n.capa, n.tabela, n.angulo) for x in ns):
+            return distribuir_nas_lajes(edificio, laje_ids, n.painel, n.capa if capa is None else capa,
+                                        n.angulo if angulo is None else angulo, crit, n.tabela, "" if armacao is None else armacao)
+    for laje_id in laje_ids:
         _pav_id, laje = _alveolar(edificio, laje_id)
         n = laje.nervura
         crit = CriteriosPaineis(**{**asdict(criterios_guardados(n)), **criterios})
@@ -455,7 +636,7 @@ def _alveolar(edificio, laje_id: str):
     return pav_id, laje
 
 
-TIPOS_QUE_MUDAM_OS_PAINEIS = frozenset({"Laje", "Viga", "Pilar", "Abertura", "Muro"})
+TIPOS_QUE_MUDAM_OS_PAINEIS = frozenset({"Laje", "Viga", "Pilar", "Abertura", "Muro", "ObjetoVolumetria"})
 
 
 def redistribuir_na_diferenca(edificio, dif):

@@ -945,6 +945,18 @@ class PainelLaje:
 
 
 @dataclass
+class AjustePainel:
+    """PRE.8d: um ajuste feito à mão nos painéis da laje, refeito a cada distribuição. `tipo`:
+    «Recorte»: `pontos` é o contorno a tirar;
+    «Elemento»: tira o contorno do elemento `elemento_id` (pilar, viga, muro ou volume), com a `folga` em volta;
+    «Ponta»: `pontos` = [um ponto do painel perto da ponta, o ponto até onde ela vai]."""
+    tipo: str = "Recorte"
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    elemento_id: str = ""
+    folga: float = 0.0                 # m
+
+
+@dataclass
 class NervuraLaje:
     """K.3d8a (D-99): geometria da laje nervurada, como no TQS: fôrma do catálogo (K.3d3a), capa, ângulo da fôrma
     (graus, do x da planta ao x da fôrma, anti-horário), peso do material de enchimento dentro dos vazios (kN/m³; 0 =
@@ -974,6 +986,7 @@ class NervuraLaje:
     # PRE.8b: a tabela do fabricante que verifica os painéis e o `rotulo` da armação escolhida nela
     tabela: TabelaPainel | None = None
     armacao: str = ""
+    ajustes: list[AjustePainel] = field(default_factory=list)          # PRE.8d
 
     __deepcopy__ = _copia_da_nervura
 
@@ -3096,6 +3109,9 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
         if not isinstance(n.paineis, list) or not all(isinstance(q, PainelLaje) and _pontos_validos(q.contorno)
                                                       and not pg.problemas_poligono(q.contorno) for q in n.paineis):
             p.append(Problema(ERRO, f"{caminho}.paineis", f"{nome}: painel com contorno inválido."))
+        from estructo.modelo.ajustes_alveolares import problemas_do_ajuste
+        if not isinstance(n.ajustes, list) or any(problemas_do_ajuste(a) for a in n.ajustes):
+            p.append(Problema(ERRO, f"{caminho}.ajustes", f"{nome}: ajuste de painel inválido."))
         if n.tabela is not None:
             from estructo.modelo.tabelas_alveolares import problemas_da_tabela
             p.extend(Problema(ERRO, f"{caminho}.tabela", f"{nome}: {m}.") for m in problemas_da_tabela(n.tabela))
@@ -3164,6 +3180,9 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
     if isinstance(n.get("paineis"), list):
         n["paineis"] = [_do_painel(PainelLaje, q, ("contorno",), ("furos",), construir, f"laje.nervura.paineis[{i}]")
                         for i, q in enumerate(n["paineis"])]
+    if isinstance(n.get("ajustes"), list):                   # PRE.8d
+        n["ajustes"] = [_do_painel(AjustePainel, a, ("pontos",), (), construir, f"laje.nervura.ajustes[{i}]")
+                        for i, a in enumerate(n["ajustes"])]
     if isinstance(n.get("tabela"), dict):                    # PRE.8b
         t = dict(n["tabela"])
         if isinstance(t.get("armacoes"), list):

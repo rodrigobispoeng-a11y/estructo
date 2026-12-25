@@ -32,6 +32,7 @@ TOL_CAPA = 1e-4                  # m
 TOL_APOIO = 0.005                # m
 TOL_NIVEL = 0.05                 # m, do topo da viga ao fundo do painel: calço ou graute
 SEM_VIGA = "ponta sem viga"
+PASSA_DIRETO = "passa direto por um apoio, e a tabela do fabricante vale para o painel biapoiado"
 LARGURA_LIQUIDA_MINIMA = 0.5     # da largura do painel
 
 
@@ -188,6 +189,9 @@ def _do_painel(k, q, n, vigas, paineis, faixas, contatos, por_area, da_faixa, pr
         v.motivo = SEM_VIGA
         return v
     planta = paineis[k]
+    if _passa_por_apoio(q, n.angulo, vigas):
+        v.motivo = PASSA_DIRETO
+        return v
     # a zona do painel: ele e as faixas concretadas no local que encostam nele; a carga sobre a junta entra nos dois lados
     vizinhas = [i for i, c in enumerate(contatos) if c[k] > 1e-4]
     zona = unary_union([planta, *(faixas[i] for i in vizinhas)]).buffer(JUNTA, join_style=2)
@@ -209,6 +213,14 @@ def _do_painel(k, q, n, vigas, paineis, faixas, contatos, por_area, da_faixa, pr
     fator = m.largura / liquida
     v.sobrecarga = (proprio + por_area + equivalente) * fator - proprio
     return v
+
+
+def _passa_por_apoio(q, angulo: float, vigas) -> bool:
+    """Uma viga de través, em ao menos meia largura do painel, que não chega à ponta dele."""
+    p = Polygon(q.contorno, q.furos)
+    x0, y0, x1, y1 = al._girado(p, angulo).bounds
+    return any(g.bounds[0] > x0 + 0.05 and g.bounds[2] < x1 - 0.05 and g.bounds[3] - g.bounds[1] >= (y1 - y0) / 2
+               for g in al._partes(al._girado(p.intersection(vigas), angulo)))
 
 
 def _largura_liquida(q, angulo: float, apoio_0: float, apoio_1: float) -> float:

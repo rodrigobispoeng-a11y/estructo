@@ -246,6 +246,9 @@ class DesenhoPlantaMixin:
             # o desenho das cargas não
             cargas = any(getattr(e.antes, nome, None) != getattr(e.depois, nome, None)
                          for e in diferenca.alterados for nome in ("cargas", "cargas_lineares"))
+            # PRE.8d: idem com os painéis alveolares, que se desenham à parte das figuras
+            cargas = cargas or any(getattr(getattr(e.antes, "nervura", None), "paineis", None)
+                                   != getattr(getattr(e.depois, "nervura", None), "paineis", None) for e in diferenca.alterados)
             if entradas and all(e.tipo in self.TIPOS_SO_ANOTACAO for e in entradas) and self._so_desenhos_cabem():
                 self._redesenhar_so_desenhos()
                 return
@@ -1651,7 +1654,7 @@ class DesenhoPlantaMixin:
                 caminho.addPolygon(QPolygonF([QPointF(*p) for p in linha]))
             item = QGraphicsPathItem(caminho)
             item.setPen(self.caneta_parte("Laje", "paineis"))
-            item.setZValue(Z["Cubeta"] + 0.25)
+            item.setZValue(Z["Viga"] + 0.2)                # PRE.8d: o painel apoiado aparece sobre a viga
             item.setData(1, "painel")
             item.setData(2, ident)
             self.cena.addItem(item)

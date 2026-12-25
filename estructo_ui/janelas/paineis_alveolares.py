@@ -23,6 +23,8 @@ DIRECOES = (MENOR_VAO, HORIZONTAL, VERTICAL, DIGITADO)
 LADOS = {"No fim (lado de cima ou da esquerda)": al.FIM, "No início (lado de baixo ou da direita)": al.INICIO}
 SEM_TABELA, AUTOMATICA = "Sem tabela (NÃO VERIFICADO)", "Automática (a mais leve que atende)"
 CORES_CURVAS = ("#28604D", "#C8742B", "#3A6EA5", "#8A4F9E", "#A33B3B", "#6B7A2A", "#2C8C8C")
+AJUDA_ENTRADA = ("Quanto o painel entra na viga em «Entrada fixa» e na aba da viga em T ou L invertido. Nos outros casos, a menor entrada "
+                 "sem aviso.")
 GAMA = 25.0                          # kN/m³ (NBR 6118, 8.2.2)
 
 
@@ -75,6 +77,31 @@ class JanelaSecaoPropria(QDialog):
             self.aviso.setText(f"Medidas inválidas: {erro}")
             return
         self.accept()
+
+
+class JanelaFolgaDoRecorte(QDialog):
+    """PRE.8d, «Recortar no elemento»: a folga entre o painel e o elemento que o próximo clique escolhe."""
+
+    def __init__(self, folga: float = 0.01, pai=None) -> None:
+        from estructo.modelo.ajustes_alveolares import MAIOR_FOLGA
+        super().__init__(pai)
+        self.setObjectName("janelaFolgaDoRecorte")
+        self.setWindowTitle("Recortar no elemento")
+        forma = QFormLayout(self)
+        texto = QLabel("Os painéis alveolares em volta do elemento passam a contorná-lo com esta folga. Depois do OK, clique o pilar, a "
+                       "viga, o muro ou o volume na planta.")
+        texto.setWordWrap(True)
+        forma.addRow(texto)
+        self.campo = CampoNumerico("dimensao_secao", folga, minimo=0.0, maximo=MAIOR_FOLGA)
+        forma.addRow("Folga entre o painel e o elemento", self.campo)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        botoes.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        forma.addRow(botoes)
+
+    def folga(self) -> float:
+        return float(self.campo.valor() or 0.0)
 
 
 class QuadroPainel(QWidget):
@@ -232,14 +259,20 @@ class JanelaPaineis(QDialog):
         self.direcao = QComboBox()
         self.direcao.addItems(DIRECOES)
         self.angulo = CampoNumerico("angulo", 0.0)
+        self.ate = QComboBox()
+        self.ate.addItems(al.APOIOS)
+        self.ate.setCurrentText(self._criterios.ate)
+        self.ate.setToolTip("«Passa direto pelo apoio»: um painel só sobre a viga do meio; as lajes escolhidas que ele atravessa viram uma")
         self.apoio = CampoNumerico("dimensao_secao", self._criterios.apoio, minimo=0.0)
+        self.apoio.setToolTip(AJUDA_ENTRADA)
         self.lado = QComboBox()
         self.lado.addItems(LADOS)
         self.lado.setCurrentIndex(list(LADOS.values()).index(self._criterios.lado))
         dados.addRow("Capa concretada no local", self.capa)
         dados.addRow("Direção dos painéis", self.direcao)
         dados.addRow("Ângulo com o eixo x", self.angulo)
-        dados.addRow("Entrada do painel na viga", self.apoio)
+        dados.addRow("Apoio do painel na viga", self.ate)
+        dados.addRow("Entrada fixa ou mínima", self.apoio)
         dados.addRow("Painel cortado", self.lado)
         self.tabela_do_fabricante, self.armacao = QComboBox(), QComboBox()
         dados.addRow("Tabela do fabricante", self.tabela_do_fabricante)
@@ -270,6 +303,7 @@ class JanelaPaineis(QDialog):
             _secao, capa, angulo, criterios, tabela, armacao = atual
             self.capa.definir_valor(capa)
             self.apoio.definir_valor(criterios.apoio)
+            self.ate.setCurrentText(criterios.ate)
             self.lado.setCurrentIndex(list(LADOS.values()).index(criterios.lado))
             self.direcao.setCurrentText({None: MENOR_VAO, 0.0: HORIZONTAL, 90.0: VERTICAL}.get(angulo, DIGITADO))
             self.angulo.definir_valor(math.radians(angulo or 0.0))
@@ -388,7 +422,7 @@ class JanelaPaineis(QDialog):
         angulo = {MENOR_VAO: None, HORIZONTAL: 0.0, VERTICAL: 90.0}.get(self.direcao.currentText(),
                                                                        math.degrees(self.angulo.valor() or 0.0))
         return s, float(capa), angulo, replace(self._criterios, apoio=float(self.apoio.valor() or 0.0),
-                                               lado=LADOS[self.lado.currentText()]), \
+                                               lado=LADOS[self.lado.currentText()], ate=self.ate.currentText()), \
             self.tabela_do_fabricante.currentData(), self.armacao.currentData() or ""
 
     def _sair(self) -> None:

@@ -2140,8 +2140,8 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
 
 
 def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
-    """PRE.8: os painéis alveolares de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas param na face das vigas e
-    dos pilares; o rótulo é (posição «LA1», ponto, ângulo), a um quarto do painel, longe do título da laje."""
+    """PRE.8: os painéis alveolares de cada laje na planta: (id da laje, linhas visíveis, rótulos). As linhas vão até a ponta do
+    painel, sobre a viga (PRE.8d), e param na face dos pilares; o rótulo é (posição «LA1», ponto, ângulo), a um quarto do painel, longe do título da laje."""
     from estructo.modelo import alveolares as al
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import pecas_alveolares as pa
@@ -2152,9 +2152,9 @@ def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
     nomes, saida = pa.nomes(edificio, pavimento_id), []
     for laje in lajes:
         n = pt.ler(laje, pavimento_id, 1).nervura
-        vigas, pilares, _aberturas = al.obstaculos(edificio, pavimento_id, laje)
+        pilares = al.obstaculos(edificio, pavimento_id, laje)[1]
         linhas = _linhas_dos_paineis(tuple(tuple(map(tuple, c)) for q in n.paineis for c in (q.contorno, *q.furos)),
-                                     tuple(tuple(map(tuple, c)) for c in (*vigas, *pilares)))
+                                     tuple(tuple(map(tuple, c)) for c in pilares))
         rotulos = []
         giro = math.remainder(n.angulo, 180.0)              # de −90 a 90: o texto nunca fica de cabeça para baixo
         for q, nome in zip(n.paineis, nomes[laje.id]):

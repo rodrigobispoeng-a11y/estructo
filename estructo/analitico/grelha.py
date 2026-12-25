@@ -2361,8 +2361,10 @@ class _Gerador:
                 # (FOR0005M da obra-padrão: barra de 0,01 m com I/40 e a laje inteira dali até a face); a inércia
                 # equivalente num trecho só (D-377) só vale sob momento constante e, no canto V10/V5, mudava a
                 # distribuição do cortante. Critério `grelha_ponta_plastificada_barra_propria` 0 = trecho equivalente
+                articula = (self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                            and not self.painel_passa(direcao, c, ext))
                 propria = (delta is None and self.p("grelha_ponta_plastificada_barra_propria") >= 0.5
-                           and self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                           and articula
                            and pg.TOL < cp < abs(cadeia[1][0] - ext) - pg.TOL)
                 if propria:
                     t_c = ext + math.copysign(cp, cadeia[1][0] - ext)
@@ -2373,7 +2375,7 @@ class _Gerador:
                         fi_toco = fi if i_t == 0 else _fi
                     elif i_t > 0:
                         fi_toco = _fi
-                    elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
+                    elif articula:
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                     else:                                  # toco só pelo desnível (FR.4a), sem o G12
                         fi_toco = _fi
@@ -2895,7 +2897,8 @@ class _Gerador:
         b, h = n.painel.largura, n.painel.altura
         area, yc, inercia = al.propriedades(n.painel, n.capa)
         bw = n.painel.area / h                            # a alma equivalente, só para a torção
-        return {"trelicada": dv, "intereixo": {dv: b}, "origem": {dv: eixos[0]}, "posicoes": {dv: eixos}, "larguras_dos_paineis": larguras, "bases": [],
+        return {"trelicada": dv, "intereixo": {dv: b}, "origem": {dv: eixos[0]}, "posicoes": {dv: eixos}, "larguras_dos_paineis": larguras,
+                "paineis": al.trechos_ao_longo(n), "bases": [],
                 "secoes": {dv: SecaoNervura("x", bw, bw, h + n.capa, b, area, yc, inercia)}, "capa": n.capa, "espacamento": 0.0,
                 "capiteis": [], "nervuras": [], "divisor": "grelha_divisor_torcao_trelicadas"}
 
@@ -3777,6 +3780,11 @@ class _Gerador:
         """A linha da `direcao` é de vigota de laje treliçada (não a nervurada unidirecional, T.1b)."""
         nv = self._nerv
         return nv is not None and nv.get("trelicada") == direcao and nv.get("divisor") == "grelha_divisor_torcao_trelicadas"
+
+    def painel_passa(self, direcao, c: float, t: float) -> bool:
+        """PRE.8d (D-3084): a linha `c` da laje alveolar tem um painel que passa direto por `t`: não há articulação ali."""
+        nv = self._nerv or {}
+        return nv.get("trelicada") == direcao and any(a < c < b and i + 0.05 < t < f - 0.05 for a, b, i, f in nv.get("paineis", ()))
 
     def ponta_de_vigota(self, direcao, c=None) -> bool:
         """A linha tem a ponta plastificada da treliçada (S.5d3): vigota (ou, S.5d5, a transversal de borda na linha `c`),

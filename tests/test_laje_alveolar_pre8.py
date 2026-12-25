@@ -16,6 +16,8 @@ VIGAS = [[(-0.15, -0.15), (7.15, -0.15), (7.15, 0.15), (-0.15, 0.15)], [(-0.15, 
          [(-0.15, -0.15), (0.15, -0.15), (0.15, 5.15), (-0.15, 5.15)], [(6.85, -0.15), (7.15, -0.15), (7.15, 5.15), (6.85, 5.15)]]
 PILARES = [[(x - 0.2, y - 0.2), (x + 0.2, y - 0.2), (x + 0.2, y + 0.2), (x - 0.2, y + 0.2)] for x in (0.0, 7.0) for y in (0.0, 5.0)]
 
+FIXA = al.CriteriosPaineis(ate=al.ENTRADA)         # 10 cm em cada viga; o padrão, até o eixo, está em test_apoio_e_ajustes_pre8d
+
 
 def secao(largura=1.20, altura=0.20):
     return al.secao_por_medidas("Teste 20", largura, altura, 6, 0.15, 0.14)
@@ -52,7 +54,7 @@ def test_larguras_da_sobra():
 def test_paineis_no_menor_vao():
     """6,70 m de largura: cinco painéis de 1,20 e um de 0,70; cada um com 4,70 + 2 × 0,10 = 4,90 m."""
     assert al.angulo_do_menor_vao(LAJE, VIGAS) == 90.0
-    paineis, faixas = al.distribuir(LAJE, 1.20, 90.0, vigas=VIGAS, pilares=PILARES)
+    paineis, faixas = al.distribuir(LAJE, 1.20, 90.0, FIXA, vigas=VIGAS, pilares=PILARES)
     assert len(paineis) == 6 and not faixas
     # a 90° o eixo y dos painéis aponta para −x: o primeiro encosta na viga da direita
     assert caixa(paineis[0]) == (5.65, 0.05, 6.85, 4.95)
@@ -70,7 +72,7 @@ def test_faixa_concretada_no_local():
     """Painel de 1,25 na laje de 6,45 m livres: cinco (6,25) e 20 cm de concreto no local entre as faces das vigas."""
     laje = [(0, 0), (6.75, 0), (6.75, 5.0), (0, 5.0)]
     vigas = [VIGAS[0], VIGAS[1], VIGAS[2], [(6.60, -0.15), (6.90, -0.15), (6.90, 5.15), (6.60, 5.15)]]
-    paineis, faixas = al.distribuir(laje, 1.25, 90.0, vigas=vigas)
+    paineis, faixas = al.distribuir(laje, 1.25, 90.0, FIXA, vigas=vigas)
     assert len(paineis) == 5 and len(faixas) == 1
     from shapely.geometry import Polygon
     assert Polygon(faixas[0]).area == pytest.approx(0.20 * 4.70, abs=1e-5)
@@ -78,9 +80,9 @@ def test_faixa_concretada_no_local():
 
 def test_abertura_recorta_o_painel():
     """Abertura de 60 × 100 cm na borda de um painel recorta; a que atravessa a largura parte o painel e deixa pontas soltas."""
-    paineis, _f = al.distribuir(LAJE, 1.20, 0.0, vazios=[[(3.0, 0.15), (4.0, 0.15), (4.0, 0.75), (3.0, 0.75)]], vigas=VIGAS)
+    paineis, _f = al.distribuir(LAJE, 1.20, 0.0, FIXA, vazios=[[(3.0, 0.15), (4.0, 0.15), (4.0, 0.75), (3.0, 0.75)]], vigas=VIGAS)
     assert al.medidas(paineis[0], 0.0).area == pytest.approx(1.20 * 6.90 - 0.60, abs=1e-5)
-    paineis, _f = al.distribuir(LAJE, 1.20, 0.0, vazios=[[(3.0, 0.15), (4.0, 0.15), (4.0, 1.35), (3.0, 1.35)]], vigas=VIGAS)
+    paineis, _f = al.distribuir(LAJE, 1.20, 0.0, FIXA, vazios=[[(3.0, 0.15), (4.0, 0.15), (4.0, 1.35), (3.0, 1.35)]], vigas=VIGAS)
     uniao = al._uniao(VIGAS)
     assert [al.medidas(p, 0.0, uniao).apoios for p in paineis[:2]] == [pytest.approx((0.10, 0.0)), pytest.approx((0.0, 0.10))]
 
@@ -101,7 +103,7 @@ def test_comando_distribui_grava_e_desfaz(tmp_path):
     projeto, e, pav = edificio_com_laje()
     h = cm.Historico(projeto)
     laje = pav.lajes[0]
-    h.executar(al.distribuir_nas_lajes(e, [laje.id], secao(), 0.05))
+    h.executar(al.distribuir_nas_lajes(e, [laje.id], secao(), 0.05, criterios=FIXA))
     laje = pav.lajes[0]
     assert laje.tipo == "Alveolar" and laje.espessura == pytest.approx(0.25) and len(laje.nervura.paineis) == 6
     arquivo.salvar(projeto, tmp_path / "x.estructo")
@@ -113,7 +115,7 @@ def test_comando_distribui_grava_e_desfaz(tmp_path):
 def test_abertura_nova_redistribui_na_mesma_acao():
     projeto, e, pav = edificio_com_laje()
     h = cm.Historico(projeto)
-    h.executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05))
+    h.executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA))
     antes = copy.deepcopy(pav.lajes[0].nervura.paineis)
     furo = Abertura("S1", laje_id=pav.lajes[0].id, contorno=[(3.0, 2.0), (3.6, 2.0), (3.6, 2.6), (3.0, 2.6)])
     h.executar(cm.criar(e, furo, pav.id))
@@ -127,12 +129,12 @@ def test_so_no_edificio_pre_moldado():
     _p, e, pav = edificio_com_laje()
     e.tipo_estrutura = "Moldada no local"
     with pytest.raises(cm.ComandoRecusado, match="pré-moldado"):
-        al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05)
+        al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA)
 
 
 def test_espelhar_e_girar_levam_os_paineis():
     projeto, e, pav = edificio_com_laje()
-    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05))
+    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA))
     laje = copy.deepcopy(pav.lajes[0])
     cm._espelhar_objeto(laje, (0.0, 0.0), (0.0, 1.0))                   # x → −x: 90° continua 90°, com o y dos painéis trocado
     assert math.cos(math.radians(laje.nervura.angulo)) == pytest.approx(0.0, abs=1e-9)
@@ -173,7 +175,7 @@ def com_paineis(b_h=(0.30, 0.50)):
     from estructo.modelo.elementos import CargaAplicada
     projeto, e, pav = edificio_com_laje()
     pav.lajes[0].cargas = [CargaAplicada("Permanente", 1.0), CargaAplicada("Variável", 3.0)]
-    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05))
+    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], secao(), 0.05, criterios=FIXA))
     return projeto, e, pav
 
 
@@ -305,7 +307,7 @@ def test_abertura_na_junta_dos_paineis_nao_deixa_tira():
         x, y = sorteio.randrange(15, 600) / 100, sorteio.randrange(15, 400) / 100
         casos.append((x, y, x + sorteio.randrange(10, 200) / 100, y + sorteio.randrange(10, 200) / 100))
     for x0, y0, x1, y1 in casos:
-        paineis, _f = al.distribuir(LAJE, 1.20, 90.0, vazios=[[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]], vigas=VIGAS, pilares=PILARES)
+        paineis, _f = al.distribuir(LAJE, 1.20, 90.0, FIXA, vazios=[[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]], vigas=VIGAS, pilares=PILARES)
         assert not [p for p in paineis if pg.problemas_poligono(p.contorno)], (x0, y0, x1, y1)
 
 
@@ -344,7 +346,7 @@ def test_cada_linha_leva_a_largura_do_painel():
 def test_corte_do_painel_ao_lado_de_viga_interna():
     """Viga interna de 30 em x = 3,00: o painel entre 2,05 e 2,85 tem 80 cm e perde 40 de um lado."""
     interna = [(2.85, -0.15), (3.15, -0.15), (3.15, 5.15), (2.85, 5.15)]
-    paineis, _f = al.distribuir(LAJE, 1.20, 90.0, vigas=[*VIGAS, interna])
+    paineis, _f = al.distribuir(LAJE, 1.20, 90.0, FIXA, vigas=[*VIGAS, interna])
     for p in paineis:
         x0, _y0, x1, _y1 = caixa(p)
         assert p.corte_1 - p.corte_0 == pytest.approx(x1 - x0, abs=1e-5)

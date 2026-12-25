@@ -976,7 +976,7 @@ class DetalhesTipicosMixin:
         try:
             if all(lj.nervura.painel is not None for lj in lajes):                      # PRE.8: redistribui os painéis
                 from estructo.modelo import alveolares
-                criterios = {"apoio": campos["nervura_apoio"]} if "nervura_apoio" in campos else {}
+                criterios = {k: campos[f"nervura_{k}"] for k in ("apoio", "ate") if f"nervura_{k}" in campos}
                 if "nervura_armacao" in campos:
                     armacao = campos["nervura_armacao"]
                     criterios["armacao"] = "" if armacao == jel.ARMACAO_AUTOMATICA else armacao

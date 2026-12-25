@@ -99,7 +99,8 @@ def distribuir(janela, planta, lajes) -> bool:
     ok = janela._executar_dominio(dif)
     janela._selecionar_do_3d(frozenset())
     if ok:
-        total = sum(len(x.depois.nervura.paineis) for x in dif.alterados)
-        armacoes = ", ".join(dict.fromkeys(x.depois.nervura.armacao for x in dif.alterados if x.depois.nervura.armacao))
+        nervuras = [x.depois.nervura for x in dif.alterados if x.tipo == "Laje"]
+        total = sum(len(n.paineis) for n in nervuras)
+        armacoes = ", ".join(dict.fromkeys(n.armacao for n in nervuras if n.armacao))
         janela.statusBar().showMessage(f"{total} painéis distribuídos{f' com {armacoes}' if armacoes else ''}; Ctrl+Z desfaz", 6000)
     return ok

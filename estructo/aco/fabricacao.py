@@ -213,9 +213,8 @@ class Conjunto:
 
 
 def perimetro(nome: str) -> float:
-    """m, o contorno de fora da seção."""
-    c = pf.contorno(pf.perfil(nome))
-    return sum(math.dist(a, b) for a, b in zip(c, [*c[1:], c[0]]))
+    """m, o contorno de fora da seção; na dupla cantoneira, o das duas."""
+    return sum(math.dist(a, b) for c in pf.contornos(pf.perfil(nome)) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]))
 
 
 @dataclass

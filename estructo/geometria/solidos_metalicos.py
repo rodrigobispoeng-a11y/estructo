@@ -140,19 +140,24 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
 @lru_cache(maxsize=512)
 def _reta(p) -> tuple[np.ndarray, tuple, tuple, tuple, float]:
     """O que a barra reta tem de igual em toda barra do perfil `p`: (seção (n, 2), faces, as mesmas ao contrário, arestas, área). A seção com
-    os raios tem três vezes os vértices da de cantos vivos: triangular uma vez por perfil deixa o 3D mais rápido que antes dela (MET.33)."""
+    os raios tem três vezes os vértices da de cantos vivos: triangular uma vez por perfil deixa o 3D mais rápido que antes dela (MET.33). Na
+    dupla cantoneira as duas vão na mesma malha, como corpos separados (AS.4a)."""
     from estructo.geometria.solidos_pecas import _na_grade
     from estructo.geometria.triangulacao import triangular
-    from estructo.modelo.perfis_metalicos import contorno, geratrizes, vazio
-    secao = _na_grade(contorno(p))
-    n = len(secao)
-    tampa = [tuple(q) for q in triangular(secao)[1]]
-    faces = [q[::-1] for q in tampa] + [tuple(i + n for i in q) for q in tampa]
-    for i in range(n):
-        j = (i + 1) % n
-        faces += [(i, j, j + n), (i, j + n, i + n)]
-    arestas = tuple((i, (i + 1) % n) for i in range(n)) + tuple((i + n, (i + 1) % n + n) for i in range(n)) + tuple((i, i + n) for i in sorted(geratrizes(p)))
-    return np.array(secao, float), tuple(faces), tuple(q[::-1] for q in faces), arestas, pg.area(secao) - (pg.area(vazio(p)) if vazio(p) else 0.0)
+    from estructo.modelo.perfis_metalicos import contornos
+    corpos = [(_na_grade(c.contorno), c) for c in contornos(p)]
+    secao = [q for s, _c in corpos for q in s]
+    n, antes, faces, arestas, area = len(secao), 0, [], [], 0.0
+    for s, c in corpos:
+        m = len(s)
+        anel = [(antes + i, antes + (i + 1) % m) for i in range(m)]
+        tampa = [tuple(antes + i for i in q) for q in triangular(s)[1]]
+        faces += [q[::-1] for q in tampa] + [tuple(i + n for i in q) for q in tampa]
+        faces += [q for i, j in anel for q in ((i, j, j + n), (i, j + n, i + n))]
+        arestas += anel + [(i + n, j + n) for i, j in anel] + [(antes + i, antes + i + n) for i in sorted(c.geratrizes)]
+        area += pg.area(s) - (pg.area(c.vazio) if c.vazio else 0.0)
+        antes += m
+    return np.array(secao, float), tuple(faces), tuple(q[::-1] for q in faces), tuple(arestas), area
 
 
 def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:

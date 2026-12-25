@@ -144,6 +144,8 @@ class _Obra:
         for i in x.pecas:
             if not self.de[i]:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto. A viga inclinada se lança como barra (D-3204)")
+            if pf.perfil(self.de[i][0].nome).forma == "2L":
+                raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -272,7 +274,7 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     from shapely.geometry import Point, Polygon
     p = pf.perfil(q.nome)
     d, furo = _d(v)
-    minima, tubo = lg.borda_minima(d), p.forma in ("TR", "TC")
+    minima, tubo = lg.borda_minima(d), p.forma in pf.FECHADAS
     h, tf = p.h / cos, p.tf / cos
     folgada = _acima(2 * max(minima, 1.5 * d)) if tubo else 15.0
     cima, baixo = (v[c] if v[c] is not None else folgada for c in ("sobra_cima", "sobra_baixo"))
@@ -395,7 +397,7 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         lugares = [e.p(t, y, z + c) for y, c, _o in furos]
         if not _ja_furado(obra, f, lugares, e.X):
             f.parafusar(f"PF{s}", lugares, -e.X, v)
-        if w.forma in ("TR", "TC"):
+        if w.forma in pf.FECHADAS:
             f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         f.cortar(viga, e.no_eixo(t), e.fim, -e.X)
         if e.em_pe and v["enrijecer"] and w.forma == "I" and not na_alma:
@@ -471,7 +473,7 @@ def _viga_soldada(obra: _Obra, v: dict, f: Feito) -> None:
 # --- a chapa simples ----------------------------------------------------------------------------------------------------
 def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     """mm a tirar em cima e embaixo da viga para passar as mesas da que apoia, de 5 em 5 mm, com a folga."""
-    if w.forma == "TC" or w.forma == "TR":
+    if w.forma in pf.FECHADAS:
         return 0.0, 0.0
     z0, z1 = _extensao(e.w, e, e.Z)
     meia = p.h / 2 / e.cos
@@ -956,7 +958,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
         ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
         centro = 1000 * float((p - O) @ N)
-        if forma in ("TR", "TC"):
+        if forma in pf.FECHADAS:
             if not soldada:
                 raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")
             barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws), max(ws)), (min(ws), max(ws)), 0, desvio - centro, max(ws) - min(ws)))

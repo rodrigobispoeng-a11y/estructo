@@ -455,7 +455,7 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contorno, raios, vazio
+        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contornos, raios
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
@@ -472,9 +472,9 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
             def anel(xy):
                 pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]
                 return f.createIfcPolyline([*pts, pts[0]])
-            furo = vazio(p)
-            secao = f.createIfcArbitraryProfileDefWithVoids("AREA", nome, anel(contorno(p)), [anel(furo)]) if furo else \
-                f.createIfcArbitraryClosedProfileDef("AREA", nome, anel(contorno(p)))
+            corpos = [f.createIfcArbitraryProfileDefWithVoids("AREA", nome, anel(c.contorno), [anel(c.vazio)]) if c.vazio else
+                      f.createIfcArbitraryClosedProfileDef("AREA", nome, anel(c.contorno)) for c in contornos(p)]
+            secao = corpos[0] if len(corpos) == 1 else f.createIfcCompositeProfileDef("AREA", nome, corpos, None)
         else:
             secao = f.create_entity("IfcProfileDef", ProfileType="AREA", ProfileName=nome)
         materiais[chave] = f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(

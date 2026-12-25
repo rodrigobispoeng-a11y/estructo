@@ -538,9 +538,10 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
     cortados = []                                            # o que o plano corta dos perfis
     for k in d.perfis:
         _resto, segs = vs._fatia(k, ES * c.plano, -para, False)
-        cortados += [[(float(q @ direita), float(q @ cima)) for q in face] for face in (vs._tampas(segs, -para) if len(segs) else ())]
-    for face in cortados:
-        mv.hachura(f, face, "Diagonal", 0.35, nivel=N_PERFIL)
+        cortados += [[[(float(q @ direita), float(q @ cima)) for q in anel] for anel in (face, *vazios)]
+                     for face, vazios in (vs.secoes_cortadas(segs, -para) if len(segs) else ())]
+    for face, *vazios in cortados:
+        mv.hachura(f, face, "Diagonal", 0.35, vazios, nivel=N_PERFIL)
     hs, vs_ = [], []
     feitos = set()
     for p, dire, ø, j in d.furos:
@@ -563,7 +564,7 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
         if dono.tipo == pd.PERFIL:
             (hs if abs(e[1]) > 0.9 else vs_).append(q[0] if abs(e[1]) > 0.9 else q[1])
     # as cotas: a chapa da frente e os furos; atrás, o total
-    perfil = np.array([q for face in cortados for q in face] or [caixa[:2], caixa[2:]])
+    perfil = np.array([q for face, *_vazios in cortados for q in face] or [caixa[:2], caixa[2:]])
     ref = np.array([[float(q @ direita), float(q @ cima)] for k in frente for q in k.caixa]) if frente else perfil
     (u0, w0), (u1, w1) = ref.min(0), ref.max(0)
     X = lambda u: f.p((u, 0))[0]

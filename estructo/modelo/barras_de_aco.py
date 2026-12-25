@@ -11,6 +11,8 @@ from estructo.modelo.elementos import sincronizar_perfil
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
+SO_DE_BARRA = tuple(pf.DUPLA_CANTONEIRA.values())                      # AS.4a: não vão em viga nem em pilar
+DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
 LISTA_MAXIMA = 12                      # nomes por aviso
 
@@ -65,6 +67,8 @@ def trocar_perfis(edificio, trocas):
         tipo, _pav, _k, obj = cm.localizar(edificio, t["id"])
         if tipo not in ("Pilar", "Viga", "BarraMetalica") or not de_aco(obj):
             raise cm.ComandoRecusado(f"{obj.nome} não é de perfil de aço")
+        if tipo != "BarraMetalica" and familia_de(perfil) in SO_DE_BARRA:
+            raise cm.ComandoRecusado(f"{obj.nome}: a dupla cantoneira só se lança como barra, não como viga nem pilar")
         if tipo != "Pilar":
             novos[obj.id] = {"perfil": perfil}
             continue

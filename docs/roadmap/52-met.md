@@ -155,3 +155,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   DXF, IFC e calculadoras (D-3450). Pronto com ok visual
 - [ ] MET.33b Tesouras paramétricas da cobertura (`trelicas_cobertura`) com os mesmos raios; na calculadora de ligação, a mesa inclinada do U e a
   ponta arredondada das abas
+
+**K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
+
+- [x] AS.4a [validação] Dupla cantoneira e caixão de dois U ou Ue dobrados no edifício: séries no lançamento e nas macros, 3D com os dois perfis
+  reais, pórtico, verificação com as chapas e a solda que a conta supõe, pranchas, IFC e CNC por perfil solto (D-3500 a D-3502). Corte dos tubos
+  e caixões vazado nas pranchas. Pronto com ok visual
+- [ ] AS.4b Perfil I soldado de altura variável, em pilar e viga de pórtico
+- [ ] AS.4c Perfil curvo (calandrado)
+- [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

@@ -267,6 +267,12 @@ def _dividir(a, b, n: int):
 
 def de_perfil(p: Perfil) -> SecaoAco:
     h, b, tw, tf, area = p.h / 1000, p.b / 1000, p.tw / 1000, p.tf / 1000, p.area / 1e4
+    if p.familia in (pf.CAIXAO_U, pf.CAIXAO_UE):
+        from estructo.aco.dobrados import secao_dobrada as caixao          # que importa este módulo
+        return replace(caixao(p.forma, h, b / 2, tw, p.enrijecedor / 1000), nome=p.nome)
+    if p.forma == "2L":
+        folga = p.folga / 1000
+        return replace(secao_2l(h, (b - folga) / 2, tw, folga, area / 2), nome=p.nome)
     if p.forma == "I":
         s = secao_i(h, b, tw, tf, raio_de_concordancia(p) if p.area else 0.0)
     elif p.forma == "TR":

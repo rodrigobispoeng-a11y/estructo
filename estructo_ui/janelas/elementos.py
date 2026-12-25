@@ -52,8 +52,9 @@ SO_DO_CONCRETO = ("b", "h", "forma", "mesa", "mesa_largura", "viga_faixa", "retr
                   "nao_linearidade", "puncao_obrigatoria", "estaca_broca", "revestimento", "altura_fundacao")
 
 
-def _propriedades_do_perfil(edificio, objetos) -> tuple:
-    """MET.20b: a série e o perfil, no edifício metálico ou na barra que já tem perfil."""
+def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
+    """MET.20b: a série e o perfil, no edifício metálico ou na barra que já tem perfil. `em_barra`: com as séries que não vão em viga nem
+    em pilar."""
     from estructo.modelo import barras_de_aco as ba
     from estructo.modelo.pre_moldado import e_metalico
     nomes = [n for o in objetos if isinstance(n := o.get("perfil"), str)]
@@ -61,7 +62,7 @@ def _propriedades_do_perfil(edificio, objetos) -> tuple:
         return ()
     familias = [f for f in ba.FAMILIAS if any(ba.familia_de(n) == f for n in nomes)] or [ba.FAMILIAS[0]]
     return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
-                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.FAMILIAS))),
+                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in (ba.FAMILIAS if em_barra else ba.DE_VIGA_E_PILAR)))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
                         opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f))),
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
@@ -2265,7 +2266,7 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("nome", "Nome", "Identificação", TEXTO),
         Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
         *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
-          for p in _propriedades_do_perfil(edificio, objetos)),
+          for p in _propriedades_do_perfil(edificio, objetos, em_barra=True)),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         *pontas,
         Propriedade("macro", "Macro", "Identificação", CALCULADO, calcular=lambda o: o.get("macro"),       # MET.20d

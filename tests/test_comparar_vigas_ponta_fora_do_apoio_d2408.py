@@ -38,4 +38,4 @@ def test_estacao_longe_do_apoio_nao_e_ponta():
 
 def test_reacao_pelo_salto_entre_as_pontas_fora_do_apoio():
     vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[P8]), esforco=EsforcoViga("v", SOLVER, (D,)))
-    assert cv._reacoes_estructo(vp, 1.4)["P8"] == pytest.approx((130.0, 130.0))
+    assert cv._reacoes_estructo(vp, 1.4)["P8"][0] == pytest.approx((130.0, 130.0))

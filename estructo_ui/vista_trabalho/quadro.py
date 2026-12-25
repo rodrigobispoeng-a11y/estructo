@@ -18,7 +18,9 @@ from estructo_ui.tema import CORES
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
 SELECIONAR, BARRA, PLANO_2, PLANO_3 = "selecionar", "barra", "plano2", "plano3"
-PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3}
+MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
+PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2}
+ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS)
 PASSO_ORTO = math.radians(45.0)
 
 
@@ -26,6 +28,31 @@ def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
     p = QPen(QColor(cor), largura, estilo)
     p.setCosmetic(True)
     return p
+
+
+class Ocupados:
+    """Os lugares da tela que já têm texto, em quadrados de `LADO` px."""
+    LADO = 6
+
+    def __init__(self):
+        self._quadros: set[tuple[int, int]] = set()
+
+    def _de(self, r: QRectF):
+        (x0, x1), (y0, y1) = ((int(u // self.LADO), int(v // self.LADO)) for u, v in ((r.left(), r.right()), (r.top(), r.bottom())))
+        return ((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+
+    def append(self, r: QRectF) -> None:
+        self._quadros.update(self._de(r))
+
+    def toca(self, r: QRectF) -> bool:
+        return any(q in self._quadros for q in self._de(r))
+
+    @staticmethod
+    def girado(meio: QPointF, ang: float, largura: float, altura: float) -> list[QRectF]:
+        """O texto de `largura` × `altura` girado de `ang` graus em torno do meio dele, em quadrados ao longo da linha."""
+        n, ux, uy = max(1, math.ceil(largura / altura)), math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        passos = [((i + 0.5) / n - 0.5) * largura for i in range(n)]
+        return [QRectF(meio.x() + s * ux - altura / 2, meio.y() + s * uy - altura / 2, altura, altura) for s in passos]
 
 
 class QuadroVista(QWidget):
@@ -43,6 +70,9 @@ class QuadroVista(QWidget):
         self.ferramenta = SELECIONAR
         self.rotulo_do_traco = None              # (a, b) → texto ao lado do traço
         self.mostrar_fora = False
+        self.sem_nome: set[str] = set()          # montantes e diagonais das macros: o nome só com a barra escolhida, senão cobrem o desenho
+        self.previa: list = []                   # pontas, no edifício, das barras que a macro vai criar
+        self.previa_do_traco = None              # (a, b) → pontas, com o segundo ponto ainda no cursor
         self.marcados: list = []                 # pontos do edifício já marcados
         self.captura: av.Captura | None = None
         self._cursor: tuple[float, float] | None = None
@@ -58,7 +88,7 @@ class QuadroVista(QWidget):
     def definir_ferramenta(self, nome: str) -> None:
         if nome != self.ferramenta:
             self.ferramenta, self.marcados = nome, []
-        self.setCursor(Qt.CursorShape.ArrowCursor if nome == SELECIONAR else Qt.CursorShape.CrossCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor if nome in ESCOLHEM else Qt.CursorShape.CrossCursor)
         self.update()
 
     def largar_traco(self) -> bool:
@@ -105,7 +135,7 @@ class QuadroVista(QWidget):
             self.largar_traco()
         elif ev.button() == Qt.MouseButton.LeftButton:
             self.apontar(ev.position(), ev.modifiers())
-            if self.ferramenta == SELECIONAR:
+            if self.ferramenta in ESCOLHEM:
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
@@ -138,7 +168,7 @@ class QuadroVista(QWidget):
         """O cursor: captura o ponto notável e, com Shift, trava o traço a cada 45°."""
         self._ajuste()
         p = self.no_plano(pos)
-        self.captura = av.capturar(self.conteudo, p, RAIO_CAPTURA_PX / self._escala) if self.ferramenta != SELECIONAR else None
+        self.captura = av.capturar(self.conteudo, p, RAIO_CAPTURA_PX / self._escala) if self.ferramenta not in ESCOLHEM else None
         if self.marcados and self.captura is None and modificadores & Qt.KeyboardModifier.ShiftModifier:
             a = self.ultimo_ponto
             r, ang = math.dist(a, p), round(math.atan2(p[1] - a[1], p[0] - a[0]) / PASSO_ORTO) * PASSO_ORTO
@@ -157,7 +187,7 @@ class QuadroVista(QWidget):
 
     def marcar(self, ponto) -> None:
         """Mais um ponto do edifício na ferramenta; com todos, avisa e recomeça."""
-        if self.ferramenta == SELECIONAR:
+        if self.ferramenta in ESCOLHEM:
             return
         self.marcados.append(tuple(ponto))
         if len(self.marcados) >= PONTOS[self.ferramenta]:
@@ -183,6 +213,7 @@ class QuadroVista(QWidget):
         p.setFont(fonte)
         self._referencias(p)
         self._pecas(p)
+        self._previa(p)
         self._traco(p)
         self._eixos_da_vista(p)
         p.end()
@@ -261,8 +292,10 @@ class QuadroVista(QWidget):
                 c = self.na_tela(x.a)
                 for d in (4.0, -4.0):
                     p.drawLine(QPointF(c.x() - 4, c.y() - d), QPointF(c.x() + 4, c.y() + d))
-        for x, cor in nomes:
-            self._nome(p, x, cor)
+        self._ocupados = Ocupados()
+        for x, cor in sorted(nomes, key=lambda n: n[0].peca.id not in self.selecao):
+            if x.peca.id not in self.sem_nome or self.selecao == {x.peca.id}:
+                self._nome(p, x, cor)
 
     def _nome(self, p, x, cor) -> None:
         a, b = self.na_tela(x.a), self.na_tela(x.b)
@@ -280,15 +313,37 @@ class QuadroVista(QWidget):
         k = 0.3 if x.peca.tipo == "Barra" else 0.5
         meio = (a.x() + k * (b.x() - a.x()), a.y() + k * (b.y() - a.y()))
         saliencia = max(((q.x() - meio[0]) * n[0] + (q.y() - meio[1]) * n[1] for q in map(self.na_tela, x.contorno)), default=0.0)
+        base, altura = QPointF(meio[0] + n[0] * (saliencia + 5), meio[1] + n[1] * (saliencia + 5)), p.fontMetrics().ascent()
+        lugar = Ocupados.girado(base + QPointF(n[0], n[1]) * (altura / 2), ang, largo(texto), altura)
+        if x.peca.id not in self.selecao and any(self._ocupados.toca(r) for r in lugar):
+            return                                         # não escreve sobre outro nome; de mais perto ele aparece
+        for r in lugar:
+            self._ocupados.append(r)
         p.save()
-        p.translate(meio[0] + n[0] * (saliencia + 5), meio[1] + n[1] * (saliencia + 5))
+        p.translate(base)
         p.rotate(ang)
         p.setPen(QColor(CORES.texto if x.peca.id not in self.selecao else CORES.petroleo))
         p.drawText(QPointF(-largo(texto) / 2, 0), texto)
         p.restore()
 
+    def _previa(self, p) -> None:
+        """As barras da macro: no plano em linha cheia, as que o furam num ponto, as outras em linha fina."""
+        barras = self.previa
+        if self.ferramenta == MACRO and self.marcados and self._cursor is not None and self.previa_do_traco is not None:
+            barras = self.previa_do_traco(self.marcados[0], self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor))
+        p.setBrush(QColor(CORES.ambar))
+        for a, b in barras:
+            (xa, ya, da), (xb, yb, db) = self.conteudo.vista.no_plano(a), self.conteudo.vista.no_plano(b)
+            dentro = max(abs(da), abs(db)) <= av.PROFUNDIDADE
+            p.setPen(_caneta(CORES.ambar, 2.0 if dentro else 0.8))
+            if math.dist((xa, ya), (xb, yb)) > 0.02:
+                p.drawLine(self.na_tela((xa, ya)), self.na_tela((xb, yb)))
+            else:
+                p.drawEllipse(self.na_tela((xa, ya)), 3, 3)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
     def _traco(self, p) -> None:
-        if self.ferramenta == SELECIONAR:
+        if self.ferramenta in ESCOLHEM:
             return
         marcados = [self.na_tela(self.conteudo.vista.no_plano(q)[:2]) for q in self.marcados]
         if marcados and self._cursor is not None:
@@ -361,6 +416,7 @@ class PosicaoNoEdificio(QWidget):
         self.vista = None
         self.marcando = False
         self.marcados: list = []
+        self.previa: list = []
         self._giro, self._altura = math.radians(60.0), math.radians(25.0)
         self._arrasto = self._apontado = None
         self.setToolTip("Posição do plano no edifício. Arraste para girar.")
@@ -400,6 +456,9 @@ class PosicaoNoEdificio(QWidget):
         for x in self.pecas:
             p.setPen(_caneta(CORES.petroleo if x.tipo == "Barra" else CORES.texto_secundario, 1.2))
             p.drawLine(t(x.a), t(x.b))
+        p.setPen(_caneta(CORES.ambar, 1.2))
+        for a, b in self.previa:
+            p.drawLine(t(a), t(b))
         if self.marcando:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(CORES.texto_secundario))

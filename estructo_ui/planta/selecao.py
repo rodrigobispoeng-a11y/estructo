@@ -855,6 +855,8 @@ class SelecaoGripsMixin:
         self.cursorMudou.emit("Origem compartilhada: clique o ponto conhecido (ex.: o cruzamento dos eixos A e 1)")
 
     def passa_no_filtro(self, ident: str) -> bool:
+        if not self._layer_deixa_escolher(ident):          # IU.LM1: layer oculto, congelado ou bloqueado
+            return False
         if self.filtro_tipos is None:
             return True
         if self.edificio is None:

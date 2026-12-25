@@ -52,6 +52,7 @@ from estructo_ui.teclas_globais import vigiar_verificacao
 from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
+from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
     alvo_do_item,
@@ -344,6 +345,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         import shapely.geometry  # noqa: F401
         import shapely.ops  # noqa: F401
         self.configuracoes = configuracoes or configuracoes_do_usuario()
+        self.layers = ControleLayers(self)               # IU.LM1
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
@@ -775,6 +777,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pintar(self.rotulo_filtro, lambda: f"color:{CORES.ambar}; font-weight:600;")
         self.rotulo_filtro.setVisible(False)
         barra.addPermanentWidget(self.rotulo_filtro)
+        self.botao_layers = QToolButton()            # IU.LM1: só com layer oculto, congelado ou bloqueado; o clique abre a caixa
+        self.botao_layers.setObjectName("botaoLayers")
+        self.botao_layers.setAutoRaise(True)
+        self.botao_layers.setToolTip("Há layers ocultos, congelados ou bloqueados. Clique para abrir a caixa de layers.")
+        pintar(self.botao_layers, lambda: f"color:{CORES.ambar}; font-weight:600;")
+        self.botao_layers.setVisible(False)
+        self.botao_layers.clicked.connect(lambda: self.layers.abrir_caixa())
+        barra.addPermanentWidget(self.botao_layers)
         rotulo_capturas = QLabel("Capturas:")
         barra.addPermanentWidget(rotulo_capturas)
         # D.2R: ocorrências recolhidas num botão com a contagem (como o ícone de avisos do Revit)
@@ -1330,6 +1340,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # federação (28/11/2026): IFC com IfcMapConversion vem para a origem compartilhada do projeto (J.19c)
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
+        self.layers.ligar_3d(janela.vista)               # IU.LM1
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
@@ -2292,6 +2303,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             planta.definir_snaps(self._snaps_das_capturas())
 
     def _ligar_planta(self, planta) -> None:
+        self.layers.ligar_planta(planta)                 # IU.LM1
         self._seletor_de_pavimento_na_barra(planta)
         if planta.edificio is not None and planta.pavimento_ativo:       # 26/11/2026: miniatura da planta aberta
             self.pedir_miniatura(("pavimento", planta.edificio.id, planta.pavimento_ativo))
@@ -2312,8 +2324,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         planta.apagarPedido.connect(self.apagar_selecao)
         planta.menuPedido.connect(lambda gpos, ident, canto, p=planta: self.menu_da_planta(p, ident, canto).popup(gpos))
         planta.filtro_tipos = self.tipos_do_filtro() if hasattr(self, "filtro_selecao") else None
-        planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
-            (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
+        planta.caixaSelecionou.connect(lambda ids, aditivo, p=planta: self._selecionar_do_3d(
+            self._com_o_trelicado(p, ids) | (self._selecao_3d if aditivo else frozenset())))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
@@ -2664,7 +2676,24 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if getattr(self, "_escolha_apoio_escada", None) is not None:
             self._clique_na_escolha_de_apoio(ident)
             return
+        from estructo.cena3d import elemento_da_chave
+        if self.layers.bloqueado(elemento_da_chave(ident)):         # IU.LM1
+            return
+        planta = next((p for p in self._plantas() if getattr(p, "_clique_de_selecao", False)), None)
+        todas = self._com_o_trelicado(planta, [ident]) if ident and planta is not None else frozenset()
+        if len(todas) > 1:
+            antes, self._chaves_3d = self._selecao_3d if aditivo else frozenset(), None
+            self._selecionar_do_3d(antes - todas if todas <= antes else antes | todas)
+            return
         self._ao_clicar_no_3d(ident, aditivo)
+
+    @staticmethod
+    def _com_o_trelicado(planta, ids) -> frozenset:
+        """MET.20f2: na planta, o pilar treliçado metálico é uma figura só (o id do primeiro banzo): escolhê-la leva todas as barras dele."""
+        if planta.edificio is None or not planta.edificio.conjuntos_metalicos:
+            return frozenset(ids)
+        from estructo.modelo.conjuntos_metalicos import com_o_trelicado_inteiro
+        return frozenset(com_o_trelicado_inteiro(planta.edificio, list(ids)))
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
         """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção. O clique pode
@@ -2683,7 +2712,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Seleção por área no 3D (fatia 4, 28/11/2026): as peças ou elementos pegos; Ctrl soma à seleção."""
         from estructo.cena3d import elemento_da_chave
         atuais = set(self._chaves_3d if self._chaves_3d is not None else self._selecao_3d)
-        novo = (atuais | set(chaves)) if aditivo else set(chaves)
+        layers = self.layers.atual()                     # IU.LM1: o bloqueado não se escolhe
+        chaves = {k for k in chaves if layers is None or not layers.bloqueado(elemento_da_chave(k))}
+        novo = (atuais | chaves) if aditivo else chaves
         self._chaves_3d = frozenset(novo)
         self._selecionar_do_3d(frozenset(elemento_da_chave(k) for k in novo))
 
@@ -4327,6 +4358,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo.contorno_lajes import ajustar_lajes
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
+        if edificio is not None and (motivo := self.layers.recusa(edificio, diferenca)):      # IU.LM1
+            self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
+            return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
             diferenca = ajustar_lajes(edificio, diferenca)
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
@@ -4343,6 +4377,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
+        self.layers.avisar_criados(edificio, diferenca)
         return True
 
     def executar_dominio_ia(self, diferenca, chave, origem: str) -> None:
@@ -4355,6 +4390,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             raise ComandoRecusado("licença em modo de leitura e emissão; ative em Arquivo › Licença")
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None)
         if edificio is not None:
+            if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
+                raise ComandoRecusado(motivo)
             diferenca = ajustar_lajes(edificio, diferenca)
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
@@ -4388,6 +4425,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
+        self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
@@ -4969,6 +5007,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         aplicar.setEnabled(bool(origem) and bool(sel) and tipos == {origem[1]} and sel != [origem[0]])
         if origem:
             aplicar.setToolTip(f"De {origem[2]} ({origem[1].lower()})")
+        menu.addMenu(self.layers.menu(menu))         # IU.LM1
         cortes = [i for i in tudo if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1q: o corte escolhido no 3D
             menu.addSeparator()
@@ -5043,6 +5082,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if self.registro_falhas is not None and getattr(self, "_projeto_no_marcador", None) != self.caminho_projeto:
             self._projeto_no_marcador = self.caminho_projeto     # marcador da sessão: o arquivo aberto (28/11/2026)
             self._atualizar_marcador_da_sessao()
+        self.layers.avisar_estado()                  # IU.LM1
         nome = self.nome_do_projeto()
         alterado = self.ha_alteracoes()
         self.item_projeto.setText(nome)
@@ -6253,13 +6293,31 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio)
+        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio, layers_de=self.layers.do)
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         self.vistas_de_trabalho.append(janela)
         janela.show()
+        return janela
+
+    def abrir_nos_e_barras(self):
+        """MET.20g: a estrutura inteira em 3D, para lançar por nós e barras; aproveita a janela que já está aberta."""
+        janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
+        if janela is not None:
+            janela.abrir_3d()
+            janela.raise_()
+            janela.activateWindow()
+        return janela
+
+    def abrir_macro_metalica(self, tipo: str):
+        """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
+        janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
+        if janela is not None:
+            janela.usar(tipo)
+            janela.raise_()
+            janela.activateWindow()
         return janela
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",

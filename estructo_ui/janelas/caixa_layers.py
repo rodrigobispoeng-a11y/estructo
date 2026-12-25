@@ -104,7 +104,7 @@ class CaixaLayers(QDialog):
                  self.marcar_da_selecao)):
             pe.addWidget(self._botao(nome, texto, desenho, dica, funcao))
         coluna.addLayout(pe)
-        nota = QLabel("Vale para a planta de lançamento, o 3D e as vistas de trabalho. As pranchas, o Ctrl+P e o DXF saem sempre completos.")
+        nota = QLabel("Vale para a planta de lançamento, o 3D e as vistas de trabalho; nos dois últimos o aço sai na cor do layer. As pranchas, o Ctrl+P e o DXF saem sempre completos.")
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)

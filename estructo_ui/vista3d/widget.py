@@ -22,14 +22,15 @@ import time
 import numpy as np
 import shiboken6
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
-from estructo.estilo3d import EstiloVisualizacao
+from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
+from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
                                                  PlanosDeCorte)
@@ -127,9 +128,11 @@ class Vista3D(PlanosDeCorte, QWidget):
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
     areaEscolhida = Signal(object, bool)     # fatia 4 (28/11/2026): chaves pegas pela área e se é Ctrl (soma)
+    menuPedido3d = Signal(object, object, str)   # R.15: botão direito num elemento: esta vista, posição global, elemento
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     caixaLivreCriada = Signal()              # 28/11/2026: os 2 cliques da caixa de corte livre criaram a caixa
+    exibicaoMudou = Signal(str)              # 25/12/2026: estilo de exibição (`estilo3d.EXIBICOES`)
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
@@ -448,6 +451,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
                     ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
                                                      "e estilos de visualização"),
+                    ("exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe ou só as ligações opacas"),
                     ("corte", "plano_corte", "Corte: plano pela face, planos em Z, X, Y e livre, caixa de corte e corte da planta"),
                     ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
@@ -484,6 +488,50 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.acao_menu_em_janela = menu.addAction("Janela própria", self.abrirEmJanela)
         self.acao_menu_em_janela.setToolTip(self.em_janela.toolTip())
         return menu
+
+    # --- estilo de exibição (pedidos do Eng. Rodrigo de 25/12/2026, como no Tekla) -----------------------------------
+    _menu_exibicao: QMenu | None = None
+
+    def menu_exibicao(self) -> QMenu:
+        """Os cinco estilos, com a tecla de cada um: o mesmo menu na barra flutuante e na da janela 3D."""
+        if self._menu_exibicao is not None:
+            return self._menu_exibicao
+        from PySide6.QtGui import QActionGroup
+        from estructo_ui.tema.qt import icone
+        menu = self._menu_exibicao = QMenu(self)
+        menu.setObjectName("menuExibicao3d")
+        menu.setToolTipsVisible(True)
+        grupo = QActionGroup(menu)
+        self.acoes_exibicao: dict[str, QAction] = {}
+        for chave, (rotulo, dica) in EXIBICOES.items():
+            acao = menu.addAction(icone(f"estilo_3d_{chave}"), rotulo)
+            acao.setObjectName(f"vista3d_exibicao_{chave}")
+            acao.setToolTip(dica)
+            acao.setCheckable(True)
+            acao.setChecked(chave == self.cena.exibicao)
+            acao.triggered.connect(lambda _c=False, k=chave: self.definir_exibicao(k))
+            grupo.addAction(acao)
+            self.acoes_exibicao[chave] = acao
+        self.mostrar_atalhos_da_exibicao({k: ATALHOS_PADRAO[f"ver.exibicao_{k}"] for k in EXIBICOES})
+        return menu
+
+    def mostrar_atalhos_da_exibicao(self, teclas: dict[str, str]) -> None:
+        """A tecla ao lado do nome; quem responde a ela é a janela (a ação com a tecla disputaria com o comando)."""
+        for chave, acao in self.acoes_exibicao.items():
+            tecla = teclas.get(chave, "")
+            acao.setText(EXIBICOES[chave][0] + (f"\t{tecla}" if tecla else ""))
+
+    def definir_exibicao(self, chave: str) -> None:
+        if chave == self.cena.exibicao:
+            return
+        self.cena.definir_exibicao(chave)
+        self.acoes_exibicao[chave].setChecked(True)
+        botao = self.botoes_flutuantes.get("exibicao")
+        if botao is not None and shiboken6.isValid(botao):       # a janela do 3D troca a barra flutuante pela dela
+            from estructo_ui.tema.qt import icone
+            botao.setIcon(icone(f"estilo_3d_{chave}"))
+        self.exibicaoMudou.emit(chave)
+        self.desenhar()
 
     def adicionar_opcoes_da_janela(self, titulo: str, opcoes: list[tuple[str, object]], atual, ao_escolher) -> QMenu:
         """Submenu no grupo Vista com opções da janela do editor (modelo de vista, lado da elevação), que saíram da
@@ -547,7 +595,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         menu_vis.addSeparator()
         estilos = menu_vis.addAction("Estilos de visualização…", lambda: self.pedirEstilos.emit(self))
         estilos.setToolTip(self.estilos.toolTip())
-        menus = {"vista": self._montar_menu_vista(), "visibilidade": menu_vis, "corte": self.corte.menu(),
+        menus = {"vista": self._montar_menu_vista(), "visibilidade": menu_vis, "exibicao": self.menu_exibicao(), "corte": self.corte.menu(),
                  "medir": self.medir.menu()}
         for chave, nome_icone, dica in self.GRUPOS_VISTA:
             botao(chave, nome_icone, dica, menus[chave])
@@ -782,8 +830,21 @@ class Vista3D(PlanosDeCorte, QWidget):
         estilo.AddObserver("StartInteractionEvent", lambda _o, _e: self._camera_andando())
         estilo.AddObserver("MiddleButtonPressEvent", meio_aperta)
         estilo.AddObserver("MiddleButtonReleaseEvent", meio_solta)
-        estilo.AddObserver("RightButtonPressEvent", lambda _o, _e: estilo.StartPan())
-        estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
+
+        def direito_aperta(_obj, _evento):
+            self._direito_em = interator.GetEventPosition()
+            estilo.StartPan()
+
+        def direito_solta(_obj, _evento):
+            estilo.EndPan()
+            antes, self._direito_em = self._direito_em, None
+            x, y = interator.GetEventPosition()
+            if antes is not None and max(abs(x - antes[0]), abs(y - antes[1])) <= TOLERANCIA_CLIQUE:
+                self.pedir_menu(x, y)               # R.15: parado é menu; arrastado continua o panorama
+            self._camera_mudou()
+        estilo.AddObserver("RightButtonPressEvent", direito_aperta)
+        estilo.AddObserver("RightButtonReleaseEvent", direito_solta)
+
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
             if self._texto_em_edicao is not None:        # 05/12/2026: clicar na vista confirma o texto em edição
@@ -1216,6 +1277,25 @@ class Vista3D(PlanosDeCorte, QWidget):
             self.duploCliqueVazio.emit()
         return elemento or ""
 
+    _direito_em = None
+
+    def pedir_menu(self, x: int, y: int) -> str:
+        """R.15: botão direito parado num elemento (pixel do VTK): ele fica escolhido, se ainda não estava, e o menu é pedido
+        (`menuPedido3d`). Medindo, marcando ou no vazio, nada. Devolve o elemento ("" = nada)."""
+        if self._outro_modo_ligado() or self.modo_marcacao is not None or self.corte_pela_face or not self.cena.tem_conteudo:
+            return ""
+        chave = self.escolher_no_pixel(x, y)
+        if not chave:
+            return ""
+        elemento = elemento_da_chave(chave)
+        if elemento not in {elemento_da_chave(k) for k in self.cena.selecao}:
+            self.elementoClicado.emit(chave, False)
+        k = self.devicePixelRatioF()
+        altura = self.renderer.janela.GetSize()[1]
+        area = self.interator if isinstance(self.interator, QWidget) else self
+        self.menuPedido3d.emit(self, area.mapToGlobal(QPoint(round(x / k), round((altura - 1 - y) / k))), elemento)
+        return elemento
+
     def escolher_no_pixel(self, x: int, y: int) -> str | None:
         """O que o clique escolhe no pixel: a peça (a ocorrência daquele pavimento, como um objeto do IFC no Trimble)
         quando o elemento se repete; senão o elemento (decisão do Eng. Rodrigo, 28/11/2026)."""
@@ -1525,6 +1605,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         cena.cores = {k: tuple(float(c) for c in v) for k, v in e["cores"].items()}
         cena.renderer.definir_cores(cena.cores_efetivas())
         cena._avisar_visibilidade()
+        self.definir_exibicao(e["exibicao"])
         # corte: tudo desligado e o guardado ligado sem disparar os botões (que criariam um corte padrão)
         self._tirar_manipulador()
         self._desmarcar_planos()
@@ -1767,7 +1848,6 @@ class Vista3D(PlanosDeCorte, QWidget):
     def editar_texto_marcacao(self, m: Marcacao) -> bool:
         """Abre a caixa de edição por cima das letras da marcação Texto `m`, com o texto atual escolhido (digitar
         troca tudo). Enter ou clicar fora confirma; Esc cancela. Outros tipos: False."""
-        from PySide6.QtCore import QPoint
         from estructo_ui.vista3d import marcacoes as mk
         c = self.camada_marcacoes
         if c is None or m not in c.marcacoes or m.tipo != "Texto" or len(m.pontos) != 2:

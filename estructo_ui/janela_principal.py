@@ -35,6 +35,7 @@ import shiboken6
 import estructo
 from estructo import funcionalidades as fn
 from estructo import versao as versao_programa
+from estructo.estilo3d import EXIBICOES
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
@@ -55,6 +56,7 @@ from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
 from estructo_ui.grupos_tela import ControleGrupos
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
+from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
@@ -76,8 +78,10 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
+from estructo_ui.principal.armaduras_elemento import ArmadurasElementoMixin
 from estructo_ui.principal.licenca import LicencaMixin
 from estructo_ui.principal.recuperacao import RecuperacaoMixin
+from estructo_ui.principal.verificacao_elemento import VerificacaoElementoMixin
 from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes e outras telas importam daqui)
     ALTURA_REVISAO_MM, ANOTACOES_DESENHO, AVISO_LAJE_PRESA, FORMAS_DESENHO, PREFIXO_DESENHO, TIPOS_SELECIONAVEIS,
     CargaInternaPlanta, _edificio_do_local, _mesmo_editor,
@@ -338,7 +342,8 @@ class _RotuloUmaLinha(QLabel):
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
-                      ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
+                      ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin,
+                      VerificacaoElementoMixin, ArmadurasElementoMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -352,6 +357,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.conjuntos = ControleConjuntos(self)         # MET.26
         self.grupos = ControleGrupos(self)               # MET.22g
         self.vistas_desenho = ControleVistasDesenho(self)
+        self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
@@ -458,6 +464,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_elemento)
+        self._ligar_menu_do_3d(self.vista_principal)
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
@@ -1031,6 +1038,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.vista_principal.fechar()
         for janela in [*self.janelas_3d, *self.vistas_de_trabalho]:
             janela.close()
+        self.ligacoes.fechar()           # MET.29
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         if getattr(self, "_preparo_folhas", None) is not None:
             self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
@@ -1335,6 +1343,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
 
+    def _teclas_da_exibicao(self) -> dict[str, str]:
+        return {k: self.registro.atalho(f"ver.exibicao_{k}") for k in EXIBICOES}
+
+    def definir_exibicao_3d(self, exibicao: str) -> bool:
+        """Estilo de exibição do 3D em uso: o que está sob o mouse ou com o foco; senão, o primeiro à mostra."""
+        from PySide6.QtWidgets import QApplication
+        vistas = [v for v in self._vistas_3d() if v.isVisible() and v.cena.edificio is not None]
+        vista = next((v for v in vistas if v.underMouse()), None) or next(
+            (v for v in vistas if v.isAncestorOf(QApplication.focusWidget() or v)), None) or next(iter(vistas), None)
+        if vista is None:
+            self.statusBar().showMessage("Abra a vista 3D para trocar o estilo", 4000)
+            return False
+        vista.definir_exibicao(exibicao)
+        self.statusBar().showMessage(f"3D: {EXIBICOES[exibicao][0]}", 3000)
+        return True
+
     def abrir_vista3d_em_janela(self, edificio=None):
         """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
         from estructo_ui.vista3d.janela import JanelaVista3D
@@ -1348,7 +1372,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         self.layers.ligar_3d(janela.vista)               # IU.LM1
+        janela.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
+        self._ligar_menu_do_3d(janela.vista)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
@@ -4392,13 +4418,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
         if edificio is not None and (motivo := self.layers.recusa(edificio, diferenca)):      # IU.LM1
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            diferenca = ajustar_lajes(edificio, diferenca)
+            diferenca = ajustar_ligacoes(edificio, ajustar_lajes(edificio, diferenca))          # MET.28: e as ligações das peças mudadas
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4420,6 +4447,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
         na pilha do pavimento dela (Ctrl+Z desfaz). Recusa sobe como `ComandoRecusado` e nada muda."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         if self.projeto is None or self.historico is None:
             raise ComandoRecusado("nenhum projeto aberto")
         if self.modo_leitura:                          # G15.2: leitura e emissão (D-920)
@@ -4428,7 +4456,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is not None:
             if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
                 raise ComandoRecusado(motivo)
-            diferenca = ajustar_lajes(edificio, diferenca)
+            diferenca = ajustar_ligacoes(edificio, ajustar_lajes(edificio, diferenca))
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()
@@ -4462,6 +4490,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
         self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
+        self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
@@ -4908,6 +4937,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.close()
             else:
                 janela.recarregar()
+        self.ligacoes.projeto_mudou()                        # MET.29
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -5032,6 +5062,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         tipos = {tipo_de(i) for i in sel} if e is not None else set()
         propriedades = menu.addAction("Propriedades", lambda: self._mostrar_propriedades(flutuante=True))
         propriedades.setEnabled(bool(sel))
+        if ident in sel:                             # R.15: a calculadora do elemento com os resultados dele
+            self.acao_verificacao(menu, ident, len(sel) == 1)
+            self.acao_armaduras(menu, ident, len(sel) == 1)       # R.16: o editor de armaduras dele
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
@@ -5635,16 +5668,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.raise_()
         janela.activateWindow()
 
-    def _viga_protendida_escolhida(self):
+    def _viga_protendida_escolhida(self, viga_id: str | None = None):
         """(viga do modelo para a calculadora, contexto da passiva) da viga protendida escolhida na planta, já
-        processada no global (processa as vigas se preciso); None sem viga protendida escolhida."""
+        processada no global (processa as vigas se preciso); None sem viga protendida escolhida. `viga_id` (R.15): a
+        viga pedida, em qualquer pavimento, no lugar da seleção."""
         from estructo.modelo import elementos as el
         e = self._edificio_de_trabalho()
-        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e is not None else None
+        pav = next((p for p in e.pavimentos if (any(v.id == viga_id for v in p.vigas) if viga_id else
+                                                p.id == self.pavimento_atual)), None) if e is not None else None
         if pav is None:
             return None
-        planta = self._planta_de_trabalho()
-        ids = list(planta.selecao if planta is not None else ()) + [t[3] for t in self._selecionados("viga")]
+        if viga_id:
+            ids = [viga_id]
+        else:
+            planta = self._planta_de_trabalho()
+            ids = list(planta.selecao if planta is not None else ()) + [t[3] for t in self._selecionados("viga")]
         viga = next((v for v in pav.vigas if v.id in ids and el.viga_protendida(v)), None)
         if viga is None:
             return None
@@ -5652,7 +5690,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # da viga avulsa importava o processamento inteiro das vigas, ~0,16 s na nuvem, sem usar)
         from estructo.protensao import vpro
         from estructo.vigas import processamento as pv
-        proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
+        proc = self.processamentos_vigas.get(pav.id)
+        if proc is None:
+            self.dimensionar_vigas(mostrar=False)
+            proc = self.processamentos_vigas.get(pav.id)
         vp = proc.vigas.get(viga.id) if proc is not None else None
         if vp is None or getattr(vp, "protensao", None) is None:
             self.statusBar().showMessage(f"{viga.nome}: sem o processamento da protensão "
@@ -5662,18 +5703,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return vpro.viga_do_modelo(vp.entrada, vp.protensao), {"entrada": vp.entrada, "esforco": vp.esforco,
                                                                 "par": par}
 
-    def abrir_calculadora_vpro(self):
+    def abrir_calculadora_vpro(self, viga_id: str | None = None):
         """W.10b: calculadora de viga protendida com o funcionamento do V-PRO (pedido do Eng. Rodrigo, 05/12/2026):
         a viga marcada como protendida escolhida na planta (geometria, cargas e esforços do processamento global) ou,
-        sem ela, a viga avulsa biapoiada."""
+        sem ela, a viga avulsa biapoiada. `viga_id` (R.15, «Abrir verificação»): só a viga pedida; sem o processamento
+        dela, None com o motivo na barra de estado."""
         from estructo_ui.janelas.calculadora_vpro import DialogoVigaAvulsa, JanelaCalculadoraVPro
         try:
-            do_modelo = self._viga_protendida_escolhida()
+            do_modelo = self._viga_protendida_escolhida(viga_id)
         except (AttributeError, KeyError, ValueError) as erro:   # sem planta ou seleção: segue para a avulsa
             self.statusBar().showMessage(str(erro), 5000)
             do_modelo = None
         if do_modelo is not None:
             viga, passiva = do_modelo
+        elif viga_id:
+            return None
         else:
             d = DialogoVigaAvulsa(self)
             if not d.exec():
@@ -5896,6 +5940,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            for v in self._vistas_3d():
+                v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
+            for x in self.janelas_3d:
+                if shiboken6.isValid(x):
+                    x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
@@ -6339,8 +6388,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.mudar_layers = lambda acao, ids=None, ed=e: self.layers.aplicar(acao, ids, ed)          # MET.26
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
+        janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         janela.ligar_propriedades(self.inspector)                              # MET.27
         janela.propriedades.aplicado.connect(self._aplicar_propriedades)
@@ -6351,6 +6402,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
+
+    def menu_da_vista_de_trabalho(self, janela, ident: str) -> QMenu:
+        """MET.30: o botão direito numa peça da vista de trabalho ou do 3D dela: o desenho da peça e o conjunto."""
+        if ident not in janela.selecao:
+            janela.definir_selecao(frozenset({ident}))
+            janela.elementoClicado.emit(ident, False)
+        menu = QMenu(janela)
+        menu.setObjectName("menuVistaTrabalho")
+        self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        if self.conjuntos.tem_aco():
+            menu.addMenu(self.conjuntos.menu(menu))
+        return menu
 
     def soldar_pecas(self):
         """MET.25: as peças de aço selecionadas, soldadas num conjunto, numa peça composta ou na obra."""
@@ -6390,6 +6453,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)
         janela.show()
         return janela
+
+    def abrir_exportar_cnc(self, marcas=()):
+        """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
+        from estructo_ui.janelas import exportar_cnc
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        return exportar_cnc.abrir(self.projeto, e, self, marcas)
 
     def abrir_nos_e_barras(self):
         """MET.20g: a estrutura inteira em 3D, para lançar por nós e barras; aproveita a janela que já está aberta."""

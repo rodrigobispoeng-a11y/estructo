@@ -42,11 +42,20 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.fechamento", "Fechamento", "macro_fechamento",
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
+                            _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
+                               palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
+                                         "parafuso", "graute", "macro", "Advance Steel")),
+                            _g("metalica.ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto",         # MET.29
+                               palavras=("dimensionar", "grupo", "esforços", "calculadora", "conexão", "nó", "elementos finitos", "CYPE Connect")),
+                            _p("metalica.importar_ligacoes", "Importar ligações", "importar_ligacoes",
+                               palavras=("3D", "atualizar", "dimensionada", "detalhe", "conexão")),
                             _p("metalica.soldar", "Soldar peças", "soldar_pecas",                              # MET.25
                                palavras=("solda", "conjunto", "composta", "chapa", "fábrica", "multiple part", "weld")),
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
+                               palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
                                palavras=("filtro", "anexadas", "soldadas", "assembly", "vermelho", "fábrica")),
                             _p("metalica.isolar_conjunto", "Isolar conjunto", "isolar", palavras=("filtro", "só o conjunto", "esconder")),

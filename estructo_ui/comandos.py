@@ -15,6 +15,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from estructo_ui.ribbon import ABA_VER, COMANDOS_EM_VARIAS_ABAS, CONTEXTUAIS, ETAPAS, AbaRibbon
 from estructo_ui.tema.qt import icone
 from estructo.cargas.biblioteca import normalizar
+from estructo.estilo3d import EXIBICOES
 
 
 FORA_DAS_ETAPAS = 0   # Arquivo, barra superior, barra de estado, aba Ver e abas contextuais
@@ -129,6 +130,8 @@ ATALHOS_PADRAO["ver.area_maxima"] = "F11"
 ATALHOS_PADRAO["programa.ajuda"] = "F1"     # como no Windows: a ajuda do comando sob o mouse
 ATALHOS_PADRAO["ver.plotagem"] = "Ctrl+P"          # pedido de 11/11/2026: visualização de plotagem
 ATALHOS_PADRAO["ver.verificacao"] = "Ctrl+Shift+V"   # J.14b: estado verificação do esquema de plotagem
+# 25/12/2026 (cartão do Eng. Rodrigo): estilos de exibição do 3D em sequência; F1, F2, F4 e F5 já têm dono
+ATALHOS_PADRAO.update({f"ver.exibicao_{k}": f"Shift+F{n}" for n, k in enumerate(EXIBICOES, 1)})
 # Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.
 APELIDOS = {
     "vigas.lancar": "modelagem.viga",

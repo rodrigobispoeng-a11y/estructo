@@ -16,6 +16,7 @@ from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
@@ -82,6 +83,7 @@ class PainelNos(QFrame):
     mover = Signal(object)
     copiar = Signal()
     copiaMudou = Signal()
+    criarLigacao = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -151,6 +153,10 @@ class PainelNos(QFrame):
         self.botao_aplicar = QPushButton("Aplicar", default=True, enabled=False)
         self.botao_aplicar.clicked.connect(self.aplicarNo)
         coluna.addWidget(self.botao_aplicar)
+        coluna.addWidget(_titulo("Ligação"))              # MET.29
+        self.botao_ligacao = QPushButton("Criar ligação", toolTip="Abre a calculadora com os perfis e os esforços deste nó")
+        self.botao_ligacao.clicked.connect(self.criarLigacao)
+        coluna.addWidget(self.botao_ligacao)
         return self.do_no
 
     def _parte_das_barras(self) -> QWidget:
@@ -263,6 +269,7 @@ class Modo3D:
         self.quadro_3d = Quadro3D()
         self.quadro_3d.pontosMarcados.connect(self._pontos_marcados_3d)
         self.quadro_3d.pecaClicada.connect(self._peca_clicada_3d)
+        self.quadro_3d.menuPedido.connect(self.menuPedido)
         self.quadro_3d.nosEscolhidos.connect(self._nos_escolhidos)
         self.quadro_3d.janelaEscolheu.connect(self._janela_escolheu)
         self.quadro_3d.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
@@ -278,6 +285,7 @@ class Modo3D:
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
         self.painel_nos.copiar.connect(self.copiar_escolhidas)
         self.painel_nos.copiaMudou.connect(self._previa_da_copia)
+        self.painel_nos.criarLigacao.connect(self.ligar_nos)
         self.painel_nos.hide()
 
     def _olhares(self) -> QWidget:
@@ -331,7 +339,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
@@ -379,6 +387,9 @@ class Modo3D:
 
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
+        if self.tipo_da_ligacao:
+            self._pecas_da_ligacao(ids, True)
+            return
         if not ids:
             self._nos_escolhidos(pontos, somando)
             return
@@ -424,6 +435,11 @@ class Modo3D:
         pontos = list(self.painel_nos.pontos)
         return self._fazer(lambda: nm.definir(self.edificio, pontos, **self.painel_nos.valores()),
                            "Nó atualizado." if len(pontos) == 1 else f"{len(pontos)} nós atualizados.")
+
+    def ligar_nos(self) -> None:
+        """MET.29: a ligação dos nós escolhidos, na calculadora."""
+        escolhidos = [n for n in self.quadro_3d.conteudo.nos if any(math.dist(n.ponto, p) <= nm.MESMO_NO for p in self.painel_nos.pontos)]
+        self.ligacoes_do_projeto.do_no(escolhidos, self.painel_nos.botao_ligacao)
 
     def mover_no(self, ponto, destino) -> bool:
         if not self._fazer(lambda: nm.mover_no(self.edificio, ponto, destino), "Nó movido."):

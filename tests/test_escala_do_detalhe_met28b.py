@@ -272,3 +272,17 @@ def test_o_nome_da_vista_traz_a_escala_nova(obra):
     cm.aplicar(e, cm.alterar(e, v.id, nome="Detalhe 01 1:10"))
     cm.aplicar(e, ms.trocar(e, p.criterios, v.documento_id, 5, p.criterios_pranchas))
     assert _vista(e, "Detalhe 01").nome == "Detalhe 01 1:5"
+
+
+def test_peca_simples_tem_a_escala_dela(obra):
+    """MET.30: o desenho só do perfil troca de escala sem mudar o do conjunto, e o contrário."""
+    p, e = obra
+    marca = next(d.nome for d in e.documentos if d.aplicacao.get("tipo_peca", d.nome).startswith("V") and "marca" in d.aplicacao)
+    e.documentos.append(md.peca_simples(e, p.criterios, marca))
+    antes = _doc(e, marca).escala
+    n = 15 if antes != 15 else 20
+    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, f"Perfil {marca}").id, n))
+    assert (_doc(e, f"Perfil {marca}").escala, _doc(e, marca).escala) == (n, antes)
+    assert _doc(e, f"Perfil {marca}").aplicacao["peca_simples"]
+    cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
+    assert (_doc(e, f"Perfil {marca}").escala, _doc(e, marca).escala) == (n, antes)

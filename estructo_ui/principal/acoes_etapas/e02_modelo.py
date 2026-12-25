@@ -13,9 +13,13 @@ ACOES = (
     ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),
     ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
     ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
+    ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("Chapa de topo")),  # MET.28
+    ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
+    ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
     ("metalica.soldar", "soldar_pecas"),  # MET.25
     ("metalica.separar", "separar_pecas"),
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
+    ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
     ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
     ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
     ("metalica.ocultar_conjunto", lambda j: j.conjuntos.ocultar()),

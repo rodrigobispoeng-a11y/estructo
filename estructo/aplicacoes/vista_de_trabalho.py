@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.pecas_de_aco import lendo
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
@@ -136,7 +137,7 @@ def detalhes(edificio) -> list[Peca]:
 def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None) -> Conteudo:
     """`mostra`: Peca → False na que está em layer oculto (IU.LM1) ou oculta com o conjunto dela (MET.26)."""
     c = Conteudo(vista, referencias=referencias(edificio, vista))
-    solidos: dict[str, list] = {}
+    solidos = vigas_prontas(edificio)
     for p in pecas(edificio) if mostra is None else filter(mostra, pecas(edificio)):
         (xa, ya, da), (xb, yb, db) = vista.no_plano(p.a), vista.no_plano(p.b)
         if abs(da) <= profundidade and abs(db) <= profundidade:
@@ -154,8 +155,10 @@ def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: fl
         if situacao == "no plano" or reto:
             contorno, arestas = _corpo(edificio, p, vista, solidos)
         c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
-    for p in detalhes(edificio) if mostra is None else filter(mostra, detalhes(edificio)):
-        solidos[p.id] = _solidos(edificio, p)
+    das_chapas = [p for p in detalhes(edificio) if mostra is None or mostra(p)]
+    with lendo(edificio):
+        solidos.update((p.id, _solidos(edificio, p)) for p in das_chapas)
+    for p in das_chapas:
         ds = [vista.no_plano(q)[2] for s in solidos[p.id] for q in s.vertices]
         if ds and min(ds) <= profundidade and max(ds) >= -profundidade:
             contorno, arestas = _corpo(edificio, p, vista, solidos)
@@ -225,6 +228,12 @@ def solidos_da_peca(edificio, peca: Peca, guardados: dict) -> list:
             continue
         saida.append(s)
     return saida
+
+
+def vigas_prontas(edificio) -> dict[str, list]:
+    """Os sólidos de todas as vigas de aço numa leitura só, para começar o `guardados` de `solidos_da_peca`."""
+    from estructo.geometria.solidos_metalicos import das_vigas
+    return {i: s for i, s in das_vigas(edificio).items() if s}
 
 
 def _solidos(edificio, peca: Peca) -> list:

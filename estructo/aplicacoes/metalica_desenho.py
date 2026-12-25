@@ -70,6 +70,15 @@ def _criterio(edificio, criterios, chave: str):
     return valor_efetivo(chave, criterios, edificio.norma, edificio=edificio.id).valor
 
 
+def _obra(edificio, criterios, f: fb.Fabricacao) -> _Obra:
+    return _Obra(edificio, f, fb.regras(edificio, criterios), {}, _eixos(edificio, f), criterios)
+
+
+def _escalas(edificio, criterios) -> dict:
+    """As preferidas dos pilares e das vigas."""
+    return {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
+
+
 @dataclass
 class Obra:
     """A estrutura montada uma vez, para os desenhos, a prévia das vistas e a lista do «Gerar detalhamento»."""
@@ -90,7 +99,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Obra | Non
     f = f or fb.fabricacao(edificio, criterios)
     if not f.marcas:
         return None
-    o = _Obra(edificio, f, fb.regras(edificio, criterios), {}, _eixos(edificio, f), criterios)
+    o = _obra(edificio, criterios, f)
     cena = o.cena = mc.montar(edificio, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
@@ -119,7 +128,7 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     itens = inventario(obra)
     pedidos = [x for x in itens if escolha is None or x.nome in escolha.desenhos]
     docs = _montagem_pedida(obra, None if escolha is None else {x.nome for x in pedidos if x.grupo in (GRUPO_MONTAGEM, GRUPO_LIGACOES)})
-    escalas = {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
+    escalas = _escalas(edificio, criterios)
     for x in pedidos:
         if x.grupo == GRUPO_CONJUNTOS:
             k, m = x.dados
@@ -128,6 +137,9 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
         elif x.grupo == GRUPO_CHAPAS:
             k, c, marca = x.dados
             docs.append(mj.chapa(o, c, marca, k, _cabecalho, (limites or {}).get(CHAPAS)))
+    # a peça simples pedida no editor (MET.30) se refaz com a obra ou com o conjunto dela
+    simples = {d.aplicacao["marca"] for d in edificio.documentos if (d.aplicacao or {}).get("peca_simples")}
+    docs += _simples(o, escalas, simples if escolha is None else simples & escolha.desenhos, (limites or {}).get(CONJUNTOS))
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
         docs += [*([mj.simbologia()] if SIMBOLOGIA in quais else ()), *(_lista(o) if LISTA in quais else ())]
@@ -264,6 +276,16 @@ def _quadro_de_nos(bases, nos):
         _tabela(f, 0.0, y - 8.0 * f.mm, "QUADRO DE BASES", (("BASE", 14), ("QUANT.", 16)), [[f"{n:02d}", str(q)] for n, q in quantas],
                 f"TOTAL {len(bases)}")
     return _documento(f, QUADRO, LIGACOES, 999)
+
+
+def _simples(o: _Obra, escalas: dict, marcas, livre=None) -> list:
+    return [mj.conjunto(o, m, k, _cabecalho, escalas, livre, simples=True) for k, m in enumerate((*o.f.pilares, *o.f.vigas, *o.f.barras)) if m.marca in marcas]
+
+
+def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
+    """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
+    o = _obra(edificio, criterios, fb.fabricacao(edificio, criterios))
+    return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------

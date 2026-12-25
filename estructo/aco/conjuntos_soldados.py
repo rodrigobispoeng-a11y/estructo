@@ -37,7 +37,15 @@ def faces_do_perfil(c) -> list[np.ndarray]:
             if r0 <= a + 0.1 and r1 >= b - 0.1:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         contorno = _entre(secao, baixo, alto)
-        faces += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+        novas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+        for k, (s, meio) in enumerate(((c.s0, a), (c.s1, b)) if any(c.pontas) else ()):
+            n = c.pontas[k]
+            if n and s == meio:                              # MET.28: até o plano do corte, que passa pelo eixo onde a sobra começa
+                eixo = 0.0 if k == 0 else c.s1 - max(-(n[1] * u + n[2] * v) / n[0] for u, v in secao)
+                for f in novas:
+                    na_ponta = np.abs(f[:, 0] - s) < 1e-6
+                    f[na_ponta, 0] = eixo - (n[1] * f[na_ponta, 1] + n[2] * f[na_ponta, 2]) / n[0]
+        faces += novas
     return faces
 
 
@@ -234,6 +242,7 @@ class Montagem:
         self.soltas: Counter = Counter()             # ChapaExata → quantidade, das chapas sem solda de fábrica
         self.lugares_soltos: list[_Parte] = []
         self.parafusos: list[pd.ParafusoDetalhado] = []
+        self.formas: dict = {}                       # id da chapa do modelo → a forma dela
         self.substituidos: set[int] = set()          # id() dos lugares de um detalhamento lido que passaram a um conjunto daqui
 
     def juntas(self, a: str, b: str) -> bool:
@@ -287,6 +296,7 @@ class Montagem:
     def montar(self) -> None:
         chapas = {c.id: c for c in self.e.chapas_metalicas}
         partes = {i: _da_chapa(self.e, c) for i, c in chapas.items()}
+        self.formas = {i: p.chapa for i, p in partes.items()}
         da_trelica = {b.id: t for t in self.m.trelicas for _k, b in t.barras}
         usadas: set[str] = set()
         for c in self.conjuntos:

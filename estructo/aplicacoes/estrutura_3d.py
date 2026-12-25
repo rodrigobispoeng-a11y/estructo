@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.aplicacoes import vista_de_trabalho as av
+from estructo.geometria.pecas_de_aco import lendo
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import nos_metalicos as nm
 
@@ -132,7 +133,7 @@ class Estrutura:
 
 def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
     """`mostra`: Peca → False na que está em layer oculto (IU.LM1): ela sai com os nós que são só dela."""
-    pecas, guardados = av.pecas(edificio), {}
+    pecas, guardados = av.pecas(edificio), av.vigas_prontas(edificio) if com_perfis else {}
     nos, niveis = nm.nos(edificio, pecas), {}
     for i in edificio.instancias():
         niveis.setdefault(round(i.cota, 4), Nivel(i.nome, i.cota))
@@ -146,9 +147,10 @@ def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
         ficam = [k for k, n in enumerate(nos) if not n.pecas or ids.intersection(n.pecas)]
         pecas, nos, apoiam = vistas, [nos[k] for k in ficam], frozenset(i for i, k in enumerate(ficam) if k in apoiam)
     eixos = [(x.nome, *x.pontos) for x in edificio.eixos if len(x.pontos) == 2 and math.dist(*x.pontos) > 1e-6]
+    with lendo(edificio):
+        detalhes = [Item(p, _arestas(edificio, p, guardados)) for p in av.detalhes(edificio) if com_perfis and (mostra is None or mostra(p))]
     return Estrutura([Item(p, _arestas(edificio, p, guardados) if com_perfis else ()) for p in pecas], nos,
-                     sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam,
-                     [Item(p, _arestas(edificio, p, guardados)) for p in av.detalhes(edificio) if com_perfis and (mostra is None or mostra(p))])
+                     sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam, detalhes)
 
 
 def _arestas(edificio, peca, guardados) -> tuple:

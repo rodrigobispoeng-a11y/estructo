@@ -735,7 +735,10 @@ class _Viga:
                 d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco_de(g), marca=n, quantidade=g.qtd, tipo="reto",
                               comprimento_cm=g.comprimento, esquematico=True))
                 perna = _cm(g.perna)
-                d.texto(N_TEXTOS_ARMACAO, perna, ((xc + xp) / 2 + sx * dd - pd.largura(perna) / 2, y_cima + RETO_TEXTO))
+                wp = pd.largura(perna)
+                xq = (xc + xp) / 2 + sx * dd - wp / 2
+                d.texto(N_TEXTOS_ARMACAO, perna, (xq, y_cima + RETO_TEXTO))
+                self._textos_na_face.append((xq, xq + wp, y_cima + RETO_TEXTO, y_cima + RETO_TEXTO + T))
                 lg = _cm(g.largura)
                 ang = math.radians(45.0 if sx > 0 else -45.0)
                 ux, uy = math.cos(ang), math.sin(ang)
@@ -1099,7 +1102,9 @@ class _Viga:
                     if o[2] < y0 + T_SECAO and o[3] > y0 and xi < o[1] and o[0] < xi + w:
                         xi = o[1] + 0.1
                 self.d.texto(N_TEXTOS, t, (xi, y0), T_SECAO)
-                self._textos_na_face.append((xi, xi + w, y0, y0 + T_SECAO))
+                # na rampa o texto sobe com o começo dele e a linha da face com a própria abscissa: até w·|tan α| de diferença
+                desvio = w * abs(math.tan(getattr(self.ent, "inclinacao", 0.0)))
+                self._textos_na_face.append((xi, xi + w, y0 - desvio, y0 + T_SECAO + desvio))
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""

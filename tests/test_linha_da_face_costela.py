@@ -94,14 +94,15 @@ def _textos(doc, texto):
     return [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == texto]
 
 
-def test_linha_da_face_nao_cruza_a_secao_do_trecho():
+@pytest.mark.parametrize("inclinacao", [0.0, 0.11, -0.11, 0.2])
+def test_linha_da_face_nao_cruza_a_secao_do_trecho(inclinacao):
     """V109 e V126 da OBRA-2: no trecho curto, o «b/h» passa para a direita do símbolo do corte e chega à face. Trechos de
-    0,8 a 1,6 m com um corte no meio."""
+    0,8 a 1,6 m com um corte no meio, também em rampa."""
     m, na_face = vd.E / 100.0, 0
     for i in range(9):
         a = 0.8 + 0.1 * i
         viga = replace(_viga([0.0, a, a + 3.0], h=0.50), secoes=((-1.0, 0.20, 0.30), (a, 0.20, 0.50)),
-                       cortes_extras=((a / 2, "B"),))
+                       cortes_extras=((a / 2, "B"),), inclinacao=inclinacao)
         res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_biapoiada(20.0, a + 3.0),)), _par())
         doc = vd.documento(res, am.armar_viga(res), "V1")
         [t] = _textos(doc, "20/30")
@@ -124,3 +125,14 @@ def test_grampo_de_ancoragem_livre_da_linha_da_face_e_da_costela():
     assert _textos(doc, "25") and _cruzados(doc) == []
     [tracejada] = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == vd.N_COSTELA]
     assert [(t.pontos[0][1] - tracejada) / m for t in _textos(doc, "C=121")] == pytest.approx([0.18, 0.18], abs=1e-6)
+
+
+@pytest.mark.parametrize("face", [am.INFERIOR, am.SUPERIOR])
+@pytest.mark.parametrize("largura", [14, 20, 25, 35, 45])
+def test_valores_do_grampo_livres_da_linha_da_face(face, largura):
+    """A perna de trás anda com a largura: a face cai ora no valor da largura, ora no da perna («48»)."""
+    res, arm = _grampo()
+    arm.grampos_ancoragem = [replace(g, largura=largura, face=face) for g in arm.grampos_ancoragem]
+    arm.numerar()
+    doc = vd.documento(res, arm, "V1")
+    assert _textos(doc, "48") and _cruzados(doc) == []

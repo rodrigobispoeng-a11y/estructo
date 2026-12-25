@@ -6,6 +6,7 @@
   baixo descem até 3 mm no papel.
 - Medido: textos cruzados pela linha da face de 3 para 0 na OBRA-2 (124 vigas) e de 1 para 0 na OBRA-3 (94 vigas). Mudam 10 e 14 vigas; a armadura
   não muda.
-- Testes: `tests/test_linha_da_face_costela.py`, dois casos novos que falham na main.
+- Testes: `tests/test_linha_da_face_costela.py`, casos novos que falham na main.
+- Revisão independente: aprovada; dela saíram a seção do trecho em viga em rampa e o valor da perna do grampo de cima.
 - Fica na fila: a letra do corte de baixo sobre o nome do pilar («A» e «P29» na V801 da OBRA-2).
 - AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo nas capturas da V109, V126, V801 e V902.

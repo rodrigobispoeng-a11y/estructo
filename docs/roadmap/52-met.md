@@ -151,7 +151,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 **J. Perfis com a geometria real (pedido do Eng. Rodrigo, 25/12/2026)**
 
-- [ ] MET.33 [validação] Raios entre alma e mesa, mesa inclinada do U, pontas e dobras em toda representação dos perfis: 3D, vistas, cortes, folhas,
+- [x] MET.33 [validação] Raios entre alma e mesa, mesa inclinada do U, pontas e dobras em toda representação dos perfis: 3D, vistas, cortes, folhas,
   DXF, IFC e calculadoras (D-3450). Pronto com ok visual
 - [ ] MET.33b Tesouras paramétricas da cobertura (`trelicas_cobertura`) com os mesmos raios; na calculadora de ligação, a mesa inclinada do U e a
   ponta arredondada das abas

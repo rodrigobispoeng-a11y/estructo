@@ -14,4 +14,4 @@ Pedido do Eng. Rodrigo: «Sempre represente os perfis com geometria real incluin
 - Pendência: tesouras paramétricas da cobertura (`trelicas_cobertura`) ainda com cantos vivos, e, na calculadora de ligação, a mesa
   do U com espessura constante e as pontas das abas retas (MET.33b); raios do fabricante (D-3450).
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
+VALIDADO por Eng. Rodrigo em 25/12/2026: desenho aprovado.

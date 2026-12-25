@@ -136,7 +136,7 @@ def em_polegadas(texto: str) -> str:
 
 
 # --- as peças já detalhadas ---------------------------------------------------------------------------------------------
-def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set) -> set:
+def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: list) -> set:
     """Acrescenta o detalhamento à cena. Devolve os ids dos elementos que ele cobre."""
     cobre = set()
     cena.prefixo = cena.prefixo or d.prefixo
@@ -145,7 +145,7 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set) -> set:
         perfis = [np.vstack(x.faces) for x in peca.partes if x.tipo == pd.PERFIL and x.faces and x.nome == peca.partes[0].nome]
         s = np.concatenate(perfis)[:, 0] if perfis else np.zeros(1)
         for lugar in peca.lugares:
-            if lugar.elemento_id in fora:
+            if id(lugar) in sai:
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
             if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL:
@@ -168,8 +168,8 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, fora: set) -> set:
                     if destino is None:
                         destino = cena.lajes if alto < 0.05 * max(b.caixa[1][:2] - b.caixa[0][:2]) else cena.blocos
                     destino.append(b.movido(R, T))
-    for g in d.parafusos:
-        for x in g.lugares:
+    for g, lugares in dos_nos:
+        for x in lugares:
             cena.parafusos.append(Parafuso(np.array(x[:3], float), np.array(x[3:], float), g.diametro, g.comprimento, g.classe))
     return cobre
 
@@ -360,7 +360,7 @@ def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras) -> None:
 def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None) -> Cena:
     cena, cobre = Cena(), set()
     for d in edificio.detalhamentos_metalicos:
-        cobre |= _das_detalhadas(cena, d, pd.vencidos(edificio, d))
+        cobre |= _das_detalhadas(cena, d, *px.validas(edificio, d)[1:])
     if f is not None:
         _dos_criterios(cena, edificio, f, r, cobre)
     if r is not None:

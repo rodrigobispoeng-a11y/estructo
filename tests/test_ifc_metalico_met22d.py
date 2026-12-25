@@ -2,6 +2,7 @@
 oráculos são contas de mão com as medidas dele."""
 from __future__ import annotations
 
+import copy
 import math
 
 import ifc_metalico_sintetico as si
@@ -77,7 +78,6 @@ def test_as_pecas_exatas_conferem_com_a_conta(lido):
 
 
 def test_a_mesma_marca_com_decimos_de_diferenca_e_uma_peca_so(lido):
-    import copy
     e = copy.deepcopy(lido[0])
     d = e.detalhamentos_metalicos[0]
     pilar = next(p for p in d.pecas if p.elemento == pd.PILAR)
@@ -91,7 +91,6 @@ def test_a_mesma_marca_com_decimos_de_diferenca_e_uma_peca_so(lido):
 
 
 def test_elemento_mudado_volta_aos_criterios(lido):
-    import copy
     e = copy.deepcopy(lido[0])
     e.pavimentos[1].vigas[0].perfil = "W 360 × 44,6"
     cobertos, *_ = px.exatas(e)
@@ -161,3 +160,157 @@ def test_comando_cria_o_edificio_no_projeto(caminho, qtbot, monkeypatch):
     ruim.write_text("nada", encoding="utf-8")
     monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(ruim))
     assert not edificio_do_ifc.importar(j) and len(j.projeto.edificios) == n + 2
+
+
+# --- os casos da revisão independente --------------------------------------------------------------------------------
+def _lido_de(tmp_path, monta):
+    a = si._Arquivo()
+    monta(a)
+    a.f.write(str(tmp_path / "x.ifc"))
+    return la.edificio(str(tmp_path / "x.ifc"), "X")
+
+
+Z, X, Y = (0, 0, 1), (1, 0, 0), (0, 1, 0)
+W = "W310X38.70"
+
+
+def _pilar(a, x, marca="OB-PL1", perfil=W, props=None, secao=None):
+    a.corpo("IfcColumn", perfil, secao or si._i(), si.ALTURA, (x, 0, 0), Z, (0, -1, 0), si._marcas(marca, "OB-1", perfil, "A572-GR50") if props is None else props)
+
+
+def _viga(a, y=0.0, marca="OB-VG1", perfil=W, props=None, secao=None):
+    a.corpo("IfcBeam", perfil, secao or si._i(), 5690.0, (155, y, 2745), X, Y, si._marcas(marca, "OB-2", perfil, "A572-GR50") if props is None else props)
+
+
+def _portico(a, **k):
+    _pilar(a, 0, **k)
+    _pilar(a, si.VAO, **k)
+
+
+def test_o_detalhamento_anda_e_gira_com_o_edificio(lido):
+    """Giro de 90° em volta da origem e translação (1; 2): (x; y) vai a (1 − y; 2 + x)."""
+    e = copy.deepcopy(lido[0])
+    antes, f = repr(e), fb.fabricacao(e)
+    d = cm.transformar_edificio(e, 1.0, 2.0, math.pi / 2)
+    cm.aplicar(e, d)
+    det = e.detalhamentos_metalicos[0]
+    assert not pd.vencidos(e, det)
+    pilar = next(p for p in det.pecas if p.elemento == pd.PILAR)
+    velho = next(p for p in lido[0].detalhamentos_metalicos[0].pecas if p.elemento == pd.PILAR)
+    for novo, era in zip(pilar.lugares, velho.lugares):
+        # o giro é em volta do centro que o comando usa: compara-se com o pilar do modelo, que é a mesma reta
+        p = next(q for q in e.pilares if q.id == novo.elemento_id)
+        q0 = next(q for q in lido[0].pilares if q.id == novo.elemento_id)
+        assert (novo.origem[0] - 1000 * p.x, novo.origem[1] - 1000 * p.y) == pytest.approx(
+            (-(era.origem[1] - 1000 * q0.y), era.origem[0] - 1000 * q0.x), abs=0.01)
+        assert novo.eu == pytest.approx((-era.eu[1], era.eu[0], era.eu[2]), abs=1e-6)
+    viga = next(p for p in det.pecas if p.elemento == pd.VIGA).lugares[0]
+    # os parafusos continuam a 0 mm do eixo da viga, agora em y, e apontam ao longo dela
+    x0 = viga.origem[0]
+    assert sorted({round(x[0] - x0) for b in det.parafusos for x in b.lugares}) == [-50, 50]
+    assert all(abs(abs(x[4]) - 1.0) < 1e-6 for b in det.parafusos for x in b.lugares)
+    g = fb.fabricacao(e)
+    assert g.peso == pytest.approx(f.peso) and g.parafusos == f.parafusos and not g.bases
+    cm.reverter(e, d)
+    assert repr(e) == antes
+
+
+def test_o_que_estava_vencido_continua_vencido_depois_do_giro(lido):
+    e = copy.deepcopy(lido[0])
+    e.pavimentos[1].vigas[0].perfil = "W 360 × 44,6"
+    cm.aplicar(e, cm.transformar_edificio(e, 5.0, 0.0, 0.0))
+    assert pd.vencidos(e, e.detalhamentos_metalicos[0]) == {e.pavimentos[1].vigas[0].id}
+
+
+def test_parafusos_saem_com_a_viga_apagada(lido):
+
+    from estructo.aplicacoes import metalica_cena as mc
+    e = copy.deepcopy(lido[0])
+    e.pavimentos[1].vigas = []
+    f = fb.fabricacao(e)
+    assert not f.parafusos and not f.vigas and [m.quantidade for m in f.pilares] == [2]
+    inteira = mc.montar(lido[0], fb.fabricacao(lido[0]), fb.regras(lido[0]))
+    assert len(mc.montar(e, f, fb.regras(e)).pecas) < len(inteira.pecas)
+
+
+def test_viga_mudada_avisa_do_pilar_que_fica_com_o_detalhe_do_arquivo(lido):
+    e = copy.deepcopy(lido[0])
+    e.pavimentos[1].vigas[0].perfil = "W 360 × 44,6"
+    avisos = fb.fabricacao(e).avisos
+    assert any("agora seguem os critérios: V1." in a for a in avisos) and any("confira a ligação: P1, P2." in a for a in avisos)
+
+
+@pytest.mark.parametrize("s, marcas", [(4190.0, {"VG1": 2}), (2700.0, {"VG1": 1, "VG1-A": 1})])
+def test_chapa_em_outro_lugar_e_outra_peca(tmp_path, s, marcas):
+    """Duas vigas de 5.690 mm com a mesma marca e uma chapa de 10 mm em 1.500 (centro em 1.505). Virada de ponta a ponta e de lado, a segunda
+    com a chapa em 4.190 − 10 = 4.180 (centro 4.185 = 5.690 − 1.505) é a mesma peça; em 2.700 é outra."""
+    def monta(a):
+        _portico(a)
+        for y, x, lado in ((0.0, 1500.0, 1), (2000.0, s - (10.0 if s > 4000 else 0.0), -1)):
+            _viga(a, y)
+            a.corpo("IfcPlate", "PLATE 290x79x10", si._ret(290, 79), 10, (155 + x, y + 43 * lado, 2745), X, Z, si._marcas("OB-VG1", "OB-30", "PLATE 290x79x10", "A36"))
+    e, avisos = _lido_de(tmp_path, monta)
+    assert {m.marca: m.quantidade for m in fb.fabricacao(e).vigas} == marcas
+    assert any("VG1" in a for a in avisos) == (len(marcas) > 1)
+
+
+def test_chapa_com_o_furo_em_outro_lugar_e_outra_chapa(tmp_path):
+    def monta(a):
+        _portico(a)
+        for k, furos in enumerate(([(-100, 0), (100, 0)], [(-100, 0), (20, 0)], [(100, 0), (-20, 0)])):      # a 3.ª é a 2.ª virada
+            a.corpo("IfcPlate", "PLATE 300x200x12", si._ret(300, 200), 12, (1000 + 1000 * k, 900, 1000), Z, X, {}, furos, 21.0)
+    f = fb.fabricacao(_lido_de(tmp_path, monta)[0])
+    assert sorted(f.quantas[c] for c in f.chapas) == [1, 2] and len(set(f.chapas.values())) == 2
+
+
+@pytest.mark.parametrize("props", [{}, si._marcas("", "", W, "A572-GR50")])
+def test_arquivo_sem_marca_ganha_uma(tmp_path, props):
+    def monta(a):
+        _portico(a, props=props)
+        _viga(a, props=props)
+    e, avisos = _lido_de(tmp_path, monta)
+    f = fb.fabricacao(e)
+    assert [(m.marca, m.quantidade) for m in (*f.pilares, *f.vigas)] == [("PL1", 2), ("VG1", 1)]
+    assert any(a.startswith("3 peça(s) sem marca") for a in avisos)
+    p = Projeto(obra=Obra("Teste", autores=["Autor"]), edificios=[e])
+    cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
+    assert {"PL1", "VG1"} <= {d.nome for d in e.documentos}
+
+
+def test_so_pilares_e_perfil_fora_do_catalogo(tmp_path):
+    e, avisos = _lido_de(tmp_path, _portico)
+    assert [(p.x, p.lances[0].perfil) for p in e.pilares] == [(0.0, "W 310 × 38,7"), (6.0, "W 310 × 38,7")] and not avisos
+    assert [p.cota for p in e.pavimentos] == [pytest.approx(0.0), pytest.approx(3.0)]
+
+    def com_soldada(a):
+        _portico(a)
+        _viga(a, perfil="VS333X50", secao=si._i(333, 177, 7, 12))
+    e, avisos = _lido_de(tmp_path, com_soldada)
+    assert not e.pavimentos[1].vigas and any("VS333X50 (1)" in a for a in avisos)
+    assert "Avulsa" in {p.elemento for p in e.detalhamentos_metalicos[0].pecas}
+
+
+def test_fixador_desconhecido_e_corpo_sem_forma_dao_aviso(tmp_path):
+    def monta(a):
+        _portico(a)
+        for y in (-50, 50):
+            a.corpo("IfcMechanicalFastener", "M20x60 8.8", si._ret(30, 30), 60, (155, y, 2745), X, Y, {})
+        e = a.corpo("IfcPlate", "Chapa vazia", si._ret(30, 30), 5, (0, 0, 0), Z, X, {})
+        e.Representation = a.f.createIfcProductDefinitionShape(None, None, [a.f.createIfcShapeRepresentation(a.contexto, "Body", "Brep", [
+            a.f.createIfcFacetedBrep(a.f.createIfcClosedShell([]))])])
+    e, avisos = _lido_de(tmp_path, monta)
+    assert not fb.fabricacao(e).chapas
+    assert any("2 fixador(es)" in a and "M20x60 8.8" in a for a in avisos) and any("1 corpo(s) sem geometria" in a for a in avisos)
+
+
+def test_marca_dos_criterios_nao_repete_a_do_arquivo(tmp_path):
+    from estructo.modelo.barras_metalicas import BarraMetalica
+
+    def monta(a):
+        _portico(a)
+        a.corpo("IfcMember", "L76X76X6.3", si._ret(76, 76), 3000, (1000, 0, 500), (0.6, 0, 0.8), Y, si._marcas("OB-CV1", "OB-7", "L76X76X6.3", "A36"))
+    e, _ = _lido_de(tmp_path, monta)
+    e.barras_metalicas.append(BarraMetalica(nome="B1", perfil=next(n for n in pf.catalogo() if pf.perfil(n).forma == "L"), funcao="Contraventamento",
+                                            inicio=(0, 0, 0), fim=(6, 0, 2.9)))
+    marcas = [m.marca for m in fb.fabricacao(e).barras]
+    assert "CV1" in marcas and len(marcas) == len(set(marcas)) == 2

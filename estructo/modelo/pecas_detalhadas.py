@@ -120,6 +120,38 @@ def assinatura(edificio, elemento) -> str:
     return repr(dados)
 
 
+def transladar(d: DetalhamentoMetalico, dx: float, dy: float) -> None:
+    """O detalhamento inteiro anda (dx; dy), em m. As assinaturas quem refaz é `reassinar`."""
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem = (x.origem[0] + 1000 * dx, x.origem[1] + 1000 * dy, x.origem[2])
+    for q in d.parafusos:
+        q.lugares = [(x[0] + 1000 * dx, x[1] + 1000 * dy, *x[2:]) for x in q.lugares]
+
+
+def girar(d: DetalhamentoMetalico, centro, angulo: float) -> None:
+    """O detalhamento inteiro gira de `angulo` (rad) em volta do centro (m), em planta."""
+    c, s, cx, cy = math.cos(angulo), math.sin(angulo), 1000 * centro[0], 1000 * centro[1]
+
+    def dire(v):
+        return c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]
+
+    def ponto(p):
+        x, y, z = dire((p[0] - cx, p[1] - cy, p[2]))
+        return x + cx, y + cy, z
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem, x.es, x.eu = ponto(x.origem), dire(x.es), dire(x.eu)
+    for q in d.parafusos:
+        q.lugares = [(*ponto(x[:3]), *dire(x[3:6])) for x in q.lugares]
+
+
+def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalico, novos: dict) -> None:
+    """Os elementos andaram junto com o detalhe (`novos`: {id: elemento já no lugar novo}): o que valia continua valendo."""
+    fora = vencidos(edificio, antes)
+    depois.assinaturas = {i: assinatura(edificio, novos[i]) if i in novos and i not in fora else a for i, a in antes.assinaturas.items()}
+
+
 def vencidos(edificio, detalhamento) -> set[str]:
     """Ids dos elementos que mudaram ou saíram do modelo depois do detalhe."""
     atuais = {x.id: x for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas))}

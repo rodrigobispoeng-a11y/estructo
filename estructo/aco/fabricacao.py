@@ -19,6 +19,7 @@ from estructo.aco import ligacoes as lg
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
 PILAR, VIGA, BARRA, TRELICA = "Pilar", "Viga", "Barra", "Treliça"
@@ -851,8 +852,8 @@ class _Montador:
         usadas = {g[0] for g in self.grupos}
         for alvo, elemento, prefixo in ((f.pilares, PILAR, "PL"), (f.vigas, VIGA, "VG")):
             alvo += _marcar([x for x in self.prontos if x.elemento == elemento], lambda _x, p=prefixo: p, usadas)
-        f.barras += _marcar([x for x in self.prontos if x.elemento == BARRA], lambda x: PREFIXO_DA_FUNCAO.get(x.funcao, "BR"))
-        f.trelicas += _marcar(self.trelicas, lambda x: PREFIXO_DO_CONJUNTO[x.tipo])
+        f.barras += _marcar([x for x in self.prontos if x.elemento == BARRA], lambda x: PREFIXO_DA_FUNCAO.get(x.funcao, "BR"), usadas)
+        f.trelicas += _marcar(self.trelicas, lambda x: PREFIXO_DO_CONJUNTO[x.tipo], usadas)
         ordem = {p: k for k, p in enumerate((BASE, DE_TOPO, DE_LIGACAO, ENRIJECEDOR, ARRUELA))}
         for m in (*f.pilares, *f.vigas):
             for x in m.pecas:
@@ -870,6 +871,7 @@ class _Montador:
         self._juntar_as_exatas()
         for x in f.ligacoes:
             f.detalhes.setdefault(x.forma, len(f.detalhes) + 1)
+        self._avisar_dos_vencidos()
         f.avisos = list(dict.fromkeys(f.avisos))
         if f.trelicas or any(m.peca.eixo_a_eixo for m in f.barras):
             f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
@@ -878,6 +880,17 @@ class _Montador:
             f.avisos.append("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação "
                             "metálica» antes de fabricar.")
         return f
+
+    def _avisar_dos_vencidos(self) -> None:
+        """O elemento que mudou depois do detalhe do arquivo volta aos critérios; o vizinho dele continua com o do arquivo."""
+        nomes = {x.id: x.nome for x in (*self.e.pilares, *(v for p in self.e.pavimentos for v in p.vigas))}
+        fora = {nomes[i] for d in self.e.detalhamentos_metalicos for i in pd.vencidos(self.e, d) if i in nomes}
+        if fora:
+            self.f.avisos.append("mudaram no modelo depois do detalhe lido do IFC e agora seguem os critérios: " + ", ".join(sorted(fora)) + ".")
+        vizinhos = {nomes[x.apoio_id] for x in self.f.ligacoes if x.apoio_id in self.cobertos and x.apoio_id in nomes}
+        if vizinhos:
+            self.f.avisos.append("recebem viga detalhada pelos critérios, mas saem com as chapas e os furos do IFC; confira a ligação: "
+                                 + ", ".join(sorted(vizinhos)) + ".")
 
     def _juntar_as_exatas(self) -> None:
         """As já detalhadas na frente, com as marcas e as chapas do detalhamento delas."""

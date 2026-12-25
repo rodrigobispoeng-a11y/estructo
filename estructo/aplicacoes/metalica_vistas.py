@@ -268,7 +268,7 @@ class Ocupado:
             q = self._matriz("caixas")
             w = np.minimum(q[:, 2], x1) - np.maximum(q[:, 0], x0)
             h = np.minimum(q[:, 3], y1) - np.maximum(q[:, 1], y0)
-            v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / ((x1 - x0) * (y1 - y0)) + 3.0 * int(((w > 0) & (h > 0)).sum())
+            v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / max((x1 - x0) * (y1 - y0), 1e-9) + 3.0 * int(((w > 0) & (h > 0)).sum())
         if self.retas:
             v += int(_cruzam(_perto(self._matriz("retas"), c), c).sum())
         return v

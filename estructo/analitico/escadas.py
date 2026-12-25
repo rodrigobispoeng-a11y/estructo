@@ -20,6 +20,8 @@ K.9d4 (D-2801): as escadas em L, em U e helicoidal não são vigas biapoiadas. A
 o patamar) levam as reações da análise em cascas (`PontaEscada.especial`, `escadas_especiais.no_modelo`): a vertical e os
 momentos de eixo horizontal na grelha da cota; o empuxo e o momento de eixo vertical direto no pórtico (`cargas`).
 Com dois lances iguais é a reação da viga quebrada (metade do total em cada ponta de fora); hipótese, D-1428.
+VI.10e11 (D-3006): o patamar solto com dois lances que formam um L ou um U (`escadas_especiais.com_patamar`), também de plantas diferentes, sai
+da divisão da D-1428: as pontas de fora levam as reações da análise em cascas dos três juntos, com o empuxo, como na K.9d4.
 """
 from __future__ import annotations
 
@@ -54,6 +56,18 @@ class PontaEscada:
     patamares: tuple[tuple[str, float], ...] = ()   # (laje do patamar solto, fração do total dela) nesta ponta
     especial: bool = False                # K.9d4: a carga da ponta é a reação da análise em cascas, não uma fração
     rampa: bool = False                   # D-2912: a ponta de uma laje em rampa (`rampas.pes`); `escada_id` é o da laje
+    conjunto: NoConjunto | None = None    # D-3006: a ponta de fora de dois lances e um patamar solto; `especial` também
+
+
+@dataclass(frozen=True)
+class NoConjunto:
+    """D-3006: a escada que os dois lances e o patamar solto formam no motor em cascas e a ponta dela que este lance é."""
+    escada: object                        # `escadas_especiais.analise.EscadaEspecial`, sem as cargas
+    direita: bool
+    sentido: tuple[float, float]          # da subida do primeiro lance, na planta
+    ponta: str                            # "pe" ou "topo"
+    pecas: tuple[tuple[str, str, str, int], ...]    # (trecho do motor, id do elemento, planta, ocorrência)
+    nome: str
 
 
 def _grelhas(edificio) -> list[tuple[float, str, int, int]]:
@@ -128,24 +142,33 @@ def pontas(edificio, pelos_patamares: bool = True) -> list[PontaEscada]:
     return _pelos_patamares(edificio, saida)
 
 
+def patamares_por_planta(edificio, todas: bool = True, pontas_: list | None = None) -> tuple[list[PontaEscada], dict]:
+    """(pontas dos lances, {(planta, ocorrência): {laje do patamar solto: (contorno, cota)}}), das plantas com escada; sem `todas`, só a
+    primeira ocorrência de cada uma."""
+    pontas_ = pontas(edificio, pelos_patamares=False) if pontas_ is None else pontas_
+    pavs, saida = {p.id: p for p in edificio.pavimentos}, {}
+    for chave in dict.fromkeys((p.pavimento_id, p.ocorrencia) for p in pontas_ if not p.especial):
+        if not todas and chave[1] != 1:
+            continue
+        soltos, pav = patamares_soltos(edificio, *chave), pavs[chave[0]]
+        inst = next(x for x in edificio.instancias_de(pav.id) if x.indice == chave[1])
+        saida[chave] = {lj.id: ([tuple(map(float, q)) for q in pt.ler(lj, *chave).contorno], inst.cota - desnivel_do_nivel(pav, soltos[lj.id]))
+                        for lj in pav.lajes if lj.id in soltos}
+    return pontas_, saida
+
+
 def _pelos_patamares(edificio, saida: list[PontaEscada]) -> list[PontaEscada]:
-    """BOT.4 (D-1428): o lance que chega num patamar solto leva tudo à ponta de fora, com uma parte igual do patamar
+    """D-3006: os dois lances e o patamar solto que formam uma escada em L ou em U levam às pontas de fora as reações da análise dela. Nos
+    outros vale a BOT.4 (D-1428): o lance que chega num patamar solto leva tudo à ponta de fora, com uma parte igual do patamar
     por lance que chega nele. Lance com as duas pontas em patamar solto fica como está (metade em cada)."""
     from dataclasses import replace
-    contornos: dict[tuple[str, int], dict[str, list]] = {}
+    _p, contornos = patamares_por_planta(edificio, pontas_=saida)
+    saida = _dos_conjuntos(edificio, saida, contornos)
     sobre: dict[int, str] = {}                  # índice da ponta -> laje do patamar solto em que ela chega
     for i, p in enumerate(saida):
-        if p.especial:
+        if p.especial or p.fator == 0.0:
             continue
-        chave = (p.pavimento_id, p.ocorrencia)
-        if chave not in contornos:
-            soltos = patamares_soltos(edificio, *chave)
-            pav = next(x for x in edificio.pavimentos if x.id == p.pavimento_id)
-            inst = next(x for x in edificio.instancias_de(pav.id) if x.indice == p.ocorrencia)
-            contornos[chave] = {lj.id: ([tuple(map(float, q)) for q in pt.ler(lj, pav.id, p.ocorrencia).contorno],
-                                        inst.cota - desnivel_do_nivel(pav, soltos[lj.id]))
-                                for lj in pav.lajes if lj.id in soltos}
-        for laje_id, (poli, z) in sorted(contornos[chave].items()):
+        for laje_id, (poli, z) in sorted(contornos[(p.pavimento_id, p.ocorrencia)].items()):
             if abs(p.z - z) <= TOL_PATAMAR_Z and _dist_poligono(poli, list(p.pontos)) <= TOL_PATAMAR:
                 sobre[i] = laje_id
                 break
@@ -166,6 +189,31 @@ def _pelos_patamares(edificio, saida: list[PontaEscada]) -> list[PontaEscada]:
         novo[i] = replace(novo[i], fator=0.0)
         frac = 1.0 / chegam[(laje, saida[i].ocorrencia)]
         novo[j] = replace(novo[j], fator=1.0, patamares=novo[j].patamares + ((laje, frac),))
+    return novo
+
+
+def _dos_conjuntos(edificio, saida: list[PontaEscada], contornos: dict) -> list[PontaEscada]:
+    """D-3006: as pontas dos conjuntos de `escadas_especiais.com_patamar`: a do patamar sem carga e a de fora com a análise do conjunto."""
+    if not any(contornos.values()):
+        return saida
+    from dataclasses import replace
+
+    from estructo.escadas_especiais import analise as an
+    from estructo.escadas_especiais import com_patamar as cp
+    onde = {(p.escada_id, p.ocorrencia, p.ponta): i for i, p in enumerate(saida)}
+    novo = list(saida)
+    for c in cp.conjuntos(edificio, todas=True, lidos=(saida, contornos))[0]:
+        e = replace(c.com_os_apoios(), revestimento=0.0, acidental=1.0)
+        try:
+            an.validar(e)
+        except an.ErroEscada:
+            continue                             # fica na divisão da D-1428
+        (a, b), (pa, pb), (ka, kb) = c.ids, c.pavimentos, c.ocorrencias
+        pecas = (("Lance 1", a, pa.id, ka), ("Patamar", c.laje.id, c.pavimento.id, c.ocorrencia), ("Lance 2", b, pb.id, kb))
+        for i, k, de_fora, ponta in ((a, ka, "pé", "pe"), (b, kb, "topo", "topo")):
+            fora, dentro = onde[(i, k, de_fora)], onde[(i, k, "topo" if de_fora == "pé" else "pé")]
+            novo[dentro] = replace(novo[dentro], fator=0.0)
+            novo[fora] = replace(novo[fora], especial=True, conjunto=NoConjunto(e, c.direita, c.sentido, ponta, pecas, c.nome))
     return novo
 
 

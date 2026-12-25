@@ -14,7 +14,8 @@ Escadas em laje (Helicoidal, Em L, Em U), com largura b ≥ 5·h:
 - cortante sem estribos (19.4.1), à distância d das ligações (seção crítica de Pacoste e outros, 3.2), nas mesmas faixas, com o desconto da tração média da seção (NSd/Ac); fissuras (17.3.3.2);
 - armadura de cima dos lances (D-2728): com `passo` 2, uma barra sim, outra não corre o lance inteiro; as outras e as barras a mais das
   bordas param onde a malha que corre basta (faixas, seção inteira, cortante e fissuras), mais aℓ = 1,5·d (19.4.1) e ℓb;
-- flecha: a elástica da análise × Ecs·Ic/(EI)eq (Branson, 17.3.2.1.1, com a normal) × (1 + αf) (17.3.2.1.2).
+- flecha: a elástica da análise × Ecs·Ic/(EI)eq (Branson, 17.3.2.1.1, com a normal) × (1 + αf) (17.3.2.1.2); acima do limite, a rigidez
+  equivalente é a de cada trecho (D-3007).
 
 Escadas com viga (Balanço, Viga central): o degrau, balanço de largura p, com γn (13.2.4.1) e a carga de 2,5 kN no canto da
 ponta; a viga, com N, M, M lateral, V e T, e os 2,5 kN em cada degrau.
@@ -807,14 +808,15 @@ def vao_da_flecha(e: an.EscadaEspecial) -> float:
 
 
 def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
-    """A pior flecha elástica das combinações quase permanentes × o fator da seção mais fissurada, usado na escada toda."""
+    """A pior flecha elástica das combinações quase permanentes × o fator da seção mais fissurada, usado na escada toda. Se ela passa do
+    limite, a análise é refeita com cada trecho (lance ou patamar) na rigidez equivalente da seção mais fissurada dele (D-3007)."""
     nomes = ["G", *partes]
     f = _matriz(combinacoes(partes, "ELS", par.psi2), nomes)
     uz = np.tensordot(f, np.array([casos[c].deslocamentos[:, 2] for c in nomes]), axes=1)
     el = np.tensordot(f, np.array([casos[c].elementos for c in nomes]), axes=1)
-    fator = 1.0
+    fatores = dict.fromkeys(m.nomes, 1.0)
     for trecho, filas in zip(m.nomes, m.faixas):
-        h = e.espessura_de(trecho)
+        h, fator = e.espessura_de(trecho), 1.0
         for direcao in (1, 2):
             fx = _faixas(m, filas, el, direcao, r.faixa_de(trecho))
             for face in ("inferior", "superior"):
@@ -828,9 +830,15 @@ def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
                 for area, k in grupos:
                     parte = _Faixas({face: fx.m[face][:, k]}, fx.n[:, k], None, None)
                     fator = max([fator, *(fator_de_rigidez(a, b, 1.0, h, d, area, e.fck) for a, b in _pontos(parte, face, slice(None)))])
-    ai = float(max(0.0, -uz.min())) * fator
-    af = _alfa_f(par)
-    return Flecha("Escada", ai, ai * (1 + af), vao_da_flecha(e) / par.limite_flecha, fator, af)
+        fatores[trecho] = fator
+    elastica, fator, af = float(max(0.0, -uz.min())), max(fatores.values()), _alfa_f(par)
+    limite = vao_da_flecha(e) / par.limite_flecha
+    if elastica * fator * (1 + af) > limite + 1e-9 and min(fatores.values()) < fator:
+        _m, reduzidos = an.analisar(e, m, casos=nomes, reducao=fatores)
+        uz = np.tensordot(f, np.array([reduzidos[c].deslocamentos[:, 2] for c in nomes]), axes=1)
+        fator = float(max(0.0, -uz.min())) / elastica
+    ai = elastica * fator
+    return Flecha("Escada", ai, ai * (1 + af), limite, fator, af)
 
 
 # ------------------------------------------------------------------------------------------------- escadas com viga

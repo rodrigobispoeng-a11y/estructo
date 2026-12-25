@@ -318,7 +318,8 @@ def partes_da_acidental(e: EscadaEspecial, m: Malha) -> dict[str, set[int]]:
     return {c: ks for c, ks in saida.items() if ks}
 
 
-def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
+def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float, reducao: dict | None = None) -> list:
+    """`reducao`: {trecho: Ecs·Ic/(EI)eq}, a rigidez do trecho dividida por ele (17.3.2.1.1)."""
     saida = []
     parte = partes_da_acidental(e, m).get(caso)
     for nome, filas in zip(m.nomes, m.faixas):
@@ -327,7 +328,8 @@ def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
             nz = float(cs.eixos(np.array([m.nos[i] for i in m.cascas[k]]))[2][2])        # área em planta / área
             fora = k not in parte if parte is not None else caso == CASO_UM_LADO and m.nos[m.cascas[k][0]][1] < 0
             q = 0.0 if fora else planta
-            saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura_de(nome), carga=(0.0, 0.0, -(propria + q * abs(nz))),
+            saida.append(cs.Casca(m.cascas[k], mod / (reducao or {}).get(nome, 1.0), NU, e.espessura_de(nome),
+                                  carga=(0.0, 0.0, -(propria + q * abs(nz))),
                                   empenada=e.tipo == "Helicoidal", drilling=DRILLING))
     return saida
 
@@ -347,9 +349,9 @@ def _barras(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
                         j_retangulo(bv, hv), q=(0.0, 0.0, -q)) for i, j in zip(m.viga, m.viga[1:])]
 
 
-def _problema(e: EscadaEspecial, m: Malha, caso: str) -> nu.Problema:
+def _problema(e: EscadaEspecial, m: Malha, caso: str, reducao: dict | None = None) -> nu.Problema:
     mod = modulo(e)
-    p = nu.Problema(list(m.nos), _barras(e, m, caso, mod), cascas=_cascas(e, m, caso, mod))
+    p = nu.Problema(list(m.nos), _barras(e, m, caso, mod), cascas=_cascas(e, m, caso, mod, reducao))
     livre = (True, True, True, True, False, False) if m.viga else ARTICULADO        # na viga, Mx global trava a torção
     for nos, tipo in ((m.pe, e.apoio_pe), (m.topo, e.apoio_topo)):
         for n in nos:
@@ -360,13 +362,14 @@ def _problema(e: EscadaEspecial, m: Malha, caso: str) -> nu.Problema:
     return p
 
 
-def analisar(e: EscadaEspecial, malha: Malha | None = None, tamanho: float = 0.15, casos=None) -> tuple[Malha, dict]:
+def analisar(e: EscadaEspecial, malha: Malha | None = None, tamanho: float = 0.15, casos=None,
+             reducao: dict | None = None) -> tuple[Malha, dict]:
     """(malha, {caso: ResultadoCaso}) dos casos G, Q e, na Viga central, Q1, elásticos lineares; as combinações somam os casos
-    (`combinar`). `casos`: só estes, entre eles os de `partes_da_acidental`."""
+    (`combinar`). `casos`: só estes, entre eles os de `partes_da_acidental`. `reducao`: a de `_cascas`."""
     m = malha or gerar_malha(e, tamanho)
     saida = {}
     for caso in casos or ((*CASOS, CASO_UM_LADO) if e.tipo == "Viga central" else CASOS):
-        p = _problema(e, m, caso)
+        p = _problema(e, m, caso, reducao)
         r = nu.resolver(p)
         u = np.array(r.deslocamentos, float)
         el, forcas, total = [], [], 0.0

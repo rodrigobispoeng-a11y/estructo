@@ -29,17 +29,17 @@ class BarraUso(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setFixedSize(56, 8)
-        self.fracao = 0.0
+        self.fracao, self.cor = 0.0, None
 
-    def definir(self, fracao: float) -> None:
-        self.fracao = fracao
+    def definir(self, fracao: float, cor: str | None = None) -> None:
+        self.fracao, self.cor = fracao, cor
         self.update()
 
     def paintEvent(self, _evento) -> None:
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(CORES.borda))
         cheio = self.width() * max(0.0, min(1.0, self.fracao))
-        p.fillRect(QRectF(0, 0, max(1.0, cheio), self.height()), QColor(rr.cor_da_fracao(self.fracao)))
+        p.fillRect(QRectF(0, 0, max(1.0, cheio), self.height()), QColor(self.cor or rr.cor_da_fracao(self.fracao)))
 
 
 class CartaoResultado(QFrame):
@@ -108,7 +108,7 @@ class CartaoResultado(QFrame):
             rotulo.setText(x.rotulo)
             valor.setText(x.valor)
             if x.fracao is not None:
-                barra.definir(x.fracao)
+                barra.definir(x.fracao, x.cor)
             rotulo.show()
             valor.show()
             barra.setVisible(x.fracao is not None)

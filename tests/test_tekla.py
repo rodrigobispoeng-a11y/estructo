@@ -4,14 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio, arquivo, validar
+from estructo.modelo import Obra, Projeto, adicionar_edificio, arquivo, validar
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pm
-from estructo.modelo.elementos import LancePilar, Pilar, Viga
 from estructo.tekla import perfis as tp
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.receber import _coordenadas, tekla_para_edificio
-from tekla_de_mentira import leitura
+from tekla_de_mentira import edificio_metalico, leitura
 
 EXEMPLO = Path(__file__).parents[1] / "exemplos" / "Edificio-exemplo-completo.estr"
 
@@ -164,24 +163,6 @@ def _area(q):
 
 
 # --- aço ------------------------------------------------------------------------------------------------------------
-def _metalico():
-    base, topo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Mezanino", 4.0, 4.0, "Mezanino")
-    e = Edificio("OBRA-1", pavimentos=[base, topo])
-    for k, (x, y, a) in enumerate(((0, 0, 0.0), (6, 0, 0.0), (6, 5, math.pi / 2), (0, 5, math.pi / 2)), start=1):
-        e.pilares.append(Pilar(f"P{k}", x=float(x), y=float(y), angulo=a, nasce_pavimento_id=base.id, morre_pavimento_id=topo.id,
-                               lances=[LancePilar(topo.id, perfil="W 200 × 35,9")]))
-    topo.vigas = [Viga("V1", perfil="W 310 × 38,7", pontos=[(0.0, 0.0), (6.0, 0.0)]),
-                  Viga("V2", perfil="U 200 × 50 × 3,00", pontos=[(6.0, 5.0), (0.0, 5.0)], dfs=0.05),
-                  Viga("V3", perfil="U 200 × 50 × 3,00", pontos=[(0.0, 0.0), (0.0, 5.0)])]
-    e.barras_metalicas = [bm.BarraMetalica(f"B{k}", inicio=a, fim=b, perfil=p, angulo=g, funcao=f) for k, (a, b, p, g, f) in enumerate((
-        ((0.0, 0.0, 4.0), (3.0, 0.0, 5.0), "Ue 200 × 75 × 25 × 3,00", 0.0, "Banzo"),
-        ((6.0, 0.0, 4.0), (3.0, 0.0, 5.0), 'L 2" × 1/4"', 0.3, "Diagonal"),
-        ((3.0, 0.0, 5.0), (3.0, 5.0, 5.0), "U 200 × 50 × 3,00", 1.2, "Terça"),
-        ((0.0, 0.0, 0.0), (0.0, 5.0, 4.0), "TC 60,30 × 2,00", 0.0, "Contraventamento"),
-        ((6.0, 5.0, 4.0), (6.0, 0.0, 0.0), "TR 100 × 50 × 3,00", -0.5, "Contraventamento")), start=1)]
-    return e
-
-
 def _secao_no_espaco(b):
     """Os vértices do perfil na ponta do começo: o que a pessoa vê, sem depender do sentido nem do ângulo guardado."""
     _x, largura, altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)
@@ -190,7 +171,7 @@ def _secao_no_espaco(b):
 
 @pytest.mark.parametrize("identificada", (True, False))
 def test_ida_e_volta_do_aco(identificada):
-    e = _metalico()
+    e = edificio_metalico()
     novo, avisos = tekla_para_edificio(leitura(edificio_para_tekla(e), identificada))
     assert novo.tipo_estrutura == "Metálica" and [p.cota for p in novo.pavimentos] == [0.0, 4.0]
     for p, q in zip(e.pilares, sorted(novo.pilares, key=lambda q: q.nome)):
@@ -211,7 +192,7 @@ def test_ida_e_volta_do_aco(identificada):
 
 
 def test_o_que_nao_tem_correspondente_e_dito():
-    dados = leitura(edificio_para_tekla(_metalico()), identificada=False)
+    dados = leitura(edificio_para_tekla(edificio_metalico()), identificada=False)
     dados["outros"] = {"Reinforcement": 0, "BoltGroup": 12, "BaseWeld": 7}
     dados["pecas"].append({**dados["pecas"][0], "perfil": "PL10*200", "tipo_perfil": "B", "nome": "CHAPA"})
     _novo, avisos = tekla_para_edificio(dados)

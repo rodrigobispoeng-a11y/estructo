@@ -455,12 +455,12 @@ class _Leitura:
             for r, s in zip(retas, retas[1:]):
                 pontos.append(_cruzamento(r, s) or r[1])
             pontos.append(retas[-1][1])
-            inteiras = [q for q in grupo if q.secao == p.secao and abs(q.z1 - q.z0 - p.z1 + p.z0) < 0.005]     # sem as recortadas
-            zs = sorted((q for g in inteiras for q in (g.linha[0], g.linha[-1])), key=lambda q: math.dist(q[:2], pontos[0]))
-            a, b = zs[0], zs[-1]
             # dentro do trecho, a altura menor é só o recorte de uma viga que cruza: vale a peça mais longa
             maiores = [max(lista, key=lambda q: math.dist(q.linha[0], q.linha[-1])) for _k, lista in sorted(trechos.items())]
             p = maiores[0]
+            inteiras = [q for q in grupo if q.secao == p.secao and abs(q.z1 - q.z0 - p.z1 + p.z0) < 0.005]     # sem as recortadas
+            zs = sorted((q for g in inteiras for q in (g.linha[0], g.linha[-1])), key=lambda q: math.dist(q[:2], pontos[0]))
+            a, b = zs[0], zs[-1]
             if len({(round(q.secao[1], 3), round(q.secao[2], 3)) if q.concreto else q.secao for q in maiores}) > 1:
                 self.avisos.append(f"{p.nome}: trechos com seções diferentes; a viga ficou com a do primeiro.")
         viga = Viga(p.nome or "Viga", pontos=[tuple(q) for q in pontos])

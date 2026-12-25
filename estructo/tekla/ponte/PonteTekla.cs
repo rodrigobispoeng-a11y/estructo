@@ -58,7 +58,7 @@ class ErroDaPonte : Exception
 
 static class Executor
 {
-    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV";
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", FURO = "FURO ESTRUCTO";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
     public static void Rodar(string[] a)
@@ -406,7 +406,6 @@ static class Executor
                     Preencher(corte, c);
                     corte.Class = BooleanPart.BooleanOperativeClassName;
                     if (!corte.Insert()) { avisos.Add(S(d, "nome") + ": o Tekla recusou um furo."); continue; }
-                    corte.SetUserProperty(TIPO, "Furo");
                     BooleanPart b = new BooleanPart();
                     b.Father = p;
                     b.SetOperativePart(corte);
@@ -433,13 +432,13 @@ static class Executor
 
     static void TirarCortes(Part p)
     {
-        // só os furos que o Estructo pôs; os do usuário do Tekla ficam
+        // só os furos que o Estructo pôs, pelo nome (o Tekla não guarda propriedades do usuário no furo); os do usuário ficam
         var tirar = new List<BooleanPart>();
         ModelObjectEnumerator en = p.GetBooleans();
         while (en.MoveNext())
         {
             BooleanPart b = en.Current as BooleanPart;
-            if (b != null && b.OperativePart != null && Uda(b.OperativePart, TIPO) == "Furo") tirar.Add(b);
+            if (b != null && b.OperativePart != null && b.OperativePart.Name == FURO) tirar.Add(b);
         }
         foreach (BooleanPart b in tirar) b.Delete();
     }

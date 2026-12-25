@@ -33,8 +33,8 @@ def resumo(e):
 
 def main():
     if "--aco" in sys.argv:
-        from test_tekla import _metalico
-        e = _metalico()
+        from tekla_de_mentira import edificio_metalico
+        e = edificio_metalico()
     else:
         e = arquivo.abrir(sys.argv[1]).edificios[0]
     info = ponte.estado()
@@ -60,6 +60,8 @@ def main():
     (a, pa), (b, pb) = resumo(e), resumo(novo)
     for x, y in zip(a, b):
         print(x[:5], y[:5], "vigas iguais" if x[5] == y[5] else [q for q in zip(x[5], y[5]) if q[0] != q[1]][:3])
+    print([(q.nome, q.perfil, q.inicio, q.fim, round(q.angulo, 4)) for q in e.barras_metalicas])
+    print([(q.nome, q.perfil, q.inicio, q.fim, round(q.angulo, 4)) for q in novo.barras_metalicas])
     print("pilares iguais" if pa == pb else [q for q in zip(pa, pb) if q[0] != q[1]][:4])
 
 

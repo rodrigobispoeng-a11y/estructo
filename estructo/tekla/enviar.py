@@ -19,6 +19,7 @@ NOME = {"Bloco": "BLOCO", "Sapata": "SAPATA", "Estaca": "ESTACA", "Muro": "MURO"
         "VigaAlavanca": "VIGA ALAVANCA", "Tubulao": "TUBULAO"}
 FUNDACOES = ("Bloco", "Sapata", "Estaca", "VigaAlavanca", "Tubulao", "Tubulão")
 FORA = ("Cubeta", "Enchimento", "EPS", "Vigota")                         # vazios e enchimentos: a peça já sai com o furo
+FURO = "FURO ESTRUCTO"                                                    # o nome que a ponte reconhece ao atualizar
 FOLGA = 0.02                                                             # m: o corte passa das faces da peça
 FIO = 0.0005                                                             # m
 AREA_MINIMA = 1e-4                                                       # m²
@@ -42,7 +43,7 @@ def _placa(contorno, z0: float, z1: float, **dados) -> dict:
 
 
 def _cortes(poligonos, z0: float, z1: float, material: str) -> list[dict]:
-    return [_placa(c, z0 - FOLGA, z1 + FOLGA, nome="FURO", material=material) for c in poligonos if pg.area(c) > AREA_MINIMA]
+    return [_placa(c, z0 - FOLGA, z1 + FOLGA, nome=FURO, material=material) for c in poligonos if pg.area(c) > AREA_MINIMA]
 
 
 def _circulo(contorno) -> tuple[tuple[float, float], float] | None:
@@ -51,7 +52,8 @@ def _circulo(contorno) -> tuple[tuple[float, float], float] | None:
         return None
     c = pg.centroide(contorno)
     raios = [math.dist(c, q) for q in contorno]
-    return (c, 2 * max(raios)) if max(raios) - min(raios) < 0.005 * max(raios) else None
+    # o diâmetro pela área: o polígono da estaca é o de mesma área do círculo (D-81)
+    return (c, round(2 * math.sqrt(pg.area(contorno) / math.pi), 3)) if max(raios) - min(raios) < 0.005 * max(raios) else None
 
 
 def _caixa_girada(contorno, u) -> tuple[float, float, float, float]:

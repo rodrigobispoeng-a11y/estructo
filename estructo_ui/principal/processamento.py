@@ -2095,6 +2095,12 @@ class ProcessamentoMixin:
             CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
         return self._calculadora_furo_viga
 
+    def abrir_calculadora_perfil_metalico(self):
+        """MET.5: calculadora de barra de aço laminada, soldada ou tubular (NBR 8800:2024). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_perfil_metalico import CalculadoraPerfilMetalico
+        self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
+        return self._calculadora_perfil_metalico
+
     def abrir_conversor_unidades(self):
         """P.12e3: conversor de unidades, em janela própria. Nada entra no projeto."""
         from estructo_ui.janelas.conversor_unidades import ConversorUnidades

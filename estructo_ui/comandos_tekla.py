@@ -8,22 +8,55 @@ from estructo_ui.janelas.em_segundo_plano import executar
 from estructo_ui.janelas.tekla import DialogoTekla, nome_do_modelo
 
 NOTA_ATUALIZAR = ("Aplicar muda este edifício num passo só; Ctrl+Z desfaz. Depois, confira as cargas dos elementos novos e processe de novo.")
+NOTA_APAGADOS = "O que foi apagado no Tekla continua aqui: marque na lista os elementos que devem ser apagados neste edifício também."
 
 
 def pedir(j, modo: str, ponte, edificio=None):
-    """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla) ou None. Gancho dos testes."""
+    """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla, enviar as armaduras) ou None. Gancho dos testes."""
     dialogo = DialogoTekla(modo, ponte, edificio, j)
     dialogo.verificar()
     try:
-        return (dialogo.nome.text().strip(), dialogo.apagar.isChecked(), dialogo.substituir.isChecked()) if dialogo.exec() else None
+        if not dialogo.exec():
+            return None
+        return dialogo.nome.text().strip(), dialogo.apagar.isChecked(), dialogo.substituir.isChecked(), dialogo.armaduras.isChecked()
     finally:
         dialogo.deleteLater()
 
 
-def confirmar(j, titulo: str, linhas) -> bool:
-    """A lista do que vem do Tekla, com «Aplicar» e «Cancelar». Gancho dos testes."""
+def confirmar(j, titulo: str, plano) -> set[str] | None:
+    """A lista do que vem do Tekla, com «Aplicar» e «Cancelar»: os elementos marcados para apagar aqui também, ou None. Gancho dos testes."""
     from estructo_ui.janelas.consultas import JanelaResultadoConsulta
-    return bool(JanelaResultadoConsulta(titulo, linhas, NOTA_ATUALIZAR, j, confirmar="Aplicar").exec())
+    nota = f"{NOTA_APAGADOS}\n{NOTA_ATUALIZAR}" if plano.apagados else NOTA_ATUALIZAR
+    janela = JanelaResultadoConsulta(titulo, plano.linhas, nota, j, confirmar="Aplicar", marcar=plano.apagados,
+                                     sem_marcas=not plano.diferenca.vazia)
+    return janela.marcados() if janela.exec() else None
+
+
+def _guardar_pecas(j, e, registro: dict) -> None:
+    """TK.2b: as peças do edifício no Tekla ficam no projeto, para a próxima comparação; salvas com ele."""
+    if registro != e.ponte_tekla:
+        e.ponte_tekla = registro
+        j.projeto.registrar_alteracao()
+        j._alteracoes_fora_das_pilhas = True
+
+
+def _aplicar(j, e, diferenca, registro: dict) -> bool:
+    """A alteração e o registro das peças num Ctrl+Z só."""
+    from estructo_ui.desfazer import AlterarValor
+
+    def escrever(valor, e=e):
+        e.ponte_tekla = valor
+        if j.projeto is not None:
+            j.projeto.registrar_alteracao()
+    pilha = j.pilha_desfazer
+    pilha.beginMacro(diferenca.descricao)
+    feito = j._executar_dominio(diferenca)
+    if feito:
+        pilha.push(AlterarValor("Peças no Tekla", f"ponte_tekla:{e.id}", lambda: e.ponte_tekla, escrever, registro))
+    pilha.endMacro()
+    if not feito:                                            # recusada: a macro vazia não fica no Desfazer
+        pilha.undo()
+    return feito
 
 
 def importar(j, ponte=ponte_windows) -> bool:
@@ -84,19 +117,24 @@ def atualizar(j, ponte=ponte_windows) -> bool:
     except (OSError, ValueError, RuntimeError) as erro:
         c.mostrar_consulta(titulo, [("Não foi comparado", str(erro))], "O edifício não mudou.")
         return False
-    if plano.diferenca.vazia:
+    if plano.diferenca.vazia and not plano.apagados:
+        _guardar_pecas(j, e, plano.registro())
         c.mostrar_consulta(f"{titulo}: {e.nome}", plano.linhas, "O edifício não mudou.")
         return True
-    if not confirmar(j, f"{titulo}: {e.nome}", plano.linhas) or not j._executar_dominio(plano.diferenca):
+    marcados = confirmar(j, f"{titulo}: {e.nome}", plano)
+    if marcados is None or not _aplicar(j, e, plano.com_apagados(marcados), plano.registro(marcados)):
         return False
-    c.avisar(f"{titulo}: {plano.linhas[0][1]}. Ctrl+Z desfaz", 8000)
+    apagados = f", {len(marcados)} apagado(s)" if marcados else ""
+    c.avisar(f"{titulo}: {plano.resumo}{apagados}. Ctrl+Z desfaz", 8000)
     return True
 
 
 def enviar(j, ponte=ponte_windows) -> bool:
     """O edifício de trabalho no modelo aberto no Tekla: cria as peças ou atualiza as que o Estructo já tinha criado."""
+    from estructo.tekla import armaduras as arm
     from estructo.tekla.casar import casar
     from estructo.tekla.enviar import edificio_para_tekla
+    from estructo.tekla.vinculo import depois_do_envio, nova_marca, pecas_do_modelo
     c = j.comandos_modelador
     e = _edificio(j, "Enviar ao Tekla")
     if e is None:
@@ -106,21 +144,33 @@ def enviar(j, ponte=ponte_windows) -> bool:
         return False
     def criar(aviso):
         aviso(0, 0, "Preparando as peças…")
-        dados = edificio_para_tekla(e, ponte.catalogo(), _criterios(j, e))
+        catalogo = ponte.catalogo()
+        dados = edificio_para_tekla(e, catalogo, _criterios(j, e))
         if not dados["pecas"]:
             raise ValueError("O edifício ainda não tem peças para enviar.")
         aviso(0, 0, "Vendo o que já está no modelo…")
-        dados = casar(dados, edificio_para_tekla(e), ponte.ler(), substituir=pedido[2])
-        aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças…")
-        return dados, ponte.gravar({**dados, "apagar_sobras": pedido[1]})
+        lido, envio = ponte.ler(), nova_marca()
+        sem_catalogo = edificio_para_tekla(e)
+        dados = casar(dados, sem_catalogo, lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido))
+        if pedido[3]:
+            aviso(0, 0, "Preparando as armaduras…")
+            barras, avisos = arm.armaduras_do_edificio(e)
+            armaduras, mais = arm.armaduras_para_tekla(barras, sem_catalogo, catalogo)
+            armaduras, ficam = arm.nas_pecas_do_envio(armaduras, dados)
+            dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *mais, *ficam]}
+        com = f" e {arm.quantas(dados['armaduras'])} barras" if dados.get("armaduras") else ""
+        aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças{com}…")
+        feito = ponte.gravar({**dados, "apagar_sobras": pedido[1], "envio": envio})
+        return dados, feito, depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)
     try:
-        dados, feito = executar(criar, "Preparando as peças…", j, "Enviar ao Tekla", com_aviso=True)
+        dados, feito, registro = executar(criar, "Preparando as peças…", j, "Enviar ao Tekla", com_aviso=True)
     except (OSError, ValueError, RuntimeError) as erro:
         c.mostrar_consulta("Enviar ao Tekla", [("O envio não terminou", str(erro))],
                            "Confira o modelo no Tekla antes de salvá-lo.")
         return False
+    _guardar_pecas(j, e, registro)
     c.mostrar_consulta(f"Enviar ao Tekla: {e.nome}", resumo_envio(dados, feito),
-                       "O modelo ainda não está salvo: salve-o no Tekla (Ctrl+S). Para desfazer, feche o modelo sem salvar.")
+                       "O modelo ainda não está salvo: salve-o no Tekla (Ctrl+S), e o projeto aqui também. Para desfazer, feche o modelo sem salvar.")
     return True
 
 
@@ -133,6 +183,10 @@ def resumo_envio(dados: dict, feito: dict) -> list[tuple[str, str]]:
               ("Peças criadas", str(feito["criadas"])), ("Peças atualizadas", str(feito["atualizadas"]))]
     if dados.get("reconhecidas"):
         linhas.append(("Já estavam no Tekla", f"{dados['reconhecidas']}, feitas lá; {feito.get('secoes', 0)} mudaram de seção"))
+    armadas = feito.get("armaduras") or {}
+    if armadas.get("barras") or armadas.get("iguais"):
+        iguais = f"; {armadas['iguais']} peça(s) já estavam com as mesmas" if armadas.get("iguais") else ""
+        linhas.append(("Armaduras", f"{armadas['barras']} barras em {armadas['grupos']} grupo(s){iguais}"))
     if feito.get("apagadas"):
         linhas.append(("Peças apagadas", str(feito["apagadas"])))
     sobras = len(feito.get("fora_do_estructo", ())) - int(feito.get("apagadas") or 0)
@@ -142,6 +196,10 @@ def resumo_envio(dados: dict, feito: dict) -> list[tuple[str, str]]:
         nomes = dados["mudadas_no_tekla"]
         avisos.insert(0, f"Mudaram no Tekla depois do último envio e ficaram como estão lá: {', '.join(nomes[:20])}"
                          f"{f' e mais {len(nomes) - 20}' if len(nomes) > 20 else ''}. Traga as mudanças com «Atualizar pelo Tekla».")
+    if dados.get("apagadas_no_tekla"):
+        nomes = dados["apagadas_no_tekla"]
+        avisos.insert(0, f"Foram apagados no Tekla e não foram criados de novo: {', '.join(nomes[:20])}"
+                         f"{f' e mais {len(nomes) - 20}' if len(nomes) > 20 else ''}. Para apagá-los aqui também, use «Atualizar pelo Tekla».")
     if sobras > 0:
         avisos.append(f"{sobras} peça(s) enviadas antes pelo Estructo não estão neste edifício e continuam no Tekla.")
     return linhas + [(f"Aviso {k}", a) for k, a in enumerate(avisos, start=1)]

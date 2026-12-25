@@ -79,13 +79,18 @@ def momento_isostatico(ev, rpu=None) -> tuple[list[float], list[float]]:
     VI.10b3e (D-1664): RPU importada do TQS sem mudança (`protensao_lajes.forca_do_tqs`): P∞(x) ponto a ponto, a força
     que o EAGLPRO gravou no RPU-DAT, como o «ENGAST» do TQS (OBRA-3: My = P∞(x)·e(x) nas barras da V901).
     D-2595: nela, e(x) vem de retas entre os pontos da tabela do cabo, também como o «ENGAST» do TQS, e não da curva suave
-    da elevação."""
+    da elevação. D-2999: com a excentricidade gravada pelo TQS (medida do CG da seção dele), é ela que vale; a do CG da seção do
+    Estructo fica para a RPU importada antes disso."""
     p = ev.p_por_metro
     estacoes = [float(s) for s in ev.estacoes]
     from estructo.modelo import protensao_lajes as pl
     tqs = pl.forca_do_tqs(rpu) if rpu is not None else None
     if tqs is not None and len(tqs.get("x") or ()) >= 2 and len(tqs.get("pinf") or ()) == len(tqs["x"]):
         n_b = ev.n_adotado / ev.largura
+        if len(tqs.get("e") or ()) == len(tqs["x"]):          # D-2999: a excentricidade do próprio TQS
+            estacoes = sorted(set(estacoes) | {float(x) for x in tqs["x"] if estacoes[0] < x < estacoes[-1]})
+            return estacoes, [n_b * _interpolar_dentro(tqs["x"], tqs["pinf"], s) * _interpolar_dentro(tqs["x"], tqs["e"], s)
+                              for s in estacoes]
         pontos = [(float(q[0]) / 100.0, float(q[1]) / 100.0) for q in rpu.perfil]      # (s, z do cabo) em m
         xs, zs = [q[0] for q in pontos], [q[1] for q in pontos]
 
@@ -454,6 +459,8 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
     secoes = {s.id: s for s in snap.secoes}
     elos = [(*(q[:2] for q in _pontas(b, nos, offsets)), inercia_da_barra(secoes.get(b.secao_id)))
             for b in snap.barras if b.tipo == "elo_rigido"] if any(b.tipo == "grelha_laje" for b in snap.barras) else []
+    nervuradas = {str(b.origem[0].elemento_id) for b in snap.barras if b.tipo == "grelha_laje" and b.origem
+                  and getattr(secoes.get(b.secao_id), "forma", None) == "T_nervura"}
     for r in rpus:
         B = float(r.largura)
         itens = []
@@ -507,7 +514,8 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
         if not itens:
             continue
         na_faixa = _elos_na_faixa(eixo, B, elos) if rte is None else _elos_na_rte(rte, itens[0], elos)
-        soma = _SomaNaSecao(itens, viga_sempre=rte is None)
+        soma = _SomaNaSecao(itens, viga_sempre=rte is None, so_entre_barras=any(
+            b.tipo == "grelha_laje" and str(b.origem[0].elemento_id) in nervuradas for b, *_ in itens))
         for b, pa, pc, a_, c_, linha, inercia, (si, meio, sj) in itens:
             if b.tipo == "grelha_laje" and _sem_pe_como_tqs(r, pa, pc):       # D-2596
                 continue
@@ -527,9 +535,11 @@ class _SomaNaSecao:
     """D-2931: a soma das inércias das barras da faixa cortadas pela seção, por piso: a repetição do pavimento, não a cota
     do nó (o pilar de topo rebaixado leva o nó da viga). A linha de viga conta também onde ela não tem barra (D-1231: o
     trecho dentro do pilar), com a inércia maior dela; na RTE (`viga_sempre` falso) não: na OBRA-7 a soma no vão sem a viga é
-    o P·e inteiro só nas nervuras."""
+    o P·e inteiro só nas nervuras. D-3120: na laje nervurada (`so_entre_barras`) a linha de viga conta sem barra só entre as barras
+    dela (dentro do pilar), e não antes da primeira nem depois da última; na maciça segue a D-1231, medida no TQS."""
 
-    def __init__(self, itens, viga_sempre: bool = True):
+    def __init__(self, itens, viga_sempre: bool = True, so_entre_barras: bool = False):
+        self.so_entre_barras = so_entre_barras
         self.pisos: dict[int, tuple] = {}
         pisos: dict[int, list] = {}
         for b, _pa, _pc, _a, _c, linha, inercia, (si, meio, sj) in itens:
@@ -559,7 +569,8 @@ class _SomaNaSecao:
         x = s + math.copysign(1e-4, s_outra - s)         # logo dentro da barra
         (inicios, ate_i), (fins, ate_f), vigas = self.pisos[piso]
         total = ate_i[bisect.bisect_left(inicios, x)] - ate_f[bisect.bisect_left(fins, x)]
-        return total + sum(maior for maior, trechos in vigas if not any(lo < x < hi for lo, hi, _i in trechos))
+        return total + sum(maior for maior, trechos in vigas if not any(lo < x < hi for lo, hi, _i in trechos)
+                           and (not self.so_entre_barras or min(q[0] for q in trechos) < x < max(q[1] for q in trechos)))
 
 
 def _elos_na_faixa(eixo, B: float, elos) -> list[tuple[float, float, float, float, float]]:

@@ -1137,8 +1137,9 @@ class CorteDeSecao(CriarCorte):
         super().__init__(*args, **{"profundidade": -1.0, **opcoes})
 
     def _linha(self, doc, p) -> tuple | None:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
         v = pj.projecao_no_ponto(doc, p, 0.0)
-        if v is None:
+        if v is None or any(c["tipo"] == vp.PERSPECTIVA for c in pj.criadas(doc) if pj.CRIADA + c["id"] == v["nome"]):
             return None
         x0, y0, x1, y1 = v["caixa"]
         f = SOBRA_DO_CORTE_MM * doc.escala / 1000.0
@@ -1163,7 +1164,7 @@ class CorteDeSecao(CriarCorte):
         if len(self.pontos) == 1:
             linha = self._linha(doc, self.pontos.pop())
             if linha is None:
-                raise cd.ComandoRecusado("clique num ponto da peça, dentro de uma das vistas")
+                raise cd.ComandoRecusado("clique num ponto da peça, dentro de uma das vistas (menos a 3D)")
             self.pontos += linha
             return None
         return super()._depois_do_clique(doc, selecionados)

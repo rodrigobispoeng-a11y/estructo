@@ -11,6 +11,7 @@ from test_editor_metalica_met30b import (  # noqa: F401
     M,
     Sessao,
     _refeito,
+    _textos,
     folhas,
     galpao,
     pecas,
@@ -72,6 +73,60 @@ def test_mover_ao_longo_da_peca_leva_as_duas(galpao, folhas):  # noqa: F811
     m = antes["mesa 0"]
     assert s.vista("mesa 0")["caixa"] == pytest.approx([m[0] - 0.3, m[1], m[2] - 0.3, m[3]]) and s.vista("corte A")["caixa"] == antes["corte A"]
     assert len(s.acoes) == 1 and _refeito(e, p.criterios, s.gravado())[0].igual
+
+
+@pytest.mark.parametrize("escala", [2, 3, 4, 10, 20])
+def test_a_cota_acumulada_feita_a_mao_diz_o_mesmo(galpao, folhas, escala):  # noqa: F811
+    """Achado da revisão: 0, 50 e 100 mm saíam 0, 125 e 250, medidos pela vista do lado."""
+    s, (p, e) = Sessao(folhas["VG1"]), galpao
+    c = s.vista("mesa 0")["caixa"]
+    novos = s.usar("Cota acumulada", (c[0], c[1]), (c[0] + 0.05, c[1]), (c[0] + 0.1, c[1]), None, (c[0], c[1] - 0.05))
+    era = sorted(_textos(novos))
+    assert {"0", "50", "100"} <= set(era)
+    outros = {o.id for o in folhas["VG1"].objetos}
+    s.fazer(mp.alterar(s.doc, "mesa 0", escala=escala, escala_escrita=False))
+    dela = [o for o in s.doc.objetos if o.id not in outros]
+    assert sorted(_textos(dela)) == era and {o.id for o in dela} <= set(pj.da_vista(s.doc, "mesa 0"))
+    assert _refeito(e, p.criterios, s.gravado())[0].igual
+
+
+@pytest.mark.parametrize("peca,escala", [("PL3", 2), ("PL3", 3), ("PL2", 3), ("PL2", 4)])
+def test_a_caixa_da_chapa_fica_na_vista_dela(folhas, peca, escala):  # noqa: F811
+    s = Sessao(folhas[peca])
+
+    def onde(doc) -> list:
+        return [(x["marca"], pj._dona(doc.aplicacao, x)) for x in doc.aplicacao["pecas_no_desenho"]]
+    era = onde(s.doc)
+    s.fazer(mp.alterar(s.doc, "alma", escala=escala))
+    assert onde(s.doc) == era
+
+
+@pytest.mark.parametrize("peca", ["VG1", "PL3"])
+def test_as_vistas_ficam_no_lugar_e_o_resto_abre_espaco(galpao, folhas, peca):  # noqa: F811
+    s, (p, e) = Sessao(folhas[peca]), galpao
+    n, antes = s.doc.escala, mp.molduras(s.doc)
+    juntas = pj.vinculadas(s.doc, "alma")
+    s.fazer(mp.alterar(s.doc, "alma", escala=n * 0.8))
+    depois = mp.molduras(s.doc)
+    assert depois[juntas[0]][0] == pytest.approx(antes[juntas[0]][0], abs=1e-5) and depois[juntas[0]][3] == pytest.approx(antes[juntas[0]][3], abs=1e-5)
+    ids = {i for v in juntas for i in pj.da_vista(s.doc, v)}
+    outros = [q for o in s.doc.objetos if o.id not in ids and (q := mp._caixa_do(s.doc, o)) is not None]
+    caixas = [q for o in s.doc.objetos if o.id in ids and (q := mp._caixa_do(s.doc, o)) is not None]
+    assert not any(mp._cruzam(a, b) for a in [*caixas, *(s.vista(v)["caixa"] for v in juntas)] for b in outros)
+    assert _refeito(e, p.criterios, s.gravado())[0].igual
+
+
+def test_desenho_que_chega_desvinculado_se_alinha(folhas):  # noqa: F811
+    s = Sessao(folhas["VG1"])
+    s.fazer(pj.mover_vista(s.doc, "alma", 0.3, 0.0))
+    mp.ampliar(s.doc, "alma", 2.5)
+    s.fazer(mp.alterar(s.doc, "alma", escala=2))
+    a, b = (s.vista(n) for n in ("mesa 0", "alma"))
+    assert a["k"] == b["k"] == 2.5 and a["caixa"][0] == pytest.approx(b["caixa"][0], abs=1e-6)
+    s = Sessao(folhas["VG1"])
+    s.fazer(pj.mover_vista(s.doc, "alma", 0.3, 0.0))
+    s.fazer(pj.mover_com_as_vinculadas(s.doc, "alma", 0.0, -0.1))
+    assert s.vista("mesa 0")["caixa"][0] == pytest.approx(s.vista("alma")["caixa"][0], abs=1e-6)
 
 
 # --- o corte de seção (MET.30g) ------------------------------------------------------------------------------------------------

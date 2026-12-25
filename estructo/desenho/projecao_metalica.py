@@ -292,10 +292,11 @@ def mover_com_as_vinculadas(doc, nome: str, dx: float, dy: float) -> cd.Diferenc
     nomes = vinculadas(doc, nome)
     if len(nomes) < 2:
         return mover_vista(doc, nome, dx, dy)
+    caixas = {v["nome"]: v["caixa"] for v in projecoes(doc)}
     em_pe = next(v["eixo"] for v in projecoes(doc) if v["nome"] == nome) == "y"
     dela, novo, alterados = {n: da_vista(doc, n) for n in nomes}, copy.deepcopy(doc), []
     for n in nomes:
-        x, y = (dx, dy) if n == nome else (0.0, dy) if em_pe else (dx, 0.0)
+        x, y = (dx, dy) if n == nome else (0.0, dy + caixas[nome][3] - caixas[n][3]) if em_pe else (dx + caixas[nome][0] - caixas[n][0], 0.0)
         if x or y:
             dif = mover_vista(novo, n, x, y, dela[n])
             cd.aplicar(novo, dif)

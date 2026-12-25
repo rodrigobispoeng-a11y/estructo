@@ -307,13 +307,16 @@ def test_a_escala_vai_e_volta_sem_nada_mudar_de_lugar(galpao, folhas, nome):  # 
         x, y = s.vista(v)["caixa"][0], s.vista(v)["caixa"][3]
         for escala in (4 * n, n / 2, 2 * n):
             s.fazer(mp.alterar(s.doc, v, escala=escala, escala_escrita=False))
-            assert mr.originais(s.original, s.doc, s.acoes) == []
+            sairam = mr.originais(s.original, s.doc, s.acoes)
+            textos = {o.id: o.anotacao.texto for o in s.doc.objetos if o.anotacao is not None}                      # MET.30f: as notas embaixo só andam
+            assert all((x["anotacao"] is None or textos[x["id"]] == x["anotacao"]["texto"]) and x["id"] not in pj.vista_do_objeto(s.doc) for x in sairam)
             assert _refeito(e, p.criterios, s.gravado())[0].igual
         s.fazer(mp.alterar(s.doc, v, escala=n, escala_escrita=False))
         c = s.vista(v)["caixa"]
         if abs(c[0] - x) + abs(c[3] - y) > 1e-9:             # tinha ido para o lado
             for w in pj.vinculadas(s.doc, v):
                 s.fazer(pj.mover_vista(s.doc, w, x - c[0], y - c[3]))
+        assert mr.originais(s.original, s.doc, s.acoes) == []
         era = {o.id: [tuple(map(float, q)) for q in (o.primitiva or o.anotacao).pontos] for o in folhas[nome].objetos}
         for i, pontos in _lugares(s).items():
             assert pontos == [pytest.approx(q, abs=5e-6) for q in era[i]]

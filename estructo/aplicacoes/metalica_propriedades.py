@@ -10,7 +10,6 @@ import dataclasses
 import math
 import re
 from dataclasses import dataclass
-from itertools import pairwise
 from types import SimpleNamespace
 
 from estructo.aplicacoes import metalica_conjuntos as mj
@@ -31,6 +30,7 @@ DO_MODELO = "Propriedades da vista, refeita do modelo"
 _ESCALA = re.compile(r"ESCALA 1:([\d.,]+)")
 
 Caixa = tuple[float, float, float, float]
+Ponto = tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -401,36 +401,51 @@ def _ao_lado(doc, nome: str, antes: int) -> None:
         cd.aplicar(doc, pj.mover_vista(doc, n, dx, 0.0, dela[n]))
 
 
-def _presos(doc) -> dict[str, str]:
-    """De que vista é cada objeto desenhado à mão, para ele não mudar de dona enquanto as vistas crescem umas sobre as outras."""
-    donas = {i: v["nome"] for v in pj.projecoes(doc) if not v.get("apagada") for i in pj.da_vista(doc, v["nome"])}
-    gerados = set(doc.aplicacao.get("objetos") or ()) | set(pj.vista_do_objeto(doc))
-    return {o.id: donas.get(o.id, "") for o in doc.objetos if o.id not in gerados}
-
-
-def _espacar(doc, nomes, antes: dict[str, Caixa]) -> None:
-    """Entre uma moldura e a seguinte, a distância que havia."""
-    em_pe = next(v["eixo"] for v in pj.projecoes(doc) if v["nome"] == nomes[0]) == "y"
-    for a, b in pairwise(nomes):
-        c, d = moldura(doc, a), moldura(doc, b)
-        dx, dy = (c[2] + antes[b][0] - antes[a][2] - d[0], 0.0) if em_pe else (0.0, c[1] + antes[b][3] - antes[a][1] - d[3])
-        if abs(dx) + abs(dy) > 1e-9:
-            cd.aplicar(doc, pj.mover_vista(doc, b, dx, dy))
-
-
 def _mudar_a_escala(doc, nome: str, escala: float, escrita: bool) -> None:
-    """MET.30f: a vista gerada e as vinculadas na escala nova, no próprio `doc`."""
-    nomes, escritos, antes = pj.vinculadas(doc, nome), dict(doc.aplicacao.get("textos_das_vistas") or {}), molduras(doc)
-    presos = _presos(doc)
-    doc.aplicacao = {**doc.aplicacao, "textos_das_vistas": {**presos, **escritos}}
-    for n in nomes:
+    """MET.30f: a vista gerada e as vinculadas na escala nova, no próprio `doc`, começando no mesmo lugar ao longo da peça e com a distância de
+    papel que havia entre elas. O que está à direita e embaixo delas (cortes, notas) abre ou fecha o espaço."""
+    nomes, antes = pj.vinculadas(doc, nome), molduras(doc)
+    v = _projecao(doc, nome)
+    em_pe, era, contorno = v["eixo"] == "y", _uniao(antes[n] for n in nomes), _uniao(_projecao(doc, n)["caixa"] for n in nomes)
+    longe, dela = 10.0 + _uniao(_caixa_do(doc, o) for o in doc.objetos)[2], {n: pj.da_vista(doc, n) for n in nomes}
+    for k, n in enumerate(nomes):                            # cada uma sozinha, para nada feito à mão trocar de vista nem medir pela do lado
+        cd.aplicar(doc, pj.mover_vista(doc, n, round(longe * (k + 1) * 10.0), 0.0, dela[n]))
         ampliar(doc, n, doc.escala / escala)
-    _espacar(doc, nomes, antes)
-    for n in nomes:
         _escrever(doc, n, None, escala, escrita)
-    _espacar(doc, nomes, antes)
-    escritos = {i: n for i, n in doc.aplicacao["textos_das_vistas"].items() if i in escritos or i not in presos}
-    doc.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != "textos_das_vistas"} | ({"textos_das_vistas": escritos} if escritos else {})
+    ms, cs = {n: moldura(doc, n) for n in nomes}, {n: _projecao(doc, n)["caixa"] for n in nomes}
+    sobe = max(ms[n][3] - cs[n][3] for n in nomes)
+    alto, borda = era[3] - sobe, (era[0] if em_pe else era[3])                    # o texto novo não sobe no cabeçalho
+    dela = {n: pj.da_vista(doc, n) for n in nomes}
+    for k, n in enumerate(nomes):
+        m, c, a = ms[n], cs[n], nomes[k - 1]
+        if k:
+            borda += antes[n][0] - antes[a][2] if em_pe else antes[n][3] - antes[a][1]
+        passo = (borda - m[0], alto - c[3]) if em_pe else (v["caixa"][0] - c[0], borda - m[3])
+        cd.aplicar(doc, pj.mover_vista(doc, n, *(round(float(x), 6) for x in passo), dela[n]))            # como `deslocadas` o guarda
+        borda += m[2] - m[0] if em_pe else m[1] - m[3]
+    if v["eixo"] and "plano" not in v:                       # o corte ampliado vai para o lado (`_ao_lado`)
+        _abrir_espaco(doc, nomes, era, contorno, _uniao(_projecao(doc, n)["caixa"] for n in nomes))
+
+
+def _abrir_espaco(doc, nomes, era: Caixa, antes: Caixa, agora: Caixa) -> None:
+    """O que está à direita das vistas (`era`: a moldura delas) anda com a borda direita do contorno; o que está embaixo, com a de baixo."""
+    dx, dy, folga = round(float(agora[2] - antes[2]), 6), round(float(agora[1] - antes[1]), 6), (FOLGA_DA_MOLDURA_MM + 0.1) * doc.escala / 1000.0
+    donas = {v["nome"]: pj.da_vista(doc, v["nome"]) for v in pj.projecoes(doc) if not v.get("apagada")}
+    de_vista, dessas = {i for ids in donas.values() for i in ids}, {i for n in nomes for i in donas[n]}
+    fixas = [q for o in doc.objetos if o.id in dessas and (q := _caixa_do(doc, o)) is not None]
+
+    def passo(c: Caixa) -> Ponto | None:
+        p = (dx, 0.0) if c[0] >= era[2] - folga else (0.0, dy) if c[3] <= era[1] + folga else None
+        if p is None or abs(p[0]) + abs(p[1]) < 1e-9:
+            return None
+        ida = (c[0] + p[0], c[1] + p[1], c[2] + p[0], c[3] + p[1])
+        return None if any(_cruzam(ida, q) for q in fixas) and not any(_cruzam(c, q) for q in fixas) else p
+    for n, ids in donas.items():
+        if n not in nomes and (c := moldura(doc, n)) is not None and (p := passo(c)):
+            cd.aplicar(doc, pj.mover_vista(doc, n, *p, ids))
+    for o in [o for o in doc.objetos if o.id not in de_vista]:
+        if (c := _caixa_do(doc, o)) is not None and (p := passo(c)):
+            cd.aplicar(doc, cd.mover(doc, [o.id], *p))
 
 
 def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = None, escala_escrita: bool | None = None, refazer=None,
@@ -464,7 +479,7 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
             _ao_lado(novo, outra, _por_baixo(doc, outra) if any(v["nome"] == outra for v in pj.projecoes(doc)) else 0)       # a peça mais comprida pode chegar a ela
         return dataclasses.replace(mr._diferenca(doc, novo), descricao=DO_MODELO)
     trocas = {k: v for k, v in mostra.items() if v is not None and v != getattr(p, k)}
-    outra_escala = escala is not None and abs(float(escala) - p.escala) > 1e-9
+    outra_escala = escala is not None and any(abs(float(escala) - doc.escala / v["k"]) > 1e-9 for v in pj.projecoes(doc) if v["nome"] in pj.vinculadas(doc, nome))
     if outra_escala and not dd.ESCALA_MIN <= float(escala) <= dd.ESCALA_MAX:
         raise cd.ComandoRecusado(f"escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}")
     if trocas and not p.criada:
@@ -490,7 +505,7 @@ def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = No
             _mudar_a_escala(novo, nome, float(escala), escrita)
     if not p.criada and not outra_escala and escrita != p.escala_escrita:
         _escrever(novo, nome, None, p.escala, escrita)
-    if outra_escala:
+    if outra_escala and (p.criada or p.tipo != vp.VISTA):    # em volta das vistas ao longo da peça, o resto já abriu espaço
         _ao_lado(novo, nome, _por_baixo(doc, nome))
     dif = dataclasses.replace(mr._diferenca(doc, novo), descricao=DO_MODELO if p.criada and (outra_escala or trocas) else "Propriedades da vista")
     if not (dif.criados or dif.alterados or dif.apagados):

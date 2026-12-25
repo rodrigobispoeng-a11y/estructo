@@ -293,8 +293,13 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         if "perfil" not in campos and {"b", "h", "secoes_trecho"} & set(campos):
             raise ComandoRecusado(f"{obj.nome}: a seção é a do perfil {depois.perfil}; troque o perfil")
         el.sincronizar_perfil(depois)
-    if tipo == "BarraMetalica" and obj.transpasses and {"inicio", "fim"} & set(campos) and "transpasses" not in campos:     # MET.9i
-        depois.transpasses = bm.transpasses_na_nova_posicao(obj, depois.inicio, depois.fim)
+    if tipo == "BarraMetalica" and {"inicio", "fim"} & set(campos):       # MET.9i
+        for ponta in (depois.inicio, depois.fim):
+            if not (isinstance(ponta, (tuple, list)) and len(ponta) == 3
+                    and all(isinstance(c, (int, float)) and math.isfinite(c) for c in ponta)):
+                raise ComandoRecusado(f"{obj.nome}: a ponta da barra pede três números, x, y e z")
+        if "transpasses" not in campos:
+            depois.transpasses = bm.transpasses_na_nova_posicao(obj, depois.inicio, depois.fim)
     if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
         from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
         depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)
@@ -373,7 +378,7 @@ FORA_DA_COPIA = {
     "Sapata": {"origem", "angulo", "pilares", "sondagem"},         # P.6i1: como o bloco
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
-    "BarraMetalica": {"inicio", "fim"},
+    "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta

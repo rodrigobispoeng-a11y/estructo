@@ -47,16 +47,44 @@ def test_lados_diferentes_trocam_na_barra_invertida():
     p, e, t = _sobre_postes((6.0, 6.0))
     t.transpasses = ((6.0, 0.9, 0.5),)
     assert bm.transpasses_na_nova_posicao(t, t.fim, t.inicio) == ((6.0, 0.5, 0.9),)
-    girada = bm.transpasses_na_nova_posicao(t, (0.0, 0.0, 4.0), (0.0, 13.0, 4.0))        # outra direção: conta do início, que ficou
-    assert girada == ((6.0, 0.9, 0.5),) and math.isclose(t.comprimento, 12.0)
+    # vãos de 5 e 7 m, invertida e 2 m para o lado: o apoio passa a 7 m do novo início
+    t.transpasses = ((5.0, 0.9, 0.5),)
+    assert bm.transpasses_na_nova_posicao(t, (12.0, 2.0, 4.0), (0.0, 2.0, 4.0)) == ((7.0, 0.5, 0.9),)
+    # 2 m mais curta no início e 2 m para o lado: 5 − 2 = 3 m
+    assert bm.transpasses_na_nova_posicao(t, (2.0, 2.0, 4.0), (12.0, 2.0, 4.0)) == ((3.0, 0.9, 0.5),)
 
 
-def test_cortada_no_apoio_continua_verificada():
-    """De três vãos para dois: a linha que sobra tem um transpasse e é verificada como as outras."""
-    p, e, t = _sobre_postes((6.0, 6.0, 6.0), permanente=0.3)
-    cm.aplicar(e, cm.alterar(e, t.id, fim=(12.0, 0.0, 4.0)))
-    q = _verificar(p, e)["T1"]
-    assert not q.motivo and q.comprimento == pytest.approx(12.0) and any("6,00 + 6,00 m" in a for a in q.avisos)
+def test_levar_a_terca_de_lado_uma_ponta_por_vez():
+    """Tesouras em planos paralelos a cada 6 m: com uma ponta 3 m para o lado, a linha mede √(18² + 3²) = 18,248 m e o 1º apoio fica a um terço
+    dela, 6,083 m; com as duas, volta a 6 m."""
+    p, e, t = _sobre_postes((6.0, 6.0, 6.0))
+    terco = math.hypot(18.0, 3.0) / 3
+    for ponta, y, esperado in (("inicio", 3.0, terco), ("fim", 3.0, 6.0), ("fim", 0.0, terco), ("inicio", 0.0, 6.0)):
+        x, _y, z = getattr(t, ponta)
+        cm.aplicar(e, cm.alterar(e, t.id, **{ponta: (x, y, z)}))
+        t = next(b for b in e.barras_metalicas if b.id == t.id)
+        assert [s for s, _a, _d in t.transpasses] == pytest.approx([esperado, 2 * esperado], abs=1e-5)
+
+
+def test_ponta_arrastada_no_tekla():
+    from estructo.tekla import atualizar as at
+    p, e, t = _sobre_postes((6.0, 6.0, 6.0))
+    at._Plano._por(None, t, "pontas", ((6.0, 0.0, 4.0), (18.0, 0.0, 4.0)), "")
+    assert t.transpasses == ((6.0, 0.6, 0.6),)
+
+
+def test_pincel_nao_leva_o_transpasse():
+    """O apoio é do lugar da barra: o pincel não o leva para outra terça."""
+    assert "transpasses" in cm.FORA_DA_COPIA["BarraMetalica"]
+
+
+@pytest.mark.parametrize("ponta", ["x", (1.0, 2.0), (None, 0.0, 0.0), (math.inf, 0.0, 0.0)])
+def test_ponta_mal_escrita_e_recusada(ponta):
+    p, e, t = _sobre_postes((6.0, 6.0))
+    for transpasses in (t.transpasses, ()):
+        t.transpasses = transpasses
+        with pytest.raises(cm.ComandoRecusado, match="três números"):
+            cm.alterar(e, t.id, inicio=ponta)
 
 
 def test_ifc_leva_um_perfil_por_vao(tmp_path):

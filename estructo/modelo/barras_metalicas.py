@@ -109,21 +109,26 @@ def perfis_da_linha(b: BarraMetalica) -> list[tuple[float, float]]:
 
 
 def transpasses_na_nova_posicao(b: BarraMetalica, inicio, fim) -> tuple[tuple[float, float, float], ...]:
-    """Os transpasses de `b` com as pontas em `inicio` e `fim`. Encurtada ou esticada na mesma reta, cada um fica no lugar dele no espaço e sai o
-    que caiu fora; a que só mudou de lugar os leva junto. Na que mudou de direção, contam da ponta que ficou parada."""
+    """Os transpasses de `b` com as pontas em `inicio` e `fim`. Encurtada ou esticada, cada um fica no lugar dele no espaço e sai o que caiu
+    fora; a que só mudou de lugar os leva junto. Se ela muda de direção, a ponta que andou de lado continua no plano do apoio dela, e os outros
+    apoios guardam a proporção: é exato com as tesouras em planos paralelos, e levar uma ponta de cada vez volta às abscissas de partida."""
     L, novo = b.comprimento, math.dist(inicio, fim)
     if not b.transpasses or min(L, novo) < COMPRIMENTO_MINIMO:
         return b.transpasses
+    if math.dist(inicio, b.fim) + math.dist(fim, b.inicio) < math.dist(inicio, b.inicio) + math.dist(fim, b.fim) - _MESMO_PONTO:
+        return tuple(sorted((round(novo - s, 6), depois, antes) for s, antes, depois in transpasses_na_nova_posicao(b, fim, inicio)))    # invertida
+    if abs(novo - L) < 1e-6:
+        return b.transpasses
     x = [(q - p) / L for p, q in zip(b.inicio, b.fim)]
     s0, s1 = (sum((c - o) * u for c, o, u in zip(p, b.inicio, x)) for p in (inicio, fim))
-    na_reta = all(math.dist(p, [o + s * u for o, u in zip(b.inicio, x)]) <= _MESMO_PONTO for p, s in ((inicio, s0), (fim, s1)))
-    if na_reta and s1 < s0:                             # desenhada ao contrário
-        postos = [(s0 - s, depois, antes) for s, antes, depois in b.transpasses]
-    elif abs(novo - L) < 1e-6:
-        return b.transpasses
-    else:
-        desloca = s0 if na_reta else L - novo if math.dist(fim, b.fim) <= _MESMO_PONTO else 0.0
-        postos = [(s - desloca, antes, depois) for s, antes, depois in b.transpasses]
+    lado0, lado1 = (math.dist(p, [o + s * u for o, u in zip(b.inicio, x)]) for p, s in ((inicio, s0), (fim, s1)))
+    if novo - (s1 - s0) > 1e-6:                         # mudou de direção
+        s0 = 0.0 if abs(s0) <= lado0 else s0
+        s1 = L if abs(s1 - L) <= lado1 else s1
+        if s1 - s0 < COMPRIMENTO_MINIMO:
+            s0, s1 = 0.0, L
+    escala = novo / (s1 - s0)
+    postos = [((s - s0) * escala, antes, depois) for s, antes, depois in b.transpasses]
     return tuple(sorted((round(s, 6), min(antes, s), min(depois, novo - s)) for s, antes, depois in postos
                         if _MESMO_PONTO < s < novo - _MESMO_PONTO))
 

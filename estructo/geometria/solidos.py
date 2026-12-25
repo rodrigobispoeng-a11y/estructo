@@ -997,11 +997,20 @@ def solidos_da_tampa(edificio, piscina, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def _pilar_na_vista(edificio, pilar) -> list[Prisma]:
+    """MET.28: o pilar de aço sem o que a placa de base e a emenda cortam; o cálculo segue com os lances inteiros."""
+    prismas = solidos_do_pilar(edificio, pilar)
+    if not getattr(edificio, "ligacoes_metalicas", None):
+        return prismas
+    from estructo.geometria.solidos_metalicos import do_pilar
+    return do_pilar(edificio, pilar, prismas)
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
         if pilar.id == ident:
-            return solidos_do_pilar(edificio, pilar)
+            return _pilar_na_vista(edificio, pilar)
     for barra in edificio.barras_metalicas:                 # MET.20c
         if barra.id == ident:
             from estructo.geometria.solidos_metalicos import da_barra
@@ -1143,14 +1152,17 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     from estructo.prioridade import ceder                  # M11: noutra linha, cede a vez à tela entre pavimentos
     saida: dict[str, list[Prisma]] = {}
     for pilar in edificio.pilares:
-        saida[pilar.id] = solidos_do_pilar(edificio, pilar)
+        saida[pilar.id] = _pilar_na_vista(edificio, pilar)
     if edificio.barras_metalicas:                           # MET.20c
         from estructo.geometria.solidos_metalicos import da_barra
-        saida.update((b.id, da_barra(edificio, b)) for b in edificio.barras_metalicas)
+        from estructo.modelo.ligacoes_modelo import dos_perfis
+        ligadas = dos_perfis(edificio)
+        saida.update((b.id, da_barra(edificio, b, ligadas)) for b in edificio.barras_metalicas)
     if edificio.chapas_metalicas or edificio.parafusos_metalicos:            # MET.25
         from estructo.geometria import pecas_de_aco as pa
-        saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
-        saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
+        with pa.lendo(edificio):
+            saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
+            saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
     for pav in edificio.pavimentos:
         ceder()
         for v in pav.vigas:

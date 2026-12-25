@@ -23,6 +23,7 @@ from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.barras_metalicas import construir_barra
 from estructo.modelo.conjuntos_metalicos import construir_conjunto
+from estructo.modelo.ligacoes_modelo import construir_ligacao
 from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos, construir_solda
 from estructo.modelo.pecas_detalhadas import construir_detalhamento
 from estructo.modelo.nos_metalicos import construir_no
@@ -315,6 +316,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                                         for k, x in enumerate(e.get("parafusos_metalicos", []))],
                 "soldas_metalicas": [construir_solda(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].soldas_metalicas[{k}]"))
                                      for k, x in enumerate(e.get("soldas_metalicas", []))],
+                "ligacoes_metalicas": [construir_ligacao(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].ligacoes_metalicas[{k}]"))
+                                       for k, x in enumerate(e.get("ligacoes_metalicas", []))],
                 "detalhamentos_metalicos": [construir_detalhamento(x, lambda c, d, cam, i=i, k=k: _construir(
                                                 c, d, f"edificios[{i}].detalhamentos_metalicos[{k}]"))
                                             for k, x in enumerate(e.get("detalhamentos_metalicos", []))],

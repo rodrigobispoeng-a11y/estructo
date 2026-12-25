@@ -2048,8 +2048,14 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
         v.elementos = [pecas.get(i, i) for i in v.elementos]
     for s in getattr(edificio, "soldas_metalicas", ()):
-        s.id, s.principal = _novo_id(), pecas.get(s.principal, s.principal)
+        antigo, s.id = s.id, _novo_id()
+        pecas[antigo] = s.id
+        s.principal = pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]
+    from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
+    for x in getattr(edificio, "ligacoes_metalicas", ()):
+        x.id = _novo_id()
+        trocar_ids(x, pecas)
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
         d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}

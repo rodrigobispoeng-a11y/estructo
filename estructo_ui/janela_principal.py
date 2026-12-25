@@ -35,6 +35,7 @@ import shiboken6
 import estructo
 from estructo import funcionalidades as fn
 from estructo import versao as versao_programa
+from estructo.estilo3d import EXIBICOES
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
@@ -1339,6 +1340,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
 
+    def _teclas_da_exibicao(self) -> dict[str, str]:
+        return {k: self.registro.atalho(f"ver.exibicao_{k}") for k in EXIBICOES}
+
+    def definir_exibicao_3d(self, exibicao: str) -> bool:
+        """Estilo de exibição do 3D em uso: o que está sob o mouse ou com o foco; senão, o primeiro à mostra."""
+        from PySide6.QtWidgets import QApplication
+        vistas = [v for v in self._vistas_3d() if v.isVisible() and v.cena.edificio is not None]
+        vista = next((v for v in vistas if v.underMouse()), None) or next(
+            (v for v in vistas if v.isAncestorOf(QApplication.focusWidget() or v)), None) or next(iter(vistas), None)
+        if vista is None:
+            self.statusBar().showMessage("Abra a vista 3D para trocar o estilo", 4000)
+            return False
+        vista.definir_exibicao(exibicao)
+        self.statusBar().showMessage(f"3D: {EXIBICOES[exibicao][0]}", 3000)
+        return True
+
     def abrir_vista3d_em_janela(self, edificio=None):
         """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
         from estructo_ui.vista3d.janela import JanelaVista3D
@@ -1352,6 +1369,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         self.layers.ligar_3d(janela.vista)               # IU.LM1
+        janela.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         self._ligar_menu_do_3d(janela.vista)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
@@ -4397,13 +4415,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
         if edificio is not None and (motivo := self.layers.recusa(edificio, diferenca)):      # IU.LM1
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            diferenca = ajustar_lajes(edificio, diferenca)
+            diferenca = ajustar_ligacoes(edificio, ajustar_lajes(edificio, diferenca))          # MET.28: e as ligações das peças mudadas
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4425,6 +4444,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
         na pilha do pavimento dela (Ctrl+Z desfaz). Recusa sobe como `ComandoRecusado` e nada muda."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        from estructo.modelo.ligacoes_modelo import ajustar_ligacoes
         if self.projeto is None or self.historico is None:
             raise ComandoRecusado("nenhum projeto aberto")
         if self.modo_leitura:                          # G15.2: leitura e emissão (D-920)
@@ -4433,7 +4453,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is not None:
             if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
                 raise ComandoRecusado(motivo)
-            diferenca = ajustar_lajes(edificio, diferenca)
+            diferenca = ajustar_ligacoes(edificio, ajustar_lajes(edificio, diferenca))
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()
@@ -5915,6 +5935,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            for v in self._vistas_3d():
+                v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
+            for x in self.janelas_3d:
+                if shiboken6.isValid(x):
+                    x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()

@@ -37,7 +37,15 @@ def faces_do_perfil(c) -> list[np.ndarray]:
             if r0 <= a + 0.1 and r1 >= b - 0.1:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         contorno = _entre(secao, baixo, alto)
-        faces += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+        novas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+        for k, (s, meio) in enumerate(((c.s0, a), (c.s1, b)) if any(c.pontas) else ()):
+            n = c.pontas[k]
+            if n and s == meio:                              # MET.28: até o plano do corte, que passa pelo eixo onde a sobra começa
+                eixo = 0.0 if k == 0 else c.s1 - max(-(n[1] * u + n[2] * v) / n[0] for u, v in secao)
+                for f in novas:
+                    na_ponta = np.abs(f[:, 0] - s) < 1e-6
+                    f[na_ponta, 0] = eixo - (n[1] * f[na_ponta, 1] + n[2] * f[na_ponta, 2]) / n[0]
+        faces += novas
     return faces
 
 

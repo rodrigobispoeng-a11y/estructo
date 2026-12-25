@@ -27,9 +27,10 @@ from PySide6.QtGui import QAction, QColor, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
-from estructo.estilo3d import EstiloVisualizacao
+from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
+from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
                                                  PlanosDeCorte)
@@ -131,6 +132,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     caixaLivreCriada = Signal()              # 28/11/2026: os 2 cliques da caixa de corte livre criaram a caixa
+    exibicaoMudou = Signal(str)              # 25/12/2026: estilo de exibição (`estilo3d.EXIBICOES`)
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
@@ -449,6 +451,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
                     ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
                                                      "e estilos de visualização"),
+                    ("exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe ou só as ligações opacas"),
                     ("corte", "plano_corte", "Corte: plano pela face, planos em Z, X, Y e livre, caixa de corte e corte da planta"),
                     ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
@@ -485,6 +488,50 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.acao_menu_em_janela = menu.addAction("Janela própria", self.abrirEmJanela)
         self.acao_menu_em_janela.setToolTip(self.em_janela.toolTip())
         return menu
+
+    # --- estilo de exibição (pedidos do Eng. Rodrigo de 25/12/2026, como no Tekla) -----------------------------------
+    _menu_exibicao: QMenu | None = None
+
+    def menu_exibicao(self) -> QMenu:
+        """Os cinco estilos, com a tecla de cada um: o mesmo menu na barra flutuante e na da janela 3D."""
+        if self._menu_exibicao is not None:
+            return self._menu_exibicao
+        from PySide6.QtGui import QActionGroup
+        from estructo_ui.tema.qt import icone
+        menu = self._menu_exibicao = QMenu(self)
+        menu.setObjectName("menuExibicao3d")
+        menu.setToolTipsVisible(True)
+        grupo = QActionGroup(menu)
+        self.acoes_exibicao: dict[str, QAction] = {}
+        for chave, (rotulo, dica) in EXIBICOES.items():
+            acao = menu.addAction(icone(f"estilo_3d_{chave}"), rotulo)
+            acao.setObjectName(f"vista3d_exibicao_{chave}")
+            acao.setToolTip(dica)
+            acao.setCheckable(True)
+            acao.setChecked(chave == self.cena.exibicao)
+            acao.triggered.connect(lambda _c=False, k=chave: self.definir_exibicao(k))
+            grupo.addAction(acao)
+            self.acoes_exibicao[chave] = acao
+        self.mostrar_atalhos_da_exibicao({k: ATALHOS_PADRAO[f"ver.exibicao_{k}"] for k in EXIBICOES})
+        return menu
+
+    def mostrar_atalhos_da_exibicao(self, teclas: dict[str, str]) -> None:
+        """A tecla ao lado do nome; quem responde a ela é a janela (a ação com a tecla disputaria com o comando)."""
+        for chave, acao in self.acoes_exibicao.items():
+            tecla = teclas.get(chave, "")
+            acao.setText(EXIBICOES[chave][0] + (f"\t{tecla}" if tecla else ""))
+
+    def definir_exibicao(self, chave: str) -> None:
+        if chave == self.cena.exibicao:
+            return
+        self.cena.definir_exibicao(chave)
+        self.acoes_exibicao[chave].setChecked(True)
+        botao = self.botoes_flutuantes.get("exibicao")
+        if botao is not None and shiboken6.isValid(botao):       # a janela do 3D troca a barra flutuante pela dela
+            from estructo_ui.tema.qt import icone
+            botao.setIcon(icone(f"estilo_3d_{chave}"))
+        self.exibicaoMudou.emit(chave)
+        self.desenhar()
 
     def adicionar_opcoes_da_janela(self, titulo: str, opcoes: list[tuple[str, object]], atual, ao_escolher) -> QMenu:
         """Submenu no grupo Vista com opções da janela do editor (modelo de vista, lado da elevação), que saíram da
@@ -548,7 +595,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         menu_vis.addSeparator()
         estilos = menu_vis.addAction("Estilos de visualização…", lambda: self.pedirEstilos.emit(self))
         estilos.setToolTip(self.estilos.toolTip())
-        menus = {"vista": self._montar_menu_vista(), "visibilidade": menu_vis, "corte": self.corte.menu(),
+        menus = {"vista": self._montar_menu_vista(), "visibilidade": menu_vis, "exibicao": self.menu_exibicao(), "corte": self.corte.menu(),
                  "medir": self.medir.menu()}
         for chave, nome_icone, dica in self.GRUPOS_VISTA:
             botao(chave, nome_icone, dica, menus[chave])
@@ -1558,6 +1605,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         cena.cores = {k: tuple(float(c) for c in v) for k, v in e["cores"].items()}
         cena.renderer.definir_cores(cena.cores_efetivas())
         cena._avisar_visibilidade()
+        self.definir_exibicao(e["exibicao"])
         # corte: tudo desligado e o guardado ligado sem disparar os botões (que criariam um corte padrão)
         self._tirar_manipulador()
         self._desmarcar_planos()

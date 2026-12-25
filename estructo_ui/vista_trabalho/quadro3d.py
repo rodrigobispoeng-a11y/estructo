@@ -51,6 +51,7 @@ class Quadro3D(QWidget):
         self.ferramenta = qd.SELECIONAR
         self.rotulo_do_traco = None
         self.sem_nome: set[str] = set()
+        self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
         self.previa: list = []
         self.marcados: list = []
         self.apontado: e3.Apontado | None = None
@@ -76,7 +77,7 @@ class Quadro3D(QWidget):
     def definir_ferramenta(self, nome: str) -> None:
         if nome != self.ferramenta:
             self.ferramenta, self.marcados, self.apontado = nome, [], None
-        self.setCursor(Qt.CursorShape.ArrowCursor if nome == qd.SELECIONAR else Qt.CursorShape.CrossCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor if nome in qd.ESCOLHEM else Qt.CursorShape.CrossCursor)
         self.update()
 
     def largar_traco(self) -> bool:
@@ -127,7 +128,7 @@ class Quadro3D(QWidget):
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
-        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta != qd.SELECIONAR:
+        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
             self._botao = None
             self.apontar(ev.position(), ev.modifiers())
             if self.apontado is not None and not (self.ferramenta == MOVER and not self.marcados and self.apontado.tipo != "Nó"):
@@ -187,7 +188,7 @@ class Quadro3D(QWidget):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
-        self.apontado = None if self.ferramenta == qd.SELECIONAR else e3.apontar(
+        self.apontado = None if self.ferramenta in qd.ESCOLHEM else e3.apontar(
             self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
             preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and bool(self.marcados))
         self.cursorMudou.emit(self._texto_do_cursor())
@@ -295,6 +296,8 @@ class Quadro3D(QWidget):
     def _cor(self, x) -> QColor:
         if x.peca.id in self.selecao:
             return QColor(CORES.vermelho if self.em_conjunto else CORES.selecao_vista)
+        if x.peca.id in self.cores:
+            return QColor(self.cores[x.peca.id])
         return QColor(CORES.ambar if x.peca.tipo in av.DETALHES else CORES.petroleo if x.peca.tipo == "Barra" else CORES.texto_secundario)
 
     @property
@@ -321,8 +324,8 @@ class Quadro3D(QWidget):
         corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
-            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo), []).append(x)
-        for (dentro, _tipo), pecas in sorted(grupos.items()):
+            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
+        for (dentro, *_tipo), pecas in sorted(grupos.items()):
             cor = self._cor(pecas[0])
             corpos = [self._linhas[id(x)] for x in pecas if id(x) in self._linhas] if corpo else []
             if corpos:
@@ -497,7 +500,7 @@ class Quadro3D(QWidget):
 
     def _traco(self, p) -> None:
         a = self.apontado
-        if self.ferramenta == qd.SELECIONAR:
+        if self.ferramenta in qd.ESCOLHEM:
             return
         ultimo = self.ultimo_ponto
         if ultimo is not None and a is not None:

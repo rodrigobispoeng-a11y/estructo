@@ -35,6 +35,8 @@ SIMPLES = "Simples"                                  # a classe da peça; a outr
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
+PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
+CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
 
 
@@ -98,7 +100,14 @@ class ParafusosMetalicos:
     diametro: str = '3/4"'
     comprimento: str = ""                            # vazio: o comercial que serve à pega (D-3161)
     classe: str = "ASTM A325"
+    tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
+    embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
+    graute: float = 0.0                              # mm, entre a chapa e o concreto
     revisao: int = 0
+
+    @property
+    def chumbador(self) -> bool:
+        return self.tipo != PARAFUSO
 
 
 @dataclass
@@ -182,6 +191,10 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "direcao", "direção inválida."
     if p.diametro not in PARAFUSOS:
         yield "diametro", f"diâmetro fora da série ({p.diametro})."
+    if p.tipo not in (PARAFUSO, *CHUMBADORES):
+        yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
+    elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
+        yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
 
 
 def _erros_da_solda(s: SoldaMetalica):
@@ -327,9 +340,11 @@ def soldas_da(edificio, ident: str) -> list[SoldaMetalica]:
 
 def acompanham(edificio, ids: Iterable[str]) -> list[str]:
     """O que vai junto quando uma peça anda, gira ou é copiada: as chapas soldadas nela e os parafusos que só prendem peças que vão. Perfil
-    soldado em perfil fica no lugar dele, e o parafuso que também prende uma peça que fica, também."""
+    soldado em perfil fica no lugar dele, e o parafuso que também prende uma peça que fica, também. O que uma macro de ligação criou só vai
+    com todas as peças que ela liga (MET.28)."""
     ids = set(ids)
-    chapas = {c.id for c in edificio.chapas_metalicas} - ids if edificio.soldas_metalicas else set()
+    presos = {i for x in edificio.ligacoes_metalicas if not ids.issuperset(x.pecas) for i in x.criadas.values()} - ids
+    chapas = {c.id for c in edificio.chapas_metalicas} - ids - presos if edificio.soldas_metalicas else set()
     saida: list[str] = []
     mudou = bool(chapas)
     while mudou:                                     # a chapa soldada na chapa que foi junto
@@ -337,7 +352,7 @@ def acompanham(edificio, ids: Iterable[str]) -> list[str]:
         ids.update(novas)
         saida += dict.fromkeys(novas)
         mudou = bool(novas)
-    grupos = [g for g in edificio.parafusos_metalicos if g.id not in ids]
+    grupos = [g for g in edificio.parafusos_metalicos if g.id not in ids and g.id not in presos]
     if grupos and any(i in ids for i in pecas(edificio)):
         from estructo.geometria.pecas_de_aco import pegas
         for g in grupos:

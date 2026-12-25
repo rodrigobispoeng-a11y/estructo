@@ -37,6 +37,8 @@ TOL_Z = 1e-6                           # m: cotas iguais
 TOL_PONTA = 1e-4                       # m: pontas de dois trechos da mesma viga no mesmo nó (T.10)
 AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
 PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
+# malhas que saem inteiras: recortadas em planta, cada pedaço repetiria a malha toda (o 3D transparente mostrava as repetidas)
+SEM_RECORTE = ("Consolo", "Barra metálica", "Chapa metálica", "Parafusos")
 TIPOS_TIRANTE = ("Tirante", "BulboTirante", "PerfuracaoTirante", "BainhaTirante", "CabecaTirante")   # = cortina_3d
 
 
@@ -602,12 +604,13 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
 
 def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
     """PRE.4c: as vigas pré-moldadas da vista (malhas) e a capa delas têm os encontros à parte (`solidos_pecas.recortar`).
-    P.12e1c: o consolo sai inteiro; a viga assenta nele, muitas vezes com um dente que o prisma dela não mostra."""
+    P.12e1c: o consolo sai inteiro; a viga assenta nele, muitas vezes com um dente que o prisma dela não mostra. As
+    peças de aço também (`SEM_RECORTE`): já vêm no tamanho certo."""
     from estructo.geometria import solidos_pecas as sv
-    consolos = [p for p in prismas if p.tipo == "Consolo"]
-    if consolos:
-        saida = _com_as_pecas(tuple(p for p in prismas if p.tipo != "Consolo"), somente)
-        for p in consolos:
+    inteiros = [p for p in prismas if p.tipo in SEM_RECORTE]
+    if inteiros:
+        saida = _com_as_pecas(tuple(p for p in prismas if p.tipo not in SEM_RECORTE), somente)
+        for p in inteiros:
             if somente is None or p.elemento_id in somente:
                 saida.setdefault(p.elemento_id, []).append(p)
         return saida

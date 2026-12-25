@@ -961,9 +961,18 @@ class DetalhesTipicosMixin:
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
         if not do_projeto:
             pilha.push(Avisar(ao_refazer=atualizar_3d))
+            self._refazer_ligacoes(objetos)
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+
+    def _refazer_ligacoes(self, objetos) -> None:
+        """MET.28: as chapas acompanham o perfil mudado no painel, no mesmo Ctrl+Z."""
+        from estructo.modelo.ligacoes_modelo import refazer
+        ids = {i for o in objetos for i in [getattr(getattr(o, n, None), "id", None) for n in ("pilar", "viga", "obj")] if i}
+        for e in self.projeto.edificios if self.projeto is not None else ():
+            if e.ligacoes_metalicas and (dif := refazer(e, ids)) is not None:
+                self._executar_dominio(dif)
 
     def _aplicar_nervura(self, objetos, campos: dict) -> bool:
         """P.11a: capa e ângulo das vigotas pelo `enchimentos.alterar_nervura` (diferença, desfazer e redistribuição)."""

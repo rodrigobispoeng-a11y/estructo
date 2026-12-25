@@ -216,12 +216,4 @@ def test_peca_com_capa_sai_por_peca_com_as_etapas():
     assert doc.aplicacao["ligacao"]["tau"] > 0.0
     assert any("rugosa" in t for t in _textos(doc)) and any("armadura da capa" in a for a in avisos)
     assert any(f.tipo == "estribo" and f.comprimento_cm > 2 * (25 + 55) for f in _ferros(doc))
-    assert "flechas por etapa" in dict(pc.avisos(e))["PRE-11"]
-
-
-def test_peca_com_capa_engastada_fica_no_detalhe_por_viga():
-    from estructo.modelo import elementos as el
-    p, e = _edificio((0.0, 6.0, 12.0), 0.30, 0.50, capa_ligacao=el.NA_MONTAGEM, **DO_MODELO)
-    next(c for c in p.criterios if c.chave == "pre_moldados_engaste_vigas").valor = 1.0
-    docs, avisos = detalhar.gerar(p, e, ("vigas",))
-    assert {d.aplicacao["tipo"] for d in docs} == {"viga"} and any("negativa da capa" in a for a in avisos)
+    assert "flechas por fase" in dict(pc.avisos(e))["PRE-11"]

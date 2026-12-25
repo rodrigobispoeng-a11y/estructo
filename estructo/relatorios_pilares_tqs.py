@@ -1027,6 +1027,7 @@ def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[R
     lance entre os topos de todos os lances (0 = a base). Com `pavimento_id`, só os lances desse pavimento (as reações
     e a somatória continuam do edifício)."""
     from estructo.analitico import combinacoes as cm
+    from estructo.analitico.pilar_em_faixas import secao_do_lance
     from estructo.tqs.comparar_pilares import combinacao_verticais
     port = getattr(getattr(ctx.resultado, "pilares", None), "portico", None)
     if not port:
@@ -1056,11 +1057,13 @@ def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[R
     for (pid, lance), bs in barras.items():
         por_pilar.setdefault(pid, []).append((lance, bs))
     base_do_pilar = {}
+    # D-2930: com o pilar em faixas, o pé da primeira barra é o da faixa; a reação fica no nó do apoio
+    apoios = {p: no for p, no in cm._nos_das_bases(snap)[0].items() if any(cm._lamina_da_barra(b) for _l, bs in por_pilar.get(p, ()) for b in bs)}
     for pid in sorted(por_pilar, key=lambda p: chave_natural(nomes.get(p, p))):
         ls = sorted(por_pilar[pid], key=lambda t: snap.no(t[1][0].no_i).z, reverse=True)
-        base_do_pilar[pid] = ls[-1][1][0].no_i
+        base_do_pilar[pid] = apoios.get(pid, ls[-1][1][0].no_i)
         for lance, bs in ls:
-            ang = angulo_local_secao(modelo.get(pid), secoes.get(bs[-1].secao_id))
+            ang = angulo_local_secao(modelo.get(pid), secoes.get(secao_do_lance(bs[-1])))
             topo, base = est.get((pid, lance, "topo")), est.get((pid, lance, "base"))
             if topo is None or base is None:
                 continue

@@ -298,7 +298,10 @@ class RedesenhoAdiadoMixin:
         entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS and not self._so_apoios(e)]
         # IU.F106: a laje apagada sai de vista na 1ª etapa (com as cubetas, `<laje>#cubeta:<k>`)
         lajes_apagadas = {e.id for e in diferenca.apagados if e.tipo == "Laje"}
-        if pav is None or not (entradas or lajes_apagadas):
+        # VI.10e7 (24/12/2026): a laje e a rampa lançadas entram sozinhas na 1ª etapa; as cubetas e os encontros, na 2ª
+        criadas = {e.id for e in diferenca.criados if e.tipo == "Laje"}
+        lajes_novas = [x for x in pav.lajes if x.id in criadas] if pav is not None and criadas else []
+        if pav is None or not (entradas or lajes_apagadas or lajes_novas):
             return False
         todos = {e.id for e in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)}
         ids = {e.id for e in entradas}
@@ -325,6 +328,10 @@ class RedesenhoAdiadoMixin:
             sozinha = copy.copy(pav)
             sozinha.vigas = vigas
             figuras += pl._figuras_vigas(sozinha, "ativo")
+        if lajes_novas:
+            sozinha = copy.copy(pav)
+            sozinha.lajes = lajes_novas
+            figuras = pl._figuras_lajes(sozinha, "ativo") + figuras
         figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
         for item in itens:
             item.setVisible(False)                   # o redesenho da 2ª etapa refaz os itens (sujos)

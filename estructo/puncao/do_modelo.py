@@ -52,6 +52,7 @@ ARMADURA_MINIMA = {"Sim, nas barras de um contorno (19.5.3.5)": pm.OBRIGATORIA_C
                    "Sim, pela parcela da armadura no τRd3 (França 9552)": pm.OBRIGATORIA_TRD3}
 FUROS_ATE_D = 10.0
 FOLGA_DIVISA = 0.001                                                            # m, entre lajes vizinhas desenhadas sem encostar
+AVISO_COLAPSO = "colapso progressivo (19.5.4)"
 COLAPSO_NAO_VERIFICADO = "Colapso progressivo (19.5.4) não verificado"          # aberturas a menos de 10d do pilar entram no cálculo
 
 
@@ -1017,7 +1018,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     res.detalhamento = dt.detalhar(res.resultado)
     res.erros_capitel = contorno_fora_do_capitel(laje, caixa, res.resultado)
     if res.resultado.colapso is not None and not res.resultado.colapso.verificado:
-        res.avisos.append(f"colapso progressivo (19.5.4): As,ccp ≥ {_br(res.resultado.colapso.as_nec)} cm² "
+        res.avisos.append(f"{AVISO_COLAPSO}: As,ccp ≥ {_br(res.resultado.colapso.as_nec)} cm² "
                           "na armadura positiva que cruza as faces do pilar; a conferir quando o positivo da laje "
                           "lisa for dimensionado (D-490)")
     return res

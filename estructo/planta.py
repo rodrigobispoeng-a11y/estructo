@@ -2183,6 +2183,12 @@ def variante_da_estaca(diametro: float, diametros: tuple[float, ...]) -> int:
 
 
 def simbolo_da_estaca(cx: float, cy: float, r: float, variante: int = 0) -> list[tuple[Ponto, Ponto]]:
+    """Símbolo da estaca em planta (`_segmentos_da_estaca`, guardado: a planta com blocos o refazia a cada comando)."""
+    return list(_segmentos_da_estaca(cx, cy, r, variante))
+
+
+@functools.lru_cache(maxsize=4096)
+def _segmentos_da_estaca(cx: float, cy: float, r: float, variante: int) -> list[tuple[Ponto, Ponto]]:
     """Símbolo da estaca em planta (figuras do Eng. Rodrigo de 21/11/2026 23h10 e 23h26), em segmentos:
     - setor da `variante` (`VARIANTES_ESTACA`): arco cheio, os dois raios das bordas e o leque de raios a cada
       `PASSO_LEQUE_ESTACA` graus;
@@ -2325,6 +2331,9 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
                           for k in range(4)) + ((tuple(topo), "clara"),)
         else:
             faces = ((contorno, "clara"),)
+            for u0, u1, v0, v1, _z0, _z1 in sp.caixas_das_vigas_de_rigidez(s):      # SE.3f2: as vigas de rigidez, com o cruzamento de uma só
+                q = [sp.para_planta(s, c) for c in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+                arestas += [(q[k], q[(k + 1) % 4]) for k in range(4)]
         # pedido de 21/11/2026 22h58: título; dimensão em planta "B/L"; "HF=altura/H0=borda" (H0 só na trapezoidal)
         lx = max(q[0] for q in s.contorno) - min(q[0] for q in s.contorno)
         ly = max(q[1] for q in s.contorno) - min(q[1] for q in s.contorno)

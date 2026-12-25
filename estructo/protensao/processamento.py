@@ -448,7 +448,9 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.protensao.avisos) + list(vp.dimensionamento.avisos)
-        vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento, par_arm))
+        if not passiva_do_tqs(projeto, edificio, pav, v):
+            vp.sem_barra = am.sem_barra(vp.armacao.barras, vp.dimensionamento, par_arm)          # D-2707
     # 18.3.6: a protendida que recebe outra viga e a viga armada que recebe uma protendida também levam a suspensão
     pv.suspensoes(proc, projeto, edificio)
 

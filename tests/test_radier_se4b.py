@@ -166,7 +166,7 @@ def test_folhas_inferior_e_superior(global_):
 
 
 def test_shaft_hospedado_conta_como_furo(global_):
-    """Um shaft de 1,2 × 1,2 m hospedado no radier: sai do volume (84 − 1,44 = 82,56 m² × 0,6), corta as barras e avisa que a borda se detalha."""
+    """Um shaft de 1,2 × 1,2 m hospedado no radier: sai do volume (84 − 1,44 = 82,56 m² × 0,6), corta as barras, repostas dos dois lados (D-2852)."""
     from estructo.modelo import elementos as el
     proj = cap.projeto()
     fund = proj.edificios[0].pavimentos[0]
@@ -174,7 +174,9 @@ def test_shaft_hospedado_conta_como_furo(global_):
     r = ra.do_edificio(proj, proj.edificios[0])[0]
     assert r.volume == pytest.approx(82.56 * 0.60)
     assert r.solo.area == pytest.approx(82.56, rel=0.02)
-    assert any("furo" in a for a in r.avisos)
+    assert not any("furo" in a for a in r.avisos) and not any(z.avisos for z in r.reforcos_furos)
+    assert {(z.face, z.direcao, z.lado) for z in r.reforcos_furos} == {(f, d, k) for f in ra.FACES for d in "xy" for k in (-1.0, 1.0)}
+    assert {v.nome: v.atende for v in rr.verificacoes(r)}["Reforço em volta dos furos"]
     for p in r.posicoes:
         for f in p.faixas:
             (xa, ya), (xb, yb) = f.eixo

@@ -2,7 +2,8 @@
 
 Pedido do Eng. Rodrigo (13/12/2026, rodada no TQS V26 de 12/12): o clique no título da viga escolhe a viga inteira; o
 clique na face ou na seção de um vão escolhe só aquele trecho, e o painel altera só ele. A seção do trecho fica em
-`Viga.secoes_trecho` (D-411: b, h; D-798: "dfs"; "exc"), que o resto do programa já lê.
+`Viga.secoes_trecho` (D-411: b, h; D-798: "dfs"; D-2927: "exc"; todos no lugar do valor da viga), que o resto do
+programa já lê.
 
 Comando de domínio (nome estável, parâmetros serializáveis, PLANEJAMENTO 10.1): `alterar_trecho_viga`.
 Sem Qt.
@@ -74,6 +75,8 @@ def secoes_com_trecho(viga, indice: int, **campos) -> list[dict]:
     for k in ("dfs", "exc"):
         if abs(valores[k] - float(da_viga[k])) > 1e-9:
             entrada[k] = valores[k]
+    if (_entrada(viga, indice) or {}).get("inercia"):       # D-1622: a inércia própria do trecho não muda com a seção
+        entrada["inercia"] = copy.deepcopy(_entrada(viga, indice)["inercia"])
     outras = [copy.deepcopy(t) for t in (viga.secoes_trecho or []) if not (isinstance(t, dict)
                                                                            and t.get("trecho") == indice)]
     if len(entrada) > 1:
@@ -379,8 +382,8 @@ def ao_unir(fica, sai, depois: bool, invertida: bool) -> tuple[dict, bool]:
         centro = deslocamento_do_centroide(b, sai.alinhamento, excentricidade_do_trecho(sai, i)) * (-1.0 if invertida else 1.0)
         entrada = {"b": b, "h": h}
         extras = {"dfs": dfs_do_trecho(sai, i) if sai.dfs_fim is None and fica.dfs_fim is None else fica.dfs,
-                  "exc": round(centro - deslocamento_do_centroide(b, fica.alinhamento, fica.excentricidade), 9)}
-        entrada |= {k: v for k, v in extras.items() if abs(v - {"dfs": fica.dfs, "exc": 0.0}[k]) > 1e-9}
+                  "exc": round(centro - deslocamento_do_centroide(b, fica.alinhamento), 9)}
+        entrada |= {k: v for k, v in extras.items() if abs(v - {"dfs": fica.dfs, "exc": fica.excentricidade}[k]) > 1e-9}
         if t.get("inercia"):
             entrada["inercia"] = t["inercia"]
         da_que_sai.append(entrada if len(entrada) > 2 or (b, h) != (fica.b, fica.h) else None)
@@ -483,7 +486,8 @@ def sem_excecao_para_unir(a, b) -> None:
 
     def so(v, nomes) -> dict:
         return {o: x for o, c in (v.excecoes or {}).items() if (x := {k: c[k] for k in nomes if k in c})}
-    da_peca = (*CAMPOS_DA_PECA, "peca_lado", "nivel_auxiliar", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b", "capa_ligacao")
+    da_peca = (*CAMPOS_DA_PECA, "peca_lado", "nivel_auxiliar", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b", "capa_ligacao",
+               "alca_ponta")
     if so(a, da_peca) != so(b, da_peca):
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm exceções de peça, capa ou nível diferentes: iguale as exceções antes de unir")
     de_a, de_b = so(a, CAMPOS_DA_SECAO), so(b, CAMPOS_DA_SECAO)

@@ -5,6 +5,7 @@ As hipóteses de comportamento sem referência explícita do Eng. Rodrigo estão
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 from typing import Iterable
@@ -106,16 +107,19 @@ def retificar_vigas(edificio, ids: Iterable[str], tolerancia: float) -> Diferenc
 def mover_face(edificio, ident: str, ponto_face: Ponto, ponto_destino: Ponto) -> Diferenca:
     """Mover face (D-392, item 2): a face da viga mais perto do primeiro clique vai até a paralela que passa pelo
     segundo; a outra face fica parada. Mudam a largura b e a excentricidade (o alinhamento e o eixo ficam), na
-    convenção de `comandos._lados_da_viga` (normal à esquerda do sentido do trecho clicado)."""
+    convenção de `comandos._lados_da_viga` (normal à esquerda do sentido do trecho clicado).
+    PRE.6h (D-2927): no trecho com largura ou excentricidade própria muda só ele, com os vizinhos seguidos de faces iguais;
+    na face da viga muda a viga, e os trechos de faces próprias ficam no lugar."""
+    from estructo.modelo.trechos_viga import numero_de_trechos, secao_do_trecho, secoes_com_trecho
     pav_id, viga = _viga(edificio, ident)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
-    _k, a, b = _trecho_mais_perto(pontos, ponto_face)
+    clicado, a, b = _trecho_mais_perto(pontos, ponto_face)
     ux, uy = _unitario(a, b)
     nx, ny = -uy, ux
 
     def normal(p):
         return (p[0] - a[0]) * nx + (p[1] - a[1]) * ny
-    direita, esquerda = _lados_da_viga(viga)
+    direita, esquerda = _lados_da_viga(viga, clicado)
     t_clique, t_alvo = normal(ponto_face), normal(ponto_destino)
     move_esquerda = abs(esquerda - t_clique) <= abs(direita - t_clique)
     if move_esquerda:
@@ -132,9 +136,30 @@ def mover_face(edificio, ident: str, ponto_face: Ponto, ponto_destino: Ponto) ->
     else:
         exc = (esquerda + direita) / 2.0
     largura, exc = round(largura, 9), round(exc, 9)
-    if abs(largura - viga.b) <= 1e-9 and abs(exc - viga.excentricidade) <= 1e-9:
+    faces = [(t["b"], t["exc"]) for t in (secao_do_trecho(viga, i) for i in range(numero_de_trechos(viga)))]
+
+    def iguais(x, y) -> bool:
+        return abs(x[0] - y[0]) <= 1e-9 and abs(x[1] - y[1]) <= 1e-9
+    if iguais((largura, exc), faces[clicado]):
         raise ComandoRecusado("a face já está nessa posição")
-    alterados = list(alterar(edificio, ident, b=largura, excentricidade=exc).alterados)
+    nova, campos = copy.copy(viga), {}
+    if iguais(faces[clicado], (viga.b, viga.excentricidade)):
+        mudam = {i for i, f in enumerate(faces) if iguais(f, faces[clicado])}
+        nova.b, nova.excentricidade = largura, exc
+        campos = {"b": largura, "excentricidade": exc}
+    else:
+        inicio = fim = clicado
+        while inicio > 0 and iguais(faces[inicio - 1], faces[clicado]):
+            inicio -= 1
+        while fim + 1 < len(faces) and iguais(faces[fim + 1], faces[clicado]):
+            fim += 1
+        mudam = set(range(inicio, fim + 1))
+    for i, f in enumerate(faces):
+        b_i, exc_i = (largura, exc) if i in mudam else f
+        nova.secoes_trecho = secoes_com_trecho(nova, i, b=b_i, exc=exc_i)
+    if nova.secoes_trecho != viga.secoes_trecho:
+        campos["secoes_trecho"] = nova.secoes_trecho
+    alterados = list(alterar(edificio, ident, **campos).alterados)
     return Diferenca(f"Mover face de {viga.nome} (b = {f'{largura * 100:.1f}'.replace('.', ',')} cm)", edificio.id,
                      alterados=tuple(alterados))
 
@@ -696,6 +721,21 @@ def definir_estacas_radier(edificio, laje_id: str, estacas: list) -> Diferenca:
     if erro:
         raise ComandoRecusado(erro.rstrip("."))
     return Diferenca(f"Estacas do radier {laje.nome}: {len(estacas)}", edificio.id, alterados=alterar(edificio, laje_id, estacas=estacas).alterados)
+
+
+def definir_vigas_rigidez(edificio, sapata_id: str, vigas: list) -> Diferenca:
+    """SE.3f2: as vigas de rigidez da sapata passam a ser `vigas` (`VigaRigidez` ou os campos dela). Recusa nome vazio ou repetido e, no
+    `alterar`, a viga que não cabe na sapata."""
+    from estructo.modelo.elementos import VigaRigidez
+    tipo, _p, _i, sapata = localizar(edificio, sapata_id)
+    if tipo != "Sapata":
+        raise ComandoRecusado("escolha a sapata")
+    vigas = [VigaRigidez(**v) if isinstance(v, dict) else replace(v) for v in vigas]
+    nomes = [v.nome.strip() for v in vigas]
+    repetido = next((n for n in nomes if not n or nomes.count(n) > 1), None)
+    if repetido is not None:
+        raise ComandoRecusado(f"há mais de uma viga {repetido}" if repetido else "há viga sem nome")
+    return Diferenca(f"Vigas de rigidez da sapata {sapata.nome}: {len(vigas)}", edificio.id, alterados=alterar(edificio, sapata_id, vigas_rigidez=vigas).alterados)
 
 
 def inserir_estaca_radier(edificio, laje_id: str, ponto: Ponto, modelo=None) -> Diferenca:

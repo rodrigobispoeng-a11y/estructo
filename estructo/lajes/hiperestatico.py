@@ -48,6 +48,7 @@ combinações de projeto.
 """
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass, field, replace
 
@@ -302,18 +303,25 @@ def momentos_na_viga(rpu, a: Ponto, c: Ponto, chave: str = "m1",
         return 0.0, 0.0
     dados = getattr(rpu, "hiperestatico", None) or {}
     xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
-    L = math.dist(a, c)
-    n = max(8, 2 * math.ceil(L / 0.05 / 2))            # Simpson composto, passo ≤ 5 cm (n par)
+
+    def no(q: Ponto) -> float:
+        p = _projetar(eixo, q)
+        return _interpolar(xs, ys, p[0]) if p is not None else 0.0
+    m_a, m_c = _ajuste_linear(no, a, c)
+    return m_a * b * cos, m_c * b * cos
+
+
+def _ajuste_linear(m1, a: Ponto, c: Ponto) -> tuple[float, float]:
+    """(M1 em `a`, M1 em `c`) do ajuste linear de `m1(ponto)` ao longo da barra (`momentos_na_viga`)."""
+    n = max(8, 2 * math.ceil(math.dist(a, c) / 0.05 / 2))            # Simpson composto, passo ≤ 5 cm (n par)
     A = B = 0.0
     for k in range(n + 1):
         xi = k / n
-        q = (a[0] + (c[0] - a[0]) * xi, a[1] + (c[1] - a[1]) * xi)
-        p = _projetar(eixo, q)
-        m = _interpolar(xs, ys, p[0]) if p is not None else 0.0
+        m = m1((a[0] + (c[0] - a[0]) * xi, a[1] + (c[1] - a[1]) * xi))
         w = (1 if k in (0, n) else (4 if k % 2 else 2)) / (3.0 * n)
         A += w * m * (1.0 - xi)
         B += w * m * xi
-    return (4.0 * A - 2.0 * B) * b * cos, (4.0 * B - 2.0 * A) * b * cos
+    return 4.0 * A - 2.0 * B, 4.0 * B - 2.0 * A
 
 
 def _rpus_com_dados(pavimento, chave: str) -> list:
@@ -343,13 +351,16 @@ def _por_inercia(rpu) -> bool:
 def inercia_da_barra(secao) -> float:
     """D-1231: a inércia que o TQS usa para repartir o hiperestático entre as barras da faixa: b·h³/12 do retângulo
     da barra (na viga, bw·h³/12, sem a mesa colaborante: EST-LAJE-PROT, viga 30×70 com 8,575·10⁻³ m⁴ contra as
-    linhas de laje 0,35×0,20 com 2,333·10⁻⁴ m⁴); nas outras seções, a inércia à flexão da barra."""
+    linhas de laje 0,35×0,20 com 2,333·10⁻⁴ m⁴); na nervura, a alma média × h³/12, sem a capa (D-2931: OBRA-7, 0,15×0,22
+    ao lado de maciços 0,47×0,22, FOR0014MSE.GRE); nas outras seções, a inércia à flexão da barra."""
     if secao is None:
         return 0.0
     d = dict(secao.dimensoes or ())
     b, h = d.get("b", d.get("bw")), d.get("h")
     if secao.forma in ("Retangular", "T", "T_justaposta") and b and h:
         return float(b) * float(h) ** 3 / 12.0
+    if secao.forma == "T_nervura" and h and d.get("bw_inferior") and d.get("bw_superior"):       # D-2931: só a alma
+        return 0.5 * (float(d["bw_inferior"]) + float(d["bw_superior"])) * float(h) ** 3 / 12.0
     return float(secao.iy)
 
 
@@ -373,7 +384,62 @@ def _sem_pe_como_tqs(rpu, a: Ponto, c: Ponto) -> bool:
     return abs(round(c[0], 4) - round(a[0], 4)) <= 0.01
 
 
-def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado) -> None:
+def _rtes_da_rpu(pavimento, rpu) -> list:
+    """D-2931: os contornos das RTEs que dão esforços à RPU (`divisao` > 0)."""
+    return [t.contorno for t in getattr(pavimento, "rtes", None) or ()
+            if float((getattr(t, "divisao", None) or {}).get(rpu.id, 0.0) or 0.0) > 0.0 and len(t.contorno or ()) >= 3]
+
+
+class _FaixaDaRTE:
+    """D-2931: a faixa que recebe o P·e da RPU com RTE é a RTE inteira, não a largura da RPU, e a seção é perpendicular às
+    barras, não ao cabo inclinado. Lido do «ENGAST» do FOR0014MSE.GRE da OBRA-7: RPU de 0,77 m com o cabo em polilinha e RTE
+    de 3,5 a 5,3 m; em cada x todas as barras da RTE têm o mesmo M/(b·h³/12), a viga paralela também (levou 85 %), e a
+    linha a 1 cm fora da RTE é da RTE vizinha."""
+
+    def __init__(self, contornos, eixo: list[Ponto]):
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+        from shapely.prepared import prep
+        regiao = unary_union([Polygon(c).buffer(0) for c in contornos]).buffer(1e-3, join_style="mitre")
+        self.caixa, self._regiao, self.eixo = regiao.bounds, prep(regiao), eixo
+
+    def dentro(self, q: Ponto) -> bool:
+        from shapely.geometry import Point
+        x0, y0, x1, y1 = self.caixa
+        return x0 <= q[0] <= x1 and y0 <= q[1] <= y1 and self._regiao.contains(Point(q))
+
+    def secao(self, q: Ponto, t: Ponto) -> tuple[float, float] | None:
+        """(s do cabo na seção por `q` perpendicular a `t`, |cos| entre o cabo e `t`); None fora das pontas do cabo."""
+        x, s0 = q[0] * t[0] + q[1] * t[1], 0.0
+        for a, b in zip(self.eixo, self.eixo[1:]):
+            L, xa, xb = math.dist(a, b), a[0] * t[0] + a[1] * t[1], b[0] * t[0] + b[1] * t[1]
+            if abs(xb - xa) >= COS_MINIMO * L > 0.0 and min(xa, xb) - 1e-9 <= x <= max(xa, xb) + 1e-9:
+                return s0 + L * (x - xa) / (xb - xa), abs(xb - xa) / L
+            s0 += L
+        return None
+
+
+def _na_rte(rte: _FaixaDaRTE, rpu, a: Ponto, c: Ponto, chave: str, viga: bool):
+    """(P·e inteiro em `a`, em `c`, s em `a`, no meio e em `c`) da barra na RTE; None fora dela ou das pontas do cabo."""
+    meio, L = ((a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0), math.dist(a, c)
+    if L < 1e-9 or not rte.dentro(meio):
+        return None
+    t = ((c[0] - a[0]) / L, (c[1] - a[1]) / L)
+    p, pa, pc = (rte.secao(q, t) for q in (meio, a, c))
+    if p is None:
+        return None
+    dados = getattr(rpu, "hiperestatico", None) or {}
+    xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
+
+    def no(q: Ponto) -> float:
+        k = rte.secao(q, t)
+        return _interpolar(xs, ys, k[0]) if k is not None else 0.0
+    m_a, m_c = _ajuste_linear(no, a, c) if viga else (no(a), no(c))
+    B = float(rpu.largura) * p[1]
+    return m_a * B, m_c * B, pa[0] if pa else None, p[0], pc[0] if pc else None
+
+
+def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado, rtes=None) -> None:
     """D-1231 (rodada no TQS em 13/12/2026, EST-LAJE-PROT, «Detalhar todas» + «Calcular hiperestático»): o EAGLPRO
     reparte o P·e da RPU inteira (m1 × largura da RPU) entre as LINHAS de barras paralelas ao cabo dentro da faixa
     (lajes e vigas), na proporção da inércia de cada linha (`inercia_da_barra`); as frações são constantes ao longo
@@ -382,18 +448,23 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
     linhas, sem viga) com 1/22 em cada linha. Linha = barras com o mesmo afastamento do eixo da faixa (1 cm); a
     inércia da linha é a maior das barras dela. D-2538: conta a linha com o eixo dentro da faixa, borda inclusive, com a
     parte inteira, mesmo que a faixa tributária dela passe da borda da RPU. D-2592: na grelha, na ponta de barra em que
-    um elo rígido do pilar atravessa a faixa, a inércia dele entra na soma (`_elos_na_faixa`)."""
+    um elo rígido do pilar atravessa a faixa, a inércia dele entra na soma (`_elos_na_faixa`). D-2931: a soma é a das
+    barras que a seção corta, em cada ponta de barra e em cada piso: na nervurada as linhas do maciço param junto do
+    apoio e, no vão, o P·e inteiro é das nervuras. `rtes`: {RPU: contornos das RTEs dela}, a faixa no lugar da largura."""
     secoes = {s.id: s for s in snap.secoes}
     elos = [(*(q[:2] for q in _pontas(b, nos, offsets)), inercia_da_barra(secoes.get(b.secao_id)))
             for b in snap.barras if b.tipo == "elo_rigido"] if any(b.tipo == "grelha_laje" for b in snap.barras) else []
     for r in rpus:
         B = float(r.largura)
-        itens, linhas = [], {}
+        itens = []
         # RR.23 (15/12/2026): o eixo da faixa uma vez por RPU e, antes das contas, a barra com o meio fora do retângulo
         # que envolve o eixo com folga maior que meia faixa fica de fora: a distância dela ao eixo passa da meia faixa,
         # e as contas abaixo a descartariam do mesmo jeito (laje com |d| > B/2 + 1 mm; viga com |d| > B/2, M1 = 0)
         eixo = eixo_da_rpu(r)
         x0, x1, y0, y1 = _retangulo_da_faixa(eixo, B)
+        rte = _FaixaDaRTE(rtes[r.id], eixo) if (rtes or {}).get(r.id) else None
+        if rte is not None:
+            x0, y0, x1, y1 = rte.caixa
         for b in snap.barras:
             if b.tipo in ("grelha_viga", "portico"):
                 pa, pc = _pontas(b, nos, offsets)
@@ -401,44 +472,94 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
                     continue
                 if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
                     continue
-                a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave, eixo)
+                na_rte = _na_rte(rte, r, pa[:2], pc[:2], chave, True) if rte is not None else None
+                a_, c_ = (na_rte or (0.0, 0.0))[:2] if rte is not None else momentos_na_viga(r, pa[:2], pc[:2], chave, eixo)
             elif b.tipo == "grelha_laje" and b.origem and str(b.origem[0].elemento_id) in lajes \
                     and (b.largura_tributaria or 0) > 0:
                 pa, pc = _pontas(b, nos, offsets)
                 if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
                     continue
-                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
+                na_rte = _na_rte(rte, r, pa[:2], pc[:2], chave, False) if rte is not None else None
+                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo) if rte is None else None
                 # D-2538: a linha com o eixo dentro da faixa, borda inclusive, leva a parte inteira (o TQS não desconta
                 # a faixa tributária que passa da borda); fora da faixa não conta
-                if pr is None or abs(pr[2]) > B / 2.0 + 1e-3:
+                if na_rte is None and (pr is None or abs(pr[2]) > B / 2.0 + 1e-3):
                     continue
-                a_, c_ = pr[0] * B * pr[3], pr[1] * B * pr[3]      # o P·e inteiro (a fração vem da inércia)
+                # o P·e inteiro (a fração vem da inércia)
+                a_, c_ = na_rte[:2] if na_rte is not None else (pr[0] * B * pr[3], pr[1] * B * pr[3])
             else:
                 continue
             if abs(a_) < 1e-9 and abs(c_) < 1e-9:
                 continue
-            if b.tipo != "grelha_laje":                 # na laje, o `pr` de cima (as mesmas contas)
-                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
-            linha = round(pr[2], 2) if pr is not None else 0.0
+            if na_rte is not None:                      # a linha pela posição perpendicular à barra
+                L = math.dist(pa[:2], pc[:2])
+                linha = round(abs((pa[0] * (pc[1] - pa[1]) - pa[1] * (pc[0] - pa[0])) / L), 2)
+                trecho = na_rte[2:]
+            else:
+                if b.tipo != "grelha_laje":             # na laje, o `pr` de cima (as mesmas contas)
+                    pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
+                linha = round(pr[2], 2) if pr is not None else 0.0
+                trecho = tuple(p[0] if p is not None else None for p in (
+                    _projetar(eixo, q) for q in (pa[:2], ((pa[0] + pc[0]) / 2.0, (pa[1] + pc[1]) / 2.0), pc[:2])))
             inercia = inercia_da_barra(secoes.get(b.secao_id))
-            linhas[linha] = max(linhas.get(linha, 0.0), inercia)
-            itens.append((b, pa, pc, a_, c_, linha))
-        total = sum(linhas.values())
-        if total <= 1e-18:
+            if inercia > 1e-18:
+                itens.append((b, pa, pc, a_, c_, linha, inercia, trecho))
+        if not itens:
             continue
-        na_faixa = _elos_na_faixa(eixo, B, elos)
-        for b, pa, pc, a_, c_, linha in itens:
+        na_faixa = _elos_na_faixa(eixo, B, elos) if rte is None else _elos_na_rte(rte, itens[0], elos)
+        soma = _SomaNaSecao(itens, viga_sempre=rte is None)
+        for b, pa, pc, a_, c_, linha, inercia, (si, meio, sj) in itens:
             if b.tipo == "grelha_laje" and _sem_pe_como_tqs(r, pa, pc):       # D-2596
                 continue
-            fi = fj = linhas[linha] / total
-            if na_faixa:
-                pi, pj = _projetar(eixo, pa[:2]), _projetar(eixo, pc[:2])
-                if pi is not None and pj is not None:
-                    fi = linhas[linha] / (total + _inercia_dos_elos(na_faixa, B, pi[0], pj[0]))
-                    fj = linhas[linha] / (total + _inercia_dos_elos(na_faixa, B, pj[0], pi[0]))
+            piso = b.origem[0].ocorrencia
+            # a ponta além da RPU tem M1 = 0: a fração dela não importa, e o `max` evita a divisão por zero
+            fi = inercia / max(inercia, soma(piso, meio if si is None else si, meio if sj is None else sj))
+            fj = inercia / max(inercia, soma(piso, meio if sj is None else sj, meio if si is None else si))
+            if na_faixa and si is not None and sj is not None:
+                fi = inercia / (inercia / fi + _inercia_dos_elos(na_faixa, B, si, sj))
+                fj = inercia / (inercia / fj + _inercia_dos_elos(na_faixa, B, sj, si))
             v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
             v[0] += a_ * fi
             v[1] += c_ * fj
+
+
+class _SomaNaSecao:
+    """D-2931: a soma das inércias das barras da faixa cortadas pela seção, por piso: a repetição do pavimento, não a cota
+    do nó (o pilar de topo rebaixado leva o nó da viga). A linha de viga conta também onde ela não tem barra (D-1231: o
+    trecho dentro do pilar), com a inércia maior dela; na RTE (`viga_sempre` falso) não: na OBRA-7 a soma no vão sem a viga é
+    o P·e inteiro só nas nervuras."""
+
+    def __init__(self, itens, viga_sempre: bool = True):
+        self.pisos: dict[int, tuple] = {}
+        pisos: dict[int, list] = {}
+        for b, _pa, _pc, _a, _c, linha, inercia, (si, meio, sj) in itens:
+            s = [si, sj]
+            # a ponta fora da RPU fica do lado de lá do fim dela
+            s = [x if x is not None else (meio + math.copysign(1e6, meio - (o if o is not None else meio)))
+                 for x, o in ((s[0], s[1]), (s[1], s[0]))]
+            pisos.setdefault(b.origem[0].ocorrencia, []).append(
+                (min(s), max(s), inercia, linha, viga_sempre and b.tipo != "grelha_laje"))
+        for piso, barras in pisos.items():
+            vigas: dict = {}
+            for lo, hi, inercia, linha, viga in barras:
+                if viga:
+                    m, trechos = vigas.setdefault(linha, (0.0, []))
+                    vigas[linha] = (max(m, inercia), [*trechos, (lo, hi, inercia)])
+            self.pisos[piso] = (*(self._acumulada(barras, k) for k in (0, 1)), list(vigas.values()))
+
+    @staticmethod
+    def _acumulada(barras, k):
+        ordem = sorted((q[k], q[2]) for q in barras)
+        soma = [0.0]
+        for _s, inercia in ordem:
+            soma.append(soma[-1] + inercia)
+        return [s for s, _i in ordem], soma
+
+    def __call__(self, piso: int, s: float, s_outra: float) -> float:
+        x = s + math.copysign(1e-4, s_outra - s)         # logo dentro da barra
+        (inicios, ate_i), (fins, ate_f), vigas = self.pisos[piso]
+        total = ate_i[bisect.bisect_left(inicios, x)] - ate_f[bisect.bisect_left(fins, x)]
+        return total + sum(maior for maior, trechos in vigas if not any(lo < x < hi for lo, hi, _i in trechos))
 
 
 def _elos_na_faixa(eixo, B: float, elos) -> list[tuple[float, float, float, float, float]]:
@@ -452,6 +573,21 @@ def _elos_na_faixa(eixo, B: float, elos) -> list[tuple[float, float, float, floa
         if min(abs(p[1]), abs(q[1])) > B / 2.0 + 1e-3 and p[1] * q[1] > 0.0:
             continue
         saida.append((p[0], p[1], q[0], q[1], inercia))
+    return saida
+
+
+def _elos_na_rte(rte: _FaixaDaRTE, item, elos) -> list[tuple[float, float, float, float, float]]:
+    """D-2931: como `_elos_na_faixa`, com a seção perpendicular às barras (`item`: uma delas) e o meio do elo na RTE."""
+    pa, pc = item[1], item[2]
+    L = math.dist(pa[:2], pc[:2])
+    t = ((pc[0] - pa[0]) / L, (pc[1] - pa[1]) / L)
+    saida = []
+    for a, c, inercia in elos:
+        if not rte.dentro(((a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0)):
+            continue
+        p, q = rte.secao(a, t), rte.secao(c, t)
+        if p is not None and q is not None and abs(p[0] - q[0]) >= 1e-6:
+            saida.append((p[0], 0.0, q[0], 0.0, inercia))
     return saida
 
 
@@ -503,7 +639,9 @@ def engastamentos(snap, pavimento, ato: bool = False) -> list:
             v[1] += c_
     pela_inercia = [r for r in rpus if _por_inercia(r)]
     if pela_inercia:                                    # D-1231: como o TQS, P·e repartido pela inércia
-        _repartir_pela_inercia(snap, pela_inercia, chave, lajes, vigas, nos, offsets, acumulado)
+        com_lajes = any(b.tipo == "grelha_laje" for b in snap.barras)       # sem elas (Modelo IV), a RTE daria tudo à viga
+        rtes = {r.id: _rtes_da_rpu(pavimento, r) for r in pela_inercia} if com_lajes else {}
+        _repartir_pela_inercia(snap, pela_inercia, chave, lajes, vigas, nos, offsets, acumulado, rtes)
     das_lajes = [r for r in rpus if r.id not in sobre_viga and not _por_inercia(r)]
     for b in snap.barras if das_lajes else ():
         if b.tipo != "grelha_laje" or not b.origem or str(b.origem[0].elemento_id) not in lajes \

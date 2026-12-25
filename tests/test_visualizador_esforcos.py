@@ -297,9 +297,10 @@ def test_medidas_em_botoes(qtbot):
 def test_molas_em_cubo_bege_translucido_como_no_tqs():
     """Pedido de 28/11/2026 10h17: nos pilares da grelha, cubos bege com transparência como no TQS (cor medida na
     captura 01, ~(205, 158, 100)); 10h33: bege mais claro e mais transparente; a vista analítica comum continua com as esferas."""
+    from estructo.analitico.vista import Apoio
     from estructo_ui.vista3d import analitico as an
     cena = type("C", (), {})()
-    ap = type("A", (), {"tipo": "mola", "p": (0.0, 0.0, 0.0), "elemento_id": "P1"})()
+    ap = Apoio((0.0, 0.0, 0.0), "mola", "N1", "P1")        # o registro de verdade: campo novo não quebra o teste
     for k, v in {"apoios": [ap], "tracos": [], "marcas": [], "paineis": [], "triedros": [], "setas": [],
                  "diafragma": []}.items():
         setattr(cena, k, v)

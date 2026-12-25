@@ -1,4 +1,4 @@
-# 25/12/2026 16h30 UTC. R.16: abrir o editor de armaduras pelo botão direito
+## 25/12/2026 — R.16: abrir o editor de armaduras pelo botão direito
 
 Pedidos do Eng. Rodrigo (25/12/2026): «Ao clicar com o direito em qualquer elemento, adicione a opção de abrir o editor de armaduras»
 e «Ou o detalhamento da peça se for metálica».

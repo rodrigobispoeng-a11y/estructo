@@ -54,6 +54,19 @@ def test_dividir_em_partes_iguais_nao_toca_no_modelo_antes_de_aplicar():
     assert len({x.nome for x in e.barras_metalicas}) == 5
 
 
+def test_dividir_peca_de_um_grupo_nao_solta_a_ponta_das_outras():
+    """MET.21h com IU.TM2: a primeira parte perde a articulação do fim; as outras peças do grupo continuam articuladas."""
+    from estructo.modelo.grupos_de_perfis import espalhar
+    e, _pav = _edificio()
+    b1, b2 = e.barras_metalicas
+    b2.articulada_fim = True
+    b1.grupo_perfil = b2.grupo_perfil = "G1"
+    _aplicar(e, espalhar(e, ee.dividir(e, [b1.id], partes=2)))
+    por_nome = {b.id: b for b in e.barras_metalicas}
+    assert not por_nome[b1.id].articulada_fim and por_nome[b2.id].articulada_fim
+    assert len(e.barras_metalicas) == 3 and {b.grupo_perfil for b in e.barras_metalicas} == {"G1"}
+
+
 def test_dividir_por_distancia_da_ponta_final():
     e, pav = _edificio()
     _aplicar(e, ee.dividir(e, [pav.vigas[1].id, e.barras_metalicas[0].id], distancia=1.0, do_fim=True))

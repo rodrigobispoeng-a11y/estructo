@@ -755,6 +755,9 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 # por nó; TQSModel.py 2.1.7, classe SlabGrid, CGreLaj), na laje recém-criada
                 ops.append(("laje_base_elastica", p["nome"], lj["nome"],
                             *(float(x) for x in lj["base_elastica"][:3])))
+            if lj.get("estacas"):
+                # SE.5g (D-2853): a API não cria estaca de radier; `estacas_radier.py` as insere pelo comando do Modelador
+                ops.append(("estacas_radier", p["nome"], lj["nome"], tuple(lj["estacas"])))
             if lj.get("nivel_auxiliar"):
                 ops.append(("pax", p["nome"], "laje", lj["nome"], int(lj["nivel_auxiliar"])))
             for furo in lj.get("furos", ()):
@@ -1051,6 +1054,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "laje_base_elastica":
             linhas.append(f"  {op[1]}: laje {op[2]} sobre base elástica, molas por nó Tz {op[3]:g}, Tx {op[4]:g}, "
                           f"Ty {op[5]:g} tf/m")
+        elif tipo == "estacas_radier":
+            linhas.append(f"  {op[1]}: {len(op[3])} estacas no radier {op[2]} ({', '.join(e['nome'] for e in op[3])}), pelo Modelador")
         elif tipo == "apoio_planta":
             linhas.append(f"  {op[1]}: {op[2]} {op[6]:g}×{op[7]:g}, fundação com apoio elástico só na planta, molas do "
                           f"pórtico {op[10]}, da grelha {op[11]} (tf/m, tf·m/rad)")
@@ -2262,6 +2267,33 @@ def _fechado(pontos) -> list:
     return pts
 
 
+def inserir_estacas(B, nome: str, pasta_tqs: str, ests: list[tuple]) -> str | None:
+    """SE.5g (D-2853): as estacas do radier, pelo comando do Modelador, com o modelo já salvo e fechado. Devolve o erro, que segura o
+    processamento: sem as estacas o TQS calcularia o radier só no solo."""
+    try:
+        import estacas_radier
+        ed = B.Building()
+        ed.file.SuppressMessages(1)
+        if ed.file.Open(nome) != 0:
+            raise RuntimeError(f"o TQS não abriu {nome}")
+        fp = ed.floorsplan
+        numeros = {fp.GetName(i): fp.GetProjectNumber(i) for i in range(fp.floorsPlanNumber)}
+        # o editor roda noutro processo e precisa achar o mesmo pacote TQS deste Python
+        estacas_radier.lancar(Path(pasta_tqs), ests, numeros, str(Path(B.__file__).resolve().parent.parent))
+        return None
+    except Exception as falha:                       # noqa: BLE001 — o edifício já está montado
+        return (f"estacas do radier não inseridas ({falha}). Insira-as no Modelador (Lajes, Radier, Dados de estacas e Inserir estacas) "
+                "e processe pelo gerenciador (D-2853)")
+
+
+def conferir_estacas(pasta_tqs: str, ests: list[tuple]) -> list[str]:
+    try:
+        import estacas_radier
+        return estacas_radier.conferir(Path(pasta_tqs), ests)
+    except (OSError, ValueError, ImportError) as falha:
+        return [f"estacas do radier não conferidas na grelha do TQS ({falha})"]
+
+
 def _por_planta(ops: list[tuple], tipo: str) -> dict[str, list[tuple]]:
     saida: dict[str, list[tuple]] = {}
     for op in ops:
@@ -2493,7 +2525,7 @@ def main(argv=None) -> int:
             print(f"AVISO: enchimento {falta} fora do ENCHTRE.DAT do edifício: a laje treliçada fica sem altura e a "
                   "extração de fôrmas do TQS para; passe o da obra com --enchtre (D-2942)")
         m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "acoes_indiretas",
-                                                       "pisos_auxiliares", "protendido")])
+                                                       "pisos_auxiliares", "protendido", "estacas_radier")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")
@@ -2503,11 +2535,14 @@ def main(argv=None) -> int:
             print(f"PARFOR.DAT: {PARFOR_BALANCO_MIN} = {args.balanco_min:g} cm (--balanco-min)")
         else:
             print(f"AVISO: o PARFOR.DAT de {pasta_tqs} não tem a linha «{PARFOR_BALANCO_MIN}»; --balanco-min não valeu")
-    erro = None
-    if args.processar:
+    ests = [op[1:] for op in ops if op[0] == "estacas_radier" and op[1:3] not in m._lajes_falhas]
+    erro = inserir_estacas(TQSBuild, nome, pasta_tqs, ests) if ests else None
+    if args.processar and not erro:
         print("processando no TQS (lote)...")
         erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
                 else processar(TQSExec, nome, pasta_tqs))
+        for aviso in conferir_estacas(pasta_tqs, ests) if ests else ():
+            print("AVISO:", aviso)
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
     with _vigia(None):                       # rodada EST-PB6D: caixa do TQS depois do lote, na leitura da volta
         gravar_volta(TQSBuild, nome, TQSModel, pasta_tqs)

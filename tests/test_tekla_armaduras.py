@@ -58,6 +58,13 @@ def test_catalogo_do_tekla_da_o_nome_da_bitola():
     assert avisos == ["O catálogo de barras do Tekla não tem: CA-50 Ø10. Essas barras não foram."]
 
 
+def test_desvio_da_espera_do_pilar_fica():
+    """A barra do pilar com o pé dobrado e o desvio de 13 mm para a emenda: só o estribo é posto no plano."""
+    pontos = ((0.6, 0.12, 2.0), (0.5, 0.05, 2.0), (0.5, 0.05, 2.9), (0.49, 0.04, 2.98), (0.49, 0.04, 3.5))
+    (a,), _ = armaduras_para_tekla([_barra("N1", 12.5, pontos)], VIGA)
+    assert a["barras"][0]["pontos"] == [pytest.approx([1000 * c for c in q]) for q in pontos]
+
+
 def test_cordoalha_e_barra_sem_peca_ficam_com_aviso():
     reta = ((0.03, 0.0, 2.54), (3.97, 0.0, 2.54))
     longe = tuple((x, y + 9.0, z) for x, y, z in reta)
@@ -74,14 +81,14 @@ def test_edificio_exemplo_inteiro():
     donos = {p["id"]: p["id"].split(":")[0] for p in envio["pecas"]}
     assert Counter(donos[a["id"]] for a in r for g in a["barras"] for _ in range(len(g["espacos"]) + 1)) == Counter(b.elemento_id for b in barras)
     # cada barra desfeita do grupo está no lugar de uma do detalhamento: o primeiro ponto, a menos da bitola do estribo que vai plano
-    primeiros = {(b.posicao, tuple(round(1000 * c) for c in b.pontos[0])) for b in barras}
+    primeiros = {(b.posicao, b.uso == "estribo", tuple(round(1000 * c) for c in b.pontos[0])) for b in barras}
     for a in r[::5]:
         for g in a["barras"]:
             s = 0.0
             for d in (0.0, *g["espacos"]):
                 s += d
                 p = [c + s * u for c, u in zip(g["pontos"][0], g["direcao"] or (0, 0, 0))]
-                assert any(n == g["nome"] and math.dist(p, q) <= 1.5 * g["diametro"] + 2 for n, q in primeiros)
+                assert any(n == g["nome"] and math.dist(p, q) <= 1.5 * g["diametro"] * estribo + 1 for n, estribo, q in primeiros)
 
 
 def test_peca_feita_no_tekla_recebe_as_armaduras_e_a_mudada_la_nao():

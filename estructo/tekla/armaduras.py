@@ -42,7 +42,8 @@ def armaduras_para_tekla(barras, sem_catalogo: dict, catalogo: dict | None = Non
         if b.uso == "cordoalha":
             cordoalhas += 1
             continue
-        pontos = _limpos(_no_plano([tuple(round(c * 1000.0, 2) for c in q) for q in b.pontos], b.bitola))
+        pontos = [tuple(round(c * 1000.0, 2) for c in q) for q in b.pontos]
+        pontos = _limpos(_no_plano(pontos, b.bitola) if b.uso == "estribo" else pontos)
         peca = _peca_da_barra(pontos, pecas.get(b.elemento_id, ())) if len(pontos) > 1 and b.bitola > 0 else None
         tamanho = aco.nome(b.aco, b.bitola) if peca is not None else None
         if tamanho is None:

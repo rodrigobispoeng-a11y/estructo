@@ -283,7 +283,7 @@ class Contexto:
             m = None
             if p is not None and la is not None:
                 proc = replace(self.resultado.pilares, pilares={pilar_id: replace(p, lances=[la], avisos=[])})
-                ms = memorias_de_pilares(self.edificio, {"pilares": proc}, projeto=self.projeto)
+                ms = memorias_de_pilares(self.edificio, {"pilares": proc, "vigas": self.resultado.vigas}, projeto=self.projeto)
                 m = ms[0] if ms else None
             self._memorias[chave] = m
         return self._memorias[chave]

@@ -421,7 +421,7 @@ def ramos_na_emenda(bitola_mm: float, estribo_mm: float, aco: str = "CA-50", aco
     return math.ceil((bitola_mm ** 2 * fyd) / (estribo_mm ** 2 * fywd) - 1e-9)
 
 
-def _comprimento_estribo_cm(largura: float, altura: float, bitola_mm: float, aco_ferro: str) -> int:
+def comprimento_estribo_cm(largura: float, altura: float, bitola_mm: float, aco_ferro: str) -> int:
     from estructo.desenho import barra as br
     from estructo.desenho import tipos_ferro as tf
     return math.ceil(br.comprimento(tf.estribo_retangular(largura, altura, bitola_mm, aco_ferro)) * 100.0 - 1e-6)
@@ -1081,7 +1081,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             estribos = []
             for x0, y0, x1, y1 in la.caixas:
                 w, z = x1 - x0 - 2.0 * cobrimento, y1 - y0 - 2.0 * cobrimento
-                estribos.append((_comprimento_estribo_cm(w, z, la.estribo_mm, aco_ferro[aco_t]),
+                estribos.append((comprimento_estribo_cm(w, z, la.estribo_mm, aco_ferro[aco_t]),
                                  (round(w * 100.0, 1), round(z * 100.0, 1))))
         elif estribo_parede == ESTRIBO_PAREDE_ABERTO and eh_parede_retangular(la) and la.arranjo is not None:
             # 2 estribos em U por camada (fatia 6): medidas (costas, perna), costas na face comprida
@@ -1090,12 +1090,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                          (round(costas * 100.0, 1), round(perna * 100.0, 1)))]
             abertos.add(la.nivel)
         else:
-            estribos = [(_comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t]),
+            estribos = [(comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t]),
                          (round(larg * 100.0, 1), round(alt * 100.0, 1)))]
             # os estribos internos do editor (TQS V26, 28/11/2026): uma posição por medida, na mesma camada
             for extra in (la.estribos_extra if la.arranjo is not None else ()):
                 w, z = medidas_estribo_extra(la, cobrimento, extra)
-                estribos.append((_comprimento_estribo_cm(w, z, la.estribo_mm, aco_ferro[aco_t]),
+                estribos.append((comprimento_estribo_cm(w, z, la.estribo_mm, aco_ferro[aco_t]),
                                  (round(w * 100.0, 1), round(z * 100.0, 1))))
         s_cm = la.s_estribo * 100.0
         # emendas neste lance: a do pé (seção igual) e a do topo (esperas do lance de cima, seção que diminui)

@@ -1,0 +1,77 @@
+"""O que chega ao pilar pré-moldado pelas vigas, para a armadura dele (PRE.13b, D-2977 e D-2978): o tirante de cada consolo e a reação das vigas que
+assentam no topo. Sem Qt."""
+from __future__ import annotations
+
+import math
+
+from estructo.aplicacoes import consolos_do_modelo as cdm
+from estructo.modelo import apoios_pre_moldados as ap
+from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo.elementos import ponto_na_viga
+from estructo.modelo.pre_moldado import e_pre_moldado
+from estructo.pilares.peca_ligacoes import LigacoesDoPilar, TiranteNaFace, VigaNoTopo
+from estructo.vigas.entrada import PILAR
+
+SEM_GRELHA = "a face do consolo e o cintamento do topo não foram verificados aqui: faltam as reações das vigas; rode o processamento global"
+
+
+def _eixo(angulo: float) -> str:
+    return "x" if abs(math.cos(angulo)) >= abs(math.sin(angulo)) else "y"
+
+
+def _no_topo(edificio, pav, criterios) -> list[tuple]:
+    """[(viga, entrada, apoio, lados, contato em m, s do encontro)] das peças que assentam no topo de um pilar que termina na planta; a repetição que
+    dá o mesmo encontro entra uma vez."""
+    saida = {}
+    for inst in edificio.instancias_de(pav.id):
+        for x in lig.pecas_apoiadas(edificio, pav.id, inst.indice, criterios):
+            apoios = [(p.apoio, (lado,)) for p, lado in ((x.p, "depois"), (x.q, "antes")) if p.apoio is not None and not p.na_face and not p.na_aba]
+            apoios += [(a, ("antes", "depois")) for a in x.meio]
+            for a, lados in apoios:
+                s0, s1 = max(x.x0, a.s0), min(x.x1, a.s1)
+                if a.tipo == PILAR and s1 > s0:
+                    saida.setdefault((x.viga.id, a.nome, round(a.centro, 4), lados), (x.viga, x.entrada, a, lados, s1 - s0, (s0 + s1) / 2.0))
+    return list(saida.values())
+
+
+def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[str, LigacoesDoPilar]:
+    """{id do pilar: ligações} dos pilares que recebem viga pré-moldada no consolo ou no topo. `grelhas`: as do global; a que falta é
+    processada aqui e guardada nele; sem `processar` (o memorial), os pilares saem só com o aviso da falta."""
+    if not e_pre_moldado(edificio):
+        return {}
+    grelhas, criterios = {} if grelhas is None else grelhas, projeto.criterios
+    por_nome = {q.nome: q for q in edificio.pilares}
+    no_topo = [(pav, lista) for pav in edificio.pavimentos if (lista := _no_topo(edificio, pav, criterios))]
+    if not processar and any(not getattr(grelhas.get(p.id), "vigas", None)
+                             for p in (*(x for x in edificio.pavimentos if x.consolos), *(pav for pav, _l in no_topo))):
+        deles = {q.id for q in edificio.pilares} & {c.hospedeiro_id for p in edificio.pavimentos for c in p.consolos}
+        deles |= {por_nome[a.nome].id for _pav, lista in no_topo for _v, _e, a, *_resto in lista if a.nome in por_nome}
+        return {k: LigacoesDoPilar(avisos=(SEM_GRELHA,)) for k in deles}
+    tirantes: dict[str, list] = {}
+    for x in cdm.calcular(projeto, edificio, grelhas):
+        if x.resultado is not None:
+            tirantes.setdefault(x.consolo.hospedeiro_id, []).append(TiranteNaFace(x.consolo.nome, _eixo(x.consolo.direcao), x.resultado.as_tir * 1e-4))
+    falhas = cdm.completar_grelhas(projeto, edificio, grelhas, [pav for pav, _l in no_topo])
+    reacao = cdm.leitor_de_reacoes(projeto, edificio, ap.assentos(edificio, criterios) if no_topo else [])
+    topo: dict[str, list] = {}
+    avisos: dict[str, list] = {}
+    for pav, lista in no_topo:
+        proc = grelhas.get(pav.id)
+        for viga, entrada, a, lados, contato, s in lista:
+            pilar = por_nome.get(a.nome)
+            if pilar is None:
+                continue
+            try:
+                if not getattr(proc, "vigas", None):
+                    raise ValueError(next((f for f in falhas if f.startswith(pav.nome)), "o pavimento não tem vigas processadas"))
+                fd = sum(max(reacao(pav, proc, viga.id, pilar.id, a.centro, lado), 0.0) for lado in lados)
+            except cdm.SEM_REACAO as erro:
+                avisos.setdefault(pilar.id, []).append(f"cintamento do topo não calculado: sem a reação da {viga.nome} ({erro})")
+                continue
+            comprimento = sum(math.dist(p, q) for p, q in zip(viga.pontos, viga.pontos[1:]))
+            _ponto, (ux, uy) = ponto_na_viga(viga, min(max(s, 0.0), comprimento))
+            eixo = _eixo(math.atan2(uy, ux) - pilar.angulo)
+            de_traves = min(x.h if eixo == "x" else x.b for x in pilar.lances) if pilar.lances else math.inf
+            topo.setdefault(pilar.id, []).append(VigaNoTopo(viga.nome, fd, eixo, contato, min(entrada.alma(entrada.secao(s)[0]), de_traves)))
+    return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))))
+            for k in {**tirantes, **topo, **avisos}}

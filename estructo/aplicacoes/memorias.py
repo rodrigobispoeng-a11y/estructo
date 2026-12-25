@@ -315,10 +315,13 @@ def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> l
         return opcoes_dos_criterios(sobrescritas, edificio.norma, edificio=edificio.id, pavimento=planta,
                                     elemento=pilar_id)
     # PRE.13: a armadura única do pilar pré-moldado, com as verificações da peça antes da obra pronta
+    from estructo.aplicacoes import ligacoes_do_pilar
     from estructo.aplicacoes import peca_pre_moldada_armadura as pa
     from estructo.aplicacoes import pilares_do_modelo as pm
     pecas = pa.pecas_da_memoria(edificio, proc.esforcos, sobrescritas, pm.opcoes_de_arranque(projeto, edificio),
-                                {p.pilar_id for p in proc.pilares.values()}) if proc.esforcos else {}
+                                {p.pilar_id for p in proc.pilares.values()},
+                                ligacoes_do_pilar.do_modelo(projeto, edificio, dict((processamentos or {}).get("vigas") or {}), processar=False)
+                                if projeto is not None else None) if proc.esforcos else {}
     return mp.memorias_do_processamento(edificio, proc, opcoes_de, gama_c=gama_c, pecas=pecas)
 
 

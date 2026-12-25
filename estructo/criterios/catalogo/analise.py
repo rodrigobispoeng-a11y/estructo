@@ -393,6 +393,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: trecho deformável a partir da face − 0,3·h também no pilar retangular (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1968, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-3121 (OBRA-8, FOR0001.POR do TQS V26, 64 barras da planta da fundação): a viga que chega ao bloco começa a deformar
+    # no contorno dele menos 0,3·h e liga à base do pilar sem a mola P1. 1 = como o TQS; 0 = na seção do pilar.
+    DefinicaoCriterio("portico_trecho_rigido_no_bloco",
+                      "Pórtico: viga da fundação com o trecho deformável a partir do contorno do bloco (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3121, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     # D-1969 (OBRA-4, FOR0001.POR do TQS V26): viga inclinada em relação aos lados do pilar retangular: Capo e Lapo
     # da mola P1 pelas cordas do pilar no eixo real da viga (regra D-375). 1 = como o TQS; 0 = cordas pelo centro (D-795).
     DefinicaoCriterio("portico_p1_inclinada_corda_eixo",
@@ -1316,6 +1322,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4c, D-2981: FOR0006MSE.GRE e FOR0001.POR da OBRA-10)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_rampa_separada_da_viga",
+                      "Grelha: a viga inclinada (rampa) no mesmo eixo de uma viga plana tem nós próprios e leva só a laje da "
+                      "rampa; as duas se ligam só onde as alturas se encontram (1 = sim, como o TQS; 0 = nós comuns no eixo)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h5, D-2998: FOR0005M.GRE da OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_transversal_ate_a_vigota",
                       "Grelha: transversal da treliçada limitada de vigota a vigota chega à vigota mesmo quando a faixa de uma viga "
                       "a corta logo antes dela (1 = sim, como o TQS; 0 = para na faixa da viga)",
@@ -1584,9 +1596,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "critério de modelo (VI.11e3n, D-2616)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_nervurada_bi_particao_furos", "Grelha: na nervurada bidirecional com furo fora do caso da moldura, "
-                      "linhas nas tiras entre as faces das cubetas e as bordas dos furos (1 = como o TQS, padrão; 0 = linhas no "
-                      "centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
-                      "adimensional", "critério de modelo (VI.11f3, D-2934)",
+                      "linhas nas tiras entre as faces das cubetas e as bordas dos furos (1 = só no Modelo VI, como o TQS, padrão; "
+                      "2 = também no Modelo IV; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 2.0,
+                      "adimensional", "critério de modelo (VI.11f3, D-2934 e D-3123)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
@@ -2082,6 +2094,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_lepmol": ("Análise",),
     "portico_p1_lance_inteiro": ("Análise",),
     "portico_trecho_rigido_face_retangular": ("Análise",),
+    "portico_trecho_rigido_no_bloco": ("Análise",),
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
     "articulacao_trecho_viga": ("Análise", "Vigas"),
@@ -2221,6 +2234,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_travamento_solto_no_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_laje_na_viga_do_contorno": ("Análise", "Vigas", "Lajes"),
     "grelha_vigas_no_mesmo_eixo_nos_comuns": ("Análise", "Vigas", "Lajes"),
+    "grelha_rampa_separada_da_viga": ("Análise", "Vigas", "Lajes"),
     "grelha_transversal_ate_a_vigota": ("Análise", "Lajes"),
     "grelha_trelicada_faixa_curta_sem_barra": ("Análise", "Lajes"),
     "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),

@@ -10,6 +10,7 @@ import pytest
 from estructo.lajes import particao_bi as pb
 from tests.test_grelha_nervurada_bi_furo_d2616 import GRE, _grelha, _linhas
 
+pytestmark = pytest.mark.usefixtures("malha_dos_furos_tambem_no_iv")
 INF = math.inf
 
 

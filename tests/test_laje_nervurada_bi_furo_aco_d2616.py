@@ -134,7 +134,7 @@ CASOS = {"interrompe a faixa junto da viga": _ret(5.1, 7, 5.9, 8), "entre a faix
          "em L": [(7, 7), (8, 7), (8, 7.4), (7.4, 7.4), (7.4, 8), (7, 8)]}
 
 
-def _malha_e_barras(monkeypatch, furo, particao=1.0):
+def _malha_e_barras(monkeypatch, furo, particao=2.0):
     """(laje, trechos maciços da malha com esforço de projeto, com a faixa junto da viga). `particao` 0: a malha de antes da D-2934."""
     monkeypatch.setattr(op, "FURO_NERVURADA", (op.FURO_NERVURADA[0], furo))
     lidos: dict = {}

@@ -132,3 +132,20 @@ def test_m1_da_rpu_importada_usa_retas_entre_os_pontos_do_cabo():
     assert m1 == pytest.approx([0.0, -8.0, -16.0, 0.0, 16.0, 0.0], abs=1e-9)
     _, da_curva = momento_isostatico(ev, replace(rpu, numero_cabos=4))
     assert da_curva[1] == pytest.approx(-12.0)
+
+
+def test_m1_da_rpu_importada_usa_a_excentricidade_do_tqs():
+    """D-2999 («ENGAST» do FOR0006M.GRE do Tipo 2 da OBRA-8, TQS V26): RPU de laje nervurada com o CG do TQS a 14,17 cm (T, mesa
+    de 12) e a seção do Estructo com o CG a 11. O cabo sai no CG do TQS, e = 0, e o P·e da ancoragem é nulo. À mão, 2 cabos em
+    1,60 m, P∞ = 200 kN: e = −0,05 m em s = 5 → m1 = 2/1,6 × 200 × (−0,05) = −12,5; em s = 2,5, −6,25."""
+    from estructo.lajes.hiperestatico import momento_isostatico
+    rpu = _rpu(largura=1.6, numero_cabos=2, perfil=[(0.0, 14.17, 0.0), (500.0, 9.17, 0.0), (1000.0, 14.17, 0.0)])
+    rpu.forca_tqs = {"p": 200.0, "x": [0.0, 5.0, 10.0], "pinf": [200.0] * 3, "e": [0.0, -0.05, 0.0]}
+    rpu.forca_tqs["assinatura"] = pl.assinatura_da_forca(rpu)
+    ev = SimpleNamespace(estacoes=[0.0, 2.5, 10.0], n_adotado=2, largura=1.6, p_por_metro=250.0,
+                         excentricidade=lambda s: 0.0317, cabo=SimpleNamespace(z=lambda x: 14.17))
+    s, m1 = momento_isostatico(ev, rpu)
+    assert s == [0.0, 2.5, 5.0, 10.0]
+    assert m1 == pytest.approx([0.0, -6.25, -12.5, 0.0], abs=1e-9)
+    _, mudada = momento_isostatico(ev, replace(rpu, numero_cabos=3))
+    assert mudada[0] == pytest.approx(250.0 * 0.0317)

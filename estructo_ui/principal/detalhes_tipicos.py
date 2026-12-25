@@ -973,7 +973,9 @@ class DetalhesTipicosMixin:
         import copy
 
         from estructo.modelo import comandos as cm
-        e = self._edificio_de_trabalho()
+        ids = {o._elemento().id for o in objetos}                               # noqa: SLF001
+        e = next(x for x in self.projeto.edificios
+                 if any(y.id in ids for y in (*x.pilares, *(v for pav in x.pavimentos for v in pav.vigas))))
         ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes if c not in self.inspector.campos]
         entradas = []
         for objeto in objetos:

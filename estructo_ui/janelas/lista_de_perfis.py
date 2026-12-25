@@ -64,8 +64,7 @@ class JanelaListaDePerfis(QDialog):
         t.setObjectName("listaDePerfisTabela")
         t.setHorizontalHeaderLabels(COLUNAS)
         t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        t.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)      # a seleção cobriria o verde e o vermelho
         t.verticalHeader().hide()
         t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         t.horizontalHeader().setStretchLastSection(True)
@@ -133,10 +132,11 @@ class JanelaListaDePerfis(QDialog):
                     fonte = celula.font()
                     fonte.setBold(True)
                     celula.setFont(fonte)
+                    celula.setBackground(QColor(CORES.selecao_lista))
                     celula.setToolTip("O perfil da peça no modelo")
                 t.setItem(r, c, celula)
             if x.perfil == g.atual:
-                t.selectRow(r)
+                t.setCurrentCell(r, 1)
                 t.scrollToItem(t.item(r, 1), QAbstractItemView.ScrollHint.PositionAtCenter)
 
     def perguntar(self, texto: str, detalhe: str) -> str:

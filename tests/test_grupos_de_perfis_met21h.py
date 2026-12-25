@@ -76,6 +76,92 @@ def test_pilares_dividem_o_perfil_de_cada_lance():
     assert all({x.pavimento_id: x.perfil for x in q.lances} == {mezanino: HP, cobertura: HP} for q in (a, b, c))
 
 
+def test_girar_e_espelhar_uma_nao_mexe_nas_que_ficaram_paradas():
+    p, e = _galpao()
+    h = cm.Historico(p)
+    a, b = e.pavimentos[1].vigas
+    a.engaste_inicio = b.engaste_inicio = True
+    _executar(h, e, gp.agrupar(e, [a.id, b.id]))
+    _executar(h, e, cm.espelhar(e, [a.id], (0.0, 20.0), (1.0, 20.0), apagar_originais=True))
+    assert (b.engaste_inicio, b.engaste_fim) == (True, False)
+    x, y = (_barra(e, (k, 0.0, 2.0), (k + 6.0, 0.0, 2.0), angulo=0.3) for k in (0.0, 6.0))
+    _executar(h, e, gp.agrupar(e, [x.id, y.id]))
+    _executar(h, e, cm.espelhar(e, [x.id], (0.0, 20.0), (1.0, 20.0), apagar_originais=True))
+    assert x.angulo == pytest.approx(-0.3) and y.angulo == 0.3
+    _executar(h, e, cm.alterar(e, y.id, angulo=0.5))                                               # o giro pedido na própria peça vale para todas
+    assert x.angulo == 0.5
+
+
+def test_pincel_nao_poe_nem_tira_do_grupo():
+    p, e, a, b, h = _duas_barras()
+    livre = _barra(e, (0.0, 5.0, 2.0), (6.0, 5.0, 2.0), perfil=LEVE)
+    _executar(h, e, gp.agrupar(e, [a.id, b.id]))
+    _executar(h, e, cm.aplicar_propriedades(e, livre.id, [a.id]))
+    assert a.grupo_perfil == b.grupo_perfil == "G1" and a.perfil == b.perfil == LEVE and livre.grupo_perfil == ""
+    _executar(h, e, cm.aplicar_propriedades(e, a.id, [livre.id]))
+    assert livre.grupo_perfil == ""
+
+
+def test_pincel_no_pilar_leva_o_perfil_com_as_medidas():
+    from estructo.modelo.perfis_metalicos import perfil
+    p, e = _galpao()
+    h = cm.Historico(p)
+    a, b = e.pilares[:2]
+    _executar(h, e, bda.trocar_perfis(e, [{"id": a.id, "perfil": PESADO}]))
+    _executar(h, e, cm.aplicar_propriedades(e, a.id, [b.id]))
+    assert [(x.perfil, x.h) for x in b.lances] == [(PESADO, pytest.approx(perfil(PESADO).h / 1000))] * 2
+
+
+def test_as_duas_diagonais_do_x_saem_juntas():
+    p, e = _galpao()
+    h = cm.Historico(p)
+    k = dict(perfil='L 2.1/2" × 3/8"', funcao="Contraventamento", so_tracao=True, articulada_inicio=True, articulada_fim=True)
+    pares = [[_barra(e, (0.0, y, z), (6.0, y, 4.0 - z), **k) for z in (0.0, 4.0)] for y in (0.0, 5.0)]
+    _executar(h, e, gp.agrupar(e, [pares[0][0].id, pares[1][0].id]))
+    assert {b.grupo_perfil for par in pares for b in par} == {"G1"}
+    _executar(h, e, gp.desagrupar(e, [pares[0][0].id]))
+    assert [{b.grupo_perfil for b in par} for par in pares] == [{""}, {"G1"}]
+
+
+def test_pilar_com_lance_que_vira_concreto_sai():
+    import copy
+    p, e = _galpao()
+    h = cm.Historico(p)
+    a, b, c = e.pilares[:3]
+    _executar(h, e, gp.agrupar(e, [a.id, b.id, c.id]))
+    lances = copy.deepcopy(a.lances)
+    lances[1].perfil = ""
+    _executar(h, e, cm.alterar(e, a.id, lances=lances))
+    assert a.grupo_perfil == "" and b.grupo_perfil == c.grupo_perfil == "G1" and [x.perfil for x in b.lances] == [HP, HP]
+
+
+def test_assinatura_do_edificio_nao_ve_o_nome_do_grupo():
+    from estructo import processamento as pr
+    p, e, a, b, _h = _duas_barras()
+    antes = pr.assinatura_edificio(e)
+    a.grupo_perfil = b.grupo_perfil = "G1"
+    assert pr.assinatura_edificio(e) == antes
+
+
+def test_propriedades_da_peca_de_outro_edificio(qtbot):
+    from estructo.modelo import adicionar_edificio
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, _e = _galpao()
+    outro = _galpao()[1]
+    outro.nome = "Outro"
+    adicionar_edificio(p, outro)
+    v, w = outro.pavimentos[1].vigas
+    cm.Historico(p).executar(gp.agrupar(outro, [v.id, w.id]))
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(p)
+    from estructo_ui.janelas.elementos import AtributosViga
+    j.inspector.objetos = [AtributosViga(v, outro.pavimentos[1])]
+    assert j._edificio_de_trabalho() is not outro                                                  # noqa: SLF001
+    j._aplicar_no_grupo(j.inspector.objetos, {"perfil": PESADO})                                   # noqa: SLF001
+    assert v.perfil == w.perfil == PESADO
+
+
 def test_recusas():
     p, e, a, b, _h = _duas_barras()
     with pytest.raises(cm.ComandoRecusado, match="duas ou mais"):

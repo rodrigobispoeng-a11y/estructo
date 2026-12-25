@@ -2,10 +2,12 @@
 
 O grupo é só o nome dele em cada peça (`grupo_perfil`); entram peças de um tipo só, e as barras, de uma função só. Mudar numa peça uma
 das propriedades de `COMUNS` muda nas outras, na mesma ação: `espalhar` completa a diferença do comando antes de ela ser executada.
-Posição, comprimento, nome e cargas continuam de cada peça."""
+Posição, comprimento, nome e cargas continuam de cada peça, e também o que a viga ou o pilar tem de próprio numa ocorrência do
+pavimento-tipo (`excecoes`)."""
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import replace
 
 from estructo.modelo import barras_metalicas as bm
@@ -18,6 +20,9 @@ CAMPO = "grupo_perfil"
 COMUNS = {"Viga": ("perfil", "engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim"),
           "Pilar": ("vinculo", "base_articulada_portico"),
           "BarraMetalica": ("perfil", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao")}
+
+# mudam sozinhas quando a peça gira, espelha ou inverte o sentido: com a posição mudada na mesma ação, não passam às que ficaram paradas
+DA_POSICAO = {"engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim", "angulo"}
 
 
 def pecas(edificio):
@@ -104,7 +109,8 @@ def agrupar(edificio, ids):
 def desagrupar(edificio, ids):
     """Comando: as peças de `ids` saem do grupo e ficam com as propriedades que têm. O grupo que sobraria com uma peça só acaba."""
     from estructo.modelo import comandos as cm
-    ids, saem = set(ids), []
+    pares, saem = bm.pares_em_x(edificio), []
+    ids = {*ids, *(pares[i] for i in ids if i in pares)}             # as duas diagonais do X saem juntas (D-3077)
     for lista in membros(edificio).values():
         fora = [x for x in lista if x.id in ids]
         if fora:
@@ -115,9 +121,28 @@ def desagrupar(edificio, ids):
     return cm.Diferenca(f"Desagrupar {len(saem)} peças", edificio.id, alterados=tuple(alterados))
 
 
+def _saiu_do_lugar(antes, depois) -> bool:
+    if hasattr(antes, "inicio"):
+        velhos, novos = (antes.inicio, antes.fim), (depois.inicio, depois.fim)
+    elif hasattr(antes, "pontos"):
+        velhos, novos = antes.pontos, depois.pontos
+    else:
+        return False                                                 # do pilar nada do que é comum depende da posição
+    return len(velhos) != len(novos) or any(math.dist(p, q) > 1e-6 for p, q in zip(velhos, novos))
+
+
+def _virou_concreto(tipo: str, antes, depois) -> bool:
+    if tipo != "Pilar":
+        return not de_aco(depois)
+    de_antes = {lance.pavimento_id for lance in antes.lances if lance.perfil}
+    return not de_aco(depois) or any(not lance.perfil and lance.pavimento_id in de_antes for lance in depois.lances)
+
+
 def _mudou(tipo: str, antes, depois) -> tuple[dict, dict]:
     """(campos comuns que mudaram, planta → perfil dos lances que mudaram)."""
     campos = {c: getattr(depois, c) for c in COMUNS[tipo] if getattr(antes, c) != getattr(depois, c)}
+    if DA_POSICAO & set(campos) and _saiu_do_lugar(antes, depois):
+        campos = {c: v for c, v in campos.items() if c not in DA_POSICAO}
     perfis = {}
     if tipo == "Pilar":
         velhos = {lance.pavimento_id: lance.perfil for lance in antes.lances}
@@ -128,7 +153,7 @@ def _mudou(tipo: str, antes, depois) -> tuple[dict, dict]:
 
 def espalhar(edificio, dif):
     """A diferença com a mudança das propriedades comuns levada às outras peças dos grupos (um Ctrl+Z desfaz tudo). A peça que deixa de ser
-    de aço sai do grupo e as outras não mudam."""
+    de aço, ou o pilar com um lance que vira concreto, sai do grupo e as outras não mudam."""
     if not any(getattr(e.depois, CAMPO, "") for e in dif.alterados):
         return dif
     from estructo.modelo import comandos as cm
@@ -140,7 +165,7 @@ def espalhar(edificio, dif):
         nome = getattr(e.depois, CAMPO, "")
         if e.tipo not in COMUNS or not nome:
             continue
-        if not de_aco(e.depois):
+        if _virou_concreto(e.tipo, e.antes, e.depois):
             depois = copy.deepcopy(e.depois)
             setattr(depois, CAMPO, "")
             alterados[k] = replace(e, depois=depois)

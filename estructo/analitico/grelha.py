@@ -2563,10 +2563,10 @@ class _Gerador:
         return saida
 
     def _viga_na_borda(self, a, b, largura: float) -> bool:
-        """D-2937: na maior parte de um dos lados do trecho a–b da viga não há laje nenhuma da planta."""
+        """D-2937: na maior parte de um dos lados do trecho a–b da viga não há laje nenhuma deste nível."""
         L = math.dist(a, b)
         u = (b[0] - a[0]) / L, (b[1] - a[1]) / L
-        lajes = [x.contorno for x in self.pav.lajes if len(x.contorno) >= 3]
+        lajes = [x[2] for x in self._lajes_do_nivel]
         n = max(4, math.ceil(L / 0.25))
         for lado in (-1.0, 1.0):
             d = lado * (largura / 2 + 0.05)

@@ -211,8 +211,12 @@ def incorporar(projeto, edificio, m, grelhas, mapas, criterio) -> dict:
         pes.update(malha.pes_soltos)
     _ligar_bordas_do_pe(m, apoios, pes, e)
     for motivo, gs in sorted(fora.items()):
-        for p in {p.elemento_id: p for g in gs for p in g.pecas if p.lance}.values():
-            m.aviso("VI-ESCADA-FORA", f"{p.nome}: fora do pórtico, com a carga nas pontas como na grelha: {motivo}", p.elemento_id)
+        ocorrencias = defaultdict(set)
+        for p in (p for g in gs for p in g.pecas if p.lance):
+            ocorrencias[(p.elemento_id, p.nome)].add(p.ocorrencia)
+        for (ident, nome), oc in ocorrencias.items():
+            so = "" if not any(q == ident for q, _o in saida["lances"]) else f" (só na repetição {', '.join(map(str, sorted(oc)))})"
+            m.aviso("VI-ESCADA-FORA", f"{nome}{so}: fora do pórtico, com a carga nas pontas como na grelha: {motivo}", ident)
     return saida
 
 
@@ -243,7 +247,9 @@ def _pontas_no_modelo(edificio, g: Grupo, apoios: _Apoios, e: float, achados: di
             chave = rampas.grelha_da_ponta(edificio, ponta)
             ts = _linhas(*p.t, e)
             alvos = {t: apoios.achar(chave, p.ponto(p.s[k], t), 1.5 * e) for t in ts} if chave else {}
-            if not ts or any(alvos.get(t) is None for t in ts):
+            if not ts:
+                return f"{p.nome} é estreito demais para ter uma linha da malha"
+            if any(alvos.get(t) is None for t in ts):
                 return f"o {ponta.ponta} de {p.nome} não chega a viga nem laje do pórtico na cota {ponta.z:.3f} m".replace(".", ",")
             achados.update({(id(p), k, t): (chave, a) for t, a in alvos.items()})
     return ""
@@ -267,8 +273,16 @@ class _Malha:
         self.fj = 1.0 / criterio("grelha_divisor_torcao_lajes")
         self.f = criterio("inercia_lajes")
         self.nos: dict[str, tuple[float, float, float]] = {}       # os do patamar
-        self.material = next(b.material_id for tipo in ("grelha_laje", "grelha_viga") for g in apoios.grelhas.values()
-                             for b in g.barras if b.tipo == tipo)
+        self._materiais: dict[tuple, str] = {}
+
+    def material(self, p: Peca) -> str:
+        """O concreto das lajes (sem elas, das vigas) da planta da peça; planta sem grelha, o da primeira que tiver."""
+        chave = (p.planta, p.ocorrencia)
+        if chave not in self._materiais:
+            grelhas = sorted(self.apoios.grelhas.items(), key=lambda kv: kv[0][:2] != chave)
+            self._materiais[chave] = next(b.material_id for da_planta in (True, False) for tipo in ("grelha_laje", "grelha_viga")
+                                          for c, g in grelhas if (c[:2] == chave) == da_planta for b in g.barras if b.tipo == tipo)
+        return self._materiais[chave]
 
     def _origem(self, p: Peca, papel: str, motivo: str):
         return ct.OrigemAnalitica(p.elemento_id, p.revisao, papel, None, p.ocorrencia, 1, motivo)
@@ -283,15 +297,19 @@ class _Malha:
         return ident
 
     def ponta(self, p: Peca, k: int, t: float, borda: bool) -> str:
-        """O nó da linha `t` na ponta `k`: o do patamar, o da viga ou o da laje. A borda sem nó no mesmo ponto fica solta, como no TQS."""
+        """O nó da linha `t` na ponta `k`: o do patamar, o da viga ou o da laje. A borda fica no nó do apoio que cai no mesmo ponto; sem
+        ele fica solta, como no TQS."""
         q = p.ponto(p.s[k], t)
         d, perto = min(((math.dist(q[:2], x[:2]) if abs(q[2] - x[2]) <= ae.TOL_PATAMAR_Z else math.inf, i) for i, x in self.nos.items()),
                        default=(math.inf, ""))
         if d <= JUNTO:
             return perto
         if borda:
-            solto = self.no(p, p.s[k], t)
             chave = next((c for (i, kk, _t), (c, _a) in self.achados.items() if i == id(p) and kk == k), None)
+            apoio = self.apoios.achar(chave, q, 0.0)
+            if apoio is not None and apoio[0] == "nó":
+                return apoio[1]
+            solto = self.no(p, p.s[k], t)
             if k == 0 and chave is not None:
                 self.pes_soltos[solto] = (p, chave)
             return solto
@@ -324,7 +342,7 @@ class _Malha:
         a, c = self.m.xyz(ni), self.m.xyz(nj)
         ident = ct.id_curto("B", "escada", p.elemento_id, p.ocorrencia, ni, nj)
         mods = tuple((c_, (self.fa, *((1.0, 1.0) if c_ == "ELS" else (self.f, self.f)), self.fj * torcao)) for c_ in CONJUNTOS)
-        self.m.novas.append(ct.BarraAnalitica(ident, "grelha_laje", ni, nj, (0.0, 0.0, 1.0), self.secao(b, p.h), self.material,
+        self.m.novas.append(ct.BarraAnalitica(ident, "grelha_laje", ni, nj, (0.0, 0.0, 1.0), self.secao(b, p.h), self.material(p),
                                               self.m.barras[0].formulacao if self.m.barras else "euler_bernoulli", (False,) * 6, (False,) * 6,
                                               None, None, None, None, mods, "", (self._origem(p, "barra", motivo),), ct.arred(b)))
         return ident, math.dist(a, c), (a[0] + c[0]) / 2, (a[1] + c[1]) / 2

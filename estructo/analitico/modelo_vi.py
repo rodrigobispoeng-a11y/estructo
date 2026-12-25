@@ -1537,7 +1537,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
     # PG.60: os passos intermediários sem o hash (`hash=""` desde `incorporar_lajes`); sai um só, o do pórtico pronto
     t = tr.transferir(vi, grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
-                           "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "
+                           "pórtico com as cargas delas (ADR-0016); parede, ou escada que não entra nele, chega à viga do "
                            "pórtico como carga distribuída no trecho exato (D-184)")
     diagnosticos = tuple(sorted({d for d in t.portico.diagnosticos if d.codigo != "K4-LAJES-PORTICO"} | {aviso},
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))

@@ -18,7 +18,7 @@ from estructo.analitico import portico
 from estructo.analitico import transferencia as tr
 from estructo.analitico.solver import snapshot as ss
 from estructo.geometria.secoes import j_retangulo
-from estructo.modelo import Criterio
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
 from test_patamar_solto_bot4 import PP_LANCE, PP_PATAMAR
@@ -161,3 +161,58 @@ def test_grupo_que_nao_entra_fica_como_antes_com_aviso(caso):
     assert {d.elemento_id for d in avisos} == {"E1", "E2"}
     assert not any(_barras(um, e) for e in ESCADA)
     assert [(c.barra_id, c.caso, c.q) for c in um.cargas] == [(c.barra_id, c.caso, c.q) for c in zero.cargas]
+
+
+def _lance_entre_lajes(y=2.0, fck=(30.0, 30.0)):
+    """Um lance só, de (0; y; 3,00) a (4; y; 6,00), largura 1,20, entre dois pisos com laje maciça de y = 0 a 3,50 e x de −3,50 a 0 e de 4 a 7,50."""
+    ed = Edificio("Lance", "Residencial", modelo_estrutural="VI", pavimentos=[
+        Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Piso 1", 3.0, 3.0, "Tipo"), Pavimento("Piso 2", 6.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, *pisos = ed.pavimentos
+    for i, (x, yp) in enumerate(((-3.5, 0.0), (0.0, 0.0), (4.0, 0.0), (7.5, 0.0), (-3.5, 3.5), (0.0, 3.5), (4.0, 3.5), (7.5, 3.5))):
+        p = el.Pilar(f"P{i}", id=f"P{i}", x=x, y=yp, nasce_pavimento_id=fund.id, morre_pavimento_id=pisos[0].id)
+        el.converter_pilar_antigo(ed, p)
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b = lc.h = 0.20
+        ed.pilares.append(p)
+    for k, piso in enumerate(pisos):
+        piso.fck = fck[k]
+        for a, b in ((-3.5, 0.0), (4.0, 7.5)):
+            canto = [(a, 0.0), (b, 0.0), (b, 3.5), (a, 3.5)]
+            piso.lajes.append(el.Laje(f"L{k}{a}", id=f"L{k}{a}", contorno=canto, espessura=0.12))
+            piso.vigas += [el.Viga(f"V{k}{a}{i}", id=f"V{k}{a}{i}", b=0.20, h=0.50, pontos=[p, q])
+                           for i, (p, q) in enumerate(zip(canto, canto[1:] + canto[:1]))]
+    pisos[1].escadas.append(el.Escada("E1", id="E1", pontos=[(0.0, y), (4.0, y)], largura=1.20, espessura=0.12, espelho=3 / 17, piso=0.25,
+                                      desnivel_inicio=3.0, desnivel_fim=0.0))
+    return tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
+
+
+@pytest.mark.parametrize("y", [2.0, 1.85, 1.9])
+def test_borda_do_lance_sobre_a_linha_da_laje(y):
+    """Com y = 2,0 a borda (y − 0,60 = 1,40 = 4 × 0,35) cai no nó da laje nas duas pontas e fica nele; com 1,85 é a outra (2,45); com 1,9 nenhuma cai.
+    Em nenhum caso sobram dois nós no mesmo ponto."""
+    s = _lance_entre_lajes(y)
+    assert s.erros == [] and not [d for d in s.diagnosticos if d.codigo == "VI-ESCADA-FORA"]
+    p = _xyz(s)
+    da_escada = {n for m in (ep.MOTIVO, ep.MOTIVO_BORDA) for b in _barras(s, "E1", m) for n in (b.no_i, b.no_j)}
+    outros = {n for b in s.barras if b.origem and b.origem[0].elemento_id != "E1" for n in (b.no_i, b.no_j)}
+    for n in da_escada:
+        assert not [k for k in outros - {n} if np.linalg.norm(p[k] - p[n]) < 1e-3]
+    bordas = [t for t in (y - 0.6, y + 0.6) if abs(t / 0.35 - round(t / 0.35)) < 1e-6]
+    assert len(bordas) == (0 if y == 1.9 else 1)
+    for t in bordas:
+        for x, z in ((0.0, 3.0), (4.0, 6.0)):
+            assert [n for n in da_escada & outros if np.linalg.norm(p[n] - (x, t, z)) < 1e-3]
+    peso = sum(-c.q[2] * np.linalg.norm(np.subtract(*(p[n] for n in (b.no_i, b.no_j)))) for b in _barras(s, "E1")
+               for c in s.cargas if c.barra_id == b.id and c.caso == "PP")
+    # como no BOT4: tg α = espelho/piso = (3/17)/0,25 (17 espelhos, 16 pisos); espessura média 0,12/cos α + espelho/2
+    assert peso == pytest.approx(25 * 1.20 * 4.0 * (0.12 * math.hypot(1.0, 3 / 17 / 0.25) + 3 / 34), rel=1e-3)
+
+
+def test_concreto_da_escada_e_o_da_planta_dela():
+    """A escada é do Piso 2: C50, com o Piso 1 em C30, e o contrário."""
+    for fck in ((30.0, 50.0), (50.0, 30.0)):
+        s = _lance_entre_lajes(1.9, fck)
+        mat = {m.id: m.fck for m in s.materiais}
+        assert {mat[b.material_id] for b in _barras(s, "E1")} == {fck[1]}

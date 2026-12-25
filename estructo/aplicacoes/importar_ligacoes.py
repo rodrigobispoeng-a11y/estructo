@@ -197,8 +197,8 @@ def perfis_do_lugar(edificio, x: lgp.LigacaoDeProjeto, lugar) -> str:
     return ""
 
 
-def situacao(edificio, x: lgp.LigacaoDeProjeto) -> Situacao:
-    """Onde a ligação está, do dimensionamento ao 3D."""
+def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "") -> Situacao:
+    """Onde a ligação está, do dimensionamento ao 3D. `modelo`: a chave do pórtico de agora, para saber se os esforços lidos ainda valem."""
     if x.origem == lgp.DE_EXEMPLO:
         return Situacao(A_DIMENSIONAR, "faltam os esforços: os da calculadora são de exemplo")
     if not x.resultado or x.resultado.get("assinatura") != lgp.assinatura(x.entrada):
@@ -206,8 +206,11 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto) -> Situacao:
     for q in x.lugares:
         if mudou := perfis_do_lugar(edificio, x, q):
             return Situacao(DESATUALIZADA, mudou)
+    if modelo and x.origem == lgp.DO_PORTICO and x.modelo != modelo:
+        return Situacao(DESATUALIZADA, "o modelo mudou depois da leitura dos esforços")
     if not x.resultado.get("ok"):
-        return Situacao(NAO_ATENDE, "a ligação não atende")
+        uso, governa = x.resultado.get("aproveitamento"), str(x.resultado.get("governa", "")).lower()
+        return Situacao(NAO_ATENDE, f"{governa} com {100 * uso:.0f} %" if governa and uso and uso > 1 else "mude o detalhe e calcule de novo")
     try:
         v = parametros(gd.ler(x.entrada))
     except (NaoVaiAo3D, EntradaInvalida) as erro:
@@ -228,7 +231,7 @@ class Importacao:
     em_dia: list[str] = field(default_factory=list)
 
 
-def importar(edificio, ids=None) -> Importacao:
+def importar(edificio, ids=None, modelo: str = "") -> Importacao:
     """A diferença, desfeita de uma vez, que põe no 3D as ligações que atendem (todas ou só as de `ids`) e anota nelas a macro de cada lugar."""
     from estructo.modelo import comandos as cm
     r, novas, dono = Importacao(), [], {}
@@ -236,7 +239,7 @@ def importar(edificio, ids=None) -> Importacao:
     nomes: list[str] = []
     quais = [x for x in edificio.ligacoes_projeto if ids is None or x.id in set(ids)]
     for x in quais:
-        s = situacao(edificio, x)
+        s = situacao(edificio, x, modelo)
         if s.nome == NO_3D:
             r.em_dia.append(x.nome)
             continue

@@ -21,6 +21,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.analitico.combinacoes import Estacao
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -335,7 +336,7 @@ def test_so_entra_a_que_atende_e_esta_em_dia(g):
     r = importar(g)
     assert r.ligacoes == [boa.nome] and [n for n, _m in r.fora] == [ruim.nome, mudada.nome]
     assert len(g.e.ligacoes_metalicas) == 1
-    assert "não atende" in r.fora[0][1] and "falta calcular" in r.fora[1][1]
+    assert "calcule de novo" in r.fora[0][1] and "falta calcular" in r.fora[1][1]
 
 
 def test_esforcos_de_exemplo_nao_vao_ao_3d(g):
@@ -449,3 +450,128 @@ def test_nao_muda_o_calculo_da_estrutura(g):
     dimensionada(g, entrada(lt.TOPO), na_mesa(g)[:2])
     importar(g)
     assert calcular_hash(g.projeto, g.e) == antes
+
+
+# --- dos nós ao dimensionamento -----------------------------------------------------------------------------------------
+def leitura(g, modelo: str = "m1") -> lj.Leitura:
+    portico = portico_resolvido(g.projeto, g.e, "teste", extras=False)
+    return lj.Leitura(g.projeto, g.e, lp.lugares(g.e), lp.Esforcos(g.projeto, g.e, portico), modelo)
+
+
+def carregar(g, kn_m: float = 15.0) -> None:
+    """Barras carregadas no lugar das vigas do primeiro pavimento, para as duas alturas ficarem diferentes."""
+    g.e.pavimentos[1].vigas = []
+    for y in (0.0, 5.0):
+        g.e.barras_metalicas.append(bm.BarraMetalica(f"B{int(y)}", inicio=(0.0, y, 3.5), fim=(6.0, y, 3.5), perfil=W, funcao="Viga de cobertura",
+                                                     carga_permanente=kn_m))
+
+
+def test_grupos_sugeridos_para_todos_os_nos(g):
+    carregar(g)
+    lida = leitura(g)
+    novas, saem = lj.sugerir_grupos(lida)
+    assert not saem and [x.nome for x in novas] == [f"LG{k + 1}" for k in range(len(novas))]
+    dados = [tuple(q.pecas) for x in novas for q in x.lugares]
+    assert sorted(dados) == sorted(x.pecas for x in lida.lugares if x.calculavel) and len(dados) == len(set(dados))
+    barras = {b.id for b in g.e.barras_metalicas}
+    for x in novas:                                                         # a barra carregada não divide detalhe com a viga leve de cima
+        assert len({q.pecas[0] in barras for q in x.lugares}) == 1 or x.no == lgp.BASE
+        assert x.origem == lgp.DO_PORTICO and x.modelo == "m1" and x.entrada["casos"]
+        lt.montar(gd.ler(x.entrada))
+    g.h.executar(lgp.guardar(g.e, novas))
+    # de novo: as que ninguém mexeu dão lugar às novas; a calculada fica
+    calculada = copy.deepcopy(g.e.ligacoes_projeto[-1])
+    calculada.resultado = {"ok": True, "assinatura": lgp.assinatura(calculada.entrada)}
+    g.h.executar(lgp.guardar(g.e, calculada))
+    outras, saem = lj.sugerir_grupos(lida)
+    assert calculada.id not in saem and len(saem) == len(novas) - 1
+    assert not {tuple(q.pecas) for q in calculada.lugares} & {tuple(q.pecas) for x in outras for q in x.lugares}
+    g.h.executar(lgp.guardar(g.e, outras, apagar=saem))
+    assert len({x.nome for x in g.e.ligacoes_projeto}) == len(g.e.ligacoes_projeto)
+
+
+def test_o_vao_do_grupo_e_o_menor_vao_livre(g):
+    lida = leitura(g)
+    # vigas em dois vãos de 6 m entre eixos, com pilares de 246 mm girados: 5,754 m de face a face
+    x = lj.nova(lida, [q for q in lida.lugares if q.no == lgp.MESA])
+    assert x.entrada["vao"] == pytest.approx(5.75, abs=0.011)
+
+
+def test_reler_mantem_o_resultado_quando_os_esforcos_sao_os_mesmos(g):
+    lida = leitura(g)
+    x = lj.nova(lida, [q for q in lida.lugares if q.no == lgp.MESA][:1])
+    x.resultado = {"ok": True, "assinatura": lgp.assinatura(x.entrada)}
+    g.h.executar(lgp.guardar(g.e, x))
+    assert il.situacao(g.e, do_projeto(g, x.id), "m1").nome == il.PRONTA
+    s = il.situacao(g.e, do_projeto(g, x.id), "m2")
+    assert s.nome == il.DESATUALIZADA and importar_com(g, "m2").diferenca is None
+    y = lj.reler(leitura(g, "m2"), do_projeto(g, x.id))
+    assert y.modelo == "m2" and y.entrada == x.entrada and il.situacao(g.e, y, "m2").nome == il.PRONTA
+    # com mais carga, os casos mudam e o resultado deixa de valer
+    v = cm.localizar(g.e, x.lugares[0].pecas[0])[3]
+    v.cargas.append(el.CargaAplicada(valor=20.0))
+    y = lj.reler(leitura(g, "m3"), do_projeto(g, x.id))
+    assert y.entrada["casos"] != x.entrada["casos"] and il.situacao(g.e, y, "m3").nome == il.A_DIMENSIONAR
+    y.origem = lgp.DIGITADOS
+    assert lj.reler(leitura(g, "m4"), y).entrada == y.entrada
+
+
+def importar_com(g, modelo):
+    return il.importar(g.e, modelo=modelo)
+
+
+def test_juntar_e_separar(g):
+    lida = leitura(g)
+    mesas = [q for q in lida.lugares if q.no == lgp.MESA]
+    a, b = lj.nova(lida, mesas[:2]), lj.nova(lida, mesas[2:3], nomes=["LG1"])
+    base = lj.nova(lida, [q for q in lida.lugares if q.no == lgp.BASE], nomes=["LG1", "LG2"])
+    g.h.executar(lgp.guardar(g.e, [a, b, base]))
+    g.h.executar(lgp.guardar(g.e, lj.juntar(lida, [do_projeto(g, a.id), do_projeto(g, b.id)])))
+    assert [x.nome for x in g.e.ligacoes_projeto] == ["LG1", "LG3"] and len(do_projeto(g, a.id).lugares) == 3
+    g.h.executar(lgp.guardar(g.e, lj.separar(lida, do_projeto(g, a.id), [mesas[1].pecas])))
+    assert sorted((x.nome, len(x.lugares)) for x in g.e.ligacoes_projeto) == [("LG1", 2), ("LG2", 1), ("LG3", 6)]
+    from estructo.aco.ligacao_mef import LigacaoInvalida
+    with pytest.raises(LigacaoInvalida):
+        lj.juntar(lida, [do_projeto(g, a.id), do_projeto(g, base.id)])
+    with pytest.raises(LigacaoInvalida):
+        lj.separar(lida, do_projeto(g, a.id), [q.pecas for q in do_projeto(g, a.id).lugares])
+
+
+def test_viga_dos_dois_lados_do_pilar(g):
+    lida = leitura(g)
+    ponta, meio = (next(q for q in lida.lugares if q.pecas == (g.e.pavimentos[1].vigas[0].id, g.e.pilares[k].id)) for k in (0, 1))
+    assert not lj.dos_dois_lados(lida, lj.nova(lida, [ponta])) and lj.dos_dois_lados(lida, lj.nova(lida, [ponta, meio]))
+
+
+def test_parecidos_de_uma_ligacao_so(g):
+    lida = leitura(g)
+    base = [q for q in lida.lugares if q.no == lgp.BASE]
+    x = lj.nova(lida, base[:1])
+    achados = lj.parecidos(lida, x, tolerancia=1.0)
+    assert {q.pecas for q in achados} == {q.pecas for q in base[1:]}
+    g.h.executar(lgp.guardar(g.e, dimensionavel(lj.nova(lida, base[1:3]))))
+    assert {q.pecas for q in lj.parecidos(lida, x, tolerancia=1.0)} == {q.pecas for q in base[3:]}
+
+
+def dimensionavel(x):
+    x.origem = lgp.DIGITADOS                                                # decidida pelo usuário: a sugestão não mexe nela
+    return x
+
+
+def test_lugares_de_cada_no(g):
+    from estructo.modelo import nos_metalicos as nm
+    nos, lugares = nm.nos(g.e), lp.lugares(g.e)
+    achados = lj.do_no(lugares, nos)
+    assert sum(len(v) for v in achados.values()) == len(lugares)
+    pe = next(k for k, n in enumerate(nos) if n.ponto == pytest.approx((0.0, 0.0, 0.0)))
+    assert [x.no for x in achados[pe]] == [lgp.BASE]
+
+
+def test_calcular_guarda_o_resumo(g):
+    p = entrada(lt.CHAPA_SIMPLES)
+    p.casos, p.elemento = {"ELU 1": (0.0, 0.0, -20.0, 0.0, 0.0, 0.0)}, 60.0
+    x = dimensionada(g, p, na_mesa(g)[:1])
+    x.resultado = {}
+    y = lj.calcular(x)
+    assert y.resultado["ok"] and 0 < y.resultado["aproveitamento"] < 1 and y.resultado["caso"] == "ELU 1"
+    assert y.resultado["assinatura"] == lgp.assinatura(x.entrada) and not x.resultado

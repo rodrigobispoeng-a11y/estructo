@@ -62,6 +62,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
+        self.ligacoes_do_projeto = None          # MET.29: o controle da janela principal (`ligacoes_tela`)
         self.selecao: frozenset[str] = frozenset()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(f"Vista de trabalho: {edificio.nome}")

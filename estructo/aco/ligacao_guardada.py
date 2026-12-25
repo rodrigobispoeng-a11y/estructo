@@ -4,7 +4,7 @@ Perfis e aços vão pelo nome, para o projeto acompanhar o catálogo. Campo que 
 """
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
@@ -32,7 +32,17 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
 
     def dos(f):
         return {"d": f.d, "classe": f.classe, "folga": f.folga, "atrito": f.atrito, "posicoes": [list(q) for q in f.posicoes]}
+    if p.tipo in lt.SEM_VIGA:                        # o que o tipo não usa fica no padrão: a tela o preenche com qualquer coisa
+        p = replace(p, viga=None)
+    if p.tipo not in lt.COM_PILAR:
+        p = replace(p, pilar=None)
+    if p.tipo == lt.SOLDADA:
+        p = replace(p, furos=lt.Furacao())
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS):
+        p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
+    if a is not None:
+        a = replace(a, nrk_p=a.nrk_p if a.tipo == anc.PARABOLT else 0.0, tau=a.tau if a.tipo == anc.QUIMICO else anc.Ancoragem.tau)
     d = {f.name: getattr(p, f.name) for f in fields(p) if f.name not in ESPECIAIS}
     d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),

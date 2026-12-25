@@ -157,7 +157,8 @@ def _perfis_de_aco(mapa: Mapa, metalicas) -> None:
             for planta, oc in p.lances:
                 por_lance.setdefault((p.elemento_id, planta, str(oc)), []).append(nota)
         else:
-            por_elemento.setdefault(p.elemento_id, []).append(nota)
+            for ident in p.banzos or (p.elemento_id,):
+                por_elemento.setdefault(ident, []).append(nota)
     for ident, notas in por_elemento.items():
         mapa.elementos[ident] = pior(notas)
     for (ident, planta, oc), notas in por_lance.items():

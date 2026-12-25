@@ -2318,8 +2318,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         planta.apagarPedido.connect(self.apagar_selecao)
         planta.menuPedido.connect(lambda gpos, ident, canto, p=planta: self.menu_da_planta(p, ident, canto).popup(gpos))
         planta.filtro_tipos = self.tipos_do_filtro() if hasattr(self, "filtro_selecao") else None
-        planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
-            (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
+        planta.caixaSelecionou.connect(lambda ids, aditivo, p=planta: self._selecionar_do_3d(
+            self._com_o_trelicado(p, ids) | (self._selecao_3d if aditivo else frozenset())))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
@@ -2672,7 +2672,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if getattr(self, "_escolha_apoio_escada", None) is not None:
             self._clique_na_escolha_de_apoio(ident)
             return
+        planta = next((p for p in self._plantas() if getattr(p, "_clique_de_selecao", False)), None)
+        todas = self._com_o_trelicado(planta, [ident]) if ident and planta is not None else frozenset()
+        if len(todas) > 1:
+            antes, self._chaves_3d = self._selecao_3d if aditivo else frozenset(), None
+            self._selecionar_do_3d(antes - todas if todas <= antes else antes | todas)
+            return
         self._ao_clicar_no_3d(ident, aditivo)
+
+    @staticmethod
+    def _com_o_trelicado(planta, ids) -> frozenset:
+        """MET.20f2: na planta, o pilar treliçado metálico é uma figura só (o id do primeiro banzo): escolhê-la leva todas as barras dele."""
+        if planta.edificio is None or not planta.edificio.conjuntos_metalicos:
+            return frozenset(ids)
+        from estructo.modelo.conjuntos_metalicos import com_o_trelicado_inteiro
+        return frozenset(com_o_trelicado_inteiro(planta.edificio, list(ids)))
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
         """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção. O clique pode
@@ -6288,6 +6302,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         self.vistas_de_trabalho.append(janela)
         janela.show()
+        return janela
+
+    def abrir_macro_metalica(self, tipo: str):
+        """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
+        janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
+        if janela is not None:
+            janela.usar(tipo)
+            janela.raise_()
+            janela.activateWindow()
         return janela
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",

@@ -2071,8 +2071,18 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
         antigo, f.id = f.id, _novo_id()
         familias[antigo] = f.id
-    for x in (*getattr(edificio, "barras_metalicas", ()), *getattr(edificio, "vistas_trabalho", ())):        # MET.20c
+    barras = {}
+    for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
+        antigo, b.id = b.id, _novo_id()
+        barras[antigo] = b.id
+    for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
+    from estructo.modelo.conjuntos_metalicos import trocar_id
+    for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
+        antigo, c.id = c.id, _novo_id()
+        mapa[antigo] = c.id
+        c.base = [barras[i] for i in c.base if i in barras]
+        c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -2118,11 +2128,11 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             consolo.hospedeiro_id = mapa.get(consolo.hospedeiro_id, "")
             consolo.familia_id = familias.get(consolo.familia_id, "")
         for bloco in getattr(pav, "blocos", ()):     # Q.2b
-            bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
+            bloco.pilares = [trocar_id(i, mapa) for i in bloco.pilares]
         for sapata in getattr(pav, "sapatas", ()):   # P.6i1
-            sapata.pilares = [mapa.get(i, "") for i in sapata.pilares]
+            sapata.pilares = [trocar_id(i, mapa) for i in sapata.pilares]
         for tubulao in getattr(pav, "tubuloes", ()):
-            tubulao.pilares = [mapa.get(i, "") for i in tubulao.pilares]
+            tubulao.pilares = [trocar_id(i, mapa) for i in tubulao.pilares]
         for va in getattr(pav, "vigas_alavanca", ()):
             va.sapata_divisa, va.equilibrio = mapa.get(va.sapata_divisa, ""), mapa.get(va.equilibrio, "")
 

@@ -23,6 +23,10 @@ TABELA_8 = {5: (-1.0, -0.5, -0.5, -1.0, -1.0, -0.5, -2.0), 10: (-1.0, -0.5, -0.4
 # θ → (metade alta, metade baixa) com o vento a 45° pelo lado alto; idem pelo lado baixo
 TABELA_8_A_45 = {5: (-1.0, -0.9, -0.9, -1.0), 10: (-1.0, -0.8, -0.8, -1.0), 15: (-1.0, -0.7, -0.6, -1.0), 20: (-1.0, -0.6, -0.5, -1.0),
                  25: (-1.0, -0.6, -0.3, -0.9), 30: (-1.0, -0.6, -0.1, -0.6)}
+# θ → cpe médio da faixa da cumeeira nas duas águas (última coluna da Tabela 7, vazia em θ = 0); fora da faixa de θ, o valor da ponta
+CUMEEIRA = ((0.5, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.2, 30: -1.1}), (1.5, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.0}),
+            (6.0, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.2, 30: -1.5, 40: -1.0}))
+SEM_CUMEEIRA = 1.0                          # graus
 DUAS_AGUAS, UMA_AGUA = "duas águas", "uma água"
 NAS_PONTAS_LONGAS = -0.2                    # partes I e J com a/b ≥ 2
 
@@ -89,3 +93,11 @@ def longitudinal(forma: str, theta: float, a: float, b: float, h: float) -> tupl
 def cpe_medio(forma: str, theta: float, h_b: float) -> float:
     """O cpe médio mais nocivo das bordas, só para telhas, fixações e terças de borda."""
     return _da_forma(forma, theta, h_b)[-1]
+
+
+def cpe_medio_na_cumeeira(forma: str, theta: float, h_b: float) -> float | None:
+    """O cpe médio da faixa junto à cumeeira; None no telhado que não a tem."""
+    if forma != DUAS_AGUAS or theta < SEM_CUMEEIRA:
+        return None
+    tabela = next(t for ate, t in CUMEEIRA if h_b <= ate)
+    return _linha({k: (v,) for k, v in tabela.items()}, min(theta, max(tabela)))[0]

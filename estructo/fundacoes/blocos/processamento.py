@@ -35,6 +35,8 @@ from dataclasses import dataclass, field, replace
 
 from estructo.avisos import ERRO
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo.barras_de_aco import de_aco
+from estructo.modelo.conjuntos_metalicos import banzos_por_pilar, pilares_da_fundacao
 
 
 @dataclass
@@ -55,6 +57,7 @@ class BlocoProcessado:
     frequentes: list = field(default_factory=list)          # Q.6e: as combinações frequentes do bloco (ELS-W)
     fissuracao: object = None               # Q.6e: `fissuracao.ConferenciaFissuracao` com a armação adotada
     necessidades: object = None             # `armacao.Necessidades` da armação (As,calc do painel do editor, D-723)
+    pilares_de_aco: bool = False            # D-3146: todos os pilares do bloco são metálicos (chumbadores no lugar do arranque)
 
     @property
     def metodo(self) -> str:
@@ -222,9 +225,9 @@ def _armar(item: BlocoProcessado, contrato, crit, calc=None) -> None:
             item.armacao, _f = ue.armar(calc, float(nd))
             return
         if item.flexivel is not None:
-            nec = necessidades_flexivel(item.resultado, calc, crit, item.flexivel)
+            nec = necessidades_flexivel(item.resultado, calc, crit, item.flexivel, item.pilares_de_aco)
         else:
-            nec = crit.mbt_tqs(calc, ar.necessidades(item.resultado, mult_malha=crit.mult_malha),
+            nec = crit.mbt_tqs(calc, ar.necessidades(item.resultado, mult_malha=crit.mult_malha, pilares_de_aco=item.pilares_de_aco),
                                item.combinacoes)
         item.avisos += list(nec.avisos)
         item.necessidades = nec
@@ -276,7 +279,7 @@ def calcular_flexivel(item: BlocoProcessado, contrato, crit) -> None:
                                "bielas e tirantes")
 
 
-def necessidades_flexivel(resultado, contrato, crit, env):
+def necessidades_flexivel(resultado, contrato, crit, env, pilares_de_aco: bool = False):
     """`armacao.Necessidades` do bloco flexível (D-650): malha uniforme no fundo com a maior entre a armadura do sólido
     (flexão, `flexivel`) e a da treliça (quando ela tem solução), armadura superior pelo momento negativo e a pele de
     Araújo (Q.6b) nas faces. Na transição treliça/flexível vale a maior armadura (ROADMAP Q.7, padrão provisório)."""
@@ -285,7 +288,7 @@ def necessidades_flexivel(resultado, contrato, crit, env):
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
     try:
-        base = ar.necessidades(resultado, mult_malha=crit.mult_malha)
+        base = ar.necessidades(resultado, mult_malha=crit.mult_malha, pilares_de_aco=pilares_de_aco)
     except ForaDoDominio:
         base = ar.Necessidades(as_face=_pele_sem_trelica(contrato, crit))
     ux = max(base.as_uniforme_x, base.as_dist_x, 1e4 * env.as_inferior("x")[0])
@@ -311,7 +314,7 @@ def com_nomes_dos_pilares(edificio, contrato):
     """O contrato com o nome do pilar (P1…) como id, para as mensagens do cálculo e os nós da treliça falarem a língua
     da planta (como o «Calcular bloco», Q.8b1). Nomes repetidos: ficam os ids."""
     from dataclasses import replace
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     rot = [nomes.get(p.id, p.id) for p in contrato.pilares]
     if len(set(rot)) != len(rot):
         return contrato
@@ -480,8 +483,9 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1,
     freq = [c for c in todas if c.finalidade == "frequente"]
     wk_lim = fs.wk_limite(getattr(edificio, "caa_projeto", None))
     crit_proj = getattr(projeto, "criterios", ()) or ()
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
+    metalicos = {p.id for p in edificio.pilares if de_aco(p)} | set(banzos_por_pilar(edificio))
     blocos = {}
     tarefas = []                                     # PG.61: os argumentos de `calcular_item` de cada bloco
     for pav in edificio.pavimentos:
@@ -513,6 +517,7 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1,
                     item.avisos.append(f"bloco de uma estaca: o momento e as forças horizontais do pilar na base (até "
                                        f"{m / 9.80665:.1f} tf·m) vão às vigas de travamento, fora do bloco (D-210); o "
                                        "bloco recebe só a normal, como o TQS (D-1861)")
+            item.pilares_de_aco = bool(b.pilares) and metalicos.issuperset(b.pilares)
             blocos[b.id] = item
             if not item.combinacoes:
                 avisos.append(f"{b.nome}: nenhum pilar com base neste bloco no pórtico")
@@ -666,7 +671,7 @@ def linha(edificio, item: BlocoProcessado) -> tuple:
     """Uma linha da tabela: Nk e R em kN (números; a tela converte), o resto em texto."""
     pav = next(p for p in edificio.pavimentos if p.id == item.pavimento_id)
     b = next(x for x in pav.blocos if x.id == item.bloco_id)
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes = {p.id: p.nome for p in pilares_da_fundacao(edificio)}
     pilares = ", ".join(nomes.get(i, i) for i in b.pilares)
     xs = [x for x, _y in b.contorno]
     ys = [y for _x, y in b.contorno]

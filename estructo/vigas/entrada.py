@@ -856,10 +856,13 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
         raise ErroEntradaViga("Viga não encontrada no pavimento.")
     if figuras is None:
         figuras = figuras_ativas(edificio, pavimento_id)
+    # D-3133: o pilar de compatibilização que morre na planta não é apoio da viga (nem da grelha), como no TQS
+    so_compatibilizam = {p.id for p in edificio.pilares if getattr(p, "trabalho", "") == el.TRABALHO_PILAR[2]}
     # VI.11c3j (22/12/2026, D-2497): com variação de seção, a viga apoia no lance que CHEGA (`contorno_abaixo`), como na
     # grelha e no pórtico; `contornos[0]` é a seção que sobe, desenhada por cima na planta
     pilares = [(f.nome, f.contorno_abaixo or f.contornos[0]) for f in figuras
-               if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")]
+               if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")
+               and not (f.situacao == "morre" and f.elemento_id in so_compatibilizam)]
     pilares += _apoios_na_planta(edificio, pavimento_id)
     fig = next((f for f in figuras if f.tipo == "Viga" and f.elemento_id == viga_id), None)
     por_id = {v.id: v for v in pavimento.vigas}

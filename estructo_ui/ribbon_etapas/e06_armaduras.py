@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from estructo_ui.ribbon_dados import AbaRibbon, Etapa, GrupoRibbon, _g, _p
 
+# R.13 (24/12/2026): Editor, Colisões e Revisão (as duas com um comando em construção) numa aba só
 ETAPA = Etapa(6, "Armaduras", "armaduras", (
-    AbaRibbon("Editor", (
+    AbaRibbon("Armaduras", (
         GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),
                                # P.15a: os detalhes de todos os elementos do edifício pelas aplicações
                                _g("armaduras.detalhar", "Detalhar elementos", "detalhar",
@@ -23,11 +24,7 @@ ETAPA = Etapa(6, "Armaduras", "armaduras", (
                                    # P.6g3: a escada escolhida na planta, com o arranjo editável
                                    _p("armaduras.escada", "Escada", "escada",
                                       palavras=("lance", "degraus", "detalhamento")))),
-    )),
-    AbaRibbon("Colisões", (
         GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "colisoes"),)),
-    )),
-    AbaRibbon("Revisão", (
         GrupoRibbon("Revisão", (_g("armaduras.reconciliar", "Reconciliar", "reconciliar",
                                    palavras=("novo cálculo",)),)),
     )),

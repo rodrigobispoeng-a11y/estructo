@@ -17,7 +17,7 @@ estacas diferentes ou inclinadas, ou com a ponta abaixo do fim do furo, fica com
 SE.3b (ADR-0021): na opção «discretizada» as estacas entram com as molas do solo a cada metro (`interacao.profundas`) e o vínculo recebe
 a rigidez do bloco com os termos cruzados; `esforcos_das_estacas` devolve, do resultado do pórtico, os esforços em cada fuste. Nela o que o
 engenheiro informou no pilar ou no bloco mantém a base toda dos critérios, com aviso (D-2795). SE.3d: nela o solo é a média das sondagens
-do critério `portico_molas_sondagens`, e as estacas dos outros blocos do edifício entram no recalque.
+do critério `portico_molas_sondagens` ou a escolhida no bloco (SE.7b), e as estacas dos outros blocos do edifício entram no recalque.
 
 SE.3e: `com_reacoes` refaz essas molas com as reações verticais do pórtico já carregado (critério `portico_molas_iteracoes`), e
 `envoltoria_das_estacas` resolve os dois modelos, de molas mínimas e máximas, e dá os esforços extremos de cada fuste (D-2797).
@@ -74,6 +74,7 @@ def dados_do_bloco(projeto, edificio, pavimento, bloco) -> DadosBloco:
     from estructo.criterios import valor_efetivo
     from estructo.fundacoes.estacas import calculadora as ce
     from estructo.fundacoes.estacas import detalhe as de
+    from estructo.fundacoes.interacao import perfis
     from estructo.fundacoes.recalques import sondagem_mais_proxima
     from estructo.modelo import blocos as mb
     estacas = list(bloco.estacas or ())
@@ -88,9 +89,9 @@ def dados_do_bloco(projeto, edificio, pavimento, bloco) -> DadosBloco:
         return valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor
     centro = (sum(e.x for e in estacas) / len(estacas), sum(e.y for e in estacas) / len(estacas))
     planta = mb.para_planta(bloco, centro)
-    sond, boca = sondagem_mais_proxima(edificio, *planta)
+    sond, boca = sondagem_mais_proxima(edificio, *planta, bloco)
     if sond is None:
-        raise ValueError("sem sondagem lançada no edifício")
+        raise ValueError("a sondagem escolhida não existe mais no edifício" if perfis.da_fundacao(bloco, "")[1] else "sem sondagem lançada no edifício")
     camadas = [ce.CamadaSolo(float(c.topo), float(c.base), c.tipo) for c in sond.camadas if c.tipo]
     leituras = [(float(z), float(n)) for z, n in sond.nspt if n is not None]
     if not camadas or not leituras:
@@ -162,8 +163,9 @@ def _estacas(projeto, edificio, pavimento, bloco) -> _EstacasDoBloco:
     dd = dados_do_bloco(projeto, edificio, pavimento, bloco)
     criterio = valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor
     par = padrao.parametros(dd.diametro)
-    f, novos = fonte_no_ponto(perfis.do_edificio(edificio), dd.planta, SONDAGENS[round(float(criterio))], dd.z, dd.tipo, dd.diametro,
-                              dd.comprimento, par=par)
+    regra, furo = perfis.da_fundacao(bloco, SONDAGENS[round(float(criterio))])
+    f, novos = fonte_no_ponto(perfis.do_edificio(edificio), dd.planta, regra, dd.z, dd.tipo, dd.diametro,
+                              dd.comprimento, par=par, sondagem=furo)
     avisos = [*dd.avisos, *novos]
     carga = sum(w * capacidade.estaca(p, dd.tipo, dd.diametro, f.topo, f.comprimento, par=par).solo for p, w in f.perfis)
     return _EstacasDoBloco(replace(dd, avisos=tuple(avisos)), f, tuple(mb.para_planta(bloco, (e.x, e.y)) for e in bloco.estacas), carga)

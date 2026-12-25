@@ -115,6 +115,13 @@ com Janelas, Vista e Consultar (o que se usa em qualquer etapa). O grupo Interfa
 minimizar ribbon, área máxima) passa a abrir a aba da etapa 11 Ferramentas; tema e restaurar layout também ficam no
 menu Arquivo. Atalhos e ids dos comandos não mudam.
 
+## Revisão 6 (24/12/2026): abas quase vazias reunidas (R.13)
+Pedido do Eng. Rodrigo em 24/12/2026 («otimização na interface do programa»). Projeto, Cargas, Análise, Armaduras e
+Documentação ficam com uma aba, e no BIM IFC e Coordenação viram uma. Quando falta largura, os botões pequenos ficam
+primeiro só no ícone, da direita para a esquerda, e só depois o grupo vira menu. Aba sem comando pronto tem o nome em cinza;
+os comandos em construção continuam à vista (decisão de 06/12/2026). Com a planta aberta, o pavimento se troca só na linha dela;
+o seletor do topo volta nas outras guias e fica quando há mais de um edifício. Ids e atalhos dos comandos não mudam.
+
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa
 precisar de mais de 7 abas.

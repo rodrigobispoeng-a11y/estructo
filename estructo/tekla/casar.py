@@ -14,7 +14,7 @@ import numpy as np
 from shapely.geometry import MultiPoint, Polygon
 
 from estructo.tekla import ligacoes
-from estructo.tekla.marca import _normal, cantos, chapa_de_aco, iguais, marca
+from estructo.tekla.marca import _normal, cantos, chapa_de_aco, espessura_da_chapa, iguais, marca
 from estructo.tekla.receber import Peca, _Leitura, _m
 from estructo.tekla.simular import leitura
 from estructo.tekla.vinculo import chave_da_peca, identificar, ligada
@@ -79,7 +79,7 @@ class _Lugar:
             return False
         p, q = (np.array(cantos(x["contorno"])) for x in (a, b))
         n = np.array(_normal(p))
-        t, w = (float(x.get("height") or 0.0) for x in (a, b))
+        t, w = (espessura_da_chapa(x) for x in (a, b))
         if abs(float(n @ np.array(_normal(q)))) < PARALELAS or np.abs((q - p[0]) @ n).max() > 0.4 * (t + w) or not 0.5 <= t / max(w, 0.1) <= 2.0:
             return False
         u = np.cross(n, np.eye(3)[int(np.argmin(np.abs(n)))])

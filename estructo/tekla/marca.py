@@ -89,6 +89,18 @@ def _diametro(corte: dict, pontos) -> float:
     return float(corte.get("height") or corte.get("width") or (texto[0] if texto else 0.0))
 
 
+def espessura_da_chapa(d: dict) -> float:
+    """mm. No Tekla a altura da chapa de aço pode ser o lado dela, e não a espessura: vale a medida que mais se aproxima do volume pela área."""
+    medidas = [float(d.get(k) or 0.0) for k in ("plate_thickness", "height", "width")]
+    texto = re.search(r"\d+(\.\d+)?", str(d.get("perfil") or ""))
+    medidas = [m for m in (float(texto[0]) if texto else 0.0, *medidas) if m > 0]
+    p = cantos(d.get("contorno", ()))
+    area = _area_no_espaco(p, _normal(p))[0] if len(p) > 2 else 0.0
+    if not medidas or not area or not d.get("volume"):
+        return medidas[0] if medidas else 0.0
+    return min(medidas, key=lambda m: abs(m - float(d["volume"]) / area))
+
+
 def cantos(contorno) -> list[np.ndarray]:
     """Os vértices (mm), com os cantos chanfrados ou arredondados desenhados."""
     p = [np.array(q["p"] if isinstance(q, dict) else q, float) for q in contorno]

@@ -73,6 +73,10 @@ def comparar(e, lido, envio):
     print("um parafuso:", feito["parafusos"][:1])
     print("uma solda:", feito["soldas"][:1])
     novo, avisos = tekla_para_edificio(feito)
+    for c in e.chapas_metalicas[:1] + [c for c in e.chapas_metalicas if not any(al.mesma_chapa(c, q) for q in novo.chapas_metalicas)][:3]:
+        print("daqui:", c.descricao, c.posicao, c.origem, c.contorno, c.furos)
+        print("  na volta:", [(q.descricao, q.posicao, q.origem, q.contorno, q.furos) for q in novo.chapas_metalicas if q.nome == c.nome])
+        print("  no Tekla:", [{k: v for k, v in p.items() if k not in ("base", "linha")} for p in feito["pecas"] if p["nome"] == c.nome])
     print("chapas iguais na volta:", sum(any(al.mesma_chapa(c, q) for q in novo.chapas_metalicas) for c in e.chapas_metalicas), "de", len(e.chapas_metalicas))
     print("parafusos na volta:", Counter((p.diametro, p.classe, p.tipo) for p in novo.parafusos_metalicos for _q in p.lugares), avisos)
 

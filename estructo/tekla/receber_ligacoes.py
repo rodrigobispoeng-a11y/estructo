@@ -15,7 +15,7 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import perfis as tp
 from estructo.tekla.componentes import equivalente
 from estructo.tekla.ligacoes import lados_da_solda, so_com_parafusos, tipo_de_solda
-from estructo.tekla.marca import cantos
+from estructo.tekla.marca import cantos, espessura_da_chapa
 from estructo.tekla.vinculo import chave_da_peca
 
 CLASSES = (("490", "ASTM A490"), ("10.9", "ASTM A490"), ("307", "ASTM A307"), ("325", "ASTM A325"), ("8.8", "ASTM A325"))
@@ -65,7 +65,7 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     d = p.dados
     if d.get("classe") == "ContourPlate":
         pontos = [q / 1000.0 for q in cantos(d.get("contorno", ()))]
-        t = float(d.get("height") or 0.0) or _espessura(d.get("perfil"))
+        t = espessura_da_chapa(d)
     else:                                                                # a chapa lançada como barra: o comprimento e o maior lado da seção
         a, b = (_m(q) for q in (d["linha"][0], d["linha"][-1]))
         lados = [float(d.get(k) or 0.0) for k in ("height", "width")]
@@ -121,7 +121,7 @@ def _recortada(contorno, corte, o, u, v) -> list | None:
     """O contorno sem o recorte da borda; None se ele abre um furo ou divide a chapa."""
     q = [(float((_m(c["p"]) - o) @ u), float((_m(c["p"]) - o) @ v)) for c in corte.get("contorno", ())]
     n = np.cross(u, v)
-    if len(q) < 3 or max(abs(float((_m(c["p"]) - o) @ n)) for c in corte["contorno"]) > float(corte.get("height") or 0.0) / 2000.0 + 0.001:
+    if len(q) < 3 or max(abs(float((_m(c["p"]) - o) @ n)) for c in corte["contorno"]) > espessura_da_chapa(corte) / 2000.0 + 0.001:
         return None
     resta = Polygon(contorno).difference(Polygon(q).buffer(0))
     if resta.geom_type != "Polygon" or resta.is_empty or resta.interiors:

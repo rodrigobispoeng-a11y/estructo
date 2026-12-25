@@ -29,6 +29,7 @@ INCENDIO = "incêndio"                            # INC.3: situação de incênd
 RADIER = "radier"                                # SE.4b: `fundacoes.radier_resultados`
 PRE_MOLDADOS = "pré-moldados"                    # PRE.3: fck transitório e cobrimento das peças (`modelo.pre_moldado`)
 ESTRUTURA_METALICA = "estrutura metálica"         # MET.20b: `modelo.barras_de_aco`
+PERFIS_DE_ACO = "perfis de aço"                  # MET.21: a verificação do último processamento (`aco.relatorio`)
 RECALQUES = "recalques da fundação"              # SE.10: a bacia do edifício (`fundacoes.interacao.central`)
 BROCAS = "estacas broca"                         # BR.3: broca pela reação e pela sondagem (FundaCalc)
 
@@ -212,6 +213,7 @@ FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (SAPATAS, "estructo.fundacoes.sapatas.central", "avisos_de_sapatas"),
                          (BROCAS, "estructo.fundacoes.estacas.broca_carga", "avisos_de_brocas"),   # BR.3
                          (INCENDIO, "estructo.incendio.relatorio", "avisos_de_incendio"),     # INC.3
+                         (PERFIS_DE_ACO, "estructo.aco.relatorio", "avisos_dos_perfis"),      # MET.21
                          (RADIER, "estructo.fundacoes.radier_resultados", "avisos_de_radiers"),
                          (RECALQUES, "estructo.fundacoes.interacao.central", "avisos_de_recalques"),  # SE.10
                          (MUROS, "estructo.fundacoes.muros.central", "avisos_de_muros"),      # P.6c8d1

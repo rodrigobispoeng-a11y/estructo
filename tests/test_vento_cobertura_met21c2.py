@@ -240,5 +240,89 @@ def test_relatorio_e_avisos_trazem_o_vento_da_cobertura():
     s, _av = carregado(p, e)
     r = ve.verificar(p, e, (s, cm.resolver_casos(s)))
     assert any("sucção local" in a for a in r.avisos)
-    html = ra.pagina(SimpleNamespace(edificio=e, resultado=SimpleNamespace(metalicas=r)))
+    html = ra.pagina(SimpleNamespace(projeto=p, edificio=e, resultado=SimpleNamespace(metalicas=r)))
     assert "Vento na cobertura" in html and "a barlavento" in html
+
+
+# --- achados da revisão ---------------------------------------------------------------------------------------------
+def _area(cs):
+    return sum(p.largura * (p.t1 - p.t0) for c in cs for p in c.panos)
+
+
+@pytest.mark.parametrize("ys", [(0.0, 2.5, 7.5, 10.0), (0.0, 5.0, 10.0), (0.0, 1.0, 4.8, 5.2, 9.0, 10.0), (0.0, 0.5, 4.9, 5.1, 9.5, 10.0)])
+def test_a_area_dos_panos_e_a_do_telhado_com_qualquer_espacamento(ys):
+    _p, e = galpao(ys=ys)
+    cs, _av = vcb.coberturas(e)
+    assert len(cs) == 1 and cs[0].forma == vc.DUAS_AGUAS and cs[0].coberto == pytest.approx(1.0)
+    assert _area(cs) == pytest.approx(200 * math.hypot(1, 0.175), rel=2e-3)
+
+
+def test_terca_que_falta_num_vao_passa_a_carga_as_vizinhas():
+    _p, e = galpao()
+    t = next(b for b in e.barras_metalicas if b.funcao == "Terça" and abs(b.inicio[1] - 2.5) < 1e-9)
+    t.fim = (5.0, *t.fim[1:])
+    cs, _av = vcb.coberturas(e)
+    assert len(cs) == 1 and _area(cs) == pytest.approx(200 * math.hypot(1, 0.175))
+
+
+def test_quatro_aguas_e_topo_plano_avisam():
+    _p, e = galpao(ys=())
+    e.barras_metalicas.clear()
+
+    def terca(a, b):
+        e.barras_metalicas.append(bm.BarraMetalica(bm.proximo_nome(e), inicio=a, fim=b, perfil="Ue 150 × 60 × 20 × 2,00", funcao="Terça"))
+    for d in (0.0, 1.25, 2.5, 3.75, 5.0):
+        z = 5 + 0.3 * d
+        for y in {d, 10 - d}:
+            terca((d, y, z), (20 - d, y, z))
+        if d < 5:
+            for x in (d, 20 - d):
+                terca((x, d, z), (x, 10 - d, z))
+    assert any("quatro águas" in a or "topo plano" in a for a in vcb.avisos_do_edificio(e))
+    p, e = galpao(cotas_z=lambda y: H + min(y, 2.5, B - y) * 0.3)
+    assert any("topo plano" in a for a in carregado(p, e)[1])
+
+
+def test_uma_agua_a_45_graus_usa_a_coluna_propria():
+    """Tabela 8 a 10°: vento a 45° pelo lado baixo, −1,0 na metade baixa e −0,8 na alta; pelo alto, −1,0 na alta e −0,8 na baixa."""
+    p, e = galpao(cotas_z=lambda y: H + y * math.tan(math.radians(10)))
+    from estructo.modelo.vento import CasoVento
+    assert any("45°" in a for a in vcb.avisos_do_edificio(e))
+    e.vento.casos = [CasoVento(math.radians(45), 1.0), CasoVento(math.radians(315), 1.0)]
+    (c,), _ = vcb.coberturas(e)
+    q, (s, avisos) = vcb.pressao_dinamica(e, c), carregado(p, e)
+    for caso in ("Vento 45° cpi +0,20", "Vento 315° cpi +0,20"):
+        assert resultante(s, caso)[2] == pytest.approx(q * 100 * (1.2 + 1.0), rel=1e-6)
+    assert not any("oblíquo" in a or "45°" in a for a in avisos)
+
+
+def test_beiral_de_barlavento_soma_a_pressao_da_parede():
+    """Beiral de 1 m além dos pilares: na face de baixo, +0,7 da parede (Tabela 6) no lugar do cpi (Tabela 7, nota 1)."""
+    p, e = galpao(beiral=1.0)
+    (c,), _ = vcb.coberturas(e)
+    q, s = vcb.pressao_dinamica(e, c), carregado(p, e)[0]
+    k = (c.theta - 5) / 5
+    ce1, ce2 = -0.9 + k * (-0.3), -0.4
+    for cpi, nome in ((0.2, "+0,20"), (-0.3, "-0,30")):
+        assert resultante(s, f"Vento 90° cpi {nome}")[2] == pytest.approx(q * 20 * (5 * (cpi - ce1) + 1 * (0.7 - ce1) + 6 * (cpi - ce2)), rel=1e-6)
+
+
+def test_limite_exato_da_tabela():
+    assert vc.transversal(vc.UMA_AGUA, 30.0000000001, 0.5, True, True) == pytest.approx(-0.5)
+
+
+@pytest.mark.parametrize("cotas_z", [lambda y: H + 0.27 * min(y, B - y), lambda y: H + 0.18 * y])
+def test_gama_z_e_p_delta_medem_o_tombamento_do_arrasto(cotas_z):
+    """O γz com o telhado é o do mesmo pórtico só com o arrasto, e o P-Δ não acusa instabilidade falsa."""
+    from estructo.analitico import p_delta
+    p, e = galpao(cotas_z=cotas_z)
+    com, _ = carregado(p, e)
+    e.vento.cobertura = False
+    sem, _ = carregado(p, e)
+    rc, rs = cm.resolver_casos(com), cm.resolver_casos(sem)
+    for ang in (90, 270):
+        c = cm.CombinacaoAnalise("c", "ELU", (("PP", 1.25), (f"Vento {ang}° cpi +0,20", 1.4)))
+        s = cm.CombinacaoAnalise("c", "ELU", (("PP", 1.25), (f"Vento {ang}°", 1.4)))
+        a, b = dp.gama_z(com, rc, c), dp.gama_z(sem, rs, s)
+        assert (a.valor, a.m1, a.delta_m) == pytest.approx((b.valor, b.m1, b.delta_m))
+        assert p_delta.resolver_combinacao(com, rc, c).rm2m1 == pytest.approx(p_delta.resolver_combinacao(sem, rs, s).rm2m1)

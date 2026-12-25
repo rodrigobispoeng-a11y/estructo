@@ -20,6 +20,9 @@ TABELA_7 = ((0.5, _BAIXO), (1.5, _MEDIO), (6.0, _ALTO))             # h/b até
 TABELA_8 = {5: (-1.0, -0.5, -0.5, -1.0, -1.0, -0.5, -2.0), 10: (-1.0, -0.5, -0.4, -1.0, -1.0, -0.5, -2.0),
             15: (-0.9, -0.5, -0.3, -1.0, -1.0, -0.5, -2.0), 20: (-0.8, -0.5, -0.2, -1.0, -0.9, -0.5, -2.0),
             25: (-0.7, -0.5, -0.1, -0.9, -0.8, -0.5, -2.0), 30: (-0.5, -0.5, 0.0, -0.6, -0.8, -0.5, -2.0)}
+# θ → (metade alta, metade baixa) com o vento a 45° pelo lado alto; idem pelo lado baixo
+TABELA_8_A_45 = {5: (-1.0, -0.9, -0.9, -1.0), 10: (-1.0, -0.8, -0.8, -1.0), 15: (-1.0, -0.7, -0.6, -1.0), 20: (-1.0, -0.6, -0.5, -1.0),
+                 25: (-1.0, -0.6, -0.3, -0.9), 30: (-1.0, -0.6, -0.1, -0.6)}
 DUAS_AGUAS, UMA_AGUA = "duas águas", "uma água"
 NAS_PONTAS_LONGAS = -0.2                    # partes I e J com a/b ≥ 2
 
@@ -29,9 +32,9 @@ class ForaDaTabela(ValueError):
 
 
 def _linha(tabela: dict, theta: float) -> tuple:
-    if theta > max(tabela):
+    if theta > max(tabela) + 0.01:
         raise ForaDaTabela(f"inclinação de {theta:.1f}° acima dos {max(tabela)}° da tabela".replace(".", ","))
-    theta = max(theta, min(tabela))         # uma água abaixo de 5°: a linha de 5°, mais nociva que a de 0° da Tabela 7
+    theta = min(max(theta, min(tabela)), max(tabela))         # uma água abaixo de 5°: a linha de 5°, mais nociva que a de 0° da Tabela 7
     antes, depois = max(t for t in tabela if t <= theta), min(t for t in tabela if t >= theta)
     if antes == depois:
         return tabela[antes]
@@ -58,6 +61,17 @@ def transversal(forma: str, theta: float, h_b: float, barlavento: bool, lado_alt
         return v[0] if barlavento else v[1]
     vem_do_alto = barlavento == lado_alto
     return v[(0 if vem_do_alto else 2) + (0 if lado_alto else 1)]
+
+
+def a_45(theta: float, h_b: float, vem_do_alto: bool, lado_alto: bool) -> float:
+    """Ce do telhado de uma água com o vento a 45°."""
+    _da_forma(UMA_AGUA, theta, h_b)                             # os limites são os mesmos
+    return _linha(TABELA_8_A_45, theta)[(0 if vem_do_alto else 2) + (0 if lado_alto else 1)]
+
+
+def parede_a_barlavento(h_b: float) -> float:
+    """Ce da parede que recebe o vento (Tabela 6), que age na face de baixo do beiral (Tabela 7, nota 1)."""
+    return 0.7 if h_b <= 1.5 else 0.8
 
 
 def longitudinal(forma: str, theta: float, a: float, b: float, h: float) -> tuple[tuple[float, float], ...]:

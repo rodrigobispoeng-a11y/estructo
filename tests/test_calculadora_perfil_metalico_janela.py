@@ -186,3 +186,16 @@ def test_terca_continua_na_janela(calc):
     assert not calc.transpasses[1].isEnabled() and calc.dados().transpasses == (0.6, 0.0, 0.0) and calc.calcular()
     calc.esquema.setCurrentText(bc.BIAPOIADA)
     assert calc.calcular() and calc.reacoes.columnCount() == 5 and not calc.secoes["Continuidade"].isVisible()
+
+
+def test_corrente_inclinada_e_escora_na_janela(calc):
+    """MET.9c: os campos ligam com o número de terças e chegam ao cálculo."""
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    assert not calc.espacamento_tercas.isEnabled() and not calc.escora.isEnabled()
+    calc.corrente_tercas.setValue(6)
+    calc.espacamento_tercas.setValue(1.5)
+    calc.escora.setCurrentIndex(calc.escora.findData("TC 42,20 × 2,00"))
+    calc.inclinacao.setValue(10.0)
+    d = calc.dados()
+    assert calc.escora.isEnabled() and (d.espacamento_tercas, d.escora) == (1.5, "TC 42,20 × 2,00")
+    assert calc.calcular() and {"Corrente inclinada", "Escora da cumeeira"} <= {v.nome for v in calc.resultado.verificacoes}

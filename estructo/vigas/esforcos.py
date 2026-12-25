@@ -31,7 +31,7 @@ TOL = 1e-9
 FRACAO_SALTO_APOIO = 0.25
 
 
-def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6) -> float | None:
+def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6, cargas=()) -> float | None:
     """Reação do apoio [s0, s1] (para cima positiva) pela soma dos saltos do cortante DENTRO dele, ou None quando o
     diagrama tem menos de duas estações dentro do apoio (quem chama segue a leitura no eixo).
 
@@ -43,7 +43,8 @@ def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6) -> flo
     de fora das pontas da viga, somam-se os ΔV dos pares de estações consecutivas com as duas dentro de [s0, s1]
     que tenham |ΔV| ≥ `FRACAO_SALTO_APOIO` do maior deles (os menores são carga distribuída no trecho); com dois
     saltos (nó intermediário e ponta da viga dentro do pilar) a soma dá o salto líquido. O trecho reto do cortante (carga
-    distribuída) fica de fora também quando o salto é pequeno (`_trechos_de_carga`, D-2625)."""
+    distribuída) fica de fora também quando o salto é pequeno (`_trechos_de_carga`, D-2625). `cargas` (`DiagramaViga.cargas`, D-3125): os saltos das
+    cargas concentradas aplicadas na barra, que são ação sobre a viga e não força do apoio, também ficam de fora."""
     xs, vs = list(x), list(v)
     if not xs or not vs:
         return None
@@ -54,7 +55,7 @@ def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6) -> flo
     pares = list(zip(pts, pts[1:]))
     retos = _trechos_de_carga(pares, s0 - tol, s1 + tol, tol)
     saltos = [b[1] - a[1] for k, (a, b) in enumerate(pares)
-              if s0 - tol <= a[0] <= s1 + tol and s0 - tol <= b[0] <= s1 + tol and k not in retos]
+              if s0 - tol <= a[0] <= s1 + tol and s0 - tol <= b[0] <= s1 + tol and k not in retos and k - 1 not in cargas]
     maior = max((abs(d) for d in saltos), default=0.0)
     if maior <= 0.0:
         return 0.0
@@ -92,6 +93,8 @@ class DiagramaViga:
     m: tuple[float, ...]
     v: tuple[float, ...] = field(default_factory=tuple)      # `= ()` ficaria na classe e taparia o `__getattr__`
     t: tuple[float, ...] = field(default_factory=tuple)
+    # D-3125: índices i em que a passagem do ponto i ao i + 1 é o salto de uma carga concentrada aplicada na barra (não de apoio)
+    cargas: tuple[int, ...] = ()
 
     def compactar(self) -> None:
         """PG.58 (23/12/2026): x, m, v e t numa matriz (8 bytes por número; em tuplas, 32 ou mais) até a próxima

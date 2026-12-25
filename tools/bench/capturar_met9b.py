@@ -1,4 +1,4 @@
-"""Captura da terça contínua na calculadora «Perfil metálico» (MET.9b). Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met9b.py PASTA"""
+"""Captura da terça contínua na calculadora «Perfil metálico» (MET.9b) e com a corrente inclinada (MET.9c). Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met9b.py PASTA"""
 from __future__ import annotations
 
 import sys
@@ -37,6 +37,16 @@ def main(pasta: str) -> None:
     c.abas.setCurrentWidget(c.reacoes)
     app.processEvents()
     c.abas.grab().save(str(Path(pasta) / "met-9b-reacoes.png"))
+    c.abas.setCurrentWidget(c.verificacoes)
+    c.corrente_tercas.setValue(6)
+    c.espacamento_tercas.setValue(1.5)
+    c.escora.setCurrentIndex(c.escora.findData("TC 42,20 × 2,00"))
+    c.calcular()
+    for nome in ("Barra", "Continuidade"):
+        c.secoes[nome].setVisible(False)
+    c.secoes["Terça"].botao.setChecked(True)
+    app.processEvents()
+    c.grab().save(str(Path(pasta) / "met-9c-corrente-inclinada.png"))
 
 
 if __name__ == "__main__":

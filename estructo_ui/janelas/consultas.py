@@ -24,7 +24,9 @@ TEXTOS_VISIVEIS = (("nomes", "Títulos dos elementos (P1, V3, L2)"), ("secoes", 
 class JanelaResultadoConsulta(QDialog):
     """Tabela só de leitura (grandeza, valor) com o botão Copiar (texto separado por tabulação)."""
 
-    def __init__(self, titulo: str, linhas: list[tuple[str, str]], nota: str = "", pai=None) -> None:
+    def __init__(self, titulo: str, linhas: list[tuple[str, str]], nota: str = "", pai=None,
+                 confirmar: str = "") -> None:
+        """`confirmar`: o rótulo do botão que aceita a lista (TK.2); sem ele, a janela só mostra."""
         super().__init__(pai)
         self.setObjectName("janelaResultadoConsulta")
         self.setWindowTitle(titulo)
@@ -58,7 +60,13 @@ class JanelaResultadoConsulta(QDialog):
             rotulo.setWordWrap(True)
             coluna.addWidget(rotulo)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        botoes.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")
+        botoes.button(QDialogButtonBox.StandardButton.Close).setText("Cancelar" if confirmar else "Fechar")
+        if confirmar:
+            aceitar = QPushButton(confirmar)
+            aceitar.setObjectName("confirmarConsulta")
+            aceitar.setDefault(True)
+            botoes.addButton(aceitar, QDialogButtonBox.ButtonRole.AcceptRole)
+            botoes.accepted.connect(self.accept)
         copiar = QPushButton("Copiar")
         copiar.clicked.connect(self.copiar)
         botoes.addButton(copiar, QDialogButtonBox.ButtonRole.ActionRole)

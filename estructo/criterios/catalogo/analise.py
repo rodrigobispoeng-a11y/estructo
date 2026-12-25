@@ -1363,6 +1363,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11h5, D-2998: FOR0005M.GRE da OBRA-8)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_base_elastica_volta_as_vigas",
+                      "Pórtico (Modelo IV): a reação do solo sob a laje em base elástica cercada de vigas volta às vigas, na mais perto de "
+                      "cada nó da malha (1 = sim, como o TQS; 0 = fica no solo)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h6, D-3124: FOR0003M.GRE e FOR0001.POR da OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_cruzamento_junto_viga_sem_no",
+                      "Grelha: a linha da laje que termina numa viga passa sem nó pelas linhas a até 5 cm do eixo dela (a distância mínima "
+                      "do contorno; 1 = sim, como o TQS; 0 = com nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h6, D-3126: CRITGRE.DAT e .GRE das OBRA-7 e OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_transversal_ate_a_vigota",
                       "Grelha: transversal da treliçada limitada de vigota a vigota chega à vigota mesmo quando a faixa de uma viga "
                       "a corta logo antes dela (1 = sim, como o TQS; 0 = para na faixa da viga)",
@@ -2293,6 +2305,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_laje_na_viga_do_contorno": ("Análise", "Vigas", "Lajes"),
     "grelha_vigas_no_mesmo_eixo_nos_comuns": ("Análise", "Vigas", "Lajes"),
     "grelha_rampa_separada_da_viga": ("Análise", "Vigas", "Lajes"),
+    "grelha_base_elastica_volta_as_vigas": ("Análise", "Vigas", "Lajes"),
+    "grelha_cruzamento_junto_viga_sem_no": ("Análise", "Vigas", "Lajes"),
     "grelha_transversal_ate_a_vigota": ("Análise", "Lajes"),
     "grelha_vigota_solta_na_faixa_da_viga": ("Análise", "Lajes"),
     "grelha_trelicada_faixa_curta_sem_barra": ("Análise", "Lajes"),

@@ -140,6 +140,7 @@ def test_moldado_no_local_mantem_a_assinatura_e_o_hash_de_antes():
     e = _edificio(pm.MOLDADA_NO_LOCAL)
     p = _projeto(e)
     dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo", "barras_metalicas")
+    dados["vento"] = {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}       # MET.21c2 e MET.21e
     crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith(("pre_moldados_", "metalicas_"))), key=lambda d: d["id"])
     antes = prc._resumo([dados, [], crit])
     assert prc.assinatura_edificio(e, p.criterios) == antes
@@ -180,7 +181,10 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_calice_gama_n", "pre_moldados_calice_somar_direcoes", "pre_moldados_hd_apoio",
                                                "pre_moldados_ponta_gama_n", "pre_moldados_ponta_pela_norma",
                                                "pre_moldados_estribo_dente", "pre_moldados_kapa_capa", "pre_moldados_vista_3d",
-                                               "pre_moldados_estribos_na_elevacao"]
+                                               "pre_moldados_estribos_na_elevacao", "pre_moldados_alveolar_capa",
+                                               "pre_moldados_alveolar_apoio", "pre_moldados_alveolar_folga_pilar",
+                                               "pre_moldados_alveolar_recorte_minimo", "pre_moldados_alveolar_faixa_maxima",
+                                               "pre_moldados_alveolar_escala"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 
 

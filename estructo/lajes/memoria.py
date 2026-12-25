@@ -69,9 +69,37 @@ def _armadura(cam: dm.Camada, fmt: _Fmt, h: float, cob: float, posicao: str) -> 
     return s + [f"aviso: {a}" for a in cam.avisos]
 
 
+def _memoria_alveolar(lp) -> list[ItemMemoria]:
+    """PRE.8b: um item por grupo de painéis de mesmo vão e sobrecarga."""
+    from estructo.modelo.pecas_alveolares import kgf, texto_da_falta, texto_do_apoio
+    v = lp.alveolar
+    if v.motivo or not v.paineis:
+        return [ItemMemoria(lp.nome, [lp.erro or "laje sem painéis"], ok=False)]
+    grupos: dict[tuple, list] = {}
+    for k, p in enumerate(v.paineis, 1):
+        grupos.setdefault((round(p.vao, 3), round(p.sobrecarga, 3), p.limite, p.motivo, p.apoio_curto), []).append((k, p))
+    saida = []
+    for lista in grupos.values():
+        p = lista[0][1]
+        quais = f"{len(lista)} painéis" if len(lista) > 1 else "1 painel"
+        linhas = [f"vão = distância entre as faces dos apoios + 0,3·h de cada lado = {_n(p.vao)} m (NBR 6118:2023, 14.6.2.4)"]
+        if p.motivo:
+            linhas.append(f"NÃO VERIFICADO: {p.motivo}")
+        else:
+            linhas.append(f"sobrecarga, sem o painel nem a capa da tabela = {kgf(p.sobrecarga)} kgf/m² ({_n(p.sobrecarga)} kN/m²)")
+            linhas.append(texto_da_falta(p) if not p.ok else f"limite do fabricante nesse vão = {kgf(p.limite)} kgf/m² com {v.armacao}: "
+                          f"{_n(100 * p.aproveitamento, 0)} % OK")
+        if p.apoio_curto:
+            linhas.append(f"aviso: {texto_do_apoio(p)}")
+        saida.append(ItemMemoria(f"{lp.nome}: {quais} com vão de {_n(p.vao)} m", linhas, ok=p.ok))
+    return saida
+
+
 def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     """Os itens da memória da laje processada `lp` (`lajes.processamento.LajeProcessada`). `vizinhas`: laje_id →
     LajeProcessada, para o negativo de continuidade (o momento da outra laje)."""
+    if getattr(lp, "alveolar", None) is not None:
+        return _memoria_alveolar(lp)
     if lp.dimensionamento is None:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem dimensionamento"], ok=False)]
     if getattr(lp, "trelicada", None) is not None:

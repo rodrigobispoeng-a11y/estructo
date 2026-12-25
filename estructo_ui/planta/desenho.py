@@ -246,6 +246,9 @@ class DesenhoPlantaMixin:
             # o desenho das cargas não
             cargas = any(getattr(e.antes, nome, None) != getattr(e.depois, nome, None)
                          for e in diferenca.alterados for nome in ("cargas", "cargas_lineares"))
+            # PRE.8d: idem com os painéis alveolares, que se desenham à parte das figuras
+            cargas = cargas or any(getattr(getattr(e.antes, "nervura", None), "paineis", None)
+                                   != getattr(getattr(e.depois, "nervura", None), "paineis", None) for e in diferenca.alterados)
             if entradas and all(e.tipo in self.TIPOS_SO_ANOTACAO for e in entradas) and self._so_desenhos_cabem():
                 self._redesenhar_so_desenhos()
                 return
@@ -620,6 +623,7 @@ class DesenhoPlantaMixin:
         self._desenhar_vazios(vazios_antigos)
         yield
         self._desenhar_capiteis(fonte)
+        self._desenhar_paineis(fonte)
         yield
         # IU.F141: os desenhos e os eixos que o redesenho por partes (MS.2) mantém ainda estão na cena aqui; no desenho
         # inteiro eles só entram depois dos cortes: a caixa dos cortes completos fica sem eles nos dois casos
@@ -1637,6 +1641,37 @@ class DesenhoPlantaMixin:
             texto.setData(2, ident)
             self.cena.addItem(texto)
             self.itens_capitel += [item, texto]
+
+    def _desenhar_paineis(self, fonte: QFont) -> None:
+        """PRE.8: os painéis alveolares, com a posição de cada um. Não pegam clique (editam-se pela laje)."""
+        self.itens_paineis: list = []
+        if (not self.visivel_no_modelo("Laje") or self.edificio is None or not self.pavimento_ativo
+                or not self.parte_visivel("Laje", "paineis")):
+            return
+        for ident, linhas, rotulos in pl.paineis_do_pavimento(self.edificio, self.pavimento_ativo):
+            caminho = QPainterPath()
+            for linha in linhas:
+                caminho.addPolygon(QPolygonF([QPointF(*p) for p in linha]))
+            item = QGraphicsPathItem(caminho)
+            item.setPen(self.caneta_parte("Laje", "paineis"))
+            item.setZValue(Z["Viga"] + 0.2)                # PRE.8d: o painel apoiado aparece sobre a viga
+            item.setData(1, "painel")
+            item.setData(2, ident)
+            self.cena.addItem(item)
+            self.itens_paineis.append(item)
+            for nome, ponto, angulo in rotulos if self._texto_no_modelo("secoes") else ():
+                texto = TextoCad(nome)
+                texto.setFont(fonte)
+                texto.setBrush(QColor(self.cores["texto"]))
+                bw, bh = texto.boundingRect().width(), texto.boundingRect().height()
+                texto.setTransform(QTransform().rotate(-angulo).translate(-bw / 2, -bh / 2))
+                self._anotacao(texto, pl.ALTURA_TEXTO_MM, texto.font())
+                texto.setPos(*ponto)
+                texto.setZValue(Z_ROTULO)
+                texto.setData(1, "painel")
+                texto.setData(2, ident)
+                self.cena.addItem(texto)
+                self.itens_paineis.append(texto)
 
     def _faces_da_sapata(self, f: pl.Figura, item) -> list:
         """Pedido do Eng. Rodrigo (21/11/2026), modo de plotagem: as faces da sapata em cinza (duas claras e duas

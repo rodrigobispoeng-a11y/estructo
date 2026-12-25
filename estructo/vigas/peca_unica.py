@@ -377,7 +377,10 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
     avisos = [] if m_freq is not None else ["sem combinação frequente: a abertura de fissuras não foi verificada"]
     apoio = aba_de_apoio(d) if s.aba_que_apoia > 0.0 else None
     ligacao = _ligacao_com_a_capa(d, no_final, fck_final, baixo) if d.capa else None
-    pontas = _pontas(d, baixo, util, phi_t, apoio, ligacao.asw if ligacao else 0.0)
+    da_capa = ligacao.asw if ligacao else 0.0
+    if ligacao is not None and ligacao.sem_armadura:
+        da_capa = pe.estribo_inteiro(cortante_maximo(d.elu, 0.0, d.comprimento), util + d.acima)
+    pontas = _pontas(d, baixo, util, phi_t, apoio, da_capa)
     adotado, faixas = _estribos(d, util, pontas, phi_t, apoio, ligacao)
     mesas = _estribos_das_mesas(d, pontas, apoio)
     area_pele = dt.armadura_pele(s.bw * 100.0, H * 100.0)
@@ -463,10 +466,12 @@ def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.Ligacao
             if t is not None and (pior is None or pe.ligar(*t, b, fck).tau_sd > pior.tau_sd):
                 pior = pe.ligar(*t, b, fck)
     if pior is None:
-        return pe.ligar(0.0, d.vao / 2.0, b, fck)
+        pior = pe.ligar(0.0, d.vao / 2.0, b, fck)
     if not pior.atende:
         raise PecaNaoAtende(f"ligação com a capa: τSd = {pior.tau_sd:.2f} MPa, maior que 0,25·fcd = {pior.limite:.2f} MPa")
-    return pior
+    # 6.3.5: só a junta larga e sem tração, de peça sem engaste, fica sem armadura contada (D-3347)
+    larga = b >= pe.MESA_LARGA * d.secao.bw - 1e-9
+    return pior if larga and not d.negativas else pior.com_a_minima()
 
 
 def _da_montagem(d: DadosViga, ligacao) -> list[str]:
@@ -626,9 +631,12 @@ def _estribos(d: DadosViga, util: float, pontas, phi_min: float, apoio, ligacao=
         das_fases, s_fases = _estribo_das_fases(d, util, largura, a, b)
         if (largura - 2.0 * d.cobrimento) * 100.0 - phi_min / 10.0 > r.st_max + 1e-6:
             raise PecaNaoCoberta(f"a largura da alma pede estribos de mais de 2 ramos (st até {r.st_max:.0f} cm)")
+        da_junta, do_cortante = ligacao.asw if ligacao else 0.0, r.asw_calc * 100.0
+        if ligacao is not None and ligacao.sem_armadura:
+            do_cortante = max(do_cortante, pe.estribo_inteiro(v, util + d.acima))
         # a carga da aba desce toda pelo ramo do lado dela: cada ramo leva metade do cortante e a suspensão inteira
-        dados.append((a, b, v, max(max(r.asw_calc * 100.0, das_fases) + (2.0 * apoio.suspensao if apoio else 0.0),
-                                   ct.dimensionar(largura * 100.0, util * 100.0, conc, v).asw_min * 100.0, ligacao.asw if ligacao else 0.0),
+        dados.append((a, b, v, max(max(do_cortante, das_fases) + (2.0 * apoio.suspensao if apoio else 0.0),
+                                   ct.dimensionar(largura * 100.0, util * 100.0, conc, v).asw_min * 100.0, da_junta),
                       min(r.s_max, S_MAX_D * util * 100.0, s_fases) if d.capa else min(r.s_max, s_fases), largura))
     for phi in BITOLAS_ESTRIBO:
         if phi < phi_min - 1e-9:

@@ -1,4 +1,4 @@
-"""PRE.11a (24/12/2026, D-2925 e D-2926): a viga pré-moldada no saque, no içamento e na montagem, e a ligação com a capa.
+"""PRE.11a (24/12/2026, D-2925, D-2926 e D-3347): a viga pré-moldada no saque, no içamento e na montagem, e a ligação com a capa.
 
 Oráculos à mão. Peça 30 × 50 com capa de 10 cm na largura dela e mesa de 90 × 5 por cima (65 cm no total), vão de 8 m.
 """
@@ -22,8 +22,8 @@ def _fctd(fck):
     return 0.7 * 0.3 * fck ** (2 / 3) / 1.4
 
 
-def _com_capa(q=40.0, g=12.0, capa=CAPA, **outros):
-    s = pv.secao_da_peca(SECAO, "")
+def _com_capa(q=40.0, g=12.0, capa=CAPA, secao=None, **outros):
+    s = secao or pv.secao_da_peca(SECAO, "")
     base = dict(vao=8.0, peso=3.75, alca=1.6, fck_saque=20.0, fck_levantamento=28.0, dentes=(None, None), capa=capa,
                 montagem=pv.biapoiados([_uniforme(g, 8.0)], 0.0, 0.0, 8.0))
     return _dados(s, q=q, **{**base, **outros})
@@ -201,6 +201,52 @@ def test_capa_que_nao_recebe_os_estribos():
         pv.armar(_com_capa(capa=pe.Capa(((0.05, 0.25, 0.5, 0.65),), 25.0)))
 
 
+# --- quando a junta fica sem armadura contada (6.3.5, D-3347) ------------------------------------------------
+T_LARGO = ((0.35, 0.0), (0.55, 0.0), (0.55, 0.45), (0.9, 0.45), (0.9, 0.6), (0.0, 0.6), (0.0, 0.45), (0.35, 0.45))
+CAPA_T = pe.Capa(((0.0, 0.9, 0.6, 0.7),), 25.0)
+
+
+def _t_largo(contorno=T_LARGO, **outros):
+    return pv.armar(_com_capa(q=30.0, capa=CAPA_T, **{"secao": pv.secao_da_peca(contorno, "T"), **outros}))
+
+
+def test_junta_estreita_leva_a_taxa_minima():
+    """Alma de 30 cm e junta de 30 cm, com 12 kN/m: MSd = 96 kN·m, d de 61 cm nos 65 e z perto de 0,605 m: 159 kN em 4,0 × 0,3 m = 0,132 MPa,
+    menos que
+    0,3 × 1,2825 = 0,385. A junta não é larga: 0,2 % × 30 cm = 6,00 cm²/m, com 2 ramos."""
+    r = pv.armar(_com_capa(q=12.0, g=6.0))
+    assert r.ligacao.tau_sd == pytest.approx(0.132, abs=0.002) and not r.ligacao.sem_armadura
+    assert r.ligacao.asw == pytest.approx(6.0)
+    assert all(2 * pv.pt.area(r.estribo_mm) * 100 / f.espacamento_cm >= 6.0 - 1e-6 for f in r.faixas)
+    assert pe.ligar(1000.0, 4.0, 0.3, 25.0).com_a_minima() == pe.ligar(1000.0, 4.0, 0.3, 25.0)      # a taxa maior continua
+
+
+def test_junta_larga_leva_o_cortante_todo_no_estribo():
+    """T com alma de 20 e mesa de 90 cm (junta de 4,5 almas): sem armadura contada na junta, e Asw/s = VSd/(0,9·d·fyd), sem Vc."""
+    r = _t_largo()
+    assert r.ligacao.sem_armadura and r.ligacao.asw == 0.0
+    d = r.d + 0.10
+    for f in r.faixas:
+        inteiro = f.vsd / (0.9 * d * FYD * 1000) * 1e4
+        assert f.asw >= inteiro - 1e-6
+        assert 2 * pv.pt.area(r.estribo_mm) * 100 / f.espacamento_cm >= inteiro - 1e-6
+    assert r.faixas[0].asw == pytest.approx(r.faixas[0].vsd / (0.9 * d * FYD * 1000) * 1e4)          # é ele que manda junto do apoio
+
+
+def test_junta_larga_com_a_alma_de_metade_da_largura():
+    """O limite é de duas almas: com alma de 46 cm na mesma mesa de 90, a junta é estreita."""
+    alma = ((0.22, 0.0), (0.68, 0.0), (0.68, 0.45), (0.9, 0.45), (0.9, 0.6), (0.0, 0.6), (0.0, 0.45), (0.22, 0.45))
+    larga = ((0.225, 0.0), (0.675, 0.0), (0.675, 0.45), (0.9, 0.45), (0.9, 0.6), (0.0, 0.6), (0.0, 0.45), (0.225, 0.45))
+    assert _t_largo(larga).ligacao.sem_armadura
+    assert _t_largo(alma).ligacao.asw == pytest.approx(0.002 * 90 * 100)
+
+
+def test_peca_sem_capa_continua_igual():
+    """Sem capa não há junta: o estribo continua com a parcela do concreto."""
+    r = pv.armar(_com_capa(q=12.0, g=6.0, capa=None))
+    assert r.ligacao is None and all(f.asw < 6.0 for f in r.faixas)
+
+
 # --- no edifício -----------------------------------------------------------------------------------------
 DO_MODELO = dict(capa_h=0.05, capa_b=0.90, capa_alma_h=0.15)
 
@@ -213,7 +259,7 @@ def test_peca_com_capa_sai_por_peca_com_as_etapas():
     etapas = {x["nome"]: x for x in doc.aplicacao["etapas"]}
     assert (etapas[pe.SAQUE]["fck"], etapas[pe.ICAMENTO]["fck"]) == (20.0, 28.0)
     assert etapas[pe.MONTAGEM]["msd"][1] == pytest.approx(1.2 * 44, rel=0.03)
-    assert doc.aplicacao["ligacao"]["tau"] > 0.0
+    assert doc.aplicacao["ligacao"]["tau"] > 0.0 and doc.aplicacao["ligacao"]["asw"] >= 6.0      # 0,2 % × 30 cm (D-3347)
     assert any("rugosa" in t for t in _textos(doc)) and any("armadura da capa" in a for a in avisos)
     assert any(f.tipo == "estribo" and f.comprimento_cm > 2 * (25 + 55) for f in _ferros(doc))
     assert "flechas por fase" in dict(pc.avisos(e))["PRE-11"]

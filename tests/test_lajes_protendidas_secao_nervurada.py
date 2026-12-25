@@ -93,7 +93,7 @@ def test_importacao_grava_a_altura_do_tqs_quando_difere_da_laje():
     assert igual.alturas == []
 
 
-# --- D-2664 (VI.11b2c10): a nervura que cruza o cabo não é faixa maciça -----------------------------------------
+# --- D-2664 (VI.11b2c11): a nervura que cruza o cabo não é faixa maciça -----------------------------------------
 @pytest.mark.parametrize("x", [3 * M, 3 * M + 0.03, 4 * M - 0.05])
 def test_corte_sobre_a_nervura_transversal_e_a_secao_do_vao(x):
     """Entre as cubetas i = 2 e i = 3 há a nervura transversal de 0,14 m (x de 1,76 a 1,90, eixo em 3·0,61 = 1,83): a

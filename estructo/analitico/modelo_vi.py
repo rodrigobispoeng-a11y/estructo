@@ -310,11 +310,12 @@ class _Montagem:
 
     def _corte_alem_da_p1(self, b, ponta_i: bool, mola, modelo: ct.NoAnalitico) -> str | None:
         """O nó da barra `b` 1 cm além do trecho P1 (`mola`) da ponta i ou j, criado como o `modelo`. None sem a P1 ou quando a
-        barra não tem trecho deformável maior que ela."""
+        barra não tem trecho deformável maior que ela (e que a da outra ponta)."""
         pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
         comp = math.dist(pi_, pj)
         alem = mola.comprimento + 0.01 if mola is not None and mola.comprimento else 0.0
-        if not alem or alem >= comp - 1e-3:
+        outra = b.mola_j if ponta_i else b.mola_i                    # pilares quase encostados: sobra lugar para a P1 da outra ponta
+        if not alem or alem + (outra.comprimento if outra is not None else 0.0) >= comp - 1e-3:
             return None
         tc = alem / comp if ponta_i else 1.0 - alem / comp
         lista = self.cortes.setdefault(b.id, [])

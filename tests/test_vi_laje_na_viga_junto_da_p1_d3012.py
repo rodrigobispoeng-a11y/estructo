@@ -18,12 +18,13 @@ from estructo.modelo import elementos as el
 from test_modelo_vi_montagem import _com_cargas
 
 
-def _vi(ligado: float, xp: float = 2.39):
+def _vi(ligado: float, xp: float = 2.39, vizinho: float = 0.0):
     ed = Edificio("D-3012", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
     ed.modelo_estrutural = "VI"
     fund, piso = ed.pavimentos
-    for nome, x, y, b, h in (("P1", 0.0, 0.0, 0.40, 0.40), ("P2", 6.0, 0.0, 0.40, 0.40), ("P3", 0.0, 6.0, 0.40, 0.40),
+    p6 = (("P6", xp + vizinho, 2.82, 0.80, 0.25),) if vizinho else ()
+    for nome, x, y, b, h in (*p6, ("P1", 0.0, 0.0, 0.40, 0.40), ("P2", 6.0, 0.0, 0.40, 0.40), ("P3", 0.0, 6.0, 0.40, 0.40),
                              ("P4", 6.0, 6.0, 0.40, 0.40), ("P5", xp, 3.18, 0.80, 0.25)):
         p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
         el.converter_pilar_antigo(ed, p)
@@ -74,6 +75,16 @@ def test_a_linha_no_eixo_do_pilar_nao_muda():
 def test_a_carga_na_linha_chega_as_bases():
     """Equilíbrio (Beer e Johnston, *Estática*, 9.ª ed., 4.1): 40 kN no nó da linha; Σ reações = 40 kN."""
     vi, _v5 = _vi(1.0)
+    _equilibrio(vi)
+
+
+@pytest.mark.parametrize("dist", [0.13, 0.19, 0.21, 0.25])
+def test_dois_pilares_quase_encostados_na_mesma_viga(dist):
+    """O corte além da P1 de um pilar deixa lugar para a do outro; sem isso o solver recusava o pedaço entre eles."""
+    _equilibrio(_vi(1.0, vizinho=dist)[0])
+
+
+def _equilibrio(vi):
     no = next(n.id for n in vi.nos if math.dist((n.x, n.y), (2.45, 3.0)) < 1e-3 and abs(n.z - 3.0) < 1e-3)
     r = ss.resolver_snapshot(_com_cargas(vi, [(no, (0.0, 0.0, -40.0))]), "T")
     assert np.sum([v[:3] for v in r.reacoes.values()], axis=0) == pytest.approx([0.0, 0.0, 40.0], abs=1e-6)

@@ -12,6 +12,7 @@ import numpy as np
 from estructo.aco import ligacoes as lig
 from estructo.aco.barras import Passo
 from estructo.aco.ligacoes import ClasseParafuso, Conferencia
+from estructo.concreto.ancoragem import eta3, fctm
 
 NBR8800, GANCHO, PARABOLT, QUIMICO = "nbr8800", "gancho", "parabolt", "quimico"
 TIPOS = {NBR8800: "Com porca e arruela embutidas (NBR 8800, Tabela 18)", GANCHO: "Gancho em J", PARABOLT: "Parabolt (expansão por torque)",
@@ -191,15 +192,9 @@ def cone(a: Ancoragem, g: Grupo, fck: float, e=(0.0, 0.0), n: float = 0.0, ccr_s
         ("γM", gama)))
 
 
-def fctk(fck: float) -> float:
-    """NBR 6118, 8.2.5: fctk,inf."""
-    return 0.7 * (0.3 * fck ** (2 / 3) if fck <= 50 else 2.12 * math.log(1 + 0.11 * fck))
-
-
 def aderencia(a: Ancoragem, fck: float) -> float:
     """NBR 6118, 9.3.2.1, com o γc desta conferência: barra lisa η1 = 1,0; nervurada, 2,25; boa aderência."""
-    eta2 = 1.0 if a.d < 32 else (132 - a.d) / 100
-    return (2.25 if "nervurado" in a.aco.nome else 1.0) * eta2 * fctk(min(fck, 60)) / GAMA_CONCRETO
+    return (2.25 if "nervurado" in a.aco.nome else 1.0) * eta3(a.d) * 0.7 * fctm(min(fck, 60)) / GAMA_CONCRETO
 
 
 def arrancamento(a: Ancoragem, fck: float, n: float = 0.0) -> Conferencia:

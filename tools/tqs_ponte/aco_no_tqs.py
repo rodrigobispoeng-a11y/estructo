@@ -5,6 +5,8 @@ Rodadas EST-MET-01 a EST-MET-05 (TQS V26.8.42, pacote tqs-3.0.23, 25/12/2026):
   por isso a chamada direta da DLL. O pilar pede o tipo «outras não padrão» e o contorno do perfil já girado.
 - O edifício novo não tem o cadastro dos perfis e dos aços, a API não o cria, e o FXEXTME para no lote normal, mas deixa o LDF. Com as
   tabelas TSECOES e TMATERIAIS no LDF, o FXFORMAS o aceita, e a grelha e o pórtico usam a área e as inércias da tabela.
+- Pilar em U (EST-MET-15 a 20, D-3361): o TQS centra o contorno no centro de gravidade, que no U cai fora do aço, e recusa as vigas que chegam
+  ali. O pilar vai com a alma no ponto do Estructo; e o nome do perfil não aceita aspas.
 - No LDF a viga vem com a seção «0.0/0.0». Sem trocar pela caixa do perfil o lote termina sem erro e perde a carga de parte das vigas.
 """
 from __future__ import annotations
@@ -15,7 +17,7 @@ import subprocess
 import time
 from pathlib import Path
 
-TIPOS = {"I": 1, "U": 2}               # tipo da seção no TSECOES: o do I pela tabela do exemplo do TQS; o do U, D-3361
+TIPOS = {"I": 1, "U": 2}               # tipo da seção no TSECOES (o do U medido em EST-MET-18 e 19, D-3361)
 E_ACO, G_ACO, POISSON, DILATACAO, PESO_ACO = 2.0e7, 7.7e6, 0.3, 1.2e-5, 7.85         # tf/m² e tf/m³, os do catálogo de materiais do TQS
 MATERIAIS = {"ASTM A36": "ASTM A36 250MPa", "ASTM A572 Gr. 50": "ASTM A572 50 345MPa"}          # os nomes do catálogo do TQS
 ESPERA = 600                           # s por programa do TQS
@@ -24,20 +26,36 @@ SEM_CADASTRO = ("edifício em aço: a ponte põe os perfis e os aços nos dados 
 
 
 def nome_do_perfil(perfil: dict) -> str:
-    return perfil["nome"].replace("×", "x")
+    return perfil["nome"].replace("×", "x").replace('"', "pol")          # o LDF não lê aspas dentro do nome
 
 
 def nome_do_aco(perfil: dict) -> str:
     return MATERIAIS.get(perfil["aco"], f"{perfil['aco']} {perfil['fy']:g}MPa")
 
 
+def _alma_ao_cg(perfil: dict) -> float:
+    """Do eixo da alma do U ao centro de gravidade das três chapas (cm)."""
+    b, tw = perfil["b"], perfil["tw"]
+    mesas = 2 * (b - tw) * perfil["tf"]
+    return mesas * b / 2 / (mesas + perfil["h"] * tw)
+
+
+def insercao(perfil: dict | None, angulo: float, centro) -> tuple[float, float]:
+    """O ponto de inserção do pilar no TQS: no U, o centro de gravidade com a alma no ponto do pilar do Estructo."""
+    if not perfil or perfil.get("forma") != "U":
+        return tuple(centro)
+    d, a = _alma_ao_cg(perfil), math.radians(angulo)
+    return round(centro[0] + d * math.cos(a), 6) + 0.0, round(centro[1] + d * math.sin(a), 6) + 0.0
+
+
 def contorno(perfil: dict, angulo: float) -> list[tuple[float, float]]:
-    """Os vértices do I (12) ou do U (8, alma à esquerda) em cm, do centro da caixa e já girados: o TQS não gira o contorno pelo ângulo
-    da seção."""
+    """Os vértices do I (12) ou do U (8, alma à esquerda) em cm, do centro de gravidade e já girados: o TQS não gira o contorno pelo
+    ângulo da seção."""
     x, y, a, tf = perfil["b"] / 2, perfil["h"] / 2, perfil["tw"] / 2, perfil["tf"]
     if perfil.get("forma") == "U":
-        i = -x + perfil["tw"]
-        pts = [(-x, -y), (x, -y), (x, -y + tf), (i, -y + tf), (i, y - tf), (x, y - tf), (x, y), (-x, y)]
+        x0 = -_alma_ao_cg(perfil) - a
+        x, i = x0 + perfil["b"], x0 + perfil["tw"]
+        pts = [(x0, -y), (x, -y), (x, -y + tf), (i, -y + tf), (i, y - tf), (x, y - tf), (x, y), (x0, y)]
     else:
         pts = [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf),
                (-a, -y + tf), (-x, -y + tf)]

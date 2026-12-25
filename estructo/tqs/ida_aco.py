@@ -40,6 +40,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
     """Põe «perfil» nas vigas e nos lances do pacote e avisa do que não vai como aço."""
     vigas = {v.id: v for pav in edificio.pavimentos for v in pav.vigas if v.perfil}
     caixas: list[str] = []
+    em_u: dict[str, float] = {}
     for planta in plantas:
         for d in planta["vigas"]:
             v = vigas.get(d["id"])
@@ -58,13 +59,18 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
             if not lc.perfil:
                 continue
             if pf.perfil(lc.perfil).forma in FORMAS:
-                lance["perfil"] = do_perfil(lc.perfil, projeto, edificio)
+                lance["perfil"] = u = do_perfil(lc.perfil, projeto, edificio)
+                if u["forma"] == "U":
+                    em_u[d["nome"]] = max(em_u.get(d["nome"], 0.0), (u["b"] - u["tw"]) / 2)
             else:
                 lance["perfil_em_caixa"] = lc.perfil
                 caixas.append(f"{d['nome']} ({lc.perfil})")
     if caixas:
         avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I e U como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
+    if em_u:
+        avisos.append(f"{_lista(em_u)}: pilar em U vai ao TQS com a alma no ponto do pilar, onde as vigas chegam, até "
+                      + f"{max(em_u.values()):.1f}".replace(".", ",") + " cm fora da posição do Estructo; na volta ele retorna ao lugar")
     if soltas := edificio.barras_metalicas:
         avisos.append(f"{len(soltas)} barra{'s' if len(soltas) > 1 else ''} de aço fora das plantas "
                       f"({_lista(b.nome for b in soltas)}): o Modelador do TQS não tem barra em qualquer posição; ficam no Estructo, com "

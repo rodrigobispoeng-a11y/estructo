@@ -23,7 +23,7 @@ def secao_e_material(texto: str) -> tuple[str, str, str]:
 
 
 def _chave(nome: str) -> str:
-    nome = re.sub(r"\s+", "", nome.lower().replace("×", "x").replace(".", ","))
+    nome = re.sub(r"\s+", "", nome.lower().replace("×", "x").replace('"', "pol").replace(".", ","))
     return re.sub(r",(\d*?)0+(?=x|$)", lambda m: f",{m.group(1)}" if m.group(1) else "", nome)
 
 
@@ -35,6 +35,15 @@ def _por_chave() -> dict[str, str]:
 def do_catalogo(nome: str) -> str:
     """O nome do catálogo do Estructo para a designação do TQS («W 310 x 38,7» → «W 310 × 38,7»); "" se não houver."""
     return _por_chave().get(_chave(nome), "")
+
+
+def no_ponto_do_pilar(nome: str, centro, angulo: float) -> tuple[float, float]:
+    """O ponto do pilar do Estructo (m) para a caixa achada em `posicao`: no U, o eixo da alma, onde as vigas chegam no TQS (D-3361)."""
+    p = pf.perfil(nome)
+    if p.forma != "U":
+        return centro
+    d, a = (p.b - p.tw) / 2000, math.radians(angulo)
+    return centro[0] - d * math.cos(a), centro[1] - d * math.sin(a)
 
 
 def posicao(nome: str, poligono) -> tuple[tuple[float, float], float] | None:

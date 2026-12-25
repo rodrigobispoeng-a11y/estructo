@@ -375,3 +375,66 @@ def test_pilar_de_aco_nao_recebe_armadura_dos_desenhos(monkeypatch, tmp_path):
     assert edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e) == []
     e.pilares[0].lances[0].perfil = ""
     assert "armadura de 1 pilar(es)" in edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e)[0]
+
+
+# --- MET.21j: perfil U (D-3361) ---------------------------------------------------------------------------------------
+# U 12" × 30,80: 30,50 × 7,40, alma 0,72, mesas 1,27 cm. Do eixo da alma ao centro de gravidade, à mão:
+# mesas 2 × 6,68 × 1,27 = 16,9672 cm² a 3,70 cm; alma 30,50 × 0,72 = 21,96 cm²; 16,9672 × 3,70 / 38,9272 = 1,612719 cm
+CG_U = 1.612719
+U_NA_ORIGEM = [(-0.36, -15.25), (7.04, -15.25), (7.04, -13.98), (0.36, -13.98), (0.36, 13.98), (7.04, 13.98), (7.04, 15.25), (-0.36, 15.25)]
+
+
+def _girado(k, x, y):
+    """O contorno do U com a alma em (x; y), a k × 90°."""
+    voltas = (lambda u, v: (u, v), lambda u, v: (-v, u), lambda u, v: (-u, -v), lambda u, v: (v, -u))
+    return [(x + a, y + b) for a, b in (voltas[k](u, v) for u, v in U_NA_ORIGEM)]
+
+
+def test_pilar_em_u_vai_com_a_alma_no_no_das_vigas():
+    from tools.bench.ida_met21j import com_u
+    mt, aq = _modulos()
+    d = pacote(com_u())
+    assert any(a.startswith("P1, P2, P3, P4: pilar em U") and "até 3,3 cm" in a for a in d["avisos"])
+    ops = mt.plano(d)[0]
+    nos = ((0.0, 0.0), (600.0, 0.0), (600.0, 400.0), (0.0, 400.0))
+    lado = ((CG_U, 0.0), (0.0, CG_U), (-CG_U, 0.0), (0.0, -CG_U))
+    pilares = [(perfil[1], op) for perfil, op in zip(ops, ops[1:]) if op[0] == "pilar"]
+    for k, ((perfil, op), no, (dx, dy)) in enumerate(zip(pilares, nos, lado, strict=True)):
+        assert op[9] == pytest.approx((no[0] + dx, no[1] + dy), abs=1e-5)
+        no_tqs = [(x + op[9][0], y + op[9][1]) for x, y in aq.contorno(perfil, op[8])]
+        assert [c for q in no_tqs for c in q] == pytest.approx([c for q in _girado(k, *no) for c in q], abs=1e-5)
+
+
+def test_tabela_do_perfil_u():
+    """Tipo 2 e as medidas do U 10" × 22,77 do catálogo; as aspas da polegada param a leitura do LDF."""
+    from tools.bench.ida_met21j import com_u
+    _, aq = _modulos()
+    linhas = aq.tabelas(aq.perfis_do_pacote(pacote(com_u()))).splitlines()
+    u = next(x for x in linhas if "U 10pol x 22,77" in x).split("'")[2].split()
+    assert [float(x) for x in u[1:4]] == pytest.approx([2.8e-5, 9.51e-7, 2.9e-3], rel=2e-3)
+    assert u[4:] == ["2", "0.610", "25.400", "6.604", "1.110", "6.604", "1.110", "0.02277", "0"]
+    assert '"' not in "".join(linhas)
+
+
+def test_volta_do_u_acha_o_catalogo_o_lugar_e_o_angulo():
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    pilares = [f"P{n} G " + " ".join(f"{a:.6f},{b:.6f};" for a, b in _girado(k, x, 0.0)) + f" BASE {x:.6f},0.000000 SEC 'U 12pol x 30,80'"
+               for n, k, x in ((1, 1, 0.0), (2, 2, 600.0))]
+    f, c = (ler_ldf(_ldf(n, pilares, vigas=n == "C", sec="U 10pol x 22,77"), 9.80665) for n in "FC")
+    e, _ = edificio_de_ldf("Volta", [PlantaTQS("Fundação", "Fundação", 0.0, 4.0, f), PlantaTQS("Cobertura", "Cobertura", 4.0, 0.0, c)], 25.0)
+    assert e.pavimentos[1].vigas[0].perfil == 'U 10" × 22,77'
+    for p, x, ang in zip(e.pilares, (0.0, 6.0), (math.pi / 2, math.pi), strict=True):
+        assert (p.x, p.y, p.angulo) == pytest.approx((x, 0.0, ang), abs=1e-6)
+        assert p.lances[0].perfil == 'U 12" × 30,80' and p.lances[0].poligono is None
+    lances = [q["lances"][0] for q in pacote(e)["pilares"]]
+    assert [q["centro"] for q in lances] == [pytest.approx([0.0, 0.0], abs=1e-4), pytest.approx([600.0, 0.0], abs=1e-4)]
+
+
+def test_designacoes_do_catalogo_voltam_do_nome_do_tqs():
+    from estructo.modelo import perfis_metalicos as pf
+    from estructo.tqs import perfis_ldf
+    _, aq = _modulos()
+    nomes = [p.nome for p in pf.catalogo().values() if p.forma in ("I", "U")]
+    assert len(nomes) > 100
+    assert [n for n in nomes if perfis_ldf.do_catalogo(aq.nome_do_perfil({"nome": n})) != n] == []

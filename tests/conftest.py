@@ -949,6 +949,16 @@ def borda_da_nervurada_em_t_antes_d2640(monkeypatch):
 
 
 @pytest.fixture
+def malha_da_nervurada_antes_d2995(monkeypatch):
+    """VI.11h3 (D-2995, 25/12/2026): os oráculos escritos com nervuras dentro da faixa maciça larga e com a linha pelo centro do
+    pilar usam esta fixture no teste marcado, sem mudar o oráculo. As regras do TQS têm o próprio teste
+    (test_nervurada_recortada_minimo_d2995)."""
+    _padrao_antigo("grelha_nervurada_faixa_larga_tqs", 0.0, monkeypatch)
+    _padrao_antigo("grelha_nervurada_linha_pilar_tqs", 0.0, monkeypatch)
+    yield
+
+
+@pytest.fixture
 def faixa_nervurada_na_base_antes_d2333(monkeypatch):
     """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
     (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de

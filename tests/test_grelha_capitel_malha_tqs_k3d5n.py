@@ -32,6 +32,8 @@ def _piso2(ligado):
     # carga pela área real: a repartição do TQS (D-1076, padrão desde a D-2240) carrega pela largura das seções, e a
     # malha mais fina mudaria o total; aqui só a malha está em teste
     proj.criterios.append(Criterio("grelha_carga_capitel_tqs", 0.0, "edifício", ed.id))
+    # D-2995: o mínimo de p·b/2 por barra maciça também soma pela largura das barras (o total passa de 1,01·p·A)
+    proj.criterios.append(Criterio("grelha_resto_nervurada_minimo_tqs", False, "edifício", ed.id))
     return proj, ed, next(p for p in ed.pavimentos if p.nome == "Piso 2")
 
 

@@ -13,3 +13,5 @@ Testes: `tests/test_soldas_do_modelo_met25b.py`, com contas à mão. Capturas: `
 Pendências: MET.25c (verificação no global e na Central de avisos; força da mesa nos enrijecedores).
 
 AGUARDA VALIDAÇÃO: ok visual da aba «Soldas» e dos símbolos nas folhas dos conjuntos.
+
+VALIDADO por Eng. Rodrigo em 25/12/2026: aba «Soldas» e símbolos de solda aprovados; as notas repetidas saem.

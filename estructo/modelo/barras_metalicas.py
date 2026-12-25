@@ -7,15 +7,23 @@ edifício (x, y e cota). O eixo passa pelo centro da caixa do perfil.
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
-FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")
+FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa")
+CORRENTE, LONGARINA, MONTANTE, MAO = FUNCOES[-4:]
+FECHAMENTO = (LONGARINA, MONTANTE)
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
+PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m
+_MESMO_PONTO = 0.02
 COTA_MAXIMA = 1.0e4              # m: acima disto é valor digitado errado
 
 
@@ -108,9 +116,35 @@ def _vetorial(a, b) -> Ponto3:
 def pavimento_da_barra(edificio, barra) -> str:
     """O pavimento a que a barra pertence nas listas e no 3D: o primeiro na altura do topo dela ou acima; mais alta que
     o edifício, o último."""
-    topo = max(barra.inicio[2], barra.fim[2]) - 0.05
+    return pavimento_da_cota(edificio, max(barra.inicio[2], barra.fim[2]))
+
+
+def pavimento_da_cota(edificio, cota: float) -> str:
+    topo = cota - 0.05
     ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
     return next((p.id for p in ordem if p.cota >= topo), ordem[-1].id if ordem else "")
+
+
+def linhas_de_pilar(edificio) -> dict[str, str]:
+    """{id: id da primeira} das barras com a função Pilar: as que seguem na mesma reta, ponta com ponta, são um pilar só."""
+    barras = [b for b in edificio.barras_metalicas if b.funcao == PILAR and b.comprimento >= COMPRIMENTO_MINIMO]
+    linha = {b.id: b.id for b in barras}
+
+    def raiz(i):
+        while linha[i] != i:
+            i = linha[i]
+        return i
+    pontas = defaultdict(list)
+    for b in barras:
+        eixo = tuple((y - x) / b.comprimento for x, y in zip(b.inicio, b.fim))
+        for p in (b.inicio, b.fim):
+            perto = [outra for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)
+                     for outra in pontas.get(tuple(math.floor(c / _MESMO_PONTO) + d for c, d in zip(p, (i, j, k))), ())]
+            for outra, q, dela in perto:
+                if math.dist(p, q) <= _MESMO_PONTO and abs(sum(x * y for x, y in zip(eixo, dela))) > 0.9995:
+                    linha[raiz(b.id)] = raiz(outra)
+            pontas[tuple(math.floor(c / _MESMO_PONTO) for c in p)].append((b.id, p, eixo))
+    return {i: raiz(i) for i in linha}
 
 
 def proximo_nome(edificio) -> str:

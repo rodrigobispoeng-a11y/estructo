@@ -15,7 +15,9 @@ from estructo.analitico.desaprumo import VENTO_NA_COBERTURA
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pre_moldado as pm
+from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.ids import ordem_estavel
 
 TERCA = "Terça"
@@ -317,6 +319,8 @@ def _cobertura(edificio, u, tercas, panos, base):
     else:
         forma = vc.DUAS_AGUAS                                       # θ = 0 na Tabela 7
     pilares = [(p.x * u[0] + p.y * u[1], p.y * u[0] - p.x * u[1]) for p in edificio.pilares]
+    pilares += [(b.inicio[0] * u[0] + b.inicio[1] * u[1], b.inicio[1] * u[0] - b.inicio[0] * u[1])
+                for q in pilares_trelicados(edificio)[0] for b in q.banzos]
     pilares = [(t, s) for t, s in pilares if t0 - 0.5 <= t <= t1 + 0.5 and s0 - 0.5 <= s <= s1 + 0.5]
     paredes = (min(t for t, _s in pilares), max(t for t, _s in pilares), min(s for _t, s in pilares), max(s for _t, s in pilares)) if len(pilares) > 1 else None
     if paredes and (paredes[1] - paredes[0] < 0.5 or paredes[3] - paredes[2] < 0.5):
@@ -448,12 +452,13 @@ def _acrescimos(c: Cobertura, p: Pano, coef: Coeficientes):
 
 
 def com_succao_local(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot | None, dict[str, str]]:
-    """O pórtico só com o que a sucção local acrescenta às terças, um caso por direção de vento, e {caso de vento: caso do acréscimo}. Serve
-    às terças e a mais nenhuma peça (6.1.1). (None, {}) quando não há."""
-    if not ligado(edificio):
+    """O pórtico só com o que a sucção local acrescenta às terças e às longarinas, um caso por direção de vento, e {caso de vento: caso do
+    acréscimo}. Serve a elas e a mais nenhuma peça (6.1.1). (None, {}) quando não há."""
+    if not com_cpi(edificio):
         return None, {}
     from estructo.analitico.vento import nome_do_caso
-    achadas, barras = coberturas(edificio)[0], _barras_das_tercas(snap)
+    achadas, barras = coberturas(edificio)[0] if ligado(edificio) else [], _barras_das_tercas(snap)
+    paredes = vpa.Paredes(edificio, snap) if vpa.ligado(edificio) and any(b.funcao == bm.LONGARINA for b in edificio.barras_metalicas) else None
     casos, cargas, de_qual = [], [], {}
     for k in edificio.vento.casos:
         direcao = nome_do_caso(k.angulo, 0)
@@ -463,8 +468,10 @@ def com_succao_local(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSn
         nome, novas = f"{direcao} sucção local", []
         for c in achadas:
             novas += _cargas_nas_tercas(c, pressao_dinamica(edificio, c), nome, barras, lambda p, c=c, coef=c.ce(k.angulo): _acrescimos(c, p, coef))
+        if paredes is not None:
+            novas += paredes.succao_local(nome, k.angulo, k.cota_inicial)
         if novas:
-            casos.append(replace(meus[0], id=nome, descricao="o que a sucção local acrescenta às terças"))
+            casos.append(replace(meus[0], id=nome, descricao="o que a sucção local acrescenta às terças e às longarinas"))
             cargas += novas
             de_qual.update((x.id, nome) for x in meus)
     if not casos:

@@ -28,7 +28,8 @@ from estructo.aco.secoes import SecaoAco, secao, secao_2l
 from estructo.modelo import perfis_metalicos as pf
 
 BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO = "Biapoiada", "Engastada e apoiada", "Biengastada", "Balanço"
-ESQUEMAS = (BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO)
+CONTINUA = "Contínua com transpasse"        # terça de vários vãos: `aco.terca_continua`
+ESQUEMAS = (BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO, CONTINUA)
 K_FLAMBAGEM = {BIAPOIADA: 1.0, ENGASTE_APOIO: 0.80, BIENGASTADA: 0.65, BALANCO: 2.10}       # valores de projeto (NBR 8800:2008, E.1)
 DUPLA_CANTONEIRA = "Dupla cantoneira em T"
 FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, DUPLA_CANTONEIRA, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR, pf.U_DOBRADO,
@@ -98,6 +99,14 @@ class DadosBarra:
     afastamento: float = 0.008              # entre as duas cantoneiras: a espessura da chapa de ligação (m)
     ligacoes: int | None = None             # ligações intermediárias da dupla cantoneira; None: o menor número que atende
     aperto_normal: bool = False             # ligações intermediárias com parafusos sem protensão
+    # terça contínua: `vao` é o dos vãos internos; com dois vãos não há extremo diferente
+    numero_vaos: int = 3
+    vao_extremo: float | None = None        # None: igual aos internos
+    espessura_extremo: float | None = None  # do perfil dos vãos extremos (m), com as outras medidas iguais; None: a mesma
+    transpasses: tuple[float, float, float] = (0.0, 0.0, 0.0)  # 1º apoio interno para o vão extremo e para o interno; demais, de cada lado (m)
+    rigidez_transpasse: float = 1.0         # fração da soma das inércias dos dois perfis
+    alternar: bool = True                   # carga variável também em vãos alternados
+    inflexao_trava: bool = False            # o ponto de inflexão conta como travamento da mesa de baixo
 
     def validar(self) -> None:
         if self.vao <= 0:
@@ -116,6 +125,24 @@ class DadosBarra:
             raise ValueError("o afastamento entre as cantoneiras não pode ser negativo")
         if self.ligacoes is not None and self.ligacoes < 0:
             raise ValueError("o número de ligações intermediárias não pode ser negativo")
+        if self.esquema == CONTINUA:
+            if self.numero_vaos < 2:
+                raise ValueError("a terça contínua tem pelo menos dois vãos")
+            if self.vao_extremo is not None and self.vao_extremo <= 0:
+                raise ValueError("o vão extremo tem de ser maior que zero")
+            if self.espessura_extremo is not None and self.espessura_extremo <= 0:
+                raise ValueError("a espessura nos vãos extremos tem de ser maior que zero")
+            if min(self.transpasses) < 0:
+                raise ValueError("o transpasse não pode ser negativo")
+            if not 0.25 <= self.rigidez_transpasse <= 1:
+                raise ValueError("a rigidez no transpasse fica entre 25 % e 100 % da soma dos dois perfis")
+
+    @property
+    def comprimento(self) -> float:
+        """De ponta a ponta: o vão ou, na contínua, a soma deles."""
+        if self.esquema != CONTINUA:
+            return self.vao
+        return 2 * ((self.vao_extremo or self.vao) if self.numero_vaos > 2 else self.vao) + (self.numero_vaos - 2) * self.vao
 
     @property
     def lb(self) -> float:
@@ -292,9 +319,10 @@ class ResultadoBarra:
     verificacoes: tuple[Verificacao, ...]   # da mais à menos solicitada
     ultimas: tuple[tuple[str, Esforcos], ...] = field(repr=False)
     servico: tuple[tuple[str, Esforcos], ...] = field(repr=False)
-    reacoes: tuple[tuple[str, tuple[float, float, float, float]], ...]       # ação, (RE, RD em kN; ME, MD em kN·m)
+    reacoes: tuple[tuple[str, tuple[float, ...]], ...]       # ação, (RE, RD em kN; ME, MD em kN·m) ou, na contínua, a de cada apoio
     avisos: tuple[str, ...]
     ligacoes: int | None = None             # intermediárias, na dupla cantoneira com força axial
+    peso_da_linha: float | None = None      # kg, na contínua, com os transpasses
 
     @property
     def ok(self) -> bool:
@@ -307,6 +335,8 @@ class ResultadoBarra:
     @property
     def peso(self) -> float:
         """Massa da barra (kg)."""
+        if self.peso_da_linha is not None:
+            return self.peso_da_linha
         return massa(self.secao) * self.dados.vao
 
 
@@ -472,9 +502,8 @@ def forca_na_corrente(d: DadosBarra, e: Esforcos, p: float = 0.0) -> float:
     return maior
 
 
-def _corrente(pior: _Pior, d: DadosBarra, e: Esforcos, combo: str, p: float) -> None:
+def verificar_corrente(pior: _Pior, d: DadosBarra, por_terca: float, combo: str) -> None:
     """Barra redonda rosqueada tracionada (NBR 8800, 5.2.7), que soma as reações das terças abaixo dela."""
-    por_terca = forca_na_corrente(d, e, p)
     if not d.corrente_tercas or por_terca <= 1e-6:
         return
     aco, area = buscar_aco(ACO_DA_CORRENTE), math.pi * d.corrente_diametro ** 2 / 4
@@ -533,7 +562,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
         _forca(pior, VY, e, e.vy, r_vy, "kN", combo, "5.4.3")
         if dobrada:
             _so_dos_dobrados(pior, d, s, aco, e, combo, r_vy, b1x, py)
-        _corrente(pior, d, e, combo, px)
+        verificar_corrente(pior, d, forca_na_corrente(d, e, px), combo)
         if tem_my:
             _forca(pior, MY, e, b1y * e.my, r_my, "kN·m", combo, "5.4.2 e Anexo D")
             _forca(pior, VX, e, e.vx, r_vx, "kN", combo, "5.4.3")
@@ -648,8 +677,17 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = Non
     return a
 
 
+def _verificador(d: DadosBarra) -> Callable[[DadosBarra, SecaoAco, Aco], ResultadoBarra]:
+    """A conta do esquema; a barra de um vão reaproveita os esforços de um perfil para o outro."""
+    if d.esquema == CONTINUA:
+        from estructo.aco import terca_continua
+        return terca_continua.calcular
+    m = _montar(d)
+    return lambda dados, s, aco: _verificar(dados, s, aco, m)
+
+
 def calcular(d: DadosBarra) -> ResultadoBarra:
-    return _verificar(d, secao_da_barra(d.perfil, d.afastamento), buscar_aco(d.aco), _montar(d))
+    return _verificador(d)(d, secao_da_barra(d.perfil, d.afastamento), buscar_aco(d.aco))
 
 
 def perfis_da_familia(familia: str) -> list[pf.Perfil]:
@@ -659,7 +697,7 @@ def perfis_da_familia(familia: str) -> list[pf.Perfil]:
 def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | None = None, aproveitamento: float = 1.0,
               cancelar: Callable[[], bool] | None = None) -> ResultadoBarra | None:
     """O primeiro perfil que atende, do mais leve ao mais pesado das famílias; None se nenhum atende."""
-    m, aco, familias = _montar(d), buscar_aco(d.aco), set(familias)
+    verificar, aco, familias = _verificador(d), buscar_aco(d.aco), set(familias)
     for p in sorted((p for p in catalogo().values() if p.familia in familias), key=lambda p: (p.massa, p.h)):
         if cancelar is not None and cancelar():
             return None
@@ -669,9 +707,9 @@ def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | Non
         try:
             if do.e_dobrada(s):
                 with do.limite_superior():                                        # poupa as faixas finitas de quem já não passa
-                    if _verificar(dados, s, aco, m).critica.aproveitamento > aproveitamento + 1e-6:
+                    if verificar(dados, s, aco).critica.aproveitamento > aproveitamento + 1e-6:
                         continue
-            r = _verificar(dados, s, aco, m)
+            r = verificar(dados, s, aco)
         except ba.NaoPrevisto:
             continue
         if r.critica.aproveitamento <= aproveitamento + 1e-6:

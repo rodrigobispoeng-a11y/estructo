@@ -834,6 +834,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     from estructo.analitico.cortina_portico import cargas_das_cortinas
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
     nodais += _empuxo_das_escadas(projeto, edificio, snap, diag)                                 # K.9d4, D-2801
+    nodais += barras_soltas.cargas_dos_nos(edificio, snap)                                       # MET.20g
     carregado = _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
                             usuario=_casos_do_usuario(projeto, edificio),
                             excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,

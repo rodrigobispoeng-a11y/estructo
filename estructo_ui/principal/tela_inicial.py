@@ -663,6 +663,9 @@ class TelaInicialMixin:
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             editor.pedirEstilos.connect(self.editar_estilos_3d)
             editor.plantaCriada.connect(self._ligar_planta)
+            editor.vista3dCriada.connect(self.layers.ligar_3d)
+            for vista in editor.vistas3d.values():
+                self.layers.ligar_3d(vista)
             for planta in editor.plantas.values():
                 self._ligar_planta(planta)
             for vista in list(editor.vistas3d.values()) + list(editor.plantas.values()):

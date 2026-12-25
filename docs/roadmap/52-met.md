@@ -31,6 +31,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.7 Força e momento críticos local, distorcional e global por faixas finitas, conferidos com os casos publicados do CUFSM
 - [x] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
 - [x] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente (D-3063)
+- [x] MET.9b Terça contínua com transpasse na calculadora «Perfil metálico» (`aco/terca_continua.py`, D-3064). Pronto com ok visual
+- [ ] MET.9c Corrente inclinada e escora da cumeeira
+- [ ] MET.9d Cantoneira dobrada e seção caixão
+- [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
 
@@ -64,8 +68,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20c2 As barras em qualquer posição no pórtico, no peso próprio, com carga por metro e nos esforços (D-3074)
 - [x] MET.20d Macros de tesoura, terças, contraventamentos (cobertura e vertical) e pilar treliçado na vista de trabalho, com prévia e parâmetros
       que se mudam depois (pedido do Eng. Rodrigo, 25/12/2026; referência: Advance Steel; D-3140 a D-3142). Pronto com ok visual
-- [ ] MET.20e Mais macros: linhas de corrente das terças, longarinas e montantes de fechamento, mão-francesa do banzo inferior
-- [ ] MET.20f Pilar treliçado: flambagem do conjunto, vento direto e reação na fundação (D-3142, D-3143)
+- [x] MET.20e Mais macros: linhas de corrente das terças, longarinas e montantes de fechamento com vento, mão-francesa do banzo inferior
+      (D-3147 a D-3149). Ok visual do Eng. Rodrigo em 25/12/2026
+- [x] MET.20f1 Pilar treliçado: flambagem do conjunto e vento direto (D-3144, D-3145)
+- [x] MET.20f2 Pilar treliçado: reação na fundação, com sapata, bloco e tubulão sob os banzos (D-3146)
+- [x] MET.20g Edifício por nós e barras em 3D: lançamento no espaço, vínculos externos e cargas nos nós, cópia em série e barra «Pilar» com vento
+      (pedido do Eng. Rodrigo, 25/12/2026; referência: CYPE 3D; D-3180 a D-3182). Ok visual do Eng. Rodrigo em 25/12/2026
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)

@@ -8,6 +8,8 @@ DICAS = {
     # --- Modelo › Modelo ------------------------------------------------------------------------------------------
     "metalica.vista_trabalho": "Abre um plano do edifício (pavimento, eixo, alinhamento, por 2 ou 3 pontos) para lançar nele "
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
+    "metalica.nos_e_barras": "Lança a estrutura de aço em 3D, de nó a nó, com o vínculo externo e as cargas de cada nó. Copia pórticos já ligados. "
+                             + CTRL_Z,
     "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
     "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
                        + CTRL_Z,
@@ -17,6 +19,10 @@ DICAS = {
     "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
     "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
+    "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
+    "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
+                           "agir nas longarinas. " + CTRL_Z,
+    "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
     "modelo.pavimento_atual": "Abre a lista de pavimentos para escolher em qual planta trabalhar.",
     "modelo.pavimento_acima": "Passa a planta de trabalho para o pavimento de cima.",
     "modelo.pavimento_abaixo": "Passa a planta de trabalho para o pavimento de baixo.",
@@ -34,6 +40,7 @@ DICAS = {
                                 "elemento.",
     "modelo.capturas": "Liga e desliga os modos de captura (extremidade, meio, interseção, perpendicular...) usados "
                        "nos cliques da planta.",
+    "modelo.layers": "Abre a caixa de layers: oculta, isola, congela ou bloqueia por tipo de elemento.",
     "modelo.parametros_visualizacao": "O que a planta mostra e como: títulos, dimensões, hachuras, cargas, cores.",
     "modelagem.consistencia": "Refaz a lista de ocorrências da planta: erros que impedem o processamento e "
                               "observações para conferir.",

@@ -290,7 +290,7 @@ def test_comprimentos_de_flambagem_e_avisos():
     # no plano da treliça, entre os montantes; fora dele, da borda à cumeeira: são os nós do contraventamento
     assert banzo.flambagem == pytest.approx((1.5 * math.sqrt(1.01), 6 * math.sqrt(1.01)), abs=1e-3)
     assert inferior.flambagem == pytest.approx((1.5, 12.0), abs=1e-3)                        # nada segura o banzo inferior de lado
-    assert any("PT1" in a and "Pilar treliçado" in a for a in r.avisos)
+    assert por_nome["PT1"].tipo == "Pilar treliçado"                                         # o conjunto, desde o MET.20f
     snap = pdm.portico_resolvido(p, e)[0]
     assert any("PT1-BZ1" in d.mensagem and "D-3142" in d.mensagem for d in snap.diagnosticos)
 

@@ -94,7 +94,7 @@ def test_peca_sem_verificacao_e_familia_que_nao_atende_ficam_como_estao():
 
 def test_peca_fora_da_escolha_que_deixa_de_atender_e_avisada():
     from types import SimpleNamespace as NS
-    peca = lambda i, nome: NS(elemento_id=i, nome=nome)
+    peca = lambda i, nome: NS(elemento_id=i, nome=nome, banzos=())
     aviso, = tp._deixam_de_atender(NS(reprovados=[peca("a", "V1")]), NS(reprovados=[peca("a", "V1"), peca("b", "V2"), peca("c", "P1")]), {"c"})      # noqa: SLF001
     assert "V2" in aviso and "V1" not in aviso and "P1" not in aviso
 

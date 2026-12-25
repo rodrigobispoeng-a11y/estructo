@@ -477,7 +477,8 @@ def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
 def _nomes(edificio) -> dict[str, str]:
     from estructo.modelo.elementos import nome_exibido
     # o título do TQS quando há (VP101 da V901, PB4 do P904; cartão do Eng. Rodrigo, 09/12/2026)
-    nomes = {p.id: nome_exibido(p) for p in edificio.pilares}
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    nomes = {p.id: nome_exibido(p) for p in pilares_da_fundacao(edificio)}
     for pav in edificio.pavimentos:
         for chave in ("vigas", "lajes", "escadas", "blocos", "sapatas", "tubuloes", "muros", "vigas_alavanca", "cortinas",
                       "paredes"):

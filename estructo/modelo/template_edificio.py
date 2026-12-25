@@ -51,6 +51,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.detalhamentos_metalicos = []
     copia.chapas_metalicas, copia.parafusos_metalicos, copia.soldas_metalicas = [], [], []           # MET.25
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
+    copia.nos_metalicos = []           # MET.20g
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.grupos_titulos, copia.cotagens = [], []   # nem os títulos replicados (G.18) nem a cotagem (G.17c)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
@@ -121,6 +122,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("detalhamentos_metalicos", None)
     for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas"):
         bruto.pop(campo, None)
+    bruto.pop("nos_metalicos", None)
     bruto.pop("vistas_trabalho", None)
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q

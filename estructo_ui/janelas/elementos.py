@@ -17,6 +17,7 @@ from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.consolos import LADOS as _LADOS_CONSOLO
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
@@ -1680,7 +1681,7 @@ class AtributosSapata:
             us, vs = [q[0] for q in s.contorno], [q[1] for q in s.contorno]
             return (max(us) - min(us)) if chave == "b" else (max(vs) - min(vs))
         if chave == "pilares":
-            nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
+            nomes = {p.id: p.nome for p in (pilares_da_fundacao(self.edificio) if self.edificio else ())}
             return ", ".join(nomes.get(i, i) for i in s.pilares) or "—"
         if chave == "vigas":
             return ", ".join(f"{v.nome} {100 * v.b:.0f}×{100 * v.h:.0f}" for v in s.vigas_rigidez) or "—"
@@ -1795,7 +1796,7 @@ class AtributosTubulao(AtributosSapata):
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         if chave == "pilares":
-            nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
+            nomes = {p.id: p.nome for p in (pilares_da_fundacao(self.edificio) if self.edificio else ())}
             return ", ".join(nomes.get(i, i) for i in self.obj.pilares) or "—"
         return getattr(self.obj, chave, padrao)
 

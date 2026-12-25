@@ -17,4 +17,6 @@ ou conjunto), próprio da estrutura metálica, com as ferramentas do editor de d
 
 Oráculos: as correntes da folha lidas de volta dão os números que ela escreveu; as outras medidas, contas à mão nos testes.
 
-**Pendências:** ok visual. Criar vista ou corte novo a partir do modelo é a MET.30b.
+Ok visual do Eng. Rodrigo em 25/12/2026, 18h27 UTC.
+
+**Pendências:** criar vista ou corte novo a partir do modelo é a MET.30b.

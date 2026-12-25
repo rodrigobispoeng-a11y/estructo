@@ -110,7 +110,7 @@ def _faixas(p: PilarLDF):
 def _secao(p: PilarLDF, ponto) -> LancePilar:
     """Seção do lance; no poligonal, os vértices relativos ao ponto de inserção do pilar (posição exata)."""
     if p.forma in ("R", "C"):
-        return LancePilar("", p.b, p.h, faixas_torcao=_faixas(p))
+        return LancePilar("", p.b, p.h, faixas_torcao=_faixas(p), perfil=p.perfil)
     xs = [x for x, _ in p.poligono]
     ys = [y for _, y in p.poligono]
     return LancePilar("", max(xs) - min(xs), max(ys) - min(ys),
@@ -174,13 +174,16 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # formas diferentes: «Poligonal», cada lance com o contorno da planta dele (no pórtico, a seção poligonal com
         # os eixos principais; no dimensionamento, o retângulo reconhecido com o ângulo do lance, D-2061)
         girados = sorted({fonte(i)[0].nome for i in faixa
-                          if retangular and fonte(i)[1].forma == "R"
+                          if retangular and fonte(i)[1].forma == "R" and not p1.perfil
                           and min((g := (fonte(i)[1].angulo - p1.angulo) % 90.0), 90.0 - g) > 1e-6})
         if misto:
             retangular, forma = False, "Poligonal"
             avisos.append(f"{nome}: formas diferentes entre os lances ({', '.join(sorted(formas))}); importado como "
                           "pilar poligonal, cada lance com o contorno do TQS")
-        elif girados:
+        if (misto or girados) and (em_perfil := [f"{pt.nome} ({p.perfil})" for pt, p in map(fonte, faixa) if p.perfil]):
+            avisos.append(f"{nome}: perfil de aço que virou polígono de concreto, porque a forma ou o ângulo muda entre os lances: "
+                          f"{', '.join(em_perfil)}. Escolha o perfil certo antes de processar")
+        if girados and not misto:
             misto, retangular, forma = True, False, "Poligonal"
             avisos.append(f"{nome}: seção girada em {', '.join(girados)} em relação ao primeiro lance; importado como "
                           "pilar poligonal, cada lance com o contorno do TQS (D-2401)")
@@ -233,7 +236,7 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # «NDETALHAR» (`ColumnDetailing.isDetailable` 0) vem no LDF (OBRA-9, D-1625): o pilar não se detalha. Na
         # escora e no tirante o TQS grava a palavra sozinho, mesmo com o detalhar ligado (rodada EST-D1620-MODOS,
         # 10/12/2026): ali ela não é escolha do projetista, e o Estructo detalha o tirante (fatia 7 de pilares)
-        if "NDETALHAR" in extras and pil.trabalho not in (TRABALHO_PILAR[3], TRABALHO_PILAR[4]):
+        if "NDETALHAR" in extras and not p1.perfil and pil.trabalho not in (TRABALHO_PILAR[3], TRABALHO_PILAR[4]):
             pil.detalhar = False
         dft = _palavra(0, pu.extras or "", "DFT")
         if dft:
@@ -268,7 +271,7 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             # retângulo com b e h trocados («R 25/100 ANG 90» embaixo e «R 100/19» em cima: parede ao longo de x nos
             # dois); antes ficava o ângulo do primeiro com b e h do lance, e a parede de cima girava 90° no Estructo
             giro = (p_lance.angulo - p1.angulo) % 180.0 if retangular and p_lance.forma == "R" else 0.0
-            troca = abs(giro - 90.0) <= 1e-6
+            troca = abs(giro - 90.0) <= 1e-6 and not p_lance.perfil      # MET.21d: o perfil não troca b por h
             if not misto and not troca and (p_lance.forma != p1.forma or (retangular and min(giro, 180.0 - giro) > 1e-6)):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
@@ -457,7 +460,10 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 por_dfs[d] = por_dfs.get(d, 0.0) + comps[k]
             dfs_viga = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -dfs_trechos.index(d)))
         nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga,
+                    perfil=v.perfil,                                                  # MET.21d (D-3079)
                     titulo_tqs=v.titulo if v.titulo and v.titulo != v.nome else "")   # 'VP101' da V901 (09/12/2026)
+        if v.perfil_tqs:
+            nova._perfil_tqs = v.perfil_tqs      # só nesta importação: a atualização não troca pelo perfil provisório
         # PB.7 (D-1175): «CORTINA» nas dimensões (`V901 S1 19.0/340.0 … COBR 4.00 CORTINA`) é o «Simula cortina» do TQS
         # (`BeamDetailing.simulatesCurtain`)
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()
@@ -1154,6 +1160,18 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
         pav.niveis_auxiliares.append(NivelAuxiliar(n, float(desnivel), f"PAX {n}"))
 
 
+def _aco(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """MET.21d (D-3079): com todas as vigas e pilares em perfil, o edifício é metálico; o aço do TQS vai no aviso, porque no Estructo
+    ele é critério por família de perfil."""
+    from estructo.modelo import barras_de_aco as ba
+    from estructo.modelo.pre_moldado import METALICA
+    barras = [*e.pilares, *(v for pav in e.pavimentos for v in pav.vigas)]
+    if barras and all(ba.de_aco(x) for x in barras):
+        e.tipo_estrutura = METALICA
+    if materiais := sorted({x.material for pt in plantas for x in (*pt.planta.vigas, *pt.planta.pilares) if x.perfil and x.material}):
+        avisos.append(f"aço dos perfis no TQS: {', '.join(materiais)}; confira o aço de cada família nos critérios de metálicas")
+
+
 def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Edificio, list[str]]:
     """Edifício com as plantas dadas (de baixo para cima) e os avisos da importação."""
     plantas = sorted(plantas, key=lambda p: p.cota)
@@ -1178,6 +1196,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _patamares_pela_metade(pav, pt.nome, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
+    _aco(e, plantas, avisos)
     _apoios_das_escadas(e, plantas, avisos)
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)

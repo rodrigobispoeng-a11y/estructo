@@ -6,6 +6,7 @@ Lista de emissão: todas as folhas do edifício com planta, formato, status, rev
 emissão; filtro por status; trocar o status e emitir as escolhidas (revisão seguinte, data de hoje).
 A folha emitida que mudou aparece em vermelho, «Atualizar detalhamento» (P.7g), e o botão gera a revisão com a
 descrição dos elementos alterados. OK grava numa alteração só.
+LF.1 (25/12/2026): a seta ao lado do Nº mostra os elementos de cada folha (`tabela_de_folhas`), recolhidos ao abrir.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from estructo.modelo.emissao import (
     ordenar_pela_sequencia, rotulo_do_tipo, titulo_sugerido,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
+from estructo_ui.janelas.tabela_de_folhas import TabelaDeFolhas
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
@@ -177,7 +179,8 @@ class JanelaListaEmissao(QDialog):
             "vigas, lajes, lajes protendidas) e os cortes. Muda o número e o código das folhas já emitidas.")
         topo.addWidget(self.botao_sequencia)
         coluna.addLayout(topo)
-        self.tabela = QTableWidget(0, len(COLUNAS))
+        self.tabela = TabelaDeFolhas(0, len(COLUNAS), edificio)
+        topo.insertWidget(topo.count() - 1, self.tabela.botao_todas)
         self.tabela.setObjectName("tabelaEmissao")
         self.tabela.setHorizontalHeaderLabels(COLUNAS)
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -266,7 +269,9 @@ class JanelaListaEmissao(QDialog):
     # --- dados ---------------------------------------------------------------------------
     def escolhidas(self) -> list[Folha]:
         linhas = sorted({i.row() for i in self.tabela.selectionModel().selectedRows()})
-        return [self._visiveis[r] for r in linhas if r < len(self._visiveis)]
+        visiveis = {f.id: f for f in self._visiveis}
+        ids = [self.tabela.folha_da_linha(r) for r in linhas]       # LF.1: as linhas dos elementos não são folhas
+        return [visiveis[i] for i in ids if i in visiveis]
 
     def trocar_status(self, status: str) -> None:
         """Só folhas nunca emitidas trocam à mão (em edição ↔ aguardando); a emitida segue a revisão."""
@@ -337,6 +342,7 @@ class JanelaListaEmissao(QDialog):
         ids = [f.id for f in folhas]
         antes = {f.id: copy.deepcopy(f) for f in self.edificio.folhas if f.id in ids}
         em_dia = list(self.atualizar_desenhos(ids) or [])
+        self.tabela.elementos.esquecer()             # LF.1: os desenhos das folhas mudaram
         depois = {f.id: f for f in self.edificio.folhas if f.id in antes}
         for lista in (self.folhas, self._original):
             for f in lista:
@@ -431,7 +437,8 @@ class JanelaListaEmissao(QDialog):
         self._visiveis = visiveis
         self.tabela.blockSignals(True)
         self.tabela.clearSelection()
-        self.tabela.setRowCount(len(visiveis))
+        rolagem = self.tabela.verticalScrollBar().value()
+        self.tabela.recomecar(len(visiveis))
         for r, f in enumerate(visiveis):
             planta = self.plantas.get(f.pavimento_id, "(planta removida)") if f.pavimento_id else "Edifício"
             a_atualizar = f.status == ATUALIZAR
@@ -452,6 +459,7 @@ class JanelaListaEmissao(QDialog):
                     else:
                         item.setToolTip("Os desenhos da folha estão em dia com o modelo")
                 self.tabela.setItem(r, k, item)
+            self.tabela.por_folha(r, f)
             if f.id in anteriores:   # selectRow troca a seleção; aqui ela acumula (seleção múltipla)
                 self.tabela.selectionModel().select(
                     self.tabela.model().index(r, 0),
@@ -461,6 +469,8 @@ class JanelaListaEmissao(QDialog):
         col = COLUNAS.index("Código")
         self.tabela.setColumnWidth(col, self.tabela.columnWidth(col) + 40)
         self.tabela.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.tabela.concluir()
+        self.tabela.verticalScrollBar().setValue(rolagem)
         self.tabela.blockSignals(False)
         contagem = contagem_por_status(self.folhas)
         partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]

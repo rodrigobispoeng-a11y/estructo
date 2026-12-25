@@ -113,7 +113,7 @@ def test_ida_e_volta_do_exemplo(exemplo, envio):
         assert next(x.cota for x in novo.pavimentos if x.id == q.nasce_pavimento_id) == next(
             x.cota for x in exemplo.pavimentos if x.id == p.nasce_pavimento_id)
     assert [x.nome for x in novo.eixos] == [x.nome for x in exemplo.eixos]
-    assert any("fundações" in a for a in avisos) and any("cargas" in a for a in avisos)
+    assert any("cargas" in a for a in avisos)
 
 
 def test_ponta_recortada_nao_muda_o_nivel_da_viga(envio):

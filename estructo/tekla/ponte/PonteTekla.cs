@@ -1,0 +1,393 @@
+// Ponte do Estructo com o Tekla Structures (TK.1): lê e grava o modelo aberto no Tekla pela Open API, num arquivo JSON.
+//
+//   PonteTekla info                        estado do Tekla (aberto ou não, modelo, versão)
+//   PonteTekla novo PASTA NOME             cria e abre um modelo novo
+//   PonteTekla catalogo SAIDA.json         perfis do catálogo do Tekla, com as medidas
+//   PonteTekla ler SAIDA.json              peças do modelo aberto
+//   PonteTekla gravar ENTRADA.json SAIDA.json   cria ou atualiza as peças do arquivo; nunca apaga nada
+//
+// Compilada no computador do usuário pelo csc do .NET Framework (C# 5), contra as bibliotecas do Tekla instalado
+// (`estructo.tekla.ponte_windows`). Medidas em mm e graus, como no Tekla.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Web.Script.Serialization;
+using Tekla.Structures;
+using Tekla.Structures.Catalogs;
+using Tekla.Structures.Geometry3d;
+using Tekla.Structures.Model;
+
+static class PonteTekla
+{
+    static string pastaBin;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        pastaBin = Environment.GetEnvironmentVariable("ESTRUCTO_TEKLA_BIN") ?? "";
+        AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
+        {
+            string arquivo = Path.Combine(pastaBin, new AssemblyName(e.Name).Name + ".dll");
+            return File.Exists(arquivo) ? Assembly.LoadFrom(arquivo) : null;
+        };
+        try
+        {
+            Executor.Rodar(args);
+            return 0;
+        }
+        catch (Exception erro)
+        {
+            while (erro.InnerException != null) erro = erro.InnerException;
+            Console.Error.WriteLine(erro is ErroDaPonte ? erro.Message : erro.ToString());
+            return erro is ErroDaPonte ? 2 : 1;
+        }
+    }
+}
+
+class ErroDaPonte : Exception
+{
+    public ErroDaPonte(string m) : base(m) { }
+}
+
+static class Executor
+{
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV";
+    static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
+
+    public static void Rodar(string[] a)
+    {
+        string comando = a.Length > 0 ? a[0] : "info";
+        if (comando == "info") Console.WriteLine(json.Serialize(Info()));
+        else if (comando == "novo") Novo(a[1], a[2]);
+        else if (comando == "catalogo") Salvar(a[1], Catalogo());
+        else if (comando == "ler") Salvar(a[1], Ler());
+        else if (comando == "gravar") Salvar(a[2], Gravar((Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(a[1], Encoding.UTF8))));
+        else throw new ErroDaPonte("Comando desconhecido: " + comando);
+    }
+
+    static void Salvar(string caminho, object dados)
+    {
+        File.WriteAllText(caminho, json.Serialize(dados), new UTF8Encoding(false));
+    }
+
+    static Dictionary<string, object> Info()
+    {
+        var d = new Dictionary<string, object>();
+        d["versao"] = TeklaStructuresInfo.GetCurrentProgramVersion();
+        Model m = new Model();
+        bool ligado = m.GetConnectionStatus();
+        d["ligado"] = ligado;
+        if (ligado)
+        {
+            ModelInfo i = m.GetInfo();
+            d["modelo"] = i.ModelName ?? "";
+            d["pasta"] = i.ModelPath ?? "";
+        }
+        return d;
+    }
+
+    static Model Aberto()
+    {
+        Model m = new Model();
+        if (!m.GetConnectionStatus()) throw new ErroDaPonte("O Tekla Structures não está aberto.");
+        if (string.IsNullOrEmpty(m.GetInfo().ModelName)) throw new ErroDaPonte("Não há modelo aberto no Tekla Structures.");
+        return m;
+    }
+
+    static void Novo(string pasta, string nome)
+    {
+        if (Directory.Exists(Path.Combine(pasta, nome))) throw new ErroDaPonte("Já existe um modelo com o nome " + nome + ".");
+        if (!new ModelHandler().CreateNewSingleUserModel(nome, pasta, "")) throw new ErroDaPonte("O Tekla não criou o modelo " + nome + ".");
+        Console.WriteLine(json.Serialize(Info()));
+    }
+
+    // --- catálogo ---------------------------------------------------------------------------------------------------
+    static object Catalogo()
+    {
+        var perfis = new List<object>();
+        ProfileItemEnumerator en = new CatalogHandler().GetLibraryProfileItems();
+        while (en.MoveNext())
+        {
+            LibraryProfileItem p = en.Current as LibraryProfileItem;
+            if (p == null) continue;
+            var medidas = new Dictionary<string, object>();
+            foreach (ProfileItemParameter q in p.aProfileItemParameters) medidas[q.Property] = Math.Round(q.Value, 4);
+            perfis.Add(new Dictionary<string, object> { { "nome", p.ProfileName }, { "tipo", p.ProfileItemType.ToString() }, { "medidas", medidas } });
+        }
+        var materiais = new List<object>();
+        MaterialItemEnumerator em = new CatalogHandler().GetMaterialItems();
+        while (em.MoveNext())
+            materiais.Add(new Dictionary<string, object> { { "nome", em.Current.MaterialName }, { "tipo", em.Current.Type.ToString() } });
+        return new Dictionary<string, object> { { "perfis", perfis }, { "materiais", materiais } };
+    }
+
+    // --- leitura ----------------------------------------------------------------------------------------------------
+    static double[] P(Point p) { return new[] { Math.Round(p.X, 3), Math.Round(p.Y, 3), Math.Round(p.Z, 3) }; }
+    static double[] V(Vector v) { Vector n = new Vector(v); n.Normalize(); return new[] { Math.Round(n.X, 6), Math.Round(n.Y, 6), Math.Round(n.Z, 6) }; }
+
+    static string Uda(ModelObject o, string nome)
+    {
+        string v = "";
+        return o.GetUserProperty(nome, ref v) ? v : "";
+    }
+
+    static double Medida(ModelObject o, string nome)
+    {
+        double v = 0.0;
+        return o.GetReportProperty(nome, ref v) ? Math.Round(v, 4) : 0.0;
+    }
+
+    static string Texto(ModelObject o, string nome)
+    {
+        string v = "";
+        return o.GetReportProperty(nome, ref v) ? v : "";
+    }
+
+    static List<object> Contorno(Contour c)
+    {
+        var pontos = new List<object>();
+        foreach (ContourPoint p in c.ContourPoints)
+            pontos.Add(new Dictionary<string, object> { { "p", P(p) }, { "chanfro", p.Chamfer.Type.ToString() }, { "x", p.Chamfer.X }, { "y", p.Chamfer.Y } });
+        return pontos;
+    }
+
+    static Dictionary<string, object> Peca(Part p, bool cortes)
+    {
+        var d = new Dictionary<string, object>();
+        d["guid"] = p.Identifier.GUID.ToString();
+        d["classe"] = p.GetType().Name;
+        d["nome"] = p.Name;
+        d["perfil"] = p.Profile.ProfileString;
+        d["material"] = p.Material.MaterialString;
+        d["tipo_material"] = Texto(p, "MATERIAL_TYPE");
+        d["tipo_perfil"] = Texto(p, "PROFILE_TYPE");
+        foreach (string m in new[] { "WIDTH", "HEIGHT", "LENGTH", "DIAMETER", "WEB_THICKNESS", "FLANGE_THICKNESS", "PLATE_THICKNESS" })
+            d[m.ToLowerInvariant()] = Medida(p, m);
+        d["id"] = Uda(p, ID);
+        d["tipo"] = Uda(p, TIPO);
+        d["pavimento"] = Uda(p, PAV);
+        CoordinateSystem cs = p.GetCoordinateSystem();
+        d["origem"] = P(cs.Origin);
+        d["eixo_x"] = V(cs.AxisX);
+        d["eixo_y"] = V(cs.AxisY);
+        Solid solido = p.GetSolid();
+        d["minimo"] = P(solido.MinimumPoint);
+        d["maximo"] = P(solido.MaximumPoint);
+        var linha = new List<object>();
+        foreach (Point q in p.GetCenterLine(false)) linha.Add(P(q));
+        d["linha"] = linha;
+        if (p is Beam)
+        {
+            d["inicio"] = P(((Beam)p).StartPoint);
+            d["fim"] = P(((Beam)p).EndPoint);
+            d["tipo_viga"] = ((Beam)p).Type.ToString();
+        }
+        else if (p is ContourPlate) d["contorno"] = Contorno(((ContourPlate)p).Contour);
+        else if (p is PolyBeam) d["contorno"] = Contorno(((PolyBeam)p).Contour);
+        if (cortes)
+        {
+            var lista = new List<object>();
+            ModelObjectEnumerator en = p.GetBooleans();
+            while (en.MoveNext())
+            {
+                BooleanPart b = en.Current as BooleanPart;
+                if (b != null && b.Type == BooleanPart.BooleanTypeEnum.BOOLEAN_CUT && b.OperativePart != null) lista.Add(Peca(b.OperativePart, false));
+                else if (en.Current != null) lista.Add(new Dictionary<string, object> { { "classe", en.Current.GetType().Name } });
+            }
+            d["cortes"] = lista;
+        }
+        return d;
+    }
+
+    static object Ler()
+    {
+        Model m = Aberto();
+        // coordenadas globais, seja qual for o plano de trabalho do usuário
+        WorkPlaneHandler plano = m.GetWorkPlaneHandler();
+        TransformationPlane antes = plano.GetCurrentTransformationPlane();
+        plano.SetCurrentTransformationPlane(new TransformationPlane());
+        try
+        {
+            var r = new Dictionary<string, object> { { "formato", "estructo-tekla" }, { "versao", 1 }, { "tekla", Info() } };
+            var pecas = new List<object>();
+            var avisos = new List<object>();
+            var outros = new SortedDictionary<string, int>();
+            ModelObjectEnumerator.AutoFetch = true;
+            ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Part) });
+            while (en.MoveNext())
+            {
+                Part p = en.Current as Part;
+                if (p == null) continue;
+                try { pecas.Add(Peca(p, true)); }
+                catch (Exception erro) { avisos.Add(p.Name + " (" + p.Identifier.GUID + "): " + erro.Message); }
+            }
+            r["pecas"] = pecas;
+            var malhas = new List<object>();
+            en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Grid) });
+            while (en.MoveNext())
+            {
+                Grid g = en.Current as Grid;
+                if (g == null) continue;
+                CoordinateSystem cs = g.GetCoordinateSystem();
+                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "origem", P(cs.Origin) },
+                    { "eixo_x", V(cs.AxisX) }, { "eixo_y", V(cs.AxisY) },
+                    { "x", g.CoordinateX }, { "y", g.CoordinateY }, { "z", g.CoordinateZ }, { "rotulo_x", g.LabelX }, { "rotulo_y", g.LabelY }, { "rotulo_z", g.LabelZ } });
+            }
+            r["malhas"] = malhas;
+            foreach (Type t in new[] { typeof(Reinforcement), typeof(BoltGroup), typeof(BaseWeld) })
+                outros[t.Name] = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { t }).GetSize();
+            r["outros"] = outros;
+            r["avisos"] = avisos;
+            return r;
+        }
+        finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    // --- gravação ---------------------------------------------------------------------------------------------------
+    static double N(object v) { return Convert.ToDouble(v, CultureInfo.InvariantCulture); }
+    static string S(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
+    static double D(Dictionary<string, object> d, string k, double padrao) { object v; return d.TryGetValue(k, out v) && v != null ? N(v) : padrao; }
+    static object[] L(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? ((IEnumerable)v).Cast<object>().ToArray() : new object[0]; }
+    static Point Pt(object v) { object[] c = ((IEnumerable)v).Cast<object>().ToArray(); return new Point(N(c[0]), N(c[1]), N(c[2])); }
+
+    static void Preencher(Part p, Dictionary<string, object> d)
+    {
+        p.Name = S(d, "nome");
+        p.Profile.ProfileString = S(d, "perfil");
+        p.Material.MaterialString = S(d, "material");
+        p.Class = S(d, "cor");
+        if (p is Beam)
+        {
+            ((Beam)p).StartPoint = Pt(d["inicio"]);
+            ((Beam)p).EndPoint = Pt(d["fim"]);
+            p.Position.Plane = Position.PlaneEnum.MIDDLE;
+            p.Position.PlaneOffset = 0.0;
+            p.Position.Rotation = Position.RotationEnum.TOP;
+            p.Position.RotationOffset = D(d, "giro", 0.0);
+        }
+        else
+        {
+            Contour c = new Contour();
+            foreach (object q in L(d, "contorno")) c.AddContourPoint(new ContourPoint(Pt(q), new Chamfer()));
+            ((ContourPlate)p).Contour = c;
+        }
+        p.Position.Depth = Position.DepthEnum.MIDDLE;
+        p.Position.DepthOffset = 0.0;
+        p.CastUnitType = S(d, "pre_moldada") == "True" ? Part.CastUnitTypeEnum.PRECAST : Part.CastUnitTypeEnum.CAST_IN_PLACE;
+    }
+
+    static Part Nova(string classe)
+    {
+        if (classe == "ContourPlate") return new ContourPlate();
+        return new Beam(classe == "Pilar" ? Beam.BeamTypeEnum.COLUMN : Beam.BeamTypeEnum.BEAM);
+    }
+
+    static object Gravar(Dictionary<string, object> entrada)
+    {
+        Model m = Aberto();
+        WorkPlaneHandler plano = m.GetWorkPlaneHandler();
+        TransformationPlane antes = plano.GetCurrentTransformationPlane();
+        plano.SetCurrentTransformationPlane(new TransformationPlane());
+        var mapa = new Dictionary<string, object>();
+        var avisos = new List<object>();
+        int criadas = 0, atualizadas = 0;
+        try
+        {
+            // o que já veio do Estructo: pela identificação gravada na peça
+            var existentes = new Dictionary<string, Part>();
+            ModelObjectEnumerator.AutoFetch = true;
+            ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Part) });
+            while (en.MoveNext())
+            {
+                Part p = en.Current as Part;
+                string id = p == null ? "" : Uda(p, ID);
+                if (id != "" && !existentes.ContainsKey(id)) existentes[id] = p;
+            }
+            var enviadas = new HashSet<string>();
+            foreach (Dictionary<string, object> d in L(entrada, "pecas"))
+            {
+                string id = S(d, "id"), classe = S(d, "classe");
+                enviadas.Add(id);
+                Part p;
+                bool nova = !existentes.TryGetValue(id, out p) || (p is ContourPlate) != (classe == "ContourPlate");
+                if (nova)
+                {
+                    if (p != null) avisos.Add(S(d, "nome") + ": mudou de forma; a peça antiga ficou no Tekla, apague-a lá.");
+                    p = Nova(classe);
+                }
+                Preencher(p, d);
+                if (!(nova ? p.Insert() : p.Modify()))
+                {
+                    avisos.Add(S(d, "nome") + ": o Tekla recusou a peça (perfil " + S(d, "perfil") + ", material " + S(d, "material") + ").");
+                    continue;
+                }
+                if (nova) criadas++; else atualizadas++;
+                p.SetUserProperty(ID, id);
+                p.SetUserProperty(TIPO, S(d, "tipo"));
+                p.SetUserProperty(PAV, S(d, "pavimento"));
+                if (!nova) TirarCortes(p);
+                foreach (Dictionary<string, object> c in L(d, "cortes"))
+                {
+                    Part corte = Nova(S(c, "classe"));
+                    Preencher(corte, c);
+                    corte.Class = BooleanPart.BooleanOperativeClassName;
+                    if (!corte.Insert()) { avisos.Add(S(d, "nome") + ": o Tekla recusou um furo."); continue; }
+                    corte.SetUserProperty(TIPO, "Furo");
+                    BooleanPart b = new BooleanPart();
+                    b.Father = p;
+                    b.SetOperativePart(corte);
+                    if (!b.Insert()) avisos.Add(S(d, "nome") + ": o Tekla recusou um furo.");
+                    corte.Delete();
+                }
+                mapa[id] = p.Identifier.GUID.ToString();
+            }
+            var sobra = new List<object>();
+            foreach (KeyValuePair<string, Part> e in existentes)
+                if (!enviadas.Contains(e.Key)) sobra.Add(e.Value.Name);
+            Grade(m, entrada, avisos);
+            m.CommitChanges();
+            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "mapa", mapa }, { "fora_do_estructo", sobra },
+                { "avisos", avisos }, { "tekla", Info() } };
+        }
+        finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    static void TirarCortes(Part p)
+    {
+        // só os furos que o Estructo pôs; os do usuário do Tekla ficam
+        var tirar = new List<BooleanPart>();
+        ModelObjectEnumerator en = p.GetBooleans();
+        while (en.MoveNext())
+        {
+            BooleanPart b = en.Current as BooleanPart;
+            if (b != null && b.OperativePart != null && Uda(b.OperativePart, TIPO) == "Furo") tirar.Add(b);
+        }
+        foreach (BooleanPart b in tirar) b.Delete();
+    }
+
+    static void Grade(Model m, Dictionary<string, object> entrada, List<object> avisos)
+    {
+        object v;
+        if (!entrada.TryGetValue("malha", out v) || v == null) return;
+        var d = (Dictionary<string, object>)v;
+        Grid g = null;
+        ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Grid) });
+        while (en.MoveNext())
+            if (en.Current is Grid && ((Grid)en.Current).Name == S(d, "nome")) g = (Grid)en.Current;
+        bool nova = g == null;
+        if (nova) g = new Grid();
+        g.Name = S(d, "nome");
+        g.CoordinateX = S(d, "x"); g.CoordinateY = S(d, "y"); g.CoordinateZ = S(d, "z");
+        g.LabelX = S(d, "rotulo_x"); g.LabelY = S(d, "rotulo_y"); g.LabelZ = S(d, "rotulo_z");
+        double f = D(d, "folga", 2000.0);
+        g.ExtensionLeftX = g.ExtensionLeftY = g.ExtensionLeftZ = g.ExtensionRightX = g.ExtensionRightY = g.ExtensionRightZ = f;
+        if (!(nova ? g.Insert() : g.Modify())) avisos.Add("O Tekla recusou a malha de eixos e níveis.");
+    }
+}

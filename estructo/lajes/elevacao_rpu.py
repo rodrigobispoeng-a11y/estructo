@@ -960,9 +960,10 @@ def secoes_da_rpu(pavimento, rpu, env, avisos: list | None = None) -> list[Secao
 def criterios_de_momento(finalidade: str, c: dict) -> tuple[str, str]:
     """(positivo, negativo) dos momentos de projeto da combinação: os critérios «momento positivo/negativo» (padrão do
     TQS: positivo máximo e negativo médio) e, no ato da protensão, os EXTREMOS na largura nos dois sinais (LP.4c: o
-    EAGLPRO verifica a ATOPRO com o Mf mínimo de −30,29 no pilar, não com o médio)."""
+    EAGLPRO verifica a ATOPRO com o Mf mínimo de −30,29 no pilar, não com o médio). Com o positivo médio o TQS lê a
+    média também no ato, nos dois sinais (D-2668)."""
     if (finalidade or "").lower() == FINALIDADE_ATO:
-        return "Máximo", "Máximo"
+        return ("Médio", "Médio") if c.get("momento_positivo") == "Médio" else ("Máximo", "Máximo")
     return c.get("momento_positivo", "Máximo"), c.get("momento_negativo", "Médio")
 
 

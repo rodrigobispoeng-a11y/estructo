@@ -25,6 +25,8 @@ Unidades: as do TQS: cm para coordenadas e dimensões, tf para forças.
 """
 from __future__ import annotations
 
+import math
+import statistics
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -324,3 +326,44 @@ def mcab_por_metro(reg: RegistroRPU, forca: int = V_PINF) -> tuple[float, ...]:
         braco = e + k_inf if e > 1e-9 else e - k_sup                       # cm
         saida.append(p * braco / b)                                         # tf·cm/cm = tf·m/m
     return tuple(saida)
+
+
+# --- a leitura dos momentos na largura da RPU (D-2668) -----------------------------------------------------------------
+SEPARACAO_LEITURAS = 0.25          # tf·m/m: ponto em que o extremo e a média na largura se distinguem
+MOMENTO_PRESENTE = 0.20            # tf·m/m: ponto com momento de um sinal definido
+RESIDUO_ACEITO = 0.5               # a leitura vale quando o resíduo dela é no máximo metade do da outra
+
+
+def momento_na_qp(reg: RegistroRPU) -> tuple[float, ...]:
+    """Momento por metro (tf·m/m) que o TQS usou nas tensões da quase permanente, tirado da fibra inferior (vetor 16):
+    σinf = −P/A + (M + P·e)·yi/I, com P∞ (35), a excentricidade (1) e a seção T (36 a 40)."""
+    saida = []
+    for sigma, p, e, h, b, bn, hf in zip(*(reg.vetor(v) for v in (16, V_PINF, 1, 36, 37, 38, 39))):
+        if b <= 0.0 or h <= 0.0:
+            saida.append(math.nan)
+            continue
+        a, yc, inercia = secao_t(h, b, bn, hf)
+        saida.append(((sigma + 1000.0 * p / a) * inercia / yc - 1000.0 * p * e) / b / 1000.0)
+    return tuple(saida)
+
+
+def leitura_dos_momentos(registros) -> dict[str, str]:
+    """D-2668: como o TQS leu o momento na largura das RPUs ({"positivo": "Médio" | "Máximo", "negativo": …}), pelas
+    tensões que ele gravou: o momento da quase permanente contra a média (29) e o extremo (6 no positivo, 5 no negativo),
+    os dois com o hiperestático médio (32). O critério do EAGLPRO fica num arquivo cifrado, que não é lido. O sinal fica
+    de fora quando nenhuma das leituras é claramente a melhor."""
+    residuos: dict[str, list[tuple[float, float]]] = {"positivo": [], "negativo": []}
+    for reg in registros:
+        for m, media, menor, maior, hiper in list(zip(momento_na_qp(reg), *(reg.vetor(v) for v in (29, 5, 6, 32))))[1:-1]:
+            sinal, extremo = ("positivo", maior) if media > 0.0 else ("negativo", menor)
+            if math.isnan(m) or abs(media) <= MOMENTO_PRESENTE or abs(extremo - media) <= SEPARACAO_LEITURAS:
+                continue
+            residuos[sinal].append((abs(m - media - hiper), abs(m - extremo - hiper)))
+    saida = {}
+    for sinal, pares in residuos.items():
+        if not pares:
+            continue
+        medio, maximo = (statistics.median(c) for c in zip(*pares))
+        if min(medio, maximo) <= RESIDUO_ACEITO * max(medio, maximo):
+            saida[sinal] = "Médio" if medio < maximo else "Máximo"
+    return saida

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from estructo.geometria.poligonos import ponto_no_poligono
 from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos, comprimento
-from estructo.tqs.rpu_dat import V_ALTURA, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento, planta_atual
+from estructo.tqs.rpu_dat import V_ALTURA, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, leitura_dos_momentos, ler_pavimento, planta_atual
 
 CM = 0.01
 _DIRECAO = {1: "Principal", 2: "Secundária"}
@@ -229,6 +229,23 @@ def criterios_sem_hiperestatico(ed, edificio) -> list:
         return []
     return [Criterio(c, "Não", "edifício", edificio.id, "TQS: grelhas sem o caso do hiperestático (D-2599)")
             for c in (CRITERIO_PORTICO, CRITERIO_GRELHA)]
+
+
+def criterios_dos_momentos(ed, edificio) -> list:
+    """D-2668: «momento positivo» e «momento negativo» das lajes protendidas como o TQS usou na obra, lidos das tensões
+    gravadas nas RPUs de todas as plantas (`rpu_dat.leitura_dos_momentos`). Vazio sem RPU ou sem leitura clara."""
+    from estructo.modelo import Criterio
+    com_rpu = {p.nome for p in edificio.pavimentos if getattr(p, "rpus", None)}
+    vivas = []
+    for planta in ed.plantas:
+        if planta.nome not in com_rpu or planta.ldf is None:
+            continue
+        try:
+            vivas += ler_pavimento(planta.ldf.parent, planta_atual(planta.ldf.parent))[1]
+        except (OSError, ValueError, ErroRPU):          # `importar_rpus` já avisou
+            continue
+    return [Criterio(f"lajes_prot_momento_{sinal}", valor, "edifício", edificio.id, "TQS: tensões das RPUs (D-2668)")
+            for sinal, valor in leitura_dos_momentos(vivas).items()]
 
 
 def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:

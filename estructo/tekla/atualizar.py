@@ -113,7 +113,7 @@ class _Plano:
         self.no_modelo = {p.get("guid") for p in lido["pecas"]}
         self.tekla = ler_modelo(lido, pecas=self.conhecidas, fundacoes={
             x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)},
-            soltas=[c for c in edificio.chapas_metalicas if lm.da_peca(edificio, c.id) is None])
+            chapas=[(c, lm.da_peca(edificio, c.id) is not None) for c in edificio.chapas_metalicas])
         self.simulado = leitura(edificio_para_tekla(edificio))
         self.daqui = ler_modelo(self.simulado)
         self.agora = agora

@@ -21,7 +21,7 @@ from estructo.tekla.vinculo import chave_da_peca
 CLASSES = (("490", "ASTM A490"), ("10.9", "ASTM A490"), ("307", "ASTM A307"), ("325", "ASTM A325"), ("8.8", "ASTM A325"))
 
 
-def montar(r, soltas=()) -> None:
+def montar(r, chapas=()) -> None:
     donos = {p.dados["guid"]: i for i, pecas in r.origem.items() for p in pecas if p.dados.get("guid")}
     r.de_quem = donos
     for p in r.chapas:
@@ -39,7 +39,7 @@ def montar(r, soltas=()) -> None:
     _soldas(r)
     for campo, prefixo in ps.PREFIXOS.items():
         _numerar(getattr(r.e, campo), prefixo)
-    receber_componentes.montar(r, soltas)
+    receber_componentes.montar(r, chapas)
 
 
 def _numerar(lista, prefixo: str) -> None:
@@ -114,7 +114,7 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
 def _secao_da_barra_chata(d, lados) -> tuple[float, float]:
     """(espessura, largura) mm. O Tekla dá em `height` o menor lado da chapa, que pode ser o comprimento dela: a largura é a do perfil (CH12*500)."""
     t = min(lados)
-    do_perfil = [float(q) for q in re.findall(r"\d+(?:\.\d+)?", str(d.get("perfil") or ""))]
+    do_perfil = [float(q) for q in re.findall(r"\d+(?:\.\d+)?", str(d.get("perfil") or "").replace(",", "."))]
     if len(do_perfil) == 2 and min(abs(q - t) for q in do_perfil) < 0.11:
         return t, do_perfil[1 if abs(do_perfil[0] - t) < 0.11 else 0]
     return t, max(lados)

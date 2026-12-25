@@ -18,10 +18,11 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 from estructo.tekla.componentes import equivalente, pelo_numero
-from estructo.tekla.ligacoes import NA_ESPESSURA, mesma_chapa, mesmos_furos, mesmos_parafusos
+from estructo.tekla.ligacoes import NA_ESPESSURA, TOL, mesma_chapa, mesmos_furos, mesmos_parafusos
 from estructo.tekla.vinculo import chave_da_peca
 
 PARALELA = 0.9999
+PERTO_DO_RECORTE = 0.5         # m: do recorte das mesas daqui ao do Tekla
 JUNTO = 1.0                      # mm: duas linhas de furos na mesma altura
 
 
@@ -82,9 +83,9 @@ def do_modelo(r) -> dict[str, Feito]:
     return feitos
 
 
-def montar(r, soltas=()) -> None:
-    """`soltas`: as chapas que o edifício aberto já tem soltas. O componente que as fez continua solto, para nada entrar em dobro."""
-    feitos = {g: f for g, f in do_modelo(r).items() if not _ja_solto(r, f, soltas)}
+def montar(r, chapas=()) -> None:
+    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação. O componente que já está lá solto continua solto, para nada entrar em dobro."""
+    feitos = {g: f for g, f in do_modelo(r).items() if not _ja_solto(r, f, chapas)}
     if not feitos:
         return
     prontas, soltas, motivos = Counter(), Counter(), Counter()
@@ -115,9 +116,13 @@ def montar(r, soltas=()) -> None:
         r.avisos.append("Por que ficaram soltas: " + _lista(motivos) + ".")
 
 
-def _ja_solto(r, f: Feito, soltas) -> bool:
-    ids = {c.id for c in soltas}
-    return any(any(chave_da_peca(i)[0] in ids for p in r.origem[c.id] for i in p.dados.get("vinculo") or ()) or any(mesma_chapa(c, q) for q in soltas) for c in f.chapas)
+def _ja_solto(r, f: Feito, chapas) -> bool:
+    """Alguma chapa dele está no edifício, e nenhuma numa ligação: a ligação pode ter deixado enrijecedores soltos ao lado."""
+    de_ligacao = set()
+    for c in f.chapas:
+        ids = {chave_da_peca(i)[0] for p in r.origem[c.id] for i in p.dados.get("vinculo") or ()}
+        de_ligacao |= {dela for q, dela in chapas if q.id in ids or mesma_chapa(c, q, NA_ESPESSURA if dela else TOL)}
+    return de_ligacao == {False}
 
 
 def _solta(soltas: Counter, motivos: Counter, f: Feito, certo: str, motivo) -> None:
@@ -262,11 +267,15 @@ def _soldas_e_cortes(r, x, feito: gl.Feito, f: Feito) -> None:
         pernas = sorted({q.perna for q in f.soldas if set(q.ids) <= presos and q.perna > 0.0})
         if pernas and (not s.perna or abs(pernas[-1] - s.perna) > 0.6) and not (s.perna and any("ficou a menor" in n for n in f.notas)):
             f.notas.append(f"solda de {pernas[-1]:g} mm no Tekla, " + (f"{s.perna:g} mm aqui" if s.perna else "com a perna automática aqui"))
-    recortadas = {q[0] for q in feito.recortes}
-    la = {i for i in x.pecas for p in r.origem.get(i, ()) if any(c.get("classe") in ("Beam", "ContourPlate") for c in p.dados.get("cortes", ()))}
-    if recortadas - la:
+    if any(not any(math.dist(q[1], c) < PERTO_DO_RECORTE for p in r.origem.get(q[0], ()) for c in _recortes_de(p.dados)) for q in feito.recortes):
         f.notas.append("as mesas são recortadas aqui, e no Tekla não")
     f.notas = list(dict.fromkeys(f.notas))
+
+
+def _recortes_de(d: dict) -> list:
+    """m: o meio de cada corte da peça feito com outra peça."""
+    pontos = ([q["p"] for q in c.get("contorno") or ()] or c.get("linha") for c in d.get("cortes", ()) if c.get("classe") in ("Beam", "ContourPlate"))
+    return [np.mean(np.array(p, float), axis=0) / 1000.0 for p in pontos if p]
 
 
 def _nas_linhas(q, g) -> bool:
@@ -461,6 +470,8 @@ def _comeco(d: dict, q, o, X, Y, Z) -> float | None:
             canto = (d["minimo"] if X[k] > 0 else d["maximo"])[k]
             meia = (p.b * abs(Y[k]) + p.h * abs(Z[k])) / 2
             saida.append((canto - 1000.0 * o[k] + float(np.sign(X[k])) * meia) / X[k])
+    if len(saida) > 1 and len(_recortes_de(d)) > 1:                     # com as duas mesas recortadas, o canto é o da alma
+        return None
     return float(np.mean(saida)) if np.ptp(saida) < JUNTO + 0.5 else None
 
 

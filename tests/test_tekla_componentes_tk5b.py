@@ -407,3 +407,33 @@ def test_atualizar_projeto_importado_solto_nao_dobra(g, monkeypatch):
         solto, _a = tekla_para_edificio(copy.deepcopy(lido))
     assert len(solto.parafusos_metalicos) == 2 and not solto.ligacoes_metalicas
     assert planejar(solto, lido).diferenca.vazia
+
+
+@pytest.mark.parametrize("caso", ("falta um", "outro aço"))
+def test_atualizar_com_enrijecedor_solto_ao_lado(g, caso):
+    """A ligação que entrou com enrijecedores soltos, e os furos em dois grupos no Tekla: a mesma leitura de novo não muda nada."""
+    from estructo.tekla.atualizar import planejar
+    lido, enr = _com_enrijecedores(g)
+    if caso == "falta um":
+        lido["pecas"].remove(enr[0])
+    else:
+        for p in enr:
+            p["material"] = "A572-GR.50"
+    [grupo] = [d for d in lido["parafusos"] if d.get("componente")]
+    lido["parafusos"].append({**copy.deepcopy(grupo), "guid": "PF2", "pontos": grupo["pontos"][2:]})
+    grupo["pontos"] = grupo["pontos"][:2]
+    novo, _a = tekla_para_edificio(copy.deepcopy(lido))
+    assert len(novo.ligacoes_metalicas) == 1 and len(novo.parafusos_metalicos) == 1
+    r = planejar(novo, lido)
+    assert r.diferenca.vazia, r.linhas
+
+
+def test_recorte_longe_da_ligacao_nao_conta(g):
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    lido = copy.deepcopy(do_tekla(g.e, x))
+    viga = next(p for p in lido["pecas"] if p["guid"].split(":")[0] == g.v3.id)
+    for c in viga["cortes"]:
+        for q in c["contorno"]:
+            q["p"] = [q["p"][0], q["p"][1] + 4000.0, q["p"][2]]
+    _novo, avisos = tekla_para_edificio(lido)
+    assert any("as mesas são recortadas aqui, e no Tekla não" in a for a in avisos), avisos

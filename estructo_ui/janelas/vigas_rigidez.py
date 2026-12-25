@@ -19,6 +19,7 @@ from estructo.modelo.elementos import VigaRigidez
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.sapatas.lancamento import PreviaSapata
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 DIRECOES = (("Em x", "x"), ("Em y", "y"))
 CAMPOS = (("posicao", "Eixo até a borda"), ("b", "Largura"), ("h", "Altura, do fundo"))
@@ -96,7 +97,7 @@ class JanelaVigasRigidez(QDialog):
         self.erro = QLabel()
         self.erro.setObjectName("erroVigasRigidez")
         self.erro.setWordWrap(True)
-        self.erro.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erro, lambda: f"color:{CORES.vermelho};")
         self.erro.hide()
         coluna.addWidget(self.erro)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)

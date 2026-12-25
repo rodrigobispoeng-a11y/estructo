@@ -51,6 +51,9 @@ nem quando o modelo é salvo. Com ele a peça feita no Tekla e movida é a mesma
 `estructo/tekla/receber_fundacoes.py`. É fundação a peça marcada assim, a de nome conhecido (sapata, bloco, estaca, footing, pile), a placa em que um
 pilar nasce e a que tem estacas embaixo. Com estacas é bloco; sem elas, sapata. O chanfro sai do volume da peça (D-3213).
 
+Tubulão (peças redondas de mesmo eixo, ou nome com «tubul» ou «caisson»), viga-alavanca («alavanca», «equilíbrio», «strap») e sapata corrida também
+voltam (D-3215). O «Atualizar pelo Tekla» compara todas; as que o edifício já conhece pelo GUID seguem fundações mesmo longe do pilar.
+
 ## Conferência
 
 TK.3: `tools/bench/tekla_formas.py` envia uma sapata chanfrada, uma reta, a viga-alavanca, um tubulão, três escadas (lisa, espinha de peixe e em U) e um muro em L, e compara com o

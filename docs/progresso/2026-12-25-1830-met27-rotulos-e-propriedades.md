@@ -10,3 +10,5 @@ painel lateral.
 - Barra, chapa e parafuso seguem escolhidos depois de aplicar ou desfazer; antes a seleção se perdia, também no modelador.
 
 **Pendências:** ok visual. Na planta do modelador, os títulos de pilares e vigas já se ocultam nos parâmetros de visualização da planta.
+
+Ok visual do Eng. Rodrigo em 25/12/2026, 17h07 UTC.

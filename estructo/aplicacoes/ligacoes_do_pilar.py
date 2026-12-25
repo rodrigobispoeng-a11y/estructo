@@ -115,6 +115,6 @@ def nas_pecas(pecas, bainhas) -> list:
     """As peças com as bainhas da armadura da capa na fôrma dos pilares."""
     saida = []
     for p in pecas:
-        dele = bainhas.get(p.elemento_id, ()) if p.cota_base is not None else ()
+        dele = [b for b in bainhas.get(p.elemento_id, ()) if b.cabe] if p.cota_base is not None else ()
         saida.append(replace(p, bainhas=tuple((round(b.cota - p.cota_base, 4), b.eixo, b.posicao, b.diametro) for b in dele)) if dele else p)
     return saida

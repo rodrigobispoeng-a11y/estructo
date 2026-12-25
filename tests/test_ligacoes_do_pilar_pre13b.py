@@ -276,6 +276,39 @@ def test_juntar_as_barras_de_duas_vigas():
     assert bc.juntar([a, a]) == [a]
 
 
+def test_bainha_alargada_que_nao_cabe_no_concreto():
+    """20 + 20 + 10 = 50 mm, raio de 2,5 cm: a 2,4 cm da face não cabe; a 3 cm cabe, com menos de 2,5 cm de concreto; no topo pede 5 cm."""
+    a = bc.BainhaDaCapa("P", 4.0, "u", 0.10, 0.038, 20.0, "V1", livre=0.024, livre_topo=1.0)
+    for livre, topo, cabe, texto in ((0.024, 1.0, False, "não cabe no concreto"), (0.03, 1.0, True, "da face lateral"), (0.2, 0.048, False, "não cabe no concreto")):
+        x = replace(a, livre=livre, livre_topo=topo)
+        assert x.cabe
+        junta = bc.juntar([x, replace(x, viga="V2")])
+        assert junta[0].cabe is cabe and any(texto in t for t in bc.conferir(junta))
+        assert junta[0].diametro == pytest.approx(0.05)
+
+
+def test_forma_nao_desenha_a_bainha_que_nao_cabe():
+    a = bc.BainhaDaCapa("P", 4.0, "u", 0.10, 0.038, 20.0, "V1", livre=0.1, livre_topo=1.0)
+    p, e = _dois_andares()
+    peca = next(x for x in pc.pecas(e, p.criterios) if x.nome == "P2")
+    com, = lp.nas_pecas([peca], {peca.elemento_id: [a, replace(a, posicao=0.02, livre=0.01)]})
+    assert [x[2] for x in com.bainhas] == [0.10]
+
+
+def test_planta_repetida_com_um_pavimento_sem_bainha_avisa():
+    """Três pavimentos e o pilar terminando 10 cm abaixo do último: neste a barra passa por cima, e nos outros há duas camadas de bainhas."""
+    p, e = _engastada(q=60.0)
+    v = e.pavimentos[1].vigas[0]
+    v.b, e.pavimentos[1].repeticoes = 0.20, 3
+    for q in e.pilares:
+        q.desnivel_topo = 0.10
+        el.sincronizar_lances(e, q)
+        for lance in q.lances:
+            lance.b = lance.h = 0.40
+    _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas={})
+    assert any("não tem bainha em todos os pavimentos desta planta" in a for a in avisos)
+
+
 def test_viga_dobrada_usa_o_trecho_do_apoio():
     """O eixo de V1 dobra em planta: no P3 a direção é a do segundo trecho, e não a da corda. No P2, a dobra fica dentro do apoio."""
     p, e = _dois_andares()

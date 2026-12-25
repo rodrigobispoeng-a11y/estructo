@@ -22,8 +22,15 @@ class BainhaDaCapa:
     diametro: float                 # interno
     barra: float                    # mm
     viga: str = ""
-    na_face: bool = False           # menos de `CONCRETO_NA_BAINHA` até a face lateral
+    livre: float = math.inf         # m, do centro à face lateral mais perto
+    livre_topo: float = math.inf    # m, do centro ao topo do pilar
+    nivel: float = 0.0              # a cota do pavimento
     duas: tuple = ()                # as vigas que dividem a mesma bainha, com barras separadas
+
+    @property
+    def cabe(self) -> bool:
+        """Se o furo, alargado para as barras de duas vigas, fica dentro do concreto."""
+        return self.livre >= self.diametro / 2.0 - 1e-9 and self.livre_topo >= self.diametro / 2.0 + CONCRETO_NA_BAINHA - TOL
 
     @property
     def lugar(self) -> tuple:
@@ -80,9 +87,9 @@ def no_apoio(edificio, pav, viga, entrada, apoio, h_peca: float, meio_da_capa: f
             aqui = next((k for k, p in enumerate(prismas) if p.z0 - TOL <= cota < p.z1 - TOL), None)
             if aqui is None:
                 continue                                       # a barra passa por cima do pilar
-            livre = max(p.z1 for p in prismas) - cota
-            if livre < raio + CONCRETO_NA_BAINHA - TOL:
-                no_topo.append(livre)
+            livre_topo = max(p.z1 for p in prismas) - cota
+            if livre_topo < raio + CONCRETO_NA_BAINHA - TOL:
+                no_topo.append(livre_topo)
                 continue
             if ao_longo is None or getattr(pilar, "inclinado", False):
                 return [], [f"o pilar {pilar.nome} é inclinado, ou a viga chega nele em ângulo ou dobra nele: as bainhas da armadura da capa não saem na fôrma dele"]
@@ -96,7 +103,7 @@ def no_apoio(edificio, pav, viga, entrada, apoio, h_peca: float, meio_da_capa: f
                 rente = rente or livre > -raio                 # além disso, a barra passa ao lado do pilar
                 continue
             saida.append(BainhaDaCapa(pilar.id, round(cota, 4), ao_longo, round(na_secao - canto[k], 4), 2.0 * raio, phi, viga.nome,
-                                      livre < raio + CONCRETO_NA_BAINHA - TOL))
+                                      livre, livre_topo, inst.cota))
     avisos = []
     if no_topo:
         avisos.append(f"as barras da capa passam a {pc._numero(min(no_topo) * 100, 1)} cm do topo do pilar {pilar.nome}, sem concreto para a bainha: "
@@ -121,8 +128,8 @@ def juntar(bainhas) -> list[BainhaDaCapa]:
             saida[k] = replace(a, diametro=max(a.diametro, b.diametro), barra=max(a.barra, b.barra))
             continue
         soma, fora = a.barra + b.barra, math.hypot(a.cota - b.cota, a.posicao - b.posicao)
-        saida[k] = replace(a, diametro=max(a.diametro, b.diametro, soma / 1000.0 + fora + FOLGA_DAS_BARRAS), barra=soma, na_face=a.na_face or b.na_face,
-                           duas=(*(a.duas or (a.viga,)), b.viga))
+        saida[k] = replace(a, diametro=max(a.diametro, b.diametro, soma / 1000.0 + fora + FOLGA_DAS_BARRAS), barra=soma, livre=min(a.livre, b.livre),
+                           livre_topo=min(a.livre_topo, b.livre_topo), duas=(*(a.duas or (a.viga,)), b.viga))
     return saida
 
 
@@ -138,7 +145,9 @@ def conferir(bainhas) -> list[str]:
             else:
                 juntas = juntas or math.hypot(dz, a.posicao - b.posicao) < raios + CONCRETO_NA_BAINHA - TOL
     avisos = []
-    if any(b.na_face for b in lista):
+    if any(not b.cabe for b in lista):
+        avisos.append("a bainha com as barras de duas vigas não cabe no concreto do pilar e não sai na fôrma")
+    if any(b.cabe and b.livre < b.diametro / 2.0 + CONCRETO_NA_BAINHA - TOL for b in lista):
         avisos.append("a bainha da armadura da capa fica a menos de 2,5 cm da face lateral do pilar: estreite a faixa das barras")
     vigas = sorted({v for b in lista for v in b.duas})
     if vigas:

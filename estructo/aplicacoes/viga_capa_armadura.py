@@ -114,7 +114,7 @@ def _bainhas(projeto, edificio, viga, pav, pecas, ent, apoios) -> tuple[list, se
         com_bainha |= {a.nome} if dele else set()
         avisos += novos + [f"{x} (pilar {a.nome})" for x in bc.conferir(dele)]
         extremo = a.nome in (ent.apoios[0].nome, ent.apoios[-1].nome)
-        if dele and extremo and len({b.cota for b in dele if b.posicao == dele[0].posicao}) < len(edificio.instancias_de(pav.id)):
+        if dele and extremo and len({b.nivel for b in dele}) < len(edificio.instancias_de(pav.id)):
             avisos.append(f"o pilar {a.nome} não tem bainha em todos os pavimentos desta planta, e as barras da capa saem retas em todos: no pavimento sem ela, "
                           "ancore a ponta ou separe-o da planta repetida")
     return saida, com_bainha, avisos

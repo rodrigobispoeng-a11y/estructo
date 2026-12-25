@@ -345,6 +345,51 @@ def _levar_ponta_da_barra(edificio, barra, achado) -> cm.Diferenca | None:
     return _mudar_barra(edificio, barra, **{("inicio", "fim")[ponta]: novo})
 
 
+def definir_comprimento(edificio, ident: str, novo: float, do_inicio: bool = False) -> cm.Diferenca:
+    """IU.TM3: a viga ou a barra fica com o comprimento `novo` (m), na mesma direção; anda a ponta final ou, com `do_inicio`, a inicial."""
+    novo = float(novo)
+    if not novo >= MINIMO:                               # o NaN também para aqui
+        raise cm.ComandoRecusado(f"o comprimento mínimo é {MINIMO * 100:.0f} cm")
+    vigas, barras = _separar(edificio, [ident])
+    if barras:
+        total = barras[0].comprimento
+        dif = _levar_ponta_da_barra(edificio, barras[0], (0, total - novo) if do_inicio else (1, novo))
+    else:
+        (pav_id, (viga,)), = vigas.items()
+        total, leve = comprimento(viga), _rasa(edificio, pav_id)
+        mudou = _levar_ponta_da_viga(leve, pav_id, viga, total, *((0, total - novo) if do_inicio else (1, novo)))
+        dif = _diferenca(edificio, leve, pav_id, "") if mudou else None
+    if dif is None:
+        raise cm.ComandoRecusado("a peça já tem esse comprimento")
+    return cm.Diferenca("Mudar o comprimento", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+
+
+def mover_ponta(edificio, ident: str, ponta: int, destino, origem=None) -> cm.Diferenca:
+    """IU.TM3: a ponta 0 (inicial) ou 1 (final) da viga ou da barra vai até `destino`; as peças que chegam nela ficam onde estão. `origem`: onde a
+    ponta aparece no desenho, que na viga alinhada pela face não é o ponto dela. A viga não sai do nível."""
+    vigas, barras = _separar(edificio, [ident])
+    peca = barras[0] if barras else next(iter(vigas.values()))[0]
+    atual = ((peca.inicio, peca.fim) if barras else (peca.pontos[0], peca.pontos[-1]))[ponta]
+    base = atual if origem is None else origem
+    novo = tuple(round(float(c + d - o), 9) + 0.0 for c, d, o in zip(atual, destino, base))
+    if math.dist(novo, atual) <= TOL:
+        raise cm.ComandoRecusado("a ponta já está nesse ponto")
+    vizinho = ((peca.fim, peca.inicio) if barras else (peca.pontos[1], peca.pontos[-2]))[ponta]
+    if math.dist(novo, vizinho) < MINIMO:
+        raise cm.ComandoRecusado(f"a peça ficaria com menos de {MINIMO * 100:.0f} cm")
+    if barras:
+        dif = _mudar_barra(edificio, peca, **{("inicio", "fim")[ponta]: novo})
+    else:
+        u, trecho = _direcao(vizinho, atual), math.dist(vizinho, atual)
+        d = [n - v for n, v in zip(novo, vizinho)]
+        ao_longo = d[0] * u[0] + d[1] * u[1]
+        if abs(d[0] * u[1] - d[1] * u[0]) <= TOL and ao_longo > 0:      # na mesma reta: furos e cargas não saem do lugar
+            total = comprimento(peca)
+            return definir_comprimento(edificio, ident, total - trecho + ao_longo, do_inicio=ponta == 0)
+        dif = cm.mover_vertice(edificio, ident, 0 if ponta == 0 else len(peca.pontos) - 1, novo, next(iter(vigas)))
+    return cm.Diferenca(f"Mover a ponta de {peca.nome}", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+
+
 def ajustar_na_peca(edificio, ids: Iterable[str], alvo_id: str) -> cm.Diferenca:
     """A ponta mais perto de cada barra vai até o eixo da peça `alvo_id` (pilar, viga ou barra), na reta da própria barra."""
     from estructo.aplicacoes.vista_de_trabalho import pecas

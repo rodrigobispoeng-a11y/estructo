@@ -2657,6 +2657,7 @@ class DesenhoPlantaMixin:
 
     def _aplicar_escala(self, escala: float) -> None:
         super()._aplicar_escala(escala)
+        self._por_a_cota_direta()
         # IU.F131: com o zoom longe, as lajes em que cubetas vizinhas dividiriam pixel se soltam (e se juntam de volta)
         if cubetas_juntas.na_escala(getattr(self, "cena", None), abs(self._escala)):
             self._cubetas_em_dia()

@@ -177,9 +177,10 @@ def _arredondar(v: float, passo: float) -> float:
 
 
 def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = None, *, plano: str = HORIZONTAL, cota: float = 0.0,
-            divisoes: int = 2, preso: bool = False, raio: float = 12.0) -> Apontado | None:
-    """O ponto do espaço sob o cursor: um nó; o meio ou a divisão de uma barra; o cruzamento de dois eixos; a direção X, Y ou Z a partir do ponto
-    anterior; um ponto sobre a barra; ou o plano livre, com a medida arredondada. `preso` (Shift) só anda em X, Y ou Z."""
+            divisoes: int = 2, preso: bool = False, raio: float = 12.0, fixo: Ponto3 | None = None) -> Apontado | None:
+    """O ponto do espaço sob o cursor: um nó; o meio ou a divisão de uma barra; onde duas barras se cruzam; o pé da perpendicular; o cruzamento de dois
+    eixos; a direção X, Y ou Z a partir do ponto anterior; um ponto sobre a barra; ou o plano livre, com a medida arredondada. `preso` (Shift) só anda
+    em X, Y ou Z. `fixo`: a outra ponta da peça cuja ponta, em `anterior`, se move (IU.TM3); dá também a direção da peça."""
     def perto(pontos, r):
         """O mais perto do cursor; entre os que caem juntos na tela, o da frente."""
         achados = [(round(math.dist(camera.na_tela(p), q) / 3.0), camera.fundo(p), k) for k, p in enumerate(pontos)
@@ -193,6 +194,10 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
                    x.peca.nome) for x in e.pecas for i in range(1, max(1, divisoes))]
         z = anterior[2] if anterior is not None and plano == HORIZONTAL else cota
         marcas += [("Cruzamento", (*p, z), nome) for p, nome in _cruzamentos(e)]
+        marcas += [("Interseção", p, nome) for p, nome in _intersecoes(e, camera, q, raio)]
+        sai = fixo if fixo is not None else anterior
+        marcas += [("Perpendicular", tuple(round(c, 6) + 0.0 for c in pe), x.peca.nome) for x in e.pecas if sai is not None
+                   if (pe := av.pe_da_perpendicular(sai, x.peca.a, x.peca.b)) is not None]
         k = perto([m[1] for m in marcas], raio)
         if k is not None:
             return Apontado(marcas[k][1], marcas[k][0], marcas[k][2])
@@ -205,6 +210,13 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
             d = math.dist(camera.na_tela(_somar(anterior, eixo, t)), q)
             if preso or d <= 0.8 * raio:
                 opcoes.append((d, i, t))
+        if fixo is not None:
+            u = tuple((y - x) / math.dist(fixo, anterior) for x, y in zip(fixo, anterior))
+            t = camera.na_reta(q, fixo, u)
+            p = av.na_direcao(_somar(fixo, u, t), fixo, anterior) if t is not None else None
+            d = math.dist(camera.na_tela(p), q) if p is not None else math.inf
+            if d <= 0.8 * raio and d <= min(opcoes, default=(math.inf,))[0] + 1.0:
+                return Apontado(p, "Direção da peça")
         if opcoes:
             _d, i, t = min(opcoes)
             alvo, nome = _alinhado(e, camera, anterior, i, t, raio)
@@ -238,6 +250,26 @@ def _alinhado(e, camera, anterior, i: int, t: float, raio: float):
         if abs(medida) > bm.COMPRIMENTO_MINIMO and folga <= 0.7 * raio and (melhor is None or folga < melhor[0] - 1e-6):
             melhor = folga, medida, nome
     return (melhor[1], melhor[2]) if melhor is not None else (None, "")
+
+
+def _intersecoes(e, camera, q: Ponto2, raio: float) -> list[tuple[Ponto3, str]]:
+    """Onde se cruzam, no espaço, as barras que passam sob o cursor."""
+    perto = [x.peca for x in e.pecas
+             if av._distancia_ao_segmento(q, camera.na_tela(x.peca.a), camera.na_tela(x.peca.b))[0] <= raio]  # noqa: SLF001
+    saida = []
+    for i, p in enumerate(perto):
+        for r in perto[i + 1:]:
+            u, v, w = ([b - a for a, b in zip(*par)] for par in ((p.a, p.b), (r.a, r.b), (r.a, p.a)))
+            a, b, c, d, f = _escalar(u, u), _escalar(u, v), _escalar(v, v), _escalar(u, w), _escalar(v, w)
+            det = a * c - b * b
+            if det <= 1e-9 * a * c:
+                continue
+            s, t = (b * f - c * d) / det, (a * f - b * d) / det
+            if -1e-6 <= s <= 1 + 1e-6 and -1e-6 <= t <= 1 + 1e-6:
+                ponto = av._entre(p.a, p.b, s)  # noqa: SLF001
+                if math.dist(ponto, av._entre(r.a, r.b, t)) <= 2e-3:  # noqa: SLF001
+                    saida.append((tuple(round(x, 6) + 0.0 for x in ponto), f"{p.nome} × {r.nome}"))
+    return saida
 
 
 def _cruzamentos(e) -> list[tuple[Ponto2, str]]:

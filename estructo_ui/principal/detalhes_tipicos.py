@@ -436,11 +436,32 @@ class DetalhesTipicosMixin:
     def _mover_vertice(self, planta, ident: str, indice: int, ponto) -> bool:
         """Grip no vértice (09/11/2026): pilar vira poligonal, viga arrasta a extremidade; Ctrl+Z desfaz."""
         from estructo.modelo import comandos as cm
+        from estructo.modelo import edicao_especial as ee
         if planta.edificio is None:
             return False
         try:
-            dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo,
-                                   referencia=getattr(planta, "referencia_grip", None))
+            tipo, _pav, _i, obj = cm.localizar(planta.edificio, ident)
+            if tipo == "Viga" and indice in (0, len(obj.pontos) - 1):        # IU.TM3: esticar na mesma reta não tira furos e cargas do lugar
+                dif = ee.mover_ponta(planta.edificio, ident, 0 if indice == 0 else 1, ponto)
+            else:
+                dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo,
+                                       referencia=getattr(planta, "referencia_grip", None))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            planta.redesenhar()
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            self._selecionar_depois_do_comando(frozenset({ident}))
+        return ok
+
+    def _mudar_comprimento(self, planta, ident: str, comprimento: float, do_inicio: bool) -> bool:
+        """IU.TM3: o comprimento digitado na cota da viga escolhida (Ctrl+Z desfaz)."""
+        from estructo.modelo import edicao_especial as ee
+        if planta.edificio is None:
+            return False
+        try:
+            dif = ee.definir_comprimento(planta.edificio, ident, comprimento, do_inicio)
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             planta.redesenhar()

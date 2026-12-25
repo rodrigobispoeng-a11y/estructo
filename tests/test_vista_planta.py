@@ -374,7 +374,7 @@ def test_hachura_clara_e_rodape(planta):
         assert w.parentWidget() is v.rodape or v.rodape.isAncestorOf(w)
     # PLA-40: Grade e Hachuras agrupadas no Exibir
     # pedidos de 11/11/2026 10h02 e 10h16: os Parâmetros de visualização entraram no mesmo menu
-    assert [a.text() for a in v.botao_exibir.menu().actions()] == ["Grade", "Hachuras", "Parâmetros de visualização…"]
+    assert [a.text() for a in v.botao_exibir.menu().actions()] == ["Grade", "Hachuras", "Cota da viga escolhida", "Parâmetros de visualização…"]
     assert v.rodape.geometry().top() >= v.canvas.geometry().bottom()      # barra no rodapé, abaixo do desenho
     v.definir_pavimento(_pav(ed, "Cobertura").id)
 

@@ -444,6 +444,7 @@ class SelecaoGripsMixin:
             # elástica do ponto de origem até o cursor e as coordenadas; a planta se atualiza no clique final
             self.previa.setPath(QPainterPath())
             self.previa.setVisible(False)
+            self._cota_com_o_grip(k, vertices, ponto)
             if k < len(self.grips_vertice):
                 self.grips_vertice[k].setPos(*ponto)
             return
@@ -590,6 +591,12 @@ class SelecaoGripsMixin:
     def _brilho_dos_grips(self, pos) -> None:
         """Pedido de 11/11/2026 19h34: no elemento selecionado, o grip sob o mouse brilha (maior e claro): é o que o
         clique vai pegar."""
+        if self.comando is not None and not self.cota_direta.isHidden():      # IU.TM3: a cota não fica na frente dos cliques do comando
+            self.cota_direta.esconder()
+        elif self.comando is None and self.cota_direta.isHidden() and self.grips_vertice and self.cota_ligada:
+            self._mostrar_cota_direta()
+        if self.cota_direta.editando:                    # a ponta que vai andar continua marcada
+            return
         self.brilhar_grip(self.grip_sob_cursor(pos, self._grips_visiveis()) if self.comando is None else None)
 
     def largar_grip_pendente(self) -> None:
@@ -597,6 +604,7 @@ class SelecaoGripsMixin:
         if self._grip_pendente is not None:
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
+            self._mostrar_cota_direta()
             if self.comando is None:
                 self.auxiliar, self.referencia = None, None
 
@@ -638,9 +646,62 @@ class SelecaoGripsMixin:
             return
         self._aplicar_grip(ident, k, vertices, ponto)
 
+    # --- a cota da viga escolhida (IU.TM3) ----------------------------------------------------------------------------
+    def ligar_cota_direta(self, ligada: bool) -> None:
+        self.cota_ligada = ligada
+        self._mostrar_cota_direta()
+
+    def _mostrar_cota_direta(self) -> None:
+        if self._aquecendo:
+            return
+        alvo = self.vertices_do_grip() if self.cota_ligada and not self.modo_plotagem and self.comando is None else None
+        if alvo is None or not self._eh_viga(alvo[0]):
+            self.cota_direta.esconder()
+            self._eixo_da_cota = None
+            return
+        self._eixo_da_cota = alvo[1]
+        self.cota_direta.mostrar(alvo[0], sum(math.dist(a, b) for a, b in zip(alvo[1], alvo[1][1:])))
+        self._por_a_cota_direta()
+        if self.cota_direta.editando:                    # os grips foram refeitos: a ponta que anda volta a brilhar
+            self._marcar_ponta_da_cota()
+
+    def _eh_viga(self, ident: str) -> bool:
+        return any(v.id == ident for p in self.edificio.pavimentos if p.id == self.pavimento_ativo for v in p.vigas)
+
+    def _por_a_cota_direta(self, *_args) -> None:
+        """Ao lado do trecho mais comprido, do lado de baixo ou da direita, com folga para a largura da viga."""
+        eixo = getattr(self, "_eixo_da_cota", None)
+        if not eixo or self.cota_direta.isHidden():
+            return
+        a, b = max(zip(eixo, eixo[1:]), key=lambda t: math.dist(*t))
+        p, q = (self.canvas.mapFromScene(QPointF(*c)) for c in (a, b))
+        dx, dy = q.x() - p.x(), q.y() - p.y()
+        d = math.hypot(dx, dy) or 1.0
+        n = (-dy / d, dx / d)
+        if n[1] < 0 or (abs(n[1]) < 1e-6 and n[0] < 0):
+            n = (-n[0], -n[1])
+        afasta = 24.0 + abs(n[0]) * self.cota_direta.width() / 2
+        # a um terço: no meio do trecho costumam ficar os títulos das lajes e as cotas
+        self.cota_direta.por_no_meio(p.x() + dx / 3 + n[0] * afasta, p.y() + dy / 3 + n[1] * afasta)
+
+    def _marcar_ponta_da_cota(self) -> None:
+        """Com o campo da cota aberto, brilha o grip da ponta que vai andar."""
+        ponta = self.cota_direta.ponta
+        grips = self.grips_vertice
+        self.brilhar_grip(None if ponta is None or not grips else grips[0 if ponta == 0 else -1])
+
+    def _cota_com_o_grip(self, k: int, vertices, ponto) -> None:
+        """Com a ponta na mão, a cota mostra o comprimento que a viga vai ter."""
+        if self.cota_direta.isHidden():
+            return
+        novos = [tuple(ponto) if i == k else tuple(v) for i, v in enumerate(vertices)]
+        self.cota_direta.escrever(sum(math.dist(a, b) for a, b in zip(novos, novos[1:])))
+        self._por_a_cota_direta()
+
     def _mostrar_grip(self) -> None:
         self._mostrar_grips_corte()
         self._mostrar_grips_vertice()
+        self._mostrar_cota_direta()
         self._mostrar_trecho()
         ident = self.elemento_do_grip()
         self.grip.setVisible(ident is not None)

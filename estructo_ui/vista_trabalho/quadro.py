@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QWidget
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
+from estructo_ui.vista_trabalho.alcas import ANDOU_PX, AlcasDoQuadro
 
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
@@ -55,10 +56,12 @@ class Ocupados:
         return [QRectF(meio.x() + s * ux - altura / 2, meio.y() + s * uy - altura / 2, altura, altura) for s in passos]
 
 
-class QuadroVista(QWidget):
+class QuadroVista(AlcasDoQuadro, QWidget):
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
     cursorMudou = Signal(str)
+    pontaMovida = Signal(str, int, object, object)         # IU.TM3: id, ponta, de onde e para onde
+    alcaPega, alcaSolta = Signal(), Signal()
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -78,6 +81,8 @@ class QuadroVista(QWidget):
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
+        self._pegou_em = None                    # onde a alça foi pega, enquanto o botão não solta
+        self._iniciar_alcas()
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -93,6 +98,9 @@ class QuadroVista(QWidget):
 
     def largar_traco(self) -> bool:
         """Esc ou botão direito: tira o ponto já marcado. False quando não havia nenhum."""
+        if self.largar_alca():
+            self.captura = self._pegou_em = None
+            return True
         havia, self.marcados = bool(self.marcados), []
         self.update()
         return havia
@@ -134,8 +142,14 @@ class QuadroVista(QWidget):
         elif ev.button() == Qt.MouseButton.RightButton:
             self.largar_traco()
         elif ev.button() == Qt.MouseButton.LeftButton:
+            if self.alca is None and self.ferramenta == SELECIONAR and (k := self.alca_em(ev.position())) is not None:
+                self.pegar_alca(k)
+                self._pegou_em = ev.position()
+                return
             self.apontar(ev.position(), ev.modifiers())
-            if self.ferramenta in ESCOLHEM:
+            if self.alca is not None:                              # o segundo clique
+                self.soltar_alca(self._destino())
+            elif self.ferramenta in ESCOLHEM:
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
@@ -153,6 +167,11 @@ class QuadroVista(QWidget):
     def mouseReleaseEvent(self, ev) -> None:  # noqa: N802
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
+        elif ev.button() == Qt.MouseButton.LeftButton and self._pegou_em is not None:
+            d, self._pegou_em = ev.position() - self._pegou_em, None
+            if self.alca is not None and math.hypot(d.x(), d.y()) >= ANDOU_PX:      # sem arrasto, a ponta fica presa até o segundo clique
+                self.apontar(ev.position(), ev.modifiers())
+                self.soltar_alca(self._destino())
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
         if ev.button() == Qt.MouseButton.MiddleButton:
@@ -168,12 +187,18 @@ class QuadroVista(QWidget):
         """O cursor: captura o ponto notável e, com Shift, trava o traço a cada 45°."""
         self._ajuste()
         p = self.no_plano(pos)
-        self.captura = av.capturar(self.conteudo, p, RAIO_CAPTURA_PX / self._escala) if self.ferramenta not in ESCOLHEM else None
-        if self.marcados and self.captura is None and modificadores & Qt.KeyboardModifier.ShiftModifier:
-            a = self.ultimo_ponto
+        raio, na_vista = RAIO_CAPTURA_PX / self._escala, self.conteudo.vista.no_plano
+        fixo = na_vista(self.fixo_da_alca)[:2] if self.alca is not None else None
+        if self.alca is not None:
+            self.captura = av.capturar(self.outras or self.conteudo, p, raio, fixo, self.ultimo_ponto)
+        else:
+            self.captura = av.capturar(self.conteudo, p, raio, self.ultimo_ponto) if self.ferramenta not in ESCOLHEM else None
+        a = fixo or self.ultimo_ponto
+        if a is not None and self.captura is None and modificadores & Qt.KeyboardModifier.ShiftModifier:
             r, ang = math.dist(a, p), round(math.atan2(p[1] - a[1], p[0] - a[0]) / PASSO_ORTO) * PASSO_ORTO
             p = (a[0] + r * math.cos(ang), a[1] + r * math.sin(ang))
         self._cursor = self.captura.ponto if self.captura else p
+        self._escrever_na_mao()
         self.cursorMudou.emit(self._texto_do_cursor())
         self.update()
 
@@ -183,7 +208,8 @@ class QuadroVista(QWidget):
 
     @property
     def ultimo_ponto(self) -> tuple[float, float] | None:
-        return self.conteudo.vista.no_plano(self.marcados[-1])[:2] if self.marcados else None
+        ultimo = self.origem_da_alca or (self.marcados[-1] if self.marcados else None)
+        return self.conteudo.vista.no_plano(ultimo)[:2] if ultimo is not None else None
 
     def marcar(self, ponto) -> None:
         """Mais um ponto do edifício na ferramenta; com todos, avisa e recomeça."""
@@ -194,6 +220,14 @@ class QuadroVista(QWidget):
             prontos, self.marcados = self.marcados, []
             self.pontosMarcados.emit(self.ferramenta, prontos)
         self.update()
+
+    def _ponto_na_tela(self, ponto) -> QPointF:
+        return self.na_tela(self.conteudo.vista.no_plano(ponto)[:2])
+
+    def _destino(self):
+        if self._cursor is None:
+            return None
+        return self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
 
     def _texto_do_cursor(self) -> str:
         x, y, z = self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
@@ -215,6 +249,9 @@ class QuadroVista(QWidget):
         self._pecas(p)
         self._previa(p)
         self._traco(p)
+        self._desenhar_alcas(p)
+        if self.alca is not None and self.captura is not None:
+            self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
         self._eixos_da_vista(p)
         p.end()
 
@@ -377,6 +414,9 @@ class QuadroVista(QWidget):
         elif tipo in ("Cruzamento", "Interseção"):
             p.drawLine(QPointF(c.x() - d, c.y() - d), QPointF(c.x() + d, c.y() + d))
             p.drawLine(QPointF(c.x() - d, c.y() + d), QPointF(c.x() + d, c.y() - d))
+        elif tipo == "Perpendicular":
+            p.drawPolyline([QPointF(c.x() - d, c.y() - d), QPointF(c.x() - d, c.y() + d), QPointF(c.x() + d, c.y() + d)])
+            p.drawPolyline([QPointF(c.x() - d, c.y()), c, QPointF(c.x(), c.y() + d)])
         elif tipo == "Fura o plano":
             p.drawEllipse(c, d, d)
         else:

@@ -309,7 +309,7 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
     from estructo.vigas import entrada as ve
     if pavimento.id not in entradas:
         figuras = ve.figuras_ativas(edificio, pavimento.id)
-        fundacao = [contorno_do_pilar(p, p.lances[0]) for p in edificio.pilares
+        fundacao = [caixa_do_pilar(p, p.lances[0]) for p in edificio.pilares
                     if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
         fundacao += [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]     # sapata e tubulão também
         entradas[pavimento.id] = figuras, fundacao
@@ -327,7 +327,7 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
     if not centros:
         return None, False
     s = ve.posicao_no_eixo(pontos, c)[0]
-    corpo = ve.trechos_dentro(pontos, contorno_do_pilar(pilar, pilar.lances[0]))
+    corpo = ve.trechos_dentro(pontos, caixa_do_pilar(pilar, pilar.lances[0]))
     so_apoia = any(a0 - 1e-3 <= s <= a1 + 1e-3 or any(s0 <= (a0 + a1) / 2 <= s1 for s0, s1 in corpo) for a0, a1 in vigas)
     limites = sorted({0.0, comprimento, *(min(max(x, 0.0), comprimento) for x in centros)})
     return next(((s0, s1) for s0, s1 in zip(limites, limites[1:]) if s <= s1 + 1e-9), (limites[-2], limites[-1])), so_apoia

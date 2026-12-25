@@ -24,7 +24,7 @@ SUBTITULO_MM = 2.8
 ESCALAS_DE_PLANTA = (50, 75, 100, 125, 150, 200, 250, 500)
 ESCALAS_DE_PECA = (10, 15, 20, 25, 30, 40, 50, 75, 100)
 PLANTA_MM, PECA_MM, BARRA_MM, PECA_ALTA_MM = (620.0, 420.0), 560.0, 260.0, 130.0       # o que o desenho pode ocupar no papel
-ESCALA_DO_CORTE, ESCALA_DA_LIGACAO, ESCALA_DA_CHAPA, ESCALA_DA_LISTA = 10, 10, 10, 10
+ESCALA_DO_CORTE, ESCALA_DA_LIGACAO, ESCALA_DA_CHAPA, ESCALA_DA_LISTA, ESCALA_DA_BASE = 10, 10, 10, 10, 20
 COTA_1, COTA_2 = 4.0, 8.0            # afastamento das linhas de cota (em t = 2 mm de papel)
 ENTRE_ACUMULADAS_MM = 2.9
 ENTRE_ROTULOS_MM = 3.4
@@ -46,6 +46,10 @@ def _dec(v: float, casas: int = 2) -> str:
 
 def _nivel(mm: float) -> str:
     return f"{mm / 1000:+.2f}".replace(".", ",").replace("+0,00", "±0,00").replace("-0,00", "±0,00")
+
+
+def letra(n: int) -> str:
+    return (letra(n // 26 - 1) if n >= 26 else "") + chr(65 + n % 26)
 
 
 def _largura(texto: str, mm: float) -> float:
@@ -337,6 +341,12 @@ class _Obra:
     marcas: dict                  # id do elemento → [(Marca, peça)]
     eixos: list                   # (nome, ponto, direção)
     criterios: tuple = ()
+    cena: object = None           # metalica_cena.Cena
+
+    def r_solda(self, peca, base) -> float:
+        """A perna do filete da base, pela mais fina das partes (NBR 8800:2024, Tabela 12)."""
+        t = max((b - a for _c, a, b in base.chapas), default=self.r.t_base)
+        return fb.lg.perna_minima(min(t, pf.perfil(peca.perfil).tf))
 
 
 def _documento(f: _Folha, nome: str, folha: str, ordem: int, **dados) -> dd.DocumentoDesenho:

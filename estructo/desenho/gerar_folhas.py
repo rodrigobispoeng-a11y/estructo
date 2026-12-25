@@ -341,7 +341,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         continue
                     cm.aplicar(edificio, p.diferenca)
                     criados.append(p.diferenca)
-                    usadas.append(folha)
+                    from estructo.desenho import folha as fl
+                    if categoria == METALICAS and folha in novas and p.novas and not fl.vistas_da_folha(edificio, folha.id):
+                        novas.remove(folha)          # MET.22d: a planta foi para o formato maior e esta ficou sem desenho
+                        edificio.folhas.remove(folha)
+                    else:
+                        usadas.append(folha)
                     for f in p.novas:
                         edificio.folhas.append(f)
                         novas.append(f)

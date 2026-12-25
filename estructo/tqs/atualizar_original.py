@@ -590,6 +590,7 @@ class _Plano:
                     lance = next((lc for lc in depois.lances if pav is not None and lc.pavimento_id == pav.id), None)
                     if lance is None:
                         continue
+                    lance.perfil = ci.perfil(y)
                     lance.b = y["b"] / CM
                     lance.h = (y["b"] if y["secao"] == "C" else y["h"]) / CM
                     if y["secao"] == "R":
@@ -704,7 +705,17 @@ class _Plano:
             # (`_viga_pb5`): a «seção da viga» da importação é a predominante do TQS (D-523) e pode trocar de lugar
             # com a de um trecho sem nada mudar
             por_trecho = any(v.get("trechos") for v in (b, t, a))
+            acao = _decide(b, t, a, lambda x, y: ci.perfil(x) == ci.perfil(y))     # MET.21d: as medidas vão com o perfil
+            if acao == "conflito":
+                self._conflito(onde, "perfil", ci.perfil(a) or "concreto", ci.perfil(t) or "concreto")
+            elif acao == "tqs":
+                depois = self._depois(a["id"])
+                depois.perfil, depois.b, depois.h = ci.perfil(t), t["b"] / CM, t["h"] / CM
+                self._muda(onde, "perfil", ci.perfil(a) or "concreto", ci.perfil(t) or "concreto")
+            de_aco = bool(ci.perfil(a) or ci.perfil(t))
             for campo, rotulo in () if por_trecho else (("b", "b (cm)"), ("h", "h (cm)"), ("dfs", "DFS (cm)")):
+                if de_aco and campo != "dfs":
+                    continue
                 acao = _decide(b.get(campo, 0.0), t.get(campo, 0.0), a.get(campo, 0.0), _num)
                 if acao == "conflito":
                     self._conflito(onde, rotulo, _n(a[campo]), _n(t[campo]))

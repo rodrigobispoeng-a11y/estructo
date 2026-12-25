@@ -24,6 +24,7 @@ from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
+from estructo.desenho import furos_metalica as fm
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -144,10 +145,16 @@ def _convexas(p: lm.Peca) -> list[np.ndarray]:
     return r
 
 
+def _area(p: lm.Peca) -> float:
+    """m², do plano médio: o que o bisel tira de uma face põe na outra."""
+    return sum(float(np.linalg.norm(sum(np.cross(a - q[0], b - q[0]) for a, b in pairwise(q[1:])))) / 2 for q in p.poligonos)
+
+
 def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     """A peça com a espessura. A aba da cantoneira e a alma param no plano médio da outra chapa do perfil: aqui vão até a face de fora dela."""
-    n = p.normal * p.t
-    partes, meio = [_prisma(q - n / 2, n) for q in _convexas(p)], np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
+    n, bordas = p.normal * p.t, lm.biseis(g).get(p.nome, [])      # a ponta inclinada acaba rente à face em que se solda
+    anda = [lm.no_bisel(q, bordas) for q in _convexas(p)]
+    partes, meio = [np.concatenate([q - n / 2 - v, q + n / 2 + v]) for q, v in zip(_convexas(p), anda)], np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
     for o in g.pecas:
         if not p.barra or o is p or o.barra != p.barra or abs(o.normal @ p.normal) > 0.01:
             continue
@@ -436,7 +443,7 @@ def posicoes(g: lm.Ligacao) -> list[Posicao]:
             f = _misula_de_lado(g, abas)
             cantos = np.concatenate([q for o in abas for q in o.poligonos])                    # um T é igual ao seu espelho: bastam as distâncias
             chave = tuple(sorted(round(1000 * math.dist(a, b) + 0.0137) for a, b in combinations(cantos, 2)))
-            q = r.setdefault((_sem_lado(p.barra), p.aco.nome, chave), Posicao("", po.MISULA, [f], n=0, perfil=_sem_lado(p.barra).removeprefix(f"{po.MISULA} "), kg=sum(folha(g, o).area * o.t for o in abas) * DENSIDADE))
+            q = r.setdefault((_sem_lado(p.barra), p.aco.nome, chave), Posicao("", po.MISULA, [f], n=0, perfil=_sem_lado(p.barra).removeprefix(f"{po.MISULA} "), kg=sum(_area(o) * o.t for o in abas) * DENSIDADE))
             q.n += 1
             q.pecas += [o.nome for o in abas]
             continue
@@ -545,7 +552,7 @@ class Cordao:
 def cordoes(g: lm.Ligacao) -> list[Cordao]:
     grupos: dict[tuple, dict[tuple, list]] = {}
     for s in g.soldas:
-        perna = round(s.garganta * 2 ** 0.5, 1)
+        perna = round(s.perna, 1)
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
         # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda
         grupos.setdefault((_familia(g.peca(s.de)), perna), {}).setdefault((s.de, s.na), []).append((meio, np.asarray(s.lado, float)))
@@ -752,6 +759,35 @@ def _furos_iguais(folhas) -> str:
     return ", ".join(f"{n} furos ø {v}" if n > 1 else f"1 furo ø {v}" for v, n in d.items())
 
 
+def _simbolo_do_furo(f: _Prancha, c, r: float, d: float) -> None:
+    linhas, cheio = fm.tracos(fm.simbolo(d), c, r)
+    f.circulo(vd.N_TEXTOS, c, r)
+    for a, b in linhas:
+        f.linha(vd.N_TEXTOS_ARMACAO, a, b)
+    if cheio:
+        f.cheia(cheio)
+
+
+def _simbologia(f: _Prancha, g: lm.Ligacao, x: float, y: float) -> None:
+    """O quadro dos símbolos com o canto de cima à esquerda em (x, y); os furos da ligação entram com o diâmetro e o parafuso deles."""
+    nome = lambda d: bitola(d) if '"' in bitola(d) else f"M{_num(d)}"  # noqa: E731
+    usados = [(b.d + b.folga, f"Par. {nome(b.d)}") for b in g.parafusos] + [(b.furo, f"Chumb. {nome(b.d)}") for b in (g.base.chumbadores if g.base else ())]
+    celulas = [(s, d, f"ø{_num(d)} | {n if n.startswith(('Par.', 'Chumb.')) else f'Par. {n}'}") for s, d, n in fm.quadro([(round(d, 1), n) for d, n in usados])]
+    w, h, linhas = max(largura(t) for *_, t in celulas) + 1.1, 0.75, 2
+    colunas = math.ceil(len(celulas) / linhas)
+    f.ao_centro(fm.TITULO.upper(), (x + w * colunas / 2, y - 0.38), 0.25)
+    y -= 0.55
+    for k, (s, d, texto) in enumerate(celulas):
+        i, j = divmod(k, linhas)                            # de cima para baixo e depois ao lado
+        c = (x + i * w + 0.45, y - (j + 0.5) * h)
+        _simbolo_do_furo(f, c, min(d, 28.0) / 150, d)
+        f.texto(vd.N_TEXTOS, texto, (x + i * w + 0.85, c[1] - pd.T / 2), pd.T)
+    for j in range(linhas + 1):
+        f.linha(vd.N_TEXTOS, (x, y - j * h), (x + colunas * w, y - j * h))
+    for i in range(colunas + 1):
+        f.linha(vd.N_TEXTOS, (x + i * w, y), (x + i * w, y - linhas * h))
+
+
 def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, float, float]:
     """A chapa com o canto de baixo à esquerda em (x0, y0) do papel, furos e cotas. Devolve o que ela ocupa."""
     k = 10.0 * ESCALA_CHAPA                                 # mm por cm de papel
@@ -769,9 +805,10 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         f.poli(vd.N_TEXTOS, [em(c) for c in q])
     for q in x.furos:
         c, r = em(q), 500 * q[2] / k
-        f.circulo(vd.N_TEXTOS, c, r)
-        for u in ((1, 0), (0, 1)):
-            f.linha(vd.N_TEXTOS_ARMACAO, (c[0] - u[0] * (r + 0.1), c[1] - u[1] * (r + 0.1)), (c[0] + u[0] * (r + 0.1), c[1] + u[1] * (r + 0.1)))
+        _simbolo_do_furo(f, c, r, 1000 * q[2])
+        if fm.simbolo(1000 * q[2]) is fm.SO_CRUZ:
+            texto = _mm(q[2])
+            f.texto(vd.N_TEXTOS, texto, (c[0] - 0.75 * r - 0.04 - largura(texto, 0.16), c[1] + 0.75 * r + 0.04), 0.16)
     if x.quina:                                             # a outra aba, por trás
         t, z = x.t / k, {"esq": (x0, 1), "dir": (x0 + L, -1), "baixo": (y0, 1), "cima": (y0 + H, -1)}[x.quina]
         c = z[0] + z[1] * t
@@ -1483,7 +1520,9 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     if fila:
         funda = fechar(fila, y)
     # lista e notas embaixo
-    _, y = _tabela(f, lista_de_materiais(g), ini, funda)
+    ao_lado, y = _tabela(f, lista_de_materiais(g), ini, funda)
+    if g.parafusos or g.base is not None and g.base.chumbadores:
+        _simbologia(f, g, ao_lado + 0.8, funda)
     for t in _notas(r):
         y -= 0.42
         f.texto(vd.N_TEXTOS, t, (ini, y), pd.T)

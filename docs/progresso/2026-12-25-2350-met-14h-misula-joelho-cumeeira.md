@@ -10,3 +10,7 @@
 - Pendências: comparar com o CYPE Connect. O Fit haunch (51) passou para o MET.14i.
 - Revisor, primeira rodada: cotas do corte A-A erradas com a chapa inclinada ou a viga muito inclinada, cumeeira abrindo como viga reta, nervura e ponta inclinada passando para a ligação soldada e aço da mísula cortada. Corrigidos, com teste.
 - Mudar a inclinação, a posição da chapa ou da mísula refaz as medidas sugeridas, como já fazia o desnível.
+- Pedido do Eng. Rodrigo (25/12, 19h22 BRT), conferir as soldas onde o perfil encontra chapas inclinadas: o cordão era desenhado como se o encontro fosse sempre a 90°, e entrava na chapa ou ficava solto dela. Agora sai do canto real,
+  com uma perna em cada face, e a ponta da peça inclinada acaba rente à chapa. No lado aberto (90° a 120°) a garganta da conta caiu para perna · cos(ψ/2): 5 % menos com a viga a 10 %, 22 % menos na mísula.
+- Pedido do Eng. Rodrigo (25/12, 19h23 BRT), símbolo de furo por diâmetro com legenda: seguido o quadro «Simbologia das Furações» das pranchas de fabricação do escritório, em `estructo/desenho/furos_metalica.py`, o ponto único para o
+  detalhe da ligação e as pranchas de fabricação. Furo maior que ø28,5 fica aberto, com o diâmetro ao lado, como nas pranchas.

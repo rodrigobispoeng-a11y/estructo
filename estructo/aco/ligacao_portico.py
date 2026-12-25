@@ -33,7 +33,6 @@ DEPOIS_DAS_PORCAS = 0.045                                   # m, da mesa ligada 
 PONTA_DA_NERVURA = 0.015                                    # m
 ANGULO_MAXIMO = 60.0                                        # graus, da barra com a perpendicular à chapa
 INCLINACAO_USUAL = math.degrees(math.atan(0.10))
-FILETE_DE, FILETE_ATE = 60.0, 120.0                         # graus, do diedro em que o filete vale pela garganta teórica (AWS D1.1)
 
 
 @dataclass
@@ -465,18 +464,7 @@ def partes_da_misula(g: Ligacao, barra: str = "") -> list[str]:
 
 def soldas_fora_do_filete(g: Ligacao) -> list[str]:
     """As soldas cuja garganta não é a teórica do filete: o ângulo entre a peça e a face em que ela encosta sai de 60° a 120° do lado do cordão."""
-    r = []
-    for s in g.soldas:
-        de, na = g.peca(s.de), g.peca(s.na)
-        t = (s.b - s.a) / np.linalg.norm(s.b - s.a)
-        sai = np.mean([v.mean(axis=0) for v in de.poligonos], axis=0) - (s.a + s.b) / 2          # da borda soldada para dentro da peça
-        sai = sai - (sai @ t) * t
-        sai = sai - (sai @ de.normal) * de.normal
-        ao_lado = s.lado - (s.lado @ na.normal) * na.normal - (s.lado @ t) * t
-        cos = float(sai @ ao_lado) / (np.linalg.norm(sai) * np.linalg.norm(ao_lado))
-        if not FILETE_DE - 0.5 <= math.degrees(math.acos(max(-1.0, min(1.0, cos)))) <= FILETE_ATE + 0.5:
-            r.append(s.nome)
-    return r
+    return [s.nome for s in g.soldas if not lm.FILETE_DE - 0.5 <= lm.canto(g, s).diedro <= lm.FILETE_ATE + 0.5]
 
 
 # ------------------------------------------------------------------------------------------------ medidas usuais

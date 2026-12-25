@@ -637,6 +637,7 @@ def montar(p: Parametros) -> Ligacao:
         _outro_lado(p, g, montador)
     if p.tipo not in (SOLDADA, BASE) and not (p.portico and not p.portico.parafusada) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
+    lm.acertar_gargantas(g)
     return g
 
 

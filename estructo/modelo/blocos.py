@@ -57,11 +57,11 @@ def cota_do_topo(bloco, cota_da_planta: float) -> float:
 
 def secao_do_pilar(edificio, pilar, pavimento_id: str) -> list[tuple[float, float]]:
     """Seção do pilar na planta (a do lance da planta do bloco; sem lance, a do primeiro)."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     lance = pilar.lance(pavimento_id) or (pilar.lances[0] if pilar.lances else None)
     if lance is None:
         raise ValueError(f"{pilar.nome}: pilar sem seção")
-    return list(contorno_do_pilar(pilar, lance))
+    return list(caixa_do_pilar(pilar, lance))
 
 
 def secao_no_bloco(edificio, pilar, pavimento_id: str, bloco) -> list[tuple[float, float]]:

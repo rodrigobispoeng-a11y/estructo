@@ -64,16 +64,17 @@ def _em_alguma_repeticao(viga) -> bool:
 
 
 def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
-    """Viga pré-moldada → a peça de cada vão e a capa, em cada repetição. A viga sem apoio ou sem seção (que a
+    """Viga pré-moldada (ou de aço) → a peça de cada vão e a capa, em cada repetição. A viga sem apoio ou sem seção (que a
     consistência acusa) fica de fora: vale o prisma simples dela."""
     from estructo.modelo import pecas_pre_moldadas as pc
     from estructo.modelo.pre_moldado import e_pre_moldado
+    from estructo.geometria import solidos_metalicos
+    saida: dict[str, list[Prisma]] = solidos_metalicos.das_vigas(edificio, somente)            # MET.20b
     if not e_pre_moldado(edificio):
-        return {}
+        return saida
     folga = pc._criterio("pre_moldados_folga_viga", edificio, criterios_do_projeto)
-    saida: dict[str, list[Prisma]] = {}
     for pav in edificio.pavimentos:                          # `somente` lê a planta uma vez para todas as pedidas
-        if not any(_em_alguma_repeticao(v) and (somente is None or v.id in somente) for v in pav.vigas):
+        if not any(_em_alguma_repeticao(v) and v.id not in saida and (somente is None or v.id in somente) for v in pav.vigas):
             continue
         cotas = {i.indice: i.cota for i in edificio.instancias_de(pav.id)}
         lidas: dict[int, tuple] = {}                         # as repetições sem exceção leem a mesma planta
@@ -82,6 +83,8 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
                 lidas[id(vista)] = (vista, pc.entradas_da_planta(vista, planta, terminam, somente))
             recebem = pc.que_recebem(vista, planta, terminam)
             for viga, entrada, _recebem, auxiliar in lidas[id(vista)][1]:
+                if viga.perfil:
+                    continue
                 entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
                 vaos = pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar)
                 lista = [p for n, vao in enumerate(vaos, 1) if (p := _peca(viga, entrada, pav.id, n, vao)) is not None]
@@ -93,10 +96,11 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
 
 
 def vigas_perto(edificio, prismas) -> set[str]:
-    """As vigas pré-moldadas cujo eixo passa junto destes pilares e vigas: a ponta da peça depende da face deles."""
+    """As vigas pré-moldadas e as de aço cujo eixo passa junto destes pilares e vigas: a ponta da peça depende da face deles."""
     from estructo.modelo.pre_moldado import e_pre_moldado
+    from estructo.geometria import solidos_metalicos
     caixas = [p.caixa for p in prismas if p.tipo in ("Pilar", "Viga")] if e_pre_moldado(edificio) else []
-    saida = set()
+    saida = solidos_metalicos.perto(edificio, prismas)
     for v in (v for pav in edificio.pavimentos for v in pav.vigas if caixas and v.pontos and _em_alguma_repeticao(v)):
         xs, ys = zip(*v.pontos)
         x0, y0, x1, y1 = min(xs) - ALCANCE, min(ys) - ALCANCE, max(xs) + ALCANCE, max(ys) + ALCANCE

@@ -294,11 +294,40 @@ def _nodais_gz(snap, fatores, v_de):
     return [(fatores[x.caso], x.no, v_de(x.caso, x.forca)) for x in snap.cargas_nodais if x.caso in fatores]
 
 
+VENTO_NA_COBERTURA = "vento na cobertura"
+
+
+def sem_cobertura(snap: ct.AnalysisSnapshot, resultados: dict) -> tuple[ct.AnalysisSnapshot, dict]:
+    """O pórtico e os resultados com os casos de vento só com o arrasto dos pisos (MET.21c2, D-3078): a pressão do telhado, quase toda
+    vertical, não é o tombamento que o γz mede. Sem carga de telhado, devolve o que recebeu. Os casos de arrasto se resolvem uma vez por
+    pórtico e ficam guardados nele."""
+    g = snap.__dict__.get("_sem_cobertura")
+    if g is None:
+        do_telhado = lambda x: bool(x.origem) and x.origem[0].motivo == VENTO_NA_COBERTURA  # noqa: E731
+        casos = sorted({x.caso for x in snap.cargas if do_telhado(x)})
+        if not casos:
+            g = (None, None)
+        else:
+            # o hash fica o do pórtico inteiro: os resultados dos outros casos são os dele
+            limpo = replace(snap, cargas=tuple(x for x in snap.cargas if not do_telhado(x)))
+            feitos, por_carga = {}, {}
+            for caso in casos:              # os casos que só diferem no cpi têm o mesmo arrasto
+                chave = tuple(sorted((x.no, x.forca, x.momento) for x in limpo.cargas_nodais if x.caso == caso))
+                if chave not in por_carga:
+                    por_carga[chave] = ss.resolver_snapshot(limpo, caso)
+                feitos[caso] = replace(por_carga[chave], caso=caso)
+            g = (limpo, feitos)
+        object.__setattr__(snap, "_sem_cobertura", g)
+    limpo, feitos = g
+    return (snap, resultados) if limpo is None else (limpo, {**resultados, **feitos})
+
+
 def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c: cm.CombinacaoAnalise,
            pavimentos: int | None = None, deslocamentos: cm.CombinacaoAnalise | None = None) -> GamaZ:
     """γz da combinação de ELU (ver o cabeçalho). `deslocamentos`: outra combinação dos casos só para os deslocamentos
     do ΔM (as cargas seguem os fatores de `c`); é o FAVt do relatório de estabilidade (S.11c2,
     `estabilidade.favt`). Sem ela, cargas e deslocamentos são os de `c`."""
+    snap, resultados = sem_cobertura(snap, resultados)
     cu = deslocamentos if deslocamentos is not None else c
     if len(snap.cargas) + len(snap.cargas_concentradas) >= gv.MINIMO:      # PG.60: obra grande, em vetores
         r = gv.somas(snap, resultados, c, cu)
@@ -483,15 +512,16 @@ def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:
 
 
 def _horizontais_do_snapshot(snap: ct.AnalysisSnapshot, casos: list) -> set[str]:
-    """A conta de `horizontais`, varrendo as cargas."""
+    """A conta de `horizontais`, varrendo as cargas. O caso de vento conta também com a parcela vertical da cobertura (MET.21c2)."""
     fora = empuxos(snap, casos)
+    ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
     saida = set()
     for caso in casos:
         if caso in fora:
             continue
         vs = ([x.q for x in snap.cargas if x.caso == caso] + [x.forca for x in snap.cargas_concentradas if x.caso == caso]
               + [x.forca for x in snap.cargas_nodais if x.caso == caso])
-        if vs and all(abs(v[2]) < 1e-12 for v in vs) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
+        if vs and (caso in ventos or all(abs(v[2]) < 1e-12 for v in vs)) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
             saida.add(caso)
     return saida
 

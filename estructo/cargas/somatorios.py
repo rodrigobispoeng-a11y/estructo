@@ -32,10 +32,12 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
+from estructo.aco.materiais import PESO_ESPECIFICO as PESO_DO_ACO
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
+from estructo.modelo.barras_metalicas import pavimento_da_barra
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
 
@@ -134,9 +136,9 @@ def _capiteis_da_macica(edificio, pavimento_id: str, r) -> tuple[float, float]:
     if getattr(r, "nervura", None) is not None or not polis or not h > float(r.espessura) + 1e-9 \
             or len(r.contorno) < 3:
         return 0.0, 0.0
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     contorno = [tuple(map(float, q)) for q in r.contorno]
-    pilares = [contorno_do_pilar(p, lc) for p in edificio.pilares for lc in p.lances if lc.pavimento_id == pavimento_id]
+    pilares = [caixa_do_pilar(p, lc) for p in edificio.pilares for lc in p.lances if lc.pavimento_id == pavimento_id]
     area = sum(pg.area_comum(c, contorno) - sum(pg.area_comum(c, pp) for pp in pilares) for c in polis)
     return max(area, 0.0), h - float(r.espessura)
 
@@ -157,6 +159,13 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     for pilar_id, v in sorted(volumes["Pilar"].items()):
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do lance que chega à cota {inst.cota:g} m", gama, v, gama * v))
+    for pilar_id, v in sorted(volumes["Aco"].items()):                                  # MET.20b2: os lances em perfil
+        s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
+                                  f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
+        for barra in edificio.barras_metalicas:
+            if pavimento_da_barra(edificio, barra) == pavimento_id:
+                _barra_metalica(barra, s)
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -200,6 +209,9 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             if r.nervura.peso_enchimento > 0 and v_vazio > 0:
                 s.parcelas.append(Parcela("PP", laje.id, r.nome, "peso próprio do enchimento dos vazios",
                                           r.nervura.peso_enchimento, v_vazio, r.nervura.peso_enchimento * v_vazio))
+        elif r.tipo == el.ALVEOLAR and r.nervura is not None and r.nervura.paineis:
+            v -= _vazios_dos_paineis(r.nervura, obstaculos)
+            descricao = f"peso próprio de {len(r.nervura.paineis)} painéis, da capa e das faixas concretadas no local"
         elif r.tipo != "Maciça":
             descricao = "peso próprio como maciça (hipótese conservadora, D-57)"
             s.avisos.append(f"{r.nome}: laje {r.tipo.lower()} com peso próprio de maciça de {r.espessura * 100:g} cm "
@@ -234,7 +246,11 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         v, descricao = volumes["Viga"].get(viga.id, 0.0), "peso próprio (volume sem os encontros)"
         if viga.id in pecas:
             v, descricao = peso_pecas.volume(pecas[viga.id]), "peso próprio (peça pré-moldada, com a capa)"
-        if v > 0.0 and not r.sem_peso_proprio:
+        if r.perfil and not r.sem_peso_proprio:
+            from estructo.aco.secoes import secao
+            v = secao(r.perfil).area * comp
+            s.parcelas.append(Parcela("PP", viga.id, r.nome, f"peso próprio do perfil {r.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
+        elif v > 0.0 and not r.sem_peso_proprio:
             s.parcelas.append(Parcela("PP", viga.id, r.nome, descricao, gama, v, gama * v))
         if comp <= 0.0:
             continue
@@ -270,6 +286,15 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _piscinas(projeto, edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
+
+
+def _barra_metalica(barra, s: Somatorio) -> None:
+    from estructo.aco.secoes import secao
+    v, comp = secao(barra.perfil).area * barra.comprimento, barra.comprimento
+    s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
+        if q:
+            s.parcelas.append(Parcela(caso, barra.id, barra.nome, "carga por metro da barra", q, comp, q * comp))
 
 
 def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
@@ -567,6 +592,16 @@ def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | 
     return volume, contados
 
 
+def _vazios_dos_paineis(n, obstaculos: list) -> float:
+    """PRE.8: o que os alvéolos e as juntas tiram do prisma da laje (m³), só fora das vigas e dos pilares: o recorte dos encontros já
+    tirou o resto. A junta entre painéis conta vazia, como no peso da seção do fabricante (D-3082)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    paineis = unary_union([Polygon(q.contorno, q.furos) for q in n.paineis])
+    fora = paineis.difference(unary_union([Polygon(o).buffer(0) for o in obstaculos]))
+    return fora.area * (n.painel.altura - n.painel.area / n.painel.largura)
+
+
 def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:
     """Base inferior do vazio (a maior; vazio cortado com a largura que fica), girada pelo ângulo da fôrma, 1 mm menor
     de cada lado para o vazio encostado na face da viga não contar como invasão."""
@@ -623,7 +658,8 @@ def _volumes_recortados(edificio, pav, ocorrencia: int, memo: dict | None = None
     else:
         das_vigas = [(viga, sol.solidos_da_viga(edificio, viga, pav.id)) for viga in pav.vigas]
         das_lajes = [p for laje in pav.lajes for p in sol.solidos_da_laje(edificio, laje, pav.id, pav.aberturas)]
-    prismas = [p for viga, solidos in das_vigas if not pt.ler(viga, pav.id, ocorrencia).sem_peso_proprio
+    # MET.20b2: a viga de aço não tira concreto nem área de carga da laje, que passa por cima dela
+    prismas = [p for viga, solidos in das_vigas if not viga.perfil and not pt.ler(viga, pav.id, ocorrencia).sem_peso_proprio
                for p in solidos if p.ocorrencia == ocorrencia]
     prismas += [p for p in das_lajes if p.ocorrencia == ocorrencia]
     z_baixo = min((p.z0 for p in prismas), default=inst.cota)
@@ -653,12 +689,16 @@ def _volumes_recortados(edificio, pav, ocorrencia: int, memo: dict | None = None
         elif p.z0 <= inst.cota + enc.TOL_Z and p.z1 > z_baixo:
             prismas.append(p)          # só recorta (cruza a faixa de cotas dos elementos da planta)
     recortados = enc.recortar_encontros(prismas)
-    saida: dict[str, dict] = {"Pilar": {}, "Viga": {}, "Laje": {},
+    saida: dict[str, dict] = {"Pilar": {}, "Viga": {}, "Laje": {}, "Aco": {},
                               "Obstaculos": {p.id: p.contorno for p in prismas if p.tipo in ("Viga", "Pilar")},
                               # D-378: os prismas, para a área de carga da laje entre as faces
                               "Cortadores": [p for p in prismas if p.tipo in ("Viga", "Pilar")],
                               "Laje_prisma": {p.elemento_id: p for p in prismas if p.tipo == "Laje"}}
     for p in chegam:
+        if getattr(p, "perfil", ""):
+            from estructo.aco.secoes import secao
+            saida["Aco"][p.elemento_id] = saida["Aco"].get(p.elemento_id, 0.0) + secao(p.perfil).area * (p.z1 - p.z0)
+            continue
         saida["Pilar"][p.elemento_id] = saida["Pilar"].get(p.elemento_id, 0.0) + p.volume
     tipos = {p.elemento_id: p.tipo for p in prismas}
     for elemento_id, pedacos in recortados.items():

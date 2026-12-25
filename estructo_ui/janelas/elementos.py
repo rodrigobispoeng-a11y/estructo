@@ -41,12 +41,55 @@ def _plantas(edificio: Edificio) -> tuple[tuple[str, str], ...]:
     return tuple((p.nome or "(sem nome)", p.id) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota))
 
 
-def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
+AJUDA_PERFIL = ("Perfil de aço do catálogo, com a altura no y local do pilar e a alma da viga em pé. Trocar a série e aplicar "
+                "refaz a lista, com o perfil de altura mais próxima. <b>Concreto</b>: a barra volta à seção b × h.")
+
+
+# campos da viga e do pilar que não dizem nada numa barra de aço
+SO_DO_CONCRETO = ("b", "h", "forma", "mesa", "mesa_largura", "viga_faixa", "retracao", "protensao", "cobrimento", "ambiente",
+                  "adaptacao_plastica", "simula_cortina", "acao_local", "acao_local_inversao", "fck", "pilar_parede",
+                  "nao_linearidade", "puncao_obrigatoria", "estaca_broca", "revestimento", "altura_fundacao")
+
+
+def _propriedades_do_perfil(edificio, objetos) -> tuple:
+    """MET.20b: a série e o perfil, no edifício metálico ou na barra que já tem perfil."""
+    from estructo.modelo import barras_de_aco as ba
+    from estructo.modelo.pre_moldado import e_metalico
+    nomes = [n for o in objetos if isinstance(n := o.get("perfil"), str)]
+    if not (edificio is not None and e_metalico(edificio)) and not any(nomes):
+        return ()
+    familias = [f for f in ba.FAMILIAS if any(ba.familia_de(n) == f for n in nomes)] or [ba.FAMILIAS[0]]
+    return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
+                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.FAMILIAS))),
+            Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
+                        opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f))))
+
+
+def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
+    """Com perfil, somem as medidas do concreto; sem ele, a lista de perfis."""
+    familia = valores.get("perfil_familia")
+    if familia is None or not isinstance(familia, str):
+        return set()
+    return set(SO_DO_CONCRETO) if familia else {"perfil"}
+
+
+def _familia_do_perfil(objeto) -> str:
+    from estructo.modelo.barras_de_aco import familia_de
+    return familia_de(objeto.get("perfil") or "")
+
+
+def _perfil_da_familia(objeto, familia: str) -> str:
+    from estructo.modelo.barras_de_aco import parecido
+    return parecido(objeto.get("perfil") or "", familia)
+
+
+def descricao_pilar(edificio: Edificio, objetos=()) -> DescricaoObjeto:
     plantas = _plantas(edificio) or (("(sem plantas)", ""),)
     return DescricaoObjeto("Pilar", "pilar", (
         Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
         Propriedade("planta_secao", "Seção na planta", "Seção", CALCULADO, calcular=lambda o: o.get("planta_secao")),
         Propriedade("escopo", "Alterar a seção em", "Seção", ESCOLHA, opcoes=ESCOPOS),
+        *_propriedades_do_perfil(edificio, objetos),
         Propriedade("b", "Dimensão b (Ø no circular)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
         Propriedade("h", "Dimensão h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
@@ -218,8 +261,12 @@ def _propriedades_da_peca() -> tuple:
     )
 
 
-def descricao_viga(edificio) -> DescricaoObjeto:
+def descricao_viga(edificio, objetos=()) -> DescricaoObjeto:
     """As propriedades da viga; no edifício pré-moldado, com a marca «Moldada no local» (PRE.4), a seção e o dente."""
+    if perfis := _propriedades_do_perfil(edificio, objetos):           # MET.20b
+        props = DESCRICAO_VIGA.propriedades
+        k = next(i for i, p in enumerate(props) if p.chave == "b")
+        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, *props[k:]))
     marca = _moldada_no_local(edificio)
     if not marca:
         return DESCRICAO_VIGA
@@ -376,13 +423,16 @@ class AtributosPilar(_NaOcorrencia):
         """AB.6 (06/12/2026): campos que não se aplicam à forma escolhida NA TELA (antes do Aplicar): as abas além das
         da forma (L e T têm 2, U tem 3, as outras nenhuma) e o canto do L fora do Em L. Só some da tela; nada se apaga."""
         forma = valores.get("forma")
+        de_aco = _ocultos_pelo_perfil(valores)
+        if "forma" in de_aco:
+            return de_aco | {f"aba{k}_{m}" for k in (1, 2, 3) for m in ("c", "e")} | {"canto_abas"}
         if not isinstance(forma, str):            # vários valores: mostra tudo
-            return set()
+            return de_aco
         n = el.FORMAS_COM_ABAS.get(forma, 0)
         ocultos = {f"aba{k}_{m}" for k in range(n + 1, 4) for m in ("c", "e")}
         if forma != "Em L":
             ocultos.add("canto_abas")
-        return ocultos
+        return ocultos | de_aco
 
     def _elemento(self):
         return self.pilar
@@ -393,6 +443,10 @@ class AtributosPilar(_NaOcorrencia):
             return lido
         if chave == "escopo":
             return self.escopo
+        if chave == "perfil":
+            return getattr(self._lance(), "perfil", "")
+        if chave == "perfil_familia":
+            return _familia_do_perfil(self)
         if chave[:3] == "aba" and chave[4:5] == "_":
             lance = self._lance()
             k, i = int(chave[3]) - 1, 0 if chave.endswith("_c") else 1
@@ -433,6 +487,11 @@ class AtributosPilar(_NaOcorrencia):
     def __setitem__(self, chave: str, valor: Any) -> None:
         if chave == "escopo":
             self.escopo = valor
+        elif chave in ("perfil", "perfil_familia"):
+            lance = self._lance()
+            if lance is not None:
+                nome = valor if chave == "perfil" else _perfil_da_familia(self, valor)
+                el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, perfil=nome)
         elif chave in ("b", "h"):
             lance = self._lance()
             if lance is not None:
@@ -523,7 +582,7 @@ CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
-    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes(el.TIPOS_LAJE)),
+    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t != el.ALVEOLAR])),
     Propriedade("espessura", "Altura (h)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
@@ -535,6 +594,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
 # P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
 # vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
 CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
+CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_ate", "nervura_apoio", "nervura_armacao")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
 DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
@@ -545,6 +605,39 @@ DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propri
                 ajuda=AJUDA_ANGULO_VIGOTAS),
     Propriedade("nervura_vazios", "Enchimentos", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_vazios")),
 ))
+
+# PRE.8: a alveolar muda pelo painel, não pelo tipo nem pela altura; sobre base elástica ela não existe
+ARMACAO_AUTOMATICA = "\x00automatica"
+DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
+    *(p for p in DESCRICAO_LAJE.propriedades if p.chave in ("nome", "rebaixo", "nivel_auxiliar")),
+    Propriedade("tipo", "Tipo", "Seção", CALCULADO, calcular=lambda o: o.get("tipo")),
+    Propriedade("nervura_forma", "Painel", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
+    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.03, casas=1),
+    Propriedade("nervura_altura", "Altura total", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_altura")),
+    Propriedade("nervura_angulo", "Direção", "Painéis", NUMERO, grandeza="angulo", casas=1,
+                ajuda="Direção do comprimento dos painéis, do eixo x da planta, anti-horário. Mudar redistribui os painéis."),
+    Propriedade("nervura_ate", "Apoio na viga", "Painéis", ESCOLHA, opcoes=_opcoes(("Até o eixo da viga", "Passa direto pelo apoio", "Entrada fixa")),
+                ajuda="Até onde o painel vai sobre a viga. «Passa direto pelo apoio» une as lajes escolhidas que o painel atravessa."),
+    Propriedade("nervura_apoio", "Entrada na viga", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda="Quanto o painel entra na viga em «Entrada fixa» e na aba da viga em T ou L invertido. Nos outros casos, a menor "
+                      "entrada sem aviso."),
+    Propriedade("nervura_paineis", "Quantidade", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_paineis")),
+    Propriedade("nervura_ajustes", "Recortes e pontas", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_ajustes")),
+    Propriedade("nervura_tabela", "Tabela", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_tabela")),
+    Propriedade("nervura_verificacao", "Verificação", "Tabela do fabricante", CALCULADO, calcular=lambda o: o.get("nervura_verificacao")),
+))
+
+
+def descricao_alveolar(lajes) -> DescricaoObjeto:
+    """PRE.8b: com a mesma tabela em todas as `lajes`, a armação dela se escolhe no painel."""
+    tabelas = [x.nervura.tabela for x in lajes]
+    if not tabelas or tabelas[0] is None or any(t != tabelas[0] for t in tabelas[1:]):
+        return DESCRICAO_LAJE_ALVEOLAR
+    opcoes = (("Automática (a mais leve que atende)", ARMACAO_AUTOMATICA), *_opcoes([a.rotulo for a in tabelas[0].armacoes]))
+    ps = DESCRICAO_LAJE_ALVEOLAR.propriedades
+    return DescricaoObjeto("Laje", "laje_alveolar", (*ps[:-1], Propriedade(
+        "nervura_armacao", "Armação", "Tabela do fabricante", ESCOLHA, opcoes=opcoes,
+        ajuda="A armação do painel na tabela do fabricante. «Automática» escolhe a mais leve que atende e guarda o nome dela."), ps[-1]))
 
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -1999,8 +2092,8 @@ class AtributosLaje(_NaOcorrencia):
     """A laje como dicionário para o inspector; os títulos numeram por planta."""
     tipo_titulo = "Laje"
 
-    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None) -> None:
-        self.laje, self.pavimento = laje, pavimento
+    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None, edificio=None) -> None:
+        self.laje, self.pavimento, self.edificio = laje, pavimento, edificio
 
     def _elemento(self):
         return self.laje
@@ -2008,11 +2101,52 @@ class AtributosLaje(_NaOcorrencia):
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
 
+    def _verificacao_alveolar(self) -> str:
+        """PRE.8b: o resultado do painel mais desfavorável da laje, na ocorrência escolhida ou em todas."""
+        from estructo.lajes import paineis_alveolares as lpa
+        from estructo.modelo import pavimento_tipo as pt
+        from estructo.modelo.pecas_alveolares import texto_da_falta, texto_do_apoio
+        if self.edificio is None or self.pavimento is None:
+            return "—"
+        paineis = []
+        for i in self.edificio.instancias_de(self.pavimento.id):
+            if self.na_ocorrencia() and i.indice != self.ocorrencia:
+                continue
+            v = lpa.verificar(self.edificio, self.pavimento.id, pt.ler(self.laje, self.pavimento.id, i.indice), i.indice)
+            if v.motivo:
+                return f"NÃO VERIFICADA: {v.motivo}"
+            paineis += v.paineis
+        p = lpa.VerificacaoLaje(paineis=paineis).pior
+        if p is None or p.motivo:
+            return f"NÃO VERIFICADA: {p.motivo if p else 'sem painéis'}"
+        if not p.ok:
+            return f"NÃO ATENDE: {texto_da_falta(p)}"
+        curto = next((x for x in paineis if x.apoio_curto), None)
+        return f"Atende, {100 * p.aproveitamento:.0f} % da tabela" + (f"; {texto_do_apoio(curto)}" if curto else "")
+
     def get(self, chave: str, padrao: Any = None) -> Any:
         n = self.laje.nervura
         if chave.startswith("nervura_"):                 # P.11a
             if n is None:
                 return padrao
+            if n.painel is not None and chave == "nervura_forma":           # PRE.8
+                return f"{n.painel.nome} {n.painel.fabricante}".strip()
+            if chave == "nervura_altura":
+                return f"{self.laje.espessura * 100:g} cm".replace(".", ",")
+            if chave in ("nervura_apoio", "nervura_ate"):
+                from estructo.modelo.alveolares import criterios_guardados
+                return getattr(criterios_guardados(n), chave[8:])
+            if chave == "nervura_ajustes":
+                return f"{len(n.ajustes)} {'ajustes' if len(n.ajustes) > 1 else 'ajuste'} à mão" if n.ajustes else "Automáticos"
+            if chave == "nervura_armacao":
+                return n.armacao
+            if chave == "nervura_tabela":
+                from estructo.modelo.tabelas_alveolares import nome_da_tabela
+                return nome_da_tabela(n.tabela) if n.tabela is not None else "Nenhuma"
+            if chave == "nervura_verificacao":
+                return self._verificacao_alveolar()
+            if chave == "nervura_paineis":
+                return str(len(n.paineis))
             if chave == "nervura_forma":
                 return n.forma.nome or "—"
             if chave == "nervura_capa":
@@ -2113,6 +2247,75 @@ class AtributosConsolo:
         setattr(self.consolo, chave, valor)
 
 
+def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
+    """MET.20c: a barra de aço fora do pavimento (contraventamento, terça, banzo, viga inclinada)."""
+    from estructo.modelo.barras_metalicas import FUNCOES
+    pontas = [Propriedade(f"{ponta}_{k}", f"{texto}: {nome}", "Pontas", NUMERO, grandeza="comprimento", casas=3)
+              for ponta, texto in (("inicio", "Início"), ("fim", "Fim")) for k, nome in enumerate(("X", "Y", "cota"))]
+    return DescricaoObjeto("Barra metálica", "barra_metalica", (
+        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
+        *(p if p.chave == "perfil" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
+          for p in _propriedades_do_perfil(edificio, objetos)),
+        Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
+        *pontas,
+        Propriedade("comprimento", "Comprimento", "Pontas", CALCULADO, calcular=lambda o: o.get("comprimento")),
+        Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
+        *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
+          for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
+        Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
+        Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
+        Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (em X)", True)),
+                    ajuda="Vale para as duas diagonais de um X, com a função Contraventamento ou Tirante e o mesmo perfil")))
+
+
+class AtributosBarraMetalica:
+    """Adaptador do painel; aplica pelo comando de domínio, uma ação só no Ctrl+Z."""
+    tipo_titulo = "Barra metálica"
+    dominio = True
+
+    def __init__(self, barra, edificio) -> None:
+        self.obj, self.edificio = barra, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [b.nome for b in self.edificio.barras_metalicas]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo.barras_metalicas import massa
+        from estructo.unidades import formatar_numero
+        ponta, _, k = chave.partition("_")
+        if ponta in ("inicio", "fim") and k.isdigit():
+            return float(getattr(self.obj, ponta)[int(k)])
+        if chave == "perfil_familia":
+            return _familia_do_perfil(self)
+        if chave == "comprimento":
+            return f"{formatar_numero(self.obj.comprimento, 3)} m"
+        if chave == "massa":
+            return f"{formatar_numero(massa(self.obj), 1)} kg"
+        return getattr(self.obj, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    @staticmethod
+    def comando(edificio, objetos, alteracoes: dict):
+        from estructo.modelo import comandos as cm
+        alterados = []
+        for o in objetos:
+            campos = {c: v for c, v in alteracoes.items() if c in ("nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
+                                                                   "perfil", "carga_permanente", "carga_variavel")}
+            if "perfil" not in campos and "perfil_familia" in alteracoes:
+                campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
+            for ponta in ("inicio", "fim"):
+                p = tuple(alteracoes.get(f"{ponta}_{k}", getattr(o.obj, ponta)[k]) for k in range(3))
+                if p != tuple(getattr(o.obj, ponta)):
+                    campos[ponta] = p
+            if campos:
+                alterados += cm.alterar(edificio, o.obj.id, **campos).alterados
+        nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} barras"
+        return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
+
+
 class AtributosViga(_NaOcorrencia):
     tipo_titulo = "Viga"
 
@@ -2123,6 +2326,8 @@ class AtributosViga(_NaOcorrencia):
     def ocultos_para(valores: dict[str, Any]) -> set[str]:
         """PRE.4b: as medidas que a seção escolhida na tela não usa, e a peça inteira na viga moldada no local."""
         from estructo.geometria import secoes_pecas as sp
+        if "perfil_familia" in valores:
+            return _ocultos_pelo_perfil(valores)
         if valores.get("moldada_no_local") is True:
             return set(el.VIGA_PECA)
         usa = sp.MEDIDAS.get(valores.get("secao_peca"))
@@ -2139,13 +2344,29 @@ class AtributosViga(_NaOcorrencia):
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         lido = self._ler_na_ocorrencia(chave)
+        if chave == "perfil_familia":
+            return _familia_do_perfil(self)
         return getattr(self.viga, chave, padrao) if lido is _NADA else lido
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
+    @staticmethod
+    def por_estado(chaves) -> bool:
+        """MET.20b: trocar o perfil muda também b e h: desfaz pelo instantâneo."""
+        return any(c.startswith("perfil") for c in chaves)
+
+    def estado(self) -> tuple:
+        return self.viga.b, self.viga.h, self.viga.perfil
+
+    def restaurar(self, estado: tuple) -> None:
+        self.viga.b, self.viga.h, self.viga.perfil = estado
+
     def __setitem__(self, chave: str, valor: Any) -> None:
+        if chave == "perfil_familia":                     # MET.20b
+            chave, valor = "perfil", _perfil_da_familia(self, valor)
         setattr(self.viga, chave, valor)
+        el.sincronizar_perfil(self.viga)
 
 
 # --- criação por dados (o lançamento gráfico entra no G05A) ----------------------------------

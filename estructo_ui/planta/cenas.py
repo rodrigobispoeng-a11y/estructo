@@ -29,7 +29,7 @@ BYTES_POR_ITEM = 12_000
 # `vars(vista)` antes e depois de trocar de pavimento na OBRA-7)
 ESTADO_DA_CENA = (
     "figuras", "itens", "rotulos", "rotulos_dim", "partes_rotulo", "marcas_nivel_itens", "linhas_vizinhos",
-    "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_corte", "itens_desenho",
+    "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_paineis", "itens_corte", "itens_desenho",
     "itens_referencia_bloqueada", "itens_marcadores", "_arestas_laje", "_chaves_desenhos", "_desenhos_mantidos",
     "_estilo_pintado", "_lajes_circulo_ao_lado", "_lajes_com_carga", "_marca_desenhos", "_partes",
     "_pilares_na_fundacao", "_secoes_postas", "caixa_cortes", "_cargas_guardadas",

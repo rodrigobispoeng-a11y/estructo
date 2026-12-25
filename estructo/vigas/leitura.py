@@ -175,6 +175,13 @@ def _mesmo_ponto(pontos, k: int) -> bool:
     return k > 0 and abs(pontos[k][0] - pontos[k - 1][0]) <= TOL_S and pontos[k][1] is pontos[k - 1][1]
 
 
+def saltos_de_carga(pontos: list) -> tuple[int, ...]:
+    """D-3125: os índices i em que as estações i e i + 1 são os dois lados de uma carga concentrada da barra (a emenda de duas barras,
+    onde fica o apoio, não conta)."""
+    return tuple(i for i, (p, q) in enumerate(zip(pontos, pontos[1:]))
+                 if p[1] is q[1] and p[2].x == q[2].x and p[2].lado != q[2].lado)
+
+
 def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot],
                       combinacoes: list[cm.CombinacaoAnalise], viga_id: str, tipo: str = GRELHA,
                       ocorrencia: int | None = None, divisoes: int = 10, eixo=None) -> EsforcoViga:
@@ -194,6 +201,8 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
     exemplo = resultados[combinacoes[0].parcelas[0][0]]
     pontos, geometria = estacoes_da_viga(snap, exemplo.eixos, barras, viga_id, divisoes, eixo)
 
+    cargas = saltos_de_carga(pontos)
+
     diagramas = []
     memo: dict = {}                    # IU.F17: o esforço de cada caso na estação, uma vez para todas as combinações
     for c in combinacoes:
@@ -211,6 +220,6 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
             vs.append(float(-sg[2]))
             ts.append(float(mg[0] * t[0] + mg[1] * t[1]))
         diagramas.append(DiagramaViga(c.nome, TIPO_DA_FINALIDADE[c.finalidade], tuple(xs), tuple(ms), tuple(vs),
-                                      tuple(ts)))
+                                      tuple(ts), cargas))
     ident = f"solver: snapshot {snap.hash[:12]}, conjunto {', '.join(sorted(conjuntos))}, barras «{tipo}»"
     return EsforcoViga(viga_id, SOLVER, tuple(diagramas), ident, tuple(avisos))

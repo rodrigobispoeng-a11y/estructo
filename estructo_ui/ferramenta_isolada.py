@@ -262,6 +262,9 @@ class CabecalhoFerramenta(QFrame):
         self.acoes.setSpacing(8)
         linha.addLayout(self.acoes)
 
+    def definir_titulo(self, titulo: str) -> None:
+        self.titulo.setText(f"Estructo / {titulo}")
+
     def adicionar_acao(self, botao: QWidget) -> QWidget:
         self.acoes.addWidget(botao)
         return botao

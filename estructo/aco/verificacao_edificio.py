@@ -25,16 +25,18 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import desaprumo as dp
 from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import trechos_do_pilar
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
-SEM_TRAVAR = ("Contraventamento", "Tirante")
+SEM_TRAVAR = bm.PASSAM
 COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Diagonal", "Montante")
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
 MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da média e da grande deslocabilidade
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
 CB_MAXIMO = 3.0
+NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
@@ -525,6 +527,46 @@ class Verificador:
             self._estacoes.append((ests, x, blocos[:, i:i + len(ests)]))
             g += len(p.barras)
             i += len(ests)
+        self._so_tracao(edificio)
+
+    def _so_tracao(self, edificio) -> None:
+        """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
+        sozinho: +s nas duas diagonais, −s·cos nas travessas e −s·sen nos montantes, com s a compressão que some."""
+        self._x: dict[int, int] = {}                             # peça → a outra diagonal
+        self._borda: dict[int, list] = defaultdict(list)         # peça → (estações na borda, uma diagonal, razão dos comprimentos)
+        pares = bm.pares_em_x(edificio)
+        onde = {p.elemento.id: k for k, p in enumerate(self.pecas) if p.elemento.id in pares}
+        self._x = {onde[a]: onde[b] for a, b in pares.items() if a in onde and b in onde}
+        sozinhas = [p.rotulo for k, p in enumerate(self.pecas) if getattr(p.elemento, "so_tracao", False) and k not in self._x]
+        if sozinhas:
+            self.avisos.append(f"Só à tração sem par em X (mesmo perfil, cruzando no meio), verificadas também à compressão: "
+                               f"{', '.join(sozinhas[:12])}{f' e mais {len(sozinhas) - 12}' if len(sozinhas) > 12 else ''}.")
+        xyz = {n.id: np.array((n.x, n.y, n.z)) for n in self.snap.nos}
+        for k, outra in self._x.items():
+            if outra < k:
+                continue
+            a, b = self.pecas[k].elemento, self.pecas[outra].elemento
+            for u in (a.inicio, a.fim):
+                for v in (b.inicio, b.fim):
+                    self._na_borda(xyz, np.array(u), np.array(v), k, a.comprimento)
+
+    def _na_borda(self, xyz, u, v, k: int, diagonal: float) -> None:
+        """Marca as barras de pilar, viga e outras peças que estão na borda de `u` a `v` do painel da diagonal `k`."""
+        lado = float(np.linalg.norm(v - u))
+        if lado < 0.05:
+            return
+        eixo = (v - u) / lado
+        for n, p in enumerate(self.pecas):
+            if n in self._x:
+                continue
+            na_borda = set()
+            for b in p.barras:
+                s = [(float(np.dot(xyz[no] - u, eixo)), float(np.linalg.norm(xyz[no] - u - np.dot(xyz[no] - u, eixo) * eixo)))
+                     for no in (b.no_i, b.no_j)]
+                if all(-NA_BORDA <= t <= lado + NA_BORDA and d <= NA_BORDA for t, d in s) and abs(s[1][0] - s[0][0]) > NA_BORDA / 2:
+                    na_borda.add(b.id)
+            if na_borda:
+                self._borda[n].append((np.array([e.barra in na_borda for e in self._estacoes[n][0]]), k, lado / diagonal))
 
     def _com(self, k: int, perfil: str) -> tuple[_Peca, Aco, float]:
         """(peça com o perfil pedido, aço dele, fator da descida pela inércia)."""
@@ -547,7 +589,23 @@ class Verificador:
             _flecha(p, self._w[k], self.raras, x, limite, pior, fator)
 
     def _esforcos(self, k: int) -> np.ndarray:
+        """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração."""
+        esf = self._lineares(k)
+        if k in self._x:
+            some = self._compressao_que_some(k)
+            frouxa = (some > 0.0) & (esf[..., 0].mean(axis=1) <= -some + 1e-9)
+            esf[..., 0] = np.where(frouxa[:, None], 0.0, np.maximum(esf[..., 0] + some[:, None], 0.0))
+        for dentro, diagonal, razao in self._borda.get(k, ()):
+            esf[..., 0] -= np.outer(self._compressao_que_some(diagonal) * razao, dentro)
+        return esf
+
+    def _lineares(self, k: int) -> np.ndarray:
         return np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
+
+    def _compressao_que_some(self, k: int) -> np.ndarray:
+        """Por combinação, a compressão média da diagonal mais comprimida do X de `k`."""
+        n = np.minimum(*(self._lineares(i)[..., 0].mean(axis=1) for i in (k, self._x[k])))
+        return np.maximum(-n, 0.0)
 
     def nao_passa(self, k: int, perfil: str, limite: float) -> bool:
         """MET.21b: descarte rápido, sem a flambagem da seção: a flecha ou, no perfil dobrado, o momento com o escoamento da seção bruta,

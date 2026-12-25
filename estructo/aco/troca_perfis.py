@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from estructo.aco import verificacao_edificio as ve
 from estructo.modelo import barras_de_aco as ba
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import formatar_numero
@@ -73,7 +74,10 @@ def _elementos(edificio):
 
 
 def montar_grupos(edificio, agrupar: str = POR_PERFIL, ids=None) -> list[Grupo]:
-    """`ids`: só os elementos dados (None: todos os de aço)."""
+    """`ids`: só os elementos dados (None: todos os de aço). As duas diagonais do X só à tração têm sempre o mesmo perfil (D-3077)."""
+    pares = bm.pares_em_x(edificio)
+    if ids is not None:
+        ids = {*ids, *(pares[i] for i in ids if i in pares)}
     achados: dict[tuple, list] = defaultdict(list)
     for e, tipo, nome in _elementos(edificio):
         if ids is not None and e.id not in ids:
@@ -86,7 +90,7 @@ def montar_grupos(edificio, agrupar: str = POR_PERFIL, ids=None) -> list[Grupo]:
         elif e.perfil:
             perfis[e.perfil] = []
         for perfil, plantas in perfis.items():
-            chave = (tipo, perfil) if agrupar == POR_PERFIL else (tipo, perfil, e.id)
+            chave = (tipo, perfil) if agrupar == POR_PERFIL else (tipo, perfil, min(e.id, pares.get(e.id, e.id)))
             achados[chave].append((e.id, nome, tuple(plantas)))
     return [Grupo(chave[0], chave[1], {i: ps for i, _n, ps in lista}, tuple(dict.fromkeys(n for _i, n, _ps in lista)), novo=chave[1])
             for chave, lista in achados.items()]

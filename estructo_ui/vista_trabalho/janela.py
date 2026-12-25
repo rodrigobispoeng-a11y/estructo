@@ -25,6 +25,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import quadro as qd
 
+SO_TRACAO = 2                       # valor do campo Extremos
 TERCA = "Terça"
 PAPEL = Qt.ItemDataRole.UserRole
 INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delete apaga.",
@@ -127,14 +128,15 @@ class JanelaVistaTrabalho(QMainWindow):
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao))], padrao),
                        "modo": CampoEscolha([("Automático", av.AUTOMATICO), ("Só barra", av.SO_BARRA)], av.AUTOMATICO),
                        "funcao": CampoEscolha([(f, f) for f in bm.FUNCOES], bm.FUNCOES[0]),
-                       "extremos": CampoEscolha([("Engastados", False), ("Articulados", True)], False),
+                       "extremos": CampoEscolha([("Engastados", 0), ("Articulados", 1), ("Só à tração (em X)", SO_TRACAO)], 0),
                        "angulo": CampoNumerico("angulo", 0.0, casas=1)}
         ligar_familia(self.campos)
         self.campos["perfil"].setMinimumWidth(150)
         self.campos["angulo"].setFixedWidth(90)
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
                                        "pavimento vira viga, e o resto vira barra. Só barra: tudo vira barra.")
-        self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador.")
+        self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
+                                           "diagonais de um X com o mesmo perfil.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
         for chave, texto in (("familia", "Série"), ("perfil", "Perfil"), ("modo", "Criar"), ("funcao", "Função"), ("extremos", "Extremos"),
                              ("angulo", "Giro")):
@@ -338,7 +340,8 @@ class JanelaVistaTrabalho(QMainWindow):
             giro += bm.giro_para(a, b, normal if normal[2] > 0 else tuple(-c for c in normal))       # de pé sobre a água
         try:
             dif = av.lancar(self.edificio, a, b, v["perfil"], v["modo"], funcao=v["funcao"], angulo=giro,
-                            articulada=v["extremos"], padroes=self.projeto.padroes_titulo)
+                            articulada=bool(v["extremos"]), so_tracao=v["extremos"] == SO_TRACAO,
+                            padroes=self.projeto.padroes_titulo)
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não lançado: {recusa}.")
             return False
@@ -357,7 +360,8 @@ class JanelaVistaTrabalho(QMainWindow):
                 tipo, _pav, _i, obj = cm.localizar(self.edificio, ident)
                 if tipo == "BarraMetalica":
                     dif = cm.alterar(self.edificio, ident, perfil=v["perfil"], funcao=v["funcao"], angulo=v["angulo"] or 0.0,
-                                     articulada_inicio=v["extremos"], articulada_fim=v["extremos"])
+                                     articulada_inicio=bool(v["extremos"]), articulada_fim=bool(v["extremos"]),
+                                     so_tracao=v["extremos"] == SO_TRACAO)
                 elif tipo == "Viga":
                     dif = cm.alterar(self.edificio, ident, perfil=v["perfil"])
                 elif tipo == "Pilar":
@@ -404,7 +408,7 @@ class JanelaVistaTrabalho(QMainWindow):
             self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], perfil)
         if tipo == "BarraMetalica":
             self.campos["funcao"].definir_valor(obj.funcao)
-            self.campos["extremos"].definir_valor(obj.articulada_inicio and obj.articulada_fim)
+            self.campos["extremos"].definir_valor(SO_TRACAO if obj.so_tracao else int(obj.articulada_inicio and obj.articulada_fim))
             self.campos["angulo"].definir_valor(obj.angulo)
 
     def definir_selecao(self, ids) -> None:

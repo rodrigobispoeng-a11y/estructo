@@ -283,7 +283,7 @@ def _arestas(c: fb.Conjunto):
         saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
         saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
         saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
-    if any(c.pontas):                                        # MET.33: as pontas cortadas fora do esquadro
+    if any(c.pontas):                                        # MET.34: as pontas cortadas fora do esquadro
         def no_corte(q):
             k = 0 if abs(q[0] - c.s0) < 1e-6 else 1 if abs(q[0] - c.s1) < 1e-6 else None
             return q if k is None else (c.s_na_ponta(k, q[1], q[2]), *q[1:])

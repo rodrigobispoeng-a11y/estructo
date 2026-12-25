@@ -1,4 +1,4 @@
-"""MET.33: recorte do perfil no encontro com outro (pedido do Eng. Rodrigo de 25/12/2026: «recortar no encontro com outro perfil»).
+"""MET.34: recorte do perfil no encontro com outro (pedido do Eng. Rodrigo de 25/12/2026: «recortar no encontro com outro perfil»).
 
 As medidas esperadas são contas de geometria à mão com as seções do catálogo, em mm: HP 250 × 62,0 (d 246, bf 256, tw 10,5, tf 10,7),
 W 310 × 38,7 (d 310, bf 165, tw 5,8, tf 9,7) e W 200 × 15,0 (d 200, bf 100, tw 4,3, tf 5,2).

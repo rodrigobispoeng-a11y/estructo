@@ -20,7 +20,7 @@ from estructo.modelo.elementos import _novo_id
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
-ENCONTRO = "Recorte no encontro"                            # MET.33: só corta o perfil, sem chapa nem solda
+ENCONTRO = "Recorte no encontro"                            # MET.34: só corta o perfil, sem chapa nem solda
 TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, ENCONTRO)
 PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", ENCONTRO: "RE"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
@@ -207,7 +207,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO),
         _inclina("inclina_altura", "Na altura", "Zero: no esquadro da peça. O enrijecedor lançado pelo SCU traz a inclinação do plano dele."),
         _inclina("inclina_largura", "Na largura", "Zero: no esquadro da peça.")),
-    ENCONTRO: (                                                             # MET.33
+    ENCONTRO: (                                                             # MET.34
         Parametro("forma", "Corte", RETO, opcoes=(RETO, MEIA_ESQUADRIA), grupo=CORTE, ajuda="Meia esquadria corta as duas peças, de canto a canto."),
         Parametro("trocar", "Cortar a outra peça", False, grupo=CORTE, se=_RETO),
         Parametro("onde", "Parar", AUTOMATICO, opcoes=(AUTOMATICO, NA_FACE, ANTES_DAS_MESAS), grupo=CORTE, se=_RETO,
@@ -559,7 +559,7 @@ def transformar_em_planta(x: LigacaoMetalica, ponto) -> None:
 
 
 def virar_recortes(objetos) -> None:
-    """MET.33: no espelho, o U fica de cabeça para baixo na seção dele, e o recorte de cima passa a ser o de baixo nos eixos dela."""
+    """MET.34: no espelho, o U fica de cabeça para baixo na seção dele, e o recorte de cima passa a ser o de baixo nos eixos dela."""
     from estructo.modelo.barras_metalicas import BarraMetalica, giro_do_espelho
     viradas = {b.id for b in objetos if isinstance(b, BarraMetalica) and abs(giro_do_espelho(b.perfil) - math.pi) < 1e-9}
     for x in objetos if viradas else ():

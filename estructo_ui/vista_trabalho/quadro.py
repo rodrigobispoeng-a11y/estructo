@@ -24,7 +24,7 @@ LIGACAO = "ligacao"                                            # MET.28: escolhe
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
-AJUSTE, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.33: escolhe peças ou marca pontos para as ferramentas de ajuste
+AJUSTE, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.34: escolhe peças ou marca pontos para as ferramentas de ajuste
 COM_CORPO = (*DE_PECAS, AJUSTE_2, AJUSTE_3)
 PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
 ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO, AJUSTE)
@@ -38,7 +38,7 @@ def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
 
 
 def desenhar_scu(p, scu, na_tela, em_uso: bool) -> None:
-    """MET.33: os três eixos na origem, com X e Y fechando o quadrado do plano. Fora de uso, só os eixos, mais finos."""
+    """MET.34: os três eixos na origem, com X e Y fechando o quadrado do plano. Fora de uso, só os eixos, mais finos."""
     o, um = na_tela(scu.origem), [na_tela(tuple(a + b for a, b in zip(scu.origem, d))) for d in (scu.u, scu.v, scu.normal)]
     maior = max(math.hypot(q.x() - o.x(), q.y() - o.y()) for q in um) or 1.0
     k = (54.0 if em_uso else 34.0) / maior                       # o eixo mais comprido na tela tem sempre o mesmo tamanho
@@ -115,7 +115,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
-        self.scu, self.scu_em_uso = None, False  # MET.33: o sistema de coordenadas do usuário, com o ícone dele
+        self.scu, self.scu_em_uso = None, False  # MET.34: o sistema de coordenadas do usuário, com o ícone dele
         self.onde_clicou = QPointF()
         self._pegou_em = None                    # onde a alça foi pega, enquanto o botão não solta
         self._iniciar_alcas()

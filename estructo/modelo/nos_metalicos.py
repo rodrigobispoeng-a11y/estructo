@@ -312,7 +312,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
     if vezes < 1 or math.hypot(*vetor) < bm.COMPRIMENTO_MINIMO:
         raise cm.ComandoRecusado("informe a distância e o número de cópias")
     pedidas = len(set(ids))
-    ids = aj.com_o_que_vai_junto(edificio, ids)                               # MET.33: as chapas, os parafusos, as soldas e as ligações
+    ids = aj.com_o_que_vai_junto(edificio, ids)                               # MET.34: as chapas, os parafusos, as soldas e as ligações
     tipos = {i: cm.localizar(edificio, i)[0] for i in ids}
     if not ids:
         raise cm.ComandoRecusado("escolha as peças a copiar")

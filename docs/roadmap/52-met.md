@@ -136,6 +136,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)
 - [x] MET.32 Posição dos perfis em relação à linha, como no Tekla: nove lugares, giro, deslocamentos, pontas e encostar noutra peça (pedido do Eng. Rodrigo,
   25/12/2026; D-3390)
+- [x] MET.34 Ajuste de perfis e chapas como no Advance Steel: estender, recorte no encontro, SCU e enrijecedor no SCU, copiar, copiar com ajuste e espelhar
+  (pedido do Eng. Rodrigo, 25/12/2026; D-3460 a D-3462)
+- [ ] MET.34b Boca de lobo do tubo (D-3460); cópia polar e girar em 3D das peças de aço
 - [ ] MET.22f Peças exatas (chapas, parafusos, chumbadores) no 3D do programa, como nas perspectivas das pranchas
 
 **H. Segunda entrega**

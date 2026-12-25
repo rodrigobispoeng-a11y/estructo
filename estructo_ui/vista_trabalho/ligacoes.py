@@ -151,7 +151,7 @@ class ModoLigacoes:
         barra.setMovable(False)
         barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for tipo in lgm.TIPOS:
-            if tipo == lgm.ENCONTRO:                        # MET.33: fica na barra Ajuste
+            if tipo == lgm.ENCONTRO:                        # MET.34: fica na barra Ajuste
                 continue
             acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), tipo, self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
@@ -221,7 +221,7 @@ class ModoLigacoes:
         if ids:
             self.definir_selecao(self.selecao - novas if novas <= self.selecao else self.selecao | novas)
             feita = next((x for x in self.edificio.ligacoes_metalicas if x.tipo == self.tipo_da_ligacao == lgm.ENCONTRO and set(x.pecas) == self.selecao), None)
-            if feita is not None:                           # MET.33: o corte não tem chapa em que clicar; escolher as duas peças o abre
+            if feita is not None:                           # MET.34: o corte não tem chapa em que clicar; escolher as duas peças o abre
                 self.usar(qd.SELECIONAR)
                 self._mostrar_ligacao(feita)
                 self.avisar(f"{feita.nome}: estas peças já têm o corte. Mude os valores ou apague.")
@@ -260,7 +260,7 @@ class ModoLigacoes:
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
                 previa = [(c.ponto(*a), c.ponto(*b)) for c in prontas if isinstance(c, ps.ChapaMetalica) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
-                for x in ligacoes if ligacoes[0].tipo == lgm.ENCONTRO else ():        # MET.33: sem chapa, a prévia é o corte
+                for x in ligacoes if ligacoes[0].tipo == lgm.ENCONTRO else ():        # MET.34: sem chapa, a prévia é o corte
                     previa += gerar(self.edificio, copy.deepcopy(x)).linhas
             texto = _resumo(feito) if todas == 1 else f"{todas} encontros a cortar." if ligacoes[0].tipo == lgm.ENCONTRO else \
                 f"{todas} ligações. A primeira tem {_resumo(feito)}"
@@ -341,7 +341,7 @@ class ModoLigacoes:
 
 
 def _resumo(feito) -> str:
-    if feito.linhas and not feito.chapas:                   # MET.33
+    if feito.linhas and not feito.chapas:                   # MET.34
         return _conta(len({i for i, *_ in (*feito.cortes, *feito.recortes)}), "peça cortada", "peças cortadas") + "."
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())

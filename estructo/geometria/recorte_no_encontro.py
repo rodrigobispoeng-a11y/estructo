@@ -1,4 +1,4 @@
-"""O recorte do perfil no encontro com outro (MET.33, pedido do Eng. Rodrigo de 25/12/2026: «recortar no encontro com outro perfil», como no
+"""O recorte do perfil no encontro com outro (MET.34, pedido do Eng. Rodrigo de 25/12/2026: «recortar no encontro com outro perfil», como no
 Advance Steel). Sem Qt.
 
 É uma macro de ligação que só corta: reto na face da outra peça, com as mesas recortadas onde elas se cruzam, ou em meia esquadria nas duas. O
@@ -114,6 +114,9 @@ def _reto(obra, v: dict, f) -> None:
         for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
             if tira and ate > x + 0.5:
                 f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000))  # noqa: SLF001
+                fundo = (v0 if v0 > 0 else v1) / 1000 * e.q.R[:, 2]      # na prévia, o canto do recorte na alma e a borda dele
+                borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
+                f.linhas += [(gl._t(ponto + fundo), gl._t(no_eixo(ate) + fundo)), (gl._t(no_eixo(ate) + fundo), gl._t(no_eixo(ate) + borda))]  # noqa: SLF001
         f.linhas += _contorno(e.q, ponto, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
 
 

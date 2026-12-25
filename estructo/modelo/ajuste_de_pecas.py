@@ -1,4 +1,4 @@
-"""Ferramentas de ajuste dos perfis e chapas (MET.33, pedido do Eng. Rodrigo de 25/12/2026, «como no Advance Steel»): estender até outra peça,
+"""Ferramentas de ajuste dos perfis e chapas (MET.34, pedido do Eng. Rodrigo de 25/12/2026, «como no Advance Steel»): estender até outra peça,
 enrijecer no plano do SCU, espelhar em qualquer plano e copiar com ajuste. Sem Qt.
 
 O recorte no encontro é uma macro de ligação (`geometria.recorte_no_encontro`); dividir, unir, cortar e ajustar a ponta da linha estão em

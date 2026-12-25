@@ -1,4 +1,4 @@
-"""MET.33 na tela: as ferramentas da barra Ajuste, no plano e no 3D, pelos cliques."""
+"""MET.34 na tela: as ferramentas da barra Ajuste, no plano e no 3D, pelos cliques."""
 from __future__ import annotations
 
 import math
@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from test_macros_de_ligacao_met28 import g  # noqa: F401
-from test_recorte_no_encontro_met33 import W200, W310, barra
+from test_recorte_no_encontro_met34 import W200, W310, barra
 
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm

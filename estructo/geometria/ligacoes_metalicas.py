@@ -50,7 +50,7 @@ class Feito:
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
-    linhas: list = field(default_factory=list)               # [(ponto, ponto)] do corte, para a prévia da que não tem chapa (MET.33)
+    linhas: list = field(default_factory=list)               # [(ponto, ponto)] do corte, para a prévia da que não tem chapa (MET.34)
 
     def objetos(self) -> dict:
         return {**self.chapas, **self.parafusos, **self.soldas}
@@ -1082,7 +1082,7 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
             if altura > cabe + 0.5:
                 raise LigacaoInvalida(f"entre as mesas cabem {cabe:.0f} mm de enrijecedor")
             topo = altura / 2 if v["altura"] is None else cabe / 2
-            por_altura, por_largura = math.tan(v["inclina_altura"]), math.tan(v["inclina_largura"])      # MET.33: o plano s = s0 + y·tan + x·tan
+            por_altura, por_largura = math.tan(v["inclina_altura"]), math.tan(v["inclina_largura"])      # MET.34: o plano s = s0 + y·tan + x·tan
             inclinado = abs(por_altura) + abs(por_largura) > 1e-9
             if inclinado:                                    # as faces da chapa param na mesa e na alma, e não o meio dela
                 meia_t = v["espessura"] / 2 * math.hypot(1.0, por_altura, por_largura)

@@ -64,7 +64,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
-        self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.33
+        self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.34
         self._fundo, self._estado_pintado = None, None
         self._iniciar_alcas()
 

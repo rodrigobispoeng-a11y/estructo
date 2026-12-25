@@ -641,7 +641,7 @@ class _Montador:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
-            if viga.id in self.ligadas:                      # MET.33
+            if viga.id in self.ligadas:                      # MET.34
                 pontos = [[c / 1000 for c in q.mundo(s, 0.0, 0.0)] for s in (s0, s1)]
                 self.prontos[-1] = _no_angulo(self.prontos[-1], [self.ligadas[viga.id].normal_em(p, q.es) for p in pontos])
         if self.oblicuas:

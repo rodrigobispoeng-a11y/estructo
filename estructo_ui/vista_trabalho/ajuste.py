@@ -1,4 +1,4 @@
-"""Ajuste dos perfis e chapas na vista de trabalho (MET.33, pedido do Eng. Rodrigo de 25/12/2026, «como no Advance Steel»): estender, SCU,
+"""Ajuste dos perfis e chapas na vista de trabalho (MET.34, pedido do Eng. Rodrigo de 25/12/2026, «como no Advance Steel»): estender, SCU,
 enrijecer no SCU, copiar, copiar com ajuste e espelhar.
 
 Cada ferramenta pede uma sequência de papéis (as peças, o limite, os destinos, os pontos). O painel mostra o que cada papel já tem; clicar nele
@@ -252,7 +252,8 @@ class ModoAjuste:
         self.painel.hide()
         self.painel_pecas.hide()
         self.quadro_3d.nos_escolhidos = []
-        escolhidas = sorted(self.selecao)
+        nomes = {i: cm.localizar(self.edificio, i)[3].nome for i in self.selecao}
+        escolhidas = sorted(nomes, key=lambda i: (len(nomes[i]), nomes[i]))
         if ferramenta == COM_AJUSTE:                         # o detalhe é o que está escolhido, menos os perfis lançados na estrutura
             detalhes = {c.id for c in (*self.edificio.chapas_metalicas, *self.edificio.parafusos_metalicos)}
             escolhidas = [i for i in escolhidas if i in detalhes]
@@ -301,6 +302,8 @@ class ModoAjuste:
         self.definir_selecao(marcadas)
         textos = {p: self._nomes_de(e[p]) for p in (PECAS, LIMITE, REFERENCIA, DESTINOS)}
         textos[PONTOS] = f"{formatar_numero(math.dist(*e[PONTOS]), 3)} m" if len(e[PONTOS]) == 2 else "ou a distância abaixo" if self.ajuste == COPIAR else "nenhum"
+        if self.ajuste == ESTENDER:
+            textos[PECAS] = "Um clique, uma ponta"
         self.painel_ajuste.mostrar(self.papel, textos)
         self.rotulo_instrucao.setText(self.painel_ajuste.como.text() + " Esc sai.")
         previa, pode, texto = [], False, self._texto_do_scu() if self.ajuste in (SCU, ENRIJECER) else ""
@@ -408,8 +411,8 @@ class ModoAjuste:
             return False
         if not self._executar_e_avisar(dif):
             return False
-        if fora:
-            self.avisar(f"{len(ids) - len(fora)} estendidas. {len(fora)} não: {fora[0]}.")
+        feitas = len(ids) - len(fora)
+        self.avisar(f"{feitas} {'peça ajustada' if feitas == 1 else 'peças ajustadas'}." + (f" {len(fora)} de fora: {fora[0]}." if fora else ""))
         return True
 
     # --- SCU ----------------------------------------------------------------------------------------------------------

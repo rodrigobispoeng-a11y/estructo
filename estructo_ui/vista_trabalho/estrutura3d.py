@@ -463,7 +463,9 @@ class Modo3D:
                                              self.campos["modo"].valor()), "1 cópia feita." if vezes == 1 else f"{vezes} cópias feitas.")
 
     def _previa_da_copia(self) -> None:
-        copia = self.painel_nos.copia() if self.em_3d and not self.ajuste and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
+        if self.ajuste or self.tipo_da_ligacao or self.ligacao is not None:            # a prévia é da ferramenta em uso
+            return
+        copia = self.painel_nos.copia() if self.em_3d and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
         self.quadro_3d.previa = []
         if copia is not None and math.hypot(*copia[0]) > bm.COMPRIMENTO_MINIMO:
             vetor, vezes = copia

@@ -289,7 +289,7 @@ def _cruzam(p, q) -> bool:
 
 # --- comandos: mover, girar, espelhar -------------------------------------------------------------------------------
 def giro_do_espelho(perfil: str) -> float:
-    """MET.33: o giro a mais que põe a seção no lugar da refletida. O U refletido é o próprio U de cabeça para baixo, e a cantoneira de abas
+    """MET.34: o giro a mais que põe a seção no lugar da refletida. O U refletido é o próprio U de cabeça para baixo, e a cantoneira de abas
     iguais, ela girada de 90°. A de abas desiguais não tem par: fica com a posição das abas trocada, e a tela avisa."""
     from estructo.modelo.perfis_metalicos import catalogo
     p = catalogo().get(perfil)

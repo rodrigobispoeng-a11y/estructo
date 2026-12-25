@@ -128,7 +128,7 @@ def trechos_da_barra(barra, x=None) -> list[Trecho]:
         normal = tuple((np.array(n) * math.copysign(1.0, cos)).tolist()) if abs(cos) > COSSENO_DO_CORTE else reta
         limites.append((s, t, normal, reta) if s < t else (t, s, reta, normal))        # (começo, fim, normal no começo, no fim)
     # a emenda corta dos dois lados com o mesmo esquadro
-    # MET.33: o corte antes do começo é da barra que ainda não chegava ao apoio e cresce até ele, como no fim
+    # MET.34: o corte antes do começo é da barra que ainda não chegava ao apoio e cresce até ele, como no fim
     s, ns = max(((s1, n1) for (_a, s1, _n, n1), (p, q, _m) in zip(limites, x.cortes) if s1 <= pg.TOL and float((np.array(q) - np.array(p)) @ d) < 0.0),
                 key=lambda c: c[0], default=(0.0, reta))
     saida = []
@@ -171,7 +171,7 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
         direto = sum(a * b for a, b in zip(bm._vetorial(largura, altura), x)) > 0.0
         if das_ligacoes is not None and das_ligacoes.recortes:
             feita = _barra_recortada(t, secao, p.h / 2000.0, das_ligacoes.recortes, x, ponto)
-            if feita is not None:                            # MET.33
+            if feita is not None:                            # MET.34
                 vertices, faces, arestas = feita
                 faces = faces if direto else [q[::-1] for q in faces]
                 zs = [v[2] for v in vertices]
@@ -214,7 +214,7 @@ class _EixoDaBarra:
 
 
 def _barra_recortada(t: Trecho, secao, meia: float, recortes, x, ponto):
-    """MET.33: (vértices, faces, arestas) da barra com as mesas que as ligações recortam; None quando nenhum recorte cai neste trecho."""
+    """MET.34: (vértices, faces, arestas) da barra com as mesas que as ligações recortam; None quando nenhum recorte cai neste trecho."""
     from estructo.geometria.solidos_pecas import _malha, _na_grade
     L, faixas = math.dist(t.a, t.b), []
     for a, b, v0, v1 in recortes:
@@ -337,7 +337,7 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
         if dentro is None:
             continue
         if any(_passa_da_face(dentro, *ss) for ss in das_mesmas):
-            continue                                         # MET.33: o corte da ligação leva o perfil para além da face
+            continue                                         # MET.34: o corte da ligação leva o perfil para além da face
         cortes.append(dentro)
         if niveis is not None and not inclinacao and (fora := _intervalo(centro, mesa)) is not None:
             recortes += [(fora[0], dentro[0], *niveis[:2]), (dentro[1], fora[1], *niveis[:2])]
@@ -380,7 +380,7 @@ def _passa_da_face(dentro, a: float, b: float) -> bool:
 
 
 def _pontas_no_angulo(vertices, cortes, ss, linha, s0: float, s1: float) -> tuple:
-    """MET.33: a ponta que uma ligação corta fora do esquadro. Os vértices dela correm ao longo da viga até o plano do corte, que passa pelo eixo."""
+    """MET.34: a ponta que uma ligação corta fora do esquadro. Os vértices dela correm ao longo da viga até o plano do corte, que passa pelo eixo."""
     for (_a, _b, n), (s, _fim) in zip(cortes, ss):
         if min(abs(s - s0), abs(s - s1)) > pg.TOL:
             continue

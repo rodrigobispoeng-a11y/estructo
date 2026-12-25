@@ -1,4 +1,4 @@
-"""MET.33: estender, SCU, enrijecedor no SCU, copiar, espelhar e copiar com ajuste (pedido do Eng. Rodrigo de 25/12/2026).
+"""MET.34: estender, SCU, enrijecedor no SCU, copiar, espelhar e copiar com ajuste (pedido do Eng. Rodrigo de 25/12/2026).
 
 As medidas esperadas são contas de geometria à mão com as seções do catálogo, em mm: HP 250 × 62,0 (d 246, bf 256, tw 10,5, tf 10,7),
 W 310 × 38,7 (d 310, bf 165, tw 5,8, tf 9,7), W 200 × 15,0 (d 200, bf 100, tw 4,3, tf 5,2).
@@ -9,7 +9,7 @@ import math
 
 import pytest
 from test_macros_de_ligacao_met28 import fazer, g  # noqa: F401
-from test_recorte_no_encontro_met33 import HP, W200, W310, barra, malha  # noqa: F401
+from test_recorte_no_encontro_met34 import HP, W200, W310, barra, malha  # noqa: F401
 
 from estructo.modelo import ajuste_de_pecas as aj
 from estructo.modelo import barras_metalicas as bm
@@ -261,3 +261,28 @@ def test_copiar_com_ajuste_refaz_a_macro_de_uma_peca(g):  # noqa: F811
         tubo = barra(g, "T", (20.0, 9.0, 12.0), (30.0, 9.0, 12.0), 'L 2" × 1/4"')
         c = chapa(g, "C9", (21.0, 0.0, 10.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), [(0.0029, -0.1), (0.07, -0.1), (0.07, 0.1)])
         aj.copiar_com_ajuste(g.e, [c.id], a.id, [tubo.id])
+
+
+# --- pela IA ------------------------------------------------------------------------------------------------------------
+def test_ferramentas_da_ia(g):  # noqa: F811
+    from estructo.aplicacao import catalogo as cat
+
+    def pedir(nome, **args):
+        g.h.executar(cat.CATALOGO[nome].funcao(g.e, **args))
+    apoio = barra(g, "L1", (20.0, 0.0, 10.0), (26.0, 0.0, 10.0), W310)
+    chega = barra(g, "T1", (23.0, 0.5, 10.0), (23.0, 4.0, 10.0))
+    pedir("estender_perfis", ids=[chega.id], limite_id=apoio.id, folga=0.1)
+    assert achar(g, chega.id).ponta_inicio == pytest.approx(0.3971)
+    pedir("recortar_no_encontro", ids=[chega.id, apoio.id])
+    assert g.e.ligacoes_metalicas[-1].pecas == [chega.id, apoio.id]
+    em_pe = {"eixo_x": [0.0, 1.0, 0.0], "eixo_y": [0.0, 0.0, 1.0]}
+    pedir("enrijecer_no_plano", ids=[apoio.id], origem=[21.0, 0.0, 0.0], **em_pe)
+    assert g.e.ligacoes_metalicas[-1].parametros["posicao"] == 1000.0
+    pedir("copiar_pecas_de_aco", ids=[apoio.id], dz=2.0)
+    outra = g.e.barras_metalicas[-1]
+    assert outra.inicio[2] == 12.0
+    n = len(g.e.chapas_metalicas)
+    pedir("copiar_com_ajuste", ids=[g.e.ligacoes_metalicas[-1].id], de_id=outra.id, para_ids=[chega.id])
+    assert len(g.e.chapas_metalicas) == n + 2
+    pedir("espelhar_pecas_de_aco", ids=[outra.id], origem=[30.0, 0.0, 0.0], **em_pe)
+    assert g.e.barras_metalicas[-1].inicio == (40.0, 0.0, 12.0)

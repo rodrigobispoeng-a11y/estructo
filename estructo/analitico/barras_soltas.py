@@ -25,7 +25,7 @@ MOTIVO = "barra_metalica"
 MOTIVO_DO_NO = "no_metalico"
 SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
-CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, "Barra", "Terça")
+CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)

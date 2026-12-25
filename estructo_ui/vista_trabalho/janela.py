@@ -267,10 +267,10 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self._mostrar(enquadrar=True)
 
     def _mostrar(self, enquadrar: bool = False) -> None:
-        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS)
+        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
-                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO)}
+                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA)}
         if self.em_3d:
             self._mostrar_3d(enquadrar)
             return
@@ -409,7 +409,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
                 barras = self._barras_de(conjunto)
                 pode = self.macro is None or conjunto.parametros != self.macro.parametros
                 previa = [(b.inicio, b.fim) for b in barras] if pode else []
-                resumo = f"{len(barras)} barras, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
+                resumo = f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)

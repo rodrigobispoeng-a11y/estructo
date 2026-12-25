@@ -14,10 +14,10 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa")
-CORRENTE, LONGARINA, MONTANTE, MAO = FUNCOES[-4:]
-FECHAMENTO = (LONGARINA, MONTANTE)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA = FUNCOES[-5:]
+FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento

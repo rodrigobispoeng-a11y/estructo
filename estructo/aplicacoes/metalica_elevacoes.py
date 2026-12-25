@@ -682,9 +682,19 @@ def da_torre(o, cena: mc.Cena, t: Torre, centro, ordem: int) -> list:
     docs = [_planta_da_torre(o, cena, t, cs, ordem)]
     for c in cs:
         docs.append(_corte(o, cena, t, c, ordem + c.numero))
-    corpos = [*(c for p in t.pecas for c in p.corpos), *(b for b, _p in _blocos(cena, t.pilares)), *(b for b in cena.blocos if any(_sob(b, e) for e in t.escadas))]
-    docs.append(mp.perspectiva(o, corpos, f"PERSPECTIVA - DETALHE {t.numero:02d}", ordem + len(cs) + 1, (330.0, 260.0)))
+    docs.append(mp.perspectiva(o, _corpos_da_torre(cena, t), f"PERSPECTIVA - DETALHE {t.numero:02d}", ordem + len(cs) + 1, (330.0, 260.0), mp.dos_furos(t.pecas)))
     return docs
+
+
+def _corpos_da_torre(cena: mc.Cena, t: Torre) -> list:
+    """As peças da torre com os parafusos entre elas e, junto dos pilares e das escadas, os blocos, os chumbadores, as porcas, as arruelas e o grout."""
+    meus = {id(p) for p in t.pecas}
+    caixas = [(p.caixa[0] - 60.0, p.caixa[1] + 60.0) for p in (*t.pilares, *t.escadas)]
+    perto = lambda q: any((a < q).all() and (q < b).all() for a, b in caixas)                             # noqa: E731
+    junto = lambda corpos: [c for c in corpos if perto((c.caixa[0] + c.caixa[1]) / 2)]                    # noqa: E731
+    blocos = [*(b for b, _p in _blocos(cena, t.pilares)), *(b for b in cena.blocos if any(_sob(b, e) for e in t.escadas))]
+    return [*(c for p in t.pecas for c in p.corpos), *blocos, *junto(cena.grouts), *junto(cena.arruelas), *junto(cena.porcas),
+            *mp.miudos([b for b in cena.parafusos if b.pecas and all(id(p) in meus for p in b.pecas)], [c for c in cena.chumbadores if perto(c.eixo[0])])]
 
 
 def _planta_da_torre(o, cena, t: Torre, cs, ordem: int):

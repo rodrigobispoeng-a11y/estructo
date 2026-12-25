@@ -19,4 +19,8 @@ calcular de novo a caixa de cada desenho a cada folha tentada). O limite de 20 f
 eles: os eixos no edifício só com peças do IFC, as bases sem chumbadores no arquivo e o pilar sem bloco, que ficava fora da locação.
 O teste da assinatura do edifício de concreto (`test_pre_moldado_dados_pre3.py`) passou a tirar os campos do vento da MET.21c2, que já ficavam fora da assinatura.
 
+**Revisão independente:** a primeira rodada reprovou por casos de borda, todos corrigidos com teste: giro e translação do edifício, parafusos do elemento apagado, peças de
+mesma marca com chapa ou furo em outro lugar, arquivo sem marcas, só com pilares ou com perfil fora do catálogo, fixador desconhecido, corpo sem geometria e marca repetida
+entre o arquivo e os critérios (D-3164).
+
 **Pendências:** ok visual do Eng. Rodrigo; soldas (D-3164); chapas de nó (MET.22b); verificação da ligação típica (MET.22c).

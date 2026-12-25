@@ -40,6 +40,7 @@ from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo.vistas_trabalho import VistaTrabalho
 from estructo.modelo import consolos as cs
+from estructo.modelo import pecas_detalhadas as pcd
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
@@ -701,7 +702,9 @@ def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:
-    if isinstance(obj, bm.BarraMetalica):               # MET.20c
+    if isinstance(obj, pcd.DetalhamentoMetalico):       # MET.22d
+        pcd.transladar(obj, dx, dy)
+    elif isinstance(obj, bm.BarraMetalica):             # MET.20c
         bm.transladar(obj, dx, dy)
     elif isinstance(obj, nm.NoMetalico):                # MET.20g
         nm.transladar(obj, dx, dy)
@@ -2156,7 +2159,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     def ponto(p):
         u = vetor((p[0] - cx, p[1] - cy))
         return (cx + u[0], cy + u[1])
-    if isinstance(obj, bm.BarraMetalica):               # MET.20c
+    if isinstance(obj, pcd.DetalhamentoMetalico):       # MET.22d
+        pcd.girar(obj, centro, angulo)
+    elif isinstance(obj, bm.BarraMetalica):             # MET.20c
         bm.transformar_em_planta(obj, ponto)
     elif isinstance(obj, nm.NoMetalico):                # MET.20g
         nm.transformar_em_planta(obj, ponto)
@@ -2441,6 +2446,10 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
     for e in entradas:
         _transladar(e.depois, dx, dy)
         _transformar_excecoes(e.antes, e.depois, centro, angulo, dx, dy)
+    novos = {e.id: e.depois for e in entradas}
+    for e in entradas:
+        if isinstance(e.depois, pcd.DetalhamentoMetalico):
+            pcd.reassinar(edificio, e.antes, e.depois, novos)
     return Diferenca(f"Transformar o edifício ({len(entradas)} elemento(s))", edificio.id, alterados=tuple(entradas))
 
 

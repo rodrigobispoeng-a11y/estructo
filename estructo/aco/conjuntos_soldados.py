@@ -122,6 +122,7 @@ class _Parte:
     chapa: object = None                             # a `ChapaExata`, ou a `fabricacao.Chapa` dos critérios
     espessura: float = 0.0
     dono: str = ""                                   # id da peça do modelo
+    vazios: list = field(default_factory=list)       # [(índice da face, contorno)], da peça lida
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -150,7 +151,8 @@ def _da_exata(x: px.Exata) -> list[_Parte]:
     R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
     chapas = {id(p): c for p, c in x.geometria.chapas}
     return [_Parte(p.tipo, p.nome, p.aco, [np.asarray(f, float) @ R.T + T for f in p.faces],
-                   [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6]) for f in p.furos], chapas.get(id(p)), p.espessura, x.elemento_id)
+                   [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), *f[6:]) for f in p.furos], chapas.get(id(p)), p.espessura, x.elemento_id,
+                   [(k, np.asarray(v, float) @ R.T + T) for k, v in p.vazios])
             for p in x.geometria.peca.partes if p.faces]
 
 
@@ -203,7 +205,7 @@ class Soldado:
         chave = []
         for x in self.partes:
             vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
-            furos = tuple(sorted(furo(*y) for y in x.furos))
+            furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos))
         soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
         return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
@@ -216,7 +218,8 @@ class Soldado:
         partes, chapas = [], []
         for x in self.partes:
             q = pd.ParteDetalhada(x.tipo, x.nome, "", x.aco, [[tuple(p) for p in ((f - self.origem) @ self.R).tolist()] for f in x.faces],
-                                  [(*((p - self.origem) @ self.R).tolist(), *(d @ self.R).tolist(), n) for p, d, n in x.furos], [], x.espessura)
+                                  [(*((p - self.origem) @ self.R).tolist(), *(d @ self.R).tolist(), *n) for p, d, *n in x.furos], [], x.espessura,
+                                  vazios=[(k, [tuple(p) for p in ((v - self.origem) @ self.R).tolist()]) for k, v in x.vazios])
             partes.append(q)
             if x.chapa is not None:
                 chapas.append((q, x.chapa))
@@ -384,7 +387,7 @@ class Montagem:
         if isinstance(x, px.Exata):
             saida = _da_exata(x)
             for p, d, n in self.furos.get(ident, ()):          # os parafusos do modelo de fabricação já têm os furos deles
-                if not any(np.linalg.norm(np.cross(p - q, d)) < 2.0 for y in saida for q, _e, _n in y.furos):
+                if not any(np.linalg.norm(np.cross(p - q, d)) < 2.0 for y in saida for q, _e, *_n in y.furos):
                     saida[0].furos.append((p, d, n))
             return saida
         return _do_conjunto(x)

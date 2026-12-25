@@ -21,11 +21,14 @@ superelemento). As expectativas de `test_hiperestatico_inercia_d1231.py` e `test
 (aceite do Eng. Rodrigo em 25/12/2026).
 Revisão independente: um erro corrigido (dois pilares quase encostados na mesma viga).
 
-**Placar das RPUs (204 em 8 pavimentos; na meta e mediana da diferença):** área 175 (1,1 %), P(t = 0) e P∞ 201 (1,2 %), excentricidade 182 (1,4 %),
-M de peso próprio 36 (9,2 %), M quase permanente 42 (9,8 %), hiperestático 27 (11,2 %), tensões QP 46 (9,4 %), passiva 7 de 198 (37 %).
+**Placar das RPUs (204 em 8 pavimentos; na meta e mediana da diferença):** primeira medida deste PR → código final, com os #2335, #2337 e #2339
+(o #2339 lê a excentricidade gravada pelo TQS): área 175 → 185 (0,0 %), inércia 171 → 175 (0,0 %), P(t = 0) e P∞ 201 (1,2 %), excentricidade 182 (0,0 %),
+M de peso próprio 36 → 67 (9,2 → 7,6 %), M quase permanente 42 → 40 (9,8 → 9,4 %), hiperestático 27 → 56 (11,2 → 8,8 %), tensões QP 46 → 52 (9,4 %),
+frequentes 42 → 49 (9,5 %) e no ato 32 → 31 (9,6 %), passiva 7 de 198 (35,5 %).
 
 **Classificação do que fica fora**
-- Momentos e tensões: regra da média (D-3011). Pela mesma regra as duas grelhas concordam: 1,7 a 4,5 % em peso próprio e 3,7 a 6,3 % no hiperestático (TÉRREO, GARAGEM e TIPO-01).
+- Momentos e tensões: regra da média (D-3011) e malha. Com a média do TQS, o peso próprio fica a 3,6 % no TÉRREO e na GARAGEM e a 5,2 % no LAZER, mas a
+  9 a 11 % nos pavimentos-tipo: ali a regra da média explica só uma parte, e o resto é a malha das faixas maciças (VI.11b2c12).
 - Passiva: o TQS desconta a protensão da mínima e a limita a 0,05 %·Ac; o Estructo usa a mínima da Tabela 19.1 da NBR 6118 (a favor da segurança).
 - Área e inércia em 29 das 204: RPUs junto do maciço de borda ou sobre a viga larga, em que o TQS soma só as nervuras inteiras da faixa e o
   Estructo mede o concreto cortado (até 15 %; 27 % na RPU 4 do TÉRREO, sobre a viga de 1,22 m); e RPUs cuja largura no resultado do TQS não é

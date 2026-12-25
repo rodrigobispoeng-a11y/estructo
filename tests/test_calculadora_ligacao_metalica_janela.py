@@ -175,6 +175,39 @@ def test_campos_da_placa_de_cisalhamento_so_aparecem_com_ela(calc):
     assert not calc.atualizar_previa() and calc.erro.text()
 
 
+def test_trelica_tem_uma_forca_por_barra(calc):
+    _tipo(calc, lt.TRELICA)
+    assert calc.casos.columnCount() == 3 and cj.VIGA not in calc._itens and cj.BARRAS in calc._itens
+    calc.acrescentar_barra()
+    assert calc.casos.columnCount() == 4 and calc.casos.horizontalHeaderItem(3).text().startswith("N D3")
+    calc.barras.item(2, 0).setText("Montante")
+    calc.barras.item(2, 2).setText("0,5")
+    calc.casos.item(0, 3).setText("-2")
+    p = calc.dados()
+    assert calc.casos.horizontalHeaderItem(3).text().startswith("N Montante")
+    assert [d.angulo for d in p.diagonais] == [45, -45, 0.5] and p.casos["ELU 1"][2] == pytest.approx(-2 * 9.80665)
+    calc.barras.setCurrentCell(0, 0)
+    calc.tirar_barra()
+    assert [d.barra.nome for d in calc.dados().diagonais] == ["D2", "Montante"] and calc.dados().casos["ELU 1"][1] == pytest.approx(-2 * 9.80665)
+    calc.barras.item(0, 3).setText("dois")
+    assert not calc.atualizar_previa() and "número inteiro" in calc.erro.text()
+    _tipo(calc, lt.TOPO)
+    assert calc.casos.columnCount() == 7 and calc.dados().casos["ELU 1"][4] == pytest.approx(60, rel=0.01)
+
+
+def test_trelica_calcula_e_o_clique_acha_a_barra(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    diametro = calc.diametro.currentData()
+    calc.barras.cellWidget(0, 1).setCurrentText('L 2" × 1/4"')
+    assert calc.diametro.currentData() < diametro                                                 # perfil menor, parafuso menor
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.escolher(vl.PERFIS, "D1 aba livre, esq.")
+    assert calc.item == cj.BARRAS
+    assert calc.calcular(), calc.erro.text()
+    assert {calc.parafusos.item(i, 0).text() for i in range(4)} == {"D1-1", "D1-2", "D2-1", "D2-2"} and "D-3057" in calc.nota.text()
+
+
 def test_furos_repetidos_dizem_a_causa(calc):
     calc.alturas.setText("30; 30")
     assert not calc.atualizar_previa() and "furos" in calc.erro.text()

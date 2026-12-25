@@ -17,9 +17,11 @@ X, Y, Z = np.eye(3)
 MESAS_DO_PILAR = "mesa ligada", "mesa de trás"
 MESAS_NA_BASE = "mesa direita", "mesa esquerda"
 TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "soldada", "emenda_topo", "emenda_talas"
-CANTONEIRAS, BASE = "cantoneiras", "base"
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE)
-SEM_VIGA = (BASE,)
+CANTONEIRAS, BASE, TRELICA = "cantoneiras", "base", "trelica"
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA)
+SEM_VIGA = (BASE, TRELICA)
+CHAPA_DE_NO = "Chapa de nó"
+FORA_DO_PLANO = (False, True, False, True, False, True)     # as duas cantoneiras seguem unidas pelas chapas espaçadoras
 TIPOS = {
     TOPO: "Chapa de topo na mesa do pilar",
     SOLDADA: "Viga soldada na mesa do pilar",
@@ -28,6 +30,7 @@ TIPOS = {
     EMENDA_TOPO: "Emenda de viga com chapas de topo",
     EMENDA_TALAS: "Emenda de viga com talas",
     BASE: "Placa de base com chumbadores",
+    TRELICA: "Nó de treliça com chapa e cantoneiras",
 }
 
 
@@ -46,6 +49,15 @@ class Furacao:
     folga: float = 1.5
     posicoes: list[tuple[float, float]] = field(default_factory=list)
     atrito: float = 0.0                                     # μ, com protensão; 0 = por contato
+
+
+@dataclass
+class Diagonal:
+    """Barra de duas cantoneiras iguais, uma de cada lado da chapa de nó, com uma fila de parafusos (`furos` traz o diâmetro e a classe)."""
+    barra: Barra                                            # a seção é a de uma cantoneira
+    angulo: float                                           # graus com a perpendicular ao pilar ou banzo, para cima positivo
+    n: int = 2
+    gabarito: float | None = None                           # mm, da quina à linha dos furos; nada = 0,55 da aba
 
 
 @dataclass
@@ -81,7 +93,12 @@ class Parametros:
     chave_altura: float = 120.0
     chave_largura: float = 150.0
     chave_t: float = 19.0
-    casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga, ou no pilar da placa de base
+    # nó de treliça: `altura_chapa` é o comprimento soldado, `folga` separa as barras entre si e da mesa
+    diagonais: list[Diagonal] = field(default_factory=list)
+    entre_furos: float = 50.0
+    ponta: float = 40.0                                     # do último furo à ponta da cantoneira e à borda da chapa
+    no_x: float = 0.0                                       # do encontro dos eixos das barras à face do pilar, para dentro dele
+    casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga ou no pilar da placa de base; na treliça, N por barra
     distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
     elemento: float = 35.0
 
@@ -135,12 +152,12 @@ def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo:
 
 def _pilar(p: Parametros, g: Ligacao) -> float:
     """Pilar preso nas duas pontas, com 2,5 alturas da viga além dela; devolve o x da face."""
-    s, h = p.pilar.secao, p.viga.secao.h
+    s, h = p.pilar.secao, p.altura_chapa / 1000 if p.viga is None else p.viga.secao.h
     H = max(h + 2 * 1.25 * s.h, 4 * s.h) / 2
     g.pecas += perfil_i(p.pilar, -H * Z, H * Z, Y, X, MESAS_DO_PILAR)
     eixos = np.array([Z, Y, -X])
     g.extremos += [lm.Extremo(p.pilar.nome, H * Z, eixos, True), lm.Extremo(p.pilar.nome, -H * Z, -eixos, True)]
-    if p.enrijecedores > 0:
+    if p.enrijecedores > 0 and p.viga is not None:
         (bs, ts), (bi, ti) = p.viga.secao.mesas or ((p.viga.secao.b, p.viga.secao.tf),) * 2
         for nome, z0 in (("superior", h / 2 - ts / 2), ("inferior", -h / 2 + ti / 2)):
             for lado, txt in ((-1, "esquerdo"), (1, "direito")):
@@ -173,6 +190,7 @@ def _chapa_de_topo(p: Parametros, nome: str, x: float) -> Peca:
 
 
 ABAS_COMERCIAIS = (50.8, 63.5, 76.2, 88.9, 101.6, 127.0, 152.4, 203.2)                  # cantoneiras de abas iguais
+VAO = 2.0                                                   # m, trecho das barras da treliça que não pode cruzar o das outras
 FAIXA = 0.010                                               # m, elementos na dobra da cantoneira
 CHAPAS_COMERCIAIS = (6.3, 8.0, 9.5, 12.5, 16.0, 19.0, 22.4, 25.0, 31.5, 37.5)
 
@@ -181,10 +199,12 @@ def _chapa(t: float) -> float:
     return next((c for c in CHAPAS_COMERCIAIS if c >= t - 0.05), CHAPAS_COMERCIAIS[-1])
 
 
-def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2) -> Parametros:
+def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2, diagonais: list[Diagonal] | None = None) -> Parametros:
     """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo."""
     if tipo == BASE:
         return _sugerir_base(pilar)
+    if tipo == TRELICA:
+        return _sugerir_trelica(pilar, diagonais or [])
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):
         pilar = None
     s = viga.secao
@@ -252,6 +272,16 @@ def _sugerir_base(pilar: Barra) -> Parametros:
     return p
 
 
+def _sugerir_trelica(pilar: Barra, diagonais: list[Diagonal]) -> Parametros:
+    aba, t = min(1000 * d.barra.secao.b for d in diagonais), max(1000 * d.barra.secao.tw for d in diagonais)
+    d = 12.7 if aba < 60 else 15.9 if aba < 75 else 19.05
+    p = Parametros(tipo=TRELICA, pilar=pilar, diagonais=diagonais, t_chapa=_chapa(max(8.0, 1.25 * t)), folga=15.0, solda_alma=6.0 / 2 ** 0.5,
+                   furos=Furacao(d), entre_furos=5.0 * math.ceil(3 * d / 5), ponta=5.0 * math.ceil(1.75 * d / 5), no_x=500 * pilar.secao.h)
+    z = [b for q in _barras_na_chapa(p, pilar.secao.h / 2) for b in q.contorno().bounds[1::2]]
+    p.altura_chapa = max(100.0, 10.0 * round(80 * (max(z) - min(z))))
+    return p
+
+
 def montar(p: Parametros) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
     if p.tipo not in TIPOS:
@@ -263,7 +293,7 @@ def montar(p: Parametros) -> Ligacao:
     # comprimento de verificação da solda: 50 e 60 mm nos relatórios da referência; h/5 é a regra deduzida deles (D-3053)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)))
-    {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas, BASE: _base_de_pilar}[p.tipo](p, g)
+    {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas, BASE: _base_de_pilar, TRELICA: _trelica}[p.tipo](p, g)
     if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
     return g
@@ -273,8 +303,9 @@ def _mesa_do_pilar(p: Parametros) -> str:
     return f"{p.pilar.nome} {MESAS_DO_PILAR[0]}"
 
 
-def _parafusos(p: Furacao, g: Ligacao, origem, u, v, eixo, pecas, prefixo: str = "P") -> None:
-    n = len(g.parafusos)
+def _parafusos(p: Furacao, g: Ligacao, origem, u, v, eixo, pecas, prefixo: str = "P", feitos: int | None = None) -> None:
+    """`feitos`: quantos vêm antes na numeração; nada = todos os da ligação."""
+    n = len(g.parafusos) if feitos is None else feitos
     for k, (a, b) in enumerate(p.posicoes):
         if any(np.hypot(a - c, b - d) < p.d + p.folga for c, d in p.posicoes[:k]):
             raise LigacaoInvalida(f"há dois furos no mesmo lugar ou um sobre o outro ({a:g}; {b:g} mm): confira as filas e as colunas".replace(".", ","))
@@ -337,6 +368,85 @@ def _cantoneiras(p: Parametros, g: Ligacao) -> None:
     for k, lado in ((-1, "esq."), (1, "dir.")):
         deste = replace(p.furos_mesa, posicoes=[q for q in p.furos_mesa.posicoes if q[0] * k > 0])
         _parafusos(deste, g, np.zeros(3), Y, Z, -X, (f"Aba no pilar, {lado}", mesa))
+
+
+@dataclass
+class _NaChapa:
+    """Uma barra da treliça posta na chapa: `u` sai do nó pelo eixo dela e `n` aponta para a quina."""
+    diagonal: Diagonal
+    no: np.ndarray                                          # encontro dos eixos
+    u: np.ndarray
+    n: np.ndarray
+    liga: float                                             # m, trecho sobre a chapa
+    livre: float                                            # e o que segue além dela
+    r: float = 0.0                                          # do nó ao começo da barra
+
+    def contorno(self, alem: float = 0.0):
+        """A aba vista de lado, no plano (x, z), com mais `alem` metros além da chapa."""
+        from shapely.geometry import Polygon
+        s = self.diagonal.barra.secao
+        a, b = self.no + self.r * self.u, self.no + (self.r + self.liga + alem) * self.u
+        return Polygon([(q[0], q[2]) for q in (a + (s.yg - s.b) * self.n, b + (s.yg - s.b) * self.n, b + s.yg * self.n, a + s.yg * self.n)])
+
+
+def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
+    """Cada barra começa no primeiro ponto do eixo dela em que fica à `folga` da mesa e das barras já postas."""
+    if not p.diagonais:
+        raise LigacaoInvalida("a treliça não tem barras")
+    if len({d.barra.nome for d in p.diagonais}) < len(p.diagonais):
+        raise LigacaoInvalida("há duas barras da treliça com o mesmo nome")
+    r, folga = [], p.folga / 1000
+    for d in p.diagonais:
+        s, a, nome = d.barra.secao, math.radians(d.angulo), d.barra.nome
+        if s.forma != "L" or abs(s.h - s.b) > 1e-6:
+            raise LigacaoInvalida(f"a barra «{nome}» tem de ser cantoneira de abas iguais")
+        if abs(d.angulo) > 85:
+            raise LigacaoInvalida(f"o ângulo da barra «{nome}» tem de ficar entre −85° e 85°")
+        if d.n < 1:
+            raise LigacaoInvalida(f"a barra «{nome}» não tem parafusos")
+        q = _NaChapa(d, (face - p.no_x / 1000) * X, np.array([math.cos(a), 0, math.sin(a)]), np.array([-math.sin(a), 0, math.cos(a)]),
+                     (2 * p.ponta + (d.n - 1) * p.entre_furos) / 1000, max(2.0 * s.b, 0.10))
+        while q.contorno().bounds[0] < face + folga - 1e-9 or any(q.contorno(VAO).distance(o.contorno(VAO)) < folga - 1e-9 for o in r):
+            q.r += 0.0025
+            if q.r > VAO / 2:
+                raise LigacaoInvalida(f"a barra «{nome}» não cabe entre a mesa e as outras barras: mude o ângulo dela")
+        r.append(q)
+    return r
+
+
+def _trelica(p: Parametros, g: Ligacao) -> None:
+    """A chapa de nó soldada na mesa do pilar ou banzo, no plano da alma, e as barras de duas cantoneiras parafusadas nela em corte duplo. A linha dos
+    furos fica fora do eixo da barra, e essa excentricidade entra no cálculo."""
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    face, t, h = _pilar(p, g), p.t_chapa / 1000, p.altura_chapa / 1000
+    barras = _barras_na_chapa(p, face)
+    meio = float(np.mean([(q.no + q.r * q.u)[2] for q in barras]))
+    contorno = unary_union([*(q.contorno() for q in barras), LineString([(face, meio - h / 2), (face, meio + h / 2)])]).convex_hull
+    pe = [face * X + (meio + k * h / 2) * Z for k in (-1, 1)]
+    g.pecas.append(Peca(CHAPA_DE_NO, [np.array([x * X + z * Z for x, z in contorno.simplify(1e-4).exterior.coords[:-1]])], t, p.aco_chapa))
+    for lado, txt in ((-1, "esquerda"), (1, "direita")):
+        g.soldas.append(Solda(f"{CHAPA_DE_NO}, {txt}", CHAPA_DE_NO, _mesa_do_pilar(p), *pe, lado * Y, p.solda_alma, p.fw))
+    for k, q in enumerate(barras):
+        barra, u, n = q.diagonal.barra, q.u, q.n
+        s, nome, a, c = barra.secao, barra.nome, q.no + q.r * u, q.no + (q.r + q.liga + q.livre) * u
+        gab = gabarito_da_aba(s) if q.diagonal.gabarito is None else q.diagonal.gabarito / 1000
+        abas = []
+        for lado, txt in ((-1, "esq."), (1, "dir.")):
+            quina = (s.yg - s.tw / 2) * n + lado * (t + s.tw) / 2 * Y                       # encontro dos planos médios das duas abas
+            abas.append(f"{nome} aba na chapa, {txt}")
+            g.pecas += [Peca(abas[-1], [_faixa(a + quina, c + quina, (s.tw / 2 - s.b) * n)], s.tw, barra.aco, lm.PERFIL, nome),
+                        Peca(f"{nome} aba livre, {txt}", [_faixa(a + quina, c + quina, lado * (s.b - s.tw / 2) * Y)], s.tw, barra.aco, lm.PERFIL, nome)]
+            g.contatos.append((CHAPA_DE_NO, abas[-1]))
+        furos = replace(p.furos, posicoes=[(p.ponta + i * p.entre_furos, 0.0) for i in range(q.diagonal.n)])
+        _parafusos(furos, g, a + (s.yg - gab) * n, u, n, Y, (abas[0], CHAPA_DE_NO, abas[1]), f"{nome}-", 0)
+        g.extremos.append(lm.Extremo(nome, c, np.array([u, np.cross(n, u), n]), False, q.no,
+                                     {caso: (v[k] if k < len(v) else 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for caso, v in p.casos.items()}, FORA_DO_PLANO))
+
+
+def gabarito_da_aba(s: SecaoAco) -> float:
+    """m, da quina à linha dos furos."""
+    return 0.005 * round(0.55 * s.b / 0.005)
 
 
 def _outra_viga(p: Parametros, g: Ligacao, x0: float) -> Barra:

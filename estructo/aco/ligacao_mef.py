@@ -106,6 +106,7 @@ class Extremo:
     preso: bool = False
     aplicacao: np.ndarray | None = None
     esforcos: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    guia: tuple[bool, ...] = ()                             # UX a RZ travados no corte de uma barra carregada
 
 
 @dataclass
@@ -232,9 +233,9 @@ def _modelo(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]]]:
             m.nova_area([_redondo(c + d / 2 * (math.cos(a) * e1 + math.sin(a) * e2)) for a in ang], p.nome)
             m.areas[-1].abertura = True
     for x in g.extremos:
-        if x.preso:
+        if x.preso or x.guia:
             for a, b in _cortes(g, x):
-                m.vinculos_linha.append(mo.VinculoLinha(m.ponto_em(_redondo(a)), m.ponto_em(_redondo(b)), mo.ENGASTE))
+                m.vinculos_linha.append(mo.VinculoLinha(m.ponto_em(_redondo(a)), m.ponto_em(_redondo(b)), mo.ENGASTE if x.preso else x.guia))
     return m, areas
 
 

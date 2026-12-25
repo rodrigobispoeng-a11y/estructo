@@ -1,6 +1,6 @@
-"""Capturas da placa de base na calculadora «Ligação metálica» (MET.14b), com o 3D composto na janela.
+"""Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b) e nó de treliça (MET.14c).
 
-Uso: python tools/bench/capturar_placa_de_base.py <pasta de saída>. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
 from estructo_ui.tema import qt as tema  # noqa: E402
 
 
-def main(saida: Path) -> None:
+def main(saida: Path, qual: str) -> None:
     app = QApplication([])
     tema.aplicar_tema(app)
     c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
@@ -42,6 +42,26 @@ def main(saida: Path) -> None:
         c.cortante.setCurrentIndex(c.cortante.findData(cortante))
         c.atualizar_previa()
 
+    if qual == lt.TRELICA:
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TRELICA))
+        c.acrescentar_barra()
+        c.barras.item(1, 2).setText("0")
+        c.barras.item(2, 2).setText("-45")
+        c.sugerir()
+        c.atualizar_previa()
+        c.escolher_item(cj.BARRAS)
+        foto("met-14c-modelagem")
+        c.escolher_item(cj.ESFORCOS_ITEM)
+        foto("met-14c-esforcos")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver_forcas.setChecked(True)
+        foto("met-14c-verificacao")
+        c.ver(cj.VON_MISES)
+        c.abas.setCurrentWidget(c.parafusos)
+        foto("met-14c-tensao")
+        c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
     base(bp.ATRITO)
     c.escolher_item(cj.CHUMBADORES)
     foto("met-14b-modelagem")
@@ -63,4 +83,4 @@ def main(saida: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), sys.argv[2])

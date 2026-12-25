@@ -385,7 +385,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     for chave, barra in sorted(x.barras, key=lambda i: _ordem_da_barra(i[0])):
         grupos.setdefault((barra.funcao, barra.perfil, round(barra.comprimento, 3)), []).append((chave, barra))
     numero = {id(q[1]): i for i, (_c, lista) in enumerate(grupos.items(), 1) for q in lista}
-    ja = set()
+    ja, das_tags = set(), []
     for _chave, barra in x.barras:
         p = pf.perfil(barra.perfil)
         largura, altura = (p.b, p.h)
@@ -398,6 +398,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         _s, eu, ev = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
         nx, ny = -(y1 - y0) / c, (x1 - x0) / c
         meia = (abs((eu[0] * d[0] + eu[1] * d[1]) * nx + eu[2] * ny) * largura + abs((ev[0] * d[0] + ev[1] * d[1]) * nx + ev[2] * ny) * altura) / 2000
+        das_tags.append(({"tipo": barra.funcao, "a": [round(x0, 5), round(y0, 5)], "b": [round(x1, 5), round(y1, 5)], "meia": round(meia, 5)},
+                         mj._do_perfil(barra.perfil, fb._aco_do_perfil(o.edificio, o.criterios, barra.perfil), 1000 * barra.comprimento)))
         for w in (-meia, meia):
             f.prim(N_PERFIL, "Linha", [(x0 + nx * w, y0 + ny * w), (x1 + nx * w, y1 + ny * w)])
         _tracejar(f, N_EIXO, (x0, y0), (x1, y1), TRACO_PONTO)
@@ -434,7 +436,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     topo = f.caixa()[3]
     _cabecalho(f, marca, x.tipo, f"ESCALA 1:{f.escala}   {_dec(x.peso)} kg/conj   TOTAL {_dec(marca.quantidade * x.peso)} kg", x0, topo + 7.0 * t)
     return _documento(f, marca.marca, CONJUNTOS, 1000 + ordem, marca=marca.marca, elementos=marca.elementos, pecas=[y.nome for y in marca.pecas], quantidade=marca.quantidade,
-                      peso=round(x.peso, 3))
+                      peso=round(x.peso, 3), barras_do_desenho=[q for q, _d in das_tags], dados_das_pecas={f"#{k}": q for k, (_b, q) in enumerate(das_tags)})
 
 
 def _ordem_da_barra(chave: str) -> tuple:

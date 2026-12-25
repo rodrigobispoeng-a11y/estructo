@@ -32,6 +32,9 @@ FERRAMENTAS = {
         "cota_paralela": "Cota paralela", "cota_perpendicular": "Cota perpendicular", "cota_acumulada": "Cota acumulada", "cota_angular": "Cota angular",
         "cota_curva": "Cota curva", "cota_raio": "Cota de raio", "cota_diametro": "Cota de diâmetro", "cota_mais": "Adicionar ponto à cota",
         "cota_menos": "Remover ponto da cota", "cota_linha": "Mover linha de cota", "cota_combinar": "Combinar cotas", "solda": "Símbolo de solda",
+        "solda_filete": "Solda de filete", "solda_dois_lados": "Filete dos dois lados", "solda_contorno": "Filete em todo o contorno",
+        "solda_meio_v": "Solda de meio V", "solda_v": "Solda em V", "solda_cordao": "Cordão de solda", "solda_corte": "Filete em corte",
+        "tag_espessura": "Espessura da peça", "tag_dimensao": "Dimensão da peça", "tag_marca_dimensao": "Marca e dimensão", "seta_mais": "Adicionar seta",
         "marca": "Marca da peça", "nota_associativa": "Nota associativa", "marca_furos": "Marca de furos", "texto": "Texto", "texto_linha": "Texto com linha",
         "nivel": "Nível", "revisao": "Revisão", "marca_corte": "Marca de corte", "marca_detalhe": "Marca de detalhe", "vista_detalhe": "Vista de detalhe",
         "criar_corte": "Criar corte", "criar_vista": "Criar vista", "mover_vista": "Mover vista",
@@ -40,10 +43,14 @@ FERRAMENTAS = {
     "linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "poligono": "Polígono", "circulo": "Círculo", "arco": "Arco",
     "hachura": "Hachura", "hachura_contorno": "Hachura por contorno", "hachura_retangulo": "Hachura retangular", "mover": "Mover", "copiar": "Copiar",
     "rodar": "Rodar", "espelhar": "Espelhar", "escalar": "Escalar"}
-DADOS_DA_PECA = (("Marca", "<marca>"), ("Tipo", "<tipo>"), ("Solda", "<solda>"), ("Conjunto", "<conjunto>"), ("Quantidade", "<quantidade>"), ("Peso", "<peso>"))
+DADOS_DA_PECA = (("Marca", "<marca>"), ("Espessura", "<espessura>"), ("Dimensão", "<dimensao>"), ("Comprimento", "<comprimento>"), ("Aço", "<aco>"),
+                 ("Tipo", "<tipo>"), ("Solda", "<solda>"), ("Conjunto", "<conjunto>"), ("Quantidade", "<quantidade>"), ("Peso", "<peso>"))
+TAGS = tuple(M + n for n in ("Marca da peça", "Espessura da peça", "Dimensão da peça", "Marca e dimensão"))
+SOLDAS_PRONTAS = tuple(M + n for n in ("Solda de filete", "Filete dos dois lados", "Filete em todo o contorno", "Solda de meio V", "Solda em V"))
 COM_TEXTO = {M + "Texto": "Texto", M + "Texto com linha": "Texto com linha", M + "Nível": "Nível", M + "Nota associativa": "Nota associativa"}
 COM_NUMERO = {M + "Vista de detalhe": ("fator", "Ampliação da vista (vezes)", 2.0, 1.1, 20.0, 1), M + "Dividir linha": ("partes", "Em quantas partes", 2, 2, 200, 0),
               M + "Cópia paralela": ("distancia", "Distância em mm (0: pelo segundo clique)", 0.0, 0.0, 100000.0, 1),
+              M + "Filete em corte": ("perna", "Perna do filete (mm)", 6.0, 1.0, 100.0, 1),
               M + "Arredondar canto": ("raio", "Raio em mm (0: só fecha o canto)", 0.0, 0.0, 10000.0, 1)}
 
 
@@ -65,17 +72,23 @@ def ribbon_da_metalica(extra=()):
     editar_cota = GrupoRibbon("Editar cota", (p("cota_mais", "Adicionar ponto", "cota_ponto_mais"), p("cota_menos", "Remover ponto", "cota_ponto_menos"),
                                               p("cota_linha", "Mover linha", "cota_mover_linha"), p("cota_combinar", "Combinar", "cota_combinar")))
     solda = GrupoRibbon("Solda", (g("solda", "Símbolo", "simbolo_solda"), g("solda_modelo", "Do modelo", "solda_do_modelo"),
-                                  p("soldas_todas", "Soldas de todas as peças", "marcar_todas")))
-    marcas = GrupoRibbon("Marcas", (g("marca", "Marca da peça", "marca_da_peca"), p("marcar_todas", "Marcar todas as peças", "marcar_todas"),
-                                    p("arrumar", "Arrumar marcas", "arrumar_marcas"), p("marca_furos", "Marca de furos", "marca_furos")))
-    textos = GrupoRibbon("Textos", (g("texto", "Texto", "texto_moldura"), p("texto_linha", "Texto com linha", "chamada"),
-                                    p("nota_associativa", "Nota associativa", "nota_associativa"), p("nivel", "Nível", "nivel_vista"),
-                                    p("revisao", "Revisão", "triangulo_revisao")))
+                                  p("soldas_todas", "Do modelo em todas", "marcar_todas"), p("solda_filete", "Filete", "solda_filete"),
+                                  p("solda_dois_lados", "Filete dos dois lados", "solda_dois_lados"), p("solda_contorno", "Filete no contorno", "solda_contorno"),
+                                  p("solda_meio_v", "Meio V", "solda_meio_v"), p("solda_v", "Em V", "solda_v"),
+                                  p("solda_cordao", "Cordão", "solda_cordao"), p("solda_corte", "Filete em corte", "solda_corte")))
+    tags = GrupoRibbon("Tags da peça", (g("marca", "Marca da peça", "marca_da_peca"), g("tag_espessura", "Espessura", "tag_espessura"),
+                                        g("tag_dimensao", "Dimensão", "tag_dimensao"), p("tag_marca_dimensao", "Marca e dimensão", "tag_marca_dimensao"),
+                                        p("nota_associativa", "Nota com dados", "nota_associativa"), p("marca_furos", "Marca de furos", "marca_furos")))
+    textos = GrupoRibbon("Texto livre", (g("texto_linha", "Texto com linha", "chamada"), p("texto", "Texto", "texto_moldura"),
+                                         p("nivel", "Nível", "nivel_vista"), p("revisao", "Revisão", "triangulo_revisao")))
+    chamadas = GrupoRibbon("Organizar", (p("seta_mais", "Adicionar seta", "seta_mais"), p("arrumar", "Arrumar tags", "arrumar_marcas"),
+                                         p("marcar_todas", "Marcar todas as peças", "marcar_todas")))
     vistas = GrupoRibbon("Vistas", (g("criar_corte", "Criar corte", "vista_corte"), g("criar_vista", "Criar vista", "vista3d"),
                                     g("vista_detalhe", "Vista de detalhe", "vista_detalhe"), p("mover_vista", "Mover vista", "mover"),
                                     p("marca_corte", "Marca de corte", "plano_corte"), p("marca_detalhe", "Marca de detalhe", "chamada_detalhe")))
     modelo = GrupoRibbon("Modelo", (g("refazer_modelo", "Refazer do modelo", "vista_atualizar"),))
-    anotar = AbaRibbon("Cotas e anotações", (historico, cotas, editar_cota, solda, marcas, textos, vistas, modelo))
+    anotar = AbaRibbon("Cotas e vistas", (historico, cotas, editar_cota, vistas, modelo))
+    tags_e_solda = AbaRibbon("Tags e solda", (historico, tags, textos, chamadas, solda))
     desenhar = AbaRibbon("Desenho", (
         historico,
         GrupoRibbon("Linhas", (g("linha", "Linha", "linha"), g("polilinha", "Polilinha", "polilinha"), g("retangulo", "Retângulo", "retangulo"),
@@ -96,7 +109,7 @@ def ribbon_da_metalica(extra=()):
         GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
         GrupoRibbon("Níveis", (g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"), g("apagar_nivel", "Apagar nível", "apagar"),
                                p("levar_ao_nivel", "Levar ao nível", "camadas")))))
-    return Ribbon((Etapa(1, "Editor", "armaduras", (anotar, desenhar, modificar)),), exibir, ())
+    return Ribbon((Etapa(1, "Editor", "armaduras", (anotar, tags_e_solda, desenhar, modificar)),), exibir, ())
 
 
 class PropriedadesMetalica(PainelPropriedades):
@@ -146,6 +159,7 @@ class PropriedadesMetalica(PainelPropriedades):
             return
         if d.tipo == "Solda":
             self._rotulo("Solda", sm.descricao(d.conteudo))
+            self._setas(d)
         elif d.tipo == "Marca":
             if "\n" in d.texto:
                 self._rotulo("Texto", d.texto)
@@ -158,6 +172,7 @@ class PropriedadesMetalica(PainelPropriedades):
             m.currentTextChanged.connect(lambda t: self._anotacao(o.id, conteudo={**d.conteudo, "moldura": t}))
             self.form.addRow("Moldura", m)
             self.campos["moldura"] = m
+            self._setas(d)
         elif d.modo_cota == cm.MODO:
             self._rotulo("Medida", cm.medida(self.vista.doc, d))
             self._campo_de_texto(o, False)
@@ -165,6 +180,11 @@ class PropriedadesMetalica(PainelPropriedades):
             return
         self._altura(o)
         self._botao_de_propriedades(o.id)
+
+    def _setas(self, d) -> None:
+        if len(d.pontos) > 1:
+            n = sm.setas(d)
+            self._rotulo("Linha", f"{n} seta{'s' if n > 1 else ''}" + (f", {k} dobra{'s' if k > 1 else ''}" if (k := len(sm.dobras(d))) else ""))
 
     def _campo_de_texto(self, o, obrigatorio: bool) -> None:
         w = QLineEdit(o.anotacao.texto)
@@ -339,7 +359,13 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
                 return None
             self._numeros[nome] = v
             return {chave: v}
-        return {"moldura": self.moldura, "altura": self.altura} if nome == M + "Marca da peça" else {}
+        if nome in SOLDAS_PRONTAS:
+            return {"tamanho": self._ultima_perna(), "altura": self.altura}
+        return {"moldura": self.moldura, "altura": self.altura} if nome in TAGS else {}
+
+    def _ultima_perna(self) -> str:
+        q = (self.ultima_solda or {}).get("abaixo") or {}
+        return q.get("tamanho") if q.get("tipo") == "Filete" and q.get("tamanho") else "6"
 
     def _opcoes_da_vista(self, nome: str) -> dict | None:
         peca = self.peca_do_modelo()
@@ -361,9 +387,15 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             self.abrir_propriedades(ident)
         elif acao == "arrumar":
             self.vista.comando_documento(me.arrumar_marcas, [ident])
+        elif acao == "tirar_seta":
+            self.vista.comando_documento(fm.sem_a_seta, ident, self.vista._ultimo_ponto or (0.0, 0.0))
+        elif acao == "endireitar":
+            self.vista.comando_documento(fm.sem_dobras, ident)
         elif acao == "apagar":
             self.apagar_selecao()
         else:
+            if acao == "Adicionar seta":                     # a clicada, mesmo com outras escolhidas
+                self.vista.selecionar([ident])
             self.usar({"mover": "Mover", "copiar": "Copiar"}.get(acao, M + acao))
 
     # --- propriedades -------------------------------------------------------------------------------------------------
@@ -382,7 +414,8 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         d = o.anotacao
         if d is not None and d.tipo == "Solda":
             r = self.perguntar_solda(d.conteudo, d.altura_texto, False)
-            return r is not None and self.vista.comando_documento(cd.editar_anotacao, ident, conteudo=r[0], altura_texto=r[1])
+            setas = {k: v for k, v in d.conteudo.items() if k == "setas"}
+            return r is not None and self.vista.comando_documento(cd.editar_anotacao, ident, conteudo={**r[0], **setas}, altura_texto=r[1])
         if cm.corrente_de(doc, ident) is not None:
             return self._propriedades_da_cota(ident)
         if o.conjunto.startswith(cm.MARCA) and (d is None or d.tipo != "Marca"):
@@ -392,6 +425,8 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
                 r = self.perguntar_marca("Marca", m.texto, m.conteudo["moldura"], m.altura_texto, (), False)
                 if r is None:
                     return False
+                if r["texto"] != m.texto:
+                    m.conteudo.pop("modelo", None)
                 m.texto, m.altura_texto, m.conteudo = r["texto"], r["altura"], {**m.conteudo, "moldura": r["moldura"]}
                 feito = self.vista.executar(dif)
                 self.vista.selecionar([dif.criados[0].id])
@@ -401,12 +436,35 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             return r is not None and self.vista.comando_documento(cd.editar_anotacao, ident, texto=r["texto"], altura_texto=r["altura"])
         if d is not None and d.tipo in ("Marca", "Texto"):
             marca = d.tipo == "Marca"
+            if marca and d.conteudo.get("origem") == "peca" and len(d.pontos) > 1:
+                return self._propriedades_da_tag(ident, d)
             r = self.perguntar_marca("Marca" if marca else "Texto", d.texto, (d.conteudo or {}).get("moldura", sm.MOLDURAS[0]) if marca else sm.MOLDURAS[0],
                                      d.altura_texto, (), False, marca)
             return r is not None and self.vista.comando_documento(cd.editar_anotacao, ident, texto=r["texto"], altura_texto=r["altura"],
                                                                   **({"conteudo": {**d.conteudo, "moldura": r["moldura"]}} if marca else {}))
         self.mensagem.setText("Escolha uma cota, uma marca, um texto ou um símbolo de solda")
         return False
+
+    def _propriedades_da_tag(self, ident: str, d) -> bool:
+        """A tag que lê da peça se edita pelo modelo dela: «e = <espessura>»."""
+        doc, modelo = self.vista.doc, d.conteudo.get("modelo") or ""
+        try:
+            era = fm.lida_no_ponto(doc, d, tuple(d.pontos[0])) if modelo else None
+            peca = era[1] if era else fm.peca_apontada(doc, tuple(d.pontos[0]))
+            modelo = modelo if era else ""                   # o texto foi trocado à mão
+        except cd.ComandoRecusado:
+            peca, modelo = None, ""
+        r = self.perguntar_marca("Tag da peça", modelo or d.texto, d.conteudo.get("moldura", sm.MOLDURAS[0]), d.altura_texto, DADOS_DA_PECA if peca else (), False)
+        if r is None:
+            return False
+        conteudo, texto = {**{k: v for k, v in d.conteudo.items() if k != "modelo"}, "moldura": r["moldura"]}, r["texto"]
+        if peca and "<" in texto:
+            try:
+                conteudo["modelo"], texto = texto, fm.texto_associado(doc, texto, peca)
+            except cd.ComandoRecusado as recusa:
+                self.mensagem.setText(str(recusa)[0].upper() + str(recusa)[1:])
+                return False
+        return self.vista.comando_documento(cd.editar_anotacao, ident, texto=texto, altura_texto=r["altura"], conteudo=conteudo)
 
     def _propriedades_da_cota(self, ident: str) -> bool:
         doc = self.vista.doc

@@ -649,7 +649,8 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
     ys = [q[1] for w in f.objetos[antes:] for q in _pontos(w)] + [Y(caixa[1])]
     direita_, fundo = max(xs) + 8.0 * mm, min(ys)
     c.projecao = projecao(f"corte {c.nome}", direita, cima, (x0, y0), (X(caixa[0]), Y(caixa[1]), X(caixa[2]), Y(caixa[3])), [[desde, len(f.objetos)]],
-                          **({} if c.eixos else {"plano": round(float(c.plano), 1), "sentido": c.sentido}))
+                          **({} if c.eixos else {"plano": round(float(c.plano), 1), "sentido": c.sentido,
+                                               "corpos": [k for k, q in enumerate(d.corpos) if q.tipo == pd.PERFIL or any(q is z for z in c.corpos)]}))
     f.em(0.0, 0.0)
     return direita_, fundo
 
@@ -882,9 +883,35 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                      elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
                      pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True} if simples else {}),
                      **({"pecas_no_desenho": p} if (p := [x for v, _qual in vistas for x in v.pecas(simbolos)]) else {}), escala_gerada=esc, ancoras=ancoras(d),
+                     dados_das_pecas=dados_das_pecas(o, d, peca),
                      projecoes=[*(v.projecao(qual if qual == "alma" else f"mesa {k}", fs) for k, ((v, qual), fs) in enumerate(zip(vistas, faixas))),
                                 *(c.projecao for c in lista if c.projecao is not None)])
     return doc, (x1 - x0) / mm, (y1 - y0) / mm, esc
+
+
+def _medidas(c) -> dict:
+    """Da chapa, o que as tags leem."""
+    maior, menor = max(c.largura, c.altura), min(c.largura, c.altura)
+    return {"espessura": _mm(c.t), "dimensao": f"{_mm(menor)} × {_mm(maior)} × {_mm(c.t)}", "comprimento": _mm(maior), "aco": c.aco}
+
+
+def _do_perfil(nome: str, aco: str, comprimento: float) -> dict:
+    p = pf.catalogo().get(nome)
+    paredes = [] if p is None else [_mm(p.tw)] if abs(p.tw - p.tf) < 0.005 or not p.tf else [f"alma {_mm(p.tw)}", f"mesa {_mm(p.tf)}"]
+    return {"espessura": " / ".join(paredes), "dimensao": nome, "comprimento": _mm(comprimento), "aco": aco}
+
+
+def dados_das_pecas(o, d: Desenho, peca) -> dict:
+    """MET.30c: {marca: espessura, dimensão, comprimento e aço} do que está no desenho, para as tags; «»: o perfil da peça."""
+    das_chapas = {marca: c for c, marca in o.f.chapas.items()}
+    saida = {n: _medidas(das_chapas[n]) for n in dict.fromkeys(d.nomes) if n in das_chapas}
+    if not isinstance(peca, px.Exata):
+        return {**saida, "": _do_perfil(peca.perfil, peca.aco, peca.comprimento)}
+    perfis = {id(p): _do_perfil(c.nome, c.aco, c.comprimento) for p, c in peca.geometria.perfis}
+    for k, (corpo, nome) in enumerate(zip(d.corpos, d.nomes)):
+        if (dados := perfis.get(id(corpo.dados))) is not None:
+            saida[nome or (f"#{k}" if k else "")] = dados
+    return saida
 
 
 def _lista_de_soldas(c) -> list:
@@ -1001,7 +1028,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     inteira = [[0, da_dobra], [depois, len(f.objetos)]]
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),
                       projecoes=[projecao("chapa", ES, EU, (0.0, 0.0), (0.0, 0.0, L / 1000, H / 1000), inteira)],
-                      escala_gerada=f.escala, ancoras=ancoras_da_chapa(c, marca),
+                      escala_gerada=f.escala, ancoras=ancoras_da_chapa(c, marca), dados_das_pecas={"": _medidas(c)},
                       **({"elementos": ids} if (ids := [i for i, q in o.f.formas_do_modelo.items() if q == c]) else {}))
 
 

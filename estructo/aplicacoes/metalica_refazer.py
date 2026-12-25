@@ -27,6 +27,7 @@ from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
 from estructo.desenho import documento as dd
 from estructo.desenho import projecao_metalica as pj
+from estructo.desenho import simbolos_metalica as sm
 
 DESCRICAO = "Refazer do modelo"
 PERTO = 1.0                                                 # mm da peça: o ponto está na chapa, no furo ou na ponta do perfil
@@ -324,7 +325,9 @@ class _Mao:
             a = d.pontos[0]
             q = self._leva(a, o)
             self._dados_da_peca(d, a, q)
-            d.pontos = [(q[0] + (x - a[0]) * self.mapa.fator, q[1] + (y - a[1]) * self.mapa.fator) for x, y in d.pontos]
+            outras = [self._leva(p, o) for p in d.pontos[1:sm.setas(d)]] if d.conteudo else []
+            resto = [(q[0] + (x - a[0]) * self.mapa.fator, q[1] + (y - a[1]) * self.mapa.fator) for x, y in d.pontos[1 + len(outras):]]
+            d.pontos = [q, *outras, *resto]
             return o
         return pj.deslocado(o, *self.mapa.desvio(_centro(o)))
 
@@ -363,11 +366,20 @@ class _Mao:
         folga = 1.0 * self.novo.escala / 1000.0
         x, y = fm.peca_no_ponto(self.mapa.velho, antes, folga), fm.peca_no_ponto(self.novo, depois, folga)
         if d.tipo == "Solda":
-            if x and y and y.get("solda") and d.conteudo == x.get("solda"):
-                d.conteudo = copy.deepcopy(y["solda"])
+            setas = {k: v for k, v in d.conteudo.items() if k == "setas"}
+            if x and y and y.get("solda") and {k: v for k, v in d.conteudo.items() if k != "setas"} == x.get("solda"):
+                d.conteudo = {**copy.deepcopy(y["solda"]), **setas}
             return
         if d.conteudo.get("origem") != "peca":
             return
+        if modelo := d.conteudo.get("modelo"):               # MET.30c: a tag que ainda diz o que leu da peça lê de novo
+            era, agora = fm.lida_no_ponto(self.mapa.velho, d, antes), fm.pecas_no_ponto(self.novo, depois)
+            try:
+                if era is not None and (agora or era[0] < 0):
+                    d.texto = fm.texto_associado(self.novo, modelo, fm.da_folha(self.novo) if era[0] < 0 else agora[min(era[0], len(agora) - 1)])
+                    return
+            except cd.ComandoRecusado:                       # desenho de antes dos dados: troca o que der, como abaixo
+                pass
         pares = [(fm.texto_associado(self.mapa.velho, f"<{c}>", x or {}), fm.texto_associado(self.novo, f"<{c}>", y or {})) for c in ("solda", "peso", "conjunto")]
         if x and y:
             pares.append((x["marca"], y["marca"]))

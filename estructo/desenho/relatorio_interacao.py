@@ -285,7 +285,7 @@ def _base_em_planta(modelo, e, largura: float, alto: float = 230.0):
         nx_, ny_ = -(by - ay) / c * v.b * esc / 2.0, (bx - ax) / c * v.b * esc / 2.0
         for sinal in (1.0, -1.0):
             d.add(Line(ax + sinal * nx_, ay + sinal * ny_, bx + sinal * nx_, by + sinal * ny_, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=0.8))
-        d.add(String(bx + 4 if abs(bx - ax) > abs(by - ay) else bx, by - 2.5 if abs(bx - ax) > abs(by - ay) else by + 8, v.nome, fontName=negrito, fontSize=7.5,
+        d.add(String(bx + 14 if abs(bx - ax) > abs(by - ay) else bx, by - 2.5 if abs(bx - ax) > abs(by - ay) else by + 8, v.nome, fontName=negrito, fontSize=7.5,
                      textAnchor="start" if abs(bx - ax) > abs(by - ay) else "middle", fillColor=HexColor(mp.COR_TEXTO)))
     caixas = []
     for nome, s in zip(e.pilares, dados.secoes):

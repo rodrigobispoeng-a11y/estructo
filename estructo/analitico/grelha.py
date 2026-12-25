@@ -211,8 +211,6 @@ def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float
 # como o TQS V26, que guarda nós da viga a 5 mm (obra-padrão, Piso 2, V8 em y = 2,800 e 2,805).
 # AT.2c (D-2295): distância entre a ponta da barra de viga e a estação do pilar para a ponta contar como apoio no pilar
 TOL_PONTA_PILAR = 0.005
-# AT.2c: trecho além do primeiro ou do último apoio mais longo que isto é balanço (a ponta da viga dentro do pilar não é)
-TOL_BALANCO = 0.30
 
 
 # VI.10b (D-1222, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
@@ -477,7 +475,7 @@ class _Gerador:
                 acima = cima[0] - self.z
         return abaixo, acima
 
-    def mola_g7(self, pilar, poli, r, eixo, s) -> ct.MolaLigacao:
+    def mola_g7(self, pilar, poli, r, eixo, s, *, da_fundacao: bool = False) -> ct.MolaLigacao:
         """S.2b2b-4 (D-183): molas G7 do apoio da viga no pilar, como o TQS V22 as grava no .GRE do Mod-Padrão
         (hipótese medida, 30 apoios conferidos na pasta privada; o CT-D1 confirma):
         - flexão da viga (giro em torno da horizontal perpendicular à viga): 4·E·(LEPMOL·bw)·d³/12·Σ(1/Lᵢ)/REDMOL,
@@ -490,10 +488,12 @@ class _Gerador:
         Viga inclinada em pilar retangular e pilar circular pelas cordas (S.3c-2, D-794, `_mola_g7_inclinada` e
         `_mola_g7_circular`); pilar poligonal (L, U, T) pelo retângulo Capo × Lapo das cordas no apoio (D-375,
         `_mola_g7_cordas`); os giros vão aos eixos globais por
-        K = k_t·t·tᵀ + k_n·n·nᵀ (t da viga, n perpendicular em planta)."""
+        K = k_t·t·tᵀ + k_n·n·nᵀ (t da viga, n perpendicular em planta).
+        `da_fundacao` (D-2297): `poli` é o contorno do bloco ou da sapata, tomado como a seção do pilar."""
         lepmol, redmol = self.p("grelha_lepmol"), self.p("grelha_redmol")
         texto = "G7: pilar fictício da largura da viga (fórmula medida no Mod-Padrão, D-183; E do material, G04)"
-        abaixo, acima = self.lances(pilar, fundacao=True)
+        # o bloco tem sempre o lance fictício, também na planta que não é a mais baixa (hipótese: só a mais baixa foi medida)
+        abaixo, acima = (self.p("grelha_lance_fundacao"), None) if da_fundacao else self.lances(pilar, fundacao=True)
         if not abaixo:
             self.aviso("K3-G7-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta ou seção variando; mola G7 sem "
                        "fórmula", pilar.id)
@@ -501,7 +501,7 @@ class _Gerador:
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
         t = _direcao_em(eixo, s) or (1.0, 0.0)
         n = (-t[1], t[0])
-        if getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
+        if not da_fundacao and getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
             return self._mola_g7_circular(pilar, poli, r, t, _ponto_em(eixo, s), soma, abaixo, texto, lepmol, redmol)
         inclinada = _inclinacao_no_retangulo(poli, t)
         if inclinada is not None:
@@ -982,6 +982,84 @@ class _Gerador:
                     self.zonas[v.id].append((s0, s1, s, no))
                     self.zona_pilar.setdefault((v.id, pilar.id), []).append((s0, s1))
                     self.estacoes[v.id].append((min(max(s, s0), s1), "pilar", False))   # a viga que passa pelo pilar apoia nele
+        if not self.nivel:                               # como o pórtico: a fundação está na cota da planta
+            self._pontas_nas_fundacoes()
+
+    def _fundacoes_da_planta(self):
+        """(elemento, pilares dele na planta, contorno) dos blocos, sapatas e tubulões da planta (D-2297)."""
+        from estructo.modelo import blocos as mb, sapatas as ms, tubuloes as mt
+        na_planta = {pilar.id for pilar, _poli, _c in self.pilares}
+        saida = []
+        for elementos, contorno in ((getattr(self.pav, "blocos", ()), mb.contorno_na_planta),
+                                    (getattr(self.pav, "sapatas", ()), ms.contorno_na_planta),
+                                    (getattr(self.pav, "tubuloes", ()), mt.contorno_na_planta)):
+            for f in elementos:
+                ids = [i for i in (f.pilares if isinstance(f.pilares, list) else []) if i in na_planta]
+                poli = contorno(f) if ids else []
+                if len(poli) >= 3:
+                    saida.append((f, ids, poli))
+        return saida
+
+    def _pontas_nas_fundacoes(self) -> None:
+        """D-2297 (OBRA-8, 00-TOPO-FUND, FOR0002M.GRE do TQS V26): a ponta da viga que cai no contorno de um bloco,
+        sapata ou tubulão da planta, sem pilar dele no caminho, apoia na grelha, no pilar da fundação mais perto (a carga
+        vai a ele, como a D-1853 já faz no pórtico). A mola é a G7 com o contorno da fundação no lugar da seção do
+        pilar e o lance fictício de 1 m: no bloco de 3,90 × 5,40 m do P13 o .GRE traz UZ = E·21,06/1,0 = 6,713e7 tf/m,
+        giro em torno da viga E·3,90·5,40³/12 = 1,631e8 e flexão E·0,25·3,90³/12 = 3,939e6 tf·m/rad. O apoio fica a 0,3·h para dentro da fundação (a regra do trecho rígido
+        da D-2031, NBR 6118, 14.6.2.1): a V13, com h = 0,60 e a ponta em x = 33,008, tem o nó 799 em 32,828. Sem isso
+        a viga entre dois blocos ficava sem apoio nenhum (K3-SEM-APOIO) e a planta inteira fora do pórtico."""
+        self.apoiadas_na_fundacao: dict = {}             # id da fundação → (contorno, vigas com a ponta apoiada nela)
+        por_id = {}
+        for pilar, poli, c in self.pilares:
+            por_id.setdefault(pilar.id, (pilar, poli, c))
+        fundacoes = self._fundacoes_da_planta()
+        if not fundacoes:
+            return
+        no_pilar = {v.id: {pid for vid, pid in self.zona_pilar if vid == v.id} for v, _r, _e in self.vigas}
+
+        def candidatas(v, r, eixo, s_p):
+            """As fundações em que a ponta cai, sem apoio da viga num pilar delas."""
+            if self.zona(v.id, s_p) is not None:
+                return []
+            q = _ponto_em(eixo, s_p)
+            return [(f, ids, poli) for f, ids, poli in fundacoes if not no_pilar[v.id] & set(ids)
+                    and (pg.ponto_no_poligono(q, poli) != pg.FORA or _distancia_poligono(q, poli) <= float(r.b) / 2 + 1e-3)]
+        pontas = [(v, r, eixo, s_p, fora, achadas) for v, r, eixo in self.vigas
+                  for s_p, fora in ((0.0, -1.0), (pg.comprimento(eixo), 1.0)) if (achadas := candidatas(v, r, eixo, s_p))]
+        chegam = defaultdict(set)                        # fundação → vigas com a ponta nela
+        for v, _r, _eixo, _s, _fora, achadas in pontas:
+            for f, _ids, _poli in achadas:
+                chegam[f.id].add(v.id)
+        for v, r, eixo, s_p, fora, achadas in pontas:
+            q = _ponto_em(eixo, s_p)
+            # a ponta que chega ao meio de outra viga apoia nela, não no bloco; a que termina no mesmo bloco não a segura
+            achadas = [x for x in achadas if not any(
+                outra.id != v.id and outra.id not in chegam[x[0].id]
+                and pg.distancia_ponto_segmento(q, a, b) <= float(ro.b) / 2 + 1e-3
+                and min(math.dist(q, eo[0]), math.dist(q, eo[-1])) > float(ro.b) / 2 + 1e-3
+                for outra, ro, eo in self.vigas for a, b in zip(eo, eo[1:]))]
+            if not achadas:
+                continue
+            _d, _nome, i, id_f, poli_f = min((math.dist(q, por_id[i][2]), por_id[i][0].nome, i, f.id, poli)
+                                            for f, ids, poli in achadas for i in ids)
+            pilar, _poli, c = por_id[i]
+            indep, _laje, molas = self.modo_apoio(pilar)
+            s = s_p
+            if indep and self.p("grelha_apoio_alem_do_desenho") >= 0.5 and self.p("grelha_trecho_rigido_vigas") >= 0.5:
+                s += fora * self.p("grelha_trecho_rigido_fracao_h") * secao_em(secoes_ao_longo(r), s_p)[1]
+            origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_viga_grelha")
+            t, cf = _direcao_em(eixo, s_p) or (1.0, 0.0), pg.centroide(poli_f)
+            pelo_centro = [(cf[0] - t[0], cf[1] - t[1]), (cf[0] + t[0], cf[1] + t[1])]
+            regra = self.mola_g7(pilar, poli_f, r, pelo_centro, 1.0, da_fundacao=True) \
+                if indep and self.mola_calculada(pilar) else None
+            no = self.no(*_ponto_em(eixo, s), origem, apoio=f"{v.id}|{pilar.id}|fundacao{fora:+g}")
+            self.vinculo(no, origem, regra, molas)
+            self.zonas[v.id].append((s_p, s_p, s, no))
+            self.zona_pilar.setdefault((v.id, pilar.id), []).append((s_p, s_p))      # duas vigas no mesmo bloco: sem elo
+            self.apoiadas_na_fundacao.setdefault(id_f, (poli_f, set()))[1].add(v.id)
+            self.estacoes[v.id].append((s_p, "pilar", False))
+            self.aviso("K3-APOIO-NA-FUNDACAO", f"{v.nome}: ponta sobre a fundação do {pilar.nome}, a "
+                       f"{math.dist(q, c):.2f} m dele; apoia nele (como o TQS, D-2297)", pilar.id)
 
     def _ponta_alem_do_desenho(self, pilar, poli, r, eixo, c, s0, s1, s) -> float:
         """D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a PONTA do eixo que fica na face do pilar
@@ -1098,6 +1176,9 @@ class _Gerador:
                         continue                  # dentro do pilar: cada viga vai ao seu apoio
                     if self._na_zona_dos_dois(ponto, (va.id, ea), (vb.id, eb)):
                         continue                  # D-1223: encostado na face, as duas já apoiam no mesmo pilar
+                    if any({va.id, vb.id} <= vigas and pg.ponto_no_poligono(ponto, poli) != pg.FORA
+                           for poli, vigas in getattr(self, "apoiadas_na_fundacao", {}).values()):
+                        continue                  # D-2297: as duas pontas no mesmo bloco, como dentro do pilar
                     nos = []
                     for v, r, eixo, outra in ((va, ra, ea, vb), (vb, rb, eb, va)):
                         s = _abscissa(eixo, ponto)
@@ -4932,15 +5013,31 @@ class _Gerador:
         explicitos = self._flexao_explicita(v, apoios, comprimento)
         if f >= 1.0 and not explicitos:
             return
+        # D-2296: há balanço quando existe barra além do apoio extremo, mesmo de poucos centímetros (com o f, o giro livre
+        # da passada elástica deixava essa barra solta e a grelha parava em mecanismo). A viga desenhada até o fundo de um
+        # pilar largo não tem barra além do apoio e não é balanço (OBRA-8, V6 no P-parede, apoio a 0,755 m da ponta)
+        intervalos = self._barras_da_viga(v, k0)
+
+        def no_eixo(s):              # D-2297: o apoio além da ponta desenhada (D-2031, bloco) tem s fora do eixo, e a
+            return min(max(s, 0.0), comprimento)             # estação dele é a ponta
         balanco = set()
-        if apoios[0] > TOL_BALANCO:
+        if any(no_eixo(s1) <= apoios[0] + TOL_PONTA_PILAR for _k, _s0, s1 in intervalos):
             balanco.add(apoios[0])
-        if apoios[-1] < comprimento - TOL_BALANCO:
+        if any(no_eixo(s0) >= apoios[-1] - TOL_PONTA_PILAR for _k, s0, _s1 in intervalos):
             balanco.add(apoios[-1])
-        for k, s0, s1 in self._barras_da_viga(v, k0):
+        # D-2298: no pilar largo a barra começa no fim do trecho rígido (face menos 0,3·h), longe da estação do apoio; no
+        # .GRE do TQS o f do critério está nessa ponta (OBRA-8, FOR0003M.GRE, V6 no P-parede: barra 16, em x = 29,228)
+        do_rigido = {}
+        for no, x in ((z[3], min(max(z[2], z[0]), z[1])) for z in self.zonas.get(v.id, ())):
+            for b in self.barras[k0:]:
+                if b.tipo == "elo_rigido" and b.no_i == no and b.origem and b.origem[0].motivo == "trecho_rigido_viga" \
+                        and b.origem[0].elemento_id == v.id:
+                    do_rigido[b.no_j] = x
+        for k, s0, s1 in intervalos:
             campos = {}
             for ponta, s_p, lado in ((0, s0, "inicio"), (1, s1, "fim")):
-                x = next((a for a in apoios if abs(s_p - a) <= TOL_PONTA_PILAR), None)
+                s_d = do_rigido.get(self.barras[k].no_j if ponta else self.barras[k].no_i, no_eixo(s_p))
+                x = next((a for a in apoios if abs(s_d - a) <= TOL_PONTA_PILAR), None)
                 libs = self.barras[k].liberacoes_j if ponta else self.barras[k].liberacoes_i
                 if x is None or libs[4]:
                     continue

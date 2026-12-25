@@ -135,6 +135,6 @@ def test_faixa_macica_vai_ate_a_ponta_livre_da_laje():
 
     livre = ponta([_ret(25.585, 25.935, 10.0, 15.0)])         # a viga acaba antes das pontas do contorno
     assert livre == 25.585
-    assert g._tiras_do_macico_de_borda(26.78 - livre, 0.62) == pytest.approx([0.60, 0.595])
+    assert [b for _c, b in g._barras_da_faixa_larga(26.78 - livre, 0.15)] == pytest.approx([0.60, 0.595])
     assert ponta([_ret(25.585, 25.935, 20.0, 26.0)]) is None  # a ponta está sobre a viga
     assert ponta([]) is None                                  # laje lisa: a face é a do pilar

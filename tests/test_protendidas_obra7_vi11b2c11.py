@@ -135,13 +135,13 @@ def test_rpu_sobre_viga_protendida_tira_o_momento_da_viga():
     assert max(abs(v) for v in armada.total[i]) < 0.01 * max(esperado)      # a viga armada não entra
 
 
-# ---------------------------------------------------------------- D-2666
+# ---------------------------------------------------------------- D-2666 (regra juntada à D-2995: 4·bw, bw médio 0,15)
 @pytest.mark.parametrize("w, larguras", [       # medidos no FOR####M.GRE do TQS da OBRA-7 (fôrma de 0,61)
     (0.59, [0.59]), (0.66, [0.66]), (0.70, [0.60, 0.10]), (0.92, [0.60, 0.32]), (0.96, [0.60, 0.36]),
     (1.22, [0.60, 0.62]), (1.78, [0.60, 0.60, 0.58])])
 def test_tiras_da_faixa_macica_de_borda(w, larguras):
     from estructo.analitico import grelha
-    assert grelha._tiras_do_macico_de_borda(w, 0.61) == pytest.approx(larguras)
+    assert [b for _c, b in grelha._barras_da_faixa_larga(w, 0.15)] == pytest.approx(larguras)
 
 
 def test_faixa_macica_larga_na_grelha():

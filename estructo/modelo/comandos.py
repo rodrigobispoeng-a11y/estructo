@@ -280,6 +280,10 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
     depois = copy.deepcopy(obj)
     for nome, valor in campos.items():
         setattr(depois, nome, copy.deepcopy(valor))
+    if tipo == "Viga" and depois.perfil:                # MET.20b: a seção da viga de aço é a do perfil
+        if "perfil" not in campos and {"b", "h", "secoes_trecho"} & set(campos):
+            raise ComandoRecusado(f"{obj.nome}: a seção é a do perfil {depois.perfil}; troque o perfil")
+        el.sincronizar_perfil(depois)
     if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
         from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
         depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)

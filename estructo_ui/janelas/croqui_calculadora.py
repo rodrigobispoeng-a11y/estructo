@@ -652,7 +652,7 @@ class FiguraElemento(Croqui):
     Aplicar). Pilar: a seção em planta (b em x, h em y; circular com Ø = b). Viga: a seção transversal (b × h)."""
 
     TIPOS = ("pilar", "viga")
-    CAMPOS = ("b", "h", "forma", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
+    CAMPOS = ("b", "h", "forma", "perfil_familia", "perfil", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
               "peca_hi", "peca_mi", "peca_macico", "peca_lado", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b")
 
     def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
@@ -668,7 +668,15 @@ class FiguraElemento(Croqui):
         self.valores = dict(valores)
         self.update()
 
+    def _perfil(self):
+        """MET.20b: o perfil de aço escolhido na tela; None no concreto."""
+        from estructo.modelo.perfis_metalicos import catalogo
+        nome = self.valores.get("perfil")
+        return catalogo().get(nome) if self.valores.get("perfil_familia") and isinstance(nome, str) else None
+
     def _medidas(self):
+        if (perfil := self._perfil()) is not None:
+            return perfil.b / 10, perfil.h / 10
         b, h = self.valores.get("b"), self.valores.get("h")
         if not isinstance(b, (int, float)) or not isinstance(h, (int, float)) or b <= 0 or h <= 0:
             return None
@@ -680,6 +688,8 @@ class FiguraElemento(Croqui):
             self.aviso = "Seção sem medidas (vários valores ou forma livre)"
             return None
         b, h = m
+        if self._perfil() is not None:
+            return QRectF(0, 0, b, h)
         if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
             h = b
         x = [u for poligono in self._capa(b, h) for u, _v in poligono]
@@ -689,6 +699,20 @@ class FiguraElemento(Croqui):
 
     def desenhar(self, p: QPainter) -> None:
         b, h = self._medidas()
+        if (perfil := self._perfil()) is not None:
+            from estructo.geometria.solidos import COR_ACO
+            from estructo.modelo.perfis_metalicos import contorno, vazio
+            caminho = QPainterPath()
+            for anel in (contorno(perfil), vazio(perfil)):
+                if anel:
+                    caminho.addPolygon(QPolygonF([self.tela(b / 2 + u * 100, h / 2 + v * 100) for u, v in [*anel, anel[0]]]))
+            p.setPen(QPen(self.cor("texto"), 1.2))
+            p.setBrush(QColor.fromRgbF(*COR_ACO))
+            p.drawPath(caminho)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            self.cota(p, (0, 0), (b, 0), f"{perfil.b:g} mm".replace(".", ","), afastamento=-16)
+            self.cota(p, (0, 0), (0, h), f"{perfil.h:g} mm".replace(".", ","), afastamento=18)
+            return
         if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
             p.setPen(QPen(self.cor("texto"), 1.6))
             p.setBrush(QBrush(self.cor("bloco_pilar")))

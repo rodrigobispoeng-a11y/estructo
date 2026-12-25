@@ -85,8 +85,11 @@ def sem_desenho(dados: dict) -> dict:
     from estructo.modelo.elementos import VIGA_PECA
     dados = {k: v for k, v in dados.items()
              if k not in CAMPOS_DE_DESENHO and not (k == "moldada_no_local" and v is False)
-             and not (k in VIGA_PECA and v == VIGA_PECA[k])
+             and not (k in VIGA_PECA and v == VIGA_PECA[k]) and not (k == "perfil" and v == "")       # MET.20b
              and not (k == "consolos" and not v)}                 # P.12e1c: a planta sem consolo, como antes dele
+    if isinstance(dados.get("lances"), list):                      # MET.20b: o lance de concreto, como antes do perfil
+        dados["lances"] = [{k: v for k, v in x.items() if k != "perfil" or v} if isinstance(x, dict) else x
+                           for x in dados["lances"]]
     if isinstance(dados.get("excecoes"), dict):
         dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in dados["excecoes"].items()}

@@ -90,6 +90,15 @@ class Prisma:
         return min(xs), min(ys), self.z0, max(xs), max(ys), self.z1
 
 
+COR_ACO = (0.47, 0.56, 0.66)              # MET.20b: vigas e pilares em perfil
+
+
+@dataclass(frozen=True)
+class PilarDeAco(Prisma):
+    """MET.20b: o lance em perfil de aço, com cor própria no 3D."""
+    cor: tuple = field(default=COR_ACO, kw_only=True)
+
+
 @dataclass(frozen=True)
 class SolidoMalha(Prisma):
     """Sólido dado pela malha fechada (objetos de volumetria, N.2): `contorno` é a silhueta em planta (caixa e
@@ -187,7 +196,27 @@ def contorno_do_pilar(pilar, lance, topo: bool = False) -> tuple[Ponto, ...]:
     return tuple((x + dx, y + dy) for x, y in esticar(base, (pilar.x, pilar.y), est))
 
 
+def _da_secao(pilar, lance, pontos) -> tuple[Ponto, ...]:
+    """Pontos da seção, dados a partir do centro da caixa b × h, na planta."""
+    fx, fy = _CANTOS[pilar.insercao]
+    c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
+    return tuple((pilar.x + (u - fx * lance.b) * c - (v - fy * lance.h) * s,
+                  pilar.y + (u - fx * lance.b) * s + (v - fy * lance.h) * c) for u, v in pontos)
+
+
+def _vazio_do_tubo(pilar, lance) -> tuple:
+    from estructo.modelo.perfis_metalicos import catalogo, vazio
+    p = catalogo().get(lance.perfil)
+    furo = vazio(p) if p is not None else []
+    return (_da_secao(pilar, lance, furo),) if furo else ()
+
+
 def _contorno_vertical(pilar, lance) -> tuple[Ponto, ...]:
+    if getattr(lance, "perfil", ""):                  # MET.20b: o perfil de aço, com a altura no y local
+        from estructo.modelo.perfis_metalicos import catalogo, contorno
+        p = catalogo().get(lance.perfil)
+        if p is not None:
+            return _da_secao(pilar, lance, contorno(p))
     if lance.poligono:
         return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
     if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U", "Em T"):
@@ -362,6 +391,10 @@ def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
             saida.append(_prisma_inclinado(edificio, p, lance, pav_id, indice, z0, z1))
             continue
         base = contorno_do_pilar(p, lance)
+        if lance.perfil:
+            saida.append(PilarDeAco(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, _anti_horario(base),
+                                    _vazio_do_tubo(p, lance), z0, z1))
+            continue
         saida.append(Prisma(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice,
                             _anti_horario(base), (), z0, z1))
     return saida

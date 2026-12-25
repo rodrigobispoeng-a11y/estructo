@@ -41,12 +41,55 @@ def _plantas(edificio: Edificio) -> tuple[tuple[str, str], ...]:
     return tuple((p.nome or "(sem nome)", p.id) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota))
 
 
-def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
+AJUDA_PERFIL = ("Perfil de aço do catálogo, com a altura no y local do pilar e a alma da viga em pé. Trocar a série e aplicar "
+                "refaz a lista, com o perfil de altura mais próxima. <b>Concreto</b>: a barra volta à seção b × h.")
+
+
+# campos da viga e do pilar que não dizem nada numa barra de aço
+SO_DO_CONCRETO = ("b", "h", "forma", "mesa", "mesa_largura", "viga_faixa", "retracao", "protensao", "cobrimento", "ambiente",
+                  "adaptacao_plastica", "simula_cortina", "acao_local", "acao_local_inversao", "fck", "pilar_parede",
+                  "nao_linearidade", "puncao_obrigatoria", "estaca_broca", "revestimento", "altura_fundacao")
+
+
+def _propriedades_do_perfil(edificio, objetos) -> tuple:
+    """MET.20b: a série e o perfil, no edifício metálico ou na barra que já tem perfil."""
+    from estructo.modelo import barras_de_aco as ba
+    from estructo.modelo.pre_moldado import e_metalico
+    nomes = [n for o in objetos if isinstance(n := o.get("perfil"), str)]
+    if not (edificio is not None and e_metalico(edificio)) and not any(nomes):
+        return ()
+    familias = [f for f in ba.FAMILIAS if any(ba.familia_de(n) == f for n in nomes)] or [ba.FAMILIAS[0]]
+    return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
+                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.FAMILIAS))),
+            Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
+                        opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f))))
+
+
+def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
+    """Com perfil, somem as medidas do concreto; sem ele, a lista de perfis."""
+    familia = valores.get("perfil_familia")
+    if familia is None or not isinstance(familia, str):
+        return set()
+    return set(SO_DO_CONCRETO) if familia else {"perfil"}
+
+
+def _familia_do_perfil(objeto) -> str:
+    from estructo.modelo.barras_de_aco import familia_de
+    return familia_de(objeto.get("perfil") or "")
+
+
+def _perfil_da_familia(objeto, familia: str) -> str:
+    from estructo.modelo.barras_de_aco import parecido
+    return parecido(objeto.get("perfil") or "", familia)
+
+
+def descricao_pilar(edificio: Edificio, objetos=()) -> DescricaoObjeto:
     plantas = _plantas(edificio) or (("(sem plantas)", ""),)
     return DescricaoObjeto("Pilar", "pilar", (
         Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
         Propriedade("planta_secao", "Seção na planta", "Seção", CALCULADO, calcular=lambda o: o.get("planta_secao")),
         Propriedade("escopo", "Alterar a seção em", "Seção", ESCOLHA, opcoes=ESCOPOS),
+        *_propriedades_do_perfil(edificio, objetos),
         Propriedade("b", "Dimensão b (Ø no circular)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
         Propriedade("h", "Dimensão h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
@@ -201,8 +244,12 @@ def _propriedades_da_peca() -> tuple:
     )
 
 
-def descricao_viga(edificio) -> DescricaoObjeto:
+def descricao_viga(edificio, objetos=()) -> DescricaoObjeto:
     """As propriedades da viga; no edifício pré-moldado, com a marca «Moldada no local» (PRE.4), a seção e o dente."""
+    if perfis := _propriedades_do_perfil(edificio, objetos):           # MET.20b
+        props = DESCRICAO_VIGA.propriedades
+        k = next(i for i, p in enumerate(props) if p.chave == "b")
+        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, *props[k:]))
     marca = _moldada_no_local(edificio)
     if not marca:
         return DESCRICAO_VIGA
@@ -359,13 +406,16 @@ class AtributosPilar(_NaOcorrencia):
         """AB.6 (06/12/2026): campos que não se aplicam à forma escolhida NA TELA (antes do Aplicar): as abas além das
         da forma (L e T têm 2, U tem 3, as outras nenhuma) e o canto do L fora do Em L. Só some da tela; nada se apaga."""
         forma = valores.get("forma")
+        de_aco = _ocultos_pelo_perfil(valores)
+        if "forma" in de_aco:
+            return de_aco | {f"aba{k}_{m}" for k in (1, 2, 3) for m in ("c", "e")} | {"canto_abas"}
         if not isinstance(forma, str):            # vários valores: mostra tudo
-            return set()
+            return de_aco
         n = el.FORMAS_COM_ABAS.get(forma, 0)
         ocultos = {f"aba{k}_{m}" for k in range(n + 1, 4) for m in ("c", "e")}
         if forma != "Em L":
             ocultos.add("canto_abas")
-        return ocultos
+        return ocultos | de_aco
 
     def _elemento(self):
         return self.pilar
@@ -376,6 +426,10 @@ class AtributosPilar(_NaOcorrencia):
             return lido
         if chave == "escopo":
             return self.escopo
+        if chave == "perfil":
+            return getattr(self._lance(), "perfil", "")
+        if chave == "perfil_familia":
+            return _familia_do_perfil(self)
         if chave[:3] == "aba" and chave[4:5] == "_":
             lance = self._lance()
             k, i = int(chave[3]) - 1, 0 if chave.endswith("_c") else 1
@@ -416,6 +470,11 @@ class AtributosPilar(_NaOcorrencia):
     def __setitem__(self, chave: str, valor: Any) -> None:
         if chave == "escopo":
             self.escopo = valor
+        elif chave in ("perfil", "perfil_familia"):
+            lance = self._lance()
+            if lance is not None:
+                nome = valor if chave == "perfil" else _perfil_da_familia(self, valor)
+                el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, perfil=nome)
         elif chave in ("b", "h"):
             lance = self._lance()
             if lance is not None:
@@ -2106,6 +2165,8 @@ class AtributosViga(_NaOcorrencia):
     def ocultos_para(valores: dict[str, Any]) -> set[str]:
         """PRE.4b: as medidas que a seção escolhida na tela não usa, e a peça inteira na viga moldada no local."""
         from estructo.geometria import secoes_pecas as sp
+        if "perfil_familia" in valores:
+            return _ocultos_pelo_perfil(valores)
         if valores.get("moldada_no_local") is True:
             return set(el.VIGA_PECA)
         usa = sp.MEDIDAS.get(valores.get("secao_peca"))
@@ -2122,13 +2183,29 @@ class AtributosViga(_NaOcorrencia):
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         lido = self._ler_na_ocorrencia(chave)
+        if chave == "perfil_familia":
+            return _familia_do_perfil(self)
         return getattr(self.viga, chave, padrao) if lido is _NADA else lido
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
+    @staticmethod
+    def por_estado(chaves) -> bool:
+        """MET.20b: trocar o perfil muda também b e h: desfaz pelo instantâneo."""
+        return any(c.startswith("perfil") for c in chaves)
+
+    def estado(self) -> tuple:
+        return self.viga.b, self.viga.h, self.viga.perfil
+
+    def restaurar(self, estado: tuple) -> None:
+        self.viga.b, self.viga.h, self.viga.perfil = estado
+
     def __setitem__(self, chave: str, valor: Any) -> None:
+        if chave == "perfil_familia":                     # MET.20b
+            chave, valor = "perfil", _perfil_da_familia(self, valor)
         setattr(self.viga, chave, valor)
+        el.sincronizar_perfil(self.viga)
 
 
 # --- criação por dados (o lançamento gráfico entra no G05A) ----------------------------------

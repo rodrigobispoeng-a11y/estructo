@@ -185,6 +185,18 @@ def test_torcao_na_base_tracionada_nao_passa_por_atrito():
     assert not r.ok and v.rd == 0 and 5 / 0.150 < v.sd < 5 / 0.120
 
 
+@pytest.mark.parametrize("cortante", (bp.ATRITO, bp.ARRUELAS))
+def test_contato_num_ponto_so_nao_quebra(cortante):
+    """Tração com flexão nos dois eixos e placa de 50 mm: só um canto toca o concreto. O solicitante é o cortante de 5 kN e, com o centro da placa
+    como referência, sem torção."""
+    r = lm.calcular(lt.montar(_base((200, 0, -5, 0, 12, 6), t_chapa=50.0, cortante=cortante)))
+    assert r.casos[0].fator == 1.0 and 0 < r.casos[0].base.compressao < 5
+    b = r.casos[0].base                                                                      # o equilíbrio usa o centro da pressão, não o da placa
+    momento = sum(b.chumbadores[c.nome][0] * c.centro[0] for c in r.ligacao.base.chumbadores) - b.compressao * b.centro[0]
+    assert momento == pytest.approx(12 if cortante == bp.ATRITO else 12 - 5 * 0.025, rel=2e-3) and abs(b.centro[0]) > 0.15
+    assert cortante == bp.ARRUELAS or (r.casos[0].base.cortante == pytest.approx(5, rel=0.1) and not r.ok)
+
+
 def test_chumbador_perto_da_mesa_reprova():
     """165 − 253/2 = 38,5 mm, menor que o a1 de 50 mm da Tabela 18."""
     b = lt.montar(_base((-600, 0, 0, 0, 0, 0), furos=lt.Furacao(25.4, posicoes=[(x, y) for x in (-165, 165) for y in (-90, 90)]))).base

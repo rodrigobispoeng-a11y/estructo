@@ -143,3 +143,16 @@ def test_no_v22_a_viga_de_borda_fica_sozinha(grelhas):
     assert (1.6, 1.7) in trechos
     assert _extensao([b for b in _barras(gerar(True), "y", 1.625) if b[0] > 1.0]) == (1.40, 2.50)
     assert [b for b in _barras(gerar(True, 1), "y", 1.625) if b[0] > 1.0] == []
+
+
+@pytest.mark.parametrize("valor, trecho", [(1.0, (1.40, 2.50)), (0.0, None)])
+def test_na_malha_com_furo_a_viga_do_vazio_segue_a_versao(valor, trecho):
+    """D-2937 na partição da D-2934: com um furo fora do caso da moldura longe dali, a linha x = 1,625 corre dentro da V5, de face a face dos
+    pilares, no V26 (V325 da OBRA-8) e não corre no V22 (V605 da OBRA-7)."""
+    proj, ed, cob = _caso()
+    proj.criterios.append(Criterio("grelha_nervurada_linha_na_viga_de_borda", valor, "edifício", ed.id))
+    cob.lajes[0].furos = [[(2.10, 0.60), (2.40, 0.60), (2.40, 0.90), (2.10, 0.90)]]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    linha = [b for b in _barras(s, "y", 1.625) if b[0] > 1.35]
+    assert (_extensao(linha) if linha else None) == trecho

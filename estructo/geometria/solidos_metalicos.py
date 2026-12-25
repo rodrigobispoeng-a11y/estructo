@@ -200,8 +200,8 @@ def do_pilar(edificio, pilar, prismas, ligadas=None) -> list[Prisma]:
 
 
 def _silhueta(vertices) -> tuple:
-    from shapely.geometry import MultiPoint
-    casco = MultiPoint([v[:2] for v in vertices]).convex_hull
+    import shapely
+    casco = shapely.multipoints(np.array([v[:2] for v in vertices], float)).convex_hull
     return tuple(casco.exterior.coords)[:-1][::-1] if casco.geom_type == "Polygon" else tuple(v[:2] for v in vertices[:3])
 
 

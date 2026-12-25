@@ -2353,7 +2353,9 @@ class AtributosChapaMetalica(_DetalheMetalico):
 
 def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import PARAFUSOS
-    classes = dict.fromkeys(("ASTM A325", "ASTM A490", "ASTM A307", *(o.obj.classe for o in objetos)))
+    from estructo.modelo.ligacoes_modelo import CLASSES, CLASSES_DE_CHUMBADOR
+    prontas = CLASSES_DE_CHUMBADOR if all(o.obj.chumbador for o in objetos) else CLASSES
+    classes = dict.fromkeys((*prontas, *(o.obj.classe for o in objetos)))
     return DescricaoObjeto("Parafusos", "parafusos", (
         Propriedade("nome", "Nome", "Identificação", TEXTO),
         Propriedade("diametro", "Diâmetro", "Parafusos", ESCOLHA, opcoes=_opcoes(PARAFUSOS)),

@@ -19,11 +19,12 @@ from estructo_ui.tema import CORES
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
 SELECIONAR, BARRA, PLANO_2, PLANO_3 = "selecionar", "barra", "plano2", "plano3"
+LIGACAO = "ligacao"                                            # MET.28: escolhe as peças que a ligação une
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
 PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1}      # a do contorno acaba quando ele fecha
-ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS)
+ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO)
 PASSO_ORTO = math.radians(45.0)
 
 

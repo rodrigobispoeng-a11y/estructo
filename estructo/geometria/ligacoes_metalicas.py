@@ -7,6 +7,8 @@ ligação já fez nelas. As medidas que o usuário deixa vazias saem das mesmas 
 from __future__ import annotations
 
 import math
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -102,6 +104,26 @@ def _retangulo(x0, x1, y0, y1, c: float = 0.0, cantos=(0, 1, 2, 3)) -> list:
 
 
 # --- as peças -----------------------------------------------------------------------------------------------------------
+_LIDAS = threading.local()
+MUITAS = 4                       # ligações: daí em diante compensa ler o edifício inteiro uma vez
+
+
+@contextmanager
+def muitas(edificio, quantas: int):
+    """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só."""
+    from estructo.geometria.pecas_de_aco import prismas
+    antes = getattr(_LIDAS, "por_id", None)
+    if antes is None and quantas > MUITAS:
+        chapas, _LIDAS.por_id = {c.id for c in edificio.chapas_metalicas}, {}
+        for q in prismas(edificio, inteiras=True):
+            if q.id not in chapas:
+                _LIDAS.por_id.setdefault(q.id, []).append(q)
+    try:
+        yield
+    finally:
+        _LIDAS.por_id = antes
+
+
 class _Obra:
     """As peças da ligação e o que a macro precisa saber delas."""
 
@@ -112,8 +134,12 @@ class _Obra:
         if not x.pecas or any(i not in self.todas for i in x.pecas):
             raise LigacaoInvalida("uma das peças desta ligação não existe mais")
         self.de: dict[str, list] = {i: [] for i in x.pecas}
-        for q in prismas(edificio, set(x.pecas), inteiras=True):
-            self.de[q.id].append(q)
+        lidas = getattr(_LIDAS, "por_id", None)
+        if lidas is not None:
+            self.de = {i: lidas.get(i, []) for i in x.pecas}
+        else:
+            for q in prismas(edificio, set(x.pecas), inteiras=True):
+                self.de[q.id].append(q)
         for i in x.pecas:
             if not self.de[i]:
                 raise LigacaoInvalida(f"{self.nome(i)}: só se liga perfil de aço reto")
@@ -370,8 +396,14 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
 def _ja_furado(obra: _Obra, f: Feito, lugares, direcao) -> bool:
     """Outra ligação já tem parafusos nestas linhas (as duas vigas de um lado e do outro da mesma alma)."""
     meus = set(obra.x.criadas.values())
-    outros = [np.array(p) for g in (*obra.e.parafusos_metalicos, *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
-    return bool(outros) and all(any(np.linalg.norm(np.cross(p - o, direcao)) < 0.002 and abs((p - o) @ direcao) < 0.12 for o in outros) for p in lugares)
+    d = [float(c) for c in direcao]
+
+    def na_linha(p, o) -> bool:
+        w = [a - b for a, b in zip(p, o)]
+        s = sum(a * b for a, b in zip(w, d))
+        return abs(s) < 0.12 and math.dist(w, [s * c for c in d]) < 0.002
+    outros = [p for g in (*obra.e.parafusos_metalicos, *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
+    return bool(outros) and all(any(abs(p[2] - o[2]) < 0.15 and na_linha(p, o) for o in outros) for p in lugares)
 
 
 def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, s: str, z: float) -> None:
@@ -1077,16 +1109,17 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
     # a ponta de cada viga ou barra em cada apoio escolhido
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     saida = []
-    for i in ids:
-        for j in ids:
-            if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
-                continue
-            try:
-                achados = _encontros(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
-            except LigacaoInvalida:
-                continue
-            if achados:
-                saida.append(nova([i, j]))
+    with muitas(edificio, len(ids)):
+        for i in ids:
+            for j in ids:
+                if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
+                    continue
+                try:
+                    achados = _encontros(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
+                except LigacaoInvalida:
+                    continue
+                if achados:
+                    saida.append(nova([i, j]))
     return saida
 
 

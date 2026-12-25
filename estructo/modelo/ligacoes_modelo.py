@@ -166,11 +166,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="Automático encosta a aba ou a alma da barra na face da chapa. O tubo fica no eixo dela, rasgado."),
         _mm("desvio", "Deslocar a chapa", 0.0, -2000.0, 2000.0, ajuda="Perpendicular a ela, a partir do eixo do perfil que a recebe."), _ACO,
         Parametro("prender", "Barras na chapa", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo="Barras"),
+        _mm("cobre", "Barra sobre a chapa", None, 20.0, grupo="Barras", se=(("prender", (SOLDADA,)),), ajuda="O comprimento em que a barra cobre a chapa."),
+        Parametro("onde", "Solda das barras", ps.FABRICA, opcoes=(ps.FABRICA, ps.OBRA), grupo="Barras", se=(("prender", (SOLDADA,)),)),
         _conta("quantidade", "Parafusos por barra", 2, 12, se=(("prender", (PARAFUSADA,)),)),
         _mm("passo", "Entre furos", 60.0, 20.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),)),
         _mm("borda", "Do furo à ponta da barra", None, 5.0, grupo=FURACAO, se=(("prender", (PARAFUSADA,)),)),
-        _mm("cobre", "Barra sobre a chapa", None, 20.0, grupo="Barras", se=(("prender", (SOLDADA,)),), ajuda="O comprimento em que a barra cobre a chapa."),
-        Parametro("onde", "Solda das barras", ps.FABRICA, opcoes=(ps.FABRICA, ps.OBRA), grupo="Barras", se=(("prender", (SOLDADA,)),)),
         *_parafusos((("prender", (PARAFUSADA,)),)), *_solda(ps.DOIS_LADOS, "Lados da chapa soldados")),
     ENRIJECEDORES: (
         _chapa(9.5), Parametro("lado", "Posição na alma", DOIS_LADOS, opcoes=(DOIS_LADOS, UM_LADO, OUTRO_LADO), grupo=CHAPA),
@@ -284,12 +284,14 @@ def inteiras(edificio, ids) -> list[str]:
 
 
 def sem_as_pecas(edificio, ids) -> list[str]:
-    """O que sai quando estas peças são apagadas: a ligação que perde uma peça, com o que ela criou, e a que perde tudo o que criou."""
+    """O que sai quando estas peças são apagadas: a ligação que perde uma peça, uma chapa ou os parafusos,
+    com tudo o que ela criou. Meia ligação deixaria o perfil cortado sem motivo."""
     ids, saida = set(ids), []
     existem = {o.id for c in ps.CAMPOS for o in getattr(edificio, c)} if edificio.ligacoes_metalicas else set()
+    soldas = {s.id for s in edificio.soldas_metalicas}
     for x in edificio.ligacoes_metalicas:
         minhas = [i for i in x.criadas.values() if i in existem]
-        if ids.intersection(x.pecas) or x.id in ids or minhas and ids.issuperset(minhas):
+        if ids.intersection(x.pecas) or x.id in ids or ids.intersection(minhas) - soldas:
             saida += [i for i in (x.id, *minhas) if i not in ids]
     return saida
 
@@ -298,24 +300,35 @@ def sem_as_pecas(edificio, ids) -> list[str]:
 _LISTA_DO_TIPO = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "parafusos_metalicos", "SoldaMetalica": "soldas_metalicas"}
 
 
-def lancar(edificio, ligacoes, descricao: str = ""):
-    """A diferença que cria as ligações ou, das que já estão no edifício, que as refaz com os parâmetros dados."""
-    from estructo.geometria.ligacoes_metalicas import gerar
+def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None):
+    """A diferença que cria as ligações ou, das que já estão no edifício, que as refaz com os parâmetros dados. Com `puladas`, a que não cabe fica
+    de fora e o motivo entra na lista; sem ela, a primeira que não cabe recusa tudo."""
+    from estructo.geometria.ligacoes_metalicas import gerar, muitas
     from estructo.modelo import comandos as cm
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
-        feitos, aqui = [], _acumulador(edificio)
-        for x in ligacoes:
-            x.parametros = conferir(x.tipo, x.parametros)
-            feitos.append(gerar(aqui, x))
-            _acumular(aqui, x, feitos[-1])
+        pares, aqui = [], _acumulador(edificio)
+        with muitas(edificio, len(ligacoes)):
+            for x in ligacoes:
+                x.parametros = conferir(x.tipo, x.parametros)
+                try:
+                    pares.append((x, gerar(aqui, x)))
+                except LigacaoInvalida as erro:
+                    if puladas is None:
+                        raise
+                    puladas.append(str(erro))
+                    continue
+                _acumular(aqui, *pares[-1])
+        if not pares:
+            raise LigacaoInvalida(puladas[0])
     except LigacaoInvalida as erro:
-        nome = f"{x.nome}: " if len(ligacoes) > 1 else ""
+        nome = f"{x.nome}: " if len(ligacoes) > 1 and puladas is None else ""
         raise cm.ComandoRecusado(nome + str(erro)) from None
-    dif = _diferenca(edificio, list(zip(ligacoes, feitos)))
+    dif = _diferenca(edificio, pares)
+    ligacoes = [x for x, _f in pares]
     novas = [x.nome for x in ligacoes if x.id not in existentes]
     texto = descricao or (f"Criar {_nomes(novas)}" if novas else f"Alterar {_nomes([x.nome for x in ligacoes])}")
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
@@ -415,16 +428,17 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 
 
 def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
-    from estructo.geometria.ligacoes_metalicas import gerar
+    from estructo.geometria.ligacoes_metalicas import gerar, muitas
     pares, edificio_ = [], _acumulador(edificio)
-    for x in alvo:
-        x = copy.deepcopy(x)
-        try:
-            feito = gerar(edificio_, x)
-            _acumular(edificio_, x, feito)
-        except LigacaoInvalida as erro:
-            feito, x.problema = None, str(erro)
-        pares.append((x, feito))
+    with muitas(edificio, len(alvo)):
+        for x in alvo:
+            x = copy.deepcopy(x)
+            try:
+                feito = gerar(edificio_, x)
+                _acumular(edificio_, x, feito)
+            except LigacaoInvalida as erro:
+                feito, x.problema = None, str(erro)
+            pares.append((x, feito))
     return _diferenca(edificio, pares)
 
 

@@ -21,6 +21,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import conjunto_de_pecas as cp
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import vistas_trabalho as vt
@@ -30,6 +31,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.inspector import Inspector
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import estrutura3d as m3
+from estructo_ui.vista_trabalho import ligacoes as lg
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import pecas as pn
 from estructo_ui.vista_trabalho import quadro as qd
@@ -47,7 +49,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
              qd.PARAFUSOS: "Marque o centro do grupo de parafusos."}
 
 
-class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     rotulosMudaram = Signal(bool)                # MET.27
@@ -67,6 +69,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.vistas: list[vt.VistaTrabalho] = []
         self.vista = None
         self.tipo_da_macro = ""
+        self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
         self._montar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
@@ -103,6 +106,8 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_pecas(grupo))
         self.addToolBarBreak()
+        self.addToolBar(self._barra_das_ligacoes(grupo))
+        self.addToolBarBreak()
         self.addToolBar(self._barra_do_perfil())
 
         self.arvore = QTreeWidget(headerHidden=True, minimumWidth=210)
@@ -122,6 +127,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
+        self._montar_painel_da_ligacao()
         self.painel_pecas = pn.PainelPecas()               # MET.25
         self.painel_pecas.mudou.connect(self.quadro.update)
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
@@ -157,7 +163,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         direita = QWidget()
         self.lado_direito = QVBoxLayout(direita)
         self.lado_direito.setContentsMargins(0, 0, 0, 0)
-        for painel in (self.propriedades, self.painel, self.painel_nos, self.painel_pecas):
+        for painel in (self.propriedades, self.painel, self.painel_ligacao, self.painel_nos, self.painel_pecas):
             self.lado_direito.addWidget(painel, 1)
         divisao.addWidget(direita)
         divisao.setStretchFactor(1, 1)
@@ -343,6 +349,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO)}
+        self._reler_ligacao()
         if self.em_3d:
             self._mostrar_3d(enquadrar)
             return
@@ -409,6 +416,10 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     # --- ferramentas ----------------------------------------------------------------------------------------------
     def usar(self, ferramenta: str) -> None:
         """`ferramenta`: uma do quadro ou o tipo de uma macro. As que só valem no plano ou no 3D trocam de vista."""
+        self._largar_ligacao()
+        if ferramenta in lgm.TIPOS:
+            self._usar_ligacao(ferramenta)
+            return
         macro = ferramenta in cj.TIPOS
         if ferramenta in m3.SO_3D and not self.em_3d:
             self.acoes[ferramenta].setChecked(True)
@@ -816,6 +827,9 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             return False
 
     def _peca_clicada(self, ident: str, somando: bool) -> None:
+        if self.tipo_da_ligacao:
+            self._pecas_da_ligacao({ident} if ident else (), True)
+            return
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})
             if ident and not do_clique:
@@ -832,6 +846,8 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             self._ler_do_escolhido(ident)
         if self.quadro.ferramenta == qd.SELECIONAR and not self.em_3d:
             self._mostrar_macro(cj.da_barra(self.edificio, ident) if len(novo) == 1 and ident else None)
+        if self.quadro.ferramenta == qd.SELECIONAR:
+            self._mostrar_ligacao(lgm.da_peca(self.edificio, ident) if len(novo) == 1 and ident else None)
         self.elementoClicado.emit(ident, somando)
 
     def _ler_do_escolhido(self, ident: str) -> None:
@@ -878,9 +894,11 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self._mostrar_ou_nao_propriedades()
 
     def _mostrar_ou_nao_propriedades(self) -> None:
-        """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada e o nó escolhido."""
-        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden()
+        """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada, o nó escolhido e a ligação, que já tem as medidas
+        da chapa escolhida."""
+        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or not self.painel_ligacao.isHidden()
         self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
+        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden())
         self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------

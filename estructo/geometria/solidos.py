@@ -1160,8 +1160,9 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
         saida.update((b.id, da_barra(edificio, b, ligadas)) for b in edificio.barras_metalicas)
     if edificio.chapas_metalicas or edificio.parafusos_metalicos:            # MET.25
         from estructo.geometria import pecas_de_aco as pa
-        saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
-        saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
+        with pa.lendo(edificio):
+            saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
+            saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
     for pav in edificio.pavimentos:
         ceder()
         for v in pav.vigas:

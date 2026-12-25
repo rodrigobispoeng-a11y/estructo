@@ -74,8 +74,9 @@ def anexadas(edificio, ids: Iterable[str]) -> Anexadas:
 
 def _pegas(edificio) -> dict[str, set[str]]:
     """{grupo de parafusos: as peças que ele prende}."""
-    from estructo.geometria.pecas_de_aco import pegas
-    return {g.id: {i for x in pegas(edificio, g) for i in x.ids} for g in edificio.parafusos_metalicos}
+    from estructo.geometria.pecas_de_aco import lendo, pegas
+    with lendo(edificio):
+        return {g.id: {i for x in pegas(edificio, g) for i in x.ids} for g in edificio.parafusos_metalicos}
 
 
 class ConjuntoMarcado:

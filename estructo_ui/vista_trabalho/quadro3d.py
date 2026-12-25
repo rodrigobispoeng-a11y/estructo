@@ -75,7 +75,7 @@ class Quadro3D(QWidget):
     def definir_ferramenta(self, nome: str) -> None:
         if nome != self.ferramenta:
             self.ferramenta, self.marcados, self.apontado = nome, [], None
-        self.setCursor(Qt.CursorShape.ArrowCursor if nome == qd.SELECIONAR else Qt.CursorShape.CrossCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor if nome in qd.ESCOLHEM else Qt.CursorShape.CrossCursor)
         self.update()
 
     def largar_traco(self) -> bool:
@@ -126,7 +126,7 @@ class Quadro3D(QWidget):
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
-        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta != qd.SELECIONAR:
+        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
             self._botao = None
             self.apontar(ev.position(), ev.modifiers())
             if self.apontado is not None and not (self.ferramenta == MOVER and not self.marcados and self.apontado.tipo != "Nó"):
@@ -183,7 +183,7 @@ class Quadro3D(QWidget):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
-        self.apontado = None if self.ferramenta == qd.SELECIONAR else e3.apontar(
+        self.apontado = None if self.ferramenta in qd.ESCOLHEM else e3.apontar(
             self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
             preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and bool(self.marcados))
         self.cursorMudou.emit(self._texto_do_cursor())
@@ -493,7 +493,7 @@ class Quadro3D(QWidget):
 
     def _traco(self, p) -> None:
         a = self.apontado
-        if self.ferramenta == qd.SELECIONAR:
+        if self.ferramenta in qd.ESCOLHEM:
             return
         ultimo = self.ultimo_ponto
         if ultimo is not None and a is not None:

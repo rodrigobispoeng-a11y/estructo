@@ -1044,4 +1044,6 @@ def _marcar(pecas: list, prefixo, usadas=frozenset()) -> list[Marca]:
 
 
 def fabricacao(edificio, criterios=()) -> Fabricacao:
-    return _Montador(edificio, criterios).montar()
+    from estructo.geometria.pecas_de_aco import lendo
+    with lendo(edificio):
+        return _Montador(edificio, criterios).montar()

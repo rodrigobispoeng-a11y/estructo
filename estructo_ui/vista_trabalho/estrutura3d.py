@@ -16,6 +16,7 @@ from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
@@ -331,7 +332,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
@@ -379,6 +380,9 @@ class Modo3D:
 
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
+        if self.tipo_da_ligacao:
+            self._pecas_da_ligacao(ids, True)
+            return
         if not ids:
             self._nos_escolhidos(pontos, somando)
             return

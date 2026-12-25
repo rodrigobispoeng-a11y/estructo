@@ -7,8 +7,10 @@ contato da solda; os recortes de fabricação são de `aco.fabricacao`. Tudo em 
 from __future__ import annotations
 
 import math
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 import numpy as np
 
@@ -140,6 +142,32 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     return saida
 
 
+_LIDOS = threading.local()
+
+
+@contextmanager
+def lendo(edificio):
+    """Quem percorre todos os parafusos sem mexer no edifício lê os prismas uma vez só (MET.28: um galpão tem centenas de ligações)."""
+    antes = getattr(_LIDOS, "valor", None)
+    if antes is None or antes["edificio"] is not edificio:
+        _LIDOS.valor = {"edificio": edificio}
+    try:
+        yield
+    finally:
+        _LIDOS.valor = antes
+
+
+def _perto(edificio, lo, hi) -> list[PrismaDeAco]:
+    lidos = getattr(_LIDOS, "valor", None)
+    if lidos is None or lidos["edificio"] is not edificio:
+        return prismas(edificio, perto=(lo, hi))
+    if "prismas" not in lidos:
+        lidos["prismas"] = todos = prismas(edificio)
+        lidos["caixas"] = tuple(np.array([x.caixa[k] for x in todos]).reshape(-1, 3) for k in (0, 1))
+    a, b = lidos["caixas"]
+    return [lidos["prismas"][k] for k in np.flatnonzero(np.all(a <= hi, axis=1) & np.all(b >= lo, axis=1))]
+
+
 # --- parafusos ----------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Pega:
@@ -178,7 +206,7 @@ def pega(ponto, direcao, vizinhos) -> Pega:
 def pegas(edificio, grupo: ps.ParafusosMetalicos, todos=None) -> list[Pega]:
     p = np.array(grupo.lugares, float)
     if todos is None:
-        todos = prismas(edificio, perto=(p.min(0) - ALCANCE, p.max(0) + ALCANCE))
+        todos = _perto(edificio, p.min(0) - ALCANCE, p.max(0) + ALCANCE)
     return [pega(x, grupo.direcao, todos) for x in grupo.lugares]
 
 
@@ -248,14 +276,20 @@ def _do_poligono(P: np.ndarray, f: np.ndarray) -> np.ndarray:
 
 
 # --- sólidos para a vista 3D, as perspectivas e o IFC -------------------------------------------------------------------
+@lru_cache(maxsize=512)
+def _tampa(contorno: tuple, furos: tuple) -> tuple[list, list]:
+    """(pontos, triângulos): as chapas e os parafusos se repetem às centenas."""
+    from estructo.geometria.triangulacao import triangular_aneis
+    return triangular_aneis(list(contorno), [list(f) for f in furos])
+
+
 def _malha(pecas) -> tuple[list, list, list]:
     """Junta prismas (contorno, furos, ponto(x, y, z), z0, z1) numa malha só."""
-    from estructo.geometria.triangulacao import triangular_aneis
     vertices, triangulos, arestas = [], [], []
     for contorno, furos, ponto, z0, z1 in pecas:
         contorno = contorno if ps._area(contorno) > 0 else contorno[::-1]
         furos = [f if ps._area(f) < 0 else f[::-1] for f in furos]
-        planos, tampa = triangular_aneis(contorno, furos)
+        planos, tampa = _tampa(tuple(map(tuple, contorno)), tuple(tuple(map(tuple, f)) for f in furos))
         base, n = len(vertices), len(planos)
         vertices += [ponto(x, y, z) for z in (z0, z1) for x, y in planos]
         triangulos += [(base + a, base + c, base + b) for a, b, c in tampa] + [(base + n + a, base + n + b, base + n + c) for a, b, c in tampa]
@@ -265,7 +299,7 @@ def _malha(pecas) -> tuple[list, list, list]:
             for i in range(m):
                 a, b = inicio + i, inicio + (i + 1) % m
                 triangulos += [(a, b, b + n), (a, b + n, a + n)]
-                arestas += [(a, b), (a + n, b + n)] + ([(a, a + n)] if k == 0 and m < 12 else [])
+                arestas += [(a, b), (a + n, b + n)] + ([(a, a + n)] if k == 0 and (m < 12 or i % (m // 4) == 0) else [])          # do redondo, quatro linhas
             inicio += m
     return vertices, triangulos, arestas
 
@@ -294,7 +328,12 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
     saida, n = [], chapa.normal
     z0, z1 = chapa.faixa
     contorno = None
+    xs, ys = zip(*chapa.contorno)
+    meio = chapa.ponto((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    raio = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2 * (ALCANCE + abs(z0) + abs(z1))
     for g in edificio.parafusos_metalicos:
+        if not any(abs(p[0] - meio[0]) < raio and abs(p[1] - meio[1]) < raio and abs(p[2] - meio[2]) < raio for p in g.lugares):
+            continue
         cos = ps.escalar(g.direcao, n)
         if abs(cos) < DIRETO:
             continue

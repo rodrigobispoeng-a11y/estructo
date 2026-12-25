@@ -9,7 +9,7 @@ Pedido do Eng. Rodrigo: engrossar chapa, solda e parafuso até a ligação passa
 - Não muda o cálculo da ligação, nem desenho de concreto armado, protendido ou pré-moldado.
 
 Testes: `tests/test_ajustar_ligacao_met29c.py` (a análise refeita do zero sobre o detalhe entregue e cada passo à mão) e as telas em `tests/test_calculadora_ligacao_metalica_janela.py` e
-`tests/test_ligacoes_do_projeto_tela_met29.py`. Os oito tipos foram ajustados com a malha de 35 mm da calculadora, menos o nó de treliça.
+`tests/test_ligacoes_do_projeto_tela_met29.py`. Todos os tipos da calculadora foram ajustados também com a malha de 35 mm dela, na mão.
 
 Tempo na nuvem, malha de 35 mm e um caso: base 10 a 25 s, chapa simples 37 s, cantoneiras 70 s, emenda com chapa de topo 104 s, chapa de topo 2 a 5 min.
 

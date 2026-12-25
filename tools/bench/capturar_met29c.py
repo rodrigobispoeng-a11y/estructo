@@ -43,7 +43,7 @@ def main(pasta: str) -> None:
     calc.ajustar()
     foto(calc, "2-depois")
     calc.sugerir()
-    calc.escrever_casos({"ELU 1": (-2900.0, 0.0, 0.0, 0.0, 0.0, 0.0)})
+    calc.escrever_casos({"ELU 1": (-3600.0, 0.0, 0.0, 0.0, 0.0, 0.0)})
     calc.calcular()
     calc.ajustar()
     foto(calc, "3-sem-solucao")

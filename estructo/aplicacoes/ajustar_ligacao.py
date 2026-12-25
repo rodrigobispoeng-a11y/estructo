@@ -26,6 +26,8 @@ CLASSES = {"ASTM A307": "ASTM A325", "ASTM A325": "ASTM A490", "4.6": "8.8", "4.
 QUASE = 0.97                                                # uso a partir do qual o elemento segura a carga quando a análise para antes dela
 GANCHO_FUNDO = 40                                           # diâmetros: mais fundo que isso, o gancho não é a solução
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
+JUNTO = "acompanha o chumbador maior"
+ORDEM = ("solda_mesa", "solda_alma", "t_chapa", "t_tala", "enrijecedores", "furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t")
 SOLDAS = ("solda_mesa", "solda_alma")
 COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA)
@@ -244,13 +246,13 @@ class _Ajustador:
             guardado = self.p
             self.p = novos
             try:
-                coube = not self._construtivas(motivo) and self._cabe(self.p)
+                coube = not self._construtivas(JUNTO) and self._cabe(self.p)
             except lm.LigacaoInvalida:
                 coube = False
             if coube:
                 for campo in ("furos", "embutimento", "placa_x", "placa_y", "bloco_h"):
                     if getattr(guardado, campo) != getattr(self.p, campo):
-                        self._por(campo, getattr(self.p, campo), motivo)
+                        self._por(campo, getattr(self.p, campo), motivo if campo == "furos" else JUNTO)
                 return True
             self.p = guardado
         return False
@@ -264,8 +266,8 @@ class _Ajustador:
             return False
         p.ancoragem = replace(a, hef=hef)
         if (alto := _bloco(p.bloco_h, hef)) > p.bloco_h:
-            self._por("bloco_h", alto, motivo)
-        return self._por("embutimento", hef, motivo) and not self._construtivas(motivo)
+            self._por("bloco_h", alto, "acompanha o embutimento")
+        return self._por("embutimento", hef, motivo) and not self._construtivas("acompanha o embutimento")
 
     def _concreto(self, c: lig.Conferencia, motivo: str) -> bool:
         p = self.p
@@ -277,7 +279,7 @@ class _Ajustador:
                 return True
             self._por("placa_x", p.placa_x + 50, motivo)
             self._por("placa_y", p.placa_y + 50, motivo)
-            return not self._construtivas(motivo)
+            return not self._construtivas("acompanha a placa maior")
         if c.titulo == "Cortante por atrito":
             return self._por("cortante", bp.ARRUELAS, motivo)
         if c.titulo in ("Cone de concreto", "Aderência da resina com o cone", "Arrancamento", "Fendilhamento", "Ruptura do concreto por alavanca"):
@@ -431,7 +433,7 @@ def bitola(d: float) -> str:
 
 def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, str]) -> list[Mudanca]:
     lista = []
-    for campo, motivo in motivos.items():
+    for campo, motivo in sorted(motivos.items(), key=lambda x: ORDEM.index(x[0]) if x[0] in ORDEM else len(ORDEM)):
         a, b = getattr(antes, campo), getattr(depois, campo)
         if campo == "furos":
             o_que = "Chumbadores" if antes.tipo == lt.BASE else "Parafusos"
@@ -440,7 +442,7 @@ def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, st
             if len(b.posicoes) != len(a.posicoes):
                 lista.append(Mudanca("Quantidade de parafusos", str(len(a.posicoes)), f"{len(b.posicoes)}, com fila abaixo da mesa de baixo", motivo))
             elif a.posicoes != b.posicoes:
-                lista.append(Mudanca(f"Posição dos {o_que.lower()}", _afastamento(a.posicoes), _afastamento(b.posicoes), motivo))
+                lista.append(Mudanca(f"{o_que}, do eixo", _afastamento(a.posicoes), _afastamento(b.posicoes), "distâncias mínimas do diâmetro maior"))
         elif campo == "cortante":
             lista.append(Mudanca(NOMES[campo], bp.CORTANTE[a], bp.CORTANTE[b], motivo))
         elif abs(a - b) > 1e-6:
@@ -452,4 +454,4 @@ def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, st
 
 def _afastamento(posicoes) -> str:
     x, y = (max(abs(q[k]) for q in posicoes) for k in (0, 1))
-    return f"até {_mm(x)} e {_mm(y)} do eixo"
+    return f"{x:g} × {y:g} mm".replace(".", ",")

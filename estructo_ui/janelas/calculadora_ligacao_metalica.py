@@ -1113,6 +1113,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._mostrar(a.resultado)
         if a.mudancas:
             _preencher(self.mudancas, [(m.o_que, m.antes, m.depois, m.motivo[:1].upper() + m.motivo[1:]) for m in a.mudancas])
+            for i, m in enumerate(a.mudancas):
+                self.mudancas.item(i, 3).setToolTip(m.motivo)
             if any(m.o_que.startswith(("Bloco", "Altura do bloco")) for m in a.mudancas):
                 self._notas.append((ABA_AJUSTE, NOTA_BLOCO))
             self.abas.setTabVisible(self.abas.indexOf(self.mudancas), True)

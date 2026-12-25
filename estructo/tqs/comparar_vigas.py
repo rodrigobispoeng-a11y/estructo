@@ -101,6 +101,12 @@ class Hipotese:
         return self.tqs.strip().lower() == self.estructo.strip().lower()
 
 
+def _asw_sem_suspensao(trecho) -> float:
+    """cm²/m do trecho do RELGER sem a suspensão (D-2989): o «Asw[C+T]» do TQS soma o «AsSus» dos trechos junto da viga que se
+    apoia (OBRA-10, V320 vão 2: 3,2 + 3,9 = 7,1), e no Estructo a suspensão é uma armadura à parte."""
+    return max(trecho.asw_ct - trecho.as_suspensao, trecho.asw_min) if trecho.as_suspensao > 0.0 else trecho.asw_ct
+
+
 def _asw_cisalhamento_torcao(cort) -> float:
     """Asw (cm²/cm, todos os ramos) do Estructo comparável ao «Asw[C+T]» do RELGER do TQS: a soma calculada da cortante
     e da torção, nunca abaixo da taxa mínima. Com a mínima única (CAL.5, D-1822) e torção, o `por_ramo` dos estribos é
@@ -551,7 +557,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             cort = next((t for t in res.cortante if t.vao == ve.indice), None)
             if vr.cisalhamento:
                 vsd_t = max(x.vsd for x in vr.cisalhamento) * f
-                asw_t = max(x.asw_ct for x in vr.cisalhamento)
+                asw_t = max(_asw_sem_suspensao(x) for x in vr.cisalhamento)
                 mn_t = max(x.asw_min for x in vr.cisalhamento)
                 est_t = "; ".join(f"ø{x.bitola:g} c/{x.espacamento:g} ({x.ramos} ramos)" for x in vr.cisalhamento)
             else:
@@ -658,7 +664,7 @@ def comparar_pavimento(vgesfs: dict[str, VigaEsforcosTQS], proc, relger: Relger 
         "R": max((abs(r.maxima) * f for v in vgesfs.values() for r in v.reacoes), default=0.0),
         "As": max((s.as_ or 0.0 for v in (relger.vigas.values() if relger else []) for vv in v.vaos
                    for s in (vv.esquerda, vv.vao, vv.direita) if s), default=0.0),
-        "Asw": max((x.asw_ct for v in (relger.vigas.values() if relger else []) for vv in v.vaos
+        "Asw": max((_asw_sem_suspensao(x) for v in (relger.vigas.values() if relger else []) for vv in v.vaos
                     for x in vv.cisalhamento), default=0.0),
     }
     saida, usados = [], set()

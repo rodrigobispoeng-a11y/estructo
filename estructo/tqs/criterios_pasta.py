@@ -168,6 +168,8 @@ CRITERIOS_MODELO = (
     ("ESPACIAL/CRITPOR.DAT", "(0) nao (1) flexibilizar ligacao viga-pilar", "portico_flexibilizar_ligacoes"),
     ("ESPACIAL/CRITPOR.DAT", "redutor de mola ligacao viga-pilar", "portico_redmol"),
     ("ESPACIAL/CRITPOR.DAT", "multipl largura equiv ligacao viga-pilar", "portico_lepmol"),
+    # D-2996: a área do pilar de compatibilização no pórtico (0,1 de fábrica)
+    ("ESPACIAL/CRITPOR.DAT", "multipl de area p/pilares de compatibilizacao", "portico_area_pilar_compatibilizacao"),
     ("CRITGRE.DAT", "fator de reducao de mola", "grelha_redmol"),
     ("CRITGRE.DAT", "multiplicador da largura equival de pilares", "grelha_lepmol"),
     # AT.2c (D-2295): ENGVIG, engastamento parcial das vigas na grelha (1 de fábrica; 0,9 no modelo da ponte)
@@ -178,7 +180,7 @@ CRITERIOS_MODELO = (
 @dataclass
 class CriteriosModeloPasta:
     """Valores dos critérios do modelo (`CRITERIOS_MODELO`) achados na pasta: {chave: (valor, arquivo)}."""
-    valores: dict[str, tuple[float, str]] = field(default_factory=dict)
+    valores: dict[str, tuple[float | str, str]] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
 
 
@@ -226,7 +228,35 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
     _ler_gama_concreto(raiz, r)
     _ler_ins_vigas(raiz, r)
     _ler_modulo_do_portico(raiz, r)
+    _ler_extensao_da_transicao(raiz, r)
     return r
+
+
+# D-2994 (VI.11h2, 25/12/2026): trecho da viga de transição que leva o MULETR. O CRITPOR do V26 traz «(0) Toda a viga (1)
+# Somente tramos» (1 de fábrica); no CRITPOR copiado de versão antiga a linha falta: o V26 usa «somente tramos» (OBRA-8,
+# V26.8.42) e o V22 enrijece a viga inteira (sete obras em V22.12/V22.13). Hipótese: antes do V26, viga inteira (V23 a V25
+# não medidos)
+_DESCRICAO_TRAMOS = "(0) toda a viga (1) somente tramos"
+_RE_VERSAO_TQS = re.compile(r"\bV(\d{2})\.\d+")
+VERSAO_SO_TRAMOS = 26
+
+
+def _ler_extensao_da_transicao(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    so_o_vao, inteira = POR_CHAVE["portico_transicao_extensao"].opcoes
+    espacial = _filho(raiz, "ESPACIAL")
+    lidos = [v for v, d in map(_valor_e_descricao, _linhas(_filho(espacial, "CRITPOR.DAT"))) if d == _DESCRICAO_TRAMOS]
+    if len(lidos) == 1 and lidos[0] in (0.0, 1.0):
+        r.valores["portico_transicao_extensao"] = (so_o_vao if lidos[0] else inteira, "ESPACIAL/CRITPOR.DAT")
+        return
+    if lidos:
+        r.avisos.append("CRITPOR.DAT: trecho da viga de transição repetido ou com valor desconhecido; vale o da versão do TQS")
+    for linha in _linhas(_filho(espacial, "PORFOR.LST"))[:12]:
+        m = _RE_VERSAO_TQS.search(linha)
+        if m:
+            r.valores["portico_transicao_extensao"] = (so_o_vao if int(m.group(1)) >= VERSAO_SO_TRAMOS else inteira,
+                                                       "ESPACIAL/PORFOR.LST")
+            return
 
 
 # D-2597 (23/12/2026): «Módulo de elasticidade considerado» do ESPACIAL/PORFOR.LST: «Secante+10%» (V26) ou «Tangente» (OBRA-9,

@@ -80,7 +80,8 @@ def test_linha_de_corrente_a_mao():
 
 
 def test_alma_no_apoio_e_sob_a_carga():
-    d = replace(TERCA, vento=bc.Carga(), peso_proprio=False, permanente=bc.Carga(q=1.0), variavel=bc.Carga(p=2.0), posicao_p=2.0, apoio=0.05)
+    d = replace(TERCA, vento=bc.Carga(), peso_proprio=False, permanente=bc.Carga(q=1.0), variavel=bc.Carga(p=2.0), posicao_p=2.0, apoio=0.05,
+                apoio_p=0.05)
     r = bc.calcular(d)
     s, a = r.secao, aco(CF30)
     apoio, carga = _de(r, "Alma no apoio"), _de(r, "Alma sob a carga concentrada")
@@ -88,8 +89,42 @@ def test_alma_no_apoio_e_sob_a_carga():
     assert apoio.resistente == pytest.approx(do.forca_concentrada(s, a, 0.05, interna=False).rd)
     assert carga.solicitante == pytest.approx(1.5 * 2.0) and carga.resistente == pytest.approx(do.forca_concentrada(s, a, 0.05, interna=True).rd)
     perto = _de(bc.calcular(replace(d, posicao_p=0.2)), "Alma sob a carga concentrada")
-    assert perto.resistente == pytest.approx(do.forca_concentrada(s, a, 0.05, interna=False, duas_mesas=True).rd)
+    assert perto.resistente == pytest.approx(min(do.forca_concentrada(s, a, 0.05, interna=False, duas_mesas=k).rd for k in (False, True)))
+    z = _de(bc.calcular(replace(d, perfil="Z 150 × 50 × 3,00", posicao_p=0.15)), "Alma no apoio")          # aqui mandam as duas mesas
+    assert z.resistente == pytest.approx(do.forca_concentrada(do.pela_designacao("Z 150 × 50 × 3,00"), a, 0.05, False, duas_mesas=True).rd)
     assert "Alma no apoio" not in {v.nome for v in bc.calcular(replace(d, apoio=0.0)).verificacoes}
+    assert any("sob P" in t for t in bc.calcular(replace(d, apoio_p=0.0)).avisos)
+
+
+@pytest.mark.parametrize("posicao, esquerda, direita", [(0.0, 3 + 3, 3), (6.0, 3, 3 + 3), (3.0, 4.5, 4.5)])
+def test_carga_concentrada_sobre_o_apoio_entra_na_reacao(posicao, esquerda, direita):
+    """q = 1 e P = 3 em 6 m, característicos."""
+    d = replace(TERCA, vento=bc.Carga(), peso_proprio=False, permanente=bc.Carga(), variavel=bc.Carga(q=1.0, p=3.0), posicao_p=posicao, apoio=0.05)
+    r = bc.calcular(d)
+    assert r.reacoes[0][1][:2] == pytest.approx((esquerda, direita))
+    assert _de(r, "Alma no apoio").solicitante == pytest.approx(1.5 * max(esquerda, direita))
+
+
+def test_carga_sobre_o_travamento_vai_toda_para_a_corrente():
+    d = replace(TERCA, vento=bc.Carga(), peso_proprio=False, permanente=bc.Carga(), variavel=bc.Carga(p=5.0), inclinacao=10.0, corrente_tercas=1)
+    exata, ao_lado = (_de(bc.calcular(replace(d, posicao_p=x)), "Linha de corrente").solicitante for x in (3.0, 2.99))
+    assert exata == pytest.approx(1.5 * 5 * math.sin(math.radians(10))) and ao_lado == pytest.approx(exata, rel=0.01)
+
+
+def test_esbeltez_do_z_no_eixo_de_menor_inercia():
+    d = bc.DadosBarra(perfil="Z 150 × 50 × 3,00", aco=CF30, vao=3.5, travamentos=0, permanente=bc.Carga(n=5.0), variavel=bc.Carga())
+    r = bc.calcular(d)
+    v = _de(r, "Esbeltez")
+    assert v.solicitante == pytest.approx(3.5 / math.sqrt(r.secao.i2 / r.secao.area)) and v.modo == "eixo de menor inércia" and not v.ok
+    assert _de(bc.calcular(replace(d, perfil="Ue 200 × 75 × 25 × 2,65")), "Esbeltez").modo == "eixo y"
+
+
+def test_momento_com_cortante_leva_o_b1():
+    d = replace(TERCA, vento=bc.Carga(), permanente=bc.Carga(), peso_proprio=False, variavel=bc.Carga(q=1.0, n=20.0), esquema=bc.BIENGASTADA)
+    r = bc.calcular(d)
+    b1 = 1 / (1 - 30 / (math.pi ** 2 * 2e8 * r.secao.ix / 36))
+    assert _de(r, "Flexão com cortante").passos[0].valor * dict(
+        do.flexao_x(r.secao, aco(CF30), 0.0).modos)["Início de escoamento da seção efetiva"] == pytest.approx(b1 * 1.5 * 36 / 12)
 
 
 def test_succao_nao_esmaga_a_alma():

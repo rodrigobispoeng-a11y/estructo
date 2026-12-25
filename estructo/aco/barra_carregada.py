@@ -86,6 +86,7 @@ class DadosBarra:
     kx: float | None = None                 # None: pelo esquema
     succao_na_telha: bool = False           # dobrados: sucção pelo Anexo F, com a telha parafusada na mesa de cima
     apoio: float = 0.0                      # comprimento da mesa apoiada (m); zero: presa pela alma, sem esmagamento
+    apoio_p: float = 0.0                    # comprimento em que P assenta na mesa (m); zero: ligada na alma
     corrente_tercas: int = 0                # terças que a linha de corrente mais carregada segura; zero: não verifica
     corrente_diametro: float = 0.0125       # m
     ky: float | None = None                 # None: 1,0 entre travamentos; sem travamento, pelo esquema
@@ -389,44 +390,48 @@ def _sob_telha(d: DadosBarra, s: SecaoAco, aco: Aco) -> tuple[ba.Resistencia | N
         return None, str(motivo)
 
 
-def _so_dos_dobrados(pior: _Pior, d: DadosBarra, s: SecaoAco, aco: Aco, e: Esforcos, combo: str, r_vy: ba.Resistencia) -> None:
+def _so_dos_dobrados(pior: _Pior, d: DadosBarra, s: SecaoAco, aco: Aco, e: Esforcos, combo: str, r_vy: ba.Resistencia,
+                     b1x: float, p: float) -> None:
     """Momento com cortante na mesma seção (9.8.4) e esmagamento da alma (Anexo D)."""
     m0 = {k: dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)["Início de escoamento da seção efetiva"] for k in (1.0, -1.0)}
-    a, b = np.abs(e.mx) / np.where(e.mx >= 0, m0[1.0], m0[-1.0]), np.abs(e.vy) / r_vy.rd
+    a, b = b1x * np.abs(e.mx) / np.where(e.mx >= 0, m0[1.0], m0[-1.0]), np.abs(e.vy) / r_vy.rd
     i = int((a ** 2 + b ** 2).argmax())
     total = do.momento_e_cortante(a[i], 1.0, b[i], 1.0)
     if min(a[i], b[i]) > 1e-3:
         pior(Verificacao("Flexão com cortante", total, 1.0, "", total, combo, "", float(e.x[i]), "9.8.4",
                          (ba.Passo("Msd/M0,rd", float(a[i])), ba.Passo("Vsd/Vrd", float(b[i])))))
-    if not d.apoio:
-        return
-    forcas = [("Alma no apoio", float(e.vy[0]), 0.0, False, False)]
-    if d.esquema != BALANCO:
-        forcas.append(("Alma no apoio", -float(e.vy[-1]), d.vao, False, False))
-    if any(c.p for c in (d.permanente, d.variavel, d.vento)):
-        longe = min(d.posicao_p, math.inf if d.esquema == BALANCO else d.vao - d.posicao_p) > 1.5 * s.h
-        da_ponta = min(d.posicao_p, d.vao - d.posicao_p) > 1.5 * s.h
-        k = np.flatnonzero(np.abs(e.x - d.posicao_p) < 1e-6)
-        salto = float(e.vy[k[0]] - (e.vy[k[-1]] if d.posicao_p < d.vao - 1e-6 else 0.0)) if d.posicao_p > 1e-6 else 0.0
-        forcas.append(("Alma sob a carga concentrada", salto, d.posicao_p, da_ponta, not longe))
-    for nome, f, x, interna, duas in forcas:
-        if f > 1e-6:                                                              # só a força que comprime a alma
-            r = do.forca_concentrada(s, aco, d.apoio, interna, duas)
+    apoios = [(0.0, float(e.vy[0]))] + ([] if d.esquema == BALANCO else [(d.vao, -float(e.vy[-1]))])
+    perto = {x: p > 1e-6 and abs(d.posicao_p - x) <= 1.5 * s.h for x, _ in apoios}            # força oposta à reação: duas mesas
+    forcas = [("Alma no apoio", d.apoio, f + (p if abs(d.posicao_p - x) < 1e-6 else 0.0), x, False, perto[x]) for x, f in apoios]
+    longe_da_ponta = min(d.posicao_p, d.vao - d.posicao_p) > 1.5 * s.h
+    forcas.append(("Alma sob a carga concentrada", d.apoio_p, p, d.posicao_p, longe_da_ponta, any(perto.values())))
+    for nome, comprimento, f, x, interna, duas in forcas:
+        if f > 1e-6 and comprimento:                                              # só a força que comprime a alma
+            casos = [do.forca_concentrada(s, aco, comprimento, interna, k) for k in {False, duas}]
+            r = min(casos, key=lambda c: c.rd)
             pior(Verificacao(nome, f, r.rd, "kN", f / r.rd, combo, r.modo, x, "Anexo D", r.passos))
 
 
-def forca_na_corrente(d: DadosBarra, e: Esforcos) -> float:
-    """Reação lateral (kN) de uma terça na linha de corrente mais carregada."""
+def _concentrada(d: DadosBarra, c: dict[str, float]) -> tuple[float, float]:
+    """P da combinação no plano da alma e no das mesas (kN)."""
+    gravidade, vento = d.permanente.p * c.get(G, 0.0) + d.variavel.p * c.get(Q, 0.0), d.vento.p * c.get(V, 0.0)
+    k = math.radians(d.inclinacao)
+    return gravidade * math.cos(k) + vento, gravidade * math.sin(k)
+
+
+def forca_na_corrente(d: DadosBarra, e: Esforcos, p: float = 0.0) -> float:
+    """Reação lateral (kN) de uma terça na linha de corrente mais carregada. `p`: concentrada lateral, que não passa pelo cortante
+    quando cai sobre o travamento."""
     maior = 0.0
     for i in range(1, d.travamentos + 1):
         k = np.flatnonzero(np.abs(e.x - d.lb * i) < 1e-6)
-        maior = max(maior, abs(float(e.vx[k[0]] - e.vx[k[-1]])))
+        maior = max(maior, abs(float(e.vx[k[-1]] - e.vx[k[0]]) + (p if abs(d.posicao_p - d.lb * i) < 1e-6 else 0.0)))
     return maior
 
 
-def _corrente(pior: _Pior, d: DadosBarra, e: Esforcos, combo: str) -> None:
+def _corrente(pior: _Pior, d: DadosBarra, e: Esforcos, combo: str, p: float) -> None:
     """Barra redonda rosqueada tracionada (NBR 8800, 5.2.7), que soma as reações das terças abaixo dela."""
-    por_terca = forca_na_corrente(d, e)
+    por_terca = forca_na_corrente(d, e, p)
     if not d.corrente_tercas or por_terca <= 1e-6:
         return
     aco, area = buscar_aco(ACO_DA_CORRENTE), math.pi * d.corrente_diametro ** 2 / 4
@@ -460,7 +465,8 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
         return do.flexao_x(s, aco, lb, cb, sinal) if dobrada else ba.flexao_x(s, aco, lb, cb)
     sob_telha, sem_anexo_f = _sob_telha(d, s, aco) if dobrada else (None, "")
     contida = flexao(0.0) if d.mesa_contida else None
-    for combo, e in ultimas:
+    for (combo, e), coeficientes in zip(ultimas, m.ultimas, strict=True):
+        py, px = _concentrada(d, coeficientes)
         n = e.n
         n_rd = 1.0
         b1x = b1y = 1.0
@@ -476,8 +482,8 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
             pior(Verificacao("Tração", -n, n_rd, "kN", -n / n_rd, combo, n_t.modo, None, "5.2", n_t.passos))
         _forca(pior, VY, e, e.vy, r_vy, "kN", combo, "5.4.3")
         if dobrada:
-            _so_dos_dobrados(pior, d, s, aco, e, combo, r_vy)
-        _corrente(pior, d, e, combo)
+            _so_dos_dobrados(pior, d, s, aco, e, combo, r_vy, b1x, py)
+        _corrente(pior, d, e, combo, px)
         if tem_my:
             _forca(pior, MY, e, b1y * e.my, r_my, "kN·m", combo, "5.4.2 e Anexo D")
             _forca(pior, VX, e, e.vx, r_vx, "kN", combo, "5.4.3")
@@ -508,14 +514,16 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem) -> ResultadoB
                                   ba.Passo("B1x", b1x, "", "C.2.2"), ba.Passo("B1y", b1y, "", "C.2.2"))))
     if comprime or traciona:
         limite = ESBELTEZ_COMPRESSAO if comprime else ESBELTEZ_TRACAO
-        lx, ly = (klx / s.rx, kly / s.ry) if comprime else (d.vao / s.rx, d.lb / s.ry)
-        pior(Verificacao("Esbeltez", max(lx, ly), limite, "", max(lx, ly) / limite, "—", f"eixo {'x' if lx >= ly else 'y'}", None,
-                         "5.3.7" if comprime else "5.2.8", (ba.Passo("λx", lx), ba.Passo("λy", ly))))
+        cx, cy = (klx, kly) if comprime else (d.vao, d.lb)
+        eixos = {"eixo x": cx / s.rx, "eixo y": cy / s.ry, "eixo de menor inércia": min(cx, cy) / s.rmin}      # o último, no Z
+        eixo = max(eixos, key=lambda k: eixos[k] + 1e-9 * (k != "eixo de menor inércia"))
+        pior(Verificacao("Esbeltez", eixos[eixo], limite, "", eixos[eixo] / limite, "—", eixo, None, "5.3.7" if comprime else "5.2.8",
+                         tuple(ba.Passo(nome, v) for nome, v in zip(("λx", "λy", "λmín"), eixos.values(), strict=True))))
     servico = [(texto_da_combinacao(c), _somar(m, c, pp)) for c in m.servico]
     permanentes = _somar(m, {a: v for a, v in m.servico[0].items() if a in (PP, G)}, pp) if any(a in (PP, G) for a in m.servico[0]) \
         else servico[0][1] * 0.0
     _flechas(pior, d, s, servico, permanentes)
-    reacoes = tuple((nome, _reacoes(m.acoes[a] * (pp if a == PP else 1.0), d.esquema)) for a, nome, tem in (
+    reacoes = tuple((nome, _reacoes(m.acoes[a] * (pp if a == PP else 1.0), d, _concentrada(d, {a: 1.0})[0])) for a, nome, tem in (
         (PP, "Peso próprio", d.peso_proprio), (G, "Permanente", not d.permanente.nula), (Q, "Variável", not d.variavel.nula),
         (V, "Vento", not d.vento.nula)) if tem)
     itens = pior.itens.values()
@@ -548,10 +556,12 @@ def _flechas(pior: _Pior, d: DadosBarra, s: SecaoAco, servico: list[tuple[str, E
                                  f"vão/{vao / abs(flecha):.0f}, limite vão/{d.limite_flecha:.0f}", float(e.x[i]), "Tabela B.1"))
 
 
-def _reacoes(e: Esforcos, esquema: str) -> tuple[float, float, float, float]:
-    if esquema == BALANCO:                                                        # a carga na ponta livre não é reação
-        return float(e.vy[0]), 0.0, float(e.mx[0]), 0.0
-    return float(e.vy[0]), -float(e.vy[-1]), float(e.mx[0]), float(e.mx[-1])
+def _reacoes(e: Esforcos, d: DadosBarra, p: float) -> tuple[float, float, float, float]:
+    """`p` sobre o apoio não passa pelo cortante: soma-se à reação."""
+    esquerda = float(e.vy[0]) + (p if d.posicao_p < 1e-6 else 0.0)
+    if d.esquema == BALANCO:                                                      # a carga na ponta livre não é reação
+        return esquerda, 0.0, float(e.mx[0]), 0.0
+    return esquerda, -float(e.vy[-1]) + (p if d.posicao_p > d.vao - 1e-6 else 0.0), float(e.mx[0]), float(e.mx[-1])
 
 
 def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool) -> list[str]:
@@ -566,6 +576,8 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool) -> list[str]:
     dobrada = do.e_dobrada(s)
     if dobrada and not d.apoio:
         a.append("Alma sem esmagamento: a barra está presa pela alma nos apoios. Mesa apoiada pede o comprimento do apoio.")
+    if dobrada and not d.apoio_p and (d.permanente.p or d.variavel.p or d.vento.p):
+        a.append("Alma sem esmagamento sob P: a carga está ligada na alma. Carga sobre a mesa pede o comprimento em que ela assenta.")
     if d.corrente_tercas:
         a.append("A corrente inclinada e a escora junto à cumeeira não estão verificadas.")
     if not dobrada and (d.permanente.p or d.variavel.p or d.vento.p):

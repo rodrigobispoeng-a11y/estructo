@@ -225,6 +225,9 @@ class CalculadoraPerfilMetalico(QWidget):
         self.apoio = campo_numero(0.0, 500.0, 0.0, 0, "mm")
         self.apoio.setSpecialValueText("presa pela alma")
         self.apoio.setToolTip("Dobrados: comprimento em que a mesa assenta no apoio, para o esmagamento da alma. Suporte preso na alma: zero")
+        self.apoio_p = campo_numero(0.0, 500.0, 0.0, 0, "mm")
+        self.apoio_p.setSpecialValueText("ligada na alma")
+        self.apoio_p.setToolTip("Dobrados: comprimento em que a carga P assenta sobre a mesa, para o esmagamento da alma sob ela")
         self.corrente_tercas = QSpinBox()
         self.corrente_tercas.setRange(0, 60)
         self.corrente_tercas.setSpecialValueText("não verificar")
@@ -265,7 +268,8 @@ class CalculadoraPerfilMetalico(QWidget):
                 ("Apoios", self.esquema), ("Vão ou comprimento", self.vao), ("Travamentos laterais", self.travamentos),
                 (None, self.mesa_contida), ("Inclinação da seção", self.inclinacao))),
             "Terça": secao_formulario("Terça", "⌂", (
-                (None, self.succao_na_telha), ("Mesa apoiada em", self.apoio), ("Terças por corrente", self.corrente_tercas),
+                (None, self.succao_na_telha), ("Mesa apoiada em", self.apoio), ("Carga P sobre", self.apoio_p),
+                ("Terças por corrente", self.corrente_tercas),
                 ("Linha de corrente", self.corrente_diametro)), aberta=False),
             "Ações": secao_formulario("Ações", "↧", (
                 (None, self.acoes), ("Posição de P", self.posicao_p), (None, self.peso_proprio), (None, nota))),
@@ -469,7 +473,7 @@ class CalculadoraPerfilMetalico(QWidget):
             gama_g=self.gama_g.value(), gama_q=self.gama_q.value(), gama_v=self.gama_v.value(), psi=self.ocupacao.currentData(),
             servico=self.servico.currentText(), limite_flecha=self.uso.currentData(), contraflecha=self.contraflecha.value() / 1000,
             area_liquida=self.area_liquida.value() / 100, kx=self.kx.value() or None, ky=self.ky.value() or None,
-            succao_na_telha=self.succao_na_telha.isChecked(), apoio=self.apoio.value() / 1000,
+            succao_na_telha=self.succao_na_telha.isChecked(), apoio=self.apoio.value() / 1000, apoio_p=self.apoio_p.value() / 1000,
             corrente_tercas=self.corrente_tercas.value(), corrente_diametro=self.corrente_diametro.currentData())
 
     def _entrada_mudou(self, *_args) -> None:
@@ -482,6 +486,8 @@ class CalculadoraPerfilMetalico(QWidget):
             return
         self.erro.setText("")
         self.medidas[2].setEnabled(self.forma.currentData() not in (pd.U, pd.Z))
+        for w in (self.succao_na_telha, self.apoio, self.apoio_p):               # só a NBR 14762 usa
+            w.setEnabled(do.e_dobrada(s))
         self.leve_bt.setEnabled(self.familia.currentText() != bc.SOB_MEDIDA or self.busca.valor())
         self.croqui.definir(d)
         self.barra.definir(d)

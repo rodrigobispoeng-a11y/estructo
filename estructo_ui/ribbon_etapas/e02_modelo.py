@@ -45,6 +45,10 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
                                          "parafuso", "graute", "macro", "Advance Steel")),
+                            _g("metalica.ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto",         # MET.29
+                               palavras=("dimensionar", "grupo", "esforços", "calculadora", "conexão", "nó", "elementos finitos", "CYPE Connect")),
+                            _p("metalica.importar_ligacoes", "Importar ligações", "importar_ligacoes",
+                               palavras=("3D", "atualizar", "dimensionada", "detalhe", "conexão")),
                             _p("metalica.soldar", "Soldar peças", "soldar_pecas",                              # MET.25
                                palavras=("solda", "conjunto", "composta", "chapa", "fábrica", "multiple part", "weld")),
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),

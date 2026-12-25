@@ -32,25 +32,35 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
 - [x] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente (D-3063)
 - [x] MET.9b Terça contínua com transpasse na calculadora «Perfil metálico» (`aco/terca_continua.py`, D-3064). Pronto com ok visual
-- [ ] MET.9c Corrente inclinada e escora da cumeeira
+- [x] MET.9c Corrente inclinada e escora da cumeeira na mesma calculadora (D-3065). Pronto com ok visual
 - [ ] MET.9d Cantoneira dobrada e seção caixão
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
 
 - [x] MET.10 Resistência de parafuso, solda, furo e rasgamento pela NBR 8800 (6.2, 6.3 e 6.5), que verifica o que a análise entrega (D-3051)
-- [ ] MET.10b Chumbador e base de pilar (6.7), junto da placa de base da MET.14; parafuso autoatarraxante (14762, 10.5)
+- [x] MET.10b Chumbador e base de pilar (6.7), com a placa de base da MET.14b (D-3056)
+- [x] MET.10d Chumbador em J, parabolt e químico (haste ASTM A193 B7) na placa de base, pela EN 1992-4 (D-3058)
+- [x] MET.10e Rigidez do chumbador e do concreto da base como no CYPE Connect (D-3058)
+- [ ] MET.10c Parafuso autoatarraxante (14762, 10.5)
 - [x] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
   colapso plástico, contra a solução exata
 - [x] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas. Pronto com emenda, T e efeito de
   alavanca contra a conta da norma (D-3052; provado também com a chapa de topo do CYPE Connect)
-- [ ] MET.12b Protensão e atrito nos parafusos; rasgamento em bloco; segundo caso do CYPE Connect e a solda da mesa comprimida (D-3052)
+- [x] MET.12b Solda da mesa comprimida como no CYPE Connect e o segundo caso dele, com a viga girada (D-3053)
+- [x] MET.12c Rasgamento em bloco nas chapas e ligação por atrito, com a protensão da Tabela 19 (D-3054)
 - [x] MET.13 Calculadora «Ligação metálica» (Ferramentas, grupo Aço e unidades): cinco modelos, árvore de barras, esforços e operações, medidas
   sugeridas, malha automática, vista 3D com verificação geral, deformação plástica, tensão, deslocamento e forças nos parafusos, tabelas por
   chapa, parafuso e solda com a conta e memorial em PDF
 - [ ] MET.13b Detalhe da ligação em DXF e cortes ou enrijecedores livres na calculadora
-- [ ] MET.14 Modelos prontos (chapa de topo, viga soldada, chapa simples e emendas já calculam, `ligacao_tipos.py`): chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
-- [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
+- [x] MET.13c Animação da ligação de zero à carga que ela leva, e do modo de flambagem, com gravação em GIF
+- [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
+- [x] MET.14b Placa de base com chumbadores sobre bloco de concreto: pressão no concreto e cortante por atrito, arruelas soldadas ou placa de
+  cisalhamento (D-3056)
+- [x] MET.14c Nó de treliça: chapa soldada no pilar ou banzo I e barras de duas cantoneiras parafusadas, com uma força por barra (D-3057)
+- [ ] MET.14d Treliça com banzo de cantoneiras ou de perfil U parafusado na chapa de nó
+- [ ] MET.14e Força mínima de 45 kN (6.1.5.2) avisada em todos os tipos de ligação, não só no nó de treliça
+- [x] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas (D-3230, D-3231)
 
 **E. Cobertura metálica sobre o edifício**
 
@@ -102,6 +112,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.31b CNC: linhas de dobra (KA) da chapa dobrada e lista MIS (`.xsr`)
 - [x] MET.28 Macros de ligação na vista de trabalho: placa de base, chapa de topo, chapa simples na alma, emendas, chapa de nó e enrijecedores,
   com os perfis cortados e refeitas sozinhas (pedido do Eng. Rodrigo, 25/12/2026; D-3203 e D-3204). Pronto com ok visual
+- [x] MET.29 Ligações do projeto: criar a de qualquer nó, com os perfis e os esforços do pórtico já na calculadora; grupos sugeridos de nós de mesmos perfis e
+  esforços parecidos, com um detalhe só; «Importar ligações» para o 3D (pedido do Eng. Rodrigo, 25/12/2026; D-3260 a D-3263)
+- [ ] MET.29b Vigas dos dois lados do pilar na mesma conta (D-3262); viga na alma do pilar e viga em viga na calculadora ligada ao projeto
+- [ ] MET.29c Ajustar sozinho o detalhe sugerido que não atende: engrossar chapa, solda e parafuso até passar
 - [ ] MET.28b Folhas de locação de bases e de ligações pelas macros; cantoneiras na alma; peso da treliça com os cortes (D-3204)
 - [ ] MET.25b Símbolo de solda (AWS A2.4) nas vistas dos conjuntos, `IfcElementAssembly` por conjunto no IFC e resistência das soldas lançadas (D-3200)
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)

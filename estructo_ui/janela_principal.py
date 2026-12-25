@@ -56,6 +56,7 @@ from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
 from estructo_ui.grupos_tela import ControleGrupos
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
+from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
@@ -356,6 +357,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.conjuntos = ControleConjuntos(self)         # MET.26
         self.grupos = ControleGrupos(self)               # MET.22g
         self.vistas_desenho = ControleVistasDesenho(self)
+        self.ligacoes = ControleLigacoes(self)           # MET.29
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
@@ -1036,6 +1038,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.vista_principal.fechar()
         for janela in [*self.janelas_3d, *self.vistas_de_trabalho]:
             janela.close()
+        self.ligacoes.fechar()           # MET.29
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         if getattr(self, "_preparo_folhas", None) is not None:
             self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
@@ -4487,6 +4490,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
         # já fez, se o modelo não mudou depois)
         self.layers.modelo_mudou()                   # IU.LM1: o tipo, o perfil ou a função pode ter mudado o layer
+        self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
@@ -4933,6 +4937,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.close()
             else:
                 janela.recarregar()
+        self.ligacoes.projeto_mudou()                        # MET.29
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -6383,6 +6388,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.mudar_layers = lambda acao, ids=None, ed=e: self.layers.aplicar(acao, ids, ed)          # MET.26
         janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
         janela.recusa = lambda: self.statusBar().currentMessage()
+        janela.ligacoes_do_projeto = self.ligacoes                             # MET.29
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30

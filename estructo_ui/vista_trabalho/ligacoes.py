@@ -22,10 +22,11 @@ from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
-            lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
+            lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
-COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA,
+COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
         lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
@@ -152,7 +153,22 @@ class ModoLigacoes:
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)
             self.acoes[tipo] = acao
+        barra.addSeparator()
+        for nome, texto, desenho, dica, funcao in (            # MET.29
+                ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
+                 lambda: self.ligacoes_do_projeto.abrir_lista()),
+                ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações dimensionadas que atendem.",
+                 self.importar_ligacoes)):
+            acao = QAction(icone(desenho), texto, self, toolTip=dica)
+            acao.triggered.connect(lambda _=False, f=funcao: f())
+            barra.addAction(acao)
+            self.acoes[nome] = acao
         return barra
+
+    def importar_ligacoes(self) -> bool:
+        feito = self.ligacoes_do_projeto.importar()
+        self.avisar(self.recusa())                          # a janela principal diz o que entrou e o que ficou de fora
+        return feito
 
     def _montar_painel_da_ligacao(self) -> None:
         self.painel_ligacao = PainelLigacao()

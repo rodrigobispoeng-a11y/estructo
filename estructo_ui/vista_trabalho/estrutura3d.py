@@ -83,6 +83,7 @@ class PainelNos(QFrame):
     mover = Signal(object)
     copiar = Signal()
     copiaMudou = Signal()
+    criarLigacao = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -152,6 +153,10 @@ class PainelNos(QFrame):
         self.botao_aplicar = QPushButton("Aplicar", default=True, enabled=False)
         self.botao_aplicar.clicked.connect(self.aplicarNo)
         coluna.addWidget(self.botao_aplicar)
+        coluna.addWidget(_titulo("Ligação"))              # MET.29
+        self.botao_ligacao = QPushButton("Criar ligação", toolTip="Abre a calculadora com os perfis e os esforços deste nó")
+        self.botao_ligacao.clicked.connect(self.criarLigacao)
+        coluna.addWidget(self.botao_ligacao)
         return self.do_no
 
     def _parte_das_barras(self) -> QWidget:
@@ -280,6 +285,7 @@ class Modo3D:
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
         self.painel_nos.copiar.connect(self.copiar_escolhidas)
         self.painel_nos.copiaMudou.connect(self._previa_da_copia)
+        self.painel_nos.criarLigacao.connect(self.ligar_nos)
         self.painel_nos.hide()
 
     def _olhares(self) -> QWidget:
@@ -429,6 +435,11 @@ class Modo3D:
         pontos = list(self.painel_nos.pontos)
         return self._fazer(lambda: nm.definir(self.edificio, pontos, **self.painel_nos.valores()),
                            "Nó atualizado." if len(pontos) == 1 else f"{len(pontos)} nós atualizados.")
+
+    def ligar_nos(self) -> None:
+        """MET.29: a ligação dos nós escolhidos, na calculadora."""
+        escolhidos = [n for n in self.quadro_3d.conteudo.nos if any(math.dist(n.ponto, p) <= nm.MESMO_NO for p in self.painel_nos.pontos)]
+        self.ligacoes_do_projeto.do_no(escolhidos, self.painel_nos.botao_ligacao)
 
     def mover_no(self, ponto, destino) -> bool:
         if not self._fazer(lambda: nm.mover_no(self.edificio, ponto, destino), "Nó movido."):

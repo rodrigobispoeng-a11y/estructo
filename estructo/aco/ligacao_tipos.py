@@ -646,6 +646,8 @@ def montar(p: Parametros) -> Ligacao:
         p = _chanfro_comum(p)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra))
+    if p.tipo == TRELICA and any(d.pecas == 1 for d in p.diagonais):
+        g.media_solda = min(g.media_solda, 0.025)           # a peça única concentra a força na chapa: é o que chega à solda do programa de referência (D-3235)
     g.vao = p.vao or g.vao
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
                 BASE: _base_de_pilar, TRELICA: _trelica}[p.tipo]

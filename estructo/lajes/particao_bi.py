@@ -31,6 +31,7 @@ B_MINIMO = 0.002         # m: dois cortes a menos disso são um só (o TQS guard
 TIRA_DA_PONTA = 0.60     # m: largura das tiras da faixa maciça larga da ponta da laje
 PONTA_LARGA = 0.70       # m: a faixa da ponta mais larga que isso é dividida (hipótese entre os casos lidos, 0,66 e 0,84)
 AO_LADO = (0.01, 0.03)   # m da borda do furo: com concreto da laje nos dois pontos ele encosta nela (não conta a fresta de desenho)
+VIGA_FINA = 0.20         # m: na viga até esta largura chega também a faixa maciça que só cruza uma tira (15 e 20 cm sim; 25 e 35 não)
 ALCANCE = 1.0            # m do eixo da única tira até o apoio da linha
 DIRECOES = ("y", "x")
 
@@ -97,7 +98,7 @@ def _ate_o_apoio(apoio, d: str, eixo: float, t: float, lado: int, folga: float) 
 
 def tiras(pontas: dict, bw: dict, cubetas, furos, contorno, apoio=lambda ponto: None, outros=()) -> dict[str, list[Tira]]:
     """Direção → tiras com os trechos em que correm. `pontas`: direção → faces de fora da laje; `bw`: direção → largura média da
-    nervura; `cubetas`: caixas (x0, x1, y0, y1) na largura média; `apoio(ponto)`: "viga", "pilar" ou None; `outros`: furos que
+    nervura; `cubetas`: caixas (x0, x1, y0, y1) na largura média; `apoio(ponto)`: "viga", "viga fina" (até `VIGA_FINA`), "pilar" ou None; `outros`: furos que
     interrompem as linhas mas não cortam a malha (`furos_na_laje`)."""
     ts = {d: dividir(pontas[d], cubetas, furos, d, bw[d]) for d in DIRECOES}
     xs, ys = (np.array([t.eixo for t in ts[d]]) for d in DIRECOES)
@@ -106,8 +107,11 @@ def tiras(pontas: dict, bw: dict, cubetas, furos, contorno, apoio=lambda ponto: 
     for x0, x1, y0, y1 in cubetas:
         cubeta[np.ix_((xs > x0) & (xs < x1), (ys > y0) & (ys < y1))] = True
     cheia |= cubeta
-    for f in (*furos, *outros):
-        x0, x1, y0, y1 = caixa(f)
+    todos = [(caixa(f), f) for f in (*furos, *outros)]
+
+    def no_furo(p):
+        return any(q[0] <= p[0] <= q[1] and q[2] <= p[1] <= q[3] and pg.ponto_no_poligono(p, f) != pg.FORA for q, f in todos)
+    for (x0, x1, y0, y1), f in todos:
         for i in np.nonzero((xs > x0) & (xs < x1))[0]:
             for j in np.nonzero((ys > y0) & (ys < y1))[0]:
                 cheia[i, j] = cheia[i, j] or pg.ponto_no_poligono((float(xs[i]), float(ys[j])), f) != pg.FORA
@@ -119,15 +123,30 @@ def tiras(pontas: dict, bw: dict, cubetas, furos, contorno, apoio=lambda ponto: 
     for d, outra, m, vazia, sem, viga in (("y", "x", cheia, cubeta, fora, na_viga), ("x", "y", cheia.T, cubeta.T, fora.T, na_viga.T)):
         eixos = [t.eixo for t in ts[outra]]
         meias = [t.b / 2 for t in ts[outra]]
-        saida[d] = [Tira(t.eixo, t.b, t.nervura, tuple(_trechos(d, t.eixo, eixos, meias, m[i], vazia[i], sem[i], viga[i], apoio)))
+        saida[d] = [Tira(t.eixo, t.b, t.nervura, tuple(_trechos(d, t.eixo, eixos, meias, m[i], vazia[i], sem[i], viga[i], apoio, no_furo)))
                     for i, t in enumerate(ts[d])]
     return saida
 
 
-def _trechos(d, eixo, eixos, meias, cheia, cubeta, fora, na_viga, apoio) -> list:
+def _trechos(d, eixo, eixos, meias, cheia, cubeta, fora, na_viga, apoio, no_furo) -> list:
     """Os trechos da linha `eixo` da direção `d`; `eixos` e `meias`: das tiras que a cruzam, com o que há em cada cruzamento."""
+    def na_reta(t):
+        return apoio((eixo, t) if d == "y" else (t, eixo))
+
     def apoiado(t):
-        return bool(apoio((eixo, t) if d == "y" else (t, eixo)))
+        return bool(na_reta(t))
+
+    def ate_o_furo(t, lado, vizinha):
+        """De `t` até a borda do furo, o ponto em que a linha entra numa viga ou num pilar, ou None."""
+        if cubeta[vizinha]:
+            return None
+        for k in range(1, int(abs(eixos[vizinha] - t) / 0.01) + 1):
+            v = t + lado * 0.01 * k
+            if no_furo((eixo, v) if d == "y" else (v, eixo)):
+                return None
+            if apoiado(v):
+                return v
+        return None
     n, saida, ini = len(eixos), [], None
     for j in range(n + 1):
         livre = j < n and not cheia[j]
@@ -141,12 +160,14 @@ def _trechos(d, eixo, eixos, meias, cheia, cubeta, fora, na_viga, apoio) -> list
         if all(fora[i:u + 1]):
             continue
         preso = i > 0, u < n - 1
-        if all(preso) and len(dentro) == u - i + 1 and eixos[u] - eixos[i] < L_MINIMO:
+        if all(preso) and len(dentro) == u - i + 1 and eixos[u] - eixos[i] < L_MINIMO and not any(
+                cubeta[c] and (t := ate_o_furo(eixos[q], lado, v)) is not None and na_reta(t) == "viga fina"
+                for q, lado, v, c in ((i, -1, i - 1, u + 1), (u, 1, u + 1, i - 1))):
             continue
         if len(dentro) == 1 and not na_viga[i:u + 1].any() and not any(
                 _ate_o_apoio(apoio, d, eixo, eixos[dentro[0]], lado, ALCANCE) for lado in (-1, 1)):
             continue                                                   # uma tira só cruza, sem viga nem pilar em ponta nenhuma
-        # da cubeta à viga do outro lado, com uma tira só no caminho
+        # da cubeta à viga do outro lado, com uma tira só no caminho: só com a viga fina
         if preso[0] != preso[1] and len(dentro) == 1:
             na_ponta, lado, vizinha = (i, 1, i - 1) if preso[0] else (u, -1, u + 1)
             if dentro[0] == na_ponta and cubeta[vizinha] and \
@@ -154,7 +175,8 @@ def _trechos(d, eixo, eixos, meias, cheia, cubeta, fora, na_viga, apoio) -> list
                 continue
         # a viga ou o pilar no resto da última tira antes do furo: a linha chega neles
         bordas = eixos[i] - meias[i], eixos[u] + meias[u]
-        de = -math.inf if not preso[0] else bordas[0] if apoiado(bordas[0] + 1e-3) else eixos[i]
-        ate = math.inf if not preso[1] else bordas[1] if apoiado(bordas[1] - 1e-3) else eixos[u]
+        de = -math.inf if not preso[0] else bordas[0] if apoiado(bordas[0] + 1e-3) else ate_o_furo(eixos[i], -1, i - 1)
+        ate = math.inf if not preso[1] else bordas[1] if apoiado(bordas[1] - 1e-3) else ate_o_furo(eixos[u], 1, u + 1)
+        de, ate = eixos[i] if de is None else de, eixos[u] if ate is None else ate
         saida.append((de, ate))
     return saida

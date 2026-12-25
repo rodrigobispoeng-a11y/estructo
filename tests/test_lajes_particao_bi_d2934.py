@@ -205,3 +205,24 @@ def test_furo_que_toma_a_laje_toda_fica_com_o_aviso_de_antes():
     pav = ed.pavimentos[1]
     next(x for x in pav.lajes if x.nome == "L5").furos = [_ret(5, 10, 5, 10)]
     assert "K3-LAJE-SEM-BARRA" in {d.codigo for d in gr.gerar(proj, ed, pav.id).diagnosticos}
+
+
+@pytest.mark.parametrize("tipo, linhas", [("viga", ()), ("viga fina", ((-INF, 0.075), (2.555, INF)))])
+def test_a_faixa_que_cruza_uma_tira_so_chega_na_viga_fina(tipo, linhas):
+    """Lido no TQS V22 (OBRA-7): da cubeta à viga de 15 ou 20 cm a faixa maciça de 47 cm existe; à de 25 ou 35 cm, não."""
+    def apoio(p):
+        return tipo if min(*p) < 0.0 or max(*p) > 2.63 else None
+    y = {t.eixo: t for t in _pequena([], apoio=apoio)["y"]}
+    assert y[2.245].trechos == linhas
+
+
+def test_a_linha_segue_ate_a_viga_na_borda_do_furo():
+    """Viga de 15 cm (x de 0,85 a 1,00) encostada num furo que começa no meio dela (0,93), como a V818 da OBRA-7 junto do poço: a
+    nervura parava no eixo da última tira livre, longe da viga. Contado à mão: tiras em x com eixo 0,695 e 0,85 (0,77 a 0,93)."""
+    furo = _ret(0.93, 1.24, 0.15, 1.86)
+    cubetas = [(0.15, 0.62, y, y + 0.47) for y in (0.15, 0.77, 1.39)]
+    x = {t.eixo: t for t in pb.tiras({"y": (0.0, 1.24), "x": (0.0, 2.01)}, {d: 0.15 for d in "xy"}, cubetas, [furo], _ret(0, 1.24, 0, 2.01),
+                                     lambda p: "viga fina" if 0.88 < p[0] < 1.03 and 0.1 < p[1] < 1.9 else None)["x"]}
+    nervura = x[0.695]
+    assert nervura.nervura and len(nervura.trechos) == 1 and nervura.trechos[0][0] == -INF
+    assert 0.88 < nervura.trechos[0][1] <= 0.93 + 1e-9                             # dentro da viga, não em 0,85

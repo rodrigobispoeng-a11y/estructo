@@ -3009,7 +3009,12 @@ class _Gerador:
         from estructo.lajes import macicos_bi as mb
         from estructo.lajes import particao_bi as pb
         contorno = regiao[0]
-        vigas = [(mb.caixa(f), f) for _v, _r, _e, fx in self.faixas for f in fx]
+
+        def fina(r, i):
+            """A largura do trecho `i` da viga (a do LDF, `secoes_trecho`, quando houver) é até `pb.VIGA_FINA`."""
+            b = next((t["b"] for t in getattr(r, "secoes_trecho", None) or [] if isinstance(t, dict) and t.get("trecho") == i and "b" in t), r.b)
+            return float(b) <= pb.VIGA_FINA + 1e-6
+        vigas = {k: [(mb.caixa(f), f) for _v, r, _e, fx in self.faixas for i, f in enumerate(fx) if fina(r, i) == k] for k in (False, True)}
         pilares = [(mb.caixa(f), f) for _p, f, _c in self.pilares]
         caixas = [(mb.caixa(f), f) for f in vazios]
 
@@ -3017,7 +3022,7 @@ class _Gerador:
             return any(q[0] <= p[0] <= q[1] and q[2] <= p[1] <= q[3] and pg.ponto_no_poligono(p, f) != pg.FORA for q, f in polis)
 
         def apoio(p):
-            return "pilar" if dentro(p, pilares) else "viga" if dentro(p, vigas) else None
+            return "pilar" if dentro(p, pilares) else "viga" if dentro(p, vigas[False]) else "viga fina" if dentro(p, vigas[True]) else None
         reais = [f for f in vazios if not any(f is g for g in self._pelos_nos)]
         furos = pb.furos_na_laje(reais, lambda p: pg.ponto_no_poligono(p, contorno) != pg.FORA and not apoio(p)
                                  and not dentro(p, caixas))
@@ -4558,6 +4563,10 @@ class _Gerador:
                 t = ((a[0] - o[0]) / L, (a[1] - o[1]) / L)
                 if pg.ponto_no_poligono(o, poli) != pg.FORA and b.origem[0].motivo.endswith("_pilar"):
                     continue                             # trecho da malha dentro do pilar (ou na face dele): não chega a ele
+                k = 0 if abs(t[0]) >= abs(t[1]) else 1
+                if 1e-6 < abs(t[1 - k]) and L * abs(t[1 - k]) < self.precisao:
+                    # D-2934: a barra curta (2 cm) cuja outra ponta se fundiu a um nó a menos da precisão segue no eixo da linha dela
+                    t = (math.copysign(1.0, t[0]), 0.0) if k == 0 else (0.0, math.copysign(1.0, t[1]))
                 lugar = pg.ponto_no_poligono((a[0] + 1e-4 * t[0], a[1] + 1e-4 * t[1]), poli)
                 if lugar == pg.FORA and pg.ponto_no_poligono((a[0] - 1e-4 * t[0], a[1] - 1e-4 * t[1]), poli) == pg.BORDA:
                     # LP.9 (D-504 estendida, D-1272): a barra corre sobre a face e TERMINA no canto do pilar (laje rente

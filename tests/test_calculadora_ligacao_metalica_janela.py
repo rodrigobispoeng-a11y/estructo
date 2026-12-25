@@ -211,6 +211,28 @@ def test_trelica_calcula_e_o_clique_acha_a_barra(calc):
     assert {calc.parafusos.item(i, 0).text() for i in range(4)} == {"D1-1", "D1-2", "D2-1", "D2-2"} and "D-3057" in calc.nota.text()
 
 
+def test_banzo_parafusado_troca_os_perfis_e_os_campos(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.pilar.setCurrentText("W 200 × 46,1")
+    calc.banzo.setCurrentIndex(calc.banzo.findData("L"))
+    p, visivel = calc.dados(), lambda s, w: calc.secoes[s].layout_conteudo.itemAt(0).layout().isRowVisible(w)
+    assert (p.pilar.nome, p.pilar.secao.forma, p.gabarito_banzo, p.n_banzo) == ("Banzo", "L", 40.0, 3) and calc.pilar.findText("W 250 × 73,0") < 0
+    assert cj.SOLDAS not in calc._itens and not visivel(cj.CHAPA, calc.altura_chapa) and visivel(cj.PARAFUSOS, calc.n_banzo)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.escolher(vl.PERFIS, "Banzo aba livre, esq.")
+    assert calc.item == cj.PILAR
+    calc.casos.item(0, 1).setText("3")
+    assert calc.calcular(), calc.erro.text()
+    assert "Força mínima: D1 com 3,00 tf abaixo dos 4,59 tf (45 kN)" in calc.nota.text() and "D2 com" not in calc.nota.text() and "D-3233" in calc.nota.text()
+    assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.soldas))
+    calc.banzo.setCurrentIndex(calc.banzo.findData("U"))
+    assert calc.dados().pilar.secao.forma == "U" and calc.atualizar_previa(), calc.erro.text()
+    _tipo(calc, lt.TOPO)
+    assert calc.pilar.currentText() == "W 200 × 46,1" and calc.dados().pilar.nome == "Pilar" and calc.atualizar_previa(), calc.erro.text()
+    assert calc.abas.isTabVisible(calc.abas.indexOf(calc.soldas)) and not visivel(cj.PARAFUSOS, calc.n_banzo) and not visivel(cj.PILAR, calc.banzo)
+
+
 def test_furos_repetidos_dizem_a_causa(calc):
     calc.alturas.setText("30; 30")
     assert not calc.atualizar_previa() and "furos" in calc.erro.text()

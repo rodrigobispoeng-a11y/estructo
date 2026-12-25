@@ -179,6 +179,41 @@ def _sobrepostos(doc) -> list[tuple[str, str]]:
             if i < j and caixas[i][0].intersection(caixas[j][0]).area > 2e-3]
 
 
+@pytest.mark.parametrize("banzo, furacao", (('L 3" × 5/16"', "aba na chapa (Banzo)"), ('U 4" × 8,04', "alma (Banzo)"), ('U 8" × 17,10', "alma (Banzo)")))
+@pytest.mark.parametrize("angulos", ((45, -45), (45, 0, -45), (0,), (60, -30)))
+def test_banzo_parafusado_no_detalhe(banzo, furacao, angulos):
+    """A chapa sem solda, a furação do banzo, o primeiro furo de cada barra medido da última fila do banzo e nenhum número sobre outro."""
+    p = lt.sugerir(lt.TRELICA, None, lt.Barra("Banzo", se.secao(banzo), ACO), diagonais=[lt.Diagonal(lt.Barra(f"D{k}", L25, ACO), a, 3) for k, a in enumerate(angulos)])
+    p.casos = {"ELU 1": (30.0,) * len(angulos)}
+    g = lt.montar(p)
+    doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert not _sobrepostos(doc)
+    assert f"FURAÇÃO: {furacao}" in t and any(x.startswith("Banzo: 2 ") for x in t) and not any("Soldas" in x for x in t)
+    assert any("45 kN" in x and "D0" in x for x in t)
+    x_banzo = max(b.centro[0] for b in g.parafusos if b.nome.startswith("Banzo-"))
+    for k in range(len(angulos)):
+        primeiro = next(b.centro[0] for b in g.parafusos if b.nome == f"D{k}-1")
+        assert de._mm(primeiro - x_banzo) in t
+
+
+@pytest.mark.parametrize("banzo", ('U 3" × 6,10', 'L 3" × 5/16"'))
+def test_seta_do_corte_nao_cobre_cota(banzo):
+    """O triângulo cheio do corte A-A, no corte inclinado, fica longe de todo texto."""
+    p = lt.sugerir(lt.TRELICA, None, lt.Barra("Banzo", se.secao(banzo), ACO), diagonais=[lt.Diagonal(lt.Barra(f"D{a}", L25, ACO), a, 2) for a in (70, 20, -30)])
+    p.casos = {"ELU 1": (60.0, 60.0, 60.0)}
+    corpos, vistos = de.solidos(g := lt.montar(p)), []
+    f = de._Prancha(de.ESCALA, de.ESCALA_CHAPA, de.pd.ESTILOS[de.pd.MODELO_LANCE])
+    q = de._elevacao(f, g, corpos)
+    vista, ponto = de._plano_do_corte(g)
+    de._cotas_da_elevacao(f, g, q)
+    f.cheia = lambda pontos, cor="": vistos.append(np.array(pontos))
+    livre = lambda t: f.livre(*t.min(axis=0), *t.max(axis=0))
+    f.ao_centro = lambda *a, **k: None                      # sem a própria letra A
+    de._marcar_corte(f, q, ponto, vista)
+    assert len(vistos) == 2 and all(livre(t) for t in vistos)
+
+
 def _trelica(barras, no_x: float | None = None) -> lm.Ligacao:
     """`barras`: (ângulo, parafusos)"""
     p = lt.sugerir(lt.TRELICA, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(f"D{k}", L25, ACO), a, n) for k, (a, n) in enumerate(barras, 1)])

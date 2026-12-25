@@ -1,7 +1,7 @@
 """MET.13b: o detalhe da ligação metálica de cada tipo, com medidas sugeridas, em DXF e em PNG com as cores da folha. Não calcula: serve para ver o desenho.
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
-«base_parabolt», «base_quimico».
+«base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U).
 """
 from __future__ import annotations
 
@@ -26,13 +26,15 @@ from estructo.desenho import dxf_documento, saida_folha
 
 ACO = lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0)
 VIGA, PILAR = lt.Barra("Viga", se.secao("W 310 × 38,7"), ACO), lt.Barra("Pilar", se.secao("W 250 × 73,0"), ACO)
+BANZOS = {lt.TRELICA: "W 250 × 73,0", "trelica_l": 'L 3" × 5/16"', "trelica_u": 'U 8" × 17,10'}
 ANCORAGENS = {f"base_{k}": k for k in (anc.GANCHO, anc.PARABOLT, anc.QUIMICO)}
 
 
 def parametros(tipo: str) -> lt.Parametros:
-    if tipo == lt.TRELICA:
+    if tipo.startswith(lt.TRELICA):
+        banzo = lt.Barra("Pilar" if tipo == lt.TRELICA else "Banzo", se.secao(BANZOS[tipo]), ACO)
         cantoneira = se.secao('L 2.1/2" × 1/4"')
-        p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(n, cantoneira, ACO), a, 3) for n, a in (("Diagonal", 45), ("Montante", 0), ("Banzo", -45))])
+        p = lt.sugerir(lt.TRELICA, None, banzo, diagonais=[lt.Diagonal(lt.Barra(n, cantoneira, ACO), a, 3) for n, a in (("Diagonal", 45), ("Montante", 0), ("Diagonal de baixo", -45))])
         p.casos = {"ELU 1": (60.0, 60.0, -60.0)}
         return p
     p = lt.sugerir(lt.BASE if tipo in ANCORAGENS else tipo, VIGA, PILAR)
@@ -45,7 +47,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*lt.TIPOS, *ANCORAGENS]:
+    for tipo in tipos or [*lt.TIPOS, *ANCORAGENS, "trelica_l", "trelica_u"]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

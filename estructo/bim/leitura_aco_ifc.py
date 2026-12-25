@@ -24,6 +24,8 @@ CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementP
 MARCA_DO_CONJUNTO = ("assembly mark", "assembly_pos", "assembly position", "marca do conjunto")
 MARCA_DA_PECA = ("part mark", "part_pos", "part position", "marca da peça")
 ACO, PERFIL_LIDO = ("grade", "material", "aço"), ("profile", "perfil")
+# a designação de um aço (A36, ASTM A572, S275, USI-CIVIL, MR 250): a chapa grossa sem marca que não a tem é concreto ou grout
+DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\d|SAE|AISI|EN\W|Q\W?\d{3}|A[CÇ]O|STEEL)", re.IGNORECASE)
 ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
 LIMITE_DO_MODELO = 0.90              # |cosseno| com a vertical: acima, pilar; abaixo de 0,10, viga
 ALCANCE_DO_NO = 900.0                # mm: da ponta do perfil ao eixo do apoio em que ela se prende
@@ -65,7 +67,7 @@ class _Corpo:
         return self.prop(MARCA_DA_PECA)
 
 
-def _corpos(caminho: str) -> list[_Corpo]:
+def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
     import ifcopenshell
     import ifcopenshell.util.placement as up
     import ifcopenshell.util.unit as uu
@@ -96,6 +98,8 @@ def _corpos(caminho: str) -> list[_Corpo]:
                 faces = geral(e, m)
             if faces:
                 saida.append(_Corpo(classe, e.Name or "", _propriedades(e), m, faces, dono.get(e.id(), "")))
+            elif perdidos is not None:
+                perdidos.append(e.Name or classe)
     return saida
 
 
@@ -224,27 +228,59 @@ def _sem_colineares(p: np.ndarray) -> np.ndarray:
 
 
 # --- as partes --------------------------------------------------------------------------------------------------------
+def _circulo(anel: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """(centro, raio) do contorno redondo: vértices à mesma distância do centro e nenhum lado com o meio mais
+    perto dele que o do hexágono (0,866 do raio), como o lado reto da janela de cantos arredondados."""
+    if len(anel) < 6:
+        return None
+    v = np.cross(anel - anel[0], np.roll(anel, -1, 0) - anel[0])
+    n = v.sum(0)
+    if not n.any():
+        return None
+    # o centro da área: a média dos vértices sai do lugar quando um deles se repete
+    meio = anel[0] + ((v @ n)[:, None] * (anel + np.roll(anel, -1, 0) - 2 * anel[0])).sum(0) / (3 * float(n @ n))
+    r = np.linalg.norm(anel - meio, axis=1)
+    lados = np.linalg.norm((anel + np.roll(anel, 1, 0)) / 2 - meio, axis=1)
+    return (meio, float(r.max())) if r.min() > 0.93 * r.max() and lados.min() > 0.85 * r.max() else None
+
+
+def _boca_de_tubo(fora: np.ndarray, centro: np.ndarray, raio: float, comprimento: float) -> bool:
+    """O vazio redondo no centro de um contorno redondo, num corpo mais comprido que largo ou de parede fina; a arruela e a chapa redonda com um
+    furo no meio não são tubos."""
+    c = _circulo(fora)
+    return c is not None and float(np.linalg.norm(c[0] - centro)) < 1.0 and (comprimento > 2 * c[1] or raio > 0.8 * c[1])
+
+
 def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
     """O corpo nos eixos da peça (R, T), sem os furos nas faces."""
     passar = lambda p: (p @ c.R.T + c.T - T) @ R
-    contornos, furos, do_furo = [], [], set()
+    contornos, furos, do_furo, aneis = [], [], set(), []
     for face in c.faces:
         fora, dentro = separar_furos(face)
         contornos.append(fora)
         for anel in dentro:
-            meio = anel.mean(0)
-            raio = float(np.linalg.norm(anel - meio, axis=1).max())
             n = _normal(anel - anel[0])
-            furos.append((meio, n / np.linalg.norm(n), 2 * raio))
+            n /= np.linalg.norm(n)
+            redondo = _circulo(anel)
+            if redondo is None or _boca_de_tubo(fora, *redondo, float(np.ptp(np.concatenate(c.faces) @ n))):
+                aneis.append((len(contornos) - 1, anel))
+                continue
+            meio, raio = redondo
+            furos.append((meio, n, 2 * raio))
             do_furo |= {tuple(np.round(p, 1) + 0.0) for p in anel}
-    faces = [f for f in contornos if not all(tuple(np.round(p, 1) + 0.0) in do_furo for p in f)]
+    ficam = [k for k, f in enumerate(contornos) if not all(tuple(np.round(p, 1) + 0.0) in do_furo for p in f)]
+    faces, novo = [contornos[k] for k in ficam], {k: i for i, k in enumerate(ficam)}
     unicos: list = []
     for p, n, d in furos:                             # o mesmo furo aparece nas duas faces da chapa
-        if not any(abs(d - e) < 1.0 and np.linalg.norm(np.cross(p - q, n)) < 1.0 and abs((p - q) @ n) < 80.0 for q, _m, e in unicos):
-            unicos.append((p, n, d))
+        igual = next((x for x in unicos if abs(d - x[2]) < 1.0 and np.linalg.norm(np.cross(p - x[0], n)) < 1.0 and abs((p - x[0]) @ n) < 80.0), None)
+        if igual is None:
+            unicos.append((p, n, d, [0.0]))
+        else:
+            igual[3].append(round(float((p - igual[0]) @ igual[1]), 1))
     grau = re.sub(r"\s+", " ", c.prop(ACO)).strip()
     return pd.ParteDetalhada(pd.CHAPA, c.nome, c.peca, grau, [[tuple(np.round(p, 2).tolist()) for p in passar(f)] for f in faces],
-                             [(*np.round(passar(p), 2).tolist(), *np.round(n @ c.R.T @ R, 4).tolist(), round(d, 1)) for p, n, d in unicos])
+                             [(*np.round(passar(p), 2).tolist(), *np.round(n @ c.R.T @ R, 4).tolist(), round(d, 1), *onde) for p, n, d, onde in unicos],
+                             vazios=[(novo[k], [tuple(np.round(p, 2).tolist()) for p in passar(a)]) for k, a in aneis if k in novo])
 
 
 def perfil_do_catalogo(nome: str) -> str:
@@ -422,7 +458,7 @@ def _giros(vertical: bool):
 class _Forma:
     peca: pd.PecaDetalhada
     nuvem: np.ndarray
-    resumo: tuple
+    furos: np.ndarray
 
 
 def _nuvem(partes, R=None, T=None) -> np.ndarray:
@@ -439,18 +475,20 @@ def _iguais(a: np.ndarray, b: np.ndarray) -> bool:
 
 def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict) -> pd.LugarDaPeca:
     """Põe a peça no lugar dela: na forma que já existe com a mesma geometria ou numa nova."""
-    resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca) for x in partes).items())))
+    from estructo.aco.pecas_exatas import nos_mesmos_eixos
+    resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca, x.aco) for x in partes).items())))
     nuvem = _nuvem(partes)
+    furos = np.array([f[:7] for x in partes for f in x.furos], float).reshape(-1, 7)
     meio = (nuvem.min(0) + nuvem.max(0)) / 2
     for f in formas[resumo]:
         for G in _giros(elemento == pd.PILAR):
             for T0 in (np.zeros(3), meio - G @ ((f.nuvem.min(0) + f.nuvem.max(0)) / 2)):
-                if _iguais(f.nuvem @ G.T + T0, nuvem):
+                if _iguais(f.nuvem @ G.T + T0, nuvem) and nos_mesmos_eixos(np.hstack([f.furos[:, :3] @ G.T + T0, f.furos[:, 3:6] @ G.T, f.furos[:, 6:]]), furos):
                     lugar = _lugar(R @ G, R @ T0 + T)
                     f.peca.lugares.append(lugar)
                     return lugar
     lugar = _lugar(R, T)
-    formas[resumo].append(_Forma(pd.PecaDetalhada(marca, elemento, partes, [lugar]), nuvem, resumo))
+    formas[resumo].append(_Forma(pd.PecaDetalhada(marca, elemento, partes, [lugar]), nuvem, furos))
     return lugar
 
 
@@ -467,27 +505,30 @@ class EstruturaLida:
 
 
 def ler(caminho: str) -> EstruturaLida:
-    corpos = _corpos(caminho)
+    perdidos: list = []
+    corpos = _corpos(caminho, perdidos)
     if not any(_e_perfil(c) for c in corpos):
         raise ErroIFCMetalico("o arquivo não tem perfis de aço com marca ou seção reconhecida.")
     formas: dict = defaultdict(list)
     parafusos: dict = defaultdict(list)
-    porcas, blocos, resto = [], [], []
+    porcas, blocos, resto, outros = [], [], [], []
     for c in corpos:
         m = re.match(r"^\s*BOLT\s*\((\w*)\)\s*([\d.]+)\s*[Xx]\s*([\d.]+)", c.nome)
         if m and float(m.group(2)) > 0:
-            z = c.R[:, 2]
-            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))))].append(
-                (*np.round(c.T, 2).tolist(), *np.round(z, 6).tolist()))
+            forma = tuple(tuple(map(tuple, (np.round(f, 2) + 0.0).tolist())) for f in c.faces)            # a porca muda de lugar com a pega
+            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))), forma)].append(
+                (*np.round(c.T, 2).tolist(), *np.round(c.R[:, 2], 6).tolist(), *np.round(c.R[:, 0], 6).tolist()))
         elif m:
             porcas.append(c)
         elif _barra_redonda(c):
             _chumbador(c, formas)
-        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0:
+        elif c.classe in ("IfcMechanicalFastener", "IfcFastener"):
+            outros.append(c.nome or c.classe)                # nem parafuso conhecido nem chapa
+        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0 and not DE_ACO.match(str(c.prop(ACO) or "")):
             blocos.append(c)
         else:
             resto.append(c)
-    pilares, vigas, avisos = [], [], []
+    pilares, vigas, avisos, fora = [], [], [], Counter()
     for g in _conjuntos(resto):
         perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
         if perfis:
@@ -495,6 +536,8 @@ def ler(caminho: str) -> EstruturaLida:
             R, T = _eixos_da_peca(principal)
             deitado = abs(R[2, 0])
             nome = perfil_do_catalogo(principal.prop(PERFIL_LIDO) or principal.nome)
+            if not nome:
+                fora[principal.prop(PERFIL_LIDO) or principal.nome] += 1
             forma_i = nome and pf.perfil(nome).forma == "I"
             elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and deitado < 1 - LIMITE_DO_MODELO else \
                 pd.ESCADA if len(perfis) > 6 else pd.AVULSA
@@ -528,15 +571,28 @@ def ler(caminho: str) -> EstruturaLida:
             _juntar_iguais("", pd.AVULSA, [x], R, T, formas)
     pecas = [f.peca for fs in formas.values() for f in fs]
     d = pd.DetalhamentoMetalico(pecas=pecas, prefixo=_prefixo([p.marca for p in pecas if p.elemento in (pd.PILAR, pd.VIGA)]), parafusos=[
-        pd.ParafusoDetalhado(a, b, lugares=v) for (a, b), v in sorted(parafusos.items())])
+        pd.ParafusoDetalhado(a, b, lugares=v, faces=[list(f) for f in forma]) for (a, b, forma), v in sorted(parafusos.items())])
     for p in d.pecas:
         p.marca = p.marca.removeprefix(d.prefixo)
         for x in p.partes:
             x.marca = x.marca.removeprefix(d.prefixo)
     d.pecas.sort(key=lambda p: (pd.ELEMENTOS.index(p.elemento), _natural(p.marca)))
-    tortos = Counter(m for _l, n, m, _e in vigas if not n)
-    if tortos:
-        avisos.append("vigas com perfil fora do catálogo: " + ", ".join(tortos) + ".")
+    from estructo.aco.pecas_exatas import separar_marcas
+    sem, repetidas = separar_marcas(d)
+    if fora:
+        avisos.append("perfis fora do catálogo, que saem só no detalhamento, sem pilar nem viga no modelo: " +
+                      ", ".join(f"{n} ({k})" for n, k in sorted(fora.items())) + ".")
+    if sem:
+        avisos.append(f"{sem} peça(s) sem marca no arquivo receberam uma do programa.")
+    if repetidas:
+        avisos.append("peças diferentes com a mesma marca no arquivo, agora com uma letra no fim: " + ", ".join(repetidas) + ".")
+    grossas = sum(1 for c in blocos if not str(c.prop(ACO) or "").strip())
+    if grossas:
+        avisos.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
+    if outros:
+        avisos.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
+    if perdidos:
+        avisos.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
     limpa = lambda m: m.removeprefix(d.prefixo)
     return EstruturaLida(d, [(a, b, limpa(m)) for a, b, m in pilares], [(a, b, limpa(m), e) for a, b, m, e in vigas], avisos)
 
@@ -625,6 +681,8 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     # os níveis: o topo das vigas, e o pé dos pilares
     pes = _agrupar([round(x.origem[2]) for x, _p, _m in lida.pilares], 200.0)
     topos = _agrupar([round(float(e[0][2])) for *_x, e in vigas], 60.0)
+    if not topos:                                            # só pilares: o nível é o topo deles
+        topos = _agrupar([round(_topo_do_pilar(d, x)) for x, _p, _m in lida.pilares], 200.0)
     e = Edificio(nome or "Estrutura metálica", tipo_estrutura=pm.METALICA)
     base = _pe_do_bloco(d, max(pes, key=pes.get) if pes else 0.0)
     cotas = sorted({base / 1000.0, *(t / 1000.0 for t in topos if t / 1000.0 > base / 1000.0 + 0.3)})
@@ -639,8 +697,7 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     n = 0
     for lugar, perfil, marca in sorted(lida.pilares, key=lambda x: (_natural(x[2]), x[0].origem)):
         n += 1
-        peca = next(p for p in d.pecas if any(x is lugar for x in p.lugares))
-        alto = lugar.origem[2] + max(f[0] for q in peca.partes[:1] for face in q.faces for f in face)
+        alto = _topo_do_pilar(d, lugar)
         chega = [p for z, p in por_cota[1:] if z < alto + 700.0] or [e.pavimentos[-1]]
         if len(e.pavimentos) < 2:
             break
@@ -668,6 +725,12 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in todos.items()}
     e.detalhamentos_metalicos = [d]
     return e, lida.avisos
+
+
+def _topo_do_pilar(d, lugar) -> float:
+    """mm, o topo do perfil dele."""
+    peca = next(p for p in d.pecas if any(x is lugar for x in p.lugares))
+    return lugar.origem[2] + max(f[0] for q in peca.partes[:1] for face in q.faces for f in face)
 
 
 def _agrupar(valores, folga: float) -> dict[float, int]:

@@ -19,7 +19,8 @@ def editor(pasta: str) -> None:
     from estructo.desenho import comandos_documento as cd
     from estructo.desenho import ferramentas_metalica as fm
     from estructo.desenho import simbolos_metalica as sm
-    from estructo_ui.folha.editor_metalica import SOLDA, janela_do_documento
+    from estructo_ui.folha.editor_documento import janela_do_documento
+    from estructo_ui.folha.editor_metalica import SOLDA
     from estructo_ui.janelas.desenho_metalica import JanelaSolda
     from estructo_ui.tema.qt import aplicar_tema
     app = QApplication.instance() or QApplication([])

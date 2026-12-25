@@ -43,7 +43,8 @@ def principal(qtbot, monkeypatch, pronto):
 
 @pytest.fixture
 def editor(qtbot, pronto):
-    from estructo_ui.folha.editor_metalica import JanelaDesenhoMetalica, janela_do_documento
+    from estructo_ui.folha.editor_documento import janela_do_documento
+    from estructo_ui.folha.editor_metalica import JanelaDesenhoMetalica
 
     def abrir(nome: str):
         w = janela_do_documento(copy.deepcopy(next(d for d in pronto.docs if d.nome == nome)))
@@ -224,7 +225,7 @@ def test_apagar_marca_acusa_na_lista_e_marcar_todas_repoe(editor):
 def test_editor_do_concreto_nao_muda(qtbot):
     from estructo.desenho.documento import DocumentoDesenho
     from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
-    from estructo_ui.folha.editor_metalica import janela_do_documento
+    from estructo_ui.folha.editor_documento import janela_do_documento
     w = janela_do_documento(DocumentoDesenho(tipo="armadura_viga", nome="V1", aplicacao={"tipo": "viga"}))
     qtbot.addWidget(w)
     assert type(w) is JanelaDocumentoProjeto

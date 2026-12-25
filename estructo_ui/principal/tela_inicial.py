@@ -1366,7 +1366,7 @@ class TelaInicialMixin:
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
         no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham. O detalhe 3D
         reabre na janela 3D (05/12/2026). `ao_abrir(janela)`: chamado com o editor já aberto (reabrir os ferros em 3D)."""
-        from estructo_ui.folha.editor_metalica import janela_do_documento
+        from estructo_ui.folha.editor_documento import janela_do_documento
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
             return None

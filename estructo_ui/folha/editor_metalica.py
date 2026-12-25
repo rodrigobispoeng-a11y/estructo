@@ -351,8 +351,3 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
     def perguntar_numero(self, titulo: str, rotulo: str, valor: float, menor: float, maior: float, casas: int) -> float | None:
         v, ok = QInputDialog.getDouble(self, titulo, rotulo + ":", valor, menor, maior, casas)
         return v if ok else None
-
-
-def janela_do_documento(doc, parent=None, **opcoes) -> JanelaDocumentoProjeto:
-    """O editor do desenho: o das peças metálicas para os da estrutura metálica, o de armaduras para os outros."""
-    return (JanelaDesenhoMetalica if cm.da_metalica(doc) else JanelaDocumentoProjeto)(doc, parent, **opcoes)

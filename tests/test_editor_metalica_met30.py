@@ -267,3 +267,7 @@ def test_peca_simples_do_conjunto(galpao, folhas):
     assert "Perfil PL3" not in folhas
     e2.documentos.append(so)
     assert "Perfil PL3" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
+
+
+def test_as_32_ferramentas_da_metalica():
+    assert sum(n.startswith(M) for n in fd.FERRAMENTAS) == 32

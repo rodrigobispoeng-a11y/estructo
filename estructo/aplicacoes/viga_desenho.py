@@ -146,6 +146,7 @@ class _Viga:
         self.cortes = am.cortes(arm, res)
         self.ocupado: list[tuple] = []           # caixas (x0, x1, y0, y1) já ocupadas por barras rebatidas e cotas
         self._pontas: list = []
+        self._textos_na_face: list[tuple] = []    # caixas de «(costela)» e da letra do corte, para `_sem_textos`
         self.cotas_pontas: list = []              # (s da ponta, s da face, valor cm, y da cota)
 
     def yt(self, s_m: float) -> float:
@@ -326,7 +327,7 @@ class _Viga:
         """Partes de [y0, y1] na abscissa x fora das caixas de texto (chamadas, valor do trecho reto, cotas)."""
         if y1 <= y0:
             return []
-        cortes = sorted((max(y0, o[2] - 0.08), min(y1, o[3] + 0.08)) for o in self.ocupado
+        cortes = sorted((max(y0, o[2] - 0.08), min(y1, o[3] + 0.08)) for o in self.ocupado + self._textos_na_face
                         if (len(o) == 4 or o[4] in ("cham", "reto")) and o[0] - 0.05 < x < o[1] + 0.05
                         and o[2] < y1 and o[3] > y0)
         partes, y = [], y0
@@ -999,7 +1000,11 @@ class _Viga:
         reta = not b.gancho_e and not b.gancho_d
         if b.face == am.PELE:                    # «(costela)» sobre a barra e a costela tracejada acima (V256)
             t = "(costela)"
-            d.texto(N_TEXTOS_ARMACAO, t, ((x0 + x1) / 2 - pd.largura(t) / 2, y + 0.05))
+            xm, meia = (x0 + x1) / 2, pd.largura(t) / 2
+            d.texto(N_TEXTOS_ARMACAO, t, (xm - meia, y + 0.05))
+            # a linha da face do apoio não cruza este texto (V117 da OBRA-2, 25/12/2026): vem de cima até 0,8 mm do
+            # parêntese (`_sem_textos`) e volta a partir da barra
+            self._textos_na_face.append((xm - meia - 0.05, xm + meia + 0.05, y + 0.08, y + 0.05 + T + 0.03))
             if id(b) in getattr(self, "_sem_tracejada", ()):
                 self.ocupado.append((x0, x1, y + 0.05, y + 0.05 + T, "costela"))
             else:
@@ -1096,7 +1101,9 @@ class _Viga:
         topo = y + s * 0.3
         d.poli(N_TEXTOS, [(x, y), (x, topo), (x - 0.3, topo), (x - 0.3, topo - 0.12), (x - 0.3 - SETA, topo),
                           (x - 0.3, topo + 0.12), (x - 0.3, topo)])
-        d.texto(N_TEXTOS, letra, (x - 0.081, y - 0.054 if cima else y - 0.17), 0.272, 90.0)
+        yl = y - 0.054 if cima else y - 0.17
+        d.texto(N_TEXTOS, letra, (x - 0.081, yl), 0.272, 90.0)
+        self._textos_na_face.append((x - 0.081 - 0.272, x - 0.081, yl, yl + pd.largura(letra, 0.272)))
 
     def corte(self, corte: am.CorteSecao, letra: str, x0: float, y_topo: float,
               x_chamadas: float | None = None) -> tuple[float, float, float]:
@@ -1822,7 +1829,6 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     y_baixo = min(getattr(v, "y_inf_fora", v.y_inf),
                   v.y_inf - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
                                      + (1 if any(b.face == am.PELE for b in arm.barras) else 0)))
-    v.faces(y_baixo, v.H + FACES_ACIMA)
     apoios = sorted(ent.apoios, key=lambda a: a.s0)
     x_esq = v.X(apoios[0].s0) if apoios else 0.0
     # o corte começa depois da ponta da viga, inclusive do balanço (pedido do Eng. Rodrigo, 18/11/2026: o corte e o
@@ -1895,6 +1901,8 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         xr_det, yb_det = v.detalhe_furo(fa, x_c, y_det)
         xr_cor = v.corte_furo(fa, x_c + 1.0, yb_det - 4.0)
         x_c = max(xr_det, xr_cor) + 1.5
+    # depois dos cortes: as linhas das faces param também nas letras deles
+    v.faces(y_baixo, v.H + FACES_ACIMA)
     # o título sobe acima das cotas das pontas soltas da linha de cima (18/11/2026)
     y_tit = max([v.topo_faces + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
     n0 = len(d.objetos)

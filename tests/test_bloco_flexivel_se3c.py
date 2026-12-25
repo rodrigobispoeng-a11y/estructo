@@ -29,7 +29,7 @@ EC = 2.8e6
 def exemplo(e_bloco=EC, malha=True):
     fuste = Fuste(tuple(MolaNo(float(z), kv, kh) for z, (kv, kh) in enumerate(zip(CRV, CRH))), EC * 0.2463, EC * 0.004827)
     no, xs = (0.0, 0.0, 0.2), (-1.2, 0.0, 1.2)
-    m = bf.malha(_ret(3.52, 1.12), 0.40, e_bloco, no, [_pilar()], [(x, 0.0, 0.56) for x in xs], 0.0) if malha else None
+    m = bf.malha(_ret(3.52, 1.12), 0.40, e_bloco, [no], [_pilar()], [(x, 0.0, 0.56) for x in xs], 0.0) if malha else None
     return dz.Subestrutura([dz.Estaca(x, 0.0, fuste, False) for x in xs], no, 0.0, m)
 
 
@@ -92,7 +92,7 @@ def test_viga_de_tres_apoios_a_mao():
     k, a, b, h, e = 1.0e5, 2.0, 0.40, 0.40, 2.7e7
     fuste = Fuste((MolaNo(0.0, k, k, 0.0), MolaNo(1.0, 0.0, k)), 1e9, 1e6)
     # estacas de 1 cm, menores que a divisão: sem trecho rígido que encurte o vão
-    m = bf._malha(((-2.0, -0.2), (1.0, 0.0)), (4.0, b), h, e, (0.0, 0.0, 0.0), (tuple(_pilar(a=0.004)),), tuple((x, 0.0, 0.05) for x in (-a, 0.0, a)), 0.0)
+    m = bf._malha(((-2.0, -0.2), (1.0, 0.0)), (4.0, b), h, e, ((0.0, 0.0, 0.0),), (tuple(_pilar(a=0.004)),), tuple((x, 0.0, 0.05) for x in (-a, 0.0, a)), 0.0)
     s = dz.Subestrutura([dz.Estaca(x, 0.0, fuste, False) for x in (-a, 0.0, a)], (0.0, 0.0, 0.0), 0.0, m)
     f = a ** 3 / (3.0 * e * b * h ** 3 / 12.0)
     p1 = (1.0 / k) / (3.0 / k + f)
@@ -107,7 +107,7 @@ def quatro_afastadas(k=1.0, angulo=0.0):
     def g(p):
         return float(5.0 + c * p[0] - s * p[1]), float(-3.0 + s * p[0] + c * p[1])
     pos, no = [g(p) for p in ((-1.0, -0.8), (1.0, -0.8), (1.0, 0.8), (-1.0, 0.8))], (*g((0.0, 0.0)), 0.0)
-    m = bf.malha([g(p) for p in _ret(2.8, 2.4)], 0.50, 2.7e7, no, [[g(p) for p in _pilar()]], [(*p, 0.40) for p in pos], -0.45)
+    m = bf.malha([g(p) for p in _ret(2.8, 2.4)], 0.50, 2.7e7, [no], [[g(p) for p in _pilar()]], [(*p, 0.40) for p in pos], -0.45)
     return dz.Subestrutura([dz.Estaca(*p, fuste) for p in pos], no, -0.45, m)
 
 
@@ -141,4 +141,4 @@ def test_contorno():
     assert bf.retangulo([(0.0, 0.0), (3.0, 0.0), (1.5, 2.0)]) is None and bf.retangulo([(0.0, 0.0), (3.0, 0.0), (3.5, 1.0), (0.5, 1.0)]) is None
     assert (bf.divisoes(1.12, 0.56), bf.divisoes(3.52, 0.56), bf.divisoes(8.0, 0.40)) == (11, 11, 34)
     with pytest.raises(ValueError, match="retangular"):
-        bf.malha([(0.0, 0.0), (3.0, 0.0), (1.5, 2.0)], 0.5, 2.7e7, (0.0, 0.0, 0.0), [], [(1.0, 0.5, 0.4)], 0.0)
+        bf.malha([(0.0, 0.0), (3.0, 0.0), (1.5, 2.0)], 0.5, 2.7e7, [(0.0, 0.0, 0.0)], [], [(1.0, 0.5, 0.4)], 0.0)

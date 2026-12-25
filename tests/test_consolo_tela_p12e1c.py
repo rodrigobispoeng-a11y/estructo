@@ -56,7 +56,7 @@ def test_lancar_escolher_editar_e_apagar(qtbot):
     assert j.inspector.objetos[0].get("dono") == "P1"
     # famílias: mudar o comprimento muda os dois na planta
     d = JanelaFamilias(e, j)
-    assert d.tabela.item(0, 5).text() == "2"
+    assert d.tabela.item(0, d.tabela.columnCount() - 1).text() == "2"
     d.tabela.selectRow(0)
     assert not d.botao_apagar.isEnabled()
     d.tabela.item(0, 2).setText("50")

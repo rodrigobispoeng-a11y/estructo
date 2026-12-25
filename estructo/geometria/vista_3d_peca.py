@@ -139,6 +139,21 @@ class Vista:
             segmentos = [resto for x in segmentos for resto in _sem_o_trecho(*x, *tirar)]
         return self.visiveis([*segmentos, *encontros, *_furos(self.peca)])
 
+    def pinos(self) -> list[tuple]:
+        """As partes visíveis dos pinos dos consolos (D-2972): as duas geratrizes de fora e o círculo de cima."""
+        c, s = math.cos(self.projecao.azimute), math.sin(self.projecao.azimute)
+        segmentos = []
+        for x in _consolos(self.peca):
+            if x.pino is None:
+                continue
+            (u, v), r, alto = x.pino.centro, x.pino.diametro / 2, x.topo + x.pino.altura
+            for lado in (-r, r):
+                p = (u + c * lado, v - s * lado)           # para a direita na folha
+                segmentos.append(((*p, x.topo), (*p, alto)))
+            volta = [(u + r * math.cos(a), v + r * math.sin(a), alto) for a in (math.pi * n / 6 for n in range(13))]
+            segmentos += zip(volta, volta[1:])
+        return self.visiveis(segmentos)
+
     def visiveis(self, segmentos) -> list[tuple]:
         """As partes de cada segmento (dois pontos da peça, em m) que se veem, na folha."""
         m = self.projecao.matriz

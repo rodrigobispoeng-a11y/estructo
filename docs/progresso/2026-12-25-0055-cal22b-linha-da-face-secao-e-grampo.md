@@ -9,4 +9,4 @@
 - Testes: `tests/test_linha_da_face_costela.py`, casos novos que falham na main.
 - Revisão independente: aprovada; dela saíram a seção do trecho em viga em rampa e o valor da perna do grampo de cima.
 - Fica na fila: a letra do corte de baixo sobre o nome do pilar («A» e «P29» na V801 da OBRA-2).
-- AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo nas capturas da V109, V126, V801 e V902.
+- VALIDADO por Eng. Rodrigo em 25/12/2026 (10h30, Cuiabá): ok visual nas capturas da V109, V126, V801 e V902.

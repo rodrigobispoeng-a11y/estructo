@@ -62,6 +62,7 @@ class DialogoTekla(QDialog):
         formulario.addRow("Peças no modelo:", self.pecas)
         self.nome, self.apagar = QLineEdit(), QCheckBox("Apagar no Tekla as peças do Estructo que não estão neste edifício")
         self.substituir = QCheckBox("Refazer também as peças que foram mudadas ou apagadas no Tekla")
+        self.armaduras = QCheckBox("Enviar também as armaduras detalhadas")
         if modo == "importar":
             self.nome.setPlaceholderText("Nome da obra nova")
             self.nome.textChanged.connect(self._liberar)
@@ -73,6 +74,11 @@ class DialogoTekla(QDialog):
             coluna.addWidget(self.substituir)
             self.apagar.setToolTip("As peças que já vieram do Estructo e não estão mais neste edifício saem do modelo. As feitas no Tekla ficam.")
             coluna.addWidget(self.apagar)
+            tem = bool(edificio.documentos)
+            self.armaduras.setEnabled(tem)
+            self.armaduras.setToolTip("As barras dos detalhamentos entram nas peças como barras nativas do Tekla. As de um envio anterior são trocadas; as "
+                                      "feitas no Tekla ficam." if tem else "Este edifício ainda não tem armaduras detalhadas: use «Gerar detalhamento».")
+            coluna.addWidget(self.armaduras)
         self.aviso = self._texto("")
         self.aviso.setObjectName("avisoTekla")
         coluna.addWidget(self.aviso)

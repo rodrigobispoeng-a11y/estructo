@@ -12,11 +12,13 @@ NOTA_APAGADOS = "O que foi apagado no Tekla continua aqui: marque na lista os el
 
 
 def pedir(j, modo: str, ponte, edificio=None):
-    """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla) ou None. Gancho dos testes."""
+    """A janela: (nome da obra, apagar as que saíram, substituir as mudadas no Tekla, enviar as armaduras) ou None. Gancho dos testes."""
     dialogo = DialogoTekla(modo, ponte, edificio, j)
     dialogo.verificar()
     try:
-        return (dialogo.nome.text().strip(), dialogo.apagar.isChecked(), dialogo.substituir.isChecked()) if dialogo.exec() else None
+        if not dialogo.exec():
+            return None
+        return dialogo.nome.text().strip(), dialogo.apagar.isChecked(), dialogo.substituir.isChecked(), dialogo.armaduras.isChecked()
     finally:
         dialogo.deleteLater()
 
@@ -129,6 +131,7 @@ def atualizar(j, ponte=ponte_windows) -> bool:
 
 def enviar(j, ponte=ponte_windows) -> bool:
     """O edifício de trabalho no modelo aberto no Tekla: cria as peças ou atualiza as que o Estructo já tinha criado."""
+    from estructo.tekla import armaduras as arm
     from estructo.tekla.casar import casar
     from estructo.tekla.enviar import edificio_para_tekla
     from estructo.tekla.vinculo import depois_do_envio, nova_marca, pecas_do_modelo
@@ -141,13 +144,22 @@ def enviar(j, ponte=ponte_windows) -> bool:
         return False
     def criar(aviso):
         aviso(0, 0, "Preparando as peças…")
-        dados = edificio_para_tekla(e, ponte.catalogo(), _criterios(j, e))
+        catalogo = ponte.catalogo()
+        dados = edificio_para_tekla(e, catalogo, _criterios(j, e))
         if not dados["pecas"]:
             raise ValueError("O edifício ainda não tem peças para enviar.")
         aviso(0, 0, "Vendo o que já está no modelo…")
         lido, envio = ponte.ler(), nova_marca()
-        dados = casar(dados, edificio_para_tekla(e), lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido))
-        aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças…")
+        sem_catalogo = edificio_para_tekla(e)
+        dados = casar(dados, sem_catalogo, lido, pedido[2], pecas_do_modelo(e.ponte_tekla, lido))
+        if pedido[3]:
+            aviso(0, 0, "Preparando as armaduras…")
+            barras, avisos = arm.armaduras_do_edificio(e)
+            armaduras, mais = arm.armaduras_para_tekla(barras, sem_catalogo, catalogo)
+            armaduras, ficam = arm.nas_pecas_do_envio(armaduras, dados)
+            dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *mais, *ficam]}
+        com = f" e {arm.quantas(dados['armaduras'])} barras" if dados.get("armaduras") else ""
+        aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças{com}…")
         feito = ponte.gravar({**dados, "apagar_sobras": pedido[1], "envio": envio})
         return dados, feito, depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)
     try:
@@ -171,6 +183,10 @@ def resumo_envio(dados: dict, feito: dict) -> list[tuple[str, str]]:
               ("Peças criadas", str(feito["criadas"])), ("Peças atualizadas", str(feito["atualizadas"]))]
     if dados.get("reconhecidas"):
         linhas.append(("Já estavam no Tekla", f"{dados['reconhecidas']}, feitas lá; {feito.get('secoes', 0)} mudaram de seção"))
+    armadas = feito.get("armaduras") or {}
+    if armadas.get("barras") or armadas.get("iguais"):
+        iguais = f"; {armadas['iguais']} peça(s) já estavam com as mesmas" if armadas.get("iguais") else ""
+        linhas.append(("Armaduras", f"{armadas['barras']} barras em {armadas['grupos']} grupo(s){iguais}"))
     if feito.get("apagadas"):
         linhas.append(("Peças apagadas", str(feito["apagadas"])))
     sobras = len(feito.get("fora_do_estructo", ())) - int(feito.get("apagadas") or 0)

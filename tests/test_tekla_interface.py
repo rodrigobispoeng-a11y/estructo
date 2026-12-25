@@ -42,7 +42,7 @@ def janela(janela_planta, monkeypatch):  # noqa: F811
     j = janela_planta[0]
     j.mostrado = []
     j.comandos_modelador.mostrar_consulta = lambda titulo, linhas, nota="": j.mostrado.append((titulo, dict(linhas), nota))
-    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False, False))
+    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False, False, False))
     j.pode_descartar_alteracoes = lambda: True
     return j
 
@@ -92,6 +92,37 @@ def test_enviar_manda_o_edificio_de_trabalho(janela, monkeypatch):
     assert "salve-o no Tekla" in nota
     monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: None)
     assert not comandos_tekla.enviar(janela, ponte)
+
+
+def test_enviar_com_as_armaduras(janela, monkeypatch):
+    from estructo.tekla import armaduras as arm
+    ponte, e = Ponte(), janela._edificio_de_trabalho()
+    comandos_tekla.enviar(janela, ponte)
+    assert "armaduras" not in ponte.recebido                                    # só a pedido
+    peca = next(p for p in ponte.recebido["pecas"] if p["tipo"] == "Viga")
+    grupo = {"nome": "N1", "espacos": [100.0] * 9}
+    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False, False, True))
+    monkeypatch.setattr(arm, "armaduras_do_edificio", lambda _e: ([], ["V9: sem armadura 3D"]))
+    monkeypatch.setattr(arm, "armaduras_para_tekla", lambda *_a: (
+        [{"id": peca["id"], "nome": "V1", "marca": "m", "barras": [grupo]}, {"id": "outra", "nome": "V7", "marca": "m", "barras": [grupo]}], []))
+    gravar = ponte.gravar
+    ponte.gravar = lambda dados: {**gravar(dados), "armaduras": {"pecas": 1, "iguais": 0, "grupos": 1, "barras": 10}}
+    assert comandos_tekla.enviar(janela, ponte)
+    assert [a["id"] for a in ponte.recebido["armaduras"]] == [peca["id"]]
+    _titulo, linhas, _nota = janela.mostrado[-1]
+    assert linhas["Armaduras"] == "10 barras em 1 grupo(s)"
+    assert linhas["Aviso 1"] == "V9: sem armadura 3D" and linhas["Aviso 2"].startswith("As armaduras de V7 não foram")
+
+
+def test_opcao_das_armaduras_pede_detalhamento(qtbot):
+    from pathlib import Path
+
+    from estructo.modelo import arquivo
+    detalhado = arquivo.abrir(Path(__file__).parents[1] / "exemplos" / "Edificio-exemplo-completo.estr").edificios[0]
+    for e, pode in ((edificio_metalico(), False), (detalhado, True)):
+        d = DialogoTekla("enviar", Ponte(), e)
+        qtbot.addWidget(d)
+        assert d.armaduras.isEnabled() is pode and not d.armaduras.isChecked()
 
 
 def test_reenvio_diz_o_que_ficou_como_no_tekla(janela):

@@ -99,6 +99,7 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False,
     secao = {**_pecas(simulado), **_pecas(lido)} if livres else {}
     pecas, manter, mudadas, apagadas, secoes, avisos = [], [], [], [], {}, []
     ligadas: dict[str, dict] = {}
+    feitas_la: dict[str, str] = {}                                        # peça daqui → GUID da feita no Tekla, que recebe as armaduras
     reconhecidas = 0
     tomadas: set[str] = set()
     for d in envio["pecas"]:
@@ -126,6 +127,8 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False,
                     ligadas.setdefault(g, nova)["ids"].append(":".join(d["id"].split(":")[:3]).split("~")[0])
             if como_la:
                 continue
+            if do_tekla[0].dados.get("guid"):
+                feitas_la[d["id"]] = do_tekla[0].dados["guid"]
             pares = [(secao.get(id(p.dados)), secao.get(id(q.dados))) for q in do_tekla]
             pares = [(a, b, _secao(d, a, b)) for a, b in pares if a is not None and b is not None]
             for _a, b, nova in pares if all(n for *_q, n in pares) else ():          # com placas empilhadas, basta uma igual
@@ -150,7 +153,8 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False,
             q = next(x.dados for x in livres if x.dados.get("guid") == g)
             ligadas[g]["marca"] = marca({**q, "perfil": s["perfil"], "material": s["material"] or q.get("material", "")})
     return {**envio, "pecas": pecas, "manter": manter, "secoes": list(secoes.values()), "avisos": [*envio["avisos"], *avisos],
-            "mudadas_no_tekla": sorted(set(mudadas)), "apagadas_no_tekla": sorted(set(apagadas)), "reconhecidas": reconhecidas, "ligadas": ligadas}
+            "mudadas_no_tekla": sorted(set(mudadas)), "apagadas_no_tekla": sorted(set(apagadas)), "reconhecidas": reconhecidas, "ligadas": ligadas,
+            "feitas_la": feitas_la}
 
 
 def _secao(d: dict, p: Peca, q: Peca) -> dict | None:

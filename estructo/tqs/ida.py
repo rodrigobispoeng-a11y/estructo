@@ -840,7 +840,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         _so_no_estructo(pav, f"sapata {s.nome}", {
             f"fck C{s.fck:g}" if s.fck else "fck": s.fck if s.fck and s.fck != fck_fund else None,
             "fyk": s.fyk, "cobrimento": s.cobrimento, "tensão admissível": s.tensao_admissivel,
-            "profundidade": s.profundidade}, avisos)
+            "profundidade": s.profundidade, "vigas de rigidez": bool(s.vigas_rigidez) or None}, avisos)
         saida.append({"tipo": "sapata", "id": s.id, "nome": s.nome, "centro": _xy(centro),
                       "angulo": round(math.degrees(s.angulo), 6), "pilares": nomes, "secao": list(secao),
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "folga": _cm(s.folga),

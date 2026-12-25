@@ -119,6 +119,9 @@ def _presa(pav, sapata) -> str:
 
 def _vigas(sapata) -> tuple[VigaNaBase, ...]:
     from estructo.modelo import sapatas as sm
+    erro = sm.erro_das_vigas_de_rigidez(sapata)
+    if erro:
+        raise ValueError(erro)
     saida = []
     for v in sapata.vigas_rigidez:
         u0, u1, v0, v1 = sm.faixa_da_viga_de_rigidez(sapata, v)

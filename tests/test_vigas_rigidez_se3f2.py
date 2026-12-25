@@ -42,12 +42,13 @@ def test_viga_em_base_elastica():
 
 
 def test_linha_da_malha_na_viga():
-    """A linha passa no eixo da viga, a faixa da base perde a largura coberta e a área total da seção fecha: B·H + Σb·(h − H)."""
+    """A linha passa no eixo da viga, a faixa da base perde a largura coberta e a área da seção fecha: B·H + Σb·(h − H)."""
     m = sma.malha(retangulo(3.0, 2.0), 0.40, E, [(1.5, 1.0, 0.0)], [quadrado(1.5, 1.0)], -0.40, KV,
                   vigas=[((0.0, 0.73), (3.0, 0.73), 0.25, 0.90), ((1.5, 0.0), (1.5, 2.0), 0.30, 0.70)])
     assert np.isclose(m.locais[:, 1], 0.73).any() and np.isclose(m.locais[:, 0], 1.5).any()
     corte = [b for b in m.barras if not b.rigida and np.isclose(m.nos[b.i, 0], 0.0) and m.nos[b.j, 0] > 0.0]
-    assert sum(b.largura * b.altura for b in corte) == pytest.approx(2.0 * 0.40 + 0.25 * 0.50, rel=1e-6)
+    secao = 2.0 * 0.40 + 0.25 * 0.50                                           # e até um décimo da faixa da base, que fica debaixo da viga
+    assert secao <= sum(b.largura * b.altura for b in corte) <= secao + 0.10 * 0.25 * 0.40
     a_mais = 0.25 * 0.50 * 3.0 + 0.30 * 0.30 * 2.0 - 0.25 * 0.30 * 0.30
     assert m.volumes.sum() == pytest.approx(3.0 * 2.0 * 0.40 + a_mais, rel=1e-6)
     assert m.areas.sum() == pytest.approx(6.0)
@@ -140,7 +141,7 @@ def test_armadura_da_viga():
     pedida = md / (fyd * (d - 0.4 * x)) * 1e4
     assert md > 20.0 and v.inferior.s == pytest.approx(1.5, abs=0.25) and v.inferior.combinacao
     fctm = 0.3 * dados.fck ** (2.0 / 3.0)
-    assert v.inferior.armadura == pytest.approx(max(pedida, 0.0015 * 0.20 * 0.80 * 1e4), rel=0.02) or v.inferior.armadura > pedida
+    assert v.inferior.armadura == pytest.approx(max(pedida, 0.0015 * 0.20 * 0.80 * 1e4), rel=0.002)
     vc = 0.6 * 0.7 * fctm / 1.4 * 1000.0 * 0.20 * d
     pedido = max((v.v - vc) / (0.9 * d * min(fyd, 435.0e3)) * 1e4, 0.2 * fctm / 500.0 * 0.20 * 1e4)
     assert v.asw == pytest.approx(pedido, rel=0.02)
@@ -158,6 +159,56 @@ def test_tensao_mais_uniforme_e_equilibrio():
     amplitude = [max(c.maxima - c.minima for c in x.casos) for x in (a, b)]
     assert amplitude[0] < amplitude[1]                                           # a tensão fica mais uniforme
     assert a.casos[0].n - a.peso == pytest.approx(b.casos[0].n - b.peso, rel=1e-6)
+
+
+@pytest.mark.parametrize("vigas", [
+    [el.VigaRigidez("A", "x", -0.90, 0.20, 0.80), el.VigaRigidez("B", "y", -1.40, 0.20, 0.80)],
+    [el.VigaRigidez("A", "x", -0.90, 0.20, 0.80), el.VigaRigidez("B", "x", 0.90, 0.20, 0.80), el.VigaRigidez("C", "y", -1.40, 0.20, 0.80),
+     el.VigaRigidez("D", "y", 1.40, 0.20, 0.80)],
+    [el.VigaRigidez("A", "x", 0.50, 0.60, 0.80), el.VigaRigidez("B", "y", 0.80, 0.60, 0.80)]])
+def test_vigas_que_cobrem_nos_nas_duas_direcoes(vigas):
+    """Na borda e no cruzamento largo o solo recebe a carga inteira e o peso; os valores ficam na ordem dos de sempre."""
+    ed, projeto, m = _calculado(vigas=vigas)
+    [e] = m.sapatas_no_solo
+    comb = next(c for c in m.combinacoes if c.nome == e.casos[0].combinacao)
+    carga = sum(g * sum(n for _h, n in FORCAS[k]) for k, g in comb.parcelas if k in FORCAS)
+    assert e.casos[0].n == pytest.approx(carga + e.peso, rel=1e-3) and all(v.situacao == "Atende" for v in e.vigas)
+    assert carregado(projeto, ed, FORCAS).vinculos[0].molas
+
+
+def test_alterar_a_sapata_nao_deixa_a_viga_de_fora():
+    ed, projeto = modelo(3.0, 2.0, altura=0.30, criterios=FLEXIVEL, vigas_rigidez=[el.VigaRigidez("VR1", "x", 0.80, 0.20, 0.80)])
+    s = ed.pavimentos[0].sapatas[0]
+    menor = [(-1.5, -0.6), (1.5, -0.6), (1.5, 0.6), (-1.5, 0.6)]
+    for campos, motivo in (({"contorno": menor}, "sai da base"), ({"altura": 0.9, "altura_borda": 0.9}, "maior que a da sapata"), ({"altura_borda": 0.2}, "sapata reta")):
+        with pytest.raises(comandos.ComandoRecusado, match=motivo):
+            comandos.alterar(ed, s.id, **campos)
+    s.contorno = menor                                                         # arquivo inválido: base dos critérios, com o motivo
+    [aviso] = [d.mensagem for d in carregado(projeto, ed, FORCAS).diagnosticos if d.codigo == mbl.CODIGO]
+    assert "sai da base" in aviso
+
+
+def test_peso_no_motor_da_sapata():
+    from estructo.fundacoes.sapatas import cargas, motor
+    ed, _p = modelo(3.0, 2.0, altura=0.40, vigas_rigidez=[el.VigaRigidez("VR1", "x", 0.0, 0.30, 1.20)])
+    [s] = ed.pavimentos[0].sapatas
+    comb = cargas.CombinacaoSapata("C1", "característica", {}, 1.0, False)
+    finalidade = next(k for k, v in cargas.NATUREZA.items() if v == "característica")
+    p, _n = motor.projeto(ed, ed.pavimentos[0].id, s, [replace(comb, finalidade=finalidade)], 25.0, 18.0, 12.5)
+    f = p["footing"]
+    assert f["B"] * f["L"] * f["h"] * f["concrete_weight"] == pytest.approx(25.0 * (3.0 * 2.0 * 0.40 + 3.0 * 0.30 * 0.80))
+
+
+def test_posicao_conta_do_comeco_da_viga():
+    """O contorno a partir de outro canto inverte a malha: posição, momentos e cortantes seguem contados do começo da viga."""
+    c, saida = [(-1.5, -1.0), (1.5, -1.0), (1.5, 1.0), (-1.5, 1.0)], []
+    for contorno in (c, c[2:] + c[:2]):
+        ed, projeto = modelo(3.0, 2.0, altura=0.30, criterios=FLEXIVEL, vigas_rigidez=[el.VigaRigidez("VR1", "x", 0.2, 0.20, 0.80)], contorno=contorno)
+        [e] = mc.calcular(projeto, ed, com_forcas(FORCAS), sapatas=True).sapatas_no_solo
+        saida.append(e.vigas[0])
+    a, b = saida
+    assert np.allclose(a.m_max, b.m_max, atol=1e-3) and np.allclose(a.v_max, b.v_max, atol=1e-2) and np.allclose(a.s, b.s)
+    assert not np.allclose(a.m_max, a.m_max[::-1], atol=0.5)
 
 
 def test_rigida_so_o_peso():

@@ -61,6 +61,12 @@ def _validar_vigas_de_rigidez(sapata, base: str, nome: str, contorno_ok: bool) -
     return [Problema(ERRO, campo, f"{nome}: {e}.") for e in erros]
 
 
+def erro_das_vigas_de_rigidez(sapata) -> str:
+    """O primeiro problema das vigas de rigidez, sem o ponto; vazio sem problema."""
+    ok = len(sapata.contorno) >= 3 and not pg.problemas_poligono(sapata.contorno)
+    return next((p.mensagem.rstrip(".") for p in _validar_vigas_de_rigidez(sapata, "sapata", sapata.nome or "Sapata", ok)), "")
+
+
 def faixa_da_viga_de_rigidez(sapata, viga) -> tuple[float, float, float, float]:
     """(u0, u1, v0, v1) locais, em planta."""
     b0, b1, c0, c1 = _caixa(sapata.contorno)

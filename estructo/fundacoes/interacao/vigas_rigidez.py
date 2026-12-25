@@ -5,14 +5,16 @@ A viga é seção retangular cheia, do fundo da sapata ao topo dela, sem a contr
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
+from estructo.fundacoes.interacao.sapata_malha import EsforcosDaViga
 from estructo.vigas import cortante, flexao
 
 D_LINHA_ALEM_DO_COBRIMENTO = 0.02         # m, estribo e meia barra longitudinal, uma camada
-SEM_ESFORCO = 1e-3                        # kN·m
+SEM_ESFORCO = 0.05                        # kN·m: a segunda casa em tf·m na tela
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,10 @@ def dimensionar(modelo, sapata: str) -> tuple[VigaDeRigidez, ...]:
     todos, saida = [(modelo.malha_da_sapata(sapata, m), modelo.deslocamentos_da_sapata(sapata, c, m)) for c, m in nomes], []
     for i, viga in enumerate(dados.vigas):
         casos = [malha.esforcos_da_viga(i, u) for malha, u in todos]
+        primeiro = todos[0][0].nos[todos[0][0].barras[todos[0][0].vigas[i][0]].i, :2]
+        if math.dist(primeiro, viga.inicio) > math.dist(primeiro, viga.fim):       # a malha corre no outro sentido: conta do começo da viga
+            total = casos[0].s[-1, 1]
+            casos = [EsforcosDaViga(total - e.s[::-1, ::-1], e.m[::-1, ::-1], -e.v[::-1]) for e in casos]
         s, m = casos[0].s.ravel(), np.array([e.m.ravel() for e in casos])
         v = np.repeat(np.array([e.v for e in casos]), 2, axis=1)
         d_linha, faltas, combs = dados.cobrimento + D_LINHA_ALEM_DO_COBRIMENTO, [], [c for c, _m in nomes]

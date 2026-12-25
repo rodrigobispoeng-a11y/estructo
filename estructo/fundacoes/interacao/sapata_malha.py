@@ -27,6 +27,7 @@ from estructo.geometria import poligonos as pg
 
 DIVISOES_DA_RIGIDA = 12                  # em cada direção: a inércia das molas dos nós passa a da base em 2/n², 1,4 %
 MAXIMO_DE_DIVISOES = 24                  # na flexível
+FAIXA_MINIMA = 0.10                      # da faixa da linha, debaixo da viga de rigidez
 
 
 @dataclass(frozen=True, eq=False)
@@ -133,13 +134,13 @@ def malha(contorno, alturas, e: float, nos, secoes, z: float, crv: float, crh: f
     def meio(u0, v0, u1, v1) -> float:
         return float(alturas(*planta((u0 + u1) / 2.0, (v0 + v1) / 2.0))) if callable(alturas) else float(alturas)
     def livres(v, direcao: int) -> list[float]:
-        """A largura da faixa de cada linha, sem o que as vigas cobrem."""
-        return [round(float(b - a - sum(max(min(b, p + larga / 2.0) - max(a, p - larga / 2.0), 0.0) for d, p, larga, _h in nas_linhas if d == direcao)), 9)
+        """A largura da faixa de cada linha, sem o que as vigas cobrem. Fica ao menos um décimo dela: o nó todo debaixo de vigas das duas direções, fora
+        do eixo delas, não tem outra barra."""
+        return [round(float(max(FAIXA_MINIMA * (b - a), b - a - sum(max(min(b, p + larga / 2.0) - max(a, p - larga / 2.0), 0.0) for d, p, larga, _h in nas_linhas if d == direcao))), 9)
                 for a, b in zip(*_faixas(v))]
     faixa_x, faixa_y = livres(xs, 1), livres(ys, 0)
     barras = [(i, j, 0, faixa_y[j], round(meio(xs[i], ys[j], xs[i + 1], ys[j]), 6)) for j in range(len(ys)) for i in range(len(xs) - 1)]
     barras += [(i, j, 1, faixa_x[i], round(meio(xs[i], ys[j], xs[i], ys[j + 1]), 6)) for i in range(len(xs)) for j in range(len(ys) - 1)]
-    barras = [b for b in barras if b[3] > 1e-6]
     das_vigas = []
     for d, p, b, h in nas_linhas:
         k, n = int(np.argmin(np.abs((ys if d == 0 else xs) - p))), len(xs if d == 0 else ys) - 1

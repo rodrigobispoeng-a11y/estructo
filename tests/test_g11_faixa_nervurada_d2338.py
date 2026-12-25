@@ -58,6 +58,7 @@ def _molas_g11(proj, ed, cob):
     return saida
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_g11_da_faixa_da_nervurada_com_o_b_da_secao():
     molas = _molas_g11(*_caso())
     assert set(molas) == {(0.3925, 0.45), (0.45, 0.3925)}
@@ -70,6 +71,7 @@ def test_g11_da_faixa_da_nervurada_com_o_b_da_secao():
     assert 4 * d * b ** 3 / 12 / h_lance / 4 == pytest.approx(0.0024527, rel=1e-4)
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_criterio_0_volta_ao_teto_do_espacamento():
     proj, ed, cob = _caso()
     proj.criterios.append(Criterio("grelha_g11_faixa_nervurada_secao", 0.0, "edifício", ed.id))

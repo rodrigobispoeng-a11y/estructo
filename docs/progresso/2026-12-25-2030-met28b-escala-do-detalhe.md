@@ -14,6 +14,8 @@ O que mudou:
 - Detalhe verificado ou em folha emitida: a troca na folha pergunta antes, como ao salvar no editor (DOC-22).
 - Sempre que a geração muda a escala de um desenho metálico (critério, número que passou para outro nó, «Refazer pelo cálculo»), a vista da folha muda junto, na mesma ação do desfazer.
 - Escala de 1:1 a 1:1000, o limite do documento.
+- «Essas ferramentas são voltadas para concreto armado e não metálica» (Eng. Rodrigo, 25/12/2026, 19h54 UTC): os desenhos metálicos abrem no editor das peças metálicas (MET.30), com a troca de
+  escala nele; vale também para o rascunho. A captura antiga era da janela de armaduras.
 
 Testes: `test_escala_do_detalhe_met28b.py` e `test_escala_do_detalhe_tela_met28b.py`. Capturas do galpão sintético por `tools/bench/capturar_met28b.py`.
 

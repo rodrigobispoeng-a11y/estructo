@@ -23,7 +23,7 @@ def main(pasta: Path) -> None:
     from estructo.desenho import saida_folha
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
-    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    from estructo_ui.folha.editor_documento import janela_do_documento
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app)
     pasta.mkdir(parents=True, exist_ok=True)
@@ -67,7 +67,7 @@ def main(pasta: Path) -> None:
     pdf(folha, "folha-depois")
 
     d = next(x for x in e.documentos if x.nome == "Detalhe 02")
-    j = JanelaDocumentoProjeto(d, None, projeto=p, edificio=e)
+    j = janela_do_documento(d, None, projeto=p, edificio=e)
     j.refazer_na_escala = lambda x, n: ms.na_escala(e, p.criterios, x, n)
     j.resize(1500, 900)
     j.show()

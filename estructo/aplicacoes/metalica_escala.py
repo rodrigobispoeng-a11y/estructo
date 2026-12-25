@@ -123,11 +123,14 @@ def _da_vista_criada(edificio, doc, n: int) -> tuple:
 def editada(edificio, criterios, doc, campos: dict, pranchas=None) -> cm.Diferenca:
     """O desenho editado (ou a cópia) noutra escala, com a escolha guardada para quando ele for refeito. `campos`: os do documento."""
     n = int(campos.get("escala", doc.escala))
-    novo = na_escala(edificio, criterios, doc, n)
+    mudou_escala = n != doc.escala                      # só outra escala é uma escolha: cotar ou marcar não prende o desenho na de agora
+    novo = na_escala(edificio, criterios, doc, n) if mudou_escala else doc
     dados = {k: v for k, v in campos.get("aplicacao", doc.aplicacao).items() if k not in (ESCOLHIDA, LUGAR)}
     if novo is not None:
         dados |= {k: novo.aplicacao[k] for k in (ESCOLHIDA, LUGAR) if k in novo.aplicacao}
     mudou = vf.alterar_detalhe(edificio, doc.id, **{**campos, "aplicacao": dados})
+    if not mudou_escala:
+        return mudou
     mudou = replace(mudou, descricao=f"Escala de {doc.nome} 1:{n}", alterados=mudou.alterados + _da_vista_criada(edificio, doc, n))
     return vistas_junto(edificio, mudou, pranchas)
 

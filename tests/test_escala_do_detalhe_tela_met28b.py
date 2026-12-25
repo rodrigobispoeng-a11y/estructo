@@ -138,3 +138,29 @@ def test_no_editor_escala_edicao_e_outra_escala_guarda_a_ultima(tela, monkeypatc
     monkeypatch.setattr(cd, "apagar_um", lambda doc, _ids: cd.apagar(doc, [doc.objetos[-1].id]), raising=False)
     _no_editor(monkeypatch, j, e, fazer)
     assert (_doc(e).escala, _vista(e).escala, _doc(e).aplicacao[ms.ESCOLHIDA]) == (20, 20, 20)
+
+
+def test_todo_desenho_metalico_abre_no_editor_de_pecas_metalicas(tela, monkeypatch):
+    """Eng. Rodrigo, 25/12/2026: «Essas ferramentas são voltadas para concreto armado e não metálica»."""
+    from estructo_ui.folha.editor_metalica import JanelaDesenhoMetalica
+    j, e = tela
+    abertas = []
+    monkeypatch.setattr(JanelaDocumentoProjeto, "exec", lambda janela: abertas.append(janela) or 0)
+    docs = [d for d in e.documentos if d.tipo == ms.TIPO]
+    for d in docs:
+        j.abrir_documento_do_projeto(e, d.id)
+    assert len(abertas) == len(docs) > 10
+    for janela in abertas:
+        assert type(janela) is JanelaDesenhoMetalica and janela.botao_3d.isHidden()
+        assert "editor.solda" in janela.ribbon.botoes and "editor.estribo" not in janela.ribbon.botoes
+
+
+def test_cotar_no_editor_nao_prende_a_escala(tela, monkeypatch):
+    j, e = tela
+
+    def fazer(janela):
+        assert janela.trocar_escala(5) and "escala 1:5" in janela.estado.text()
+        janela.vista.selecionar([janela.vista.doc.objetos[-1].id])
+        assert janela.vista.comando(cd.apagar) and janela.trocar_escala(10)
+    _no_editor(monkeypatch, j, e, fazer)
+    assert _doc(e).escala == 10 and _doc(e).verificacao == vf.EDITADA and ms.ESCOLHIDA not in _doc(e).aplicacao

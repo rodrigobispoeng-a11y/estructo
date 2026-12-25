@@ -1712,8 +1712,8 @@ class TelaInicialMixin:
         from estructo.desenho import arquivo_editor as ae
         from estructo.desenho import documento as dd
         from estructo.modelo import comandos as cm
-        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
-        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
+        from estructo_ui.folha.editor_documento import janela_do_documento
+        janela = janela_do_documento(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
         if not janela.exec():
             return janela
         salvo_id = None

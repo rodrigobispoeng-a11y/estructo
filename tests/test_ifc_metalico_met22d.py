@@ -381,3 +381,34 @@ def test_chapa_grossa_de_aco_sem_marca_nao_e_grout(tmp_path):
     e, _ = _lido_de(tmp_path, monta)
     assert [(c.largura, c.altura, c.t) for c in fb.fabricacao(e).chapas] == [(400.0, 300.0, 50.0)]
     assert [x.tipo for p in e.detalhamentos_metalicos[0].pecas for x in p.partes].count(pd.GROUT) == 1
+
+
+def _dobrada_com(furos, secao=((0, 0), (100, 0), (100, 10), (10, 10), (10, 100), (0, 100)), comp=300.0):
+    n = len(secao)
+    faces = [[(x, y, 0.0) for x, y in secao[::-1]], [(x, y, comp) for x, y in secao],
+             *([(*secao[k], 0.0), (*secao[(k + 1) % n], 0.0), (*secao[(k + 1) % n], comp), (*secao[k], comp)] for k in range(n))]
+    return pd.ParteDetalhada(pd.CHAPA, "Ch", "5", "A36", faces, furos, espessura=10.0)
+
+
+def test_chapa_dobrada_leva_os_furos_ao_desenvolvimento():
+    """L 100 × 100 × 10 com 300 de comprimento: aberta tem (100 + 90) = 190. O furo na aba deitada a x = 70 fica a 30 da ponta dela; o da aba em
+    pé a y = 60, a 40 da outra ponta, ou 150 da primeira."""
+    c = px.chapa(_dobrada_com([(70.0, 0.0, 50.0, 0.0, 1.0, 0.0, 21.0), (70.0, 0.0, 250.0, 0.0, 1.0, 0.0, 21.0), (0.0, 60.0, 150.0, 1.0, 0.0, 0.0, 27.0)]))
+    assert (c.largura, c.altura) == (300.0, 190.0)
+    lidos = sorted(c.furos)
+    if lidos[0][1] > 100:                            # a ponta de que se mede pode ser qualquer uma das duas
+        lidos = sorted((x, round(190 - y, 1), d) for x, y, d in lidos)
+    assert lidos == [(50.0, 30.0, 21.0), (150.0, 150.0, 27.0), (250.0, 30.0, 21.0)]
+    assert c.peso == pytest.approx((300 * 190 - 2 * math.pi * 21 ** 2 / 4 - math.pi * 27 ** 2 / 4) * 10 * 7850e-9, rel=1e-6)
+    # a dobrada estreita, com o desenvolvimento maior que o comprimento, e o perfil em U de 100 × 60: 100 + 2 × 50 = 200
+    u = ((0, 0), (100, 0), (100, 60), (90, 60), (90, 10), (10, 10), (10, 60), (0, 60))
+    c = px.chapa(_dobrada_com([(50.0, 0.0, 30.0, 0.0, 1.0, 0.0, 18.0), (0.0, 45.0, 30.0, 1.0, 0.0, 0.0, 18.0)], u, 80.0))
+    assert (c.largura, c.altura) == (200.0, 80.0) and {(x, y) for x, y, _d in c.furos} in ({(100.0, 30.0), (15.0, 30.0)}, {(100.0, 30.0), (185.0, 30.0)})
+
+
+def test_dobradas_com_furos_diferentes_sao_chapas_diferentes():
+    def furos(d, *s):
+        return [(70.0, 0.0, x, 0.0, 1.0, 0.0, d) for x in s]
+    unicas = px._Unicas()
+    vistas = [unicas(px.chapa(_dobrada_com(f))) for f in ([], furos(21.0, 50.0, 250.0), furos(27.0, 50.0, 250.0), furos(21.0, 150.0), furos(21.0, 50.0, 250.0))]
+    assert len({id(c) for c in vistas}) == 4 and vistas[1] is vistas[4]

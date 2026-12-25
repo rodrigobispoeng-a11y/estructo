@@ -887,6 +887,8 @@ class _Montador:
         fora = {nomes[i] for d in self.e.detalhamentos_metalicos for i in pd.vencidos(self.e, d) if i in nomes}
         if fora:
             self.f.avisos.append("mudaram no modelo depois do detalhe lido do IFC e agora seguem os critérios: " + ", ".join(sorted(fora)) + ".")
+        if any(pd.vencidos(self.e, d) for d in self.e.detalhamentos_metalicos):
+            self.f.avisos.append("os parafusos do IFC saíram com as peças mudadas ou apagadas; confira as ligações das vizinhas que elas prendiam.")
         vizinhos = {nomes[x.apoio_id] for x in self.f.ligacoes if x.apoio_id in self.cobertos and x.apoio_id in nomes}
         if vizinhos:
             self.f.avisos.append("recebem viga detalhada pelos critérios, mas saem com as chapas e os furos do IFC; confira a ligação: "

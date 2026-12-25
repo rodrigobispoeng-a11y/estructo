@@ -135,6 +135,26 @@ def _deitada(q: np.ndarray) -> np.ndarray:
     return melhor[1]
 
 
+def _ponta_da_tira(q: np.ndarray, t: float) -> np.ndarray:
+    """O meio de uma das pontas da seção da chapa dobrada: a aresta com a espessura entre dois cantos salientes."""
+    antes, depois = q - np.roll(q, 1, 0), np.roll(q, -1, 0) - q
+    giro = antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]
+    sinal = np.sign((q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]).sum())
+    saliente = giro * sinal > 0
+    fora = np.abs(np.linalg.norm(depois, axis=1) - t) + 1e6 * ~(saliente & np.roll(saliente, -1))
+    k = int(np.argmin(fora))
+    return q[k] + depois[k] / 2
+
+
+def _no_desenvolvimento(secao, ponta, t: float, p: np.ndarray, v: np.ndarray) -> float | None:
+    """A distância do furo (ponto e direção na seção) à ponta, com a chapa aberta: a área da seção até o corte pelo eixo dele, pela espessura."""
+    from shapely.geometry import LineString, Point
+    v = v / np.linalg.norm(v)
+    corte = LineString([p - 1.4 * t * v, p + 1.4 * t * v]).buffer(0.005, cap_style="flat")
+    lados = getattr(secao.difference(corte), "geoms", ())
+    return float(min(lados, key=lambda g: g.distance(Point(ponta))).area) / t if len(lados) == 2 else None
+
+
 def _dobrada(parte, faces, n) -> ChapaExata | None:
     """A chapa dobrada: a seção é a das pontas, e o desenvolvimento, a área dela pela espessura."""
     from shapely.geometry import Polygon
@@ -153,9 +173,19 @@ def _dobrada(parte, faces, n) -> ChapaExata | None:
         return None
     comprimento, desenvolvido = float(np.ptp(pontos @ e)), sum(p.area for p in pontas) / t
     q = np.array(secao.simplify(0.1).exterior.coords)[:-1]
+    ponta, inicio, furos = _ponta_da_tira(q, t), float((pontos @ e).min()), []
+    for f in parte.furos:
+        if abs(float(np.dot(f[3:6], e))) > 0.1:
+            continue
+        s = _no_desenvolvimento(secao, ponta, t, np.array([np.dot(f[:3], x), np.dot(f[:3], y)]), np.array([np.dot(f[3:6], x), np.dot(f[3:6], y)]))
+        if s is None:
+            return None
+        furos.append((round(float(np.dot(f[:3], e)) - inicio, 1), round(s, 1), f[6]))
     q -= q.min(0)
     a, b = (round(v, 1) for v in sorted((comprimento, desenvolvido), reverse=True))
-    return ChapaExata(parte.marca, a, b, t, parte.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)),
+    if comprimento < desenvolvido:
+        furos = [(s, c, d) for c, s, d in furos]
+    return ChapaExata(parte.marca, a, b, t, parte.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)), tuple(sorted(furos)),
                       dobra=tuple((round(float(p), 1), round(float(r), 1)) for p, r in q))
 
 

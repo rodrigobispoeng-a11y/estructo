@@ -25,7 +25,7 @@ MARCA_DO_CONJUNTO = ("assembly mark", "assembly_pos", "assembly position", "marc
 MARCA_DA_PECA = ("part mark", "part_pos", "part position", "marca da peça")
 ACO, PERFIL_LIDO = ("grade", "material", "aço"), ("profile", "perfil")
 # a designação de um aço (A36, ASTM A572, S275, USI-CIVIL, MR 250): a chapa grossa sem marca que não a tem é concreto ou grout
-DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\d|SAE|AISI|A[CÇ]O|STEEL)", re.IGNORECASE)
+DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\d|SAE|AISI|EN\W|Q\W?\d{3}|A[CÇ]O|STEEL)", re.IGNORECASE)
 ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
 LIMITE_DO_MODELO = 0.90              # |cosseno| com a vertical: acima, pilar; abaixo de 0,10, viga
 ALCANCE_DO_NO = 900.0                # mm: da ponta do perfil ao eixo do apoio em que ela se prende
@@ -554,6 +554,9 @@ def ler(caminho: str) -> EstruturaLida:
         avisos.append(f"{sem} peça(s) sem marca no arquivo receberam uma do programa.")
     if repetidas:
         avisos.append("peças diferentes com a mesma marca no arquivo, agora com uma letra no fim: " + ", ".join(repetidas) + ".")
+    grossas = sum(1 for c in blocos if not str(c.prop(ACO) or "").strip())
+    if grossas:
+        avisos.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
     if outros:
         avisos.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
     if perdidos:

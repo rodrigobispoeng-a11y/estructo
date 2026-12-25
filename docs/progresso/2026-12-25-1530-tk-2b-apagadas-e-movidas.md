@@ -8,5 +8,5 @@
 
 **Oráculo** (`tests/test_tekla_vinculo.py`): peças movidas, apagadas e copiadas à mão na leitura.
 
-**Pendências**
-- Conferir no Tekla do notebook que a marca do envio fica gravada na malha.
+**Conferido no Tekla 2025** (`tools/bench/tekla_apagadas.py`, modelo de teste): a marca do envio fica na malha; a viga apagada, a copiada e a barra
+movida lá aparecem como esperado; o reenvio não recria a apagada nem desfaz a movida; no fim, nada mudou.

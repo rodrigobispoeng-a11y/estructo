@@ -3305,11 +3305,14 @@ def pavimento_acima(edificio, pavimento_id: str):
     return ordem[i + 1] if i + 1 < len(ordem) else None
 
 
-def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id: str | None = None) -> Diferenca:
+def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id: str | None = None,
+                  so: Iterable[str] | None = None) -> Diferenca:
     """Copia os elementos dos grupos escolhidos da planta `pavimento_id` para a planta `destino_id` (sem ela, a
     imediatamente acima), nas mesmas coordenadas (pedido de 11/11/2026 19h14). Relações entre copiados passam às cópias (apoios das vigas,
     contorno das lajes, laje da abertura, viga do furo, âncoras das cotas); os pilares não entram (são do edifício e
-    continuam pelo nasce/morre, pedido de 11/11/2026 20h52). Furo cuja viga não vai junto fica de fora. O nome repetido na planta de cima ganha "'"."""
+    continuam pelo nasce/morre, pedido de 11/11/2026 20h52). Furo cuja viga não vai junto fica de fora. O nome repetido na planta de cima ganha "'".
+    `so`: copia só os elementos com estes ids (IU.TM2)."""
+    escolhidos = None if so is None else set(so)
     grupos = [g for g in grupos if g in GRUPOS_COPIAR_PLANTA]
     if not grupos:
         raise ComandoRecusado("escolha o que copiar")
@@ -3332,7 +3335,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
     criados = []
     ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "Consolo", "Escada", "DesenhoPlanta",
                          "CargaPontual", "CargaCobertura", "CargaReservatorio") if t in tipos]
-    objetos = [(t, o) for t in ordem for o in getattr(origem, LISTAS[t])]
+    objetos = [(t, o) for t in ordem for o in getattr(origem, LISTAS[t]) if escolhidos is None or o.id in escolhidos]
     mapa = {o.id: el._novo_id() for _t, o in objetos}
     usados = {t: [x.nome for x in getattr(destino, LISTAS[t])] for t in ordem}
     tamanhos = {t: len(getattr(destino, LISTAS[t])) for t in ordem}

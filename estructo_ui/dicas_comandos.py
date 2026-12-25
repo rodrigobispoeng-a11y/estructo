@@ -59,7 +59,14 @@ DICAS = {
                             "elas ficam nas lajes e vigas); clique de novo para voltar a todos os tipos.",
     "editar.filtro_cotas": "A seleção pega só cotas e textos (anotações da planta); clique de novo para voltar a todos os tipos.",
     "editar.semelhantes": "Seleciona os elementos do mesmo tipo e seção do selecionado.",
-    "editar.converter": "Converte o elemento selecionado em outro tipo, mantendo a geometria.",
+    "editar.converter": "Copia em linha ou em matriz com repetições, move, gira ou espelha a seleção por valores digitados.",
+    "editar.dividir": "Divide as vigas e barras metálicas escolhidas em partes iguais ou a uma distância da ponta.",
+    "editar.unir": "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor número.",
+    "editar.ajustar_ponta": "Leva a ponta mais perto das peças escolhidas até uma linha da planta, encurtando ou estendendo. Com "
+                            "barras metálicas e outra peça escolhidas, a ponta vai até o eixo dela.",
+    "editar.cortar": "Tira das vigas e barras escolhidas o que fica de um lado da linha, dentro do contorno ou dentro de outra peça. A "
+                     "laje não se corta: use Abertura.",
+    "editar.copiar_pavimentos": "Copia os elementos escolhidos para os pavimentos marcados, nas mesmas coordenadas.",
     "modelagem.pilar": "Clique o ponto de inserção do pilar (opções na barra de cima). F4 gira 90°, F2 troca o ponto de "
                        "inserção; cada clique lança um pilar. " + ESC,
     "modelagem.viga": "Clique o início e os pontos seguintes da viga (encadeada); U desfaz o último ponto; Enter ou "

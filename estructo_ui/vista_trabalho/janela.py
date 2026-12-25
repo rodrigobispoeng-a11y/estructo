@@ -171,6 +171,12 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
                                                  "função, os extremos e o giro.")
         self.botao_aplicar.clicked.connect(self.aplicar_aos_escolhidos)
         barra.addWidget(self.botao_aplicar)
+        from estructo_ui.edicao_especial_tela import EdicaoEspecial      # IU.TM2
+        self.especial = EdicaoEspecial(self, lambda: self.edificio, lambda: sorted(self.selecao), self.executor, self.avisar)
+        self.botao_editar = QToolButton(text="Editar peças", enabled=False, popupMode=QToolButton.ToolButtonPopupMode.InstantPopup,
+                                        toolTip="Dividir, unir, ajustar a ponta e copiar para outros pavimentos")
+        self.botao_editar.setMenu(self.especial.menu_das_barras(self.botao_editar))
+        barra.addWidget(self.botao_editar)
         barra.addSeparator()
         for nome, texto, desenho, funcao in (("desfazer", "Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()),
                                              ("refazer", "Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
@@ -654,6 +660,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(
             i for i in ids if i in existentes and (self.layers is None or not self.layers.bloqueado(i)))
         self.botao_aplicar.setEnabled(bool(self.selecao))
+        self.botao_editar.setEnabled(bool(self.selecao))
         self.quadro.update()
         self._painel_pela_selecao()
 

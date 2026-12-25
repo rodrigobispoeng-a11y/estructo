@@ -235,14 +235,14 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=(), faces: d
         linhas.setdefault((t.direcao, t.coord), []).append(t)
     nervuras = {d: sorted(c for (e, c), ts in linhas.items() if e == d and any(t.nervura for t in ts)) for d in DIRECOES}
     bw = {d: max((t.b for t in trechos if t.nervura and t.direcao == d), default=0.0) for d in DIRECOES}
-    saida = FurosDaLaje(fora=molduras(contornos, nervuras, bw, cubetas, macicos, faces)[1])
+    eixos = _com_as_divididas(nervuras, bw, cubetas)      # também na direção em que os furos dividem todas as nervuras
+    saida = FurosDaLaje(fora=molduras(contornos, eixos, bw, cubetas, macicos, faces)[1])
     furos = [caixa(c) for c in contornos]
     # D-2640: a faixa junto da viga é a linha de fora; a que fica entre ela e a 1ª nervura (cubetas tiradas pelo furo) também é tira
     fora = {d: (min(cs), max(cs)) for d in DIRECOES if (cs := [c for e, c in linhas if e == d])}
     do_furo: set = set()                             # id dos trechos maciços que viram tira
     for t in trechos:
-        ns = nervuras[t.direcao]
-        if t.nervura or not ns or not fora[t.direcao][0] < t.coord < fora[t.direcao][1] or any(_dentro(t, c) for c in macicos):
+        if t.nervura or not eixos[t.direcao] or not fora[t.direcao][0] < t.coord < fora[t.direcao][1] or any(_dentro(t, c) for c in macicos):
             continue                                 # a faixa junto da viga e o capitel têm a regra deles
         do_furo.add(id(t))
         t0, t1 = t.coord - t.b / 2, t.coord + t.b / 2
@@ -266,16 +266,17 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=(), faces: d
         if c in nervuras[d] and any(a - bw[d] / 2 + TOL < c < b + bw[d] / 2 - TOL
                                     for f in furos for a, b in [f[:2] if d == "y" else f[2:]]):
             saida.cortadas[(d, c)] = _juntar_seguidos(ts)
-        elif nervuras[d] and not nervuras[d][0] < c < nervuras[d][-1] and not any(id(t) in do_furo for t in ts):
-            if any(vaos(q, d, c) for q in contornos):
+        elif eixos[d] and not eixos[d][0] < c < eixos[d][-1] and not any(id(t) in do_furo for t in ts):
+            b = max(t.b for t in ts)
+            dividida = _dividida(d, c, b, [q for q in trechos if id(q) in do_furo], cubetas)
+            if any(vaos(q, d, c) for q in contornos) and not dividida:
                 saida.bordas[(d, c)] = _juntar_seguidos(ts)
                 continue
-            b = max(t.b for t in ts)
             t0, t1 = c - b / 2, c + b / 2
             for f in furos:                      # o furo que só estreita a faixa junto da viga: a tira que sobra
                 p, q = f[:2] if d == "y" else f[2:]
                 t0, t1 = (max(t0, q), t1) if t0 < q <= c else (t0, min(t1, p)) if c <= p < t1 else (t0, t1)
-            if t1 - t0 < b - TOL or _dividida(d, c, b, [q for q in trechos if id(q) in do_furo], cubetas) and c not in nervuras[d]:
+            if t1 - t0 < b - TOL or dividida and c not in nervuras[d]:
                 estreitas.add((d, c))
                 saida.tiras += [replace(t, coord=round((t0 + t1) / 2, 6), b=round(t1 - t0, 6)) for t in _juntar_seguidos(ts)]
     saida.linhas = {d: {c for (e, c), ts in linhas.items() if e == d and ((d, c) in estreitas or all(id(t) in do_furo for t in ts))}
@@ -300,6 +301,20 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=(), faces: d
             saida.extra[(q.direcao, q.coord)] = (m + t.md, v + t.v)
         saida.finas.append((t, q))
     saida.apoios = saida.tiras + [t for (e, c), ts in linhas.items() if c in nervuras[e] for t in saida.cortadas.get((e, c), ts)]
+    return saida
+
+
+def _com_as_divididas(nervuras: dict, bw: dict, cubetas) -> dict:
+    """D-2934: direção → eixos das nervuras T e das que a borda de um furo dividiu em duas tiras maciças (o vão estreito entre duas
+    fileiras vizinhas de cubetas, sem a T na malha). Sem T nenhuma na direção, a largura é a do vão mais estreito."""
+    saida = {}
+    for d in DIRECOES:
+        k = 2 * DIRECOES.index(d)
+        fileiras = sorted({(round(q[k], 4), round(q[k + 1], 4)) for q in cubetas})
+        vaos_ = [(a[1], b[0]) for a, b in zip(fileiras, fileiras[1:]) if b[0] - a[1] > TOL]
+        largura = bw[d] or min((b - a for a, b in vaos_), default=0.0)
+        meios = [(a + b) / 2 for a, b in vaos_ if b - a < 2 * largura]
+        saida[d] = sorted([*nervuras[d], *(m for m in meios if all(abs(m - c) > largura / 2 for c in nervuras[d]))])
     return saida
 
 

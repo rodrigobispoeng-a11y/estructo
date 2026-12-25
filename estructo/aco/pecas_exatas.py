@@ -224,6 +224,23 @@ class Exata:
         return self.lugar.elemento_id
 
     @property
+    def origem(self) -> tuple:
+        """Ponto (mm) e direções de s, u e v no edifício, como no `fabricacao.Conjunto`."""
+        return self.lugar.origem, self.lugar.es, self.lugar.eu, self.lugar.ev
+
+    def ponto(self, s: float, u: float, v: float) -> tuple[float, float, float]:
+        o, es, eu, ev = self.origem
+        return tuple(o[k] + s * es[k] + u * eu[k] + v * ev[k] for k in range(3))
+
+    @property
+    def s0(self) -> float:
+        return self.geometria.do_perfil[0]
+
+    @property
+    def s1(self) -> float:
+        return self.geometria.do_perfil[1]
+
+    @property
     def perfil(self) -> str:
         return self.geometria.perfis[0][1].nome
 

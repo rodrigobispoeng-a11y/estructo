@@ -8,6 +8,6 @@
 - Critérios novos em Perfis metálicos: parafuso, classe, quantidade na ponta e no suporte e distância até a ponta do perfil.
 - Relatório «Perfis de aço»: a página da terça traz todas as verificações, os vãos e o transpasse.
 - Testes: `tests/test_terca_continua_edificio_met9g.py`. O edifício repete a calculadora, que tem oráculo do guia do AISI, em 2, 3 e 4 vãos.
-- Tempo: num galpão de 12 pórticos, 9 linhas e cerca de 200 combinações com vento e sucção local, a verificação leva 9,5 s (1,7 s com biapoiadas).
-- Pendências: ok visual; reduzir o tempo acima; dividir e juntar barras (#2379) ainda não trata o transpasse; transpasse desenhado no 3D.
+- Tempo: num galpão de 12 pórticos, 9 linhas e cerca de 200 combinações com vento e sucção local, a verificação leva 5,8 s (1,5 s com biapoiadas); eram 9,5 s antes de reaproveitar as resistências fixas.
+- Pendências: ok visual; dividir e juntar barras (#2379) ainda não trata o transpasse; transpasse desenhado no 3D.
 - Capturas: `docs/capturas/met-9g-*.png` (roteiro `tools/bench/capturar_met9g.py`).

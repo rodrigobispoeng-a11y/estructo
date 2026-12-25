@@ -373,16 +373,40 @@ def _casos(t: _Terca, e: Esforcos, resistencia: Callable[[SecaoAco], ba.Resisten
     return [_Caso(_dentro(e, a, b), sinal, px if eixo_x else py, resistencia(s)) for (a, b), perfis in t.trechos() for s, px, py in perfis]
 
 
+@lru_cache(maxsize=256)
+def _na_alma(s: SecaoAco, aco: Aco, sinal: int) -> tuple[float, ba.Resistencia]:
+    """M0,rd e a resistência ao cortante, para a 9.8.4."""
+    return _so_escoamento(do.flexao_x(s, aco, 0.0, sinal=sinal)).rd, do.cortante_y(s, aco)
+
+
 def _so_escoamento(r: ba.Resistencia) -> ba.Resistencia:
     return replace(r, rd=dict(r.modos)[ESCOAMENTO], modo=ESCOAMENTO)
 
 
 def _envoltoria(casos: list[_Caso], y: np.ndarray) -> np.ndarray:
+    if isinstance(casos, _Fixos):
+        return casos.envoltoria(y)
     return np.max([c.valores(y) for c in casos], axis=0)
 
 
-def _iguais_nas_combinacoes(t: _Terca, e: Esforcos) -> dict[str, list[_Caso]]:
+class _Fixos(list):
+    """Casos que valem para todas as combinações, com o maior aproveitamento por unidade de esforço em cada ponto, para cada sinal dele."""
+
+    def __init__(self, casos: list[_Caso]):
+        super().__init__(casos)
+        n = len(casos[0].mascara)
+        self.mais, self.menos = (_envoltoria(casos, np.full(n, k)) for k in (1.0, -1.0))
+
+    def envoltoria(self, y: np.ndarray) -> np.ndarray:
+        return np.where(y > 0, self.mais * y, -self.menos * y)
+
+
+def _iguais_nas_combinacoes(t: _Terca, e: Esforcos) -> dict[str, _Fixos]:
     """Resistências que não dependem do diagrama; de `e` só interessa a malha."""
+    return {k: _Fixos(casos) for k, casos in _casos_iguais(t, e).items()}
+
+
+def _casos_iguais(t: _Terca, e: Esforcos) -> dict[str, list[_Caso]]:
     aco = t.aco
     return {"vy": _casos(t, e, lambda s: do.cortante_y(s, aco)),
             "m0": [c for k in (1, -1) for c in _casos(t, e, lambda s, k=k: _so_escoamento(do.flexao_x(s, aco, 0.0, sinal=k)), sinal=k)],
@@ -398,13 +422,18 @@ def aproveitamentos(r: bc.ResultadoBarra, combinacao: int) -> dict[str, np.ndarr
     return {k: _envoltoria(c, onde[k]) for k, c in ({"mx": _casos_mx(t, e)} | _iguais_nas_combinacoes(t, e)).items()}
 
 
-def _anotar(pior: bc._Pior, nome: str, casos: list[_Caso], e: Esforcos, y: np.ndarray, unidade: str, combo: str, item: str) -> None:
+def _anotar(pior: bc._Pior, nome: str, casos: list[_Caso], e: Esforcos, y: np.ndarray, unidade: str, combo: str, item: str) -> np.ndarray:
+    """Guarda o pior caso e devolve o aproveitamento em cada ponto."""
+    todos = _envoltoria(casos, y)
+    if (atual := pior.itens.get(nome)) and todos.max() <= atual.aproveitamento:   # nenhum caso passa do que já está guardado
+        return todos
     for c in casos:
         razao = c.valores(y)
         i = int(razao.argmax())
         if razao[i] > 1e-6:
             passos = c.r.passos if c.parte > 1 - TOL else (*c.r.passos, ba.Passo("Parte do perfil no transpasse", c.parte), ba.Passo("Rd de um perfil", c.r.rd, unidade))
             pior(Verificacao(nome, abs(float(y[i])), c.r.rd / c.parte, unidade, float(razao[i]), combo, c.r.modo, float(e.x[i]), item, passos))
+    return todos
 
 
 def _forcas_no_transpasse(t: _Terca, e: Esforcos, k: int, b1x: float) -> tuple[pt.ForcasNoApoio, tuple[float, float], float, tuple[float, float]]:
@@ -428,7 +457,7 @@ def _alma_no_transpasse(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, comb
         # cortante de cada perfil dos dois lados do apoio: na ponta, a força dela; no outro lado, o que falta para o suporte
         for j, s in enumerate(t.perfis[k - 1:k + 1]):
             cortante = max(abs(f.pontas[j]), abs(f.perfis[j] - f.pontas[j]))
-            m0, v = _so_escoamento(do.flexao_x(s, t.aco, 0.0, sinal=1 if m > 0 else -1)).rd, do.cortante_y(s, t.aco)
+            m0, v = _na_alma(s, t.aco, 1 if m > 0 else -1)
             total = do.momento_e_cortante(partes[j] * m, m0, cortante, v.rd)
             pior(Verificacao(bc.ALMA_TRANSPASSE, total, 1.0, "", total, combo, "", t.linha.apoios[k], "9.8.4",
                              (ba.Passo("Momento do perfil no apoio", abs(partes[j] * m), "kN·m"), ba.Passo("M0,rd", m0, "kN·m"),
@@ -500,7 +529,7 @@ def _parafusos(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str, a
     diam = d.parafuso_diametro
     if not diam or t.perfis[0].forma == pd.CARTOLA:                                  # a cartola é presa pelas abas
         return
-    r_corte = pt.corte(diam, d.parafuso_classe)
+    r_corte, furo = pt.corte(diam, d.parafuso_classe), lru_cache(pt.furo)
 
     def grupo(nome: str, quantos: int, corte: float, nos_furos: list[tuple[SecaoAco, float]], x: float, passos: tuple[ba.Passo, ...], axial: float = 0.0) -> None:
         na_ponta, alma = nome == "transpasse", min(do.alma_plana(s) for s, _ in nos_furos)
@@ -521,7 +550,7 @@ def _parafusos(pior: bc._Pior, t: _Terca, e: Esforcos, b1x: float, combo: str, a
                              (*passos, *r_corte.passos)))
         for s, f in nos_furos:
             if f > 1e-6:
-                r = pt.furo(diam, s.tw, aco.fu, e_min, min(o.tw for o, _ in nos_furos))
+                r = furo(diam, s.tw, aco.fu, e_min, min(o.tw for o, _ in nos_furos))
                 pior(Verificacao(f"Furos do {nome}", f / quantos, r.rd, "kN", f / quantos / r.rd, combo, r.modo, x, "10.3.4 e 10.3.5",
                                  (*passos, *r.passos)))
 
@@ -600,27 +629,24 @@ def _verificar_combinacao(pior: bc._Pior, t: _Terca, e: Esforcos, axiais: np.nda
     for comprimida, nome, item in ((True, "Compressão", "9.7"), (False, "Tração", "9.6")):
         parte = np.maximum(axiais if comprimida else -axiais, 0.0)
         if comprimida in casos_n and parte.max() > 1e-6:
-            _anotar(pior, nome, casos_n[comprimida], e, parte, "kN", combo, item)
-            axial = np.maximum(axial, _envoltoria(casos_n[comprimida], parte))
+            axial = np.maximum(axial, _anotar(pior, nome, casos_n[comprimida], e, parte, "kN", combo, item))
     if n >= min(ne):
         pior(Verificacao(bc.AXIAL, n, min(ne), "kN", math.inf, combo, "Flambagem elástica da barra", None, "8800, C.2.2"))
         return
     b1x, b1y = (ba.amplificacao_b1(n, k) for k in ne)
     casos = {"mx": _casos_mx(t, e)} | fixos
-    _anotar(pior, bc.MX, casos["mx"], e, b1x * e.mx, "kN·m", combo, "9.8.2")
-    _anotar(pior, bc.VY, casos["vy"], e, e.vy, "kN", combo, "9.8.3")
-    m0, v = _envoltoria(casos["m0"], b1x * e.mx), _envoltoria(casos["vy"], e.vy)
+    mx = _anotar(pior, bc.MX, casos["mx"], e, b1x * e.mx, "kN·m", combo, "9.8.2")
+    v = _anotar(pior, bc.VY, casos["vy"], e, e.vy, "kN", combo, "9.8.3")
+    m0, my = _envoltoria(casos["m0"], b1x * e.mx), np.zeros(len(e.x))
     i = int((m0 ** 2 + v ** 2).argmax())
     total = float(do.momento_e_cortante(m0[i], 1.0, v[i], 1.0))
     pior(Verificacao("Flexão com cortante", total, 1.0, "", total, combo, "", float(e.x[i]), "9.8.4",
                      (ba.Passo("Msd/M0,rd", float(m0[i])), ba.Passo("Vsd/Vrd", float(v[i])))))
     if tem_my:
-        _anotar(pior, bc.MY, casos["my"], e, b1y * e.my, "kN·m", combo, "9.8.2")
+        my = _anotar(pior, bc.MY, casos["my"], e, b1y * e.my, "kN·m", combo, "9.8.2")
         _anotar(pior, bc.VX, casos["vx"], e, e.vx, "kN", combo, "9.8.3")
     tem_n = axial.max() > 0.0
     if tem_my or tem_n:
-        mx = _envoltoria(casos["mx"], b1x * e.mx)
-        my = _envoltoria(casos["my"], b1y * e.my) if tem_my else np.zeros(len(e.x))
         i = int((axial + mx + my).argmax())
         total = float(axial[i] + mx[i] + my[i])
         passos = [ba.Passo("Mx,sd/Mx,rd", float(mx[i])), ba.Passo("My,sd/My,rd", float(my[i]))]

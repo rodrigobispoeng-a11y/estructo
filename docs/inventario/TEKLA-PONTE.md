@@ -83,6 +83,12 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
 - Na `ContourPlate` de aço o Tekla dá `HEIGHT` como o menor lado e `WIDTH` como a espessura; `PLATE_THICKNESS` vem zero. Vale a medida que confere com o
   volume dividido pela área (`marca.espessura_da_chapa`).
 - `GetFatherComponent` diz a macro do Tekla que fez cada peça. `estructo/tekla/componentes.py` tem o tipo de ligação do Estructo que corresponde a ela.
+- `Connection.GetPrimaryObject` e `GetSecondaryObjects` dão as peças que o componente liga; a leitura as leva em `componente.pecas`, a principal primeiro.
+- No Tekla em português o nome interno do componente vem vazio: vale o número, e a comparação das chapas e dos furos confirma o tipo.
+- Alguns componentes afastam a chapa do plano do próprio contorno: o lugar dela vem do centro da peça.
+- A viga chega soldada por partes (alma e cada mesa), e a placa de base costuma ter furos sem parafuso nem chumbador (D-3333).
+- `tools/bench/tekla_componentes.py` põe cada componente entre peças de teste, lê e tira, sem salvar; `tekla_componentes_lidos.py` passa a leitura pela
+  importação, sem o Tekla, e diz a ligação que saiu ou o motivo de ficar solta.
 
 A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
 

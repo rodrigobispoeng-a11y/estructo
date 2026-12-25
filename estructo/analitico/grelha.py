@@ -142,6 +142,8 @@ MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face 
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 RESTO_ISOLADO = 0.20   # m: o mesmo com uma ponta só na borda do furo (resto entre o furo e o vazio da nervurada, D-2661)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
+TIRA_MACICA = 0.60     # m: largura das barras da faixa maciça de borda larga da nervurada (D-2666)
+SOBRA_DA_TIRA = 0.08   # m: a sobra até aí entra na última tira (D-2666)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
@@ -3414,8 +3416,8 @@ class _Gerador:
           vigota encostada da S.5 com aviso. Na sobra ao longo da vigota (entre a ponta das fileiras e a face), uma
           barra transversal no meio dela, largura = sobra, altura = espessura − `grelha_trelicada_reducao_transversal_borda`
           (D-1058, hipótese).
-        - Nervurada: uma linha só, no meio da faixa, b = w, qualquer que seja w (sondas de 0,25 a 0,8 intereixo: sempre
-          uma). A face e o primeiro vazio vêm do envelope dos vazios: em laje não retangular valem para a laje toda."""
+        - Nervurada: uma linha só, no meio da faixa, b = w, até um intereixo (sondas de 0,25 a 0,8 intereixo: sempre
+          uma); mais larga, tiras de 0,60 m a partir da face (D-2666, `_tiras_do_macico_de_borda`). A face e o primeiro vazio vêm do envelope dos vazios: em laje não retangular valem para a laje toda."""
         nv = self._nerv
         nv["faixas_borda"], nv["transversais_borda"] = {}, {}
         dv = nv.get("trelicada")
@@ -3448,12 +3450,16 @@ class _Gerador:
                 w = b - a
                 if w <= 0.01:                             # vazio encostado na face: sem faixa
                     continue
-                if dv is None and w > nv["intereixo"][d] + pg.TOL:
-                    # K.3d5m2 (D-1079): faixa mais larga que o intereixo (capitel ou região maciça junto da viga, sem
-                    # vazios): as sondas do TQS foram de 0,25 a 0,8 intereixo; ficam as linhas no intereixo (hipótese)
-                    continue
                 # as linhas de nervura dentro da faixa maciça saem (no TQS a 1ª nervura é a do 1º vazio)
                 linhas[d] = [c for c in linhas[d] if not (a - pg.TOL < c < b + pg.TOL)]
+                if dv is None:
+                    larguras = _tiras_do_macico_de_borda(w, nv["intereixo"][d])
+                    q = face
+                    for f in larguras:                    # a partir da face
+                        q1 = q + f if lado == 0 else q - f
+                        faixas[round((q + q1) / 2, 9)] = f
+                        q = q1
+                    continue
                 if fx > 0.0:
                     n = max(1, math.ceil(w / fx - 1e-6)) if math.isfinite(fx) else 1
                 else:
@@ -6056,6 +6062,23 @@ def _estacao_do_apoio_declarado(eixo, acum, b, poli, c) -> float | None:
             t = ((c[0] - a[0]) * (q[0] - a[0]) + (c[1] - a[1]) * (q[1] - a[1])) / (L * L)
             melhor = (d, acum[i] + min(max(t, 0.0), 1.0) * L)
     return melhor[1] if melhor else None
+
+
+def _tiras_do_macico_de_borda(w: float, intereixo: float) -> list[float]:
+    """D-2666: as larguras (m) das barras da faixa maciça de borda da nervurada bidirecional, da face para o primeiro vazio.
+
+    OBRA-7 (FOR####M.GRE do TQS V26, fôrma de 0,61, 5 plantas): faixa de 1,77 m → 0,60 + 0,60 + 0,58; 1,22 → 0,60 + 0,62; 0,97 → 0,60
+    + 0,36; 0,92 → 0,60 + 0,32; 0,71 → 0,60 + 0,10; 0,66 → uma só. Antes, a faixa mais larga que o intereixo ficava com as
+    linhas das nervuras e a seção T, 2 vezes menos rígida (hipótese da D-1079).
+    Hipóteses: a sobra de até 0,08 m entra na última tira (medidos 0,06, que entra, e 0,10, que não); em fôrma de outro
+    intereixo, também 0,60, e uma só até um intereixo."""
+    if w <= max(intereixo + pg.TOL, TIRA_MACICA + SOBRA_DA_TIRA):
+        return [w]
+    n = int((w + 1e-9) / TIRA_MACICA)
+    sobra = w - n * TIRA_MACICA
+    if sobra <= SOBRA_DA_TIRA:
+        return [TIRA_MACICA] * (n - 1) + [TIRA_MACICA + sobra]
+    return [TIRA_MACICA] * n + [sobra]
 
 
 class _IndiceBases:

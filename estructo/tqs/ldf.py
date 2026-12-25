@@ -28,9 +28,11 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 
-from estructo.tqs import texto_de_bytes, validar_fator
+from estructo.modelo import perfis_metalicos as pf
+from estructo.tqs import perfis_ldf, texto_de_bytes, validar_fator
 
 CM = 0.01
+PERFIL_SEM_CATALOGO = "W 310 × 38,7"      # MET.21d: no lugar do perfil de viga que o catálogo não tem, sempre com aviso
 NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal só com ponto
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
@@ -87,6 +89,10 @@ class VigaLDF:
     # inclinada no Modelador (hipótese: posição do eixo de definição e plano); guardados como texto, não usados: a
     # inclinação vem do DFS de cada nó (T.1b). Vazio na viga comum
     inclinada: str = ""
+    # MET.21d (D-3079): nome do perfil no catálogo do Estructo («SEC») e o material como o TQS o escreve («MAT»); "" = concreto
+    perfil: str = ""
+    material: str = ""
+    perfil_tqs: str = ""                                                # o nome no TQS quando o catálogo não o tem
 
 
 @dataclass
@@ -109,6 +115,9 @@ class PilarLDF:
     # D-1553: «DSC 1» nas dimensões (`shearWallDiscretization` da API, «inércia à torção laminar») e as faixas que o TQS
     # gravou em «LAMINAS <pilar> <n>», um retângulo fechado por faixa (m, o referencial do LDF: só a forma importa)
     laminas: list[list[tuple[float, float]]] = field(default_factory=list)
+    # MET.21d (D-3079): como na viga; com o perfil reconhecido, a forma vira «R» com a caixa do perfil no lugar do contorno
+    perfil: str = ""
+    material: str = ""
 
 
 @dataclass(frozen=True)
@@ -505,7 +514,8 @@ class _Leitor:
         no = self.no(n, int(resto[0]))
         situacao = resto[1] if len(resto) > 1 else ""
         apoio = next((t[1:] for t in resto[2:] if t.startswith("AP")), "")
-        p = PilarLDF(nome, titulo, no, situacao, apoio, "FUNDACAO" in resto, extras=" ".join(resto[2:]))
+        _, material, extras = perfis_ldf.secao_e_material(" ".join(resto[2:]))
+        p = PilarLDF(nome, titulo, no, situacao, apoio, "FUNDACAO" in resto, extras=" ".join(extras.split()), material=material)
         self.registrar(n, nome, p, self.p.pilares)
 
     def laje(self, n, nome, titulo, resto):
@@ -582,6 +592,7 @@ class _Leitor:
             secao = rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})((?:\s+(?:DFS|EXC)\s+{NUMERO}(?=\s|$))*)"
             achados = re.findall(secao, texto)
             obj.secoes = [(float(b) * CM, float(h) * CM) for b, h, _r in achados]
+            self.perfil_da_viga(n, obj, texto)
 
             def _campo(resto, chave):
                 m = re.search(rf"{chave}\s+({NUMERO})", resto)
@@ -598,12 +609,47 @@ class _Leitor:
             # PB.8b (D-1252): «FLE f» ao lado do «TOR t», os divisores da inércia (`BeamInertia.inertiaMomentDivider` e
             # `torsionalMomentDivider` do pacote da V26; hipótese: o LDF grava o divisor como está)
             obj.flexao = _palavra(n, texto, "FLE")
-            obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
+            obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", perfis_ldf.secao_e_material(texto)[2]).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
             self._ultimo_pilar, self._laminas_faltam = obj, 0
         else:
             self.dimensoes_laje(n, obj, texto)
+
+    def perfil_da_viga(self, n, viga, texto):
+        """MET.21d (D-3079): a viga de aço vem com a seção «0.0/0.0» e o nome do perfil."""
+        nome, viga.material, _ = perfis_ldf.secao_e_material(texto)
+        if not nome:
+            return
+        if outros := {x for x in re.findall(r"(?<!\S)SEC\s+'([^']*)'", texto) if x.strip() != nome}:
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: perfis diferentes por trecho ({nome}, {', '.join(sorted(outros))}); "
+                                 "fica o do primeiro trecho")
+        if texto.count("SEC '") < len(viga.secoes):
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: trechos de concreto e em perfil no TQS; entrou toda em {nome}. "
+                                 "Divida a viga se a seção muda mesmo")
+        viga.perfil = perfis_ldf.do_catalogo(nome)
+        if not viga.perfil:
+            viga.perfil, viga.perfil_tqs = PERFIL_SEM_CATALOGO, nome
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: o perfil {nome} não está no catálogo; entrou como {viga.perfil}. "
+                                 "Escolha o perfil certo antes de processar")
+        q = pf.perfil(viga.perfil)
+        viga.secoes = [(q.b / 1000, q.h / 1000)] * len(viga.secoes)
+
+    def perfil_do_pilar(self, n, p, nome):
+        """MET.21d (D-3079): o contorno do perfil vira a caixa dele com o ângulo; o não reconhecido segue como polígono."""
+        no_catalogo = perfis_ldf.do_catalogo(nome)
+        achado = perfis_ldf.posicao(no_catalogo, p.poligono) if no_catalogo and p.forma == "G" else None
+        if achado is None:
+            motivo = "não está no catálogo" if not no_catalogo else "tem no TQS um contorno diferente do catálogo"
+            self.p.avisos.append(f"linha {n}: pilar {p.nome}: o perfil {nome} {motivo}; entrou como seção poligonal de concreto. "
+                                 "Escolha o perfil certo antes de processar")
+            return
+        (cx, cy), p.angulo = achado
+        q = pf.perfil(no_catalogo)
+        p.perfil, p.forma, p.b, p.h = no_catalogo, "R", q.b / 1000, q.h / 1000
+        x0, y0 = self.p.nos[p.no]
+        c, s = math.cos(math.radians(p.angulo)), math.sin(math.radians(p.angulo))
+        p.base = ((x0 - cx) * c + (y0 - cy) * s + p.b / 2, -(x0 - cx) * s + (y0 - cy) * c + p.h / 2)
 
     def dimensoes_pilar(self, n, p, texto):
         base = re.search(rf"(?<!\S)BASE\s+({NUMERO})\s*,\s*({NUMERO})", texto)
@@ -626,7 +672,10 @@ class _Leitor:
                 raise ValueError(f"linha {n}: pilar {p.nome} com polígono de menos de 3 vértices")
         else:
             raise ValueError(f"linha {n}: seção do pilar {p.nome} não lida ({texto[:20]!r})")
-        resto = texto[base.end():]
+        nome, material, resto = perfis_ldf.secao_e_material(texto[base.end():])
+        p.material = p.material or material
+        if nome:
+            self.perfil_do_pilar(n, p, nome)
         hfun, dfs = _palavra(n, resto, "HFUN"), _palavra(n, resto, "DFS")
         p.altura_fundacao = None if hfun is None else hfun * CM
         p.dfs = None if dfs is None else dfs * CM

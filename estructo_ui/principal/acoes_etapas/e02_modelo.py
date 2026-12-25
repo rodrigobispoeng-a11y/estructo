@@ -7,6 +7,8 @@ from __future__ import annotations
 
 ACOES = (
     ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
+    ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
+    ("metalica.desagrupar", "desagrupar_perfis"),
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),
     ("modelo.parametros_visualizacao", lambda j: j.editar_parametros_planta()),
     ("fundacoes.calcular_bloco", "calcular_bloco_selecionado"),  # Q.8b1

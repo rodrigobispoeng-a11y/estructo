@@ -2189,7 +2189,9 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
           for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
-        Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True)))))
+        Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
+        Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (em X)", True)),
+                    ajuda="Vale para as duas diagonais de um X, com a função Contraventamento ou Tirante e o mesmo perfil")))
 
 
 class AtributosBarraMetalica:
@@ -2225,7 +2227,7 @@ class AtributosBarraMetalica:
         from estructo.modelo import comandos as cm
         alterados = []
         for o in objetos:
-            campos = {c: v for c, v in alteracoes.items() if c in ("nome", "funcao", "angulo", "articulada_inicio", "articulada_fim",
+            campos = {c: v for c, v in alteracoes.items() if c in ("nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
                                                                    "perfil", "carga_permanente", "carga_variavel")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])

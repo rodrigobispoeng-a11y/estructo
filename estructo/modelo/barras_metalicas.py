@@ -13,6 +13,7 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Montante", "Diagonal", "Tirante")
+PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m
 COTA_MAXIMA = 1.0e4              # m: acima disto é valor digitado errado
@@ -32,6 +33,7 @@ class BarraMetalica:
     carga_permanente: float = 0.0    # kN por metro de barra, para baixo, além do peso próprio
     carga_variavel: float = 0.0
     revisao: int = 0
+    so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
 
     @property
     def comprimento(self) -> float:
@@ -66,6 +68,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("perfil", f"perfil fora do catálogo ({b.perfil or 'vazio'}).")
     if b.funcao not in FUNCOES:
         erro("funcao", f"função desconhecida ({b.funcao}).")
+    if not isinstance(b.so_tracao, bool):
+        erro("so_tracao", "«só à tração» deve ser verdadeiro ou falso.")
     if not isinstance(b.angulo, (int, float)) or not math.isfinite(b.angulo):
         erro("angulo", "giro da seção inválido.")
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
@@ -121,6 +125,29 @@ def massa(barra) -> float:
     """kg, pela massa por metro do catálogo."""
     from estructo.modelo.perfis_metalicos import perfil
     return perfil(barra.perfil).massa * barra.comprimento
+
+
+def pares_em_x(edificio) -> dict[str, str]:
+    """id → id da outra diagonal do X (D-3077): as duas só à tração, com o mesmo perfil, comprimentos iguais a menos de 5 % e cruzadas no meio
+    (até 5 cm entre os eixos, para as cantoneiras costas com costas). A barra que cruza mais de uma fica sem par."""
+    barras = [b for b in edificio.barras_metalicas if b.so_tracao and b.funcao in PASSAM]
+    achados: dict[str, list[str]] = {}
+    for k, p in enumerate(barras):
+        for q in barras[k + 1:]:
+            if p.perfil == q.perfil and abs(p.comprimento - q.comprimento) <= 0.05 * p.comprimento and _cruzam(p, q):
+                achados.setdefault(p.id, []).append(q.id)
+                achados.setdefault(q.id, []).append(p.id)
+    return {i: js[0] for i, js in achados.items() if len(js) == 1 and len(achados[js[0]]) == 1}
+
+
+def _cruzam(p, q) -> bool:
+    meio = [tuple((a + b) / 2 for a, b in zip(x.inicio, x.fim)) for x in (p, q)]
+    if math.dist(*meio) > 0.05 * p.comprimento:
+        return False
+    (ux, _a, _b), (vx, _c, _d) = eixos_locais(p.inicio, p.fim), eixos_locais(q.inicio, q.fim)
+    n = _vetorial(ux, vx)
+    seno = math.sqrt(sum(c * c for c in n))
+    return seno > 0.17 and abs(sum((a - b) * c for a, b, c in zip(*meio, n))) / seno <= 0.05
 
 
 # --- comandos: mover, girar, espelhar -------------------------------------------------------------------------------

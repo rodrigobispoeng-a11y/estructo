@@ -833,9 +833,9 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
                                 f"{_nomes(dobradas)}. Divida a viga na dobra ou marque-a como moldada no local."))
     sem_calculo = [p.nome for p in lista if p.com_capa]
     if sem_calculo:
-        saida.append(("PRE-11", "peças com capa: o cálculo conta com a seção já solidarizada. Falta verificar a peça sozinha na montagem "
-                                "(peso próprio, laje e capa), a ligação dela com a capa e as flechas por etapa; a armadura delas sai "
-                                f"com a tarja «DETALHE NÃO EXECUTIVO»: {_nomes(sem_calculo)}."))
+        saida.append(("PRE-11", "peças com capa: a armadura da peça conta com o saque, o içamento, a montagem e a ligação com a capa. Com "
+                                "engaste na ligação, a armadura negativa da capa sai em desenho próprio. Faltam as flechas por etapa: "
+                                f"{_nomes(sem_calculo)}."))
     de_fora = [p.nome for p in lista if p.dentes_de_fora]
     if de_fora:
         saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "

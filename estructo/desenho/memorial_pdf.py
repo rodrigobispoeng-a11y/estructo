@@ -130,10 +130,11 @@ def _e(texto) -> str:
     return "".join(f'<font face="Symbol">{c}</font>' if c in _SIMBOLOS else c for c in t)
 
 
-def _tabela(colunas, linhas, est, larguras=None, total=None, esquerda=False):
+def _tabela(colunas, linhas, est, larguras=None, total=None, esquerda=False, compacta=False):
+    """`compacta` (RE.3): letra 8,5 e folga menor, para a tabela de dez colunas não quebrar palavra."""
     from reportlab.lib.colors import HexColor
     from reportlab.platypus import Paragraph, Table, TableStyle
-    cel = est["celula"]
+    cel = est["celula"].clone("compacta", fontSize=8.5, leading=10.5) if compacta else est["celula"]
     estilo_esq = cel.clone("esq", alignment=0)
 
     def p(t, negrito=False):
@@ -149,6 +150,7 @@ def _tabela(colunas, linhas, est, larguras=None, total=None, esquerda=False):
         ("LINEBELOW", (0, 1), (-1, -2), 0.5, HexColor(COR_FIO)),
         ("LINEBELOW", (0, -1), (-1, -1), 0.6, HexColor(COR_SECUNDARIA)),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        *([("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)] if compacta else []),
     ]))
     return t
 
@@ -382,6 +384,10 @@ def _blocos_da_secao(blocos, est, largura, nivel: str = COMPLETO) -> list:
     from reportlab.platypus import Spacer
     tabela = _verificacoes_curtas if nivel == INTERMEDIARIO else _verificacoes
     saida, junto = [], []
+    diagramas = [b for b in blocos if _diagrama(b)]
+    if nivel == INTERMEDIARIO and len(diagramas) > 1:          # RE.3: momentos e cortantes lado a lado
+        k = next(i for i, b in enumerate(blocos) if _diagrama(b))
+        blocos = [*blocos[:k], [_meia_largura(b) for b in diagramas], *[b for b in blocos[k:] if not _diagrama(b)]]
     for b in list(blocos) + [None]:
         if isinstance(b, me.Verificacao):
             junto.append(b)
@@ -389,7 +395,9 @@ def _blocos_da_secao(blocos, est, largura, nivel: str = COMPLETO) -> list:
         if junto:
             saida += [tabela(junto, est, largura), Spacer(1, 6)]
             junto = []
-        if b is not None:
+        if isinstance(b, list):
+            saida += [*_figuras_lado_a_lado(b, est, largura), Spacer(1, 6)]
+        elif b is not None:
             saida += _bloco(b, est, largura)
     return saida
 
@@ -416,6 +424,40 @@ def _figuras_lado_a_lado(figuras: list, est, largura) -> list:
     return [t]
 
 
+def _diagrama(b) -> bool:
+    """A envoltória ao longo do eixo (só linhas), sem contorno nem barras: a altura dela não está em escala com o vão."""
+    return isinstance(b, me.Figura) and not b.poligonos and not b.circulos
+
+
+LARGURA_SECAO_MM = 45.0             # RE.3: o lado maior da seção do lance (60 no Completo)
+LARGURA_DIAGRAMA_MM = 70.0          # RE.3: a envoltória com outra ao lado
+ALTURA_DIAGRAMA = 1.5               # as ordenadas em relação às da figura de largura inteira, para a curva não achatar
+
+
+def _meia_largura(f) -> me.Figura:
+    k = ALTURA_DIAGRAMA
+    return replace(f, largura_mm=LARGURA_DIAGRAMA_MM, linhas=[[a, b * k, c, d * k] for a, b, c, d in f.linhas],
+                   textos=[[t[0], t[1] * k, *t[2:]] for t in f.textos])
+
+
+def _so_construtiva(blocos) -> bool:
+    """RE.3: seção com o texto do critério e só disposições construtivas que atendem: cabe numa linha."""
+    vs = [b for b in blocos if isinstance(b, me.Verificacao)]
+    return (len(vs) == 1 and vs[0].construtiva and vs[0].situacao == me.ATENDE and bool(vs[0].calculo) and len(blocos) > 1
+            and all(isinstance(b, (me.Verificacao, me.Paragrafo)) for b in blocos))
+
+
+def _linha_construtiva(numero: str, sec, blocos, iguais: list[str]) -> str:
+    textos = [b.texto.rstrip(". ") for b in blocos if isinstance(b, me.Paragrafo)]
+    v = next(b for b in blocos if isinstance(b, me.Verificacao))
+    conta = v.calculo.removeprefix("atendem: ")
+    conta = conta[:1].upper() + conta[1:]
+    itens = f"{numero} e {iguais[0]}" if len(iguais) == 1 else (
+        f"{numero}, {', '.join(iguais[:-1])} e {iguais[-1]}" if iguais else numero)
+    titulo = _sufixo(sec.titulo) if iguais else sec.titulo
+    return f"<b>{_e(itens)} {_e(titulo[:1].upper() + titulo[1:] if iguais else titulo)}:</b> {_e('; '.join(textos))}. {_e(conta)}: <b>{v.situacao}</b>."
+
+
 def _uma_verificacao(blocos) -> bool:
     """Seção que, enxuta, ficou só com uma verificação: junta-se às vizinhas numa tabela (RE.1)."""
     return len(blocos) == 1 and isinstance(blocos[0], me.Verificacao)
@@ -437,7 +479,9 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura, n
     viram uma tabela no lugar da primeira delas; o texto explicativo que se repete sai só na primeira vez.
     RE.1 (24/12/2026): a mesma verificação em várias combinações sai na que governa; as seções seguidas com uma
     verificação só ficam numa tabela, com o número do item em cada linha; o critério ou a nota já escritos em outro
-    elemento (`notas`, do documento) viram «ver 4.1.6»."""
+    elemento (`notas`, do documento) viram «ver 4.1.6».
+    RE.3: dados e esbeltez dos lances numa tabela; a seção só de disposições construtivas que atendem numa linha, com os
+    itens iguais a ela."""
     from reportlab.platypus import CondPageBreak, Paragraph, Spacer
     notas = notas if notas is not None else mx.NotasDoDocumento()
     numeradas = [(f"{prefixo}.{k}", sec) for k, sec in enumerate(m.secoes, 1)
@@ -453,7 +497,13 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura, n
     for numero, sec in numeradas:
         if sec.resumo:
             grupos.setdefault(tuple(sec.resumo[0]), []).append((numero, sec))
+    chaves = list(grupos)
+    juntas: dict[tuple, tuple] = {}            # RE.3: colunas do primeiro grupo → (o segundo grupo, a tabela dos dois)
+    if len(chaves) > 1 and (unida := mx.juntar_colunas(grupos[chaves[0]], grupos[chaves[1]])):
+        juntas[chaves[0]] = (grupos[chaves[1]], unida)
+    absorvidos = {n for g, _u in juntas.values() for n, _s in g}
     saida = []
+    construtivas: list[tuple[str, me.Secao, list]] = []
     vistos: dict[str, str] = {}
     iguais: dict[str, list[str]] = {}          # item que se repete → os itens iguais a ele
     combinacoes = {c for v in m.verificacoes() for c in mx.nomes_das_combinacoes(v.combinacao)}
@@ -477,7 +527,9 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura, n
                 fechar_soltas()
             grupo = grupos[tuple(sec.resumo[0])]
             if grupo[0][0] == numero:
-                saida += _tabela_do_grupo(grupo, est, largura)
+                if numero in absorvidos:
+                    continue
+                saida += _tabela_do_grupo(grupo, est, largura, juntas.get(tuple(sec.resumo[0])))
                 # U.15r: as figuras das seções do grupo (ex.: a seção de cada lance), cada desenho diferente uma vez
                 # com os lances (o começo do título da seção) que têm aquele desenho
                 figuras: dict[str, tuple[me.Figura, list[str]]] = {}
@@ -489,7 +541,7 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura, n
                 desenhos = []
                 for b, quais in figuras.values():
                     rot = quais[0] if len(quais) == 1 else ", ".join(quais[:-1]) + f" e {quais[-1]}"
-                    desenhos.append(replace(b, legenda=f"{b.legenda}; {'lance' if len(quais) == 1 else 'lances'} {rot}"))
+                    desenhos.append(replace(b, largura_mm=min(b.largura_mm, LARGURA_SECAO_MM), legenda=f"{b.legenda}; {'lance' if len(quais) == 1 else 'lances'} {rot}"))
                 saida += _figuras_lado_a_lado(desenhos, est, largura)
             continue
         assinatura = _sufixo(sec.titulo) + repr(sec.blocos)
@@ -516,6 +568,9 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura, n
         blocos = [replace(b, combinacao=mx.combinacoes_curtas(b.combinacao, combinacoes)) if isinstance(b, me.Verificacao)
                   else b for b in mx.so_a_que_governa(_enxuto(blocos),
                                                       lambda v, n=numero: _conta_enxuta(v, notas, n))]
+        if _so_construtiva(blocos):
+            construtivas.append((numero, sec, blocos))
+            continue
         if _uma_verificacao(blocos):
             soltas.append((numero, sec, blocos[0]))
             continue
@@ -525,6 +580,9 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura, n
         saida.append(Paragraph(f"{numero} {_e(sec.titulo)}", est["h3"]))
         saida += _blocos_da_secao(blocos, est, largura, nivel)
     fechar_soltas()
+    if construtivas:
+        saida.append(Spacer(1, 4))
+        saida += [Paragraph(_linha_construtiva(n, s, bs, iguais.pop(n, [])), est["nota"]) for n, s, bs in construtivas]
     if comuns:
         saida.append(Paragraph(f"Critérios de cálculo: ver {', '.join(comuns)}.", est["nota"]))
     titulos = dict(numeradas)
@@ -548,7 +606,7 @@ def _faixa(numeros: list[str]) -> str:
     return f"{numeros[0]} … {numeros[-1]}"          # os números de cada linha estão na coluna «Item»
 
 
-def _larguras(cabecalho, linhas, largura) -> list[float]:
+def _larguras(cabecalho, linhas, largura, corpo: float = 10, folga: float = 13) -> list[float]:
     """Larguras pelas palavras mais longas de cada coluna (um número ou «ATENDE» não quebra); a sobra vai para as
     colunas de texto (as de mais de 14 caracteres)."""
     from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -556,12 +614,12 @@ def _larguras(cabecalho, linhas, largura) -> list[float]:
     natural = []
     for j, c in enumerate(cabecalho):
         textos = [str(c), *[str(lin[j]) for lin in linhas]]
-        palavra = max(stringWidth(w, negrito if k == 0 else normal, 10) for k, t in enumerate(textos)
+        palavra = max(stringWidth(w, negrito if k == 0 else normal, corpo) for k, t in enumerate(textos)
                       for w in t.split() or [""])
         frase = max((len(str(lin[j])) for lin in linhas), default=0)          # só o conteúdo, sem o cabeçalho
-        curta = (max((stringWidth(str(lin[j]), normal, 10) for lin in linhas), default=0)
+        curta = (max((stringWidth(str(lin[j]), normal, corpo) for lin in linhas), default=0)
                  if frase <= 14 else 0)                                     # «-1,00 a 0,00» numa linha só
-        natural.append((max(palavra, curta, 24) + 13, frase))
+        natural.append((max(palavra, curta, 24) + folga, frase))
     minimos = [n for n, _f in natural]
     sobra = largura - sum(minimos)
     if sobra <= 0:
@@ -570,13 +628,25 @@ def _larguras(cabecalho, linhas, largura) -> list[float]:
     return [n + sobra * peso / sum(longas) for n, peso in zip(minimos, longas, strict=True)]
 
 
-def _tabela_do_grupo(grupo, est, largura) -> list:
+def _tabela_do_grupo(grupo, est, largura, junta=None) -> list:
     """Seções com `resumo` de mesmas colunas (dados dos lances, flexão e flecha das vigas) numa tabela, com o item na
-    primeira coluna; os passos delas que não atendem abrem embaixo com a conta."""
+    primeira coluna; os passos delas que não atendem abrem embaixo com a conta. `junta`: (outro grupo, colunas dos dois), RE.3."""
     from reportlab.platypus import Paragraph, Spacer
     cols = grupo[0][1].resumo[0]
     resumo = grupo[0][1].resumo
     titulo = resumo[2] if len(resumo) > 2 else _sufixo(grupo[0][1].titulo)
+    if junta:
+        outro, (colunas, valores, notas) = junta
+        titulo += f"; {_sufixo(outro[0][1].titulo)}"
+        cabecalho = ["Item", *colunas]
+        linhas = [[n, *v] for (n, _s), v in zip(grupo, valores, strict=True)]
+        avisos = mx.juntar_por_texto((n, b.texto) for n, s in (*grupo, *outro) for b in s.blocos
+                                     if isinstance(b, me.Aviso) and not b.completo)
+        return [Paragraph(f"{_faixa([n for n, _s in grupo])} {_e(titulo[:1].upper() + titulo[1:])}", est["h3"]),
+                _tabela(cabecalho, linhas, est, _larguras(cabecalho, linhas, largura, 8.5, 7), compacta=True),
+                Paragraph(_e(f"{_faixa([n for n, _s in outro])} ({_sufixo(outro[0][1].titulo)}): "
+                             + "; ".join(["na mesma tabela", *notas]) + "."), est["nota"]),
+                *[Paragraph(f"<b>Aviso ({', '.join(quais)}):</b> {_e(t)}", est["nota"]) for quais, t in avisos], Spacer(1, 6)]
     saida = [Paragraph(f"{_faixa([n for n, _s in grupo])} {_e(titulo[:1].upper() + titulo[1:])}", est["h3"])]
     tem_verif = any(isinstance(b, me.Verificacao) for _n, s in grupo for b in s.blocos)
     linhas = [[n, *sec.resumo[1], *([_pior(sec)] if tem_verif else [])] for n, sec in grupo]
@@ -719,7 +789,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     for nome, ms in grupos_:
         corpo.append(Paragraph(_e(nome), est["h2"]))
         r = me.sintese(ms)
-        corpo += [_tabela(r.colunas, r.linhas, est, [largura * f for f in (0.22, 0.15, 0.36, 0.09, 0.18)]),
+        corpo += [_tabela(r.colunas, r.linhas, est, [largura * f for f in (0.22, 0.17, 0.31, 0.09, 0.21)]),
                   Spacer(1, 6)]
     if not memorias:
         corpo.append(Paragraph("Nenhum elemento detalhado no edifício.", est["corpo"]))
@@ -740,9 +810,18 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
         escolhidas = set(secoes) if secoes is not None else None
         notas = mx.NotasDoDocumento()
         n_el = 0                         # (não usar «i»: é a margem inferior, lida no montar)
+        hipoteses_vistas: dict[str, str] = {}
         for nome, ms in grupos_:
-            for m in ms:
+            # RE.3: os dados iguais em todos os elementos do tipo saem uma vez (no Completo, em cada elemento)
+            com_dados = nivel != COMPLETO and (escolhidas is None or all(
+                m.secoes[0].titulo in escolhidas or _passo_a_passo(m.secoes[0]) for m in ms if m.secoes))
+            tabelas_comuns, ms = mx.dados_comuns(ms) if com_dados else ({}, ms)
+            for j_el, m in enumerate(ms):
                 n_el += 1
+                if j_el in tabelas_comuns:
+                    titulo_comuns, pares = tabelas_comuns[j_el]
+                    corpo += [Paragraph(_e(titulo_comuns), est["h2"]),
+                              *_bloco(me.ChaveValor(pares), est, largura)]
                 corpo.append(Paragraph(f"{numero_memoria}.{n_el} {_e(m.elemento)} — {m.situacao}", est["h2"]))
                 # M.1: a numeração conta todas as seções, mesmo as que os critérios ou o nível escondem, para o número
                 # do passo que não atende (síntese e pendências) ser o mesmo em qualquer seleção e nível
@@ -752,7 +831,9 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
                     motivos = {v.observacao for v in m.verificacoes() if v.situacao == me.NAO_VERIFICADO and v.observacao}
                     proprias = [x for x in proprias if not any(x.endswith(t) for t in motivos)]
                 if (escolhidas is None or "Hipóteses e pendências" in escolhidas) and proprias:
-                    corpo.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"]))
+                    if nivel != COMPLETO:
+                        proprias = mx.hipoteses_uma_vez(proprias, m.elemento, f"{numero_memoria}.{n_el}", hipoteses_vistas)
+                    corpo.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"].clone("hip", keepWithNext=1)))
                     corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in proprias]
     corpo += [h1("Conclusão condicionada e pendências"),
               Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]),
@@ -778,7 +859,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     corpo += [PageBreak(), h1(ANEXO_AUDITORIA)]
     from estructo.conferencia import secoes_do_memorial as conferencia_do_projeto    # FR.1 (D-1060)
     for j, sec in enumerate(mm.auditoria_do_memorial(getattr(edificio, "processamento", None), memorias)
-                            + conferencia_do_projeto(projeto, edificio), 1):
+                            + conferencia_do_projeto(projeto, edificio, enxuto=nivel != COMPLETO), 1):
         corpo.append(Paragraph(f"A.{j} {_e(sec.titulo)}", est["h2"]))
         for b in sec.blocos:
             corpo += _bloco(b, est, largura)
@@ -810,11 +891,11 @@ def importados_do_tqs(memorias) -> list[str]:
 
 def _assinatura(autores: str, est, largura):
     """`PADRAO-MEMORIAL-PDF`, seção 8: linha de 90 mm e, centralizados, o responsável e o registro."""
-    from reportlab.platypus import Paragraph, Table, TableStyle
+    from reportlab.platypus import KeepTogether, Paragraph, Table, TableStyle
     centro = est["celula"].clone("assinatura", fontSize=10, leading=13)
     nome = (f"<b>{_e(autores)}</b>" if autores else "Responsável técnico: não informado")
     t = Table([[Paragraph(nome, centro)], [Paragraph("Responsável técnico", centro)],
                [Paragraph("Registro profissional: não informado", centro)]], colWidths=[90 * MM])
     t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.6, "#222222")]))
     t.hAlign = "CENTER"
-    return t
+    return KeepTogether(t)

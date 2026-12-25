@@ -68,6 +68,22 @@ def _armadura(r, face: str, direcao: str) -> Verificacao:
     return Verificacao("Flexão", nome, pior.as_total, adotada, "", "cm²/m", ref, ok, "ELU", "; ".join([texto, *dict.fromkeys(a for z in refs for a in z.avisos)]))
 
 
+def _dos_furos(r) -> list[Verificacao]:
+    """D-2852: o lado de furo com menos folga, a As reposta contra a cortada."""
+    if not r.reforcos_furos:
+        return []
+    pior = max(r.reforcos_furos, key=lambda z: (bool(z.avisos), z.as_total / z.as_adotada if z.quantidade else 0.0))
+    ok = not any(z.avisos for z in r.reforcos_furos) and pior.as_total <= pior.as_adotada * (1.0 + 1e-9)
+    texto = f"furo {_furo(pior)}, armadura {pior.face} {NOME_DIRECAO[pior.direcao]}, As de um lado"
+    return [Verificacao("Flexão", "Reforço em volta dos furos", pior.as_total, pior.as_adotada, "", "cm²", f"{NBR}, 13.2.5.2 e 20.2", ok, "",
+                        "; ".join([texto, *dict.fromkeys(a for z in r.reforcos_furos for a in z.avisos)]))]
+
+
+def _furo(z) -> str:
+    x0, y0, x1, y1 = z.furo
+    return f"{_br(x1 - x0)} × {_br(y1 - y0)} m em ({_br((x0 + x1) / 2.0)}; {_br((y0 + y1) / 2.0)})"
+
+
 def verificacoes(r) -> list[Verificacao]:
     """Todas as verificações de `Radier.ok`, na ordem do cálculo."""
     s = r.solo
@@ -82,6 +98,7 @@ def verificacoes(r) -> list[Verificacao]:
                      " e ".join(z for z in s.par_distorcao if z) + f"; recalque de {_br(s.recalque_min * 1000, 1)} a {_br(s.recalque_max * 1000, 1)} mm")]
     v += _das_estacas(r)
     v += [_armadura(r, face, d) for face in ra.FACES for d in ("x", "y")]
+    v += _dos_furos(r)
     v.append(Verificacao("Fissuração", "Abertura de fissuras", r.wk, r.wk_lim, "", "mm", f"{NBR}, 17.3.3.2 e Tabela 13.4", r.wk <= r.wk_lim + 1e-9,
                          "frequente", "" if r.wk else "sem fissuras: momento abaixo do de fissuração"))
     if r.cortante is not None:
@@ -193,8 +210,8 @@ def _figura(r) -> me.Figura:
     f.poligonos = [list(c) for c in r.contornos] + [list(poli) for *_i, poli in r.pilares]
     f.poligonos += [_circulo(e.mola) for e in r.estacas]
     f.textos = [(*pg.centroide(poli), nome) for _i, nome, poli in r.pilares] + [(e.mola.x, e.mola.y - 0.9 * e.mola.diametro, e.nome) for e in r.estacas]
-    for z in r.reforcos:
-        if z.face == ra.INFERIOR:
+    for z in (*r.reforcos, *r.reforcos_furos):
+        if z.quantidade and z.face == ra.INFERIOR:
             t = sum(z.t) / 2.0
             f.linhas.append((z.s[0], t, z.s[1], t) if z.direcao == "x" else (t, z.s[0], t, z.s[1]))
     return f
@@ -228,7 +245,7 @@ def memoria(r) -> me.Memoria:
     m.secoes.append(me.Secao("Flexão e armaduras (17.2.2 e 17.3.5.2.1)", [
         me.Paragrafo("Momentos na face dos pilares, com a torção pela regra de Wood e Armer. Malha corrida pela armadura mínima nas duas faces e nas duas "
                      "direções; reforços intercalados só onde o momento passa do que a malha resiste."),
-        *do_grupo["Flexão"], _tabela_malhas(r), *([_tabela_reforcos(r)] if r.reforcos else [])]))
+        *do_grupo["Flexão"], _tabela_malhas(r), *([_tabela_reforcos(r)] if r.reforcos else []), *_blocos_dos_furos(r)]))
     m.secoes.append(me.Secao("Fissuração (17.3.3.2)", [
         me.Paragrafo("Momento da combinação frequente e tensão no aço no estádio II; sem fissura abaixo do momento de fissuração (17.3.1)."),
         *do_grupo["Fissuração"]]))
@@ -315,6 +332,16 @@ def _tabela_reforcos(r) -> me.Tabela:
     linhas = [[f"{z.face} {NOME_DIRECAO[z.direcao]}", _br(z.md / KN_POR_TF), "—" if z.as_total == float("inf") else _br(z.as_total), f"{z.quantidade} {barras(z)}",
                _br(r.malha(z.face, z.direcao).as_efetiva + z.as_efetiva), _br(z.comprimento), str(z.emenda or "—"), _br(z.wk, 3)] for z in r.reforcos]
     return me.Tabela(["Reforço", "Md (tf·m/m)", "As,nec (cm²/m)", "Barras", "As,ef com a malha (cm²/m)", "Reta (m)", "Emenda (cm)", "wk (mm)"], linhas)
+
+
+def _blocos_dos_furos(r) -> list:
+    if not r.reforcos_furos:
+        return []
+    linhas = [[_furo(z), f"{z.face} {NOME_DIRECAO[z.direcao]}", _br(z.interrompida), _br(z.as_total), f"{z.quantidade} {barras(z)}" if z.quantidade else "—",
+               _br(z.as_adotada) if z.quantidade else "—", _br(z.comprimento) if z.quantidade else "—"] for z in r.reforcos_furos]
+    return [me.Paragrafo("Reforço em volta dos furos (13.2.5.2 e 20.2): a armadura cortada é reposta dos dois lados do furo, ou toda de um lado quando no "
+                         "outro não há concreto para ela. As barras passam d + ℓb (e o mínimo do critério) de cada face do furo, com gancho onde a borda chega antes."),
+            me.Tabela(["Furo", "Armadura", "As cortada (cm²)", "As do lado (cm²)", "Barras", "As,ef (cm²)", "Reta (m)"], linhas)]
 
 
 def memorias_do_processamento(proc, pavimento_id: str = "") -> list:

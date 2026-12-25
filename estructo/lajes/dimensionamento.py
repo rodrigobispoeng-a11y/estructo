@@ -27,6 +27,7 @@ PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "pos
                                                       "negativo de borda")
 NEGATIVA_CONTINUIDADE = "negativo de continuidade"
 NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciça, linha dos pilares internos
+NEGATIVA_INTERNA = "negativo interno"         # D-2914: canto reentrante e junto de borda livre inclinada, na maciça recortada
 # FR.5c1 (procedimento França 9501, D-1240): malha de cima corrida de viga a viga na casa de máquinas
 MALHA_SUPERIOR = "malha superior"
 INFERIOR, SUPERIOR = "inferior", "superior"
@@ -261,7 +262,7 @@ def md_minimo(h: float, par: ParametrosLaje) -> float:
 
 
 # D-2463: papéis com a mínima do TQS (`minima_md_min_tqs`); a secundária de uma direção fica com a Tabela 19.1
-_PAPEIS_MINIMA_TQS = (POSITIVA_2D, PRINCIPAL, NEGATIVA_BORDA, NEGATIVA_CONTINUIDADE, NEGATIVA_PILAR)
+_PAPEIS_MINIMA_TQS = (POSITIVA_2D, PRINCIPAL, NEGATIVA_BORDA, NEGATIVA_CONTINUIDADE, NEGATIVA_PILAR, NEGATIVA_INTERNA)
 
 
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:

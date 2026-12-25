@@ -5,6 +5,7 @@ As hipóteses de comportamento sem referência explícita do Eng. Rodrigo estão
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 from typing import Iterable
@@ -106,16 +107,19 @@ def retificar_vigas(edificio, ids: Iterable[str], tolerancia: float) -> Diferenc
 def mover_face(edificio, ident: str, ponto_face: Ponto, ponto_destino: Ponto) -> Diferenca:
     """Mover face (D-392, item 2): a face da viga mais perto do primeiro clique vai até a paralela que passa pelo
     segundo; a outra face fica parada. Mudam a largura b e a excentricidade (o alinhamento e o eixo ficam), na
-    convenção de `comandos._lados_da_viga` (normal à esquerda do sentido do trecho clicado)."""
+    convenção de `comandos._lados_da_viga` (normal à esquerda do sentido do trecho clicado).
+    PRE.6h (D-2927): no trecho com largura ou excentricidade própria muda só ele, com os vizinhos seguidos de faces iguais;
+    na face da viga muda a viga, e os trechos de faces próprias ficam no lugar."""
+    from estructo.modelo.trechos_viga import numero_de_trechos, secao_do_trecho, secoes_com_trecho
     pav_id, viga = _viga(edificio, ident)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
-    _k, a, b = _trecho_mais_perto(pontos, ponto_face)
+    clicado, a, b = _trecho_mais_perto(pontos, ponto_face)
     ux, uy = _unitario(a, b)
     nx, ny = -uy, ux
 
     def normal(p):
         return (p[0] - a[0]) * nx + (p[1] - a[1]) * ny
-    direita, esquerda = _lados_da_viga(viga)
+    direita, esquerda = _lados_da_viga(viga, clicado)
     t_clique, t_alvo = normal(ponto_face), normal(ponto_destino)
     move_esquerda = abs(esquerda - t_clique) <= abs(direita - t_clique)
     if move_esquerda:
@@ -132,9 +136,30 @@ def mover_face(edificio, ident: str, ponto_face: Ponto, ponto_destino: Ponto) ->
     else:
         exc = (esquerda + direita) / 2.0
     largura, exc = round(largura, 9), round(exc, 9)
-    if abs(largura - viga.b) <= 1e-9 and abs(exc - viga.excentricidade) <= 1e-9:
+    faces = [(t["b"], t["exc"]) for t in (secao_do_trecho(viga, i) for i in range(numero_de_trechos(viga)))]
+
+    def iguais(x, y) -> bool:
+        return abs(x[0] - y[0]) <= 1e-9 and abs(x[1] - y[1]) <= 1e-9
+    if iguais((largura, exc), faces[clicado]):
         raise ComandoRecusado("a face já está nessa posição")
-    alterados = list(alterar(edificio, ident, b=largura, excentricidade=exc).alterados)
+    nova, campos = copy.copy(viga), {}
+    if iguais(faces[clicado], (viga.b, viga.excentricidade)):
+        mudam = {i for i, f in enumerate(faces) if iguais(f, faces[clicado])}
+        nova.b, nova.excentricidade = largura, exc
+        campos = {"b": largura, "excentricidade": exc}
+    else:
+        inicio = fim = clicado
+        while inicio > 0 and iguais(faces[inicio - 1], faces[clicado]):
+            inicio -= 1
+        while fim + 1 < len(faces) and iguais(faces[fim + 1], faces[clicado]):
+            fim += 1
+        mudam = set(range(inicio, fim + 1))
+    for i, f in enumerate(faces):
+        b_i, exc_i = (largura, exc) if i in mudam else f
+        nova.secoes_trecho = secoes_com_trecho(nova, i, b=b_i, exc=exc_i)
+    if nova.secoes_trecho != viga.secoes_trecho:
+        campos["secoes_trecho"] = nova.secoes_trecho
+    alterados = list(alterar(edificio, ident, **campos).alterados)
     return Diferenca(f"Mover face de {viga.nome} (b = {f'{largura * 100:.1f}'.replace('.', ',')} cm)", edificio.id,
                      alterados=tuple(alterados))
 
@@ -709,6 +734,47 @@ def inserir_estaca_radier(edificio, laje_id: str, ponto: Ponto, modelo=None) -> 
     nova = replace(base, id=_novo_id(), nome=nome, x=round(float(ponto[0]), 4), y=round(float(ponto[1]), 4))
     d = definir_estacas_radier(edificio, laje_id, [*laje.estacas, nova])
     return Diferenca(f"Inserir estaca {nome} no radier {laje.nome}", edificio.id, alterados=d.alterados)
+
+
+# --- Interação solo-estrutura (SE.7b) ------------------------------------------------------------------------------------
+def definir_sondagem(edificio, ids: Iterable[str], escolha: str) -> Diferenca:
+    """A sondagem de várias fundações numa ação só: blocos, sapatas, tubulões e estacas de radier (pelo id da estaca). `escolha`: o id do furo, um
+    critério de `interacao.perfis` ou "" (o do edifício)."""
+    from estructo.fundacoes.interacao.perfis import CRITERIOS, ESCOLHIDA
+    furos = {s.id: s.nome for pav in edificio.pavimentos for s in pav.sondagens}
+    if escolha and (escolha == ESCOLHIDA or escolha not in (*CRITERIOS, *furos)):
+        raise ComandoRecusado("a sondagem escolhida não existe no edifício")
+    pedidos = set(ids)
+    da_laje = {e.id: laje for pav in edificio.pavimentos for laje in pav.lajes for e in laje.estacas if e.id in pedidos}
+    entradas = []
+    for ident in sorted(pedidos - set(da_laje)):
+        tipo, _p, _i, obj = localizar(edificio, ident)
+        if tipo not in ("BlocoEstacas", "Sapata", "Tubulao"):
+            raise ComandoRecusado(f"{obj.nome} não é uma fundação com sondagem própria")
+        if obj.sondagem != escolha:
+            entradas += alterar(edificio, ident, sondagem=escolha).alterados
+    for laje in {laje.id: laje for laje in da_laje.values()}.values():
+        if any(e.id in pedidos and e.sondagem != escolha for e in laje.estacas):
+            entradas += alterar(edificio, laje.id, estacas=[replace(e, sondagem=escolha) if e.id in pedidos else e for e in laje.estacas]).alterados
+    return Diferenca(f"Sondagem das fundações: {furos.get(escolha) or ('critério próprio' if escolha else 'critério do edifício')}", edificio.id,
+                     alterados=tuple(entradas))
+
+
+def definir_linha_da_camada(edificio, sondagem_id: str, camada: int, grandeza: str, linha: str) -> Diferenca:
+    """A linha da tabela de coeficientes (`interacao.tabelas`) da camada de índice `camada` (0 = a de cima) do furo; "" volta ao NSPT.
+    `grandeza`: a chave com o tipo de fundação, como «sapata.tensao» ou «estaca.capacidade»."""
+    from estructo.fundacoes.interacao.tabelas import LINHAS, validas
+    tipo, _p, _i, furo = localizar(edificio, sondagem_id)
+    if tipo != "Sondagem" or not 0 <= camada < len(furo.camadas):
+        raise ComandoRecusado("a camada da sondagem não existe")
+    if grandeza not in LINHAS or (linha and linha not in LINHAS[grandeza]):
+        raise ComandoRecusado(f"linha da tabela desconhecida: {linha or grandeza}")
+    atual = furo.camadas[camada]
+    if linha and not validas(atual.tipo, {grandeza: linha}):
+        raise ComandoRecusado("a rocha não tem linha de Aoki e Velloso: a ponta segue os critérios da estaca em rocha")
+    linhas = {g: v for g, v in {**atual.linhas, grandeza: linha}.items() if v}
+    novas = [replace(c, linhas=linhas) if i == camada else c for i, c in enumerate(furo.camadas)]
+    return Diferenca(f"Linha da tabela de coeficientes em {furo.nome}", edificio.id, alterados=alterar(edificio, sondagem_id, camadas=novas).alterados)
 
 
 # --- Modelo (lote 5) ---------------------------------------------------------------------------------------------------

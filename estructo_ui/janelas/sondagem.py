@@ -145,7 +145,8 @@ class JanelaDadosSondagem(QDialog):
             camadas.append(sg.CamadaSolo(_numero(self._texto(self.tabela_camadas, i, 0)),
                                          _numero(self._texto(self.tabela_camadas, i, 1)),
                                          self._texto(self.tabela_camadas, i, 2).strip(),
-                                         None if tipo == SEM_TIPO else tipo))
+                                         None if tipo == SEM_TIPO else tipo,
+                                         dict(self.tabela_camadas.cellWidget(i, 3).property("linhas") or {})))
         return {"nspt": nspt, "camadas": camadas, "nivel_agua": _numero(self.na.text()),
                 "seco": self.seco.isChecked(), "fonte": self.fonte.text().strip()}
 
@@ -180,6 +181,7 @@ class JanelaDadosSondagem(QDialog):
         tipo = QComboBox()
         tipo.addItems([SEM_TIPO, *sg.TIPOS_CAMADA])
         tipo.setCurrentText(c.tipo or SEM_TIPO)
+        tipo.setProperty("linhas", dict(c.linhas))      # SE.7b: escolhidas na janela da interação; seguem com a camada
         tipo.currentTextChanged.connect(lambda *_: self._atualizar())
         self.tabela_camadas.setCellWidget(i, 3, tipo)
         for col, v in ((0, _txt(c.topo)), (1, _txt(c.base)), (2, c.descricao)):

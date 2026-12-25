@@ -134,6 +134,8 @@ class Reforco:
     avisos: list[str] = field(default_factory=list)
     wk: float = 0.0                               # mm, com a malha e este reforço; 0 sem fissura
     emenda: int = 0                               # cm, o traspasse das barras acima de 12 m (`radier_armacao`)
+    zona: tuple[float, float] = (0.0, 0.0)        # m, `s` sem a ancoragem: onde o momento passa do que a malha resiste
+    furos: tuple = ()                             # (x0, y0, x1, y1) dos furos que cortam a zona (`radier_furos`)
 
     @property
     def comprimento(self) -> float:
@@ -169,6 +171,7 @@ class Radier:
     posicoes: list = field(default_factory=list)                  # `lajes.armacao.PosicaoLaje`, as barras da prancha
     estacas: list = field(default_factory=list)                   # `radier_estacas.EstacaResultado`; vazio: radier só no solo
     parcela_estacas: dict = field(default_factory=dict)           # combinação característica → fração da carga nas estacas
+    reforcos_furos: list = field(default_factory=list)            # `radier_furos.ReforcoDoFuro`, em volta dos furos (D-2852)
     inercia: float | None = None                  # D-2851: a redução no pórtico, com estacas pela sondagem; None: a das lajes
 
     @property
@@ -176,7 +179,7 @@ class Radier:
         return (not self.nao_verificado and self.solo.taxa is not None and self.solo.taxa <= 1.0 + 1e-9 and self.solo.descolada <= 1e-9
                 and self.solo.distorcao <= DISTORCAO_LIMITE and (self.cortante is None or self.cortante.taxa <= 1.0 + 1e-9)
                 and all(p.ok for p in self.puncao) and all(e.ok and (e.puncao is None or e.puncao.ok) for e in self.estacas)
-                and not any(r.avisos for r in self.reforcos) and self.wk <= self.wk_lim + 1e-9)
+                and not any(r.avisos for r in (*self.reforcos, *self.reforcos_furos)) and self.wk <= self.wk_lim + 1e-9)
 
     @property
     def wk(self) -> float:
@@ -445,9 +448,10 @@ def _media_das_linhas(linhas: list[Trecho], face: str, piso: float) -> float:
 
 def _reforco(zona: list[Trecho], face: str, malha: Malha, h: float, par, contornos, externa: float, pm1: float, media: float,
              alfa_e: float = 0.0, wk_lim: float = math.inf) -> Reforco | None:
-    """Barras entre as da malha (ou duas por vão dela) que completam a As da zona; None se a malha basta. O momento é o das faixas das
+    """Barras entre as da malha (ou duas por vão dela; os furos que cortam a zona ficam em `Reforco.furos`) que completam a As da zona; None se a malha basta. O momento é o das faixas das
     lajes e do TQS (D-2464): o maior entre `pm1` × o pico e a `media` das linhas, até o pico. Também limita a fissura a `wk_lim`, mm
     (`alfa_e` = 0: sem essa conta)."""
+    from estructo.fundacoes import radier_furos as rf
     from estructo.lajes import dimensionamento as dm
     pico = max(z.m[face] for z in zona)
     md = min(pico, max(pm1 * pico, media))
@@ -481,16 +485,18 @@ def _reforco(zona: list[Trecho], face: str, malha: Malha, h: float, par, contorn
     phi, esp, total, wk = achado or (par.bitolas[0], malha.espacamento, math.inf, 0.0)
     extra = malha.d + ancoragem(phi, par, face, h)            # al = d (17.4.2.2) e a ancoragem reta
     maior = max(zona, key=lambda z: z.m[face])
-    livre = _no_concreto(contornos, malha.direcao, (maior.s0 + maior.s1) / 2.0, (t0, t1))
+    cortam = [f for f in contornos[1:] if rf.na_zona(f, malha.direcao, (s0, s1), (t0, t1))]
+    livre = _no_concreto([f for f in contornos if f not in cortam], malha.direcao, (maior.s0 + maior.s1) / 2.0, (t0, t1))
     if livre is None:
         livre = (s0, s1)
-        avisos.append("faixa de reforço em borda recortada ou junto de furo: detalhe à parte")
+        avisos.append("faixa de reforço em borda recortada: detalhe à parte")
     a, b = livre[0] + par.cobrimento, livre[1] - par.cobrimento
     s = max(a, s0 - extra), min(b, s1 + extra)
     if s0 < livre[0] - 1e-6 or s1 > livre[1] + 1e-6:
-        avisos.append("faixa de reforço cortada por furo ou recorte: detalhe à parte")
+        avisos.append("faixa de reforço cortada por recorte: detalhe à parte")
     ganchos = (s[0] > s0 - extra + 1e-9, s[1] < s1 + extra - 1e-9)
-    return Reforco(face, malha.direcao, s, (t0, t1), md, total, phi, esp, max(1, math.ceil((t1 - t0) / esp - 1e-9)), ganchos, avisos, wk)
+    return Reforco(face, malha.direcao, s, (t0, t1), md, total, phi, esp, max(1, math.ceil((t1 - t0) / esp - 1e-9)), ganchos, avisos, wk,
+                   zona=(s0, s1), furos=tuple(rf.caixa(f) for f in cortam))
 
 
 def _aco(reforcos) -> float:
@@ -520,7 +526,11 @@ def contornos_livres(laje) -> list[list[tuple[float, float]]]:
     """[a borda de fora, os furos...], m."""
     if not getattr(laje, "furos", None):
         return [[tuple(map(float, q[:2])) for q in laje.contorno]]
-    regiao = _regiao(laje)
+    return aneis(_regiao(laje))
+
+
+def aneis(regiao) -> list[list[tuple[float, float]]]:
+    """As bordas de fora e depois os furos de uma região do shapely, m."""
     partes = sorted(getattr(regiao, "geoms", [regiao]), key=lambda z: -z.area)
     aneis = [z.exterior for z in partes] + [a for z in partes for a in z.interiors]
     return [[(round(x, 6), round(y, 6)) for x, y in a.coords[:-1]] for a in aneis]
@@ -528,9 +538,10 @@ def contornos_livres(laje) -> list[list[tuple[float, float]]]:
 
 def armar(trechos: list[Trecho], laje, par, pm1: float = 1.0, alfa_e: float = 0.0, wk_lim: float = math.inf) -> tuple[list[Malha], list[Reforco]]:
     """As quatro malhas (face e direção) e os reforços. `alfa_e` = Es/Ecs e `wk_lim` (mm): a abertura de fissuras (D-2818)."""
+    from estructo.fundacoes import radier_furos as rf
     from estructo.lajes import dimensionamento as dm
     h = float(laje.espessura)
-    contornos = contornos_livres(laje)
+    contornos = [[tuple(map(float, q[:2])) for q in laje.contorno], *rf.furos_da_laje(laje)]
     malhas, reforcos = [], []
     for face in FACES:
         externa = 0.0                                # a maior bitola da camada de fora, conhecida depois da direção x
@@ -582,6 +593,7 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
     phi = float(dm._crit(projeto, edificio, "puncao_bitola", pav.id))
     minima = str(dm._crit(projeto, edificio, "puncao_armadura_minima", pav.id))
     crit = pp.Criterios(kn_por_tf=dm.KN_POR_TF, gama_f=1.0, fyk=par.fyk, rho_das_barras=False, detalhe_estribo=estilo,
+                        momento_em_C=dm._sim(dm._crit(projeto, edificio, "puncao_momento_no_contorno_c", pav.id)),
                         armadura_obrigatoria=minima in dm.ARMADURA_MINIMA,
                         obrigatoria_modo=dm.ARMADURA_MINIMA.get(minima, pp.OBRIGATORIA_CONTORNO))
     aberto = dm._sim(dm._crit(projeto, edificio, "puncao_radier_contorno_aberto", pav.id))
@@ -606,12 +618,12 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             if ang:
                 rho = [min(rho)] * 2                 # barras globais num pilar girado (D-506)
             cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
-            if cp.circular and cp.posicao != "interno":
-                raise dm.ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
             borda = None
-            if aberto and not cp.circular:
+            if aberto:
                 pontos = [dm._girar(q, -ang, centro) if ang else q for q in ((float(z[0]), float(z[1])) for z in laje.contorno)]
                 borda = tuple(((x - centro[0]) * 100.0, (y - centro[1]) * 100.0) for x, y in pontos)
+            if cp.circular and cp.posicao != "interno":
+                dm.conferir_circular_no_bordo(pilar.nome, cp.diametro, borda)
             entrada = calc.Entrada(cp, calc.Laje(h=laje.espessura * 100.0, dx=dx, dy=dy, fck=par.fck, rho_x=rho[0], rho_y=rho[1],
                                                  cobrimento=par.cobrimento * 100.0),
                                    dm.carregamentos(es, frozenset() if borda is not None else cp.livres), calc.ArmaduraPuncao(tipo, phi),
@@ -699,6 +711,7 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     estacas = res.ler(proc, laje, molas) if molas else []
     trechos, cortantes = ler_esforcos(proc, laje, [poli for *_r, poli in pilares])
     from estructo.fundacoes import radier_armacao as rar
+    from estructo.fundacoes import radier_furos as rf
     from estructo.fundacoes.blocos import fissuracao as fs
     wk_lim = fs.wk_limite(edificio.caa)
     malhas, reforcos = armar(trechos, laje, par, float(_crit(projeto, edificio, "lajes_faixas_pm1", pav.id)),
@@ -736,13 +749,12 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     area = area_livre(laje)
     if any(m.wk > wk_lim + 1e-9 for m in malhas):
         avisos.append("abertura de fissuras acima do limite fora dos reforços: reduza o espaçamento da malha ou aumente a espessura")
-    if laje.furos:
-        avisos.append("furo no radier: as barras cortadas por ele não são repostas nas bordas; detalhe o reforço em volta à parte")
-    posicoes, av = rar.posicoes(malhas, reforcos, contornos, h, par, [poli for *_r, poli in pilares])
+    dos_furos = rf.reforcar(laje, malhas, reforcos, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)))
+    posicoes, av = rar.posicoes(malhas, reforcos, contornos, h, par, [poli for *_r, poli in pilares], rf.furos_da_laje(laje), dos_furos)
     return Radier(laje.id, laje.nome, solo, trechos, malhas, reforcos, max(pontos, key=lambda p: p.taxa, default=None), puncao,
                   rar.peso(posicoes), area * h, avisos + av, faltam, pav.id, h, par.cobrimento, par.fck, kv, wk_lim, contornos,
                   [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes, estacas, res.parcela_das_estacas(estacas, solo) if estacas else {},
-                  res.inercias(projeto, edificio, pav.id, 1).get(laje.id))
+                  dos_furos, res.inercias(projeto, edificio, pav.id, 1).get(laje.id))
 
 
 def _primeiro_trecho(edificio, pilar):

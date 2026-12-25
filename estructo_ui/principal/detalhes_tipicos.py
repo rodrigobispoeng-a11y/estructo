@@ -1116,6 +1116,7 @@ class DetalhesTipicosMixin:
         if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo mudou depois da Central
             self.central_avisos.marcar_desatualizada(True)
         self.atualizar_estado_do_projeto()
+        self.avisar_mapa_do_modelo_mudado()                                  # R.12
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
         if selecionar:

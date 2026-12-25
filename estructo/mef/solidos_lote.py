@@ -1,9 +1,10 @@
 """MF.9e: elemento sólido de oito nós em lote. Sem Qt; numpy.
 
-Hexaedro trilinear com nove modos de deformação incompatíveis (Wilson et al., 1973; Taylor, Beresford e Wilson, *Int. J. Numer. Meth.
-Engng*, 10, 1976, que o faz passar no teste do remendo com qualquer forma; Cook, Malkus, Plesha e Witt, *Concepts and
-Applications of Finite Element Analysis*, 4.ª ed., 6.6), condensados no elemento, e 2 × 2 × 2 pontos de Gauss: a formulação do
-sólido do SAP2000. Com eles, um só elemento na altura já flete sem travar.
+Hexaedro trilinear com nove modos de deformação incompatíveis (Wilson et al., 1973; Cook, Malkus, Plesha e Witt, *Concepts and
+Applications of Finite Element Analysis*, 4.ª ed., 6.6), condensados no elemento, e 2 × 2 × 2 pontos de Gauss. Com eles, um só elemento
+na altura já flete sem travar. A deformação dos modos incompatíveis perde a sua média no volume (Wilson e Ibrahimbegovic, *Finite
+Elements in Analysis and Design*, 7, 1990), o que faz o elemento passar no teste do remendo com qualquer forma: é o sólido do SAP2000,
+igual a ele em qualquer forma (MF.10, `test_hexaedro_igual_ao_do_sap2000`).
 
 Ordem dos nós: os quatro da base, anti-horários vistos de cima, e os quatro do topo. Tensões globais na ordem `TENSOES`.
 """
@@ -64,12 +65,19 @@ class LoteSolidos:
         d = _forma(np.zeros(3))[1]
         return np.linalg.solve(d @ self.xyz, np.broadcast_to(d, (len(self.xyz), 3, 8)))
 
+    @cached_property
+    def _incompativeis(self) -> np.ndarray:
+        """(8 pontos de Gauss, m, 6, 9): B dos modos incompatíveis, menos a média no volume do elemento."""
+        b = []
+        for p in GAUSS:
+            di = np.broadcast_to(np.diag(-2 * p), (len(self.xyz), 3, 3))
+            b.append(_b(np.linalg.solve(_forma(p)[1] @ self.xyz, di)))
+        b = np.array(b)
+        return b - np.einsum("mg,gmij->mij", self.det / self.det.sum(axis=1, keepdims=True), b)
+
     def _bs(self, g: int) -> tuple[np.ndarray, np.ndarray]:
-        """B dos nós (m, 6, 24) e dos modos incompatíveis (m, 6, 9), com o jacobiano destes tomado no centro."""
-        j0 = _forma(np.zeros(3))[1] @ self.xyz
-        di = np.broadcast_to(np.diag(-2 * GAUSS[g]), (len(self.xyz), 3, 3))
-        fator = np.linalg.det(j0) / self.det[:, g]
-        return _b(self.derivadas(g)), _b(np.linalg.solve(j0, di) * fator[:, None, None])
+        """B dos nós (m, 6, 24) e dos modos incompatíveis (m, 6, 9)."""
+        return _b(self.derivadas(g)), self._incompativeis[g]
 
     @cached_property
     def _matrizes(self) -> tuple[np.ndarray, np.ndarray]:

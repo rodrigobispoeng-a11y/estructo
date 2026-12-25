@@ -73,6 +73,14 @@ def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str, informativa:
                            f"{NORMA}, {item}", me.RESSALVA if informativa and not passa else _sit(passa), combinacao=c.esforco)]
 
 
+def _sem_momento_em_c(pp) -> list:
+    """D-2737: diz quando o momento ficou fora do contorno C por critério (não é que ele seja nulo)."""
+    if pp.entrada.criterios.momento_em_C or not any(x.m_dir_x or x.m_dir_y for x in pp.esforcos):
+        return []
+    return [me.Paragrafo("Contorno C só com a força FSd, sem o momento, por critério do projeto; "
+                         "o momento entra no contorno C′.")]
+
+
 def _protensao(prot, r, as_ativa) -> list:
     """LP.7a (D-1236): σcp,x e σcp,y pelos cabos a até 2d do pilar, Σ Pk,inf·sen α e os cabos dentro do pilar."""
     linhas = []
@@ -150,11 +158,11 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     prot = getattr(pp, "protensao", None)
     if prot is not None:
         m.secoes.append(me.Secao("Protensão da laje", _protensao(prot, r, getattr(pp, "as_ativa", None))))
-    m.secoes.append(me.Secao("Esforços (ELU, grelha do pavimento)", [me.Tabela(
+    m.secoes.append(me.Secao(f"Esforços (ELU, {getattr(pp, 'esforcos_de', 'grelha do pavimento')})", [me.Tabela(
         ["Combinação", "FSd (tf)", "F·ex (tf·m)", "F·ey (tf·m)"],
         [[x.combinacao, _tf(x.f), _tf(x.m_dir_x), _tf(x.m_dir_y)] for x in pp.esforcos])]))
     m.secoes.append(me.Secao("Contorno C (face do pilar)",
-                             _contorno("C", r.c, r.tau_rd2, "τRd2", "19.5.3.1", r.nao_armado)))
+                             _contorno("C", r.c, r.tau_rd2, "τRd2", "19.5.3.1", r.nao_armado) + _sem_momento_em_c(pp)))
     blocos = _contorno("C′ (a 2d)", r.c1, r.tau_rd1, "τRd1", "19.5.3.2", r.nao_armado)
     if r.precisa_armadura and not r.nao_armado and not r.c1.ok:
         # τSd > τRd1 em C′ não reprova: pede a armadura de punção, verificada na seção seguinte (19.5.3.3)
@@ -218,7 +226,8 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     aci = getattr(pp, "aci", None)
     if aci is not None:
         m.secoes.append(me.Secao("Conferência pelo ACI 318-19 (só aviso)", _aci(aci)))
-    m.hipoteses += [a for a in pp.avisos if "hipótese" in a or "D-49" in a]
+    # RE.3: a conferência da As,ccp já está na seção do colapso progressivo e nas pendências
+    m.hipoteses += [a for a in pp.avisos if ("hipótese" in a or "D-49" in a) and not a.startswith(dm.AVISO_COLAPSO)]
     return m
 
 

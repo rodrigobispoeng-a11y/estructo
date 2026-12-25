@@ -251,6 +251,7 @@ class RendererVTK:
         # uma ocorrência do pavimento, 28/11/2026); None = todos
         self.filtro_transparente = None
         self.transparentes: frozenset[str] = frozenset()
+        self.apagados: frozenset[str] = frozenset()     # R.12: sem cor no mapa do aproveitamento (vulto fora do clique)
         self.cores: dict[str, tuple] = {}
         self.opacidades: dict[str, float] = {}
         self.cor_transparente: tuple | None = None     # K.5c: cor única dos transparentes (volumetria do pórtico)
@@ -618,6 +619,17 @@ class RendererVTK:
         self._transparente_sujo = True
         if {elemento_da_chave(i) for i in self.selecao} & {elemento_da_chave(i) for i in mudaram}:
             self._selecao_suja = True
+
+    def definir_apagados(self, ids: frozenset[str]) -> None:
+        """R.12: elementos (ou peças) desenhados como vulto, fora da escolha pelo clique, sem estarem escondidos."""
+        mudaram = frozenset(ids) ^ self.apagados
+        if not mudaram:
+            return
+        self.apagados = frozenset(ids)
+        for lote in self.lotes.values():
+            if any(na_chave(p, mudaram) for p in lote.prismas.values()):
+                lote.sujo = True
+        self._transparente_sujo = self._corte_sujo = True
 
     def definir_fantasma(self, ligado: bool) -> None:
         """Modo fantasma do Trimble: o que está oculto ou fora do isolamento fica no lote de contexto, quase
@@ -1114,13 +1126,13 @@ class RendererVTK:
 
     def _transparente(self, p) -> bool:
         """Transparente pelo usuário (I.4) ou pelo próprio material (objeto de volumetria com opacidade < 1, N.2)."""
-        return (na_chave(p, self.transparentes) or getattr(p, "opacidade", 1.0) < 1.0
+        return (na_chave(p, self.transparentes) or na_chave(p, self.apagados) or getattr(p, "opacidade", 1.0) < 1.0
                 or self.opacidade_modelos < 1.0)
 
     def _alfa(self, p) -> float:
         """Opacidade do elemento no lote transparente: o fantasma; a do usuário (VIS-07) ou a do material (N.2); 1 no
         opaco; tudo vezes a opacidade dos modelos (fatia 2)."""
-        if self.fantasma and na_chave(p, self.escondidos):
+        if (self.fantasma and na_chave(p, self.escondidos)) or na_chave(p, self.apagados):
             return OPACIDADE_FANTASMA * self.opacidade_modelos
         propria = valor_da_chave(p, self.opacidades)
         proprio = getattr(p, "opacidade", 1.0)
@@ -1368,6 +1380,9 @@ class RendererVTK:
         fantasmas = ([p for lote in self.lotes.values() for p in lote.prismas.values()
                       if na_chave(p, self.escondidos) and p.tipo not in fora
                       and self.estados.get(p.pavimento_id, NORMAL) == NORMAL] if self.fantasma else [])
+        if self.apagados:                      # R.12: os sem cor no mapa, no mesmo vulto
+            fantasmas += [p for p in todos if na_chave(p, self.apagados) and p.tipo not in fora]
+            todos = [p for p in todos if not na_chave(p, self.apagados)]
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
         for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),

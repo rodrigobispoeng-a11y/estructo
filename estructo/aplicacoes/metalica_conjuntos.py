@@ -452,6 +452,13 @@ def _dos_perfis(v: Vista) -> None:
         v.f.cota(tuple(q0), tuple(q1), tuple(n), 5.0 * v.f.mm, 0.0, texto=_mm(float(np.ptp(ss))))
 
 
+def _das_alturas(v: Vista, peca) -> None:
+    """AS.4b: no perfil de altura variável, a altura de cada ponta."""
+    for s, lado in ((peca.s0, -1.0), (peca.s1, 1.0)):
+        h, c = peca.em(s)
+        v.f.cota(v.p(s, c - h / 2), v.p(s, c + h / 2), (0.0, lado) if v.em_pe else (lado, 0.0), 6.0 * v.f.mm, 0.0, texto=_mm(h))
+
+
 def _marca_do_corte(v: Vista, s: float, sentido: float, nome: str, w0: float, w1: float) -> None:
     """O traço, a seta para onde se olha e a letra, dos dois lados da peça (m da folha)."""
     f, k = v.f, 1 if v.em_pe else 0
@@ -705,6 +712,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         v.desenhar()
         if d.quebrada and qual == "mesa":
             _dos_perfis(v)
+        if qual == "alma" and getattr(peca, "variacao", ()):
+            _das_alturas(v, peca)
         k = folga_marcas * mm
         texto = "DE EIXO A EIXO" if d.simples else "COMPRIMENTO ACABADO DA PEÇA"
         if total:

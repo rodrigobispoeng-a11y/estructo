@@ -22,7 +22,7 @@ def galpao():
     return p, e
 
 
-def folhas(p, e, saida: str) -> None:
+def folhas(p, e, saida: str, item: str = "AS.4a") -> None:
     from pathlib import Path
 
     from capturar_pre11d import png
@@ -40,7 +40,7 @@ def folhas(p, e, saida: str) -> None:
     for k, f in enumerate(e.folhas, 1):
         pdf = Path(saida) / "f.pdf"
         saida_folha.exportar_pdf(p, e, f, pdf, p.criterios_pranchas)
-        png(pdf, Path(saida) / f"AS.4a-folha-{k:02d}.png", 100)
+        png(pdf, Path(saida) / f"{item}-folha-{k:02d}.png", 100)
         print(k, f.titulo, f.formato)
 
 

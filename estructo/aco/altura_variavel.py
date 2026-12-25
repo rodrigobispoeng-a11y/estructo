@@ -187,9 +187,3 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
                  (ba.Passo("h da seção", na_altura(nome, ts[k]).h * 1000, "mm"), ba.Passo("Nsd/Nrd", float(axial[c, k])),
                   ba.Passo("Mx,sd/Mx,rd", float(razao_x[c, k])), ba.Passo("My,sd/My,rd", float(razao_y[c, k])),
                   ba.Passo("B1x", float(b1x[c]), "", "C.2.2"), ba.Passo("B1y", float(b1y[c]), "", "C.2.2")))
-
-
-def alturas_da_barra(barra) -> tuple[float, float]:
-    """m, no início e no fim da barra; as duas iguais no perfil de altura constante."""
-    p = pf.catalogo().get(barra.perfil)
-    return (0.0, 0.0) if p is None else tuple(h / 1000 for h in p.alturas or (p.h, p.h))

@@ -271,7 +271,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         return barra
 
     def _mostrar_medidas(self, _valor=None) -> None:
-        self.acao_medidas.setVisible(self.campos["familia"].valor() in ba.COM_MEDIDAS)
+        com_medidas = self.campos["familia"].valor() in ba.COM_MEDIDAS
+        self.acao_medidas.setVisible(com_medidas)
+        self.campos["perfil"].setMinimumWidth(230 if com_medidas else 150)
 
     def editar_medidas(self) -> None:
         from estructo_ui.janelas.perfil_variavel import JanelaPerfilVariavel

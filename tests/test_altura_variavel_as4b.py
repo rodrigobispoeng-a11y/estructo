@@ -242,6 +242,14 @@ def test_a_prancha_desenha_as_duas_alturas():
     assert np.ptp(topo[:, 0]) == pytest.approx(6000.0)                       # a mesa de fora sai reta
 
 
+def test_a_prancha_cota_a_altura_de_cada_ponta():
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e, _b = _obra()
+    d = next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "BR1")
+    textos = repr(d.objetos)
+    assert all(f"'{h}'" in textos for h in (300, 600, 6000))
+
+
 def test_ifc_leva_a_secao_do_inicio_e_a_do_fim(tmp_path):
     import ifcopenshell
 
@@ -297,3 +305,83 @@ def test_salva_e_abre_com_o_mesmo_nome(tmp_path):
     persistencia.salvar(p, tmp_path / "a.estructo")
     lido = persistencia.abrir(tmp_path / "a.estructo")
     assert lido.edificios[0].barras_metalicas[-1].perfil == IV
+
+
+# --- as telas -----------------------------------------------------------------------------------------------------------------
+def _digitar(campo, texto: str) -> None:
+    campo.editor.setText(texto)
+    campo.editor.textEdited.emit(texto)
+
+
+def test_janela_das_medidas(qtbot):
+    from estructo_ui.janelas.perfil_variavel import JanelaPerfilVariavel
+    j = JanelaPerfilVariavel(IV)
+    qtbot.addWidget(j)
+    assert j.nome() == IV and "kg/m" in j.resumo.text()
+    _digitar(j.campos[1], "750")
+    assert j.nome() == "IV 300/750 × 200 × 8 × 12,5"
+    j.inverter()
+    assert j.nome() == "IV 750/300 × 200 × 8 × 12,5"
+    _digitar(j.campos[0], "300")
+    assert not j.nome() and "iguais" in j.resumo.text() and not j.barra.botao_aplicar.isEnabled()
+    _digitar(j.campos[0], "20")
+    assert not j.nome() and "vermelho" in j.resumo.text()
+    padrao = JanelaPerfilVariavel("W 310 × 38,7")                            # sem medidas de partida: as do padrão
+    qtbot.addWidget(padrao)
+    assert padrao.nome().startswith("IV 300/600")
+
+
+def test_vista_de_trabalho_escolhe_a_serie_e_lanca(qtbot):
+    from estructo.modelo import barras_de_aco as bda
+    from estructo_ui.vista_trabalho.macros import _CampoPerfil
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, _e = _galpao()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(p)
+    w = j.abrir_vista_de_trabalho()
+    assert not w.acao_medidas.isVisible()
+    w.campos["familia"].definir_valor(pf.VARIAVEL)
+    w.campos["familia"].escolhaAlterada.emit(pf.VARIAVEL)
+    assert w.acao_medidas.isVisible() and w.campos["perfil"].valor() == bda.VARIAVEL_PADRAO
+    w.definir_perfil(IV)
+    assert (w.campos["perfil"].valor(), w.campos["perfil"].count()) == (IV, 1)
+    macro = _CampoPerfil("W 310 × 38,7")                                     # as macros calculam com perfis de tabela
+    qtbot.addWidget(macro)
+    assert macro.campos["familia"].findData(pf.VARIAVEL) < 0
+    w.close()
+
+
+def test_painel_propriedades_muda_as_medidas():
+    from estructo.modelo import comandos as cm
+    from estructo_ui.janelas import elementos as je
+    p, e, b = _obra()
+    o = je.AtributosBarraMetalica(b, e)
+    chaves = [q.chave for q in je.descricao_barra_metalica(e, [o]).propriedades]
+    assert [c for c in chaves if c.startswith("medida_")] == [f"medida_{k}" for k in range(5)]
+    assert [o.get(f"medida_{k}") for k in range(5)] == [300, 600, 200, 8, 12.5]
+    h = cm.Historico(p)
+    h.executar(o.comando(e, [o], {"medida_1": 800.0, "medida_4": 16.0}))
+    assert b.perfil == "IV 300/800 × 200 × 8 × 16"
+    with pytest.raises(cm.ComandoRecusado, match="iguais"):
+        o.comando(e, [o], {"medida_0": 800.0})
+    h.executar(o.comando(e, [o], {"perfil_familia": pf.W_HP}))
+    assert pf.perfil(b.perfil).familia == pf.W_HP
+    assert not [q for q in je.descricao_barra_metalica(e, [o]).propriedades if q.chave.startswith("medida_")]
+
+
+def test_mao_francesa_chega_a_mesa_de_baixo_de_cada_secao():
+    """Vigas de cobertura de 6 m com a mesa de cima na linha: a mão a 3 m do começo desce a altura dali, 0,45 m, e liga à viga no pórtico."""
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import conjuntos_metalicos as cj
+    from tests.test_macros_metalicas_met20d import _por
+    p, e = _galpao()
+    vigas = [_barra(e, (x, 0.0, 7.0), (x, 6.0, 7.0), perfil=IV, funcao="Viga de cobertura", pos_altura="Abaixo") for x in (0.0, 6.0, 12.0)]
+    _por(e, cj.TERCAS, base=[vigas[0].id], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0), posicao=cj.ESPACAMENTO, espacamento=3.0)
+    _por(e, cj.MAOS, base=[vigas[0].id], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0), cada=1)
+    baixo = {round(min((b.inicio, b.fim), key=lambda q: q[2])[1], 3): min(b.inicio[2], b.fim[2]) for b in e.barras_metalicas if b.funcao == bm.MAO}
+    assert baixo == pytest.approx({0.0: 6.7, 3.0: 6.55, 6.0: 6.4})
+    s = _snap(p, e)
+    maos = [b for b in s.barras if b.origem[0].elemento_id in {x.id for x in e.barras_metalicas if x.funcao == bm.MAO}]
+    das_vigas = {n for v in vigas for b in _da(s, v.id) for n in (b.no_i, b.no_j)}
+    assert maos and all({b.no_i, b.no_j} & das_vigas for b in maos)

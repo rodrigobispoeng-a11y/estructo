@@ -21,7 +21,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.ids import ordem_estavel
-from estructo.modelo.perfis_metalicos import perfil
+from estructo.modelo.perfis_metalicos import na_altura, perfil
 
 MOTIVO = "barra_metalica"
 MOTIVO_DO_NO = "no_metalico"
@@ -149,16 +149,20 @@ class BarrasSoltas:
 
     def _nas_mesas(self) -> None:
         """D-3149: a mão-francesa que chega à mesa de baixo da viga de alma cheia liga ao eixo dela por braço rígido."""
-        cheias = [(b, perfil(b.perfil).h / 2000 + FOLGA) for b in self.barras if b.funcao == "Viga de cobertura"]
+        cheias = [b for b in self.barras if b.funcao == "Viga de cobertura"]
+
+        def longe(b, x: float) -> tuple[float, bool]:        # da ponta ao eixo do perfil, e se ela está na altura dele
+            t = bm.fracao(b, x)
+            d = math.dist(ponta, _soma(_em(b.inicio, b.fim, x), bm.deslocamento(b, t)))
+            return d, d <= na_altura(perfil(b.perfil), t).h / 2000 + FOLGA
         for m in self.barras if cheias else ():
             if m.funcao != bm.MAO:
                 continue
             ponta, s = (m.inicio, 0.0) if m.inicio[2] < m.fim[2] else (m.fim, m.comprimento)
-            perto = [(math.dist(ponta, _em(b.inicio, b.fim, x)), k, x) for k, (b, meia) in enumerate(cheias)
-                     if math.dist(ponta, _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))) <= meia]
+            perto = [(d, k, x) for k, b in enumerate(cheias) for x in (_abscissa(ponta, b.inicio, b.fim),) for d, dentro in (longe(b, x),) if dentro]
             if perto:
                 _d, k, x = min(perto)
-                self.na_mesa[(m.id, s)] = (cheias[k][0], self._corte(cheias[k][0], x))
+                self.na_mesa[(m.id, s)] = (cheias[k], self._corte(cheias[k], x))
 
     def _no_pilar(self, b, pilar, prismas) -> None:
         cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA

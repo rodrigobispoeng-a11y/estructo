@@ -113,9 +113,8 @@ class DialogoTekla(QDialog):
         elif not erro and self.modo == "enviar":
             outras = pecas - sum(n for i, n in (estado.get("elementos") or {}).items() if i in self.do_edificio)
             if outras:
-                aviso = (f"O modelo já tem {outras} peça(s) que não são deste edifício (feitas no Tekla ou enviadas de outra obra), e o envio "
-                         "não mexe nelas. Se este edifício foi importado desse modelo, envie para um modelo novo; senão, as peças ficam "
-                         "em dobro.")
+                aviso = (f"O modelo já tem {outras} peça(s) que não são deste edifício (feitas no Tekla ou enviadas de outra obra). Se o "
+                         "edifício foi importado desse modelo, envie para um modelo novo; senão, as peças ficam em dobro.")
         self.aviso.setText(aviso)
         self._liberar()
 

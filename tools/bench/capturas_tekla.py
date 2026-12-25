@@ -20,6 +20,8 @@ from estructo.tekla import ponte_windows as ponte                        # noqa:
 def main(pasta):
     pasta.mkdir(parents=True, exist_ok=True)
     app = QApplication([])
+    from estructo_ui.tema.qt import aplicar_tema
+    aplicar_tema(app, "claro")
     from estructo_ui import comandos_tekla
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.janelas.consultas import JanelaResultadoConsulta
@@ -27,9 +29,9 @@ def main(pasta):
 
     def foto(w, nome):
         w.show()
-        for _ in range(30):
+        for _ in range(60):
             app.processEvents()
-        w.grab().save(str(pasta / f"tk-1-{nome}.png"))
+        (w.grab() if app.platformName() == "offscreen" else app.primaryScreen().grabWindow(w.winId())).save(str(pasta / f"tk-1-{nome}.png"))
     j = JanelaPrincipal()
     j.resize(1600, 900)
     j.show()
@@ -49,11 +51,11 @@ def main(pasta):
     j.trocar_etapa(8)
     abas = j.ribbon.nomes_das_abas()
     j.ribbon.setCurrentIndex(abas.index("Tekla"))
+    foto(j, "obra-importada")
     d = DialogoTekla("enviar", ponte, j._edificio_de_trabalho(), j)
     d.verificar()
     foto(d, "janela-enviar")
     d.close()
-    foto(j, "obra-importada")
     return j
 
 

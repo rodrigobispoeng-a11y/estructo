@@ -16,4 +16,6 @@ Tempo: a terça de três vãos de 6 m leva de 4 a 5 minutos; os demais casos, de
 
 Testes: `tests/test_aco_perfil_mef.py` e `tests/test_perfil_elementos_finitos_janela.py`. Capturas: `docs/capturas/MET.24c-*.png` (roteiro `tools/bench/capturar_met24.py`).
 
-Pendências: ok visual do Eng. Rodrigo; parafusos do transpasse e da ligação da dupla cantoneira.
+Pendências: parafusos do transpasse e da ligação da dupla cantoneira.
+
+VALIDADO por Eng. Rodrigo em 25/12/2026: tela aprovada.

@@ -31,10 +31,10 @@ _N = r"-?\d+(?:\.\d*)?|-?\.\d+"
 _NUM = re.compile(_N)
 _DEC = re.compile(r"-?\d+\.\d+")
 
-# VGESFS
+# VGESFS. «1B», «3B»: vão em balanço (D-2989)
 _VIGA_VG = re.compile(r"VIGA\s*[:=]\s*(\d+)\s*-\s*(\S+)")
-_VAO_VG = re.compile(rf"^\s+(\d+)\s+({_N})\s+({_N})\s+({_N})(?:\s|$)")
-_SERIE = re.compile(r"^\s*([QM])\s+M([NX])\.\s*VAO\s*=\s*(\d+)\s+(.*)$")
+_VAO_VG = re.compile(rf"^\s+(\d+)B?\s+({_N})\s+({_N})\s+({_N})(?:\s|$)")
+_SERIE = re.compile(r"^\s*([QM])\s+M([NX])\.\s*VAO\s*=\s*(\d+)B?\s+(.*)$")
 _APOIO_VG = re.compile(rf"^\s*(\d+)\s+({_N})\s+({_N})\s+({_N})\s+({_N})\s+(\d+)\.\s+(\S+)")
 
 # RELGER
@@ -47,7 +47,9 @@ _REPET = re.compile(r"Repet\s*=\s*(\d+)")
 _COB = re.compile(rf"Cob/S\s*=\s*({_N})")
 _RED_V = re.compile(r"Red V Ext\s*=\s*(\w+)")
 _FAT_ALT = re.compile(rf"Fat\.Alt\s*=\s*({_N})")
-_VAO_RG = re.compile(rf"^Vao\s*=\s*(\d+)\s*/L\s*=\s*({_N})\s*/B\s*=\s*({_N})\s*/H\s*=\s*({_N})")
+_VAO_RG = re.compile(rf"^Vao\s*=\s*(\d+)(B?)\s*/L\s*=\s*({_N})\s*/B\s*=\s*({_N})\s*/H\s*=\s*({_N})")
+_M_BAL = re.compile(rf"M\[-\]\s*=\s*({_N})")          # D-2989: o bloco de flexão do balanço
+_AS_BAL = re.compile(rf"(?<![A-Za-z])As\s*=\s*({_N})\s*\|?\s*-(S[RT]A[SD])-\s*\[\s*([^\]]*)\]")
 _NOS = re.compile(r"N\S*s\s+(M\S*VEIS|FIXOS)", re.IGNORECASE)
 _DELTA = re.compile(rf"DeltaE\s*=\s*({_N})\s+DeltaD\s*=\s*({_N})")
 _M_SEC = re.compile(rf"M\.\[([-+])\]\s*(?:Max)?\s*=\s*({_N})")
@@ -210,6 +212,7 @@ class VaoRelger:
     vao: FlexaoTQS | None = None
     direita: FlexaoTQS | None = None
     cisalhamento: list[TrechoCisalhamentoTQS] = field(default_factory=list)
+    balanco: bool = False            # «Vao= 3B»: só tem o negativo do apoio (D-2989)
 
 
 @dataclass
@@ -267,6 +270,17 @@ def _flexao(texto: str, positivo: bool) -> FlexaoTQS | None:
                      _f(me.group(1)) if me else None)
 
 
+def _flexao_do_balanco(texto: str) -> FlexaoTQS | None:
+    """D-2989: o negativo do balanço, num bloco próprio («FLEXAO  | M[-]= 23.76 tf* m | As = 14.11 -SRAS- [3 B 25.0mm]»)."""
+    mm, ma = _M_BAL.search(texto), _AS_BAL.search(texto)
+    if mm is None and ma is None:
+        return None
+    ml, mx, me = _ASL.search(texto), _XD.search(texto), _ESP_BAR.search(texto)
+    return FlexaoTQS(-abs(_f(mm.group(1))) if mm else None, _f(ma.group(1)) if ma else None, ma.group(2) if ma else "",
+                     re.sub(r"\s+", " ", ma.group(3)).strip() if ma else "", _f(ml.group(1)) if ml else None,
+                     _f(mx.group(1)) if mx else None, None, _f(me.group(1)) if me else None)
+
+
 # ESTRIB.LST (CAD/Vigas, «Dimensionamento de vigas ao cisalhamento»): cabeçalho de cada viga, como no V22.13.2
 # «       VIGA=   101 - V101        ...       -COBR.SUPER.DIFER.= 0.0 CM -COBR.= 2.0 CM»; o nome é o título do LDF
 # («VIGA=   901 - VP201»), como no RELGER. Levantado nas obras reais em 07/12/2026 (D-1214).
@@ -301,7 +315,13 @@ def ler_relger(conteudo: bytes | str) -> Relger:
     colunas = ["", "", ""]
 
     def fechar_flexao():
-        if vao is not None and any(colunas):
+        if vao is not None and vao.balanco and colunas[0]:
+            negativo = _flexao_do_balanco(colunas[0])
+            if "BAL.ESQ" in colunas[0]:                                  # o apoio fica na ponta de dentro
+                vao.direita = negativo
+            else:
+                vao.esquerda = negativo
+        elif vao is not None and any(colunas):
             vao.esquerda = _flexao(colunas[0], False)
             vao.vao = _flexao(colunas[1], True)
             vao.direita = _flexao(colunas[2], False)
@@ -336,7 +356,7 @@ def ler_relger(conteudo: bytes | str) -> Relger:
             continue
         if m := _VAO_RG.match(linha):
             fechar_flexao()
-            vao = VaoRelger(int(m.group(1)), _f(m.group(2)), _f(m.group(3)), _f(m.group(4)))
+            vao = VaoRelger(int(m.group(1)), _f(m.group(3)), _f(m.group(4)), _f(m.group(5)), balanco=bool(m.group(2)))
             viga.vaos.append(vao)
             estado = ""
             continue
@@ -349,6 +369,8 @@ def ler_relger(conteudo: bytes | str) -> Relger:
         if linha.startswith("FLEXAO-"):
             estado = "flexao"
             continue
+        if vao.balanco and linha.startswith("FLEXAO"):
+            estado = "flexao do balanço"
         if linha.startswith("CISALHAMENTO"):
             fechar_flexao()
             estado = "cis"
@@ -361,6 +383,8 @@ def ler_relger(conteudo: bytes | str) -> Relger:
             partes = linha.split("|")[1:4]
             for k, p in enumerate(partes):
                 colunas[k] += " " + p
+        elif estado == "flexao do balanço":
+            colunas[0] += " " + linha
         elif estado == "cis":
             m = _CIS.search(linha)
             if m:

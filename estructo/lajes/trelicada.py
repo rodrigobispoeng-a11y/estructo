@@ -804,10 +804,17 @@ def largura_comprimida(cubetas, direcao: str, coord: float, largura: float) -> f
 
 
 def barras_do_macico(vao: float, largura: float) -> int:
-    """Em quantas barras o TQS V26 divide um vão maciço de largura `vao` (m), com vigotas de `largura` (13 cm): inteiro(vão /
-    largura + 1/3), no mínimo 1. Mede: 1 até 20,5 cm, 2 de 22 a 34,5, 3 de 35 a 46 e 4 de 48 a 55 (tiras de shaft, D-2545; vãos
-    entre blocos do EST-OP-LAJES-JUSS, D-2632)."""
-    return max(1, int(vao / largura + 1.0 / 3.0 + 1e-9)) if largura > 0 else 1
+    """Em quantas barras o TQS V26 divide um vão maciço de largura `vao` (m), com vigotas de `largura` (13 cm): as que cabem com
+    mais de 11,5 cm cada (largura − 1,5 cm), e nenhuma com mais de 21,6 cm. Mede: 1 até 21,2 cm, 2 de 22 a 34,5, 3 de 35 a 46 e
+    4 de 48 a 55 (tiras de shaft, D-2545; vãos entre blocos do EST-OP-LAJES-JUSS, D-2632) e 12 na faixa de 147 cm da OBRA-12
+    (D-3135; o inteiro(vão / largura + 1/3) de antes, igual até 57 cm, dava 11)."""
+    if largura <= 0:
+        return 1
+    k = largura / LARGURA_VIGOTA_TQS
+    return max(1, math.ceil(vao / (MENOR_BARRA_MACICO * k) - 1e-6) - 1, math.ceil(vao / (MAIOR_BARRA_MACICO * k) - 1e-6))
+
+
+LARGURA_VIGOTA_TQS, MENOR_BARRA_MACICO, MAIOR_BARRA_MACICO = 0.13, 0.115, 0.2166      # m (D-3135)
 
 
 def vaos_entre_fileiras(cubetas, direcao: str) -> list:

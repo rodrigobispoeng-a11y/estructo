@@ -1,0 +1,222 @@
+"""MET.11: análise não linear do material na calculadora de elementos finitos. Sem Qt; numpy e scipy.
+
+A carga da combinação sobe em passos até o valor de projeto, ou até a deformação plástica chegar ao limite. Cada passo é
+equilibrado por Newton com a tangente consistente e busca linear (Crisfield, *Non-linear Finite Element Analysis of Solids and
+Structures*, 1991, cap. 9). Deslocamentos pequenos. As parcelas não lineares têm `gl`, `avaliar(u, matriz)` e `aceitar()`: aqui a
+casca elastoplástica; todo o resto do modelo (barras, molas, apoios, áreas sem aço dado) segue elástico.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.linalg import splu
+
+from estructo.analitico.solver import nucleo as nu
+from estructo.mef import analise as an
+from estructo.mef import malha as mm
+from estructo.mef import plasticidade as pl
+from estructo.mef.modelo import PLANO, Modelo, ModeloInvalido
+
+LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente (EN 1993-1-5, C.8)
+LIMITE = "deformação plástica no limite"
+SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
+TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 25, 400, 1e-3
+
+
+@dataclass
+class Resultado:
+    modelo: Modelo
+    malha: mm.MalhaGerada
+    fator: float                                             # parte da carga da combinação que a estrutura leva (1 = toda)
+    parada: str                                              # por que parou antes da carga pedida, ou vazio
+    u: np.ndarray                                            # (nós, 6), m e rad
+    reacoes: np.ndarray                                      # (nós, 6), kN e kN·m
+    deformacao_plastica: np.ndarray                          # (m, 4 pontos de Gauss, 2): faces −3 e +3
+    von_mises: np.ndarray                                    # (m, 4, 2), kN/m²
+    historico: list[tuple[float, float, float]] = field(default_factory=list)      # (fator, maior deslocamento, maior εp)
+
+
+class Sistema:
+    """Os GL livres com a parcela linear fixa e as não lineares, somadas num padrão fixo de matriz (CSC)."""
+
+    def __init__(self, s: an.Montagem, parcelas: list, f: np.ndarray) -> None:
+        self.s, self.parcelas, self.f, self.n = s, parcelas, f, len(f)
+        self.zero = [p.avaliar(np.zeros(self.n), True)[1] for p in parcelas]
+        inicial = sum((an._espalhar(p.gl, k, self.n) for p, k in zip(parcelas, self.zero) if getattr(p, "no_modelo", True)),
+                      sp.csr_matrix((self.n, self.n)))
+        self.resto = (s.K - inicial).tocsr()                                    # todos os GL, para as reações
+        il, nl = s.il, len(s.il)
+        self.base = (s.kl - inicial[il][:, il]).tocsr()                         # livres, com as molas dos apoios
+        novo = np.full(self.n, -1)
+        novo[il] = np.arange(nl)
+        li = np.concatenate([np.repeat(novo[p.gl], p.gl.shape[1], axis=1).ravel() for p in parcelas])
+        co = np.concatenate([np.tile(novo[p.gl], (1, p.gl.shape[1])).ravel() for p in parcelas])
+        self.ok = (li >= 0) & (co >= 0)
+        b = self.base.tocoo()
+        chave, self.pos = np.unique(np.concatenate([co[self.ok], b.col]).astype(np.int64) * nl
+                                    + np.concatenate([li[self.ok], b.row]), return_inverse=True)
+        self.ind, self.ptr, self.fixo = chave % nl, np.searchsorted(chave // nl, np.arange(nl + 1)), b.data
+
+    def avaliar(self, u: np.ndarray, matriz: bool = True):
+        """(forças internas nos livres, tangente dos livres ou None)."""
+        fi, ks = np.zeros(self.n), []
+        for p in self.parcelas:
+            f, k = p.avaliar(u, matriz)
+            fi += np.bincount(p.gl.ravel(), f.ravel(), self.n)
+            ks.append(k)
+        self.interna = fi
+        fl = fi[self.s.il] + self.base @ u[self.s.il]
+        return fl, self.matriz(ks) if matriz else None
+
+    def matriz(self, ks: list) -> sp.csc_matrix:
+        v = np.concatenate([np.concatenate([k.ravel() for k in ks])[self.ok], self.fixo])
+        return sp.csc_matrix((np.bincount(self.pos, v, len(self.ind)), self.ind, self.ptr))
+
+    def equilibrar(self, u: np.ndarray, P: float) -> np.ndarray | None:
+        """Os deslocamentos em equilíbrio com P·f, partindo de `u`, ou None."""
+        alvo, il = P * self.f[self.s.il], self.s.il
+        escala = np.linalg.norm(alvo)
+        fi, K = self.avaliar(u)
+        r = alvo - fi
+        nr = np.linalg.norm(r)
+        for _ in range(ITERACOES):
+            if nr <= TOL * escala:
+                return u
+            lu = _fatorar(K)
+            if lu is None:
+                return None
+            du = lu.solve(r)
+            if not np.isfinite(du).all():
+                return None
+            melhor = None
+            for a in (1.0, 0.5, 0.25, 0.1):
+                ut = u.copy()
+                ut[il] += a * du
+                ft, Kt = self.avaliar(ut, a == 1.0)                      # quase sempre o passo inteiro serve
+                nt = np.linalg.norm(alvo - ft)
+                if melhor is None or nt < melhor[0]:
+                    melhor = nt, ut, ft, Kt
+                if nt < 0.9 * nr:
+                    break
+            nr, u, fi, K = melhor
+            if K is None or ut is not u:                                 # o estado das parcelas tem de ser o do `u` devolvido
+                fi, K = self.avaliar(u)
+            r = alvo - fi
+        return None
+
+    def aceitar(self) -> None:
+        for p in self.parcelas:
+            p.aceitar()
+
+    def deformacao(self) -> float:
+        return max(p.deformacao() for p in self.parcelas)
+
+
+def _fatorar(K):
+    try:
+        return splu(K, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.01, options={"SymmetricMode": True})
+    except RuntimeError:
+        return None
+
+
+def _cascas(s: an.Montagem, acos: dict[str, pl.AcoPlastico]) -> pl.CascaPlastica:
+    m, g = s.m, s.g
+    if s.lote is None:
+        raise ModeloInvalido("a análise plástica precisa de áreas de aço")
+    fy, h = np.zeros((2, len(g.quads)))
+    for a in m.areas:
+        if a.abertura:
+            continue
+        esp = m.espessura(a.espessura)
+        aco, k = acos.get(esp.material), g.area == a.id
+        if aco is None:
+            continue
+        if esp.espessa:
+            raise ModeloInvalido(f"a espessura «{esp.nome}» é de placa espessa: a análise plástica usa a placa fina")
+        e = m.material(esp.material).e
+        if not (aco.fy > 0 and 0 < aco.et < e):
+            raise ModeloInvalido(f"aço «{esp.material}»: o escoamento e a inclinação do patamar têm de ser positivos, e o patamar, menos inclinado que o módulo E")
+        fy[k], h[k] = 1000.0 * aco.fy, 1000.0 * aco.et * e / (e - aco.et)
+    quais = np.flatnonzero(fy > 0)
+    if not len(quais):
+        raise ModeloInvalido("nenhuma área é de um aço com escoamento dado")
+    return pl.CascaPlastica(s.lote, s.eixos, g.quads, fy, h, quais)
+
+
+def _fatores(m: Modelo, nome: str, casos: list[str]) -> np.ndarray:
+    if nome in casos:
+        return np.array([float(c == nome) for c in casos])
+    for c in m.combinacoes:
+        if c.nome == nome:
+            return np.array([c.fatores.get(k, 0.0) for k in casos])
+    raise ModeloInvalido(f"não há caso nem combinação «{nome}»")
+
+
+def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: float = LIMITE_PLASTICO, ate: float = 1.0,
+             malha: mm.MalhaGerada | None = None, avanco=None) -> Resultado:
+    """Leva a combinação (ou o caso) `nome` até `ate` vezes a carga dela. `acos`: nome do material → aço; material fora da lista
+    segue elástico. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
+    if m.p_delta:
+        raise ModeloInvalido("a análise plástica é em deslocamentos pequenos: desligue o P-Δ")
+    if m.tipo == PLANO and m.deformacao_plana:
+        raise ModeloInvalido("a análise plástica é em estado plano de tensão: desligue a deformação plana")
+    s = an.montar(m, malha)
+    f = s.F @ _fatores(m, nome, s.casos)
+    if not np.any(f[s.il]):
+        raise ModeloInvalido(f"«{nome}» não tem carga")
+    casca = _cascas(s, acos)
+    sis = Sistema(s, [casca], f)
+    u, du = np.zeros((2, len(f)))
+    try:
+        du[s.il] = nu._resolver_sistema(sis.matriz(sis.zero).tocsr(), f[s.il], "auto")[0]      # acusa o mecanismo
+    except nu.Mecanismo as erro:
+        raise ModeloInvalido(an._mecanismo(erro, s.kl, s.il, s.g)) from erro
+    primeiro = casca.ate_escoar(du)
+    P, passo, parada, ep, historico = 0.0, min(primeiro * (1 - 1e-9), ate), "", 0.0, [(0.0, 0.0, 0.0)]
+    menor = MENOR_PASSO * passo
+    for _ in range(PASSOS):
+        novo = min(P + passo, ate)
+        ut = sis.equilibrar(u + du * (novo - P), novo)
+        if ut is None:
+            passo /= 4
+            if passo < menor:
+                parada = SEM_EQUILIBRIO
+                break
+            continue
+        e1 = sis.deformacao()
+        if e1 > limite:                                      # volta e mira o limite
+            passo = (novo - P) * min(0.9, max(0.1, 0.99 * (limite - ep) / (e1 - ep)))
+            if ep >= 0.98 * limite or passo < menor:
+                parada = LIMITE
+                break
+            continue
+        sis.aceitar()
+        du = (ut - u) / (novo - P)
+        u, P, ep = ut, novo, e1
+        historico.append((P, float(np.abs(u.reshape(-1, 6)[:, :3]).max()), ep))
+        if avanco:
+            avanco(P)
+        if P >= ate:
+            break
+        if len(historico) == 2:
+            passo = 0.1 * P
+        elif ep < 0.98 * limite:
+            passo = 1.5 * (novo - historico[-2][0])
+        else:
+            parada = LIMITE
+            break
+    else:
+        parada = SEM_EQUILIBRIO
+    return _resultado(m, s, sis, casca, u, P, parada, historico)
+
+
+def _resultado(m, s, sis, casca, u, P, parada, historico) -> Resultado:
+    sis.avaliar(u, False)
+    interna = sis.interna + sis.resto @ u
+    R = np.where(s.preso, interna - P * sis.f, 0.0) - np.where(s.ativo, s.mola, 0.0) * u
+    est, _, tensao = casca.tentativa
+    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
+    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    return Resultado(m, s.g, P, parada, u.reshape(-1, 6), R.reshape(-1, 6), ep, vm, historico)

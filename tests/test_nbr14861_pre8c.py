@@ -119,6 +119,31 @@ def test_carga_no_centro_da_laje():
     assert v[0].sobrecarga == pytest.approx(no_recorte(4 + 2 * 20 * esperado[0] / soma / VAO / 1.2, 1.20, 1.14), rel=1e-3)
 
 
+def test_a_reparticao_vai_do_carregado_para_fora():
+    """Terceiro e quarto painéis carregados: a parte de cada um cai com a distância a ele, dos dois lados."""
+    for k in (2, 3):
+        _p, e, pav = com_tabela("pesada")
+        x = sum(limites(e, pav)[k]) / 2
+        _p, e, pav = com_tabela("pesada", antes=pontual(x, 2.5, 20.0))
+        kn = [sum(f for _s, f in p.forcas) for p in _paineis(e, pav)]
+        assert kn[:k + 1] == sorted(kn[:k + 1]) and kn[k:] == sorted(kn[k:], reverse=True)
+
+
+def test_tres_paineis_ate_a_lateral_mais_proxima():
+    """Painéis de 0,95 m, sete na laje: a carga no quarto tem três painéis de cada lado; os da ponta não recebem."""
+    from estructo.modelo import alveolares as al
+    from estructo.modelo import comandos as cm
+    from tests.test_laje_alveolar_pre8 import FIXA, edificio_com_laje
+    projeto, e, pav = edificio_com_laje()
+    estreita = al.secao_por_medidas("Teste 20", 0.95, 0.20, 4, 0.15, 0.14)
+    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [pav.lajes[0].id], estreita, 0.05, criterios=FIXA, tabela=tabela(), armacao="pesada"))
+    x = sum(limites(e, pav)[3]) / 2
+    pontual(x, 2.5, 20.0)(pav)
+    kn = [sum(f for _s, f in p.forcas) for p in _paineis(e, pav)]
+    assert len(kn) >= 7
+    assert kn[0] == 0 and kn[1] == pytest.approx(kn[5]) and kn[2] == pytest.approx(kn[4]) and kn[3] > kn[2] > kn[1] > 0 and not any(kn[6:])
+
+
 def test_carga_perto_do_apoio_fica_no_painel():
     """A 0,1 m da face: x = 0,175 m do apoio teórico, l/x = 27,7 > 20."""
     _p, e, pav = com_tabela("pesada")

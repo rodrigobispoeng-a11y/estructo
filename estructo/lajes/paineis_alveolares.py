@@ -352,7 +352,8 @@ def _carregar(paineis: list[_Painel], concentradas, angulo: float) -> None:
         do_apoio = None if no_meio else min(max(centro, 0.0), max(p.v.vao - centro, 0.0))
         partes = na.repartir(p.v.vao, da_lateral, do_apoio, *larguras)
         direta.setdefault(k, []).extend((s, f) for s, (_x, _y, f) in zip(ss, pontos))
-        for i, parte in zip([k, *borda, *dentro], [*partes[0], *partes[1], *partes[2]]):
+        # lado a lado: a figura alcança só os primeiros vizinhos de cada fila
+        for i, parte in itertools.chain.from_iterable(zip(fila, lado) for fila, lado in zip(([k], borda, dentro), partes)):
             paineis[i].forcas += [(paineis[i].posicao(x, y), f * parte) for x, y, f in pontos]
             recebida[i] = recebida.get(i, 0.0) + total * parte
     _ao_menos_a_media(paineis, vizinhos, direta, recebida)

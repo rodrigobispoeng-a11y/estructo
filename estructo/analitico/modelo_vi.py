@@ -906,12 +906,12 @@ def _viga_da_linha(g: ct.AnalysisSnapshot, no: str, viga_do_no: dict) -> tuple |
 
 def _secao_do_pilar(pilar) -> list[tuple[float, float]]:
     """Contorno da seção do primeiro lance (m, global), ou [] se o pilar não tem lance."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     lances = getattr(pilar, "lances", None) or []
     if not lances:
         return []
     try:
-        return [(float(x), float(y)) for x, y in contorno_do_pilar(pilar, lances[0])]
+        return [(float(x), float(y)) for x, y in caixa_do_pilar(pilar, lances[0])]
     except Exception:                                   # noqa: BLE001 (seção sem contorno: fica o raio)
         return []
 
@@ -1059,7 +1059,7 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     TQS). `faces`: [(nó da grelha, nó do pórtico, origem do elo)]."""
     from estructo.analitico.portico import fator_p1_superelemento
     from estructo.geometria import poligonos as pg
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo import pavimento_tipo as pt
     from estructo.normas import materiais_6118 as m6118
 
@@ -1077,7 +1077,7 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     lance = p.lance(pav)
     if lance is None:
         return None
-    poli = contorno_do_pilar(p, lance, topo=True)
+    poli = caixa_do_pilar(p, lance, topo=True)
     lado_x, lado_y = (max(q[e] for q in poli) - min(q[e] for q in poli) for e in (0, 1))
     circular = getattr(p, "forma", "") == "Circular"      # VI.11e6c: a mesma regra, com o I do círculo (P3 e P11, D-2593)
     if not circular and (len(poli) != 4 or abs(abs(pg.area(poli)) - lado_x * lado_y) > 1e-6):

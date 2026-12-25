@@ -247,7 +247,9 @@ def _lance_que_sobe(edificio, pilar, pavimento_id: str):
 
 
 def _dimensao_pilar(pilar, lance) -> str:
-    """Texto da seção no título: b/h, Ø do circular (K.2e1) ou a área do poligonal em cm²."""
+    """Texto da seção no título: b/h, Ø do circular (K.2e1), a área do poligonal em cm² ou o nome do perfil de aço."""
+    if getattr(lance, "perfil", ""):          # MET.20b
+        return lance.perfil
     if lance.poligono:
         # T.10f (OBRA-1 P18, pilar poligonal por ter lances de formas diferentes): o lance retangular em esquadro sai
         # como b/h, o menor lado primeiro (como o «14/30 (sup)» da fôrma do TQS), não como área
@@ -457,7 +459,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                                                   *transversais])
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
-        dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
+        dimensao = v.perfil or f"{_cm(v.b)}/{_cm(v.h)}"          # MET.20b: a de aço leva o nome do perfil
         dfs = _rebaixo_total(pavimento, v)              # K.9a: viga no nível auxiliar desce o desnível dele também
         # T.10f (OBRA-2 02-COBERTURA, V149 14/40 no trecho que chega à V119 14/45, 14/50 no resto): a faixa de altura de
         # cada trecho com a seção própria dele; o encontro compara os trechos que se tocam

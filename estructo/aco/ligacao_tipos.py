@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -15,13 +16,18 @@ from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Aco, Ligacao, LigacaoInvalida, Parafuso, Peca, Solda
 from estructo.aco.secoes import SecaoAco
 
+if TYPE_CHECKING:
+    from estructo.aco.ligacao_portico import Portico
+
 X, Y, Z = np.eye(3)
 MESAS_DO_PILAR = "mesa ligada", "mesa de trás"
 MESAS_NA_BASE = "mesa direita", "mesa esquerda"
 TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "soldada", "emenda_topo", "emenda_talas"
 CANTONEIRAS, BASE, TRELICA = "cantoneiras", "base", "trelica"
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA)
+JOELHO, CUMEEIRA = "joelho", "cumeeira"                      # montados em `ligacao_portico` (MET.14h, D-3350)
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO)
 SEM_VIGA = (BASE, TRELICA)
+DE_PORTICO = (JOELHO, CUMEEIRA)
 MESA, ALMA, VIGA = "mesa", "alma", "viga"                    # onde a ligação se apoia (MET.14f, D-3234)
 APOIOS = {MESA: "Mesa do pilar", ALMA: "Alma do pilar", VIGA: "Alma de outra viga"}
 APOIOS_DO_TIPO = {TOPO: (MESA, ALMA), SOLDADA: (MESA, ALMA), CHAPA_SIMPLES: (MESA, ALMA, VIGA), CANTONEIRAS: (MESA, ALMA, VIGA), TRELICA: (MESA, ALMA)}
@@ -41,6 +47,8 @@ TIPOS = {
     EMENDA_TALAS: "Emenda de viga com talas",
     BASE: "Placa de base com chumbadores",
     TRELICA: "Nó de treliça com chapa",
+    JOELHO: "Joelho de pórtico, com mísula",
+    CUMEEIRA: "Cumeeira ou viga quebrada",
 }
 
 
@@ -129,6 +137,7 @@ class Parametros:
     # a viga do outro lado do apoio, com a ligação dela: perfil, medidas, furos, recortes, esforços (nos mesmos casos) e `distancia`. O tipo, o apoio e `pilar`
     # são os daqui, e `desnivel` conta do mesmo topo: o da viga de apoio ou, no pilar, o desta viga
     outra: Parametros | None = None
+    portico: Portico | None = None                          # joelho e cumeeira
 
 
 def _faixa(p0, p1, v) -> np.ndarray:
@@ -619,13 +628,18 @@ def montar(p: Parametros) -> Ligacao:
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra))
     g.vao = p.vao or g.vao
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
-                BASE: _base_de_pilar, TRELICA: _trelica}[p.tipo]
+                BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico}[p.tipo]
     montador(p, g)
     if p.outra is not None:
         _outro_lado(p, g, montador)
-    if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
+    if p.tipo not in (SOLDADA, BASE) and not (p.portico and not p.portico.parafusada) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
     return g
+
+
+def _de_portico(p: Parametros, g: Ligacao) -> None:
+    from estructo.aco import ligacao_portico
+    ligacao_portico.montar(p, g)
 
 
 def altura_da_outra(p: Parametros) -> float:

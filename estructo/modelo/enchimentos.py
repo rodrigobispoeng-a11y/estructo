@@ -961,6 +961,8 @@ def alterar_nervura(edificio, laje_ids: Iterable[str], capa: float | None = None
         n = laje.nervura
         if n is None:
             continue
+        if n.painel is not None:
+            raise cm.ComandoRecusado(f"{laje.nome} é alveolar: altere as lajes alveolares separadas das nervuradas")
         depois = copy.deepcopy(laje)
         d = depois.nervura
         if capa is not None:

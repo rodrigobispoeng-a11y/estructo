@@ -350,7 +350,8 @@ def _forma_no_gre(s: ct.SecaoAnalitica) -> tuple:
     if s.forma == "T" and "bw" in dims:
         bf = dims["bw"] + dims.get("b_esq", 0.0) + dims.get("b_dir", 0.0) + dims.get("bf", 0.0)
         hf = max(dims.get("hf_esq", 0.0), dims.get("hf_dir", 0.0), dims.get("hf", 0.0))
-        return ("T", round(dims["bw"], 4), round(dims.get("h", 0.0), 4), round(bf, 4), round(hf, 4))
+        baixo = (round(dims["bw"] + dims["b_esq_inf"] + dims["b_dir_inf"], 4), round(dims["hf_inf"], 4)) if "hf_inf" in dims else ()   # D-3151
+        return ("T", round(dims["bw"], 4), round(dims.get("h", 0.0), 4), round(bf, 4), round(hf, 4), *baixo)
     return (s.forma, tuple(sorted((k, round(v, 4)) for k, v in s.dimensoes)))
 
 

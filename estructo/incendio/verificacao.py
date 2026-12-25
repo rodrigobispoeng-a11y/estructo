@@ -300,6 +300,8 @@ def _lam_em_planta(pa) -> float:
 def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     base = dict(grupo=LAJES, elemento_id=lp.laje_id, pavimento_id=pav_id, nome=lp.nome, local="")
     pa, d, rev = lp.painel, lp.dimensionamento, cr.revestimento(LAJES)
+    if getattr(lp, "alveolar", None) is not None and not lp.erro:
+        return ElementoIncendio(tipo="Laje", dimensoes="—", pendencia="laje alveolar: o tempo de resistência é o do fabricante", **base)
     if lp.erro or pa is None or d is None:
         return ElementoIncendio(tipo="Laje", dimensoes="—", pendencia=lp.erro or "laje sem dimensionamento", **base)
     from estructo.lajes.macica_recortada import apoios_da_laje

@@ -35,6 +35,7 @@ import shiboken6
 import estructo
 from estructo import funcionalidades as fn
 from estructo import versao as versao_programa
+from estructo.estilo3d import EXIBICOES
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
@@ -1330,6 +1331,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
 
+    def _teclas_da_exibicao(self) -> dict[str, str]:
+        return {k: self.registro.atalho(f"ver.exibicao_{k}") for k in EXIBICOES}
+
+    def definir_exibicao_3d(self, exibicao: str) -> bool:
+        """Estilo de exibição do 3D em uso: o que está sob o mouse ou com o foco; senão, o primeiro à mostra."""
+        from PySide6.QtWidgets import QApplication
+        vistas = [v for v in self._vistas_3d() if v.isVisible() and v.cena.edificio is not None]
+        vista = next((v for v in vistas if v.underMouse()), None) or next(
+            (v for v in vistas if v.isAncestorOf(QApplication.focusWidget() or v)), None) or next(iter(vistas), None)
+        if vista is None:
+            self.statusBar().showMessage("Abra a vista 3D para trocar o estilo", 4000)
+            return False
+        vista.definir_exibicao(exibicao)
+        self.statusBar().showMessage(f"3D: {EXIBICOES[exibicao][0]}", 3000)
+        return True
+
     def abrir_vista3d_em_janela(self, edificio=None):
         """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
         from estructo_ui.vista3d.janela import JanelaVista3D
@@ -1343,6 +1360,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         self.layers.ligar_3d(janela.vista)               # IU.LM1
+        janela.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
@@ -5872,6 +5890,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            for v in self._vistas_3d():
+                v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
+            for x in self.janelas_3d:
+                if shiboken6.isValid(x):
+                    x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()

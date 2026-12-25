@@ -8,6 +8,7 @@ mappers. Acabamento das capturas da I.2: luz da câmera, MSAA e oclusão ambient
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -15,7 +16,8 @@ import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes 
 
 from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
-from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
+from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_LIGACAO, WIREFRAME,
+                               EstiloVisualizacao, pintura)
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
 from estructo_ui.vista3d.malha import malha_de_prismas, malha_guardada, parede_curva
@@ -163,6 +165,9 @@ class Lote:
     brilho: object = None                    # vtkActor: a camada de dentro do brilho, mais forte
     celulas: object = None                   # índice do prisma por triângulo (numpy), para a escolha por ID
     cor_aresta: tuple | None = None          # a das arestas montadas (estilo do Trimble: da cor do lote)
+    cor: tuple | None = None                 # a das faces (as arestas do wireframe no fundo escuro)
+    opacidades: tuple = (1.0, 1.0)           # (face, aresta) antes do estilo de exibição
+    sem_faces: bool = False                  # wireframe
     plano: object = None                     # o plano do corte, no lote da seção cortada
 
 
@@ -264,6 +269,7 @@ class RendererVTK:
         self.fantasma = False                    # fatia 2 (28/11/2026): escondidos desenhados quase invisíveis
         self.opacidade_modelos = 1.0             # fatia 2: fator de opacidade de todos os elementos
         self.estilo = EstiloVisualizacao()
+        self.exibicao = OPACO                    # estilo de exibição da vista (`estilo3d.EXIBICOES`)
         self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
         self._corte_sujo = False
         self._textura = None
@@ -504,7 +510,8 @@ class RendererVTK:
         self._montar(lote, COR_PREVIA, cor_aresta=COR_PREVIA, prismas=list(lote.prismas.values()))
         if lote.solido is not None:
             lote.solido.PickableOff()
-            lote.solido.GetProperty().SetOpacity(OPACIDADE_PREVIA)
+            lote.opacidades = (OPACIDADE_PREVIA, 1.0)
+            self._pintar(lote)
 
     def definir_selecao(self, ids: frozenset[str]) -> None:
         self.selecao = frozenset(ids)
@@ -658,6 +665,56 @@ class RendererVTK:
             lote.sujo = True
         self._transparente_sujo = self._corte_sujo = self._selecao_suja = True
 
+    # --- estilo de exibição (25/12/2026, como no Tekla) ---------------------------------------------------------------
+    def definir_exibicao(self, exibicao: str) -> None:
+        """Só as propriedades dos atores mudam; a seção cortada se refaz (o transparente mostra só o corte, D-29)."""
+        if exibicao == self.exibicao:
+            return
+        self.exibicao = exibicao
+        for lote in self._todos_os_lotes():
+            self._pintar(lote)
+        self._corte_sujo = self._corte_sujo or bool(self._planos)
+
+    def _pintar(self, lote: Lote) -> None:
+        """Opacidade das faces e das arestas do lote no estilo de exibição. A prévia do lançamento não muda, e o que
+        está selecionado ou sob o cursor aparece mais que o resto."""
+        if lote.solido is None:
+            return
+        face, aresta = (1.0, 1.0) if lote is self.lote_previa else pintura(self.exibicao, lote.chave[1])
+        if lote is self.lote_selecao and face:
+            # raio X: o escolhido opaco («show only selected»); nos outros, à mostra sem tapar o que está dentro dele
+            face, aresta = (1.0, 1.0) if self.exibicao == RAIO_X or face == 1.0 else (max(face, 0.45), 1.0)
+        elif lote is self.lote_preselecao and face:
+            face, aresta = 1.0, 1.0
+        base_face, base_aresta = lote.opacidades
+        lote.sem_faces = not face
+        visivel = self.estados.get(lote.chave[0], NORMAL) != OCULTO
+        lote.solido.SetVisibility(bool(visivel and face))
+        lote.solido.GetProperty().SetOpacity(base_face * (face or 1.0))
+        if lote.linhas is not None:
+            lote.linhas.GetProperty().SetOpacity(base_aresta * aresta)
+            self._cor_das_arestas(lote)
+
+    def _cor_das_arestas(self, lote: Lote) -> None:
+        cor = COR_ARESTA_ESMAECIDA if self.estados.get(lote.chave[0], NORMAL) == ESMAECIDO else lote.cor_aresta or COR_ARESTA
+        if self.exibicao == WIREFRAME and self.escuro and lote.cor is not None:
+            cor = lote.cor                       # sem a face atrás, a aresta escura some no fundo escuro
+        lote.linhas.GetProperty().SetColor(*cor)
+
+    @contextmanager
+    def _com_as_faces(self):
+        """O clique e a medição são pelas faces: no wireframe elas voltam só durante a leitura, sem ir à tela."""
+        escondidas = [lote.solido for lote in self._todos_os_lotes()
+                      if lote.solido is not None and lote.sem_faces
+                      and self.estados.get(lote.chave[0], NORMAL) != OCULTO]
+        for ator in escondidas:
+            ator.SetVisibility(True)
+        try:
+            yield
+        finally:
+            for ator in escondidas:
+                ator.SetVisibility(False)
+
     def definir_camera(self, camera: Camera) -> None:
         c = self.ren.GetActiveCamera()
         c.SetFocalPoint(*camera.alvo)
@@ -702,11 +759,13 @@ class RendererVTK:
         picker = vtkCellPicker()
         picker.SetTolerance(0.0005)
         picker.PickFromListOn()
-        for lote in (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
-                     *self.lotes_corte):
-            if lote.solido is not None and lote.solido.GetVisibility():
-                picker.AddPickList(lote.solido)
-        if not picker.Pick(x, y, 0.0, self.ren) or picker.GetCellId() < 0:
+        with self._com_as_faces():
+            for lote in (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
+                         *self.lotes_corte):
+                if lote.solido is not None and lote.solido.GetVisibility():
+                    picker.AddPickList(lote.solido)
+            acertou = picker.Pick(x, y, 0.0, self.ren)
+        if not acertou or picker.GetCellId() < 0:
             return None
         celula = picker.GetDataSet().GetCell(picker.GetCellId())
         pts = celula.GetPoints()
@@ -756,15 +815,28 @@ class RendererVTK:
         if self._seletor is None:
             self._seletor = vtkHardwareSelector()
             self._seletor.SetFieldAssociation(vtkDataObject.FIELD_ASSOCIATION_CELLS)
-        sel = self._seletor
-        sel.SetRenderer(self.ren)
-        x0, y0 = max(0, x - raio), max(0, y - raio)
-        x1, y1 = min(largura - 1, x + raio), min(altura - 1, y + raio)
-        sel.SetArea(x0, y0, x1, y1)
+        self._seletor.SetRenderer(self.ren)
+        area = (max(0, x - raio), max(0, y - raio), min(largura - 1, x + raio), min(altura - 1, y + raio))
+        self._seletor.SetArea(*area)
         self.ren.ResetCameraClippingRange()
+        with self._com_as_faces():
+            if self.exibicao == SO_LIGACOES:      # a chapa e o parafuso opacos se escolhem através do perfil transparente
+                achado = self._escolher_na_area(x, y, raio, area, peca, so_ligacoes=True)
+                if achado is not None:
+                    return achado
+            return self._escolher_na_area(x, y, raio, area, peca)
+
+    def _escolher_na_area(self, x: int, y: int, raio: int, area, peca: bool, so_ligacoes: bool = False) -> str | None:
+        sel = self._seletor
+        x0, y0, x1, y1 = area
         # o seletor do VTK desenha todo ator visível, pickable ou não: os não escolhíveis (arestas, esmaecidos)
         # ficam fora só durante a captura
-        fora = [a for a in self._atores() if a.GetVisibility() and not a.GetPickable()]
+        aceitos = ({id(lote.solido) for lote in self.lotes.values() if lote.chave[1] in TIPOS_DE_LIGACAO} if so_ligacoes
+                   else None)
+        if aceitos is not None and not aceitos:
+            return None
+        fora = [a for a in self._atores() if a.GetVisibility()
+                and not (a.GetPickable() and (aceitos is None or id(a) in aceitos))]
         for a in fora:
             a.SetVisibility(False)
         try:
@@ -1096,6 +1168,9 @@ class RendererVTK:
     def definir_fundo_escuro(self, escuro: bool) -> None:
         self.escuro = escuro
         self._aplicar_fundo()
+        if self.exibicao == WIREFRAME:
+            for lote in self._todos_os_lotes():
+                self._pintar(lote)
 
     def cores_do_fundo(self) -> tuple[tuple, tuple | None]:
         """(cor do pé, cor do topo ou None): a do estilo, ou a do tema no fundo Automático."""
@@ -1262,6 +1337,8 @@ class RendererVTK:
         self.ren.AddActor(linhas)
         lote.solido, lote.linhas, lote.sujo = solido, linhas, False
         lote.cor_aresta = cor_aresta              # o estado do pavimento volta a ela (não à COR_ARESTA fixa)
+        lote.cor, lote.opacidades = tuple(cor), (1.0, 1.0)
+        self._pintar(lote)
         self._aplicar_corte(lote)
 
     def _montar_selecao(self) -> None:
@@ -1401,14 +1478,15 @@ class RendererVTK:
             lote.prismas = {p.id: p for p in prismas}
             self._montar(lote, COR_PADRAO, prismas=prismas)
             if lote.solido is not None:
-                lote.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
+                lote.cor_aresta = COR_ARESTA_ESMAECIDA
                 if lote is self.lote_transparente and self.cor_aresta_transparente is not None:
-                    lote.linhas.GetProperty().SetColor(*self.cor_aresta_transparente)
-                    lote.linhas.GetProperty().SetOpacity(self.opacidade_aresta_transparente)
+                    lote.cor_aresta = self.cor_aresta_transparente
+                    lote.opacidades = (1.0, self.opacidade_aresta_transparente)
                 if lote is self.lote_contexto:
                     lote.solido.PickableOff()
                     if fantasmas:               # fantasma do Trimble: só um vulto, com a aresta também apagada
-                        lote.linhas.GetProperty().SetOpacity(OPACIDADE_ARESTA_FANTASMA)
+                        lote.opacidades = (1.0, OPACIDADE_ARESTA_FANTASMA)
+                self._pintar(lote)
 
     def _realfar_transparentes(self) -> None:
         """VE.5: refaz só o canal alfa da cor por triângulo dos lotes transparentes, com a opacidade de agora de cada
@@ -1436,18 +1514,14 @@ class RendererVTK:
         if lote.solido is None:
             return
         estado = self.estados.get(lote.chave[0], NORMAL)
-        visivel = estado != OCULTO
-        lote.solido.SetVisibility(visivel)
-        lote.linhas.SetVisibility(visivel)
+        lote.linhas.SetVisibility(estado != OCULTO)
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
         lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
-        lote.solido.GetProperty().SetOpacity((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
-                                             * self.opacidade_modelos)
-        lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido
-                                             else lote.cor_aresta or COR_ARESTA))
-        if lote.chave[1] == TIPO_DA_BARRA:
-            lote.linhas.GetProperty().SetOpacity(OPACIDADE_ARESTA_NO_MAPA if self.no_mapa else 1.0)
+        lote.opacidades = ((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
+                           * self.opacidade_modelos,
+                           OPACIDADE_ARESTA_NO_MAPA if self.no_mapa and lote.chave[1] == TIPO_DA_BARRA else 1.0)
+        self._pintar(lote)
 
     def definir_no_mapa(self, ligado: bool) -> None:
         if ligado != self.no_mapa:
@@ -1565,7 +1639,8 @@ class RendererVTK:
             return
         # só os opacos: tipo com transparência pelo estilo e elemento transparente mostram só o corte (D-29)
         prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
-                   and self.estilo.opacidade(lote.chave[1]) >= 1.0 for p in self._desenhados(lote)]
+                   and self.estilo.opacidade(lote.chave[1]) >= 1.0 and pintura(self.exibicao, lote.chave[1])[0] >= 1.0
+                   for p in self._desenhados(lote)]
         est = self.estilo.corte
         # caixa de corte no estilo Trimble (28/11/2026, comparação na mesma escala de tm-62): a seção é cheia e lisa,
         # sem hachura; o plano de corte segue com a hachura do estilo

@@ -66,6 +66,7 @@ class ControleLayers(QObject):
 
     def ligar_3d(self, vista) -> None:
         vista.conjunto = self.j.conjuntos.marcado
+        vista.mostrar_atalhos_da_exibicao(self.j._teclas_da_exibicao())  # noqa: SLF001
         vista.cena.layers_de = self.do
         if vista.cena.edificio is not None and not self.do(vista.cena.edificio).estado.padrao:
             vista.layers_mudaram()

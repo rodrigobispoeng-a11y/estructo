@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
-from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
+from estructo.estilo3d import EXIBICOES, OPACIDADE_MINIMA, OPACO, EstiloVisualizacao
 from estructo.geometria.encontros import CantosGuardados, IndiceVizinhos, recortar_encontros
 from estructo.prioridade import resposta_do_comando
 from estructo.geometria.solidos import Prisma, solidos_do_elemento, tem_rampa
@@ -379,6 +379,7 @@ class Cena3D:
         self.solido = SOLIDO_NORMAL                         # K.5: sólido sob a vista analítica
         self.opacidade_solido = OPACIDADE_TRANSPARENTE
         self.fantasma = False                               # ocultos quase invisíveis em vez de sumir
+        self.exibicao = OPACO                               # estilo de exibição da vista (`estilo3d.EXIBICOES`)
         self.opacidade_modelos = 1.0                        # fator de opacidade de todos os modelos (1 = opacos)
         # organizador (28/11/2026): cor e olho dos grupos, à parte do ocultar e da cor da seleção
         self.cores_grupos: dict[str, Cor] = {}
@@ -964,6 +965,15 @@ class Cena3D:
         definir = getattr(self.renderer, "definir_fantasma", None)
         if definir is not None:
             definir(self.fantasma)
+
+    def definir_exibicao(self, exibicao: str) -> None:
+        """Estilo de exibição da vista: opaco, transparente, raio X, wireframe ou só as ligações opacas."""
+        if exibicao not in EXIBICOES:
+            raise ValueError(f"estilo de exibição '{exibicao}' desconhecido")
+        self.exibicao = exibicao
+        definir = getattr(self.renderer, "definir_exibicao", None)
+        if definir is not None:
+            definir(exibicao)
 
     def definir_opacidade_modelos(self, opacidade: float) -> float:
         """Opacidade de todos os modelos (o «Ajustar transparência» do Trimble): 1 = opacos; de 0,05 a 1."""

@@ -106,6 +106,8 @@ def importar(j, ponte=ponte_windows, ia=None) -> bool:
 
     def ler():
         dados = ponte.ler()
+        if ia is not None:
+            ia.conferir_modelo(dados.get("tekla") or {})
         return dados, *tekla_para_edificio(dados, nome)
     try:
         dados, edificio, avisos = executar(ler, "Lendo o modelo do Tekla…", j, "Importar do Tekla")
@@ -138,9 +140,14 @@ def atualizar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
     e = edificio or _edificio(j, titulo)
     if e is None or pedir(j, "atualizar", ponte, e, ia) is None:
         return False
+
+    def comparar():
+        lido = ponte.ler()
+        if ia is not None:
+            ia.conferir_modelo(lido.get("tekla") or {})
+        return planejar(e, lido, ponte.catalogo(), criterios_do_edificio(j.projeto, e))
     try:
-        plano = executar(lambda: planejar(e, ponte.ler(), ponte.catalogo(), criterios_do_edificio(j.projeto, e)),
-                         "Comparando com o modelo do Tekla…", j, titulo)
+        plano = executar(comparar, "Comparando com o modelo do Tekla…", j, titulo)
     except (OSError, ValueError, RuntimeError) as erro:
         _relatar(j, ia, titulo, [("Não foi comparado", str(erro))], "O edifício não mudou.", str(erro))
         return False
@@ -190,7 +197,8 @@ def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
             dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *mais, *ficam]}
         com = f" e {arm.quantas(dados['armaduras'])} barras" if dados.get("armaduras") else ""
         aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças{com}…")
-        feito = ponte.gravar({**dados, "apagar_sobras": pedido[1], "envio": envio})
+        esperado = {"esperado": ia.esperado} if ia is not None else {}
+        feito = ponte.gravar({**dados, "apagar_sobras": pedido[1], "envio": envio, **esperado})
         return dados, feito, depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)
     try:
         dados, feito, registro = executar(criar, "Preparando as peças…", j, "Enviar ao Tekla", com_aviso=True)

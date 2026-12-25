@@ -82,6 +82,10 @@ def main():
         protegidos, pedido_ia.MODELOS_PROTEGIDOS = pedido_ia.MODELOS_PROTEGIDOS, (modelo,)
         pedir("enviar a modelo protegido", "tekla_enviar")
         pedido_ia.MODELOS_PROTEGIDOS = protegidos
+        gravar = ponte_windows.gravar
+        ponte_windows.gravar = lambda d: gravar({**d, "esperado": {"modelo": "OUTRO.db1", "pasta": ""}})
+        pedir("enviar com outro modelo confirmado", "tekla_enviar")
+        ponte_windows.gravar = gravar
         pedir("enviar", "tekla_enviar")
         pedir("comparar depois", "tekla_comparar")
         pedir("atualizar", "tekla_atualizar")
@@ -90,8 +94,9 @@ def main():
         j.sessao_ia.desligar()
         if len(sys.argv) > 1:
             Path(sys.argv[1]).write_text(json.dumps(saida, ensure_ascii=False, indent=1), encoding="utf-8")
-    sys.stdout.flush()
-    os._exit(0)                                                          # sem a pergunta de salvar o projeto
+    j.pode_descartar_alteracoes = lambda *_a, **_k: True                 # sem a pergunta de salvar o projeto
+    j.close()
+    app.processEvents()
 
 
 if __name__ == "__main__":

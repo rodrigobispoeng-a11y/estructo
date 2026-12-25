@@ -33,10 +33,19 @@ class PedidoIA:
     relatorio: list[tuple[str, str]] = field(default_factory=list)
     erro: str = ""
 
+    def conferir_modelo(self, estado: dict) -> None:
+        """O modelo lido é o que a pessoa confirmou na janela."""
+        if self.confirmado and self.esperado != {k: str(estado.get(k) or "") for k in ("modelo", "pasta")}:
+            raise ErroDoTekla(f"O modelo aberto no Tekla mudou depois da confirmação (agora é {nome_do_modelo(estado) or 'nenhum'}). Nada foi feito.")
+
+    @property
+    def esperado(self) -> dict:
+        """Vai com a gravação: a ponte confere de novo, no mesmo passo em que grava."""
+        return {k: str(self.confirmado.get(k) or "") for k in ("modelo", "pasta")}
+
     def conferir_gravacao(self, estado: dict) -> None:
-        """Logo antes de gravar: o modelo aberto é o que a pessoa confirmou e não é protegido."""
+        """Antes de gravar: além disso, o modelo não é protegido."""
         nome = nome_do_modelo(estado)
         if nome.strip().casefold() in {m.casefold() for m in MODELOS_PROTEGIDOS}:
             raise ErroDoTekla(f"O modelo {nome} é protegido: a IA não grava nele.")
-        if self.confirmado and any(self.confirmado.get(k) != estado.get(k) for k in ("modelo", "pasta")):
-            raise ErroDoTekla(f"O modelo aberto no Tekla mudou depois da confirmação (agora é {nome or 'nenhum'}). Nada foi gravado.")
+        self.conferir_modelo(estado)

@@ -36,6 +36,8 @@ class Ponte:
         return {**self.lido, "tekla": dict(self.aberto)}
 
     def gravar(self, dados):
+        if dados["esperado"] != {k: self.aberto[k] for k in ("modelo", "pasta")}:         # o que a ponte em C# confere
+            raise ponte_windows.ErroDoTekla("O modelo aberto no Tekla mudou depois da confirmação.")
         self.gravados.append(dados)
         return {"criadas": len(dados["pecas"]), "atualizadas": 0, "apagadas": 0, "fora_do_estructo": [], "avisos": [],
                 "tekla": dict(self.aberto)}
@@ -145,6 +147,29 @@ def test_modelo_trocado_depois_da_confirmacao_nao_e_gravado(tela, nome, motivo):
     j.pessoa = lambda d: j.ponte.aberto.update(modelo=nome) or True
     r, erro = j.pedir_ia("tekla_enviar")
     assert erro and motivo in r and not j.ponte.gravados
+
+
+def test_modelo_trocado_entre_a_leitura_e_a_gravacao(tela):
+    j, *_ = tela
+    ler = j.ponte.ler
+
+    def ler_e_trocar():
+        lido = ler()
+        j.ponte.aberto["modelo"] = "TESTE.db1"
+        return lido
+    j.ponte.ler = ler_e_trocar
+    r, erro = j.pedir_ia("tekla_enviar")
+    assert erro and "mudou depois da confirmação" in r and not j.ponte.gravados
+
+
+@pytest.mark.parametrize("nome", ["tekla_importar", "tekla_atualizar"])
+def test_ler_outro_modelo_que_nao_o_confirmado_e_recusado(tela, nome):
+    j, projeto, e = tela
+    _mover_pilar(j.ponte, e.pilares[0])
+    x = e.pilares[0].x
+    j.pessoa = lambda d: j.ponte.aberto.update(modelo="OUTRO.db1") or True
+    r, erro = j.pedir_ia(nome)
+    assert erro and "agora é OUTRO" in r and j.projeto is projeto and e.pilares[0].x == x and not e.ponte_tekla
 
 
 def test_atualizar_mostra_a_lista_e_ctrl_z_desfaz(tela, monkeypatch):

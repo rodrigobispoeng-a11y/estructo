@@ -120,6 +120,25 @@ def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
     assert motivos == {"chega à alma do pilar", "apoio em outra viga ou barra"}
 
 
+def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
+    q = g.e.pilares[1]
+    motivos = {}
+    for nasce in el.APOIOS_PILAR:
+        q.nasce_em = nasce
+        [x] = [x for x in lp.lugares(g.e) if x.pecas == (q.id,)]
+        motivos[nasce] = x.no, x.motivo.split(":")[0]
+    assert motivos == {"Vinculado no solo": (lgp.BASE, ""), "Viga": ("", "nasce em viga"), "Laje": ("", "nasce em laje"),
+                       "Pilar, sapata, bloco, tubulão ou cortina": (lgp.BASE, "")}
+    # sobre outro pilar, também não: o de baixo termina onde este começa
+    mezanino = g.e.pavimentos[1].id
+    cima = copy.deepcopy(q)
+    cima.id, cima.nome, cima.nasce_pavimento_id, cima.lances = "cima", "P99", mezanino, cima.lances[1:]
+    q.nasce_em, q.morre_pavimento_id, q.lances = el.APOIOS_PILAR[0], mezanino, q.lances[:1]
+    g.e.pilares.append(cima)
+    pes = {x.pecas[0]: (x.no, x.motivo.split(":")[0]) for x in lp.lugares(g.e) if len(x.pecas) == 1}
+    assert pes["cima"] == ("", "nasce em outro pilar") and pes[q.id] == (lgp.BASE, "")
+
+
 def test_emenda_de_duas_vigas_alinhadas(g):
     v = g.e.pavimentos[1].vigas[0]
     v.pontos = [(0.0, 0.0), (6.0, 0.0), (8.0, 0.0)]
@@ -203,6 +222,30 @@ def test_casos_que_governam():
     assert set(lp.casos_de_calculo({"N1": d}, RD)) == {"C1", "C3", "C4"}
     dois = lp.casos_de_calculo({"N1": demanda((0, 0, -100, 0, 50, 0)), "N2": demanda((0, 0, -120, 0, 30, 0))}, RD)
     assert dois == {"C1, N1": (0, 0, -100, 0, 50, 0), "C1, N2": (0, 0, -120, 0, 30, 0)}
+
+
+@pytest.mark.parametrize("forte, solta", [((-600, 0, 70, 0, 20, 0), (-40, 0, 69, 0, 19, 0)), ((-600, 0, 20, 0, 90, 0), (-20, 0, 19, 0, 89, 0)),
+                                          ((-300, 0, -60, 0, 60, 0), (0, 0, -59, 0, 59, 0)), ((-600, 0, 20, 90, 0, 20), (-20, 0, 19, 89, 0, 19))])
+def test_menos_compressao_nao_fica_coberta(forte, solta):
+    """A compressão alivia chumbadores e parafusos e dá o atrito da base: a combinação de menos compressão entra na conta mesmo com os outros
+    esforços um pouco menores."""
+    perfil = np.array([2907.0, 1357.0, 409.0, 145.0, 308.0, 145.0])          # kN e kN·m: W 250 × 73,0 com fy de 345 MPa
+    assert set(lp.casos_de_calculo({"N1": demanda(forte, solta)}, perfil)) == {"C1", "C2"}
+    # com a mesma compressão, o menor não acrescenta nada
+    assert set(lp.casos_de_calculo({"N1": demanda(forte, (forte[0], *solta[1:]))}, perfil)) == {"C1"}
+
+
+def test_menos_compressao_entra_entre_muitas():
+    """Chumbador a favor da segurança: braço de 0,40 m, T = |M|/0,40 − |N|/2. O maior T de 200 combinações está entre as escolhidas."""
+    sorte = np.random.default_rng(29)
+    v = np.zeros((200, 6))
+    v[:, 0], v[:, 2], v[:, 4] = sorte.uniform(-600, 0, 200), sorte.uniform(-70, 70, 200), sorte.uniform(-90, 90, 200)
+    casos = lp.casos_de_calculo({"N1": demanda(*v)}, np.array([2907.0, 1357.0, 409.0, 145.0, 308.0, 145.0]))
+    tracao = np.abs(v[:, 4]) / 0.40 + v[:, 0] / 2
+    escolhidos = [abs(c[4]) / 0.40 + c[0] / 2 for c in casos.values()]
+    assert max(escolhidos) >= 0.98 * tracao.max() and len(casos) <= 20
+    deslize = np.abs(v[:, 2]) + 0.3 * v[:, 0]                               # o que o atrito da base não segura
+    assert max(abs(c[2]) + 0.3 * c[0] for c in casos.values()) >= 0.98 * deslize.max()
 
 
 def test_grupos_pela_envoltoria():
@@ -318,10 +361,17 @@ def test_o_que_a_macro_nao_repete_nao_vai(g):
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),
         (entrada(lt.BASE, cortante="chave"), "placa de cisalhamento"),
-        (entrada(lt.TOPO, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992")]
+        (entrada(lt.TOPO, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992"),
+        # milímetro não vira polegada: 16 mm não é 5/8" (15,9) nem 22 mm é 7/8" (22,2)
+        (entrada(lt.TOPO, furos=lt.Furacao(16.0, posicoes=[(-50, 0), (50, 0)])), "M16"),
+        (entrada(lt.TOPO, furos=lt.Furacao(22.0, posicoes=[(-50, 0), (50, 0)])), "M22"),
+        (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0)], atrito=0.35)), "atrito"),
+        (entrada(lt.TOPO, fw=550.0), "eletrodo"),
+        (entrada(lt.SOLDADA, enrijecedores=2, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992")]
     for p, motivo in casos:
         with pytest.raises(il.NaoVaiAo3D, match=motivo):
             il.parametros(p)
+    il.parametros(entrada(lt.SOLDADA, enrijecedores=0, aco_chapa=gd.barra("x", W, "ASTM A992").aco))     # sem chapa, o aço dela não importa
 
 
 # --- importar -----------------------------------------------------------------------------------------------------------
@@ -535,6 +585,44 @@ def test_juntar_e_separar(g):
         lj.juntar(lida, [do_projeto(g, a.id), do_projeto(g, base.id)])
     with pytest.raises(LigacaoInvalida):
         lj.separar(lida, do_projeto(g, a.id), [q.pecas for q in do_projeto(g, a.id).lugares])
+
+
+def test_o_no_que_entra_traz_os_esforcos_dele(g):
+    """Juntar a uma ligação de esforços digitados não pode deixar «Pronta» com o nó mais carregado fora da conta."""
+    carregar(g, 40.0)
+    lida, barras = leitura(g), {b.id for b in g.e.barras_metalicas}
+    mesas = [q for q in lida.lugares if q.no == lgp.MESA]
+    leve, pesada = (next(q for q in mesas if (q.pecas[0] in barras) == k) for k in (False, True))
+    a, b = lj.nova(lida, [leve]), lj.nova(lida, [pesada], nomes=["LG1"])
+    a.origem, a.modelo, a.entrada["casos"] = lgp.DIGITADOS, "", {"meu": [0.0, 0.0, -5.0, 0.0, 3.0, 0.0]}
+    a.resultado = {"ok": True, "assinatura": lgp.assinatura(a.entrada)}
+    g.h.executar(lgp.guardar(g.e, [a, b]))
+    y = lj.juntar(lida, [do_projeto(g, a.id), do_projeto(g, b.id)])
+    casos = list(y.entrada["casos"].values())
+    assert y.origem == lgp.DIGITADOS and a.entrada["casos"]["meu"] in casos and all(c in casos for c in b.entrada["casos"].values())
+    assert il.situacao(g.e, y, "m1").nome == il.A_DIMENSIONAR
+    # os digitados na que entra também vão, e a ligação deixa de seguir o pórtico
+    z = lj.juntar(lida, [do_projeto(g, b.id), do_projeto(g, a.id)])
+    assert z.origem == lgp.DIGITADOS and [0.0, 0.0, -5.0, 0.0, 3.0, 0.0] in z.entrada["casos"].values()
+    # sem o pórtico não há o que ler: recusa
+    from estructo.aco.ligacao_mef import LigacaoInvalida
+    sem = lj.Leitura(g.projeto, g.e, lida.lugares, None, "m1")
+    with pytest.raises(LigacaoInvalida, match="esforços dos nós que entram"):
+        lj.juntar(sem, [do_projeto(g, a.id), do_projeto(g, b.id)])
+
+
+def test_trocar_o_aco_nos_criterios_desatualiza(g):
+    lida = leitura(g)
+    x = lj.nova(lida, [q for q in lida.lugares if q.no == lgp.MESA][:1])
+    x.resultado = {"ok": True, "assinatura": lgp.assinatura(x.entrada)}
+    x.origem = lgp.DIGITADOS                                                # nem esta escapa: o aço não vem dos esforços
+    g.h.executar(lgp.guardar(g.e, x))
+    assert il.situacao(g.e, x, "m1", g.projeto).nome == il.PRONTA
+    next(c for c in g.projeto.criterios if c.chave == "metalicas_perfil_w" and c.alvo == g.e.id).valor = "ASTM A36"
+    s = il.situacao(g.e, x, "m1", g.projeto)
+    assert s.nome == il.DESATUALIZADA and "ASTM A36" in s.motivo and il.importar(g.e, modelo="m1", projeto=g.projeto).diferenca is None
+    y = lj.reler(leitura(g), x)
+    assert {y.entrada[k]["aco"] for k in ("viga", "pilar")} == {"ASTM A36"} and il.situacao(g.e, y, "m1", g.projeto).nome == il.A_DIMENSIONAR
 
 
 def test_viga_dos_dois_lados_do_pilar(g):

@@ -170,7 +170,7 @@ class ControleLigacoes(QObject):
         if not e.ligacoes_projeto:
             self.avisar("O projeto ainda não tem ligações dimensionadas. Comece pela lista «Ligações do projeto».")
             return False
-        r = il.importar(e, ids, self.chave())
+        r = il.importar(e, ids, self.chave(), self.j.projeto)
         feito = r.diferenca is not None and self.executar(r.diferenca)
         partes = []
         if feito:
@@ -189,7 +189,7 @@ class ControleLigacoes(QObject):
         from estructo_ui.janelas import em_segundo_plano
         e = self.edificio
         quais = [copy.deepcopy(x) for x in e.ligacoes_projeto if (ids is None or x.id in ids) and x.origem != lgp.DE_EXEMPLO
-                 and il.situacao(e, x).nome == il.A_DIMENSIONAR]
+                 and il.situacao(e, x, self.chave(), self.j.projeto).nome == il.A_DIMENSIONAR]
         if not quais:
             self.avisar("Não há ligação com esforços esperando cálculo.")
             return 0

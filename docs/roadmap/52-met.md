@@ -106,7 +106,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   ok visual
 - [x] MET.28 Macros de ligação na vista de trabalho: placa de base, chapa de topo, chapa simples na alma, emendas, chapa de nó e enrijecedores,
   com os perfis cortados e refeitas sozinhas (pedido do Eng. Rodrigo, 25/12/2026; D-3203 e D-3204). Pronto com ok visual
-- [ ] MET.29 Ligações do projeto: criar a de qualquer nó, com os perfis e os esforços do pórtico já na calculadora; grupos sugeridos de nós de mesmos perfis e
+- [x] MET.29 Ligações do projeto: criar a de qualquer nó, com os perfis e os esforços do pórtico já na calculadora; grupos sugeridos de nós de mesmos perfis e
   esforços parecidos, com um detalhe só; «Importar ligações» para o 3D (pedido do Eng. Rodrigo, 25/12/2026; D-3260 a D-3263)
 - [ ] MET.29b Vigas dos dois lados do pilar na mesma conta (D-3262); viga na alma do pilar e viga em viga na calculadora ligada ao projeto
 - [ ] MET.29c Ajustar sozinho o detalhe sugerido que não atende: engrossar chapa, solda e parafuso até passar

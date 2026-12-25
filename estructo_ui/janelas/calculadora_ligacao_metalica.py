@@ -137,6 +137,7 @@ def _lista(v) -> str:
 
 
 class CalculadoraLigacaoMetalica(QWidget):
+    vai_calcular = Signal()
     calculada = Signal(object)                                # o resultado
     redesenhada = Signal()                                    # a entrada mudou e a prévia já é dela
 
@@ -1048,6 +1049,7 @@ class CalculadoraLigacaoMetalica(QWidget):
     def calcular(self) -> bool:
         from estructo_ui.janelas import em_segundo_plano
         self._espera.stop()
+        self.vai_calcular.emit()
         try:
             g = self.ligacao()
             n = len(g.casos)

@@ -76,9 +76,12 @@ def dos_dois_lados(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     if x.no != lgp.MESA:
         return False
     meus = {tuple(q.pecas) for q in x.lugares}
-    pontas = [(y.pecas, y.pecas[1], np.array(p.o), np.array(p.X)) for y in leitura.lugares if y.no == lgp.MESA for p in y.pontas]
-    return any(a in meus and pilar == outro and float(X @ Y) < -0.9 and abs(float((o - q)[2])) < DO_NO / 2
-               for a, pilar, o, X in pontas for _b, outro, q, Y in pontas)
+    no_pilar: dict[str, list] = {}
+    for y in leitura.lugares:
+        if y.no == lgp.MESA:
+            no_pilar.setdefault(y.pecas[1], []).extend((y.pecas, p) for p in y.pontas)
+    return any(a in meus and sum(c * d for c, d in zip(p.X, q.X)) < -0.9 and abs(p.o[2] - q.o[2]) < DO_NO / 2
+               for pontas in no_pilar.values() for a, p in pontas for _b, q in pontas)
 
 
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
@@ -177,18 +180,49 @@ def parecidos(leitura: Leitura, x: lgp.LigacaoDeProjeto, tolerancia: float = lp.
 
 
 def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.LigacaoDeProjeto:
-    """`x` com estes lugares (listas de ids) e os casos deles. O detalhe não muda; o resultado só vale se os casos forem os mesmos."""
+    """`x` com estes lugares (listas de ids) e os casos deles. O detalhe não muda; o resultado só vale se os casos forem os mesmos. O nó que entra
+    traz sempre os esforços dele: na ligação de esforços digitados, eles se somam aos digitados."""
     y = copy.deepcopy(x)
     macros = {tuple(q.pecas): q.macro for z in (*leitura.edificio.ligacoes_projeto, x) for q in z.lugares}
     y.lugares = [lgp.LugarDaLigacao(list(q), macros.get(tuple(q), "")) for q in listas]
-    return reler(leitura, y)
+    z = reler(leitura, y)
+    antigos = {tuple(q.pecas) for q in x.lugares}
+    novos = [tuple(q) for q in listas if tuple(q) not in antigos]
+    if not novos or x.origem == lgp.DE_EXEMPLO:
+        return z
+    todos = leitura.por_pecas()
+    principal = z.entrada["pilar" if z.no == lgp.BASE else "viga"]
+    quais = novos if x.origem == lgp.DIGITADOS else [tuple(q.pecas) for q in z.lugares]
+    casos = _casos(leitura, [todos[q] for q in quais], principal["perfil"], principal["aco"])
+    if not casos:
+        raise lm.LigacaoInvalida(f"{x.nome}: não li no pórtico os esforços dos nós que entram")
+    if x.origem == lgp.DIGITADOS:
+        _somar_casos(z.entrada, casos)
+    return z
+
+
+def _somar_casos(entrada: dict, casos: dict) -> None:
+    ja = {tuple(round(float(c), 3) for c in v) for v in entrada["casos"].values()}
+    for nome, v in casos.items():
+        if tuple(round(float(c), 3) for c in v) in ja:
+            continue
+        titulo, k = nome, 2
+        while titulo in entrada["casos"]:
+            titulo, k = f"{nome} ({k})", k + 1
+        entrada["casos"][titulo] = list(v)
 
 
 def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.LigacaoDeProjeto:
-    """Todas com o detalhe da primeira."""
+    """Todas com o detalhe da primeira e os esforços de todas, também os digitados nas outras."""
     if len({(x.no, _perfis(x)) for x in ligacoes}) != 1:
         raise lm.LigacaoInvalida("só se juntam ligações do mesmo tipo de nó e com os mesmos perfis")
-    return com_lugares(leitura, ligacoes[0], [q.pecas for x in ligacoes for q in x.lugares])
+    y = com_lugares(leitura, ligacoes[0], [q.pecas for x in ligacoes for q in x.lugares])
+    if y.origem != lgp.DE_EXEMPLO:
+        for x in ligacoes[1:]:
+            if x.origem == lgp.DIGITADOS:
+                _somar_casos(y.entrada, x.entrada["casos"])
+                y.origem, y.modelo = lgp.DIGITADOS, ""
+    return y
 
 
 def separar(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> list[lgp.LigacaoDeProjeto]:
@@ -217,7 +251,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
         raise lm.LigacaoInvalida(f"{x.nome}: os nós não têm mais os mesmos perfis. Separe os que mudaram")
     entrada = copy.deepcopy(y.entrada)
     for chave, perfil in zip(("viga", "pilar"), lugares[0].perfis):
-        if perfil and entrada.get(chave) and entrada[chave]["perfil"] != perfil:
+        if perfil and entrada.get(chave):
             entrada[chave] = {**entrada[chave], "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}
     if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
         principal = entrada["pilar" if y.no == lgp.BASE else "viga"]
@@ -226,6 +260,8 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
             if not _mesmos(casos, entrada.get("casos", {})):
                 entrada["casos"] = {k: list(v) for k, v in casos.items()}
             y.origem, y.modelo = lgp.DO_PORTICO, leitura.modelo
+        elif y.origem == lgp.DO_PORTICO:
+            y.modelo, y.resultado = "", None         # sem esforços para ler, o resultado antigo não vale mais
     y.entrada = entrada
     return y
 

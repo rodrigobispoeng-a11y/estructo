@@ -187,6 +187,97 @@ def test_fechar_com_mudanca_pergunta(j, qtbot, monkeypatch):
     assert outra is not aberta and outra.calc.t_chapa.value() == antes + 3
 
 
+def _abrir(j, no: str):
+    """A primeira ligação sugerida desse tipo de nó, aberta na calculadora com o cálculo trocado por um que aprova."""
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = next(q for q in edificio(j).ligacoes_projeto if q.no == no)
+    return x, j.ligacoes.abrir(x.id)
+
+
+def _trocar_casos(j, x, casos: dict, **mudar) -> None:
+    y = lj.copy.deepcopy(j.ligacoes.ligacao(x.id))
+    y.entrada["casos"] = casos
+    for k, v in mudar.items():
+        setattr(y, k, v)
+    assert j.ligacoes.guardar(y)
+
+
+def test_esforcos_novos_entram_na_calculadora_que_esta_sendo_editada(j, qtbot, monkeypatch):
+    """Editar a chapa e, antes de calcular, atualizar os esforços do projeto: a tela calcula com os novos, e a edição fica."""
+    from estructo.aco import ligacao_mef as lm
+    x, aberta = _abrir(j, lgp.MESA)
+    calc = aberta.calc
+    monkeypatch.setattr(lm, "calcular", lambda g, avanco=None: _aprovado(g))
+    monkeypatch.setattr(calc, "_mostrar", lambda r: setattr(calc, "resultado", r))
+    calc.t_chapa.setValue(calc.t_chapa.value() + 6)
+    chapa, novos = calc.t_chapa.value(), {"ELU novo": [1.25, 0.0, -91.0, 0.0, 47.0, 0.0]}
+    _trocar_casos(j, x, novos)
+    qtbot.waitUntil(lambda: aberta.entrada()["casos"] == novos)
+    assert calc.t_chapa.value() == chapa and aberta.mudada
+    assert calc.calcular()
+    y = j.ligacoes.ligacao(x.id)
+    assert y.entrada["casos"] == novos and y.entrada["t_chapa"] == chapa and y.origem == lgp.DO_PORTICO and y.resultado["ok"]
+    # os que o usuário digitou na tela não se perdem, e a ligação passa a ser de esforços digitados
+    calc.casos.item(0, 3).setText("-9,9")
+    _trocar_casos(j, x, {"ELU outro": [0.0, 0.0, -120.0, 0.0, 60.0, 0.0]})
+    assert calc.calcular()
+    y = j.ligacoes.ligacao(x.id)
+    assert [c[2] for c in y.entrada["casos"].values()] == [pytest.approx(-9.9 * 9.80665)] and y.origem == lgp.DIGITADOS
+
+
+def test_calcular_usa_os_esforcos_de_agora(j, qtbot, monkeypatch):
+    """Calcular logo depois de o projeto mudar usa os esforços novos; os que mudam durante o cálculo não ficam com o resultado dos velhos."""
+    from estructo.aco import ligacao_mef as lm
+    x, aberta = _abrir(j, lgp.MESA)
+    usados, durante = [], []
+
+    def calcular(g, avanco=None):
+        usados.append(list(g.casos))
+        return _aprovado(g)
+    monkeypatch.setattr(lm, "calcular", calcular)
+    monkeypatch.setattr(aberta.calc, "_mostrar", lambda r: durante and _trocar_casos(j, x, durante.pop()))
+    _trocar_casos(j, x, {"ELU novo": [0.0, 0.0, -91.0, 0.0, 47.0, 0.0]})
+    aberta.calc.calcular()
+    y = j.ligacoes.ligacao(x.id)
+    assert usados == [["ELU novo"]] and y.resultado["ok"] and y.resultado["assinatura"] == lgp.assinatura(y.entrada)
+    durante.append({"ELU maior": [0.0, 0.0, -200.0, 0.0, 90.0, 0.0]})
+    aberta.calc.calcular()
+    y = j.ligacoes.ligacao(x.id)
+    assert list(y.entrada["casos"]) == ["ELU maior"] and y.resultado.get("assinatura") != lgp.assinatura(y.entrada)
+    assert "calcule de novo" in aberta.calc.faixa.texto.text() and not aberta.importar_bt.isEnabled()
+
+
+def test_ligacao_apagada_com_a_calculadora_aberta_nao_volta(j, qtbot, monkeypatch):
+    from estructo.aco import ligacao_mef as lm
+    x, aberta = _abrir(j, lgp.MESA)
+    monkeypatch.setattr(lm, "calcular", lambda g, avanco=None: _aprovado(g))
+    monkeypatch.setattr(aberta.calc, "_mostrar", lambda r: setattr(aberta.calc, "resultado", r))
+    j.ligacoes.guardar([], apagar=[x.id])
+    aberta.calc.calcular()
+    assert j.ligacoes.ligacao(x.id) is None and "saiu do projeto" in aberta.calc.faixa.texto.text()
+
+
+def test_ligacao_que_nao_se_le_nao_se_calcula(j, qtbot):
+    x, aberta = _abrir(j, lgp.BASE)
+    aberta.calc.close()
+    y = lj.copy.deepcopy(j.ligacoes.ligacao(x.id))
+    y.entrada["aco_chapa"] = "aço que não existe"
+    assert j.ligacoes.guardar(y)
+    aberta = j.ligacoes.abrir(x.id)
+    calc = aberta.calc
+    assert "não se lê" in calc.faixa.texto.text()
+    assert not (calc.calcular_bt.isEnabled() or aberta.guardar_bt.isEnabled() or aberta.importar_bt.isEnabled())
+    calc.t_chapa.setValue(calc.t_chapa.value() + 6)
+    assert not aberta.importar() and j.ligacoes.ligacao(x.id).entrada == y.entrada and calc.close()
+
+
+def test_a_lista_avisa_a_viga_dos_dois_lados(j, qtbot):
+    lista = j.ligacoes.abrir_lista()
+    lista.sugerir_bt.click()
+    qtbot.waitUntil(lambda: not lista.nota.isHidden())
+    assert "dos dois lados do pilar" in lista.nota.text()
+
+
 def test_casos_digitados_mudam_a_origem(j, qtbot):
     lista = j.ligacoes.abrir_lista()
     lista.sugerir_bt.click()

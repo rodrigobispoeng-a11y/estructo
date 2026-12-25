@@ -78,6 +78,8 @@ class JanelaLigacoesDoProjeto(QWidget):
         linha.addStretch(1)
         self.aviso = QLabel(wordWrap=True)
         pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
+        self.nota = QLabel(wordWrap=True)              # D-3262
+        pintar(self.nota, lambda: f"color:{CORES.ambar};")
         corpo = QWidget()
         coluna = QVBoxLayout(corpo)
         coluna.setContentsMargins(12, 10, 12, 10)
@@ -86,6 +88,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         coluna.addWidget(self.vazia)
         coluna.addWidget(t, 1)
         coluna.addLayout(linha)
+        coluna.addWidget(self.nota)
         coluna.addWidget(self.aviso)
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -111,7 +114,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         ocupados, contas = set(), {}
         por_pecas = lida.por_pecas()
         for x in e.ligacoes_projeto:
-            s = il.situacao(e, x, chave)
+            s = il.situacao(e, x, chave, self.controle.j.projeto)
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
@@ -155,6 +158,10 @@ class JanelaLigacoesDoProjeto(QWidget):
             (il.A_DIMENSIONAR, "a dimensionar", "a dimensionar"), (il.DESATUALIZADA, "desatualizada", "desatualizadas"),
             (il.NAO_ATENDE, "não atende", "não atendem"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
+        lados = [x.nome for x in e.ligacoes_projeto if lj.dos_dois_lados(lida, x)]
+        self.nota.setText(f"{', '.join(lados)}: há viga dos dois lados do pilar. Cada lado é conferido sozinho; confira à parte o painel da alma do "
+                          "pilar com os dois momentos juntos." if lados else "")
+        self.nota.setVisible(bool(lados))
         self.importar_bt.setEnabled(contas.get(il.PRONTA, 0) > 0)
         self.botoes["calcular"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) > 0)
         self._ligar_botoes()

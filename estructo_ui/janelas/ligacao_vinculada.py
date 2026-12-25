@@ -31,7 +31,8 @@ class LigacaoVinculada(QObject):
         super().__init__(c)
         c.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)     # a vista 3D dela não reabre
         self.controle, self.x = controle, copy.deepcopy(x)
-        self.mensagem, self._dois_lados = "", False
+        self.mensagem, self._dois_lados, self.ilegivel = "", False, ""
+        self._em_calculo: dict | None = None
         for i in reversed(range(c.tipo.count())):
             if c.tipo.itemData(i) not in lp.TIPOS_DO_NO[x.no]:
                 c.tipo.blockSignals(True)
@@ -51,6 +52,7 @@ class LigacaoVinculada(QObject):
             c.cabecalho.adicionar_acao(b)
         self.parecidos_bt.hide()
         c.pode_fechar = self.pode_fechar
+        c.vai_calcular.connect(self._vai_calcular)
         c.calculada.connect(self._calculada)
         c.redesenhada.connect(self._redesenhada)
         controle.mudou.connect(self.modelo_mudou)
@@ -66,8 +68,9 @@ class LigacaoVinculada(QObject):
         self.calc.nome.setText(self.x.nome)
         try:
             self.calc.abrir_dados(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO), self.x.origem == lgp.DE_EXEMPLO)
+            self.ilegivel = ""
         except LigacaoInvalida as erro:
-            self.mensagem = f"{erro}."
+            self.ilegivel = str(erro)
         self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
         self.calc.atualizar_previa()
         r = self.x.resultado
@@ -75,6 +78,16 @@ class LigacaoVinculada(QObject):
             self.calc.estado.definir(DESATUALIZADO, f"calculada antes: {'atende' if r['ok'] else 'não atende'}, com "
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
+
+    def _trocar_casos(self) -> None:
+        """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam."""
+        e = self.entrada()
+        if e is None or self._partida is None or e["casos"] != self._partida["casos"]:
+            return
+        self.calc.escrever_casos({k: tuple(v) for k, v in self.x.entrada["casos"].items()})
+        self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
+        self._partida = {**self._partida, "casos": self.entrada()["casos"]}
+        self.calc._entrada_mudou()  # noqa: SLF001
 
     def entrada(self) -> dict | None:
         """A dos campos; None quando algum não se lê."""
@@ -95,7 +108,7 @@ class LigacaoVinculada(QObject):
             return None
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
-            if e.get("casos") != (self._partida or {}).get("casos"):
+            if e.get("casos") != self.x.entrada.get("casos"):
                 y.origem, y.modelo = lgp.DIGITADOS, ""
             y.entrada = e
         if resultado is not None:
@@ -111,12 +124,28 @@ class LigacaoVinculada(QObject):
         return True
 
     # --- os botões --------------------------------------------------------------------------------------------------------
+    def _vai_calcular(self) -> None:
+        """A entrada do cálculo é a dos campos de agora, já com o que mudou no projeto."""
+        if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
+            self._sincronizar()
+        self._em_calculo = self.entrada()
+
     def _calculada(self, r) -> None:
-        self._gravar(self._pronta(lj.resumo(self.entrada(), r)), f"Dimensionar {self.x.nome}")
+        if self.controle.ligacao(self.x.id) is None or self.ilegivel:
+            self.mostrar()
+            return
+        self._sincronizar()
+        e = self.entrada()
+        if e != self._em_calculo:                           # a entrada mudou enquanto o cálculo corria: o resultado é da anterior
+            self.mensagem = "O projeto mudou enquanto a ligação era calculada: calcule de novo."
+            self.mostrar()
+            return
+        self._gravar(self._pronta(lj.resumo(e, r)), f"Dimensionar {self.x.nome}")
         self.mensagem = ""
         self.mostrar()
 
     def guardar(self) -> bool:
+        self._sincronizar()
         y = self._pronta()
         if y is None:
             self.mensagem = "Corrija a entrada antes de guardar."
@@ -184,6 +213,12 @@ class LigacaoVinculada(QObject):
         if not existe:
             c.faixa.texto.setText(f"{self.x.nome} saiu do projeto: o cálculo continua aqui, sem vínculo com o modelo.")
             return
+        self.calc.calcular_bt.setEnabled(not self.ilegivel)
+        if self.ilegivel:
+            for b in (self.guardar_bt, self.importar_bt, self.parecidos_bt):
+                b.setEnabled(False)
+            c.faixa.texto.setText(f"<b>{self.x.nome}</b>: {self.ilegivel}. Apague-a na lista e crie de novo.")
+            return
         nomes = lj.nomes_dos_lugares(e, [q.pecas for q in self.x.lugares])
         nos = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
         y = self._pronta()
@@ -194,7 +229,7 @@ class LigacaoVinculada(QObject):
         else:
             try:
                 il.parametros(gd.ler(y.entrada))
-                s = il.situacao(e, y, self.controle.chave())
+                s = il.situacao(e, y, self.controle.chave(), self.controle.j.projeto)
                 pode = s.nome == il.PRONTA
                 texto.append("No 3D com este detalhe." if s.nome == il.NO_3D else "Pronta para o 3D." if pode else
                              f"{s.nome}: {s.motivo}.")
@@ -209,18 +244,26 @@ class LigacaoVinculada(QObject):
         c.faixa.texto.setText(texto[0] + "<br>" + " ".join(texto[1:]))
 
     def modelo_mudou(self) -> None:
-        """Desfeita, refeita ou mudada na lista: os campos seguem o projeto, se ninguém estava editando."""
         if not self._ligado or not shiboken6.isValid(self.calc):
             return
+        self._sincronizar()
+        self.mostrar()
+        if self.controle.ligacao(self.x.id) is not None:
+            self._ver_parecidos()
+
+    def _sincronizar(self) -> None:
+        """Desfeita, refeita ou mudada na lista: os campos seguem o projeto. A edição em curso fica, com os esforços novos."""
         atual = self.controle.ligacao(self.x.id)
         if atual is not None and atual != self.x:
-            nova, editando = atual.entrada != self.x.entrada or atual.resultado != self.x.resultado, self.mudada
+            antes, editando = self.x.entrada, self.mudada
+            nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            if nova and not editando:
+            if any(atual.entrada.get(c) != antes.get(c) for c in ("viga", "pilar")):
+                self._carregar()                            # outro perfil ou aço: a edição não vale mais
+            elif nova and not editando:
                 self._carregar()
-        self.mostrar()
-        if atual is not None:
-            self._ver_parecidos()
+            elif atual.entrada.get("casos") != antes.get("casos"):
+                self._trocar_casos()
 
     def perguntar(self) -> str:
         r = QMessageBox.question(self.calc, self.x.nome, f"Guardar no projeto as mudanças de {self.x.nome}?",
@@ -228,7 +271,7 @@ class LigacaoVinculada(QObject):
         return {QMessageBox.StandardButton.Save: "guardar", QMessageBox.StandardButton.Discard: "descartar"}.get(r, "cancelar")
 
     def pode_fechar(self) -> bool:
-        if not self._ligado or self.controle.ligacao(self.x.id) is None or not self.mudada:
+        if not self._ligado or self.ilegivel or self.controle.ligacao(self.x.id) is None or not self.mudada:
             return True
         resposta = self.perguntar()
         return resposta == "descartar" or resposta == "guardar" and self.guardar()

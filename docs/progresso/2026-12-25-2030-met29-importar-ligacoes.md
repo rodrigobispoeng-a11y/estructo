@@ -16,4 +16,8 @@ Dúvidas: D-3260 (esforços e combinações), D-3261 (grupos), D-3262 (viga dos 
 Testes: `tests/test_ligacoes_do_projeto_met29.py` (esforços contra viga biapoiada e balanço à mão, grupos, medidas de chapas e furos no 3D) e `tests/test_ligacoes_do_projeto_tela_met29.py`.
 Capturas: `tools/bench/capturar_met29.py`.
 
+Revisão independente: reprovou a primeira versão. Corrigido, com teste para cada ponto: a combinação de menos compressão saía da conta; juntar um nó a uma ligação de esforços digitados a deixava
+«Pronta» sem os esforços dele; a calculadora aberta não recebia os esforços novos; trocar o aço nos critérios não desatualizava; pilar que nasce em viga, laje ou outro pilar ganhava placa de base;
+parafuso de 16 mm virava 5/8"; parafuso por atrito ia ao 3D como comum.
+
 Pendências: MET.29b e MET.29c no roadmap.

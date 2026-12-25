@@ -15,6 +15,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
+from estructo.aplicacoes.ligacoes_do_portico import aco_do_perfil
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -24,7 +25,9 @@ MACRO = {lt.TOPO: lgm.TOPO, lt.SOLDADA: lgm.VIGA_SOLDADA, lt.CHAPA_SIMPLES: lgm.
 CHUMBADOR = {anc.NBR8800: ps.COM_PLACA, anc.GANCHO: ps.GANCHO, anc.PARABOLT: ps.PARABOLT, anc.QUIMICO: ps.QUIMICO}
 ACO_DO_CHUMBADOR = {"CA-50 nervurado": "CA-50"}
 RAIZ2 = 2 ** 0.5
+FW_DO_3D = lig.ELETRODOS["E70"]
 MM = 0.05                        # mm: diferença que não é diferença
+MESMA_BITOLA = 0.06              # mm: 16 mm não é 5/8"
 
 A_DIMENSIONAR, NAO_ATENDE, DESATUALIZADA, PRONTA, NO_3D = "A dimensionar", "Não atende", "Desatualizada", "Pronta para importar", "No 3D"
 
@@ -38,13 +41,17 @@ def parametros(p: lt.Parametros) -> dict:
     """Os parâmetros da macro para o detalhe calculado; `NaoVaiAo3D` com o motivo."""
     if p.tipo not in MACRO:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
-    if p.tipo != lt.SOLDADA and p.aco_chapa.nome not in lgm.ACOS:
+    if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
+    if p.tipo not in (lt.SOLDADA, lt.BASE) and p.furos.atrito > 0:
+        raise NaoVaiAo3D("o parafuso por atrito, com protensão, ainda não se distingue do normal no 3D")
+    if p.fw > FW_DO_3D:
+        raise NaoVaiAo3D("a solda do 3D é E70, e o cálculo usou eletrodo mais forte")
     return {**lgm.padroes(MACRO[p.tipo]), **_DO_TIPO[p.tipo](p)}
 
 
 def _diametro(d: float) -> str:
-    nome = next((n for n, (x, _f, _r) in PARAFUSOS.items() if abs(x - d) < 0.3), "")
+    nome = next((n for n, (x, _f, _r) in PARAFUSOS.items() if abs(x - d) < MESMA_BITOLA), "")
     if not nome:
         texto = f"M{d:g}" if d == int(d) else f"{d:g} mm".replace(".", ",")
         raise NaoVaiAo3D(f"o diâmetro {texto} não está na série em polegadas do 3D")
@@ -197,8 +204,9 @@ def perfis_do_lugar(edificio, x: lgp.LigacaoDeProjeto, lugar) -> str:
     return ""
 
 
-def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "") -> Situacao:
-    """Onde a ligação está, do dimensionamento ao 3D. `modelo`: a chave do pórtico de agora, para saber se os esforços lidos ainda valem."""
+def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None) -> Situacao:
+    """Onde a ligação está, do dimensionamento ao 3D. `modelo`: a chave do pórtico de agora, para saber se os esforços lidos ainda valem.
+    `projeto`: para conferir o aço dos perfis, que é critério."""
     if x.origem == lgp.DE_EXEMPLO:
         return Situacao(A_DIMENSIONAR, "faltam os esforços: os da calculadora são de exemplo")
     if not x.resultado or x.resultado.get("assinatura") != lgp.assinatura(x.entrada):
@@ -206,6 +214,9 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "") -> Situacao:
     for q in x.lugares:
         if mudou := perfis_do_lugar(edificio, x, q):
             return Situacao(DESATUALIZADA, mudou)
+    for q in (x.entrada.get("viga"), x.entrada.get("pilar")) if projeto is not None else ():
+        if q and (aco := aco_do_perfil(projeto, edificio, q["perfil"])) != q["aco"]:
+            return Situacao(DESATUALIZADA, f"o aço de {q['perfil']} agora é {aco}")
     if modelo and x.origem == lgp.DO_PORTICO and x.modelo != modelo:
         return Situacao(DESATUALIZADA, "o modelo mudou depois da leitura dos esforços")
     if not x.resultado.get("ok"):
@@ -231,7 +242,7 @@ class Importacao:
     em_dia: list[str] = field(default_factory=list)
 
 
-def importar(edificio, ids=None, modelo: str = "") -> Importacao:
+def importar(edificio, ids=None, modelo: str = "", projeto=None) -> Importacao:
     """A diferença, desfeita de uma vez, que põe no 3D as ligações que atendem (todas ou só as de `ids`) e anota nelas a macro de cada lugar."""
     from estructo.modelo import comandos as cm
     r, novas, dono = Importacao(), [], {}
@@ -239,7 +250,7 @@ def importar(edificio, ids=None, modelo: str = "") -> Importacao:
     nomes: list[str] = []
     quais = [x for x in edificio.ligacoes_projeto if ids is None or x.id in set(ids)]
     for x in quais:
-        s = situacao(edificio, x, modelo)
+        s = situacao(edificio, x, modelo, projeto)
         if s.nome == NO_3D:
             r.em_dia.append(x.nome)
             continue
@@ -294,4 +305,4 @@ def _nomes(edificio, pecas) -> str:
     return " com ".join(todas[i][1].nome for i in pecas if i in todas)
 
 
-BITOLAS = tuple(d for d in lig.DIAMETROS if any(abs(x - d) < 0.3 for x, _f, _r in PARAFUSOS.values()))          # mm, as que o 3D conhece
+BITOLAS = tuple(d for d in lig.DIAMETROS if any(abs(x - d) < MESMA_BITOLA for x, _f, _r in PARAFUSOS.values()))          # mm, as que o 3D conhece

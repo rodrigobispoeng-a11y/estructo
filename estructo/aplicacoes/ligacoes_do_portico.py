@@ -22,6 +22,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.elementos import APOIOS_PILAR
 
 GAMA = 1.10                      # γa1 da NBR 8800, só para medir o esforço em relação ao perfil
 TORTA = 0.02                     # tangente: a viga mais inclinada que isto não é a da calculadora
@@ -72,7 +73,7 @@ def lugares(edificio) -> list[Lugar]:
         baixo, alto = (np.array([caixas[i][k] for i in ids]).reshape(-1, 3) for k in (0, 1))
         for i in ids:
             if todas[i][0] == ps.PILAR:
-                saida.append(_pe(edificio, i))
+                saida.append(_pe(edificio, i, todas))
         apoiados: list[tuple[str, np.ndarray]] = []
         pares = []
         for a, i in enumerate(ids):
@@ -109,11 +110,27 @@ def _de_i(nome: str) -> bool:
     return pf.perfil(nome).forma == "I"
 
 
-def _pe(edificio, i: str) -> Lugar:
+def _pe(edificio, i: str, todas) -> Lugar:
     q, pe, fora = min(((q, p, n) for q in _obra(edificio, lgm.BASE, [i]).de[i] for p, n in gl._pontas(q)), key=lambda t: t[1][2])  # noqa: SLF001
     motivo = "" if _de_i(q.nome) and fora[2] < -0.9999 else f"base de {q.nome}: a calculadora só tem perfil I ou H a prumo"
+    motivo = _sem_bloco(todas[i][1], pe, todas) or motivo
     ponta = _ponta(i, pe, np.array([0.0, 0.0, 1.0]), q.R[:, 2])                      # N, Vy e Vz da base: para cima, nas mesas e na alma
     return Lugar((i,), "" if motivo else lgp.BASE, _t(pe), ("", q.nome), (ponta,), motivo)
+
+
+def _sem_bloco(pilar, pe, todas) -> str:
+    """Por que o pé não é placa de base sobre concreto no solo; vazio quando é."""
+    nasce = pilar.nasce_em
+    if nasce in ("Viga", "Laje"):
+        return f"nasce em {nasce.lower()}: a calculadora só tem base sobre bloco de concreto"
+    if nasce == APOIOS_PILAR[3] and any(t == ps.PILAR and p is not pilar and _termina_em(gl._LIDAS.por_id.get(i) or (), pe)  # noqa: SLF001
+                                        for i, (t, p) in todas.items()):
+        return "nasce em outro pilar: a calculadora só tem base sobre bloco de concreto"
+    return ""
+
+
+def _termina_em(lidas, pe) -> bool:
+    return any(math.dist(p, pe) < 0.5 and n[2] > 0.9 for q in lidas for p, n in gl._pontas(q))  # noqa: SLF001
 
 
 def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
@@ -250,7 +267,8 @@ def resistencias(perfil: str, fy: float) -> np.ndarray:
 
 def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float = 0.005) -> dict[str, tuple[float, ...]]:
     """Os casos que governam, entre todas as combinações e lugares: os extremos de cada esforço e das somas que carregam as mesas e os parafusos.
-    Sai o caso que outro cobre em todos os esforços, com o mesmo sinal."""
+    Sai o caso que outro cobre em todos os esforços, com o mesmo sinal; na compressão, só o de mesma compressão, porque ela alivia parafusos e
+    chumbadores."""
     quem = [(lugar, nome) for lugar, d in demandas.items() for nome in d.nomes]
     if not quem:
         return {}
@@ -260,7 +278,9 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     alvos = [sinal * c for c in (n, vy, vz, mx, my, mz) for sinal in (1, -1)]
     alvos += [sn * n + sm * my for sn in (1, -1) for sm in (1, -1)]                                        # as mesas
     alvos += [np.abs(u).sum(axis=1), np.abs(vz) + np.maximum(my, 0), np.abs(vz) + np.maximum(-my, 0), np.abs(vz) + np.maximum(n, 0),
-              np.abs(n) + np.abs(my) + np.abs(mz)]
+              np.abs(n) + np.abs(my) + np.abs(mz), n + np.abs(mz), n + np.abs(my) + np.abs(mz)]
+    corte = np.hypot(v[:, 1], v[:, 2])               # kN: com pouca compressão falta atrito na base, e o parafuso não se alivia
+    alvos += [corte / rd[2] + n, (corte + 0.3 * v[:, 0]) / rd[2], np.where(corte > minimo * rd[2], corte / np.maximum(-v[:, 0], 1.0), 0.0)]
     achados = list(dict.fromkeys(int(a.argmax()) for a in alvos if a.max() > minimo))
     if not achados:
         achados = [int(np.abs(u).sum(axis=1).argmax())]
@@ -281,6 +301,8 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
 
 
 def _cobre(maior: np.ndarray, menor: np.ndarray, folga: float) -> bool:
+    if maior[0] < 0 and menor[0] > maior[0] + folga:
+        return False
     return bool(np.all((np.abs(menor) <= folga) | (np.sign(menor) == np.sign(maior)) & (np.abs(menor) <= np.abs(maior) + folga)))
 
 

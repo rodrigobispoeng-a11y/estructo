@@ -219,6 +219,7 @@ static class Executor
         Solid solido = p.GetSolid();
         d["minimo"] = P(solido.MinimumPoint);
         d["maximo"] = P(solido.MaximumPoint);
+        d["volume"] = Medida(p, "VOLUME");
         d["centro"] = new[] { Medida(p, "COG_X"), Medida(p, "COG_Y"), Medida(p, "COG_Z") };
         var linha = new List<object>();
         foreach (Point q in p.GetCenterLine(false)) linha.Add(P(q));
@@ -470,7 +471,9 @@ static class Executor
                 p.SetUserProperty(PAV, S(d, "pavimento"));
                 object[] b2 = L(d, "base");
                 if (b2.Length == 2) { p.SetUserProperty(BASE_G, b2[0].ToString()); p.SetUserProperty(BASE_S, b2[1].ToString()); }
-                if (!nova) TirarCortes(p);
+                if (!nova) TirarCortes(p, L(d, "planos").Length > 0);
+                foreach (object q in L(d, "planos"))
+                    if (!Cortar(p, ((IEnumerable)q).Cast<object>().ToArray())) avisos.Add(S(d, "nome") + ": o Tekla recusou um corte; confira a forma da peça.");
                 foreach (Dictionary<string, object> c in L(d, "cortes"))
                 {
                     Part corte = Nova(S(c, "classe"));
@@ -501,17 +504,32 @@ static class Executor
         finally { plano.SetCurrentTransformationPlane(antes); }
     }
 
-    static void TirarCortes(Part p)
+    // o corte por um plano: ponto e normal para fora, para o lado do que sai
+    static bool Cortar(Part p, object[] plano)
+    {
+        Vector n = new Vector(Pt(plano[1]));
+        Vector x = Math.Abs(n.Z) > 0.9 ? new Vector(1, 0, 0) : new Vector(0, 0, 1);
+        x = new Vector(x - n * x.Dot(n));
+        x.Normalize();
+        CutPlane c = new CutPlane();
+        c.Father = p;
+        c.Plane = new Plane { Origin = Pt(plano[0]), AxisX = new Vector(x * 1000.0), AxisY = new Vector(n.Cross(x) * 1000.0) };
+        return c.Insert();
+    }
+
+    static void TirarCortes(Part p, bool planos)
     {
         // só os furos que o Estructo pôs, pelo nome (o Tekla não guarda propriedades do usuário no furo); os do usuário ficam
-        var tirar = new List<BooleanPart>();
+        // e, na peça que o Estructo corta por planos (sapata chanfrada, muro em esquadria), esses cortes: eles não têm nome
+        var tirar = new List<ModelObject>();
         ModelObjectEnumerator en = p.GetBooleans();
         while (en.MoveNext())
         {
             BooleanPart b = en.Current as BooleanPart;
             if (b != null && b.OperativePart != null && b.OperativePart.Name == FURO) tirar.Add(b);
+            if (planos && en.Current is CutPlane) tirar.Add(en.Current);
         }
-        foreach (BooleanPart b in tirar) b.Delete();
+        foreach (ModelObject b in tirar) b.Delete();
     }
 
     static void Grade(Model m, Dictionary<string, object> entrada, List<object> avisos)

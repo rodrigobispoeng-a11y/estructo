@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import re
 
+from estructo.tekla.marca import _normal
+
 CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "D": "RU", "": "B"}
 
 
@@ -26,9 +28,10 @@ def _peca(d):
          "id": d.get("id", ""), "tipo": d.get("tipo", ""), "pavimento": d.get("pavimento", ""), "base": d.get("base")}
     if d["classe"] == "ContourPlate":
         c = d["contorno"]
+        n = _normal(c)
+        e = [abs(q) * h / 2 for q in n]
         s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], "chanfro": "CHAMFER_NONE"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],
-                 minimo=[min(q[0] for q in c), min(q[1] for q in c), min(q[2] for q in c) - h / 2],
-                 maximo=[max(q[0] for q in c), max(q[1] for q in c), max(q[2] for q in c) + h / 2])
+                 minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
     else:
         a, f, meia_altura = d["inicio"], d["fim"], d.get("meia_altura", 0.0)
         c = sum((q - r) ** 2 for q, r in zip(a, f)) ** 0.5
@@ -42,7 +45,7 @@ def _peca(d):
         meia = [abs(p) * h / 2 + abs(q) * b / 2 for p, q in zip(y, z)]
         s.update(linha=[a, f], inicio=[*a[:2], a[2] + meia_altura], fim=[*f[:2], f[2] + meia_altura], eixo_x=x, eixo_y=y, minimo=[min(p, q) - k for p, q, k in zip(a, f, meia)],
                  maximo=[max(p, q) + k for p, q, k in zip(a, f, meia)], tipo_viga="COLUMN" if d["classe"] == "Pilar" else "BEAM")
-    s["cortes"] = [_peca(c) for c in d.get("cortes", ())]
+    s["cortes"] = [_peca(c) for c in d.get("cortes", ())] + [{"classe": "CutPlane"} for _ in d.get("planos", ())]
     return s
 
 

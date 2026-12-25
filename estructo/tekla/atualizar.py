@@ -18,7 +18,7 @@ from shapely.geometry import LineString, Polygon
 
 from estructo.modelo import comandos as cmd
 from estructo.modelo.elementos import sincronizar_perfil
-from estructo.tekla.casar import no_mesmo_lugar
+from estructo.tekla.casar import _Lugar, no_mesmo_lugar
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import iguais, marca
 from estructo.tekla.receber import TOL_NIVEL, ler_modelo
@@ -70,7 +70,8 @@ class _Plano:
         self.e = edificio
         agora = {d["id"]: d for d in edificio_para_tekla(edificio, catalogo, criterios)["pecas"]}
         self.tekla = ler_modelo(lido)
-        self.daqui = ler_modelo(leitura(edificio_para_tekla(edificio)))
+        self.simulado = leitura(edificio_para_tekla(edificio))
+        self.daqui = ler_modelo(self.simulado)
         self.agora = agora
         self.niveis = {round(i.cota, 3): i for i in edificio.instancias()}
         self.linhas: list[tuple[str, str]] = []
@@ -121,6 +122,10 @@ class _Plano:
                 self.em_partes.add(k)
             del livres[k]
             self.pares.append((m, grupo[0]))
+        # a viga-alavanca, a sapata e o que mais a volta não traz já estão aqui: a peça do Tekla no lugar delas não é nova
+        trazidas = {p.dados["id"] for m in meus for p in m.pecas}
+        demais = [_Lugar(d) for d in self.simulado["pecas"] if d["id"] not in trazidas]
+        novos = [t for t in novos if not demais or not all(any(_Lugar(p.dados).junto(q) for q in demais) for p in t.pecas)]
         self.novos, self.faltam = novos, list(livres.values())
         for m, t in self.pares:
             if t.tipo == "Viga":

@@ -6,10 +6,12 @@ repetido é enviado. Medidas em mm.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import replace
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.solidos import SolidoMalha
 from estructo.tekla import perfis as tp
 from estructo.tekla.marca import marca
 
@@ -17,13 +19,14 @@ FORMATO, VERSAO = "estructo-tekla", 1
 COR = {"Pilar": "4", "Viga": "3", "Laje": "2", "Barra": "7"}             # classes (cores) do Tekla
 COR_FUNDACAO, COR_ACO = "6", "7"
 NOME = {"Bloco": "BLOCO", "Sapata": "SAPATA", "Estaca": "ESTACA", "Muro": "MURO", "Parede": "PAREDE", "Cortina": "CORTINA",
-        "VigaAlavanca": "VIGA ALAVANCA", "Tubulao": "TUBULAO"}
+        "VigaAlavanca": "VIGA ALAVANCA", "Tubulao": "TUBULAO", "Tubulão": "TUBULÃO", "Escada": "ESCADA", "Consolo": "CONSOLO"}
 FUNDACOES = ("Bloco", "Sapata", "Estaca", "VigaAlavanca", "Tubulao", "Tubulão")
 FORA = ("Cubeta", "Enchimento", "EPS", "Vigota")                         # vazios e enchimentos: a peça já sai com o furo
 FURO = "FURO ESTRUCTO"                                                    # o nome que a ponte reconhece ao atualizar
 FOLGA = 0.02                                                             # m: o corte passa das faces da peça
 FIO = 0.0005                                                             # m
 AREA_MINIMA = 1e-4                                                       # m²
+LIMITE_ID = 79                                                           # caracteres de uma propriedade do usuário no Tekla
 
 
 def _mm(v: float) -> float:
@@ -101,25 +104,26 @@ class _Envio:
         self.e, self.catalogo, self.criterios = edificio, catalogo, criterios
         self.pecas: list[dict] = []
         self.fora: dict[str, int] = {}
+        self.inteiras: dict[str, int] = {}                               # foram sem o recorte do encontro
         self.avisos: list[str] = []
         self.niveis = {(i.pavimento_id, i.indice): f"{i.nome}|{round(i.cota, 4):g}" for i in edificio.instancias()}
         self.fck_pav = {p.id: p.fck or edificio.fck for p in edificio.pavimentos}
         self.fck_pil = {p.id: p.fck_pilares or edificio.fck_pilares for p in edificio.pavimentos}
         self.elementos = {x.id: x for x in edificio.pilares}
         for pav in edificio.pavimentos:
-            for lista in ("vigas", "lajes", "blocos", "sapatas", "muros", "paredes", "cortinas", "tubuloes", "vigas_alavanca"):
+            for lista in ("vigas", "lajes", "blocos", "sapatas", "muros", "paredes", "cortinas", "tubuloes", "vigas_alavanca", "escadas",
+                          "consolos"):
                 self.elementos.update((x.id, x) for x in getattr(pav, lista, None) or ())
 
     def concreto(self, p) -> str:
-        fck = (self.e.fck_fundacoes if p.tipo in FUNDACOES else
-               (getattr(self.elementos.get(p.elemento_id), "fck", None) or self.fck_pil[p.pavimento_id]) if p.tipo == "Pilar" else
-               self.fck_pav[p.pavimento_id])
+        fck = getattr(self.elementos.get(p.elemento_id), "fck", None) or (
+            self.e.fck_fundacoes if p.tipo in FUNDACOES else self.fck_pil[p.pavimento_id] if p.tipo == "Pilar" else self.fck_pav[p.pavimento_id])
         return tp.concreto_no_tekla(float(fck), self.catalogo)
 
     def por(self, p, ident: str, tipo: str, dados: dict) -> None:
         obj = self.elementos.get(p.elemento_id)
         nome = getattr(obj, "nome", "") or getattr(p, "nome", "") or NOME.get(p.tipo, p.tipo.upper())
-        self.pecas.append({"id": ident, "tipo": tipo, "nome": "ESTACA" if p.tipo == "Estaca" else nome,
+        self.pecas.append({"id": _identificacao(ident), "tipo": tipo, "nome": "ESTACA" if p.tipo == "Estaca" else nome,
                            "pavimento": self.niveis.get((p.pavimento_id, p.ocorrencia), ""),
                            "cor": COR_FUNDACAO if p.tipo in FUNDACOES else COR.get(p.tipo, "1"), **dados})
 
@@ -149,7 +153,7 @@ class _Envio:
         self.por(p, p.id, "Pilar", {"classe": "Pilar", **_aco(p.perfil, (x, y, p.z0), (x, y, p.z1), (-u[1], u[0], 0.0), (*u, 0.0),
                                                             self.catalogo, self.criterios)})
 
-    def viga(self, p, inteira) -> None:
+    def viga(self, p, inteira, tipo: str = "Viga") -> None:
         """O trecho entre apoios: barra de seção b × h no eixo, com o que os encontros tiram da ponta como corte."""
         q = inteira.contorno
         lados = [(math.dist(a, b), a, b) for a, b in zip(q, (*q[1:], q[0]))]
@@ -164,7 +168,7 @@ class _Envio:
         n = (n0 + n1) / 2
         z = (p.z0 + p.z1) / 2
         ini, fim = _de_volta(u, s0, n), _de_volta(u, s1, n)
-        self.por(p, p.id, "Viga", {"classe": "Viga", "perfil": f"{_medida(p.z1 - p.z0)}*{_medida(n1 - n0)}", "material": material,
+        self.por(p, p.id, tipo, {"classe": "Viga", "perfil": f"{_medida(p.z1 - p.z0)}*{_medida(n1 - n0)}", "material": material,
                                    "inicio": _p3(*ini, z), "fim": _p3(*fim, z), "altura": [0.0, 0.0, 1.0],
                                    "meia_altura": _pelo_topo(p.z1 - p.z0),
                                    "cortes": _cortes([*restos, *p.furos], p.z0, p.z1, material)})
@@ -192,6 +196,55 @@ class _Envio:
             if p.tipo == "Laje":
                 dados["meia_altura"] = _pelo_topo(p.z1 - p.z0)
         self.por(p, p.id, tipo or p.tipo, dados)
+
+    def malha(self, p, inteira) -> None:
+        """TK.3: sapata chanfrada, lance de escada, muro, tubulão e consolo, como placas cortadas por planos. O que tem outra forma fica fora."""
+        if p.tipo == "VigaAlavanca":                                     # recortada na sapata chanfrada: vai inteira, por dentro dela
+            return self.viga(inteira, inteira, "VigaAlavanca")
+        placas = self._placas(p)
+        if not placas and p is not inteira:
+            placas = self._placas(inteira)
+            if placas:
+                self.inteiras[p.tipo] = self.inteiras.get(p.tipo, 0) + 1
+        if not placas:
+            self.fora[p.tipo] = self.fora.get(p.tipo, 0) + 1
+            return
+        material = self.concreto(p)
+        for k, q in enumerate(placas, start=1):
+            plana = abs(q.normal[2]) > 1 - 1e-8 and not q.planos and not q.furos
+            circulo = _circulo([c[:2] for c in q.contorno]) if plana else None
+            if circulo:
+                (x, y), d = circulo
+                if p.tipo == "Tubulão":                                   # o polígono da malha dele é inscrito no círculo
+                    d = round(2 * max(math.dist((x, y), c[:2]) for c in q.contorno), 3)
+                z = q.contorno[0][2]
+                dados = {"classe": "Pilar", "perfil": f"D{_medida(d)}", "material": material, "inicio": _p3(x, y, z - q.espessura / 2),
+                         "fim": _p3(x, y, z + q.espessura / 2)}
+            else:
+                dados = {"classe": "ContourPlate", "perfil": _medida(q.espessura), "contorno": [_p3(*c) for c in q.contorno], "material": material,
+                         "cortes": [{"classe": "ContourPlate", "nome": FURO, "material": material, "perfil": _medida(q.espessura + 2 * FOLGA),
+                                     "contorno": [_p3(*c) for c in f]} for f in q.furos],
+                         "planos": [[_p3(*o), [round(c, 9) + 0.0 for c in n]] for o, n in q.planos]}
+            self.por(p, p.id if len(placas) == 1 else f"{p.id}~{k}", p.tipo, dados)
+
+    def _placas(self, p) -> list:
+        from estructo.modelo import tubuloes
+        from estructo.modelo.muros import contorno_secao
+        from estructo.tekla import malhas
+        if not isinstance(p, SolidoMalha):
+            return []
+        partes = [(p.vertices, p.triangulos)]
+        if p.tipo == "Muro":
+            partes = malhas.aneis(p.vertices, p.triangulos, len(contorno_secao(self.elementos[p.elemento_id])))
+        elif p.tipo == "Tubulão":
+            partes = malhas.aneis(p.vertices, p.triangulos, tubuloes.LADOS_MALHA)
+        saida = []
+        for vertices, triangulos in partes:
+            placas = malhas.como_placa(vertices, triangulos, deitada=p.tipo in FUNDACOES)
+            if not placas:
+                return []
+            saida += placas
+        return saida
 
     def rampa(self, p) -> None:
         a, b, _c = p.plano
@@ -265,7 +318,7 @@ def _soltos(p) -> list:
 def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) -> dict:
     """`catalogo`: o do Tekla do usuário (`PonteTekla catalogo`), para os nomes de perfis e materiais."""
     from estructo.geometria.encontros import recortar_encontros
-    from estructo.geometria.solidos import PilarDeAco, RampaNaVista, SolidoMalha, solidos_do_edificio
+    from estructo.geometria.solidos import PilarDeAco, RampaNaVista, solidos_do_edificio
     envio = _Envio(edificio, catalogo, criterios)
     de_aco = {v.id for pav in edificio.pavimentos for v in pav.vigas if v.perfil}
     barras = {b.id for b in edificio.barras_metalicas}
@@ -277,11 +330,13 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
             if isinstance(p, RampaNaVista):
                 envio.rampa(p)
             elif isinstance(p, SolidoMalha):
-                envio.fora[p.tipo] = envio.fora.get(p.tipo, 0) + 1
+                envio.malha(p, inteiras.get(p.id.split("~")[0], p))
             elif isinstance(p, PilarDeAco):
                 envio.pilar_de_aco(p)
             elif p.tipo == "Pilar":
                 envio.pilar(p)
+            elif p.tipo == "VigaAlavanca":
+                envio.viga(inteiras[p.id.split("~")[0]], inteiras[p.id.split("~")[0]], "VigaAlavanca")
             elif p.tipo == "Viga":
                 for q in _soltos(p):
                     envio.viga(q, inteiras.get(p.id.split("~")[0], p))
@@ -290,11 +345,22 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     envio.vigas_de_aco()
     envio.barras()
     if envio.fora:
-        envio.avisos.append("Não foram ao Tekla (forma que não é prisma reto): "
+        envio.avisos.append("Não foram ao Tekla (a forma não se faz com placas): "
                             + ", ".join(f"{t} ({n})" for t, n in sorted(envio.fora.items())) + ".")
+    if envio.inteiras:
+        envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "
+                            + ", ".join(f"{t} ({n})" for t, n in sorted(envio.inteiras.items())) + ".")
     for p in envio.pecas:
         p["base"] = marca(p)
     return {"formato": FORMATO, "versao": VERSAO, "pecas": envio.pecas, "malha": _malha(edificio), "avisos": envio.avisos}
+
+
+def _identificacao(ident: str) -> str:
+    """O id cabe na propriedade do Tekla: quando passa, o pavimento vai encurtado; elemento, ocorrência e parte ficam."""
+    if len(ident) <= LIMITE_ID:
+        return ident
+    elemento, pavimento, resto = ident.split(":", 2)
+    return f"{elemento}:{hashlib.sha1(pavimento.encode()).hexdigest()[:12]}:{resto}"[:LIMITE_ID]
 
 
 def _pelo_topo(altura: float) -> float:

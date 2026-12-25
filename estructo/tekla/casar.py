@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import math
 
-from shapely.geometry import Polygon
+from shapely.geometry import MultiPoint, Polygon
 
-from estructo.tekla.marca import iguais, marca
+from estructo.tekla.marca import _normal, iguais, marca
 from estructo.tekla.receber import Peca, _Leitura, _m
 from estructo.tekla.simular import leitura
 
@@ -43,7 +43,7 @@ class _Lugar:
     def __init__(self, d: dict):
         self.dados, self.id = d, d.get("id") or ""
         self.topo = d["maximo"][2] / 1000.0
-        self.planta = Polygon([_m(q["p"])[:2] for q in d.get("contorno", ())]).buffer(0) if d.get("classe") == "ContourPlate" else None
+        self.planta = _planta(d) if d.get("classe") == "ContourPlate" else None
         self.linha = [_m(q) for q in d.get("linha", ())]
 
     def junto(self, outro: _Lugar) -> bool:
@@ -53,6 +53,15 @@ class _Lugar:
             return no_mesmo_lugar(self.linha[0], self.linha[-1], outro.linha[0], outro.linha[-1])
         return abs(self.topo - outro.topo) <= AO_LADO and self.planta.intersects(outro.planta) and (
             self.planta.intersection(outro.planta).area >= JUNTAS * min(self.planta.area, outro.planta.area))
+
+
+def _planta(d: dict) -> Polygon:
+    pontos = [_m(q["p"]) for q in d.get("contorno", ())]
+    n = _normal(pontos)
+    if abs(n[2]) > 0.9999:
+        return Polygon([p[:2] for p in pontos]).buffer(0)
+    e = float(d.get("height") or 0.0) / 2000.0 or 0.005                  # a placa em pé ocupa em planta a espessura dela
+    return MultiPoint([(p[0] + s * e * n[0], p[1] + s * e * n[1]) for p in pontos for s in (-1, 1)]).convex_hull
 
 
 def _pecas(dados: dict) -> dict[int, Peca]:

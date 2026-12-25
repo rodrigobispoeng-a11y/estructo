@@ -105,8 +105,8 @@ class _Leitura:
                 "FOOTING" in str(d.get("tipo_viga", "")) or FUNDACAO.search(str(d.get("nome") or "")))):
             self.fora["fundações"] += 1
             return
-        if tipo in ("Muro", "Parede", "Cortina", "Escada"):
-            self.fora["muros, paredes e escadas"] += 1
+        if tipo in ("Muro", "Parede", "Cortina", "Escada", "Consolo"):
+            self.fora["muros, paredes, escadas e consolos"] += 1
             return
         p = Peca(d, [_m(q) for q in d.get("linha", ())], d["minimo"][2] / 1000.0, d["maximo"][2] / 1000.0, concreto,
                  tuple(d.get("eixo_x", ())), tuple(d.get("eixo_y", ())))
@@ -197,7 +197,7 @@ class _Leitura:
             self.pilares.append(p)
         elif p.concreto:
             if not p.tipo and p.secao[0] == "Retangular" and p.secao[2] >= PAREDE and p.secao[2] >= 5 * p.secao[1]:
-                self.fora["muros, paredes e escadas"] += 1
+                self.fora["muros, paredes, escadas e consolos"] += 1
             elif p.secao[0] == "Circular":
                 self.fora["barras redondas de concreto deitadas"] += 1
             else:

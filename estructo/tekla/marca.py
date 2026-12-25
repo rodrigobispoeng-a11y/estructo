@@ -15,6 +15,12 @@ def marca(d: dict) -> list[str]:
     secao = f"{d.get('perfil', '')}|{d.get('material', '')}"[:LIMITE]
     if d.get("classe") == "ContourPlate":
         contorno = [q["p"] if isinstance(q, dict) else q for q in d.get("contorno", ())]
+        n = _normal(contorno)
+        if abs(n[2]) < 0.9999:                                           # placa em pé ou inclinada
+            area, *c = _area_no_espaco(contorno, n)
+            z = d.get("meia_altura", 0.0)
+            furos = sum(q.get("classe") == "ContourPlate" for q in d.get("cortes", ()))
+            return [f"Q {area / 1e4:.0f} {c[0]:.0f} {c[1]:.0f} {c[2] + z:.0f} {100 * n[0]:.0f} {100 * n[1]:.0f} {100 * n[2]:.0f} {furos}", secao]
         area, x, y = _area(contorno)
         furos = [_area([q["p"] if isinstance(q, dict) else q for q in c.get("contorno", ())]) for c in d.get("cortes", ())
                  if c.get("classe") == "ContourPlate"]
@@ -47,6 +53,32 @@ def _area(contorno) -> tuple[float, float, float]:
     return abs(a) / 2, x0 + cx / (3 * a), y0 + cy / (3 * a)
 
 
+def _normal(contorno) -> list[float]:
+    """A normal do contorno, com o sentido fixo (o Tekla pode devolver os pontos no outro)."""
+    n = [0.0, 0.0, 0.0]
+    for p, q in zip(contorno, (*contorno[1:], *contorno[:1])):
+        for k in range(3):
+            i, j = (k + 1) % 3, (k + 2) % 3
+            n[k] += (p[i] - contorno[0][i]) * (q[j] - contorno[0][j]) - (p[j] - contorno[0][j]) * (q[i] - contorno[0][i])
+    c = math.hypot(*n)
+    if c < 1e-6:
+        return [0.0, 0.0, 1.0]
+    n = [v / c for v in n]
+    sinal = next((1.0 if v > 0 else -1.0 for v in reversed(n) if abs(v) > 0.001), 1.0)
+    return [sinal * v for v in n]
+
+
+def _area_no_espaco(contorno, n) -> tuple[float, float, float, float]:
+    x = [-n[1], n[0], 0.0] if abs(n[2]) < 0.99999 else [1.0, 0.0, 0.0]
+    c = math.hypot(*x)
+    x = [v / c for v in x]
+    y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]]
+    o = contorno[0]
+    d = [[p - q for p, q in zip(r, o)] for r in contorno]
+    area, u, v = _area([(sum(p * q for p, q in zip(r, x)), sum(p * q for p, q in zip(r, y))) for r in d])
+    return (area, *(o[k] + u * x[k] + v * y[k] for k in range(3)))
+
+
 def iguais(a, b) -> bool:
     if a[1] != b[1]:
         return False
@@ -55,6 +87,6 @@ def iguais(a, b) -> bool:
         return False
     if p[0] == "B" and (p[7:] == ["0"] * 3 or q[7:] == ["0"] * 3):     # seção redonda: o envio não diz a altura
         p, q = p[:7], q[:7]
-    areas = (1, 6) if p[0] == "P" else ()
+    areas = (1, 6) if p[0] == "P" else (1,) if p[0] == "Q" else ()
     return all(abs(float(u) - float(v)) <= (max(1.5, TOL_AREA * abs(float(u))) if k in areas else TOL)
                for k, (u, v) in enumerate(zip(p, q)) if k)

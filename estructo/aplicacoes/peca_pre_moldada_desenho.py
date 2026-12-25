@@ -23,11 +23,12 @@ from estructo.modelo.elementos import DesenhoPlanta
 from estructo.unidades import KN_POR_TF
 
 TIPO, APLICACAO, PASTA = "forma_pre_moldado", "peca_pre_moldada", "pre_moldados"
-N_AUXILIAR, N_MARCA_CORTE, N_DADOS, N_ALCA, N_CALICE, N_FURO = 240, 241, 242, 232, 231, 233
+N_AUXILIAR, N_MARCA_CORTE, N_DADOS, N_ALCA, N_CALICE, N_FURO, N_PINO = 240, 241, 242, 232, 231, 233, 234
 N_SUBTITULO = 227                    # títulos das vistas, em cinza (a indicação dos detalhes de pilares)
 NIVEIS = ((N_SECAO, "Peça"), (N_AUXILIAR, "Furos e arestas encobertas"), (N_COTA, "Cotas e níveis"),
           (N_MARCA_CORTE, "Marcas dos cortes"), (N_DADOS, "Quadro da peça"), (N_ALCA, "Alças de içamento"),
           (N_CALICE, "Trecho no cálice"), (N_FURO, "Furo de levantamento"),
+          (N_PINO, "Pinos dos consolos"),
           (N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
 PREFIXOS = {pc.PILAR: "P", pc.VIGA: "V"}
 SUBTITULO_MM = 2.8
@@ -187,7 +188,7 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
     v3, t = vista_3d_peca, f.t
     vista = v3.Vista(peca)
     linhas = vista.linhas()
-    xs, ys = zip(*(p for linha in linhas for p in linha))
+    xs, ys = zip(*(p for linha in (*linhas, *vista.pinos()) for p in linha))
     k = min(1.0, *(q / (max(z) - min(z)) for q, z in ((largura, xs), (altura, ys)) if q))
     proj = vista.projecao
 
@@ -195,6 +196,8 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
         return x0 + (p[0] - min(xs)) * k, topo + (p[1] - max(ys)) * k
     for a, b in linhas:
         f.prim(N_SECAO, "Linha", [na_folha(a), na_folha(b)])
+    for a, b in vista.pinos():
+        f.prim(N_PINO, "Linha", [na_folha(a), na_folha(b)])
     r = ALCA_MM * f.mm / k                                 # a alça e o símbolo têm tamanho de papel
     for s in alcas:
         x = _trecho_em(peca, s)
@@ -306,6 +309,8 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True
     esquerda_2, direita_2, lados_2 = _lados_dos_consolos(consolos, "v", h, 1.0)
     niveis = _colunas([*_cortes_do_comprimento(peca), *(c.topo for c in consolos)], 2.0 * t)
     dos_niveis = b + direita_1 + (2.0 + (COTA_1 + 1.5 if lados_1[1.0] else 0.0)) * t
+    # o pino do consolo que nasce no topo do pilar passa dele: os títulos sobem
+    teto = max([fim, *(c.topo + c.pino.altura for c in consolos if c.pino)])
     segunda = dos_niveis + (20.0 + PASSO_NIVEL * max(coluna for _s, coluna in niveis)) * t + esquerda_2
     secoes = _cortes_do_pilar(peca, consolos, t)
     r = ALCA_MM * f.mm
@@ -314,7 +319,7 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True
         ocupados.append((0.0, peca.embutimento))
     for nome, eixo, x0, largura, sobra in (("Vista 1", "u", 0.0, b, esquerda_1), ("Vista 2", "v", segunda, h, esquerda_2)):
         _vista(f, peca, eixo, x0, em_pe=True, consolos=consolos, ocupados=ocupados)
-        f.texto(N_COTA, nome, (x0 + largura / 2, fim + 3.2 * t), altura_mm=SUBTITULO_MM)
+        f.texto(N_COTA, nome, (x0 + largura / 2, teto + 3.2 * t), altura_mm=SUBTITULO_MM)
         if peca.embutimento > pc.TOL:
             u0, u1 = _faces(peca.trechos[0], eixo)
             _hachura(f, x0 + u0, 0.0, x0 + u1, peca.embutimento)
@@ -343,8 +348,8 @@ def _pilar(f, grupo, k: float, icamento: tuple[float, float], em_3d: bool = True
         y = _corte_do_pilar(f, trecho, x, y, k, letra, dele)
     if em_3d:
         x = f.caixa()[2] + VISTA_3D * t
-        f.texto(N_COTA, "Vista 3D", (x, fim + 3.2 * t), altura_mm=SUBTITULO_MM, alinhar="esquerda")
-        _vista_3d(f, peca, x, fim, (icamento[0], fim - icamento[0]), altura=fim)
+        f.texto(N_COTA, "Vista 3D", (x, teto + 3.2 * t), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+        _vista_3d(f, peca, x, teto, (icamento[0], fim - icamento[0]), altura=teto)
 
 
 def _lados_dos_consolos(consolos, eixo: str, largura: float, padrao: float) -> tuple[float, float, dict]:
@@ -463,7 +468,7 @@ def _corte_do_pilar(f, trecho, x: float, y: float, k: float, letra: str, consolo
     us, vs = zip(*trecho.poligono, *(p for c in contornos for p in c))
     # as larguras do consolo que não é da largura do pilar saem na face oposta à das cotas do conjunto
     em_cima, na_esquerda = (_larguras(consolos, trecho, eixo) for eixo in ("u", "v"))
-    folga = 0.0 if all(map(_alinhado, consolos)) else (COTA_1 + 1.5) * t      # a cota do consolo de lado, em volta do corte
+    folga = 0.0 if all(map(_alinhado, consolos)) else ((COTA_2 if any(c.pino for c in consolos) else COTA_1) + 1.5) * t      # a cota do consolo de lado, em volta do corte
     base = y - folga - (4.0 + (COTA_1 + 1.5 if em_cima else 0.0)) * t - (max(vs) - trecho.v0) * k
     x += (3.0 + (COTA_1 + 1.5 if na_esquerda else 0.0)) * t + (trecho.u0 - min(us)) * k
 
@@ -472,15 +477,26 @@ def _corte_do_pilar(f, trecho, x: float, y: float, k: float, letra: str, consolo
     f.prim(N_SECAO, "Polilinha", [g(u, v) for u, v in trecho.poligono], fechada=True)
     for c, contorno in zip(consolos, contornos):
         f.prim(N_SECAO, "Polilinha", [g(*p) for p in contorno], fechada=True)
-        fora = Polygon(contorno).centroid
         angulo = math.remainder(c.direcao, math.pi)
         em_pe = c.b < c.comprimento and abs(abs(angulo) - math.pi / 2) < 0.1
-        f.texto(N_COTA, c.nome, g(fora.x, fora.y), angulo=math.pi / 2 if em_pe else 0.0)
+        if c.pino and not _alinhado(c):                    # inclinado, o nome não cabe com o pino: fora, do lado sem cota
+            (ux, uy), meia = (math.cos(c.direcao), math.sin(c.direcao)), len(c.nome) * sd.LARGURA_LETRA * sd.TEXTO_MM * f.mm / 2
+            (px, py), fora = g(*c.planta[1]), 0.8 * t + meia * abs(uy) + 0.8 * sd.TEXTO_MM * f.mm * abs(ux)
+            f.texto(N_COTA, c.nome, (px + uy * fora - ux * meia, py - ux * fora - uy * meia))
+        else:
+            f.texto(N_COTA, c.nome, g(*_lugar_do_nome(c, contorno, em_pe)), angulo=math.pi / 2 if em_pe else 0.0)
+        if c.pino:
+            f.prim(N_PINO, "Círculo", [g(*c.pino.centro)], raio=c.pino.diametro / 2 * k)
         if not _alinhado(c):                               # de lado: a largura na ponta e o comprimento ao longo dele
             (ux, uy), (_a, p, q, _d) = (math.cos(c.direcao), math.sin(c.direcao)), c.planta
             f.cota(g(*p), g(*q), (ux, uy), COTA_1 * t, c.b)
             raiz = (q[0] - ux * c.comprimento, q[1] - uy * c.comprimento)
-            f.cota(g(*q), g(*raiz), (-uy, ux), COTA_1 * t, c.comprimento)
+            f.cota(g(*q), g(*raiz), (-uy, ux), (COTA_2 if c.pino else COTA_1) * t, c.comprimento)
+            if c.pino:
+                ate_a_ponta = (q[0] - c.pino.centro[0]) * ux + (q[1] - c.pino.centro[1]) * uy
+                eixo = (q[0] - ux * ate_a_ponta, q[1] - uy * ate_a_ponta)
+                f.cota(g(*q), g(*eixo), (-uy, ux), COTA_1 * t, ate_a_ponta)
+                f.cota(g(*eixo), g(*raiz), (-uy, ux), COTA_1 * t, c.comprimento - ate_a_ponta)
     baixo, direita = min(vs), max(us)
     dela = [c for c in consolos if _alinhado(c)]
     da_secao_u, da_secao_v = _quinas_da_secao(trecho)
@@ -489,6 +505,13 @@ def _corte_do_pilar(f, trecho, x: float, y: float, k: float, letra: str, consolo
         _unicos([*secao, *(v for c in dela if _na_direcao(c, eixo) for v in c.na_vista(eixo)
                            if not secao[0] < v < secao[-1])]) for eixo, secao in (("u", da_secao_u), ("v", da_secao_v)))
     embaixo_de, ao_lado_de = g(0.0, baixo)[1] - folga, g(direita, 0.0)[0] + folga
+    pinos_u, pinos_v = (_cadeia_dos_pinos(dela, cadeia, k) for k, cadeia in enumerate((cadeia_u, cadeia_v)))
+    for cadeia, p, lado in ((pinos_u, lambda u: (g(u, 0.0)[0], embaixo_de), (0.0, -1.0)),
+                            (pinos_v, lambda v: (ao_lado_de, g(0.0, v)[1]), (1.0, 0.0))):
+        for a, b in cadeia:                                # a dos pinos fica junto da peça
+            f.cota(p(a), p(b), lado, COTA_1 * t, b - a)
+    embaixo_de -= (COTA_2 - COTA_1) * t if pinos_u else 0.0
+    ao_lado_de += (COTA_2 - COTA_1) * t if pinos_v else 0.0
     for cadeia, p, lado in ((cadeia_u, lambda u: (g(u, 0.0)[0], embaixo_de), (0.0, -1.0)),
                             (cadeia_v, lambda v: (ao_lado_de, g(0.0, v)[1]), (1.0, 0.0))):
         partes = list(itertools.pairwise(cadeia))
@@ -505,6 +528,27 @@ def _corte_do_pilar(f, trecho, x: float, y: float, k: float, letra: str, consolo
     f.texto(N_COTA, "Vista 2", (ao_lado_de + ao_lado * t, base + trecho.h * k / 2), altura_mm=SUBTITULO_MM,
             angulo=math.pi / 2)
     return embaixo_de - (embaixo + 5.0) * t
+
+
+def _lugar_do_nome(c, contorno, em_pe: bool) -> tuple[float, float]:
+    """O meio do consolo fora do pilar; com pino, o meio do lado maior dele: embaixo ou em cima (à esquerda ou à
+    direita, com o texto em pé)."""
+    fora = Polygon(contorno)
+    if c.pino:
+        u, v = c.pino.centro
+        u0, v0, u1, v1 = fora.bounds
+        r = c.pino.diametro / 2
+        lados = (box(u0, v0, u - r, v1), box(u + r, v0, u1, v1)) if em_pe else (box(u0, v0, u1, v - r), box(u0, v + r, u1, v1))
+        fora = max((fora.intersection(x) for x in lados), key=lambda x: round(x.area, 6))
+    return fora.centroid.x, fora.centroid.y
+
+
+def _cadeia_dos_pinos(consolos, cadeia, k: int) -> list[tuple[float, float]]:
+    """Os trechos cotados de cada lado dos pinos num eixo (`k`: 0 = u, 1 = v), até os limites da cadeia do corte. Os que já
+    estão nela não se repetem."""
+    pinos = [c.pino.centro[k] for c in consolos if c.pino]
+    return [(a, b) for a, b in itertools.pairwise(_unicos([*cadeia, *pinos]))
+            if not any(abs(a - p) < pc.TOL and abs(b - q) < pc.TOL for p, q in itertools.pairwise(cadeia))]
 
 
 def _quinas_da_secao(trecho) -> tuple[list[float], list[float]]:
@@ -551,7 +595,7 @@ def _vista(f, peca, eixo: str, y: float, em_pe: bool = False, consolos=(), ocupa
                     lista.append(ponto)
     contorno = [g(p) for p in _sem_alinhados(baixo) + _sem_alinhados(cima)[::-1]]
     if consolos:
-        _consolos_na_vista(f, consolos, [(x - y, s) for x, s in contorno], eixo, y, ocupados)
+        _consolos_na_vista(f, consolos, [(x - y, s) for x, s in contorno], eixo, y, ocupados, peca.trechos)
     else:
         f.prim(N_SECAO, "Polilinha", contorno, fechada=True)
     _arestas(f, peca, eixo, y, g, em_pe)
@@ -571,7 +615,7 @@ def _vista(f, peca, eixo: str, y: float, em_pe: bool = False, consolos=(), ocupa
                 f.cota((x, y), (x, y + inteira), (lado, 0.0), COTA_2 * t, inteira)
 
 
-def _consolos_na_vista(f, consolos, contorno, eixo: str, x0: float, ocupados) -> None:
+def _consolos_na_vista(f, consolos, contorno, eixo: str, x0: float, ocupados, trechos) -> None:
     """O contorno do pilar com os consolos, numa linha só, as arestas deles e o nome dos que aparecem. `ocupados`: os trechos da
     altura com alça, furo de levantamento ou cálice, de que o nome desvia, como das linhas e dos outros nomes."""
     contornos, cheias, tracejadas = consolo_na_peca.vista(consolos, contorno, eixo)
@@ -583,7 +627,16 @@ def _consolos_na_vista(f, consolos, contorno, eixo: str, x0: float, ocupados) ->
                 _linha(f, (x0 + p[0], p[1]), (x0 + q[0], q[1]), visivel)
     esquerda, direita = min(x for x, _s in contorno), max(x for x, _s in contorno)
     t, letra = f.t, sd.TEXTO_MM * f.mm
-    cheio = unary_union([LineString(q) for q in (*cheias, *tracejadas)] + [box(esquerda, a, direita, b) for a, b in ocupados])
+    pinos = [box(h - c.pino.diametro / 2, c.topo, h + c.pino.diametro / 2, c.topo + c.pino.altura) for c in consolos if c.pino
+             for h in (consolo_na_peca.na_largura(c.pino.centro, eixo),)]
+    for c, pino in zip([c for c in consolos if c.pino], pinos):
+        a, _s, b, alto = pino.bounds
+        partes = consolo_na_peca.pino_na_vista(c, trechos, eixo)
+        for s0, s1, a_vista in partes:                     # o pé fica na linha do consolo
+            for x in (a, b):
+                _linha(f, (x0 + x, s0), (x0 + x, s1), a_vista, N_PINO)
+        _linha(f, (x0 + a, alto), (x0 + b, alto), partes[-1][2], N_PINO)
+    cheio = unary_union([LineString(q) for q in (*cheias, *tracejadas)] + pinos + [box(esquerda, a, direita, b) for a, b in ocupados])
     for c in consolos:
         a, b = c.na_vista(eixo)
         fora = [(p, q) for p, q in ((a, min(b, esquerda)), (max(a, direita), b)) if q - p > pc.TOL]
@@ -607,6 +660,9 @@ def _consolos_na_vista(f, consolos, contorno, eixo: str, x0: float, ocupados) ->
             lugares = [(x, s) for s in alturas]
         else:
             continue
+        # sem lugar junto dele: por cima do pino e, depois, mais para baixo
+        x = lugares[0][0]
+        lugares += [(x, c.topo + (c.pino.altura if c.pino else 0.0) + 1.1 * t)] + [(x, embaixo - 1.6 * n * t) for n in range(1, 8)]
         caixas = [box(x - meia, s - 0.8 * letra, x + meia, s + 0.8 * letra) for x, s in lugares]
         n = next((n for n, q in enumerate(caixas) if not q.intersects(cheio)), 0)
         cheio = cheio.union(caixas[n])
@@ -636,10 +692,10 @@ def _arestas(f, peca, eixo: str, y: float, g, em_pe: bool = False) -> None:
             _linha(f, g((b.s0, y + de)), g((b.s0, y + ate)), True)
 
 
-def _linha(f, p, q, visivel: bool) -> None:
+def _linha(f, p, q, visivel: bool, nivel: int = N_SECAO) -> None:
     """Reta cheia no nível da peça ou, encoberta, tracejada no auxiliar."""
     if visivel:
-        f.prim(N_SECAO, "Polilinha", [p, q])
+        f.prim(nivel, "Polilinha", [p, q])
         return
     comprimento = math.dist(p, q)
     # traço nas duas pontas e pelo menos um vão, para a linha curta não parecer cheia
@@ -821,6 +877,10 @@ def _lista_por_pavimento(f, grupo, pavimentos: dict, x: float, topo: float) -> f
     return fundo
 
 
+def _unicos_na_ordem(valores) -> list:
+    return list(dict.fromkeys(valores))
+
+
 def _notas(grupo) -> list[str]:
     """O que o desenho não mostra: os furos e as dobras em planta."""
     peca = grupo.peca
@@ -829,6 +889,10 @@ def _notas(grupo) -> list[str]:
         medida = f"ø{_cm(largura)}" if circular else f"{_cm(largura)} × {_cm(alto)}"
         notas += sd.quebrar(f"Furo F{k}: {medida} cm, centro a {_cm(s)} cm da ponta esquerda, topo a {_cm(topo)} cm do "
                             "topo da viga")
+    pinos = _unicos_na_ordem((p[0], p[2]) for p in peca.pinos if p)
+    if pinos:
+        notas += sd.quebrar("Pino dos consolos, " + "; ".join(
+            f"ø{pc._numero(d * 1000, 1).removesuffix(',0')} mm, {_cm(alto)} cm acima do topo" for d, alto in pinos))
     if peca.dobras:
         notas += sd.quebrar("Vistas desenvolvidas pelo eixo. Dobra em planta: " + "; ".join(
             f"{_cm(s)} cm da ponta esquerda, {pc._numero(abs(g), 1)}° à {'esquerda' if g > 0 else 'direita'}"

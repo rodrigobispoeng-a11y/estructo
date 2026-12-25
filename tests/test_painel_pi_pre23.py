@@ -125,17 +125,19 @@ def test_junta_com_a_capa(armado):
     assert tau < 0.3 * 0.7 * 0.3 * 30 ** (2 / 3) / 1.4 and armado.ligacao.taxa == 0.0 and not armado.estribo_na_capa
 
 
-def test_estribos_minimos(armado):
-    """VSd = 1,4·9,975·4 = 55,9 kN < Vc na alma de 12 cm com o concreto da capa: 0,6·1,448·0,12·0,415·10³ = 43,3: pede 9 kN de
-    estribo, abaixo do mínimo 0,2·fctm(40)/500·12 cm = 1,68 cm²/m."""
-    fctm = 0.3 * 40 ** (2 / 3)
-    minimo = 0.2 * fctm / 500 * 12 * 100
-    fctd = 0.7 * 0.3 * 30 ** (2 / 3) / 1.4
-    pede = (55.86 - 0.6 * fctd * 0.12 * 0.415 * 1e3) / (0.9 * 41.5 * 43.48) * 100
-    assert pede < minimo
+def test_estribos_resistem_ao_cortante_todo(armado):
+    """Sem armadura na junta com a capa, o estribo leva o cortante inteiro (NBR 9062, 6.3.5): na ponta, até 55,86 kN com d = 41,5 cm:
+    55,86/(0,9·41,5·43,48) = 0,0344 cm²/cm = 3,44 cm²/m no apoio. No meio, o mínimo 0,2·fctm(40)/500·12 cm = 1,68 cm²/m ou o do
+    cortante do começo da faixa."""
+    minimo = 0.2 * 0.3 * 40 ** (2 / 3) / 500 * 12 * 100
+    q = 1.4 * (PESO + CAPA + RESTO)
     for f in armado.faixas:
-        assert f.asw == pytest.approx(minimo, rel=1e-3)
-        assert 2 * math.pi * 0.25 ** 2 * 100 / f.espacamento_cm >= minimo and f.espacamento_cm <= 0.6 * 36.5
+        longe = max(abs(4.05 - f.s0), abs(4.05 - f.s1))                       # do meio da peça à ponta da faixa
+        pede = max(q * longe / (0.9 * 41.5 * 43.478) * 100, minimo)
+        assert f.asw == pytest.approx(pede, rel=5e-3)
+        assert 2 * math.pi * 0.25 ** 2 * 100 / f.espacamento_cm >= pede * 0.999 and f.espacamento_cm <= 0.6 * 36.5
+    ponta = armado.pontas[0].estribos                                         # nos 20 cm da ponta
+    assert ponta.area / 0.20 >= 3.44
 
 
 def test_flecha_da_peca_sozinha(armado):
@@ -164,31 +166,34 @@ def test_flecha_da_peca_sozinha(armado):
 
 def test_mesa_sozinha_e_com_a_capa(armado):
     """Balanço e meio vão de 0,545 m; vão livre de 1,09 m. Capa fresca: 1,2·(25·0,10 + 2,0) = 5,4 kN/m²: balanço 5,4·0,545²/2 = 0,802;
-    vão 5,4·1,09²/8 = 0,802. Final: 1,4·(2,5 + 4,5) = 9,8 kN/m² → 1,455 kN·m/m."""
+    vão 5,4·1,09²/8 = 0,802. Final: 1,4·(2,5 + 4,5) = 9,8 kN/m² → 1,455 kN·m/m; em cima, × γn = 1,95 − 0,05·10 = 1,45."""
     por_nome = {c.nome: c for c in armado.mesa.conferencias}
     assert por_nome["Mesa sozinha, com a capa fresca"].solicitante == pytest.approx(5.4 * 0.545 ** 2 / 2)
-    assert por_nome["Mesa, uso final, em cima"].solicitante == pytest.approx(9.8 * 0.545 ** 2 / 2)
+    assert por_nome["Mesa, uso final, em cima"].solicitante == pytest.approx(1.45 * 9.8 * 0.545 ** 2 / 2)
     assert por_nome["Mesa, uso final, embaixo"].solicitante == pytest.approx(9.8 * 1.09 ** 2 / 8)
-    # tela no meio dos 5 cm: As ≈ 0,802/(0,95·0,025·52,17) = 0,65 → mínimo 0,15 % = 0,75 cm²/m → Q75
-    assert armado.mesa.as_mesa == pytest.approx(0.75) and armado.mesa.tela == "Q75"
-    # a costura mínima de 1,5 cm²/m cabe nas duas telas: 2·0,756
-    assert armado.mesa.tela_capa == "Q75" and armado.mesa.costura == pytest.approx(1.5)
+    # nas duas faces, a mínima dos 10 cm: 0,179 % no C40 (mesa) e 0,150 % no C30 (capa), mais que o aço dos momentos
+    assert armado.mesa.as_mesa == pytest.approx(1.79) and armado.mesa.tela == "Q196"
+    assert armado.mesa.as_capa == pytest.approx(1.50) and armado.mesa.tela_capa == "Q159"
+    assert armado.mesa.costura == pytest.approx(1.5)
+    # e o momento de fissuração da laje de 10 cm não passa do resistente em nenhuma face, com a tela de cima a 7,1 cm do fundo
+    assert por_nome["Mesa, uso final, em cima"].resistente == pytest.approx(1.59 * 52.17 * (0.071 - 0.0023), rel=0.01)
 
 
 def test_almofada(armado):
-    """9,975·8/2 = 39,9 kN em 7 × 10 cm = 5,7 MPa, até 7."""
+    """9,975·8,10/2 = 40,4 kN em 7 × 10 cm = 5,77 MPa, até 7."""
     c = next(c for c in armado.conferencias if c.nome == "Almofada de apoio")
-    assert c.solicitante == pytest.approx(39.9 / 0.07 / 0.10 / 1000, rel=1e-6) and c.resistente == 7.0
+    assert c.solicitante == pytest.approx(9.975 * 4.05 / 0.07 / 0.10 / 1000, rel=1e-6) and c.resistente == 7.0
 
 
 def test_a_parede_na_borda_pesa_na_mesa_e_na_nervura():
-    """Parede de 3 kN/m ao longo da borda, em pedaços de 5 cm: no balanço, 1,4·3·0,545 = 2,289 kN·m/m a mais; na nervura de fora,
+    """Parede de 3 kN/m ao longo da borda, em pedaços de 5 cm: no balanço, 1,45·1,4·3·0,545 kN·m/m a mais, menos junto da
+    ponta, onde a faixa é curta; na nervura de fora,
     1,5·3 kN/m a mais."""
     forcas = tuple(pp.Forca(0.025 + 0.05 * k, 0.0, 0.15) for k in range(160))
     com = pp.dimensionar(replace(DADOS, forcas=forcas, apoio=0.13))
     em_cima = next(c for c in com.mesa.conferencias if c.nome == "Mesa, uso final, em cima")
-    assert em_cima.solicitante == pytest.approx(9.8 * 0.545 ** 2 / 2 + 1.4 * 3 * 0.545, rel=0.05)
-    assert em_cima.solicitante >= 9.8 * 0.545 ** 2 / 2 + 1.4 * 3 * 0.545 * 0.999
+    no_meio = 1.45 * (9.8 * 0.545 ** 2 / 2 + 1.4 * 3 * 0.545)
+    assert no_meio * 0.999 <= em_cima.solicitante <= 2.1 * no_meio
     assert com.msd == pytest.approx(1.4 * (PESO + CAPA + RESTO + 4.5) * 8.0, rel=1e-3)
     assert com.baixo.area > 6.29 and com.ok
     # com o apoio de 10 cm, a almofada de 7 × 10 cm não leva os 57,9 kN
@@ -196,11 +201,59 @@ def test_a_parede_na_borda_pesa_na_mesa_e_na_nervura():
     assert ruins == ["Almofada de apoio"]
 
 
-def test_a_carga_no_vao_entre_nervuras_da_o_momento_da_faixa():
-    """10 kN no meio do vão livre de 1,09 m, com a laje de 10 cm: faixa de 1,09 + 0,10 = 1,19 m; 1,4·10·1,09/4/1,19 = 3,206 kN·m/m."""
-    com = pp._mesa(replace(DADOS, forcas=(pp.Forca(4.0, 1.25, 10.0),)), 56.0, 0.415, 1.25)
-    embaixo = next(c for c in com.conferencias if c.nome == "Mesa, uso final, embaixo")
-    assert embaixo.solicitante == pytest.approx(9.8 * 1.09 ** 2 / 8 + 1.4 * 10 * 1.09 / 4 / 1.19)
+def _na_mesa(forca, onde, **mudancas):
+    d = replace(DADOS, forcas=(forca,), **mudancas)
+    return next(c for c in pp._mesa(d, 56.0, 0.415, 1.25).conferencias if c.nome == "Mesa, uso final, " + onde).solicitante
+
+
+def test_a_carga_no_vao_entre_nervuras():
+    """5 kN no meio do vão livre de 1,09 m: faixa de 0,10 + 2·0,545·(1 − 0,5) = 0,645 m; 1,4·5·1,09/4/0,645 = 2,957 kN·m/m. A placa
+    elástica apoiada nas duas nervuras (Timoshenko e Woinowsky-Krieger, ν = 0,2), com a carga num círculo de 10 cm, dá P/(4π)·(1,2·ln(2·l/(π·c)) + 1),
+    c = 5 cm: a faixa não fica abaixo dela."""
+    extra = _na_mesa(pp.Forca(4.0, 1.25, 5.0), "embaixo") - 9.8 * 1.09 ** 2 / 8
+    assert extra == pytest.approx(1.4 * 5 * 1.09 / 4 / 0.645)
+    assert extra >= 7.0 / (4 * math.pi) * (1.2 * math.log(2 * 1.09 / (math.pi * 0.05)) + 1.0)
+
+
+def test_a_faixa_da_carga_acaba_na_ponta_do_painel():
+    """2 kN na borda, a 0,545 m da nervura: faixa de 0,10 + 1,5·0,545 = 0,9175 m longe da ponta; sobre o eixo do apoio, só
+    0,9175/2 + 0,05 m dela existem, nas duas pontas por igual."""
+    uniforme = 9.8 * 0.545 ** 2 / 2
+    assert _na_mesa(pp.Forca(4.0, 0.0, 2.0), "em cima") == pytest.approx(1.45 * (uniforme + 2.8 * 0.545 / 0.9175))
+    for s in (0.0, 8.0):
+        assert _na_mesa(pp.Forca(s, 0.0, 2.0), "em cima") == pytest.approx(1.45 * (uniforme + 2.8 * 0.545 / (0.9175 / 2 + 0.05)))
+
+
+def test_a_carga_em_cima_do_apoio_conta_na_reacao_dos_dois_lados():
+    """q = 10 e P = 20 kN sobre um apoio, vão de 8 m: 60 kN nele e 40 no outro."""
+    for s, reacoes in ((0.0, (60.0, -40.0)), (8.0, (40.0, -60.0)), (9.0, (40.0, -60.0))):
+        _xs, _ms, vs = pp.diagrama(10.0, [(s, 20.0)], 8.0, 0.0)
+        assert (vs[0], vs[-1]) == pytest.approx(reacoes)
+
+
+def test_a_costura_do_painel_cortado_usa_a_aba_maior():
+    """Painel cortado em 1,51 m: balanço de 5 cm e 54,5 cm até o meio do vão; bf = 0,755 m. Com VSd = 57,6 kN e z = 0,9·0,3867 = 0,348 m:
+    57,6/0,348·0,545/0,755 = 119,5 kN/m → /43,48 = 2,75 cm²/m."""
+    mesa = pp._mesa(replace(DADOS, secao=SECAO.cortada(1.51)), 57.6, 0.3867, 0.755)
+    assert mesa.costura == pytest.approx(2.75, abs=0.01)
+    from estructo.lajes.nervurada import area_tela
+    assert area_tela(mesa.tela) + area_tela(mesa.tela_capa) >= 2.74
+
+
+def test_os_lacos_da_ponta_passam_das_camadas_de_barras():
+    """Vão de 10 m com 50 cm: mais de uma camada de barras na nervura; o primeiro laço fica 2 cm acima da última."""
+    r = pp.dimensionar(replace(DADOS, secao=replace(SECAO, altura=0.50), vao=10.0, comprimento=10.15, apoio=0.15))
+    assert r.baixo.camadas > 1
+    topo = max(b.prof for b in r.baixo.barras) / 100 + r.baixo.phi / 2000
+    for p in r.pontas:
+        assert p.tirante.y[0] - p.tirante.phi / 2000 >= topo + 0.02 - 1e-9
+        assert p.costura.y[0] - p.tirante.y[-1] >= 0.05 - 1e-9 and p.costura.y[-1] < 0.50 - 0.02
+
+
+@pytest.mark.parametrize("mudanca, texto", [({"capa": 0.02}, "capa"), ({"capa": 0.03}, "capa"), ({"fck_capa": 15.0}, "")])
+def test_capa_que_nao_serve_e_recusada(mudanca, texto):
+    with pytest.raises(pp.PainelNaoAtende, match=texto):
+        pp.dimensionar(replace(DADOS, **mudanca))
 
 
 def test_sem_capa_a_mesa_resiste_sozinha():

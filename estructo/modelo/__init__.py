@@ -1635,6 +1635,8 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             yield
         p.extend(validar_relacoes(e, base))
         p.extend(validar_familias(e, base))                     # P.12e1c
+        from estructo.modelo.sondagens import validar_escolhas
+        p.extend(validar_escolhas(e, base))                     # SE.7b
         yield
         from estructo.modelo.casos_carga import validar_casos
         p.extend(validar_casos(e, base))                        # D-460

@@ -38,6 +38,7 @@ class CamadaSolo:
     base: float
     descricao: str = ""
     tipo: str | None = None         # um de TIPOS_CAMADA (Aoki-Velloso ou rocha); None = não classificado
+    linhas: dict[str, str] = field(default_factory=dict)   # SE.7b: {"tipo.grandeza": linha} de `interacao.tabelas`; a que falta segue o NSPT
 
 
 @dataclass
@@ -85,6 +86,11 @@ def cota_da_boca(s: Sondagem, cota_planta: float) -> float:
     return float(s.cota_boca) if s.cota_boca is not None else float(cota_planta)
 
 
+def da_fundacao(edificio, elemento) -> tuple[Sondagem, Any] | None:
+    """(furo, pavimento dele) escolhido na fundação (`sondagem`); None quando ela segue um critério ou o furo não está mais no edifício."""
+    return next(((s, pav) for pav in edificio.pavimentos for s in getattr(pav, "sondagens", ()) or () if s.id == getattr(elemento, "sondagem", "")), None)
+
+
 def mais_proxima(edificio, ponto) -> tuple[Sondagem, float] | None:
     """(furo, distância em planta, m) da sondagem lançada mais próxima do ponto (x, y) da planta, em qualquer pavimento
     (D-750, hipótese: o furo mais próximo representa o solo sob a fundação; no empate, o primeiro na ordem dos
@@ -105,6 +111,9 @@ def construir_sondagem(dados: dict[str, Any], construir) -> Sondagem:
     bruto = dict(dados) if isinstance(dados, dict) else dados
     if isinstance(bruto, dict):
         if isinstance(bruto.get("camadas"), list):
+            from estructo.fundacoes.interacao.tabelas import separadas      # as escolhas gravadas antes da SE.7e
+            bruto["camadas"] = [{**c, "linhas": separadas(c["linhas"])} if isinstance(c, dict) and isinstance(c.get("linhas"), dict) and c["linhas"] else c
+                                for c in bruto["camadas"]]
             bruto["camadas"] = [construir(CamadaSolo, c, f"camadas[{i}]") if isinstance(c, dict) else c
                                 for i, c in enumerate(bruto["camadas"])]
         if isinstance(bruto.get("nspt"), list):
@@ -138,7 +147,29 @@ def validar_sondagem(s: Sondagem, base: str) -> list:
     except ValueError as erro:
         texto = str(erro).replace("boring.", "").replace("boring", "furo")
         p.append(Problema(ERRO, f"{base}.camadas", f"{nome}: {texto}"))
+    for i, c in enumerate(s.camadas):
+        if c.linhas == {}:
+            continue
+        from estructo.fundacoes.interacao.tabelas import LINHAS
+        if not isinstance(c.linhas, dict) or any(v not in LINHAS.get(g, ()) for g, v in c.linhas.items()):
+            p.append(Problema(ERRO, f"{base}.camadas[{i}].linhas", f"{nome}: linha da tabela de coeficientes desconhecida na camada {i + 1}."))
     return p
+
+
+def validar_escolhas(edificio, base: str) -> list:
+    """SE.7b: aviso das fundações com uma sondagem escolhida que não está mais no edifício."""
+    com_escolha = []
+    for k, pav in enumerate(edificio.pavimentos):
+        grupos = [(f"{lista}[{j}]", x) for lista in ("blocos", "sapatas", "tubuloes") for j, x in enumerate(getattr(pav, lista, ()) or ())]
+        grupos += [(f"lajes[{j}].estacas[{i}]", x) for j, laje in enumerate(pav.lajes) for i, x in enumerate(getattr(laje, "estacas", ()) or ())]
+        com_escolha += [(f"{base}.pavimentos[{k}].{onde}.sondagem", x) for onde, x in grupos if getattr(x, "sondagem", "")]
+    if not com_escolha:
+        return []
+    from estructo.fundacoes.interacao.perfis import CRITERIOS
+    from estructo.modelo import AVISO, Problema
+    furos = {s.id for pav in edificio.pavimentos for s in getattr(pav, "sondagens", ()) or ()} | {*CRITERIOS}
+    return [Problema(AVISO, caminho, f"{x.nome}: a sondagem escolhida não existe mais no edifício; escolha outra na janela da interação solo-estrutura.")
+            for caminho, x in com_escolha if x.sondagem not in furos]
 
 
 # ------------------------------------------------------------------------------------------------- perfil do solo

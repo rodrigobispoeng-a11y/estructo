@@ -1040,6 +1040,15 @@ def celulas_antes_d2414(monkeypatch):
 
 
 @pytest.fixture
+def bordo_livre_antes_d2739(monkeypatch):
+    """VI.11e6c (D-2739, 24/12/2026): os oráculos escritos com a malha da maciça anterior no bordo livre (barra sobre ele,
+    largura cortada nele, linha extra em cada direção do pilar sem viga) usam esta fixture, sem mudar o oráculo: o padrão de
+    `grelha_bordo_livre_tqs` volta a 0. A regra do TQS tem os próprios testes (test_grelha_bordo_livre_d2739)."""
+    _padrao_antigo("grelha_bordo_livre_tqs", 0.0, monkeypatch)
+    yield
+
+
+@pytest.fixture
 def elo_rigido_antes_d2419(monkeypatch):
     """VI.11c2k (D-2419, 21/12/2026): os oráculos escritos com os elos da grelha como corpo rígido (antes da D-2419) usam
     esta fixture, sem mudar o oráculo: o padrão de `grelha_elo_elastico_tqs` volta a 0. A regra tem o próprio teste

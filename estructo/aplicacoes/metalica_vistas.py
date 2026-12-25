@@ -75,8 +75,9 @@ def linhas(f: _Folha, corpos, centro, direita, cima, planos=(), ocultas=None, li
     return sem_coladas(ls, JUNTO_MM * f.escala / f.k) if limpar else ls
 
 
-def sem_coladas(ls, perto: float) -> list:
-    """Sem as linhas paralelas a outra mais longa a menos de `perto` (mm): a solda e o chanfro que no papel viram um borrão."""
+def sem_coladas(ls, perto: float, no_corpo: bool = False) -> list:
+    """Sem as linhas paralelas a outra mais longa a menos de `perto` (mm): a solda e o chanfro que no papel viram um borrão. `no_corpo`: também
+    as do mesmo corpo, como as da espessura da mesa."""
     ordem = sorted(ls, key=lambda x: (x.oculta, -math.dist(x.a, x.b)))
     grupos: dict[int, list] = {}
     fica = []
@@ -91,7 +92,7 @@ def sem_coladas(ls, perto: float) -> list:
         d = (x.a[1] + x.b[1]) / 2 * c - (x.a[0] + x.b[0]) / 2 * s
         p0, p1 = sorted((q[0] * c + q[1] * s) for q in (x.a, x.b))
         colada = any(abs(d - e) < perto and (q0 - perto <= p0 and p1 <= q1 + perto) and (y.oculta == x.oculta or not y.oculta)
-                     and (abs(d - e) > 0.05 or True) and y.corpo.dono is x.corpo.dono and y.corpo is not x.corpo
+                     and y.corpo.dono is x.corpo.dono and (no_corpo or y.corpo is not x.corpo)
                      for g in (k - 1, k, k + 1) for e, q0, q1, y in grupos.get(g % 157, ()))
         if not colada:
             grupos.setdefault(k % 157, []).append((d, p0, p1, x))
@@ -237,6 +238,15 @@ class Ocupado:
     def __init__(self) -> None:
         self.caixas: list[tuple] = []
         self.retas: list[tuple] = []
+        self._prontas: dict = {}
+
+    def _matriz(self, nome: str) -> np.ndarray:
+        lista = getattr(self, nome)
+        n, q = self._prontas.get(nome, (0, np.zeros((0, 4))))
+        if n != len(lista):
+            q = np.vstack([q, np.array(lista[n:], float).reshape(-1, 4)])
+            self._prontas[nome] = (len(lista), q)
+        return q
 
     def caixa(self, *c) -> None:
         self.caixas.append(c)
@@ -249,23 +259,28 @@ class Ocupado:
         x0, y0, x1, y1 = c
         v = 0.0
         if self.caixas:
-            q = np.array(self.caixas)
+            q = self._matriz("caixas")
             w = np.minimum(q[:, 2], x1) - np.maximum(q[:, 0], x0)
             h = np.minimum(q[:, 3], y1) - np.maximum(q[:, 1], y0)
             v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / ((x1 - x0) * (y1 - y0)) + 3.0 * int(((w > 0) & (h > 0)).sum())
         if self.retas:
-            v += int(_cruzam(np.array(self.retas), c).sum())
+            v += int(_cruzam(_perto(self._matriz("retas"), c), c).sum())
         return v
 
     def cruza(self, a, b) -> int:
         """Quantas caixas e linhas o trecho a–b atravessa."""
         n = 0
         if self.caixas:
-            q = np.array(self.caixas)
+            q = self._matriz("caixas")
             t = np.linspace(0, 1, 9)[1:-1, None]
             p = np.array(a) * (1 - t) + np.array(b) * t
             n += 2 * int(((p[:, None, 0] > q[None, :, 0]) & (p[:, None, 0] < q[None, :, 2]) & (p[:, None, 1] > q[None, :, 1]) & (p[:, None, 1] < q[None, :, 3])).any(0).sum())
         return n
+
+
+def _perto(r: np.ndarray, c) -> np.ndarray:
+    x0, y0, x1, y1 = c
+    return r[(np.maximum(r[:, 0], r[:, 2]) >= x0) & (np.minimum(r[:, 0], r[:, 2]) <= x1) & (np.maximum(r[:, 1], r[:, 3]) >= y0) & (np.minimum(r[:, 1], r[:, 3]) <= y1)]
 
 
 def _cruzam(r: np.ndarray, c) -> np.ndarray:

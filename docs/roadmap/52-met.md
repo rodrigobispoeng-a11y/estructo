@@ -19,7 +19,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.3 Tração, compressão com flambagem por flexão, torção e flexo-torção, e largura efetiva (5.2, 5.3)
 - [x] MET.4 Flexão com flambagem lateral, da mesa e da alma, cortante e esforços combinados (5.4, 5.5, Anexos D e E); a flecha (Anexo B) entra com
   a barra carregada da MET.5
-- [ ] MET.4b I monossimétrico, T e dupla cantoneira fletidos (D.2.3, D.2.4), barra composta (5.3.6) e torção em tubos (5.5.2)
+- [x] MET.4b I de mesas diferentes, T e dupla cantoneira fletidos (D.2.3, D.2.4, D.2.8), barra composta de duas cantoneiras (5.3.6) e torção em
+  tubos (5.5.2), em `aco/monossimetricas.py` (D-3046)
+- [ ] MET.4c Dupla cantoneira e cantoneira na calculadora «Perfil metálico», com as ligações intermediárias
 - [ ] MET.5 Calculadora «Perfil metálico»: barra com vão, apoios, travamentos e cargas; aproveitamento por verificação com a conta aberta; botão que
   acha o perfil mais leve; esquema 3D; memória em PDF. Pronto com ok visual
 - [ ] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024 (notebook), com tolerância aprovada antes `[validação]`

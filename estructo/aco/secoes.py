@@ -42,7 +42,7 @@ _U_LAMINADO = {
 
 @dataclass(frozen=True)
 class SecaoAco:
-    forma: str                  # "I", "U", "Ue", "L", "T", "TR" ou "TC"
+    forma: str                  # "I", "U", "Ue", "L", "2L", "T", "TR" ou "TC"
     h: float
     b: float
     tw: float
@@ -68,6 +68,9 @@ class SecaoAco:
     enrijecedor: float = 0.0
     nome: str = ""
     soldado: bool = False
+    mesas: tuple[tuple[float, float], ...] = ()         # I monossimétrico: (largura, espessura) de cima e de baixo
+    rmin_componente: float = 0.0                        # 2L: menor raio de giração de uma cantoneira
+    folga: float = 0.0                                  # 2L: distância entre as costas das cantoneiras
 
     @property
     def rx(self) -> float:
@@ -147,7 +150,7 @@ def secao_i(d: float, b: float, tw: float, tf: float, raio: float = 0.0, b_inf: 
     if (b, tf) == (bi, ti):
         return replace(s, cw=s.iy * h0 ** 2 / 4)                                        # Anexo D
     ys = ti / 2 + h0 * isup / (isup + iinf)                                             # centro de cisalhamento
-    return replace(s, cw=h0 ** 2 * isup * iinf / (isup + iinf), y0=ys - s.yg)
+    return replace(s, cw=h0 ** 2 * isup * iinf / (isup + iinf), y0=ys - s.yg, mesas=((b, tf), (bi, ti)))
 
 
 def _mesa(b: float, t: float) -> float:
@@ -183,6 +186,17 @@ def secao_t(d: float, b: float, tw: float, tf: float) -> SecaoAco:
     s = _chapas("T", d, b, [((b - tw) / 2, (b + tw) / 2, 0, d - tf), (0, b, d - tf, d)], tw=tw, tf=tf,
                 j=(b * tf ** 3 + (d - tf / 2) * tw ** 3) / 3, cw=0.0, x0=0.0, y0=0.0, avx=5 / 6 * b * tf, avy=5 / 6 * d * tw)
     return replace(s, y0=d - tf / 2 - s.yg)
+
+
+def secao_2l(h: float, b: float, t: float, folga: float = 0.0, area: float | None = None) -> SecaoAco:
+    """Duas cantoneiras em T, abas `b` em cima formando a mesa e abas `h` costa a costa, separadas pela chapa (`folga`). `h` e
+    `b` da seção são os do conjunto; `tw` é a espessura de uma aba. `area` publicada de uma cantoneira, se houver."""
+    um = secao_l(h, b, t)
+    m = b + folga / 2
+    s = _chapas("2L", h, 2 * b + folga, [(m - folga / 2 - b, m - folga / 2, h - t, h), (m + folga / 2, m + folga / 2 + b, h - t, h),
+                                         (m - folga / 2 - t, m - folga / 2, 0, h - t), (m + folga / 2, m + folga / 2 + t, 0, h - t)],
+                tw=t, tf=t, j=2 * um.j, cw=0.0, x0=0.0, y0=0.0, avx=5 / 3 * b * t, avy=5 / 3 * h * t)
+    return replace(s, y0=h - t / 2 - s.yg, area=2 * (area or um.area), rmin_componente=um.rmin, folga=folga)
 
 
 def _cheio(b: float, h: float, r: float) -> tuple[float, float, float, float, float]:

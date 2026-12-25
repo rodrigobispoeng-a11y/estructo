@@ -1172,7 +1172,7 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
 
     def larg(it) -> float:
         soma = sum(1000 * x_.largura / k + (2.8 if x_.filas else 1.6) for x_ in it[1]) + 1.4 * (len(it[1]) - 1)
-        return max(soma, 0.0 if it[0] in marcas else max(largura(it[0], 0.3) + 1.0, largura(_furos_iguais(it[1])) + 0.4)) + 0.8
+        return max(soma, 2.4 if it[0] in marcas else max(largura(it[0], 0.3) + 1.0, largura(_furos_iguais(it[1])) + 0.4)) + 0.8
 
     def fechar(fila, y):
         alto = max(1000 * x_.altura / k for it in fila for x_ in it[1])
@@ -1181,20 +1181,15 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
             px = x + 1.5
             for x_ in folhas:
                 *_, d, _c = _solta(f, x_, px, y - alto - 0.3)
-                fim_ = px + 1000 * x_.largura / k
                 if len(folhas) > 1:
                     f.ao_centro(x_.titulo, (px + 500 * x_.largura / k, y - alto + 1000 * x_.altura / k - 0.15), pd.T)
                 px = d + 2.6
             t = y - alto - 0.3 - (2.95 if folhas[0].banzo else 2.3 if folhas[0].filas else 1.9)
-            if titulo in marcas:                            # da chapa só o número: medidas, furos e aço estão na lista
-                c = ((x + 1.5 + fim_) / 2, t)
-                f.circulo(vd.N_TITULO, c, 0.36)
-                f.ao_centro(titulo, (c[0], c[1] - 0.125), 0.25, vd.N_TITULO)
-                baixo = min(baixo, t - 0.36)
-            else:
-                _titulo(f, titulo, f"ESCALA 1:{ESCALA_CHAPA}", x + 0.2, t)
+            da_chapa = titulo in marcas                     # medidas, furos e aço dela estão na lista
+            _titulo(f, f"DET. {titulo}" if da_chapa else titulo, f"ESCALA 1:{ESCALA_CHAPA}", x + 0.2, t)
+            if not da_chapa:
                 f.texto(vd.N_TEXTOS, _furos_iguais(folhas), (x + 0.2, t - 0.72), pd.T)
-                baixo = min(baixo, t - 1.04)
+            baixo = min(baixo, t - (0.72 if da_chapa else 1.04))
             x += larg((titulo, folhas))
         return baixo - 0.7
 

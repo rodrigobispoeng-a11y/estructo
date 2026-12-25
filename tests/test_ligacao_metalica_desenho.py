@@ -358,7 +358,7 @@ def test_corte_da_viga_mais_alta_que_a_de_apoio_cota_so_o_que_mostra():
     assert not _sobrepostos(doc) and "407" not in textos(doc)[:textos(doc).index("CORTE A-A")] and "310" in textos(doc)
 
 
-def test_embaixo_da_chapa_so_o_numero_dela():
+def test_embaixo_da_chapa_so_o_numero_e_a_escala():
     """Medidas, aço e furos de cada chapa saem na lista; a furação da barra, que não está nela, segue com o título."""
     p = lt.sugerir(lt.CHAPA_SIMPLES, VIGA, PILAR)
     p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}
@@ -366,5 +366,5 @@ def test_embaixo_da_chapa_so_o_numero_dela():
     t = textos(de.documento(resultado(g), "LM1", de.perfis_dos(p)))
     chapa = de.lista_de_materiais(g)[0]
     assert chapa.furos == f"{len(p.furos.posicoes)} furos ø 20,6"
-    assert t.count("P1") == 3 and t.count(chapa.furos) == 2                      # chamada, chapa e lista; lista e furação da alma
+    assert t.count("P1") == 2 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # chamada e lista; lista e furação da alma
     assert not any(x.startswith("P1 ") or x.startswith("1x ") for x in t) and "FURAÇÃO: alma (Viga)" in t

@@ -455,6 +455,9 @@ def consolo(f) -> Cena | None:
         cena.textos.append(Texto3D((comp, m, h - hp - 0.45 * h),
                                    f"almofada {'fretada ' if p.fretada else ''}{_n(p.a * 100)} × {_n(p.b * 100)} × "
                                    f"{_n(p.altura * 100)}"))
+    if d.pino is not None:
+        x = d.pino.x * 100
+        cena.pecas.append(Linha3D((x, 0, h), (x, 0, h + d.pino.altura * 100), ACO, True))
     cena.cotas = [Cota3D(_n(comp), (0, -m, h), (comp, -m, h), ATRAS, 2),
                   Cota3D(f"a {_n(a)}", (0, -m, h), (a, -m, h), ATRAS),
                   Cota3D(f"b {_n(b)}", (-lado, m, acima), (-lado, -m, acima), ESQUERDA),
@@ -563,4 +566,44 @@ def muro(e, comprimento: float = 0.0) -> Cena | None:
             cena.cotas.append(Cota3D(p.texto, (p.a[0], 0, z), (p.b[0], 0, z), FRENTE))
     h = por["altura_base"].b[1]
     cena.cotas.append(Cota3D(f"h {por['altura_base'].texto}", (x1, -L, 0), (x1, -L, h), CANTO_DIR))
+    return cena
+
+
+def calice(f) -> Cena | None:
+    """A base com o colarinho aberto em cima e o pilar no furo; com o resultado em dia, os laços e as barras de canto por dentro."""
+    if not f.valido():
+        return None
+    d, r = f.dados, f.resultado
+    bx, by = f.bordas()
+    h, col, ex, ey, fx, fy, px, py = (v * 100 for v in (d.altura, d.colarinho, d.ext_x / 2, d.ext_y / 2, d.furo_x / 2, d.furo_y / 2, d.hx / 2,
+                                                        d.hy / 2))
+    topo, base = h + col, (d.altura + d.colarinho - d.lemb) * 100
+    furo = _retangulo(-fx, fx, -fy, fy)
+    cena = Cena([Linha3D((x * 100, -y * 100, -60.0), (x * 100, -y * 100, 0.0), "texto_secundario", True, 3.0) for x, y in d.estacas])
+    cena.pecas += prisma(_retangulo(-bx, bx, -by, by), 0, h, furos=() if col > 0 else (furo,))
+    if col > 0:
+        cena.pecas += prisma(_retangulo(-ex, ex, -ey, ey), h, topo, furos=(furo,))
+    alto = topo + max(px, py) * 2
+    cena.pecas += prisma(_retangulo(-px, px, -py, py), topo, alto, cor="bloco_pilar")
+    # a parte embutida, tracejada: as arestas à vista e a base
+    embutida = [(px, py), (-px, py), (px, -py)]
+    cena.pecas += [Linha3D((x, y, base), (x, y, topo), "texto_secundario", True, 1.0) for x, y in embutida]
+    cena.pecas += [Linha3D((*a, base), (*b, base), "texto_secundario", True, 1.0) for a, b in ((embutida[0], embutida[1]), (embutida[0], embutida[2]))]
+    if r is not None:
+        c = d.cobrimento * 100
+        cx, cy = ex - c, ey - c
+        for prof in (*r.niveis[0], *r.niveis[1]):
+            z = topo - prof * 100
+            cena.pecas += [Linha3D((-cx, cy, z), (cx, cy, z), ACO, True, 1.2), Linha3D((cx, cy, z), (cx, -cy, z), ACO, True, 1.2)]
+        for x, y in ((cx, cy), (-cx, cy), (cx, -cy)):
+            cena.pecas.append(Linha3D((x, y, d.cobrimento_fundo * 100), (x, y, topo - c), "ambar", True, 2.0))
+    cena.cotas = [Cota3D(f"pilar {_n(2 * px)}", (-px, -py, alto), (px, -py, alto), ATRAS),
+                  Cota3D(_n(2 * py), (-px, py, alto), (-px, -py, alto), ESQUERDA),
+                  Cota3D(f"embut. {_n(d.lemb * 100)}", (-px, py, base), (-px, py, topo), CANTO_ESQ, 2),
+                  Cota3D(_n(2 * bx), (-bx, by, 0), (bx, by, 0), FRENTE),
+                  Cota3D(_n(2 * by), (bx, by, 0), (bx, -by, 0), DIREITA),
+                  Cota3D(_n(h), (-bx, by, 0), (-bx, by, h), CANTO_ESQ),
+                  Cota3D(f"parede {_n(d.hc * 100)}", (fx, -ey, topo), (ex, -ey, topo), ATRAS)]
+    if col > 0:
+        cena.cotas.append(Cota3D(_n(col), (ex, -ey, h), (ex, -ey, topo), CANTO_DIR))
     return cena

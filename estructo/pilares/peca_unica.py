@@ -11,11 +11,13 @@ verificada nas duas direções (CONSERVADOR). As barras comprimidas contam.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 
 from estructo.concreto.ancoragem import fctd
 from estructo.normas.materiais_6118 import PESO_ESPECIFICO_CONCRETO_ARMADO, ecs
+from estructo.pilares.peca_ligacoes import faces_fracas
 from estructo.unidades import mm_para_m
 
 GAMA_C, GAMA_S, ES = 1.4, 1.15, 210_000.0          # 12.4.1 e 8.3.5 da NBR 6118
@@ -49,16 +51,17 @@ def _acima_do_neutro(b: float, h: float, x: float) -> tuple[float, float]:
     return b * y, y / 2.0
 
 
-def momento_resistente(b: float, h: float, barras, fck: float, fyk: float = 500.0) -> float:
-    """MRd (kN·m) em flexão simples do retângulo b × h (m); o de `flexao_simples`."""
-    return flexao_simples(lambda y: _acima_do_neutro(b, h, y), h, barras, fck, fyk)[0]
+def momento_resistente(b: float, h: float, barras, fck: float, fyk: float = 500.0, n: float = 0.0) -> float:
+    """MRd (kN·m) do retângulo b × h (m), em torno do meio da altura, com a normal de compressão `n` (kN); o de `flexao_simples`."""
+    return flexao_simples(lambda y: _acima_do_neutro(b, h, y), h, barras, fck, fyk, n)[0]
 
 
-def flexao_simples(comprimido, h: float, barras, fck: float, fyk: float = 500.0) -> tuple[float, float]:
+def flexao_simples(comprimido, h: float, barras, fck: float, fyk: float = 500.0, n: float = 0.0) -> tuple[float, float]:
     """(MRd em kN·m, linha neutra x em m) em flexão simples da seção de altura h, com `comprimido(y)` = (área,
     profundidade do centro) do concreto até a profundidade y. `barras`: [(profundidade desde a face comprimida m, área
     m²)]. Diagrama retangular 0,85·fcd até 0,8·x (17.2.2), aço elastoplástico, aço limitado a 10 ‰, com o concreto
-    ocupado pelas barras descontado. Acima de C50 vale o de C50 (CONSERVADOR)."""
+    ocupado pelas barras descontado. Acima de C50 vale o de C50 (CONSERVADOR). `n`: normal de compressão (kN), bem menor que a que
+    esmaga a seção (a peça na montagem)."""
     fcd, fyd = 0.85 * min(fck, 50.0) / GAMA_C * 1000.0, fyk / GAMA_S
     funda = max(d for d, _a in barras)
 
@@ -73,7 +76,7 @@ def flexao_simples(comprimido, h: float, barras, fck: float, fyk: float = 500.0)
     baixo, cima = 1e-6, 10.0 * h
     for _ in range(80):
         x = (baixo + cima) / 2.0
-        if sum(f for f, _d in forcas(x)) > 0.0:
+        if sum(f for f, _d in forcas(x)) > n:
             cima = x
         else:
             baixo = x
@@ -189,18 +192,22 @@ class FiltroPeca:
     area_minima: float = 0.0
     recusados: frozenset = frozenset()
     igual: object = None
+    montagem: object = None         # (arranjo) → motivo da recusa ou None (PRE.13)
+    tirantes: tuple = ()            # dos consolos que a face tem de igualar (PRE.13b); vazio = só aviso
 
     def __call__(self, arranjo):
         if self.igual is not None:
             return None if arranjo == self.igual else "armadura única da peça: outro arranjo"
         if arranjo.area < self.area_minima - 1e-12 or arranjo in self.recusados:
-            return "armadura única da peça: não atende outro lance"
+            return "armadura única da peça: abaixo da mínima ou não atende outro lance"
+        if self.tirantes and faces_fracas(arranjo, self.tirantes):
+            return "face com menos aço que o tirante do consolo"
         try:
             falha = next((v for v in verificar_fases(arranjo, self.dados, self.estribo_mm) if not v.atende), None)
         except ValueError as erro:
             return str(erro)
         if falha is None:
-            return None
+            return self.montagem(arranjo) if self.montagem is not None else None
         if falha.msd > falha.mrd:
             return f"{falha.fase.nome}: MSd = {falha.msd:.1f} kN·m > MRd = {falha.mrd:.1f} kN·m"
         return f"{falha.fase.nome}: σs = {falha.sigma:.0f} MPa > {falha.limite:.0f} MPa"
@@ -252,6 +259,17 @@ class FaixaEstribo:
     s1: float
     espacamento_cm: float
     quantidade: int
+    cinta_mm: float | None = None   # bitola dos estribos do cintamento do topo, mais grossos que os da peça (PRE.13b)
+
+
+def com_a_cinta(faixas, comprimento: float, cobrimento: float, altura: float, espacamento_cm: float, bitola_mm: float) -> list[FaixaEstribo]:
+    """As faixas da peça até `altura` abaixo do topo e, dali para cima, a dos estribos do cintamento, com o do fim."""
+    corte = comprimento - altura
+    trechos = [(f.s0, min(f.s1, corte), f.espacamento_cm) for f in faixas if f.s0 < corte - 1e-6]
+    de_baixo = faixas_de_estribos(trechos, corte + cobrimento, cobrimento)
+    de_baixo[-1:] = [replace(f, quantidade=f.quantidade - 1) for f in de_baixo[-1:]]      # o estribo do fim é o primeiro da cinta
+    topo = comprimento - cobrimento
+    return [*de_baixo, FaixaEstribo(corte, topo, espacamento_cm, math.ceil((topo - corte) * 100.0 / espacamento_cm - 1e-6) + 1, bitola_mm)]
 
 
 def faixas_de_estribos(trechos, comprimento: float, cobrimento: float) -> list[FaixaEstribo]:
@@ -270,6 +288,18 @@ def faixas_de_estribos(trechos, comprimento: float, cobrimento: float) -> list[F
             for k, (s0, s1, s) in enumerate(juntos)]
 
 
+def apertar(trechos, zonas) -> list[tuple[float, float, float]]:
+    """Os trechos [(s0, s1, espaçamento cm)] com o espaçamento das `zonas` onde elas o apertam; nas zonas que se cruzam vale o menor."""
+    cortes = sorted({x for a, b, _s in (*trechos, *zonas) for x in (a, b)})
+    saida = []
+    for a, b in itertools.pairwise(cortes):
+        meio = (a + b) / 2.0
+        do_lance = next((s for x, y, s in trechos if x <= meio <= y), None)
+        if do_lance is not None and b - a > 1e-6:
+            saida.append((a, b, min([do_lance, *(s for x, y, s in zonas if x <= meio <= y)])))
+    return saida
+
+
 @dataclass
 class PecaArmada:
     """O pilar pré-moldado armado: o que a prancha e a memória leem."""
@@ -283,6 +313,10 @@ class PecaArmada:
     traspasse_cm: int
     verificacoes: list[VerificacaoFase]
     avisos: list[str] = field(default_factory=list)
+    montagem: object = None         # `peca_montagem.VerificacaoMontagem`, a pior seção do pilar sozinho (PRE.13)
+    dados_montagem: object = None
+    cintamento: object = None       # `peca_ligacoes.Cintamento` (PRE.13b)
+    tirantes: tuple = ()            # `peca_ligacoes.TiranteNaFace`, dos consolos dele
 
     @property
     def altura_util_estribo(self) -> tuple[float, float]:

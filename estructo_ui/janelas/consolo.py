@@ -20,8 +20,18 @@ from estructo_ui.janelas.furo_viga import _cm
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
-NOVA = "Nova família"
-MEDIDAS = (("b", "Largura"), ("comprimento", "Comprimento"), ("h_ponta", "Altura na ponta"), ("h_misula", "Altura da mísula"))
+NOVA, AUTOMATICO = "Nova família", "automático"
+FOLGA = 0.02                         # m, a do critério padrão: no croqui, só para a posição automática do pino
+MEDIDAS = (("b", "Largura"), ("comprimento", "Comprimento"), ("h_ponta", "Altura na ponta"), ("h_misula", "Altura da mísula"),
+           ("pino", "Diâmetro do pino"), ("pino_altura", "Pino acima do topo"), ("pino_face", "Pino à face"))
+DICAS = {"pino": "O pino do aparelho de apoio, no meio da largura do consolo. Zero = sem pino.",
+         "pino_altura": "Do topo do consolo ao topo do pino. Ele para a 3 cm do nível da planta, para não sair por cima da viga.",
+         "pino_face": "Da face do pilar ou da viga ao eixo do pino. Zero = no meio do trecho em que a viga assenta."}
+
+
+def _na_tabela(familia, campo: str) -> str:
+    v = getattr(familia, campo)
+    return AUTOMATICO if campo == "pino_face" and v == 0.0 else f"{v * 100:.{2 if campo == 'pino' else 1}f}".replace(".", ",")
 
 
 class CroquiConsolo(Croqui):
@@ -47,7 +57,8 @@ class CroquiConsolo(Croqui):
         if self.familia is None or cs.validar_familia(self.familia, ""):
             return None
         c, _hp, h, d, w = self._medidas()
-        topo, fundo = max(d, 0.0) + 14, -h - 14 + min(d, 0.0)
+        pino = self.familia.do_pino(FOLGA, self.rebaixo)
+        topo, fundo = max(d, pino[2] * 100 if pino else 0.0, 0.0) + 14, -h - 14 + min(d, 0.0)
         return QRectF(-w, fundo, w + c + 8, topo - fundo)
 
     def desenhar(self, p) -> None:
@@ -56,10 +67,17 @@ class CroquiConsolo(Croqui):
         self.concreto(p, [(-w, r.top()), (0, r.top()), (0, r.bottom()), (-w, r.bottom())])
         self.concreto(p, [(0, 0), (c, 0), (c, -hp), (0, -h)])
         n = lambda v: f"{v:.1f}".rstrip("0").rstrip(".").replace(".", ",")         # noqa: E731
-        self.cota(p, (0, 0), (c, 0), n(c), 22)
+        pino = self.familia.do_pino(FOLGA, self.rebaixo)
+        acima = pino[2] * 100 if pino else 0.0                   # a cota do comprimento passa por cima do pino
+        self.cota(p, (0, acima), (c, acima), n(c), 12 if pino else 22)
         self.cota(p, (c, 0), (c, -hp), n(hp), 20)
         if h - hp > 0.05:
             self.cota(p, (0, -h), (0, 0), n(h), 16)
+        if pino is not None:
+            r_, a, alto = pino[0] * 50, pino[1] * 100, pino[2] * 100
+            p.setPen(self.cor("texto_secundario"))
+            for q0, q1 in (((a - r_, 0), (a - r_, alto)), ((a - r_, alto), (a + r_, alto)), ((a + r_, alto), (a + r_, 0))):
+                p.drawLine(self.tela(*q0), self.tela(*q1))
         if abs(d) > 0.05:
             p.setPen(self.cor("ambar"))
             p.drawLine(self.tela(-w - 4, d), self.tela(c + 8, d))
@@ -93,6 +111,8 @@ class JanelaConsolo(QDialog):
         self.familia_.setCurrentIndex(k if k >= 0 else self.familia_.count() - 1 if not edificio.familias_consolo else 0)
         self.nome_familia = QLineEdit()
         self.campos = {campo: _cm(0.0, 1000.0, 0.0) for campo, _r in MEDIDAS}
+        self.campos["pino"].setDecimals(2)                       # ø12,5 = 1,25 cm
+        self.campos["pino_face"].setSpecialValueText(AUTOMATICO)
         self.rebaixo = _cm(-10000.0, 10000.0, consolo.rebaixo)
         self.rebaixo.setToolTip("Do nível da planta ao topo do concreto do consolo, positivo para baixo. O aparelho de apoio "
                                 "fica acima dele.")
@@ -101,6 +121,7 @@ class JanelaConsolo(QDialog):
         form.addRow("Família", self.familia_)
         form.addRow("Nome da família", self.nome_familia)
         for campo, rotulo in MEDIDAS:
+            self.campos[campo].setToolTip(DICAS.get(campo, ""))
             form.addRow(rotulo, self.campos[campo])
         form.addRow("Topo abaixo do nível", self.rebaixo)
         form.addRow("Afastamento do centro do pilar" if self._no_pilar else "Posição ao longo da viga", self.posicao)
@@ -190,8 +211,10 @@ class JanelaFamilias(QDialog):
         rotulo = QLabel("Medidas em cm. Mudar uma família muda todos os consolos dela.")
         pintar(rotulo, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(rotulo)
-        self.tabela = QTableWidget(0, 6)
+        self.tabela = QTableWidget(0, len(MEDIDAS) + 2)
         self.tabela.setHorizontalHeaderLabels(["Família", *(r for _c, r in MEDIDAS), "Consolos"])
+        for k, (campo, _r) in enumerate(MEDIDAS, 1):
+            self.tabela.horizontalHeaderItem(k).setToolTip(DICAS.get(campo, ""))
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tabela.verticalHeader().hide()
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -213,13 +236,13 @@ class JanelaFamilias(QDialog):
         self.tabela.itemChanged.connect(lambda *_: self._ler())
         self.tabela.itemSelectionChanged.connect(self._estado_do_apagar)
         self._mostrar()
-        self.resize(680, 320)
+        self.resize(1080, 320)
 
     def _mostrar(self) -> None:
         self.tabela.blockSignals(True)
         self.tabela.setRowCount(len(self._linhas))
         for i, f in enumerate(self._linhas):
-            textos = [f.nome, *(f"{getattr(f, c) * 100:.1f}".replace(".", ",") for c, _r in MEDIDAS), str(self._em_uso.get(f.id, 0))]
+            textos = [f.nome, *(_na_tabela(f, c) for c, _r in MEDIDAS), str(self._em_uso.get(f.id, 0))]
             for k, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
                 if k:
@@ -235,8 +258,9 @@ class JanelaFamilias(QDialog):
         for i, f in enumerate(self._linhas):
             f.nome = self.tabela.item(i, 0).text().strip()
             for k, (campo, _r) in enumerate(MEDIDAS, 1):
+                texto = self.tabela.item(i, k).text().strip()
                 try:
-                    valor = round(float(self.tabela.item(i, k).text().strip().replace(",", ".")) / 100, 4)
+                    valor = 0.0 if campo == "pino_face" and texto.lower() in ("", AUTOMATICO) else round(float(texto.replace(",", ".")) / 100, 4)
                 except ValueError:
                     valor = float("nan")
                 setattr(f, campo, valor)

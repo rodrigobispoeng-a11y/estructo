@@ -442,8 +442,7 @@ def _na_rte(rte: _FaixaDaRTE, rpu, a: Ponto, c: Ponto, chave: str, viga: bool):
 def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado, rtes=None) -> None:
     """D-1231 (rodada no TQS em 13/12/2026, EST-LAJE-PROT, «Detalhar todas» + «Calcular hiperestático»): o EAGLPRO
     reparte o P·e da RPU inteira (m1 × largura da RPU) entre as LINHAS de barras paralelas ao cabo dentro da faixa
-    (lajes e vigas), na proporção da inércia de cada linha (`inercia_da_barra`); as frações são constantes ao longo
-    da RPU (a viga conta mesmo onde a linha dela não tem barra). Leitura do GREELSM.GRE: RPU 5 (23,85 m, 67 linhas
+    (lajes e vigas), na proporção da inércia de cada linha (`inercia_da_barra`). Leitura do GREELSM.GRE: RPU 5 (23,85 m, 67 linhas
     de laje e a viga de borda 30×70) com 0,6456 do P·e nas lajes (67·I_l/(67·I_l + I_v) = 0,6458); RPU 4 (7,65 m, 22
     linhas, sem viga) com 1/22 em cada linha. Linha = barras com o mesmo afastamento do eixo da faixa (1 cm); a
     inércia da linha é a maior das barras dela. D-2538: conta a linha com o eixo dentro da faixa, borda inclusive, com a
@@ -507,7 +506,7 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
         if not itens:
             continue
         na_faixa = _elos_na_faixa(eixo, B, elos) if rte is None else _elos_na_rte(rte, itens[0], elos)
-        soma = _SomaNaSecao(itens, viga_sempre=rte is None)
+        soma = _SomaNaSecao(itens)
         for b, pa, pc, a_, c_, linha, inercia, (si, meio, sj) in itens:
             if b.tipo == "grelha_laje" and _sem_pe_como_tqs(r, pa, pc):       # D-2596
                 continue
@@ -525,27 +524,23 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
 
 class _SomaNaSecao:
     """D-2931: a soma das inércias das barras da faixa cortadas pela seção, por piso: a repetição do pavimento, não a cota
-    do nó (o pilar de topo rebaixado leva o nó da viga). A linha de viga conta também onde ela não tem barra (D-1231: o
-    trecho dentro do pilar), com a inércia maior dela; na RTE (`viga_sempre` falso) não: na OBRA-7 a soma no vão sem a viga é
-    o P·e inteiro só nas nervuras."""
+    do nó (o pilar de topo rebaixado leva o nó da viga). D-2665: a viga só conta onde tem barra, na RPU com e sem RTE. A
+    D-1231 a contava na RPU inteira, por uma leitura só (EST-LAJE-PROT, RPU 5); no «ENGAST» da OBRA-7, em 2.073 seções de 60
+    RPUs sem RTE (8 maciças) em que uma viga da faixa não tem barra, a soma das outras é o P·e inteiro (mediana de 0,98 a 1,00 em
+    57 delas; 0,90 numa; duas com uma seção só, na ponta) e não os 0,00 a 0,58 que a viga ausente daria
+    (`tools/bench/engast_viga_ausente.py`)."""
 
-    def __init__(self, itens, viga_sempre: bool = True):
+    def __init__(self, itens):
         self.pisos: dict[int, tuple] = {}
         pisos: dict[int, list] = {}
-        for b, _pa, _pc, _a, _c, linha, inercia, (si, meio, sj) in itens:
+        for b, _pa, _pc, _a, _c, _linha, inercia, (si, meio, sj) in itens:
             s = [si, sj]
             # a ponta fora da RPU fica do lado de lá do fim dela
             s = [x if x is not None else (meio + math.copysign(1e6, meio - (o if o is not None else meio)))
                  for x, o in ((s[0], s[1]), (s[1], s[0]))]
-            pisos.setdefault(b.origem[0].ocorrencia, []).append(
-                (min(s), max(s), inercia, linha, viga_sempre and b.tipo != "grelha_laje"))
+            pisos.setdefault(b.origem[0].ocorrencia, []).append((min(s), max(s), inercia))
         for piso, barras in pisos.items():
-            vigas: dict = {}
-            for lo, hi, inercia, linha, viga in barras:
-                if viga:
-                    m, trechos = vigas.setdefault(linha, (0.0, []))
-                    vigas[linha] = (max(m, inercia), [*trechos, (lo, hi, inercia)])
-            self.pisos[piso] = (*(self._acumulada(barras, k) for k in (0, 1)), list(vigas.values()))
+            self.pisos[piso] = tuple(self._acumulada(barras, k) for k in (0, 1))
 
     @staticmethod
     def _acumulada(barras, k):
@@ -557,9 +552,8 @@ class _SomaNaSecao:
 
     def __call__(self, piso: int, s: float, s_outra: float) -> float:
         x = s + math.copysign(1e-4, s_outra - s)         # logo dentro da barra
-        (inicios, ate_i), (fins, ate_f), vigas = self.pisos[piso]
-        total = ate_i[bisect.bisect_left(inicios, x)] - ate_f[bisect.bisect_left(fins, x)]
-        return total + sum(maior for maior, trechos in vigas if not any(lo < x < hi for lo, hi, _i in trechos))
+        (inicios, ate_i), (fins, ate_f) = self.pisos[piso]
+        return ate_i[bisect.bisect_left(inicios, x)] - ate_f[bisect.bisect_left(fins, x)]
 
 
 def _elos_na_faixa(eixo, B: float, elos) -> list[tuple[float, float, float, float, float]]:

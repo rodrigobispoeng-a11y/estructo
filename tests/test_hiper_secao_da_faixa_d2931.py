@@ -69,11 +69,12 @@ def test_viga_com_o_no_no_topo_rebaixado_do_pilar_segue_no_piso():
         assert m["v"] == pytest.approx((-20.0 * 2 / 3,) * 2, rel=1e-9) and m["n1"] == pytest.approx((-20.0 / 6,) * 2, rel=1e-9)
 
 
-def test_a_viga_conta_onde_nao_tem_barra():
-    """D-1231: a linha da viga (0,60) continua na soma no trecho sem barra dela: a laje fica com 0,15/0,90 = 1/6."""
+def test_a_viga_nao_conta_onde_nao_tem_barra():
+    """D-2665: no trecho sem barra da viga (0,60) as duas nervuras levam o P·e inteiro, metade cada (até 25/12/2026, 1/6 pela
+    leitura única da D-1231)."""
     m = _repartir([("n1", 1.0, 2.0, -0.6, 0.0, "NERVURA", "grelha_laje"), ("p1", 1.0, 2.0, 0.6, 0.0, "NERVURA", "grelha_laje"),
                    ("v", 2.0, 3.0, 0.0, 0.0, "VIGA", "grelha_viga")])
-    assert m["n1"] == pytest.approx((-20.0 / 6, -20.0 / 6), rel=1e-9)
+    assert m["n1"] == pytest.approx((-10.0, -10.0), rel=1e-9)
     assert m["v"] == pytest.approx((-20.0, -20.0), rel=1e-9)
 
 

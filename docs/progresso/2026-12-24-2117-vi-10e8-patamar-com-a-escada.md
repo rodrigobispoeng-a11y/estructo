@@ -12,6 +12,7 @@
 - Revisão independente: reprovou a primeira versão. Corrigidos, com teste: começo das barras curtas de cima no topo dos lances (o corte é fração do vão calculado, n − 1
   pisos); lance mais largo que o patamar, carga linear ou concentrada nele, sobra sem apoio e lance entre dois patamares soltos deixam de passar calados; o conjunto que
   não fecha devolve os lances aos detalhes deles; os detalhes antigos dos lances saem quando entra o do conjunto.
+  Segunda rodada: os sete resolvidos; o lance mais estreito que o patamar passou a ser recusado, com teste.
 - As escadas em U lançadas inteiras não mudam na armação; no 3D os estribos das pontas dos lances mudam de lugar (até 6 cm), sem choques.
 - Testes: `tests/test_escada_com_patamar_vi10e8.py` e `tests/test_escada_com_patamar_modelo_vi10e8.py`.
 - Captura: `docs/capturas/VI10e8-patamar-com-a-escada.png`; roteiro: `tools/bench/capturar_vi10e8.py`.

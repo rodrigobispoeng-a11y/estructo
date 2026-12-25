@@ -28,6 +28,7 @@ from estructo.unidades import KN_POR_TF
 TOL = 0.02                       # m: pontas e bordas que contam como encostadas (a do `patamares_soltos`)
 TOL_LARGURA = 0.05               # m entre a borda do patamar e a do lance que ainda contam como a mesma
 LARGURA_A_MAIS = 0.11            # m do lance fora da largura do cálculo (lance torto no lançamento); a carga dele entra (D-3001)
+LARGURA_A_MENOS = 0.01           # m que faltam no lance para a largura do cálculo
 TOL_ANGULO = math.radians(2.0)   # entre o lance e os lados do patamar
 SOBRA = 0.15                     # m além dos pisos que o lance lançado pode ter; fica no apoio
 TOL_DEGRAU = 0.002               # m entre os espelhos dos dois lances
@@ -88,6 +89,8 @@ def _faixa(e, u, patamar: tuple[float, float]) -> tuple[float, float]:
 
 def _conferir_largura(lances, *faixas) -> None:
     for e, (y0, y1) in zip(lances, faixas):
+        if y1 - y0 - float(e.largura) > LARGURA_A_MENOS:
+            raise SemConjunto(f"{e.nome}, com {100 * e.largura:.0f} cm, é mais estreito que os {100 * (y1 - y0):.0f} cm do patamar em que chega")
         if float(e.largura) - (y1 - y0) > LARGURA_A_MAIS:
             raise SemConjunto(f"{e.nome}, com {100 * e.largura:.0f} cm, só tem {100 * (y1 - y0):.0f} cm do patamar para chegar")
 

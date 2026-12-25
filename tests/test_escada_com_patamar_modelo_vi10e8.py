@@ -275,6 +275,11 @@ def _lance_largo(ed):
     ed.pavimentos[1].escadas[1].largura = 1.60
 
 
+def _lance_estreito(ed):
+    for e, x in zip(ed.pavimentos[1].escadas, (1.02, 2.18)):
+        e.largura, e.pontos = 1.16, [(x, y) for _x, y in e.pontos]
+
+
 def _parede(ed):
     ed.pavimentos[1].lajes[1].cargas_lineares = [el.CargaLinearLaje(natureza="Permanente", valor=10.0, pontos=[(0.4, 5.4), (2.8, 5.4)])]
 
@@ -283,13 +288,22 @@ def _pontual(ed):
     ed.pavimentos[1].cargas_pontuais = [el.CargaPontual(pontos=[(1.6, 5.0)], permanente=[0.0, 0.0, 10.0, 0.0, 0.0])]
 
 
-@pytest.mark.parametrize("mexe, motivo", [(_lance_largo, "cm do patamar para chegar"), (_parede, "carga linear ou concentrada"),
+@pytest.mark.parametrize("mexe, motivo", [(_lance_largo, "cm do patamar para chegar"), (_lance_estreito, "mais estreito que os 120 cm"),
+                                          (_parede, "carga linear ou concentrada"),
                                           (_pontual, "carga linear ou concentrada")])
 def test_carga_ou_largura_fora_do_calculo_nao_passa_calada(mexe, motivo):
     _proj, ed = em_u()
     mexe(ed)
     feitos, ((_pav, laje, porque),) = ecp.conjuntos(ed)
     assert not feitos and laje.nome == "LP" and motivo in porque
+
+
+def test_lance_do_l_mais_estreito_que_o_patamar_recusado():
+    """Armado na largura do patamar, o aço do lance de 1,10 m passaria do concreto."""
+    _proj, ed = em_l()
+    ed.pavimentos[1].escadas[0].largura = 1.10
+    feitos, ((_pav, _laje, porque),) = ecp.conjuntos(ed)
+    assert not feitos and "E3, com 110 cm, é mais estreito que os 120 cm" in porque
 
 
 def test_lance_torto_com_a_carga_da_largura_toda():

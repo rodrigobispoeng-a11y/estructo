@@ -24,6 +24,7 @@ from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
+from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
@@ -513,6 +514,9 @@ class Verificador:
         if not self.pecas:
             return
         self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
+        self.avisos += vento_cobertura.avisos_do_edificio(edificio) if vento.ligado(projeto, edificio) else []
+        if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
+            self.avisos += vento_paredes.Paredes(edificio, snap).avisos
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
@@ -520,15 +524,43 @@ class Verificador:
         blocos = np.stack([np.asarray(cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)) for c in casos])     # caso × estação × 6
         self._nomes = [c.nome for c in self.ultimas]
         self._locais = {x.id: q.nome for q in edificio.pavimentos for x in q.vigas}
+        local, de_qual = vento_cobertura.com_succao_local(edificio, snap) if vento.ligado(projeto, edificio) else (None, {})
+        self._local = (local, cm.resolver_casos(local)) if local is not None else (None, {})
+        em_local = np.stack([np.asarray(cm.esforcos_em_bloco(local, self._local[1][c.id], grupos)) for c in local.casos]) if local is not None else None
         self._estacoes, i, g = [], 0, 0
+        self._acrescimo: dict[int, np.ndarray] = {}              # terça → caso da sucção local × estação × 6
         for p in self.pecas:
             meus = grupos[g:g + len(p.barras)]
             ests = [e for _b, es in meus for e in es]
             x = np.array([p.x[k] + e.x for k, (_b, es) in enumerate(meus) for e in es])
             self._estacoes.append((ests, x, blocos[:, i:i + len(ests)]))
+            if p.tipo == "Terça" and em_local is not None and np.abs(em_local[:, i:i + len(ests)]).max() > 1e-6:
+                self._acrescimo[len(self._estacoes) - 1] = em_local[:, i:i + len(ests)]
             g += len(p.barras)
             i += len(ests)
+        self._com_succao(de_qual)
         self._so_tracao(edificio)
+
+    def _com_succao(self, de_qual: dict[str, str]) -> None:
+        """D-3110: cada combinação com vento se repete nas terças com o acréscimo da sucção local da mesma direção, com o fator do vento."""
+        ordem = {c.id: k for k, c in enumerate(self._local[0].casos)} if self._local[0] is not None else {}
+
+        def do_vento(c):
+            return next(((n, f) for n, f in c.parcelas if n in de_qual and f > 0.0), None)
+        com = [(k, c, *do_vento(c)) for k, c in enumerate(self.ultimas) if do_vento(c)]
+        self._repetidas = np.array([k for k, *_ in com], dtype=int)
+        self._nomes_locais = [f"{c.nome} com sucção local" for _k, c, _n, _f in com]
+        self._fatores_locais = np.zeros((len(com), len(ordem)))
+        for i, (_k, _c, n, f) in enumerate(com):
+            self._fatores_locais[i, ordem[de_qual[n]]] = f
+        self._raras_locais = [replace(c, nome=f"{c.nome} com sucção local", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
+                              for c in self.raras if (v := do_vento(c))]
+
+    def _nomes_da(self, k: int) -> list[str]:
+        return self._nomes + self._nomes_locais if k in self._acrescimo else self._nomes
+
+    def _raras_da(self, k: int) -> list:
+        return self.raras + self._raras_locais if k in self._acrescimo else self.raras
 
     def _so_tracao(self, edificio) -> None:
         """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
@@ -599,10 +631,12 @@ class Verificador:
             return
         ests, x, _bloco = self._estacoes[k]
         if k not in self._w:
-            self._w[k] = _descidas(p, self.snap, self.resultados, self.raras, ests)
+            self._w[k] = w = _descidas(p, self.snap, self.resultados, self.raras, ests)
+            if w is not None and k in self._acrescimo:
+                w.update(_descidas(p, *self._local, [replace(self.raras[0], parcelas=tuple((n, 1.0) for n in self._local[1]))], ests))
         if self._w[k] is not None:
             limite = self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
-            _flecha(p, self._w[k], self.raras, x, limite, pior, fator)
+            _flecha(p, self._w[k], self._raras_da(k), x, limite, pior, fator)
 
     def _esforcos(self, k: int) -> np.ndarray:
         """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração."""
@@ -612,11 +646,17 @@ class Verificador:
             frouxa = (some > 0.0) & (esf[..., 0].mean(axis=1) <= -some + 1e-9)
             esf[..., 0] = np.where(frouxa[:, None], 0.0, np.maximum(esf[..., 0] + some[:, None], 0.0))
         for dentro, diagonal, razao in self._borda.get(k, ()):
-            esf[..., 0] -= np.outer(self._compressao_que_some(diagonal) * razao, dentro)
+            some = self._compressao_que_some(diagonal)
+            some = np.concatenate([some, some[self._repetidas]]) if k in self._acrescimo else some
+            esf[..., 0] -= np.outer(some * razao, dentro)
         return esf
 
     def _lineares(self, k: int) -> np.ndarray:
-        return np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
+        """As combinações da peça, na ordem de `_nomes_da`."""
+        esf = np.tensordot(self._fatores, self._estacoes[k][2], axes=(1, 0))
+        if k not in self._acrescimo:
+            return esf
+        return np.concatenate([esf, esf[self._repetidas] + np.tensordot(self._fatores_locais, self._acrescimo[k], axes=(1, 0))])
 
     def _compressao_que_some(self, k: int) -> np.ndarray:
         """Por combinação, a compressão média da diagonal mais comprimida do X de `k`."""
@@ -645,7 +685,7 @@ class Verificador:
                      aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=max(b - a for a, b in p.trechos),
                      barras=tuple(b.id for b in p.barras), lances=p.lances)
         try:
-            pior, notas = _verificar_peca(p, aco, self._nomes, self._estacoes[k][1], self._esforcos(k))
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))

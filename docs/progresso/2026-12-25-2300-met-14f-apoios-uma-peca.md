@@ -9,3 +9,4 @@
 - Hipóteses nas D-3234 e D-3235.
 - Pendências: comparar casos com o CYPE Connect; importar os tipos novos do 3D é da frente da MET.29.
 - Revisor: na primeira rodada, a chapa sugerida não cabia quando a viga era mais alta que a de apoio ou com desnível. Corrigido, com teste de 128 combinações, junto com duas cotas do detalhe e um texto da tela.
+- Detalhe em DXF: embaixo de cada chapa fica só o número dela, no círculo; medidas, aço e furos saem na lista, com a coluna nova «Furos por peça» (pedido do Eng. Rodrigo em 25/12).

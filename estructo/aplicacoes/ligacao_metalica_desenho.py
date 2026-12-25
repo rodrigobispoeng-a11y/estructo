@@ -515,6 +515,7 @@ class Linha:
     descricao: str
     aco: str
     peso: float | None = None                               # kg, de todas
+    furos: str = ""                                         # de cada uma
 
 
 def aperto(g: lm.Ligacao, b: lm.Parafuso) -> float:
@@ -524,7 +525,7 @@ def aperto(g: lm.Ligacao, b: lm.Parafuso) -> float:
 
 
 def lista_de_materiais(g: lm.Ligacao) -> list[Linha]:
-    r = [Linha(q.marca, q.n, f"{q.nome} {q.medidas}", q.folhas[0].aco, q.n * q.peso) for q in posicoes(g)]
+    r = [Linha(q.marca, q.n, f"{q.nome} {q.medidas}", q.folhas[0].aco, q.n * q.peso, _furos_iguais(q.folhas)) for q in posicoes(g)]
     grupos: dict[tuple, int] = {}
     for b in g.parafusos:
         k = (b.d, b.classe, comprimento_do_parafuso(aperto(g, b), b.d), b.atrito > 0)
@@ -1066,10 +1067,10 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
 def _tabela(f: _Prancha, linhas: list[Linha], x: float, y: float) -> tuple[float, float]:
     """A lista de materiais com o canto de cima à esquerda em (x, y). Devolve o canto de baixo à direita."""
     pesos = [q.peso for q in linhas if q.peso is not None]
-    corpo = [(q.marca or "-", str(q.n), q.descricao, q.aco, "-" if q.peso is None else _kg(q.peso)) for q in linhas]
-    cab = ("POS.", "QTD.", "DESCRIÇÃO", "AÇO", "PESO (kg)")
-    larg = [max(largura(t[i]) for t in (cab, *corpo)) + 0.3 for i in range(5)]
-    xs = [x + sum(larg[:i]) for i in range(6)]
+    corpo = [(q.marca or "-", str(q.n), q.descricao, q.furos or "-", q.aco, "-" if q.peso is None else _kg(q.peso)) for q in linhas]
+    cab = ("POS.", "QTD.", "DESCRIÇÃO", "FUROS POR PEÇA", "AÇO", "PESO (kg)")
+    larg = [max(largura(t[i]) for t in (cab, *corpo)) + 0.3 for i in range(6)]
+    xs = [x + sum(larg[:i]) for i in range(7)]
     f.ao_centro("LISTA DE MATERIAIS", ((xs[0] + xs[-1]) / 2, y - 0.38), 0.25)
     alturas, topo = [y, y - 0.55], y - 0.55
     for i, t in enumerate(cab):
@@ -1078,19 +1079,19 @@ def _tabela(f: _Prancha, linhas: list[Linha], x: float, y: float) -> tuple[float
     alturas.append(topo)
     for q in corpo:
         for i, t in enumerate(q):
-            if i in (2, 3):
+            if i in (2, 4):
                 f.texto(vd.N_TEXTOS, t, (xs[i] + 0.15, topo - 0.3), pd.T)
             else:
                 f.ao_centro(t, ((xs[i] + xs[i + 1]) / 2, topo - 0.3), pd.T)
         topo -= 0.42
         alturas.append(topo)
     f.texto(vd.N_TEXTOS, "Peso das chapas, sem descontar os furos", (xs[0] + 0.15, topo - 0.3), pd.T)
-    f.ao_centro(_kg(sum(pesos)), ((xs[4] + xs[5]) / 2, topo - 0.3), pd.T)
+    f.ao_centro(_kg(sum(pesos)), ((xs[5] + xs[6]) / 2, topo - 0.3), pd.T)
     fim = topo - 0.42
     for a in (*alturas, fim):
         f.linha(vd.N_TEXTOS, (xs[0], a), (xs[-1], a))
     for i, a in enumerate(xs):
-        f.linha(vd.N_TEXTOS, (a, y if i in (0, 5) else y - 0.55), (a, fim if i in (0, 4, 5) else topo))
+        f.linha(vd.N_TEXTOS, (a, y if i in (0, 6) else y - 0.55), (a, fim if i in (0, 5, 6) else topo))
     return xs[-1], fim
 
 
@@ -1163,35 +1164,38 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     longe = max(longe, cx1 + 1.0)
     # as peças soltas, em filas até a largura do que está em cima
     x, y, funda = ini, base, base
-    itens = [(p.marca, f"{p.n}x {p.medidas}" if not p.perfil else f"{p.n}x {p.perfil}", p.folhas, p.nome) for p in lista]
-    itens += [("", "", [x_], f"FURAÇÃO: {nome_}") for nome_, x_ in pontas_furadas(g)]
+    itens = [(p.marca, p.folhas) for p in lista] + [(f"FURAÇÃO: {nome_}", [x_]) for nome_, x_ in pontas_furadas(g)]
+    marcas = {p.marca for p in lista}
     fila: list = []
     limite = max(longe - ini, 24.0)
     k = 10.0 * ESCALA_CHAPA
 
     def larg(it) -> float:
-        soma = sum(1000 * x_.largura / k + (2.8 if x_.filas else 1.6) for x_ in it[2]) + 1.4 * (len(it[2]) - 1)
-        return max(soma, largura(it[1]) + 0.4, largura(it[3], 0.3) + 1.0, largura(_furos_iguais(it[2])) + 0.4) + 0.8
+        soma = sum(1000 * x_.largura / k + (2.8 if x_.filas else 1.6) for x_ in it[1]) + 1.4 * (len(it[1]) - 1)
+        return max(soma, 0.0 if it[0] in marcas else max(largura(it[0], 0.3) + 1.0, largura(_furos_iguais(it[1])) + 0.4)) + 0.8
 
     def fechar(fila, y):
-        alto = max(1000 * x_.altura / k for it in fila for x_ in it[2])
+        alto = max(1000 * x_.altura / k for it in fila for x_ in it[1])
         baixo, x = y, ini
-        for it in fila:
+        for titulo, folhas in fila:
             px = x + 1.5
-            for x_ in it[2]:
+            for x_ in folhas:
                 *_, d, _c = _solta(f, x_, px, y - alto - 0.3)
-                if len(it[2]) > 1:
+                fim_ = px + 1000 * x_.largura / k
+                if len(folhas) > 1:
                     f.ao_centro(x_.titulo, (px + 500 * x_.largura / k, y - alto + 1000 * x_.altura / k - 0.15), pd.T)
                 px = d + 2.6
-            t = y - alto - 0.3 - (2.95 if it[2][0].banzo else 2.3 if it[2][0].filas else 1.9)
-            _titulo(f, f"{it[0]} - {it[3]}" if it[0] else it[3], it[1] or f"ESCALA 1:{ESCALA_CHAPA}", x + 0.2, t)
-            sub = [it[2][0].aco] if it[0] else []
-            if furos := _furos_iguais(it[2]):
-                sub.append(furos)
-            for i, txt in enumerate(sub):
-                f.texto(vd.N_TEXTOS, txt, (x + 0.2, t - 0.72 - 0.32 * i), pd.T)
-            baixo = min(baixo, t - 0.72 - 0.32 * len(sub))
-            x += larg(it)
+            t = y - alto - 0.3 - (2.95 if folhas[0].banzo else 2.3 if folhas[0].filas else 1.9)
+            if titulo in marcas:                            # da chapa só o número: medidas, furos e aço estão na lista
+                c = ((x + 1.5 + fim_) / 2, t)
+                f.circulo(vd.N_TITULO, c, 0.36)
+                f.ao_centro(titulo, (c[0], c[1] - 0.125), 0.25, vd.N_TITULO)
+                baixo = min(baixo, t - 0.36)
+            else:
+                _titulo(f, titulo, f"ESCALA 1:{ESCALA_CHAPA}", x + 0.2, t)
+                f.texto(vd.N_TEXTOS, _furos_iguais(folhas), (x + 0.2, t - 0.72), pd.T)
+                baixo = min(baixo, t - 1.04)
+            x += larg((titulo, folhas))
         return baixo - 0.7
 
     for it in itens:

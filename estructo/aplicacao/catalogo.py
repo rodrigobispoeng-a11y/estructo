@@ -578,6 +578,60 @@ def alterar_laje(edificio, id: str, espessura: float | None = None, rebaixo: flo
     return cmd.alterar(edificio, id, **campos)
 
 
+@registrar("criar_rampa", MODELAGEM,
+           "Nova rampa (laje inclinada de lados livres) na planta onde o topo chega: o primeiro lado do contorno é o pé e o "
+           "topo é o lado mais longe dele. `nivel_inicio` e `nivel_fim`: {pavimento, desnivel, auxiliar}, como na escada; sem "
+           "`nivel_inicio`, o pé vai à planta de baixo; sem `nivel_fim`, o topo fica na planta. As pontas correm até a viga "
+           "ou o patamar do nível delas e os níveis ficam vinculados.",
+           {"contorno": "m", "espessura": "cm"}, chave_pavimento="pavimento_id")
+def criar_rampa(edificio, pavimento_id: str, contorno: list[list[float]], espessura: float = 12.0,
+                nivel_inicio: dict | None = None, nivel_fim: dict | None = None, nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import rampas_lancamento as rl
+    from estructo.modelo.niveis import NivelVinculado
+    pav = _pavimento(edificio, pavimento_id)
+    poligono = _pontos("contorno", contorno, 4)
+    if math.dist(poligono[0], poligono[-1]) <= 1e-6:
+        poligono = poligono[:-1]
+    inicio, fim = _nivel("nivel_inicio", nivel_inicio), _nivel("nivel_fim", nivel_fim) or NivelVinculado(pav.id)
+    if fim.pavimento not in (None, pav.id):
+        raise cmd.ComandoRecusado("nivel_fim: a rampa pertence à planta onde o topo chega; troque o pavimento_id")
+    fim.pavimento = pav.id
+    if inicio is not None and inicio.pavimento is None:
+        inicio.pavimento = pav.id
+    try:
+        _pav, laje, _ligadas = rl.montar(edificio, inicio, fim, poligono, _positivo("espessura", espessura) / 100.0,
+                                         _titulo("Laje", [x.nome for x in pav.lajes], nome))
+    except ValueError as erro:
+        raise cmd.ComandoRecusado(str(erro)) from erro
+    return cmd.criar(edificio, laje, pav.id)
+
+
+def _nivel(campo: str, dados):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo.niveis import NivelVinculado, nivel_do_dicionario
+    nivel = nivel_do_dicionario(dados)
+    if nivel is not None and not isinstance(nivel, NivelVinculado):
+        raise cmd.ComandoRecusado(f"{campo}: esperado {{'pavimento': id ou null, 'desnivel': m, 'auxiliar': número ou null}}")
+    return nivel
+
+
+@registrar("alterar_rampa", MODELAGEM,
+           "Muda a espessura (cm) e os níveis do pé e do topo de uma rampa. `desnivel_pe` e `desnivel_topo` são em relação à "
+           "planta (m, positivo para baixo) e soltam o vínculo daquela ponta; `nivel_inicio` e `nivel_fim` vinculam. O que não "
+           "for dado fica como está.", {"espessura": "cm", "desnivel_pe": "m", "desnivel_topo": "m"})
+def alterar_rampa(edificio, id: str, espessura: float | None = None, desnivel_pe: float | None = None,  # noqa: A002
+                  desnivel_topo: float | None = None, nivel_inicio: dict | None = None, nivel_fim: dict | None = None):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import rampas_lancamento as rl
+    campos = {k: _nivel(k, v) for k, v in (("nivel_inicio", nivel_inicio), ("nivel_fim", nivel_fim)) if v is not None}
+    if espessura is not None:
+        campos["espessura"] = _positivo("espessura", espessura) / 100.0
+    if not campos and desnivel_pe is None and desnivel_topo is None:
+        raise cmd.ComandoRecusado("nada a alterar: dê a espessura, um desnível ou um nível")
+    return rl.mudar(edificio, id, desnivel_pe, desnivel_topo, **campos)
+
+
 @registrar("criar_furo_viga", MODELAGEM,
            "Novo furo horizontal que atravessa a viga na largura (passagem de tubulação), centrado a `posicao` m do "
            "primeiro ponto do eixo. Medidas em cm; `distancia` (o H) parte da referência: Topo (do topo da viga ao "

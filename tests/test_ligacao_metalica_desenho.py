@@ -2,7 +2,8 @@
 parafuso da especificação RCSC (porca pesada mais ponta), por diâmetro."""
 from __future__ import annotations
 
-from itertools import pairwise
+import re
+from itertools import combinations, pairwise
 
 import ezdxf
 import numpy as np
@@ -159,9 +160,45 @@ def test_ligacao_que_nao_passa_sai_avisada():
     assert any("ATENÇÃO" in t for t in textos(de.documento(resultado(g, 0.8), "", {})))
 
 
-def test_chamadas_nao_se_encostam():
-    ys = de._espalhar([5.0, 4.9, 4.8, 1.0], 0.75)
-    assert all(a - b >= 0.75 - 1e-9 for a, b in pairwise(ys)) and ys[3] == pytest.approx(1.0) and np.mean(ys[:3]) == pytest.approx(4.9)
+def _caixa(o):
+    a, h = o.anotacao, o.anotacao.altura_texto / 10
+    return de._caixa_do_texto(np.array(a.pontos[0]) / (de.ESCALA / 100), a.texto, h, np.degrees(a.angulo))
+
+
+ETIQUETA = re.compile(r"P\d+ - |\d+x |(D\w+ - )?(2 )?[WLUH]P? ")
+
+
+@pytest.mark.parametrize("tipo, apoio", [(t, a) for t in lt.TIPOS for a in lt.APOIOS_DO_TIPO.get(t, (lt.MESA,)) if (t, a) != (lt.TRELICA, lt.ALMA)])
+def test_etiqueta_fica_fora_das_pecas_e_das_cotas(tipo, apoio):
+    """O texto não toca em traço nenhum do desenho (o dele fica por baixo), e a seta chega ao contorno da peça."""
+    p = parametros(tipo) if apoio == lt.MESA else _apoiada(tipo, apoio)
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    caixas = [(o.anotacao.texto, _caixa(o)) for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and ETIQUETA.match(o.anotacao.texto)]
+    riscos = [LineString(np.array(o.primitiva.pontos) / (de.ESCALA / 100)) for o in doc.objetos if o.primitiva is not None and len(o.primitiva.pontos) > 1]
+    assert len(caixas) >= 3
+    assert not [t for t, c in caixas if any(c.intersects(r) for r in riscos)]
+
+
+def test_etiquetas_como_nas_pranchas_do_escritorio():
+    """«P1 - Ch 250x100x8mm», o perfil sem o nome da barra e o parafuso com a quantidade na frente. O pilar é lido de baixo para cima, ao lado dele."""
+    p = parametros(lt.TOPO)
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert {"W 310x38,7", "W 250x73,0", '6x ASTM A325 ø 3/4" x 2 1/2"'} <= set(t) and any(x.endswith("- Ch 410x185x16mm") for x in t)
+    assert not any("Viga: " in x or "Pilar: " in x for x in t)
+    (pilar,) = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "W 250x73,0"]
+    assert np.degrees(pilar.angulo) == pytest.approx(90.0, abs=0.5)
+
+
+def test_cada_seta_chega_num_ponto_so_dela():
+    p = parametros(lt.TOPO)
+    g = lt.montar(p)
+    q = de._Quadro(f := de._Prancha(de.ESCALA, de.ESCALA_CHAPA, de.pd.ESTILOS[de.pd.MODELO_LANCE]), de.projetar(de.Vista(de.X, de.Z), de.solidos(g)), (0.0, 0.0))
+    q.desenhar()
+    e = de._Etiquetas(f, q)
+    e.por(de._etiquetas_das_pecas(g, q, de.posicoes(g), de.perfis_dos(p)))
+    pontas = [s.coords[-1] for s in e.setas]
+    assert len(pontas) >= 4 and min(np.hypot(a[0] - b[0], a[1] - b[1]) for a, b in combinations(pontas, 2)) > 0.3
 
 
 def _sobrepostos(doc) -> list[tuple[str, str]]:
@@ -189,7 +226,7 @@ def test_banzo_parafusado_no_detalhe(banzo, furacao, angulos):
     doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
     t = textos(doc)
     assert not _sobrepostos(doc)
-    assert f"FURAÇÃO: {furacao}" in t and any(x.startswith("Banzo: 2 ") for x in t) and not any("Soldas" in x for x in t)
+    assert f"FURAÇÃO: {furacao}" in t and any(re.match("2 [LU] ", x) for x in t) and not any("Soldas" in x for x in t)
     assert any("45 kN" in x and "D0" in x for x in t)
     x_banzo = max(b.centro[0] for b in g.parafusos if b.nome.startswith("Banzo-"))
     for k in range(len(angulos)):
@@ -326,7 +363,7 @@ def test_apoios_novos_saem_sem_texto_sobreposto(tipo, apoio):
     p = _apoiada(tipo, apoio)
     doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
     assert not _sobrepostos(doc)
-    assert f"{p.pilar.nome}: {p.pilar.secao.nome.replace(' × ', ' x ')}" in textos(doc)
+    assert p.pilar.secao.nome.replace(' × ', 'x') in textos(doc)
 
 
 def test_furacao_da_viga_recortada_mostra_e_cota_o_recorte():
@@ -347,7 +384,7 @@ def test_barra_de_uma_peca_e_u_de_duas_filas_no_detalhe():
     g = lt.montar(p)
     assert [len(q) for q in de.folha(g, g.peca(lt.CHAPA_DE_NO)).filas] == [2, 2, 2, 2]
     doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
-    assert not _sobrepostos(doc) and 'D45: U 6" x 12,20' in textos(doc)
+    assert not _sobrepostos(doc) and 'D45 - U 6"x12,20' in textos(doc)
 
 
 def test_corte_da_viga_mais_alta_que_a_de_apoio_cota_so_o_que_mostra():
@@ -366,5 +403,5 @@ def test_embaixo_da_chapa_so_o_numero_e_a_escala():
     t = textos(de.documento(resultado(g), "LM1", de.perfis_dos(p)))
     chapa = de.lista_de_materiais(g)[0]
     assert chapa.furos == f"{len(p.furos.posicoes)} furos ø 20,6"
-    assert t.count("P1") == 2 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # chamada e lista; lista e furação da alma
-    assert not any(x.startswith("P1 ") or x.startswith("1x ") for x in t) and "FURAÇÃO: alma (Viga)" in t
+    assert t.count("P1") == 1 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # lista; lista e furação da alma
+    assert sum(x.startswith("P1 - Ch ") for x in t) == 1 and "FURAÇÃO: alma (Viga)" in t

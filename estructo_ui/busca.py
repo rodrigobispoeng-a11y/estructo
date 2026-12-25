@@ -47,7 +47,9 @@ def buscar(texto: str, registro: RegistroComandos, projeto: Projeto | None) -> l
     for c in comandos[:MAXIMO_POR_GRUPO]:
         atalho = registro.atalho(c.id)
         detalhe = c.caminho + (f"  ({atalho})" if atalho else "")
-        if not registro.disponivel(c.id):   # 3.1.3: nada some sem aviso
+        if c.id in registro.fora_do_tipo:   # MET.20a
+            detalhe += "  • fora do edifício metálico"
+        elif not registro.disponivel(c.id):   # 3.1.3: nada some sem aviso
             detalhe += f"  • {nome_funcionalidade(c.funcionalidade)} desligada: escolha para ativar"
         resultados.append(Resultado("Comandos", c.rotulo, detalhe, "comando", (c.id,)))
 

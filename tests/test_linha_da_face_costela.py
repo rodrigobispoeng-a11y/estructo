@@ -13,9 +13,12 @@ import pytest
 
 from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.aplicacoes import viga_desenho as vd
+from estructo.desenho import colisao_textos as ct
+from estructo.desenho import fonte_romans as fr
 from estructo.vigas import armacao as am
 from estructo.vigas import dimensionamento as dm
 from estructo.vigas.esforcos import DIGITADO, EsforcoViga
+from tests.test_vigas_grampo_ancoragem import _caso as _grampo
 from tests.test_vigas_v6_armacao import _biapoiada, _par, _viga
 
 
@@ -74,3 +77,50 @@ def test_linha_da_face_nao_cruza_a_letra_do_corte():
                     ys = [p[1] for p in f.primitiva.pontos]
                     assert max(ys) <= y + 1e-9 or min(ys) >= y + w - 1e-9
     assert letras                                            # em algum passo a face cai na largura da letra
+
+
+def _cruzados(doc):
+    """Textos do documento cruzados por uma linha de face (`colisao_textos`, geometria independente do gerador)."""
+    faces = [o.primitiva.pontos for o in doc.objetos if o.nivel == vd.N_FACES]
+    achados = []
+    for texto, ret in ct.textos_e_linhas(doc, largura=fr.largura_do_texto)[0]:
+        q = ct._encolher(ret, 0.00005 * vd.E)
+        if any(ct._cruza(a, b, q[i], q[(i + 1) % 4]) for a, b in faces for i in range(4)):
+            achados.append(texto)
+    return achados
+
+
+def _textos(doc, texto):
+    return [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == texto]
+
+
+def test_linha_da_face_nao_cruza_a_secao_do_trecho():
+    """V109 e V126 da OBRA-2: no trecho curto, o «b/h» passa para a direita do símbolo do corte e chega à face. Trechos de
+    0,8 a 1,6 m com um corte no meio."""
+    m, na_face = vd.E / 100.0, 0
+    for i in range(9):
+        a = 0.8 + 0.1 * i
+        viga = replace(_viga([0.0, a, a + 3.0], h=0.50), secoes=((-1.0, 0.20, 0.30), (a, 0.20, 0.50)),
+                       cortes_extras=((a / 2, "B"),))
+        res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_biapoiada(20.0, a + 3.0),)), _par())
+        doc = vd.documento(res, am.armar_viga(res), "V1")
+        [t] = _textos(doc, "20/30")
+        x, w = t.pontos[0][0], pd.largura("20/30", vd.T_SECAO) * m
+        na_face += any(x < o.primitiva.pontos[0][0] < x + w for o in doc.objetos if o.nivel == vd.N_FACES)
+        assert _cruzados(doc) == []
+    assert na_face                                           # em algum trecho a face cai na largura do texto
+
+
+def test_grampo_de_ancoragem_livre_da_linha_da_face_e_da_costela():
+    """V801 da OBRA-2 e V902 da OBRA-3: a linha da face passava sobre a largura do grampo, a 45°, e a costela tracejada
+    sobre o «C=…» dele. À mão: C = 2 · 48 + 25 = 121 cm, e a base do «C=…» fica a
+    0,03 + 0,15 = 0,18 da tracejada."""
+    res, arm = _grampo()
+    arm.grampos_ancoragem = [replace(g, largura=25) for g in arm.grampos_ancoragem]
+    arm.barras.append(am.BarraViga(am.PELE, 4, 8.0, -0.03, 5.03, 0.0, 0.0, "pele", papel=am.PELE))
+    arm.numerar()
+    doc = vd.documento(res, arm, "V1")
+    m = vd.E / 100.0
+    assert _textos(doc, "25") and _cruzados(doc) == []
+    [tracejada] = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == vd.N_COSTELA]
+    assert [(t.pontos[0][1] - tracejada) / m for t in _textos(doc, "C=121")] == pytest.approx([0.18, 0.18], abs=1e-6)

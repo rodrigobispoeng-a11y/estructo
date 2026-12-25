@@ -141,8 +141,11 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 it.titulo = (f"{cam.papel.capitalize()} {fp.pilar}: barras em {cam.direcao}, faixa {eixo} = "
                              f"{_n(fp.t0)} a {_n(fp.t1)} m ({'sobre o pilar' if fp.zona == 'pilar' else 'lateral'})")
                 if fp.alinhamentos:
-                    it.linhas.append(f"picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
+                    it.linhas.append("picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
                                      + _faixas_txt(fp.alinhamentos, eixo))
+                if fp.apoio and (fp.apoio[0] < fp.u0 - 1e-6 or fp.apoio[1] > fp.u1 + 1e-6):
+                    it.linhas.append(f"os picos e o trecho de m− são procurados também na seção dos pilares vizinhos da fila, de "
+                                     f"{cam.direcao} = {_n(fp.apoio[0])} a {_n(fp.apoio[1])} m (hipótese da D-3023)")
                 if fp.alinhamentos and cam.md < max(f.m for f in fp.alinhamentos) - 1e-6:
                     it.linhas.append(f"Md da faixa = {fmt.m(cam.md)}, o que pede mais aço: a altura da seção muda na borda do "
                                      "capitel (dentro, a do capitel; fora, a da laje; D-2900)")

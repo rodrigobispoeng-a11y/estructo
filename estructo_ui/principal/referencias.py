@@ -724,6 +724,8 @@ class ReferenciasExternasMixin:
             return None
         if gf.PRE_MOLDADOS in janela.categorias() and not self._etapa_pecas(e):
             return None
+        if gf.METALICAS in janela.categorias() and not self._etapa_pecas(e, "estrutura_metalica"):
+            return None
         # GD.7: as caixas dos documentos e da relação do aço contadas uma vez entre dois comandos (`folha.memoria`; o
         # `comandos.aplicar` esquece o que guardou)
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a, fl.memoria():
@@ -790,13 +792,14 @@ class ReferenciasExternasMixin:
         desatualizada até o processamento global refazer os detalhes (os esforços são os da fôrma antiga). Devolve os
         títulos das folhas que ficaram em dia."""
         from estructo.desenho import folha as fl
-        from estructo.modelo.emissao import CONTEUDO_PECAS
+        from estructo.modelo.emissao import CONTEUDO_METALICA, CONTEUDO_PECAS
         from estructo.modelo.invalidacao import marcar_refeitas
         ids = [f.id for f in edificio.folhas if f.desatualizada and (folha_ids is None or f.id in set(folha_ids))]
         if not ids:
             return []
-        if any(f.conteudo == CONTEUDO_PECAS for f in edificio.folhas if f.id in ids) and not self._etapa_pecas(edificio):
-            return []
+        for conteudo, etapa in ((CONTEUDO_PECAS, "pecas_pre_moldadas"), (CONTEUDO_METALICA, "estrutura_metalica")):
+            if any(f.conteudo == conteudo for f in edificio.folhas if f.id in ids) and not self._etapa_pecas(edificio, etapa):
+                return []
         from estructo_ui.janelas.andamento_passos import andamento
         with self._preparo_parado(), andamento(self, "Atualizar folhas", "Refazendo as plantas e os cortes…",
                                                total=3) as a:
@@ -993,11 +996,11 @@ class ReferenciasExternasMixin:
             self.statusBar().showMessage(r.avisos[0], 15000)
         return r.diferenca.vazia or self._executar_dominio(r.diferenca)
 
-    def _etapa_pecas(self, edificio) -> bool:
-        """PRE.4: os desenhos de fôrma das peças pré-moldadas em dia com o modelo, num desfazer. Falso se o comando foi
-        recusado."""
+    def _etapa_pecas(self, edificio, etapa: str = "pecas_pre_moldadas") -> bool:
+        """PRE.4 e MET.22: os desenhos das peças (`etapa` de `etapas_detalhamento`) em dia com o modelo, num desfazer. Falso se o
+        comando foi recusado."""
         from estructo.desenho import etapas_detalhamento as ed
-        r = ed.pecas_pre_moldadas(self.projeto, edificio)
+        r = getattr(ed, etapa)(self.projeto, edificio)
         for t in r.avisos:
             lista = getattr(self, "lista_processamento", None)
             if lista is not None:

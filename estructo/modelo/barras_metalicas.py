@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
-FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Montante", "Diagonal", "Tirante")
+FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m

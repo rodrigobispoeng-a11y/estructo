@@ -22,6 +22,9 @@ from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, 
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.barras_metalicas import construir_barra
+from estructo.modelo.conjuntos_metalicos import construir_conjunto
+from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos, construir_solda
+from estructo.modelo.pecas_detalhadas import construir_detalhamento
 from estructo.modelo.vistas_salvas import construir_vista_salva
 from estructo.modelo.vistas_trabalho import construir_vista
 from estructo.modelo.organizador import construir_grupo
@@ -298,6 +301,18 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "barras_metalicas": [construir_barra(x, lambda c, d, cam, i=i, k=k: _construir(
                                          c, d, f"edificios[{i}].barras_metalicas[{k}]"))
                                      for k, x in enumerate(e.get("barras_metalicas", []))],
+                "conjuntos_metalicos": [construir_conjunto(x, lambda c, d, cam, i=i, k=k: _construir(
+                                            c, d, f"edificios[{i}].conjuntos_metalicos[{k}]"))
+                                        for k, x in enumerate(e.get("conjuntos_metalicos", []))],
+                "chapas_metalicas": [construir_chapa(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].chapas_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("chapas_metalicas", []))],
+                "parafusos_metalicos": [construir_parafusos(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].parafusos_metalicos[{k}]"))
+                                        for k, x in enumerate(e.get("parafusos_metalicos", []))],
+                "soldas_metalicas": [construir_solda(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].soldas_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("soldas_metalicas", []))],
+                "detalhamentos_metalicos": [construir_detalhamento(x, lambda c, d, cam, i=i, k=k: _construir(
+                                                c, d, f"edificios[{i}].detalhamentos_metalicos[{k}]"))
+                                            for k, x in enumerate(e.get("detalhamentos_metalicos", []))],
                 "vistas_trabalho": [construir_vista(x, lambda c, d, cam, i=i, k=k: _construir(
                                         c, d, f"edificios[{i}].vistas_trabalho[{k}]"))
                                     for k, x in enumerate(e.get("vistas_trabalho", []))],

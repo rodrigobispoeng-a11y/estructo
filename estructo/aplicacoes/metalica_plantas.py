@@ -1,0 +1,417 @@
+"""Perspectiva e planta de montagem das vigas da estrutura metálica (MET.22d): cada peça vista por cima no lugar, a marca ao longo dela e os
+nós circulados com o número do detalhe. Sem Qt."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_vistas as mv
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.aplicacoes.metalica_folha import (
+    ESCALAS_DE_PLANTA,
+    MONTAGEM,
+    N_MARCA,
+    N_OCULTA,
+    N_PERFIL,
+    N_QUADRO,
+    PLANTA_MM,
+    _documento,
+    _escala,
+    _Folha,
+    _largura,
+    _unicos,
+)
+from estructo.desenho.dxf_documento import PERSPECTIVA
+from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import pecas_detalhadas as pd
+
+AZIMUTE, ELEVACAO = -105.0, 35.264          # graus: de onde se olha a perspectiva
+ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125, 150, 175, 200, 250, 300, 400, 500)
+PERSPECTIVA_MM = (620.0, 430.0)
+MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
+MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
+MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
+
+
+# --- perspectiva ------------------------------------------------------------------------------------------------------------
+def olhar(azimute: float = AZIMUTE, elevacao: float = ELEVACAO) -> tuple[np.ndarray, np.ndarray]:
+    az, el = math.radians(azimute), math.radians(elevacao)
+    para = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+    direita = np.cross(mv.Z, para)
+    direita /= np.linalg.norm(direita)
+    return direita, np.cross(para, direita)
+
+
+def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=()):
+    """Todas as peças como estão no modelo. `furos`: [(corpo, segmentos)] de `metalica_cena.aneis_dos_furos`."""
+    if not corpos:
+        return None
+    x, y = olhar()
+    q = np.array([p for c in corpos for p in np.array(np.meshgrid(*zip(*c.caixa))).T.reshape(-1, 3)]) @ np.column_stack([x, y])
+    lo, hi = q.min(0), q.max(0)
+    f = _Folha(_escala(ESCALAS_DA_PERSPECTIVA, (hi[0] - lo[0], papel[0]), (hi[1] - lo[1], papel[1])))
+    f.em(0.0, 0.0)
+    ls = vs.perspectiva(corpos, x, y, MENOR_LINHA_MM * f.escala, furos)
+    meio = (lo + hi) / 2
+    ls = [vs.Linha((a.a[0] - meio[0], a.a[1] - meio[1]), (a.b[0] - meio[0], a.b[1] - meio[1]), a.oculta, a.cortada, a.corpo) for a in ls]
+    mv.desenhar(f, ls)
+    x0, y0, x1, _y1 = f.caixa()
+    mv.titulo(f, titulo, ((x0 + x1) / 2 - _largura(titulo, 4.0) / 2 * f.mm, y0 - 8.0 * f.mm))
+    d = _documento(f, titulo.capitalize(), MONTAGEM, ordem)
+    for n in d.niveis:                                       # a pena fina: na escala dela, parafusos e chapas ficam a menos de 0,3 mm um do outro
+        if n.numero in mv.NIVEL_DO_TIPO.values():
+            n.nome += " " + PERSPECTIVA
+    return d
+
+
+def da_perspectiva(cena: mc.Cena) -> list:
+    """Tudo, menos as lajes, que esconderiam a estrutura."""
+    return [*(c for p in cena.pecas for c in p.corpos), *cena.blocos, *cena.grouts, *miudos(cena.parafusos, cena.chumbadores),
+            *cena.arruelas, *cena.porcas]
+
+
+def miudos(parafusos, chumbadores) -> list:
+    return [*(c for b in parafusos for c in mc.corpos_do_parafuso(b, 0.0 if b.forma is not None else mv.pega(b))),
+            *(c for b in chumbadores for c in mc.corpos_do_chumbador(b))]
+
+
+def dos_furos(pecas) -> list:
+    return [x for p in pecas for x in mc.aneis_dos_furos(p)]
+
+
+# --- níveis -----------------------------------------------------------------------------------------------------------------
+@dataclass(eq=False)
+class Nivel:
+    z: float                                  # topo das vigas, mm
+    nome: str
+    vigas: list = field(default_factory=list)
+
+
+def niveis(edificio, cena: mc.Cena) -> list[Nivel]:
+    """Os topos das vigas, de baixo para cima, com o nome do pavimento mais perto."""
+    saida: list[Nivel] = []
+    for v in sorted(cena.vigas, key=lambda v: v.topo):
+        if not saida or v.topo - saida[-1].z > MESMO_NIVEL:
+            saida.append(Nivel(v.topo, ""))
+        saida[-1].vigas.append(v)
+    for n in saida:
+        tops = sorted(round(v.topo) for v in n.vigas)
+        n.z = float(max(set(tops), key=tops.count))
+        pav = min(edificio.pavimentos, key=lambda p: abs(1000 * p.cota - n.z), default=None)
+        n.nome = pav.nome if pav is not None and abs(1000 * pav.cota - n.z) < 700 else f"Nível {n.z / 1000:+.2f}".replace(".", ",")
+    return saida
+
+
+# --- a peça vista por cima ----------------------------------------------------------------------------------------------------
+class Desenhista:
+    """As linhas de cada forma de peça, uma vez só, levadas para cada lugar."""
+
+    def __init__(self, f: _Folha) -> None:
+        self.f, self.guardadas = f, {}
+
+    def viga(self, v: mc.Peca) -> tuple[list, list]:
+        """([(a, b)] cheias, [(a, b)] das almas), em mm no edifício."""
+        k = v.forma if v.forma is not None else id(v)
+        if k not in self.guardadas:
+            es = v.R[:, 0] * (1, 1, 0)
+            deitada = np.linalg.norm(es) > 0.5
+            es = es / np.linalg.norm(es) if deitada else mv.X
+            eu = np.cross(mv.Z, es)
+            menor = MIUDO_MM * self.f.escala
+            cs = [c for c in v.corpos if c.tipo == pd.PERFIL or min(np.ptp(np.array(c.caixa), 0)[:2]) > menor]
+            ls = mv.linhas(self.f, cs, v.T, es, eu)
+            almas = [tuple(np.array([(p - v.T) @ es, (p - v.T) @ eu]) for p in s) for c in v.corpos if c.tipo == pd.PERFIL and (s := _eixo(c)) is not None]
+            self.guardadas[k] = ([(np.array(x.a), np.array(x.b)) for x in ls], almas, v.R.copy())
+        ls, almas, _R = self.guardadas[k]
+        es = v.R[:, 0] * (1, 1, 0)
+        es = es / np.linalg.norm(es) if np.linalg.norm(es) > 0.5 else mv.X
+        B = np.column_stack([es, np.cross(mv.Z, es)])[:2]
+        T = v.T[:2]
+        return [(T + B @ a, T + B @ b) for a, b in ls], [(T + B @ a, T + B @ b) for a, b in almas]
+
+    def pilar(self, p: mc.Peca, topo: float) -> list:
+        """A seção logo abaixo do topo das vigas, com as chapas do nó."""
+        k = ("p", p.forma if p.forma is not None else id(p), round(topo - p.T[2]))
+        x, y = p.R[:, 1], p.R[:, 2]
+        if k not in self.guardadas:
+            z = min(topo + 1.0, p.topo - 40.0)
+            cs = [c for c in p.corpos if c.caixa[1][2] > z - 700 and (c.tipo == pd.PERFIL or not _tampa(c, p, z))]
+            ls = mv.linhas(self.f, cs, p.T, x, y, [((0, 0, z), (0, 0, -1.0)), ((0, 0, z - 700), mv.Z)] if np.cross(x, y)[2] > 0 else
+                           [((0, 0, z), (0, 0, -1.0)), ((0, 0, z - 700), mv.Z)])
+            self.guardadas[k] = [(np.array(a.a), np.array(a.b), a.cortada) for a in ls]
+        B = np.column_stack([x, y])[:2]
+        return [(p.T[:2] + B @ a, p.T[:2] + B @ b, c) for a, b, c in self.guardadas[k]]
+
+
+def _tampa(c, p: mc.Peca, z: float) -> bool:
+    eixo = p.T[:2]
+    return c.caixa[1][2] - c.caixa[0][2] < 60 and c.caixa[0][2] > z - 60 and bool((c.caixa[0][:2] < eixo).all() and (c.caixa[1][:2] > eixo).all())
+
+
+def _eixo(c: vs.Corpo):
+    """A linha da alma do perfil deitado, de ponta a ponta."""
+    ps = np.vstack(c.faces)
+    m = (ps.min(0) + ps.max(0)) / 2
+    d = np.linalg.svd(ps - ps.mean(0), full_matrices=False)[2][0]
+    s = (ps - m) @ d
+    if np.ptp(s) < 600:
+        return None
+    u = np.cross(mv.Z, d)
+    n = np.linalg.norm(u)
+    if n < 0.3:
+        return None
+    u /= n
+    h = (ps - m) @ u
+    m = m + u * (h.min() + h.max()) / 2
+    return m + d * s.min(), m + d * s.max()
+
+
+def vigas_e_pilares(f: _Folha, vigas, pilares, topo: float, parafusos, oc: mv.Ocupado | None = None, recorte=None) -> None:
+    """`f` em m do edifício. `recorte`: polígono (m) fora do qual nada sai."""
+    des = Desenhista(f)
+
+    def reta(nivel, a, b, traco=None):
+        for p, q in _aparada((a / 1000, b / 1000), recorte):
+            if traco:
+                mv._tracejar(f, nivel, p, q, traco)
+            else:
+                f.prim(nivel, "Linha", [p, q])
+            if oc is not None:
+                oc.reta(p, q)
+    for v in vigas:
+        cheias, almas = des.viga(v)
+        for a, b in cheias:
+            reta(N_PERFIL, a, b)
+        for a, b in almas:
+            reta(N_OCULTA, a, b, mv.TRACO_LONGO)
+    for p in pilares:
+        for a, b, cortada in des.pilar(p, topo):
+            reta(N_PERFIL if cortada else mv.N_CHAPA, a, b)
+    vistos = set()
+    for b in parafusos:
+        k = tuple(np.round((b.p[:2] + b.d[:2] * b.mm / 2) / 8).astype(int))
+        if k in vistos or recorte is not None and not _dentro(recorte, b.p / 1000):
+            continue
+        vistos.add(k)
+        f.em(0.0, 0.0)
+        mv.parafuso(f, b, np.zeros(3), mv.X, mv.Y, simples=True)
+
+
+def _dentro(poli, p) -> bool:
+    from shapely.geometry import Point
+    return poli.contains(Point(p[0], p[1]))
+
+
+def _aparada(s, poli) -> list:
+    a, b = (tuple(map(float, p[:2])) for p in s)
+    if poli is None:
+        return [(a, b)]
+    from shapely.geometry import LineString
+    g = LineString([a, b]).intersection(poli)
+    return [(q.coords[0], q.coords[-1]) for q in getattr(g, "geoms", [g]) if q.geom_type == "LineString" and q.length > 1e-4]
+
+
+# --- marcas -----------------------------------------------------------------------------------------------------------------
+def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, altura: float = sd.TEXTO_MM, preferir: float = 0.0) -> None:
+    """A marca paralela à peça, ao lado dela, no lugar mais livre. `a`, `b` e `meia` (largura) em m da folha."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    n = float(np.linalg.norm(b - a))
+    if n < 1e-6:
+        return
+    d = (b - a) / n
+    if d[0] < -1e-6 or abs(d[0]) <= 1e-6 and d[1] < 0:
+        a, b, d = b, a, -d
+    g = np.array([-d[1], d[0]])
+    w = _largura(texto, altura) * f.mm
+    melhor = None
+    for i, t in enumerate((0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82)):
+        for lado in (-1.0, 1.0):
+            for k, fora in enumerate((1.5, 2.3)):
+                c = a + d * n * t + g * lado * (meia + (altura / 2 + fora - 0.5) * f.mm)
+                v = 0.0
+                for s in np.linspace(-0.5, 0.5, 5):
+                    m = c + d * w * s
+                    r = 0.42 * altura * f.mm
+                    v += oc.peso((m[0] - r, m[1] - r, m[0] + r, m[1] + r))
+                v += 0.12 * i + 0.3 * k + 0.05 * (lado != (preferir or -1.0)) + 0.6 * (w > n)
+                if melhor is None or v < melhor[0]:
+                    melhor = (v, c)
+    _v, c = melhor
+    f.texto(N_MARCA, texto, tuple(c), altura_mm=altura, angulo=math.atan2(d[1], d[0]))
+    for s in np.linspace(-0.5, 0.5, 5):
+        m = c + d * w * s
+        r = 0.55 * altura * f.mm
+        oc.caixa(m[0] - r, m[1] - r, m[0] + r, m[1] + r)
+
+
+def meia_largura(v: mc.Peca) -> float:
+    return ml._meia_largura(v) / 1000
+
+
+def trecho_maior(v: mc.Peca) -> tuple:
+    """O trecho reto mais comprido da peça, em m."""
+    es = [s for c in v.corpos if c.tipo == pd.PERFIL and (s := _eixo(c)) is not None]
+    a, b = max(es, key=lambda s: float(np.linalg.norm(s[1] - s[0]))) if es else v.pontas
+    return a[:2] / 1000, b[:2] / 1000
+
+
+# --- a planta das vigas -------------------------------------------------------------------------------------------------------
+def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
+    """`detalhes`: os das ligações; `torres`: as que têm detalhe próprio, com `numero`, `contorno` (m) e `nome`."""
+    dela = {id(v) for v in n.vigas}
+    nos = [q for q in mc.nos(cena) if any(id(v) in dela for v in (q.apoio, *q.vigas))]
+    pilares = {id(p): p for p in cena.pilares if p.caixa[0][2] < n.z - 700 and p.caixa[1][2] > n.z - 600}
+    xs = [p[:2] / 1000 for v in n.vigas for p in v.pontas] + [p.T[:2] / 1000 for p in pilares.values()]
+    (x0, y0), (x1, y1) = np.min(xs, 0), np.max(xs, 0)
+    f = _Folha(_escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65)))
+    f.em(0.0, 0.0)
+    oc = mv.Ocupado()
+    parafusos = [b for b in cena.parafusos if any(id(p) in dela for p in b.pecas)]
+    vigas_e_pilares(f, n.vigas, pilares.values(), n.z, parafusos, oc)
+    exs, eys = mv.ortogonais(o.eixos)
+    caixa = (float(x0), float(y0), float(x1), float(y1))
+    alem = 27.0 * f.mm
+    mv.eixos(f, o.eixos, caixa, (alem, alem, alem, alem), oc)
+    cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc)
+    _circular(f, oc, detalhes, nos, torres, caixa)
+    centro = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+    for v in sorted(n.vigas, key=lambda v: float(np.linalg.norm(v.pontas[1] - v.pontas[0]))):
+        a, b = trecho_maior(v)
+        marca_ao_longo(f, oc, cena.nome(v.marca), a, b, meia_largura(v), preferir=_para_dentro(a, b, centro))
+    bx0, by0, bx1, _by1 = f.caixa()
+    y = by0 - 4.0 * f.mm
+    mv.titulo(f, f"PLANTA DE MONTAGEM DAS VIGAS - {n.nome.upper()}", (bx0, y))
+    if cena.prefixo:
+        w = (_largura(f"* = {cena.prefixo}", 2.5) + 8) * f.mm
+        mv.legenda(f, cena.prefixo, (bx1 - w, y + 3.0 * f.mm))
+    return _documento(f, f"Planta de montagem das vigas - {n.nome}", MONTAGEM, ordem, pavimento_nome=n.nome)
+
+
+def cobertura(o, cena: mc.Cena, ordem: int):
+    """As barras em qualquer posição (terças, contraventamentos, vigas de cobertura e tesouras) vistas por cima, com os pilares embaixo."""
+    from estructo.aco import fabricacao as fb
+    barras = [p for p in cena.pecas if p.elemento in (fb.BARRA, fb.TRELICA) and _em_planta(p) > 500 and not _de_parede(p)]
+    if not barras:
+        return None
+    xs = [q[:2] / 1000 for p in barras for q in p.caixa] + [p.T[:2] / 1000 for p in cena.pilares]
+    (x0, y0), (x1, y1) = np.min(xs, 0), np.max(xs, 0)
+    f = _Folha(_escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65)))
+    f.em(0.0, 0.0)
+    oc = mv.Ocupado()
+    ls = mv.linhas(f, [*(c for p in barras for c in p.corpos), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
+    ls = mv.sem_coladas(ls, 0.3 * f.escala, True)
+    mv.desenhar(f, ls)
+    for a in ls:
+        oc.reta(f.p(a.a), f.p(a.b))
+    exs, eys = mv.ortogonais(o.eixos)
+    caixa = (float(x0), float(y0), float(x1), float(y1))
+    mv.eixos(f, o.eixos, caixa, (27.0 * f.mm,) * 4, oc)
+    cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc)
+    for p in sorted(barras, key=lambda p: (p.elemento != fb.TRELICA, _em_planta(p))):
+        a, b = (q[:2] / 1000 for q in p.pontas)
+        # a largura em planta, para a marca ficar ao lado dela
+        q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
+        marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
+    bx0, by0, *_ = f.caixa()
+    mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
+    return _documento(f, "Planta da cobertura", MONTAGEM, ordem)
+
+
+def _em_planta(p: mc.Peca) -> float:
+    a, b = p.pontas
+    return float(np.linalg.norm((b - a)[:2]))
+
+
+def _de_parede(p: mc.Peca) -> bool:
+    """O contraventamento vertical: sobe mais do que uma cobertura e sai na elevação."""
+    a, b = p.pontas
+    return abs(b[2] - a[2]) > 0.6 * _em_planta(p)
+
+
+def _para_dentro(a, b, centro) -> float:
+    """O lado de baixo do texto, a não ser que a peça esteja em pé: aí, o de dentro."""
+    d = b - a
+    if d[0] < -1e-6 or abs(d[0]) <= 1e-6 and d[1] < 0:
+        d = -d
+    if abs(d[0]) > 0.3 * np.linalg.norm(d):
+        return -1.0
+    return 1.0 if float(np.array([-d[1], d[0]]) @ (centro - (a + b) / 2)) > 0 else -1.0
+
+
+def cotas_dos_eixos(f: _Folha, xs, ys, caixa, oc, distancias=(12.0, 20.0)) -> None:
+    """Entre os eixos dos quatro lados e o total em cima e à esquerda."""
+    x0, y0, x1, y1 = caixa
+    perto, longe = (d * f.mm for d in distancias)
+    for vs_, em_pe, lados in ((xs, False, ((y1, 1.0, True), (y0, -1.0, False))), (ys, True, ((x0, -1.0, True), (x1, 1.0, False)))):
+        vs_ = _unicos(vs_, 0.001)
+        for borda, s, total in lados:
+            if len(vs_) > 1:
+                mv.corrente(f, vs_, borda + s * perto, em_pe, oc=oc)
+            if total and len(vs_) > 2:
+                mv.corrente(f, [vs_[0], vs_[-1]], borda + s * longe, em_pe, oc=oc)
+
+
+def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> None:
+    """Cada detalhe marcado uma vez, no nó mais perto do pé da planta, e o contorno das torres."""
+    aqui = {(id(n.apoio), tuple(np.round(n.ponto[:2]))) for n in nos}
+    pe = np.array([(caixa[0] + caixa[2]) / 2 + 0.06 * (caixa[2] - caixa[0]), caixa[1]])
+    for t in torres:
+        pts = list(t.contorno.exterior.coords)
+        tracejar_contorno(f, pts)
+        oc.retas += [(*a, *b) for a, b in zip(pts, pts[1:])]
+    marcados = []
+    for d in detalhes:
+        meus = [n for n in d.nos if (id(n.apoio), tuple(np.round(n.ponto[:2]))) in aqui]
+        if not meus:
+            continue
+        n = min(meus, key=lambda n: float(np.linalg.norm(n.ponto[:2] / 1000 - pe)) + 0.02 * float(n.ponto[0] / 1000 < pe[0]))
+        r = (3.6 if n.tipo == mc.NO_PILAR else 1.9) * f.mm + 0.10
+        c = (float(n.ponto[0]) / 1000, float(n.ponto[1]) / 1000)
+        circulo_tracejado(f, c, r)
+        oc.caixa(c[0] - r, c[1] - r, c[0] + r, c[1] + r)
+        marcados.append((c, r, d, len(d.nos) > 1))
+    for c, r, d, tipico in marcados:
+        mv.chamada_livre(f, oc, ["DETALHE", f"{d.numero:02d} (TÍP.)" if tipico else f"{d.numero:02d}"], c, r)
+    for t in torres:
+        q = np.array(t.contorno.exterior.coords)[:-1]
+        meio = np.array([(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2])
+        fora = np.array(t.contorno.centroid.coords[0]) - meio
+        alvo = q[int(np.argmax((q - meio) @ (fora * (0.3, 1.0) if abs(fora[1]) > 1 else fora)))]
+        s = fora / (np.linalg.norm(fora) or 1.0)
+        mv.chamada_livre(f, oc, [f"DETALHE {t.numero:02d}", f"({t.nome})"], tuple(alvo), 0.0, preferir=(float(s[0]) * 3, float(s[1]) * 3),
+                         distancias=(6.0, 9.0, 12.0, 16.0))
+
+
+def circulo_tracejado(f: _Folha, c, r: float, nivel: int = N_QUADRO) -> None:
+    from estructo.desenho import documento as dd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    n = max(8, round(2 * math.pi * r / (3.4 * f.mm)))
+    for k in range(n):
+        f.objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=Primitiva("Arco", [c], raio=r, inicio=2 * math.pi * k / n, varredura=1.3 * math.pi / n)))
+
+
+def tracejar_contorno(f: _Folha, pts, nivel: int = N_QUADRO, padrao=(3.4, 1.4)) -> None:
+    """O tracejado que continua pelos vértices da linha."""
+    falta, ligado = padrao[0] * f.mm, True
+    trecho = [tuple(pts[0])]
+    for a, b in zip(pts, pts[1:]):
+        a, b = np.array(a), np.array(b)
+        n = float(np.linalg.norm(b - a))
+        s = 0.0
+        while n - s > falta:
+            s += falta
+            p = tuple(a + (b - a) * s / n)
+            if ligado:
+                f.prim(nivel, "Polilinha", [*trecho, p])
+            trecho, ligado = [p], not ligado
+            falta = padrao[0 if ligado else 1] * f.mm
+        falta -= n - s
+        trecho.append(tuple(b))
+    if ligado and len(trecho) > 1:
+        f.prim(nivel, "Polilinha", trecho)
+
+

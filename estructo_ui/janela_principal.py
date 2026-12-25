@@ -40,7 +40,7 @@ from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
 from estructo.modelo.barras_de_aco import PADRAO as PERFIL_PADRAO
-from estructo.modelo.pre_moldado import e_pre_moldado
+from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -2649,6 +2649,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
             if barra is not None:
                 return barra
+            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
+            if detalhe is not None:
+                return detalhe
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
             if eixo is not None:
                 return eixo
@@ -2851,6 +2854,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
             self.inspector.mostrar(jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
             return
+        from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+        for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
+                                                  (ParafusosMetalicos, "parafusos_metalicos", jel.descricao_parafusos_metalicos,
+                                                   jel.AtributosParafusosMetalicos)):      # MET.25
+            if objetos and all(isinstance(o, tipo) for o in objetos):
+                e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in getattr(e, campo)))
+                adaptadores = [adaptador(o, e) for o in objetos]
+                self.inspector.mostrar(descricao(adaptadores), adaptadores, objetos[0].nome)
+                return
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == "Hachura" for o in objetos):   # 22/11/2026
             lista = self._hachuras_do_usuario()
             self.inspector.mostrar(jel.descricao_hachura([p.nome for p in lista]),
@@ -5188,7 +5200,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
-                if chave == "pre_moldados" and not e_pre_moldado(e):       # PRE.4
+                if chave == "pre_moldados" and not e_pre_moldado(e) or chave == "metalicas" and not e_metalico(e):       # PRE.4, MET.22
                     continue
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
@@ -5355,7 +5367,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
                           tuple(f.status for f in e.folhas),
-                          e_pre_moldado(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
+                          e_pre_moldado(e), e_metalico(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
         return tuple(chave)
 
     def _e_variante(self, e) -> bool:
@@ -5747,12 +5759,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return resposta == QMessageBox.StandardButton.Yes
 
     def _em_edificio_metalico(self) -> bool:
-        from estructo.modelo.pre_moldado import e_metalico
         return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
 
     def _aplicar_tipo_de_estrutura(self) -> None:
         """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
-        from estructo.modelo.pre_moldado import e_metalico
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
         from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
@@ -6277,6 +6287,54 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         self.vistas_de_trabalho.append(janela)
         janela.show()
+        return janela
+
+    def soldar_pecas(self):
+        """MET.25: as peças de aço selecionadas, soldadas num conjunto, numa peça composta ou na obra."""
+        from estructo.modelo import pecas_soldadas as ps
+        from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
+        e = self._edificio_de_trabalho()
+        ids = [i for i in ps.pecas(e) if i in self._selecao_3d] if e is not None else []
+        if len(ids) < 2:
+            self.statusBar().showMessage("Selecione duas ou mais peças de aço (pilares, vigas, barras ou chapas) e repita o comando", 8000)
+            return None
+        janela = JanelaSoldar(e, ids, self._executar_dominio, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.open()
+        return janela
+
+    def separar_pecas(self) -> bool:
+        """MET.25: desfaz as soldas das peças selecionadas."""
+        from estructo.modelo import pecas_soldadas as ps
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            return self._executar_dominio(ps.separar(e, self._selecao_3d))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
+            return False
+
+    def abrir_pecas_e_conjuntos(self):
+        """MET.25: o que sai da fábrica, com marcas e pesos."""
+        from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self)
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        janela.pecasEscolhidas.connect(self._selecionar_do_3d)
+        janela.show()
+        return janela
+
+    def abrir_macro_metalica(self, tipo: str):
+        """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
+        janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
+        if janela is not None:
+            janela.usar(tipo)
+            janela.raise_()
+            janela.activateWindow()
         return janela
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",

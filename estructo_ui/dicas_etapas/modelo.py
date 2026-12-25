@@ -8,6 +8,15 @@ DICAS = {
     # --- Modelo › Modelo ------------------------------------------------------------------------------------------
     "metalica.vista_trabalho": "Abre um plano do edifício (pavimento, eixo, alinhamento, por 2 ou 3 pontos) para lançar nele "
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
+    "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
+    "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
+                       + CTRL_Z,
+    "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,
+    "metalica.contraventamento": "Contraventa um painel entre pilares, pelos dois cantos: X, diagonal ou V invertido. " + CTRL_Z,
+    "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
+    "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
+    "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
+    "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
     "modelo.pavimento_atual": "Abre a lista de pavimentos para escolher em qual planta trabalhar.",
     "modelo.pavimento_acima": "Passa a planta de trabalho para o pavimento de cima.",
     "modelo.pavimento_abaixo": "Passa a planta de trabalho para o pavimento de baixo.",

@@ -2139,7 +2139,7 @@ class DialogoPuxarDetalhes(QDialog):
 
 CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
                     ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("pre_moldados", "Pré-moldados"),
-                    ("desenhos", "Desenhos"))
+                    ("metalicas", "Estrutura metálica"), ("desenhos", "Desenhos"))
 
 
 class BarraDobravel(QWidget):

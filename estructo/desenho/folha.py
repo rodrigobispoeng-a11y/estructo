@@ -263,8 +263,8 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo), com_observacoes(conteudo, c))
     if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
-    elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
-        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos
+    elif conteudo in ("Cortes", CONTEUDO_DA_PASTA["metalicas"]):           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
+        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos; a metálica também (MET.22)
     elif conteudo == CONTEUDO_VIGAS_PROTENDIDAS and getattr(c, "notas_vigas_protendidas", None):
         # OBRA-3 R02, folha 016 (09/12/2026): a coluna do carimbo inteira é das notas das protendidas, como a entrega
         reservas = dict(reservas, notas=(carimbo[0], carimbo[3], moldura[2], moldura[3]))
@@ -748,7 +748,7 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
 CONTEUDO_DA_PASTA = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
                      "fundacoes": "Armação de fundações", "contencoes": "Armação de fundações",
                      "escadas": "Escadas e reservatórios", "desenhos": "Detalhes",
-                     "pre_moldados": "Peças pré-moldadas"}
+                     "pre_moldados": "Peças pré-moldadas", "metalicas": "Estrutura metálica"}
 
 
 

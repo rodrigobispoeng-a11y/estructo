@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from estructo.desenho.gerar_folhas import PRE_MOLDADOS, categorias_do_edificio
+from estructo.desenho.gerar_folhas import METALICAS, PRE_MOLDADOS, categorias_do_edificio
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -59,6 +59,7 @@ class JanelaGerarDetalhamento(QDialog):
         lp.addWidget(self.lista_pavimentos)
         lp.addLayout(_botoes_todos(self, "pavimentos", lambda v: self._todos_pavimentos(v)))
         nota = QLabel(("Pilares, fundações, contenções e peças pré-moldadas" if PRE_MOLDADOS in self.caixas
+                       else "Pilares, fundações, contenções e estrutura metálica" if METALICAS in self.caixas
                        else "Pilares, fundações e contenções") + " são do edifício e saem sempre.")
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")

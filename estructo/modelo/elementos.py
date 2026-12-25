@@ -1987,8 +1987,16 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
         antigo, f.id = f.id, _novo_id()
         familias[antigo] = f.id
-    for x in (*getattr(edificio, "barras_metalicas", ()), *getattr(edificio, "vistas_trabalho", ())):        # MET.20c
+    barras = {}
+    for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
+        antigo, b.id = b.id, _novo_id()
+        barras[antigo] = b.id
+    for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
+    for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
+        c.id = _novo_id()
+        c.base = [barras[i] for i in c.base if i in barras]
+        c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -2010,6 +2018,18 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
                          *getattr(pav, "consolos", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
+    pecas = {**mapa, **barras}                                            # MET.25
+    for c in (*getattr(edificio, "chapas_metalicas", ()), *getattr(edificio, "parafusos_metalicos", ())):
+        antigo, c.id = c.id, _novo_id()
+        pecas[antigo] = c.id
+    for s in getattr(edificio, "soldas_metalicas", ()):
+        s.id, s.principal = _novo_id(), pecas.get(s.principal, s.principal)
+        s.secundarias = [pecas.get(i, i) for i in s.secundarias]
+    for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
+        d.id = _novo_id()
+        d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
+        for lugar in (x for p in d.pecas for x in p.lugares):
+            lugar.elemento_id = mapa.get(lugar.elemento_id, "")
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
@@ -3462,6 +3482,11 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
         from estructo.modelo.barras_metalicas import pavimento_da_barra
         saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
                                  (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+        from estructo.modelo.pecas_soldadas import pavimento_de          # MET.25
+        saida += [ElementoFisico(c.id, c.revisao, "ChapaMetalica", c.nome, (pavimento_de(edificio, c),), tuple(c.ponto(x, y) for x, y in c.contorno),
+                                 (None,), (c.espessura,), (), c) for c in getattr(edificio, "chapas_metalicas", ())]
+        saida += [ElementoFisico(p.id, p.revisao, "ParafusosMetalicos", p.nome, (pavimento_de(edificio, p),), tuple(p.lugares),
+                                 (None,), (p.diametro,), (), p) for p in getattr(edificio, "parafusos_metalicos", ())]
     for pav in edificio.pavimentos:
         fck_guardado: list = []
 

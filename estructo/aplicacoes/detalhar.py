@@ -700,6 +700,13 @@ def _pecas(projeto, edificio, grelhas=None):
     return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
 
 
+def _metalicas(projeto, edificio):
+    """MET.22: a montagem e a fabricação da estrutura metálica, pela geometria do modelo e pelos critérios do detalhe."""
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.modelo.pre_moldado import e_metalico
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or ()) if e_metalico(edificio) else ([], [])
+
+
 def _muros(projeto, edificio, calculados=None):
     """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
     (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
@@ -870,6 +877,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
          lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
+    # MET.22: também só geometria, na etapa da estrutura metálica
+    _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
+         lambda c: _metalicas(c.projeto, c.edificio)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}

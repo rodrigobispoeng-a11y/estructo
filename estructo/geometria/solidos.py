@@ -1006,6 +1006,14 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         if barra.id == ident:
             from estructo.geometria.solidos_metalicos import da_barra
             return da_barra(edificio, barra)
+    for chapa in edificio.chapas_metalicas:                 # MET.25
+        if chapa.id == ident:
+            from estructo.geometria.pecas_de_aco import solidos_da_chapa
+            return solidos_da_chapa(edificio, chapa)
+    for grupo in edificio.parafusos_metalicos:
+        if grupo.id == ident:
+            from estructo.geometria.pecas_de_aco import solidos_dos_parafusos
+            return solidos_dos_parafusos(edificio, grupo)
     for pav in edificio.pavimentos:
         for v in pav.vigas:
             if v.id == ident:
@@ -1139,6 +1147,10 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     if edificio.barras_metalicas:                           # MET.20c
         from estructo.geometria.solidos_metalicos import da_barra
         saida.update((b.id, da_barra(edificio, b)) for b in edificio.barras_metalicas)
+    if edificio.chapas_metalicas or edificio.parafusos_metalicos:            # MET.25
+        from estructo.geometria import pecas_de_aco as pa
+        saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
+        saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
     for pav in edificio.pavimentos:
         ceder()
         for v in pav.vigas:

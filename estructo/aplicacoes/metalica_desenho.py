@@ -24,6 +24,7 @@ from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
+    ITEM, TIPO,
     CHAPAS,
     CONJUNTOS,
     ESCALA_DA_LISTA,
@@ -125,7 +126,9 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
         docs += [*([mj.simbologia()] if SIMBOLOGIA in quais else ()), *(_lista(o) if LISTA in quais else ())]
-    vistas = [v for v in edificio.vistas_desenho if (v.emitir if escolha is None else v.id in escolha.vistas)]
+    # a vista fora da lista de emissão que já foi desenhada segue em dia com o modelo
+    ja_desenhadas = {(d.aplicacao or {}).get("vista_id") for d in edificio.documentos if d.tipo == TIPO}
+    vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
     if not vistas:
         return docs, f.avisos
     criadas = mk.desenhos(o, o.cena, vistas, obra.lugares, {x.nome for x in itens})
@@ -212,19 +215,25 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
         return nomes is None or nome in nomes
     das_torres = {id(v) for t in obra.torres for v in t.vigas}
     docs = []
+
+    def do_item(item: str, novos) -> None:
+        for d in novos:
+            if d is not None:
+                d.aplicacao[ITEM] = item
+                docs.append(d)
     if quer(PERSPECTIVA):
-        docs.append(mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas)))
+        do_item(PERSPECTIVA, [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))])
     if obra.bases and quer(LOCACAO):
-        docs.append(mb.locacao(o, cena, obra.bases))
+        do_item(LOCACAO, [mb.locacao(o, cena, obra.bases)])
     if quer(PLANTAS):
-        docs += [mp.planta(o, cena, n, obra.ligacoes, obra.torres, 10 + k) for k, n in enumerate(obra.niveis) if any(id(v) not in das_torres for v in n.vigas)]
-        docs.append(mp.cobertura(o, cena, 19))
+        do_item(PLANTAS, [mp.planta(o, cena, n, obra.ligacoes, obra.torres, 10 + k) for k, n in enumerate(obra.niveis) if any(id(v) not in das_torres for v in n.vigas)])
+        do_item(PLANTAS, [mp.cobertura(o, cena, 19)])
     if quer(TORRES):
         centro = me.centro_da_obra(cena)
         for k, t in enumerate(obra.torres):
-            docs += me.da_torre(o, cena, t, centro, 20 + 10 * k)
+            do_item(TORRES, me.da_torre(o, cena, t, centro, 20 + 10 * k))
     if quer(ELEVACOES):
-        docs += me.dos_eixos(o, cena)
+        do_item(ELEVACOES, me.dos_eixos(o, cena))
     docs += mb.detalhes(o, cena, [b for b in obra.bases if quer(mk.nome_da_base(b))])
     docs += ml.desenhos(o, [d for d in obra.ligacoes if quer(mk.nome_do_detalhe(d))])
     return [d for d in docs if d is not None]

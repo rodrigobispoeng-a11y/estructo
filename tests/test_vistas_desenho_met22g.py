@@ -263,3 +263,57 @@ def test_angulo_da_ligacao_foge_das_vigas(obra):
     assert math.cos(math.radians(az)) < 0 and math.sin(math.radians(az)) < 0
     assert no.onde in ("P1 com V3 e V1, nível +4,00", "P1 com V3 e V1, nível +7,00")        # o topo das vigas, que é o nível do pavimento
     assert np.allclose(no.ponto[:2], (0.0, 0.0), atol=250.0)
+
+
+# --- o que a revisão achou ------------------------------------------------------------------------------------------------
+def _em_folha(p, e, escolha=None):
+    r = ed.estrutura_metalica(p, e, escolha)
+    cm.aplicar(e, r.diferenca)
+    return _gerar(p, e, frozenset(r.nomes) if escolha else None)
+
+
+def test_atualizar_folhas_guarda_a_vista_desmarcada_ou_renomeada(obra):
+    p, e, _o = obra
+    v = vd.da_regiao(e, (-1.0, -1.0), (7.0, 6.0))
+    v.nome, v.emitir = "Região", False
+    e.vistas_desenho.append(v)
+    _em_folha(p, e, md.Escolha(vistas=frozenset({v.id})))
+    doc = e.documentos[0].id
+    v.nome = "Canto da obra"
+    for etapa in (ed.estrutura_metalica_nas_folhas, ed.estrutura_metalica):
+        cm.aplicar(e, etapa(p, e).diferenca)
+        meu = next(d for d in e.documentos if d.id == doc)
+        assert meu.nome == "Canto da obra" and "CANTO DA OBRA" in _textos(meu) and any(x.documento_id == doc for x in e.vistas_folha)
+    e.vistas_desenho.clear()                                                              # apagada a vista, o desenho sai
+    cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)
+    assert not any(d.id == doc for d in e.documentos)
+
+
+def test_atualizar_folhas_depois_de_so_a_lista_nao_cria_a_obra_inteira(obra):
+    p, e, _o = obra
+    _em_folha(p, e, md.Escolha(desenhos=frozenset({md.LISTA})))
+    antes = {d.nome for d in e.documentos}
+    cm.aplicar(e, ed.estrutura_metalica_nas_folhas(p, e).diferenca)
+    assert {d.nome for d in e.documentos} == antes
+    cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)
+    n = len(e.documentos)
+    e.pilares[0].lances[0].perfil = "W 310 × 38,7"                                        # um conjunto novo entra na obra já detalhada
+    cm.aplicar(e, ed.estrutura_metalica_nas_folhas(p, e).diferenca)
+    assert len(e.documentos) > n
+
+
+def test_refazer_conta_todos_os_desenhos_do_item(obra):
+    p, e, _o = obra
+    _em_folha(p, e)
+    plantas = [d for d in e.documentos if d.aplicacao.get(mf.ITEM) == md.PLANTAS]
+    assert len(plantas) == 3 == len(fm.nas_folhas(e, {md.PLANTAS})[0])                    # vigas do mezanino, vigas do topo e cobertura
+
+
+def test_grupos_com_id_repetido_abrem_separados(obra, tmp_path):
+    from estructo.modelo import arquivo, duplicar_edificio
+    p, e, _o = obra
+    e.grupos_3d.append(org.GrupoOrganizador("Frente", chaves=[e.pilares[0].id]))
+    duplicar_edificio(p, e, "Cópia").grupos_3d[0].id = e.grupos_3d[0].id                  # como as versões anteriores gravavam
+    arquivo.salvar(p, tmp_path / "x.estructo")
+    a, b = arquivo.abrir(tmp_path / "x.estructo").edificios
+    assert a.grupos_3d[0].id == e.grupos_3d[0].id != b.grupos_3d[0].id

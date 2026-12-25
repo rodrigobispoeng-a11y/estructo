@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout
 
 from estructo.modelo import vistas_desenho as vd
 from estructo.modelo import vistas_trabalho as vt
-from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.entrada import VALOR_MISTO, CampoEscolha, CampoNumerico
 from estructo_ui.planta.mapa_vistas import MapaDaVista
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
@@ -257,7 +257,7 @@ class JanelaVistasDesenho(QDialog):
             self.tipo.definir_valor(v.tipo)
         grupos = [(f"Grupo {g.nome}", g.id) for g in self.controle.edificio.grupos_3d]
         so_elas = [(f"{len(v.elementos)} peças escolhidas" if len(v.elementos) != 1 else "1 peça escolhida", ESCOLHIDAS)] if v.elementos else []
-        self.mostra.trocar_opcoes([("Tudo na caixa", TUDO), *so_elas, *grupos], v.grupo_id or (ESCOLHIDAS if v.elementos else TUDO))
+        self.mostra.trocar_opcoes([("Tudo na caixa", TUDO), *so_elas, *grupos], v.grupo_id or (ESCOLHIDAS if v.elementos else TUDO))         # grupo que não existe mais: sem escolha, e a vista o guarda
         lado = next((n for n, u in vd.LADOS.items() if sum(a * b for a, b in zip(u, v.u)) > 1 - 1e-6), "")
         self.lado.trocar_opcoes([*((n, n) for n in vd.LADOS), *(() if lado else ((f"Inclinada, {v.angulo:.1f}°".replace(".", ","), ""),))], lado)
         self.isometrica.definir_valor(next((n for n, a in vd.ISOMETRICAS.items() if a == (v.azimute, v.elevacao)), OUTRO))
@@ -296,7 +296,7 @@ class JanelaVistasDesenho(QDialog):
         v = self._vista
         mostra = self.mostra.valor()
         novo = replace(v, nome=self.nome.text().strip() or v.nome, escala=self.escala.valor(), acompanha=self.acompanha.isChecked(),
-                       grupo_id="" if mostra in (TUDO, ESCOLHIDAS) else mostra,
+                       grupo_id=v.grupo_id if mostra is VALOR_MISTO else "" if mostra in (TUDO, ESCOLHIDAS) else mostra,
                        vistas=[x for x, c in self.nas_vistas.items() if c.isChecked()] or v.vistas,
                        **{n: round(math.degrees(c.valor()), 6) for n, c in self.angulos.items()},
                        **{n: c.valor() for n, c in self.medidas.items()}, centro=tuple(c.valor() for c in self.centro))

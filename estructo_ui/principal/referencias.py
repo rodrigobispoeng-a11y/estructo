@@ -676,14 +676,28 @@ class ReferenciasExternasMixin:
         """Os desenhos metálicos `nomes` saem das folhas não emitidas, para voltarem no formato escolhido; a folha que fica vazia sai."""
         from estructo.desenho import folhas_metalicas as fm
         from estructo.modelo import comandos as cm
-        from estructo_ui.janelas.emissao import SubstituirFolhas
+        from estructo_ui.desfazer import AlterarValor
         vistas, vazias = fm.nas_folhas(edificio, nomes)
-        if vistas and not self._executar_dominio(cm.apagar(edificio, vistas)):
-            return False
-        if vazias:
+        if not vistas:
+            return True
+        lugares = [(edificio.folhas.index(f), f) for f in vazias]
+
+        def escrever(com_elas: bool) -> None:
             fora = {f.id for f in vazias}
-            self._configurar(SubstituirFolhas(self.projeto, edificio, [f for f in edificio.folhas if f.id not in fora], "Refazer folhas da estrutura metálica"))
-        return True
+            edificio.folhas = [f for f in edificio.folhas if f.id not in fora]
+            if com_elas:
+                for k, f in lugares:
+                    edificio.folhas.insert(k, f)
+            self.projeto.registrar_alteracao()
+            self._atualizar_no_edificios()
+        self.pilha_desfazer.beginMacro("Refazer folhas da estrutura metálica")       # as vistas e as folhas voltam juntas no Ctrl+Z
+        try:
+            feito = self._executar_dominio(cm.apagar(edificio, vistas))
+            if feito and vazias:
+                self.pilha_desfazer.push(AlterarValor("Tirar folhas vazias", f"folhas:{edificio.id}", lambda: True, escrever, False))
+        finally:
+            self.pilha_desfazer.endMacro()
+        return feito
 
     def _gerar_detalhamento(self, da_selecao: bool = False):
         """Documentação › Folhas › Gerar detalhamento (pedido de 25/11/2026): o usuário escolhe livremente o que vira
@@ -771,6 +785,7 @@ class ReferenciasExternasMixin:
             return None
         if gf.PRE_MOLDADOS in janela.categorias() and not self._etapa_pecas(e):
             return None
+        from estructo.aplicacoes.metalica_folha import TIPO
         desenhos = None                                  # MET.22e: os nomes dos desenhos metálicos que vão para as folhas
         if gf.METALICAS in janela.categorias():
             if janela.metalica is not None:
@@ -779,7 +794,11 @@ class ReferenciasExternasMixin:
             etapa = self._etapa_pecas(e, "estrutura_metalica", escolha=escolha)
             if not etapa:
                 return None
-            desenhos = frozenset(etapa.nomes) if escolha is not None else None
+            fora = {v.id for v in e.vistas_desenho if not v.emitir}
+            if escolha is not None:
+                desenhos = frozenset(etapa.nomes)
+            elif fora:                               # a vista desmarcada na lista fica em dia, mas não entra em folha nova
+                desenhos = frozenset(d.nome for d in e.documentos if d.tipo == TIPO and d.aplicacao.get("vista_id") not in fora)
             if janela.metalica is not None and janela.metalica.refazer.isChecked() and not self._tirar_das_folhas(e, etapa.nomes):
                 return None
         # GD.7: as caixas dos documentos e da relação do aço contadas uma vez entre dois comandos (`folha.memoria`; o

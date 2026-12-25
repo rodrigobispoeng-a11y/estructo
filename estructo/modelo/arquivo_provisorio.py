@@ -373,6 +373,15 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         from estructo.modelo import nomear_cortes_sem_titulo
         for e in projeto.edificios:            # 13/12/2026: obra importada do TQS antes da correção (cortes rebatidos
             nomear_cortes_sem_titulo(e)        # sem título, erro grave que bloqueava o processamento) abre com letras
+        from estructo.modelo.ids import novo_id
+        vistos: set = set()                    # MET.22g: antes, duplicar o edifício repetia o id dos grupos do organizador
+        for e in projeto.edificios:
+            for g in e.grupos_3d:
+                if g.id in vistos:
+                    antigo, g.id = g.id, novo_id()
+                    for v in e.vistas_desenho:
+                        v.grupo_id = g.id if v.grupo_id == antigo else v.grupo_id
+                vistos.add(g.id)
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro

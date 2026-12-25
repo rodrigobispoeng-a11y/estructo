@@ -3254,6 +3254,17 @@ def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
                      apagados=tuple(apagados))
 
 
+def diferenca_dos_grupos(edificio, grupos) -> Diferenca:
+    """MET.22g: a diferença que leva os grupos do edifício à lista `grupos` (a do organizador da vista 3D)."""
+    antes, depois = {g.id: (k, g) for k, g in enumerate(edificio.grupos_3d)}, {g.id: (k, g) for k, g in enumerate(grupos)}
+    tipo = "GrupoOrganizador"
+    return Diferenca("Alterar grupos do organizador", edificio.id,
+                     criados=tuple(Entrada(i, tipo, "", k, objeto=copy.deepcopy(g)) for i, (k, g) in depois.items() if i not in antes),
+                     alterados=tuple(Entrada(i, tipo, "", antes=copy.deepcopy(antes[i][1]), depois=copy.deepcopy(g))
+                                     for i, (_k, g) in depois.items() if i in antes and g != antes[i][1]),
+                     apagados=tuple(Entrada(i, tipo, "", k, objeto=copy.deepcopy(g)) for i, (k, g) in antes.items() if i not in depois))
+
+
 _LISTAS_DA_PLANTA = tuple(lista for t, lista in LISTAS.items() if t not in DO_EDIFICIO)
 
 

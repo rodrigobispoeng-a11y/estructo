@@ -13,6 +13,7 @@ from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
+ITEM = "item"                    # em `aplicacao`: o item do inventário («Plantas de montagem») de que o desenho faz parte
 N_PERFIL, N_CHAPA, N_FURO, N_OCULTA, N_MARCA, N_CORTE, N_EIXO, N_QUADRO, N_CONCRETO, N_CHUMBADOR, N_SUBTITULO, N_SOLDA = (
     225, 232, 233, 240, 235, 241, 236, 242, 231, 234, 227, 237)
 NIVEIS = ((N_PERFIL, "Perfis"), (N_CHAPA, "Chapas"), (N_FURO, "Furos e parafusos"), (N_OCULTA, "Linhas encobertas"),

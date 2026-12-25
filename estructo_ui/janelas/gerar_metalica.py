@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QL
 
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.desenho import folhas_metalicas as fm
-from estructo.modelo import vistas_desenho as vd
 from estructo_ui.comandos import normalizar
 from estructo_ui.entrada import CampoEscolha
 from estructo_ui.tema.qt import icone
@@ -87,7 +86,6 @@ class EscolhaMetalica(QGroupBox):
                 if grupo == VISTAS:
                     item.setIcon(0, icone(DESENHOS[texto]))
                 self.folhas_da_arvore.append(item)
-            pai.setText(1, str(len(por[grupo])))
             pai.setExpanded(grupo in (VISTAS, md.GRUPO_MONTAGEM))
         self.arvore.setColumnWidth(0, 250)
         self.arvore.blockSignals(False)
@@ -136,12 +134,20 @@ class EscolhaMetalica(QGroupBox):
             pai = self.arvore.topLevelItem(k)
             visiveis = any(not pai.child(i).isHidden() for i in range(pai.childCount()))
             pai.setHidden(not visiveis)
+            # com filtro, marcar o grupo marcaria também o que está escondido
+            pai.setFlags(pai.flags() & ~Qt.ItemFlag.ItemIsUserCheckable if texto else pai.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             if texto:
                 pai.setExpanded(visiveis)
 
     def _contar(self) -> None:
         if not hasattr(self, "refazer"):
             return
+        for k in range(self.arvore.topLevelItemCount()):
+            pai = self.arvore.topLevelItem(k)
+            n = sum(pai.child(i).checkState(0) == MARCADO for i in range(pai.childCount()))
+            self.arvore.blockSignals(True)
+            pai.setText(1, f"{n} de {pai.childCount()}")
+            self.arvore.blockSignals(False)
         n = len(fm.nas_folhas(self.edificio, self.nomes())[0])
         self.refazer.setText(f"Refazer as folhas já montadas destes desenhos ({n})")
         self.refazer.setEnabled(bool(n))
@@ -150,7 +156,7 @@ class EscolhaMetalica(QGroupBox):
 
     # --- a escolha ----------------------------------------------------------------------------------------------------
     def nomes(self) -> frozenset[str]:
-        """Os nomes dos documentos marcados."""
+        """Os nomes dos itens marcados; o de montagem pode ter vários documentos (`metalica_folha.ITEM`)."""
         vistas = {v.id: v.nome for v in self.edificio.vistas_desenho}
         return frozenset(vistas[c] if g == VISTAS else c for g, c in self.marcados())
 

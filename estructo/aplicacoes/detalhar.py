@@ -907,7 +907,7 @@ def chave(doc) -> tuple:
     tipo = a.get("tipo", "")
     if tipo == "impossivel_dimensionar":
         tipo = a.get("elemento", tipo)
-    return (doc.tipo, tipo, doc.pavimento_id, doc.nome)
+    return (doc.tipo, tipo, doc.pavimento_id, a.get("vista_id") or doc.nome)          # MET.22g: a vista criada muda de nome
 
 
 def _sem_ids(v):
@@ -1065,6 +1065,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             depois = copy.deepcopy(atual)
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+            depois.nome = novo.nome
             depois.desatualizado = False
             if forcar:
                 depois.verificacao = vf.GERADA

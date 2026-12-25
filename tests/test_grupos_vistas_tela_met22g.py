@@ -224,3 +224,84 @@ def test_nada_marcado_nao_gera(tela):
     assert not w.barra.botao_aplicar.isEnabled()
     w.marcar({"formas"})
     assert w.barra.botao_aplicar.isEnabled() and not m.isEnabled()
+
+
+# --- o que a revisão achou ------------------------------------------------------------------------------------------------
+def test_organizador_e_caixa_no_mesmo_desfazer(tela):
+    j, e = tela
+    j._selecionar_do_3d({e.pilares[0].id})
+    g = j.grupos.novo("Canto")
+    j.grupos.mostrar(g.id, False)
+    j.grupos_3d_alterados(e, [replace(e.grupos_3d[0], cor=(1.0, 0.0, 0.0))])
+    j.grupos_3d_alterados(e, [])
+    assert not e.grupos_3d
+    j.desfazer_modelo()
+    assert e.grupos_3d[0].cor == (1.0, 0.0, 0.0)
+    j.desfazer_modelo()
+    assert e.grupos_3d[0].cor is None and not e.grupos_3d[0].visivel
+    j.desfazer_modelo()
+    j.desfazer_modelo()
+    assert not e.grupos_3d
+
+
+def test_grupo_usado_por_vista_nao_se_apaga_no_organizador(tela, tmp_path):
+    from estructo.modelo import arquivo
+    j, e = tela
+    j._selecionar_do_3d({e.pilares[0].id})
+    g = j.grupos.novo("Canto")
+    ident = j.vistas_desenho.nova_do_grupo(g.id)
+    j.grupos_3d_alterados(e, [])
+    assert e.grupos_3d and "usado por Canto" in j.statusBar().currentMessage()
+    e.grupos_3d.clear()                                                             # arquivo em que o grupo já não existe
+    w = j.vistas_desenho.janela
+    w.atualizar(ident)
+    w.nome.setText("Outro nome")
+    w._ler()
+    v = j.vistas_desenho.vista(ident)
+    assert (v.nome, v.grupo_id) == ("Outro nome", g.id)
+    arquivo.salvar(j.projeto, tmp_path / "x.estructo")
+
+
+def test_refazer_as_folhas_se_desfaz_por_inteiro(tela, monkeypatch):
+    j, e = tela
+    j._selecionar_do_3d({e.pilares[0].id})
+
+    def escolher(w, formato=""):
+        w.atualizar_desatualizadas.setChecked(False)
+        w.metalica.formatos["met_conjuntos"].definir_valor(formato)
+        w.metalica.refazer.setChecked(bool(formato))
+    _com(monkeypatch, escolher)
+    j.detalhar_selecao()
+    antiga = e.folhas[0].id
+    _com(monkeypatch, lambda w: escolher(w, "individual A3"))
+    j.detalhar_selecao()
+    assert [f.formato for f in e.folhas] == ["A3"]
+    for _k in range(3):
+        j.desfazer_modelo()
+        assert {v.folha_id for v in e.vistas_folha} <= {f.id for f in e.folhas}     # nunca uma vista sem folha
+    assert antiga in {f.id for f in e.folhas}
+
+
+def test_criterio_do_detalhe_refaz_a_arvore(tela):
+    import copy
+
+    from estructo.modelo import Criterio
+    from estructo_ui.janelas import criterios as jc
+    j, e = tela
+    antes = j.vistas_desenho.obra()
+    novos = [*copy.deepcopy(j.projeto.criterios), Criterio("metalicas_detalhe_chapa_base", 50.0, "edifício", e.id)]
+    comando = next(x for n, x in vars(jc).items() if n.startswith("Substituir") and isinstance(x, type))
+    j._configurar(comando(j.projeto, novos, e.norma))
+    depois = j.vistas_desenho.obra()
+    assert depois is not antes and {x.texto for x in md.inventario(depois)} != {x.texto for x in md.inventario(antes)}
+
+
+def test_filtro_nao_deixa_marcar_o_escondido(tela):
+    j, e = tela
+    m = j._escolha_metalica(e)
+    m.desmarcar_tudo()
+    m.filtro.setText("PL1")
+    pai = next(m.arvore.topLevelItem(k) for k in range(m.arvore.topLevelItemCount()) if not m.arvore.topLevelItem(k).isHidden())
+    assert not pai.flags() & Qt.ItemFlag.ItemIsUserCheckable
+    m.filtro.clear()
+    assert pai.flags() & Qt.ItemFlag.ItemIsUserCheckable and not m.marcados()

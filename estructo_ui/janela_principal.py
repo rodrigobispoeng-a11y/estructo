@@ -562,6 +562,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self.vistas_desenho.modelo_mudou())      # MET.22g: critérios do detalhe
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
@@ -2094,9 +2095,16 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def grupos_3d_alterados(self, edificio, grupos) -> None:
         """Os grupos do organizador mudados na vista 3D entram no projeto (com desfazer)."""
-        from estructo_ui.janelas.anotacoes import SubstituirGrupos3D
-        if grupos != edificio.grupos_3d:
-            self._configurar(SubstituirGrupos3D(self.projeto, edificio, grupos, self._grupos_nas_vistas))
+        from estructo.modelo import comandos as cm
+        antes, depois = {g.id: g for g in edificio.grupos_3d}, {g.id: g for g in grupos}
+        usados = [v.nome for v in edificio.vistas_desenho if v.grupo_id in antes.keys() - depois.keys()]
+        if usados:                                   # MET.22g
+            self.statusBar().showMessage(f"O grupo é usado por {', '.join(usados)}; apague antes a vista ou troque o grupo dela", 8000)
+            self._grupos_nas_vistas(edificio)
+            return
+        dif = cm.diferenca_dos_grupos(edificio, grupos)
+        if not dif.vazia and not self._executar_dominio(dif):
+            self._grupos_nas_vistas(edificio)        # recusado: a vista 3D volta ao que está no projeto
 
     def _abrir_o_que_esconde(self) -> None:
         """A caixa de grupos quando só há grupo oculto ou bloqueado; senão, a de layers."""

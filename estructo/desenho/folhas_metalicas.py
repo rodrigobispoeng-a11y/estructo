@@ -90,9 +90,10 @@ def individuais(edificio, docs, formato: str, criterios, titulo, novas, criados)
 
 
 def nas_folhas(edificio, nomes=None) -> tuple[list[str], list]:
-    """(ids das vistas dos desenhos metálicos nas folhas ainda não emitidas, folhas que ficam vazias sem elas). `nomes`: só esses desenhos."""
-    from estructo.aplicacoes.metalica_folha import TIPO
-    docs = {d.id for d in edificio.documentos if d.tipo == TIPO and (nomes is None or d.nome in nomes)}
+    """(ids das vistas dos desenhos metálicos nas folhas ainda não emitidas, folhas que ficam vazias sem elas). `nomes`: só esses
+    desenhos ou itens do inventário."""
+    from estructo.aplicacoes.metalica_folha import ITEM, TIPO
+    docs = {d.id for d in edificio.documentos if d.tipo == TIPO and (nomes is None or d.nome in nomes or d.aplicacao.get(ITEM) in nomes)}
     abertas = {f.id: f for f in edificio.folhas if f.revisao < 0}
     vistas = [v for v in edificio.vistas_folha if v.documento_id in docs and v.folha_id in abertas]
     tiradas = {v.id for v in vistas}

@@ -129,6 +129,9 @@ def pecas_pre_moldadas(projeto, edificio) -> ResultadoEtapa:
     return _em_dia(projeto, edificio, "pecas", pd.TIPO, "Fôrmas das peças pré-moldadas")
 
 
+INTEIRA = "inteira"                # em `aplicacao`: o desenho saiu com a obra inteira, e não de uma escolha
+
+
 def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
     """MET.22: os desenhos de montagem e fabricação da estrutura metálica em dia com o modelo (`_em_dia`). `escolha` (MET.22e,
     `metalica_desenho.Escolha`): só esses são refeitos, e os outros ficam como estão."""
@@ -139,10 +142,9 @@ def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
 def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
     """MET.22e, «Atualizar folhas»: em dia só os desenhos que já existem, quando a estrutura inteira ainda não foi detalhada."""
     from estructo.aplicacoes import detalhar as dt
-    from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
     ja = {dt.chave(d) for d in edificio.documentos if d.tipo == mf.TIPO}
-    inteira = any(d.tipo == mf.TIPO and d.nome.startswith(md.LISTA) for d in edificio.documentos)
+    inteira = any(d.tipo == mf.TIPO and d.aplicacao.get(INTEIRA) for d in edificio.documentos)
     return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja)
 
 
@@ -154,10 +156,16 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
     if so is not None:
         docs = [d for d in docs if dt.chave(d) in so]
+    if detalhador == "metalicas":                    # quem saiu com a obra inteira continua marcado
+        marcados = {dt.chave(d) for d in edificio.documentos if d.tipo == tipo and d.aplicacao.get(INTEIRA)}
+        for d in docs:
+            if (escolha is None and so is None) or dt.chave(d) in marcados:
+                d.aplicacao[INTEIRA] = True
     r = dt.detalhar(projeto, edificio, (detalhador,), docs=docs, avisos=avisos)
     atuais = {dt.chave(d) for d in docs}
+    vistas = {v.id for v in edificio.vistas_desenho}                 # a vista criada só perde o desenho quando é apagada
     sobra = [] if escolha is not None else [d for d in edificio.documentos if d.tipo == tipo and d.verificacao == vf.GERADA
-             and dt.chave(d) not in atuais]
+             and dt.chave(d) not in atuais and d.aplicacao.get("vista_id") not in vistas]
     ja = {x.id for x in r.diferenca.apagados}
     apagados = tuple(x for d in sobra if d.id not in ja for x in dt._entradas_apagar(edificio, d))
     dif = cm.Diferenca(descricao, edificio.id, criados=r.diferenca.criados,

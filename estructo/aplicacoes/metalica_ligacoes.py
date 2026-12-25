@@ -156,6 +156,8 @@ def cortado(corpos, planos) -> list:
 def _quebra(f: _Folha, oc, a, b, sobra: float = 22.0) -> None:
     """A linha de interrupção, tracejada, um pouco para fora da peça."""
     a, b = np.array(a, float), np.array(b, float)
+    if np.linalg.norm(b - a) < 1e-6:                 # a peça vista de ponta não tem o que interromper
+        return
     e = (b - a) / np.linalg.norm(b - a) * sobra
     mv.reta_tracejada(f, N_PERFIL, tuple(a - e), tuple(b + e), mv.TRACO_CURTO)
     oc.reta(f.p(a - e), f.p(b + e))

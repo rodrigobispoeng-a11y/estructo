@@ -448,6 +448,26 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
         f.soldar(f"SE{s}", apoio, feitas, {**v, "perna": None}, lados=ps.CONTORNO)
 
 
+# --- a viga soldada ---------------------------------------------------------------------------------------------------------
+def _viga_soldada(obra: _Obra, v: dict, f: Feito) -> None:
+    """A viga cortada na face do pilar e soldada nele em todo o contorno (MET.29)."""
+    viga, apoio = obra.x.pecas[:2]
+    for k, e in enumerate(_encontros(obra, viga, apoio)):
+        p, w = pf.perfil(e.q.nome), pf.perfil(e.w.nome)
+        na_alma = _extensao(e.w, e, e.X)[1] > 1.0
+        if not e.em_pe:
+            raise LigacaoInvalida("a viga soldada pede um pilar; em outra viga, use a chapa simples na alma")
+        y0, y1 = _extensao(e.w, e, e.Y)
+        if na_alma and p.b > y1 - y0 - 2 * (w.tf + _raio(e.w.nome)) + 0.5:
+            raise LigacaoInvalida("a viga não cabe entre as mesas do pilar")
+        f.cortar(viga, e.no_eixo(0.0), e.fim, -e.X)
+        if v["enrijecer"] and w.forma == "I" and not na_alma:
+            _enrijecer_o_apoio(obra, f, v, e, p, w, apoio, _numero(k), 0.0)
+        if f.vista is None:
+            f.vista = Vista([(a, b / e.cos) for a, b in _secao_mm(e.q)], [], [], "Viga soldada, vista da viga")
+    f.soldar("S", apoio, [viga], v, uniao=v["onde"])
+
+
 # --- a chapa simples ----------------------------------------------------------------------------------------------------
 def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     """mm a tirar em cima e embaixo da viga para passar as mesas da que apoia, de 5 em 5 mm, com a folga."""
@@ -1076,7 +1096,7 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
         f.soldar(f"S{_numero(k)}", ident, feitas, v)
 
 
-_DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
+_DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores}
 
 

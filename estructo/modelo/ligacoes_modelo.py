@@ -19,10 +19,10 @@ from estructo.modelo.elementos import _novo_id
 
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
-NO, ENRIJECEDORES = "Chapa de nó", "Enrijecedores"
-TIPOS = (BASE, TOPO, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN"}
-DE_PONTA = (TOPO, SIMPLES)                    # a ponta de uma viga ou barra num apoio
+NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV"}
+DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
 
@@ -39,6 +39,16 @@ CLASSES_DE_CHUMBADOR = ("ASTM A36", "ASTM A193 B7", "ASTM A572 Gr. 50", "ASTM A3
 
 class LigacaoInvalida(ValueError):
     pass
+
+
+class Pulada(str):
+    """Por que uma ligação ficou de fora de `lancar`, com o id dela."""
+    id: str
+
+    def __new__(cls, motivo: str, ident: str) -> Pulada:
+        novo = super().__new__(cls, motivo)
+        novo.id = ident
+        return novo
 
 
 @dataclass
@@ -98,6 +108,8 @@ _CHANFRO = _mm("chanfro", "Chanfro dos cantos", 0.0, 0.0, 500.0)
 _SOBRAS = (_mm("sobra_cima", "Sobra em cima", None, 0.0, 1000.0, ajuda="Do topo do perfil à borda da chapa. Com lugar, a macro põe uma linha de "
                "parafusos para fora do perfil."),
            _mm("sobra_baixo", "Sobra embaixo", None, 0.0, 1000.0, ajuda="Do fundo do perfil à borda da chapa."))
+_NO_PILAR = (Parametro("enrijecer", "Enrijecedores no pilar", True, grupo="Enrijecedores", ajuda="Na altura das mesas da viga que chega à mesa do pilar."),
+             _mm("t_enrijecedor", "Espessura", None, 1.0, 100.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),)))
 _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", opcoes=("2", "4"), grupo=FURACAO),
             _mm("borda", "Da borda de cima ao furo", None, 5.0, grupo=FURACAO), _passos("passos", "Entre as linhas"),
             _mm("gabarito", "Entre as colunas do meio", None, 20.0, grupo=FURACAO, ajuda="Uma de cada lado da alma."),
@@ -124,9 +136,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("diametro_graute", "Diâmetro do furo", 50.0, 10.0, 300.0, grupo="Graute", se=(("furos_graute", ("1", "2", "4")),)),
         *_solda(ps.CONTORNO)),
     TOPO: (
-        _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO),
-        Parametro("enrijecer", "Enrijecedores no pilar", True, grupo="Enrijecedores", ajuda="Na altura das mesas da viga que chega à mesa do pilar."),
-        _mm("t_enrijecedor", "Espessura", None, 1.0, 100.0, grupo="Enrijecedores", se=(("enrijecer", (True,)),))),
+        _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO), *_NO_PILAR),
+    VIGA_SOLDADA: (                                                         # MET.29
+        *_solda(ps.CONTORNO), Parametro("onde", "Onde se solda", ps.OBRA, opcoes=(ps.OBRA, ps.FABRICA), grupo=SOLDA), *_NO_PILAR,
+        Parametro("aco", "Aço dos enrijecedores", "ASTM A36", opcoes=ACOS, grupo="Enrijecedores", se=(("enrijecer", (True,)),))),
     SIMPLES: (
         _chapa(9.5), _mm("largura", "Largura", None, 30.0, ajuda="Da face do apoio à ponta da chapa."), _mm("altura", "Altura", None, 30.0),
         Parametro("lado", "Posição na alma", UM_LADO, opcoes=(UM_LADO, OUTRO_LADO, DOIS_LADOS), grupo=CHAPA),
@@ -319,7 +332,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 except LigacaoInvalida as erro:
                     if puladas is None:
                         raise
-                    puladas.append(str(erro))
+                    puladas.append(Pulada(str(erro), x.id))
                     continue
                 _acumular(aqui, *pares[-1])
         if not pares:

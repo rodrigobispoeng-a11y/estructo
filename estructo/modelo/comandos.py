@@ -35,6 +35,7 @@ from estructo.modelo import protensao_lajes as pl
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cjm
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico
 from estructo.modelo import nos_metalicos as nm
@@ -62,6 +63,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "ParafusosMetalicos": "parafusos_metalicos",
           "SoldaMetalica": "soldas_metalicas",
           "LigacaoMetalica": "ligacoes_metalicas",     # MET.28: macros de ligação
+          "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "FamiliaConsolo": "familias_consolo",   # P.12e1c: medidas dos consolos do edifício
@@ -86,7 +88,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "LinhaCotagemCabos": "linhas_cotagem_cabos"}   # LP.6: linhas adicionais de cotagem dos cabos
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
-               "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica",
+               "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
                "DetalhamentoMetalico", "VistaTrabalho")   # tipos guardados no edifício, não no pavimento
 
 
@@ -382,6 +384,7 @@ FORA_DA_COPIA = {
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios"},
+    "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
@@ -883,7 +886,7 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, linhas, símbolos, legendas; eixos de locação
                             "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
-                            "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica",      # MET.25 e 28: detalhe de fabricação, fora do cálculo
+                            "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
@@ -1292,6 +1295,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
+        elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29
+            lgp.trocar_ids(novo, mapa)
         elif isinstance(novo, ConjuntoMetalico):                     # MET.20d
             novo.base = [mapa.get(i, i) for i in novo.base]
             novo.barras = {k: mapa[i] for k, i in novo.barras.items() if i in mapa}

@@ -1,0 +1,72 @@
+"""MET.29: a entrada da calculadora «Ligação metálica» como dicionário do arquivo do projeto, e de volta. Sem Qt.
+
+Perfis e aços vão pelo nome, para o projeto acompanhar o catálogo. Campo que falta no arquivo fica com o padrão de `Parametros`.
+"""
+from __future__ import annotations
+
+from dataclasses import fields
+
+from estructo.aco import ancoragem as anc
+from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_tipos as lt
+from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
+from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.secoes import secao
+
+LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos")
+
+
+def barra(nome: str, perfil: str, aco: str) -> lt.Barra:
+    a = buscar_aco(aco)
+    return lt.Barra(nome, secao(perfil), Aco(a.nome, a.fy, a.fu))
+
+
+def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
+    """`limite` em % e `vao` em m, os dois campos da análise que não estão em `Parametros`."""
+    if p.diagonais:
+        raise LigacaoInvalida("o nó de treliça ainda não se guarda no projeto")
+
+    def das(b):
+        return {"nome": b.nome, "perfil": b.secao.nome, "aco": b.aco.nome} if b is not None else None
+
+    def dos(f):
+        return {"d": f.d, "classe": f.classe, "folga": f.folga, "atrito": f.atrito, "posicoes": [list(q) for q in f.posicoes]}
+    a = p.ancoragem
+    d = {f.name: getattr(p, f.name) for f in fields(p) if f.name not in ESPECIAIS}
+    d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
+             casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
+             ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
+    return d
+
+
+def ler(d: dict) -> lt.Parametros:
+    conhecidos = {f.name for f in fields(lt.Parametros)}
+    v = {k: x for k, x in d.items() if k in conhecidos and k not in ESPECIAIS}
+
+    def da(x):
+        return barra(x["nome"], x["perfil"], x["aco"]) if x else None
+
+    def dos(x):
+        campos = {f.name for f in fields(lt.Furacao)}
+        return lt.Furacao(**{**{k: q for k, q in x.items() if k in campos}, "posicoes": [tuple(q) for q in x.get("posicoes", ())]}) if x else lt.Furacao()
+    try:
+        v.update(viga=da(d.get("viga")), pilar=da(d.get("pilar")), furos=dos(d.get("furos")), furos_mesa=dos(d.get("furos_mesa")),
+                 casos={k: tuple(x) for k, x in d.get("casos", {}).items()})
+        if d.get("aco_chapa"):
+            a = buscar_aco(d["aco_chapa"])
+            v["aco_chapa"] = Aco(a.nome, a.fy, a.fu)
+        if a := d.get("ancoragem"):
+            campos = {f.name for f in fields(anc.Ancoragem)}
+            aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
+            v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
+        return lt.Parametros(**v)
+    except (KeyError, StopIteration, TypeError, ValueError) as erro:
+        raise LigacaoInvalida(f"a ligação guardada não se lê mais: {erro}") from None
+
+
+def montar(d: dict):
+    """A `Ligacao` pronta para o cálculo, como a calculadora a monta."""
+    g = lt.montar(ler(d))
+    g.limite, g.vao = d.get("limite", LIMITE) / 100, d.get("vao", VAO)
+    return g

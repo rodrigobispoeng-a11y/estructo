@@ -1,0 +1,451 @@
+"""MET.29: criar a ligação de cada nó, dimensionar por grupos e importar para o 3D (pedido do Eng. Rodrigo de 25/12/2026).
+
+Os oráculos são contas de equilíbrio e de geometria feitas à mão: balanço e viga biapoiada para os esforços, medidas de chapas e furos para o 3D.
+Perfis do catálogo Gerdau, em mm: HP 250 × 62,0 (d 246, bf 256) e W 310 × 38,7 (d 310, bf 165, tw 5,8, tf 9,7).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from test_vistas_de_trabalho_met20c import HP, W, _galpao
+
+from estructo import criterios as cr
+from estructo.aco import ancoragem as anc
+from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_tipos as lt
+from estructo.analitico.combinacoes import Estacao
+from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
+from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import ligacoes_projeto as lgp
+from estructo.modelo import pecas_soldadas as ps
+
+A572 = "ASTM A572 Gr. 50"
+RD = np.array([1000.0, 300.0, 300.0, 100.0, 100.0, 100.0])
+
+
+def galpao(girado: bool = True):
+    """O da MET.20c com os pilares girados: as vigas chegam às mesas deles."""
+    p, e = _galpao()
+    for q in e.pilares:
+        q.angulo = math.pi / 2 if girado else 0.0
+    return SimpleNamespace(projeto=p, e=e, h=cm.Historico(p))
+
+
+@pytest.fixture
+def g():
+    return galpao()
+
+
+def entrada(tipo: str, **mudar) -> lt.Parametros:
+    p = lt.sugerir(tipo, gd.barra("Viga", W, A572), gd.barra("Pilar", HP, A572))
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 40.0, 0.0)}
+    for k, v in mudar.items():
+        setattr(p, k, v)
+    return p
+
+
+def dimensionada(g, p: lt.Parametros, lugares, ok: bool = True, **mudar) -> lgp.LigacaoDeProjeto:
+    """Guardada no projeto como a calculadora a guarda depois de calcular."""
+    no = next(n for n, tipos in lp.TIPOS_DO_NO.items() if p.tipo in tipos)
+    d = gd.guardar(p)
+    x = lgp.LigacaoDeProjeto(lgp.proximo_nome(g.e), no, [lgp.LugarDaLigacao(list(q)) for q in lugares], d, lgp.DIGITADOS,
+                             resultado={"ok": ok, "aproveitamento": 0.8, "assinatura": lgp.assinatura(d)}, **mudar)
+    g.h.executar(lgp.guardar(g.e, x))
+    return do_projeto(g, x.id)
+
+
+def do_projeto(g, ident):
+    return next(x for x in g.e.ligacoes_projeto if x.id == ident)
+
+
+def importar(g, ids=None):
+    r = il.importar(g.e, ids)
+    if r.diferenca is not None:
+        g.h.executar(r.diferenca)
+    return r
+
+
+def na_mesa(g):
+    return [x.pecas for x in lp.lugares(g.e) if x.no == lgp.MESA]
+
+
+def macro(g, x, k: int = 0):
+    return next(m for m in g.e.ligacoes_metalicas if m.id == x.lugares[k].macro)
+
+
+def chapa(g, m, chave: str = "CH"):
+    return next(c for c in g.e.chapas_metalicas if c.id == m.criadas[chave])
+
+
+def furos_na_chapa(g, m, chave: str = "CH", grupo: str = "PF"):
+    """mm, a partir do centro da chapa."""
+    c = chapa(g, m, chave)
+    xs, ys = zip(*c.contorno)
+    ox, oy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    pontos = [c.no_plano(p) for p in next(q for q in g.e.parafusos_metalicos if q.id == m.criadas[grupo]).lugares]
+    return sorted((round(1000 * (x - ox), 1), round(1000 * (y - oy), 1)) for x, y, _z in pontos)
+
+
+def lados(c):
+    xs, ys = zip(*c.contorno)
+    return round(1000 * (max(xs) - min(xs)), 1), round(1000 * (max(ys) - min(ys)), 1)
+
+
+# --- os lugares ---------------------------------------------------------------------------------------------------------
+def test_lugares_do_galpao(g):
+    achados = lp.lugares(g.e)
+    # 6 pilares; 2 vigas de 2 vãos por pavimento, em 3 pilares cada, em 2 pavimentos
+    assert [x.no for x in achados].count(lgp.BASE) == 6 and [x.no for x in achados].count(lgp.MESA) == 12 and len(achados) == 18
+    meio = next(x for x in achados if x.pecas == (g.e.pavimentos[1].vigas[0].id, g.e.pilares[1].id))
+    # a viga contínua chega pelos dois lados do pilar do meio, a 246/2 mm do eixo dele
+    assert sorted(p.o[0] for p in meio.pontas) == pytest.approx([6.0 - 0.123, 6.0 + 0.123])
+    assert all(np.dot(np.cross(p.X, p.Y), p.Z) == pytest.approx(1.0) for x in achados for p in x.pontas)
+
+
+def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
+    g = galpao(girado=False)                                             # as vigas chegam à alma dos pilares
+    g.e.pavimentos[1].vigas.append(el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="W 200 × 15,0"))
+    motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
+    assert motivos == {"chega à alma do pilar", "apoio em outra viga ou barra"}
+
+
+def test_emenda_de_duas_vigas_alinhadas(g):
+    v = g.e.pavimentos[1].vigas[0]
+    v.pontos = [(0.0, 0.0), (6.0, 0.0), (8.0, 0.0)]
+    outra = el.Viga(nome="V9", pontos=[(8.0, 0.0), (12.0, 0.0)], perfil=W)
+    g.e.pavimentos[1].vigas.append(outra)
+    [x] = [x for x in lp.lugares(g.e) if x.no == lgp.EMENDA]
+    assert set(x.pecas) == {v.id, outra.id} and x.ponto[:2] == pytest.approx((8.0, 0.0))
+
+
+# --- os esforços --------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("t", [0.0, 0.123, 1.0, 2.9, 6.0])
+def test_esforcos_entre_estacoes_da_viga_biapoiada(t):
+    # q = 10 kN/m em 6 m. O trecho até t tem a reação de 30 para cima e 10 t para baixo: a ação do resto nele é −(30 − 10 t), e o momento que
+    # traciona embaixo, negativo aqui, vale 30 t − 10 t²/2. Quatro trechos de 1,5 m.
+    ests = [Estacao("B", x, "esq") for x in (0.0, 1.5, 3.0, 4.5, 6.0)]
+    s = np.array([[[5.0, 0.0, -(30 - 10 * e.x), 0.0, -(30 * e.x - 5 * e.x ** 2), 0.0] for e in ests]])
+    lido = lp.na_secao(s, ests, "B", t, 1.0)[0]
+    assert lido == pytest.approx([5.0, 0.0, -(30 - 10 * t), 0.0, -(30 * t - 5 * t * t), 0.0])
+
+
+def test_carga_deitada_na_viga_biapoiada():
+    # 10 kN/m na direção +Y em 6 m: as reações são −30 e o corte em t dá +(30 − 10 t); o momento no trecho, por M = r × F, é −(30 t − 5 t²)
+    ests = [Estacao("B", x, "esq") for x in (0.0, 3.0, 6.0)]
+    s = np.array([[[0.0, 30 - 10 * e.x, 0.0, 0.0, 0.0, -(30 * e.x - 5 * e.x ** 2)] for e in ests]])
+    assert lp.na_secao(s, ests, "B", 1.0, 1.0)[0] == pytest.approx([0.0, 20.0, 0.0, 0.0, 0.0, -25.0])
+
+
+def _balanco(sentido: float, carga: float = 10.0):
+    """Um pilar girado e uma barra de 2 m em balanço para +x ou −x, a 3,845 m, com carga permanente."""
+    g = galpao()
+    g.e.pilares, g.e.pavimentos[1].vigas, g.e.pavimentos[2].vigas = g.e.pilares[:1], [], []
+    b = bm.BarraMetalica("B1", inicio=(0.0, 0.0, 3.5), fim=(2.0 * sentido, 0.0, 3.5), perfil=W, funcao="Viga de cobertura", carga_permanente=carga)
+    g.e.barras_metalicas.append(b)
+    esforcos = lp.Esforcos(g.projeto, g.e, portico_resolvido(g.projeto, g.e, "teste", extras=False))
+    lugares = {x.no: x for x in lp.lugares(g.e)}
+    return g, b, esforcos, lugares
+
+
+@pytest.mark.parametrize("sentido", [1.0, -1.0])
+def test_balanco_na_face_do_pilar_e_no_pe(sentido):
+    g, b, esforcos, lugares = _balanco(sentido)
+    d = esforcos.no_lugar(lugares[lgp.MESA])
+    gama = {c: cr.valor_efetivo(c, g.projeto.criterios, g.e.norma, edificio=g.e.id).valor for c in ("metalicas_gama_permanente", "metalicas_gama_peso_proprio")}
+    from estructo.aco.secoes import secao
+    proprio = secao(W).area * 7850 * 9.81 / 1000                          # kN/m
+    k = int(d.valores[:, 2].argmin())
+    q = gama["metalicas_gama_permanente"] * 10.0 + gama["metalicas_gama_peso_proprio"] * proprio
+    livre = 2.0 - 0.123                                                   # da face do pilar à ponta
+    # a viga puxa a ligação para baixo e traciona a mesa de cima, dos dois lados do pilar
+    assert d.valores[k] == pytest.approx([0.0, 0.0, -q * livre, 0.0, q * livre ** 2 / 2, 0.0], rel=0.01, abs=0.01)
+    assert not d.rotulada
+    base, ponta = esforcos.no_lugar(lugares[lgp.BASE]), lugares[lgp.BASE].pontas[0]
+    k = int(np.abs(base.valores[:, 4]).argmax())
+    assert base.valores[k, 0] < -q * 2.0                                   # comprimida pela barra e pelo peso do pilar
+    # no eixo do pilar o braço é 1 m; o chumbador tracionado fica do lado contrário ao da barra, e My positivo traciona o lado positivo da alma
+    lado_da_alma = ponta.Z[0]
+    assert base.valores[k, 4] == pytest.approx(-sentido * lado_da_alma * q * 2.0 * 1.0, rel=0.01)
+
+
+def test_ponta_rotulada_nao_leva_momento_a_ligacao():
+    g = galpao()
+    g.e.pavimentos[1].vigas = []
+    b = bm.BarraMetalica("B1", inicio=(0.0, 0.0, 3.5), fim=(6.0, 0.0, 3.5), perfil=W, funcao="Viga de cobertura", carga_permanente=10.0,
+                         articulada_inicio=True, articulada_fim=True)
+    g.e.barras_metalicas.append(b)
+    esforcos = lp.Esforcos(g.projeto, g.e, portico_resolvido(g.projeto, g.e, "teste", extras=False))
+    x = next(x for x in lp.lugares(g.e) if x.pecas == (b.id, g.e.pilares[0].id))
+    d = esforcos.no_lugar(x)
+    assert d.rotulada and not d.valores[:, 3:].any() and d.valores[:, 2].min() < -20.0
+    assert next(q.tipo for q in lp.agrupar(g.e, g.projeto, [x], esforcos)) == lt.CHAPA_SIMPLES
+
+
+# --- os casos e os grupos -----------------------------------------------------------------------------------------------
+def demanda(*linhas) -> lp.Demanda:
+    return lp.Demanda([f"C{k + 1}" for k in range(len(linhas))], np.array(linhas, float))
+
+
+def test_casos_que_governam():
+    d = demanda((0, 0, -100, 0, 50, 0), (0, 0, -40, 0, 20, 0), (0, 0, -30, 0, -25, 0), (80, 0, -90, 0, 10, 0))
+    # C2 fica dentro de C1; C3 inverte o momento; C4 é o único com tração
+    assert set(lp.casos_de_calculo({"N1": d}, RD)) == {"C1", "C3", "C4"}
+    dois = lp.casos_de_calculo({"N1": demanda((0, 0, -100, 0, 50, 0)), "N2": demanda((0, 0, -120, 0, 30, 0))}, RD)
+    assert dois == {"C1, N1": (0, 0, -100, 0, 50, 0), "C1, N2": (0, 0, -120, 0, 30, 0)}
+
+
+def test_grupos_pela_envoltoria():
+    # em relação ao perfil: 0,80; 0,60; 0,30 e 0,28. Com 30 %, 0,60 ≥ 0,7 × 0,80 − 0,05 = 0,51 entra; 0,30 não; 0,28 fica com 0,30
+    env = [np.array([0.0] * 4 + [m] + [0.0] * 7) for m in (0.30, 0.80, 0.28, 0.60)]
+    assert lp._juntar(env, 0.30) == [[1, 3], [0, 2]]  # noqa: SLF001
+    assert lp._juntar(env, 1.0) == [[0, 1, 2, 3]]  # noqa: SLF001
+    assert lp._juntar(env, 0.0) == [[1], [3], [0, 2]]             # só a diferença miúda, de 5 % do perfil, junta  # noqa: SLF001
+
+
+def test_sentido_do_momento_separa():
+    cima, baixo = np.zeros(12), np.zeros(12)
+    cima[4], baixo[10] = 0.5, 0.5                                          # o mesmo momento, um tracionando em cima e o outro embaixo
+    assert len(lp._juntar([cima, baixo], 0.30)) == 2  # noqa: SLF001
+
+
+def test_perfis_diferentes_nao_se_juntam(g):
+    g.e.pavimentos[2].vigas[0].perfil = "W 200 × 15,0"
+    grupos = lp.agrupar(g.e, g.projeto, lp.lugares(g.e), None)
+    assert [(x.no, len(x.lugares)) for x in grupos] == [(lgp.BASE, 6), (lgp.MESA, 3), (lgp.MESA, 9)]
+
+
+# --- do cálculo ao 3D ---------------------------------------------------------------------------------------------------
+def test_chapa_de_topo_igual_a_calculada(g):
+    p = entrada(lt.TOPO, t_chapa=19.0, sobra_sup=80.0, sobra_inf=20.0, sobra_lat=17.5, solda_mesa=5.7, solda_alma=3.5, enrijecedores=12.5)
+    p.furos = lt.Furacao(19.05, "ASTM A490", posicoes=[(y, z) for z in (195.0, 105.0, -105.0) for y in (-50.0, 50.0)])
+    x = dimensionada(g, p, na_mesa(g)[:2])
+    r = importar(g)
+    x = do_projeto(g, x.id)
+    assert r.lugares == 2 and not r.fora and il.situacao(g.e, x).nome == il.NO_3D
+    c = chapa(g, macro(g, x))
+    # largura 165 + 2 × 17,5 = 200; altura 310 + 80 + 20 = 410, com o centro 30 mm acima do eixo da viga
+    assert lados(c) == (200.0, 410.0) and c.espessura == 19.0 and c.aco == A572
+    assert furos_na_chapa(g, macro(g, x)) == sorted((y, z - 30.0) for z in (195.0, 105.0, -105.0) for y in (-50.0, 50.0))
+    solda = next(s for s in g.e.soldas_metalicas if s.id == macro(g, x).criadas["S"])
+    assert solda.perna == pytest.approx(5.7 * math.sqrt(2), abs=0.05)
+    grupo = next(q for q in g.e.parafusos_metalicos if q.id == macro(g, x).criadas["PF"])
+    assert (grupo.diametro, grupo.classe) == ('3/4"', "ASTM A490")
+    assert chapa(g, macro(g, x), "ENC1").espessura == 12.5
+
+
+def test_chapa_simples_igual_a_calculada(g):
+    p = entrada(lt.CHAPA_SIMPLES, t_chapa=9.5, altura_chapa=210.0, largura_chapa=150.0, folga=12.0)
+    p.furos = lt.Furacao(15.9, posicoes=[(a, z) for a in (47.0, 107.0) for z in (-70.0, 0.0, 70.0)])
+    x = dimensionada(g, p, na_mesa(g)[:1])
+    assert not importar(g).fora
+    m = macro(g, do_projeto(g, x.id))
+    assert lados(chapa(g, m)) == (150.0, 210.0)
+    # da face do pilar: 47 e 107; do centro da chapa de 150: −28 e 32
+    assert furos_na_chapa(g, m) == sorted((a, z) for a in (-28.0, 32.0) for z in (-70.0, 0.0, 70.0))
+
+
+def test_placa_de_base_igual_a_calculada(g):
+    p = entrada(lt.BASE, t_chapa=25.0, placa_x=480.0, placa_y=360.0, embutimento=500.0, argamassa=45.0)
+    p.furos = lt.Furacao(25.4, "ASTM A36", posicoes=[(a, b) for a in (-185.0, 0.0, 185.0) for b in (-125.0, 125.0)])
+    x = dimensionada(g, p, [(g.e.pilares[0].id,)])
+    assert not importar(g).fora
+    m = macro(g, do_projeto(g, x.id))
+    assert lados(chapa(g, m)) == (360.0, 480.0)                             # na largura das mesas e na altura da alma
+    assert furos_na_chapa(g, m, grupo="CB") == sorted((b, a) for a in (-185.0, 0.0, 185.0) for b in (-125.0, 125.0))
+    grupo = next(q for q in g.e.parafusos_metalicos if q.id == m.criadas["CB"])
+    assert (grupo.tipo, grupo.embutimento, grupo.graute, grupo.diametro) == (ps.COM_PLACA, 500.0, 45.0, '1"')
+    p.ancoragem = anc.Ancoragem(anc.QUIMICO, 25.4, anc.B7, 300.0)
+    assert (il.parametros(p)["chumbador"], il.parametros(p)["classe"]) == (ps.QUIMICO, "ASTM A193 B7")
+
+
+def _com_emenda(g):
+    v = g.e.pavimentos[1].vigas[0]
+    v.pontos = [(0.0, 0.0), (6.0, 0.0), (8.0, 0.0)]
+    outra = el.Viga(nome="V9", pontos=[(8.0, 0.0), (12.0, 0.0)], perfil=W)
+    g.e.pavimentos[1].vigas.append(outra)
+    return next(x.pecas for x in lp.lugares(g.e) if x.no == lgp.EMENDA)
+
+
+def test_emenda_com_talas_igual_a_calculada(g):
+    pecas = _com_emenda(g)
+    p = entrada(lt.EMENDA_TALAS, t_tala=12.5, t_chapa=8.0, altura_chapa=200.0, folga=10.0)
+    p.furos = lt.Furacao(19.05, posicoes=[(35.0, z) for z in (-60.0, 0.0, 60.0)])
+    p.furos_mesa = lt.Furacao(19.05, posicoes=[(a, b) for a in (35.0, 95.0) for b in (-45.0, 45.0)])
+    x = dimensionada(g, p, [pecas])
+    assert not importar(g).fora
+    m = macro(g, do_projeto(g, x.id))
+    # de cada lado: 5 da folga + 95 + 35 até a borda = 135
+    assert lados(chapa(g, m, "TMC")) == (270.0, 165.0) and lados(chapa(g, m, "TA")) == (150.0, 200.0)
+    assert furos_na_chapa(g, m, "TMC", "PMC") == sorted((s * a, b) for s in (-1, 1) for a in (40.0, 100.0) for b in (-45.0, 45.0))
+    assert furos_na_chapa(g, m, "TA", "PA") == sorted((s * 40.0, z) for s in (-1, 1) for z in (-60.0, 0.0, 60.0))
+
+
+def test_viga_soldada_corta_na_face_e_solda(g):
+    x = dimensionada(g, entrada(lt.SOLDADA, solda_mesa=7.0, solda_alma=5.0, enrijecedores=9.5), na_mesa(g)[:1])
+    assert not importar(g).fora
+    m = macro(g, do_projeto(g, x.id))
+    solda = next(s for s in g.e.soldas_metalicas if s.id == m.criadas["S"])
+    viga, pilar = m.pecas
+    assert (solda.principal, solda.secundarias, solda.uniao) == (pilar, [viga], ps.OBRA) and solda.perna == pytest.approx(9.9)
+    from estructo.geometria.solidos_metalicos import das_vigas
+    assert min(s.caixa[0] for s in das_vigas(g.e, {viga})[viga]) == pytest.approx(0.123, abs=1e-4)
+    assert sorted(m.criadas) == ["ENB1", "ENB2", "ENC1", "ENC2", "S", "SE"]
+
+
+@pytest.mark.parametrize("tipo", [lt.TOPO, lt.CHAPA_SIMPLES, lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.BASE])
+@pytest.mark.parametrize("viga, pilar", [(W, HP), ("W 200 × 15,0", "W 250 × 73,0"), ("W 530 × 66,0", "W 360 × 91,0")])
+def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
+    """As sugeridas pela calculadora têm macro com as mesmas medidas, sem mexer em nada."""
+    p = lt.sugerir(tipo, gd.barra("Viga", viga, A572), gd.barra("Pilar", pilar, A572))
+    lgm.conferir(il.MACRO[tipo], il.parametros(p))
+
+
+def test_o_que_a_macro_nao_repete_nao_vai(g):
+    casos = [
+        (entrada(lt.CANTONEIRAS), "ainda não tem macro"),
+        (entrada(lt.TOPO, furos=lt.Furacao(20.0, posicoes=[(-50, 0), (50, 0)])), "M20"),
+        (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
+        (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),
+        (entrada(lt.BASE, cortante="chave"), "placa de cisalhamento"),
+        (entrada(lt.TOPO, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992")]
+    for p, motivo in casos:
+        with pytest.raises(il.NaoVaiAo3D, match=motivo):
+            il.parametros(p)
+
+
+# --- importar -----------------------------------------------------------------------------------------------------------
+def test_so_entra_a_que_atende_e_esta_em_dia(g):
+    lugares = na_mesa(g)
+    boa = dimensionada(g, entrada(lt.TOPO), lugares[:1])
+    ruim = dimensionada(g, entrada(lt.TOPO), lugares[1:2], ok=False)
+    mudada = dimensionada(g, entrada(lt.TOPO), lugares[2:3])
+    depois = copy.deepcopy(mudada)
+    depois.entrada["t_chapa"] = 25.0                                        # editada e não calculada de novo
+    g.h.executar(lgp.guardar(g.e, depois))
+    r = importar(g)
+    assert r.ligacoes == [boa.nome] and [n for n, _m in r.fora] == [ruim.nome, mudada.nome]
+    assert len(g.e.ligacoes_metalicas) == 1
+    assert "não atende" in r.fora[0][1] and "falta calcular" in r.fora[1][1]
+
+
+def test_esforcos_de_exemplo_nao_vao_ao_3d(g):
+    x = dimensionada(g, entrada(lt.TOPO), na_mesa(g)[:1])
+    x = copy.deepcopy(x)
+    x.origem = lgp.DE_EXEMPLO
+    g.h.executar(lgp.guardar(g.e, x))
+    assert importar(g).diferenca is None and il.situacao(g.e, do_projeto(g, x.id)).nome == il.A_DIMENSIONAR
+
+
+def test_trocar_o_perfil_desatualiza(g):
+    lugar = na_mesa(g)[0]
+    x = dimensionada(g, entrada(lt.TOPO), [lugar])
+    cm.localizar(g.e, lugar[0])[3].perfil = "W 360 × 44,0"
+    s = il.situacao(g.e, do_projeto(g, x.id))
+    assert s.nome == il.DESATUALIZADA and W in s.motivo
+
+
+def test_reimportar_refaz_no_lugar_e_desfaz_de_uma_vez(g):
+    x = dimensionada(g, entrada(lt.TOPO), na_mesa(g)[:3])
+    importar(g)
+    macros = [m.id for m in g.e.ligacoes_metalicas]
+    assert importar(g).em_dia == [x.nome] and [m.id for m in g.e.ligacoes_metalicas] == macros
+    # recalculada com outra chapa: as mesmas macros mudam, sem nada em cima
+    x = copy.deepcopy(do_projeto(g, x.id))
+    x.entrada = gd.guardar(entrada(lt.TOPO, t_chapa=25.0))
+    x.resultado = {"ok": True, "assinatura": lgp.assinatura(x.entrada)}
+    g.h.executar(lgp.guardar(g.e, x))
+    assert il.situacao(g.e, do_projeto(g, x.id)).nome == il.PRONTA
+    importar(g)
+    assert [m.id for m in g.e.ligacoes_metalicas] == macros
+    assert {chapa(g, m).espessura for m in g.e.ligacoes_metalicas} == {25.0}
+    # um Ctrl+Z volta as três
+    g.h.desfazer()
+    assert {chapa(g, m).espessura for m in g.e.ligacoes_metalicas} == {16.0}
+    # outro tipo: a chapa de topo sai e entra a solda, na mesma macro
+    x = copy.deepcopy(do_projeto(g, x.id))
+    x.entrada = gd.guardar(entrada(lt.SOLDADA, enrijecedores=0.0))
+    x.resultado = {"ok": True, "assinatura": lgp.assinatura(x.entrada)}
+    g.h.executar(lgp.guardar(g.e, x))
+    importar(g)
+    assert [m.id for m in g.e.ligacoes_metalicas] == macros and {m.tipo for m in g.e.ligacoes_metalicas} == {lgm.VIGA_SOLDADA}
+    assert not g.e.chapas_metalicas and not g.e.parafusos_metalicos
+
+
+def test_macro_lancada_a_mao_e_refeita_pela_importacao(g):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    lugar = na_mesa(g)[0]
+    g.h.executar(lgm.lancar(g.e, candidatas(g.e, lgm.SIMPLES, lugar)))
+    antes = [m.id for m in g.e.ligacoes_metalicas]
+    dimensionada(g, entrada(lt.TOPO), [lugar])
+    importar(g)
+    assert [m.id for m in g.e.ligacoes_metalicas] == antes and g.e.ligacoes_metalicas[0].tipo == lgm.TOPO
+
+
+def test_mudar_no_3d_volta_a_pronta(g):
+    x = dimensionada(g, entrada(lt.TOPO), na_mesa(g)[:1])
+    importar(g)
+    m = copy.deepcopy(g.e.ligacoes_metalicas[0])
+    m.parametros["espessura"] = 12.5
+    g.h.executar(lgm.lancar(g.e, m))
+    assert il.situacao(g.e, do_projeto(g, x.id)).nome == il.PRONTA
+
+
+def test_a_que_nao_cabe_fica_de_fora_e_as_outras_entram(g):
+    lugares = na_mesa(g)
+    cm.localizar(g.e, lugares[0][1])[3].angulo = 0.0                         # o pilar girou: a viga chega à alma dele, onde a chapa não cabe
+    x = dimensionada(g, entrada(lt.TOPO, sobra_lat=40.0, furos=lt.Furacao(19.05, posicoes=[(y, z) for z in (-105, 105) for y in (-90, 90)])), lugares[:2])
+    r = importar(g)
+    assert r.lugares == 1 and len(r.fora) == 1 and r.fora[0][0].startswith(f"{x.nome}, V1 com P")
+    s = il.situacao(g.e, do_projeto(g, x.id))
+    assert (s.nome, s.no_3d) == (il.PRONTA, 1)
+
+
+# --- o projeto ----------------------------------------------------------------------------------------------------------
+def test_o_lugar_que_muda_de_ligacao_sai_da_outra(g):
+    lugares = na_mesa(g)
+    a = dimensionada(g, entrada(lt.TOPO), lugares[:2])
+    b = dimensionada(g, entrada(lt.TOPO), lugares[1:3])
+    assert [q.pecas for q in do_projeto(g, a.id).lugares] == [list(lugares[0])]
+    dimensionada(g, entrada(lt.TOPO), lugares[:1])
+    assert [x.id for x in g.e.ligacoes_projeto if x.id == a.id] == [] and do_projeto(g, b.id)      # sem lugar, sai do projeto
+
+
+def test_vai_e_volta_do_arquivo(g, tmp_path):
+    from estructo.modelo import arquivo_provisorio as ap
+    p = entrada(lt.BASE, ancoragem=anc.Ancoragem(anc.GANCHO, 25.4, anc.A36, 500.0))
+    dimensionada(g, p, [(g.e.pilares[0].id,)])
+    dimensionada(g, entrada(lt.EMENDA_TALAS), [("a", "b")])
+    ap.salvar(g.projeto, tmp_path / "x.estructo")
+    lido = ap.abrir(tmp_path / "x.estructo")
+    lido = getattr(lido, "projeto", lido)
+    assert lido.edificios[0].ligacoes_projeto == g.e.ligacoes_projeto
+    assert gd.ler(lido.edificios[0].ligacoes_projeto[0].entrada) == p
+
+
+def test_campo_que_falta_no_arquivo_fica_no_padrao():
+    d = json.loads(json.dumps(gd.guardar(entrada(lt.TOPO))))
+    del d["ponta"]
+    d["campo_de_outra_versao"] = 1
+    assert gd.ler(d) == entrada(lt.TOPO)
+    d["viga"]["perfil"] = "não existe"
+    from estructo.aco.ligacao_mef import LigacaoInvalida
+    with pytest.raises(LigacaoInvalida):
+        gd.ler(d)
+
+
+def test_nao_muda_o_calculo_da_estrutura(g):
+    from estructo.modelo.revisoes import calcular_hash
+    antes = calcular_hash(g.projeto, g.e)
+    dimensionada(g, entrada(lt.TOPO), na_mesa(g)[:2])
+    importar(g)
+    assert calcular_hash(g.projeto, g.e) == antes

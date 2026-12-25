@@ -18,7 +18,7 @@ from estructo.modelo import perfis_metalicos as pf
 
 NO_FURO = 3.0                    # mm: o parafuso é do furo quando passa a até isto do eixo dele
 PERTO_DA_PONTA = 450.0           # mm: a viga chega ao nó pela ponta
-MESMO_NO = 700.0                 # mm, ao longo da viga que apoia
+MESMO_NO, MESMO_NO_NA_VIGA = 700.0, 150.0             # mm, ao longo do pilar e da viga que apoia
 
 
 @dataclass(eq=False)
@@ -51,7 +51,12 @@ class Peca:
 
     @property
     def topo(self) -> float:
-        return float(self.caixa[1][2])
+        """Do perfil principal, sem as chapas e cantoneiras em cima dele."""
+        return float(self.corpos[0].caixa[1][2])
+
+    @property
+    def fundo(self) -> float:
+        return float(self.corpos[0].caixa[0][2])
 
 
 @dataclass(eq=False)
@@ -357,8 +362,14 @@ def nos(cena: Cena) -> list[No]:
         for outra in ps[1:]:
             pares[(id(ps[0]), id(outra))].append((b, ps[0], outra))
     por_apoio: dict[int, list] = defaultdict(list)
-    for itens in pares.values():
-        por_apoio[id(itens[0][1])].append(itens)
+    for a, b in list(pares):                                # o par tem um apoio só, o da maioria dos parafusos
+        itens = pares[(a, b)]
+        volta = pares.get((b, a), [])
+        if len(volta) > len(itens) or not itens:
+            continue
+        itens = itens + [(x, p, q) for x, q, p in volta]
+        pares[(a, b)], pares[(b, a)] = [], []
+        por_apoio[a].append(itens)
     saida = []
     for grupos in por_apoio.values():
         apoio = grupos[0][0][1]
@@ -369,7 +380,9 @@ def nos(cena: Cena) -> list[No]:
         soltos.sort(key=lambda x: x[0])
         juntos: list[list] = []
         for s, g in soltos:
-            if juntos and s - juntos[-1][0][0] < MESMO_NO:
+            if apoio.elemento == pd.VIGA and abs(float(apoio.R[:, 0] @ g[0][2].R[:, 0])) > 0.6:
+                juntos.insert(0, [(s, g)])                   # a emenda de topo é um nó só dela
+            elif juntos and s - juntos[-1][0][0] < (MESMO_NO if apoio.elemento == pd.PILAR else MESMO_NO_NA_VIGA):
                 juntos[-1].append((s, g))
             else:
                 juntos.append([(s, g)])
@@ -387,8 +400,8 @@ def nos(cena: Cena) -> list[No]:
                 passa = all(_da_ponta(v, ponto) > PERTO_DA_PONTA for v in vigas)
                 tipo = NO_POSTE if passa else NO_PILAR
             else:
-                tipo = EMENDA if _da_ponta(apoio, ponto) < 150 and len(vigas) == 1 and _da_ponta(vigas[0], ponto) < 150 and \
-                    abs(float(apoio.R[:, 0] @ vigas[0].R[:, 0])) > 0.9 else NA_VIGA
+                tipo = EMENDA if len(vigas) == 1 and max(_da_ponta(apoio, ponto), _da_ponta(vigas[0], ponto)) < PERTO_DA_PONTA and \
+                    abs(float(parafusos[0].d @ vigas[0].R[:, 0])) > 0.6 else NA_VIGA
             saida.append(No(tipo, apoio, vigas, parafusos, ponto))
     return saida
 

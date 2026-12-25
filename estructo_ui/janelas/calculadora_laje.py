@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes import calculadora as cl
+from estructo.verificacao_do_elemento import LajeDoEdificio
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, cartao, secao_formulario)
@@ -32,6 +33,7 @@ from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiLaje
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.textos_tela import nas_unidades_da_tela, sem_codigos
 
 _numero = campo_numero
 TIPOS_DE_LADO = (("Borda simples", "simples"), ("Laje vizinha igual", "vizinha"), ("Engaste perfeito", "engaste"))
@@ -172,7 +174,7 @@ class CalculadoraLaje(QWidget):
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([460, 1040])
 
-        cabecalho = CabecalhoFerramenta("Calculadora de laje maciça")
+        cabecalho = self._cabecalho = CabecalhoFerramenta("Calculadora de laje maciça")
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
         self.exportador = Exportador(self, "Calculadora de laje maciça", documentos=self._documentos_otimizados,
@@ -181,8 +183,11 @@ class CalculadoraLaje(QWidget):
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · grelha do pavimento e o mesmo "
-                               "dimensionamento das lajes maciças do modelo", f"m · {self.u_area}"))
+        self.faixa_info = FaixaInfo("Cálculo isolado · não vinculado ao modelo · grelha do pavimento e o mesmo "
+                                    "dimensionamento das lajes maciças do modelo", f"m · {self.u_area}")
+        cc.addWidget(self.faixa_info)
+        self._corpo, self._entrada = cc, rolagem
+        self.painel_verificacao = None                      # R.15: o resultado da laje do modelo que abriu a calculadora
         cc.addWidget(self.divisor, 1)
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -237,6 +242,49 @@ class CalculadoraLaje(QWidget):
             self.erro.setText(f"⚠ {lp.erro}")
             self.estado.definir(FALHA, str(lp.erro))
             return False
+        self._mostrar(res, docs, erro_planta, self.dados())
+        return True
+
+    def mostrar_elemento(self, verificacao, resolvida, dados=None, modelo_mudou: bool = False) -> None:
+        """R.15: abre com a laje do modelo (`verificacao_do_elemento.LajeDoEdificio`): as armaduras e as plantas do último
+        processamento. `dados`: a entrada equivalente da maciça retangular; sem ela (nervurada, treliçada, recortada…), a
+        entrada da calculadora, que só representa a maciça retangular, sai da tela."""
+        from estructo_ui.janelas import em_segundo_plano
+        from estructo_ui.janelas.painel_verificacao import PainelVerificacao, por_painel
+        lp = resolvida.laje
+        macica = lp.nervurada is None and lp.trelicada is None
+        por_painel(self, self._corpo, PainelVerificacao(
+            verificacao, "Os campos trazem a laje isolada equivalente: calcular de novo resolve só ela, com as vizinhas iguais "
+            "a ela, e não altera o modelo." if dados is not None else "", modelo_mudou,
+            com_tabela=not macica), self.faixa_info, cabecalho=self._cabecalho)     # as camadas da maciça já saem embaixo
+        if dados is not None:
+            self._preencher(dados)
+        else:
+            self._entrada.hide()
+            self.calcular_bt.hide()
+        if not lp.ok or lp.dimensionamento is None:
+            self.erro.setText(f"⚠ {lp.erro}")
+            self.resumo.setText("Sem armadura: " + sem_codigos(str(lp.erro)))
+            self.estado.definir(FALHA, sem_codigos(str(lp.erro)))
+            return
+        self._resolvida = resolvida
+        docs, erro = em_segundo_plano.executar(lambda: _plantas(resolvida, rapidos=True), "Desenhando as plantas da laje…",
+                                               self, titulo="Calculadora de laje")
+        self._mostrar(resolvida, docs, erro, dados)
+        self.estado.definir(ATUALIZADO, "resultado do último processamento do edifício", nao_atende=not verificacao.ok)
+
+    def _preencher(self, d: cl.DadosLajeIsolada) -> None:
+        self.nome.setText(d.nome)
+        for campo, v in ((self.vao_x, d.vao_x), (self.vao_y, d.vao_y), (self.h, d.h), (self.b_viga, d.b_viga),
+                         (self.h_viga, d.h_viga), (self.permanente, un.de_interna(d.permanente, "pressao", self.u_area)),
+                         (self.variavel, un.de_interna(d.variavel, "pressao", self.u_area))):
+            campo.setValue(v)
+        for lado, cb in self.lados.items():
+            cb.setCurrentIndex(cb.findData(d.tipo_do_lado(lado)))
+
+    def _mostrar(self, res, docs, erro_planta, d) -> None:
+        """O resultado da laje (`res.laje`) no resumo, na tabela, nos avisos e nas plantas; `d`: a entrada (None sem ela)."""
+        lp = res.laje
         self.erro.setText("")
         self.resultado = lp
         pa, dim = lp.painel, lp.dimensionamento
@@ -245,10 +293,11 @@ class CalculadoraLaje(QWidget):
             f"<b>{lp.nome}</b>: lx = {un.formatar_numero(pa.lx, 2)} m, ly = {un.formatar_numero(pa.ly, 2)} m, "
             f"λ = {un.formatar_numero(pa.lam, 2)} ({tipo}; barras principais em {pa.direcao_principal}); "
             f"h = {un.formatar_numero(100 * pa.h, 1)} cm; fck {un.formatar_numero(dim.parametros.fck, 0)} MPa.")
-        d = self.dados()
         partes = []
-        for tipo, rotulo in (("engaste", "engaste perfeito"), ("vizinha", "laje vizinha igual")):
-            lados = [lado for lado in pa.apoios if d.tipo_do_lado(lado) == tipo and getattr(pa.apoios[lado], "vizinha", None)]
+        for tipo, rotulo in (("engaste", "engaste perfeito"),
+                             ("vizinha", "laje vizinha" if isinstance(res, LajeDoEdificio) else "laje vizinha igual")):
+            lados = [lado for lado in pa.apoios
+                     if d is not None and d.tipo_do_lado(lado) == tipo and getattr(pa.apoios[lado], "vizinha", None)]
             if lados:
                 partes.append(f"{rotulo}: " + ", ".join(lados))
         if partes:
@@ -257,20 +306,19 @@ class CalculadoraLaje(QWidget):
         for i, c in enumerate(dim.camadas):
             md = un.de_interna(c.md, "momento", self.u_mom)
             valores = (c.papel, c.direcao, c.lado or "—", un.formatar_numero(md, 3),
-                       un.formatar_numero(c.as_calc, 2), f"{un.formatar_numero(c.as_min, 2)} ({c.regra_min})",
+                       un.formatar_numero(c.as_calc, 2), f"{un.formatar_numero(c.as_min, 2)} ({_regra(c.regra_min)})",
                        f"Ø {un.formatar_numero(c.bitola, 1)} c/ {un.formatar_numero(100 * c.espacamento, 1)} "
                        f"({un.formatar_numero(c.as_efetiva, 2)})", "Atende" if c.ok else "Não atende")
             for j, v in enumerate(valores):
                 self.tabela.setItem(i, j, QTableWidgetItem(str(v)))
         self.avisos.clear()
         for a in lp.avisos:
-            self.avisos.addItem(str(a))
+            self.avisos.addItem(sem_codigos(str(a)))
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
         self._desenhar(res, docs, erro_planta)
         self.estado.definir(ATUALIZADO, "todas as camadas atendem" if dim.ok else "há camada que não atende",
                             nao_atende=not dim.ok)
-        return True
 
     def otimizar_textos(self) -> bool:
         """As plantas do último Calcular com o arranjo completo dos textos (o desenho de antes do item 11), fora da
@@ -317,12 +365,18 @@ class CalculadoraLaje(QWidget):
                 vista.enquadrar()
 
 
+def _regra(texto: str) -> str:
+    """A origem do As mínimo na tela: sem o código da dúvida e sem citar outro programa, nas unidades da tela."""
+    texto = re.sub(r"(\d)\.(\d+ kN)", r"\1,\2", texto)
+    return nas_unidades_da_tela(re.sub(r"\s*\(como o TQS\)|como o TQS[:;,]?\s*", "", sem_codigos(texto)))
+
+
 def _plantas(res, rapidos: bool = False):
     """(documentos, erro) das plantas da laje calculada; a falha no desenho não derruba o cálculo. `rapidos` (item 11):
     sem o arranjo fino dos textos (PG.34)."""
     try:
         with ld.textos_rapidos(rapidos):
-            return cl.plantas(res), None
+            return (res.plantas() if isinstance(res, LajeDoEdificio) else cl.plantas(res)), None      # R.15: a do modelo
     except (ValueError, KeyError, IndexError, ZeroDivisionError) as e:
         return [], e
 

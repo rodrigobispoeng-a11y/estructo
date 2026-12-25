@@ -57,6 +57,8 @@ LIVRE_NA_A1 = ((600.0, 560.0), (790.0, 350.0))       # ao lado e acima do carimb
 CORTES_AO_LADO_MM = 620.0        # a vista até isto leva os cortes à direita; mais comprida, embaixo
 MARGEM_MM = 14.0                 # o que fica de peça lisa de cada lado do que se detalha
 VAO_MM = 3.0                     # do trecho interrompido
+INTEIRA = -1.0                   # MET.30e: a peça toda, sem interrupção
+LISA_MIN_MM = 5.0                # MET.30e: da peça lisa de cada lado, por menor que seja o comprimento escolhido
 ENTRE_DEGRAUS = 80.0            # mm: referências mais perto do que isto, na escada, são uma
 MESMO_GRUPO = 300.0              # mm: chapas e furos do mesmo corte
 ES, EU, EV = np.eye(3)
@@ -75,7 +77,7 @@ class Desenho:
     vertical: bool
     simples: bool = False                     # só o perfil, de eixo a eixo
     escada: bool = False                      # muitas partes: sem as linhas encobertas nem os cortes
-    interrupcao: tuple[float, float] | None = None       # MET.30e: (largura do vão, peça mostrada de cada lado; 0: automática), mm de papel
+    interrupcao: tuple[float, float] | None = None       # MET.30e: (largura do vão, mm de papel; quanto da peça aparece, mm dela; 0: automático; INTEIRA)
     zero: float | None = None                 # MET.30b: de onde se contam as acumuladas do pedaço de uma peça; None: do começo do perfil
     faces: list = field(default_factory=list)            # as faces de cada corpo já com a normal, para os furos encobertos
 
@@ -141,15 +143,18 @@ class Trechos:
         return bool(self.cortes) and (self.comprimento - len(self.cortes) * max(self.vao - VAO_MM * escala, 0.0)) / escala < CURTA_MM
 
     @property
+    def aparece(self) -> float:
+        """Quanto da peça se vê (mm dela)."""
+        return self.b - self.a - sum(b - a for a, b in self.cortes)
+
+    @property
     def fica(self) -> list[tuple[float, float]]:
         lim = [self.a, *(x for c in self.cortes for x in c), self.b]
         return list(zip(lim[::2], lim[1::2]))
 
 
-def trechos(d: Desenho, escala: int, margem_mm: float = MARGEM_MM) -> Trechos:
-    """Interrompe só onde a peça segue igual: sem chapa, furo, recorte ou perfil em ângulo."""
-    vao_mm, lado_mm = d.interrupcao or (VAO_MM, 0.0)
-    margem, vao = (lado_mm or margem_mm) * escala, vao_mm * escala
+def _ocupa(d: Desenho) -> list[tuple[float, float]]:
+    """Onde a peça não segue igual, ao longo dela."""
     ocupa = [(d.acabado[0], d.do_perfil[0]), (d.do_perfil[1], d.acabado[1]), *((p[0], p[0]) for p, *_x in d.furos)]
     for c in d.corpos:
         q = c.arestas
@@ -160,10 +165,37 @@ def trechos(d: Desenho, escala: int, margem_mm: float = MARGEM_MM) -> Trechos:
         ao_longo = np.linalg.norm(v[:, 1:], axis=1) < 1.0
         ocupa += [(float(min(x[0][0], x[1][0])), float(max(x[0][0], x[1][0]))) for x in q[~ao_longo]]
         ocupa += [(float(s), float(s)) for x in q[ao_longo] for s in (x[0][0], x[1][0])]
-    ocupa.sort()
+    return sorted(ocupa)
+
+
+def _lisa_escolhida(d: Desenho, escala: int) -> float:
+    """MET.30e: a peça lisa de cada lado das interrupções (mm dela) para aparecer o comprimento escolhido, igual em todas. Entre a menor e
+    esse comprimento, o maior que não passa dele: a interrupção que tiraria menos que o próprio vão não se desenha."""
+    vao, ocupa = d.interrupcao[0] * escala, _ocupa(d)
+    de, ate = LISA_MIN_MM * escala, max(d.acabado[1] - d.acabado[0], LISA_MIN_MM * escala)
+    for _ in range(40):
+        m = (de + ate) / 2
+        de, ate = (m, ate) if _interrompida(d, ocupa, m, vao, vao).aparece <= d.interrupcao[1] + 1e-6 else (de, m)
+    return de
+
+
+def trechos(d: Desenho, escala: int, margem_mm: float = MARGEM_MM, inteira: Desenho | None = None) -> Trechos:
+    """Interrompe só onde a peça segue igual: sem chapa, furo, recorte ou perfil em ângulo. `inteira`: a peça de que `d` é um pedaço."""
+    vao_mm, mostrada = d.interrupcao or (VAO_MM, 0.0)
+    vao = vao_mm * escala
+    if mostrada == INTEIRA:
+        return Trechos(*d.acabado, [], vao)
+    if mostrada:
+        return _interrompida(d, _ocupa(d), _lisa_escolhida(inteira or d, escala), vao, vao)
+    margem = margem_mm * escala
+    return _interrompida(d, _ocupa(d), margem, vao, 2 * margem + vao)
+
+
+def _interrompida(d: Desenho, ocupa, margem: float, vao: float, menor: float) -> Trechos:
+    """`margem`: a peça lisa de cada lado; `menor`: o que se tira, no mínimo, para valer a interrupção."""
     juntos: list[list] = []
     for a, b in ((a - margem, b + margem) for a, b in ocupa):
-        if juntos and a - juntos[-1][1] < 2 * margem + vao:
+        if juntos and a - juntos[-1][1] < menor:
             juntos[-1][1] = max(juntos[-1][1], b)
         else:
             juntos.append([a, b])

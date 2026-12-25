@@ -1,8 +1,7 @@
 """MET.30e: a largura da interrupção da peça comprida, escolhida no editor.
 
 Oráculo à mão, da VG1 do galpão de exemplo em 1:5: a peça se interrompe uma vez, no meio. Um vão de 3 mm no papel tem 15 mm no documento; um de
-20 mm, 100. O contorno da vista cresce a diferença, 85 mm, e as cotas dizem o mesmo comprimento. Com 60 mm de peça lisa de cada lado em vez de
-`x` mm, cada trecho cresce (60 − x) × 5 mm."""
+20 mm, 100. O contorno da vista cresce a diferença, 85 mm, e as cotas dizem o mesmo comprimento. Com 900 mm da peça à vista, o contorno tem 915."""
 from __future__ import annotations
 
 import copy
@@ -19,6 +18,7 @@ from test_editor_metalica_met30b import (  # noqa: F401
 )
 from test_editor_metalica_met30d import _lados, _refazer, editor  # noqa: F401
 
+from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_propriedades as mp
 from estructo.desenho import comandos_documento as cd
@@ -29,6 +29,12 @@ from estructo.desenho import projecao_metalica as pj
 def _vaos(v) -> list[float]:
     """Entre uma ponta de trecho e o começo do seguinte (m do documento)."""
     c = [x for x, _s in v["passos"]]
+    return [b - a for a, b in zip(c[1::2], c[2::2])]
+
+
+def _tirados(v) -> list[float]:
+    """Quanto da peça sai em cada interrupção (mm dela)."""
+    c = sorted(x for _c, x in v["passos"])
     return [b - a for a, b in zip(c[1::2], c[2::2])]
 
 
@@ -50,14 +56,48 @@ def test_largura_da_interrupcao(galpao, folhas):  # noqa: F811
     assert _refeito(e, p.criterios, s.gravado())[0].igual
 
 
-def test_peca_lisa_de_cada_lado(galpao, folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
-    s.fazer(mp.alterar(s.doc, "alma", lado=30.0, refazer=_refazer(s, galpao)))
-    antes = _lados(s.vista("alma"))[0]
-    s.fazer(mp.alterar(s.doc, "alma", lado=60.0, refazer=_refazer(s, galpao)))
-    assert _lados(s.vista("alma"))[0] - antes == pytest.approx(2 * 30 * 5 / 1000, abs=1e-5)
-    s.fazer(mp.alterar(s.doc, "alma", lado=0.0, refazer=_refazer(s, galpao)))
+def test_quanto_da_peca_e_mostrado(galpao, folhas):  # noqa: F811
+    s, (p, e) = Sessao(folhas["VG1"]), galpao
+    assert mp.ler(s.doc, "alma").comprimento == pytest.approx(5989.5, abs=0.1)
+    for quanto in (900.0, 1100.0):                           # 1:5, vão de 3 mm: o contorno tem os mm escolhidos e mais 15
+        s.fazer(mp.alterar(s.doc, "alma", mostrada=quanto, refazer=_refazer(s, galpao)))
+        q = mp.ler(s.doc, "alma")
+        assert (q.mostrada, q.aparece) == (quanto, pytest.approx(quanto, abs=0.1)) and s.doc.escala == 5
+        for n in ("alma", "mesa 0"):
+            assert max(_lados(s.vista(n))) == pytest.approx((quanto + 15) / 1000, abs=2e-4) and _vaos(s.vista(n)) == [pytest.approx(0.015)]
+        assert _refeito(e, p.criterios, s.gravado())[0].igual
+    s.fazer(mp.alterar(s.doc, "alma", mostrada=0.0, refazer=_refazer(s, galpao)))
+    assert "interrupcao" not in s.doc.aplicacao
     assert _lados(s.vista("alma")) == pytest.approx(_lados(next(v for v in pj.projecoes(folhas["VG1"]) if v["nome"] == "alma")), abs=1e-5)
+
+
+def test_peca_inteira_e_a_volta(galpao, folhas):  # noqa: F811
+    for quanto in (mj.INTEIRA, 9000.0):                      # mais que a peça é a peça toda
+        s = Sessao(folhas["VG1"])
+        s.fazer(mp.alterar(s.doc, "alma", mostrada=quanto, refazer=_refazer(s, galpao)))
+        q = mp.ler(s.doc, "alma")
+        assert q.mostrada == mj.INTEIRA and q.aparece == q.comprimento and not _vaos(s.vista("alma"))
+        assert max(_lados(s.vista("alma"))) == pytest.approx(5.9895, abs=2e-4)
+        s.fazer(mp.alterar(s.doc, "alma", mostrada=900.0, refazer=_refazer(s, galpao)))
+        assert mp.ler(s.doc, "alma").aparece == pytest.approx(900, abs=0.1) and s.doc.escala == 5
+
+
+def test_varias_interrupcoes_repartem_o_que_se_mostra(galpao, folhas):  # noqa: F811
+    """A PL3 tem quatro: a peça lisa junto de cada uma é a mesma, e a soma dos trechos é o comprimento escolhido."""
+    s = Sessao(folhas["PL3"])
+    antes = mp.ler(s.doc, "alma").aparece
+    tirado = _tirados(s.vista("alma"))
+    s.fazer(mp.alterar(s.doc, "alma", mostrada=antes + 400, refazer=_refazer(s, galpao)))
+    assert mp.ler(s.doc, "alma").aparece == pytest.approx(antes + 400, abs=0.5)
+    if s.doc.escala == folhas["PL3"].escala:
+        assert [a - b for a, b in zip(tirado, _tirados(s.vista("alma")))] == pytest.approx([400 / len(tirado)] * len(tirado), abs=0.5)
+
+
+def test_menos_que_as_chapas_mostra_o_minimo_e_avisa(galpao, folhas):  # noqa: F811
+    from estructo.aplicacoes import metalica_refazer as mr
+    p, e = galpao
+    r = mr.refazer(e, p.criterios, folhas["PL3"], interrupcao=(3.0, 1.0))
+    assert "e não 1: é o mais perto" in r.avisos[0]
 
 
 def test_com_titulo_e_escala_no_mesmo_passo(galpao, folhas):  # noqa: F811
@@ -104,7 +144,14 @@ def test_pela_janela(qtbot, editor):  # noqa: F811
     p = mp.ler(v.doc, "alma")
     j = JanelaPropriedadesDaVista(p, "vista", 5)
     qtbot.addWidget(j)
-    assert (j.valores()["vao"], j.valores()["lado"]) == (3.0, 0.0) and not mp.pede_modelo(p, j.valores())
+    assert (j.valores()["vao"], j.valores()["mostrada"]) == (3.0, 0.0) and not mp.pede_modelo(p, j.valores())
+    assert not j.mostrada.isEnabled() and j.mostrada.value() == round(p.aparece)
+    j.quanto.setCurrentIndex(2)
+    assert j.valores()["mostrada"] == mj.INTEIRA and not j.vao.isEnabled()
+    j.quanto.setCurrentIndex(1)
+    j.mostrada.setValue(1000.0)
+    assert j.valores()["mostrada"] == 1000.0 and mp.pede_modelo(p, j.valores())
+    j.quanto.setCurrentIndex(0)
     j.vao.setValue(15.0)
     editor.perguntar_propriedades_da_vista = lambda _p, _n: j.valores()
     assert editor.propriedades_da_vista("alma")
@@ -148,7 +195,7 @@ def test_vista_ampliada_nao_fica_sobre_outra_com_o_vao_largo(galpao, folhas, nom
 
 
 def test_cabecalho_editado_fica_com_o_vao_largo(galpao, folhas):  # noqa: F811
-    for medidas in ({"vao": 80.0}, {"lado": 60.0}):          # o segundo leva a folha a 1:15
+    for medidas in ({"vao": 80.0}, {"mostrada": 6000.0}):          # o segundo leva a folha a 1:15
         s = Sessao(folhas["PL3"])
         aco = next(o for o in s.doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("Aço"))
         s.fazer(cd.editar_anotacao(s.doc, aco.id, texto="GALVANIZADO"))
@@ -156,11 +203,11 @@ def test_cabecalho_editado_fica_com_o_vao_largo(galpao, folhas):  # noqa: F811
         assert "GALVANIZADO" in _textos(s.doc.objetos) and not any(t.startswith("Aço") for t in _textos(s.doc.objetos))
 
 
-def test_avisa_a_escala_e_a_peca_inteira_e_volta_ao_padrao(galpao, folhas):  # noqa: F811
+def test_avisa_a_escala_e_o_que_nao_deu_e_volta_ao_padrao(galpao, folhas):  # noqa: F811
     from estructo.aplicacoes import metalica_refazer as mr
     p, e = galpao
-    r = mr.refazer(e, p.criterios, folhas["VG1"], interrupcao=(3.0, 300.0))
-    assert "sem interrupção" in r.avisos[0] and "1:10 (era 1:5)" in r.avisos[1]
+    r = mr.refazer(e, p.criterios, folhas["VG1"], interrupcao=(3.0, 5980.0))
+    assert "e não 5980: é o mais perto" in r.avisos[0] and "(era 1:5)" in r.avisos[1]
     s = Sessao(folhas["VG1"])
     s.fazer(mp.alterar(s.doc, "alma", vao=20.0, titulo=" ", refazer=_refazer(s, galpao)))
     s.fazer(mp.alterar(s.doc, "alma", vao=3.0, refazer=_refazer(s, galpao)))

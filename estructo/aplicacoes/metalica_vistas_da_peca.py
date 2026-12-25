@@ -299,10 +299,10 @@ def _sem_repetir(pecas) -> list:
 
 def _ao_longo(f: _Folha, inteira: mj.Desenho, d: mj.Desenho, secoes, c: dict, direita, cima) -> tuple[dict, list]:
     """A peça deitada ou em pé, com os trechos lisos interrompidos, como nas vistas do conjunto."""
-    tr = mj.trechos(d, f.escala)
+    tr = mj.trechos(d, f.escala, inteira=inteira)
     for m in (24.0, 34.0, 48.0):
         if tr.curta(f.escala):
-            tr = mj.trechos(d, f.escala, m)
+            tr = mj.trechos(d, f.escala, m, inteira)
     outro = direita if d.vertical else cima
     v = mj.Vista(f, d, tr, outro, 0.0, 0.0, por_tras=not d.vertical and float(direita @ ES) < 0)
     v.com_ocultas = v.com_ocultas and c["ocultas"]

@@ -676,7 +676,7 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
             interrupcao: tuple | None = None) -> Refeito:
     """A diferença que põe no documento a peça de agora com as edições dele. `base`: {id: objeto gerado, antes da edição}; None: a do próprio
     documento (`aplicacao["originais"]`). `trocas` (MET.30d): {id da vista criada: campos novos da definição dela}.
-    `interrupcao` (MET.30e): (vão, peça de cada lado), mm de papel, da peça comprida; None: a que o desenho já tem."""
+    `interrupcao` (MET.30e): (vão, mm de papel; quanto da peça aparece, mm dela) da peça comprida; None: a que o desenho já tem."""
     from estructo.aplicacoes import metalica_desenho as md
     vp._exigir_peca(doc)
     base = dict(_base_de(doc) if base is None else base)
@@ -789,8 +789,12 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
         saida.aplicacao["originais"] = [pj.para_dict(o) for o in como_a_folha_fez.values()]
     if interrupcao is not None and novo.escala != gerada:
         avisos.insert(0, f"com essa interrupção a peça só cabe na folha em 1:{novo.escala} (era 1:{gerada})")
-    if interrupcao is not None and not any(len(v["passos"]) > 2 for v in pj.projecoes(novo)):
-        avisos.insert(0, "com essas medidas a peça sai inteira, sem interrupção")
+    if interrupcao is not None and interrupcao[1] != mj.INTEIRA:
+        aparece, comprimento = pj.mostrado(novo)
+        if comprimento - aparece < 0.1:
+            avisos.insert(0, "com essas medidas a peça sai inteira, sem interrupção")
+        elif interrupcao[1] and abs(aparece - interrupcao[1]) > 1.0:
+            avisos.insert(0, f"aparecem {aparece:.0f} mm da peça, e não {interrupcao[1]:.0f}: é o mais perto que dá")
     if ancoras.sairam:
         avisos.insert(0, "saiu do modelo: " + _contados(ancoras.sairam))
     if ancoras.mudou and vp._folha_do(doc) == vp.CHAPAS and not a.get("elementos") and _medidas(a["ancoras"]) != _medidas(novo.aplicacao["ancoras"]):

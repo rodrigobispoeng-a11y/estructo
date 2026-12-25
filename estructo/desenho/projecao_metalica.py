@@ -52,6 +52,16 @@ def projecao_no_ponto(doc, p: Ponto, folga_mm: float = LONGE_DA_VISTA_MM) -> dic
     return vs[n] if d <= folga_mm * doc.escala / 1000.0 else None
 
 
+def mostrado(doc) -> tuple[float, float]:
+    """(quanto da peça comprida aparece, o comprimento dela), mm; zeros no desenho sem vista ao longo da peça."""
+    saida = (0.0, 0.0)
+    for v in projecoes(doc):
+        s = sorted(x for _c, x in v["passos"])
+        if len(s) > 1 and s[-1] - s[0] > saida[1] + 1e-6:
+            saida = (sum(b - a for a, b in zip(s[::2], s[1::2])), s[-1] - s[0])
+    return saida
+
+
 def _por_passos(pares, x: float, fora: float) -> float:
     """Linear entre os pares; antes do primeiro e depois do último, com a inclinação `fora`."""
     if x <= pares[0][0]:

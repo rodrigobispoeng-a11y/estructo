@@ -24,7 +24,7 @@ from estructo.modelo.elementos import DesenhoPlanta
 
 FOLGA_DA_MOLDURA_MM = 3.0                                   # de papel, entre o que é da vista e a moldura
 ENTRE_VISTAS_MM = 12.0
-VAO_MIN, VAO_MAX, LADO_MAX = 1.0, 100.0, 300.0             # mm de papel, da interrupção
+VAO_MIN, VAO_MAX = 1.0, 100.0             # mm de papel, da interrupção
 SEM_MODELO = "abra o desenho da peça pelo projeto: a vista é desenhada de novo do modelo"
 DO_MODELO = "Propriedades da vista, refeita do modelo"
 _ESCALA = re.compile(r"ESCALA 1:([\d.,]+)")
@@ -43,7 +43,9 @@ class Propriedades:
     cotas: bool = True
     ocultas: bool = True
     vao: float | None = None                                # mm de papel, da interrupção da peça comprida; None: a vista não tem
-    lado: float = 0.0                                       # mm de papel, da peça mostrada de cada lado dela; 0: automático
+    mostrada: float = 0.0                                   # mm da peça que aparecem; 0: automático; `metalica_conjuntos.INTEIRA`
+    aparece: float = 0.0                                    # mm da peça que se veem agora
+    comprimento: float = 0.0                                # mm, da peça
     ve: float = 0.0                                         # mm, do corte criado; 0: a peça toda
 
 
@@ -117,8 +119,10 @@ def ler(doc, nome: str) -> Propriedades:
     tipo = c["tipo"] if c else vp.CORTE if "plano" in v else vp.VISTA
     escolhida = doc.aplicacao.get("interrupcao")
     interrompe = tipo in (vp.CORTE, vp.VISTA) and v["eixo"] and (len(v["passos"]) > 2 or escolhida)
-    vao, lado = (escolhida or (mj.VAO_MM, 0.0)) if interrompe else (None, 0.0)
-    return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None, vao=vao, lado=lado,
+    vao, mostrada = (escolhida or (mj.VAO_MM, 0.0)) if interrompe else (None, 0.0)
+    aparece, comprimento = pj.mostrado(doc) if interrompe else (0.0, 0.0)
+    return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None, vao=vao,
+                        mostrada=mostrada, aparece=aparece, comprimento=comprimento,
                         **({"cotas": c.get("cotas", True), "ocultas": c.get("ocultas", True), "ve": float(c.get("ve") or 0.0)} if c else {}))
 
 
@@ -129,7 +133,7 @@ def como_se_chama(doc, nome: str) -> str:
 
 def pede_modelo(p: Propriedades, r: dict) -> bool:
     """O que se mudou precisa da peça do modelo: a interrupção e, na vista criada, tudo menos o título."""
-    if any(r.get(k) is not None and r[k] != getattr(p, k) for k in ("vao", "lado")):
+    if any(r.get(k) is not None and r[k] != getattr(p, k) for k in ("vao", "mostrada")):
         return True
     return p.criada and any(v is not None and v != getattr(p, k) for k, v in r.items() if k != "titulo")
 
@@ -387,19 +391,23 @@ def _ao_lado(doc, nome: str, antes: int) -> None:
 
 
 def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = None, escala_escrita: bool | None = None, refazer=None,
-            vao: float | None = None, lado: float | None = None, **mostra) -> cd.DiferencaDocumento:
+            vao: float | None = None, mostrada: float | None = None, **mostra) -> cd.DiferencaDocumento:
     """As propriedades novas da vista num passo de desfazer. `mostra`: `cotas`, `ocultas` e `ve` (mm), só da vista criada no editor;
-    `vao` e `lado`: a interrupção da peça, que vale para todas as vistas dela.
+    `vao` (mm de papel) e `mostrada` (mm da peça que aparecem; 0: automático; `INTEIRA`): a interrupção, que vale para todas as vistas dela.
     `refazer(documento, {id da vista: campos da definição}, interrupcao=None, antes=())`: a diferença que a desenha de novo do modelo
     (`metalica_refazer.refazer`), depois das diferenças `antes`."""
     from estructo.aplicacoes import metalica_refazer as mr
     p, novo = ler(doc, nome), copy.deepcopy(doc)
-    interrupcao = (p.vao if vao is None else float(vao), p.lado if lado is None else float(lado))
-    if interrupcao != (p.vao, p.lado):
+    interrupcao = (p.vao if vao is None else float(vao), p.mostrada if mostrada is None else float(mostrada))
+    if interrupcao[1] >= p.comprimento > 0:
+        interrupcao = (interrupcao[0], mj.INTEIRA)
+    if interrupcao != (p.vao, p.mostrada):
         if p.vao is None:
             raise cd.ComandoRecusado("esta vista não tem trecho interrompido")
-        if not (VAO_MIN <= interrupcao[0] <= VAO_MAX and 0.0 <= interrupcao[1] <= LADO_MAX):
-            raise cd.ComandoRecusado(f"interrupção de {VAO_MIN:g} a {VAO_MAX:g} mm, com até {LADO_MAX:g} mm de peça de cada lado")
+        if not VAO_MIN <= interrupcao[0] <= VAO_MAX:
+            raise cd.ComandoRecusado(f"interrupção de {VAO_MIN:g} a {VAO_MAX:g} mm")
+        if interrupcao[1] < 0 and interrupcao[1] != mj.INTEIRA:
+            raise cd.ComandoRecusado("o comprimento mostrado da peça é maior que zero")
         if refazer is None:
             raise cd.ComandoRecusado(SEM_MODELO)
         feitas = []

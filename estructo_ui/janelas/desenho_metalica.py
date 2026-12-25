@@ -462,7 +462,7 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
             self.ate.currentIndexChanged.connect(lambda k: self.distancia.setEnabled(k == 1))
             form.addRow("O corte mostra", self.ate)
             form.addRow("Distância", self.distancia)
-        self.vao = self.lado = None
+        self.vao = self.quanto = self.mostrada = None
         if p.vao is not None:
             form.addRow(self._da_interrupcao())
         self._botoes(coluna, "OK")
@@ -471,23 +471,38 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
 
     def _da_interrupcao(self) -> QGroupBox:
         from estructo.aplicacoes import metalica_propriedades as mp
+        from estructo.aplicacoes.metalica_conjuntos import INTEIRA
         caixa = QGroupBox("Interrupção da peça (em todas as vistas)")
         form = QFormLayout(caixa)
 
-        def campo(nome: str, menor: float, maior: float, valor: float, dica: str) -> QDoubleSpinBox:
+        def campo(nome: str, menor: float, maior: float, valor: float, dica: str, casas: int, medida: str) -> QDoubleSpinBox:
             w = QDoubleSpinBox()
             w.setObjectName(nome)
             w.setRange(menor, maior)
-            w.setDecimals(1)
-            w.setSuffix(" mm no papel")
+            w.setDecimals(casas)
+            w.setSuffix(medida)
             w.setValue(valor)
             w.setToolTip(dica)
             return w
-        self.vao = campo("larguraDaInterrupcao", mp.VAO_MIN, mp.VAO_MAX, self._p.vao, "Distância entre as duas linhas de interrupção")
-        self.lado = campo("pecaDeCadaLado", 0.0, mp.LADO_MAX, self._p.lado, "Quanto da peça lisa aparece até a linha de interrupção")
-        self.lado.setSpecialValueText("Automática")
+        self.vao = campo("larguraDaInterrupcao", mp.VAO_MIN, mp.VAO_MAX, self._p.vao, "Distância entre as duas linhas de interrupção", 1, " mm no papel")
+        self.quanto = QComboBox()
+        self.quanto.setObjectName("quantoDaPeca")
+        for rotulo, valor in (("Automático", 0.0), ("Comprimento escolhido", 1.0), ("Peça inteira", INTEIRA)):
+            self.quanto.addItem(rotulo, valor)
+        self.quanto.setCurrentIndex(2 if self._p.mostrada == INTEIRA else int(self._p.mostrada > 0))
+        de = round(self._p.comprimento)
+        self.mostrada = campo("comprimentoMostrado", 1.0, max(de, 1), self._p.mostrada if self._p.mostrada > 0 else self._p.aparece,
+                              "Quanto da peça se vê, somando os trechos; chapas, furos e recortes aparecem sempre", 0, f" mm de {de}")
+        self.mostrada.setSingleStep(100.0)
+
+        def escolheu(_k=0) -> None:
+            self.mostrada.setEnabled(self.quanto.currentIndex() == 1)
+            self.vao.setEnabled(self.quanto.currentIndex() != 2)
+        self.quanto.currentIndexChanged.connect(escolheu)
+        escolheu()
+        form.addRow("Mostrar da peça", self.quanto)
+        form.addRow("Comprimento mostrado", self.mostrada)
         form.addRow("Largura da interrupção", self.vao)
-        form.addRow("Peça lisa de cada lado", self.lado)
         return caixa
 
     def _escala(self) -> float | None:
@@ -517,7 +532,8 @@ class JanelaPropriedadesDaVista(_JanelaDoModelo):
         if self.ate is not None:
             r["ve"] = self.distancia.value() if self.ate.currentData() else 0.0
         if self.vao is not None:
-            r |= {"vao": self.vao.value(), "lado": self.lado.value()}
+            escolhido = self._p.mostrada if self.mostrada.value() == round(self._p.mostrada) else self.mostrada.value()
+            r |= {"vao": self.vao.value(), "mostrada": escolhido if self.quanto.currentIndex() == 1 else self.quanto.currentData()}
         return r
 
 

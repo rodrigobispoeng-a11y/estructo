@@ -114,31 +114,27 @@ def test_faixa_junto_do_pilar_guarda_os_nos_das_pontas():
     assert g._Gerador._pontas_da_faixa_junto_do_pilar(linhas, trechos, sem_no - {("y", 42.045, 23.302)}) == set()
 
 
-def test_viga_de_borda_corta_a_tira_e_a_do_meio_da_laje_nao():
-    """D-3015, FOR0014M.GRE: por dentro da V601 (laje dos dois lados) corre a y = 23,732; na viga y = 16,402 à direita do P7 (vazio embaixo) a
-    y = 16,467 para no pilar."""
-    from estructo.analitico import grelha as g
-    laje = lambda p: p[1] > 16.402                           # noqa: E731
-    self = _gerador(_laje_no_ponto=laje, _regioes_de_laje=lambda: ([], []))
-    assert g._Gerador._viga_dentro_da_laje(self, (25.8, 23.702), (32.1, 23.702), 0.20)
-    assert not g._Gerador._viga_dentro_da_laje(self, (48.4, 16.402), (52.1, 16.402), 0.20)
-    vazio = _gerador(_laje_no_ponto=laje, _regioes_de_laje=lambda: ([], [_ret(25.0, 33.0, 23.8, 25.0)]))
-    assert not g._Gerador._viga_dentro_da_laje(vazio, (25.8, 23.702), (32.1, 23.702), 0.20)
+def test_celula_rente_ao_contorno_nao_da_linha_ao_longo_dele():
+    """D-3015, centros e eixos lidos nos .GRE: OBRA-7, à direita do P7, contorno em y = 16,402 e célula em 16,456 (5,4 cm): sem linha. OBRA-4,
+    contorno em y = 47,59 e célula em 47,654 (6,4 cm), e em x = 25,218 e 25,136 (8,2 cm): com linha."""
+    from estructo.analitico.grelha import _celula_rente_ao_contorno as rente
+    assert rente((50.0, 16.456), 1, _ret(48.285, 54.585, 16.402, 23.702))
+    assert not rente((47.3, 16.456), 1, _ret(48.285, 54.585, 16.402, 23.702))        # à esquerda do P7 o contorno não passa ali
+    assert not rente((30.0, 47.654), 1, _ret(20.0, 40.0, 47.59, 60.0))
+    assert not rente((25.136, 50.0), 0, _ret(10.0, 25.218, 40.0, 60.0))
 
 
 def test_faixa_macica_vai_ate_a_ponta_livre_da_laje():
-    """D-3014, FOR0014M.GRE: ponta livre em x = 25,585, face da viga em 25,935 e primeiro vazio em 26,78: as tiras somam 1,195 m a partir da
-    ponta. No FOR0017M.GRE, com a ponta do contorno na viga, começam na face dela."""
+    """D-3014, FOR0014M.GRE: ponta livre em x = 25,585, face da viga em 25,935 e primeiro vazio em 26,78: as tiras são 25,885 (b 0,60, por dentro
+    da viga) e 26,48 (b 0,59). No FOR0017M.GRE, com a ponta do contorno na viga, começam na face dela."""
     from estructo.analitico import grelha as g
 
-    def tiras(viga):
-        self = _gerador(_nerv={"intereixo": {"x": 0.62, "y": 0.62}}, faixas=[(None, None, None, [viga])],
-                        _laje_atual=_gerador(contorno=CONTORNO))
-        faixas, linhas = {}, {"y": [25.7, 26.4]}
-        g._Gerador._tiras_da_ponta_livre(self, "y", 0, 25.935, linhas, faixas)
-        return faixas, linhas["y"]
+    def ponta(vigas):
+        self = _gerador(faixas=[(None, None, None, vigas)], _laje_atual=_gerador(contorno=CONTORNO))
+        return g._Gerador._ponta_livre(self, "y", 0, 25.935)
 
-    faixas, linhas = tiras(_ret(25.585, 25.935, 10.0, 15.0))  # a viga acaba antes das pontas do contorno
-    assert list(faixas) == pytest.approx([25.76]) and list(faixas.values()) == pytest.approx([0.35]) and linhas == [26.4]
-    assert sum(faixas.values()) + (26.78 - 25.935) == pytest.approx(1.195)
-    assert tiras(_ret(25.585, 25.935, 20.0, 26.0)) == ({}, [25.7, 26.4])
+    livre = ponta([_ret(25.585, 25.935, 10.0, 15.0)])         # a viga acaba antes das pontas do contorno
+    assert livre == 25.585
+    assert g._tiras_do_macico_de_borda(26.78 - livre, 0.62) == pytest.approx([0.60, 0.595])
+    assert ponta([_ret(25.585, 25.935, 20.0, 26.0)]) is None  # a ponta está sobre a viga
+    assert ponta([]) is None                                  # laje lisa: a face é a do pilar

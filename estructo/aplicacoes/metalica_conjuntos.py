@@ -96,7 +96,7 @@ def da_peca(o, peca) -> Desenho:
         furos = [(np.array(f[:3], float), np.array(f[3:6], float), f[6], k) for k, p in enumerate(partes) for f in p.furos]
         avulsa = peca.elemento not in (pd.PILAR, pd.VIGA)
         varios = sum(p.tipo == pd.PERFIL for p in partes) > 1
-        return Desenho([vs.corpo(p.faces, p.tipo) for p in partes], [marca[id(p)] for p in partes], furos, g.acabado,
+        return Desenho([mc.corpo_detalhado(p) for p in partes], [marca[id(p)] for p in partes], furos, g.acabado,
                        g.acabado if varios else g.do_perfil, peca.elemento == pd.PILAR, escada=avulsa and varios)
     eixo = {"s": ES, "u": EU, "v": EV}
     p = pf.perfil(peca.perfil)
@@ -806,6 +806,8 @@ def chapa(o, c, marca: str, ordem: int, cabecalho):
     mm, n = f.mm, o.f.quantas[c]
     f.em(0.0, 0.0)
     f.anel(N_CHAPA, c.contorno)
+    for v in getattr(c, "vazios", ()):
+        f.anel(N_FURO, v)
     oc = mv.Ocupado()
     for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]):
         oc.reta(f.p(a), f.p(b))

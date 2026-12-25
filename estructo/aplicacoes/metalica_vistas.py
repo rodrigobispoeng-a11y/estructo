@@ -5,7 +5,7 @@ As vistas chegam em mm nos eixos do edifício (ou do nó); a folha os leva para 
 from __future__ import annotations
 
 import math
-from itertools import pairwise, product
+from itertools import pairwise
 
 import numpy as np
 
@@ -35,11 +35,12 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo.elementos import DesenhoPlanta
 
 QUADRO_MM = 0.06                 # do mapa de profundidades, no papel
+PARALELAS = math.cos(0.03)
 JUNTO_MM = 0.35                  # linhas paralelas mais perto do que isto, no papel, viram uma
 TRACO_LONGO = (3.6, 1.6)
 TRACO_CURTO = (2.0, 1.0)
 EIXO_LONGO = (9.0, 3.0)
-NIVEL_DO_TIPO = {pd.PERFIL: N_PERFIL, pd.CHAPA: N_CHAPA, pd.CHUMBADOR: N_CHUMBADOR, pd.PORCA: N_CHUMBADOR, pd.CONCRETO: N_CONCRETO, pd.GROUT: N_CONCRETO}
+NIVEL_DO_TIPO = {mc.PARAFUSO: N_FURO, pd.PERFIL: N_PERFIL, pd.CHAPA: N_CHAPA, pd.CHUMBADOR: N_CHUMBADOR, pd.PORCA: N_CHUMBADOR, pd.CONCRETO: N_CONCRETO, pd.GROUT: N_CONCRETO}
 X, Y, Z = np.eye(3)
 BOLHA = 1.9                      # raio da bolha dos eixos, em t
 
@@ -79,32 +80,23 @@ def linhas(f: _Folha, corpos, centro, direita, cima, planos=(), ocultas=None, li
 def sem_coladas(ls, perto: float, no_corpo: bool = False) -> list:
     """Sem as linhas paralelas a outra mais longa a menos de `perto` (mm): a solda e o chanfro que no papel viram um borrão. `no_corpo`: também
     as do mesmo corpo, como as da espessura da mesa."""
-    ordem = sorted(ls, key=lambda x: (x.oculta, -math.dist(x.a, x.b)))
-    grupos: dict[tuple, list] = {}                          # por direção e por distância à origem
-    fica = []
-    for x in ordem:
-        dx, dy = x.b[0] - x.a[0], x.b[1] - x.a[1]
-        n = math.hypot(dx, dy)
-        if n < 1e-6:
-            continue
-        ang = math.atan2(dy, dx) % math.pi
-        k = round(ang / 0.02)
-        c, s = math.cos(k * 0.02), math.sin(k * 0.02)
-        d = (x.a[1] + x.b[1]) / 2 * c - (x.a[0] + x.b[0]) / 2 * s
-        p0, p1 = sorted((q[0] * c + q[1] * s) for q in (x.a, x.b))
-        faixa, colada = math.floor(d / perto), False
-        for g, m in product((k - 1, k, k + 1), (faixa - 1, faixa, faixa + 1)):
-            for e, q0, q1, y in grupos.get((g % 157, m), ()):
-                if (abs(d - e) < perto and q0 - perto <= p0 and p1 <= q1 + perto and (y.oculta == x.oculta or not y.oculta)
-                        and y.corpo.dono is x.corpo.dono and (no_corpo or y.corpo is not x.corpo)):
-                    colada = True
-                    break
-            if colada:
-                break
-        if not colada:
-            grupos.setdefault((k % 157, faixa), []).append((d, p0, p1, x))
-            fica.append(x)
-    return fica
+    # no empate decide a posição: a mesma peça sai sempre com a mesma linha
+    ordem = sorted((x for x in ls if math.dist(x.a, x.b) > 1e-6), key=lambda x: (
+        x.oculta, -round(math.dist(x.a, x.b), 1), *sorted((round(q[0], 1), round(q[1], 1)) for q in (x.a, x.b))))
+    if len(ordem) < 2:
+        return ordem
+    i, j, ao_longo, _passo, nj, fora = vs.lado_a_lado(np.array([(x.a, x.b) for x in ordem], float), perto, PARALELAS)
+    m = (np.abs(fora).max(1) < perto) & (ao_longo.min(1) >= -perto) & (ao_longo.max(1) <= nj + perto)
+    junto: dict[int, list] = {}
+    for a, b in zip(i[m].tolist(), j[m].tolist()):
+        x, y = ordem[a], ordem[b]
+        if (y.oculta == x.oculta or not y.oculta) and y.corpo.dono is x.corpo.dono and (no_corpo or y.corpo is not x.corpo):
+            junto.setdefault(a, []).append(b)
+    fora_da_vista: set[int] = set()
+    for a in sorted(junto):
+        if any(b not in fora_da_vista for b in junto[a]):
+            fora_da_vista.add(a)
+    return [x for a, x in enumerate(ordem) if a not in fora_da_vista]
 
 
 def desenhar(f: _Folha, ls, nivel=None, traco=TRACO_CURTO) -> None:
@@ -269,7 +261,7 @@ class Ocupado:
             q = self._matriz("caixas")
             w = np.minimum(q[:, 2], x1) - np.maximum(q[:, 0], x0)
             h = np.minimum(q[:, 3], y1) - np.maximum(q[:, 1], y0)
-            v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / ((x1 - x0) * (y1 - y0)) + 3.0 * int(((w > 0) & (h > 0)).sum())
+            v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / max((x1 - x0) * (y1 - y0), 1e-9) + 3.0 * int(((w > 0) & (h > 0)).sum())
         if self.retas:
             v += int(_cruzam(_perto(self._matriz("retas"), c), c).sum())
         return v

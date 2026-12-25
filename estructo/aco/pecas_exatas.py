@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import InitVar, dataclass, field
+from fractions import Fraction
 from functools import cached_property
 
 import numpy as np
@@ -16,6 +17,11 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
 DENSIDADE = 7850e-9              # kg/mm³
+IGUAIS = 1.0                     # mm: a mesma peça ou chapa em dois modelos do arquivo
+NOS_FUROS = 1.5                  # mm: o mesmo furo em dois modelos (a face de dentro da mesa vem até 1,2 mm fora do eixo)
+OUTRO_FURO = 2.5                 # mm: menos que isso no ø é o mesmo furo (os comerciais vão de 3 em 3; o arquivo soma cortes quase iguais)
+NA_BASE = 60.0                   # mm: em volta da placa do pilar, o que é da base dele
+NA_CABECA = 5.0                  # mm: folga entre a face de apoio da cabeça e o furo
 DE_FRENTE = 0.995                # cosseno: o furo é perpendicular à chapa
 
 
@@ -55,11 +61,12 @@ class ChapaExata:
     dobra: tuple = ()
     prefixo: str = "CH"
     chanfros: tuple = ()
+    vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
 
     @property
     def area(self) -> float:
-        c = self.contorno
-        return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, (*c[1:], c[0])))) / 2 - sum(math.pi * d * d / 4 for _x, _y, d in self.furos)
+        fora, *dentro = (abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, (*c[1:], c[0])))) / 2 for c in (self.contorno, *self.vazios))
+        return fora - sum(dentro) - sum(math.pi * d * d / 4 for _x, _y, d in self.furos)
 
     @property
     def peso(self) -> float:
@@ -97,7 +104,9 @@ def chapa(parte: pd.ParteDetalhada) -> ChapaExata:
             furos.append((round(float(c[0]), 1), round(float(c[1]), 1), f[6]))
     larg, alt = q.max(0)
     return ChapaExata(parte.marca, round(float(larg), 1), round(float(alt), 1), _espessura(parte, faces, n), parte.aco,
-                      tuple((round(float(a), 1), round(float(b), 1)) for a, b in q), tuple(sorted(furos)))
+                      tuple((round(float(a), 1), round(float(b), 1)) for a, b in q), tuple(sorted(furos)),
+                      vazios=tuple(sorted(tuple((round(float(a), 1), round(float(b), 1)) for a, b in np.asarray(v, float) @ np.column_stack([x, y]) @ R.T - canto)
+                                          for i, v in parte.vazios if i == k)))
 
 
 def _silhueta(faces, vetores, n, x, y) -> np.ndarray:
@@ -129,6 +138,30 @@ def _deitada(q: np.ndarray) -> np.ndarray:
     return melhor[1]
 
 
+EM_ESQUADRO = 0.9                          # seno do ângulo do canto
+
+
+def _ponta_da_tira(q: np.ndarray, t: float) -> np.ndarray:
+    """O meio de uma das pontas da seção da chapa dobrada: a aresta com a espessura entre dois cantos salientes em esquadro. As facetas do
+    arco da dobra giram pouco e ficam de fora."""
+    antes, depois = q - np.roll(q, 1, 0), np.roll(q, -1, 0) - q
+    giro = (antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]) / (np.linalg.norm(antes, axis=1) * np.linalg.norm(depois, axis=1))
+    sinal = np.sign((q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]).sum())
+    saliente = giro * sinal > EM_ESQUADRO
+    fora = np.abs(np.linalg.norm(depois, axis=1) - t) + 1e6 * ~(saliente & np.roll(saliente, -1))
+    k = int(np.argmin(fora))
+    return q[k] + depois[k] / 2
+
+
+def _no_desenvolvimento(secao, ponta, t: float, p: np.ndarray, v: np.ndarray) -> float | None:
+    """A distância do furo (ponto e direção na seção) à ponta, com a chapa aberta: a área da seção até o corte pelo eixo dele, pela espessura."""
+    from shapely.geometry import LineString, Point
+    v = v / np.linalg.norm(v)
+    corte = LineString([p - 1.4 * t * v, p + 1.4 * t * v]).buffer(0.005, cap_style="flat")
+    lados = getattr(secao.difference(corte), "geoms", ())
+    return float(min(lados, key=lambda g: g.distance(Point(ponta))).area) / t if len(lados) == 2 else None
+
+
 def _dobrada(parte, faces, n) -> ChapaExata | None:
     """A chapa dobrada: a seção é a das pontas, e o desenvolvimento, a área dela pela espessura."""
     from shapely.geometry import Polygon
@@ -147,9 +180,19 @@ def _dobrada(parte, faces, n) -> ChapaExata | None:
         return None
     comprimento, desenvolvido = float(np.ptp(pontos @ e)), sum(p.area for p in pontas) / t
     q = np.array(secao.simplify(0.1).exterior.coords)[:-1]
+    ponta, inicio, furos = _ponta_da_tira(q, t), float((pontos @ e).min()), []
+    for f in parte.furos:
+        if abs(float(np.dot(f[3:6], e))) > 0.1:
+            continue
+        s = _no_desenvolvimento(secao, ponta, t, np.array([np.dot(f[:3], x), np.dot(f[:3], y)]), np.array([np.dot(f[3:6], x), np.dot(f[3:6], y)]))
+        if s is None:
+            return None
+        furos.append((round(float(np.dot(f[:3], e)) - inicio, 1), round(s, 1), f[6]))
     q -= q.min(0)
     a, b = (round(v, 1) for v in sorted((comprimento, desenvolvido), reverse=True))
-    return ChapaExata(parte.marca, a, b, t, parte.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)),
+    if comprimento < desenvolvido:
+        furos = [(s, c, d) for c, s, d in furos]
+    return ChapaExata(parte.marca, a, b, t, parte.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)), tuple(sorted(furos)),
                       dobra=tuple((round(float(p), 1), round(float(r), 1)) for p, r in q))
 
 
@@ -178,6 +221,7 @@ def perfil(parte: pd.ParteDetalhada) -> PerfilExato:
     vetores = [_normal(f) for f in faces]
     k = max(range(len(faces)), key=lambda i: abs(float(vetores[i] @ e)))
     area = abs(float(vetores[k] @ e))
+    area -= sum(abs(float(_normal(np.asarray(a, float)) @ e)) for i, a in parte.vazios if i == k)
     q = faces[k] - np.outer(faces[k] @ e, e)
     return PerfilExato(parte.nome, parte.marca, parte.aco, comprimento, area * DENSIDADE * 1000.0,
                        float(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1).sum()) / 1000.0)
@@ -265,11 +309,238 @@ class Exata:
         return self.geometria.peso
 
 
+def _perto(a, b) -> bool:
+    """Cada ponto de um tem um do outro a menos de IGUAIS."""
+    if not len(a) or not len(b):
+        return len(a) == len(b)
+    from scipy.spatial import cKDTree
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return bool(cKDTree(a).query(b)[0].max() < IGUAIS and cKDTree(b).query(a)[0].max() < IGUAIS)
+
+
+def _mesmas_faces(a: list, b: list) -> bool:
+    """O contorno das faces de um passa a menos de IGUAIS do outro; o vértice a mais no meio de uma aresta não conta."""
+    from scipy.spatial import cKDTree
+
+    def cobre(a, b):
+        pa, pb = np.concatenate(a), np.concatenate(b)
+        soltos = pa[cKDTree(pb).query(pa)[0] >= IGUAIS]
+        if not len(soltos):
+            return True
+        v = np.concatenate([np.roll(f, -1, axis=0) - f for f in b])
+        t = np.clip(((soltos[:, None] - pb[None]) * v[None]).sum(2) / np.maximum((v * v).sum(1), 1e-9)[None], 0.0, 1.0)
+        return bool((np.linalg.norm(soltos[:, None] - pb[None] - t[..., None] * v[None], axis=2).min(1) < IGUAIS).all())
+    return cobre(a, b) and cobre(b, a)
+
+
+def _mesmas_partes(a: list, b: list) -> bool:
+    """Cada corpo de uma peça (as faces dele) tem o seu na outra, no mesmo lugar: a chapa que corre ao longo da mesa é outra peça."""
+    livres = [(q, np.concatenate(q)) for q in b]
+    if len(a) != len(b):
+        return False
+    for p in a:
+        lo, hi = (f(np.concatenate(p), axis=0) for f in (np.min, np.max))
+        k = next((k for k, (q, pts) in enumerate(livres) if max(np.abs(pts.min(0) - lo).max(), np.abs(pts.max(0) - hi).max()) < IGUAIS
+                  and _mesmas_faces(p, q)), None)
+        if k is None:
+            return False
+        livres.pop(k)
+    return True
+
+
+def nos_mesmos_eixos(a: np.ndarray, b: np.ndarray) -> bool:
+    """Cada furo (ponto, direção, ø) de um está no eixo de um do outro; o mesmo furo pode vir uma vez por face."""
+    if not len(a) or not len(b):
+        return len(a) == len(b)
+
+    def todos(a, b):
+        w = a[:, None, :3] - b[None, :, :3]
+        ao = (w * b[None, :, 3:6]).sum(2)
+        fora = np.linalg.norm(w - ao[..., None] * b[None, :, 3:6], axis=2)
+        return ((fora < NOS_FUROS) & (np.abs(ao) < 80.0) & (np.abs(a[:, 3:6] @ b[:, 3:6].T) > 0.99) & (np.abs(a[:, None, 6] - b[None, :, 6]) < OUTRO_FURO)).any(1).all()
+    return bool(todos(a, b) and todos(b, a))
+
+
+class _Unicas:
+    """A chapa igual a outra já vista da mesma marca (décimos de diferença entre os modelos das peças) é a mesma."""
+
+    def __init__(self) -> None:
+        self.vistas: dict[str, list] = {}
+
+    def __call__(self, x: ChapaExata) -> ChapaExata:
+        for y in self.vistas.setdefault(x.marca, []):
+            if _mesma_chapa(x, y):
+                return y
+        self.vistas[x.marca].append(x)
+        return x
+
+    def geometria(self, p: pd.PecaDetalhada) -> Geometria:
+        g = Geometria(p)
+        g.chapas = [(x, self(c)) for x, c in g.chapas]
+        return g
+
+
+def _letra(k: int) -> str:
+    """1 = A, 26 = Z, 27 = AA."""
+    return (_letra((k - 1) // 26) if k > 26 else "") + chr(65 + (k - 1) % 26)
+
+
+def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
+    """Dá marca ao que o arquivo trouxe sem ela e distingue as peças diferentes de mesma marca («VG1», «VG1-A»). Devolve (quantas peças
+    ganharam marca, marcas repetidas)."""
+    usadas = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    sem = 0
+
+    def nova(prefixo: str) -> str:
+        n = 1
+        while f"{prefixo}{n}" in usadas:
+            n += 1
+        usadas.add(f"{prefixo}{n}")
+        return f"{prefixo}{n}"
+    sem_marca, perfis = _Unicas(), {}
+    dadas: dict[int, str] = {}
+    for p in d.pecas:
+        for x in p.partes:
+            if x.marca or not x.faces or x.tipo not in (pd.CHAPA, pd.PERFIL):
+                continue
+            if x.tipo == pd.CHAPA:
+                c = sem_marca(chapa(x))
+                x.marca = dadas[id(c)] = dadas.get(id(c)) or nova("CH")
+            else:
+                q = perfil(x)
+                chave = (q.nome, q.aco, round(q.comprimento))
+                x.marca = perfis[chave] = perfis.get(chave) or nova("PF")
+        if not p.marca and p.partes and p.partes[0].tipo in (pd.PERFIL, pd.CHAPA):
+            p.marca = nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC")) if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
+            sem += len(p.lugares)
+    unicas, vistas, repetidas = _Unicas(), {}, []
+    for p in d.pecas:
+        if not p.partes or p.partes[0].tipo != pd.PERFIL:
+            continue
+        g = unicas.geometria(p)
+        for marca, h in vistas.setdefault(p.marca, []):
+            if _a_mesma(h, g):
+                p.marca = marca
+                break
+        else:
+            original, k = p.marca, len(vistas[p.marca])
+            if k:
+                repetidas.append(original)
+                while f"{original}-{_letra(k)}" in usadas:
+                    k += 1
+                p.marca = f"{original}-{_letra(k)}"
+                usadas.add(p.marca)
+            vistas[original].append((p.marca, g))
+    return sem, list(dict.fromkeys(repetidas))
+
+
+def _mesma_dobra(a, b) -> bool:
+    """A mesma seção da chapa dobrada, em qualquer posição do papel; as duas planas também são iguais."""
+    if not len(a) or not len(b):
+        return len(a) == len(b)
+    a, b = (np.asarray(p, float) - (np.min(p, axis=0) + np.max(p, axis=0)) / 2 for p in (a, b))
+    return any(_perto(a, (b[:, ::-1] if troca else b) * (sx, sy)) for troca in (False, True) for sx in (1, -1) for sy in (1, -1))
+
+
+def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
+    """As mesmas medidas, contorno e furos, com a chapa virada para qualquer lado."""
+    if a.aco != b.aco or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
+        return False
+    quadrada = abs(b.largura - b.altura) < IGUAIS
+
+    def girada(c, k):
+        x, y = np.array(c, float).reshape(-1, 2).T
+        w, h = b.largura, b.altura
+        x, y = (w - x if k & 1 else x), (h - y if k & 2 else y)
+        return np.column_stack([y, x] if k & 4 else [x, y])
+    for k in range(8 if quadrada else 4):
+        furos = np.column_stack([girada([f[:2] for f in b.furos], k), [f[2] for f in b.furos]]) if b.furos else ()
+        if _perto(a.contorno, girada(b.contorno, k)) and _perto(a.furos, furos) and \
+                (not a.vazios or _perto([p for v in a.vazios for p in v], girada([p for v in b.vazios for p in v], k))):
+            return _mesma_dobra(a.dobra, b.dobra)
+    return False
+
+
 def _a_mesma(a: Geometria, b: Geometria) -> bool:
-    """Os mesmos perfis, com menos de 1 mm de diferença no comprimento, e as mesmas chapas."""
-    return (len(a.perfis) == len(b.perfis)
-            and all(x.nome == y.nome and x.aco == y.aco and abs(x.comprimento - y.comprimento) < 1.0 for (_a, x), (_b, y) in zip(a.perfis, b.perfis))
-            and Counter(id(c) for _x, c in a.chapas) == Counter(id(c) for _x, c in b.chapas))
+    """Os mesmos perfis, com menos de 1 mm de diferença no comprimento, e as mesmas chapas e furos nos mesmos lugares; a peça pode estar
+    lida da outra ponta ou girada meia volta (a espelhada é outra peça)."""
+    if len(a.perfis) != len(b.perfis) or len(a.chapas) != len(b.chapas) or \
+            any(x.nome != y.nome or x.aco != y.aco or abs(x.comprimento - y.comprimento) >= IGUAIS for (_a, x), (_b, y) in zip(a.perfis, b.perfis)) or \
+            Counter(id(c) for _x, c in a.chapas) != Counter(id(c) for _x, c in b.chapas):
+        return False
+
+    def nuvens(g):
+        return [[np.asarray(f, float) for f in p.faces] for p in g.peca.partes if p.faces], np.array([f[:7] for p in g.peca.partes for f in p.furos], float).reshape(-1, 7)
+    (fa, ha), (fb, hb) = nuvens(a), nuvens(b)
+    todos_a, todos_b = (np.concatenate([f for p in partes for f in p]) for partes in (fa, fb))
+    meio = (todos_a.min(0) + todos_a.max(0)) / 2
+    for giro in ((1, 1, 1), (-1, -1, 1), (1, -1, -1), (-1, 1, -1)):
+        q = todos_b * giro
+        d = meio - (q.min(0) + q.max(0)) / 2
+        if _mesmas_partes(fa, [[f * giro + d for f in p] for p in fb]) and nos_mesmos_eixos(ha, np.hstack([hb[:, :3] * giro + d, hb[:, 3:6] * giro, hb[:, 6:]])):
+            return True
+    return False
+
+
+# --- o que o elemento vencido leva embora ------------------------------------------------------------------------------
+def _mm(comprimento: str) -> float:
+    """O comprimento do parafuso («2 1/4"» ou «60 mm») em mm."""
+    if comprimento.rstrip().endswith("mm"):
+        return float(comprimento.replace("mm", "").replace(",", "."))
+    return 25.4 * float(sum(Fraction(p) for p in comprimento.replace('"', "").split()))
+
+
+def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], list]:
+    """O que do detalhamento ainda vale: (ids dos elementos vencidos, id() dos lugares que saem com eles, [(parafuso, lugares que ficam)]).
+    Com o elemento vencido saem os parafusos que passam nos furos dele e, no pilar, os chumbadores, as arruelas e o bloco que era só dele."""
+    fora = pd.vencidos(edificio, d)
+    sai: set[int] = set()
+    if not fora:
+        return fora, sai, [(b, b.lugares) for b in d.parafusos]
+    furos, pes, firmes = [], [], []
+    for p in d.pecas:
+        for x in p.lugares:
+            if x.elemento_id in fora:
+                sai.add(id(x))
+                R, T = np.column_stack([x.es, x.eu, x.ev]), np.array(x.origem, float)
+                furos += [R @ np.array(f[:3], float) + T for q in p.partes for f in q.furos]
+            if p.elemento == pd.PILAR:
+                chapas = [np.vstack(q.faces) for q in p.partes if q.faces]
+                R, T = np.column_stack([x.es, x.eu, x.ev]), np.array(x.origem, float)
+                pts = np.vstack(chapas) @ R.T + T
+                baixo = pts[pts[:, 2] < pts[:, 2].min() + 60.0]
+                (pes if x.elemento_id in fora else firmes).append((baixo.min(0), baixo.max(0)))
+    for p in d.pecas:
+        if p.elemento != pd.AVULSA or not p.partes or p.partes[0].tipo == pd.PERFIL:
+            continue
+        nuvem = np.array([q for x in p.partes for f in (*x.faces, x.eixo) for q in f], float).reshape(-1, 3)
+        if not len(nuvem):
+            continue
+        for x in p.lugares:
+            pts = nuvem @ np.column_stack([x.es, x.eu, x.ev]).T + np.array(x.origem, float)
+            lo, hi = pts.min(0), pts.max(0)
+            meio = (lo + hi) / 2
+
+            def junto(pe, lo=lo, hi=hi, meio=meio):
+                a, b = pe
+                dentro = (meio[:2] > a[:2] - NA_BASE).all() and (meio[:2] < b[:2] + NA_BASE).all()
+                return dentro and lo[2] - NA_BASE < b[2] and hi[2] + NA_BASE > a[2]
+            if any(junto(q) for q in pes) and not any(junto(q) for q in firmes):
+                sai.add(id(x))
+    if furos:
+        from scipy.spatial import cKDTree
+        arvore = cKDTree(np.array(furos))
+
+    def passa(x, comprimento: float) -> bool:
+        """O parafuso, da cabeça à ponta, cruza um furo de peça vencida; o furo da viga do outro lado do pilar está na mesma reta, mas fora dele."""
+        p, v = np.array(x[:3], float), np.array(x[3:6], float)
+        for k in arvore.query_ball_point(p, comprimento + NA_CABECA + 5.0):
+            w = furos[k] - p
+            ao = float(w @ v)
+            if -NA_CABECA < ao < comprimento + 1.0 and np.linalg.norm(w - ao * v) < 3.0:
+                return True
+        return False
+    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, _mm(b.comprimento)))]) for b in d.parafusos]
 
 
 def exatas(edificio):
@@ -277,19 +548,11 @@ def exatas(edificio):
     nomes = {x.id: x.nome for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas))}
     cobertos: set[str] = set()
     grupos, avulsas, parafusos = [], Counter(), Counter()
-    vistas: dict[str, list] = {}
-
-    def unica(x: ChapaExata) -> ChapaExata:
-        """A mesma marca com décimos de diferença entre os modelos das peças é uma chapa só."""
-        for y in vistas.setdefault(x.marca, []):
-            if max(abs(x.largura - y.largura), abs(x.altura - y.altura), abs(x.t - y.t)) < 1.0 and len(x.furos) == len(y.furos) and x.aco == y.aco:
-                return y
-        vistas[x.marca].append(x)
-        return x
+    unica = _Unicas()
     for d in edificio.detalhamentos_metalicos:
-        fora = pd.vencidos(edificio, d)
+        _fora, sai, dos_nos = validas(edificio, d)
         for p in d.pecas:
-            lugares = [x for x in p.lugares if x.elemento_id not in fora]
+            lugares = [x for x in p.lugares if id(x) not in sai]
             if not lugares or not p.partes:
                 continue
             if p.partes[0].tipo != pd.PERFIL:
@@ -303,13 +566,13 @@ def exatas(edificio):
                         parafusos[(nome, f"{comprimento:.0f} mm", x.aco or "ASTM A36")] += len(lugares)
                 continue
             cobertos |= {x.elemento_id for x in lugares if x.elemento_id}
-            g = Geometria(p)
-            g.chapas = [(x, unica(c)) for x, c in g.chapas]
+            g = unica.geometria(p)
             igual = next((y for y in grupos if y[0] == p.marca and _a_mesma(y[2], g)), None)
             if igual is not None:                            # a mesma marca com décimos de diferença: uma peça só
                 igual[3].extend(Exata(igual[2], x, nomes.get(x.elemento_id, p.marca), p.elemento, p.elemento) for x in lugares)
                 continue
             grupos.append((p.marca, p.elemento, g, [Exata(g, x, nomes.get(x.elemento_id, p.marca), p.elemento, p.elemento) for x in lugares]))
-        for b in d.parafusos:
-            parafusos[(b.diametro, b.comprimento, b.classe)] += len(b.lugares)
+        for b, lugares in dos_nos:
+            if lugares:
+                parafusos[(b.diametro, b.comprimento, b.classe)] += len(lugares)
     return cobertos, grupos, avulsas, parafusos

@@ -19,6 +19,7 @@ from estructo.fundacoes import molas as fm
 from estructo.fundacoes.interacao import capacidade, padrao, perfis, rasas, tabelas
 from estructo.fundacoes.sapatas import contato
 from estructo.fundacoes.sapatas.sapatacalc import settlement as st
+from estructo.geometria import nucleo
 
 DIVISOES = 8                              # pontos por lado, na média do recalque de uma base
 FOLGA_DO_CRV = 2.0                        # recalque elástico ÷ q/CRV a partir do qual sai o aviso
@@ -199,10 +200,32 @@ def _forma(base: Base, s: SoloDaBase, pontos, cota: float | None = None) -> np.n
     return w / s.kv
 
 
+def _formas(bases, solos, pontos, cota: float | None = None) -> np.ndarray:
+    """`_forma` de cada base, [base, ponto]. SE.10e: no núcleo compilado, igual bit a bit, com as bases repartidas entre os processadores."""
+    lacos = nucleo.lacos_log_arctan()
+    if lacos is None:
+        return np.array([_forma(b, s, pontos, cota) for b, s in zip(bases, solos)])
+    dados = []
+    for b, s in zip(bases, solos):
+        abaixo, a, meios = 0.0 if cota is None else max(b.cota - cota, 0.0), math.radians(b.angulo), []
+        for m in s.meios:
+            camadas = camadas_abaixo(m, abaixo)
+            faixas = [(max(c.topo, m.prof) - m.prof, min(c.base, m.limite) - m.prof, c.es * 1000.0, 1.0 - c.nu ** 2, (1.0 - 2.0 * c.nu) / (1.0 - c.nu))
+                      for c in camadas]
+            faixas = [f for f in faixas if f[1] > f[0] + 1e-9]
+            if faixas or not m.camadas:
+                meios.append((float(m.peso), float(m.medio), not m.camadas and abaixo <= 0.0, faixas))
+        dados.append((b.x, b.y, math.cos(a), math.sin(a), b.bx, b.by, s.kv, meios))
+    pontos = np.atleast_2d(np.asarray(pontos, dtype=float))
+    w = np.empty((len(dados), len(pontos)))
+    nucleo.modulo().steinbrenner_formas(*lacos, dados, np.ascontiguousarray(pontos[:, 0]), np.ascontiguousarray(pontos[:, 1]), w)
+    return w
+
+
 def bacia(bases, solos, cargas, pontos, cota: float | None = None) -> np.ndarray:
     """Recalque (m), [caso, ponto], com `cargas` [caso, base] em kN no fundo, compressão positiva; na `cota` ou, sem ela, no fundo de cada base."""
     q = np.maximum(np.atleast_2d(np.asarray(cargas, dtype=float)), 0.0) / np.array([b.area for b in bases])
-    return q @ np.array([_forma(b, s, pontos, cota) for b, s in zip(bases, solos)])
+    return q @ _formas(bases, solos, pontos, cota)
 
 
 def recalques(bases, solos, cargas) -> np.ndarray:

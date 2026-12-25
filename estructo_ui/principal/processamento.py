@@ -2081,6 +2081,12 @@ class ProcessamentoMixin:
         self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
         return self._calculadora_consolo
 
+    def abrir_calculadora_calice(self):
+        """PRE.14: calculadora do cálice de fundação do pilar pré-moldado (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_calice import CalculadoraCalice
+        self._calculadora_calice = _mostrar_e_calcular(vigiar_verificacao(CalculadoraCalice(calcular_ao_abrir=False)))
+        return self._calculadora_calice
+
     def abrir_calculadora_ligacao(self, ponta=None, ao_aplicar=None):
         """PRE.6c: calculadora da ligação viga-pilar pré-moldada (NBR 9062:2017), isolada ou, com `ponta`, na ponta de uma viga do modelo."""
         from estructo_ui.janelas.calculadora_ligacao import CalculadoraLigacao

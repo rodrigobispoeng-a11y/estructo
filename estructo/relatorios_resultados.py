@@ -224,6 +224,7 @@ class Contexto:
         self.comparacao: list = []
         self.caminho_base = ""               # base de índices do escritório (faixa típica); vazio = sem base          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
         self._vigas: dict[str, object] = {}
+        self._ligacoes: dict | None = None
         self._memorias: dict[tuple, object] = {}             # R.1c: (pilar, lance) → memória do lance
 
     def grupo(self, chave: str):
@@ -271,6 +272,15 @@ class Contexto:
             self._pisos_abaixo = {pid: k - base for pid, k in nasce.items()}
         return numero + self._pisos_abaixo.get(pilar_id, 0)
 
+    def _ligacoes_dos_pilares(self) -> dict | None:
+        """PRE.13b: o que as vigas trazem aos pilares pré-moldados, calculado uma vez por processamento."""
+        if self.projeto is None or not self.resultado.pilares.esforcos:
+            return None
+        if self._ligacoes is None:
+            from estructo.aplicacoes import ligacoes_do_pilar
+            self._ligacoes = ligacoes_do_pilar.do_modelo(self.projeto, self.edificio, dict(getattr(self.resultado, "vigas", None) or {}), processar=False)
+        return self._ligacoes
+
     def memoria_do_lance(self, pilar_id: str, numero: int):
         """R.1c: a memória do lance pela `pilares.memoria_pilar` (fonte única com o memorial em PDF), com os mesmos
         critérios do processamento (`aplicacoes.memorias.memorias_de_pilares`); None fora do último processamento."""
@@ -283,7 +293,7 @@ class Contexto:
             m = None
             if p is not None and la is not None:
                 proc = replace(self.resultado.pilares, pilares={pilar_id: replace(p, lances=[la], avisos=[])})
-                ms = memorias_de_pilares(self.edificio, {"pilares": proc}, projeto=self.projeto)
+                ms = memorias_de_pilares(self.edificio, {"pilares": proc, "ligacoes_dos_pilares": self._ligacoes_dos_pilares()}, projeto=self.projeto)
                 m = ms[0] if ms else None
             self._memorias[chave] = m
         return self._memorias[chave]

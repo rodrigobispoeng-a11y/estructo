@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from estructo.modelo import Obra, Projeto, adicionar_edificio, arquivo, validar
+from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio, arquivo, validar
+from estructo.modelo import elementos as el
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta
+from estructo.modelo.sapatas import sapata_corrida
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.receber import ler_modelo
 from tekla_de_mentira import leitura
@@ -43,7 +45,36 @@ def test_sapatas_voltam_iguais(exemplo, lido):
     for a, b in _par(exemplo.pavimentos[0].sapatas, e.pavimentos[0].sapatas):
         assert (a.nome, _nomes(exemplo, a)) == (b.nome, _nomes(e, b))
         assert (b.altura, b.altura_borda, b.desnivel_topo) == pytest.approx((a.altura, a.altura_borda, a.desnivel_topo), abs=1e-3)
-        assert b.tipo == ("Associada" if len(a.pilares) > 1 else "Isolada")
+        com_alavanca = any(v.sapata_divisa == b.id for v in e.pavimentos[0].vigas_alavanca)
+        assert b.tipo == ("Associada" if len(a.pilares) > 1 else "Divisa" if com_alavanca else "Isolada")
+
+
+def test_viga_alavanca_volta_entre_as_sapatas(exemplo):
+    e = ler_modelo(leitura(edificio_para_tekla(exemplo))).e
+    (a,), (b,) = exemplo.pavimentos[0].vigas_alavanca, e.pavimentos[0].vigas_alavanca
+    nomes = {x.id: x.nome for q in (exemplo, e) for x in (*q.pavimentos[0].sapatas, *q.pilares)}
+    assert (a.nome, a.b, a.h, a.desnivel_topo, nomes[a.sapata_divisa]) == (b.nome, b.b, b.h, b.desnivel_topo, nomes[b.sapata_divisa])
+    equilibrio = next(s for s in e.pavimentos[0].sapatas if s.id == b.equilibrio)
+    assert nomes[a.equilibrio] in (equilibrio.nome, *(nomes[i] for i in equilibrio.pilares))
+
+
+@pytest.mark.parametrize("identificada", (True, False))
+def test_tubulao_e_corrida_voltam(identificada):
+    base, topo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Térreo")
+    e = Edificio("OBRA-1", pavimentos=[base, topo])
+    e.pilares = [el.Pilar("P1", x=2.0, y=3.0, nasce_pavimento_id=base.id, morre_pavimento_id=topo.id, lances=[el.LancePilar(topo.id, 0.3, 0.3)])]
+    base.tubuloes = [el.Tubulao("TUBULAO 1", origem=(2.0, 3.0), fuste=0.8, base=1.7, comprimento=7.0, altura_base=0.95, rodape=0.2, pilares=[e.pilares[0].id])]
+    base.sapatas = [sapata_corrida((6.0, 0.0), (11.0, 0.0), 0.2, 50.0, altura=0.4, largura=0.8, nome="SC1")]
+    lido = leitura(edificio_para_tekla(e), identificada)
+    for p in lido["pecas"]:
+        p["nome"] = p["nome"].replace("SC1", "SAPATA CORRIDA")
+    r = ler_modelo(lido)
+    (t,), (s,) = r.e.pavimentos[0].tubuloes, r.e.pavimentos[0].sapatas
+    assert (t.fuste, t.base, t.comprimento, t.altura_base, t.rodape, len(t.pilares)) == pytest.approx((0.8, 1.7, 7.0, 0.95, 0.2, 1), abs=2e-3)
+    assert t.origem == pytest.approx((2.0, 3.0), abs=1e-3)
+    assert s.tipo == "Corrida" and not s.pilares and _planta(s) == _planta(base.sapatas[0]) == {(6.0, -0.4), (11.0, -0.4), (11.0, 0.4), (6.0, 0.4)}
+    us, vs = zip(*s.contorno)
+    assert (max(us) - min(us), max(vs) - min(vs)) == pytest.approx((0.8, 5.0))        # a parede corre no y local
 
 
 def test_blocos_voltam_com_as_estacas(exemplo, lido):

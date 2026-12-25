@@ -88,11 +88,21 @@ def molas_e_liberacoes(art: tuple, ponta_j: bool, e: float, g: float, iy: float,
     return libs, molas
 
 
-def barra_no_caso_articulado(b):
+SOLTA = (True,) * 6                     # os 6 GL da ponta liberados: a barra não trabalha
+
+
+def barra_no_caso_articulado(b, ate_o_pilar: bool = False):
     """PRE.6a (ADR-0022): a barra como fica nos casos articulados (peso próprio): a ponta marcada (`rotula_caso_*`) gira
-    livre na flexão vertical, sem a mola, a fixidez nem o momento imposto dos outros casos."""
+    livre na flexão vertical, sem a mola, a fixidez nem o momento imposto dos outros casos. PRE.6j (D-2975): a ponta com
+    `liberacoes_caso_*` fica com essas liberações; com `ate_o_pilar`, não: a viga continua até o pilar, articulada nele."""
     campos: dict = {}
     for p in ("i", "j"):
+        if no_caso := getattr(b, f"liberacoes_caso_{p}"):
+            campos[f"liberacoes_caso_{p}"] = ()
+            if not ate_o_pilar:
+                campos.update({f"liberacoes_{p}": no_caso, f"fixidez_{p}": (), f"momento_imposto_{p}": (), f"articulacao_{p}": (),
+                               f"rotula_caso_{p}": False})
+                continue
         if not getattr(b, f"rotula_caso_{p}"):
             continue
         lib = list(getattr(b, f"liberacoes_{p}"))
@@ -104,16 +114,17 @@ def barra_no_caso_articulado(b):
     return replace(b, **campos) if campos else b
 
 
-def no_caso_articulado(snap):
-    """O snapshot com as barras do caso articulado e sem as marcas; o hash fica o do snapshot dado."""
-    barras = tuple(barra_no_caso_articulado(b) for b in snap.barras)
+def no_caso_articulado(snap, ate_o_pilar: bool = False):
+    """O snapshot com as barras do caso articulado e sem as marcas; o hash fica o do snapshot dado. `ate_o_pilar`: ver
+    `barra_no_caso_articulado`."""
+    barras = tuple(barra_no_caso_articulado(b, ate_o_pilar) for b in snap.barras)
     return replace(snap, barras=barras) if any(a is not b for a, b in zip(barras, snap.barras)) else snap
 
 
 def ponta_interna(ponta: str) -> dict:
     """Campos de uma ponta que nasce ao dividir a barra: contínua, sem nada da ligação com o apoio."""
     return {f"liberacoes_{ponta}": (False,) * 6, f"mola_{ponta}": None, f"fixidez_{ponta}": (), f"articulacao_{ponta}": (),
-            f"momento_imposto_{ponta}": (), f"rotula_caso_{ponta}": False}
+            f"momento_imposto_{ponta}": (), f"rotula_caso_{ponta}": False, f"liberacoes_caso_{ponta}": ()}
 
 
 def barra_da_ponta(intervalos, s: float, lado: str, tolerancia: float = TOLERANCIA_PONTA):

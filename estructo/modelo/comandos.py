@@ -354,7 +354,7 @@ def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_ante
 FORA_DA_COPIA = {
     "*": {"id", "nome", "revisao", "excecoes", "igualado", "deslocamento_titulo", "deslocamento_dimensao",
           "deslocamento_texto", "deslocamento_titulo_nascimento",
-          "angulo_texto"},
+          "angulo_texto", "grupo_perfil"},              # MET.21h: o pincel não põe nem tira ninguém do grupo
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
@@ -399,10 +399,10 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
             depois.cargas = [c for c in depois.cargas if not getattr(c, "regiao", None)] + \
                 [copy.deepcopy(c) for c in obj.cargas if getattr(c, "regiao", None)]
         if tipo == "Pilar":                    # seção das plantas que os dois têm
-            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas) for lc in origem.lances}
+            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas, lc.perfil) for lc in origem.lances}
             for lc in depois.lances:
                 if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42); as abas do L/U também
-                    lc.b, lc.h, pol, abas = secoes[lc.pavimento_id]
+                    lc.b, lc.h, pol, abas, lc.perfil = secoes[lc.pavimento_id]
                     lc.poligono = list(pol) if pol else None
                     lc.abas = list(abas) if abas else None
         if depois != obj:

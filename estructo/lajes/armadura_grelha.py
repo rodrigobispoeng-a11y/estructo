@@ -31,6 +31,7 @@ from estructo.analitico import els_grelha as eg
 from estructo.lajes import dimensionamento as dm
 
 TOL = 1e-6
+TOL_FACE = 1e-3      # o trecho da vigota é guardado com 4 casas
 
 
 @dataclass(frozen=True)
@@ -87,12 +88,17 @@ def _regioes_vigotas(lp, cob: float) -> list[_Regiao]:
     d = tr.direcao
     i = tr.secao.intereixo
     e0, e1 = lp.painel.eixos(d)
+    f0, f1 = lp.painel.faces(d)
     saida = []
     for v in tr.vigotas:
         area = (v.as_trelica + v.as_adicional) / i * 1e-4                        # cm² por vigota → m²/m
         if area <= 0:
             continue
-        u0, u1 = v.trecho if v.trecho is not None else (e0, e1)
+        u0, u1 = e0, e1
+        if v.trecho is not None:                   # D-3313: na viga, até o eixo dela, como a inteira; no furo, até a ponta da vigota
+            a, b, apoio_e, apoio_d = v.trecho
+            u0 = e0 if abs(a - f0) < TOL_FACE else a - apoio_e / 100.0
+            u1 = e1 if abs(b - f1) < TOL_FACE else b + apoio_d / 100.0
         saida.append(_Regiao(lp.laje_id, dm.INFERIOR, d, u0, u1, v.coord - i / 2, v.coord + i / 2, area,
                              cob + tr.trelica.phi_inferior / 2000.0))
     return saida

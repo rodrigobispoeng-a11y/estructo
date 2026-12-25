@@ -575,6 +575,7 @@ class Pilar:
     nasce_pavimento_id: str = ""       # planta em cujo nível nasce (a de baixo do primeiro lance)
     morre_pavimento_id: str = ""       # planta em cujo nível morre (chega o último lance; D-590)
     lances: list[LancePilar] = field(default_factory=list)
+    grupo_perfil: str = ""             # MET.21h: pilares de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     trabalho: str = TRABALHO_PILAR[0]
     recebe_vento: bool = True
     inclinado: bool = False
@@ -698,6 +699,7 @@ class Viga:
     # MET.20b: nome do perfil de aço (`modelo.perfis_metalicos`), com a alma em pé; "" = viga de concreto. Com ele, b e h
     # são a mesa e a altura do perfil e saem do catálogo
     perfil: str = ""
+    grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0

@@ -52,6 +52,11 @@ class Conferencia:
         return self.rd / self.sd if self.sd else math.inf
 
     @property
+    def disposicao(self) -> bool:
+        """Medida construtiva, não esforço: o quociente dela não é aproveitamento."""
+        return self.unidade == "mm" or not self.maximo
+
+    @property
     def ok(self) -> bool:
         return self.aproveitamento <= 1.0 + 1e-9
 

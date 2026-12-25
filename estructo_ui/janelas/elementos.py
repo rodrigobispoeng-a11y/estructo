@@ -62,7 +62,15 @@ def _propriedades_do_perfil(edificio, objetos) -> tuple:
     return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
                         opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.FAMILIAS))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
-                        opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f))))
+                        opcoes=tuple((n, n) for f in familias for n in ba.da_familia(f))),
+            Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
+
+
+def _texto_do_grupo(edificio, objeto) -> str:
+    """MET.21h."""
+    from estructo.modelo.grupos_de_perfis import texto
+    alvo = getattr(objeto, "obj", None) or objeto._elemento()  # noqa: SLF001 (a barra guarda em `obj`)
+    return texto(edificio, alvo) if edificio is not None else "—"
 
 
 def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
@@ -70,7 +78,7 @@ def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
     familia = valores.get("perfil_familia")
     if familia is None or not isinstance(familia, str):
         return set()
-    return set(SO_DO_CONCRETO) if familia else {"perfil"}
+    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil"}
 
 
 def _familia_do_perfil(objeto) -> str:
@@ -2281,7 +2289,7 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
     return DescricaoObjeto("Barra metálica", "barra_metalica", (
         Propriedade("nome", "Nome", "Identificação", TEXTO),
         Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
-        *(p if p.chave == "perfil" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
+        *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
           for p in _propriedades_do_perfil(edificio, objetos)),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         *pontas,

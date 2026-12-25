@@ -27,7 +27,10 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                   palavras=("mover planta", "rodar planta")),
                                _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
         GrupoRibbon("Aço", (_g("metalica.vista_trabalho", "Vista de trabalho", "vista_trabalho",      # MET.20c
-                               palavras=("plano", "elevação", "contraventamento", "terça", "barra inclinada", "perfil")),)),
+                               palavras=("plano", "elevação", "contraventamento", "terça", "barra inclinada", "perfil")),
+                            _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
+                               palavras=("grupo", "mesmas propriedades", "CYPE")),
+                            _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),

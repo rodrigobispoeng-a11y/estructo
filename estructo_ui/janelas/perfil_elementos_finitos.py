@@ -6,6 +6,7 @@ da norma. O cálculo é do núcleo `aco.perfil_mef`; a tela só monta as opçõe
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -25,10 +26,12 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
+from estructo.aco import dobrados as do
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
 from estructo.aco import perfil_malha as pm
 from estructo.aco import perfil_mef as pf
+from estructo.aco import terca_continua as tc
 from estructo_ui import tema
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (
@@ -80,12 +83,13 @@ class JanelaPerfilMEF(QWidget):
         self.setWindowTitle("Perfil metálico por elementos finitos")
         self.resize(1600, 960)
         aplicar_estilo(self, so_folha=True)
-        self.dados = dados
+        self.dados = pf.so_do_dobrado(dados)
         self.resultado: pf.ResultadoMEF | None = None
         self.qual = TENSAO
         self.u_f, self.u_m, self.u_q = (un.unidade_de_apresentacao(g) for g in ("forca", "momento", "forca_por_comprimento"))
         secao = bc.secao_da_barra(dados.perfil, dados.afastamento, dados.solda_continua)
-        self.soldado = secao.forma == "I" and secao.soldado
+        self.soldado, self.caixao = secao.forma == "I" and secao.soldado, secao.forma in do.CAIXAS
+        self.tem_solda = self.soldado or self.caixao
 
         self.divisor = QSplitter()
         self.divisor.addWidget(self._montar_vista())
@@ -109,14 +113,14 @@ class JanelaPerfilMEF(QWidget):
         raiz.addWidget(cabecalho)
         raiz.addWidget(corpo, 1)
         marcar_desatualizado(self.estado)
-        self._previa(secao)
+        self._previa()
 
     # --- montagem ----------------------------------------------------------------------------------------------------
     def _montar_vista(self) -> QWidget:
         self.estado = FaixaEstado()
         self.vista = VistaDaBarra()
-        self.combinacao, self.modo = QComboBox(), QComboBox()
-        for w, nome, dica in ((self.combinacao, "combinacaoMEF", "Combinação de ações mostrada"), (self.modo, "modoMEF", "Modo de flambagem mostrado")):
+        self.combinacao, self.modo, self.trecho = QComboBox(), QComboBox(), QComboBox()
+        for w, nome, dica in ((self.trecho, "trechoMEF", "Parte da linha de terças mostrada no 3D"), (self.combinacao, "combinacaoMEF", "Combinação de ações mostrada"), (self.modo, "modoMEF", "Modo de flambagem mostrado")):
             w.setObjectName(nome)
             w.setToolTip(dica)
             w.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -139,6 +143,7 @@ class JanelaPerfilMEF(QWidget):
             cores.addWidget(b)
         self.botoes[TENSAO].setChecked(True)
         cores.addStretch(1)
+        cores.addWidget(self.trecho)
         cores.addWidget(self.modo)
         cores.addWidget(self.combinacao)
         opcoes = QHBoxLayout()
@@ -148,6 +153,16 @@ class JanelaPerfilMEF(QWidget):
         opcoes.addStretch(1)
         self.combinacao.currentIndexChanged.connect(lambda *_: self._combinacao_mudou())
         self.modo.currentIndexChanged.connect(lambda *_: self.redesenhar())
+        self.trecho.addItem("Linha inteira", None)
+        d = self.dados
+        if d.esquema == bc.CONTINUA:
+            fim = [0.0, *(float(x) for x in np.cumsum(tc.linha_da_terca(d, (1.0,) * d.numero_vaos).vaos))]
+            for i, (a, b) in enumerate(zip(fim, fim[1:]), 1):
+                self.trecho.addItem(f"Vão {i}", (a, b))
+            for i, x in enumerate(fim[1:-1], 2):
+                self.trecho.addItem(f"Apoio {i}", (x - max(d.vao / 8, 1.5 * max(d.transpasses)), x + max(d.vao / 8, 1.5 * max(d.transpasses))))
+        self.trecho.setVisible(d.esquema == bc.CONTINUA)
+        self.trecho.currentIndexChanged.connect(lambda *_: (self.redesenhar(), self.vista.enquadrar()))
         for w in (self.ver_deformada, self.ver_malha):
             w.toggled.connect(lambda *_: self.redesenhar())
         self.barra = QWidget()
@@ -186,12 +201,21 @@ class JanelaPerfilMEF(QWidget):
             return " · ".join(f"{n(un.de_interna(abs(v) if k == 3 else v, g, u), 2)} {u}{onde}" for k, (v, g, u, onde) in enumerate(partes) if v) or "—"
         self.barra_tab = _tabela("tabelaBarraMEF", ("Barra", "Dado"), 1)
         travas = f"{d.travamentos} entre os apoios" if d.travamentos else "só nos apoios"
-        linhas = [("Perfil e aço", f"{d.perfil} · {d.aco}"), ("Vão e apoio", f"{n(d.vao, 2)} m · {d.esquema.lower()}"),
+        vao = f"{n(d.vao, 2)} m · {d.esquema.lower()}"
+        if d.esquema == bc.CONTINUA:
+            extremo = f", os extremos com {n(d.vao_extremo, 2)} m" if d.vao_extremo and d.numero_vaos > 2 else ""
+            vao = f"{d.numero_vaos} vãos de {n(d.vao, 2)} m{extremo} · " + ("com transpasse" if any(d.transpasses) else "perfil corrido")
+        linhas = [("Perfil e aço", f"{d.perfil} · {d.aco}"), ("Vão e apoio", vao),
                   ("Travamento lateral", travas + (" · mesa de cima contida" if d.mesa_contida else "")),
                   ("Permanente G", acao(d.permanente) + (" · mais o peso próprio" if d.peso_proprio else "")), ("Variável Q", acao(d.variavel)),
                   ("Vento V", acao(d.vento))]
+        if self.caixao:
+            esp = f"a cada {1000 * d.espacamento_solda:.0f} mm" if d.espacamento_solda else "com o maior espaçamento que atende"
+            linhas.insert(1, ("Solda entre os dois", "contínua" if d.solda_continua else f"intermitente, {esp}"))
+        elif secao.forma == "2L":
+            linhas.insert(1, ("Ligação entre as duas", "o menor número que atende" if d.ligacoes is None else f"{d.ligacoes} no vão, mais as das pontas"))
         if d.inclinacao:
-            linhas.insert(2, ("Inclinação", f"{n(d.inclinacao, 1)}°"))
+            linhas.append(("Inclinação", f"{n(d.inclinacao, 1)}°"))
         _preencher(self.barra_tab, linhas)
         self.barra_tab.setFixedHeight(len(linhas) * 32 + 44)
         self.ponto = lista([(p, p) for p in pm.PONTOS_DA_CARGA], pm.SOBRE_A_ALMA)
@@ -215,10 +239,26 @@ class JanelaPerfilMEF(QWidget):
         self.perna, self.eletrodo = campo_numero(3, 20, perna, 1, "mm"), lista([(f"{k} ({fw:.0f} MPa)", k) for k, fw in lig.ELETRODOS.items()], "E70")
         for w in (self.torta, self.ondulada, self.perna):
             w.valueChanged.connect(lambda *_: marcar_desatualizado(self.estado))
-        modelo = secao_formulario("Modelo", "▦", (("Carga aplicada em", self.ponto), ("Travamento segura", self.travada), ("Malha", self.malha),
+        self.apoio, self.apoio_p = campo_numero(0.0, 500.0, 1000 * d.apoio, 0, "mm"), campo_numero(0.0, 500.0, 1000 * d.apoio_p, 0, "mm")
+        self.apoio.setSpecialValueText("presa pela alma")
+        self.apoio_p.setSpecialValueText("ligada na alma")
+        self.apoio.setToolTip("Comprimento em que a mesa de baixo assenta em cada apoio. Maior que zero, a reação entra pela mesa e pode enrugar a alma")
+        self.apoio_p.setToolTip("Comprimento em que a carga concentrada assenta na mesa. Maior que zero, ela pode enrugar a alma")
+        self.apoio.setEnabled(secao.forma not in ("L", "2L", "TC") and d.esquema in (bc.BIAPOIADA, bc.ENGASTE_APOIO, bc.CONTINUA))
+        self.apoio_p.setEnabled(any(c.p for c in (d.permanente, d.variavel, d.vento)))
+        self.cordao = campo_numero(20.0, 500.0, 50.0, 0, "mm")
+        self.cordao.setToolTip("De cada cordão intermitente. Junto dos apoios e da carga concentrada a solda é contínua numa altura do perfil")
+        for w in (self.apoio, self.apoio_p, self.cordao):
+            w.valueChanged.connect(lambda *_: marcar_desatualizado(self.estado))
+        modelo = secao_formulario("Modelo", "▦", (("Carga aplicada em", self.ponto), ("Carga P sobre", self.apoio_p), ("Mesa apoiada em", self.apoio),
+                                                   ("Travamento segura", self.travada), ("Malha", self.malha),
                                                    ("Barra torta", self.torta), ("Chapa ondulada", self.ondulada), (None, self.residual)))
-        solda = secao_formulario("Solda entre a alma e as mesas", "◣", (("Perna do filete, dos dois lados", self.perna), ("Eletrodo", self.eletrodo)))
-        solda.setVisible(self.soldado)
+        if self.caixao:
+            campos = (("Comprimento do cordão", self.cordao),) if not d.solda_continua else ()
+            solda = secao_formulario("Solda das duas juntas do caixão", "◣", (*campos, ("Eletrodo", self.eletrodo)))
+        else:
+            solda = secao_formulario("Solda entre a alma e as mesas", "◣", (("Perna do filete, dos dois lados", self.perna), ("Eletrodo", self.eletrodo)))
+        solda.setVisible(self.tem_solda)
         pagina = QWidget()
         cp = QVBoxLayout(pagina)
         cp.setContentsMargins(0, 6, 0, 0)
@@ -228,8 +268,8 @@ class JanelaPerfilMEF(QWidget):
         self.pagina_modelo = pagina
 
         self.ind_colapso, self.ind_flambagem, self.ind_solda = (CartaoIndicador("Colapso", "⤓"), CartaoIndicador("Flambagem elástica", "∿"),
-                                                                CartaoIndicador("Solda alma-mesa", "◣"))
-        self.ind_solda.setVisible(self.soldado)
+                                                                CartaoIndicador("Solda do caixão" if self.caixao else "Solda alma-mesa", "◣"))
+        self.ind_solda.setVisible(self.tem_solda)
         cartoes = QHBoxLayout()
         cartoes.setSpacing(8)
         for c in (self.ind_colapso, self.ind_flambagem, self.ind_solda):
@@ -245,7 +285,7 @@ class JanelaPerfilMEF(QWidget):
         self.abas = QTabWidget()
         for w, nome in ((self.combinacoes, "Combinações"), (self.modos_tab, "Modos de flambagem"), (self.soldas, "Solda")):
             self.abas.addTab(w, nome)
-        self.abas.setTabVisible(2, self.soldado)
+        self.abas.setTabVisible(2, self.tem_solda)
         self.combinacoes.setToolTip("Clique numa linha para ver a combinação no 3D")
         self.combinacoes.itemSelectionChanged.connect(lambda: self.combinacao.setCurrentIndex(max(self.combinacoes.currentRow(), 0)))
         self.modos_tab.setToolTip("Clique numa linha para ver o modo no 3D")
@@ -277,11 +317,17 @@ class JanelaPerfilMEF(QWidget):
     def opcoes(self) -> pf.Opcoes:
         return pf.Opcoes(ponto_da_carga=self.ponto.currentData(), travada=self.travada.currentData(), finura=self.malha.currentData(),
                          torta=1 / self.torta.value(), ondulada=1 / self.ondulada.value(), residual=self.residual.isChecked(),
-                         perna=self.perna.value() if self.soldado else 0.0, eletrodo=self.eletrodo.currentData())
+                         perna=self.perna.value() if self.soldado else 0.0, eletrodo=self.eletrodo.currentData(),
+                         cordao=self.cordao.value() / 1000)
+
+    def barra_da_tela(self) -> bc.DadosBarra:
+        """A barra da calculadora, com os comprimentos de apoio desta janela."""
+        return replace(self.dados, apoio=self.apoio.value() / 1000 if self.apoio.isEnabled() else 0.0,
+                       apoio_p=self.apoio_p.value() / 1000 if self.apoio_p.isEnabled() else 0.0)
 
     def calcular(self) -> bool:
         from estructo_ui.janelas import em_segundo_plano
-        d, op = self.dados, self.opcoes()
+        d, op = self.barra_da_tela(), self.opcoes()
         try:
             r = em_segundo_plano.executar(
                 lambda aviso: pf.verificar(d, op, avanco=lambda texto, parte: aviso(int(100 * parte), 100, texto), cancelar=aviso.cancelar),
@@ -298,7 +344,7 @@ class JanelaPerfilMEF(QWidget):
     def pela_norma(self) -> bc.Verificacao | None:
         """O que governa a resistência na conta da calculadora; None quando ela não calcula a barra."""
         try:
-            vs = [v for v in bc.calcular(self.dados).verificacoes if not v.nome.startswith(FORA_DA_RESISTENCIA)]
+            vs = [v for v in bc.calcular(self.resultado.dados if self.resultado else self.dados).verificacoes if not v.nome.startswith(FORA_DA_RESISTENCIA)]
         except ValueError:
             return None
         return max(vs, key=lambda v: v.aproveitamento, default=None)
@@ -314,7 +360,7 @@ class JanelaPerfilMEF(QWidget):
         self.ind_flambagem.definir(_vezes(menor.critico), f"{menor.modos[0].tipo.lower()} · {menor.nome}" if menor.modos else "a barra não flamba")
         if r.soldas:
             pior = max(r.soldas, key=lambda s: s.pela_forca)
-            self.ind_solda.definir(_pct(pior.pela_forca), f"{pior.mesa.lower()} · x = {n(pior.x, 2)} m",
+            self.ind_solda.definir(_pct(pior.pela_forca), f"{pior.mesa.lower()} · x = {n(max(pior.x, 0.0), 2)} m",
                                    t[cor_do_aproveitamento(pior.pela_forca if all(s.aproveitamento <= 1 for s in r.soldas) else 2.0)])
         v = self.pela_norma()
         linhas = [("Por elementos finitos", ("até " if teto else "") + _pct(k.aproveitamento), f"{c.nome}: {k.parada.lower()}"),
@@ -329,6 +375,8 @@ class JanelaPerfilMEF(QWidget):
         _preencher(self.combinacoes, [(x.nome, f"{n(x.tensao.max(), 0)} MPa", _vezes(x.critico), x.modos[0].tipo if x.modos else "—",
                                        "—" if x.colapso is None else ("≥ " if x.colapso.parada == pf.FOLGA else "") + _vezes(x.colapso.fator))
                                       for x in r.combinacoes])
+        for i, x in enumerate(r.combinacoes):
+            self.combinacoes.item(i, 0).setToolTip(x.nome)
         for w in (self.combinacao, self.modo, self.combinacoes, self.modos_tab):
             w.blockSignals(False)
         self._tabela_da_solda(r)
@@ -336,27 +384,49 @@ class JanelaPerfilMEF(QWidget):
         sem = [x for x in r.combinacoes if x.colapso is None]
         for a in (*(("Colapso só nas combinações que podem governar, pela tensão e pelo fator crítico.",) if sem else ()),
                   *((f"Barra torta e chapas onduladas no colapso: {'; '.join(k.imperfeicao)}.",) if k.imperfeicao else ()), *r.avisos,
-                  "Não verifica flecha, esbeltez nem o enrugamento da alma no apoio e sob carga concentrada."):
+                  *self._nao_verificado(r)):
             self.avisos.addItem(a)
+        if self.trecho.count() > 1:                                                  # abre no vão que mais escoou
+            onde = float(r.malha.nos[r.malha.quads[int(k.plastica.argmax()), 0], 0])
+            vaos = [i for i in range(1, self.dados.numero_vaos + 1) if self.trecho.itemData(i)[0] - 1e-6 <= onde <= self.trecho.itemData(i)[1] + 1e-6]
+            self.trecho.blockSignals(True)
+            self.trecho.setCurrentIndex(vaos[0] if vaos else 0)
+            self.trecho.blockSignals(False)
         self.barra.show()
         self.paginas.setCurrentWidget(self.pagina_verificacao)
         if not r.ok and k.fator >= 1:
-            texto = "a solda entre a alma e as mesas não atende"
+            texto = "a solda do caixão não atende" if self.caixao else "a solda entre a alma e as mesas não atende"
         else:
             texto = f"{r.secao.nome} {'atende' if r.ok else 'não atende'}: colapso com {'mais de ' if teto else ''}{n(k.fator, 2)} vezes a carga de cálculo"
         self.estado.definir(ATUALIZADO, f"{texto} · {len(r.malha.quads)} elementos", nao_atende=not r.ok)
         self._combinacao_mudou()
         self.vista.vista_inicial()
 
+    @staticmethod
+    def _nao_verificado(r: pf.ResultadoMEF) -> list[str]:
+        d = r.dados
+        onde = [t for t, falta in (("no apoio", not d.apoio and d.esquema not in (bc.BIENGASTADA, bc.BALANCO)),
+                                   ("sob a carga concentrada", not d.apoio_p and any(c.p for c in (d.permanente, d.variavel, d.vento)))) if falta]
+        enruga = [f"Sem comprimento de apoio, não verifica o enrugamento da alma {' e '.join(onde)}."] if onde and r.secao.forma not in ("L", "2L", "TC") else []
+        return [*enruga, "Não verifica flecha nem esbeltez."]
+
     def _tabela_da_solda(self, r: pf.ResultadoMEF) -> None:
         def forca(v: float) -> str:
             return f"{un.formatar_numero(un.de_interna(v, 'forca_por_comprimento', self.u_q), 2)} {self.u_q}"
         linhas = []
         for s in r.soldas:
-            linhas += [(s.mesa, "Ao longo do cordão", forca(s.longitudinal), "5.4.5"),
-                       ("", "Atravessada, no plano da alma", forca(s.transversal), "5.4.5"), ("", "Combinação", s.combinacao, ""), ("", "Seção", f"x = {un.formatar_numero(s.x, 2)} m", "")]
+            item = "" if self.caixao else "5.4.5"
+            linhas += [(s.mesa.removeprefix("Junta de ").capitalize() if self.caixao else s.mesa, "Ao longo do cordão", forca(s.longitudinal), item), ("", "Atravessada, no plano da alma", forca(s.transversal), item)]
+            if self.caixao:
+                momento = un.formatar_numero(un.de_interna(s.momento, "momento", self.u_m), 4)
+                linhas += [("", "Atravessada, no plano das mesas", forca(s.lateral), item),
+                           ("", "Momento que dobra a junta", f"{momento} {self.u_m}/m", item)]
+            linhas += [("", "Combinação", s.combinacao, ""), ("", "Seção", f"x = {un.formatar_numero(max(s.x, 0.0), 2)} m", "")]
             for c in s.conferencias:
                 medida = c.unidade == "mm"
+                if not c.unidade:                                   # duas forças juntas: só o aproveitamento
+                    linhas.append(("", c.titulo, f"{'✓' if c.ok else '✕'} {_pct(c.aproveitamento)}", c.item))
+                    continue
                 valor = (lambda v: f"{un.formatar_numero(v, 1)} mm") if medida else forca
                 linhas += [("", c.titulo, f"{valor(c.sd)} {'≥' if medida else '≤'} {valor(c.rd)}", c.item),
                            ("", "Situação", ("✓" if c.ok else "✕") + ("" if medida else f" {_pct(c.aproveitamento)}"), "")]
@@ -388,19 +458,25 @@ class JanelaPerfilMEF(QWidget):
 
     # --- 3D ----------------------------------------------------------------------------------------------------------
     @staticmethod
-    def _corpos(malha: pm.Malha, u: np.ndarray | None = None, escala: float = 0.0) -> tuple[list[vl.Corpo], np.ndarray]:
+    def _corpos(malha: pm.Malha, u: np.ndarray | None = None, escala: float = 0.0,
+                trecho: tuple[float, float] | None = None) -> tuple[list[vl.Corpo], np.ndarray]:
         dona = malha.chapa[malha.tira]
+        uma = malha.camada == 0                                                     # no transpasse os dois perfis estão no mesmo lugar
+        if trecho:
+            x = malha.nos[malha.quads[:, :2], 0].mean(axis=1)
+            uma &= (x > trecho[0]) & (x < trecho[1])
         pecas = []
         for i, c in enumerate(malha.contorno.chapas):
             k = int(np.argmax(dona == i))
-            pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=c.t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),)))
-        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=())
-        return vl.corpos(g, malha.nos, malha.quads, dona, u, escala), dona
+            t = min(c.t, 0.02) if c.ligacao else c.t
+            pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),)))
+        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None)
+        return vl.corpos(g, malha.nos, malha.quads[uma], dona[uma], u, escala), dona
 
-    def _previa(self, secao) -> None:
+    def _previa(self) -> None:
         """A barra ainda sem cálculo."""
         try:
-            m = pm.gerar(pm.contorno(secao), self.dados.vao)
+            m = pf.malha_da_barra(self.dados)
         except ValueError as erro:
             self.estado.definir(FALHA, str(erro))
             self.calcular_bt.setEnabled(False)
@@ -424,7 +500,7 @@ class JanelaPerfilMEF(QWidget):
             v, titulo, maximo = None, "relativo", 1.0
         else:
             v, titulo, maximo = (c.tensao if qual == TENSAO else c.colapso.tensao), "MPa", None
-        lista, dona = self._corpos(m, u, escala)
+        lista, dona = self._corpos(m, u, escala, self.trecho.currentData())
         if v is None:
             no = np.linalg.norm(u[:, :3], axis=1) / maior
             campo = {x.nome: no for x in lista}

@@ -21,6 +21,7 @@ from estructo.aco import pecas_exatas as px
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.ligacoes_modelo import dos_perfis
 
 PILAR, VIGA, BARRA, TRELICA = "Pilar", "Viga", "Barra", "Treliça"
 PELA_VINCULACAO, SIMPLES, TOPO = "Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo"
@@ -142,6 +143,7 @@ class Conjunto:
     funcao: str = ""
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
+    pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
 
     @property
     def comprimento(self) -> float:
@@ -418,6 +420,13 @@ def _esc(a, b) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
+def _no_eixo(p, t) -> tuple:
+    """A projeção do ponto na reta do trecho."""
+    d = [b - a for a, b in zip(t.a, t.b)]
+    k = _esc([x - a for x, a in zip(p, t.a)], d) / _esc(d, d)
+    return tuple(a + k * c for a, c in zip(t.a, d))
+
+
 def _reto(dx: float) -> bool:
     return abs(dx) >= math.cos(RETO)
 
@@ -515,6 +524,7 @@ class _Montador:
         self.sem_topo: list[str] = []
         self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
+        self.ligadas = dos_perfis(edificio)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)
@@ -617,6 +627,8 @@ class _Montador:
         z1 = q.origem[2] + _p(viga.perfil).h / 2
         z0 = z1 - _p(viga.perfil).h
         face = q.mundo(L if ponta else 0.0, 0.0, 0.0)
+        if self._na_macro(viga.id, q, face):                 # MET.28: a macro já cortou o perfil e pôs as chapas
+            return 0.0
         # o referencial da ligação: x sai do apoio para dentro da viga
         d = tuple(-c for c in q.es) if ponta else q.es
         g = _Quadro(face, d, tuple(-c for c in q.eu) if ponta else q.eu, q.ev, viga.perfil, dono=q)
@@ -652,6 +664,17 @@ class _Montador:
         ate_a_alma = _p(apoio.perfil).tw / 2 - apoio.local(face)[1] * (1 if lado > 0 else -1)
         g = replace(g, origem=g.mundo(ate_a_alma, 0.0, 0.0), partes=[], furos=[], recortes=[])
         return ate_a_alma + self._na_viga(viga, g, i, apoio, z0, z1)
+
+    def _na_macro(self, ident: str, q: _Quadro, face) -> bool:
+        """Uma ligação do modelo cortou o perfil nesta ponta? Leva os recortes dela para a peça."""
+        x = self.ligadas.get(ident)
+        if x is None or not any(math.dist([1000 * c for c in p], face) < 5.0 for a, b, _n in x.cortes for p in (a, b)):
+            return False
+        for a, b, v0, v1 in x.recortes:
+            p0, p1 = (q.local([1000 * c for c in p]) for p in (a, b))
+            if abs(p0[2]) < 5.0 and min(math.dist([1000 * c for c in p], face) for p in (a, b)) < 5.0:
+                q.recortes.append((min(p0[0], p1[0]), max(p0[0], p1[0]), 1000 * v0, 1000 * v1))
+        return True
 
     def _na_viga(self, viga, g: _Quadro, i: str, apoio: _Quadro, z0: float, z1: float) -> float:
         """A viga apoiada em viga: a alma chega à alma, com as mesas recortadas onde encontram as da outra."""
@@ -789,17 +812,25 @@ class _Montador:
         topo = lances[-1][1] - q.origem[2]
         # emendas: acima do nível em que o perfil muda ou em que a barra passaria do comprimento de fornecimento
         cortes, inicio = [], 0.0
-        for (_a, b, nome), (_c, d, seguinte) in pairwise(lances):
+        macro = self.ligadas.get(pilar.id)                   # MET.28: a placa de base e as emendas lançadas no modelo valem no lugar das típicas
+        faixas = sorted(tuple(sorted((1000 * a[2] - q.origem[2], 1000 * b[2] - q.origem[2]))) for a, b, _n in macro.cortes) if macro else []
+        pe = max((b for a, b in faixas if a < 0.0), default=None)
+        dela = [(a, b) for a, b in faixas if a > 0.0]
+        for (_a, b, nome), (_c, d, seguinte) in pairwise(lances) if not dela else ():
             s = b - q.origem[2] + r.emenda
             if nome != seguinte or d - q.origem[2] + (r.emenda if d < lances[-1][1] else 0.0) - inicio > r.barra_maxima:
                 cortes.append((s, nome, seguinte))
                 inicio = s
+        for a, b in dela:
+            altura = (a + b) / 2 + q.origem[2]
+            cortes.append((a, next(n for z0, z1, n in lances if altura - 1 <= z1), next((n for z0, z1, n in lances if altura + 1 < z1), lances[-1][2])))
         limites = [r.t_base, *(c[0] for c in cortes), topo]
         if any(b - a > r.barra_maxima + 1 for a, b in pairwise(limites)):
             self.f.avisos.append(f"{pilar.nome}: barra maior que o comprimento de fornecimento; falta emenda no meio do lance.")
         perfis = [lances[0][2], *(c[2] for c in cortes)]
-        self._base(q, perfis[0])
-        for s, de, para in cortes:
+        if pe is None:
+            self._base(q, perfis[0])
+        for s, de, para in cortes if not dela else ():
             self._emenda(q, s, de, para)
         for k, nome in enumerate(perfis):
             a = 0.0 if k == 0 else limites[k]
@@ -809,6 +840,10 @@ class _Montador:
             furos = [x for x in q.furos if a < x.s < b]
             fundo = r.t_base if k == 0 else a + r.t_topo
             alto = b - r.t_topo if k < len(perfis) - 1 else b
+            if dela:
+                fundo, alto = r.t_base if k == 0 else dela[k - 1][1], dela[k][0] if k < len(dela) else b
+            if k == 0 and pe is not None:
+                fundo = pe
             parte = _Quadro(q.origem, q.es, q.eu, q.ev, nome, meus, furos)
             self._conjunto(PILAR, pilar.id, pilar.nome + (f" ({k + 1})" if len(perfis) > 1 else ""), parte, fundo, alto)
 
@@ -833,7 +868,9 @@ class _Montador:
         self.f.parafusos[(r.parafuso, comprimento_do_parafuso(r.parafuso, 2 * r.t_topo), r.classe)] += len(furos)
 
     def montar_barras(self) -> None:
-        """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162)."""
+        """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162) ou como as ligações do modelo as
+        cortam (MET.28)."""
+        from estructo.geometria.solidos_metalicos import trechos_da_barra
         por_id = {b.id: b for b in self.e.barras_metalicas}
         nas_trelicas: set[str] = set()
         for c in self.e.conjuntos_metalicos:
@@ -850,9 +887,20 @@ class _Montador:
         for b in self.e.barras_metalicas:
             if b.id in nas_trelicas or b.perfil not in pf.catalogo():
                 continue
-            es, eu, ev = bm.eixos_locais(b.inicio, b.fim, b.angulo)
-            self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), 0.0, b.comprimento * 1000, funcao=b.funcao,
-                                         eixo_a_eixo=True, origem=(tuple(1000 * x for x in b.inicio), es, eu, ev)))
+            x = self.ligadas.get(b.id)
+            for t in trechos_da_barra(b, x):
+                es, eu, ev = bm.eixos_locais(t.a, t.b, b.angulo)
+                R = [es, eu, ev]
+                # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
+                normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
+                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(b.perfil)))) if abs(n[0]) < 0.99999 else 0.0
+                          for k, n in ((-1, normais[0]), (1, normais[1]))]
+                prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
+                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
+                                             recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
+                                                             1000 * r[3]) for r in (x.recortes if x else ())),
+                                             funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),
+                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras))))
 
     # -- marcas
     def montar(self) -> Fabricacao:

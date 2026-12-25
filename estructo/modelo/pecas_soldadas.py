@@ -35,6 +35,8 @@ SIMPLES = "Simples"                                  # a classe da peça; a outr
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
+PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
+CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
 
 
@@ -98,7 +100,14 @@ class ParafusosMetalicos:
     diametro: str = '3/4"'
     comprimento: str = ""                            # vazio: o comercial que serve à pega (D-3161)
     classe: str = "ASTM A325"
+    tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
+    embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
+    graute: float = 0.0                              # mm, entre a chapa e o concreto
     revisao: int = 0
+
+    @property
+    def chumbador(self) -> bool:
+        return self.tipo != PARAFUSO
 
 
 @dataclass
@@ -182,6 +191,10 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "direcao", "direção inválida."
     if p.diametro not in PARAFUSOS:
         yield "diametro", f"diâmetro fora da série ({p.diametro})."
+    if p.tipo not in (PARAFUSO, *CHUMBADORES):
+        yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
+    elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
+        yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
 
 
 def _erros_da_solda(s: SoldaMetalica):

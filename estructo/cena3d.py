@@ -588,6 +588,8 @@ class Cena3D:
         afetados: set[str] = set()
         for entrada in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados):
             afetados.add(entrada.id)
+            if entrada.tipo == "LigacaoMetalica":                    # MET.28: os perfis que ela corta
+                afetados.update(i for x in (entrada.objeto, entrada.antes, entrada.depois) if x is not None for i in x.pecas)
             if entrada.tipo == "Abertura":
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):

@@ -40,7 +40,7 @@ from dataclasses import replace
 import numpy as np
 
 from estructo import criterios as cr
-from estructo.analitico import articulacao, checagem, rampas
+from estructo.analitico import aco, articulacao, checagem, rampas
 from estructo.analitico import contrato as ct
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
@@ -50,7 +50,7 @@ from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
-from estructo.geometria.solidos import contorno_do_pilar
+from estructo.geometria.solidos import caixa_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
@@ -528,6 +528,8 @@ class _Gerador:
                        "fórmula", pilar.id)
             return ct.MolaLigacao(texto, lepmol, redmol)
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
+        if not da_fundacao and (nome := self.perfil_do_pilar(pilar)):
+            return aco.mola_do_pilar(nome, self.leitura.get(pilar.id, pilar).angulo, soma, abaixo, redmol, "G7: pilar em perfil de aço (D-3072)")
         t = _direcao_em(eixo, s) or (1.0, 0.0)
         n = (-t[1], t[0])
         if not da_fundacao and getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
@@ -639,6 +641,10 @@ class _Gerador:
         return ct.MolaLigacao(texto + "; pilar poligonal: retângulo Capo × Lapo no apoio (D-375)", lepmol, redmol,
                               True, None, coef, self.material)
 
+    def perfil_do_pilar(self, pilar) -> str:
+        """MET.20b2: o perfil de aço do lance que chega à planta (ou sai dela)."""
+        return aco.perfil_do_pilar(self.leitura.get(pilar.id, pilar), self.pav.id)
+
     def mola_g11_desligado(self, pilar, poli) -> ct.MolaLigacao:
         """S.2b2b-4 (D-183): com o G11 desligado, o nó da laje no centroide do pilar (D-94) tem no .GRE do Mod-Padrão
         os giros do pilar inteiro, 4·E·I·Σ(1/Lᵢ)/divisor (divisor de rotação G11 = 4), em X e Y globais, e Z preso
@@ -649,6 +655,9 @@ class _Gerador:
         if not abaixo:                    # sem fórmula: o solver bloqueia (não vira apoio simples em silêncio)
             return ct.MolaLigacao(texto, 1.0, div)
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
+        if nome := self.perfil_do_pilar(pilar):
+            return aco.mola_do_pilar(nome, self.leitura.get(pilar.id, pilar).angulo, soma, abaixo, div,
+                                     "G11 desligado: pilar em perfil de aço (D-3072)", com_z=False)
         cx, cy = pg.centroide(poli)
         pr = sec.propriedades_poligono([(x - cx, y - cy) for x, y in poli])
         # vértices (x, y): iy = ∫y² (giro em torno de X), iz = ∫x² (em torno de Y), Iyz acoplado
@@ -770,7 +779,7 @@ class _Gerador:
             # D-1844: o lance que chega à planta apoia nela pelo corte do TOPO (no inclinado, o ponto da planta; antes
             # o pé do lance, e o P801 da OBRA-3 apoiava a V316 da Cobertura 1 m antes do ponto dele)
             chegando = not self.nivel and chega is not None and ref == (self.pav.id, self.k)
-            poli = list(contorno_do_pilar(p, lance, topo=chegando))
+            poli = list(caixa_do_pilar(p, lance, topo=chegando))
             if p.vinculo == "Articulado independente":
                 self.aviso("K3-APOIO-INDEPENDENTE", f"{pilar.nome}: articulado independente com a laje apoiada só em Z "
                            "na face do pilar (hipótese, D-185)", pilar.id)
@@ -793,7 +802,7 @@ class _Gerador:
         if lance is None or (elastico and (p.mola_translacao is None or p.mola_rotacao is None)):
             self.erro("K3-APOIO-PLANTA", f"{pilar.nome}: apoio na planta sem seção ou sem molas", pilar.id)
             return
-        poli = list(contorno_do_pilar(p, lance))
+        poli = list(caixa_do_pilar(p, lance))
         if elastico:
             self.aviso("K3-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), molas "
                        f"Z {p.mola_translacao:g} kN/m e giros {p.mola_rotacao:g} kN·m/rad (D-1370)", pilar.id)
@@ -823,7 +832,7 @@ class _Gerador:
             p = pt.ler(pilar, *ref)
             lance = p.lance(ref[0])
             if lance is not None:
-                saida.append(list(contorno_do_pilar(p, lance)))
+                saida.append(list(caixa_do_pilar(p, lance)))
         return saida
 
     def ler_vigas(self) -> None:
@@ -1138,7 +1147,7 @@ class _Gerador:
         0,3 × 0,50. É o apoio da grelha da D-1968/D-2030 do pórtico. Antes o apoio ficava no ponto desenhado e a barra
         flexível terminava ali. Devolve a abscissa do apoio no eixo prolongado (< 0 ou > comprimento: além da ponta)."""
         if self.p("grelha_apoio_alem_do_desenho") < 0.5 or self.p("grelha_trecho_rigido_vigas") < 0.5 \
-                or getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
+                or getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular" or r.perfil:
             return s
         total = pg.comprimento(eixo)
         fim = s1 >= total - 1e-3
@@ -1174,7 +1183,7 @@ class _Gerador:
         que chega ao pilar (no P4 a V1 chega com 0,50 e o apoio fica no centro, nó 1579); o `_ponta_alem_do_desenho`
         (D-2031) segue com a altura da viga. Devolve a abscissa do apoio (s sem mudança fora desse caso)."""
         if self.p("grelha_apoio_fim_trecho_rigido") < 0.5 or self.p("grelha_trecho_rigido_vigas") < 0.5 \
-                or self.p("grelha_apoio_alem_do_desenho") < 0.5:       # a D-2031 desligada volta tudo ao desenho
+                or self.p("grelha_apoio_alem_do_desenho") < 0.5 or r.perfil:       # a D-2031 desligada volta tudo ao desenho
             return s
         total = pg.comprimento(eixo)
         inicio, fim = s0 <= 1e-3, s1 >= total - 1e-3
@@ -1315,7 +1324,7 @@ class _Gerador:
             lance = p.lance(t.topo.pavimento_id)
             if lance is None:
                 continue
-            contorno = list(contorno_do_pilar(p, lance))
+            contorno = list(caixa_do_pilar(p, lance))
             c = pg.centroide(contorno)
             for v, r, eixo in self.vigas:
                 s = _abscissa(eixo, c)
@@ -5215,6 +5224,8 @@ class _Gerador:
             k0 = len(self.barras)
             fck_peca = fck_final_da_peca(self.ed, r, "Viga")                                 # PRE.6d (D-2920)
             material = self.material if fck_peca is None else f"C{fck_peca:g}"
+            if r.perfil:                                                                     # MET.20b2
+                material, fj = aco.MATERIAL, 1.0
             abscissas: dict[str, float] = {no: s_no for s_no, no, _r in pontos}
             cadeias = self.cadeias_da_peca(v, eixo, pontos, da_planta.get(v.id))
             for (sa, na, ra), (sb, nb, rb) in (par for cadeia in cadeias for par in zip(cadeia, cadeia[1:])):
@@ -5651,7 +5662,7 @@ class _Gerador:
         às molas G11 em vez da viga (cortante da V3 no apoio de 6–7 kN contra 43–44 kN do TQS, R4e). Em pilar de 30 cm com
         viga de 50, a face menos 0,3·h cai no eixo: nada muda. O trecho rígido é elo rígido (sem carga, como a seção 1
         do TQS); a barra flexível começa onde ele termina."""
-        if self.p("grelha_trecho_rigido_vigas") < 0.5:
+        if self.p("grelha_trecho_rigido_vigas") < 0.5 or r.perfil:                    # MET.20b2: a barra de aço vai ao eixo
             return sa, na, sb, nb
         fr = self.p("grelha_trecho_rigido_fracao_h")
         for lado in (0, 1):
@@ -5718,6 +5729,10 @@ class _Gerador:
         """Seção da barra de viga com o meio na abscissa s: a T do trecho do pórtico que contém s (o mais próximo,
         dentro do pilar), com a inércia à torção da alma retangular, como a barra de viga da grelha do TQS; sem mesa,
         a retangular."""
+        if r.perfil:                                                # MET.20b2
+            achada = aco.secao(r.perfil)
+            self.secoes.setdefault(achada.id, achada)
+            return achada.id
         b, h = secao_em(secoes_ao_longo(r), s)                      # D-411: seção do trecho
         if peca.trabalha_como_peca(self.ed, r):
             return self.secao_da_peca(r, b, h, mesas, s)
@@ -6274,6 +6289,8 @@ class _Gerador:
             materiais.append(rigid)
         pecas = {f"C{f:g}": f for _v, r, _e in self.vigas if (f := fck_final_da_peca(self.ed, r, "Viga")) is not None}
         materiais += [ct.MaterialAnalitico(m, f) for m, f in sorted(pecas.items()) if m != self.material]
+        if any(r.perfil for _v, r, _e in self.vigas) or any(self.perfil_do_pilar(p) for p, _poli, _c in self.pilares):
+            materiais.append(aco.material())
         soltos = self.giros_sem_rigidez()
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))

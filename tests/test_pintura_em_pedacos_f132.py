@@ -9,6 +9,9 @@ e em pedaços; a tela tem de ser igual pixel a pixel (sem tolerância), antes do
 """
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -65,7 +68,7 @@ def _telas_do_pan(qtbot, ed, pav_id, em_pedacos: bool, monkeypatch) -> list[np.n
     vezes = []
     original = ig.ImagemGuardada._pintar_em_pedacos
     monkeypatch.setattr(ig.ImagemGuardada, "_pintar_em_pedacos",
-                        lambda self, pedacos, dpr: (vezes.append(len(pedacos)), original(self, pedacos, dpr)))
+                        lambda self, pedacos, regiao: (vezes.append(len(pedacos)), original(self, pedacos, regiao)))
     telas = []
     for dx, dy in ((29, -17), (-13, 23), (31, 0), (0, -19), (-7, -5)):
         vista.arrastar(dx, dy)
@@ -103,12 +106,12 @@ def test_cada_pedaco_so_pinta_dentro_dele(qtbot, obra):
     fotos = []
     original = ig.ImagemGuardada._pintar_em_pedacos
 
-    def so_o_primeiro(self, pedacos, dpr):
-        original(self, pedacos[:1], dpr)
+    def so_o_primeiro(self, pedacos, regiao):
+        original(self, pedacos[:1], regiao)
         tela, dx, dy, _ = ig.ImagemGuardada._tela_da_janela(vp)
         img = tela.copy(dx + b.x(), dy + b.y(), b.width(), b.height()).convertToFormat(QImage.Format.Format_RGB32)
         fotos.append(np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine()).copy())
-        original(self, pedacos[1:], dpr)
+        original(self, pedacos[1:], regiao)
 
     ig.ImagemGuardada._pintar_em_pedacos = so_o_primeiro
     try:
@@ -122,3 +125,84 @@ def test_cada_pedaco_so_pinta_dentro_dele(qtbot, obra):
     # a faixa b, antes do pedaço dela, só tem o fundo liso do viewport (nenhum traço do pedaço a)
     assert len(np.unique(faixa, axis=0)) == 1
     vista.close()
+
+
+@pytest.mark.parametrize("escala", ["1.25", "1.5", "2"])
+def test_o_pan_em_pedacos_com_a_tela_ampliada(tmp_path, escala):
+    """IU.F166: com a escala da tela acima de 100 %, o recorte por pedaço ia multiplicado duas vezes pela escala: a faixa
+    descoberta pelo pan ficava em branco até o próximo redesenho. Mesmo oráculo: a região inteira pintada de uma vez."""
+    if not EXEMPLO.exists():
+        pytest.skip("edifício-modelo ausente")
+    raiz = Path(__file__).resolve().parents[1]
+    roteiro = tmp_path / "escala.py"
+    roteiro.write_text(_ROTEIRO_ESCALA, encoding="utf-8")
+    ambiente = dict(os.environ, QT_SCALE_FACTOR=escala, QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(raiz))
+    saida = subprocess.run([sys.executable, str(roteiro), str(EXEMPLO), escala], cwd=raiz, env=ambiente,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    assert saida.returncode == 0 and "OK" in saida.stdout, saida.stdout + saida.stderr
+
+
+_ROTEIRO_ESCALA = r'''
+import sys
+import numpy as np
+from PySide6.QtCore import QPointF, QRect
+from PySide6.QtGui import QImage, QRegion
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from estructo.modelo import arquivo
+from estructo_ui.desenho2d import imagem_guardada as ig
+from estructo_ui.planta import VistaPlanta
+ig.REFRESCO_PAN_MS = 60_000      # o quadro inteiro do refresco nao vem no meio
+ed = arquivo.abrir(sys.argv[1]).edificios[0]
+pav = max(ed.pavimentos, key=lambda p: len(p.vigas) + len(p.lajes))
+vezes = []
+original = ig.ImagemGuardada._pintar_em_pedacos
+def contado(self, pedacos, regiao):
+    vezes.append(len(pedacos))
+    original(self, pedacos, regiao)
+ig.ImagemGuardada._pintar_em_pedacos = contado
+
+def esperar():
+    for _ in range(5):
+        app.processEvents()
+
+def telas(em_pedacos):
+    ig.PINTAR_EM_PEDACOS = em_pedacos
+    vezes.clear()
+    vista = VistaPlanta(None)
+    vista.resize(800, 600)
+    vista.show()
+    vista.carregar(ed, pav.id)
+    vista.enquadrar()
+    esperar()
+    vp = vista.canvas.viewport()
+    assert abs(vp.devicePixelRatioF() - float(sys.argv[2])) < 1e-9, vp.devicePixelRatioF()
+    vista.zoom_em(QPointF(vp.rect().center()), 2.5)
+    esperar()
+    fotos = []
+    def fotografar():
+        esperar()
+        assert vista.canvas.imagem_ligada
+        img = vista.canvas._imagem.convertToFormat(QImage.Format.Format_RGB32)
+        d = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())
+        fotos.append(d[:, :img.width() * 4].reshape(img.height(), img.width(), 4).copy())
+    # o arrasto (em 200 % a imagem anda junto e sobram as faixas; em 125 % e 150 % um passo que nao da pixel inteiro do
+    # aparelho pinta a tela toda)
+    for dx, dy in ((28, -16), (-12, 24), (32, 0), (0, -20), (-8, -4)):
+        vista.arrastar(dx, dy)
+        fotografar()
+    # uma mudanca da cena em L, com cantos em ponto impar (fracao de pixel do aparelho em 125 % e 150 %)
+    largura, altura = vp.width(), vp.height()
+    for e in (41, 131):
+        vista.canvas._cena_mudou = True
+        vp.repaint(QRegion(QRect(0, 0, e, altura)) + QRegion(QRect(e, altura - e, largura - e, e)))
+        fotografar()
+    assert bool(vezes) == em_pedacos, vezes
+    vista.close()
+    return fotos
+
+for k, (a, b) in enumerate(zip(telas(False), telas(True))):
+    diferentes = int((a != b).any(axis=2).sum())
+    assert diferentes == 0, f"quadro {k}: {diferentes} pixels diferentes"
+print("OK")
+'''

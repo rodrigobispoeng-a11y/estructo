@@ -2,7 +2,7 @@
 
 À esquerda o perfil, a barra, as ações e os critérios; à direita a seção e a barra com os diagramas, o aproveitamento de
 cada verificação, a conta aberta, as reações e as propriedades. «Achar o mais leve» testa a família do catálogo. O
-cálculo é do núcleo `aco.barra_carregada` (NBR 8800:2024); a tela só monta a entrada e converte unidades.
+cálculo é do núcleo `aco.barra_carregada` (NBR 8800:2024 e, nos formados a frio, NBR 14762:2010); a tela só monta a entrada e converte unidades.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -33,6 +34,8 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
+from estructo.aco import dobrados as do
+from estructo.aco import perfis_dobrados as pd
 from estructo.aco.materiais import ACOS
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
@@ -65,9 +68,11 @@ from estructo_ui.janelas.croqui_perfil_metalico import (
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
 
 AUTOMATICO = "automático"
-ACO_DA_FAMILIA = {pf.U_LAMINADO: "ASTM A36", bc.DUPLA_CANTONEIRA: "ASTM A36",
-                  pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular"}
+ACO_DA_FAMILIA = {**dict.fromkeys((pf.U_LAMINADO, bc.DUPLA_CANTONEIRA), "ASTM A36"),
+                  pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular",
+                  **dict.fromkeys((pf.U_DOBRADO, pf.UE_DOBRADO, bc.SOB_MEDIDA), "NBR 6650 CF-30")}
 ACAO_LINHAS = (("permanente", "Permanente G"), ("variavel", "Variável Q"), ("vento", "Vento V"))
+COLUNAS_REACOES = ("Ação (característica)", "Apoio esquerdo", "Apoio direito", "Momento à esquerda", "Momento à direita")
 APROVEITAMENTO = Qt.ItemDataRole.UserRole + 1
 
 
@@ -153,7 +158,7 @@ class CalculadoraPerfilMetalico(QWidget):
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · perfis laminados, soldados e tubos (NBR 8800:2024)",
+        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · laminados, soldados e tubos (NBR 8800:2024) · dobrados (NBR 14762:2010)",
                                f"m · mm · {self.u_f} · {self.u_m}"))
         cc.addWidget(self.divisor, 1)
         raiz = QVBoxLayout(self)
@@ -171,9 +176,10 @@ class CalculadoraPerfilMetalico(QWidget):
     def _montar_entrada(self, d: bc.DadosBarra) -> QWidget:
         self.nome = QLineEdit(d.nome)
         self.familia = QComboBox()
-        self.familia.addItems(bc.FAMILIAS)
+        self.familia.addItems((*bc.FAMILIAS, bc.SOB_MEDIDA))
         self.perfil = QComboBox()
         self.perfil.setMaxVisibleItems(18)
+        self.campo_perfil = self._campo_do_perfil()
         self._listar_perfis(d.perfil)
         self.aco = QComboBox()
         for a in ACOS:
@@ -203,7 +209,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.travamentos = QSpinBox()
         self.travamentos.setRange(0, 30)
         self.travamentos.setValue(d.travamentos)
-        self.travamentos.setToolTip("Travamentos laterais intermediários, igualmente espaçados: vigas secundárias, linhas de corrente, "
+        self.travamentos.setToolTip("Travamentos laterais intermediários em cada vão, igualmente espaçados: vigas secundárias, linhas de corrente, "
                                     "contraventamentos")
         self.mesa_contida = QCheckBox("Laje ou telha segura a mesa de cima")
         self.mesa_contida.setToolTip("O momento que comprime a mesa de cima não sofre flambagem lateral; o contrário (sucção) continua com o "
@@ -226,6 +232,49 @@ class CalculadoraPerfilMetalico(QWidget):
         nota = QLabel("Valores característicos. Para baixo e compressão são positivos; sucção de vento e tração, negativos.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
+
+        self.succao_na_telha = QCheckBox("Sucção com telha parafusada (Anexo F)")
+        self.succao_na_telha.setToolTip("Dobrados Ue e Ze, biapoiados ou contínuos com transpasse: a telha presa na mesa de cima segura parte da flambagem na sucção. Vale a "
+                                        "maior entre ela e a flambagem lateral entre travamentos")
+        self.apoio = campo_numero(0.0, 500.0, 0.0, 0, "mm")
+        self.apoio.setSpecialValueText("presa pela alma")
+        self.apoio.setToolTip("Dobrados: comprimento em que a mesa assenta no apoio, para o esmagamento da alma. Suporte preso na alma: zero")
+        self.apoio_p = campo_numero(0.0, 500.0, 0.0, 0, "mm")
+        self.apoio_p.setSpecialValueText("ligada na alma")
+        self.apoio_p.setToolTip("Dobrados: comprimento em que a carga P assenta sobre a mesa, para o esmagamento da alma sob ela")
+        self.corrente_tercas = QSpinBox()
+        self.corrente_tercas.setRange(0, 60)
+        self.corrente_tercas.setSpecialValueText("não verificar")
+        self.corrente_tercas.setToolTip("Quantas terças a linha de corrente mais carregada, junto à cumeeira, segura numa água")
+        self.corrente_diametro = QComboBox()
+        for texto, mm in (("Ø 3/8\"", 9.5), ("Ø 1/2\"", 12.7), ("Ø 5/8\"", 15.9), ("Ø 3/4\"", 19.05)):
+            self.corrente_diametro.addItem(texto, mm / 1000)
+        self.corrente_diametro.setCurrentIndex(1)
+        self.corrente_diametro.setToolTip("Barra redonda rosqueada de aço ASTM A36")
+
+        self.numero_vaos = QSpinBox()
+        self.numero_vaos.setRange(2, 20)
+        self.numero_vaos.setValue(d.numero_vaos)
+        self.vao_extremo = campo_numero(0.0, 60.0, 0.0, 2, "m")
+        self.vao_extremo.setSpecialValueText("igual aos internos")
+        self.espessura_extremo = campo_numero(0.0, 8.0, 0.0, 2, "mm")
+        self.espessura_extremo.setSpecialValueText("a mesma")
+        self.espessura_extremo.setToolTip("Os vãos extremos costumam mandar: um perfil mais grosso neles, com as mesmas medidas externas, "
+                                          "deixa os internos mais leves")
+        dica = "Do eixo do apoio até a ponta do perfil. Mínimo de 1,5 vez a altura; zero nos três campos: perfil corrido, sem emenda"
+        self.transpasses = [campo_numero(0.0, 5000.0, 600.0, 0, "mm") for _ in range(3)]
+        for w in self.transpasses:
+            w.setToolTip(dica)
+        self.rigidez_transpasse = campo_numero(25.0, 100.0, 100.0, 0, "%")
+        self.rigidez_transpasse.setToolTip("Da soma das inércias dos dois perfis. 100 %: transpasse bem parafusado; 50 %: como um perfil só, para furo "
+                                           "com folga, que alivia o apoio e carrega o vão")
+        self.inflexao_trava = QCheckBox("Ponto de inflexão trava a mesa de baixo")
+        self.inflexao_trava.setToolTip("Junto do apoio, conta a flambagem lateral só do fim do transpasse até onde o momento muda de sinal. Desligado, "
+                                       "conta até o travamento seguinte, a favor da segurança")
+
+        self.alternar = QCheckBox("Alternar a carga variável entre os vãos")
+        self.alternar.setChecked(d.alternar)
+        self.alternar.setToolTip("Além de todos os vãos carregados: só os ímpares, só os pares e os dois vizinhos de cada apoio. O vento fica em todos")
 
         self.uso = QComboBox()
         for nome, lim in bc.USOS:
@@ -251,12 +300,21 @@ class CalculadoraPerfilMetalico(QWidget):
 
         self.secoes = {
             "Perfil": secao_formulario("Perfil", "I", (
-                ("Nome da barra", self.nome), ("Família", self.familia), ("Perfil", self.perfil), ("Aço", self.aco),
+                ("Nome da barra", self.nome), ("Família", self.familia), ("Perfil", self.campo_perfil), ("Aço", self.aco),
                 ("Afastamento entre elas", self.afastamento), ("Ligações intermediárias", self.ligacoes), (None, self.aperto_normal),
                 ("Procurar o mais leve em", self.busca), ("Altura máxima", self.altura_max))),
             "Barra": secao_formulario("Barra", "↔", (
                 ("Apoios", self.esquema), ("Vão ou comprimento", self.vao), ("Travamentos laterais", self.travamentos),
                 (None, self.mesa_contida), ("Inclinação da seção", self.inclinacao))),
+            "Continuidade": secao_formulario("Continuidade", "⌒", (
+                ("Número de vãos", self.numero_vaos), ("Vãos extremos", self.vao_extremo), ("Espessura nos extremos", self.espessura_extremo),
+                ("Transpasse no 1º apoio, lado extremo", self.transpasses[0]), ("Transpasse no 1º apoio, lado interno", self.transpasses[1]),
+                ("Transpasse nos demais, cada lado", self.transpasses[2]), ("Rigidez no transpasse", self.rigidez_transpasse),
+                (None, self.alternar), (None, self.inflexao_trava))),
+            "Terça": secao_formulario("Terça", "⌂", (
+                (None, self.succao_na_telha), ("Mesa apoiada em", self.apoio), ("Carga P sobre", self.apoio_p),
+                ("Terças por corrente", self.corrente_tercas),
+                ("Linha de corrente", self.corrente_diametro)), aberta=False),
             "Ações": secao_formulario("Ações", "↧", (
                 (None, self.acoes), ("Posição de P", self.posicao_p), (None, self.peso_proprio), (None, nota))),
             "Serviço": secao_formulario("Flecha", "⌣", (
@@ -319,9 +377,8 @@ class CalculadoraPerfilMetalico(QWidget):
         self.verificacoes.setItemDelegateForColumn(3, BarraAproveitamento(self.verificacoes))
         self.verificacoes.setToolTip("Duplo clique numa linha abre a conta dela")
         self.verificacoes.cellDoubleClicked.connect(lambda i, _c: self.abrir_conta(i))
-        self.conta = _tabela("tabelaContaPerfil", ("Verificação", "Grandeza", "Valor", "NBR 8800"))
-        self.reacoes = _tabela("tabelaReacoesPerfil", ("Ação (característica)", "Apoio esquerdo", "Apoio direito", "Momento à esquerda",
-                                                       "Momento à direita"))
+        self.conta = _tabela("tabelaContaPerfil", ("Verificação", "Grandeza", "Valor", "Item da norma"))
+        self.reacoes = _tabela("tabelaReacoesPerfil", COLUNAS_REACOES)
         self.propriedades = _tabela("tabelaPropriedadesPerfil", ("Propriedade", "Valor", "Propriedade ", "Valor "))
         self.propriedades.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.abas = QTabWidget()
@@ -346,20 +403,73 @@ class CalculadoraPerfilMetalico(QWidget):
         form = self.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
         for w in self.so_dupla:
             form.setRowVisible(w, self.familia.currentText() == bc.DUPLA_CANTONEIRA)
+        self.secoes["Continuidade"].setVisible(self.esquema.currentText() == bc.CONTINUA)
+        campos = (*self.transpasses, self.vao_extremo, self.espessura_extremo)
+        for w, minimo in zip(campos, (2, 3, 4, 3, 3), strict=True):             # com 2 vãos há um apoio interno; com 3, dois iguais
+            w.setEnabled(self.numero_vaos.value() >= minimo)
 
     def _ligar(self, entrada: QWidget) -> None:
-        for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos, self.ligacoes):
+        for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos, self.corrente_tercas, self.ligacoes, self.numero_vaos):
             w.valueChanged.connect(self._entrada_mudou)
-        for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao):
+        for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao, self.forma, self.corrente_diametro):
             w.currentIndexChanged.connect(self._entrada_mudou)
-        for w in (self.mesa_contida, self.peso_proprio, self.aperto_normal):
+        for w in (self.mesa_contida, self.peso_proprio, self.succao_na_telha, self.aperto_normal, self.inflexao_trava, self.alternar):
             w.toggled.connect(self._entrada_mudou)
         self.familia.currentIndexChanged.connect(self._familia_mudou)
+        self.busca.escolhaAlterada.connect(self._entrada_mudou)
         self.nome.textChanged.connect(self._entrada_mudou)
         self.acoes.itemChanged.connect(self._entrada_mudou)
 
     # --- entrada -----------------------------------------------------------------------------------------------------
+    def _campo_do_perfil(self) -> QWidget:
+        """A lista do catálogo ou, no dobrado sob medida, a forma e as quatro medidas."""
+        self.forma = QComboBox()
+        for texto, f in (("Z enrijecido (Ze)", pd.ZE), ("U enrijecido (Ue)", pd.UE), ("Cartola", pd.CARTOLA), ("Z simples", pd.Z),
+                         ("U simples", pd.U)):
+            self.forma.addItem(texto, f)
+        self.medidas = [campo_numero(a, b, v, c) for a, b, v, c in ((40, 600, 200, 0), (20, 300, 65, 0), (5, 100, 20, 0), (0.8, 8, 2, 2))]
+        for w, dica in zip(self.medidas, ("Altura", "Largura da mesa", "Enrijecedor de borda; na cartola, a aba", "Espessura"), strict=True):
+            w.setToolTip(f"{dica} (mm, medida externa)" if w is not self.medidas[3] else "Espessura (mm)")
+        self.sob_medida = QWidget()
+        cs = QVBoxLayout(self.sob_medida)
+        grade = QGridLayout()
+        for c in (cs, grade):
+            c.setContentsMargins(0, 0, 0, 0)
+            c.setSpacing(6)
+        for i, (w, rotulo) in enumerate(zip(self.medidas, ("h", "b", "D", "t"), strict=True)):
+            grade.addWidget(QLabel(rotulo), i // 2, 2 * (i % 2))
+            grade.addWidget(w, i // 2, 2 * (i % 2) + 1)
+        grade.setColumnStretch(1, 1)
+        grade.setColumnStretch(3, 1)
+        cs.addWidget(self.forma)
+        cs.addLayout(grade)
+        caixa = QWidget()
+        cx = QVBoxLayout(caixa)
+        cx.setContentsMargins(0, 0, 0, 0)
+        cx.addWidget(self.perfil)
+        cx.addWidget(self.sob_medida)
+        self.sob_medida.hide()
+        return caixa
+
+    def nome_do_perfil(self) -> str:
+        if self.familia.currentText() != bc.SOB_MEDIDA:
+            return self.perfil.currentText()
+        return do.designacao(self.forma.currentData(), *(w.value() for w in self.medidas))
+
+    def _definir_sob_medida(self, nome: str) -> None:
+        s = do.pela_designacao(nome)
+        for w, v in zip((self.forma, *self.medidas), (None, s.h, s.b, s.enrijecedor, s.tw), strict=True):
+            w.blockSignals(True)
+            if v is None:
+                w.setCurrentIndex(w.findData(s.forma))
+            elif v:
+                w.setValue(1000 * v)
+            w.blockSignals(False)
+
     def _listar_perfis(self, escolhido: str = "") -> None:
+        sob_medida = self.familia.currentText() == bc.SOB_MEDIDA
+        self.perfil.setVisible(not sob_medida)
+        self.sob_medida.setVisible(sob_medida)
         self.perfil.blockSignals(True)
         self.perfil.clear()
         self.perfil.addItems([p.nome for p in bc.perfis_da_familia(self.familia.currentText())])
@@ -373,7 +483,10 @@ class CalculadoraPerfilMetalico(QWidget):
         self._entrada_mudou()
 
     def escolher_perfil(self, nome: str) -> None:
-        familia = bc.perfil(nome).familia
+        no_catalogo = nome in bc.catalogo()
+        familia = bc.perfil(nome).familia if no_catalogo else bc.SOB_MEDIDA
+        if not no_catalogo:
+            self._definir_sob_medida(nome)
         if familia != self.familia.currentText():
             self.familia.blockSignals(True)
             self.familia.setCurrentText(familia)
@@ -405,28 +518,38 @@ class CalculadoraPerfilMetalico(QWidget):
     def dados(self) -> bc.DadosBarra:
         g, q, v = (self._carga(i) for i in range(3))
         return bc.DadosBarra(
-            nome=self.nome.text().strip() or "B1", perfil=self.perfil.currentText(), aco=self.aco.currentData(),
+            nome=self.nome.text().strip() or "B1", perfil=self.nome_do_perfil(), aco=self.aco.currentData(),
             esquema=self.esquema.currentText(), vao=self.vao.value(), inclinacao=self.inclinacao.value(),
             travamentos=self.travamentos.value(), mesa_contida=self.mesa_contida.isChecked(), posicao_p=self.posicao_p.value(),
             permanente=g, variavel=q, vento=v, peso_proprio=self.peso_proprio.isChecked(), gama_pp=self.gama_pp.value(),
             gama_g=self.gama_g.value(), gama_q=self.gama_q.value(), gama_v=self.gama_v.value(), psi=self.ocupacao.currentData(),
             servico=self.servico.currentText(), limite_flecha=self.uso.currentData(), contraflecha=self.contraflecha.value() / 1000,
             area_liquida=self.area_liquida.value() / 100, kx=self.kx.value() or None, ky=self.ky.value() or None,
+            succao_na_telha=self.succao_na_telha.isChecked(), apoio=self.apoio.value() / 1000, apoio_p=self.apoio_p.value() / 1000,
+            corrente_tercas=self.corrente_tercas.value(), corrente_diametro=self.corrente_diametro.currentData(),
             afastamento=self.afastamento.value() / 1000, ligacoes=None if self.ligacoes.value() < 0 else self.ligacoes.value(),
-            aperto_normal=self.aperto_normal.isChecked())
+            aperto_normal=self.aperto_normal.isChecked(), numero_vaos=self.numero_vaos.value(), vao_extremo=self.vao_extremo.value() or None,
+            espessura_extremo=self.espessura_extremo.value() / 1000 or None,
+            transpasses=tuple(w.value() / 1000 if w.isEnabled() else 0.0 for w in self.transpasses),
+            rigidez_transpasse=self.rigidez_transpasse.value() / 100, inflexao_trava=self.inflexao_trava.isChecked(), alternar=self.alternar.isChecked())
 
     def _entrada_mudou(self, *_args) -> None:
         self._mostrar_campos_da_familia()
         marcar_desatualizado(self.estado)
         try:
             d = self.dados()
+            s = bc.secao_da_barra(d.perfil, d.afastamento)
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             return
         self.erro.setText("")
+        self.medidas[2].setEnabled(self.forma.currentData() not in (pd.U, pd.Z))
+        for w in (self.succao_na_telha, self.apoio, self.apoio_p):               # só a NBR 14762 usa
+            w.setEnabled(do.e_dobrada(s))
+        self.leve_bt.setEnabled(self.familia.currentText() != bc.SOB_MEDIDA or self.busca.valor())
         self.croqui.definir(d)
         self.barra.definir(d)
-        self._propriedades(bc.secao_da_barra(d.perfil, d.afastamento))
+        self._propriedades(s)
 
     # --- cálculo -----------------------------------------------------------------------------------------------------
     def calcular(self) -> bool:
@@ -501,7 +624,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.ind_uso.definir(_pct(cr.aproveitamento), cr.nome, tema.tokens()[cor_do_aproveitamento(cr.aproveitamento)])
         fl = next((v for v in r.verificacoes if v.nome == "Flecha"), None)
         self.ind_flecha.definir(self._valor(fl.solicitante, "mm") if fl else "—", f"{fl.modo}" if fl else "")
-        self.ind_peso.definir(f"{n(bc.massa(r.secao), 1)} kg/m", f"{r.secao.nome} · {n(r.peso, 0)} kg na barra")
+        self.ind_peso.definir(f"{n(bc.massa(r.secao), 1)} kg/m", f"{r.secao.nome} · {n(r.peso, 0)} kg {'na linha' if r.dados.esquema == bc.CONTINUA else 'na barra'}")
 
         self.verificacoes.setRowCount(len(r.verificacoes))
         for i, v in enumerate(r.verificacoes):
@@ -511,7 +634,11 @@ class CalculadoraPerfilMetalico(QWidget):
                 self.verificacoes.setItem(i, j, QTableWidgetItem(texto))
             self.verificacoes.item(i, 3).setData(APROVEITAMENTO, v.aproveitamento)
         self._conta(r)
-        _preencher(self.reacoes, [(nome, *(self._valor(v, "kN") for v in f[:2]), *(self._valor(v, "kN·m") for v in f[2:]))
+        forcas = len(r.reacoes[0][1]) if r.dados.esquema == bc.CONTINUA else 2
+        colunas = (COLUNAS_REACOES[0], *(f"Apoio {i + 1}" for i in range(forcas))) if r.dados.esquema == bc.CONTINUA else COLUNAS_REACOES
+        self.reacoes.setColumnCount(len(colunas))
+        self.reacoes.setHorizontalHeaderLabels(colunas)
+        _preencher(self.reacoes, [(nome, *(self._valor(v, "kN") for v in f[:forcas]), *(self._valor(v, "kN·m") for v in f[forcas:]))
                                   for nome, f in r.reacoes])
         self._propriedades(r.secao)
         self.avisos.clear()
@@ -550,4 +677,6 @@ class CalculadoraPerfilMetalico(QWidget):
                  ("Zx", f"{n(s.zx * 1e6, 1)} cm³"), ("Zy", f"{n(s.zy * 1e6, 1)} cm³"),
                  ("rx", f"{n(s.rx * 100, 2)} cm"), ("ry", f"{n(s.ry * 100, 2)} cm"),
                  ("J (torção)", f"{n(s.j * 1e8, 2)} cm⁴"), ("Cw (empenamento)", f"{n(s.cw * 1e12, 0)} cm⁶")]
+        if do.e_dobrada(s):                                                     # a NBR 14762 não usa módulo plástico
+            pares[6:8] = [("Centro de torção (x0; y0)", f"{n(s.x0 * 100, 2)}; {n(s.y0 * 100, 2)} cm"), ("r0", f"{n(s.r0 * 100, 2)} cm")]
         _preencher(self.propriedades, [(*pares[i], *pares[i + 1]) for i in range(0, len(pares), 2)])

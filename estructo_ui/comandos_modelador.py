@@ -629,6 +629,7 @@ class ComandosModelador:
         pilha = self.j.pilha_desfazer
         pilha.beginMacro(f"Pilares nos cruzamentos de eixos ({len(livres)})")
         criados = []
+        from estructo.modelo.elementos import sincronizar_perfil
         try:
             for x, y in livres:
                 def ajustar(pilar, x=x, y=y):
@@ -636,6 +637,9 @@ class ComandosModelador:
                     if op.get("tem_secao"):
                         for lance in pilar.lances:
                             lance.b, lance.h = op["b"], op["h"]
+                    for lance in pilar.lances if op.get("perfil") else ():              # MET.20b
+                        lance.perfil = op["perfil"]
+                        sincronizar_perfil(lance)
                     if op:
                         from estructo.modelo import elementos as el
                         pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]

@@ -947,7 +947,8 @@ class DetalhesTipicosMixin:
                             else self._recarregar_3d)
             pilha.push(Avisar(ao_desfazer=atualizar_3d))
         for objeto in objetos:
-            if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
+            # desfazer por instantâneo (seções do pilar por planta, perfil da viga)
+            if hasattr(objeto, "estado") and getattr(objeto, "por_estado", lambda _c: True)(ordem):
                 antes = objeto.estado()
                 for chave in ordem:
                     objeto[chave] = alteracoes[chave]

@@ -112,6 +112,37 @@ def test_memorial_traz_as_duas_figuras(calc, tmp_path):
     assert len(imagens) == 2 and "Flambagem lateral" in pags[1][1]
 
 
+def test_dobrado_sob_medida_com_terca(calc):
+    """MET.9: forma e medidas viram a designação, a terça chega ao cálculo e o Z simples não pede enrijecedor."""
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    assert calc.sob_medida.isVisibleTo(calc) and not calc.perfil.isVisibleTo(calc) and not calc.leve_bt.isEnabled()
+    assert calc.dados().perfil == "Ze 200 × 65 × 20 × 2,00" and calc.dados().aco == "NBR 6650 CF-30"
+    calc.succao_na_telha.setChecked(True)
+    calc.corrente_tercas.setValue(8)
+    calc.apoio.setValue(50)
+    calc.apoio_p.setValue(80)
+    d = calc.dados()
+    assert d.succao_na_telha and d.corrente_tercas == 8 and (d.apoio, d.apoio_p) == pytest.approx((0.05, 0.08)) and d.corrente_diametro == pytest.approx(0.0127)
+    assert calc.calcular() and calc.propriedades.item(3, 0).text().startswith("Centro de torção")
+    calc.forma.setCurrentIndex(calc.forma.findText("Z simples"))
+    assert calc.dados().perfil == "Z 200 × 65 × 2,00" and not calc.medidas[2].isEnabled()
+    calc.apoio.setValue(0)
+    calc.medidas[0].setValue(40)
+    calc.medidas[3].setValue(8)
+    calc.medidas[1].setValue(40)
+    assert calc.calcular()                                                 # h = 40 = 5·t: no limite do que se aceita
+    calc.medidas[1].setValue(30)
+    assert "sem sentido" in calc.erro.text() and not calc.calcular()
+
+
+@pytest.mark.parametrize("perfil", ["Ue 200 × 75 × 25 × 2,00", "U 150 × 50 × 3,00", "Ze 200 × 65 × 20 × 2,00", "Cartola 100 × 80 × 25 × 2,65"])
+def test_figuras_dos_dobrados(calc, perfil):
+    from estructo_ui.janelas import cenas_calculadoras as cenas
+    calc.escolher_perfil(perfil)
+    assert calc.dados().perfil == perfil and calc.calcular()
+    assert not calc.croqui.grab().isNull() and cenas.perfil_metalico(calc.croqui).pecas
+
+
 def test_dupla_cantoneira_mostra_os_campos_dela(calc):
     calc.show()
     assert not calc.ligacoes.isVisible()
@@ -130,3 +161,28 @@ def test_dupla_cantoneira_mostra_os_campos_dela(calc):
     assert com_chapas > len(cenas.perfil_metalico(calc.croqui).pecas)
     calc.familia.setCurrentIndex(0)
     assert not calc.ligacoes.isVisible()
+
+
+def test_terca_continua_na_janela(calc):
+    """MET.9b: os campos da continuidade só aparecem no esquema dela, chegam ao cálculo e voltam em uma coluna por apoio."""
+    calc.show()
+    assert not calc.secoes["Continuidade"].isVisible() and calc.reacoes.columnCount() == 5
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    calc.esquema.setCurrentText(bc.CONTINUA)
+    assert calc.secoes["Continuidade"].isVisible()
+    calc.numero_vaos.setValue(5)
+    calc.espessura_extremo.setValue(2.65)
+    for i in range(2):
+        _acao(calc, i, 0, "0,03")
+    calc.inclinacao.setValue(6.0)
+    d = calc.dados()
+    assert (d.numero_vaos, d.vao_extremo, d.transpasses) == (5, None, (0.6, 0.6, 0.6)) and d.espessura_extremo == pytest.approx(0.00265)
+    assert calc.calcular() and calc.reacoes.columnCount() == 7 and calc.reacoes.horizontalHeaderItem(6).text() == "Apoio 6"
+    assert not calc.barra.grab().isNull()
+    calc.transpasses[0].setValue(100)
+    assert not calc.calcular() and "1,5 vez a altura" in calc.erro.text()
+    calc.transpasses[0].setValue(600)
+    calc.numero_vaos.setValue(2)
+    assert not calc.transpasses[1].isEnabled() and calc.dados().transpasses == (0.6, 0.0, 0.0) and calc.calcular()
+    calc.esquema.setCurrentText(bc.BIAPOIADA)
+    assert calc.calcular() and calc.reacoes.columnCount() == 5 and not calc.secoes["Continuidade"].isVisible()

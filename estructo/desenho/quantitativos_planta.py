@@ -120,9 +120,12 @@ def _solidos(edificio) -> list:
     """Os sólidos do edifício antes dos encontros, sem os vazios das lajes: eles não recortam ninguém nem contam aqui, e
     são quase todos (OBRA-7: 23 mil de 25 mil)."""
     from estructo.desenho.folha import da_estrutura
-    from estructo.geometria.solidos import solidos_do_edificio
+    from estructo.geometria.solidos import PilarDeAco, solidos_do_edificio
     solidos = da_estrutura("solidos", edificio, lambda: solidos_do_edificio(edificio))
-    return [p for lista in solidos.values() for p in lista if p.tipo not in ("Cubeta", "Enchimento")]
+    # MET.20b: a barra de aço não tem fôrma nem concreto
+    aco = {v.id for pav in edificio.pavimentos for v in pav.vigas if v.perfil} | {b.id for b in edificio.barras_metalicas}
+    return [p for lista in solidos.values() for p in lista
+            if p.tipo not in ("Cubeta", "Enchimento") and p.elemento_id not in aco and not isinstance(p, PilarDeAco)]
 
 
 def _recortados(edificio, pavimento_id: str, solidos=None) -> list:

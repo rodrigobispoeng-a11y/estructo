@@ -25,6 +25,9 @@ def _cm(v_m: float) -> str:
     return _n(cm, 0) if abs(cm - round(cm)) < 1e-9 else _n(cm, 1)
 
 
+MASSA_ACO = 7850.0            # kg/m³ (NBR 8800:2008, 4.5.2.9)
+
+
 def objetos_do_edificio(edificio) -> dict:
     """id → objeto do modelo (pilares do edifício e as listas de cada planta: vigas, lajes, sapatas, blocos…)."""
     saida: dict = {}
@@ -52,6 +55,13 @@ def _dimensoes(caixa) -> str:
     return f"{_n(a)} × {_n(b)} m, altura {_n(z1 - z0)} m"
 
 
+def _perfil(obj, tipo: str, pavimento_id: str) -> str:
+    """O perfil de aço do elemento, ou vazio no concreto."""
+    if tipo == "Pilar":
+        obj = _lance(obj, pavimento_id)
+    return str(getattr(obj, "perfil", "") or "") if tipo in ("Pilar", "Viga", "Barra metálica") else ""
+
+
 def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     """Frase curta do elemento, como o engenheiro diria ao cliente («Pilar retangular 20 × 40 cm»)."""
     if tipo == "Estaca":
@@ -59,6 +69,10 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
         return f"Estaca Ø {_cm(min(x1 - x0, y1 - y0))} cm, comprimento {_n(z1 - z0)} m"
     if obj is None:
         return f"{tipo}: {_dimensoes(caixa)}"
+    perfil = _perfil(obj, tipo, pavimento_id)
+    if perfil:                                             # MET.20
+        nome = getattr(obj, "funcao", "Barra") if tipo == "Barra metálica" else tipo
+        return f"{nome} em perfil {perfil}"
     if tipo == "Pilar":
         lance = _lance(obj, pavimento_id)
         forma = str(getattr(obj, "forma", "") or "Retangular")
@@ -144,19 +158,21 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
         capa = sum(p.volume for p in uma if p.tipo == "Capa")
         paineis = [p.volume for p in uma if p.tipo == "Painel"]                # PRE.8
         concreto = sum(p.volume for p in uma) - capa - sum(paineis)
-        linhas_q = [("Volume de concreto", f"{_n(concreto, 3)} m³")]
+        perfil = _perfil(obj, tipo, pav_id)
+        linhas_q = [("Massa de aço", f"{_n(concreto * MASSA_ACO, 1)} kg")] if perfil else \
+            [("Volume de concreto", f"{_n(concreto, 3)} m³")]
         if capa > 0.0:
             linhas_q.append(("Capa moldada no local", f"{_n(capa, 3)} m³"))
         if paineis:
             linhas_q = [("Capa e faixas moldadas no local", f"{_n(concreto, 3)} m³"),
                         (f"Painéis alveolares ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
-        if q is not None and q.forma > 1e-9:
+        if q is not None and q.forma > 1e-9 and not perfil:
             linhas_q.append(("Área de fôrma", f"{_n(q.forma)} m²"))
-        if repeticoes > 1:
+        if repeticoes > 1 and not perfil:
             linhas_q.append((f"Concreto nos {repeticoes} pavimentos", f"{_n(concreto * repeticoes, 3)} m³"))
         fck = _fck(edificio, obj, tipo, pav)
-        material = [("Concreto", f"C{fck:g} (fck {fck:g} MPa)")] if fck > 0 else []
-        cobrimento = getattr(obj, "cobrimento", None) if obj is not None else None
+        material = [("Perfil de aço", perfil)] if perfil else [("Concreto", f"C{fck:g} (fck {fck:g} MPa)")] if fck > 0 else []
+        cobrimento = getattr(obj, "cobrimento", None) if obj is not None and not perfil else None
         if cobrimento:
             material.append(("Cobrimento", f"{_cm(cobrimento)} cm"))
         posicao = [("Pavimento", pav.nome if pav is not None else "—"),

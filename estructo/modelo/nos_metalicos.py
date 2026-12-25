@@ -332,7 +332,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
         repetida = next((x for x in escolhidas if _chave(_mais(x.a, passo), _mais(x.b, passo)) in ja), None)
         if repetida is not None:
             raise cm.ComandoRecusado(f"já existe uma peça onde cairia a cópia de {repetida.nome}")
-        dif = cm.copiar(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
+        dif = cm.copiar.__wrapped__(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
         for e in dif.criados:
             if e.tipo == "BarraMetalica":
                 bm.transladar(e.objeto, 0.0, 0.0, passo[2])
@@ -353,7 +353,12 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                     continue                                                  # já há peça entre os dois
                 for e in dif.criados:
                     _acrescentar(depois, e, cm)
-    return cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)")
+    return cjm_ajustar(edificio, cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)"))
+
+
+def cjm_ajustar(edificio, dif):
+    from estructo.modelo.conjuntos_metalicos import ajustar_paredes
+    return ajustar_paredes(edificio, dif)
 
 
 def cjm_inteiros(edificio, ids) -> list[str]:

@@ -15,7 +15,10 @@ ACOES = (
     ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
+    ("metalica.abertura", lambda j: j.abrir_macro_metalica("Porta ou janela")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
+    ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
+    ("metalica.desagrupar", "desagrupar_perfis"),
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),
     ("modelo.parametros_visualizacao", lambda j: j.editar_parametros_planta()),
     ("fundacoes.calcular_bloco", "calcular_bloco_selecionado"),  # Q.8b1

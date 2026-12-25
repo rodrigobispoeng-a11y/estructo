@@ -36,6 +36,19 @@ def test_viga_que_acaba_no_pilar_nao_corta_a_linha_e_ganha_no():
     assert tipos.count("grelha_viga") == 2 and tipos.count("grelha_laje") == 2
 
 
+def test_com_outra_viga_passando_a_linha_para_nas_faces():
+    """TRANS-5, FOR0005M.GRE: no P13 a V7 acaba em cima da V2, que passa, e a linha que cruza a V7 dentro do pilar tem G11 nas duas faces. Aqui a V6
+    passa em y = 1,20 e a V5 acaba nela: as linhas y = 1,05 e y = 1,40, ao longo da V6, batem ou na V5 ou na faixa da V6."""
+    proj, ed, cob, _laje, p5 = _montar()
+    cob.vigas[-1] = el.Viga("V5", b=0.10, h=0.50, pontos=[(2.22, 0.0), (2.22, 1.20)])
+    cob.vigas.append(el.Viga("V6", b=0.10, h=0.50, pontos=[(0.0, 1.20), (4.0, 1.20)]))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    com_g11 = {v.no for v in _apoios_da_laje(s, p5)}
+    assert _unico(s, 1.80, 1.05).id in com_g11 and _unico(s, 2.30, 1.05).id in com_g11
+    assert not [n for n in s.nos if abs(n.x - 2.22) < 1e-6 and abs(n.y - 1.05) < 1e-6]
+
+
 def test_nervura_larga_dividida_nas_bordas_dos_furos():
     """Bordas de furos em y = 23,202, 23,402, 23,502 e 23,602 dentro da faixa de 22,892 a 23,662: cinco tiras em toda a extensão."""
     self = g._Gerador.__new__(g._Gerador)

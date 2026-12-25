@@ -1015,7 +1015,8 @@ class _Gerador:
                         # OBRA-8): o trecho da face ao apoio
                         self.__dict__.setdefault("_vigas_pela_face", {}).setdefault(pilar.id, []).append(
                             (v, eixo, s0 if s > s1 else s1, s, no))
-                    elif indep and s1 - s0 > pg.TOL and (s0 <= pg.TOL) != (s1 >= total - pg.TOL):
+                    elif indep and s1 - s0 > pg.TOL and (s0 <= pg.TOL) != (s1 >= total - pg.TOL) and \
+                            not self._viga_passa_pelo_pilar(poli):
                         # D-3016: a viga que acaba dentro do pilar é flexível do apoio à face por onde ela entra
                         borda = s1 if s0 <= pg.TOL else s0
                         if abs(borda - s) > pg.TOL:
@@ -4277,7 +4278,8 @@ class _Gerador:
                 _vigas, indep, _molas = self.modo_apoio(pilar)
                 na_malha = False
                 # D-3016: a linha junto do eixo da viga que acaba no pilar também atravessa (y = 23,732 no P1 e no P2 da OBRA-7)
-                vigas_que_acabam = {None} | {x[4] for x in getattr(self, "_vigas_pela_face", {}).get(pilar.id, ())}
+                vigas_que_acabam = {None} if self._viga_passa_pelo_pilar(poli) else \
+                    {None} | {x[4] for x in getattr(self, "_vigas_pela_face", {}).get(pilar.id, ())}
                 if indep and self._regra_do_centroide(laje, poli) and self.no_centroide_sem_viga(pilar, poli):
                     indep = False
                 if indep and d is not None and (self._regra_do_centroide(laje, poli) or
@@ -4424,6 +4426,8 @@ class _Gerador:
         D-3016 (FOR0014M.GRE da OBRA-7, TQS V26: 21 linhas no P1, P2, P17 e P18): a viga que ACABA dentro do pilar não corta a
         linha, e basta a laje passar da face oposta (9 mm no P1, y = 22,822). Ela é flexível do apoio à face e ganha nó em cada
         linha que a cruza (V601 no P1: apoio em x = 25,835 e nó em 25,885, na faixa maciça).
+        Só onde nenhuma outra viga PASSA pelo pilar: na TRANS-5 (FOR0005M.GRE, P12, P13 e P14) a V6, a V7 e a V8 acabam no pilar em cima da
+        V2, que segue, e a linha y = 11,90 para nas duas faces, com o G11.
         Saída: além da face oposta, laje desta planta (fora de furo e abertura) e fora da faixa das vigas que não acabam no pilar.
         Só no pilar com viga desta planta (os dois casos medidos): o pilar sem viga segue a D-1070 no meio da laje e o
         G11 na borda (pilar de borda de laje lisa atravessado pela linha paralela à borda: não medido)."""
@@ -4446,7 +4450,9 @@ class _Gerador:
             return True
         t_a, t_b = sorted((0.0, corda))
         na_viga = self._linha_na_viga(q, u)
-        acaba = lambda eixo: any(pg.ponto_no_poligono(e, poli) != pg.FORA for e in (eixo[0], eixo[-1]))    # noqa: E731
+        passa = self._viga_passa_pelo_pilar(poli)
+        saida = 0.05 if passa else SAIDA_DO_PILAR
+        acaba = lambda eixo: not passa and any(pg.ponto_no_poligono(e, poli) != pg.FORA for e in (eixo[0], eixo[-1]))    # noqa: E731
         for _v, _r, eixo_v, fx in self.faixas:      # viga dentro do pilar cortando a linha (P29 × y = 11,55): G11
             if acaba(eixo_v):                       # D-3016: a que acaba no pilar não corta
                 continue
@@ -4455,7 +4461,7 @@ class _Gerador:
                     continue
                 if any(min(t1, t_b) - max(t0, t_a) > pg.TOL for t0, t1 in _dentro(q, u, f, borda=False)):
                     return False
-        fora = (q[0] + (corda + lado * SAIDA_DO_PILAR) * u[0], q[1] + (corda + lado * SAIDA_DO_PILAR) * u[1])
+        fora = (q[0] + (corda + lado * saida) * u[0], q[1] + (corda + lado * saida) * u[1])
         if pg.ponto_no_poligono(fora, poli) != pg.FORA:
             return False
         # D-2122: a linha da nervurada que corre dentro da viga (D-2121) atravessa o pilar como a da maciça
@@ -4480,6 +4486,18 @@ class _Gerador:
             return pg.ponto_no_poligono((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), poli) != pg.FORA
         return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL and not (acaba(eixo) and no_pilar(a, b))
                        for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL)
+
+    def _viga_passa_pelo_pilar(self, poli) -> bool:
+        """D-3016: alguma viga da planta entra e sai do pilar `poli` (as duas pontas do eixo fora dele)."""
+        for _v, _r, eixo in self.vigas:
+            if any(pg.ponto_no_poligono(e, poli) != pg.FORA for e in (eixo[0], eixo[-1])):
+                continue
+            for a, b in zip(eixo, eixo[1:]):
+                L = math.dist(a, b)
+                if L > pg.TOL and any(t1 - t0 > pg.TOL for t0, t1 in _dentro(a, ((b[0] - a[0]) / L, (b[1] - a[1]) / L), poli, borda=True,
+                                                                             lim=(0.0, L))):
+                    return True
+        return False
 
     def _viga_logo_alem_do_pilar(self, q, u, corda, lado) -> bool:
         """D-1975 (hipótese medida num par, OBRA-9, Superior, P26 circular de 40 cm; FOR0004MSE.GRE do TQS V22): a linha

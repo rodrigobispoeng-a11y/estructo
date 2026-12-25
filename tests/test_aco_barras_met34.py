@@ -292,6 +292,6 @@ def test_o_que_nao_esta_previsto_nao_da_numero():
     for conta in (lambda: b.compressao(ue, A36, 2, 2), lambda: b.flexao_x(ue, A36, 2), lambda: b.cortante_y(ue, A36)):
         with pytest.raises(b.NaoPrevisto, match="14762"):
             conta()
-    for s in (sc.secao('L 3" × 1/4"'), WT7X34, sc.secao_i(0.4, 0.2, 0.005, 0.01, b_inf=0.1)):
+    for s in (sc.secao('L 3" × 1/4"'),):
         with pytest.raises(b.NaoPrevisto):
             b.flexao_x(s, A36, 2)

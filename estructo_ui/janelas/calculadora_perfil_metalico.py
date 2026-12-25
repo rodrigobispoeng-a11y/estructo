@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.aco import barra_carregada as bc
 from estructo.aco.materiais import ACOS
-from estructo.aco.secoes import SecaoAco, secao
+from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
 from estructo_ui import tema
 from estructo_ui.entrada import CampoSegmentado
@@ -65,7 +65,8 @@ from estructo_ui.janelas.croqui_perfil_metalico import (
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
 
 AUTOMATICO = "automático"
-ACO_DA_FAMILIA = {pf.U_LAMINADO: "ASTM A36", pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular"}
+ACO_DA_FAMILIA = {pf.U_LAMINADO: "ASTM A36", bc.DUPLA_CANTONEIRA: "ASTM A36",
+                  pf.TUBO_RETANGULAR: "NBR 8261 C quadrado e retangular", pf.TUBO_CIRCULAR: "NBR 8261 C circular"}
 ACAO_LINHAS = (("permanente", "Permanente G"), ("variavel", "Variável Q"), ("vento", "Vento V"))
 APROVEITAMENTO = Qt.ItemDataRole.UserRole + 1
 
@@ -184,6 +185,18 @@ class CalculadoraPerfilMetalico(QWidget):
         self.altura_max.setSpecialValueText("sem limite")
         self.altura_max.setToolTip("Maior altura que «Achar o mais leve» pode escolher")
 
+        self.afastamento = campo_numero(0.0, 50.0, d.afastamento * 1000, 1, "mm")
+        self.afastamento.setToolTip("Espessura da chapa de ligação entre as duas cantoneiras")
+        self.ligacoes = QSpinBox()
+        self.ligacoes.setRange(-1, bc.LIGACOES_MAXIMAS)
+        self.ligacoes.setValue(-1)
+        self.ligacoes.setSpecialValueText(AUTOMATICO)
+        self.ligacoes.setToolTip("Chapas que ligam as duas cantoneiras entre as pontas, igualmente espaçadas. Automático: o menor número que atende "
+                                 "à norma")
+        self.aperto_normal = QCheckBox("Ligações com parafusos sem protensão")
+        self.aperto_normal.setToolTip("Aperto normal: a flambagem no plano das mesas perde mais rigidez do que com solda ou protensão")
+        self.so_dupla = (self.afastamento, self.ligacoes, self.aperto_normal)
+
         self.esquema = QComboBox()
         self.esquema.addItems(bc.ESQUEMAS)
         self.vao = campo_numero(0.1, 60.0, d.vao, 2, "m")
@@ -239,6 +252,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.secoes = {
             "Perfil": secao_formulario("Perfil", "I", (
                 ("Nome da barra", self.nome), ("Família", self.familia), ("Perfil", self.perfil), ("Aço", self.aco),
+                ("Afastamento entre elas", self.afastamento), ("Ligações intermediárias", self.ligacoes), (None, self.aperto_normal),
                 ("Procurar o mais leve em", self.busca), ("Altura máxima", self.altura_max))),
             "Barra": secao_formulario("Barra", "↔", (
                 ("Apoios", self.esquema), ("Vão ou comprimento", self.vao), ("Travamentos laterais", self.travamentos),
@@ -328,12 +342,17 @@ class CalculadoraPerfilMetalico(QWidget):
         ld.addWidget(self.avisos)
         return direita
 
+    def _mostrar_campos_da_familia(self) -> None:
+        form = self.secoes["Perfil"].layout_conteudo.itemAt(0).layout()
+        for w in self.so_dupla:
+            form.setRowVisible(w, self.familia.currentText() == bc.DUPLA_CANTONEIRA)
+
     def _ligar(self, entrada: QWidget) -> None:
-        for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos):
+        for w in (*entrada.findChildren(QDoubleSpinBox), self.travamentos, self.ligacoes):
             w.valueChanged.connect(self._entrada_mudou)
         for w in (self.perfil, self.aco, self.esquema, self.uso, self.servico, self.ocupacao):
             w.currentIndexChanged.connect(self._entrada_mudou)
-        for w in (self.mesa_contida, self.peso_proprio):
+        for w in (self.mesa_contida, self.peso_proprio, self.aperto_normal):
             w.toggled.connect(self._entrada_mudou)
         self.familia.currentIndexChanged.connect(self._familia_mudou)
         self.nome.textChanged.connect(self._entrada_mudou)
@@ -354,7 +373,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self._entrada_mudou()
 
     def escolher_perfil(self, nome: str) -> None:
-        familia = pf.perfil(nome).familia
+        familia = bc.perfil(nome).familia
         if familia != self.familia.currentText():
             self.familia.blockSignals(True)
             self.familia.setCurrentText(familia)
@@ -392,9 +411,12 @@ class CalculadoraPerfilMetalico(QWidget):
             permanente=g, variavel=q, vento=v, peso_proprio=self.peso_proprio.isChecked(), gama_pp=self.gama_pp.value(),
             gama_g=self.gama_g.value(), gama_q=self.gama_q.value(), gama_v=self.gama_v.value(), psi=self.ocupacao.currentData(),
             servico=self.servico.currentText(), limite_flecha=self.uso.currentData(), contraflecha=self.contraflecha.value() / 1000,
-            area_liquida=self.area_liquida.value() / 100, kx=self.kx.value() or None, ky=self.ky.value() or None)
+            area_liquida=self.area_liquida.value() / 100, kx=self.kx.value() or None, ky=self.ky.value() or None,
+            afastamento=self.afastamento.value() / 1000, ligacoes=None if self.ligacoes.value() < 0 else self.ligacoes.value(),
+            aperto_normal=self.aperto_normal.isChecked())
 
     def _entrada_mudou(self, *_args) -> None:
+        self._mostrar_campos_da_familia()
         marcar_desatualizado(self.estado)
         try:
             d = self.dados()
@@ -404,7 +426,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.erro.setText("")
         self.croqui.definir(d)
         self.barra.definir(d)
-        self._propriedades(secao(d.perfil))
+        self._propriedades(bc.secao_da_barra(d.perfil, d.afastamento))
 
     # --- cálculo -----------------------------------------------------------------------------------------------------
     def calcular(self) -> bool:

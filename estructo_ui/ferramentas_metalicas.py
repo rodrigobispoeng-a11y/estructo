@@ -1,0 +1,32 @@
+"""O que sai da ribbon no edifício metálico (MET.20a, pedido do Eng. Rodrigo de 25/12/2026: «apenas ferramentas de
+estruturas metálicas ficam habilitadas»). Sem Qt.
+
+Ficam o lançamento de barras, as lajes (que recebem e distribuem a carga), as cargas, a cobertura, as fundações de
+concreto e a documentação (D-3070). Comando novo aparece no edifício metálico até ser posto aqui.
+"""
+from __future__ import annotations
+
+FORA_IDS = frozenset({
+    # Modelo: consolos, ligações do concreto, escada, enchimentos e capitéis
+    "vigas.furos", "vigas.consolo", "vigas.familias_consolo", "vigas.ligacao_9062",
+    "lajes.furo_capa", "lajes.escada", "lajes.rampa", "lajes.enchimentos", "lajes.catalogo_vigotas",
+    "lajes.distribuir_nervuras", "lajes.inserir_cubeta", "lajes.vigotas_justapostas", "lajes.apagar_enchimentos",
+    "lajes.capiteis", "lajes.capitel_poligonal", "lajes.nervuras", "lajes.copiar_nervuras",
+    # Análise e armaduras
+    "analise.nlfg", "armaduras.escada",
+    # Calculadoras de elementos de concreto (as de fundação e contenção ficam)
+    "calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.laje", "calculadora.furo_viga",
+    "calculadora.consolo", "calculadora.ligacao", "calculadora.puncao", "calculadora.escada",
+    "calculadora.escada_especial", "calculadora.reservatorio", "calculadora.viga_protendida",
+    "calculadora.laje_protendida",
+    # TQS: a ponte só conhece barra de concreto (MET.21); importar uma obra cria outro edifício e fica
+    "bim.conferir_tqs", "bim.levar_tqs_editor", "bim.promover_tqs", "bim.enviar_tqs", "bim.trazer_tqs",
+    "bim.atualizar_original_tqs", "bim.conferir_montagem_tqs", "bim.comparar_tqs",
+})
+FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensionamento.lajes.",
+                 "dimensionamento.outros.", "dimensionamento.protensao.", "protensao.", "protensao_isolada.", "piscinas.")
+
+
+def fora(ids) -> frozenset[str]:
+    """Dos comandos `ids`, os que saem no edifício metálico."""
+    return frozenset(i for i in ids if i in FORA_IDS or i.startswith(FORA_PREFIXOS))

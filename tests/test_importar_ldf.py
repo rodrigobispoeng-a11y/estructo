@@ -596,6 +596,7 @@ def test_buraco_do_ldf_vira_furo_na_laje():
     (f1,) = pav.aberturas
     lt1 = next(lj for lj in pav.lajes if lj.nome == "LT1")
     assert (f1.nome, f1.tipo, f1.laje_id) == ("F1", "Furo em laje", lt1.id)
+    assert not f1.pelos_nos                                      # D-2934: por coordenadas, as bordas dividem a malha da nervurada
     assert sorted((round(x, 6), round(y, 6)) for x, y in f1.contorno) == [(1.0, 0.5), (1.0, 0.9), (1.2, 0.5),
                                                                           (1.2, 0.9)]
     assert any("fora das lajes" in a for a in avisos)
@@ -617,6 +618,7 @@ def test_buraco_pelos_nos_da_geometria_vira_furo_na_laje():
     pav = _pav(e, "Topo")
     (f1,) = pav.aberturas
     assert f1.laje_id == next(lj for lj in pav.lajes if lj.nome == "LT1").id
+    assert f1.pelos_nos                                          # D-2934: o buraco fictício não divide a malha
 
 
 def test_buraco_ficticio_recorta_a_laje_de_fora_e_nao_a_de_dentro():
@@ -733,3 +735,47 @@ def test_dsc_1_vira_inercia_a_torcao_aproximada_d1553():
     assert [len(r) for r in lc.faixas_torcao] == [4, 4]            # fechamento repetido fora
     assert lc.faixas_torcao[1][2] == pytest.approx((0.19, 1.20))     # relativas ao 1.º vértice
     assert por_nome["PH"].lances[0].faixas_torcao is None
+
+
+def _lt2_com_blocos(dn: float, bloco: float, passo: float):
+    """A LT2 do TOPO (4 m em y, de 2,5 a 5,0 m em x) com o NERV «LN 12,5; DN `dn`; LS 17,5» e 3 × 3 blocos lançados."""
+    blocos = "".join(f"VNERV {280.0 + i * passo:.1f}, {80.0 + j * passo:.1f} ANG 0.0 ESX {bloco:.1f} ESY {bloco:.1f} NVD 208\n"
+                     for i in range(3) for j in range(3))
+    velho = "VNERV 375.0, 200.0 ANG 0.0 ESX 60.0 ESY 60.0 NVD 208\n"
+    assert velho in TOPO
+    texto = TOPO.replace(velho, blocos)
+    for d in ("X", "Y"):
+        texto = texto.replace(f"LN{d} 6.00 DN{d} 60.00 LS{d} 10.00", f"LN{d} 12.50 DN{d} {dn:.2f} LS{d} 17.50")
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, _ = edificio_de_ldf("Teste", plantas, 25.0)
+    return next(lj for lj in _pav(e, "Topo").lajes if lj.nome == "LT2").nervura
+
+
+@pytest.mark.parametrize("bloco, passo, intereixo, inteiros", [
+    (47.0, 62.0, 0.62, 9),       # OBRA-7: o bloco lançado (47) e o passo (62) fecham com a nervura de 15 = (12,5 + 17,5)/2
+    (46.0, 61.0, 0.61, 9),       # NERV e blocos iguais: nada muda
+    (47.0, 61.0, 0.61, 0),       # medida e passo que não fecham (47 + 15 ≠ 61): fica o NERV, os vazios com a medida deles
+])
+def test_intereixo_da_nervurada_pelos_blocos_lancados(bloco, passo, intereixo, inteiros):
+    """D-2933. Oráculo: LDF e FOR0010MSE.GRE do TQS V22 da OBRA-7 (conferidos à mão): NERV com DNX = 46 (intereixo
+    12,5/2 + 46 + 17,5/2 = 61 cm), VNERV de 47 × 47 a cada 62 cm, e a malha do .GRE com as linhas de nervura a cada 0,62 m,
+    larguras de 0,15 (nervura) e 0,47 (maciço)."""
+    n = _lt2_com_blocos(46.0, bloco, passo)
+    f = n.forma
+    assert (f.intereixo_x, f.intereixo_y) == pytest.approx((intereixo, intereixo))
+    # nervura de 12,5 embaixo e 17,5 em cima nas duas leituras
+    assert f.intereixo_x - f.vazio_inferior_x == pytest.approx(0.125)
+    assert f.intereixo_x - f.vazio_superior_x == pytest.approx(0.175)
+    assert len(n.vazios) == 9 and sum(1 for v in n.vazios if not v.medida_x and not v.medida_y) == inteiros
+
+
+def test_marca_de_transicao_do_ldf():
+    """D-2994: «TRANSIC» nas dimensões (V1, V5, V6 e V8 da TRANS-5) é a viga de transição «sim» do TQS, «Sempre» no Estructo; sem a
+    marca, pela geometria."""
+    base = "VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00"
+    assert base in TOPO_DESNIVEL
+    for texto, esperado in ((TOPO_DESNIVEL, "Pela geometria"),
+                            (TOPO_DESNIVEL.replace(base, "VD1 S1 15.0/40.0 TRANSIC VOL 21844.00 1310640.00"), "Sempre")):
+        e, _avisos = edificio_de_ldf("T", _plantas(texto), 25.0)
+        assert next(v for p in e.pavimentos for v in p.vigas if v.nome == "VD1").transicao == esperado

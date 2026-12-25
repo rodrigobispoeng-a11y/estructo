@@ -1539,6 +1539,9 @@ class Abertura:
     # pedido do Eng. Rodrigo (13/11/2026 14h37, Cuiabá): o shaft tem faixa maciça e nervuras em volta e tira os
     # enchimentos; o furo em laje (passagem pequena) não interfere na distribuição
     tipo: str = "Shaft"
+    # D-2934: contorno pelos nós da planta (o «buraco fictício» do TQS, laje dentro de laje: o poço do pilar-parede); interrompe a
+    # grelha como os outros, mas as bordas dele não dividem as tiras da nervurada
+    pelos_nos: bool = False
 
 
 TIPOS_ABERTURA = ("Shaft", "Furo em laje")

@@ -5,6 +5,8 @@ A mesma janela do editor de armaduras (arquivo, desfazer, escala, níveis, captu
 propriedades e a lista lateral da fabricação no lugar das de ferros. O editor do concreto não muda."""
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QInputDialog, QLabel, QLineEdit, QListWidgetItem, QPushButton
 
@@ -200,6 +202,11 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         if not getattr(self, "descartar_pedido", False) and self.vista.doc.aplicacao != self.original.aplicacao:
             campos["aplicacao"] = self.vista.doc.aplicacao
         return campos
+
+    def _mostrar_escala_do_detalhe(self) -> None:
+        """A linha de cima também mostra a escala trocada aqui (MET.28b)."""
+        super()._mostrar_escala_do_detalhe()
+        self.estado.setText(re.sub(r", escala 1:\d+ •", f", escala 1:{int(self.vista.doc.escala)} •", self.estado.text()))
 
     # --- a lista das peças no lugar da conferência dos ferros -------------------------------------------------------
     def _conferir(self) -> None:

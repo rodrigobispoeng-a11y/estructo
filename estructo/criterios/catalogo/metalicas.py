@@ -47,6 +47,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),
     _escolha("escala_viga", "escala dos conjuntos de viga, a maior", "5", ("5", "10", "15", "20", "25")),
+    _escolha("escala_ligacao", "escala dos detalhes de ligação", "10", ("2", "5", "10", "15", "20", "25")),
+    _escolha("escala_base", "escala dos detalhes de base", "20", ("5", "10", "15", "20", "25")),
     _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
              ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
     _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),

@@ -144,8 +144,8 @@ class JanelaOtimizarPerfis(QDialog):
                 celula = QTableWidgetItem(texto)
                 if c in (3, 5, 6, 7):
                     celula.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if c in (3, 5) and (v := g.antes if c == 3 else g.depois) is not None and v > 1.0 + 1e-6:
-                    celula.setForeground(QColor(CORES.vermelho))
+                if c in (3, 5) and (v := g.antes if c == 3 else g.depois) is not None:
+                    celula.setForeground(QColor(CORES.vermelho if v > 1.0 + 1e-6 else CORES.verde_ok))
                 if c == 4 and g.muda:
                     fonte = celula.font()
                     fonte.setBold(True)

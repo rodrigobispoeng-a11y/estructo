@@ -313,3 +313,58 @@ def test_a_cota_e_a_descricao_da_chapa_dizem_a_mesma_medida():
     g = lt.montar(p)
     lados = de.posicoes(g)[0].medidas.split(" x ")[1:]
     assert set(lados) <= set(textos(de.documento(resultado(g), "", {})))
+
+
+def _apoiada(tipo: str, apoio: str) -> lt.Parametros:
+    p = lt.sugerir(tipo, VIGA, lt.Barra("Viga de apoio", se.secao("W 410 × 60,0"), ACO) if apoio == lt.VIGA else PILAR, apoio=apoio)
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}
+    return p
+
+
+@pytest.mark.parametrize("tipo, apoio", [(t, a) for t, onde in lt.APOIOS_DO_TIPO.items() for a in onde if a != lt.MESA and t != lt.TRELICA])
+def test_apoios_novos_saem_sem_texto_sobreposto(tipo, apoio):
+    p = _apoiada(tipo, apoio)
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    assert not _sobrepostos(doc)
+    assert f"{p.pilar.nome}: {p.pilar.secao.nome.replace(' × ', ' x ')}" in textos(doc)
+
+
+def test_furacao_da_viga_recortada_mostra_e_cota_o_recorte():
+    """Recorte de 25 mm por 100 da face da alma, com 10 de folga: 90 a partir da ponta. O primeiro furo fica a 155 − 90 − 25 = 40 da borda recortada."""
+    p = _apoiada(lt.CHAPA_SIMPLES, lt.VIGA)
+    g = lt.montar(p)
+    (_, f), = de.pontas_furadas(g)
+    recorte = de._cantos_do_recorte(f.contorno, (0, 0, f.largura, f.altura))
+    assert recorte == [pytest.approx((0.090, 0.310 - 0.025), abs=2e-4)]
+    assert f.altura - 0.025 - max(y for _, y, _ in f.furos) == pytest.approx(0.040, abs=2e-4)
+    assert {"25", "40", "90", "310"} <= set(textos(de.documento(resultado(g), "LM1")))
+
+
+def test_barra_de_uma_peca_e_u_de_duas_filas_no_detalhe():
+    p = lt.sugerir(lt.TRELICA, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(f"D{a}", se.secao('U 6" × 12,20'), ACO), a, pecas=1) for a in (45, -45)])
+    p.casos = {"ELU 1": (60.0, -60.0)}
+    assert de.perfis_dos(p)["D45"] == 'U 6" × 12,20'
+    g = lt.montar(p)
+    assert [len(q) for q in de.folha(g, g.peca(lt.CHAPA_DE_NO)).filas] == [2, 2, 2, 2]
+    doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
+    assert not _sobrepostos(doc) and 'D45: U 6" x 12,20' in textos(doc)
+
+
+def test_corte_da_viga_mais_alta_que_a_de_apoio_cota_so_o_que_mostra():
+    """W 410 em W 310, topos iguais: a mesa de baixo sai no recorte. Sobram as cotas da chapa e da altura do apoio, 310."""
+    p = lt.sugerir(lt.CHAPA_SIMPLES, lt.Barra("Viga", se.secao("W 410 × 60,0"), ACO), lt.Barra("Viga de apoio", VIGA.secao, ACO), apoio=lt.VIGA)
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    assert not _sobrepostos(doc) and "407" not in textos(doc)[:textos(doc).index("CORTE A-A")] and "310" in textos(doc)
+
+
+def test_embaixo_da_chapa_so_o_numero_e_a_escala():
+    """Medidas, aço e furos de cada chapa saem na lista; a furação da barra, que não está nela, segue com o título."""
+    p = lt.sugerir(lt.CHAPA_SIMPLES, VIGA, PILAR)
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}
+    g = lt.montar(p)
+    t = textos(de.documento(resultado(g), "LM1", de.perfis_dos(p)))
+    chapa = de.lista_de_materiais(g)[0]
+    assert chapa.furos == f"{len(p.furos.posicoes)} furos ø 20,6"
+    assert t.count("P1") == 2 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # chamada e lista; lista e furação da alma
+    assert not any(x.startswith("P1 ") or x.startswith("1x ") for x in t) and "FURAÇÃO: alma (Viga)" in t

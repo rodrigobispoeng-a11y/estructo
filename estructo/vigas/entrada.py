@@ -172,6 +172,8 @@ class VigaEntrada:
     peca: SecaoDaPeca | None = None           # PRE.6d
     # D-2988: m, o pedaço livre de até este comprimento além do pilar da ponta não conta como balanço na mesa (`vao_extremo`)
     ponta_curta: float = 0.0
+    # D-3153: a mesa de baixo da viga invertida (laje maciça no fundo), no formato de `mesas`; vazio = não há
+    mesas_inf: tuple = ()
 
     def alma(self, b: float) -> float:
         """m, a largura que resiste: a caixa `b` ou a alma da peça pré-moldada."""
@@ -226,8 +228,8 @@ class VigaEntrada:
             memo[chave] = self._mesa_em(s)
         return memo[chave]
 
-    def _mesa_em(self, s: float) -> tuple[float, float, float] | None:
-        t = min(self.mesas, key=lambda m: 0.0 if m[0] - 1e-9 <= s <= m[1] + 1e-9 else min(abs(s - m[0]), abs(s - m[1])))
+    def _mesa_em(self, s: float, mesas: tuple | None = None) -> tuple[float, float, float] | None:
+        t = min(self.mesas if mesas is None else mesas, key=lambda m: 0.0 if m[0] - 1e-9 <= s <= m[1] + 1e-9 else min(abs(s - m[0]), abs(s - m[1])))
         _s0, _s1, be, he, bd, hd = t
         abas = [(b, hf) for b, hf in ((be, he), (bd, hd)) if b > 1e-9 and hf > 1e-9]
         if not abas:
@@ -254,6 +256,26 @@ class VigaEntrada:
             return None
         abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
         return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
+
+    def mesa_inf_vao(self, v) -> tuple[float, float, float] | None:
+        """D-3153: (abas, hf, maior aba) da mesa de baixo do vão `v`: a menor dos trechos e a maior aba (18.3.7); None se um deles não a tem."""
+        if not self.mesas_inf:
+            return None
+        lidas = [self._mesa_em(0.5 * (max(m[0], v.s0) + min(m[1], v.s1)), self.mesas_inf) for m in self.mesas_inf
+                 if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6]
+        if not lidas or any(x is None for x in lidas):
+            return None
+        return min(x[0] for x in lidas), min(x[1] for x in lidas), max(x[2] for x in lidas)
+
+    def vao_em(self, s: float):
+        """O vão ou balanço em `s`; dentro de um apoio, o do lado do centro em que `s` está."""
+        ap = next((a for a in self.apoios if a.s0 - 1e-9 <= s <= a.s1 + 1e-9), None)
+        if ap is not None:
+            esq, dir_ = (next((v for v in self.vaos if x(v) is ap), None) for x in (lambda v: v.apoio_dir, lambda v: v.apoio_esq))
+            v = (esq or dir_) if s <= 0.5 * (ap.s0 + ap.s1) else (dir_ or esq)
+            if v is not None:
+                return v
+        return min(self.vaos, key=lambda v: 0.0 if v.s0 - 1e-9 <= s <= v.s1 + 1e-9 else min(abs(s - v.s0), abs(s - v.s1)))
 
     def e_ponta_curta(self, v) -> bool:
         """D-2988: o balanço `v` é só o pedaço da viga além do pilar da ponta (até `ponta_curta`)?"""
@@ -1010,6 +1032,7 @@ def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
         secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes),
         desniveis=tuple((s0 * k, d) for s0, d in ent.desniveis), inclinacao=alfa, avisos=ent.avisos + (aviso,),
         mesas=tuple((m[0] * k, m[1] * k, *m[2:]) for m in ent.mesas),
+        mesas_inf=tuple((m[0] * k, m[1] * k, *m[2:]) for m in ent.mesas_inf),
         lajes_lado=tuple((t[0] * k, t[1] * k, *t[2:]) for t in ent.lajes_lado),
         pontas=tuple(p * k for p in ent.pontas))
 

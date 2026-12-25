@@ -294,10 +294,11 @@ class _Envio:
         from estructo.modelo import barras_metalicas as bm
         for b in self.e.barras_metalicas:
             pav = bm.pavimento_da_barra(self.e, b)
-            _x, largura, altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)
+            a, z = bm.eixo_montado(b)                    # MET.32: onde o perfil fica, não a linha
+            _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
             self.pecas.append({"id": f"{b.id}:{pav}:1", "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",
                                "pavimento": self.niveis.get((pav, 1), ""),
-                               **_aco(b.perfil, b.inicio, b.fim, altura, largura, self.catalogo, self.criterios)})
+                               **_aco(b.perfil, a, z, altura, largura, self.catalogo, self.criterios)})
 
 
 def _distancia(q, a, b) -> float:

@@ -2258,7 +2258,7 @@ class AtributosConsolo:
 
 def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
     """MET.20c: a barra de aço fora do pavimento (contraventamento, terça, banzo, viga inclinada)."""
-    from estructo.modelo.barras_metalicas import FUNCOES
+    from estructo.modelo.barras_metalicas import FUNCOES, NA_ALTURA, NO_PLANO
     pontas = [Propriedade(f"{ponta}_{k}", f"{texto}: {nome}", "Pontas", NUMERO, grandeza="comprimento", casas=3)
               for ponta, texto in (("inicio", "Início"), ("fim", "Fim")) for k, nome in enumerate(("X", "Y", "cota"))]
     return DescricaoObjeto("Barra metálica", "barra_metalica", (
@@ -2267,6 +2267,14 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
           for p in _propriedades_do_perfil(edificio, objetos)),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
+        Propriedade("pos_plano", "No plano", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NO_PLANO),            # MET.32
+                    ajuda="De que lado da linha fica o perfil, para quem olha do início para o fim. Na barra de prumo, em planta"),
+        Propriedade("pos_altura", "Na altura", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NA_ALTURA)),
+        *(Propriedade(c, rotulo, "Posição em relação à linha", NUMERO, grandeza="comprimento", casas=3, ajuda=ajuda) for c, rotulo, ajuda in (
+            ("desloc_lateral", "Deslocar para a direita", "Negativo, para a esquerda"),
+            ("desloc_altura", "Deslocar para cima", "Negativo, para baixo"),
+            ("ponta_inicio", "Passar do início", "Quanto o perfil passa da ponta da linha. Negativo, para antes dela"),
+            ("ponta_fim", "Passar do fim", "Quanto o perfil passa da ponta da linha. Negativo, para antes dela"))),
         *pontas,
         Propriedade("macro", "Macro", "Identificação", CALCULADO, calcular=lambda o: o.get("macro"),       # MET.20d
                     ajuda="A macro que criou a barra. Os parâmetros dela mudam na vista de trabalho, com um clique na barra"),
@@ -2294,7 +2302,7 @@ class AtributosBarraMetalica:
         return [b.nome for b in self.edificio.barras_metalicas]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
-        from estructo.modelo.barras_metalicas import massa
+        from estructo.modelo.barras_metalicas import comprimento_montado, massa
         from estructo.unidades import formatar_numero
         ponta, _, k = chave.partition("_")
         if ponta in ("inicio", "fim") and k.isdigit():
@@ -2302,7 +2310,7 @@ class AtributosBarraMetalica:
         if chave == "perfil_familia":
             return _familia_do_perfil(self)
         if chave == "comprimento":
-            return f"{formatar_numero(self.obj.comprimento, 3)} m"
+            return f"{formatar_numero(comprimento_montado(self.obj), 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
         if chave == "conjunto":
@@ -2319,9 +2327,10 @@ class AtributosBarraMetalica:
     @staticmethod
     def comando(edificio, objetos, alteracoes: dict):
         from estructo.modelo import comandos as cm
+        from estructo.modelo.barras_metalicas import POSICAO
         alterados = []
         for o in objetos:
-            campos = {c: v for c, v in alteracoes.items() if c in ("nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
+            campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
                                                                    "perfil", "carga_permanente", "carga_variavel")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])

@@ -107,8 +107,10 @@ class Trecho:
 
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
-    """A barra inteira ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem o que as ligações cortam (MET.28)."""
-    a, b = np.array(barra.inicio, float), np.array(barra.fim, float)
+    """A barra inteira, na posição dela em relação à linha (MET.32), ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem
+    o que as ligações cortam (MET.28)."""
+    from estructo.modelo.barras_metalicas import eixo_montado
+    a, b = (np.array(p, float) for p in eixo_montado(barra))
     if x is not None and x.desvios:
         a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
     L = float(np.linalg.norm(b - a))

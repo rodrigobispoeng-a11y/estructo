@@ -4,12 +4,14 @@ plastificação e o primeiro escoamento da barra torta (Perry-Robertson)."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from estructo.aco import barra_carregada as bc
 from estructo.aco import barras as ba
+from estructo.aco import caixao_dobrado as cx
 from estructo.aco import faixas_finitas as ff
 from estructo.aco import ligacoes as lg
 from estructo.aco import perfil_malha as pm
@@ -297,6 +299,204 @@ def test_verificar_junta_tudo_e_aceita_cancelar():
 
 
 def test_o_que_nao_cobre_avisa():
-    for k in ({"perfil": '2L 2.1/2" × 3/8"'}, {"esquema": bc.CONTINUA, "perfil": "Ze 200 × 75 × 20 × 2,00"}, {"perfil": "2Ue 200 × 75 × 25 × 2,65"}):
+    for k in ({"perfil": '2L 2.1/2" × 3/8"', "apoio": 0.05}, {"perfil": 'L 4" × 3/8"', "apoio": 0.05}):
         with pytest.raises(ba.NaoPrevisto):
             pf.Modelo(_dados(**k))
+
+
+# ------------------------------------------------------------------------------------------------ MET.24c: força que entra pela mesa
+def _travada(perfil, onde, **k):
+    d = _dados(perfil=perfil, travamentos=1, **k)
+    m, f, _, e = _analise(d, pf.Opcoes(ponto_da_carga=onde, finura=6))
+    return m, f, e, m.flambagem(e)
+
+
+def test_flambagem_da_alma_sob_a_carga_concentrada():
+    """Fcr = 0,9·kF·E·tw³/hw com kF = 6 + 2·(hw/a)² (EN 1993-1-5, 6.4 e figura 6.1), para a chapa simplesmente apoiada nas mesas."""
+    vao = 2.0
+    m, _, _, modos = _travada("VS 400 × 53", pm.SOBRE_A_ALMA, vao=vao, posicao_p=1.0, apoio_p=0.1, mesa_contida=True, variavel=bc.Carga(p=100.0))
+    s = m.secao
+    hw = s.h - 2 * s.tf
+    assert modos[0].tipo == pf.ENRUGAMENTO
+    assert 100 * modos[0].fator == pytest.approx(0.9 * (6 + 2 * (hw / vao) ** 2) * E * 1e3 * s.tw ** 3 / hw, rel=0.08)
+
+
+def test_enrugamento_no_perfil_soldado_fica_entre_a_formula_e_a_flambagem_elastica():
+    """NBR 8800:2024, 5.7.4.2-a e 5.7.3.2-a sem γa1, à mão: a alma enruga acima da fórmula e abaixo do dobro dela."""
+    m, f, e, modos = _travada("VS 400 × 53", pm.SOBRE_A_ALMA, vao=2.0, posicao_p=1.0, apoio_p=0.1, mesa_contida=True, variavel=bc.Carga(p=100.0))
+    s, fy = m.secao, 345e3
+    enruga = 0.66 * s.tw ** 2 * (1 + 3 * 0.1 / s.h * (s.tw / s.tf) ** 1.5) * math.sqrt(E * 1e3 * fy * s.tf / s.tw)
+    achado = 100 * m.colapso(f, modos, 2.0).fator * 1.10
+    assert enruga < achado < 1.4 * enruga and achado < 100 * modos[0].fator
+
+
+@pytest.mark.parametrize("no_apoio, menor, maior", [(False, 0.6, 1.0), (True, 0.7, 1.0)])
+def test_enrugamento_no_perfil_dobrado_contra_o_anexo_d(no_apoio, menor, maior):
+    """NBR 14762:2010, Anexo D, Ue com a mesa solta: Pn = α·t²·fy·(1 − αr·√(ri/t))·(1 + αc·√(c/t))·(1 − αh·√(h/t)), sem γ. A malha fica abaixo, a favor da
+    segurança (D-3191)."""
+    t, c, fy = 2.0, 50.0, 300.0
+    alfa, ar, ac, ah = (4.3, 0.14, 0.35, 0.02) if no_apoio else (15.8, 0.23, 0.14, 0.01)
+    pn = alfa * t ** 2 * fy * (1 - ar) * (1 + ac * math.sqrt(c / t)) * (1 - ah * math.sqrt((200 - 4 * t) / t)) / 1e3
+    k = {"apoio": 0.05} if no_apoio else {"apoio_p": 0.05}
+    m, f, e, modos = _travada("Ue 200 × 75 × 20 × 2,00", pm.SOBRE_A_ALMA, aco="NBR 6650 CF-30", vao=1.2, posicao_p=0.6, variavel=bc.Carga(p=20.0), **k)
+    assert modos[0].tipo == pf.ENRUGAMENTO
+    achado = m.colapso(f, modos, 0.8).fator * 1.10 * 20 / (2 if no_apoio else 1)
+    assert menor * pn < achado < maior * pn
+
+
+def test_mesa_apoiada_nao_engasta():
+    """A flecha da barra apoiada em 100 mm da mesa é a da biapoiada (Timoshenko)."""
+    d = _dados(perfil="VS 300 × 46", vao=6.0, apoio=0.1, variavel=bc.Carga(q=3.0))
+    m, f, u, _ = _analise(d, pf.Opcoes(finura=5))
+    s, x = m.secao, m.malha.x
+    w = -u.reshape(len(x), m.malha.ns, 6)[np.argmin(np.abs(x - 3.0)), 0, 2]
+    assert x[0] == pytest.approx(-0.05) and f.reshape(-1, 6)[:, 2].sum() == pytest.approx(-18.0)
+    assert w == pytest.approx(_flecha(bc.BIAPOIADA, 3.0, 6.0, E * s.ix * 1e3, G * s.tw * (s.h - s.tf) * 1e3), rel=0.03)
+
+
+# ------------------------------------------------------------------------------------------------ MET.24c: terça contínua
+def _reacoes(m, f, u):
+    r = ((m.K - m.extra) @ u - f).reshape(len(m.malha.x), -1, 6)[:, :, 2].sum(axis=1)
+    return [float(r[m.malha.secao(x)]) for x in m.apoios]
+
+
+def test_linha_corrida_de_tres_vaos_pela_tabela():
+    """q em três vãos iguais: 0,4·qL e 1,1·qL; com carga só nos extremos, 0,45·qL e 0,55·qL. Flecha do vão extremo carregado inteiro: 0,0069·qL⁴/EI."""
+    q, L = 1.5, 6.0
+    d = _dados(perfil="Cartola 100 × 80 × 20 × 2,00", aco="NBR 6650 CF-30", esquema=bc.CONTINUA, vao=L, variavel=bc.Carga(q=q))
+    m = pf.Modelo(d, pf.Opcoes(finura=4))
+    for acao, tabela in ((bc.Q, (0.4, 1.1, 1.1, 0.4)), ("Q(ímpares)", (0.45, 0.55, 0.55, 0.45))):
+        f = m.carga({acao: 1.0})
+        u = m.linear(f)
+        assert _reacoes(m, f, u) == pytest.approx([k * q * L for k in tabela], rel=0.01)
+        if acao == bc.Q:
+            alma = m.contorno.almas[0][0]
+            w = -u.reshape(len(m.malha.x), m.malha.ns, 6)[:, alma, 2]
+            assert w[m.malha.x < L].max() == pytest.approx(0.0069 * q * L ** 4 / (E * m.secao.ix * 1e3), rel=0.05)
+
+
+def test_no_transpasse_a_inercia_e_a_soma_dos_dois_perfis():
+    """Espessuras diferentes no vão extremo: área em cada trecho e reações iguais às da viga de inércia variável, montada aqui por integração."""
+    d = _dados(perfil="Ze 200 × 75 × 20 × 2,00", aco="NBR 6650 CF-30", esquema=bc.CONTINUA, numero_vaos=2, vao=5.0, transpasses=(0.4,) * 3,
+               variavel=bc.Carga(q=1.0))
+    m = pf.Modelo(d, pf.Opcoes(finura=4))
+    x = m.malha.nos[m.malha.quads[:, 0], 0]
+    larg, dx = m.malha.larguras[m.malha.tira], m.malha.nos[m.malha.quads[:, 1], 0] - x
+    def area(a, b):
+        k = (x >= a - 1e-9) & (x < b - 1e-9)
+        return (larg * dx * m.malha.espessura)[k].sum() / (b - a)
+    assert area(4.6, 5.4) == pytest.approx(2 * area(0.0, 4.6), rel=1e-6)
+    f = m.carga({bc.Q: 1.0})
+    # reação central pela flecha nula no apoio: ∫M·m/EI, com EI dobrado a 0,4 m do apoio
+    z = np.linspace(0, 5, 20001)
+    ei = np.where(z > 4.6, 2.0, 1.0)
+    central = np.trapezoid((5 * z - z * z / 2) * (z / 2) / ei, z) / np.trapezoid((z / 2) ** 2 / ei, z)
+    assert _reacoes(m, f, m.linear(f))[1] == pytest.approx(central, rel=0.01)
+
+
+def test_terca_de_muitos_vaos_nao_alonga_a_malha():
+    """Com o elemento muito comprido a flambagem das chapas sairia alta: a linha que não cabe é recusada."""
+    longa = _dados(perfil="Ze 150 × 60 × 20 × 2,00", esquema=bc.CONTINUA, vao=6.0, numero_vaos=8, transpasses=(0.3, 0.3, 0.3), variavel=bc.Carga(q=1.0))
+    with pytest.raises(pm.NaoPrevisto, match="menos vãos"):
+        pf.malha_da_barra(longa)
+    m = pf.malha_da_barra(replace(longa, numero_vaos=5))
+    assert np.diff(m.x).max() < 2.6 * 1.25 * 0.15 / 8 and not m.avisos
+
+
+@pytest.mark.parametrize("perfil", ['L 4" × 1/4"', '2L 4" × 1/4"', "TC 101,60 × 6,30"])
+def test_carga_que_assenta_na_cantoneira_e_no_tubo(perfil):
+    m, _, _, e = _analise(_dados(perfil=perfil, aco="ASTM A36", vao=0.4, posicao_p=0.2, apoio_p=0.05, variavel=bc.Carga(p=5.0)),
+                          pf.Opcoes(finura=5, ponto_da_carga=pm.SOBRE_A_ALMA))
+    assert all(k.fator > 1 for k in m.flambagem(e))
+
+
+@pytest.mark.parametrize("ponto", pm.PONTOS_DA_CARGA)
+def test_dupla_cantoneira_com_a_carga_em_cada_ponto_da_secao(ponto):
+    """A carga no plano de simetria não torce: nos quatro pontos, a flecha do meio é 5·q·L⁴/(384·E·I), mais o cisalhamento."""
+    L, q = 2.0, 1.0
+    m, _, u, _ = _analise(_dados(perfil='2L 3" × 1/4"', aco="ASTM A36", vao=L, ligacoes=5, variavel=bc.Carga(q=q)), pf.Opcoes(finura=5, ponto_da_carga=ponto))
+    meio = u.reshape(-1, 6)[m.malha.nos_da_secao(m.malha.secao(L / 2))]
+    assert -meio[:, 2].mean() == pytest.approx(5 * q * L ** 4 / (384 * E * 1000 * m.secao.ix), rel=0.05)
+    assert np.abs(meio[:, 1].mean()) < 0.01 * np.abs(meio[:, 2].mean())
+
+
+def test_carga_na_ponta_do_balanco_assenta_inteira():
+    d = _dados(perfil="Ue 200 × 75 × 20 × 2,00", aco="NBR 6650 CF-30", esquema=bc.BALANCO, vao=1.0, posicao_p=1.0, apoio_p=0.1, variavel=bc.Carga(p=2.0))
+    m = pf.Modelo(d, pf.Opcoes(finura=5, ponto_da_carga=pm.SOBRE_A_ALMA))
+    f = m.acoes[bc.Q].reshape(-1, 6)[:, 2]
+    assert -f.sum() == pytest.approx(2.0) and -f @ m.malha.nos[:, 0] == pytest.approx(2.0 * 1.0)
+
+
+# ------------------------------------------------------------------------------------------------ MET.24c: dupla cantoneira
+def test_dupla_cantoneira_flamba_inteira_ou_um_perfil_de_cada_vez():
+    """Bem ligada, a força de Euler do conjunto; ligada só nas pontas, um perfil sozinho entre rotulado (K = 1) e engastado (K = 0,5) no menor raio."""
+    nome, L, n = '2L 3" × 1/4"', 2.5, 100.0
+    achado = {}
+    for ligacoes in (0, 5):
+        m, _, _, e = _analise(_dados(perfil=nome, aco="ASTM A36", vao=L, ligacoes=ligacoes, variavel=bc.Carga(n=n)), pf.Opcoes(finura=5))
+        achado[ligacoes] = m.flambagem(e)[0]
+        assert len(m.malha.ligados) == ligacoes + 2 and m.malha.area == pytest.approx(m.secao.area, rel=0.01)
+    s = m.secao
+    euler = math.pi ** 2 * E * s.ix * 1e3 / L ** 2
+    um = math.pi ** 2 * E * s.area * s.rmin_componente ** 2 * 1e3 / L ** 2
+    assert achado[5].tipo == pf.FLEXAO and n * achado[5].fator == pytest.approx(euler, rel=0.03)
+    assert achado[0].tipo == pf.COMPONENTE and um < n * achado[0].fator < 4 * um
+
+
+# ------------------------------------------------------------------------------------------------ MET.24c: caixão e a solda dele
+@pytest.mark.parametrize("perfil", ["2U 150 × 50 × 3,00", "2Ue 150 × 60 × 20 × 2,65"])
+@pytest.mark.parametrize("continua", [True, False])
+def test_forca_na_junta_do_caixao_pela_formula_de_jourawski(perfil, continua):
+    """Carga no plano das mesas, no centro: em cada junta passa metade de V·Q/I, com Q de um dos dois perfis. Na intermitente, cada cordão junta o fluxo do
+    trecho dele; somadas da ponta ao meio do vão, as duas dão a força normal de um perfil, M·Q/I."""
+    q, L = 5.0, 3.0
+    m, _, u, _ = _analise(_dados(perfil=perfil, aco="NBR 6650 CF-30", vao=L, solda_continua=continua, variavel=bc.Carga(qx=q)), pf.Opcoes(finura=5))
+    s, x = m.secao, m.malha.x
+    um = bc.secao_da_barra(perfil[1:])
+    Q = um.area * (s.b / 2 - um.xg)
+    assert m.malha.area == pytest.approx(s.area, rel=0.015)
+    junta = m.forcas_na_junta(u)
+    metade = x < L / 2 - 1e-6
+    for k in (0, 1):
+        assert abs(junta[k, metade, 0].sum()) == pytest.approx(q * L ** 2 / 8 * Q / s.iy / 2, rel=0.04)
+    if continua:
+        i = m.malha.secao(L / 4)
+        assert abs(junta[0, i, 0]) / m.malha.tributaria()[i] == pytest.approx(q * L / 4 * Q / s.iy / 2, rel=0.05)
+
+
+def test_solda_do_caixao_a_mao():
+    """10.2.2 (dois U) e 10.2.4 (dois Ue), por metro de cordão."""
+    aco = bc.buscar_aco("NBR 6650 CF-30")                                             # fy 300, fu 420 ou o da tabela
+    normal, corte, juntas = cx.conferir_solda(pd.CAIXA_U, 3.0, 6.0, aco, 100.0, 20.0, 30.0, 0.05, 485.0)
+    assert normal.sd == pytest.approx(20 + 6 * 0.05 / 0.003) and normal.rd == pytest.approx(3 * aco.fy / 1.1)
+    assert corte.sd == pytest.approx(math.hypot(100, 30)) and corte.rd == pytest.approx(3 * min(0.6 * 485 / 1.25, 0.6 * aco.fy / 1.1))
+    assert juntas.aproveitamento == pytest.approx(math.hypot(normal.aproveitamento, corte.aproveitamento))
+    a, b, c, d = cx.conferir_solda(pd.CAIXA_UE, 2.65, 5.3, aco, 100.0, 20.0, 30.0, 0.0, 485.0)
+    assert a.sd == pytest.approx(math.hypot(20, 30)) and a.rd == pytest.approx(0.83 * 2.65 * aco.fu / 1.65)
+    assert b.sd == 100 and b.rd == pytest.approx(0.75 * 2.65 * aco.fu / 1.80)
+    assert d.sd == pytest.approx(math.hypot(100, 20, 30)) and d.rd == pytest.approx(0.75 * 0.5 * 5.3 * 485 / 1.65)
+    assert len(cx.conferir_solda(pd.CAIXA_UE, 2.0, 4.0, aco, 1.0, 0.0, 0.0, 0.0, 485.0)) == 3     # até 2,5 mm só o metal-base
+
+
+def test_cordoes_do_caixao():
+    """De eixo a eixo, no máximo o pedido; contínuos numa altura junto dos apoios e da carga concentrada."""
+    d = _dados(perfil="2U 150 × 50 × 3,00", aco="NBR 6650 CF-30", vao=3.0, espacamento_solda=0.3, posicao_p=1.0, variavel=bc.Carga(p=5.0))
+    lig = pf.malha_da_barra(d, pf.Opcoes(cordao=0.06)).ligados
+    assert lig[0] == pytest.approx((0.0, 0.15)) and lig[-1] == pytest.approx((2.85, 3.0))
+    assert any(p == pytest.approx((0.925, 1.075)) for p in lig)
+    assert all(b - a <= 0.24 + 1e-9 for (_, a), (b, _) in zip(lig, lig[1:]))
+    assert len(pf.malha_da_barra(bc.replace(d, espacamento_solda=0.05), pf.Opcoes(cordao=0.06)).ligados) == 1
+    assert pf.malha_da_barra(bc.replace(d, solda_continua=True)).ligados == ((0.0, 3.0),)
+
+
+def test_coluna_em_caixao_perde_pouco_com_a_solda_intermitente():
+    """Local da contínua igual à das faixas finitas; a intermitente fica entre ela e a de um perfil isolado."""
+    nome, n = "2U 150 × 50 × 2,00", 100.0
+    fator = {}
+    for continua in (True, False):
+        m, _, _, e = _analise(_dados(perfil=nome, aco="NBR 6650 CF-30", vao=1.2, solda_continua=continua, variavel=bc.Carga(n=n)), pf.Opcoes(finura=6))
+        fator[continua] = n / m.secao.area / 1e3 * m.flambagem(e)[0].fator
+    mm = (pd.CAIXA_U, 150.0, 50.0, 2.0, 0.0, 2.0)
+    fechada, isolada = (cx.criticos(*mm, continua, "N").local.fator for continua in (True, False))
+    assert fator[True] == pytest.approx(fechada, rel=0.04)
+    assert isolada < fator[False] < fator[True]

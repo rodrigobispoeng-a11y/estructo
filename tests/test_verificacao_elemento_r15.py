@@ -223,4 +223,4 @@ def test_botao_direito_no_3d_escolhe_o_elemento_e_pede_o_menu(janela, edificio, 
     assert vista.pedir_menu(10, 10) == "" and len(menus) == 2
     janela._selecionar_do_3d_agora({viga.id})
     textos = [a.text() for a in janela.menu_do_3d(vista, viga.id).actions() if a.text()]
-    assert textos == ["Abrir verificação", "Propriedades", "Ocultar", "Isolar", "Mostrar tudo"]
+    assert textos == ["Abrir verificação", "Abrir editor de armaduras", "Propriedades", "Ocultar", "Isolar", "Mostrar tudo"]

@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from estructo.aco import caixao_dobrado as cx
 from estructo.aco import dobrados as do
 from estructo.aco import perfis_dobrados as pd
 from estructo.aco.barras import NaoPrevisto
@@ -31,22 +30,37 @@ INCLINACAO_U = 1 / 6                                        # face interna da me
 @dataclass(frozen=True)
 class Chapa:
     """Trecho reto da linha média entre dois vértices, com a espessura e o nome que aparece no resultado. `afina`: quanto a espessura cai de `i`
-    até `j`, com a média em `t`."""
+    até `j`, com a média em `t`. `ligacao`: junta dois perfis (chapa de ligação, solda) e só existe nos trechos ligados da malha."""
     i: int
     j: int
     t: float
     nome: str
     afina: float = 0.0
+    ligacao: bool = False
 
 
 @dataclass(frozen=True)
 class Contorno:
-    """Linha média da seção: `xy` (m) dos vértices e as chapas entre eles. `almas`: pares (vértice de baixo, vértice de cima)."""
+    """Linha média da seção: `xy` (m) dos vértices e as chapas entre eles. `almas`: pares (vértice de baixo, vértice de cima). `assentos`: idem,
+    onde a mesa assenta quando a força entra por ela: no dobrado, o fim da dobra. Nos perfis duplos, `pontes` são pares de chapas ligadas pelo
+    meio (com a espessura da ligação), `lacos` os pares de vértices no mesmo lugar que a solda une, e `partes` os vértices de cada perfil."""
     xy: tuple[tuple[float, float], ...]
     chapas: tuple[Chapa, ...]
     almas: tuple[tuple[int, int], ...]
     meio_da_mesa: tuple[float, float]                       # onde a carga assenta na mesa de cima, no meio da largura
     fechado: bool = False
+    assentos: tuple[tuple[int, int], ...] = ()
+    pontes: tuple[tuple[int, int, float], ...] = ()
+    lacos: tuple[tuple[int, int], ...] = ()
+    partes: tuple[tuple[int, ...], ...] = ()
+
+    @property
+    def paredes(self) -> tuple[Chapa, ...]:
+        return tuple(p for p in self.chapas if not p.ligacao)
+
+    @property
+    def maior_chapa(self) -> float:
+        return max(math.dist(self.xy[p.i], self.xy[p.j]) for p in self.paredes)
 
 
 def contorno(s: SecaoAco) -> Contorno:
@@ -72,6 +86,11 @@ def contorno(s: SecaoAco) -> Contorno:
         y0 = tf / 2
         return Contorno(((0.0, y0), (0.0, h), (b - tw / 2, y0)), (Chapa(0, 1, tw, "Aba vertical"), Chapa(0, 2, tf, "Aba horizontal")),
                         ((0, 1),), (0.0, h))
+    if s.forma == "2L":
+        x, y1, ponta = (s.folga + tw) / 2, h - tf / 2, b / 2
+        xy = ((-x, 0.0), (-x, y1), (-ponta, y1), (x, 0.0), (x, y1), (ponta, y1))
+        return Contorno(xy, tuple(Chapa(i, j, t, n) for k in (0, 3) for i, j, t, n in ((k, k + 1, tw, "Aba vertical"), (k + 1, k + 2, tf, "Aba horizontal"))),
+                        ((0, 1), (3, 4)), (0.0, y1), pontes=((0, 2, h / 2),), partes=((0, 1, 2), (3, 4, 5)))
     if s.forma == "TR":
         r, x, y = max(s.raio - tw / 2, 0.0), (b - tw) / 2, (h - tw) / 2
         xy = [(-x, -y + r), (-x, y - r), (-x + r, y), (x - r, y), (x, y - r), (x, -y + r), (x - r, -y), (-x + r, -y)]
@@ -88,12 +107,24 @@ def contorno(s: SecaoAco) -> Contorno:
 def _dobrado(s) -> Contorno:
     caixao = s.forma in do.CAIXAS
     mm = [1000 * v for v in (s.h, s.b_perfil if caixao else s.b, s.tw, s.enrijecedor, s.raio - s.tw)]
-    if caixao:
-        if not s.solda_continua:
-            raise NaoPrevisto("caixão com solda intermitente: a verificação por elementos finitos só cobre a solda contínua")
-        linha = cx.linha_fechada(s.forma, *mm, por_face=2, por_dobra=1)
-    else:
-        linha = pd.perfil_dobrado(s.forma, *mm, por_face=2, por_dobra=1)
+    forma = pd.METADE[s.forma] if caixao else s.forma
+    linha = pd.perfil_dobrado(forma, *mm, por_face=2, por_dobra=1)
+    um = _um_dobrado(forma, linha)
+    if not caixao:
+        return um
+    n, junta = len(um.xy), (mm[1] - mm[2] / 2) / 1000                               # o outro perfil é o espelho, com as pontas na junta
+    xy = (*um.xy, *((2 * junta - x, y) for x, y in um.xy))
+    chapas = (*um.chapas, *(replace(p, i=p.i + n, j=p.j + n) for p in um.chapas))
+    almas, assentos = ((*k, *((i + n, j + n) for i, j in k)) for k in (um.almas, um.assentos))
+    no_meio = [k for k, (x, _) in enumerate(um.xy) if abs(x - (junta if s.forma == pd.CAIXA_U else junta - s.tw / 2)) < 1e-9]
+    pares = tuple((k, k + n) for k in (min(no_meio, key=lambda k: um.xy[k][1]), max(no_meio, key=lambda k: um.xy[k][1])))
+    if s.forma == pd.CAIXA_UE:                                                      # a solda liga as costas dos enrijecedores no fim da dobra
+        chapas += tuple(Chapa(i, j, s.tw, "Solda", ligacao=True) for i, j in pares)
+        pares = ()
+    return Contorno(xy, chapas, almas, (junta, um.meio_da_mesa[1]), True, assentos, lacos=pares, partes=(tuple(range(n)), tuple(range(n, 2 * n))))
+
+
+def _um_dobrado(forma: str, linha: pd.LinhaMedia) -> Contorno:
     xy = np.array(linha.nos) / 1000
     nos, paredes = _juntar_retos(xy, linha.paredes)
     y0, y1 = xy[:, 1].min(), xy[:, 1].max()
@@ -110,16 +141,20 @@ def _dobrado(s) -> Contorno:
             nome = "Enrijecedor"
         else:
             nome = "Mesa de cima" if a[1] > (y0 + y1) / 2 else "Mesa de baixo"
-        if s.forma == pd.CARTOLA and nome == "Mesa de baixo":
+        if forma == pd.CARTOLA and nome == "Mesa de baixo":
             nome = "Aba"
         chapas.append(Chapa(i, j, t / 1000, nome))
-    if s.forma == pd.L:
+    if forma == pd.L:
         chapas = [Chapa(c.i, c.j, c.t, {"Alma": "Aba vertical", "Enrijecedor": "Aba vertical", "Mesa de baixo": "Aba horizontal"}.get(c.nome, c.nome))
                   for c in chapas]
         almas = [(c.i, c.j) if nos[c.i][1] < nos[c.j][1] else (c.j, c.i) for c in chapas if c.nome == "Aba vertical"]
     em_cima = [k for k in range(len(nos)) if abs(nos[k][1] - y1) < 1e-9]
     meio = (float(np.mean([nos[k][0] for k in (min(em_cima, key=lambda k: nos[k][0]), max(em_cima, key=lambda k: nos[k][0]))])), float(y1))
-    return Contorno(tuple(map(tuple, nos)), tuple(chapas), tuple(almas), meio, caixao)
+
+    def na_mesa(no: int) -> int:
+        """O outro lado da dobra que sai de `no`."""
+        return next((c.j if c.i == no else c.i for c in chapas if c.nome == "Dobra" and no in (c.i, c.j)), no)
+    return Contorno(tuple(map(tuple, nos)), tuple(chapas), tuple(almas), meio, assentos=tuple((na_mesa(i), na_mesa(j)) for i, j in almas))
 
 
 def _juntar_retos(xy: np.ndarray, paredes) -> tuple[list[np.ndarray], list[tuple[int, int, float]]]:
@@ -158,6 +193,9 @@ class Malha:
     quads: np.ndarray                                       # (m, 4)
     tira: np.ndarray                                        # (m,)
     eixos: np.ndarray                                       # (m, 3, 3): linhas e1 (ao longo da barra), e2, e3 (normal)
+    espessura: np.ndarray                                   # (m,)
+    camada: np.ndarray                                      # (m,): 1 no segundo perfil do transpasse, sobre os mesmos nós do primeiro
+    ligados: tuple[tuple[float, float], ...] = ()           # trechos em que os dois perfis estão ligados
     avisos: list[str] = field(default_factory=list)
 
     @property
@@ -165,12 +203,27 @@ class Malha:
         return len(self.sec)
 
     @property
-    def espessura(self) -> np.ndarray:
-        return self.t[self.tira]
+    def areas(self) -> np.ndarray:
+        """(nt,): a área de cada tira na seção; zero nas que só ligam."""
+        return self.larguras * self.t * ~self.de_ligacao
+
+    @property
+    def de_ligacao(self) -> np.ndarray:
+        return np.array([p.ligacao for p in self.contorno.chapas])[self.chapa]
+
+    @property
+    def partes(self) -> np.ndarray:
+        """(ns,): a que perfil pertence cada nó da seção, nos perfis duplos."""
+        saida = np.zeros(self.ns, int)
+        for (i, j), k in zip(self.tiras, self.chapa):
+            p = self.contorno.chapas[k]
+            if not p.ligacao:
+                saida[[i, j]] = next(n for n, vertices in enumerate(self.contorno.partes) if p.i in vertices)
+        return saida
 
     @property
     def area(self) -> float:
-        return float((self.larguras * self.t).sum())
+        return float(self.areas.sum())
 
     @property
     def larguras(self) -> np.ndarray:
@@ -182,36 +235,58 @@ class Malha:
     def nos_da_secao(self, i: int) -> np.ndarray:
         return i * self.ns + np.arange(self.ns)
 
-    def tributaria(self) -> np.ndarray:
-        """Comprimento da barra que cabe a cada seção."""
-        d = np.diff(self.x)
+    def tributaria(self, a: float = -math.inf, b: float = math.inf) -> np.ndarray:
+        """Comprimento da barra que cabe a cada seção, contado de `a` até `b`."""
+        d = np.diff(np.clip(self.x, a, b))
         return (np.append(d, 0.0) + np.insert(d, 0, 0.0)) / 2
 
 
-def gerar(c: Contorno, comprimento: float, marcas=(), finura: float = 8.0, maximo: int = MAXIMO_ELEMENTOS) -> Malha:
-    """`finura`: elementos na maior chapa. As outras seguem o mesmo tamanho, com no mínimo dois (um nas dobras e nos cantos)."""
+def gerar(c: Contorno, comprimento: float, marcas=(), finura: float = 8.0, maximo: int = MAXIMO_ELEMENTOS, sobra: tuple[float, float] = (0.0, 0.0),
+          ligados: tuple[tuple[float, float], ...] | None = None, finos: tuple[tuple[float, float, float], ...] = ()) -> Malha:
+    """`finura`: elementos na maior chapa. As outras seguem o mesmo tamanho, com no mínimo dois (um nas dobras e nos cantos). `sobra`: quanto a
+    barra passa de cada ponta. `ligados`: trechos em que os perfis duplos estão ligados (None: em toda a barra). `finos`: (de, até, passo)."""
     xy = np.array(c.xy, float)
-    L = np.array([np.linalg.norm(xy[p.j] - xy[p.i]) for p in c.chapas])
-    lado = float(L.max()) / finura
+    paredes = c.paredes
+    L = {p: math.dist(c.xy[p.i], c.xy[p.j]) for p in c.chapas}
+    lado = max(L[p] for p in paredes) / finura
     ao_longo = 1.25 * max(lado, float(np.ptp(xy, axis=0).max()) / finura)
-    sec, tiras, dona, esp = [*xy], [], [], []
+    sec, tiras, dona, esp, meio = [*xy], [], [], [], {}
     for k, p in enumerate(c.chapas):
-        curta = p.nome in ("Dobra", "Canto") or c.fechado and p.nome == "Parede"
-        n = 1 if curta else max(2, math.ceil(L[k] / lado - 1e-6))
+        curta = p.nome in ("Dobra", "Canto") or p.ligacao or c.fechado and p.nome == "Parede"
+        n = 1 if curta else max(2, math.ceil(L[p] / lado - 1e-6))
         ids = [p.i, *range(len(sec), len(sec) + n - 1), p.j]
+        meio[k] = ids[(n + 1) // 2]
         sec += [xy[p.i] + (xy[p.j] - xy[p.i]) * i / n for i in range(1, n)]
         tiras += itertools.pairwise(ids)
         dona += [k] * n
         esp += [p.t + p.afina * (0.5 - (i + 0.5) / n) for i in range(n)]
+    for a, b, t in c.pontes:
+        ponte = Chapa(meio[a], meio[b], t, "Chapa de ligação", ligacao=True)
+        c = replace(c, chapas=(*c.chapas, ponte))
+        tiras.append((ponte.i, ponte.j))
+        dona.append(len(c.chapas) - 1)
+        esp.append(t)
+    inicio, fim = -sobra[0], comprimento + sobra[1]
+    ligados = ((inicio, fim),) if ligados is None else tuple(ligados)
     avisos = []
+    cortes = sorted({inicio, fim, *(float(round(m, 9)) for m in (*marcas, 0.0, comprimento, *itertools.chain(*ligados), *itertools.chain(*(f[:2] for f in finos)))
+                                    if inicio + 1e-6 < m < fim - 1e-6)})
+    tramos = list(itertools.pairwise(cortes))
+
+    def divisoes(passo: float) -> list[int]:
+        """Em cada tramo entre cortes. O curto fica com um elemento só."""
+        return [max(1 if b - a < passo else 2, math.ceil((b - a) / min([passo, *(q for i, j, q in finos if i - 1e-9 <= a and b <= j + 1e-9)]) - 1e-6))
+                for a, b in tramos]
     passo = ao_longo
-    if comprimento / passo * len(tiras) > maximo:
-        passo = comprimento * len(tiras) / maximo
+    n = divisoes(passo)
+    if sum(n) * len(tiras) > maximo:
+        fixo = sum(k for k, (a, b) in zip(n, tramos) if any(i - 1e-9 <= a and b <= j + 1e-9 for i, j, _ in finos))
+        livre = fim - inicio - sum(j - i for i, j, _ in finos)
+        passo = max(ao_longo, livre / max(maximo / len(tiras) - fixo, 4))
+        n = divisoes(passo)
         if passo > 2.5 * ao_longo:
             avisos.append("Barra muito comprida para a seção: a malha ficou alongada e a flambagem local pode sair um pouco alta.")
-    cortes = sorted({0.0, float(comprimento), *(float(round(m, 9)) for m in marcas if 1e-6 < m < comprimento - 1e-6)})
-    x = np.concatenate([*(np.linspace(a, b, max(2, math.ceil((b - a) / passo - 1e-6)) + 1)[:-1] for a, b in itertools.pairwise(cortes)),
-                        [comprimento]])
+    x = np.concatenate([*(np.linspace(a, b, k + 1)[:-1] for (a, b), k in zip(tramos, n)), [fim]])
     sec, tiras = np.array(sec), np.array(tiras)
     ns, nx, nt = len(sec), len(x), len(tiras)
     nos = np.column_stack([np.repeat(x, ns), np.tile(sec, (nx, 1))])
@@ -223,8 +298,25 @@ def gerar(c: Contorno, comprimento: float, marcas=(), finura: float = 8.0, maxim
     e2[:, 1:] = sec[tiras[:, 1]] - sec[tiras[:, 0]]
     e2 /= np.linalg.norm(e2, axis=1)[:, None]
     e1 = np.tile([1.0, 0.0, 0.0], (nt, 1))
-    eixos = np.stack([e1, e2, np.cross(e1, e2)], axis=1)[tira]
-    return Malha(c, sec, x, tiras, np.array(dona), np.array(esp), nos, quads, tira, eixos, avisos)
+    eixos = np.stack([e1, e2, np.cross(e1, e2)], axis=1)
+    de_ligacao, centro = np.array([p.ligacao for p in c.chapas])[dona][tira], np.repeat((x[1:] + x[:-1]) / 2, nt)
+    ha = ~de_ligacao | np.any([(centro > a) & (centro < b) for a, b in ligados], axis=0)
+    tira, esp = tira[ha], np.array(esp)
+    return Malha(c, sec, x, tiras, np.array(dona), esp, nos, quads[ha], tira, eixos[tira], esp[tira], np.zeros(len(tira), int), ligados, avisos)
+
+
+def sobrepor(m: Malha, espessuras, transpasses) -> Malha:
+    """Terça contínua: `espessuras` são (de, até, t) de cada vão e `transpasses`, (de, até, t do primeiro, t do segundo). No transpasse os dois
+    perfis ocupam as mesmas chapas, cada um com os seus elementos, presos nó a nó."""
+    x = m.nos[m.quads[:, :2], 0].mean(axis=1)
+    esp, dupla, outra = m.espessura.copy(), np.zeros(len(x), bool), np.zeros(len(x))
+    for a, b, t in espessuras:
+        esp[(x > a) & (x < b)] = t
+    for a, b, t1, t2 in transpasses:
+        k = (x > a) & (x < b)
+        esp[k], dupla[k], outra[k] = t1, True, t2
+    return replace(m, quads=np.vstack([m.quads, m.quads[dupla]]), tira=np.append(m.tira, m.tira[dupla]), eixos=np.concatenate([m.eixos, m.eixos[dupla]]),
+                   espessura=np.append(esp, outra[dupla]), camada=np.append(m.camada, np.ones(dupla.sum(), int)))
 
 
 # ------------------------------------------------------------------------------------------------ forças na seção
@@ -232,6 +324,8 @@ def centro_de_cisalhamento(c: Contorno) -> tuple[float, float]:
     if c.fechado:                                                                 # as fechadas daqui são duplamente simétricas
         p = np.array(c.xy)
         return tuple(((p.min(axis=0) + p.max(axis=0)) / 2).tolist())
+    if c.partes:                                                                  # dupla cantoneira: no encontro das abas, como em cada uma
+        return c.meio_da_mesa
     xy, paredes = list(c.xy), []
     for q in c.chapas:                                                            # a mesa que afina entra em degraus: puxa o centro para a alma
         n, nos = (12 if q.afina else 1), [q.i]
@@ -246,7 +340,7 @@ def centro_de_cisalhamento(c: Contorno) -> tuple[float, float]:
 
 
 def centroide(m: Malha) -> np.ndarray:
-    a = m.larguras * m.t
+    a = m.areas
     return (a[:, None] * (m.sec[m.tiras[:, 0]] + m.sec[m.tiras[:, 1]]) / 2).sum(axis=0) / a.sum()
 
 
@@ -255,7 +349,7 @@ def nas_chapas(m: Malha, ponto, fy: float, fz: float) -> np.ndarray:
     distribuições que equilibram, a de menor Σ F²/L."""
     c = m.contorno
     xy = np.array(c.xy)
-    a, b = xy[[p.i for p in c.chapas]], xy[[p.j for p in c.chapas]]
+    a, b = xy[[p.i for p in c.paredes]], xy[[p.j for p in c.paredes]]
     L = np.linalg.norm(b - a, axis=1)
     t = (b - a) / L[:, None]
     r = a - np.asarray(ponto)
@@ -266,20 +360,25 @@ def nas_chapas(m: Malha, ponto, fy: float, fz: float) -> np.ndarray:
         raise NaoPrevisto("a carga não se equilibra no plano das chapas desta seção")
     F *= np.sqrt(L)
     saida, n = np.zeros((m.ns, 2)), np.bincount(m.chapa)
-    for (i, j), k in zip(m.tiras, m.chapa):
-        saida[[i, j]] += F[k] * t[k] / n[k] / 2                                   # tiras iguais dentro da chapa
+    onde = {i: k for k, i in enumerate(i for i, p in enumerate(c.chapas) if not p.ligacao)}
+    for (i, j), dona in zip(m.tiras, m.chapa):
+        if (k := onde.get(int(dona))) is None:
+            continue
+        saida[[i, j]] += F[k] * t[k] / n[dona] / 2                                   # tiras iguais dentro da chapa
     return saida
 
 
-def carga_na_secao(m: Malha, onde: str, fy: float, fz: float) -> np.ndarray:
-    """(ns, 2) de uma força (fy, fz) no ponto escolhido da seção."""
-    if onde == NO_CENTRO:
-        return nas_chapas(m, centro_de_cisalhamento(m.contorno), fy, fz)
+def carga_na_secao(m: Malha, onde: str, fy: float, fz: float, assentada: bool = False) -> np.ndarray:
+    """(ns, 2) de uma força (fy, fz) no ponto escolhido da seção. `assentada`: entra pela mesa, e no dobrado a dobra a deixa excêntrica da alma."""
+    c = m.contorno
+    if onde == NO_CENTRO and not assentada:
+        return nas_chapas(m, centro_de_cisalhamento(c), fy, fz)
     saida = np.zeros((m.ns, 2))
     if onde == NO_MEIO_DA_MESA:
-        nos = [int(np.argmin(np.linalg.norm(m.sec - m.contorno.meio_da_mesa, axis=1)))]
-    elif onde in (SOBRE_A_ALMA, NA_MESA_DE_BAIXO):
-        nos = [par[onde == SOBRE_A_ALMA] for par in m.contorno.almas]
+        d = np.linalg.norm(m.sec - c.meio_da_mesa, axis=1)
+        nos = np.flatnonzero(d < d.min() + 1e-9)                                  # nos perfis duplos, os dois lados da junta
+    elif onde in (NO_CENTRO, SOBRE_A_ALMA, NA_MESA_DE_BAIXO):
+        nos = [par[onde != NA_MESA_DE_BAIXO] for par in (c.assentos if assentada and c.assentos else c.almas)]
     else:
         raise ValueError(f"ponto da carga desconhecido: {onde}")
     saida[nos] += np.array([fy, fz]) / len(nos)
@@ -289,5 +388,5 @@ def carga_na_secao(m: Malha, onde: str, fy: float, fz: float) -> np.ndarray:
 def nos_travados(c: Contorno, quais: str) -> list[int]:
     if quais not in TRAVADAS:
         raise ValueError(f"travamento desconhecido: {quais}")
-    baixo, cima = c.almas[0]
-    return {AS_DUAS_MESAS: [baixo, cima], SO_EM_CIMA: [cima], SO_EM_BAIXO: [baixo]}[quais]
+    almas = c.almas if c.partes else c.almas[:1]
+    return [no for baixo, cima in almas for no in {AS_DUAS_MESAS: (baixo, cima), SO_EM_CIMA: (cima,), SO_EM_BAIXO: (baixo,)}[quais]]

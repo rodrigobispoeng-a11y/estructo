@@ -226,10 +226,11 @@ class VerificacaoElementoMixin:
         return acao
 
     def menu_do_3d(self, vista, ident: str) -> QMenu:
-        """Botão direito num elemento da vista 3D (já selecionado): verificação, propriedades e o que aparece na vista."""
+        """Botão direito num elemento da vista 3D (já selecionado): verificação, armaduras, propriedades e o que aparece na vista."""
         menu = QMenu(vista)
         menu.setObjectName("menuVista3d")
         self.acao_verificacao(menu, ident, len(self._ids_do_modelo()) == 1)
+        self.acao_armaduras(menu, ident, len(self._ids_do_modelo()) == 1)
         menu.addAction("Propriedades", lambda: self._mostrar_propriedades(flutuante=True)).setEnabled(
             bool(self._ids_do_modelo()))
         menu.addSeparator()

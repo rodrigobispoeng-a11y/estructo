@@ -159,7 +159,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.mef_bt = QPushButton("Elementos finitos")
         self.mef_bt.setObjectName("botaoPerfilMEF")
         self.mef_bt.setMinimumHeight(40)
-        self.mef_bt.setToolTip("Verifica esta barra em cascas: tensões, modos de flambagem, carga de colapso e a solda entre a alma e as mesas")
+        self.mef_bt.setToolTip("Verifica esta barra em cascas: tensões, modos de flambagem, carga de colapso, enrugamento da alma e solda")
         self.mef_bt.clicked.connect(lambda *_: self.abrir_elementos_finitos())
         cabecalho.adicionar_acao(self.mef_bt)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
@@ -670,14 +670,11 @@ class CalculadoraPerfilMetalico(QWidget):
 
     def abrir_elementos_finitos(self):
         """MET.24: a barra da tela numa janela própria, em cascas. Cada abertura leva os dados de agora."""
-        from estructo.aco import perfil_malha
+        from estructo.aco import perfil_mef
         from estructo_ui.janelas.perfil_elementos_finitos import JanelaPerfilMEF
         try:
             d = self.dados()
-            d.validar()
-            if d.esquema == bc.CONTINUA:
-                raise ValueError("a terça contínua com transpasse ainda não é verificada por elementos finitos")
-            perfil_malha.contorno(bc.secao_da_barra(d.perfil, d.afastamento, d.solda_continua))
+            perfil_mef.malha_da_barra(perfil_mef.so_do_dobrado(d))
         except ValueError as erro:
             self.erro.setText(f"⚠ {str(erro)[:1].upper()}{str(erro)[1:]}")
             return None

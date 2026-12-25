@@ -149,6 +149,7 @@ TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furo
 MOTIVO_MESMO_EIXO = "vigas_no_mesmo_eixo"             # D-2981: nó comum de duas vigas quase no mesmo eixo
 APOIOS_JUNTOS = 0.005    # m: apoios de duas vigas no mesmo pilar até esta distância são um nó só (D-2981)
 EIXOS_VIZINHOS = 0.05   # m: vigas com os eixos até aqui disputam a mesma ponta de laje (D-2980)
+TOCO_NA_LARGA = 0.05    # m: linha do maciço que acaba no pilar a até isso do eixo da nervura larga não existe (D-3172)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
@@ -1532,6 +1533,7 @@ class _Gerador:
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in self._macico["fixas"][(direcao, c)]
                                                if min(b, hi) - max(a, lo) > pg.TOL]
+                        trechos[direcao][c] = self.sem_toco_na_nervura_larga(direcao, trechos[direcao][c])
                     if limites.get((direcao, c)):
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in limites[(direcao, c)]
@@ -2623,6 +2625,20 @@ class _Gerador:
                     # D-1941: a corrida que não acaba numa fôrma segue, como o .GRE do TQS: pela célula fora da laje, no
                     # furo, na viga ou na faixa de borda até a face (x = 22,695 da OBRA-8 vai à face do P8) ou até a
                     # primeira fôrma adiante; na célula da nervura larga, até o eixo dela (y = 42,164 começa em 30,930)
+                    def ate_o_contorno(t0, passo, d, c, eixo):
+                        # D-3172: além do eixo da nervura larga de borda só há o maciço dela até o contorno da laje: a linha segue até ele
+                        # (y = 39,11, 43,99 e 44,60 do Tipo da OBRA-8 começam em x = 18,138, no contorno, e não no eixo 18,730)
+                        meia = nv["largas"][outra][eixo] / 2
+                        while abs(t0 - eixo) < meia:
+                            t0 += passo
+                        if pg.ponto_no_poligono((c, t0) if d == "y" else (t0, c), contorno) != pg.FORA:
+                            return eixo
+                        # a célula cortada pelo contorno ao longo da linha fica sem ela (y = 45,21, a 7,5 cm do contorno)
+                        t1 = t0 - passo
+                        inteira = all(pg.ponto_no_poligono((c + s, t1) if d == "y" else (t1, c + s), contorno) != pg.FORA
+                                      for s in (-e[d] / 2, e[d] / 2))
+                        return t0 if inteira else eixo
+
                     def adiante(t0, passo):
                         for n_ in range(1, 400):
                             t = t0 + n_ * passo
@@ -2634,7 +2650,7 @@ class _Gerador:
                             larga = next((c0 for c0, b in nv.get("largas", {}).get(outra, {}).items()
                                           if abs(c0 - t) < b / 2), None)
                             if larga is not None:
-                                return larga
+                                return ate_o_contorno(t, passo, d, c, larga)
                             if (round(q[0], 6), round(q[1], 6)) in cel6 or not (lim[0] - e[outra] < t < lim[1] + e[outra]):
                                 break
                         return -math.inf if passo < 0 else math.inf
@@ -2687,6 +2703,14 @@ class _Gerador:
                 meio = round((c0 + c1) / 2, 9)
                 linhas[d] = sorted(linhas[d] + [meio])
                 nv["largas"][d][meio] = m * e + bw
+
+    def sem_toco_na_nervura_larga(self, direcao, trechos) -> list:
+        """D-3172: a linha do maciço que sai do eixo da nervura larga e acaba em até 5 cm na face do pilar não existe no .GRE do
+        TQS (y = 45,21 do Tipo da OBRA-8, 2,3 mm entre o eixo e a face do P8): ela prenderia a faixa ao pilar. O pedaço da linha que segue do outro lado do eixo fica."""
+        eixos = self._nerv.get("largas", {}).get("x" if direcao == "y" else "y", {})
+        solta = lambda v, tr: not any(q is not tr and min(abs(q[0] - v), abs(q[1] - v)) < 1e-6 for q in trechos)   # noqa: E731
+        return [tr for tr in trechos if tr[1] - tr[0] > TOCO_NA_LARGA or
+                not any(abs(v - x) < 1e-6 and solta(v, tr) for v in tr for x in eixos)]
 
     def viga_ao_longo_da_celula(self, direcao, c) -> set[int]:
         """D-2121 (hipótese medida; FOR0006M.GRE do TQS V26 da OBRA-8, 04-TIPO_02): com as células sem fôrma da

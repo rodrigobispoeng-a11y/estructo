@@ -94,6 +94,12 @@ class ProcessamentoGrelha:
     avisos: list[str] = field(default_factory=list)
     ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
     deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
+    # D-3010: (laje, viga, {laje: fator}) da inércia à flexão da grelha das RPUs no Modelo VI (`grelha_das_rpus`);
+    # None = a própria grelha
+    inercia_rpus: tuple | None = None
+
+    def __getstate__(self):
+        return {k: v for k, v in self.__dict__.items() if k != "_das_rpus"}      # a grelha das RPUs se refaz
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -128,6 +134,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
                   fracao_vao_apoio_sem_negativo=float(valor("vigas_fracao_vao_apoio_sem_negativo")),      # D-3134
+                  compatibilizacao=(getattr(viga, "detalhar", "") == el.DETALHAR_VIGA[2]                   # D-3152
+                                    and bool(valor("vigas_compatibilizacao_armadura_minima"))),
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   torcao_leitura_tqs=bool(valor("vigas_torcao_leitura_tqs")),                  # VI.11c3b (D-2438)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
@@ -271,6 +279,39 @@ def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool
     return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
 
 
+def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple | None:
+    """D-3010: no Modelo VI o TQS grava a grelha de esforços do pavimento (FOR<nnnn>M.GRE) com a inércia à flexão da
+    análise global (NBR 6118:2023, 15.7.3: lajes 0,3·Ic e vigas 0,4·Ic) e as molas dos pilares inteiras; é dela que as RPUs
+    tiram os momentos e o hiperestático. A grelha de serviço (GREELSM.GRE) e as do Modelo IV têm a inércia inteira.
+    (laje, viga, {laje: fator do radier}) ou None."""
+    from estructo.criterios import valor_efetivo
+    from estructo.analitico import mola_laje
+    from estructo.fundacoes import radier_estacas
+    if getattr(edificio, "modelo_estrutural", "IV") != "VI" or not getattr(pavimento, "rpus", None) or \
+            valor_efetivo("lajes_prot_grelha_inercia_vi", projeto.criterios, edificio.norma,
+                          edificio=edificio.id, pavimento=pavimento.id).valor != "Sim":
+        return None
+    return (*mola_laje.reducoes(projeto, edificio), radier_estacas.inercias(projeto, edificio, pavimento.id, ocorrencia))
+
+
+def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
+    """D-3010: a grelha de que as RPUs tiram os esforços: `proc` com a inércia de `inercia_rpus` (Modelo VI) e os mesmos
+    casos e combinações, resolvida uma vez e guardada com `proc`; sem ela, o próprio `proc`. As flechas, a fissuração e as
+    outras lajes seguem com `proc`."""
+    from estructo.analitico import mola_laje
+    fatores = getattr(proc, "inercia_rpus", None)
+    if not fatores:
+        return proc
+    guardada = proc.__dict__.get("_das_rpus")
+    if guardada is None or guardada[0] is not proc.snapshot:
+        snap = mola_laje.reduzida(proc.snapshot, *fatores)
+        das_rpus = ProcessamentoGrelha(proc.pavimento_id, snap, {c.id: grelha.resolvido(snap, c.id) for c in snap.casos},
+                                       proc.combinacoes, avisos=proc.avisos)
+        guardada = proc.__dict__["_das_rpus"] = (proc.snapshot, das_rpus)
+    guardada[1].combinacoes = proc.combinacoes
+    return guardada[1]
+
+
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
                     hiperestatico: bool = True, automatico: bool = True) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
@@ -293,12 +334,13 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
                                 variaveis_sempre=cm.variaveis_sempre_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     # LP.4: hiperestático de protensão das lajes (só nesta grelha; a da transferência ao pórtico fica sem ele, D-1159)
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    fatores = inercia_das_rpus(projeto, edificio, pav, ocorrencia) if pav is not None else None      # D-3010
     if hiperestatico and pav is not None and getattr(pav, "rpus", None):
         from estructo.lajes import hiperestatico as hp
         if automatico and hp.na_grelha(projeto, edificio, pav):
             # D-2103: as RPUs sem o «Calcular hiperestático» com o do processamento, como o caso HIPER do .GRE do TQS
             base = ProcessamentoGrelha(pavimento_id, snap, {c.id: grelha.resolvido(snap, c.id) for c in snap.casos},
-                                       list(combs), avisos=list(avisos))
+                                       list(combs), avisos=list(avisos), inercia_rpus=fatores)
             pav = hp.pavimento_efetivo(projeto, edificio, pav, base=lambda: base, ligado=True)
         com = hp.com_hiperestatico(snap, pav)
         if com is not snap:
@@ -309,7 +351,8 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
     from estructo.analitico import deslocamento_absurdo as da
     return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos),
-                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados))
+                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados),
+                               inercia_rpus=fatores)
 
 
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
@@ -598,11 +641,12 @@ def secao_t_ligada(projeto, edificio, viga) -> bool:
                                   edificio=edificio.id, elemento=viga.id).valor) >= 0.5
 
 
-def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False) -> tuple:
+def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False, inferior: bool = False) -> tuple:
     """VT.1 (D-1630): ((s0, s1, b_esq, hf_esq, b_dir, hf_dir), ...) em m das barras de viga da grelha com seção T
     (`grelha_secao_t`: a mesa do pórtico pela 14.6.2.2, K.3d7a), pelo trecho do eixo de cada barra (`OrigemAnalitica.
     intervalo`); barra retangular entra com abas nulas. Na rampa, as abscissas em verdadeira grandeza (D-417). `todas`: também as da
-    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d)."""
+    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d). `inferior`: as abas de baixo da viga
+    invertida (D-3153), no mesmo formato."""
     if snapshot is None:
         return ()
     secoes = {s.id: s for s in snapshot.secoes}
@@ -619,6 +663,11 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool =
         dims = dict(sec.dimensoes) if sec is not None and sec.forma in ("T", secao_peca.FORMA) else {}
         if sec is not None and sec.forma == secao_peca.FORMA and not todas and not secao_peca.e_o_retangulo(dims):
             dims = {}
+        if inferior:
+            # a da flexão existe também ao lado da treliçada, onde a rigidez é a da alma
+            be, bd, hf = (float(dims.get(f"{c}_flexao", dims.get(c, 0.0))) for c in ("b_esq_inf", "b_dir_inf", "hf_inf"))
+            saida.append((o.intervalo[0] * k, o.intervalo[1] * k, be, hf, bd, hf))
+            continue
         # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
         saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
                       float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
@@ -634,11 +683,12 @@ def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
     if not secao_t_ligada(projeto, edificio, v):
         return
     mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
-    if mesas:
+    mesas_inf = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao, inferior=True)
+    if mesas or mesas_inf:
         from estructo import criterios as cr
         curta = cr.valor_efetivo("portico_mesa_ponta_curta", getattr(projeto, "criterios", ()) or (), edificio.norma,
                                  edificio=edificio.id)
-        vp.entrada = replace(vp.entrada, mesas=mesas, ponta_curta=float(curta.valor))
+        vp.entrada = replace(vp.entrada, mesas=mesas, mesas_inf=mesas_inf, ponta_curta=float(curta.valor))
 
 
 def _secao_da_peca(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:
@@ -885,7 +935,7 @@ def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: flo
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1) if s0 is not None and s1 is not None else None
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas) if s0 is not None and s1 is not None else None
         if r is None:
             dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
             esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0
@@ -1146,7 +1196,8 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     if "b" in d:
         return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
     if "bw" in d:
-        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0) + d.get("b_esq_inf", 0.0)
+                 + d.get("b_dir_inf", 0.0))
         return 2 * sec.area / u * 100.0
     return None
 

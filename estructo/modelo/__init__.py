@@ -388,6 +388,8 @@ class Edificio:
     # PRE.3 (24/12/2026): tipo de estrutura e os dados das peças pré-moldadas (só lidos no tipo «Concreto pré-moldado»)
     tipo_estrutura: str = TIPOS_ESTRUTURA[0]
     pre_moldado: PreMoldado = field(default_factory=PreMoldado)
+    # TK.2b (D-3214): as peças deste edifício no modelo do Tekla (`estructo.tekla.vinculo`); fora das assinaturas
+    ponte_tekla: dict = field(default_factory=dict)
 
     @property
     def caa_projeto(self) -> str:
@@ -1865,6 +1867,7 @@ def duplicar_edificio(projeto: Projeto, origem: Edificio, nome: str) -> Edificio
     import copy as _copy
     novo = _copy.deepcopy(origem)
     novo.nome, novo.id = nome, novo_id()
+    novo.ponte_tekla = {}                                    # TK.2b: as peças no Tekla são do original
     mapa = {origem.id: novo.id}
     for pav in novo.pavimentos:
         antigo, pav.id = pav.id, novo_id()

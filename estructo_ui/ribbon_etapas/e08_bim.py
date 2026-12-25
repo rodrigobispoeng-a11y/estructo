@@ -67,6 +67,16 @@ ETAPA = Etapa(8, "BIM", "vista3d", (
             _p("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
                palavras=("TQS", "esforços", "reações", "As", "estribos", "envoltória", "VGESFS", "RELGER",
                          "LISPIL", "pilares")))),)),
+    # TK.1 (pedido do Eng. Rodrigo em 25/12/2026): a ponte com o Tekla Structures aberto neste computador
+    AbaRibbon("Tekla", (
+        GrupoRibbon("Tekla Structures", (
+            _g("bim.importar_tekla", "Importar do Tekla", "importar_tekla",
+               palavras=("Tekla", "Structures", "abrir modelo", "ler modelo", "ponte")),
+            # TK.2: o que mudou lá entra neste edifício
+            _g("bim.atualizar_tekla", "Atualizar pelo Tekla", "atualizar_tekla",
+               palavras=("Tekla", "Structures", "volta", "sincronizar", "comparar modelo", "ponte")),
+            _g("bim.enviar_tekla", "Enviar ao Tekla", "enviar_tekla",
+               palavras=("Tekla", "Structures", "exportar", "atualizar modelo", "ponte")))),)),
     # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
     # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
     AbaRibbon("Volumetria", (

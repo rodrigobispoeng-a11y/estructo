@@ -43,6 +43,7 @@ from estructo.pilares.esbeltez import (
     EsbeltezDirecao,
     analisar_direcao,
     envoltoria_minima,
+    lambda_1,
     momento_minimo,
 )
 from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao
@@ -290,6 +291,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False,
                                 fluencia_phi: float = FLUENCIA_PHI_PADRAO,
                                 metodo_geral_tqs: tuple[bool, bool] = (False, False), n_da_base: bool = False,
+                                envoltoria_com_2a_ordem: bool = False,
                                 fator_as_tracao: float = 1.0):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
@@ -321,6 +323,9 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     intermediária, envoltória mínima e 2ª ordem) um só Nd, o da base, como o TQS Pilar (PARTEPL.LST: «FICt» por
     combinação = FZ da base × γf, o mesmo no TOPO, no MEIO e na BASE). Só no pilar-padrão; o método geral do lance
     esbelto fica com o N de cada ponta.
+    `envoltoria_com_2a_ordem` (D-3019, critério `pilares_envoltoria_minima_2a_ordem`): a envoltória mínima leva a 2ª ordem
+    sempre que o próprio M1d,mín a pede (αb = 1 e λ ≥ λ1 com e1 = M1d,mín/Nd), mesmo quando os momentos reais da combinação a
+    dispensam, como o TQS Pilar (PARTEPL.LST, carregamentos «COMB (0)»). Não: segue a dispensa da combinação.
     `fator_as_tracao` (D-3131, critério `pilares_fator_as_tracao`): multiplicador do As nas combinações de tração, com o
     momento mínimo delas (`tracao.secoes_na_tracao`), como o TQS Pilar; 1 = só o equilíbrio da seção.
     Devolve (secoes, ResultadoLance | None)."""
@@ -392,6 +397,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 md, md_min = m1d_a, esb.m1d_min
                 if intermediaria_alfa_b:          # D-1760: 1ª ordem equivalente da 15.8.2 (αb·M1d,A)
                     md_meio = esb.alfa_b * m1d_a
+                minima_com_2a = envoltoria_com_2a_ordem and esb.lam >= lambda_1(esb.m1d_min / nd / h, 1.0)     # D-3019
             else:
                 dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=m1d_a, m_topo=m_t,
                                   m_base=m_b)
@@ -399,6 +405,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 if intermediaria_alfa_b:          # D-1760: αb·M1d,A + M2, o «≥ M1d,A» fica no topo e na base
                     md_meio = md_tot_direcao(metodo, dp, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta,
                                              gama_f3=gama_f3, piso_m1d_a=False)
+                minima_com_2a = True
+            if minima_com_2a:
                 dmin = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=1.0, m1d_a=momento_minimo(nd, h, m1d_min_coef),
                                     m_topo=esb.m1d_min, m_base=esb.m1d_min)
                 md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,

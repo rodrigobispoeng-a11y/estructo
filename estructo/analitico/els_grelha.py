@@ -39,6 +39,7 @@ from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.analitico.solver import tabela as tb
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.geometria import secoes
 from estructo.normas import materiais_6118 as m6118
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
@@ -111,6 +112,10 @@ def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
         abas = d["b_esq"] + d["b_dir"]
         hf = (d["b_esq"] * d["hf_esq"] + d["b_dir"] * d["hf_dir"]) / abas if abas > 0 else 0.0   # média ponderada
         medidas = d["bw"] * 100, d["h"] * 100, (d["bw"] + abas) * 100, hf * 100
+        if s.forma == "T" and "hf_inf" in d:               # D-3151: o estádio I e a fissuração com a mesa de baixo; o II sem ela
+            zc = secoes.viga_com_mesas(d["bw"], d["h"], d["b_esq"], d["hf_esq"], d["b_dir"], d["hf_dir"], d["b_esq_inf"], d["b_dir_inf"],
+                                       d["hf_inf"]).zc
+            return SecaoDaPeca(*medidas, s.area * 1.0e4, s.iy / (d["h"] - zc) * 1.0e6, s.iy / zc * 1.0e6, 1.2), 1.0
         if s.forma == "T":
             return fx.Secao(*medidas), 1.0
         retangular = abas <= 0.0 and max(d["b_fundo"], d["b_topo"]) <= d["bw"] + 1e-6
@@ -181,8 +186,9 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     fatores = dict(c.parcelas)
     if any(k.articulado for k in snap.casos if k.id in fatores):
         # PRE.6a (D-2836): numa resolução só, a combinação com o peso próprio fica toda com as pontas articuladas: mais
-        # positivo e mais flecha que somar os casos (hipótese conservadora; exata com o engaste 0 do padrão)
-        snap = articulacao.no_caso_articulado(snap)
+        # positivo e mais flecha que somar os casos (hipótese conservadora; exata com o engaste 0 do padrão). A viga que se
+        # solidariza com o pilar vai até o eixo dele também no peso próprio: o vão maior dos dois (D-2975)
+        snap = articulacao.no_caso_articulado(snap, ate_o_pilar=True)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
     if len(conjuntos) != 1:
         raise ValueError(f"{c.nome}: casos sem conjunto único de rigidez")

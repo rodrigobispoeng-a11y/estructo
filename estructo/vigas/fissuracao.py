@@ -196,10 +196,23 @@ def mesa_fissuracao(ent, x: float) -> tuple[float, float, float] | None:
     return ent.mesa_vao(v)
 
 
+def mesa_inf_fissuracao(ent, x: float) -> tuple[float, float] | None:
+    """D-3153: (abas, hf) em m da mesa de baixo, comprimida no negativo em x; sobre um apoio, a menor dos vãos vizinhos."""
+    if not ent.mesas_inf:
+        return None
+    ap = next((a for a in ent.apoios if a.s0 - TOL <= x <= a.s1 + TOL), None)
+    vaos = [ent.vao_em(x)] if ap is None else [v for v in ent.vaos if v.apoio_esq is ap or v.apoio_dir is ap]
+    lidas = [ent.mesa_inf_vao(v) for v in vaos]
+    return None if not lidas or any(m is None for m in lidas) else min(lidas)[:2]
+
+
 def secao_fissuracao(ent, x: float, bw: float, h: float, positivo: bool) -> fx.Secao:
-    """Seção do motor (cm) em x: a T com a mesa comprimida no positivo; retangular no negativo e sem mesa (D-1680).
-    Com abas de espessuras diferentes, a menor hf (como o ELU, D-1630)."""
-    mesa = mesa_fissuracao(ent, x) if positivo else None
+    """Seção do motor (cm) em x: a T com a mesa comprimida no positivo; retangular no negativo e sem mesa (D-1680), fora
+    a mesa de baixo da viga invertida (D-3153). Com abas de espessuras diferentes, a menor hf (como o ELU, D-1630)."""
+    if not positivo:
+        inf = mesa_inf_fissuracao(ent, x)
+        return fx.secao(bw, h, inf=(bw + inf[0] * CM, inf[1] * CM)) if inf is not None and 0.0 < inf[1] * CM < h else fx.secao(bw, h)
+    mesa = mesa_fissuracao(ent, x)
     if mesa is None or not 0.0 < mesa[1] * CM < h or mesa[0] <= 0.0:
         return fx.secao(bw, h)
     return fx.secao(bw, h, bw + mesa[0] * CM, mesa[1] * CM)
@@ -222,7 +235,7 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     secoes_t: dict[tuple, fx.Secao] = {}
 
     def secao(x: float, positivo: bool) -> fx.Secao:
-        m = mesa_fissuracao(ent, x) if positivo else None
+        m = mesa_fissuracao(ent, x) if positivo else mesa_inf_fissuracao(ent, x)
         if (m, positivo) not in secoes_t:
             secoes_t[(m, positivo)] = secao_fissuracao(ent, x, bw, h, positivo)
         return secoes_t[(m, positivo)]

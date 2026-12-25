@@ -31,7 +31,7 @@ def _secao(ident, b, h):
 
 def _grelha():
     """Três linhas de laje (y = −0,35; 0; 0,35, faixa 0,35) e a viga 30 × 70 em y = 0,5, de x = 0 a 4 (barras de 1 m);
-    a viga só vai até x = 2 (a linha dela conta mesmo onde não tem barra, como o TQS)."""
+    a viga só vai até x = 2 (daí em diante ela não conta, D-2665)."""
     nos, barras = {}, []
 
     def no(x, y):
@@ -60,7 +60,9 @@ def _rpu(por_inercia=True):
 
 def test_repartido_pela_inercia_com_a_viga_na_faixa():
     """P·e da RPU = −10 × 1,4 = −14 kN·m; ΣI = 3·I_l + I_v; laje: −14·2,333·10⁻⁴/9,275·10⁻³ = −0,3522; viga: −14·8,575/9,275 = −12,943
-    (as duas pontas, m1 constante). Onde a viga não tem barra (x > 2) a laje continua com a mesma fração."""
+    (as duas pontas, m1 constante). D-2665: onde a viga não tem barra (x > 2) cada linha de laje leva −14/3 = −4,667 (até 25/12/2026
+    o teste guardava a leitura única da D-1231, −0,3522 na RPU inteira; as 60 RPUs da OBRA-7 em que isso acontece dão a soma inteira
+    nas barras que a seção corta)."""
     snap, nos = _grelha()
     acumulado = {}
     hp._repartir_pela_inercia(snap, [_rpu()], "m1", {"LAJE"}, {"VIGA"}, nos, {}, acumulado)
@@ -69,7 +71,7 @@ def test_repartido_pela_inercia_com_a_viga_na_faixa():
     assert laje == pytest.approx(-0.3522, abs=1e-4) and viga == pytest.approx(-12.943, abs=1e-3)
     for b in snap.barras:
         mi, mj = acumulado[b.id][:2]
-        esperado = viga if b.tipo == "grelha_viga" else laje
+        esperado = viga if b.tipo == "grelha_viga" else laje if nos[b.no_i].x < 1.5 else -14.0 / 3
         assert mi == pytest.approx(esperado, rel=1e-9) and mj == pytest.approx(esperado, rel=1e-9), b.id
 
 

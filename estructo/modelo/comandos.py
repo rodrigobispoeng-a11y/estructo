@@ -306,6 +306,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
+    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo == el.ALVEOLAR != depois.tipo:
+        depois.nervura = None                           # PRE.8: a seção do painel só vale na alveolar
     if tipo == "Sapata" and depois.vigas_rigidez:       # SE.3f2: a base que muda não pode deixar a viga de fora
         from estructo.modelo.sapatas import erro_das_vigas_de_rigidez
         erro = erro_das_vigas_de_rigidez(depois)
@@ -357,7 +359,7 @@ def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_ante
 FORA_DA_COPIA = {
     "*": {"id", "nome", "revisao", "excecoes", "igualado", "deslocamento_titulo", "deslocamento_dimensao",
           "deslocamento_texto", "deslocamento_titulo_nascimento",
-          "angulo_texto"},
+          "angulo_texto", "grupo_perfil"},              # MET.21h: o pincel não põe nem tira ninguém do grupo
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
@@ -403,10 +405,10 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
             depois.cargas = [c for c in depois.cargas if not getattr(c, "regiao", None)] + \
                 [copy.deepcopy(c) for c in obj.cargas if getattr(c, "regiao", None)]
         if tipo == "Pilar":                    # seção das plantas que os dois têm
-            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas) for lc in origem.lances}
+            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas, lc.perfil) for lc in origem.lances}
             for lc in depois.lances:
                 if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42); as abas do L/U também
-                    lc.b, lc.h, pol, abas = secoes[lc.pavimento_id]
+                    lc.b, lc.h, pol, abas, lc.perfil = secoes[lc.pavimento_id]
                     lc.poligono = list(pol) if pol else None
                     lc.abas = list(abas) if abas else None
         if depois != obj:
@@ -720,6 +722,9 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.nervura.justapostas = [dataclasses_replace(j, inicio=(j.inicio[0] + dx, j.inicio[1] + dy),
                                                            fim=(j.fim[0] + dx, j.fim[1] + dy))
                                        for j in obj.nervura.justapostas]
+            if obj.nervura.painel is not None:        # PRE.8
+                from estructo.modelo.alveolares import transformar
+                transformar(obj.nervura, lambda q: (q[0] + dx, q[1] + dy))
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
@@ -1265,6 +1270,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.apoios = apoios_da_copia(novo.apoios, mapa)         # K.10c
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            el.ajustes_da_copia(novo, mapa)
         elif isinstance(novo, ConjuntoMetalico):                     # MET.20d
             novo.base = [mapa.get(i, i) for i in novo.base]
             novo.barras = {k: mapa[i] for k, i in novo.barras.items() if i in mapa}
@@ -1970,6 +1976,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
+        if obj.nervura is not None and obj.nervura.painel is not None:      # PRE.8
+            from estructo.modelo.alveolares import transformar
+            transformar(obj.nervura, ponto, math.degrees(2 * th) - obj.nervura.angulo, espelhada=True)
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura,
@@ -2157,6 +2166,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             e.x, e.y = ponto((e.x, e.y))
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
+        if obj.nervura is not None and obj.nervura.painel is not None:      # PRE.8
+            from estructo.modelo.alveolares import transformar
+            transformar(obj.nervura, ponto, obj.nervura.angulo + math.degrees(angulo))
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
@@ -2938,6 +2950,13 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         completa = dif
         dif = self._redistribuir_enchimentos(edificio, dif)
+        from estructo.modelo.alveolares import redistribuir_na_diferenca          # PRE.8: painéis das alveolares
+        try:
+            dif = redistribuir_na_diferenca(edificio, dif)
+        except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
+            _restaurar(edificio, instantaneo)
+            self._validacao = guardado
+            raise ComandoRecusado(f"não foi possível redistribuir os painéis alveolares ({type(erro).__name__}: {erro})") from erro
         dif = self._tags_vivas(edificio, dif)
         if dif is not completa:          # I4: mexeram no modelo depois da validação: o "depois" não vale guardar
             retrato = None
@@ -3364,6 +3383,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
             novo.apoios = apoios_da_copia(novo.apoios, mapa, pilares_no_destino)
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+            el.ajustes_da_copia(novo, mapa)
             if novo.rampa:                             # VI.10e7: fica o nível da própria planta que o destino também tem
                 numeros = {None, *(a.numero for a in destino.niveis_auxiliares)}
                 for campo in ("nivel_inicio", "nivel_fim"):

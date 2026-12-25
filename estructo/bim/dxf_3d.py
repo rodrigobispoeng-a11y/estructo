@@ -20,7 +20,7 @@ from estructo.modelo.ids import ordem_estavel
 
 # camada e cor ACI por tipo; os demais tipos vão para EST-3D-OUTROS
 CAMADAS = {"Pilar": ("EST-3D-PILARES", 1), "Viga": ("EST-3D-VIGAS", 3), "Laje": ("EST-3D-LAJES", 8),
-           "Capa": ("EST-3D-CAPAS", 32), "Consolo": ("EST-3D-CONSOLOS", 12),
+           "Capa": ("EST-3D-CAPAS", 32), "Consolo": ("EST-3D-CONSOLOS", 12), "Painel": ("EST-3D-PAINEIS", 9),
            "Sapata": ("EST-3D-FUNDACOES", 30), "Bloco": ("EST-3D-FUNDACOES", 30), "Estaca": ("EST-3D-FUNDACOES", 30),
            "Tubulão": ("EST-3D-FUNDACOES", 30),
            "VigaAlavanca": ("EST-3D-VIGAS", 3), "Escada": ("EST-3D-ESCADAS", 4), "Muro": ("EST-3D-MUROS", 5),

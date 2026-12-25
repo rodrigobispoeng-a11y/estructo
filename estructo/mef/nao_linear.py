@@ -15,6 +15,7 @@ from scipy.sparse.linalg import splu
 
 from estructo.analitico.solver import nucleo as nu
 from estructo.mef import analise as an
+from estructo.mef import flambagem as fb
 from estructo.mef import malha as mm
 from estructo.mef import plasticidade as pl
 from estructo.mef.modelo import PLANO, Modelo, ModeloInvalido
@@ -23,6 +24,22 @@ LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente
 LIMITE = "deformação plástica no limite"
 SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
 TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 16, 400, 1e-3
+# Achar quais pontos de contato fecham pode levar mais iterações, e dividir a carga não ajuda: segue quem já chegou perto do equilíbrio.
+ITERACOES_PERTO, PERTO = 40, 0.02
+# Busca de cada passo: avaliações, sem montar a matriz, e a parcela de du·r com que ela se contenta.
+BUSCAS, FOLGA_BUSCA = 12, 0.5
+# Direção de Newton pelo gradiente conjugado: a folga dela e as iterações, que custam juntas menos que uma fatoração.
+TOL_DIRECAO, GRADIENTES = 1e-3, 14
+
+
+@dataclass
+class Etapa:
+    """Um estado em equilíbrio no caminho da carga."""
+    fator: float
+    u: np.ndarray                                            # (nós, 6)
+    deformacao_plastica: np.ndarray                          # como em `Resultado`
+    von_mises: np.ndarray
+    ligadores: np.ndarray | None                             # (n, 3), kN
 
 
 @dataclass
@@ -36,6 +53,8 @@ class Resultado:
     deformacao_plastica: np.ndarray                          # (m, 4 pontos de Gauss, 2): faces −3 e +3
     von_mises: np.ndarray                                    # (m, 4, 2), kN/m²
     historico: list[tuple[float, float, float]] = field(default_factory=list)      # (fator, maior deslocamento, maior εp)
+    trajeto: list[Etapa] = field(default_factory=list)       # cada passo aceito, com as sondas antes do primeiro
+    flambagem: list[tuple[float, np.ndarray]] = field(default_factory=list)        # (fator sobre a carga pedida, forma), do menor para o maior
 
 
 class Sistema:
@@ -46,6 +65,7 @@ class Sistema:
         self.zero = [p.avaliar(np.zeros(self.n), True)[1] for p in parcelas]
         inicial = sum((an._espalhar(p.gl, k, self.n) for p, k in zip(parcelas, self.zero) if getattr(p, "no_modelo", True)),
                       sp.csr_matrix((self.n, self.n)))
+        self.lu, self.aproveitar = None, True                                   # a última fatoração da tangente e se vale tentar com ela
         self.resto = (s.K - inicial).tocsr()                                    # todos os GL, para as reações
         nl, nn = len(s.il), self.n // 6
         c, no = s.kl.tocoo(), s.il // 6
@@ -79,6 +99,29 @@ class Sistema:
         v = np.concatenate([np.concatenate([k.ravel() for k in ks])[self.ok], self.fixo])
         return sp.csc_matrix((np.bincount(self.pos, v, len(self.ind)), self.ind, self.ptr))
 
+    def direcao(self, K: sp.csc_matrix, r: np.ndarray) -> np.ndarray | None:
+        """A direção de Newton. De uma iteração para outra poucos pontos mudam de estado: a última fatoração serve de precondicionador do
+        gradiente conjugado (Saad, 2003, algoritmo 9.1), e só quando ele não basta a matriz é fatorada de novo."""
+        if self.lu is not None and self.aproveitar:
+            x, falta = np.zeros_like(r), r
+            z = self.lu.solve(falta)
+            p, rz, alvo = z, falta @ z, TOL_DIRECAO * np.linalg.norm(r)
+            for _ in range(GRADIENTES):
+                Kp = K @ p
+                pKp = p @ Kp
+                if not (rz > 0 and pKp > 0):                             # fora do caso definido positivo (ou não finito)
+                    break
+                x, falta = x + rz / pKp * p, falta - rz / pKp * Kp
+                if np.linalg.norm(falta) <= alvo:
+                    return x
+                z = self.lu.solve(falta)
+                rz, antes = falta @ z, rz
+                p = z + rz / antes * p
+        self.aproveitar = not (self.lu is not None and self.aproveitar)          # não bastou agora: a próxima fatora direto
+        self.lu = _fatorar(K)
+        x = None if self.lu is None else self.lu.solve(r)
+        return x if x is not None and np.isfinite(x).all() else None
+
     def equilibrar(self, u: np.ndarray, P: float) -> np.ndarray | None:
         """Os deslocamentos em equilíbrio com P·f, partindo de `u`, ou None."""
         alvo, il = P * self.f[self.il], self.il
@@ -86,28 +129,38 @@ class Sistema:
         fi, K = self.avaliar(u)
         r = alvo - fi
         nr = np.linalg.norm(r)
-        for _ in range(ITERACOES):
-            if nr <= TOL * escala:
-                return u
-            lu = _fatorar(K)
-            if lu is None:
+        for volta in range(ITERACOES_PERTO):
+            if volta >= ITERACOES and nr > PERTO * escala:
                 return None
-            du = lu.solve(r)
-            if not np.isfinite(du).all():
+            if nr <= TOL * escala:
+                return u if all(getattr(p, "convergiu", True) for p in self.parcelas) else None      # o equilíbrio interno também vale
+            du = self.direcao(K, r)
+            if du is None:
                 return None
             giro = du @ r
-            melhor = None
-            for a in (1.0, 0.5, 0.25, 0.1):                              # busca pela energia: du·r tem de cair (Crisfield, 9.2)
+            # busca pela energia (Crisfield, 9.2): g(a) = du·r(a) cai com `a`, e a energia é mínima em g = 0. O passo inteiro quase
+            # sempre serve; quando o contato fecha ou abre no caminho, a raiz é procurada por falsa posição (Illinois).
+            a, esq, dir_ = 1.0, (0.0, giro), None
+            for _ in range(BUSCAS):
                 ut = u.copy()
                 ut[il] += a * du
-                ft, Kt = self.avaliar(ut, a == 1.0)                      # quase sempre o passo inteiro serve
-                resta = abs(du @ (alvo - ft))
-                if melhor is None or resta < melhor[0]:
-                    melhor = resta, ut, ft, Kt
-                if resta < 0.8 * abs(giro):
+                ft, Kt = self.avaliar(ut, a == 1.0)
+                g = du @ (alvo - ft)
+                if abs(g) <= FOLGA_BUSCA * abs(giro):
                     break
-            _, u, fi, K = melhor
-            if K is None or ut is not u:                                 # o estado das parcelas tem de ser o do `u` devolvido
+                if g > 0:
+                    if dir_ is None:                                     # a energia ainda cai no passo inteiro: basta ele
+                        break
+                    if esq[0] > 0:
+                        dir_ = dir_[0], dir_[1] / 2
+                    esq = a, g
+                else:
+                    if dir_ is not None and esq[0] == 0.0:
+                        esq = 0.0, esq[1] / 2
+                    dir_ = a, g
+                a = esq[0] + (dir_[0] - esq[0]) * esq[1] / (esq[1] - dir_[1])
+            u, fi, K = ut, ft, Kt
+            if K is None:
                 fi, K = self.avaliar(u)
             r = alvo - fi
             nr = np.linalg.norm(r)
@@ -192,10 +245,13 @@ def _fatores(m: Modelo, nome: str, casos: list[str]) -> np.ndarray:
 
 def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: float = LIMITE_PLASTICO, ate: float = 1.0,
              malha: mm.MalhaGerada | None = None, avanco=None, ligadores=None,
-             forcas: np.ndarray | None = None, precisao: float = 0.0) -> Resultado:
+             forcas: np.ndarray | None = None, precisao: float = 0.0, flambar: np.ndarray | None = None, modos: int = 5,
+             sondas: tuple[float, ...] = ()) -> Resultado:
     """Leva a combinação (ou o caso) `nome` até `ate` vezes a carga dela. `acos`: nome do material → aço; material fora da lista
     segue elástico. `ligadores` unem as chapas de `malha` (parafusos, soldas e contato);
-    `forcas` (6·nós,) somam-se às do caso; `precisao` é o menor passo da carga na procura do limite. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
+    `forcas` (6·nós,) somam-se às do caso; `precisao` é o menor passo da carga na procura do limite; com `flambar` (nós que
+    não se movem na flambagem), saem os `modos` menores fatores críticos das chapas; `sondas` são frações
+    de `ate` que entram no trajeto quando o primeiro passo passa por cima delas, sem mudar o caminho da análise. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
     if m.p_delta:
         raise ModeloInvalido("a análise plástica é em deslocamentos pequenos: desligue o P-Δ")
     if m.tipo == PLANO and m.deformacao_plana:
@@ -215,6 +271,10 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
         raise ModeloInvalido(an._mecanismo(erro, s.kl, s.il, s.g)) from erro
     primeiro = casca.ate_escoar(du)
     P, passo, parada, ep, historico = 0.0, min(primeiro * (1 - 1e-9), ate), "", 0.0, [(0.0, 0.0, 0.0)]
+    trajeto: list[Etapa] = []
+
+    def etapa(x: float, ux: np.ndarray) -> Etapa:
+        return Etapa(x, ux.reshape(-1, 6), *_nas_faces(s, casca), ligadores.forca_tentada() if ligadores is not None else None)
     menor = max(MENOR_PASSO * passo, precisao * ate)
     for _ in range(PASSOS):
         novo = min(P + passo, ate)
@@ -232,6 +292,13 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
                 parada = LIMITE
                 break
             continue
+        if not trajeto:                                      # o estado ainda é o inicial: cada sonda parte dele e nada se aceita
+            for x in (ate * k for k in sondas if ate * k < 0.99 * novo):
+                us = sis.equilibrar(trajeto[-1].u.ravel() * (x / trajeto[-1].fator) if trajeto else ut * (x / novo), x)
+                if us is not None:
+                    trajeto.append(etapa(x, us))
+            sis.equilibrar(ut, novo)                         # volta ao passo que se aceita
+        trajeto.append(etapa(novo, ut))
         sis.aceitar()
         du = (ut - u) / (novo - P)
         u, P, ep = ut, novo, e1
@@ -249,14 +316,24 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
             break
     else:
         parada = SEM_EQUILIBRIO
-    return _resultado(m, s, sis, casca, u, P, parada, historico)
+    r = _resultado(m, s, sis, casca, u, P, parada, historico)
+    r.trajeto = trajeto
+    if flambar is not None and modos and P > 0:
+        r.flambagem = [(P * a, forma) for a, forma in fb.fatores(s, casca, sis.parcelas[1:], flambar, modos)]
+    return r
+
+
+def _nas_faces(s, casca) -> tuple[np.ndarray, np.ndarray]:
+    """(deformação plástica, von Mises) nas duas faces, da última avaliação."""
+    est, _, tensao = casca.tentativa
+    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
+    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    return ep, vm
 
 
 def _resultado(m, s, sis, casca, u, P, parada, historico) -> Resultado:
     sis.avaliar(u, False)
     interna = sis.interna + sis.resto @ u
     R = np.where(s.preso, interna - P * sis.f, 0.0) - np.where(s.ativo, s.mola, 0.0) * u
-    est, _, tensao = casca.tentativa
-    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
-    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    ep, vm = _nas_faces(s, casca)
     return Resultado(m, s.g, P, parada, u.reshape(-1, 6), R.reshape(-1, 6), ep, vm, historico)

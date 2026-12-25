@@ -643,7 +643,7 @@ def _puxar_sem_os_que_falham(edificio, folha, docs, criterios, max_folhas: int =
     fora = []
     while docs:
         try:
-            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios, max(20, max_folhas)), fora
+            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios, *([max_folhas] if max_folhas > 20 else [])), fora
         except ValueError as erro:
             ruins = _detalhes_do_erro(erro, docs) or list(docs)
             fora += [(d, str(erro)) for d in ruins]

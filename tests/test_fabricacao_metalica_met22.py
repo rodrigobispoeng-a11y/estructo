@@ -234,7 +234,7 @@ def test_tesoura_marca_uma_vez_as_iguais():
 def test_documentos_e_avisos(desenhado):
     _p, e, r = desenhado
     nomes = {d.nome for d in e.documentos}
-    assert {"Locação dos pilares", "Planta de montagem - Mezanino", "Planta da cobertura", "PL1", "PL2", "VG1", "VG2", "VC1", "TR1", "CV1", "CV2",
+    assert {"Locação dos pilares", "Planta de montagem das vigas - Mezanino", "Perspectiva da estrutura metálica", "Simbologia dos furos", "Planta da cobertura", "PL1", "PL2", "VG1", "VG2", "VC1", "TR1", "CV1", "CV2",
             "Chapa B1", "Chapa TP1", "Lista de material"} <= nomes
     assert any("sem verificação da resistência" in a for a in r.avisos)
     assert not any("TQS" in str(t) for d in e.documentos for t in d.objetos)

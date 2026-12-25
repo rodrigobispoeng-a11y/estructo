@@ -5,7 +5,7 @@ As vistas chegam em mm nos eixos do edifício (ou do nó); a folha os leva para 
 from __future__ import annotations
 
 import math
-from itertools import pairwise
+from itertools import pairwise, product
 
 import numpy as np
 
@@ -79,7 +79,7 @@ def sem_coladas(ls, perto: float, no_corpo: bool = False) -> list:
     """Sem as linhas paralelas a outra mais longa a menos de `perto` (mm): a solda e o chanfro que no papel viram um borrão. `no_corpo`: também
     as do mesmo corpo, como as da espessura da mesa."""
     ordem = sorted(ls, key=lambda x: (x.oculta, -math.dist(x.a, x.b)))
-    grupos: dict[int, list] = {}
+    grupos: dict[tuple, list] = {}                          # por direção e por distância à origem
     fica = []
     for x in ordem:
         dx, dy = x.b[0] - x.a[0], x.b[1] - x.a[1]
@@ -91,11 +91,17 @@ def sem_coladas(ls, perto: float, no_corpo: bool = False) -> list:
         c, s = math.cos(k * 0.02), math.sin(k * 0.02)
         d = (x.a[1] + x.b[1]) / 2 * c - (x.a[0] + x.b[0]) / 2 * s
         p0, p1 = sorted((q[0] * c + q[1] * s) for q in (x.a, x.b))
-        colada = any(abs(d - e) < perto and (q0 - perto <= p0 and p1 <= q1 + perto) and (y.oculta == x.oculta or not y.oculta)
-                     and y.corpo.dono is x.corpo.dono and (no_corpo or y.corpo is not x.corpo)
-                     for g in (k - 1, k, k + 1) for e, q0, q1, y in grupos.get(g % 157, ()))
+        faixa, colada = math.floor(d / perto), False
+        for g, m in product((k - 1, k, k + 1), (faixa - 1, faixa, faixa + 1)):
+            for e, q0, q1, y in grupos.get((g % 157, m), ()):
+                if (abs(d - e) < perto and q0 - perto <= p0 and p1 <= q1 + perto and (y.oculta == x.oculta or not y.oculta)
+                        and y.corpo.dono is x.corpo.dono and (no_corpo or y.corpo is not x.corpo)):
+                    colada = True
+                    break
+            if colada:
+                break
         if not colada:
-            grupos.setdefault(k % 157, []).append((d, p0, p1, x))
+            grupos.setdefault((k % 157, faixa), []).append((d, p0, p1, x))
             fica.append(x)
     return fica
 

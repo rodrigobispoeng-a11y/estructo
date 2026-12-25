@@ -26,6 +26,17 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                _p("modelo.transformacao_global", "Transformação global", "transformacao_global",
                                   palavras=("mover planta", "rodar planta")),
                                _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
+        # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
+        # era o primeiro a virar menu quando faltava largura
+        GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
+                                  _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
+                                  _p("editar.escalar", "Escalar", "escalar",
+                                     palavras=("scale", "redimensionar", "ampliar", "reduzir", "tamanho")),
+                                  _p("editar.estender", "Estender", "estender",
+                                     palavras=("stretch", "esticar", "alongar")),
+                                  _p("editar.converter", "Converter elementos", "converter",
+                                     palavras=("matriz", "array", "matriz polar", "girar", "cópias")),
+                                  _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),
         GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "renumerar", palavras=("numeração",)),
                                   _p("modelagem.padrao_titulos", "Padrão de títulos", "padrao_titulo",
                                      palavras=("prefixo", "sufixo", "nomenclatura", "nome")),
@@ -47,8 +58,12 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                   # pedido de 20/12/2026: cotas e textos num clique, sem abrir o filtro
                                   _p("editar.filtro_cotas", "Só cotas e textos", "filtro_cotas",
                                      palavras=("filtro", "selecionar cotas", "selecionar textos", "anotações")))),
-        GrupoRibbon("Configurações", (_g("modelo.parametros_visualizacao", "Parâmetros de visualização", "parametros_visualizacao",
-                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")),)),
+        # R.13: «Configurações» e «Visualização» tinham um botão cada
+        GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
+                                        palavras=("3D", "modelo 3D")),
+                                     _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
+                                        "parametros_visualizacao",
+                                        palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
                                         palavras=("auditoria", "erros", "avisos")),
                                      _g("modelo.processar_pavimento", "Processar o pavimento", "processar"),
@@ -58,22 +73,11 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                      _p("modelagem.central", "Central de avisos", "aviso",
                                         palavras=("central", "avisos", "erros", "pendências")),
                                      _p("modelagem.conectividade", "Conectividade", "conectividade"))),
-        GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
-                                        palavras=("3D", "modelo 3D")),)),
         # D.2L: eixos (antes na aba Referências) e edição (antes na aba Editar) entram aqui para
         # caber as abas Pilares, Vigas, Lajes e Fundações (limite de 7 abas por etapa, ADR-0003)
         GrupoRibbon("Eixos", (_p("modelagem.eixos", "Eixos", "eixos"),
                               _p("modelagem.inserir_eixo", "Inserir eixo", "inserir_eixo"),
                               _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"))),
-        GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
-                                  _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
-                                  _p("editar.escalar", "Escalar", "escalar",
-                                     palavras=("scale", "redimensionar", "ampliar", "reduzir", "tamanho")),
-                                  _p("editar.estender", "Estender", "estender",
-                                     palavras=("stretch", "esticar", "alongar")),
-                                  _p("editar.converter", "Converter elementos", "converter",
-                                     palavras=("matriz", "array", "matriz polar", "girar", "cópias")),
-                                  _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),
     )),
     # Abas de lançamento (D.2L, pedidos MOD-11 a MOD-13 de 07/11/2026), como no modelador do TQS (Pilares, Vigas,
     # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS
@@ -125,6 +129,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                               _p("lajes.furo_capa", "Furo em capa", "furo_capa"),
                               _p("lajes.bordo", "Fechamento de bordo", "bordo", palavras=("borda livre", "bordo")),
                               _p("lajes.escada", "Escada", "escada", palavras=("lance", "LANCE", "degraus")),   # K.9b3
+                              _p("lajes.rampa", "Rampa", "rampa",                                    # VI.10e7
+                                 palavras=("laje inclinada", "patamar", "garagem", "acessibilidade")),
                               _p("lajes.nivel", "Nível da laje", "nivel", palavras=("marca de nível", "cota")),
                               # D-2391 (20/12/2026): nome do vazio (fosso, shaft, duto) ou «Não é vazio» (sem X)
                               _p("lajes.tipo_vazio", "Tipo do vazio", "tipo_vazio",
@@ -169,6 +175,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                  palavras=("tubulão", "fuste", "base alargada")),
                               _p("fundacoes.viga_alavanca", "Viga alavanca", "viga_alavanca",  # P.6i2
                                  palavras=("viga de equilíbrio", "divisa")),
+                              _p("fundacoes.vigas_rigidez", "Vigas de rigidez", "viga_rigidez",      # SE.3f2
+                                 palavras=("sapata com vigas", "nervura da sapata", "enrijecer sapata")),
                               _p("fundacoes.estacas", "Inserir estacas", "estacas"),
                               # BR.2 (Eng. Rodrigo, 09/12/2026): broca escavada à mão sob a viga baldrame
                               _p("fundacoes.estaca_broca", "Estaca broca", "estaca_broca",

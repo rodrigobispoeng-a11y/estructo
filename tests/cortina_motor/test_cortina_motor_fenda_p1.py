@@ -44,12 +44,10 @@ ORÁCULO INDEPENDENTE 2 — cálculo manual da envoltória por metro (lado conti
 """
 import copy
 import json
-import math
 from pathlib import Path
 
 import pytest
 
-from estructo.fundacoes.cortinas.motor import memoria as M
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import pressoes as PR
 from estructo.fundacoes.cortinas.motor.cortina import verificacao as V
@@ -134,10 +132,8 @@ def test_arquivo_antigo_recebe_o_padrao_atual_ate_H():
     D15, _, M15, _ = ORACULO['B']
     assert b['ficha'].adotada.D_adotada == pytest.approx(D15, rel=TOL)
     assert b['esforcos'].Mk == pytest.approx(M15, rel=TOL)
-    # sem aviso de migração na verificação nem na memória
-    import estructo.fundacoes.cortinas.motor.memoria_cortina  # noqa: F401
-    tx = ' '.join(M.textos(M.memoria_trecho(p, 0))) + ' '.join(
-        V.verificar_cortina(None, None, base=V.calcular_base(p, 0))['avisos'])
+    # sem aviso de migração na verificação
+    tx = ' '.join(V.verificar_cortina(None, None, base=V.calcular_base(p, 0))['avisos'])
     assert 'migra' not in tx.lower() and 'arquivo antigo' not in tx.lower()
 
 
@@ -153,18 +149,13 @@ def test_valor_gravado_ate_zc_continua_valendo():
 
 
 def test_bloco_novo_recebe_o_padrao_ate_H():
-    """Bloco criado agora (trecho novo, `new_criteria_cortina`, "Restaurar padrões") → 'ate_H'."""
-    from estructo.fundacoes.cortinas.motor.cortina import entradas as EN
+    """Bloco criado agora (trecho novo, `new_criteria_cortina`) → 'ate_H'."""
     p = P.example()
     p['segments'][1]['typology'] = 'CORTINA'
     p = P.validate(p)
     assert all(s['criteria']['cortina']['z_fenda_max'] == 'ate_H' for s in p['segments'])
     assert P.new_criteria()['cortina']['z_fenda_max'] == 'ate_H'
-    seg = _projeto(z_fenda_max='ate_zc')['segments'][0]       # valor gravado
-    assert seg['criteria']['cortina']['z_fenda_max'] == 'ate_zc'
-    EN.restaurar_criterios(seg)
-    assert seg['criteria']['cortina']['z_fenda_max'] == 'ate_H'
-    assert seg['criteria']['cortina']['mefp'] == 'se_coesivo'
+    assert P.new_criteria_cortina()['mefp'] == 'se_coesivo'
 
 
 def test_limite_da_fenda_por_opcao():
@@ -258,16 +249,11 @@ def test_mefp_com_fenda_e_envoltoria_nao_soma():
     do 8.32 a MEFP era somada à água da fenda (ficha 6,507 m, Mk 960,1 kN·m — registro do app no 8.31
     com esses critérios); agora é envoltória: σa + u = máx(10·z; 5·z) = 10·z na fenda, isto é, o
     mesmo diagrama do T1-A (sem MEFP) até z_c → ficha 5,06 m e Mk 532 (oráculo T1-A, ±2 %)."""
-    import estructo.fundacoes.cortinas.motor.memoria_cortina  # noqa: F401
     p = _projeto(z_fenda_max='ate_zc', mefp=True)
     b = V.calcular_base(p, 0)
     assert b['ficha'].adotada.D_adotada == pytest.approx(5.06, rel=TOL)
     assert b['esforcos'].Mk == pytest.approx(532., rel=TOL)
     assert b['ficha'].adotada.D_adotada < 6.507 and b['esforcos'].Mk < 960.1
-    tx = ' '.join(M.textos(M.memoria_trecho(p, 0)))
-    assert 'a pressão mínima é envoltória da água de fenda, não soma — ver CHANGELOG' in tx
-    tx = ' '.join(M.textos(M.memoria_trecho(_projeto(z_fenda_max='sem_agua', mefp=True), 0)))
-    assert 'não soma' not in tx
 
 
 # ----------------------------------------------------------------------------- T1-A..E
@@ -317,38 +303,5 @@ def test_trava_avisa_em_A_e_nao_em_C(bases):
 
 
 # ----------------------------------------------------------------------------- memória
-def _texto_secao(t, titulo):
-    sec = next(x for x in t['secoes'] if x['titulo'] == titulo)
-    return '\n'.join(M.textos({'secoes': [sec]}))
 
 
-def test_memoria_mostra_zc_limite_termo_e_comparativo():
-    import estructo.fundacoes.cortinas.motor.memoria_cortina  # noqa: F401 — registra a memória da cortina
-    p = _projeto(z_fenda_max='ate_H', mefp=True)
-    t = M.memoria_trecho(p, 0)
-    tx = _texto_secao(t, 'Pressões de terra e água')
-    assert 'z_c = 9,53 m' in tx
-    assert 'Hipótese adotada' in tx
-    assert 'z_fenda_max = 6,70 m' in tx and 'fundo de cálculo' in tx
-    assert 'k_min·z' in tx and "água na fenda" in tx
-    assert "c' = 0 no ativo, sem água na fenda" in tx
-    # quadro comparativo: ficha e Mk da hipótese adotada e do caso c' = 0 sem fenda (3,54 m; 244)
-    tab = next(b for s in t['secoes'] if s['titulo'] == 'Pressões de terra e água'
-               for b in s['blocos'] if b['tipo'] == 'tabela' and b['colunas'][0] == 'Caso')
-    assert len(tab['linhas']) == 2
-    assert tab['linhas'][0][0].startswith('(a) Hipótese adotada')
-    assert tab['linhas'][1][0].startswith("(b) c' = 0")
-    tc = _texto_secao(t, 'Critérios adotados')
-    assert 'Fendas de tração com água' in tc and 'fundo de cálculo' in tc
-    # a fenda limitada (padrão novo, menos água que até z_c) nunca se diz conservadora (D-144)
-    fen = [x for x in t['hipoteses_obra'] if 'até o fundo de cálculo' in x]
-    assert fen and all(x.startswith(M.PREFIXO_NEUTRA) for x in fen), fen
-    assert not any(x.count('Hipótese adotada') > 1 for x in t['hipoteses_obra'])
-
-
-def test_memoria_aviso_da_trava_no_caso_A():
-    import estructo.fundacoes.cortinas.motor.memoria_cortina  # noqa: F401
-    t = M.memoria_trecho(_projeto(z_fenda_max='ate_zc', mefp=False), 0)
-    assert AVISO in '\n'.join(M.textos(t))
-    t = M.memoria_trecho(_projeto(z_fenda_max='sem_agua', mefp=True), 0)
-    assert AVISO not in '\n'.join(M.textos(t))

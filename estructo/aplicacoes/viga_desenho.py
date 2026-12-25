@@ -84,6 +84,7 @@ LINHA_FAIXA_CURTA = 0.32           # cm de papel: passo das linhas do texto da f
 DY_SUSPENSAO = 0.55                 # linha dos estribos de suspensão, acima da dos estribos da cortante
 Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, de positivos abaixo do fundo; entre linhas
 CHAMADA_SUP_1, CHAMADA_SUP_2 = 0.35, 0.65   # bases das duas linhas da chamada abaixo da barra de cima
+CHAMADA_ACIMA_1, CHAMADA_ACIMA_2 = 0.70, 0.40   # bases das duas linhas da chamada acima da barra curta de cima (CAL.21)
 CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
 RETO_TEXTO = 0.1                    # base do valor do trecho reto acima da barra
 PERNA_ESQ, PERNA_DIR = 0.1, 0.3     # inserção do valor da perna (vertical) à esquerda / direita da barra
@@ -309,7 +310,8 @@ class _Viga:
         # as linhas passam além da última fila de ferros, em cima (com o valor do trecho reto) e embaixo (com a
         # chamada) (pedido do Eng. Rodrigo, 18/11/2026)
         ys = [y for _b, y, _c in self._pontas]
-        topo = max([H + FACES_ACIMA] + [y + ALEM_DOS_FERROS for y in ys if y > H])
+        topo = max([H + FACES_ACIMA] + [y + ALEM_DOS_FERROS for y in ys if y > H]
+                   + [y + CHAMADA_ACIMA_1 + T + 0.1 for b, y, _c in self._pontas if self._chamada_acima(b)])
         fundo = min([y_baixo - 0.048] + [y - CHAMADA_INF - ALEM_DOS_FERROS for y in ys if y < 0]
                     + [y - ALEM_DOS_FERROS for y in getattr(self, "y_dobradas", [])])
         self.topo_faces = topo
@@ -426,6 +428,9 @@ class _Viga:
             y_baixo = y_cima + LINHA_FAIXA_CURTA
             y_cima = y_baixo + LINHA_FAIXA_CURTA
             d.linha(N_TEXTOS, (meio, y + 0.05), (meio, y_baixo - ROMANS_DESCE * T_ESTRIBO - 0.05))
+            # CAL.21: na viga mais curta que o texto, as linhas das faces param nele (`_sem_textos`)
+            meia = max(w, w_b) / 2 + 0.05
+            self.ocupado.append((meio - meia, meio + meia, y_baixo - 0.03, y_cima + T_ESTRIBO + 0.03, "cham"))
         d.palavras(N_TEXTOS_ARMACAO, topo, (meio - w / 2, y_cima), T_ESTRIBO)
         if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
             r = f"({e.ramos}R)"
@@ -557,11 +562,25 @@ class _Viga:
                 # CAL.19: na barra curta sem lugar para o valor do trecho reto fora da chamada em duas linhas da fila de
                 # fora (V125 e V134 da OBRA-2, «C=222» sobre «180»), as filas de fora sobem até o valor ficar livre
                 for k in range(n - 2, -1, -1):
-                    chamadas = [self._faixa_da_chamada_de_cima(o, ys[k]) for o in linhas[k] if o.gancho_e or o.gancho_d]
+                    chamadas = [self._faixa_da_chamada_de_cima(o, ys[k]) for o in linhas[k]
+                                if (o.gancho_e or o.gancho_d) and not self._chamada_acima(o)]
+                    preciso = 0.0
                     if any(self._sem_lugar_para_o_valor(b, ys[k + 1], chamadas) for b in linhas[k + 1]):
-                        falta = CHAMADA_SUP_2 + AFASTA_COTA + T + RETO_TEXTO - (ys[k] - ys[k + 1])
-                        if falta > 0:
-                            ys[:k + 1] = [y + falta for y in ys[:k + 1]]
+                        preciso = CHAMADA_SUP_2 + AFASTA_COTA + T + RETO_TEXTO
+                    # CAL.21: a chamada acima da barra curta fica livre da perna e da chamada das barras da fila de fora
+                    for b in filter(self._chamada_acima, linhas[k + 1]):
+                        c0, c1 = self._faixa_da_chamada_de_cima(b, ys[k + 1])
+                        for o in linhas[k]:
+                            # a perna e o valor dela, com o da 2ª dobra embaixo
+                            desce = [g / E + (AFASTA_COTA + T if dobra else 0.0) for g, dobra, x in
+                                     ((o.gancho_e, o.ponta_e, self.X(o.s0)), (o.gancho_d, o.ponta_d, self.X(o.s1))) if g and c0 - 0.35 < x < c1 + 0.35]
+                            if not self._chamada_acima(o):
+                                desce.append(CHAMADA_SUP_2 if o.gancho_e or o.gancho_d else CHAMADA_INF)
+                            if self.X(o.s0) - 0.35 < c1 and c0 < self.X(o.s1) + 0.35:
+                                preciso = max(preciso, CHAMADA_ACIMA_1 + T + AFASTA_COTA + max(desce, default=0.0))
+                    falta = preciso - (ys[k] - ys[k + 1])
+                    if falta > 0:
+                        ys[:k + 1] = [y + falta for y in ys[:k + 1]]
             for k, ln in enumerate(linhas):
                 y = ys[k]
                 self._chamadas_de_dentro = [self._caixa_da_chamada(o, ys[k + 1]) for o in linhas[k + 1]
@@ -920,12 +939,21 @@ class _Viga:
         meio = self._meio_da_chamada(b, y, False, self.X(b.s0), self.X(b.s1), w)
         return meio - w / 2 - 0.05, meio + w / 2 + 0.05, y - fundo - 0.03, y - 0.08, "cham"
 
+    def _chamada_acima(self, b: am.BarraViga) -> bool:
+        """CAL.21 (V117, V129 e V137 da OBRA-2, vigas de menos de 1 m): a barra de cima com gancho nas duas pontas e mais curta
+        que a chamada. Embaixo dela a chamada cai sobre as pernas e a medida dos ganchos: vai para cima do valor do trecho
+        reto, em duas linhas, como nas pranchas de referência das mesmas vigas."""
+        if b.face != am.SUPERIOR or not b.gancho_e or not b.gancho_d:
+            return False
+        q = [str(b.qtd), f"N{self.arm.marca(b)}", f"ø {texto_bitola(b.phi)}"]
+        return max(pd.comprimento_linha(q), pd.largura(f"C={b.comprimento}")) + 0.2 > self.X(b.s1) - self.X(b.s0)
+
     def _faixa_da_chamada_de_cima(self, b: am.BarraViga, y: float) -> tuple[float, float]:
         """x (papel) do começo e do fim da chamada em duas linhas da barra de cima com gancho."""
         q = [str(b.qtd), f"N{self.arm.marca(b)}", f"ø {texto_bitola(b.phi)}"]
         w = max(pd.comprimento_linha(q), pd.largura(f"C={b.comprimento}"))
         x0, x1 = self.X(b.s0), self.X(b.s1)
-        meio = self._meio_da_chamada(b, y, True, x0, x1, w)
+        meio = (x0 + x1) / 2 if self._chamada_acima(b) else self._meio_da_chamada(b, y, True, x0, x1, w)
         if bool(b.gancho_e) != bool(b.gancho_d):
             # D-2745: na barra curta com um gancho só, a chamada mais larga que a barra não cai sobre a perna: encosta
             # do lado de dentro dela e passa da ponta reta (V8 do edifício-modelo)
@@ -1018,10 +1046,13 @@ class _Viga:
             # embaixo da barra curta, também em duas linhas (U de suspensão N6 da V204; pedido do Eng. Rodrigo,
             # 29/11/2026: «quebre em duas linhas»)
             w = pd.comprimento_linha(q)
-            d.palavras(N_TEXTOS_ARMACAO, q, (meio - w / 2, y - CHAMADA_SUP_1))
-            d.texto(N_TEXTOS_ARMACAO, c, (meio - pd.largura(c) / 2, y - CHAMADA_SUP_2))
+            acima = cima and self._chamada_acima(b)
+            y1, y2 = (y + CHAMADA_ACIMA_1, y + CHAMADA_ACIMA_2) if acima else (y - CHAMADA_SUP_1, y - CHAMADA_SUP_2)
+            d.palavras(N_TEXTOS_ARMACAO, q, (meio - w / 2, y1))
+            d.texto(N_TEXTOS_ARMACAO, c, (meio - pd.largura(c) / 2, y2))
             w = max(w, pd.largura(c))
-            self.ocupado.append((meio - w / 2 - 0.05, meio + w / 2 + 0.05, y - CHAMADA_SUP_2 - 0.03, y - 0.08, "cham"))
+            self.ocupado.append((meio - w / 2 - 0.05, meio + w / 2 + 0.05, y2 - 0.03, y1 + T + 0.03 if acima else y - 0.08,
+                                 "cham"))
         else:
             w = pd.comprimento_linha(q + [c])
             d.palavras(N_TEXTOS_ARMACAO, q + [c], (meio - w / 2, y - CHAMADA_INF))

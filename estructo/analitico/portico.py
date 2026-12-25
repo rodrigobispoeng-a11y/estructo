@@ -35,6 +35,7 @@ from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
 from estructo.analitico import secao_peca as peca
 from estructo.fundacoes import kv_nspt
+from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
@@ -517,13 +518,13 @@ class _Gerador:
                     pav_aux, k_aux, n_aux, vigas_aux = aux
                     # só o pilar em que alguma viga do nível chega (como o TQS: nó próprio só onde a viga apoia)
                     if z0 + pg.TOL < z_aux < z1 - pg.TOL and any(
-                            self.estacoes_nos_pilares(eixo, r, [(pilar, "", poligono)]) for r, eixo in vigas_aux):
+                            self.estacoes_nos_pilares(eixo, r, [(pilar, "", corte_em(z_aux))]) for r, eixo in vigas_aux):
                         meio = self.no(*em(z_aux), z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
                         if meio != de:
                             barra_pilar(de, meio, s_de, s_meio)
                         de, s_de = meio, s_meio
-                        self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, poligono))
+                        self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, corte_em(z_aux)))
                         self.p1_no_do_auxiliar[meio] = topo
                 if de != topo:
                     barra_pilar(de, topo, s_de, comprimento)
@@ -588,9 +589,9 @@ class _Gerador:
         Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4) da base de cada pilar a ele e o vínculo do
         primeiro pilar (pelo nome) movido para lá, com as origens de todos (motivo «base_bloco»; a ação de cada pilar
         no bloco sai do equilíbrio do nó da base dele, `combinacoes.acoes_na_fundacao`). Só bloco cujos pilares têm
-        apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta)."""
-        if self.p("portico_bloco_no_unico") < 0.5:
-            return
+        apoio comum na base (não nasce em viga ou laje, nem sobre outro pilar ou apoio elástico na planta).
+        SE.3f3 (D-2881): o bloco flexível da fundação discretizada fica com um apoio por pilar (`blocos_flexiveis`), que a malha dele liga."""
+        unico = self.p("portico_bloco_no_unico") >= 0.5
         pilares = {p.id: p for p in self.ed.pilares}
         por_pilar: dict[str, list[int]] = defaultdict(list)
         for k, v in enumerate(self.vinculos):
@@ -609,8 +610,15 @@ class _Gerador:
                 if any(p.nasce_em in ("Viga", "Laje") or getattr(p, "apoio_na_planta", False)
                        or str(getattr(p, "vinculo", "")).startswith("Elástico") or len(por_pilar.get(p.id, ())) != 1
                        for p in membros):
-                    self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
-                               "pilar (hipótese D-1964)", bloco.id)
+                    if unico:
+                        self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
+                                   "pilar (hipótese D-1964)", bloco.id)
+                    continue
+                if hasattr(bloco, "contorno") and molas_blocos.um_no_por_pilar(
+                        self, pav, bloco, membros, [self.xyz(self.vinculos[por_pilar[i][0]].no) for i in bloco.pilares if i in pilares]):
+                    self.blocos_flexiveis.add(bloco.id)
+                    continue
+                if not unico:
                     continue
                 vinculos = [self.vinculos[por_pilar[p.id][0]] for p in membros]
                 molas = {(v.restricoes, v.molas) for v in vinculos}
@@ -844,8 +852,9 @@ class _Gerador:
     def inercia_vertical_parede(self, pilar, p, lance, secao, fa, f) -> tuple | None:
         """D-2080: (fatores do ELU_vertical (fIy, fIz), (ty, oy, tz, oz)) do lance do pilar-parede com «Inércia à
         torção aproximada», pela regra das faixas do TQS (`pilares.inercia_faixas`): I = (fA·ty + f·oy)·Iy; None sem
-        a opção, com o critério desligado, com uma faixa só ou com o feixe diferente da seção."""
-        if self.p("portico_parede_inercia_faixas") < 0.5:
+        a opção, com o critério desligado, com uma faixa só ou com o feixe diferente da seção. D-2991: só no Modelo VI, onde
+        a regra foi medida; no Modelo IV o .RSX do TQS dá a mesma rigidez nas verticais e nos ventos (OBRA-8)."""
+        if self.p("portico_parede_inercia_faixas") < 0.5 or getattr(self.ed, "modelo_estrutural", "IV") != "VI":
             return None
         faixas = self.faixas_parede(pilar, p, lance)
         if not faixas or len(faixas) < 2:
@@ -3171,6 +3180,8 @@ class _Gerador:
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
+        self.blocos_flexiveis: set[str] = set()          # SE.3f3: com um nó de apoio por pilar
+        self.memoria_das_molas: dict = {}                # de `molas_blocos`, no edifício
         self.blocos_com_varios_pilares()  # D-1964: depois das bases de todos os pilares
         molas_blocos.aplicar(self)       # P.12e6: molas dos blocos pela sondagem, no apoio de cada um
         self.muros()                     # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro
@@ -3476,7 +3487,12 @@ def _ponto_em(eixo, s) -> tuple[float, float]:
 _SOBREPOSICAO_MINIMA = -0.001
 
 
+_DISTANCIA_RS = getattr(nucleo.modulo(), "distancia_ao_poligono", None)      # PG.81
+
+
 def _distancia_poligono(p, poli) -> float:
+    if _DISTANCIA_RS is not None and (d := _DISTANCIA_RS(p, poli)) is not None:
+        return d
     if pg.ponto_no_poligono(p, poli) != pg.FORA:
         return 0.0
     return min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(poli, poli[1:] + poli[:1]))

@@ -1,6 +1,7 @@
 """SE.8a: relatório da interação solo-estrutura em PDF: critérios, síntese por bloco, bacia de recalques e, de cada bloco, as cargas das
 estacas, as tensões, a armadura do fuste, os diagramas da estaca mais carregada e a listagem das molas e dos esforços a cada metro. SE.6b2: de cada
-tubulão, a base em cada combinação característica, o solo, a armadura do fuste, os diagramas e a listagem. Sem Qt; reportlab (BSD).
+tubulão, a base em cada combinação característica, o solo, a armadura do fuste, os diagramas e a listagem. SE.3f: de cada sapata em malha, as
+tensões em cada combinação característica e no plano da base. Sem Qt; reportlab (BSD).
 
 Usa o padrão editorial do memorial (`memorial_pdf`) e a unidade de apresentação do projeto. Os números são os do `ModeloConjunto`.
 """
@@ -13,15 +14,18 @@ import numpy as np
 
 from estructo import unidades as un
 from estructo.analitico import molas_blocos as mbl
+from estructo.analitico import molas_sapatas as msa
 from estructo.desenho import memorial_pdf as mp
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import bacia as ba
+from estructo.fundacoes.interacao import elementos as elm
 from estructo.fundacoes.interacao import capacidade, fundacoes_rasas
 from estructo.fundacoes.interacao import modelo_conjunto as mc
+from estructo.fundacoes.interacao import sapatas_do_conjunto as sac
 from estructo.fundacoes.interacao import tensoes as te
 
 SONDAGENS = ("média ponderada das duas mais próximas", "média ponderada de todas", "média simples de todas", "a mais próxima")
-LIMITES = ("Os esforços incluem o peso do bloco e o do tubulão. Não incluem o peso próprio das estacas nem a majoração da 2ª ordem global (D-2797). A carga "
+LIMITES = ("Os esforços incluem o peso do bloco, o do tubulão e o da sapata com o reaterro. Não incluem o peso próprio das estacas nem a majoração da 2ª ordem global (D-2797). A carga "
            "admissível de compressão e o recalque são verificados nas combinações características; a armadura, nas de ELU. "
            "Na armadura, z é a profundidade a partir da boca do furo.")
 
@@ -49,7 +53,11 @@ def criterios(projeto, edificio, modelo) -> list[tuple[str, str]]:
                                                                          (mbl.MINIMO, mbl.MAXIMO, mbl.PORTICO))]
     agregada = round(v(mc.BASE_DO_PORTICO)) == mbl.DISCRETIZADA
     return [("Sondagens de cada fundação", SONDAGENS[round(v("portico_molas_sondagens"))]),
+            *((f"Sondagem própria: {escolha}", nomes) for escolha, nomes in elm.com_escolha_propria(projeto, edificio)),
+            *((f"Linha fixada na tabela de coeficientes: {camada}", linhas) for camada, linhas in elm.linhas_fixadas(edificio)),
             ("Voltas das molas com as reações do pórtico", _n(v("portico_molas_iteracoes"), 0)),
+            ("Bloco sobre estacas", str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id).valor)),
+            ("Sapata", str(valor_efetivo(msa.CRITERIO, projeto.criterios, edificio.norma, edificio=edificio.id).valor)),
             ("Fatores das molas mínimas", fatores[0]), ("Fatores das molas máximas", fatores[1]), ("Fatores das molas no pórtico", fatores[2]),
             ("Fundação agregada ao pórtico do edifício", "sim" if agregada else "não"),
             ("Recalque limite", " e ".join(f"{_n(1000 * v, 0)} mm ({n})" for n, v, tem in (
@@ -214,7 +222,7 @@ def _tubulao(modelo, e, k: int, p, tabela, largura) -> list:
          p(f"Pavimento {e.pavimento}, " + ("pilar " if len(e.pilares) == 1 else "pilares ") + ", ".join(e.pilares) + f". Fuste ø{_n(100 * g.fuste, 0)} cm, base "
            f"ø{_n(100 * g.base, 0)} cm com {_n(100 * g.altura_base, 0)} cm de altura" + (f" (β = {_n(g.beta)}°)" if g.alargado else "") + f", {_n(g.comprimento, 2)} m, topo na "
            f"cota {_n(e.cota, 2)} m e fundo na {_n(e.base.cota, 2)} m. Volume {_n(g.volume, 2)} m³, peso {_f(e.peso)} {f}. Solo: {e.sondagem}."),
-         p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior nas combinações com vento (NBR 6122:2022, 6.3.2). CRV "
+         p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior com o vento como ação principal (NBR 6122:2022, 6.3.2). CRV "
            f"{_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. O atrito do fuste não conta."),
          *(p(f"{t[0].upper()}{t[1:]}", "nota") for t in (*(f"{x.texto} ({x.referencia})" for x in e.faltas), *e.avisos, *e.solo.memoria)),
          p("Base nas combinações características", "h2")]
@@ -240,6 +248,124 @@ def _tubulao(modelo, e, k: int, p, tabela, largura) -> list:
                         f"Vd ({f})", f"Md ({mom})", "Recalque (mm)"], linhas_do_fuste(modelo, e, 0), (8.5, 13, 8.5, 8.5, 8.5, 8.5, 8.5, 8.5, 8, 8, 12))]
 
 
+def _sintese_das_sapatas(modelo) -> list[list[str]]:
+    linhas = []
+    for e in modelo.sapatas_no_solo:
+        c = e.pior
+        linhas.append([e.nome, ", ".join(e.pilares), _medidas(e), "Rígida" if e.rigida else "Flexível", _f(max(x.n for x in e.casos)), _p(c.tensao) if c.tensao is not None else "—",
+                       _p(c.verificacao.admissivel), _n(100 * e.comprimida, 0), _n(1000 * e.recalque), e.situacao])
+    return linhas
+
+
+def _medidas(e) -> str:
+    altura = _n(100 * e.altura, 0) if abs(e.altura - e.altura_borda) < 1e-9 else f"{_n(100 * e.altura_borda, 0)}/{_n(100 * e.altura, 0)}"
+    return f"{_n(100 * e.base.bx, 0)} × {_n(100 * e.base.by, 0)} × {altura}"
+
+
+def _base_em_planta(modelo, e, largura: float, alto: float = 230.0):
+    """A malha e os pilares da sapata, com a maior tensão característica nos cantos, nos meios dos lados e no centro."""
+    from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+    from reportlab.lib.colors import HexColor
+    normal, negrito = mp.fontes()
+    dados, malha = modelo.dados_da_sapata(e.id), modelo.malha_da_sapata(e.id)
+    q = sac.envoltoria_dos_nos(modelo, e.id)[1]
+    nos, nx = malha.nos[malha.pilares:, :2], malha.divisoes[0] + 1
+    (x0, y0), (x1, y1) = nos.min(axis=0), nos.max(axis=0)
+    folga = 26.0
+    esc = min((largura - 2 * folga) / (x1 - x0), (alto - 2 * folga) / (y1 - y0))
+    alto, margem = esc * (y1 - y0) + 2 * folga, (largura - esc * (x1 - x0)) / 2.0
+    d = Drawing(largura, alto)
+
+    def t(p):
+        return margem + (p[0] - x0) * esc, folga + (p[1] - y0) * esc
+    grade = np.arange(len(nos)).reshape(-1, nx)
+    for linha in (*grade[1:-1], *grade.T[1:-1]):
+        d.add(Line(*t(nos[linha[0]]), *t(nos[linha[-1]]), strokeColor=HexColor(mp.COR_FIO), strokeWidth=0.5))
+    d.add(Polygon([c for p in dados.contorno for c in t(p)], fillColor=None, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=1.1))
+    for v in dados.vigas:                       # SE.3f2: as duas faces de cada viga de rigidez
+        (ax, ay), (bx, by) = t(v.inicio), t(v.fim)
+        c = np.hypot(bx - ax, by - ay)
+        nx_, ny_ = -(by - ay) / c * v.b * esc / 2.0, (bx - ax) / c * v.b * esc / 2.0
+        for sinal in (1.0, -1.0):
+            d.add(Line(ax + sinal * nx_, ay + sinal * ny_, bx + sinal * nx_, by + sinal * ny_, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=0.8))
+        d.add(String(bx + 14 if abs(bx - ax) > abs(by - ay) else bx, by - 2.5 if abs(bx - ax) > abs(by - ay) else by + 8, v.nome, fontName=negrito, fontSize=7.5,
+                     textAnchor="start" if abs(bx - ax) > abs(by - ay) else "middle", fillColor=HexColor(mp.COR_TEXTO)))
+    caixas = []
+    for nome, s in zip(e.pilares, dados.secoes):
+        pts = [t(p) for p in s]
+        d.add(Polygon([c for p in pts for c in p], fillColor=HexColor("#D9D9D9"), strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=0.8))
+        xs, ys = zip(*pts)
+        d.add(String(sum(xs) / len(xs), sum(ys) / len(ys) - 2.5, nome, fontName=negrito, fontSize=8, textAnchor="middle", fillColor=HexColor(mp.COR_TEXTO)))
+        caixas.append((min(xs) - 14, min(ys) - 6, max(xs) + 14, max(ys) + 6))
+    ny = len(grade) - 1
+    for j in (0, ny // 2, ny):
+        for i in (0, (nx - 1) // 2, nx - 1):
+            k = grade[j, i]
+            x, y = t(nos[k])
+            if any(a < x < c and b < y < f for a, b, c, f in caixas):
+                continue
+            texto = _p(float(q[k]))
+            w = 4.2 * len(texto) + 5.0
+            d.add(Rect(x - w / 2, y - 4.5, w, 9.5, fillColor=HexColor("#FFFFFF"), strokeColor=None))
+            d.add(String(x, y - 2.5, texto, fontName=normal, fontSize=7.5, textAnchor="middle", fillColor=HexColor(mp.COR_TEXTO)))
+    return d
+
+
+def _casos_que_mandam(e) -> list:
+    """Os casos da sapata que o relatório lista: o de maior tensão em relação à admissível, os de maior tensão, maior e menor normal, maior momento em cada
+    eixo, menor área comprimida, menor tensão e maior recalque, na ordem das combinações."""
+    chaves = (lambda c: c.aproveitamento, lambda c: c.tensao or 0.0, lambda c: c.n, lambda c: -c.n, lambda c: abs(c.mx), lambda c: abs(c.my),
+              lambda c: -(c.verificacao.tensoes.comprimida if c.verificacao.tensoes else 0.0), lambda c: -c.minima, lambda c: c.verificacao.recalque)
+    escolhidos = {id(e.pior), *(id(max(e.casos, key=k)) for k in chaves)}
+    return [c for c in e.casos if id(c) in escolhidos or not c.atende]
+
+
+def _sapata(modelo, e, k: int, p, tabela, largura) -> list:
+    """A seção da sapata `e` no relatório."""
+    from reportlab.platypus import CondPageBreak, KeepTogether
+    f, mom, up = (un.unidade_de_apresentacao(x) for x in ("forca", "momento", "pressao"))
+    varios, nomes, crv = len(modelo.modelos) > 1, {mbl.MINIMO: "mínimas", mbl.MAXIMO: "máximas"}, _n(un.em_apresentacao(e.solo.kv, "forca"), 0)
+    linhas, casos = [], _casos_que_mandam(e)
+    for c in casos:
+        t = c.verificacao.tensoes
+        linhas.append([c.combinacao, *([nomes[c.modelo]] if varios else []), _f(c.n), *(_n(un.em_apresentacao(m, "momento"), 2) for m in (c.mx, c.my)),
+                       _p(c.tensao) if t else "—", _p(c.minima), _p(c.verificacao.admissivel), _n(100 * t.comprimida, 0) if t else "0",
+                       _n(1000 * c.verificacao.recalque), "Atende" if c.atende else "Não atende"])
+    return [CondPageBreak(480), p(f"{k}. Sapata {e.nome}", "h1"),
+            p(f"Pavimento {e.pavimento}, " + ("pilar " if len(e.pilares) == 1 else "pilares ") + ", ".join(e.pilares) + f". Base de {_medidas(e)} cm, "
+              f"{'rígida' if e.rigida else 'flexível'}, em malha de {e.divisoes[0]} × {e.divisoes[1]} divisões, fundo na cota {_n(e.base.cota, 2)} m. Peso {_f(e.peso)} {f}"
+              + (f", reaterro {_f(e.reaterro)} {f}" if e.reaterro else "") + f". Solo: {e.sondagem}."),
+            p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior com o vento como ação principal (NBR 6122:2022, 6.3.2). CRV e CRH de {crv} {f}/m³, "
+              "antes dos fatores das molas."),
+            *(p(f"{t[0].upper()}{t[1:]}", "nota") for t in (*e.avisos, *e.solo.memoria)), KeepTogether([p(f"Maior tensão característica na malha ({up})", "h2"), _base_em_planta(modelo, e, largura - 12)]),
+            p("Base nas combinações características" + (" que mandam" if len(casos) < len(e.casos) else ""), "h2"),
+            tabela(["Combinação", *(["Molas"] if varios else []), f"N no fundo ({f})", f"Mx ({mom})", f"My ({mom})", f"σ máx. ({up})", f"σ mín. ({up})", f"σ adm. ({up})",
+                    "Base (%)", "Recalque (mm)", "Situação"], linhas, (17, *([13] if varios else []), 11, 9, 9, 9.5, 9.5, 9.5, 9, 13.5, 13)),
+            p("N com o peso da sapata e do reaterro. Mx e My: nos eixos da base, em torno do centro dela. σ máx.: a maior entre a da malha e a da base rígida sobre o solo que só "
+              "comprime. σ mín. negativa: mola tracionada. Base (%): a parte em contato com o solo."
+              + (f" Das {len(e.casos)} situações, as {len(casos)} de maior e menor valor de cada grandeza e as que não atendem." if len(casos) < len(e.casos) else ""), "nota"),
+            *_vigas_de_rigidez(e, p, tabela)]
+
+
+def _vigas_de_rigidez(e, p, tabela) -> list:
+    """SE.3f2: a seção, os esforços de ELU e a armadura necessária das vigas de rigidez da sapata."""
+    from reportlab.platypus import KeepTogether
+    if not e.vigas:
+        return []
+    f, mom = un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("momento")
+
+    def momento(m, com):
+        return _n(un.em_apresentacao(m.valor, "momento"), 2) if com else "—", _n(m.armadura, 2) if com and np.isfinite(m.armadura) else "—"
+    linhas = [[v.nome, f"{_n(100 * v.b, 0)} × {_n(100 * v.h, 0)}", *momento(v.inferior, v.tem_esforco), *momento(v.superior, v.tem_esforco), _f(v.v) if v.tem_esforco else "—",
+               _n(v.asw, 2) if v.tem_esforco else "—", v.situacao] for v in e.vigas]
+    comprimida = [f"{v.nome}, {_n(max(v.inferior.comprimida, v.superior.comprimida), 2)} cm²" for v in e.vigas if max(v.inferior.comprimida, v.superior.comprimida) > 0.0]
+    return [KeepTogether([p("Vigas de rigidez, envoltória de ELU", "h2"),
+                          tabela(["Viga", "Seção (cm)", f"Md inf. ({mom})", "As inf. (cm²)", f"Md sup. ({mom})", "As sup. (cm²)", f"Vd ({f})", "Asw (cm²/m)", "Situação"], linhas,
+                                 (8, 11, 11, 11, 11, 11, 9, 11, 17)),
+                          p("Seção: largura e altura total, do fundo da sapata ao topo da viga, sem contar a base como mesa. As e Asw necessárias, com as mínimas (NBR 6118:2023, "
+                            "17.3.5 e 17.4)." + (f" Armadura comprimida: {'; '.join(comprimida)}." if comprimida else ""), "nota")])]
+
+
 def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer
     f, fm = un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("forca_por_comprimento")
@@ -253,13 +379,14 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         return Paragraph(mp._e(texto), est[estilo])
     obra = getattr(getattr(projeto, "obra", None), "nome", "") or ""
     profundas = [n for n, tem in (("blocos sobre estacas", modelo.elementos), ("tubulões", modelo.tubuloes)) if tem]
-    so_profundas = profundas and not modelo.rasas.radiers and all(a.tipo == fundacoes_rasas.TUBULAO for a in modelo.rasas.apoios)
+    so_profundas = profundas and not modelo.sapatas_no_solo and not modelo.rasas.radiers and all(a.tipo == fundacoes_rasas.TUBULAO for a in modelo.rasas.apoios)
     blocos, tubuloes = ({b.id: b.nome for pav in edificio.pavimentos for b in getattr(pav, lista, ()) or ()} for lista in ("blocos", "tubuloes"))
-    com_blocos, com_tubuloes = modelo.elementos or any(i not in tubuloes for i, _t in modelo.fora), modelo.tubuloes or any(i in tubuloes for i, _t in modelo.fora)
+    sapatas = {s.id: s.nome for pav in edificio.pavimentos for s in getattr(pav, "sapatas", ()) or ()}
+    com_blocos, com_tubuloes = modelo.elementos or any(i not in tubuloes and i not in sapatas for i, _t in modelo.fora), modelo.tubuloes or any(i in tubuloes for i, _t in modelo.fora)
     numero = itertools.count(2)
     h = [p("Interação solo-estrutura" + (f": {' e '.join(profundas)}" if so_profundas else ""), "capa"), Spacer(1, 6), p(f"{obra} — {edificio.nome}" if obra and obra != edificio.nome else edificio.nome, "h2"),
          p(f"Emitido em {data}."), p("1. Critérios", "h1"),
-         tabela(["Critério", "Valor"], criterios(projeto, edificio, modelo), (45, 55), True), Spacer(1, 6)] + ([p(LIMITES)] if com_blocos or com_tubuloes else []) + ([p(f"{next(numero)}. Blocos sobre estacas", "h1")] if com_blocos else [])
+         tabela(["Critério", "Valor"], criterios(projeto, edificio, modelo), (45, 55), True), Spacer(1, 6)] + ([p(LIMITES)] if com_blocos or com_tubuloes or modelo.sapatas_no_solo else []) + ([p(f"{next(numero)}. Blocos sobre estacas", "h1")] if com_blocos else [])
     linhas = []
     for e in modelo.elementos:
         a = modelo.armadura(e.id, modelo.armadura_que_governa(e.id))
@@ -267,7 +394,7 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         linhas.append([e.nome, ", ".join(e.pilares), f"{len(e.estacas)} ø{_n(100 * e.diametro, 0)} × {_n(e.comprimento)} m", _f(e.pior.nk_max), _f(min(s.nk_min for s in e.estacas)),
                        _f(e.capacidade.admissivel), _n(e.aproveitamento, 2), _n(1000 * e.recalque), a.texto if len(todas) == 1 else f"até {a.texto}", e.situacao if a.adotada else
                        ("" if e.situacao == mc.ATENDE else e.situacao + "; ") + "Não atende: armadura"])
-    linhas += [[blocos.get(ident, "—"), *["—"] * 8, "Fora do cálculo"] for ident, _t in modelo.fora if ident not in tubuloes]
+    linhas += [[blocos.get(ident, "—"), *["—"] * 8, "Fora do cálculo"] for ident, _t in modelo.fora if ident not in tubuloes and ident not in sapatas]
     if linhas:
         h.append(tabela(["Bloco", "Pilares", "Estacas", f"Nk máx. ({f})", f"Nk mín. ({f})", f"Admissível ({f})", "Nk/Adm.", "Recalque (mm)", "Armadura do fuste", "Situação"],
                         linhas, (8, 8.5, 9.4, 6.5, 6.5, 12, 9.6, 11.1, 18.4, 10)))
@@ -277,6 +404,11 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         h += [p(f"{next(numero)}. Tubulões", "h1"), tabela(["Tubulão", "Pilares", "Fuste / base (cm)", f"N máx. ({f})", f"σ máx. ({up})", f"σ adm. ({up})", "Base (%)", "Recalque (mm)",
                                     "Armadura do fuste", "Situação"], linhas, (10.5, 9, 12, 8, 8, 8, 8, 10.5, 17, 12)),
               Spacer(1, 4), p("Tubulão: N no fundo da base, com o peso dele. Base (%): a menor parte dela em contato com o solo.", "nota")]
+    linhas = _sintese_das_sapatas(modelo) + [[sapatas[i], *["—"] * 8, "Fora do cálculo"] for i, _t in modelo.fora if i in sapatas]
+    if linhas:
+        h += [p(f"{next(numero)}. Sapatas", "h1"), tabela(["Sapata", "Pilares", "Dimensões (cm)", "Tipo", f"N máx. ({f})", f"σ máx. ({up})", f"σ adm. ({up})", "Base (%)", "Recalque (mm)", "Situação"],
+                                                         linhas, (9, 11, 15, 9, 9, 9, 9, 8, 10.5, 15)),
+              Spacer(1, 4), p("Sapata: N no fundo, com o peso dela e do reaterro. σ máx. e σ adm.: as da combinação de maior relação entre as duas. Base (%): a menor parte dela em contato com o solo.", "nota")]
     avisos = [f"Pórtico: {a}" for a in modelo.avisos] + [t for _i, t in modelo.fora]
     avisos += [f"{nome}: fora da bacia de recalques, {motivo}." for _i, nome, motivo in modelo.rasas.fora] + list(modelo.rasas.avisos)
     avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(modelo)]
@@ -340,6 +472,8 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
                          (8.5, 13, 8.5, 8.5, 8.5, 8.5, 8.5, 8.5, 8, 8, 12))]
     for k, e in enumerate(modelo.tubuloes, start=inicio + len(modelo.elementos)):
         h += _tubulao(modelo, e, k, p, tabela, largura)
+    for k, e in enumerate(modelo.sapatas_no_solo, start=inicio + len(modelo.elementos) + len(modelo.tubuloes)):
+        h += [*([PageBreak()] if e is modelo.sapatas_no_solo[0] else [Spacer(1, 14)]), *_sapata(modelo, e, k, p, tabela, largura)]
     return h
 
 

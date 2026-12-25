@@ -266,18 +266,20 @@ def estabilidade_global(relatorio) -> me.Secao:
 
 def criterios_de_projeto(projeto, edificio) -> me.Secao:
     """Os critérios que o projeto mudou em relação ao padrão do programa (escritório e este edifício), com a origem.
-    Os demais seguem o padrão do programa, que cita o item da norma em cada um."""
+    Os demais seguem o padrão do programa, que cita o item da norma em cada um. RE.2: o edifício novo guarda uma cópia
+    de todos os critérios; a cópia com o valor do padrão não é critério alterado (eram ~70 folhas de memorial)."""
     from estructo import criterios as cr
     linhas = []
     vistos = set()
     for s in projeto.criterios:
         if s.chave in vistos or s.chave not in cr.POR_CHAVE or s.chave.startswith("memorial_texto"):
             continue
-        ve = cr.valor_efetivo(s.chave, projeto.criterios, edificio.norma, edificio=edificio.id)
-        if ve.sobrescrita is None:
+        ve = cr.valor_efetivo(s.chave, projeto.criterios, edificio.norma, edificio=edificio.id,
+                               nomes={edificio.id: edificio.nome})
+        d = cr.POR_CHAVE[s.chave]
+        if ve.sobrescrita is None or cr.iguais(d, ve.valor, d.padrao):
             continue
         vistos.add(s.chave)
-        d = cr.POR_CHAVE[s.chave]
         v = ve.valor
         texto = (_br(v, 3).rstrip("0").rstrip(",") if isinstance(v, float)
                  else "; ".join(map(str, v)) if isinstance(v, tuple) else str(v))

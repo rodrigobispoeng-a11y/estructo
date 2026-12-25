@@ -28,7 +28,7 @@ import pyclipper
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.nucleo import modulo as _modulo_nucleo
-from estructo.geometria.solidos import Prisma, _anti_horario
+from estructo.geometria.solidos import Prisma, RampaNaVista, _anti_horario
 
 _rs = _modulo_nucleo()
 
@@ -611,11 +611,40 @@ def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
             if somente is None or p.elemento_id in somente:
                 saida.setdefault(p.elemento_id, []).append(p)
         return saida
+    rampas = [p for p in prismas if isinstance(p, RampaNaVista)]
+    if rampas:                                   # VI.10e4: a rampa é malha inclinada, cortada em 3D como a escada
+        outros = tuple(p for p in prismas if not isinstance(p, RampaNaVista))
+        saida = _com_as_pecas(outros, somente)
+        rampas = [p for p in rampas if somente is None or p.elemento_id in somente]
+        cortadores = [q for q in outros if q.tipo in CORTADORES_3D["Escada"]] if rampas else []
+        for p in rampas:
+            saida.setdefault(p.elemento_id, []).append(_rampa_recortada(p, cortadores))
+        return {k: [p for p in lista if p is not None] for k, lista in saida.items()}
     if not sv.tem_pecas(prismas):
         return _recortar_encontros(prismas, somente)
     saida = _recortar_encontros(tuple(p for p in prismas if not sv.e_da_peca(p)), somente)
     sv.recortar(saida, prismas, somente)
     return saida
+
+
+def _rampa_recortada(p: RampaNaVista, cortadores):
+    """A rampa menos o pilar, a viga e a laje em que ela chega; None se não sobra nada. A cota separa antes da planta: a
+    maioria dos cortadores do edifício está noutro pavimento."""
+    x0, y0, z0, x1, y1, z1 = _caixa_3d(p)
+    perto = []
+    for q in cortadores:
+        if q.z0 < z1 - TOL_Z and z0 < q.z1 - TOL_Z and q.elemento_id != p.elemento_id:
+            a0, b0, a1, b1 = _caixa(q)
+            if a0 < x1 - TOL_Z and x0 < a1 - TOL_Z and b0 < y1 - TOL_Z and y0 < b1 - TOL_Z:
+                perto.append(q)
+    return _rampa_menos(p, tuple(perto)) if perto else p
+
+
+@functools.lru_cache(maxsize=256)
+def _rampa_menos(p: RampaNaVista, perto: tuple):
+    """O corte em 3D guardado: a rampa vizinha de um comando sai refeita com os mesmos cortadores."""
+    from estructo.geometria.recorte_malha import recortar_solido
+    return recortar_solido(p, list(perto))
 
 
 @functools.lru_cache(maxsize=50000)
@@ -726,7 +755,6 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     _recortar_em_3d(saida, todos)
     marcar_emendas(saida, todos)
     return saida
-
 
 
 _CAMPOS_DA_PECA = ("id", "contorno", "furos", "z0", "z1", "emendas")
@@ -892,18 +920,6 @@ def _lados_da_planta(contorno, furos) -> tuple:
     else:
         caixas = None
     return lados, caixas
-
-
-def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
-    """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
-    lados, caixas = lados_e_caixas
-    if not lados:
-        return False
-    x0, x1, y0, y1 = caixas
-    xa, xb = min(a[0], b[0]), max(a[0], b[0])
-    ya, yb = min(a[1], b[1]), max(a[1], b[1])
-    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
-    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
 
 
 _BLOCO_LADOS = 1 << 22      # elementos da matriz lados de p × lados de q montada de uma vez

@@ -6,7 +6,8 @@
   mais essa tabela: serve à mola, não à verificação da tensão.
 - Ensaio de placa: K30 da placa de 30 cm levado à base por Terzaghi, *Evaluation of coefficients of subgrade reaction*,
   Géotechnique 5(4), 1955: argila kv = K30·(0,30/B)·(L/B + 0,5)/(1,5·L/B); areia kv = K30·((B + 0,30)/(2B))², B o menor lado.
-- Recalque estimado: kv = q/w, w do meio elástico em camadas (Steinbrenner, `settlement`), com E do NSPT por Teixeira e
+- Recalque estimado: kv = q/w, w no centro da área flexível sobre o meio elástico em camadas (Steinbrenner, `settlement`), até o fim da
+  sondagem, como a referência (D-2796), com E do NSPT por Teixeira e
   Godoy (1996), E = α·K·N, ou por Schmertmann, E = 3·K·N com o K da mesma tabela.
 
 O CRV é um só para a base toda (sem o efeito da vizinhança entre os nós); `por_ponto` dá o do meio elástico ponto a ponto,
@@ -22,6 +23,7 @@ import numpy as np
 from estructo.fundacoes import kv_nspt
 from estructo.fundacoes import molas as fm
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
+from estructo.fundacoes.interacao import tabelas
 from estructo.fundacoes.interacao.perfis import Perfil
 from estructo.fundacoes.sapatas.sapatacalc import correlacoes as co
 from estructo.fundacoes.sapatas.sapatacalc import settlement as st
@@ -92,32 +94,50 @@ def crv_da_placa(k30: float, b: float, l: float, granular: bool) -> float:
     return k30 * 0.30 / menor * (m + 0.5) / (1.5 * m)
 
 
-def tensao_basica(perfil: Perfil, b: float, l: float, prof: float) -> tuple[float, str, tuple[str, ...]]:
-    """(kPa, memória, avisos) da tensão básica na base b × l (m): areia, σ₀·[1 + 1,5·(B − 2)/8], B o menor lado até 10 m; argila,
-    σ₀·√(10/A) acima de 10 m². NSPT da primeira leitura na cota da base ou abaixo."""
-    solo = fm._solo_em(prof + 1e-6, perfil.camadas)
+def sigma0(solo: str, n: float) -> float:
+    """kgf/cm²: a linha da tabela da tensão básica."""
     if solo in SIGMA0_ROCHA:
-        s = SIGMA0_ROCHA[solo]
-        return s * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s, 1)} kgf/cm², {solo.lower()}", ()
+        return SIGMA0_ROCHA[solo]
+    return next(s for lim, s in (SIGMA0_AREIA if solo.startswith("Areia") else SIGMA0_ARGILA) if math.floor(n + 0.5) <= lim)
+
+
+def tensao_basica(perfil: Perfil, b: float, l: float, prof: float, tipo: str = tabelas.SAPATA) -> tuple[float, str, tuple[str, ...]]:
+    """(kPa, memória, avisos) da tensão básica na base b × l (m): areia, σ₀·[1 + 1,5·(B − 2)/8], B o menor lado até 10 m; argila,
+    σ₀·√(10/A) acima de 10 m². NSPT da primeira leitura na cota da base ou abaixo.
+    `tipo`: a fundação de quem vale a linha fixada na camada (`tabelas`)."""
     leituras = sorted(perfil.spt)
-    if not leituras:
+    lido = next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1]) if leituras else None
+    solo, n = tabelas.leitura(perfil.camadas, prof + 1e-6, lido, tipo, tabelas.TENSAO)
+    if solo in SIGMA0_ROCHA:
+        s = sigma0(solo, 0.0)
+        return s * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s, 1)} kgf/cm², {solo.lower()}", ()
+    if n is None:
         raise ValueError(f"A {perfil.nome} não tem NSPT.")
-    n = next((v for z, v in leituras if z >= prof - 1e-9), leituras[-1][1])
     areia = solo.startswith("Areia")
-    s0 = next(s for lim, s in (SIGMA0_AREIA if areia else SIGMA0_ARGILA) if math.floor(n + 0.5) <= lim)
+    s0 = sigma0(solo, n)
     fator = 1.0 + 1.5 * (min(b, l, LARGURA_MAXIMA) - 2.0) / 8.0 if areia else min(1.0, math.sqrt(AREA_SEM_REDUCAO / (b * l)))
     avisos = () if math.floor(n + 0.5) > (N_FRACO_AREIA if areia else N_FRACO_ARGILA) else (
         f"{solo} com N = {fm._n(n, 0)}: solo fraco para a tensão básica, CRV bem maior que o do recalque estimado",)
     return s0 * fator * kv_nspt.KGF_CM2, f"σ₀ = {fm._n(s0, 1)} kgf/cm² (N = {fm._n(n, 0)}, {solo}) × {fm._n(fator, 3)}", avisos
 
 
-def camadas_elasticas(perfil: Perfil, modulo: str = TEIXEIRA_GODOY) -> tuple[list[st.CamadaSolo], bool]:
-    """(camadas com E e ν, chegou à rocha), metro a metro da sondagem."""
-    camadas, rocha = fm.perfil_elastico(perfil)
-    if modulo == SCHMERTMANN:
-        camadas = [st.CamadaSolo(c.topo, c.base, c.es * ALFA_SCHMERTMANN / co.ALFA_E[co.fracao_principal(c.descricao)],
-                                 c.nu, c.descricao) for c in camadas]
-    return camadas, rocha
+def camadas_elasticas(perfil: Perfil, modulo: str = TEIXEIRA_GODOY, prof: float = 0.0) -> tuple[list[st.CamadaSolo], bool]:
+    """(camadas com E e ν, chegou à rocha), metro a metro contado da base na profundidade `prof` até a última leitura, com o solo e o NSPT do
+    fim de cada metro, como a referência (D-2796). A rocha é o indeslocável."""
+    leituras = sorted(perfil.spt)
+    fim = leituras[-1][0] if leituras else 0.0
+    rocha = min((max(c.topo, prof) for c in perfil.camadas if c.solo in pm.ROCHAS and c.base > prof + 1e-6), default=math.inf)
+    fundo, saida = min(fim, rocha), []
+    if fundo <= prof + 1e-6:
+        return saida, rocha <= fim
+    zs = np.append(np.arange(prof, fundo - 1e-6, 1.0), fundo)
+    for a, b in zip(zs, zs[1:]):
+        solo = fm._solo_em(b - 1e-6, perfil.camadas)
+        n = next(v for z, v in leituras if z >= b - 1e-9)
+        p = co.propriedades(solo, max(fm.N_MIN, min(n, fm.N_MAX)))
+        e = p.E * ALFA_SCHMERTMANN / co.ALFA_E[co.fracao_principal(solo)] if modulo == SCHMERTMANN else p.E
+        saida.append(st.CamadaSolo(float(a), float(b), e, p.nu, solo))
+    return saida, rocha <= fim
 
 
 def no_bulbo(perfil: Perfil, prof: float, b: float, l: float) -> tuple[float, str]:
@@ -131,7 +151,7 @@ def no_bulbo(perfil: Perfil, prof: float, b: float, l: float) -> tuple[float, st
 
 
 def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = BASICA, *, solo_tabela: str = "",
-             tensao: float | None = None, k30: float | None = None, modulo: str = TEIXEIRA_GODOY) -> Crv:
+             tensao: float | None = None, k30: float | None = None, modulo: str = TEIXEIRA_GODOY, tipo: str = tabelas.SAPATA) -> Crv:
     """CRV da base retangular b × l (m) na profundidade `prof` (m, da boca do furo). `tensao` (kPa) e `k30` (kN/m³)
     informados valem no lugar dos da sondagem. ValueError com o motivo quando não dá para calcular."""
     if min(b, l) <= 0:
@@ -145,7 +165,7 @@ def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = BASI
             raise ValueError("Escolha o tipo de solo da tabela de CRV.")
         return Crv(crv_do_solo(solo_tabela), metodo, (f"tabela por tipo de solo: {solo_tabela}",))
     if metodo == BASICA:
-        sigma, memoria, avisos = tensao_basica(perfil, b, l, prof)
+        sigma, memoria, avisos = tensao_basica(perfil, b, l, prof, tipo)
         return Crv(kv_nspt.kv_tabela(sigma), metodo, (memoria,), avisos)
     if metodo == TENSAO:
         avisos = []
@@ -174,26 +194,20 @@ def calcular(perfil: Perfil, b: float, l: float, prof: float, metodo: str = BASI
     if metodo == RECALQUE:
         camadas, limite, avisos = _meio(perfil, b, l, prof, modulo)
         q = 100.0
-        w = _recalque_medio(b, l, q, camadas, prof, limite)
-        return Crv(q / w, metodo, (f"base indeslocável a {fm._n(limite, 2)} m", f"E por {modulo}"), avisos)
+        w = float(st.campo_recalques(np.zeros((1, 2)), b, l, q, camadas, prof, limite)[0])
+        return Crv(q / w, metodo, (f"recalque no centro, base indeslocável a {fm._n(limite, 2)} m", f"E por {modulo}"), avisos)
     raise ValueError(f"Método de CRV desconhecido: {metodo}.")
 
 
 def _meio(perfil: Perfil, b: float, l: float, prof: float, modulo: str):
-    camadas, rocha = camadas_elasticas(perfil, modulo)
-    fundo = camadas[-1].base if camadas else 0.0
-    if fundo <= prof + 1e-6:
+    camadas, rocha = camadas_elasticas(perfil, modulo, prof)
+    if not camadas:
         raise ValueError(f"A base fica na rocha ou abaixo do fim da {perfil.nome}: sem recalque a estimar.")
+    fundo = camadas[-1].base
     regra = prof + st.fator_profundidade_efetivo(FATOR_PROFUNDIDADE, b, l) * min(b, l)
     avisos = () if rocha or fundo >= regra - 1e-6 else (
         f"a {perfil.nome} termina a {fm._n(fundo, 2)} m e o solo influi até {fm._n(regra, 2)} m: CRV maior que o real",)
-    return camadas, min(fundo, regra), avisos
-
-
-def _recalque_medio(b: float, l: float, q: float, camadas, prof: float, limite: float, n: int = 8) -> float:
-    xs, ys = ((np.arange(n) + 0.5) / n - 0.5) * b, ((np.arange(n) + 0.5) / n - 0.5) * l
-    pts = np.array([(x, y) for x in xs for y in ys])
-    return float(np.mean(st.campo_recalques(np.abs(pts), b, l, q, camadas, prof, limite)))
+    return camadas, fundo, avisos
 
 
 def por_ponto(perfil: Perfil, b: float, l: float, prof: float, pontos, modulo: str = TEIXEIRA_GODOY) -> np.ndarray:
@@ -213,7 +227,7 @@ def lado_equivalente(diametro: float) -> float:
 def base_circular(perfil: Perfil, diametro: float, prof: float, metodo: str = BASICA, **opcoes) -> Crv:
     """CRV da base circular (tubulão): a do quadrado de mesma área."""
     lado = lado_equivalente(diametro)
-    return calcular(perfil, lado, lado, prof, metodo, **opcoes)
+    return calcular(perfil, lado, lado, prof, metodo, tipo=tabelas.TUBULAO, **opcoes)
 
 
 def areas_dos_nos(xs, ys) -> np.ndarray:

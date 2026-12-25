@@ -24,6 +24,7 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 
+from estructo.analitico import rampas
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
@@ -719,6 +720,23 @@ def _apoios_das_escadas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]
                               + "; escolha o apoio na escada (D-1174)")
 
 
+def _rampa(laje, pt: PlantaTQS) -> tuple[list[float], list[bool]] | None:
+    """D-2910 (OBRA-7, L8001 'R1' e L8003 'R3'): (DFS dos vértices, [pé, topo] sobre viga fictícia) da
+    rampa com os lados livres; None quando um lado que desce tem apoio (as vigas inclinadas da OBRA-4, D-1673) ou quando
+    os DFS dos vértices não formam uma ponta de cada lado."""
+    planta, vs = pt.planta, laje.vertices
+    if any(v.dfs is None for v in vs):
+        return None
+    if any(abs(a.dfs - b.dfs) > TOL and not a.livre for a, b in zip(vs, vs[1:] + vs[:1])):
+        return None
+    desniveis = [float(v.dfs) for v in vs]
+    pontas = rampas.pontas(planta.contorno_laje(laje), desniveis)
+    if not pontas:
+        return None
+    return desniveis, [any(abs(d - dfs) <= FOLGA_APOIO_ESCADA and _dist_ponto_eixo(meio, eixo) <= FOLGA_APOIO_ESCADA
+                           for _nome, eixo, d in pt.ficticias) for meio, dfs in pontas]
+
+
 def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     usados: set[int] = set()
@@ -728,8 +746,15 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             # VI.10d9b (D-1673, OBRA-4 L8005 'R5' e L8002 'R2'): «INC» sem «LANCE» é rampa. O TQS a põe na grelha como
             # laje plana em projeção (GREFOR.LST: área entre faces e PP = área × h × γ, sem 1/cos α), apoiada nas
             # vigas do contorno (as inclinadas, D-1671); o PAX -1 dela não é um nível auxiliar
-            avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) importada como laje plana na grelha, no nível "
-                          "da planta, como o TQS (D-1673)")
+            inclinada = _rampa(laje, pt)
+            if inclinada is None:
+                avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) importada como laje plana na grelha, no nível "
+                              "da planta, como o TQS (D-1673)")
+            else:
+                onde = " e ".join(nome for nome, apoiada in zip(("pé", "topo"), inclinada[1]) if apoiada)
+                avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) sem vigas inclinadas, ligada aos patamares nas "
+                              "pontas dela, como o TQS" + (f"; {onde} sobre viga fictícia: apoio rígido, e metade da carga "
+                              "da rampa vai ao pavimento na cota dele (D-2912)" if onde else "") + " (D-2910)")
         elif laje.escada:
             escada = _escada(laje, planta)
             if isinstance(escada, str):
@@ -756,6 +781,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
                     nivel_auxiliar=nivel)
+        if rampa and inclinada is not None:
+            nova.rampa, nova.rampa_apoiada = inclinada
         if laje.nervura:
             nova.nervura = _nervura(laje, nova.contorno, planta, usados)
         else:
@@ -1419,6 +1446,10 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                     pil.nasce_em = solo
                     avisos.append(f"{pil.nome}: nasce na viga em {pt0.nome} (RP no eixo), mas nenhuma viga passa sob o "
                                   "centro; importado como vinculado no solo")
+            elif not p0.apoio and (p0.dfs or 0.0) > 1e-9 and not getattr(pil, "estaca_broca", False):
+                # D-2946 (OBRA-10 limpa, ESPACIAL/FOR0001.POR): «NAS» sem elemento de fundação também desce o DFS. P21,
+                # P22, P24 e P25 «DFS 70» têm o apoio na cota −0,70 (P21: nó 18), com a planta mais baixa em 0,00
+                pil.rebaixo_base = float(p0.dfs)
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:

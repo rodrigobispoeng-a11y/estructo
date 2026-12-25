@@ -43,6 +43,8 @@ class Faixa:
     regiao: tuple = ()         # D-2468: (t0, t1) da faixa de esforços na outra direção, quando não é de face a face
     obliqua: bool = False      # TR.2b (D-1397): barra perpendicular a um lado inclinado (eixo e distribuição girados)
     linha_do_pilar: bool = False  # D-2644: barras curtas da faixa maciça da linha do pilar, com a chamada ao lado
+    variavel: bool = False     # VI.10e5 (D-2914): barras de comprimento variável (C=VAR); os trechos têm o comprimento médio
+    barras: tuple = ()         # VI.10e5: (coordenada transversal, início, fim) de cada barra, quando não são todas iguais à do eixo
     junto_da_viga: bool = False   # D-2643: a faixa maciça junto da viga, com as barras contadas (4 φ 8), não uma largura
 
 
@@ -87,10 +89,13 @@ class ArmacaoLaje:
         return [p for p in self.posicoes if p.face == face]
 
 
-def alem_do_eixo_continuidade(ap, bitola_mm: float) -> float:
+def alem_do_eixo_continuidade(ap, bitola_mm: float, lb: float = 0.0) -> float:
     """Quanto (m) a positiva passa do eixo da viga comum com a laje vizinha (D-552, opção do Eng. Rodrigo em
     24/11/2026): o maior entre 4 cm além do eixo (20.1) e 10ø além da face do apoio (18.3.2.4.1, por analogia com a
-    viga, hipótese conservadora), sem passar da face de fora menos o cobrimento da viga."""
+    viga, hipótese conservadora), sem passar da face de fora menos o cobrimento da viga. Na junta sem viga da rampa com o
+    patamar (VI.10e5, D-2915), a ancoragem reta inteira `lb` (m) dentro da laje vizinha."""
+    if not ap.viga_id:
+        return lb
     return min(max(0.04, 10 * bitola_mm / 1000 - ap.b / 2), ap.b / 2 - ap.cobrimento)
 
 
@@ -152,6 +157,12 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
     arm = ArmacaoLaje(painel, dim)
     dobra = _cm(h - 2 * c)
     soltas: list[PosicaoLaje] = []
+
+    def na_vizinha(ap, bitola):
+        """Quanto a barra corrida passa do eixo do lado com laje vizinha."""
+        from estructo.concreto import ancoragem as anc
+        lb = 0.0 if ap.viga_id else anc.lb(par.fck, bitola, "CA-60" if par.fyk >= 600 else "CA-50") / 1000.0
+        return min(alem_do_eixo_continuidade(ap, bitola, lb), lb or ap.b / 2 - ap.cobrimento)
     for cam in dim.camadas:
         d = cam.direcao
         e0, e1 = painel.eixos(d)
@@ -164,11 +175,11 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # na viga comum com a laje vizinha a barra para depois da ancoragem, não na face de fora (Eng. Rodrigo,
             # 24/11/2026, D-552): as positivas das duas lajes se cruzariam ponta com ponta dentro da viga
             if apa.vizinha_id:
-                a = max(a, e0 - alem_do_eixo_continuidade(apa, cam.bitola))
+                a = e0 - na_vizinha(apa, cam.bitola)
             if apb.vizinha_id:
-                b = min(b, e1 + alem_do_eixo_continuidade(apb, cam.bitola))
+                b = e1 + na_vizinha(apb, cam.bitola)
             for ap in (apa, apb):
-                if not ap.livre and ap.b / 2 - ap.cobrimento < 0.04 - 1e-9:
+                if ap.viga_id and ap.b / 2 - ap.cobrimento < 0.04 - 1e-9:
                     arm.avisos.append(f"{cam.papel}: a barra passa menos de 4 cm do eixo da viga {ap.viga} "
                                       "(20.1)")
             # principal a 1/3 do vão livre da outra direção, secundário a 2/3: as chamadas não se cruzam
@@ -196,9 +207,9 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # vigas como o negativo de borda (≥ `negativo_dobra_viga_cm`); na borda livre a dobra é h − 2c
             a, b = e0 - (apa.b / 2 - apa.cobrimento), e1 + (apb.b / 2 - apb.cobrimento)
             if apa.vizinha_id:
-                a = max(a, e0 - alem_do_eixo_continuidade(apa, cam.bitola))
+                a = e0 - na_vizinha(apa, cam.bitola)
             if apb.vizinha_id:
-                b = min(b, e1 + alem_do_eixo_continuidade(apb, cam.bitola))
+                b = e1 + na_vizinha(apb, cam.bitola)
             # a barra representativa a 0,3 (principal) e a 0,7 (secundária) do vão livre: longe das vigas e dos
             # títulos delas, e as chamadas não se cruzam
             frac = 0.7 if d == painel.direcao_secundaria else 0.3
@@ -213,7 +224,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             ap = painel.apoios[lado]
             # além da face: `negativo_borda_fracao` × lx (0,15 na regra antiga; critério `lajes_negativo_borda_fracao`)
             # e, com `negativo_borda_ancoragem` (D-1032, como o ARN0006 do TQS), + ℓb,nec da barra (9.4.2.5)
-            alem = negativo_borda_fracao * painel.lx
+            alem = max(negativo_borda_fracao * painel.lx, ap.alem_minimo)
             if ap.acao_local == "Impacto de veículo":      # FR.3b2 (D-1163): reta além da face ≥ ℓx/4
                 alem = max(alem, painel.lx / 4.0)
             if negativo_borda_ancoragem:
@@ -264,7 +275,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
     return arm
 
 
-def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | None = None) -> list:
+def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | None = None, so_o_lado: str = "") -> list:
     """L.10n7b (D-507): a borda livre da laje maciça (NBR 6118, 20.2 e figura 20.1), como a da lisa nervurada (L.10n5,
     D-504 itens 9 e 10, pedido do Eng. Rodrigo de 28/11/2026):
     - U (grampo) perpendicular à borda, por cima e por baixo: perna h − 2c e as duas abas ≥ 2h e ≥ ℓb (9.4.2.4, boa
@@ -273,7 +284,8 @@ def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | Non
       na borda entre as faces das vigas;
     - as 2 barras dos cantos do U, retas ao longo da borda, com a bitola do U, até o cobrimento nas vigas das pontas
       (ou na outra borda livre); só na relação, desenhadas no detalhe típico «BORDA LIVRE».
-    Acrescenta as posições em `arm` (marcas novas) e devolve os avisos."""
+    Acrescenta as posições em `arm` (marcas novas) e devolve os avisos. `so_o_lado`: só o U deste lado (o trecho da
+    recortada, D-2914)."""
     from estructo.concreto import ancoragem as anc
     painel, par = arm.painel, arm.dimensionamento.parametros
     h, c = painel.h, par.cobrimento
@@ -281,7 +293,7 @@ def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | Non
     aco = "CA-60" if par.fyk >= 600 else "CA-50"
     avisos = []
     for lado, ap in sorted(painel.apoios.items()):
-        if not ap.livre:
+        if not ap.livre or (so_o_lado and lado != so_o_lado):
             continue
         d = "x" if lado.startswith("x") else "y"           # o U é perpendicular à borda
         outra = "y" if d == "x" else "x"
@@ -308,8 +320,11 @@ def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | Non
         la, lb_ = painel.lados_da_direcao(outra)
         ea, eb = painel.eixos(outra)
         apa, apb = painel.apoios[la], painel.apoios[lb_]
-        ca = ea + c if apa.livre else ea - (apa.b / 2 - apa.cobrimento)
-        cb = eb - c if apb.livre else eb + (apb.b / 2 - apb.cobrimento)
+
+        def fora(ap_, lb_=lb):
+            """Da linha do lado para fora: um cobrimento antes na outra borda livre; ℓb na junta sem viga (D-2915)."""
+            return -c if ap_.livre else ap_.b / 2 - ap_.cobrimento if ap_.viga_id else lb_
+        ca, cb = ea - fora(apa), eb + fora(apb)
         u_borda = a if lado.endswith("0") else b
 
         def pt(v, u_=u_borda):
@@ -318,7 +333,7 @@ def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | Non
         fx = Faixa([pt(ca), pt(cb)], meio, meio, 2, lado, outra, f"{lado}:borda")   # fora das faixas de esforços
         arm.posicoes.append(PosicaoLaje(len(arm.posicoes) + 1, PAPEL_BORDA_LIVRE, dm.SUPERIOR, outra, phi, 0.0,
                                         [0, _cm(cb - ca), 0], [fx]))
-        if any(not q.livre and q.b / 2 - q.cobrimento < 0.04 - 1e-9 for q in (apa, apb)):
+        if any(q.viga_id and q.b / 2 - q.cobrimento < 0.04 - 1e-9 for q in (apa, apb)):
             avisos.append(f"barras da borda livre {lado}: passam menos de 4 cm do eixo da viga (20.1)")
     return avisos
 

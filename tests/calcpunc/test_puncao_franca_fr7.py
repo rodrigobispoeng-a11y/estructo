@@ -150,6 +150,7 @@ def _processar(**criterios):
     return {r.nome: r for r in res}
 
 
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")   # D-2739: o P2 de bordo que dispensa a armadura é o da malha anterior
 def test_modelo_padrao_desligado():
     res = _processar()
     assert all(r.aci is None and not r.entrada.criterios.armadura_obrigatoria for r in res.values())
@@ -157,6 +158,7 @@ def test_modelo_padrao_desligado():
     assert res["P5"].resultado.precisa_armadura and not res["P2"].resultado.precisa_armadura
 
 
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")   # D-2739: o P2 de bordo que dispensa a armadura é o da malha anterior
 def test_modelo_com_as_duas_opcoes_ligadas():
     res = _processar(puncao_armadura_minima="Sim, pela parcela da armadura no τRd3 (França 9552)",
                      puncao_conferencia_aci=True)

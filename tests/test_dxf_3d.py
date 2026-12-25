@@ -87,7 +87,7 @@ def test_botao_da_ribbon_grava_so_a_estrutura(qtbot, tmp_path):
     jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
     e = jp.projeto.edificios[0]
     bim = next(et for et in ETAPAS if et.nome == "BIM")
-    aba = next(a for a in bim.abas if a.nome == "IFC")
+    aba = next(a for a in bim.abas if a.nome == "IFC e coordenação")
     assert "bim.exportar_dxf_3d" in [i.id for g in aba.grupos for i in g.itens]
     assert jp.registro.implementado("bim.exportar_dxf_3d") and DICAS_BOTOES["bim.exportar_dxf_3d"]
     assert caminho_icone("exportar_dxf_3d").exists()

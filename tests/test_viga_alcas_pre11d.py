@@ -145,6 +145,9 @@ def test_unir_recusa_alcas_em_distancias_diferentes():
     vigas[:] = [el.Viga("V1", b=0.2, h=0.6, pontos=[(0.0, 0.0), (6.0, 0.0)], alca_ponta=0.8), el.Viga("V2", b=0.2, h=0.6, pontos=[(6.0, 0.0), (12.0, 0.0)])]
     with pytest.raises(cm.ComandoRecusado, match="alças"):
         cm.unir_vigas(e, vigas[0].id, vigas[1].id)
+    vigas[0].alca_ponta, vigas[0].excecoes = None, {"1": {"alca_ponta": 0.8}}     # a distância só numa ocorrência também
+    with pytest.raises(cm.ComandoRecusado, match="exceções de peça"):
+        cm.unir_vigas(e, vigas[0].id, vigas[1].id)
 
 
 def test_a_norma_dispensa_a_peca_pouco_esbelta():

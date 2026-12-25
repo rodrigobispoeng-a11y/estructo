@@ -908,29 +908,6 @@ def interfaces_camadas(segment, z_pe=None):
     return zs
 
 
-def resumo_camadas(segment, z_pe=None):
-    """Camadas do trecho para a tela e a Memória (item 8.42): nome (vazio, sem nome), z0, cota_topo, cota_base (None na última, que vai até o pé, se `z_pe` não é dado),
-    phi, Ka e Kp; as que começam abaixo de `z_pe` ficam de fora."""
-    topo = P.cota_topo_cortina(segment)
-    H = segment['cortina']['H']
-    layers = segment['soil'].get('layers') or [{}]
-    # z_max além de todas as camadas: `phi_camadas` para em z_max, e a sondagem pode ir além de 4·H
-    pc = pressoes_trecho(segment, z_max=max(4. * H, (z_pe or 0.) + 1., sum(k.get('thickness', 0.) for k in layers) + 1.))
-    z, out = 0., []
-    for i, k in enumerate(layers):
-        if z_pe is not None and z >= z_pe - TOL:
-            break
-        z1 = None if i == len(layers) - 1 else z + k['thickness']
-        if z_pe is not None and (z1 is None or z1 > z_pe):
-            z1 = z_pe
-        out.append(dict(nome=k.get('name') or '', numero=i + 1, z0=z, z1=z1, cota_topo=topo - z, cota_base=None if z1 is None else topo - z1,
-                        phi=pc.phi_camadas[i][2], Ka=pc.Ka_camadas[i], Kp=pc.Kp_camadas[i]))
-        if z1 is None:
-            break
-        z = z1
-    return out
-
-
 def limite_fenda(cc, H, delta_H):
     """Profundidade máxima da água nas fendas de tração do ativo (m, do topo do terreno contido) pelo
     critério `z_fenda_max` (item 8.32, P1 da especificação MELHORIAS_CORTINAS; D-144):

@@ -71,7 +71,8 @@ def _verificacoes(lista, coluna_parte: str = "Parte") -> str:
         linhas.append([str(k), escape(v.parte or "—"), nome, _texto(v.detalhe) or "—",
                        barra(v.eta, _pct(v.eta, 1)) if v.eta is not None else "—", _estado_motor(v.estado)])
     return _tabela(["Nº", coluna_parte, "Verificação", "Desenvolvimento", "η", "Estado"], linhas,
-                   ["center", "left", "left", "left", "left", "left"])
+                   ["center", "left", "left", "left", "left", "left"],
+                   larguras=[4, 18, 21, 33, 14, 10] if coluna_parte == "Etapa" else [4, 9, 25, 37, 15, 10])
 
 
 def _faixa_vermelha(texto: str) -> str:
@@ -129,7 +130,7 @@ def pagina_lajes(ctx) -> str:
             h = _n(r.h * 100, 0) if r.h else "—"
             vaos = f"{_n(r.vao_x)} × {_n(r.vao_y)}" if r.vao_x is not None else "—"
             if r.erro:
-                motivo = ("Md acima da armadura simples" if "não cabe" in r.erro else "sem dimensionamento")
+                motivo = ("Md acima da armadura simples" if "não cabe" in r.erro else "—")
                 linhas.append([nome, escape(r.tipo), h, vaos,
                                f'<span style="color:{COR["secundario"]}">{motivo}</span>', "—", "—", "—",
                                selo(el.situacao)])
@@ -141,7 +142,8 @@ def pagina_lajes(ctx) -> str:
     corpo = [rr._cabecalho_grupo(ctx, g), "<h2>Elementos</h2>",
              _tabela(["Laje", "Tipo", "h (cm)", "Vãos x × y (m)", "Positivo x", "Positivo y",
                       "Negativo mais solicitado", f"Md máx ({um}/m)", "Situação"], linhas,
-                     ["center", "center", "center", "center", "left", "left", "left", "right", "center"])]
+                     ["center", "center", "center", "center", "left", "left", "left", "right", "center"],
+                     larguras=[5.7, 10.6, 6, 8.4, 13, 11.8, 11.8, 9.2, 23.5])]
     corpo.append(_notas(
         "Barra: As,nec/As,ef da armadura mais solicitada da direção, com As,nec = máx(As,calc; As,mín) "
         "(NBR 6118:2023, 17.3.5.2.1 e 19.3.3.2) e As,ef a da bitola e do espaçamento adotados; acima de 100 % não "

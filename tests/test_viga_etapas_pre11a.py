@@ -207,7 +207,7 @@ CAPA_T = pe.Capa(((0.0, 0.9, 0.6, 0.7),), 25.0)
 
 
 def _t_largo(contorno=T_LARGO, **outros):
-    return pv.armar(_com_capa(q=30.0, capa=CAPA_T, **{"secao": pv.secao_da_peca(contorno, "T"), **outros}))
+    return pv.armar(_com_capa(**{"q": 30.0, "capa": CAPA_T, "secao": pv.secao_da_peca(contorno, "T"), **outros}))
 
 
 def test_junta_estreita_leva_a_taxa_minima():
@@ -233,7 +233,7 @@ def test_junta_larga_leva_o_cortante_todo_no_estribo():
     assert r.faixas[0].asw == pytest.approx(r.faixas[0].vsd / (0.9 * d * FYD * 1000) * 1e4)          # é ele que manda junto do apoio
 
 
-def test_junta_larga_com_a_alma_de_metade_da_largura():
+def test_limite_de_duas_almas_da_junta_larga():
     """O limite é de duas almas: com alma de 46 cm na mesma mesa de 90, a junta é estreita."""
     alma = ((0.22, 0.0), (0.68, 0.0), (0.68, 0.45), (0.9, 0.45), (0.9, 0.6), (0.0, 0.6), (0.0, 0.45), (0.22, 0.45))
     larga = ((0.225, 0.0), (0.675, 0.0), (0.675, 0.45), (0.9, 0.45), (0.9, 0.6), (0.0, 0.6), (0.0, 0.45), (0.225, 0.45))
@@ -242,9 +242,46 @@ def test_junta_larga_com_a_alma_de_metade_da_largura():
 
 
 def test_peca_sem_capa_continua_igual():
-    """Sem capa não há junta: o estribo continua com a parcela do concreto."""
+    """Sem capa não há junta: o estribo continua com o mínimo da viga, 0,2·fctm/500 da NBR 6118, 17.4.1.1.1, com fck 40."""
     r = pv.armar(_com_capa(q=12.0, g=6.0, capa=None))
-    assert r.ligacao is None and all(f.asw < 6.0 for f in r.faixas)
+    assert r.ligacao is None and all(f.asw == pytest.approx(0.2 * 0.3 * 40 ** (2 / 3) / 500 * 30 * 100, rel=1e-3) for f in r.faixas)
+
+
+def test_ponta_engrossada_estreita_a_junta():
+    """I com alma de 20 e mesas de 50 cm: a junta tem 2,5 almas no corpo e uma só na ponta de 50. Vale a pior: 0,2 % × 50 = 10 cm²/m."""
+    s = pv.secao_da_peca(((0.0, 0.0), (0.5, 0.0), (0.5, 0.15), (0.35, 0.15), (0.35, 0.45), (0.5, 0.45), (0.5, 0.6), (0.0, 0.6),
+                          (0.0, 0.45), (0.15, 0.45), (0.15, 0.15), (0.0, 0.15)), "I")
+    base = dict(q=30.0, capa=pe.Capa(((0.0, 0.5, 0.6, 0.7),), 25.0), secao=s)
+    assert pv.armar(_com_capa(**base)).ligacao.sem_armadura
+    r = pv.armar(_com_capa(**base, larguras=((0.5, 0.5), (0.5, 0.5)), engrossada=(1.0, 1.0)))
+    assert r.ligacao.asw == pytest.approx(10.0) and all(f.asw >= 10.0 for f in r.faixas)
+
+
+def test_dente_na_junta_larga_leva_o_cortante_todo():
+    """Dente de 25 × 35 com capa de 10 e R = 40 × 8/2 = 160 kN: d = 35 − 2,5 − 0,5 − 0,8 = 31,2 cm (uma camada de ø16) mais 10;
+    160/(0,9 × 0,412 × 43,478) = 9,92 cm²/m, em 25 cm = 2,48 cm²."""
+    r = _t_largo(q=40.0, dentes=((0.25, 0.35), (0.25, 0.35)))
+    assert r.ligacao.sem_armadura
+    for p in r.pontas:
+        assert p.dados.reacao == pytest.approx(160.0, rel=0.02)
+        assert 2 * p.estribos.quantidade * pv.pt.area(p.estribos.phi) >= 2.48 * p.dados.reacao / 160.0 * 0.99
+
+
+def test_ponta_sem_dente_na_junta_larga_leva_o_cortante_todo():
+    """O estribo pedido na ponta é o do cortante todo, sem a parcela do concreto, com a altura da seção com a capa."""
+    r = _t_largo()
+    for p in r.pontas:
+        assert p.dados.asw >= p.dados.reacao / (0.9 * (r.d + 0.10) * FYD * 1000) * 1e4 - 1e-6
+
+
+def test_engaste_na_junta_larga_leva_a_taxa_minima():
+    """A armadura negativa da capa é tração: mesa de 60 cm sobre alma de 20, 0,2 % × 60 = 12 cm²/m."""
+    t = pv.secao_da_peca(((0.2, 0.0), (0.4, 0.0), (0.4, 0.45), (0.6, 0.45), (0.6, 0.6), (0.0, 0.6), (0.0, 0.45), (0.2, 0.45)), "T")
+    elu = pv.do_portico([_uniforme(20.0, 8.0, -60.0, -60.0, n=800)], 0.0, 0.0, 8.0)
+    base = dict(secao=t, capa=pe.Capa(((0.0, 0.6, 0.6, 0.7),), 25.0), elu=elu)
+    assert pv.armar(_com_capa(**base)).ligacao.sem_armadura
+    r = pv.armar(_com_capa(**base, negativas=((0.30, 0.60, 6.0), (0.30, 0.60, 6.0))))
+    assert r.ligacao.asw == pytest.approx(12.0)
 
 
 # --- no edifício -----------------------------------------------------------------------------------------

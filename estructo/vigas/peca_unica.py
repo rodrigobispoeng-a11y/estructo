@@ -377,10 +377,10 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
     avisos = [] if m_freq is not None else ["sem combinação frequente: a abertura de fissuras não foi verificada"]
     apoio = aba_de_apoio(d) if s.aba_que_apoia > 0.0 else None
     ligacao = _ligacao_com_a_capa(d, no_final, fck_final, baixo) if d.capa else None
-    da_capa = ligacao.asw if ligacao else 0.0
+    da_capa, sem_costura = ligacao.asw if ligacao else 0.0, None
     if ligacao is not None and ligacao.sem_armadura:
-        da_capa = pe.estribo_inteiro(cortante_maximo(d.elu, 0.0, d.comprimento), util + d.acima)
-    pontas = _pontas(d, baixo, util, phi_t, apoio, da_capa)
+        da_capa, sem_costura = pe.estribo_inteiro(cortante_maximo(d.elu, 0.0, d.comprimento), util + d.acima), d.acima
+    pontas = _pontas(d, baixo, util, phi_t, apoio, da_capa, sem_costura)
     adotado, faixas = _estribos(d, util, pontas, phi_t, apoio, ligacao)
     mesas = _estribos_das_mesas(d, pontas, apoio)
     area_pele = dt.armadura_pele(s.bw * 100.0, H * 100.0)
@@ -470,7 +470,7 @@ def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.Ligacao
     if not pior.atende:
         raise PecaNaoAtende(f"ligação com a capa: τSd = {pior.tau_sd:.2f} MPa, maior que 0,25·fcd = {pior.limite:.2f} MPa")
     # 6.3.5: só a junta larga e sem tração, de peça sem engaste, fica sem armadura contada (D-3347)
-    larga = b >= pe.MESA_LARGA * d.secao.bw - 1e-9
+    larga = b >= pe.MESA_LARGA * maior - 1e-9           # `maior`: a alma, contada a parte engrossada das pontas
     return pior if larga and not d.negativas else pior.com_a_minima()
 
 
@@ -544,7 +544,8 @@ def _ecs(fck: float, agregado: str) -> float:
 
 
 # --- estribos ---------------------------------------------------------------------------------------
-def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: float = 0.0) -> tuple:
+def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: float = 0.0,
+            sem_costura: float | None = None) -> tuple:
     saida = []
     for k in (0, 1):
         nome = "inicial" if k == 0 else "final"
@@ -553,16 +554,16 @@ def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: floa
                      + [abs(v[0 if k == 0 else -1]) for _x, _m, v in d.elu])
         bw, norma = d.secao.bw, d.pontas_pela_norma
         try:
-            ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa)
+            ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa, sem_costura)
             if (d.dentes[k] is None and ponta.suspensao is not None and max(d.larguras[k]) > bw + 1e-6
                     and ponta.suspensao.s1 > d.engrossada[k] + 1e-9):
                 # os estribos da suspensão passariam da parte engrossada: a ponta sai pela norma, sem ela (D-2823)
                 norma = True
-                ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa)
+                ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa, sem_costura)
             if max(d.larguras[k]) > bw + 1e-6 and ponta.alcance > d.engrossada[k] + 1e-9:
                 # os laços passam da parte engrossada: têm de caber na alma, e a ponta vale com a largura dela
                 try:
-                    cheia, ponta = ponta, _ponta(d, k, (bw, bw), reacao, baixo, util, phi_t, apoio, norma, da_capa)
+                    cheia, ponta = ponta, _ponta(d, k, (bw, bw), reacao, baixo, util, phi_t, apoio, norma, da_capa, sem_costura)
                 except pt.PontaNaoAtende as erro:
                     raise pt.PontaNaoAtende(f"os laços, com {ponta.alcance * 100:.0f} cm, passam da parte engrossada e não cabem "
                                             f"na alma ({erro}); engrosse a alma até depois deles") from erro
@@ -577,7 +578,7 @@ def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: floa
 
 
 def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, baixo, util: float, phi_t: float,
-           apoio, pela_norma: bool, da_capa: float = 0.0) -> pt.PontaArmada:
+           apoio, pela_norma: bool, da_capa: float = 0.0, sem_costura: float | None = None) -> pt.PontaArmada:
     cort = ct.dimensionar(larguras[1] * 100.0, util * 100.0, fx.concreto(d.fck), reacao)
     if not cort.ok:                                         # sem reduzir o cortante junto do apoio (17.4.1.2.1)
         raise pt.PontaNaoAtende(f"biela da alma no apoio: VSd = {reacao:.0f} kN, maior que VRd2 = {cort.vrd2:.0f} kN")
@@ -588,7 +589,8 @@ def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, b
     asw = max(asw, da_capa)
     return pt.dimensionar(pt.DadosPonta(
         reacao, larguras[0], larguras[1], d.secao.h, util, d.dentes[k], d.fck, d.cobrimento, phi_t, d.gama_n, d.fracao_h,
-        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma, da_capa))
+        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma, da_capa,
+        sem_costura))
 
 
 def trecho_corrente(d: DadosViga, pontas) -> tuple[float, float]:

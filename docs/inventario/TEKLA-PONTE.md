@@ -80,6 +80,8 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
 - O grupo de parafusos é lançado num plano de trabalho com o eixo z na direção do parafuso, e a ponte confere o lugar de cada um (1 mm).
 - `ESTRUCTO_ID` identifica o grupo e a solda, `ESTRUCTO_GEO` guarda a marca do envio e `ESTRUCTO_SEC`, um resumo que a leitura refaz: diferente, mudou no Tekla.
 - A norma do parafuso sai do catálogo (`CatalogHandler.GetBoltItems`), pela classe no nome e o diâmetro.
+- Na `ContourPlate` de aço o Tekla dá `HEIGHT` como o menor lado e `WIDTH` como a espessura; `PLATE_THICKNESS` vem zero. Vale a medida que confere com o
+  volume dividido pela área (`marca.espessura_da_chapa`).
 - `GetFatherComponent` diz a macro do Tekla que fez cada peça. `estructo/tekla/componentes.py` tem o tipo de ligação do Estructo que corresponde a ela.
 
 A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
@@ -88,6 +90,8 @@ A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e o
 
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O
 segundo envio não refaz nenhuma.
+
+TK.5: `tools/bench/tekla_ligacoes.py` envia um galpão com 11 ligações (40 peças, 40 parafusos e 11 soldas) em 1 s; as 15 chapas voltam iguais.
 
 TK.3: `tools/bench/tekla_formas.py` envia uma sapata chanfrada, uma reta, a viga-alavanca, um tubulão, três escadas (lisa, espinha de peixe e em U) e um muro em L, e compara com o
 Tekla: volumes iguais em 4 casas (m³); no tubulão, 0,2 % a menos, porque o alargamento vai com 48 lados. O segundo envio atualiza todas, sem criar

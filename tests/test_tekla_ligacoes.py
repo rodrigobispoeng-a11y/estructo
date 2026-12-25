@@ -15,7 +15,7 @@ from estructo.tekla.atualizar import planejar
 from estructo.tekla.casar import casar
 from estructo.tekla.componentes import equivalente
 from estructo.tekla.enviar import edificio_para_tekla
-from estructo.tekla.marca import LIMITE, iguais, marca
+from estructo.tekla.marca import LIMITE, espessura_da_chapa, iguais, marca
 from estructo.tekla.receber import tekla_para_edificio
 from tekla_de_mentira import leitura
 
@@ -159,7 +159,7 @@ def test_chapa_com_cantos_chanfrados_e_plano_na_face(com_ligacoes):
     z = 9000.0
     cantos = [("CHAMFER_LINE", 30.0, 20.0), ("CHAMFER_NONE", 0, 0), ("CHAMFER_ROUNDING", 50.0, 0), ("CHAMFER_NONE", 0, 0)]
     contorno = [{"p": [x, y, z], "chanfro": t, "x": a, "y": b} for (x, y), (t, a, b) in zip(((0, 0), (400, 0), (400, 300), (0, 300)), cantos)]
-    lido["pecas"].append(_feita_no_tekla(next(p for p in lido["pecas"] if p["perfil"].startswith("PL")), nome="CH9", perfil="PL20", height=20.0,
+    lido["pecas"].append(_feita_no_tekla(next(p for p in lido["pecas"] if p["perfil"].startswith("PL")), nome="CH9", perfil="PL20", height=300.0, width=20.0, volume=2.35e6,
                                          contorno=contorno, centro=[200.0, 150.0, z + 10.0]))
     novo, _a = tekla_para_edificio(lido)
     c = next(q for q in novo.chapas_metalicas if q.nome == "CH9")
@@ -216,7 +216,7 @@ def test_o_feito_no_tekla_entra_uma_vez_so(com_ligacoes):
     lido = leitura(edificio_para_tekla(e))
     _registrar(e, lido)
     pilar = next(p for p in lido["pecas"] if p["id"].startswith(p2.id))
-    chapa = _feita_no_tekla(next(p for p in lido["pecas"] if p["perfil"].startswith("PL")), nome="PLATE", perfil="PL10", height=10.0, centro=[6133.0, 0.0, 2000.0],
+    chapa = _feita_no_tekla(next(p for p in lido["pecas"] if p["perfil"].startswith("PL")), nome="PLATE", perfil="PL10", height=200.0, width=10.0, volume=4e5, centro=[6133.0, 0.0, 2000.0],
                             contorno=[{"p": [6133.0, y, z]} for y, z in ((-100, 1900), (100, 1900), (100, 2100), (-100, 2100))])
     lido["pecas"].append(chapa)
     lido["parafusos"].append({"guid": "PF", "id": "", "nome": "", "diametro": 20.0, "norma": "ISO4014-8.8", "folga": 2.0, "marca": "", "resumo": "", "obra": True, "so_furo": False,
@@ -305,6 +305,14 @@ def test_mudanca_pequena_na_chapa_e_vista(g, mudanca):
     assert len(depois.furos) == 2
     if mudanca == "furo":
         assert sorted(f[:2] for f in depois.furos) == [pytest.approx((0.10, 0.05)), pytest.approx((0.15, 0.15))]
+
+
+def test_espessura_da_chapa_lida():
+    """Como o Tekla 2025 leu a placa de base de 480 × 360 × 25 com seis furos: a altura é o lado menor, e a largura, a espessura."""
+    d = {"classe": "ContourPlate", "height": 360.0, "width": 25.0, "plate_thickness": 0.0, "volume": 4169654.0,
+         "contorno": [{"p": [x, y, 62.5]} for x, y in ((0, 0), (480, 0), (480, 360), (0, 360))]}
+    for perfil in ("PL25", "PL360*25", "CHAPA"):
+        assert espessura_da_chapa({**d, "perfil": perfil}) == 25.0
 
 
 def _base_solta(g, **campos):

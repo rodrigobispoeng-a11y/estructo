@@ -29,7 +29,7 @@ from estructo.tekla.receber import tekla_para_edificio                   # noqa:
 MEU = "LIG-"
 
 
-def edificio(x0=120.0):
+def edificio(x0=120.0, com_ligacoes=True):
     f, m = Pavimento("Fundação", 0.0, 0.0, "Fundação", id=MEU + "F"), Pavimento("Mezanino", 4.0, 4.0, "Tipo", id=MEU + "M")
     e = Edificio(nome="OBRA-1", id=MEU + "OBRA", tipo_estrutura=METALICA, pavimentos=[f, m])
     for k, (x, y) in enumerate(((0, 0), (6, 0), (0, 5), (6, 5)), start=1):
@@ -39,6 +39,8 @@ def edificio(x0=120.0):
                el.Viga("V2", id=MEU + "V2", pontos=[(x0, 5.0), (x0 + 6, 5.0)], perfil="W 310 × 38,7"),
                el.Viga("V3", id=MEU + "V3", pontos=[(x0 + 2, 0.0), (x0 + 2, 5.0)], perfil="W 200 × 15,0")]
     e.barras_metalicas = [bm.BarraMetalica("D1", id=MEU + "D1", inicio=(x0, 0.0, 0.3), fim=(x0 + 6, 0.0, 3.6), perfil='L 2" × 1/4"', funcao="Contraventamento")]
+    if not com_ligacoes:
+        return e
     todos = {x.id: x for x in (*e.pilares, *m.vigas, *e.barras_metalicas)}
     for tipo, pecas, valores in ((lm.BASE, ("P1", "P2", "P3", "P4"), {"furos_graute": "2"}), (lm.TOPO, ("V1", "P1", "P2"), {}), (lm.SIMPLES, ("V3", "V1", "V2"), {}),
                                  (lm.TALAS, ("V2",), {"posicao": 4000.0}), (lm.NO, ("D1", "P1"), {}), (lm.ENRIJECEDORES, ("V1",), {"posicao": 4500.0})):
@@ -99,6 +101,18 @@ def main():
             lido = ponte.ler()
             comparar(e, lido, envio)
         print("atualizar:", planejar(e, meus(lido), catalogo).linhas)
+        antes_v = {p["nome"]: p["volume"] for p in meus(lido)["pecas"] if p["tipo"].split(":")[0] in ("Viga", "Barra")}
+        reto = edificio(com_ligacoes=False)                             # sem as ligações, as pontas e as mesas voltam inteiras
+        envio, simples = edificio_para_tekla(reto, catalogo), edificio_para_tekla(reto)
+        envio.pop("malha")
+        feito = ponte.gravar(casar(envio, simples, lido))
+        lido = ponte.ler()
+        secao = {p["nome"]: p.get("volume") for p in envio["pecas"]}
+        for p in meus(lido)["pecas"]:
+            if p["nome"] in antes_v:
+                print("sem as ligações:", p["nome"], "antes", round(antes_v[p["nome"]] / 1e3), "agora", round(p["volume"] / 1e3), "cm³; esperado", secao[p["nome"]] and
+                      round(secao[p["nome"]] / 1e3), "comprimento", round(p["length"], 1), "cortes", len(p.get("cortes", ())), "caixa", p["minimo"], p["maximo"])
+        print("avisos:", feito["avisos"])
     finally:
         if "--deixar" not in sys.argv:
             lido = ponte.ler()

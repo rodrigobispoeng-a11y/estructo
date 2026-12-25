@@ -37,8 +37,26 @@ def plantas_de_lajes(edificio) -> dict[str, dict[str, object]]:
         app = doc.aplicacao or {}
         if app.get("tipo") != "laje" or app.get("face") not in (INFERIOR, SUPERIOR):
             continue
-        saida.setdefault(doc.pavimento_id or "", {}).setdefault(app["face"], doc)
+        faces = saida.setdefault(doc.pavimento_id or "", {})
+        a = faces.setdefault(app["face"], doc)
+        if a is not doc and ("ampliada" in app or "ampliada" in a.aplicacao):
+            faces[app["face"]] = _juntas(a, doc)
     return saida
+
+
+def _juntas(a, b):
+    """D-3101: a planta do pavimento com as lajes, as barras e os dados da planta à parte (`laje_desenho.AMPLIADA`)."""
+    import copy
+    junto = copy.copy(a)
+    junto.objetos = [*a.objetos, *b.objetos]
+    junto.aplicacao = dict(a.aplicacao)
+    for k, v in b.aplicacao.items():
+        antes = junto.aplicacao.get(k)
+        if isinstance(v, dict):
+            junto.aplicacao[k] = {**(antes or {}), **v}
+        elif isinstance(v, list):
+            junto.aplicacao[k] = [*(antes or []), *v]
+    return junto
 
 
 def _lajes_do_doc(doc) -> dict[str, dict]:

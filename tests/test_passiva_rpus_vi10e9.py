@@ -313,7 +313,8 @@ def _com_furo(lp, furo=FURO, pilares=(), cubetas=()):
     """A laje com o furo e só 5 ø10 de baixo em x (a cada 10 cm, y = 2,3 a 2,7), cortadas por ele."""
     from estructo.lajes import armacao as am
     base = lp.passiva_rpus
-    la = pr.Laje(base.lida, base.c, [r for rs in base.regioes.values() for r in rs], list(pilares), base.par, base.op, [furo])
+    la = pr.Laje(base.lida, base.c, [r for rs in base.regioes.values() for r in rs], list(pilares), base.par, base.op, [furo],
+                 recebem=pr.apoios_no_furo(pilares, ()))
     la.caixas = list(cubetas)
     for a, b in ((0.0, 2.6 - la.par.cobrimento), (3.4 + la.par.cobrimento, 6.0)):
         fx = am.Faixa([(a, 2.5), (b, 2.5)], (a + 0.5, 2.3), (a + 0.5, 2.7), 5, "", "x", "x", parcial=True)
@@ -352,9 +353,68 @@ def test_reforco_do_furo_fora_das_cubetas(retangular):
 
 
 def test_poco_dentro_do_nucleo_nao_leva_reforco(retangular):
+    """As barras acabam nas paredes do núcleo; no pilar em L (só a parede de x < 2,6), as do outro lado são repostas."""
     nucleo = pr.Pilar("P1", (3.0, 2.5), (2.4, 2.0, 3.6, 3.0), False)
     la = _com_furo(retangular[2], pilares=[nucleo])
     assert _reforcos(la) == [] and len(la.posicoes) == 2
+    em_l = pr.Pilar("P1", (2.7, 2.2), (2.4, 2.0, 3.6, 3.0), False, ((2.4, 2.0), (3.6, 2.0), (3.6, 2.2), (2.6, 2.2), (2.6, 3.0), (2.4, 3.0)))
+    assert [f.quantidade for _p, f in _reforcos(_com_furo(retangular[2], pilares=[em_l]))] == [3, 3]
+
+
+def _calculada(lp, furo, cubetas=False):
+    """A laje com o furo armada de verdade: (cm² cortados por direção em cada lado do furo, cm² de reforço por direção), da face de baixo.
+    As barras cortadas são contadas aqui: as que, sem o furo, passariam pela linha e nela acabam."""
+    from shapely.geometry import LineString, Polygon
+
+    from estructo.lajes import furos as fu
+    base = lp.passiva_rpus
+    la = pr.Laje(base.lida, base.c, [r for rs in base.regioes.values() for r in rs], [], base.par, base.op, [furo], recebem=pr.apoios_no_furo([], ()))
+    la.caixas = la.caixas if cubetas else []
+    la.positivas()
+    pol, lados, posto = Polygon(furo), {"x": [0.0, 0.0], "y": [0.0, 0.0]}, {"x": 0.0, "y": 0.0}
+    for p in la.posicoes:
+        k = 0 if p.direcao == "x" else 1
+        for f in p.faixas:
+            a, b = sorted((f.eixo[0][k], f.eixo[1][k]))
+            for t, i, j in f.barras or [(t, a, b) for t in fu.posicoes_na_faixa(f)]:
+                pts = [(i, t), (j, t)] if k == 0 else [(t, i), (t, j)]
+                esticada = [(i - 0.05, t), (j + 0.05, t)] if k == 0 else [(t, i - 0.05), (t, j + 0.05)]
+                if pol.intersects(LineString(esticada)):
+                    assert not pol.buffer(-0.001).intersects(LineString(pts))
+                    centro = pol.centroid.coords[0][k]
+                    lados[p.direcao][0 if j < centro else 1] += _area(p.bitola, max(p.por_nervura, 1))
+    la.reforcos_dos_furos()
+    for p, f in _reforcos(la):
+        posto[p.direcao] += _area(p.bitola, f.quantidade)
+    return la, {d: max(v) for d, v in lados.items()}, posto
+
+
+def test_furo_redondo_conta_todas_as_barras_cortadas(retangular):
+    """Furo de 1 m de diâmetro: as barras acabam na circunferência, não na caixa dela."""
+    redondo = [(3 + 0.5 * math.cos(v), 2.5 + 0.5 * math.sin(v)) for v in np.linspace(0, 2 * math.pi, 48, endpoint=False)]
+    _la, cortado, posto = _calculada(retangular[2], redondo)
+    for d in ("x", "y"):
+        assert cortado[d] > 2.0 and posto[d] >= cortado[d] - 1e-6
+
+
+def test_furo_encostado_na_viga(retangular):
+    """Furo de x = 2,5 a 3,5 na face da viga (y = 0,10): tudo do lado da laje nas barras em x, fora da viga, e as barras em y repostas."""
+    la, cortado, posto = _calculada(retangular[2], [(2.5, 0.10), (3.5, 0.10), (3.5, 1.10), (2.5, 1.10)])
+    for d in ("x", "y"):
+        assert cortado[d] > 2.0 and posto[d] >= cortado[d] - 1e-6
+    assert min(v for p, f in _reforcos(la) if p.direcao == "x" for v in (f.inicio[1], f.fim[1])) > 1.10
+    assert all(p.trechos[0] > 0 for p, _f in _reforcos(la) if p.direcao == "y")          # dobra na viga
+
+
+def test_negativo_sobre_a_viga_para_no_furo(retangular):
+    """A barra que passa sobre a viga para a outra protendida (x = 1,5 a 5) acaba no furo de x = 2,6 a 3,4, e as cortadas são repostas."""
+    la = _com_furo(retangular[2])
+    la.posicoes = []
+    la._barras_de_cima(pr.PAPEL_APOIO, "x", [2.3, 2.5, 2.7], lambda _t: (1.5, 5.0), lambda _t: (2.0, 2.0), 10.0, 0.20, "R1", livre=True)
+    pontas = {round(f.eixo[1][0], 3) for p in la.posicoes for f in p.faixas}
+    assert pontas == {round(2.6 - la.par.cobrimento, 3)}
+    la.reforcos_dos_furos()
+    assert sum(f.quantidade for p, f in _reforcos(la) if p.face == dm.SUPERIOR) == 4          # 3 ø10 cortadas: 2 de cada lado
 
 
 def test_faces_do_furo_como_borda_livre(retangular):

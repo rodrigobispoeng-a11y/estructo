@@ -367,7 +367,7 @@ class Linha:
 class Laje:
     """Uma laje protendida e tudo o que a armação dela pergunta. `opcoes`: `Opcoes`."""
 
-    def __init__(self, lida, contorno: mr.Contorno, regioes_: list, pilares: list, par: dm.ParametrosLaje, opcoes, furos=(), protendidas=()):
+    def __init__(self, lida, contorno: mr.Contorno, regioes_: list, pilares: list, par: dm.ParametrosLaje, opcoes, furos=(), protendidas=(), recebem=None, furos_vizinhos=()):
         from estructo.lajes import nervurada as nv
         self.lida, self.c, self.par, self.op = lida, contorno, par, opcoes
         self.h = float(lida.espessura)
@@ -387,6 +387,8 @@ class Laje:
                         for d in ("x", "y")}
         self.todas = {d: [r for r in regioes_ if r.d == d] for d in ("x", "y")}         # também as da protendida vizinha
         self.furos = list(furos)
+        self.furos_vizinhos = [f for f in furos_vizinhos if f not in self.furos]       # os das outras protendidas
+        self.recebem = recebem             # shapely: pilares e vigas, onde a barra cortada no furo pode acabar
         self.pilares, self.protendidas = pilares, set(protendidas)
         n = lida.nervura if getattr(lida, "nervura", None) is not None and lida.nervura.vazios else None
         self.caixas = nv.caixas_das_cubetas(n) if n is not None else []
@@ -846,7 +848,7 @@ class Laje:
         for t in ts:
             u0, u1 = toca(t)
             if livre:
-                linhas = [Linha(t, Ponta(-1e6, 0.0, None), Ponta(1e6, 0.0, None))]
+                linhas = [q for q in self._livres_dos_furos(d, t) if q.a.u <= u1 + 0.3 and q.b.u >= u0 - 0.3]
             else:
                 linhas = [q for q in self.linhas(d, t) if q.a.u <= u1 + 0.3 and q.b.u >= u0 - 0.3]
             for q in linhas:
@@ -869,6 +871,21 @@ class Laje:
             faixa = am.Faixa([_pt(d, a, t), _pt(d, b, t)], _pt(d, m, g[0][0]), _pt(d, m, g[-1][0]), len(g), "", d, chave, parcial=True,
                              barras=tuple(q[:3] for q in g) if anda else ())
             self._por(am.PosicaoLaje(0, papel, dm.SUPERIOR, d, phi, s, [pernas[0], am._cm(b - a), pernas[1]], [faixa], retornos=retornos))
+
+    def _livres_dos_furos(self, d: str, t: float) -> list:
+        """A linha sem o contorno da laje, cortada nos furos maiores que `FURO_DESVIO` desta e das outras protendidas."""
+        k = 1 if d == "x" else 0
+        cortes = []
+        for f in (*self.furos, *self.furos_vizinhos):
+            v = [p[k] for p in f]
+            if max(v) - min(v) > FURO_DESVIO and min(v) < t < max(v):
+                cortes += cortar(_poligono(f), d, t)
+        us, saida = -1e6, []
+        for a, b in [*sorted(cortes), (1e6, 1e6)]:
+            if a > us:
+                saida.append(Linha(t, Ponta(us, -self.par.cobrimento if us > -1e6 else 0.0, None), Ponta(a, -self.par.cobrimento if a < 1e6 else 0.0, None)))
+            us = max(us, b)
+        return saida
 
     def negativas_de_borda(self) -> None:
         """19.3.3.2: sobre a viga de borda sem continuidade com outra protendida, até 0,15 do vão além da face, com o cálculo da RPU na ponta
@@ -944,32 +961,37 @@ class Laje:
 
     # --- furos
     def _furos_grandes(self) -> list:
-        """As caixas (x0, y0, x1, y1) dos furos que cortam barras. O que fica dentro da caixa de um pilar (o poço do núcleo) não entra: as
-        barras acabam na parede dele, que as recebe."""
+        """[(polígono, caixa)] dos furos que cortam barras."""
         saida = []
         for f in self.furos:
-            c = (min(p[0] for p in f), min(p[1] for p in f), max(p[0] for p in f), max(p[1] for p in f))
-            no_nucleo = any(p.caixa[0] <= c[0] + 0.10 and p.caixa[1] <= c[1] + 0.10 and c[2] - 0.10 <= p.caixa[2] and c[3] - 0.10 <= p.caixa[3]
-                            for p in self.pilares)
-            if max(c[2] - c[0], c[3] - c[1]) > FURO_DESVIO and not no_nucleo:
-                saida.append(c)
+            caixa = (min(p[0] for p in f), min(p[1] for p in f), max(p[0] for p in f), max(p[1] for p in f))
+            if max(caixa[2] - caixa[0], caixa[3] - caixa[1]) > FURO_DESVIO:
+                saida.append((_poligono(f), caixa))
         return saida
 
-    def _cortadas(self, d: str, face: str, furo: tuple) -> tuple[float, float]:
-        """(cm² das barras em `d` que acabam na face do furo, a bitola maior delas): do lado do furo em que há mais aço."""
+    def _recebida(self, d: str, u: float, t: float) -> bool:
+        """Se há pilar ou viga no ponto: a barra que acaba aí é recebida por eles (a parede do poço do núcleo)."""
+        return self.recebem is not None and self.recebem.distance(_ponto(_pt(d, u, t))) < 0.005
+
+    def _cortadas(self, d: str, face: str, furo) -> tuple[float, float]:
+        """(cm² das barras em `d` que acabam na borda do `furo` (polígono), fora as recebidas por pilar ou viga; a bitola maior delas): do
+        lado do furo em que há mais aço."""
         k = 0 if d == "x" else 1
-        (u0, u1), (t0, t1) = (furo[k], furo[k + 2]), (furo[1 - k], furo[3 - k])
+        limites = furo.bounds
         area, maior = [0.0, 0.0], 0.0
         for p in self.posicoes:
-            if p.direcao != d or p.face != face or p.papel in (am.PAPEL_U_BORDA_LIVRE, am.PAPEL_BORDA_LIVRE):
+            if p.direcao != d or p.face != face or p.papel in (am.PAPEL_U_BORDA_LIVRE, am.PAPEL_BORDA_LIVRE, fu.PAPEL_REFORCO):
                 continue
             for fx in p.faixas:
                 a, b = sorted((fx.eixo[0][k], fx.eixo[1][k]))
                 for t, i, j in fx.barras or [(t, a, b) for t in fu.posicoes_na_faixa(fx)]:
-                    for lado, dist in enumerate((abs(j - u0), abs(i - u1))):
-                        if t0 < t < t1 and dist < self.par.cobrimento + 0.02:
-                            area[lado] += dm.area_barra(p.bitola) * max(p.por_nervura, 1)
-                            maior = max(maior, p.bitola)
+                    if not limites[1 - k] < t < limites[3 - k]:
+                        continue
+                    for u0, u1 in cortar(furo, d, t):
+                        for lado, (ponta, borda) in enumerate(((j, u0), (i, u1))):
+                            if abs(ponta - borda) < self.par.cobrimento + 0.02 and not self._recebida(d, ponta, t):
+                                area[lado] += dm.area_barra(p.bitola) * max(p.por_nervura, 1)
+                                maior = max(maior, p.bitola)
         return max(area), maior
 
     def reforcos_dos_furos(self) -> None:
@@ -977,11 +999,11 @@ class Laje:
         menos 2 barras, a cada 5 cm no concreto cheio (fora das cubetas) mais perto, passando ℓb (pelo menos 50 cm) além das faces; do lado
         sem laje, tudo vai para o outro. As faces do furo levam o U e as 2 barras da borda livre (20.2)."""
         furos = self._furos_grandes()
-        cortes = [(furo, d, face, *self._cortadas(d, face, furo)) for furo in furos for d in ("x", "y") for face in (dm.INFERIOR, dm.SUPERIOR)]
+        cortes = [(furo, d, face, *self._cortadas(d, face, poligono)) for poligono, furo in furos for d in ("x", "y") for face in (dm.INFERIOR, dm.SUPERIOR)]
         for furo, d, face, area, phi in cortes:
             if area > 0.0:
                 self._reforcar(furo, d, face, area, phi)
-        for furo in furos:
+        for _poligono_do_furo, furo in furos:
             for d in ("x", "y"):
                 self._faces_do_furo(furo, d)
 
@@ -996,7 +1018,7 @@ class Laje:
         nome = "de baixo" if face == dm.INFERIOR else "de cima"
         n = max(2, math.ceil(area / max(len(lados), 1) / dm.area_barra(phi) - 1e-9))
         if not lados or any(len(v) < n for v in lados):
-            self._avisar(f"{onde}: não há lugar no concreto cheio ao lado dele para {n} ø{phi:g} {nome} em {d}: reveja o furo ou as cubetas")
+            self._avisar(f"{onde}: não há lugar no concreto cheio ao lado dele para {n} ø{phi:g} {nome} em {d}: reveja o furo, a viga ou as cubetas")
         curtas = 0
         for v in lados:
             v = sorted(v[:n])
@@ -1013,7 +1035,8 @@ class Laje:
                     fx.lado_do_furo = 1.0 if acima else -1.0
                     alto = acima == (d == "y")
                     fx.fracao_chamada = (((u1 + b) if alto else (a + u0)) / 2 - a) / (b - a)
-                    self._por(am.PosicaoLaje(0, fu.PAPEL_REFORCO, face, d, phi, fu.ESPACAMENTO_REFORCO, [0, am._cm(b - a), 0], [fx]))
+                    p0, p1 = self._dobras_do_reforco(d, grupo[0][0], a, b)
+                    self._por(am.PosicaoLaje(0, fu.PAPEL_REFORCO, face, d, phi, fu.ESPACAMENTO_REFORCO, [p0, am._cm(b - a), p1], [fx]))
                     grupo = []
                 if q is not None:
                     grupo.append(q)
@@ -1026,13 +1049,32 @@ class Laje:
         saida = []
         for i in range(round(ALCANCE_REFORCO / fu.ESPACAMENTO_REFORCO) + 1):
             t = base + sinal * i * fu.ESPACAMENTO_REFORCO
-            q = next((q for q in self.linhas(d, t) if q.a.u < u0 - 0.10 and q.b.u > u1 + 0.10), None)
-            if q is None:
+            q = next((q for q in self.linhas(d, t) if q.a.u <= u0 + 0.01 and q.b.u >= u1 - 0.01), None)
+            if q is None or not self._fora_das_vigas(d, t, (max(q.a.u, u0) + 0.01, (u0 + u1) / 2, min(q.b.u, u1) - 0.01)):
                 continue
             a, b = max(u0 - ext, q.a.u - q.a.alem), min(u1 + ext, q.b.u + q.b.alem)
             if not any(c[1 - k] - folga < t < c[3 - k] + folga and c[k] < b and c[k + 2] > a for c in self.caixas):
                 saida.append((t, a, b))
         return saida
+
+    def _dobras_do_reforco(self, d: str, t: float, a: float, b: float) -> list:
+        """cm: a ponta que chega à viga do contorno dobra nela, como as barras corridas."""
+        alto = am._cm(self.h - 2 * self.par.cobrimento)
+        q = next(q for q in self.linhas(d, t) if q.a.u <= (a + b) / 2 <= q.b.u)
+        fim = (abs(a - q.a.u + q.a.alem) < 0.01, abs(b - q.b.u - q.b.alem) < 0.01)
+        return [alto if f and p.apoio is not None and not p.livre and not p.continua else 0 for f, p in zip(fim, (q.a, q.b))]
+
+    def _fora_das_vigas(self, d: str, t: float, us) -> bool:
+        """Se a barra em `t` fica fora das vigas do contorno paralelas a ela, com o cobrimento."""
+        o, c = ("y" if d == "x" else "x"), self.par.cobrimento
+        for u in us:
+            for a, b in cortar(self.poligono, o, u):
+                if a - 1e-6 <= t <= b + 1e-6:
+                    pontas = (self._ponta(o, u, a, True), self._ponta(o, u, b, False))
+                    folga = [c + (p.apoio.b / 2 if p.apoio is not None and not p.apoio.livre else 0.0) for p in pontas]
+                    if t < a + folga[0] - 1e-6 or t > b - folga[1] + 1e-6:
+                        return False
+        return True
 
     def _faces_do_furo(self, furo: tuple, d: str) -> None:
         """O U perpendicular às faces em `d` e as 2 barras delas, com ø 8 c/20 como na borda livre."""
@@ -1047,7 +1089,7 @@ class Laje:
             a, b = (ponta - aba / 100, ponta) if lado.endswith("1") else (ponta, ponta + aba / 100)
             fora = u0 - 0.05 if lado.endswith("1") else u1 + 0.05
             tem_laje = any(q.a.u <= a + 1e-6 and q.b.u >= b - 1e-6 + (-cob if lado.endswith("0") else 0.0) for q in self.linhas(d, meio))
-            if not tem_laje or any(p.caixa[k] <= fora <= p.caixa[k + 2] and p.caixa[1 - k] <= meio <= p.caixa[3 - k] for p in self.pilares):
+            if not tem_laje or self._recebida(d, fora, meio):
                 continue
             fx = am.Faixa([_pt(d, a, meio), _pt(d, b, meio)], _pt(d, (a + b) / 2, p0), _pt(d, (a + b) / 2, p1), n, lado, d, f"furo:{lado}", parcial=True)
             fx.do_furo = fx.face_do_furo = True
@@ -1181,6 +1223,7 @@ class Pilar:
     centro: tuple
     caixa: tuple                  # (x0, y0, x1, y1)
     com_viga: bool
+    poligono: tuple = ()          # a seção; vazia = a caixa
 
 
 @dataclass(frozen=True)
@@ -1209,14 +1252,23 @@ def pilares_da_laje(edificio, pavimento, poligono) -> list:
         if poligono.distance(_ponto(c)) > 0.30:
             continue
         xs, ys = [q[0] for q in poli], [q[1] for q in poli]
-        saida.append(Pilar(p.nome, tuple(c), (min(xs), min(ys), max(xs), max(ys)), bool(pdm.vigas_no_pilar(pavimento, poli))))
+        saida.append(Pilar(p.nome, tuple(c), (min(xs), min(ys), max(xs), max(ys)), bool(pdm.vigas_no_pilar(pavimento, poli)), tuple(poli)))
     return saida
 
 
+def apoios_no_furo(pilares, vigas):
+    """shapely: a seção dos pilares e a faixa das vigas."""
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+    partes = [_poligono(p.poligono) if p.poligono else box(*p.caixa) for p in pilares]
+    partes += [LineString([tuple(map(float, q[:2])) for q in v.pontos]).buffer(v.b / 2, cap_style="flat") for v in vigas if len(v.pontos) >= 2 and v.b]
+    return unary_union(partes)
+
+
 def armar(lida, contorno: mr.Contorno, regioes_: list, pilares: list, par: dm.ParametrosLaje, opcoes: Opcoes, painel, furos=(),
-          protendidas=()) -> Laje:
+          protendidas=(), vigas=(), furos_vizinhos=()) -> Laje:
     """As barras de uma laje protendida: `posicoes` numeradas, `camadas` e `avisos`."""
-    la = Laje(lida, contorno, regioes_, pilares, par, opcoes, furos, protendidas)
+    la = Laje(lida, contorno, regioes_, pilares, par, opcoes, furos, protendidas, apoios_no_furo(pilares, vigas), furos_vizinhos)
     for d in ("x", "y"):
         if not la.regioes[d]:
             raise ValueError(f"{lida.nome}: sem esforços na direção {d}")
@@ -1258,7 +1310,8 @@ def armar_no_pavimento(projeto, edificio, pavimento, ocorrencia: int, proc, pend
             c = mr.contorno(pavimento, lida, cobrimento_viga, par.cobrimento, pilares_da_planta, vizinhos)
             lp.painel = mr.painel_da_laje(lida, c, lambda_lim)
             poligono = _poligono(c.pts)
-            feita = armar(lida, c, regs, pilares_da_laje(edificio, pavimento, poligono), par, opcoes, lp.painel, furos_de(lida), todas)
+            feita = armar(lida, c, regs, pilares_da_laje(edificio, pavimento, poligono), par, opcoes, lp.painel, furos_de(lida), todas,
+                          pavimento.vigas, [f for o in lidas.values() for f in furos_de(o)])
         except (ValueError, ArithmeticError) as erro:
             lp.painel = None
             lp.erro = f"{lp.nome}: laje protendida sem a armadura passiva das RPUs ({str(erro).removeprefix(lp.nome + ': ')})"

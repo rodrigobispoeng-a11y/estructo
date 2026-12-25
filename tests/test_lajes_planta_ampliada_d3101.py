@@ -54,5 +54,24 @@ def test_planta_a_parte_que_nao_sai_mais_nao_conta_o_aco_duas_vezes():
     antiga = _doc("T - Armadura positiva (L2, L3)", ["L2", "L3"], True)
     assert dt._planta_ampliada_refeita(antiga, [_doc("T - Armadura positiva", ["L1", "L2", "L3"])])
     assert not dt._planta_ampliada_refeita(antiga, [_doc("T - Armadura positiva", ["L1"])])
-    antiga.verificacao = "verificado"
-    assert not dt._planta_ampliada_refeita(antiga, [_doc("T - Armadura positiva", ["L1", "L2", "L3"])])
+
+
+def test_planta_editada_com_as_lajes_que_foram_para_a_planta_a_parte_leva_aviso():
+    editada, res = _doc("T - Armadura positiva", ["L1", "L2", "L3"]), SimpleNamespace(avisos=[])
+    editada.verificacao = "Editada"
+    novos = [_doc("T - Armadura positiva", ["L1"]), _doc("T - Armadura positiva (L2, L3)", ["L2", "L3"], True)]
+    dt._avisar_lajes_nas_duas_plantas({editada.id: editada}, novos, [], [], res)
+    assert len(res.avisos) == 1 and "L2, L3" in res.avisos[0]
+    refeita = SimpleNamespace(id=editada.id, depois=novos[0])
+    res.avisos = []
+    dt._avisar_lajes_nas_duas_plantas({editada.id: editada}, novos, [refeita], [], res)
+    assert res.avisos == []
+
+
+def test_a_conferencia_junta_a_planta_a_parte():
+    from estructo.conferencia import lajes as cl
+    docs = [_doc("T - Armadura positiva", ["L1"]), _doc("T - Armadura positiva (L2)", ["L2"], True)]
+    for d, n in zip(docs, ("L1", "L2")):
+        d.aplicacao["lajes_3d"] = [{"id": n}]
+    junto = cl.plantas_de_lajes(SimpleNamespace(documentos=docs))["p"]["inferior"]
+    assert set(cl._lajes_do_doc(junto)) == {"L1", "L2"} and len(docs[0].aplicacao["lajes_3d"]) == 1

@@ -103,6 +103,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "nele, no centro da fachada de cima (sim, como o TQS; não, nos pilares que chegam ao piso)",
                       "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2627 (padrão como o TQS)",
                       ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
+    # D-3091 (OBRA-4, V26, e uma obra de subsolo e térreo, FOR0001.POR do TQS): com «Definir cota» desligado o vento começa no
+    # piso Térreo: ele só leva a meia faixa de cima, e o S2 das outras tem z medido dele (expoente 0,128 pelas forças)
+    DefinicaoCriterio("vento_cota_inicial_no_terreo", "Vento: com a cota inicial vazia, o vento começa no Térreo (sim, como o "
+                      "TQS; não, no piso mais baixo)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-3091 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
     # DIN.1 a DIN.3 (24/12/2026, NBR 6123:2023, seção 9): desligado como o TQS («Análise dinâmica modal e de vento»)
     DefinicaoCriterio("vento_analise_dinamica", "Vento: análise dinâmica (modos do edifício, acelerações de conforto e "
                       "resposta dinâmica nas forças)", "Análise global", "não", 0.0, 0.0, "adimensional",
@@ -262,6 +268,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("segunda_ordem_modulo_tf_tqs",
                       "Estabilidade: γz, FAVt, P-Δ e NLFG com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-3090 (OBRA-4 e outra obra com blocos abaixo da fundação, PORALF.LST do TQS): o M1 é medido da «Cota inicial», a do
+    # pavimento mais baixo, e não do apoio mais fundo (DFS dos blocos, poço do elevador)
+    DefinicaoCriterio("gama_z_cota_do_pavimento",
+                      "Estabilidade: momento de tombamento (M1 do γz e desaprumo) medido do pavimento mais baixo (1 sim, como o TQS; 0 do apoio mais fundo)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-3090)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-2603 (EST-OP-CARGAS-16B, PORTELS.POR, PORALF.LST e GRELHANL.DAT do TQS): o mesmo módulo em tf/m² a 10 kN por tf nos
     # deslocamentos de serviço do vento e nas flechas da grelha (na não linear, também o fct e o Es)
@@ -1370,6 +1382,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (FOR0004M.GRE do TQS V26 na obra-padrão, D-2326)", ("escritório", "edifício"),
                       _GLOBAL),
+    # VI.11f4d (25/12/2026, D-2985): no Modelo VI a laje nervurada ou treliçada não dá mesa à viga na rigidez (D-1415), mas a
+    # flexão usa a mesa da capa (VIGAS/RELGER.LST da OBRA-10: Esp.LS 0,04 e BCs 0,36 a 1,61 nas vigas da Cobertura)
+    DefinicaoCriterio("grelha_mesa_vi_na_flexao", "Modelo VI: a flexão da viga ao lado de laje nervurada ou treliçada "
+                      "usa a mesa da capa (1 sim, como o TQS; 0 seção retangular)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (RELGER do TQS V26, D-2985); largura pelo item 14.6.2.2 da NBR 6118",
+                      ("escritório", "edifício"), _GLOBAL),
     # VI.11e3e5 (22/12/2026, D-2551): ao lado de nervurada UNIDIRECIONAL a viga fica retangular na grelha e no pórtico do
     # TQS V26 (EST-OP-LAJES-UNI2, Piso 1: 142 barras 15 × 50 sem mesa no FOR0003M.GRE; I2 = 0,4·b·h³/12 no FOR0001.POR),
     # mesmo com a capa de 5 cm, que na bidirecional dá mesa (D-2307); a flexão segue com a mesa da capa (BCs do RELGER)
@@ -1477,6 +1496,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "intereixo (1 = sim, como o TQS; 0 = faixa maciça da largura da sobra)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4b, D-2947: FOR*M.GRE de sete obras)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_toco_viga_vigota", "Grelha: o pedaço de nervura de travamento entre a viga e a "
+                      "primeira vigota não tem barra quando é mais curto que esta fração da largura do bloco (0,5 = como o "
+                      "TQS; 0 = sempre com barra)",
+                      "Modelo de grelha", 0.5, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4d, D-2986: FOR*M.GRE da OBRA-2, da OBRA-10 e da OBRA-12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_macico_cortes_dos_blocos", "Grelha: o buraco de bloco da treliçada se divide nas "
                       "pontas dos blocos das outras fileiras; sem nenhuma dentro dele, é só o travamento (1 = sim, como o "
@@ -1656,6 +1681,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2421; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # D-2995 (sonda EST-SONDA-NERV, nervuradas em L, U e T): cada barra maciça leva ao menos p·b/2
+    DefinicaoCriterio("grelha_resto_nervurada_minimo_tqs",
+                      "Resto das cargas da laje nervurada: cada faixa e célula sem fôrma leva ao menos a metade da carga da "
+                      "largura dela, mesmo que o total passe da carga da laje (contorno recortado); sim, como o TQS; não, só "
+                      "o resto. Só vale com o critério «resto pela largura» ligado", "Modelo de grelha", True, 0.0, 0.0,
+                      "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_faixa_larga_tqs",
+                      "Nervurada bidirecional: faixa maciça de borda com mais de 4,5 larguras médias da nervura cortada em "
+                      "barras de quatro larguras a partir da face da viga, sem linhas de nervura dentro dela; sim, como o "
+                      "TQS; não, linhas de nervura no intereixo", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_linha_pilar_tqs",
+                      "Nervurada bidirecional: o pilar já cruzado por uma linha da malha numa das direções não ganha outra "
+                      "linha pelo centro; sim, como o TQS; não, uma linha em cada direção", "Modelo de grelha", True, 0.0,
+                      0.0, "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"),
+                      _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
                       "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
@@ -1958,6 +2001,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_no_portico": ("Análise",),
     "vento_base_no_primeiro_piso": ("Análise",),
     "vento_faixa_de_cima_no_pe": ("Análise",),
+    "vento_cota_inicial_no_terreo": ("Análise",),
     "vento_analise_dinamica": ("Análise",),
     "vento_dinamica_modos": ("Análise",),
     "vento_dinamica_amortecimento": ("Análise",),
@@ -1984,6 +2028,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
     "grelha_resto_nervurada_pela_largura_tqs": ("Análise", "Lajes"),
+    "grelha_resto_nervurada_minimo_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_faixa_larga_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_linha_pilar_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
@@ -2012,6 +2059,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "nlfg_desaprumo_x": ("Análise",),
     "nlfg_desaprumo_y": ("Análise",),
     "nlfg_momento_minimo": ("Análise",),
+    "gama_z_cota_do_pavimento": ("Análise",),                                        # D-3090
     "segunda_ordem_modulo_tf_tqs": ("Análise",),                                     # D-2600
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
@@ -2126,6 +2174,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_ate_o_furo": ("Análise", "Vigas"),
     "portico_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
+    "grelha_mesa_vi_na_flexao": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_nervurada_uni_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
@@ -2194,6 +2243,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_macico_cortes_dos_blocos": ("Análise", "Lajes"),
     "grelha_trelicada_borda_estreita_tqs": ("Análise", "Lajes"),
+    "grelha_trelicada_toco_viga_vigota": ("Análise", "Lajes"),
     "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
     "grelha_trelicada_sobra_no_furo": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),

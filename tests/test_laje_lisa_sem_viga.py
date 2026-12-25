@@ -93,6 +93,7 @@ def test_painel_com_borda_livre():
 
 
 # --- 2: apoio G11 com a barra rente à face --------------------------------------------------------------------------
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_g11_com_a_barra_da_borda_sobre_a_face_do_pilar():
     proj, ed, cob = sem_viga()
     s = gr.gerar(proj, ed, cob.id)
@@ -192,7 +193,7 @@ def test_puncao_nos_pilares_de_borda_e_canto(processada):
     assert pos["P5"][1] == frozenset()
 
 
-@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641")
+@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641", "malha_da_nervurada_antes_d2995")
 def test_sem_faixa_na_borda_o_erro_sugere_a_faixa():
     proj, ed, cob = sem_viga(faixa=0.0, cap=0.8)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]

@@ -29,7 +29,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 **C. Formados a frio (NBR 14762)**
 
 - [x] MET.7 Força e momento críticos local, distorcional e global por faixas finitas, conferidos com os casos publicados do CUFSM
-- [ ] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
+- [x] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
 - [ ] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente. Pronto com ok visual
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -54,7 +54,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 **F. Edifício metálico (referência de uso: CYPE 3D)**
 
 - [ ] MET.19 ADR do edifício com concreto e aço: deslocabilidade, força nocional, rigidez reduzida e γz `[validação]`
-- [ ] MET.20a Tipo de estrutura «Metálica» nos Dados do edifício: só as ferramentas de estrutura metálica habilitadas (pedido do Eng. Rodrigo,
+- [x] MET.20a Tipo de estrutura «Metálica» nos Dados do edifício: só as ferramentas de estrutura metálica habilitadas (pedido do Eng. Rodrigo,
   25/12/2026; o que fica ligado está no escopo, seção 3.2). Pronto com ok visual
 - [ ] MET.20b Viga e pilar com perfil do catálogo no modelador, no 3D e no IFC; aço no pórtico e na grelha
 - [ ] MET.21 Verificação no processamento global, aproveitamento em cores na planta e no 3D, relatório; importar e enviar ao TQS

@@ -684,6 +684,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; com `portico_vtn`, o do VTN; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
+    # D-2996 (VI.11h2, 25/12/2026): «Multipl de área p/pilares de compatibilização» do CRITPOR.DAT do TQS (0,1); o .POR
+    # da OBRA-3 (V22) e o da OBRA-8 (V26) dão área explícita b·h/10 a esses pilares, com as inércias inteiras
+    DefinicaoCriterio("portico_area_pilar_compatibilizacao", "Pórtico: multiplicador da área dos pilares de "
+                      "compatibilização (0,1 como o TQS; 1 usa a área inteira)",
+                      "Pórtico espacial", 0.1, 0.001, 1.0, "adimensional",
+                      "critério de modelo (D-2996; CRITPOR do TQS)", ("escritório", "edifício"), _GLOBAL),
     # D-2023 (VI.10b4k, 12/12/2026): o hiperestático de protensão no pórtico sem o MULAXI, como o TQS (CASSIM.DAT do
     # TQSW, caso HIPER «(0) não afetada por MULAXI»; FOR0001.RSX da OBRA-3 R02, caso 5 com a área dos pilares × 1)
     DefinicaoCriterio("portico_hiperestatico_sem_mulaxi", "Pórtico: hiperestático de protensão com a área dos pilares "
@@ -727,6 +733,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
                       "Pórtico espacial", 10.0, 1.0, 100.0, "adimensional",
                       "MULETR = 10 do TQS V26 (FRONTEIRA, D-996)", ("escritório", "edifício"), _GLOBAL),
+    # D-2994 (VI.11h2, 25/12/2026): «(0) Toda a viga (1) Somente tramos» do CRITPOR do TQS V26 (1 de fábrica)
+    DefinicaoCriterio("portico_transicao_extensao", "Pórtico: trecho da viga de transição com a inércia multiplicada (só o "
+                      "vão em que o pilar nasce, como o TQS V26, ou a viga inteira, como o V22; a viga marcada «Sempre» "
+                      "vai inteira)", "Pórtico espacial", "Só o vão em que o pilar nasce", 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2994)", ("escritório", "edifício"), _GLOBAL, tipo="escolha",
+                      opcoes=("Só o vão em que o pilar nasce", "Viga inteira")),
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
@@ -2030,10 +2042,12 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_area_pilar_compatibilizacao": ("Análise", "Pilares"),
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_hiperestatico_sem_mulaxi": ("Análise", "Pilares", "Lajes"),
     "cargas_reducao_sobrecarga": ("Análise", "Pilares", "Fundações"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
+    "portico_transicao_extensao": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_normal_portico": ("Análise", "Vigas", "Pilares"),

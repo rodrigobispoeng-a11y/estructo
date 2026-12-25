@@ -257,6 +257,22 @@ def test_perfil_trocado_a_mao_fica_no_lugar_quando_a_parede_renumera(z):
     assert [(_y(x), x.inicio[2]) for x in e.barras_metalicas if x.perfil == trocado] == [((10.0, 15.0), z)]
 
 
+def test_grupo_de_perfis_fica_nas_mesmas_pecas_quando_a_parede_renumera():
+    """MET.21h: as três longarinas do vão de 10 a 15 m num grupo, trocadas juntas; o portão do vão do meio não mexe nelas nem leva o grupo a outra."""
+    from estructo.modelo import grupos_de_perfis as gp
+    p, e, f = _parede()
+    do_vao = [b for b in _das(e, f).values() if _y(b) == (10.0, 15.0)]
+    cm.aplicar(e, gp.agrupar(e, [b.id for b in do_vao]))
+    outro = "Ue 250 × 85 × 25 × 2,65"
+    cm.aplicar(e, gp.espalhar(e, cm.alterar(e, do_vao[0].id, perfil=outro)))
+    antes = {b.id: (_y(b), b.inicio[2]) for b in e.barras_metalicas if b.perfil == outro}
+    assert len(antes) == 3
+    portao = cj.ConjuntoMetalico("AB1", cj.ABERTURA, PORTAO["pontos"], PORTAO["u"], PORTAO["normal"], {"ombreiras": cj.INTEIRAS})
+    cm.aplicar(e, gp.espalhar(e, cj.lancar(e, portao)))
+    assert {b.id: (_y(b), b.inicio[2]) for b in e.barras_metalicas if b.perfil == outro} == antes
+    assert {b.id for b in e.barras_metalicas if b.grupo_perfil} == set(antes)
+
+
 @pytest.mark.parametrize("copia, vao", (
     (lambda e, ids: cm.espelhar(e, ids, (0.0, 7.5), (1.0, 7.5)), (11.5, 13.5)),
     (lambda e, ids: cm.matriz(e, ids, 0.0, 0, 5.0, 1), (6.5, 8.5)),

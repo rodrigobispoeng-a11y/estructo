@@ -883,20 +883,21 @@ def _perfil_de_origem(c: ConjuntoMetalico, chave: str) -> str:
     return v["perfil_ombreira" if letra == "O" else "perfil"]
 
 
-def _trocado_a_mao(nova, antigas) -> str:
-    """O perfil trocado à mão no lugar da barra `nova`; `antigas`: [(barra, perfil de origem)]. "" quando não houve troca."""
+def _no_lugar(nova, antigas) -> tuple:
+    """(a barra que estava no lugar da `nova`, o perfil trocado à mão ali ou ""); `antigas`: [(barra, perfil de origem)]. (None, "") em lugar novo."""
     comp, meio = nova.comprimento, tuple((p + q) / 2 for p, q in zip(nova.inicio, nova.fim))
     eixo, em_cima = _unitario([q - p for p, q in zip(nova.inicio, nova.fim)]), []
     for b, origem in antigas:
-        if b.funcao != nova.funcao or not origem:
+        if b.funcao != nova.funcao:
             continue
         w = [[a - c for a, c in zip(p, nova.inicio)] for p in (b.inicio, b.fim)]
         s = sorted(_escalar(x, eixo) for x in w)
         if all(math.dist(x, [_escalar(x, eixo) * e for e in eixo]) <= PERTO for x in w) and min(s[1], comp) - max(s[0], 0.0) > PERTO:
+            trocado = b.perfil if origem and b.perfil != origem else ""
             if s[0] - PERTO <= math.dist(meio, nova.inicio) <= s[1] + PERTO:
-                return b.perfil if b.perfil != origem else ""
-            em_cima.append((b.perfil, origem))
-    return em_cima[0][0] if em_cima and all(p != o for p, o in em_cima) else ""
+                return b, trocado
+            em_cima.append((b, trocado))
+    return (em_cima[0][0], em_cima[0][1] if all(p for _b, p in em_cima) else "") if em_cima else (None, "")
 
 
 def _aberturas_da_parede(edificio, fechamento) -> list[tuple]:
@@ -970,10 +971,11 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
-            velha = antigas.get(c.barras.get(chave, ""))
-            if manter and (trocado := _trocado_a_mao(b, iguais)):
-                b.perfil = trocado
-            b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
+            velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
+            b.perfil = trocado or b.perfil
+            b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            # a longarina que a abertura parte em duas dá o id a um pedaço só
+            b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

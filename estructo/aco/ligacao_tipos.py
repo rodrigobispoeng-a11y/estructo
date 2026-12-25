@@ -37,6 +37,7 @@ class Furacao:
     classe: str = "ASTM A325"
     folga: float = 1.5
     posicoes: list[tuple[float, float]] = field(default_factory=list)
+    atrito: float = 0.0                                     # μ, com protensão; 0 = por contato
 
 
 @dataclass
@@ -215,7 +216,7 @@ def _parafusos(p: Furacao, g: Ligacao, origem, u, v, eixo, pecas, prefixo: str =
     for k, (a, b) in enumerate(p.posicoes):
         if any(np.hypot(a - c, b - d) < p.d + p.folga for c, d in p.posicoes[:k]):
             raise LigacaoInvalida(f"há dois furos no mesmo lugar ou um sobre o outro ({a:g}; {b:g} mm): confira as filas e as colunas".replace(".", ","))
-        g.parafusos.append(Parafuso(f"{prefixo}{n + k + 1}", origem + a / 1000 * u + b / 1000 * v, eixo, pecas, p.d, p.classe, p.folga))
+        g.parafusos.append(Parafuso(f"{prefixo}{n + k + 1}", origem + a / 1000 * u + b / 1000 * v, eixo, pecas, p.d, p.classe, p.folga, atrito=p.atrito))
 
 
 def _topo(p: Parametros, g: Ligacao) -> None:

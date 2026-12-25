@@ -41,7 +41,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas. Pronto com emenda, T e efeito de
   alavanca contra a conta da norma (D-3052; provado também com a chapa de topo do CYPE Connect)
 - [x] MET.12b Solda da mesa comprimida como no CYPE Connect e o segundo caso dele, com a viga girada (D-3053)
-- [ ] MET.12c Protensão e atrito nos parafusos; rasgamento em bloco
+- [x] MET.12c Rasgamento em bloco nas chapas e ligação por atrito, com a protensão da Tabela 19 (D-3054)
 - [x] MET.13 Calculadora «Ligação metálica» (Ferramentas, grupo Aço e unidades): cinco modelos, árvore de barras, esforços e operações, medidas
   sugeridas, malha automática, vista 3D com verificação geral, deformação plástica, tensão, deslocamento e forças nos parafusos, tabelas por
   chapa, parafuso e solda com a conta e memorial em PDF

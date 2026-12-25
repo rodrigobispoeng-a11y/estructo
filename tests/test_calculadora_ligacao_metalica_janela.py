@@ -111,6 +111,23 @@ def test_hipotese_das_soldas_aparece_na_verificacao_e_no_memorial(calc):
     assert calc._lados_do_memorial()[1].isAncestorOf(calc.nota)
 
 
+def test_aperto_por_atrito_e_rasgamento_chegam_as_tabelas(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.aperto.setCurrentIndex(1)
+    assert calc.dados().furos.atrito == 0.30 and calc.calcular()
+    assert any(v.conferencia.titulo == "Deslizamento em serviço" for v in calc.resultado.verificacoes)
+    resumo = [calc.resumo.item(i, 0).text() for i in range(calc.resumo.rowCount())]
+    assert "Rasgamento das chapas" in resumo
+    linha = next(i for i in range(calc.chapas.rowCount()) if calc.chapas.item(i, 0).text() == "Chapa simples")
+    assert calc.chapas.item(linha, 5).text().endswith("%")
+    assert "sem o momento" in calc.nota.text() and "70 %" in calc.nota.text()                    # hipóteses da D-3054, também no memorial
+    calc._contas_que_governam()
+    assert any("Rasgamento em bloco" in calc.conta.item(i, 0).text() for i in range(calc.conta.rowCount()))
+    calc.classe.setCurrentText("8.8")
+    assert not calc.calcular() and "protensão" in calc.erro.text()
+
+
 def test_furos_repetidos_dizem_a_causa(calc):
     calc.alturas.setText("30; 30")
     assert not calc.atualizar_previa() and "furos" in calc.erro.text()

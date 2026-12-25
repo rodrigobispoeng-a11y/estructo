@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.aco import ligacoes as lig
+from estructo.aco import rasgamento
 from estructo.aco.materiais import GAMA_A1
 from estructo.mef import ligadores as lg
 from estructo.mef import malha as mm
@@ -75,6 +76,7 @@ class Parafuso:
     classe: str = "8.8"
     folga: float = 2.0                                      # mm, do furo
     rosca_no_plano: bool = True
+    atrito: float = 0.0                                     # μ da ligação por atrito, com protensão; 0 = por contato
 
 
 @dataclass
@@ -128,6 +130,7 @@ class EsforcoParafuso:
     tracao: float
     corte: float                                            # o maior entre os planos
     contato: dict[str, tuple[float, float]]                 # peça → (força no furo, distância livre lf em mm)
+    no_furo: dict[str, np.ndarray] = field(default_factory=dict)       # a mesma força, sobre a peça, nos eixos globais
 
 
 @dataclass
@@ -329,6 +332,11 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
 def pontas_do_parafuso(g: Ligacao, b: Parafuso) -> tuple[np.ndarray, np.ndarray]:
     """Os pontos das faces de fora onde assentam a cabeça e a porca; `LigacaoInvalida` se o parafuso não pode ser posto ali."""
     c = lig.classe(b.classe)
+    if b.atrito > 0:
+        try:
+            lig.protensao(b.d, c)
+        except ValueError as erro:
+            raise LigacaoInvalida(str(erro)) from erro
     if len(b.pecas) < 2:
         raise LigacaoInvalida(f"o parafuso {b.nome} atravessa menos de duas peças")
     if b.d > c.d_max + 0.05:
@@ -507,12 +515,13 @@ def _forcas_parafusos(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, Esfor
         haste, cortes = mapa.parafusos[b.nome]
         eixo = _base(np.asarray(b.eixo, float))
         v = f[cortes, 1:] @ eixo[1:]                                                     # de cada plano, no sistema global: B puxa A com +v
-        furo = {}
+        furo, vetor = {}, {}
         for k, nome in enumerate(b.pecas):
             na_peca = (v[k] if k < len(v) else 0) - (v[k - 1] if k else 0)
             q = float(np.linalg.norm(na_peca))
+            vetor[nome] = na_peca
             furo[nome] = q, _lf(g, g.peca(nome), b, na_peca / q) if q > 1e-9 else math.inf
-        r[b.nome] = EsforcoParafuso(max(0.0, float(f[haste, 0])), float(np.linalg.norm(v, axis=1).max()), furo)
+        r[b.nome] = EsforcoParafuso(max(0.0, float(f[haste, 0])), float(np.linalg.norm(v, axis=1).max()), furo, vetor)
     return r
 
 
@@ -573,7 +582,11 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
                      lig.combinados(f.tracao, f.corte, b.d, k, b.rosca_no_plano)]
             furo = [lig.contato(q, min(lf, 1e4), b.d, 1000 * g.peca(n).t, g.peca(n).aco.fu) for n, (q, lf) in f.contato.items()]
             confs.append(max(furo, key=lambda x: x.aproveitamento))
+            if b.atrito > 0:
+                confs.append(lig.deslizamento(f.corte, f.tracao, b.d, k, b.atrito))
             r += [Verificacao("Parafusos", b.nome, c.caso, x) for x in confs]
+        for nome, x in rasgamento.verificar(g, {b: f.no_furo for b, f in c.parafusos.items()}):
+            r.append(Verificacao("Perfis" if g.peca(nome).grupo == PERFIL else "Chapas", nome, c.caso, x))
         for s in g.soldas:
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))

@@ -188,5 +188,62 @@ def test_quadros_e_listas_nao_tem_escala(obra):
 def test_desenho_que_saiu_do_modelo_e_recusado(obra):
     p, e = obra
     d = replace(_doc(e, "Detalhe 01"), nome="Detalhe 99", aplicacao={**_doc(e, "Detalhe 01").aplicacao, "item": "DET. 99"})
-    with pytest.raises(cm.ComandoRecusado, match="não existe mais"):
-        ms.na_escala(e, p.criterios, d, 5)
+    assert ms.na_escala(e, p.criterios, d, 5) is None
+
+
+@pytest.mark.parametrize("editado", [False, True])
+def test_escala_fora_do_limite_do_arquivo_e_recusada(obra, editado):
+    p, e = obra
+    d = _doc(e, "Detalhe 01")
+    d.verificacao = vf.EDITADA if editado else vf.GERADA
+    for n in (0, 1500):
+        with pytest.raises(cm.ComandoRecusado, match="1:1 a 1:1000"):
+            ms.trocar(e, p.criterios, d.id, n)
+
+
+def _vista(e, nome):
+    return next(v for v in e.vistas_folha if v.documento_id == _doc(e, nome).id)
+
+
+def test_criterio_leva_junto_a_vista_da_folha(obra):
+    p, e = obra
+    _nas_folhas(p, e)
+    p.criterios = [*p.criterios, Criterio("metalicas_detalhe_escala_ligacao", "5", "edifício", e.id)]
+    cm.aplicar(e, etapas.estrutura_metalica_nas_folhas(p, e).diferenca)
+    assert {(_doc(e, n).escala, _vista(e, n).escala) for n in ("Detalhe 01", "Detalhe 02", "Detalhe 03")} == {(5, 5)}
+    for f in e.folhas:
+        assert not fl.conflitos_da_folha(e, f, p.criterios_pranchas)
+
+
+def test_vista_segue_o_numero_que_passou_para_outro_no(obra):
+    p, e = obra
+    _nas_folhas(p, e)
+    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, "Detalhe 03").id, 5, p.criterios_pranchas))
+    q = next(q for q in e.pavimentos if q.vigas)
+    q.vigas.pop(2)
+    cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
+    assert 5 in {d.escala for d in e.documentos if d.nome.startswith("Detalhe")}
+    escalas = {d.id: d.escala for d in e.documentos}
+    assert all(v.escala == escalas[v.documento_id] for v in e.vistas_folha)
+
+
+def test_copia_salva_troca_de_escala_como_o_editado(obra):
+    p, e = obra
+    copia = copy.deepcopy(_doc(e, "Detalhe 01"))
+    copia.id, copia.nome = dd._novo_id(), "Detalhe 01 ampliado"
+    e.documentos.append(copia)
+    cm.aplicar(e, ms.trocar(e, p.criterios, copia.id, 5))
+    assert _doc(e, copia.nome).escala == 5 and _doc(e, "Detalhe 01").escala == 10
+    assert ms.ESCOLHIDA not in _doc(e, copia.nome).aplicacao
+
+
+def test_editado_e_refeito_pelo_calculo_fica_na_escala_escolhida(obra):
+    from estructo.aplicacoes import detalhar as dt
+    p, e = obra
+    _nas_folhas(p, e)
+    d = _doc(e, "Detalhe 01")
+    cm.aplicar(e, vf.alterar_detalhe(e, d.id, objetos=d.objetos[1:]))
+    cm.aplicar(e, ms.trocar(e, p.criterios, d.id, 5, p.criterios_pranchas))
+    assert not etapas.estrutura_metalica(p, e).diferenca.alterados                # nem ganha a marca de desatualizado
+    cm.aplicar(e, dt.refazer_pelo_calculo(p, e, d.id))
+    assert (_doc(e, "Detalhe 01").escala, _vista(e, "Detalhe 01").escala, _doc(e, "Detalhe 01").verificacao) == (5, 5, vf.GERADA)

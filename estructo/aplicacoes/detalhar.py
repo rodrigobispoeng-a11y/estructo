@@ -1133,6 +1133,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                     alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
+    from estructo.aplicacoes import metalica_escala as ms
+    res.diferenca = ms.vistas_junto(edificio, res.diferenca, getattr(projeto, "criterios_pranchas", None))
     return res
 
 
@@ -1316,9 +1318,10 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> 
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
-    return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
-                        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
-                                              depois=depois),))
+    from estructo.aplicacoes import metalica_escala as ms
+    return ms.vistas_junto(edificio, cm.Diferenca(
+        f"Refazer {doc.nome} pelo cálculo", edificio.id,
+        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=depois),)), getattr(projeto, "criterios_pranchas", None))
 
 
 def _sem_marca_rapida(doc):

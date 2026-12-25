@@ -50,13 +50,23 @@ def test_na_folha_a_troca_refaz_o_desenho_e_desfaz_de_uma_vez(tela):
     assert (_doc(e).escala, _vista(e).escala) == (10, 10) and ms.ESCOLHIDA not in _doc(e).aplicacao
 
 
-def test_escala_impossivel_nao_muda_nada(tela):
+def test_escala_fora_do_limite_nao_muda_nada(tela):
     j, e = tela
     aba = j.abrir_folha(e.id, _vista(e).folha_id)
-    _doc(e).nome, _doc(e).aplicacao["item"] = "Detalhe 01", "DET. 99"                    # o nó saiu do modelo
     aba.vista.selecionar_vista(_vista(e).id)
-    assert not aba.trocar_escala("5")
-    assert _vista(e).escala == 10 and "não existe mais" in j.statusBar().currentMessage()
+    assert not aba.trocar_escala("1500")
+    assert _vista(e).escala == 10 and "1:1000" in j.statusBar().currentMessage()
+
+
+def test_na_folha_o_verificado_pergunta_antes(tela, monkeypatch):
+    j, e = tela
+    _doc(e).verificacao = vf.VERIFICADA
+    aba = j.abrir_folha(e.id, _vista(e).folha_id)
+    aba.vista.selecionar_vista(_vista(e).id)
+    monkeypatch.setattr(j, "_confirmar_reedicao", lambda *_: False)
+    assert not aba.trocar_escala("5") and (_doc(e).escala, _doc(e).verificacao) == (10, vf.VERIFICADA)
+    monkeypatch.setattr(j, "_confirmar_reedicao", lambda *_: True)
+    assert aba.trocar_escala("5") and (_doc(e).escala, _doc(e).verificacao) == (5, vf.NECESSITA)
 
 
 def _no_editor(monkeypatch, j, e, fazer):
@@ -102,3 +112,29 @@ def test_no_editor_com_edicao_a_escala_nao_perde_a_edicao(tela, monkeypatch):
     d = _doc(e)
     assert d.escala == 5 == _vista(e).escala and d.verificacao == vf.EDITADA and fora[0] not in {o.id for o in d.objetos}
     assert any(o.anotacao is not None and o.anotacao.texto == "Escala: 1/5" for o in d.objetos)
+    assert d.aplicacao[ms.ESCOLHIDA] == 5
+
+
+def test_salvar_e_verificar_ajusta_a_folha_numa_acao_so(tela, monkeypatch):
+    from estructo.desenho import folha as fl
+    j, e = tela
+
+    def fazer(janela):
+        assert janela.trocar_escala(5)
+        janela.verificar_pedido = True
+    _no_editor(monkeypatch, j, e, fazer)
+    assert (_doc(e).escala, _vista(e).escala, _doc(e).verificacao) == (5, 5, vf.VERIFICADA)
+    folha = next(f for f in e.folhas if f.id == _vista(e).folha_id)
+    assert not fl.conflitos_da_folha(e, folha, j.projeto.criterios_pranchas)
+    j.desfazer_modelo()
+    assert (_doc(e).escala, _vista(e).escala, _doc(e).verificacao) == (10, 10, vf.GERADA)
+
+
+def test_no_editor_escala_edicao_e_outra_escala_guarda_a_ultima(tela, monkeypatch):
+    j, e = tela
+
+    def fazer(janela):
+        assert janela.trocar_escala(5) and janela.vista.comando(cd.apagar_um) and janela.trocar_escala(20)
+    monkeypatch.setattr(cd, "apagar_um", lambda doc, _ids: cd.apagar(doc, [doc.objetos[-1].id]), raising=False)
+    _no_editor(monkeypatch, j, e, fazer)
+    assert (_doc(e).escala, _vista(e).escala, _doc(e).aplicacao[ms.ESCOLHIDA]) == (20, 20, 20)

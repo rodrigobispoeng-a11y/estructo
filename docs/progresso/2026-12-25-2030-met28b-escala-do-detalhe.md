@@ -10,6 +10,10 @@ O que mudou:
 - A escala escolhida fica guardada e vale nas próximas gerações. O detalhe típico é reconhecido pelo lugar do nó, porque o número dele muda com o modelo. A vista criada guarda a escala nela.
 - Critérios novos «escala dos detalhes de ligação» (1:10) e «escala dos detalhes de base» (1:20), para todos de uma vez.
 - O desenho editado ou verificado não é refeito, para não perder a edição: a peça muda de tamanho e os textos acompanham (`definir_escala`), sem redistribuir as chamadas.
+  A escolha também fica guardada nele, e «Refazer pelo cálculo» devolve o desenho nessa escala. A cópia de «Salvar como» troca de escala do mesmo jeito, sem guardar a escolha.
+- Detalhe verificado ou em folha emitida: a troca na folha pergunta antes, como ao salvar no editor (DOC-22).
+- Sempre que a geração muda a escala de um desenho metálico (critério, número que passou para outro nó, «Refazer pelo cálculo»), a vista da folha muda junto, na mesma ação do desfazer.
+- Escala de 1:1 a 1:1000, o limite do documento.
 
 Testes: `test_escala_do_detalhe_met28b.py` e `test_escala_do_detalhe_tela_met28b.py`. Capturas do galpão sintético por `tools/bench/capturar_met28b.py`.
 

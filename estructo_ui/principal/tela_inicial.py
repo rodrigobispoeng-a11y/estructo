@@ -770,8 +770,7 @@ class TelaInicialMixin:
         # 07/12/2026: com `fator`, o corte refeito mais fino (sem ele, a largura guardada no documento)
         aba.refazer_corte = lambda doc, n, fator=None, e=edificio: self.corte_para_folha(
             e, doc.pavimento_id, n, plf_fator(doc) if fator is None else fator)
-        aba.refazer_metalica = lambda doc, n, e=edificio: self._metalica_na_escala(
-            lambda ms, criterios: ms.trocar(e, criterios, doc.id, n, self.projeto.criterios_pranchas), doc.nome)
+        aba.refazer_metalica = lambda doc, n, e=edificio: self._escala_metalica_na_folha(e, doc, n)
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -1308,9 +1307,17 @@ class TelaInicialMixin:
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
+    def _escala_metalica_na_folha(self, edificio, doc, n: int):
+        """MET.28b: a diferença da troca de escala na folha, com o aviso do detalhe verificado ou emitido (DOC-22); None se foi recusada."""
+        from estructo.desenho import verificacao as vf
+        aviso = vf.aviso_de_reedicao(edificio, doc.id)
+        if aviso and not self._confirmar_reedicao(doc.nome, aviso):
+            return None
+        return self._metalica_na_escala(lambda ms, criterios: ms.trocar(edificio, criterios, doc.id, n, self.projeto.criterios_pranchas), doc.nome)
+
     def _metalica_na_escala(self, fazer, nome: str):
         """MET.28b: `fazer(metalica_escala, critérios)` fora da linha da interface (monta a estrutura inteira); None, com o motivo na barra de
-        estado, quando o desenho não existe mais no modelo."""
+        estado, quando a escala é recusada."""
         from estructo.aplicacoes import metalica_escala as ms
         from estructo.modelo import comandos as cm
         from estructo_ui.janelas import em_segundo_plano
@@ -1335,8 +1342,14 @@ class TelaInicialMixin:
         from estructo.aplicacoes import metalica_escala as ms
         from estructo.desenho import verificacao as vf
         refeito = janela.so_a_escala()
-        if refeito is not None and not set(campos) - {"objetos", "escala", "aplicacao"}:
-            self._executar_dominio(ms.diferenca(edificio, doc, refeito, self.projeto.criterios_pranchas))
+        if refeito is not None and not set(campos) - {"objetos", "escala", "aplicacao", "verificacao"}:
+            outros = {k: v for k, v in campos.items() if k == "verificacao"}
+            self._executar_dominio(ms.diferenca(edificio, doc, refeito, self.projeto.criterios_pranchas, **outros))
+            return
+        if {"escala", "aplicacao"} & set(campos) and ms.tem_escala(doc):
+            dif = self._metalica_na_escala(lambda ms, criterios: ms.editada(edificio, criterios, doc, campos, self.projeto.criterios_pranchas), doc.nome)
+            if dif is not None:
+                self._executar_dominio(dif)
             return
         escala_antes = doc.escala
         self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))

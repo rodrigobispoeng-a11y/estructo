@@ -16,6 +16,7 @@ from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, ITEM, QUADRO, TIPO
 from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
@@ -80,11 +81,11 @@ def tem_escala(doc) -> bool:
 
 
 def na_escala(edificio, criterios, doc, n: int):
-    """O documento novo, do modelo de agora, em 1:n."""
+    """O documento novo, do modelo de agora, em 1:n; None se o modelo não dá esse desenho (a cópia de «Salvar como», o nó que saiu)."""
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.desenho.etapas_detalhamento import INTEIRA
-    if not 1 <= int(n) <= 5000:
-        raise cm.ComandoRecusado("escala: digite 1:N, com N de 1 a 5000")
+    if not dd.ESCALA_MIN <= int(n) <= dd.ESCALA_MAX:
+        raise cm.ComandoRecusado(f"escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}, com N inteiro")
     e = copy.copy(edificio)
     vista = doc.aplicacao.get("vista_id")
     if vista:
@@ -97,29 +98,59 @@ def na_escala(edificio, criterios, doc, n: int):
         escolha = md.Escolha(desenhos=frozenset({_item(doc)}))
     docs, _avisos = md.documentos(e, criterios, escolha)
     novo = next((x for x in docs if (x.aplicacao.get("vista_id") == vista if vista else x.nome == doc.nome)), None)
-    if novo is None:
-        raise cm.ComandoRecusado(f"{doc.nome} não existe mais no modelo; gere o detalhamento de novo antes de trocar a escala")
-    if INTEIRA in doc.aplicacao:
+    if novo is not None and INTEIRA in doc.aplicacao:
         novo.aplicacao[INTEIRA] = doc.aplicacao[INTEIRA]
     return novo
 
 
-def diferenca(edificio, doc, novo, pranchas=None) -> cm.Diferenca:
+def diferenca(edificio, doc, novo, pranchas=None, **campos) -> cm.Diferenca:
     """Põe no projeto o desenho refeito, com as vistas das folhas na escala dele e no lugar em que cabem. `pranchas`: os critérios de
-    pranchas. Uma ação do desfazer."""
-    n = int(novo.escala)
-    partes = [cm.alterar(edificio, doc.id, escala=n, niveis=novo.niveis, objetos=novo.objetos, aplicacao=novo.aplicacao)]
-    for v in edificio.vistas_folha:
-        if v.documento_id == doc.id:
-            partes.append(_vista_na_folha(edificio, v, doc, novo, pranchas))
-    vista = novo.aplicacao.get("vista_id")
-    if vista:
-        partes.append(cm.alterar(edificio, vista, escala=n))
-    return cm.Diferenca(f"Escala de {doc.nome} 1:{n}", edificio.id, alterados=tuple(a for p in partes for a in p.alterados))
+    pranchas; `campos`: outros do documento. Uma ação do desfazer."""
+    mudou = cm.alterar(edificio, doc.id, escala=novo.escala, niveis=novo.niveis, objetos=novo.objetos, aplicacao=novo.aplicacao, **campos)
+    vista = _da_vista_criada(edificio, novo, novo.escala)
+    return vistas_junto(edificio, replace(mudou, descricao=f"Escala de {doc.nome} 1:{novo.escala}", alterados=mudou.alterados + vista), pranchas)
+
+
+def _da_vista_criada(edificio, doc, n: int) -> tuple:
+    vista = (doc.aplicacao or {}).get("vista_id")
+    if not any(v.id == vista for v in edificio.vistas_desenho):
+        return ()
+    return cm.alterar(edificio, vista, escala=int(n)).alterados
+
+
+def editada(edificio, criterios, doc, campos: dict, pranchas=None) -> cm.Diferenca:
+    """O desenho editado (ou a cópia) noutra escala, com a escolha guardada para quando ele for refeito. `campos`: os do documento."""
+    n = int(campos.get("escala", doc.escala))
+    novo = na_escala(edificio, criterios, doc, n)
+    dados = {k: v for k, v in campos.get("aplicacao", doc.aplicacao).items() if k not in (ESCOLHIDA, LUGAR)}
+    if novo is not None:
+        dados |= {k: novo.aplicacao[k] for k in (ESCOLHIDA, LUGAR) if k in novo.aplicacao}
+    mudou = vf.alterar_detalhe(edificio, doc.id, **{**campos, "aplicacao": dados})
+    mudou = replace(mudou, descricao=f"Escala de {doc.nome} 1:{n}", alterados=mudou.alterados + _da_vista_criada(edificio, doc, n))
+    return vistas_junto(edificio, mudou, pranchas)
+
+
+def vistas_junto(edificio, dif: cm.Diferenca, pranchas=None) -> cm.Diferenca:
+    """A diferença com as vistas das folhas na escala nova dos desenhos metálicos que ela muda: noutra escala, os textos sairiam de outro
+    tamanho no papel. Vale para a troca pedida, o critério e o número que passou para outro nó."""
+    trocas = [a for a in dif.alterados if a.tipo == "DocumentoDesenho" and a.depois.tipo == TIPO and a.antes.escala != a.depois.escala]
+    if not trocas:
+        return dif
+    e, novas = copy.copy(edificio), []
+    depois = {a.id: a.depois for a in dif.alterados if a.tipo == "DocumentoDesenho"}
+    sai = {x.id for x in dif.apagados}
+    e.documentos = [depois.get(d.id, d) for d in edificio.documentos if d.id not in sai]
+    e.vistas_folha = [v for v in edificio.vistas_folha if v.id not in sai]
+    for a in trocas:
+        for v in [v for v in e.vistas_folha if v.documento_id == a.id]:
+            mudou = _vista_na_folha(e, v, a.antes, a.depois, pranchas).alterados
+            novas += mudou
+            e.vistas_folha = [mudou[0].depois if mudou and x.id == v.id else x for x in e.vistas_folha]
+    return replace(dif, alterados=dif.alterados + tuple(novas))
 
 
 def _vista_na_folha(edificio, v, doc, novo, criterios) -> cm.Diferenca:
-    """A vista com o desenho novo: no mesmo centro; se ali ele sai da moldura ou passa por cima de outro, encostado por dentro da moldura ou, em
+    """`edificio` já tem o desenho novo; `doc` é o de antes. A vista com o desenho novo: no mesmo centro; se ali ele sai da moldura ou passa por cima de outro, encostado por dentro da moldura ou, em
     último caso, no primeiro lugar livre. Sem lugar na folha, fica no mesmo centro e a folha avisa."""
     n = int(novo.escala)
     antes, depois = fl.caixa_no_papel(v, doc), fl.caixa_no_papel(replace(v, escala=n), novo)
@@ -129,7 +160,6 @@ def _vista_na_folha(edificio, v, doc, novo, criterios) -> cm.Diferenca:
     largura, altura = depois[2] - depois[0], depois[3] - depois[1]
     canto = [(antes[k] + antes[k + 2]) / 2 - t / 2 for k, t in ((0, largura), (1, altura))]
     e = copy.copy(edificio)
-    e.documentos = [novo_com_id(novo, doc.id) if d.id == doc.id else d for d in edificio.documentos]
     e.vistas_folha = [replace(v, escala=n) if x.id == v.id else x for x in edificio.vistas_folha]
 
     def posicao(c) -> tuple:
@@ -147,28 +177,23 @@ def _vista_na_folha(edificio, v, doc, novo, criterios) -> cm.Diferenca:
     return fl.alterar_vista(edificio, v.id, escala=n, posicao=posicao(onde))
 
 
-def novo_com_id(doc, ident: str):
-    novo = copy.copy(doc)
-    novo.id = ident
-    return novo
-
-
 def trocar(edificio, criterios, documento_id: str, n: int, pranchas=None) -> cm.Diferenca:
     """A escala do desenho na folha. O que foi editado ou verificado mantém a edição: a peça muda de tamanho e os textos acompanham."""
     doc = next(d for d in edificio.documentos if d.id == documento_id)
-    if doc.verificacao == vf.GERADA:
-        return diferenca(edificio, doc, na_escala(edificio, criterios, doc, n), pranchas)
+    if doc.verificacao == vf.GERADA and (feito := na_escala(edificio, criterios, doc, n)) is not None:
+        return diferenca(edificio, doc, feito, pranchas)
     novo = copy.deepcopy(doc)
-    cd.aplicar(novo, com_a_edicao(novo, n))
-    partes = [vf.alterar_detalhe(edificio, doc.id, escala=novo.escala, objetos=novo.objetos),
-              *(_vista_na_folha(edificio, v, doc, novo, pranchas) for v in edificio.vistas_folha if v.documento_id == doc.id)]
-    return cm.Diferenca(f"Escala de {doc.nome} 1:{novo.escala}", edificio.id, alterados=tuple(a for p in partes for a in p.alterados))
+    try:
+        cd.aplicar(novo, com_a_edicao(novo, n))
+    except cd.ComandoRecusado as recusa:
+        raise cm.ComandoRecusado(str(recusa)) from recusa
+    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos}, pranchas)
 
 
 def com_a_edicao(doc, n: int) -> cd.DiferencaDocumento:
     """O desenho editado em 1:n: `definir_escala`, com o número certo onde o desenho diz a escala dele."""
     dif = cd.definir_escala(doc, n)
-    velha, nova = int(doc.escala), int(round(float(n)))
+    velha, nova = int(doc.escala), round(float(n))
     movidos = {a.id: a for a in dif.alterados}
     for o in doc.objetos:
         if o.anotacao is None:

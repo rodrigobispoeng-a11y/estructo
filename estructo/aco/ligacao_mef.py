@@ -4,7 +4,7 @@ A ligação é um conjunto de peças planas (mesas e almas dos perfis, chapas), 
 as pontas das barras presas ou carregadas. `calcular` gera a malha, resolve cada caso de carga com o aço elastoplástico e devolve as
 conferências da NBR 8800:2024 e os campos para o desenho. Geometria em m, no sistema global; forças em kN; tensões em MPa.
 
-As rigidezes dos ligadores são as físicas, sem ajuste ao programa de referência; a comparação com ele está na D-3052.
+As rigidezes dos ligadores são as físicas, menos a transversal do filete, que é hipótese; comparação com a referência na D-3052.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from estructo.mef import plasticidade as pl
 PERFIL, CHAPA = "Perfil", "Chapa"
 LADOS_FURO = 8                                              # o furo entra na malha como polígono
 PASSO_SOLDA = 0.010                                         # m, entre os ligadores do cordão
-CORTE_SOLDA, TRANSVERSAL_SOLDA = 0.7, 0.05                  # rigidezes do cordão ÷ a normal (D-3052)
+CORTE_SOLDA, TRANSVERSAL_SOLDA = 0.7, 0.05                  # rigidezes do cordão ÷ a normal; a transversal é hipótese (D-3052)
 
 
 class LigacaoInvalida(ValueError):
@@ -328,7 +328,7 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     h = L.novo(ponto(0, 1), ponto(len(pecas) - 1, -1), eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(b.d) / haste, 0.0, 0.0, fy_abre=resist_t))
     cortes = []
     for k in range(len(pecas) - 1):
-        flex = 1 / (8 * d * d * c.fub * 1000 / 0.016)                                   # a tabela dá filas de dois parafusos: metade em cada
+        flex = 1 / (8 * d * d * c.fub * 1000 / 0.016)                                   # a tabela dá filas de dois parafusos: metade; kb no máximo
         for p in (pecas[k], pecas[k + 1]):
             flex += 1 / (12 * d * 1.25 * min(1.5 * p.t / 0.016, 2.5) * p.aco.fu * 1000)
         cortes.append(L.novo(ponto(k, 1), ponto(k + 1, -1), eixo, lg.Lei(0.0, 0.0, 1 / flex, fy_corte=resist_v)))

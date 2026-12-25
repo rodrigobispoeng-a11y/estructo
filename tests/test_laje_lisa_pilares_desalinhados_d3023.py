@@ -129,3 +129,13 @@ def test_capitel_com_vizinho_desalinhado(lajes_padrao_tqs_d2463, monkeypatch):
     fora, dentro = [f for f in da_fila if not 4.2 <= f.coord <= 5.8], [f for f in do_pilar if 4.2 <= f.coord <= 5.8]
     usados = {q.coord: q.m for f in faixas for q in f.alinhamentos}
     assert usados == pytest.approx({f.coord: f.m for f in fora + dentro})
+
+
+def test_a_memoria_diz_ate_onde_procurou_o_pico(piso):
+    """P5 em x: a seção dele (0,30 a 0,70 m) com a do P1 (0,00 a 0,30) e a do P9 (0,30 a 0,90)."""
+    from estructo.lajes import memoria
+    lp = piso[0]
+    f = next(f for f in lp.faixas_pilar if (f.pilar, f.direcao) == ("P5", "x"))
+    assert f.apoio == pytest.approx((0.0, 0.90))
+    texto = memoria.texto(memoria.memoria_laje(lp))
+    assert "pilares vizinhos da fila, de x = 0,00 a 0,90 m" in texto

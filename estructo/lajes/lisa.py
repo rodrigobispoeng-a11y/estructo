@@ -26,7 +26,7 @@ sem nenhum negativo nas linhas dos pilares internos sem viga (P7, P8, P9); o TQS
    o capitel da nervurada (D-503 item 5); limitado à face de fora das vigas do contorno menos o cobrimento delas; com
    `lajes_negativo_submultiplo_usina`, cresce igualmente para os dois lados até o comprimento padrão (D-441).
    Pilares desalinhados (D-3023): dois pilares são da mesma fila quando a reta entre eles desvia no máximo 1:4 da linha
-   (`DESALINHO`). Sem isso cada um armava a linha inteira até a face do painel e as faixas saíam em dobro. O pico e o trecho
+   (`DESALINHO`) ou até uma malha da grelha. Sem isso cada um armava a linha inteira até a face do painel e as faixas saíam em dobro. O pico e o trecho
    de m− da faixa procuram na seção do pilar e na do vizinho da fila, porque as barras dela passam a servir às duas.
 7. Barras retas nas duas pontas (padrão do escritório para a maciça, D-960 item 3).
 """
@@ -65,6 +65,7 @@ class FaixaPilar:
     de: tuple = (0.0, 0.0)          # m, pontas da barra na direção das barras
     zona_negativa: tuple = (0.0, 0.0)    # m, trecho de m− médio > 0 da faixa
     lb_nec: float = 0.0             # m
+    apoio: tuple = ()               # m, a seção com os vizinhos da fila, onde se procura o pico (D-3023)
     avisos: list = field(default_factory=list)
     alinhamentos: list = field(default_factory=list)     # `faixas.Faixa` (pico de cada alinhamento da faixa)
 
@@ -374,7 +375,7 @@ def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.Para
                 perfil = nv.perfil_momento_faixa(proc, painel, a_t, b_t, d)
                 de, zn, lb = comprimento(perfil, u0, u1, cam, par, painel, submultiplo, minimo_cm, vao, fracao_vao, (w0, w1))
                 zona = "pilar" if a_t - TOL <= pil.centro[k_t] <= b_t + TOL else "lateral"
-                f = FaixaPilar(pil.nome, d, zona, a_t, b_t, u0, u1, cam, de, zn, lb,
+                f = FaixaPilar(pil.nome, d, zona, a_t, b_t, u0, u1, cam, de, zn, lb, (w0, w1),
                                avisos=[f"{NEGATIVA_PILAR} {pil.nome} ({d}): {a}" for a in cam.avisos])
                 f.alinhamentos = fs
                 saida.append(f)

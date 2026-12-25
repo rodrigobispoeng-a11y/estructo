@@ -104,10 +104,11 @@ def test_dois_casos_carga_que_nao_cabe_e_aviso_da_parcela(calc):
     assert "não atende" in calc.estado.texto.text() and "dessa parcela" in calc.nota.text() and calc.resumo.item(0, 3).text() == "✕"
 
 
-def test_hipotese_da_solda_da_mesa_aparece_na_verificacao(calc):
+def test_hipotese_das_soldas_aparece_na_verificacao_e_no_memorial(calc):
     _tipo(calc, lt.SOLDADA)
     calc.elemento.setValue(calc.elemento.maximum())
-    assert calc.calcular() and "D-3052" in calc.nota.text()
+    assert calc.calcular() and "D-3053" in calc.nota.text() and not calc.nota.isHidden()
+    assert calc._lados_do_memorial()[1].isAncestorOf(calc.nota)
 
 
 def test_furos_repetidos_dizem_a_causa(calc):

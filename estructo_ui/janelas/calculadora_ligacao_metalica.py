@@ -62,9 +62,9 @@ from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _t
 from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
 from estructo_ui.tema.qt import pintar
 
-# D-3052, aberta: a rigidez transversal do filete é hipótese, e a divisão da força entre os cordões de fora e de dentro depende dela
-NOTA_SOLDA_DE_MESA = ("Hipótese (D-3052): a força da mesa comprimida divide-se entre os cordões de fora e de dentro pela rigidez adotada para o filete. "
-                      "No caso de calibração, o cordão de fora saiu 11 % menor que na referência: acima de 85 %, aumente a perna.")
+# D-3053, aberta; vale também no memorial
+NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cordões dela, e a média de 50 a 60 mm mais carregada é a conferida. O momento da chapa em "
+               "torno do cordão não entra na conta: em chapa que gira na solda, deixe folga ou use penetração total.")
 
 GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO = "geometria", "uso", "deformacao", "von_mises", "deslocamento"
 VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),
@@ -738,8 +738,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         notas = []
         if menor < 1:
             notas.append(f"A análise parou em {_pct(menor)} da carga: os valores de chapas, parafusos e soldas são os dessa parcela, não os da carga toda.")
-        if any("mesa" in k[1] and k[1].endswith("por fora") for k in self._linhas[vl.SOLDAS]):
-            notas.append(NOTA_SOLDA_DE_MESA)
+        if self._linhas[vl.SOLDAS]:
+            notas.append(NOTA_SOLDAS)
         self.nota.setText(" ".join(notas))
         self.nota.setVisible(bool(notas))
 

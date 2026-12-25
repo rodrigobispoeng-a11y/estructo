@@ -74,10 +74,82 @@ def test_chapa_de_topo_como_o_programa_de_referencia():
     assert c.contato == pytest.approx(sum(t), rel=0.02)                     # sem força normal na viga
     a = {v.elemento: v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
     assert a["alma, esquerda"] == pytest.approx(0.3296, abs=0.03)
-    # a solda que governa ainda sai 11 % abaixo do programa: divergência aberta na D-3052
-    assert a["mesa inferior, por fora"] == pytest.approx(0.9218, rel=0.15)
+    assert a["alma, esquerda"] == pytest.approx(a["alma, direita"], rel=1e-6)          # um tirante só, dividido entre os dois cordões
+    assert a["mesa inferior, por fora"] == pytest.approx(0.9218, rel=0.05)              # governa
+    assert a["mesa superior, por fora"] == pytest.approx(0.1503, abs=0.03)
+    assert a["mesa superior, por dentro, direita"] == pytest.approx(0.1836, abs=0.05)
+    assert c.soldas["mesa inferior, por fora"].trecho == pytest.approx(60)
     assert 1e3 * np.linalg.norm(c.u[:, :3], axis=1).max() == pytest.approx(1.3, abs=0.08)
     assert 0 < c.deformacao.max() < 0.01
+
+
+@pytest.mark.lento
+def test_malha_fina_acha_o_contato():
+    """Malha de 20 mm: o contato pede mais de 16 iterações, e dividir a carga não ajuda. A solda que governa chega a 1 % do programa."""
+    g = _topo_de_referencia()
+    g.elemento = 0.020
+    r = lm.calcular(g)
+    assert r.casos[0].fator == 1.0
+    f = r.casos[0].soldas["mesa inferior, por fora"]
+    assert lm.lig.filete(f.forca, f.trecho, 4.5, f.teta, 427.62).aproveitamento == pytest.approx(0.9218, rel=0.02)
+
+
+def _topo_com_viga_girada() -> lm.Ligacao:
+    """O segundo caso do programa: a mesma ligação com a viga a 7,9° na planta e 1,1° para baixo, a chapa de 172,28 × 322 mm centrada nela e os
+    dois parafusos de baixo a −10 e −5 mm. Ângulos, comprimentos dos cordões e furos saem do relatório; o lado do giro, da figura."""
+    g, face, t, h2 = _topo_de_referencia(), 0.1, 0.012, (0.300 - 0.0107) / 2
+    giro, queda = np.radians((7.9, 1.1))
+    d = np.array([np.cos(giro) * np.cos(queda), np.sin(giro) * np.cos(queda), -np.sin(queda)])
+    z = np.array([0, 0, 1.0]) - d * -np.sin(queda)
+    z /= np.linalg.norm(z)
+    y = np.cross(z, d)
+    no = np.array([face, face * np.tan(giro), 0.0])
+    ponta = no + d * t / d[0]
+    corte = lambda v: ponta + v - d * v[0] / d[0]  # noqa: E731                               # no plano da face da chapa
+    faixa = lambda p, q: [corte(p), corte(q), ponta + 0.33 * d + q, ponta + 0.33 * d + p]  # noqa: E731
+    yc = ponta[1]
+    g.pecas = g.pecas[:3] + [
+        lm.Peca("V1 mesa superior", [faixa(h2 * z, h2 * z + m * 0.075 * y) for m in (1, -1)], 0.0107, S275, lm.PERFIL, "V1"),
+        lm.Peca("V1 mesa inferior", [faixa(-h2 * z, -h2 * z + m * 0.075 * y) for m in (1, -1)], 0.0107, S275, lm.PERFIL, "V1"),
+        lm.Peca("V1 alma", [faixa(-h2 * z, h2 * z)], 0.0071, S275, lm.PERFIL, "V1"),
+        lm.Peca("Chapa de topo", [[(face + t / 2, yc + a * 0.08614, b) for a, b in ((-1, -0.16), (1, -0.16), (1, 0.162), (-1, 0.162))]], t, S275)]
+    ys = {"por fora": (-0.075, 0.075), "por dentro, esquerda": (-0.01855, -0.075), "por dentro, direita": (0.01855, 0.075)}
+    for s in g.soldas:
+        if s.nome.startswith("mesa"):
+            mesa, onde = s.nome.split(", ", 1)
+            k = 1 if "superior" in mesa else -1
+            s.a, s.b = (corte(k * h2 * z + v * y) for v in ys[onde])
+            s.lado = (k if onde == "por fora" else -k) * z
+        else:
+            s.a, s.b, s.lado = corte(-0.1243 * z), corte(0.1243 * z), (1 if "direita" in s.nome else -1) * y
+    for b, dy in zip(g.parafusos, (-0.010, -0.005, 0, 0, 0, 0)):
+        b.centro = b.centro + [0, yc + dy, 0]
+    g.extremos[-1] = lm.Extremo("V1", ponta + 0.33 * d, np.array([d, y, z]), aplicacao=no, esforcos=g.extremos[-1].esforcos)
+    return g
+
+
+def test_viga_girada_como_o_programa_de_referencia():
+    """Independente nos parafusos e na distribuição entre mesas e alma. A divisão igual entre os cordões da alma e os 60 mm saíram também deste
+    relatório (D-3053): neles o caso não prova nada de novo."""
+    r = lm.calcular(_topo_com_viga_girada())
+    c = r.casos[0]
+    assert c.fator == 1.0
+    t, v = ([getattr(c.parafusos[f"P{k}"], q) for k in range(1, 7)] for q in ("tracao", "corte"))
+    assert t[4:] == pytest.approx([57.03, 51.68], rel=0.03)
+    assert t[2] == pytest.approx(18.14, rel=0.10)                                            # o 4 sai 18,6 contra 13,5 kN (D-3053)
+    assert v == pytest.approx([6.15, 8.07, 1.18, 4.71, 6.39, 8.59], abs=0.75)
+    f = {k: s.forca for k, s in c.soldas.items()}
+    assert f["alma, esquerda"] == f["alma, direita"] == pytest.approx(25.29, rel=0.08)
+    assert f["mesa superior, por fora"] == pytest.approx(10.65, rel=0.08)
+    assert f["mesa superior, por dentro, esquerda"] == pytest.approx(11.24, rel=0.08)
+    ref = {"mesa superior, por fora": 78.5, "mesa superior, por dentro, esquerda": 77.1, "mesa superior, por dentro, direita": 83.4, "alma, esquerda": 89.4,
+           "mesa inferior, por fora": 81.6, "mesa inferior, por dentro, esquerda": 86.3, "mesa inferior, por dentro, direita": 74.3}
+    direcao = lambda teta: 1 + 0.5 * np.sin(np.radians(teta)) ** 1.5  # noqa: E731           # o que o ângulo muda na resistência
+    for k, teta in ref.items():
+        assert direcao(c.soldas[k].teta) == pytest.approx(direcao(teta), rel=0.02), k
+    # a mesa comprimida soma o mesmo, mais concentrada na alma: por fora fica a favor da segurança (70,3 contra 53,1 kN)
+    soma = sum(f[k] for k in f if k.startswith("mesa inferior"))
+    assert soma == pytest.approx(53.10 + 24.91 + 16.17, rel=0.10) and f["mesa inferior, por fora"] > 53.10
 
 
 def test_chapa_simples_em_equilibrio():

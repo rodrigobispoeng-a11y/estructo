@@ -198,7 +198,8 @@ def montar(p: Parametros) -> Ligacao:
         raise LigacaoInvalida("escolha os perfis da ligação")
     if not p.casos:
         raise LigacaoInvalida("informe ao menos um caso de carga")
-    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000)
+    # comprimento de verificação da solda: 50 e 60 mm nos relatórios da referência; h/5 é a regra deduzida deles (D-3053)
+    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, p.viga.secao.h / 5)))
     {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas}[p.tipo](p, g)
     if p.tipo != SOLDADA and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")

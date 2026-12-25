@@ -117,8 +117,8 @@ class CascaPlastica:
         for b in range(0, 24, 3):
             T[:, b:b + 3, b:b + 3] = eixos[quais]
         for g, ponto in enumerate(cl.GAUSS):
-            det, _, bm, bi, bb = (x if np.ndim(x) and len(x) != len(quais) and k == 1 else x[quais]
-                                  for k, x in enumerate(lote._ponto(*ponto)))
+            det, _, bm, bi, bb = lote._ponto(*ponto)                        # as funções de forma não são por elemento
+            det, bm, bi, bb = det[quais], bm[quais], bi[quais], bb[quais]
             self.bm[:, g][:, :, cl._MEMBRANA], self.bb[:, g][:, :, cl._PLACA] = bm, bb
             self.bi[:, g], self.w[:, g] = bi, det
         self.bm, self.bb = self.bm @ T[:, None], self.bb @ T[:, None]

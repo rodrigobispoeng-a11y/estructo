@@ -13,10 +13,11 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
 
+from estructo.analitico.solver import nucleo as nu
 from estructo.mef import analise as an
 from estructo.mef import malha as mm
 from estructo.mef import plasticidade as pl
-from estructo.mef.modelo import Modelo, ModeloInvalido
+from estructo.mef.modelo import PLANO, Modelo, ModeloInvalido
 
 LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente (EN 1993-1-5, C.8)
 LIMITE = "deformação plástica no limite"
@@ -135,8 +136,8 @@ def _cascas(s: an.Montagem, acos: dict[str, pl.AcoPlastico]) -> pl.CascaPlastica
         if esp.espessa:
             raise ModeloInvalido(f"a espessura «{esp.nome}» é de placa espessa: a análise plástica usa a placa fina")
         e = m.material(esp.material).e
-        if not (aco.fy > 0 and 0 <= aco.et < e):
-            raise ModeloInvalido(f"aço «{esp.material}»: o escoamento tem de ser positivo e o patamar, menos inclinado que o módulo E")
+        if not (aco.fy > 0 and 0 < aco.et < e):
+            raise ModeloInvalido(f"aço «{esp.material}»: o escoamento e a inclinação do patamar têm de ser positivos, e o patamar, menos inclinado que o módulo E")
         fy[k], h[k] = 1000.0 * aco.fy, 1000.0 * aco.et * e / (e - aco.et)
     quais = np.flatnonzero(fy > 0)
     if not len(quais):
@@ -159,17 +160,19 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
     segue elástico. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
     if m.p_delta:
         raise ModeloInvalido("a análise plástica é em deslocamentos pequenos: desligue o P-Δ")
+    if m.tipo == PLANO and m.deformacao_plana:
+        raise ModeloInvalido("a análise plástica é em estado plano de tensão: desligue a deformação plana")
     s = an.montar(m, malha)
     f = s.F @ _fatores(m, nome, s.casos)
     if not np.any(f[s.il]):
         raise ModeloInvalido(f"«{nome}» não tem carga")
     casca = _cascas(s, acos)
     sis = Sistema(s, [casca], f)
-    lu = _fatorar(sis.matriz(sis.zero))
-    if lu is None:
-        raise ModeloInvalido("a estrutura é um mecanismo: confira os apoios")
     u, du = np.zeros((2, len(f)))
-    du[s.il] = lu.solve(f[s.il])
+    try:
+        du[s.il] = nu._resolver_sistema(sis.matriz(sis.zero).tocsr(), f[s.il], "auto")[0]      # acusa o mecanismo
+    except nu.Mecanismo as erro:
+        raise ModeloInvalido(an._mecanismo(erro, s.kl, s.il, s.g)) from erro
     primeiro = casca.ate_escoar(du)
     P, passo, parada, ep, historico = 0.0, min(primeiro * (1 - 1e-9), ate), "", 0.0, [(0.0, 0.0, 0.0)]
     menor = MENOR_PASSO * passo

@@ -173,3 +173,35 @@ def test_modelo_que_nao_serve_diz_o_motivo():
     m.espessuras[0].espessa = True
     with pytest.raises(mo.ModeloInvalido, match="placa espessa"):
         nl.calcular(m, "Q", ACO)
+
+
+def _chapas(n: int):
+    """Uma chapa em balanço de `n` elementos de aço ao lado de outra de material elástico."""
+    m = _modelo({"T": 0.01, "R": 0.01}, 0.1)
+    m.materiais.append(mo.Material("Rígido", e=E, nu=NU, gama=77.0))
+    m.espessuras[1].material = "Rígido"
+    m.nova_area([(0, 0, 0), (0.1 * n, 0, 0), (0.1 * n, 0.1, 0), (0, 0.1, 0)], "T")
+    m.nova_area([(0, 0.1, 0), (0.1 * n, 0.1, 0), (0.1 * n, 0.2, 0), (0, 0.2, 0)], "R")
+    m.vinculos_linha = [mo.VinculoLinha(m.ponto_em((0, y, 0)), m.ponto_em((0, y + 0.1, 0)), mo.ENGASTE) for y in (0, 0.1)]
+    m.cargas_ponto = [mo.CargaPonto("Q", m.ponto_em((0.1 * n, 0, 0)), (0, 0, -0.01, 0, 0, 0))]
+    return m
+
+
+@pytest.mark.parametrize("n", (3, 4))
+def test_aco_ao_lado_de_outro_material(n):
+    """Quatro elementos de aço no meio de oito já confundiram as funções de forma com os elementos."""
+    m = _chapas(n)
+    r, lin = nl.calcular(m, "Q", ACO), an.calcular(m)
+    assert r.fator == 1.0 and r.u == pytest.approx(lin.u[:, :, 0], rel=1e-6, abs=1e-12)
+
+
+def test_recusa_o_que_nao_sabe_calcular():
+    m = _chapas(4)
+    with pytest.raises(mo.ModeloInvalido, match="patamar"):
+        nl.calcular(m, "Q", {"Aço": pl.AcoPlastico(FY, 0.0)})
+    m.vinculos_linha = [mo.VinculoLinha(v.a, v.b, (True, True, True, False, False, False)) for v in m.vinculos_linha]
+    with pytest.raises(mo.ModeloInvalido):                                 # chapa só articulada numa borda: gira solta
+        nl.calcular(m, "Q", ACO)
+    m.tipo, m.deformacao_plana = mo.PLANO, True
+    with pytest.raises(mo.ModeloInvalido, match="deformação plana"):
+        nl.calcular(m, "Q", ACO)

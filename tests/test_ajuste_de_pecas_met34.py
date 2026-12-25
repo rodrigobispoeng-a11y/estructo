@@ -176,6 +176,22 @@ def test_copiar_leva_chapas_soldas_e_macros_tambem_na_altura(g):  # noqa: F811
         nm.copiar(g.e, [g.v1.id], (0.0, 0.0, 1.0))
 
 
+def test_copiar_na_altura_leva_os_parafusos_e_a_chapa_soldada(g):  # noqa: F811
+    b = barra(g, "B9", (20.0, 0.0, 10.0), (26.0, 0.0, 10.0), W310)
+    # chapa de 12,5 sobre a mesa (topo em 10,155), soldada na barra, e um parafuso que atravessa a chapa e a mesa
+    c = chapa(g, "CH1", (23.0, 0.0, 10.155), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), [(0.0, -0.08), (0.2, -0.08), (0.2, 0.08), (0.0, 0.08)], esp=12.5, posicao=ps.FRENTE)
+    g.h.executar(ps.soldar(g.e, b.id, [c.id]))
+    f = ps.ParafusosMetalicos("PF1", lugares=[(23.1, 0.05, 10.155)], direcao=(0.0, 0.0, 1.0))
+    g.e.parafusos_metalicos.append(f)
+    g.h.executar(nm.copiar(g.e, [b.id], (0.0, 0.0, 1.5), 3))
+    assert [round(x.origem[2], 6) for x in g.e.chapas_metalicas] == [10.155, 11.655, 13.155, 14.655]
+    assert [round(x.lugares[0][2], 6) for x in g.e.parafusos_metalicos] == [10.155, 11.655, 13.155, 14.655]
+    barras = [x.id for x in g.e.barras_metalicas if x.perfil == W310 and x.inicio[0] == 20.0]
+    assert [(s.principal, s.secundarias) for s in g.e.soldas_metalicas] == [(i, [x.id]) for i, x in zip(barras, g.e.chapas_metalicas)]
+    for lista in (g.e.chapas_metalicas, g.e.parafusos_metalicos, g.e.soldas_metalicas):
+        assert len({x.nome for x in lista}) == 4
+
+
 # --- espelhar -----------------------------------------------------------------------------------------------------------
 def _nuvem(vs):
     return sorted({tuple(round(x, 5) + 0.0 for x in v) for v in vs})

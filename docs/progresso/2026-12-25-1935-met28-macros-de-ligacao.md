@@ -11,4 +11,4 @@ Pedido do Eng. Rodrigo: macros específicas para cada ligação, como no Advance
 - Velocidade: prismas lidos uma vez por passada e tampas repetidas guardadas. Num galpão com 204 ligações, o 3D da vista caiu de 13,2 para 1,6 s.
 - Parafusos e chumbadores ganham as linhas do corpo no 3D.
 
-**Pendências:** ok visual. Resistência não verificada (D-3203) e limites da D-3204. Capturas em `docs/capturas/met28-*.png`.
+**Ok visual do Eng. Rodrigo em 25/12/2026.** Pendências: resistência não verificada (D-3203) e limites da D-3204. Capturas em `docs/capturas/met28-*.png`.

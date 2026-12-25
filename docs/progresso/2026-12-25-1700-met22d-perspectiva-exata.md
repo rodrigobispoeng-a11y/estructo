@@ -7,6 +7,8 @@
   com as miúdas. No edifício do arquivo a perspectiva geral, com todos os parafusos, leva ~13 s.
 - A perspectiva geral e as das torres de escada mostram tudo, menos as lajes.
 - Chapa dobrada com raio e espessura do nome arredondada: a ponta de que se medem os furos é a aresta entre cantos em esquadro. Antes a faceta do arco podia ser tomada por ela.
+- Depois da revisão: lados do tubo redondo (faltavam), boca do tubo e furo oblongo com o contorno real (saíam como círculo falso, e o tubo fora do catálogo pesava como maciço),
+  anel do furo só na parede furada e recorte pequeno em face comprida.
 - Testes: `tests/test_linhas_ocultas.py` (contas à mão e conferência por amostras) e a dobra em arco em `tests/test_ifc_metalico_met22d.py`.
 
 Pendências: MET.22e (detalhar ligação, peças e chapas escolhidas) e MET.22f (peças exatas também no 3D do programa).

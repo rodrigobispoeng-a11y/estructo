@@ -26,15 +26,17 @@ class DetalheInvalido(ValueError):
 
 @dataclass
 class ParteDetalhada:
-    """Um corpo da peça: o contorno de cada face, nos eixos da peça. O furo sai das faces e entra em `furos`."""
+    """Um corpo da peça: o contorno de cada face, nos eixos da peça. O furo redondo sai das faces e entra em `furos`; o
+    vazio de outra forma (a boca do tubo, o furo oblongo) fica nas faces, com o contorno dele em `vazios`."""
     tipo: str = CHAPA
     nome: str = ""                                    # o perfil do catálogo, ou as medidas da chapa
     marca: str = ""
     aco: str = ""
     faces: list = field(default_factory=list)         # [[(s, u, v), ...], ...]
-    furos: list = field(default_factory=list)         # [(s, u, v, direção s, u, v, ø), ...]
+    furos: list = field(default_factory=list)         # [(s, u, v, direção s, u, v, ø, e a distância de cada face furada ao ponto), ...]
     eixo: list = field(default_factory=list)          # do chumbador: os pontos do eixo da barra
     espessura: float = 0.0                            # da chapa, ou o ø do chumbador
+    vazios: list = field(default_factory=list)        # [(índice da face, [(s, u, v), ...]), ...]
 
 
 @dataclass

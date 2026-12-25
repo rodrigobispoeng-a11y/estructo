@@ -228,27 +228,40 @@ def _sem_colineares(p: np.ndarray) -> np.ndarray:
 
 
 # --- as partes --------------------------------------------------------------------------------------------------------
+def _redondo(anel: np.ndarray) -> bool:
+    r = np.linalg.norm(anel - anel.mean(0), axis=1)
+    return len(anel) >= 6 and float(r.min()) > 0.75 * float(r.max())
+
+
 def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
     """O corpo nos eixos da peça (R, T), sem os furos nas faces."""
     passar = lambda p: (p @ c.R.T + c.T - T) @ R
-    contornos, furos, do_furo = [], [], set()
+    contornos, furos, do_furo, aneis = [], [], set(), []
     for face in c.faces:
         fora, dentro = separar_furos(face)
         contornos.append(fora)
         for anel in dentro:
+            if not _redondo(anel) or _redondo(fora) and np.linalg.norm(anel.mean(0) - fora.mean(0)) < 1.0:       # a boca do tubo não é furo
+                aneis.append((len(contornos) - 1, anel))
+                continue
             meio = anel.mean(0)
             raio = float(np.linalg.norm(anel - meio, axis=1).max())
             n = _normal(anel - anel[0])
             furos.append((meio, n / np.linalg.norm(n), 2 * raio))
             do_furo |= {tuple(np.round(p, 1) + 0.0) for p in anel}
-    faces = [f for f in contornos if not all(tuple(np.round(p, 1) + 0.0) in do_furo for p in f)]
+    ficam = [k for k, f in enumerate(contornos) if not all(tuple(np.round(p, 1) + 0.0) in do_furo for p in f)]
+    faces, novo = [contornos[k] for k in ficam], {k: i for i, k in enumerate(ficam)}
     unicos: list = []
     for p, n, d in furos:                             # o mesmo furo aparece nas duas faces da chapa
-        if not any(abs(d - e) < 1.0 and np.linalg.norm(np.cross(p - q, n)) < 1.0 and abs((p - q) @ n) < 80.0 for q, _m, e in unicos):
-            unicos.append((p, n, d))
+        igual = next((x for x in unicos if abs(d - x[2]) < 1.0 and np.linalg.norm(np.cross(p - x[0], n)) < 1.0 and abs((p - x[0]) @ n) < 80.0), None)
+        if igual is None:
+            unicos.append((p, n, d, [0.0]))
+        else:
+            igual[3].append(round(float((p - igual[0]) @ igual[1]), 1))
     grau = re.sub(r"\s+", " ", c.prop(ACO)).strip()
     return pd.ParteDetalhada(pd.CHAPA, c.nome, c.peca, grau, [[tuple(np.round(p, 2).tolist()) for p in passar(f)] for f in faces],
-                             [(*np.round(passar(p), 2).tolist(), *np.round(n @ c.R.T @ R, 4).tolist(), round(d, 1)) for p, n, d in unicos])
+                             [(*np.round(passar(p), 2).tolist(), *np.round(n @ c.R.T @ R, 4).tolist(), round(d, 1), *onde) for p, n, d, onde in unicos],
+                             vazios=[(novo[k], [tuple(np.round(p, 2).tolist()) for p in passar(a)]) for k, a in aneis if k in novo])
 
 
 def perfil_do_catalogo(nome: str) -> str:

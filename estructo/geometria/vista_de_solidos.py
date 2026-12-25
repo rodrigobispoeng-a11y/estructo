@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -24,6 +24,8 @@ class Corpo:
     dono: object = None                      # a peça de que ele faz parte
     dados: object = None
     caixa: tuple = field(default=None, repr=False)
+    vazios: dict = field(default_factory=dict)           # {índice da face: [contornos vazados nela]}
+    lisas: tuple | None = field(default=None, repr=False)       # (arestas entre faces quase no mesmo plano, normais dos dois lados)
 
     def __post_init__(self) -> None:
         if self.caixa is None:
@@ -31,7 +33,17 @@ class Corpo:
             self.caixa = (p.min(0), p.max(0))
 
     def movido(self, R: np.ndarray, T: np.ndarray, dono=None) -> Corpo:
-        return Corpo([f @ R.T + T for f in self.faces], self.arestas @ R.T + T, self.tipo, self.dono if dono is None else dono, self.dados)
+        return Corpo([f @ R.T + T for f in self.faces], self.arestas @ R.T + T, self.tipo, self.dono if dono is None else dono, self.dados,
+                     vazios={k: [a @ R.T + T for a in v] for k, v in self.vazios.items()},
+                     lisas=self.lisas and (self.lisas[0] @ R.T + T, self.lisas[1] @ R.T))
+
+    def visto_de(self, para) -> Corpo:
+        """Com o contorno aparente: as arestas lisas entre uma face que olha para o observador e outra que não, como os lados do tubo redondo."""
+        if self.lisas is None:
+            return self
+        h = self.lisas[1] @ para > 1e-6
+        mais = self.lisas[0][h[:, 0] != h[:, 1]]
+        return replace(self, arestas=np.concatenate([self.arestas, mais]), lisas=None) if len(mais) else self
 
 
 @dataclass(frozen=True)
@@ -50,12 +62,14 @@ def normal(p: np.ndarray) -> np.ndarray:
     return n / t if t > 1e-9 else n
 
 
-def corpo(faces, tipo: str = "", dono=None, dados=None) -> Corpo:
+def corpo(faces, tipo: str = "", dono=None, dados=None, vazios=None) -> Corpo:
     faces = [np.asarray(f, float) for f in faces]
-    return Corpo(faces, arestas_vivas(faces), tipo, dono, dados)
+    vivas, lisas = _arestas(faces)
+    return Corpo(faces, vivas, tipo, dono, dados, vazios=vazios or {}, lisas=lisas)
 
 
-def arestas_vivas(faces) -> np.ndarray:
+def _arestas(faces) -> tuple[np.ndarray, tuple | None]:
+    """(as arestas que se desenham sempre, as lisas para `Corpo.lisas`)."""
     lados = defaultdict(list)
     for f in faces:
         n = normal(f)
@@ -63,9 +77,18 @@ def arestas_vivas(faces) -> np.ndarray:
         for k in range(len(f)):
             a, b = ks[k], ks[(k + 1) % len(f)]
             if a != b:
-                lados[(a, b) if a < b else (b, a)].append(n)
-    vivas = [k for k, ns in lados.items() if len(ns) < 2 or any(abs(float(ns[0] @ m)) < VIVA for m in ns[1:])]
-    return np.array(vivas, float).reshape(-1, 2, 3)
+                lados[(a, b) if a < b else (b, a)].append((n, a < b))
+    vivas, lisas, normais = [], [], []
+    for k, ns in lados.items():
+        if len(ns) < 2 or any(abs(float(ns[0][0] @ m)) < VIVA for m, _s in ns[1:]):
+            vivas.append(k)
+        elif len(ns) == 2:
+            (m, a), (n, b) = ns
+            n = n if a != b else -n                      # faces vizinhas percorrem a aresta em sentidos contrários
+            if 1e-6 < float(np.linalg.norm(m - n)) < 1.0:
+                lisas.append(k)
+                normais.append((m, n))
+    return np.array(vivas, float).reshape(-1, 2, 3), (np.array(lisas, float), np.array(normais)) if lisas else None
 
 
 def prisma(contorno, a: float, b: float, R=None, T=None, **k) -> Corpo:
@@ -156,7 +179,7 @@ def vista(corpos, direita, cima, planos=(), quadro: float = 1.0, tampa: bool = T
     itens = []                                              # (corpo, faces na vista, arestas na vista, cortes na vista)
     planos = [(np.asarray(p, float), np.asarray(n, float)) for p, n in planos]
     for c in corpos:
-        cortes, d = [], c
+        cortes, d = [], c.visto_de(para)
         for p, n in planos:
             d, s = _fatia(d, p, n, tampa)
             cortes = [t for x in cortes if len(t := _aparar(x, p, n))]
@@ -192,10 +215,17 @@ def perspectiva(corpos, direita, cima, curto: float = 0.0, soltas=()) -> list[Li
         return []
     direita, cima = np.asarray(direita, float), np.asarray(cima, float)
     B = np.column_stack([direita, cima, np.cross(direita, cima)])
-    grupos = [*((c, c.arestas) for c in corpos if len(c.arestas)), *soltas]
+    grupos = [(c, a) for c in corpos if len(a := c.visto_de(B[:, 2]).arestas)] + list(soltas)
+    if not grupos:
+        return []
     segs = np.concatenate([a for _c, a in grupos]) @ B
+    faces, vazios = [], {}
+    for c in corpos:
+        vazios |= {len(faces) + k: v for k, v in c.vazios.items()}
+        faces += c.faces
+    tris = lo.triangulos(faces, vazios)
     donos = np.repeat(np.arange(len(grupos)), [len(a) for _c, a in grupos])
-    s, u, v = lo.visiveis(segs, lo.triangulos([f for c in corpos for f in c.faces]) @ B)
+    s, u, v = lo.visiveis(segs, tris @ B)
     a, d = segs[s, 0, :2], segs[s, 1, :2] - segs[s, 0, :2]
     p, q = a + d * u[:, None], a + d * v[:, None]
     fica = np.linalg.norm(q - p, axis=1) > max(curto, 0.3)

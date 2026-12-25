@@ -37,7 +37,7 @@ class Peca:
     s1: float = 0.0
     furos: list = field(default_factory=list)            # [(ponto, direção)] no edifício
     elemento_id: str = ""
-    furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø)]
+    furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø, distâncias das faces furadas, se houver)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
 
     def __post_init__(self) -> None:
@@ -140,12 +140,19 @@ def em_polegadas(texto: str) -> str:
 
 
 # --- as peças já detalhadas ---------------------------------------------------------------------------------------------
+def corpo_detalhado(x: pd.ParteDetalhada) -> vs.Corpo:
+    vazios: dict[int, list] = {}
+    for k, anel in x.vazios:
+        vazios.setdefault(k, []).append(np.asarray(anel, float))
+    return vs.corpo(x.faces, x.tipo, None, x, vazios)
+
+
 def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: list) -> set:
     """Acrescenta o detalhamento à cena. Devolve os ids dos elementos que ele cobre."""
     cobre = set()
     cena.prefixo = cena.prefixo or d.prefixo
     for peca in d.pecas:
-        base = [vs.corpo(x.faces, x.tipo, None, x) if x.faces else None for x in peca.partes]
+        base = [corpo_detalhado(x) if x.faces else None for x in peca.partes]
         perfis = [np.vstack(x.faces) for x in peca.partes if x.tipo == pd.PERFIL and x.faces and x.nome == peca.partes[0].nome]
         s = np.concatenate(perfis)[:, 0] if perfis else np.zeros(1)
         for lugar in peca.lugares:
@@ -157,10 +164,10 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
                     cobre.add(lugar.elemento_id)
                 q = Peca(peca.marca, peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],
                          float(s.min()), float(s.max()), [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6])) for x in peca.partes for f in x.furos],
-                         lugar.elemento_id, id(peca))
+                         lugar.elemento_id, forma=id(peca))
                 for c in q.corpos:
                     c.dono = q
-                q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))
+                q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6], f[7:]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))
                              for f in x.furos]
                 cena.pecas.append(q)
                 continue
@@ -197,6 +204,8 @@ def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
                 baixo, alto = (max(baixo, v1), alto) if v0 <= -p.h / 2 + 0.1 else (baixo, min(alto, v0))
         contorno = _entre(secao, baixo, alto)
         faces += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+    if p.forma == "TC" and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
+        return vs.corpo(faces, pd.PERFIL)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)
     return vs.Corpo(faces, ar, pd.PERFIL)
 
@@ -534,11 +543,12 @@ def aneis_dos_furos(p: Peca) -> list:
         c = furos[0][0]
         planos = [(vs.normal(f), f) for f in c.faces]
         segs = []
-        for _c, ponto, d, ø in furos:
+        for _c, ponto, d, ø, *onde in furos:
+            onde = onde[0] if onde else ()
             R = _eixos(d)
             for n, f in planos:
                 h = float((f[0] - ponto) @ d)
-                if abs(float(n @ d)) > 0.99 and abs(h) < 80.0 and _na_face(f, ponto, R):
+                if abs(float(n @ d)) > 0.99 and (any(abs(h - x) < 0.5 for x in onde) if onde else abs(h) < 80.0) and _na_face(f, ponto, R):
                     anel = ponto + h * d + ø * roda @ R[:, :2].T
                     segs.append(np.stack([anel, np.roll(anel, -1, 0)], 1))
         if segs:

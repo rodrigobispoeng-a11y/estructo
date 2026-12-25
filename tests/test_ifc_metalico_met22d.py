@@ -428,3 +428,65 @@ def test_dobradas_com_furos_diferentes_sao_chapas_diferentes():
     unicas = px._Unicas()
     vistas = [unicas(px.chapa(_dobrada_com(f))) for f in ([], furos(21.0, 50.0, 250.0), furos(27.0, 50.0, 250.0), furos(21.0, 150.0), furos(21.0, 50.0, 250.0))]
     assert len({id(c) for c in vistas}) == 4 and vistas[1] is vistas[4]
+
+
+# --- vazios que não são furos ---------------------------------------------------------------------------------------------
+def _lida(fora, dentro, h):
+    """O corpo extrudado de z = 0 a h, com os vazios ligados ao contorno como no arquivo, já lido."""
+    import numpy as np
+    faces = [la._ligar_aneis([np.array([(x, y, z) for x, y in a], float) for a in (fora, *dentro)]) for z in (0.0, h)]
+    for a in (fora, *dentro):
+        faces += [np.array([(*p, 0), (*q, 0), (*q, h), (*p, h)], float) for p, q in zip(a, [*a[1:], a[0]])]
+    return la._parte(la._Corpo("IfcPlate", "Ch", {}, np.eye(4), faces), np.eye(3), np.zeros(3))
+
+
+def _circulo(r, x=0.0, y=0.0, n=24):
+    return [(x + r * math.cos(2 * math.pi * k / n), y + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def _retangulo(a, b):
+    return [(-a, -b), (a, -b), (a, b), (-a, b)]
+
+
+def test_boca_do_tubo_e_furo_oblongo_nao_sao_furos_redondos():
+    tubo = _lida(_retangulo(50, 50), [_retangulo(45, 45)], 1000.0)
+    redondo = _lida(_circulo(50), [_circulo(45)], 1000.0)
+    assert not tubo.furos and len(tubo.vazios) == 2 and len(tubo.faces) == 10
+    assert not redondo.furos and len(redondo.vazios) == 2
+    # fora do catálogo o peso é o da coroa: (100² − 90²) · 7850e-9 por mm
+    assert px.perfil(tubo).peso == pytest.approx((100 ** 2 - 90 ** 2) * 7850e-9 * 1000, rel=1e-6)
+    # chapa 120 × 120 × 10 com um recorte de 60 × 20 e um furo ø22: o furo é furo, e o recorte desconta a área dele
+    chapa = _lida(_retangulo(60, 60), [_retangulo(30, 10), _circulo(11, 40, 40)], 10.0)
+    c = px.chapa(chapa)
+    assert len(c.furos) == len(c.vazios) == 1
+    assert c.area == pytest.approx(120 * 120 - 60 * 20 - math.pi * 11 ** 2, rel=1e-3)
+    assert c != px.chapa(_lida(_retangulo(60, 60), [_circulo(11, 40, 40)], 10.0))
+
+
+def test_anel_do_furo_so_na_parede_furada():
+    """Tubo 50 × 50: com o furo guardado numa face só, o anel sai só nela; com as duas, nas duas."""
+    import numpy as np
+
+    from estructo.aplicacoes import metalica_cena as mc
+    from estructo.geometria import vista_de_solidos as vs
+    c = vs.prisma(_retangulo(25, 25), 0, 1000, np.column_stack([(0, 1, 0), (0, 0, 1), (1, 0, 0)]).astype(float), np.zeros(3))
+    for onde, zs in (((0.0,), {25.0}), ((0.0, -50.0), {25.0, -25.0})):
+        q = mc.Peca("a", "Viga", "", np.eye(3), np.zeros(3), [c])
+        q.furados = [(c, np.array([500.0, 0.0, 25.0]), np.array([0.0, 0.0, 1.0]), 14.0, onde)]
+        assert {round(float(v), 6) for _c, s in mc.aneis_dos_furos(q) for v in s[..., 2].ravel()} == zs
+
+
+def test_projeto_antigo_sem_o_corpo_do_parafuso_nem_os_vazios(lido):
+    """Os campos novos vazios e o lugar do parafuso com 6 números, como se gravava: a cena monta e os parafusos ganham o corpo padrão."""
+    from estructo.aplicacoes import metalica_cena as mc
+    from estructo.aplicacoes import metalica_plantas as mp
+    e = copy.deepcopy(lido[0] if isinstance(lido, tuple) else lido)
+    d = e.detalhamentos_metalicos[0]
+    for b in d.parafusos:
+        b.faces, b.lugares = [], [x[:6] for x in b.lugares]
+    for p in d.pecas:
+        for x in p.partes:
+            x.vazios, x.furos = [], [f[:7] for f in x.furos]
+    cena = mc.montar(e)
+    assert cena.parafusos and all(len(mc.corpos_do_parafuso(b, 20.0)) == 3 for b in cena.parafusos)
+    assert mp.dos_furos(cena.pecas) and all(p.forma is not None for p in cena.pecas)

@@ -91,3 +91,32 @@ def test_furos_saem_so_do_lado_que_se_ve():
     anel = lambda z: np.array([[(40, 40, z), (60, 40, z)], [(60, 40, z), (50, 60, z)], [(50, 60, z), (40, 40, z)]], float)          # noqa: E731
     lado = math.hypot(10, 20)
     assert _comprimento(vs.perspectiva([c], X, Y, 0.0, [(c, anel(10.0)), (c, anel(0.0))])) == pytest.approx(400 + 20 + 2 * lado)
+
+
+@pytest.mark.parametrize("lados", [10, 24, 48])
+def test_tubo_redondo_mostra_os_dois_lados_do_contorno(lados):
+    """Tubo ø100 × 3000 deitado em x, visto de cima: os lados do contorno ficam a ±50 cos(meio passo) no máximo do eixo e têm 3000."""
+    roda = [(50 * math.cos(2 * math.pi * k / lados), 50 * math.sin(2 * math.pi * k / lados)) for k in range(lados)]
+    tubo = vs.prisma(roda, 0.0, 3000.0, np.column_stack([Y, Z, X]), np.zeros(3))
+    longas = [a for a in vs.perspectiva([tubo], X, Y) if math.dist(a.a, a.b) > 2999]
+    ys = sorted(a.a[1] for a in longas)
+    assert ys[0] == pytest.approx(-50.0, abs=0.01) and ys[-1] == pytest.approx(50.0, abs=0.01)
+    if lados > 18:                                   # com menos, as arestas são vivas e aparecem todas
+        assert len(longas) == 2
+
+
+def test_boca_do_tubo_quadrado_deixa_ver_dentro():
+    """Tubo 100 × 100 × 5 em pé, visto pela boca, com um cubo de 20 no fundo dele: os quadrados de 400 e 360 e os 80 do cubo."""
+    quadrado = lambda a, z: np.array([(-a, -a, z), (a, -a, z), (a, a, z), (-a, a, z)], float)                # noqa: E731
+    faces, vazios = [quadrado(50, 0), quadrado(50, 200)], {0: [quadrado(45, 0)], 1: [quadrado(45, 200)]}
+    for a in (50, 45):
+        b, c = quadrado(a, 0), quadrado(a, 200)
+        faces += [np.array([b[k], b[(k + 1) % 4], c[(k + 1) % 4], c[k]]) for k in range(4)]
+    tubo, cubo = vs.corpo(faces, vazios=vazios), _caixa(-10, -10, 20, 10, 10, 40)
+    assert _comprimento(vs.perspectiva([tubo, cubo], X, Y)) == pytest.approx(400 + 360 + 80, abs=0.05)
+
+
+def test_recorte_pequeno_numa_face_de_12_m_nao_tapa_o_que_passa_atras():
+    f = np.array([(0, 0, 0), (12000, 0, 0), (12000, 300, 0), (6012, 300, 0), (6012, 290, 0), (6000, 290, 0), (6000, 300, 0), (0, 300, 0)], float)
+    s, u, v = lo.visiveis(np.array([[(6002, 295, -50), (6010, 295, -50)]], float), lo.triangulos([f]))
+    assert (list(s), list(u), list(v)) == ([0], [0.0], [1.0])

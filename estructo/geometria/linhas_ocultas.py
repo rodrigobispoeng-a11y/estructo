@@ -7,14 +7,19 @@ from __future__ import annotations
 
 import numpy as np
 
+DESVIO = 0.05                                # mm: o canto que entra menos do que isto não faz a face côncava
 PARES = 1_000_000                            # por vez, para a memória
 
 
-def triangulos(faces) -> np.ndarray:
-    """(n, 3, 3): as faces planas divididas; a côncava pela triangulação que respeita o contorno."""
+def triangulos(faces, vazios=None) -> np.ndarray:
+    """(n, 3, 3): as faces planas divididas; a côncava pela triangulação que respeita o contorno. `vazios`: {índice da face: [contornos
+    vazados nela]}."""
     por_lados: dict[int, list] = {}
-    for f in faces:
-        if len(f) >= 3:
+    furadas = []
+    for k, f in enumerate(faces):
+        if vazios and k in vazios:
+            furadas.append((np.asarray(f, float), vazios[k]))
+        elif len(f) >= 3:
             por_lados.setdefault(len(f), []).append(f)
     saida, concavas = [], []
     for n, fs in por_lados.items():
@@ -28,10 +33,15 @@ def triangulos(faces) -> np.ndarray:
             continue
         e = np.roll(p, -1, 1) - p
         giro = (np.cross(np.roll(e, 1, 1), e) * nn[:, None]).sum(2)
-        convexa = (giro >= -1e-6 * np.linalg.norm(e, axis=2).max(1, keepdims=True) ** 2).all(1)
+        lado = np.linalg.norm(e, axis=2)
+        convexa = (giro >= -DESVIO * np.maximum(lado, np.roll(lado, 1, 1))).all(1)
         q = p[convexa]
         saida += [np.stack([q[:, 0], q[:, k], q[:, k + 1]], 1) for k in range(1, n - 1)]
-        concavas += list(zip(p[~convexa], nn[~convexa]))
+        concavas += [(q, v, ()) for q, v in zip(p[~convexa], nn[~convexa])]
+    for f, aneis in furadas:
+        v = np.cross(f - f[0], np.roll(f, -1, 0) - f[0]).sum(0)
+        if np.linalg.norm(v) > 1e-6:
+            concavas.append((f, v / np.linalg.norm(v), aneis))
     if concavas:
         saida += _concavas(concavas)
     return np.concatenate(saida) if saida else np.zeros((0, 3, 3))
@@ -40,12 +50,13 @@ def triangulos(faces) -> np.ndarray:
 def _concavas(itens) -> list:
     import shapely
     planos, polis = [], []
-    for p, n in itens:
+    for p, n, aneis in itens:
         x = np.cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
         x /= np.linalg.norm(x)
         y = np.cross(n, x)
         planos.append((p[0], x, y))
-        polis.append(shapely.Polygon(np.column_stack([(p - p[0]) @ x, (p - p[0]) @ y])))
+        plano = lambda q, o=p[0], x=x, y=y: np.column_stack([(q - o) @ x, (q - o) @ y])                    # noqa: E731
+        polis.append(shapely.Polygon(plano(p), [plano(np.asarray(a, float)) for a in aneis]))
     polis = np.array(polis, object)
     ruins = ~shapely.is_valid(polis)
     polis[ruins] = shapely.buffer(polis[ruins], 0)

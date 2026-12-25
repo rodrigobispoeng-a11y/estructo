@@ -61,11 +61,12 @@ class ChapaExata:
     dobra: tuple = ()
     prefixo: str = "CH"
     chanfros: tuple = ()
+    vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
 
     @property
     def area(self) -> float:
-        c = self.contorno
-        return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, (*c[1:], c[0])))) / 2 - sum(math.pi * d * d / 4 for _x, _y, d in self.furos)
+        fora, *dentro = (abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, (*c[1:], c[0])))) / 2 for c in (self.contorno, *self.vazios))
+        return fora - sum(dentro) - sum(math.pi * d * d / 4 for _x, _y, d in self.furos)
 
     @property
     def peso(self) -> float:
@@ -103,7 +104,9 @@ def chapa(parte: pd.ParteDetalhada) -> ChapaExata:
             furos.append((round(float(c[0]), 1), round(float(c[1]), 1), f[6]))
     larg, alt = q.max(0)
     return ChapaExata(parte.marca, round(float(larg), 1), round(float(alt), 1), _espessura(parte, faces, n), parte.aco,
-                      tuple((round(float(a), 1), round(float(b), 1)) for a, b in q), tuple(sorted(furos)))
+                      tuple((round(float(a), 1), round(float(b), 1)) for a, b in q), tuple(sorted(furos)),
+                      vazios=tuple(sorted(tuple((round(float(a), 1), round(float(b), 1)) for a, b in np.asarray(v, float) @ np.column_stack([x, y]) @ R.T - canto)
+                                          for i, v in parte.vazios if i == k)))
 
 
 def _silhueta(faces, vetores, n, x, y) -> np.ndarray:
@@ -218,6 +221,7 @@ def perfil(parte: pd.ParteDetalhada) -> PerfilExato:
     vetores = [_normal(f) for f in faces]
     k = max(range(len(faces)), key=lambda i: abs(float(vetores[i] @ e)))
     area = abs(float(vetores[k] @ e))
+    area -= sum(abs(float(_normal(np.asarray(a, float)) @ e)) for i, a in parte.vazios if i == k)
     q = faces[k] - np.outer(faces[k] @ e, e)
     return PerfilExato(parte.nome, parte.marca, parte.aco, comprimento, area * DENSIDADE * 1000.0,
                        float(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1).sum()) / 1000.0)
@@ -436,7 +440,7 @@ def _mesma_dobra(a, b) -> bool:
 
 def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
     """As mesmas medidas, contorno e furos, com a chapa virada para qualquer lado."""
-    if a.aco != b.aco or len(a.furos) != len(b.furos) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
+    if a.aco != b.aco or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
         return False
     quadrada = abs(b.largura - b.altura) < IGUAIS
 
@@ -447,7 +451,8 @@ def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
         return np.column_stack([y, x] if k & 4 else [x, y])
     for k in range(8 if quadrada else 4):
         furos = np.column_stack([girada([f[:2] for f in b.furos], k), [f[2] for f in b.furos]]) if b.furos else ()
-        if _perto(a.contorno, girada(b.contorno, k)) and _perto(a.furos, furos):
+        if _perto(a.contorno, girada(b.contorno, k)) and _perto(a.furos, furos) and \
+                (not a.vazios or _perto([p for v in a.vazios for p in v], girada([p for v in b.vazios for p in v], k))):
             return _mesma_dobra(a.dobra, b.dobra)
     return False
 

@@ -251,3 +251,18 @@ def test_largura_da_viga_na_grelha(monkeypatch, largura, no_trecho, chega):
     monkeypatch.setattr(furo, "projeto_lajes", projeto)
     trechos = next(v for (d, c), v in _linhas(_grelha(furo=FURO_NA_NERVURA)[0]).items() if d == "x" and abs(c - 5.671) < 1.5e-3)
     assert [t[0] < 5.2 for t in trechos] == ([True, False] if chega else [False]) and trechos[-1][1] > 9.9
+
+
+@pytest.mark.parametrize("poco", [True, False])
+def test_a_linha_nao_corre_dentro_da_viga_do_poco(poco):
+    """Lido no TQS V22 (OBRA-7, V610): a viga x de 20 cm (y = 0,93 a 1,13) sai de um pilar que acaba em x = 0,40, com o poço em cima dela, e
+    o eixo da tira de 0,77 a 1,24 (1,005) cai dentro da viga. Não há linha da laje ao longo dela; à esquerda a mesma tira segue até o
+    pilar. Só com um furo encostado (V611), a linha existe."""
+    cubetas = [(x, x + 0.47, y, y + 0.47) for x in (-1.40, 0.77, 1.39, 2.01) for y in (0.30, 1.24)]
+
+    def apoio(p):
+        return "pilar" if 0.0 <= p[0] <= 0.40 and 0.80 <= p[1] <= 1.20 else "viga" if 0.0 <= p[0] <= 3.0 and 0.93 <= p[1] <= 1.13 else None
+    x = {t.eixo: t for t in pb.tiras({"y": (-1.55, 2.63), "x": (0.0, 2.01)}, {d: 0.15 for d in "xy"}, cubetas, [],
+                                     _ret(-1.55, 2.63, 0, 2.01), apoio, [_ret(0.40, 2.63, 1.13, 2.01)],
+                                     lambda p: poco and p[1] > 1.13)["x"]}
+    assert x[1.005].trechos == ((-INF, pytest.approx(0.0, abs=0.011)) if poco else (-INF, INF),)

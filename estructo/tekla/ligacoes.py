@@ -23,6 +23,7 @@ CHAPA, CHUMBADOR = "Chapa metálica", "Chumbador"
 COR_CHAPA, COR_CHUMBADOR = "8", "9"
 SOBRA = 20.0              # mm: o corte passa das faces da peça
 TOL = 0.0015              # m: duas chapas ou dois furos no mesmo lugar
+NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a chapa e o apoio
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
@@ -298,7 +299,7 @@ def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica) -> bool:
     if abs(ta - tb) > 0.11 or abs(float(np.dot(a.normal, b.normal))) < 0.99999:
         return False
     q = np.array([a.no_plano(p) for p in pb])
-    if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > TOL:
+    if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > NA_ESPESSURA:
         return False
     return Polygon(a.contorno).exterior.hausdorff_distance(Polygon(q[:, :2]).exterior) < TOL
 

@@ -85,8 +85,10 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     u = u / np.linalg.norm(u)
     v, o = np.cross(n, u), pontos[0]
     contorno = [(round(float((q - o) @ u), 6) + 0.0, round(float((q - o) @ v), 6) + 0.0) for q in pontos]
-    # o plano do contorno pode estar no meio ou numa das faces
+    # o plano do contorno pode estar no meio, numa das faces ou fora da chapa: o componente do Tekla a afasta dele
     fora = float((_m(d["centro"]) - o) @ n) if d.get("centro") and any(d["centro"]) else 0.0
+    if min(abs(fora), abs(abs(fora) - t / 2000.0)) > 0.0002:
+        o, fora = o + fora * n, 0.0
     posicao = ps.CENTRADA if abs(fora) < t / 4000.0 else ps.FRENTE if fora > 0 else ps.ATRAS
     furos = []
     for c in d.get("cortes", ()):

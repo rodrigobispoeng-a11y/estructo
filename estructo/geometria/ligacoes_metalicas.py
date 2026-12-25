@@ -301,7 +301,8 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
         raise LigacaoInvalida(f"a chapa de {largura:.0f} mm não cabe entre as mesas do apoio, a {cabe:.0f} mm uma da outra")
     # linhas
     por_fora = [s >= 2 * minima for s in (cima, baixo)]
-    interno = h - 2 * tf - 2 * borda
+    de_cima, de_baixo = min(h / 2 - tf, alto) - borda, max(-h / 2 + tf, fundo) + borda          # a chapa mais baixa que o perfil também limita
+    interno, no_meio = de_cima - de_baixo, (de_cima + de_baixo) / 2
     if v["passos"] or v["borda"] is not None:
         n = v["linhas"] or (len(v["passos"].split(";")) + 1 if ";" in v["passos"] else max(2, 1 + math.ceil((alto - fundo - 2 * (v["borda"] or borda)) / 150.0)))
         if v["passos"]:
@@ -324,7 +325,7 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
         if n_dentro < 0 or n_dentro == 0 and len(fora) < 2 or n_dentro and interno < 0 or n_dentro > 1 and interno / (n_dentro - 1) < 2.7 * d - 0.5:
             raise LigacaoInvalida(f"as linhas de parafusos de {v['diametro']} não cabem na altura do perfil")
         vao = _abaixo(interno / (n_dentro - 1)) if n_dentro > 1 else 0.0
-        zs = sorted([*fora, *((k - (n_dentro - 1) / 2) * vao for k in range(n_dentro))], reverse=True)
+        zs = sorted([*fora, *(no_meio + (k - (n_dentro - 1) / 2) * vao for k in range(n_dentro))], reverse=True)
     f.auto.update(linhas=len(zs), borda=alto - max(zs))
     if len(zs) > 1:
         f.auto["passos"] = "; ".join(f"{a - b:.0f}" for a, b in zip(zs, zs[1:]))
@@ -491,6 +492,11 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         x1 = max(0.0, _extensao(e.w, e, e.X)[1])
         aba = x1 if x1 > 1.0 else 0.0
         fora = aba if e.em_pe else 0.0                         # no pilar a viga para antes das mesas; na viga, as dela se recortam
+        if v["entre_mesas"] and fora:
+            y0, y1 = _extensao(e.w, e, e.Y)
+            if p.b > y1 - y0 - 2 * (w.tf + _raio(e.w.nome)) + 0.5:
+                raise LigacaoInvalida("a viga não cabe entre as mesas do pilar")
+            fora = 0.0
         cima = baixo = 0.0
         if not e.em_pe and aba:
             cima, baixo = _recortes_na_viga(e, p, w)

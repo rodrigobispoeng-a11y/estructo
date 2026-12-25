@@ -4,6 +4,7 @@ A leitura fica num arquivo, com as peças ligadas, as chapas, os parafusos e as 
     python tools/bench/tekla_componentes.py SAIDA.json [--so 144,1042]
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -44,7 +45,7 @@ def edificio():
     f, m = Pavimento("Fundação", 0.0, 0.0, "Fundação", id=MEU + "F"), Pavimento("Mezanino", 4.0, 4.0, "Tipo", id=MEU + "M")
     e = Edificio(nome="OBRA-1", id=MEU + "OBRA", tipo_estrutura=METALICA, pavimentos=[f, m])
     for k, (x, y, giro) in enumerate(((0, 0, 0), (6, 0, 0), (0, 5, 90), (6, 5, 90)), start=1):
-        e.pilares.append(el.Pilar(f"P{k}", id=f"{MEU}P{k}", x=X0 + x, y=float(y), angulo=float(giro), nasce_pavimento_id=f.id, morre_pavimento_id=m.id,
+        e.pilares.append(el.Pilar(f"P{k}", id=f"{MEU}P{k}", x=X0 + x, y=float(y), angulo=math.radians(giro), nasce_pavimento_id=f.id, morre_pavimento_id=m.id,
                                   lances=[el.LancePilar(m.id, perfil="HP 250 × 62,0")]))
     m.vigas = [el.Viga("V1", id=MEU + "V1", pontos=[(X0, 0.0), (X0 + 6, 0.0)], perfil="W 310 × 38,7"),
                el.Viga("V2", id=MEU + "V2", pontos=[(X0, 5.0), (X0 + 6, 5.0)], perfil="W 310 × 38,7"),

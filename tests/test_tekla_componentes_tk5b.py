@@ -147,3 +147,114 @@ def test_atualizar_traz_a_ligacao_uma_vez_so(g):
             q["p"][0] += 3.0
     r = planejar(antes, lido)
     assert any("ligação CT1: no Tekla ela tem espessura 25.0 (aqui 19.0)" in t for _q, t in r.linhas), r.linhas
+
+
+# --- como o Tekla 2025 fez (leitura de 25/12/2026, tools/bench/tekla_componentes.py) ---------------------------------------
+def _chapa_lida(guid, componente, contorno, t, centro):
+    """Uma placa do componente: os cantos no plano em que ele a lança, que pode não ser nem o meio nem a face dela."""
+    lados = [sum((a - b) ** 2 for a, b in zip(p, q)) ** 0.5 for p, q in zip(contorno, contorno[1:])]
+    return {"guid": guid, "id": "", "tipo": "", "pavimento": "", "base": None, "classe": "ContourPlate", "nome": "PLATE", "perfil": f"CH{t:g}", "material": "A36",
+            "tipo_material": "STEEL", "tipo_perfil": "B", "height": min(lados), "width": t, "volume": lados[0] * lados[1] * t, "centro": centro, "linha": contorno,
+            "contorno": [{"p": list(p), "chanfro": "CHAMFER_NONE"} for p in contorno], "minimo": [min(c) for c in zip(*contorno)], "maximo": [max(c) for c in zip(*contorno)],
+            "cortes": [], "componente": componente}
+
+
+def _grupo(componente, pontos, direcao, d=19.05, folga=2.0, so_furo=False):
+    return {"guid": "PF", "id": "", "nome": "", "marca": "", "resumo": "", "diametro": d, "norma": "A325N", "folga": folga, "obra": True, "so_furo": so_furo, "comprimento": 44.45,
+            "pontos": [list(p) for p in pontos], "direcao": direcao, "pecas": [], "componente": componente}
+
+
+def _solda(guid, componente, a, b, perna=5.0, contorno=False, tipo="WELD_TYPE_FILLET"):
+    return {"guid": guid, "id": "", "nome": "", "marca": "", "resumo": "", "principal": a, "secundaria": b, "obra": False, "tipo": tipo, "perna": perna,
+            "perna_embaixo": perna, "contorno": contorno, "eletrodo": "", "componente": componente}
+
+
+def _modelo(g, viga="V1", comeco=None):
+    """A leitura do galpão sem ligação, com a ponta da viga onde o componente a corta."""
+    lido = leitura(edificio_para_tekla(g.e), False)
+    peca = {n: next(p for p in lido["pecas"] if p["guid"].split(":")[0] == x.id) for n, x in (("V1", g.v1), ("V3", g.v3), ("P1", g.p1))}
+    if comeco:
+        k, v = comeco
+        peca[viga]["minimo"][k] = v
+    return lido, peca
+
+
+def test_chapa_mais_baixa_que_a_viga(g):
+    """End plate (144) do Tekla na W 310: chapa de 290, de 3.700 a 3.990, e a viga de 3.690 a 4.000."""
+    lido, p = _modelo(g, comeco=(0, 15.25))
+    c = {"guid": "C", "numero": 144, "nome": "End plate", "pecas": [p["P1"]["guid"], p["V1"]["guid"]]}
+    x = 10.25
+    lido["pecas"].append(_chapa_lida("CH", c, [(x, -85, 3700), (x, 85, 3700), (x, 85, 3990), (x, -85, 3990)], 10.0, [x, 0, 3845]))
+    lido["parafusos"].append(_grupo(c, [(15.25, y, z) for z in (3920, 3840, 3760) for y in (45, -45)], [-1, 0, 0]))
+    lido["soldas"] += [_solda(f"S{k}", c, p["V1"]["guid"], "CH", perna) for k, perna in enumerate((4.0, 3.0, 4.0))]
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    v = y.parametros
+    assert (v["sobra_cima"], v["sobra_baixo"], v["linhas"], v["passos"], v["borda"], v["gabarito"], v["largura"]) == (-10.0, -10.0, 3, "80", 70.0, 90.0, 170.0)
+    assert (v["perna"], v["lados"]) == (3.0, ps.CONTORNO) and any("soldas de 3 a 4 mm, ficou a menor" in a for a in avisos)
+    assert len(novo.soldas_metalicas) == 1                                # a da alma e as das mesas viram uma
+
+
+def test_chapa_simples_fora_do_plano_e_viga_entre_as_mesas(g):
+    """Shear plate simple (146): o contorno no eixo da viga e a chapa de 2,9 a 12,9 ao lado da alma; a viga a 10 mm da alma do pilar."""
+    lido, p = _modelo(g, comeco=(0, 15.25))
+    c = {"guid": "C", "numero": 146, "nome": "", "pecas": [p["P1"]["guid"], p["V1"]["guid"]]}
+    lido["pecas"].append(_chapa_lida("CH", c, [(5.25, 0, 3955), (5.25, 0, 3725), (90.25, 0, 3725), (90.25, 0, 3955)], 10.0, [47.75, 7.9, 3840]))
+    lido["parafusos"].append(_grupo(c, [(50.25, 0, z) for z in (3920, 3840, 3760)], [0, -1, 0]))
+    lido["soldas"].append(_solda("S", c, p["P1"]["guid"], "CH"))
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    v = y.parametros
+    assert v["entre_mesas"] is True and (v["folga"], v["borda_h"], v["largura"], v["altura"], v["do_topo"], v["borda"]) == (10.0, 35.0, 85.0, 230.0, 45.0, 35.0)
+    assert v["lado"] == lgm.UM_LADO and (v["linhas"], v["colunas"], v["passos"]) == (3, 1, "80")
+    [(_i, a, _b, _n)] = y.cortes
+    assert a[0] == pytest.approx(0.01525, abs=1e-5)
+
+
+def test_placa_de_base_so_com_os_furos(g):
+    """Base plate (1042): 500 × 450 × 12 no pé do pilar, com quatro furos de 26 mm sem parafuso."""
+    lido, p = _modelo(g)
+    c = {"guid": "C", "numero": 1042, "nome": "Base plate", "pecas": [p["P1"]["guid"]]}
+    lido["pecas"].append(_chapa_lida("CH", c, [(-250, -225, 6), (250, -225, 6), (250, 225, 6), (-250, 225, 6)], 12.0, [0, 0, 6]))
+    lido["parafusos"].append(_grupo(c, [(x, y, 12) for y in (175, -175) for x in (200, -200)], [0, 0, 1], 20.0, 6.0, True))
+    lido["soldas"].append(_solda("S", c, p["P1"]["guid"], "CH", 6.0, True))
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    v = y.parametros
+    assert (v["graute"], v["furo"], v["diametro"], v["passo_x"], v["passo_y"], v["largura"], v["comprimento"]) == (0.0, 26.0, '3/4"', 400.0, 350.0, 500.0, 450.0)
+    [cb] = novo.parafusos_metalicos
+    assert cb.chumbador and len(cb.lugares) == 4 and any("embutimento a conferir" in a for a in avisos)
+    assert not any("furos sem parafuso" in a for a in avisos)
+
+
+def test_solda_de_penetracao_nao_vira_filete(g):
+    lido, p = _modelo(g, comeco=(0, 5.25))
+    c = {"guid": "C", "numero": 128, "nome": "", "pecas": [p["P1"]["guid"], p["V1"]["guid"]]}
+    lido["soldas"].append(_solda("S", c, p["P1"]["guid"], p["V1"]["guid"], 0.0, tipo="WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT"))
+    novo, _a = tekla_para_edificio(lido)
+    assert not novo.ligacoes_metalicas and [s.tipo for s in novo.soldas_metalicas] == [ps.TOTAL]
+
+
+def test_emenda_com_chapas_de_topo_pelo_mesmo_componente(g):
+    """Joining plates (14): duas chapas de topo entre as vigas."""
+    [x] = fazer(g, lgm.EMENDA_TOPO, g.v2, espessura=16.0, posicao=2000.0)
+    NUMEROS[lgm.EMENDA_TOPO] = (14, "Joining plates")
+    lido = do_tekla(g.e, x)
+    # as peças que ela liga são as das soldas: cada viga na chapa dela
+    vigas = sorted({s["principal"] for s in lido["soldas"] if s.get("componente")})
+    for lista in ("pecas", "parafusos", "soldas"):
+        for d in lido[lista]:
+            if d.get("componente"):
+                d["componente"]["pecas"] = vigas
+    novo, avisos = tekla_para_edificio(lido)
+    assert [q.tipo for q in novo.ligacoes_metalicas] == [lgm.EMENDA_TOPO], avisos
+
+
+def test_parametros_novos_da_macro(g):
+    """Chapa 30 mm mais baixa em cima e 50 mm embaixo, com a furação automática dentro dela: 230 mm de altura na W 310."""
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, sobra_cima=-30.0, sobra_baixo=-50.0)
+    chapa = next(c for c in g.e.chapas_metalicas if c.id == x.criadas["CH"])
+    zs = [1000 * chapa.ponto(*q)[2] for q in chapa.contorno]
+    assert (min(zs), max(zs)) == (pytest.approx(3740.0), pytest.approx(3970.0))
+    furos = [1000 * q[2] for q in next(q for q in g.e.parafusos_metalicos if q.id == x.criadas["PF"]).lugares]
+    assert min(furos) >= 3740.0 + 38.0 - 0.1 and max(furos) <= 3970.0 - 38.0 + 0.1 and (min(furos) + max(furos)) / 2 == pytest.approx(3855.0)

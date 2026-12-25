@@ -61,6 +61,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20c1 Vistas de trabalho em qualquer plano (pavimento, eixo, alinhamento, dois e três pontos, paralela) e barras de aço em
       qualquer posição lançadas nelas, no 3D e no IFC (pedido do Eng. Rodrigo, 25/12/2026; referências: CYPE 3D e SCIA Engineer; D-3073)
 - [x] MET.20c2 As barras em qualquer posição no pórtico, no peso próprio, com carga por metro e nos esforços (D-3074)
+- [x] MET.20d Macros de tesoura, terças, contraventamentos (cobertura e vertical) e pilar treliçado na vista de trabalho, com prévia e parâmetros
+      que se mudam depois (pedido do Eng. Rodrigo, 25/12/2026; referência: Advance Steel; D-3140 a D-3142). Pronto com ok visual
+- [ ] MET.20e Mais macros: linhas de corrente das terças, longarinas e montantes de fechamento, mão-francesa do banzo inferior
+- [ ] MET.20f Pilar treliçado: flambagem do conjunto, vento direto e reação na fundação (D-3142, D-3143)
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)

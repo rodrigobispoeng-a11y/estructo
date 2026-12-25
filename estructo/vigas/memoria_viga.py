@@ -30,6 +30,8 @@ from estructo import memoria as me
 from estructo.fundacoes.sapatas.memoria_sapata import texto_do_motor
 from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
+from estructo.vigas import peca_flecha as pf
+from estructo.vigas import peca_icamento as pi
 
 NORMA = "NBR 6118:2023"
 CATEGORIA = "Vigas"
@@ -69,6 +71,7 @@ COLUNAS_FLEXAO = ("Seção", "Md (tf·m)", "d (cm)", "x/d", "As,calc (cm²)", "A
                   "As,máx (cm²)")
 COLUNAS_CORTANTE = ("Vão", "VSd (tf)", "VRd2 (tf)", "Vc (tf)", "Asw,nec (cm²/m)", "Estribos", "Asw (cm²/m)")
 COLUNAS_TORCAO = ("Vão", "TSd (tf·m)", "TRd2 (tf·m)", "VSd/VRd2 + TSd/TRd2", "A90/s por ramo (cm²/m)", "Asl/ue (cm²/m)")
+COLUNAS_FLECHA_DA_PECA = ("Peça", "L (m)", "Sozinha (limite), cm", "Solidarizada (limite), cm", "Final (limite), cm")
 COLUNAS_FLECHA = ("Vão", "ℓ (m)", "ai (cm)", "αf", "a (cm)", "Limite (cm)")
 
 
@@ -237,6 +240,55 @@ def _flecha(f) -> me.Secao:
     return me.Secao(f"{nome}: flecha (17.3.2.1 e 13.3)", [me.ChaveValor(pares), v], resumo=resumo)
 
 
+def _flecha_da_peca(nome: str, f) -> me.Secao:
+    """NBR 9062:2017, 5.4.2 e tabela 8: a flecha da peça pré-moldada em cada fase (`peca_flecha`, D-2929); no resumo, o limite entre parênteses."""
+    def cm(v):
+        return _br(v * 100.0)
+    parcelas = [("Vão", f"L = {_br(f.vao)} m, entre os eixos dos apoios"),
+                ("Montagem, na peça sozinha", f"{cm(f.montagem)} cm, αf = {_br(f.alfas[0])} (peso da peça, da laje e da capa)"),
+                ("Demais permanentes", f"{cm(f.permanentes)} cm, αf = {_br(f.alfas[1])}"),
+                ("Variável, quase permanente", f"{cm(f.variaveis)} cm, αf = {_br(f.alfas[2])}")]
+    fases = [me.Verificacao(f"Flecha: {x.nome}", x.flecha * 100.0, x.limite * 100.0, "cm", "NBR 9062:2017 5.4.2, tabela 8", _situacao(x.ok),
+                            combinacao="quase permanente", expressao=f"a ≤ L/{x.den}",
+                            calculo=f"a = {cm(x.flecha)} cm {'≤' if x.ok else '>'} L/{x.den} = {cm(x.limite)} cm") for x in f.fases]
+    blocos = [me.ChaveValor(parcelas), *fases]
+    if f.contraflecha > 0.0:
+        blocos.append(me.Aviso(f"Contraflecha que leva todas as fases ao limite: {cm(f.contraflecha)} cm (até L/300 na fabricação)"))
+    por_nome = {x.nome: f"{cm(x.flecha)} ({cm(x.limite)})" for x in f.fases}
+    resumo = (COLUNAS_FLECHA_DA_PECA, [nome, _br(f.vao), *(por_nome.get(n, "-") for n in (pf.SOZINHA, pf.SOLIDARIZADA, pf.FINAL))])
+    return me.Secao(f"{nome}: flecha por fases", blocos, resumo=resumo)
+
+
+COLUNAS_ICAMENTO = ("Peça", "Alças às pontas (cm)", "MSd nas alças e no meio (tf·m)", "Segurança ao tombamento")
+
+
+def _icamento(nome: str, r: pi.Icamento) -> me.Secao:
+    """PRE.11d (D-2970): as alças, os momentos da peça suspensa e o tombamento lateral pelo método de Mast."""
+    def cm(v, casas=1):
+        return _br(v * 100.0, casas)
+    t, (na_alca, no_meio) = r.lateral, (m / KN_POR_TF for m in r.msd)
+    inclinacao = f"{_br(t.inclinacao, 3)} rad no equilíbrio, " if t.inclinacao < 1.0 else ""
+    dados = [("Alças", f"a = {cm(r.alca)} cm das pontas ({r.origem}), com L = {_br(r.comprimento)} m e cabos na vertical"),
+             ("Concreto", f"fck = {_br(r.fck, 1)} MPa, o menor entre o saque e o içamento"),
+             ("Eixo das alças", f"yr = {cm(t.altura)} cm acima do centro de gravidade; excentricidade inicial ei = {cm(t.excentricidade)} cm, com as tolerâncias "
+                                "de linearidade e de posição da NBR 9062"),
+             ("Flecha lateral", f"z0 = {cm(t.flecha)} cm, com o peso × coeficiente dinâmico de lado e 0,5·Ecs·Iy"),
+             ("Inclinação", f"{inclinacao}máxima θ = {_br(t.maxima, 3)} rad")]
+    flexao = [me.Verificacao(f"Flexão {onde}", sd, mr / KN_POR_TF, "tf·m", "NBR 9062:2017 5.3.2", _situacao(sd <= mr / KN_POR_TF * (1.0 + 1e-6)),
+                             combinacao="saque e içamento", expressao=expressao, calculo=f"MSd = {_br(sd)} ≤ MRd = {_br(mr / KN_POR_TF)} tf·m")
+              for onde, sd, mr, expressao in (("nas alças", na_alca, r.mrd[0], "γf·β·q·a²/2 ≤ MRd"),
+                                              ("no meio", no_meio, r.mrd[1], "γf·β·(q·L²/8 − q·L·a/2) ≤ MRd"))]
+    blocos = [me.ChaveValor(dados), *flexao]
+    if r.dispensa and not r.atende:
+        blocos.append(me.Aviso(f"Tombamento lateral: a NBR 9062 (6.1.6) dispensa a conta nesta peça; segurança calculada de {_br(t.fs)}"))
+    else:
+        blocos.append(me.Verificacao(
+            "Tombamento lateral", pi.SEGURANCA, t.fs, "", "NBR 9062:2017 6.1.6; Mast, PCI Journal, 1993", _situacao(r.atende), combinacao="saque e içamento",
+            expressao="yr·θ/(z0·θ + ei) ≥ 1,5",
+            calculo=f"{cm(t.altura)} × {_br(t.maxima, 3)}/({cm(t.flecha)} × {_br(t.maxima, 3)} + {cm(t.excentricidade)}) = {_br(t.fs)}"))
+    return me.Secao(f"{nome}: alças e içamento", blocos, resumo=(COLUNAS_ICAMENTO, [nome, cm(r.alca), f"{_br(na_alca)} e {_br(no_meio)}", _br(t.fs)]))
+
+
 def _regra_wk(secoes) -> str:
     """D-2250: a maior das duas expressões (padrão, como o TQS) ou a menor (17.3.3.2)."""
     r = next((s.resultado for s in secoes if s.resultado is not None), None)
@@ -329,8 +381,11 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
         if len(mesmos) > 1:
             rot += f", trecho {mesmos.index(t) + 1}"
         m.secoes.append(_cortante(t, rot))
-    m.secoes += [_flecha(f) for f in vp.flechas]
-    if not vp.flechas:
+    da_peca = getattr(vp, "flechas_da_peca", ())
+    # PRE.11c: na peça pré-moldada, as fases; a final é a mesma de `vp.flechas`
+    m.secoes += [_flecha_da_peca(nome_, f) for nome_, f in da_peca] if da_peca else [_flecha(f) for f in vp.flechas]
+    m.secoes += [_icamento(nome_, r) for nome_, r in getattr(vp, "icamentos_da_peca", ())]
+    if not vp.flechas and not da_peca:
         m.pendencias.append("flechas não calculadas no processamento (sem combinação quase permanente ou sem grelha)")
     fis = getattr(vp, "fissuracao", None)
     if fis is not None and (fis.secoes or fis.avisos):

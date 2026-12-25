@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.geometria import consolo_na_peca
+from estructo.geometria.secoes_pecas import CALHA
 from estructo.geometria.solidos_pecas import _larguras, _malha, _na_grade
 
 AZIMUTE = math.radians(30.0)
@@ -321,6 +322,27 @@ def _furos(peca) -> list[tuple]:
 
 
 # --- centro de gravidade -----------------------------------------------------------------------------
+ALCA_NA_BORDA = 0.05                                # m, da alça à borda da face de cima
+
+
+def lugar_da_alca(peca, trecho) -> float:
+    """m, a posição da alça da viga na largura: em cima do centro de gravidade da peça ou, quando ele cai fora da face de cima, o mais perto
+    dele que a borda deixa (PRE.11d, D-2970). Na calha, no meio, entre as paredes (D-2824)."""
+    no_topo = [u for u, v in trecho.poligono if v > trecho.v1 - 1e-6]
+    if trecho.secao == CALHA:
+        return (trecho.u0 + trecho.u1) / 2
+    de, ate = min(no_topo), max(no_topo)
+    borda = min(ALCA_NA_BORDA, (ate - de) / 2)
+    return min(max(centro_de_gravidade(peca)[1], de + borda), ate - borda)
+
+
+def fora_do_centro(peca, alca: float) -> float:
+    """m, o afastamento na largura entre as alças, a `alca` das pontas, e o centro de gravidade da peça."""
+    centro = centro_de_gravidade(peca)[1]
+    return max(abs(lugar_da_alca(peca, next(t for t in peca.trechos if t.s0 - 1e-6 <= s <= t.s1 + 1e-6)) - centro)
+               for s in (alca, peca.comprimento - alca))
+
+
 def centro_de_gravidade(peca) -> tuple[float, float, float]:
     """(s, u, v) m, do concreto maciço: sem descontar os furos, como o volume e o peso da peça."""
     from shapely.geometry import Polygon

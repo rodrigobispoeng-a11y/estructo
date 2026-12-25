@@ -6,15 +6,17 @@ armadura negativa da capa (`viga_capa_armadura`, PRE.11b), que é da obra e sai 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.aplicacoes import viga_capa_armadura as vc
 from estructo.geometria import secoes_pecas as sp
+from estructo.geometria import vista_3d_peca as v3
 from estructo.geometria.secao_composta import faixas_da_capa
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
 from estructo.vigas import els
 from estructo.vigas import peca_etapas as pe
+from estructo.vigas import peca_flecha as pf
 from estructo.vigas import peca_unica as pv
 from estructo.vigas.armacao import perna_minima
 from estructo.vigas.esforcos import ELS_FREQ, ELU
@@ -56,6 +58,7 @@ def armar_vigas(projeto, edificio, processadas: dict) -> tuple[list[PecaArmada],
             continue
         tratadas[viga_id] = ""
         armadas += da_viga
+        _guardar_flechas(vp, da_viga)
         avisos += [f"{x.peca.nome}: {a}" for x in da_viga for a in x.armada.avisos]
         if da_viga[0].capa is not None:
             avisos += [f"{pecas[0].nome.partition('-')[0]}, capa: {a}" for a in da_viga[0].capa.avisos]
@@ -107,6 +110,7 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios, capa=None) -> Pec
     from estructo.vigas import processamento as pr
     dados = dados_da_peca(projeto, edificio, viga, peca, vp.esforco, pr.esforco_de_servico(proc, viga.id, vp, 1), criterios,
                           pr.esforco_do_peso_proprio(proc, viga.id, vp, 1), capa)
+    dados = replace(dados, flecha=_da_flecha(projeto, edificio, viga, peca, proc, vp, dados, criterios))
     if peca.com_capa and not dados.montagem:
         raise pv.PecaNaoCoberta("sem o caso do peso próprio, a peça sozinha na montagem não se verifica")
     armada = pv.armar(dados)
@@ -114,6 +118,51 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios, capa=None) -> Pec
     if perna_minima(armada.cima.phi) > livre * 100.0:
         raise pv.PecaNaoAtende("a dobra das barras de cima não cabe na altura da ponta")
     return PecaArmada(peca, armada, capa)
+
+
+def _guardar_flechas(vp, da_viga) -> None:
+    """PRE.11c: as flechas por fase e o içamento vão para a memória da viga, e a final toma o lugar da flecha da grelha nos vãos dela, para a Central e os
+    relatórios: a da grelha conta a capa desde o peso próprio."""
+    vp.flechas_da_peca = tuple((x.peca.nome, x.armada.flecha) for x in da_viga if x.armada.flecha is not None)
+    vp.icamentos_da_peca = tuple((x.peca.nome, x.armada.icamento) for x in da_viga)       # PRE.11d
+    trocadas = []
+    for f in vp.flechas or ():
+        for x in da_viga:
+            _x0, sa, sb = x.peca.no_eixo
+            r = x.armada.flecha
+            if r is not None and not f.balanco and sa - pc.TOL <= (f.s_ini + f.s_fim) / 2.0 <= sb + pc.TOL:
+                imediata, final = r.montagem + r.permanentes + r.variaveis, r.fases[-1]
+                f = replace(f, vao=r.vao, ai_absoluta=imediata, ai_relativa=imediata, s_max=(sa + sb) / 2.0, t0=None, xi_t0=0.0, rho_c=0.0,
+                            alpha_f=final.flecha / imediata - 1.0, lim_den=final.den, lim=final.limite, avisos=())
+                break
+        trocadas.append(f)
+    vp.flechas = tuple(trocadas)
+
+
+def _da_flecha(projeto, edificio, viga, peca, proc, vp, dados, criterios) -> pf.DadosFlecha | None:
+    """PRE.11c (D-2929): a montagem na peça biapoiada; o resto como no uso final, biapoiado ou com os momentos da ligação."""
+    from estructo.analitico import secao_peca
+    from estructo.lajes import flecha_diferida as fd
+    from estructo.lajes.hiperestatico import fator_modulo_servico
+    from estructo.modelo.ligacoes_pre_moldadas import solidarizada
+    from estructo.vigas import processamento as pr
+    depois = pr.esforcos_da_flecha_da_peca(proc, projeto, edificio, viga.id, vp, 1)
+    if not dados.montagem or not depois:
+        return None
+    k, dif = fator_modulo_servico(projeto, edificio), fd.diferida_pelos_criterios(projeto, edificio)
+    ler = pv.biapoiados if dados.negativas is None else pv.do_portico
+
+    def diagrama(esforco):
+        return ler(esforco.do_tipo(ELU), *peca.no_eixo)[0]
+    (xs, ms, vs), n = dados.montagem[0], None
+    if dados.capa is not None and solidarizada(viga):
+        pav = next(p for p in edificio.pavimentos if any(x.id == viga.id for x in p.vigas))
+        n = secao_peca.razao_dos_modulos(edificio, pav, viga, criterios)
+    if dif.metodo == fd.ALFA_TQS:
+        alfas = dif.alfa_peso_proprio, dif.alfa_permanentes, 0.0
+    else:                                                   # sem a taxa comprimida, a favor da segurança
+        alfas = (fd.alfa_f(0.0, dif.t0_meses),) * 3
+    return pf.DadosFlecha((xs, [k * m for m in ms], [k * v for v in vs]), tuple((diagrama(p), diagrama(t)) for p, t in depois), n, *alfas, fator=k)
 
 
 def _momento_na_ligacao(peca, esforco) -> float:
@@ -153,6 +202,7 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=(),
         mais_longe = junto if engrossada else trechos[0]
         engrossadas.append((mais_longe.s1 if k == 0 else peca.comprimento - mais_longe.s0) if na_ponta > secao.bw + 1e-6 else 0.0)
     concreto = edificio.pre_moldado.viga
+    alca, origem = pc.alca_da_viga(edificio, peca, criterios)
 
     def c(chave):
         return pc._criterio("pre_moldados_" + chave, edificio, criterios)
@@ -162,14 +212,15 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=(),
     return pv.DadosViga(
         secao, peca.comprimento, peca.dentes, tuple(larguras), tuple(engrossadas), diagramas(esforco.do_tipo(ELU), x0, sa, sb),
         diagramas(servico.do_tipo(ELS_FREQ), x0, sa, sb), sb - sa, peca.peso / peca.comprimento,
-        c("alca_viga") * peca.comprimento, concreto.fck, pm.fck_da_fase(edificio, "viga", pm.SAQUE, criterios),
+        alca, concreto.fck, pm.fck_da_fase(edificio, "viga", pm.SAQUE, criterios),
         pm.cobrimento_da_peca(edificio, "viga") / 1000.0, c("dinamico"), c("gama_f"), c("ponta_gama_n"),
         c("hd_apoio"), c("estribo_dente"), els.CAA[caa], brita=pr.parametros_armacao(projeto, edificio, viga).brita,
         torcao=torcao, pontas_pela_norma=bool(c("ponta_pela_norma")),
         fck_levantamento=pm.fck_da_fase(edificio, "viga", pm.LEVANTAMENTO, criterios),
         montagem=pv.biapoiados(montagem.do_tipo(ELU), x0, sa, sb) if montagem is not None else [],
         gama_montagem=c("gama_f_montagem"), capa=_capa(edificio, viga, meio),
-        negativas=negativa.na_peca(peca) if negativa is not None else None)
+        negativas=negativa.na_peca(peca) if negativa is not None else None,
+        fora_do_centro=v3.fora_do_centro(peca, alca), origem_da_alca=origem)
 
 
 def _capa(edificio, viga, trecho) -> pe.Capa | None:

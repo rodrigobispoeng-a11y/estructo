@@ -111,6 +111,8 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                                  "vsd": round(e.vsd, 2)} for e in a.etapas],
                      "ligacao": {"tau": round(a.ligacao.tau_sd, 3), "limite": round(a.ligacao.limite, 3),
                                  "asw": round(a.ligacao.asw, 3), "fck": a.ligacao.fck} if a.ligacao else None,
+                     "flechas": [{"fase": f.nome, "cm": round(f.flecha * 100, 3), "limite_cm": round(f.limite * 100, 3), "den": f.den}
+                                 for f in a.flecha.fases] if a.flecha else [],
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],
                      "objetos": [o.id for o in d.objetos]}
     return doc

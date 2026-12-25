@@ -12,12 +12,17 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage
 from vtkmodules.util.numpy_support import numpy_to_vtk
 
+from estructo.aco import ancoragem as anc
+from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
 from estructo_ui.mef import cena
 from estructo_ui.mef.vista import LIVRE, VistaMEF, _letra
 
-PERFIS, CHAPAS, PARAFUSOS, SOLDAS = GRUPOS = ("Perfis", "Chapas", "Parafusos", "Soldas")
-CORES_GRUPO = {PERFIS: (0.62, 0.69, 0.76), CHAPAS: (0.45, 0.68, 0.66), PARAFUSOS: (0.30, 0.33, 0.38), SOLDAS: (0.90, 0.55, 0.20)}
+PERFIS, CHAPAS, PARAFUSOS, SOLDAS, CHUMBADORES, CHAVE, CONCRETO = GRUPOS = (
+    "Perfis", "Chapas", "Parafusos", "Soldas", "Chumbadores", "Placa de cisalhamento", "Concreto")
+CORES_GRUPO = {PERFIS: (0.62, 0.69, 0.76), CHAPAS: (0.45, 0.68, 0.66), PARAFUSOS: (0.30, 0.33, 0.38), SOLDAS: (0.90, 0.55, 0.20),
+               CHUMBADORES: (0.30, 0.33, 0.38), CHAVE: (0.45, 0.68, 0.66), CONCRETO: (0.70, 0.71, 0.70)}
+TRANSPARENTES = {CONCRETO: 0.28}          # deixam ver os chumbadores
 # faixas do aproveitamento: com folga, em uso, no limite e reprovado
 FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36), "60 a 95 %"), (1.0, (0.96, 0.58, 0.16), "95 a 100 %"),
               (np.inf, (0.83, 0.12, 0.12), "acima de 100 %"))
@@ -97,6 +102,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         p, f, ln = _juntar([_prisma(cabeca - eixo * 0.65 * db, cabeca, hexagono), _prisma(porca, porca + eixo * 0.8 * db, hexagono),
                             _prisma(cabeca, porca + eixo * 1.05 * db, fuste)])
         saida.append(Corpo(PARAFUSOS, b.nome, p, f, ln, vazio))
+    if g.base is not None:
+        saida += _corpos_da_base(g.base)
     centros = {p.nome: np.mean([pol.mean(axis=0) for pol in p.poligonos], axis=0) for p in g.pecas}
     for s in g.soldas:
         de, na = g.peca(s.de), g.peca(s.na)
@@ -109,6 +116,76 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida
+
+
+def _caixa(lo, hi, grupo: str, nome: str) -> Corpo:
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    p, f, ln = _prisma(np.array([0, 0, z0]), np.array([0, 0, z1]), np.array([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)], float))
+    return Corpo(grupo, nome, p, f, ln, np.zeros((0, 2), int))
+
+
+def _gancho(c: bp.Chumbador, z0: float, d: float) -> list:
+    """A dobra de 180° do J, virada para o eixo do pilar para não furar a face do bloco, e a ponta reta de 4 diâmetros."""
+    r, para = (c.ancoragem.pino / 1000 + d) / 2, -np.array([c.centro[0], c.centro[1], 0.0])
+    n = np.linalg.norm(para)
+    u, z = para / n if n > 1e-6 else np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    a = np.linspace(0, np.pi, 9)
+    eixo = c.centro + z0 * z + r * ((1 - np.cos(a))[:, None] * u - np.sin(a)[:, None] * z)
+    pontos = [*eixo, eixo[-1] + 4 * d * z]
+    b = 2 * np.pi * np.arange(12) / 12
+    saida = []
+    for p, q in zip(pontos, pontos[1:]):
+        t = (q - p) / np.linalg.norm(q - p)
+        v = np.cross(z, u)
+        saida.append(_prisma(p, q, d / 2 * (np.cos(b)[:, None] * v + np.sin(b)[:, None] * np.cross(t, v))))
+    return saida
+
+
+def _corpos_da_base(b: bp.Base) -> list[Corpo]:
+    """Bloco, argamassa, chumbadores com a ponta do tipo deles e a placa de cisalhamento; não acompanham a deformada."""
+    en, z = b.argamassa / 1000, np.array([0.0, 0.0, 1.0])
+    meia = lambda x, y: np.array([x, y]) / 2000  # noqa: E731
+    (x, y), (gx, gy) = meia(b.bx, b.by), meia(min(b.bx, b.lx + b.argamassa), min(b.by, b.ly + b.argamassa))
+    s = [_caixa((-x, -y, -en - b.altura / 1000), (x, y, -en), CONCRETO, "Bloco"), _caixa((-gx, -gy, -en), (gx, gy, 0.0), CONCRETO, "Argamassa")]
+    vazio = np.zeros((0, 2), int)
+    for c in b.chumbadores:
+        (larg, ta), d = c.arruela, c.d / 1000
+
+        def disco(r: float, k: int, fase: float = 0.0) -> np.ndarray:
+            a = 2 * np.pi * np.arange(k) / k + fase
+            return r * np.column_stack([np.cos(a), np.sin(a), 0 * a])
+        topo, pe, ta = b.t / 1000, -en - c.embutimento / 1000, ta / 1000
+        lado = disco(larg / 2000 * 2 ** 0.5, 4, np.pi / 4)
+        tipo, fuste = c.ancoragem.tipo if c.ancoragem else anc.NBR8800, disco(d / 2, 12)
+        if tipo in (anc.PARABOLT, anc.QUIMICO):
+            lado = disco(larg / 2000, 20)
+        baixo = pe if tipo != anc.GANCHO else pe + d + c.ancoragem.pino / 2000
+        partes = [(topo, topo + ta, lado), (topo + ta, topo + ta + d, disco(0.866 * d, 6)), (baixo, topo + ta + 1.6 * d, fuste)]
+        if tipo == anc.NBR8800:
+            partes += [(pe + 0.5 * d, pe + 1.5 * d, disco(0.866 * d, 6)), (pe + 1.5 * d, pe + 1.5 * d + ta, lado)]
+        elif tipo == anc.QUIMICO:
+            partes.append((pe, -en, disco(c.furo / 2000, 20)))                            # o furo cheio de resina
+        elif tipo == anc.PARABOLT:
+            partes += [(pe + 0.2 * d, pe + 1.8 * d, disco(0.58 * d, 12)), (pe - 0.8 * d, pe + 0.2 * d, disco(0.56 * d, 12))]       # luva de expansão e cone
+        prismas = [_prisma(c.centro + a * z, c.centro + e * z, contorno) for a, e, contorno in partes]
+        if tipo == anc.GANCHO:
+            prismas += _gancho(c, baixo, d)
+        p, f, ln = _juntar(prismas)
+        s.append(Corpo(CHUMBADORES, c.nome, p, f, ln, vazio))
+    if b.chave is not None:
+        t, w = meia(b.chave.t, b.chave.largura)
+        s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, "Placa de cisalhamento"))
+    return s
+
+
+def corpo_da_pressao(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray) -> Corpo:
+    """O pé da placa de base, para pintar nele a pressão no concreto; vai ligeiramente acima da argamassa."""
+    q = quads[peca == next(i for i, p in enumerate(g.pecas) if p.nome == g.base.placa)]
+    no, inv = np.unique(q, return_inverse=True)
+    inv = inv.reshape(q.shape)
+    ar = np.sort(np.concatenate([inv[:, [k, (k + 1) % 4]] for k in range(4)]), axis=1)
+    ar, cont = np.unique(ar[ar[:, 0] != ar[:, 1]], axis=0, return_counts=True)
+    return Corpo(CONCRETO, "Pressão no concreto", nos[no] * [1, 1, 0] + [0, 0, 0.0005], inv, ar[cont == 1], ar, no)
 
 
 def valores_nos_nos(nos: int, quads: np.ndarray, peca: np.ndarray, v: np.ndarray) -> dict[int, np.ndarray]:
@@ -131,6 +208,7 @@ class VistaLigacao(VistaMEF):
         self.setMinimumSize(380, 300)
         self.setObjectName("vistaLigacao")
         self.lista: list[Corpo] = []
+        self._clicaveis: list[Corpo] = []
         self.escolhida: tuple[str, str] | None = None
         self._tri = (np.zeros((0, 3, 3)), np.zeros(0, int))
 
@@ -151,7 +229,8 @@ class VistaLigacao(VistaMEF):
             self._legenda_do_uso()
         self._linhas("contornos", lista, "linhas", 1.2)
         self._linhas("malha", lista if malha else [], "malha", 1.0)
-        q = [c.p[c.faces] for c in lista]
+        lista = [c for c in lista if c.grupo not in TRANSPARENTES] or lista            # o clique passa pelo concreto
+        self._clicaveis, q = lista, [c.p[c.faces] for c in lista]
         tri = [np.concatenate([x[:, [0, 1, 2]], x[:, [0, 2, 3]]]) for x in q]
         dono = [np.full(len(x), i) for i, x in enumerate(tri)]
         self._tri = (np.concatenate(tri), np.concatenate(dono)) if tri else (np.zeros((0, 3, 3)), np.zeros(0, int))
@@ -164,7 +243,7 @@ class VistaLigacao(VistaMEF):
             return
         p, f, _ = _juntar([(c.p, c.faces, c.linhas) for c in lista])
         pd = cena.poli(p, faces=f)
-        a = self._ator(grupo, pd, CORES_GRUPO[grupo], luz=True)
+        a = self._ator(grupo, pd, CORES_GRUPO[grupo], opacidade=TRANSPARENTES.get(grupo, 1.0), luz=True)
         m = a.GetMapper()
         m.ScalarVisibilityOff()
         if uso is not None:
@@ -273,7 +352,7 @@ class VistaLigacao(VistaMEF):
         ok = (np.abs(det) > 1e-14) & (a >= 0) & (b >= 0) & (a + b <= 1) & (dist > 0)
         if not ok.any():
             return None
-        c = self.lista[dono[np.flatnonzero(ok)[int(np.argmin(dist[ok]))]]]
+        c = self._clicaveis[dono[np.flatnonzero(ok)[int(np.argmin(dist[ok]))]]]
         return c.grupo, c.nome
 
     def _clicar(self, x: float, y: float, somar: bool, duplo: bool) -> None:
@@ -290,7 +369,7 @@ class VistaLigacao(VistaMEF):
             return
         lo, hi = self._xyz.min(axis=0), self._xyz.max(axis=0)
         self.ren.ResetCamera([v for k in range(3) for v in (lo[k], hi[k])])
-        self.ren.GetActiveCamera().Zoom(1.08)
+        self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()
 
     # ------------------------------------------------------------------ memorial

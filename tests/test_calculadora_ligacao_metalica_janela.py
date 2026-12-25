@@ -44,7 +44,8 @@ def test_medidas_sugeridas_cabem_e_a_arvore_segue_o_tipo(calc, tipo):
     _tipo(calc, tipo)
     assert calc.atualizar_previa(), calc.erro.text()
     assert (cj.PILAR in calc._itens) == (tipo not in (lt.EMENDA_TOPO, lt.EMENDA_TALAS))
-    assert (cj.PARAFUSOS in calc._itens) == (tipo != lt.SOLDADA)
+    assert (cj.PARAFUSOS in calc._itens) == (tipo not in (lt.SOLDADA, lt.BASE))
+    assert (cj.CHUMBADORES in calc._itens) == (cj.BLOCO in calc._itens) == (tipo == lt.BASE)
     assert (cj.SOLDAS in calc._itens) == (tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS))
 
 
@@ -140,6 +141,73 @@ def test_aperto_por_atrito_e_rasgamento_chegam_as_tabelas(calc):
     assert not calc.calcular() and "protensão" in calc.erro.text()
 
 
+def test_placa_de_base_vai_da_tela_as_tabelas_e_ao_3d(calc):
+    _tipo(calc, lt.BASE)
+    calc.elemento.setValue(calc.elemento.maximum())
+    p = calc.dados()
+    assert len(p.furos.posicoes) == 4 and p.casos["ELU 1"][0] == pytest.approx(-300, rel=0.01)
+    calc.fck.setValue(30)
+    calc.chumbador_y.setText("-80; 80")
+    p = calc.dados()
+    assert p.fck == 30 and {y for _, y in p.furos.posicoes} == {-80, 80}
+    assert calc.calcular(), calc.erro.text()
+    assert calc.chumbadores.rowCount() == 4 and calc.concreto.rowCount() >= 2
+    resumo = [calc.resumo.item(i, 0).text() for i in range(calc.resumo.rowCount())]
+    assert "Chumbadores" in resumo and "Concreto e cortante" in resumo and "Parafusos" not in resumo
+    assert "D-3056" in calc.nota.text() and "NBR 6118" in calc.nota.text()                       # o que não se confere, também no memorial
+    assert not calc.botoes_vista[cj.PRESSAO].isHidden() and calc.ver_forcas.text() == "Forças nos chumbadores"
+    calc.ver(cj.PRESSAO)
+    grupos = {c.grupo for c in calc.vista.lista}
+    assert vl.PERFIS not in grupos and {vl.CONCRETO, vl.CHUMBADORES} <= grupos
+    _tipo(calc, lt.TOPO)
+    assert calc.botoes_vista[cj.PRESSAO].isHidden() and calc.qual != cj.PRESSAO and len(calc.dados().furos.posicoes) > 4
+
+
+def test_campos_da_placa_de_cisalhamento_so_aparecem_com_ela(calc):
+    _tipo(calc, lt.BASE)
+    assert calc.chave_altura.isHidden()
+    calc.cortante.setCurrentIndex(calc.cortante.findData(cj.bp.CHAVE))
+    assert not calc.chave_altura.isHidden() and calc.atualizar_previa(), calc.erro.text()
+    assert vl.CHAVE in {c.grupo for c in calc.vista.lista}
+    calc.embutimento.setValue(calc.embutimento.minimum())
+    calc.atualizar_previa()
+    calc.placa_x.setValue(calc.placa_x.minimum())
+    assert not calc.atualizar_previa() and calc.erro.text()
+
+
+def test_trelica_tem_uma_forca_por_barra(calc):
+    _tipo(calc, lt.TRELICA)
+    assert calc.casos.columnCount() == 3 and cj.VIGA not in calc._itens and cj.BARRAS in calc._itens
+    calc.acrescentar_barra()
+    assert calc.casos.columnCount() == 4 and calc.casos.horizontalHeaderItem(3).text().startswith("N D3")
+    calc.barras.item(2, 0).setText("Montante")
+    calc.barras.item(2, 2).setText("0,5")
+    calc.casos.item(0, 3).setText("-2")
+    p = calc.dados()
+    assert calc.casos.horizontalHeaderItem(3).text().startswith("N Montante")
+    assert [d.angulo for d in p.diagonais] == [45, -45, 0.5] and p.casos["ELU 1"][2] == pytest.approx(-2 * 9.80665)
+    calc.barras.setCurrentCell(0, 0)
+    calc.tirar_barra()
+    assert [d.barra.nome for d in calc.dados().diagonais] == ["D2", "Montante"] and calc.dados().casos["ELU 1"][1] == pytest.approx(-2 * 9.80665)
+    calc.barras.item(0, 3).setText("dois")
+    assert not calc.atualizar_previa() and "número inteiro" in calc.erro.text()
+    _tipo(calc, lt.TOPO)
+    assert calc.casos.columnCount() == 7 and calc.dados().casos["ELU 1"][4] == pytest.approx(60, rel=0.01)
+
+
+def test_trelica_calcula_e_o_clique_acha_a_barra(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    diametro = calc.diametro.currentData()
+    calc.barras.cellWidget(0, 1).setCurrentText('L 2" × 1/4"')
+    assert calc.diametro.currentData() < diametro                                                 # perfil menor, parafuso menor
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.escolher(vl.PERFIS, "D1 aba livre, esq.")
+    assert calc.item == cj.BARRAS
+    assert calc.calcular(), calc.erro.text()
+    assert {calc.parafusos.item(i, 0).text() for i in range(4)} == {"D1-1", "D1-2", "D2-1", "D2-2"} and "D-3057" in calc.nota.text()
+
+
 def test_furos_repetidos_dizem_a_causa(calc):
     calc.alturas.setText("30; 30")
     assert not calc.atualizar_previa() and "furos" in calc.erro.text()
@@ -160,3 +228,36 @@ def test_corpos_tem_todas_as_pecas_na_largura_e_na_espessura():
 def test_cores_do_uso_nas_faixas():
     assert len({vl.cor_do_uso(v) for v in (0.3, 0.8, 0.97, 1.2)}) == 4
     assert vl.cor_do_uso(0.59) == vl.cor_do_uso(0.0) and vl.cor_do_uso(0.61) == vl.cor_do_uso(0.94)
+
+
+def test_chumbadores_em_j_parabolt_e_quimico(calc):
+    anc = cj.anc
+    _tipo(calc, lt.BASE)
+    calc.elemento.setValue(calc.elemento.maximum())
+    assert calc.aco_chumbador.currentText() == "ASTM A36" and calc.fissurado.isHidden() and calc.dados().ancoragem is None
+    trocar = lambda t: calc.tipo_chumbador.setCurrentIndex(calc.tipo_chumbador.findData(t))  # noqa: E731
+    trocar(anc.QUIMICO)
+    a = calc.dados().ancoragem
+    assert a.aco.nome == "ASTM A193 B7" and a.tau == (4.5, 1.4) and not calc.tau_cr.isHidden() and calc.nrk_p.isHidden()
+    calc.fendilhamento.setChecked(False)
+    assert calc.calcular(), calc.erro.text()
+    assert "D-3058" in calc.nota.text() and "resina" in calc.nota.text() and "0,3 mm" in calc.nota.text() and "D-3056" not in calc.nota.text()
+    assert calc.concreto.item(0, 0).text() == "Ancoragem" and calc.chumbadores.rowCount() == 4
+    pior = max((v.conferencia for v in calc._por_elemento[vl.CONCRETO, anc.ELEMENTO]), key=lambda c: c.aproveitamento)
+    assert calc.concreto.item(0, 6).text().lower() == f"✕ {pior.titulo}".lower()                 # a falha que governa, não a primeira
+    calc.escolher(vl.CONCRETO, anc.ELEMENTO)
+    calc.fissurado.setChecked(False)
+    assert calc.fendilhamento.isHidden()
+    trocar(anc.PARABOLT)
+    calc.d_chumbador.setCurrentIndex(calc.d_chumbador.findData(10.0))
+    p = calc.dados()
+    assert (p.embutimento, p.ancoragem.nrk_p) == (60, 18) and calc.tau_cr.isHidden() and calc.aco_chumbador.isHidden()
+    calc.fissurado.setChecked(True)
+    assert calc.dados().ancoragem.nrk_p == 9.5
+    trocar(anc.GANCHO)
+    assert calc.dados().ancoragem.gama_inst == 1 and calc.atualizar_previa(), calc.erro.text()
+    j = next(c for c in calc.vista.lista if c.grupo == vl.CHUMBADORES)
+    fundo = -(calc.argamassa.value() + calc.embutimento.value()) / 1000
+    assert j.p[:, 2].min() == pytest.approx(fundo, abs=0.002)                               # o fundo do gancho está no embutimento
+    trocar(anc.NBR8800)
+    assert calc.dados().ancoragem is None and calc.d_chumbador.currentData() in cj.bp.TABELA_18 and calc.atualizar_previa()

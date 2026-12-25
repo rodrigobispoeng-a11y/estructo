@@ -87,7 +87,11 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray]) -> list
             for k, p, o, lado, avanca in ((i, a, b, la, False), (j, b, a, lb, la != 0)):
                 if lado:
                     v = o.normal - (o.normal @ p.normal) * p.normal
-                    r[k][np.isin(pecas[k], comuns)] += (-1 if avanca else 1) * lado * o.t / 2 / (v @ v) * v
+                    if avanca:
+                        anda = -o.t / 2 * np.isin(pecas[k], comuns)
+                    else:                                   # os nós a menos de uma espessura acompanham, para nenhum elemento virar do avesso
+                        anda = np.clip((o.t - lado * ((nos[pecas[k]] - nos[comuns[0]]) @ o.normal)) / 2, 0.0, o.t / 2)
+                    r[k] += lado * anda[:, None] * v / (v @ v)
     return r
 
 

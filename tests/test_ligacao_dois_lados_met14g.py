@@ -67,7 +67,9 @@ def test_momentos_iguais_nao_cortam_o_painel_e_contrarios_somam():
     m = lambda v: (0.0, 0.0, 0.0, 0.0, v, 0.0)  # noqa: E731
     reacao, painel, rigidez = {}, {}, {}
     for outro in (30.0, 0.0, -30.0):
-        r = lm.calcular(lt.montar(_dois(lt.SOLDADA, lt.MESA, "HP 250 × 62,0", m(30.0), m(outro))))
+        p = _dois(lt.SOLDADA, lt.MESA, "HP 250 × 62,0", m(30.0), m(outro))
+        p.chanfro = p.outra.chanfro = 0.0                   # enrijecedor retangular: com o chanfro a malha dele não é simétrica (0,5 % na rigidez)
+        r = lm.calcular(lt.montar(p))
         c = r.casos[0]
         assert c.fator == 1.0
         topo = r.nos[:, 2] > max(x.origem[2] for x in r.ligacao.extremos if x.preso) - 1e-6

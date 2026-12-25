@@ -7,5 +7,5 @@
 **Oráculo** (`tests/test_tekla_inclinados.py`): volumes e cotas calculados à mão, e a ida e a volta com a leitura simulada.
 
 **Pendências**
-- Falta conferir no Tekla real (`tools/bench/tekla_inclinados.py`): a ponte em C# ainda não foi compilada com estas mudanças.
+- Falta conferir no Tekla real (`tools/bench/tekla_inclinados.py`): a ponte em C# foi só compilada, com as bibliotecas do Tekla 2025.
 - A laje nervurada de volta com o tipo dela virou a TK.3e.

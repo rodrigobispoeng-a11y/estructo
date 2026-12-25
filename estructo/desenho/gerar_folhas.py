@@ -29,9 +29,11 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("contencoes", "Armaduras de contenções"),
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
     ("pre_moldados", "Peças pré-moldadas (fôrma e armadura)"),      # PRE.4: só no edifício pré-moldado
+    ("metalicas", "Estrutura metálica (montagem e fabricação)"),    # MET.22: só no edifício metálico
     ("cortes", "Cortes do edifício"),                  # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
 )
 PRE_MOLDADOS = "pre_moldados"
+METALICAS = "metalicas"
 PERSPECTIVAS = "perspectivas"
 CORTES = "cortes"
 PROTENSAO = "protensao"
@@ -41,9 +43,11 @@ ROTULOS = dict(CATEGORIAS)
 
 
 def categorias_do_edificio(edificio) -> tuple:
-    """As `CATEGORIAS` que o edifício pode ter: as peças pré-moldadas, só no edifício pré-moldado (PRE.4)."""
-    from estructo.modelo.pre_moldado import e_pre_moldado
-    return tuple(c for c in CATEGORIAS if c[0] != PRE_MOLDADOS or e_pre_moldado(edificio))
+    """As `CATEGORIAS` que o edifício pode ter: as peças pré-moldadas, só no edifício pré-moldado (PRE.4), e a estrutura metálica, só no
+    metálico (MET.22)."""
+    from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
+    so_em = {PRE_MOLDADOS: e_pre_moldado, METALICAS: e_metalico}
+    return tuple(c for c in CATEGORIAS if c[0] not in so_em or so_em[c[0]](edificio))
 
 
 @dataclass
@@ -64,7 +68,7 @@ ETAPA_DO_CONTEUDO = {
     "Armação de fundações": "fundacoes", "Armação de pilares": "pilares", "Armação de vigas": "vigas",
     "Armação de lajes": "lajes", "Armação de lajes protendidas": PROTENSAO, "Armação de vigas protendidas": PROTENSAO,
     "Escadas e reservatórios": "escadas", "Perspectivas": PERSPECTIVAS, "Cortes": CORTES,
-    "Peças pré-moldadas": PRE_MOLDADOS,
+    "Peças pré-moldadas": PRE_MOLDADOS, "Estrutura metálica": METALICAS,
 }
 
 
@@ -553,7 +557,9 @@ def _com_campos(detalhe, campos: dict):
 # D-2615 (Eng. Rodrigo, 23/12/2026): os estribos das lajes numa planta separada das de flexão, na folha dela
 SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
                  "cisalhamento": " - arm. de cisalhamento",
-                 "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior"}      # SE.4b
+                 "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior",      # SE.4b
+                 "met_montagem": " - montagem", "met_ligacoes": " - bases e ligações", "met_conjuntos": " - conjuntos",      # MET.22
+                 "met_chapas": " - chapas e lista de material"}
 
 
 def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:

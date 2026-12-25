@@ -40,7 +40,7 @@ from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
 from estructo.modelo.barras_de_aco import PADRAO as PERFIL_PADRAO
-from estructo.modelo.pre_moldado import e_pre_moldado
+from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -5182,7 +5182,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
-                if chave == "pre_moldados" and not e_pre_moldado(e):       # PRE.4
+                if chave == "pre_moldados" and not e_pre_moldado(e) or chave == "metalicas" and not e_metalico(e):       # PRE.4, MET.22
                     continue
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
@@ -5349,7 +5349,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
                           tuple(f.status for f in e.folhas),
-                          e_pre_moldado(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
+                          e_pre_moldado(e), e_metalico(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
         return tuple(chave)
 
     def _e_variante(self, e) -> bool:
@@ -5730,12 +5730,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return resposta == QMessageBox.StandardButton.Yes
 
     def _em_edificio_metalico(self) -> bool:
-        from estructo.modelo.pre_moldado import e_metalico
         return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
 
     def _aplicar_tipo_de_estrutura(self) -> None:
         """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
-        from estructo.modelo.pre_moldado import e_metalico
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
         from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora

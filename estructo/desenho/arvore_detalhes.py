@@ -19,11 +19,12 @@ PASTA_DO_TIPO = {
     "armadura_escada": "escadas", "armadura_piscina": "contencoes", "forma_piscina": "contencoes",      # PS.5b: a piscina fica em Geotecnia
     "armadura_consolo": "pre_moldados", "armadura_calice": "pre_moldados",
     "forma_pre_moldado": "pre_moldados",                              # PRE.4
+    "estrutura_metalica": "metalicas",                                # MET.22
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
     "perspectiva": "desenhos", "corte_esquematico": "desenhos", "corte_edificio": "desenhos",
     "ampliado_formas": "desenhos", "ampliado_armaduras": "desenhos",      # chamada de detalhe (04/12/2026)
 }
-PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes", "pre_moldados")      # o resto é pasta do pavimento
+PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes", "pre_moldados", "metalicas")      # o resto é pasta do pavimento
 SEM_PAVIMENTO = "edificio"                                         # a seção Desenhos do edifício
 
 
@@ -130,8 +131,8 @@ def _preenche_vaos(folha) -> bool:
     """D-1546: só as folhas de vigas preenchem os vãos fora de ordem (pilares seguem a ordem crescente sem voltar,
     regra do Eng. Rodrigo de 08/12/2026)."""
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
-    # PRE.4: as peças pré-moldadas também, compridas como as vigas
-    return folha.conteudo.startswith((CONTEUDO_DA_PASTA["vigas"], CONTEUDO_DA_PASTA["pre_moldados"]))
+    # PRE.4 e MET.22: as peças pré-moldadas e as metálicas também, compridas como as vigas
+    return folha.conteudo.startswith((CONTEUDO_DA_PASTA["vigas"], CONTEUDO_DA_PASTA["pre_moldados"], CONTEUDO_DA_PASTA["metalicas"]))
 
 
 @dataclass

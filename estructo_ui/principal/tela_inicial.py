@@ -502,7 +502,7 @@ class TelaInicialMixin:
         edifício (pilares, fundações), pelo pavimento. None se não há."""
         nome = getattr(obj, "nome", "")
         for d in edificio.documentos:
-            if d.tipo == "forma_pre_moldado":        # PRE.4: a fôrma da peça não é a armadura do elemento
+            if d.tipo in ("forma_pre_moldado", "estrutura_metalica"):        # PRE.4, MET.22: a peça não é a armadura do elemento
                 continue
             if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
                     (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QVBoxLayout
 
-from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes, OpcaoNumerica
+from estructo_ui.barra_opcoes import BarraOpcoes, OpcaoNumerica, ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 
 
@@ -22,14 +22,15 @@ class JanelaInsercao(QDialog):
         self.barra = barra
         self.campos: dict[str, CampoNumerico | CampoEscolha] = {}
         coluna = QVBoxLayout(self)
-        aviso = QLabel("Dados do próximo elemento. A seção usada entra sozinha no catálogo de Seções do projeto, "
+        aviso = QLabel("Dados do próximo elemento. F2 e F4 seguem valendo na planta." if barra.de_aco else
+                       "Dados do próximo elemento. A seção usada entra sozinha no catálogo de Seções do projeto, "
                        "sem duplicar. F2 e F4 seguem valendo na planta.")
         aviso.setWordWrap(True)
         coluna.addWidget(aviso)
         self.aviso = aviso
         form = QFormLayout()
         from estructo.unidades import unidade_de_apresentacao
-        for opcao in OPCOES_DO_COMANDO[barra.comando]:
+        for opcao in barra.opcoes:
             origem = barra.campos[opcao.chave]
             if isinstance(opcao, OpcaoNumerica):
                 campo = CampoNumerico(opcao.grandeza, origem.valor(), unidade=unidade_de_apresentacao(opcao.grandeza, perfil),
@@ -43,6 +44,8 @@ class JanelaInsercao(QDialog):
         coluna.addLayout(form)
         if "secao" in self.campos and "b" in self.campos:
             self.campos["secao"].escolhaAlterada.connect(self._secao_escolhida)
+        if "familia" in self.campos:
+            ligar_familia(self.campos)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         botoes.accepted.connect(self.aceitar)
@@ -51,7 +54,7 @@ class JanelaInsercao(QDialog):
 
     def invalidos(self) -> list[str]:
         """Rótulos dos campos numéricos vazios ou fora do limite (a seção do catálogo é opcional)."""
-        rotulos = {o.chave: o.rotulo for o in OPCOES_DO_COMANDO[self.barra.comando]}
+        rotulos = {o.chave: o.rotulo for o in self.barra.opcoes}
         return [rotulos[c] for c, campo in self.campos.items()
                 if isinstance(campo, CampoNumerico) and (not campo.valido() or campo.valor() is None)]
 
@@ -76,6 +79,8 @@ class JanelaInsercao(QDialog):
                 continue
             destino = self.barra.campos[chave]
             destino.blockSignals(True)
+            if chave == "perfil":
+                destino.trocar_opcoes(campo._opcoes, campo.valor())
             destino.definir_valor(campo.valor())
             destino.blockSignals(False)
         if "secao" in self.campos and "b" in self.barra.campos:

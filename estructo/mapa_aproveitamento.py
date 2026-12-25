@@ -125,7 +125,25 @@ def montar(ctx) -> Mapa:
             elif g.chave in (rgp.SAPATAS, rgp.BLOCOS):
                 fracao = rr._fracao(el, 4 if g.chave == rgp.SAPATAS else 5)
             mapa.elementos[el.elemento_id] = Nota(el.situacao, fracao)
+    _perfis_de_aco(mapa, getattr(getattr(ctx, "resultado", None), "metalicas", None))
     return mapa
+
+
+def _perfis_de_aco(mapa: Mapa, metalicas) -> None:
+    """MET.21b: a verificação que governa em cada peça; o pilar por lance, a viga e a barra pelo pior trecho."""
+    por_elemento: dict[str, list] = {}
+    por_lance: dict[tuple, list] = {}
+    for p in getattr(metalicas, "perfis", ()):
+        nota = Nota(p.situacao, p.aproveitamento)
+        if p.lances:
+            for planta, oc in p.lances:
+                por_lance.setdefault((p.elemento_id, planta, str(oc)), []).append(nota)
+        else:
+            por_elemento.setdefault(p.elemento_id, []).append(nota)
+    for ident, notas in por_elemento.items():
+        mapa.elementos[ident] = pior(notas)
+    for (ident, planta, oc), notas in por_lance.items():
+        mapa.pilares.setdefault(ident, []).append((planta, oc, pior(notas)))
 
 
 def contar(notas, criterio: str) -> dict[str, int]:

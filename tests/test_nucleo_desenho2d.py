@@ -162,3 +162,27 @@ def test_a_planta_e_uma_aplicacao_do_nucleo(qtbot):
     # a planta sobrescreve o que Enquadrar mostra, as cores e o desenho, não o zoom
     assert vp.VistaPlanta._caixa_total is not VistaDesenho2D._caixa_total
     assert vp.VistaPlanta.zoom_em is VistaDesenho2D.zoom_em
+
+
+@pytest.mark.parametrize("tamanho", [(600, 401), (601, 400)])
+def test_o_arrasto_acompanha_o_mouse_sem_escorregar(editor, tamanho):
+    """IU.F167: muitos passos pequenos do mouse somam o mesmo caminho na tela. Oráculo: a soma dos passos, à mão (60
+    passos de (+2, −1) e a volta em passos de (−1, +1)). Antes, cada passo escorregava até 1 px por eixo."""
+    vista = editor
+    vista.resize(*tamanho)
+    vista.zoom_em(QPointF(120.0, 90.0), 2.0)
+    t = vista.canvas.viewportTransform()
+    x0, y0 = t.dx(), t.dy()
+    for _ in range(60):
+        vista.arrastar(2, -1)
+    t = vista.canvas.viewportTransform()
+    assert (t.dx() - x0, t.dy() - y0) == (120, -60)
+    for _ in range(60):
+        vista.arrastar(-1, 1)
+    t = vista.canvas.viewportTransform()
+    assert (t.dx() - x0, t.dy() - y0) == (60, 0)
+    # posição do mouse em fração de ponto (tela em 150 %): a fração não se perde
+    for _ in range(30):
+        vista.arrastar(1 / 3, 2 / 3)
+    t = vista.canvas.viewportTransform()
+    assert abs(t.dx() - x0 - 70) <= 1 and abs(t.dy() - y0 - 20) <= 1

@@ -1232,6 +1232,13 @@ def dividir_viga(edificio, id: str, posicao: float, nome_novo: str = ""):   # no
     return cmd.dividir_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
 
 
+@registrar("trocar_perfis", MODELAGEM, "Troca o perfil de aço de pilares, vigas e barras de uma vez. `trocas`: lista de {id, perfil, "
+           "pavimentos}; `perfil` é a designação do catálogo e `pavimentos` (opcional) os ids das plantas dos lances do pilar.")
+def trocar_perfis(edificio, trocas: list[dict]):
+    from estructo.modelo.barras_de_aco import trocar_perfis as trocar
+    return trocar(edificio, trocas)
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd

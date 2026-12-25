@@ -22,7 +22,7 @@ from estructo_ui.tema.qt import pintar
 MARGEM = 10
 DICAS = {
     ma.APROVEITAMENTO: "A maior razão entre a solicitação e o limite de cada elemento: flexão composta no lance do pilar; cortante, "
-                       "torção e flecha na viga; tensão no solo na sapata; carga na estaca no bloco. No 3D, cada lance de "
+                       "torção e flecha na viga; tensão no solo na sapata; carga na estaca no bloco; a verificação que governa no perfil de aço. No 3D, cada lance de "
                        "pilar conta um. Lajes e os outros "
                        "elementos não têm uma razão única e ficam em «Sem aproveitamento».",
     ma.SITUACAO: "A situação de cada elemento no último processamento, a mesma dos Relatórios.",

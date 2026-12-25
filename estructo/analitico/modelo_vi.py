@@ -32,6 +32,7 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
+from estructo.analitico import escadas_no_portico as ep
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import grelha as gr
 from estructo.analitico import pilar_em_faixas as pf
@@ -976,12 +977,12 @@ def _viga_da_linha(g: ct.AnalysisSnapshot, no: str, viga_do_no: dict) -> tuple |
 
 def _secao_do_pilar(pilar) -> list[tuple[float, float]]:
     """Contorno da seção do primeiro lance (m, global), ou [] se o pilar não tem lance."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     lances = getattr(pilar, "lances", None) or []
     if not lances:
         return []
     try:
-        return [(float(x), float(y)) for x, y in contorno_do_pilar(pilar, lances[0])]
+        return [(float(x), float(y)) for x, y in caixa_do_pilar(pilar, lances[0])]
     except Exception:                                   # noqa: BLE001 (seção sem contorno: fica o raio)
         return []
 
@@ -1137,7 +1138,7 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     TQS). `faces`: [(nó da grelha, nó do pórtico, origem do elo)]."""
     from estructo.analitico.portico import fator_p1_superelemento
     from estructo.geometria import poligonos as pg
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo import pavimento_tipo as pt
     from estructo.normas import materiais_6118 as m6118
 
@@ -1155,7 +1156,7 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     lance = p.lance(pav)
     if lance is None:
         return None
-    poli = contorno_do_pilar(p, lance, topo=True)
+    poli = caixa_do_pilar(p, lance, topo=True)
     lado_x, lado_y = (max(q[e] for q in poli) - min(q[e] for q in poli) for e in (0, 1))
     circular = getattr(p, "forma", "") == "Circular"      # VI.11e6c: a mesma regra, com o I do círculo (P3 e P11, D-2593)
     if not circular and (len(poli) != 4 or abs(abs(pg.area(poli)) - lado_x * lado_y) > 1e-6):
@@ -1483,6 +1484,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             for k in sorted(set(dentro)):
                 m.elo(base, k, orig, "vi_base_nasce_laje")
 
+    por_grelha = {chave: mapa for chave, mapa in (mapas or {}).items() if isinstance(chave, tuple)}
+    escadas = ep.incorporar(projeto, edificio, m, grelhas, por_grelha, lambda nome: _criterio(projeto, edificio, nome)) \
+        if mapas is not None else None                      # D-2936
     m.dividir_vigas()
     if _criterio(projeto, edificio, "portico_vi_transicao_no_do_superelemento") >= 0.5:   # D-2440
         n_trans = m.transicao_no_do_superelemento(edificio)
@@ -1493,6 +1497,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         m.faces_no_apoio_da_viga()
     if mapas is not None:
         mapas["_pedacos_laje"] = dict(m.pedacos_laje)
+        mapas["_escadas"] = escadas
     barras = tuple(m.barras) + tuple(m.novas)
     for ident, ativos in _giros_sem_rigidez(m.nos, barras, m.vinculos, set(m.nos) - nos_do_portico).items():
         m.nos[ident] = replace(m.nos[ident], gl_ativos=ativos)
@@ -1557,6 +1562,12 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
     mapas: dict = {}
     vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas, _hash=False)
     casos = {c.id for c in vi.casos}
+    escadas = mapas["_escadas"]                              # D-2936: a escada no pórtico leva a carga nas barras dela
+    if escadas["lances"]:
+        vi = ep.sem_as_pontas(vi, escadas["lances"])
+        entradas = [(*e[:3], ep.sem_as_pontas(e[3], escadas["lances"])) for e in entradas]
+        grelhas = [g if isinstance(g, tuple) else ep.sem_as_pontas(g, escadas["lances"]) for g in grelhas]
+        vi = replace(vi, cargas=(*vi.cargas, *ep.cargas(projeto, edificio, escadas, casos)))
     q, cc, nod, eng = list(vi.cargas), list(vi.cargas_concentradas), list(vi.cargas_nodais), list(vi.engastamentos)
     imp = list(vi.deformacoes_impostas)
     for pav, k, nivel, g in entradas:
@@ -1607,7 +1618,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
     # PG.60: os passos intermediários sem o hash (`hash=""` desde `incorporar_lajes`); sai um só, o do pórtico pronto
     t = tr.transferir(vi, grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
-                           "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "
+                           "pórtico com as cargas delas (ADR-0016); parede, ou escada que não entra nele, chega à viga do "
                            "pórtico como carga distribuída no trecho exato (D-184)")
     diagnosticos = tuple(sorted({d for d in t.portico.diagnosticos if d.codigo != "K4-LAJES-PORTICO"} | {aviso},
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))

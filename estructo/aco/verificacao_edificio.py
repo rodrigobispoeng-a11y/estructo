@@ -990,8 +990,9 @@ class Verificador:
             antes, depois = secao(p.perfil), secao(perfil)
             fator = antes.ix / depois.ix if not getattr(p.elemento, "angulo", 0.0) or p.tipo == "Viga" else \
                 max(antes.ix / depois.ix, antes.iy / depois.iy)
-            if p.continua is not None and (de := self._extremo(p)) != (para := self._extremo(replace(p, perfil=perfil))):
-                fator = max(fator, secao(de).ix / secao(para).ix)
+            if p.continua is not None:                       # a linha toda pela razão pior: o vão extremo pode não ter mudado
+                de, para = (secao(self._extremo(q)) for q in (p, replace(p, perfil=perfil)))
+                fator = max(fator, de.ix / para.ix, de.iy / para.iy if getattr(p.elemento, "angulo", 0.0) else 0.0)
             p = replace(p, perfil=perfil)
         return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
 
@@ -1114,9 +1115,9 @@ class Verificador:
         esf = np.abs(self._esforcos(k))
         partes = [(secao(perfil), esf)]
         if p.continua is not None:
-            x = self._estacoes[k][1]
-            so_um = te.fora_do_transpasse(p.continua, x)
-            partes = [(secao(n), esf[:, so_um & (x >= a) & (x <= b)]) for a, b, n in bm.pecas_da_linha(p.elemento, perfil)]
+            x, pecas = self._estacoes[k][1], bm.pecas_da_linha(p.elemento, perfil)
+            fins, inicios = [0.0, *(b for _a, b, _n in pecas[:-1])], [*(a for a, _b, _n in pecas[1:]), p.L]      # onde cada perfil trabalha sozinho
+            partes = [(secao(n), esf[:, (x >= a - 1e-6) & (x <= b + 1e-6)]) for a, b, (_i, _j, n) in zip(fins, inicios, pecas)]
         teto = aco.fy / do.GAMA * 1e3
         return any(max(e[..., 4].max(initial=0.0) / (s.wx * teto), e[..., 5].max(initial=0.0) / (s.wy * teto)) > limite + 1e-6 for s, e in partes)
 

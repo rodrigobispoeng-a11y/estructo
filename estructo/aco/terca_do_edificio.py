@@ -242,8 +242,3 @@ def flechas(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, w: np.nd
 def _acima(m: float) -> float:
     """Arredonda para cima (kN·m), para reaproveitar a conta da seção efetiva."""
     return math.ceil(m * 20 - 1e-9) / 20
-
-
-def fora_do_transpasse(c: Continua, x: np.ndarray) -> np.ndarray:
-    """Estações com um perfil só."""
-    return ~np.any([(x > a - antes) & (x < a + depois) for a, antes, depois in c.transpasses], axis=0)

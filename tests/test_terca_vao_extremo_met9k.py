@@ -130,6 +130,17 @@ def test_troca_do_perfil_com_o_extremo_grosso():
     assert any("Vãos extremos em Ue 250 × 85 × 25 × 4,75" in a for a in v.peca(k, "Ue 250 × 85 × 25 × 2,00").avisos)
 
 
+@pytest.mark.parametrize("de, para", [("Ue 200 × 75 × 20 × 2,00", "Ue 200 × 75 × 25 × 4,25"), ("Ue 200 × 75 × 25 × 4,25", "Ue 200 × 75 × 20 × 2,00")])
+def test_flecha_estimada_na_troca_nao_fica_abaixo_da_do_portico(de, para):
+    """Só o perfil interno muda: a flecha com os esforços de antes não pode ficar abaixo da do pórtico refeito."""
+    def verificador(nome):
+        p, e, t = _sobre_postes(TRES, permanente=0.15, variavel=0.90, perfil=nome, chapa_extremo=4.75)
+        v = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
+        return v, next(i for i, q in enumerate(v.pecas) if q.elemento.id == t.id)
+    (v, k), (refeito, j) = verificador(de), verificador(para)
+    assert _de(v.peca(k, para), "Flecha").aproveitamento >= 0.99 * _de(refeito.peca(j), "Flecha").aproveitamento
+
+
 def test_otimizar_soma_o_peso_dos_dois_perfis():
     p, e, t = _sobre_postes(TRES, permanente=0.15, variavel=0.60, chapa_extremo=4.75)
     g, = tp.otimizar(p, e, ids=[t.id]).grupos

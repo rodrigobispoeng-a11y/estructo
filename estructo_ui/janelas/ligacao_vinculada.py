@@ -254,6 +254,8 @@ class LigacaoVinculada(QObject):
                              f"{s.nome}: {s.motivo}.")
             except (il.NaoVaiAo3D, LigacaoInvalida) as erro:
                 texto.append(f"<b>Não vai ao 3D:</b> {erro}.")
+        if y is not None and "outra" in y.entrada:
+            texto.append("As vigas dos dois lados do pilar estão na mesma conta, com um detalhe só.")
         if self._dois_lados:
             texto.append("Há viga do outro lado do pilar fora desta conta: o painel da alma do pilar com os dois momentos juntos fica para conferir à parte.")
         if self.mensagem:

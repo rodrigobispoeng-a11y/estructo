@@ -1,6 +1,8 @@
 """Catálogos comerciais de perfis de aço (N.8, D-2711): U laminado, W, HP e cantoneira de abas iguais da Gerdau; U simples
 e U enrijecido (Ue) dobrados da série da NBR 6355. Só geometria e massa, sem cálculo estrutural e sem Qt.
 
+MET.2: soldados CS, CVS e VS da NBR 5884 e tubos quadrados, retangulares e circulares.
+
 Origem (consultada em 24/12/2026):
 - W e HP: catálogo Gerdau de perfis estruturais, tabela de bitolas (api.aecweb.com.br, catalogo-gerdau-perfis-estruturais),
   conferido com a tabela de fabricadoprojeto.com.br.
@@ -8,6 +10,10 @@ Origem (consultada em 24/12/2026):
   O U 3" × 7,44 sai lá com mesa de 35,05 mm, que não fecha com a área publicada; aqui vale 38,05 mm, que fecha.
 - Cantoneira: fabricadoprojeto.com.br, conferida com metalica.com.br (a tabela da Gerdau não se deixou ler inteira). A de
   5" × 7/16" ficou fora: a massa e a área publicadas não combinam.
+- CS, CVS e VS: séries da NBR 5884, conferidas uma a uma com o catálogo do TQS instalado no escritório; a massa é a das
+  três chapas, sem o cordão de solda.
+- Tubos: Tabela Técnica de Produtos da Tuper (2021), nas bitolas estruturais e em dez espessuras. Nos quadrados e retangulares
+  a tabela traz a massa do tubo redondo de que eles são formados, até 7 % acima da seção acabada.
 - U dobrado: catálogo Marcegaglia do Brasil (setembro de 2020) e solucoesmagis.com; Ue: fabricadoprojeto.com.br.
 
 As mesas do U laminado são inclinadas de fábrica e aqui têm espessura constante; os cantos saem vivos, sem os raios de
@@ -15,12 +21,16 @@ laminação e de dobra. A massa é sempre a publicada, nunca a do desenho.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 
 U_LAMINADO, U_DOBRADO, UE_DOBRADO = "U laminado Gerdau", "U simples dobrado", "U enrijecido dobrado (Ue)"
 W_HP, CANTONEIRA = "W e HP Gerdau", "Cantoneira Gerdau"
-FAMILIAS = (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP, CANTONEIRA)
+SOLDADO = {"CS": "CS soldado", "CVS": "CVS soldado", "VS": "VS soldado"}
+TUBO_RETANGULAR, TUBO_CIRCULAR = "Tubo quadrado e retangular", "Tubo circular"
+FAMILIAS = (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP, CANTONEIRA)            # as que as listas dos paramétricos oferecem
+FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR)
 
 # bitola, massa (kg/m), d, bf, tw, tf (mm), área (cm²)
 _W_HP = """\
@@ -114,10 +124,94 @@ _UE_DOBRADO = """\
 250 100 25: 2,65 10,04 3,00 11,31 3,35 12,57 3,75 13,99 4,25 15,75 4,75 17,48 |
 300 85 25: 2,00 7,96 2,25 8,92 2,65 10,45 3,00 11,78 3,35 13,10 3,75 14,58 4,25 16,42 4,75 18,22 6,30 23,67 |
 300 100 25: 2,65 11,08 3,00 12,49 3,35 13,88 3,75 15,46 4,25 17,42 4,75 19,34"""
+# soldados da NBR 5884, d e bf (mm): grupos separados por vírgula, cada um com tw e depois as espessuras de mesa (mm)
+_SOLDADOS = {}
+_SOLDADOS["CS"] = """\
+150 150: 6.3 8 9.5, 8 9.5 12.5 16 | 200 200: 6.3 9.5, 8 9.5 12.5 16 |
+250 250: 6.3 8 9.5, 8 9.5 12.5 16, 9.5 12.5 16 19, 12.5 16 19 22.4 |
+300 300: 8 9.5 12.5 16, 9.5 16 19, 12.5 16 19 22.4, 16 19 22.4 25 |
+350 350: 8 12.5 16, 9.5 12.5 16 19, 12.5 16 19 22.4, 16 19 22.4 25, 19 25 31.5 |
+400 400: 9.5 12.5 16 19, 12.5 16 19 22.4, 16 19 22.4 25, 19 25 31.5 |
+450 450: 9.5 16 19 22.4, 12.5 16 19 22.4 25, 16 22.4 25, 19 25 31.5 37.5, 22.4 31.5 37.5 |
+500 500: 12.5 16 19 22.4, 16 19 22.4 25, 19 25 31.5, 22.4 31.5 37.5, 25 31.5 37.5 |
+550 550: 16 19 22.4 25, 19 22.4 25 31.5 37.5, 22.4 31.5 37.5, 25 31.5 37.5, 31.5 37.5 44.5 |
+600 600: 16 19 22.4 25, 19 22.4 25 31.5 37.5, 22.4 25 31.5 37.5, 25 31.5 37.5, 31.5 37.5 44.5 |
+650 650: 16 22.4 25 31.5, 19 22.4 25 31.5 37.5, 22.4 25 31.5 37.5, 25 31.5 37.5, 31.5 37.5 44.5"""
+_SOLDADOS["CVS"] = """\
+150 120: 6.3 8 9.5 | 200 140: 4.8 6.3 8 9.5, 6.3 8 9.5 12.5, 8 12.5 16 |
+250 170: 4.8 8, 6.3 8, 8 9.5 12.5 16, 12.5 16 19 | 300 200: 8 9.5 12.5 16, 9.5 16 19, 12.5 19 22.4 |
+300 250: 8 9.5 12.5 16, 9.5 16 19, 12.5 19 22.4 | 350 250: 9.5 12.5 16 19, 12.5 19 22.4 25, 16 25 |
+400 300: 8 12.5, 9.5 12.5 16 19, 12.5 19 22.4 25, 16 25 |
+450 300: 12.5 16 19, 16 19 22.4 25, 19 25 31.5, 22.4 25 31.5 |
+500 350: 9.5 16, 12.5 16 19, 16 19 22.4 25, 19 25 31.5, 22.4 25 31.5 37.5 44.5, 25 31.5 |
+550 400: 16 19 22.4 25, 19 25 31.5, 22.4 25 31.5 37.5 44.5, 25 31.5 37.5 44.5 |
+600 400: 12.5 16, 16 19 22.4 25, 19 25 31.5, 22.4 31.5 37.5 44.5, 25 37.5 |
+650 450: 16 19 22.4 25, 19 25 31.5 37.5, 22.4 25 31.5 37.5 44.5, 25 50 | 700 500: 12.5 19, 16 19 25 31.5, 19 25 31.5 |
+750 500: 16 25 31.5, 19 25 31.5 | 800 550: 16 22.4 25 31.5, 19 25 31.5 | 850 600: 16 25 31.5, 19 25 31.5 |
+900 600: 16 25 31.5, 19 25 31.5 | 950 650: 16 25 31.5, 19 25 31.5 | 1000 700: 16 25 31.5, 19 25 31.5"""
+_SOLDADOS["VS"] = """\
+150 100: 4.8 6.3 8 9.5, 6.3 8 9.5 | 200 120: 4.8 6.3 8 9.5 | 200 130: 4.8 6.3 8 9.5 | 250 120: 4.8 6.3 8 9.5 |
+250 140: 4.8 6.3 8 9.5 | 250 160: 4.8 6.3 8 9.5 | 300 120: 4.8 6.3 8 9.5 | 300 140: 4.8 6.3 8 9.5 |
+300 160: 4.8 6.3 8 9.5 | 300 180: 4.8 8 9.5 12.5 | 350 140: 4.8 6.3 8 9.5 | 350 160: 4.8 6.3 8 9.5 |
+350 180: 4.8 6.3 8 9.5 | 350 200: 4.8 8 9.5 12.5 | 400 140: 4.8 6.3 8 9.5 | 400 160: 4.8 6.3 8 9.5 |
+400 180: 4.8 6.3 8 9.5 | 400 200: 4.8 8 9.5 12.5 | 450 200: 6.3 9.5 12.5 16 19 | 450 250: 6.3 9.5 12.5 16 19 |
+500 250: 6.3 9.5 12.5 16 19 | 550 250: 6.3 9.5 12.5 16 19 | 600 300: 8 9.5 12.5 16 19 22.4 25 |
+650 300: 8 9.5 12.5 16 19 22.4 25 | 700 320: 8 12.5 16 19 22.4 25 | 750 320: 8 12.5 16 19 22.4 25 |
+800 320: 8 12.5 16 19 22.4 25 | 850 350: 8 12.5 16 19 22.4 25 | 900 350: 8 12.5 16 19 22.4 25 |
+950 350: 8 12.5 16 19 22.4 25 | 1000 400: 8 12.5 16 19 22.4 25 | 1100 400: 9.5 12.5 16 19 22.4 25 |
+1200 450: 9.5 16 19 22.4 25 31.5 | 1300 450: 12.5 16 19 22.4 25 31.5 | 1400 500: 12.5 16 19 22.4 25 31.5 37.5 44.5 |
+1500 500: 12.5 16 19 22.4 25 31.5 37.5 44.5 | 1600 500: 12.5 22.4 25 31.5 37.5 44.5 |
+1700 500: 12.5 22.4 25 31.5 37.5 44.5 | 1800 500: 12.5 22.4 25 31.5 37.5 44.5, 16 31.5 37.5 44.5 |
+1900 500: 16 25 31.5 37.5 44.5 | 2000 550: 16 25 31.5 37.5 44.5"""
+# tubos quadrados e retangulares, bf e d (mm): espessura (mm) e massa do tubo de origem (kg/m), aos pares
+_TUBO_RETANGULAR = """\
+50 50: 2 2.99 2.65 3.89 3 4.37 3.75 5.35 4.75 6.60 6.3 8.38 |
+60 60: 2 3.62 2.65 4.72 3 5.31 3.75 6.53 4.75 8.09 6.3 10.36 |
+70 70: 2 4.24 2.65 5.56 3 6.25 3.75 7.71 4.75 9.58 6.3 12.33 |
+80 80: 2 4.87 2.65 6.39 3 7.19 3.75 8.88 4.75 11.07 6.3 14.31 |
+90 90: 2 5.50 2.65 7.22 3 8.13 3.75 10.06 4.75 12.56 6.3 16.29 |
+100 100: 2 6.13 2.65 8.05 3 9.08 3.75 11.24 4.75 14.05 6.3 18.27 8 23.48 |
+120 120: 3.75 13.75 4.75 17.29 6.3 22.70 8 28.49 9.5 33.48 |
+150 150: 3.75 17.27 4.75 21.76 6.3 28.62 8 36.00 9.5 42.40 12.5 51.57 16 64.63 |
+180 180: 4.75 26.22 6.3 34.54 8 43.52 9.5 51.33 12.5 63.68 16 80.14 |
+200 200: 4.75 29.20 6.3 38.48 8 48.53 9.5 57.28 12.5 74.44 16 93.91 |
+220 220: 4.75 32.17 6.3 42.43 8 53.54 9.5 63.23 12.5 79.68 16 100.61 |
+250 250: 6.3 47.96 8 60.56 9.5 71.57 12.5 93.25 16 117.97 | 40 60: 2 2.99 2.65 3.89 3 4.37 3.75 5.35 4.75 6.60 |
+40 80: 2 3.62 2.65 4.72 3 5.31 3.75 6.53 4.75 8.09 | 50 80: 2 3.93 2.65 5.14 3 5.78 3.75 7.12 4.75 8.83 6.3 11.34 |
+50 100: 2 4.56 2.65 5.97 3 6.72 3.75 8.29 4.75 10.33 6.3 13.32 |
+60 120: 2 5.50 2.65 7.22 3 8.13 3.75 10.06 4.75 12.56 6.3 16.29 |
+80 120: 2 6.13 2.65 8.05 3 9.08 3.75 11.24 4.75 14.05 6.3 18.27 |
+50 150: 2 6.13 2.65 8.05 3 9.08 3.75 11.24 4.75 14.05 6.3 18.27 |
+100 150: 3.75 14.33 4.75 18.04 6.3 23.68 8 29.74 9.5 34.96 |
+80 160: 3.75 13.75 4.75 17.29 6.3 22.70 8 28.49 9.5 33.48 |
+100 200: 3.75 17.27 4.75 21.76 6.3 28.62 8 36.00 9.5 42.40 12.5 51.57 16 64.63 |
+150 200: 3.75 19.91 4.75 25.11 6.3 33.06 8 41.65 9.5 49.10 |
+100 250: 3.75 19.91 4.75 25.11 6.3 33.06 8 41.65 9.5 49.10 12.5 59.34 16 74.57 |
+150 250: 4.75 29.20 6.3 38.48 8 48.53 9.5 57.28 12.5 74.44 16 93.91 |
+200 250: 6.3 42.43 8 53.54 9.5 63.23 12.5 80.30 16 101.40 |
+100 300: 4.75 29.20 6.3 38.48 8 48.53 9.5 57.28 12.5 73.83 16 93.12 |
+150 300: 6.3 42.43 8 53.54 9.5 63.23 12.5 80.30 16 101.40 | 200 300: 6.3 47.96 8 60.56 9.5 71.57"""
+# tubos circulares, diâmetro (mm): espessura (mm) e massa (kg/m), aos pares
+_TUBO_CIRCULAR = """\
+33.70: 2 1.56 2.65 2.03 3 2.27 3.75 2.77 4.75 3.39 | 42.20: 2 1.98 2.65 2.58 3 2.90 3.75 3.56 4.75 4.39 |
+48.30: 2 2.28 2.65 2.98 3 3.35 3.75 4.12 4.75 5.10 | 60.30: 2 2.88 2.65 3.77 3 4.24 3.75 5.23 4.75 6.51 6.3 8.39 |
+73.00: 2 3.50 2.65 4.60 3 5.18 3.75 6.40 4.75 8.00 6.3 10.36 |
+76.20: 2 3.66 2.65 4.81 3 5.42 3.75 6.70 4.75 8.37 6.3 10.86 |
+88.90: 2 4.29 2.65 5.64 3 6.36 3.75 7.87 4.75 9.86 6.3 12.83 |
+101.60: 2 4.91 2.65 6.47 3 7.29 3.75 9.05 4.75 11.35 6.3 14.81 |
+114.30: 2 5.54 2.65 7.30 3 8.23 3.75 10.22 4.75 12.83 6.3 16.78 |
+127.00: 2 6.17 2.65 8.13 3 9.17 3.75 11.40 4.75 14.32 6.3 18.75 8 23.48 9.5 27.53 |
+141.30: 3.75 12.72 4.75 15.99 6.3 20.97 8 26.30 9.5 30.88 |
+168.30: 3.75 15.22 4.75 19.16 6.3 25.17 8 31.62 9.5 37.20 12.5 48.03 16 60.09 |
+219.10: 3.75 19.91 4.75 25.11 6.3 33.06 8 41.65 9.5 49.10 12.5 63.68 16 80.14 |
+273.00: 4.75 31.42 6.3 41.43 8 52.28 9.5 61.73 12.5 80.30 16 101.40 |
+323.80: 6.3 49.33 8 62.30 9.5 73.63 12.5 95.96 16 121.45"""
+
 
 @dataclass(frozen=True)
 class Perfil:
-    """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue" ou "L" (na cantoneira h = b = aba). `area` em cm², a
+    """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue", "L" (na cantoneira h = b = aba),
+    "TR" (tubo quadrado ou retangular) ou "TC" (circular, h = b = diâmetro). `area` em cm², a
     publicada (0 = a fonte só traz a massa)."""
     nome: str
     familia: str
@@ -137,6 +231,36 @@ def _n(texto: str) -> float:
 
 def _linhas(tabela: str) -> list[str]:
     return [t.strip() for t in tabela.split("|")]
+
+
+def _v(valor: str) -> str:
+    """Duas casas com vírgula, como nos outros nomes do catálogo."""
+    return f"{_n(valor):.2f}".replace(".", ",")
+
+
+# a designação arredonda a massa; nestes ela não é o arredondamento da massa das três chapas (d, bf, tw, tf: designação)
+_DESIGNACAO = {(500, 500, 12.5, 19): 195, (200, 140, 4.8, 8): 24, (250, 160, 4.8, 9.5): 32, (350, 140, 4.8, 6.3): 26,
+               (350, 160, 4.8, 6.3): 28, (350, 180, 4.8, 6.3): 30, (400, 160, 4.8, 8): 34, (400, 200, 4.8, 8): 39,
+               (650, 300, 8, 22.4): 143}
+
+
+def _soldados() -> list[Perfil]:
+    lista = []
+    for serie, tabela in _SOLDADOS.items():
+        achados = []
+        for linha in _linhas(tabela):
+            medidas, grupos = linha.split(": ")
+            d, b = map(float, medidas.split())
+            for grupo in grupos.split(", "):
+                tw, *mesas = map(float, grupo.split())
+                for tf in mesas:
+                    massa = 0.00785 * (2 * b * tf + (d - 2 * tf) * tw)
+                    achados.append((f"{serie} {d:g} × {_DESIGNACAO.get((d, b, tw, tf), round(massa))}", d, b, tw, tf, massa))
+        nomes = [a[0] for a in achados]
+        # a série VS repete a designação com larguras diferentes (VS 300 × 28 tem bf 120 e 140)
+        lista += [Perfil(n if nomes.count(n) == 1 else f"{n} (bf {b:g})", SOLDADO[serie], "I", d, b, tw, tf, round(massa, 1))
+                  for n, d, b, tw, tf, massa in achados]
+    return lista
 
 
 @lru_cache(maxsize=1)
@@ -164,6 +288,19 @@ def catalogo() -> dict[str, Perfil]:
     for linha in _linhas(_CANTONEIRA):
         aba, esp, b, t, massa, area = linha.split()
         lista.append(Perfil(f"L {aba} × {esp}", CANTONEIRA, "L", _n(b), _n(b), _n(t), _n(t), _n(massa), area=_n(area)))
+    lista += _soldados()
+    for linha in _linhas(_TUBO_RETANGULAR):
+        medidas, pares = linha.split(": ")
+        b, h = map(_n, medidas.split())
+        pares = pares.split()
+        nome = f"TQ {h:g}" if h == b else f"TR {h:g} × {b:g}"
+        lista += [Perfil(f"{nome} × {_v(t)}", TUBO_RETANGULAR, "TR", h, b, _n(t), _n(t), _n(m))
+                  for t, m in zip(pares[::2], pares[1::2])]
+    for linha in _linhas(_TUBO_CIRCULAR):
+        d, pares = linha.split(": ")
+        pares = pares.split()
+        lista += [Perfil(f"TC {_v(d)} × {_v(t)}", TUBO_CIRCULAR, "TC", _n(d), _n(d), _n(t), _n(t), _n(m))
+                  for t, m in zip(pares[::2], pares[1::2])]
     return {p.nome: p for p in lista}
 
 
@@ -194,18 +331,26 @@ def retangulos(p: Perfil) -> list[tuple[float, float, float, float]]:
     """As chapas da seção em m, (x0, x1, y0, y1), sobrepostas nos cantos. Alma vertical, centro da caixa na origem; o U abre
     para +x e a cantoneira tem o canto embaixo, à esquerda."""
     x, y, tw, tf, d = p.b / 2000, p.h / 2000, p.tw / 1000, p.tf / 1000, p.enrijecedor / 1000
+    if p.forma == "TC":
+        raise ValueError("o tubo circular não é soma de retângulos: use `contorno` e `vazio`")
     if p.forma == "L":
         return [(-x, -x + tw, -y, y), (-x, x, -y, -y + tf)]
     alma = (-tw / 2, tw / 2, -y, y) if p.forma == "I" else (-x, -x + tw, -y, y)
     r = [alma, (-x, x, -y, -y + tf), (-x, x, y - tf, y)]
+    if p.forma == "TR":
+        return r + [(x - tw, x, -y, y)]
     return r + ([(x - tw, x, -y, -y + d), (x - tw, x, y - d, y)] if p.forma == "Ue" else [])
 
 
 def contorno(p: Perfil) -> list[tuple[float, float]]:
-    """Contorno anti-horário da seção (m), na posição de `retangulos`."""
+    """Contorno anti-horário da seção (m), na posição de `retangulos`. Nos tubos é o de fora: o furo está em `vazio`."""
     x, y, tw, tf, d = p.b / 2000, p.h / 2000, p.tw / 1000, p.tf / 1000, p.enrijecedor / 1000
     if p.forma == "L":
         return [(-x, -y), (x, -y), (x, -y + tf), (-x + tw, -y + tf), (-x + tw, y), (-x, y)]
+    if p.forma == "TC":
+        return _circulo(x)
+    if p.forma == "TR":
+        return [(-x, -y), (x, -y), (x, y), (-x, y)]
     if p.forma == "I":
         a = tw / 2
         return [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf),
@@ -215,3 +360,13 @@ def contorno(p: Perfil) -> list[tuple[float, float]]:
         return [(-x, -y), (x, -y), (x, -y + tf), (i, -y + tf), (i, y - tf), (x, y - tf), (x, y), (-x, y)]
     return [(-x, -y), (x, -y), (x, -y + d), (x - tw, -y + d), (x - tw, -y + tf), (i, -y + tf), (i, y - tf),
             (x - tw, y - tf), (x - tw, y - d), (x, y - d), (x, y), (-x, y)]
+
+
+def _circulo(raio: float, lados: int = 48) -> list[tuple[float, float]]:
+    return [(raio * math.cos(2 * math.pi * k / lados), raio * math.sin(2 * math.pi * k / lados)) for k in range(lados)]
+
+
+def vazio(p: Perfil) -> list[tuple[float, float]]:
+    """Contorno anti-horário do furo dos tubos (m); vazio nas seções abertas."""
+    x, y = p.b / 2000 - p.tw / 1000, p.h / 2000 - p.tf / 1000
+    return _circulo(x) if p.forma == "TC" else [(-x, -y), (x, -y), (x, y), (-x, y)] if p.forma == "TR" else []

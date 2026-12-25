@@ -10,8 +10,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 - [ ] MET.1 Fichas da NBR 8800:2024 (com a correção de 2025, D-3040) e da NBR 14762:2010, por item, com o que mudou da NBR 8800:2008. Fórmula e
   número do item, sem texto da norma
-- [ ] MET.2 Propriedades da seção: áreas, inércias, módulos elástico e plástico, torção, empenamento e centro de cisalhamento, para I, U, Ue, L, Z,
-  cartola e tubos; catálogos de soldados CS, CVS e VS e tubulares (D-3043). Pronto com as tabelas do TQS e dos fabricantes conferidas
+- [x] MET.2 Propriedades da seção (`estructo/aco/secoes.py`): áreas, inércias, módulos elástico e plástico, torção, empenamento e centro de
+  cisalhamento, para I, U, Ue, L, T e tubos, e de qualquer linha média aberta (`parede_fina.py`), que atende Z e cartola; catálogos de
+  soldados CS, CVS e VS e de tubos (D-3043). 85 perfis W e HP conferidos com o catálogo do TQS
 
 **B. Laminados e soldados, barra isolada (NBR 8800)**
 

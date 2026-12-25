@@ -410,3 +410,112 @@ def test_comando_na_ribbon_do_edificio_metalico():
     from estructo_ui.ferramentas_metalicas import SO_NO_METALICO
     from estructo_ui.principal.acoes_etapas import e02_modelo
     assert "metalica.exportar_cnc" in SO_NO_METALICO and "metalica.exportar_cnc" in Path(e02_modelo.__file__).read_text(encoding="utf-8")
+
+
+# --- achados da revisão -------------------------------------------------------------------------------------------------
+def _arredondada(nome, r):
+    """A seção com os cantos salientes arredondados, como a de um IFC de fabricação."""
+    g = _secao(nome)
+    return g.buffer(-r / 2).buffer(r / 2 + r / 2, quad_segs=6).buffer(-r / 2)
+
+
+@pytest.mark.parametrize("nome,faces", [("TS203", {"v": 203, "o": 102, "u": 102, "h": 203}), ("L102", {"v": 101.6, "u": 76.2}),
+                                        ("U203", {"v": 203.2, "o": 57.4, "u": 57.4})])
+def test_canto_arredondado_nao_encolhe_a_face_nem_vira_chanfro(nome, faces):
+    secao = _arredondada(nome, 4.0)
+    corpo, vazios = _corpo((secao, _reto(0), lambda y, z: 1000 + T5 * y))
+    p, avisos = cp.do_perfil("X", nome, "A36", corpo, [], vazios)
+    assert avisos == []
+    for c in p.contornos:
+        ys = [q.y for q in c.pontos]
+        assert (min(ys), max(ys)) == pytest.approx((0, faces[c.face]), abs=0.02), c.face
+        # a inclinação da ponta continua: na alma, sem chanfro; na mesa, 11,31°
+        assert {round(abs(q.chanfro[0]), 0) for q in c.pontos} <= ({0} if c.face in "vh" else {0, 11})
+    v = next(c for c in p.contornos if c.face == "v")
+    h = faces["v"]
+    assert max(q.x for q in v.pontos) == pytest.approx(1000 + T5 * h, abs=0.05) and p.angulos[1] == pytest.approx(-11.31, abs=0.02)
+
+
+def test_chanfro_parcial_na_mesa():
+    """Mesa de 5,3 mm com 45° até sobrar um nariz de 2 mm: 3,3 mm de altura, contados da superfície de dentro."""
+    w = _secao(W)
+    mesa = lambda y, z: 1000 - max(0.0, y - (251 - 3.3))
+    baixo = w.intersection(box(-FORA, -FORA, FORA, 251 - 3.3))
+    topo = w.intersection(box(-FORA, 251 - 3.3, FORA, FORA))
+    p = cp.do_perfil("X", W, "A36", _corpo((baixo, _reto(0), _reto(1000)), (topo, _reto(0), mesa))[0])[0]
+    o = next(c for c in p.contornos if c.face == "o")
+    assert [q.chanfro for q in o.pontos if any(q.chanfro)] == [pytest.approx((45, 2.0), abs=0.2)]
+
+
+def _chapa_chanfrada(R=None):
+    """300 × 200 × 16 com 30° na borda x = 300 e um furo a 40 mm da outra."""
+    from estructo.modelo import pecas_detalhadas as pd
+    k = 16 * math.tan(math.radians(30))
+    anel = [(0, 0), (0, 16), (300 - k, 16), (300, 0)]
+    frente, fundo = [(x, 0.0, z) for x, z in anel], [(x, 200.0, z) for x, z in anel]
+    faces = [frente, fundo, *([frente[i], frente[(i + 1) % 4], fundo[(i + 1) % 4], fundo[i]] for i in range(4))]
+    R = np.eye(3) if R is None else R
+    return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", [[tuple(R @ np.array(q)) for q in f] for f in faces],
+                             [(*(R @ np.array([40.0, 100.0, 8.0])), *(R @ np.array([0.0, 0, 1.0])), 22.0)], espessura=16.0)
+
+
+def test_chanfro_fica_na_borda_certa_da_chapa_virada():
+    """A lista guarda uma forma para as chapas iguais; o contorno do arquivo tem de ser o do corpo de onde sai o chanfro."""
+    forma = px.chapa(_chapa_chanfrada())
+    for R in (np.eye(3), np.diag([-1.0, -1.0, 1.0]), np.diag([1.0, -1.0, -1.0]), np.diag([-1.0, 1.0, -1.0])):
+        p = cp.da_chapa("CH1", forma, _chapa_chanfrada(R))[0]
+        (c,) = p.contornos
+        (k,) = [i for i, q in enumerate(c.pontos) if any(q.chanfro)]
+        borda = c.pontos[k].x
+        assert borda == c.pontos[k + 1].x and abs(borda - p.furos[0].x) == pytest.approx(260, abs=0.2)
+        assert abs(c.pontos[k].chanfro[0]) == pytest.approx(30, abs=0.3)
+
+
+def test_chapa_dobrada_com_recorte_nao_sai():
+    from estructo.modelo import pecas_detalhadas as pd
+    s = Polygon([(0, 0), (100, 0), (100, 8), (8, 8), (8, 100), (0, 100)])
+    curta = s.intersection(box(-1, -1, 60, 200))
+
+    def parte(*trechos):
+        faces, _v = _corpo(*trechos)
+        return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", faces, espessura=8.0)
+    inteira = parte((s, _reto(0), _reto(400)))
+    c = px.chapa(inteira)
+    assert c.dobra and (p := cp.da_chapa("CH1", c, inteira))[0].comprimento == 400 and "linhas de dobra" in p[1][0]
+    recortada = parte((s, _reto(0), _reto(200)), (curta, _reto(200), _reto(230)), (s, _reto(230), _reto(400)))
+    with pytest.raises(cp.SemNC, match="recorte"):
+        cp.da_chapa("CH1", c, recortada)
+
+
+def test_furos_e_chanfros_diferentes_nao_sao_a_mesma_peca():
+    from estructo.aplicacoes import exportar_cnc as ec
+    base = _nc("U")[0]
+
+    def com(**muda):
+        p = _nc("U")[0]
+        p.furos = [nc.FuroNC(**{**f.__dict__, **muda}) if k == 0 else f for k, f in enumerate(p.furos)]
+        return p
+    assert ec._igual(base, com())
+    assert not ec._igual(base, com(alongado=20.0)) and not ec._igual(com(alongado=20.0), com(alongado=20.0, angulo=90.0))
+    assert not ec._igual(base, com(d=base.furos[0].d + 0.9))
+    assert not ec._igual(base, _nc("V")[0])
+
+
+def test_poligono_de_doze_lados_nao_vira_circulo():
+    lados = tuple((200 + 200 * math.cos(math.radians(15 + 30 * k)), 200 + 200 * math.sin(math.radians(15 + 30 * k))) for k in range(12))
+    p = cp.da_chapa("CH1", px.ChapaExata("CH1", 400, 400, 8.0, "A36", lados))[0]
+    assert len(p.contornos[0].pontos) == 13 and not any(q.raio for q in p.contornos[0].pontos)
+
+
+def test_peca_que_a_fabricacao_nao_detalha_aparece_com_o_motivo(obra):
+    import copy
+
+    from estructo.aplicacoes import exportar_cnc as ec
+    from estructo.modelo import barras_metalicas as bm
+    p, e = copy.deepcopy(obra)
+    e.barras_metalicas.append(bm.BarraMetalica(nome="X9", inicio=(0, 0, 3), fim=(1, 0, 3), perfil="PERFIL QUE NÃO EXISTE"))
+    v = e.pavimentos[1].vigas[0]
+    (a, y), (b, _y) = v.pontos
+    v.pontos = [(a, y), ((a + b) / 2, y + 1.0), (b, y)]
+    xs = {x.marca: x for x in ec.linhas(e, p.criterios) if x.peca is None}
+    assert v.nome in xs and "X9" in xs and all(xs[k].avisos[0] for k in (v.nome, "X9"))

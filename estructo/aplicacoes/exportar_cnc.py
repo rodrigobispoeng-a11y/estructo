@@ -5,6 +5,7 @@ não sai aparece na lista com o motivo: nunca se grava uma peça com medida que 
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
@@ -18,6 +19,7 @@ from estructo.aco import cnc_pecas as cp
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
+from estructo.modelo import pecas_detalhadas as pd
 
 NC, DXF = "nc", "dxf"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
@@ -49,9 +51,8 @@ def _perfis_da(m: fb.Marca) -> list[tuple]:
         eixos = {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}
         return [(m.marca, x.perfil, x.aco, x.comprimento,
                  (cs.faces_do_perfil(x), [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]))]
-    saida, k = [], 0
-    for parte, p in x.geometria.perfis:
-        k += 1
+    saida = []
+    for k, (parte, p) in enumerate(x.geometria.perfis, 1):
         nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")
         saida.append((nome, p.nome, p.aco, p.comprimento,
                       (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios, p.massa)))
@@ -62,7 +63,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     """As peças simples da obra, perfis e depois chapas. `f`: a fabricação, se quem chama já a tem."""
     f = f or fb.fabricacao(edificio, criterios)
     perfis: dict[str, list[Linha]] = {}
-    partes: dict[int, object] = {}
+    partes: dict[int, list] = {}
     donos: dict[object, list[str]] = {}
     for m in f.marcas:
         if isinstance(m.peca, fb.Trelica):
@@ -71,7 +72,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         chapas = [p.chapa.forma for p in m.peca.partes] if isinstance(m.peca, fb.Conjunto) else []
         for parte, c in () if isinstance(m.peca, fb.Conjunto) else m.peca.geometria.chapas:
             chapas.append(c)
-            partes.setdefault(id(c), parte)
+            partes.setdefault(id(c), []).append(parte)
         for c in dict.fromkeys(chapas):
             donos.setdefault(c, []).append(m.marca)
         for marca, nome, aco, comprimento, corpo in _perfis_da(m):
@@ -90,14 +91,38 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         nome = marca if marca not in usadas else f"{marca}-CH"
         nova = Linha(nome, True, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=donos.get(c, []))
         try:
-            nova.peca, nova.avisos = cp.da_chapa(nome, c, partes.get(id(c)))
+            iguais = partes.get(id(c)) or _das_avulsas(edificio, c)
+            nova.peca, nova.avisos = cp.da_chapa(nome, c, iguais[0] if iguais else None)
+            if len({cp._tem_chanfro(p) for p in iguais}) > 1:
+                nova.avisos.append("a marca tem chapas com e sem chanfro de solda; o arquivo é o da primeira")
         except cp.SemNC as e:
             nova.avisos.append(str(e))
         saida.append(nova)
+    saida += _nao_detalhadas(edificio, f)
     for x in saida:
         if x.peca is not None:
             x.peca = replace(x.peca, marca=x.marca, quantidade=x.quantidade)
     return saida
+
+
+def _das_avulsas(edificio, c) -> list:
+    """O corpo da chapa que não está em conjunto nenhum, no detalhe lido."""
+    marca = getattr(c, "marca", "")
+    return [x for d in edificio.detalhamentos_metalicos if marca for p in d.pecas for x in p.partes
+            if x.marca == marca and x.tipo == pd.CHAPA and x.faces and px._mesma_chapa(px.chapa(x), c)]
+
+
+def _nao_detalhadas(edificio, f: fb.Fabricacao) -> list[Linha]:
+    """O que tem perfil no modelo e a fabricação não detalha, com o motivo que ela dá."""
+    feitas = {i for m in f.marcas for i in m.elementos} | {i for js in f.conjuntos.values() for ids in js for i in ids}
+    todas = [*((p.id, p.nome, next(x.perfil for x in p.lances if x.perfil)) for p in edificio.pilares if any(x.perfil for x in p.lances)),
+             *((v.id, v.nome, v.perfil) for pav in edificio.pavimentos for v in pav.vigas if v.perfil),
+             *((b.id, b.nome, b.perfil) for b in edificio.barras_metalicas if b.perfil)]
+
+    def motivo(nome: str) -> str:
+        a = next((a for a in f.avisos if re.search(rf"(?<!\w){re.escape(nome)}(?!\w)", a)), "") if nome else ""
+        return a.rstrip(".") or "a fabricação não detalha esta peça; confira o perfil e a posição dela"
+    return [Linha(nome, False, perfil, "", 1, None, [motivo(nome)]) for i, nome, perfil in todas if i not in feitas]
 
 
 def _juntar(mesmas: list[Linha], nova: Linha) -> None:
@@ -129,7 +154,9 @@ def _nuvem(p: nc.PecaCNC, giro: tuple[bool, bool]) -> dict[tuple, np.ndarray]:
             if q.marca == "w" or all(max(abs(q.x - x), abs(q.y - y)) > cp.RAIO_DO_CANTO + 0.02 for x, y in cantos):
                 por(c.face, c.bloco, q.x, q.y)
     for f in p.furos:
-        por(f.face, f"ø{f.d:.0f}", f.x, f.y)
+        a = math.radians(f.angulo)                            # do oblongo, os centros das duas meias-voltas
+        for x, y in {(f.x, f.y), (f.x + f.alongado * math.cos(a), f.y + f.alongado * math.sin(a))}:
+            por(f.face, "oblongo" if f.alongado else "redondo", x, y)
     return {k: np.array(v) for k, v in saida.items()}
 
 
@@ -144,6 +171,11 @@ def _igual(a: nc.PecaCNC | None, b: nc.PecaCNC | None) -> bool:
         return a is b
     if (a.aco, a.perfil) != (b.aco, b.perfil) or abs(a.comprimento - b.comprimento) >= px.IGUAIS or len(a.furos) != len(b.furos):
         return False
+    # os mesmos diâmetros e os mesmos chanfros, em qualquer ordem
+    for x, y, folga in (([f.d for f in a.furos], [f.d for f in b.furos], 0.3), (*([abs(v) for c in p.contornos for q in c.pontos for v in q.chanfro if v]
+                                                                                 for p in (a, b)), 1.0)):
+        if len(x) != len(y) or any(abs(i - j) > folga for i, j in zip(sorted(x), sorted(y))):
+            return False
     na = _nuvem(a, (False, False))
     return any(na.keys() == nb.keys() and all(len(na[k]) == len(nb[k]) and px._perto(na[k], nb[k]) for k in na)
                for nb in (_nuvem(b, g) for g in _GIROS.get(a.codigo, ((False, False),))))

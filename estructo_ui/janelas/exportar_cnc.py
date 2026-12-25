@@ -7,8 +7,23 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from estructo.aco import cnc_dstv as nc
 from estructo.aco import fabricacao as fb
@@ -240,7 +255,7 @@ class JanelaExportarCNC(QDialog):
         for c in (self.nc, self.dxf):
             c.toggled.connect(lambda *_: self._atualizar())
         # o que ainda não foi verificado não vai para a fábrica em silêncio
-        por_conferir = [a[:1].upper() + a[1:] for a in fabrica.avisos if "sem verificação" in a]
+        por_conferir = [a[:1].upper() + a[1:] for a in fabrica.avisos if any(x in a for x in ("sem verificação", "sem o furo", "cortando a borda"))]
         self.aviso.setText("\n".join(por_conferir) if any(x.peca for x in self.linhas) else "O edifício não tem peças metálicas para exportar.")
         self._atualizar()
         if self.linhas:

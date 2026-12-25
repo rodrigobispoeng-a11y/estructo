@@ -13,15 +13,24 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.aco import pecas_exatas as px
-from estructo.aco.cnc_dstv import ESPELHADAS, EXTERNO, INTERNO, Contorno, FuroNC, Gravacao, PecaCNC, Ponto
+from estructo.aco.cnc_dstv import (
+    ESPELHADAS,
+    EXTERNO,
+    INTERNO,
+    Contorno,
+    FuroNC,
+    Gravacao,
+    PecaCNC,
+    Ponto,
+)
 from estructo.modelo import perfis_metalicos as pf
 
 FURO_MAXIMO = 60.0               # mm: acima disto o furo é cortado pelo contorno, não pela broca (padrão do Tekla para perfis e chapas)
 RAIO_DO_CANTO = 2.0              # mm: furo no canto reentrante dos perfis (padrão do Tekla)
 RENTE = 0.02                     # mm, da superfície ao corte
+FORA_DO_PLANO = 0.12             # mm, do vértice ao plano da parede em que ele devia estar
 ENCONTRO = 0.03                  # mm entre os vértices de duas faces no mesmo canto
-CHANFRO_MINIMO = 0.05            # mm de diferença entre as duas superfícies
-FACETA = math.radians(31.0)      # o arco desenhado em lados gira menos que isto em cada um
+FACETA = math.radians(23.0)      # o arco desenhado em lados gira menos que isto em cada um; o polígono de até 15 lados sai como polígono
 CANTO = math.radians(20.0)       # giro a partir do qual o vértice reentrante é um canto
 NA_PAREDE = 1.5                  # mm: o furo é da parede em que está
 CODIGO = {"I": "I", "U": "U", "Ue": "C", "L": "L", "TR": "M", "TC": "RO"}
@@ -296,17 +305,70 @@ def _pelo_eixo(perfil: pf.Perfil, faces, e: np.ndarray) -> tuple[np.ndarray, np.
     return None if melhor is None or melhor[0][0] > 10 else melhor[1:]
 
 
-def _chanfro_entre(vista, tras, t: float):
-    """O chanfro do lado p–q do contorno: +ângulo a partir da superfície à vista quando é ela a cortada; −ângulo a partir da de trás."""
-    def medir(p, q) -> tuple[float, float]:
-        from shapely.geometry import Point
+def _medidor(cortes, alturas, t: float, folga: float):
+    """O chanfro do lado p–q do contorno, pela distância dele a cada corte, do de trás ao da frente. +ângulo na superfície à vista, −ângulo na de
+    trás, os dois quando há chanfro dos dois lados; a altura é a do ponto em que ele começa, contada da de trás. `folga` (mm): o que os cortes
+    diferem sem haver chanfro."""
+    from shapely.geometry import Point
+    bordas = [g.boundary for g in cortes]
+
+    def medir(p, q) -> tuple[float, ...]:
         m = Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-        dv, dt = (g.boundary.distance(m) for g in (vista, tras))
-        if max(dv, dt) < CHANFRO_MINIMO or max(dv, dt) > 6 * t:
-            return 0.0, 0.0
-        phi = math.degrees(math.atan(max(dv, dt) / (t - 2 * RENTE)))
-        return (phi, 0.0) if dv > dt else (-phi, t)
+        d = [g.distance(m) for g in bordas]
+        cheios = [i for i, v in enumerate(d) if v < min(d) + folga]
+        saida: list[float] = []
+        for i, fim, sinal in ((cheios[-1], -1, 1.0), (cheios[0], 0, -1.0)):
+            fundo, altura = d[fim] - d[i], abs(alturas[fim] - alturas[i])
+            if fundo > folga and altura > folga and fundo < 6 * altura:
+                saida += [sinal * math.degrees(math.atan(fundo / altura)), 0.0 if i == 0 else t if i == len(d) - 1 else round(alturas[i], 1)]
+        return tuple(saida) or (0.0, 0.0)
     return medir
+
+
+def _niveis(coordenadas, a: float, b: float) -> list[float]:
+    """Rente às duas superfícies e, entre elas, onde há vértices: é onde um chanfro parcial começa."""
+    dentro = sorted({round(float(v), 1) for v in coordenadas if a + 0.3 < v < b - 0.3})
+    meio = (a + b) / 2
+    return [a + RENTE, *(v + (0.003 if v < meio else -0.003) for v in dentro), b - RENTE]
+
+
+def _assentar(corpo, paredes, q: pf.Perfil) -> None:
+    """Põe nos planos das paredes os vértices que o arquivo de origem deixou a décimos deles, para o corte rente não os perder."""
+    for eixo, cheio in ((1, q.h), (2, q.b)):
+        planos = np.array([0.0, cheio, *(v for w in paredes if w.eixo == eixo for v in (w.a, w.b))])
+        for aneis in corpo:
+            for a in aneis:
+                d = np.abs(a[:, eixo, None] - planos)
+                k = d.argmin(1)
+                perto = d[np.arange(len(a)), k] < FORA_DO_PLANO
+                a[perto, eixo] = planos[k[perto]]
+
+
+def _na_largura(g, secao, eixo: int, nivel: float, largura: float):
+    """O corte de uma parede até as bordas da seção: os cantos arredondados do perfil encolhem o corte rente à superfície, mas a face do arquivo é a
+    da seção inteira, como no Tekla."""
+    from shapely.geometry import Polygon
+    faixas = _faixas(secao, 3 - eixo, nivel)
+    if not faixas or g.is_empty:
+        return g
+    # a borda do próprio corte, se é a da seção e não a de um recorte
+    _x0, y0, _x1, y1 = g.bounds
+    limites = [(de, para) for de, na_secao, para in ((y0, faixas[0][0], 0.0), (y1, faixas[-1][1], largura)) if abs(de - na_secao) < 1.5]
+
+    def levar(anel) -> list:
+        p = _limpo(anel.coords)
+        n, saida = len(p), p.copy()
+        for k in range(n):
+            for de, para in limites:
+                if abs(p[k][1] - de) > 0.06 or abs(de - para) < 1e-6:
+                    continue
+                # na ponta inclinada o canto segue pela linha do corte
+                viz = next((p[j] for j in ((k - 1) % n, (k + 1) % n) if abs(p[j][1] - p[k][1]) > 5.0), None)
+                inclina = 0.0 if viz is None else (p[k][0] - viz[0]) / (p[k][1] - viz[1])
+                saida[k] = (p[k][0] + (para - p[k][1]) * (inclina if abs(inclina) < 3 else 0.0), para)
+        return saida.tolist()
+    from shapely.ops import unary_union
+    return unary_union([Polygon(levar(q.exterior), [list(i.coords) for i in q.interiors]).buffer(0) for q in _poligonos(g)])
 
 
 def _angulo_da_ponta(poligonos, largura: float, fim: bool) -> float:
@@ -360,14 +422,20 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     comprimento = max(float(f[0][:, 0].max()) for f in corpo)
     p = PecaCNC(marca, aco, nome, CODIGO[q.forma], comprimento, _medidas(q), q.massa, _perimetro(q))
     paredes = _paredes(q, secao)
+    _assentar(corpo, paredes, q)
+    from shapely.ops import unary_union
     livres = [(np.asarray(f[0], float) @ R - origem, np.asarray(f[1], float) @ R, f[2], f[3:]) for f in furos]
     usados: set[int] = set()
     angulos = {}
     for w in paredes:
         # (x, y) para as almas e (x, z) para as mesas
-        baixo, alto = (cortar(corpo, w.eixo, v) for v in (w.a + RENTE, w.b - RENTE))
-        vista, tras = (alto, baixo) if w.alto else (baixo, alto)
-        junto = vista.union(tras).buffer(1e-3, join_style="mitre").buffer(-1e-3, join_style="mitre")
+        largura = q.h if w.eixo == 2 else q.b
+        niveis = _niveis(np.concatenate([f[0][:, w.eixo] for f in corpo]), w.a, w.b)
+        cortes = [_na_largura(cortar(corpo, w.eixo, v), secao, w.eixo, v, largura) for v in niveis]
+        alturas = [v - w.a for v in niveis]
+        if not w.alto:
+            cortes, alturas = cortes[::-1], [w.b - v for v in reversed(niveis)]
+        junto = unary_union(cortes).buffer(1e-3, join_style="mitre").buffer(-1e-3, join_style="mitre")
         if junto.is_empty:
             raise SemNC("o corpo do perfil não fecha")
         redondos = []
@@ -376,8 +444,10 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
                 continue
             usados.add(i)
             redondos.append((float(c[0]), float(c[1 if w.eixo == 2 else 2]), n))
-        _da_face(p, w.face, junto, redondos, RAIO_DO_CANTO, _chanfro_entre(vista, tras, w.b - w.a))
-        angulos[w.face] = [_angulo_da_ponta(_poligonos(junto), (q.h if w.eixo == 2 else q.b), f) for f in (False, True)]
+        medir = _medidor(cortes, alturas, w.b - w.a, 0.05)
+        # ao longo da peça a borda é a do perfil: sem chanfro
+        _da_face(p, w.face, junto, redondos, RAIO_DO_CANTO, lambda a, b, m=medir: m(a, b) if abs(a[1] - b[1]) > 1.0 else (0.0, 0.0))
+        angulos[w.face] = [_angulo_da_ponta(_poligonos(junto), largura, f) for f in (False, True)]
     alma, mesa = angulos.get("v" if q.forma != "Ue" else "h", [0.0, 0.0]), angulos.get("u", [0.0, 0.0])
     p.angulos = (*alma, *mesa)
     if len(usados) < len(livres):
@@ -425,21 +495,26 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     os chanfros de solda. A dobrada sai desenvolvida."""
     from shapely.affinity import translate
     from shapely.geometry import Polygon
+    marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()))
+    chanfrada = parte is not None and not dobrada and _tem_chanfro(parte)
+    if chanfrada:                                            # contorno, furos e chanfros do mesmo corpo: a chapa igual pode estar virada
+        c = px.chapa(parte)
     g = Polygon(c.contorno, getattr(c, "vazios", ()))
     if not g.is_valid:
         raise SemNC("o contorno da chapa se cruza")
     avisos, chanfro = [], None
     furos = [(x, y, d) for x, y, d in c.furos]
-    if getattr(c, "dobra", ()):
+    if dobrada:
+        if parte is None or not _dobra_cheia(parte):
+            raise SemNC("chapa dobrada com rasgo ou recorte: o desenvolvimento não os traz")
         avisos.append("dobrada: sai desenvolvida, sem as linhas de dobra")
-    elif parte is not None:
-        if len(parte.furos) > len(furos):
-            avisos.append("furo fora do esquadro, que não vai no arquivo")
-        if _tem_chanfro(parte):
-            chanfro = _chanfros(parte)
+    if parte is not None and len(parte.furos) > len(furos):
+        avisos.append("furo fora do esquadro, que não vai no arquivo")
+    if chanfrada:
+        chanfro = _chanfros(parte)
     x0, y0, x1, y1 = g.bounds
     nome = f"CH{_medida(c.t)}X{_medida(y1 - y0)}"
-    p = PecaCNC(marca, c.aco, nome, "B", x1 - x0, (y1 - y0, c.t, c.t, c.t, 0.0), c.t * 7.85, (2 * g.area + g.exterior.length * c.t) / ((x1 - x0) * (y1 - y0)))
+    p = PecaCNC(marca, marca_do_aco, nome, "B", x1 - x0, (y1 - y0, c.t, c.t, c.t, 0.0), c.t * 7.85, (2 * g.area + g.exterior.length * c.t) / ((x1 - x0) * (y1 - y0)))
     _da_face(p, "v", translate(g, -x0, -y0), [(x - x0, y - y0, d) for x, y, d in furos], 0.0, chanfro)
     return p, avisos
 
@@ -453,7 +528,6 @@ def _tem_chanfro(parte) -> bool:
 
 def _chanfros(parte):
     """O chanfro de cada lado do contorno de `pecas_exatas.chapa`, da frente, de trás ou dos dois, medido em cortes nas alturas em que ele começa."""
-    from shapely.geometry import Point
     faces = [np.asarray(f, float) for f in parte.faces]
     vetores = [px._normal(f) for f in faces]
     k = int(np.argmax([np.linalg.norm(v) for v in vetores]))
@@ -468,23 +542,27 @@ def _chanfros(parte):
     R = np.column_stack([ex[0] * x + ex[1] * y, -ex[1] * x + ex[0] * y, n])
     canto = np.array([*(q @ np.array([ex, (-ex[1], ex[0])]).T).min(0), min(float((f @ n).min()) for f in faces)])
     corpo = [[f @ R - canto] for f in faces]
-    z = np.unique(np.round(np.concatenate([f[0][:, 2] for f in corpo]), 1))
-    t = float(z[-1])
-    alturas = [v for v in z if RENTE < v < t - RENTE]
-    niveis = [RENTE, *(v + (0.003 if v < t / 2 else -0.003) for v in alturas), t - RENTE]
-    bordas = [g.boundary for g in (cortar(corpo, 2, v) for v in niveis) if not g.is_empty]
+    z = np.concatenate([f[0][:, 2] for f in corpo])
+    t = float(z.max())
+    niveis = _niveis(z, 0.0, t)
+    return _medidor([cortar(corpo, 2, v) for v in niveis], niveis, round(t, 1), 0.2)
 
-    def medir(p, w) -> tuple[float, ...]:
-        m = Point((p[0] + w[0]) / 2, (p[1] + w[1]) / 2)
-        d = [g.distance(m) for g in bordas]
-        cheios = [i for i, v in enumerate(d) if v < min(d) + 0.2]
-        saida: list[float] = []
-        for i, altura, sinal in ((cheios[-1], niveis[-1] - niveis[cheios[-1]], 1), (cheios[0], niveis[cheios[0]] - RENTE, -1)):
-            fundo = d[-1 if sinal > 0 else 0] - d[i]
-            if fundo > 0.3 and altura > 0.3 and fundo < 6 * altura:
-                saida += [sinal * math.degrees(math.atan(fundo / altura)), round(niveis[i], 1)]
-        return tuple(saida) or (0.0, 0.0)
-    return medir
+
+def _dobra_cheia(parte) -> bool:
+    """A seção da chapa dobrada é a mesma de ponta a ponta: o desenvolvimento é um retângulo só com furos."""
+    if parte.vazios:
+        return False
+    faces = [np.asarray(f, float) for f in parte.faces]
+    e = px.eixo_do_perfil(faces)
+    a = np.cross(e, np.eye(3)[int(np.argmin(np.abs(e)))])
+    a /= np.linalg.norm(a)
+    M = np.column_stack([e, a, np.cross(e, a)])
+    corpo = [[f @ M] for f in faces]
+    s = np.concatenate([f[0][:, 0] for f in corpo])
+    # um corte entre cada dois vértices seguidos: nenhum recorte fica no meio
+    marcos = np.unique(np.round(s, 1))
+    areas = [cortar(corpo, 0, float(x)).area for x in (marcos[:-1] + marcos[1:]) / 2]
+    return max(areas) - min(areas) < 0.01 * max(areas)
 
 
 def _medida(v: float) -> str:

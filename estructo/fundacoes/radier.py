@@ -204,7 +204,7 @@ def _barras_da_laje(snap, laje_id: str) -> list:
 # --- 1 e 2: solo ------------------------------------------------------------------------------------------------------
 def _tem_vento(snap, comb) -> bool:
     tipos = {c.id: c.tipo for c in snap.casos}
-    return any(f and tipos.get(caso) == cb.VENTO for caso, f in comb.parcelas)
+    return cb.vento_principal(tipos, comb.parcelas)
 
 
 def ler_solo(proc, laje, kv: float, admissivel: float | None = None, origem: str = "", pilares=(), estacas=()) -> Solo:

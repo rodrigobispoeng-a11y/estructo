@@ -486,7 +486,8 @@ def sem_excecao_para_unir(a, b) -> None:
 
     def so(v, nomes) -> dict:
         return {o: x for o, c in (v.excecoes or {}).items() if (x := {k: c[k] for k in nomes if k in c})}
-    da_peca = (*CAMPOS_DA_PECA, "peca_lado", "nivel_auxiliar", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b", "capa_ligacao")
+    da_peca = (*CAMPOS_DA_PECA, "peca_lado", "nivel_auxiliar", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b", "capa_ligacao",
+               "alca_ponta")
     if so(a, da_peca) != so(b, da_peca):
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm exceções de peça, capa ou nível diferentes: iguale as exceções antes de unir")
     de_a, de_b = so(a, CAMPOS_DA_SECAO), so(b, CAMPOS_DA_SECAO)

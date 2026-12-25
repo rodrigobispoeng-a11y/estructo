@@ -40,6 +40,7 @@ class Apoio:
     tipo: str                 # "engaste" | "articulado" | "mola" | "apoio_z" | "outro"
     no_id: str
     elemento_id: str
+    na_sapata: bool = False   # SE.3f: a mola de um nó da malha da sapata
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ def eixos_locais(barra: ct.BarraAnalitica, a: Vetor, b: Vetor) -> tuple[Vetor, V
 
 def tipo_do_traco(barra: ct.BarraAnalitica) -> str:
     if barra.tipo == "elo_rigido":
-        return "bloco" if any(o.motivo == "bloco" for o in barra.origem) else "elo"      # SE.7c: o bloco sobre estacas
+        return "bloco" if any(o.motivo in ("bloco", "sapata_canto") for o in barra.origem) else "elo"      # SE.7c: o bloco sobre estacas; SE.3f
     if barra.tipo == "estaca":
         return "estaca"
     if barra.tipo == "grelha_laje":
@@ -209,7 +210,8 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
                     triedros.append(Triedro(m, _esc(x, t), _esc(y, t), _esc(z, t), b.id))
         for v in s.vinculos:
             n = nos[v.no]
-            apoios.append(Apoio((n.x, n.y, n.z), tipo_do_apoio(v), v.no, v.origem[0].elemento_id if v.origem else ""))
+            apoios.append(Apoio((n.x, n.y, n.z), tipo_do_apoio(v), v.no, v.origem[0].elemento_id if v.origem else "",
+                                any(o.motivo == "sapata" for o in v.origem)))
         for d in s.diafragmas:
             m = nos[d.mestre]
             for e in d.escravos:

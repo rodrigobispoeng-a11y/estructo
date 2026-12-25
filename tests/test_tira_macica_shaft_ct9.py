@@ -198,6 +198,13 @@ def test_barras_da_tira_vao_de_bloco_a_bloco_ou_a_viga(cinco):
                 assert not (min(vy) < y < max(vy)) or x1 <= min(vx) - 0.024 or x0 >= max(vx) + 0.024
 
 
+@pytest.mark.parametrize("nome", sorted(TQS))
+def test_d2947_sem_barra_na_sobra_de_4_cm_ate_a_viga(cinco, nome):
+    """FOR0003M.GRE: a última linha antes da viga de cima é a da fileira ou da vigota; nas sobras de 4 cm (y = 4,905 e 9,905) não há."""
+    linhas = _linhas(cinco, next(x for x in cinco.lajes.values() if x.nome == nome))
+    assert linhas and not any(abs(y - c) <= 0.01 for y in linhas for c in (4.905, 9.905))
+
+
 def test_criterio_desligado_volta_ao_macico_que_para_no_shaft():
     from estructo.criterios import POR_CHAVE
     from estructo.modelo import Criterio

@@ -4,8 +4,10 @@ A peça trabalha biapoiada (D-2821): de cada combinação sai o diagrama do vão
 dos apoios; na viga já articulada no pórtico nada muda, na contínua o momento do vão aumenta. Verificações:
 - flexão no ELU com a seção real (17.2.2 da NBR 6118), x/d ≤ 0,45 (14.6.4.3), momento mínimo e 0,15 % (17.3.5.2.1);
 - saque, transporte e içamento: a peça suspensa pelas duas alças, com o fck de cada idade, peso × coeficiente dinâmico × γf;
+- alças e tombamento lateral no içamento, só como aviso (`peca_icamento`, PRE.11d);
 - montagem: a peça sozinha com o peso próprio, o da laje e o da capa, e a ligação dela com a capa (`peca_etapas`, PRE.11a);
 - abertura de fissuras na combinação frequente (17.3.3.2), quando ela vem com os esforços;
+- flecha por fases, só como aviso (`peca_flecha`, PRE.11c);
 - cortante pelo modelo I (17.4.2.2) na alma, em três faixas: 20 %, 60 % e 20 % do trecho entre as pontas;
 - pontas: `ponta_pre_moldada`; aba que recebe laje (T e L invertidos): `aba_de_apoio`.
 """
@@ -25,6 +27,8 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
 from estructo.vigas import peca_etapas as pe
+from estructo.vigas import peca_flecha as pf
+from estructo.vigas import peca_icamento as pi
 from estructo.vigas import ponta_pre_moldada as pt
 
 BITOLAS_BAIXO = (10.0, 12.5, 16.0, 20.0, 25.0)
@@ -198,6 +202,9 @@ class DadosViga:
     capa: pe.Capa | None = None
     # PRE.11b (D-2928): em cada ponta com engaste, (largura, altura útil, fck) da seção em que a armadura da capa trabalha
     negativas: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+    flecha: pf.DadosFlecha | None = None                            # PRE.11c (D-2929)
+    fora_do_centro: float = 0.0     # m, do eixo das alças ao centro de gravidade da peça (PRE.11d, D-2970)
+    origem_da_alca: str = ""
 
     @property
     def acima(self) -> float:
@@ -251,6 +258,8 @@ class VigaArmada:
     avisos: list[str] = field(default_factory=list)
     etapas: tuple[pe.Etapa, ...] = ()
     ligacao: pe.LigacaoComCapa | None = None
+    flecha: pf.FlechaDaPeca | None = None
+    icamento: pi.Icamento | None = None
 
 
 def _arranjo(n: int, phi: float, largura: float, c: float, phi_t: float, brita: float) -> dt.Arranjo | None:
@@ -378,9 +387,11 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
         pele = dt.armar_pele(area_pele, PHI_PELE, s.bw * 100.0, c * 100.0, phi_t, recuo(cima, s.h_cima, s.misula_cima),
                              s.h * 100.0 - recuo(baixo, s.h_baixo, s.misula_baixo))
     etapas = _etapas(d, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem)
-    avisos += _da_montagem(d, ligacao) + _tirantes_da_norma(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
+    flecha = pf.calcular(d, baixo, cima)
+    icamento = _icamento(d, baixo, cima)
+    avisos += pf.avisos(flecha) + pi.avisos(icamento) + _da_montagem(d, ligacao) + _tirantes_da_norma(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
     return VigaArmada(d, baixo, cima, pele, _construtivas(d, phi_t), adotado, faixas, mesas, pontas, util, max(msd, minimo),
-                      mrd, (negativo, positivo), saque, wk, avisos, etapas, ligacao)
+                      mrd, (negativo, positivo), saque, wk, avisos, etapas, ligacao, flecha, icamento)
 
 
 def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem) -> tuple:
@@ -397,6 +408,33 @@ def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, sa
             saida.append(pe.Etapa(pe.MONTAGEM, d.fck_levantamento, (0.0, na_montagem), mrd,
                                   d.gama_montagem * cortante_maximo(d.montagem, 0.0, d.comprimento)))
     return tuple(saida)
+
+
+def _icamento(d: DadosViga, baixo, cima) -> pi.Icamento:
+    """PRE.11d (D-2970): as alças e o tombamento lateral, com a armadura escolhida e o menor fck entre o saque e o levantamento."""
+    s, fck = d.secao, min(d.fck_saque, d.fck_levantamento or d.fck_saque)
+    niveis = [_niveis((baixo, cima), s.h, em_cima) for em_cima in (False, True)]
+    mrd = tuple(pu.flexao_simples(_comprimido(s.contorno, s.h, em_cima), s.h, n, fck)[0] for em_cima, n in zip((False, True), niveis))
+    deitada = tuple((v, u) for u, v in s.contorno)                       # flexão de lado: a largura vira a altura
+    barras = [(mesa[0] + b.x / 100.0, pt.area(b.phi) * 1e-4) for r, mesa in ((baixo, s.baixo), (cima, s.cima)) for b in r.barras]
+    de_lado = min(pu.flexao_simples(_comprimido(deitada, s.b, True), s.b, [(s.b - u, a) for u, a in barras], fck)[0],
+                  pu.flexao_simples(_comprimido(deitada, s.b, False), s.b, barras, fck)[0])
+    largura = s.cima[1] - s.cima[0]
+
+    def com(alca):                              # no balanço, a norma vale com o vão equivalente, o dobro dele
+        lateral = pi.tombar(s.contorno, d.comprimento, alca, d.peso, fck, d.dinamico, d.fora_do_centro, mrd, de_lado)
+        msd = tuple(d.dinamico * d.gama_f * m for m in pu.momentos_no_saque(d.peso, d.comprimento, alca))
+        return pi.Icamento(alca, d.comprimento, fck, msd, mrd, lateral, d.fora_do_centro,
+                           pe.tombamento(max(d.comprimento - 2.0 * alca, 2.0 * alca), largura, s.h), d.origem_da_alca)
+    r = com(d.alca)
+    if r.atende or r.dispensa:
+        return r
+    posicoes = (k * pi.PASSO for k in range(1, int(pi.MAIS_LONGE * d.comprimento / pi.PASSO) + 1))
+    for alca in sorted(posicoes, key=lambda x: abs(x - d.alca)):
+        outra = com(alca)
+        if outra.atende and all(m <= mr for m, mr in zip(outra.msd, mrd)):
+            return replace(r, outra=round(alca, 2))
+    return r
 
 
 def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.LigacaoComCapa:
@@ -434,11 +472,9 @@ def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.Ligacao
 def _da_montagem(d: DadosViga, ligacao) -> list[str]:
     if d.fck_levantamento is None:
         return []
-    saida, largura = [], d.secao.cima[1] - d.secao.cima[0]
-    for onde, comprimento in (("no içamento", d.comprimento - 2.0 * d.alca), ("na montagem", d.vao)):
-        esbelta = pe.tombamento(comprimento, largura, d.secao.h)
-        if esbelta:
-            saida.append(f"peça esbelta {onde}, {esbelta}: verifique o tombamento lateral ou trave a peça")
+    saida, esbelta = [], pe.tombamento(d.vao, d.secao.cima[1] - d.secao.cima[0], d.secao.h)
+    if esbelta:
+        saida.append(f"peça esbelta na montagem, {esbelta}: trave a peça até a laje ou a capa segurar a face de cima")
     if not d.montagem:
         saida.append("sem o caso do peso próprio: a peça sozinha na montagem não foi verificada")
     if ligacao is not None and d.negativas is None:

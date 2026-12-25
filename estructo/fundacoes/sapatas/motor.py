@@ -106,6 +106,8 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
                    depth=None if df is None else float(df), shape="Trapezoidal" if trapezoidal else "Retangular",
                    h0=h0 if trapezoidal else None,
                    folga=float(getattr(sapata, "folga", 0.0) or 0.0) if trapezoidal else None)
+    if sapata.vigas_rigidez:                                                    # SE.3f2: o motor não conhece as vigas; o peso delas vai no γ da base
+        footing["concrete_weight"] *= sm.volume_da_sapata(edificio, pavimento_id, sapata) / (footing["B"] * footing["L"] * h1)
     if flexao_tqs[0] and trapezoidal and footing["folga"]:
         footing["s1_recuo"] = footing["folga"]
     if flexao_tqs[1]:

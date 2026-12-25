@@ -118,5 +118,6 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `momentos_lajes_pg78.py`: momentos das lajes de uma obra com a leitura das estações no núcleo em Rust e na referência em Python, tempo de cada uma e igualdade (PG.78).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).
+- `capturar_pre11d.py`: captura a fôrma da viga em L invertido com as alças, o painel da viga e a página do memorial do içamento (PRE.11d).
 - `sap2000_mf10.py`: sólidos, pressão da água, P-Δ, modos de vibração e um hexaedro só, da calculadora de elementos finitos contra o SAP2000 (MF.10; Windows com SAP2000 24 e `pythonnet`).
 - `sap2000_elemento.py`: matriz de flexibilidade de UM elemento de casca do SAP2000; `--espessa` tira a «Shell-Thick» em várias espessuras (D-2651).

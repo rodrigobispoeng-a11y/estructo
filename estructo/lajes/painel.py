@@ -45,6 +45,8 @@ class Apoio:
     vizinha: str = ""
     # FR.3b2 (procedimento França 9074, D-1163): ação local da viga da borda (balancim, gancho, impacto; `Viga.acao_local`)
     acao_local: str = ""
+    # D-2919: m, a menor reta além da face do negativo de borda deste lado (a laje segue numa vizinha protendida, que não sai armada)
+    alem_minimo: float = 0.0
 
     @property
     def livre(self) -> bool:

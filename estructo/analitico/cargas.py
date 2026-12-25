@@ -2718,7 +2718,9 @@ def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):
     if not cr.valor_efetivo("cargas_trelicada_bordas_tqs", projeto.criterios, edificio.norma,
                             edificio=edificio.id, elemento=laje.id).valor:
         return partes
-    if _larguras_da_malha_trelicada(projeto, edificio, snap, [b for b in snap.barras if b.id in dict(partes)]) is None:
+    daqui = dict(partes)
+    larguras = _larguras_da_malha_trelicada(projeto, edificio, snap, [b for b in snap.barras if b.id in daqui])
+    if larguras is None:
         return partes                          # sem a carga pela malha (D-2332), a regra da D-59 fica
     areas = getattr(s, "areas_grelha", {}).get(laje.id)
     if areas is None or areas[0] <= 0.0:
@@ -2727,7 +2729,13 @@ def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):
     area = areas[1] if _area_sem_pilares_ligada(projeto, edificio) else areas[0]
     fator = _fator_total_nervurada(projeto, edificio, laje)
     secoes = {x.id: (x.forma, dict(x.dimensoes)) for x in snap.secoes}
-    barras = {b.id: b for b in snap.barras}
+    barras = {b.id: b for b in snap.barras if b.id in daqui}
+    if cr.valor_efetivo("cargas_trelicada_vigotas_sem_reduzir_tqs", projeto.criterios, edificio.norma,
+                        edificio=edificio.id, elemento=laje.id).valor \
+            and _celula_com_calha(r, snap, list(barras.values())) is None:
+        novas = _cargas_da_malha_que_sobra_tqs(geo, partes, larguras, secoes, barras, area, fator)
+        if novas is not None:
+            return novas
     if any(secoes.get(barras[i].secao_id, ("",))[0] == "T_justaposta" for i, _f in partes):
         # D-2632: com vigotas justapostas todas as barras levam a mesma carga por largura (EST-OP-LAJES-JUS2, seis lajes)
         soma = sum(f for _i, f in partes)
@@ -2745,6 +2753,26 @@ def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):
         return partes
     novas = {**bordas, **{i: f * resto / soma_v for i, f in vigotas.items()}}
     return [(i, novas[i]) for i, _f in partes]
+
+
+def _cargas_da_malha_que_sobra_tqs(geo, partes, larguras, secoes, barras, area, fator):
+    """D-2947 (VI.11f4b; FOR*M.GRE de cinco obras, TQS V26): a malha da treliçada cobre mais que a laje (Σ b·L > 1,01·A).
+    Com barras retangulares (travamentos, bordas, maciços, vigotas justapostas de 12 cm ou mais), o TQS não reduz as
+    vigotas: elas levam p·b, e as retangulares, p·b·r, com r = (1,01·A − Σ vigotas)/Σ retangulares, no mínimo 0,5; no
+    mínimo, a laje soma mais que 1,01·p·A (OBRA-10 limpa, Superior, L202, 127,18 m²: vigotas 0,147 = 0,30·0,49 tf/m,
+    travamentos 0,015 = 0,30·0,10/2, total 1,069·p·A). Sem retangulares, o fator único que fecha 1,01·p·A (L204: 0,89).
+    A vigota de borda leva no máximo o intereixo. Devolve as partes novas, ou None quando a malha não sobra (D-2412)."""
+    vig, ret = {}, {}
+    for i, _f in partes:
+        forma, d = secoes.get(barras[i].secao_id, ("", {}))
+        em_t = forma == "T_nervura" or (forma == "T_justaposta" and d.get("mesa", 0.0) > d.get("bw", 0.0) + 1e-9)
+        b = min(larguras[i], d["intereixo"]) if forma == "T_nervura" and d.get("intereixo") else larguras[i]
+        (vig if em_t else ret)[i] = b * geo.trecho(i)[2] / area
+    v, q = math.fsum(vig.values()), math.fsum(ret.values())
+    if not vig or v + q <= fator:
+        return None
+    f, r = (1.0, max(0.5, (fator - v) / q)) if q > 1e-9 else (fator / v, 0.0)
+    return [(i, vig[i] * f if i in vig else ret[i] * r) for i, _f in partes]
 
 
 def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None):

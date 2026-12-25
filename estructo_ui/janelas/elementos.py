@@ -151,8 +151,7 @@ AJUDA_DENTE = ("Rebaixo do fundo na ponta da peça (dente Gerber). O comprimento
                "viga ao fundo do dente. Em zero, sem dente. Vale em cada peça da viga; a ponta em balanço não tem dente.")
 
 AJUDA_CAPA = ("Concreto moldado no local sobre a peça, que a solidariza com a laje. O topo da capa fica no nível da viga e a peça "
-              "desce. Em zero, sem capa. Aparece no 3D com cor própria. <b>O cálculo do edifício ainda não conta a capa nem "
-              "o peso dela.</b>")
+              "desce. Em zero, sem capa. Aparece no 3D com cor própria.")
 
 
 AJUDA_LIGACAO = ("Quando a ligação passa a transmitir momento. <b>Solidarizada:</b> articulada no peso próprio e, nas outras "
@@ -195,6 +194,9 @@ def _propriedades_da_peca() -> tuple:
                         obrigatorio=False),
         _medida_da_peca("capa_alma_b", "Capa: largura sob a mesa", "Largura do concreto entre a face de cima da peça "
                         "e a mesa. Em branco, a largura dessa face.", obrigatorio=False),
+        _medida_da_peca("alca_ponta", "Alça até a ponta", "Das alças de içamento a cada ponta da peça. Em branco, a dos critérios: 20 % do "
+                        "comprimento ou a que iguala o momento na alça e o do meio. O memorial traz os momentos e a segurança ao tombamento lateral.",
+                        obrigatorio=False),
         Propriedade("capa_ligacao", "Ligação com o apoio", _G_PECA, ESCOLHA, opcoes=_opcoes(el.LIGACAO_PRE), ajuda=AJUDA_LIGACAO),
     )
 
@@ -1576,9 +1578,10 @@ DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
     Propriedade("profundidade", "Df (profundidade de apoio)", "Solo", NUMERO, grandeza="comprimento", minimo=0.0,
                 casas=3, obrigatorio=False,
                 ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo."),
+    Propriedade("vigas", "Vigas de rigidez", "Altura", CALCULADO, calcular=lambda o: o.get("vigas"), ajuda="Em Fundações › Vigas de rigidez."),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
-CALCULADOS_SAPATA = ("tipo", "pilares", "volume")
+CALCULADOS_SAPATA = ("tipo", "pilares", "vigas", "volume")
 GEOMETRIA_SAPATA = ("b", "l", "altura", "altura_borda", "folga")
 
 
@@ -1603,6 +1606,8 @@ class AtributosSapata:
         if chave == "pilares":
             nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
             return ", ".join(nomes.get(i, i) for i in s.pilares) or "—"
+        if chave == "vigas":
+            return ", ".join(f"{v.nome} {100 * v.b:.0f}×{100 * v.h:.0f}" for v in s.vigas_rigidez) or "—"
         if chave == "volume":
             try:
                 return f"{sp.volume_da_sapata(self.edificio, self.pavimento.id, s):.3f} m³".replace(".", ",")

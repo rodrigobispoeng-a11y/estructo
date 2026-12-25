@@ -711,6 +711,53 @@ def _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, ja: 
     return saida
 
 
+def _toca_laje(viga, pavimento) -> bool:
+    """Alguma laje da planta chega ao corpo da viga (a até 5 cm da face, no meio ou nos quartos do eixo)."""
+    from estructo.geometria import poligonos as pg
+    eixo = [tuple(p) for p in viga.pontos]
+    aneis = [[tuple(q) for q in la.contorno] for la in pavimento.lajes if len(la.contorno) > 2]
+    limite = float(viga.b) / 2 + 0.05
+    for t in (0.25, 0.5, 0.75):
+        p = _faixa_no_eixo(eixo, t * sum(_comprimentos(eixo)), t * sum(_comprimentos(eixo)), 0.0)[0]
+        for anel in aneis:
+            if _dentro(p, anel) or min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(anel, anel[1:] + anel[:1])) <= limite:
+                return True
+    return False
+
+
+def _vigas_nos_cantos(edificio, viga, pavimento, pilares) -> list:
+    """D-2708 (V142 da OBRA-2, 14/35 com 21,75 m na ponta do beiral): viga sem pilar e sem viga que a receba, apoiada só
+    na laje; as vigas dos cantos é que se apoiam nela (ou o canto não tem escolha). O detalhe vai de um canto ao outro:
+    as vigas que passam pelas pontas do eixo entram como apoio, só para os vãos, as faces e a ancoragem. Os esforços são os
+    do pórtico, em que a viga continua apoiada na laje. Só a viga de concreto armado moldada no local, encostada em
+    laje, com viga não paralela nas duas pontas e sem pilar no corpo; as outras continuam recusadas («A viga não tem
+    apoio.»): com uma ponta só, o detalhe sairia como balanço, sem o negativo do vão."""
+    from estructo import planta as pl
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    if el.viga_protendida(viga) or e_pre_moldado(edificio) or not _toca_laje(viga, pavimento):
+        return []
+    eixo = [tuple(p) for p in viga.pontos]
+    if len(eixo) < 2 or _pilares_no_corpo(viga, pilares):
+        return []
+    saida, ja = [], set()
+    for ponta, vizinho in ((eixo[0], eixo[1]), (eixo[-1], eixo[-2])):
+        angulo = math.atan2(vizinho[1] - ponta[1], vizinho[0] - ponta[0])
+        achou = False
+        for outra in pavimento.vigas:
+            eixo_o = [tuple(p) for p in outra.pontos]
+            if outra.id == viga.id or outra.id in ja or len(eixo_o) < 2 or not _encosta(eixo_o, ponta):
+                continue
+            graus = pl._angulo_no_ponto(eixo_o, ponta)
+            if abs(math.sin(math.radians(graus) - angulo)) < 1e-3:                      # em prolongamento: não define canto
+                continue
+            ja.add(outra.id)
+            achou = True
+            saida.append((outra.nome, ponta, outra.b, graus))
+        if not achou:
+            return []
+    return saida
+
+
 def _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, ja: set[str]) -> list:
     """D-1694 (OBRA-9 R02, VPROT203 do TQS entre a V216 e o P15): a protendida com um apoio só, cruzada por uma viga
     que se apoia nela (escolha do LDF) e que tem um pilar a até `DIST_PILAR_DA_VIGA_APOIADA` do encontro (V216 no P14,
@@ -828,6 +875,9 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
         pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
         if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)) < 2:
             vigas += _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, {n for n, *_ in vigas})
+    so_na_laje = len(viga.pontos) > 1 and not apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)
+    if so_na_laje:                                                               # D-2708
+        vigas = _vigas_nos_cantos(edificio, viga, pavimento, pilares)
     from estructo.modelo.elementos import secoes_ao_longo, trecho_em, trechos_ao_longo
     furos = []
     for f in getattr(pavimento, "furos_viga", []) or []:
@@ -839,6 +889,9 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, el.viga_protendida(viga), secoes_ao_longo(viga),
                          _pilares_que_continuam(edificio, pavimento_id, figuras) if continuam is None else continuam, desniveis, float(viga.dfs))
+    if so_na_laje:
+        ent = dataclasses.replace(ent, avisos=(*ent.avisos, "sem apoio em pilar nem em viga: apoia só na laje. O detalhe "
+                                               "vai de um canto ao outro, com os esforços do pórtico (D-2708)."))
     pontas = pontas_nas_vigas([tuple(p) for p in viga.pontos], ent,
                               [(tuple(map(tuple, v.pontos)), v.b) for v in pavimento.vigas
                                if v.id != viga_id and len(v.pontos) > 1])

@@ -827,6 +827,11 @@ def _guardado(projeto, edificio, chave):
     return portico
 
 
+def portico_da_sessao(projeto, edificio):
+    """MET.25b: o pórtico do modelo como está agora, se já está na memória; None sem ele. Não resolve nem lê o disco."""
+    return _PORTICOS.get(chave_do_portico(projeto, edificio))
+
+
 def _portico_do_ultimo_global(projeto, edificio):
     """RR.12 (15/12/2026, pedido do Eng. Rodrigo: nada resolve de novo depois do global sem mudança no modelo): o
     pórtico que o global guardou em disco (PG.56) com o conteúdo exato do modelo de agora e o código de agora, ou None.

@@ -159,6 +159,48 @@ class ResultadoMEF:
 
 
 # ------------------------------------------------------------------------------------------------ modelo
+@dataclass(frozen=True)
+class Assento:
+    """Onde a mesa assenta numa chapa. `k`: rigidez entre os deslocamentos verticais dos `nos`. `dobra`: da alma ao fim da dobra, com sinal (m)."""
+    nos: np.ndarray
+    k: np.ndarray
+    lado: int                                               # 0: chapa embaixo da barra; 1: em cima
+    e_apoio: bool
+    dobra: np.ndarray
+
+
+class Rolagem:
+    """O ponto de contato do perfil dobrado, que anda para a alma quando a dobra gira e levanta a mesa da chapa: parcela não linear de
+    `nao_linear.Sistema`.
+
+    A dobra é um arco de círculo que rola na chapa plana. O ponto do contato fica sempre na vertical do centro do arco, que gira com o fim da
+    dobra: com o giro θ, ele sobe r·(1 − cos θ) menos que o fim da dobra e anda r·sen θ para a alma. Se a dobra gira ao contrário, a mesa encosta
+    na chapa e a força fica no fim da dobra, a favor da segurança. `f`: força da ação em cada nó, em kN, por vez a carga."""
+    no_modelo = False
+
+    def __init__(self, a: Assento, f: np.ndarray) -> None:
+        self.a, self.f, self.fator = a, f, 0.0
+        self.gl = np.concatenate([6 * a.nos + 2, 6 * a.nos + 3])[None]
+        self.r, self.sobe = np.abs(a.dobra) * (1 if a.lado else -1), np.sign(a.dobra) * (-1 if a.lado else 1)
+
+    def avaliar(self, u: np.ndarray, matriz: bool):
+        """Só o que a rolagem muda: a parte linear já está na matriz da barra."""
+        n, giro = len(self.a.nos), u[6 * self.a.nos + 3]
+        rola = giro * self.sobe > 0
+        anda = np.where(rola, self.r * (1 - np.cos(giro)), 0.0)                       # o contato menos o fim da dobra, na vertical
+        braco = np.where(rola, self.r * np.sin(giro), 0.0)
+        sobra = self.a.k @ anda
+        forca = self.a.k @ u[6 * self.a.nos + 2] + sobra - self.fator * self.f
+        f = np.concatenate([sobra, braco * forca])[None]
+        if not matriz:
+            return f, None
+        k = np.zeros((2 * n, 2 * n))
+        k[:n, n:] = self.a.k * braco
+        k[n:, :n] = k[:n, n:].T
+        k[n:, n:] = braco[:, None] * self.a.k * braco + np.diag(np.where(rola, self.r * np.cos(giro) * forca, 0.0))
+        return f, k[None]
+
+
 class Modelo:
     """A barra discretizada, com a rigidez elástica fatorada e as cargas unitárias de cada ação."""
 
@@ -194,7 +236,10 @@ class Modelo:
         self.lote = cl.Lote(xy, e, v, m.espessura, np.zeros(nq), e, v, np.ones(nq, bool))
         self.gl = (6 * m.quads[:, :, None] + np.arange(6)).reshape(nq, 24)
         self.ke = an._girar(self.lote.rigidez(), m.eixos)
-        self.extra = self._topo_rigido() + self._garfos() + self._mesas_apoiadas() + self._chapas_rigidas() + self._lacos()
+        self.assentos = self._assentadas()
+        self.extra = self._topo_rigido() + self._garfos() + self._lacos()
+        for a in self.assentos:
+            self.extra = self.extra + an._espalhar(6 * a.nos[None] + 2, a.k[None], 6 * n)
         self.K = an._espalhar(self.gl, self.ke, 6 * n) + self.extra
         self.livres = np.flatnonzero(~self._presos())
         kl = self.K[self.livres][:, self.livres].tocsc()
@@ -328,24 +373,12 @@ class Modelo:
                 soma = soma + an._espalhar(g[None], (k * (np.eye(m.ns) - np.outer(a, a) / (a @ a)))[None], n)
         return soma
 
-    def _mesas_apoiadas(self) -> sp.csr_matrix:
-        """Apoio pela mesa de baixo: a média do deslocamento vertical no comprimento de apoio é zero. A reação sai uniforme e não engasta."""
-        m, n = self.malha, 6 * len(self.malha.nos)
-        soma, meio = sp.csr_matrix((n, n)), self.d.apoio / 2
-        for x in self.apoios if self.d.apoio else ():
-            w, nos = m.tributaria(x - meio, x + meio), [i for i, _ in self.contorno.assentos or self.contorno.almas]
-            k = np.flatnonzero(w > 1e-12)
-            pesos = np.repeat(w[k] / w.sum() / len(nos), len(nos))
-            g = 6 * (k[:, None] * m.ns + np.array(nos)).ravel() + 2
-            soma = soma + an._espalhar(g[None], 1e3 * E * 1000 * m.t.max() * np.outer(pesos, pesos)[None] * len(pesos), n)
-        return soma
-
-    def _lugares_apoiados(self) -> list[tuple[float, float, int]]:
-        """(posição, comprimento, mesa: 0 embaixo, 1 em cima) de cada força que entra pela mesa."""
+    def _lugares_apoiados(self) -> list[tuple[float, float, int, bool]]:
+        """(posição, comprimento, mesa: 0 embaixo, 1 em cima; se é apoio) de cada força que entra pela mesa."""
         d = self.d
-        saida = [(x, d.apoio, 0) for x in self.apoios if d.apoio]
+        saida = [(x, d.apoio, 0, True) for x in self.apoios if d.apoio]
         if self.tem_p and d.apoio_p:
-            saida.append((d.posicao_p, d.apoio_p, int(self.op.ponto_da_carga != pm.NA_MESA_DE_BAIXO)))
+            saida.append((d.posicao_p, d.apoio_p, int(self.op.ponto_da_carga != pm.NA_MESA_DE_BAIXO), False))
         return saida
 
     @property
@@ -356,18 +389,22 @@ class Modelo:
         saida[m.tiras[np.array([p.nome in ("Alma", "Aba vertical", "Parede") for p in self.contorno.chapas])[m.chapa]].ravel()] = True
         return saida
 
-    def _chapas_rigidas(self) -> sp.csr_matrix:
-        """Onde a força entra pela mesa há uma chapa que não dobra: os nós sob ela ficam em linha reta ao longo da barra, com inclinação livre."""
-        m, n = self.malha, 6 * len(self.malha.nos)
-        assentos = self.contorno.assentos or self.contorno.almas
-        soma = sp.csr_matrix((n, n))
-        for x, comprimento, lado in self._lugares_apoiados():
-            k = np.flatnonzero(np.abs(m.x - x) <= comprimento / 2 + 1e-9)
-            for par in assentos:
-                g = 6 * (k * m.ns + par[lado]) + 2
-                q = np.linalg.qr(np.column_stack([np.ones(len(k)), m.x[k] - x]))[0]
-                soma = soma + an._espalhar(g[None], 1e2 * E * 1000 * m.t.max() * (np.eye(len(k)) - q @ q.T)[None], n)
-        return soma
+    def _assentadas(self) -> list[Assento]:
+        """As ligações da barra com cada chapa em que ela assenta. A chapa não dobra: os nós sob ela ficam em linha reta ao longo da barra, com inclinação
+        livre. No apoio, a média do deslocamento vertical no comprimento dele é zero: a reação sai uniforme e não engasta."""
+        m, saida, forte = self.malha, [], 1e3 * E * 1000 * self.malha.t.max()
+        for x, comprimento, lado, e_apoio in self._lugares_apoiados():
+            secoes = np.flatnonzero(np.abs(m.x - x) <= comprimento / 2 + 1e-9)
+            pares = np.array([(par[lado], alma[lado]) for par, alma in zip(self.contorno.assentos or self.contorno.almas, self.contorno.almas, strict=True)])
+            nos = (secoes[:, None] * m.ns + pares[:, 0]).ravel()
+            q = np.linalg.qr(np.column_stack([np.ones(len(secoes)), m.x[secoes] - x]))[0]
+            k = 0.1 * forte * np.kron(np.eye(len(secoes)) - q @ q.T, np.eye(len(pares)))
+            if e_apoio:
+                pesos = np.repeat(m.tributaria(x - comprimento / 2, x + comprimento / 2)[secoes] / comprimento / len(pares), len(pares))
+                k += forte * len(pesos) * np.outer(pesos, pesos)
+            dobra = m.sec[pares[:, 0], 0] - m.sec[pares[:, 1], 0]                      # da alma ao fim da dobra
+            saida.append(Assento(nos, k, lado, e_apoio, np.tile(dobra, len(secoes))))
+        return saida
 
     def _lacos(self) -> sp.csr_matrix:
         """A solda de topo do caixão de dois U: os dois nós do mesmo lugar andam e giram juntos onde há cordão."""
@@ -519,7 +556,7 @@ class Modelo:
             return LATERAL if self._fletida() else TORCAO
         paredes = self.contorno.paredes
         if lugares := self._lugares_apoiados():
-            perto = np.any([np.abs(m.x - x) <= a / 2 + self.secao.h for x, a, _ in lugares], axis=0)
+            perto = np.any([np.abs(m.x - x) <= a / 2 + self.secao.h for x, a, *_ in lugares], axis=0)
             quanto = np.linalg.norm(resto, axis=2).max(axis=0)
             if (resto[perto] ** 2).sum() > 0.9 * (resto ** 2).sum() and quanto[self._na_alma].max() > 0.4 * quanto.max():
                 return ENRUGAMENTO
@@ -596,7 +633,7 @@ class Modelo:
 
     def _um_por_lugar(self, modos: tuple[Modo, ...]) -> list[Modo]:
         """O primeiro modo de enrugamento de cada apoio e da carga: a alma nasce ondulada em todos."""
-        lugares, achados = np.array([x for x, _, _ in self._lugares_apoiados()]), {}
+        lugares, achados = np.array([x for x, *_ in self._lugares_apoiados()]), {}
         for k in modos:
             if k.tipo == ENRUGAMENTO:
                 onde = self.malha.nos[int(np.linalg.norm(k.forma[:, 1:3], axis=1).argmax()), 0]
@@ -627,7 +664,7 @@ class Modelo:
         k0 = casca.avaliar(np.zeros(len(f)), True)[1]
         K = an._espalhar(self.gl, k0, len(f)) + self.extra
         g = type("Nos", (), {"nos": m.nos})()
-        sis = nl.Sistema(_Montagem(K, K[self.livres][:, self.livres].tocsr(), self.livres, g), [casca], f)
+        sis = nl.Sistema(_Montagem(K, K[self.livres][:, self.livres].tocsr(), self.livres, g), [casca, *self._rolagens(f)], f)
         escala = np.linalg.norm(f[self.livres])
         u = _equilibrar(sis, np.zeros(len(f)), 0.0, escala)
         if u is None:
@@ -665,6 +702,18 @@ class Modelo:
         tensao = np.where(self.solta, 0.0, t[:, :, -2:].max(axis=(1, 2)) / 1000)
         juntas = (self.forcas_na_junta(u, casca.avaliar(u, False)[0]) / P,) if self.e_caixao and P > 0 else ()
         return Colapso(P / gama, gama, parada, u.reshape(-1, 6), tensao, est.alfa[:, :, -2:].max(axis=(1, 2)), tuple((a / gama, b) for a, b in hist), notas, juntas)
+
+    def _rolagens(self, f: np.ndarray) -> list[Rolagem]:
+        """Onde o perfil dobrado é empurrado contra a chapa. A força que puxa vem de uma fixação, e a carga no meio da mesa não chega à dobra."""
+        saida, u = [], self.linear(f) if self.assentos else f
+        for a in self.assentos:
+            if not a.dobra.any() or not a.e_apoio and self.op.ponto_da_carga == pm.NO_MEIO_DA_MESA:
+                continue
+            gl = 6 * a.nos + 2
+            na_barra = -(a.k @ u[gl]) if a.e_apoio else f[gl]
+            if na_barra.sum() * (-1 if a.lado else 1) > 0:
+                saida.append(Rolagem(a, np.zeros(len(gl)) if a.e_apoio else f[gl]))
+        return saida
 
     def pior_colapso(self, fatores: dict[str, float], e: np.ndarray, modos: tuple[Modo, ...], primeiro: float,
                      avanco: Callable[[float], None] | None = None) -> Colapso:
@@ -803,6 +852,8 @@ def _vm(s: np.ndarray) -> np.ndarray:
 def _equilibrar(sis: nl.Sistema, u: np.ndarray, P: float, escala: float) -> np.ndarray | None:
     """Newton até o equilíbrio com P·f. None: não achou, ou o equilíbrio é instável (pivô negativo na tangente)."""
     alvo, il = P * sis.f[sis.il], sis.il
+    for p in sis.parcelas[1:]:
+        p.fator = P
     fi, K = sis.avaliar(u)
     r = alvo - fi
     antes = np.inf

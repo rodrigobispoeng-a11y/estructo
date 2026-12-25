@@ -362,7 +362,7 @@ def test_enrugamento_no_perfil_soldado_fica_entre_a_formula_e_a_flambagem_elasti
     assert enruga < achado < 1.4 * enruga and achado < 100 * modos[0].fator
 
 
-@pytest.mark.parametrize("no_apoio, menor, maior", [(False, 0.6, 1.0), (True, 0.7, 1.0)])
+@pytest.mark.parametrize("no_apoio, menor, maior", [(False, 0.72, 1.0), (True, 0.85, 1.0)])
 def test_enrugamento_no_perfil_dobrado_contra_o_anexo_d(no_apoio, menor, maior):
     """NBR 14762:2010, Anexo D, Ue com a mesa solta: Pn = α·t²·fy·(1 − αr·√(ri/t))·(1 + αc·√(c/t))·(1 − αh·√(h/t)), sem γ. A malha fica abaixo, a favor da
     segurança (D-3191)."""
@@ -374,6 +374,43 @@ def test_enrugamento_no_perfil_dobrado_contra_o_anexo_d(no_apoio, menor, maior):
     assert modos[0].tipo == pf.ENRUGAMENTO
     achado = m.colapso(f, modos, 0.8).fator * 1.10 * 20 / (2 if no_apoio else 1)
     assert menor * pn < achado < maior * pn
+
+
+def _arco(lado, dobra=0.0045):
+    """Um nó no fim de uma dobra, preso à chapa por uma mola de 1.000 kN/m."""
+    return pf.Rolagem(pf.Assento(np.array([0]), np.array([[1000.0]]), lado, True, np.array([dobra])), np.zeros(1))
+
+
+@pytest.mark.parametrize("lado, sentido", [(0, 1), (1, -1)])
+def test_dobra_rola_na_chapa_como_um_circulo(lado, sentido):
+    """À mão: a dobra de raio 4,5 mm gira 0,2 rad e a mesa levanta. O contato fica na vertical do centro do arco, a 4,5·sen 0,2 = 0,894 mm do fim da
+    dobra, e a força R na chapa dá ali o momento R·0,894 mm, que se opõe ao giro."""
+    r, giro, w = 4.5e-3, 0.2, -sentido * 2e-3
+    p, u = _arco(lado), np.zeros(6)
+    u[2], u[3] = w, sentido * giro
+    contato = w - sentido * r * (1 - math.cos(giro))                                 # o que a chapa sente
+    f = p.avaliar(u, False)[0][0]
+    assert 1000 * w + f[0] == pytest.approx(1000 * contato)
+    assert f[1] == pytest.approx(sentido * 1000 * abs(contato) * r * math.sin(giro))
+    assert f[1] * u[3] > 0                                                           # força interna no sentido do giro: resiste
+    k, passo = p.avaliar(u, True)[1][0], 1e-7
+    for j, g in enumerate((2, 3)):
+        a, b = u.copy(), u.copy()
+        a[g], b[g] = a[g] + passo, b[g] - passo
+        assert k[:, j] == pytest.approx((p.avaliar(a, False)[0][0] - p.avaliar(b, False)[0][0]) / (2 * passo), rel=1e-5, abs=1e-6)
+    u[3] *= -1                                                                       # a mesa encosta na chapa: a força fica no fim da dobra
+    assert not p.avaliar(u, False)[0].any()
+
+
+def test_so_rola_o_que_e_empurrado_contra_a_chapa():
+    d = _dados(perfil="Ue 200 × 75 × 20 × 2,00", aco="NBR 6650 CF-30", vao=1.2, posicao_p=0.6, apoio=0.05, apoio_p=0.05, variavel=bc.Carga(p=10.0))
+    def rolagens(d, onde=pm.SOBRE_A_ALMA):
+        m = pf.Modelo(d, pf.Opcoes(ponto_da_carga=onde, finura=4))
+        return [(r.a.lado, r.a.e_apoio) for r in m._rolagens(m.carga({bc.Q: 1.0}))]
+    assert rolagens(d) == [(0, True), (0, True), (1, False)]
+    assert rolagens(d, pm.NO_MEIO_DA_MESA) == [(0, True), (0, True)]
+    assert rolagens(replace(d, variavel=bc.Carga(p=-10.0))) == []                    # arrancamento: quem segura é a fixação
+    assert rolagens(replace(d, perfil="VS 200 × 25", aco="ASTM A572 Gr. 50")) == []
 
 
 def test_mesa_apoiada_nao_engasta():

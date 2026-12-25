@@ -922,6 +922,7 @@ class EstacaRadier:
     mola_vertical: float = 0.0         # kN/m, na cabeça
     mola_horizontal: float = 0.0       # kN/m, igual em x e em y
     carga_admissivel: float = 0.0      # kN, compressão
+    sondagem: str = ""                 # SE.7b: como em `BlocoEstacas`
 
     __deepcopy__ = _copia_funda
 
@@ -1119,6 +1120,7 @@ class BlocoEstacas:
     # vai ao apoio único do bloco (D-1964); None = a mola da base do primeiro pilar. Com um pilar a mola fica no pilar
     # (`Pilar.mola_base_vertical`, D-1854)
     mola_vertical: float | None = None
+    sondagem: str = ""                                 # SE.7b: id do furo, ou o critério de `interacao.perfis`; "" = o do edifício
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -1144,6 +1146,7 @@ class Tubulao:
     fck: float | None = None                           # MPa
     fyk: float | None = None                           # MPa
     cobrimento: float | None = None                    # m
+    sondagem: str = ""                                 # SE.7b: como em `BlocoEstacas`
     igualado: str = ""                                 # id do primeiro elemento do grupo igualado; "" = detalhe próprio
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
@@ -1186,6 +1189,7 @@ class Sapata:
     # reaterro desconhecido (a pressão no solo fica sem verificar, nunca vira zero)
     tensao_admissivel: float | None = None
     profundidade: float | None = None
+    sondagem: str = ""                                 # SE.7b: como em `BlocoEstacas`
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""

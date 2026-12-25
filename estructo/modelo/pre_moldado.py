@@ -86,7 +86,9 @@ def _criterio(chave: str, edificio, criterios):
 def fck_automatico(edificio, elemento: str, fase: str, criterios=()) -> float:
     """fck da fase pela fração do fck final (critérios), com o mínimo da NBR 9062 8.2.2.2 quando o critério o pede."""
     final = getattr(edificio.pre_moldado, elemento).fck
-    valor = final * _criterio(f"pre_moldados_fck_{fase}", edificio, criterios)
+    # D-2925: a viga tem a fração do saque dela, como no TQS
+    chave = "pre_moldados_fck_saque_viga" if (elemento, fase) == ("viga", SAQUE) else f"pre_moldados_fck_{fase}"
+    valor = final * _criterio(chave, edificio, criterios)
     if _criterio("pre_moldados_fck_minimo_norma", edificio, criterios):
         valor = min(max(valor, FCK_MINIMO_TRANSITORIO), final)
     return valor

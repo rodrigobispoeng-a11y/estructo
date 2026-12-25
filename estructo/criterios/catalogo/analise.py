@@ -1113,6 +1113,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linha de bordo no furo)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11e6c (24/12/2026; D-192, D-1070 e D-2337): laje lisa maciça com bordo livre no .GRE do TQS V25 (EST-OP-LAJES-PUN)
+    DefinicaoCriterio("grelha_bordo_livre_tqs",
+                      "Grelha: malha da maciça junto do bordo livre como o TQS (1, padrão): sem barra sobre o próprio bordo, "
+                      "seção inteira na linha junto dele e sem linha extra no pilar que já recebe uma; 0 = como antes",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR000xM.GRE dos três pisos do EST-OP-LAJES-PUN; D-192, D-1070, D-2337)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1435,8 +1442,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_borda_estreita_tqs", "Grelha: a sobra da treliçada até a viga com menos de meia "
-                      "nervura não tem barra, e a da largura da nervura é uma vigota corrente (1 = sim, como o TQS; 0 = "
-                      "faixa maciça da largura da sobra)",
+                      "nervura não tem barra, a da largura da nervura é uma vigota corrente, e a mesa das vigotas é o "
+                      "intereixo (1 = sim, como o TQS; 0 = faixa maciça da largura da sobra)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4b, D-2947: FOR*M.GRE de sete obras)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
@@ -2196,6 +2203,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_macica_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
     "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
+    "grelha_bordo_livre_tqs": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

@@ -12,8 +12,10 @@ _G = "Pré-moldados"
 _ESC = ("escritório", "edifício")
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
-    DefinicaoCriterio("pre_moldados_fck_saque", "Pré-moldados: fck de saque e transporte, fração do fck final", _G,
+    DefinicaoCriterio("pre_moldados_fck_saque", "Pré-moldados: fck de saque e transporte, fração do fck final de pilares e lajes", _G,
                       0.30, 0.10, 1.0, "adimensional", "D-2781 (NBR 9062:2017, 8.2.2.2)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_fck_saque_viga", "Pré-moldados: fck de saque e transporte das vigas, fração do fck final", _G,
+                      0.50, 0.10, 1.0, "adimensional", "D-2925 (NBR 9062:2017, 8.2.2.2)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_fck_levantamento", "Pré-moldados: fck de levantamento, fração do fck final", _G,
                       0.70, 0.10, 1.0, "adimensional", "D-2781 (NBR 9062:2017, 8.2.2.2)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_fck_minimo_norma",
@@ -66,6 +68,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       1.50, 1.0, 4.0, "adimensional", "D-2781 (NBR 9062:2017, 5.3.2.2)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_gama_f", "Pré-moldados: γf das situações transitórias", _G,
                       1.30, 1.0, 2.0, "adimensional", "NBR 9062:2017, 5.3.2.1; D-2820", _ESC, _DIM),
+    # PRE.11a (D-2925): a peça sozinha na montagem
+    DefinicaoCriterio("pre_moldados_gama_f_montagem", "Pré-moldados: γf da peça sozinha na montagem", _G,
+                      1.20, 1.0, 2.0, "adimensional", "D-2925 (NBR 8681)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_escala_armadura", "Pré-moldados: escala da elevação no desenho de armadura da peça, 1:N",
                       _G, 50.0, 10.0, 100.0, "adimensional", "D-2820", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_escala_armadura_secao",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from estructo_ui.ribbon_dados import AbaRibbon, Etapa, GrupoRibbon, _g, _p
 
+# R.13 (24/12/2026): «Casos e combinações» (2 comandos) e «Ações horizontais» (3) entram na aba Cargas
 ETAPA = Etapa(3, "Cargas", "cargas", (
     AbaRibbon("Cargas", (
         GrupoRibbon("Criar", (_g("modelagem.cargas", "Cargas", "cargas", palavras=("ações",)),
@@ -35,15 +36,11 @@ ETAPA = Etapa(3, "Cargas", "cargas", (
                palavras=("telhado", "duas águas", "quatro águas", "telha", "trama", "estrutura metálica")),
             _g("cargas.reservatorios", "Reservatórios", "reservatorio",
                palavras=("caixa d'água", "boiler", "catálogo")))),
-    )),
-    AbaRibbon("Casos e combinações", (
         GrupoRibbon("Combinações", (_g("cargas.casos", "Casos de carga", "casos_carga",      # D-460
                                        palavras=("caso", "permanente", "acidental", "variável")),
                                     _g("modelagem.combinacoes", "Combinações", "combinacoes",
                                        palavras=("casos", "ELU", "ELS"))), ("gama_f",)),
-    )),
-    AbaRibbon("Ações horizontais", (
-        GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "acoes_horizontais"),
+        GrupoRibbon("Ações horizontais", (_g("analise.acoes", "Ações", "acoes_horizontais"),
                               _p("cargas.vento", "Vento", "vento", palavras=("NBR 6123",)),
                               _p("cargas.desaprumo", "Desaprumo", "desaprumo", palavras=("imperfeições",)))),
     )),

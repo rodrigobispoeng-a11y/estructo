@@ -12,16 +12,16 @@ from estructo_ui.comandos import APELIDOS, FORA_DAS_ETAPAS, RegistroComandos, no
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, GRANDE, LIMITES
 
-# Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4
+# Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4; R.13 (24/12/2026): as abas quase vazias foram reunidas
 ABAS_POR_ETAPA = {
-    "Projeto": ["Projeto", "Critérios", "Bibliotecas"],
+    "Projeto": ["Projeto"],
     "Modelo": ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações", "Desenho"],   # D.2L, J.3g
-    "Cargas": ["Cargas", "Casos e combinações", "Ações horizontais"],
-    "Análise": ["Modelos", "Resultados", "Estabilidade"],
+    "Cargas": ["Cargas"],
+    "Análise": ["Análise"],
     "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],
-    "Armaduras": ["Editor", "Colisões", "Revisão"],
-    "Documentação": ["Vistas", "Folhas", "Anotar", "Tabelas", "Emitir"],
-    "BIM": ["IFC", "Coordenação", "TQS", "Volumetria"],   # N.2 (12/11/2026)
+    "Armaduras": ["Armaduras"],
+    "Documentação": ["Documentação"],
+    "BIM": ["IFC e coordenação", "TQS", "Volumetria"],   # N.2 (12/11/2026)
     # ADR-0003 rev. 3: etapas 9 e 10 sempre visíveis (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026)
     "Geotecnia": ["Sondagens", "Contenções", "Piscinas"],   # PS.3b (pedido do Eng. Rodrigo, 28/11/2026)
     "Protensão": ["Vigas protendidas"],

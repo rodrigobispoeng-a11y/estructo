@@ -1,7 +1,7 @@
 """MET.21d (D-3079): o aço do edifício metálico no pacote de ida (`estructo.tqs.ida`). Sem Qt.
 
-A viga e o lance de pilar em perfil I ou U levam a chave «perfil», com a designação, as medidas (cm) e o aço (fy e fu, MPa): a
-montagem os lança como seção I/U com material próprio. O que o Modelador do TQS não recebe como barra de aço fica fora ou vai pela
+A viga e o lance de pilar em perfil I levam a chave «perfil», com a designação, as medidas (cm), as propriedades (cm², cm⁴) e o aço
+(fy e fu, MPa): a montagem os lança como seção de aço com material próprio (`tools/tqs_ponte/aco_no_tqs.py`). O que o Modelador do TQS não recebe como barra de aço fica fora ou vai pela
 caixa do perfil, sempre com aviso.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from typing import Any
 
 from estructo.modelo import perfis_metalicos as pf
 
-FORMAS = ("I", "U")                    # as seções de aço que o Modelador do TQS aceita em viga e pilar
+FORMAS = ("I",)                        # as que a ponte lança como aço; o código do U na tabela do TQS não é conhecido (D-3079)
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
@@ -30,9 +30,10 @@ def aco_do_perfil(nome: str, projeto, edificio):
 
 
 def do_perfil(nome: str, projeto, edificio) -> dict[str, Any]:
-    p, a = pf.perfil(nome), aco_do_perfil(nome, projeto, edificio)
+    from estructo.aco.secoes import secao
+    p, a, s = pf.perfil(nome), aco_do_perfil(nome, projeto, edificio), secao(nome)
     return {"nome": p.nome, "familia": p.familia, "forma": p.forma, "h": p.h / 10, "b": p.b / 10, "tw": p.tw / 10, "tf": p.tf / 10,
-            "massa": p.massa, "aco": a.nome, "fy": float(a.fy), "fu": float(a.fu)}
+            "massa": p.massa, "area": s.area * 1e4, "ix": s.ix * 1e8, "iy": s.iy * 1e8, "j": s.j * 1e8, "aco": a.nome, "fy": float(a.fy), "fu": float(a.fu)}
 
 
 def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
@@ -58,7 +59,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
             else:
                 caixas.append(f"{d['nome']} ({lc.perfil})")
     if caixas:
-        avisos.append(f"{_lista(caixas)}: o TQS só recebe perfis I e U em vigas e pilares; vai a caixa de concreto com as medidas de "
+        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
     if soltas := edificio.barras_metalicas:
         avisos.append(f"{len(soltas)} barra{'s' if len(soltas) > 1 else ''} de aço fora das plantas "

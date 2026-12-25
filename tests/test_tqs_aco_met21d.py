@@ -4,6 +4,7 @@ Oráculos: medidas do catálogo da Gerdau (W 310 × 38,7: 310 × 165 × 5,8 × 9
 cm, e fy/fu do ASTM A572 Gr. 50 (345/450 MPa)."""
 import json
 import math
+import os
 
 import pytest
 
@@ -47,7 +48,7 @@ def test_tubo_vai_pela_caixa_com_aviso():
     tubo = next(p.nome for p in pf.catalogo().values() if p.familia == pf.TUBO_RETANGULAR)
     d = pacote(edificio(pilar=tubo))
     assert "perfil" not in d["pilares"][0]["lances"][0]
-    aviso = next(a for a in d["avisos"] if "só recebe perfis I e U" in a)
+    aviso = next(a for a in d["avisos"] if "só lança perfis I" in a)
     assert f"P1 ({tubo}), P2 ({tubo})" in aviso
 
 
@@ -172,3 +173,100 @@ def test_atualizar_pelo_tqs_troca_so_o_perfil_que_mudou():
     assert e.pavimentos[1].vigas[0].perfil == "W 360 × 44,6" and e.pavimentos[1].vigas[0].h == pytest.approx(0.352)
     assert [p.lances[0].perfil for p in e.pilares] == ["W 200 × 35,9", "W 250 × 44,8"]
     assert [p.angulo for p in e.pilares] == pytest.approx([0.0, math.pi / 2])
+
+
+# --- montagem ---------------------------------------------------------------------------------------------------------
+def _modulos():
+    import importlib
+    import sys
+    from pathlib import Path
+    pasta = str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte")
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    return importlib.import_module("montar_no_tqs"), importlib.import_module("aco_no_tqs")
+
+
+def test_plano_poe_o_perfil_antes_de_cada_viga_e_pilar():
+    mt, _ = _modulos()
+    ops, avisos = mt.plano(pacote(edificio()))
+    pares = [(a[1]["nome"], b[0]) for a, b in zip(ops, ops[1:]) if a[0] == "perfil"]
+    assert pares == [("W 200 × 35,9", "pilar")] * 2 + [("W 310 × 38,7", "viga")]
+    assert any("cadastro dos perfis" in a for a in avisos)
+    assert not [op for op in mt.plano(pacote(_concreto()))[0] if op[0] == "perfil"]
+
+
+def test_montador_grava_nome_aco_e_contorno_girado(monkeypatch):
+    from types import SimpleNamespace
+
+    from tests.test_tqs_montar import _Gravador
+    mt, aq = _modulos()
+    log, textos = [], []
+    monkeypatch.setattr(aq, "gravar_texto", lambda f, _p, valor, _c: textos.append((object.__getattribute__(f, "_nome").split(".")[-1], valor)))
+    M = SimpleNamespace(Model=lambda: _Gravador(log, "mod"), COLUMNTYPE_N=5, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0,
+                        COLUMNSTART_NASCEPIFU=2, COLUMNUSE_COMPRESSAO=0, TPLOAD_CARVIG=0, TYPE_VIGAS=1)
+    e = edificio()
+    e.pilares[1].angulo = math.pi / 2
+    ops = [op for op in mt.plano(pacote(e))[0] if op[0] in ("perfil", "pilar", "viga")]
+    ops.append(("viga", "Cobertura", "M1", 2, "", ((0.0, 0.0), (600.0, 0.0)), 14.0, 50.0, 0.0, 0.0, 0.0, ()))       # muro: concreto
+    mt.Montador(None, M, log=lambda s: None).modelo(ops)
+    assert textos == [("BASME_GEOPIL_SECAONP_DEF", "W 200 x 35,9"), ("BASME_GEOPIL_MATERNP_DEF", "ASTM A572 50 345MPa")] * 2 + [
+        ("BASME_GEOVIG_SECAONP_DEF", "W 310 x 38,7"), ("BASME_GEOVIG_MATERNP_DEF", "ASTM A572 50 345MPa"),
+        ("BASME_GEOVIG_SECAONP_DEF", ""), ("BASME_GEOVIG_MATERNP_DEF", "")]
+    pontos = [c[1] for c in log if c[0].endswith("columnPolygon.Enter")]
+    assert len(pontos) == 26 and pontos[0] == pontos[12] == (-8.25, -10.05) and pontos[13] == pytest.approx((10.05, -8.25))
+    assert [c[2] for c in log if c[0].endswith("columnGeometry.sectionType")] == [5, 5]
+
+
+def test_ldf_ganha_as_tabelas_e_a_caixa_das_vigas():
+    """Oráculo: a linha do W 310 × 38,7 que o TQS aceitou (A 49,7 cm², Ix 8581 e Iy 727 cm⁴ do catálogo; aqui Ix e Iy das chapas e do
+    raio, a menos de 0,1 %) e fy 345 MPa = 34500 tf/m² na convenção do catálogo de materiais dele."""
+    _, aq = _modulos()
+    perfis = aq.perfis_do_pacote(pacote(edificio()))
+    texto = "DEFINE NLISTA\r\n\r\nPROJETO 0\r\n" + _ldf("C", []).replace("\n", "\r\n")
+    novo = aq.completar_ldf(texto, perfis)
+    linhas = novo.splitlines()
+    i = linhas.index("PROJETO 0")
+    assert linhas[i + 1] == "TSECOES" and linhas[i + 4:i + 6] == ["FIM", "TMATERIAIS"]
+    viga = linhas[i + 2 + [p["nome"] for p in perfis].index("W 310 × 38,7")].split("'")[2].split()
+    assert [float(x) for x in viga[1:4]] == pytest.approx([8.581e-5, 7.27e-6, 4.97e-3], rel=1e-3)
+    assert viga[4:11] == ["1", "0.580", "31.000", "16.500", "0.970", "16.500", "0.970"]
+    assert "'ASTM A572 50 345MPa' 7.850000000 20000000.000000000 7700000.000000000 0.300000000 0.000012000000 34500.000000000" in novo
+    assert "V1 S1 16.5/31 SEC 'W 310 x 38,7'" in novo
+    assert aq.completar_ldf(novo, perfis) == novo
+    from estructo.tqs.ldf import ler_ldf
+    assert ler_ldf(aq.completar_ldf(_ldf_com_projeto(), perfis), 9.80665).vigas[0].perfil == "W 310 × 38,7"
+
+
+def _ldf_com_projeto():
+    return "PROJETO 0\n" + _ldf("C", [_pilar(1, 0.0, False), _pilar(2, 600.0, True)])
+
+
+def test_ldf_com_viga_sem_secao_ou_perfil_estranho_para():
+    _, aq = _modulos()
+    perfis = aq.perfis_do_pacote(pacote(edificio()))
+    with pytest.raises(ValueError, match="viga sem seção no LDF: V9"):
+        aq.completar_ldf("PROJETO 0\n  V9 S1 0.0/0.0 NDETALHAR\n", perfis)
+    with pytest.raises(ValueError, match="fora do pacote de ida: W 150 x 13,0"):
+        aq.completar_ldf("PROJETO 0\n  V1 S1 0.0/0.0 SEC 'W 150 x 13,0'\n", perfis)
+
+
+def test_formas_por_planta_com_o_ldf_completado(tmp_path):
+    _, aq = _modulos()
+    perfis = aq.perfis_do_pacote(pacote(edificio()))
+    chamadas = []
+
+    def rodar(programa, pasta, entrada=None, saida=None):
+        chamadas.append((programa.name, pasta.name))
+        if programa.name == "FXEXTME.EXE":
+            (pasta / f"{pasta.name}.LDF").write_bytes(_ldf_com_projeto().encode("cp1252"))
+        else:
+            assert b"TSECOES\r\n" in entrada.read()
+            saida.write(b"****** ERRO: Material indefinido" if pasta.name == "Ruim" else b"ok")
+        return 1
+    for n in ("Fundação", "Cobertura", "Ruim"):
+        (tmp_path / n).mkdir()
+    assert aq.formas(tmp_path, ["Fundação", "Cobertura"], perfis, tmp_path, rodar) is None
+    assert chamadas == [(x, n) for n in ("Fundação", "Cobertura") for x in ("FXEXTME.EXE", "FXFORMAS.EXE")]
+    assert "Material indefinido" in aq.formas(tmp_path, ["Ruim"], perfis, tmp_path, rodar)
+    os.utime(tmp_path / "Cobertura" / "Cobertura.LDF", (1, 1))                 # o LDF de uma rodada antiga não serve
+    assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], perfis, tmp_path, lambda *a: 1)

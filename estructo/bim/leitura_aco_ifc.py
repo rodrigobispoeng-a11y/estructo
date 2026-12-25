@@ -24,6 +24,8 @@ CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementP
 MARCA_DO_CONJUNTO = ("assembly mark", "assembly_pos", "assembly position", "marca do conjunto")
 MARCA_DA_PECA = ("part mark", "part_pos", "part position", "marca da peça")
 ACO, PERFIL_LIDO = ("grade", "material", "aço"), ("profile", "perfil")
+# a designação de um aço (A36, ASTM A572, S275, USI-CIVIL, MR 250): a chapa grossa sem marca que não a tem é concreto ou grout
+DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\d|SAE|AISI|A[CÇ]O|STEEL)", re.IGNORECASE)
 ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
 LIMITE_DO_MODELO = 0.90              # |cosseno| com a vertical: acima, pilar; abaixo de 0,10, viga
 ALCANCE_DO_NO = 900.0                # mm: da ponta do perfil ao eixo do apoio em que ela se prende
@@ -442,14 +444,14 @@ def _iguais(a: np.ndarray, b: np.ndarray) -> bool:
 def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict) -> pd.LugarDaPeca:
     """Põe a peça no lugar dela: na forma que já existe com a mesma geometria ou numa nova."""
     from estructo.aco.pecas_exatas import nos_mesmos_eixos
-    resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca) for x in partes).items())))
+    resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca, x.aco) for x in partes).items())))
     nuvem = _nuvem(partes)
-    furos = np.array([f[:6] for x in partes for f in x.furos], float).reshape(-1, 6)
+    furos = np.array([f[:7] for x in partes for f in x.furos], float).reshape(-1, 7)
     meio = (nuvem.min(0) + nuvem.max(0)) / 2
     for f in formas[resumo]:
         for G in _giros(elemento == pd.PILAR):
             for T0 in (np.zeros(3), meio - G @ ((f.nuvem.min(0) + f.nuvem.max(0)) / 2)):
-                if _iguais(f.nuvem @ G.T + T0, nuvem) and nos_mesmos_eixos(np.hstack([f.furos[:, :3] @ G.T + T0, f.furos[:, 3:] @ G.T]), furos):
+                if _iguais(f.nuvem @ G.T + T0, nuvem) and nos_mesmos_eixos(np.hstack([f.furos[:, :3] @ G.T + T0, f.furos[:, 3:6] @ G.T, f.furos[:, 6:]]), furos):
                     lugar = _lugar(R @ G, R @ T0 + T)
                     f.peca.lugares.append(lugar)
                     return lugar
@@ -486,11 +488,11 @@ def ler(caminho: str) -> EstruturaLida:
                 (*np.round(c.T, 2).tolist(), *np.round(z, 6).tolist()))
         elif m:
             porcas.append(c)
-        elif c.classe in ("IfcMechanicalFastener", "IfcFastener"):
-            outros.append(c.nome or c.classe)                # nem parafuso conhecido nem chapa
         elif _barra_redonda(c):
             _chumbador(c, formas)
-        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0:
+        elif c.classe in ("IfcMechanicalFastener", "IfcFastener"):
+            outros.append(c.nome or c.classe)                # nem parafuso conhecido nem chapa
+        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0 and not DE_ACO.match(str(c.prop(ACO) or "")):
             blocos.append(c)
         else:
             resto.append(c)

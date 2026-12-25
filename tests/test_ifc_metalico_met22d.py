@@ -314,3 +314,70 @@ def test_marca_dos_criterios_nao_repete_a_do_arquivo(tmp_path):
                                             inicio=(0, 0, 0), fim=(6, 0, 2.9)))
     marcas = [m.marca for m in fb.fabricacao(e).barras]
     assert "CV1" in marcas and len(marcas) == len(set(marcas)) == 2
+
+
+@pytest.mark.parametrize("h, b, tw, tf, nome", [(201, 165, 6.2, 10.2, "W200X35.90"), (162, 154, 8.1, 11.6, "W150X37.10")])
+@pytest.mark.parametrize("dentro", [False, True])
+def test_viga_apagada_deixa_os_parafusos_da_vizinha(tmp_path, h, b, tw, tf, nome, dentro):
+    """Três pilares estreitos em linha e duas vigas com 4 parafusos de 2" por ponta: sem a segunda viga ficam os 8 da primeira. Os furos das
+    duas estão na mesma reta, um de cada lado do pilar do meio."""
+    def monta(a):
+        for x in (0, 6000, 12000):
+            a.corpo("IfcColumn", nome, si._i(h, b, tw, tf), si.ALTURA, (x, 0, 0), Z, (0, -1, 0), si._marcas("OB-PL1", "OB-1", nome, "A572"))
+        for i in (0, 1):
+            x0, vao = 6000 * i + h / 2 + 16, 6000 - h - 32
+            m = f"OB-VG{i + 1}"
+            a.corpo("IfcBeam", W, si._i(), vao, (x0, 0, 2745), X, Y, si._marcas(m, f"OB-{i + 2}", W, "A572"))
+            for px_, face, dx in ((x0 - 16, x0, -1), (x0 + vao, x0 + vao, 1)):
+                a.corpo("IfcPlate", "PLATE 350x165x16", si._ret(350, 165), 16, (px_, 0, 2745), X, Z, si._marcas(m, "OB-20", "PLATE 350x165x16", "A36"),
+                        si.FUROS_DE_TOPO, 21.0)
+                cabeca, v = (face + dx * (16 + tf), -dx) if dentro else (face, dx)
+                for fz, fy in si.FUROS_DE_TOPO:
+                    a.corpo("IfcBuildingElementProxy", "BOLT (A) 19.05 X 50.8", si._ret(30, 30), 12, (cabeca, fy, 2745 + fz), (v, 0, 0), Y, {})
+    e, _ = _lido_de(tmp_path, monta)
+    assert sum(fb.fabricacao(e).parafusos.values()) == 16
+    e.pavimentos[1].vigas = [v for v in e.pavimentos[1].vigas if min(p[0] for p in v.pontos) < 3.0]
+    assert sum(fb.fabricacao(e).parafusos.values()) == 8
+
+
+@pytest.mark.parametrize("marcada", [True, False])
+@pytest.mark.parametrize("o_que", ["furo", "aço"])
+def test_furo_ou_aco_diferente_e_outra_peca(tmp_path, marcada, o_que):
+    """Vigas iguais, com a chapa no mesmo lugar: uma de furo ø21 e A572, a outra de furo ø27 ou de A36."""
+    def monta(a):
+        _portico(a)
+        for i in (0, 1):
+            aco, d = ("A36" if i and o_que == "aço" else "A572"), (27.0 if i and o_que == "furo" else 21.0)
+            _viga(a, 2000 * i, props=si._marcas("OB-VG1", "OB-2", W, aco) if marcada else {"Grade": aco})
+            a.corpo("IfcPlate", "PLATE 290x79x10", si._ret(290, 79), 10, (1655, 2000 * i + 43, 2745), X, Z,
+                    si._marcas("OB-VG1", "OB-30", "PLATE 290x79x10", "A36") if marcada else {"Grade": "A36"}, [(0, 0)], d)
+    f = fb.fabricacao(_lido_de(tmp_path, monta)[0])
+    if marcada or o_que == "aço":                    # sem marca de conjunto, a chapa é uma peça à parte
+        assert [m.quantidade for m in f.vigas] == [1, 1] and len({m.marca for m in f.vigas}) == 2
+    if o_que == "furo":
+        assert sorted((round(c.furos[0][2]), n) for c, n in f.quantas.items()) == [(21, 1), (27, 1)]
+    else:
+        assert {m.peca.aco for m in f.vigas} == {"A572", "A36"}
+
+
+def test_chapas_dobradas_com_abas_diferentes_sao_duas(tmp_path):
+    """Cantoneiras dobradas de 10 mm: 100 × 100 e 60 × 140 têm o mesmo desenvolvimento e são chapas diferentes; a 140 × 60 é a segunda."""
+    def cantoneira(a, b, t=10):
+        return [(0, 0), (a, 0), (a, t), (t, t), (t, b), (0, b)]
+
+    def monta(a):
+        _portico(a)
+        for i, abas in enumerate(((100, 100), (60, 140), (140, 60))):
+            a.corpo("IfcPlate", "PLATE 300x190x10", cantoneira(*abas), 300, (1000 + 1000 * i, 900, 1000), Z, X, {"Grade": "A36"})
+    f = fb.fabricacao(_lido_de(tmp_path, monta)[0])
+    assert sorted(f.quantas.values()) == [1, 2] and all(c.dobra for c in f.chapas)
+
+
+def test_chapa_grossa_de_aco_sem_marca_nao_e_grout(tmp_path):
+    def monta(a):
+        _portico(a)
+        a.corpo("IfcPlate", "PLATE 400x300x50", si._ret(400, 300), 50, (0, 0, -50), Z, X, {"Grade": "A36"})
+        a.corpo("IfcPlate", "PLATE 600x600x50", si._ret(600, 600), 50, (0, 0, -100), Z, X, {"Grade": "C30"})
+    e, _ = _lido_de(tmp_path, monta)
+    assert [(c.largura, c.altura, c.t) for c in fb.fabricacao(e).chapas] == [(400.0, 300.0, 50.0)]
+    assert [x.tipo for p in e.detalhamentos_metalicos[0].pecas for x in p.partes].count(pd.GROUT) == 1

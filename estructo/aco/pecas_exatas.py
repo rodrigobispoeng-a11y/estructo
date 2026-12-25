@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass, field
+from fractions import Fraction
 from functools import cached_property
 
 import numpy as np
@@ -18,8 +19,9 @@ from estructo.modelo import perfis_metalicos as pf
 DENSIDADE = 7850e-9              # kg/mm³
 IGUAIS = 1.0                     # mm: a mesma peça ou chapa em dois modelos do arquivo
 NOS_FUROS = 1.5                  # mm: o mesmo furo em dois modelos (a face de dentro da mesa vem até 1,2 mm fora do eixo)
+OUTRO_FURO = 2.5                 # mm: menos que isso no ø é o mesmo furo (os comerciais vão de 3 em 3; o arquivo soma cortes quase iguais)
 NA_BASE = 60.0                   # mm: em volta da placa do pilar, o que é da base dele
-ALCANCE_DO_PARAFUSO = 200.0      # mm: da cabeça ao furo mais longe em que ele passa
+NA_CABECA = 5.0                  # mm: folga entre a face de apoio da cabeça e o furo
 DE_FRENTE = 0.995                # cosseno: o furo é perpendicular à chapa
 
 
@@ -305,15 +307,15 @@ def _mesmas_partes(a: list, b: list) -> bool:
 
 
 def nos_mesmos_eixos(a: np.ndarray, b: np.ndarray) -> bool:
-    """Cada furo (ponto, direção) de um está no eixo de um do outro; o mesmo furo pode vir uma vez por face."""
+    """Cada furo (ponto, direção, ø) de um está no eixo de um do outro; o mesmo furo pode vir uma vez por face."""
     if not len(a) or not len(b):
         return len(a) == len(b)
 
     def todos(a, b):
         w = a[:, None, :3] - b[None, :, :3]
-        ao = (w * b[None, :, 3:]).sum(2)
-        fora = np.linalg.norm(w - ao[..., None] * b[None, :, 3:], axis=2)
-        return ((fora < NOS_FUROS) & (np.abs(ao) < 80.0) & (np.abs(a[:, 3:] @ b[:, 3:].T) > 0.99)).any(1).all()
+        ao = (w * b[None, :, 3:6]).sum(2)
+        fora = np.linalg.norm(w - ao[..., None] * b[None, :, 3:6], axis=2)
+        return ((fora < NOS_FUROS) & (np.abs(ao) < 80.0) & (np.abs(a[:, 3:6] @ b[:, 3:6].T) > 0.99) & (np.abs(a[:, None, 6] - b[None, :, 6]) < OUTRO_FURO)).any(1).all()
     return bool(todos(a, b) and todos(b, a))
 
 
@@ -334,6 +336,11 @@ class _Unicas:
         g = Geometria(p)
         g.chapas = [(x, self(c)) for x, c in g.chapas]
         return g
+
+
+def _letra(k: int) -> str:
+    """1 = A, 26 = Z, 27 = AA."""
+    return (_letra((k - 1) // 26) if k > 26 else "") + chr(65 + (k - 1) % 26)
 
 
 def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
@@ -377,12 +384,20 @@ def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
             original, k = p.marca, len(vistas[p.marca])
             if k:
                 repetidas.append(original)
-                while f"{original}-{chr(64 + k)}" in usadas:
+                while f"{original}-{_letra(k)}" in usadas:
                     k += 1
-                p.marca = f"{original}-{chr(64 + k)}"
+                p.marca = f"{original}-{_letra(k)}"
                 usadas.add(p.marca)
             vistas[original].append((p.marca, g))
     return sem, list(dict.fromkeys(repetidas))
+
+
+def _mesma_dobra(a, b) -> bool:
+    """A mesma seção da chapa dobrada, em qualquer posição do papel; as duas planas também são iguais."""
+    if not len(a) or not len(b):
+        return len(a) == len(b)
+    a, b = (np.asarray(p, float) - (np.min(p, axis=0) + np.max(p, axis=0)) / 2 for p in (a, b))
+    return any(_perto(a, (b[:, ::-1] if troca else b) * (sx, sy)) for troca in (False, True) for sx in (1, -1) for sy in (1, -1))
 
 
 def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
@@ -397,9 +412,9 @@ def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
         x, y = (w - x if k & 1 else x), (h - y if k & 2 else y)
         return np.column_stack([y, x] if k & 4 else [x, y])
     for k in range(8 if quadrada else 4):
-        if _perto(a.contorno, girada(b.contorno, k)) and _perto([f[:2] for f in a.furos], girada([f[:2] for f in b.furos], k)):
-            return sorted(round(f[2]) for f in a.furos) == sorted(round(f[2]) for f in b.furos) or \
-                max(abs(x - y) for x, y in zip(sorted(f[2] for f in a.furos), sorted(f[2] for f in b.furos))) < IGUAIS
+        furos = np.column_stack([girada([f[:2] for f in b.furos], k), [f[2] for f in b.furos]]) if b.furos else ()
+        if _perto(a.contorno, girada(b.contorno, k)) and _perto(a.furos, furos):
+            return _mesma_dobra(a.dobra, b.dobra)
     return False
 
 
@@ -412,19 +427,26 @@ def _a_mesma(a: Geometria, b: Geometria) -> bool:
         return False
 
     def nuvens(g):
-        return [[np.asarray(f, float) for f in p.faces] for p in g.peca.partes if p.faces], np.array([f[:6] for p in g.peca.partes for f in p.furos], float).reshape(-1, 6)
+        return [[np.asarray(f, float) for f in p.faces] for p in g.peca.partes if p.faces], np.array([f[:7] for p in g.peca.partes for f in p.furos], float).reshape(-1, 7)
     (fa, ha), (fb, hb) = nuvens(a), nuvens(b)
     todos_a, todos_b = (np.concatenate([f for p in partes for f in p]) for partes in (fa, fb))
     meio = (todos_a.min(0) + todos_a.max(0)) / 2
     for giro in ((1, 1, 1), (-1, -1, 1), (1, -1, -1), (-1, 1, -1)):
         q = todos_b * giro
         d = meio - (q.min(0) + q.max(0)) / 2
-        if _mesmas_partes(fa, [[f * giro + d for f in p] for p in fb]) and nos_mesmos_eixos(ha, np.hstack([hb[:, :3] * giro + d, hb[:, 3:] * giro])):
+        if _mesmas_partes(fa, [[f * giro + d for f in p] for p in fb]) and nos_mesmos_eixos(ha, np.hstack([hb[:, :3] * giro + d, hb[:, 3:6] * giro, hb[:, 6:]])):
             return True
     return False
 
 
 # --- o que o elemento vencido leva embora ------------------------------------------------------------------------------
+def _mm(comprimento: str) -> float:
+    """O comprimento do parafuso («2 1/4"» ou «60 mm») em mm."""
+    if comprimento.rstrip().endswith("mm"):
+        return float(comprimento.replace("mm", "").replace(",", "."))
+    return 25.4 * float(sum(Fraction(p) for p in comprimento.replace('"', "").split()))
+
+
 def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], list]:
     """O que do detalhamento ainda vale: (ids dos elementos vencidos, id() dos lugares que saem com eles, [(parafuso, lugares que ficam)]).
     Com o elemento vencido saem os parafusos que passam nos furos dele e, no pilar, os chumbadores, as arruelas e o bloco que era só dele."""
@@ -466,15 +488,16 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
         from scipy.spatial import cKDTree
         arvore = cKDTree(np.array(furos))
 
-    def passa(x) -> bool:
-        """O eixo do parafuso, da cabeça à ponta, cruza um furo de peça vencida."""
+    def passa(x, comprimento: float) -> bool:
+        """O parafuso, da cabeça à ponta, cruza um furo de peça vencida; o furo da viga do outro lado do pilar está na mesma reta, mas fora dele."""
         p, v = np.array(x[:3], float), np.array(x[3:6], float)
-        for k in arvore.query_ball_point(p, ALCANCE_DO_PARAFUSO):
+        for k in arvore.query_ball_point(p, comprimento + NA_CABECA + 5.0):
             w = furos[k] - p
-            if np.linalg.norm(w - float(w @ v) * v) < 3.0:
+            ao = float(w @ v)
+            if -NA_CABECA < ao < comprimento + 1.0 and np.linalg.norm(w - ao * v) < 3.0:
                 return True
         return False
-    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x))]) for b in d.parafusos]
+    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, _mm(b.comprimento)))]) for b in d.parafusos]
 
 
 def exatas(edificio):

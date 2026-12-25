@@ -197,20 +197,43 @@ class Resultado:
         fat = np.column_stack([self.fatores(n) for n in self.envoltoria(nome)])
         f, q, dq = ((v @ fat)[:, :, None] for v in (self.trecho_f, self.trecho_q, self.trecho_dq))
         xx = x[:, :, None]
-        k = dq / L[:, None, None, None]
-        Q = q * xx[:, None] + k * xx[:, None] ** 2 / 2       # resultante da carga até a seção e o momento dela
-        M = q * xx[:, None] ** 2 / 2 + k * xx[:, None] ** 3 / 6
-        # em segunda ordem, o momento da normal nas flechas do trecho, que falta às forças das pontas (nulo na primeira)
-        fy, fz = (f[:, a] + f[:, b] for a, b in ((5, 11), (4, 10)))
-        r = xx / L[:, None, None]
-        fecha = {"My": -r * (fz + f[:, 2] * L[:, None, None] + M[:, 2, -1:]),
-                 "Mz": -r * (-fy + f[:, 1] * L[:, None, None] + M[:, 1, -1:])}
+        Q = q * xx[:, None] + dq / L[:, None, None, None] * xx[:, None] ** 2 / 2       # resultante da carga até a seção
         v = {"N": -f[:, 0] - Q[:, 0], "Vy": f[:, 1] + Q[:, 1], "Vz": f[:, 2] + Q[:, 2], "T": -f[:, 3] + 0.0 * xx,
-             "My": f[:, 4] + f[:, 2] * xx + M[:, 2], "Mz": -f[:, 5] + f[:, 1] * xx + M[:, 1]}
-        if self.proprias:
-            for e, c in fecha.items():
-                v[e] = v[e] + c
+             **self._momentos(np.arange(len(L)), x, fat)}
         return x, {e: np.stack([y.min(axis=2), y.max(axis=2)]) for e, y in v.items()}
+
+    def momentos_em(self, trechos: np.ndarray, x: np.ndarray, nome: str) -> dict[str, np.ndarray]:
+        """My e Mz de um caso ou combinação em seções quaisquer: a `x` m do início de cada trecho (n,)."""
+        v = self._momentos(np.asarray(trechos), np.asarray(x, float)[:, None], self.fatores(nome)[:, None])
+        return {e: y[:, 0, 0] for e, y in v.items()}
+
+    def _momentos(self, trechos: np.ndarray, x: np.ndarray, fat: np.ndarray) -> dict[str, np.ndarray]:
+        """(n, seções, combinações). Em segunda ordem falta às forças das pontas o momento da normal, N·w, com w a flecha a partir da
+        ponta i: de uma ponta à outra, ele sai do equilíbrio do trecho; em volta da corda, w'' = M/EI, com os momentos das pontas e a
+        carga. É o diagrama do SAP2000."""
+        L = np.array([self.malha.trechos[k].s1 - self.malha.trechos[k].s0 for k in trechos])[:, None, None]
+        f, q, dq = ((v[trechos] @ fat)[:, :, None] for v in (self.trecho_f, self.trecho_q, self.trecho_dq))
+        x = x[:, :, None]
+        r = x / L
+        propria = fat[len(self.casos):].any(axis=0)            # os casos isolados seguem em primeira ordem
+        saida = {}
+        for e, sinal, giro, a, inercia in (("My", 1.0, 4, 2, "iy"), ("Mz", -1.0, 5, 1, "iz")):
+            qa, d = q[:, a], dq[:, a]
+            m = sinal * f[:, giro] + f[:, a] * x + qa * x ** 2 / 2 + d / L * x ** 3 / 6
+            if propria.any():
+                mi, mj = sinal * f[:, giro], -sinal * f[:, 6 + giro]
+                normal = (f[:, 6] - f[:, 0]) / 2
+                corda = -r * (1 - r) / 6 * (mi * (2 - r) + mj * (1 + r)) * L ** 2
+                carga = (qa / 24 * (r ** 4 - 2 * r ** 3 + r) + d / 360 * (3 * r ** 5 - 10 * r ** 3 + 7 * r)) * L ** 4
+                fim = mj - mi - f[:, a] * L - qa * L ** 2 / 2 - d * L ** 2 / 6
+                m = m + propria * (r * fim + normal * (corda + carga) / self._ei(trechos, inercia))
+            saida[e] = m
+        return saida
+
+    def _ei(self, trechos: np.ndarray, inercia: str) -> np.ndarray:
+        ei = {s.nome: self.modelo.material(s.material).e * 1000.0 * getattr(s.propriedades(), inercia) for s in self.modelo.secoes}
+        barra = {b.id: ei[b.secao] for b in self.modelo.barras}
+        return np.array([barra[self.malha.trechos[k].barra] for k in trechos])[:, None, None]
 
     def diagrama(self, barra: int, nome: str) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         """(posições s em m, esforço → valores) ao longo da barra; na envoltória, (2, n): o mínimo e o máximo."""
@@ -368,7 +391,7 @@ def _pontos_da_face(x: np.ndarray):
 
 
 def _apoio_elastico_das_faces(m: Modelo, g: mm.MalhaGerada) -> sp.csr_matrix:
-    """kv·∫(N·n)ᵀ(N·n) dA nas faces com mola, só na direção da normal."""
+    """kv·∫N·n·nᵀ dA em cada nó das faces com mola, só na direção da normal: molas nos nós, como as do SAP2000 (D-2658)."""
     K = sp.csr_matrix((6 * len(g.nos),) * 2)
     for v in m.vinculos_face:
         if v.mola > 0:
@@ -376,8 +399,8 @@ def _apoio_elastico_das_faces(m: Modelo, g: mm.MalhaGerada) -> sp.csr_matrix:
             k = np.zeros((len(q), 12, 12))
             for n, da in _pontos_da_face(g.nos[q]):
                 area = np.linalg.norm(da, axis=1)[:, None]
-                b = np.einsum("a,nd->nad", n, da / area).reshape(len(q), 12)
-                k += v.mola * area[..., None] * b[:, :, None] * b[:, None, :]
+                normal = da / area
+                k += v.mola * np.einsum("ab,ni,nj->naibj", np.diag(n), normal, da).reshape(len(q), 12, 12)
             K = K + _espalhar(_gls3(q), k, K.shape[0])
     return K
 
@@ -946,11 +969,9 @@ def _forca_do_solo(lote, g, eixos, u) -> np.ndarray:
         return np.zeros((6, nc))
     f = np.zeros((len(g.nos) * 6, nc))
     un = np.einsum("mi,mnic->mnc", eixos[:, 2], u.reshape(-1, 6, nc)[g.quads][:, :, :3])
-    for xi, eta in cl.GAUSS:
-        n = cl._forma(xi, eta)[0]
-        p = -lote.kv[:, None] * np.einsum("n,mnc->mc", n, un) * np.linalg.det(lote._jac(xi, eta))[:, None]
-        for d in range(3):
-            np.add.at(f, 6 * g.quads + d, n[None, :, None] * p[:, None, :] * eixos[:, 2, d][:, None, None])
+    p = -(lote.kv[:, None] * lote.pesos())[..., None] * un
+    for d in range(3):
+        np.add.at(f, 6 * g.quads + d, p * eixos[:, 2, d][:, None, None])
     return _resultante(f, g.nos)
 
 
@@ -974,8 +995,12 @@ def _esforcos_areas(m: Modelo, g: mm.MalhaGerada, lote, eixos, u, grupo) -> dict
 
     cantos = np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, gp)
     esf = nos_nos(cantos)
-    # como o SAP2000, dos momentos de cada elemento; ou dos momentos já médios nos nós, que acerta a borda apoiada (D-2652)
-    cort = lote.cortantes((esf[quads] if m.cortante_dos_medios else cantos)[:, :, 3:6])
+    # como o SAP2000, de cada elemento; ou dos valores já médios nos nós, que acerta a borda apoiada (D-2652): na placa fina,
+    # os momentos; na espessa, o cortante, que é uniforme no elemento e ganha a inclinação dos nós
+    cort = lote.cortantes((esf[quads] if m.cortante_dos_medios else cantos)[:, :, 3:6], ul)
+    if m.cortante_dos_medios and len(lote.espessas):
+        no = nos_nos(np.repeat(cort.mean(axis=1, keepdims=True), 4, axis=1))[quads[lote.espessas]]
+        cort[lote.espessas] += np.einsum("gn,mnec->mgec", np.array([cl._forma(*p)[0] for p in cl.GAUSS]), no - no.mean(axis=1, keepdims=True))
     el = primeiro // 4
     return dict(no=unicos % len(g.nos), quads=quads, esf=np.concatenate([esf, nos_nos(np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, cort))], axis=1),
                 esf_centro=np.concatenate([gp.mean(axis=1), cort.mean(axis=1)], axis=1), t=lote.t[el], nu=lote.nu[el], kv=lote.kv[el], normal=eixos[el, 2])

@@ -773,21 +773,64 @@ def _uniao(ivs: list[tuple[float, float]]) -> list[tuple[float, float]]:
 
 def _vazios_da_laje(la, origem, u) -> list[list[tuple[float, float]]]:
     """Vazios da nervurada perto da linha do corte, em planta: retângulo com a largura média do vazio (trapézio
-    na altura; a área da nervura no corte fica a mesma), girado pelo ângulo da fôrma."""
+    na altura; a área da nervura no corte fica a mesma), girado pelo ângulo da fôrma. Na bidirecional, o espaço entre dois
+    vazios vizinhos na direção do cabo (a nervura transversal) também conta como vazio (`_nervuras_transversais`)."""
     n = getattr(la, "nervura", None)
     if n is None or not n.vazios:
         return []
     from estructo.modelo.formas_nervura import extensoes_do_vazio
     ca, sa = math.cos(math.radians(n.angulo)), math.sin(math.radians(n.angulo))
-    saida = []
+    folga = max(n.forma.intereixo_x, n.forma.intereixo_y) if n.forma.tipo == "bidirecional" else 0.0
+    perto, saida = [], []
     for v in n.vazios:
         (xi, xs), (yi, ys) = extensoes_do_vazio(n.forma, v.medida_x, v.medida_y)
         hx, hy = (xi + xs) / 4.0, (yi + ys) / 4.0
         cx, cy = v.centro
-        if abs((cx - origem[0]) * u[1] - (cy - origem[1]) * u[0]) > hx + hy:      # longe da linha do corte
+        d = abs((cx - origem[0]) * u[1] - (cy - origem[1]) * u[0])
+        if d > hx + hy + folga:                                                   # longe da linha do corte
             continue
-        saida.append([(cx + a * ca - b * sa, cy + a * sa + b * ca) for a, b in ((-hx, -hy), (hx, -hy), (hx, hy),
-                                                                                (-hx, hy))])
+        if folga:
+            perto.append((cx * ca + cy * sa, -cx * sa + cy * ca, hx, hy))
+        if d <= hx + hy:
+            saida.append([(cx + a * ca - b * sa, cy + a * sa + b * ca) for a, b in ((-hx, -hy), (hx, -hy), (hx, hy),
+                                                                                    (-hx, hy))])
+    if folga:
+        ao_longo = 0 if abs(-u[1] * ca + u[0] * sa) >= abs(u[1] * sa + u[0] * ca) else 1     # o eixo da fôrma do cabo
+        saida += [[(x * ca - y * sa, x * sa + y * ca) for x, y in r]
+                  for r in _nervuras_transversais(perto, ao_longo, n.forma)]
+    return saida
+
+
+def _nervuras_transversais(vazios, k: int, forma) -> list[list[tuple[float, float]]]:
+    """D-2664: os retângulos (eixos da fôrma) entre vazios vizinhos da mesma fileira ao longo do eixo `k` da fôrma (0 = x,
+    1 = y), o mais perto da direção do cabo. `vazios`: (x, y, meia largura em x, em y).
+
+    A nervura que cruza o cabo não faz seção cheia: ela tem só ~15 cm, e o TQS calcula a RPU com a seção T das nervuras
+    paralelas ao cabo até a faixa maciça de verdade (vetores 38 a 40 do RPU-<nnnn>.DAT da OBRA-7: no vão da RPU 9 do 04-TÉRREO, 5
+    nervuras de 15 cm e CG a 14,3 cm em todos os pontos). Antes, a estação que caía nela virava maciça: o CG descia
+    3,8 cm, o P·e do hiperestático oscilava de 8,4 para 5,7 tf·m a cada 62 cm e o Mcab e as tensões pulavam junto.
+    Só o espaço de uma nervura da fôrma (até 25 % mais largo): a faixa maciça entre vazios continua maciça."""
+    from estructo.modelo.formas_nervura import extensoes_do_vazio
+    (xi, xs), (yi, ys) = extensoes_do_vazio(forma)
+    # a nervura que corre perpendicular a `k`: o intereixo medido ao longo de `k` menos a largura média do vazio
+    intereixo = forma.intereixo_y if k == 0 else forma.intereixo_x
+    maior = 1.25 * (intereixo - ((xi + xs) if k == 0 else (yi + ys)) / 2.0)
+    o, saida, fileiras = 1 - k, [], []
+    for v in sorted(vazios, key=lambda q: q[o]):
+        if fileiras and v[o] - fileiras[-1][-1][o] <= 0.05:
+            fileiras[-1].append(v)
+        else:
+            fileiras.append([v])
+    for f in fileiras:
+        f.sort(key=lambda q: q[k])
+        for a, b in zip(f, f[1:]):
+            t0, t1 = a[k] + a[2 + k], b[k] - b[2 + k]
+            w0, w1 = max(a[o] - a[2 + o], b[o] - b[2 + o]), min(a[o] + a[2 + o], b[o] + b[2 + o])
+            if 1e-9 < t1 - t0 <= maior and w1 - w0 > 1e-9:
+                # sobe um fio sobre os vazios para o corte na borda não achar um vão de concreto
+                t0, t1 = t0 - 1e-6, t1 + 1e-6
+                r = [(t0, w0), (t1, w0), (t1, w1), (t0, w1)]
+                saida.append(r if k == 0 else [(q[1], q[0]) for q in r])
     return saida
 
 

@@ -46,6 +46,16 @@ def _arredondar(pts: list[tuple[float, float]], raios: list[float], passos: int 
     return saida
 
 
+def pecas(nome: str, afastamento: float = 0.0) -> list[tuple[list[tuple[float, float]], list[tuple[float, float]]]]:
+    """(contorno, vazio) de cada peça, com o centro da caixa na origem: uma, ou as duas cantoneiras com a mesa em cima."""
+    p = bc.catalogo().get(nome)
+    if p is None or p.forma != "2L":
+        return [contornos(nome)]
+    m, b, h, t = afastamento / 2, p.b / 2000, p.h / 2000, p.tf / 1000
+    direita = [(m, -h), (m + t, -h), (m + t, h - t), (m + b, h - t), (m + b, h), (m, h)]
+    return [([(-x, y) for x, y in reversed(direita)], []), (direita, [])]
+
+
 def contornos(nome: str) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """Contorno e vazio (m) com a concordância entre alma e mesa e os cantos dos tubos."""
     s = bc.secao_da_barra(nome)
@@ -74,6 +84,10 @@ class CroquiPerfil(Croqui):
         self.dados = None
         self.resultado = None
 
+    @property
+    def secao(self) -> SecaoAco:
+        return bc.secao_da_barra(self.perfil, self.dados.afastamento if self.dados else 0.0)
+
     def definir(self, dados: bc.DadosBarra, resultado: bc.ResultadoBarra | None = None) -> None:
         self.dados, self.resultado = dados, resultado
         self.perfil, self.inclinacao = dados.perfil, dados.inclinacao
@@ -82,17 +96,16 @@ class CroquiPerfil(Croqui):
     def caixa(self) -> QRectF | None:
         if not self.perfil:
             return None
-        s = bc.secao_da_barra(self.perfil)
-        meia = max(x for x, _ in contornos(self.perfil)[0]) * 100
+        s = self.secao
+        meia = max(x for c, _ in pecas(self.perfil, s.folga) for x, _ in c) * 100
         esq = min(-meia, (s.x0 + s.xg) * 100 - meia) if s.x0 else -meia
-        topo = max(s.h * 50, (s.y0 + s.yg) * 100 - s.h * 50) if s.y0 else s.h * 50
+        topo = max(s.h * 50, (s.y0 + s.yg) * 100 - s.h * 50) if s.forma == "Cartola" else s.h * 50
         return QRectF(esq, -s.h * 50, meia - esq, topo + s.h * 50)
 
     def desenhar(self, p: QPainter) -> None:
-        s: SecaoAco = bc.secao_da_barra(self.perfil)
-        fora, dentro = contornos(self.perfil)
+        s = self.secao
         caminho = QPainterPath()
-        for c in (fora, dentro):
+        for c in (c for peca in pecas(self.perfil, s.folga) for c in peca):
             if c:
                 caminho.addPolygon(QPolygonF([self.tela(x * 100, y * 100) for x, y in c]))
                 caminho.closeSubpath()
@@ -100,7 +113,7 @@ class CroquiPerfil(Croqui):
         p.setBrush(QBrush(QColor(ACO_CLARO)))
         p.drawPath(caminho)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        b, h = max(x for x, _ in fora) * 100, s.h * 50                             # b: meia largura da caixa
+        b, h = max(x for c, _ in pecas(self.perfil, s.folga) for x, _ in c) * 100, s.h * 50                             # b: meia largura da caixa
         xg = s.xg * 100 - b if s.x0 else 0.0
         yg = s.yg * 100 - h if s.y0 else 0.0
         eixo = QPen(self.cor("petroleo"), 1, Qt.PenStyle.DashDotLine)
@@ -120,6 +133,12 @@ class CroquiPerfil(Croqui):
             self._centro_de_torcao(p, s, xg, yg)
             return
         self.cota(p, (-b, -h), (b, -h), mm(s.b), -30)
+        if s.forma == "2L":
+            m, t = s.folga * 50, s.tf * 100
+            self.chamada(p, self.tela(m + t / 2, -h * 0.5), QPointF(self.tela(b, 0).x() + 14, self.tela(0, -h * 0.5).y()), f"t {mm(s.tf)}")
+            if s.folga:
+                self.chamada(p, self.tela(0, -h * 0.8), QPointF(self.tela(b, 0).x() + 14, self.tela(0, -h * 0.8).y()), f"chapa {mm(s.folga)}")
+            return
         self.chamada(p, self.tela(b * 0.7, h - s.tf * 50), self.tela(b, h) + QPointF(14, -10), f"tf {mm(s.tf)}")
         alma = {"U": -b + s.tw * 50, "TR": b - s.tw * 50}.get(s.forma, 0.0)
         self.chamada(p, self.tela(alma, h * 0.45), QPointF(self.tela(b, 0).x() + 14, self.tela(0, h * 0.45).y()), f"tw {mm(s.tw)}")

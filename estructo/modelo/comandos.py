@@ -1953,6 +1953,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.origem = ponto(obj.origem)
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.contorno = [(u, -v) for u, v in reversed(obj.contorno)]
+        for viga in obj.vigas_rigidez:
+            if viga.direcao == "x":
+                viga.posicao = -viga.posicao
     elif isinstance(obj, el.Tubulao):
         obj.origem = ponto(obj.origem)
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)

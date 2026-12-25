@@ -27,6 +27,16 @@ HIPOTESE = "D-2882"
 
 
 @dataclass(frozen=True)
+class VigaNaBase:
+    """SE.3f2: a viga de rigidez no edifício, de borda a borda."""
+    nome: str
+    inicio: tuple[float, float]                   # m
+    fim: tuple[float, float]
+    b: float
+    h: float                                      # do fundo da sapata ao topo da viga
+
+
+@dataclass(frozen=True)
 class DadosSapata:
     """A sapata e o solo dela, prontos para as molas e para a verificação."""
     contorno: tuple[tuple[float, float], ...]     # m, no edifício
@@ -42,6 +52,9 @@ class DadosSapata:
     sondagem: str
     distancia: float                              # m, em planta, ao furo mais próximo
     avisos: tuple[str, ...]
+    vigas: tuple[VigaNaBase, ...] = ()
+    fyk: float = 500.0                            # MPa
+    cobrimento: float = 0.05                      # m
 
 
 @dataclass(frozen=True)
@@ -104,12 +117,23 @@ def _presa(pav, sapata) -> str:
     return "" if sm.retangular(sapata) else "a base não é retangular"
 
 
+def _vigas(sapata) -> tuple[VigaNaBase, ...]:
+    from estructo.modelo import sapatas as sm
+    saida = []
+    for v in sapata.vigas_rigidez:
+        u0, u1, v0, v1 = sm.faixa_da_viga_de_rigidez(sapata, v)
+        p, q = ((u0, v.posicao), (u1, v.posicao)) if v.direcao == "x" else ((v.posicao, v0), (v.posicao, v1))
+        saida.append(VigaNaBase(v.nome, *(tuple(map(float, sm.para_planta(sapata, c))) for c in (p, q)), float(v.b), float(v.h)))
+    return tuple(saida)
+
+
 def dados_da_sapata(projeto, edificio, pavimento, sapata) -> DadosSapata:
     """ValueError com o motivo quando falta dado ou a sapata sai do alcance."""
     from estructo.criterios import valor_efetivo
     from estructo.fundacoes.sapatas import cargas as sc
     from estructo.fundacoes.sapatas import processamento as sp
     from estructo.modelo import sapatas as sm
+    from estructo.modelo.blocos import cobrimento_do_bloco
     motivo = _presa(pavimento, sapata)
     if motivo:
         raise ValueError(motivo)
@@ -138,14 +162,14 @@ def dados_da_sapata(projeto, edificio, pavimento, sapata) -> DadosSapata:
                        escolha == RIGIDA or escolha == PELA_ALTURA and _rigida(sapata, locais),
                        float(sapata.fck if sapata.fck is not None else edificio.fck_fundacoes), sm.volume_da_sapata(edificio, pavimento.id, sapata) * gc,
                        None if reaterro is None else reaterro * gr, " e ".join(p.nome for p, _w in usados), min(math.dist(centro, (p.x, p.y)) for p, _w in usados),
-                       solo.avisos)
+                       solo.avisos, _vigas(sapata), float(sapata.fyk or 500.0), cobrimento_do_bloco(edificio, sapata))
 
 
 def malha(d: DadosSapata, nos, fatores: tuple[float, float] = (1.0, 1.0)) -> sapata_malha.Malha:
     """`nos`: (x, y, z) da base de cada pilar, na ordem de `d.pilares`; `fatores` sobre o CRV e o CRH."""
     from estructo.fundacoes.blocos.bielas import modulo_ecs
     return sapata_malha.malha(d.contorno, d.alturas, modulo_ecs(d.fck), nos, d.secoes, d.base.cota, d.solo.kv * fatores[0], d.solo.kv * fatores[1],
-                              rigida=d.rigida)
+                              rigida=d.rigida, vigas=tuple((v.inicio, v.fim, v.b, v.h) for v in d.vigas))
 
 
 def vinculos_da_malha(vinculos, k: np.ndarray) -> list:
@@ -186,7 +210,8 @@ def aplicar(gerador, modelo: int, pilares: dict, por_pilar: dict) -> None:
 
 def texto(nome: str, d: DadosSapata, m: sapata_malha.Malha) -> str:
     return (f"sapata {nome}: {'rígida' if d.rigida else 'flexível'}, em malha de {m.divisoes[0]} × {m.divisoes[1]} divisões sobre as molas da {d.sondagem}, a "
-            f"{mbl._n(d.distancia, 1)} m: CRV {mbl._n(m.crv, 0)} e CRH {mbl._n(m.crh, 0)} kN/m³ (hipótese {HIPOTESE})" + "".join(f"; {a}" for a in d.avisos))
+            f"{mbl._n(d.distancia, 1)} m: CRV {mbl._n(m.crv, 0)} e CRH {mbl._n(m.crh, 0)} kN/m³ (hipótese {HIPOTESE})" + (
+        f"; com {len(d.vigas)} {'vigas' if len(d.vigas) > 1 else 'viga'} de rigidez" if d.vigas else "") + "".join(f"; {a}" for a in d.avisos))
 
 
 def discretizadas(edificio, snapshot) -> list[tuple[tuple[int, ...], object, object]]:

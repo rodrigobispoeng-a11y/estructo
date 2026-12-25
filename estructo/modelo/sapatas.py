@@ -8,6 +8,7 @@ e o desenho ficam para o P.6i3.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo.blocos import _finito, _positivo, para_local, para_planta, secao_do_pilar
@@ -29,6 +30,61 @@ def fundacao_do_pilar(pav, pilar_id: str):
         if isinstance(f.pilares, list) and pilar_id in f.pilares:
             return f
     return None
+
+
+def _validar_vigas_de_rigidez(sapata, base: str, nome: str, contorno_ok: bool) -> list:
+    """SE.3f2: seção maior que a sapata em altura, dentro da base e sem passar por cima de outra paralela; só na sapata reta e retangular."""
+    from estructo.modelo import ERRO, Problema
+    vigas, campo = sapata.vigas_rigidez, f"{base}.vigas_rigidez"
+    if not isinstance(vigas, list):
+        return [Problema(ERRO, campo, f"{nome}: vigas de rigidez inválidas.")]
+    if not vigas:
+        return []
+    erros = []
+    for v in vigas:
+        if v.direcao not in ("x", "y") or not (_finito(v.posicao) and _positivo(v.b) and _positivo(v.h)):
+            erros.append(f"viga de rigidez {v.nome}: direção, posição ou seção inválida")
+    if erros or not contorno_ok or not (_positivo(sapata.altura) and _positivo(sapata.altura_borda)):
+        return [Problema(ERRO, campo, f"{nome}: {e}.") for e in erros]
+    if sapata.tipo == "Corrida" or not retangular(sapata) or abs(float(sapata.altura) - float(sapata.altura_borda)) > 1e-9:
+        return [Problema(ERRO, campo, f"{nome}: viga de rigidez só na sapata reta (h0 = h1), de base retangular, isolada, de divisa ou associada.")]
+    b0, b1, c0, c1 = _caixa(sapata.contorno)
+    for v in vigas:
+        inicio, fim = (c0, c1) if v.direcao == "x" else (b0, b1)
+        if v.h <= float(sapata.altura) + 1e-9:
+            erros.append(f"viga de rigidez {v.nome}: a altura, contada do fundo, deve ser maior que a da sapata")
+        if v.posicao - v.b / 2.0 < inicio - 1e-6 or v.posicao + v.b / 2.0 > fim + 1e-6:
+            erros.append(f"viga de rigidez {v.nome}: sai da base")
+    for i, v in enumerate(vigas):
+        erros += [f"vigas de rigidez {v.nome} e {w.nome}: uma por cima da outra" for w in vigas[i + 1:]
+                  if v.direcao == w.direcao and abs(v.posicao - w.posicao) < (v.b + w.b) / 2.0 - 1e-6]
+    return [Problema(ERRO, campo, f"{nome}: {e}.") for e in erros]
+
+
+def faixa_da_viga_de_rigidez(sapata, viga) -> tuple[float, float, float, float]:
+    """(u0, u1, v0, v1) locais, em planta."""
+    b0, b1, c0, c1 = _caixa(sapata.contorno)
+    a, b = viga.posicao - viga.b / 2.0, viga.posicao + viga.b / 2.0
+    return (b0, b1, a, b) if viga.direcao == "x" else (a, b, c0, c1)
+
+
+def caixas_das_vigas_de_rigidez(sapata) -> list[tuple[float, float, float, float, float, float]]:
+    """[(u0, u1, v0, v1, z0, z1)] do concreto delas acima da sapata, sem contar duas vezes os cruzamentos; z do fundo da sapata."""
+    h = float(sapata.altura)
+    ao_longo_x = sorted((v for v in sapata.vigas_rigidez if v.direcao == "x"), key=lambda v: v.posicao)
+    saida = [(*faixa_da_viga_de_rigidez(sapata, v), h, float(v.h)) for v in ao_longo_x]
+    for v in (v for v in sapata.vigas_rigidez if v.direcao == "y"):
+        u0, u1, de, ate = faixa_da_viga_de_rigidez(sapata, v)
+        for cruza in ao_longo_x:
+            _a, _b, c0, c1 = faixa_da_viga_de_rigidez(sapata, cruza)
+            if c0 - de > 1e-9:
+                saida.append((u0, u1, de, c0, h, float(v.h)))
+            if v.h - cruza.h > 1e-9:
+                saida.append((u0, u1, c0, c1, float(cruza.h), float(v.h)))
+            de = c1
+        if ate - de > 1e-9:
+            saida.append((u0, u1, de, ate, h, float(v.h)))
+    return saida
 
 
 def _validar_corrida(sapata, base, nome, contorno) -> list:
@@ -92,6 +148,7 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
     df = getattr(sapata, "profundidade", None)
     if df is not None and not (_finito(df) and _positivo(sapata.altura) and df >= sapata.altura - 1e-9):
         p.append(Problema(ERRO, f"{base}.profundidade", f"{nome}: a cota de apoio Df deve ser no mínimo a altura (h1)."))
+    p += _validar_vigas_de_rigidez(sapata, base, nome, contorno_ok)
     if sapata.tipo == "Corrida":
         return p + _validar_corrida(sapata, base, nome, contorno if contorno_ok else None)
     pilares = sapata.pilares if isinstance(sapata.pilares, list) else None
@@ -714,6 +771,13 @@ def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
             a, b = k, (k + 1) % n
             tris += [(a, b, n + b), (a, n + b, n + a)]
             ares += [(n + a, n + b), (a, n + a)]
+        for u0, u1, v0, v1, z0, z1 in caixas_das_vigas_de_rigidez(sapata):      # SE.3f2: caixas fechadas sobre o topo
+            k0, cantos = len(vert), [para_planta(sapata, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+            vert += [(x, y, fundo + z) for z in (z0, z1) for x, y in cantos]
+            tris += [tuple(k0 + i for i in t) for t in ((0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7))]
+            for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
+                tris += [(k0 + a, k0 + b, k0 + 4 + b), (k0 + a, k0 + 4 + b, k0 + 4 + a)]
+                ares += [(k0 + a, k0 + b), (k0 + 4 + a, k0 + 4 + b), (k0 + a, k0 + 4 + a)]
         return vert, tris, ares
     # chanfrada (base retangular, 4 cantos na ordem anti-horária do contorno)
     u0, u1, v0, v1 = plat
@@ -769,6 +833,8 @@ def volume_do_reaterro(edificio, pavimento_id: str, sapata) -> float | None:
     h1 = float(sapata.altura)
     if df < h1 - 1e-9:
         raise ValueError(f"{sapata.nome}: a cota de apoio Df ({df:g} m) é menor que a altura da sapata ({h1:g} m)")
+    if any(v.h > df for v in sapata.vigas_rigidez):                             # o que sai do terreno não ocupa lugar de solo
+        sapata = replace(sapata, vigas_rigidez=[replace(v, h=min(v.h, df)) for v in sapata.vigas_rigidez if df > h1 + 1e-9])
     por_id = {p.id: p for p in edificio.pilares}
     areas = sum(abs(pg.area(list(secao_do_pilar(edificio, por_id[i], pavimento_id))))
                 for i in sapata.pilares if i in por_id)

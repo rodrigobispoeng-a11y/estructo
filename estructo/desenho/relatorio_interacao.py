@@ -279,6 +279,14 @@ def _base_em_planta(modelo, e, largura: float, alto: float = 230.0):
     for linha in (*grade[1:-1], *grade.T[1:-1]):
         d.add(Line(*t(nos[linha[0]]), *t(nos[linha[-1]]), strokeColor=HexColor(mp.COR_FIO), strokeWidth=0.5))
     d.add(Polygon([c for p in dados.contorno for c in t(p)], fillColor=None, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=1.1))
+    for v in dados.vigas:                       # SE.3f2: as duas faces de cada viga de rigidez
+        (ax, ay), (bx, by) = t(v.inicio), t(v.fim)
+        c = np.hypot(bx - ax, by - ay)
+        nx_, ny_ = -(by - ay) / c * v.b * esc / 2.0, (bx - ax) / c * v.b * esc / 2.0
+        for sinal in (1.0, -1.0):
+            d.add(Line(ax + sinal * nx_, ay + sinal * ny_, bx + sinal * nx_, by + sinal * ny_, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=0.8))
+        d.add(String(bx + 4 if abs(bx - ax) > abs(by - ay) else bx, by - 2.5 if abs(bx - ax) > abs(by - ay) else by + 8, v.nome, fontName=negrito, fontSize=7.5,
+                     textAnchor="start" if abs(bx - ax) > abs(by - ay) else "middle", fillColor=HexColor(mp.COR_TEXTO)))
     caixas = []
     for nome, s in zip(e.pilares, dados.secoes):
         pts = [t(p) for p in s]
@@ -332,7 +340,27 @@ def _sapata(modelo, e, k: int, p, tabela, largura) -> list:
                     "Base (%)", "Recalque (mm)", "Situação"], linhas, (17, *([13] if varios else []), 11, 9, 9, 9.5, 9.5, 9.5, 9, 13.5, 13)),
             p("N com o peso da sapata e do reaterro. Mx e My: nos eixos da base, em torno do centro dela. σ máx.: a maior entre a da malha e a da base rígida sobre o solo que só "
               "comprime. σ mín. negativa: mola tracionada. Base (%): a parte em contato com o solo."
-              + (f" Das {len(e.casos)} situações, as {len(casos)} de maior e menor valor de cada grandeza e as que não atendem." if len(casos) < len(e.casos) else ""), "nota")]
+              + (f" Das {len(e.casos)} situações, as {len(casos)} de maior e menor valor de cada grandeza e as que não atendem." if len(casos) < len(e.casos) else ""), "nota"),
+            *_vigas_de_rigidez(e, p, tabela)]
+
+
+def _vigas_de_rigidez(e, p, tabela) -> list:
+    """SE.3f2: a seção, os esforços de ELU e a armadura necessária das vigas de rigidez da sapata."""
+    from reportlab.platypus import KeepTogether
+    if not e.vigas:
+        return []
+    f, mom = un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("momento")
+
+    def momento(m, com):
+        return _n(un.em_apresentacao(m.valor, "momento"), 2) if com else "—", _n(m.armadura, 2) if com and np.isfinite(m.armadura) else "—"
+    linhas = [[v.nome, f"{_n(100 * v.b, 0)} × {_n(100 * v.h, 0)}", *momento(v.inferior, v.tem_esforco), *momento(v.superior, v.tem_esforco), _f(v.v) if v.tem_esforco else "—",
+               _n(v.asw, 2) if v.tem_esforco else "—", v.situacao] for v in e.vigas]
+    comprimida = [f"{v.nome}, {_n(max(v.inferior.comprimida, v.superior.comprimida), 2)} cm²" for v in e.vigas if max(v.inferior.comprimida, v.superior.comprimida) > 0.0]
+    return [KeepTogether([p("Vigas de rigidez, envoltória de ELU", "h2"),
+                          tabela(["Viga", "Seção (cm)", f"Md inf. ({mom})", "As inf. (cm²)", f"Md sup. ({mom})", "As sup. (cm²)", f"Vd ({f})", "Asw (cm²/m)", "Situação"], linhas,
+                                 (8, 11, 11, 11, 11, 11, 9, 11, 17)),
+                          p("Seção: largura e altura total, do fundo da sapata ao topo da viga, sem contar a base como mesa. As e Asw necessárias, com as mínimas (NBR 6118:2023, "
+                            "17.3.5 e 17.4)." + (f" Armadura comprimida: {'; '.join(comprimida)}." if comprimida else ""), "nota")])]
 
 
 def _historia(projeto, edificio, modelo, est, largura, data) -> list:

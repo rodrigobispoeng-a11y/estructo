@@ -184,11 +184,13 @@ class ModeloConjunto:
         """kPa em cada nó da malha, compressão positiva, com o peso da sapata e do reaterro."""
         chave = ("tensões", sapata, combinacao, modelo)
         if chave not in self._guardados:
-            s, casos = self._sapatas[modelo][sapata]
-            c = self._combinacao(combinacao)
-            u = sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
-            self._guardados[chave] = s.malha.tensoes(u)
+            self._guardados[chave] = self.malha_da_sapata(sapata, modelo).tensoes(self.deslocamentos_da_sapata(sapata, combinacao, modelo))
         return self._guardados[chave]
+
+    def deslocamentos_da_sapata(self, sapata: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
+        """n × 6 dos pilares e da malha, com o peso da sapata e do reaterro no coeficiente do peso próprio."""
+        casos, c = self._sapatas[modelo][sapata][1], self._combinacao(combinacao)
+        return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
 
     def elemento(self, ident: str):
         """O `Elemento` do bloco, o `ElementoTubulao` ou o `ElementoSapata`."""

@@ -52,6 +52,7 @@ from estructo_ui.janelas.bacia_recalques import PainelBacia
 from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
 from estructo_ui.janelas import esforcos_fundacao as ef
 from estructo_ui.janelas.mapa_sapata import MapaSapata
+from estructo_ui.janelas.vigas_rigidez import FiguraViga
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
@@ -312,6 +313,13 @@ class JanelaInteracao(QDialog):
         coluna.addWidget(self.tabela_armadura, 1)
         self.aba_armadura = aba
         self.abas.addTab(aba, "Armadura do fuste")
+        self.aba_vigas, self.tabela_vigas, self.figura_viga = QWidget(), self._tabela("vigasRigidezInteracao"), FiguraViga()      # SE.3f2
+        coluna = QVBoxLayout(self.aba_vigas)
+        coluna.addWidget(self.tabela_vigas, 2)
+        coluna.addWidget(self.figura_viga, 3)
+        self.tabela_vigas.currentCellChanged.connect(lambda *_a: self.figura_viga.mostrar(self._escolhido(self.tabela_vigas)))
+        self.abas.addTab(self.aba_vigas, "Vigas de rigidez")
+        self.abas.setTabVisible(self.abas.indexOf(self.aba_vigas), False)
         self.aba_tensoes = QWidget()
         coluna = QVBoxLayout(self.aba_tensoes)
         self.texto_tensoes, self.tabela_tensoes = QLabel(), self._tabela("tensoesInteracao")
@@ -608,8 +616,13 @@ class JanelaInteracao(QDialog):
         self._preencher(self.tabela_estacas, ("Combinação", *(["Molas"] if varios else []), f"N no fundo\n({f})", f"Mx no fundo\n({mom})", f"My no fundo\n({mom})", f"σ máx.\n({u})",
                                               f"σ mín.\n({u})", f"σ adm.\n({u})", "Base\ncomprimida", "Recalque\n(mm)", "Situação"), linhas)
 
-    def _abas_da_fundacao(self, sapata: bool) -> None:
-        """A sapata não tem fuste: no lugar dos diagramas em elevação, a tensão em planta."""
+    def _abas_da_fundacao(self, e) -> None:
+        """A sapata não tem fuste: no lugar dos diagramas em elevação, a tensão em planta e, com vigas de rigidez, os esforços delas."""
+        sapata, vigas = _e_sapata(e), self.abas.indexOf(self.aba_vigas)
+        com_vigas = sapata and bool(e.vigas)
+        if not com_vigas and self.abas.currentIndex() == vigas:
+            self.abas.setCurrentIndex(0)
+        self.abas.setTabVisible(vigas, com_vigas)
         self.pilha.setCurrentWidget(self.mapa if sapata else self.figura)
         self.abas.setTabText(0, "Tensões em planta" if sapata else "Diagramas em elevação")
         if sapata and self.abas.currentIndex() in (1, self.abas.indexOf(self.aba_armadura)):
@@ -637,6 +650,21 @@ class JanelaInteracao(QDialog):
         t = un.unidade_de_apresentacao("pressao")
         self._preencher(self.tabela_molas, ("Nó", "X (cm)", "Y (cm)", "Área (m²)", *(f"CRV{n} ({u})" for n in nomes), *(f"CRH{n} ({u})" for n in nomes),
                                             *([f"σ ({t})"] if um else [f"σ mín. ({t})", f"σ máx. ({t})"])), linhas, ())
+
+    def _vigas_da_sapata(self, e) -> None:
+        f, mom = un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("momento")
+        linhas = []
+        for v in e.vigas:
+            def momento(x, com=v.tem_esforco):
+                return _n(un.em_apresentacao(x.valor, "momento"), 2) if com else "—", _n(x.armadura, 2) if com and np.isfinite(x.armadura) else "—"
+            linhas.append(((v.nome, f"{_n(100 * v.b, 0)} × {_n(100 * v.h, 0)}", *momento(v.inferior), *momento(v.superior), _forca(v.v) if v.tem_esforco else "—",
+                            _n(v.asw, 2) if v.tem_esforco else "—", v.situacao), v, CORES.vermelho if v.faltas else CORES.verde_ok if v.tem_esforco else None,
+                           "A sapata está como rígida: não se deforma e a viga não tem esforço." if not v.tem_esforco else
+                           f"Md+ na {v.inferior.combinacao or '—'}, a {_n(v.inferior.s, 2)} m; Vd na {v.combinacao_v}. d = {_n(100 * v.d, 1)} cm; VRd2 = {_forca(v.vrd2)} {f}."
+                           + (f" Armadura comprimida: {_n(v.inferior.comprimida, 2)} cm²." if v.inferior.comprimida > 0.0 else "")))
+        self._preencher(self.tabela_vigas, ("Viga", "Seção\n(cm)", f"Md inferior\n({mom})", "As inferior\n(cm²)", f"Md superior\n({mom})", "As superior\n(cm²)",
+                                            f"Vd\n({f})", "Asw\n(cm²/m)", "Situação"), linhas)
+        self.figura_viga.mostrar(self._escolhido(self.tabela_vigas))
 
     def _tensoes_da_sapata(self, e) -> None:
         c, u = e.pior, un.unidade_de_apresentacao("pressao")
@@ -674,9 +702,11 @@ class JanelaInteracao(QDialog):
 
     def _trocou_bloco(self, *_a) -> None:
         e, f = self._fundacao(), un.unidade_de_apresentacao("forca")
-        self._abas_da_fundacao(_e_sapata(e))
+        self._abas_da_fundacao(e)
         if _e_tubulao(e) or _e_sapata(e):
             (self._bases_do_tubulao if _e_tubulao(e) else self._casos_da_sapata)(e)
+            if _e_sapata(e):
+                self._vigas_da_sapata(e)
             self._detalhe()
             self._da_aba()
             return

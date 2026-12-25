@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from estructo.fundacoes.interacao import bases
+from estructo.fundacoes.interacao import bases, vigas_rigidez
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,7 @@ class ElementoSapata:
     casos: tuple[CasoDaSapata, ...]
     avisos: tuple[str, ...] = ()
     tipo: str = "Sapata"
+    vigas: tuple[vigas_rigidez.VigaDeRigidez, ...] = ()
 
     @property
     def x(self) -> float:
@@ -98,6 +99,7 @@ class ElementoSapata:
                 faltas.append("área comprimida")
         if any(c.verificacao.recalque > c.verificacao.limite + 1e-9 for c in self.casos):
             faltas.append("recalque")
+        faltas += [f"viga {v.nome}" for v in self.vigas if v.faltas]
         return ATENDE if not faltas else "Não atende: " + (", ".join(faltas[:-1]) + " e " if len(faltas) > 1 else "") + faltas[-1]
 
 
@@ -124,8 +126,12 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
                                           bases.verificar(d.base, d.solo, n, mx, my, w, modelo.recalque_limite, vento=vento)))
         divisoes = malha.divisoes if abs(u[1] - u[0]) > abs(v[1] - v[0]) else malha.divisoes[::-1]
         avisos = d.avisos if d.reaterro is not None else ("sem a cota de apoio Df: as tensões não contam o peso do reaterro", *d.avisos)
+        if d.vigas and d.rigida:
+            avisos = (*avisos, "a sapata está como rígida: as vigas de rigidez só entram com o peso; para que trabalhem, use a sapata flexível no critério da "
+                               "sapata no solo")
         saida.append(ElementoSapata(s.id, s.nome, pav.nome, tuple(nomes[p] for p in d.pilares), d.rigida, float(s.altura), float(s.altura_borda), d.peso,
-                                    d.reaterro, d.sondagem, d.base, d.solo, divisoes, tuple(casos), tuple(dict.fromkeys(avisos))))
+                                    d.reaterro, d.sondagem, d.base, d.solo, divisoes, tuple(casos), tuple(dict.fromkeys(avisos)),
+                                    vigas=vigas_rigidez.dimensionar(modelo, s.id)))
     return sorted(saida, key=lambda e: _numero_natural(e.nome))
 
 

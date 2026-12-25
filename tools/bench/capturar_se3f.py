@@ -42,6 +42,17 @@ if __name__ == "__main__":
                                       camadas=[CamadaSolo(a, b, s, s) for a, b, s in CAMADAS]))
     if len(sys.argv) > 4:                                         # "flexível": todas flexíveis
         projeto.criterios.append(Criterio("portico_sapatas_no_solo", sys.argv[4], "edifício", edificio.id))
+    if "vigas" in sys.argv[5:]:                                   # SE.3f2: vigas de rigidez nos eixos dos pilares da S3
+        from estructo_ui.janelas.vigas_rigidez import JanelaVigasRigidez
+        s3 = next(s for s in pav.sapatas if s.nome == "S3")
+        s3.altura = s3.altura_borda = 0.40
+        lancamento = JanelaVigasRigidez(edificio, pav, s3)
+        lancamento.nos_pilares()
+        lancamento.show()
+        app.processEvents()
+        lancamento.grab().save(os.path.join(saida, "0-lancamento.png"))
+        s3.vigas_rigidez = lancamento.vigas()
+        lancamento.close()
     principal = JanelaPrincipal(QSettings(os.path.join(saida, "pref.ini"), QSettings.Format.IniFormat))
     principal.projeto = projeto
     interacao = principal.abrir_interacao_solo()
@@ -59,6 +70,9 @@ if __name__ == "__main__":
             interacao.tabela_sapatas.selectRow(i)
             interacao.abas.setCurrentIndex(0)
             janela(f"1-tensoes-{e.nome}")
+            if e.vigas:
+                interacao.abas.setCurrentWidget(interacao.aba_vigas)
+                janela("1b-vigas-de-rigidez")
     interacao.abas.setCurrentWidget(interacao.tabela_molas)
     janela("2-molas")
     interacao.abas.setCurrentWidget(interacao.aba_tensoes)

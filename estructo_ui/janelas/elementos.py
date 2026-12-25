@@ -1496,9 +1496,10 @@ DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
     Propriedade("profundidade", "Df (profundidade de apoio)", "Solo", NUMERO, grandeza="comprimento", minimo=0.0,
                 casas=3, obrigatorio=False,
                 ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo."),
+    Propriedade("vigas", "Vigas de rigidez", "Altura", CALCULADO, calcular=lambda o: o.get("vigas"), ajuda="Em Fundações › Vigas de rigidez."),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
-CALCULADOS_SAPATA = ("tipo", "pilares", "volume")
+CALCULADOS_SAPATA = ("tipo", "pilares", "vigas", "volume")
 GEOMETRIA_SAPATA = ("b", "l", "altura", "altura_borda", "folga")
 
 
@@ -1523,6 +1524,8 @@ class AtributosSapata:
         if chave == "pilares":
             nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
             return ", ".join(nomes.get(i, i) for i in s.pilares) or "—"
+        if chave == "vigas":
+            return ", ".join(f"{v.nome} {100 * v.b:.0f}×{100 * v.h:.0f}" for v in s.vigas_rigidez) or "—"
         if chave == "volume":
             try:
                 return f"{sp.volume_da_sapata(self.edificio, self.pavimento.id, s):.3f} m³".replace(".", ",")

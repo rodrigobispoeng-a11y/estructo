@@ -698,6 +698,26 @@ def definir_estacas_radier(edificio, laje_id: str, estacas: list) -> Diferenca:
     return Diferenca(f"Estacas do radier {laje.nome}: {len(estacas)}", edificio.id, alterados=alterar(edificio, laje_id, estacas=estacas).alterados)
 
 
+def definir_vigas_rigidez(edificio, sapata_id: str, vigas: list) -> Diferenca:
+    """SE.3f2: as vigas de rigidez da sapata passam a ser `vigas` (`VigaRigidez` ou os campos dela). Recusa nome vazio ou repetido e o que
+    `sapatas.validar_sapata` acusa."""
+    from estructo.modelo import ERRO
+    from estructo.modelo.elementos import VigaRigidez
+    from estructo.modelo.sapatas import validar_sapata
+    tipo, _p, _i, sapata = localizar(edificio, sapata_id)
+    if tipo != "Sapata":
+        raise ComandoRecusado("escolha a sapata")
+    vigas = [VigaRigidez(**v) if isinstance(v, dict) else replace(v) for v in vigas]
+    nomes = [v.nome.strip() for v in vigas]
+    repetido = next((n for n in nomes if not n or nomes.count(n) > 1), None)
+    if repetido is not None:
+        raise ComandoRecusado(f"há mais de uma viga {repetido}" if repetido else "há viga sem nome")
+    erro = next((p.mensagem for p in validar_sapata(replace(sapata, vigas_rigidez=vigas), "sapata") if p.severidade == ERRO and p.caminho.endswith("vigas_rigidez")), None)
+    if erro:
+        raise ComandoRecusado(erro.rstrip("."))
+    return Diferenca(f"Vigas de rigidez da sapata {sapata.nome}: {len(vigas)}", edificio.id, alterados=alterar(edificio, sapata_id, vigas_rigidez=vigas).alterados)
+
+
 def inserir_estaca_radier(edificio, laje_id: str, ponto: Ponto, modelo=None) -> Diferenca:
     """Uma estaca no ponto clicado, com os dados de `modelo` (`EstacaRadier`), da última do radier ou, na primeira, os padrões."""
     from estructo.modelo.elementos import EstacaRadier, _novo_id

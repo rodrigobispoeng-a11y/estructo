@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
 from estructo import unidades as un
@@ -58,6 +58,7 @@ class MapaSapata(MapaRadier):
         menor, self.maximo = max(0.0, float(self.valores.min())), max(0.0, float(self.valores.max()))
         self.minimo = menor if self.maximo - menor > VARIACAO_MINIMA * self.maximo else 0.0
         self._colorir()
+        self.vigas = dados.vigas
         self.radier = SimpleNamespace(contornos=[dados.contorno], estacas=(),
                                       pilares=[(i, nome, s) for i, nome, s in zip(dados.pilares, elemento.pilares, dados.secoes) if len(s) > 2])
         self.update()
@@ -68,6 +69,19 @@ class MapaSapata(MapaRadier):
         grade = np.arange(len(nos)).reshape(-1, nx)
         for linha in (*grade, *grade.T):
             p.drawLine(self._tela(*nos[linha[0]]), self._tela(*nos[linha[-1]]))
+
+        e = self._escala()[0]
+        for v in self.vigas:                         # SE.3f2: as duas faces de cada viga de rigidez
+            a, b = (self._tela(*q) for q in (v.inicio, v.fim))
+            comprimento = np.hypot(b.x() - a.x(), b.y() - a.y())
+            n = QPointF(-(b.y() - a.y()), b.x() - a.x()) * (v.b * e / 2.0 / comprimento)
+            p.setPen(QPen(QColor("#1F2A2A"), 1.3))
+            p.drawLine(a + n, b + n)
+            p.drawLine(a - n, b - n)
+            w, h, fora = p.fontMetrics().horizontalAdvance(v.nome), p.fontMetrics().height(), (a - b) / comprimento
+            q = a + QPointF(fora.x() * (w / 2 + 6), fora.y() * (h / 2 + 4))
+            p.setPen(QColor(CORES.texto))
+            p.drawText(QRectF(q.x() - w / 2 - 1, q.y() - h / 2, w + 2, h), Qt.AlignmentFlag.AlignCenter, v.nome)
 
     def nos_com_valor(self) -> list[int]:
         """Os quatro cantos, o maior e o menor."""

@@ -12,6 +12,8 @@ passam à grelha da planta (`grupo`), com a rampa em projeção horizontal; a po
 from __future__ import annotations
 
 import math
+from collections import defaultdict
+from itertools import combinations
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo import desnivel_do_nivel
@@ -87,6 +89,27 @@ def _no_plano(e, x: float, y: float) -> float:
     (a, da), (b, db) = e
     ux, uy = b[0] - a[0], b[1] - a[1]
     return da + (db - da) * ((x - a[0]) * ux + (y - a[1]) * uy) / (ux * ux + uy * uy)
+
+
+def lajes_sobre_vigas_inclinadas(vigas_eixos, lajes) -> set:
+    """D-2019: ids das lajes com aresta do contorno sobre o eixo de duas ou mais vigas inclinadas diferentes (a laje plana
+    vizinha encosta numa só) e com laje entre elas (D-2935: a laje plana recortada pela rampa encosta nas duas por
+    fora). `vigas_eixos`: [(viga resolvida, eixo)] das inclinadas; `lajes`: [(id, contorno)]."""
+    saida = set()
+    for ident, contorno in lajes:
+        usadas = defaultdict(list)                      # viga inclinada → meios das arestas inteiras do contorno que ela leva
+        for a, b in zip(contorno, contorno[1:] + contorno[:1]):
+            if math.dist(a, b) <= 0.05:
+                continue
+            m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            for k, (r, eixo) in enumerate(vigas_eixos):
+                if all(any(pg.distancia_ponto_segmento(q, e0, e1) <= r.b / 2 + 0.02
+                           for e0, e1 in zip(eixo, eixo[1:]) if math.dist(e0, e1) > pg.TOL) for q in (a, m, b)):
+                    usadas[k].append(m)
+        meios = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for ps, qs in combinations(usadas.values(), 2) for p in ps for q in qs]
+        if any(pg.ponto_no_poligono(q, contorno) == pg.DENTRO for q in meios):
+            saida.add(ident)
+    return saida
 
 
 def _faixa(pontos, b: float) -> list[list[tuple[float, float]]]:

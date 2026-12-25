@@ -50,6 +50,7 @@ class CasoDeVento:
     sinal: int                   # +1, −1 ou 0 (sem excentricidade)
     forcas: fv.ForcasVento
     ca_origem: str
+    cota_inicial: float | None = None    # onde o vento começa (D-3091); None = o piso mais baixo
 
 
 def nome_do_caso(angulo: float, sinal: int) -> str:
@@ -93,6 +94,14 @@ def _valor(projeto, edificio, chave):
     return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
 
 
+def cota_inicial_do_caso(projeto, edificio, digitada: float | None) -> float | None:
+    """D-3091: onde o vento começa. A cota digitada; vazia, com o critério `vento_cota_inicial_no_terreo` (padrão, como o
+    TQS), o piso Térreo mais baixo; sem Térreo, ou com ele no nível mais baixo, None (o piso mais baixo)."""
+    if digitada is not None or not bool(_valor(projeto, edificio, "vento_cota_inicial_no_terreo")):
+        return digitada
+    return arrasto.cota_do_terreo(edificio)
+
+
 def casos_do_edificio(projeto, edificio) -> tuple[list[CasoDeVento], list[str]]:
     """Os casos de vento do edifício (forças características por piso) e os avisos. Sem V0 informado: nenhum caso."""
     v = edificio.vento
@@ -107,20 +116,21 @@ def casos_do_edificio(projeto, edificio) -> tuple[list[CasoDeVento], list[str]]:
     sinais = (1, -1) if exc > 0.0 else (0,)
     casos = []
     for caso in v.casos:
+        cota = cota_inicial_do_caso(projeto, edificio, caso.cota_inicial)
         if caso.ca is not None:
             ca, origem = float(caso.ca), "Ca digitado na aba Vento"
         else:
-            r = arrasto.calcular(edificio, caso.angulo, caso.cota_inicial, v.turbulencia)
+            r = arrasto.calcular(edificio, caso.angulo, cota, v.turbulencia)
             if r.ca is None:
                 avisos.append(f"VENTO-CA: {nome_do_caso(caso.angulo, 0)} sem Ca ({r.motivo}); caso fora do pórtico")
                 continue
             ca, origem = float(r.ca), r.motivo
             avisos += [f"VENTO-CA: {nome_do_caso(caso.angulo, 0)}: {a}" for a in r.dimensoes.avisos]
         f = fv.forcas_por_piso([i.cota for i in inst], larguras_das_faixas(edificio, caso.angulo), ca, v.v0, v.s1,
-                               v.s3, v.categoria, v.classe, modo=modo, cota_inicial=caso.cota_inicial,
+                               v.s3, v.categoria, v.classe, modo=modo, cota_inicial=cota,
                                excentricidade=exc)
         for s in sinais:
-            casos.append(CasoDeVento(nome_do_caso(caso.angulo, s), caso.angulo, s, f, origem))
+            casos.append(CasoDeVento(nome_do_caso(caso.angulo, s), caso.angulo, s, f, origem, cota))
     return casos, avisos
 
 
@@ -345,7 +355,7 @@ def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: l
         # AT.3 (D-2242): como o TQS, o desaprumo não entra no pórtico; fica só o momento (o «Mig» do PORALF), com θ1
         # sem o mínimo, por direção, para o relatório
         sem_minimo, _ = dp.theta_do_projeto(projeto, edificio, minimo=False)
-        z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+        z0 = dp.cota_da_base(snap)
         medido, _ = dp.com_desaprumo(snap, sem_minimo, _hash=False)
         mig = {d: dp.momento_de_tombamento(medido, dp.nome_do_caso(d), d, z0) for d in dp.DIRECOES}
         texto = ", ".join(f"{d:g}° {m:.1f}" for d, m in mig.items())
@@ -356,7 +366,7 @@ def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: l
         snap, _mapa = dp.com_desaprumo(snap, theta)
         return snap, avisos
     sem_minimo, _ = dp.theta_do_projeto(projeto, edificio, minimo=False)
-    z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+    z0 = dp.cota_da_base(snap)
     momentos: dict[float, list[float]] = {}
     for c in casos:
         momentos.setdefault(round(math.degrees(c.angulo), 6) % 360.0, []).append(c.forcas.momento_na_base(z0))

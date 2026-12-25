@@ -23,7 +23,8 @@ direção (0°, 90°, 180° e 270°, 0° = +X), no conjunto ELU_horizontal do p�
   de 3 pontos sobre o deslocamento ao longo da barra (`combinacoes.deslocamento_combinado`, S.4b: Hermite mais a
   parcela do vão, exato no elemento de Euler-Bernoulli), com os intervalos cortados nas cargas concentradas e nas
   pontas das parciais; na barra que o S.4b recusa (P1, Iyz), u linear entre as pontas, com aviso;
-- z0 é a cota mais baixa dos nós vinculados;
+- z0 é a cota do pavimento mais baixo, como a «Cota inicial» do PORALF.LST do TQS (D-3090, critério
+  `gama_z_cota_do_pavimento`); desligado, a cota mais baixa dos nós vinculados;
 - com o critério `segunda_ordem_modulo_tf_tqs` (padrão), ΔM × 10/9,80665: o módulo do concreto como o TQS (D-2600).
 A rigidez é a do conjunto de cada caso: os verticais com o MULAXI (ELU_vertical) e os horizontais sem (ELU_horizontal),
 os dois com os redutores de 15.7.3, como a combinação do Modelo IV (D-191).
@@ -270,6 +271,16 @@ def _geometria_gz(snap) -> tuple[dict, dict]:
     return g
 
 
+def cota_da_base(snap: ct.AnalysisSnapshot) -> float:
+    """z0 dos momentos de tombamento (M1 do γz e momento do desaprumo). D-3090: a cota do pavimento mais baixo, como o TQS,
+    levada no snapshot como `contrato.COTA_DA_BASE` com o critério `gama_z_cota_do_pavimento`; sem o parâmetro (critério desligado,
+    snapshot antigo ou à mão), o vínculo mais baixo (desce com o DFS dos blocos e o poço do elevador)."""
+    for x in snap.parametros:
+        if x.chave == ct.COTA_DA_BASE:
+            return float(x.valor)
+    return min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+
+
 def fator_modulo_tf_tqs(snap: ct.AnalysisSnapshot) -> float:
     """D-2600: o que multiplica os deslocamentos na 2ª ordem global com o módulo do concreto como o TQS (E em tf/m² com
     1 tf = 10 kN e cargas em tf de 9,80665 kN): 10/9,80665 = 1,0197 com o critério `segunda_ordem_modulo_tf_tqs`,
@@ -339,7 +350,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     fatores = dict(c.parcelas)
     # D-2451: o empuxo de terra não é ação horizontal da 2ª ordem global (fora do M1; o deslocamento dele fica em `cu`)
     sem_horizontal = empuxos(snap, fatores)
-    z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+    z0 = cota_da_base(snap)
     termos = []                                      # (fator, ponto i, ponto j, uI, uJ, a, b, F ou q, concentrada?)
     def _v(caso, v):
         return (0.0, 0.0, v[2]) if caso in sem_horizontal else v

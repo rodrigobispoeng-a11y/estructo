@@ -82,6 +82,18 @@ def test_cumeeira_na_bissetriz():
     assert _extremo(g, "Viga (outro lado)").eixos[0] == pytest.approx([-1.0, 0.0, 0.0])
 
 
+def test_chapa_deitada_no_topo_do_pilar():
+    """A viga passa por cima e segue para +X; a mísula do pilar fica do lado de dentro, que é o da viga, e a face de fora do pilar, do lado da ponta dela."""
+    p = _p(lt.JOELHO, angulo=0.0, chapa=po.HORIZONTAL)
+    g = lt.montar(p)
+    v, c = _extremo(g, "Viga"), _extremo(g, "Pilar")
+    assert v.eixos[0] == pytest.approx([1.0, 0.0, 0.0]) and c.eixos[0] == pytest.approx([0.0, 0.0, -1.0]) and c.origem[2] < v.origem[2]
+    assert np.concatenate(g.peca("Mísula, mesa").poligonos)[:, 0].max() == pytest.approx(c.origem[0] + (p.pilar.secao.h + 0.002 * p.portico.misula_h - p.pilar.secao.tf) / 2)
+    assert np.concatenate(g.peca("Mísula, alma").poligonos)[:, 0].min() == pytest.approx(c.origem[0] + p.pilar.secao.h / 2)
+    assert abs(g.peca("Chapa de topo").normal @ lt.Z) == pytest.approx(1.0)
+    assert abs(g.peca("Chapa de fechamento").poligonos[0][:, 0].max() - c.origem[0]) > p.pilar.secao.h / 2
+
+
 def test_reacoes_com_a_viga_inclinada():
     """Cumeeira soldada numa chapa, viga descendo 10 % (cos = 0,99504, sen = −0,09950): N = −30 e V = −60 kN nos eixos da viga, que são (cos, sen) e (−sen, cos), dão
     (−30·0,99504 − 60·0,09950, 30·0,09950 − 60·0,99504) = (−35,82; −56,72); a outra viga devolve o contrário."""
@@ -146,7 +158,7 @@ def test_soldas_que_nao_sao_filete():
 
 @pytest.mark.parametrize("trecho, tipo, k, mexe", [
     ("não há mísula", lt.JOELHO, {"chapa": po.DIAGONAL}, None),
-    ("a mísula do pilar só cabe", lt.JOELHO, {"chapa": po.HORIZONTAL}, lambda p: setattr(p.portico, "misula_lado", po.EMBAIXO)),
+    ("a mísula do pilar só cabe", lt.JOELHO, {"chapa": po.HORIZONTAL}, lambda p: setattr(p.portico, "misula_lado", po.EM_CIMA)),
     ("não sai de um W 360 × 44,6", lt.JOELHO, {}, lambda p: setattr(p.portico, "misula_h", 400.0)),
     ("curta demais", lt.JOELHO, {}, lambda p: setattr(p.portico, "misula_l", 100.0)),
     ("mais de 60°", lt.JOELHO, {"misula": po.NENHUMA}, lambda p: setattr(p.portico, "angulo", 65.0)),

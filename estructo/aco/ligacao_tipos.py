@@ -362,6 +362,9 @@ def _chapa(t: float) -> float:
 def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2, diagonais: list[Diagonal] | None = None,
             apoio: str = MESA, desnivel: float = 0.0, dentro: bool = False) -> Parametros:
     """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo."""
+    if tipo in DE_PORTICO:
+        from estructo.aco import ligacao_portico
+        return ligacao_portico.sugerir(tipo, viga, pilar)
     if tipo == BASE:
         return _sugerir_base(pilar)
     if tipo == TRELICA:

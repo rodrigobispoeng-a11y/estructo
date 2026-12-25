@@ -1982,7 +1982,8 @@ class _Gerador:
                 self.secoes[ident] = ct.SecaoAnalitica(ident, "T", alma.area, alma.iy, alma.iz, alma.iyz, 0.0, alma.j,
                                                        alma.j_aproximado, tuple((n, ct.arred(x)) for n, x in dims))
             return ident, r.h / 2, com_laje
-        ident = ct.id_curto("S", "T", *(ct.arred(x) for _n, x in dims))
+        so_flexao = ("inf_flexao",) if inf_flexao != nada and not (ie > 0 or id_ > 0) else ()    # as mesmas medidas, outra rigidez
+        ident = ct.id_curto("S", "T", *so_flexao, *(ct.arred(x) for _n, x in dims))
         if ident not in self.secoes:
             j, aproximado = pr.j, True
             if self.p("portico_viga_torcao_da_alma") >= 0.5:

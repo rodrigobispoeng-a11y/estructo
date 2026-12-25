@@ -258,14 +258,14 @@ class VigaEntrada:
         return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
 
     def mesa_inf_vao(self, v) -> tuple[float, float, float] | None:
-        """D-3153: (abas, hf, maior aba) da mesa de baixo do vão `v`, a menor dos trechos dele; None se um deles não a tem."""
+        """D-3153: (abas, hf, maior aba) da mesa de baixo do vão `v`: a menor dos trechos e a maior aba (18.3.7); None se um deles não a tem."""
         if not self.mesas_inf:
             return None
         lidas = [self._mesa_em(0.5 * (max(m[0], v.s0) + min(m[1], v.s1)), self.mesas_inf) for m in self.mesas_inf
                  if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6]
         if not lidas or any(x is None for x in lidas):
             return None
-        return min(x[0] for x in lidas), min(x[1] for x in lidas), min(x[2] for x in lidas)
+        return min(x[0] for x in lidas), min(x[1] for x in lidas), max(x[2] for x in lidas)
 
     def vao_em(self, s: float):
         """O vão ou balanço em `s`; dentro de um apoio, o do lado do centro em que `s` está."""

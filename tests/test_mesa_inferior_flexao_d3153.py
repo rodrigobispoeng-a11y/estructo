@@ -131,3 +131,22 @@ def test_ao_lado_de_trelicada_a_mesa_de_baixo_entra_so_na_flexao():
     assert all("b_esq_inf" not in d and "b_dir_inf" not in d for d in dims)
     abas = [m[2] + m[4] for m in pr.mesas_da_viga(s, va.id, inferior=True)]
     assert min(abas) == pytest.approx(0.2, abs=0.01) and max(abas) == pytest.approx(0.1 * 0.25 * 12, rel=0.02)
+
+
+def test_mesmas_medidas_com_outra_rigidez_nao_dividem_a_secao():
+    """Maciça em cima do outro lado (a mesa de baixo conta na rigidez) × nervurada com a capa na mesma altura (só na flexão)."""
+    from estructo.analitico import portico
+    from estructo.modelo import elementos as el
+    iy = {}
+    for nervurada in (False, True):
+        proj, ed, cob, va = _modelo(13.0)
+        lado = [(0.0, 0.0), (13.0, 0.0), (13.0, -2.0), (0.0, -2.0)]
+        cob.lajes.append(el.Laje("L2", contorno=lado, espessura=0.10, rebaixo=-0.40) if not nervurada else
+                         el.Laje("L2", tipo="Nervurada bidirecional", contorno=lado, espessura=0.30, rebaixo=-0.40, nervura=el.NervuraLaje(el.FormaNervura(altura=0.20), 0.10)))
+        s = portico.gerar(proj, ed)
+        for b in s.barras_de(va.id):
+            if b.origem[0].intervalo:
+                x = _secao(s, b)
+                iy.setdefault(x.id, set()).add(round(x.iy, 9))
+                assert ("b_esq_inf_flexao" in dict(x.dimensoes)) == nervurada
+    assert len(iy) == 4 and all(len(v) == 1 for v in iy.values())

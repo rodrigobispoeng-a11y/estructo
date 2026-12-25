@@ -6,6 +6,9 @@
 
 **Oráculo** (`tests/test_tekla_inclinados.py`): volumes e cotas calculados à mão, e a ida e a volta com a leitura simulada.
 
+**Conferido no Tekla 2025** (`tools/bench/tekla_inclinados.py`, 25/12): 5 pilares e 2 escadas, 186 peças. Foram, foram reenviados e voltaram com os
+campos iguais, e o atualizar disse «nada mudou». Volumes iguais em 0,0001 m³ no retangular e na escada. O circular dá 0,5 % a menos no Tekla, que desenha o
+círculo com lados retos; o perfil W, 3,4 % a mais. No eixo quebrado por lance o Tekla dá o valor exato, 0,8568 m³, e o sólido daqui 0,5 % a menos.
+
 **Pendências**
-- Falta conferir no Tekla real (`tools/bench/tekla_inclinados.py`): a ponte em C# foi só compilada, com as bibliotecas do Tekla 2025.
 - A laje nervurada de volta com o tipo dela virou a TK.3e.

@@ -51,6 +51,7 @@ def test_barra_lisa_a_mao():
     """A36 de 19,05 com fck 25: fctk,inf = 0,7·0,3·25^(2/3) = 1,7955; fbd = 1,7955/1,5 = 1,197 MPa. γMs = 1,2·400/250 = 1,92; no corte 400/250 = 1,6."""
     a = an.Ancoragem(an.GANCHO, 19.05, an.A36, 480)
     assert an.aderencia(a, 25) == pytest.approx(1.197, rel=0.001) and a.gama_ms == pytest.approx((1.92, 1.6))
+    assert an.aderencia(a, 60) == pytest.approx(0.7 * 4.3547 / 1.5, rel=0.001)                   # C60: fct,m = 2,12·ln 7,8 = 4,3547 (NBR 6118:2023)
     reto = 480 - 19.05 - 2 * 19.05                                                               # pino de 4·φ abaixo de 20 mm
     assert an.arrancamento(a, 25).rd == pytest.approx(math.pi * 19.05 * reto * 1.197 / 1000, rel=0.001)
 

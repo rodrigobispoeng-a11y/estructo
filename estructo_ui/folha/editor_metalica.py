@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QInputDialog, QLabel, QLineEdit, QListWidgetItem, QPushButton
 
 from estructo.aplicacoes import metalica_editor as me
+from estructo.aplicacoes import metalica_propriedades as mp
 from estructo.aplicacoes import metalica_refazer as mr
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.desenho import comandos_documento as cd
@@ -212,6 +213,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         self.botao_igualar.hide()                             # peças iguais já saem na mesma marca
         self.vista.propriedadesPedidas.connect(self.abrir_propriedades)
         self.vista.acaoPedida.connect(self.acao_pedida)
+        self.vista.propriedadesDaVista.connect(self.propriedades_da_vista)
         self._avisar_desatualizado()
 
     # --- o que troca na janela ----------------------------------------------------------------------------------------
@@ -397,6 +399,41 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             if acao == "Adicionar seta":                     # a clicada, mesmo com outras escolhidas
                 self.vista.selecionar([ident])
             self.usar({"mover": "Mover", "copiar": "Copiar"}.get(acao, M + acao))
+
+    # --- a vista (MET.30d) --------------------------------------------------------------------------------------------
+    def propriedades_da_vista(self, nome: str) -> bool:
+        """O título, a escala e o que a vista mostra, num passo de desfazer."""
+        doc, original, feitas = self.vista.doc, self.original, list(self.vista.historico.desfazer_pilha)
+        p = mp.ler(doc, nome)
+        r = self.perguntar_propriedades_da_vista(p, mp.como_se_chama(doc, nome))
+        if r is None:
+            return False
+        avisos: list[str] = []
+
+        def refazer(novo, trocas):
+            feito = mr.refazer(self.edificio, self.projeto.criterios, novo, mr.base_do_desenho(original, feitas), trocas)
+            avisos.extend(feito.avisos)
+            return feito.diferenca
+        if p.criada and mp.pede_modelo(p, r):
+            dif = self._do_modelo(lambda: mp.alterar(doc, nome, refazer=refazer, **r), f"Refazendo {doc.nome} com o modelo de agora…")
+        else:
+            try:
+                dif = mp.alterar(doc, nome, **r)
+            except cd.ComandoRecusado as recusa:
+                self.mensagem.setText(str(recusa)[0].upper() + str(recusa)[1:])
+                return False
+        if dif is None or avisos and not self.confirmar("Mudar a vista? O desenho sai de novo do modelo. Confira depois:\n\n• " + "\n• ".join(avisos)):
+            return False
+        if not self.vista.executar(dif):
+            return False
+        self.vista.selecionar([])
+        self.mensagem.setText("Vista alterada. Ctrl+Z volta")
+        return True
+
+    def perguntar_propriedades_da_vista(self, p: mp.Propriedades, nome: str) -> dict | None:
+        from estructo_ui.janelas.desenho_metalica import JanelaPropriedadesDaVista
+        j = JanelaPropriedadesDaVista(p, nome, int(self.vista.doc.escala), self)
+        return j.valores() if j.exec() == QDialog.DialogCode.Accepted else None
 
     # --- propriedades -------------------------------------------------------------------------------------------------
     def propriedades_da_selecao(self) -> bool:

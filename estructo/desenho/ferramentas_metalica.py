@@ -959,7 +959,7 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     desenha de novo sem a marca, que continua no desenho."""
     from shapely.geometry import LineString, Point, Polygon
     mm, letra = doc.escala / 1000.0, refeita["letra"] if refeita else letra_livre(doc)
-    if r < 1e-6 or not 1.0 < k <= 20.0:
+    if r < 1e-6 or not (0.05 if refeita else 1.0) < k <= 20.0:
         raise cd.ComandoRecusado("o detalhe precisa de um círculo com raio e de uma ampliação entre 1 e 20")
     disco = Point(*c).buffer(r, 64)
 
@@ -997,11 +997,14 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     if not novos:
         raise cd.ComandoRecusado("não há peça dentro do círculo")
     alto = lugar[1] - r * k
-    escala = doc.escala / k
+    mae = pj.projecao_no_ponto(doc, c)
+    escala = doc.escala / k / (float(mae["k"]) if mae else 1.0)
     marca = [] if refeita else MarcaDeDetalhe._feito(ferramenta, doc, c, (c[0] + r, c[1]), (c[0] + r * 0.75 + 5 * mm, c[1] + r * 0.75 + 5 * mm), letra)
     titulo = [ferramenta._marca(doc, f"DETALHE {letra}", [(lugar[0], alto - 5.0 * mm)], "Linha"),
               ferramenta._marca(doc, "ESCALA 1:" + cm.escrever(escala), [(lugar[0], alto - 9.0 * mm)])]
     titulo[0].anotacao.altura_texto = SUBTITULO_MM
+    if refeita and refeita.get("escala_escrita") is False:   # MET.30d: nas propriedades da vista
+        titulo.pop()
     contorno = dd.ObjetoDesenho(ferramenta._nivel(doc), Primitiva("Círculo", [lugar], raio=r * k))
     dif = cd.criar(doc, [*novos, contorno, *titulo, *marca])
     antes = copy.deepcopy(doc.aplicacao or {})
@@ -1009,7 +1012,6 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     pecas = [{**x, "caixa": [*leva(x["caixa"][:2]), *leva(x["caixa"][2:])]} for x in antes.get("pecas_no_desenho") or ()
              if disco.intersects(LineString([x["caixa"][:2], x["caixa"][2:]]).envelope)]
     if antes.get("projecoes"):                               # desenho de peça: a vista fica registrada para o refazer do modelo
-        mae = pj.projecao_no_ponto(doc, c)
         ident = refeita["id"] if refeita else uuid.uuid4().hex
         depois["projecoes"] = [*antes["projecoes"], projecao_do_detalhe(mae, ident, c, r, lugar, k)]
         depois["vistas"] = pj.todas_as_vistas(depois)

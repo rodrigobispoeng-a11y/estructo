@@ -1,0 +1,404 @@
+"""As propriedades de uma vista do desenho da peça metálica: a moldura, o título, a escala e o que ela mostra (MET.30d, 25/12/2026). Sem Qt.
+
+A vista gerada pela folha muda de escala no próprio desenho: o contorno da peça cresce ou diminui e o que está em volta dele (cotas, marcas,
+títulos) mantém a distância e o tamanho de papel. A ampliação fica em `aplicacao["ampliadas"]` ({nome: [k, k da folha]}) para o refazer do modelo a repetir.
+A vista criada no editor é desenhada de novo do modelo, pela definição dela em `aplicacao["criadas"]`."""
+from __future__ import annotations
+
+import copy
+import dataclasses
+import math
+import re
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+from estructo.aplicacoes import metalica_vistas_da_peca as vp
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.aplicacoes.metalica_folha import N_CORTE, N_COTA, N_QUADRO, N_SUBTITULO, SUBTITULO_MM
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import cotas_metalica as cm
+from estructo.desenho import documento as dd
+from estructo.desenho import projecao_metalica as pj
+from estructo.modelo.elementos import DesenhoPlanta
+
+FOLGA_DA_MOLDURA_MM = 3.0                                   # de papel, entre o que é da vista e a moldura
+ENTRE_VISTAS_MM = 12.0
+_ESCALA = re.compile(r"ESCALA 1:([\d.,]+)")
+
+Caixa = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class Propriedades:
+    nome: str
+    tipo: str                                               # vp.CORTE, VISTA, PERSPECTIVA ou DETALHE
+    titulo: str
+    escala: float
+    escala_escrita: bool
+    criada: bool
+    cotas: bool = True
+    ocultas: bool = True
+    ve: float = 0.0                                         # mm, do corte criado; 0: a peça toda
+
+
+# --- a moldura --------------------------------------------------------------------------------------------------------------
+def _caixa_do(doc, o) -> Caixa | None:
+    from estructo.aplicacoes import metalica_editor as me
+    from estructo.desenho.fonte_romans import largura_do_texto
+    d, mm = o.anotacao, doc.escala / 1000.0
+    if d is None or not d.pontos:
+        return dd.caixa_objeto(o)
+    if d.tipo in ("Marca", "Solda"):
+        c = me.caixa_da_marca(d, mm)
+        xs, ys = [q[0] for q in d.pontos], [q[1] for q in d.pontos]
+        return min(c[0], *xs), min(c[1], *ys), max(c[2], *xs), max(c[3], *ys)
+    if d.tipo != "Texto":
+        return dd.caixa_objeto(o)
+    linhas = (d.texto or "").split("\n")                     # o ponto é o canto de baixo à esquerda da primeira linha
+    w, h, baixo = max(largura_do_texto(t, d.altura_texto) for t in linhas) * mm, d.altura_texto * mm, 1.5 * (len(linhas) - 1) * d.altura_texto * mm
+    c, s, (x, y) = math.cos(d.angulo), math.sin(d.angulo), d.pontos[0]
+    cantos = [(x + a * c - b * s, y + a * s + b * c) for a in (0.0, w) for b in (-baixo, h)]
+    return min(p[0] for p in cantos), min(p[1] for p in cantos), max(p[0] for p in cantos), max(p[1] for p in cantos)
+
+
+def _uniao(caixas) -> Caixa | None:
+    cs = [c for c in caixas if c is not None]
+    return (min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs), max(c[3] for c in cs)) if cs else None
+
+
+def moldura(doc, nome: str) -> Caixa | None:
+    """A caixa em volta da vista com as cotas, as marcas e o título dela."""
+    ids = set(pj.da_vista(doc, nome))
+    c = _uniao(_caixa_do(doc, o) for o in doc.objetos if o.id in ids)
+    f = FOLGA_DA_MOLDURA_MM * doc.escala / 1000.0
+    return None if c is None else (c[0] - f, c[1] - f, c[2] + f, c[3] + f)
+
+
+def molduras(doc) -> dict[str, Caixa]:
+    if not vp.e_de_peca(doc):
+        return {}
+    return {v["nome"]: c for v in pj.projecoes(doc) if not v.get("apagada") and (c := moldura(doc, v["nome"])) is not None}
+
+
+def vista_no_ponto(caixas: dict[str, Caixa], p) -> str:
+    """A menor moldura em que o ponto cai; vazio fora delas."""
+    return min((((c[2] - c[0]) * (c[3] - c[1]), n) for n, c in caixas.items() if c[0] <= p[0] <= c[2] and c[1] <= p[1] <= c[3]), default=(0.0, ""))[1]
+
+
+# --- ler --------------------------------------------------------------------------------------------------------------------
+def _projecao(doc, nome: str) -> dict:
+    v = next((v for v in pj.projecoes(doc) if v["nome"] == nome and not v.get("apagada")), None)
+    if v is None:
+        raise cd.ComandoRecusado("esta vista não está mais no desenho")
+    return v
+
+
+def _definicao(doc, nome: str) -> dict | None:
+    return next((c for c in pj.criadas(doc) if pj.CRIADA + c["id"] == nome), None)
+
+
+def _textos(doc, nome: str) -> tuple[object, object]:
+    """(o título da vista, a escala escrita nela)."""
+    ids, c = set(pj.da_vista(doc, nome)), _definicao(doc, nome) or {}
+    meus = [o for o in doc.objetos if o.id in ids and o.anotacao is not None and o.anotacao.tipo in ("Texto", "Marca") and o.anotacao.texto]
+    titulo = next((o for o in meus if o.nivel == N_SUBTITULO or c and o.id in c["objetos"] and o.anotacao.altura_texto == SUBTITULO_MM), None)
+    return titulo, next((o for o in meus if _ESCALA.fullmatch(o.anotacao.texto)), None)
+
+
+def ler(doc, nome: str) -> Propriedades:
+    v, c = _projecao(doc, nome), _definicao(doc, nome)
+    titulo, escala = _textos(doc, nome)
+    tipo = c["tipo"] if c else vp.CORTE if "plano" in v else vp.VISTA
+    return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None,
+                        **({"cotas": c.get("cotas", True), "ocultas": c.get("ocultas", True), "ve": float(c.get("ve") or 0.0)} if c else {}))
+
+
+def como_se_chama(doc, nome: str) -> str:
+    from estructo.aplicacoes import metalica_refazer as mr
+    return mr._nome_da_vista(doc, _projecao(doc, nome))
+
+
+def pede_modelo(p: Propriedades, r: dict) -> bool:
+    """O que se mudou na vista criada precisa da peça do modelo: tudo, menos o título."""
+    return any(v is not None and v != getattr(p, k) for k, v in r.items() if k != "titulo")
+
+
+# --- a escala da vista gerada ---------------------------------------------------------------------------------------------------
+class _MapaDaVista:
+    """Leva os pontos de uma vista à mesma vista noutra ampliação, com o papel em volta do contorno como está (`metalica_refazer._Mapa`)."""
+    fator = 1.0
+
+    def __init__(self, velho, v: dict, w: dict) -> None:
+        self.velho, self.v, self.w, self.ancoras = velho, v, w, SimpleNamespace(nomes={})
+        self.r = w["k"] / v["k"]
+
+    def vista(self, _p) -> dict:
+        return self.v
+
+    def leva(self, p, _v=None) -> tuple[tuple[float, float], bool]:
+        a, b, saida = self.v["caixa"], self.w["caixa"], []
+        for n in (0, 1):
+            dentro = min(max(p[n], a[n]), a[n + 2])
+            saida.append(b[n] + (dentro - a[n]) * self.r + p[n] - dentro)
+        return (saida[0], saida[1]), False
+
+    def desvio(self, p, _v=None) -> tuple[float, float]:
+        q, _s = self.leva(p)
+        return q[0] - p[0], q[1] - p[1]
+
+
+def _centro(doc, o) -> tuple[float, float]:
+    c = _caixa_do(doc, o)
+    return (c[0] + c[2]) / 2, (c[1] + c[3]) / 2
+
+
+def levar_gerados(doc, v: dict, w: dict, objetos) -> dict:
+    """{id: objeto} do que a folha gerou para a vista `v`, na projeção `w`. Setas, traços de cota e textos não se deformam."""
+    m, mm, saida = _MapaDaVista(doc, v, w), doc.escala / 1000.0, {}
+    pontas, dos_textos, dobras = {}, {}, {}
+    for o in objetos:                                        # a ponta da chamada fica na peça e o texto que está fora do contorno continua fora
+        if o.conjunto.startswith(cm.MARCA) and o.anotacao is not None and o.anotacao.tipo == "Hachura":
+            pontas[o.conjunto] = m.desvio(o.anotacao.pontos[0])
+        elif o.conjunto.startswith(cm.MARCA) and o.anotacao is not None:
+            dos_textos[o.conjunto] = _centro(doc, o)
+        elif o.conjunto.startswith(cm.MARCA) and not _deitada(o):
+            dobras[o.conjunto] = o.primitiva.pontos[0]
+    n = 1 if v["eixo"] == "y" else 0
+    planos = [pj.da_peca(v, (float(x["plano"]), 0.0, 0.0))[n] for x in (doc.aplicacao or {}).get("projecoes") or () if "plano" in x]
+
+    def do_corte(o) -> tuple[float, float]:                  # a marca do corte anda com o plano dele
+        c = list(_centro(doc, o))
+        perto = min(planos, key=lambda x: abs(x - c[n]), default=c[n])
+        c[n] = perto if abs(perto - c[n]) <= 10.0 * mm else c[n]
+        return m.desvio(c)
+
+    def do_texto(grupo: str) -> tuple[float, float]:
+        c, d = dos_textos.get(grupo), pontas[grupo]
+        if c is None:
+            return d
+        fora, caixa = m.desvio(c), v["caixa"]
+        return tuple(d[i] if caixa[i] <= c[i] <= caixa[i + 2] else fora[i] for i in (0, 1))
+    for o in objetos:
+        q = o.primitiva
+        inclinada = q is not None and o.nivel == N_COTA and all(abs(a - b) > 1e-9 for a, b in zip(*q.pontos[:2]))
+        if o.conjunto in pontas:
+            saida[o.id] = _da_chamada(o, pontas[o.conjunto], do_texto(o.conjunto), dobras.get(o.conjunto))
+        elif o.nivel == N_CORTE:
+            saida[o.id] = pj.deslocado(o, *do_corte(o))
+        elif inclinada:                                      # o traço na ponta da linha de cota
+            saida[o.id] = pj.deslocado(o, *m.desvio(_centro(doc, o)))
+        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
+            saida[o.id] = pj.deslocado(o, *m.desvio(_centro(doc, o)))
+        else:
+            novo = copy.deepcopy(o)
+            alvo = novo.primitiva or novo.anotacao
+            alvo.pontos = [m.leva(p)[0] for p in alvo.pontos]
+            if q is not None and q.raio:
+                novo.primitiva.raio = q.raio * m.r
+            saida[o.id] = novo
+    return saida
+
+
+def _deitada(o) -> bool:
+    return abs(o.primitiva.pontos[0][1] - o.primitiva.pontos[-1][1]) < 1e-9
+
+
+def _da_chamada(o, da_ponta, do_texto, dobra):
+    """Uma parte da chamada da folha: o texto e o traço embaixo dele andam `do_texto`; a ponta, `da_ponta`; a linha entre eles e a seta se viram."""
+    if da_ponta == do_texto:
+        return pj.deslocado(o, *da_ponta)
+    if o.primitiva is None and o.anotacao.tipo != "Hachura":
+        return pj.deslocado(o, *do_texto)
+    novo = copy.deepcopy(o)
+    if o.primitiva is None:
+        (x0, y0), dx, dy = o.anotacao.pontos[0], *(b - a for a, b in zip(da_ponta, do_texto))
+        giro = 0.0 if dobra is None else math.atan2(dobra[1] + dy - y0, dobra[0] + dx - x0) - math.atan2(dobra[1] - y0, dobra[0] - x0)
+        c, s = math.cos(giro), math.sin(giro)
+        novo.anotacao.pontos = [(x0 + da_ponta[0] + (x - x0) * c - (y - y0) * s, y0 + da_ponta[1] + (x - x0) * s + (y - y0) * c) for x, y in o.anotacao.pontos]
+    elif _deitada(o):
+        return pj.deslocado(o, *do_texto)
+    else:
+        (a, b), (c, d) = o.primitiva.pontos[0], o.primitiva.pontos[-1]
+        novo.primitiva.pontos = [(a + do_texto[0], b + do_texto[1]), (c + da_ponta[0], d + da_ponta[1])]
+    return novo
+
+
+def _na_ampliacao(v: dict, k: float) -> dict:
+    """A projeção com a ampliação `k`, sem sair do canto de cima à esquerda do contorno."""
+    r, w = k / v["k"], copy.deepcopy(v)
+    x0, y1 = v["caixa"][0], v["caixa"][3]
+
+    def leva(p) -> list[float]:
+        return [x0 + (p[0] - x0) * r, y1 + (p[1] - y1) * r]
+    w["caixa"] = [*leva(v["caixa"][:2]), *leva(v["caixa"][2:])]
+    w["o"], w["k"] = leva(v["o"]), k
+    n = 1 if v["eixo"] == "y" else 0
+    w["passos"] = [[leva((c, c))[n], s] for c, s in v["passos"]]
+    return w
+
+
+def ampliar(doc, nome: str, k: float) -> dict:
+    """Põe a vista gerada na ampliação `k`, no próprio `doc`; devolve a projeção nova."""
+    from estructo.aplicacoes import metalica_refazer as mr
+    v = _projecao(doc, nome)
+    w, ids = _na_ampliacao(v, k), set(pj.da_vista(doc, nome))
+    gerados = set(pj.objetos_da_vista(doc, nome))
+    antes, depois = doc.aplicacao, copy.deepcopy(doc.aplicacao)
+    mapa = _MapaDaVista(copy.copy(doc), v, w)
+    novos = levar_gerados(doc, v, w, [o for o in doc.objetos if o.id in gerados])
+    depois["projecoes"] = [w if x["nome"] == nome else x for x in depois["projecoes"]]
+    if depois.get("vistas"):
+        depois["vistas"] = [x for x in depois["vistas"] if pj._dona(antes, x) != nome]
+    depois["vistas"] = pj.todas_as_vistas(depois)
+    if depois.get("pecas_no_desenho"):
+        depois["pecas_no_desenho"] = [{**x, "caixa": [*mapa.leva(x["caixa"][:2])[0], *mapa.leva(x["caixa"][2:])[0]]} if pj._dona(antes, x) == nome else x
+                                      for x in depois["pecas_no_desenho"]]
+    if depois.get("originais"):
+        dela = levar_gerados(doc, v, w, [o for o in pj.de_dicts(depois["originais"]) if o.id in gerados])
+        depois["originais"] = [pj.para_dict(dela[x["id"]]) if x["id"] in dela else x for x in depois["originais"]]
+    circulos: set[str] = set()
+    for c in depois.get("criadas") or ():                    # a linha do corte e o centro do detalhe andam com a vista mãe
+        if c.get("mae") == nome:
+            for campo in ("linha", "centro"):
+                if campo in c:
+                    c[campo] = [list(mapa.leva(q)[0]) for q in c[campo]]
+            if c["tipo"] == vp.DETALHE:                      # o círculo cresce com a vista; o detalhe fica na escala dele
+                c["raio"], c["k"] = c["raio"] * mapa.r, c["k"] / mapa.r
+                circulos |= set(c["marcas"])
+    outras = {n: x for n, x in (depois.pop("ampliadas", None) or {}).items() if n != nome}
+    da_folha = float(((antes.get("ampliadas") or {}).get(nome) or [0.0, v["k"]])[1])
+    if abs(k - da_folha) > 1e-9:
+        outras[nome] = [k, da_folha]
+    if outras:
+        depois["ampliadas"] = outras
+    doc.aplicacao = depois
+    mao, grupos = mr._Mao(mapa, doc), {}
+    a_mao = [o for o in doc.objetos if o.id in ids and o.id not in gerados]
+    for o in a_mao:
+        if o.conjunto.startswith(cm.ACUMULADAS):
+            grupos.setdefault(o.conjunto, []).append(o)
+    refeitos = {g: x for g, os in grupos.items() if (x := mao.acumuladas(os)) is not None}
+    saida = []
+    for o in doc.objetos:
+        if o.id in novos:
+            saida.append(novos[o.id])
+        elif o.id not in ids:
+            saida.append(o)
+        elif o.conjunto in refeitos:
+            saida += refeitos[o.conjunto]
+            refeitos[o.conjunto] = []
+        else:
+            x = mao.objeto(o)
+            if x.primitiva is not None and x.primitiva.raio and (not x.conjunto or x.id in circulos):
+                x.primitiva.raio *= mapa.r
+            saida.append(x)
+    doc.objetos = saida
+    return w
+
+
+# --- mudar ------------------------------------------------------------------------------------------------------------------
+def _texto(doc, texto: str, ponto, titulo: bool):
+    return dd.ObjetoDesenho(N_SUBTITULO if titulo else N_QUADRO,
+                            anotacao=DesenhoPlanta(tipo="Texto", pontos=[ponto], texto=texto, altura_texto=SUBTITULO_MM if titulo else sd.TEXTO_MM, fonte=sd.FONTE_FERRO))
+
+
+def _escrever(doc, nome: str, titulo: str | None, escala: float | None, escrever_escala: bool) -> None:
+    """O título e a escala da vista, no próprio `doc`. `titulo` None: como está; vazio: sai."""
+    t, e = _textos(doc, nome)
+    mm, saem = doc.escala / 1000.0, set()
+    if titulo is not None:
+        titulo = titulo.strip()
+        if t is not None and titulo:
+            t.anotacao.texto = titulo
+        elif t is not None:
+            saem.add(t.id)
+            t = None
+    texto = f"ESCALA 1:{cm.escrever(escala)}" if escala is not None else e.anotacao.texto if e is not None else ""
+    if e is not None and escrever_escala:
+        e.anotacao.texto = texto
+    elif e is not None:
+        saem.add(e.id)
+    doc.objetos = [o for o in doc.objetos if o.id not in saem]
+    por_titulo, por_escala = bool(titulo) and t is None, escrever_escala and e is None
+    if not por_titulo and not por_escala:
+        return
+    if t is not None:
+        x, y = t.anotacao.pontos[0]
+    else:
+        c, v = moldura(doc, nome), _projecao(doc, nome)["caixa"]
+        x, y = v[0], c[3] + (5.0 if por_titulo else 1.0) * mm
+        largura = _caixa_do(doc, _texto(doc, titulo or texto, (x, y), por_titulo))
+        dela = set(pj.da_vista(doc, nome))
+        ocupado = (x, c[3], largura[2], y + 3.0 * mm)
+        if any(_cruzam(q, ocupado) for o in doc.objetos if o.id not in dela and (q := _caixa_do(doc, o)) is not None):       # o cabeçalho da peça ou outra vista
+            y = c[1] - 4.0 * mm
+    novos = [_texto(doc, titulo, (x, y), True)] if por_titulo else []
+    if por_escala:
+        novos.append(_texto(doc, texto, (x, y - (3.6 * mm if por_titulo or t is not None else 0.0)), False))
+    doc.objetos = [*doc.objetos, *novos]
+    doc.aplicacao = {**doc.aplicacao, "textos_das_vistas": {**(doc.aplicacao.get("textos_das_vistas") or {}), **{o.id: nome for o in novos}}}
+
+
+def _cruzam(a: Caixa, b: Caixa) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _por_baixo(doc, nome: str) -> int:
+    """Quantos objetos que não são da vista caem na moldura dela."""
+    ids, c = set(pj.da_vista(doc, nome)), moldura(doc, nome)
+    return sum(_cruzam(c, q) for o in doc.objetos if o.id not in ids and (q := _caixa_do(doc, o)) is not None)
+
+
+def _ao_lado(doc, nome: str, antes: int) -> None:
+    """A vista que cresceu por cima do que não é dela (`antes`: quantos objetos já estavam) vai para a direita do desenho, na mesma altura."""
+    ids, c = set(pj.da_vista(doc, nome)), moldura(doc, nome)
+    outras = [q for o in doc.objetos if o.id not in ids and (q := _caixa_do(doc, o)) is not None]
+    if sum(_cruzam(c, q) for q in outras) <= antes:
+        return
+    dx = max(q[2] for q in outras) + ENTRE_VISTAS_MM * doc.escala / 1000.0 - c[0]
+    cd.aplicar(doc, pj.mover_vista(doc, nome, dx, 0.0))
+
+
+def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = None, escala_escrita: bool | None = None, refazer=None,
+            **mostra) -> cd.DiferencaDocumento:
+    """As propriedades novas da vista num passo de desfazer. `mostra`: `cotas`, `ocultas` e `ve` (mm), só da vista criada no editor;
+    `refazer(documento, {id da vista: campos da definição})`: a diferença que a desenha de novo do modelo (`metalica_refazer.refazer`)."""
+    from estructo.aplicacoes import metalica_refazer as mr
+    p, novo = ler(doc, nome), copy.deepcopy(doc)
+    trocas = {k: v for k, v in mostra.items() if v is not None and v != getattr(p, k)}
+    outra_escala = escala is not None and abs(float(escala) - p.escala) > 1e-9
+    if outra_escala and not dd.ESCALA_MIN <= float(escala) <= dd.ESCALA_MAX:
+        raise cd.ComandoRecusado(f"escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}")
+    if trocas and not p.criada:
+        raise cd.ComandoRecusado("cotas, linhas encobertas e profundidade mudam só nas vistas criadas no editor")
+    escrita = p.escala_escrita if escala_escrita is None else bool(escala_escrita)
+    if outra_escala and escala_escrita is None:              # fora da escala do desenho, a vista diz a dela
+        escrita = escrita or abs(float(escala) - doc.escala) > 1e-9
+    outro_titulo = None if titulo is None or titulo.strip() == p.titulo else titulo
+    if p.criada and escala_escrita is not None and escrita != p.escala_escrita:
+        trocas["escala_escrita"] = escrita                   # na definição, para o refazer do modelo a respeitar
+    if outro_titulo is not None:
+        _escrever(novo, nome, outro_titulo, None, p.escala_escrita)
+    if outra_escala or trocas:
+        if p.criada:
+            if refazer is None:
+                raise cd.ComandoRecusado("abra o desenho da peça pelo projeto: a vista é desenhada de novo do modelo")
+            if outra_escala:
+                trocas |= {"k": doc.escala / float(escala) / _da_mae(doc, nome)} if p.tipo == vp.DETALHE else {"escala": pj.escala_inteira(float(escala))}
+            r = refazer(novo, {_definicao(doc, nome)["id"]: trocas})
+            cd.aplicar(novo, getattr(r, "diferenca", r))
+        else:
+            ampliar(novo, nome, doc.escala / float(escala))
+    if not p.criada and (outra_escala or escrita != p.escala_escrita):
+        _escrever(novo, nome, None, float(escala) if outra_escala else p.escala, escrita)
+    if outra_escala:
+        _ao_lado(novo, nome, _por_baixo(doc, nome))
+    dif = dataclasses.replace(mr._diferenca(doc, novo), descricao="Propriedades da vista")
+    if not (dif.criados or dif.alterados or dif.apagados):
+        raise cd.ComandoRecusado("nada mudou na vista")
+    return dif
+
+
+def _da_mae(doc, nome: str) -> float:
+    c = _definicao(doc, nome)
+    return next((float(v["k"]) for v in pj.projecoes(doc) if v["nome"] == c["mae"]), 1.0)

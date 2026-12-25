@@ -383,7 +383,7 @@ class JanelaCorte(_JanelaDoModelo):
         self.setWindowTitle(f"Corte {letra}-{letra}")
         coluna = QVBoxLayout(self)
         dica = QLabel("Depois de OK, clique no começo e no fim da linha de corte, no lado para onde se olha e no lugar do corte. "
-                      "Ele sai na escala do desenho, como os outros cortes; para ampliar um pedaço, use «Vista de detalhe».")
+                      "Ele sai na escala do desenho, como os outros cortes; para outra escala, clique nele com o botão direito, em «Propriedades da vista».")
         dica.setWordWrap(True)
         coluna.addWidget(dica)
         form = self._campos_da_vista(coluna, None, cotas, ocultas)
@@ -409,6 +409,84 @@ class JanelaCorte(_JanelaDoModelo):
 
     def valores(self) -> dict:
         return super().valores() | {"ate": self.ate.currentData(), "distancia": self.distancia.value()}
+
+
+class JanelaPropriedadesDaVista(_JanelaDoModelo):
+    """O título, a escala e, na vista criada no editor, o que ela mostra (MET.30d). `p`: `metalica_propriedades.Propriedades`."""
+    ATE_ONDE = (("Toda a peça depois do corte", False), ("Até a distância:", True))
+
+    def __init__(self, p, nome: str, escala_do_desenho: int, parent=None) -> None:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        from estructo.desenho.cotas_metalica import escrever
+        super().__init__(parent)
+        self.setObjectName("janelaPropriedadesDaVista")
+        self.setWindowTitle(f"Propriedades: {nome}")
+        self._p, self._escrever = p, escrever
+        coluna = QVBoxLayout(self)
+        form = self._campos_da_vista(coluna, None, p.cotas, p.ocultas)
+        self.titulo = QLineEdit(p.titulo)
+        self.titulo.setObjectName("tituloDaVista")
+        self.titulo.setPlaceholderText("sem título")
+        form.addRow("Título", self.titulo)
+        self.escala = QComboBox()
+        self.escala.setObjectName("escalaDaVista")
+        self.escala.setEditable(True)
+        self.escala.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        for e in sorted({*vp.ESCALAS, escala_do_desenho, p.escala}):
+            self.escala.addItem(f"1:{escrever(e)}" + (" (a do desenho)" if e == escala_do_desenho else ""), e)
+        self.escala.setCurrentIndex(self.escala.findData(p.escala))
+        form.addRow("Escala", self.escala)
+        self.mostrar_escala = QCheckBox("Escrever a escala embaixo do título")
+        self.mostrar_escala.setObjectName("mostrarEscala")
+        self.mostrar_escala.setChecked(p.escala_escrita)
+        coluna.insertWidget(1, self.mostrar_escala)
+        plana = p.criada and p.tipo in (vp.CORTE, vp.VISTA)
+        self.cotas.setVisible(plana)
+        self.ocultas.setVisible(plana)
+        self.ate = self.distancia = None
+        if p.criada and p.tipo == vp.CORTE:
+            self.ate = QComboBox()
+            self.ate.setObjectName("ateOndeVe")
+            for rotulo, valor in self.ATE_ONDE:
+                self.ate.addItem(rotulo, valor)
+            self.ate.setCurrentIndex(int(p.ve > 0))
+            self.distancia = QDoubleSpinBox()
+            self.distancia.setObjectName("distanciaDoCorte")
+            self.distancia.setRange(1.0, 100000.0)
+            self.distancia.setDecimals(0)
+            self.distancia.setSuffix(" mm")
+            self.distancia.setValue(p.ve or 100.0)
+            self.distancia.setEnabled(p.ve > 0)
+            self.ate.currentIndexChanged.connect(lambda k: self.distancia.setEnabled(k == 1))
+            form.addRow("O corte mostra", self.ate)
+            form.addRow("Distância", self.distancia)
+        self._botoes(coluna, "OK")
+        self._do_desenho = escala_do_desenho
+        self.escala.currentTextChanged.connect(lambda _t: self._mudou())
+
+    def _escala(self) -> float | None:
+        """O número escrito: «1:7,5» ou «7,5»."""
+        texto = self.escala.currentText().split("(")[0].strip().removeprefix("1:").strip().replace(".", "").replace(",", ".")
+        try:
+            return round(float(texto), 1)                    # como o desenho a escreve
+        except ValueError:
+            return None
+
+    def _mudou(self) -> None:
+        from estructo.desenho import documento as dd
+        e = self._escala()
+        valida = e is not None and dd.ESCALA_MIN <= e <= dd.ESCALA_MAX
+        self._avisar([] if valida else [f"Escreva a escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}"])
+        if valida:                                           # fora da escala do desenho, a vista diz a dela
+            self.mostrar_escala.setChecked(self._p.escala_escrita if abs(e - self._p.escala) < 1e-9 else abs(e - self._do_desenho) > 1e-9)
+
+    def valores(self) -> dict:
+        r = {"titulo": self.titulo.text().strip(), "escala": self._escala(), "escala_escrita": self.mostrar_escala.isChecked()}
+        if not self.cotas.isHidden():
+            r |= {"cotas": self.cotas.isChecked(), "ocultas": self.ocultas.isChecked()}
+        if self.ate is not None:
+            r["ve"] = self.distancia.value() if self.ate.currentData() else 0.0
+        return r
 
 
 class JanelaVista(_JanelaDoModelo):

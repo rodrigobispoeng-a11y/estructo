@@ -153,8 +153,12 @@ def da_vista(doc, nome: str) -> list[str]:
     """Os ids do que anda com a vista: o que foi gerado para ela e o que se desenhou à mão mais perto dela do que das outras."""
     do_objeto, vistas = vista_do_objeto(doc), _com_desenho(doc.aplicacao or {})
     gerados = set((doc.aplicacao or {}).get("objetos") or ()) | set(do_objeto)
-    saida, folga = [], LONGE_DA_VISTA_MM * doc.escala / 1000.0
+    saida, folga, escritos = [], LONGE_DA_VISTA_MM * doc.escala / 1000.0, (doc.aplicacao or {}).get("textos_das_vistas") or {}
     for o in doc.objetos:
+        if o.id in escritos:                                 # MET.30d: o título e a escala que as propriedades da vista escreveram
+            if escritos[o.id] == nome:
+                saida.append(o.id)
+            continue
         if o.id in gerados:
             if do_objeto.get(o.id) == nome:
                 saida.append(o.id)
@@ -232,22 +236,24 @@ def com_as_vistas_vivas(doc, dif: cd.DiferencaDocumento) -> cd.DiferencaDocument
 
 # --- a escala -----------------------------------------------------------------------------------------------------------
 def definir_escala(doc, denominador) -> cd.DiferencaDocumento:
-    """`comandos_documento.definir_escala` com o «ESCALA 1:n» das vistas criadas no editor: a ampliação delas fica, a escala muda junto."""
+    """`comandos_documento.definir_escala` com o «ESCALA 1:n» das vistas criadas no editor e das que têm escala própria (MET.30d): a
+    ampliação delas fica, a escala muda junto."""
     dif = cd.definir_escala(doc, denominador)
-    cs = criadas(doc)
-    if not cs or not dif.propriedades or dif.propriedades[0][1] == dif.propriedades[0][2]:
+    ampliadas = (doc.aplicacao or {}).get("ampliadas") or {}
+    if not (criadas(doc) or ampliadas) or not dif.propriedades or dif.propriedades[0][1] == dif.propriedades[0][2]:
         return dif
     n, k = dif.propriedades[0][2], {v["nome"]: float(v["k"]) for v in projecoes(doc)}
     antes, depois = copy.deepcopy(doc.aplicacao), copy.deepcopy(doc.aplicacao)
     feitos, objetos = {e.id: e for e in dif.alterados}, {o.id: o for o in doc.objetos}
-    for c in depois["criadas"]:
-        k_da_vista = k.get(CRIADA + c["id"])
+    do_editor = [(CRIADA + c["id"], c, c["objetos"]) for c in depois.get("criadas") or ()]
+    for nome, c, ids in [*do_editor, *((n, {}, da_vista(doc, n)) for n in ampliadas)]:
+        k_da_vista = k.get(nome)
         if not k_da_vista:
             continue
         velho, novo = f"ESCALA 1:{escrever(doc.escala / k_da_vista)}", f"ESCALA 1:{escrever(n / k_da_vista)}"
         if "escala" in c:
             c["escala"] = escala_inteira(n / k_da_vista)
-        for i in c["objetos"]:
+        for i in ids:
             o = objetos.get(i)
             if o is not None and o.anotacao is not None and o.anotacao.texto == velho:
                 d = copy.deepcopy(feitos[i].depois if i in feitos else o)

@@ -13,9 +13,11 @@ from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes.metalica_folha import (
     LIGACOES,
     N_PERFIL,
+    N_SUBTITULO,
     _documento,
     _Folha,
     _largura,
+    _mm,
 )
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
@@ -31,6 +33,18 @@ def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
         if np.cross(x, y)[2] < 0:
             x = -x
         return x, y
+    if n.tipo == mc.DE_BARRA:                                # de frente para a chapa
+        para = n.parafusos[0].d.copy()
+        if abs(para[2]) > 0.7:                               # a da cobertura, vista por cima, com o banzo na horizontal
+            para *= math.copysign(1.0, para[2])
+            x = n.eixo_do_apoio - (n.eixo_do_apoio @ para) * para
+            x *= 1.0 if (round(float(x[0]), 3), float(x[1])) > (0.0, 0.0) else -1.0
+        else:
+            x = np.cross(mv.Z, para)
+            x *= 1.0 if (round(float(x[0]), 3), float(x[1])) > (0.0, 0.0) else -1.0
+            para = np.cross(x, mv.Z) if abs(para[2]) < 1e-6 else para * math.copysign(1.0, float(np.cross(x, mv.Z) @ para))
+        x /= np.linalg.norm(x)
+        return x, np.cross(para, x)
     if n.tipo == mc.NO_POSTE:
         s = n.vigas[0].R[:, 0]
     elif n.tipo == mc.EMENDA:
@@ -82,7 +96,10 @@ def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     f = _Folha(o.escala(nome, o.escala_tipica("ligacao")))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
-    {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
+    if n.tipo == mc.DE_BARRA:
+        _contraventamento(o, f, oc, n)
+    else:
+        {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
     x0, y0, x1, _y1 = f.caixa()
     texto, espelhados = mn.titulo(d)
     mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob="; ".join(x for x in (espelhados, verificada) if x))
@@ -168,7 +185,7 @@ def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
     fundo = min(v.fundo for v in n.vigas) - 60.0
     eixo = n.apoio.ponto(0.0)[:2]
     # a tampa do pilar esconderia o nó
-    corpos = cortado([c for c in n.apoio.corpos if c.caixa[1][2] > fundo and not (c.tipo == pd.CHAPA and np.ptp(c.caixa, 0)[2] < 60 and
+    corpos = cortado([c for c in n.do_apoio if c.caixa[1][2] > fundo and not (c.tipo == pd.CHAPA and np.ptp(c.caixa, 0)[2] < 60 and
                                                                                 c.caixa[0][2] > topo - 80 and (c.caixa[0][:2] < eixo).all() and
                                                                                 (c.caixa[1][:2] > eixo).all())], [((0, 0, fundo), mv.Z)])
     fim = []
@@ -273,6 +290,150 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
         s = -1.0 if float(b.d @ x) > 0 else 1.0
         chamadas.append((_textos(bs), np.array([q @ x + s * 0.6 * b.ø, q @ y]), np.array([s, -0.6])))
     _chamar(f, oc, chamadas)
+
+
+ALEM_DA_CHAPA = 110.0            # mm do perfil que recebe a chapa, mostrados de cada lado dela
+ENTRE_AS_VISTAS = 34.0           # mm no papel
+BARRA_ALEM = 170.0               # mm da barra depois do último parafuso
+
+
+def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
+    """MET.22b: a chapa de nó do contraventamento, de frente, com as medidas dos furos e da ponta de cada barra, e olhando ao longo do perfil que a
+    recebe."""
+    x, y = eixos_do_no(n)
+    para, a = np.cross(x, y), n.eixo_do_apoio
+    chapas = n.chapas
+    pts = np.vstack([q for c in chapas for q in c.faces] + [np.array([b.p, b.p + b.d * b.mm]) for b in n.parafusos])
+    s = (pts - n.ponto) @ a
+    lo, hi = min(0.0, float(s.min())) - ALEM_DA_CHAPA, max(0.0, float(s.max())) + ALEM_DA_CHAPA
+    do_apoio = [(n.ponto + lo * a, a), (n.ponto + hi * a, -a)]
+    recebe = n.perfil_do_apoio
+    # no pé do pilar aparecem também a placa de base e as outras chapas dele
+    outras = [c for c in n.apoio.corpos if c.tipo == pd.CHAPA and not any(c is q for q in chapas)] if n.apoio.elemento == pd.PILAR else []
+    corpos = [*cortado([recebe, *outras], do_apoio), *chapas]
+    barras = []
+    for v in n.vigas:
+        d, bs = _para_fora(n, v), n.dos(v)
+        longe = max(float((b.p - n.ponto) @ d) for b in bs) + BARRA_ALEM
+        perfil = [c for c in v.corpos if c.tipo == pd.PERFIL]
+        corpos += cortado(perfil, [(n.ponto + longe * d, -d)])
+        barras.append((v, d, bs, longe, perfil))
+    # a chapa que passa por trás da aba da barra fica tracejada
+    _linhas(f, oc, corpos, n, x, y, ocultas=lambda c: c.tipo == pd.CHAPA)
+    _parafusos_da_vista(f, n, n.parafusos, x, y)
+    chamadas = []
+    rs = np.vstack(cortado([recebe], do_apoio)[0].faces) - n.ponto
+    e = np.array([a @ x, a @ y])
+    g = np.array([-e[1], e[0]])
+    ws = [float(r @ x * g[0] + r @ y * g[1]) for r in rs]
+    k = np.array([a @ x, a @ y])
+    dele = (np.vstack(recebe.faces) - n.ponto) @ a
+    ate = [max(lo, float(dele.min())), min(hi, float(dele.max()))]
+    for t in (t for t in (lo, hi) if float(dele.min()) < t - 1.0 < t + 1.0 < float(dele.max())):         # só onde o perfil continua
+        _quebra(f, oc, k * t + g * min(ws), k * t + g * max(ws))
+    pontas = tuple(k * (min(ate[0], 0.0) - 40)), tuple(k * (max(ate[1], 0.0) + 40))
+    mv.reta_tracejada(f, mv.N_EIXO, *pontas, mv.EIXO_LONGO)
+    oc.reta(f.p(pontas[0]), f.p(pontas[1]))
+    for v, d, bs, longe, perfil in barras:
+        e = np.array([d @ x, d @ y])
+        g = np.array([-e[1], e[0]])
+        q = np.vstack([fa for c in perfil for fa in c.faces]) - n.ponto
+        w = [float(p @ x * g[0] + p @ y * g[1]) for p in q]
+        inicio = min(float(p @ d) for p in q)
+        _quebra(f, oc, e * longe + g * min(w), e * longe + g * max(w))
+        mv.reta_tracejada(f, mv.N_EIXO, (0.0, 0.0), tuple(e * (longe + 40)), mv.EIXO_LONGO)
+        lado = _lado_livre(e, barras, x, y)
+        borda = max(w) if lado > 0 else -min(w)
+        furos = sorted(float((b.p - n.ponto) @ d) for b in bs)
+        marcos = [0.0, inicio, *furos]
+        base = g * lado * (borda + 7.0 * f.mm * 1000)
+        for p, q_ in zip(marcos, marcos[1:]):
+            if q_ - p > 1.0:
+                f.cota(f.p(e * p + g * lado * borda), f.p(e * q_ + g * lado * borda), tuple(g * lado), 7.0 * f.mm, 0.0, texto=f"{q_ - p:.0f}")
+        oc.caixa(*_caixa(f, [base, base + e * furos[-1], base + g * lado * 3.0 * f.mm * 1000]))
+        alvo = e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
+        chamadas.append((["CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
+        b = max(bs, key=lambda b: float((b.p - n.ponto) @ d))
+        q = b.p - n.ponto
+        chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.7 * b.ø, -g * lado - e * 0.4))
+    for c in chapas:
+        q = np.vstack(c.faces) - n.ponto
+        q = np.column_stack([q @ x, q @ y])
+        alvo = min(q, key=lambda p: min(float(np.linalg.norm(p - np.array([(b.p - n.ponto) @ x, (b.p - n.ponto) @ y]))) for b in n.parafusos) * -1
+                   + 0.5 * abs(float(p @ g)))
+        chamadas.insert(0, (_texto_da_chapa(o, n, c), alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
+    r = max(((k * t + np.array([-k[1], k[0]]) * w_) for t in (0.8 * ate[0], 0.8 * ate[1]) for w_ in (min(ws), max(ws))),
+            key=lambda p: min(float(np.linalg.norm(p - np.array([d @ x, d @ y]) * 150)) for _v, d, *_r in barras))
+    chamadas.append(([_nome_do_apoio(n), mn.perfil_do_apoio(n)], r, r / (np.linalg.norm(r) or 1.0)))
+    _chamar(f, oc, chamadas)
+    if com_corte:
+        _ao_longo(f, n, corpos, para, a)
+
+
+def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:
+    """A segunda vista, à direita da primeira: o perfil que recebe em corte, a chapa de canto e a barra encostada nela."""
+    d = sum(_para_fora(n, v) for v in n.vigas)
+    d = d - (d @ a) * a
+    if np.linalg.norm(d) < 0.2:                              # uma barra para cada lado: vale a primeira
+        d = _para_fora(n, n.vigas[0])
+        d = d - (d @ a) * a
+    x = d / np.linalg.norm(d)
+    y = para if abs(para[2]) > 0.7 else np.cross(a if a[2] >= 0 else -a, x)
+    ls = mv.linhas(f, corpos, n.ponto, x, y)
+    q = np.array([p for linha in ls for p in (linha.a, linha.b)])
+    _x0, y0, x1, y1 = f.caixa()
+    f.em(x1 + ENTRE_AS_VISTAS * f.mm - float(q[:, 0].min()) / 1000, (y0 + y1) / 2 - float(q[:, 1].min() + q[:, 1].max()) / 2000)
+    oc = mv.Ocupado()
+    mv.desenhar(f, ls)
+    for r in ls:
+        oc.reta(f.p(r.a), f.p(r.b))
+    _parafusos_da_vista(f, n, n.parafusos, x, y)
+    pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
+    f.em(0.0, 0.0)
+    f.texto(N_SUBTITULO, "VISTA AO LONGO DO " + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
+
+
+def _nome_do_apoio(n: mc.No) -> str:
+    return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO"}.get(n.apoio.elemento, "PERFIL")
+
+
+def _para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:
+    """A direção da barra, do nó para a outra ponta."""
+    d = v.R[:, 0]
+    return d if float((np.mean([b.meio for b in n.dos(v)], 0) - n.ponto) @ d) > 0 else -d
+
+
+def _perna(o, n: mc.No, forma) -> float:
+    """A perna do filete da chapa no perfil: a do conjunto soldado ou, no banzo, a mínima da NBR 8800:2024, 6.2.6.2.1."""
+    if n.apoio.elemento == mc.fb.TRELICA:
+        return mc.fb.perna_no_banzo(forma, n.perfil_do_apoio.dados.perfil)
+    return next((s.perna for m in o.f.marcas for s in getattr(m.peca, "soldas", ()) if s.peca == forma and s.perna), 0.0)
+
+
+def _texto_da_chapa(o, n: mc.No, c) -> list:
+    """«CH2», «Ch 129 × 218 × 9,5» e a solda."""
+    dados = c.dados
+    forma = getattr(dados, "chapa", None)                    # a da tesoura; a do conjunto soldado traz a marca
+    marca = o.f.chapas.get(forma, "") if forma is not None else getattr(dados, "marca", "")
+    forma = forma or next((k for k, m in o.f.chapas.items() if m == marca), None)
+    if forma is None:
+        return [marca] if marca else []
+    perna = _perna(o, n, forma)
+    return [marca, f"Ch {_mm(forma.largura)} × {_mm(forma.altura)} × {_mm(forma.t)}", *([f"SOLDA {_mm(perna)} mm, 2 LADOS"] if perna else [])]
+
+
+def _lado_livre(e, barras, x, y) -> float:
+    """O lado das cotas da barra: o das outras barras do nó, não; com uma só, o de cima."""
+    g = np.array([-e[1], e[0]])
+    outras = sum((float(np.array([d @ x, d @ y]) @ g) for _v, d, *_r in barras), 0.0)
+    if abs(outras) > 0.05:
+        return -math.copysign(1.0, outras)
+    return 1.0 if g[1] > 0 else -1.0
+
+
+def _caixa(f: _Folha, pontos) -> tuple:
+    ps = [f.p(p) for p in pontos]
+    return min(p[0] for p in ps), min(p[1] for p in ps), max(p[0] for p in ps), max(p[1] for p in ps)
 
 
 def _fim(n: mc.No, v: mc.Peca, s: float, x) -> float:

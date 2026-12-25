@@ -859,11 +859,14 @@ class _Barra:
 
 
 def _face_do_apoio(q, O, G, N, w0: float) -> float:
-    """mm, de O até onde a chapa toca o perfil: a última saída da reta que passa em O (deslocada w0 na normal) no sentido G."""
+    """mm, de O até onde a chapa toca o perfil: a última saída da reta que passa em O (deslocada w0 na normal) no sentido G. Negativo no lado
+    aberto do perfil U: a chapa entra entre as mesas até a face de dentro da alma."""
     from shapely.geometry import LineString
     p = q.local(O + w0 / 1000.0 * N)[1:]
     g = np.array([G @ q.R[:, 1], G @ q.R[:, 2]])
     corte = q.poligono.intersection(LineString([p, p + 2.0 * g]))
+    if corte.is_empty:
+        corte = q.poligono.intersection(LineString([p - 2.0 * g, p]))
     ts = [float((np.array(c) - p) @ g) / float(g @ g) for parte in getattr(corte, "geoms", [corte]) if not parte.is_empty for c in parte.coords]
     if not ts:
         raise LigacaoInvalida("a chapa não toca o perfil que a recebe: diminua o deslocamento")
@@ -983,7 +986,10 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             if sobe < 0.10:
                 raise LigacaoInvalida(f"{obra.nome(b.ident)} corre quase paralela a {obra.nome(ap.ident)}")
             menor = min(w * float(b.W @ g) for w in b.ws)
-            b.t = max(b.t, (ap.face + v["folga"] - float(b.E @ g) - menor) / sobe)
+            fora = ap.face
+            if fora < 0:                                     # no lado aberto do U a barra para na ponta das mesas
+                fora = max(1000 * float((ap.q.origem - O) @ ap.G + y * (ap.q.R[:, 1] @ ap.G) + z * (ap.q.R[:, 2] @ ap.G)) for y, z in ap.q.secao)
+            b.t = max(b.t, (fora + v["folga"] - float(b.E @ g) - menor) / sobe)
     for i, b in enumerate(barras):
         for c in barras[i + 1:]:
             cos = float(b.D @ c.D)

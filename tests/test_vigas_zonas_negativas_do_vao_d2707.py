@@ -126,7 +126,7 @@ def test_o_aviso_usa_os_criterios_da_armacao(monkeypatch):
 
 
 def test_trecho_sem_barra_reprova_a_viga(monkeypatch):
-    """Nenhuma barra embaixo com 78 kN·m no vão: «Não atende» no resumo e erro VIG-12 na Central. Com as barras do
+    """Nenhuma barra embaixo com 78 kN·m no vão: «Não atende» no resumo e erro VIG-13 na Central. Com as barras do
     detalhamento, nem um nem outro; com barra fina demais (há resistência), só o aviso."""
     from estructo import avisos as av
     from estructo import resultados_grupos as rg
@@ -141,7 +141,7 @@ def test_trecho_sem_barra_reprova_a_viga(monkeypatch):
         proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
         vp = proc.vigas[v.id]
         (a,), _ = rg._vigas(ed, SimpleNamespace(vigas={ter.id: proc}, erros_vigas={}), {})
-        erros = [x for x in central.avisos_de_vigas(proj, ed, [vp.resultado_central(ter.id)]) if x.codigo == "VIG-12"]
+        erros = [x for x in central.avisos_de_vigas(proj, ed, [vp.resultado_central(ter.id)]) if x.codigo == "VIG-13"]
         assert bool(vp.sem_barra) == tirar and (a.situacao == rg.NAO_ATENDE) == tirar
         assert [e.gravidade for e in erros] == ([av.ERRO] if tirar else [])
     res, par = vp.dimensionamento, pr.parametros_armacao(proj, ed, v)

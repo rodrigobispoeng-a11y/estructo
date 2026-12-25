@@ -14,9 +14,10 @@ o motivo de não ter sido dimensionada). `avisos_de_vigas` traduz isso no format
   - VIG-09 furo a menos de máx(5 cm; 2c) da face da viga (13.2.5.1, V.6c4a);
   - VIG-10 região do furo que não resiste pelo modelo de dois banzos (13.2.5.1, V.6c4b1);
   - VIG-11 furo que corta a armadura longitudinal da viga (13.2.5.1 d, V.6c4b2);
-  - VIG-12 trecho com momento e nenhuma barra na face tracionada (18.3.2.3.1, D-2707);
+  - VIG-13 trecho com momento e nenhuma barra na face tracionada (18.3.2.3.1, D-2707);
 - AVISO (serve, mas pede atenção): VIG-06, os avisos do dimensionamento, das flechas e da fissuração, juntos numa linha por viga,
-  sem os que já saíram como ERRO.
+  sem os que já saíram como ERRO; VIG-12, a armadura de cima da viga pré-moldada diferente da usada na calculadora da
+  ligação com o pilar (NBR 9062, PRE.6c).
 
 Erro grave fica só com a consistência do modelo (`avisos.avisos_de_consistencia`). O marcador vai no meio do eixo da
 viga, na planta do pavimento.
@@ -42,6 +43,7 @@ class ResultadoVigaEdificio:
     fissuracao: FissuracaoViga | None = None
     vibracao: VibracaoViga | None = None
     sem_barra: tuple[str, ...] = ()   # trechos com momento e nenhuma barra (`armacao.sem_barra`, D-2707)
+    ligacao: tuple[str, ...] = ()     # PRE.6c: a armadura de cima não é a da ligação calculada
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -122,7 +124,7 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
                      + " ".join(avisos_furos))
                 ja_erro += avisos_furos
             if r.sem_barra:
-                novo("VIG-12", av.ERRO, "trecho sem barra na face tracionada (18.3.2.3.1): " + "; ".join(r.sem_barra)
+                novo("VIG-13", av.ERRO, "trecho sem barra na face tracionada (18.3.2.3.1): " + "; ".join(r.sem_barra)
                      + ": detalhe à mão as barras do trecho, use outra bitola ou aumente a seção.")
             textos += [a for a in d.avisos if not any(m in a for m in ja_erro)]
         excedidas = [f for f in r.flechas if not f.ok]
@@ -147,6 +149,8 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
             textos += [a for a in vb.avisos if not a.startswith("Frequência natural de")]
             if not vb.modal:
                 textos.append(AVISO_MODAL)
+        for texto in r.ligacao:
+            novo("VIG-12", av.AVISO, texto)
         unicos = list(dict.fromkeys(textos))
         if unicos:
             novo("VIG-06", av.AVISO, " ".join(unicos))

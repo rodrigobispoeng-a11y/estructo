@@ -20,7 +20,7 @@ _ARCO = np.column_stack([np.cos(_ANGULOS), np.sin(_ANGULOS)])
 
 def da_secao(s: SecaoAco) -> tuple[float, bool]:
     """(raio de dentro, m; se é dobra, com o raio também por fora) do perfil da barra."""
-    p = pf.catalogo().get(s.nome)
+    p = pf.catalogo().get(s.nome[1:] if s.forma == "2L" else s.nome)
     return (pf.raios(p)[0], p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)) if p is not None else (s.raio, False)
 
 

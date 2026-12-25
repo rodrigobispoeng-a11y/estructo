@@ -20,6 +20,7 @@ from shapely.geometry import LineString, Point, Polygon
 
 from estructo.geometria.solidos import COMPRIMENTO_ESTACA_VISTA
 from estructo.modelo import comandos as cmd
+from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
@@ -32,13 +33,14 @@ from estructo.tekla.simular import leitura
 from estructo.tekla.vinculo import _marca_do_modelo, chave_da_peca, guardar, ligada, pecas_do_modelo
 
 TOL = 0.0015              # m
-PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B", "Sapata": "S", "BlocoEstacas": "B", "Tubulao": "T", "VigaAlavanca": "VA"}
+PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B", "Sapata": "S", "BlocoEstacas": "B", "Tubulao": "T", "VigaAlavanca": "VA",
+            "Escada": "E"}
 FUNDACOES = {"Sapata": "sapatas", "BlocoEstacas": "blocos", "Tubulao": "tubuloes", "VigaAlavanca": "vigas_alavanca"}     # nesta ordem ao criar
-POR_PAVIMENTO = ("Viga", "Laje")                    # os que se comparam em cada ocorrência do pavimento
+POR_PAVIMENTO = ("Viga", "Laje", "Escada")                    # os que se comparam em cada ocorrência do pavimento
 SEM_MARCA = ["", ""]                                # difere de qualquer peça: a mudança que não veio aparece de novo da próxima vez
 ORDEM = ("Resultado", "Muda", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
 ROTULO = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "BarraMetalica": "barra", "Sapata": "sapata", "BlocoEstacas": "bloco",
-          "Tubulao": "tubulão", "VigaAlavanca": "viga-alavanca"}
+          "Tubulao": "tubulão", "VigaAlavanca": "viga-alavanca", "Escada": "escada"}
 
 
 @dataclass
@@ -89,6 +91,8 @@ def _itens(r) -> list[_Item]:
             por("Viga", x, pav.cota)
         for x in pav.lajes:
             por("Laje", x, pav.cota)
+        for x in pav.escadas:
+            por("Escada", x, pav.cota)
         for tipo, lista in FUNDACOES.items():
             for x in getattr(pav, lista):
                 por(tipo, x, None)
@@ -250,8 +254,15 @@ class _Plano:
 
     def _pilar(self, m: _Item, t: _Item):
         a, b = m.obj, t.obj
-        if math.dist((a.x, a.y), (b.x, b.y)) > TOL:
-            yield "posicao", None, (round(b.x, 6), round(b.y, 6)), "posição", _xy(a.x, a.y), _xy(b.x, b.y)
+        niveis = [(titulo, *(self._cota(e, getattr(x, campo)) for e, x in ((self.daqui.e, a), (self.tekla.e, b)))) for campo, titulo in (
+            ("nasce_pavimento_id", "nível em que nasce"), ("morre_pavimento_id", "nível em que morre"))]
+        niveis = [q for q in niveis if abs(q[1] - q[2]) > TOL_NIVEL]
+        if niveis and (a.inclinado or b.inclinado):                # a base e o topo lidos são os de outros níveis: não se comparam com os daqui
+            self.linhas.append(("Não veio", f"{a.nome}: a posição e a inclinação, porque no Tekla o pilar nasce ou morre em outro nível"))
+        else:
+            if math.dist((a.x, a.y), (b.x, b.y)) > TOL:
+                yield "posicao", None, (round(b.x - a.x, 6), round(b.y - a.y, 6)), "posição", _xy(a.x, a.y), _xy(b.x, b.y)
+            yield from self._inclinacao(m, t)
         cruzado = False
         redondo = a.forma == b.forma == "Circular"
         if a.forma == b.forma == "Retangular":
@@ -283,11 +294,38 @@ class _Plano:
                 if abs(q.b - rb) > TOL or abs(q.h - rh) > TOL:
                     yield "secao", c, (round(rb, 4), round(rh, 4)), "seção", _bh(q.b, q.h) if not redondo else _bh(q.b), (
                         _bh(rb, rh) if not redondo else _bh(rb))
-        for campo, titulo in (("nasce_pavimento_id", "nível em que nasce"), ("morre_pavimento_id", "nível em que morre")):
-            p, q = (self._cota(e, getattr(x, campo)) for e, x in ((self.daqui.e, a), (self.tekla.e, b)))
-            if abs(p - q) > TOL_NIVEL:
+        for titulo, p, q in niveis:
+            self.pendentes.add(m.chave[0])
+            self.linhas.append(("Não veio", f"{a.nome}: {titulo} no Tekla é {_cota(q)} e aqui é {_cota(p)}; mude aqui se for o caso"))
+
+    def _inclinacao(self, m: _Item, t: _Item):
+        """O topo do pilar em relação à base e, no eixo quebrado, o de cada lance. As peças dão o eixo dos centros, e o pilar guarda o do ponto de
+        inserção: vem o quanto o topo andou de uma leitura para a outra, somado ao que o pilar tem."""
+        a, b = m.obj, t.obj
+
+        def topos(e, x):
+            if not x.eixo_por_lance:
+                return {}
+            return {round(self._cota(e, q.pavimento_id), 3): (q.dx_topo, q.dy_topo) for q in x.lances}
+        p, q = topos(self.daqui.e, a), topos(self.tekla.e, b)
+        iguais = p.keys() == q.keys() and all(math.dist(p[c], q[c]) <= TOL for c in p)
+        d, e = ((x.topo_dx, x.topo_dy) if x.inclinado else (0.0, 0.0) for x in (a, b))
+        if iguais and math.dist(d, e) <= TOL:
+            return
+        x = cmd.localizar(self.e, m.chave[0])[3]
+        meu = (x.topo_dx, x.topo_dy) if x.inclinado else (0.0, 0.0)
+        # posto a prumo, não sobra inclinação nenhuma
+        topo = tuple(round(i + k - j, 6) for i, j, k in zip(meu, d, e)) if b.inclinado else (0.0, 0.0)
+        lances = {}
+        for c, v in q.items():
+            nivel = self._nivel(c)
+            if nivel is None or nivel.pavimento_id in lances:
                 self.pendentes.add(m.chave[0])
-                self.linhas.append(("Não veio", f"{a.nome}: {titulo} no Tekla é {_cota(q)} e aqui é {_cota(p)}; mude aqui se for o caso"))
+                self.linhas.append(("Não veio", f"{a.nome}: no Tekla o eixo muda de inclinação dentro de um pavimento que se repete; mude aqui se for o caso"))
+                return
+            antes, lido = pilar_inclinado.deslocamento_em(self.e, x, c), pilar_inclinado.deslocamento_em(self.daqui.e, a, c)
+            lances[nivel.pavimento_id] = tuple(round(i + k - j, 6) for i, j, k in zip(antes, lido, v))
+        yield "inclinacao", None, (topo, lances), "topo em relação à base", _xy(*meu), _xy(*topo) + (", com o eixo quebrado nos níveis" if q else "")
 
     @staticmethod
     def _cota(e, pav_id: str) -> float:
@@ -334,6 +372,24 @@ class _Plano:
             yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
         if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a.inicio, p) + math.dist(a.fim, q) <= 2 * TOL:
             yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
+
+    def _escada(self, m: _Item, t: _Item):
+        a, b = m.obj, t.obj
+        if math.dist(a.pontos[0], b.pontos[0]) > 2 * TOL:
+            yield "pe", m.cota, tuple(b.pontos[0]), "posição do pé", _xy(*a.pontos[0]), _xy(*b.pontos[0])
+        u, v = (math.atan2(x.pontos[1][1] - x.pontos[0][1], x.pontos[1][0] - x.pontos[0][0]) for x in (a, b))
+        if abs(giro := math.remainder(v - u, 2 * math.pi)) > 0.004:
+            yield "partida", m.cota, giro, "direção em que parte", f"{math.degrees(u):.1f}°", f"{math.degrees(v):.1f}°"
+        if a.giro != b.giro:
+            yield "giro", m.cota, b.giro, "giro", a.giro.lower(), b.giro.lower()
+        for campo, titulo, tol in (("raio", "raio", 0.004), ("largura", "largura", 0.004), ("espessura", "espessura", 0.004), ("piso", "piso", 0.002),
+                                   ("espelho", "espelho", 0.001)):
+            p, q = getattr(a, campo), getattr(b, campo)
+            if abs(p - q) > tol:
+                yield campo, m.cota, q, titulo, f"{p * 100:.1f} cm", f"{q * 100:.1f} cm"
+        p, q = (a.desnivel_inicio, a.desnivel_fim), (b.desnivel_inicio, b.desnivel_fim)
+        if math.dist(p, q) > 2 * TOL:
+            yield "desniveis", m.cota, q, "pé e topo abaixo do nível", " e ".join(f"{v * 100:.1f}" for v in p), " e ".join(f"{v * 100:.1f}" for v in q) + " cm"
 
     def _fundacao(self, m: _Item, t: _Item):
         a, b = m.obj, t.obj
@@ -396,7 +452,23 @@ class _Plano:
 
     def _por(self, x, campo: str, valor, onde: str) -> None:
         if campo == "posicao":
-            x.x, x.y = valor
+            x.x, x.y = x.x + valor[0], x.y + valor[1]              # x e y são os do ponto de inserção, e a peça dá o meio da seção
+        elif campo == "inclinacao":
+            (x.topo_dx, x.topo_dy), lances = valor
+            x.inclinado, x.eixo_por_lance = math.hypot(x.topo_dx, x.topo_dy) > TOL or bool(lances), bool(lances)
+            for q in x.lances:
+                q.dx_topo, q.dy_topo = lances.get(q.pavimento_id, (0.0, 0.0))
+            pilar_inclinado.atualizar(self.e, x)
+        elif campo == "pe":
+            d = [q - p for p, q in zip(x.pontos[0], valor)]
+            x.pontos = [(round(p[0] + d[0], 6), round(p[1] + d[1], 6)) for p in x.pontos]
+        elif campo == "partida":
+            (px, py), (qx, qy) = x.pontos
+            c, s = math.cos(valor), math.sin(valor)
+            x.pontos = [(px, py), (round(px + (qx - px) * c - (qy - py) * s, 6), round(py + (qx - px) * s + (qy - py) * c, 6))]
+        elif campo == "desniveis":
+            x.desnivel_inicio, x.desnivel_fim = valor
+            x.nivel_inicio = x.nivel_fim = None                    # vinculados, os níveis mandariam nos desníveis
         elif campo == "secao":
             x.b, x.h = valor
         elif campo == "perfil":
@@ -450,12 +522,12 @@ class _Plano:
                                                 f"{pav.nome} se repete; separe o pavimento aqui antes"))
                 continue
             novo = copy.deepcopy(t.obj)
-            lista = pav.vigas if tipo == "Viga" else pav.lajes
+            lista = {"Viga": pav.vigas, "Laje": pav.lajes, "Escada": pav.escadas}[tipo]
             novo.nome = self._nome(tipo, novo.nome, [x.nome for x in lista], pav_id)
             if tipo == "Viga":
                 self.vigas_novas.update({v.obj.id: novo.id for v, _n in vindos})
             self.nascidos += [(v, novo.id, f"{pav_id}:{n.indice}") for v, n in vindos]
-            if tipo != "Viga":
+            if tipo == "Laje":
                 novo.vigas_contorno = [self.vigas_novas[v] for v in novo.vigas_contorno if v in self.vigas_novas]
             self._entrada(tipo, pav, lista, novo)
 
@@ -522,6 +594,8 @@ class _Plano:
                 return
             novo.nasce_pavimento_id, novo.morre_pavimento_id = (n.pavimento_id for n in pontas)
             novo.lances = lances
+            if novo.inclinado:
+                pilar_inclinado.atualizar(self.e, novo)
         self.nascidos.append((t, novo.id, ""))
         lista = self.e.pilares if t.tipo == "Pilar" else self.e.barras_metalicas
         novo.nome = self._nome(t.tipo, novo.nome, [x.nome for x in lista], "")
@@ -555,6 +629,10 @@ class _Plano:
                 self.linhas.append(("Não veio", f"{self._onde(m)}: {n} das peças foi apagada no Tekla e as outras continuam lá; mude aqui se for o caso"
                                     if n == 1 else f"{self._onde(m)}: {n} das peças foram apagadas no Tekla e as outras continuam lá; mude aqui se for "
                                                    "o caso"))
+        for m in [q for q in self.faltam if q.tipo == "Escada" and q.chave[0] in self.tekla.quebradas]:
+            self.faltam.remove(m)
+            self.pendentes.add(m.chave[0])
+            self.linhas.append(("Não veio", f"{self._onde(m)}: no Tekla a escada tem placas a menos ou fora do lugar; mude aqui se for o caso"))
         sumiram = [m for m in self.faltam if self._sumidas(m)]
         por_elemento: dict[str, list[_Item]] = {}
         for m in sumiram:
@@ -623,7 +701,7 @@ class _Plano:
         return novo if saida else self.e.ponte_tekla
 
 
-COMPARA = {"Pilar": _Plano._pilar, "Viga": _Plano._viga, "Laje": _Plano._laje, "BarraMetalica": _Plano._barra,
+COMPARA = {"Pilar": _Plano._pilar, "Escada": _Plano._escada, "Viga": _Plano._viga, "Laje": _Plano._laje, "BarraMetalica": _Plano._barra,
            "Sapata": _Plano._fundacao, "BlocoEstacas": _Plano._fundacao, "Tubulao": _Plano._fundacao, "VigaAlavanca": _Plano._alavanca}
 
 
@@ -702,6 +780,8 @@ def _juntos(m: _Item, t: _Item) -> float:
         return p.intersection(q).area / max(min(p.area, q.area), 1e-6)
     if m.tipo == "BarraMetalica":
         return float(no_mesmo_lugar(a.inicio, a.fim, b.inicio, b.fim))
+    if m.tipo == "Escada":
+        return float(abs(m.cota - t.cota) <= TOL_NIVEL and math.dist(a.pontos[0], b.pontos[0]) <= 0.10)
     if m.tipo == "Pilar":
         p, q = m.pecas, t.pecas
         z = min(p[-1].z1, q[-1].z1) - max(p[0].z0, q[0].z0)
@@ -734,6 +814,8 @@ def _identidade(t: _Item) -> tuple:
     x = t.obj
     if t.tipo == "Viga":
         return tuple(sorted((round(p[0], 2), round(p[1], 2)) for p in x.pontos)), round(x.b, 3), round(x.h, 3), round(x.dfs, 2), x.perfil
+    if t.tipo == "Escada":
+        return tuple(round(v, 2) for p in x.pontos for v in p), round(x.raio, 2), round(x.largura, 2), round(x.desnivel_inicio, 2)
     c = Polygon(x.contorno)
     return round(c.centroid.x, 2), round(c.centroid.y, 2), round(c.area, 1), round(x.espessura, 3), round(x.rebaixo, 2)
 

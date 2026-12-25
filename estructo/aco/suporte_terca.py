@@ -116,13 +116,13 @@ def conferir(s: Suporte, pontas: Sequence[Ponta]) -> None:
     if n is not None:
         if min(n.espessura, n.comprimento) <= 0 or not 0 < n.altura <= s.altura + 1e-9:
             raise NaoPrevisto("a nervura do suporte tem medida inválida")
+        limite = 0.56 * math.sqrt(E / s.aco.fy)                                    # borda livre, Tabela F.1
+        if min(n.comprimento, n.altura) / n.espessura > limite:
+            raise NaoPrevisto(f"a nervura do suporte é esbelta demais: até {limite:.1f} vezes a espessura".replace(".", ","))
         if any(n.altura < max(_alturas(s, q)) - 1e-6 for q in pontas):
             raise NaoPrevisto("a nervura do suporte tem de chegar pelo menos ao último furo")
         if any(abs(q.x) < n.espessura / 2 + s.perna + q.diametro - 1e-6 for q in pontas):
             raise NaoPrevisto("a nervura do suporte não deixa lugar para a porca: afaste os furos do meio da chapa ou tire a nervura")
-        limite = 0.56 * math.sqrt(E / s.aco.fy)                                    # borda livre, Tabela F.1
-        if min(n.comprimento, n.altura) / n.espessura > limite:
-            raise NaoPrevisto(f"a nervura do suporte é esbelta demais: até {limite:.1f} vezes a espessura".replace(".", ","))
 
 
 @dataclass(frozen=True)

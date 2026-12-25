@@ -50,6 +50,7 @@ class Feito:
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
+    linhas: list = field(default_factory=list)               # [(ponto, ponto)] do corte, para a prévia da que não tem chapa (MET.33)
 
     def objetos(self) -> dict:
         return {**self.chapas, **self.parafusos, **self.soldas}
@@ -1081,6 +1082,12 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
             if altura > cabe + 0.5:
                 raise LigacaoInvalida(f"entre as mesas cabem {cabe:.0f} mm de enrijecedor")
             topo = altura / 2 if v["altura"] is None else cabe / 2
+            por_altura, por_largura = math.tan(v["inclina_altura"]), math.tan(v["inclina_largura"])      # MET.33: o plano s = s0 + y·tan + x·tan
+            inclinado = abs(por_altura) + abs(por_largura) > 1e-9
+            if inclinado:                                    # as faces da chapa param na mesa e na alma, e não o meio dela
+                meia_t = v["espessura"] / 2 * math.hypot(1.0, por_altura, por_largura)
+                tira_y, tira_x = (meia_t * abs(t) / (1.0 + t * t) for t in (por_altura, por_largura))
+                topo, altura = topo - tira_y, altura - 2 * tira_y
             lados = {lm.DOIS_LADOS: (1, -1), lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,)}[v["lado"]] if p.forma == "I" else (1,)
             for lado in lados:
                 aba = (max(us) - b) if lado > 0 else (a - min(us))
@@ -1089,15 +1096,33 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
                 chave = f"EN{j + 1}{'A' if lado > 0 else 'B'}{_numero(k)}"
                 o = inicio + s * eixo + (b if lado > 0 else a) / 1000 * q.R[:, 1]
                 contorno = _retangulo(0.0, largura, topo - altura, topo, v["chanfro"], (0, 3) if altura > cabe - 5.0 else (3,))
-                f.chapa(chave, o, lado * q.R[:, 1], q.R[:, 2], contorno, v["espessura"], v["aco"])
+                if inclinado:
+                    x0 = (b if lado > 0 else a) + lado * tira_x
+                    contorno = [(max(x, tira_x) - tira_x, y) for x, y in contorno]
+                    U = _uni(lado * (q.R[:, 1] + por_largura * eixo))
+                    N = _uni(np.cross(q.R[:, 1] + por_largura * eixo, q.R[:, 2] + por_altura * eixo))
+                    V = np.cross(N, U) * (1.0 if np.cross(N, U) @ q.R[:, 2] > 0 else -1.0)
+
+                    def no_espaco(x, y, q=q, lado=lado, x0=x0):
+                        return (lado * x + x0) * (q.R[:, 1] + por_largura * eixo) + y * (q.R[:, 2] + por_altura * eixo)
+                    o = inicio + s * eixo + no_espaco(0.0, 0.0) / 1000
+                    pts = [no_espaco(x, y) - no_espaco(0.0, 0.0) for x, y in contorno]
+                    f.chapa(chave, o, U, V, [(float(d @ U), float(d @ V)) for d in pts], v["espessura"], v["aco"])
+                else:
+                    f.chapa(chave, o, lado * q.R[:, 1], q.R[:, 2], contorno, v["espessura"], v["aco"])
                 feitas.append(chave)
                 if f.vista is None:
                     f.vista = Vista([(x + b, y) for x, y in contorno], [], [_secao_mm(q)], "Enrijecedor, na seção do perfil")
         f.soldar(f"S{_numero(k)}", ident, feitas, v)
 
 
+def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.recorte_no_encontro import recortar
+    recortar(obra, v, f)
+
+
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
-            lm.ENRIJECEDORES: _enrijecedores}
+            lm.ENRIJECEDORES: _enrijecedores, lm.ENCONTRO: _no_encontro}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica) -> Feito:
@@ -1133,6 +1158,9 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         return [nova([i]) for i in ids if i not in ja]
     if tipo in lm.DE_EMENDA:
         return [nova(ids[:2])] if len(ids) <= 2 else []
+    if tipo == lm.ENCONTRO:
+        from estructo.geometria.recorte_no_encontro import candidatas as dos_encontros
+        return dos_encontros(edificio, ids, todas, nova, v)
     if tipo == lm.NO:
         if len(ids) < 2:
             return []

@@ -171,6 +171,14 @@ class Conjunto:
         o, es, eu, ev = self.origem
         return tuple(o[k] + s * es[k] + u * eu[k] + v * ev[k] for k in range(3))
 
+    def s_na_ponta(self, k: int, u: float, v: float) -> float:
+        """Onde o perfil acaba neste ponto da seção: `s0` e `s1` são os da quina mais comprida da ponta cortada fora do esquadro."""
+        s, n = (self.s0, self.s1)[k], self.pontas[k] if self.pontas else ()
+        if not n:
+            return s
+        corre = [-(n[1] * 1000 * a + n[2] * 1000 * b) / n[0] for a, b in pf.contorno(pf.perfil(self.perfil))]
+        return s - (max(corre) if k else min(corre)) - (n[1] * u + n[2] * v) / n[0]
+
     def _virado(self, k: int) -> Conjunto:
         """k 0: como está; 1: a viga lida da outra ponta (o alto fica); 2: o pilar girado 180° em torno do eixo."""
         if not k:
@@ -191,6 +199,8 @@ class Conjunto:
         return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
+                       pontas=tuple((n[0], n[1], -n[2]) if n else () for n in reversed(self.pontas)) if k == 1 else
+                       tuple((n[0], -n[1], -n[2]) if n else () for n in self.pontas),
                        recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes))
 
     def _chave(self) -> tuple:
@@ -204,12 +214,25 @@ class Conjunto:
         return (self.elemento, self.funcao, self.perfil, self.aco, n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
-                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)))
+                tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)),
+                tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas))
 
     @property
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
         return min(self._virado(k)._chave() for k in (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0)))
+
+
+def _no_angulo(c: Conjunto, normais) -> Conjunto:
+    """A peça com as pontas nestes planos (normais no edifício, no sentido de s; None no esquadro), que passam pelo eixo em `s0` e `s1`: o lado
+    cortado fora do esquadro passa do eixo até a quina mais comprida."""
+    locais = [tuple(_esc(n, e) for e in c.origem[1:]) if n else (1.0, 0.0, 0.0) for n in normais]
+    pontas = tuple(n if abs(n[0]) < 0.99999 else () for n in locais)
+    if not any(pontas):
+        return replace(c, pontas=((), ()) if c.elemento == BARRA else ())
+    contorno = [(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(c.perfil))]
+    a, b = (max(0.0, *(-k * (n[1] * u + n[2] * v) / n[0] for u, v in contorno)) if n else 0.0 for k, n in zip((-1, 1), pontas))
+    return replace(c, s0=c.s0 - a, s1=c.s1 + b, pontas=pontas)
 
 
 def perimetro(nome: str) -> float:
@@ -618,6 +641,9 @@ class _Montador:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
+            if viga.id in self.ligadas:                      # MET.33
+                pontos = [[c / 1000 for c in q.mundo(s, 0.0, 0.0)] for s in (s0, s1)]
+                self.prontos[-1] = _no_angulo(self.prontos[-1], [self.ligadas[viga.id].normal_em(p, q.es) for p in pontos])
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
         if self.sem_topo:
@@ -900,17 +926,11 @@ class _Montador:
             x = self.ligadas.get(b.id)
             for t in trechos_da_barra(b, x):
                 es, eu, ev = bm.eixos_locais(t.a, t.b, b.angulo)
-                R = [es, eu, ev]
-                # o lado cortado fora do esquadro passa do eixo até a ponta mais comprida
-                normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
-                sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(b.perfil)))) if abs(n[0]) < 0.99999 else 0.0
-                          for k, n in ((-1, normais[0]), (1, normais[1]))]
                 prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
-                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
+                self.prontos.append(_no_angulo(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), 0.0, math.dist(t.a, t.b) * 1000,
                                              recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                              1000 * r[3]) for r in (x.recortes if x else ())),
-                                             funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev),
-                                             pontas=tuple(n if s else () for n, s in zip(normais, sobras))))
+                                             funcao=b.funcao, eixo_a_eixo=not prontas, origem=(tuple(1000 * c for c in t.a), es, eu, ev)), (t.na, t.nb)))
 
     # -- marcas
     def montar(self) -> Fabricacao:

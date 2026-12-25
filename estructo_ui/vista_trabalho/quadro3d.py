@@ -22,7 +22,7 @@ from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.alcas import ANDOU_PX, AlcasDoQuadro
 
 NO, MOVER = "no", "mover_no"
-PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2}
+PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX = 8.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
@@ -64,6 +64,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
+        self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.33
         self._fundo, self._estado_pintado = None, None
         self._iniciar_alcas()
 
@@ -187,7 +188,8 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def _clicar(self, q, soma: bool) -> None:
         camera = self._camera()
-        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
+        self.onde_clicou = QPointF(*q)
+        no = None if self.ferramenta in (qd.LIGACAO, qd.AJUSTE) else min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
                   if math.dist(camera.na_tela(n.ponto), q) <= NO_PX), default=None)
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
@@ -232,6 +234,8 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self._traco(p)
         self._desenhar_alcas(p)
         self._eixos(p)
+        if self.scu is not None:
+            qd.desenhar_scu(p, self.scu, self._t, self.scu_em_uso)
         if self._botao == Qt.MouseButton.LeftButton and self._andou and self.alca is None:
             corta = self._ate.x() < self._de.x()
             cor = QColor(CORES.petroleo)

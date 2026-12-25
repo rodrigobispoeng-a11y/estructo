@@ -22,6 +22,7 @@ from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import ajuste as aj
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
 
@@ -339,7 +340,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
@@ -390,6 +391,9 @@ class Modo3D:
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao(ids, True)
             return
+        if self.ajuste:
+            self._pecas_do_ajuste(sorted(ids), janela=True)
+            return
         if not ids:
             self._nos_escolhidos(pontos, somando)
             return
@@ -414,6 +418,8 @@ class Modo3D:
             if not self.lancar(*pontos):
                 self.quadro_3d.marcados = [pontos[0]]
                 self.quadro_3d.update()
+        elif self.ajuste:
+            self._pontos_do_ajuste(pontos)
         elif ferramenta == NO:
             self._fazer(lambda: nm.criar_no(self.edificio, pontos[0]), "Nó criado.")
         elif ferramenta == MOVER:
@@ -457,7 +463,7 @@ class Modo3D:
                                              self.campos["modo"].valor()), "1 cópia feita." if vezes == 1 else f"{vezes} cópias feitas.")
 
     def _previa_da_copia(self) -> None:
-        copia = self.painel_nos.copia() if self.em_3d and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
+        copia = self.painel_nos.copia() if self.em_3d and not self.ajuste and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
         self.quadro_3d.previa = []
         if copia is not None and math.hypot(*copia[0]) > bm.COMPRIMENTO_MINIMO:
             vetor, vezes = copia

@@ -33,6 +33,7 @@ from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.inspector import Inspector
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import ajuste as aju
 from estructo_ui.vista_trabalho import estrutura3d as m3
 from estructo_ui.vista_trabalho import ligacoes as lg
 from estructo_ui.vista_trabalho import macros as mc
@@ -55,7 +56,7 @@ ALCA_PLANA = "Clique o destino da ponta, ou digite x;y, @dx;dy ou a distância. 
 ALCA_3D = "Clique o destino da ponta, ou digite x;y;z, @dx;dy;dz ou a distância. Shift trava em X, Y ou Z, Esc larga."
 
 
-class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(aju.ModoAjuste, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
@@ -115,6 +116,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_pecas(grupo))
         self.addToolBarBreak()
+        self.addToolBar(self._barra_do_ajuste(grupo))
+        self.addToolBarBreak()
         self.addToolBar(self._barra_das_ligacoes(grupo))
         self.addToolBarBreak()
         self.addToolBar(self._barra_do_perfil())
@@ -139,6 +142,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
         self._montar_painel_da_ligacao()
+        self._montar_painel_do_ajuste()
         self.painel_pecas = pn.PainelPecas()               # MET.25
         self.painel_pecas.mudou.connect(self.quadro.update)
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
@@ -174,7 +178,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         direita = QWidget()
         self.lado_direito = QVBoxLayout(direita)
         self.lado_direito.setContentsMargins(0, 0, 0, 0)
-        for painel in (self.propriedades, self.painel, self.painel_ligacao, self.painel_nos, self.painel_pecas):
+        for painel in (self.propriedades, self.painel, self.painel_ligacao, self.painel_ajuste, self.painel_nos, self.painel_pecas):
             self.lado_direito.addWidget(painel, 1)
         divisao.addWidget(direita)
         divisao.setStretchFactor(1, 1)
@@ -373,6 +377,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._reler_ligacao()
         if self.em_3d:
             self._mostrar_3d(enquadrar)
+            self._reler_ajuste()
             return
         if self.vista is None:
             return
@@ -395,6 +400,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 if pai.child(k).data(0, PAPEL).id == self.vista.id:
                     self.arvore.setCurrentItem(pai.child(k))
         self.definir_selecao(self.selecao)
+        self._reler_ajuste()
 
     def _mostrar_fora(self, ligado: bool) -> None:
         self.quadro_plano.mostrar_fora = ligado
@@ -438,6 +444,10 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def usar(self, ferramenta: str) -> None:
         """`ferramenta`: uma do quadro ou o tipo de uma macro. As que só valem no plano ou no 3D trocam de vista."""
         self._largar_ligacao()
+        self._largar_ajuste()
+        if ferramenta in aju.FERRAMENTAS:
+            self._usar_ajuste(ferramenta)
+            return
         if ferramenta in lgm.TIPOS:
             self._usar_ligacao(ferramenta)
             return
@@ -637,6 +647,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.posicao.marcados = []
         if ferramenta == qd.BARRA:
             self.lancar(*pontos)
+            return
+        if self.ajuste:
+            self._pontos_do_ajuste(pontos)
             return
         if ferramenta == qd.MACRO:
             self._lancar_macro(self._nova_macro(pontos))
@@ -873,6 +886,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao({ident} if ident else (), True)
             return
+        if self.ajuste:
+            self._pecas_do_ajuste([ident])
+            return
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})
             if ident and not do_clique:
@@ -944,9 +960,10 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def _mostrar_ou_nao_propriedades(self) -> None:
         """Fora enquanto o lado direito é de outra coisa: a macro ou a peça que vai ser criada, o nó escolhido e a ligação, que já tem as medidas
         da chapa escolhida."""
-        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or not self.painel_ligacao.isHidden()
+        criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or \
+            not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden()
         self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
-        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden())
+        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden())
         self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- alças e cota da peça escolhida (IU.TM3) ----------------------------------------------------------------------

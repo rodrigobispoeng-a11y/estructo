@@ -24,8 +24,10 @@ LIGACAO = "ligacao"                                            # MET.28: escolhe
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
-PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1}      # a do contorno acaba quando ele fecha
-ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO)
+AJUSTE, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.33: escolhe peças ou marca pontos para as ferramentas de ajuste
+COM_CORPO = (*DE_PECAS, AJUSTE_2, AJUSTE_3)
+PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
+ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO, AJUSTE)
 PASSO_ORTO = math.radians(45.0)
 
 
@@ -33,6 +35,29 @@ def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
     p = QPen(QColor(cor), largura, estilo)
     p.setCosmetic(True)
     return p
+
+
+def desenhar_scu(p, scu, na_tela, em_uso: bool) -> None:
+    """MET.33: os três eixos na origem, com X e Y fechando o quadrado do plano. Fora de uso, só os eixos, mais finos."""
+    o, um = na_tela(scu.origem), [na_tela(tuple(a + b for a, b in zip(scu.origem, d))) for d in (scu.u, scu.v, scu.normal)]
+    maior = max(math.hypot(q.x() - o.x(), q.y() - o.y()) for q in um) or 1.0
+    k = (54.0 if em_uso else 34.0) / maior                       # o eixo mais comprido na tela tem sempre o mesmo tamanho
+    x, y, z = (o + (q - o) * k for q in um)
+    if em_uso:
+        fundo = QColor("#4472C4")
+        fundo.setAlpha(46)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(fundo)
+        p.drawPolygon(QPolygonF([o, x, x + y - o, y]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+    for nome, fim, cor in (("X", x, "#C0504D"), ("Y", y, "#4E9A57"), ("Z", z, "#4472C4")):
+        d = math.hypot(fim.x() - o.x(), fim.y() - o.y())
+        if d < 5.0:                                              # de ponta para quem olha
+            continue
+        p.setPen(_caneta(cor, 2.6 if em_uso else 1.6))
+        p.drawLine(o, fim)
+        fora = fim + (fim - o) * (9.0 / d)
+        p.drawText(QRectF(fora.x() - 8, fora.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, nome)
 
 
 class Ocupados:
@@ -90,6 +115,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
+        self.scu, self.scu_em_uso = None, False  # MET.33: o sistema de coordenadas do usuário, com o ícone dele
+        self.onde_clicou = QPointF()
         self._pegou_em = None                    # onde a alça foi pega, enquanto o botão não solta
         self._iniciar_alcas()
 
@@ -162,6 +189,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             if self.alca is not None:                              # o segundo clique
                 self.soltar_alca(self._destino())
             elif self.ferramenta in ESCOLHEM:
+                self.onde_clicou = ev.position()
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
@@ -204,7 +232,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         if self.alca is not None:
             self.captura = av.capturar(self.outras or self.conteudo, p, raio, fixo, self.ultimo_ponto)
         else:
-            self.captura = av.capturar(self.conteudo, p, raio, self.ultimo_ponto, no_corpo=self.ferramenta in DE_PECAS) \
+            self.captura = av.capturar(self.conteudo, p, raio, self.ultimo_ponto, no_corpo=self.ferramenta in COM_CORPO) \
                 if self.ferramenta not in ESCOLHEM else None
         a = fixo or self.ultimo_ponto
         if a is not None and self.captura is None and modificadores & Qt.KeyboardModifier.ShiftModifier:
@@ -288,6 +316,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         if self.alca is not None and self.captura is not None:
             self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
         self._eixos_da_vista(p)
+        if self.scu is not None:
+            desenhar_scu(p, self.scu, self._ponto_na_tela, self.scu_em_uso)
         p.end()
 
     def _referencias(self, p) -> None:

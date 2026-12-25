@@ -23,12 +23,14 @@ from estructo_ui.vista_trabalho import quadro as qd
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
-            lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
+            lgm.ENCONTRO: "recorte_encontro"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
-        lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
+        lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
+        lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez."}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 
@@ -149,6 +151,8 @@ class ModoLigacoes:
         barra.setMovable(False)
         barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for tipo in lgm.TIPOS:
+            if tipo == lgm.ENCONTRO:                        # MET.33: fica na barra Ajuste
+                continue
             acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), tipo, self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)
@@ -216,6 +220,12 @@ class ModoLigacoes:
             return
         if ids:
             self.definir_selecao(self.selecao - novas if novas <= self.selecao else self.selecao | novas)
+            feita = next((x for x in self.edificio.ligacoes_metalicas if x.tipo == self.tipo_da_ligacao == lgm.ENCONTRO and set(x.pecas) == self.selecao), None)
+            if feita is not None:                           # MET.33: o corte não tem chapa em que clicar; escolher as duas peças o abre
+                self.usar(qd.SELECIONAR)
+                self._mostrar_ligacao(feita)
+                self.avisar(f"{feita.nome}: estas peças já têm o corte. Mude os valores ou apague.")
+                return
         self._atualizar_ligacao()
 
     def _novas(self) -> list:
@@ -230,7 +240,9 @@ class ModoLigacoes:
             return lgm.lancar(self.edificio, replace(self.ligacao, parametros=self.painel_ligacao.valores())), [], 1
         novas = self._novas()
         if not novas:
-            raise cm.ComandoRecusado("estas peças não formam esta ligação, ou já a têm" if self.selecao else "")
+            if self.tipo_da_ligacao == lgm.ENCONTRO and len(self.selecao) > 1:
+                raise cm.ComandoRecusado("nenhuma ponta chega perto da outra peça, ou o corte já existe. Leve a ponta até lá com «Estender»")
+            raise cm.ComandoRecusado("estas peças não formam esta ligação, ou já a têm" if len(self.selecao) > (self.tipo_da_ligacao == lgm.ENCONTRO) else "")
         fora: list[str] = []
         return lgm.lancar(self.edificio, novas[:no_maximo], puladas=fora), fora, len(novas)
 
@@ -248,7 +260,10 @@ class ModoLigacoes:
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
                 previa = [(c.ponto(*a), c.ponto(*b)) for c in prontas if isinstance(c, ps.ChapaMetalica) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
-            texto = _resumo(feito) if todas == 1 else f"{todas} ligações. A primeira tem {_resumo(feito)}"
+                for x in ligacoes if ligacoes[0].tipo == lgm.ENCONTRO else ():        # MET.33: sem chapa, a prévia é o corte
+                    previa += gerar(self.edificio, copy.deepcopy(x)).linhas
+            texto = _resumo(feito) if todas == 1 else f"{todas} encontros a cortar." if ligacoes[0].tipo == lgm.ENCONTRO else \
+                f"{todas} ligações. A primeira tem {_resumo(feito)}"
             if fora:
                 texto += f" {len(fora)} não couberam: {fora[0]}."
         except cm.ComandoRecusado as recusa:
@@ -298,7 +313,7 @@ class ModoLigacoes:
             self.painel_ligacao.abrir(ligacao.tipo, ligacao)
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}
-                self.definir_selecao([i for i in ligacao.criadas.values() if i in chapas][:1])
+                self.definir_selecao([i for i in ligacao.criadas.values() if i in chapas][:1] or ligacao.pecas)
                 self.elementoClicado.emit("", True)
             self._atualizar_ligacao()
         else:
@@ -326,6 +341,8 @@ class ModoLigacoes:
 
 
 def _resumo(feito) -> str:
+    if feito.linhas and not feito.chapas:                   # MET.33
+        return _conta(len({i for i, *_ in (*feito.cortes, *feito.recortes)}), "peça cortada", "peças cortadas") + "."
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())
     partes = [_conta(len(feito.chapas), "chapa", "chapas")]

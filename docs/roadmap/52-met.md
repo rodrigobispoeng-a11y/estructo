@@ -24,7 +24,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 
 **C. Formados a frio (NBR 14762)**
 
-- [ ] MET.7 Força e momento críticos local, distorcional e global por faixas finitas, conferidos com os casos publicados do CUFSM
+- [x] MET.7 Força e momento críticos local, distorcional e global por faixas finitas, conferidos com os casos publicados do CUFSM
 - [ ] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
 - [ ] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente. Pronto com ok visual
 

@@ -104,6 +104,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `lances_pg70.py`: os lances de pilar e a listagem por bitola de uma obra grande sem refazer o pórtico: `capturar` guarda os esforços dos lances, `rodar` faz tudo com o tempo de cada etapa e de cada lance, `amostra` faz um lance a cada k num processo só (para o perfil), `comparar` confere os textos dos resultados de dois ramos (PG.70).
 - `radier_pg75.py`: o passo «Radier» do global com o pórtico lido do arquivo, com o tempo e a memória de cada parte; `comparar` exige os textos dos radiers iguais (PG.75).
 - `segunda_ordem_pg71.py`: a 2ª ordem global e os esforços dos lances de pilar com o pórtico lido do arquivo, com o tempo de cada parte; `comparar` exige os esforços iguais bit a bit (PG.71).
+- `capturar_pre14.py`: captura a calculadora de cálice (corte, 3D e ferros em 3D, com `xvfb-run`) e as pranchas do cálice em sapata e em bloco (PRE.14).
 - `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `flechas_vigas_pg73.py`: flechas das vigas e leitura das lajes de cada planta de uma obra já calculada, com tempo e hash, para comparar dois ramos (PG.73).
 - `grelha_do_tipo_pg74.py`: as grelhas da transferência nos processos do global com e sem a grelha única dos andares iguais do tipo, e a maior diferença entre as duas (PG.74; `MODO=com`/`sem` mede um lado só).
@@ -112,4 +113,3 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).
 - `capturar_pre11d.py`: captura a fôrma da viga em L invertido com as alças, o painel da viga e a página do memorial do içamento (PRE.11d).
-- `capturar_pre14.py`: captura a calculadora de cálice (corte, 3D e ferros em 3D, com `xvfb-run`) e as pranchas do cálice em sapata e em bloco (PRE.14).

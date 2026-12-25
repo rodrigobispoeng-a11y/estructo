@@ -41,7 +41,7 @@ class Corpo:
         """Com o contorno aparente: as arestas lisas entre uma face que olha para o observador e outra que não, como os lados do tubo redondo."""
         if self.lisas is None:
             return self
-        h = self.lisas[1] @ para > 1e-6
+        h = self.lisas[1] @ para > 2e-3                 # a face de perfil conta como a de trás: a linha é a da frente dela
         mais = self.lisas[0][h[:, 0] != h[:, 1]]
         return replace(self, arestas=np.concatenate([self.arestas, mais]), lisas=None) if len(mais) else self
 
@@ -70,23 +70,25 @@ def corpo(faces, tipo: str = "", dono=None, dados=None, vazios=None) -> Corpo:
 
 def _arestas(faces) -> tuple[np.ndarray, tuple | None]:
     """(as arestas que se desenham sempre, as lisas para `Corpo.lisas`)."""
-    lados = defaultdict(list)
+    lados, exatos = defaultdict(list), {}
     for f in faces:
         n = normal(f)
         ks = list(map(tuple, np.round(f, 1).tolist()))
         for k in range(len(f)):
             a, b = ks[k], ks[(k + 1) % len(f)]
             if a != b:
-                lados[(a, b) if a < b else (b, a)].append((n, a < b))
+                chave = (a, b) if a < b else (b, a)
+                lados[chave].append((n, a < b))
+                exatos[chave] = (f[k], f[(k + 1) % len(f)])      # o arredondado só junta as faces; a linha é a do vértice
     vivas, lisas, normais = [], [], []
     for k, ns in lados.items():
         if len(ns) < 2 or any(abs(float(ns[0][0] @ m)) < VIVA for m, _s in ns[1:]):
-            vivas.append(k)
+            vivas.append(exatos[k])
         elif len(ns) == 2:
             (m, a), (n, b) = ns
             n = n if a != b else -n                      # faces vizinhas percorrem a aresta em sentidos contrários
             if 1e-6 < float(np.linalg.norm(m - n)) < 1.0:
-                lisas.append(k)
+                lisas.append(exatos[k])
                 normais.append((m, n))
     return np.array(vivas, float).reshape(-1, 2, 3), (np.array(lisas, float), np.array(normais)) if lisas else None
 
@@ -353,48 +355,47 @@ def _trechos(v: np.ndarray, curto: int = 3) -> list[tuple[float, float, bool]]:
     return [(a / n, b / n, x) for a, b, x in saida]
 
 
-def _juntar(linhas: list[Linha]) -> list[Linha]:
-    """As que caem na mesma reta do papel viram uma só; onde uma se vê, a encoberta não sai."""
-    grupos: dict[tuple, list] = defaultdict(list)
-    for x in linhas:
-        dx, dy = x.b[0] - x.a[0], x.b[1] - x.a[1]
-        n = math.hypot(dx, dy)
-        if n < 0.3:
+def lado_a_lado(p: np.ndarray, perto: float, cos: float) -> tuple:
+    """Os pares (i, j), com j < i, de linhas de `p` (n, 2, 2) quase paralelas (o cosseno passa de `cos`) a até `perto` (mm) uma da outra, com as
+    pontas de i medidas ao longo de j, o comprimento de i nessa direção, o de j e o quanto as pontas de i se afastam da reta de j.
+
+    A comparação é entre as duas linhas, e não pela distância delas à origem: a centenas de metros, um milésimo de grau vale milímetros."""
+    from shapely import STRtree, linestrings
+    tracos = linestrings(p)
+    i, j = STRtree(tracos).query(tracos, predicate="dwithin", distance=perto)
+    n = np.linalg.norm(p[:, 1] - p[:, 0], axis=1)
+    e = (p[:, 1] - p[:, 0]) / n[:, None]
+    m = (j < i) & (np.abs((e[i] * e[j]).sum(1)) > cos)
+    i, j = i[m], j[m]
+    r = p[i] - p[j, :1]
+    ao_longo, fora = (r * e[j][:, None]).sum(2), r[..., 0] * e[j, 1][:, None] - r[..., 1] * e[j, 0][:, None]
+    passo = ao_longo[:, 1] - ao_longo[:, 0]
+    return i, j, ao_longo, passo, n[j], fora
+
+
+def _juntar(linhas: list[Linha], perto: float = 0.6) -> list[Linha]:
+    """As que caem na mesma reta do papel, a menos de `perto` (mm), viram uma só; onde uma se vê, a encoberta não sai."""
+    ordem = sorted((x for x in linhas if math.dist(x.a, x.b) >= 0.3), key=lambda x: (x.oculta, not x.cortada, -math.dist(x.a, x.b)))
+    if len(ordem) < 2:
+        return ordem
+    p = np.array([(x.a, x.b) for x in ordem], float)
+    n = np.linalg.norm(p[:, 1] - p[:, 0], axis=1)
+    i, _j, ao_longo, passo, nj, fora = lado_a_lado(p, perto, 0.99)
+    # o trecho de i que fica ao lado de j, em frações de i, e a que distância da reta de j ele está nas duas pontas
+    t = np.sort(np.column_stack([-ao_longo[:, 0] / passo, (nj - ao_longo[:, 0]) / passo]), axis=1).clip(0.0, 1.0)
+    longe = np.abs(fora[:, :1] + (fora[:, 1:] - fora[:, :1]) * t).max(1)
+    m = (longe <= perto) & (t[:, 1] > t[:, 0])
+    cobertos = defaultdict(list)
+    for k, u, v in zip(i[m].tolist(), t[m, 0].tolist(), t[m, 1].tolist()):
+        cobertos[k].append((u, v))
+    saida = []
+    for k, x in enumerate(ordem):
+        if k not in cobertos:
+            saida.append(x)
             continue
-        ang = math.atan2(dy, dx) % math.pi
-        ang = 0.0 if math.pi - ang < 2e-3 else ang
-        chave = round(ang / 4e-3)
-        c, s = math.cos(ang), math.sin(ang)
-        grupos[chave].append((x.a[1] * c - x.a[0] * s if True else 0.0, ang, x))
-    saida = []
-    for itens in grupos.values():
-        itens.sort(key=lambda i: i[0])
-        junto: list = []
-        for i in itens:
-            if junto and i[0] - junto[-1][0] > 0.6:
-                saida += _na_reta(junto)
-                junto = []
-            junto.append(i)
-        saida += _na_reta(junto)
-    return saida
-
-
-def _na_reta(itens) -> list[Linha]:
-    if len(itens) == 1:
-        return [itens[0][2]]
-    longo = max(itens, key=lambda i: math.dist(i[2].a, i[2].b))
-    _d, ang, base = longo
-    c, s = math.cos(ang), math.sin(ang)
-    o = base.a
-    pos = lambda p: (p[0] - o[0]) * c + (p[1] - o[1]) * s
-    cobertos: list[tuple[float, float]] = []
-    saida = []
-    for x in sorted((i[2] for i in itens), key=lambda x: (x.oculta, not x.cortada, -math.dist(x.a, x.b))):
-        a, b = sorted((pos(x.a), pos(x.b)))
-        livres = [(a, b)]
-        for u, v in cobertos:
-            livres = [r for p, q in livres for r in ((p, min(q, u)), (max(p, v), q)) if r[1] - r[0] > 0.8]
-        for p, q in livres:
-            saida.append(Linha((o[0] + p * c, o[1] + p * s), (o[0] + q * c, o[1] + q * s), x.oculta, x.cortada, x.corpo))
-        cobertos.append((a, b))
+        livre, a, d = 0.0, p[k, 0], p[k, 1] - p[k, 0]
+        for u, v in [*sorted(cobertos[k]), (1.0, 1.0)]:
+            if (u - livre) * n[k] > 0.8:
+                saida.append(replace(x, a=tuple((a + d * livre).tolist()), b=tuple((a + d * u).tolist())))
+            livre = max(livre, v)
     return saida

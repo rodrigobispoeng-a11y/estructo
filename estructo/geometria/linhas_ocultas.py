@@ -100,7 +100,9 @@ def _sobra(segs: np.ndarray, tris: np.ndarray, folga: float) -> tuple[np.ndarray
     lx, ly = -d[..., 1] / comp, d[..., 0] / comp
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     gx, gy = -n[:, 0] / n[:, 2], -n[:, 1] / n[:, 2]
-    planos = [(lx[:, k], ly[:, k], -(lx[:, k] * tris[:, k, 0] + ly[:, k] * tris[:, k, 1]) + 1e-3, False) for k in range(3)]
+    # a borda fecha a costura entre triângulos vizinhos; na face quase de perfil ela é menor, para não valer mais que a folga em profundidade
+    borda = np.minimum(1e-3, 0.1 * folga / np.maximum(np.hypot(gx, gy), 1e-9))
+    planos = [(lx[:, k], ly[:, k], -(lx[:, k] * tris[:, k, 0] + ly[:, k] * tris[:, k, 1]) + borda, False) for k in range(3)]
     planos.insert(0, (gx, gy, tris[:, 0, 2] - gx * tris[:, 0, 0] - gy * tris[:, 0, 1] - folga, True))
     frente, fundo = tris[..., 2].max(1) - folga, segs[..., 2].min(1)
     x0, y0, z0, x1, y1, z1 = (segs[:, k, e].copy() for k in (0, 1) for e in range(3))

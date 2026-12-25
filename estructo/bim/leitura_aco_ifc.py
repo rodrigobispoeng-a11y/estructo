@@ -228,9 +228,27 @@ def _sem_colineares(p: np.ndarray) -> np.ndarray:
 
 
 # --- as partes --------------------------------------------------------------------------------------------------------
-def _redondo(anel: np.ndarray) -> bool:
-    r = np.linalg.norm(anel - anel.mean(0), axis=1)
-    return len(anel) >= 6 and float(r.min()) > 0.75 * float(r.max())
+def _circulo(anel: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """(centro, raio) do contorno redondo: vértices à mesma distância do centro e nenhum lado com o meio mais
+    perto dele que o do hexágono (0,866 do raio), como o lado reto da janela de cantos arredondados."""
+    if len(anel) < 6:
+        return None
+    v = np.cross(anel - anel[0], np.roll(anel, -1, 0) - anel[0])
+    n = v.sum(0)
+    if not n.any():
+        return None
+    # o centro da área: a média dos vértices sai do lugar quando um deles se repete
+    meio = anel[0] + ((v @ n)[:, None] * (anel + np.roll(anel, -1, 0) - 2 * anel[0])).sum(0) / (3 * float(n @ n))
+    r = np.linalg.norm(anel - meio, axis=1)
+    lados = np.linalg.norm((anel + np.roll(anel, 1, 0)) / 2 - meio, axis=1)
+    return (meio, float(r.max())) if r.min() > 0.93 * r.max() and lados.min() > 0.85 * r.max() else None
+
+
+def _boca_de_tubo(fora: np.ndarray, centro: np.ndarray, raio: float, comprimento: float) -> bool:
+    """O vazio redondo no centro de um contorno redondo, num corpo mais comprido que largo ou de parede fina; a arruela e a chapa redonda com um
+    furo no meio não são tubos."""
+    c = _circulo(fora)
+    return c is not None and float(np.linalg.norm(c[0] - centro)) < 1.0 and (comprimento > 2 * c[1] or raio > 0.8 * c[1])
 
 
 def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
@@ -241,13 +259,14 @@ def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
         fora, dentro = separar_furos(face)
         contornos.append(fora)
         for anel in dentro:
-            if not _redondo(anel) or _redondo(fora) and np.linalg.norm(anel.mean(0) - fora.mean(0)) < 1.0:       # a boca do tubo não é furo
+            n = _normal(anel - anel[0])
+            n /= np.linalg.norm(n)
+            redondo = _circulo(anel)
+            if redondo is None or _boca_de_tubo(fora, *redondo, float(np.ptp(np.concatenate(c.faces) @ n))):
                 aneis.append((len(contornos) - 1, anel))
                 continue
-            meio = anel.mean(0)
-            raio = float(np.linalg.norm(anel - meio, axis=1).max())
-            n = _normal(anel - anel[0])
-            furos.append((meio, n / np.linalg.norm(n), 2 * raio))
+            meio, raio = redondo
+            furos.append((meio, n, 2 * raio))
             do_furo |= {tuple(np.round(p, 1) + 0.0) for p in anel}
     ficam = [k for k, f in enumerate(contornos) if not all(tuple(np.round(p, 1) + 0.0) in do_furo for p in f)]
     faces, novo = [contornos[k] for k in ficam], {k: i for i, k in enumerate(ficam)}

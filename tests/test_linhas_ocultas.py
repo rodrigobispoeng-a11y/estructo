@@ -105,6 +105,25 @@ def test_tubo_redondo_mostra_os_dois_lados_do_contorno(lados):
         assert len(longas) == 2
 
 
+
+def test_tubos_do_catalogo_em_qualquer_direcao_tem_os_dois_lados_inteiros():
+    """Um em cada seis tubos redondos do catálogo, em seis direções: duas linhas do comprimento projetado, à distância do diâmetro."""
+    from estructo.modelo import perfis_metalicos as pf
+    olho = np.array([1.0, -1.0, 0.0]) / math.sqrt(2)
+    cima = np.cross(np.ones(3) / math.sqrt(3), olho)
+    for nome in [n for n in pf.catalogo() if n.startswith("TC")][::6]:
+        p = pf.perfil(nome)
+        for d in (X, Y, Z, (X + Y) / math.sqrt(2), (Y - Z) / math.sqrt(2), np.array([0.2, 0.5, 0.7]) / math.sqrt(0.78)):
+            u = np.cross(d, (0.3, -0.2, 0.9))
+            u /= np.linalg.norm(u)
+            tubo = vs.prisma([(1000 * a, 1000 * b) for a, b in pf.contorno(p)], 0.0, 3000.0, np.column_stack([u, np.cross(d, u), d]), np.zeros(3))
+            eixo = np.array([d @ olho, d @ cima])
+            longas = [a for a in vs.perspectiva([tubo], olho, cima) if math.dist(a.a, a.b) > 0.97 * 3000 * np.linalg.norm(eixo)]
+            n = np.array([-eixo[1], eixo[0]]) / np.linalg.norm(eixo)
+            onde = sorted(float(np.dot(a.a, n)) for a in longas)
+            assert len(onde) == 2 and onde[1] - onde[0] == pytest.approx(p.b, rel=0.01), (nome, d)
+
+
 def test_boca_do_tubo_quadrado_deixa_ver_dentro():
     """Tubo 100 × 100 × 5 em pé, visto pela boca, com um cubo de 20 no fundo dele: os quadrados de 400 e 360 e os 80 do cubo."""
     quadrado = lambda a, z: np.array([(-a, -a, z), (a, -a, z), (a, a, z), (-a, a, z)], float)                # noqa: E731
@@ -120,3 +139,40 @@ def test_recorte_pequeno_numa_face_de_12_m_nao_tapa_o_que_passa_atras():
     f = np.array([(0, 0, 0), (12000, 0, 0), (12000, 300, 0), (6012, 300, 0), (6012, 290, 0), (6000, 290, 0), (6000, 300, 0), (0, 300, 0)], float)
     s, u, v = lo.visiveis(np.array([[(6002, 295, -50), (6010, 295, -50)]], float), lo.triangulos([f]))
     assert (list(s), list(u), list(v)) == ([0], [0.0], [1.0])
+
+
+def test_juntar_linhas_longe_da_origem():
+    """A 200 m da origem, a linha a 12 mm com o ângulo 6e-5 diferente não é a mesma; a repetida no sentido contrário é."""
+    o = np.array([200_000.0, 60_000.0])
+    c = vs.Corpo([], np.zeros((1, 2, 3)))
+
+    def linha(a, b, oculta=False):
+        return vs.Linha(tuple(o + a), tuple(o + b), oculta, False, c)
+
+    ang = math.atan2(60_000.0, 200_000.0)
+    e = np.array([math.cos(ang), math.sin(ang)])          # na direção da origem: 6e-5 de giro mudam a distância até ela em 12 mm
+    for giro in np.linspace(-1e-4, 1e-4, 41):
+        g = np.array([math.cos(ang + giro), math.sin(ang + giro)])
+        lado = np.array([e[1], -e[0]]) * 12.0
+        assert len(vs._juntar([linha(0 * e, 228 * e), linha(lado, lado + 226 * g)])) == 2
+    assert len(vs._juntar([linha(0 * e, 228 * e), linha(228 * e, 0 * e)])) == 1
+    # a encoberta só sai no trecho que não se vê: 300 - 100 = 200 mm, em dois pedaços
+    ls = vs._juntar([linha(0 * e, 300 * e, True), linha(50 * e, 150 * e)])
+    assert [x.oculta for x in ls] == [False, True, True] and _comprimento(ls) == pytest.approx(300.0)
+    # perpendicular e a que só cruza ficam
+    assert len(vs._juntar([linha(0 * e, 228 * e), linha(np.zeros(2), np.array([e[1], -e[0]]) * 30.0)])) == 2
+
+
+def test_linha_do_lado_de_la_nao_e_colada():
+    """Com o ângulo de meia volta menos um fio, a linha de um lado da chapa não se confunde com a espelhada do outro lado."""
+    from estructo.aplicacoes import metalica_vistas as mv
+    a, b = (vs.Corpo([], np.zeros((1, 2, 3)), dono=None) for _ in range(2))
+    de_ca = vs.Linha((-19.25, -176.5), (-215.05, -176.5), False, False, a)
+    de_la = vs.Linha((19.25, 176.50000584794907), (200.1, 176.50000584791997), False, False, b)
+    assert len(mv.sem_coladas([de_ca, de_la], 3.5)) == 2
+    colada = vs.Linha((-30.0, -174.0), (-200.0, -174.0), False, False, b)
+    assert mv.sem_coladas([colada, de_ca], 3.5) == [de_ca]
+    assert len(mv.sem_coladas([colada, de_ca], 2.0)) == 2
+    # no empate, a escolha não depende da ordem das peças
+    outra = vs.Linha((-19.25, -174.0), (-215.05, -174.0), False, False, b)
+    assert mv.sem_coladas([outra, de_ca], 3.5) == mv.sem_coladas([de_ca, outra], 3.5)

@@ -463,6 +463,36 @@ def test_boca_do_tubo_e_furo_oblongo_nao_sao_furos_redondos():
     assert c != px.chapa(_lida(_retangulo(60, 60), [_circulo(11, 40, 40)], 10.0))
 
 
+def _de_cantos_redondos(a, b, r, n=5):
+    cantos = ((1, 1), (-1, 1), (-1, -1), (1, -1))
+    return [(sx * (a - r) + r * math.cos(math.pi / 2 * (q + k / (n - 1))), sy * (b - r) + r * math.sin(math.pi / 2 * (q + k / (n - 1))))
+            for q, (sx, sy) in enumerate(cantos) for k in range(n)]
+
+
+def _area_de(c):
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, [*c[1:], c[0]]))) / 2
+
+
+@pytest.mark.parametrize("fora, vazio, furos", [
+    (_retangulo(100, 100), _de_cantos_redondos(45, 45, 5), 0), (_retangulo(150, 50), _de_cantos_redondos(100, 30, 10), 0),
+    *((_retangulo(100, 100), _de_cantos_redondos(45, 45, r, n), 0) for r in (15, 16, 18, 20, 30) for n in (3, 5, 9)), (_retangulo(60, 60), _circulo(11, n=6), 1),
+    (_retangulo(60, 60), _de_cantos_redondos(13, 11, 11, 9), 0),
+    (_de_cantos_redondos(100, 50, 10), _circulo(11), 1), (_circulo(100), _circulo(11), 1), (_retangulo(60, 60), _circulo(10.5, n=8), 1)])
+def test_o_que_e_furo_redondo(fora, vazio, furos):
+    """Recorte de cantos arredondados e oblongo curto (22 × 26) são vazios; o furo no meio da chapa redonda ou de cantos arredondados é furo."""
+    p = _lida(fora, [vazio], 10.0)
+    c = px.chapa(p)
+    assert (len(c.furos), len(c.vazios)) == (furos, 1 - furos)
+    assert c.area == pytest.approx(_area_de(fora) - (_area_de(vazio) if not furos else math.pi * c.furos[0][2] ** 2 / 4), rel=2e-3)
+
+
+def test_vertice_repetido_nao_desloca_o_furo():
+    """ø21 de 8 lados com um vértice repetido a 0,01 mm, como nos cortes somados do arquivo."""
+    c = _circulo(10.5, n=8)
+    p = _lida(_retangulo(60, 60), [[*c[:6], (c[5][0] + 0.02, c[5][1]), *c[6:]]], 10.0)
+    assert [f[6] for f in p.furos] == [21.0] and p.furos[0][:2] == pytest.approx((0, 0), abs=0.02)
+
+
 def test_anel_do_furo_so_na_parede_furada():
     """Tubo 50 × 50: com o furo guardado numa face só, o anel sai só nela; com as duas, nas duas."""
     import numpy as np

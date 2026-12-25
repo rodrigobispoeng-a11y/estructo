@@ -185,8 +185,8 @@ def _lados_da_tira(q: np.ndarray, ponta: np.ndarray, t: float) -> tuple[np.ndarr
     return esquerda, direita
 
 
-def _giros_do_lado(p: np.ndarray) -> list[tuple[float, float, np.ndarray]]:
-    """[(ângulo, raio, meio do arco)] das dobras de um lado da seção: os vértices ligados por facetas do mesmo arco são uma dobra só."""
+def _giros_do_lado(p: np.ndarray) -> list[tuple[float, float, np.ndarray, int]]:
+    """[(ângulo, raio, meio do arco, facetas)] das dobras de um lado da seção: os vértices ligados por facetas do mesmo arco são uma dobra só."""
     d = np.diff(p, axis=0)
     comp, ang = np.linalg.norm(d, axis=1), np.arctan2(d[:, 1], d[:, 0])
     giro = (np.diff(ang) + math.pi) % (2 * math.pi) - math.pi                    # no vértice k + 1
@@ -220,12 +220,13 @@ def _giros_do_lado(p: np.ndarray) -> list[tuple[float, float, np.ndarray]]:
         if raio:                                                                  # do meio da corda ao arco, para fora da curva
             u = (b - a) / np.linalg.norm(b - a)
             meio = meio + np.array([u[1], -u[0]]) * math.copysign(raio * (1 - math.cos(total / 2)), total)
-        saida.append((total, raio, meio))
+        saida.append((total, raio, meio, len(cordas)))
     return saida
 
 
-def _dobras_da_tira(secao, q: np.ndarray, ponta: np.ndarray, t: float) -> list[tuple[float, float, float]] | None:
-    """[(distância do meio da dobra à ponta na chapa aberta, ângulo em graus, raio interno)]; positivo vira à esquerda de quem anda da ponta."""
+def _dobras_da_tira(secao, q: np.ndarray, ponta: np.ndarray, t: float) -> list[tuple[float, float, float, float]] | None:
+    """[(distância do meio da dobra à ponta na chapa aberta, ângulo em graus, raio interno, o que falta ao arco em facetas para o redondo, na linha
+    média)]; positivo vira à esquerda de quem anda da ponta."""
     lados = _lados_da_tira(q, ponta, t)
     if lados is None:
         return None
@@ -233,11 +234,12 @@ def _dobras_da_tira(secao, q: np.ndarray, ponta: np.ndarray, t: float) -> list[t
     if len(esquerda) != len(direita) or any(abs(a[0] - b[0]) > 0.02 for a, b in zip(esquerda, direita)):
         return None
     saida = []
-    for (giro, re, me), (_g, rd, md) in zip(esquerda, direita):
+    for (giro, re, me, n), (_g, rd, md, _n) in zip(esquerda, direita):
         s = _no_desenvolvimento(secao, ponta, t, (me + md) / 2, me - md)
         if s is None:
             return None
-        saida.append((s, math.degrees(giro), re if giro > 0 else rd))
+        raio, angulo = re if giro > 0 else rd, abs(giro)
+        saida.append((s, math.degrees(giro), raio, (raio + t / 2) * (angulo - n * math.sin(angulo / n)) if raio else 0.0))
     # duas dobras vivas quase juntas não se fazem na dobradeira: são os lados de um arco que não se reconheceu
     if any((not a[2] or not b[2]) and abs(b[0] - a[0]) < VIVAS_JUNTAS * t for a, b in pairwise(saida)):
         return None
@@ -273,14 +275,20 @@ def _dobrada(parte, faces, n) -> ChapaExata | None:
         s = _no_desenvolvimento(secao, ponta, desenhada, np.array([np.dot(f[:3], x), np.dot(f[:3], y)]), np.array([np.dot(f[3:6], x), np.dot(f[3:6], y)]))
         if s is None:
             return None
-        furos.append((round(float(np.dot(f[:3], e)) - inicio, 1), round(s, 1), f[6]))
+        furos.append((round(float(np.dot(f[:3], e)) - inicio, 1), s, f[6]))
     # a mesma seção com os cantos vivos e as facetas dos arcos
     viva = unary_union([p.buffer(0.05, join_style="mitre") for p in pontas]).buffer(-0.05, join_style="mitre").simplify(0.002)
     dobras = _dobras_da_tira(secao, np.array(viva.exterior.coords)[:-1], ponta, desenhada) or () if viva.geom_type == "Polygon" else ()
+    dobras = sorted(dobras)
+
+    def no_redondo(s: float) -> float:
+        """A mesma distância à ponta com os arcos redondos, e não em facetas."""
+        return s + sum(falta * (0.5 if abs(d - s) < 0.01 else d < s) for d, _g, _r, falta in dobras)
+    furos, desenvolvido = [(c, round(no_redondo(s), 1), d) for c, s, d in furos], no_redondo(desenvolvido)
+    dobras = [(no_redondo(s), g, r) for s, g, r, _f in dobras]
     q -= q.min(0)
     a, b = (round(v, 1) for v in sorted((comprimento, desenvolvido), reverse=True))
     # (e, tira, à esquerda) é um sistema direto: com a tira no x e o eixo da dobra no y, a face que se olha é a outra
-    dobras = sorted(dobras)
     linhas = tuple((0.0, s, a, s, g, r) for s, g, r in dobras)
     if comprimento < desenvolvido:
         furos = [(s, c, d) for c, s, d in furos]

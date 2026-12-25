@@ -15,6 +15,8 @@ Continuação da MET.31, pedida pelo Eng. Rodrigo em 25/12/2026.
 - Revisão independente: chapas dobradas com a dobra para lados opostos, ou em outro lugar em relação aos furos, saíam com a mesma marca; agora são peças
   diferentes. Também com teste: arcos que não se reconhecem não viram dobras falsas, e dois detalhes com a mesma marca de conjunto não se misturam na lista.
 - Decisão do Eng. Rodrigo (25/12/2026): a chapa dobrada abre pela medida do desenho. O oráculo da MET.22d mudou com ela.
+- Comparação com o Tekla Structures 2025 (peças de teste criadas e apagadas no modelo de teste, nada salvo): dobras e furos iguais em três chapas. Mudou por causa
+  dela: colunas do KA, registro W por conjunto com o total, milímetros inteiros na lista e o arco redondo no desenvolvimento.
 
-**Pendências:** comparar com uma chapa dobrada e um conjunto exportados pelo Tekla (D-3272 e D-3273); barras da cobertura e das treliças quando a MET.22b lhes
+**Pendências:** decisão sobre a linha do desenvolvimento, média ou interna (D-3272); barras da cobertura e das treliças quando a MET.22b lhes
 der o comprimento de corte.

@@ -137,7 +137,7 @@ def escrever(p: PecaCNC) -> str:
             linhas.append(f"  {f.face}{_n(f.x):11.2f}s{_n(f.y):10.2f}{_n(f.d):11.2f}{oblongo}")
     if p.dobras:
         linhas.append("KA")
-        linhas += [f"   {_n(d.x1):11.2f}{_n(d.y1):11.2f}{_n(d.x2):11.2f}{_n(d.y2):11.2f}{_n(d.angulo):11.2f}{_n(d.raio):11.2f}" for d in p.dobras]
+        linhas += [f"{_n(d.x1):11.2f}{_n(d.y1):10.2f}{_n(d.x2):10.2f}{_n(d.y2):10.2f}{_n(d.angulo):10.2f}{_n(d.raio):10.2f}" for d in p.dobras]
     if p.gravacoes:
         linhas.append("SI")
         linhas += [f"  {g.face}{_n(g.x):11.2f}u{_n(g.y):10.2f}{0:11.2f}{g.altura:7.0f}r {simples(g.texto)}" for g in p.gravacoes]

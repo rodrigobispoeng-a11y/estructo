@@ -4,9 +4,10 @@
 Uma linha por registro, com os campos separados por `#` e a letra do registro no primeiro:
 
 - 0 a 9: cabeçalho (os separadores, a obra, o desenho e a data);
-- H: a peça principal do conjunto, ou a peça solta; W: a que se solda nela; A: quantas W vão em cada H; N: o arquivo NC da peça de cima.
+- H: a peça principal do conjunto, ou a peça solta; W: a que se solda nela, com o total delas nesses conjuntos; A: quantas vão em cada H; N: o arquivo NC da peça de cima.
 
-A ordem e o formato dos campos são os da página «DSTV-Export» da ajuda do Tekla Structures, com exemplos de arquivo (D-3273).
+A ordem e o formato dos campos são os da página «DSTV-Export» da ajuda do Tekla Structures, conferidos com uma lista gravada pelo Tekla
+2025 (D-3273).
 """
 from __future__ import annotations
 
@@ -52,7 +53,7 @@ def _registro(*campos) -> str:
 
 
 def _mm(v: float) -> str:
-    return f"{v:.1f}".removesuffix(".0")
+    return f"{v + 1e-9:.0f}"
 
 
 def _peca(tipo: str, p: PecaDaLista, marca: str, quantidade: int) -> list[str]:
@@ -62,21 +63,17 @@ def _peca(tipo: str, p: PecaDaLista, marca: str, quantidade: int) -> list[str]:
 
 
 def escrever(conjuntos: Iterable[ConjuntoDaLista], obra: str = "", quando: date | None = None) -> str:
-    """O texto do arquivo, com `\\n` no fim das linhas. A mesma peça em vários conjuntos tem um W só e um A em cada um."""
+    """O texto do arquivo, com `\\n` no fim das linhas. A mesma peça em vários conjuntos tem um W e um A em cada um, como na lista do Tekla."""
     dia = quando.strftime("%d%m%Y") if quando else ""
     linhas = [f"0{SEPARADOR}{VAZIO}{COMENTARIO}", _registro(1, ""), _registro(2, obra), _registro(3, *[""] * 5), _registro(4, "", ""), _registro(5, ""),
               _registro(9, "", "", obra, "", "", "", dia, "", "", "", "")]
-    escritas: set[str] = set()
     for c in conjuntos:
         linhas.append(_registro(*_peca("H", c.principal, c.marca, c.quantidade), *(f"{v / 1000 + 1e-9:.3f}" for v in c.medidas)))
         if c.principal.arquivo:
             linhas.append(_registro("N", c.principal.arquivo))
         for k, (p, n) in enumerate(c.partes, 1):
-            nova = p.marca not in escritas
-            if nova:
-                escritas.add(p.marca)
-                linhas.append(_registro(*_peca("W", p, p.marca, 1)))
+            linhas.append(_registro(*_peca("W", p, p.marca, n * c.quantidade)))
             linhas.append(_registro("A", p.marca, n, c.marca, k))
-            if nova and p.arquivo:
+            if p.arquivo:
                 linhas.append(_registro("N", p.arquivo))
     return "\n".join((*linhas, ""))

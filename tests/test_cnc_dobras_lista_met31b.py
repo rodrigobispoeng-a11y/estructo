@@ -177,6 +177,53 @@ def test_arco_que_nao_se_reconhece_nao_vira_dobras_falsas():
     assert "linhas de dobra" in cp.da_chapa("CH1", c, parte)[1][0]
 
 
+# três chapas dobradas criadas no Tekla Structures 2025 em 25/12/2026: (seção do sólido dele no plano xy, largura em z, t, furos no espaço, e do NC dele:
+# comprimento, furos da face v e linhas do bloco KA)
+CHAPAS_DO_TEKLA = {
+    "L": ([(196, 120), (204, 120), (204, 16), (201.321, 6), (194, -1.321), (184, -4), (0, -4), (0, 4), (184, 4), (190, 5.608), (194.392, 10), (196, 16)], 150, 8,
+          [(50, 0, 40, 0, 1, 18), (200, 90, 100, 1, 0, 22)], 306.85, [(50, 40, 18), (276.85, 100, 22)], ["     193.43      0.00    193.43    150.00    -90.00     12.00"]),
+    "Z": ([(290, 84), (290, 76), (166, 76), (160, 74.392), (155.608, 70), (154, 64), (154, 16), (151.321, 6), (144, -1.321), (134, -4), (0, -4), (0, 4), (134, 4),
+           (140, 5.608), (144.392, 10), (146, 16), (146, 64), (148.679, 74), (156, 81.321), (166, 84)], 150, 8, [(40, 0, 40, 0, 1, 18)], 343.70, [(40, 40, 18)],
+          ["     143.43      0.00    143.43    150.00    -90.00     12.00", "     210.27      0.00    210.27    150.00     90.00     12.00"]),
+    "O": ([(276.464, 103.536), (283.536, 96.464), (190.858, 3.787), (181.125, -2.716), (169.645, -5), (0, -5), (0, 5), (169.645, 5), (177.298, 6.522),
+           (183.787, 10.858)], 200, 10, [], 316.42, [], ["     177.50      0.00    177.50    200.00    -45.00     20.00"])}
+
+
+@pytest.mark.parametrize("nome", CHAPAS_DO_TEKLA)
+def test_chapa_dobrada_igual_a_do_tekla(nome):
+    """O mesmo lado, ângulo, raio e lugar das dobras e dos furos. O Tekla desenvolve o arco pelo raio interno (r · ângulo) e o Estructo pela
+    linha média ((r + t/2) · ângulo; D-3272): cada dobra à esquerda do ponto desloca t/2 · ângulo, e a que passa por ele, metade."""
+    secao, largura, t, furos, comprimento, furos_nc, linhas = CHAPAS_DO_TEKLA[nome]
+    a, b = [(x, y, 0.0) for x, y in secao], [(x, y, float(largura)) for x, y in secao]
+    faces = [a[::-1], b, *([a[k - 1], a[k], b[k], b[k - 1]] for k in range(len(a)))]
+    parte = pd.ParteDetalhada(pd.CHAPA, "", "KDB1", "A36", faces, [(*map(float, f[:5]), 0.0, float(f[5])) for f in furos], espessura=float(t))
+    p = _nc(parte)
+    dele = [[float(v) for v in x.split()] for x in linhas]
+
+    def na_media(x):
+        return x + sum(t / 2 * math.radians(abs(d[4])) * (0.5 if abs(d[0] - x) < 0.01 else d[0] < x) for d in dele)
+    inteira = na_media(comprimento)
+    dobras_dele = [(na_media(d[0]), d[4], d[5]) for d in dele]
+    assert p.comprimento == pytest.approx(inteira, abs=0.3) and p.medidas[0] == largura
+    meus = [(d.x1, d.angulo, d.raio) for d in p.dobras], [(f.x, f.y, f.d) for f in p.furos]
+    # a chapa pode estar lida da outra ponta ou da outra face; vista da outra face, o ângulo troca de sinal
+    iguais = []
+    for vira_x in (False, True):
+        for vira_y in (False, True):
+            s = -1 if vira_x != vira_y else 1
+            ds = sorted((inteira - x if vira_x else x, s * g, r) for x, g, r in dobras_dele)
+            fs = sorted((inteira - x if vira_x else x, largura - y if vira_y else y, d) for x, y, d in ((na_media(x), y, d) for x, y, d in furos_nc))
+            iguais.append(np.allclose(ds, sorted(meus[0]), atol=0.5) and len(fs) == len(meus[1]) and np.allclose(np.array(fs), np.array(sorted(meus[1])), atol=0.5))
+    assert any(iguais)
+
+
+def test_colunas_do_bloco_ka_como_no_tekla():
+    p = _nc(_parte(L, 8, 12, 150, facetas=16))
+    p.dobras = [nc.Dobra(193.43, 0.0, 193.43, 150.0, -90.0, 12.0)]
+    linhas = nc.escrever(p).splitlines()
+    assert linhas[linhas.index("KA") + 1] == CHAPAS_DO_TEKLA["L"][-1][0]
+
+
 def test_bloco_ka_no_arquivo_e_na_volta(tmp_path):
     p = _nc(_parte(Z, 8, 12, 150, facetas=16))
     texto = nc.escrever(p)
@@ -214,15 +261,30 @@ def test_registros_iguais_aos_da_ajuda_do_tekla():
         c = nc.simples(linha).split("#")
         if c[0] in "HW":
             c[19] = ""                                                           # a linha de produção, que é da oficina
+        if c[0] == "W":
+            c[5] = ""                                                            # 1 no exemplo da ajuda; o programa grava o total (`LISTA_DO_TEKLA`)
         return [float(v) if v.replace(".", "", 1).isdigit() else v for v in c]
     assert [campos(x) for x in linhas[7:]] == [campos(x) for x in DO_TEKLA.splitlines()]
 
 
-def test_mesma_peca_em_dois_conjuntos_tem_um_w_so():
-    p = lm.PecaDaLista("PL1", "W310", 6000, 0, "A572", 300, 8)
-    c = lm.PecaDaLista("CH1", "CH8", 100, 80, "A36", 0.5, 0.02)
-    linhas = lm.escrever([lm.ConjuntoDaLista(m, 1, p, (6000, 100, 300), ((c, n),)) for m, n in (("PL1", 2), ("PL2", 4))]).splitlines()
-    assert [x for x in linhas if x[0] in "WA"] == [next(x for x in linhas if x[0] == "W"), "A#CH1#2#PL1#1", "A#CH1#4#PL2#1"]
+# a lista que o Tekla Structures 2025 gravou, em 25/12/2026, de dois conjuntos A e um conjunto B com a mesma nervura: só os campos com sentido em
+# qualquer programa (sem o texto livre, a massa do catálogo dele e a linha de produção)
+LISTA_DO_TEKLA = """H#W250X17.9#2000##KDB4#2#A36
+W#PL12X130#270#130#KDB5#2#A36
+A#KDB5#1#KDB4
+W#PL8X80#100#80#KDB7#4#A36
+A#KDB7#2#KDB4
+H#W250X17.9#1500##KDB6#1#A36
+W#PL8X80#100#80#KDB7#1#A36
+A#KDB7#1#KDB6"""
+
+
+def test_quantidades_iguais_as_da_lista_do_tekla():
+    topo = lm.PecaDaLista("KDB5", "PL12X130", 270, 130, "A36", 3.444, 0.08, 4)
+    nervura = lm.PecaDaLista("KDB7", "PL8X80", 100, 80, "A36", 0.502, 0.019)
+    a, b = (lm.PecaDaLista(m, "W250X17.9", x, 0, "A36", 1.0, 1.0) for m, x in (("KDB4", 2000), ("KDB6", 1500)))
+    texto = lm.escrever([lm.ConjuntoDaLista("KDB4", 2, a, (2000, 101, 251), ((topo, 1), (nervura, 2))), lm.ConjuntoDaLista("KDB6", 1, b, (1500, 101, 251), ((nervura, 1),))])
+    assert ["#".join(x.split("#")[:4 if x[0] == "A" else 7]) for x in texto.splitlines()[7:]] == LISTA_DO_TEKLA.splitlines()
 
 
 @pytest.fixture(scope="module")

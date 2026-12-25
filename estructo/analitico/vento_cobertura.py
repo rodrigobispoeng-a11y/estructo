@@ -416,7 +416,7 @@ def com_vento_na_cobertura(edificio, snap: ct.AnalysisSnapshot, angulos: dict[st
                    hash=""), avisos
 
 
-# --- sucção local (MET.21e, D-3080) ---------------------------------------------------------------------------------
+# --- sucção local (MET.21e, D-3110) ---------------------------------------------------------------------------------
 def faixa_local(c: Cobertura) -> float:
     """m: a largura da faixa de sucção alta junto às bordas e à cumeeira, o menor entre h e 0,15·b (figura da Tabela 7)."""
     return min(c.h, 0.15 * c.b)

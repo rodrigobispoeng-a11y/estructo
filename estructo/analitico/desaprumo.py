@@ -289,7 +289,7 @@ VENTO_NA_PAREDE = "vento na parede"
 
 def sem_cobertura(snap: ct.AnalysisSnapshot, resultados: dict) -> tuple[ct.AnalysisSnapshot, dict]:
     """O pórtico e os resultados com os casos de vento só com o arrasto dos pisos (MET.21c2, D-3078): a pressão do telhado, quase toda
-    vertical, não é o tombamento que o γz mede, e a da parede (MET.21e, D-3081) se equilibra em cada fachada. Sem essas cargas, devolve o que recebeu. Os casos de arrasto se resolvem uma vez por
+    vertical, não é o tombamento que o γz mede, e a da parede (MET.21e, D-3111) se equilibra em cada fachada. Sem essas cargas, devolve o que recebeu. Os casos de arrasto se resolvem uma vez por
     pórtico e ficam guardados nele."""
     g = snap.__dict__.get("_sem_cobertura")
     if g is None:

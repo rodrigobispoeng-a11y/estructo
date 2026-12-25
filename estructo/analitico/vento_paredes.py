@@ -1,4 +1,4 @@
-"""Pressão do vento nas paredes do edifício metálico, ao longo dos pilares da fachada (MET.21e, D-3081). Sem Qt; kN, m.
+"""Pressão do vento nas paredes do edifício metálico, ao longo dos pilares da fachada (MET.21e, D-3111). Sem Qt; kN, m.
 
 Cada pilar da fachada leva, por metro de altura, (Ce − cpi)·q na largura até o meio dos vizinhos. O total do vento continua o do arrasto
 (Ca·q·Ae, nos nós dos pisos): cada fachada entra junto com o contrário da resultante dela nos nós dos pisos, dividido como o arrasto. O que

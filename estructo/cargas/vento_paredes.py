@@ -1,4 +1,4 @@
-"""Coeficientes de forma externos do vento nas paredes de edificação de planta retangular (MET.21e, D-3081). Sem Qt.
+"""Coeficientes de forma externos do vento nas paredes de edificação de planta retangular (MET.21e, D-3111). Sem Qt.
 
 NBR 6123:2023, Tabela 6. `a` e `b` são o maior e o menor lado da planta e `h` a altura. `ao_longo`: vento na direção do lado `a`. Entre a/b = 3/2 e
 2, interpolação linear (nota 2); acima de 4, a linha de 2 a 4."""

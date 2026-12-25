@@ -1,4 +1,4 @@
-"""Grupo «Vento na cobertura e nas paredes» da aba Vento, só no edifício metálico (MET.21c2 e MET.21e, D-3078, D-3080 e D-3081)."""
+"""Grupo «Vento na cobertura e nas paredes» da aba Vento, só no edifício metálico (MET.21c2 e MET.21e, D-3078, D-3110 e D-3111)."""
 from __future__ import annotations
 
 import copy

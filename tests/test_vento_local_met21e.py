@@ -1,4 +1,4 @@
-"""MET.21e (D-3080 e D-3081): sucção local nas terças de borda e pressão da parede ao longo dos pilares.
+"""MET.21e (D-3110 e D-3111): sucção local nas terças de borda e pressão da parede ao longo dos pilares.
 
 Oráculos: as linhas das Tabelas 6 e 7 da NBR 6123:2023 e, no galpão de 10 × 20 × 5 m da MET.21c2, área × pressão e q·L²/8 à mão."""
 import math

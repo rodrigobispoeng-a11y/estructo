@@ -67,7 +67,7 @@ class Vento:
     cobertura: bool = True
     cpi_max: float = 0.2
     cpi_min: float = -0.3
-    paredes: bool = True                            # MET.21e (D-3081): pressão da parede ao longo dos pilares, no metálico
+    paredes: bool = True                            # MET.21e (D-3111): pressão da parede ao longo dos pilares, no metálico
 
     def __post_init__(self) -> None:
         # arquivo e template guardam os casos como dicionários; campo desconhecido = TypeError (arquivo inválido)

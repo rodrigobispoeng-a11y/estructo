@@ -542,7 +542,7 @@ class Verificador:
         self._so_tracao(edificio)
 
     def _com_succao(self, de_qual: dict[str, str]) -> None:
-        """D-3080: cada combinação com vento se repete nas terças com o acréscimo da sucção local da mesma direção, com o fator do vento."""
+        """D-3110: cada combinação com vento se repete nas terças com o acréscimo da sucção local da mesma direção, com o fator do vento."""
         ordem = {c.id: k for k, c in enumerate(self._local[0].casos)} if self._local[0] is not None else {}
 
         def do_vento(c):

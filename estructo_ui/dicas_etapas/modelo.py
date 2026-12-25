@@ -70,6 +70,8 @@ DICAS = {
     "vigas.articular_trecho": 'Na janela, o fator de restrição da ponta do trecho à flexão, à flexão lateral, à torção e '
                               'à força normal (0 articulado, 1 engastado); clique perto do apoio, do lado do trecho. '
                               'Tudo vale no pórtico; na grelha só a flexão. Clicar numa articulação a retira.',
+    "vigas.ligacao_9062": 'Clique perto da ponta da viga pré-moldada: a calculadora da NBR 9062 abre com os dados dela e grava o fator '
+                          'de engaste f calculado.',
     "vigas.ligacao_pilar": 'Clique perto da ponta da viga e depois no pilar: a ponta vai até o pilar na direção do trecho.',
     "vigas.cruzamentos": "Em cada encontro de vigas sem pilar, diga qual viga apoia em qual.",
     # --- Modelo › Lajes -------------------------------------------------------------------------------------------

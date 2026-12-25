@@ -35,6 +35,8 @@ from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
 from estructo.vigas.esforcos import EsforcoViga
 from estructo.modelo import elementos as el
+from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo.ligacao_calculada import conferir_armadura
 from estructo.modelo.pre_moldado import fck_final_da_peca
 
 
@@ -58,6 +60,7 @@ class VigaProcessada:
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
     avisos: list[str] = field(default_factory=list)
+    ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
 
     @property
     def ok(self) -> bool:
@@ -72,7 +75,7 @@ class VigaProcessada:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
-                                     fissuracao=self.fissuracao)
+                                     fissuracao=self.fissuracao, ligacao=self.ligacao)
 
 
 @dataclass
@@ -84,6 +87,7 @@ class ProcessamentoGrelha:
     combinacoes: list
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
     deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
@@ -567,6 +571,10 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         return
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        if secao_peca.trabalha_como_peca(edificio, v) and lig.solidarizada(v):
+            if proc.ligacoes is None:
+                proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())
+            vp.ligacao = conferir_armadura(proc.ligacoes.get(v.id, ()), vp.entrada, vp.dimensionamento, vp.armacao.barras)          # PRE.6c
         _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
 
 
@@ -752,6 +760,21 @@ def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int |
     if not freq:
         return esforco
     return replace(esforco, diagramas=tuple(esforco.diagramas) + tuple(freq))
+
+
+def esforco_do_peso_proprio(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> EsforcoViga | None:
+    """PRE.11a (D-2925): o esforço da viga pré-moldada na montagem, sem γf: o caso do peso próprio (peça, laje e capa), que a grelha
+    resolve com a viga articulada. None sem a grelha ou sem esse caso."""
+    from estructo.analitico import combinacoes as cm
+    snap = getattr(proc, "snapshot", None)
+    if snap is None or "PP" not in proc.resultados or all(c.id != "PP" for c in snap.casos):
+        return None
+    soma = cm.CombinacaoAnalise("montagem", cb.ELU, (("PP", 1.0),))
+    try:
+        esforco = lt.esforco_do_solver(snap, proc.resultados, [soma], viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    except (lt.ErroLeitura, ValueError, KeyError):
+        return None
+    return esf.em_verdadeira_grandeza(esforco, 1.0 / math.cos(vp.entrada.inclinacao)) if vp.entrada.inclinacao else esforco
 
 
 def _fissuracao(projeto, edificio, viga, vp: VigaProcessada, esforco: EsforcoViga | None = None) -> None:

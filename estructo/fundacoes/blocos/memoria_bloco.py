@@ -18,6 +18,7 @@ import math
 
 from estructo import memoria as me
 from estructo.avisos import ERRO
+from estructo.memoria_enxuta import combinacoes_curtas
 
 KN_POR_TF = 9.80665
 NORMA = "NBR 6118:2023"
@@ -66,7 +67,7 @@ def _dados(edificio, item) -> me.Secao:
               else f"fck = {_br(b.fck)} MPa; fyk = {_br(b.fyk, 1)} MPa (classe em kgf/cm² × 0,0980665, D-2430)"),
              ("Cobrimento nominal", f"{_br(b.cobrimento * 100, 1)} cm"),
              ("Método", item.metodo),
-             ("Combinações", ", ".join(c.nome for c in item.combinacoes) or "—")]
+             ("Combinações", combinacoes_curtas(", ".join(c.nome for c in item.combinacoes)) or "—")]
     blocos = [me.ChaveValor(pares)]
     if item.flexivel is not None:
         blocos.append(me.Aviso("Bloco flexível (D-211): dimensionado pelo modelo sólido sobre as molas das estacas; a "

@@ -235,6 +235,7 @@ def test_momento_levado_ao_pilar_e_o_da_mola_do_centroide():
     assert m[1] == pytest.approx(k * ry, rel=1e-5, abs=1e-6)
 
 
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")    # a linha extra na outra direção (não existe no TQS)
 def test_linha_sobre_a_face_do_pilar_sem_viga_para_no_pilar_como_o_tqs():
     """K.3d5b (D-1070; .GRE do Piso 1 do EST-TESTE-VALIDACAO no TQS V26, P8 30 × 30 em (10; 5) com a linha x = 10,15
     sobre a face): a linha da malha que corre sobre a face do pilar sem viga no meio da laje conta como linha que o

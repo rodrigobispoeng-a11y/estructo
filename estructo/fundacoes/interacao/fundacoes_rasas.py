@@ -134,7 +134,7 @@ def _da_sapata(projeto, edificio, pav, s, combs, acoes, tipos, alavancas, furos,
         cargas[c.nome] = (r.N + aterro * f + alavancas[c.nome].get(s.id, 0.0), *((0.0, 0.0) if s.id in divisas else (r.My, -r.Mx)))
     if not any(p in d for d in acoes.values() for p in s.pilares):
         raise ValueError("nenhum pilar com carga do pórtico")
-    solo = bases.solo(base, furos, criterio)
+    solo = bases.solo(base, furos, *perfis.da_fundacao(s, criterio))
     fora = [c.nome for c in combs if c.finalidade == CARACTERISTICA for n, mx, my in [cargas[c.nome]]
             if n <= 0.0 or max(abs(mx) / bx, abs(my) / by) >= n / 2.0]
     if fora:
@@ -159,7 +159,7 @@ def _da_corrida(edificio, pav, s, combs, peso: float, cota: float, contorno, fur
         base = bases.Base(s.nome, x, y, cota, comprimento, largura,
                           math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])))
         n = q * comprimento + peso * comprimento / total
-        solo = bases.solo(base, furos, criterio)
+        solo = bases.solo(base, furos, *perfis.da_fundacao(s, criterio))
         saida.append(Apoio(s.id, s.nome, SAPATA, pav.id, base, solo, {c.nome: (n, 0.0, 0.0) for c in combs}, contorno, avisos=avisos + solo.avisos))
     return saida
 
@@ -233,8 +233,9 @@ def _estacas_do_radier(projeto, edificio, pav, laje, z: float, snap, resultados,
         cargas = _da_grelha({c: np.array([e.na_cabeca(xyz, r.deslocamentos[n.id])[4]]) for c, r in resultados.items()}, combs)
         cabeca, fonte = z - float(laje.rebaixo) - float(laje.espessura) + dada.embutimento, None
         try:
-            fonte, avisos = fonte_no_ponto(furos, (e.x, e.y), criterio, cabeca, TIPO_DO_NOME[str(tipo)], e.diametro, dada.comprimento or float(padrao_l),
-                                       par=padrao.parametros(e.diametro))
+            regra, furo = perfis.da_fundacao(dada, criterio)
+            fonte, avisos = fonte_no_ponto(furos, (e.x, e.y), regra, cabeca, TIPO_DO_NOME[str(tipo)], e.diametro, dada.comprimento or float(padrao_l),
+                                       par=padrao.parametros(e.diametro), sondagem=furo)
             faltas += [f"{e.nome}: {a}" for a in avisos]
         except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
             faltas.append(f"a carga da estaca {e.nome} entra na bacia como se fosse no solo debaixo do radier ({erro if furos else 'sem sondagem'})")

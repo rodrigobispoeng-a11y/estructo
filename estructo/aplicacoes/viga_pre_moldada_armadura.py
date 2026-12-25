@@ -8,9 +8,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from estructo.geometria import secoes_pecas as sp
+from estructo.geometria.secao_composta import faixas_da_capa
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
 from estructo.vigas import els
+from estructo.vigas import peca_etapas as pe
 from estructo.vigas import peca_unica as pv
 from estructo.vigas.armacao import perna_minima
 from estructo.vigas.esforcos import ELS_FREQ, ELU
@@ -62,14 +64,20 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios) -> PecaArmada:
         raise pv.PecaNaoCoberta("viga protendida")
     if vp.esforco is None or not vp.esforco.do_tipo(ELU):
         raise pv.PecaNaoCoberta("sem esforços: processe o edifício")
-    for tem, motivo in ((viga.excecoes, "repetição com medidas próprias"), (peca.com_capa, "peça com capa: falta verificar a "
-                        "montagem e a ligação com a capa"), (peca.dobras, "peça que não é reta"), (peca.furos, "peça com furos"),
+    for tem, motivo in ((viga.excecoes, "repetição com medidas próprias"), (peca.dobras, "peça que não é reta"), (peca.furos, "peça com furos"),
                         (peca.no_eixo is None, "peça que passa sobre o apoio ou tem ponta livre"),
                         (getattr(vp.entrada, "inclinacao", 0.0), "viga inclinada")):
         if tem:
             raise pv.PecaNaoCoberta(motivo)
-    armada = pv.armar(dados_da_peca(projeto, edificio, viga, peca, vp.esforco,
-                                    pr.esforco_de_servico(proc, viga.id, vp, 1), criterios))
+    dados = dados_da_peca(projeto, edificio, viga, peca, vp.esforco, pr.esforco_de_servico(proc, viga.id, vp, 1), criterios,
+                          pr.esforco_do_peso_proprio(proc, viga.id, vp, 1))
+    if peca.com_capa:
+        # PRE.11a (D-2925): com engaste, falta a armadura negativa da capa; ela ainda sai no detalhe por viga
+        if _momento_na_ligacao(peca, vp.esforco) > 0.05 * max((max(m) for _x, m, _v in dados.elu), default=0.0):
+            raise pv.PecaNaoCoberta("a ligação leva momento, e a armadura negativa da capa ainda não sai com a peça")
+        if not dados.montagem:
+            raise pv.PecaNaoCoberta("sem o caso do peso próprio, a peça sozinha na montagem não se verifica")
+    armada = pv.armar(dados)
     livre = min(d[1] if d else armada.dados.secao.h for d in peca.dentes) - 2 * armada.dados.cobrimento
     if perna_minima(armada.cima.phi) > livre * 100.0:
         raise pv.PecaNaoAtende("a dobra das barras de cima não cabe na altura da ponta")
@@ -95,7 +103,7 @@ def corpo(peca):
     return maior
 
 
-def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=()) -> pv.DadosViga:
+def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=(), montagem=None) -> pv.DadosViga:
     from estructo.vigas import processamento as pr
     x0, sa, sb = peca.no_eixo
     meio = corpo(peca)
@@ -123,7 +131,20 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=())
         c("alca_viga") * peca.comprimento, concreto.fck, pm.fck_da_fase(edificio, "viga", pm.SAQUE, criterios),
         pm.cobrimento_da_peca(edificio, "viga") / 1000.0, c("dinamico"), c("gama_f"), c("ponta_gama_n"),
         c("hd_apoio"), c("estribo_dente"), els.CAA[caa], brita=pr.parametros_armacao(projeto, edificio, viga).brita,
-        torcao=torcao, pontas_pela_norma=bool(c("ponta_pela_norma")))
+        torcao=torcao, pontas_pela_norma=bool(c("ponta_pela_norma")),
+        fck_levantamento=pm.fck_da_fase(edificio, "viga", pm.LEVANTAMENTO, criterios),
+        montagem=pv.biapoiados(montagem.do_tipo(ELU), x0, sa, sb) if montagem is not None else [],
+        gama_montagem=c("gama_f_montagem"), capa=_capa(edificio, viga, meio))
+
+
+def _capa(edificio, viga, trecho) -> pe.Capa | None:
+    """A capa sobre o corpo da peça, nas coordenadas da seção dela, com o concreto do pavimento."""
+    faixas = faixas_da_capa(viga, trecho.poligono)
+    if not faixas:
+        return None
+    u, v = (min(p[k] for p in trecho.poligono) for k in (0, 1))
+    pav = next(p for p in edificio.pavimentos if any(x.id == viga.id for x in p.vigas))
+    return pe.Capa(tuple((a - u, b - u, c - v, d - v) for a, b, c, d in faixas), float(edificio.fck_do_pavimento(pav)))
 
 
 def assinatura(p: PecaArmada) -> tuple:
@@ -135,7 +156,7 @@ def assinatura(p: PecaArmada) -> tuple:
 
     def verticais(x):
         return None if x is None else (x.quantidade, x.phi, round(x.s0, 3), round(x.s1, 3))
-    return (p.peca.forma, c.fck, c.fck_saque, c.cobrimento, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
+    return (p.peca.forma, c.capa, c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
             tuple((f.quantidade, f.espacamento_cm, round(f.largura, 3)) for f in a.faixas),
             tuple((m.onde, m.phi, m.espacamento_cm) for m in a.mesas),
             tuple((laco(x.tirante), laco(x.costura), laco(x.adicionais), verticais(x.suspensao), verticais(x.estribos))

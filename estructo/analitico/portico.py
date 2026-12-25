@@ -39,6 +39,7 @@ from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
+from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
@@ -1706,6 +1707,7 @@ class _Gerador:
         apoios = sorted({(e.s0 + e.s1) / 2 for _k, _i, _f, ea, eb in criadas for e in (ea, eb) if apoio(e)})
         comprimento = max(self.barras[k].origem[0].intervalo[1] for k, *_r in criadas)
         intervalos = [(k, *self.barras[k].origem[0].intervalo) for k, *_r in criadas]
+        fck_da_peca = fck_final_da_peca(self.ed, v, "Viga")
         for a in arts:
             s, lado = float(a.get("s", 0.0)), a.get("lado", "inicio")
             k = lig.barra_da_ponta(intervalos, a) if "face" in a else articulacao.barra_da_ponta(intervalos, s, lado)
@@ -1722,6 +1724,8 @@ class _Gerador:
             campos = {}
             if articulacao.articulada(a):
                 campos[campo] = (*(ct.arred(f) for f in articulacao.fatores(a)), ct.arred(max(vao, 1e-3)))
+            if a.get(lig.CALCULADA) and (mudou := calculada.fator_velho(a, arts, self.secoes[self.barras[k].secao_id], vao, fck_da_peca)):
+                self.aviso("K2-LIGACAO-VELHA", f"{v.nome}: {mudou}", v.id)                    # PRE.6c
             if a.get(lig.ROTULA_NO_PESO) and articulacao.fatores(a)[0] > 0.0:        # PRE.6a: livre só no peso próprio
                 campos["rotula_caso_i" if lado == "inicio" else "rotula_caso_j"] = True
             self.barras[k] = replace(self.barras[k], **campos)

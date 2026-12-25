@@ -8,7 +8,11 @@ de 3,00 m abaixo e outro acima; pilares C30 e laje C35.
 Oráculo (à mão, com Σ = 2/3,00):
 - P1 da D-183 com Capo = 0,40 e Leqv = Lapo = 0,65: I = 0,75·0,65·0,40³/12·Σ/1,1·Ecs(C30)/Ecs(C35), com
   Ecs = αi·5600·√fck, αi = 0,8 + 0,2·fck/80 (NBR 6118:2023 8.2.8): 26 838 e 29 403 MPa; J = 1,4·I;
-- giros transversais 4·E·(0,40·0,65³/12)·Σ, do TQS 78 950 tf·m/rad = 4 × 1,1 × 29 403 MPa × 0,0091542 × 2/3."""
+- giros transversais 4·E·(0,40·0,65³/12)·Σ, do TQS 78 950 tf·m/rad = 4 × 1,1 × 29 403 MPa × 0,0091542 × 2/3.
+
+VI.11e6c (24/12/2026): a mola k dos giros transversais está nas duas pontas da ligação, medido no giro relativo do
+EST-OP-LAJES-PUN (D-2593); o k do oráculo é o mesmo, e a barra de 0,10 m tem E·I/L = k/2. A comparação com os momentos do
+TQS está em `test_puncao_pelo_portico_d2739`."""
 import math
 
 import pytest
@@ -74,9 +78,10 @@ def test_uma_ligacao_por_planta_com_a_rigidez_do_pilar():
     assert _elos_no_centro(vi, nos) == {b.no_i}
     assert b.no_j != b.no_i and any(o.motivo == "pilar" for o in nos[b.no_j].origem)
     off = {o.id: o.vetor for o in vi.offsets}
-    pi, pj = off[b.offset_i], off[b.offset_j]
-    comp = math.dist(pi, pj)
-    assert math.hypot(*pj) == pytest.approx(0.10, abs=1e-6)
+    pj = off[b.offset_j]
+    comp = math.hypot(*pj)
+    assert b.offset_i is None                                          # sai do centro; só a ponta do pilar volta a ele
+    assert comp == pytest.approx(0.10, abs=1e-6)
     s = {x.id: x for x in vi.secoes}[b.secao_id]
     mat = {x.id: x for x in vi.materiais}[b.material_id]
     e, g = (mat.fator_e * x for x in ss.modulos(mat.fck))
@@ -84,8 +89,9 @@ def test_uma_ligacao_por_planta_com_a_rigidez_do_pilar():
     assert g * s.j / comp == pytest.approx(1.1 * E35 * 1e3 / 2.4 * 1.4 * inercia / 0.10, rel=1e-4)
     k = 4.0 * 1.1 * E35 * 1e3 * 0.40 * 0.65 ** 3 / 12.0 * SOMA
     assert k == pytest.approx(789500.0, rel=1e-3)                      # campo do .GRE do TQS, 1 tf = 10 kN
-    assert e * s.iy / comp == pytest.approx(k, rel=1e-4)
-    assert e * s.iz / comp == pytest.approx(k, rel=1e-4)
+    # k em cada ponta, em série com a barra rígida: θ = (Mi + Mj)/k; na barra uniforme, θ = (Mi + Mj)/2·L/(E·I)
+    assert e * s.iy / comp == pytest.approx(k / 2.0, rel=1e-4)
+    assert e * s.iz / comp == pytest.approx(k / 2.0, rel=1e-4)
 
 
 def test_ligacao_perpendicular_ao_rigido_da_ultima_linha_y():
@@ -106,10 +112,16 @@ def test_fora_da_regra_as_faces_seguem_rigidas_ao_pilar(caso):
     assert all(any(o.motivo == "pilar" for o in nos[n].origem) for n in _elos_no_centro(vi, nos))
 
 
-def test_lado_maior_em_x_avisa_a_hipotese():
-    avisos = [[d for d in _vi(lados=lados)[0].diagnosticos if d.codigo == "VI-LAJE-LISA-HIPOTESE"]
-              for lados in ((0.40, 0.65), (0.65, 0.40))]
-    assert [len(a) for a in avisos] == [0, 2]
+@pytest.mark.parametrize("lados", [(0.40, 0.65), (0.65, 0.40)])
+def test_inercia_transversal_e_x_y3_com_qualquer_lado_maior(lados):
+    """VI.11e6c: a hipótese do lado maior em x (D-2593) foi medida: P9 (60 × 30) e P10 (60 × 40), além do P2 (40 × 60), do
+    EST-OP-LAJES-PUN dão I = x·y³/12 nos dois casos."""
+    vi, nos = _vi(lados=lados)
+    b = next(b for b in _ligacoes(vi) if abs(nos[b.no_i].z - 3.0) < 1e-6)
+    s, mat = {x.id: x for x in vi.secoes}[b.secao_id], {x.id: x for x in vi.materiais}[b.material_id]
+    k = 4.0 * 1.1 * E35 * 1e3 * lados[0] * lados[1] ** 3 / 12.0 * SOMA
+    assert mat.fator_e * ss.modulos(mat.fck)[0] * s.iy / 0.10 == pytest.approx(k / 2.0, rel=1e-4)
+    assert not [d for d in vi.diagnosticos if d.codigo == "VI-LAJE-LISA-HIPOTESE"]
 
 
 def test_carga_perto_do_topo_acha_o_lance_e_nao_o_no_da_laje():

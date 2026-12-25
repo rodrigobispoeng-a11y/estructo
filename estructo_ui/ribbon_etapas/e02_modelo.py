@@ -117,6 +117,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                  _p("vigas.articular_trecho", "Articular um trecho", "articular_trecho",
                                     palavras=("articulação em trecho", "vinculação de trecho", "engaste parcial",
                                               "flexão", "torção", "translação")),
+                                 _p("vigas.ligacao_9062", "Ligação pré-moldada", "ligacao_9062",
+                                    palavras=("NBR 9062", "αR", "semirrígida", "engaste parcial", "fator de engaste", "calculadora")),
                                  _p("vigas.ligacao_pilar", "Ligação forçada com pilar", "ligacao_pilar"),
                                  _p("vigas.cruzamentos", "Definir cruzamentos", "cruzamentos"))),
         _grupo_editar_elementos(),

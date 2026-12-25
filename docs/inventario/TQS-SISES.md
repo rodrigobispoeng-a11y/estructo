@@ -59,3 +59,12 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 2. Escolher o edifício pelo arquivo de comandos e abrir o programa, que inicia na pasta do SISEs.
 3. Mandar os comandos do menu por mensagem do Windows à janela principal e fechar as caixas dos editores do mesmo modo.
 4. Sondagem de versão antiga: abrir e salvar no editor. Arquivo auxiliar vazio (`SDELTA.DAT`) derruba os editores: apagar.
+
+## No Estructo (SE.7b)
+
+A aba «Fundações e solo» da janela da interação reúne o que no SISEs fica nos editores de sapatas, estacas, tubulões e sondagens: a lista das fundações, a sondagem de
+cada uma (D-2890) e a linha das tabelas de coeficientes por camada (D-2891).
+
+SE.7e: como no editor de sondagens do SISEs, a camada tem linhas separadas para sapatas, tubulões e estacas; nas estacas, também o solo de Aoki e Velloso, que
+muda a capacidade de carga (D-2892). O que o SISEs tem a mais no mesmo painel: atrito, coesão e peso específico da camada para Terzaghi e Vesic, os outros
+métodos de capacidade de carga das estacas e a mola horizontal própria da sapata.

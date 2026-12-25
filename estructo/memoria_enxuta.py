@@ -217,5 +217,20 @@ def pendencias_juntas(pendencias, elementos) -> list[str]:
     pares = []
     for p in pendencias:
         nome = next((n for n in nomes if p.startswith(f"{n}: ")), "")
-        pares.append((nome, p[len(nome) + 2:] if nome else p))
+        texto = p[len(nome) + 2:].removeprefix(f"{nome.split()[-1]}: ") if nome else p      # «Punção P1: P1: X»
+        pares.append((nome, texto))
     return [f"{_lista(quais)}: {t}" if quais != [""] else t for quais, t in juntar_por_texto(pares)]
+
+
+def hipoteses_uma_vez(textos: list[str], elemento: str, numero: str, vistas: dict[str, str]) -> list[str]:
+    """RE.2: hipótese ou pendência idêntica (valores inclusive) à de um elemento anterior vira «Iguais às do item 4.1 (2)».
+    `vistas`: texto sem o nome do elemento → número do item em que saiu por extenso; é preenchido aqui."""
+    nome = elemento.split()[-1] if elemento else ""
+    saida, iguais = [], {}
+    for t in textos:
+        chave = t.removeprefix(f"{nome}: ") if nome else t
+        if vistas.setdefault(chave, numero) == numero:
+            saida.append(t)
+        else:
+            iguais[vistas[chave]] = iguais.get(vistas[chave], 0) + 1
+    return saida + [f"{'Igual à' if n == 1 else 'Iguais às'} do item {item} ({n})." for item, n in iguais.items()]

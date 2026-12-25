@@ -1,4 +1,4 @@
-# 25/12/2026 17h00 UTC — MET.22d: perspectivas com a geometria exata
+## 25/12/2026 17h00 UTC — MET.22d: perspectivas com a geometria exata
 
 **Pedido do Eng. Rodrigo:** «O 3D gerado não está com geometria realista. Há linhas ausentes. Ela deve representar exatamente a geometria modelada».
 

@@ -102,7 +102,7 @@ class Modelo:
         self.rest = {}
         k, n = bloco("RESTRICOES")
         for s in L[k:k + n]:
-            self.rest[int(s[:5])] = (s[5:11], [float(v) for v in s[11:].split()[2:]])
+            self.rest[int(s[:5])] = (s[5:11], [float(v) for v in re.findall(r"[-+]?\d*\.\d*(?:E[-+]\d+)?", s[11:])])
         self.casos = self._ler_casos(L)
 
     def _ler_casos(self, L):

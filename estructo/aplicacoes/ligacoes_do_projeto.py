@@ -23,6 +23,7 @@ from estructo.modelo import pecas_soldadas as ps
 
 IGUAL = 0.05                     # kN e kN·m: diferença de esforço que não pede cálculo novo
 DO_NO = 1.5                      # m, do nó à ligação dele
+SEM_CARGA = (0.0,) * 6
 SEM_ESFORCO = 0.5                # kN e kN·m: abaixo disto não há o que dimensionar
 
 
@@ -86,7 +87,8 @@ def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     meus = {tuple(q.pecas) for q in x.lugares}
     dela = lambda pares: {frozenset(((a.pecas, i), (b.pecas, j))) for (a, i), (b, j) in pares if a.pecas in meus or b.pecas in meus}  # noqa: E731
     na_conta = {q for q in dela(lp.opostas(leitura.lugares)) if all(pecas in meus for pecas, _k in q)}
-    return bool(na_conta and "outra" not in x.entrada or dela(lp.opostas(leitura.lugares, lp.MESMO_PAINEL)) - na_conta)
+    so_uma = "outra" not in x.entrada or x.origem != lgp.DO_PORTICO and not any(map(any, gd.casos_da_outra(x.entrada).values()))
+    return bool(na_conta and so_uma or dela(lp.opostas(leitura.lugares, lp.MESMO_PAINEL, todas=True)) - na_conta)
 
 
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
@@ -96,7 +98,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], perfil: str, aco: str) -> 
     demandas = [leitura.demanda(x) for x in lugares]
     if not demandas or any(d is None or not len(d) for d in demandas):
         return {}, {}
-    nomes = nomes_dos_lugares(leitura.edificio, [x.pecas for x in lugares])
+    nomes = lp.titulos(nomes_dos_lugares(leitura.edificio, [x.pecas for x in lugares]))        # uma viga e uma barra podem ter o mesmo nome
     if max(float(np.abs(d.valores).max()) for d in demandas) < SEM_ESFORCO:
         return {}, {}
     rd, por_nome, nome = lp.resistencias(perfil, buscar_aco(aco).fy), dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
@@ -136,7 +138,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str) -> tuple[dict
                    (0.0, 0.0, -60.0, 0.0, 0.0 if tipo == lt.CHAPA_SIMPLES else 60.0, 0.0)}
     entrada = gd.guardar(p, vao=vao_do_grupo(leitura, lugares))
     if lp.opostas(lugares):
-        gd.por_a_outra(entrada, outro or p.casos)
+        gd.por_a_outra(entrada, outro or {c: SEM_CARGA for c in p.casos})      # a de exemplo vai sem carga: o momento dela aliviaria o painel
     return entrada, origem
 
 
@@ -203,7 +205,10 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
         return z
     todos = leitura.por_pecas()
     principal = z.entrada["pilar" if z.no == lgp.BASE else "viga"]
-    quais = novos if x.origem == lgp.DIGITADOS else [tuple(q.pecas) for q in z.lugares]
+    quais = [tuple(q.pecas) for q in z.lugares]
+    if x.origem == lgp.DIGITADOS:                    # os que entram, com as vigas opostas a eles que já estavam na ligação
+        pares = [{a.pecas, b.pecas} for (a, _i), (b, _j) in lp.opostas([todos[q] for q in quais])]
+        quais = [q for q in quais if q in novos or any(q in p and p & set(novos) for p in pares)]
     casos, outro = _casos(leitura, [todos[q] for q in quais], principal["perfil"], principal["aco"])
     if not casos:
         raise lm.LigacaoInvalida(f"{x.nome}: não li no pórtico os esforços dos nós que entram")
@@ -213,7 +218,7 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
 
 
 def _somar_casos(entrada: dict, casos: dict, outro: dict) -> None:
-    zero, dela = (0.0,) * 6, dict(gd.casos_da_outra(entrada))
+    zero, dela = SEM_CARGA, dict(gd.casos_da_outra(entrada))
     junto = lambda nome, v, o: tuple(round(float(c), 3) for c in (*v, *o.get(nome, zero)))  # noqa: E731
     ja = {junto(nome, v, dela) for nome, v in entrada["casos"].items()}
     for nome, v in casos.items():
@@ -225,6 +230,18 @@ def _somar_casos(entrada: dict, casos: dict, outro: dict) -> None:
         entrada["casos"][titulo] = list(v)
         dela[titulo] = list(outro.get(nome, zero))
     gd.por_a_outra(entrada, dela if outro or "outra" in entrada else {})
+
+
+def com_a_oposta(leitura: Leitura, x: lgp.LigacaoDeProjeto, casos: dict) -> tuple[dict, dict]:
+    """(casos, os da viga oposta em cada um), para pôr a outra viga na conta de uma ligação aberta com `casos`: os que `x` já guarda; no caso que ela
+    não tem, a oposta vai sem carga e entram também os que governam no pórtico."""
+    ja = gd.casos_da_outra(x.entrada)
+    entrada = {**copy.deepcopy(x.entrada), "casos": {k: list(v) for k, v in casos.items()}}
+    gd.por_a_outra(entrada, {k: ja.get(k, SEM_CARGA) for k in casos})
+    todos = leitura.por_pecas()
+    if not set(casos) <= set(ja) and leitura.esforcos is not None and all(tuple(q.pecas) in todos for q in x.lugares):
+        _somar_casos(entrada, *_casos(leitura, [todos[tuple(q.pecas)] for q in x.lugares], entrada["viga"]["perfil"], entrada["viga"]["aco"]))
+    return entrada["casos"], gd.casos_da_outra(entrada)
 
 
 def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.LigacaoDeProjeto:
@@ -269,7 +286,10 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
         if perfil and entrada.get(chave):
             entrada[chave] = {**entrada[chave], "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}
     if "outra" in entrada:                           # com os mesmos perfis; e sai com o último par de vigas opostas
-        gd.por_a_outra(entrada, gd.casos_da_outra(entrada) if tem_as_duas(leitura, y) else {})
+        dela = copy.deepcopy(gd.casos_da_outra(entrada))
+        gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
+        if "outra" not in entrada:                   # a viga que fica pode ser qualquer das duas: os esforços da oposta viram casos dela
+            _somar_casos(entrada, {k: v for k, v in dela.items() if any(v)}, {})
     if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
         principal = entrada["pilar" if y.no == lgp.BASE else "viga"]
         casos, outro = _casos(leitura, lugares, principal["perfil"], principal["aco"])

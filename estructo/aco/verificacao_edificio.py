@@ -38,6 +38,7 @@ SEM_TRAVAR = bm.PASSAM
 COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", *bm.FECHAMENTO)
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
+LOCAL = " com sucção local"                    # no nome da combinação, só nas peças das telhas
 PILAR_TRELICADO = "Pilar treliçado"
 CURTO = 0.01                                 # m: a resistência do banzo sem flambagem da barra
 SEGURA = 0.3                                 # cosseno: a barra da alma a menos disto do eixo da seção não segura a flambagem nele
@@ -709,11 +710,11 @@ class Verificador:
             return next(((n, f) for n, f in c.parcelas if n in de_qual and f > 0.0), None)
         com = [(k, c, *do_vento(c)) for k, c in enumerate(self.ultimas) if do_vento(c)]
         self._repetidas = np.array([k for k, *_ in com], dtype=int)
-        self._nomes_locais = [f"{c.nome} com sucção local" for _k, c, _n, _f in com]
+        self._nomes_locais = [f"{c.nome}{LOCAL}" for _k, c, _n, _f in com]
         self._fatores_locais = np.zeros((len(com), len(ordem)))
         for i, (_k, _c, n, f) in enumerate(com):
             self._fatores_locais[i, ordem[de_qual[n]]] = f
-        self._raras_locais = [replace(c, nome=f"{c.nome} com sucção local", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
+        self._raras_locais = [replace(c, nome=f"{c.nome}{LOCAL}", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
 
     def _nomes_da(self, k: int) -> list[str]:

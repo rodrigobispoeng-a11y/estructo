@@ -188,6 +188,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
         self._no_outro = False                                # se os campos são os da viga do outro lado
+        self.casos_da_oposta = None                           # na ligação do projeto, quem sabe os esforços da outra viga: casos → (casos, os dela)
         self.mesmo_detalhe = False                            # MET.29b: na ligação do projeto só os esforços mudam de um lado para o outro
 
         entrada = self._montar_entrada()
@@ -907,6 +908,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             if sim:
                 p = lt.sugerir_outra(self._deste_lado())
                 self._la, self._casos_la = p.outra, list(p.casos.values())
+                if self.casos_da_oposta is not None:
+                    self.escrever_casos_dos_lados(*self.casos_da_oposta(p.casos))
                 self._escrever(replace(p, outra=None))
             else:
                 if self._no_outro:
@@ -1156,7 +1159,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         return (dela, casos) if self._no_outro else (casos, dela)
 
     def escrever_casos_dos_lados(self, casos: dict, da_outra: dict) -> None:
-        """Só os esforços; a viga do outro lado já tem de estar ligada quando há `da_outra`."""
+        """Só os esforços, sem mexer no detalhe. Com o mesmo detalhe dos dois lados, a outra viga entra ou sai da conta com `da_outra`."""
+        if self.mesmo_detalhe and bool(da_outra) != self._dois():
+            self._la, self._no_outro = self._deste_lado() if da_outra else None, False
+            self._marcar_dois_lados(bool(da_outra))
+            self._marcar_lado(False)
+            self._mostrar_campos_do_tipo()
         if self._no_outro:
             casos, da_outra = da_outra, casos
         self.escrever_casos(casos)

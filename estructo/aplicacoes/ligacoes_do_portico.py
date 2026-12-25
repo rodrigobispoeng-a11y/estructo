@@ -7,7 +7,7 @@ Os grupos juntam os lugares de mesmos perfis cujos esforços ficam perto da envo
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -174,8 +174,9 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
     return Lugar((i, j), "" if motivo else lgp.EMENDA, _t(ms[0].o), (a, ""), tuple(_ponta(j, m.o, m.X, m.Z) for m in ms), motivo)
 
 
-def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL) -> list[tuple[tuple[Lugar, int], tuple[Lugar, int]]]:
-    """Os pares de ocorrências (lugar, qual ponta) que chegam ao mesmo pilar em mesas opostas, com os eixos a menos de `desnivel` um do outro (D-3262)."""
+def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False) -> list[tuple[tuple[Lugar, int], tuple[Lugar, int]]]:
+    """Os pares de ocorrências (lugar, qual ponta) que chegam ao mesmo pilar em mesas opostas, com os eixos a menos de `desnivel` um do outro (D-3262). Cada ponta
+    faz par com a mais próxima e uma vez só; com `todas`, com cada uma das que estão perto."""
     no_pilar: dict[str, list] = defaultdict(list)
     for x in dos:
         if x.no == lgp.MESA:
@@ -187,7 +188,9 @@ def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL) -> list[tuple[tuple
             x, k = livres.pop(0)
             p = x.pontas[k]
             perto = [(abs(p.o[2] - y.pontas[j].o[2]), i) for i, (y, j) in enumerate(livres) if sum(c * d for c, d in zip(p.X, y.pontas[j].X)) < -0.9]
-            if perto and min(perto)[0] < desnivel:
+            if todas:
+                pares += [((x, k), livres[i]) for dz, i in perto if dz < desnivel]
+            elif perto and min(perto)[0] < desnivel:
                 pares.append(((x, k), livres.pop(min(perto)[1])))
     return pares
 
@@ -300,7 +303,7 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     for k in achados:
         if not any(_cobre(u[q], u[k], minimo) for q in ficam):
             ficam.append(k)
-    return dict(zip(_titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
+    return dict(zip(titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
 
 
 def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, minimo: float = 0.005) -> tuple[dict[str, tuple], dict[str, tuple]]:
@@ -308,18 +311,18 @@ def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, mi
     ponta)) opostas. Além do que carrega cada lado, entra o que carrega o painel da alma do pilar: a diferença entre os momentos, porque X de cada
     viga sai do nó e momentos iguais se equilibram (D-3262). A ponta sem par vai com a oposta descarregada."""
     linhas: list[tuple[str, str, np.ndarray, np.ndarray]] = []
-    por_ponta = {}
+    por_ponta: dict[tuple, dict[tuple[str, int], np.ndarray]] = {}
     for lugar, d in demandas.items():
+        vezes = Counter()
         for nome, v, k in zip(d.nomes, d.valores, d.ponta if d.ponta is not None else [0] * len(d)):
-            por_ponta.setdefault((lugar, int(k)), {})[nome] = v
+            por_ponta.setdefault((lugar, int(k)), {})[nome, vezes[nome, int(k)]] = v         # a peça de pilar treliçado repete as combinações
+            vezes[nome, int(k)] += 1
     com_par = set()
     for a, b in pares:
         um, outro = por_ponta.get(a, {}), por_ponta.get(b, {})
-        if um.keys() != outro.keys():
-            raise ValueError("as duas vigas do nó não têm as mesmas combinações")
         com_par |= {a, b}
-        linhas += [(nome, a[0] if a[0] == b[0] else f"{a[0]} e {b[0]}", v, outro[nome]) for nome, v in um.items()]
-    linhas += [(nome, a[0], v, np.zeros(6)) for a, dela in por_ponta.items() if a not in com_par for nome, v in dela.items()]
+        linhas += [(q[0], a[0] if a[0] == b[0] else f"{a[0]} e {b[0]}", _na_combinacao(um, *q), _na_combinacao(outro, *q)) for q in {**um, **outro}]
+    linhas += [(nome, a[0], v, np.zeros(6)) for a, dela in por_ponta.items() if a not in com_par for (nome, _vez), v in dela.items()]
     if not linhas:
         return {}, {}
     va, vb = (np.array([x[k] for x in linhas]) for k in (2, 3))
@@ -335,8 +338,14 @@ def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, mi
     for k in achados:
         if not any(cobre(q, k) for q in ficam):
             ficam.append(k)
-    titulos = _titulos([linhas[k][0] if len(demandas) == 1 else f"{linhas[k][0]}, {linhas[k][1]}" for k in ficam])
-    return dict(zip(titulos, map(_caso, va[ficam]))), dict(zip(titulos, map(_caso, vb[ficam])))
+    nomes = titulos([linhas[k][0] if len(demandas) == 1 else f"{linhas[k][0]}, {linhas[k][1]}" for k in ficam])
+    return dict(zip(nomes, map(_caso, va[ficam]))), dict(zip(nomes, map(_caso, vb[ficam])))
+
+
+def _na_combinacao(dela: dict, nome: str, vez: int) -> np.ndarray:
+    """Os esforços na combinação `nome`; a peça que não recebe a sucção local fica com os da mesma combinação sem ela."""
+    base = nome.removesuffix(ve.LOCAL)
+    return next(dela[q] for q in ((nome, vez), (nome, 0), (base, vez), (base, 0)) if q in dela)
 
 
 def _relativos(v: np.ndarray, rd: np.ndarray) -> np.ndarray:
@@ -347,7 +356,7 @@ def _caso(v) -> tuple[float, ...]:
     return tuple(round(float(x), 3) + 0.0 for x in v)
 
 
-def _titulos(bases: list[str]) -> list[str]:
+def titulos(bases: list[str]) -> list[str]:
     """Os nomes, com (2), (3)… nos repetidos."""
     feitos: list[str] = []
     for base in bases:

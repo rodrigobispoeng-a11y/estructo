@@ -45,7 +45,7 @@ class LigacaoVinculada(QObject):
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
-        c.mesmo_detalhe = True
+        c.mesmo_detalhe, c.casos_da_oposta = True, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
         for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
@@ -86,9 +86,9 @@ class LigacaoVinculada(QObject):
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
 
-    def _trocar_casos(self) -> None:
-        """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam."""
-        if self._partida is None or self._casos_da_tela() != _casos_de(self._partida):
+    def _trocar_casos(self, digitados: bool = False) -> None:
+        """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam, a não ser com `digitados`."""
+        if self._partida is None or not digitados and self._casos_da_tela() != _casos_de(self._partida):
             return
         self.calc.escrever_casos_dos_lados(*({k: tuple(v) for k, v in c.items()} for c in _casos_de(self.x.entrada)))
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
@@ -124,7 +124,9 @@ class LigacaoVinculada(QObject):
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
             if _casos_de(e) != _casos_de(self.x.entrada):
-                y.origem, y.modelo = lgp.DIGITADOS, ""
+                if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"]:      # só os da oposta: os desta ainda são de exemplo
+                    y.origem = lgp.DIGITADOS
+                y.modelo = ""
             y.entrada = e
         if resultado is not None:
             y.resultado = resultado
@@ -283,7 +285,11 @@ class LigacaoVinculada(QObject):
             elif nova and not editando:
                 self._carregar()
             elif ("outra" in atual.entrada) != ("outra" in antes):
-                self._carregar()                            # ganhou ou perdeu a viga do outro lado
+                try:
+                    self._trocar_casos(digitados=True)      # ganhou ou perdeu a viga do outro lado: o detalhe é o mesmo e a edição dele fica
+                    self.mensagem = "As vigas do pilar mudaram no projeto: os esforços são os de lá, e o detalhe continua como estava aqui."
+                except LigacaoInvalida:                     # um campo que não se lê: valem os do projeto
+                    self._carregar()
             elif _casos_de(atual.entrada) != _casos_de(antes):
                 self._trocar_casos()
 

@@ -111,6 +111,100 @@ def test_separar_e_juntar_acertam_o_outro_lado(g):
     assert set(gd.casos_da_outra(junta.entrada)) == set(junta.entrada["casos"])
 
 
+# --- nenhum esforço da segunda viga some -----------------------------------------------------------------------------------
+def separadas(g, *momentos) -> tuple[lj.Leitura, list]:
+    """Vigas soltas a0, a1 (opostas no pilar do meio), b0, b1 (no outro), com os momentos dados em cada combinação e mais nada."""
+    lida = leitura(g)
+    lugares = [replace(q, pecas=(f"{n}{k}", q.pecas[1]), pontas=(p,)) for n, q in zip("ab", [q for q in lida.lugares if len(q.pontas) == 2]) for k, p in enumerate(q.pontas)]
+    d = {q.pecas: lp.Demanda([f"V{i}" for i in range(len(m))], np.array([(0.0, 0.0, 0.0, 0.0, x, 0.0) for x in m]), ponta=np.zeros(len(m)))
+         for q, m in zip(lugares, momentos)}
+    lugares = lugares[:len(momentos)]
+    return lj.Leitura(g.projeto, g.e, lugares, object(), "m", d), lugares
+
+
+def painel(x) -> float:
+    dela = gd.casos_da_outra(x.entrada)
+    return max(abs(v[4] - dela.get(c, (0.0,) * 6)[4]) for c, v in x.entrada["casos"].items())
+
+
+@pytest.fixture
+def curtos(monkeypatch):
+    monkeypatch.setattr(lj, "nomes_dos_lugares", lambda _e, listas: [q[0] for q in listas])
+
+
+def test_a_peca_sem_succao_local_entra_com_a_combinacao_de_base():
+    """A longarina tem «V com sucção local» (90); a viga do outro lado não, e nela vale o «V» (−20): 90 + 20 = 110 no painel."""
+    v = lambda my: (0.0, 0.0, 0.0, 0.0, my, 0.0)  # noqa: E731
+    d = {"L": lp.Demanda(["V", "V com sucção local"], np.array([v(60), v(90)])), "C": lp.Demanda(["V"], np.array([v(-20)]))}
+    for pares in ([(("L", 0), ("C", 0))], [(("C", 0), ("L", 0))]):
+        casos, outro = lp.casos_dos_dois_lados(d, pares, RD)
+        assert [sorted((casos[c][4], outro[c][4])) for c in casos] == [[-20.0, 90.0]] and "sucção local" in next(iter(casos))
+
+
+def test_combinacoes_repetidas_na_mesma_ponta_ficam_todas():
+    """A peça de pilar treliçado tem cada combinação duas vezes: 90 e −50 contra 10 e 10."""
+    v = lambda my: (0.0, 0.0, 0.0, 0.0, my, 0.0)  # noqa: E731
+    d = {"N": lp.Demanda(["G", "G"] * 2, np.array([v(90), v(-50), v(10), v(10)]), ponta=np.array([0, 0, 1, 1]))}
+    casos, outro = lp.casos_dos_dois_lados(d, [(("N", 0), ("N", 1))], RD)
+    assert {(casos[c][4], outro[c][4]) for c in casos} == {(90.0, 10.0), (-50.0, 10.0)}
+
+
+def test_opostas_de_mesmo_nome_nao_se_confundem(g, monkeypatch):
+    lida, lugares = separadas(g, (60, 60), (-60, -60))
+    monkeypatch.setattr(lj, "nomes_dos_lugares", lambda _e, listas: ["V1 com P2"] * len(listas))
+    x = lj.nova(lida, lugares)
+    assert painel(x) == 120.0 and not lj.falta_o_outro_lado(lida, x)
+
+
+def test_a_oposta_que_entra_na_digitada_traz_a_que_ja_estava(g, curtos):
+    """a: 30 e 30. b: 60 e −60, que somam 120. Na ligação digitada já estão a0, a1 e b0; com b1 entra o par b inteiro."""
+    lida, (a0, a1, b0, b1) = separadas(g, (30, 30), (30, 30), (60, -60), (-60, 60))
+    x = replace(lj.nova(lida, [a0, a1, b0]), origem=lgp.DIGITADOS, modelo="")
+    assert lj.falta_o_outro_lado(lida, x)
+    y = lj.com_lugares(lida, x, [*(q.pecas for q in x.lugares), b1.pecas])
+    assert painel(y) == 120.0 and not lj.falta_o_outro_lado(lida, y)
+    assert painel(lj.juntar(lida, [x, lj.nova(lida, [b1])])) == 120.0
+
+
+def test_o_no_separado_leva_os_esforcos_da_oposta(g, curtos):
+    """Digitados 20 e 150: separadas as duas, qualquer uma pode ser a de 150."""
+    lida, (a0, a1) = separadas(g, (20,), (-150,))
+    x = replace(lj.nova(lida, [a0, a1]), origem=lgp.DIGITADOS, modelo="")
+    for y in lj.separar(lida, x, [a1.pecas]):
+        assert "outra" not in y.entrada and sorted(v[4] for v in y.entrada["casos"].values()) == [-150.0, 20.0]
+        assert lj.falta_o_outro_lado(lida, y)
+
+
+def test_religar_a_oposta_traz_os_esforcos_dela(g, curtos):
+    lida, (a0, a1) = separadas(g, (60, 10), (-60, 10))
+    x = lj.nova(lida, [a0, a1])
+    casos, dela = lj.com_a_oposta(lida, x, x.entrada["casos"])
+    assert (casos, dela) == (x.entrada["casos"], gd.casos_da_outra(x.entrada))
+    # um caso digitado agora: a oposta dele vai sem carga, e os do pórtico entram com ele
+    casos, dela = lj.com_a_oposta(lida, x, {"meu": [0.0, 0.0, 0.0, 0.0, 33.0, 0.0]})
+    assert casos["meu"][4] == 33.0 and not any(dela["meu"]) and max(abs(v[4] - dela[c][4]) for c, v in casos.items()) == 120.0
+
+
+def test_a_oposta_de_exemplo_vai_sem_carga_e_o_aviso_fica(g):
+    lida = replace(leitura(g), esforcos=None)
+    x = lj.nova(lida, [do_meio(g, lida)])
+    assert x.origem == lgp.DE_EXEMPLO and "outra" in x.entrada and not any(map(any, gd.casos_da_outra(x.entrada).values()))
+    assert lj.falta_o_outro_lado(lida, replace(x, origem=lgp.DIGITADOS))
+
+
+def test_a_terceira_viga_no_painel_pede_o_aviso_em_qualquer_ordem(g):
+    lida = leitura(g)
+    meio = do_meio(g, lida)
+    um, outro = (replace(meio, pecas=(f"v{k}", meio.pecas[1]), pontas=(p,)) for k, p in enumerate(meio.pontas))
+    o = outro.pontas[0].o
+    alta = replace(outro, pecas=("v2", meio.pecas[1]), pontas=(replace(outro.pontas[0], o=(*o[:2], o[2] + 0.5)),))
+    x = lj.nova(lida, [meio])
+    x.lugares = [lgp.LugarDaLigacao(list(q.pecas)) for q in (um, outro)]
+    for ordem in ([um, outro, alta], [alta, um, outro], [outro, alta, um]):
+        assert lj.falta_o_outro_lado(replace(lida, lugares=ordem), x)
+    assert not lj.falta_o_outro_lado(replace(lida, lugares=[um, outro]), x)
+
+
 def test_perfil_novo_vai_aos_dois_lados(g):
     lida = leitura(g)
     x = replace(lj.nova(lida, [do_meio(g, lida)]), origem=lgp.DIGITADOS)

@@ -304,7 +304,7 @@ def test_calculadora_ligada_mostra_as_duas_vigas_com_um_detalhe_so(j, qtbot, mon
     """MET.29b: mudar a chapa de um lado muda a dos dois; os esforços são de cada um, e o Calcular guarda os dois."""
     from estructo.aco import ligacao_mef as lm
     j.ligacoes.abrir_lista().sugerir_bt.click()
-    x = next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada)
+    x = lj.copy.deepcopy(next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada))
     aberta = j.ligacoes.abrir(x.id)
     calc = aberta.calc
     assert calc.dois_lados.isChecked() and calc.dois_lados.isEnabled() and not aberta.mudada and not calc.apoio.isEnabled()
@@ -332,6 +332,34 @@ def test_calculadora_ligada_mostra_as_duas_vigas_com_um_detalhe_so(j, qtbot, mon
     so = next(x for x in edificio(j).ligacoes_projeto if x.no == lgp.MESA and "outra" not in x.entrada)
     outra = j.ligacoes.abrir(so.id).calc
     assert not outra.dois_lados.isEnabled() and not outra.dois_lados.isChecked()
+
+
+def test_desligar_e_religar_a_outra_viga_nao_troca_os_esforcos_dela(j):
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = lj.copy.deepcopy(next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada))
+    aberta = j.ligacoes.abrir(x.id)
+    aberta.calc.dois_lados.setChecked(False)
+    assert "outra" not in aberta.entrada()
+    aberta.calc.dois_lados.setChecked(True)
+    assert not aberta.mudada and gd.casos_da_outra(aberta.entrada()) == gd.casos_da_outra(x.entrada)
+
+
+def test_a_outra_viga_que_sai_do_projeto_nao_leva_a_edicao_do_detalhe(j, qtbot):
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = lj.copy.deepcopy(next(x for x in edificio(j).ligacoes_projeto if "outra" in x.entrada))
+    aberta = j.ligacoes.abrir(x.id)
+    calc, y = aberta.calc, lj.copy.deepcopy(x)
+    calc.trocar_lado(True)
+    t = calc.t_chapa.value() + 6
+    calc.t_chapa.setValue(t)
+    gd.por_a_outra(y.entrada, {})
+    assert j.ligacoes.guardar(y)
+    qtbot.waitUntil(lambda: not calc._dois())
+    assert calc.t_chapa.value() == t and aberta.entrada()["casos"] == y.entrada["casos"] and "outra" not in aberta.entrada() and not calc.dois_lados.isChecked()
+    assert "As vigas do pilar mudaram" in calc.faixa.texto.text()
+    assert j.ligacoes.guardar(lj.copy.deepcopy(x))
+    qtbot.waitUntil(calc._dois)
+    assert calc.t_chapa.value() == t and gd.casos_da_outra(aberta.entrada()) == gd.casos_da_outra(x.entrada) and calc.atualizar_previa()
 
 
 def test_casos_digitados_mudam_a_origem(j, qtbot):

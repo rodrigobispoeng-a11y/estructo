@@ -8,4 +8,4 @@
 - **Revisão independente:** sete pontos corrigidos com teste: canto reentrante da laje em L, ponta além do eixo, cópia e espelho com recorte, arquivo antigo, viga oblíqua junto da do meio, T invertido no meio e critério desconhecido.
 - **Concreto armado e protendido:** nenhum padrão de detalhamento mudou.
 - **Dependências:** nenhuma nova.
-- **Pendências:** ok visual; NBR 14861 (PRE.8c).
+- **Pendências:** NBR 14861 (PRE.8c).

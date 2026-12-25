@@ -9,6 +9,7 @@ FABRICA = {
     "fck_saque": 0.30, "fck_saque_viga": 0.50, "fck_levantamento": 0.70, "dinamico": 1.50, "kapa_capa": 2.0, "taxa_minima_pilar": 0.01,
     "estribo_pilar": 0.15, "estribo_consolo": 0.05, "estribo_embutimento": 0.10, "consolo_gama_n": 1.2, "consolo_hk_min": 0.165,
     "hd_apoio": 0.20, "ponta_gama_n": 1.2, "calice_folga": 0.05, "calice_cobrimento": 0.03, "calice_alfa": 0.40, "calice_interface": "Rugosa",
+    "solidarizada_no_consolo": False,
 }
 
 

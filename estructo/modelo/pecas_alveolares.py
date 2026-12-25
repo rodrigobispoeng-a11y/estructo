@@ -206,7 +206,7 @@ def _da_tabela(lista) -> list[tuple[str, str]]:
             elif not v.ok:
                 passam[f"{onde} ({texto_da_falta(v)})"] = None
             if v.apoio_curto:
-                apoios[f"{onde} ({_numero(v.apoio * 100, 1)} cm; pede {_numero(v.apoio_minimo * 100, 1)} cm)"] = None
+                apoios[f"{onde} ({_numero(v.apoio * 100, 1)} cm; pede {_numero(v.apoio_minimo * 100, 1)} cm, {_quem_pede(v)})"] = None
     saida = []
     if lajes:
         saida.append(("PRE-35", f"lajes alveolares NÃO VERIFICADAS: {_nomes(list(lajes))}. Escolha a tabela em «Laje alveolar»."))
@@ -216,13 +216,27 @@ def _da_tabela(lista) -> list[tuple[str, str]]:
         saida.append(("PRE-38", f"painéis alveolares que não atendem a tabela do fabricante: {_nomes(list(passam))}. Use armação mais "
                                 "forte, painel mais alto ou vão menor."))
     if apoios:
-        saida.append(("PRE-39", f"painéis alveolares com apoio menor que o mínimo do fabricante: {_nomes(list(apoios))}."))
+        saida.append(("PRE-39", f"painéis alveolares com apoio menor que o mínimo: {_nomes(list(apoios))}."))
     return saida
 
 
 def texto_do_apoio(v) -> str:
     from estructo.modelo.pecas_pre_moldadas import _numero
-    return f"apoio de {_numero(v.apoio * 100, 1)} cm, menor que o mínimo de {_numero(v.apoio_minimo * 100, 1)} cm do fabricante"
+    nome = "recomendado" if v.apoio_de.endswith("nota") else "mínimo"
+    return f"apoio de {_numero(v.apoio * 100, 1)} cm, menor que o {nome} de {_numero(v.apoio_minimo * 100, 1)} cm ({_quem_pede(v)})"
+
+
+def _quem_pede(v) -> str:
+    return "tabela do fabricante" if v.apoio_de == "fabricante" else v.apoio_de
+
+
+def textos_da_concentrada(v) -> list[str]:
+    """PRE.8c: a parte das paredes e cargas concentradas na sobrecarga do painel e o que fica fora da verificação."""
+    if v.motivo or v.concentradas <= 0:
+        return []
+    como = f"sem repartição ({v.sem_repartir})" if v.sem_repartir else "repartidas entre os painéis pela NBR 14861:2022, 8.5.2"
+    return [f"paredes e cargas concentradas: {kgf(v.concentradas)} kgf/m² neste painel, {como}",
+            "conferir com o fabricante a punção, a chave entre os painéis e a flexão transversal (NBR 14861:2022, 7.6, 7.7 e 8.5.3)"]
 
 
 def texto_da_falta(v) -> str:

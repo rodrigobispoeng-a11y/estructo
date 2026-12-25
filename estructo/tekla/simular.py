@@ -57,6 +57,6 @@ def leitura(envio: dict, identificada: bool = True) -> dict:
         for p in pecas:
             p.update(id="", tipo="", pavimento="", base=None)
     return {"formato": "estructo-tekla", "versao": 1, "tekla": {"modelo": "EST-TEKLA-01.db1"}, "pecas": pecas, "avisos": [], "perfis": [],
-            "malhas": [{"id": "Estructo" if identificada else "", "origem": [0, 0, 0], "eixo_x": [1, 0, 0], "eixo_y": [0, 1, 0],
+            "malhas": [{"id": "Estructo" if identificada else "", "envio": envio.get("envio", ""), "origem": [0, 0, 0], "eixo_x": [1, 0, 0], "eixo_y": [0, 1, 0],
                         **{k: m[k] for k in ("x", "y", "z", "rotulo_x", "rotulo_y", "rotulo_z")}}],
             "outros": {"Reinforcement": 0, "BoltGroup": 0, "BaseWeld": 0}}

@@ -115,13 +115,14 @@ def test_flecha_usa_a_inercia_bruta_com_a_mesa_de_baixo_na_fissuracao():
 
 
 def test_vao_entre_dois_balancos_tem_dois_apoios_continuos():
-    """Hipótese da D-3151: 0,40·ℓ, o que sobra dos 0,60·ℓ da mesa de cima."""
+    """D-3153: 0,20·ℓ, medido na V901 da OBRA-3 (vãos 2 a 6, BCi − bw = 7, 8, 5, 9 e 6 cm para ℓ = 3,67, 3,91, 2,36, 4,46 e 2,88 m);
+    substitui a hipótese de 0,40·ℓ da D-3151, que não tinha caso medido."""
     proj, ed, cob, va = _modelo(13.0)
     va.pontos = [(-1.0, 0.0), (13.0, 0.0)]
     cob.lajes[0].contorno = [(-1.0, 0.0), (13.0, 0.0), (13.0, 2.0), (-1.0, 2.0)]
     s = portico.gerar(proj, ed)
     b = max((b for b in s.barras_de(va.id) if b.origem[0].intervalo), key=lambda b: b.origem[0].intervalo[1] - b.origem[0].intervalo[0])
-    assert _inferior(dict(_secao(s, b).dimensoes)) == pytest.approx(0.1 * 0.40 * 12.0, rel=0.02)
+    assert _inferior(dict(_secao(s, b).dimensoes)) == pytest.approx(0.1 * 0.20 * 12.0, rel=0.02)
 
 
 @pytest.mark.parametrize("trabalho", [0, 2])

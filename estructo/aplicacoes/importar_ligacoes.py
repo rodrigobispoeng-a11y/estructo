@@ -42,6 +42,8 @@ def parametros(p: lt.Parametros) -> dict:
     """Os parâmetros da macro para o detalhe calculado; `NaoVaiAo3D` com o motivo."""
     if p.tipo not in MACRO:
         raise NaoVaiAo3D(f"«{lt.TIPOS.get(p.tipo, p.tipo)}» ainda não tem macro no 3D")
+    if p.apoio != lt.MESA:
+        raise NaoVaiAo3D("a ligação na alma do pilar ou em outra viga ainda não tem macro no 3D")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
     if p.tipo not in (lt.SOLDADA, lt.BASE) and p.furos.atrito > 0:
@@ -122,8 +124,8 @@ def _simples(p: lt.Parametros) -> dict:
     xs, zs = _em_grade(p.furos.posicoes, "os parafusos")
     passo = _passo(xs, "as colunas de parafusos")
     return {"espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
-            "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
-            "passo_colunas": passo, "borda": round(p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - p.folga, 3),
+            "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2 - p.chapa_z, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
+            "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - p.folga, 3),
             "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
 
 

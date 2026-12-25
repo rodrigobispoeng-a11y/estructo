@@ -1,4 +1,4 @@
-# MET.2: propriedades das seções de aço e catálogos de soldados e tubos
+## 24/12/2026 — MET.2: propriedades das seções de aço e catálogos de soldados e tubos
 
 Data: 24/12/2026 23h55 (Cuiabá). Frente MET, dúvidas D-3040..3049.
 

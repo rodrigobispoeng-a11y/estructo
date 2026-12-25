@@ -14,6 +14,7 @@ from estructo import versao as versao_programa
 from estructo.modelo import Projeto
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.comandos import Historico
 from estructo.modelo.comandos import criar
@@ -1220,7 +1221,8 @@ class ProcessamentoMixin:
         if pav is None:
             return None
         ids = set(self._ids_do_modelo())
-        escolhidos = [p for p in e.pilares if p.id in ids]
+        banzos = cj.banzos_por_pilar(e)
+        escolhidos = [p for p in cj.pilares_da_fundacao(e) if p.id in ids or ids & banzos.get(p.id, set())]
 
         def avisar(texto):
             self.statusBar().showMessage(texto, 6000)
@@ -1295,7 +1297,7 @@ class ProcessamentoMixin:
         except ValueError as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return False
-        nomes = {p.id: p.nome for p in e.pilares}
+        nomes = {p.id: p.nome for p in cj.pilares_da_fundacao(e)}
         crit = parametros(self.projeto.criterios, e.norma, edificio=e.id)
         dialogo = DialogoBloco(crit, valores, self, pilares=tuple(nomes.get(i, i) for i in bloco.pilares),
                                editar=bloco.nome)
@@ -1626,7 +1628,8 @@ class ProcessamentoMixin:
             return False
         ids = set(self._ids_do_modelo())
         sapatas = [s for s in getattr(pav, "sapatas", []) if s.id in ids]
-        pilares = [p for p in e.pilares if p.id in ids]
+        banzos = cj.banzos_por_pilar(e)
+        pilares = [p for p in cj.pilares_da_fundacao(e) if p.id in ids or ids & banzos.get(p.id, set())]
         divisas = [s for s in sapatas if s.tipo == "Divisa"]
         texto = ""
         if len(sapatas) + len(pilares) != 2 or not divisas:
@@ -1683,7 +1686,7 @@ class ProcessamentoMixin:
         except (ValueError, ZeroDivisionError) as erro:
             self.statusBar().showMessage(f"{sapata.nome}: {erro}", 6000)
             return False
-        nomes = {p.id: p.nome for p in e.pilares}
+        nomes = {p.id: p.nome for p in cj.pilares_da_fundacao(e)}
         dialogo = DialogoSapata(valores, self, pilares=[(nomes.get(i, i), s) for i, s in zip(sapata.pilares, locais)],
                                 tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome)
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
@@ -1832,7 +1835,7 @@ class ProcessamentoMixin:
         e = self._edificio_de_trabalho()
         pav = next((p for p in (e.pavimentos if e else []) if sapata in getattr(p, "sapatas", ())), None)
         try:
-            secoes = tuple(tuple(map(tuple, secao_do_pilar(e, p, pav.id))) for p in e.pilares if p.id in sapata.pilares)
+            secoes = tuple(tuple(map(tuple, secao_do_pilar(e, p, pav.id))) for p in cj.pilares_da_fundacao(e) if p.id in sapata.pilares)
             return copy.deepcopy(sapata), materiais(e, sapata), secoes
         except (AttributeError, ValueError, TypeError, IndexError):
             return None

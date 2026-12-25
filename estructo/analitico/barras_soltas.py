@@ -17,6 +17,7 @@ from estructo.analitico import contrato as ct
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "barra_metalica"
@@ -185,6 +186,8 @@ class BarrasSoltas:
         giro solto pela rótula da barra. O contraventamento não vira apoio: sem pilar no pé dele, falta peça."""
         g, base, nomes = self.g, min((i.cota for i in self.g.instancias), default=0.0), []
         self.no_chao: set[str] = set()
+        do_banzo = {i: q for q in pilares_trelicados(g.ed)[0] for i in (b.id for b in q.banzos)}
+        com_fundacao = {i for pav in g.ed.pavimentos for f in (*pav.blocos, *pav.sapatas, *pav.tubuloes) for i in f.pilares} if do_banzo else set()
         for b in self.barras:
             if b.funcao in SEM_CRUZAR:
                 continue
@@ -192,12 +195,20 @@ class BarrasSoltas:
                 no = nos[(b.id, s)]
                 if no in self.livres and no not in self.no_chao and abs(p[2] - base) <= FOLGA:
                     self.no_chao.add(no)
-                    nomes.append(b.nome)
-                    g.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (True,) * 6, (), "", False,
-                                                 (ct.OrigemAnalitica(b.id, b.revisao, "apoio", None, 1, 1, MOTIVO),)))
+                    q = do_banzo.get(b.id)
+                    origens = (ct.OrigemAnalitica(b.id, b.revisao, "apoio", None, 1, 1, MOTIVO),)
+                    if q is not None:                        # D-3146: a reação dos banzos vai junta à fundação do pilar treliçado
+                        origens += (ct.OrigemAnalitica(q.id, 0, "apoio", None, 1, 1, ct.BASE_TRELICADO),)
+                    if q is None or q.id not in com_fundacao:
+                        nomes.append(b.nome)
+                    g.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (True,) * 6, (), "", False, origens))
         if nomes:
-            g.aviso("K2-BASE-DA-BARRA", f"{', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}: base apoiada no nível mais baixo; a reação não vai "
-                    "a sapata nem a bloco (hipótese D-3142)", self.barras[0].id)
+            g.aviso("K2-BASE-DA-BARRA", f"{', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}: base apoiada no nível mais baixo, sem sapata nem "
+                    "bloco (hipótese D-3142)", self.barras[0].id)
+        juntos = list(dict.fromkeys(q.nome for q in do_banzo.values() if q.id in com_fundacao))
+        if juntos and round(g.p("portico_molas_dos_blocos")):
+            g.aviso("K2-BASE-SEM-MOLA", f"{', '.join(juntos[:8])}{'…' if len(juntos) > 8 else ''}: base fixa no pórtico, sem as molas do solo "
+                    "(hipótese D-3146)", self.barras[0].id)
 
     def _medidas_das_vigas(self) -> dict:
         """(viga, ocorrência) → (meia largura, quanto o eixo pode estar acima da ponta da barra, e abaixo)."""

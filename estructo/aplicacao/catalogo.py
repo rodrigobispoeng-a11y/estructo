@@ -825,11 +825,15 @@ def _numero(nome: str, valor) -> float:
 
 # --- M.2k: sapata e bloco sob pilares (o domínio do lançamento na planta) ----------------------------------------
 def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
-    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco, sapata nem tubulão (o crivo da tela)."""
+    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco, sapata nem tubulão (o crivo da tela). O pilar treliçado metálico
+    vai pelo id dele ou pelo de um banzo."""
+    from estructo.modelo.conjuntos_metalicos import banzos_por_pilar, pilares_da_fundacao
     from estructo.modelo.comandos import ComandoRecusado
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
         raise ComandoRecusado("pilares: lista de ids")
-    por_id = {p.id: p for p in edificio.pilares}
+    dono = {b: q for q, banzos in banzos_por_pilar(edificio).items() for b in banzos}
+    ids = list(dict.fromkeys(dono.get(i, i) for i in ids))
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     faltam = [i for i in ids if i not in por_id]
     if faltam:
         raise ComandoRecusado(f"pilar inexistente ({', '.join(faltam)})")

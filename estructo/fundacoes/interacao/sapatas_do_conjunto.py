@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.fundacoes.interacao import bases, vigas_rigidez
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,7 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
     combinacoes = [c for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
     if not sapatas or not combinacoes:
         return []
-    recalques, nomes, saida = bacia.recalques_das_bases(modelo), {p.id: p.nome for p in edificio.pilares}, []
+    recalques, nomes, saida = bacia.recalques_das_bases(modelo), {p.id: p.nome for p in pilares_da_fundacao(edificio)}, []
     for pav, s in sapatas:
         d, casos = next(iter(modelo._sapatas.values()))[s.id][0].dados, []
         for m in modelo.modelos:

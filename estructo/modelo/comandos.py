@@ -1275,7 +1275,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         elif isinstance(novo, (el.BlocoEstacas, el.Sapata, el.Tubulao)):
             # Q.2b1 (revisão): um pilar só nasce num bloco; a cópia leva só os pilares copiados junto, com os ids novos
             # (P.6i1: a sapata também)
-            novo.pilares = [mapa[i] for i in novo.pilares if i in mapa]
+            novo.pilares = [j for i in novo.pilares if (j := cjm.trocar_id(i, mapa))]
         elif isinstance(novo, el.VigaAlavanca):          # P.6i1: liga as cópias das sapatas copiadas junto
             novo.sapata_divisa = mapa.get(novo.sapata_divisa, "")
             novo.equilibrio = mapa.get(novo.equilibrio, "")
@@ -2539,6 +2539,13 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
         elif isinstance(depois, (el.BlocoEstacas, el.Sapata, el.Tubulao)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    trelicados = {q for q, banzos in cjm.banzos_por_pilar(edificio).items() if banzos & conjunto}       # MET.20f2: a fundação fica sem ele
+    por_id = {a.id: a for a in alterados}
+    for pav_id, tipo, f, depois in cjm.fundacoes_sem(edificio, trelicados):
+        if f.id in por_id:
+            por_id[f.id].depois.pilares = [i for i in por_id[f.id].depois.pilares if i not in trelicados]
+        elif f.id not in conjunto:
+            alterados.append(Entrada(f.id, tipo, pav_id, antes=copy.deepcopy(f), depois=depois))
     # revisão PS.3b, B9: a parede, a laje, a escada ou o enchimento apagado sai da piscina que o agrupa (a piscina
     # fica, com o que sobrou; a validação acusa se ela ficar sem parede ou sem fundo)
     for pav in edificio.pavimentos:

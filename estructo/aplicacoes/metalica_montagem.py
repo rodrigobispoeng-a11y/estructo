@@ -460,7 +460,7 @@ def _base(o: _Obra, nome: str, xs, ordem: int):
     sx, sy = f.p((u1 + margem, 0))
     f.prim(N_CORTE, "Polilinha", [(sx + 1.5 * t, sy), (sx + 3.6 * t, sy + 1.6 * t), (sx + 3.6 * t, sy - 1.6 * t)], fechada=True)
     f.texto(N_CORTE, "A", (sx + 4.9 * t, sy), altura_mm=sd.LETRA_CORTE_MM)
-    rosca = 10.0 * math.ceil((g + tb + 9.5 + 3 * d + 10) / 10.0)          # do topo do bloco à ponta: porca, contraporca e folga
+    rosca = r.rosca_do_chumbador
     ponta = rosca - g
     fundo = -(g + r.embutimento)
     # a origem na face de baixo da chapa; a vista mostra v na horizontal
@@ -514,7 +514,7 @@ def _base(o: _Obra, nome: str, xs, ordem: int):
     x0, y0, *_ = f.caixa()
     linhas = [f"PILARES: {', '.join(f'{n}X {k}' for k, n in marcas.items())}",
               f"{len(xs)}X {o.f.marca_da_chapa(b)} Ch {_mm(b.chapa.largura)} × {_mm(b.chapa.altura)} × {_mm(b.chapa.t)}",
-              f"{len(xs) * len(b.furos)}X CHUMBADOR ø{r.chumbador}, L = {_mm(ponta - fundo)} mm até a dobra, {fb.CHUMBADOR}",
+              f"{len(xs) * len(b.furos)}X CHUMBADOR ø{r.chumbador}, {_mm(ponta - fundo)} mm até a dobra, corte de {_mm(r.corte_do_chumbador)} mm, {fb.CHUMBADOR}",
               "Dimensões do bloco: ver o projeto das fundações. Base típica, sem verificação da resistência."]
     for n, linha in enumerate(linhas):
         f.texto(N_QUADRO, linha, (x0, y0 - (2.0 + 1.8 * n) * t), alinhar="esquerda")
@@ -619,7 +619,8 @@ def _ligacao(o: _Obra, numero: int, exemplos, ordem: int):
     # solda: na chapa que ela prende
     if chapas:
         c = chapas[0][1]
-        f.solda(f.p((c[0], -p.h * 0.6 if x.tipo == fb.TOPO else c[2])), max(x.pernas), 1.0, sinal=-1.0)
+        # a chapa simples se solda no apoio, na origem do desenho
+        f.solda(f.p((c[0], -p.h * 0.6) if x.tipo == fb.TOPO else (0.0, max(m[2] for _n, m in chapas))), max(x.pernas), 1.0, sinal=-1.0, subir=3.0 if x.tipo == fb.TOPO else 5.5)
     f.em(0.0, -(fundo / 1000 + 13.0 * t + meia / 1000 + 6.0 * t))
     if ys:
         f.cadeia(ys, lambda v: (alcance, v), (1.0, 0.0), COTA_1 - 1)
@@ -647,6 +648,9 @@ def _chapas_da_ligacao(o: _Obra, x: fb.Ligacao, viga, apoio, quadro) -> list:
                 marca = o.f.marca_da_chapa(q)
                 if marca not in saida or m[2] < saida[marca][2]:
                     saida[marca] = m
+                    if q.prefixo == fb.DE_LIGACAO:               # a seta no canto da chapa, longe das cotas dos parafusos
+                        cantos = [local((s, u, v)) for s in q.caixa[:2] for u in q.caixa[2:4] for v in q.caixa[4:]]
+                        saida[marca] = (max(k[0] for k in cantos) - 6.0, m[1], min(k[2] for k in cantos) + 6.0)
     return list(saida.items())
 
 

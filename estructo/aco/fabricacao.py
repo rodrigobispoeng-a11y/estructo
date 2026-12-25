@@ -327,6 +327,17 @@ class Regras:
         return max(5.0 * math.ceil(2 * self.d / 5.0 - 1e-9), 5.0 * math.ceil(lg.borda_minima(self.d) / 5.0 - 1e-9))
 
     @property
+    def rosca_do_chumbador(self) -> float:
+        """Do topo do bloco à ponta: grout, chapa, arruela, porca, contraporca e folga, de 10 em 10 mm."""
+        return 10.0 * math.ceil((self.grout + self.t_base + 9.5 + 3 * PARAFUSOS[self.chumbador][0] + 10) / 10.0)
+
+    @property
+    def corte_do_chumbador(self) -> float:
+        """A barra reta antes de dobrar: a haste, o gancho de meia volta com raio 2·d no eixo e a ponta de 2·d, de 10 em 10 mm para cima."""
+        d = PARAFUSOS[self.chumbador][0]
+        return 10.0 * math.ceil((self.embutimento + self.rosca_do_chumbador - 2.5 * d + 2 * math.pi * d + 2 * d) / 10.0 - 1e-9)
+
+    @property
     def borda_do_chumbador(self) -> float:
         d = PARAFUSOS[self.chumbador][0]
         return max(50.0, 5.0 * math.ceil(2 * d / 5.0 - 1e-9))
@@ -477,6 +488,7 @@ class _Montador:
         self.vigas: dict[str, list[tuple[_Quadro, float, object]]] = {}       # viga → [(quadro, comprimento entre faces, prisma)]
         self.oblicuas: list[str] = []
         self.sem_ligacao: list[str] = []
+        self.sem_topo: list[str] = []
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)
@@ -549,21 +561,30 @@ class _Montador:
         por_id = {v.id: v for pav in self.e.pavimentos for v in pav.vigas}
         prontas = []
         for i, lista in self.vigas.items():
-            for q, L, prisma in lista:
-                pontas = []
-                for ponta in (0, 1):
-                    pontas.append(self._ponta(por_id[i], q, L, ponta))
-                prontas.append((por_id[i], q, L, pontas, prisma))
-        for viga, q, L, (a, b), prisma in prontas:
-            s0, s1 = a, L - b
+            prontas += [(por_id[i], q, L, {}) for q, L, _prisma in lista]
+        # primeiro as que chegam às mesas: os enrijecedores delas dizem o que ainda cabe na alma do pilar
+        for na_alma in (False, True):
+            for viga, q, L, recuo in prontas:
+                recuo.update({k: self._ponta(viga, q, L, k) for k in (0, 1) if self._na_alma_do_pilar(viga, q, L, k) is na_alma})
+        for viga, q, L, recuo in prontas:
+            s0, s1 = recuo[0], L - recuo[1]
             if s1 - s0 < 50:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
         if self.oblicuas:
             self.f.avisos.append("vigas que chegam fora do esquadro ao apoio, sem a ligação detalhada: " + ", ".join(dict.fromkeys(self.oblicuas)) + ".")
+        if self.sem_topo:
+            self.f.avisos.append("vigas engastadas no modelo que saíram com chapa simples, que não transmite momento, porque a chapa de topo não cabe na "
+                                 "alma do pilar com as outras vigas do nó (articule a ponta no modelo ou detalhe a ligação à parte): "
+                                 + ", ".join(dict.fromkeys(self.sem_topo)) + ".")
         if self.sem_ligacao:
             self.f.avisos.append("vigas sem lugar para a ligação típica, a detalhar à parte: " + ", ".join(dict.fromkeys(self.sem_ligacao)) + ".")
+
+    def _na_alma_do_pilar(self, viga, q: _Quadro, L: float, ponta: int) -> bool:
+        meia = _p(viga.perfil).h / 2
+        pilar = self._pilar_em(q.mundo(L if ponta else 0.0, 0.0, 0.0), q.origem[2] - meia, q.origem[2] + meia)
+        return pilar is not None and _reto(_esc(q.es, self.pilares[pilar[0]].eu))
 
     def _ponta(self, viga, q: _Quadro, L: float, ponta: int) -> float:
         """Prende a ponta da viga no apoio e devolve quanto o perfil recua da face dele."""
@@ -588,7 +609,7 @@ class _Montador:
             if tipo == TOPO:
                 if p.forma == "I" and self._de_topo(viga, g, pilar, apoio, onde):
                     return self.r.t_topo
-                self.f.avisos.append(f"{viga.nome}: a chapa de topo não cabe no pilar; saiu com chapa simples, que não transmite momento.")
+                self.sem_topo.append(viga.nome)
             fora = (p.b - p.tw) / 2 if onde == "alma" else 0.0
             return self._simples(viga, g, pilar[0], pilar[1], apoio, onde, fora, 0.0, 0.0, p.tw if onde == "alma" else p.tf)
         outra = self._viga_em(face, viga.id, z0, z1)
@@ -643,9 +664,12 @@ class _Montador:
         meio = min(max(0.0, baixo + meia), alto - meia)
         ys = [meio + (j - (n - 1) / 2) * passo for j in range(n)]
         # a chapa encosta na alma, sempre do mesmo lado
-        face = -p.b / 2 + p.tw if p.forma in ("U", "Ue") else p.tw / 2
+        a, b = p.tw / 2, p.tw / 2 + r.t_simples
+        if p.forma in ("U", "Ue"):                               # a alma fica num lado só da viga, e o eixo u vira na ponta final
+            lado = 1 if _esc(g.eu, g.dono.eu) > 0 else -1
+            a, b = sorted((lado * (p.tw - p.b / 2), lado * (p.tw - p.b / 2 + r.t_simples)))
         furos = [Furo("u", x, 0.0, y, r.furo) for y in ys]
-        chapa = (0.0, x + r.borda, face, face + r.t_simples, meio - meia, meio + meia)
+        chapa = (0.0, x + r.borda, a, b, meio - meia, meio + meia)
         apoio.receber(g, chapa, furos, prefixo=DE_LIGACAO, aco=r.aco_chapas)
         g.dono.receber(g, None, furos)
         self._registrar(SIMPLES, onde, viga, g, apoio_id, perfil_apoio, n, r.t_simples + p.tw,
@@ -673,6 +697,8 @@ class _Montador:
         passo = 5.0 * math.floor(interno / vaos / 5.0 + 1e-9)
         ys = [(j - vaos / 2) * passo for j in range(vaos + 1)]
         furos = [Furo("s", 0.0, lado * gabarito / 2, y, r.furo) for y in ys for lado in (-1, 1)]
+        if onde == "alma" and not self._cabe_na_alma(g, apoio, meia, furos):
+            return False
         g.dono.receber(g, (0.0, r.t_topo, -largura / 2, largura / 2, -meia, meia), furos, prefixo=DE_TOPO, aco=r.aco_chapas)
         novos = apoio.receber(g, None, furos)
         if onde == "mesa":
@@ -680,6 +706,18 @@ class _Montador:
         self._registrar(TOPO, onde, viga, g, pilar[0], pilar[1], len(furos), r.t_topo + (w.tf if onde == "mesa" else w.tw),
                         (0.0, lg.perna_minima(min(r.t_topo, p.tf))), passante=onde == "alma" and not novos)
         return True
+
+    def _cabe_na_alma(self, g: _Quadro, apoio: _Quadro, meia: float, furos) -> bool:
+        """Entre as mesas do pilar a chapa e a viga não passam pelos enrijecedores das que chegam às mesas, e os furos são os mesmos da viga
+        do outro lado ou ficam longe deles."""
+        a, b = sorted(apoio.local(g.mundo(0, 0, v))[0] for v in (-meia, meia))
+        if any(x.prefixo == ENRIJECEDOR and x.caixa[0] < b and x.caixa[1] > a for x in apoio.partes):
+            return False
+        meus = [apoio.local(g.mundo(f.s, f.u, f.v)) for f in furos]
+        # os da alma são os que a atravessam: os das mesas têm outro eixo
+        dela = [f for f in apoio.furos if f.eixo == "u"]
+        perto = [f for f in dela if any(math.dist((f.s, f.v), (m[0], m[2])) < lg.espacamento_minimo(0.0, self.r.d).rd for m in meus)]
+        return not perto or len(perto) == len(meus) and all(any(math.dist((f.s, f.v), (m[0], m[2])) < 2.0 for m in meus) for f in perto)
 
     def _enrijecer(self, apoio: _Quadro, perfil: str, niveis, tf: float, topo: float) -> None:
         """Um par na altura de cada mesa da viga, sem passar da ponta do pilar."""
@@ -809,7 +847,7 @@ class _Montador:
                     f.quantas[p.chapa.forma] += 1
                     if p.prefixo == BASE:
                         f.quantas[self._arruela()] += len(p.furos)
-                        f.parafusos[(self.r.chumbador, f"{self.r.embutimento:.0f} mm", CHUMBADOR)] += len(p.furos)
+                        f.parafusos[(self.r.chumbador, f"{self.r.corte_do_chumbador:.0f} mm", CHUMBADOR)] += len(p.furos)
                         f.bases.setdefault((x.perfil, p.chapa.forma), len(f.bases) + 1)
                 self._conferir(m, x)
         numeros: Counter = Counter()

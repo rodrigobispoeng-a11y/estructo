@@ -482,7 +482,7 @@ def _lista(o: _Obra):
         _d, y3 = _tabela(f, x3, y3 - 9.0 * mm, "FUROS", (("PARAFUSO", 24), ("FURO (mm)", 22)), [[f"ø{k}", f"ø{_mm(fb.PARAFUSOS[k][1])}"] for k in usados])
         if any("mm" in l for _d1, l, _a in fab.parafusos):
             y3 -= 3.0 * mm
-            f.texto(N_QUADRO, "Chumbador: o comprimento é o embutimento no concreto.", (x3, y3), alinhar="esquerda")
+            f.texto(N_QUADRO, f"Chumbador: comprimento de corte, com o gancho; embutimento de {_mm(o.r.embutimento)} mm.", (x3, y3), alinhar="esquerda")
     y3 -= 9.0 * mm
     f.texto(N_SUBTITULO, "NOTAS", (x3, y3), altura_mm=SUBTITULO_MM, alinhar="esquerda")
     r = o.r

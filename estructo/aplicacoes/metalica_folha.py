@@ -111,7 +111,7 @@ class _Folha(sd._Folha):
             self.medida(ponto(a), ponto(b), lado, afastamento, texto if cabe else " ")
             if not cabe:
                 saiu = saiu or n == 0
-                largo = _largura(texto, sd.TEXTO_MM) / 2 + 1.2
+                largo = _largura(texto, sd.TEXTO_MM) / 2 + 2.0
                 alem = (a if n == 0 else b) + (-1 if n == 0 else 1) * largo * self.mm * 1000.0 / self.k if n == 0 or ultimo else (a + b) / 2
                 m, fora = self.p(ponto(alem)), (afastamento if n == 0 or ultimo else afastamento + 1.7) * self.t
                 self.texto(N_COTA, texto, (m[0] + lado[0] * fora, m[1] + lado[1] * fora), alinhar="centro",
@@ -304,10 +304,14 @@ def _vista(f: _Folha, c: fb.Conjunto, projetar) -> None:
         # de cima, a chapa que está entre as mesas fica encoberta por elas
         p = pf.perfil(c.perfil)
         meio = [(q.caixa[2 * k] + q.caixa[2 * k + 1]) / 2 for k in range(3)]
-        oculta = projetar is _de_cima and p.forma == "I" and max(abs(q.caixa[4]), abs(q.caixa[5])) < p.h / 2 \
-            and max(abs(q.caixa[2]), abs(q.caixa[3])) <= p.b / 2 + 1 and c.s0 < meio[0] < c.s1
+        oculta = projetar is _de_cima and p.forma == "I" and max(abs(q.caixa[4]), abs(q.caixa[5])) < p.h / 2 and c.s0 < meio[0] < c.s1
         for a, b in _sem_repetir([(projetar(x), projetar(y)) for x, y in _caixa_da_parte(q)]):
-            f.reta(N_CHAPA, a, b, not oculta)
+            cortes = sorted({a[1], b[1], *(m for m in (-p.b / 2, p.b / 2) if min(a[1], b[1]) < m < max(a[1], b[1]))}) if oculta else ()
+            if len(cortes) > 1:                                  # a chapa simples passa da mesa: só o que está debaixo dela é tracejado
+                for d, e in pairwise(cortes):
+                    f.reta(N_CHAPA, (a[0], d), (a[0], e), abs(d + e) / 2 > p.b / 2)
+            else:
+                f.reta(N_CHAPA, a, b, not oculta or abs(a[1]) > p.b / 2 + 1)
         for x in q.furos:
             if x.eixo == normal:
                 f.furo(projetar((x.s, x.u, x.v)), x.d)

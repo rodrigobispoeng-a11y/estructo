@@ -17,6 +17,8 @@ from estructo.modelo.ids import novo_id
 ESQUERDA, DIREITA = LADOS = ("Esquerda", "Direita")      # da viga, no sentido do primeiro ao último ponto
 MEDIDAS = (("b", "largura"), ("comprimento", "comprimento"), ("h_ponta", "altura na ponta"))
 TOL = 1e-6
+PINO_ABAIXO_DO_NIVEL = 0.03          # m, do topo do pino ao nível da planta, onde fica o topo da viga (D-2972)
+PINO_MINIMO = 0.10                   # m; se sobra menos, a viga apoiada não está abaixo do nível e o pino sai inteiro
 
 
 @dataclass
@@ -28,6 +30,10 @@ class FamiliaConsolo:
     comprimento: float = 0.40            # da face à ponta
     h_ponta: float = 0.20
     h_misula: float = 0.20               # o que a altura cresce da ponta à face; 0 = reto
+    # o pino do aparelho de apoio, no meio da largura (D-2972)
+    pino: float = 0.02                   # diâmetro; 0 = sem pino
+    pino_altura: float = 0.35            # acima do topo do consolo
+    pino_face: float = 0.0               # da face do hospedeiro ao eixo do pino; 0 = no meio do apoio da viga
 
     @property
     def altura(self) -> float:
@@ -38,10 +44,26 @@ class FamiliaConsolo:
     def volume(self) -> float:
         return self.b * self.comprimento * (self.h_ponta + self.h_misula / 2)
 
+    def do_pino(self, folga: float, rebaixo: float) -> tuple[float, float, float] | None:
+        """(diâmetro, distância da face, altura acima do topo), D-2972; None sem pino. `folga`: entre a face e a ponta da viga;
+        `rebaixo`: do nível da planta ao topo do consolo. O pino para a 3 cm do nível, para não sair por cima da viga."""
+        if self.pino <= 0.0:
+            return None
+        cabe = rebaixo - PINO_ABAIXO_DO_NIVEL
+        meio = math.floor((folga + self.comprimento) / 2 * 100 + 0.5 + TOL) / 100         # de centímetro em centímetro
+        return (self.pino, self.pino_face or min(meio, self.comprimento - self.pino / 2),
+                min(self.pino_altura, cabe) if cabe >= PINO_MINIMO else self.pino_altura)
+
     def titulo(self) -> str:
         """Largura × comprimento × altura na ponta / na face, em cm."""
         c = lambda v: f"{v * 100:.1f}".rstrip("0").rstrip(".").replace(".", ",")   # noqa: E731
         return f"{c(self.b)}×{c(self.comprimento)}×{c(self.h_ponta)}/{c(self.altura)}"
+
+
+def sem_pino_padrao(dados: dict) -> dict:
+    """Os dados da família (`asdict`) para assinatura, sem o pino como o programa o cria: o que foi gravado antes dele vale (D-2972)."""
+    padrao = {k: getattr(FamiliaConsolo, k) for k in ("pino", "pino_altura", "pino_face")}
+    return {k: v for k, v in dados.items() if k not in padrao or v != padrao[k]}
 
 
 @dataclass
@@ -271,7 +293,23 @@ def validar_familia(f: FamiliaConsolo, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: a medida «{rotulo}» deve ser positiva."))
     if not _numero(f.h_misula) or f.h_misula < 0.0:
         p.append(Problema(ERRO, f"{base}.h_misula", f"{nome}: a altura da mísula deve ser zero ou positiva."))
-    return p
+    return p or _validar_pino(f, base, nome)
+
+
+def _validar_pino(f: FamiliaConsolo, base: str, nome: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    if not _numero(f.pino) or f.pino < 0.0:
+        return [Problema(ERRO, f"{base}.pino", f"{nome}: o diâmetro do pino deve ser zero ou positivo.")]
+    if not _numero(f.pino_altura) or not _numero(f.pino_face) or f.pino_face < 0.0:
+        return [Problema(ERRO, f"{base}.pino_face", f"{nome}: a altura e a posição do pino devem ser números positivos.")]
+    if f.pino == 0.0:
+        return []
+    if f.pino_altura <= 0.0:
+        return [Problema(ERRO, f"{base}.pino_altura", f"{nome}: a altura do pino deve ser positiva.")]
+    r = f.pino / 2
+    if f.pino > min(f.b, f.comprimento) or (f.pino_face and not r - TOL <= f.pino_face <= f.comprimento - r + TOL):
+        return [Problema(ERRO, f"{base}.pino_face", f"{nome}: o pino não cabe no consolo.")]
+    return []
 
 
 def validar_familias(edificio, base: str) -> list:

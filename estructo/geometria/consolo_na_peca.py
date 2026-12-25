@@ -20,6 +20,14 @@ FOLGA = 1e-5                     # m, para tirar uma linha de cima da outra
 
 
 @dataclass(frozen=True)
+class Pino:
+    """O pino do aparelho de apoio, em pé no topo do consolo (D-2972)."""
+    diametro: float
+    altura: float                    # acima do topo do consolo
+    centro: tuple                    # no (u, v) da seção
+
+
+@dataclass(frozen=True)
 class ConsoloNaPeca:
     nome: str
     topo: float                      # s do topo, da base da peça
@@ -31,6 +39,7 @@ class ConsoloNaPeca:
     planta: tuple                    # raiz direita, ponta direita, ponta esquerda, raiz esquerda, no (u, v) da seção
     face: tuple                      # direita e esquerda, onde a mísula começa (a raiz entra mais na face curva)
     trecho: object                   # o trecho do pilar em que ele encosta
+    pino: Pino | None = None
 
     @property
     def secao(self) -> tuple:
@@ -58,8 +67,10 @@ def do_pilar(peca) -> list[ConsoloNaPeca]:
         m = b / 2
         planta = tuple(onde.ponto(s, t) for s, t in ((-onde.recuo, -m), (c, -m), (c, m), (-onde.recuo, m)))
         nome = peca.nomes_consolos[k] if k < len(peca.nomes_consolos) else ""
+        pino = peca.pinos[k] if k < len(peca.pinos) else None
         saida.append(ConsoloNaPeca(nome, topo, direcao, b, c, h_ponta, h_misula, planta,
-                                   (onde.ponto(0.0, -m), onde.ponto(0.0, m)), trecho))
+                                   (onde.ponto(0.0, -m), onde.ponto(0.0, m)), trecho,
+                                   Pino(pino[0], pino[2], onde.ponto(pino[1])) if pino else None))
     return sorted(saida, key=lambda x: (-x.topo, x.direcao))
 
 
@@ -105,6 +116,28 @@ def _da_frente(c: ConsoloNaPeca, eixo: str) -> set[str]:
 def na_frente(c: ConsoloNaPeca, eixo: str) -> bool:
     """Se o consolo sai para o lado de quem olha."""
     return "ponta" in _da_frente(c, eixo)
+
+
+def na_largura(p, eixo: str) -> float:
+    """A posição do ponto da planta na largura da vista."""
+    return _olhar(p, eixo)[0]
+
+
+def pino_na_vista(c: ConsoloNaPeca, trechos, eixo: str) -> list[tuple[float, float, bool]]:
+    """[(de s, até s, à vista)] do pino, de baixo para cima: o pilar o encobre só na altura em que passa na frente dele."""
+    h, fundo = _olhar(c.pino.centro, eixo)
+    s0, s1 = c.topo, c.topo + c.pino.altura
+    cortes = [s0, *sorted({s for t in trechos for s in (t.s0, t.s1) if s0 + TOL < s < s1 - TOL}), s1]
+    saida: list[tuple[float, float, bool]] = []
+    for a, b in zip(cortes, cortes[1:]):
+        trecho = next((t for t in trechos if t.s0 - TOL <= (a + b) / 2 <= t.s1 + TOL), None)
+        corte = _cortes([_olhar(p, eixo) for p in trecho.poligono], h) if trecho else ()
+        a_vista = not corte or fundo < corte[0] + TOL
+        if saida and saida[-1][2] == a_vista:
+            saida[-1] = (saida[-1][0], b, a_vista)
+        else:
+            saida.append((a, b, a_vista))
+    return saida
 
 
 def arestas(c: ConsoloNaPeca, eixo: str) -> tuple:

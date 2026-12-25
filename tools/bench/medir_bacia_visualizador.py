@@ -3,7 +3,7 @@
 medir_bacia_visualizador.py <raiz do repo> [<lado>]
 
 Monta uma obra inventada de <lado> × <lado> pilares (padrão 10) a cada 5 m, um terço em blocos de 4 estacas e o resto em sapatas, com as cargas dadas
-(sem resolver pórtico de vários pavimentos). Mede o relógio do comando e do 1º quadro. PERFIL=ligar ou PERFIL=troca: o perfil. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
+(sem resolver pórtico de vários pavimentos). Mede o relógio do comando e do 1º quadro. PERFIL=ligar, folga ou troca: o perfil. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
 import copy
 import os
 import sys
@@ -85,10 +85,11 @@ if __name__ == "__main__":
     medir("quadro parado", [lambda: None] * 9)
     j._valores_mudaram("nenhum")
     medir("combinação, sem valores", trocas * 4)
-    if os.environ.get("PERFIL") == "troca":
+    perfis = {"troca": trocas * 4, "folga": [lambda f=f: j.folga_recalques.setValue(f) for f in (2, 4, 6, 10, 15)]}
+    if os.environ.get("PERFIL") in perfis:
         import cProfile
         import pstats
         p = cProfile.Profile()
-        p.runcall(lambda: [t() for t in trocas * 4])
+        p.runcall(lambda: [t() for t in perfis[os.environ["PERFIL"]]])
         pstats.Stats(p).sort_stats("cumtime").print_stats(30)
     os._exit(0)

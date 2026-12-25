@@ -87,10 +87,11 @@ def _seta(d, p, dir_, perna):
         d.forma("Linha", [p, (p[0] + perna * (dir_[0] * c - dir_[1] * s), p[1] + perna * (dir_[0] * s + dir_[1] * c))])
 
 
-def _lance_na_planta(d, origem, dir_, n, ini_sobe=True):
+def _lance_na_planta(d, origem, dir_, n, ini_sobe=True, largura=0.0):
     """Contorno, degraus e a linha de subida de um lance reto que sai de `origem` (no eixo) no sentido `dir_`."""
     e, t = d.e, d.t
-    L, b, esq = n * e.piso, e.largura, (-dir_[1], dir_[0])
+    n -= e.degrau_no_patamar                               # o último piso é o patamar ou a chegada
+    L, b, esq = n * e.piso, largura or e.largura, (-dir_[1], dir_[0])
 
     def pt(s, y):
         return (origem[0] + s * dir_[0] + y * esq[0], origem[1] + s * dir_[1] + y * esq[1])
@@ -111,40 +112,53 @@ def _lance_na_planta(d, origem, dir_, n, ini_sobe=True):
 
 def _planta_reta(d) -> None:
     e, t, f = d.e, d.t, d.f
-    b, p = e.largura, e.piso
-    L1 = e.degraus * p
+    b, b2 = e.largura, e.b2
+    L1, L2 = e.planta_1, e.planta_2
     _lance_na_planta(d, (0.0, 0.0), (1.0, 0.0), e.degraus)
     f.cota((0.0, -b / 2), (L1, -b / 2), (0.0, -1.0), 2.5 * t, L1)
     f.cota((0.0, -b / 2), (0.0, b / 2), (-1.0, 0.0), 2.5 * t, b)
     d.marca_de_corte("A", (-5.0 * t, 0.0), (-1.0, 0.0), (0.0, 1.0))
     if e.tipo in an.COM_VIGA:
         return
-    pat = e.patamar if e.tipo == "Em U" else b
+    pat = e.patamar_x
     if e.tipo == "Em L":
-        d.forma("Polilinha", [(L1, -b / 2), (L1 + b, -b / 2), (L1 + b, b / 2), (L1, b / 2)], True)
-        L2 = e.degraus_2 * p
-        _lance_na_planta(d, (L1 + b / 2, b / 2), (0.0, 1.0), e.degraus_2, False)
-        f.cota((L1 + b, b / 2), (L1 + b, b / 2 + L2), (1.0, 0.0), 2.5 * t, L2)
-        f.cota((L1 + b, -b / 2), (L1 + b, b / 2), (1.0, 0.0), 2.5 * t, b)
-        f.cota((L1, -b / 2), (L1 + b, -b / 2), (0.0, -1.0), 2.5 * t, b)
-        d.marca_de_corte("A", (L1 + b + 5.0 * t, 0.0), (1.0, 0.0), (0.0, 1.0))
-        d.marca_de_corte("B", (L1 + b / 2, -b / 2 - 5.0 * t), (0.0, -1.0), (-1.0, 0.0))
-        d.marca_de_corte("B", (L1 + b / 2, b / 2 + L2 + 1.0 * t), (0.0, 1.0), (-1.0, 0.0))
+        d.forma("Polilinha", [(L1, -b / 2), (L1 + b2, -b / 2), (L1 + b2, b / 2), (L1, b / 2)], True)
+        _lance_na_planta(d, (L1 + b2 / 2, b / 2), (0.0, 1.0), e.degraus_2, False, b2)
+        f.cota((L1 + b2, b / 2), (L1 + b2, b / 2 + L2), (1.0, 0.0), 2.5 * t, L2)
+        f.cota((L1 + b2, -b / 2), (L1 + b2, b / 2), (1.0, 0.0), 2.5 * t, b)
+        f.cota((L1, -b / 2), (L1 + b2, -b / 2), (0.0, -1.0), 2.5 * t, b2)
+        d.marca_de_corte("A", (L1 + b2 + 5.0 * t, 0.0), (1.0, 0.0), (0.0, 1.0))
+        d.marca_de_corte("B", (L1 + b2 / 2, -b / 2 - 5.0 * t), (0.0, -1.0), (-1.0, 0.0))
+        d.marca_de_corte("B", (L1 + b2 / 2, b / 2 + L2 + 1.0 * t), (0.0, 1.0), (-1.0, 0.0))
         return
     y2 = b / 2 + e.vao_central
-    L2, larg = e.degraus_2 * p, 2 * b + e.vao_central
-    d.forma("Polilinha", [(L1, -b / 2), (L1 + pat, -b / 2), (L1 + pat, y2 + b), (L1, y2 + b)], True)
-    _lance_na_planta(d, (L1, y2 + b / 2), (-1.0, 0.0), e.degraus_2, False)
-    f.cota((L1 - L2, y2 + b), (L1, y2 + b), (0.0, 1.0), 2.5 * t, L2)
+    larg = e.patamar_y
+    d.forma("Polilinha", [(L1, -b / 2), (L1 + pat, -b / 2), (L1 + pat, y2 + b2), (L1, y2 + b2)], True)
+    _lance_na_planta(d, (L1, y2 + b2 / 2), (-1.0, 0.0), e.degraus_2, False, b2)
+    f.cota((L1 - L2, y2 + b2), (L1, y2 + b2), (0.0, 1.0), 2.5 * t, L2)
     f.cota((L1, -b / 2), (L1 + pat, -b / 2), (0.0, -1.0), 2.5 * t, pat)
-    f.cota((L1 + pat, -b / 2), (L1 + pat, y2 + b), (1.0, 0.0), 2.5 * t, larg)
+    f.cota((L1 + pat, -b / 2), (L1 + pat, y2 + b2), (1.0, 0.0), 2.5 * t, larg)
     if e.vao_central > 1e-6:
         x = min(0.0, L1 - L2)
         f.cota((x, b / 2), (x, y2), (-1.0, 0.0), 2.5 * t, e.vao_central)
-    f.cota((min(0.0, L1 - L2), y2), (min(0.0, L1 - L2), y2 + b), (-1.0, 0.0), 2.5 * t, b)
+    f.cota((min(0.0, L1 - L2), y2), (min(0.0, L1 - L2), y2 + b2), (-1.0, 0.0), 2.5 * t, b2)
     d.marca_de_corte("A", (L1 + pat + 5.0 * t, 0.0), (1.0, 0.0), (0.0, 1.0))
-    d.marca_de_corte("B", (L1 + pat + 5.0 * t, y2 + b / 2), (1.0, 0.0), (0.0, -1.0))
-    d.marca_de_corte("B", (min(0.0, L1 - L2) - 5.0 * t, y2 + b / 2), (-1.0, 0.0), (0.0, -1.0))
+    d.marca_de_corte("B", (L1 + pat + 5.0 * t, y2 + b2 / 2), (1.0, 0.0), (0.0, -1.0))
+    d.marca_de_corte("B", (min(0.0, L1 - L2) - 5.0 * t, y2 + b2 / 2), (-1.0, 0.0), (0.0, -1.0))
+
+
+def _nomes_das_pecas(d, pecas) -> None:
+    """Os nomes dos lances e do patamar na planta, fora das linhas de subida: nos lances, na metade de fora do degrau do meio."""
+    e = d.e
+    b, b2, L1 = e.largura, e.b2, e.planta_1
+    s1, s2 = (((k.degraus - 1) // 2 + 0.5) * e.piso for k in (e, replace(e, degraus=e.degraus_2)))
+    if e.tipo == "Em L":
+        onde = ((s1, -b / 4, math.pi / 2), (L1 + 3 * b2 / 4, b / 2 + s2, 0.0), (L1 + b2 / 2, 0.0, 0.0))
+    else:
+        y2 = b / 2 + e.vao_central
+        onde = ((s1, -b / 4, math.pi / 2), (L1 - s2, y2 + 3 * b2 / 4, math.pi / 2), (L1 + e.patamar_x / 2, (y2 + b2 - b / 2) / 2, 0.0))
+    for nome, (x, y, ang) in zip(pecas, onde):
+        d.f.texto(ed.N_INDICACAO, nome, (x, y), angulo=ang)
 
 
 def _planta_com_viga(d) -> None:
@@ -364,6 +378,14 @@ def _uma_por_forma(barras):
     return saida
 
 
+def _ate(poligono, s: float) -> list:
+    """O polígono até a vertical `s`."""
+    from shapely.geometry import Polygon, box
+    p = Polygon(poligono)
+    corte = p.intersection(box(p.bounds[0] - 1.0, p.bounds[1] - 1.0, s, p.bounds[3] + 1.0))
+    return [list(g.exterior.coords)[:-1] for g in getattr(corte, "geoms", [corte]) if g.geom_type == "Polygon" and not g.is_empty]
+
+
 def concreto_do_corte(arm, ln) -> tuple[list, list, list]:
     """(apoios, retângulo de cada um, polígonos do lance) no corte (s, z) do lance `ln`; também o concreto do 3D (K.9d6)."""
     h, tg, u, L, H = ln.h, ln.tg, ln.u, ln.L, ln.H
@@ -373,10 +395,13 @@ def concreto_do_corte(arm, ln) -> tuple[list, list, list]:
             continue
         if a.laje:                                         # da laje, só até passar das barras que entram nela
             alem = max((sinal * (p[0] - s_face) for b in arm.da_vista(ln.nome) for p in b.pontos if b.familia != "estribo"), default=0.0)
-            a = replace(a, largura=min(a.largura, alem + 0.15))
+            a = replace(a, largura=min(a.largura, a.dentro + alem + 0.15))
         quais.append(a)
         apoios.append(_apoio(s_face, sinal, piso, a))
     polis = [ea.perfil(ln)]
+    fim = do_lance[1]
+    if fim and not fim.laje and fim.largura < fim.dentro - 1e-9:                # VI.10e8: a viga da chegada é mais estreita que o piso
+        polis = _ate(polis[0], L - fim.dentro + fim.largura)
     if do_lance[1] and do_lance[1].laje and (dq := ea.quina_da_laje(ln, do_lance[1])) > 0:      # o fundo do lance vai até o da laje
         polis.append([(L, H - h * u), (L + dq, H - h * u + dq * tg), (L, H - h * u + dq * tg)])
     return quais, apoios, polis
@@ -398,9 +423,17 @@ def _corte_do_lance(d, ln, patamar) -> None:
     _forma_com_apoios(d, polis, apoios)
     _cotas_do_corte(d, min(-ln.patamar_antes, *(p[0] for a in apoios for p in a)), H, apoios, L / 2,
                     [i for i, a in enumerate(quais) if a.laje], [i for i, a in enumerate(quais) if a.corta])
+    D = 4.2 * t                                            # da face de baixo do lance à faixa dos estribos
+    p0, p1 = linha_dos_estribos(arm, ln)
     for a, r in zip(quais, apoios):
-        if a.nome:
-            f.texto(ed.N_INDICACAO, a.nome, ((r[0][0] + r[1][0]) / 2, r[0][1] - (1.2 if a.laje else 4.6) * t))
+        if not a.nome:
+            continue
+        x, z = (r[0][0] + r[1][0]) / 2, r[0][1] - (1.2 if a.laje else 4.6) * t
+        fim = p1[0] + tg / u * D, p1[1] - D / u
+        if not a.laje and x > L / 2 and fim[0] > x - d.largura(a.nome) / 2 - 0.6 * t and fim[1] < z + 1.0 * t:
+            f.texto(ed.N_INDICACAO, a.nome, (r[1][0] + 0.8 * t, r[0][1] - 1.2 * t), alinhar="esquerda")          # a faixa passa ali
+        else:
+            f.texto(ed.N_INDICACAO, a.nome, (x, z))
     no_plano, cortadas = patamar
     longas = [b for b in arm.da_vista(ln.nome) if b.familia != "estribo"]
     est = next(b for b in arm.da_vista(ln.nome) if b.familia == "estribo")
@@ -408,22 +441,20 @@ def _corte_do_lance(d, ln, patamar) -> None:
         d.barra(b, [tuple(p) for p in b.pontos])
     # estribos na perpendicular à rampa
     n_ = (-tg / u, 1 / u)
-    p0, p1 = linha_dos_estribos(arm, ln)
     k = est.quantidade if ln.nome != "Lance" else 1 + math.ceil(math.dist(p0, p1) / est.espacamento)
     with f.no_conjunto(f"N{est.marca}"):
         for i in range(k):
             x, z = (a + (b - a) * i / (k - 1) for a, b in zip(p0, p1))
             f.prim(ed.N_FERRO, "Linha", [(x + n_[0] * c, z + n_[1] * c), (x + n_[0] * (h - c), z + n_[1] * (h - c))])
-        D = 4.2 * t
         v = (tg / u, -1 / u)
         rot = f"N{est.marca} ø {est.bitola:g} C/{100 * est.espacamento:g}" + (" NA BORDA DE FORA" if ln.nome == "Lance" else "")
         d._faixa(p0, p1, (p0[0] + v[0] * D, p0[1] + v[1] * D), (p1[0] + v[0] * D, p1[1] + v[1] * D), v, rot)
     pat = ln.patamar_antes or ln.patamar_depois
     if pat:
-        a, b_, piso = (-ln.patamar_antes, 0.0, 0.0) if ln.patamar_antes else (L, L + ln.patamar_depois, H)
+        a, b_, piso = (-ln.patamar_antes, 0.0, 0.0) if ln.patamar_antes else (L - ln.no_patamar, L + ln.patamar_depois, H)
         for b in cortadas:
             # `posicoes` na planta; no corte, medidas a partir da borda livre do patamar
-            z = piso - h + b.pontos_corte if b.face == "inferior" else piso - b.pontos_corte
+            z = piso - ln.hp + b.pontos_corte if b.face == "inferior" else piso - b.pontos_corte
             d.cortadas(b, [(a + s, z) for s in b.no_corte if a - 1e-9 <= a + s <= b_ + 1e-9])
     _fora(d, _por_face(longas + no_plano))
 
@@ -508,7 +539,7 @@ def _deslocamento(d, objetos, pts, sinal, folga) -> float:
 def _secao_do_lance(d, ln) -> None:
     arm, f, t = d.arm, d.f, d.t
     e, par = arm.escada, arm.resultado.parametros
-    b, h, c = e.largura, ln.h, par.cobrimento
+    b, h, c = e.largura_de(ln.nome), ln.h, par.cobrimento
     d.forma("Polilinha", [(-b / 2, 0.0), (b / 2, 0.0), (b / 2, h), (-b / 2, h)], True)
     barras = arm.da_vista(ln.nome)
     est = next(x for x in barras if x.familia == "estribo")
@@ -541,12 +572,12 @@ def _planta_do_patamar(d, face, ox, oy) -> None:
     """A planta do patamar com as barras de uma face, deslocada de (ox, oy) em relação à planta geral."""
     arm = d.arm
     e, em_u = arm.escada, arm.escada.tipo == "Em U"
-    b, L1 = e.largura, e.degraus * e.piso
-    px, py = (e.patamar, 2 * b + e.vao_central) if em_u else (b, b)
+    b, L1 = e.largura, e.planta_1
+    px, py = e.patamar_x, e.patamar_y
     x0, y0 = L1 + ox, -b / 2 + oy
     x1, y1 = x0 + px, y0 + py
     d.forma("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], True)
-    for ya in ((y0, y1 - b) if em_u else (y0,)):           # os tocos dos lances, com a linha de interrupção
+    for ya, b in ((y0, b), (y1 - e.b2, e.b2)) if em_u else ((y0, b),):          # os tocos dos lances, com a linha de interrupção
         for y in (ya, ya + b):
             d.forma("Linha", [(x0 - TOCO, y), (x0, y)])
         _interrupcao(d, (x0 - TOCO, ya), (x0 - TOCO, ya + b))
@@ -565,7 +596,7 @@ def _planta_do_patamar(d, face, ox, oy) -> None:
         if livre:
             xa, xb = x0 + px / 2 + min(ss), x0 + px / 2 + max(ss)
         elif ln.patamar_depois:
-            xa, xb = x0 + min(ss) - ln.L, x0 + max(ss) - ln.L
+            xa, xb = x0 + min(ss) - e.planta_1, x0 + max(ss) - e.planta_1
         else:
             xa, xb = x0 - max(ss), x0 - min(ss)
         _barra_na_planta(d, x, [(v + oy, xa, xb) for v in x.posicoes], True, x0 + 0.24 * px, em_u)
@@ -772,14 +803,17 @@ def _em_pilha(d, barras) -> None:
 
 
 # --------------------------------------------------------------------------------------------------------------- folha
-def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "") -> dd.DocumentoDesenho:
-    """`nome`: o da escada do modelo, no título e no documento; sem ele, o do tipo."""
+def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "", pecas: tuple = ()) -> dd.DocumentoDesenho:
+    """`nome`: o da escada do modelo, no título e no documento; sem ele, o do tipo. `pecas`: os nomes do 1º lance, do 2º e do patamar,
+    quando são elementos separados do modelo (VI.10e8); a planta os mostra."""
     d = _Folha(arm, escala)
     f, t, e = d.f, d.t, arm.escada
     vao = 8.0 * t
     n0 = len(f.objetos)
     com_viga = e.tipo in an.COM_VIGA
     {"Helicoidal": _planta_helicoidal}.get(e.tipo, _planta_com_viga if com_viga else _planta_reta)(d)
+    if pecas:
+        _nomes_das_pecas(d, pecas)
     if arm.direita:
         _espelhar(d, n0)
     planta = f.caixa()
@@ -800,7 +834,7 @@ def documento(arm: ea.Armacao, escala: int = ESCALA, nome: str = "") -> dd.Docum
             x = cx[2] + vao
             baixo = min(baixo, cx[1])
     elif not com_viga:
-        L1 = e.degraus * e.piso
+        L1 = e.planta_1
         x = planta[2] + vao
         for face, titulo in (("inferior", "PATAMAR, ARMADURA INFERIOR"), ("superior", "PATAMAR, ARMADURA SUPERIOR")):
             n0 = len(f.objetos)
@@ -859,6 +893,6 @@ def _marcar_cortadas(arm) -> None:
         z = b.pontos[1][1]
         ln = ea.lances(e)
         piso = ln[0].H if b.familia.endswith("Lance 1") else 0.0
-        b.pontos_corte = (z - piso + e.espessura) if b.face == "inferior" else (piso - z)
-        ini = -e.largura / 2 if b.direcao == 1 else e.degraus * e.piso
+        b.pontos_corte = (z - piso + e.espessura_de("Patamar")) if b.face == "inferior" else (piso - z)
+        ini = -e.largura / 2 if b.direcao == 1 else e.planta_1
         b.no_corte = [v - ini for v in b.posicoes]

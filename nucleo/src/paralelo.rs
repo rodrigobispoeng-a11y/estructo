@@ -63,6 +63,12 @@ where
     certo.into_inner()
 }
 
+/// Como `repartir`, com o `trabalho` total em passos de ~1–2 ns no lugar do número de elementos, que aqui custam muito.
+pub fn repartir_trabalho<A: Send, F: Fn(usize, &mut [A]) -> bool + Sync>(trabalho: usize, n: usize, a: &mut [A], la: usize, f: F) -> bool {
+    let mut nada: [u8; 0] = [];
+    repartir2_em(partes(trabalho).min(n), n, a, la, &mut nada, 0, |i, a, _b| f(i, a))
+}
+
 /// Como `repartir2`, com uma saída só.
 pub fn repartir<A: Send, F: Fn(usize, &mut [A]) -> bool + Sync>(n: usize, a: &mut [A], la: usize, f: F) -> bool {
     let mut nada: [u8; 0] = [];

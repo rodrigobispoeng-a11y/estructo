@@ -103,6 +103,11 @@ def _escadas(projeto, edificio, g, somar) -> tuple | None:
         if p.pavimento_id != g.pav.id:
             return None
         donos = {p.escada_id, *(laje for laje, _f in p.patamares)}
+        if p.conjunto is not None:                   # D-3006: a reação depende das três peças
+            if any(peca[2:] != (g.pav.id, p.ocorrencia) for peca in p.conjunto.pecas):
+                return None
+            donos |= {peca[1] for peca in p.conjunto.pecas}
+            p = replace(p, conjunto=replace(p.conjunto, pecas=tuple(peca[:3] for peca in p.conjunto.pecas)))
         cargas = [(q.caso, q.elemento_id, q.parte, q.total) for q in somar(p.ocorrencia).parcelas
                   if q.elemento_id in donos]
         saida.append((_fixo(replace(p, z=p.z - g.z, ocorrencia=p.ocorrencia - g.k, grelha=None)), _fixo(cargas),

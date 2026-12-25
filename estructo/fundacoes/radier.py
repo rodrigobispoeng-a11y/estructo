@@ -499,6 +499,11 @@ def _reforco(zona: list[Trecho], face: str, malha: Malha, h: float, par, contorn
                    zona=(s0, s1), furos=tuple(rf.caixa(f) for f in cortam))
 
 
+def _cobre(r: Reforco, z: Trecho, cobrimento: float) -> bool:
+    """O reforço passa pelo trecho. Na borda, a faixa e as barras acabam a um cobrimento dela, e o trecho pode estar em cima dela."""
+    return r.t[0] - cobrimento - 1e-9 <= z.t <= r.t[1] + cobrimento + 1e-9 and min(r.s[0], r.zona[0]) <= z.s0 + 1e-9 and z.s1 <= max(r.s[1], r.zona[1]) + 1e-9
+
+
 def _aco(reforcos) -> float:
     """kg dos reforços."""
     return sum(r.quantidade * r.comprimento * _massa(r.bitola) for r in reforcos)
@@ -539,6 +544,7 @@ def aneis(regiao) -> list[list[tuple[float, float]]]:
 def armar(trechos: list[Trecho], laje, par, pm1: float = 1.0, alfa_e: float = 0.0, wk_lim: float = math.inf) -> tuple[list[Malha], list[Reforco]]:
     """As quatro malhas (face e direção) e os reforços. `alfa_e` = Es/Ecs e `wk_lim` (mm): a abertura de fissuras (D-2818)."""
     from estructo.fundacoes import radier_furos as rf
+    from estructo.fundacoes import radier_recorte as rc
     from estructo.lajes import dimensionamento as dm
     h = float(laje.espessura)
     contornos = [[tuple(map(float, q[:2])) for q in laje.contorno], *rf.furos_da_laje(laje)]
@@ -552,11 +558,12 @@ def armar(trechos: list[Trecho], laje, par, pm1: float = 1.0, alfa_e: float = 0.
             novos = []
             folga = 2.0 * (malha.d + ancoragem(malha.bitola, par, face, h))
             for grupo in _grupos(linhas, face, malha.m_resistente, folga):
-                junto, separado = ([r for zona in zonas if (r := _reforco(zona, face, malha, h, par, contornos, externa, pm1, media, alfa_e, wk_lim))]
+                junto, separado = ([r for inteira in zonas for zona in rc.repartir(inteira, contornos[0], direcao, par.cobrimento)
+                                    if (r := _reforco(zona, face, malha, h, par, contornos, externa, pm1, media, alfa_e, wk_lim))]
                                    for zonas in ([grupo], _faixas(grupo, face, par.faixas_largura_minima)))
                 novos += separado if _aco(separado) < (1.0 - par.faixas_economia_minima) * _aco(junto) else junto
             externa = max([malha.bitola, *(r.bitola for r in novos)])
-            so_malha = [z for z in linhas if not any(r.t[0] <= z.t <= r.t[1] and r.s[0] <= z.s0 and z.s1 <= r.s[1] for r in novos)]
+            so_malha = [z for z in linhas if not any(_cobre(r, z, par.cobrimento) for r in novos)]
             malha.md = max((min(z.m[face], max(pm1 * z.m[face], media)) for z in so_malha), default=0.0)
             if alfa_e:
                 malha.wk = fissuracao(max((_m_da_faixa([z], face, pm1, min(z.m[face], malha.m_resistente)) for z in so_malha), default=0.0),

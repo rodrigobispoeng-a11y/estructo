@@ -64,6 +64,7 @@ class _Montagem:
         self.vinculos = list(snap.vinculos)
         self.diagnosticos = list(snap.diagnosticos)
         self.cortes: dict[str, list[tuple[float, str]]] = {}     # barra do pórtico → [(t, nó novo)]
+        self.nos_comuns: set[str] = set()                        # D-2981: nós de duas vigas quase no mesmo eixo
         self.pedacos: dict[str, tuple[float, list[tuple[float, float, str]]]] = {}   # barra → (L, [(ta, tb, nova)])
         self.pedacos_laje: dict = {}    # VI.3b: barras de laje divididas na seção do pilar (mesmo formato)
         self.p1_pela_face = False       # D-2561: P1 do nó central perpendicular ao RIGID da face da laje
@@ -316,7 +317,7 @@ class _Montagem:
         self.elo(no, face, origem, "vi_laje_pilar")
         return True
 
-    def elo_no_central_da_viga(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem, perto) -> bool:
+    def elo_no_central_da_viga(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem, perto, atravessa: bool = False) -> bool:
         """D-2406 (VI.11d2d; FOR0006MSE.GRE + FOR0006MSEE2p01.RSX da Cobertura do EST-OP-TRANS-5, TQS V26, Modelo VI):
         no superelemento do TQS a V5 tem um nó próprio no centro do P8 girado (1503), com RIGID até as faces dela (33 e
         34), e esse nó vai ao nó do pilar (3280, no mesmo ponto) pela ligação de seção 14 (5728, tipo 7, comprimento
@@ -346,7 +347,7 @@ class _Montagem:
             p = self.nos[pilar]
             self.nos[c_id] = replace(p, id=c_id)
             mola, t = self._ao_no_central(c_id, pilar, lados)
-            if self.p1_pela_face:
+            if self.p1_pela_face and not atravessa:
                 # D-2561: a P1 do TQS sai perpendicular ao RIGID da face (5728: vetor (0,015; 0,099), perpendicular ao
                 # RIGID 2991, de (12,00; 6,00) a (12,25; 5,962)), não à viga; o nó central gira em torno dela
                 t = tuple(self.xyz(face)[q] - self.xyz(c_id)[q] for q in range(3))
@@ -667,6 +668,21 @@ class _Montagem:
         lista.append((t, novo))
         return novo
 
+    def no_comum_na_viga(self, no: str, viga_id: str) -> None:
+        """D-2981: a viga também passa pelo nó `no`, que já está no eixo de outra (a menos de 5 mm do dela)."""
+        x = self.xyz(no)
+        achado = self.barra_da_viga(viga_id, *x)
+        if achado is None or not 1e-6 < achado[1] < 1.0 - 1e-6:
+            return
+        b, t = achado
+        a, c = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+        if math.dist(x, [p + t * (q - p) for p, q in zip(a, c)]) > gr.APOIOS_JUNTOS + 1e-6:
+            return
+        self.nos_comuns.add(no)
+        lista = self.cortes.setdefault(b.id, [])
+        if all(abs(tt - t) > 1e-6 for tt, _no in lista):
+            lista.append((t, no))
+
     def _na_ponta_da_peca(self, g: ct.NoAnalitico, b, t: float, chave) -> str:
         """PRE.6b: o nó da laje no ponto de apoio da peça pré-moldada, ou entre ele e o eixo do pilar, é da peça, que gira ali. O
         elo ao nó do pilar poria a carga direto nele; vai a um corte da barra 1 cm para dentro do vão."""
@@ -744,6 +760,7 @@ class _Montagem:
     # --- divisão das vigas ----------------------------------------------------------------------------------------
     def dividir_vigas(self) -> None:
         saida = []
+        pontas_comuns: dict[str, list] = {}
         for b in self.barras:
             cortes = sorted(self.cortes.get(b.id, ()))
             if not cortes:
@@ -758,12 +775,24 @@ class _Montagem:
                 x = self.xyz(no)
                 v = tuple(ct.arred(p[k] - x[k]) for k in range(3))
                 off = None
-                if any(abs(c) > 1e-9 for c in v):
+                # D-2981: no nó comum às duas vigas a barra vai de nó a nó, como no TQS. O trecho rígido de milímetros, diferente em
+                # cada viga, punha nos pedaços de 10 cm cortantes opostos de centenas de kN (rigidez 12EI/L³)
+                if no not in self.nos_comuns and any(abs(c) > 1e-9 for c in v):
                     off = ct.id_curto("O", no, v, "vi_laje_viga")
                     self.offsets[off] = ct.Offset(off, no, v, "altura_viga", tuple(ct.arred(c) for c in p),
                                                   "vi_laje_viga")
                 pontos.append((t, no, off))
             pontos.append((1.0, b.no_j, b.offset_j))
+            for k, vizinho in ((0, 1), (-1, -2)):          # D-2981: as duas também saem do mesmo ponto do pilar
+                t, no, off = pontos[k]
+                if pontos[vizinho][1] in self.nos_comuns:
+                    x = self.ponta(no, off)
+                    juntas = pontas_comuns.setdefault(no, [])
+                    igual = [o for o in juntas if math.dist(self.ponta(no, o), x) <= gr.APOIOS_JUNTOS + 1e-6]
+                    if igual:
+                        pontos[k] = (t, no, igual[0])
+                    else:
+                        juntas.append(off)
             self.pedacos[b.id] = (math.dist(pi_, pj), [])
             for k in range(len(pontos) - 1):
                 (ta, na, oa), (tb, nb, ob) = pontos[k], pontos[k + 1]
@@ -1108,6 +1137,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.ponta_face = _criterio(projeto, edificio, "grelha_comprimento_plastificado_trelicada")
     ligacao_p1 = _criterio(projeto, edificio, "portico_vi_laje_pilar_p1") >= 0.5
     no_central = _criterio(projeto, edificio, "portico_vi_no_central_da_viga") >= 0.5   # D-2406
+    atravessa_central = _criterio(projeto, edificio, "portico_vi_atravessa_no_central") >= 0.5   # D-2983
     corda_curta = _criterio(projeto, edificio, "portico_vi_corda_curta_no_central") >= 0.5   # D-2561
     m.p1_pela_face = _criterio(projeto, edificio, "portico_vi_p1_central_pela_face") >= 0.5   # D-2561
     laje_lisa = _criterio(projeto, edificio, "portico_vi_laje_lisa_no_central") >= 0.5   # D-2593
@@ -1164,6 +1194,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                     viga_do_no.setdefault(no, b.origem[0].elemento_id)
         da_estaca = [b for b in g.barras if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == res.MOTIVO_LIGACAO]      # SE.5b
         usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)} | {b.no_i for b in da_estaca}
+        # D-2981: nó da grelha → as vigas quase no mesmo eixo que passam por ele
+        comuns = {n.id: {o.elemento_id for o in n.origem if o.motivo == gr.MOTIVO_MESMO_EIXO} for n in g.nos}
         mapa: dict[str, str] = {}
         no_muro = {v.no: (o.elemento_id, o.motivo) for v in g.vinculos for o in v.origem if o.motivo in gr.MOTIVOS_MURO}
         # PRE.6b: o nó só da laje no eixo do apoio da peça não é o do pilar: na grelha a laje chega à peça, e aqui também
@@ -1184,6 +1216,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if ident is None:
                 ident = m.no_novo(n, chave)
             mapa[gid] = ident
+            for viga_id in sorted(comuns[gid]):
+                m.no_comum_na_viga(ident, viga_id)
         if mapas is not None:
             mapas[chave] = mapa
         for b in g.barras:
@@ -1261,6 +1295,11 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if gid in alem_da_p1 and len(alem_da_p1[gid]) > 2 and no_central and \
                     m.elo_no_central_da_viga(mapa[gid], alem_da_p1[gid][0], alem_da_p1[gid][1], org,
                                              alem_da_p1[gid][2]):
+                continue
+            # D-2983: a transversal que atravessa o pilar também vai ao nó central da viga, e não a um nó no vão dela
+            if gid in alem_da_p1 and len(alem_da_p1[gid]) == 2 and no_central and atravessa_central and \
+                    m.elo_no_central_da_viga(mapa[gid], alem_da_p1[gid][0], alem_da_p1[gid][1], org,
+                                             tuple(getattr(alem_da_p1[gid][1], k) for k in "xyz"), atravessa=True):
                 continue
             if gid in alem_da_p1 and m.elo_alem_da_p1(mapa[gid], *alem_da_p1[gid][:2], org,
                                                        *alem_da_p1[gid][2:]):

@@ -12,6 +12,8 @@ pelo trabalho a frio (Anexo B), que é a favor da segurança desprezar.
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
 from functools import lru_cache
 
@@ -24,8 +26,8 @@ from estructo.aco.materiais import E, G, Aco
 from estructo.aco.parede_fina import propriedades_linha_media
 from estructo.aco.secoes import SecaoAco
 
-__all__ = ["compressao", "cortante_x", "cortante_y", "fator_cb", "flexao_sob_telha", "flexao_x", "flexao_y", "forca_concentrada",
-           "inercia_efetiva", "interacao", "momento_e_cortante", "secao_dobrada", "tracao"]
+__all__ = ["compressao", "contorno", "cortante_x", "cortante_y", "designacao", "e_dobrada", "fator_cb", "flexao_sob_telha", "flexao_x", "flexao_y", "forca_concentrada",
+           "inercia_efetiva", "interacao", "momento_e_cortante", "pela_designacao", "secao_dobrada", "tracao"]
 
 GAMA, GAMA_COMPRESSAO, GAMA_CONCENTRADA = 1.10, 1.20, 1.35
 GAMA_LIQUIDA, GAMA_LIGACAO = 1.35, 1.65                                    # 9.6.2-b e 9.6.2-c
@@ -88,17 +90,74 @@ def secao_dobrada(forma: str, h: float, b: float, t: float, enrijecedor: float =
                         h * t * (2 if forma == pd.CARTOLA else 1), p.i2, enrijecedor, **dist)
 
 
+def pela_designacao(nome: str) -> SecaoDobrada:
+    """Seção de qualquer medida pelo nome em mm: «Ze 200 × 75 × 20 × 2,00» (altura, mesa, enrijecedor ou aba quando há, espessura)."""
+    forma, _, medidas = nome.strip().partition(" ")
+    try:
+        v = [float(m.replace(",", ".")) for m in medidas.replace("x", "×").split("×")]
+    except ValueError:
+        v = []
+    if forma not in _FORMAS or len(v) != (3 if forma in (pd.U, pd.Z) else 4) or min(v) <= 0:
+        raise ValueError(f"perfil fora do catálogo e da designação dos dobrados: {nome or 'vazio'}")
+    h, b, *borda, t = v
+    if h <= 4 * t or b <= 4 * t or borda and (borda[0] <= 2 * t or 2 * borda[0] >= h and forma != pd.CARTOLA):
+        raise ValueError(f"medidas sem sentido para um perfil dobrado: {nome}")
+    s = secao_dobrada(forma, h / 1000, b / 1000, t / 1000, borda[0] / 1000 if borda else 0.0)
+    return replace(s, nome=designacao(forma, h, b, borda[0] if borda else 0.0, t))
+
+
+def designacao(forma: str, h: float, b: float, enrijecedor: float, t: float) -> str:
+    """Nome do perfil pelas medidas em mm, como no catálogo."""
+    borda = [enrijecedor] if forma not in (pd.U, pd.Z) else []
+    return f"{forma} " + " × ".join([*(f"{v:g}".replace(".", ",") for v in (h, b, *borda)), f"{t:.2f}".replace(".", ",")])
+
+
+def contorno(s: SecaoAco) -> list[tuple[float, float]]:
+    """Contorno da seção com as dobras (m), com o centro da caixa na origem."""
+    s = _dobrada(s)
+    linha = pd.perfil_dobrado(s.forma, *(1000 * v for v in (s.h, s.b, s.tw, s.enrijecedor, s.raio_interno)), por_face=1, por_dobra=8)
+    nos = np.array(linha.nos) / 1000
+    d = np.diff(nos, axis=0)
+    n = np.column_stack([-d[:, 1], d[:, 0]]) / np.hypot(*d.T)[:, None]
+    soma = np.vstack([n[:1], n[:-1] + n[1:], n[-1:]])
+    fora = soma / (soma ** 2).sum(axis=1)[:, None] * np.array([1.0, *([2.0] * (len(nos) - 2)), 1.0])[:, None] * s.tw / 2
+    pontos = np.vstack([nos + fora, (nos - fora)[::-1]])
+    pontos -= (pontos.max(axis=0) + pontos.min(axis=0)) / 2
+    return [(float(x), float(y)) for x, y in pontos]
+
+
+def e_dobrada(s: SecaoAco) -> bool:
+    return isinstance(s, SecaoDobrada) or s.forma == pd.UE or s.forma == pd.U and s.raio > 0
+
+
 def _dobrada(s: SecaoAco) -> SecaoDobrada:
     if isinstance(s, SecaoDobrada):
         return s
-    if s.forma == pd.UE or (s.forma == pd.U and s.raio):
+    if e_dobrada(s):
         return secao_dobrada(s.forma, s.h, s.b, s.tw, s.enrijecedor, s.raio - s.tw)
     raise NaoPrevisto(f"seção {s.forma} não é formada a frio: use a NBR 8800")
 
 
 # --- flambagem elástica da seção -----------------------------------------------------------------------------------
-@lru_cache(maxsize=2048)
+_SEM_CRITICOS: ContextVar[bool] = ContextVar("sem_criticos", default=False)
+
+
+@contextmanager
+def limite_superior():
+    """Dentro dele as resistências ignoram a flambagem local e a distorcional: são um teto barato, para descartar perfis numa busca."""
+    marca = _SEM_CRITICOS.set(True)
+    try:
+        yield
+    finally:
+        _SEM_CRITICOS.reset(marca)
+
+
 def criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
+    return ff.Criticos(None, None) if _SEM_CRITICOS.get() else _criticos(s, caso)
+
+
+@lru_cache(maxsize=2048)
+def _criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
     """Tensões críticas (MPa) local e distorcional na fibra mais comprimida. `caso`: "N", ou "x" ou "y" com "+" ou "-", o sinal do lado
     comprimido (+ é em cima ou à direita)."""
     linha = pd.perfil_dobrado(s.forma, *(1000 * v for v in (s.h, s.b, s.tw, s.enrijecedor, s.raio_interno)))
@@ -341,7 +400,7 @@ def flexao_sob_telha(s: SecaoAco, aco: Aco, vao: float, continua: bool = False) 
         r = next(u if s.forma == pd.UE else z for limite, u, z in _TELHA if s.h <= limite + 1e-9)
     base = _flexao(s, aco, "x", 1.0, 0.0, 1.0, 1.0, MSE)
     wef = base.passo("Wef") * 1e-6
-    return _resistencia([("Mesa comprimida solta, telha na tracionada", r * wef * aco.fy / GAMA * KN)],
+    return _resistencia([("Sucção sob a telha (Anexo F)", r * wef * aco.fy / GAMA * KN)],
                         [*base.passos[:-1], Passo("R", r, "", "Tabela F.1")])
 
 

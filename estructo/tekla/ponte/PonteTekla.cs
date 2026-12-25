@@ -15,7 +15,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
+using AssemblyName = System.Reflection.AssemblyName;
 using System.Text;
 using System.Web.Script.Serialization;
 using Tekla.Structures;
@@ -35,7 +35,7 @@ static class PonteTekla
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
         {
             string arquivo = Path.Combine(pastaBin, new AssemblyName(e.Name).Name + ".dll");
-            return File.Exists(arquivo) ? Assembly.LoadFrom(arquivo) : null;
+            return File.Exists(arquivo) ? System.Reflection.Assembly.LoadFrom(arquivo) : null;
         };
         try
         {

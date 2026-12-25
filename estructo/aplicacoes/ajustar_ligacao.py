@@ -68,14 +68,14 @@ def ajustar(p: lt.Parametros, limite: float, vao: float, avanco=None, resultado:
     def analisar(casos: dict, rigidez: bool) -> lm.Resultado:
         nonlocal n
         n += 1
-        g = _ligacao(replace(a.p, casos=casos), limite, vao)
+        g = _ligacao(replace(a.p, casos=casos, casos_outro=a.p.casos_outro and {c: a.p.casos_outro.get(c, (0.0,) * 6) for c in casos}), limite, vao)
         return lm.calcular(g, (lambda c, f, n=n: avanco(n, c, f)) if avanco else None, rigidez)
     motivos = a.acertar()
     if r is None or a.motivos:                              # as medidas construtivas já mudaram a entrada
         r = analisar(a.p.casos, False)
     partida = r if not a.motivos else resultado
     # análise completa: todos os casos, e com a rigidez quando ela pede uma análise à parte
-    completo, ruins = r is resultado or not _pede_rigidez(a.p.casos), {}
+    completo, ruins = r is resultado or not _pede_rigidez(a.p), {}
     while True:
         if r.ok and not motivos:
             if completo:
@@ -95,12 +95,12 @@ def ajustar(p: lt.Parametros, limite: float, vao: float, avanco=None, resultado:
             r = analisar(casos, False)
         except lm.LigacaoInvalida as erro:
             return Ajuste(p, r, False, _mudancas(p, a.p, a.motivos), str(erro), n, partida)
-        completo = len(casos) == len(a.p.casos) and not _pede_rigidez(casos)
+        completo = len(casos) == len(a.p.casos) and not _pede_rigidez(a.p)
 
 
-def _pede_rigidez(casos: dict) -> bool:
+def _pede_rigidez(p: lt.Parametros) -> bool:
     """Se algum caso tem momento e cortante juntos: a rigidez dele sai de outra análise."""
-    return any(any(v[4:6]) and any(v[1:3]) for v in casos.values())
+    return any(any(v[4:6]) and any(v[1:3]) for v in (*p.casos.values(), *p.casos_outro.values()))
 
 
 def _ligacao(p: lt.Parametros, limite: float, vao: float) -> lm.Ligacao:

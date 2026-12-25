@@ -160,7 +160,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             (il.A_DIMENSIONAR, "a dimensionar", "a dimensionar"), (il.DESATUALIZADA, "desatualizada", "desatualizadas"),
             (il.NAO_ATENDE, "não atende", "não atendem"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
-        lados = [x.nome for x in e.ligacoes_projeto if lj.dos_dois_lados(lida, x)]
+        lados = [x.nome for x in e.ligacoes_projeto if lj.falta_o_outro_lado(lida, x)]
         self.nota.setText(f"{', '.join(lados)}: há viga dos dois lados do pilar. Cada lado é conferido sozinho; confira à parte o painel da alma do "
                           "pilar com os dois momentos juntos." if lados else "")
         self.nota.setVisible(bool(lados))

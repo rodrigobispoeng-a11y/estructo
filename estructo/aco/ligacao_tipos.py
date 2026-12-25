@@ -21,6 +21,8 @@ TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "so
 CANTONEIRAS, BASE, TRELICA = "cantoneiras", "base", "trelica"
 COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA)
 SEM_VIGA = (BASE, TRELICA)
+DOS_DOIS_LADOS = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS)    # os que aceitam outra viga na outra mesa do pilar
+VIGA_OPOSTA, OPOSTO = "Viga oposta", ", lado oposto"
 CHAPA_DE_NO = "Chapa de nó"
 COSTAS = (-1, "esq."), (1, "dir.")                          # as duas peças de uma barra composta, uma de cada lado da chapa
 FORA_DO_PLANO = (False, True, False, True, False, True)     # as duas cantoneiras seguem unidas pelas chapas espaçadoras
@@ -105,6 +107,8 @@ class Parametros:
     n_banzo: int = 4                                        # parafusos por fila
     gabarito_banzo: float | None = None                     # da quina à linha dos furos na cantoneira; entre as duas filas no U, 0 = uma só no meio
     casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga ou no pilar da placa de base; na treliça, N por barra
+    # MET.29b: a viga do outro lado do pilar, de mesmo perfil e mesmo detalhe, com os esforços dela nos mesmos casos; vazio = viga de um lado só
+    casos_outro: dict[str, tuple[float, ...]] = field(default_factory=dict)
     distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
     elemento: float = 35.0
 
@@ -335,9 +339,34 @@ def montar(p: Parametros) -> Ligacao:
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)))
     {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas, BASE: _base_de_pilar, TRELICA: _trelica}[p.tipo](p, g)
+    if p.casos_outro and p.tipo in DOS_DOIS_LADOS:
+        _outro_lado(p, g)
     if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
     return g
+
+
+def _outro_lado(p: Parametros, g: Ligacao) -> None:
+    """A mesma viga com o mesmo detalhe, girada 180° em volta do eixo do pilar: X dela também sai do nó e Y também gira. O pilar e os enrijecedores,
+    que são dos dois lados, não se repetem."""
+    if set(p.casos_outro) - set(p.casos):
+        raise LigacaoInvalida("a viga do outro lado tem esforços de um caso que a deste lado não tem")
+    gira, viga, pilar = np.diag([-1.0, -1.0, 1.0]), p.viga.nome, p.pilar.nome
+    if viga == VIGA_OPOSTA:
+        raise LigacaoInvalida(f"mude o nome da viga: «{VIGA_OPOSTA}» é a do outro lado do pilar")
+    comum = {q.nome for q in g.pecas if q.barra == pilar or q.nome.startswith("Enrijecedor ")}
+    novo = {q.nome: q.nome if q.nome in comum else VIGA_OPOSTA + q.nome[len(viga):] if q.barra == viga else q.nome + OPOSTO for q in g.pecas}
+    mesas = [f"{pilar} {m}" for m in MESAS_DO_PILAR]
+    novo[mesas[0]], novo[mesas[1]] = mesas[1], mesas[0]
+    n = len(g.parafusos)
+    g.pecas += [replace(q, nome=novo[q.nome], poligonos=[a @ gira for a in q.poligonos], barra=VIGA_OPOSTA if q.barra == viga else q.barra and q.barra + OPOSTO)
+                for q in g.pecas if q.nome not in comum]
+    g.soldas += [replace(q, nome=q.nome + OPOSTO, de=novo[q.de], na=novo[q.na], a=q.a @ gira, b=q.b @ gira, lado=q.lado @ gira) for q in g.soldas if q.de not in comum]
+    g.parafusos += [replace(q, nome=f"{q.nome[0]}{int(q.nome[1:]) + n}", centro=q.centro @ gira, eixo=q.eixo @ gira, pecas=tuple(novo[x] for x in q.pecas))
+                    for q in g.parafusos]
+    g.contatos += [(novo[a], novo[b]) for a, b in g.contatos]
+    g.extremos += [replace(x, barra=VIGA_OPOSTA, origem=x.origem @ gira, eixos=x.eixos @ gira, aplicacao=x.aplicacao @ gira,
+                           esforcos={c: tuple(p.casos_outro.get(c, (0.0,) * 6)) for c in p.casos}) for x in g.extremos if x.barra == viga]
 
 
 def _mesa_do_pilar(p: Parametros) -> str:

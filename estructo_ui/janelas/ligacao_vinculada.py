@@ -177,7 +177,7 @@ class LigacaoVinculada(QObject):
 
     def _ver_parecidos(self) -> None:
         lida = self.controle.leitura(com_esforcos=False)
-        antes, self._dois_lados = self._dois_lados, lj.dos_dois_lados(lida, self.x)
+        antes, self._dois_lados = self._dois_lados, lj.falta_o_outro_lado(lida, self.x)
         if antes != self._dois_lados:
             self.mostrar()
         self._parecidos = lj.parecidos(lida, self.x) if self.x.origem == lgp.DO_PORTICO else []

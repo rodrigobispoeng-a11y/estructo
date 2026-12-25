@@ -72,29 +72,29 @@ def do_no(lugares: list[lp.Lugar], nos) -> dict[int, list[lp.Lugar]]:
     return saida
 
 
-def dos_dois_lados(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
-    """Se algum nó da ligação tem viga também do outro lado do pilar: a conta trata um lado de cada vez (D-3262)."""
+def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
+    """Se algum nó da ligação tem viga também do outro lado do pilar e ela não está na conta: porque é de outra ligação, que tem outro detalhe, ou
+    porque os esforços foram digitados só para um lado (D-3262)."""
     if x.no != lgp.MESA:
         return False
     meus = {tuple(q.pecas) for q in x.lugares}
-    no_pilar: dict[str, list] = {}
-    for y in leitura.lugares:
-        if y.no == lgp.MESA:
-            no_pilar.setdefault(y.pecas[1], []).extend((y.pecas, p) for p in y.pontas)
-    return any(a in meus and sum(c * d for c, d in zip(p.X, q.X)) < -0.9 and abs(p.o[2] - q.o[2]) < DO_NO / 2
-               for pontas in no_pilar.values() for a, p in pontas for _b, q in pontas)
+    quantas = [(a[0].pecas in meus) + (b[0].pecas in meus) for a, b in lp.opostas(leitura.lugares)]
+    return 1 in quantas or 2 in quantas and not x.entrada.get("casos_outro")
 
 
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
-def _casos(leitura: Leitura, lugares: list[lp.Lugar], perfil: str, aco: str) -> dict[str, tuple]:
-    """Os casos que governam no grupo; vazio quando falta o esforço de algum lugar ou não há esforço que dimensione."""
+def _casos(leitura: Leitura, lugares: list[lp.Lugar], perfil: str, aco: str) -> tuple[dict[str, tuple], dict[str, tuple]]:
+    """Os casos que governam no grupo, e os da viga oposta em cada um quando há viga dos dois lados do pilar; vazios quando falta o esforço de algum
+    lugar ou não há esforço que dimensione."""
     demandas = [leitura.demanda(x) for x in lugares]
     if not demandas or any(d is None or not len(d) for d in demandas):
-        return {}
+        return {}, {}
     nomes = nomes_dos_lugares(leitura.edificio, [x.pecas for x in lugares])
     if max(float(np.abs(d.valores).max()) for d in demandas) < SEM_ESFORCO:
-        return {}
-    return lp.casos_de_calculo(dict(zip(nomes, demandas)), lp.resistencias(perfil, buscar_aco(aco).fy))
+        return {}, {}
+    rd, por_nome, nome = lp.resistencias(perfil, buscar_aco(aco).fy), dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
+    pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in lp.opostas(lugares)]
+    return lp.casos_dos_dois_lados(por_nome, pares, rd) if pares else (lp.casos_de_calculo(por_nome, rd), {})
 
 
 def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
@@ -122,7 +122,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str) -> tuple[dict
     pilar = gd.barra("Pilar", x.perfis[1], aco(x.perfis[1])) if x.perfis[1] else None
     p = lt.sugerir(tipo, viga, pilar)
     principal = pilar if x.no == lgp.BASE else viga
-    p.casos = _casos(leitura, lugares, principal.secao.nome, principal.aco.nome)
+    p.casos, p.casos_outro = _casos(leitura, lugares, principal.secao.nome, principal.aco.nome)
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
     if not p.casos:
         p.casos = {"ELU 1": (-300.0, 0.0, -30.0, 0.0, 60.0, 0.0) if x.no == lgp.BASE else
@@ -194,23 +194,29 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     todos = leitura.por_pecas()
     principal = z.entrada["pilar" if z.no == lgp.BASE else "viga"]
     quais = novos if x.origem == lgp.DIGITADOS else [tuple(q.pecas) for q in z.lugares]
-    casos = _casos(leitura, [todos[q] for q in quais], principal["perfil"], principal["aco"])
+    casos, outro = _casos(leitura, [todos[q] for q in quais], principal["perfil"], principal["aco"])
     if not casos:
         raise lm.LigacaoInvalida(f"{x.nome}: não li no pórtico os esforços dos nós que entram")
     if x.origem == lgp.DIGITADOS:
-        _somar_casos(z.entrada, casos)
+        _somar_casos(z.entrada, casos, outro)
     return z
 
 
-def _somar_casos(entrada: dict, casos: dict) -> None:
-    ja = {tuple(round(float(c), 3) for c in v) for v in entrada["casos"].values()}
+def _somar_casos(entrada: dict, casos: dict, outro: dict) -> None:
+    zero, dela = (0.0,) * 6, entrada.get("casos_outro") or {}
+    junto = lambda nome, v, o: tuple(round(float(c), 3) for c in (*v, *o.get(nome, zero)))  # noqa: E731
+    ja = {junto(nome, v, dela) for nome, v in entrada["casos"].items()}
+    if outro and not dela:
+        dela = entrada["casos_outro"] = {}
     for nome, v in casos.items():
-        if tuple(round(float(c), 3) for c in v) in ja:
+        if junto(nome, v, outro) in ja:
             continue
         titulo, k = nome, 2
         while titulo in entrada["casos"]:
             titulo, k = f"{nome} ({k})", k + 1
         entrada["casos"][titulo] = list(v)
+        if nome in outro:
+            dela[titulo] = list(outro[nome])
 
 
 def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.LigacaoDeProjeto:
@@ -221,7 +227,7 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
     if y.origem != lgp.DE_EXEMPLO:
         for x in ligacoes[1:]:
             if x.origem == lgp.DIGITADOS:
-                _somar_casos(y.entrada, x.entrada["casos"])
+                _somar_casos(y.entrada, x.entrada["casos"], x.entrada.get("casos_outro") or {})
                 y.origem, y.modelo = lgp.DIGITADOS, ""
     return y
 
@@ -256,10 +262,13 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
             entrada[chave] = {**entrada[chave], "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}
     if (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None:
         principal = entrada["pilar" if y.no == lgp.BASE else "viga"]
-        casos = _casos(leitura, lugares, principal["perfil"], principal["aco"])
+        casos, outro = _casos(leitura, lugares, principal["perfil"], principal["aco"])
         if casos:
-            if not _mesmos(casos, entrada.get("casos", {})):
+            if not _mesmos(casos, outro, entrada):
                 entrada["casos"] = {k: list(v) for k, v in casos.items()}
+                entrada.pop("casos_outro", None)
+                if outro:
+                    entrada["casos_outro"] = {k: list(v) for k, v in outro.items()}
             y.origem, y.modelo = lgp.DO_PORTICO, leitura.modelo
         elif y.origem == lgp.DO_PORTICO:
             y.modelo, y.resultado = "", {}         # sem esforços para ler, o resultado antigo não vale mais
@@ -267,9 +276,12 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     return y
 
 
-def _mesmos(a: dict, b: dict) -> bool:
-    """Os mesmos esforços, com qualquer nome de combinação ou de lugar."""
-    um, outro = (sorted(tuple(round(float(c), 3) for c in v) for v in x.values()) for x in (a, b))
+def _mesmos(casos: dict, oposta: dict, entrada: dict) -> bool:
+    """Os mesmos esforços da `entrada`, nos dois lados, com qualquer nome de combinação ou de lugar."""
+    if bool(oposta) != bool(entrada.get("casos_outro")):
+        return False
+    um, outro = (sorted(tuple(round(float(c), 3) for c in (*v, *y.get(k, ()))) for k, v in x.items())
+                 for x, y in ((casos, oposta), (entrada.get("casos", {}), entrada.get("casos_outro") or {})))
     return len(um) == len(outro) and all(max(abs(p - q) for p, q in zip(v, w)) <= IGUAL for v, w in zip(um, outro))
 
 

@@ -4139,6 +4139,10 @@ def _laje_3d(lp, edificio=None) -> dict:
         dados["contorno"] = [list(q) for q in mr.contorno_externo(lp)]
         dados["trechos_vigas"] = [[*q.a, *q.b, float(q.apoio.b), altura.get(q.apoio.viga_id, p.h)]
                                   for q in lp.partes[0].contorno.lados if q.apoio.b > 0]
+    elif getattr(lp, "passiva_rpus", None) is not None:  # VI.10e9: a protendida, no contorno dela (as cubetas não entram no 3D)
+        dados["contorno"] = [list(q) for q in lp.contorno_recortado]
+        dados["trechos_vigas"] = [[*q.a, *q.b, float(q.apoio.b), altura.get(q.apoio.viga_id, p.h)]
+                                  for q in lp.passiva_rpus.c.lados if q.apoio.b > 0]
     return dados
 
 

@@ -513,7 +513,8 @@ class Laje:
         lap = traspasse(self.par.fck, phi, todas=len(conjuntos) == 1)
         frac = 0.25 if d == "x" else 0.75
         for lado, linhas in enumerate(conjuntos):
-            rep = linhas[min(len(linhas) - 1, int(frac * len(linhas)))]
+            em = 1 - frac if lado else frac                    # as barras desenhadas das duas séries ficam afastadas, com lugar para os textos
+            rep = linhas[min(len(linhas) - 1, int(em * len(linhas)))]
             q, a, b = rep[0], min(r[1] for r in (grupo if outra else linhas)), max(r[2] for r in (grupo if outra else linhas))
             partes = list(outra) if lado else pedacos(b - a, lap, g0, g1)
             if len(partes) > 1:                                # o pedaço que sobra cresce no traspasse até múltiplo de 5 cm

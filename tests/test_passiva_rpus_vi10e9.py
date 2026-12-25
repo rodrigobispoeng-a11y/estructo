@@ -295,3 +295,10 @@ def test_emendas_de_nervuras_vizinhas_em_secoes_diferentes(comprimento):
 def test_barra_de_cima_da_laje_alta_ancora_em_ma_aderencia(retangular):
     """9.3.1: fbd cai a 0,7 a mais de 30 cm do fundo, e ℓb cresce 1/0,7."""
     assert pr.lb_reta(40.0, 16.0, boa=False) == pytest.approx(pr.lb_reta(40.0, 16.0) / 0.7, rel=1e-6)
+
+
+def test_3d_da_protendida_no_contorno_dela(em_l):
+    cob, _laje, lp = em_l
+    d = ld._laje_3d(lp, _edificio_de(cob))
+    assert len(d["contorno"]) == len(lp.contorno_recortado) > 4
+    assert len(d["trechos_vigas"]) == sum(1 for q in lp.passiva_rpus.c.lados if q.apoio.b > 0) > 0

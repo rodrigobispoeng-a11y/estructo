@@ -61,7 +61,7 @@ def main():
                 aqui.ponte_tekla = plano.registro()
                 print("  ", titulo, r, f"GUIDs que ficaram: {len(eram & sao)} de {len(eram)}", *plano.linhas, sep="\n      ")
                 print("      de novo:", "nada" if planejar(aqui, agora).diferenca.vazia else "MUDA", flush=True)
-            passo("espessura 25", "mudar", {"guid": posto["guid"], "atributo": atributo, "valor": 25.0})
+            passo("espessura 32", "mudar", {"guid": posto["guid"], "atributo": atributo, "valor": 32.0})
             grupo = next((b for b in tudo[-1]["leitura"]["parafusos"] if (b.get("componente") or {}).get("guid") == posto["guid"]), None)
             if desloca and grupo:
                 passo(f"parafusos {desloca}", "mover", {"guid": grupo["guid"], "desloca": desloca})

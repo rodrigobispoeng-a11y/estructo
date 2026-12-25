@@ -1,6 +1,7 @@
 ## 25/12/2026 — MET.30b Vistas e cortes novos no editor das peças metálicas, e refazer do modelo
 
 Continuação da MET.30, aprovada pelo Eng. Rodrigo em 25/12/2026.
+Telas da MET.30b aprovadas por ele em 25/12/2026, às 20h47 UTC.
 
 - «Criar corte»: dois pontos dizem por onde passa o corte, um terceiro o lado para onde se olha; a janela pede letra, profundidade, escala e o que
   sai no corte, com a amostra ao lado. As marcas do corte entram na vista de origem.

@@ -28,9 +28,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("escadas_modulo_piso", "Escadas: módulo da pisada", "Escadas", 0.05, 0.005, 0.10,
                       "dimensao_secao", "decisão do Eng. Rodrigo de 13/11/2026 (K.10l)", _B_ESC, _ESCADAS),
     # K.9d4 (D-2801): escadas em L, em U e helicoidais lançadas no modelo
-    DefinicaoCriterio("escadas_empuxo_no_portico", "Escadas em L, em U e helicoidais: empuxo horizontal no pórtico",
+    DefinicaoCriterio("escadas_empuxo_no_portico", "Escadas em L, em U, helicoidais e com patamar solto: empuxo no pórtico",
                       "Escadas", "Sim", 0.0, 0.0, "adimensional",
-                      "Equilíbrio da escada com os apoios indeslocáveis (D-2801); não: só a reação vertical e os momentos",
+                      "Equilíbrio da escada com os apoios indeslocáveis (D-2801, D-3006); não: só a reação vertical e os momentos",
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de vigas",
                                                    "dimensionamento de pilares", "dimensionamento de sapatas"),
                       tipo="escolha", opcoes=("Sim", "Não")),

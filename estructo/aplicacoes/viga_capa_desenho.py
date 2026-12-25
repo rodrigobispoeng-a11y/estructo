@@ -63,13 +63,13 @@ class _Desenho(vd._Viga):
         self.elevacao()
         self.barras_na_elevacao()
         self.rebatidas()
-        self.faces(-1.0, self.H + vd.FACES_ACIMA)
         apoios = sorted(ent.apoios, key=lambda a: a.s0)
         x, fundo = max(self.X(apoios[-1].s1), self.X(ent.s_fim)) + vd.DX_CORTE, 0.0
         for letra, (a, s) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", self._cortes(apoios)):
             self.simbolos_corte(SimpleNamespace(s=s), letra)
             x, y = self._secao(a, letra, x, self.H + vd.Y_SUP + 0.1)
             x, fundo = x + vd.DX_CORTE, min(fundo, y)
+        self.faces(-1.0, self.H + vd.FACES_ACIMA)        # depois dos cortes: param nas letras deles
         x_esq = self.X(apoios[0].s0)
         y = max([self.topo_faces + vd.TITULO_ACIMA] + [c[3] + 0.35 for c in self.cotas_pontas])
         d.texto(vd.N_TITULO, titulo, (x_esq, y), vd.T_TITULO)
@@ -179,7 +179,8 @@ class _Desenho(vd._Viga):
         return ["Armadura colocada na obra, depois da montagem das peças e antes da concretagem da capa",
                 f"Concreto da capa: fck {_n(c.fck)} MPa; aço CA-50; cobrimento {_n(self.par.cobrimento * 100.0)} cm",
                 f"Junta entre a peça e o pilar: graute ou concreto com fck de pelo menos {_n(cn.FCK_GRAUTE)} MPa",
-                "As barras atravessam o pilar em bainha grauteada ou luva; as das pontas ancoram dentro dele",
+                *([f"As barras passam pelo pilar em bainhas corrugadas de ø{_n(max(b.diametro for b in c.bainhas) * 1000.0)} mm, na fôrma dele; grautear "
+                   f"com fck de pelo menos {_n(cn.FCK_GRAUTE)} MPa"] if c.bainhas else []),
                 "Os estribos são os da peça: as barras passam por dentro deles" if dentro else
                 "Os estribos são os da peça: as barras fora deles se amarram na armadura transversal da capa"]
 

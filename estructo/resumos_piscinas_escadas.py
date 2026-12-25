@@ -16,7 +16,7 @@ Unidades internas (kN, m, kPa; cm²/m ou cm² nas armaduras; mm nas fissuras).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.resumos_lajes_contencoes import VerificacaoRel, _razao
 
@@ -311,13 +311,27 @@ def _da_que_gira(edificio, pavimento, escada, inclinada: bool, base: dict) -> Re
     if problemas:
         raise ValueError(problemas[0][1])
     esc, par, avisos = em.dados(edificio, pavimento, escada, inclinada)
+    return _das_cascas(esc, par, avisos, lambda: em.apoios(edificio, pavimento, escada), base)
+
+
+def _do_conjunto(edificio, c, inclinada: bool) -> ResumoEscada:
+    """VI.10e8: os dois lances e o patamar que só eles sustentam, num resumo só."""
+    from estructo.aplicacoes import escada_com_patamar as ecp
+    esc, par, avisos = ecp.dados(edificio, c, inclinada)
+    r = _das_cascas(esc, par, avisos, lambda: ecp.apoios(edificio, c, esc),
+                    {"escada_id": c.ids[0], "nome": c.nome, "pavimento_id": c.pavimento.id, "tipo": esc.tipo, "largura": esc.largura})
+    return replace(r, avisos=tuple(a.removeprefix(f"{c.nome}: ") for a in r.avisos))
+
+
+def _das_cascas(esc, par, avisos, apoios, base: dict) -> ResumoEscada:
+    from estructo.aplicacoes import escada_especial_modelo as em
     base = {**base, "h": esc.espessura}
     r = em.dimensionar(esc, par)
     recusas, _flechas = em.recusas_e_flechas(r)
     if recusas:
         ver = tuple(VerificacaoRel("Escada", "Dimensionamento", NAO_ATENDE, None, x, "NBR 6118:2023, 17.2.2") for x in recusas)
         return ResumoEscada(**base, verificacoes=ver, avisos=tuple(avisos))
-    pe, topo, dos_apoios = em.apoios(edificio, pavimento, escada)
+    pe, topo, dos_apoios = apoios()
     r, arm, motivo = em.armar(r, pe, topo)
     if arm is None:
         return ResumoEscada(**base, avisos=(*avisos, *dos_apoios), erro=motivo)
@@ -338,7 +352,8 @@ def _da_que_gira(edificio, pavimento, escada, inclinada: bool, base: dict) -> Re
         armaduras.append(ArmaduraRel(onde, _barra(x.bitola, x.espacamento), nec, x.area, nec <= x.area * (1 + 1e-3), x.wk, par.wk_limite))
     armaduras.sort(key=lambda a: (("Principal", "Negativo", "Transversal").index(a.posicao.partition(",")[0]), -(a.razao or 0.0)))
     hip = ("Análise elástica linear em elementos finitos de casca, com os apoios indeslocáveis e a seção bruta.",
-           f"Revestimento {_br(esc.revestimento, 1)} kN/m² e acidental {_br(esc.acidental, 1)} kN/m², em planta.")
+           f"Revestimento {_br(esc.revestimento, 1)} kN/m² e acidental {_br(esc.acidental, 1)} kN/m², em planta"
+           + ("." if esc.acidental_patamar is None else f"; no patamar, {_br(esc.revestimento_patamar, 1)} e {_br(esc.acidental_patamar, 1)} kN/m²."))
     return ResumoEscada(**base, verificacoes=tuple(ver), armaduras=tuple(armaduras), hipoteses=hip,
                         avisos=(*avisos, *dos_apoios, *r.avisos, *arm.avisos))
 
@@ -363,13 +378,24 @@ def resumo_da_escada(edificio, pavimento, escada, inclinada: bool = False) -> Re
     return r
 
 
-def resumos_das_escadas(edificio, pavimento, inclinada: bool = False) -> dict[str, ResumoEscada]:
-    """id → resumo das escadas do pavimento, menos as de piscina (degraus maciços no fundo, carga da piscina, D-819)."""
+def resumos_das_escadas(edificio, pavimento, inclinada: bool = False, conjuntos=None) -> dict[str, ResumoEscada]:
+    """id → resumo das escadas do pavimento, menos as de piscina (degraus maciços no fundo, carga da piscina, D-819). Os lances que
+    sustentam um patamar solto têm um resumo só, no id do primeiro e no pavimento do patamar (VI.10e8)."""
+    from estructo.aplicacoes import escada_com_patamar as ecp
     from estructo.modelo import escadas as es
     da_piscina = {i for pis in getattr(pavimento, "piscinas", None) or [] for i in pis.escadas}
     saida = {}
+    feitos, *_ = ecp.detalhados(edificio, inclinada) if conjuntos is None else conjuntos
+    for c in feitos:
+        if c.pavimento is not pavimento:
+            continue
+        try:
+            saida[c.ids[0]] = _do_conjunto(edificio, c, inclinada)
+        except (ValueError, KeyError, ZeroDivisionError) as erro:
+            saida[c.ids[0]] = ResumoEscada(c.ids[0], c.nome, pavimento.id, c.escada.tipo, erro=str(erro))
+    com_patamar = {i for c in feitos for i in c.ids}
     for e in getattr(pavimento, "escadas", None) or []:
-        if e.id in da_piscina:
+        if e.id in da_piscina or e.id in com_patamar:
             continue
         try:
             saida[e.id] = resumo_da_escada(edificio, pavimento, e, inclinada)

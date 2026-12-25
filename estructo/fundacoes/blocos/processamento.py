@@ -114,6 +114,7 @@ class BlocoProcessado:
 class ProcessamentoBlocos:
     blocos: dict[str, BlocoProcessado]
     avisos: list[str] = field(default_factory=list)
+    bases: dict = field(default_factory=dict)   # PRE.14: `calices_do_modelo.bases_dos_pilares`
 
     def ordenados(self) -> list[BlocoProcessado]:
         return sorted(self.blocos.values(), key=lambda b: chave_natural(b.nome))
@@ -536,7 +537,8 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1,
             tarefas.append((item, calc, contrato, crit, arranques, bool(getattr(b, "altura_automatica", False)), wk_lim))
     for item in _calcular_itens(tarefas, processos):
         blocos[item.bloco_id] = item                 # a mesma posição: a ordem dos blocos é a do modelo
-    return ProcessamentoBlocos(blocos, list(avisos))
+    from estructo.aplicacoes.calices_do_modelo import bases_dos_pilares
+    return ProcessamentoBlocos(blocos, list(avisos), bases_dos_pilares(edificio, uteis, acoes))
 
 
 def calcular_item(*args) -> BlocoProcessado:

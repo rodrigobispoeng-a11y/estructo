@@ -127,7 +127,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de ligação metálica", nome=lambda: self.nome.text().strip(),
                                      memorial=self._lados_do_memorial).no_cabecalho(cabecalho)
-        self.exportador.botao_dxf.setToolTip("Detalhe da ligação em construção")
+        self.exportador.botao_dxf.hide()                           # ainda não há detalhe da ligação
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -701,6 +701,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         ruim = QColor(tema.tokens()["vermelho"])
         bom = QColor(tema.tokens()["verde_ok"])
         for i in range(t.rowCount()):
+            nome = t.item(i, 0).text()
+            t.item(i, 0).setText(nome[:1].upper() + nome[1:])
             t.item(i, 0).setToolTip(t.item(i, 0).text())
             item = t.item(i, t.columnCount() - 1)
             item.setForeground(bom if item.text().startswith("✓") else ruim)

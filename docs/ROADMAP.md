@@ -68,3 +68,4 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 50 | [50-se.md](roadmap/50-se.md) | SE. Interação solo-estrutura e módulo de fundações (pedido do Eng. Rodrigo, 24/12/2026: «implementação do SISEs idêntico ao TQS», com radier, radier estaqueado, blocos sobre estacas, sapatas e tubulão) |
 | 51 | [51-re.md](roadmap/51-re.md) | RE. Relatórios e memoriais mais enxutos (pedido do Eng. Rodrigo, 24/12/2026) |
 | 52 | [52-met.md](roadmap/52-met.md) | MET. Perfis metálicos laminados, soldados e formados a frio (pedido do Eng. Rodrigo, 25/12/2026: «Implemente o dimensionamento de perfis metálicos, ligações com análises por MEF igual ao idea statica ou cype connect») |
+| 53 | [53-lf.md](roadmap/53-lf.md) | LF. Elementos de cada folha na lista de emissão (pedido do Eng. Rodrigo, 25/12/2026: «no gerenciador de folhas de emissão, cada folha terá um submenu recolhido que apresenta os elementos que fazem parte daquela folha») |

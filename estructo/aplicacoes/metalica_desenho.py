@@ -10,6 +10,7 @@ Medidas escritas em mm e níveis em m. As coordenadas do documento são em m de 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
@@ -19,6 +20,7 @@ from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -26,6 +28,7 @@ from estructo.aplicacoes.metalica_folha import (
     CONJUNTOS,
     ESCALA_DA_LISTA,
     ESCALAS_DE_PECA,
+    LIGACOES,
     LINHA_MM,
     N_EIXO,
     N_MARCA,
@@ -69,7 +72,8 @@ def documentos(edificio, criterios=()) -> tuple[list[dd.DocumentoDesenho], list[
     cena = o.cena = mc.montar(edificio, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
-    ligacoes = ml.detalhes(me.fora_das_torres(mc.nos(cena), torres), len(torres) + 1)
+    ligacoes = ml.detalhes(mc.nos(cena))
+    mn.nomear(cena, ligacoes)
     escalas = {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
     docs = montagem(o, cena, niveis, torres, ligacoes)
     docs += [mj.conjunto(o, m, k, _cabecalho, escalas) for k, m in enumerate((*f.pilares, *f.vigas, *f.barras))]
@@ -93,7 +97,22 @@ def montagem(o: _Obra, cena, niveis, torres, ligacoes) -> list:
         docs += me.da_torre(o, cena, t, centro, 20 + 10 * k)
     docs += me.dos_eixos(o, cena)
     docs += mb.detalhes(o, cena, lista)
-    return [d for d in (*docs, *ml.desenhos(o, ligacoes)) if d is not None]
+    return [d for d in (*docs, *ml.desenhos(o, ligacoes), _quadro_de_nos(lista, ligacoes)) if d is not None]
+
+
+def _quadro_de_nos(bases, nos):
+    """Cada nome de nó, quantas vezes ele se repete e o que ele liga (MET.28)."""
+    if not nos:
+        return None
+    f = _Folha(ESCALA_DA_LISTA)
+    linhas = mn.linhas_do_quadro(nos)
+    colunas = (("NÓ", 14), ("QUANT.", 16), ("ESPELHADOS", 22), ("LIGAÇÃO", 34), ("APOIO", 34), ("PEÇAS QUE CHEGAM", 50), ("PARAFUSOS POR NÓ", 50))
+    x1, y = _em_colunas(f, 0.0, 0.0, "QUADRO DE NÓS", colunas, linhas, f"TOTAL {sum(t.quantidade for t in nos)} NÓS")
+    if bases:
+        quantas = sorted(Counter(b.numero for b in bases).items())
+        _tabela(f, 0.0, y - 8.0 * f.mm, "QUADRO DE BASES", (("BASE", 14), ("QUANT.", 16)), [[f"{n:02d}", str(q)] for n, q in quantas],
+                f"TOTAL {len(bases)}")
+    return _documento(f, "Quadro de nós", LIGACOES, 999)
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------

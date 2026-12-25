@@ -35,6 +35,7 @@ from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
 IGUAL = 6.0                      # mm: a mesma base
+MESMA_ESPESSURA = 0.6            # mm: a placa de 1" ora é 25, ora 25,4
 NA_BORDA = 0.04                  # do tamanho da obra: o pilar é do contorno
 
 
@@ -74,13 +75,15 @@ class Base:
 
 def _iguais(a: Base, b: Base) -> int | None:
     """0 ou 1 (meia volta) se são a mesma base."""
-    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares)] or abs(a.altura - b.altura) > IGUAL:
+    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares)] or abs(a.altura - b.altura) > IGUAL or \
+            sorted(p.perfil for p in a.pilares) != sorted(p.perfil for p in b.pilares):
         return None
     for giro in (0, 1):
         s = -1.0 if giro else 1.0
         if _mesmos(a.bloco, [(s * x, s * y) for x, y in b.bloco]) and \
-                all(any(_mesmos(c[0], [(s * x, s * y) for x, y in d[0]]) for d in b.chapas) for c in a.chapas) and \
-                _mesmos([p[0][:2] for p, _d, _n in a.chumbadores], [s * p[0][:2] for p, _d, _n in b.chumbadores]) and \
+                all(any(_mesmos(c[0], [(s * x, s * y) for x, y in d[0]]) and abs((c[2] - c[1]) - (d[2] - d[1])) < MESMA_ESPESSURA for d in b.chapas)
+                    for c in a.chapas) and \
+                _mesmos([(*p[0], p[:, 2].min()) for p, _d, _n in a.chumbadores], [(s * p[0][0], s * p[0][1], p[0][2], p[:, 2].min()) for p, _d, _n in b.chumbadores]) and \
                 Counter(n for _p, _d, n in a.chumbadores) == Counter(n for _p, _d, n in b.chumbadores):
             return giro
     return None
@@ -489,7 +492,7 @@ def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
     alvo = f.p(mesa)
     _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), perna)
     baixo = y0 / m - 3.0 * passo
-    mv.titulo(f, f"DETALHE BASE {numero:02d}", (x0 / m - 0.2 * passo, baixo - 0.6 * passo))
+    mv.titulo(f, f"DETALHE BASE {numero:02d} ({len(bs)}X)", (x0 / m - 0.2 * passo, baixo - 0.6 * passo))
     marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
     _vista(f, o, b, letra, x1 / m + 2.3 * passo + 50.0 * f.mm + 3.2 * passo, y0 / m, baixo - 0.6 * passo)
     return _documento(f, f"Base {numero:02d}", LIGACOES, ordem, pecas=sorted(marcas))

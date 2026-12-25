@@ -107,6 +107,7 @@ class Cena:
     lajes: list = field(default_factory=list)
     grouts: list = field(default_factory=list)
     prefixo: str = ""
+    nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "N1"}, de `metalica_nos`
 
     @property
     def pilares(self) -> list:
@@ -342,6 +343,41 @@ def _base_dos_criterios(cena: Cena, c: fb.Conjunto, q: Peca, r: fb.Regras) -> No
         cena.grouts.append(vs.corpo([a, b, *(np.array([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]]) for i in range(4))], pd.GROUT))
 
 
+ENCOSTADAS, CHAPA_GROSSA = 3.0, 110.0          # mm: a folga entre as que o parafuso aperta e a mais grossa delas
+
+
+def aperto(p, d, pecas) -> tuple[float, float] | None:
+    """Onde começa e acaba, ao longo de d a partir de p, o que o parafuso aperta: as chapas, almas e mesas encostadas que o eixo atravessa."""
+    R, trechos = _eixos(np.asarray(d, float)), []
+    for c in (c for q in pecas for c in q.corpos):
+        m = (c.caixa[0] + c.caixa[1]) / 2 - p
+        meia = (c.caixa[1] - c.caixa[0]) / 2
+        if (np.abs(m - (m @ d) * d) > meia + abs(float(meia @ np.abs(d))) + 1.0).any():
+            continue
+        hs = sorted({round(float((f[0] - p) @ d), 2) for f in c.faces if np.ptp((f - p) @ d) < 0.5 and _na_face(f, p, R)})
+        trechos += [(x, y) for x, y in zip(hs, hs[1:]) if y - x < CHAPA_GROSSA and _no_corpo(c, p + d * (x + y) / 2)]
+    trechos = [t for t in trechos if t[0] < 60.0 and t[1] > -60.0]
+    if not trechos:
+        return None
+    a, b = min(trechos, key=lambda t: max(t[0], -t[1], 0.0))
+    while (outros := [t for t in trechos if t[0] < b + ENCOSTADAS and t[1] > a - ENCOSTADAS and (t[0] < a - 0.01 or t[1] > b + 0.01)]):
+        a, b = min(a, *(t[0] for t in outros)), max(b, *(t[1] for t in outros))
+    return a, b
+
+
+def _no_corpo(c: vs.Corpo, p) -> bool:
+    """Dentro do sólido: um raio inclinado corta as faces um número ímpar de vezes."""
+    d = np.array([0.36, 0.48, 0.8])
+    R, n = _eixos(d), 0
+    for f in c.faces:
+        k = vs.normal(f)
+        if abs(float(k @ d)) < 1e-9:
+            continue
+        t = float((f[0] - p) @ k) / float(k @ d)
+        n += t > 0 and _na_face(f, p + t * d, R)
+    return n % 2 == 1
+
+
 def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras) -> None:
     """Um parafuso por linha de furos alinhados, com a cabeça na face de fora e o comprimento da pega."""
     itens = []
@@ -371,7 +407,7 @@ def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras) -> None:
             vistos.add(k)
             continue
         vistos |= {x[3] for x in juntos}
-        a, b = min(x[0] - x[1] / 2 for x in juntos), max(x[0] + x[1] / 2 for x in juntos)
+        a, b = aperto(p, d, [x[2] for x in juntos]) or (min(x[0] - x[1] / 2 for x in juntos), max(x[0] + x[1] / 2 for x in juntos))
         cena.parafusos.append(Parafuso(p + a * d, d.copy(), r.parafuso, fb.comprimento_do_parafuso(r.parafuso, b - a), r.classe))
 
 
@@ -416,6 +452,11 @@ class No:
     vigas: list                               # as que chegam
     parafusos: list
     ponto: np.ndarray                         # no eixo do apoio, no nível dos parafusos
+
+    @property
+    def chave(self) -> int:
+        """O mesmo nó, também quando `nos` é chamado de novo para a mesma cena."""
+        return id(self.parafusos[0])
 
     def dos(self, viga: Peca) -> list:
         return [b for b in self.parafusos if any(x is viga for x in b.pecas)]

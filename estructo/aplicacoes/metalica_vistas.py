@@ -331,8 +331,23 @@ def chamada(f: _Folha, textos, alvo, cotovelo, sentido: float, altura: float = s
 
 
 def chamada_livre(f: _Folha, oc: Ocupado, textos, alvo, raio: float = 0.0, altura: float = sd.TEXTO_MM, nivel: int = N_MARCA,
-                  distancias=(3.5, 5.0, 7.0, 9.5, 12.0, 15.0), preferir=(1.0, -1.0)) -> tuple:
-    """A chamada no primeiro lugar livre em volta do alvo; `raio` (m): do alvo à borda da peça, por onde a seta entra."""
+                  distancias=(3.5, 5.0, 7.0, 9.5, 12.0, 15.0), preferir=(1.0, -1.0), curto=None) -> tuple:
+    """A chamada no primeiro lugar livre em volta do alvo; `raio` (m): do alvo à borda da peça, por onde a seta entra.
+    `curto`: o texto de quando `textos` não acha lugar livre."""
+    v, *lugar = _lugar_livre(f, oc, textos, alvo, raio, altura, distancias, preferir)
+    if v >= 1.0 and curto:
+        w, *outro = _lugar_livre(f, oc, curto, alvo, raio, altura, distancias, preferir)
+        if w < v:
+            textos, lugar = curto, outro
+    ponta, cot, s = lugar
+    c = chamada(f, textos, ponta, cot, s, altura, nivel)
+    oc.caixa(*c)
+    oc.reta(ponta, cot)
+    return c
+
+
+def _lugar_livre(f: _Folha, oc: Ocupado, textos, alvo, raio, altura, distancias, preferir) -> tuple:
+    """(peso, ponta, cotovelo, lado) da chamada; abaixo de 1 o lugar está livre."""
     melhor = None
     for n, dist in enumerate(distancias):
         for k in range(16):
@@ -349,21 +364,44 @@ def chamada_livre(f: _Folha, oc: Ocupado, textos, alvo, raio: float = 0.0, altur
                 melhor = (v, ponta, cot, s)
         if melhor[0] < 1.0:
             break
-    _v, ponta, cot, s = melhor
-    c = chamada(f, textos, ponta, cot, s, altura, nivel)
-    oc.caixa(*c)
-    oc.reta(ponta, cot)
-    return c
+    return melhor
 
 
-def titulo(f: _Folha, texto: str, p, escala: int | None = None, altura: float = TITULO_DETALHE_MM, nivel: int = N_TITULO) -> None:
-    """O título sublinhado com a escala embaixo, a partir da esquerda."""
+def etiqueta(f: _Folha, oc: Ocupado, texto: str, alvo, raio: float, altura: float = sd.TEXTO_MM, nivel: int = N_MARCA) -> None:
+    """O nome do nó na moldura, no lugar livre mais perto dele; afastado, com a linha até o nó. `raio` (m): do nó à borda da peça."""
+    w, h = (_largura(texto, altura) / 2 + 0.9) * f.mm, (altura / 2 + 0.8) * f.mm
+    melhor = None
+    for n, dist in enumerate((0.8, 2.0, 3.5, 5.5, 8.0, 11.0, 14.0)):
+        for k in range(16):
+            a = math.pi / 8 * k + math.pi / 4
+            ux, uy = math.cos(a), math.sin(a)
+            borda = min(w / max(abs(ux), 1e-9), h / max(abs(uy), 1e-9))              # do centro da moldura à borda, nesta direção
+            d = raio + dist * f.mm + borda
+            c = (alvo[0] + d * ux, alvo[1] + d * uy)
+            v = oc.peso((c[0] - w, c[1] - h, c[0] + w, c[1] + h)) + 0.4 * n + (0.7 * oc.cruza(alvo, c) if n > 1 else 0.0)
+            if melhor is None or v < melhor[0] - 1e-9:
+                melhor = (v, c, n, (alvo[0] + (d - borda) * ux, alvo[1] + (d - borda) * uy))
+        if melhor[0] < 0.4 * (n + 1):
+            break
+    _v, c, n, ponta = melhor
+    f.texto(nivel, texto, c, altura_mm=altura)
+    f.prim(nivel, "Polilinha", [(c[0] - w, c[1] - h), (c[0] + w, c[1] - h), (c[0] + w, c[1] + h), (c[0] - w, c[1] + h)], fechada=True)
+    oc.caixa(c[0] - w, c[1] - h, c[0] + w, c[1] + h)
+    if n > 1:
+        f.prim(nivel, "Linha", [ponta, tuple(alvo)])
+        oc.reta(ponta, alvo)
+
+
+def titulo(f: _Folha, texto: str, p, escala: int | None = None, altura: float = TITULO_DETALHE_MM, nivel: int = N_TITULO, sob: str = "") -> None:
+    """O título sublinhado com a escala embaixo e, se há, `sob` depois dela, a partir da esquerda."""
     x, y = p
     w = _largura(texto, altura) * f.mm
     f.texto(nivel, texto, (x, y), altura_mm=altura, alinhar="esquerda")
     baixo = y - (altura / 2 + 1.0) * f.mm
     f.prim(nivel, "Linha", [(x - 0.8 * f.mm, baixo), (x + w + 0.8 * f.mm, baixo)])
     f.texto(N_QUADRO, f"Escala: 1/{escala or f.escala}", (x, baixo - 1.8 * f.mm), alinhar="esquerda")
+    if sob:
+        f.texto(N_QUADRO, sob, (x, baixo - 5.2 * f.mm), alinhar="esquerda")
 
 
 def nivel_el(f: _Folha, p, cota_mm: float, nome: str = "", sentido: float = 1.0, comprimento: float = 9.0) -> None:

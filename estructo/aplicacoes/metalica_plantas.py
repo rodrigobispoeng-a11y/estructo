@@ -83,6 +83,9 @@ def dos_furos(pecas) -> list:
     return [x for p in pecas for x in mc.aneis_dos_furos(p)]
 
 
+JUNTOS_MM = 1.5                  # de papel: dois nós no mesmo ponto da vista
+
+
 # --- níveis -----------------------------------------------------------------------------------------------------------------
 @dataclass(eq=False)
 class Nivel:
@@ -277,11 +280,12 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     alem = 27.0 * f.mm
     mv.eixos(f, o.eixos, caixa, (alem, alem, alem, alem), oc)
     cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc)
-    _circular(f, oc, detalhes, nos, torres, caixa)
+    marcados = _circular(f, oc, detalhes, nos, torres, caixa)
     centro = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
     for v in sorted(n.vigas, key=lambda v: float(np.linalg.norm(v.pontas[1] - v.pontas[0]))):
         a, b = trecho_maior(v)
         marca_ao_longo(f, oc, cena.nome(v.marca), a, b, meia_largura(v), preferir=_para_dentro(a, b, centro))
+    etiquetas(f, oc, cena, [(q, q.ponto[:2] / 1000) for q in nos if q.chave not in marcados])
     bx0, by0, bx1, _by1 = f.caixa()
     y = by0 - 4.0 * f.mm
     mv.titulo(f, f"PLANTA DE MONTAGEM DAS VIGAS - {n.nome.upper()}", (bx0, y))
@@ -289,6 +293,22 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
         w = (_largura(f"* = {cena.prefixo}", 2.5) + 8) * f.mm
         mv.legenda(f, cena.prefixo, (bx1 - w, y + 3.0 * f.mm))
     return _documento(f, f"Planta de montagem das vigas - {n.nome}", MONTAGEM, ordem, pavimento_nome=n.nome)
+
+
+def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
+    """O nome de cada nó (MET.28). `itens`: [(nó, ponto em m da folha)]; os nós que coincidem na vista vão numa etiqueta só."""
+    juntos: list[tuple] = []
+    for n, p in itens:
+        nome = cena.nomes.get(n.chave)
+        if nome is None:
+            continue
+        perto = next((j for j in juntos if math.dist(j[0], p) < JUNTOS_MM * f.mm), None)
+        if perto is None:
+            juntos.append((tuple(map(float, p)), [nome]))
+        elif nome not in perto[1]:
+            perto[1].append(nome)
+    for p, nomes in juntos:
+        mv.etiqueta(f, oc, "/".join(sorted(nomes, key=lambda t: int(t[1:]))), p, raio)
 
 
 def cobertura(o, cena: mc.Cena, ordem: int):
@@ -355,9 +375,10 @@ def cotas_dos_eixos(f: _Folha, xs, ys, caixa, oc, distancias=(12.0, 20.0)) -> No
                 mv.corrente(f, [vs_[0], vs_[-1]], borda + s * longe, em_pe, oc=oc)
 
 
-def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> None:
-    """Cada detalhe marcado uma vez, no nó mais perto do pé da planta, e o contorno das torres."""
-    aqui = {(id(n.apoio), tuple(np.round(n.ponto[:2]))) for n in nos}
+def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> set:
+    """Cada detalhe marcado uma vez, no nó mais perto do pé da planta, e o contorno das torres. Devolve os nós marcados."""
+    from estructo.aplicacoes import metalica_elevacoes as me
+    aqui = {n.chave for n in me.fora_das_torres(nos, torres)}
     pe = np.array([(caixa[0] + caixa[2]) / 2 + 0.06 * (caixa[2] - caixa[0]), caixa[1]])
     for t in torres:
         pts = list(t.contorno.exterior.coords)
@@ -365,7 +386,7 @@ def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> None:
         oc.retas += [(*a, *b) for a, b in zip(pts, pts[1:])]
     marcados = []
     for d in detalhes:
-        meus = [n for n in d.nos if (id(n.apoio), tuple(np.round(n.ponto[:2]))) in aqui]
+        meus = [n for n in d.nos if n.chave in aqui]
         if not meus:
             continue
         n = min(meus, key=lambda n: float(np.linalg.norm(n.ponto[:2] / 1000 - pe)) + 0.02 * float(n.ponto[0] / 1000 < pe[0]))
@@ -373,9 +394,9 @@ def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> None:
         c = (float(n.ponto[0]) / 1000, float(n.ponto[1]) / 1000)
         circulo_tracejado(f, c, r)
         oc.caixa(c[0] - r, c[1] - r, c[0] + r, c[1] + r)
-        marcados.append((c, r, d, len(d.nos) > 1))
-    for c, r, d, tipico in marcados:
-        mv.chamada_livre(f, oc, ["DETALHE", f"{d.numero:02d} (TÍP.)" if tipico else f"{d.numero:02d}"], c, r)
+        marcados.append((c, r, d, n))
+    for c, r, d, _n in marcados:
+        mv.chamada_livre(f, oc, ["DETALHE", f"NÓ {d.nome}{' (TÍP.)' if d.quantidade > 1 else ''}"], c, r, curto=[f"NÓ {d.nome}"])
     for t in torres:
         q = np.array(t.contorno.exterior.coords)[:-1]
         meio = np.array([(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2])
@@ -384,6 +405,7 @@ def _circular(f: _Folha, oc, detalhes, nos, torres, caixa) -> None:
         s = fora / (np.linalg.norm(fora) or 1.0)
         mv.chamada_livre(f, oc, [f"DETALHE {t.numero:02d}", f"({t.nome})"], tuple(alvo), 0.0, preferir=(float(s[0]) * 3, float(s[1]) * 3),
                          distancias=(6.0, 9.0, 12.0, 16.0))
+    return {n.chave for _c, _r, _d, n in marcados}
 
 
 def circulo_tracejado(f: _Folha, c, r: float, nivel: int = N_QUADRO) -> None:

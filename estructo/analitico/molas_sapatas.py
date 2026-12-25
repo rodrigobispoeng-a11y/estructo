@@ -4,7 +4,7 @@ Só na fundação discretizada (critério `portico_molas_dos_blocos` = 3): a sap
 (`interacao.sapata_malha`), condensada no nó da base de cada pilar dela. Os termos entre dois pilares da mesma sapata vão em `Vinculo.entre_nos`: cada
 pilar segue com o apoio e a reação dele. O critério `portico_sapatas_no_solo` escolhe a sapata rígida (padrão), a flexível ou a base dos critérios.
 
-O CRV é o da bacia de recalques (`interacao.bases.solo`, pela média das sondagens de `portico_molas_sondagens`) e não depende da carga: não há volta com
+O CRV é o da bacia de recalques (`interacao.bases.solo`, pela média das sondagens de `portico_molas_sondagens` ou a escolhida na sapata) e não depende da carga: não há volta com
 as reações. O CRH é igual ao CRV, com o fator horizontal. O peso da sapata e o do reaterro não são carga do pórtico.
 
 Ficam com a base dos critérios, com aviso: a sapata não retangular, a ligada a viga alavanca (o equilíbrio é o dela) e a de pilar com mola ou articulação
@@ -153,11 +153,11 @@ def dados_da_sapata(projeto, edificio, pavimento, sapata) -> DadosSapata:
     uc, vc, bx, by = sc._centro_da_base(sapata)
     centro = sm.para_planta(sapata, (uc, vc))
     base = bases.Base(sapata.nome, *map(float, centro), sm.cota_do_topo(sapata, pavimento.cota) - float(sapata.altura), bx, by, math.degrees(sapata.angulo))
-    regra = mbl.SONDAGENS[round(float(criterio("portico_molas_sondagens")))]
-    solo = bases.solo(base, furos, regra, tensao=sapata.tensao_admissivel)
+    regra, furo = perfis.da_fundacao(sapata, mbl.SONDAGENS[round(float(criterio("portico_molas_sondagens")))])
+    solo = bases.solo(base, furos, regra, furo, tensao=sapata.tensao_admissivel)
     if solo.kv <= 0.0:
         raise ValueError("NSPT zero na cota da base")
-    usados = perfis.pesos(furos, centro, regra)
+    usados = perfis.pesos(furos, centro, regra, furo)
     gc, gr = sp.gamas(projeto, edificio, sapata)
     reaterro = sm.volume_do_reaterro(edificio, pavimento.id, sapata)
     return DadosSapata(tuple(tuple(map(float, q)) for q in sm.contorno_na_planta(sapata)), base, solo, altura_no_ponto(edificio, pavimento.id, sapata),

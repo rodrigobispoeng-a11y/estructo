@@ -740,6 +740,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
         escolhidas = set(secoes) if secoes is not None else None
         notas = mx.NotasDoDocumento()
         n_el = 0                         # (não usar «i»: é a margem inferior, lida no montar)
+        hipoteses_vistas: dict[str, str] = {}
         for nome, ms in grupos_:
             for m in ms:
                 n_el += 1
@@ -752,7 +753,9 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
                     motivos = {v.observacao for v in m.verificacoes() if v.situacao == me.NAO_VERIFICADO and v.observacao}
                     proprias = [x for x in proprias if not any(x.endswith(t) for t in motivos)]
                 if (escolhidas is None or "Hipóteses e pendências" in escolhidas) and proprias:
-                    corpo.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"]))
+                    if nivel != COMPLETO:
+                        proprias = mx.hipoteses_uma_vez(proprias, m.elemento, f"{numero_memoria}.{n_el}", hipoteses_vistas)
+                    corpo.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"].clone("hip", keepWithNext=1)))
                     corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in proprias]
     corpo += [h1("Conclusão condicionada e pendências"),
               Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]),
@@ -810,11 +813,11 @@ def importados_do_tqs(memorias) -> list[str]:
 
 def _assinatura(autores: str, est, largura):
     """`PADRAO-MEMORIAL-PDF`, seção 8: linha de 90 mm e, centralizados, o responsável e o registro."""
-    from reportlab.platypus import Paragraph, Table, TableStyle
+    from reportlab.platypus import KeepTogether, Paragraph, Table, TableStyle
     centro = est["celula"].clone("assinatura", fontSize=10, leading=13)
     nome = (f"<b>{_e(autores)}</b>" if autores else "Responsável técnico: não informado")
     t = Table([[Paragraph(nome, centro)], [Paragraph("Responsável técnico", centro)],
                [Paragraph("Registro profissional: não informado", centro)]], colWidths=[90 * MM])
     t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.6, "#222222")]))
     t.hAlign = "CENTER"
-    return t
+    return KeepTogether(t)

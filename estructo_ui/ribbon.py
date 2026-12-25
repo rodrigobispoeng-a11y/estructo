@@ -124,6 +124,9 @@ def _capacidades_pequenos(tamanhos: list[str]) -> list[int]:
 
 
 class _Grupo(QWidget):
+    """Grupo da ribbon em três tamanhos (R.13, 24/12/2026), do maior ao menor: inteiro; compacto, com os botões
+    pequenos só no ícone (o nome fica na dica, e o comando continua a um clique); recolhido num botão com menu."""
+
     def __init__(self, grupo: GrupoRibbon, ao_acionar, ao_pedir_criterios=None, tamanhos=None) -> None:
         super().__init__()
         tamanhos = tamanhos or [i.tamanho for i in grupo.itens]
@@ -157,7 +160,7 @@ class _Grupo(QWidget):
         coluna = QVBoxLayout(self.conteudo)
         coluna.setContentsMargins(4, 2, 4, 2)
         coluna.setSpacing(2)
-        linha = QHBoxLayout()
+        linha = self._linha = QHBoxLayout()
         linha.setSpacing(2)
         pequenos: QGridLayout | None = None
         n_pequenos = 0
@@ -165,6 +168,8 @@ class _Grupo(QWidget):
         self.listas: dict[str, QMenu] = {}
         self.rotulos = {item.id: item.rotulo for item in grupo.itens}
         self.dica_original: dict[str, str] = {}
+        self.compacto = False
+        self._pequenos: list[QToolButton] = []
         self.ocultos: set[str] = set()       # cópias escondidas das opções de lista (só para busca e atalhos)
         self.separador: QFrame | None = None  # linha à esquerda do grupo na página (some com o grupo)
         capacidade = _capacidades_pequenos([t for i, t in zip(grupo.itens, tamanhos) if not i.lista_de])
@@ -202,6 +207,7 @@ class _Grupo(QWidget):
                     linha.addWidget(container, 0, Qt.AlignmentFlag.AlignTop)
                     n_pequenos = 0
                 pequenos.addWidget(botao, n_pequenos, 0, Qt.AlignmentFlag.AlignLeft)
+                self._pequenos.append(botao)
                 n_pequenos += 1
             self.botoes[item.id] = botao
         for item in grupo.itens:
@@ -255,6 +261,37 @@ class _Grupo(QWidget):
     def recolher(self, sim: bool) -> None:
         self.conteudo.setVisible(not sim)
         self.recolhido_botao.setVisible(sim)
+
+    def compactar(self, sim: bool) -> None:
+        if sim == self.compacto:
+            return
+        self.compacto = sim
+        estilo = Qt.ToolButtonStyle.ToolButtonIconOnly if sim else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        for botao in self._pequenos:
+            botao.setToolButtonStyle(estilo)
+        self._refazer_medidas()
+
+    def _refazer_medidas(self) -> None:
+        # a medida do grupo só se refaria no próximo ciclo de layout; aqui ela é lida logo em seguida, e o Qt não
+        # invalida os layouts de dentro para fora
+        for coluna in {b.parentWidget() for b in self._pequenos}:
+            coluna.layout().invalidate()
+            coluna.updateGeometry()
+        self._linha.invalidate()
+        self.conteudo.layout().invalidate()
+        self.conteudo.updateGeometry()
+        self.layout().invalidate()
+        self.updateGeometry()
+
+    def larguras(self) -> tuple[int, int, int]:
+        """Larguras do grupo inteiro, compacto e recolhido."""
+        self._refazer_medidas()                  # na 1ª visita à aba, a guardada é a de antes da folha de estilo
+        antes, medidas = self.compacto, []
+        for sim in (False, True):
+            self.compactar(sim)
+            medidas.append(self.conteudo.sizeHint().width())
+        self.compactar(antes)
+        return medidas[0], medidas[1], self.recolhido_botao.sizeHint().width()
 
     def _da_lista(self, botao) -> bool:
         return any(a.data() == botao.objectName() for m in self.listas.values() for a in m.actions())
@@ -381,7 +418,8 @@ class Ribbon(QTabWidget):
         QTimer.singleShot(0, self.ajustar_grupos)
 
     def ajustar_grupos(self, largura: int | None = None) -> None:
-        """Recolhe grupos da direita para a esquerda até a aba atual caber na largura (nenhum rótulo cortado)."""
+        """Faz a aba atual caber na largura, sem cortar rótulo (R.13): da direita para a esquerda, primeiro os botões
+        pequenos ficam só no ícone; se ainda falta, o grupo vira um botão com menu; a sobra volta para os da esquerda."""
         pagina = self.currentWidget()
         if pagina is None or getattr(self, "_ajustando", False):
             return
@@ -392,35 +430,45 @@ class Ribbon(QTabWidget):
             self._ajustando = False
 
     def _ajustar_grupos(self, pagina: QWidget, largura: int) -> None:
-        grupos = pagina.findChildren(_Grupo)
+        grupos = [g for g in pagina.findChildren(_Grupo) if not g.isHidden()]
         # largura somada à mão: o sizeHint da página só se atualiza depois do próximo ciclo de layout
-        for g in grupos:   # botão recolhido nunca mostrado ainda não tem a fonte da folha de estilo
-            g.recolhido_botao.ensurePolished()
-            for w in g.findChildren(QWidget):
-                w.ensurePolished()
-        larguras = {g: [g.conteudo.sizeHint().width(), g.recolhido_botao.sizeHint().width()] for g in grupos}
+        for w in pagina.findChildren(QWidget):   # o que nunca apareceu ainda não tem a fonte da folha de estilo
+            w.ensurePolished()
+        larguras = {g: g.larguras() for g in grupos}
         layout = pagina.layout()
         margens = layout.contentsMargins()
         itens = [layout.itemAt(k) for k in range(layout.count())]
-        widgets = [i.widget() for i in itens if i.widget() is not None]
+        widgets = [i.widget() for i in itens if i.widget() is not None and not i.widget().isHidden()]
         fixo = (margens.left() + margens.right() + layout.spacing() * max(len(widgets) - 1, 0)
                 + sum(w.sizeHint().width() for w in widgets if not isinstance(w, _Grupo)))
-        recolher = set()
-        total = fixo + sum(w for w, _ in larguras.values())
-        for g in reversed(grupos):
-            if total <= largura:
-                break
-            recolher.add(g)
-            total += larguras[g][1] - larguras[g][0]
+        tamanho = dict.fromkeys(grupos, 0)       # 0 inteiro, 1 compacto, 2 recolhido
+
+        def total() -> int:
+            return fixo + sum(larguras[g][t] for g, t in tamanho.items())
+        for menor in (1, 2):
+            for g in reversed(grupos):
+                if total() <= largura:
+                    break
+                if larguras[g][menor] < larguras[g][tamanho[g]]:
+                    tamanho[g] = menor
+        for g in grupos:                         # recolher um grupo largo pode deixar sobra para outro
+            for maior in range(tamanho[g]):
+                if total() - larguras[g][tamanho[g]] + larguras[g][maior] <= largura:
+                    tamanho[g] = maior
+                    break
         for g in grupos:
-            g.recolher(g in recolher)
+            g.recolher(tamanho[g] == 2)
+            g.compactar(tamanho[g] == 1)
+            g._refazer_medidas()
         # conferência com o layout de verdade (fontes e estilos da plataforma): se ainda não cabe, recolhe mais um
         for g in reversed(grupos):
             layout.invalidate()
             layout.activate()
             if pagina.sizeHint().width() <= largura:
                 break
-            g.recolher(True)
+            if not g.recolhido:
+                g.recolher(True)
+                g._refazer_medidas()
 
     def minimizar(self, sim: bool) -> None:
         self.minimizado = bool(sim)
@@ -473,6 +521,19 @@ class Ribbon(QTabWidget):
             grupo.marcar_em_construcao(self.implementado, self.ocultar_em_construcao, disponivel)
             if grupo.separador is not None:
                 grupo.separador.setVisible(not grupo.isHidden())
+        self._marcar_abas_sem_comando()
+
+    def _marcar_abas_sem_comando(self) -> None:
+        """R.13: a aba em que nenhum comando está pronto tem o nome em cinza, como os botões dela, e a dica diz por
+        quê; não é preciso entrar nela para descobrir."""
+        for i in range(self.count()):
+            pagina = self.widget(i)
+            aba = next((a for a, p in self._paginas.items() if p is pagina), None)
+            if aba is None:                     # a contextual tem cor própria
+                continue
+            pronta = any(self.implementado(item.id) for g in aba.grupos for item in g.itens)
+            self.tabBar().setTabTextColor(i, QColor() if pronta else QColor(CORES.texto_desabilitado))
+            self.setTabToolTip(i, "" if pronta else "Comandos desta aba ainda em construção")
 
     def definir_ocultar_em_construcao(self, sim: bool) -> None:
         self.ocultar_em_construcao = bool(sim)
@@ -516,6 +577,7 @@ class Ribbon(QTabWidget):
         for aba in etapa_.abas + (self._ver,):
             if self.disponivel(aba.funcionalidade):
                 self.addTab(self._paginas[aba], aba.nome)
+        self._marcar_abas_sem_comando()
         self.setCurrentIndex(0)
         self.etapa_atual = numero
         contexto, self.contexto_atual = self.contexto_atual, None

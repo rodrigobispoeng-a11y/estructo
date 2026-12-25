@@ -141,3 +141,34 @@ def test_enxugar_pagina_do_elemento():
     a, b = rc.enxugar(html, "6.1", notas), rc.enxugar(html, "6.2", notas)
     assert "Nota comum." in a and "longa" not in a and "<li>a.</li>" in a and "Avisos (2)" in a
     assert "Nota comum." not in b and "Notas: ver 6.1." in b
+
+
+# --- RE.2 (24/12/2026) ---------------------------------------------------------------------------------------------------
+def test_criterio_copiado_do_padrao_nao_e_alterado():
+    """O edifício novo copia todos os critérios: só o que tem valor diferente do padrão do programa entra na tabela."""
+    from estructo.aplicacoes import memorial_descritivo as md
+    from estructo.modelo import Criterio
+    from tests.test_memorial_p9e_p9f import _com_elementos
+    projeto, e, _, _ = _com_elementos()
+    assert len([c for c in projeto.criterios if c.alvo == e.id]) > 100       # a cópia existe
+    assert md.criterios_de_projeto(projeto, e).blocos[0].texto.startswith("Nenhum critério alterado")
+    gc = next(c for c in projeto.criterios if c.alvo == e.id and c.chave == "gama_c")
+    projeto.criterios[projeto.criterios.index(gc)] = Criterio("gama_c", 1.5, "edifício", e.id)
+    linhas = md.criterios_de_projeto(projeto, e).blocos[0].linhas
+    assert [x[1] for x in linhas] == ["1,5"] and e.nome in linhas[0][2] and e.id not in linhas[0][2]
+
+
+def test_hipotese_identica_sai_uma_vez():
+    from estructo.memoria_enxuta import hipoteses_uma_vez
+    vistas = {}
+    assert hipoteses_uma_vez(["P1: contorno aberto", "As ≥ 1,52 cm²"], "Punção P1", "4.1", vistas) == [
+        "P1: contorno aberto", "As ≥ 1,52 cm²"]
+    assert hipoteses_uma_vez(["P2: contorno aberto", "As ≥ 3,69 cm²"], "Punção P2", "4.2", vistas) == [
+        "As ≥ 3,69 cm²", "Igual à do item 4.1 (1)."]             # valor diferente sai por extenso
+    assert hipoteses_uma_vez(["P3: contorno aberto", "As ≥ 3,69 cm²"], "Punção P3", "4.3", vistas) == [
+        "Igual à do item 4.1 (1).", "Igual à do item 4.2 (1)."]
+
+
+def test_pendencia_com_o_nome_repetido_junta():
+    assert mx.pendencias_juntas(["Punção P1: P1: há X", "Punção P2: P2: há X"], ["Punção P1", "Punção P2"]) == [
+        "Punção P1 e Punção P2: há X"]

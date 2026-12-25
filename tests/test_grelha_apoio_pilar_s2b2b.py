@@ -105,6 +105,7 @@ def test_um_pilar_articulado_os_outros_conforme_criterios():
     assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(_carga_total(g), rel=1e-9)
 
 
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")    # equilíbrio a 1e-9, sem as pontas de 1 cm no G11
 def test_laje_lisa_nos_modos_novos():
     """Sem vigas, a laje chega aos pilares. Peso = 25 × 0,12 × (4,00 × 2,50 − 4 × 0,10 × 0,10) = 29,88 kN (o quarto de
     cada pilar de canto dentro do contorno sai). Articulado independente: um apoio só UZ por linha da malha que chega à

@@ -113,6 +113,8 @@ def _rotulo_camada(cam, painel) -> str:
     from estructo.lajes import dimensionamento as dm
     if cam.face == dm.INFERIOR:
         return f"Positivo {cam.direcao}"
+    if cam.papel == dm.NEGATIVA_INTERNA:
+        return f"Negativo interno {cam.direcao} ({cam.regra_min.split('; ')[-1]})"
     ap = (getattr(painel, "apoios", None) or {}).get(cam.lado)
     sobre = f" sobre {ap.viga}" if ap is not None and getattr(ap, "viga", "") else ""
     if any(n for _t0, _t1, n in getattr(cam, "regioes", ())):              # D-2643: uma linha por faixa do mesmo apoio
@@ -186,7 +188,8 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
             arm.append(ArmaduraLajeRel("Armadura de mesa (tela soldada)", "superior", "x", float(mesa.md),
                                        float(mesa.as_calc), float(mesa.as_min), float(area),
                                        mesa.tela or "—", bool(mesa.ok), d=float(mesa.d)))
-    arm += [_camada(c, pa) for c in lp.dimensionamento.camadas]
+    from estructo.lajes.macica_recortada import parte_da_camada
+    arm += [_camada(c, parte_da_camada(lp, c).painel) for c in lp.dimensionamento.camadas]
     return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, tipo, armaduras=tuple(arm), avisos=tuple(lp.avisos), **geo)
 
 

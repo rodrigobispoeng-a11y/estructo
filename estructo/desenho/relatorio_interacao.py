@@ -18,6 +18,7 @@ from estructo.analitico import molas_sapatas as msa
 from estructo.desenho import memorial_pdf as mp
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import bacia as ba
+from estructo.fundacoes.interacao import elementos as elm
 from estructo.fundacoes.interacao import capacidade, fundacoes_rasas
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import sapatas_do_conjunto as sac
@@ -52,6 +53,8 @@ def criterios(projeto, edificio, modelo) -> list[tuple[str, str]]:
                                                                          (mbl.MINIMO, mbl.MAXIMO, mbl.PORTICO))]
     agregada = round(v(mc.BASE_DO_PORTICO)) == mbl.DISCRETIZADA
     return [("Sondagens de cada fundação", SONDAGENS[round(v("portico_molas_sondagens"))]),
+            *((f"Sondagem própria: {escolha}", nomes) for escolha, nomes in elm.com_escolha_propria(projeto, edificio)),
+            *((f"Linha fixada na tabela de coeficientes: {camada}", linhas) for camada, linhas in elm.linhas_fixadas(edificio)),
             ("Voltas das molas com as reações do pórtico", _n(v("portico_molas_iteracoes"), 0)),
             ("Bloco sobre estacas", str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id).valor)),
             ("Sapata", str(valor_efetivo(msa.CRITERIO, projeto.criterios, edificio.norma, edificio=edificio.id).valor)),

@@ -159,7 +159,8 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     if modelo_contato == MODELOS_CONTATO[0]:
         from estructo.modelo import sondagens as sg
         pts = sm.contorno_na_planta(sapata)
-        perto = sg.mais_proxima(edificio, (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)))
+        escolhida = sg.da_fundacao(edificio, sapata)
+        perto = escolhida or sg.mais_proxima(edificio, (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)))
         p["contact_auto"] = True
         if perto is not None:
             cota = next((pv.cota for pv in edificio.pavimentos if pv.id == pavimento_id), 0.0)

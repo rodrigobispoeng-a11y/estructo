@@ -274,3 +274,21 @@ def test_modelo_guardado_sem_as_sapatas_nao_serve_a_fundacao_agregada():
     assert not do_global.completo and mc.serve(projeto, ed, do_global)
     projeto.criterios = agregada
     assert not mc.serve(projeto, ed, do_global) and mc.serve(projeto, ed, da_janela)
+
+
+def test_furo_escolhido_na_sapata():
+    """SE.7b: com um segundo furo, mais longe, escolhido na sapata, o CRV é o do edifício que só tem esse furo; apagado, base dos critérios com aviso."""
+    ed, projeto = modelo()
+    outro = furo("SP-02", 8.0, 25)
+    fund, comum = ed.pavimentos[0], crv(ed)
+    fund.sondagens.append(outro)
+    fund.sapatas[0].sondagem = outro.id
+    d = msa.dados_da_sapata(projeto, ed, fund, fund.sapatas[0])
+    so_ele, projeto_1 = modelo()
+    so_ele.pavimentos[0].sondagens[:] = [furo("SP-02", 8.0, 25)]
+    d1 = msa.dados_da_sapata(projeto_1, so_ele, so_ele.pavimentos[0], so_ele.pavimentos[0].sapatas[0])
+    assert d.sondagem == "SP-02" and d.solo.kv > 1.5 * comum
+    assert (d.solo.kv, d.solo.tensao) == pytest.approx((d1.solo.kv, d1.solo.tensao))
+    fund.sondagens.remove(outro)
+    with pytest.raises(ValueError, match="não existe mais"):
+        msa.dados_da_sapata(projeto, ed, fund, fund.sapatas[0])

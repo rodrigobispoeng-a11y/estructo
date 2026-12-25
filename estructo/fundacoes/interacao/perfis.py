@@ -1,7 +1,7 @@
 """SE.1: o perfil do solo de cada furo e a escolha dos furos que valem num ponto da planta. Sem Qt.
 
 Cinco critérios: a média das duas sondagens mais próximas (padrão), a de todas, as duas com peso pelo inverso da distância; a
-média simples de todas; só a mais próxima; ou um furo escolhido. A média é a do coeficiente calculado em cada furo, não a do
+média simples de todas; só a mais próxima; ou um furo escolhido. Cada fundação pode ter o seu (SE.7b, `da_fundacao`). A média é a do coeficiente calculado em cada furo, não a do
 NSPT, porque as camadas de dois furos não se correspondem (D-2790). A mola vertical da estaca, que não é linear nele, usa o perfil médio das
 grandezas do solo (`fonte.Fonte`, com os `pesos` daqui).
 """
@@ -28,6 +28,7 @@ class Perfil:
     y: float = 0.0
     cota_boca: float = 0.0
     nivel_agua: float | None = None
+    id: str = ""                                  # da sondagem no modelo
 
     def profundidade(self, cota: float) -> float:
         """Profundidade (m) no furo de uma cota absoluta; negativa acima da boca (o cálculo recusa)."""
@@ -37,14 +38,21 @@ class Perfil:
 def do_edificio(edificio) -> list[Perfil]:
     """Os furos lançados no edifício que têm camadas classificadas e NSPT."""
     from estructo.modelo.sondagens import cota_da_boca
+    from estructo.fundacoes.interacao import tabelas
     saida = []
     for pav in edificio.pavimentos:
         for s in getattr(pav, "sondagens", ()) or ():
-            camadas = tuple(CamadaSolo(float(c.topo), float(c.base), c.tipo) for c in s.camadas if c.tipo)
+            camadas = tuple(tabelas.camada(float(c.topo), float(c.base), c.tipo, c.linhas) for c in s.camadas if c.tipo)
             spt = tuple((float(z), float(n)) for z, n in s.nspt if n is not None)
             if camadas and spt:
-                saida.append(Perfil(s.nome, camadas, spt, s.x, s.y, cota_da_boca(s, pav.cota), s.nivel_agua))
+                saida.append(Perfil(s.nome, camadas, spt, s.x, s.y, cota_da_boca(s, pav.cota), s.nivel_agua, s.id))
     return saida
+
+
+def da_fundacao(elemento, padrao: str) -> tuple[str, str]:
+    """(critério, id do furo escolhido) da fundação (`sondagem` do bloco, da sapata, do tubulão ou da estaca do radier); `padrao`: o do edifício."""
+    s = getattr(elemento, "sondagem", "")
+    return (s or padrao, "") if not s or s in CRITERIOS else (ESCOLHIDA, s)
 
 
 def pesos(perfis, ponto, criterio: str = DUAS, nome: str = "") -> list[tuple[Perfil, float]]:
@@ -55,9 +63,9 @@ def pesos(perfis, ponto, criterio: str = DUAS, nome: str = "") -> list[tuple[Per
     if not furos:
         raise ValueError("Sem sondagem para calcular as molas do solo.")
     if criterio == ESCOLHIDA:
-        achado = next((p for _d, p in furos if p.nome == nome), None)
+        achado = next((p for _d, p in furos if nome and nome in (p.id, p.nome)), None)
         if achado is None:
-            raise ValueError(f"A sondagem {nome or '(sem nome)'} não existe.")
+            raise ValueError("A sondagem escolhida não existe mais no edifício ou está sem camadas classificadas e NSPT.")
         return [(achado, 1.0)]
     if criterio == PROXIMA:
         return [(furos[0][1], 1.0)]

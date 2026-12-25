@@ -97,6 +97,9 @@ ALTURA_NOME_ESTACA_MM = 2.0             # no papel, como na planta de locação
 _BITS_CONTAGEM = 32
 _SEXTO = itemgetter(5)
 
+SEM_MAPA: dict = {}                  # R.12: o mapa do aproveitamento está desligado (ligado e sem cores é outro dicionário)
+
+
 class DesenhoPlantaMixin:
     # --- carga e desenho -------------------------------------------------------------------------
     # MS.2 (11/12/2026): as referências de snap da planta (~70 ms na OBRA-7) só se calculam quando alguém as consulta
@@ -2587,6 +2590,37 @@ class DesenhoPlantaMixin:
         a, b = titulo.mapToScene(QPointF(r.left(), r.bottom())), titulo.mapToScene(QPointF(r.right(), r.bottom()))
         return (a.x(), a.y()), (b.x(), b.y())
 
+    # --- mapa do aproveitamento (R.12) ---------------------------------------------------------------
+    _versao_do_mapa = 0
+    mapa = None                      # função pavimento → {elemento: #RRGGBB}; None = desligado
+
+    def definir_mapa(self, mapa) -> None:
+        """R.12: pinta os elementos do pavimento pelas cores do mapa (só na tela: a plotagem não muda)."""
+        if mapa is self.mapa:
+            return
+        self.mapa = mapa
+        self._versao_do_mapa += 1
+        self.invalidar_cenas()                       # as cenas guardadas têm as cores de antes
+        if getattr(self, "itens", None):
+            self._estilo_selecao()
+
+    def _cores_do_mapa(self) -> dict:
+        if self.mapa is None or self.modo_plotagem or self.pavimento_ativo is None:
+            return SEM_MAPA
+        return self.mapa(self.pavimento_ativo)
+
+    def _neutro_do_mapa(self) -> QColor:
+        fundo = self.fundo_pintado()
+        return _misturar(fundo, QColor("#FFFFFF" if fundo.lightnessF() < 0.5 else "#000000"), 0.7)
+
+    def _pintar_do_mapa(self, item, tipo: str, cor: str) -> None:
+        cheio = QColor(cor)
+        if tipo in ("Pilar", "Viga"):                # opacos: o pilar esconde as linhas das vigas que chegam nele
+            cheio = _misturar(self.fundo_pintado(), cheio, 0.9 if tipo == "Pilar" else 0.65)
+        else:
+            cheio.setAlpha(100)
+        item.setBrush(QBrush(cheio))
+
     def _assinatura_do_estilo(self) -> tuple:
         """O que, além da seleção, decide o estilo dos itens: os próprios itens (refeitos a cada redesenho), cores,
         estado e modo de plotagem e o zoom (o tracejado na tela é em pixels)."""
@@ -2594,7 +2628,8 @@ class DesenhoPlantaMixin:
                 id(getattr(self, "itens_corte", None)), id(getattr(self, "partes_rotulo", None)),
                 id(getattr(self, "marcas_nivel_itens", None)),
                 tuple(sorted((k, repr(c)) for k, c in self.cores.items())), self.estado_plotagem,
-                self.modo_plotagem, getattr(self, "_escala", None), getattr(self, "escala_vista", None))
+                self.modo_plotagem, getattr(self, "_escala", None), getattr(self, "escala_vista", None),
+                self._versao_do_mapa)
 
     def _estilo_selecao(self, somente: frozenset | None = None) -> None:
         """Pinta cada item pela seleção. I11 (fluidez, 11/12/2026: 0,28 s por clique na OBRA-7, ~6 mil itens): com
@@ -2677,6 +2712,7 @@ class DesenhoPlantaMixin:
             return [(k, dicionario[k]) for k in sorted((k for k in somente if k in dicionario),
                                                        key=lambda k: ordem.get(k, fim))]
         cores = self.cores
+        cores_do_mapa = self._cores_do_mapa()                               # R.12
         cor_selecao = QColor(CORES.selecao_vista)
         for ident, partes in entradas(getattr(self, "partes_rotulo", {})):   # título e dimensão do escolhido (10/11/2026)
             if not conta(ident):
@@ -2742,6 +2778,9 @@ class DesenhoPlantaMixin:
             else:                                           # J.14b: estilo e espessura da parte no esquema
                 eps = f.tipo == "Cubeta" and f.situacao in ("enchimento", "enchimento_trelicada")   # P.14b2
                 caneta = self.caneta_parte(f.tipo, f.situacao if eps else PARTES_DA_FIGURA[f.tipo][0])
+                if f.elemento_id in cores_do_mapa:          # R.12: contorno neutro, que o vermelho do pilar já é cor do mapa
+                    caneta = QPen(caneta)
+                    caneta.setColor(self._neutro_do_mapa())
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
@@ -2753,6 +2792,8 @@ class DesenhoPlantaMixin:
                 if not self.parte_visivel(f.tipo, linha_p):
                     item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
+                if filho.data(1) == "hachura_clara":         # R.12: o cinza do desnível não disfarça a cor do mapa
+                    filho.setOpacity(0.25 if cores_do_mapa is not SEM_MAPA else 1.0)
                 if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina", "protendida",
                                     "protendida_listras", "rampa", "rampa_interrupcao", "seta_rampa"):   # cores fixas
                     continue
@@ -2821,6 +2862,8 @@ class DesenhoPlantaMixin:
                     # nível dela (mais grossa que o 1 px da tela)
                     fina = self.caneta_parte("Pilar", "hachura_continua",
                                              QColor(CORES.selecao_vista) if selecionado else None)
+                elif not selecionado and f.elemento_id in cores_do_mapa:
+                    fina.setColor(self._neutro_do_mapa())
                 filho.setPen(fina)
             if f.preenchimento == "cheio":
                 item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
@@ -2852,6 +2895,10 @@ class DesenhoPlantaMixin:
                 parte_cheia = PARTES_DA_FIGURA[f.tipo][1]
                 padrao = self.parte(f.tipo, parte_cheia).hachura_padrao if parte_cheia and not selecionado else ""
                 item.setBrush(QBrush(fundo, ESTILOS_HACHURA.get(padrao, Qt.BrushStyle.SolidPattern)))
+            if not selecionado and f.elemento_id in cores_do_mapa:
+                self._pintar_do_mapa(item, f.tipo, cores_do_mapa[f.elemento_id])
+            elif not selecionado and cores_do_mapa is not SEM_MAPA and f.tipo == "Laje":
+                item.setBrush(QBrush(Qt.BrushStyle.NoBrush))       # a cor de sempre da laje pareceria uma classe
         self._penas_nos_itens()
         self._cubetas_em_dia()                          # IU.F131: as lajes marcadas se juntam de novo
         if somente is None:

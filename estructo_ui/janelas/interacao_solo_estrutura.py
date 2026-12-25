@@ -1,6 +1,7 @@
 """SE.7: janela «Interação solo-estrutura» (Análise › Modelos › Fundação e solo).
 
-O fluxo é o do programa de referência: os critérios (sondagens, voltas das reações e fatores das molas), o processamento do modelo conjunto
+O fluxo é o do programa de referência: os critérios (sondagens, voltas das reações e fatores das molas), as fundações com a sondagem de cada uma e
+as camadas do solo (aba «Fundações e solo», `elementos_interacao`, SE.7b), o processamento do modelo conjunto
 e os resultados de cada bloco sobre estacas, tubulão e sapata em malha (cargas, capacidade ou tensão na base, recalque, molas do solo, esforços com
 envoltória, armadura e diagramas em elevação) e a bacia de recalques do edifício inteiro, com sapatas, tubulões e radier. A
 fundação só entra no pórtico do edifício quando o engenheiro a agrega. Forças na unidade do projeto (tf no perfil TQS). O cálculo é
@@ -44,11 +45,13 @@ from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import bacia as ba
 from estructo.fundacoes.interacao import capacidade
+from estructo.fundacoes.interacao import elementos as elm
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import sapatas_do_conjunto as sac
 from estructo.fundacoes.interacao import tensoes as te
 from estructo.fundacoes.interacao import tubuloes_do_conjunto as tuc
 from estructo_ui.janelas.bacia_recalques import PainelBacia
+from estructo_ui.janelas.elementos_interacao import PainelElementos
 from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
 from estructo_ui.janelas import esforcos_fundacao as ef
 from estructo_ui.janelas.mapa_sapata import MapaSapata
@@ -58,7 +61,7 @@ from estructo_ui.tema.qt import icone, pintar
 
 BASE_PORTICO = mc.BASE_DO_PORTICO
 SONDAGENS, VOLTAS = "portico_molas_sondagens", "portico_molas_iteracoes"
-OPCOES_SONDAGENS = ("Média ponderada das duas mais próximas", "Média ponderada de todas", "Média simples de todas", "A mais próxima")
+OPCOES_SONDAGENS = tuple(elm.NOMES.values())
 MODELOS = ((mbl.MINIMO, "Molas mínimas"), (mbl.MAXIMO, "Molas máximas"), (mbl.PORTICO, "Pórtico"))
 LADOS = (("vertical", "Vertical (CRV)"), ("horizontal", "Horizontal (CRH)"))
 FATORES = tuple(f"portico_molas_{lado}_{m}" for lado, _r in LADOS for m, _n in MODELOS)
@@ -103,9 +106,11 @@ def criterios_com(projeto, edificio, valores: dict[str, float]) -> list:
 
 
 class JanelaInteracao(QDialog):
-    def __init__(self, projeto, edificio, pai: QWidget | None = None, *, configurar=None, calcular=None, ir_para=None, no_portico=None):
+    def __init__(self, projeto, edificio, pai: QWidget | None = None, *, configurar=None, calcular=None, ir_para=None, no_portico=None,
+                 executar=None, editar=None, editar_furo=None):
         """`configurar(critérios)`: aplica a lista nova no projeto. `calcular()`: o `ModeloConjunto`. `ir_para(bloco)`: mostra na planta.
-        `no_portico()`: abre o pórtico com a fundação no visualizador de esforços."""
+        `no_portico()`: abre o pórtico com a fundação no visualizador de esforços. `executar(diferença)`: o comando de domínio no projeto.
+        `editar(fundação)` e `editar_furo(id)`: as janelas do elemento e do boletim; True quando algo mudou."""
         self.no_portico = no_portico
         super().__init__(pai)
         self.projeto, self.edificio, self.configurar, self.calcular, self.ir_para = projeto, edificio, configurar, calcular, ir_para
@@ -117,7 +122,14 @@ class JanelaInteracao(QDialog):
         coluna = QVBoxLayout(self)
         corpo = QHBoxLayout()
         corpo.addWidget(self._painel_criterios())
-        corpo.addWidget(self._painel_resultados(), 1)
+        self.paginas = QTabWidget()
+        self.paginas.setObjectName("paginasInteracao")
+        self.resultados = self._painel_resultados()
+        self.elementos = PainelElementos(projeto, edificio, self._tabela, self._preencher,
+                                         criterio=lambda: tuple(elm.NOMES)[max(self.sondagens.currentIndex(), 0)])
+        self.paginas.addTab(self.elementos, "Fundações e solo")
+        self.paginas.addTab(self.resultados, "Resultados")
+        corpo.addWidget(self.paginas, 1)
         coluna.addLayout(corpo, 1)
         rodape = QHBoxLayout()
         self.nota = QLabel()
@@ -134,6 +146,11 @@ class JanelaInteracao(QDialog):
         self._chave, self._vencido, self._revisao = None, False, projeto.revisao
         self._ler_criterios()
         self._mostrar()
+        for nome, funcao in (("executar", executar), ("editar", editar), ("editar_furo", editar_furo)):
+            if funcao is not None:
+                setattr(self.elementos, nome, lambda dado, funcao=funcao: self._alterar(funcao, dado))
+        self.elementos.atualizar()
+        self.sondagens.currentIndexChanged.connect(lambda *_: self.elementos.atualizar())
         relogio = QTimer(self)                                     # a janela não é modal: o modelo pode mudar com ela aberta
         relogio.timeout.connect(self.conferir_modelo)
         relogio.start(700)
@@ -408,6 +425,16 @@ class JanelaInteracao(QDialog):
         self._vencido = self.modelo is not None and (self._chave is None or mc.chave(self.projeto, self.edificio) != self._chave)
         self._mudou()
         self._rodape()
+        self.elementos.atualizar()
+
+    def _alterar(self, funcao, dado) -> bool:
+        """Uma alteração pedida na aba «Fundações e solo»; o resultado de antes fica vencido na hora."""
+        ok = bool(funcao(dado))
+        revisao = self._revisao
+        self.conferir_modelo()
+        if self._revisao == revisao:                              # recusada ou cancelada: os campos voltam ao que está no modelo
+            self.elementos.atualizar()
+        return ok
 
     def _mudou(self, *_a) -> None:
         self._estado("" if self.modelo is None else "Critérios alterados: clique em Processar o conjunto." if self.valores() else
@@ -481,6 +508,7 @@ class JanelaInteracao(QDialog):
             return
         self.modelo = modelo
         self._mostrar()
+        self.paginas.setCurrentWidget(self.resultados)
 
     def _agregar(self, ligado: bool) -> None:
         if ligado:
@@ -875,7 +903,10 @@ class JanelaInteracao(QDialog):
 def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
     """A janela do edifício, ligada aos critérios do projeto; `calcular()` troca o cálculo (testes)."""
     from estructo_ui.janelas import em_segundo_plano
+    from estructo.modelo.comandos import alterar
+    from estructo.modelo.comandos_modelador import definir_estacas_radier
     from estructo_ui.janelas.criterios import SubstituirCriterios
+    from estructo_ui.janelas.sondagem import JanelaDadosSondagem
     projeto = principal.projeto
 
     def processar():
@@ -905,9 +936,28 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
         if principal.projeto is projeto:
             principal.abrir_visualizador_esforcos(ef.PREFIXO + mbl.MINIMO, "N")
 
+    def executar(diferenca) -> bool:
+        return principal.projeto is projeto and principal._executar_dominio(diferenca)
+
+    def editar(fundacao) -> bool:
+        if principal.projeto is not projeto:
+            return False
+        if fundacao.tipo == elm.ESTACA_RADIER:
+            laje = next(lj for pav in edificio.pavimentos for lj in pav.lajes if lj.id == fundacao.dono)
+            estacas = principal.comandos_modelador.pedir_estacas(edificio, laje)
+            return estacas is not None and executar(definir_estacas_radier(edificio, laje.id, estacas))
+        abrir_editor = {elm.BLOCO: principal.editar_bloco, elm.SAPATA: principal.editar_sapata, elm.TUBULAO: principal.editar_tubulao}
+        return bool(abrir_editor[fundacao.tipo](fundacao.id))
+
+    def editar_furo(ident: str) -> bool:
+        pav, furo = next((pav, s) for pav in edificio.pavimentos for s in pav.sondagens if s.id == ident)
+        dialogo = JanelaDadosSondagem(furo, principal, cota_planta=float(pav.cota))
+        return bool(principal.executar_janela_esquema(dialogo)) and dialogo.alterado() and executar(alterar(edificio, ident, **dialogo.campos()))
+
     planta = {b.id: pav.id for pav in edificio.pavimentos for lista in ("blocos", "tubuloes", "sapatas") for b in getattr(pav, lista, ()) or ()}
     ir = getattr(principal, "ir_para_aviso", None)
     janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=resolver,
-                             ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None, no_portico=no_portico)
+                             ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None, no_portico=no_portico,
+                             executar=executar, editar=editar, editar_furo=editar_furo)
     janela.show()
     return janela

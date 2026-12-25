@@ -6365,6 +6365,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_exportar_cnc(self, marcas=()):
+        """MET.30: as peças metálicas nos arquivos das máquinas CNC."""
+        from estructo_ui.janelas import exportar_cnc
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        return exportar_cnc.abrir(self.projeto, e, self, marcas)
+
     def abrir_nos_e_barras(self):
         """MET.20g: a estrutura inteira em 3D, para lançar por nós e barras; aproveita a janela que já está aberta."""
         janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()

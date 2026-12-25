@@ -92,6 +92,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   (pedido do Eng. Rodrigo, 25/12/2026). Pronto com ok visual
 - [x] MET.27 Vista de trabalho: ocultar os rótulos dos perfis e mostrar as propriedades da peça clicada no painel à direita. Pronto com
   ok visual
+- [ ] MET.30 Exportar para CNC: NC no padrão DSTV de perfis e chapas e DXF das chapas, como o Tekla e o Advance Steel (pedido do Eng. Rodrigo,
+  25/12/2026; D-3270 e D-3271). Pronto, à espera do ok visual
+- [ ] MET.30b CNC: linhas de dobra (KA) da chapa dobrada e lista MIS (`.xsr`)
 - [ ] MET.25b Símbolo de solda (AWS A2.4) nas vistas dos conjuntos, `IfcElementAssembly` por conjunto no IFC e resistência das soldas lançadas (D-3200)
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)
 - [ ] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)

@@ -184,6 +184,9 @@ class JanelaPecasEConjuntos(QDialog):
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.close)
         rodape = QHBoxLayout()
+        self.botao_cnc = QPushButton("Exportar para CNC…", toolTip="Arquivos NC e DXF das peças para as máquinas da fábrica")
+        self.botao_cnc.clicked.connect(lambda *_: self.exportar_cnc())
+        rodape.addWidget(self.botao_cnc)
         rodape.addStretch(1)
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
@@ -236,6 +239,11 @@ class JanelaPecasEConjuntos(QDialog):
             no.setTextAlignment(c, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         no.setData(0, PAPEL, i.ids)
         return no
+
+    def exportar_cnc(self):
+        """As peças ou os conjuntos escolhidos na lista; sem escolha, todos."""
+        from estructo_ui.janelas import exportar_cnc
+        return exportar_cnc.abrir(self.projeto, self.edificio, self, [m for i in self.arvore.selectedItems() if i.parent() is not None and (m := i.text(0))])
 
     def _da_peca(self, item, _coluna: int) -> None:
         if ids := item.data(0, PAPEL):

@@ -47,6 +47,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.30
+                               palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
                                palavras=("filtro", "anexadas", "soldadas", "assembly", "vermelho", "fábrica")),
                             _p("metalica.isolar_conjunto", "Isolar conjunto", "isolar", palavras=("filtro", "só o conjunto", "esconder")),

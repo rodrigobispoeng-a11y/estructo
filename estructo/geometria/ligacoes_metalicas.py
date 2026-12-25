@@ -332,6 +332,11 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     furos = [(centro + lado * y, z, furo) for z in zs for y in ys for lado in (-1, 1)]
     if centro and abs(centro) + largura / 2 > cabe / 2 + 0.5:
         raise LigacaoInvalida("a chapa, centrada na alma do U, não cabe entre as mesas do apoio")
+    # fora do eixo do apoio, cada lado se confere: a mesa dele acaba de um lado e a alma com o raio fica do outro
+    if centro and any(abs(y) > estreita / 2 - minima + 0.5 or alma_do_apoio and abs(y) < alma_do_apoio / 2 + raio_do_apoio + 0.625 * d
+                      for y, _z, _d0 in furos):
+        raise LigacaoInvalida("os parafusos, centrados na alma do U, caem fora da mesa do pilar ou em cima da alma dele: use um perfil I ou "
+                              "ligue o U com chapa simples na alma")
     contorno = _retangulo(centro - largura / 2, centro + largura / 2, fundo, alto, v["chanfro"])
     secao = Polygon([(a, b / cos) for a, b in _secao_mm(q)])
     if any(secao.distance(Point(y, z)) < 0.75 * d for y, z, _d0 in furos):
@@ -742,7 +747,8 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
     f.auto.update(borda=borda, furo=padrao)
     meio_x = _acima(p.b / 2 + borda) if nx > 1 else 0.0
     meio_y = (_acima(p.h / 2 + borda) if nx == 1 else _acima((p.h / 2 if ny > 2 else p.h / 4))) if ny > 1 else 0.0
-    meio_y = max(meio_y, _acima(1.5 * d * (ny - 1)))              # 3 d entre centros, a preferida da NBR 8800, 6.3.9
+    # 3 d entre centros, a preferida da NBR 8800, 6.3.9
+    meio_x, meio_y = max(meio_x, _acima(1.5 * d * (nx - 1))), max(meio_y, _acima(1.5 * d * (ny - 1)))
     vao_x = v["passo_x"] or ((v["largura"] - 2 * borda) / (nx - 1) if v["largura"] and nx > 1 else 2 * meio_x / max(1, nx - 1))
     vao_y = v["passo_y"] or ((v["comprimento"] - 2 * borda) / (ny - 1) if v["comprimento"] and ny > 1 else 2 * meio_y / max(1, ny - 1))
     if min(vao_x, vao_y) < 0:

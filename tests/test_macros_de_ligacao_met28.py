@@ -230,18 +230,33 @@ def test_placa_de_base_automatica_em_perfil_pequeno_respeita_o_espacamento(g):
         lance.perfil = "TR 80 × 50 × 2,65"
     [x] = gl.candidatas(g.e, lgm.BASE, [g.p1.id])
     feito = gl.gerar(g.e, x)
+    x.parametros.update(na_largura=4, no_comprimento=4)
+    quatro = gl.gerar(g.e, x)
+    assert min(quatro.auto["passo_x"], quatro.auto["passo_y"]) >= 2.7 * 25.4
     assert feito.auto["passo_y"] >= 2.7 * 25.4 and not any("um do outro" in a for a in feito.avisos)      # NBR 8800:2008, 6.3.9
 
 
 def test_chapa_de_topo_do_perfil_u_centrada_na_alma(g):
-    g.vc.perfil = 'U 10" × 29,76'
-    [x] = fazer(g, lgm.TOPO, g.vc, g.p3)
+    g.v1.perfil = 'U 10" × 29,76'
+    for lance in g.p2.lances:
+        lance.perfil = "HP 310 × 110,0"
+    x = fazer(g, lgm.TOPO, g.v1, g.p2)[0]
     c = chapa(g, x, "CH")
     us = sorted({round(c.no_plano(q)[0], 4) for q in furos(g, x, "PF")})
     from estructo.modelo.perfis_metalicos import contorno, perfil
-    p = perfil(g.vc.perfil)
+    p = perfil(g.v1.perfil)
     da_alma = min(u for u, _v in contorno(p)) + p.tw / 2000                         # a alma fica na borda da seção
     assert abs(us[0] + us[1]) / 2 == pytest.approx(abs(da_alma), abs=1e-4)
+
+
+@pytest.mark.parametrize("pilar", ["W 250 × 44,8", "W 200 × 35,9", "HP 250 × 62,0"])
+def test_chapa_de_topo_do_perfil_u_na_mesa_do_pilar_diz_que_os_parafusos_nao_cabem(g, pilar):
+    """A alma do U fica a 30 mm do eixo: com ±45 mm em volta dela, os furos vão a −15 e +75 mm. A meia mesa de um W 250 × 44,8 tem 74 mm."""
+    g.vc.perfil = 'U 10" × 22,77'
+    for lance in g.p3.lances:
+        lance.perfil = pilar
+    with pytest.raises(cm.ComandoRecusado, match="fora da mesa do pilar"):
+        fazer(g, lgm.TOPO, g.vc, g.p3)
 
 
 def test_toco_alem_do_pilar_nao_ganha_chapa(g):

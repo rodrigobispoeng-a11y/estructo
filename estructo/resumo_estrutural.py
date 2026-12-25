@@ -221,11 +221,23 @@ def estabilidade_do(ctx):
     return eg.guardada(ctx.projeto, ctx.edificio)
 
 
+def _conteudo(ctx) -> bytes | None:
+    """O conteúdo do modelo para as flechas guardadas: um só durante a montagem da página (`pagina`), que pergunta por
+    todos os pavimentos duas vezes; fora dela, o de agora."""
+    from estructo import memoria_global as mg
+    guardado = getattr(ctx, "_conteudo_da_pagina", None)
+    if guardado is None:
+        return mg.conteudo_do_modelo(ctx.projeto, ctx.edificio)
+    if not guardado:
+        guardado.append(mg.conteudo_do_modelo(ctx.projeto, ctx.edificio))
+    return guardado[0]
+
+
 def flechas_do(ctx, pav):
     from estructo.analitico import flechas_guardadas as fg
     if ctx.projeto is None:
         return None
-    return fg.guardadas(ctx.projeto, ctx.edificio, pav.id)
+    return fg.guardadas(ctx.projeto, ctx.edificio, pav.id, conteudo=_conteudo(ctx))
 
 
 def o_que_falta(ctx) -> list[tuple[str, str]]:
@@ -257,6 +269,8 @@ def calcular_o_que_falta(ctx, aviso=None) -> list[str]:
         except Exception as erro:                  # noqa: BLE001 (um item que falha não tira os outros do resumo)
             falhas.append(f"{titulo}: {erro}")
     ctx.falhas_do_resumo = falhas
+    if getattr(ctx, "_portico_resumo", None) is None and hasattr(ctx, "_portico_resumo"):
+        del ctx._portico_resumo                    # R.14: a estabilidade resolve o pórtico; a página o procura de novo
     return falhas
 
 
@@ -910,6 +924,14 @@ _MONTAR = {"dados": _dados, "durabilidade": _durabilidade, "modelo": _modelo, "a
 
 def pagina(ctx) -> str:
     """O Resumo estrutural inteiro. Uma seção que falha diz o motivo no lugar dela e não derruba as outras."""
+    ctx._conteudo_da_pagina = []             # R.14: o conteúdo do modelo se converte uma vez por página
+    try:
+        return _pagina(ctx)
+    finally:
+        ctx._conteudo_da_pagina = None
+
+
+def _pagina(ctx) -> str:
     from estructo import relatorios_resultados as rr
     from estructo.consumo import Consumo, ConsumoPavimento, consumo_do_edificio
     e = ctx.edificio
@@ -927,8 +949,9 @@ def pagina(ctx) -> str:
         corpo.append(f"<p style='color:{rr.COR['aviso']}'>{escape(f)}</p>")
     corpo.append("<h2>Conteúdo</h2><p>" + "<br>".join(
         f"<a href='#{chave}'>{k}. {titulo}</a>" for k, (chave, titulo) in enumerate(SECOES, 1)) + "</p>")
+    medido = None
     try:
-        c = consumo_do_edificio(e)
+        c = medido = consumo_do_edificio(e)
     except Exception as erro:                      # noqa: BLE001 (sem o consumo, as áreas e os volumes saem zerados)
         corpo.append(f"<p style='color:{rr.COR['aviso']}'>Consumo de materiais indisponível: {escape(str(erro))}</p>")
         c = Consumo([ConsumoPavimento(p.nome, p.repeticoes or 1, 0.0) for p in pavimentos_de_cima(e)])
@@ -940,11 +963,11 @@ def pagina(ctx) -> str:
             corpo.append(_MONTAR[chave](ctx, c))
         except Exception as erro:                  # noqa: BLE001 (a página não cai por uma seção)
             corpo.append(f"<p style='color:{rr.COR['aviso']}'>Seção indisponível: {escape(str(erro))}</p>")
-    corpo.append(_complementos(ctx))
+    corpo.append(_complementos(ctx, medido))
     return rr._pagina("".join(corpo))
 
 
-def _complementos(ctx) -> str:
+def _complementos(ctx, consumo=None) -> str:
     """O que o Estructo já mostrava no resumo além do RESEST: situação dos grupos com a conferência, as seções gerais
     do memorial (materiais e coeficientes), os gráficos do consumo com o custo e a comparação com a base de índices."""
     from estructo import relatorios_resultados as rr
@@ -965,7 +988,7 @@ def _complementos(ctx) -> str:
         if ctx.projeto is not None:
             from estructo.consumo import precos_do_projeto
             precos = precos_do_projeto(ctx.projeto, e)
-        corpo.append(rr._consumo_html(e, precos))
+        corpo.append(rr._consumo_html(e, precos, consumo))
         if getattr(ctx, "caminho_base", ""):
             from estructo import base_indices as bi
             from estructo.comparacao_edificios import indices_do_edificio

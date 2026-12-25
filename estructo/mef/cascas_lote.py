@@ -2,7 +2,7 @@
 
 É a casca do SAP2000: as matrizes de rigidez, as tensões e os esforços de um elemento conferem com os do SAP2000 v24 até a
 12ª casa, em quadrado, retângulo, losango e quadrilátero qualquer (`tests/dados/sap2000_elemento.json`, tirado pela API com
-`tools/bench/sap2000_elemento.py`). A placa espessa é a exceção (D-2651).
+`tools/bench/sap2000_elemento.py`). A placa espessa está em `placa_espessa`.
 
 Membrana com rotação no plano (Wilson, *Three-Dimensional Static and Dynamic Analysis of Structures*, 3ª ed., cap. 9;
 Ibrahimbegovic, Taylor e Wilson, 1990): bilinear, com o deslocamento normal quadrático de cada lado preso às rotações dos
@@ -10,11 +10,8 @@ cantos, L/8·(θj − θi), a deformação média dele retirada (ensaio da malha
 2 × 2. A rotação do centro menos a média das rotações tem rigidez 0,4·G; a rotação alternada dos cantos, 5·10⁻⁵·G. As
 tensões são as da parte sem a bolha, nos pontos de Gauss, levadas aos nós.
 
-Placa: quadrilátero de Kirchhoff-Mindlin discreto DKMQ (Katili, 1993, *A new discrete Kirchhoff-Mindlin element based on
-Mindlin-Reissner plate theory and assumed shear strain fields*, parte II, Int. J. Numer. Methods Eng. 36), com as rotações
-quadráticas nos lados. Na casca fina a deformação por cortante some e ele é o DKQ de Batoz e Ben Tahar (1982), o
-«Shell-Thin» do SAP2000. Os cortantes saem do equilíbrio dos momentos do elemento, Q1 = −(M1,1 + M12,2), nos pontos de
-Gauss, levados aos nós.
+Placa fina: o DKQ de Batoz e Ben Tahar (1982), sem a deformação por cortante, com as rotações quadráticas nos lados. Os
+cortantes saem do equilíbrio dos momentos do elemento, Q1 = −(M1,1 + M12,2), nos pontos de Gauss, levados aos nós.
 
 As contas são feitas para todos os elementos de uma vez e nos eixos da área inteira: os esforços já saem nos eixos 1 e 2.
 
@@ -27,7 +24,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from estructo.analitico.solver.casca import CANTOS, GAUSS, KAPPA
+from estructo.analitico.solver.casca import CANTOS, GAUSS
+from estructo.mef import placa_espessa
 
 DRILLING, DRILLING_ALTERNADA = 0.4, 5.0e-5         # × G, os do SAP2000
 ESFORCOS = ("n1", "n2", "n12", "m1", "m2", "m12", "q1", "q2")
@@ -80,9 +78,10 @@ class Lote:
 
         self.dm = base(self.e_membrana, self.nu_membrana) * self.t[:, None, None]
         self.db = base(self.e, self.nu) * (self.t ** 3 / 12)[:, None, None]
-        self.gt = self.e / (2 * (1 + self.nu)) * self.t
         self.gm = self.e_membrana / (2 * (1 + self.nu_membrana)) * self.t
-        self._giros, self._gama = self._lados()
+        self._giros = self._lados()
+        self.espessas = np.flatnonzero(~self.fina)
+        self._espessa = placa_espessa.elementos(*(x[self.espessas] for x in (self.xy, self.e, self.nu, self.t)))
         # das rotações dos cantos aos deslocamentos normais (u, v) do meio dos lados, L/8·(θi − θj)·(normal para fora)
         self._normal = np.zeros((len(self.t), 2, 4, 4))
         for i in range(4):
@@ -99,11 +98,10 @@ class Lote:
         self.area = area
         self._media /= area[:, None, None]
 
-    def _lados(self) -> tuple[np.ndarray, np.ndarray]:
-        """Pelos GL de placa (w, θ1, θ2) dos cantos: (m, 2, 8, 12) βx e βy (u = z·βx, v = z·βy; βx = θ2, βy = −θ1) nos 8
-        nós e (m, 4, 12) a distorção γ de cada lado. No lado ij, βs = linear + 4·s·(1 − s)·Δ, γ constante, e
-        γ = −(2/3)·φ·Δ com φ = 2/(κ·(1 − ν))·(t/L)²: Δ = −3/(2·L·(1 + φ))·[wj − wi + L/2·(βsi + βsj)] (Katili, 1993)."""
-        h, gama = np.zeros((len(self.t), 2, 8, 12)), np.zeros((len(self.t), 4, 12))
+    def _lados(self) -> np.ndarray:
+        """(m, 2, 8, 12): βx e βy da placa fina (u = z·βx, v = z·βy; βx = θ2, βy = −θ1) nos 8 nós, pelos GL de placa (w, θ1,
+        θ2) dos cantos. No lado ij, βs = linear + 4·s·(1 − s)·Δ, sem distorção: Δ = −3/(2·L)·[wj − wi + L/2·(βsi + βsj)]."""
+        h = np.zeros((len(self.t), 2, 8, 12))
         for n in range(4):
             h[:, 0, n, 3 * n + 2], h[:, 1, n, 3 * n + 1] = 1.0, -1.0
         for i in range(4):
@@ -111,15 +109,13 @@ class Lote:
             d = self.xy[:, j] - self.xy[:, i]
             L = np.linalg.norm(d, axis=1)
             tg = d / L[:, None]
-            fi = np.where(self.fina, 0.0, 2 / (KAPPA * (1 - self.nu)) * (self.t / L) ** 2)
             soma = h[:, :, i] + h[:, :, j]
             delta = np.einsum("md,mdk->mk", tg, soma) * L[:, None] / 2
             delta[:, 3 * j] += 1.0
             delta[:, 3 * i] -= 1.0
-            delta *= (-1.5 / (L * (1 + fi)))[:, None]
+            delta *= (-1.5 / L)[:, None]
             h[:, :, 4 + i] = soma / 2 + tg[:, :, None] * delta[:, None, :]
-            gama[:, i] = -2 / 3 * fi[:, None] * delta * (L / 2)[:, None] * (1 if i < 2 else -1)    # covariante, em ξ ou η
-        return h, gama
+        return h
 
     def _meios(self, xi, eta) -> np.ndarray:
         """(m, 3, 4): deformações da membrana dos deslocamentos dos meios dos lados, pelas rotações dos cantos."""
@@ -131,7 +127,7 @@ class Lote:
         return np.einsum("ij,mjk->mik", _forma(xi, eta)[1], self.xy)
 
     def _ponto(self, xi, eta):
-        """(det, N, Bm 3×12, Bi 3×2, Bb 3×12, Bs 2×12) no ponto, com os GL de membrana (u, v, θ3) e de placa
+        """(det, N, Bm 3×12, Bi 3×2, Bb 3×12) no ponto, com os GL de membrana (u, v, θ3) e de placa
         (w, θ1, θ2) separados: na casca plana os dois não se acoplam."""
         m = len(self.t)
         n, d = _forma(xi, eta)
@@ -149,18 +145,15 @@ class Lote:
         bolha = inv @ np.array([-2 * xi * (1 - eta ** 2), -2 * eta * (1 - xi ** 2)])
         bi = np.zeros((m, 3, 2))
         bi[:, 0, 0], bi[:, 1, 1], bi[:, 2, 0], bi[:, 2, 1] = bolha[:, 0], bolha[:, 1], bolha[:, 1], bolha[:, 0]
-        c = self._gama
-        bs = inv @ np.stack([(1 - eta) / 2 * c[:, 0] + (1 + eta) / 2 * c[:, 2],
-                             (1 - xi) / 2 * c[:, 3] + (1 + xi) / 2 * c[:, 1]], axis=1)
-        return det, n, bm, bi, bb, bs
+        return det, n, bm, bi, bb
 
     def rigidez(self) -> np.ndarray:
         """(m, 24, 24) nos eixos da área."""
         m = len(self.t)
-        km, kb = np.zeros((m, 12, 12)), np.zeros((m, 12, 12))
+        km, kb, solo = np.zeros((3, m, 12, 12))
         kci, kii = np.zeros((m, 12, 2)), np.zeros((m, 2, 2))
         for xi, eta in GAUSS:
-            det, n, bm, bi, bb, bs = self._ponto(xi, eta)
+            det, n, bm, bi, bb = self._ponto(xi, eta)
             if det.min() <= 0.0:
                 raise ValueError("elemento de área com jacobiano não positivo")
             w = det[:, None, None]
@@ -169,8 +162,9 @@ class Lote:
             kci += db.transpose(0, 2, 1) @ bi
             kii += bi.transpose(0, 2, 1) @ (self.dm @ bi) * w
             kb += bb.transpose(0, 2, 1) @ (self.db @ bb) * w
-            kb += bs.transpose(0, 2, 1) @ bs * (KAPPA * self.gt * det)[:, None, None]
-            kb[:, 0::3, 0::3] += np.outer(n, n) * (self.kv * det)[:, None, None]
+            solo[:, 0::3, 0::3] += np.diag(n) * (self.kv * det)[:, None, None]         # nos nós, como o SAP2000 (D-2658)
+        kb[self.espessas] = self._espessa[0]
+        kb += solo
         km -= kci @ np.linalg.solve(kii, kci.transpose(0, 2, 1))                # a bolha condensada
         dx = np.linalg.inv(self._jac(0.0, 0.0)) @ _forma(0.0, 0.0)[1]
         giro, alternada = np.zeros((m, 12)), np.zeros(12)
@@ -194,16 +188,18 @@ class Lote:
         um, ub = ul[:, _MEMBRANA], ul[:, _PLACA]
         saida = np.empty((len(self.t), 4, 6, ul.shape[2]))
         for g, (xi, eta) in enumerate(GAUSS):
-            _det, _n, bm, _bi, bb, _bs = self._ponto(xi, eta)
+            _det, _n, bm, _bi, bb = self._ponto(xi, eta)
             saida[:, g, 0:3] = self.dm @ (bm @ um)
             saida[:, g, 3:6] = -self.db @ (bb @ ub)
+        saida[self.espessas, :, 3:6] = np.einsum("mgij,mjc->mgic", self._espessa[1], ub[self.espessas])
         return saida
 
-    def cortantes(self, momentos: np.ndarray) -> np.ndarray:
+    def cortantes(self, momentos: np.ndarray, ul: np.ndarray) -> np.ndarray:
         """(m, 4 pontos de Gauss, 2, casos): Q1 e Q2 dos momentos do elemento nos cantos (m, 4, 3, casos), pelo
-        equilíbrio da placa."""
+        equilíbrio da placa. Os da placa espessa são os da distorção dela, uniformes no elemento."""
         saida = np.empty((len(self.t), 4, 2, momentos.shape[3]))
         for n, (xi, eta) in enumerate(GAUSS):
             dm = np.einsum("mdn,mnec->mdec", np.linalg.inv(self._jac(xi, eta)) @ _forma(xi, eta)[1], momentos)
             saida[:, n, 0], saida[:, n, 1] = -(dm[:, 0, 0] + dm[:, 1, 2]), -(dm[:, 1, 1] + dm[:, 0, 2])
+        saida[self.espessas] = (self._espessa[2] @ ul[self.espessas][:, _PLACA])[:, None]
         return saida

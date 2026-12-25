@@ -149,10 +149,20 @@ def ligar(fmd: float, av: float, b: float, fck: float) -> LigacaoComCapa:
 
 
 def distancia_ao_momento_nulo(xs, ms, comprimento: float) -> tuple[float, float]:
-    """(M máximo, av): do ponto do maior momento ao apoio mais perto (o diagrama é o da peça biapoiada) ou, se o apoio fica além dela, à
-    ponta da peça, onde a junta acaba. `xs` medidos da ponta inicial."""
+    """(M máximo, av): do ponto do maior momento ao momento nulo mais perto, que na peça biapoiada é o do apoio. Se ele fica além da peça,
+    vale a ponta, onde a junta acaba. `xs` medidos da ponta inicial."""
     k = max(range(len(ms)), key=lambda i: ms[i])
-    return ms[k], min(xs[k] - max(xs[0], 0.0), min(xs[-1], comprimento) - xs[k])
+
+    def nulo(indices, fim):
+        """O primeiro ponto em que o momento deixa de ser positivo, a partir de `k`."""
+        i = k
+        for j in indices:
+            if ms[j] <= 0.0 < ms[i]:
+                return xs[i] + (xs[j] - xs[i]) * ms[i] / (ms[i] - ms[j])
+            i = j
+        return fim
+    antes, depois = nulo(range(k - 1, -1, -1), xs[0]), nulo(range(k + 1, len(ms)), xs[-1])
+    return ms[k], min(xs[k] - max(antes, 0.0), min(depois, comprimento) - xs[k])
 
 
 # --- resultado --------------------------------------------------------------------------------------

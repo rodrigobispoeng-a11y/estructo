@@ -219,7 +219,7 @@ def test_botao_calcula_o_que_falta_e_guarda(monkeypatch):
     feitas = {}
     monkeypatch.setattr(egd, "guardada", lambda _p, _e: feitas.get("estabilidade"))
     monkeypatch.setattr(egd, "calcular", lambda _p, _e: feitas.setdefault("estabilidade", 1))
-    monkeypatch.setattr(fg, "guardadas", lambda _p, _e, pid: feitas.get(pid))
+    monkeypatch.setattr(fg, "guardadas", lambda _p, _e, pid, conteudo=None: feitas.get(pid))
 
     def flechas(_p, _e, _pid):
         raise ValueError("grelha sem solução")

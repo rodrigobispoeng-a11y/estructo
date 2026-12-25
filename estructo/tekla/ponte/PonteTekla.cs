@@ -470,6 +470,7 @@ static class Executor
                     continue;
                 }
                 if (nova) criadas++; else atualizadas++;
+                bool inclinado = !nova && Inclinado(Uda(p, TIPO), Uda(p, BASE_G));
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
                 if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
@@ -477,7 +478,7 @@ static class Executor
                 p.SetUserProperty(PAV, S(d, "pavimento"));
                 object[] b2 = L(d, "base");
                 if (b2.Length == 2) { p.SetUserProperty(BASE_G, b2[0].ToString()); p.SetUserProperty(BASE_S, b2[1].ToString()); }
-                if (!nova) TirarCortes(p, L(d, "planos").Length > 0);
+                if (!nova) TirarCortes(p, L(d, "planos").Length > 0 || inclinado);
                 foreach (object q in L(d, "planos"))
                     if (!Cortar(p, ((IEnumerable)q).Cast<object>().ToArray())) avisos.Add(S(d, "nome") + ": o Tekla recusou um corte; confira a forma da peça.");
                 foreach (Dictionary<string, object> c in L(d, "cortes"))
@@ -495,6 +496,7 @@ static class Executor
                 mapa[id] = p.Identifier.GUID.ToString();
                 novas[id] = p;
             }
+            foreach (string aviso in Unir(L(entrada, "pecas").Cast<Dictionary<string, object>>(), novas)) avisos.Add(aviso);
             var sobra = new List<object>();
             foreach (KeyValuePair<string, Part> e in existentes)
                 if (!enviadas.Contains(e.Key))
@@ -659,6 +661,35 @@ static class Executor
         c.Father = p;
         c.Plane = new Plane { Origin = Pt(plano[0]), AxisX = new Vector(x * 1000.0), AxisY = new Vector(n.Cross(x) * 1000.0) };
         return c.Insert();
+    }
+
+    // o pilar inclinado enviado antes tem os planos dos dois níveis, que não têm nome; posto a prumo, eles saem
+    static bool Inclinado(string tipo, string marca)
+    {
+        string[] v = marca.Split(' ');
+        return tipo == "Pilar" && v.Length > 6 && v[0] == "B" && (v[1] != v[4] || v[2] != v[5]);
+    }
+
+    // as peças de um mesmo "conjunto" (as fatias da escada helicoidal) numa unidade só, com a primeira como principal
+    static IEnumerable<string> Unir(IEnumerable<Dictionary<string, object>> pecas, Dictionary<string, Part> novas)
+    {
+        var ruins = new List<string>();
+        foreach (IGrouping<string, Dictionary<string, object>> g in pecas.Where(d => S(d, "conjunto") != "").GroupBy(d => S(d, "conjunto")))
+        {
+            Part principal;
+            if (!novas.TryGetValue(g.Key, out principal)) continue;
+            Assembly a = principal.GetAssembly();
+            int entram = 0;
+            foreach (Dictionary<string, object> d in g)
+            {
+                Part p;
+                if (S(d, "id") == g.Key || !novas.TryGetValue(S(d, "id"), out p) || p.GetAssembly().Identifier.GUID == a.Identifier.GUID) continue;
+                a.Add(p);
+                entram++;
+            }
+            if (entram > 0 && !a.Modify()) ruins.Add(S(g.First(), "nome") + ": o Tekla não juntou as placas numa unidade só.");
+        }
+        return ruins;
     }
 
     static void TirarCortes(Part p, bool planos)

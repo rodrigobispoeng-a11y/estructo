@@ -70,7 +70,8 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
                                 n_elementos: int = 16, n_pontos_envoltoria: int = 24, verificar: bool = True,
                                 lei=None, le_entre_travamentos: bool = False, passos: int = 10, tol: float = 1e-10,
                                 minimo_so_envoltoria: bool = False, fluencia_phi: float = 0.0,
-                                le_da_direcao_esbelta: bool = False, pico_1_10_fcd: bool = False):
+                                le_da_direcao_esbelta: bool = False, pico_1_10_fcd: bool = False,
+                                fator_as_tracao: float = 1.0):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem pelo
     método geral. `lei(n)` (para os oráculos): lei M-1/r da barra no N dado; padrão, a `LeiSecao2D` da seção com
     γf3 e `fluencia_ef`. Devolve (secoes, ResultadoLance | None), como o `analisar_lance_pilar_padrao`.
@@ -84,8 +85,10 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
     `le_da_direcao_esbelta` (D-2021): com uma direção de λ ≤ 35 (o menor λ1 da 15.8.2, que dispensa a 2ª ordem dela em
     qualquer combinação) e a outra acima, a barra usa o ℓe da direção esbelta em vez do máximo da D-302 (a 2ª ordem que
     a barra ainda calcula na direção dispensada fica a favor da segurança). `pico_1_10_fcd` (D-2021, D-223): a lei da
-    seção com o pico do diagrama da 2ª ordem em 1,10·ηc·fcd (Figura 15.1), em vez de 1,10·0,85·ηc·fcd."""
+    seção com o pico do diagrama da 2ª ordem em 1,10·ηc·fcd (Figura 15.1), em vez de 1,10·0,85·ηc·fcd.
+    `fator_as_tracao` (D-3131): como no `analisar_lance_pilar_padrao`."""
     from estructo.pilares.metodo_geral_obliquo import LeiSecao2D, analisar_barra_obliqua
+    from estructo.pilares.tracao import secoes_na_tracao
 
     from estructo.pilares.secoes_lance import EsbeltezExcessiva
 
@@ -190,5 +193,5 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
                 secoes.append(SecaoLance(comb, ENVOLTORIA_MINIMA, n, mx, my,
                                          f"envoltória mínima com o método geral: Md,mín,xx = {mdx:.2f}, "
                                          f"Md,mín,yy = {mdy:.2f} kN·m"))
-    secoes_t = tuple(secoes)
+    secoes_t = secoes_na_tracao(secoes, lance, fator_as_tracao, m1d_min_coef)
     return secoes_t, (verificar_secoes_lance(secao, secoes_t) if verificar else None)

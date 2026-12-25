@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from estructo.aco.materiais import E, G, GAMA_A1, GAMA_A2, Aco
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN

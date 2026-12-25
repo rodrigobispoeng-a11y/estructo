@@ -126,6 +126,10 @@ class ParametrosViga:
     # armadura; «-0.1» com a mínima). Critério `vigas_negativo_desprezivel_apoio_viga`; aqui 0 (todo negativo). O mesmo
     # limite vale para os trechos negativos separados no meio do vão (D-2707)
     negativo_desprezivel_apoio_viga: float = 0.0
+    # VI.11f4h (D-3134): no apoio EXTREMO em pilar, o negativo abaixo do mesmo limite leva só esta fração das barras de
+    # baixo do vão, em vez da mínima, como o RELGER do TQS (1/7). Critério `vigas_fracao_vao_apoio_sem_negativo`; aqui 0
+    # (a mínima inteira)
+    fracao_vao_apoio_sem_negativo: float = 0.0
     # VI.11z12 (D-2336): na viga de transição (recebe pilar que nasce), a envoltória dos 13 pontos de leitura do vão é o
     # mínimo/máximo da envoltória na janela de ±Δ/2 em torno de cada ponto (Δ = L/12), cortada no vão, como o TEV e a
     # VGESFS do TQS (Transição V5 da obra-padrão, vão 2 ponto 1: −15,62 tf·m no TQS, −15,53 na janela, −11,19 no ponto;
@@ -793,6 +797,8 @@ class SecaoFlexao:
     ligacao: ct.LigacaoMesaAlma | None = None
     # D-2569: As′ (cm²) deste negativo na conta própria do vão (`comprimida_na_conta_do_vao`); None fora do caso
     as_comp_vao: float | None = None
+    # D-3134: a mínima da norma (cm²) da seção em que `resultado.as_min` é a armadura de montagem do apoio sem negativo
+    as_min_norma: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1234,7 +1240,7 @@ def mesas_pelo_momento_do_extremo(entrada: VigaEntrada, env: Envoltoria, gama_f:
     como o CAD/Vigas do TQS; ℓ entre os eixos efetivos (D-2315). O modelo monta a mesa antes dos esforços, com 0,75·ℓ.
     O 180 é HIPÓTESE ajustada às listagens (15 × 50 e 20 × 60). Na protendida não atua: o diagrama da passiva não tem negativo.
     Viga de um vão só fica como está: o TQS mantém ℓ nela, mesmo com negativo alto nas duas pontas."""
-    if not entrada.mesas or len(entrada.vaos) < 2:
+    if not entrada.mesas or sum(not entrada.e_ponta_curta(v) for v in entrada.vaos) < 2:
         return entrada
     mesas = list(entrada.mesas)
     for v in entrada.vaos:
@@ -1252,6 +1258,35 @@ def mesas_pelo_momento_do_extremo(entrada: VigaEntrada, env: Envoltoria, gama_f:
     return entrada if mesas == list(entrada.mesas) else replace(entrada, mesas=tuple(mesas))
 
 
+def _minima_do_apoio_sem_negativo(entrada: VigaEntrada, par: ParametrosViga, flexao: list, lados: list) -> tuple[list, list]:
+    """D-3134: (flexao, lados) com a mínima do negativo desprezível (|Md| < `negativo_desprezivel_apoio_viga`) do apoio
+    extremo em pilar trocada por `fracao_vao_apoio_sem_negativo` da área das barras de baixo escolhidas para o vão, quando
+    menor. Sem negativo de cálculo ali, o que o TQS dispõe é uma armadura de montagem proporcional à do vão."""
+    limite, fracao = par.negativo_desprezivel_apoio_viga, par.fracao_vao_apoio_sem_negativo
+    if limite <= 0.0 or fracao <= 0.0 or not entrada.apoios:
+        return flexao, lados
+    ordem = sorted(dict.fromkeys(entrada.apoios), key=chave_do_apoio)
+    reduzida = {}                                                        # nome do apoio: As (cm²)
+    for ap in (ordem[0], ordem[-1]):
+        v = entrada.vao_extremo(ap)
+        do_vao = next((x for x in flexao if v is not None and x.rotulo == f"Vão {v.indice}"), None)
+        if ap.tipo == VIGA or do_vao is None or do_vao.md <= 0.0 or not math.isfinite(do_vao.resultado.as_adotada):
+            continue
+        as_vao = do_vao.resultado.as_adotada
+        barras = barras_do_arranjo(as_vao, entrada.secao_vao(v)[0], par) if par.bitolas_d or par.tabela_barras_d else None
+        reduzida[ap.nome] = fracao * (barras[0] * pm.area_barra(barras[1]) if barras is not None else as_vao)
+
+    def trocar(x):
+        nome = next((n for n in reduzida if x.rotulo == f"Apoio {n}" or x.rotulo.startswith(f"Apoio {n} (")), None)
+        if nome is None or not -limite < x.md < 0.0 or x.resultado.as_min <= reduzida[nome]:
+            return x
+        r = replace(x.resultado, as_min=reduzida[nome], avisos=[AVISO_SEM_NEGATIVO])
+        return replace(x, resultado=r, as_min_norma=x.resultado.as_min)
+
+    return [trocar(x) for x in flexao], [trocar(x) for x in lados]
+
+
+AVISO_SEM_NEGATIVO = "Apoio extremo sem negativo de cálculo: armadura de montagem proporcional às barras do vão"
 AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
 
 
@@ -1941,6 +1976,10 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         flexao.append(sec)
         avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
 
+    flexao, lados = _minima_do_apoio_sem_negativo(entrada, par, flexao, lados)
+    for x in flexao:                                 # D-3134: o aviso da mínima dá lugar ao da armadura de montagem
+        if x.as_min_norma is not None:
+            avisos = [a for a in avisos if not a.startswith(f"{x.rotulo}: As calculada")] + [f"{x.rotulo}: {AVISO_SEM_NEGATIVO}."]
     avisos += avisos_cortante
 
     dec = envoltoria_decalada(env, entrada, a_l)

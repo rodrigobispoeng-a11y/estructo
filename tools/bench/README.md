@@ -87,6 +87,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `medir_visualizador_esforcos.py` | visualizador de esforços (pórtico e grelhas): abrir, trocar combinação/grandeza/modelo, girar e zoom com e sem o Modelo 3D (transparência), deslizantes, clicar numa barra; o cálculo fica fora (GUARDAR=/LER= um pickle; SO= filtra; PORTICO=0) | `xvfb-run -a -s "-screen 0 1920x1080x24" python medir_visualizador_esforcos.py <raiz> <obra.estr> <saida.json> [pav1,pav2\|-] [n_giros]` |
 | `igual_diagramas.py` | hash dos atores e das cenas do visualizador de esforços em 360 casos, para comparar dois ramos (VE.1–VE.3) | `python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>` |
 | `pe_barra_1cm_tqs.py` | P·e das RPUs nas barras de 1 cm da face do pilar: «ENGAST» do TQS × regra da D-2596 | `python tools/bench/pe_barra_1cm_tqs.py <pasta do edifício TQS>` |
+| `puncao_arranjo_tqs.py` | barras de punção desenhadas pelo TQS por pilar do EST-OP-LAJES-PUN: posição, direção e passo (D-3022) | `python -m tools.bench.puncao_arranjo_tqs <ARC####.DWG> [pilar ...]` |
 
 ## Cuidados que já custaram medidas erradas
 
@@ -126,3 +127,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `sap2000_elemento.py`: matriz de flexibilidade de UM elemento de casca do SAP2000; `--espessa` tira a «Shell-Thick» em várias espessuras (D-2651).
 - `portico_se_tqs.py`: resolve o pórtico do Modelo VI do TQS a partir dos arquivos dele (malha .GRE dos superelementos e casos de carga) e guarda os esforços de cada barra por caso, quando a obra só traz as envoltórias das vigas (VI.11f3).
 - `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).
+- `rigidez_portico_tqs.py`: rigidez efetiva das vigas e dos pilares no pórtico do TQS, caso a caso, tirada dos deslocamentos e esforços do .RSX: mostra onde o MULAXI, o MULETR e o pilar de compatibilização entraram (VI.11f4i).

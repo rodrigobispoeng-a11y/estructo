@@ -23,6 +23,8 @@ LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente
 LIMITE = "deformação plástica no limite"
 SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
 TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 16, 400, 1e-3
+# Achar quais pontos de contato fecham pode levar mais iterações, e dividir a carga não ajuda: segue quem já chegou perto do equilíbrio.
+ITERACOES_PERTO, PERTO = 40, 0.02
 # Busca de cada passo: avaliações, sem montar a matriz, e a parcela de du·r com que ela se contenta.
 BUSCAS, FOLGA_BUSCA = 12, 0.5
 # Direção de Newton pelo gradiente conjugado: a folga dela e as iterações, que custam juntas menos que uma fatoração.
@@ -114,7 +116,9 @@ class Sistema:
         fi, K = self.avaliar(u)
         r = alvo - fi
         nr = np.linalg.norm(r)
-        for _ in range(ITERACOES):
+        for volta in range(ITERACOES_PERTO):
+            if volta >= ITERACOES and nr > PERTO * escala:
+                return None
             if nr <= TOL * escala:
                 return u if all(getattr(p, "convergiu", True) for p in self.parcelas) else None      # o equilíbrio interno também vale
             du = self.direcao(K, r)

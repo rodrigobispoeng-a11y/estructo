@@ -1,0 +1,62 @@
+"""O que o Tekla devolveria na leitura das peças de um envio (TK.2), sem o Tekla: pelas convenções medidas no Tekla Structures 2025
+(`docs/inventario/TEKLA-PONTE.md`). Serve à comparação do edifício aberto com o modelo e aos testes. Sem Qt.
+
+O envio precisa ser o de `edificio_para_tekla` sem catálogo: as medidas saem dos nomes paramétricos dos perfis."""
+from __future__ import annotations
+
+import re
+
+from estructo.tekla.marca import _normal
+
+CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "D": "RU", "": "B"}
+
+
+def _secao(perfil):
+    prefixo = re.match(r"[A-Z]*", perfil).group(0)
+    n = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", perfil)]
+    codigo = CODIGO[prefixo]
+    h, b = {"HI": lambda: (n[0], n[3]), "CC": lambda: (n[0], n[3]), "PD": lambda: (n[0], n[0]), "D": lambda: (n[0], n[0])}.get(
+        prefixo, lambda: (n[0], n[1] if len(n) > 1 else 0.0))()
+    return codigo, h, b
+
+
+def _peca(d):
+    codigo, h, b = _secao(d["perfil"])
+    s = {"guid": d.get("id", ""), "classe": "ContourPlate" if d["classe"] == "ContourPlate" else "Beam", "nome": d.get("nome", ""),
+         "perfil": d["perfil"], "material": d["material"], "tipo_perfil": codigo, "height": h, "width": b,
+         "tipo_material": "CONCRETE" if re.match(r"C\d|FCK", d["material"]) else "STEEL",
+         "volume": d.get("volume", 0.0), "id": d.get("id", ""), "tipo": d.get("tipo", ""), "pavimento": d.get("pavimento", ""), "base": d.get("base")}
+    if d["classe"] == "ContourPlate":
+        c = d["contorno"]
+        n = _normal(c)
+        e = [abs(q) * h / 2 for q in n]
+        s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], "chanfro": "CHAMFER_NONE"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],
+                 minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
+    else:
+        a, f, meia_altura = d["inicio"], d["fim"], d.get("meia_altura", 0.0)
+        c = sum((q - r) ** 2 for q, r in zip(a, f)) ** 0.5
+        x = [(q - r) / c for q, r in zip(f, a)]
+        y = d.get("altura") or [-1, 0, 0]
+        m = sum(p * q for p, q in zip(x, y))
+        y = [q - m * p for p, q in zip(x, y)]
+        c = sum(q * q for q in y) ** 0.5
+        y = [q / c for q in y]
+        z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+        meia = [abs(p) * h / 2 + abs(q) * b / 2 for p, q in zip(y, z)]
+        s.update(linha=[a, f], inicio=[*a[:2], a[2] + meia_altura], fim=[*f[:2], f[2] + meia_altura], eixo_x=x, eixo_y=y, minimo=[min(p, q) - k for p, q, k in zip(a, f, meia)],
+                 maximo=[max(p, q) + k for p, q, k in zip(a, f, meia)], tipo_viga="COLUMN" if d["classe"] == "Pilar" else "BEAM")
+    s["cortes"] = [_peca(c) for c in d.get("cortes", ())] + [{"classe": "CutPlane"} for _ in d.get("planos", ())]
+    return s
+
+
+def leitura(envio: dict, identificada: bool = True) -> dict:
+    """O que `ponte_windows.ler` devolveria. `identificada=False`: como se o modelo tivesse nascido no Tekla."""
+    m = envio["malha"]
+    pecas = [_peca(p) for p in envio["pecas"]]
+    if not identificada:
+        for p in pecas:
+            p.update(id="", tipo="", pavimento="", base=None)
+    return {"formato": "estructo-tekla", "versao": 1, "tekla": {"modelo": "EST-TEKLA-01.db1"}, "pecas": pecas, "avisos": [], "perfis": [],
+            "malhas": [{"id": "Estructo" if identificada else "", "origem": [0, 0, 0], "eixo_x": [1, 0, 0], "eixo_y": [0, 1, 0],
+                        **{k: m[k] for k in ("x", "y", "z", "rotulo_x", "rotulo_y", "rotulo_z")}}],
+            "outros": {"Reinforcement": 0, "BoltGroup": 0, "BaseWeld": 0}}

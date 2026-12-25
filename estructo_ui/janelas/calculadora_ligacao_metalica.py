@@ -176,6 +176,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
         self._preenchendo = self._enquadrar = True
         self._de_lado = False
+        self._ultimo_portico = ""
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
         self._no_outro = False                                # se os campos são os da viga do outro lado
@@ -502,9 +503,20 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _listar_posicoes(self) -> None:
         """As posições da chapa e os fins da barra que o tipo aceita; os de agora ficam, quando servem."""
-        cumeeira = self.tipo.currentData() == lt.CUMEEIRA
+        t = self.tipo.currentData()
+        cumeeira, novo = t == lt.CUMEEIRA, t in lt.DE_PORTICO and t != self._ultimo_portico
         self._trocar_itens(self.posicao_chapa, po.CHAPAS_DA_CUMEEIRA if cumeeira else po.CHAPAS)
-        self._trocar_itens(self.fim_pilar, {k: v for k, v in po.FINS.items() if k == po.RETO or self.posicao_chapa.currentData() != po.HORIZONTAL})
+        if novo:                                            # o arranjo de partida de cada um: as águas do telhado descem a partir da cumeeira
+            self._ultimo_portico = t
+            for w, v in ((self.inclinacao, -10.0 if cumeeira else 10.0), (self.inclinacao_outra, -10.0)):
+                w.blockSignals(True)
+                w.setValue(v)
+                w.blockSignals(False)
+            self.posicao_chapa.blockSignals(True)
+            self.posicao_chapa.setCurrentIndex(self.posicao_chapa.findData(po.DIAGONAL if cumeeira else po.VERTICAL))
+            self.posicao_chapa.blockSignals(False)
+        self._trocar_itens(self.fim_pilar, {k: v for k, v in po.FINS.items() if k == po.RETO or self.posicao_chapa.currentData() != po.HORIZONTAL and (
+            k != po.INCLINADO or self.junta.currentData() == "parafusada")})
 
     @staticmethod
     def _trocar_itens(c: QComboBox, itens: dict[str, str]) -> None:
@@ -527,7 +539,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             parafusada=self.junta.currentData() == "parafusada", misula=po.NENHUMA if joelho and chapa == po.DIAGONAL else self.misula.currentData(),
             misula_lado=po.EMBAIXO if chapa == po.HORIZONTAL else self.misula_lado.currentData(), misula_h=self.misula_h.value(), misula_l=self.misula_l.value(),
             misula_perfil=None if perfil == IGUAL_A_VIGA else secao(perfil), misula_b=self.misula_b.value(), misula_tf=self.misula_tf.value(), misula_tw=self.misula_tw.value(),
-            enrijecedor_viga=self.enrijecedor_viga.value(), nervura=self.nervura.value(), fim=self.fim_pilar.currentData(), sobra_pilar=self.sobra_pilar.value(),
+            enrijecedor_viga=self.enrijecedor_viga.value(), nervura=0.0 if self._solda_direta() else self.nervura.value(), fim=self.fim_pilar.currentData(), sobra_pilar=self.sobra_pilar.value(),
             tampa=self.tampa.value(), diagonal=self.diagonal.value() if joelho and chapa != po.DIAGONAL else 0.0)
 
     def _e_portico(self) -> bool:
@@ -801,7 +813,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.currentIndexChanged.connect(lambda *_: self._listar_perfis())
         for w in (self.tipo, self.banzo, self.apoio, self.viga, self.pilar):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
-        self.posicao_chapa.currentIndexChanged.connect(lambda *_: self._listar_posicoes())
+        for w in (self.posicao_chapa, self.junta):
+            w.currentIndexChanged.connect(lambda *_: self._listar_posicoes())
         for w in (self.posicao_chapa, self.junta, self.fim_pilar, self.misula, self.misula_lado, self.misula_perfil):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
         for w in (self.desnivel, self.rebaixo, self.inclinacao, self.inclinacao_outra):

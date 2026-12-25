@@ -8,3 +8,5 @@
 - Conferido à mão: posição da mísula, plano da chapa na diagonal e na bissetriz, reações com a viga inclinada e o binário entre os parafusos e a mesa da mísula (90 kN·m, a 3 %, com chapa que não faz alavanca).
 - Hipóteses na D-3350.
 - Pendências: comparar com o CYPE Connect. O Fit haunch (51) passou para o MET.14i.
+- Revisor, primeira rodada: cotas do corte A-A erradas com a chapa inclinada ou a viga muito inclinada, cumeeira abrindo como viga reta, nervura e ponta inclinada passando para a ligação soldada e aço da mísula cortada. Corrigidos, com teste.
+- Mudar a inclinação, a posição da chapa ou da mísula refaz as medidas sugeridas, como já fazia o desnível.

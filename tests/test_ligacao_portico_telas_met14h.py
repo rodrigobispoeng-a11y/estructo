@@ -3,6 +3,7 @@ com as contas à mão nas docstrings."""
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -73,6 +74,25 @@ def test_corte_da_chapa_inclinada_e_paralelo_a_ela(tipo, k):
     assert np.diff(vistos) == pytest.approx(np.diff(dados), abs=0.11) or np.diff(vistos)[::-1] == pytest.approx(np.diff(dados), abs=0.11)
 
 
+@pytest.mark.parametrize("tipo, k", [(lt.JOELHO, {"angulo": a}) for a in (-30.0, -20.0, 0.0, 30.0)] + [
+    (lt.JOELHO, {"chapa": po.HORIZONTAL}), (lt.JOELHO, {"chapa": po.HORIZONTAL, "parafusada": False}), (lt.JOELHO, {"chapa": po.DIAGONAL, "misula": po.NENHUMA}),
+    (lt.CUMEEIRA, {"misula_lado": po.DOIS_LADOS})])
+def test_corte_cota_a_barra_onde_ela_se_solda(tipo, k):
+    """Na peça em que se solda, a barra de altura h, a φ da perpendicular, ocupa h/cos φ, e a mísula soma a altura dela. A chapa passa as sobras digitadas."""
+    p = _p(tipo, **k)
+    fi, q, h = po.angulos(p)[0], p.portico, (p.pilar if k.get("chapa") == po.HORIZONTAL else p.viga).secao.h
+    t, lados = _textos(p), 0 if q.misula == po.NENHUMA else 2 if q.misula_lado == po.DOIS_LADOS else 1
+    barra = h / math.cos(fi)
+    assert de._mm(barra) in t
+    total = barra + lados * q.misula_h / 1000
+    if q.chapa == po.DIAGONAL and tipo == lt.JOELHO:        # e a chapa cobre também o pilar, que chega com outro ângulo
+        # cada barra encosta na face da chapa dela, a 16 mm da junta: o meio dela desce ou sobe 16 · tan φ
+        lados_ = [(p.t_chapa / 1000 * math.tan(v), x.secao.h / 2 / math.cos(v)) for v, x in zip(po.angulos(p), (p.viga, p.pilar))]
+        total = max(m + a for m, a in lados_) - min(m - a for m, a in lados_)
+    total += (p.sobra_sup + p.sobra_inf) / 1000 if q.parafusada else 0.0
+    assert min(abs(float(x.replace(",", ".")) - 1000 * total) for x in t if re.fullmatch(r"[\d,]+", x)) < 0.15
+
+
 @pytest.fixture
 def calc(qtbot):
     c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
@@ -116,6 +136,26 @@ def test_arranjo_muda_a_arvore_e_o_que_se_pede(calc):
     assert calc.atualizar_previa(), calc.erro.text()
     _escolher(calc.tipo, lt.TOPO)                           # e nada disso fica para os outros tipos
     assert calc.dados().portico is None and not {cj.PORTICO, cj.MISULA} & set(calc._itens) and calc.atualizar_previa()
+
+
+def test_cumeeira_abre_com_as_duas_aguas_descendo(calc):
+    calc.inclinacao.setValue(15)
+    _escolher(calc.tipo, lt.CUMEEIRA)
+    q = calc.dados().portico
+    assert q.angulo == q.angulo_outro == pytest.approx(-po.INCLINACAO_USUAL) and q.chapa == po.DIAGONAL
+    _escolher(calc.tipo, lt.JOELHO)
+    assert calc.dados().portico.angulo == pytest.approx(po.INCLINACAO_USUAL) and calc.dados().portico.chapa == po.VERTICAL
+
+
+def test_soldada_nao_leva_nervura_nem_ponta_inclinada(calc):
+    calc.nervura.setValue(8)
+    _escolher(calc.fim_pilar, po.INCLINADO)
+    _escolher(calc.junta, "soldada")
+    q = calc.dados().portico
+    assert q.nervura == 0 and q.fim == po.RETO and calc.fim_pilar.findData(po.INCLINADO) < 0
+    assert calc.atualizar_previa(), calc.erro.text()
+    _escolher(calc.junta, "parafusada")
+    assert calc.fim_pilar.findData(po.INCLINADO) >= 0 and calc.dados().portico.nervura == 0
 
 
 def test_cumeeira_soldada_calculada_pela_janela(calc):

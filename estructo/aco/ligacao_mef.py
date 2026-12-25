@@ -123,6 +123,7 @@ class Ligacao:
     parafusos: list[Parafuso] = field(default_factory=list)
     soldas: list[Solda] = field(default_factory=list)
     contatos: list[tuple[str, str]] = field(default_factory=list)
+    encontro: tuple[str, str] | None = None                 # joelho e cumeeira: a barra que chega e a peça em que ela se solda
     extremos: list[Extremo] = field(default_factory=list)
     base: bp.Base | None = None                             # a placa de base e o bloco de concreto, que é o apoio
     casos: list[str] = field(default_factory=lambda: ["ELU 1"])

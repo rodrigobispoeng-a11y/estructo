@@ -51,7 +51,8 @@ def test_joelho_inclinacao_e_misula():
     mesa, corte = np.concatenate(g.peca("Mísula, mesa").poligonos), hp / 2 + 0.016
     face = lambda x: (x - hp / 2) * math.tan(a) - hv / 2 / math.cos(a)  # noqa: E731
     na_chapa, na_ponta = mesa[np.argmin(mesa[:, 0])], mesa[np.argmax(mesa[:, 0])]
-    assert na_chapa[2] - p.viga.secao.tf / 2 == pytest.approx(face(corte) - 0.300)
+    beta = math.atan((na_ponta[2] - na_chapa[2]) / 0.900)      # a mesa chega inclinada: na chapa, a meia espessura dela ocupa tf/(2·cos β)
+    assert na_chapa[2] - p.viga.secao.tf / 2 / math.cos(beta) == pytest.approx(face(corte) - 0.300, abs=2e-5)
     assert (na_ponta[0], na_ponta[2]) == pytest.approx((corte + 0.900, face(corte + 0.900)))
 
 
@@ -88,7 +89,8 @@ def test_chapa_deitada_no_topo_do_pilar():
     g = lt.montar(p)
     v, c = _extremo(g, "Viga"), _extremo(g, "Pilar")
     assert v.eixos[0] == pytest.approx([1.0, 0.0, 0.0]) and c.eixos[0] == pytest.approx([0.0, 0.0, -1.0]) and c.origem[2] < v.origem[2]
-    assert np.concatenate(g.peca("Mísula, mesa").poligonos)[:, 0].max() == pytest.approx(c.origem[0] + (p.pilar.secao.h + 0.002 * p.portico.misula_h - p.pilar.secao.tf) / 2)
+    meia = p.pilar.secao.tf / 2 * math.hypot(1, 1 / 3)      # a mesa sobe 3 para 1
+    assert np.concatenate(g.peca("Mísula, mesa").poligonos)[:, 0].max() == pytest.approx(c.origem[0] + p.pilar.secao.h / 2 + p.portico.misula_h / 1000 - meia, abs=5e-5)
     assert np.concatenate(g.peca("Mísula, alma").poligonos)[:, 0].min() == pytest.approx(c.origem[0] + p.pilar.secao.h / 2)
     assert abs(g.peca("Chapa de topo").normal @ lt.Z) == pytest.approx(1.0)
     assert abs(g.peca("Chapa de fechamento").poligonos[0][:, 0].max() - c.origem[0]) > p.pilar.secao.h / 2
@@ -148,6 +150,17 @@ def test_medidas_sugeridas_montam_e_fecham(nome, viga, pilar):
         assert min(dist) >= 1.25 * b.d / 1000
 
 
+def test_misula_cortada_tem_o_aco_da_barra_e_cabe_na_chapa():
+    """Chapas de A36 e viga de A572: a cortada é da barra; a de chapas, das chapas. E com 300 mm de mesa a chapa de topo alarga para 300 + 2 · 10."""
+    p = _p(lt.JOELHO)
+    p.aco_chapa = lm.Aco("ASTM A36", 250.0, 400.0)
+    assert lt.montar(p).peca("Mísula, mesa").aco == ACO
+    p.portico.misula, p.portico.misula_b = po.SOLDADA, 300.0
+    g = lt.montar(p)
+    assert g.peca("Mísula, alma").aco.fy == 250.0
+    assert np.ptp(g.peca("Chapa de topo").poligonos[0][:, 1]) == pytest.approx(0.320)
+
+
 def test_soldas_que_nao_sao_filete():
     """A mesa da mísula chega à da viga com atan(h/L), 18°: o cordão fica num diedro de 162°, fora de 60° a 120°. Na chapa, a mesa da mísula faz 90° menos esses 18° mais a
     inclinação, dentro. Na diagonal do joelho com viga horizontal, as mesas chegam a 45°."""
@@ -163,6 +176,8 @@ def test_soldas_que_nao_sao_filete():
     ("curta demais", lt.JOELHO, {}, lambda p: setattr(p.portico, "misula_l", 100.0)),
     ("mais de 60°", lt.JOELHO, {"misula": po.NENHUMA}, lambda p: setattr(p.portico, "angulo", 65.0)),
     ("dê espessura aos enrijecedores", lt.JOELHO, {"diagonal": 9.5}, lambda p: setattr(p, "enrijecedores", 0.0)),
+    ("não pode acabar na mesa da viga", lt.JOELHO, {"parafusada": False}, lambda p: setattr(p.portico, "fim", po.INCLINADO)),
+    ("alto e estreito demais", lt.JOELHO, {}, lambda p: (setattr(p, "pilar", replace(p.pilar, secao=se.secao("W 200 × 26,6"))), setattr(p.portico, "diagonal", 9.5))),
     ("na cumeeira a chapa fica", lt.CUMEEIRA, {}, lambda p: setattr(p.portico, "chapa", po.HORIZONTAL)),
     ("a nervura precisa", lt.JOELHO, {}, lambda p: (setattr(p.portico, "nervura", 8.0), setattr(p, "sobra_sup", 10.0), setattr(p.furos, "posicoes", [x for x in p.furos.posicoes if x[1] < 150]))),
 ])

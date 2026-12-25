@@ -107,7 +107,7 @@ def pecas(edificio) -> list[Peca]:
                     zs.append(nivel - v.dfs - (fim - v.dfs) * s / total)
                 saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id)
                           for p, q, z, w in zip(pts, pts[1:], zs, zs[1:]) if math.dist(p, q) > pg.TOL]
-    saida += [Peca(b.id, "Barra", b.nome, b.perfil, b.inicio, b.fim) for b in edificio.barras_metalicas]
+    saida += [Peca(b.id, "Barra", b.nome, bm.rotulo_do_perfil(b), b.inicio, b.fim) for b in edificio.barras_metalicas]
     return saida
 
 

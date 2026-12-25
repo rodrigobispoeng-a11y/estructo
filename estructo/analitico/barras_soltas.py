@@ -230,18 +230,19 @@ class BarrasSoltas:
             elif b.funcao == bm.LONGARINA and b.articulada_inicio:
                 rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
             altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
-            duplos = bm.trechos_duplos(b)
+            pecas = bm.pecas_da_linha(b)
             for s0, s1 in zip(cortes, cortes[1:]):
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
                 off_i, off_j = (g.offset(n, _menos(p, g.xyz(n)), "eixo_barra", p, "barra_fora_do_no")
                                 for n, p in ((ni, _em(b.inicio, b.fim, s0)), (nj, _em(b.inicio, b.fim, s1))))
+                perfis = _perfis_no_trecho(pecas, s0, s1)
                 solta_i = s0 == cortes[0] and b.articulada_inicio and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and b.articulada_fim and (b.id, s1) not in presas
-                g.barra("portico", ni, nj, altura, g.secao_de_aco(b.perfil), g.material_do_aco(),
+                g.barra("portico", ni, nj, altura, g.secao_de_aco(perfis[0]), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else
-                        aco.DOIS_PERFIS if _no_transpasse(duplos, s0, s1) else aco.SEM_REDUCAO)
+                        aco.perfis_juntos(perfis))
 
     def _dos_nos(self, nos) -> set[str]:
         """O nó do pórtico de cada nó guardado (MET.20g), com o vínculo externo dele. Devolve os que não levam o apoio automático."""
@@ -402,14 +403,15 @@ def _alargado(contorno, folga: float) -> list:
     return list(Polygon(contorno).buffer(folga, join_style="mitre").exterior.coords)[:-1]
 
 
-def _no_transpasse(duplos, s0: float, s1: float) -> bool:
-    return any(a < (s0 + s1) / 2 < b for a, b in duplos)
+def _perfis_no_trecho(pecas, s0: float, s1: float) -> list[str]:
+    """Os perfis da terça que passam pelo trecho: dois no transpasse."""
+    return [n for a, b, n in pecas if a < (s0 + s1) / 2 < b]
 
 
 def partes_do_peso(barra, barras) -> list[tuple[str, float]]:
-    """(barra do pórtico, fração do peso próprio): no transpasse o perfil conta duas vezes."""
-    duplos = bm.trechos_duplos(barra)
-    pesos = [(b.id, (s1 - s0) * (2.0 if _no_transpasse(duplos, s0, s1) else 1.0)) for b in barras for s0, s1 in [b.origem[0].intervalo]]
+    """(barra do pórtico, fração do peso próprio): no transpasse contam os dois perfis."""
+    pecas = bm.pecas_da_linha(barra)
+    pesos = [(b.id, (s1 - s0) * sum(aco.peso_por_metro(n) for n in _perfis_no_trecho(pecas, s0, s1))) for b in barras for s0, s1 in [b.origem[0].intervalo]]
     total = sum(p for _b, p in pesos)
     return [(i, p / total) for i, p in sorted(pesos)] if total > 0 else []
 
@@ -417,7 +419,8 @@ def partes_do_peso(barra, barras) -> list[tuple[str, float]]:
 def cargas(barra) -> dict[str, float]:
     """kN de cada caso: o peso do perfil, com os transpasses, e as cargas por metro da barra."""
     n = barra.comprimento
-    return {"PP": aco.peso_por_metro(barra.perfil) * bm.comprimento_de_perfil(barra), "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
+    peso = sum(aco.peso_por_metro(p) * (b - a) for a, b, p in bm.pecas_da_linha(barra))
+    return {"PP": peso, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
 
 
 def cargas_dos_nos(edificio, snap) -> list[ct.CargaNodal]:

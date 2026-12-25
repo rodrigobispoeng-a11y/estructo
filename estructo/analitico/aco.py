@@ -43,6 +43,15 @@ def secao(nome: str) -> ct.SecaoAnalitica:
                              (("b", ct.arred(s.b)), ("h", ct.arred(s.h))), "catalogo_" + nome)
 
 
+def perfis_juntos(nomes) -> tuple:
+    """Modificadores da barra com a seção do primeiro perfil em que trabalham todos os de `nomes` (D-3320 e D-3323)."""
+    if len(set(nomes)) == 1:
+        return SEM_REDUCAO if len(nomes) == 1 else DOIS_PERFIS
+    todos = [secao_de_aco(n) for n in nomes]
+    fatores = tuple(sum(getattr(s, c) for s in todos) / getattr(todos[0], c) for c in ("area", "ix", "iy", "j"))
+    return tuple((c, fatores) for c, _f in SEM_REDUCAO)
+
+
 def altura_do_centroide(nome: str) -> float:
     """m, do topo da caixa ao centroide."""
     s = secao_de_aco(nome)

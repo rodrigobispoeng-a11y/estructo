@@ -83,13 +83,12 @@ def da_barra(edificio, barra) -> list[Prisma]:
         return []
     pav, L = bm.pavimento_da_barra(edificio, barra), barra.comprimento
     x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
-    secao = _na_grade(contorno(p))
-    saida = []
-    for k, (s0, s1) in enumerate(bm.perfis_da_linha(barra), 1):
-        lado = p.tw / 1000.0 if k % 2 == 0 else 0.0
+    pecas, saida = [(s0, s1, catalogo()[n]) for s0, s1, n in bm.pecas_da_linha(barra)], []
+    for k, (s0, s1, q) in enumerate(pecas, 1):
+        lado = max(v.tw for _i, _j, v in (pecas[k - 2], *pecas[k:k + 1])) / 1000.0 if k % 2 == 0 else 0.0
         inicio, fim = (extremo if not lado and s in (0.0, L) else tuple(o + s * c + lado * u for o, c, u in zip(barra.inicio, x, largura))
                        for s, extremo in ((s0, barra.inicio), (s1, barra.fim)))
-        saida.append(_varrida(p, secao, barra, pav, k, inicio, fim, s1 - s0))
+        saida.append(_varrida(q, _na_grade(contorno(q)), barra, pav, k, inicio, fim, s1 - s0))
     return saida
 
 

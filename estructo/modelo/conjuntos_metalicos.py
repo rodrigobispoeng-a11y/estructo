@@ -36,6 +36,7 @@ CONTORNOS = {DUAS_AGUAS: tr.DUAS_AGUAS, UMA_AGUA: tr.UMA_AGUA, PARALELOS: tr.PAR
 ALMAS = tuple(dict.fromkeys(alma for alma, _c in tr.TIPOS.values()))
 ENGASTADO, SEM_MONTANTE = "Engastado embaixo", "Sem montante"
 RETO, PARALELO = "Reto", "Paralelo ao superior"
+IGUAL = "Igual à dos outros"
 BIAPOIADAS, CONTINUAS, COM_TRANSPASSE = "Biapoiadas", "Contínuas", "Contínuas com transpasse"
 NOS, ESPACAMENTO = "Nos nós da treliça", "Por espaçamento"
 X_TRACAO, X_DUPLO, DIAGONAL, V_INVERTIDO = "X só à tração", "X à tração e à compressão", "Diagonal simples", "V invertido"
@@ -131,6 +132,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                 ajuda="De cada lado, nos pórticos em que o momento costuma ser maior. Zero repete o dos outros."),
         _medida("balanco", "Balanço nas pontas", 0.0, maximo=10.0, ajuda="Além do primeiro e do último pórtico."),
         _perfil("perfil", "Terça", "Ue 200 × 75 × 25 × 2,65"),
+        Parametro("chapa_extremo", "Chapa nos vãos extremos", IGUAL, opcoes=(IGUAL,), grupo="Perfis", se=(("apoio", (COM_TRANSPASSE,)),),
+                  ajuda="O primeiro e o último vão com o mesmo perfil em chapa mais grossa: neles o momento costuma ser maior. Pede quatro pórticos ou mais."),
         Parametro("permanente", "Telha e forro", 0.10, "pressao", grupo="Carga no telhado", minimo=0.0, maximo=50.0, casas=3,
                   ajuda="Por área inclinada, além do peso das terças."),
         Parametro("variavel", "Sobrecarga", 0.25, "pressao", grupo="Carga no telhado", minimo=0.0, maximo=50.0, casas=3,
@@ -202,7 +205,13 @@ def opcoes(tipo: str, chave: str, valores: dict) -> tuple[str, ...]:
     p = next(p for p in PARAMETROS[tipo] if p.chave == chave)
     if (tipo, chave) == (TESOURA, "trelicado"):
         return tuple(a for a, c in tr.TIPOS.values() if c == CONTORNOS.get(valores.get("contorno")))
+    if (tipo, chave) == (TERCAS, "chapa_extremo"):                                         # MET.9k
+        return (IGUAL, *(_texto_da_chapa(t) for t, _n in bm.chapas_mais_grossas(valores.get("perfil"))))
     return p.opcoes
+
+
+def _texto_da_chapa(mm: float) -> str:
+    return f"{mm:.2f} mm".replace(".", ",")
 
 
 def valendo(tipo: str, valores: dict) -> set[str]:
@@ -670,6 +679,9 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
     saida, x = _Barras(), g.posicoes
     continuas = v["apoio"] != BIAPOIADAS
     transpasses = _transpasses(v, x) if v["apoio"] == COM_TRANSPASSE else ()
+    chapa = next((t for t, _n in bm.chapas_mais_grossas(v["perfil"]) if transpasses and _texto_da_chapa(t) == v["chapa_extremo"]), 0.0)
+    if chapa and len(x) < 4:
+        raise ConjuntoInvalido("a chapa mais grossa nos vãos extremos precisa de quatro pórticos ou mais")
     vaos = [(x[0], x[-1])] if continuas else list(zip(x, x[1:]))
     for k, t in enumerate(tercas, 1):
         for j, (p, q) in enumerate(vaos, 1):
@@ -677,7 +689,7 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
             solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
             saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), _soma(t["p"], (p, g.n)), _soma(t["p"], (q, g.n)), v["perfil"], "Terça",
                       (solta, solta), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
-                      carga_variavel=round(v["variavel"] * t["planta"], 6), transpasses=transpasses)
+                      carga_variavel=round(v["variavel"] * t["planta"], 6), transpasses=transpasses, chapa_extremo=chapa)
     return saida
 
 

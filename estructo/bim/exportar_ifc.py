@@ -597,6 +597,9 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
         lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
+        if getattr(lance, "chapa_extremo", 0.0):                         # MET.9k: o do vão
+            from estructo.modelo.barras_metalicas import pecas_da_linha
+            return pecas_da_linha(lance)[int(p.id.rsplit(":", 1)[1]) - 1][2]
         return getattr(lance, "perfil", "")
 
     solidos = [p for p in cena.exibidos.values()

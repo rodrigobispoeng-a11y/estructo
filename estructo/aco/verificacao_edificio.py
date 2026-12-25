@@ -141,9 +141,9 @@ class _Peca:
     def L(self) -> float:
         return self.x[-1]
 
-    @property
-    def comprimento_de_perfil(self) -> float:
-        return bm.comprimento_de_perfil(self.elemento) if self.continua else self.L
+    def massa(self, perfil: str) -> float:
+        """kg, com o perfil dado."""
+        return bm.massa(self.elemento, perfil) if self.continua else pf.perfil(perfil).massa * self.L
 
 
 class _Pecas:
@@ -267,7 +267,7 @@ class _Pecas:
     def _continua(self, e, bs) -> _Peca:
         """D-3320: a terça com transpasse, do primeiro ao último pórtico."""
         p = self._peca(e, e.funcao, bs)
-        p.rotulo = e.nome
+        p.rotulo, p.perfil = e.nome, e.perfil                      # o do pórtico, no começo, pode ser o do vão extremo
         nos = [bs[0].no_i, *(b.no_i for b in bs[1:]), bs[-1].no_j]
         # a viga que corre junto da terça, como a do beiral, não conta como apoio dela
         apoios = tuple(x for x, no in zip(p.x, nos) if self.raiz(no) in self.apoiados or self._apoio_da_terca(no, e.id, atravessada=self.direcao(bs[0])))
@@ -990,8 +990,15 @@ class Verificador:
             antes, depois = secao(p.perfil), secao(perfil)
             fator = antes.ix / depois.ix if not getattr(p.elemento, "angulo", 0.0) or p.tipo == "Viga" else \
                 max(antes.ix / depois.ix, antes.iy / depois.iy)
+            if p.continua is not None and (de := self._extremo(p)) != (para := self._extremo(replace(p, perfil=perfil))):
+                fator = max(fator, secao(de).ix / secao(para).ix)
             p = replace(p, perfil=perfil)
         return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
+
+    @staticmethod
+    def _extremo(p: _Peca) -> str:
+        """MET.9k: o perfil dos vãos extremos da terça com transpasse."""
+        return bm.pecas_da_linha(p.elemento, p.perfil)[0][2]
 
     def _telha_nas_tercas(self, telha: str) -> None:
         """D-3321: só na terça com a altura da seção virada para cima, onde a telha fica na mesa de cima."""
@@ -1013,7 +1020,8 @@ class Verificador:
 
     def _terca_continua(self, k: int, p: _Peca, aco: Aco, fator: float, so_flecha: bool = False) -> tuple[dict, list[str]]:
         """MET.9g: {nome: verificação} da linha inteira e as notas dela."""
-        t = te.montar(p.continua, secao(p.perfil), aco, self._parafusos_das_tercas(), p.telha != SEM_TELHA, p.telha == TELHA_COM_ANEXO_F)
+        t = te.montar(p.continua, secao(p.perfil), aco, self._parafusos_das_tercas(), p.telha != SEM_TELHA, p.telha == TELHA_COM_ANEXO_F,
+                      secao(self._extremo(p)))
         ests, x, blocos = self._estacoes[k]
         pior, notas = (te.bc._Pior(), []) if so_flecha else te.verificar(t, p.continua, self._nomes_da(k), x, self._esforcos(k), _sem_vento(self.ultimas))
         if k not in self._w:
@@ -1104,10 +1112,13 @@ class Verificador:
         if pf.perfil(perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
             return False
         esf = np.abs(self._esforcos(k))
-        esf = esf if p.continua is None else esf[:, te.fora_do_transpasse(p.continua, self._estacoes[k][1])]
-        s, esf = secao(perfil), esf.max(axis=(0, 1))
+        partes = [(secao(perfil), esf)]
+        if p.continua is not None:
+            x = self._estacoes[k][1]
+            so_um = te.fora_do_transpasse(p.continua, x)
+            partes = [(secao(n), esf[:, so_um & (x >= a) & (x <= b)]) for a, b, n in bm.pecas_da_linha(p.elemento, perfil)]
         teto = aco.fy / do.GAMA * 1e3
-        return max(esf[4] / (s.wx * teto), esf[5] / (s.wy * teto)) > limite + 1e-6
+        return any(max(e[..., 4].max(initial=0.0) / (s.wx * teto), e[..., 5].max(initial=0.0) / (s.wy * teto)) > limite + 1e-6 for s, e in partes)
 
     def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
         """A peça com o perfil dela ou com outro, sob os mesmos esforços; a flecha acompanha a inércia."""

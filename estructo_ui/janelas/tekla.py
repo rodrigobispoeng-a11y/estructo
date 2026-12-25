@@ -25,7 +25,7 @@ EXPLICA = {
     "importar": "O modelo aberto no Tekla vira uma obra nova no Estructo: níveis, eixos, pilares, vigas, lajes e barras de aço. "
                 "O modelo do Tekla não muda.",
     "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos e peças novas. As cargas, os "
-                 "critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista. O modelo do Tekla não muda.",
+                 "critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. O modelo do Tekla não muda.",
     "enviar": "O edifício entra no modelo aberto no Tekla com peças nativas. As que já foram enviadas antes são atualizadas, sem duplicar.",
 }
 
@@ -61,7 +61,7 @@ class DialogoTekla(QDialog):
         formulario.addRow("Modelo aberto:", self.modelo)
         formulario.addRow("Peças no modelo:", self.pecas)
         self.nome, self.apagar = QLineEdit(), QCheckBox("Apagar no Tekla as peças do Estructo que não estão neste edifício")
-        self.substituir = QCheckBox("Substituir também as peças que foram mudadas no Tekla")
+        self.substituir = QCheckBox("Refazer também as peças que foram mudadas ou apagadas no Tekla")
         if modo == "importar":
             self.nome.setPlaceholderText("Nome da obra nova")
             self.nome.textChanged.connect(self._liberar)
@@ -69,7 +69,7 @@ class DialogoTekla(QDialog):
         else:
             formulario.addRow("Edifício:", QLabel(edificio.nome))
         if modo == "enviar":
-            self.substituir.setToolTip("Sem marcar, a peça mudada no Tekla depois do último envio fica como está lá.")
+            self.substituir.setToolTip("Sem marcar, a peça mudada no Tekla depois do último envio fica como está lá, e a apagada não volta.")
             coluna.addWidget(self.substituir)
             self.apagar.setToolTip("As peças que já vieram do Estructo e não estão mais neste edifício saem do modelo. As feitas no Tekla ficam.")
             coluna.addWidget(self.apagar)

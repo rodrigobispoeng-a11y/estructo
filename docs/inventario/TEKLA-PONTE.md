@@ -24,6 +24,16 @@ O Tekla precisa estar aberto, com a conta da pessoa e um modelo carregado; a jan
 A malha usa `ESTRUCTO_ID = "Estructo"`, porque o nome dela não fica gravado. As peças de corte também não guardam propriedades: o furo é
 reconhecido pelo nome `FURO ESTRUCTO`.
 
+## O registro das peças (TK.2b)
+
+`Edificio.ponte_tekla` (`estructo/tekla/vinculo.py`) guarda no projeto o GUID de cada peça do edifício no Tekla. O GUID não muda quando a peça é movida
+nem quando o modelo é salvo. Com ele a peça feita no Tekla e movida é a mesma, e a que falta foi apagada lá.
+
+- Cada envio grava a sua marca na malha do modelo (`ESTRUCTO_ENVIO`). Se o modelo foi fechado sem salvar, a marca é a do envio anterior, e o que só o
+  último envio criou não conta como apagado.
+- A cópia feita no Tekla leva as propriedades da original. Só a peça de GUID conhecido fica com a identificação; a cópia vale como peça nova.
+- Outro modelo aberto, sem nenhuma peça conhecida: o registro não vale.
+
 ## Convenções medidas no Tekla
 
 - O eixo Y do sistema da peça é a altura da seção. Sem rotação, ela aponta para cima nas peças deitadas e para −X nas verticais.

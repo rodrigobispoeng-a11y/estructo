@@ -118,13 +118,43 @@ def test_atualizar_pelo_tekla_num_ctrl_z(janela, monkeypatch):
                 q[0] += 50.0
             p["linha"] = [[*q] for q in (p["inicio"], p["fim"])]
     perguntas = []
-    monkeypatch.setattr(comandos_tekla, "confirmar", lambda j, titulo, linhas: perguntas.append(linhas) or len(perguntas) > 1)
+    monkeypatch.setattr(comandos_tekla, "confirmar", lambda j, titulo, plano: perguntas.append(plano.linhas) or (set() if len(perguntas) > 1 else None))
     assert not comandos_tekla.atualizar(janela, ponte) and e.pilares[0].x == x      # «Cancelar» na lista
     assert comandos_tekla.atualizar(janela, ponte)
     assert e.pilares[0].x == pytest.approx(x + 0.05)
     assert [r for r, _t in perguntas[1]] == ["Resultado", "Muda"]
     janela.grupo_desfazer.undo()
     assert e.pilares[0].x == x
+
+
+def test_apagado_no_tekla_sai_daqui_so_se_marcado(janela, monkeypatch):
+    e = janela._edificio_de_trabalho()
+    ponte = Ponte(edificio_para_tekla(e))
+    assert comandos_tekla.atualizar(janela, ponte) and e.ponte_tekla["pecas"]      # a primeira comparação liga as peças
+    viga = next(v for p in e.pavimentos for v in p.vigas)
+    ponte.lido = leitura(ponte.envio)
+    ponte.lido["pecas"] = [p for p in ponte.lido["pecas"] if not p["id"].startswith(viga.id)]
+    antes, marcar = e.ponte_tekla, set()
+    vistos = []
+    monkeypatch.setattr(comandos_tekla, "confirmar", lambda j, titulo, plano: vistos.append(plano.apagados) or set(marcar))
+    comandos_tekla.atualizar(janela, ponte)
+    assert list(vistos[0].values()) == [viga.id] and any(v.id == viga.id for p in e.pavimentos for v in p.vigas)
+    marcar.add(viga.id)
+    assert comandos_tekla.atualizar(janela, ponte)
+    assert not any(v.id == viga.id for p in e.pavimentos for v in p.vigas) and e.ponte_tekla != antes
+    janela.grupo_desfazer.undo()
+    assert any(v.id == viga.id for p in e.pavimentos for v in p.vigas) and e.ponte_tekla == antes
+
+
+def test_enviar_guarda_as_pecas_no_projeto(janela):
+    e, ponte = janela._edificio_de_trabalho(), Ponte()
+
+    def gravar(dados):
+        return {"criadas": len(dados["pecas"]), "atualizadas": 0, "mapa": {p["id"]: f"g{k}" for k, p in enumerate(dados["pecas"])}, "tekla": {}}
+    ponte.gravar = gravar
+    assert comandos_tekla.enviar(janela, ponte)
+    assert len(e.ponte_tekla["envios"]) == 1 and {d["envio"] for d in e.ponte_tekla["pecas"].values()} == set(e.ponte_tekla["envios"])
+    assert janela.ha_alteracoes()
 
 
 @pytest.mark.parametrize("estado,importa,envia,aviso", [
@@ -162,6 +192,19 @@ def test_lista_do_que_vem_do_tekla_tem_aplicar(qtbot):
     qtbot.addWidget(d)
     d.findChild(QPushButton, "confirmarConsulta").click()
     assert d.result() == JanelaResultadoConsulta.DialogCode.Accepted
+
+
+def test_lista_com_apagados_vem_desmarcada(qtbot):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton
+
+    from estructo_ui.janelas.consultas import JanelaResultadoConsulta
+    d = JanelaResultadoConsulta("t", [("Resultado", "x"), ("Apagado no Tekla", "viga V1")], confirmar="Aplicar", marcar={1: "v1"}, sem_marcas=False)
+    qtbot.addWidget(d)
+    botao = d.findChild(QPushButton, "confirmarConsulta")
+    assert d.marcados() == set() and not botao.isEnabled()
+    d.tabela.item(1, 1).setCheckState(Qt.CheckState.Checked)
+    assert d.marcados() == {"v1"} and botao.isEnabled()
 
 
 def test_janela_explica_a_falha(qtbot):

@@ -58,7 +58,7 @@ class ErroDaPonte : Exception
 
 static class Executor
 {
-    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", FURO = "FURO ESTRUCTO";
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", ENVIO = "ESTRUCTO_ENVIO", FURO = "FURO ESTRUCTO";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
     public static void Rodar(string[] a)
@@ -285,7 +285,7 @@ static class Executor
                 Grid g = en.Current as Grid;
                 if (g == null) continue;
                 CoordinateSystem cs = g.GetCoordinateSystem();
-                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "id", Uda(g, ID) }, { "origem", P(cs.Origin) },
+                malhas.Add(new Dictionary<string, object> { { "guid", g.Identifier.GUID.ToString() }, { "nome", g.Name }, { "id", Uda(g, ID) }, { "envio", Uda(g, ENVIO) }, { "origem", P(cs.Origin) },
                     { "eixo_x", V(cs.AxisX) }, { "eixo_y", V(cs.AxisY) },
                     { "x", g.CoordinateX }, { "y", g.CoordinateY }, { "z", g.CoordinateZ }, { "rotulo_x", g.LabelX }, { "rotulo_y", g.LabelY }, { "rotulo_z", g.LabelZ } });
             }
@@ -444,11 +444,12 @@ static class Executor
             {
                 string id = S(d, "id"), classe = S(d, "classe");
                 enviadas.Add(id);
-                Part p;
-                if (!existentes.TryGetValue(id, out p) && pelaGuid.TryGetValue(S(d, "guid"), out p))
+                Part p, dona;
+                if (pelaGuid.TryGetValue(S(d, "guid"), out p))
                 {
-                    // a peça veio de outra obra do Estructo e está no mesmo lugar: passa a ser deste edifício
-                    existentes.Remove(Uda(p, ID));
+                    // a peça certa pelo GUID: numa cópia feita no Tekla a identificação se repete; a de outra obra passa a ser deste edifício
+                    string anterior = Uda(p, ID);
+                    if (anterior != id && existentes.TryGetValue(anterior, out dona) && dona.Identifier.GUID == p.Identifier.GUID) existentes.Remove(anterior);
                     existentes[id] = p;
                 }
                 bool nova = !existentes.TryGetValue(id, out p) || (p is ContourPlate) != (classe == "ContourPlate");
@@ -549,6 +550,10 @@ static class Executor
         double f = D(d, "folga", 2000.0);
         g.ExtensionLeftX = g.ExtensionLeftY = g.ExtensionLeftZ = g.ExtensionRightX = g.ExtensionRightY = g.ExtensionRightZ = f;
         if (!(nova ? g.Insert() : g.Modify())) avisos.Add("O Tekla recusou a malha de eixos e níveis.");
-        else g.SetUserProperty(ID, S(d, "nome"));      // o Tekla não guarda o nome da malha
+        else
+        {
+            g.SetUserProperty(ID, S(d, "nome"));      // o Tekla não guarda o nome da malha
+            if (S(entrada, "envio") != "") g.SetUserProperty(ENVIO, S(entrada, "envio"));      // diz até que envio o modelo foi salvo
+        }
     }
 }

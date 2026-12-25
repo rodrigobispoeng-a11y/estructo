@@ -554,6 +554,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
         self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
+        self.inspector.cartao.abrirPerfis.connect(self.abrir_lista_de_perfis)      # MET.21g
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)

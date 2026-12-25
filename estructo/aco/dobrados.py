@@ -156,8 +156,29 @@ def criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
     return ff.Criticos(None, None) if _SEM_CRITICOS.get() else _criticos(s, caso)
 
 
+CASOS = ("N", "x+", "x-", "y+", "y-")
+
+
+def _chave_do_catalogo(s: SecaoDobrada) -> tuple:
+    return (s.forma, *(round(1000 * v, 4) for v in (s.h, s.b, s.tw, s.enrijecedor, s.raio_interno)))
+
+
 @lru_cache(maxsize=2048)
 def _criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
+    """MET.21g: a seção do catálogo sai da tabela pronta (`criticos_catalogo`); a de medidas livres se calcula."""
+    from estructo.aco.criticos_catalogo import TABELA
+    pronto = TABELA.get(_chave_do_catalogo(s))
+    if pronto is None:
+        return _calcular_criticos(s, caso)
+    k = 2 * CASOS.index(caso)
+    modos = []
+    for texto in pronto.split(";")[k:k + 2]:
+        fator, meia_onda, origem = texto.split(",", 2) if texto != "-" else (None, None, None)
+        modos.append(ff.Critico(float(fator), float(meia_onda), origem) if fator else None)
+    return ff.Criticos(*modos)
+
+
+def _calcular_criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
     """Tensões críticas (MPa) local e distorcional na fibra mais comprimida. `caso`: "N", ou "x" ou "y" com "+" ou "-", o sinal do lado
     comprimido (+ é em cima ou à direita)."""
     linha = pd.perfil_dobrado(s.forma, *(1000 * v for v in (s.h, s.b, s.tw, s.enrijecedor, s.raio_interno)))

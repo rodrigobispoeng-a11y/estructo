@@ -178,19 +178,42 @@ class ProcessamentoMixin:
         if not de_aco:
             self.statusBar().showMessage("O edifício não tem peça em perfil de aço", 6000)
             return None
-
-        def aplicar(trocas) -> bool:
-            try:
-                return self._executar_dominio(ba.trocar_perfis(e, trocas))
-            except ComandoRecusado as recusa:
-                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
-                return False
-        self.janela_otimizar = janela = JanelaOtimizarPerfis(self.projeto, e, de_aco & self._selecao_3d, aplicar, self)
+        self.janela_otimizar = janela = JanelaOtimizarPerfis(self.projeto, e, de_aco & self._selecao_3d,
+                                                             lambda trocas: self._trocar_perfis(e, trocas), self)
         aceito = bool(janela.exec())
         self.janela_otimizar = None
         if aceito:
-            from estructo.processamento import ESFORCOS_E_ARMADURAS, METALICAS
-            self.processar_global((*ESFORCOS_E_ARMADURAS, METALICAS), "Processamento global com os perfis novos", e)
+            self._processar_com_os_perfis_novos(e)
+        return janela
+
+    def _trocar_perfis(self, e, trocas) -> bool:
+        from estructo.modelo import barras_de_aco as ba
+        try:
+            return self._executar_dominio(ba.trocar_perfis(e, trocas))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+
+    def _processar_com_os_perfis_novos(self, e) -> None:
+        from estructo.processamento import ESFORCOS_E_ARMADURAS, METALICAS
+        self.processar_global((*ESFORCOS_E_ARMADURAS, METALICAS), "Processamento global com os perfis novos", e)
+
+    def abrir_lista_de_perfis(self, elemento_id: str):
+        """MET.21g: «Aproveitamento» no cartão da peça de aço: os perfis da família com o aproveitamento; clicar num deles troca no modelo."""
+        from estructo_ui.janelas import lista_de_perfis as jl
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return None
+        janela = jl.JanelaListaDePerfis(self.projeto, e, elemento_id, lambda trocas: self._trocar_perfis(e, trocas), self)
+        if not janela.grupos:
+            self.statusBar().showMessage("A peça não tem perfil de aço", 6000)
+            return None
+        self.janela_perfis = janela
+        janela.calcular()
+        aceito = bool(janela.exec())
+        self.janela_perfis = None
+        if aceito and janela.escolha == jl.PROCESSAR:
+            self._processar_com_os_perfis_novos(e)
         return janela
 
     def contexto_do_resultado(self) -> tuple | None:

@@ -44,6 +44,7 @@ class BarraUso(QWidget):
 
 class CartaoResultado(QFrame):
     abrirRelatorio = Signal(str)         # o endereço da página
+    abrirPerfis = Signal(str)            # MET.21g: o elemento de aço
 
     def __init__(self) -> None:
         super().__init__()
@@ -88,6 +89,7 @@ class CartaoResultado(QFrame):
             n = len(self._linhas)
             rotulo, valor, barra = QLabel(), QLabel(), BarraUso()
             pintar(rotulo, lambda: f"color:{CORES.texto_secundario};")
+            rotulo.linkActivated.connect(lambda _e: self.resultado and self.abrirPerfis.emit(self.resultado.elemento_id))
             valor.setWordWrap(True)
             self.grade.addWidget(rotulo, n, 0)
             self.grade.addWidget(valor, n, 1)
@@ -105,7 +107,8 @@ class CartaoResultado(QFrame):
                               f"{SIMBOLO[resultado.situacao]} {escape(rr.ROTULO_SITUACAO[resultado.situacao])}</span>")
         for k, x in enumerate(resultado.linhas):
             rotulo, valor, barra = self._linha(k)
-            rotulo.setText(x.rotulo)
+            rotulo.setText(f"<a href='perfis' style='color:{CORES.petroleo_aba}'>{escape(x.rotulo)}</a>" if x.acao else x.rotulo)
+            rotulo.setToolTip("Ver todos os perfis da mesma família com o aproveitamento e trocar" if x.acao else "")
             valor.setText(x.valor)
             if x.fracao is not None:
                 barra.definir(x.fracao, x.cor)

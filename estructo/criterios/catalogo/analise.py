@@ -779,6 +779,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "lado da maciça)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-2046, como o Modelo VI do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # D-2935 (25/12/2026, FOR*MSE.GRE do TQS V22 na OBRA-7): ao lado da nervurada bidirecional de capa 0,07 as vigas do superelemento
+    # são T com a capa e meio vazio de aba (0,23), como no Modelo IV (D-1965); 0 = retangulares, a regra da D-1415 para toda nervurada
+    DefinicaoCriterio("portico_mesa_nervurada_vi", "Pórtico (Modelo VI): mesa colaborante da viga ao lado de nervurada com a capa "
+                      "mínima (1 sim, como o TQS; 0 viga retangular)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (superelementos do TQS V22, D-2935)", ("escritório", "edifício"), _GLOBAL),
     # D-1558 (11/12/2026): o TQS V26 não limita a mesa pela geometria da laje (b1 ≤ 0,5·b2 pela viga vizinha e b3 ≤ b4
     # pelo bordo livre, NBR 6118, item 14.6.2.2): no FOR0001.POR de 4 obras a mesa é 0,1·a com a vizinha ou o bordo
     # perto. 0 faz como ele; vale também para a grelha, que usa a mesa do pórtico (K.3d7a)
@@ -1578,6 +1583,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "padrão; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
                       "adimensional", "critério de modelo (VI.11e3n, D-2616)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_nervurada_bi_particao_furos", "Grelha: na nervurada bidirecional com furo fora do caso da moldura, "
+                      "linhas nas tiras entre as faces das cubetas e as bordas dos furos (1 = como o TQS, padrão; 0 = linhas no "
+                      "centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
+                      "adimensional", "critério de modelo (VI.11f3, D-2934)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
@@ -2146,6 +2156,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_ponta_curta": ("Análise", "Vigas"),
     "portico_apoio_em_viga_sob_pilar_nascendo": ("Análise", "Vigas"),
     "portico_mesa_capa_fina_vi_retangular": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_nervurada_vi": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
@@ -2233,6 +2244,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervurada_uni_faixas_tqs": ("Análise", "Lajes"),
     "grelha_nervurada_uni_macicos_tqs": ("Análise", "Lajes"),
     "grelha_nervurada_bi_furo_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_bi_particao_furos": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),

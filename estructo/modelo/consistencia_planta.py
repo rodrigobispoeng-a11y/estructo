@@ -286,7 +286,7 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
 
 def _secoes_dos_trelicados(edificio, pav) -> tuple:
     """MET.20f2: os contornos dos banzos dos pilares treliçados metálicos que passam pela cota da planta ou acabam nela."""
-    if not edificio.conjuntos_metalicos:
+    if not getattr(edificio, "conjuntos_metalicos", None):
         return ()
     from estructo.modelo.conjuntos_metalicos import PERTO_DA_BASE, contornos_dos_banzos, pilares_trelicados
     cotas = [i.cota for i in edificio.instancias() if i.pavimento_id == pav.id]

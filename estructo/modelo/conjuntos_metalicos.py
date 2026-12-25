@@ -411,7 +411,7 @@ def banzos_de_pilar(edificio) -> set[str]:
 def pilares_da_fundacao(edificio) -> list:
     """Os pilares do edifício e, para a fundação, cada pilar treliçado que chega ao nível mais baixo como um pilar só (D-3146): a seção é o
     retângulo em volta dos banzos. Sem pilar treliçado, a própria lista do edifício."""
-    feitos = pilares_trelicados(edificio)[0]
+    feitos = pilares_trelicados(edificio)[0] if getattr(edificio, "conjuntos_metalicos", None) else []
     if not feitos:
         return edificio.pilares
     from estructo.aco.secoes import secao
@@ -450,6 +450,18 @@ def contornos_dos_banzos(q: PilarTrelicado) -> list[list[tuple[float, float]]]:
         _x, larg, alt = bm.eixos_locais(b.inicio, b.fim, b.angulo)
         saida.append([_soma(b.inicio, (u, larg), (v, alt))[:2] for u, v in contorno(perfil(b.perfil))])
     return saida
+
+
+def perfis_do_pilar(edificio, pilar, pavimento_id: str) -> list[list[tuple[float, float]]]:
+    """Os contornos (planta, m) dos perfis do pilar metálico: os banzos do treliçado ou o do pilar de um perfil só. Vazio no de concreto."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    if getattr(edificio, "conjuntos_metalicos", None):
+        q = next((q for q in pilares_trelicados(edificio)[0] if q.id == pilar.id), None)
+        if q is not None:
+            return contornos_dos_banzos(q)
+    lances = getattr(pilar, "lances", None) or []
+    lance = next((lc for lc in lances if lc.pavimento_id == pavimento_id), lances[0] if lances else None)
+    return [list(contorno_do_pilar(pilar, lance))] if lance is not None and getattr(lance, "perfil", "") else []
 
 
 def com_o_trelicado_inteiro(edificio, ids) -> list[str]:

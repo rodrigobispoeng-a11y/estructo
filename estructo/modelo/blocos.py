@@ -14,7 +14,7 @@ import math
 from typing import Any
 
 from estructo.geometria import poligonos as pg
-from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+from estructo.modelo.conjuntos_metalicos import perfis_do_pilar, pilares_da_fundacao
 
 FYK_PADRAO = 500.0                       # MPa, CA-50 (NBR 7480), o aço das armaduras do edifício
 ELEMENTO_COBRIMENTO = "em contato com o solo"   # linha da NBR 6118, tabela 7.2, usada para o bloco
@@ -93,7 +93,9 @@ def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
             raise ValueError(f"{bloco.nome}: pilar inexistente ({ident or 'vazio'})")
         secao = [para_local(bloco, q) for q in secao_no_bloco(edificio, pilar, pavimento_id, bloco)]
         cx, cy = pg.centroide(secao)
-        saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0))
+        saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0,
+                                  tuple(tuple((u - cx, v - cy) for u, v in (para_local(bloco, q) for q in c))
+                                        for c in perfis_do_pilar(edificio, pilar, pavimento_id))))
     return tuple(saida)
 
 

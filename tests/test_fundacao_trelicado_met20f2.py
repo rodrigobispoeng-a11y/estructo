@@ -4,6 +4,7 @@ Oráculos: o equilíbrio do pilar feito à mão (peso das barras pela massa do c
 o que a fundação recebe no centro do pilar.
 """
 import copy
+import dataclasses
 import math
 
 import pytest
@@ -21,6 +22,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import consistencia_planta as cp
 from estructo.modelo import validar
 from tests.test_pilar_trelicado_met20f import _galpao_trelicado, _mastro
+from tests.test_vento_local_met21e import galpao
 
 
 def _sapata(e, ids, lado=200.0):
@@ -209,6 +211,77 @@ def test_edificio_sem_trelicado_fica_como_estava():
     e.conjuntos_metalicos.clear()
     assert cj.pilares_da_fundacao(e) is e.pilares
     assert cp._secoes_dos_trelicados(e, e.pavimentos[0]) == ()
+
+
+# --- o detalhe (Eng. Rodrigo, 25/12/2026: sem arranques e com a seção real, só sob pilar metálico) ------------------------
+def test_arestas_a_vista_a_mao():
+    """I de 100 × 200 (alma 6, mesa 10) com a altura em y. De frente para a mesa (corte x) só as duas pontas dela; de lado (corte y), as quatro
+    linhas das mesas. A alma fica atrás, sem linha. Um segundo I atrás do primeiro não aparece na mesma projeção."""
+    from estructo.aplicacoes import pilar_de_aco_desenho as pda
+    x, y, a, t = 0.05, 0.10, 0.003, 0.010
+    i = [(-x, -y), (x, -y), (x, -y + t), (a, -y + t), (a, y - t), (x, y - t), (x, y), (-x, y), (-x, y - t), (-a, y - t), (-a, -y + t), (-x, -y + t)]
+    assert pda.em_vista([i], "x") == ([(-0.05, 0.05)], [-0.05, 0.05])
+    assert pda.em_vista([i], "y") == ([(-0.10, 0.10)], [-0.10, -0.09, 0.09, 0.10])
+    atras = [(u, v + 0.6) for u, v in i]
+    assert pda.em_vista([i, atras], "x")[1] == [-0.05, 0.05]
+    faixas, _us = pda.em_vista([i, atras], "y")
+    assert [c for f in faixas for c in f] == pytest.approx([-0.1, 0.1, 0.5, 0.7])
+    from estructo.modelo.perfis_metalicos import _circulo
+    assert pda.em_vista([_circulo(0.05)], "x")[1] == pytest.approx([-0.05, 0.05], abs=1e-4)          # o tubo: só a silhueta
+
+
+def _detalhes(e, ids, estacas, perfil=True):
+    """Desenhos da sapata do 1º pilar e do bloco do 2º; `perfil=False`: o mesmo desenho sem saber que o pilar é de aço."""
+    from estructo.aplicacoes import blocos_do_modelo as bdm
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import sapata as sa
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo.fundacoes.blocos import contrato as ct
+    from estructo.modelo.blocos import para_contrato
+    fund = e.pavimentos[0]
+    cm.aplicar(e, cat.criar_sapata(e, fund.id, [ids[0]], b=260.0, l=360.0))
+    cm.aplicar(e, cat.criar_bloco(e, fund.id, [ids[1]], estacas=estacas, diametro=40.0, espacamento=4.5, altura=75.0))
+    d = dm.dados_da_sapata(e, fund.id, fund.sapatas[-1], sa.dados_iniciais())
+    b = para_contrato(e, fund.id, fund.blocos[-1])
+    assert sa.de_dict(sa.para_dict(d)) == d and ct.bloco_de_dict(ct.bloco_para_dict(b)) == b          # vai e volta no documento do detalhe
+    if not perfil:
+        d.perfis = {}
+        b = dataclasses.replace(b, pilares=tuple(dataclasses.replace(q, perfis=()) for q in b.pilares))
+    arm, documento = bdm._armar(b)
+    return sd.documento(sa.detalhar(d)), documento(b, arm)
+
+
+def _textos(doc):
+    return " ".join(o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")
+
+
+def _pilar_na_planta(doc, nivel):
+    return [o.anotacao.pontos for o in doc.objetos if o.nivel == nivel and o.anotacao is not None and o.anotacao.tipo == "Hachura"]
+
+
+@pytest.mark.parametrize("trelicado, estacas", [(True, 2), (True, 4), (False, 1), (False, 3)])
+def test_detalhe_com_a_secao_real_e_sem_arranques(trelicado, estacas):
+    from estructo.aplicacoes import bloco_desenho as bd
+    from estructo.aplicacoes import sapata_desenho as sd
+    _p, e = _galpao_trelicado() if trelicado else galpao()
+    ids = [q.id for q in cj.pilares_da_fundacao(e)]
+    sapata, bloco = _detalhes(copy.deepcopy(e), ids, estacas)
+    nome = next(x.perfil for x in e.barras_metalicas if x.funcao == "Banzo") if trelicado else e.pilares[0].lances[0].perfil
+    for doc, nivel, arranque in ((sapata, sd.N_PILAR, sd.N_ARRANQUE), (bloco, bd.N_PILAR, bd.N_ARRANQUE)):
+        assert "ARRANQUE" not in _textos(doc) and not [o for o in doc.objetos if o.nivel == arranque]
+        secoes = _pilar_na_planta(doc, nivel)
+        assert len(secoes) == (2 if trelicado else 1)
+        for c in secoes:                                 # a área desenhada é a do perfil (sem as curvas de concordância: até 5 % menor)
+            assert 0.94 < _area(c) / secao(nome).area < 1.001
+    # o mesmo pilar sem o perfil segue o desenho do concreto: retângulo cheio e arranques
+    sapata, bloco = _detalhes(copy.deepcopy(e), ids, estacas, perfil=False)
+    assert _textos(sapata).count("PREVER ARRANQUES") == 2
+    assert estacas in (1, 4) or [o for o in bloco.objetos if o.nivel == bd.N_ARRANQUE]           # nos de 1 e de 4 estacas o desenho já não os leva
+    assert len(_pilar_na_planta(sapata, sd.N_PILAR)) == 1 and len(_pilar_na_planta(sapata, sd.N_PILAR)[0]) == 4
+
+
+def _area(c):
+    return abs(sum(a[0] * q[1] - q[0] * a[1] for a, q in zip(c, c[1:] + c[:1]))) / 2
 
 
 # --- na tela --------------------------------------------------------------------------------------------------------

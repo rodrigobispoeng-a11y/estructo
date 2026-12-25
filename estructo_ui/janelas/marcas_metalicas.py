@@ -183,7 +183,7 @@ class AbaDasMarcas(QWidget):
         self.menu_principal().popup(self.botao_principal.mapToGlobal(self.botao_principal.rect().bottomLeft()))
 
     def trocar_principal(self, ident: str) -> bool:
-        return self._executar(lambda: np_.trocar_principal(self.janela.edificio, ident, self.janela.projeto.criterios, self.f))
+        return self._executar(lambda: np_.trocar_principal(self.janela.edificio, ident, self.janela.projeto.criterios))
 
 
 def pintar_item(item: QTableWidgetItem, cor: str) -> None:

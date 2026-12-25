@@ -49,14 +49,6 @@ class Linha:
     fixa: mf.MarcaFixa | None = None                  # a guardada com esta marca
     era: tuple[str, ...] = ()                         # sem marca: as que as peças dela tinham
 
-    @property
-    def entraram(self) -> int:
-        return len(set(self.pecas) - set(self.fixa.pecas)) if self.fixa is not None else 0
-
-    @property
-    def sairam(self) -> int:
-        return len(set(self.fixa.pecas) - set(self.pecas)) if self.fixa is not None else 0
-
 
 @dataclass
 class Numerador:
@@ -115,7 +107,7 @@ class Numerador:
         while True:
             self._numeros[(classe, prefixo)] += 1
             nova = f"{prefixo}{self._numeros[(classe, prefixo)]}"
-            if nova not in self.usadas[classe]:
+            if not any(nova in usadas for usadas in self.usadas.values()):      # o pilar e a chapa também não dividem o mesmo nome
                 break
         self.usadas[classe].add(nova)
         self._dadas[(classe, forma)] = nova
@@ -153,7 +145,7 @@ class Numerador:
         if self.sem_marca:
             saida.append("ainda sem marca guardada, com número provisório até numerar de novo: "
                          + _lista(x.marca + (f" (era {', '.join(x.era)})" if x.era else "") for x in self.sem_marca) + ".")
-        outras = [x for x in self.linhas if x.situacao == FIXA and x.classe == PECA and (x.entraram or x.sairam)]
+        outras = [x for x in self.linhas if x.situacao == FIXA and x.classe == PECA and len(x.fixa.pecas) != len(x.pecas)]
         if outras:
             saida.append("mudou a quantidade depois de numeradas: " + _lista(f"{x.marca} (de {len(x.fixa.pecas)} para {len(x.pecas)})" for x in outras) + ".")
         fora = [m for m in self.fora_do_modelo if m.classe == PECA and m.pecas]
@@ -186,8 +178,7 @@ def numerador(edificio, criterios=(), do_zero: bool = False) -> Numerador:
     n = Numerador(None if do_zero else mf.da(edificio), prefixos)
     if invalidos:
         n.avisos.append("prefixo de marca fora do padrão, trocado pelo do programa (até 8 letras, sem espaço e sem número no fim): " + ", ".join(invalidos) + ".")
-    if n.numerada:                                    # a peça do arquivo que voltou aos critérios não deixa o número dela livre
-        for d in edificio.detalhamentos_metalicos:
-            n.reservar(PECA, (p.marca for p in d.pecas if p.marca))
-            n.reservar(CHAPA, (x.marca for p in d.pecas for x in p.partes if x.marca))
+    for d in edificio.detalhamentos_metalicos:        # a peça do arquivo que voltou aos critérios não deixa o número dela livre
+        n.reservar(PECA, (p.marca for p in d.pecas if p.marca))
+        n.reservar(CHAPA, (x.marca for p in d.pecas for x in p.partes if x.marca))
     return n

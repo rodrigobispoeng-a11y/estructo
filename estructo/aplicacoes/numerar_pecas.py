@@ -32,11 +32,14 @@ class LinhaDaMarca:
 
 def _ids(edificio, onde) -> tuple[str, ...]:
     """Os elementos do modelo destes lugares; o do conjunto metálico (tesoura) dá as barras dele."""
-    macros = {c.id: tuple(c.barras.values()) for c in edificio.conjuntos_metalicos}
+    macros = {c.id: c.barras for c in edificio.conjuntos_metalicos}
     saida: list[str] = []
     for chave in onde:
-        ident = chave.split("/")[0].split(mf.SEPARADOR)[0]
-        saida += macros.get(ident, (ident,)) if ident != fb.ARRUELA else ()
+        ident, _s, repeticao = chave.split("/")[0].partition(mf.SEPARADOR)
+        if ident in macros:                                   # só a tesoura desta repetição: «2|banzo…»
+            saida += [i for k, i in macros[ident].items() if k.rpartition("|")[0] == repeticao]
+        elif ident != fb.ARRUELA:
+            saida.append(ident)
     return tuple(dict.fromkeys(saida))
 
 
@@ -82,7 +85,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         elif x.situacao == nu.SEM_MARCA:
             mudanca = "Peça nova" if n.numerada and x.classe == mf.PECA else "Chapa nova" if n.numerada else ""
         else:
-            mudanca = f"Quantidade: {len(x.fixa.pecas)} → {len(x.pecas)}" if x.entraram or x.sairam else ""
+            mudanca = f"Quantidade: {len(x.fixa.pecas)} → {len(x.pecas)}" if len(x.fixa.pecas) != len(x.pecas) else ""
         quantidade = quantas.get(x.marca, len(x.pecas)) if x.classe == mf.CHAPA else len(x.pecas)
         saida.append(LinhaDaMarca(x.marca, x.classe, FUNCAO_DA_CHAPA.get(x.funcao, x.funcao) if x.classe == mf.CHAPA else x.funcao, x.situacao, quantidade,
                                   _descricao(ficha), mudanca, _todas(f, x, _ids(edificio, x.pecas)), ficha))
@@ -115,19 +118,31 @@ def numerar(edificio, criterios=(), do_zero: bool = False):
         raise cm.ComandoRecusado("as marcas já estão em dia com o modelo") from None
 
 
+def _na_trelica(edificio, conjunto) -> bool:
+    """A chapa soldada na tesoura entra na marca dela, que é a treliça inteira: não há principal a escolher."""
+    barras = {i for c in edificio.conjuntos_metalicos if c.tipo in fb.EM_TRELICA for i in c.barras.values()}
+    return not barras.isdisjoint(conjunto.ids)
+
+
 def pecas_do_conjunto(edificio, ident: str) -> list[tuple[str, str, bool]]:
     """[(id, «V1, W 310 × 38,7», é a principal)] do conjunto soldado que leva a peça; vazia para a peça solta."""
     conjunto, todas = ps.conjunto_da(edificio, ident), ps.pecas(edificio)
+    if conjunto is not None and _na_trelica(edificio, conjunto):
+        return []
     return [(i, f"{todas[i][1].nome}, {ps.descricao(*todas[i])}", i == conjunto.principal) for i in conjunto.ids] if conjunto is not None else []
 
 
 def trocar_principal(edificio, ident: str, criterios=(), f: fb.Fabricacao | None = None):
     """`ident` vira a principal do conjunto dela, e a peça igual, a dos outros conjuntos da mesma marca: a marca não se divide."""
+    from estructo.modelo import comandos as cm
     f = f or fb.fabricacao(edificio, criterios)
     todas = ps.pecas(edificio)
     meu = ps.conjunto_da(edificio, ident)
     if meu is None:
-        return mf.escolher_principal(edificio, ident)         # recusa, com o motivo
+        return ps.escolher_principal(edificio, ident)         # recusa, com o motivo
+    if _na_trelica(edificio, meu):
+        raise cm.ComandoRecusado("a peça está soldada numa treliça, que tem uma marca só")
+
     def iguais(c) -> list[str]:
         return [i for i in c.ids if ps.descricao(*todas[i]) == ps.descricao(*todas[ident])]
     k, irmas = iguais(meu).index(ident), [ident]
@@ -135,7 +150,7 @@ def trocar_principal(edificio, ident: str, criterios=(), f: fb.Fabricacao | None
         if any(ident in ids for ids in grupos):
             outros = {c.principal: c for ids in grupos for i in ids if (c := ps.conjunto_da(edificio, i)) is not None and c.principal != meu.principal}
             irmas += [iguais(c)[k] for c in outros.values() if len(iguais(c)) > k]
-    return mf.escolher_principal(edificio, *irmas)
+    return ps.escolher_principal(edificio, *irmas)
 
 
 def da_peca(edificio, ident: str, criterios=(), f: fb.Fabricacao | None = None) -> list[LinhaDaMarca]:

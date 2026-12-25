@@ -199,7 +199,7 @@ class Conjunto:
         a = self.acabado[0]
 
         def n(x):
-            return round(x + cs.MEIO_DO_ARREDONDAMENTO, 0) + 0.0
+            return round(round(x, 3), 0) + 0.0            # a medida terminada em meio milímetro não muda de lado pelo ruído da conta
 
         def furo(f):
             return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)

@@ -82,7 +82,8 @@ def ficha(x, funcao: str) -> dict:
     elif hasattr(x, "barras"):
         partes, peso, soldas = _da_trelica(x), x.peso, ()
     else:
-        partes, peso, soldas = _do_conjunto(x), x.peso, ()
+        from estructo.aco.fabricacao import pernas_dos_criterios
+        partes, peso, soldas = _do_conjunto(x), x.peso, [cs.SoldaNoDetalhe(*p) for p in pernas_dos_criterios(x)]
     return {"funcao": funcao, "peso": _dec(peso), "partes": partes, "recortes": [[_dec(v) for v in r] for r in getattr(x, "recortes", ())],
             "soldas": sorted(_solda(s) for s in soldas)}
 
@@ -239,8 +240,14 @@ def _das_chapas(a: dict, b: dict) -> list[Diferenca]:
         def texto(fs):
             return "; ".join(f"ø{_mm(d)} em ({_mm(x)}; {_mm(y)})" for x, y, d in sorted(fs)[:6]) + ("…" if len(fs) > 6 else "") if fs else SO_AQUI
         saida.append(Diferenca("Furos", texto(melhor[1]), texto(melhor[2])))
-    if not saida and len(a["contorno"]) != len(b["contorno"]):
-        saida.append(Diferenca("Contorno", f"{len(a['contorno'])} cantos", f"{len(b['contorno'])} cantos"))
+    if not saida:
+        def perto(p, q):
+            return all(abs(m - n) <= TOLERANCIA for m, n in zip(p, q))
+        giros = [_casar(a["contorno"], [[x if sx > 0 else largura - x, y if sy > 0 else altura - y] for x, y in b["contorno"]], perto)
+                 for sx in (1, -1) for sy in (1, -1)]
+        ca, cb = min(giros, key=lambda g: len(g[0]) + len(g[1]))
+        if ca or cb:
+            saida.append(Diferenca("Contorno", *("cantos em " + "; ".join(f"({_mm(x)}; {_mm(y)})" for x, y in c[:6]) if c else SO_AQUI for c in (ca, cb))))
     return saida
 
 

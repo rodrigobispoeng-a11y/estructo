@@ -30,7 +30,6 @@ class MarcaFixa:
 class NumeracaoMetalica:
     """Uma por edifício (`Edificio.numeracao_metalica` tem zero ou uma)."""
     marcas: list[MarcaFixa] = field(default_factory=list)
-    principais: list[str] = field(default_factory=list)       # as peças escolhidas como principal do conjunto delas
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
 
@@ -42,11 +41,6 @@ class NumeracaoMetalica:
 def da(edificio) -> NumeracaoMetalica | None:
     lista = getattr(edificio, "numeracao_metalica", None)
     return lista[0] if lista else None
-
-
-def principais(edificio) -> frozenset[str]:
-    n = da(edificio)
-    return frozenset(n.principais) if n is not None else frozenset()
 
 
 # --- comandos -----------------------------------------------------------------------------------------------------------
@@ -64,31 +58,11 @@ def guardar(edificio, descricao: str, **campos):
     return cm.Diferenca(descricao, edificio.id, alterados=(cm.Entrada(nova.id, "NumeracaoMetalica", "", antes=copy.deepcopy(antes), depois=nova),))
 
 
-def escolher_principal(edificio, *ids: str):
-    """Cada peça passa a mandar no conjunto dela: dá a função, a marca e os eixos do desenho (D-3492)."""
-    from estructo.modelo import comandos as cm
-    from estructo.modelo import pecas_soldadas as ps
-    pecas, n = ps.pecas(edificio), da(edificio)
-    escolhidas = list(n.principais) if n is not None else []
-    nomes = []
-    for ident in ids:
-        conjunto = ps.conjunto_da(edificio, ident)
-        if conjunto is None:
-            raise cm.ComandoRecusado("a peça não está soldada em nenhum conjunto de fábrica")
-        if conjunto.principal != ident:
-            escolhidas = [*(i for i in escolhidas if i not in conjunto.ids), ident]
-            nomes.append(pecas[ident][1].nome)
-    if not nomes:
-        raise cm.ComandoRecusado(", ".join(pecas[i][1].nome for i in ids) + " já é a peça principal do conjunto")
-    return guardar(edificio, f"Peça principal: {', '.join(nomes[:3])}{f' e mais {len(nomes) - 3}' if len(nomes) > 3 else ''}", principais=escolhidas)
-
-
 # --- arquivo, cópia e validação -----------------------------------------------------------------------------------------
 def trocar_ids(n: NumeracaoMetalica, mapa: dict[str, str]) -> None:
     def nova(chave: str) -> str:
         fim = min((k for k in (chave.find(SEPARADOR), chave.find("/")) if k >= 0), default=len(chave))
         return mapa.get(chave[:fim], chave[:fim]) + chave[fim:]
-    n.principais = [mapa.get(i, i) for i in n.principais]
     for m in n.marcas:
         m.pecas = [nova(c) for c in m.pecas]
 
@@ -109,8 +83,6 @@ def validar_numeracao(lista: Iterable[NumeracaoMetalica]) -> list[str]:
     erros = ["mais de uma numeração das peças de aço."] if len(lista) > 1 else []
     for n in lista:
         vistas = set()
-        if not _textos(n.principais):
-            erros.append("numeração das peças: peça principal inválida.")
         for m in n.marcas:
             if not isinstance(m.marca, str) or not m.marca.strip() or m.classe not in CLASSES or not _textos(m.pecas) or not isinstance(m.ficha, dict):
                 erros.append(f"numeração das peças: marca inválida ({m.marca or 'sem nome'}).")

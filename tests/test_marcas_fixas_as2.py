@@ -21,6 +21,7 @@ from estructo.modelo import arquivo_provisorio as ap
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo import marcas_fixas as mf
+from estructo.modelo import pecas_soldadas as ps
 
 
 @pytest.fixture
@@ -182,6 +183,8 @@ def test_prefixo_fora_do_padrao_avisa_e_usa_o_do_programa(ruim):
 def test_mesmo_prefixo_em_duas_funcoes_nao_repete_marca():
     _p, e = _galpao()
     assert set(_pecas(e, [Criterio("metalicas_prefixo_viga", "A"), Criterio("metalicas_prefixo_pilar", "A")])) == {"A1", "A2"}
+    f = fb.fabricacao(e, [Criterio("metalicas_prefixo_chapa_topo", "PL")])
+    assert not {m.marca for m in f.marcas} & set(f.chapas.values())            # nem entre a peça e a chapa
 
 
 # --- conjuntos soldados e chapas ------------------------------------------------------------------------------------------
@@ -209,7 +212,7 @@ def test_peca_principal_escolhida_da_a_marca_do_conjunto(obra):  # noqa: F811
     x = _linhas(e)
     assert c.id in x["CJ1"].ids and x["CJ1"].situacao == nu.SEM_MARCA and x["PL1"].quantidade == 5
     h.executar(np_.numerar(e, do_zero=True))
-    assert e.numeracao_metalica[0].principais == [c.id]           # renumerar não desfaz a escolha
+    assert ps.conjunto_da(e, c.id).principal == c.id              # renumerar não desfaz a escolha
     h.executar(np_.trocar_principal(e, pilar.id))
     assert not any(k.startswith("CJ") and v.quantidade for k, v in _linhas(e).items())
 
@@ -219,8 +222,68 @@ def test_a_principal_vale_para_todos_os_conjuntos_iguais(obra):  # noqa: F811
     chapas = [_chapa(obra, (x - 0.1, 1.0), (x + 0.1, 1.3), espessura=12.5, onde=lp.FACE_DA_FRENTE) for x in (0.0, 12.0)]
     assert [x.quantidade for x in np_.linhas(e) if chapas[0].id in x.ids and x.classe == mf.PECA] == [2]
     h.executar(np_.trocar_principal(e, chapas[0].id))
-    assert sorted(e.numeracao_metalica[0].principais) == sorted(c.id for c in chapas)
+    assert sorted(c.principal for c in ps.conjuntos(e)) == sorted(c.id for c in chapas)
     assert [x.quantidade for x in np_.linhas(e) if chapas[0].id in x.ids and x.classe == mf.PECA] == [2]
+
+
+def test_a_principal_vai_na_copia_e_acaba_quando_a_peca_se_separa(obra):  # noqa: F811
+    _p, e, h, _v = obra
+    c = _chapa(obra, (-0.1, 1.0), (0.1, 1.3), espessura=12.5, onde=lp.FACE_DA_FRENTE)
+    pilar = e.pilares[0]
+    h.executar(np_.trocar_principal(e, c.id))
+    h.executar(cm.copiar(e, [pilar.id, c.id, e.soldas_metalicas[0].id], 0.0, 30.0))
+    copia = e.chapas_metalicas[-1]
+    assert copia.id != c.id and ps.conjunto_da(e, copia.id).principal == copia.id
+    h.executar(ps.separar(e, [c.id]))
+    h.executar(ps.soldar(e, pilar.id, [c.id]))
+    assert ps.conjunto_da(e, c.id).principal == pilar.id
+
+
+def test_mudar_uma_tesoura_nao_mexe_nas_iguais():
+    """Quatro tesouras de uma macro: a barra trocada na segunda tira só ela da marca, e escolher a linha pega só as barras dela."""
+    from test_macros_metalicas_met20d import _completo
+    p, e, *_x = _completo()
+    h = cm.Historico(p)
+    h.executar(np_.numerar(e))
+    t = e.conjuntos_metalicos[0]
+    da1, da2 = ({i for k, i in t.barras.items() if k.startswith(r)} for r in ("1|", "2|"))
+    h.executar(cm.alterar(e, sorted(da2)[0], perfil="W 200 × 15,0"))
+    x = _linhas(e)
+    assert (x["TS1"].quantidade, x["TS2"].quantidade) == (3, 1) and set(x["TS2"].ids) == da2 and da1 < set(x["TS1"].ids)
+    assert np_.comparar(e, sorted(da1)[0], sorted(da2)[0])
+    chapa = ps.ChapaMetalica("X", origem=next(b for b in e.barras_metalicas if b.id in da1).inicio, espessura=10.0)
+    h.executar(cm.criar(e, chapa))
+    h.executar(ps.soldar(e, sorted(da1)[0], [chapa.id]))
+    with pytest.raises(cm.ComandoRecusado, match="treliça"):
+        np_.trocar_principal(e, chapa.id)
+
+
+def test_marca_do_arquivo_ifc_nao_se_da_a_outra_peca(tmp_path):
+    """A V1 lida do arquivo é VG1. Mudada, ela volta aos critérios; o VG1 fica reservado para quando ela voltar."""
+    import ifc_metalico_sintetico as si
+
+    from estructo.bim import leitura_aco_ifc as la
+    from estructo.modelo import Obra, Projeto
+    si.gravar(str(tmp_path / "a.ifc"))
+    e, _avisos = la.edificio(str(tmp_path / "a.ifc"), "P", nivel=100.0)
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    v1, perfil = e.pavimentos[1].vigas[0], e.pavimentos[1].vigas[0].perfil
+    h.executar(cm.criar(e, el.Viga(nome="V9", pontos=[(0.0, 8.0), (5.0, 8.0)], perfil="W 200 × 15,0"), e.pavimentos[1].id))
+    e.pavimentos[1].vigas.reverse()
+    h.executar(cm.alterar(e, v1.id, perfil="W 360 × 44,6"))
+    h.executar(np_.numerar(e))
+    h.executar(cm.alterar(e, v1.id, perfil=perfil))
+    marcas = [m.marca for m in fb.fabricacao(e).marcas]
+    assert len(marcas) == len(set(marcas)) and "VG1" in marcas
+
+
+def test_medida_em_meio_milimetro_agrupa_igual():
+    """Barras de 5.000,3 e 5.000,4 mm são a mesma peça; 6.000,5 mm com ruído da conta também não se divide."""
+    from estructo.modelo import barras_metalicas as bm
+    _p, e = _galpao()
+    for k, c in enumerate((5.0003, 5.0004, 6.0005, 6.0005 + 1e-10, 6.0005 - 1e-10)):
+        e.barras_metalicas.append(bm.BarraMetalica(f"B{k}", inicio=(0.0, 20.0 + k, 1.0), fim=(c, 20.0 + k, 1.0), perfil="W 200 × 15,0"))
+    assert [m.quantidade for m in fb.fabricacao(e).barras] == [2, 3]
 
 
 def test_quadro_prancha_e_cnc_dao_a_mesma_marca(numerado):
@@ -289,6 +352,26 @@ def test_comparar_a_peca_virada_nao_acusa_nada():
     assert cp.comparar(f, outra) == []
 
 
+def test_comparar_contorno_de_mesma_caixa(obra):  # noqa: F811
+    """Dois cantos cortados em lugares diferentes, com a mesma largura e altura."""
+    _p, e, _h, _v = obra
+    for x in (0.0, 6.0):
+        _chapa(obra, (x - 0.1, 1.0), (x + 0.1, 1.3), espessura=12.5, onde=lp.FACE_DA_FRENTE)
+    a, b = e.chapas_metalicas
+    a.contorno, b.contorno = [(0, 0), (0.2, 0), (0.2, 0.2), (0.1, 0.3), (0, 0.3)], [(0, 0), (0.2, 0), (0.2, 0.1), (0.15, 0.3), (0, 0.3)]
+    f = [x.ficha for x in np_.linhas(e) if x.funcao == "Chapa"]
+    assert [d.o_que for d in cp.comparar(*f)] == ["Contorno"]
+
+
+def test_soldar_nao_acusa_as_soldas_que_ja_havia(obra):  # noqa: F811
+    _p, e, h, _v = obra
+    h.executar(np_.numerar(e))
+    _chapa(obra, (2.0, 3.75), (2.2, 3.95), espessura=12.5, onde=lp.FACE_DA_FRENTE)
+    x = next(i for i in np_.linhas(e) if i.funcao == "Viga" and i.situacao == nu.SEM_MARCA)
+    [d] = [d for d in cp.comparar(_linhas(e)["VG1"].ficha, x.ficha) if d.o_que == "Soldas"]
+    assert d.a == cp.SO_AQUI and d.b.startswith("1× Ch") and "12,5" in d.b
+
+
 def test_ficha_vai_ao_arquivo_como_numeros_simples(obra):  # noqa: F811
     import json
     _p, e, _h, _v = obra
@@ -304,12 +387,13 @@ def test_comandos_da_ia(obra):  # noqa: F811
     h.executar(cat.CATALOGO["numerar_pecas"].funcao(e))
     assert e.numeracao_metalica
     h.executar(cat.CATALOGO["escolher_peca_principal"].funcao(e, c.id))
-    assert e.numeracao_metalica[0].principais == [c.id]
+    assert ps.conjunto_da(e, c.id).principal == c.id
 
 
 # --- a tela -------------------------------------------------------------------------------------------------------------
 def test_aba_das_marcas(qapp, obra, monkeypatch):  # noqa: F811
-    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QMessageBox
 
     from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
     p, e, h, _v = obra
@@ -323,7 +407,10 @@ def test_aba_das_marcas(qapp, obra, monkeypatch):  # noqa: F811
     menu = m.menu_principal()
     assert [a.isChecked() for a in menu.actions()] == [True, False]
     h.executar(cm.alterar(e, e.pavimentos[1].vigas[0].id, perfil="W 310 × 52,0"))
-    j.recarregar()
+    j.acompanhar(lambda: 1)
+    j.versao = lambda: 2
+    monkeypatch.setattr(j, "isActiveWindow", lambda: True)
+    QApplication.sendEvent(j, QEvent(QEvent.Type.ActivationChange))       # voltou à janela com o modelo mudado
     assert "a rever)" in j.abas.tabText(2) and m.linhas[0].situacao == nu.MUDOU
     m.tabela.clearSelection()
     m.escolher([e.pilares[0].id, e.pilares[1].id])

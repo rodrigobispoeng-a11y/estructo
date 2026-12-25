@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -171,6 +171,8 @@ class JanelaPecasEConjuntos(QDialog):
         self.setWindowTitle(f"Peças e conjuntos: {edificio.nome}")
         self.resize(1040, 640)
         self.projeto, self.edificio, self.executor = projeto, edificio, executor
+        self.versao: Callable = lambda: None         # quem abre a janela troca pela marca do modelo, que muda a cada alteração
+        self._lida = None
         coluna = QVBoxLayout(self)
         coluna.setSpacing(8)
         self.abas = QTabWidget()
@@ -216,7 +218,17 @@ class JanelaPecasEConjuntos(QDialog):
         if marcas:
             self.abas.setCurrentWidget(self.marcas)
 
+    def changeEvent(self, evento) -> None:
+        """De volta a esta janela, a lista é a do modelo de agora."""
+        super().changeEvent(evento)
+        if evento.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.versao() != self._lida:
+            self.recarregar()
+
+    def acompanhar(self, versao: Callable) -> None:
+        self.versao, self._lida = versao, versao()
+
     def recarregar(self) -> None:
+        self._lida = self.versao()
         f = fb.fabricacao(self.edificio, self.projeto.criterios)
         q = self.quadro = pc.quadro(self.edificio, self.projeto.criterios, f)
         self.marcas.preencher(f)

@@ -160,6 +160,17 @@ class ModoFlambagem:
 
 
 @dataclass
+class EtapaDaCarga:
+    """O estado da ligação com uma parcela da carga, para acompanhar o comportamento dela."""
+    fator: float
+    u: np.ndarray                                           # (nós, 6)
+    von_mises: np.ndarray                                   # como em `ResultadoCaso`
+    deformacao: np.ndarray
+    tracoes: dict[str, float]                               # kN, parafusos e chumbadores
+    pressao: np.ndarray | None = None                       # (nós,) MPa, no concreto
+
+
+@dataclass
 class ResultadoCaso:
     caso: str
     fator: float
@@ -174,6 +185,19 @@ class ResultadoCaso:
     base: bp.EsforcoBase | None = None
     rigidez: list[rl.Rigidez] = field(default_factory=list)
     flambagem: list[ModoFlambagem] = field(default_factory=list)
+    etapas: list[EtapaDaCarga] = field(default_factory=list)        # da menor carga à que a análise leva
+
+    def na_carga(self, fator: float) -> EtapaDaCarga:
+        """O estado com `fator` vezes a carga do caso, em linha reta entre as etapas analisadas e a ligação sem carga."""
+        fator = min(max(fator, 0.0), self.fator)
+        j = next(k for k, e in enumerate(self.etapas) if e.fator >= fator)
+        b = self.etapas[j]
+        a = self.etapas[j - 1] if j else None
+        p = (fator - (a.fator if a else 0.0)) / (b.fator - (a.fator if a else 0.0))
+        meio = lambda x, y: p * y if x is None else (1 - p) * x + p * y  # noqa: E731
+        v = lambda nome: meio(getattr(a, nome, None), getattr(b, nome))  # noqa: E731
+        return EtapaDaCarga(fator, v("u"), v("von_mises"), v("deformacao"), {k: meio(a and a.tracoes[k], t) for k, t in b.tracoes.items()},
+                            None if b.pressao is None else v("pressao"))
 
 
 @dataclass
@@ -604,24 +628,35 @@ def calcular(g: Ligacao, avanco=None) -> Resultado:
                 raise LigacaoInvalida(f"o caso «{caso}» não tem esforços")
             # a rigidez é ao momento: com cortante no caso, mede-se numa análise à parte, sem ele (D-3230)
             com_momento, com_cortante = (any(e[i:j].any() for _, e in carga) for i, j in ((4, 6), (1, 3)))
-            r, L, mapa = levar(carga, modos=g.flambagem, sondas=SONDAS if com_momento and not com_cortante else (),
+            r, L, mapa = levar(carga, modos=g.flambagem, sondas=SONDAS,
                                flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
                                avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
             puro = [(x, e * [1, 0, 0, 1, 1, 1]) for x, e in carga]
             trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante else r.trajeto) if com_momento else []
-            vm = r.von_mises.max(axis=(1, 2)) / 1000
-            eps = (r.deformacao_plastica + r.von_mises / 1000 / g.e).max(axis=(1, 2))
+            vm, eps = _nos_elementos(g, r)
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
                                        _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
                                        _rigidezes(g, malha, puro, trajeto),
-                                       [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem]))
+                                       [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem],
+                                       [_etapa_da_carga(g, malha, mapa, e) for e in r.trajeto]))
     except mo.ModeloInvalido as erro:
         raise LigacaoInvalida(str(erro)) from erro
     return Resultado(g, malha.nos, malha.quads, peca, casos, _verificar(g, peca, casos))
 
 
-def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.ndarray]], trajeto: list[tuple[float, np.ndarray]]) -> list[rl.Rigidez]:
+def _nos_elementos(g: Ligacao, r: nl.Resultado | nl.Etapa) -> tuple[np.ndarray, np.ndarray]:
+    """(MPa, deformação total) de cada elemento, a maior das duas faces."""
+    return r.von_mises.max(axis=(1, 2)) / 1000, (r.deformacao_plastica + r.von_mises / 1000 / g.e).max(axis=(1, 2))
+
+
+def _etapa_da_carga(g: Ligacao, malha: mm.MalhaGerada, mapa: _Mapa, e: nl.Etapa) -> EtapaDaCarga:
+    base = _forcas_da_base(g, malha, e.ligadores, mapa) if g.base else None
+    return EtapaDaCarga(e.fator, e.u, *_nos_elementos(g, e), {k: b.tracao for k, b in _forcas_parafusos(g, e.ligadores, mapa).items()} |
+                        ({k: t for k, (t, _) in base.chumbadores.items()} if base else {}), base.pressao if base else None)
+
+
+def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.ndarray]], trajeto: list[nl.Etapa]) -> list[rl.Rigidez]:
     """Uma por barra carregada e por plano em que ela tem momento. `carga` não tem cortante."""
     r = []
     secao = lambda x: rl.secao_do_corte(_cortes(g, x, True), x.origem, np.asarray(x.eixos, float))  # noqa: E731
@@ -637,7 +672,7 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             portantes.append((secao(q), np.asarray(q.eixos, float), q.origem))
         barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000)
         corte = np.flatnonzero(_nos_do_corte(malha, x))
-        giros = [(p, rl.giro_do_corte(malha.nos[corte], u[corte], x.origem, eixos) - p * barras) for p, u in trajeto]
+        giros = [(e.fator, rl.giro_do_corte(malha.nos[corte], e.u[corte], x.origem, eixos) - e.fator * barras) for e in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
         for k, plano, inercia, w in ((1, rl.XZ, s.iy, s.wy), (2, rl.XY, s.iz, s.wz)):
             m = dados[3 + k]

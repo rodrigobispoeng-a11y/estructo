@@ -33,6 +33,16 @@ TOL_DIRECAO, GRADIENTES = 1e-3, 14
 
 
 @dataclass
+class Etapa:
+    """Um estado em equilíbrio no caminho da carga."""
+    fator: float
+    u: np.ndarray                                            # (nós, 6)
+    deformacao_plastica: np.ndarray                          # como em `Resultado`
+    von_mises: np.ndarray
+    ligadores: np.ndarray | None                             # (n, 3), kN
+
+
+@dataclass
 class Resultado:
     modelo: Modelo
     malha: mm.MalhaGerada
@@ -43,7 +53,7 @@ class Resultado:
     deformacao_plastica: np.ndarray                          # (m, 4 pontos de Gauss, 2): faces −3 e +3
     von_mises: np.ndarray                                    # (m, 4, 2), kN/m²
     historico: list[tuple[float, float, float]] = field(default_factory=list)      # (fator, maior deslocamento, maior εp)
-    trajeto: list[tuple[float, np.ndarray]] = field(default_factory=list)          # (fator, u) de cada passo
+    trajeto: list[Etapa] = field(default_factory=list)       # cada passo aceito, com as sondas antes do primeiro
     flambagem: list[tuple[float, np.ndarray]] = field(default_factory=list)        # (fator sobre a carga pedida, forma), do menor para o maior
 
 
@@ -261,7 +271,10 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
         raise ModeloInvalido(an._mecanismo(erro, s.kl, s.il, s.g)) from erro
     primeiro = casca.ate_escoar(du)
     P, passo, parada, ep, historico = 0.0, min(primeiro * (1 - 1e-9), ate), "", 0.0, [(0.0, 0.0, 0.0)]
-    trajeto: list[tuple[float, np.ndarray]] = []
+    trajeto: list[Etapa] = []
+
+    def etapa(x: float, ux: np.ndarray) -> Etapa:
+        return Etapa(x, ux.reshape(-1, 6), *_nas_faces(s, casca), ligadores.forca_tentada() if ligadores is not None else None)
     menor = max(MENOR_PASSO * passo, precisao * ate)
     for _ in range(PASSOS):
         novo = min(P + passo, ate)
@@ -281,14 +294,14 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
             continue
         if not trajeto:                                      # o estado ainda é o inicial: cada sonda parte dele e nada se aceita
             for x in (ate * k for k in sondas if ate * k < 0.99 * novo):
-                us = sis.equilibrar(trajeto[-1][1].ravel() * (x / trajeto[-1][0]) if trajeto else ut * (x / novo), x)
+                us = sis.equilibrar(trajeto[-1].u.ravel() * (x / trajeto[-1].fator) if trajeto else ut * (x / novo), x)
                 if us is not None:
-                    trajeto.append((x, us.reshape(-1, 6)))
+                    trajeto.append(etapa(x, us))
             sis.equilibrar(ut, novo)                         # volta ao passo que se aceita
+        trajeto.append(etapa(novo, ut))
         sis.aceitar()
         du = (ut - u) / (novo - P)
         u, P, ep = ut, novo, e1
-        trajeto.append((P, u.reshape(-1, 6)))
         historico.append((P, float(np.abs(u.reshape(-1, 6)[:, :3]).max()), ep))
         if avanco:
             avanco(P)
@@ -310,11 +323,17 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
     return r
 
 
+def _nas_faces(s, casca) -> tuple[np.ndarray, np.ndarray]:
+    """(deformação plástica, von Mises) nas duas faces, da última avaliação."""
+    est, _, tensao = casca.tentativa
+    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
+    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    return ep, vm
+
+
 def _resultado(m, s, sis, casca, u, P, parada, historico) -> Resultado:
     sis.avaliar(u, False)
     interna = sis.interna + sis.resto @ u
     R = np.where(s.preso, interna - P * sis.f, 0.0) - np.where(s.ativo, s.mola, 0.0) * u
-    est, _, tensao = casca.tentativa
-    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
-    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    ep, vm = _nas_faces(s, casca)
     return Resultado(m, s.g, P, parada, u.reshape(-1, 6), R.reshape(-1, 6), ep, vm, historico)

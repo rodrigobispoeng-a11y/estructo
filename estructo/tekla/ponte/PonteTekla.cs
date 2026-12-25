@@ -37,6 +37,13 @@ static class PonteTekla
             string arquivo = Path.Combine(pastaBin, new AssemblyName(e.Name).Name + ".dll");
             return File.Exists(arquivo) ? System.Reflection.Assembly.LoadFrom(arquivo) : null;
         };
+        return Rodar(args);
+    }
+
+    // fora do Main: ao preparar o método que cita o Executor, o .NET já procura as bibliotecas do Tekla, e a busca acima tem de estar ligada
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int Rodar(string[] args)
+    {
         try
         {
             Executor.Rodar(args);

@@ -117,6 +117,7 @@ class DadosPonta:
     da_aba: float = 0.0             # cm²/m, estribos que a laje na aba soma na zona da suspensão
     asw: float = 0.0                # cm²/m, estribos que o cortante no apoio pede (ponta sem recorte)
     pela_norma: bool = False        # tirante, costuras e comprimentos pela NBR 9062, 7.3 a 7.5
+    da_junta: float = 0.0           # cm²/m, estribos que a ligação com a capa pede (já dentro de `asw`; no dente, à parte)
 
 
 @dataclass(frozen=True)
@@ -227,7 +228,7 @@ def _dente(d: DadosPonta) -> PontaArmada:
     zona = d.d_viga / 4.0
     menor = min(d.b, altura)
     fundo = d.h - altura
-    as_s = vd * para_cm2 + d.da_aba * zona
+    as_s = max(vd * para_cm2 + d.da_aba * zona, d.da_junta * zona)
     suspensao = _suspensao(as_s, comprimento, comprimento + zona, None if d.pela_norma else S_SUSPENSAO)
     a = comprimento / 2.0 + d.cobrimento + zona / 2.0
     opcoes, motivo = [], "o tirante do dente não cabe"
@@ -274,6 +275,7 @@ def _dente(d: DadosPonta) -> PontaArmada:
     if not d.pela_norma:
         grampos = FRACAO_DO_TIRANTE * preciso
         as_e = max(as_e, grampos)
+    as_e = max(as_e, d.da_junta * comprimento)
     estribos = _verticais(as_e, 0.0, comprimento, d.s_dente, 1 if d.pela_norma else MINIMO_VERTICAIS)
     adicionais, as_a = _adicionais(d, vd * para_cm2, zona, fundo, grampos)
     return PontaArmada(d, vd, hd, tirante, costura, suspensao, estribos, adicionais,

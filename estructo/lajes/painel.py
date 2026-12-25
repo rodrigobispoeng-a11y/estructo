@@ -29,6 +29,10 @@ class ErroPainel(ValueError):
     """Laje fora do escopo da fatia (não retangular, com furo ou com borda sem viga)."""
 
 
+class ErroContorno(ErroPainel):
+    """O contorno ou o apoio dos lados não cabe no painel retangular: a maciça vai pela recortada (`macica_recortada`, D-2914)."""
+
+
 @dataclass(frozen=True)
 class Apoio:
     lado: str
@@ -45,8 +49,8 @@ class Apoio:
     @property
     def livre(self) -> bool:
         """L.10n5 (D-504): borda livre da laje lisa nervurada (sem viga; b = 0, a ponta da barra a um cobrimento da
-        borda)."""
-        return not self.viga_id
+        borda). A junta sem viga da rampa com o patamar (D-2915) não é borda livre: a laje segue na vizinha."""
+        return not self.viga_id and not self.vizinha_id
 
 
 @dataclass(frozen=True)
@@ -128,7 +132,7 @@ def _sobre(a, b, p, q) -> float:
 
 def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
            cobrimento_borda: float | None = None, furos: list | None = None, pilares: list | None = None,
-           furo_na_viga: bool = False) -> Painel:
+           furo_na_viga: bool = False, juntas=()) -> Painel:
     """O painel da `laje` (já lida na ocorrência, `pavimento_tipo.ler`) com as vigas do `pavimento` nos lados.
     `cobrimento_viga(viga) -> m`. L.10n5 (D-504): com `cobrimento_borda` (laje lisa nervurada), o lado sem viga vira
     borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c).
@@ -136,13 +140,15 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
     retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro. D-2732: com
     `furo_na_viga` o furo que encosta na face da viga (ou entra na largura dela, até o eixo) também entra, cortado na face.
     TR.4c (D-1440): o lado sobre várias vigas em seguida é apoio (OBRA-9 L202, OBRA-2 L112); com `pilares`
-    (polígonos das seções na planta) a folga entre duas vigas dentro de um pilar também conta."""
+    (polígonos das seções na planta) a folga entre duas vigas dentro de um pilar também conta.
+    VI.10e5 (D-2915): `juntas`, ids das lajes que se juntam a esta sem viga (a rampa e o patamar, `rampas.juntas`): o lado
+    comum inteiro tem continuidade; o lado comum só em parte é `ErroContorno`, como o lado em parte sobre viga."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
     if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)
         pts = _sem_colineares(pts, TOL_CONTORNO)
     xs, ys = _valores(p[0] for p in pts), _valores(p[1] for p in pts)
     if len(pts) != 4 or len(xs) != 2 or len(ys) != 2:
-        raise ErroPainel(f"{laje.nome}: só a laje retangular alinhada aos eixos entra nesta versão")
+        raise ErroContorno(f"{laje.nome}: só a laje retangular alinhada aos eixos entra nesta versão")
     if laje.furos and furos is None:
         raise ErroPainel(f"{laje.nome}: laje com furo fica para a solução de bordas e furos (L.7c)")
     x0, x1 = xs
@@ -172,10 +178,14 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
         if (melhor is None or melhor[0] < comp - 1e-3) and cobrimento_borda is not None:
             # sem viga nenhuma no lado: borda livre; viga cobrindo só um pedaço continua erro
             if melhor is None or melhor[0] <= 1e-3:
+                viz = _na_junta(pavimento, laje, a, b, juntas)
+                if viz is not None:
+                    apoios[lado] = Apoio(lado, "", "", 0.0, float(cobrimento_borda), viz.id, viz.nome)
+                    continue
                 apoios[lado] = Apoio(lado, "", "", 0.0, float(cobrimento_borda))
                 continue
         if melhor is None or melhor[0] < comp - 1e-3:
-            raise ErroPainel(f"{laje.nome}: o lado {lado} não está todo sobre uma viga (borda livre fica para a L.7c)")
+            raise ErroContorno(f"{laje.nome}: o lado {lado} não está todo sobre uma viga (borda livre fica para a L.7c)")
         v = melhor[1]
         viz = _vizinha(pavimento, laje, a, b)
         apoios[lado] = Apoio(lado, v.id, v.nome, float(v.b), float(cobrimento_viga(v)),
@@ -341,6 +351,21 @@ def _vizinha(pavimento, laje, a, b):
         c = [tuple(map(float, p)) for p in o.contorno]
         if sum(_sobre(a, b, p, q) for p, q in zip(c, c[1:] + c[:1])) >= comp - 1e-3:
             return o
+    return None
+
+
+def _na_junta(pavimento, laje, a, b, juntas):
+    """D-2915: a laje de `juntas` que cobre o segmento ab inteiro; None sem nenhuma nele. Só em parte: `ErroContorno`."""
+    L = math.dist(a, b)
+    for o in pavimento.lajes:
+        if o.id not in juntas or _tipo(o) != "Maciça":
+            continue
+        c = [tuple(map(float, p)) for p in o.contorno]
+        comum = sum(_sobre(a, b, p, q) for p, q in zip(c, c[1:] + c[:1]))
+        if comum >= L - 1e-3:
+            return o
+        if comum > 0.05:
+            raise ErroContorno(f"{laje.nome}: o lado se junta à laje {o.nome} só em parte")
     return None
 
 

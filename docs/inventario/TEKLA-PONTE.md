@@ -29,10 +29,18 @@ reconhecido pelo nome `FURO ESTRUCTO`.
 - O eixo Y do sistema da peça é a altura da seção. Sem rotação, ela aponta para cima nas peças deitadas e para −X nas verticais.
 - U e Ue abrem para o lado do produto eixo × altura, com a alma do lado oposto; na cantoneira o canto fica do lado contrário à altura.
 - Viga e laje deitadas são lançadas pela linha de cima. O lado que põe a peça para baixo é conferido pelo sólido e trocado se preciso.
+- O que não é prisma de prumo vai como `ContourPlate` cortada por planos (`CutPlane`): a sapata chanfrada em planta, com quatro cortes; o lance de
+  escada e o muro pelo perfil, em pé, com a largura ou o comprimento como espessura (`estructo/tekla/malhas.py`). O corte tira o lado da normal do
+  plano. Os planos não têm nome no Tekla: no reenvio dessas peças, os que estiverem nelas são refeitos.
+- Uma propriedade do usuário guarda até 79 caracteres. A identificação que passa disso leva o pavimento encurtado.
 - A ponte calcula a rotação a partir do vetor da altura e confere a peça depois de criada; se não bater, avisa.
 - Espessuras de alma e mesa faltam nos relatórios da peça; vêm do catálogo de perfis.
 
 ## Conferência
+
+TK.3: `tools/bench/tekla_formas.py` envia uma sapata chanfrada, uma reta, a viga-alavanca, um tubulão, três escadas e um muro em L, e compara com o
+Tekla: volumes iguais em 4 casas (m³); no tubulão, 0,2 % a menos, porque o alargamento vai com 48 lados. O segundo envio atualiza todas, sem criar
+nenhuma.
 
 TK.2: com `tools/bench/tekla_mudar.ps1` (uma viga com outra seção em todos os níveis, um pilar movido 10 cm e uma viga nova, 35 peças), o
 `--comparar` trouxe exatamente essas mudanças, e sem mudança nenhuma disse «nada mudou no Tekla».

@@ -32,7 +32,7 @@ def edificio(x0=40.0):
     pav.muros = [Muro("M1", id="FORMA-M1", pontos=[(x0, 5.0), (x0 + 5.0, 5.0), (x0 + 5.0, 9.0)], espessura_base=0.30, dente=True)]
     pav.escadas = [el.Escada("E1", id="FORMA-E1", pontos=[(x0 + 8.0, 4.0), (x0 + 12.2, 4.0)], desnivel_inicio=2.8),
                    el.Escada("E2", id="FORMA-E2", tipo="Espinha de peixe", degraus_com_espelho=True, pontos=[(x0 + 8.0, 7.0), (x0 + 12.2, 7.0)], desnivel_inicio=2.8),
-                   el.Escada("E3", id="FORMA-E3", tipo="U", pontos=[(x0 + 8.0, 10.0), (x0 + 11.0, 10.0)], desnivel_inicio=2.8)]
+                   el.Escada("E3", id="FORMA-E3", tipo="Em U", pontos=[(x0 + 8.0, 10.0), (x0 + 11.0, 10.0)], desnivel_inicio=2.8)]
     return Edificio(nome="OBRA-1", pavimentos=[pav])
 
 

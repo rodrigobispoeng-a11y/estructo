@@ -95,6 +95,12 @@ class Coeficientes:
     gama_retracao_favoravel: float = 0.0
 
 
+def vento_principal(tipos: dict, parcelas) -> bool:
+    """Se o vento é a ação variável principal da combinação característica `parcelas` [(caso, fator)]: entra com fator 1; o secundário entra com ψ0 < 1. Só
+    então a tensão e a carga admissíveis sobem (NBR 6122:2022, 6.3.2). `tipos`: {caso: tipo}."""
+    return any(tipos.get(caso) == VENTO and abs(fator - 1.0) < 1e-9 for caso, fator in parcelas)
+
+
 def _soma(casos: dict, fatores: list[tuple[str, float]], pilares) -> dict:
     total = {p: Esforcos() for p in pilares}
     for nome, f in fatores:

@@ -3,10 +3,13 @@ assentam no topo. Sem Qt."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from estructo.aplicacoes import consolos_do_modelo as cdm
 from estructo.modelo import apoios_pre_moldados as ap
+from estructo.modelo import bainhas_da_capa as bc
 from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo.elementos import ponto_na_viga
 from estructo.modelo.pre_moldado import e_pre_moldado
 from estructo.pilares.peca_ligacoes import LigacoesDoPilar, TiranteNaFace, VigaNoTopo
@@ -51,7 +54,7 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[s
     for x in cdm.calcular(projeto, edificio, grelhas):
         if x.resultado is not None:
             tirantes.setdefault(x.consolo.hospedeiro_id, []).append(TiranteNaFace(x.consolo.nome, _eixo(x.consolo.direcao), x.resultado.as_tir * 1e-4))
-    falhas = cdm.completar_grelhas(projeto, edificio, grelhas, [pav for pav, _l in no_topo])
+    falhas = cdm.completar_grelhas(projeto, edificio, grelhas, [*(pav for pav, _l in no_topo), *(_com_capa(edificio, criterios) if processar else ())])
     reacao = cdm.leitor_de_reacoes(projeto, edificio, ap.assentos(edificio, criterios) if no_topo else [])
     topo: dict[str, list] = {}
     avisos: dict[str, list] = {}
@@ -73,5 +76,34 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True) -> dict[s
             eixo = _eixo(math.atan2(uy, ux) - pilar.angulo)
             de_traves = min(x.h if eixo == "x" else x.b for x in pilar.lances) if pilar.lances else math.inf
             topo.setdefault(pilar.id, []).append(VigaNoTopo(viga.nome, fd, eixo, contato, min(entrada.alma(entrada.secao(s)[0]), de_traves)))
-    return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))))
+    bainhas = bainhas_dos_pilares(projeto, edificio, grelhas)
+    for k, dele in bainhas.items():
+        avisos.setdefault(k, []).extend(bc.conferir(dele))
+    return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))), tuple(bainhas.get(k, ())))
             for k in {**tirantes, **topo, **avisos}}
+
+
+def bainhas_dos_pilares(projeto, edificio, grelhas) -> dict[str, list]:
+    """{id do pilar: [`BainhaDaCapa`]} pelas vigas já calculadas em `grelhas`."""
+    from estructo.aplicacoes.viga_pre_moldada_armadura import bainhas_da_capa
+    processadas = {k: (proc, vp) for proc in grelhas.values() for k, vp in (getattr(proc, "vigas", None) or {}).items()}
+    saida: dict[str, dict] = {}
+    for b in bainhas_da_capa(projeto, edificio, processadas):      # as vigas que se encontram no pilar usam a mesma bainha
+        dele = saida.setdefault(b.pilar_id, {})
+        dele[b.lugar] = max(b, dele.get(b.lugar, b), key=lambda x: x.diametro)
+    return {k: sorted(v.values(), key=lambda b: b.lugar) for k, v in saida.items()}
+
+
+def _com_capa(edificio, criterios) -> list:
+    """As plantas com viga pré-moldada de capa, em que pode haver armadura dela no pilar."""
+    com = {p.pavimento_id for p in pc.pecas(edificio, criterios) if p.elemento == pc.VIGA and p.com_capa}
+    return [pav for pav in edificio.pavimentos if pav.id in com]
+
+
+def nas_pecas(pecas, bainhas) -> list:
+    """As peças com as bainhas da armadura da capa na fôrma dos pilares."""
+    saida = []
+    for p in pecas:
+        dele = bainhas.get(p.elemento_id, ()) if p.cota_base is not None else ()
+        saida.append(replace(p, bainhas=tuple((round(b.cota - p.cota_base, 4), b.eixo, b.posicao, b.diametro) for b in dele)) if dele else p)
+    return saida

@@ -639,9 +639,18 @@ def _consolos(projeto, edificio, grelhas=None, pavimentos=None):
     return cdm.documentos(projeto, edificio, grelhas, pavimentos)
 
 
-def _pecas(projeto, edificio):
+def _pecas(projeto, edificio, grelhas=None):
+    """As fôrmas das peças; as bainhas da armadura da capa saem nos pilares quando as vigas já estão calculadas (PRE.13b)."""
+    from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
-    return pd.documentos(edificio, getattr(projeto, "criterios", ()) or ()), []
+    from estructo.modelo import pecas_pre_moldadas as pc
+    criterios = getattr(projeto, "criterios", ()) or ()
+    lista = pc.pecas(edificio, criterios)
+    pilares, com_capa = any(p.elemento == pc.PILAR for p in lista), {p.pavimento_id for p in lista if p.com_capa}
+    avisos = []
+    if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
+        avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, lp.bainhas_dos_pilares(projeto, edificio, grelhas or {}))), avisos
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -812,7 +821,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
-         lambda c: _pecas(c.projeto, c.edificio)),
+         lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}

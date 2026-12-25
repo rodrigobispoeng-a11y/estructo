@@ -1,19 +1,23 @@
 """PRE.13b (D-2977 e D-2978): a face do pilar atrás do consolo e o cintamento do topo. Oráculos calculados à mão nos testes."""
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from estructo.aplicacoes import consolos_do_modelo as cdm
+from estructo.aplicacoes import detalhar, memorias
 from estructo.aplicacoes import ligacoes_do_pilar as lp
-from estructo.aplicacoes import memorias
 from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.modelo import Criterio
+from estructo.modelo import bainhas_da_capa as bc
+from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.pilares import peca_ligacoes as plg
 from estructo.pilares import peca_unica as pu
 from estructo.pilares import processamento as pp
 from estructo.pilares.arranjos import ArranjoRetangular
 from tests.test_consolo_global_p12e1c2 import pre_moldado_continuo
 from tests.test_pilar_etapas_pre13 import _no_topo
+from tests.test_viga_capa_negativa_pre11b import _capas, _engastada, _ferros, _textos
 
 
 @pytest.fixture(scope="module")
@@ -146,15 +150,104 @@ def test_faixa_da_cinta_nao_repete_o_estribo_da_divisa():
 
 
 # --- memorial ---------------------------------------------------------------------------------------------
-def _textos(m):
-    return repr(m)
-
-
 def test_memorial_traz_as_duas_contas_ou_diz_que_faltam(com_vigas_no_topo, com_consolos):
     p, e, proc, _l, grelhas = com_vigas_no_topo
-    assert "Cintamento do topo" in _textos(memorias.memorias_de_pilares(e, {"pilares": proc, "vigas": grelhas}, ["P2"], p))
-    assert "rode o processamento global" in _textos(memorias.memorias_de_pilares(e, {"pilares": proc}, ["P2"], p))
+    assert "Cintamento do topo" in repr(memorias.memorias_de_pilares(e, {"pilares": proc, "vigas": grelhas}, ["P2"], p))
+    assert "rode o processamento global" in repr(memorias.memorias_de_pilares(e, {"pilares": proc}, ["P2"], p))
     p, e, proc = com_consolos
     grelhas = {}
     lp.do_modelo(p, e, grelhas)
-    assert "Armadura da face do consolo C2" in _textos(memorias.memorias_de_pilares(e, {"pilares": proc, "vigas": grelhas}, ["P2"], p))
+    assert "Armadura da face do consolo C2" in repr(memorias.memorias_de_pilares(e, {"pilares": proc, "vigas": grelhas}, ["P2"], p))
+
+
+# --- bainhas da armadura da capa --------------------------------------------------------------------------
+def _dois_andares(**k):
+    """O pilar segue 3 m acima da viga de 4,00 m: as barras da capa passam por dentro dele."""
+    p, e = _engastada(**k)
+    for q in e.pilares:
+        q.desnivel_topo = -3.0
+    return p, e
+
+
+@pytest.fixture(scope="module")
+def com_bainhas():
+    p, e = _dois_andares()
+    grelhas = {}
+    docs, avisos = detalhar.gerar(p, e, ("vigas", "pilares"), grelhas=grelhas, pilares=pp.processar(p, e))
+    return p, e, grelhas, docs, avisos
+
+
+def test_bainhas_no_lugar_das_barras_da_capa(com_bainhas):
+    """P2 de 40 × 40, capa de 30 cm no meio, 4 ø16 com o centro a 3,93 cm da face dela: 5 + 3,93 = 8,93 cm da face do pilar, e as outras a
+    5 + 11,31. Peça de 60 cm no cálice: o nível 4,00 fica a 4,60 da base e as barras 3,93 cm abaixo."""
+    p, e, grelhas, docs, _a = com_bainhas
+    de = {q.nome: lp.bainhas_dos_pilares(p, e, grelhas)[q.id] for q in e.pilares}
+    peca = {x.nome: x for x in lp.nas_pecas(pc.pecas(e, p.criterios), {q.id: de[q.nome] for q in e.pilares})}["P2"]
+    assert [(eixo, d) for _s, eixo, _x, d in peca.bainhas] == [("u", 0.038)] * 4
+    assert [x for _s, _e, x, _d in peca.bainhas] == pytest.approx([0.0893, 0.1631, 0.2369, 0.3107], abs=2e-4)
+    assert {round(s, 4) for s, *_r in peca.bainhas} == {4.5607}
+    assert len(de["P1"]) == len(de["P3"]) == 4
+    doc = next(d for d in docs if d.nome == "P2")
+    assert "4x BAINHA ø38" in _textos(doc) and "456,1" in _textos(doc)
+    assert not any("bainha" in t for d in docs if d.aplicacao["tipo"] == "viga_peca" for t in _textos(d))
+
+
+def test_barra_do_pilar_extremo_fica_reta(com_bainhas):
+    """O gancho não entra na bainha. No graute de 30 MPa, fbd = 2,25·0,7·0,3·30^(2/3)/1,4 = 3,258 MPa e ℓb = 12,5·434,78/(4·3,258) = 41,7 cm;
+    com um terço da armadura basta o mínimo perto de 13 cm, e há 37,5 cm da face de dentro ao cobrimento."""
+    _p, _e, _g, docs, avisos = com_bainhas
+    doc, = _capas(docs)
+    n1 = next(f for f in _ferros(doc) if f.bitola == 12.5)
+    assert len(n1.pontos) == 2
+    assert any("bainhas corrugadas de ø38 mm" in t for t in _textos(doc))
+    assert not any("retos dentro da bainha" in a or "preveja a espera" in a for a in avisos)
+
+
+def test_ancoragem_reta_que_nao_cabe_avisa(com_bainhas):
+    """A mesma barra com toda a armadura necessária pede 41,7 cm e só tem 37,5."""
+    from estructo.aplicacoes import viga_capa_armadura as vc
+    p, e, *_r = com_bainhas
+    apoio = SimpleNamespace(nome="P1", s0=-0.20, s1=0.20)
+    barra = vc.am.BarraViga("superior", 4, 12.5, -0.175, 1.67, 15.0, 0.0, "")
+    [reta], [aviso] = vc._sem_gancho(e, [barra], SimpleNamespace(apoios=[apoio]), [SimpleNamespace(nome="P1", necessaria=4.9, adotada=4.9)])
+    assert reta.gancho_e == 0.0 and "pede 42 cm retos dentro da bainha e só tem 38 cm" in aviso
+
+
+def test_pilar_que_termina_no_nivel_da_laje_avisa_e_nao_tem_bainha():
+    """As barras ficam 3,8 cm abaixo do topo: não cabe a bainha de 3,8 com 2,5 cm de concreto em cima."""
+    p, e = _engastada()
+    grelhas = {}
+    docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
+    assert lp.bainhas_dos_pilares(p, e, grelhas) == {}
+    assert any("cm do topo do pilar P2, sem concreto para a bainha" in a for a in avisos)
+    assert any(len(f.pontos) > 2 for f in _ferros(_capas(docs)[0]))        # sem bainha, o gancho fica
+
+
+def test_forma_sozinha_avisa_sem_as_vigas(com_bainhas):
+    p, e, grelhas, *_r = com_bainhas
+    docs, avisos = detalhar.gerar(p, e, ("pecas",))
+    assert any("sem as bainhas" in a for a in avisos) and not any("BAINHA" in t for d in docs for t in _textos(d))
+    docs, avisos = detalhar.gerar(p, e, ("pecas",), grelhas=grelhas)
+    assert not avisos and any("4x BAINHA ø38" in _textos(d) for d in docs)
+
+
+def test_pilar_girado_leva_a_bainha_no_outro_eixo(com_bainhas):
+    p, e = _dois_andares()
+    pilar = next(q for q in e.pilares if q.nome == "P2")
+    pilar.angulo = 1.5707963267948966
+    grelhas = {}
+    lp.do_modelo(p, e, grelhas)
+    dele = lp.bainhas_dos_pilares(p, e, grelhas)[pilar.id]
+    assert {b.eixo for b in dele} == {"v"} and [b.posicao for b in dele] == pytest.approx([0.0893, 0.1631, 0.2369, 0.3107], abs=2e-4)
+
+
+def test_conferencia_das_bainhas():
+    a = bc.BainhaDaCapa("P", 4.0, "u", 0.10, 0.038, 16.0)
+    assert bc.conferir([a, replace(a, posicao=0.164)]) == []                     # 6,4 − 3,8 = 2,6 cm livres
+    assert "menos de 2,5 cm" in bc.conferir([a, replace(a, posicao=0.160)])[0]
+    assert "se cruzam" in bc.conferir([a, replace(a, eixo="v")])[0]
+    assert bc.conferir([a, replace(a, eixo="v", cota=4.05)]) == []
+    arranjo = ArranjoRetangular(2, 4, 16.0)              # em 40 × 40: y = ±16,2 e ±5,4 cm, ou 3,8, 14,6, 25,4 e 36,2 da face
+    def bate(x):
+        return bc.encontram_barras([replace(a, posicao=x)], arranjo, 0.40, 0.40, 0.025, 5.0)
+    assert bate(0.146) and bate(0.17) and not bate(0.20)

@@ -15,9 +15,11 @@ from dataclasses import dataclass, replace
 from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
+from estructo.aplicacoes.ligacoes_do_pilar import nas_pecas
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola
+from estructo.modelo import bainhas_da_capa as bc
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
 from estructo.modelo import reacoes_montagem
@@ -201,6 +203,8 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento)
     armado.armada.cintamento, armado.armada.tirantes = cintamento, ligacoes.tirantes
     armado.armada.avisos += _avisos_das_ligacoes(arranjo, ligacoes, cintamento)
+    if bc.encontram_barras(ligacoes.bainhas, arranjo, dados.b, dados.h, dados.cobrimento, max(phi_t, recuo_mm)):
+        armado.armada.avisos.append("a bainha da armadura da capa encontra uma barra longitudinal do pilar: afaste as barras da capa ou mude o número de barras do pilar")
     if casos:
         armado.armada.dados_montagem = montagem
         armado.armada.montagem = pmt.verificar(arranjo, dados, max(phi_t, recuo_mm), montagem, casos)
@@ -299,7 +303,8 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     """(um documento por grupo de peças de fôrma e armadura iguais, avisos, ids dos pilares desenhados aqui). A peça que
     este cálculo não cobre fica fora dos ids, com o aviso, e sai pelo detalhe por lance; a do
     pilar que a Central recusa (`resultados`) também fica fora, para sair como impossível de dimensionar."""
-    lista = [p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR]
+    lista = nas_pecas([p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR],
+                      {k: x.bainhas for k, x in (ligacoes or {}).items()})
     if not lista or not esforcos:
         return [], [], set()
     pilares = {p.id: p for p in edificio.pilares}

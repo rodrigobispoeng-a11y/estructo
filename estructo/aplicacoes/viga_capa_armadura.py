@@ -2,15 +2,19 @@
 
 As barras são as de cima do dimensionamento da viga, na seção com a capa. Aqui elas são conferidas para a peça: cabem dentro da capa, bastam
 na face do pilar com a altura do dente e o concreto da junta, e pelo menos metade atravessa o pilar. Quando não bastam, o dimensionamento
-é refeito com o momento negativo majorado.
+é refeito com o momento negativo majorado. No pilar que segue acima delas, as barras passam por bainhas grauteadas (`modelo.bainhas_da_capa`,
+PRE.13b, D-2979), e as do pilar extremo ficam retas, porque o gancho não entra na bainha.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from estructo.concreto import ancoragem as anc
 from estructo.concreto.ligacao_viga_pilar import DENTRO_MINIMO
 from estructo.geometria.secao_composta import faixas_da_capa
+from estructo.modelo import bainhas_da_capa as bc
+from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo.elementos import NA_MONTAGEM
 from estructo.vigas import armacao as am
 from estructo.vigas import capa_negativa as cn
@@ -50,6 +54,7 @@ class CapaArmada:
     fck: float                      # MPa, da capa
     estribo_mm: float
     avisos: list[str]
+    bainhas: list = field(default_factory=list)      # [`BainhaDaCapa`], em cada repetição da planta
 
     def na_peca(self, peca) -> tuple:
         """As duas seções de `DadosViga.negativas`, na ordem das pontas da peça."""
@@ -82,16 +87,54 @@ def armar(projeto, edificio, viga, pecas, vp, phi_t: float) -> CapaArmada:
     if fator > 1.0 and getattr(viga, "edicoes_armadura", None):
         avisos.append("a armadura de cima editada não basta na ligação com o pilar e foi refeita pelo cálculo")
     pav = next(p for p in edificio.pavimentos if any(v.id == viga.id for v in p.vigas))
-    so_de_cima = am.ArmacaoViga(arm.viga, [b for b in arm.barras if b.face == am.SUPERIOR], [], [], [], [], arm.aco, arm.aco_estribo,
+    de_cima = [b for b in arm.barras if b.face == am.SUPERIOR]
+    bainhas, com_bainha, das_bainhas = _bainhas(projeto, edificio, viga, pav, pecas, res.entrada, apoios)
+    retas, da_ancoragem = _sem_gancho(edificio, de_cima, res.entrada, [a for a in apoios if a.nome in com_bainha])
+    so_de_cima = am.ArmacaoViga(arm.viga, retas, [], [], [], [], arm.aco, arm.aco_estribo,
                                 grampos_ancoragem=[g for g in arm.grampos_ancoragem if g.face == am.SUPERIOR])
     so_de_cima.numerar()
-    por_barra = {arm.marca(b): so_de_cima.marca(b) for b in so_de_cima.barras}
+    por_barra = {arm.marca(b): so_de_cima.marca(x) for b, x in zip(de_cima, retas, strict=True)}
     apoios = [replace(a, posicoes=tuple((x, y, phi, por_barra[n]) for x, y, phi, n in a.posicoes)) for a in apoios]
     # os da viga saem com o detalhe por viga: os da armadura de cima (ancoragem, cobertura) vêm para cá
     avisos += dict.fromkeys(a for a in [*arm.avisos, *am.cobertura(arm.barras, res)] if am.SUPERIOR in a)
-    avisos += _avisos(edificio, viga, pav, pecas, vp, res, apoios)
+    avisos += _avisos(edificio, viga, pav, pecas, vp, res, apoios) + das_bainhas + da_ancoragem
     return CapaArmada(viga.id, pav.id, res, so_de_cima, apoios, list(pecas), _altura_da_peca(pecas), float(edificio.fck_do_pavimento(pav)),
-                      phi_t, avisos)
+                      phi_t, avisos, bainhas)
+
+
+def _bainhas(projeto, edificio, viga, pav, pecas, ent, apoios) -> tuple[list, set[str], list[str]]:
+    """(bainhas das barras nos pilares, nomes dos apoios com elas, avisos)."""
+    corpo = max((t for p in pecas for t in p.trechos), key=lambda t: t.s1 - t.s0)
+    faixa, us = faixas_da_capa(viga, corpo.poligono)[0], [u for u, _v in corpo.poligono]
+    meio = (faixa[0] + faixa[1]) / 2.0 - (min(us) + max(us)) / 2.0
+    furo = pc._criterio("pre_moldados_furo_pino", edificio, getattr(projeto, "criterios", ()) or ())
+    saida, com_bainha, avisos = [], set(), []
+    for a in apoios:
+        dele, novos = bc.no_apoio(edificio, pav, viga, ent, a, _altura_da_peca(pecas), meio, furo)
+        saida += dele
+        com_bainha |= {a.nome} if dele else set()
+        avisos += novos
+    return saida, com_bainha, avisos
+
+
+def _sem_gancho(edificio, barras, ent, apoios) -> tuple[list, list[str]]:
+    """(as barras, retas nas pontas que acabam numa bainha, aviso da que não ancora reta). Ancoragem no graute, da face do pilar à ponta (9.4.2.5)."""
+    saida, avisos = [], []
+    for b in barras:
+        for a in apoios:
+            onde = next(x for x in ent.apoios if x.nome == a.nome)
+            for gancho, ponta, reto in (("gancho_e", b.s0, onde.s1 - b.s0), ("gancho_d", b.s1, b.s1 - onde.s0)):
+                if not getattr(b, gancho) or not onde.s0 - 1e-6 <= ponta <= onde.s1 + 1e-6:
+                    continue
+                b = replace(b, **{gancho: 0.0})
+                pilar = next(q for q in edificio.pilares if q.nome == a.nome)
+                fck = min(cn.FCK_GRAUTE, float(pilar.fck or edificio.pre_moldado.pilar.fck))
+                pede = anc.lb_nec(fck, b.phi, min(a.necessaria / a.adotada, 1.0)) / 1000.0
+                if pede > reto + 1e-6:
+                    avisos.append(f"no pilar {a.nome}, a barra ø {b.phi:g} da capa pede {pede * 100:.0f} cm retos dentro da bainha e só tem {reto * 100:.0f} cm: "
+                                  "use barras mais finas, alargue o pilar ou prenda a ponta com placa e porca na face de fora")
+        saida.append(b)
+    return saida, list(dict.fromkeys(avisos))
 
 
 def _altura_da_peca(pecas) -> float:
@@ -186,10 +229,6 @@ def _avisos(edificio, viga, pav, pecas, vp, res, apoios) -> list[str]:
                      "ligação ou detalhe a parte de baixo dela à parte")
     if viga.capa_ligacao == NA_MONTAGEM:
         saida.append("viga solidarizada na montagem: a ligação antes da capa endurecer não está no desenho da armadura da capa")
-    extremos = [a.nome for a in (ent.apoios[0], ent.apoios[-1]) if any(x.nome == a.nome for x in apoios)]
-    if extremos:
-        saida.append(f"as barras da capa ancoram dentro do pilar em {' e '.join(dict.fromkeys(extremos))}: preveja a espera, a bainha ou a "
-                     "luva na fôrma dele, que ainda não a mostra")
     return saida
 
 

@@ -70,6 +70,30 @@ def armar_vigas(projeto, edificio, processadas: dict) -> tuple[list[PecaArmada],
     return armadas, avisos, tratadas
 
 
+def bainhas_da_capa(projeto, edificio, processadas: dict) -> list:
+    """As `BainhaDaCapa` de todas as vigas com armadura negativa na capa, para a fôrma dos pilares; a viga que não arma não tem."""
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    criterios = getattr(projeto, "criterios", ()) or ()
+    if not e_pre_moldado(edificio):
+        return []
+    por_viga: dict[str, list] = {}
+    for p in pc.pecas(edificio, criterios):
+        if p.elemento == pc.VIGA and p.com_capa and p.elemento_id in processadas:
+            por_viga.setdefault(p.elemento_id, []).append(p)
+    vigas, saida = {v.id: v for pav in edificio.pavimentos for v in pav.vigas}, []
+    for viga_id, pecas in por_viga.items():
+        proc, vp = processadas[viga_id]
+        if getattr(vigas[viga_id], "armadura_tqs", None):
+            continue
+        try:
+            da_viga = _da_viga(projeto, edificio, vigas[viga_id], pecas, proc, vp, criterios)
+        except (ValueError, KeyError):                      # o detalhe da viga dá o motivo
+            continue
+        if da_viga[0].capa is not None:
+            saida += da_viga[0].capa.bainhas
+    return saida
+
+
 def _da_viga(projeto, edificio, viga, pecas, proc, vp, criterios) -> list[PecaArmada]:
     for p in pecas:
         _conferir_cobertura(viga, p, vp)

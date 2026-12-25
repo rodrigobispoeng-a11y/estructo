@@ -6,9 +6,9 @@ propriedades, de `estructo.aco.secoes`.
 from __future__ import annotations
 
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.elementos import sincronizar_perfil
 
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
-SO_ESFORCOS = "ACO-01"
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
@@ -46,6 +46,39 @@ def _vigas(edificio):
     return [v for pav in edificio.pavimentos for v in pav.vigas]
 
 
+def barras_do_edificio(edificio) -> list:
+    """Pilares, vigas e barras em perfil de aço."""
+    return [x for x in (*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas) if de_aco(x)]
+
+
+def trocar_perfis(edificio, trocas):
+    """MET.21b: a diferença que troca o perfil de várias peças de uma vez (um Ctrl+Z). `trocas`: {"id", "perfil", "pavimentos"}; os
+    pavimentos são os dos lances do pilar que mudam (sem eles, todos os de aço)."""
+    import copy
+
+    from estructo.modelo import comandos as cm
+    novos: dict[str, dict] = {}
+    for t in trocas:
+        perfil = t["perfil"]
+        if perfil not in pf.catalogo():
+            raise cm.ComandoRecusado(f"perfil fora do catálogo: {perfil or 'vazio'}")
+        tipo, _pav, _k, obj = cm.localizar(edificio, t["id"])
+        if tipo not in ("Pilar", "Viga", "BarraMetalica") or not de_aco(obj):
+            raise cm.ComandoRecusado(f"{obj.nome} não é de perfil de aço")
+        if tipo != "Pilar":
+            novos[obj.id] = {"perfil": perfil}
+            continue
+        lances = novos.setdefault(obj.id, {"lances": copy.deepcopy(obj.lances)})["lances"]
+        for lance in lances:
+            if lance.perfil and (not t.get("pavimentos") or lance.pavimento_id in t["pavimentos"]):
+                lance.perfil = perfil
+                sincronizar_perfil(lance)
+    difs = [d for i, campos in novos.items() if not (d := cm.alterar(edificio, i, **campos)).sem_mudanca]
+    if not difs:
+        raise cm.ComandoRecusado("nada muda: as peças já têm esses perfis")
+    return cm.Diferenca(f"Trocar o perfil de {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
+
+
 def _nomes(elementos) -> str:
     nomes = list(dict.fromkeys(x.nome for x in elementos))
     resto = len(nomes) - LISTA_MAXIMA
@@ -56,11 +89,8 @@ def avisos_da_central(projeto, edificio) -> list:
     from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
     from estructo.modelo.pre_moldado import e_metalico
     barras = [*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas]
-    aco = [x for x in barras if de_aco(x)]
+    aco = barras_do_edificio(edificio)
     saida = []
-    if aco:
-        saida.append((SO_ESFORCOS, AVISO, "o processamento calcula só os esforços das barras em perfil de aço; a resistência do "
-                      "perfil ainda não é verificada: " + _nomes(aco) + "."))
     if aco and not e_metalico(edificio):
         saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica: " + _nomes(aco) + "."))
     if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):

@@ -41,7 +41,7 @@ GRUPOS = (
     ("fundacoes", "Fundações", "sapatas, blocos e estacas"),
     ("escadas", "Escadas", "escadas e rampas"),
     ("incendio", "Incêndio", "verificação em situação de incêndio (NBR 15200)"),
-    ("metalicas", "Estruturas metálicas mistas", "elementos mistos de aço e concreto"),
+    ("metalicas", "Estruturas metálicas", "verificação dos perfis de aço (NBR 8800 e NBR 14762)"),
     ("outros", "Outros", "reservatórios, muros e demais elementos"),
 )
 CHAVES = tuple(c for c, _, _ in GRUPOS)
@@ -51,8 +51,9 @@ ESFORCOS_E_ARMADURAS = ("formas", "grelhas", "portico", "lajes", "vigas", "pilar
 ATALHOS = {"Somente esforços": SOMENTE_ESFORCOS, "Esforços e armaduras": ESFORCOS_E_ARMADURAS, "Tudo": CHAVES}
 DO_PAVIMENTO = ("lajes", "vigas", "pilares")   # o que roda numa planta isolada, com os esforços do global
 
-SEM_EXECUCAO = ("metalicas", "outros")   # grupos do plano que o global ainda não calcula
+SEM_EXECUCAO = ("outros",)   # grupos do plano que o global ainda não calcula
 
+METALICAS = "metalicas"   # MET.21: com os esforços do pórtico; refeita a cada global
 INCENDIO = "incendio"     # INC.3: lê o TRRF do projeto, fora das assinaturas do edifício; refeita a cada global
 
 GLOBAL, PAVIMENTO = "global", "pavimento"
@@ -297,14 +298,19 @@ def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL
     else:
         motivo_global = ""
 
+    from estructo.modelo.barras_de_aco import barras_do_edificio
+    tem_aco = bool(barras_do_edificio(edificio))
+
     def motivo(chave: str) -> str:
         if chave == INCENDIO and trrf == 0:
             return "sem TRRF a verificar (Projeto › Incêndio)"
         if motivo_global:
             return motivo_global
+        if chave == METALICAS and not tem_aco:
+            return "sem barra em perfil de aço"
         if chave in SEM_EXECUCAO:
             return "ainda sem execução"
-        if chave == INCENDIO:
+        if chave in (INCENDIO, METALICAS):
             return "refeita a cada processamento"
         if chave in em_dia:
             return "em dia" + (f" (processado em {registro.data})" if registro.data else "")

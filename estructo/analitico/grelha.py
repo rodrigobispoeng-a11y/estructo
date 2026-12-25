@@ -154,7 +154,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_laje_na_viga_do_contorno", "grelha_vigas_no_mesmo_eixo_nos_comuns", "grelha_rampa_separada_da_viga",
               "grelha_transversal_ate_a_vigota", "grelha_vigota_solta_na_faixa_da_viga",
-              "grelha_trelicada_faixa_curta_sem_barra",
+              "grelha_trelicada_faixa_curta_sem_barra", "grelha_trelicada_faixa_larga_transversais",
               "grelha_vigota_atravessa_pilar_decrescente",
               "grelha_comprimento_plastificado_pilar",
               "grelha_ponta_plastificada_pilar_g11", "grelha_ponta_g11_com_nervurada", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
@@ -189,7 +189,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_nervurada_faixa_larga_tqs", "grelha_nervurada_linha_pilar_tqs",
               "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs", "grelha_nervurada_bi_furo_tqs",
-              "grelha_nervurada_bi_particao_furos",
+              "grelha_nervurada_bi_particao_furos", "grelha_nervurada_linha_na_viga_de_borda",
               "grelha_trelicada_borda_estreita_tqs", "grelha_trelicada_toco_viga_vigota",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
@@ -1471,7 +1471,7 @@ class _Gerador:
                 # VI.10b9 (D-1280): nervura de travamento da faixa sem bloco: de viga a viga quando atravessa todas as
                 # colunas, senão só de vigota a vigota
                 d_tr = "y" if self._nerv["trelicada"] == "x" else "x"
-                self._nerv["trav"] = {d_tr: {}}
+                self._nerv["trav"], self._nerv["trav_lim"] = {d_tr: {}}, {}
                 k_tr = 0 if d_tr == "y" else 1
                 ja = [(min(q[k_tr] for q in rr), max(q[k_tr] for q in rr),
                        min(q[1 - k_tr] for q in rr), max(q[1 - k_tr] for q in rr)) for rr in self._nerv.get("nervuras", ())]
@@ -1482,6 +1482,7 @@ class _Gerador:
                         continue                           # a faixa é a nervura da abertura (P.14f), já na grelha
                     linhas[d_tr] = sorted(set(linhas[d_tr]) | {c})
                     self._nerv["trav"][d_tr][c] = max(b, self._nerv["trav"][d_tr].get(c, 0.0))
+                    self._nerv["trav_lim"].setdefault((d_tr, c), []).append((lim, b))
                     if lim is not None and limites.get((d_tr, c), [None]) is not None:
                         limites.setdefault((d_tr, c), []).append(lim)
                     elif lim is None:
@@ -2296,7 +2297,7 @@ class _Gerador:
                 largura = inteira * b_rigidez / sum(b for b, e in partes.values() if e == eixo)
             bt = self.transversal_de_borda(direcao, c)
             if bt is None:
-                bt = self.travamento(direcao, c)          # VI.10b9 (D-1280): a nervura de travamento, idem
+                bt = self.travamento(direcao, c, m)       # VI.10b9 (D-1280): a nervura de travamento, idem
             if bt is not None:
                 # S.5d5 (D-1058): a transversal de borda da treliçada leva a carga da largura dela (a sobra), não a da
                 # laje inteira até a outra face (é a única linha da direção); o resto fica nas vigotas
@@ -2714,11 +2715,31 @@ class _Gerador:
             return memo[(direcao, c)]
         k = 0 if direcao == "y" else 1
         saida = memo[(direcao, c)] = set()
+        na_borda = self._linha_na_viga_de_borda()       # D-2937: no Modelo VI o TQS não a tem
         for _v, r, eixo, fx in self.faixas:
             for (a, b), poli in zip([(a, b) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL], fx):
-                if abs(a[k] - b[k]) <= pg.TOL and abs(c - a[k]) < float(r.b) / 2 - pg.TOL:
+                if abs(a[k] - b[k]) <= pg.TOL and abs(c - a[k]) < float(r.b) / 2 - pg.TOL \
+                        and (na_borda or not self._viga_na_borda(a, b, float(r.b))):
                     saida.add(id(poli))
         return saida
+
+    def _linha_na_viga_de_borda(self) -> bool:
+        """D-2937: a linha corre dentro da viga sem laje do outro lado: no TQS, no Modelo IV sim e no VI não."""
+        modo = self.p("grelha_nervurada_linha_na_viga_de_borda")
+        return modo >= (1.5 if self.ed.modelo_estrutural == "VI" else 0.5)
+
+    def _viga_na_borda(self, a, b, largura: float) -> bool:
+        """D-2937: na maior parte de um dos lados do trecho a–b da viga não há laje nenhuma deste nível."""
+        L = math.dist(a, b)
+        u = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        lajes = [x[2] for x in self._lajes_do_nivel]
+        n = max(4, math.ceil(L / 0.25))
+        for lado in (-1.0, 1.0):
+            d = lado * (largura / 2 + 0.05)
+            pontos = [(a[0] + u[0] * L * (i + 0.5) / n - u[1] * d, a[1] + u[1] * L * (i + 0.5) / n + u[0] * d) for i in range(n)]
+            if sum(all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes) for p in pontos) > n / 2:
+                return True
+        return False
 
     def larga(self, direcao, c) -> float | None:
         """D-1941: largura da nervura larga da linha `c` (`nervuras_largas`); None nas outras."""
@@ -3021,7 +3042,7 @@ class _Gerador:
                                             (min(q[k] for c in cubetas for q in c.contorno),
                                              max(q[k] for c in cubetas for q in c.contorno)))
             if borda and cubetas:
-                dados["base"] = en.base_da_vigota(n.forma)
+                dados["base"], dados["cubetas"] = en.base_da_vigota(n.forma), cubetas
                 k = 1 if dv == "x" else 0
                 dados["fileiras"] = (min(q[k] for c in cubetas for q in c.contorno),
                                      max(q[k] for c in cubetas for q in c.contorno),
@@ -3262,9 +3283,10 @@ class _Gerador:
                 return False
             pontas[d] = min(faces), max(faces)
         lajes = [contorno, *(x.contorno for x in self.pav.lajes if len(x.contorno) >= 3)]
+        na_borda = self._linha_na_viga_de_borda()       # D-2937: a viga do poço sem a linha é do Modelo VI
         tiras = pb.tiras(pontas, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, cubetas, furos, contorno, apoio,
                          [f for f in vazios if not any(f is g for g in furos)],
-                         lambda p: all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))
+                         lambda p: not na_borda and all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))
         fixas, larguras, presas = {}, {}, set()
         for d in ("y", "x"):
             e, o = nv["intereixo"][d], nv["origem"][d]
@@ -3343,9 +3365,9 @@ class _Gerador:
             ao_longo = m[1] if direcao == "x" else m[0]
             bt = self.transversal_de_borda(direcao, ao_longo)
             if bt is None:
-                bt = self.travamento(direcao, ao_longo)   # VI.10b9 (D-1280): retângulo b × (h − redução), como a S.5d5
+                bt = self.travamento(direcao, ao_longo, m)   # VI.10b9 (D-1280): retângulo b × (h − redução), como a S.5d5
             tb = nv.get("transversal_bloco")
-            if direcao != dv and tb is not None and abs((self.travamento(direcao, ao_longo) or 0.0)
+            if direcao != dv and tb is not None and abs((self.travamento(direcao, ao_longo, m) or 0.0)
                                                         - tb.bw_inferior) < 0.005:
                 # CT.3 (D-2541): a nervura entre blocos com calha é a T com a mesa do passo deles (.GRE do TQS V26)
                 return self.secao_nervura(tb, tb.largura_mesa), 1.0 / self.p(nv["divisor"]), 1.0
@@ -3809,11 +3831,17 @@ class _Gerador:
                 return b
         return None
 
-    def travamento(self, direcao, c) -> float | None:
-        """Largura da nervura de travamento da treliçada (VI.10b9, D-1280) cuja linha está em `c`, ou None."""
+    def travamento(self, direcao, c, meio=None) -> float | None:
+        """Largura da nervura de travamento da treliçada (VI.10b9, D-1280) cuja linha está em `c`, ou None. Com o `meio` da
+        barra, a do trecho em que ela está: a mesma linha pode ter trechos de larguras diferentes (o buraco de bloco e a
+        faixa larga da borda, D-3136); fora de todos eles, a maior da linha."""
         for c0, b in ((self._nerv or {}).get("trav", {}).get(direcao, {})).items():
             if abs(c0 - c) < 1e-6:
-                return b
+                if meio is None:
+                    return b
+                t = meio[0] if direcao == "x" else meio[1]
+                return max((b1 for lim, b1 in self._nerv["trav_lim"].get((direcao, c0), ())
+                            if lim is None or lim[0] - pg.TOL <= t <= lim[1] + pg.TOL), default=b)
         return None
 
     def face_de_borda(self, regiao, d, alvo, lado, amostras, extrema: bool = False) -> float | None:
@@ -3890,7 +3918,7 @@ class _Gerador:
         larga_tqs = dv is None and uni is None and self.p("grelha_nervurada_faixa_larga_tqs") >= 0.5
         for d, lo, hi, a0, a1, fx in grupos:
             amostras = [a0 + f * (a1 - a0) for f in (0.5, 0.25, 0.75, 0.1, 0.9)]
-            faixas, sem_face = {}, []
+            faixas, sem_face, largas = {}, [], []
             for lado, alvo in ((0, lo), (1, hi)):
                 face = self.face_de_borda(regiao, d, alvo, lado, amostras, extrema=larga_tqs)
                 if face is None:
@@ -3924,8 +3952,12 @@ class _Gerador:
                     n = tl.barras_do_macico(w, self.p("lajes_trelicada_largura_vigota"))                  # D-2632
                 if dv is not None and uni is None and self._faixa_mais_curta_que_o_bloco(d, (a + b) / 2, regiao):
                     continue                              # D-2984
-                for i in range(n):
-                    faixas[round(a + (i + 0.5) * w / n, 9)] = w / n
+                barras = [round(a + (i + 0.5) * w / n, 9) for i in range(n)]
+                faixas.update(dict.fromkeys(barras, w / n))
+                if dv is not None and uni is None and w >= nv["intereixo"][dv] - pg.TOL:
+                    largas.append((lado, barras if lado else barras[::-1]))
+            if largas and self.p("grelha_trelicada_faixa_larga_transversais") >= 0.5 and self.p("grelha_trelicada_travamentos") >= 0.5:
+                self.transversais_da_faixa_larga(largas)                                              # D-3136
             if sem_face:        # sem a face achada (furos e pilares em todas as amostras): a vigota encostada da S.5
                 self.aviso("K3-TRELICADA-BORDA", f"{self._laje_atual.nome}: faixa maciça de borda da treliçada sem a "
                            "face da viga; ficou a vigota encostada na fileira da ponta (D-1057)", self._laje_atual.id)
@@ -3954,6 +3986,15 @@ class _Gerador:
                 transv[round((a + b) / 2, 9)] = b - a
         nv["transversais_borda"][outra] = transv
         linhas[outra] = sorted(set(linhas[outra]) | set(transv))
+
+    def transversais_da_faixa_larga(self, largas) -> None:
+        """D-3136 (VI.11f4j): na faixa maciça de borda em que cabe uma fileira de blocos inteira, o TQS continua a divisão das
+        fileiras de blocos: uma transversal por trecho entre pontas de bloco (b = o trecho), da primeira vigota a mais de
+        meia vigota do último bloco até a viga. `largas`: [(lado, vigotas da faixa a partir dos blocos)]."""
+        from estructo.lajes import trelicada as tl
+        nv = self._nerv
+        novas = tl.transversais_da_faixa_larga(nv["cubetas"], nv["trelicada"], largas, nv["largura_vigota"], nv.get("travamentos", ()))
+        nv["travamentos"] = [*nv.get("travamentos", ()), *novas]
 
     def _faixa_mais_curta_que_o_bloco(self, d, c, regiao) -> bool:
         """D-2984 (hipótese): a faixa de borda da treliçada com menos de um bloco de comprimento entre as faces das vigas não tem barra.

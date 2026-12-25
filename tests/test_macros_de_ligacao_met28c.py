@@ -153,7 +153,12 @@ def test_viga_inclinada_apoiada_em_viga(g):
     assert caixa(g, g.v3)[1] == pytest.approx((5.8 / 2 + 10.0) / 1000, abs=1e-4)
     [p] = [p for m in fb.fabricacao(g.e).vigas for p in m.pecas if p.elemento_id == g.v3.id]
     [r] = p.recortes
-    assert r[3] == pytest.approx(100.0) and r[0] == pytest.approx(0.0, abs=0.1) and len(p.furos) == 2
+    assert r[3] == pytest.approx(100.0) and r[0] == pytest.approx(p.s0) and len(p.furos) == 2
+    # a peça inteira fica do lado de cá do corte, e em cima não sobra lasca da mesa junto dele
+    pontos = np.array([p.ponto(*q) for face in cs.faces_do_perfil(p) for q in face])
+    assert pontos[:, 1].min() == pytest.approx(12.9, abs=0.1)
+    locais = np.vstack(cs.faces_do_perfil(p))
+    assert locais[locais[:, 0] < r[1] - 1.0][:, 2].max() <= r[2] + 0.1
 
 
 def test_viga_no_apoio_inclinado_recorta_pela_altura_dele_ali(g):
@@ -173,6 +178,46 @@ def test_viga_quebrada_continua_recusada(g):
     with pytest.raises(cm.ComandoRecusado, match="eixo quebrado"):
         fazer(g, lgm.EMENDA_TOPO, g.v2)
     assert any("eixo quebrado" in a and "V2" in a for a in fb.fabricacao(g.e).avisos)
+
+
+def test_repeticao_com_outra_inclinacao(g):
+    """O mezanino repetido, com a V2 inclinada só numa das repetições: 2 barras inclinadas e 2 horizontais, nos dois sentidos da exceção."""
+    from estructo.modelo import pavimento_tipo as pt
+    g.mez.repeticoes = 2
+    for do_tipo, da_segunda in ((None, 1.2), (1.2, None)):
+        g.v2.dfs_fim = do_tipo
+        g.v2.excecoes = {pt.chave(g.mez.id, 2): {"dfs_fim": da_segunda}}
+        pecas = [p for m in fb.fabricacao(g.e).vigas for p in m.pecas if p.elemento_id == g.v2.id]
+        assert sorted(any(p.pontas) for p in pecas) == [False, False, True, True]
+        alturas = sorted((float(q.caixa[0][2]), float(q.caixa[1][2])) for q in prismas(g.e, {g.v2.id}))
+        assert np.array(alturas) == pytest.approx(np.array(sorted((s.caixa[2], s.caixa[5]) for s in das_vigas(g.e, {g.v2.id})[g.v2.id])), abs=2e-3)
+
+
+def test_vigas_u_inclinadas_espelhadas_tem_marcas_diferentes(g):
+    """Uma sobe e a outra desce, com a alma do mesmo lado: por giro não coincidem, só por espelho. A lançada ao contrário é a mesma peça."""
+    def formas():
+        return [{p.forma for m in fb.fabricacao(g.e).vigas for p in m.pecas if p.elemento_id == v.id and any(p.pontas)} for v in (g.v1, g.v2)]
+    g.mez.vigas.remove(g.v3)
+    for v, queda in ((g.v1, 1.2), (g.v2, -1.2)):
+        v.perfil = 'U 10" × 29,76'
+        inclinar(g, v, queda)
+    a, b = formas()
+    assert a and b and not a & b
+    g.v2.pontos, g.v2.dfs_fim = g.v2.pontos[::-1], g.v2.dfs + 1.2
+    a, b = formas()
+    assert a == b
+
+
+def test_viga_que_entra_num_nucleo_de_concreto_nao_perde_o_trecho_de_dentro():
+    """Só o toco dentro do perfil de aço sai: num U de concreto de 3 m com parede de 0,20, a barra segue da parede até o fim do eixo."""
+    from estructo.geometria import solidos_metalicos as sm
+    u = [(0.0, -1.5), (3.0, -1.5), (3.0, -1.3), (0.2, -1.3), (0.2, 1.3), (3.0, 1.3), (3.0, 1.5), (0.0, 1.5)]
+    from types import SimpleNamespace
+    v = SimpleNamespace(pontos=[(-5.0, 0.0), (1.5, 0.0)], dfs=0.0, dfs_fim=None, h=0.31)
+    for perfil in ({}, {"perfil": "U"}):
+        p = SimpleNamespace(contorno=u, caixa=(0.0, -1.5, -5.0, 3.0, 1.5, 5.0), z0=-5.0, z1=5.0, **perfil)
+        [(_alma, secao, _n)] = sm._pilares_no_caminho(v, 0.0, [p])
+        assert bool(secao) is bool(perfil)
 
 
 # --- a barra de treliça cortada -----------------------------------------------------------------------------------------

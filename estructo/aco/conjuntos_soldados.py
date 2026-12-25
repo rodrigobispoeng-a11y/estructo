@@ -45,11 +45,12 @@ def faces_do_perfil(c) -> list[np.ndarray]:
 
 
 def no_corte(c, secao, s: float, u: float, v: float) -> float:
-    """O s do ponto da ponta do perfil no plano do corte, que passa pelo eixo onde a sobra começa (MET.28); os outros não mudam."""
-    for k, ponta in enumerate((c.s0, c.s1) if any(c.pontas) else ()):
-        if (n := c.pontas[k]) and abs(s - ponta) < 1e-6:
-            eixo = 0.0 if k == 0 else c.s1 - max(-(n[1] * x + n[2] * y) / n[0] for x, y in secao)
-            return eixo - (n[1] * u + n[2] * v) / n[0]
+    """O s do ponto, trazido para o plano do corte quando passa dele. O plano corta o eixo onde a sobra começa (MET.28)."""
+    if c.pontas and (n := c.pontas[0]):
+        s = max(s, -(n[1] * u + n[2] * v) / n[0])
+    if c.pontas and (n := c.pontas[1]):
+        eixo = c.s1 - max(-(n[1] * x + n[2] * y) / n[0] for x, y in secao)
+        s = min(s, eixo - (n[1] * u + n[2] * v) / n[0])
     return s
 
 

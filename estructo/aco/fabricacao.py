@@ -146,6 +146,7 @@ class Conjunto:
     funcao: str = ""
     eixo_a_eixo: bool = False    # sem as pontas detalhadas
     origem: tuple = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))      # ponto (mm) e direções de s, u e v no edifício
+    lado: int = 1                # MET.28c: para que lado de u fica a alma do U; -1 na peça lida da outra ponta
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
 
     @property
@@ -191,7 +192,7 @@ class Conjunto:
         neg = lambda e: tuple(-x for x in e)
         origem = (self.ponto(a + b, 0.0, 0.0), neg(es), neg(eu), ev) if k == 1 else (o, es, neg(eu), neg(ev))
         pontas = tuple(n and ((n[0], n[1], -n[2]) if k == 1 else (n[0], -n[1], -n[2])) for n in (self.pontas[::-1] if k == 1 else self.pontas))
-        return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem, pontas=pontas,
+        return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem, pontas=pontas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
                        recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes))
@@ -208,7 +209,8 @@ class Conjunto:
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
                 tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3])) for x in self.recortes)),
-                tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas) if any(self.pontas) else ())
+                tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas) if any(self.pontas) else (),
+                self.lado if any(self.pontas) and pf.perfil(self.perfil).forma in ("U", "Ue") else 1)
 
     @property
     def forma(self) -> tuple:
@@ -250,7 +252,7 @@ class Trelica:
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
         return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))),
-                                                  tuple(c._chave()[4:6] + c._chave()[-2:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
+                                                  tuple(c._chave()[4:6] + c._chave()[-3:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
                 tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
                              for c in self.chapas)))
 
@@ -499,7 +501,10 @@ def _cantos(contorno) -> list:
 
 def _retas_da_viga(prismas, viga):
     """[(prisma, ponta inicial, ponta final em mm no topo, direção)] das barras retas e horizontais."""
+    from estructo.modelo import pavimento_tipo as pt
+    do_tipo = viga
     for p in prismas:
+        viga = pt.ler(do_tipo, p.pavimento_id, p.ocorrencia)           # a repetição pode ter outra inclinação
         c = _cantos(p.contorno)
         if len(c) != 4 or viga.dfs_fim is not None and abs(viga.dfs_fim - viga.dfs) > 1e-6:
             yield p, None, None, None
@@ -972,6 +977,8 @@ class _Montador:
             a, b = sorted((p0[0], p1[0]))
             # os do outro pedaço e, na viga, os das outras repetições do pavimento ficam com eles
             if b > s0 and a < s1 and (elemento != VIGA or abs(p0[2]) < 5.0):
+                # o que começa no corte pega a sobra oblíqua toda
+                a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
                 recortes.append((a, b, 1000 * r[2], 1000 * r[3]))
         return Conjunto(elemento, peca.id, peca.nome, peca.perfil, self.aco(peca.perfil), s0, s1, recortes=tuple(recortes), funcao=funcao,
                         eixo_a_eixo=any(self._pontas_soltas(peca.id, t)), origem=(tuple(1000 * c for c in t.a), es, eu, ev),

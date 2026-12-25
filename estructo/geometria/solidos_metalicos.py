@@ -269,7 +269,7 @@ def _silhueta(vertices) -> tuple:
 
 # --- os apoios ------------------------------------------------------------------------------------------------------
 def _pilares_no_caminho(v, nivel: float, pilares) -> list[tuple]:
-    """(planta do que para a barra, a mesma planta, None) dos pilares que cruzam a altura da viga."""
+    """(planta do que para a barra, a seção do perfil do pilar de aço ou (), None) dos pilares que cruzam a altura da viga."""
     topos = [nivel - v.dfs, nivel - (v.dfs if v.dfs_fim is None else v.dfs_fim)]
     z0, z1 = min(topos) - v.h, max(topos)
     xs, ys = zip(*v.pontos)
@@ -278,7 +278,7 @@ def _pilares_no_caminho(v, nivel: float, pilares) -> list[tuple]:
     for p in pilares:
         a0, b0, _z, a1, b1, _z1 = p.caixa
         if p.z0 < z1 - pg.TOL and p.z1 > z0 + pg.TOL and a0 < x1 and x0 < a1 and b0 < y1 and y0 < b1:
-            saida.append((((*p.contorno,),), ((*p.contorno,),), None))
+            saida.append((((*p.contorno,),), (*p.contorno,) if getattr(p, "perfil", "") else (), None))
     return saida
 
 
@@ -333,7 +333,7 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
         dentro = _intervalo(centro, alma)
         if dentro is None:
             continue
-        cortes.append(_sem_o_toco(centro, dentro, alma[0]) if niveis is None else dentro)
+        cortes.append(_sem_o_toco(centro, dentro, mesa) if niveis is None and mesa else dentro)
         if niveis is not None and not inclinacao and (fora := _intervalo(centro, mesa)) is not None:
             recortes += [(fora[0], dentro[0], *niveis[:2]), (dentro[1], fora[1], *niveis[:2])]
     if das_ligacoes:                                         # MET.28
@@ -373,7 +373,7 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
 
 
 def _sem_o_toco(centro, dentro, contorno) -> tuple[float, float]:
-    """A ponta que, depois da parede do pilar, acaba dentro da seção dele (o U pelas costas) não é barra (MET.28c)."""
+    """A ponta que, depois da parede do pilar de aço, acaba dentro da seção dele (o U pelas costas) não é barra (MET.28c)."""
     from shapely.geometry import MultiPoint, Point
     envolve, L = MultiPoint(contorno).convex_hull, _comprimento(centro)
     a, b = dentro

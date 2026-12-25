@@ -1,7 +1,8 @@
 """As chapas, os parafusos e as soldas no «Atualizar pelo Tekla» (TK.5, D-3331). Sem Qt.
 
 A peça solta muda como as outras. A que uma ligação do Estructo criou não muda sozinha: ela sai dos parâmetros da ligação, e a mudança feita no
-Tekla é só listada. O que foi feito no Tekla entra solto, preso aos elementos daqui.
+Tekla é só listada, a não ser na ligação que é um componente do Tekla (`atualizar_componentes`). O que foi feito no Tekla entra solto, preso aos
+elementos daqui.
 """
 from __future__ import annotations
 
@@ -14,10 +15,11 @@ from shapely.geometry import Point, Polygon
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.tekla import atualizar_componentes
 from estructo.tekla import ligacoes as lt
 from estructo.tekla.casar import mudou_no_tekla
 from estructo.tekla.ligacoes import NA_ESPESSURA, TOL, mesma_chapa, mesmos_furos
-from estructo.tekla.marca import iguais
+from estructo.tekla.marca import iguais, marca
 from estructo.tekla.vinculo import chave_da_peca
 
 CAMPOS = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "parafusos_metalicos", "SoldaMetalica": "soldas_metalicas"}
@@ -33,13 +35,20 @@ def comparar(plano, envio: dict) -> None:
     aqui = {(t, x.id): x for t, campo in CAMPOS.items() for x in getattr(plano.e, campo)}
     marcas = {d["id"]: d["marca"] for k in ("parafusos", "soldas") for d in envio.get(k, ())}
     daqui = {(t, i): x for t, i, x, _p in _lidos(plano.daqui)}
-    mudadas: set[str] = set()                                              # ligações daqui com peças mudadas lá
     vistos, trazidos = set(), {}                                           # id lido → id daqui
+    delas = _componentes(plano, aqui, daqui, vistos, trazidos)             # id lido → o componente que é uma ligação daqui
     for tipo, ident, x, origem in _lidos(plano.tekla):
+        par = delas.get(x.id)
+        if par is not None and _segue_a_ligacao(plano, par, tipo, x):
+            continue
         meu = aqui.get((tipo, ident))
         if meu is None:
             vinculo = next((chave_da_peca(i)[0] for d in origem for i in d.get("vinculo") or ()), "")
             meu, ident = aqui.get((tipo, vinculo)), vinculo or ident
+        if meu is not None and par is not None and lm.da_peca(plano.e, meu.id) is par.ligacao:
+            if par.nova is None:
+                continue
+            meu, ident = None, ""                                          # deixa de ser da ligação, que muda, e fica solta aqui
         if meu is None and ident:                                          # enviado ou trazido antes, e apagado aqui
             plano.linhas.append(("Só no Tekla", f"{ROTULO[tipo]} {x.nome}: apagado aqui depois de ligado ao Tekla, e continua lá; não volta"))
             continue
@@ -47,6 +56,8 @@ def comparar(plano, envio: dict) -> None:
             meu = next((y for (t, _i), y in aqui.items() if t == tipo and (t, y.id) not in vistos and _mesmo(tipo, y, x, plano, trazidos)), None)
         if meu is None:
             _criar(plano, tipo, x, origem, trazidos, _Item)
+            if par is not None and x.id in trazidos:
+                par.criados.append(trazidos[x.id])
             continue
         vistos.add((tipo, meu.id))
         trazidos[x.id] = meu.id
@@ -58,7 +69,6 @@ def comparar(plano, envio: dict) -> None:
             continue
         nome = f"{ROTULO[tipo]} {meu.nome}"
         if macro is not None:
-            mudadas.add(macro.id)
             plano.linhas.append(("Não veio", f"{nome}: mudou no Tekla, e aqui sai da ligação {macro.nome}; mude os parâmetros dela se for o caso"))
         elif _mudou_aqui(tipo, origem, plano, marcas):
             # a mudança de lá já foi aceita aqui
@@ -69,7 +79,38 @@ def comparar(plano, envio: dict) -> None:
         else:
             _mudar(plano, tipo, meu, a, x, nome)
     _ausentes(plano, aqui, vistos)
-    _dos_componentes(plano, trazidos, mudadas)
+    _dos_componentes(plano, trazidos)
+
+
+def _componentes(plano, aqui, daqui, vistos, trazidos) -> dict:
+    plano.componentes = atualizar_componentes.parear(plano)
+    lidas = {x.id: (tipo, x, origem) for tipo, _i, x, origem in _lidos(plano.tekla)}
+    delas = {}
+    for par in plano.componentes:
+        delas.update((i, par) for i in par.todas)
+        meu, x = par.ligacao, par.lido.ligacao
+        if meu is not None:
+            vistos |= {k for k in aqui if k[1] in meu.criadas.values()}
+        chapas = par.lido.feito.chapas
+        mesmo_tipo = x is not None and meu is not None and x.tipo == meu.tipo
+        if mesmo_tipo:
+            trazidos.update((i, meu.criadas[k]) for k, i in x.criadas.items() if k in meu.criadas)
+        mesmas = mesmo_tipo and x.criadas.keys() == meu.criadas.keys() and all(
+            (a := daqui.get((lidas[i][0], meu.criadas[k]))) is not None and not _mudou(lidas[i][0], a, *lidas[i][1:], True) for k, i in x.criadas.items())
+        paradas = bool(chapas) and all(d.get("vinculo") and d.get("base") and iguais(marca(d), d["base"]) for q in chapas for d in lidas[q.id][2])
+        atualizar_componentes.comparar(plano, par, mesmas or paradas)
+        vistos |= {("ChapaMetalica", i) for i in par.adotadas.values()}
+        trazidos.update((x.criadas[k], i) for k, i in par.adotadas.items())
+    return delas
+
+
+def _segue_a_ligacao(plano, par, tipo: str, x) -> bool:
+    """A peça do componente que não se compara sozinha: a da ligação e, quando ela fica como estava, todas menos as que já estão soltas aqui."""
+    if par.ligacao is not None and x.id in par.ids and (par.nova is not None or par.igualada):
+        return True
+    if par.ligacao is not None and (par.nova is not None or par.igualada):
+        return False
+    return tipo != "ChapaMetalica" or not atualizar_componentes.soltas(plano, x)
 
 
 def _lidos(r):
@@ -251,18 +292,16 @@ def _criar(plano, tipo: str, x, origem, trazidos, item) -> None:
     plano.linhas.append(("Cria", f"{ROTULO[tipo]} {novo.nome}"))
 
 
-def _dos_componentes(plano, trazidos, mudadas) -> None:
-    """A ligação que um componente do Tekla fez (TK.5b): a nova entra com as peças dela, já criadas; a daqui que mudou lá diz os parâmetros de lá."""
+def _dos_componentes(plano, trazidos) -> None:
+    """A ligação que um componente do Tekla fez (TK.5b): a nova entra com as peças dela, já criadas."""
     novas = {c.id for c in plano.criados}
     nomes = [c.objeto.nome for c in plano.criados if c.tipo == "LigacaoMetalica"]
-    for x in plano.tekla.e.ligacoes_metalicas:
+    ja = {p.guid for p in plano.componentes}
+    for g, x in ((g, c.ligacao) for g, c in plano.tekla.componentes.items() if c.ligacao is not None and g not in ja):
         def aqui(i):
             return trazidos.get(i) or plano.daqui_do_lido(i)
         criadas = {k: aqui(i) for k, i in x.criadas.items()}
-        meu = next((m for i in criadas.values() if i and (m := lm.da_peca(plano.e, i)) is not None), None)
-        if meu is not None:
-            if meu.id in mudadas and meu.tipo == x.tipo:
-                plano.linhas.append(("Não veio", f"ligação {meu.nome}: no Tekla ela tem {_diferentes(meu, x)}"))
+        if any(i and lm.da_peca(plano.e, i) is not None for i in criadas.values()):
             continue
         pecas = [aqui(i) for i in x.pecas]
         if not all(pecas) or not criadas or not all(i in novas for i in criadas.values()):
@@ -276,18 +315,11 @@ def _dos_componentes(plano, trazidos, mudadas) -> None:
             chave = next((k for k, i in criadas.items() if i == c.id), None)
             if chave is not None:
                 c.objeto.nome = f"{nova.nome}.{chave}"
+        plano.ligacoes_novas.append((g, nova.id, x))
         plano.criados.append(cmd.Entrada(nova.id, "LigacaoMetalica", "", len(plano.e.ligacoes_metalicas) + len(nomes) - 1, nova))
         dela = {f"{ROTULO[t]} {q.nome}" for t, campo in CAMPOS.items() for q in getattr(plano.tekla.e, campo) if q.id in x.criadas.values()}
         plano.linhas = [q for q in plano.linhas if not (q[0] == "Cria" and q[1] in dela)]
         plano.linhas.append(("Cria", f"ligação {nova.nome}: {x.tipo.lower()} feita com um componente do Tekla, com {len(criadas)} peça(s)"))
-
-
-def _diferentes(meu, x) -> str:
-    a, b = (lm.conferir(q.tipo, q.parametros) for q in (meu, x))
-    itens = [f"{p.rotulo.lower()} {b[p.chave]}" + (f" (aqui {a[p.chave]})" if a[p.chave] not in (None, "") else "") for p in lm.PARAMETROS[x.tipo]
-             if p.chave in lm.valendo(x.tipo, b) and a[p.chave] != b[p.chave] and b[p.chave] not in (None, "")
-             and not (isinstance(a[p.chave], float) and isinstance(b[p.chave], float) and abs(a[p.chave] - b[p.chave]) < 0.6)]
-    return "; ".join(itens) or "outras medidas"
 
 
 def _ausentes(plano, aqui, vistos) -> None:

@@ -87,6 +87,7 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
 - No Tekla em português o nome interno do componente vem vazio: vale o número, e a comparação das chapas e dos furos confirma o tipo.
 - Alguns componentes afastam a chapa do plano do próprio contorno: o lugar dela vem do centro da peça.
 - A viga chega soldada por partes (alma e cada mesa), e a placa de base costuma ter furos sem parafuso nem chumbador (D-3333).
+- `componente.guid` é o do componente. O registro do edifício liga esse GUID à ligação e guarda os parâmetros lidos (TK.5c); as peças dele podem mudar de GUID.
 - A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).
 - `tools/bench/tekla_componentes.py` põe cada componente entre peças de teste, lê e tira, sem salvar; `tekla_componentes_lidos.py` passa a leitura pela
   importação, sem o Tekla, e diz a ligação que saiu ou o motivo de ficar solta.

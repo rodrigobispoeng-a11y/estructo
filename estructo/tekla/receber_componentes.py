@@ -58,6 +58,19 @@ class Feito:
         return f"{self.nome} ({self.numero})" if self.numero > 0 and self.nome else self.nome or f"componente {self.numero}"
 
 
+@dataclass
+class Lido:
+    """Um componente depois da leitura: a ligação que ele virou, ou por que ficou solto."""
+    feito: Feito
+    ligacao: lm.LigacaoMetalica | None = None
+    motivo: str = ""
+
+
+def registro(ligacao: str, x: lm.LigacaoMetalica) -> dict:
+    """O que o edifício guarda de um componente: a ligação que ele é aqui e os parâmetros lidos, para saber depois o que mudou lá."""
+    return {"ligacao": ligacao, "parametros": lm.conferir(x.tipo, x.parametros)}
+
+
 def do_modelo(r) -> dict[str, Feito]:
     """GUID do componente → o que ele fez."""
     feitos: dict[str, Feito] = {}
@@ -83,14 +96,16 @@ def do_modelo(r) -> dict[str, Feito]:
     return feitos
 
 
-def montar(r, chapas=(), ligacoes=()) -> None:
-    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação, e `ligacoes` dele. O componente que já está lá solto continua solto, para nada entrar em dobro."""
-    feitos = {g: f for g, f in do_modelo(r).items() if not _ja_solto(r, f, chapas, ligacoes)}
+def montar(r, chapas=(), ligacoes=(), conhecidos=()) -> None:
+    """`chapas`: as do edifício aberto, cada uma com True se é de uma ligação, e `ligacoes` dele. O componente que já está lá solto continua solto, para nada entrar em dobro.
+    `conhecidos`: os GUIDs dos componentes que são, ou já foram, ligações dele."""
+    feitos = {g: f for g, f in do_modelo(r).items() if g in conhecidos or not _ja_solto(r, f, chapas, ligacoes)}
     if not feitos:
         return
     prontas, soltas, motivos = Counter(), Counter(), Counter()
     with gl.muitas(r.e, len(feitos)):
-        for f in feitos.values():
+        for g, f in feitos.items():
+            r.componentes[g] = lido = Lido(f)
             certo = equivalente(f.numero, f.nome)
             tipo = certo or pelo_numero(f.numero)
             try:
@@ -102,11 +117,14 @@ def montar(r, chapas=(), ligacoes=()) -> None:
                 try:
                     sobra = _ligar(r, tipo, f)
                 except _NAO as motivo:
+                    lido.motivo = str(motivo)
                     _solta(soltas, motivos, f, certo, motivo)
                     continue
             except _NAO as motivo:
+                lido.motivo = str(motivo)
                 _solta(soltas, motivos, f, certo, motivo)
                 continue
+            lido.ligacao = r.e.ligacoes_metalicas[-1]
             prontas[f"{f.rotulo} → {tipo}" + (f", com {sobra} chapa(s) solta(s)" if sobra else "") + "".join(f"; {n}" for n in f.notas)] += 1
     if prontas:
         r.avisos.append("Ligações feitas com componentes do Tekla, que entraram como ligações do Estructo com os parâmetros: " + _lista(prontas) + ".")

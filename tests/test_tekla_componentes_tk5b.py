@@ -139,7 +139,7 @@ def test_atualizar_traz_a_ligacao_uma_vez_so(g):
     pronto = casar(envio, envio, lido, conhecidas=antes.ponte_tekla["pecas"])
     feitas = set(y.criadas.values())
     assert not feitas & {d["id"].split(":")[0] for k in ("pecas", "parafusos", "soldas") for d in pronto[k]}
-    # mudada no Tekla: diz o que mudou
+    # mudada no Tekla: a ligação daqui acompanha (TK.5c)
     chapa = next(p for p in lido["pecas"] if p.get("componente"))
     for d in [chapa]:
         d["perfil"] = "PL25"
@@ -147,7 +147,7 @@ def test_atualizar_traz_a_ligacao_uma_vez_so(g):
         for q in d["contorno"]:
             q["p"][0] += 3.0
     r = planejar(antes, lido)
-    assert any("ligação CT1: no Tekla ela tem espessura 25.0 (aqui 19.0)" in t for _q, t in r.linhas), r.linhas
+    assert ("Muda", "ligação CT1: espessura 19 mm → 25 mm") in r.linhas, r.linhas
 
 
 # --- como o Tekla 2025 fez (leitura de 25/12/2026, tools/bench/tekla_componentes.py) ---------------------------------------

@@ -10,6 +10,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 from estructo.mef import analise as an
+from estructo.mef import cascas_lote as cl
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
 from estructo.mef import plasticidade as pl
@@ -205,3 +206,21 @@ def test_recusa_o_que_nao_sabe_calcular():
     m.tipo, m.deformacao_plana = mo.PLANO, True
     with pytest.raises(mo.ModeloInvalido, match="deformação plana"):
         nl.calcular(m, "Q", ACO)
+
+
+@pytest.mark.parametrize("tamanho", [0.002, 0.01, 0.05])
+def test_equilibrio_da_bolha_no_patamar_nao_diverge(tamanho):
+    """Sem busca, o Newton da bolha passava do mínimo e devolvia 200 % de deformação plástica num elemento quase sem deformação. Oráculo:
+    a energia é convexa, o mínimo existe, a força da bolha é nula nele e a deformação fica da ordem da imposta."""
+    n, t, fy = 400, 0.0058, 313.6e3
+    xy = np.tile([[0.0, 0], [0.012, 0.001], [0.011, 0.011], [-0.001, 0.009]], (n, 1, 1))
+    um = np.ones(n)
+    lote = cl.Lote(xy, 2e8 * um, 0.3 * um, t * um, 0 * um, 2e8 * um, 0.3 * um, um > 0)
+    casca = pl.CascaPlastica(lote, np.tile(np.eye(3), (n, 1, 1)), np.arange(4 * n).reshape(n, 4), fy * um, 2e5 * um, np.arange(n))
+    a = np.random.default_rng(7)
+    em, eb = a.uniform(-tamanho, tamanho, (n, 4, 3)), a.uniform(-tamanho, tamanho, (n, 4, 3)) / t
+    x = casca._equilibrar_bolha(em, eb)
+    _, _, est, _, r = casca._integrar(em, eb, x, False)
+    escala = fy * t * np.einsum("mg,mgij->mj", casca.w, np.abs(casca.bi))
+    assert (np.abs(r) <= 1e-8 * escala).all()
+    assert est.alfa.max() < 10 * tamanho

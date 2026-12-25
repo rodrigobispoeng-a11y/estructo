@@ -22,7 +22,7 @@ import time
 import numpy as np
 import shiboken6
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
@@ -128,6 +128,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
     areaEscolhida = Signal(object, bool)     # fatia 4 (28/11/2026): chaves pegas pela área e se é Ctrl (soma)
+    menuPedido3d = Signal(object, object, str)   # R.15: botão direito num elemento: esta vista, posição global, elemento
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     caixaLivreCriada = Signal()              # 28/11/2026: os 2 cliques da caixa de corte livre criaram a caixa
@@ -829,8 +830,21 @@ class Vista3D(PlanosDeCorte, QWidget):
         estilo.AddObserver("StartInteractionEvent", lambda _o, _e: self._camera_andando())
         estilo.AddObserver("MiddleButtonPressEvent", meio_aperta)
         estilo.AddObserver("MiddleButtonReleaseEvent", meio_solta)
-        estilo.AddObserver("RightButtonPressEvent", lambda _o, _e: estilo.StartPan())
-        estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
+
+        def direito_aperta(_obj, _evento):
+            self._direito_em = interator.GetEventPosition()
+            estilo.StartPan()
+
+        def direito_solta(_obj, _evento):
+            estilo.EndPan()
+            antes, self._direito_em = self._direito_em, None
+            x, y = interator.GetEventPosition()
+            if antes is not None and max(abs(x - antes[0]), abs(y - antes[1])) <= TOLERANCIA_CLIQUE:
+                self.pedir_menu(x, y)               # R.15: parado é menu; arrastado continua o panorama
+            self._camera_mudou()
+        estilo.AddObserver("RightButtonPressEvent", direito_aperta)
+        estilo.AddObserver("RightButtonReleaseEvent", direito_solta)
+
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
             if self._texto_em_edicao is not None:        # 05/12/2026: clicar na vista confirma o texto em edição
@@ -1262,6 +1276,25 @@ class Vista3D(PlanosDeCorte, QWidget):
             self._ultimo_clique = None
             self.duploCliqueVazio.emit()
         return elemento or ""
+
+    _direito_em = None
+
+    def pedir_menu(self, x: int, y: int) -> str:
+        """R.15: botão direito parado num elemento (pixel do VTK): ele fica escolhido, se ainda não estava, e o menu é pedido
+        (`menuPedido3d`). Medindo, marcando ou no vazio, nada. Devolve o elemento ("" = nada)."""
+        if self._outro_modo_ligado() or self.modo_marcacao is not None or self.corte_pela_face or not self.cena.tem_conteudo:
+            return ""
+        chave = self.escolher_no_pixel(x, y)
+        if not chave:
+            return ""
+        elemento = elemento_da_chave(chave)
+        if elemento not in {elemento_da_chave(k) for k in self.cena.selecao}:
+            self.elementoClicado.emit(chave, False)
+        k = self.devicePixelRatioF()
+        altura = self.renderer.janela.GetSize()[1]
+        area = self.interator if isinstance(self.interator, QWidget) else self
+        self.menuPedido3d.emit(self, area.mapToGlobal(QPoint(round(x / k), round((altura - 1 - y) / k))), elemento)
+        return elemento
 
     def escolher_no_pixel(self, x: int, y: int) -> str | None:
         """O que o clique escolhe no pixel: a peça (a ocorrência daquele pavimento, como um objeto do IFC no Trimble)
@@ -1815,7 +1848,6 @@ class Vista3D(PlanosDeCorte, QWidget):
     def editar_texto_marcacao(self, m: Marcacao) -> bool:
         """Abre a caixa de edição por cima das letras da marcação Texto `m`, com o texto atual escolhido (digitar
         troca tudo). Enter ou clicar fora confirma; Esc cancela. Outros tipos: False."""
-        from PySide6.QtCore import QPoint
         from estructo_ui.vista3d import marcacoes as mk
         c = self.camada_marcacoes
         if c is None or m not in c.marcacoes or m.tipo != "Texto" or len(m.pontos) != 2:

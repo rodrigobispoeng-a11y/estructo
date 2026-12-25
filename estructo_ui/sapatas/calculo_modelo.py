@@ -21,7 +21,7 @@ from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.sapatas import calculo as sk
 from estructo.fundacoes.sapatas import cargas as sc
 from estructo.fundacoes.sapatas import central as cs
-from estructo_ui.blocos.calculo_modelo import CASOS, COLUNAS
+from estructo_ui.blocos.calculo_modelo import CASOS, COLUNAS, TEXTO_SIMULAR
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, SEM_RESULTADO, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo,
     SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
@@ -117,8 +117,10 @@ class JanelaSapataDoModelo(QWidget):
         self.tabela.itemChanged.connect(lambda *_: self.marcar_desatualizado())
         nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y. O peso próprio da "
                       f"sapata (γc = {un.formatar_numero(gama_c, 1)} kN/m³) e o reaterro (γ = "
-                      f"{un.formatar_numero(gama_reaterro, 1)} kN/m³) entram no cálculo; os esforços do "
-                      "processamento do edifício entram aqui quando ele os entregar.")
+                      f"{un.formatar_numero(gama_reaterro, 1)} kN/m³) entram no cálculo.")
+        self.nota = nota
+        self.painel_verificacao = None                # R.15: o resultado da sapata do modelo que abriu a calculadora
+        self._processada = None
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         self.secao_esforcos = SecaoRecolhivel(
@@ -180,7 +182,7 @@ class JanelaSapataDoModelo(QWidget):
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
         if not embutida:
-            cab_ = CabecalhoFerramenta(f"Sapata {sapata.nome} — cálculo")
+            cab_ = self._cabecalho = CabecalhoFerramenta(f"Sapata {sapata.nome} — cálculo")
             cab_.adicionar_acao(self.centrar_bt)
             cab_.adicionar_acao(self.calcular_bt)
             raiz.addWidget(cab_)
@@ -188,7 +190,9 @@ class JanelaSapataDoModelo(QWidget):
             cc = QVBoxLayout(corpo)
             cc.setContentsMargins(12, 10, 12, 10)
             cc.setSpacing(10)
-            cc.addWidget(FaixaInfo("Sapata do modelo · esforços informados por caso, combinações geradas no cálculo"))
+            self.faixa_info = FaixaInfo("Sapata do modelo · esforços informados por caso, combinações geradas no cálculo")
+            self._corpo = cc
+            cc.addWidget(self.faixa_info)
             entrada = QWidget()
             col = QVBoxLayout(entrada)
             col.setContentsMargins(0, 0, 6, 0)
@@ -202,7 +206,7 @@ class JanelaSapataDoModelo(QWidget):
             rolagem.setWidgetResizable(True)
             rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
             rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            divisor = QSplitter()
+            divisor = self._divisor = QSplitter()
             divisor.addWidget(rolagem)
             divisor.addWidget(self.painel_resultado)
             divisor.setStretchFactor(1, 1)
@@ -213,6 +217,30 @@ class JanelaSapataDoModelo(QWidget):
             aplicar_estilo(self)
         if esforcos:
             self.calcular()
+
+    def mostrar_elemento(self, verificacao, processada, modelo_mudou: bool = False) -> None:
+        """R.15: abre com o resultado do processamento do edifício (`SapataProcessada`): os esforços das combinações no alto
+        e as verificações dele. Sem esforço digitado na tabela, Calcular repete o cálculo com essas combinações."""
+        from estructo_ui.janelas.painel_verificacao import PainelVerificacao, por_painel
+        self._processada = processada
+        por_painel(self, self._corpo, PainelVerificacao(verificacao, TEXTO_SIMULAR, modelo_mudou), self.faixa_info,
+                   self._divisor, self._cabecalho)
+        self.resultado = processada.resultado
+        self._mostrar(processada.resultado)
+        if not processada.resultado.erro:
+            self.faixa_estado.definir(ATUALIZADO, "Resultado do último processamento do edifício.",
+                                      nao_atende=verificacao.ok is False)
+
+    def _combinacoes(self) -> tuple[list, list]:
+        """(combinações da sapata, avisos): as geradas dos esforços por caso ou, com a tabela zerada numa sapata aberta pelo
+        resultado dela, as do processamento do edifício."""
+        casos = self.casos()
+        if not casos:
+            if self._processada is None:
+                raise ValueError("informe os esforços de ao menos um caso de carga")
+            return list(self._processada.combinacoes), []
+        combs, avisos = cg.gerar(casos, self.coef, finalidades=(cg.ELU, cg.CARACTERISTICA))
+        return sc.combinacoes_dos_casos(combs, casos), avisos
 
     def marcar_desatualizado(self) -> None:
         """Entrada mudou depois do cálculo: o resultado fica na tela, marcado como anterior (nunca como atual)."""
@@ -244,10 +272,7 @@ class JanelaSapataDoModelo(QWidget):
 
     def calcular(self) -> bool:
         try:
-            casos = self.casos()
-            if not casos:
-                raise ValueError("informe os esforços de ao menos um caso de carga")
-            combs, avisos = cg.gerar(casos, self.coef, finalidades=(cg.ELU, cg.CARACTERISTICA))
+            combs, avisos = self._combinacoes()
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             if self.resultado is not None:
@@ -258,7 +283,7 @@ class JanelaSapataDoModelo(QWidget):
         self.erro.setText("\n".join(f"⚠ {a}" for a in avisos))
         # revisão de 23/11/2026 (item 1 da fila de otimização): pelo motor do SapataCalc, o mesmo do processamento
         # global e do detalhe (antes a isolada caía no porte P.6i3d e podia mostrar outra armadura)
-        r = sk.calcular_sapata(self.edificio, self.pavimento_id, self.sapata, sc.combinacoes_dos_casos(combs, casos),
+        r = sk.calcular_sapata(self.edificio, self.pavimento_id, self.sapata, combs,
                                self.gama_c, self.gama_reaterro, pelo_motor=True, modelo_contato=self.modelo_contato,
                                flexao_tqs=self.flexao_tqs)
         self.resultado = r
@@ -268,11 +293,7 @@ class JanelaSapataDoModelo(QWidget):
 
     def cargas_da_resultante(self) -> dict:
         """{id do pilar: N (kN)} da combinação característica de maior N total, gerada dos esforços da tabela."""
-        casos = self.casos()
-        if not casos:
-            raise ValueError("informe os esforços de ao menos um caso de carga")
-        combs, _avisos = cg.gerar(casos, self.coef, finalidades=(cg.CARACTERISTICA,))
-        combs = sc.combinacoes_dos_casos(combs, casos)
+        combs = [c for c in self._combinacoes()[0] if c.finalidade == cg.CARACTERISTICA]
         if not combs:
             raise ValueError("sem combinação característica com esses esforços")
         maior = max(combs, key=lambda c: sum(e.N for e in c.esforcos.values()))

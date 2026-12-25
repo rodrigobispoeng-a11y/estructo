@@ -77,7 +77,8 @@ def test_placa_espessa_igual_a_do_sap2000(k):
     assert np.abs(np.concatenate([s, q], axis=2)[0] - ESPESSA["esf"][k]).max() <= 1e-9 * np.abs(ESPESSA["esf"][k]).max()
 
 
-def test_apoio_elastico_em_lote_igual_ao_do_solver():
+def test_apoio_elastico_em_lote_nos_nos():
+    """Nos nós, como o SAP2000 (D-2658): em cada nó, a soma da linha da matriz consistente do solver."""
     x = np.array([[0, 0, 0], [1.1, 0.1, 0], [1.3, 0.9, 0], [-0.1, 1.0, 0]], float)
     um = np.ones(1)
 
@@ -86,7 +87,9 @@ def test_apoio_elastico_em_lote_igual_ao_do_solver():
         loc = ca._Local(ca.Casca((0, 1, 2, 3), 3e7, 0.2, 0.15, kv=kv), x)
         return lote.rigidez()[0], loc.t.T @ loc.k @ loc.t
     (meu, kc), (com, ck) = k(0.0), k(5e6)
-    assert np.allclose(com - meu, ck - kc, rtol=0, atol=1e-7 * np.abs(kc).max())
+    w, solo = 6 * np.arange(4) + 2, np.zeros((24, 24))
+    solo[w, w] = (ck - kc)[np.ix_(w, w)].sum(axis=1)
+    assert np.allclose(com - meu, solo, rtol=0, atol=1e-7 * np.abs(kc).max())
 
 
 @pytest.mark.parametrize("fina", (True, False))

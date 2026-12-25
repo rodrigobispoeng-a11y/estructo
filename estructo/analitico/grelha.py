@@ -2554,13 +2554,18 @@ class _Gerador:
             return memo[(direcao, c)]
         k = 0 if direcao == "y" else 1
         saida = memo[(direcao, c)] = set()
-        na_borda = self.p("grelha_nervurada_linha_na_viga_de_borda") >= 0.5       # D-2937: o TQS V22 não a tem
+        na_borda = self._linha_na_viga_de_borda()       # D-2937: no Modelo VI o TQS não a tem
         for _v, r, eixo, fx in self.faixas:
             for (a, b), poli in zip([(a, b) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL], fx):
                 if abs(a[k] - b[k]) <= pg.TOL and abs(c - a[k]) < float(r.b) / 2 - pg.TOL \
                         and (na_borda or not self._viga_na_borda(a, b, float(r.b))):
                     saida.add(id(poli))
         return saida
+
+    def _linha_na_viga_de_borda(self) -> bool:
+        """D-2937: a linha corre dentro da viga sem laje do outro lado: no TQS, no Modelo IV sim e no VI não."""
+        modo = self.p("grelha_nervurada_linha_na_viga_de_borda")
+        return modo >= (1.5 if self.ed.modelo_estrutural == "VI" else 0.5)
 
     def _viga_na_borda(self, a, b, largura: float) -> bool:
         """D-2937: na maior parte de um dos lados do trecho a–b da viga não há laje nenhuma deste nível."""
@@ -3105,7 +3110,7 @@ class _Gerador:
                 return False
             pontas[d] = min(faces), max(faces)
         lajes = [contorno, *(x.contorno for x in self.pav.lajes if len(x.contorno) >= 3)]
-        na_borda = self.p("grelha_nervurada_linha_na_viga_de_borda") >= 0.5       # D-2937: a viga do poço sem a linha é do V22
+        na_borda = self._linha_na_viga_de_borda()       # D-2937: a viga do poço sem a linha é do Modelo VI
         tiras = pb.tiras(pontas, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, cubetas, furos, contorno, apoio,
                          [f for f in vazios if not any(f is g for g in furos)],
                          lambda p: not na_borda and all(pg.ponto_no_poligono(p, f) == pg.FORA for f in lajes))

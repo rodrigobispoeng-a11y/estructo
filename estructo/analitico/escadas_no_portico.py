@@ -1,6 +1,6 @@
 """VI.11f6 (D-2936): os lances e o patamar da escada como lajes inclinadas dentro do pórtico em Modelo VI, como o TQS. Sem Qt.
 
-No FOR00nnMSE.GRE da OBRA-7 (TQS V22) e da OBRA-8 (V26) o lance é uma laje inclinada com a malha de 35 cm: as linhas do lance e as transversais
+Nos FOR00nnMSE.GRE da OBRA-7 e da OBRA-8 (TQS V22; no V26 ainda não lido) o lance é uma laje inclinada com a malha de 35 cm: as linhas do lance e as transversais
 nas mesmas coordenadas da malha das lajes, mais uma faixa de 1/20 da malha em cada borda livre; as barras chegam aos nós da
 laje ou da viga na ponta e, no meio da subida, aos nós do patamar, que não tem outro apoio. O peso e as cargas ficam nas barras
 da própria escada, e o empuxo sai da análise do pórtico. Área ÷ 10 (o divisor vale para os lances e os patamares, não para as
@@ -297,7 +297,7 @@ class _Malha:
         return ident
 
     def ponta(self, p: Peca, k: int, t: float, borda: bool) -> str:
-        """O nó da linha `t` na ponta `k`: o do patamar, o da viga ou o da laje. A borda fica no nó do apoio que cai no mesmo ponto; sem
+        """O nó da linha `t` na ponta `k`: o do patamar, o da viga ou o da laje. A borda fica no nó da laje do apoio que cai no mesmo ponto; sem
         ele fica solta, como no TQS."""
         q = p.ponto(p.s[k], t)
         d, perto = min(((math.dist(q[:2], x[:2]) if abs(q[2] - x[2]) <= ae.TOL_PATAMAR_Z else math.inf, i) for i, x in self.nos.items()),

@@ -640,12 +640,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico (Modelo VI): lances lisos e patamares sem outro apoio como lajes inclinadas no pórtico (1 sim, "
                       "como o TQS; 0 só como carga nas pontas, D-114 e D-3006)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (D-2936: FOR0014MSE.GRE do TQS V22, OBRA-7, e os do V26, OBRA-8)", ("escritório", "edifício"), _GLOBAL),
+                      "critério de modelo (D-2936: FOR0014MSE.GRE da OBRA-7 e os da OBRA-8, TQS V22)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_vi_escadas_divisor_axial",
                       "Pórtico (Modelo VI): divisor da área das barras dos lances e patamares de escada",
                       "Pórtico espacial", 10.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (D-2936: área das barras de 0,35 × 0,12 e 0,35 × 0,14 no FOR0014MSE.GRE do TQS "
-                      "V22, OBRA-7, e 0,35 × 0,15 no FOR0008MSE.GRE do V26, OBRA-8)", ("escritório", "edifício"), _GLOBAL),
+                      "V22, OBRA-7, e 0,35 × 0,15 no FOR0008MSE.GRE da OBRA-8, também V22)", ("escritório", "edifício"), _GLOBAL),
     # D-2440 (VI.11d2f, 21/12/2026): vigas de transição no Modelo VI ligadas ao nó do superelemento, como o TQS
     DefinicaoCriterio("portico_vi_transicao_no_do_superelemento",
                       "Pórtico (Modelo VI): a viga de transição (pilar nascendo no vão ou na ponta) chega ao pilar pelo "
@@ -1594,8 +1594,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "critério de modelo (VI.11f3, D-2934)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_nervurada_linha_na_viga_de_borda", "Grelha: na nervurada bidirecional, a linha da laje que cai dentro da "
-                      "largura de uma viga paralela sem laje do outro lado corre por dentro dela (1 = como o TQS V26, padrão; "
-                      "0 = só a viga, como o TQS V22)", "Modelo de grelha", 1.0, 0.0, 1.0,
+                      "largura de uma viga paralela sem laje do outro lado corre por dentro dela (1 = só no Modelo IV, como o TQS, "
+                      "padrão; 2 = também no Modelo VI; 0 = só a viga)", "Modelo de grelha", 1.0, 0.0, 2.0,
                       "adimensional", "critério de modelo (VI.11f6, D-2937; D-2121)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",

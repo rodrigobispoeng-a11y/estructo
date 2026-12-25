@@ -349,6 +349,25 @@ class _Obra:
         return fb.lg.perna_minima(min(t, pf.perfil(peca.perfil).tf))
 
 
+def _eixos(edificio, f: fb.Fabricacao) -> list[tuple]:
+    """Os eixos retos do edifício; sem eles, os alinhamentos dos pilares: números na direção de x, letras na de y."""
+    saida = []
+    for e in edificio.eixos:
+        if len(e.pontos) == 2 and math.dist(*e.pontos) > 0.1:
+            (x0, y0), (x1, y1) = e.pontos
+            n = math.dist(*e.pontos)
+            saida.append((e.nome, (x0, y0), ((x1 - x0) / n, (y1 - y0) / n)))
+    if saida:
+        return saida
+    centros = [x.origem[0] for m in f.pilares for x in m.pecas] or \
+        [p for m in f.vigas for x in m.pecas for p in (x.ponto(x.s0, 0, 0), x.ponto(x.s1, 0, 0))]
+    for k, direcao in ((0, (0.0, 1.0)), (1, (1.0, 0.0))):
+        for n, v in enumerate(_unicos((c[k] / 1000 for c in centros), 0.10)):
+            nome = str(n + 1) if k == 0 else letra(n)
+            saida.append((nome, (v, 0.0) if k == 0 else (0.0, v), direcao))
+    return saida
+
+
 def _documento(f: _Folha, nome: str, folha: str, ordem: int, **dados) -> dd.DocumentoDesenho:
     from estructo.aplicacoes import trelicada_desenho as td
     doc = dd.DocumentoDesenho(tipo=TIPO, nome=nome, escala=f.escala, niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS], objetos=list(f.objetos))

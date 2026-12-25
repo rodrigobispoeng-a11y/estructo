@@ -156,11 +156,13 @@ def titulo_da_continuacao(titulo: str, n: int) -> str:
 def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20):
     """`_puxar_com_continuacao` em ordem crescente; nas folhas de vigas, também preenchendo os vãos fora de ordem, que
     fica só quando poupa folha (D-1546, hipótese; OBRA-1 Superior: 3 folhas → 2, como a entrega)."""
-    r = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas)
-    folha = next(f for f in edificio.folhas if f.id == folha_id)
-    if not r.novas or not _preenche_vaos(folha):
-        return r
-    r2 = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas, preencher_vaos=True)
+    from estructo.desenho import folha as fl
+    with fl.memoria():          # MET.22d: a caixa de cada documento uma vez, e não a cada folha de continuação tentada
+        r = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas)
+        folha = next(f for f in edificio.folhas if f.id == folha_id)
+        if not r.novas or not _preenche_vaos(folha):
+            return r
+        r2 = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas, preencher_vaos=True)
     return r2 if (len(r2.novas), len(r2.nao_couberam)) < (len(r.novas), len(r.nao_couberam)) else r
 
 

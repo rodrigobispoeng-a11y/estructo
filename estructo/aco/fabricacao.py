@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 from estructo.aco import ligacoes as lg
+from estructo.aco import pecas_exatas as px
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
@@ -245,6 +246,12 @@ class Marca:
     def quantidade(self) -> int:
         return len(self.pecas)
 
+    @property
+    def elementos(self) -> list[str]:
+        """Os ids, no modelo, de tudo o que esta marca cobre: a viga, o pilar ou a barra de cada peça; na treliça, todas as barras."""
+        ids = [i for p in self.pecas for i in ([b.id for _k, b in p.barras] if isinstance(p, Trelica) else [p.elemento_id])]
+        return list(dict.fromkeys(i for i in ids if i))
+
 
 @dataclass(frozen=True)
 class Ligacao:
@@ -279,6 +286,7 @@ class Fabricacao:
     ligacoes: list[Ligacao] = field(default_factory=list)
     detalhes: dict[tuple, int] = field(default_factory=dict)                  # forma da ligação → número do detalhe
     bases: dict[tuple, int] = field(default_factory=dict)                     # forma da base → número
+    avulsas: Counter = field(default_factory=Counter)                         # das já detalhadas: chapa solta → quantidade
     avisos: list[str] = field(default_factory=list)
 
     @property
@@ -290,7 +298,7 @@ class Fabricacao:
 
     @property
     def peso(self) -> float:
-        avulsas = sum(c.peso * n for c, n in self.quantas.items() if c.prefixo == ARRUELA)
+        avulsas = sum(c.peso * n for c, n in self.quantas.items() if c.prefixo == ARRUELA) + sum(c.peso * n for c, n in self.avulsas.items())
         return sum(m.peca.peso * m.quantidade for m in self.marcas) + avulsas
 
 
@@ -489,6 +497,7 @@ class _Montador:
         self.oblicuas: list[str] = []
         self.sem_ligacao: list[str] = []
         self.sem_topo: list[str] = []
+        self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
 
     def aco(self, perfil: str) -> str:
         return _aco_do_perfil(self.e, self.criterios, perfil)
@@ -499,11 +508,11 @@ class _Montador:
         fora, inclinados = [], []
         for p in self.e.pilares:
             if not p.lances or not all(lc.perfil in pf.catalogo() for lc in p.lances):
-                fora += [p.nome] if any(lc.perfil for lc in p.lances) else []
+                fora += [p.nome] if any(lc.perfil for lc in p.lances) and p.id not in self.cobertos else []
                 continue
             prismas = solidos_do_pilar(self.e, p)
             if not prismas or not all(isinstance(x, PilarDeAco) for x in prismas):
-                inclinados.append(p.nome)
+                inclinados += [p.nome] if p.id not in self.cobertos else []
                 continue
             c, s = math.cos(p.angulo), math.sin(p.angulo)
             ex, ey = (c, s, 0.0), (-s, c, 0.0)
@@ -527,7 +536,7 @@ class _Montador:
             for v in pav.vigas:
                 for prisma, a, b, d in _retas_da_viga(por_viga.get(v.id, ()), v):
                     if a is None:
-                        tortas.append(v.nome)
+                        tortas += [v.nome] if v.id not in self.cobertos else []
                         continue
                     h = _p(v.perfil).h
                     q = _Quadro((a[0], a[1], a[2] - h / 2), (*d, 0.0), (-d[1], d[0], 0.0), (0.0, 0.0, 1.0), v.perfil)
@@ -561,7 +570,7 @@ class _Montador:
         por_id = {v.id: v for pav in self.e.pavimentos for v in pav.vigas}
         prontas = []
         for i, lista in self.vigas.items():
-            prontas += [(por_id[i], q, L, {}) for q, L, _prisma in lista]
+            prontas += [(por_id[i], q, L, {}) for q, L, _prisma in lista if i not in self.cobertos]
         # primeiro as que chegam às mesas: os enrijecedores delas dizem o que ainda cabe na alma do pilar
         for na_alma in (False, True):
             for viga, q, L, recuo in prontas:
@@ -830,14 +839,18 @@ class _Montador:
     def montar(self) -> Fabricacao:
         self.prontos: list[Conjunto] = []
         self.trelicas: list[Trelica] = []
-        self.ler_pilares()
-        self.ler_vigas()
-        self.ligar()
-        self.montar_pilares()
+        todos = {p.id for p in self.e.pilares} | {v.id for pav in self.e.pavimentos for v in pav.vigas}
+        if todos - self.cobertos:                          # com tudo já detalhado, nada a montar pelos critérios
+            self.ler_pilares()
+            self.ler_vigas()
+            self.ligar()
+            self.montar_pilares()
+        self.prontos = [x for x in self.prontos if x.elemento_id not in self.cobertos]
         self.montar_barras()
         f = self.f
+        usadas = {g[0] for g in self.grupos}
         for alvo, elemento, prefixo in ((f.pilares, PILAR, "PL"), (f.vigas, VIGA, "VG")):
-            alvo += _marcar([x for x in self.prontos if x.elemento == elemento], lambda _x, p=prefixo: p)
+            alvo += _marcar([x for x in self.prontos if x.elemento == elemento], lambda _x, p=prefixo: p, usadas)
         f.barras += _marcar([x for x in self.prontos if x.elemento == BARRA], lambda x: PREFIXO_DA_FUNCAO.get(x.funcao, "BR"))
         f.trelicas += _marcar(self.trelicas, lambda x: PREFIXO_DO_CONJUNTO[x.tipo])
         ordem = {p: k for k, p in enumerate((BASE, DE_TOPO, DE_LIGACAO, ENRIJECEDOR, ARRUELA))}
@@ -854,16 +867,38 @@ class _Montador:
         for c in sorted(f.quantas, key=lambda c: (ordem[c.prefixo], -c.t, -c.largura * c.altura, c.furos)):
             numeros[c.prefixo] += 1
             f.chapas[c] = f"{c.prefixo}{numeros[c.prefixo]}"
+        self._juntar_as_exatas()
         for x in f.ligacoes:
             f.detalhes.setdefault(x.forma, len(f.detalhes) + 1)
         f.avisos = list(dict.fromkeys(f.avisos))
-        if f.barras or f.trelicas:
+        if f.trelicas or any(m.peca.eixo_a_eixo for m in f.barras):
             f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
                             "suportes das terças.")
         if f.ligacoes or f.bases:
             f.avisos.append("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação "
                             "metálica» antes de fabricar.")
         return f
+
+    def _juntar_as_exatas(self) -> None:
+        """As já detalhadas na frente, com as marcas e as chapas do detalhamento delas."""
+        f, novas = self.f, {"Pilar": [], "Viga": []}
+        marcas = set(f.chapas.values())
+        for marca, elemento, g, pecas in self.grupos:
+            novas.get(elemento, f.barras).append(Marca(marca, pecas[0], pecas))
+            for _p, c in g.chapas:
+                f.quantas[c] += len(pecas)
+        f.pilares[:0], f.vigas[:0] = novas["Pilar"], novas["Viga"]
+        f.quantas.update(self.avulsas)
+        f.avulsas = self.avulsas
+        for c in f.quantas:
+            if c not in f.chapas:
+                marca, k = c.marca, 1
+                while marca in marcas:                     # a mesma marca com outra forma
+                    marca, k = f"{c.marca}-{chr(65 + k)}", k + 1
+                marcas.add(marca)
+                f.chapas[c] = marca
+        f.chapas = dict(sorted(f.chapas.items(), key=lambda i: _ordem_da_marca(i[1]))) if self.grupos else f.chapas
+        f.parafusos.update(self.dos_nos)
 
     def _arruela(self) -> Chapa:
         d, furo, _x = PARAFUSOS[self.r.chumbador]
@@ -883,7 +918,12 @@ class _Montador:
 CHUMBADOR = "ASTM A36"
 
 
-def _marcar(pecas: list, prefixo) -> list[Marca]:
+def _ordem_da_marca(marca: str) -> tuple:
+    letras = marca.rstrip("0123456789")
+    return letras, int(marca[len(letras):] or 0), marca
+
+
+def _marcar(pecas: list, prefixo, usadas=frozenset()) -> list[Marca]:
     grupos: dict[tuple, list] = {}
     for x in pecas:
         grupos.setdefault((prefixo(x), x.forma), []).append(x)
@@ -891,6 +931,8 @@ def _marcar(pecas: list, prefixo) -> list[Marca]:
     saida = []
     for (p, _forma), xs in grupos.items():
         numeros[p] += 1
+        while f"{p}{numeros[p]}" in usadas:
+            numeros[p] += 1
         saida.append(Marca(f"{p}{numeros[p]}", xs[0], xs))
     return saida
 

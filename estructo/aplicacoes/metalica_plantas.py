@@ -277,6 +277,47 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     return _documento(f, f"Planta de montagem das vigas - {n.nome}", MONTAGEM, ordem, pavimento_nome=n.nome)
 
 
+def cobertura(o, cena: mc.Cena, ordem: int):
+    """As barras em qualquer posição (terças, contraventamentos, vigas de cobertura e tesouras) vistas por cima, com os pilares embaixo."""
+    from estructo.aco import fabricacao as fb
+    barras = [p for p in cena.pecas if p.elemento in (fb.BARRA, fb.TRELICA) and _em_planta(p) > 500 and not _de_parede(p)]
+    if not barras:
+        return None
+    xs = [q[:2] / 1000 for p in barras for q in p.caixa] + [p.T[:2] / 1000 for p in cena.pilares]
+    (x0, y0), (x1, y1) = np.min(xs, 0), np.max(xs, 0)
+    f = _Folha(_escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65)))
+    f.em(0.0, 0.0)
+    oc = mv.Ocupado()
+    ls = mv.linhas(f, [*(c for p in barras for c in p.corpos), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
+    ls = mv.sem_coladas(ls, 0.3 * f.escala, True)
+    mv.desenhar(f, ls)
+    for a in ls:
+        oc.reta(f.p(a.a), f.p(a.b))
+    exs, eys = mv.ortogonais(o.eixos)
+    caixa = (float(x0), float(y0), float(x1), float(y1))
+    mv.eixos(f, o.eixos, caixa, (27.0 * f.mm,) * 4, oc)
+    cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc)
+    for p in sorted(barras, key=lambda p: (p.elemento != fb.TRELICA, _em_planta(p))):
+        a, b = (q[:2] / 1000 for q in p.pontas)
+        # a largura em planta, para a marca ficar ao lado dela
+        q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
+        marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
+    bx0, by0, *_ = f.caixa()
+    mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
+    return _documento(f, "Planta da cobertura", MONTAGEM, ordem)
+
+
+def _em_planta(p: mc.Peca) -> float:
+    a, b = p.pontas
+    return float(np.linalg.norm((b - a)[:2]))
+
+
+def _de_parede(p: mc.Peca) -> bool:
+    """O contraventamento vertical: sobe mais do que uma cobertura e sai na elevação."""
+    a, b = p.pontas
+    return abs(b[2] - a[2]) > 0.6 * _em_planta(p)
+
+
 def _para_dentro(a, b, centro) -> float:
     """O lado de baixo do texto, a não ser que a peça esteja em pé: aí, o de dentro."""
     d = b - a

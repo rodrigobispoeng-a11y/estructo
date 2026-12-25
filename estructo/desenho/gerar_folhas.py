@@ -324,7 +324,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
                         edificio.folhas.append(folha)
                         novas.append(folha)
-                    p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
+                    p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios, len(docs) if categoria == METALICAS else 0)
                     for d, erro in fora:
                         # 07/12/2026 (emissão real, OBRA-7: «P404 N1: marca repetida no elemento» no
                         # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
@@ -634,15 +634,16 @@ def _no_menor_formato(edificio, folha, docs, p, conteudo, criterios):
     return p
 
 
-def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
+def _puxar_sem_os_que_falham(edificio, folha, docs, criterios, max_folhas: int = 0):
     """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe que o `ValueError` da montagem nomeia («P404 N1:
     marca repetida no elemento», `_detalhes_do_erro`) sai do grupo e a montagem se refaz com os outros; erro que não
-    diz o detalhe tira o grupo todo. Sem nenhum que monte, (None, fora)."""
+    diz o detalhe tira o grupo todo. Sem nenhum que monte, (None, fora). `max_folhas`: o limite das folhas de continuação quando
+    passa das 20 de sempre (MET.22d: a obra metálica com uma centena de conjuntos)."""
     from estructo.desenho import arvore_detalhes as ad
     fora = []
     while docs:
         try:
-            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios), fora
+            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios, max(20, max_folhas)), fora
         except ValueError as erro:
             ruins = _detalhes_do_erro(erro, docs) or list(docs)
             fora += [(d, str(erro)) for d in ruins]

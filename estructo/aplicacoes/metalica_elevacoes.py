@@ -480,7 +480,7 @@ def _elevacao(o, cena, nomes, pl: Plano, ordem: int):
     _cotas_de_cima(f, cena, pl, zt, zp)
     _niveis(f, pl, o.edificio, u0, zp)
     nome = f"ELEVAÇÃO DO EIXO {nomes[0]}" if len(nomes) == 1 else f"ELEVAÇÃO DOS EIXOS {', '.join(nomes[:-1])} E {nomes[-1]}"
-    mv.titulo(f, nome, (f.p((u0, 0))[0], f.p((0, fundo - zp))[1] - 9.0 * f.mm))
+    mv.titulo(f, nome, (f.p((u0, 0))[0], f.p((0, fundo - zp))[1] - 14.0 * f.mm))
     x0, y0, x1, _y1 = f.caixa()
     if cena.prefixo and ordem == 100:
         w = (_largura(f"* = {cena.prefixo}", 2.5) + 8) * f.mm

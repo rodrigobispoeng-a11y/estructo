@@ -145,7 +145,7 @@ def _dentro(face, b: mc.Parafuso) -> bool:
 def parafuso(f: _Folha, b: mc.Parafuso, centro, direita, cima, simples: bool = False) -> None:
     """De lado: cabeça, arruela, haste e porca; de frente: a porca sextavada com a arruela e a haste."""
     direita, cima = np.asarray(direita, float), np.asarray(cima, float)
-    para = np.cross(direita, cima)
+    np.cross(direita, cima)
     p = np.array([(b.p - centro) @ direita, (b.p - centro) @ cima])
     d = np.array([b.d @ direita, b.d @ cima])
     n, ø = float(np.linalg.norm(d)), b.ø
@@ -211,8 +211,8 @@ def barra(f: _Folha, pts, d: float, cheia: bool = True, nivel: int = N_CHUMBADOR
 
 
 # --- concreto -----------------------------------------------------------------------------------------------------------
-def hachura(f: _Folha, contorno, padrao: str = "Concreto", escala: float = 1.0, furos=()) -> None:
-    """O concreto, com o contorno. `furos`: os vazios, que entram no contorno por uma linha de ligação."""
+def hachura(f: _Folha, contorno, padrao: str = "Concreto", escala: float = 1.0, furos=(), nivel: int = N_CONCRETO) -> None:
+    """O concreto (ou o perfil cortado), com o contorno. `furos`: os vazios, que entram no contorno por uma linha de ligação."""
     pts = list(contorno)
     for furo in furos:
         k = min(range(len(pts)), key=lambda i: math.dist(pts[i], furo[0]))
@@ -221,10 +221,10 @@ def hachura(f: _Folha, contorno, padrao: str = "Concreto", escala: float = 1.0, 
         if _sentido(volta) == _sentido(pts):
             volta = volta[::-1]
         pts = [*pts[:k + 1], *volta, *pts[k:]]
-    f.objetos.append(dd.ObjetoDesenho(nivel=N_CONCRETO, anotacao=DesenhoPlanta(
+    f.objetos.append(dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(
         tipo="Hachura", pontos=[f.p(q) for q in pts], padrao_hachura=padrao, escala_hachura=escala, borda_hachura="Sem borda")))
     for c in (contorno, *furos):
-        f.anel(N_CONCRETO, c)
+        f.anel(nivel, c)
 
 
 def _sentido(pts) -> bool:
@@ -431,9 +431,10 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, lado: float = 1.0) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
-    chamada}. O número que não cabe fica na outra fila, com a linha até o vão."""
+    chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
+    vão."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -455,7 +456,7 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             f.prim(N_COTA, "Linha", [q(v, pe), q(v, onde + s * 1.2 * f.mm)])
     subiu = 0
     for x, y in pairwise(vs_):
-        texto = f"{1000 * (y - x):.0f}"
+        texto = f"{medidas[y] - medidas[x] if medidas else 1000 * (y - x):.0f}"
         w = _largura(texto, sd.TEXTO_MM) * f.mm
         m = (x + y) / 2
         if len(vs_) == 2 and y - x > 6 * w:                  # o total fora do meio, onde passa o eixo do centro

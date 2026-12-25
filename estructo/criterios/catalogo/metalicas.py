@@ -45,6 +45,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _numero("metalicas_flecha_cobertura", "flecha das terças e vigas de cobertura, vão dividido por", 250.0, 100.0, 1000.0,
             "NBR 8800:2024, Tabela B.1"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
+    _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),
+    _escolha("escala_viga", "escala dos conjuntos de viga, a maior", "5", ("5", "10", "15", "20", "25")),
     _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
              ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
     _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),

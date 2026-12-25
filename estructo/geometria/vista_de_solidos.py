@@ -220,16 +220,20 @@ def _profundidades(faces, lo, hi, q: float) -> np.ndarray:
         if inicio.shape[1] > fim.shape[1]:
             inicio = inicio[:, :fim.shape[1]]
         linhas, vaos = np.nonzero(np.isfinite(fim))
-        if len(linhas) > 4000 or len(linhas) == 0:
-            if len(linhas) == 0:
-                continue
-        # face retangular ou quase: a mesma largura em todas as linhas vai de uma vez
+        if len(linhas) == 0:
+            continue
         s0, s1 = np.ceil(inicio[linhas, vaos]).astype(int), np.floor(fim[linhas, vaos]).astype(int)
         larg = s1 - s0 + 1
         bons = larg > 0
         if not bons.any():
             continue
         linhas, s0, larg = linhas[bons], s0[bons], larg[bons]
+        if len(linhas) == linhas[-1] - linhas[0] + 1 and (s0 == s0[0]).all() and (larg == larg[0]).all():
+            # face retangular alinhada com a vista: de uma vez, sem um índice por quadradinho
+            recorte = (slice(j0 + linhas[0], j0 + linhas[-1] + 1), slice(s0[0], s0[0] + larg[0]))
+            z = a * np.arange(s0[0], s0[0] + larg[0]) + (b * js[linhas] + c)[:, None]
+            np.maximum(mapa[recorte], z.astype(np.float32), out=mapa[recorte])
+            continue
         total = int(larg.sum())
         base = np.repeat(np.cumsum(larg) - larg, larg)
         ii = np.arange(total) - base + np.repeat(s0, larg)

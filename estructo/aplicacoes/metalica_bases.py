@@ -314,7 +314,6 @@ def _giro(f: _Folha, b: Base, oc) -> None:
 def _cotas_da_locacao(f: _Folha, o, lista: list[Base], caixa, oc) -> None:
     """Por fora, os pilares que se alcançam de cada lado, amarrados aos eixos; por dentro, cada linha de pilares aos eixos vizinhos."""
     from shapely.geometry import MultiPoint, Point
-    from shapely.geometry import MultiPoint, Point
     ex, ey = mv.ortogonais(o.eixos)
     exs, eys = [v for v, _n in ex], [v for v, _n in ey]
     x0, y0, x1, y1 = caixa
@@ -430,7 +429,6 @@ def detalhes(o, cena: mc.Cena, lista: list[Base]) -> list:
 def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
     b = bs[0]
     f = _Folha(ESCALA_DA_BASE)
-    t = f.t
     f.em(0.0, 0.0)
     _planta_da_base(f, b)
     xs, ys = zip(*b.bloco)
@@ -532,7 +530,7 @@ def _solda(f: _Folha, alvo, onde, perna: float) -> None:
 def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo: float) -> None:
     """A vista de lado: y da base na horizontal e z para cima, com o fundo do bloco em `y` (m da folha)."""
     from estructo.aplicacoes.metalica_folha import _mm
-    m, t, mmp = 1000.0, f.t, f.mm * 1000
+    m, _t, mmp = 1000.0, f.t, f.mm * 1000
     ys = [q[1] for q in b.bloco]
     y0, y1 = min(ys), max(ys)
     f.em(x - y0 / m, y + b.altura / m)

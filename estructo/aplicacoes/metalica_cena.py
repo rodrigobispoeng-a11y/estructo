@@ -12,11 +12,14 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.aco import fabricacao as fb
+from estructo.aco import pecas_exatas as px
 from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
 NO_FURO = 3.0                    # mm: o parafuso é do furo quando passa a até isto do eixo dele
+FORA_DA_BASE, COBRE_O_CHUMBADOR = 150.0, 100.0        # mm: do bloco nominal, em volta da chapa e embaixo do gancho
 PERTO_DA_PONTA = 450.0           # mm: a viga chega ao nó pela ponta
 MESMO_NO, MESMO_NO_NA_VIGA = 700.0, 150.0             # mm, ao longo do pilar e da viga que apoia
 
@@ -222,7 +225,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
     elementos = {fb.PILAR: pd.PILAR, fb.VIGA: pd.VIGA}
     for m in (*f.pilares, *f.vigas, *f.barras):
         for c in m.pecas:
-            if c.elemento_id in cobre:
+            if c.elemento_id in cobre or isinstance(c, px.Exata):
                 continue
             o, es, eu, ev = c.origem
             R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
@@ -240,7 +243,28 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
                     furos.append((q, x, parte.caixa[2 * n + 1] - parte.caixa[2 * n], parte.prefixo == fb.BASE))
             cena.pecas.append(q)
             _base_dos_criterios(cena, c, q, r)
+    cena.pecas += [_da_trelica(m.marca, x) for m in f.trelicas for x in m.pecas]
     _parafusos_dos_furos(cena, furos, r)
+
+
+def _da_trelica(marca: str, x: fb.Trelica) -> Peca:
+    """A tesoura ou o pilar treliçado montado, com s ao longo dele em planta."""
+    pontos = [np.array(p, float) * 1000 for _k, b in x.barras for p in (b.inicio, b.fim)]
+    a, b = max(((p, q) for p in pontos for q in pontos), key=lambda c: float(np.linalg.norm((c[1] - c[0])[:2])))
+    d = (b - a) * (1, 1, 0)
+    n = float(np.linalg.norm(d))
+    es = d / n if n > 1.0 else np.array([1.0, 0.0, 0.0])
+    eu = np.cross((0.0, 0.0, 1.0), es)
+    corpos = []
+    for _k, barra in x.barras:
+        s, u, v = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
+        c = fb.Conjunto(fb.BARRA, barra.id, barra.nome, barra.perfil, "", 0.0, 1000 * barra.comprimento)
+        corpos.append(corpo_do_perfil(c).movido(np.column_stack([s, u, v]), np.array(barra.inicio, float) * 1000))
+    T = np.array([a[0], a[1], min(p[2] for p in pontos)])
+    q = Peca(marca, fb.TRELICA, x.tipo, np.column_stack([es, eu, (0.0, 0.0, 1.0)]), T, corpos, 0.0, n)
+    for c in corpos:
+        c.dono = q
+    return q
 
 
 def _base_dos_criterios(cena: Cena, c: fb.Conjunto, q: Peca, r: fb.Regras) -> None:
@@ -266,6 +290,10 @@ def _base_dos_criterios(cena: Cena, c: fb.Conjunto, q: Peca, r: fb.Regras) -> No
         pts.append((pts[-1][0] + 2 * d, *pts[-1][1:]))
         cena.chumbadores.append(Chumbador(np.array([q.ponto(*p) for p in pts]), d, r.chumbador))
     g = r.grout
+    # a fundação de verdade é da prancha dela; aqui, um bloco nominal que envolve os chumbadores
+    a, h = FORA_DA_BASE, r.embutimento + COBRE_O_CHUMBADOR
+    cena.blocos.append(vs.prisma([(u0 - a, v0 - a), (u1 + a, v0 - a), (u1 + a, v1 + a), (u0 - a, v1 + a)], s0 - g - h, s0 - g, eixos, q.T,
+                                 tipo=pd.CONCRETO, dados="nominal"))
     if g > 0:
         baixo = [(u0 - g, v0 - g), (u1 + g, v0 - g), (u1 + g, v1 + g), (u0 - g, v1 + g)]
         alto = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]

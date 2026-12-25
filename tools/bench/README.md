@@ -124,3 +124,5 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `capturar_pre11d.py`: captura a fôrma da viga em L invertido com as alças, o painel da viga e a página do memorial do içamento (PRE.11d).
 - `sap2000_mf10.py`: sólidos, pressão da água, P-Δ, modos de vibração e um hexaedro só, da calculadora de elementos finitos contra o SAP2000 (MF.10; Windows com SAP2000 24 e `pythonnet`).
 - `sap2000_elemento.py`: matriz de flexibilidade de UM elemento de casca do SAP2000; `--espessa` tira a «Shell-Thick» em várias espessuras (D-2651).
+- `portico_se_tqs.py`: resolve o pórtico do Modelo VI do TQS a partir dos arquivos dele (malha .GRE dos superelementos e casos de carga) e guarda os esforços de cada barra por caso, quando a obra só traz as envoltórias das vigas (VI.11f3).
+- `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).

@@ -806,9 +806,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # torção aproximada tem a rigidez à flexão do feixe de faixas com a área × MULAXI (`pilares.inercia_faixas`)
     DefinicaoCriterio("portico_parede_inercia_faixas",
                       "Pórtico: pilar-parede com torção aproximada com a inércia das faixas (área × MULAXI) nas "
-                      "cargas verticais (1 sim, 0 não)",
+                      "cargas verticais, no Modelo VI (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (como o TQS, D-2080)", ("escritório", "edifício"), _GLOBAL),
+                      "critério de modelo (como o TQS, D-2080 e D-2991)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_faixa_comprimento_max",
                       "Pórtico: comprimento máximo da faixa do pilar-parede na torção laminar (L103), em m",
                       "Pórtico espacial", 1.0, 0.05, 10.0, "comprimento",

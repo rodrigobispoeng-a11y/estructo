@@ -25,9 +25,10 @@ CRIT = [("portico_mulaxi", 3.0), ("inercia_pilares", 0.8), ("portico_vtn", 0.0)]
 
 
 def _gerar(opcao="Inércia à torção aproximada", criterios=(), b=0.30, h=3.51, forma="Retangular", abas=None,
-           faixas_ldf=None, poligono=None):
+           faixas_ldf=None, poligono=None, modelo="VI"):
     ed = Edificio("T", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, H, "Fundação"),
                                                   Pavimento("Piso", H, 3.0, "Tipo")])
+    ed.modelo_estrutural = modelo                        # a regra foi medida no Modelo VI (D-2991)
     fund = ed.pavimentos[0]
     p = el.Pilar("P1", x=0.0, y=0.0, forma=forma, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id,
                  pilar_parede=opcao)
@@ -115,3 +116,12 @@ def test_fatores_da_parede_girada():
     iz, iy = 0.30 * 3.51 ** 3 / 12.0, 3.51 * 0.30 ** 3 / 12.0     # parede ao longo de y local
     ty, oy, tz, oz = inf.fatores(faixas, iy=iz, iz=iy)
     assert (ty, oy, tz, oz) == pytest.approx((15 / 16, 1 / 16, 0.0, 1.0), abs=1e-9)
+
+
+def test_no_modelo_iv_as_verticais_ficam_com_a_inercia_dos_ventos():
+    """D-2991. Oráculo: o FOR0001.RSX da OBRA-8 (Modelo IV, TQS V26, pilares «DSC 1», área × 10). EI = (Mi − Mj)·L/(2·|Δθ|) no
+    plano da parede dá o mesmo valor nos casos verticais, nos VTN e nos ventos (P14 19 × 120: 76.746 tf·m² nos quatro)."""
+    _s, barra, _secao = _gerar(modelo="IV")
+    mods = dict(barra.modificadores)
+    assert not barra.inercia_faixas
+    assert mods["ELU_vertical"][0] == 3.0 and mods["ELU_vertical"][1:3] == mods["ELU_horizontal"][1:3] == (0.8, 0.8)

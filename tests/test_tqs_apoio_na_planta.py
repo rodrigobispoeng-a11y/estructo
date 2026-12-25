@@ -200,6 +200,7 @@ def test_com_a_mola_da_laje_o_apoio_na_planta_tem_uz_e_giros_da_grelha():
     apoio (inversa da flexibilidade, oráculo em test_pilar_nasce_laje_ip2); UX, UY e RZ ficam as do CML (o plano)."""
     e, _ = _importar()
     proj = Projeto(obra=Obra("IP1"), edificios=[e])
+    proj.criterios.append(Criterio("portico_apoio_na_planta_com_laje", 1.0, "edifício", e.id))   # antes da D-3137
     snap = portico.gerar(proj, e)
     ids = {p.nome: p.id for p in e.pilares}
     (vp9,) = [x for x in snap.vinculos if any(o.elemento_id == ids["P9"] for o in x.origem)]
@@ -385,21 +386,26 @@ def test_bloco_girado_fora_dos_15_graus_fica_alinhado_no_sistema_local():
     assert (max(xs) - min(xs), max(ys) - min(ys)) == pytest.approx((0.50, 0.25))
 
 
-def test_modelo_vi_fica_so_com_as_molas_do_ela_sem_a_rigidez_da_laje():
+def test_apoio_na_planta_fica_so_com_as_molas_do_ela_sem_a_rigidez_da_laje():
     """D-2048 (FOR0001.POR do TQS V22 em Modelo VI, obra real com 7 apoios assim na cobertura): o nó do apoio fica só
     com as 6 molas do ELA, mesmo com portico_mola_da_laje no padrão (1): a laje já está no pórtico e a rigidez da
-    grelha no nó a contaria duas vezes. Contraprova: no IV, padrão 1, a mola UZ vem da grelha (D-1372), não do ELA."""
+    grelha no nó a contaria duas vezes. D-3137 (FOR0001.POR da OBRA-12, Modelo IV, nós 346 a 349 com 0,01 nas 6 molas): no
+    IV também. Contraprova: com o critério em 1, no IV, a mola UZ vem da grelha (D-1372), não do ELA."""
     k = 9.80665
     ela = {"UX": 0.06 * k, "UY": 0.06 * k, "UZ": 0.07 * k, "RX": 0.04 * k, "RY": 0.04 * k, "RZ": 0.05 * k}
 
-    def molas(modelo):
+    def molas(modelo, com_laje=0.0):
         e, _ = _importar()
         e.modelo_estrutural = modelo
-        snap = portico.gerar(Projeto(obra=Obra("IP1"), edificios=[e]), e)
+        proj = Projeto(obra=Obra("IP1"), edificios=[e])
+        if com_laje:
+            proj.criterios.append(Criterio("portico_apoio_na_planta_com_laje", com_laje, "edifício", e.id))
+        snap = portico.gerar(proj, e)
         assert not [d for d in snap.diagnosticos if d.gravidade == "erro"], snap.diagnosticos
         p9 = next(p for p in e.pilares if p.nome == "P9")
         (v,) = [x for x in snap.vinculos if any(o.elemento_id == p9.id for o in x.origem)]
         return dict(v.molas)
 
     assert molas("VI") == pytest.approx(ela)
-    assert molas("IV")["UZ"] != pytest.approx(ela["UZ"])
+    assert molas("IV") == pytest.approx(ela)
+    assert molas("IV", 1.0)["UZ"] != pytest.approx(ela["UZ"])

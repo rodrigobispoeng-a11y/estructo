@@ -84,10 +84,16 @@ def casos_da_outra(d: dict) -> dict:
     return (d.get("outra") or {}).get("casos", {})
 
 
-def por_a_outra(d: dict, casos: dict) -> None:
-    """No projeto a viga do outro lado do pilar tem o mesmo perfil e o mesmo detalhe: ela é a entrada `d` com os esforços dela. Sem casos, `d` fica de um lado só."""
+def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
+    """Os esforços da viga do outro lado do apoio. Com o mesmo perfil e nível ela tem o mesmo detalhe: é a entrada `d` com os esforços dela, e sem casos `d` fica de um
+    lado só. Com `detalhe_proprio`, o que já está em `d["outra"]` continua, e só os esforços mudam."""
+    if detalhe_proprio:
+        d["outra"]["casos"] = {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}
+        return
     d.pop("outra", None)
     if casos:
+        if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
+            d["enrijecedores"] = 0.0
         d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
 
 

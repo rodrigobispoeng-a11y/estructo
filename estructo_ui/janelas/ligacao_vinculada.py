@@ -21,7 +21,8 @@ from estructo_ui.ferramenta_isolada import DESATUALIZADO
 
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
 DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
-SO_UMA = "Nenhum nó desta ligação tem viga igual, no mesmo nível, do outro lado do pilar"
+DIFERENTES = "As vigas opostas têm perfis ou níveis diferentes: cada uma tem o seu detalhe. Troque a viga à vista em «Lado nos campos»"
+SO_UMA = "Nenhum nó desta ligação tem viga igual, no mesmo nível, do outro lado do apoio"
 ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços digitados", lgp.DE_EXEMPLO: "esforços de exemplo: digite os do projeto"}
 
 
@@ -46,8 +47,8 @@ class LigacaoVinculada(QObject):
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
         c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
-        c.mesmo_detalhe, c.casos_da_oposta = True, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
-        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio):
+        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
+        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
@@ -95,7 +96,7 @@ class LigacaoVinculada(QObject):
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
         casos, dela = self._casos_da_tela()
         self._partida["casos"] = casos
-        gd.por_a_outra(self._partida, dela)
+        gd.por_a_outra(self._partida, dela, self.x.dois_detalhes)
         self.calc._entrada_mudou()  # noqa: SLF001
 
     def _casos_da_tela(self) -> tuple[dict, dict] | None:
@@ -189,9 +190,9 @@ class LigacaoVinculada(QObject):
 
     def _ver_parecidos(self) -> None:
         lida = self.controle.leitura(com_esforcos=False)
-        duas = lj.tem_as_duas(lida, self.x)
+        duas = not self.x.dois_detalhes and lj.tem_as_duas(lida, self.x)
         self.calc.dois_lados.setEnabled(duas)
-        self.calc.dois_lados.setToolTip(DAS_DUAS if duas else SO_UMA)
+        self.calc.dois_lados.setToolTip(DIFERENTES if self.x.dois_detalhes else DAS_DUAS if duas else SO_UMA)
         antes, self._dois_lados = self._dois_lados, lj.falta_o_outro_lado(lida, self.x)
         if antes != self._dois_lados:
             self.mostrar()
@@ -250,7 +251,7 @@ class LigacaoVinculada(QObject):
             texto.append("Corrija a entrada.")
         else:
             try:
-                il.parametros(gd.ler(y.entrada))
+                il.dos_lados(y)
                 s = il.situacao(e, y, self.controle.chave(), self.controle.j.projeto, self.controle.leitura(com_esforcos=False).por_pecas())
                 pode = s.nome == il.PRONTA
                 texto.append("No 3D com este detalhe." if s.nome == il.NO_3D else "Pronta para o 3D." if pode else
@@ -258,9 +259,9 @@ class LigacaoVinculada(QObject):
             except (il.NaoVaiAo3D, LigacaoInvalida) as erro:
                 texto.append(f"<b>Não vai ao 3D:</b> {erro}.")
         if y is not None and "outra" in y.entrada:
-            texto.append("As vigas dos dois lados do pilar estão na mesma conta, com um detalhe só.")
+            texto.append("As vigas dos dois lados do apoio estão na mesma conta, " + ("cada uma com o seu detalhe." if self.x.dois_detalhes else "com um detalhe só."))
         if self._dois_lados:
-            texto.append("Há viga do outro lado do pilar fora desta conta: o painel da alma do pilar com os dois momentos juntos fica para conferir à parte.")
+            texto.append("Há viga do outro lado do apoio fora desta conta: a alma dele com as duas juntas fica para conferir à parte.")
         if self.mensagem:
             texto.append(self.mensagem)
         self.importar_bt.setEnabled(pode)
@@ -281,8 +282,10 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            if any(atual.entrada.get(c) != antes.get(c) for c in ("viga", "pilar")):
-                self._carregar()                            # outro perfil ou aço: a edição não vale mais
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
+                self.calc.mesmo_detalhe = not atual.dois_detalhes
+                self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais
             elif nova and not editando:
                 self._carregar()
             elif ("outra" in atual.entrada) != ("outra" in antes):

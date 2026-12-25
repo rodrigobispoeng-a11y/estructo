@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import pytest
 from test_ligacoes_do_projeto_met29 import carregar, entrada, galpao
+from test_ligacoes_do_projeto_met29d import com_opostas, com_viga_em_viga
 
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import nos_metalicos as nm
 
@@ -297,7 +299,7 @@ def test_a_lista_avisa_a_viga_dos_dois_lados(j, qtbot):
     del y.entrada["outra"]
     assert j.ligacoes.guardar(y)
     qtbot.waitUntil(lambda: not lista.nota.isHidden())
-    assert lista.nota.text().startswith(f"{y.nome}: há viga do outro lado do pilar fora da conta")
+    assert lista.nota.text().startswith(f"{y.nome}: há viga do outro lado do apoio fora da conta")
 
 
 def test_calculadora_ligada_mostra_as_duas_vigas_com_um_detalhe_so(j, qtbot, monkeypatch):
@@ -376,15 +378,61 @@ def test_casos_digitados_mudam_a_origem(j, qtbot):
     assert lista.atualizar_esforcos() and j.ligacoes.ligacao(x.id).origem == lgp.DO_PORTICO
 
 
-def test_no_que_a_calculadora_nao_trata_diz_o_motivo(qtbot):
+def com_projeto(qtbot, g):
     from estructo_ui.janela_principal import JanelaPrincipal
     j = JanelaPrincipal()
     qtbot.addWidget(j)
-    j.definir_projeto(galpao(girado=False).projeto)
-    e = edificio(j)
-    nos = [n for n in nm.nos(e) if n.ponto[2] > 3.0][:1]
+    j.definir_projeto(g.projeto)
+    return j
+
+
+def test_no_que_a_calculadora_nao_trata_diz_o_motivo(qtbot):
+    g = galpao()
+    for q in g.e.pilares:
+        for lance in q.lances:
+            lance.perfil = 'U 6" × 12,20'
+    j = com_projeto(qtbot, g)
+    nos = [n for n in nm.nos(edificio(j)) if n.ponto[2] > 3.0][:1]
     [(texto, _f, pode), *_] = j.ligacoes.opcoes_do_no(nos)
-    assert not pode and "chega à alma do pilar" in texto and "macro" in texto
+    assert not pode and "só tem apoio de perfil I ou H" in texto and "macro" in texto
+
+
+def test_criar_no_no_as_duas_opostas_diferentes(qtbot):
+    """MET.29d: no nó com W 310 de um lado e W 250 do outro o menu oferece uma ligação só, e a calculadora abre com as duas, cada uma com o seu detalhe."""
+    j = com_projeto(qtbot, com_opostas(True))
+    e = edificio(j)
+    nos = [n for n in nm.nos(e) if abs(n.ponto[0] - 6.0) < 0.3 and abs(n.ponto[1]) < 0.3 and 2.0 < n.ponto[2] < 4.5]
+    [(texto, criar, pode)] = j.ligacoes.opcoes_do_no(nos)
+    assert pode and "e mais 1" in texto
+    criar()
+    [x] = e.ligacoes_projeto
+    calc = next(iter(j.ligacoes.calculadoras.values())).calc
+    assert x.dois_detalhes and not calc.mesmo_detalhe and not calc.dois_lados.isEnabled() and not calc.desnivel.isEnabled()
+    assert calc.viga.currentText() == "W 310 × 38,7"
+    calc.trocar_lado(True)
+    assert calc.viga.currentText() == "W 250 × 32,7"
+    j.ligacoes.fechar()
+
+
+@pytest.mark.parametrize("projeto, no", [(lambda: galpao(False), lgp.ALMA), (com_viga_em_viga, lgp.VIGA)])
+def test_a_lista_cria_e_leva_ao_3d_a_viga_na_alma_e_a_viga_em_viga(qtbot, projeto, no):
+    g = projeto()
+    for v in g.e.pavimentos[1].vigas:
+        v.cargas = [el.CargaAplicada(valor=5.0)]
+    j = com_projeto(qtbot, g)
+    e = edificio(j)
+    lista = j.ligacoes.abrir_lista()
+    lista.sugerir_bt.click()
+    qtbot.waitUntil(lambda: lista.vazia.isHidden())
+    dele = [x for x in e.ligacoes_projeto if x.no == no]
+    assert dele and all(x.origem == lgp.DO_PORTICO for x in dele)
+    assert all("mesa" not in item_da(lista, x.nome).text(2) and "na alma" in item_da(lista, x.nome).text(2) for x in dele)
+    for x in dele:
+        aprovar(j, x)
+    qtbot.waitUntil(lista.importar_bt.isEnabled)
+    lista.importar_bt.click()
+    assert all(il.situacao(e, x, j.ligacoes.chave()).nome == il.NO_3D for x in e.ligacoes_projeto if x.no == no)
+    j.ligacoes.fechar()
 
 
 def test_projeto_trocado_fecha_as_telas(j, qtbot):

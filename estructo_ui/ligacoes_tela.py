@@ -126,7 +126,7 @@ class ControleLigacoes(QObject):
         novas, saem = lj.sugerir_grupos(lida, tolerancia)
         if not novas:
             self.avisar("Todos os nós que a calculadora trata já têm ligação." if any(x.calculavel for x in lida.lugares) else
-                        "Não achei nós que a calculadora trate: pé de pilar, viga na mesa do pilar ou emenda, com perfis I ou H.")
+                        "Não achei nós que a calculadora trate: pé de pilar, viga no pilar ou em outra viga e emenda, com perfis I ou H.")
             return False
         if not self.guardar(novas, f"Sugerir {len(novas)} ligações" if len(novas) > 1 else f"Sugerir {novas[0].nome}", saem):
             return False
@@ -248,6 +248,7 @@ class ControleLigacoes(QObject):
     # --- a partir do nó ---------------------------------------------------------------------------------------------------
     def opcoes_do_no(self, nos) -> list[tuple[str, object, bool]]:
         """(texto, o que fazer, se dá) para os nós escolhidos na vista 3D: dimensionar a que existe, criar a que falta ou o motivo de não dar."""
+        from estructo.aplicacoes import ligacoes_do_portico as lp
         from estructo.aplicacoes import ligacoes_do_projeto as lj
         from estructo.modelo import nos_metalicos as nm
         lida, e = self.leitura(com_esforcos=False), self.edificio
@@ -255,7 +256,7 @@ class ControleLigacoes(QObject):
         escolhidos = {k for k, n in enumerate(todos) if any(_mesmo(n.ponto, q.ponto) for q in nos)}
         lugares = [x for k, xs in lj.do_no(lida.lugares, todos).items() if k in escolhidos for x in xs]
         nomes = dict(zip((x.pecas for x in lugares), lj.nomes_dos_lugares(e, [x.pecas for x in lugares])))
-        saida, vistas, novas = [], set(), {}
+        saida, vistas, novas = [], set(), []
         for x in lugares:
             ja = lgp.do_lugar(e, x.pecas)
             if ja is not None:
@@ -263,10 +264,10 @@ class ControleLigacoes(QObject):
                     vistas.add(ja.id)
                     saida.append((f"Dimensionar {ja.nome} ({nomes[x.pecas]})", lambda i=ja.id: self.abrir(i), True))
             elif x.calculavel:
-                novas.setdefault((x.no, x.perfis), []).append(x)
+                novas.append(x)
             else:
                 saida.append((f"{nomes[x.pecas]}: {x.motivo}. {SO_MACRO}", None, False))
-        for xs in novas.values():
+        for xs in (g.lugares for g in lp.agrupar(e, self.j.projeto, novas, None, 1.0)):
             texto = nomes[xs[0].pecas] + (f" e mais {len(xs) - 1}" if len(xs) > 1 else "")
             saida.insert(0, (f"Criar a ligação {('da base ' if xs[0].no == lgp.BASE else 'de ')}{texto}", lambda xs=xs: self.criar(xs), True))
         return saida

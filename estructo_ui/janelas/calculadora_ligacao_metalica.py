@@ -985,7 +985,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         if not self._dois():
             return lt.sugerir(t, viga, pilar, diagonais=self._diagonais() if t == lt.TRELICA else None, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
         if self.mesmo_detalhe:
-            self._la = lt.sugerir(t, viga, pilar, apoio=apoio)
+            self._la = lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
+            self._la.enrijecedores = 0.0 if apoio == lt.ALMA else self._la.enrijecedores
             return self._la
         la, casos = self._la, dict.fromkeys(self._casos(), (0.0,) * 6)
         if la.apoio != apoio:

@@ -84,7 +84,8 @@ def _flexao(s) -> me.Secao:
              ("Md", f"{_tf(s.md)} tf·m, tração na face {face}"),
              ("Seção de cálculo", f"bw = {_br(r.sec.bw, 1)} cm, h = {_br(r.sec.h, 1)} cm"
               + (f", mesa bf = {_br(r.sec.bf, 1)} cm, hf = {_br(r.sec.hf, 1)} cm" if r.sec.bf > r.sec.bw + 1e-9
-                 else "")),
+                 else "")
+              + (f", mesa de baixo bf = {_br(r.sec.bi, 1)} cm, hf = {_br(r.sec.hi, 1)} cm" if r.sec.abas_inf > 1e-9 else "")),
              ("Altura útil", f"d = {_br(r.d, 1)} cm"),
              ("Linha neutra", f"x = {_br(r.x, 2)} cm; x/d = {_br(r.x_d, 3)}; domínio {r.dominio}"),
              ("Armadura calculada", f"As = {_br(r.as_calc)} cm²"

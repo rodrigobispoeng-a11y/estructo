@@ -21,6 +21,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo.elementos import Eixo, Laje, LancePilar, Pilar, Viga
 from estructo.tekla import perfis as tp
 from estructo.tekla import receber_fundacoes
+from estructo.tekla.vinculo import chave_da_peca, guardar, identificar, ligada
 
 TOL_NIVEL = 0.30          # m: a peça a até isto do nível é dele (viga e laje rebaixadas)
 ENTRE_NIVEIS = 1.0        # m: distância mínima entre dois pavimentos
@@ -35,7 +36,8 @@ COBERTO = 0.60            # parte do painel coberta pela placa para ele ser laje
 NOME = re.compile(r"^[A-Z]{1,3}\d+[A-Z]?$")
 NAO_E_FURO = "recorte(s) que não é furo reto ficaram fora."
 ONDE = {"fck": "nas vigas e lajes", "fck_pilares": "nos pilares", "fck_fundacoes": "nas fundações"}
-FUNDACAO = re.compile(r"SAPATA|BLOCO|ESTACA|FOOTING|PILE|RADIER|TUBUL", re.I)
+FORA_DA_VOLTA = ("Muro", "Parede", "Cortina", "Escada", "Consolo")
+FUNDACAO = re.compile(r"SAPATA|BLOCO|ESTACA|FOOTING|PILE|RADIER|TUBUL|CAISSON|ALAVANCA|STRAP", re.I)
 
 
 @dataclass
@@ -106,19 +108,16 @@ class _Leitura:
             self.fora["peças de outros materiais"] += 1
             return
         tipo = str(d.get("tipo") or "")
-        if tipo in ("Bloco", "Estaca", "Sapata", "VigaAlavanca", "Tubulao", "Tubulão") or (not tipo and concreto and (
+        if d.get("tipo_alheio") in FORA_DA_VOLTA:                         # a cópia, feita no Tekla, do que não volta
+            tipo = d["tipo_alheio"]
+        if tipo in ("Bloco", "Estaca", "Sapata", "VigaAlavanca", "Tubulao", "Tubulão") or (not tipo and concreto and (d.get("fundacao") or
                 "FOOTING" in str(d.get("tipo_viga", "")) or FUNDACAO.search(str(d.get("nome") or "")))):
             self._fundacao(d)
             return
-        if tipo in ("Muro", "Parede", "Cortina", "Escada", "Consolo"):
+        if tipo in FORA_DA_VOLTA:
             self.fora["muros, paredes, escadas e consolos"] += 1
             return
         p = self._peca(d, concreto)
-        partes = str(d.get("id") or "").split(":")
-        if len(partes) >= 3:
-            p.elemento, p.ocorrencia = partes[0], f"{partes[1]}:{partes[2].split('~')[0]}"
-            if len(partes) > 3 and partes[3].split("~")[0].isdigit():
-                p.trecho = int(partes[3].split("~")[0])
         if d.get("classe") == "ContourPlate":
             self._placa(p)
         else:
@@ -127,7 +126,7 @@ class _Leitura:
     @staticmethod
     def _peca(d: dict, concreto: bool) -> Peca:
         return Peca(d, [_m(q) for q in d.get("linha", ())], d["minimo"][2] / 1000.0, d["maximo"][2] / 1000.0, concreto,
-                    tuple(d.get("eixo_x", ())), tuple(d.get("eixo_y", ())))
+                    tuple(d.get("eixo_x", ())), tuple(d.get("eixo_y", ())), *chave_da_peca(d.get("id")))
 
     def _fundacao(self, d: dict) -> None:
         """A sapata e o bloco, em placa ou em peça de prumo, ficam com o contorno em planta; a estaca, com a seção."""
@@ -142,6 +141,9 @@ class _Leitura:
             if h and w:
                 p.secao = ("Circular", w) if (d.get("tipo_perfil") or "").upper() == "RU" else ("Retangular", w, h)
                 p.contorno = [tuple(q) for q in self._secao_em_planta(p).exterior.coords[:-1]]
+        elif len(p.linha) > 1:                                             # deitada: a viga-alavanca
+            h, w = (float(d.get(k) or 0.0) / 1000.0 for k in ("height", "width"))
+            p.secao = ("Retangular", w, h) if h and w else ()
         self.fundacoes.append(p)
 
     def _placa(self, p: Peca) -> None:
@@ -795,13 +797,32 @@ def _cruzamento(r, s):
 def tekla_para_edificio(dados: dict, nome: str = "") -> tuple[Edificio, list[str]]:
     """O edifício novo e os avisos do que mudou ou ficou de fora. ValueError quando não há o que trazer."""
     r = ler_modelo(dados, nome)
+    r.e.ponte_tekla = guardar({}, pecas_ligadas(r, r.origem))
     return r.e, r.avisos
 
 
-def ler_modelo(dados: dict, nome: str = "") -> _Leitura:
-    """A leitura inteira: o edifício (`e`), os avisos e as peças do Tekla de cada elemento (`origem`)."""
+def pecas_ligadas(r: _Leitura, elementos) -> dict[str, dict]:
+    """As peças do Tekla destes elementos lidos, para o edifício reconhecê-las depois (TK.2b)."""
+    onde = {x.id: pav.id for pav in r.e.pavimentos for x in (*pav.vigas, *pav.lajes, *pav.sapatas, *pav.blocos, *pav.tubuloes, *pav.vigas_alavanca)}
+    donos: dict[str, tuple[list, dict]] = {}
+    for i in elementos:
+        for p in r.origem[i]:
+            if p.dados.get("guid"):
+                donos.setdefault(p.dados["guid"], ([], p.dados))[0].append(f"{i}:{onde.get(i, '')}:1")
+    return {g: ligada(ids, d) for g, (ids, d) in donos.items()}
+
+
+def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes: dict[str, str] | None = None) -> _Leitura:
+    """A leitura inteira: o edifício (`e`), os avisos e as peças do Tekla de cada elemento (`origem`). `pecas`: as que o edifício aberto já
+    conhece (`vinculo.pecas_do_modelo`); `fundacoes` {id: tipo}: as dele, que seguem fundações mesmo longe do pilar."""
     if dados.get("formato") != "estructo-tekla":
         raise ValueError("o arquivo não é uma leitura do Tekla")
+    dados = identificar(dados, pecas or {})
+    for p in dados["pecas"]:
+        ids = [chave_da_peca(v)[0] for v in p.get("vinculo") or ()]
+        f = next((fundacoes[i] for i in ids if i in fundacoes), "") if fundacoes else ""
+        if f or p.get("tipo_alheio") in receber_fundacoes.TIPOS:
+            p["fundacao"] = f or receber_fundacoes.TIPOS[p["tipo_alheio"]]
     modelo = str((dados.get("tekla") or {}).get("modelo") or "").removesuffix(".db1")
     r = _Leitura(dados, nome or modelo or "Modelo do Tekla")
     if not (r.pilares or r.vigas or r.lajes or r.barras):

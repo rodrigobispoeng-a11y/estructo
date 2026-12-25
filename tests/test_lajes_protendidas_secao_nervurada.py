@@ -91,3 +91,36 @@ def test_importacao_grava_a_altura_do_tqs_quando_difere_da_laje():
     igual = RegiaoProtensaoUniforme(nome="RPU 2", pontos=[(1.0, 2.0), (9.0, 2.0)], largura=1.0)
     altura_da_rpu(igual, SimpleNamespace(altura=20.0), pav)
     assert igual.alturas == []
+
+
+# --- D-2664 (VI.11b2c11): a nervura que cruza o cabo não é faixa maciça -----------------------------------------
+@pytest.mark.parametrize("x", [3 * M, 3 * M + 0.03, 4 * M - 0.05])
+def test_corte_sobre_a_nervura_transversal_e_a_secao_do_vao(x):
+    """Entre as cubetas i = 2 e i = 3 há a nervura transversal de 0,14 m (x de 1,76 a 1,90, eixo em 3·0,61 = 1,83): a
+    seção é a mesma do meio da cubeta (0,28 × 0,20 + 0,94 × 0,10; cg −0,068667), como o TQS (OBRA-7, RPU-DAT, vetores 38
+    a 40: 5 nervuras de 15 cm em todos os pontos do vão). Antes: maciça de 1,22 × 0,20, cg −0,10."""
+    _p, _ed, pav = _pavimento(10, 10, range(1, 9))
+    sc = _corte(pav, x, 2 * M, 4 * M)
+    assert sorted((round(b, 4), h) for b, _t, h in sc.retangulos) == [(0.28, 0.2), (0.94, 0.1)]
+    assert sc.cg == pytest.approx(-0.068667, abs=1e-6)
+
+
+def test_faixa_macica_de_uma_cubeta_continua_macica():
+    """Sem as cubetas i = 3 e i = 4, sobra entre i = 2 e i = 5 uma faixa cheia de 1,36 m (> 1,25 × 0,14): maciça."""
+    _p, _ed, pav = _pavimento(10, 10, range(1, 9))
+    la = next(la for la in pav.lajes if la.nervura)
+    la.nervura.vazios = [v for v in la.nervura.vazios if not 3 * M < v.centro[0] < 5 * M]
+    sc = _corte(pav, 4 * M, 2 * M, 4 * M)
+    assert [(round(b, 4), h) for b, _t, h in sc.retangulos] == [(1.22, 0.2)]
+
+
+def test_corte_na_outra_direcao_e_com_a_forma_girada():
+    """RPU em y (normal em y), sobre a nervura transversal y = 3·0,61; e a mesma laje com os eixos da fôrma a 90 graus."""
+    _p, _ed, pav = _pavimento(10, 10, range(1, 9))
+    la = next(la for la in pav.lajes if la.nervura)
+    for angulo in (0.0, 90.0):
+        la.nervura.angulo = angulo
+        y, x0, x1 = 3 * M, 2 * M, 4 * M
+        faixa = [(x0, y - 0.3), (x1, y - 0.3), (x1, y + 0.3), (x0, y + 0.3)]
+        sc = el.secao_no_corte(pav, ((x0 + x1) / 2.0, y), (0.0, 1.0), [(faixa, 1.0, 0.0)])
+        assert sorted((round(b, 4), h) for b, _t, h in sc.retangulos) == [(0.28, 0.2), (0.94, 0.1)]

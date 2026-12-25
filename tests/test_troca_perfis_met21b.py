@@ -134,7 +134,7 @@ def test_mapa_e_cartao_com_os_perfis():
     p, e, t = _com_travessa()
     v = _verificar(p, e)
     m = ma.montar(NS(grupos=[], resultado=NS(metalicas=v)))
-    assert m.elementos[t.id] == ma.Nota(rgp.NAO_ATENDE, _de(v, t)[0].aproveitamento)
+    assert m.elementos[t.id] == ma.Nota(rgp.NAO_ATENDE, _de(v, t)[0].aproveitamento, aco=True)
     q, (_f, mezanino, cobertura) = e.pilares[0], e.pavimentos
     baixo, alto = _de(v, q)[0], _de(v, q)[-1]
     # a travessa parte o lance de baixo (0 a 4 m) a 2 m: o lance fica com o pior dos dois trechos

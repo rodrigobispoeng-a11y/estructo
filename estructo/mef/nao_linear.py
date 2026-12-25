@@ -15,6 +15,7 @@ from scipy.sparse.linalg import splu
 
 from estructo.analitico.solver import nucleo as nu
 from estructo.mef import analise as an
+from estructo.mef import flambagem as fb
 from estructo.mef import malha as mm
 from estructo.mef import plasticidade as pl
 from estructo.mef.modelo import PLANO, Modelo, ModeloInvalido
@@ -32,6 +33,16 @@ TOL_DIRECAO, GRADIENTES = 1e-3, 14
 
 
 @dataclass
+class Etapa:
+    """Um estado em equilíbrio no caminho da carga."""
+    fator: float
+    u: np.ndarray                                            # (nós, 6)
+    deformacao_plastica: np.ndarray                          # como em `Resultado`
+    von_mises: np.ndarray
+    ligadores: np.ndarray | None                             # (n, 3), kN
+
+
+@dataclass
 class Resultado:
     modelo: Modelo
     malha: mm.MalhaGerada
@@ -42,6 +53,8 @@ class Resultado:
     deformacao_plastica: np.ndarray                          # (m, 4 pontos de Gauss, 2): faces −3 e +3
     von_mises: np.ndarray                                    # (m, 4, 2), kN/m²
     historico: list[tuple[float, float, float]] = field(default_factory=list)      # (fator, maior deslocamento, maior εp)
+    trajeto: list[Etapa] = field(default_factory=list)       # cada passo aceito, com as sondas antes do primeiro
+    flambagem: list[tuple[float, np.ndarray]] = field(default_factory=list)        # (fator sobre a carga pedida, forma), do menor para o maior
 
 
 class Sistema:
@@ -232,10 +245,13 @@ def _fatores(m: Modelo, nome: str, casos: list[str]) -> np.ndarray:
 
 def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: float = LIMITE_PLASTICO, ate: float = 1.0,
              malha: mm.MalhaGerada | None = None, avanco=None, ligadores=None,
-             forcas: np.ndarray | None = None, precisao: float = 0.0) -> Resultado:
+             forcas: np.ndarray | None = None, precisao: float = 0.0, flambar: np.ndarray | None = None, modos: int = 5,
+             sondas: tuple[float, ...] = ()) -> Resultado:
     """Leva a combinação (ou o caso) `nome` até `ate` vezes a carga dela. `acos`: nome do material → aço; material fora da lista
     segue elástico. `ligadores` unem as chapas de `malha` (parafusos, soldas e contato);
-    `forcas` (6·nós,) somam-se às do caso; `precisao` é o menor passo da carga na procura do limite. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
+    `forcas` (6·nós,) somam-se às do caso; `precisao` é o menor passo da carga na procura do limite; com `flambar` (nós que
+    não se movem na flambagem), saem os `modos` menores fatores críticos das chapas; `sondas` são frações
+    de `ate` que entram no trajeto quando o primeiro passo passa por cima delas, sem mudar o caminho da análise. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
     if m.p_delta:
         raise ModeloInvalido("a análise plástica é em deslocamentos pequenos: desligue o P-Δ")
     if m.tipo == PLANO and m.deformacao_plana:
@@ -255,6 +271,10 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
         raise ModeloInvalido(an._mecanismo(erro, s.kl, s.il, s.g)) from erro
     primeiro = casca.ate_escoar(du)
     P, passo, parada, ep, historico = 0.0, min(primeiro * (1 - 1e-9), ate), "", 0.0, [(0.0, 0.0, 0.0)]
+    trajeto: list[Etapa] = []
+
+    def etapa(x: float, ux: np.ndarray) -> Etapa:
+        return Etapa(x, ux.reshape(-1, 6), *_nas_faces(s, casca), ligadores.forca_tentada() if ligadores is not None else None)
     menor = max(MENOR_PASSO * passo, precisao * ate)
     for _ in range(PASSOS):
         novo = min(P + passo, ate)
@@ -272,6 +292,13 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
                 parada = LIMITE
                 break
             continue
+        if not trajeto:                                      # o estado ainda é o inicial: cada sonda parte dele e nada se aceita
+            for x in (ate * k for k in sondas if ate * k < 0.99 * novo):
+                us = sis.equilibrar(trajeto[-1].u.ravel() * (x / trajeto[-1].fator) if trajeto else ut * (x / novo), x)
+                if us is not None:
+                    trajeto.append(etapa(x, us))
+            sis.equilibrar(ut, novo)                         # volta ao passo que se aceita
+        trajeto.append(etapa(novo, ut))
         sis.aceitar()
         du = (ut - u) / (novo - P)
         u, P, ep = ut, novo, e1
@@ -289,14 +316,24 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
             break
     else:
         parada = SEM_EQUILIBRIO
-    return _resultado(m, s, sis, casca, u, P, parada, historico)
+    r = _resultado(m, s, sis, casca, u, P, parada, historico)
+    r.trajeto = trajeto
+    if flambar is not None and modos and P > 0:
+        r.flambagem = [(P * a, forma) for a, forma in fb.fatores(s, casca, sis.parcelas[1:], flambar, modos)]
+    return r
+
+
+def _nas_faces(s, casca) -> tuple[np.ndarray, np.ndarray]:
+    """(deformação plástica, von Mises) nas duas faces, da última avaliação."""
+    est, _, tensao = casca.tentativa
+    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
+    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    return ep, vm
 
 
 def _resultado(m, s, sis, casca, u, P, parada, historico) -> Resultado:
     sis.avaliar(u, False)
     interna = sis.interna + sis.resto @ u
     R = np.where(s.preso, interna - P * sis.f, 0.0) - np.where(s.ativo, s.mola, 0.0) * u
-    est, _, tensao = casca.tentativa
-    ep, vm = np.zeros((2, len(s.g.quads), 4, 2))
-    ep[casca.quais], vm[casca.quais] = est.alfa[:, :, -2:], pl.von_mises(tensao)[:, :, -2:]
+    ep, vm = _nas_faces(s, casca)
     return Resultado(m, s.g, P, parada, u.reshape(-1, 6), R.reshape(-1, 6), ep, vm, historico)

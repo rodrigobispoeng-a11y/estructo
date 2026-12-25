@@ -18,6 +18,9 @@ DICAS = {
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
+    "metalica.agrupar": "As peças de aço selecionadas passam a dividir perfil, extremos e giro: mudar uma muda todas. Valem as propriedades da "
+                        "peça de perfil mais pesado. " + CTRL_Z,
+    "metalica.desagrupar": "As peças selecionadas saem do grupo e ficam com as propriedades que têm. " + CTRL_Z,
     "modelo.pavimento_atual": "Abre a lista de pavimentos para escolher em qual planta trabalhar.",
     "modelo.pavimento_acima": "Passa a planta de trabalho para o pavimento de cima.",
     "modelo.pavimento_abaixo": "Passa a planta de trabalho para o pavimento de baixo.",

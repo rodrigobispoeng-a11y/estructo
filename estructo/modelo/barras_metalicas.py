@@ -39,6 +39,7 @@ class BarraMetalica:
     carga_variavel: float = 0.0
     revisao: int = 0
     so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
+    grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
 
     @property
     def comprimento(self) -> float:

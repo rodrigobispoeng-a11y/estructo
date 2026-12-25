@@ -292,10 +292,11 @@ def _caixa(a, mm):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0, base: float = 0.09) -> None:
-    """O tipo da vigota que cai sobre o título de um pilar anda ao longo da vigota (passos de 1 mm) até ficar livre."""
+def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0, base: float = 0.09, ocupados=()) -> None:
+    """O tipo da vigota que cai sobre o título de um pilar, ou sobre uma das caixas `ocupados`, anda ao longo da vigota (passos de 1 mm) até
+    ficar livre."""
     rot = [_caixa(o.anotacao, mm) for o in objetos
-           if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.nivel in (ld.N_ROTULO, ld.N_NOME)]
+           if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.nivel in (ld.N_ROTULO, ld.N_NOME)] + list(ocupados)
     # S.5: nem sobre os textos dos ferros das nervuras dos shafts
     from estructo.desenho import ferro_desenho as fd
     for o in objetos:

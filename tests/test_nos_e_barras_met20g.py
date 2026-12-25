@@ -397,6 +397,7 @@ def test_janela_de_ponta_a_ponta(qtbot):
     assert w.em_3d and w.quadro is w.quadro_3d and w.quadro.ferramenta == qd.BARRA
     w.resize(1300, 850)
     qtbot.waitExposed(w)
+    qtbot.wait(50)                                                 # a janela assenta no tamanho pedido antes do primeiro clique
     w.quadro.grab()
     w.campos["modo"].definir_valor(av.SO_BARRA)
     w.campos["perfil"].definir_valor(W)

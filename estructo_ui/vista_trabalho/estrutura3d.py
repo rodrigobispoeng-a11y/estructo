@@ -271,6 +271,7 @@ class Modo3D:
             acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=INSTRUCAO[nome]))
             acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
             barra.insertAction(antes, acao)
+            acao.setVisible(False)
             self.acoes[nome] = acao
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
@@ -317,9 +318,13 @@ class Modo3D:
         self.pilha.setCurrentWidget(self.quadro)
         for w in (self.posicao, *self.botoes.values(), self.caixa_fora):
             w.setVisible(not em_3d)
+        for nome in (qd.PLANO_2, qd.PLANO_3):              # marcados na planta; no 3D dão lugar ao nó
+            self.acoes[nome].setVisible(not em_3d)
+        for nome in SO_3D:
+            self.acoes[nome].setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
-        self.coordenada.setPlaceholderText("x;y;z   ou   @dx;dy;dz   ou   L" if em_3d else self._dica_plana[0])
+        self.coordenada.setPlaceholderText("x;y;z ou @dx;dy;dz ou L" if em_3d else self._dica_plana[0])
         self.coordenada.setToolTip(DICA_COORDENADA if em_3d else self._dica_plana[1])
         ferramenta = next((n for n, a in self.acoes.items() if a.isChecked()), qd.BARRA)
         if em_3d and self.painel.isVisible():

@@ -36,7 +36,12 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.contraventamento_cobertura", "Contraventamento da cobertura", "macro_contraventamento_cobertura",
                                palavras=("telhado", "X", "macro")),
                             _p("metalica.contraventamento", "Contraventamento vertical", "macro_contraventamento", palavras=("X", "macro")),
-                            _p("metalica.pilar_trelicado", "Pilar treliçado", "macro_pilar_trelicado", palavras=("coluna", "macro")))),
+                            _p("metalica.pilar_trelicado", "Pilar treliçado", "macro_pilar_trelicado", palavras=("coluna", "macro")),
+                            _p("metalica.correntes", "Linhas de corrente", "macro_correntes",               # MET.20e
+                               palavras=("terça", "tirante", "agulha", "escora", "macro")),
+                            _p("metalica.fechamento", "Fechamento", "macro_fechamento",
+                               palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
+                            _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")))),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),

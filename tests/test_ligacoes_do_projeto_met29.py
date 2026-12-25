@@ -704,3 +704,18 @@ def test_calcular_guarda_o_resumo(g):
     y = lj.calcular(x)
     assert y.resultado["ok"] and 0 < y.resultado["aproveitamento"] < 1 and y.resultado["caso"] == "ELU 1"
     assert y.resultado["assinatura"] == lgp.assinatura(x.entrada) and not x.resultado
+
+
+def test_ligacao_na_alma_do_pilar_nao_vai_ao_3d():
+    with pytest.raises(il.NaoVaiAo3D, match="alma do pilar"):
+        il.parametros(entrada(lt.TOPO, apoio=lt.ALMA))
+
+
+def test_chapa_simples_fora_do_meio_da_viga():
+    """Viga de 310 mm e chapa de 180: no meio ela começa a 155 − 90 = 65 mm do topo; 20 mm mais alta, a 45, com os furos à mesma distância da borda."""
+    from dataclasses import replace
+    p = entrada(lt.CHAPA_SIMPLES, altura_chapa=180.0)
+    p.furos.posicoes = [(45.0, z) for z in (-60.0, 0.0, 60.0)]
+    v = il.parametros(p)
+    alta = il.parametros(replace(p, chapa_z=20.0, furos=replace(p.furos, posicoes=[(x, z + 20) for x, z in p.furos.posicoes])))
+    assert (v["do_topo"], v["borda"]) == (65.0, 30.0) and (alta["do_topo"], alta["borda"]) == (45.0, 30.0)

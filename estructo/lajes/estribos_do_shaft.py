@@ -346,7 +346,7 @@ def das_vigotas(lp, proc, par, opcoes: Opcoes, shafts, alcance: float, transvers
     if not pior:
         return
     ls = linhas(proc, lp.laje_id, dim.direcao)
-    d = dim.secao.h - par.cobrimento - dim.trelica.phi_inferior / 2000.0
+    d = dim.secao.h - par.cobrimento_da_vigota - dim.trelica.phi_inferior / 2000.0
     f0, f1 = lp.painel.faces(dim.direcao)
     for v in pior:
         ini, fim = (v.trecho[0], v.trecho[1]) if v.trecho is not None else (f0, f1)

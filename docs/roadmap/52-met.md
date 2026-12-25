@@ -108,6 +108,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21c2 Vento na cobertura e nas terças, com pressão interna (NBR 6123:2023)
 - [x] MET.21d Importar e enviar ao TQS
 - [x] MET.21e Sucção local do vento nas terças de borda (D-3110) e pressão da parede ao longo dos pilares (D-3111)
+- [x] MET.21f Perfis só em verde (passa) e vermelho (não passa) na planta, no 3D, nos Relatórios e em Propriedades (pedido do Eng. Rodrigo,
+      25/12/2026)
+- [x] MET.21g «Aproveitamento» em Propriedades abre os perfis da mesma família com o percentual de cada um; clicar num deles pergunta e troca
+      no modelo, como no CYPE 3D (pedido do Eng. Rodrigo, 25/12/2026)
+- [x] MET.21h Agrupar perfis: as peças do grupo dividem perfil, extremos e giro; mudar uma muda todas (pedido do Eng. Rodrigo, 25/12/2026)
 
 **G. Pranchas**
 

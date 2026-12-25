@@ -352,6 +352,7 @@ class DimensionamentoTrelicada:
     tipos: list = field(default_factory=list)
     negativos: list = field(default_factory=list)      # dm.Camada (por metro)
     avisos: list = field(default_factory=list)
+    montagem: object = None                            # PRE.8e: `vigota_montagem.MontagemVigotas`, no edifício pré-moldado
 
     @property
     def ok(self) -> bool:
@@ -386,17 +387,20 @@ def secao_da_vigota(nervura, painel, direcao: str, continuas: int) -> SecaoVigot
 def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: float, cobrimento: float,
                        bitolas=ADICIONAIS_PADRAO, coord: float = 0.0, combinacao: str = "", m_no_v: float = 0.0,
                        tolerancia_ln: float | None = None, v_face: float | None = None,
-                       v_meio_d: float | None = None) -> Vigota:
+                       v_meio_d: float | None = None, fck_minimas: float | None = None) -> Vigota:
     """`m_no_v` (kN·m por vigota, positivo = tração embaixo): o momento onde está o V; `tolerancia_ln` (fração de h,
     None = a treliça não colabora): TR.5b, D-1451. `v` é o VSd a d da face do apoio (19.4.1) e `v_face` o V na face
-    (TR.5c, D-1452; None = o próprio `v`); `v_meio_d` o V a d/2 da face (17.4.1.2.1 a; None = `v_face`)."""
+    (TR.5c, D-1452; None = o próprio `v`); `v_meio_d` o V a d/2 da face (17.4.1.2.1 a; None = `v_face`). `fck_minimas` (D-3310): o fck da
+    armadura mínima quando não é o da resistência."""
     d_linha = cobrimento + tr.phi_inferior / 2000.0
     d = sec.h - d_linha
     r = fx.dimensionar_md(sec.bw, sec.h, d_linha, fck, max(md, 0.0), 500.0, sec.bf, sec.hf)
     if r.armadura_dupla or not math.isfinite(r.as_calc):
         raise ErroTrelicada(f"Md = {md:.2f} kN·m por vigota não cabe na seção T de h = {sec.h * 100:g} cm")
     as_calc = float(r.as_calc) if md > 1e-9 else 0.0
-    vig = Vigota(coord, md, combinacao, abs(v), as_calc, float(r.as_min), tr.as_inferior, (0, 0.0))
+    as_min = float(r.as_min) if fck_minimas is None else max(float(r.as_min), float(
+        fx.dimensionar_md(sec.bw, sec.h, d_linha, fck_minimas, max(md, 0.0), 500.0, sec.bf, sec.hf).as_min))
+    vig = Vigota(coord, md, combinacao, abs(v), as_calc, as_min, tr.as_inferior, (0, 0.0))
     vig.v_face = None if v_face is None else abs(v_face)
     vig.v_meio_d = None if v_meio_d is None else abs(v_meio_d)
     vig.adicional = escolher_adicional(vig.as_necessaria - vig.as_trelica_ca50, bitolas)
@@ -585,7 +589,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     sec = secao_da_vigota(nervura, painel, direcao, continuas)
     tr = escolher_trelica(trelicas, nervura.forma.altura)
     res = DimensionamentoTrelicada(painel, direcao, sec, tr)
-    d_vigota = sec.h - (par.cobrimento + tr.phi_inferior / 2000.0)
+    d_vigota = sec.h - (par.cobrimento_da_vigota + tr.phi_inferior / 2000.0)
     if proc is None:
         res.avisos.append("cortante das nervuras não verificado (sem a grelha)")
     faixas = sorted(mom.faixas.get(direcao, []), key=lambda f: f.coord)
@@ -635,9 +639,9 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         # TR.5c (D-1452): cada apoio com o VSd a d da face (19.4.1) e o V na face; fica o apoio que governa
         apoios = vs.get(round(f.coord, 4)) or [(0.0, 0.0, 0.0, 0.0)]
         for trecho in (trechos or {}).get(round(c, 4), [None]):
-            vig = max((dimensionar_vigota(md, v_d * w, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c,
+            vig = max((dimensionar_vigota(md, v_d * w, sec, tr, par.fck, par.cobrimento_da_vigota, bitolas_adicional, c,
                                           f.combinacao, m_v * w, getattr(par, "trelicada_tolerancia_ln", None),
-                                          v_m * w, v_d2 * w) for v_m, m_v, v_d, v_d2 in apoios),
+                                          v_m * w, v_d2 * w, par.fck_minimas) for v_m, m_v, v_d, v_d2 in apoios),
                       key=lambda x: (not x.cortante_ok, x.v / max(x.vrd1, 1e-9)))
             vig.linha_grelha = f.coord
             vig.trecho = trecho
@@ -1432,7 +1436,7 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1.
     `materiais`: (fck, fyk) do cálculo do momento, os da flexão do TQS (D-2430, D-2643); sem eles, os nominais."""
     h, c = sec.h, par.cobrimento
-    rho = rho_min_tabela(par.fck)
+    rho = rho_min_tabela(par.fck_das_minimas)
     ac = sec.area_por_metro * 1e4                    # cm² por metro
     fator = 0.67 if borda else 1.0
     regra = ("Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín (Ac da seção T por metro)" if borda

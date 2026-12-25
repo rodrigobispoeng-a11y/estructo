@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
@@ -13,6 +13,7 @@ from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
+QUADRO = "Quadro de nós"
 ITEM = "item"                    # em `aplicacao`: o item do inventário («Plantas de montagem») de que o desenho faz parte
 N_PERFIL, N_CHAPA, N_FURO, N_OCULTA, N_MARCA, N_CORTE, N_EIXO, N_QUADRO, N_CONCRETO, N_CHUMBADOR, N_SUBTITULO, N_SOLDA = (
     225, 232, 233, 240, 235, 241, 236, 242, 231, 234, 227, 237)
@@ -25,7 +26,7 @@ SUBTITULO_MM = 2.8
 ESCALAS_DE_PLANTA = (50, 75, 100, 125, 150, 200, 250, 500)
 ESCALAS_DE_PECA = (10, 15, 20, 25, 30, 40, 50, 75, 100)
 PLANTA_MM, PECA_MM, BARRA_MM, PECA_ALTA_MM = (620.0, 420.0), 560.0, 260.0, 130.0       # o que o desenho pode ocupar no papel
-ESCALA_DO_CORTE, ESCALA_DA_LIGACAO, ESCALA_DA_CHAPA, ESCALA_DA_LISTA, ESCALA_DA_BASE = 10, 10, 10, 10, 20
+ESCALA_DO_CORTE, ESCALA_DA_CHAPA, ESCALA_DA_LISTA = 10, 10, 10
 COTA_1, COTA_2 = 4.0, 8.0            # afastamento das linhas de cota (em t = 2 mm de papel)
 ENTRE_ACUMULADAS_MM = 2.9
 ENTRE_ROTULOS_MM = 3.4
@@ -360,6 +361,15 @@ class _Obra:
     eixos: list                   # (nome, ponto, direção)
     criterios: tuple = ()
     cena: object = None           # metalica_cena.Cena
+    escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
+
+    def escala(self, nome: str, padrao: int) -> int:
+        return self.escalas.get(nome) or padrao
+
+    def escala_tipica(self, qual: str) -> int:
+        """A dos detalhes típicos (`ligacao` ou `base`), pelo critério."""
+        from estructo.criterios import valor_efetivo
+        return int(valor_efetivo(f"metalicas_detalhe_escala_{qual}", self.criterios, self.edificio.norma, edificio=self.edificio.id).valor)
 
     def r_solda(self, peca, base) -> float:
         """A perna do filete da base, pela mais fina das partes (NBR 8800:2024, Tabela 12)."""

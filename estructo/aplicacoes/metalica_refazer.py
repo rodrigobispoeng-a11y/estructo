@@ -21,6 +21,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
@@ -78,7 +79,7 @@ def base_do_desenho(antes, acoes=()) -> dict:
     for dif in acoes:
         campos = {c: (x, y) for c, x, y in dif.propriedades}
         if "escala" in campos:                               # os textos gerados andam com a escala: isso não é edição
-            base |= {e.id: e.depois for e in pj.definir_escala(_com_a_base(doc, base), campos["escala"][1]).alterados if e.id in base}
+            base |= {e.id: e.depois for e in ms.com_a_edicao(_com_a_base(doc, base), campos["escala"][1]).alterados if e.id in base}
         velhas = {v["nome"]: v for v in pj.projecoes(doc)}
         do_objeto = pj.vista_do_objeto(doc) if "aplicacao" in campos else {}
         cd.aplicar(doc, dif)
@@ -662,8 +663,8 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
     a = editado.aplicacao
     escala, gerada = editado.escala, int(a.get("escala_gerada") or editado.escala)
     if escala != gerada:                                     # compara na escala em que a folha saiu; a escolhida volta no fim
-        base |= {e.id: e.depois for e in pj.definir_escala(_com_a_base(editado, base), gerada).alterados if e.id in base}
-        cd.aplicar(editado, pj.definir_escala(editado, gerada))
+        base |= {e.id: e.depois for e in ms.com_a_edicao(_com_a_base(editado, base), gerada).alterados if e.id in base}
+        cd.aplicar(editado, ms.com_a_edicao(editado, gerada))
         editado.objetos = [base[o.id] if o.id in sem_edicao else o for o in editado.objetos]
     fator = novo.escala / gerada
     ancoras = Ancoras(a["ancoras"], novo.aplicacao["ancoras"])
@@ -736,8 +737,8 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
                                             if a.get("deslocadas") else {})}
     if escala != gerada:
         antes = _com_a_base(saida, {o.id: o for o in novo.objetos})
-        como_a_folha_fez |= {e.id: e.depois for e in pj.definir_escala(antes, escala).alterados if e.id in como_a_folha_fez}
-        cd.aplicar(saida, pj.definir_escala(saida, escala))
+        como_a_folha_fez |= {e.id: e.depois for e in ms.com_a_edicao(antes, escala).alterados if e.id in como_a_folha_fez}
+        cd.aplicar(saida, ms.com_a_edicao(saida, escala))
     saida.aplicacao.pop("originais", None)
     saida.aplicacao = pj.sem_as_apagadas(saida.aplicacao, saida.objetos) or saida.aplicacao
     if como_a_folha_fez:
@@ -860,7 +861,7 @@ def _na_escala(novo, peca, c: dict, k: float, gerada: int, escala: int) -> tuple
     feita, so_ela = vp.desenhar(peca, c, feita_em), copy.copy(novo)
     so_ela.escala, so_ela.objetos = feita_em, feita.objetos
     so_ela.aplicacao = {"criadas": [{**c, "objetos": [o.id for o in feita.objetos]}], "projecoes": [feita.projecao]}
-    cd.aplicar(so_ela, pj.definir_escala(so_ela, novo.escala))
+    cd.aplicar(so_ela, ms.com_a_edicao(so_ela, novo.escala))
     return so_ela.aplicacao["criadas"][0], vp.Desenhada(so_ela.objetos, feita.projecao, feita.pecas)
 
 

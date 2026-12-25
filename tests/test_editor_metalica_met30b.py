@@ -14,6 +14,7 @@ import pytest
 
 from estructo.aplicacoes import detalhar as dtl
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_refazer as mr
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.desenho import comandos_documento as cd
@@ -329,7 +330,7 @@ def test_chapa_que_saiu_do_modelo_vira_aviso(galpao, editada):
 def test_escala_escolhida_fica(galpao, folhas):
     p, e = galpao
     s = Sessao(folhas["PL3"])
-    s.fazer(cd.definir_escala(s.doc, 20))
+    s.fazer(ms.com_a_edicao(s.doc, 20))
     assert not s.gravado().aplicacao["originais"]                                                   # os textos que andam com a escala não são edição
     r, novo = _refeito(e, p.criterios, s.gravado())
     assert novo.escala == 20 and r.igual
@@ -388,7 +389,7 @@ def test_vista_criada_noutra_escala_do_desenho_volta_igual(galpao, folhas, pecas
     """VG1 sai em 1:5: posta em 1:10, a seção de 165 × 340 criada nessa escala continua com esse tamanho ao refazer."""
     p, e = galpao
     s = Sessao(folhas["VG1"])
-    s.fazer(pj.definir_escala(s.doc, 10))
+    s.fazer(ms.com_a_edicao(s.doc, 10))
     s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], escala=escala, olhar="Ponta do fim")
     antes = _caixa_criada(s.doc)
     assert antes == pytest.approx([0.165 * 10 / escala, 0.340 * 10 / escala], abs=1e-3) and titulo in _textos(s.doc.objetos)
@@ -400,7 +401,7 @@ def test_mudar_a_escala_muda_o_titulo_da_vista_criada(galpao, folhas, pecas):
     p, e = galpao
     s = Sessao(folhas["VG1"])                                                                       # 1:5
     s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], escala=2, olhar="Ponta do fim")
-    s.fazer(pj.definir_escala(s.doc, 10))                                                           # o desenho pela metade: 1:2 vira 1:4
+    s.fazer(ms.com_a_edicao(s.doc, 10))                                                           # o desenho pela metade: 1:2 vira 1:4
     assert "ESCALA 1:4" in _textos(s.doc.objetos) and "ESCALA 1:2" not in _textos(s.doc.objetos)
     assert not s.gravado().aplicacao["originais"]
     r, novo = _refeito(e, p.criterios, s.gravado())
@@ -501,3 +502,32 @@ def test_sem_cotas_tambem_sai_sem_as_marcas(folhas, pecas):
         s = Sessao(folhas["VG1"])
         novos = s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], escala=5, olhar=olhar, cotas=False)
         assert sorted(_textos(novos)) == ["ESCALA 1:5", f"VISTA {olhar.upper()}"]
+
+
+def test_editado_com_a_escala_trocada_na_folha_refaz_nela(galpao, folhas, pecas):
+    """MET.28b com MET.30b: VG1 editada e com uma vista nova, posta em 1:20 pela folha, refaz em 1:20 com a edição e a vista."""
+    p, e = galpao
+    s = Sessao(folhas["VG1"])                                                                       # 1:5
+    s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], escala=2, olhar="Ponta do fim")
+    s.usar("Texto", (1.0, -1.0), texto="PINTAR DEPOIS")
+    e = copy.copy(e)
+    e.documentos = [s.gravado()]
+    e.documentos[0].verificacao = vf.EDITADA
+    dif = ms.trocar(e, p.criterios, e.documentos[0].id, 20)
+    posto = next(a.depois for a in dif.alterados if a.id == e.documentos[0].id)
+    assert posto.escala == 20 and posto.aplicacao[ms.ESCOLHIDA] == 20 and not posto.aplicacao["originais"]
+    assert posto.aplicacao["criadas"][0]["escala"] == 8 and "ESCALA 1:8" in _textos(posto.objetos)
+    r, novo = _refeito(e, p.criterios, posto)
+    assert novo.escala == novo.aplicacao["escala_gerada"] == novo.aplicacao[ms.ESCOLHIDA] == 20 and not r.avisos
+    assert "PINTAR DEPOIS" in _textos(novo.objetos) and "ESCALA 1:8" in _textos(novo.objetos)
+    assert sum("Esc.: 1:20" in t for t in _textos(novo.objetos)) == 1
+    assert _caixa_criada(novo) == pytest.approx(_caixa_criada(posto), abs=1e-5)
+    assert mr.refazer(e, p.criterios, novo).igual
+
+
+def test_escala_escolhida_da_chapa_vale_no_refazer(galpao, folhas):
+    p, e = galpao
+    doc = copy.deepcopy(folhas["Chapa CH1"])
+    doc.aplicacao[ms.ESCOLHIDA] = 4
+    novo, _peca = md.desenho_da_peca(e, p.criterios, doc)
+    assert novo.escala == 4 and novo.aplicacao[ms.ESCOLHIDA] == 4

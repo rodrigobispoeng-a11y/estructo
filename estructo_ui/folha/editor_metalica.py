@@ -6,6 +6,7 @@ propriedades e a lista lateral da fabricação no lugar das de ferros. O editor 
 from __future__ import annotations
 
 import copy
+import re
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QInputDialog, QLabel, QLineEdit, QListWidgetItem, QPushButton
@@ -16,7 +17,6 @@ from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
 from estructo.desenho import ferramentas_metalica as fm
-from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import simbolos_metalica as sm
 from estructo_ui.desenho2d.metalica_vista import VistaMetalica
 from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
@@ -180,7 +180,6 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
     TITULO_CONFIRMAR = "Desenho da peça metálica"
     VISTA = VistaMetalica
     ferramentas_do_ribbon = FERRAMENTAS
-    definir_escala = staticmethod(pj.definir_escala)
 
     def __init__(self, doc, parent=None, projeto=None, edificio=None, rascunho: bool = False) -> None:
         self.ultima_solda, self.altura, self.moldura = None, fm.TEXTO_MM, sm.MOLDURAS[0]
@@ -220,6 +219,11 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         if self.original.desatualizado and any(d.descricao == mr.DESCRICAO for d in feitas):
             campos["desatualizado"] = False
         return campos
+
+    def _mostrar_escala_do_detalhe(self) -> None:
+        """A linha de cima também mostra a escala trocada aqui (MET.28b)."""
+        super()._mostrar_escala_do_detalhe()
+        self.estado.setText(re.sub(r", escala 1:\d+ •", f", escala 1:{int(self.vista.doc.escala)} •", self.estado.text()))
 
     # --- a peça do modelo (MET.30b) -----------------------------------------------------------------------------------
     def trocar_documento(self, doc) -> None:

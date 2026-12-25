@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import cargas as cg
@@ -23,6 +23,8 @@ from estructo_ui.ferramenta_isolada import aplicar_estilo, botao_principal
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
+TEXTO_SIMULAR = ("Para simular outros esforços, informe-os por caso e calcule; com a tabela zerada, valem os do edifício. O "
+                 "modelo não muda.")
 COLUNAS = (("N", "forca"), ("Mx", "momento"), ("My", "momento"), ("Vx", "forca"), ("Vy", "forca"))
 
 
@@ -57,6 +59,8 @@ class JanelaBlocoDoModelo(QWidget):
         self.executar_dominio = executar_dominio
         self.criterios = criterios
         self.visualizador: VisualizadorBloco | None = None
+        self.painel_verificacao = None                # R.15: o resultado do bloco do modelo que abriu a calculadora
+        self._processado = None
         self.linhas = [(p.id, p.id, caso) for p in self.contrato.pilares for caso in CASOS]
         self.unidades = {g: un.unidade_de_apresentacao(g) for g in ("forca", "momento")}
 
@@ -107,8 +111,9 @@ class JanelaBlocoDoModelo(QWidget):
         self.divisor.addWidget(self.area)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([420, 1080])
-        lay = QHBoxLayout(self)
-        lay.addWidget(self.divisor)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.divisor, 1)
+        self._corpo = lay
         aplicar_estilo(self)
         self.tabela.itemChanged.connect(self._entrada_mudou)
         if esforcos:
@@ -167,6 +172,8 @@ class JanelaBlocoDoModelo(QWidget):
     def calcular(self) -> bool:
         try:
             casos = self.casos()
+            if not casos and self._processado is not None:      # tabela zerada: as combinações do edifício
+                return self._visualizar(self._processado.combinacoes)
             if not casos:
                 raise ValueError("informe os esforços de ao menos um caso de carga")
             combs, avisos = cg.gerar(casos, self.coef, finalidades=(cg.ELU, cg.CARACTERISTICA))
@@ -175,6 +182,24 @@ class JanelaBlocoDoModelo(QWidget):
             if self.visualizador is not None:
                 self.visualizador.marcar_falha(f"Entrada inválida: {erro}.")
             return False
+        return self._visualizar(combs, avisos)
+
+    def mostrar_elemento(self, verificacao, processado, modelo_mudou: bool = False) -> None:
+        """R.15: abre com o bloco do processamento do edifício (`BlocoProcessado`): os esforços das combinações dele no alto
+        e o visualizador com elas (a altura é a ajustada pelo processamento, quando ele a aumentou)."""
+        from estructo_ui.janelas.painel_verificacao import PainelVerificacao, por_painel
+        self._processado = processado
+        if processado.altura_ajustada:
+            self.contrato = replace(self.contrato, altura=processado.altura_ajustada)
+        por_painel(self, self._corpo, PainelVerificacao(
+            verificacao, "Clique numa combinação para vê-la nas vistas. " + TEXTO_SIMULAR, modelo_mudou,
+            linhas_visiveis=3))                       # a vista 3D não rola: a tabela fica menor
+        self.divisor.setSizes([350, self.width() - 350])
+        self._visualizar(processado.combinacoes)
+        self.painel_verificacao.escolhida.connect(
+            lambda i: self.visualizador.escolher_combinacao(verificacao.linhas[i].dados))
+
+    def _visualizar(self, combs, avisos=()) -> bool:
         self.erro.setText("\n".join(f"⚠ {a}" for a in avisos))
         contexto = None
         if self.visualizador is not None:

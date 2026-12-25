@@ -67,6 +67,7 @@ COR_CONCRETO_TRIMBLE = (0.765, 0.765, 0.745)  # cinza do IFC (0,75/0,75/0,73) aj
 TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do elemento puxada para areia
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
+TIPO_DA_BARRA, OPACIDADE_ARESTA_NO_MAPA = "Barra metálica", 0.2      # MET.21c
 OPACIDADE_ARESTA_FANTASMA = 0.30        # aresta do modo fantasma (fatia 2, 28/11/2026)
 LARGURA_CONTORNO_CORTE = 2.0
 # caixa de corte concluída no Trimble (tm-62, 28/11/2026): as 12 arestas da caixa num traço cinza fino (centro do traço
@@ -251,6 +252,7 @@ class RendererVTK:
         # uma ocorrência do pavimento, 28/11/2026); None = todos
         self.filtro_transparente = None
         self.transparentes: frozenset[str] = frozenset()
+        self.no_mapa = False                    # MET.21c: com o mapa ligado a aresta da barra de aço não cobre a cor dela
         self.apagados: frozenset[str] = frozenset()     # R.12: sem cor no mapa do aproveitamento (vulto fora do clique)
         self.cores: dict[str, tuple] = {}
         self.opacidades: dict[str, float] = {}
@@ -1436,6 +1438,14 @@ class RendererVTK:
                                              * self.opacidade_modelos)
         lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido
                                              else lote.cor_aresta or COR_ARESTA))
+        if lote.chave[1] == TIPO_DA_BARRA:
+            lote.linhas.GetProperty().SetOpacity(OPACIDADE_ARESTA_NO_MAPA if self.no_mapa else 1.0)
+
+    def definir_no_mapa(self, ligado: bool) -> None:
+        if ligado != self.no_mapa:
+            self.no_mapa = ligado
+            for lote in self.lotes.values():
+                self._aplicar_estado(lote)
 
     def _aplicar_corte(self, lote: Lote) -> None:
         for ator in (lote.solido, lote.linhas):

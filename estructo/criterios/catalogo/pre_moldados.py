@@ -136,6 +136,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pre_moldados_estribos_na_elevacao",
                       "Pré-moldados: estribos e laços um a um na elevação armada da viga", _G,
                       True, 0.0, 0.0, "adimensional", "D-2824", _ESC, _DIM, tipo="sim/não"),
+    # PRE.8 (D-3080): laje alveolar
+    DefinicaoCriterio("pre_moldados_alveolar_capa", "Laje alveolar: espessura da capa concretada no local", _G,
+                      0.05, 0.03, 0.15, "dimensao_secao", "NBR 9062:2017, 7.2.4.1.4.1; D-3080", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_apoio", "Laje alveolar: entrada do painel na viga", _G,
+                      0.10, 0.03, 0.30, "dimensao_secao", "D-3080", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_folga_pilar", "Laje alveolar: folga entre o painel recortado e o pilar", _G,
+                      0.01, 0.0, 0.10, "dimensao_secao", "D-3080", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_recorte_minimo", "Laje alveolar: largura mínima do painel cortado", _G,
+                      0.40, 0.10, 1.20, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_faixa_maxima", "Laje alveolar: largura máxima da faixa concretada no local", _G,
+                      0.25, 0.0, 0.60, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_alveolar_escala", "Laje alveolar: escala da planta no desenho do painel, 1:N", _G,
+                      75.0, 10.0, 100.0, "adimensional", "D-3080", _ESC, _DIM),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Pré-moldados",) for c in CRITERIOS}

@@ -52,12 +52,14 @@ def test_so_o_topo_da_rampa_liga_as_duas():
     proj, ed, cob = _caso()
     s = _gerar(proj, ed, cob)
     vp, vr1 = _nos(s, cob.vigas[1]), _nos(s, cob.vigas[3])
-    x = {n.id: n.x for n in s.nos}
+    x, y = ({n.id: getattr(n, k) for n in s.nos} for k in ("x", "y"))
     elos = [(b.no_i, b.no_j) for b in s.barras if b.tipo == "elo_rigido" and len({b.no_i, b.no_j} & vp) == 1
             and len({b.no_i, b.no_j} & vr1) == 1]
     assert [x[a] for a, _b in elos] == pytest.approx([6.0])
     de_p3 = [v.no for v in s.vinculos if v.origem[0].elemento_id == ed.pilares[2].id]
-    assert len(de_p3) == 2 and len(set(de_p3) & vp) == len(set(de_p3) & vr1) == 1      # um apoio de cada viga
+    assert len(set(de_p3) & vp) == len(set(de_p3) & vr1) == 1      # um apoio de cada viga
+    # os outros são das linhas da L1 e da LR que chegam ao P3: lajes diferentes, cada uma acaba na sua face (D-3171)
+    assert sorted(y[n] for n in set(de_p3) - vp - vr1) == pytest.approx([2.9, 3.1])
 
 
 @pytest.mark.parametrize("separa,dfs_fim", [(0.0, 1.80), (1.0, 0.0)])

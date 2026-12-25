@@ -161,3 +161,41 @@ def test_dupla_cantoneira_mostra_os_campos_dela(calc):
     assert com_chapas > len(cenas.perfil_metalico(calc.croqui).pecas)
     calc.familia.setCurrentIndex(0)
     assert not calc.ligacoes.isVisible()
+
+
+def test_terca_continua_na_janela(calc):
+    """MET.9b: os campos da continuidade só aparecem no esquema dela, chegam ao cálculo e voltam em uma coluna por apoio."""
+    calc.show()
+    assert not calc.secoes["Continuidade"].isVisible() and calc.reacoes.columnCount() == 5
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    calc.esquema.setCurrentText(bc.CONTINUA)
+    assert calc.secoes["Continuidade"].isVisible()
+    calc.numero_vaos.setValue(5)
+    calc.espessura_extremo.setValue(2.65)
+    for i in range(2):
+        _acao(calc, i, 0, "0,03")
+    calc.inclinacao.setValue(6.0)
+    d = calc.dados()
+    assert (d.numero_vaos, d.vao_extremo, d.transpasses) == (5, None, (0.6, 0.6, 0.6)) and d.espessura_extremo == pytest.approx(0.00265)
+    assert calc.calcular() and calc.reacoes.columnCount() == 7 and calc.reacoes.horizontalHeaderItem(6).text() == "Apoio 6"
+    assert not calc.barra.grab().isNull()
+    calc.transpasses[0].setValue(100)
+    assert not calc.calcular() and "1,5 vez a altura" in calc.erro.text()
+    calc.transpasses[0].setValue(600)
+    calc.numero_vaos.setValue(2)
+    assert not calc.transpasses[1].isEnabled() and calc.dados().transpasses == (0.6, 0.0, 0.0) and calc.calcular()
+    calc.esquema.setCurrentText(bc.BIAPOIADA)
+    assert calc.calcular() and calc.reacoes.columnCount() == 5 and not calc.secoes["Continuidade"].isVisible()
+
+
+def test_corrente_inclinada_e_escora_na_janela(calc):
+    """MET.9c: os campos ligam com o número de terças e chegam ao cálculo."""
+    calc.familia.setCurrentText(bc.SOB_MEDIDA)
+    assert not calc.espacamento_tercas.isEnabled() and not calc.escora.isEnabled()
+    calc.corrente_tercas.setValue(6)
+    calc.espacamento_tercas.setValue(1.5)
+    calc.escora.setCurrentIndex(calc.escora.findData("TC 42,20 × 2,00"))
+    calc.inclinacao.setValue(10.0)
+    d = calc.dados()
+    assert calc.escora.isEnabled() and (d.espacamento_tercas, d.escora) == (1.5, "TC 42,20 × 2,00")
+    assert calc.calcular() and {"Corrente inclinada", "Escora da cumeeira"} <= {v.nome for v in calc.resultado.verificacoes}

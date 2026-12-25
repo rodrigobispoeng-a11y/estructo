@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import processos_trabalho as _pt
-from estructo.analitico import grelha, secao_peca
+from estructo.analitico import aco, grelha, secao_peca
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
@@ -128,6 +128,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
                   fracao_vao_apoio_sem_negativo=float(valor("vigas_fracao_vao_apoio_sem_negativo")),      # D-3134
+                  compatibilizacao=(getattr(viga, "detalhar", "") == el.DETALHAR_VIGA[2]                   # D-3152
+                                    and bool(valor("vigas_compatibilizacao_armadura_minima"))),
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   torcao_leitura_tqs=bool(valor("vigas_torcao_leitura_tqs")),                  # VI.11c3b (D-2438)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
@@ -425,7 +427,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     (cancelamento) interrompe o processamento. `portico`: o pórtico resolvido (`portico_resolvido`); com ele e o
     critério `vigas_esforcos` no pórtico (D-379), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    escolhidas = [v for v in pav.vigas if not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
+    escolhidas = [v for v in pav.vigas if not v.perfil and not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
     feitos = 0
 
@@ -885,7 +887,7 @@ def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: flo
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1) if s0 is not None and s1 is not None else None
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas) if s0 is not None and s1 is not None else None
         if r is None:
             dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
             esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0
@@ -958,13 +960,13 @@ def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNasce
     """Pilares que nascem em viga nesta planta (`nasce_em` «Viga», primeira planta = esta) com o centro da seção
     dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
     from estructo.geometria import poligonos as pg
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     saida = []
     for pilar in edificio.pilares:
         if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id:
             continue
         lance = pilar.lances[0]                 # o primeiro lance, que sobe do nível desta planta (D-590)
-        poli = contorno_do_pilar(pilar, lance)
+        poli = caixa_do_pilar(pilar, lance)
         c = pg.centroide(list(poli))
         s, _ang = en.posicao_no_eixo(entrada.eixo, c)
         if math.dist(ponto_do_eixo(entrada.eixo, s), c) > entrada.b / 2 + 1e-3:
@@ -1134,7 +1136,7 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     u = topo (bw + b_esq + b_dir) + fundo bw + 2h + baixo das abas (b_esq + b_dir) = 2(bw + h + b_esq + b_dir), com Ac
     a área da seção. None se a barra não é de viga nem de laje ou a seção não tem as medidas."""
     sec = secoes.get(b.secao_id)
-    if sec is None:
+    if sec is None or b.material_id == aco.MATERIAL:
         return None
     d = dict(sec.dimensoes)
     if b.tipo == "grelha_laje" and "h" in d:
@@ -1146,7 +1148,8 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     if "b" in d:
         return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
     if "bw" in d:
-        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0) + d.get("b_esq_inf", 0.0)
+                 + d.get("b_dir_inf", 0.0))
         return 2 * sec.area / u * 100.0
     return None
 
@@ -1167,6 +1170,9 @@ def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
     por_esp: dict[float, float] = {}
     saida = {}
     for b in snapshot.barras:
+        if b.material_id == aco.MATERIAL:                 # MET.20b2: o aço não tem fluência
+            saida[b.id] = 0.0
+            continue
         e = espessura_ficticia_da_barra_cm(b, secoes)
         if e is None:
             saida[b.id] = geral
@@ -1176,7 +1182,7 @@ def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
         saida[b.id] = por_esp[e]
     for v in snapshot.vinculos:                       # a mola do pilar sob a grelha: o φ da peça mais fina
         if v.mola_regra is not None:
-            saida[v.id] = geral
+            saida[v.id] = 0.0 if v.mola_regra.material_id == aco.MATERIAL else geral
     return saida
 
 
@@ -1200,6 +1206,8 @@ def _longo_prazo(snapshot, qp, projeto, edificio, arm):
     else:
         phi = dif.phi(espessura_ficticia_cm(snapshot))
         texto = f"φ = {phi:.2f}"
+        if any(m.id == aco.MATERIAL for m in snapshot.materiais):               # MET.20b2: só o concreto flui
+            phi = {k: phi if v else 0.0 for k, v in fluencia_por_barra(snapshot, dif).items()}
     etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
                                               edificio=edificio.id).valor)))
     return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), texto

@@ -1,0 +1,356 @@
+"""MET.25b: a resistência das soldas lançadas no modelo (NBR 8800:2024, 6.2.5), com as contas à mão.
+
+Método elástico vetorial (Salmon, Johnson e Malhas, «Steel Structures», 5ª ed., 5.18). Balanço da MET.29: barra W 310 × 38,7 (d 310, bf 165, tw 5,8,
+tf 9,7 mm) de 2 m na mesa de um pilar HP 250 × 62,0 (h 246, bf 256, tf 10,7 mm).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+from test_ligacoes_do_projeto_met29 import _balanco, galpao
+from test_vistas_de_trabalho_met20c import W
+
+from estructo.aco import cordoes as cd
+from estructo.aco.materiais import aco
+from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import soldas_do_modelo as sm
+from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
+from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import pecas_soldadas as ps
+
+A36 = aco("ASTM A36")
+FACE = 0.123                                                              # m, do eixo do pilar à face da mesa
+
+
+def _ret(nome, origem, u, v, largura, altura, t, posicao=ps.CENTRADA, **mais):
+    a, b = largura / 2, altura / 2
+    return ps.ChapaMetalica(nome, origem=origem, u=u, v=v, contorno=[(-a, -b), (a, -b), (a, b), (-a, b)], espessura=t, posicao=posicao, **mais)
+
+
+def _console(t=10.0):
+    """Chapa em pé de 200 mm soldada pela borda numa chapa de 12,5 mm no plano x = 0."""
+    fundo = _ret("F", (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.4, 0.6, 12.5, ps.ATRAS)
+    em_pe = _ret("C", (0.1, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.2, 0.2, t)
+    return pa.da_chapa(fundo), pa.da_chapa(em_pe)
+
+
+# --- os cordões ---------------------------------------------------------------------------------------------------------
+def test_console_de_chapa_com_carga_excentrica():
+    [g] = cd.grupos(*_console(), ps.DOIS_LADOS)
+    assert g.da_chapa and len(g.cordoes) == 2 and g.comprimento == pytest.approx(0.4)
+    assert g.centro == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
+    # 60 kN para baixo a 100 mm: corte 60/0,4 = 150 kN/m; flexão 6/(2·0,2²/6) = 450 kN/m; resultante 474,34 kN/m
+    lista, _k = cd.verificar(g, ps.FILETE, 6.0, "E70XX", (A36, A36), [[0.0, 0.0, -60.0]], [[0.0, 6.0, 0.0]])
+    c = {x.titulo: x for x in lista}
+    solda = c["Metal da solda"]
+    assert solda.sd == pytest.approx(math.hypot(150, 450)) and solda.rd == pytest.approx(0.6 * 485 * 6 / math.sqrt(2) / 1.35)      # 914,5
+    # na chapa de 10 mm cada cordão tem 5 mm: tração 450 e corte 150/0,6 contra 250/1,10 = 227,3 MPa
+    chapa = c["Chapa junto da solda"]
+    assert chapa.sd == pytest.approx(math.hypot(450, 250)) and chapa.rd == pytest.approx(5 * 250 / 1.1)
+    # atrás do cordão, a chapa de 12,5 mm ao corte: 0,6·250·12,5/1,10 = 1704,5 kN/m
+    assert min(x.rd for x in lista if x.titulo.startswith("Peça atrás")) == pytest.approx(0.6 * 250 * 12.5 / 1.1)
+
+
+def test_contorno_soma_as_pontas_e_um_lado_leva_um_cordao():
+    [g] = cd.grupos(*_console(), ps.CONTORNO)
+    assert g.comprimento == pytest.approx(0.42)
+    [g] = cd.grupos(*_console(), ps.UM_LADO)
+    assert g.comprimento == pytest.approx(0.2) and g.cordoes[0].parede == pytest.approx(10.0)
+    # 20 kN de lado em cima do cordão único: 100 kN/m; o momento em volta do próprio cordão só encontra a garganta: 6·0,05/(0,2·a)
+    a = 0.006 / math.sqrt(2)
+    lista, _k = cd.verificar(g, ps.FILETE, 6.0, "E70XX", (A36, A36), [[20.0, 0.0, 0.0]], [[0.0, 0.0, 0.05]])
+    assert next(c for c in lista if c.titulo == "Metal da solda").sd == pytest.approx(100 + 6 * 0.05 / (0.2 * a))
+
+
+def test_torcao_no_plano_dos_cordoes():
+    # sobreposta 150 × 100 com o contorno soldado: J polar pela fórmula dos quatro lados, (b + d)³/6
+    a = _ret("A", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.5, 0.5, 12.5, ps.ATRAS)
+    b = _ret("B", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.15, 0.10, 9.5, ps.FRENTE)
+    [g] = cd.grupos(pa.da_chapa(a), pa.da_chapa(b), ps.CONTORNO)
+    assert not g.da_chapa and all(c.sobreposta for c in g.cordoes)
+    J = (0.15 + 0.10) ** 3 / 6
+    assert g.inercia()[2, 2] == pytest.approx(J)
+    f = g.forcas(np.zeros((1, 3)), np.array([[0.0, 0.0, 3.0]]), 0.004)
+    assert np.linalg.norm(f, axis=2).max() == pytest.approx(3.0 * math.hypot(0.075, 0.05) / J)
+    assert len(cd.grupos(pa.da_chapa(a), pa.da_chapa(b), ps.DOIS_LADOS)) == 2               # os dois pares de lados: vale o pior
+
+
+def test_filete_comprido():
+    assert [cd.fator_do_comprido(L, 5.0) for L in (400, 500, 1000, 1500, 3000)] == pytest.approx([1.0, 1.0, 0.8, 0.6, 0.6])
+
+
+def test_borda_faceada_nao_recebe_filete():
+    # duas chapas de topo a topo com a mesma largura: nenhum canto
+    a = _ret("A", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.2, 0.2, 10.0)
+    b = _ret("B", (0.2, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.2, 0.2, 10.0)
+    with pytest.raises(cd.SemConta, match="canto"):
+        cd.grupos(pa.da_chapa(a), pa.da_chapa(b), ps.CONTORNO)
+
+
+# --- no modelo, com o pórtico -------------------------------------------------------------------------------------------
+def _soldar(g, principal, secundaria, **v):
+    s = ps.SoldaMetalica(ps.proximo_nome(g.e, "soldas_metalicas"), principal=principal, secundarias=[secundaria], **v)
+    g.e.soldas_metalicas.append(s)
+    return s
+
+
+def _no_portico(g):
+    return sm.Verificador(g.projeto, g.e, lp.Esforcos(g.projeto, g.e, portico_resolvido(g.projeto, g.e, "teste", extras=False)))
+
+
+def _face(g, esforcos_lugares):
+    """V (para baixo, positivo) e M da combinação que governa, na face do pilar, já conferidos à mão na MET.29."""
+    esforcos, lugares = esforcos_lugares
+    d = esforcos.no_lugar(next(x for x in lugares.values() if len(x.pecas) == 2)).valores
+    k = int(d[:, 2].argmin())
+    return -d[k, 2], abs(d[k, 4])
+
+
+def _linhas_do_w():
+    """(L, I) dos cordões em todo o contorno do W 310 × 38,7, em m e m³: mesas por fora, por dentro e pontas, e a alma dos dois lados."""
+    d, b, tw, tf = 0.310, 0.165, 0.0058, 0.0097
+    h = d - 2 * tf
+    dentro = b - tw
+    L = 2 * b + 2 * dentro + 4 * tf + 2 * h
+    inercia = 2 * b * (d / 2) ** 2 + 2 * dentro * (h / 2) ** 2 + 4 * (tf ** 3 / 12 + tf * ((d - tf) / 2) ** 2) + 2 * h ** 3 / 12
+    return L, inercia
+
+
+def test_barra_em_balanco_soldada_no_pilar():
+    g, b, *lidos = _balanco(1.0)
+    _soldar(g, g.e.pilares[0].id, b.id, perna=6.0)
+    [v] = _no_portico(g).todas_as_soldas()
+    V, M = _face(g, lidos)
+    L, inercia = _linhas_do_w()
+    assert v.comprimento == pytest.approx(1000 * L, rel=1e-3)
+    solda = next(c for c in v.conferencias if c.titulo == "Metal da solda")
+    # a mesa de cima: corte em todo o comprimento e a flexão na fibra de fora
+    assert solda.sd == pytest.approx(math.hypot(V / L, M * 0.155 / inercia), rel=0.01)
+    assert v.situacao == sm.ATENDE and v.caso
+    assert not any(c.titulo.startswith("Chapa junto") for c in v.conferencias)         # a parede do perfil se verifica com a barra
+
+
+def _com_chapa_de_topo(ligar: bool):
+    """A barra encurtada com uma chapa de topo de 12,5 mm entre ela e o pilar."""
+    g, b, *lidos = _balanco(1.0)
+    b.inicio = (FACE + 0.0125, 0.0, 3.5)
+    c = _ret("CT", (FACE, 0.0, 3.5), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.20, 0.36, 12.5, ps.FRENTE)
+    g.e.chapas_metalicas.append(c)
+    _soldar(g, b.id, c.id, perna=6.0)
+    if ligar:
+        g.e.parafusos_metalicos.append(ps.ParafusosMetalicos(lugares=[(FACE, y, 3.5 + z) for y in (-0.06, 0.06) for z in (-0.1, 0.1)], direcao=(-1.0, 0.0, 0.0)))
+    return g, b, c, lidos
+
+
+def test_chapa_de_topo_leva_a_ponta_da_barra():
+    g, b, c, _lidos = _com_chapa_de_topo(True)
+    v = _verificador_falso(g, {(b.id): ([10.0, 0.0, -40.0], [0.0, 30.0, 0.0])})
+    pontas, _aviso = v._quem_passa(*v.das_soldas[(g.e.soldas_metalicas[0].id, c.id)][0][:4])
+    assert [no[0] for no in pontas] == [b.id]
+    [x] = v.todas_as_soldas()
+    L, inercia = _linhas_do_w()
+    solda = next(q for q in x.conferencias if q.titulo == "Metal da solda")
+    assert solda.sd == pytest.approx(math.hypot(40 / L, 10 / L + 30 * 0.155 / inercia), rel=1e-3)
+
+
+def _verificador_falso(g, pontas, rotulada: bool = False):
+    """Os esforços dados, em vez dos do pórtico: {barra: (força, momento) do resto dela, nos eixos do edifício, na ponta}."""
+    class Falsos:
+        @staticmethod
+        def _na_ponta(p):
+            if p.peca not in pontas:
+                return None
+            F, M = pontas[p.peca]
+            eixos = np.array([p.X, p.Y, p.Z])
+            return ["ELU 1"], np.concatenate([eixos @ np.array(F), eixos @ np.array(M)])[None], rotulada
+    return sm.Verificador(g.projeto, g.e, Falsos())
+
+
+def _chapa_simples(rotulada: bool = True, dois: bool = False):
+    """Uma chapa em pé soldada no pilar e parafusada na alma da barra, que para a 10 mm da face; os parafusos a 60 mm da face."""
+    g, b, *_ = _balanco(1.0)
+    p1 = g.e.pilares[0].id
+    b.inicio = (FACE + 0.010, 0.0, 3.5)
+    c = _ret("CS", (FACE + 0.055, 0.0029, 3.5), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.11, 0.21, 9.5, ps.ATRAS)
+    assert c.normal == (0.0, -1.0, 0.0)
+    g.e.chapas_metalicas.append(c)
+    _soldar(g, p1, c.id, lados=ps.DOIS_LADOS, perna=6.0)
+    g.e.parafusos_metalicos.append(ps.ParafusosMetalicos(lugares=[(FACE + 0.06, 0.0, 3.5 + z) for z in (-0.07, 0.0, 0.07)], direcao=(0.0, 1.0, 0.0)))
+    if dois:
+        _soldar(g, b.id, c.id)
+    return g, b, c, _verificador_falso(g, {b.id: ([0.0, 0.0, -50.0], [0.0, 0.0, 0.0])}, rotulada)
+
+
+def test_chapa_simples_leva_a_reacao_na_linha_dos_parafusos():
+    _g, _b, _c, v = _chapa_simples()
+    [x] = v.todas_as_soldas()
+    solda = next(q for q in x.conferencias if q.titulo == "Metal da solda")
+    # 50 kN a 60 mm: corte 50/0,42 e flexão 3/(2·0,21²/6). A barra chega fora do meio da chapa, 2,9 + 4,75 = 7,65 mm de lado: torção em volta de z,
+    # 0,3825 kN·m não há (a força é vertical), e em volta de x os dois cordões a ±4,75 mm levam 50·0,00765 com J = 2·(0,21³/12 + 0,21·0,00475²)
+    corte, flexao = 50 / 0.42, 3.0 / (2 * 0.21 ** 2 / 6)
+    J = 2 * (0.21 ** 3 / 12 + 0.21 * 0.00475 ** 2)
+    m = 50 * 0.00765 / J
+    esperado = max(math.sqrt(flexao ** 2 + (m * 0.105) ** 2 + (corte + s * m * 0.00475) ** 2) for s in (1, -1))
+    assert solda.sd == pytest.approx(esperado, rel=0.01)
+    assert x.caso == "ELU 1" and x.situacao == sm.ATENDE
+
+
+def test_dois_caminhos_nao_tem_esforco_pela_estatica():
+    # um enrijecedor soldado no pilar e na barra: a chapa entre os dois fica sem esforço, com a resistência do cordão à vista
+    g, b, *_ = _balanco(1.0)
+    p1 = g.e.pilares[0].id
+    b.inicio = (FACE, 0.0, 3.5)
+    c = _ret("MI", (FACE + 0.05, 0.0, 3.5 + 0.155 + 0.05), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.1, 0.1, 9.5)
+    g.e.chapas_metalicas.append(c)
+    direta = _soldar(g, p1, b.id, perna=6.0)
+    no_pilar, na_barra = _soldar(g, p1, c.id, perna=6.0), _soldar(g, b.id, c.id, perna=6.0)
+    v = _verificador_falso(g, {b.id: ([0.0, 0.0, -50.0], [0.0, 20.0, 0.0])})
+    por = {x.solda_id: x for x in v.todas_as_soldas()}
+    assert por[direta.id].avisos == (sm.FORCA_INTEIRA,) and por[direta.id].caso
+    for s in (no_pilar, na_barra):
+        assert (por[s.id].situacao, por[s.id].motivo) == (sm.SEM_ESFORCO, sm.OUTRO_CAMINHO)
+    # 2 × (100 + 9,5) mm de filete de 6: 0,6·485·4,243/1,35 = 914,5 N/mm
+    assert por[no_pilar.id].resistencia == pytest.approx(0.219 * 914.5, rel=1e-3)
+
+
+def test_o_que_nao_se_verifica_diz_por_que():
+    g, b, *_ = _balanco(1.0)
+    p1 = g.e.pilares[0].id
+    solta = _ret("C1", (FACE + 0.05, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.1, 0.1, 9.5)
+    longe = _ret("C2", (3.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.1, 0.1, 9.5)
+    g.e.chapas_metalicas += [solta, longe]
+    ids = [_soldar(g, p1, solta.id, perna=3.0).id, _soldar(g, p1, longe.id).id, _soldar(g, p1, b.id, tipo=ps.PARCIAL).id]
+    por = {x.solda_id: x for x in _verificador_falso(g, {}).todas_as_soldas()}
+    assert por[ids[0]].situacao == sm.NAO_ATENDE and not por[ids[0]].conferencias[-1].ok           # perna de 3 mm em paredes de 9,5 mm
+    assert "encostam" in por[ids[1]].motivo and "garganta" in por[ids[2]].motivo
+    sem = sm.verificar(g.projeto, g.e)
+    assert {x.motivo for x in sem} == {sm.SEM_PORTICO, por[ids[1]].motivo, por[ids[2]].motivo}
+    assert sm.resumo(sem) == "1 não atende, 2 não verificadas"
+
+
+def test_penetracao_total_da_barra_vale_a_barra():
+    g, b, *_ = _balanco(1.0)
+    _soldar(g, g.e.pilares[0].id, b.id, tipo=ps.TOTAL)
+    [x] = _verificador_falso(g, {b.id: ([0.0, 0.0, -50.0], [0.0, 20.0, 0.0])}).todas_as_soldas()
+    # só a mesa do pilar ao corte, 10,7 mm atrás do cordão: 0,6·345·10,7/1,10
+    assert {c.titulo for c in x.conferencias} == {"Peça atrás da solda, ao corte"} and x.situacao == sm.ATENDE
+
+
+def test_viga_do_pavimento_nos_dois_pilares():
+    """A viga contínua soldada no pilar do meio tem dois trechos, um de cada lado: vale o pior."""
+    g = galpao()
+    viga = g.e.pavimentos[1].vigas[0]
+    _soldar(g, g.e.pilares[1].id, viga.id, perna=6.0)
+    v = _no_portico(g)
+    assert len(v.das_soldas[(g.e.soldas_metalicas[0].id, viga.id)]) == 2
+    [x] = v.todas_as_soldas()
+    assert x.situacao in (sm.ATENDE, sm.SEM_ESFORCO) and x.comprimento == pytest.approx(1000 * _linhas_do_w()[0], rel=1e-3)
+
+
+def test_barra_rotulada_nao_passa_momento():
+    g = galpao()
+    g.e.pavimentos[1].vigas = []
+    b = bm.BarraMetalica("B1", inicio=(0.0, 0.0, 3.5), fim=(6.0, 0.0, 3.5), perfil=W, funcao="Viga de cobertura", carga_permanente=10.0,
+                         articulada_inicio=True, articulada_fim=True)
+    g.e.barras_metalicas.append(b)
+    _soldar(g, g.e.pilares[0].id, b.id, perna=6.0)
+    v = _no_portico(g)
+    [x] = v.todas_as_soldas()
+    x_ = lp.lugares(g.e)
+    V = -v.esforcos.no_lugar(next(q for q in x_ if q.pecas == (b.id, g.e.pilares[0].id))).valores[:, 2].min()
+    assert next(c for c in x.conferencias if c.titulo == "Metal da solda").sd == pytest.approx(V / _linhas_do_w()[0], rel=0.02)
+
+
+# --- a tela ---------------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def ligado():
+    """O galpão com base, chapa de topo e chapa de nó feitas pelas macros."""
+    from test_macros_de_ligacao_met28 import fazer
+    from test_macros_de_ligacao_met28 import galpao as com_macros
+
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = com_macros()
+    for q in g.e.pilares:
+        q.angulo = math.pi / 2
+    for tipo, pecas in ((lgm.BASE, (g.p1,)), (lgm.TOPO, (g.v1, g.p1)), (lgm.NO, (g.d1, g.p1))):
+        fazer(g, tipo, *pecas)
+    return g
+
+
+def test_a_aba_soldas_mostra_a_resistencia(ligado, qtbot, monkeypatch):
+    from estructo import execucao_global as eg
+    from estructo.aco import conjuntos_soldados as cs
+    from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
+    monkeypatch.setattr(eg, "_PORTICOS", type(eg._PORTICOS)())
+    aviso = cs.AVISO_DAS_SOLDAS[1:]
+    j = JanelaPecasEConjuntos(ligado.projeto, ligado.e, ligado.h.executar)
+    qtbot.addWidget(j)
+    j.abas.setCurrentIndex(1)
+    assert j.verificadas is None and "não verificada" in j.nota.text() and aviso in j.avisos.text()      # sem o pórtico não calcula sozinha
+    assert j.verificar() and aviso not in j.avisos.text()
+    textos = [j.tabela.item(r, 5).text() for r in range(j.tabela.rowCount())]
+    assert all(textos) and any(t.startswith("Atende (") for t in textos) and "Sem esforço" in textos
+    j.tabela.selectRow(next(r for r, t in enumerate(textos) if t.startswith("Atende (")))
+    assert j.conta.item(0, 1).text() == "Metal da solda" and j.conta.item(0, 3).text().endswith("tf/m")
+    outra = JanelaPecasEConjuntos(ligado.projeto, ligado.e, ligado.h.executar)
+    qtbot.addWidget(outra)
+    outra.abas.setCurrentIndex(1)                                            # com o pórtico na memória, já abre verificada
+    assert outra.verificadas is not None
+
+
+# --- o símbolo nas vistas da folha ------------------------------------------------------------------------------------------
+def test_cada_marca_soldada_tem_um_simbolo_na_folha(ligado):
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_editor as me
+    from estructo.aplicacoes.metalica_folha import N_SOLDA
+    vistos = 0
+    for d in md.documentos(ligado.e, ligado.projeto.criterios)[0]:
+        if not (soldadas := {q["marca"]: q["solda"] for q in me.pecas(d) if q["solda"]}):
+            continue
+        vistos += 1
+        simbolos = [o for o in d.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda"]
+        assert len(simbolos) == len(soldadas) and all(o.nivel == N_SOLDA for o in simbolos), d.nome
+        assert all(o.id in d.aplicacao["objetos"] for o in simbolos)          # da folha: o «Refazer do modelo» os troca pelos de agora
+        assert not any("SOLDA DE" in (o.anotacao.texto or "") for o in d.objetos if o.anotacao is not None)       # a nota não repete o símbolo
+        mm = d.escala / 1000
+        for o in simbolos:                                                   # a ponta está na peça que o símbolo diz
+            x, y = o.anotacao.pontos[0]
+            assert any(q["caixa"][0] - 5 * mm <= x <= q["caixa"][2] + 5 * mm and q["caixa"][1] - 5 * mm <= y <= q["caixa"][3] + 5 * mm
+                       and {**q["solda"], "cauda": ""} == {**o.anotacao.conteudo, "cauda": ""} for q in d.aplicacao["pecas_no_desenho"] if q.get("solda"))
+    assert vistos > 3
+
+
+def test_chumbador_em_mm_nao_derruba_a_folha():
+    from estructo.aco.fabricacao import polegadas
+    assert polegadas("430 mm") == 430.0 and polegadas('3 1/2"') == pytest.approx(88.9)
+
+
+# --- o IFC ----------------------------------------------------------------------------------------------------------------
+def test_o_conjunto_vai_inteiro_no_ifc(ligado, tmp_path, monkeypatch):
+    ifcopenshell = pytest.importorskip("ifcopenshell")
+    from ifcopenshell.util.placement import get_local_placement
+
+    from estructo.aco import fabricacao as fb
+    from estructo.bim import exportar_ifc as xi
+    e, com, sem = ligado.e, tmp_path / "com.ifc", tmp_path / "sem.ifc"
+    n = xi.exportar_edificio(e, com, ligado.projeto)
+    monkeypatch.setattr(xi, "conjuntos_do_edificio", lambda *_: [])
+    assert xi.exportar_edificio(e, sem, ligado.projeto) == n
+    m, antes = ifcopenshell.open(str(com)), ifcopenshell.open(str(sem))
+    esperados = {i: marca for marca, js in fb.fabricacao(e, ligado.projeto.criterios).conjuntos.items() for ids in js for i in ids}
+    do_modelo = ps.conjuntos(e)
+    feitos = m.by_type("IfcElementAssembly")
+    assert len(feitos) == len(do_modelo) > 1
+    no_andar = {x.id() for r in m.by_type("IfcRelContainedInSpatialStructure") for x in r.RelatedElements}
+    for a in feitos:
+        partes = a.IsDecomposedBy[0].RelatedObjects
+        ids = {x.Tag for x in partes}
+        assert ids in [set(c.ids) for c in do_modelo] and {a.Name} == {esperados[i] for i in ids}
+        assert a.id() in no_andar and not any(x.id() in no_andar for x in partes)       # a peça está no conjunto, e só nele
+        assert a.AssemblyPlace == "FACTORY"
+        for x in partes:                                                     # e não sai do lugar
+            assert x.ObjectPlacement.PlacementRelTo == a.ObjectPlacement
+            assert get_local_placement(x.ObjectPlacement) == pytest.approx(get_local_placement(antes.by_guid(x.GlobalId).ObjectPlacement))

@@ -298,8 +298,8 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
 
 def _kw_travamentos(d: DadosPilar) -> dict:
     """D-2280: `le_entre_travamentos` do método geral do lance só quando ligado (sem ele, os argumentos e a memória
-    dos arranjos já avaliados ficam como antes)."""
-    return {"le_entre_travamentos": True} if d.le_entre_travamentos else {}
+    dos arranjos já avaliados ficam como antes). D-3131: idem o fator do As na tração."""
+    return {**({"le_entre_travamentos": True} if d.le_entre_travamentos else {}), **d.opcoes.kw_tracao()}
 
 
 def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
@@ -422,7 +422,8 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
                 taxa_maxima=o.taxa_maxima,
                 circular=True, m1d_min_coef=o.m1d_min_coef, aceita=ac, aceita_secao=d.restricao_secao,
                 aco=o.aco_calculo(),
-                pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs}
+                pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs,
+                               **o.kw_tracao()}
                               if o.circular_curvatura else None), **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)

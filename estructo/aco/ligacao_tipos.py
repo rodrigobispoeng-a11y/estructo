@@ -1,0 +1,241 @@
+"""MET.14: ligações prontas, por parâmetros, que viram peças, parafusos e soldas de `ligacao_mef`. Sem Qt.
+O pilar fica no eixo Z, com as mesas voltadas para ±X; a viga chega pelo lado +X. Parâmetros em mm, geometria do modelo em m."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.aco import ligacao_mef as lm
+from estructo.aco.ligacao_mef import Aco, Ligacao, LigacaoInvalida, Parafuso, Peca, Solda
+from estructo.aco.secoes import SecaoAco
+
+X, Y, Z = np.eye(3)
+TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "soldada", "emenda_topo", "emenda_talas"
+TIPOS = {
+    TOPO: "Chapa de topo na mesa do pilar",
+    SOLDADA: "Viga soldada na mesa do pilar",
+    CHAPA_SIMPLES: "Chapa simples na alma da viga",
+    EMENDA_TOPO: "Emenda de viga com chapas de topo",
+    EMENDA_TALAS: "Emenda de viga com talas",
+}
+
+
+@dataclass
+class Barra:
+    nome: str
+    secao: SecaoAco
+    aco: Aco
+
+
+@dataclass
+class Furacao:
+    """Parafusos de um grupo: diâmetro, classe e posições (y, z) ou (x, z) em mm, da origem do grupo."""
+    d: float = 20.0
+    classe: str = "ASTM A325"
+    folga: float = 1.5
+    posicoes: list[tuple[float, float]] = field(default_factory=list)
+
+
+@dataclass
+class Parametros:
+    tipo: str = TOPO
+    viga: Barra | None = None
+    pilar: Barra | None = None
+    aco_chapa: Aco = field(default_factory=lambda: Aco("ASTM A572 Gr. 50", 345.0, 450.0))
+    t_chapa: float = 16.0
+    sobra_sup: float = 10.0                                 # chapa de topo além da mesa de cima, da de baixo e dos lados
+    sobra_inf: float = 10.0
+    sobra_lat: float = 10.0
+    altura_chapa: float = 200.0                             # chapa simples e tala da alma
+    largura_chapa: float = 100.0                            # da chapa simples, da face do pilar; da tala da alma, para cada lado
+    t_tala: float = 12.5                                    # talas das mesas
+    folga: float = 10.0                                     # entre as pontas (emenda) ou da viga à face do pilar
+    solda_mesa: float = 5.0                                 # gargantas
+    solda_alma: float = 4.0
+    fw: float = 485.0
+    furos: Furacao = field(default_factory=Furacao)
+    furos_mesa: Furacao = field(default_factory=Furacao)    # talas das mesas: (x, y) da ponta da viga
+    enrijecedores: float = 0.0                              # espessura dos enrijecedores do pilar nas mesas da viga; 0 = sem
+    casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga
+    distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
+    elemento: float = 35.0
+
+
+def _faixa(p0, p1, v) -> np.ndarray:
+    """Retângulo do segmento p0–p1 até ele mais `v`."""
+    p0, p1, v = (np.asarray(x, float) for x in (p0, p1, v))
+    return np.array([p0, p1, p1 + v, p0 + v])
+
+
+def perfil_i(b: Barra, a: np.ndarray, c: np.ndarray, y: np.ndarray, z: np.ndarray) -> list[Peca]:
+    """Mesas e alma de um I de `a` a `c` (no centro da altura), com a alma na direção `z` e as mesas na `y`. Cada mesa em duas metades,
+    para a alma casar com ela na malha."""
+    s = b.secao
+    if s.forma != "I":
+        raise LigacaoInvalida(f"a barra «{b.nome}» tem de ser um perfil I ou H")
+    (bs, ts), (bi, ti) = s.mesas or ((s.b, s.tf), (s.b, s.tf))
+    a, c = np.asarray(a, float), np.asarray(c, float)
+    zs, zi = (s.h / 2 - ts / 2) * z, (-s.h / 2 + ti / 2) * z
+    return [Peca(f"{b.nome} mesa superior", [_faixa(a + zs, c + zs, k * bs / 2 * y) for k in (1, -1)], ts, b.aco, lm.PERFIL, b.nome),
+            Peca(f"{b.nome} mesa inferior", [_faixa(a + zi, c + zi, k * bi / 2 * y) for k in (1, -1)], ti, b.aco, lm.PERFIL, b.nome),
+            Peca(f"{b.nome} alma", [_faixa(a + zi, c + zi, zs - zi)], s.tw, b.aco, lm.PERFIL, b.nome)]
+
+
+def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo: str) -> list[Solda]:
+    """Filetes em volta do I cortado em `ponta` contra a face da peça `na`: por fora e por dentro das mesas e dos dois lados da alma."""
+    s, r = b.secao, []
+    (bs, ts), (bi, ti) = s.mesas or ((s.b, s.tf), (s.b, s.tf))
+    raio = s.raio
+    for nome, larg, z0, k in (("mesa superior", bs, s.h / 2 - ts / 2, 1), ("mesa inferior", bi, -s.h / 2 + ti / 2, -1)):
+        c, peca = ponta + z0 * Z, f"{b.nome} {nome}"
+        r.append(Solda(f"{prefixo}{nome}, por fora", peca, na, c - larg / 2 * Y, c + larg / 2 * Y, k * Z, p.solda_mesa, p.fw))
+        for lado, txt in ((-1, "esquerda"), (1, "direita")):
+            r.append(Solda(f"{prefixo}{nome}, por dentro, {txt}", peca, na, c + lado * (s.tw / 2 + raio) * Y, c + lado * larg / 2 * Y, -k * Z,
+                           p.solda_mesa, p.fw))
+    for lado, txt in ((-1, "esquerda"), (1, "direita")):
+        r.append(Solda(f"{prefixo}alma, {txt}", f"{b.nome} alma", na, ponta - (s.h / 2 - ti - raio) * Z, ponta + (s.h / 2 - ts - raio) * Z, lado * Y,
+                       p.solda_alma, p.fw))
+    return r
+
+
+def _pilar(p: Parametros, g: Ligacao) -> float:
+    """Pilar preso nas duas pontas, com 2,5 alturas da viga além dela; devolve o x da face."""
+    s, h = p.pilar.secao, p.viga.secao.h
+    H = max(h + 2 * 1.25 * s.h, 4 * s.h) / 2
+    g.pecas += perfil_i(p.pilar, -H * Z, H * Z, Y, X)
+    eixos = np.array([Z, Y, -X])
+    g.extremos += [lm.Extremo(p.pilar.nome, H * Z, eixos, True), lm.Extremo(p.pilar.nome, -H * Z, -eixos, True)]
+    if p.enrijecedores > 0:
+        (bs, ts), (bi, ti) = p.viga.secao.mesas or ((p.viga.secao.b, p.viga.secao.tf),) * 2
+        for nome, z0 in (("superior", h / 2 - ts / 2), ("inferior", -h / 2 + ti / 2)):
+            for lado, txt in ((-1, "esquerdo"), (1, "direito")):
+                larg, alt = (s.b - s.tw) / 2, s.h / 2 - s.tf
+                peca = f"Enrijecedor {nome} {txt}"
+                a, c, y0 = -alt * X + z0 * Z, alt * X + z0 * Z, lado * s.tw / 2 * Y
+                g.pecas.append(Peca(peca, [_faixa(a + y0, c + y0, lado * larg * Y)], p.enrijecedores / 1000, p.aco_chapa))
+                for k, face in ((1, "em cima"), (-1, "embaixo")):
+                    g.soldas.append(Solda(f"{peca}, na alma, {face}", peca, f"{p.pilar.nome} alma", a + y0, c + y0, k * Z, p.solda_alma, p.fw))
+                    for q, mesa in ((c, "mesa superior"), (a, "mesa inferior")):
+                        onde = "na mesa da viga" if q is c else "na outra mesa"
+                        g.soldas.append(Solda(f"{peca}, {onde}, {face}", peca, f"{p.pilar.nome} {mesa}", q + y0, q + y0 + lado * larg * Y, k * Z,
+                                              p.solda_alma, p.fw))
+    return s.h / 2
+
+
+def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
+    """A viga de x0 até uma altura e meia depois do nó, com os esforços aplicados na `distancia`."""
+    x1 = x0 + max(1.1 * p.viga.secao.h, 0.25)
+    g.pecas += perfil_i(p.viga, x0 * X, x1 * X, Y, Z)
+    apl = face if p.distancia is None else p.distancia / 1000
+    g.extremos.append(lm.Extremo(p.viga.nome, x1 * X, np.eye(3), False, apl * X, dict(p.casos)))
+
+
+def _chapa_de_topo(p: Parametros, nome: str, x: float) -> Peca:
+    s = p.viga.secao
+    b = max([s.b, *(m[0] for m in s.mesas)]) / 2 + p.sobra_lat / 1000
+    inf, sup = -s.h / 2 - p.sobra_inf / 1000, s.h / 2 + p.sobra_sup / 1000
+    return Peca(nome, [_faixa(x * X - b * Y + inf * Z, x * X + b * Y + inf * Z, (sup - inf) * Z)], p.t_chapa / 1000, p.aco_chapa)
+
+
+def montar(p: Parametros) -> Ligacao:
+    """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
+    if p.tipo not in TIPOS:
+        raise LigacaoInvalida(f"tipo de ligação desconhecido: {p.tipo}")
+    if p.viga is None or (p.pilar is None and p.tipo in (TOPO, SOLDADA, CHAPA_SIMPLES)):
+        raise LigacaoInvalida("escolha os perfis da ligação")
+    if not p.casos:
+        raise LigacaoInvalida("informe ao menos um caso de carga")
+    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000)
+    {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas}[p.tipo](p, g)
+    if p.tipo != SOLDADA and not g.parafusos:
+        raise LigacaoInvalida("a ligação não tem parafusos")
+    return g
+
+
+def _mesa_do_pilar(p: Parametros) -> str:
+    return f"{p.pilar.nome} mesa superior"
+
+
+def _parafusos(p: Furacao, g: Ligacao, origem, u, v, eixo, pecas, prefixo: str = "P") -> None:
+    n = len(g.parafusos)
+    for k, (a, b) in enumerate(p.posicoes):
+        g.parafusos.append(Parafuso(f"{prefixo}{n + k + 1}", origem + a / 1000 * u + b / 1000 * v, eixo, pecas, p.d, p.classe, p.folga))
+
+
+def _topo(p: Parametros, g: Ligacao) -> None:
+    face, t = _pilar(p, g), p.t_chapa / 1000
+    mesa = _mesa_do_pilar(p)
+    g.pecas.append(_chapa_de_topo(p, "Chapa de topo", face + t / 2))
+    _ponta_da_viga(p, g, face + t, face)
+    g.contatos.append((mesa, "Chapa de topo"))
+    g.soldas += soldas_de_topo(p, p.viga, (face + t) * X, "Chapa de topo", "")
+    _parafusos(p.furos, g, np.zeros(3), Y, Z, -X, ("Chapa de topo", mesa))
+
+
+def _soldada(p: Parametros, g: Ligacao) -> None:
+    face = _pilar(p, g)
+    _ponta_da_viga(p, g, face, face)
+    g.soldas += soldas_de_topo(p, p.viga, face * X, _mesa_do_pilar(p), "")
+
+
+def _simples(p: Parametros, g: Ligacao) -> None:
+    face, t, sv = _pilar(p, g), p.t_chapa / 1000, p.viga.secao
+    h, larg = p.altura_chapa / 1000, p.largura_chapa / 1000
+    if h > sv.h - 2 * sv.tf - 2 * sv.raio:
+        raise LigacaoInvalida("a chapa é mais alta que a parte reta da alma da viga")
+    _ponta_da_viga(p, g, face + p.folga / 1000, face)
+    y = (sv.tw + t) / 2
+    a = face * X + y * Y
+    g.pecas.append(Peca("Chapa simples", [_faixa(a - h / 2 * Z, a + larg * X - h / 2 * Z, h * Z)], t, p.aco_chapa))
+    g.contatos.append((f"{p.viga.nome} alma", "Chapa simples"))
+    for lado, txt in ((-1, "esquerda"), (1, "direita")):
+        g.soldas.append(Solda(f"Chapa simples, {txt}", "Chapa simples", _mesa_do_pilar(p), a - h / 2 * Z, a + h / 2 * Z, lado * Y, p.solda_alma, p.fw))
+    _parafusos(p.furos, g, face * X, X, Z, Y, (f"{p.viga.nome} alma", "Chapa simples"))
+
+
+def _outra_viga(p: Parametros, g: Ligacao, x0: float) -> Barra:
+    """A viga do outro lado da emenda, presa na ponta."""
+    b = Barra(f"{p.viga.nome} (outro lado)", p.viga.secao, p.viga.aco)
+    x1 = x0 - max(1.1 * b.secao.h, 0.25)
+    g.pecas += perfil_i(b, x1 * X, x0 * X, Y, Z)
+    g.extremos.append(lm.Extremo(b.nome, x1 * X, np.diag([-1.0, -1.0, 1.0]), True))
+    return b
+
+
+def _emenda_topo(p: Parametros, g: Ligacao) -> None:
+    t = p.t_chapa / 1000
+    b = _outra_viga(p, g, -t)
+    g.pecas += [_chapa_de_topo(p, "Chapa de topo", t / 2), _chapa_de_topo(p, "Chapa de topo (outro lado)", -t / 2)]
+    _ponta_da_viga(p, g, t, 0.0)
+    g.contatos.append(("Chapa de topo", "Chapa de topo (outro lado)"))
+    g.soldas += soldas_de_topo(p, p.viga, t * X, "Chapa de topo", "") + soldas_de_topo(p, b, -t * X, "Chapa de topo (outro lado)", "Outro lado: ")
+    _parafusos(p.furos, g, np.zeros(3), Y, Z, -X, ("Chapa de topo", "Chapa de topo (outro lado)"))
+
+
+def _emenda_talas(p: Parametros, g: Ligacao) -> None:
+    """Uma tala em cada mesa, por fora, e duas na alma. As posições dos furos são da ponta de cada viga e repetem-se do outro lado."""
+    s, meia, t, tm = p.viga.secao, p.folga / 2000, p.t_chapa / 1000, p.t_tala / 1000
+    b = _outra_viga(p, g, -meia)
+    _ponta_da_viga(p, g, meia, 0.0)
+    if p.furos_mesa.posicoes:
+        comp = meia + max(x for x, _ in p.furos_mesa.posicoes) / 1000 + 1.75 * p.furos_mesa.d / 1000
+        for k, nome in ((1, "superior"), (-1, "inferior")):
+            z0 = k * (s.h / 2 + tm / 2) * Z
+            tala = f"Tala {nome}"
+            g.pecas.append(Peca(tala, [_faixa(-comp * X - s.b / 2 * Y + z0, comp * X - s.b / 2 * Y + z0, s.b * Y)], tm, p.aco_chapa))
+            for lado, v in ((1, p.viga), (-1, b)):
+                mesa = f"{v.nome} mesa {nome}"
+                g.contatos.append((tala, mesa))
+                _parafusos(p.furos_mesa, g, lado * meia * X, lado * X, Y, -k * Z, (tala, mesa), "M")
+    if p.furos.posicoes:
+        comp = meia + max(x for x, _ in p.furos.posicoes) / 1000 + 1.75 * p.furos.d / 1000
+        h = p.altura_chapa / 1000
+        if h > s.h - 2 * s.tf - 2 * s.raio:
+            raise LigacaoInvalida("a tala da alma é mais alta que a parte reta da alma")
+        for k, nome in ((1, "direita"), (-1, "esquerda")):
+            y = k * (s.tw + t) / 2 * Y
+            g.pecas.append(Peca(f"Tala da alma, {nome}", [_faixa(-comp * X - h / 2 * Z + y, comp * X - h / 2 * Z + y, h * Z)], t, p.aco_chapa))
+            g.contatos += [(f"{v.nome} alma", f"Tala da alma, {nome}") for v in (p.viga, b)]
+        for lado, v in ((1, p.viga), (-1, b)):
+            _parafusos(p.furos, g, lado * meia * X, lado * X, Z, Y, ("Tala da alma, esquerda", f"{v.nome} alma", "Tala da alma, direita"), "A")

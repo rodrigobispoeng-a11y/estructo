@@ -112,10 +112,11 @@ def pecas(edificio) -> list[Peca]:
 
 
 # --- a vista --------------------------------------------------------------------------------------------------------
-def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE) -> Conteudo:
+def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None) -> Conteudo:
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1)."""
     c = Conteudo(vista, referencias=referencias(edificio, vista))
     solidos: dict[str, list] = {}
-    for p in pecas(edificio):
+    for p in pecas(edificio) if mostra is None else filter(mostra, pecas(edificio)):
         (xa, ya, da), (xb, yb, db) = vista.no_plano(p.a), vista.no_plano(p.b)
         if abs(da) <= profundidade and abs(db) <= profundidade:
             situacao, a, b = "no plano", (xa, ya), (xb, yb)

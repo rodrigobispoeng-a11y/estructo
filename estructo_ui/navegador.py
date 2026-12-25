@@ -1334,6 +1334,7 @@ class EditorEmConstrucao(QWidget):
     abrirEmJanela = Signal()
     pedirEstilos = Signal(object)
     comandoModelo = Signal(str)             # barra flutuante do 3D (10/11/2026)
+    vista3dCriada = Signal(object)          # IU.LM1: a janela principal liga os layers à vista 3D nova
     plantaCriada = Signal(object)           # J.1: a janela principal liga a planta nova às Capturas e às coordenadas
     propriedadesPedidas = Signal(str)       # 10/11/2026: dois cliques num elemento da planta
     arranjoPedido = Signal(str)             # 11/11/2026: dois cliques no vazio do modelador trocam as janelas
@@ -1477,6 +1478,7 @@ class EditorEmConstrucao(QWidget):
                 coluna.addWidget(vista, 1)
                 janela.corpo = vista
                 self.vistas3d[nome] = vista
+                self.vista3dCriada.emit(vista)
         if self.alvo.modelador and nome == "Planta" and self.fonte_3d is not None:
             edificio, pavimento = self.fonte_3d()
             if edificio is not None:

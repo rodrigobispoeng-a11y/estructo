@@ -53,6 +53,7 @@ class Quadro3D(QWidget):
         self.apontado: e3.Apontado | None = None
         self.plano, self.cota, self.divisoes = e3.HORIZONTAL, 0.0, 2
         self.mostrar_nomes = True
+        self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
 
@@ -159,7 +160,7 @@ class Quadro3D(QWidget):
 
     def _clicar(self, q, soma: bool) -> None:
         camera = self._camera()
-        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos)
+        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
                   if math.dist(camera.na_tela(n.ponto), q) <= NO_PX), default=None)
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
@@ -206,8 +207,10 @@ class Quadro3D(QWidget):
         self._niveis(p)
         self._pecas(p)
         self._previa(p)
-        self._nos(p)
-        self._cargas(p)
+        if self.mostrar_nos:
+            self._nos(p)
+        if self.mostrar_cargas:
+            self._cargas(p)
         self._nomes(p)
         self._traco(p)
         self._eixos(p)
@@ -417,7 +420,7 @@ class Quadro3D(QWidget):
             return
         escolhidos, m, todos = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics(), self.mostrar_nomes and self._de_perto
         retangulo = QRectF(self.rect()).adjusted(4, 4, -4, -4)
-        for n in sorted(self.conteudo.nos, key=lambda n: (_chave(n.ponto) not in escolhidos, self.camera.fundo(n.ponto))):
+        for n in sorted(self.conteudo.nos if self.mostrar_nos else (), key=lambda n: (_chave(n.ponto) not in escolhidos, self.camera.fundo(n.ponto))):
             q, dentro = self._t(n.ponto), _chave(n.ponto) in escolhidos
             if (todos or dentro) and retangulo.contains(q):
                 self._texto(p, QPointF(q.x() + 8, q.y() - 10), n.nome, QColor(CORES.petroleo if dentro else CORES.texto_secundario), sempre=dentro)

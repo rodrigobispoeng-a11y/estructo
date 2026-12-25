@@ -77,6 +77,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
         # R.13: «Configurações» e «Visualização» tinham um botão cada
         GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
                                         palavras=("3D", "modelo 3D")),
+                                     _g("modelo.layers", "Layers", "layers",
+                                        palavras=("camadas", "ocultar", "reexibir", "congelar", "bloquear", "isolar", "layoff", "layon",
+                                                  "layiso", "layfrz", "laythw", "laylck", "layer")),
                                      _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),

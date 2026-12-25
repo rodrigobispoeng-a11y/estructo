@@ -367,6 +367,7 @@ class Cena3D:
         self.selecao: frozenset[str] = frozenset()
         self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
         self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
+        self.layers_de = None                               # IU.LM1: edifício → `modelo.layers_modelo.LayersDoEdificio` (None: não segue)
         self.transparentes: frozenset[str] = frozenset()    # I.4: elementos transparentes
         self.cores: dict[str, Cor] = {}                     # I.6: cor por elemento (VIS-05)
         self.opacidades: dict[str, float] = {}              # I.6d: opacidade dos transparentes (VIS-07)
@@ -650,7 +651,7 @@ class Cena3D:
         isolamento_saiu = self.isolados is not None and not any(self.existe(i) for i in self.isolados)
         if isolamento_saiu:
             self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
-        if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes or self.mapa_cores is not None
+        if (isolamento_saiu or self.ocultos or self.layers_de is not None or self.isolados is not None or self.transparentes or self.mapa_cores is not None
                 or self.solido != SOLIDO_NORMAL):     # K.5: elemento novo também sai desligado ou transparente
             self._avisar_visibilidade()     # elemento que voltou pelo desfazer volta oculto ou transparente
         return afetados
@@ -811,7 +812,7 @@ class Cena3D:
     # --- ocultar, isolar, transparência (I.4) --------------------------------------------------
     def escondidos(self) -> frozenset[str]:
         """Elementos fora do desenho: os ocultos e, com isolamento, todos os que não estão isolados."""
-        fora = set(self.ocultos) | set(self.ocultos_grupos)
+        fora = set(self.ocultos) | set(self.ocultos_grupos) | self._fora_por_layer()
         if self.isolados is not None:
             pecas_isoladas: dict[str, set[str]] = {}
             for i in self.isolados:
@@ -825,6 +826,13 @@ class Cena3D:
                 else:
                     fora.add(e)
         return frozenset(i for i in fora if self.existe(i))
+
+    def _fora_por_layer(self) -> set[str]:
+        """Elementos de layer oculto ou congelado na caixa de layers do modelador."""
+        layers = self.layers_de(self.edificio) if self.layers_de is not None and self.edificio is not None else None
+        if layers is None or not layers.estado.fora:
+            return set()
+        return {i for i, prismas in self.por_elemento.items() if not layers.visivel(i, prismas[0].tipo if prismas else "")}
 
     def _avisar_visibilidade(self) -> None:
         definir_apagados = getattr(self.renderer, "definir_apagados", None)

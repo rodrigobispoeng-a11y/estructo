@@ -337,7 +337,8 @@ class Modo3D:
         self.usar(ferramenta)
 
     def _mostrar_3d(self, enquadrar: bool) -> None:
-        e = e3.estrutura(self.edificio)
+        e = e3.estrutura(self.edificio, mostra=self._mostra())
+        self.quadro_3d.mostrar_nos, self.quadro_3d.mostrar_cargas = (self.layers is None or self.layers.ligado(c) for c in ("nos", "cargas"))
         niveis = [(f"{n.nome} ({formatar_numero(n.cota + 0.0, 2)})", n.cota) for n in e.niveis]
         atual = self.quadro_3d.cota if any(abs(c - self.quadro_3d.cota) < 1e-6 for _n, c in niveis) else e.base
         self.nivel.trocar_opcoes(niveis, next((c for _n, c in niveis if abs(c - atual) < 1e-6), None))

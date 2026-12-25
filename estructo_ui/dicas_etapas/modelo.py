@@ -37,6 +37,7 @@ DICAS = {
                                 "elemento.",
     "modelo.capturas": "Liga e desliga os modos de captura (extremidade, meio, interseção, perpendicular...) usados "
                        "nos cliques da planta.",
+    "modelo.layers": "Abre a caixa de layers: oculta, isola, congela ou bloqueia por tipo de elemento.",
     "modelo.parametros_visualizacao": "O que a planta mostra e como: títulos, dimensões, hachuras, cargas, cores.",
     "modelagem.consistencia": "Refaz a lista de ocorrências da planta: erros que impedem o processamento e "
                               "observações para conferir.",

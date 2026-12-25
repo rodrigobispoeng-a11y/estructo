@@ -129,7 +129,8 @@ class Estrutura:
         return ps or [(x, y, n.cota) for n in self.niveis or [Nivel("", 0.0)] for x, y in ((0.0, 0.0), (12.0, 10.0))]
 
 
-def estrutura(edificio, com_perfis: bool = True) -> Estrutura:
+def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1): ela sai com os nós que são só dela."""
     pecas, guardados = av.pecas(edificio), {}
     nos, niveis = nm.nos(edificio, pecas), {}
     for i in edificio.instancias():
@@ -138,6 +139,11 @@ def estrutura(edificio, com_perfis: bool = True) -> Estrutura:
     chegam = {x.id: x for x in edificio.barras_metalicas}
     apoiam = frozenset(k for k, n in enumerate(nos) if abs(n.ponto[2] - base) <= nm.MESMO_NO and any(
         i not in chegam or chegam[i].funcao not in bm.PASSAM for i in n.pecas) and (n.guardado is None or n.guardado.presos is None))
+    if mostra is not None:
+        vistas = [p for p in pecas if mostra(p)]
+        ids = {p.id for p in vistas}
+        ficam = [k for k, n in enumerate(nos) if not n.pecas or ids.intersection(n.pecas)]
+        pecas, nos, apoiam = vistas, [nos[k] for k in ficam], frozenset(i for i, k in enumerate(ficam) if k in apoiam)
     eixos = [(x.nome, *x.pontos) for x in edificio.eixos if len(x.pontos) == 2 and math.dist(*x.pontos) > 1e-6]
     return Estrutura([Item(p, _arestas(edificio, p, guardados) if com_perfis else ()) for p in pecas], nos,
                      sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam)

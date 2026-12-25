@@ -43,9 +43,10 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
 
-    def __init__(self, projeto, edificio, executor, pai=None) -> None:
+    def __init__(self, projeto, edificio, executor, pai=None, layers_de=None) -> None:
         super().__init__(pai)
         self.projeto, self.edificio, self.executor = projeto, edificio, executor
+        self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
         self.selecao: frozenset[str] = frozenset()
@@ -276,7 +277,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             return
         if self.vista is None:
             return
-        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value()), enquadrar)
+        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra()), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
         if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
             macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
@@ -621,6 +622,9 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
             self.definir_selecao(self.selecao - do_clique if do_clique <= self.selecao else self.selecao | do_clique)
             self._atualizar_previa()
             return
+        if ident and self.layers is not None and self.layers.bloqueado(ident):
+            self.avisar("A peça está em layer bloqueado; desbloqueie na caixa de layers do modelador.")
+            return
         novo = (self.selecao ^ {ident} if ident else self.selecao) if somando else frozenset({ident} if ident else ())
         self.definir_selecao(novo)
         if len(novo) == 1:
@@ -647,10 +651,24 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
 
     def definir_selecao(self, ids) -> None:
         existentes = {p.peca.id for p in self.quadro.conteudo.pecas}
-        self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(i for i in ids if i in existentes)
+        self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(
+            i for i in ids if i in existentes and (self.layers is None or not self.layers.bloqueado(i)))
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.quadro.update()
         self._painel_pela_selecao()
+
+    # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------
+    @property
+    def layers(self):
+        return self._layers_de(self.edificio) if self._layers_de is not None else None
+
+    def _mostra(self):
+        """Peca → aparece, pelos layers; None com todos ligados."""
+        layers = self.layers
+        return None if layers is None or not layers.estado.fora else lambda p: layers.visivel(p.id, p.tipo)
+
+    def layers_mudaram(self) -> None:
+        self._mostrar()
 
     def avisar(self, texto: str) -> None:
         self.statusBar().showMessage(texto, 8000)

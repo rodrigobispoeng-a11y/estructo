@@ -94,6 +94,8 @@ class ComandosModelador:
         r.definir_acao("ver.chamada", lambda: self.iniciar_ponto("chamada_detalhe"))
         r.definir_acao("ver.isolar", lambda: j._mostrar_menu(self.menu_isolar(), "ver.isolar"))
         r.definir_acao("ver.visibilidade", self.visibilidade)
+        for ident in ("modelo.layers", "ver.layers"):       # IU.LM1
+            r.definir_acao(ident, lambda: j.layers.abrir_caixa())
         r.definir_acao("ver.cortes", lambda: j._mostrar_menu(self.menu_cortes(), "ver.cortes"))
         # lote 2: Vigas
         r.definir_acao("vigas.retificar", self.retificar_vigas)
@@ -1282,6 +1284,8 @@ class ComandosModelador:
         menu.addAction("Isolar a seleção", self.isolar)
         menu.addAction("Ocultar a seleção", self.ocultar)
         menu.addAction("Mostrar tudo", self.mostrar_tudo)
+        menu.addSeparator()
+        menu.addMenu(self.j.layers.menu(menu))
         return menu
 
     def isolar(self) -> bool:

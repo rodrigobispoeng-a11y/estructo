@@ -29,6 +29,7 @@ DESCRICAO_CLASSE = {"A": "maior dimensão até 20 m", "B": "maior dimensão entr
                     "C": "maior dimensão acima de 50 m"}
 FAIXA_V0 = (20.0, 60.0)        # m/s; o mapa vai de 30 a 50 m/s
 FAIXA_S = (0.5, 2.0)
+FAIXA_CPI = (-1.0, 1.0)
 FAIXA_CA = (0.5, 2.5)          # faixa de digitação (os gráficos de Ca da NBR 6123 ficam dentro dela)
 FAIXA_EXCENTRICIDADE = (0.0, 30.0)   # % da dimensão perpendicular ao vento
 EXCENTRICIDADE_PADRAO = 15.0   # % — como o padrão do TQS; a maior das duas da NBR 6123 (hipótese conservadora)
@@ -61,6 +62,12 @@ class Vento:
     # D-472: gráfico do Ca (NBR 6123:2023, 6.1.2): "baixa" (Figura 4, padrão e conservador) ou "alta" (Figura 5,
     # só com os requisitos de 6.1.3.1, conferidos pelo usuário)
     turbulencia: str = "baixa"
+    # MET.21c2 (D-3078): vento nas terças do edifício metálico e a pressão interna (NBR 6123:2023, 6.3.2); o padrão envolve as faces
+    # permeáveis de 6.3.2.1 a) e b)
+    cobertura: bool = True
+    cpi_max: float = 0.2
+    cpi_min: float = -0.3
+    paredes: bool = True                            # MET.21e (D-3111): pressão da parede ao longo dos pilares, no metálico
 
     def __post_init__(self) -> None:
         # arquivo e template guardam os casos como dicionários; campo desconhecido = TypeError (arquivo inválido)
@@ -98,6 +105,14 @@ def validar_vento(v: Vento) -> list[tuple[str, str]]:
         erros.append(("casos_nas_plantas", "casos_nas_plantas deve ser verdadeiro ou falso."))
     if v.turbulencia not in ("baixa", "alta"):
         erros.append(("turbulencia", f"turbulência desconhecida ({v.turbulencia})."))
+    if not isinstance(v.paredes, bool):
+        erros.append(("paredes", "vento nas paredes deve ser verdadeiro ou falso."))
+    if not isinstance(v.cobertura, bool):
+        erros.append(("cobertura", "vento na cobertura deve ser verdadeiro ou falso."))
+    if not all(_numero(c) and FAIXA_CPI[0] <= c <= FAIXA_CPI[1] for c in (v.cpi_max, v.cpi_min)):
+        erros.append(("cpi_max", "cpi deve estar entre -1 e 1."))
+    elif v.cpi_min > v.cpi_max:
+        erros.append(("cpi_min", "o cpi mínimo não pode passar do máximo."))
     erros.extend(validar_casos(v.casos))
     return erros
 

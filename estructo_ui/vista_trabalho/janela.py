@@ -18,11 +18,13 @@ from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import vistas_trabalho as vt
 from estructo.unidades import formatar_numero
 from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
 
 SO_TRACAO = 2                       # valor do campo Extremos
@@ -31,7 +33,8 @@ PAPEL = Qt.ItemDataRole.UserRole
 INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delete apaga.",
              qd.BARRA: "Marque as duas pontas, ou digite a coordenada. Shift trava a 45°, Esc larga o traço.",
              qd.PLANO_2: "Plano vertical: marque dois pontos aqui ou no edifício ao lado.",
-             qd.PLANO_3: "Plano inclinado: marque três pontos aqui ou no edifício ao lado. Dá para trocar de vista entre eles."}
+             qd.PLANO_3: "Plano inclinado: marque três pontos aqui ou no edifício ao lado. Dá para trocar de vista entre eles.",
+             **mc.COMO}
 
 
 class JanelaVistaTrabalho(QMainWindow):
@@ -49,6 +52,7 @@ class JanelaVistaTrabalho(QMainWindow):
         self.resize(1280, 800)
         self.vistas: list[vt.VistaTrabalho] = []
         self.vista = None
+        self.tipo_da_macro = ""
         self._montar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
@@ -76,6 +80,12 @@ class JanelaVistaTrabalho(QMainWindow):
             barra.addAction(acao)
             self.acoes[nome] = acao
         barra.addSeparator()
+        for tipo in cj.TIPOS:                              # MET.20d
+            acao = grupo.addAction(QAction(icone(mc.DESENHOS[tipo]), mc.CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {mc.COMO[tipo]}"))
+            acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
+            barra.addAction(acao)
+            self.acoes[tipo] = acao
+        barra.addSeparator()
         for nome, texto, desenho, funcao in (("desfazer", "Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()),
                                              ("refazer", "Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
                                              ("enquadrar", "Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
@@ -94,6 +104,15 @@ class JanelaVistaTrabalho(QMainWindow):
         self.quadro.pecaClicada.connect(self._peca_clicada)
         self.quadro.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro.rotulo_do_traco = self._rotulo_do_traco
+        self.quadro.previa_do_traco = lambda a, b: self._previa_de(self._nova_macro([a, b]))
+        self.painel = mc.PainelMacro()
+        self.painel.mudou.connect(self._atualizar_previa)
+        self.painel.aplicar.connect(self.aplicar_macro)
+        self.painel.soltar.connect(self.soltar_macro)
+        self.painel.apagar.connect(self.apagar_macro)
+        self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
+        self.painel.hide()
+        self.macro = None                                  # a do edifício que o painel mostra; None quando ele cria uma nova
 
         lado = QWidget()
         coluna = QVBoxLayout(lado)
@@ -110,8 +129,9 @@ class JanelaVistaTrabalho(QMainWindow):
         divisao = QSplitter()
         divisao.addWidget(lado)
         divisao.addWidget(centro)
+        divisao.addWidget(self.painel)
         divisao.setStretchFactor(1, 1)
-        divisao.setSizes([270, 1010])
+        divisao.setSizes([270, 1010, 340])
         self.setCentralWidget(divisao)
         self.rotulo_cursor = QLabel("")
         self.statusBar().addPermanentWidget(self.rotulo_cursor)
@@ -216,13 +236,25 @@ class JanelaVistaTrabalho(QMainWindow):
 
     def abrir_vista(self, vista) -> None:
         self.vista = vista
+        if self.macro is None and self.tipo_da_macro and not self.quadro.marcados:
+            self.painel.guardados[self.tipo_da_macro] = self.painel.valores()
+            self._sugerir_repeticao()
+            self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
 
     def _mostrar(self, enquadrar: bool = False) -> None:
         if self.vista is None:
             return
+        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR) for i in c.barras.values()}
+        self.quadro.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and b.funcao in ("Montante", "Diagonal")}
         self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value()), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
+        if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
+            macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
+            if macro is None or macro.parametros != self._mostrados:
+                self._mostrar_macro(macro)
+            else:
+                self.macro = macro
         criada = self.vista.grupo == vt.SALVA
         self.botoes["renomear"].setEnabled(criada)
         self.botoes["apagar"].setEnabled(criada)
@@ -275,12 +307,137 @@ class JanelaVistaTrabalho(QMainWindow):
 
     # --- ferramentas ----------------------------------------------------------------------------------------------
     def usar(self, ferramenta: str) -> None:
-        self.quadro.definir_ferramenta(ferramenta)
+        """`ferramenta`: uma do quadro ou o tipo de uma macro."""
+        macro = ferramenta in cj.TIPOS
+        self.quadro.definir_ferramenta((qd.MACRO_NAS_BARRAS if ferramenta in cj.POR_BARRAS else qd.MACRO) if macro else ferramenta)
+        self.quadro.marcados = []
+        self.macro = None
+        self.tipo_da_macro = ferramenta if macro else ""
+        self.painel.setVisible(macro)
+        if macro:
+            self._sugerir_repeticao()
+            self.painel.abrir(ferramenta)
+            self.definir_selecao(self._barras_de_apoio(self.selecao) if ferramenta in cj.POR_BARRAS else ())
+        self._atualizar_previa()
         self.acoes[ferramenta].setChecked(True)
         self.posicao.marcando = ferramenta in (qd.PLANO_2, qd.PLANO_3)
         self.posicao.marcados = self.quadro.marcados
         self.posicao.update()
         self.rotulo_instrucao.setText(INSTRUCAO[ferramenta])
+
+    # --- macros (MET.20d) -----------------------------------------------------------------------------------------
+    def _nova_macro(self, pontos=()):
+        """A macro dos valores do painel, nos pontos dados ou sobre as barras escolhidas."""
+        tipo, v = self.tipo_da_macro, self.vista
+        if tipo == cj.VERTICAL and len(pontos) == 2:
+            pontos = cj.painel_da_vista(v, *pontos)
+        elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
+            pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
+        return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(p) for p in pontos], v.u, v.normal,
+                                   sorted(self.selecao) if tipo in cj.POR_BARRAS else [], self.painel.valores())
+
+    def _sugerir_repeticao(self) -> None:
+        """A tesoura vai para todos os pórticos iguais ao da vista; o contraventamento sai com o afastamento do alinhamento seguinte."""
+        achado = cj.porticos_paralelos(self.vista, self.edificio.pilares) if self.vista is not None else None
+        if achado is not None and self.tipo_da_macro in (cj.TESOURA, cj.VERTICAL):
+            guardados = self.painel.guardados[self.tipo_da_macro]
+            guardados["afastamento"] = achado[1]
+            if self.tipo_da_macro == cj.TESOURA:
+                guardados["quantidade"] = achado[0]
+
+    def _barras_de(self, conjunto) -> list:
+        return list(cj.gerar(conjunto, self.edificio.barras_metalicas, [(p.x, p.y) for p in self.edificio.pilares]).values())
+
+    def _previa_de(self, conjunto) -> list:
+        try:
+            return [(b.inicio, b.fim) for b in self._barras_de(conjunto)]
+        except cj.ConjuntoInvalido:
+            return []
+
+    def _atualizar_previa(self) -> None:
+        """O que o painel vai criar ou como a macro vai ficar, com a conta de barras e a massa."""
+        previa, resumo, pode = [], "", False
+        tipo = self.macro.tipo if self.macro is not None else self.tipo_da_macro
+        if self.macro is not None or tipo in cj.POR_BARRAS and self.selecao:
+            conjunto = replace(self.macro, parametros=self.painel.valores()) if self.macro is not None else self._nova_macro()
+            try:
+                if not self.painel.valido():
+                    raise cj.ConjuntoInvalido("corrija os valores marcados")
+                barras = self._barras_de(conjunto)
+                pode = self.macro is None or conjunto.parametros != self.macro.parametros
+                previa = [(b.inicio, b.fim) for b in barras] if pode else []
+                resumo = f"{len(barras)} barras, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
+            except cj.ConjuntoInvalido as erro:
+                resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
+        self.painel.resumo.setText(resumo)
+        self.painel.botao_aplicar.setVisible(self.macro is not None or tipo in cj.POR_BARRAS)
+        self.painel.botao_aplicar.setEnabled(pode)
+        self.quadro.previa = self.posicao.previa = previa
+        self.quadro.update()
+        self.posicao.update()
+
+    def _lancar_macro(self, conjunto) -> bool:
+        try:
+            if not self.painel.valido():
+                raise cm.ComandoRecusado("corrija os valores marcados")
+            dif = cj.lancar(self.edificio, conjunto)
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não feito: {recusa}.")
+            return False
+        if not self.executor(dif):
+            self.avisar(self.recusa() or "Não feito: o modelo recusou.")
+            return False
+        self.painel.guardados[conjunto.tipo] = self.painel.valores()
+        self.tipo_da_macro = ""
+        self.quadro.definir_ferramenta(qd.SELECIONAR)      # criada, a macro fica escolhida para ajustar
+        self.acoes[qd.SELECIONAR].setChecked(True)
+        self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
+        self.recarregar()
+        self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
+        self.avisar(f"{conjunto.nome}: {len(self.macro.barras)} barras.")
+        return True
+
+    def aplicar_macro(self) -> bool:
+        if self.macro is not None:
+            return self._lancar_macro(replace(self.macro, parametros=self.painel.valores()))
+        return self._lancar_macro(self._nova_macro())
+
+    def _mostrar_macro(self, conjunto, escolher: bool = False) -> None:
+        self.macro = conjunto
+        self.painel.setVisible(conjunto is not None)
+        if conjunto is not None:
+            self._mostrados = dict(conjunto.parametros)
+            self.painel.abrir(conjunto.tipo, conjunto)
+            if escolher:
+                self.definir_selecao(conjunto.barras.values())
+        self._atualizar_previa()
+
+    def soltar_macro(self) -> None:
+        if self.macro is not None:
+            nome, ident = self.macro.nome, self.macro.id
+            if self.executor(replace(cm.apagar(self.edificio, [ident]), descricao=f"Soltar as barras de {nome}")):
+                self._mostrar_macro(None)
+                self.avisar(f"As barras de {nome} ficaram soltas.")
+
+    def apagar_macro(self) -> None:
+        if self.macro is not None:
+            existem = {b.id for b in self.edificio.barras_metalicas}
+            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id])):
+                self._mostrar_macro(None)
+                self.recarregar()
+
+    def _barras_de_apoio(self, ids) -> set[str]:
+        """Das escolhidas, as que recebem terça. Um banzo de tesoura traz os outros banzos superiores da mesma tesoura."""
+        ids, saida = set(ids), set()
+        for b in self.edificio.barras_metalicas:
+            if b.id not in ids or b.funcao not in cj.APOIAM:
+                continue
+            saida.add(b.id)
+            c = cj.da_barra(self.edificio, b.id)
+            if c is not None and c.tipo == cj.TESOURA:
+                chave = next(k for k, i in c.barras.items() if i == b.id)
+                saida |= {i for k, i in c.barras.items() if k.rpartition("|")[0] == chave.rpartition("|")[0] and k.rpartition("|")[2].startswith("BS")}
+        return saida
 
     def _esc(self) -> None:
         if not self.quadro.largar_traco() and self.quadro.ferramenta != qd.SELECIONAR:
@@ -310,6 +467,9 @@ class JanelaVistaTrabalho(QMainWindow):
         self.posicao.marcados = []
         if ferramenta == qd.BARRA:
             self.lancar(*pontos)
+            return
+        if ferramenta == qd.MACRO:
+            self._lancar_macro(self._nova_macro(pontos))
             return
         try:
             vista = (vt.por_dois_pontos if ferramenta == qd.PLANO_2 else vt.por_tres_pontos)(*pontos)
@@ -392,10 +552,19 @@ class JanelaVistaTrabalho(QMainWindow):
             return False
 
     def _peca_clicada(self, ident: str, somando: bool) -> None:
+        if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
+            do_clique = self._barras_de_apoio({ident})
+            if ident and not do_clique:
+                self.avisar("Escolha banzos superiores ou vigas de cobertura.")
+            self.definir_selecao(self.selecao - do_clique if do_clique <= self.selecao else self.selecao | do_clique)
+            self._atualizar_previa()
+            return
         novo = (self.selecao ^ {ident} if ident else self.selecao) if somando else frozenset({ident} if ident else ())
         self.definir_selecao(novo)
         if len(novo) == 1:
             self._ler_do_escolhido(ident)
+        if self.quadro.ferramenta == qd.SELECIONAR:
+            self._mostrar_macro(cj.da_barra(self.edificio, ident) if len(novo) == 1 and ident else None)
         self.elementoClicado.emit(ident, somando)
 
     def _ler_do_escolhido(self, ident: str) -> None:

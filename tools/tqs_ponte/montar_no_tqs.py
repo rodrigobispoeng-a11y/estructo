@@ -265,13 +265,13 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     trechos: list[dict] = []
     for lc in lances:
         chave = (lc["secao"], lc.get("b"), lc.get("h"), lc.get("angulo"), tuple(lc["centro"]),
-                 tuple(map(tuple, lc.get("poligono") or ())))
+                 tuple(map(tuple, lc.get("poligono") or ())), (lc.get("perfil") or {}).get("nome"))
         if trechos and trechos[-1]["_chave"] == chave and pos[lc["planta"]] == pos[trechos[-1]["plantas"][-1]] + 1:
             trechos[-1]["plantas"].append(lc["planta"])
         else:
             trechos.append({"_chave": chave, "secao": lc["secao"], "b": lc.get("b"), "h": lc.get("h"),
                             "angulo": lc.get("angulo", 0.0), "centro": lc["centro"], "plantas": [lc["planta"]],
-                            "poligono": lc.get("poligono")})
+                            "poligono": lc.get("poligono"), "perfil": lc.get("perfil")})
     if trechos and pilar.get("nasce") in pos and pos[pilar["nasce"]] < pos[trechos[0]["plantas"][0]]:
         base = (pilar.get("inclinado") or {}).get("base")
         if base and math.dist(base, trechos[0]["centro"]) > 1e-6:
@@ -600,6 +600,21 @@ def liberar_rebaixo_fundacao(pasta_tqs, ops) -> list[str]:
             "pode parar: ligue o critério no TQS (D-3030)"]
 
 
+def _aco():
+    """O módulo dos perfis de aço, ao lado deste."""
+    aqui = str(Path(__file__).resolve().parent)
+    if aqui not in sys.path:
+        sys.path.insert(0, aqui)
+    import aco_no_tqs
+    return aco_no_tqs
+
+
+def _perfis(dados: dict) -> list[dict]:
+    tem = any(v.get("perfil") for p in dados["plantas"] for v in p["vigas"]) or any(
+        lc.get("perfil") for p in dados.get("pilares", ()) for lc in p["lances"])
+    return _aco().perfis_do_pacote(dados) if tem else []
+
+
 def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     """Operações em ordem (tuplas com nome e parâmetros, nas unidades do Modelador) e avisos."""
     if dados.get("formato") != "estructo-ida-tqs":
@@ -608,6 +623,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     grelha = casos_de_grelha(dados)
     avisos = list(dados.get("avisos", ()))
     ops: list[tuple] = []
+    # MET.21d (D-3079): antes de cada pilar e viga, o perfil dele (None no concreto), porque os dados atuais do Modelador ficam de um
+    # elemento para o outro; o edifício sem aço não ganha operação nenhuma
+    aco = bool(_perfis(dados))
+    if aco:
+        avisos.append(_aco().SEM_CADASTRO)
     ordem = [p["nome"] for p in dados["plantas"]]
     ed = dados.get("edificio", {})
     if ed.get("caa_projeto") or ed.get("cobrimentos"):
@@ -658,6 +678,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             # (hipótese D-681 a conferir no TQS: Polygon() da seção em coordenadas locais da inserção)
             rel = (tuple((round(x - t["centro"][0], 4), round(y - t["centro"][1], 4)) for x, y in t["poligono"])
                    if t["secao"] == "P" else None)
+            if aco:
+                ops.append(("perfil", t.get("perfil")))
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         nasce_em, bool(pil.get("inclinado"))))
@@ -712,6 +734,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 num = next(livres)
             itens = [(c["caso"], c["valor"]) for c in v.get("cargas", ()) if c.get("trecho") is None]
             g, q = _soma(itens, casos)
+            if aco:
+                ops.append(("perfil", v.get("perfil")))
             ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
                         v.get("dfs", 0.0), g, q, _adicionais(itens, casos, grelha)))
             if v.get("nivel_auxiliar"):
@@ -1013,6 +1037,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         tipo = op[0]
         if tipo == "planta":
             linhas.append(f"PLANTA {op[1]}: pé-direito {op[2]:g} m, classe {op[3]}, {op[4]} repetição(ões)")
+        elif tipo == "perfil" and op[1]:
+            linhas.append(f"  em perfil {op[1]['nome']}, {op[1]['aco']}:")
         elif tipo == "pilar":
             sec = (f"Ø{op[6]:g}" if op[5] == "C" else f"poligonal de {len(op[15])} vértices" if op[5] == "P"
                    else f"{op[6]:g} × {op[7]:g} a {op[8]:g}°")
@@ -1507,10 +1533,19 @@ class Montador:
         # manual Programação TQS Python, SMObjectIdent.renumerable: (0) não, (1) sim).
         ident.renumerable = 0
 
-    def _geometria(self, geo, poligonal, sec, b, h, ang, rel) -> None:
+    def _geometria(self, geo, poligonal, sec, b, h, ang, rel, base=(0.0, 0.0)) -> None:
         """Seção do pilar: retangular, circular ou poligonal (L, U, T e polígono vão como COLUMNTYPE_P com os vértices
         relativos ao ponto de inserção, hipótese D-681; manual Programação TQS Python, ColumnGeometry e Polygon)."""
         M = self.M
+        if getattr(self, "_com_aco", False):
+            _aco().no_pilar(geo, self._perfil, self._charset())
+        if perfil := getattr(self, "_perfil", None):
+            geo.sectionType = M.COLUMNTYPE_N
+            geo.sectionAngle = ang
+            poligonal.Clear()
+            for x, y in _fechado(_aco().contorno(perfil, ang)):
+                poligonal.Enter(x + base[0], y + base[1])        # `base`: ver _secao_nova
+            return
         if sec == "P":
             geo.sectionType = M.COLUMNTYPE_P
             # PB.8 (rodada EST-PB8-OBRA-1C): a seção criada por ColumnCreateSection é cópia da de baixo e herdava o
@@ -1525,6 +1560,13 @@ class Montador:
         geo.sectionB1 = b
         geo.sectionH1 = h
         geo.sectionAngle = 0.0 if sec == "C" else ang
+
+    def _charset(self) -> str:
+        try:
+            from TQS import TQSUtil
+            return TQSUtil.CHARSET
+        except (ImportError, AttributeError):
+            return "cp1252"
 
     def _contorno_livre(self, f, pl: str, nome: str, a, b) -> None:
         """PB.8 (D-1178): contorno auxiliar de laje no bordo livre (sonda R7 na V26: com ele e DoIntersections antes
@@ -1740,7 +1782,9 @@ class Montador:
         # leitura e gravação no pacote TQS, BASME_SECPIL_PLAMORRE_DEF).
         col.ColumnGetSection(k - 1).sectionLastFloor = fins[k - 1]
         s.sectionLastFloor = ate
-        self._geometria(s.columnGeometry, s.sectionPolig if sec == "P" else None, sec, b, h, ang, rel)
+        # EST-MET-11: sem o ColumnSectionUpdateGeometry, abaixo, o contorno do perfil tem de vir nas coordenadas da planta
+        self._geometria(s.columnGeometry, s.sectionPolig if sec == "P" or getattr(self, "_perfil", None) else None, sec, b, h, ang, rel,
+                        centro)
         # rodada PB.5 (06/12/2026): a seção criada por ColumnCreateSection vem com inserção pelo canto
         # (columnInsertion.insertionType 1, insertionCorner 1) e o TQS lia insertionX/Y como canto: o P8 inclinado
         # andou meia seção e o FXEXTME parou na Cobertura. Pelo centro, como a seção 0
@@ -1748,7 +1792,8 @@ class Montador:
         if ins is not None:
             ins.insertionType = 0
         s.insertionX, s.insertionY = centro
-        col.ColumnSectionUpdateGeometry(s)
+        if not getattr(self, "_perfil", None):           # EST-MET-01: no perfil ela troca o tipo da seção e apaga o nome
+            col.ColumnSectionUpdateGeometry(s)
         ultimas = []
         for i in range(col.ColumnNumSections()):
             try:
@@ -2064,6 +2109,7 @@ class Montador:
         if self.caso_empuxo is not None:
             self.casos_grelha = (*self.casos_grelha, self.caso_empuxo)
 
+        self._perfil, self._com_aco, proximo = None, False, None       # MET.21d: o perfil de aço do próximo pilar ou viga
         ultimo = None                                  # PB.6: o último objeto criado, para o «pax» seguinte
 
         def piso(nome):
@@ -2072,7 +2118,10 @@ class Montador:
             return pisos[nome]
         for op in ops:
             tipo = op[0]
-            if tipo == "pilar":
+            self._perfil, proximo = proximo, None       # vale só para a operação seguinte (muros e cortinas são de concreto)
+            if tipo == "perfil":
+                proximo, self._com_aco = op[1], True
+            elif tipo == "pilar":
                 _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo, rel, nasce_em, inclinado = op
                 if k:
                     self._secao_nova(pilares[nome], k, sec, b, h, ang, centro, nome, de, ate, rel)
@@ -2080,7 +2129,7 @@ class Montador:
                 dados = modelo.current.globalColumnData.columnData
                 # PB.5: os dados atuais ficam de um pilar para o outro: a inclinação é gravada em todos
                 dados.columnSloped = 1 if inclinado else 0
-                self._geometria(dados.columnGeometry, dados.columnPolygon if sec == "P" else None, sec, b, h, ang, rel)
+                self._geometria(dados.columnGeometry, dados.columnPolygon if sec == "P" or self._perfil else None, sec, b, h, ang, rel)
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
                 dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
@@ -2120,6 +2169,8 @@ class Montador:
                 dv = f.current.floorBeamData
                 geo = dv.beamGeometry
                 geo.width, geo.depth, geo.eccentricity, geo.recess = b, h, 0.0, dfs
+                if self._com_aco:
+                    _aco().na_viga(geo, self._perfil, self._charset())
                 dv.beamInsertion.insertBy = 2                                 # pelo eixo
                 self._ident(dv.beamIdent, num, tit)
                 self._carga(f, M.TPLOAD_CARVIG, g, q, adic)
@@ -2344,7 +2395,7 @@ PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, co
 MONTADO = "tqs_edificio.json"
 
 
-def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
+def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False, plantas_prontas: bool = False):
     """Processamento global do edifício novo pelo gerenciador do TQS em lote: plantas, grelha, pórtico, vigas
     (dimensionamento: RELGER), pilares (LISPIL) e fundações (BLOCO.LST), as listagens que o «Comparar resultados» lê.
 
@@ -2353,7 +2404,7 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
     edifício novo. Devolve o texto do ERROS.TXT que o gerenciador gravou nesta rodada, ou None se não houve erro.
     `vigas_grelha` (T.12b2): as vigas ficam com os esforços da grelha, só verticais (frameBeamsTrnsf=0: sem a
     transferência dos esforços do pórtico para as vigas, e gridBeamsTrnsf=1: com a da grelha; conferir no cabeçalho do
-    VGESFS.LST)."""
+    VGESFS.LST). `plantas_prontas` (MET.21d): as fôrmas já saíram pelo `aco_no_tqs.formas`."""
     import time
     desde = time.time() - 1.0
     if pasta_tqs:
@@ -2363,7 +2414,7 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
     # achado da ponte (29/11/2026): só frameBeamsTrnsf=0 deixa as vigas como contínuas, sem esforço nenhum; os esforços
     # da grelha só chegam às vigas com gridBeamsTrnsf=1
     grelha = {"frameBeamsTrnsf": 0, "gridBeamsTrnsf": 1} if vigas_grelha else {}
-    job.EnterTask(TQSExec.TaskGlobalProc(**{**PROCESSAMENTO, **grelha}))
+    job.EnterTask(TQSExec.TaskGlobalProc(**{**PROCESSAMENTO, **grelha, **({"floorPlan": 0} if plantas_prontas else {})}))
     # PB.2b: caixas de erro dos programas do TQS fechadas e copiadas para JANELAS-TQS.TXT (sem janela na tela)
     with _vigia(pasta_tqs) as vigia:
         job.Execute()
@@ -2558,6 +2609,8 @@ def main(argv=None) -> int:
         for falta in completar_enchimentos(Path(m.raiz()) / nome, ops, enchtre):
             print(f"AVISO: enchimento {falta} fora do ENCHTRE.DAT do edifício: a laje treliçada fica sem altura e a "
                   "extração de fôrmas do TQS para; passe o da obra com --enchtre (D-2942)")
+        if (pasta_nova := Path(m.raiz()) / nome).is_dir():
+            os.chdir(pasta_nova)             # fora dela o OpenNewModel para com access violation (EST-MET-01 e 10)
         m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "acoes_indiretas",
                                                        "pisos_auxiliares", "protendido", "estacas_radier")])
     if vigia.fechadas:
@@ -2575,8 +2628,12 @@ def main(argv=None) -> int:
     erro = inserir_estacas(TQSBuild, nome, pasta_tqs, ests) if ests else None
     if args.processar and not erro:
         print("processando no TQS (lote)...")
-        erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
-                else processar(TQSExec, nome, pasta_tqs))
+        if perfis := _perfis(dados):
+            with _vigia(pasta_tqs):
+                erro = _aco().formas(pasta_tqs, [p["nome"] for p in dados["plantas"]], perfis,
+                                     _aco().pasta_dos_programas(sys.executable, TQSExec.__file__))
+        opcoes = {k: True for k, v in (("vigas_grelha", args.vigas_grelha), ("plantas_prontas", perfis)) if v}
+        erro = erro or processar(TQSExec, nome, pasta_tqs, **opcoes)
         for aviso in conferir_estacas(pasta_tqs, ests) if ests else ():
             print("AVISO:", aviso)
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)

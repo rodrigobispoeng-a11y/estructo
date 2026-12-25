@@ -22,7 +22,7 @@ from estructo.mef.modelo import PLANO, Modelo, ModeloInvalido
 LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente (EN 1993-1-5, C.8)
 LIMITE = "deformação plástica no limite"
 SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
-TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 25, 400, 1e-3
+TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 16, 400, 1e-3
 
 
 @dataclass
@@ -47,8 +47,13 @@ class Sistema:
         inicial = sum((an._espalhar(p.gl, k, self.n) for p, k in zip(parcelas, self.zero) if getattr(p, "no_modelo", True)),
                       sp.csr_matrix((self.n, self.n)))
         self.resto = (s.K - inicial).tocsr()                                    # todos os GL, para as reações
-        il, nl = s.il, len(s.il)
-        self.base = (s.kl - inicial[il][:, il]).tocsr()                         # livres, com as molas dos apoios
+        nl, nn = len(s.il), self.n // 6
+        c, no = s.kl.tocoo(), s.il // 6
+        pos = np.empty(nn, int)
+        pos[_dissecar(s.g.nos, sp.coo_matrix((np.ones(c.nnz), (no[c.row], no[c.col])), shape=(nn, nn)).tocsr())] = np.arange(nn)
+        ordem = np.argsort(6 * pos[no] + s.il % 6)
+        self.il = il = s.il[ordem]
+        self.base = (s.kl[ordem][:, ordem] - inicial[il][:, il]).tocsr()                         # livres, com as molas dos apoios
         novo = np.full(self.n, -1)
         novo[il] = np.arange(nl)
         li = np.concatenate([np.repeat(novo[p.gl], p.gl.shape[1], axis=1).ravel() for p in parcelas])
@@ -67,7 +72,7 @@ class Sistema:
             fi += np.bincount(p.gl.ravel(), f.ravel(), self.n)
             ks.append(k)
         self.interna = fi
-        fl = fi[self.s.il] + self.base @ u[self.s.il]
+        fl = fi[self.il] + self.base @ u[self.il]
         return fl, self.matriz(ks) if matriz else None
 
     def matriz(self, ks: list) -> sp.csc_matrix:
@@ -76,7 +81,7 @@ class Sistema:
 
     def equilibrar(self, u: np.ndarray, P: float) -> np.ndarray | None:
         """Os deslocamentos em equilíbrio com P·f, partindo de `u`, ou None."""
-        alvo, il = P * self.f[self.s.il], self.s.il
+        alvo, il = P * self.f[self.il], self.il
         escala = np.linalg.norm(alvo)
         fi, K = self.avaliar(u)
         r = alvo - fi
@@ -90,20 +95,22 @@ class Sistema:
             du = lu.solve(r)
             if not np.isfinite(du).all():
                 return None
+            giro = du @ r
             melhor = None
-            for a in (1.0, 0.5, 0.25, 0.1):
+            for a in (1.0, 0.5, 0.25, 0.1):                              # busca pela energia: du·r tem de cair (Crisfield, 9.2)
                 ut = u.copy()
                 ut[il] += a * du
                 ft, Kt = self.avaliar(ut, a == 1.0)                      # quase sempre o passo inteiro serve
-                nt = np.linalg.norm(alvo - ft)
-                if melhor is None or nt < melhor[0]:
-                    melhor = nt, ut, ft, Kt
-                if nt < 0.9 * nr:
+                resta = abs(du @ (alvo - ft))
+                if melhor is None or resta < melhor[0]:
+                    melhor = resta, ut, ft, Kt
+                if resta < 0.8 * abs(giro):
                     break
-            nr, u, fi, K = melhor
+            _, u, fi, K = melhor
             if K is None or ut is not u:                                 # o estado das parcelas tem de ser o do `u` devolvido
                 fi, K = self.avaliar(u)
             r = alvo - fi
+            nr = np.linalg.norm(r)
         return None
 
     def aceitar(self) -> None:
@@ -115,10 +122,39 @@ class Sistema:
 
 
 def _fatorar(K):
+    """LU na ordem dada (a da dissecção), com o pivô na diagonal; None se a matriz é singular."""
     try:
-        return splu(K, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.01, options={"SymmetricMode": True})
+        return splu(K, permc_spec="NATURAL", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
     except RuntimeError:
         return None
+
+
+def _dissecar(nos: np.ndarray, vizinhos: sp.csr_matrix, folha: int = 24) -> np.ndarray:
+    """Ordem dos nós por dissecção aninhada (George, 1973) pelas coordenadas: cada parte divide-se em duas por um separador, que vai
+    para o fim. Com dezenas de nós por parafuso e o contato entre duas chapas, enche a fatoração quatro vezes menos que o grau mínimo."""
+    marca = np.zeros(len(nos))
+    saida, pilha = [], [(np.arange(len(nos)), False)]
+    while pilha:                                                  # em ordem inversa: separador, uma metade, a outra
+        k, pronto = pilha.pop()
+        melhor = None
+        if len(k) > folha and not pronto:
+            for x in nos[k].T:
+                for q in (0.35, 0.42, 0.5, 0.58, 0.65):
+                    lado = x > np.quantile(x, q)
+                    if not lado.any():
+                        continue
+                    marca[k[lado]] = 1.0
+                    esq = k[~lado]
+                    toca = vizinhos[esq] @ marca > 0
+                    marca[k] = 0.0
+                    custo = toca.sum() * (1 + abs(q - 0.5))
+                    if melhor is None or custo < melhor[0]:
+                        melhor = custo, esq[~toca], k[lado], esq[toca]
+        if melhor is None or not len(melhor[1]):
+            saida.append(k)
+        else:
+            pilha += [(melhor[1], False), (melhor[2], False), (melhor[3], True)]
+    return np.concatenate(saida[::-1])
 
 
 def _cascas(s: an.Montagem, acos: dict[str, pl.AcoPlastico]) -> pl.CascaPlastica:
@@ -155,27 +191,31 @@ def _fatores(m: Modelo, nome: str, casos: list[str]) -> np.ndarray:
 
 
 def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: float = LIMITE_PLASTICO, ate: float = 1.0,
-             malha: mm.MalhaGerada | None = None, avanco=None) -> Resultado:
+             malha: mm.MalhaGerada | None = None, avanco=None, ligadores=None,
+             forcas: np.ndarray | None = None, precisao: float = 0.0) -> Resultado:
     """Leva a combinação (ou o caso) `nome` até `ate` vezes a carga dela. `acos`: nome do material → aço; material fora da lista
-    segue elástico. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
+    segue elástico. `ligadores` unem as chapas de `malha` (parafusos, soldas e contato);
+    `forcas` (6·nós,) somam-se às do caso; `precisao` é o menor passo da carga na procura do limite. Para antes quando a deformação plástica chega a `limite` ou quando não há equilíbrio."""
     if m.p_delta:
         raise ModeloInvalido("a análise plástica é em deslocamentos pequenos: desligue o P-Δ")
     if m.tipo == PLANO and m.deformacao_plana:
         raise ModeloInvalido("a análise plástica é em estado plano de tensão: desligue a deformação plana")
-    s = an.montar(m, malha)
+    s = an.montar(m, malha, ligadores)
     f = s.F @ _fatores(m, nome, s.casos)
+    if forcas is not None:
+        f = f + np.where(s.ativo, forcas, 0.0)
     if not np.any(f[s.il]):
         raise ModeloInvalido(f"«{nome}» não tem carga")
     casca = _cascas(s, acos)
-    sis = Sistema(s, [casca], f)
+    sis = Sistema(s, [casca, *(ligadores.lotes if ligadores is not None else ())], f)
     u, du = np.zeros((2, len(f)))
     try:
-        du[s.il] = nu._resolver_sistema(sis.matriz(sis.zero).tocsr(), f[s.il], "auto")[0]      # acusa o mecanismo
+        du[s.il] = nu._resolver_sistema(s.kl, f[s.il], "auto")[0]      # acusa o mecanismo
     except nu.Mecanismo as erro:
         raise ModeloInvalido(an._mecanismo(erro, s.kl, s.il, s.g)) from erro
     primeiro = casca.ate_escoar(du)
     P, passo, parada, ep, historico = 0.0, min(primeiro * (1 - 1e-9), ate), "", 0.0, [(0.0, 0.0, 0.0)]
-    menor = MENOR_PASSO * passo
+    menor = max(MENOR_PASSO * passo, precisao * ate)
     for _ in range(PASSOS):
         novo = min(P + passo, ate)
         ut = sis.equilibrar(u + du * (novo - P), novo)

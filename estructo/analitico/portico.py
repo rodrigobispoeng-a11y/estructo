@@ -1149,7 +1149,14 @@ class _Gerador:
                                        f"{_distancia_poligono(q, poli) * 100:.0f} cm do {pilar.nome}; sem ligação a "
                                        "ele (como o TQS, D-2016)", pilar.id)
                             continue
+                        entra = entrada_no_pilar_declarado(viga, eixo, s, pilar.id, poli)
+                        if entra is not None:            # D-3132: apoio no meio do corte do eixo prolongado
+                            meio = s + (entra[1] if s > 0.0 else -entra[1])
+                            saida.append(_Estacao(min(s, meio), max(s, meio), "pilar", no, pilar.id, pilar.nome, poli, centro=meio))
+                            continue
                         dentro.append(s)
+            if not dentro and any(e.pilar_id == pilar.id for e in saida):        # D-3132
+                continue
             if not dentro and pilar.id in (getattr(viga, "apoios", None) or ()):
                 # D-1857 (OBRA-8 LAZER, V110 × P948, FOR0001.POR barra 603 → nó 450): apoio no pilar declarado (LDF
                 # «P<n>» ou escolha do usuário) com o eixo fora da seção e longe dela: liga na projeção do centro pelo
@@ -3336,6 +3343,27 @@ def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
     return _Gerador(projeto, edificio).gerar()
 
 
+def entrada_no_pilar_declarado(viga, eixo, s, pilar_id, poli) -> tuple[float, float] | None:
+    """D-3132 (VI.11f4g, OBRA-10): (face, meio) em m além da ponta `s` do eixo (0 ou o comprimento), da reta do eixo
+    prolongada para dentro do pilar escolhido como apoio (`Viga.apoios`, «P<n>» do LDF), com a ponta desenhada a até meia
+    largura da viga da seção. None se a ponta já toca o pilar, se ele não foi escolhido ou se a reta não entra nele."""
+    if pilar_id not in (getattr(viga, "apoios", None) or ()):
+        return None
+    fim = s > pg.TOL
+    q, dentro = (eixo[-1], eixo[-2]) if fim else (eixo[0], eixo[1])
+    L = math.dist(q, dentro)
+    if L <= pg.TOL or not 1e-3 < _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3 or pg.ponto_no_poligono(q, poli) != pg.FORA:
+        return None
+    u = ((q[0] - dentro[0]) / L, (q[1] - dentro[1]) / L)
+    longe = (q[0] + u[0] * viga.b, q[1] + u[1] * viga.b)
+    face = min((t * viga.b for a, b in zip(poli, poli[1:] + poli[:1])
+                if (t := _corte_segmentos(q, longe, a, b)) is not None), default=None)
+    if face is None:
+        return None
+    corda = _corda_no_poligono([dentro, q], poli, L + face, +1)
+    return (face, face + corda / 2) if corda > 1e-3 else None
+
+
 def _abas_ate(abas, limite: float) -> list[tuple[float, float]]:
     """As abas (largura, espessura) reduzidas na mesma proporção até a soma `limite`."""
     if any(math.isinf(b) for b, _hf in abas):                        # a mesa «Máxima» chega aqui sem limite: a largura toda é dela
@@ -3624,6 +3652,8 @@ def _saida_do_poligono(eixo, poli, s, sentido) -> float:
     if pg.ponto_no_poligono(_ponto_em(eixo, s), poli) != pg.DENTRO:
         return s
     acum = _acumulados(eixo)
+    if not -pg.TOL <= s <= acum[-1] + pg.TOL:                 # D-3132: o apoio no eixo prolongado
+        return s + sentido * _corda_no_poligono(eixo, poli, s, sentido)
     cortes = []
     for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
         for c, d in zip(poli, poli[1:] + poli[:1]):

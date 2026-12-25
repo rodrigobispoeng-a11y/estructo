@@ -861,7 +861,7 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
 
 
 def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), largura: float = 0.13,
-                            pilares: Sequence = ()) -> list:
+                            pilares: Sequence = (), cortes_dos_blocos: bool = False) -> list:
     """VI.3d (D-1413, hipótese pelo .GRE do TQS V26, OBRA-10 Cobertura L305 junto dos P305–P307 que nascem nela): o
     bloco que falta no meio de uma coluna de blocos (os blocos das duas colunas vizinhas cobrem o buraco) é região
     maciça, e o TQS a discretiza como as justapostas: n = `barras_do_macico` barras retangulares
@@ -872,7 +872,13 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
     transversal; as transversais, da vigota antes à vigota depois do buraco e do pilar.
 
     Devolve [{"longitudinais": [t...], "b": vão / n, "limite": (s0, s1), "transversais": [(c, b, (t0, t1))],
-    "buraco": (s0, s1, t0, t1)}]: s ao longo da vigota, t na transversal. `pilares`: contornos dos pilares da planta."""
+    "buraco": (s0, s1, t0, t1)}]: s ao longo da vigota, t na transversal. `pilares`: contornos dos pilares da planta.
+
+    `cortes_dos_blocos` (D-2949, resolve a D-1413; FOR0007M.GRE da OBRA-10 limpa, TQS V26): o que divide o buraco em
+    faixas são as pontas dos blocos das outras colunas que caem nele, não as faces do pilar nem as faixas de 4/3 · `largura`.
+    L305, buraco de 21,3093 a 22,3093: pontas de blocos recortados em 21,4832, 22,0856 e 22,1443 → faixas de 0,1739,
+    0,6024, 0,0587 e 0,1650, exatas. L302, buraco de 32,0511 a 33,0511: nenhuma ponta dentro → uma faixa só de 1,00, que é
+    travamento, sem longitudinais. As transversais terminam na vigota do meio do vão (`_vigota_do_meio`)."""
     k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
     kt = 1 - k
     colunas: list = []                             # [t0, t1, [(s0, s1), ...]]
@@ -914,7 +920,13 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
                 continue                           # a faixa atravessa as colunas: travamento (D-1280)
             n = barras_do_macico(w, largura)
             cortes, lo_t, hi_t = {a, b}, t0, t1
-            for poli in pilares:
+            if cortes_dos_blocos:                  # D-2949
+                pontas = sorted(v for col in colunas for q in col[2] for v in q if a + 1e-3 < v < b - 1e-3)
+                pontas = [v for v, u in zip(pontas, [-math.inf, *pontas]) if v - u > 1e-3]
+                if not pontas:
+                    continue
+                cortes |= set(pontas)
+            for poli in pilares if not cortes_dos_blocos else ():
                 ps = [q[k] for q in poli]
                 pt = [q[kt] for q in poli]
                 if min(pt) < t1 - 1e-6 and max(pt) > t0 + 1e-6 and min(ps) < b - 1e-6 and max(ps) > a + 1e-6:
@@ -924,13 +936,15 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
             # faixa da ponta do buraco: no TQS a primeira transversal fica a 2/3 de `largura` da ponta (21,3963 com o
             # buraco a 21,309: faixa de 17,39 cm, seção 33); a faixa longa da ponta se divide ali
             d = 4.0 / 3.0 * largura
-            if len(cortes) >= 2 and cortes[1] - cortes[0] > 1.5 * d:
+            if not cortes_dos_blocos and cortes[1] - cortes[0] > 1.5 * d:
                 cortes.insert(1, cortes[0] + d)
-            if len(cortes) >= 2 and cortes[-1] - cortes[-2] > 1.5 * d:
+            if not cortes_dos_blocos and cortes[-1] - cortes[-2] > 1.5 * d:
                 cortes.insert(-1, cortes[-1] - d)
             antes = [v for v in vigotas if v <= lo_t + 1e-6]
             depois = [v for v in vigotas if v >= hi_t - 1e-6]
             lim_t = (max(antes) if antes else lo_t, min(depois) if depois else hi_t)
+            if cortes_dos_blocos:
+                lim_t = _ate_o_meio(lim_t, vigotas, colunas, i, i)
             transv = [(round((p + q) / 2, 9), q - p, lim_t) for p, q in zip(cortes, cortes[1:])]
             saida.append({"longitudinais": [round(t0 + (j + 0.5) * w / n, 9) for j in range(n)], "b": w / n,
                           "limite": (transv[0][0], transv[-1][0]), "transversais": transv, "buraco": (a, b, t0, t1)})
@@ -1493,9 +1507,30 @@ def _fora_da_borda(contorno, k: int, s0: float, s1: float, lim, vigotas, tol: fl
     return saida
 
 
+def _vigota_do_meio(vigotas: Sequence[float], a: float, b: float, encosta: float) -> float:
+    """D-2949: a vigota do vão entre duas colunas de blocos (`a` a `b`) em que a transversal termina: a do meio do vão, mesmo
+    quando há vigotas justapostas nele (FOR0007M.GRE da OBRA-10 limpa: de 23,152, 29,782 e 36,412, a do meio de três, até a
+    vigota do outro lado, no travamento de 1,00 da L302 e nas transversais dos buracos da L305). `encosta`: a vigota
+    encostada nos blocos da transversal, que vale no empate e quando não há outra no vão."""
+    dentro = [v for v in vigotas if a - 1e-6 <= v <= b + 1e-6]
+    return min(dentro, key=lambda v: (round(abs(v - (a + b) / 2), 3), abs(v - encosta)), default=encosta)
+
+
+def _ate_o_meio(lim: tuple, vigotas: Sequence[float], colunas, i: int, j: int) -> tuple:
+    """D-2949: o limite `lim` da transversal das `colunas` i a j, levado da vigota encostada à do meio do vão vizinho
+    (`_vigota_do_meio`). A ponta que não está numa vigota (face de bloco, viga, degrau do contorno) fica onde está."""
+    lo, hi = colunas[i][0], colunas[j][1]
+    a, b = lim
+    if i > 0 and a == max((v for v in vigotas if v <= lo + 1e-6), default=None):
+        a = _vigota_do_meio(vigotas, colunas[i - 1][1], lo, a)
+    if j < len(colunas) - 1 and b == min((v for v in vigotas if v >= hi - 1e-6), default=None):
+        b = _vigota_do_meio(vigotas, hi, colunas[j + 1][0], b)
+    return a, b
+
+
 def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), folga_min: float = 0.05,
                                 contorno=None, degraus: bool = False, pontas: bool = False,
-                                ate_a_viga: bool = False) -> list:
+                                ate_a_viga: bool = False, ate_o_meio: bool = False) -> list:
     """VI.10b9 (achado C12, D-1280): nervuras de travamento da treliçada pelo desenho dos blocos, como o .GRE do TQS
     (as 53 treliçadas das três obras reais, V22): cada faixa sem bloco ao longo da vigota vira uma barra transversal na
     linha do meio dela, com a largura da faixa. `direcao`: a das vigotas («x» ou «y»). Por coluna de blocos (fileira
@@ -1511,7 +1546,9 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     contorno), o bloco de canto da fileira do degrau, juntado à coluna do retângulo vizinho, deixava uma «faixa» sobre
     a viga do canto reentrante. Na OBRA-3 L309 essa barra (x = 2,075, de y = −2,524 a −2,36) apoiava a vigota de
     y = −2,36 no nó do canto das vigas e dava V = 18,8 kN na ponta dela (ELU), contra 8 kN das vizinhas; o .GRE do TQS
-    da R02 não tem barra ali e a vigota tem 0,574 tf característico (CTNM), como as vizinhas."""
+    da R02 não tem barra ali e a vigota tem 0,574 tf característico (CTNM), como as vizinhas.
+
+    `ate_o_meio` (D-2949): entre vigotas justapostas, a transversal termina na do meio (`_vigota_do_meio`)."""
     k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
     kt = 1 - k
     colunas: list = []                             # [(t0, t1, [(s0, s1), ...])]
@@ -1543,7 +1580,7 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
             livres.append((fim, a1))
         faixas.append(livres)
     if degraus:
-        return _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas, ate_a_viga)
+        return _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas, ate_a_viga, ate_o_meio)
     saida, usados = [], set()
     for i, livres in enumerate(faixas):
         for f in livres:
@@ -1572,7 +1609,7 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
                 depois = [v for v in vigotas if v >= hi - 1e-6]
                 lim = (max(antes) if antes else lo, min(depois) if depois else hi)
             for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
-                saida.append((c, b, lm))
+                saida.append((c, b, _ate_o_meio(lm, vigotas, colunas, grupo[0], grupo[-1]) if ate_o_meio and lm else lm))
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))
 
 
@@ -1593,7 +1630,7 @@ def _alinhar_pontas(colunas) -> None:
 
 
 def _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas: bool = False,
-                            ate_a_viga: bool = False) -> list:
+                            ate_a_viga: bool = False, ate_o_meio: bool = False) -> list:
     """VI.11z10 (D-2334): a faixa sem bloco (com a folga mínima) se parte nos inícios e fins de bloco de TODAS as
     colunas que caem dentro dela, e cada degrau segue em toda coluna em que está livre, mesmo estreito, como o
     FOR0004M.GRE do TQS V26 (obra-padrão, Piso 2, L1): a faixa de 0,075 a 0,325 da coluna y = 0,40 vira as transversais
@@ -1652,6 +1689,6 @@ def _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, ponta
                     hi = hi if j < len(colunas) - 1 else math.inf
                 lim = (max(antes) if antes else lo, min(depois) if depois else hi)
             for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
-                saida.append((c, b, lm))
+                saida.append((c, b, _ate_o_meio(lm, vigotas, colunas, i, j) if ate_o_meio and lm else lm))
             i = j + 1
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))

@@ -49,8 +49,10 @@ def _secao_pilar(p) -> str:
     return f"retangular, b = {_br(p.b, 0)} cm (x) × h = {_br(p.h, 0)} cm (y)"
 
 
-def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str) -> list:
-    """Fórmula com os números (σ da força + parcelas dos momentos) e a verificação τSd ≤ τRd."""
+def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str, informativa: bool = False) -> list:
+    """Fórmula com os números (σ da força + parcelas dos momentos) e a verificação τSd ≤ τRd. `informativa`: o que não passa
+    fica como ressalva, sem reprovar (D54: vigas nas duas direções)."""
+    passa = c.tau_sd <= tau_rd + 1e-9
     linhas = [(f"{nome}: u = {_br(c.u, 1)} cm; d = {_br(c.d, 1)} cm; FSd = {_tf(c.f)} tf", f"{NORMA}, 19.5.2")]
     if c.u > 0.0 and c.d > 0.0:
         linhas.append((f"FSd/(u·d) = {_br(c.f, 1)} kN / ({_br(c.u, 1)} × {_br(c.d, 1)}) cm² = "
@@ -68,7 +70,15 @@ def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str) -> list:
                        f"{NORMA}, 19.5.5"))
     return [me.Formulas(linhas),
             me.Verificacao(f"τSd ≤ {nome_rd} ({nome})", c.tau_sd, tau_rd, "MPa",
-                           f"{NORMA}, {item}", _sit(c.tau_sd <= tau_rd + 1e-9), combinacao=c.esforco)]
+                           f"{NORMA}, {item}", me.RESSALVA if informativa and not passa else _sit(passa), combinacao=c.esforco)]
+
+
+def _sem_momento_em_c(pp) -> list:
+    """D-2737: diz quando o momento ficou fora do contorno C por critério (não é que ele seja nulo)."""
+    if pp.entrada.criterios.momento_em_C or not any(x.m_dir_x or x.m_dir_y for x in pp.esforcos):
+        return []
+    return [me.Paragrafo("Contorno C só com a força FSd, sem o momento, por critério do projeto; "
+                         "o momento entra no contorno C′.")]
 
 
 def _protensao(prot, r, as_ativa) -> list:
@@ -148,12 +158,12 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     prot = getattr(pp, "protensao", None)
     if prot is not None:
         m.secoes.append(me.Secao("Protensão da laje", _protensao(prot, r, getattr(pp, "as_ativa", None))))
-    m.secoes.append(me.Secao("Esforços (ELU, grelha do pavimento)", [me.Tabela(
+    m.secoes.append(me.Secao(f"Esforços (ELU, {getattr(pp, 'esforcos_de', 'grelha do pavimento')})", [me.Tabela(
         ["Combinação", "FSd (tf)", "F·ex (tf·m)", "F·ey (tf·m)"],
         [[x.combinacao, _tf(x.f), _tf(x.m_dir_x), _tf(x.m_dir_y)] for x in pp.esforcos])]))
     m.secoes.append(me.Secao("Contorno C (face do pilar)",
-                             _contorno("C", r.c, r.tau_rd2, "τRd2", "19.5.3.1")))
-    blocos = _contorno("C′ (a 2d)", r.c1, r.tau_rd1, "τRd1", "19.5.3.2")
+                             _contorno("C", r.c, r.tau_rd2, "τRd2", "19.5.3.1", r.nao_armado) + _sem_momento_em_c(pp)))
+    blocos = _contorno("C′ (a 2d)", r.c1, r.tau_rd1, "τRd1", "19.5.3.2", r.nao_armado)
     if r.precisa_armadura and not r.nao_armado and not r.c1.ok:
         # τSd > τRd1 em C′ não reprova: pede a armadura de punção, verificada na seção seguinte (19.5.3.3)
         blocos[-1] = me.Paragrafo(f"τSd = {_br(r.c1.tau_sd)} MPa > τRd1 = {_br(r.tau_rd1)} MPa: a laje precisa de "
@@ -202,7 +212,8 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
                 # L.7c2 (D-495 item 3): as barras de baixo da laje que cruzam cada face do pilar
                 bl.append(me.Formulas([("As,ccp = " + " + ".join(
                     f"{n} ø {_br(phi, 1).replace(',0', '')} ({face})" for face, n, phi in col.barras)
-                    + f" = {_br(col.as_det or 0.0)} cm²; fyd·As,ccp ≥ 1,5·FSd, FSd = {_tf(col.f_sd)} tf (γf = 1,2)",
+                    + f" = {_br(col.as_det or 0.0)} cm²; fyd·As,ccp ≥ 1,5·FSd, FSd = {_tf(col.f_sd)} tf (γf = "
+                    f"{_br(e.criterios.gama_f_colapso, 1)})",
                     f"{NORMA}, 19.5.4")]))
             bl.append(me.Verificacao("As,ccp", round(col.as_nec, 3), round(col.as_det or 0.0, 3), "cm²",
                                      f"{NORMA}, 19.5.4", _sit(col.ok)))
@@ -215,7 +226,8 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     aci = getattr(pp, "aci", None)
     if aci is not None:
         m.secoes.append(me.Secao("Conferência pelo ACI 318-19 (só aviso)", _aci(aci)))
-    m.hipoteses += [a for a in pp.avisos if "hipótese" in a or "D-49" in a]
+    # RE.3: a conferência da As,ccp já está na seção do colapso progressivo e nas pendências
+    m.hipoteses += [a for a in pp.avisos if ("hipótese" in a or "D-49" in a) and not a.startswith(dm.AVISO_COLAPSO)]
     return m
 
 

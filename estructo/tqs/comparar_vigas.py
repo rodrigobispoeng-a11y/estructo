@@ -234,6 +234,9 @@ def _inverter_vao(v: VaoEsforcosTQS, numero: int) -> VaoEsforcosTQS:
                           tuple(-q for q in reversed(v.q_min)), tuple(reversed(v.m_min)), tuple(reversed(v.m_max)))
 
 
+PONTA_CURTA = 0.50        # m (D-2944): balanço de ponta que é só o trecho até o canto com a viga vizinha
+
+
 def _pontas_rigidas(xs, apoio) -> tuple[float, float] | None:
     """K.3d5k2 (D-1078): com o trecho rígido da viga dentro do pilar (`grelha_trecho_rigido_vigas`), o diagrama não
     tem estações entre as pontas dos elos (face − 0,3·h) e o eixo do apoio. As pontas (esquerda, direita) dentro do
@@ -282,6 +285,20 @@ def _ponta_extrema(xs, apoio, eixo: float) -> float:
     if eixo - tol > xs[-1] >= apoio.s0 - tol and xs[-1] <= apoio.s1 + tol:    # termina no pilar, antes do eixo
         return xs[-1]
     return eixo
+
+
+def _sem_pontas_curtas(vaos: list, quantos: int) -> list:
+    """D-2944: a viga que passa do eixo do pilar extremo até o canto com a viga vizinha (OBRA-10, V218 «14P35 15N»: 0,21 m)
+    tem no Estructo um balanço a mais; o TQS não o lista e os vãos comparados pela ordem ficavam deslocados de um.
+    Enquanto sobram vãos, sai o balanço de ponta de até `PONTA_CURTA`; os outros ficam."""
+    vaos = list(vaos)
+    while len(vaos) > quantos >= 1:
+        pontas = [v for v, livre in ((vaos[0], vaos[0].apoio_esq is None), (vaos[-1], vaos[-1].apoio_dir is None))
+                  if livre and v.s1 - v.s0 <= PONTA_CURTA]
+        if not pontas:
+            break
+        vaos.remove(min(pontas, key=lambda v: v.s1 - v.s0))
+    return vaos
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
@@ -368,6 +385,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
     elif nomes_tqs and nomes_tqs != nomes_est:
         c.avisos.append(f"{tqs.nome}: apoios diferentes (TQS {', '.join(nomes_tqs)}; Estructo "
                         f"{', '.join(nomes_est) or '—'}); vãos comparados pela ordem")
+    vaos_est = _sem_pontas_curtas(vaos_est, len(vaos_tqs))
     if len(vaos_tqs) != len(vaos_est):
         c.avisos.append(f"{tqs.nome}: {len(vaos_tqs)} vão(s) no TQS e {len(vaos_est)} no Estructo; só os primeiros "
                         f"{min(len(vaos_tqs), len(vaos_est))} se comparam")

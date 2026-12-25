@@ -61,7 +61,7 @@ _VIGA_VIZINHA = ("alinhamento", "b", "h", "dfs", "dfs_fim", "excentricidade", "p
 _FURO = ("posicao", "formato", "largura", "altura", "distancia", "referencia")
 _BLOCO = ("origem", "angulo", "contorno", "altura", "desnivel_topo", "embutimento", "estacas", "pilares", "cobrimento")
 _SAPATA = ("tipo", "origem", "angulo", "contorno", "altura", "altura_borda", "desnivel_topo", "folga", "pilares",
-           "largura_parede", "eixo_parede", "cobrimento")
+           "largura_parede", "eixo_parede", "cobrimento", "vigas_rigidez")
 _LAJE = ("tipo", "contorno", "furos", "espessura", "rebaixo", "nivel_auxiliar", "nervura")
 _ABERTURA = ("laje_id", "contorno", "tipo")
 

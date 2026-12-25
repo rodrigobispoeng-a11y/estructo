@@ -86,8 +86,8 @@ def test_ida_e_volta_no_arquivo():
 def test_pastas_no_edificio():
     chaves = [c for c, _, _ in PASTAS_DE_REVISAO]
     assert "anotacoes" in chaves and "compatibilizacao" in chaves
-    assert etapa_da_pasta(("pasta_edificio", "e", "anotacoes")) == (7, "Anotar")
-    assert etapa_da_pasta(("pasta_edificio", "e", "compatibilizacao")) == (8, "Coordenação")
+    assert etapa_da_pasta(("pasta_edificio", "e", "anotacoes")) == (7, None)
+    assert etapa_da_pasta(("pasta_edificio", "e", "compatibilizacao")) == (8, "IFC e coordenação")
     secoes = produtos_da_pasta(("pasta_edificio", "e", "compatibilizacao"), {"e": "Torre"})
     assert [p.titulo for p in secoes[0].produtos] == list(DISCIPLINAS)
     assert alvo_do_item(("pasta_edificio", "e", "anotacoes"), {"e": "Torre"}).editor == "Anotações"

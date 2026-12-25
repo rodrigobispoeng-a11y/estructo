@@ -414,9 +414,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         return pagina_tqs(partes[1:], ctx)
     if partes[0] == "grupo" and len(partes) > 1:
         if partes[1] == rgp.PILARES:
-            return pagina_pilares(ctx)
+            return pagina_pilares(ctx, partes[2:] == [POR_USO])
         if partes[1] == rgp.VIGAS:
-            return pagina_vigas(ctx)
+            return pagina_vigas(ctx, partes[2:] == [POR_USO])
         if partes[1] in (rgp.SAPATAS, rgp.BLOCOS):
             return pagina_fundacoes(ctx, partes[1])
         if partes[1] in (rgp.LAJES, rgp.MUROS, rgp.CORTINAS):            # R.4
@@ -474,8 +474,8 @@ def _linha_das_pecas(edificio) -> str:
 CONTEUDO_PECAS = "comprimento real, folgas, volume e peso de cada peça; não depende do processamento"
 
 
-def pagina_inicio(ctx: Contexto) -> str:
-    e = ctx.edificio
+def _validacao(ctx: Contexto) -> str:
+    """A tabela «Validação por grupo» da página inicial."""
     linhas = []
     for g in ctx.grupos:
         c = g.contagem()
@@ -487,15 +487,23 @@ def pagina_inicio(ctx: Contexto) -> str:
         linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(n),
                        barra(ok / n, f"{ok} de {n}", cor=COR["ok"] if ok == n else COR["aviso"]) if n else "—",
                        num(rgp.COM_AVISOS), num(rgp.NAO_ATENDE), num(rgp.SEM_DIMENSIONAMENTO), _conferencia(ctx, g)])
+    # R.10: o grupo que existe no modelo e não veio no processamento não pode sumir da lista
+    for chave, n in grupos_sem_resultado(ctx):
+        linhas.append([escape(rgp.TITULOS[chave]), str(n), f'<span style="color:{COR["sem"]}">Sem resultado</span>',
+                       "—", "—", "—", f'<span style="color:{COR["secundario"]}">Falta o Gerar detalhamento</span>'])
+    if not linhas:
+        return "<p class='sub'>O processamento não trouxe nenhum grupo dimensionado.</p>"
+    return _tabela(["Grupo", "Elementos", "Atendem", "Com avisos", "Não atendem", "Sem dimensionamento", "Conferência"],
+                   linhas, ["left", "center", "left", "center", "center", "center", "left"])
+
+
+def pagina_inicio(ctx: Contexto) -> str:
+    e = ctx.edificio
     corpo = [f"<h1>Relatórios — {escape(e.nome)}</h1>",
              "<p class='sub'>Resultados do último processamento, por grupo de elementos. Clique no grupo para ver "
-             "os elementos; no elemento, para ver o detalhe.</p>", "<h2>Validação por grupo</h2>"]
-    if linhas:
-        corpo.append(_tabela(["Grupo", "Elementos", "Atendem", "Com avisos", "Não atendem", "Sem dimensionamento",
-                              "Conferência"], linhas, ["left", "center", "left", "center", "center", "center",
-                                                       "left"]))
-    else:
-        corpo.append("<p class='sub'>O processamento não trouxe nenhum grupo dimensionado.</p>")
+             "os elementos; no elemento, para ver o detalhe.</p>", "<h2>Validação por grupo</h2>", _validacao(ctx)]
+    corpo.append(_a_conferir(ctx))
+    corpo.append(_mais_solicitados(ctx))
     corpo.append("<h2>Edifício</h2>")
     corpo.append(_tabela(["Relatório", "Conteúdo"], [
         ['<a href="estructo:resumo">Resumo estrutural</a>',
@@ -517,6 +525,120 @@ def pagina_inicio(ctx: Contexto) -> str:
          'Capa, sumário, os grupos com a página de cada elemento, os resumos e as ocorrências num PDF A4']],
         ["left", "left"]))
     return _pagina("".join(corpo))
+
+
+def grupos_sem_resultado(ctx: Contexto) -> list[tuple[str, int]]:
+    """R.10: [(grupo, nº de elementos no modelo)] dos que saem no detalhamento (lajes, muros, cortinas, piscinas e
+    escadas) e não têm resultado no último processamento."""
+    pavimentos = getattr(ctx.edificio, "pavimentos", None) or []
+    vieram = {g.chave for g in ctx.grupos}
+    saida = []
+    for chave in (rgp.LAJES, rgp.MUROS, rgp.CORTINAS, rgp.PISCINAS, rgp.ESCADAS):
+        n = sum(1 for p in pavimentos for x in getattr(p, chave, None) or []
+                if chave != rgp.LAJES or not getattr(x, "base_elastica", 0.0))   # o radier sai nas fundações
+        if n and chave not in vieram:
+            saida.append((chave, n))
+    return saida
+
+
+def _maior(itens):
+    """O item de maior fração (o último campo) entre os que têm fração, ou None."""
+    com = [x for x in itens if x[-1] is not None]
+    return max(com, key=lambda x: x[-1]) if com else None
+
+
+def mais_solicitados(ctx: Contexto) -> list[tuple]:
+    """R.10: [(grupo, elemento, endereço, local, verificação, fração)], o elemento mais solicitado de cada verificação,
+    do maior ao menor. Só lê o que as páginas dos grupos já mostram."""
+    saida = []
+    g = ctx.grupo(rgp.PILARES)
+    if g is not None:
+        x = _maior((el, la, la.aproveitamento) for el in g.elementos for la in ctx.lances(el.elemento_id))
+        if x is not None:
+            el, la, f = x
+            saida.append((g.titulo, el.nome, f"pilar/{el.elemento_id}/{la.numero}", la.nivel,
+                          "Flexão composta (solicitação/resistência)", f))
+    g = ctx.grupo(rgp.VIGAS)
+    if g is not None:
+        resumos = [(el, ctx.resumo_viga(el.elemento_id)) for el in g.elementos]
+        resumos = [(el, r) for el, r in resumos if r is not None and not r.erro]
+        for nome, campo in (("Cortante, VSd/VRd2", "vsd_vrd2_max"), ("Torção com cortante", "torcao_max"),
+                            ("Flecha / limite", "flecha_rel_max")):
+            x = _maior((el, getattr(r, campo)) for el, r in resumos)
+            if x is not None:
+                saida.append((g.titulo, x[0].nome, f"viga/{x[0].elemento_id}", x[0].local, nome, x[1]))
+    for chave, nome, campo in ((rgp.SAPATAS, "Tensão no solo, σ/σadm", 4), (rgp.BLOCOS, "Carga na estaca, R/adm", 5)):
+        g = ctx.grupo(chave)
+        if g is None:
+            continue
+        x = _maior((el, _fracao(el, campo)) for el in g.elementos)
+        if x is not None:
+            saida.append((g.titulo, x[0].nome, f"grupo/{chave}", x[0].local, nome, x[1]))
+    return sorted(saida, key=lambda x: -x[-1])
+
+
+def _fracao(el, campo: int) -> float | None:
+    """A razão «valor / limite» da coluna `campo` da tabela do processamento da sapata ou do bloco."""
+    par = _razao_de_texto(el.valores[campo]) if len(el.valores) >= 12 else None
+    return par[0] / par[1] if par else None
+
+
+def _mais_solicitados(ctx: Contexto) -> str:
+    linhas = [[escape(grupo), f'<a href="estructo:{endereco}">{escape(nome)}</a>', escape(local or "—"),
+               escape(verificacao), barra(f, _pct(f))]
+              for grupo, nome, endereco, local, verificacao, f in mais_solicitados(ctx)]
+    if not linhas:
+        return ""
+    return "<h2>Mais solicitados</h2>" + _tabela(["Grupo", "Elemento", "Local", "Verificação", "Aproveitamento"], linhas,
+                                                 ["left", "center", "left", "left", "left"])
+
+
+A_CONFERIR_MAX = 12            # linhas de «O que conferir primeiro» na página inicial; o resto fica no grupo
+
+
+def motivo_curto(nome: str, motivo: str) -> str:
+    """O motivo na unidade da tela, sem o código da Central nem o nome do elemento (que já está ao lado)."""
+    return _texto_de_tela(re.sub(rf"^(?:[A-Z]+(?:-[A-Z]+)*-\d+[a-z]?: )?(?:{re.escape(nome)}: )?", "", motivo))
+
+
+def _a_conferir(ctx: Contexto) -> str:
+    """R.10: o que não atende, o que ficou sem dimensionamento e os avisos que pedem decisão, do pior ao melhor."""
+    itens = sorted(((g, el) for g in ctx.grupos for el in g.elementos if el.situacao != rgp.ATENDE),
+                   key=lambda x: rgp.ORDEM_SITUACAO.index(x[1].situacao))
+    if not itens:
+        return ""
+    juntos: dict[tuple, list] = {}               # os elementos do mesmo local com os mesmos motivos numa linha só
+    for g, el in itens:
+        motivos = tuple(motivo_curto(el.nome, m) for m in el.motivos)
+        juntos.setdefault((el.situacao, el.local or g.titulo, motivos), []).append(el)
+    linhas = []
+    for (situacao, local, motivos), elementos in list(juntos.items())[:A_CONFERIR_MAX]:
+        texto = escape(motivos[0]) if motivos else "—"
+        if len(motivos) > 1:
+            texto += f' <span style="color:{COR["secundario"]}">(+{len(motivos) - 1})</span>'
+        nomes = [f'<a href="estructo:{endereco_do_elemento(ctx, el.elemento_id)}">{escape(el.nome)}</a>'
+                 for el in elementos[:A_CONFERIR_MAX]]
+        if len(elementos) > A_CONFERIR_MAX:
+            nomes.append(f"e mais {len(elementos) - A_CONFERIR_MAX}")
+        linhas.append([", ".join(nomes), escape(local), selo(situacao), texto])
+    corpo = "<h2>O que conferir primeiro</h2>" + _tabela(["Elementos", "Local", "Situação", "Motivo"], linhas,
+                                                       ["left", "left", "left", "left"])
+    if len(juntos) > A_CONFERIR_MAX:
+        corpo += _notas(f"Mais {len(juntos) - A_CONFERIR_MAX} ocorrência(s) nas páginas dos grupos.")
+    return corpo
+
+
+def _ordens(chave: str, por_uso: bool, rotulo_padrao: str) -> str:
+    """R.10: a troca de ordem da tabela do grupo (só links: no papel a linha não sai)."""
+    def link(alvo, rotulo, ativo):
+        cor = COR["texto"] if ativo else COR["destaque"]
+        return f"<a href='estructo:{alvo}' style='color:{cor}; text-decoration:none'>{'● ' if ativo else ''}{rotulo}</a>"
+    sep = f" <span style='color:{COR['borda']}'>|</span> "
+    return (f"<p style='margin:6px 0 0 0'>{link(f'grupo/{chave}', rotulo_padrao, not por_uso)}{sep}"
+            f"{link(f'grupo/{chave}/{POR_USO}', 'Do mais solicitado ao menos', por_uso)}</p>")
+
+
+POR_USO = "uso"                # R.10: `grupo/<chave>/uso`, a tabela do grupo do mais solicitado ao menos
 
 
 # --------------------------------------------------------------------------------------------- grupo (genérico)
@@ -566,12 +688,12 @@ def _secoes_do_pilar(lances) -> str:
     return " / ".join(s)
 
 
-def pagina_pilares(ctx: Contexto) -> str:
+def pagina_pilares(ctx: Contexto, por_uso: bool = False) -> str:
     g = ctx.grupo(rgp.PILARES)
     if g is None:
         return pagina_grupo(ctx, rgp.PILARES)
     up = _u("pressao")
-    linhas = []
+    linhas, usos = [], []                 # usos: sem dimensionamento vem antes de todos
     for el in g.elementos:
         lances = ctx.lances(el.elemento_id)
         ok = [la for la in lances if la.rho is not None]
@@ -581,6 +703,7 @@ def pagina_pilares(ctx: Contexto) -> str:
         rho = rgp.faixa(la.rho for la in ok)
         aprov = max((la.aproveitamento for la in ok), default=None)
         rho_txt = _faixa(rho, lambda v: _n(v * 100, 2))
+        usos.append(aprov if aprov is not None else float("inf"))
         linhas.append([
             f'<a href="estructo:pilar/{el.elemento_id}">{escape(el.nome)}</a>',
             faixa_de_lances(ctx, el.elemento_id, lances) or "—",
@@ -591,7 +714,9 @@ def pagina_pilares(ctx: Contexto) -> str:
             barra(rho[1] / RHO_MAX if rho else None, rho_txt),
             barra(aprov, _n(aprov * 100, 0) + " %" if aprov is not None else ""),
             selo(el.situacao)])
-    corpo = _cabecalho_grupo(ctx, g) + "<h2>Lances por pilar</h2>" + _tabela(
+    if por_uso:
+        linhas = [ln for _u_, ln in sorted(zip(usos, linhas), key=lambda x: -x[0])]
+    corpo = _cabecalho_grupo(ctx, g) + _ordens(rgp.PILARES, por_uso, "Por nome") + "<h2>Lances por pilar</h2>" + _tabela(
         ["Pilar", "Lances", "Seção (cm)", f"σd ({up})", "ν", "λ máx", "ρ (%)", "Aproveitamento", "Situação"],
         linhas, ["center", "center", "center", "center", "center", "center", "left", "left", "center"])
     corpo += _notas(
@@ -739,14 +864,22 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
     return _pagina("".join(corpo))
 
 
-_KNM = re.compile(r"(-?\d+(?:,\d+)?) kN·m")
-_KN = re.compile(r"(-?\d+(?:,\d+)?) kN(?![·/])")
-_KN_M = re.compile(r"(-?\d+(?:,\d+)?) kN/m(?![²2\w])")                   # R.4: muros e cortinas, por metro
-_KPA = re.compile(r"(-?\d+(?:,\d+)?) (?:kPa|kN/m²)")
+# R.10: o número inteiro do texto, com vírgula («1.234,56», «44,39») ou com ponto decimal («44.39»); sem o ponto na lista, só os
+# algarismos depois dele eram convertidos («44.39 kN·m» saía «44.3,98 tf·m»)
+_NUM = r"(?<![\d.,])(-?(?:\d{1,3}(?:\.\d{3})+,\d+|\d+(?:[.,]\d+)?))"
+_KNM = re.compile(_NUM + r" kN·m")
+_KN = re.compile(_NUM + r" kN(?![·/])")
+_KN_M = re.compile(_NUM + r" kN/m(?![²2\w])")                   # R.4: muros e cortinas, por metro
+_KPA = re.compile(_NUM + r" (?:kPa|kN/m²)")
 # «VSd = 49,23 ≤? VRd1 = 107,69 kN/m»: o número da esquerda recebe a unidade da direita antes da conversão (senão um
 # lado sairia em tf e o outro em kN)
-_LADO_SEM_UNIDADE = re.compile(r"(-?\d+(?:,\d+)?)(?= (?:≤\?|≥\?|<=|>=|≤|≥) [^;()≤≥<>]*?-?\d+(?:,\d+)? "
+_LADO_SEM_UNIDADE = re.compile(_NUM + r"(?= (?:≤\?|≥\?|<=|>=|≤|≥) [^;()≤≥<>]*?-?\d+(?:[.,]\d+)* "
                                r"(kN·m|kN/m(?![²2])|kN|kPa)(?![\w²]))")
+
+
+def _sem_milhar(n: str) -> str:
+    """«1.234,56», «44,39» ou «44.39» na escrita do Python."""
+    return n.replace(".", "").replace(",", ".") if "," in n else n
 
 
 def _texto_de_tela(t: str) -> str:
@@ -755,8 +888,8 @@ def _texto_de_tela(t: str) -> str:
     from estructo.memoria import limpar
 
     def conv(m, grandeza):
-        v = float(m.group(1).replace(",", "."))
-        casas = len(m.group(1).split(",")[1]) if "," in m.group(1) else 0
+        n = _sem_milhar(m.group(1))
+        v, casas = float(n), len(n.partition(".")[2])
         return f"{_g(v, grandeza, max(casas, 2))} {_u(grandeza)}"
     t = _LADO_SEM_UNIDADE.sub(lambda m: f"{m.group(1)} {m.group(2)}", str(t))
     t = _KNM.sub(lambda m: conv(m, "momento"), t)
@@ -905,34 +1038,49 @@ def _passos(mem) -> str:
 # --------------------------------------------------------------------------------------------- vigas (R.2)
 
 
-def pagina_vigas(ctx: Contexto) -> str:
-    """Uma tabela por pavimento (como o relatório de vigas do TQS), uma linha por viga."""
+def _uso_da_viga(r) -> float:
+    """O maior aproveitamento da viga entre cortante, torção e flecha; sem dimensionamento, antes de todas."""
+    if r is None or r.erro:
+        return float("inf")
+    return max((v for v in (r.vsd_vrd2_max, r.torcao_max, r.flecha_rel_max) if v is not None), default=0.0)
+
+
+def pagina_vigas(ctx: Contexto, por_uso: bool = False) -> str:
+    """Uma tabela por pavimento (como o relatório de vigas do TQS), uma linha por viga; `por_uso` (R.10): uma tabela só,
+    da viga mais solicitada (cortante, torção ou flecha) à menos."""
     g = ctx.grupo(rgp.VIGAS)
     if g is None:
         return pagina_grupo(ctx, rgp.VIGAS)
     por_local: dict[str, list] = {}
-    for el in g.elementos:
-        por_local.setdefault(el.local or "—", []).append(el)
+    if por_uso:
+        por_local[""] = sorted(g.elementos, key=lambda el: -_uso_da_viga(ctx.resumo_viga(el.elemento_id)))
+    else:
+        for el in g.elementos:
+            por_local.setdefault(el.local or "—", []).append(el)
     corpo = [_cabecalho_grupo(ctx, g),                     # R.8: o relatório com todos os quadros de cada vão
-             "<p><a href='estructo:geral/vigas'>Relatório geral de vigas, por pavimento</a></p>"]
+             "<p><a href='estructo:geral/vigas'>Relatório geral de vigas, por pavimento</a></p>",
+             _ordens(rgp.VIGAS, por_uso, "Por pavimento")]
+    coluna = ["Pavimento"] if por_uso else []
     for local, elementos in por_local.items():
         linhas = []
         for el in elementos:
             r = ctx.resumo_viga(el.elemento_id)
             nome = f'<a href="estructo:viga/{el.elemento_id}">{escape(el.nome)}</a>'
+            onde = [escape(el.local or "—")] if por_uso else []
             if r is None or r.erro:
-                linhas.append([nome, "—", escape(r.secao if r else "—"), "—", "—", "—", "—", selo(el.situacao)])
+                linhas.append([nome, *onde, "—", escape(r.secao if r else "—"), "—", "—", "—", "—", selo(el.situacao)])
                 continue
             rho, vv, fl, tor = r.rho_max, r.vsd_vrd2_max, r.flecha_rel_max, r.torcao_max
             linhas.append([
-                nome, str(len(r.vaos)), escape(r.secao),
+                nome, *onde, str(len(r.vaos)), escape(r.secao),
                 barra(rho / RHO_MAX if rho is not None else None, _n(rho * 100, 2) if rho is not None else ""),
                 barra(vv, _pct(vv)), barra(fl, _pct(fl)), barra(tor, _pct(tor)) if tor is not None else "—",
                 selo(el.situacao)])
-        corpo.append(f"<h2>{escape(local)}</h2>")
-        corpo.append(_tabela(["Viga", "Vãos", "Seção (cm)", "ρ máx (%)", "VSd/VRd2 máx", "Flecha / limite",
+        corpo.append(f"<h2>{escape(local) if local else 'Todas as vigas'}</h2>")
+        corpo.append(_tabela(["Viga", *coluna, "Vãos", "Seção (cm)", "ρ máx (%)", "VSd/VRd2 máx", "Flecha / limite",
                               "Torção", "Situação"], linhas,
-                             ["center", "center", "center", "left", "left", "left", "left", "center"]))
+                             ["center", *(["left"] if por_uso else []), "center", "center", "left", "left", "left", "left",
+                              "center"]))
     corpo.append(_notas(
         "ρ = (As + As′)/Ac da seção de cálculo mais armada; a barra é a fração de 4 % (As,máx, NBR 6118:2023, "
         "17.3.5.2.4).",
@@ -997,12 +1145,20 @@ def pagina_viga(ctx: Contexto, viga_id: str) -> str:
         "adotados. Torção: interação TSd/TRd2 + VSd/VRd2 ≤ 1 (17.7.2.2).",
         "Flecha: total diferida no tempo com a fluência (17.3.2.1.2), descontada a contraflecha quando o limite "
         "permite; limite da Tabela 13.3."))
-    corpo.append(_lista_de_avisos(el.motivos))
+    corpo.append(_lista_de_avisos([_texto_de_tela(m) for m in el.motivos], el.notas))
     return _pagina("".join(corpo))
 
 
-def _lista_de_avisos(motivos) -> str:
-    """Os motivos e avisos do elemento numa lista no fim da página (sem repetir), não no cabeçalho."""
+def _lista_de_avisos(motivos, notas=()) -> str:
+    """Os motivos e avisos do elemento numa lista no fim da página (sem repetir), não no cabeçalho; depois, as notas de
+    rotina do cálculo resumidas (R.10)."""
+    from estructo.notas_calculo import resumir
+    linhas = resumir(notas)
+    das_notas = ("<h2>Notas de cálculo</h2>" + _notas(*(f"{escape(_texto_de_tela(t))}." for t in linhas))) if linhas else ""
+    return _avisos_em_lista(motivos) + das_notas
+
+
+def _avisos_em_lista(motivos) -> str:
     vistos = []
     for m in motivos:
         for parte in str(m).split(".; "):
@@ -1034,6 +1190,12 @@ def _razao_de_texto(t) -> tuple[float, float] | None:
     return (a, b) if b else None
 
 
+def _sem_admissivel(t, grandeza: str, casas: int) -> str:
+    """«248 / —» (sem o admissível): o valor calculado na unidade da tela, sem barra."""
+    m = re.match(r"\s*(-?[\d.,]+)\s*/\s*—\s*$", str(t or ""))
+    return f"{_g(float(m.group(1).replace(',', '.')), grandeza, casas)} / —" if m else "—"
+
+
 def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
     """Sapatas e blocos: uma linha por elemento, como o relatório de blocos do TQS (dimensões, estacas, esforço,
     armadura principal x/y e as verificações), com a barra do esforço sobre o admissível (solo ou estaca)."""
@@ -1054,7 +1216,7 @@ def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
             nome, pilares, dim, nk, razao, mx, my, solo, flex, cort, pun, _sit = v
             par = _razao_de_texto(razao)
             barra_ = (barra(par[0] / par[1], f"{_g(par[0], 'pressao', 0)} / {_g(par[1], 'pressao', 0)}",
-                            largura_texto=90) if par else "—")
+                            largura_texto=90) if par else _sem_admissivel(razao, "pressao", 0))
             linhas.append([escape(nome), escape(pilares), escape(dim), _g(nk, "forca") if isinstance(nk, (int, float))
                            else "—", barra_, escape(mx or "—"), escape(my or "—"), _estado_curto(solo),
                            _estado_curto(flex), _estado_curto(cort), _estado_curto(pun), selo(el.situacao), ver])
@@ -1062,7 +1224,7 @@ def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
             nome, pilares, est, dim, nk, razao, ix, iy, estacas, nos, metodo, _sit = v
             par = _razao_de_texto(razao)
             barra_ = (barra(par[0] / par[1], f"{_g(par[0], 'forca', 1)} / {_g(par[1], 'forca', 1)}",
-                            largura_texto=90) if par else "—")
+                            largura_texto=90) if par else _sem_admissivel(razao, "forca", 1))
             linhas.append([escape(nome), escape(pilares), escape(est), escape(dim),
                            _g(nk, "forca") if isinstance(nk, (int, float)) else "—", barra_, escape(ix or "—"),
                            escape(iy or "—"), _estado_curto(estacas), _estado_curto(nos), selo(el.situacao), ver])
@@ -1184,13 +1346,13 @@ def bitolas_html(aco_por_bitola: dict) -> str:
             + _tabela(["Bitola (mm)", "Peso (kg)", "Parte"], linhas, ["left", "left", "right"]))
 
 
-def _consumo_html(e, precos=None) -> str:
+def _consumo_html(e, precos=None, consumo=None) -> str:
     """Consumo de materiais com gráficos (pedido do Eng. Rodrigo, 28/11/2026): índices do edifício; concreto e fôrmas
     por pavimento em barras empilhadas por grupo, com a espessura média e a taxa de fôrmas; aço por grupo com a taxa
     em kg/m³. Os mesmos números da tabela da planta de fôrmas (`estructo.consumo`)."""
     from estructo.consumo import consumo_do_edificio
     from estructo.desenho.quantitativos_planta import GRUPOS
-    c = consumo_do_edificio(e)
+    c = consumo if consumo is not None else consumo_do_edificio(e)     # R.14: o do resumo, já somado
     if c.concreto <= 0:
         return ""
     area = c.area

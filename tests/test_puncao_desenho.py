@@ -216,3 +216,36 @@ def test_detalhar_elementos_e_emissao(tmp_path):
     dxf = ezdxf.readfile(next(p for p in saida.arquivos if p.lower().endswith(".dxf")))
     camadas = {e.dxf.layer for b in dxf.blocks if b.name.endswith("_P5") for e in b}
     assert {"FERRO", "TITULOS"} <= camadas
+
+
+def test_puncao_recusada_sai_sem_armadura_e_com_a_tarja():
+    """Elemento recusado (Eng. Rodrigo, 07/12/2026): só a geometria e a tarja. Com 12 kN/m² o P5 passa de τRd2 no contorno C (biela), que armadura
+    nenhuma resolve, embora a de C′ tenha solução: saía desenhado armado. O P1 (sem solução em C″) não saía."""
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import impossivel_dimensionar as imp
+    from estructo.desenho.tarja_igualado import TEXTO_IMPOSSIVEL
+    proj, ed, tipo = caso(carga=12.0)
+    res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+    p5 = next(r for r in res if r.nome == "P5")
+    assert not p5.resultado.c.ok and p5.detalhamento is not None
+    docs, avisos = pd.documentos(proj, ed)
+    por_nome = {d.nome: d for d in docs}
+    assert {r.nome for r in res if not r.ok} == {n for n, d in por_nome.items() if imp.eh_impossivel(d)}
+    for nome in ("P1", "P5"):
+        d = por_nome[nome]
+        textos = [o.anotacao.texto for o in d.objetos if o.anotacao is not None]
+        assert TEXTO_IMPOSSIVEL in textos and f"ARMADURA DE PUNÇÃO - {nome}" in textos
+        assert not [o for o in d.objetos if o.ferro is not None or o.nivel in (2, 3)]
+        assert dt.chave(d) == ("puncao", "puncao", tipo.id, nome)              # toma o lugar do detalhe armado
+        assert any(nome in a and "NÃO atende" in a for a in avisos)
+
+
+def test_radier_nao_junta_a_puncao_recusada_com_as_armadas(p5):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import radier_desenho as rd
+    ruim = replace(p5, pilar_id="x", erros_capitel=["não atende"])
+    assert not ruim.ok
+    grupos = rd._pilares_iguais(SimpleNamespace(puncao=[p5, ruim, replace(p5, pilar_id="y")], estacas=[]))
+    assert [[p.pilar_id for p in g] for g in grupos] == [[p5.pilar_id, "y"], ["x"]]

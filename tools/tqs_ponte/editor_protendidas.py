@@ -201,6 +201,9 @@ def id_do_menu(hwnd: int, texto: str) -> int:
 # --- editor -----------------------------------------------------------------------------------------------------------
 
 class EditorProtendidas:
+    MENU = "EAGLPRO.MEN"
+    NOME = "o editor de lajes protendidas"
+
     def __init__(self, pasta: str | Path, planta: int, pacote_tqs: str | None = None):
         if not edificio_permitido(pasta):
             raise ValueError(f"só edifícios de teste C:\\TQS\\EST-…: {pasta}")
@@ -215,7 +218,7 @@ class EditorProtendidas:
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         si.wShowWindow = 7                                     # minimizada, sem roubar o foco
-        self.proc = subprocess.Popen([EAGW, "/MENU:EAGLPRO.MEN", f"/APLIC:{self.planta:04d}"], cwd=self.pasta, env=amb,
+        self.proc = subprocess.Popen([EAGW, f"/MENU:{self.MENU}", f"/APLIC:{self.planta:04d}"], cwd=self.pasta, env=amb,
                                      startupinfo=si)
         fim = time.time() + 90
         while time.time() < fim:
@@ -232,7 +235,7 @@ class EditorProtendidas:
                 break
             time.sleep(0.5)
         else:
-            raise RuntimeError("o editor de lajes protendidas não abriu")
+            raise RuntimeError(f"{self.NOME} não abriu")
         time.sleep(3)
         _user32().PostMessageW(self.hwnd, WM_COMMAND, id_do_menu(self.hwnd, ID_LIGAR_BLOQUEANTE), 0)
         sys.path.insert(0, PONTE)

@@ -419,7 +419,7 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     saida = []
     for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, largura_minima):
         cam = camada(md)
-        alem = fracao_vao * vao
+        alem = max(fracao_vao * vao, painel.apoios[lado].alem_minimo)          # D-2919: ao lado de uma protendida
         lb = 0.0
         if ancoragem:
             razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0

@@ -569,7 +569,10 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     a tira alivia (4,63 e 5,06 kN·m, As 0,86 e 0,94 cm²) e 2 ø 8 bastam nas quatro; na negativa, as de cima e os reforços."""
     from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
     from estructo.lajes import processamento as lpr
+    from estructo.modelo import Criterio
     proj, ed, tipo = _com_shaft()
+    # os momentos acima são os da mesa das vigotas pela largura tributária, a regra anterior à D-2947
+    proj.criterios.append(Criterio("grelha_trelicada_borda_estreita_tqs", 0.0, "edifício", ed.id))
     res = lpr.processar_pavimento(proj, ed, tipo.id)
     l1 = next(x for x in res.lajes.values() if x.nome == "L1")
     assert len(l1.nervuras_armadas) == 2

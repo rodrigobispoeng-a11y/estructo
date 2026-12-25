@@ -26,7 +26,7 @@ from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo.fundacoes.estacas.fundacalc import recalque as rec
-from estructo.fundacoes.interacao import padrao, rasas
+from estructo.fundacoes.interacao import padrao, rasas, tabelas
 from estructo.fundacoes.interacao.fonte import Fonte, dados_da_estaca, nspt
 from estructo.fundacoes.interacao.perfis import Perfil
 
@@ -259,7 +259,7 @@ def tubulao(perfil: Perfil, fuste: float, base: float, topo: float, comprimento:
     kv = rasas.base_circular(perfil, base, topo + comprimento, metodo, **opcoes).kv
     zs = dividir(comprimento, passo)
     if isinstance(par, padrao.ParametrosInteracao):
-        kh = [0.0] + [par.coeficiente_horizontal(fm._solo_em(topo + (a + b) / 2.0, perfil.camadas), nspt(perfil, topo + b), b)
+        kh = [0.0] + [par.coeficiente_horizontal(*tabelas.leitura(perfil.camadas, topo + (a + b) / 2.0, nspt(perfil, topo + b), tabelas.TUBULAO, tabelas.HORIZONTAL), b)
                       * fuste * (b - a) for a, b in zip(zs, zs[1:])]
     else:
         kh = _molas_horizontais(perfil, topo, zs, fuste, par)

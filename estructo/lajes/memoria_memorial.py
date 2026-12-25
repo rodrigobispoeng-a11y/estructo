@@ -19,6 +19,7 @@ Unidades: tf e tf·m na escrita, cm²/m (maciça e capa) e cm² por vigota ou ne
 from __future__ import annotations
 
 from estructo import memoria as me
+from estructo.fundacoes.sapatas.memoria_sapata import texto_do_motor
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import memoria as ml
 from estructo.memoria import numero_br as _br
@@ -40,11 +41,23 @@ def _phi(phi: float) -> str:
     return _br(phi, 1).replace(",0", "")
 
 
+COLUNAS_CAMADA = ("Camada", "Md (tf·m/m)", "d (cm)", "As,calc (cm²/m)", "As,mín (cm²/m)", "Arranjo", "As,ef (cm²/m)")
+
+
+def _secao_da_camada(it, cam: dm.Camada) -> me.Secao:
+    """RE.1: no «Intermediário», as camadas da laje numa tabela, uma linha por camada."""
+    nome = me.limpar(it.titulo).split(", face inferior")[0].replace(": barras em", " em").replace(", barras em", ", em")
+    nome = nome.replace("Negativo de borda", "Negativo").replace("Negativo de continuidade: ", "Negativo ")
+    return me.Secao(it.titulo, _camada(cam, _origem(it)), resumo=(COLUNAS_CAMADA, [
+        nome, _tf(cam.md), _br(cam.d * 100, 1), _br(cam.as_calc), _br(cam.as_min),
+        f"Ø{_phi(cam.bitola)} c/{_br(cam.espacamento * 100, 0)}", _br(cam.as_efetiva)], "Armaduras (17.2.2, 17.3.5.2.1 e 20.1)"))
+
+
 def _camada(cam: dm.Camada, linhas_origem: list[str]) -> list:
     """A verificação de uma camada (maciça ou capa): As,ef do arranjo × máx(As,calc; As,mín), em cm²/m."""
     ok = cam.ok
     calc = (f"Md = {_tf(cam.md)} tf·m/m; d = {_br(cam.d * 100, 1)} cm; As,calc = {_br(cam.as_calc)} cm²/m; "
-            f"As,mín = {_br(cam.as_min)} cm²/m ({cam.regra_min}); Ø{_phi(cam.bitola)} c/"
+            f"As,mín = {_br(cam.as_min)} cm²/m ({me.limpar(cam.regra_min)}); Ø{_phi(cam.bitola)} c/"
             f"{_br(cam.espacamento * 100, 0)} (s ≤ {_br(cam.s_max * 100, 0)} cm): As,ef = {_br(cam.as_efetiva)} cm²/m "
             f"{'≥' if ok else '<'} {_br(cam.as_necessaria)} cm²/m")
     blocos: list = [me.Paragrafo(ml_linha, completo=True) for ml_linha in linhas_origem]
@@ -62,7 +75,7 @@ def _origem(item: ml.ItemMemoria) -> list[str]:
 
 
 def _macica(lp, itens) -> list[me.Secao]:
-    return [me.Secao(it.titulo, _camada(cam, _origem(it)))
+    return [_secao_da_camada(it, cam)
             for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
 
 
@@ -99,7 +112,7 @@ def _trelicada(lp, itens) -> list[me.Secao]:
         blocos += [me.Aviso(me.limpar(str(a))) for v in vs for a in v.avisos]
         saida.append(me.Secao(it.titulo, blocos))
     capa = itens[1 + len(tr.tipos):]
-    saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
+    saida += [_secao_da_camada(it, cam)
               for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
     if lp.estribos_do_shaft:                     # CT.10 (D-2546)
         pior = max(lp.estribos_do_shaft, key=lambda f: max(f.estribo.asw_calc, f.estribo.asw_min) / f.estribo.asw_adotada)
@@ -107,15 +120,20 @@ def _trelicada(lp, itens) -> list[me.Secao]:
         for f in lp.estribos_do_shaft:
             e, eixo = f.estribo, "y" if f.direcao == "x" else "x"
             u0, u1 = sorted((e.inicio, e.fim))
-            nec = max(e.asw_calc, e.asw_min)
-            blocos.append(me.Verificacao(
-                f"{eixo} = {_br(f.coords[0])} m, de {_br(u0)} a {_br(u1)} m", nec, e.asw_adotada, "cm²/m",
-                f"{NORMA}, 19.4.2, 17.4.2.2 e 17.4.1.1.1", _situacao(e.ok), expressao="Asw,ef/s ≥ máx(Asw,calc/s; Asw,mín/s)",
-                calculo=(f"VSd = {_tf(e.vsd)} tf > VRd1 = {_tf(e.vrd1)} tf; VRd2 = {_tf(e.vrd2)} tf; Vc = {_tf(e.vc)} tf; fywd = "
-                         f"{_br(e.fywd, 0)} MPa; {e.linhas * e.ramos} ramo(s) Ø{_phi(e.phi)} c/{_br(e.s * 100, 0)} = "
-                         f"{_br(e.asw_adotada)} cm²/m"), detalhe=e.ok and f is not pior))
+            blocos.append(_verificacao_do_estribo(f"{eixo} = {_br(f.coords[0])} m, de {_br(u0)} a {_br(u1)} m", e,
+                                                  detalhe=e.ok and f is not pior))
         saida.append(me.Secao(f"{lp.nome}: estribos junto do shaft", blocos))
     return saida
+
+
+def _verificacao_do_estribo(nome: str, e, combinacao: str = "", detalhe: bool = False) -> me.Verificacao:
+    """O trecho com VSd > VRd1 armado com o estribo `e` (`nervurada.EstriboNervura`): a armadura transversal necessária × a adotada."""
+    return me.Verificacao(
+        nome, max(e.asw_calc, e.asw_min), e.asw_adotada, "cm²/m", f"{NORMA}, 19.4.2, 17.4.2.2 e 17.4.1.1.1", _situacao(e.ok),
+        combinacao=combinacao, expressao="Asw,ef/s ≥ máx(Asw,calc/s; Asw,mín/s)",
+        calculo=(f"VSd = {_tf(e.vsd)} tf > VRd1 = {_tf(e.vrd1)} tf; VRd2 = {_tf(e.vrd2)} tf; Vc = {_tf(e.vc)} tf; fywd = "
+                 f"{_br(e.fywd, 0)} MPa; {e.linhas * e.ramos} ramo(s) Ø{_phi(e.phi)} c/{_br(e.s * 100, 0)} = "
+                 f"{_br(e.asw_adotada)} cm²/m"), detalhe=detalhe)
 
 
 COLUNAS_NERVURAS = ("Nervura", "Md (tf·m)", "As,calc (cm²)", "As,mín (cm²)", "Arranjo", "As,ef (cm²)",
@@ -132,15 +150,20 @@ def _nervurada(lp, itens) -> list[me.Secao]:
         if not ns:
             continue
 
+        def armada(n):                 # VSd > VRd1 com estribos: vale a verificação deles (19.4.2), não a da 19.4.1
+            return n.estribos if n.v > n.vrd1 + 1e-9 else []
+
         def taxa(n):
-            return max(n.as_necessaria / max(n.arranjo.area, 1e-9), n.v / max(n.vrd1, 1e-9))
+            cortante = max((max(e.asw_calc, e.asw_min) / max(e.asw_adotada, 1e-9) for e in armada(n)),
+                           default=n.v / max(n.vrd1, 1e-9))
+            return max(n.as_necessaria / max(n.arranjo.area, 1e-9), cortante)
         pior = max(ns, key=taxa)
         blocos: list = []
         linhas = []
         for n in ns:
             a = n.arranjo
             ok_a = a.area >= n.as_necessaria - 1e-9
-            ok_v = n.v <= n.vrd1 + 1e-9
+            ok_v = n.v <= n.vrd1 + 1e-9 or (bool(armada(n)) and all(e.ok for e in armada(n)))
             nome = f"{outra} = {_br(n.coord)} m" + (f", {n.trecho}" if n.trecho else "")
             blocos.append(me.Verificacao(
                 f"{n.rotulo} {nome}: armadura", n.as_necessaria, a.area, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
@@ -149,11 +172,16 @@ def _nervurada(lp, itens) -> list[me.Secao]:
                          f"{_br(n.as_calc, 3)} cm²; As,mín = {_br(n.as_min, 3)} cm²; {a.n} Ø{_phi(a.phi)} = "
                          f"{_br(a.area, 3)} cm² {'≥' if ok_a else '<'} {_br(n.as_necessaria, 3)} cm²"),
                 detalhe=ok_a and ok_v and n is not pior))
-            blocos.append(me.Verificacao(
-                f"{n.rotulo} {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
-                _situacao(ok_v), combinacao=n.combinacao, expressao="VSd ≤ VRd1",
-                calculo=f"VSd = {_tf(n.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(n.vrd1)} tf",
-                detalhe=ok_a and ok_v and n is not pior))
+            for e in armada(n):
+                u0, u1 = sorted((e.inicio, e.fim))
+                blocos.append(_verificacao_do_estribo(f"{n.rotulo} {nome}: estribos de {_br(u0)} a {_br(u1)} m", e, n.combinacao,
+                                                      detalhe=ok_a and ok_v and n is not pior))
+            if not armada(n):
+                blocos.append(me.Verificacao(
+                    f"{n.rotulo} {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
+                    _situacao(ok_v), combinacao=n.combinacao, expressao="VSd ≤ VRd1",
+                    calculo=f"VSd = {_tf(n.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(n.vrd1)} tf",
+                    detalhe=ok_a and ok_v and n is not pior))
             linhas.append([nome, _tf(n.md), _br(n.as_calc, 3), _br(n.as_min, 3), f"{a.n} Ø{_phi(a.phi)}",
                            _br(a.area, 3), _tf(n.v), _tf(n.vrd1)])
         blocos.append(me.Tabela(COLUNAS_NERVURAS, linhas, completo=True))
@@ -170,7 +198,7 @@ def _nervurada(lp, itens) -> list[me.Secao]:
         saida.append(me.Secao(titulo, blocos))
     n_nerv = sum(len(nd.nervuras[d]) for d in nd.ordem)
     capa = [it for it in itens[1 + n_nerv:] if it.papel != "mesa"]
-    saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
+    saida += [_secao_da_camada(it, cam)
               for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
     saida += [me.Secao(it.titulo, [me.Aviso(me.limpar(x[7:])) if x.startswith("aviso: ") else me.Paragrafo(x, completo=True)
                                    for x in it.linhas]) for it in itens if it.papel == "região maciça"]
@@ -191,7 +219,7 @@ def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: d
     nome = f"Laje {lp.nome}" + (f" ({pavimento})" if pavimento else "")
     m = me.Memoria(lp.laje_id, nome, CATEGORIA, pavimento_id)
     if lp.dimensionamento is None:
-        motivo = lp.erro or "sem dimensionamento"
+        motivo = texto_do_motor(str(lp.erro or "sem dimensionamento"))
         m.secoes.append(me.Secao("Dimensionamento", [me.Verificacao(
             "Dimensionamento da laje", None, None, "", NORMA, me.NAO_VERIFICADO, observacao=motivo)]))
         m.pendencias.append(f"laje não dimensionada: {motivo}")
@@ -205,7 +233,7 @@ def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: d
         m.secoes += _nervurada(lp, itens)
     else:
         m.secoes += _macica(lp, itens)
-    m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in lp.avisos]
+    m.secoes[0].blocos += [me.Aviso(texto_do_motor(str(a), True)) for a in lp.avisos]
     return m
 
 

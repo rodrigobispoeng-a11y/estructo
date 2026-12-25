@@ -86,11 +86,6 @@ def _largura(f, texto, altura_mm=TEXTO_MM) -> float:
     return largura_do_texto(texto, altura_mm * f.mm)            # a Romans de verdade (16/11/2026)
 
 
-def _phi(d) -> str:
-    """Símbolo da bitola: «ø» (a Romans da prancha não tem o φ, que saía como um quadrado); φ no modo SapataCalc."""
-    return "φ" if d.compativel_sapatacalc else "ø"
-
-
 def _chamada(f, ponto, alvo, texto):
     """Ponto cheio na barra, linha até `alvo` e o texto sobre um traço, para o lado do alvo (SapataCalc _chamada)."""
     t = f.t

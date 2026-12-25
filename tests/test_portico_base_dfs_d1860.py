@@ -156,3 +156,15 @@ def test_d1963_planta_mais_baixa_tambem_desce_o_dfs():
     assert p["P2"].rebaixo_base == pytest.approx(0.0)
     assert _base_do_pilar(e, "P1") == pytest.approx(0.0 - 1.30)
     assert _base_do_pilar(e, "P2") == pytest.approx(0.0)
+
+
+def test_d2946_pilar_sem_elemento_de_fundacao_tambem_desce_o_dfs():
+    """OBRA-10 limpa, ESPACIAL/FOR0001.POR: o P21 «NAS» sem AP, com «DFS 70» na planta mais baixa (0,00), tem o apoio no
+    nó 18, cota −0,7000. Caso à mão: o P1 da M0 sem a fundação e com «DFS 70» → base em 0,00 − 0,70 = −0,70."""
+    m0 = M0.replace("  P8001 1 FUNDACAO RP1 SVENTO\n", "").replace("  P1 1 NAS AP8001\n", "  P1 1 NAS\n")
+    a, b = m0.index("  P8001 R"), m0.index("  P1     R")
+    m0 = (m0[:a] + m0[b:]).replace("HFUN 230.000 DFS 130.000", "DFS 70.000")
+    plantas = [PlantaTQS(f"M{k}", "Outro", 3.0 * k, 3.0, ler_ldf(t, FATOR)) for k, t in enumerate((m0, M1))]
+    e, _avisos = edificio_de_ldf("T", plantas, 25.0)
+    assert {q.nome: q.rebaixo_base for q in e.pilares} == {"P1": pytest.approx(0.70), "P2": pytest.approx(0.0)}
+    assert _base_do_pilar(e, "P1") == pytest.approx(0.0 - 0.70)

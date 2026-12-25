@@ -302,7 +302,8 @@ def _espalhar(gl: np.ndarray, k: np.ndarray, n: int) -> sp.csr_matrix:
     return sp.coo_matrix((k.ravel(), (np.repeat(gl, d, axis=1).ravel(), np.tile(gl, (1, d)).ravel())), shape=(n, n)).tocsr()
 
 
-def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
+def montar(m: Modelo, malha: mm.MalhaGerada | None = None, ligadores=None) -> Montagem:
+    """`ligadores` (de `ligadores.py`) entram com a rigidez inicial deles."""
     conferir(m)
     g = malha or mm.gerar(m)
     n, casos = len(g.nos), [c.nome for c in m.casos]
@@ -327,12 +328,15 @@ def montar(m: Modelo, malha: mm.MalhaGerada | None = None) -> Montagem:
     if solidos is not None:
         K_solo = _apoio_elastico_das_faces(m, g)
         K = K + _espalhar(_gls3(g.hexas), solidos.rigidez(), 6 * n) + K_solo + _giro_das_barras_no_solido(g, solidos)
+    if ligadores is not None:
+        for lote_l in ligadores.lotes:
+            K = K + _espalhar(lote_l.gl, lote_l.avaliar(np.zeros(6 * n), True)[1], 6 * n)
     trecho_q, trecho_dq = _cargas(m, g, col, F, lote, gama, barras, pontas)
     preso, mola = _apoios(m, g, n)
     preso &= ativo
     F[~ativo] = 0.0
     livre = ativo & ~preso
-    _partes_soltas(m, g, K, preso, mola)
+    _partes_soltas(m, g, K, preso, mola, ligadores)
     apoiada = _estabilizar_rotacoes((K + sp.diags(np.where(ativo, mola, 0.0))).tocsr(), livre, F, g)
     il = np.flatnonzero(livre)
     kl = apoiada[il][:, il]
@@ -888,12 +892,15 @@ def _apoios(m: Modelo, g: mm.MalhaGerada, n: int) -> tuple[np.ndarray, np.ndarra
     return preso.ravel(), np.where(preso, 0.0, mola).ravel()
 
 
-def _partes_soltas(m: Modelo, g: mm.MalhaGerada, K, preso, mola) -> None:
+def _partes_soltas(m: Modelo, g: mm.MalhaGerada, K, preso, mola, ligadores=None) -> None:
     n = len(g.nos)
     ligados = [g.quads[:, [k, k + 1]] for k in range(3)] if len(g.quads) else []
     ligados += [g.hexas[:, [0, k]] for k in range(1, 8)] if len(g.hexas) else []
     if g.trechos:
         ligados.append(np.array([(t.i, t.j) for t in g.trechos]))
+    if ligadores is not None:
+        for nos in (lote.gl[:, ::6] // 6 for lote in ligadores.lotes):
+            ligados.append(np.column_stack([np.repeat(nos[:, 0], nos.shape[1]), nos.ravel()]))
     ar = np.concatenate(ligados)
     nc, rot = connected_components(sp.coo_matrix((np.ones(len(ar)), (ar[:, 0], ar[:, 1])), shape=(n, n)), directed=False)
     apoiado = np.zeros(nc, bool)

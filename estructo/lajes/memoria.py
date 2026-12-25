@@ -276,6 +276,14 @@ def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:
     return linhas
 
 
+def _da_peca(par) -> list[str]:
+    """PRE.8e (D-3310): os materiais da vigota do edifício pré-moldado, quando não são os da laje."""
+    if par.cobrimento_vigota is None:
+        return []
+    return [f"vigota pré-moldada: cobrimento de {_n(par.cobrimento_vigota * 100, 1)} cm nas barras dela (NBR 9062:2017 9.2.1.1); fck = menor entre "
+            f"a vigota e a capa, e armaduras mínimas com o maior, {_n(par.fck_das_minimas, 0)} MPa (D-3310)"]
+
+
 def memoria_trelicada(lp) -> list[ItemMemoria]:
     """Fatia 5 (22/11/2026): memória da laje treliçada: seção T da vigota, treliça, cada tipo de vigota com o pico
     da grelha, As calculada e mínima, adicional e cortante; os negativos da capa como na maciça."""
@@ -288,6 +296,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
         f"vigotas em {tr.direcao}, vão entre eixos {_n(pa.vao_x if tr.direcao == 'x' else pa.vao_y)} m; "
         f"h = {_n(s.h * 100, 0)} cm (capa {_n(s.hf * 100, 0)} cm), intereixo {_n(s.intereixo * 100, 1)} cm, "
         f"fck = {_n(par.fck, 0)} MPa, c = {_n(par.cobrimento * 100, 1)} cm",
+        *_da_peca(par),
         f"seção T (NBR 6118:2023 14.6.2.2): bw = {_n(s.bw * 100, 1)} cm (nervura em cima), "
         f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm",
         f"treliça {t.nome} (NBR 14862): altura {_n(t.altura * 100, 0)} cm, banzo superior ø{t.phi_superior:g}, "
@@ -303,7 +312,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                          + ", ".join(_n(c) for c in tipo.coords) + " m", ok=all(v.ok for v in vs), papel="vigota")
         it.linhas += [
             f"Md = {fmt.m(pior.md, False)} por vigota (alinhamento {eixo} = {_n(pior.coord)} m, {pior.combinacao})",
-            f"d = {_n((s.h - par.cobrimento - t.phi_inferior / 2000) * 100, 2)} cm",
+            f"d = {_n((s.h - par.cobrimento_da_vigota - t.phi_inferior / 2000) * 100, 2)} cm",
             f"As,calc = {_n(pior.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(pior.as_min, 3)} cm² (17.3.5.2.1)",
             f"treliça: {_n(pior.as_trelica, 3)} cm² de CA-60 = {_n(pior.as_trelica_ca50, 3)} cm² de CA-50; adicional: "
             + (f"{n} ø{phi:g} = {_n(pior.as_adicional, 3)} cm², com dobra de {tipo.prolongamento} cm (10φ) em "
@@ -321,6 +330,10 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-448); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
+    if tr.montagem is not None:
+        from estructo.lajes import vigota_montagem as vm
+        linhas, ok = vm.memoria(lp)
+        saida.append(ItemMemoria(f"{lp.nome}: saque, montagem e escoramento das vigotas", linhas, ok=ok, papel="montagem"))
     if lp.estribos_do_shaft:
         it = ItemMemoria(f"{lp.nome}: estribos junto do shaft (D-2546)", ok=all(f.estribo.ok for f in lp.estribos_do_shaft),
                          papel="estribo")

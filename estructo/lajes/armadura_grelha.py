@@ -56,7 +56,7 @@ def _regioes(lp) -> list[_Regiao]:
     cob = dim.parametros.cobrimento
     # a camada de baixo é a 1ª posição inferior (N1: a principal na maciça, a do menor vão na nervurada)
     principal = next((p for p in arm.posicoes if p.face == dm.INFERIOR), None)
-    saida = _regioes_vigotas(lp, cob) if lp.trelicada is not None else []
+    saida = _regioes_vigotas(lp, dim.parametros.cobrimento_da_vigota) if lp.trelicada is not None else []
     for pos in arm.posicoes:
         if pos.espacamento <= 0 or pos.bitola <= 0:
             continue

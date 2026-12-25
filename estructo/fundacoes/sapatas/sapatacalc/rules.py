@@ -96,16 +96,19 @@ ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (
 # Tabela 9.1: diâmetro do pino de dobramento dos ganchos, em Ø: (Ø < 20 mm, Ø ≥ 20 mm)
 PINO_GANCHO = {250.: (4., 5.), 500.: (5., 8.), 600.: (6., None)}
 PONTA_GANCHO_90 = 8.            # 9.4.2.3: gancho em ângulo reto, ponta reta ≥ 8Ø
-# Tabela 9.2: diâmetro do pino de dobramento dos estribos, em Øt: (Øt ≤ 10, 10 < Øt < 20, Øt ≥ 20 mm)
-PINO_ESTRIBO = {250.: (3., 4., 5.), 500.: (3., 5., 8.), 600.: (3., None, None)}
-# 9.4.6.1: gancho dos estribos preferencialmente a 135° (45° interno), ponta reta 5Øt ≥ 5 cm
-PONTA_GANCHO_ESTRIBO, PONTA_GANCHO_ESTRIBO_MIN = 5., .05
 D_H_TABELA_17_3 = .8            # d/h que reproduz a Tabela 17.3 pelo Md,mín (conferido: ≤ 0,6 %)
 RHO_MIN_ABSOLUTO = .0015        # 17.3.5.2.1
 
 
 def _fyk_chave(fyk):
+    """A categoria do aço; o CA-50 lido em kgf/cm² (490,3 MPa, D-2430) é CA-50, como nas vigas e nos pilares (D-2431)."""
+    fyk = _mt.fyk_da_categoria(fyk)
     return next((k for k in ETA1 if abs(fyk-k) < 1e-6), None)
+
+
+def barra_lisa(fyk):
+    """CA-25 (barras lisas), também o lido em kgf/cm² (D-2431)."""
+    return _fyk_chave(fyk) == 250.
 
 
 def eta1(fyk):
@@ -122,24 +125,6 @@ def pino_gancho(phi_mm, fyk):
         return None
     f = PINO_GANCHO[k][0 if phi_mm < 20 else 1]
     return None if f is None else f*phi_mm/1000
-
-
-def pino_estribo(phi_t_mm, fyk=500.):
-    """Tabela 9.2: diâmetro do pino D (m) dos estribos. Aço fora da tabela (fyk desconhecido ou
-    CA-60 com Øt > 10 mm, que não é fabricado) → linha do CA-50."""
-    k = _fyk_chave(fyk)
-    i = 0 if phi_t_mm <= 10 else 1 if phi_t_mm < 20 else 2
-    f = (PINO_ESTRIBO.get(k) or PINO_ESTRIBO[500.])[i] or PINO_ESTRIBO[500.][i]
-    return f*phi_t_mm/1000
-
-
-def gancho_estribo(phi_t_mm, fyk=500.):
-    """Comprimento (m) de cada gancho do estribo fechado, além das medidas externas b × h: gancho a
-    135° (45° interno), o preferencial da 9.4.6.1, com ponta reta 5Øt ≥ 5 cm, mais o arco da dobra
-    no eixo da barra, (135/360)·π·(D + Øt), com o pino D da Tabela 9.2."""
-    phi = phi_t_mm/1000
-    ponta = max(PONTA_GANCHO_ESTRIBO*phi, PONTA_GANCHO_ESTRIBO_MIN)
-    return ponta + 135/360*pi*(pino_estribo(phi_t_mm, fyk) + phi)
 
 
 def perna_minima_gancho(phi_mm, fyk):

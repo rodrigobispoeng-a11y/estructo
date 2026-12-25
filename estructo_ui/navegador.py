@@ -102,14 +102,14 @@ ETAPA_DA_PASTA = {
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
     "pilares_pavimento": (5, "Pilares"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
-    "pre_moldados": (7, "Folhas"),
+    "pre_moldados": (7, None),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
     "referencias": (2, "Modelo"), "referencia_externa": (2, "Modelo"),
     "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
     "dados": (1, None), "criterios_pavimento": (1, None),
-    "anotacoes": (7, "Anotar"), "compatibilizacao": (8, "Coordenação"),
-    "memorial": (7, "Emitir"), "emissao": (7, "Emitir"), "folha": (7, "Folhas"),
+    "anotacoes": (7, None), "compatibilizacao": (8, "IFC e coordenação"),
+    "memorial": (7, None), "emissao": (7, None), "folha": (7, None),
 }
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)

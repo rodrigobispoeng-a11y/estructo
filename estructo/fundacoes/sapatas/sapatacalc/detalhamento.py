@@ -127,7 +127,7 @@ def ancoragem_flexao(c, h, cover, phi_mm, mat, razao, z_barra, h_borda=None):
         return dict(c=c, perna=perna, reto=reto_h, disponivel=disp, regra=regra, ok=None, eta1=None, lb_nec=None,
                     motivo=f'fyk = {mat.fyk:g} MPa fora de CA-25, CA-50 e CA-60: η1 (9.3.2.1) e o pino '
                            'dos ganchos (Tabela 9.1) indefinidos')
-    if abs(mat.fyk-250.) < 1e-6:
+    if rules.barra_lisa(mat.fyk):
         return dict(c=c, perna=perna, reto=reto_h, disponivel=disp, regra=regra, ok=None, eta1=None, lb_nec=None,
                     motivo='CA-25 (barras lisas): ancoragem obrigatoriamente com gancho (9.4.2.1 a)) e, '
                            'nas barras lisas, gancho semicircular (9.4.2.3); o gancho a 90° detalhado pelo '

@@ -1391,7 +1391,9 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     barras baixam o d. Com n = 1, metade do MRd de 2 (a favor da segurança: o braço de alavanca de 1 é maior). None
     quando nenhum arranjo de 2 a n barras cabe na seção dentro do limite de ductilidade x/d (14.6.4.3) e da taxa
     máxima As ≤ 4 % Ac (17.3.5.2.4); com barras demais para esses limites, vale o maior MRd dos arranjos que os
-    atendem (as barras a mais não contam), e o reforço que não passa disso vira aviso."""
+    atendem (as barras a mais não contam), e o reforço que não passa disso vira aviso.
+    D-2707: na seção em que nem 2 barras φ `phi_long` valem (viga de 10 cm, ou baixa e estreita), `cap.finas` dá o MRd da
+    mesma área em barras da maior bitola menor de que 2 valem; sem isso, 2 ø10 bem colocados «resistiam 0,00»."""
     ent, pv = res.entrada, res.parametros
     caixa, h = secao_minima(ent)                 # D-411: com variação de seção, a menor (a favor da segurança)
     bw = ent.alma(caixa / CM) * CM
@@ -1411,22 +1413,42 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             return None
         return round(m[0] * CM, 6), round(m[1] * CM, 6)
 
-    def bruto(face: str, n: int, outros: tuple[int, float], mesa=None) -> float | None:
-        if (face, n, outros, mesa) not in memo:
+    def bruto(face: str, n: int, outros: tuple[int, float], mesa=None, phi: float = pv.phi_long) -> float | None:
+        chave = (face, n, outros, mesa) if phi == pv.phi_long else (face, n, outros, mesa, phi)
+        if chave not in memo:
             try:
-                arr, princ = arranjo_misto(n, pv.phi_long, outros, ent.largura_das_barras(caixa / CM, face == INFERIOR) * CM,
+                arr, princ = arranjo_misto(n, phi, outros, ent.largura_das_barras(caixa / CM, face == INFERIOR) * CM,
                                            pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador_na(face))
                 sec_ = sec if mesa is None else fx.secao(bw, h, bw + mesa[0], mesa[1])
-                ver = fx.verificar(sec_, _camadas_de(princ, pv.phi_long, h), conc if mesa is None else conc_mesa, aco,
+                ver = fx.verificar(sec_, _camadas_de(princ, phi, h), conc if mesa is None else conc_mesa, aco,
                                    positivo=face == INFERIOR,
                                    crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
-                area = n * pm.area_barra(pv.phi_long)
+                area = n * pm.area_barra(phi)
                 aceita = ver.ductil and area <= pv.crit.rho_max * bw * h + 1e-9
-                memo[(face, n, outros, mesa)] = ver.mrd / CM if aceita else None
+                memo[chave] = ver.mrd / CM if aceita else None
             except (dt.ErroDetalhamento, fx.ErroEntrada):
-                memo[(face, n, outros, mesa)] = None   # as n barras (com as outras da face) não cabem na seção
-        return memo[(face, n, outros, mesa)]
+                memo[chave] = None                     # as n barras (com as outras da face) não cabem na seção
+        return memo[chave]
+
+    def finas(face: str, n: float, outros: tuple[int, float] = (0, 0.0), x: float | None = None) -> float | None:
+        """MRd (kN·m) da área de n barras φ `phi_long`, pela maior bitola menor de que 2 barras valem na seção: linear
+        entre números inteiros de barras, como `_cap_equivalente`; 2 barras valem até o limite dos arranjos aceitos."""
+        mesa = mesa_em(face, x)
+        for phi in sorted((b for b in pm.BITOLAS_MM if b < pv.phi_long - 1e-9), reverse=True):
+            c2 = bruto(face, 2, outros, mesa, phi)
+            if c2 is None:
+                continue
+            m = n * pm.area_barra(pv.phi_long) / pm.area_barra(phi)
+            pontos = [0.0, 0.5 * c2, c2]
+            while len(pontos) - 1 < m - 1e-9:
+                c = bruto(face, len(pontos), outros, mesa, phi)
+                if c is None:
+                    return max(pontos)
+                pontos.append(max(c, pontos[-1]))
+            lo = min(math.floor(m + 1e-9), len(pontos) - 1)
+            return pontos[lo] if lo == len(pontos) - 1 else pontos[lo] + (m - lo) * (pontos[lo + 1] - pontos[lo])
+        return None
 
     def cap(face: str, n: int, outros: tuple[int, float] = (0, 0.0), x: float | None = None) -> float | None:
         """MRd (kN·m) de n barras na face; com x, embaixo, com a mesa da seção T em x (VT.1, D-1631)."""
@@ -1440,6 +1462,7 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             validos = [v for v in (bruto(face, m, outros, mesa) for m in range(2, n + 1)) if v is not None]
             memo[(face, -n, outros, mesa)] = max(validos) if validos else None
         return memo[(face, -n, outros, mesa)]
+    cap.finas = finas
     return cap
 
 
@@ -1601,6 +1624,8 @@ def _cap_equivalente(cap_fn, face: str, n: float, outros, x: float | None = None
     com mais aço), então a reta entre os dois pontos fica abaixo da curva, a favor da segurança. None se ⌊n⌋ + 1 não cabe
     (vale então o MRd de ⌊n⌋)."""
     extra = () if x is None else (x,)                 # VT.1: a posição, para a mesa da seção T
+    if 1e-9 < n and hasattr(cap_fn, "finas") and cap_fn(face, 2, outros, *extra) is None:
+        return cap_fn.finas(face, n, outros, *extra)  # D-2707: nem 2 barras φ_long valem na seção
     if abs(n - round(n)) < 1e-9:
         return cap_fn(face, int(round(n)), outros, *extra)
     lo = math.floor(n)
@@ -1622,11 +1647,12 @@ def _lb_porta(res: ResultadoViga):
     return lb_m
 
 
-def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list:
+def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao(),
+                so_sem_barra: bool = False) -> list:
     """Trechos onde o MRd das barras que passam ali (`capacidade`) não cobre a envoltória decalada do V.5
     (18.3.2.3.1; o «degrau» do TQS), nas duas faces, dentro das pontas das barras: (face, a, b, x, m, cap), com
     [a, b] entre as amostras cobertas vizinhas (a favor da segurança) e (x, m, cap) o ponto de maior falta (cap None:
-    as barras que passam ali não cabem na seção)."""
+    as barras que passam ali não cabem na seção). `so_sem_barra`: só onde o MRd é zero e o momento passa do resíduo."""
     dec = res.decalada
     cap_fn = capacidade(res, par)
     lb_face = _lb_porta(res)                          # D-2745: a barra de cima só conta pelo que já ancorou
@@ -1645,7 +1671,9 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
             cap = (_cap_equivalente(cap_fn, face, _n_equivalente(barras, face, x, res.parametros.phi_long, lb_porta,
                                                                   lb_face, zonas, fator),
                                     outros_na_face(barras, face, x, lb_porta), x) if m > TOL else 0.0)
-            pts.append((x, m, cap, m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)))
+            falta = (m > POSITIVO_NO_APOIO_MINIMO and cap == 0.0) if so_sem_barra else \
+                m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)
+            pts.append((x, m, cap, falta))
         i = 0
         while i < len(pts):
             if not pts[i][3]:
@@ -1662,12 +1690,21 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
 
 def cobertura(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list[str]:
     """Um aviso por trecho que a armação não cobre (`descobertos`): sobra só quando o reforço automático não cabe
-    (seção com As′, cujo MRd aqui é só o das tracionadas, ou barras demais para a largura)."""
+    (seção com As′, cujo MRd aqui é só o das tracionadas, ou barras demais para a largura). O momento até
+    `POSITIVO_NO_APOIO_MINIMO` é resíduo da análise e não vira aviso (D-2707)."""
     return [f"Armadura {face} insuficiente de s = {_n(a, 2)} a {_n(b, 2)} m: a envoltória decalada chega a "
             f"{_n(m)} kN·m e " + (f"as barras resistem {_n(cap)} kN·m" if cap is not None else
                                   "as barras necessárias não cabem na seção ou passam do limite de ductilidade ou da taxa máxima")
             + " (18.3.2.3.1). Detalhe à mão as barras desse trecho, use outra bitola ou aumente a seção."
-            for face, a, b, _, m, cap in descobertos(barras, res, par)]
+            for face, a, b, _, m, cap in descobertos(barras, res, par) if m > POSITIVO_NO_APOIO_MINIMO]
+
+
+def sem_barra(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> tuple[str, ...]:
+    """D-2707: os trechos com momento e nenhuma barra resistindo na face (MRd = 0): a viga não atende. Onde há barra e o
+    MRd dela não chega à envoltória fica o aviso da `cobertura`: ali a conferência é a favor da segurança (não conta a
+    armadura dupla e usa a menor seção da viga) e não basta para reprovar."""
+    return tuple(f"momento de {_n(m)} kN·m sem armadura {face} de s = {_n(a, 2)} a {_n(b, 2)} m"
+                 for face, a, b, _, m, _cap in descobertos(barras, res, par, so_sem_barra=True))
 
 
 def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao, lb, ancoragem_ponta,
@@ -1700,19 +1737,26 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
     as_apoio = {ap.nome: flex[f"Apoio {ap.nome}"].resultado.as_adotada for ap in ent.apoios
                 if f"Apoio {ap.nome}" in flex}
 
+    # D-2707: e a do negativo de cada trecho do vão
+    as_vao = [(s.s, s.resultado.as_adotada) for s in res.flexao if "(negativo" in s.rotulo]
+
     def apoios_sem_as(b: BarraViga, phi_f: float) -> list:
-        """D-2745: apoios sob a longa em que n barras φf, com as outras principais de cima dali, não somam a As adotada."""
+        """D-2745: posições sob a longa (eixo do apoio ou, D-2707, pico do negativo do vão) em que n barras φf, com as
+        outras principais de cima dali, não somam a As adotada."""
         saida = []
         for ap in ent.apoios:
             x = min(max((ap.s0 + ap.s1) / 2, b.s0), b.s1)
-            if ap.nome not in as_apoio or not ap.s0 - 1e-6 <= x <= ap.s1 + 1e-6:
-                continue
+            if ap.nome in as_apoio and ap.s0 - 1e-6 <= x <= ap.s1 + 1e-6:
+                saida.append((x, (ap.s0 + ap.s1) / 2, as_apoio[ap.nome]))
+        saida += [(x, x, as_) for x, as_ in as_vao if b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+        faltam = []
+        for x, eixo, as_ in saida:
             outras = sum(o.qtd * _fracao_principal(o, x, lb_face) * pm.area_barra(o.phi) for o in barras
                          if o is not b and o.face == SUPERIOR and o.papel == PRINCIPAL
                          and o.s0 - 1e-6 <= x <= o.s1 + 1e-6)
-            if outras + b.qtd * pm.area_barra(phi_f) < as_apoio[ap.nome] - 0.005:
-                saida.append(ap)
-        return saida
+            if outras + b.qtd * pm.area_barra(phi_f) < as_ - 0.005:
+                faltam.append(eixo)
+        return faltam
 
     def comeco_da_grossa(b: BarraViga, phi_f: float, x_t: float, l0: float, lado: int) -> float:
         """D-2745: ponta da grossa do lado `lado` (0 = esquerda), de x_t para fora, de 5 em 5 cm até o ℓb dela, até a
@@ -1772,13 +1816,13 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             fora = [x for x, m in zip(dec.x, dec.m_min) if b.s0 - 1e-9 <= x <= b.s1 + 1e-9 and -m > cap + TOL]
             if not fora:                              # n barras φf cobrem o trecho inteiro: fica a peça original
                 continue
-            sem_as = apoios_sem_as(b, phi_f)
+            sem_as = apoios_sem_as(b, phi_f)      # abscissas
             xa, xb = min(fora), max(fora)
             # traspasse ℓ0t = α0t·ℓb,nec ≥ máx(15φ; 200 mm) da barra fina (9.5.2.2.1), como as emendas de 12 m
             l0 = _para_cima_5(max(ALFA_0T_TODAS * lb(phi_f, True), 15.0 * phi_f / 1000.0, 0.20) * CM) / CM
             lb_g = lb_face(b.phi, SUPERIOR)
-            g0 = min([comeco_da_grossa(b, phi_f, xa, l0, 0)] + [(ap.s0 + ap.s1) / 2 - lb_g for ap in sem_as])
-            g1 = max([comeco_da_grossa(b, phi_f, xb, l0, 1)] + [(ap.s0 + ap.s1) / 2 + lb_g for ap in sem_as])
+            g0 = min([comeco_da_grossa(b, phi_f, xa, l0, 0)] + [x - lb_g for x in sem_as])
+            g1 = max([comeco_da_grossa(b, phi_f, xb, l0, 1)] + [x + lb_g for x in sem_as])
             # D-2745: dentro do apoio extremo (ou a menos de 10 cm da ponta) a grossa segue até a ponta, com o gancho
             # que a longa tinha
             if g0 < max([b.s0 + 0.10] + [ap.s1 for ap in ent.apoios if ap.s0 <= b.s0 <= ap.s1]):
@@ -2484,7 +2528,9 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                 nb, arr, m_rd = nb + 1, novo, m_novo
             return nb, arr, m_rd, phi_
 
-        imposta = dict(par.bitolas_impostas).get(sf.rotulo)
+        impostas_ = dict(par.bitolas_impostas)
+        imposta = impostas_.get(sf.rotulo) or impostas_.get(sf.rotulo.partition("(negativo")[0] + "(negativo)"
+                                                            if "(negativo" in sf.rotulo else "")   # D-2707
         if imposta:
             # φ imposta pelo engenheiro: a quantidade sai da As e do MRd com ela; com 4 ou 6 ramos, n ≥ ramos (D-412)
             return com(float(imposta), ramos if ramos > 2 and par.barra_nos_vertices else 2)
@@ -2884,18 +2930,41 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             avisos.append(f"{apoio.nome}: espaçamento livre de {_n(arr.ah)} cm menor que ah,mín = "
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")
 
-    # negativo no meio do vão maior que nos apoios (V.5, «Vão k (negativo)»): todas as barras onde Md < 0, deslocado
-    # de aℓ do vão, mais ℓb; nas pontas da viga, o gancho calculado no apoio extremo ou o mínimo na ponta livre
+    # negativos no meio do vão, um por trecho (V.5, «Vão k (negativo)», «Vão k (negativo 2)», D-2707): todas as barras
+    # onde Md < 0, deslocado de aℓ do vão, mais ℓb; nas pontas da viga, o gancho calculado no apoio extremo ou o mínimo
+    # na ponta livre. Trechos cujas barras se encontrariam levam uma barra só, a do maior (a barra corrida do TQS), e
+    # também quando ela pesa menos que o pedaço de porta-estribos entre as duas, com os traspasses, até 12 m. O trecho
+    # já dentro da barra longa de um apoio, com a As dele, não leva outra
+    lap = lb(par.phi_porta, True)                     # traspasse do porta-estribos
+    negativos_do_vao: list[tuple] = []
     for v in vaos:
-        sf = flex.get(f"Vão {v.indice} (negativo)")
-        if sf is None:
-            continue
+        grupos: list[list] = []                       # [pa, pb, início e fim de Md < 0, seção, sua armadura]
+        for sf in (s for s in res.flexao if s.rotulo.startswith(f"Vão {v.indice} (negativo")):    # do maior ao menor
+            arm_v = armadura(sf, False, tuple(x * CM for x in ent.secao_vao(v)), cortantes[v.indice].estribos.ramos)
+            alem = a_l[v.indice] + lb(arm_v[3], True, ent.secao_vao(v)[1] * CM)
+            t = _trecho(env.x, env.m_min, sf.s, 0.0, False)
+            novo = [t[0] - alem, t[1] + alem, t[0], t[1], sf, arm_v]
+            if any(b.face == SUPERIOR and b.mrd_barra > 0 and b.s0 <= max(novo[0], ini) + 1e-6
+                   and b.s1 >= min(novo[1], fim) - 1e-6
+                   and b.qtd * pm.area_barra(b.phi) >= sf.resultado.as_adotada - 0.005 for b in barras):
+                continue
+            for g in list(grupos):
+                maior = max(g, novo, key=lambda x: x[4].resultado.as_adotada)
+                vazio = max(novo[0] - g[1], g[0] - novo[1])
+                if vazio >= 0.0 and (max(g[1], novo[1]) - min(g[0], novo[0]) > COMPRIMENTO_MAXIMO_CM / CM
+                                     or vazio * maior[5][0] * pm.area_barra(maior[5][3])
+                                     > (vazio + 2 * lap) * n_porta * pm.area_barra(par.phi_porta)):
+                    continue
+                grupos.remove(g)
+                t0, t1 = min(g[2], novo[2]), max(g[3], novo[3])
+                alem = a_l[v.indice] + lb(maior[5][3], True, ent.secao_vao(v)[1] * CM)      # com o ℓb da barra que fica
+                novo = [t0 - alem, t1 + alem, t0, t1, *maior[4:]]
+            grupos.append(novo)
+        negativos_do_vao += [(v, *g) for g in grupos]
+    for v, pa, pb, t0, t1, sf, (nb, arr, m_rd_v, phi_v) in negativos_do_vao:
         r = sf.resultado
-        bwv, hv = (x * CM for x in ent.secao_vao(v))                    # D-411
-        nb, arr, m_rd_v, phi_v = armadura(sf, False, (bwv, hv), cortantes[v.indice].estribos.ramos)
+        hv = ent.secao_vao(v)[1] * CM                                   # D-411
         boa, l_b, a_lk = fbd_boa(phi_v, True, hv), lb(phi_v, True, hv), a_l[v.indice]
-        t = _trecho(env.x, env.m_min, sf.s, 0.0, False)
-        pa, pb = t[0] - a_lk - l_b, t[1] + a_lk + l_b
         ganchos = [0.0, 0.0]
         for lado, extremo_ in ((0, pa <= ini + 1e-6), (1, pb >= fim - 1e-6)):
             if not extremo_:
@@ -2914,7 +2983,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         b = barra(SUPERIOR, nb, phi_v, pa, pb, ganchos[0], ganchos[1], f"negativo do vão {v.indice} (longo)",
                   m_rd_v / nb)
         comprimentos.append((f"{nb} Ø{_b(phi_v)} superior, vão {v.indice}", f"s = {_n(b.s0, 3)} a {_n(b.s1, 3)} m",
-                             f"Md < 0 de {_n(t[0], 3)} a {_n(t[1], 3)} m; + aℓ = {_n(a_lk * CM, 1)} + ℓb = "
+                             f"Md < 0 de {_n(t0, 3)} a {_n(t1, 3)} m; + aℓ = {_n(a_lk * CM, 1)} + ℓb = "
                              f"{_n(l_b * CM, 1)} cm"))
 
     # CAL.2 (D-1735, calibração do detalhamento contra o TQS, 11/12/2026): negativo longo escalonado
@@ -2922,7 +2991,6 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         _escalonar_negativos(barras, res, par, lb, ancoragem_ponta, comprimentos, ancoragens)
 
     # porta-estribos em cima fora dos negativos longos, com traspasse ℓb
-    lap = lb(par.phi_porta, True)
     # o As′ (V.6c3b) também segura os estribos: o porta-estribos só entra fora dele, com o mesmo traspasse
     cobertos = sorted((b.s0, b.s1) for b in barras
                       if b.face == SUPERIOR and b.qtd >= 2
@@ -3616,6 +3684,9 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
             continue
         base = next(e for e in arm.estribos if e.vao == vao.indice and not e.suspensao)
         bw, h = (x * CM for x in ent.secao_vao(vao))                    # D-411: a seção do vão que recebe
+        if base.ramos > 2 and not base.papel:
+            # 4 ramos: cada estribo entrelaçado tem 2/3 da largura (`largura_estribo`); a suspensão abraça a face toda
+            base = dataclasses.replace(base, b=bw - 2.0 * c_cm)
         resto = cg.rd                                                   # kN que ficam para os estribos
         # zona: h da viga que recebe, h/2 de cada lado do eixo da apoiada (Figura 18.4 da emenda de 2026; decisão do
         # Eng. Rodrigo de 18/11/2026 na D-293, substitui a zona bw + h da apoiada), cortada nas faces e nas pontas
@@ -3816,7 +3887,11 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
     saida = []
     # mudança de seção no meio do vão (exemplo V40 do escritório, 18/11/2026): um corte no meio de cada trecho do vão
     pontos = []
-    secoes_calculo = sorted(res.flexao, key=lambda f: f.s)
+    # D-2707: um corte só por vão no negativo do meio, o do maior trecho (os outros levam barras iguais ou menores); a
+    # menos de h de um apoio não sai corte (cairia sobre as barras dele)
+    secoes_calculo = sorted((f for f in res.flexao if "(negativo" not in f.rotulo or (
+        f.rotulo.endswith("(negativo)") and all(min(abs(f.s - a.s0), abs(f.s - a.s1)) >= ent.h for a in ent.apoios))),
+        key=lambda f: f.s)
     if not secoes_calculo:
         # T.10b (Eng. Rodrigo, 05/12/2026: «por que as vigas ficaram sem os cortes?»): viga do TQS sem esforços (grelha
         # que não resolve) não tem seção de cálculo; o corte fica no meio de cada vão, como o do vão no V.5

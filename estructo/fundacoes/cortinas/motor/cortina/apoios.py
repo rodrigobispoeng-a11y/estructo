@@ -65,7 +65,6 @@ from estructo.fundacoes.cortinas.motor import unidades as _U  # item 8.78b: text
 ATENDE, NAO_ATENDE, NAO_VERIFICADO = EST.ATENDE, EST.NAO_ATENDE, EST.NAO_VERIFICADO
 TOL = 1e-9
 R_TRACAO_DESPREZIVEL = 0.5      # kN por estaca: abaixo disso a tração da laje/estronca é resíduo numérico (13/11/2026)
-ELEMENTO = 'estaca'
 NOME_PASSIVO = 'Mobilização do passivo (viga sobre molas com apoios)'
 # fases com apoios: δ = máx|y| ao longo da estaca, não só o topo (revisão 1 do 8.37b)
 VERIFICACAO_DESLOCAMENTO = 'Deslocamento máximo da estaca (estimativa)'
@@ -77,7 +76,6 @@ FONTE_DESLOCAMENTO = ('viga sobre molas com apoios por diferenças finitas (Het�
 FONTE = ('MELHORIAS_CORTINAS P2.2/P2.6 (item 8.37b; D-153): viga sobre molas com apoios por '
          'diferenças finitas (Hetényi, 1946; molas de Winkler por camada, D-147); passivo mobilizado ≤ '
          'disponível/Fp (EAB EB 14; DIN 4085)')
-TIPOS_APOIO = ('laje', 'estronca', 'tirante')
 DESCRICAO_CASO = 'viga sobre molas com apoios (passivo pleno nas molas, Fp = 1)'
 
 
@@ -777,9 +775,6 @@ def _apoios_estaca(apoios, b):
                         rigidez_m=None if K is None else float(K),
                         pre_carga_m=float(a.get('pre_carga') or 0.), linha=a.get('linha')))
     return out
-
-
-repouso_escavado = DS.repouso_escavado       # σ0,e = K0·σ'v,e (Jaky) — `deslocamento`
 
 
 def carga_e_molas_fase(seg, larg, z_pe, agua=None, patamar=True):

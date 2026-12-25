@@ -82,6 +82,8 @@ class TelaInicialMixin:
         pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
+        if edificio is not None:
+            self.vista_3d_do_inicio_no_mapa()                # R.12
         if alvo.origem and alvo.origem[0] == "pavimento":   # 29/11/2026: a planta viva, como no modelador
             e = next((x for x in self.projeto.edificios if x.id == alvo.origem[1]), None)
             self.vista_principal.definir_planta(e, alvo.origem[2], self.projeto.modelos_vista)
@@ -1742,26 +1744,26 @@ class TelaInicialMixin:
             return None
         return next((la for la in pp.lances if la.lance_id == lance_id), None)
 
+    def opcoes_do_pilar(self, edificio, pilar, lance_id: str):
+        """As `OpcoesPilar` dos critérios que valem para o lance (projeto, edifício, planta e pilar)."""
+        from estructo.pilares.opcoes import opcoes_dos_criterios
+        return opcoes_dos_criterios(getattr(self.projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id,
+                                    pavimento=lance_id.partition("#")[0], elemento=pilar.id)
+
     def alternativas_de_alojamento(self, edificio, pilar, lance_id: str) -> list:
         """Os alojamentos que atendem ao lance (`pilares.alojamento.alternativas`), calculados fora da linha da
         interface com a janela de espera."""
         from estructo.pilares import alojamento as al
-        from estructo.pilares.opcoes import opcoes_dos_criterios
         proc = self.processamentos_pilares.get(edificio.id)
         if proc is None:
             return []
-        crit = getattr(self.projeto, "criterios", ()) or ()
-
-        def opcoes(p, planta):
-            return opcoes_dos_criterios(crit, edificio.norma, edificio=edificio.id, pavimento=planta, elemento=p.id)
-        planta = lance_id.partition("#")[0]
         # estabilidade (28/11/2026): numa linha própria com janela modal (o modelo não se edita enquanto o cálculo o
         # lê) e sem a coleta de lixo naquela linha (`em_segundo_plano`); antes era um ThreadPoolExecutor com
         # processEvents e a janela de espera não modal
         from estructo_ui.janelas import em_segundo_plano
         try:
             return em_segundo_plano.executar(
-                lambda: al.alternativas(edificio, pilar, lance_id, proc.esforcos, opcoes=opcoes(pilar, planta)),
+                lambda: al.alternativas(edificio, pilar, lance_id, proc.esforcos, opcoes=self.opcoes_do_pilar(edificio, pilar, lance_id)),
                 f"Verificando os alojamentos de {pilar.nome}…", self)
         except ValueError as erro:
             self.statusBar().showMessage(f"Escolher alojamento: {erro}", 8000)

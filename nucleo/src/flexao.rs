@@ -3,7 +3,7 @@
 //! continua no lugar. Igual bit a bit (tests/test_flexao_rust_pg76.py).
 
 use pyo3::prelude::*;
-use pyo3::types::{PyFloat, PyList};
+use pyo3::types::{PyFloat, PyList, PyTuple};
 
 use crate::encontros::soma_py;
 
@@ -79,4 +79,103 @@ pub fn flexao_linha_neutra(dados: &Bound<'_, PyList>, areas: &Bound<'_, PyList>,
         }
     }
     Some((lo + hi) / 2.0)
+}
+
+// ------------------------------------------------------------------- PG.81: a envoltória de M deslocada de aℓ (18.3.2.3.1)
+
+const TOL: f64 = 1e-9; // vigas/esforcos.TOL
+
+fn finitos(o: &Bound<'_, PyAny>) -> Option<Vec<f64>> {
+    o.cast_exact::<PyTuple>()
+        .ok()?
+        .iter_borrowed()
+        .map(|v| v.cast_exact::<PyFloat>().ok().map(|v| v.value()).filter(|v| v.is_finite()))
+        .collect()
+}
+
+/// `max(a, b)` e `min(a, b)` do Python: nos iguais (0.0 e −0.0) fica o primeiro.
+fn maximo(a: f64, b: f64) -> f64 {
+    if b > a {
+        b
+    } else {
+        a
+    }
+}
+
+fn minimo(a: f64, b: f64) -> f64 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+/// `dimensionamento._valores`: cada valor da série em x, na ordem.
+fn valores(xs: &[f64], ys: &[f64], x: f64, f: &mut impl FnMut(f64)) {
+    let (x0, x1) = (xs[0], xs[xs.len() - 1]);
+    let mut na_ponta = |p: f64| xs.iter().zip(ys).filter(|(v, _)| (*v - p).abs() <= TOL).for_each(|(_, &y)| f(y));
+    if x <= x0 + TOL {
+        return if x < x0 - TOL { f(ys[0]) } else { na_ponta(x0) };
+    }
+    if x >= x1 - TOL {
+        return if x > x1 + TOL { f(ys[ys.len() - 1]) } else { na_ponta(x1) };
+    }
+    let lo = xs.partition_point(|&v| v < x - TOL);
+    let hi = xs.partition_point(|&v| v <= x + TOL);
+    if lo < hi {
+        return ys[lo..hi].iter().for_each(|&y| f(y));
+    }
+    let i = lo - 1;
+    f(ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / (xs[i + 1] - xs[i]))
+}
+
+/// A `janela` de `dimensionamento.envoltoria_decalada` em cada x de `gx`: o maior (ou o menor) valor da série na faixa de
+/// ±aℓ de cada vão. `faixas`: [(início, fim, aℓ)], com início e fim talvez infinitos. None quando um número não é float
+/// do Python, a série não está em ordem ou um x não tem valor (a referência faz a conta, ou acusa o erro).
+#[pyfunction]
+pub fn viga_janelas_decaladas(
+    xs: &Bound<'_, PyAny>,
+    ys: &Bound<'_, PyAny>,
+    faixas: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+    gx: Vec<Bound<'_, PyAny>>,
+    maior: bool,
+) -> Option<Vec<f64>> {
+    let (xs, ys) = (finitos(xs)?, finitos(ys)?);
+    if xs.is_empty() || xs.len() != ys.len() || xs.windows(2).any(|p| p[0] > p[1]) {
+        return None;
+    }
+    let exato = |v: &Bound<'_, PyAny>| v.cast_exact::<PyFloat>().ok().map(|v| v.value()).filter(|v| !v.is_nan());
+    let faixas: Vec<(f64, f64, f64)> =
+        faixas.iter().map(|(a, b, al)| Some((exato(a)?, exato(b)?, exato(al)?))).collect::<Option<_>>()?;
+    let (x0, x1) = (xs[0], xs[xs.len() - 1]);
+    let mut saida = Vec::with_capacity(gx.len());
+    for x in &gx {
+        let x = exato(x).filter(|v| v.is_finite())?;
+        let mut r: Option<f64> = None;
+        let mut junta = |y: f64| {
+            r = Some(match r {
+                None => y,
+                Some(v) if maior => maximo(v, y),
+                Some(v) => minimo(v, y),
+            })
+        };
+        for &(a, b, al) in &faixas {
+            let lo = maximo(maximo(x - al, a), x0);
+            let hi = minimo(minimo(x + al, b), x1);
+            if !(lo <= hi + TOL) {
+                continue;
+            }
+            valores(&xs, &ys, lo, &mut junta);
+            valores(&xs, &ys, hi, &mut junta);
+            let i = xs.partition_point(|&v| v < lo - TOL);
+            for (&v, &y) in xs[i..].iter().zip(&ys[i..]) {
+                if v > hi + TOL {
+                    break;
+                }
+                junta(y);
+            }
+        }
+        saida.push(r.filter(|v| v.is_finite())?);
+    }
+    Some(saida)
 }

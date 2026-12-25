@@ -86,7 +86,7 @@ def test_botao_emitir_gera_viewer_com_as_folhas_da_pasta(qtbot, tmp_path):
     jp = JanelaPrincipal()
     qtbot.addWidget(jp)
     jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
-    emitir = next(a for et in ETAPAS for a in et.abas if a.nome == "Emitir")
+    emitir = next(a for et in ETAPAS for a in et.abas if a.nome == "Documentação")   # R.13: era a aba Emitir
     assert "documentacao.gerar_viewer" in [i.id for g in emitir.grupos for i in g.itens]
     assert jp.registro.implementado("documentacao.gerar_viewer") and DICAS_BOTOES["documentacao.gerar_viewer"]
     assert caminho_icone("gerar_viewer").exists()

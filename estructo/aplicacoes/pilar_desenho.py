@@ -76,7 +76,6 @@ RAIO_BARRA_MM = 0.5                    # barra em corte (1 mm de diâmetro no pa
 ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
 
 
-
 def _croqui_estribo(larg: float, alt: float) -> tuple[list, tuple]:
     """Pontos do croqui do estribo (m, canto de baixo à esquerda na origem) e a cota do lado curto (meio da primeira
     perna do gancho, normal para fora, ângulo de leitura), como na prancha 011 (D-355).
@@ -526,12 +525,6 @@ def _com_dobra(pontos, dobra):
     (x, y0), (_, y1) = pontos
     y_fim, lv, dx = dobra
     return [(x, y0), (x, y_fim - lv), (x + dx, y_fim), (x + dx, y1 - (math.hypot(lv, dx) - lv))]
-
-
-def _da_posicao(arm, tipo: str, nivel: str):
-    for p, q in _das_posicoes(arm, tipo, nivel):
-        return p, q
-    raise ValueError(f"sem posição {tipo} no lance {nivel}")
 
 
 def _das_posicoes(arm, tipo: str, nivel: str) -> list:

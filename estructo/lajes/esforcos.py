@@ -99,6 +99,9 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
         if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
             continue          # TR.2 (D-1392): o painel de um trecho da treliçada recortada só lê as linhas dele
+        e0, e1 = painel.eixos(d)
+        if not e0 - 1e-3 <= (getattr(snap.no(b.no_i), d) + getattr(snap.no(b.no_j), d)) / 2 <= e1 + 1e-3:
+            continue          # a outra perna da laje em U, na mesma linha
         lidas.append((b, d, transversal, cm.estacoes(snap, b.id)))
     # PG.73: ΣMy de cada combinação (superposição) em todas as estações das barras, em bloco (mesmo valor bit a bit)
     mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, ests) for b, _d, _t, ests in lidas], 4) \
@@ -126,6 +129,28 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     for d in ("x", "y"):
         res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)
     return res
+
+
+def negativos_nos_pontos(proc, laje_id: str, torcao=None, bases: dict | None = None) -> dict:
+    """D-2914: a envoltória de ELU dos negativos da laje inteira, ponto a ponto, com os mesmos esforços de `momentos` (My, mais o
+    |Mxy| de `torcao`, por `bases` ou largura tributária): {(direção, linha): [(u, m kN·m/m, largura)]}, com u ao longo da barra."""
+    snap = proc.snapshot
+    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    lidas = [(b, d, cm.estacoes(snap, b.id)) for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje_id
+             and (b.largura_tributaria or 0) > 0 and (d := _direcao(b)) is not None]
+    mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, ests) for b, _d, ests in lidas], 4) if lidas else []
+    linhas: dict = {}
+    i = 0
+    for b, d, ests in lidas:
+        largura = float(b.largura_tributaria)
+        base = (bases or {}).get(b.id, largura)
+        torc = [torcao.nas_estacoes(b.id, c, ests) for c in elu] if torcao is not None else None
+        for k, p in enumerate(cm.pontos_da_barra(snap, b.id, ests)):
+            m = max(float(mys[c][i + k]) + (float(torc[c][k]) if torc is not None else 0.0) for c in range(len(elu)))
+            u, t = (p[0], p[1]) if d == "x" else (p[1], p[0])
+            linhas.setdefault((d, round(t, 4)), []).append((u, max(m, 0.0) / base, largura))
+        i += len(ests)
+    return {k: sorted(v) for k, v in linhas.items()}
 
 
 def _ler_em_python(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima) -> None:

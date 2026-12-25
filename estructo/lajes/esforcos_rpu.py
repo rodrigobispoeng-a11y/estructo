@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from estructo.geometria import nucleo
 from estructo.geometria.basicas import ponto_no_poligono as _dentro
 from estructo.geometria.basicas import caixa as _caixa
 
@@ -133,8 +134,13 @@ def _intervalos_no_poligono(origem: Ponto, u: Ponto, poligono: Sequence[Ponto]) 
     return saida
 
 
+_FAIXA_RS = getattr(nucleo.modulo(), "intervalo_na_faixa", None)      # PG.82
+
+
 def _intervalo_na_faixa(origem: Ponto, u: Ponto, barra: CampoBarra) -> tuple[float, float] | None:
     """Trecho da reta dentro do retângulo de influência da barra (comprimento da barra × largura tributária)."""
+    if _FAIXA_RS is not None and (r := _FAIXA_RS(origem, u, barra.a, barra.b, barra.largura)) is not None:
+        return r[1:] if r[0] else None
     d = barra.direcao()
     nrm = (-d[1], d[0])
     comp = math.dist(barra.a, barra.b)

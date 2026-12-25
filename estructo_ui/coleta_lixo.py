@@ -219,10 +219,6 @@ def instalar(app: QObject, intervalo_ms: int = INTERVALO_MS) -> QObject:
     return _instalado
 
 
-def instalado() -> bool:
-    return _instalado is not None
-
-
 @contextmanager
 def sem_coleta_automatica():
     """Bloco em que uma linha secundária calcula: a coleta automática fica parada (se estava ligada) e volta depois.

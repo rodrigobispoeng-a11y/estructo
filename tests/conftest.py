@@ -685,6 +685,21 @@ def puncao_laje_borda_na_face_d490(monkeypatch):
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
 
 
+@pytest.fixture(scope="module")
+def puncao_altura_util_camadas():
+    """A altura útil da punção é a do TQS desde a D-3020 (h − cobrimento − 1,0 cm). Os módulos com oráculos escritos com a camada real e o estribo
+    (D-490, D-495, D-506) usam esta fixture, sem mudar o oráculo: o padrão de `puncao_altura_util_tqs` vira «Não»."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    antes = cr.POR_CHAVE["puncao_altura_util_tqs"]
+    novo = dataclasses.replace(antes, padrao=False)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(cr.POR_CHAVE, antes.chave, novo)
+        mp.setattr(cr, "CATALOGO", tuple(novo if d.chave == antes.chave else d for d in cr.CATALOGO))
+        yield
+
+
 @pytest.fixture
 def rho_da_puncao_pela_minima(monkeypatch):
     """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela

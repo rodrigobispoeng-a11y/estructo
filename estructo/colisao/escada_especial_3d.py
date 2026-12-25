@@ -32,7 +32,7 @@ COBRIMENTO_ACEITO = 0.015        # m, como nas lajes (D-554 item 4)
 CURVA = 0.002                    # m
 ENCOSTADAS = 0.004               # m livres entre duas barras paralelas: até aqui, uma se apoia na outra
 PASSO, DESVIO = 0.002, 0.05      # m: quanto a barra anda por vez, e no máximo, para não cruzar as da outra direção
-CORRE = 0.03                     # m: quanto o estribo corre na rampa para não cortar uma barra
+CORRE = 0.06                     # m: quanto o estribo corre na rampa para não cortar uma barra
 PASSO_ARCO, FLECHA = math.radians(3.0), 0.0007    # a barra da helicoidal em planta: 3°, ou menos para a flecha da corda (m) no raio de fora
 PERTO = 0.03                     # m, no raio da barra: nó do arco mais perto que isto de uma dobra não deixaria lugar para ela
 TRECHOS_DO_ESTRIBO = 8           # na helicoidal, os ramos de cima e de baixo do estribo acompanham a face
@@ -216,13 +216,14 @@ def _convexos(polis) -> list[tuple]:
 def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
     e, c = arm.escada, arm.resultado.parametros.cobrimento
     l1, l2 = ea.lances(e)
-    b, h, L1, em_u = e.largura, e.espessura, l1.L, e.tipo == "Em U"
+    b, b2, h, hp_, L1, em_u = e.largura, e.b2, e.espessura, e.espessura_de("Patamar"), e.planta_1, e.tipo == "Em U"
     g = -1.0 if arm.direita else 1.0
-    fundo = e.patamar if em_u else b                       # do patamar, na subida do primeiro lance
-    y1 = 1.5 * b + e.vao_central if em_u else b / 2        # a borda dele do lado do giro
+    fundo = e.patamar_x                                    # do patamar, na subida do primeiro lance
+    y1 = e.patamar_y - b / 2                               # a borda dele do lado do giro
+    eixo2 = b / 2 + e.vao_central + b2 / 2                 # em U, o eixo do segundo lance
     lugar1 = _Lugar(0.0, 0.0, (1.0, 0.0), (0.0, g), 0.0)
-    lugar2 = _Lugar(L1, g * (b + e.vao_central), (-1.0, 0.0), (0.0, -g), l1.H) if em_u else \
-        _Lugar(L1 + b / 2, g * b / 2, (0.0, g), (-1.0, 0.0), l1.H)
+    lugar2 = _Lugar(L1, g * eixo2, (-1.0, 0.0), (0.0, -g), l1.H) if em_u else \
+        _Lugar(L1 + b2 / 2, g * b / 2, (0.0, g), (-1.0, 0.0), l1.H)
     barras, contatos, contagem = [], set(), {}
 
     # plano x: o primeiro lance, a direção 1 do patamar e, em U, o segundo lance. Plano y: a direção 2 e, em L, o segundo lance
@@ -240,12 +241,12 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
             pts, vs = p.pontos, list(p.posicoes)
             if lance == "Lance 2" and em_u:
                 pts = [(L1 - s, z + l1.H) for s, z in pts]
-                vs = [b + e.vao_central - v for v in vs] if p.vista != "Patamar" else vs
-                centro = b + e.vao_central
+                vs = [eixo2 - v for v in vs] if p.vista != "Patamar" else vs
+                centro = eixo2
             elif lance == "Lance 2":
                 pts = [(b / 2 + s, z + l1.H) for s, z in pts]
-                vs = [L1 + b / 2 - v for v in vs] if p.vista != "Patamar" else vs
-                centro = L1 + b / 2
+                vs = [L1 + b2 / 2 - v for v in vs] if p.vista != "Patamar" else vs
+                centro = L1 + b2 / 2
             elif lance:
                 centro = 0.0
             else:                                          # só no patamar, com a origem no meio dele
@@ -253,7 +254,8 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
                 pts = [(meio + s, z + l1.H) for s, z in pts]
             if lance:                                      # por dentro dos estribos e dos ganchos da outra direção
                 folga = c + (max(estribo[lance], phi["y" if eixo == "x" else "x"]) + p.bitola / 2) / 1000
-                lo, hi = centro - b / 2 + folga, centro + b / 2 - folga
+                meia = e.largura_de(lance) / 2
+                lo, hi = centro - meia + folga, centro + meia - folga
             else:
                 folga = c + (phi["y" if eixo == "x" else "x"] + p.bitola / 2) / 1000
                 lo, hi = (-b / 2 + folga, y1 - folga) if eixo == "x" else (L1 + folga, L1 + fundo - folga)
@@ -271,17 +273,24 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
         barras += novas
         contatos |= pares
     contatos |= {frozenset((i, j)) for i in ids["x"] for j in ids["y"]}                # as duas direções se apoiam uma na outra
+
+    def no_pat(q):                                         # o pedaço da barra que fica no patamar
+        return q.pontos if q.peca.vista == "Patamar" else q.pontos[-2:] if q.peca.vista == "Lance 1" else q.pontos[:2]
     for ln, lugar in ((l1, lugar1), (l2, lugar2)):
-        n_ = (-ln.tg / ln.u, 1 / ln.u)
+        n_, largura = (-ln.tg / ln.u, 1 / ln.u), e.largura_de(ln.nome)
         canto = min(p.bitola for p in arm.da_vista(ln.nome) if p.familia != "estribo")
         # as barras do plano do lance que passam na largura dele, no sistema (s, z) do lance
-        eixo, sinal, ini, centro, z0 = ("x", 1.0, 0.0, 0.0, 0.0) if ln is l1 else ("x", -1.0, L1, b + e.vao_central, l1.H) if em_u else \
-            ("y", 1.0, b / 2, L1 + b / 2, l1.H)
-        formas = {(tuple((sinal * (x - ini), z - z0) for x, z in q.pontos), q.peca.bitola) for q, v in postas[eixo] if abs(v - centro) < b / 2}
+        eixo, sinal, ini, centro, z0 = ("x", 1.0, 0.0, 0.0, 0.0) if ln is l1 else ("x", -1.0, L1, eixo2, l1.H) if em_u else \
+            ("y", 1.0, b / 2, L1 + b2 / 2, l1.H)
+        formas = {(tuple((sinal * (x - ini), z - z0) for x, z in q.pontos), q.peca.bitola) for q, v in postas[eixo] if abs(v - centro) < largura / 2}
+        # e as do outro plano que o estribo atravessaria: as do patamar que começam antes da quina de baixo (VI.10e8)
+        atravessam = {(tuple((sinal * (v - ini), f(z for _y, z in no_pat(q)) - z0) for f in (min, max)), q.peca.bitola)
+                      for q, v in postas["y" if eixo == "x" else "x"]}
         for p, k, s, z in _estribos(arm, ln):
             fora = c + p.bitola / 2000 - ENCOSTA
-            meia, d0, d1 = b / 2 - fora, fora, h - fora
-            s, z = _estribo_livre(s, z, [([(d * n_[0], d * n_[1])] * 2, formas) for d in (d0, d1)], p.bitola, ln.tg)
+            meia, d0, d1 = largura / 2 - fora, fora, h - fora
+            s, z = _estribo_livre(s, z, [*(([(d * n_[0], d * n_[1])] * 2, formas) for d in (d0, d1)),
+                                         ([(d * n_[0], d * n_[1]) for d in (d0, d1)], atravessam)], p.bitola, ln.tg)
             barras.append(_barra(nome, p, k, [lugar.ponto(s + d * n_[0], v, z + d * n_[1])
                                               for d, v in ((d0, -meia), (d0, meia), (d1, meia), (d1, -meia))], True, pino=canto))
 
@@ -292,9 +301,9 @@ def _com_patamar(arm: ea.Armacao, nome: str) -> tuple[list, list, set]:
         if ln is l2:
             from shapely.geometry import Polygon, box
             polis = [list(Polygon(polis[0]).intersection(box(0.0, -10.0, ln.L, ln.H + 10.0)).exterior.coords)[:-1], *polis[1:]]
-        hosp += lugar.prismas([*polis, *apoios], -b / 2, b / 2, c)
+        hosp += lugar.prismas([*polis, *apoios], -e.largura_de(ln.nome) / 2, e.largura_de(ln.nome) / 2, c)
     if em_u:
-        hosp += lugar1.prismas([[(L1, l1.H - h), (L1 + fundo, l1.H - h), (L1 + fundo, l1.H), (L1, l1.H)]], b / 2, y1, c)
+        hosp += lugar1.prismas([[(L1, l1.H - hp_), (L1 + fundo, l1.H - hp_), (L1 + fundo, l1.H), (L1, l1.H)]], b / 2, y1, c)
     return barras, _nomear(hosp, nome), contatos
 
 

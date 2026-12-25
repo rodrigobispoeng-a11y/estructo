@@ -421,7 +421,9 @@ def consumo_por_elemento(edificio) -> list[ConsumoElemento]:
         pav = pavs.get(getattr(doc, "pavimento_id", "") or "")
         n = int(getattr(pav, "repeticoes", 1) or 1) if pav is not None else 1
         from estructo.desenho.relacao_ferros import nome_do_elemento
-        membros = [x.strip() for x in (nome_do_elemento(doc) or "").split("=") if x.strip()] or ["(sem nome)"]
+        app = getattr(doc, "aplicacao", None) or {}
+        do_elemento = nomes.get(app.get("elemento_id")) if app.get("tipo") == "viga_rigidez" else None      # SE.3f2b: soma na sapata
+        membros = [x.strip() for x in (do_elemento or nome_do_elemento(doc) or "").split("=") if x.strip()] or ["(sem nome)"]
         for nome in membros:
             if g == "Pilares" and doc.tipo != "armadura_consolo":
                 chave = (g, "", nome)

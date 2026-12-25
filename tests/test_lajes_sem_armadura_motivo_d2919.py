@@ -27,7 +27,8 @@ def _erro(proj, ed, pav, nome="L1"):
 def test_patamar_sustentado_so_pelos_lances():
     erro = _erro(*caso_patamar())
     assert "patamar de escada sem viga, pilar nem laje que o apoie no nível auxiliar 1" in erro
-    assert "não é calculada" in erro and "nenhuma barra" not in erro
+    assert "a armadura sai no detalhe da escada" in erro                              # VI.10e8
+    assert "nenhuma barra" not in erro
     assert not ld.fora_do_escopo(erro)                    # falta apoio no lançamento, a tarja não muda
 
 

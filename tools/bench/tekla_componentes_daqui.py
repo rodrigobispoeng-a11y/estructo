@@ -8,6 +8,7 @@ import copy
 import json
 import sys
 import time
+import traceback
 from pathlib import Path
 
 import tekla_componentes as tc
@@ -126,13 +127,15 @@ def main():
             tudo[-1]["leitura"] = leitura
             aqui, avisos = tekla_para_edificio(leitura)
             print("  aqui:", [(x.nome, x.tipo, x.parametros) for x in aqui.ligacoes_metalicas] or avisos, flush=True)
-            try:
-                if "--sem-sondar" not in sys.argv:
-                    sondar(do_teste, posto["guid"], sondas, passos)
-                if aqui.ligacoes_metalicas:
-                    pelo_estructo(do_teste, aqui, mudancas, catalogo, passos)
-            except (OSError, ValueError, RuntimeError, KeyError) as erro:
-                print("  parou:", repr(erro), flush=True)
+            etapas = [] if "--sem-sondar" in sys.argv else [lambda g=posto["guid"], q=sondas, p=passos: sondar(do_teste, g, q, p)]
+            if aqui.ligacoes_metalicas:
+                etapas.append(lambda e=aqui, q=mudancas, p=passos: pelo_estructo(do_teste, e, q, catalogo, p))
+            for etapa in etapas:
+                try:
+                    etapa()
+                except Exception:                                          # a rodada no Tekla é uma só: o resto segue
+                    passos.append({"parou": traceback.format_exc()})
+                    print("  parou:", passos[-1]["parou"], flush=True)
             tc.chamar(exe, pasta, "tirar", posto["guid"], com_saida=False)
             if aqui.ligacoes_metalicas:
                 plano = planejar(aqui, do_teste.ler(), catalogo)

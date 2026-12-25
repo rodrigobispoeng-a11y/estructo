@@ -134,8 +134,8 @@ CASOS = {"interrompe a faixa junto da viga": _ret(5.1, 7, 5.9, 8), "entre a faix
          "em L": [(7, 7), (8, 7), (8, 7.4), (7.4, 7.4), (7.4, 8), (7, 8)]}
 
 
-def _malha_e_barras(monkeypatch, furo):
-    """(laje, trechos maciços da malha com esforço de projeto, com a faixa junto da viga)."""
+def _malha_e_barras(monkeypatch, furo, particao=1.0):
+    """(laje, trechos maciços da malha com esforço de projeto, com a faixa junto da viga). `particao` 0: a malha de antes da D-2934."""
     monkeypatch.setattr(op, "FURO_NERVURADA", (op.FURO_NERVURADA[0], furo))
     lidos: dict = {}
     original = tu.ler
@@ -144,7 +144,9 @@ def _malha_e_barras(monkeypatch, furo):
         lidos[painel.nome] = original(proc, painel, *a)
         return [replace(t) for t in lidos[painel.nome]]
     monkeypatch.setattr(tu, "ler", ler)
-    lp = _lajes(op.projeto_lajes())["L5"]
+    proj = op.projeto_lajes()
+    proj.criterios.append(Criterio("grelha_nervurada_bi_particao_furos", particao, "edifício", proj.edificios[0].id))
+    lp = _lajes(proj)["L5"]
     return lp, [t for t in lidos["L5"] if not t.nervura
                 and t.u1 > 5.075 + 0.10 and t.u0 < 9.925 - 0.10]       # sem a aba de menos de 10 cm entre a viga e o furo
 
@@ -163,8 +165,9 @@ def _conferir_que_nada_se_perde(lp, trechos):
 
 @pytest.mark.parametrize("caso", CASOS)
 def test_furo_fora_do_caso_lido_calcula_com_aviso_e_sem_barra_nele(monkeypatch, caso):
+    """Na malha das células; na da partição pelos furos (D-2934), `test_lajes_particao_bi_d2934`."""
     furo = [tuple(map(float, q)) for q in CASOS[caso]]
-    lp, trechos = _malha_e_barras(monkeypatch, furo)
+    lp, trechos = _malha_e_barras(monkeypatch, furo, 0.0)
     assert not lp.erro
     _conferir_que_nada_se_perde(lp, trechos)
     assert any("sem caso conferido (D-2616)" in a for a in lp.avisos)

@@ -23,6 +23,7 @@ from tests.test_grelha_trelicada_s5a import _linhas
 pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_faixa_ate_o_vazio_medio_como_o_tqs():
     proj, ed, cob, _laje = _caso()
     s = _gerar(proj, ed, cob)
@@ -33,6 +34,7 @@ def test_faixa_ate_o_vazio_medio_como_o_tqs():
     assert 0.585 * 0.25 ** 3 / 12 == pytest.approx(7.6172e-4, rel=1e-4)
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_criterio_0_volta_a_base_do_vazio():
     proj, ed, cob, _laje = _caso()
     proj.criterios.append(Criterio("grelha_nervurada_faixa_borda_vazio_medio", 0.0, "edifício", ed.id))

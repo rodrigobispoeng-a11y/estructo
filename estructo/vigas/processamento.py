@@ -128,6 +128,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
                   fracao_vao_apoio_sem_negativo=float(valor("vigas_fracao_vao_apoio_sem_negativo")),      # D-3134
+                  compatibilizacao=(getattr(viga, "detalhar", "") == el.DETALHAR_VIGA[2]                   # D-3152
+                                    and bool(valor("vigas_compatibilizacao_armadura_minima"))),
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   torcao_leitura_tqs=bool(valor("vigas_torcao_leitura_tqs")),                  # VI.11c3b (D-2438)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
@@ -885,7 +887,7 @@ def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: flo
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1) if s0 is not None and s1 is not None else None
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas) if s0 is not None and s1 is not None else None
         if r is None:
             dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
             esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0
@@ -1146,7 +1148,8 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     if "b" in d:
         return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
     if "bw" in d:
-        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0) + d.get("b_esq_inf", 0.0)
+                 + d.get("b_dir_inf", 0.0))
         return 2 * sec.area / u * 100.0
     return None
 

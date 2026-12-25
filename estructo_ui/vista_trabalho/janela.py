@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
                                QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -50,6 +50,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
 class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
+    menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
     rotulosMudaram = Signal(bool)                # MET.27
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
@@ -112,6 +113,7 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         self.quadro_plano = qd.QuadroVista()
         self.quadro_plano.pontosMarcados.connect(self._pontos_marcados)
         self.quadro_plano.pecaClicada.connect(self._peca_clicada)
+        self.quadro_plano.menuPedido.connect(self.menuPedido)
         self.quadro_plano.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_plano.rotulo_do_traco = self._rotulo_do_traco
         self.quadro_plano.previa_do_traco = lambda a, b: self._previa_de(self._nova_macro([a, b]))

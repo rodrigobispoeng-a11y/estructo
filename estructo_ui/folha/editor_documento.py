@@ -65,6 +65,7 @@ def _para_frente(janela) -> None:
 
 class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
+    VISTA = VistaDocumento                       # o editor das peças metálicas (MET.30) tem a dele
 
     def __init__(self, doc, parent=None, projeto=None, edificio=None, rascunho: bool = False) -> None:
         super().__init__(parent)
@@ -93,7 +94,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if edificio is not None:            # CD.4: as tags vivas com a descrição atual (o modelo pode ter mudado fora)
             from estructo.desenho import tag_inteligente as ti
             ti.tags_vivas_no_documento(copia, edificio)
-        self.vista = VistaDocumento(copia)
+        self.vista = self.VISTA(copia)
         self.vista.setObjectName("vistaDocumentoProjeto")
         self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
         self.vista.redesenhar()

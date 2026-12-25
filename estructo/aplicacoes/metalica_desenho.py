@@ -60,23 +60,40 @@ def _criterio(edificio, criterios, chave: str):
     return valor_efetivo(chave, criterios, edificio.norma, edificio=edificio.id).valor
 
 
+def _obra(edificio, criterios) -> tuple:
+    """(a obra, as escalas preferidas dos pilares e das vigas)."""
+    f = fb.fabricacao(edificio, criterios)
+    o = _Obra(edificio, f, fb.regras(edificio, criterios), {}, _eixos(edificio, f), criterios)
+    return o, {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
+
+
 def documentos(edificio, criterios=()) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     """(os desenhos da estrutura metálica, na ordem das folhas, avisos)."""
-    f = fb.fabricacao(edificio, criterios)
+    o, escalas = _obra(edificio, criterios)
+    f = o.f
     if not f.marcas:
         return [], f.avisos
-    o = _Obra(edificio, f, fb.regras(edificio, criterios), {}, _eixos(edificio, f), criterios)
     cena = o.cena = mc.montar(edificio, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
     ligacoes = ml.detalhes(me.fora_das_torres(mc.nos(cena), torres), len(torres) + 1)
-    escalas = {k: int(_criterio(edificio, criterios, f"metalicas_detalhe_escala_{k}")) for k in ("pilar", "viga")}
     docs = montagem(o, cena, niveis, torres, ligacoes)
     docs += [mj.conjunto(o, m, k, _cabecalho, escalas) for k, m in enumerate((*f.pilares, *f.vigas, *f.barras))]
     docs += [_trelica(o, m, 500 + k) for k, m in enumerate(f.trelicas)]
     docs += [mj.chapa(o, c, marca, k, _cabecalho) for k, (c, marca) in enumerate(f.chapas.items())]
+    docs += _simples(o, escalas, {d.aplicacao["marca"] for d in edificio.documentos if (d.aplicacao or {}).get("peca_simples")})
     docs += [mj.simbologia(), *_lista(o)]
     return docs, f.avisos
+
+
+def _simples(o: _Obra, escalas: dict, marcas) -> list:
+    return [mj.conjunto(o, m, k, _cabecalho, escalas, simples=True) for k, m in enumerate((*o.f.pilares, *o.f.vigas, *o.f.barras)) if m.marca in marcas]
+
+
+def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
+    """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
+    o, escalas = _obra(edificio, criterios)
+    return next(iter(_simples(o, escalas, {marca})), None)
 
 
 def montagem(o: _Obra, cena, niveis, torres, ligacoes) -> list:

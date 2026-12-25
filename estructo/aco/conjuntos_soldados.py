@@ -231,6 +231,7 @@ class Montagem:
         self.soltas: Counter = Counter()             # ChapaExata → quantidade, das chapas sem solda de fábrica
         self.lugares_soltos: list[_Parte] = []
         self.parafusos: list[pd.ParafusoDetalhado] = []
+        self.formas: dict = {}                       # id da chapa do modelo → a forma dela
         self.substituidos: set[int] = set()          # id() dos lugares de um detalhamento lido que passaram a um conjunto daqui
 
     def juntas(self, a: str, b: str) -> bool:
@@ -284,6 +285,7 @@ class Montagem:
     def montar(self) -> None:
         chapas = {c.id: c for c in self.e.chapas_metalicas}
         partes = {i: _da_chapa(self.e, c) for i, c in chapas.items()}
+        self.formas = {i: p.chapa for i, p in partes.items()}
         da_trelica = {b.id: t for t in self.m.trelicas for _k, b in t.barras}
         usadas: set[str] = set()
         for c in self.conjuntos:

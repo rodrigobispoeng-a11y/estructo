@@ -1355,6 +1355,7 @@ TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", 
                  # cotas (pedidos de 11/11/2026): estructo.desenho.cotas
                  "Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro",
                  "Hachura",      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
+                 "Solda", "Marca",   # MET.30 (25/12/2026): símbolo de solda e marca com moldura (estructo.desenho.simbolos_metalica)
                  "Detalhe")      # J.20 (pedido de 11/11/2026 20h22): detalhe típico inserido (estructo.desenho.detalhes_tipicos)
 ESTILOS_NIVEL = ("planta", "vista")
 ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com as linhas centradas)
@@ -1363,7 +1364,8 @@ ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com
 ESTILO_CHAMADA_TAG = "tag"
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
-                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
+                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1,
+                     "Solda": 2, "Marca": 1}
 PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
                    "Pontilhada", "Terra", "Solo",
                    # 22/11/2026 20h49 (pedido do Eng. Rodrigo): os padrões do CAD (estructo.desenho.padroes_hachura)
@@ -1425,6 +1427,8 @@ def pontos_aceitos(d) -> tuple[int, ...]:
         # DT.2c (07/12/2026, pedido do Eng. Rodrigo): a chamada aceita dobras entre a ponta e a quebra, para a linha
         # em L (patamar a 90°) ou inclinada como nos detalhes típicos do escritório: [ponta, *dobras, quebra]
         return tuple(range(2, CHAMADA_MAX_PONTOS + 1))
+    if d.tipo in ("Solda", "Marca"):                         # MET.30: [ponta, *dobras, joelho]; a marca pode ficar sem linha
+        return tuple(range(PONTOS_DO_DESENHO[d.tipo], CHAMADA_MAX_PONTOS + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -2514,6 +2518,9 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
             dt.de_dict(d.conteudo, "conteudo")
         except (dt.ArquivoInvalido, TypeError) as erro:
             p.append(Problema(ERRO, f"{base}.conteudo", f"{rotulo}: detalhe inválido ({erro})."))
+    elif d.tipo in ("Solda", "Marca"):
+        from estructo.desenho import simbolos_metalica as sm
+        p += [Problema(ERRO, f"{base}.conteudo", f"{rotulo}: {e}.") for e in sm.erros(d)]
     elif d.conteudo:
         p.append(Problema(ERRO, f"{base}.conteudo", f"{rotulo}: só o detalhe típico tem conteúdo."))
     return p

@@ -28,6 +28,7 @@ from estructo.aplicacoes.metalica_folha import (
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
+from estructo.desenho.cotas_metalica import COTA, MARCA
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -330,11 +331,12 @@ def chamada(f: _Folha, textos, alvo, cotovelo, sentido: float, altura: float = s
     fim = (cotovelo[0] + sentido * toco * f.mm, cotovelo[1])
     c = caixa_do_texto(f, textos, fim, sentido, altura)
     x = c[0] if sentido > 0 else c[2]
-    n = len(textos)
+    n, desde = len(textos), len(f.objetos)
     for k, t in enumerate(textos):
         f.texto(nivel, t, (x, fim[1] + ((n - 1) / 2 - k) * 1.65 * altura * f.mm), altura_mm=altura, alinhar="esquerda" if sentido > 0 else "direita")
     f.prim(nivel, "Linha", [fim, cotovelo])
     seta_cheia(f, nivel, cotovelo, alvo)
+    f.juntar(MARCA, desde)
     return c
 
 
@@ -450,6 +452,7 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
     q = (lambda s, o: (o, s)) if em_pe else (lambda s, o: (s, o))
     ang = math.pi / 2 if em_pe else 0.0
     fora = -1.0 if em_pe else 1.0
+    desde = len(f.objetos)
     a, b = vs_[0], vs_[-1]
     f.prim(N_COTA, "Linha", [q(a - 1.0 * f.mm, onde), q(b + 1.0 * f.mm, onde)])
     for v in vs_:
@@ -479,6 +482,7 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         if oc is not None:
             p0, p1 = q(m - w / 2, onde), q(m + w / 2, onde + fora * 2.8 * f.mm)
             oc.caixa(min(p0[0], p1[0]), min(p0[1], p1[1]), max(p0[0], p1[0]), max(p0[1], p1[1]))
+    f.juntar(COTA, desde)
     if oc is not None:
         oc.reta(q(a, onde), q(b, onde))
         for v in vs_:

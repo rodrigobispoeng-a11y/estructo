@@ -1366,7 +1366,7 @@ class TelaInicialMixin:
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
         no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham. O detalhe 3D
         reabre na janela 3D (05/12/2026). `ao_abrir(janela)`: chamado com o editor já aberto (reabrir os ferros em 3D)."""
-        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from estructo_ui.folha.editor_metalica import janela_do_documento
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
             return None
@@ -1381,7 +1381,7 @@ class TelaInicialMixin:
                 self.editar_edificio(edificio.id)
             return None
         from estructo.desenho import verificacao as vf
-        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio)
+        janela = janela_do_documento(doc, self, projeto=self.projeto, edificio=edificio)
         if continuar is not None:            # outra planta do pavimento: mesma janela e mesmo zoom (23/11/2026)
             janela.continuar_de(continuar)
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)

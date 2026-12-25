@@ -10,6 +10,8 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
+import numpy as np
+
 from estructo.analitico import aco
 from estructo.analitico import contrato as ct
 from estructo.geometria import poligonos as pg
@@ -92,8 +94,10 @@ class BarrasSoltas:
                 self._no_pilar(b, pilar, prismas)
 
     def _entre_barras(self) -> None:
+        caixas = np.array([[*map(min, b.inicio, b.fim), *map(max, b.inicio, b.fim)] for b in self.barras])
         for i, p in enumerate(self.barras):
-            for q in self.barras[i + 1:]:
+            perto = ((caixas[i + 1:, :3] <= caixas[i, 3:] + FOLGA) & (caixas[i + 1:, 3:] >= caixas[i, :3] - FOLGA)).all(axis=1)
+            for q in (self.barras[i + 1 + k] for k in np.flatnonzero(perto)):
                 for um, outro in ((p, q), (q, p)):           # a ponta de uma no meio da outra
                     for ponta in (um.inicio, um.fim):
                         s = _abscissa(ponta, outro.inicio, outro.fim)
@@ -152,10 +156,14 @@ class BarrasSoltas:
             for s in cortes:
                 usos[nos[(b.id, s)]].append((b.id, s, s == cortes[0] and b.articulada_inicio or s == cortes[-1] and b.articulada_fim))
         outros = {n for x in g.barras for n in (x.no_i, x.no_j)}
+        self._apoiar(nos)
+        rotulada = {b.id: b.articulada_inicio and b.articulada_fim for b in self.barras}
         presas = set()                                       # nó só de barras articuladas: uma delas segura o giro dele
         for no, quem in usos.items():
-            if no not in outros and all(a for _b, _s, a in quem):
-                presas.add(quem[0][:2])
+            if no not in outros and no not in self.no_chao and all(a for _b, _s, a in quem):
+                # de preferência a que está engastada na outra ponta ou passa inteira por outro nó: a terça articulada nas duas giraria com o nó
+                usadas = {i for i, _s in presas}
+                presas.add(min(quem, key=lambda q: (rotulada[q[0]] and len(self.cortes[q[0]]) == 2, q[0] in usadas))[:2])
         # a diagonal com outra peça ligada entre as pontas tem de levar a carga dela: não afrouxa
         em_x = {i for i, j in bm.pares_em_x(g.ed).items() if len(self.cortes.get(i, ())) == len(self.cortes.get(j, ())) == 2}
         for b in self.barras:
@@ -171,6 +179,25 @@ class BarrasSoltas:
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=_ROTULA if solta_i else _LIVRE, lib_j=_ROTULA if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else aco.SEM_REDUCAO)
+
+    def _apoiar(self, nos) -> None:
+        """D-3142: a ponta que chega ao nível mais baixo do edifício sem pilar é base, como a do banzo do pilar treliçado: apoio fixo, com o
+        giro solto pela rótula da barra. O contraventamento não vira apoio: sem pilar no pé dele, falta peça."""
+        g, base, nomes = self.g, min((i.cota for i in self.g.instancias), default=0.0), []
+        self.no_chao: set[str] = set()
+        for b in self.barras:
+            if b.funcao in SEM_CRUZAR:
+                continue
+            for s, p in ((0.0, b.inicio), (b.comprimento, b.fim)):
+                no = nos[(b.id, s)]
+                if no in self.livres and no not in self.no_chao and abs(p[2] - base) <= FOLGA:
+                    self.no_chao.add(no)
+                    nomes.append(b.nome)
+                    g.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (True,) * 6, (), "", False,
+                                                 (ct.OrigemAnalitica(b.id, b.revisao, "apoio", None, 1, 1, MOTIVO),)))
+        if nomes:
+            g.aviso("K2-BASE-DA-BARRA", f"{', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}: base apoiada no nível mais baixo; a reação não vai "
+                    "a sapata nem a bloco (hipótese D-3142)", self.barras[0].id)
 
     def _medidas_das_vigas(self) -> dict:
         """(viga, ocorrência) → (meia largura, quanto o eixo pode estar acima da ponta da barra, e abaixo)."""

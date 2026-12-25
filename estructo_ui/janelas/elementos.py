@@ -2184,6 +2184,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
           for p in _propriedades_do_perfil(edificio, objetos)),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         *pontas,
+        Propriedade("macro", "Macro", "Identificação", CALCULADO, calcular=lambda o: o.get("macro"),       # MET.20d
+                    ajuda="A macro que criou a barra. Os parâmetros dela mudam na vista de trabalho, com um clique na barra"),
         Propriedade("comprimento", "Comprimento", "Pontas", CALCULADO, calcular=lambda o: o.get("comprimento")),
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
@@ -2217,6 +2219,10 @@ class AtributosBarraMetalica:
             return f"{formatar_numero(self.obj.comprimento, 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
+        if chave == "macro":
+            from estructo.modelo.conjuntos_metalicos import da_barra
+            macro = da_barra(self.edificio, self.obj.id)
+            return f"{macro.nome} ({macro.tipo.lower()})" if macro is not None else "—"
         return getattr(self.obj, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:

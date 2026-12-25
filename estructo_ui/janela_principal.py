@@ -6262,6 +6262,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_macro_metalica(self, tipo: str):
+        """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
+        janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
+        if janela is not None:
+            janela.usar(tipo)
+            janela.raise_()
+            janela.activateWindow()
+        return janela
+
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
                                     finalidade: str | None = None):
         """Visualizador de esforços e deslocamentos do pórtico e das grelhas em 3D, no layout do TQS (pedido de

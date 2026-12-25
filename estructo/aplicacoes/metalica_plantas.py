@@ -25,6 +25,7 @@ from estructo.aplicacoes.metalica_folha import (
     _largura,
     _unicos,
 )
+from estructo.desenho.dxf_documento import PERSPECTIVA
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
@@ -33,7 +34,7 @@ ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125,
 PERSPECTIVA_MM = (620.0, 430.0)
 MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
 MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
-QUADROS = 6000                             # quadradinhos do mapa de profundidades no lado maior
+MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
 
 
 # --- perspectiva ------------------------------------------------------------------------------------------------------------
@@ -45,7 +46,8 @@ def olhar(azimute: float = AZIMUTE, elevacao: float = ELEVACAO) -> tuple[np.ndar
     return direita, np.cross(para, direita)
 
 
-def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM):
+def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=()):
+    """Todas as peças como estão no modelo. `furos`: [(corpo, segmentos)] de `metalica_cena.aneis_dos_furos`."""
     if not corpos:
         return None
     x, y = olhar()
@@ -53,20 +55,32 @@ def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM):
     lo, hi = q.min(0), q.max(0)
     f = _Folha(_escala(ESCALAS_DA_PERSPECTIVA, (hi[0] - lo[0], papel[0]), (hi[1] - lo[1], papel[1])))
     f.em(0.0, 0.0)
-    miudo = MIUDO_MM * f.escala
-    corpos = [c for c in corpos if c.tipo not in (pd.PORCA, pd.CHUMBADOR) and max(c.caixa[1] - c.caixa[0]) > miudo]
-    quadro = max(mv.QUADRO_MM * f.escala, float(max(hi - lo)) / QUADROS)
-    ls = vs.vista(corpos, x, y, (), quadro, juntar=False)
+    ls = vs.perspectiva(corpos, x, y, MENOR_LINHA_MM * f.escala, furos)
     meio = (lo + hi) / 2
     ls = [vs.Linha((a.a[0] - meio[0], a.a[1] - meio[1]), (a.b[0] - meio[0], a.b[1] - meio[1]), a.oculta, a.cortada, a.corpo) for a in ls]
-    mv.desenhar(f, [a for a in mv.sem_coladas(ls, 0.3 * f.escala, True) if math.dist(a.a, a.b) > 0.3 * f.escala])
+    mv.desenhar(f, ls)
     x0, y0, x1, _y1 = f.caixa()
     mv.titulo(f, titulo, ((x0 + x1) / 2 - _largura(titulo, 4.0) / 2 * f.mm, y0 - 8.0 * f.mm))
-    return _documento(f, titulo.capitalize(), MONTAGEM, ordem)
+    d = _documento(f, titulo.capitalize(), MONTAGEM, ordem)
+    for n in d.niveis:                                       # a pena fina: na escala dela, parafusos e chapas ficam a menos de 0,3 mm um do outro
+        if n.numero in mv.NIVEL_DO_TIPO.values():
+            n.nome += " " + PERSPECTIVA
+    return d
 
 
 def da_perspectiva(cena: mc.Cena) -> list:
-    return [*(c for p in cena.pecas for c in p.corpos), *cena.blocos, *cena.arruelas]
+    """Tudo, menos as lajes, que esconderiam a estrutura."""
+    return [*(c for p in cena.pecas for c in p.corpos), *cena.blocos, *cena.grouts, *miudos(cena.parafusos, cena.chumbadores),
+            *cena.arruelas, *cena.porcas]
+
+
+def miudos(parafusos, chumbadores) -> list:
+    return [*(c for b in parafusos for c in mc.corpos_do_parafuso(b, 0.0 if b.forma is not None else mv.pega(b))),
+            *(c for b in chumbadores for c in mc.corpos_do_chumbador(b))]
+
+
+def dos_furos(pecas) -> list:
+    return [x for p in pecas for x in mc.aneis_dos_furos(p)]
 
 
 # --- níveis -----------------------------------------------------------------------------------------------------------------

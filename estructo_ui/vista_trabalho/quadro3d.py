@@ -23,6 +23,7 @@ NO, MOVER = "no", "mover_no"
 PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2}
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX, ANDOU_PX = 8.0, 4.0
+NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
 PERFIL_PX = 22.0                              # pixels por metro a partir dos quais o corpo do perfil aparece
 SETA_PX = 38.0
 MUITAS = 300
@@ -60,6 +61,8 @@ class Quadro3D(QWidget):
         self.conteudo, self.apontado = conteudo, None
         self._ajustar = self._ajustar or enquadrar
         self._linhas = {}
+        tamanhos = sorted(math.dist(x.peca.a, x.peca.b) for x in conteudo.pecas if x.peca.id not in self.sem_nome)
+        self._mediana = tamanhos[len(tamanhos) // 2] if tamanhos else math.inf
         for x in conteudo.pecas:
             if x.arestas:
                 self._linhas[id(x)] = np.asarray(x.arestas, dtype=float).reshape(-1, 6)
@@ -198,7 +201,7 @@ class Quadro3D(QWidget):
         fonte = QFont(self.font())
         fonte.setPixelSize(12)
         p.setFont(fonte)
-        self._ocupados: list[QRectF] = []
+        self._ocupados = qd.Ocupados()
         self._malha(p)
         self._niveis(p)
         self._pecas(p)
@@ -353,12 +356,13 @@ class Quadro3D(QWidget):
             p.drawLine(QPointF(x + 4 * i - 1, y), QPointF(x + 4 * i - 5, y + 5))
 
     def _cargas(self, p) -> None:
-        """As forças de cada nó como setas na direção real; os momentos, no texto."""
+        """As forças de cada nó como setas na direção real; os momentos, no texto. O valor segue a regra dos outros rótulos."""
+        escolhidos = {_chave(q) for q in self.nos_escolhidos}
         p.setPen(qd._caneta(CORES.vermelho, 1.8))  # noqa: SLF001
         for n in self.conteudo.nos:
             if n.guardado is None or not n.guardado.cargas:
                 continue
-            q, textos = self._t(n.ponto), []
+            q, textos, escolhido = self._t(n.ponto), [], _chave(n.ponto) in escolhidos
             somas = {c: sum(getattr(x, c) for x in n.guardado.cargas) for c in nm.COMPONENTES}
             for i, (c, sinal) in enumerate((("fx", 1.0), ("fy", 1.0), ("fz", -1.0))):
                 v = somas[c]
@@ -371,10 +375,12 @@ class Quadro3D(QWidget):
                     textos.append(f"{c[0].upper()}{c[1]} {_valor(v, 'forca')}")
                     continue
                 self._seta(p, QPointF(q.x() - SETA_PX * ux, q.y() - SETA_PX * uy), QPointF(q.x() - 5 * ux, q.y() - 5 * uy))
-                self._texto(p, QPointF(q.x() - (SETA_PX + 6) * ux, q.y() - (SETA_PX + 6) * uy), _valor(abs(v), "forca"), QColor(CORES.vermelho), True)
+                if escolhido or self._de_perto:
+                    self._texto(p, QPointF(q.x() - (SETA_PX + 6) * ux, q.y() - (SETA_PX + 6) * uy), _valor(abs(v), "forca"), QColor(CORES.vermelho),
+                                True, sempre=escolhido)
             textos += [f"{c[0].upper()}{c[1]} {_valor(somas[c], 'momento')}" for c in ("mx", "my", "mz") if abs(somas[c]) > 1e-9]
-            if textos:
-                self._texto(p, QPointF(q.x() + 12, q.y() + 20), "  ".join(textos), QColor(CORES.vermelho))
+            if textos and (escolhido or self._de_perto):
+                self._texto(p, QPointF(q.x() + 12, q.y() + 20), "  ".join(textos), QColor(CORES.vermelho), sempre=escolhido)
             p.setPen(qd._caneta(CORES.vermelho, 1.8))  # noqa: SLF001
 
     def _seta(self, p, a: QPointF, b: QPointF) -> None:
@@ -390,7 +396,7 @@ class Quadro3D(QWidget):
         """Escreve sem cobrir outro texto; `sempre` escreve de qualquer jeito."""
         m = p.fontMetrics()
         r = QRectF(onde.x() - (m.horizontalAdvance(texto) / 2 if centro else 0), onde.y() - m.ascent() / 2 - 1, m.horizontalAdvance(texto), m.height())
-        if not sempre and any(r.intersects(o) for o in self._ocupados):
+        if not sempre and self._ocupados.toca(r):
             return False
         self._ocupados.append(r)
         fundo = QColor(CORES.fundo_vista)
@@ -400,34 +406,73 @@ class Quadro3D(QWidget):
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
         return True
 
+    @property
+    def _de_perto(self) -> bool:
+        """Se o zoom já dá lugar aos rótulos; de mais longe só saem os dos escolhidos."""
+        return self._mediana * self.camera.escala >= NOMES_PX
+
     def _nomes(self, p) -> None:
-        """Dos escolhidos sempre; dos outros, os que cabem."""
+        """Dos escolhidos sempre; dos outros, de perto, os que não caem sobre outro."""
         if self._girando:
             return
-        escolhidos, m = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics()
+        escolhidos, m, todos = {_chave(q) for q in self.nos_escolhidos}, p.fontMetrics(), self.mostrar_nomes and self._de_perto
         retangulo = QRectF(self.rect()).adjusted(4, 4, -4, -4)
         for n in sorted(self.conteudo.nos, key=lambda n: (_chave(n.ponto) not in escolhidos, self.camera.fundo(n.ponto))):
             q, dentro = self._t(n.ponto), _chave(n.ponto) in escolhidos
-            if (self.mostrar_nomes or dentro) and retangulo.contains(q):
+            if (todos or dentro) and retangulo.contains(q):
                 self._texto(p, QPointF(q.x() + 8, q.y() - 10), n.nome, QColor(CORES.petroleo if dentro else CORES.texto_secundario), sempre=dentro)
         for x in sorted(self.conteudo.pecas, key=lambda x: (x.peca.id not in self.selecao, self.camera.fundo(x.peca.a))):
             dentro = x.peca.id in self.selecao
-            if not dentro and (not self.mostrar_nomes or x.peca.id in self.sem_nome):
+            if not dentro and (not todos or x.peca.id in self.sem_nome):
                 continue
             a, b = self._t(x.peca.a), self._t(x.peca.b)
             tamanho = math.hypot(b.x() - a.x(), b.y() - a.y())
             if tamanho < 45 or not retangulo.contains((a + b) / 2):
                 continue
             cheio = f"{x.peca.nome}  {x.peca.perfil}" if x.peca.perfil else x.peca.nome
-            for texto in (cheio, x.peca.nome):
-                if m.horizontalAdvance(texto) < tamanho - 30:
-                    c = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
-                    ny, nx = (b.x() - a.x()) / tamanho, -(b.y() - a.y()) / tamanho
-                    lado = 1.0 if ny < 0 or (ny == 0 and nx > 0) else -1.0
-                    folga = 10 + abs(nx) * m.horizontalAdvance(texto) / 2
-                    if self._texto(p, QPointF(c.x() + lado * nx * folga, c.y() + lado * ny * folga), texto,
-                                   QColor(CORES.petroleo if dentro else CORES.texto), True, sempre=dentro):
-                        break
+            for texto in dict.fromkeys((cheio, x.peca.nome)):
+                if m.horizontalAdvance(texto) < tamanho - 30 and self._na_barra(p, x, a, b, texto, dentro):
+                    break
+
+    def _na_barra(self, p, x, a: QPointF, b: QPointF, texto: str, dentro: bool) -> bool:
+        """O texto alinhado com a barra, por fora do perfil e sempre lido da esquerda para a direita ou de baixo para cima. Onde não cabe no meio
+        dela (as diagonais de um X se cruzam ali), vai a um dos terços."""
+        ang = math.degrees(math.atan2(b.y() - a.y(), b.x() - a.x()))
+        ang = ang - 180 if ang > 89.5 else ang + 180 if ang < -90.5 else ang
+        ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        nx, ny = uy, -ux                                           # para cima do texto
+        m = p.fontMetrics()
+        largura, altura = m.horizontalAdvance(texto), m.height()
+        sai = self._saliencia(x, a, (nx, ny)) + 3 + altura / 2
+        for k in (0.5, 0.3, 0.7):
+            c = QPointF(a.x() + k * (b.x() - a.x()) + nx * sai, a.y() + k * (b.y() - a.y()) + ny * sai)
+            pedacos = qd.Ocupados.girado(c, ang, largura, altura)
+            if any(self._ocupados.toca(r) for r in pedacos):
+                if not dentro or k != 0.7:
+                    continue
+            for r in pedacos:
+                self._ocupados.append(r)
+            p.save()
+            p.translate(c)
+            p.rotate(ang)
+            r = QRectF(-largura / 2, -altura / 2, largura, altura)
+            fundo = QColor(CORES.fundo_vista)
+            fundo.setAlpha(200)
+            p.fillRect(r, fundo)
+            p.setPen(QColor(CORES.petroleo if dentro else CORES.texto))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
+            p.restore()
+            return True
+        return False
+
+    def _saliencia(self, x, a: QPointF, n) -> float:
+        """Quanto o perfil desenhado sai do eixo da barra na tela, na direção `n`, em px."""
+        if self.camera.escala < PERFIL_PX or (linhas := self._linhas.get(id(x))) is None:
+            return 0.0
+        direita, cima, _longe = self.camera.base()
+        eixo = (n[0] * np.asarray(direita) - n[1] * np.asarray(cima)) * self.camera.escala
+        pontos = np.concatenate([linhas[:, :3], linhas[:, 3:]]) - np.asarray(self.camera.alvo)
+        return max(0.0, float((pontos @ eixo).max()) + (self.width() / 2 - a.x()) * n[0] + (self.height() / 2 - a.y()) * n[1])
 
     def _traco(self, p) -> None:
         a = self.apontado

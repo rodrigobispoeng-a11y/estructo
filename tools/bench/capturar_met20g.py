@@ -108,3 +108,12 @@ if __name__ == "__main__":
     w.quadro_3d.camera.escala *= 2.2
     w.quadro_3d.camera.alvo = (0.0, 1.0, 2.6)
     foto(w, "MET.20g-4-apoio.png")
+    # os rótulos conforme o zoom: de longe somem, perto do limite só os que não se sobrepõem
+    w._nos_escolhidos([], False)
+    w.usar(qd.SELECIONAR)
+    w.quadro_3d.enquadrar()
+    w.quadro_3d.grab()
+    cheia = w.quadro_3d.camera.escala
+    for nome, k in (("5-longe", 0.25), ("6-meio", 0.6)):
+        w.quadro_3d.camera.escala = cheia * k
+        foto(w, f"MET.20g-{nome}.png")

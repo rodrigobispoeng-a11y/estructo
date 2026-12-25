@@ -461,3 +461,66 @@ def test_janela_de_selecao():
     canto, outro = (90.0, 70.0), (120.0, -10.0)                    # pega o prumo em x = 100 e corta a viga, de 100 a 160
     assert e3.na_janela(s, c, canto, outro)[0] == [a.id]
     assert set(e3.na_janela(s, c, outro, canto)[0]) == {a.id, b.id}
+
+
+def test_nome_alinhado_com_a_barra(qtbot, monkeypatch):
+    """O nome gira com a barra na tela, sem ficar de cabeça para baixo; de prumo, lê-se de baixo para cima."""
+    from estructo_ui.vista_trabalho import quadro3d as q3
+    p, e = _vazio()
+    _b(e, (0.0, 0.0, 0.0), (0.0, 0.0, 6.0))
+    _b(e, (8.0, 0.0, 6.0), (0.0, 0.0, 6.0))                         # da direita para a esquerda
+    _b(e, (0.0, 0.0, 0.0), (8.0, 0.0, 6.0))
+    w = q3.Quadro3D()
+    qtbot.addWidget(w)
+    w.resize(900, 700)
+    w.definir_conteudo(e3.estrutura(e))
+    w.olhar(90.0, 0.0)                                              # de frente: a tela é o plano XZ
+    angulos, girar = {}, q3.QPainter.rotate
+
+    class Pintor(q3.QPainter):
+        def rotate(self, ang):
+            self.ang = ang
+            girar(self, ang)
+
+        def drawText(self, *args):  # noqa: N802
+            if isinstance(args[-1], str) and args[-1].startswith("B"):
+                angulos[args[-1].split()[0]] = self.ang
+            super().drawText(*args)
+    monkeypatch.setattr(q3, "QPainter", Pintor)
+    w.grab()
+    subida = math.degrees(math.atan2(6.0, 8.0))
+    nomes = [b.nome for b in e.barras_metalicas]
+    assert abs(angulos[nomes[0]]) == pytest.approx(90.0, abs=0.01) and angulos[nomes[0]] < 0
+    assert angulos[nomes[1]] == pytest.approx(0.0, abs=0.01) and abs(angulos[nomes[2]]) == pytest.approx(subida, abs=0.01)
+
+
+def test_rotulos_somem_de_longe_e_nao_se_sobrepoem(qtbot, monkeypatch):
+    """De longe só fica o nome do escolhido; de perto saem todos; no meio, nenhum texto cai sobre outro."""
+    from estructo_ui.vista_trabalho import quadro3d as q3
+    p, e = _portico_de_barras()
+    w = q3.Quadro3D()
+    qtbot.addWidget(w)
+    w.resize(1100, 800)
+    w.definir_conteudo(e3.estrutura(e), True)
+    w.grab()
+    escritos = []
+
+    class Pintor(q3.QPainter):
+        def drawText(self, *args):  # noqa: N802
+            if isinstance(args[-1], str) and args[-1][0] in "BN" and args[-1][1:2].isdigit():
+                r = self.transform().mapRect(args[0]) if abs(self.transform().m12()) < 1e-6 else None
+                escritos.append((args[-1].split()[0], r))
+            super().drawText(*args)
+    monkeypatch.setattr(q3, "QPainter", Pintor)
+    mediana = w._mediana
+    w.camera.escala = 0.9 * q3.NOMES_PX / mediana
+    w.selecao = {e.barras_metalicas[0].id}
+    w.grab()
+    assert {n for n, _r in escritos} <= {e.barras_metalicas[0].nome}
+    w.selecao = set()
+    for escala in (1.05 * q3.NOMES_PX / mediana, 60.0):
+        escritos.clear()
+        w.camera.escala = escala
+        w.grab()
+        retos = [r for _n, r in escritos if r is not None]
+        assert escritos and not any(a.intersects(b) for i, a in enumerate(retos) for b in retos[:i])

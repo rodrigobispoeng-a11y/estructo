@@ -30,6 +30,31 @@ def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
     return p
 
 
+class Ocupados:
+    """Os lugares da tela que já têm texto, em quadrados de `LADO` px."""
+    LADO = 6
+
+    def __init__(self):
+        self._quadros: set[tuple[int, int]] = set()
+
+    def _de(self, r: QRectF):
+        (x0, x1), (y0, y1) = ((int(u // self.LADO), int(v // self.LADO)) for u, v in ((r.left(), r.right()), (r.top(), r.bottom())))
+        return ((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+
+    def append(self, r: QRectF) -> None:
+        self._quadros.update(self._de(r))
+
+    def toca(self, r: QRectF) -> bool:
+        return any(q in self._quadros for q in self._de(r))
+
+    @staticmethod
+    def girado(meio: QPointF, ang: float, largura: float, altura: float) -> list[QRectF]:
+        """O texto de `largura` × `altura` girado de `ang` graus em torno do meio dele, em quadrados ao longo da linha."""
+        n, ux, uy = max(1, math.ceil(largura / altura)), math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        passos = [((i + 0.5) / n - 0.5) * largura for i in range(n)]
+        return [QRectF(meio.x() + s * ux - altura / 2, meio.y() + s * uy - altura / 2, altura, altura) for s in passos]
+
+
 class QuadroVista(QWidget):
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
@@ -267,7 +292,8 @@ class QuadroVista(QWidget):
                 c = self.na_tela(x.a)
                 for d in (4.0, -4.0):
                     p.drawLine(QPointF(c.x() - 4, c.y() - d), QPointF(c.x() + 4, c.y() + d))
-        for x, cor in nomes:
+        self._ocupados = Ocupados()
+        for x, cor in sorted(nomes, key=lambda n: n[0].peca.id not in self.selecao):
             if x.peca.id not in self.sem_nome or self.selecao == {x.peca.id}:
                 self._nome(p, x, cor)
 
@@ -287,8 +313,14 @@ class QuadroVista(QWidget):
         k = 0.3 if x.peca.tipo == "Barra" else 0.5
         meio = (a.x() + k * (b.x() - a.x()), a.y() + k * (b.y() - a.y()))
         saliencia = max(((q.x() - meio[0]) * n[0] + (q.y() - meio[1]) * n[1] for q in map(self.na_tela, x.contorno)), default=0.0)
+        base, altura = QPointF(meio[0] + n[0] * (saliencia + 5), meio[1] + n[1] * (saliencia + 5)), p.fontMetrics().ascent()
+        lugar = Ocupados.girado(base + QPointF(n[0], n[1]) * (altura / 2), ang, largo(texto), altura)
+        if x.peca.id not in self.selecao and any(self._ocupados.toca(r) for r in lugar):
+            return                                         # não escreve sobre outro nome; de mais perto ele aparece
+        for r in lugar:
+            self._ocupados.append(r)
         p.save()
-        p.translate(meio[0] + n[0] * (saliencia + 5), meio[1] + n[1] * (saliencia + 5))
+        p.translate(base)
         p.rotate(ang)
         p.setPen(QColor(CORES.texto if x.peca.id not in self.selecao else CORES.petroleo))
         p.drawText(QPointF(-largo(texto) / 2, 0), texto)

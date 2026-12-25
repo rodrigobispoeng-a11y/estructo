@@ -455,7 +455,8 @@ class _Leitura:
             for r, s in zip(retas, retas[1:]):
                 pontos.append(_cruzamento(r, s) or r[1])
             pontos.append(retas[-1][1])
-            zs = sorted(((q[0], q[1], q[2] + (g.secao[2] - p.secao[2]) / 2 if g.concreto else q[2]) for g in grupo for q in (g.linha[0], g.linha[-1])), key=lambda q: math.dist(q[:2], pontos[0]))
+            inteiras = [q for q in grupo if q.secao == p.secao and abs(q.z1 - q.z0 - p.z1 + p.z0) < 0.005]     # sem as recortadas
+            zs = sorted((q for g in inteiras for q in (g.linha[0], g.linha[-1])), key=lambda q: math.dist(q[:2], pontos[0]))
             a, b = zs[0], zs[-1]
             # dentro do trecho, a altura menor é só o recorte de uma viga que cruza: vale a peça mais longa
             maiores = [max(lista, key=lambda q: math.dist(q.linha[0], q.linha[-1])) for _k, lista in sorted(trechos.items())]

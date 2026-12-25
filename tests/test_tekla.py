@@ -117,6 +117,16 @@ def test_ida_e_volta_do_exemplo(exemplo, envio):
     assert any("fundações" in a for a in avisos) and any("cargas" in a for a in avisos)
 
 
+def test_ponta_recortada_nao_muda_o_nivel_da_viga(envio):
+    """Achado da rodada no Tekla (25/12/2026): as peças vêm noutra ordem, e o pedaço de 30 cm da V4 da Cobertura (15 × 40) debaixo da
+    V20 invertida não diz o nível dela."""
+    dados = leitura(envio)
+    dados["pecas"].sort(key=lambda p: p["height"])
+    novo, _avisos = tekla_para_edificio(dados)
+    cobertura = next(p for p in novo.pavimentos if p.nome == "Cobertura")
+    assert {v.nome: (v.h, v.dfs) for v in cobertura.vigas} == {**{f"V{k}": (0.4, 0.0) for k in range(1, 8)}, "V20": (0.6, -0.5)}
+
+
 def test_obra_importada_abre_sem_erro(envio):
     novo, _avisos = tekla_para_edificio(leitura(envio))
     projeto = Projeto(obra=Obra(nome="Tekla"))

@@ -299,10 +299,6 @@ def _ligar(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]]) -> tu
 def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, list[int]]:
     """A haste une a média das chapas de fora no círculo do meio do apoio da cabeça; o corte, cada par de chapas vizinhas."""
     E, c, d = g.e * 1000, lig.classe(b.classe), b.d / 1000
-    if len(b.pecas) < 2:
-        raise LigacaoInvalida(f"o parafuso {b.nome} atravessa menos de duas peças")
-    if b.d > c.d_max + 0.05:
-        raise LigacaoInvalida(f"a classe {c.nome} vai até {c.d_max:.1f} mm de diâmetro; o parafuso {b.nome} tem {b.d:.1f} mm".replace(".", ","))
     eixo = _base(np.asarray(b.eixo, float))
     n = eixo[0]
     ang = 2 * np.pi * (np.arange(8) + 0.39) / 8
@@ -310,12 +306,7 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     circulo = raio * (np.cos(ang)[:, None] * eixo[1] + np.sin(ang)[:, None] * eixo[2])
     pecas = [g.peca(k) for k in b.pecas]
     centros = [p.projetar(np.asarray(b.centro, float), n) for p in pecas]
-    pos = [float(n @ x) for x in centros]
-    if sorted(pos) != pos:
-        raise LigacaoInvalida(f"as peças do parafuso {b.nome} não estão na ordem em que ele as atravessa")
-
-    _caber(g, b, centros[0] - n * pecas[0].t / 2, -n)
-    _caber(g, b, centros[-1] + n * pecas[-1].t / 2, n)
+    cabeca, porca = pontas_do_parafuso(g, b)
 
     def ponto(k: int, lado: float) -> lg.Ponto:
         q = lg.ponto(chapas[b.pecas[k]], centros[k] + circulo, n * lado * pecas[k].t / 2)
@@ -323,7 +314,7 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
             raise LigacaoInvalida(f"o parafuso {b.nome} cai fora da peça «{b.pecas[k]}»")
         return q
     # comprimento: pacote, duas arruelas e metade da cabeça e da porca (EN 1993-1-8, Tabela 6.11)
-    haste = pos[-1] - pos[0] + (pecas[0].t + pecas[-1].t) / 2 + 2 * 0.19 * d + 0.72 * d
+    haste = float(np.linalg.norm(porca - cabeca)) + 2 * 0.19 * d + 0.72 * d
     resist_t, resist_v = lig.tracao(0, b.d, c).rd, lig.corte(0, b.d, c, 1, b.rosca_no_plano).rd
     h = L.novo(ponto(0, 1), ponto(len(pecas) - 1, -1), eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(b.d) / haste, 0.0, 0.0, fy_abre=resist_t))
     cortes = []
@@ -333,6 +324,25 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
             flex += 1 / (12 * d * 1.25 * min(1.5 * p.t / 0.016, 2.5) * p.aco.fu * 1000)
         cortes.append(L.novo(ponto(k, 1), ponto(k + 1, -1), eixo, lg.Lei(0.0, 0.0, 1 / flex, fy_corte=resist_v)))
     return h, cortes
+
+
+def pontas_do_parafuso(g: Ligacao, b: Parafuso) -> tuple[np.ndarray, np.ndarray]:
+    """Os pontos das faces de fora onde assentam a cabeça e a porca; `LigacaoInvalida` se o parafuso não pode ser posto ali."""
+    c = lig.classe(b.classe)
+    if len(b.pecas) < 2:
+        raise LigacaoInvalida(f"o parafuso {b.nome} atravessa menos de duas peças")
+    if b.d > c.d_max + 0.05:
+        raise LigacaoInvalida(f"a classe {c.nome} vai até {c.d_max:.1f} mm de diâmetro; o parafuso {b.nome} tem {b.d:.1f} mm".replace(".", ","))
+    n = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo)
+    pecas = [g.peca(k) for k in b.pecas]
+    centros = [p.projetar(np.asarray(b.centro, float), n) for p in pecas]
+    pos = [float(n @ x) for x in centros]
+    if sorted(pos) != pos:
+        raise LigacaoInvalida(f"as peças do parafuso {b.nome} não estão na ordem em que ele as atravessa")
+    cabeca, porca = centros[0] - n * pecas[0].t / 2, centros[-1] + n * pecas[-1].t / 2
+    _caber(g, b, cabeca, -n)
+    _caber(g, b, porca, n)
+    return cabeca, porca
 
 
 def _caber(g: Ligacao, b: Parafuso, face: np.ndarray, fora: np.ndarray) -> None:
@@ -416,19 +426,30 @@ def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: E
 
 
 # ------------------------------------------------------------------------------------------------ cálculo
-def calcular(g: Ligacao, avanco=None) -> Resultado:
-    """Todos os casos. `avanco(caso, parte)` acompanha a carga."""
+def malhar(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]], mm.MalhaGerada, np.ndarray]:
+    """O modelo, as áreas de cada peça, a malha e o índice da peça de cada elemento; também confere os parafusos, para a prévia da tela."""
     if not g.pecas:
         raise LigacaoInvalida("a ligação não tem peças")
-    if not any(x.preso for x in g.extremos):
-        raise LigacaoInvalida("nenhuma ponta de barra está presa: marque a barra portante")
+    for b in g.parafusos:
+        pontas_do_parafuso(g, b)
     try:
         m, areas = _modelo(g)
         malha = mm.gerar(m)
+    except mo.ModeloInvalido as erro:
+        raise LigacaoInvalida(str(erro)) from erro
+    peca = np.zeros(len(malha.quads), int)
+    for i, p in enumerate(g.pecas):
+        peca[np.isin(malha.area, areas[p.nome])] = i
+    return m, areas, malha, peca
+
+
+def calcular(g: Ligacao, avanco=None) -> Resultado:
+    """Todos os casos. `avanco(caso, parte)` acompanha a carga."""
+    if not any(x.preso for x in g.extremos):
+        raise LigacaoInvalida("nenhuma ponta de barra está presa: marque a barra portante")
+    m, areas, malha, peca = malhar(g)
+    try:
         acos = {p.aco.nome: pl.AcoPlastico(p.aco.fy / GAMA_A1, g.e / 1000) for p in g.pecas}
-        peca = np.zeros(len(malha.quads), int)
-        for i, p in enumerate(g.pecas):
-            peca[np.isin(malha.area, areas[p.nome])] = i
         casos = []
         for caso in g.casos:
             f = sum((_cargas(g, malha, areas, x, x.esforcos[caso]) for x in g.extremos if not x.preso and any(x.esforcos.get(caso, ()))),

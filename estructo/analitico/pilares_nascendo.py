@@ -40,7 +40,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "pilar_nascendo"
@@ -54,15 +54,35 @@ ALCANCE_LAJE = 0.50        # m: a malha da grelha das lajes é de 0,50 m ou meno
 
 def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1, tipos=NASCE_EM) -> list:
     """Pilares que nascem em viga ou, IP.2 (D-1371), em laje nesta ocorrência da planta (a base do primeiro lance é
-    ela, D-590)."""
+    ela, D-590). Com «Viga» nos tipos, também os que nascem ao lado do pilar de baixo (`ao_lado_do_de_baixo`, D-3150)."""
     saida = []
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
-        if getattr(pilar, "nasce_em", "") not in tipos:
+        if getattr(pilar, "nasce_em", "") not in tipos and not ("Viga" in tipos and ao_lado_do_de_baixo(edificio, pilar)):
             continue
         trechos = trechos_do_pilar(edificio, pilar)
         if trechos and (trechos[0].base.pavimento_id, trechos[0].base.indice) == (pavimento_id, ocorrencia):
             saida.append(pilar)
     return saida
+
+
+def ao_lado_do_de_baixo(edificio, pilar) -> bool:
+    """D-3150 (OBRA-13, FOR0003M.GRE e FOR0004M.GRE do TQS V22): o pilar que nasce sobre outro pilar (seções com área comum, como na
+    D-1420), com o centro fora da seção de todos os que chegam ali de baixo e em cima de uma viga de transição «Sempre» que o
+    recebe: a que tem um vértice sob ele, como o «RP» do LDF cria (D-3130). O TQS põe a carga dele na viga, no centro da seção, e a
+    viga a leva ao pilar de baixo: o P802 (4,619 tf) na V110, a 13 cm do nó do P801; o P801 na V5, a 13 cm do nó do P4."""
+    if getattr(pilar, "nasce_em", "") != APOIOS_PILAR[3] or getattr(pilar, "trabalho", "") != TRABALHO_PILAR[0]:
+        return False
+    pav = next((p for p in edificio.pavimentos if p.id == pilar.nasce_pavimento_id), None)
+    sempre = [v for v in (pav.vigas if pav is not None else ()) if v.transicao == TRANSICAO_VIGA[1]]
+    base = _secao_da_base(edificio, pilar) if sempre else None
+    if base is None:
+        return False
+    c = pg.centroide(base)
+    if not any(math.dist(q[:2], c) <= float(v.b) / 2 + 1e-3 for v in sempre for q in v.pontos):
+        return False
+    chegam = [list(contorno_do_pilar(p, lance, topo=True)) for p in edificio.pilares if p.id != pilar.id
+              for lance in (p.lance(pav.id),) if lance is not None]
+    return any(pg.area_comum(base, q) > pg.TOL ** 2 for q in chegam) and all(pg.ponto_no_poligono(c, q) == pg.FORA for q in chegam)
 
 
 def reacao_na_grelha(snap: ct.AnalysisSnapshot, resultados: dict, pilar_id: str) -> dict[str, float]:
@@ -91,6 +111,12 @@ def carga_de_cima(projeto, edificio, pilar, resolver) -> dict[str, float]:
 
 def centro_da_base(edificio, pilar) -> tuple[float, float] | None:
     """Centro da seção do primeiro lance, em planta (o ponto em que a grelha pôs o nó do pilar na viga)."""
+    secao = _secao_da_base(edificio, pilar)
+    return None if secao is None else pg.centroide(secao)
+
+
+def _secao_da_base(edificio, pilar) -> list | None:
+    """Contorno, em planta, da seção do primeiro lance."""
     trechos = trechos_do_pilar(edificio, pilar)
     if not trechos:
         return None
@@ -99,7 +125,7 @@ def centro_da_base(edificio, pilar) -> tuple[float, float] | None:
     lance = p.lance(t.topo.pavimento_id)
     if lance is None:
         return None
-    return pg.centroide(list(contorno_do_pilar(p, lance)))
+    return list(contorno_do_pilar(p, lance))
 
 
 def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
@@ -114,7 +140,7 @@ def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
     from estructo.fundacoes.blocos.cargas import ELU
     if portico is None:
         return {}
-    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") in NASCE_EM}
+    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") in NASCE_EM or ao_lado_do_de_baixo(edificio, p)}
     if not alvo:
         return {}
     enr = getattr(portico, "enrijecido", None)

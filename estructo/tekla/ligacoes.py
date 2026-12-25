@@ -22,6 +22,7 @@ CHAPA, CHUMBADOR = "Chapa metálica", "Chumbador"
 COR_CHAPA, COR_CHUMBADOR = "8", "9"
 SOBRA = 20.0              # mm: o corte passa das faces da peça
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
+TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
 
 
@@ -33,8 +34,8 @@ def chapas(envio) -> None:
     from estructo.geometria.pecas_de_aco import furos_da_chapa, furos_dos_parafusos
     e = envio.e
     por_id = {c.id: c for c in e.chapas_metalicas}
-    dos_chumbadores = _Vista(e, [g for g in e.parafusos_metalicos if g.chumbador])
-    dos_parafusos = _Vista(e, [g for g in e.parafusos_metalicos if not g.chumbador])
+    dos_chumbadores = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.chumbador])
+    dos_parafusos = so_com_parafusos(e, [g for g in e.parafusos_metalicos if not g.chumbador])
     for c in por_id.values():
         meio = sum(c.faixa) / 2
         # o parafuso do Tekla já fura a chapa; aqui vão os outros furos
@@ -51,9 +52,12 @@ def chapas(envio) -> None:
                         "fim": _mm(c.ponto(x, y, meio + fora))} for x, y, d in furos]})
 
 
-class _Vista:
-    """O edifício só com parte dos grupos de parafusos, para as contas de furos."""
+def so_com_parafusos(edificio, grupos) -> _Vista:
+    """O edifício só com estes grupos de parafusos, para as contas de furos."""
+    return _Vista(edificio, grupos)
 
+
+class _Vista:
     def __init__(self, edificio, grupos):
         self._e, self.parafusos_metalicos = edificio, grupos
 
@@ -220,7 +224,7 @@ def soldas(envio) -> list[dict]:
             perna = (s.perna or perna_minima(e, s.principal, [outra])) if s.tipo == ps.FILETE else float(s.perna)
             d = {"id": f"{s.id}::1:{k}", "nome": s.nome, "principal": a, "secundaria": b, "tipo": s.tipo, "perna": round(float(perna), 2), "lados": s.lados,
                  "obra": s.uniao == ps.OBRA, "composta": s.uniao == ps.COMPOSTA, "eletrodo": s.eletrodo}
-            saida.append({**d, "marca": _marca(d), "resumo": f"{d['perna']:.1f} {int(s.lados == ps.CONTORNO)} {int(d['obra'])}"})
+            saida.append({**d, "marca": _marca(d), "resumo": _resumo_da_solda(d["perna"], s.lados, d["obra"], s.tipo, s.eletrodo)})
     return saida
 
 
@@ -247,17 +251,34 @@ def _marca(d: dict) -> str:
 
 def resumo_dos_parafusos(d: dict) -> str:
     """O lugar do grupo num texto curto, que a leitura refaz: quantos, o centro e o afastamento médio (mm), sem contar a posição ao longo do eixo,
-    e o diâmetro."""
+    o diâmetro e a norma."""
     w = np.array(d["direcao"], float)
     w = w / np.linalg.norm(w)
     p = np.array(d["pontos"], float)
     p = p - np.outer(p @ w, w)
     c = p.mean(axis=0)
-    return " ".join([str(len(p)), *(f"{x:.0f}" for x in c), f"{np.linalg.norm(p - c, axis=1).mean():.0f}", f"{float(d['diametro']):.0f}"])
+    return " ".join([str(len(p)), *(f"{x:.0f}" for x in c), f"{np.linalg.norm(p - c, axis=1).mean():.0f}", f"{float(d['diametro']):.0f}", str(d.get("norma") or "").replace(" ", "")[:20]])
 
 
 def resumo_da_solda(d: dict) -> str:
-    return f"{float(d.get('perna') or 0.0):.1f} {int(bool(d.get('contorno')))} {int(bool(d.get('obra')))}"
+    """O da lida do Tekla."""
+    eletrodo = next((e for e in ps.ELETRODOS if e in str(d.get("eletrodo"))), "")
+    return _resumo_da_solda(float(d.get("perna") or 0.0), lados_da_solda(d), d.get("obra"), tipo_de_solda(str(d.get("tipo") or "")), eletrodo)
+
+
+def _resumo_da_solda(perna: float, lados: str, obra, tipo: str, eletrodo: str) -> str:
+    return f"{perna:.1f} {ps.LADOS.index(lados)} {int(bool(obra))} {ps.TIPOS_DE_SOLDA.index(tipo)} {eletrodo}"
+
+
+def tipo_de_solda(tipo: str) -> str:
+    if any(t in tipo for t in PARCIAL):
+        return ps.PARCIAL
+    return ps.TOTAL if any(t in tipo for t in TOTAL) else ps.FILETE
+
+
+def lados_da_solda(d: dict) -> str:
+    return ps.CONTORNO if d.get("contorno") else ps.DOIS_LADOS if float(d.get("perna_embaixo") or 0.0) > 0 or (
+        "NONE" not in str(d.get("tipo_embaixo") or "NONE")) else ps.UM_LADO
 
 
 def mudou_no_tekla(d: dict) -> bool:
@@ -267,7 +288,7 @@ def mudou_no_tekla(d: dict) -> bool:
     if "pontos" not in d:
         return resumo_da_solda(d) != d["resumo"]
     a, b = resumo_dos_parafusos(d).split(), d["resumo"].split()
-    return len(a) != len(b) or a[0] != b[0] or any(abs(float(p) - float(q)) > 1.5 for p, q in zip(a[1:], b[1:]))
+    return len(a) != len(b) or a[0] != b[0] or a[6:] != b[6:] or any(abs(float(p) - float(q)) > 1.5 for p, q in zip(a[1:6], b[1:6]))
 
 
 def mesmos_parafusos(a: dict, b: dict) -> bool:

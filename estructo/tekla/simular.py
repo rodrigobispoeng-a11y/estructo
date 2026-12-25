@@ -44,7 +44,7 @@ def _peca(d):
         a, f, meia_altura = d["inicio"], d["fim"], d.get("meia_altura", 0.0)
         c = sum((q - r) ** 2 for q, r in zip(a, f)) ** 0.5
         x = [(q - r) / c for q, r in zip(f, a)]
-        y = d.get("altura") or [-1, 0, 0]
+        y = d.get("altura") or ([-1, 0, 0] if abs(x[0]) < 0.9 else [0, 0, 1])
         m = sum(p * q for p, q in zip(x, y))
         y = [q - m * p for p, q in zip(x, y)]
         c = sum(q * q for q in y) ** 0.5

@@ -265,3 +265,96 @@ def test_viga_ligada_movida_no_tekla_anda_o_mesmo(com_ligacoes):
     cmd.aplicar(e, r.diferenca)
     depois = next(b for b in e.barras_metalicas if b.id == d1.id)
     assert [round(q - p, 5) for p, q in zip((*antes.inicio, *antes.fim), (*depois.inicio, *depois.fim))] == [0, 0, 0.05, 0, 0, 0.05]
+
+
+# --- o que a revisão achou ----------------------------------------------------------------------------------------------
+def test_placa_de_base_sobre_bloco_feito_no_tekla(g):
+    """O bloco de concreto debaixo da placa não é a placa."""
+    [x] = fazer(g, lgm.BASE, g.p1)
+    envio = edificio_para_tekla(g.e)
+    lido = leitura(envio)
+    chapa = next(p for p in lido["pecas"] if p["id"].startswith(x.criadas["CH"]))
+    lido["pecas"].remove(chapa)
+    cantos = [{"p": [a, b, -200.0], "chanfro": "CHAMFER_NONE"} for a, b in ((-600, -600), (600, -600), (600, 600), (-600, 600))]
+    lido["pecas"].append(_feita_no_tekla(chapa, nome="BLOCO", perfil="400", height=400.0, material="C25", tipo_material="CONCRETE", contorno=cantos,
+                                         minimo=[-600, -600, -400], maximo=[600, 600, 0]))
+    pronto = casar(envio, envio, lido)
+    assert chapa["id"] in {p["id"] for p in pronto["pecas"]} and not pronto["feitas_la"]
+
+
+@pytest.mark.parametrize("mudanca", ("maior", "furo", "canto"))
+def test_mudanca_pequena_na_chapa_e_vista(g, mudanca):
+    c = _chapa_solta(g.e)
+    c.furos = [(0.05, 0.05, 20.0), (0.15, 0.15, 20.0)]
+    envio = edificio_para_tekla(g.e)
+    lido = leitura(envio)
+    [d] = [p for p in lido["pecas"] if p["id"].startswith(c.id)]
+    if mudanca == "maior":                                                 # 200 × 200 para 220 × 220, com o mesmo centro
+        for q in d["contorno"]:
+            q["p"] = [q["p"][0], 1.1 * q["p"][1] - 10.0, 1.1 * q["p"][2] - 110.0]
+    elif mudanca == "furo":
+        for k in ("inicio", "fim"):
+            d["cortes"][0][k][1] += 50.0
+        d["cortes"][0]["linha"] = [d["cortes"][0]["inicio"], d["cortes"][0]["fim"]]
+    else:
+        d["contorno"][0].update(chanfro="CHAMFER_LINE", x=60.0, y=60.0)
+    assert d["id"] in casar(envio, envio, lido)["manter"]
+    cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
+    depois = next(q for q in g.e.chapas_metalicas if q.id == c.id)
+    assert depois.area == pytest.approx({"maior": 0.0484, "furo": 0.04, "canto": 0.04 - 0.0018}[mudanca], abs=1e-6)
+    assert len(depois.furos) == 2
+    if mudanca == "furo":
+        assert sorted(f[:2] for f in depois.furos) == [pytest.approx((0.10, 0.05)), pytest.approx((0.15, 0.15))]
+
+
+def _base_solta(g, **campos):
+    """Uma placa de 300 × 300 × 20 com quatro chumbadores, sem ligação."""
+    c = ps.ChapaMetalica("C9", origem=(20.0, 0.0, 0.06), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0), contorno=[(0.0, 0.0), (0.3, 0.0), (0.3, 0.3), (0.0, 0.3)], espessura=20.0)
+    p = ps.ParafusosMetalicos("PF9", lugares=[(20.0 + a, b, 0.06) for a in (0.05, 0.25) for b in (0.05, 0.25)], direcao=(0.0, 0.0, -1.0), diametro='1"',
+                              classe="ASTM A36", tipo=ps.GANCHO, embutimento=500.0, graute=50.0, **campos)
+    g.e.chapas_metalicas.append(c)
+    g.e.parafusos_metalicos.append(p)
+    return c, p
+
+
+def test_chumbador_movido_guarda_o_embutimento_e_o_furo_nao_vira_da_chapa(g):
+    c, p = _base_solta(g)
+    lido = leitura(edificio_para_tekla(g.e))
+    for d in lido["pecas"]:
+        if d["id"].startswith((c.id, p.id)):
+            for q in d["contorno"]:
+                q["p"] = [q["p"][0] + 10.0, *q["p"][1:]]
+            for corte in d["cortes"]:
+                for k in ("inicio", "fim"):
+                    corte[k] = [corte[k][0] + 10.0, *corte[k][1:]]
+                corte["linha"] = [corte["inicio"], corte["fim"]]
+    r = planejar(g.e, lido)
+    assert sum(q == "Muda" for q, _t in r.linhas) == 2, r.linhas
+    cmd.aplicar(g.e, r.diferenca)
+    [q] = [x for x in g.e.parafusos_metalicos if x.id == p.id]
+    [d] = [x for x in g.e.chapas_metalicas if x.id == c.id]
+    assert (q.embutimento, q.graute) == (500.0, 50.0) and q.lugares[0] == pytest.approx((20.06, 0.05, 0.06))
+    assert d.furos == [] and min(d.ponto(*x)[0] for x in d.contorno) == pytest.approx(20.01)
+
+
+def test_chapa_e_chumbador_na_direcao_x(g):
+    c = _chapa_solta(g.e)
+    c.furos = [(0.1, 0.1, 30.0)]                                           # a normal da C9 é x
+    g.e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF9", lugares=[(20.0, 0.05, 1.05)], direcao=(1.0, 0.0, 0.0), classe="ASTM A36", tipo=ps.QUIMICO,
+                                                         embutimento=150.0))
+    r = planejar(g.e, leitura(edificio_para_tekla(g.e)))
+    assert r.diferenca.vazia, r.linhas
+
+
+def test_classe_do_parafuso_e_tipo_da_solda_trocados_no_tekla(g):
+    c = _chapa_solta(g.e)
+    d = ps.ChapaMetalica("C10", origem=(20.0125, 0.0, 1.0), u=(0.0, 1.0, 0.0), v=(0.0, 0.0, 1.0), espessura=12.5)
+    g.e.chapas_metalicas.append(d)
+    p = ps.ParafusosMetalicos("PF9", lugares=[(20.0, 0.1, 1.1)], direcao=(1.0, 0.0, 0.0))
+    s = ps.SoldaMetalica("S9", principal=c.id, secundarias=[d.id], perna=6.0)
+    g.e.parafusos_metalicos.append(p)
+    g.e.soldas_metalicas.append(s)
+    lido = leitura(edificio_para_tekla(g.e))
+    lido["parafusos"][0]["norma"], lido["soldas"][0]["tipo"] = "A490", "WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT"
+    cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
+    assert g.e.parafusos_metalicos[-1].classe == "ASTM A490" and g.e.soldas_metalicas[-1].tipo == ps.TOTAL

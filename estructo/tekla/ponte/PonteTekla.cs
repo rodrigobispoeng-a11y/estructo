@@ -58,7 +58,7 @@ class ErroDaPonte : Exception
 
 static class Executor
 {
-    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", ENVIO = "ESTRUCTO_ENVIO", FURO = "FURO ESTRUCTO";
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", ENVIO = "ESTRUCTO_ENVIO", PLANOS = "ESTRUCTO_PLANOS", FURO = "FURO ESTRUCTO";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
     public static void Rodar(string[] a)
@@ -533,7 +533,6 @@ static class Executor
                     continue;
                 }
                 if (nova) criadas++; else atualizadas++;
-                bool inclinado = !nova && Inclinado(Uda(p, TIPO), Uda(p, BASE_G));
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
                 if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
@@ -541,7 +540,9 @@ static class Executor
                 p.SetUserProperty(PAV, S(d, "pavimento"));
                 object[] b2 = L(d, "base");
                 if (b2.Length == 2) { p.SetUserProperty(BASE_G, b2[0].ToString()); p.SetUserProperty(BASE_S, b2[1].ToString()); }
-                if (!nova) TirarCortes(p, L(d, "planos").Length > 0 || inclinado);
+                // os planos de corte não têm nome: a peça diz se o envio anterior a cortou por eles
+                if (!nova) TirarCortes(p, L(d, "planos").Length > 0 || Uda(p, PLANOS) == "1");
+                p.SetUserProperty(PLANOS, L(d, "planos").Length > 0 ? "1" : "0");
                 foreach (object q in L(d, "planos"))
                     if (!Cortar(p, ((IEnumerable)q).Cast<object>().ToArray())) avisos.Add(S(d, "nome") + ": o Tekla recusou um corte; confira a forma da peça.");
                 foreach (Dictionary<string, object> c in L(d, "cortes"))
@@ -692,6 +693,7 @@ static class Executor
         w.TypeAbove = Tipo(S(d, "tipo"));
         w.SizeAbove = D(d, "perna", 0.0);
         if (S(d, "lados") == "Dois lados") { w.TypeBelow = w.TypeAbove; w.SizeBelow = w.SizeAbove; }
+        else { w.TypeBelow = BaseWeld.WeldTypeEnum.WELD_TYPE_NONE; w.SizeBelow = 0.0; }
         BaseWeld.WeldElectrodeClassificationEnum eletrodo;
         if (Enum.TryParse("WELD_ELECTRODE_CLASSIFICATION_" + S(d, "eletrodo"), out eletrodo)) w.ElectrodeClassification = eletrodo;
         if (!w.Insert()) return false;
@@ -848,13 +850,6 @@ static class Executor
         c.Father = p;
         c.Plane = new Plane { Origin = Pt(plano[0]), AxisX = new Vector(x * 1000.0), AxisY = new Vector(n.Cross(x) * 1000.0) };
         return c.Insert();
-    }
-
-    // o pilar inclinado enviado antes tem os planos dos dois níveis, que não têm nome; posto a prumo, eles saem
-    static bool Inclinado(string tipo, string marca)
-    {
-        string[] v = marca.Split(' ');
-        return tipo == "Pilar" && v.Length > 6 && v[0] == "B" && (v[1] != v[4] || v[2] != v[5]);
     }
 
     // as peças de um mesmo "conjunto" (as fatias da escada helicoidal) numa unidade só, com a primeira como principal

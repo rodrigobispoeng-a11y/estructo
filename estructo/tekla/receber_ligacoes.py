@@ -14,12 +14,11 @@ from shapely.geometry import Polygon
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import perfis as tp
 from estructo.tekla.componentes import equivalente
+from estructo.tekla.ligacoes import lados_da_solda, so_com_parafusos, tipo_de_solda
+from estructo.tekla.marca import cantos
 from estructo.tekla.vinculo import chave_da_peca
 
-RETANGULAR = 0.0005       # m: dois pontos seguidos do contorno mais perto que isto são um só
-ARCO = 4                  # lados de cada canto arredondado
 CLASSES = (("490", "ASTM A490"), ("10.9", "ASTM A490"), ("307", "ASTM A307"), ("325", "ASTM A325"), ("8.8", "ASTM A325"))
-TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")
 
 
 def montar(r) -> None:
@@ -35,6 +34,7 @@ def montar(r) -> None:
             donos[p.dados["guid"]] = c.id
         r.e.chapas_metalicas.append(c)
     _chumbadores(r)
+    _sem_os_furos_dos_chumbadores(r)
     _parafusos(r)
     _soldas(r)
     for campo, prefixo in ps.PREFIXOS.items():
@@ -64,7 +64,7 @@ def _m(p) -> np.ndarray:
 def _chapa(r, p) -> ps.ChapaMetalica | None:
     d = p.dados
     if d.get("classe") == "ContourPlate":
-        pontos = _cantos(d.get("contorno", ()))
+        pontos = [q / 1000.0 for q in cantos(d.get("contorno", ()))]
         t = float(d.get("height") or 0.0) or _espessura(d.get("perfil"))
     else:                                                                # a chapa lançada como barra: o comprimento e o maior lado da seção
         a, b = (_m(q) for q in (d["linha"][0], d["linha"][-1]))
@@ -117,32 +117,6 @@ def _espessura(perfil) -> float:
     return float(digitos[0]) if digitos else 0.0
 
 
-def _cantos(contorno) -> list[np.ndarray]:
-    """Os vértices, com os cantos chanfrados ou arredondados desenhados."""
-    p = [_m(q["p"]) for q in contorno]
-    saida = []
-    for k, q in enumerate(contorno):
-        antes, depois = p[k - 1] - p[k], p[(k + 1) % len(p)] - p[k]
-        a, b = (float(np.linalg.norm(w)) for w in (antes, depois))
-        x, y, tipo = float(q.get("x") or 0.0) / 1000.0, float(q.get("y") or 0.0) / 1000.0, str(q.get("chanfro") or "")
-        if min(a, b) < RETANGULAR:
-            continue
-        if tipo == "CHAMFER_LINE" and x > 0:
-            saida += [p[k] + antes / a * min(x, a), p[k] + depois / b * min(y or x, b)]
-        elif tipo == "CHAMFER_ROUNDING" and x > 0:
-            meio = math.acos(max(-1.0, min(1.0, float(antes @ depois) / a / b))) / 2
-            recuo = min(x / math.tan(meio), a, b)
-            raio = recuo * math.tan(meio)
-            bissetriz = antes / a + depois / b
-            c = p[k] + bissetriz / np.linalg.norm(bissetriz) * raio / math.sin(meio)
-            i, j = p[k] + antes / a * recuo - c, p[k] + depois / b * recuo - c
-            abre = math.pi - 2 * meio
-            saida += [c + (math.sin((1 - s) * abre) * i + math.sin(s * abre) * j) / math.sin(abre) for s in np.linspace(0.0, 1.0, ARCO + 1)]
-        else:
-            saida.append(p[k])
-    return saida
-
-
 def _recortada(contorno, corte, o, u, v) -> list | None:
     """O contorno sem o recorte da borda; None se ele abre um furo ou divide a chapa."""
     q = [(float((_m(c["p"]) - o) @ u), float((_m(c["p"]) - o) @ v)) for c in corte.get("contorno", ())]
@@ -180,6 +154,7 @@ def _chumbadores(r) -> None:
     for p in r.chumbadores:
         grupos[p.elemento or p.dados.get("guid")].append(p)
     for pecas in grupos.values():
+        pecas.sort(key=lambda p: (len(str(p.dados.get("id"))), str(p.dados.get("id"))))
         pontas = []
         for p in pecas:
             d = p.dados
@@ -212,6 +187,15 @@ def _na_chapa(r, g) -> None:
             if 0.0 < 1000.0 * desce < g.embutimento:
                 g.lugares, g.embutimento = [_t(q) for q in novos], round(g.embutimento - 1000.0 * desce, 1)
                 return
+
+
+def _sem_os_furos_dos_chumbadores(r) -> None:
+    """O furo do chumbador é dele, e não da chapa: andam juntos."""
+    from estructo.geometria.pecas_de_aco import furos_dos_parafusos
+    dele = so_com_parafusos(r.e, r.e.parafusos_metalicos)
+    for c in r.e.chapas_metalicas if r.e.parafusos_metalicos else ():
+        furos = furos_dos_parafusos(dele, c)
+        c.furos = [f for f in c.furos if not any(math.dist(f[:2], q[:2]) < 0.002 and abs(f[2] - q[2]) < 0.6 for q in furos)]
 
 
 def _parafusos(r) -> None:
@@ -258,20 +242,14 @@ def _soldas(r) -> None:
             r.grupos[s.id].append(w)
             continue
         tipo = str(w.get("tipo") or "")
-        s = ps.SoldaMetalica(str(w.get("nome") or ""), principal=a, secundarias=[b], uniao=ps.OBRA if w.get("obra") else ps.FABRICA, tipo=_tipo(tipo),
+        s = ps.SoldaMetalica(str(w.get("nome") or ""), principal=a, secundarias=[b], uniao=ps.OBRA if w.get("obra") else ps.FABRICA, tipo=tipo_de_solda(tipo),
                              perna=min(50.0, round(float(w.get("perna") or 0.0), 2)),
-                             lados=ps.CONTORNO if w.get("contorno") else ps.DOIS_LADOS if float(w.get("perna_embaixo") or 0.0) > 0 else ps.UM_LADO,
+                             lados=lados_da_solda(w),
                              eletrodo=next((e for e in ps.ELETRODOS if e in str(w.get("eletrodo"))), ps.ELETRODOS[0]))
         r.grupos[s.id] = [w]
         if elemento:
             grupos[elemento] = s
         r.e.soldas_metalicas.append(s)
-
-
-def _tipo(tipo: str) -> str:
-    if any(t in tipo for t in PARCIAL):
-        return ps.PARCIAL
-    return ps.TOTAL if any(t in tipo for t in TOTAL) else ps.FILETE
 
 
 # --- as macros do Tekla -------------------------------------------------------------------------------------------------

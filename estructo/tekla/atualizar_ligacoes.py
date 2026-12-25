@@ -61,7 +61,7 @@ def comparar(plano, envio: dict) -> None:
             plano.conflitos += 1
             plano.linhas.append(("Conflito", f"{nome}: mudou no Tekla e também no Estructo depois do envio; fica o do Estructo"))
         else:
-            _mudar(plano, tipo, meu, x, nome)
+            _mudar(plano, tipo, meu, a, x, nome)
     _ausentes(plano, aqui, vistos)
 
 
@@ -136,7 +136,8 @@ def _presos(plano, s: ps.SoldaMetalica, trazidos) -> list[str] | None:
 
 
 # --- as alterações ------------------------------------------------------------------------------------------------------
-def _mudar(plano, tipo: str, meu, x, nome: str) -> None:
+def _mudar(plano, tipo: str, meu, a, x, nome: str) -> None:
+    """`a`: o que o Tekla devolveria se tudo estivesse como aqui."""
     depois = copy.deepcopy(meu)
     mudou = []
     if tipo == "ChapaMetalica":
@@ -150,6 +151,14 @@ def _mudar(plano, tipo: str, meu, x, nome: str) -> None:
         mudou = [c for c in MUDA[tipo] if getattr(meu, c) != getattr(x, c)]
         if tipo == "SoldaMetalica" and meu.uniao == ps.COMPOSTA and x.uniao == ps.FABRICA:
             mudou = [c for c in mudou if c != "uniao"]                     # a solda do Tekla não diz que a peça é composta
+    if tipo == "ParafusosMetalicos" and meu.chumbador:
+        # a leitura não separa o graute do embutimento: vem o quanto ele e os lugares mudaram
+        depois.embutimento = round(meu.embutimento + x.embutimento - a.embutimento, 1)
+        if len(x.lugares) == len(a.lugares) == len(meu.lugares):
+            depois.lugares = [tuple(round(i + k - j, 6) for i, j, k in zip(*q)) for q in zip(meu.lugares, a.lugares, x.lugares)]
+        else:
+            depois.lugares = copy.deepcopy(x.lugares)
+        mudou = [c for c in ("diametro", "classe") if getattr(x, c) != getattr(a, c)]
     for c in mudou:
         setattr(depois, c, copy.deepcopy(getattr(x, c)))
     if depois == meu:

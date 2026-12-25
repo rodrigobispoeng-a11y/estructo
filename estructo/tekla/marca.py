@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 LIMITE = 79               # caracteres de uma propriedade do usuário no Tekla
 TOL = 1.5                 # mm e centésimos da direção da altura
 TOL_AREA = 0.002
+JUNTOS = 0.5              # mm: dois pontos seguidos do contorno mais perto que isto são um só
+ARCO = 4                  # lados de cada canto arredondado
 
 
 def marca(d: dict) -> list[str]:
@@ -16,11 +20,12 @@ def marca(d: dict) -> list[str]:
     if d.get("classe") == "ContourPlate":
         contorno = [q["p"] if isinstance(q, dict) else q for q in d.get("contorno", ())]
         n = _normal(contorno)
-        de_aco = str(d.get("perfil", "")).startswith("PL")               # TK.5: a chapa tem furos redondos
-        if abs(n[2]) < 0.9999 or de_aco:                                 # placa em pé ou inclinada
+        if chapa_de_aco(d):
+            return [_da_chapa(d), secao]
+        if abs(n[2]) < 0.9999:                                           # placa em pé ou inclinada
             area, *c = _area_no_espaco(contorno, n)
             z = d.get("meia_altura", 0.0)
-            furos = sum(q.get("classe") == "ContourPlate" or de_aco and q.get("classe") in ("Beam", "Viga") for q in d.get("cortes", ()))
+            furos = sum(q.get("classe") == "ContourPlate" for q in d.get("cortes", ()))
             return [f"Q {area / 1e4:.0f} {c[0]:.0f} {c[1]:.0f} {c[2] + z:.0f} {100 * n[0]:.0f} {100 * n[1]:.0f} {100 * n[2]:.0f} {furos}", secao]
         area, x, y = _area(contorno)
         furos = [_area([q["p"] if isinstance(q, dict) else q for q in c.get("contorno", ())]) for c in d.get("cortes", ())
@@ -41,6 +46,53 @@ def marca(d: dict) -> list[str]:
     h = [s - m * r for r, s in zip(x, h)]
     n = math.hypot(*h) or 1.0
     return [" ".join(["B", *(f"{v:.0f}" for v in (*p, *q)), *(f"{round(100 * v / n)}" for v in h)]), secao]
+
+
+def chapa_de_aco(d: dict) -> bool:
+    return d.get("classe") == "ContourPlate" and str(d.get("perfil", "")).startswith("PL")
+
+
+def _da_chapa(d: dict) -> str:
+    """TK.5: a chapa de ligação é pequena. Área em cm², já com os cantos; centro e normal; e dos furos, quantos, o centro e o afastamento médio."""
+    p = cantos(d.get("contorno", ()))
+    n = np.array(_normal(p))
+    area, *c = _area_no_espaco(p, n)
+    furos = []
+    for q in d.get("cortes", ()):
+        pontos = [r["p"] if isinstance(r, dict) else r for r in q["contorno"]] if q.get("contorno") else [q[k] for k in ("inicio", "fim") if k in q]
+        if pontos:
+            f = np.mean(np.array(pontos, float), axis=0)
+            furos.append(f - ((f - c) @ n) * n)
+    m = np.mean(furos, axis=0) if furos else np.zeros(3)
+    longe = float(np.mean([np.linalg.norm(f - m) for f in furos])) if furos else 0.0
+    return " ".join(["S", f"{area / 100:.0f}", *(f"{v:.0f}" for v in (*c, *(100 * n))), str(len(furos)), *(f"{v:.0f}" for v in (*m, longe))])
+
+
+def cantos(contorno) -> list[np.ndarray]:
+    """Os vértices (mm), com os cantos chanfrados ou arredondados desenhados."""
+    p = [np.array(q["p"] if isinstance(q, dict) else q, float) for q in contorno]
+    saida = []
+    for k, q in enumerate(contorno):
+        q = q if isinstance(q, dict) else {}
+        antes, depois = p[k - 1] - p[k], p[(k + 1) % len(p)] - p[k]
+        a, b = (float(np.linalg.norm(w)) for w in (antes, depois))
+        x, y, tipo = float(q.get("x") or 0.0), float(q.get("y") or 0.0), str(q.get("chanfro") or "")
+        if min(a, b) < JUNTOS:
+            continue
+        if tipo == "CHAMFER_LINE" and x > 0:
+            saida += [p[k] + antes / a * min(x, a), p[k] + depois / b * min(y or x, b)]
+        elif tipo == "CHAMFER_ROUNDING" and x > 0:
+            meio = math.acos(max(-1.0, min(1.0, float(antes @ depois) / a / b))) / 2
+            recuo = min(x / math.tan(meio), a, b)
+            raio = recuo * math.tan(meio)
+            bissetriz = antes / a + depois / b
+            c = p[k] + bissetriz / np.linalg.norm(bissetriz) * raio / math.sin(meio)
+            i, j = p[k] + antes / a * recuo - c, p[k] + depois / b * recuo - c
+            abre = math.pi - 2 * meio
+            saida += [c + (math.sin((1 - s) * abre) * i + math.sin(s * abre) * j) / math.sin(abre) for s in np.linspace(0.0, 1.0, ARCO + 1)]
+        else:
+            saida.append(p[k])
+    return saida
 
 
 def _area(contorno) -> tuple[float, float, float]:
@@ -92,6 +144,6 @@ def iguais(a, b) -> bool:
         return False
     if p[0] == "B" and (p[7:] == ["0"] * 3 or q[7:] == ["0"] * 3):     # seção redonda: o envio não diz a altura
         p, q = p[:7], q[:7]
-    areas = (1, 6) if p[0] == "P" else (1,) if p[0] == "Q" else ()
+    areas = (1, 6) if p[0] == "P" else (1,) if p[0] in ("Q", "S") else ()
     return all(abs(float(u) - float(v)) <= (max(1.5, TOL_AREA * abs(float(u))) if k in areas else TOL)
                for k, (u, v) in enumerate(zip(p, q)) if k)

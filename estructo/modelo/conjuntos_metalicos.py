@@ -686,9 +686,8 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
     for k, t in enumerate(tercas, 1):
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
-            solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
             saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), _soma(t["p"], (p, g.n)), _soma(t["p"], (q, g.n)), v["perfil"], "Terça",
-                      (solta, solta), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
+                      (True, True), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
                       carga_variavel=round(v["variavel"] * t["planta"], 6), transpasses=transpasses, chapa_extremo=chapa)
     return saida
 

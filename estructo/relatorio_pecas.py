@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from html import escape
 
+from estructo.modelo import pecas_alveolares as pa
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.unidades import KN_POR_TF
 
@@ -16,8 +17,9 @@ def pagina(ctx) -> str:
     criterios = getattr(getattr(ctx, "projeto", None), "criterios", ()) or ()
     lista = pc.pecas(e, criterios)
     corpo = [f"<h1>{TITULO} — {escape(e.nome)}</h1>"]
-    if not lista:
-        return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga nem pilar pré-moldado.</p>")
+    paineis = pa.posicoes(e)
+    if not lista and not paineis:
+        return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar nem painel pré-moldado.</p>")
     corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.</p>")
     grupos = pc.grupos(lista)
     for elemento, titulo in ((pc.PILAR, "Pilares"), (pc.VIGA, "Vigas")):
@@ -27,11 +29,19 @@ def pagina(ctx) -> str:
         corpo.append(f"<h2>{titulo}</h2>")
         corpo.append(_tabela(["Fôrma", "Peças", "Nomes", "Seção (cm)", "Comprimento (m)", "Folgas (cm)" if elemento == pc.VIGA
                               else "Embutimento (cm)", "Volume (m³)", "Peso (tf)"], [_linha(g) for g in do_tipo], ALINHAR))
-    volume = sum(p.volume * p.quantidade for p in lista)
-    peso = sum(p.peso * p.quantidade for p in lista) / KN_POR_TF
-    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in lista)} peças em {len(grupos)} fôrmas, "
+    if paineis:
+        corpo.append("<h2>Painéis alveolares</h2>")
+        corpo.append(_tabela(["Posição", "Peças", "Lajes", "Seção", "Comprimento (m)", "Largura (cm)", "Volume (m³)", "Peso (tf)"],
+                             [_do_painel(p) for p in paineis], ALINHAR))
+        corpo.append("<h2>Painéis alveolares pela tabela do fabricante</h2>")
+        corpo.append(_tabela(["Posição", "Tabela", "Armação", "Laje mais desfavorável", "Vão (m)", "Sobrecarga (kgf/m²)", "Limite (kgf/m²)",
+                              "Situação"], [_da_tabela(p) for p in paineis], ALINHAR))
+    todas = [*lista, *paineis]
+    volume = sum(p.volume * p.quantidade for p in todas)
+    peso = sum(p.peso * p.quantidade for p in todas) / KN_POR_TF
+    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in todas)} peças em {len(grupos) + len(paineis)} fôrmas, "
                  f"{pc._numero(volume)} m³ de concreto e {pc._numero(peso)} tf.</p>")
-    avisos = pc.avisos(e, criterios, lista)
+    avisos = pc.avisos(e, criterios, lista) + pa.avisos(e, criterios)
     if avisos:
         corpo.append("<h2>Avisos</h2><ul>" + "".join(f"<li>{codigo}: {escape(m)}</li>" for codigo, m in avisos) + "</ul>")
     corpo.append(_notas("Comprimento da viga: distância entre as faces dos apoios menos a folga em cada ponta.",
@@ -49,6 +59,24 @@ def _linha(g) -> list[str]:
         meio = pc._numero(p.embutimento * 100, 0) if p.embutimento > pc.TOL else "—"
     return [escape(g.nome), str(g.quantidade), escape(", ".join(g.nomes)), ", ".join(secoes), pc._numero(p.comprimento),
             meio, pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
+
+
+def _do_painel(p) -> list[str]:
+    lajes = ", ".join(dict.fromkeys(laje for _pav, laje in p.lajes))
+    return [p.nome, str(p.quantidade), escape(lajes), escape(f"{p.secao.nome} {p.secao.fabricante}".strip()),
+            pc._numero(p.comprimento), pc._numero(p.largura * 100, 0) + ("" if p.inteiro else " (cortado)"),
+            pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
+
+
+def _da_tabela(p) -> list[str]:
+    laje, motivo, v = p.pior
+    nada = "—"
+    if motivo:
+        return [p.nome, escape(p.tabela or nada), escape(p.armacao or nada), escape(laje), nada, nada, nada, "NÃO VERIFICADO: " + escape(motivo)]
+    valores = [nada, nada] if v.motivo else [pa.kgf(v.sobrecarga), pa.kgf(v.limite) if v.limite is not None else nada]
+    situacao = f"NÃO VERIFICADO: {escape(v.motivo)}" if v.motivo else f"Atende, {100 * v.aproveitamento:.0f} %" if v.ok else \
+        "NÃO ATENDE" if v.limite is not None else f"NÃO ATENDE: a tabela vai até {pc._numero(v.vao_maximo)} m"
+    return [p.nome, escape(p.tabela), escape(p.armacao), escape(laje), pc._numero(v.vao), *valores, situacao]
 
 
 def _fora_dos_dentes(p) -> list:

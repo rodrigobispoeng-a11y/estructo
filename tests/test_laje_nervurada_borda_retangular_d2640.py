@@ -164,10 +164,11 @@ def _x_das_barras_em_y(lp, y):
 def test_furo_junto_da_viga_nao_perde_a_faixa(monkeypatch, x0, x1, y1, de, ate, md):
     """Furo que tira também a cubeta ao lado: a linha maciça entre a faixa e a 1ª nervura (x = 5,67) é outra barra, e a faixa junto da viga
     guarda o comprimento e o momento dela (antes ficava uma barra de 45 cm). Momentos com a mesa da viga pelo meio da barra: a D-2734, que a
-    corta no furo a 2,5 cm da face, muda a rigidez da viga e não é o que se confere aqui."""
+    corta no furo a 2,5 cm da face, muda a rigidez da viga e não é o que se confere aqui; a malha é a das células, a de antes da D-2934."""
     monkeypatch.setattr(op, "FURO_NERVURADA", (op.FURO_NERVURADA[0], [(x0, 7.0), (x1, 7.0), (x1, y1), (x0, y1)]))
     proj = op.projeto_lajes()
-    proj.criterios.append(Criterio("portico_mesa_ate_o_furo", 0.0, "edifício", proj.edificios[0].id))
+    proj.criterios += [Criterio(c, 0.0, "edifício", proj.edificios[0].id)
+                       for c in ("portico_mesa_ate_o_furo", "grelha_nervurada_bi_particao_furos")]
     lp = _lajes(proj)["L5"]
     borda = [n for d, n in _bordas(lp) if d == "y" and n.coord < 6]
     assert any(n.pontas == (de and pytest.approx(de), ate) and n.md == pytest.approx(md, rel=0.01) for n in borda)

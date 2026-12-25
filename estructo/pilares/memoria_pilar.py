@@ -185,7 +185,7 @@ def _minimo_da_peca(la, opcoes) -> str:
 def _origem(porque: str, minimo: str = MINIMO) -> str:
     """A origem da seção para o memorial: as contas internas do motor (em kN) saem do texto."""
     if porque.startswith("envoltória mínima"):
-        return f"envoltória mínima de 1ª ordem, {minimo} (11.3.3.4.3)"
+        return f"envoltória mínima, {minimo}, com a 2ª ordem quando λ ≥ λ1 (11.3.3.4.3 e 15.3.2)"
     return me.limpar(porque).replace("(D-226)", "").strip()
 
 

@@ -115,6 +115,7 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
                     maximo=90.0, casas=0, obrigatorio=False),
         Propriedade("altura_fundacao", "Altura da fundação", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                     minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
+        *_calice(edificio),
         Propriedade("rebaixo_base", "Rebaixo da base", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1),
         Propriedade("desnivel_topo", "Desnível do topo", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1,
                     ajuda=AJUDA_DESNIVEL, figura="desnivel"),
@@ -141,6 +142,22 @@ def _moldada_no_local(edificio) -> tuple:
     return (Propriedade("moldada_no_local", "Moldada no local", "Modelo", ESCOLHA, opcoes=SIM_NAO,
                         ajuda="No edifício pré-moldado, vigas e pilares são peças de fábrica. A peça moldada no local fica "
                               "fora da lista, dos avisos e das pranchas de peças pré-moldadas."),)
+
+
+def _calice(edificio) -> tuple:
+    """PRE.14: o cálice do pilar pré-moldado; o comprimento embutido é a «Altura da fundação»."""
+    from estructo.concreto.calice import INTERFACES
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    if edificio is None or not e_pre_moldado(edificio):
+        return ()
+    return (Propriedade("calice_interface", "Cálice: interface", "Detalhamento", ESCOLHA,
+                        opcoes=(("Conforme os critérios", ""), *_opcoes(INTERFACES)),
+                        ajuda="Superfície do furo e do pilar no trecho embutido. <b>Rugosa:</b> 3 mm a cada 3 cm. <b>Com chaves:</b> "
+                              "1 cm a cada 5 cm."),
+            Propriedade("calice_parede", "Cálice: parede", "Detalhamento", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                        minimo_inclusivo=False, casas=1, obrigatorio=False,
+                        ajuda="Espessura da parede do colarinho. Em branco, a dos critérios. O colarinho sobe do topo do bloco ou da "
+                              "sapata até o nível da planta (o desnível do topo da fundação)."))
 
 
 _G_PECA = "Peça pré-moldada"

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.concreto.consolo import lb_detalhe
+from estructo.concreto.pino_consolo import PERNA
 from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
 from estructo.desenho import ferros, tabela_aco
@@ -72,7 +73,18 @@ def itens(r) -> list[Item]:
     lista += _agrupar("estribo", r.phi_transv, estribos)
     (_x0, _y0), (_x1, y1), (_x2, y2) = construtiva(r)
     incl, frente = _cm(math.dist((_x0, _y0), (_x1, y1))), _cm(y2 - y1)
-    return lista + [Item("construtiva", PHI_CONSTRUTIVA, 2, incl + frente, (incl, frente))]
+    lista.append(Item("construtiva", PHI_CONSTRUTIVA, 2, incl + frente, (incl, frente)))
+    if d.pino is not None:                                 # sempre por último, para as outras não mudarem de número
+        reta, perna = _cm(embutimento(r) + d.pino.altura), _cm(PERNA)
+        lista.append(Item("pino", d.pino.phi, 1, reta + perna, (reta, perna)))
+    return lista
+
+
+def embutimento(r) -> float:
+    """Do topo do consolo à dobra do pino (m), por cima do estribo, em centímetros inteiros (D-2976)."""
+    d = r.dados
+    base = d.h_misula * d.pino.x / d.comprimento
+    return math.floor(100 * (d.h - base - d.cobrimento - r.phi_transv / 1000.0) + 1e-6) / 100.0
 
 
 def construtiva(r) -> tuple[tuple[float, float], ...]:
@@ -151,6 +163,8 @@ def documento(r, vezes: int = 1) -> dd.DocumentoDesenho:
     base = _elevacao(f, r)
     base = _tirante(f, r, pos, base - 0.9)
     base = _costura(f, pos, base - 0.9)
+    if pos[-1][1].peca == "pino":
+        base = _pino(f, pos[-1:], r.n % 2 == 1, base - 0.9)
     d = r.dados
     # as colunas da referência (6,0 e 10,6 cm da face esquerda do pilar); a peça grande empurra a coluna seguinte
     ponta_n2 = 0.6 + _e(pos[0][1].medidas[0] / 100.0) + 0.3 + 2.6
@@ -215,13 +229,21 @@ def _elevacao(f: _Folha, r) -> float:
             f.linha(vd.N_ELEVACAO, P(x, d.h - c), P(x, d.h - c - alt))
     with f.no_conjunto(marca("construtiva")):
         f.poli(vd.N_ELEVACAO, [P(*q) for q in construtiva(r)])
+    acima = 0.0
+    if d.pino is not None:
+        q, xp = d.pino, d.pino.x
+        acima, fundo = _e(q.altura), d.h - embutimento(r)
+        with f.no_conjunto(marca("pino")):
+            f.poli(vd.N_ELEVACAO, [P(xp, d.h + q.altura), P(xp, fundo), P(xp - PERNA, fundo)])
+        f.cota_em(P(xp, d.h), P(xp, d.h + q.altura), (1.0, 0.0), texto_bitola(100 * q.altura), _e(d.comprimento - xp) + 0.75)
+        f.cota_em(P(0.0, d.h + q.altura), P(xp, d.h + q.altura), (0.0, 1.0), texto_bitola(100 * xp), 0.45, "a")
     if d.almofada is not None:
         a, esp = d.almofada.a / 2, max(_e(d.almofada.altura), 0.06)
         x0, y0 = P(d.a - a, d.h)
         f.poli(vd.N_TEXTOS, [(x0, y0), (x0 + _e(2 * a), y0), (x0 + _e(2 * a), y0 + esp), (x0, y0 + esp)], fechada=True)
         f.marca_deitada(p * 0.35, _e(d.h) + 1.35, "B", False)
         f.marca_deitada(p + 0.75, _e(d.h) + 1.35, "B", True)
-    f.marca_do_corte(p + 0.15, _e(d.h) + 0.3, "A", True)
+    f.marca_do_corte(p + 0.15, _e(d.h) + 0.3 + (acima + 0.9 if acima else 0.0), "A", True)
     f.marca_do_corte(p + 0.15, -0.3, "A", False)
     # cotas: alturas à direita, pilar e comprimento encadeados embaixo
     x = p + _e(d.comprimento)
@@ -278,6 +300,21 @@ def _costura(f: _Folha, pos, y_topo: float) -> float:
     return f.chamadas(lacos, 0.0, y - u - 0.4)
 
 
+def _pino(f: _Folha, pos, no_meio: bool, y_topo: float) -> float:
+    """A barra em L do pino, com a dobra embaixo, para dentro do pilar. `no_meio`: há uma barra do tirante no caminho dele."""
+    (n, item), = pos
+    reta, perna = (_e(v / 100.0) for v in item.medidas)
+    y = y_topo - reta
+    with f.no_conjunto(f"N{n}"):
+        f.poli(vd.N_ELEVACAO, [(0.6 + perna, y_topo), (0.6 + perna, y), (0.6, y)])
+        f.ao_centro(vd.N_TEXTOS_ARMACAO, str(item.medidas[0]), (0.5 + perna, y + reta / 2), graus=90.0)
+        f.ao_centro(vd.N_TEXTOS_ARMACAO, str(item.medidas[1]), (0.6 + perna / 2, y + 0.06))
+        f.texto(vd.N_TEXTOS_ARMACAO, "(pino)", (0.6 + perna + 0.2, y_topo - 0.3), pd.T)
+        if no_meio:
+            f.texto(vd.N_TEXTOS_ARMACAO, "afastar o N1 do meio", (0.6 + perna + 0.2, y_topo - 0.3 - PASSO), pd.T)
+    return f.chamadas(pos, 0.0, y - 0.5)
+
+
 def _titulo_corte(f: _Folha, letra: str, x: float, topo: float) -> None:
     f.texto(vd.N_TEXTOS, f"Corte {letra}-{letra}", (x, topo + 0.75), vd.T_CORTE)
     f.texto(vd.N_TEXTOS, f"Esc. 1:{ESCALA}", (x, topo + 0.35), pd.T)
@@ -323,7 +360,8 @@ def _corte_a(f: _Folha, r, pos, x0: float) -> None:
         if n in chamado:
             pontos.pop()
         chamado.add(n)
-    ultimo = pos[-1][0]
+    construtivas = [(n, i) for n, i in pos if i.peca == "construtiva"]
+    (ultimo, item), = construtivas
     lado = folga + r.phi_transv / 1000.0 + PHI_CONSTRUTIVA / 2000.0
     barra(ultimo, [lado, d.b - lado], baixo + r.phi_transv / 1000.0 + PHI_CONSTRUTIVA / 2000.0)
     y_txt = math.inf
@@ -352,7 +390,6 @@ def _corte_a(f: _Folha, r, pos, x0: float) -> None:
     eixo = construtiva(r)
     (xa, ya), (xb, yb), (xc, yc) = [(f.sec(q[0] - eixo[0][0]), f.sec(q[1] - eixo[0][1])) for q in eixo]
     y_pe = y - 0.7 - yc
-    item = pos[-1][1]
     giro = math.degrees(math.atan2(yb - ya, xb - xa))
     with f.no_conjunto(f"N{ultimo}"):
         f.poli(vd.N_ELEVACAO, [(x + xa, y_pe + ya), (x + xb, y_pe + yb), (x + xc, y_pe + yc)])
@@ -360,7 +397,7 @@ def _corte_a(f: _Folha, r, pos, x0: float) -> None:
         f.ao_centro(vd.N_TEXTOS_ARMACAO, str(item.medidas[0]),
                     (x + xb / 2 - 0.1 * math.sin(g), y_pe + yb / 2 + 0.1 * math.cos(g)), graus=giro)
         f.ao_centro(vd.N_TEXTOS_ARMACAO, str(item.medidas[1]), (x + xb + 0.3, y_pe + (yb + yc) / 2), graus=90.0)
-    f.chamadas(pos[-1:], x, y_pe - 0.5)
+    f.chamadas(construtivas, x, y_pe - 0.5)
 
 
 def _corte_b(f: _Folha, r, x0: float) -> None:

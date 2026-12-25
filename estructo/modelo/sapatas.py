@@ -93,6 +93,16 @@ def caixas_das_vigas_de_rigidez(sapata) -> list[tuple[float, float, float, float
     return saida
 
 
+def forma_das_vigas_de_rigidez(sapata) -> float:
+    """m²: as faces verticais delas acima da sapata, por camadas de mesma planta; o cruzamento não leva fôrma por dentro."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    caixas = caixas_das_vigas_de_rigidez(sapata)
+    niveis = sorted({round(z, 9) for c in caixas for z in c[4:]})
+    return sum(unary_union([box(u0, v0, u1, v1) for u0, u1, v0, v1, z0, z1 in caixas if z0 < (a + b) / 2.0 < z1]).length * (b - a)
+               for a, b in zip(niveis, niveis[1:]))
+
+
 def _validar_corrida(sapata, base, nome, contorno) -> list:
     """Corrida sob parede (sem pilares, carga linear positiva) ou sob pilar-parede (um pilar, a carga do pórtico); a
     parede (largura bw, centrada no y local) dentro da base."""

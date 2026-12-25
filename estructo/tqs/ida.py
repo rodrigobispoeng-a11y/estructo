@@ -913,7 +913,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "folga": _cm(s.folga),
                       "base": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       # D-2943: a sapata de altura constante tem o topo igual à base (OBRA-10: «220 × 220 … 220 × 220»);
-                      # com o topo do pilar + colarinho num lado só (220 × 214,54), o FXEXTME parava
+                      # a parada do FXEXTME nela era o rebaixo de 70 cm, liberado na montagem (D-3030)
                       "topo": ([_cm(bx1 - bx0), _cm(by1 - by0)] if s.altura_borda >= s.altura - 1e-9 else
                                [_cm(px1 - px0 + 2 * s.folga), _cm(py1 - py0 + 2 * s.folga)]),
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],

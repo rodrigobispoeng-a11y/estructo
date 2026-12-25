@@ -1,0 +1,68 @@
+## MET. Perfis metálicos laminados, soldados e formados a frio (pedido do Eng. Rodrigo, 25/12/2026: «Implemente o dimensionamento de perfis metálicos, ligações com análises por MEF igual ao idea statica ou cype connect»)
+
+Levantamento, normas, comparação com outros programas e fontes: `docs/analise/PERFIS-METALICOS-ESCOPO.md`. Dúvidas D-3040..3049.
+A ordem abaixo é a de trabalho; os blocos C e D podem andar em paralelo com o B. Regras da frente: cálculo só com oráculo
+independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela e prancha com ok visual; edifício de concreto não muda.
+
+- [x] MET.0 Começar agora: ordem do Eng. Rodrigo de 25/12/2026, que substitui a de 09/11/2026
+
+**A. Base (sem tela)**
+
+- [x] MET.1 Ficha da NBR 8800:2024 por item (`docs/normas/ficha-8800-2024.md`), com o que mudou da de 2008; falta conferir com a correção de 2025
+  (D-3040). A ficha da NBR 14762:2010 vai com a MET.7
+- [x] MET.2 Propriedades da seção (`estructo/aco/secoes.py`): áreas, inércias, módulos elástico e plástico, torção, empenamento e centro de
+  cisalhamento, para I, U, Ue, L, T e tubos, e de qualquer linha média aberta (`parede_fina.py`), que atende Z e cartola; catálogos de
+  soldados CS, CVS e VS e de tubos (D-3043). 85 perfis W e HP conferidos com o catálogo do TQS
+
+**B. Laminados e soldados, barra isolada (NBR 8800)**
+
+- [x] MET.3 Tração, compressão com flambagem por flexão, torção e flexo-torção, e largura efetiva (5.2, 5.3)
+- [x] MET.4 Flexão com flambagem lateral, da mesa e da alma, cortante e esforços combinados (5.4, 5.5, Anexos D e E); a flecha (Anexo B) entra com
+  a barra carregada da MET.5
+- [x] MET.4b I de mesas diferentes, T e dupla cantoneira fletidos (D.2.3, D.2.4, D.2.8), barra composta de duas cantoneiras (5.3.6) e torção em
+  tubos (5.5.2), em `aco/monossimetricas.py` (D-3046)
+- [ ] MET.4c Dupla cantoneira e cantoneira na calculadora «Perfil metálico», com as ligações intermediárias
+- [ ] MET.5 Calculadora «Perfil metálico»: barra com vão, apoios, travamentos e cargas; aproveitamento por verificação com a conta aberta; botão que
+  acha o perfil mais leve; esquema 3D; memória em PDF. Pronto com ok visual
+- [ ] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024 (notebook), com tolerância aprovada antes `[validação]`
+
+**C. Formados a frio (NBR 14762)**
+
+- [x] MET.7 Força e momento críticos local, distorcional e global por faixas finitas, conferidos com os casos publicados do CUFSM
+- [ ] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
+- [ ] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente. Pronto com ok visual
+
+**D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
+
+- [ ] MET.10 Resistência de parafuso, solda, furo, rasgamento e chumbador pela NBR 8800 (5.7, 6 e 6.7), que verifica o que a análise entrega;
+  parafuso autoatarraxante (14762, 10.5)
+- [ ] MET.11 Casca elastoplástica em camadas no `estructo/mef/`, com escoamento de von Mises e patamar quase plano. Pronto com placa e viga até o
+  colapso plástico, contra a solução exata
+- [ ] MET.12 Parafuso (tração, corte e contato no furo), solda e contato entre chapas; protensão e atrito depois. Pronto com emenda, T e efeito de
+  alavanca contra a conta da norma
+- [ ] MET.13 Calculadora «Ligação metálica»: barras que chegam ao nó, chapas, cortes, parafusos e soldas; malha automática; tensões e deformação
+  plástica em cores; tabela por chapa, parafuso e solda; memória em PDF. Pronto com ok visual
+- [ ] MET.14 Modelos prontos: chapa de topo, cantoneira de alma, chapa simples, emenda, nó de treliça com chapa e placa de base sobre concreto
+- [ ] MET.15 Rigidez da ligação (momento × rotação, classe e valor para o pórtico) e flambagem das chapas
+
+**E. Cobertura metálica sobre o edifício**
+
+- [ ] MET.16 Vento em cobertura pela NBR 6123:2023: pressão externa, interna e sucção local
+- [ ] MET.17 Treliça de cobertura (N.7) com cargas das terças, esforços e verificação das barras; troca do perfil direto no resultado
+- [ ] MET.18 Terças e contraventamentos no modelo; reações da cobertura nos pilares do pórtico de concreto
+
+**F. Edifício metálico (referência de uso: CYPE 3D)**
+
+- [ ] MET.19 ADR do edifício com concreto e aço: deslocabilidade, força nocional, rigidez reduzida e γz `[validação]`
+- [ ] MET.20a Tipo de estrutura «Metálica» nos Dados do edifício: só as ferramentas de estrutura metálica habilitadas (pedido do Eng. Rodrigo,
+  25/12/2026; o que fica ligado está no escopo, seção 3.2). Pronto com ok visual
+- [ ] MET.20b Viga e pilar com perfil do catálogo no modelador, no 3D e no IFC; aço no pórtico e na grelha
+- [ ] MET.21 Verificação no processamento global, aproveitamento em cores na planta e no 3D, relatório; importar e enviar ao TQS
+
+**G. Pranchas**
+
+- [ ] MET.22 Planta da estrutura metálica, elevação da treliça, detalhes das ligações e lista de material em kg, na emissão. Pronto com ok visual
+
+**H. Segunda entrega**
+
+- [ ] MET.23 Vigas, pilares e lajes mistos (Anexos L, M e N); incêndio (NBR 14323); vibração de piso (Anexo I); fadiga (Anexo H)

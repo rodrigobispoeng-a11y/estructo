@@ -344,6 +344,9 @@ def preparar(modelo) -> None:
     casos e apara o mapa na `margem`. Perto das fundações a malha é a de sempre, mais as linhas do retângulo delas."""
     _casos(modelo, None, None)                                      # os erros de sempre
     todos = _guardado(modelo, PREPARADOS, lambda: _Recalques(modelo, [(c.nome, m) for m in modelo.modelos for c in de_servico(modelo)]))
+    for chave, r in list(modelo._guardados.items()):                # os de quem perguntou antes (avisos, recalque das sapatas em malha): sem as
+        if chave[0] == "recalques" and r.linhas is None and set(r.casos) <= set(todos.casos):   # `linhas`, cada folga refaria o mapa
+            modelo._guardados[chave] = todos.so([todos.casos.index(c) for c in r.casos])
 
     def terreno():
         fora = np.array(LONGE) - MARGEM

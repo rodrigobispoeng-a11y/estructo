@@ -14,6 +14,7 @@ da base dos critérios quando se pede (`sapatas=True`, a janela da interação) 
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, replace
 
@@ -152,7 +153,7 @@ class ModeloConjunto:
         return self._guardados[chave]
 
     def deslocamentos(self, bloco: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
-        """Os seis do nó do bloco na combinação (m e rad), com o peso dele; no bloco flexível, também o peso (`Subestrutura.estado`)."""
+        """Os seis de cada nó do bloco na combinação (m e rad), com o peso dele; no bloco flexível, também o peso (`Subestrutura.estado`)."""
         casos = self._fundacoes[modelo][bloco][1]
         c = self._combinacao(combinacao)
         return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos.get(PESO_DO_BLOCO, 0.0)
@@ -197,8 +198,10 @@ class ModeloConjunto:
         return next(e for e in (*self.elementos, *self.tubuloes, *self.sapatas_no_solo) if e.id == ident)
 
     def recalque_em(self, bloco: str, ponto, combinacao: str, modelo: str = mbl.MINIMO) -> float:
-        """Recalque (m) no `ponto` (x, y), em m no edifício, do bloco rígido ou de um pilar do flexível, todos presos ao nó."""
-        no, u = self._fundacoes[modelo][bloco][0].subestrutura.no, self.deslocamentos(bloco, combinacao, modelo)
+        """Recalque (m) no `ponto` (x, y), em m no edifício, do bloco rígido ou de um pilar do flexível, pelo nó mais próximo do ponto."""
+        nos, u = self._fundacoes[modelo][bloco][0].subestrutura.nos, self.deslocamentos(bloco, combinacao, modelo)
+        i = min(range(len(nos)), key=lambda k: math.dist(nos[k][:2], ponto[:2]))
+        no, u = nos[i], u[6 * i:6 * i + 6]
         w = float(-u[2] - (ponto[1] - no[1]) * u[3] + (ponto[0] - no[0]) * u[4])
         return w + float(self._do_peso(bloco, combinacao, modelo)[0]) if bloco in self._dados_tubuloes else w
 

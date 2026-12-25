@@ -115,24 +115,36 @@ def test_capa_a_mais_entra_na_sobrecarga():
 
 
 def test_parede_atravessada_no_meio():
-    """2 kN/m no meio do vão: P = 2 × 1,22 (o painel e 1 cm de cada junta); a uniforme de mesmo momento é 2P/l por metro de largura."""
+    """2 kN/m no meio do vão: P = 2 × 1,20 em cada painel; a uniforme de mesmo momento é 2P/l por metro de largura. Com todos carregados,
+    ninguém fica com menos que o dele (D-3085); os do meio recebem um pouco mais, pela soma das figuras da norma."""
     def parede(pav):
         pav.lajes[0].cargas_lineares = [CargaLinearLaje([(0.15, 2.5), (6.85, 2.5)], valor=2.0)]
     _p, e, pav = com_tabela("pesada", antes=parede)
-    assert verificada(e, pav).paineis[2].sobrecarga == pytest.approx(4.0 + 2 * 2.44 / VAO / 1.20, rel=1e-4)
+    propria = 2 * 2.4 / VAO / 1.20
+    v = verificada(e, pav).paineis
+    assert v[0].sobrecarga == pytest.approx(no_recorte(4.0 + propria, 1.20, 1.14), rel=1e-4)
+    assert v[4].concentradas == pytest.approx(propria, rel=0.01) and all(propria < p.concentradas < 1.15 * propria for p in v[1:4])
 
 
-def test_parede_ao_longo_da_junta_pesa_nos_dois():
+def test_parede_ao_longo_da_junta():
     """Junta em x = 4,45: 2 kN/m em 4,70 m de painel livre, centrados no vão de 4,85 m. R = 4,7; M = 4,7 × 2,425 − 2 × 2,35²/2;
-    a cortante manda: 2R/l = 1,938 contra 8M/l² = 1,998: vale a flexão."""
+    a cortante manda: 2R/l = 1,938 contra 8M/l² = 1,998: vale a flexão. Metade para o segundo painel e metade para o terceiro, cada uma
+    repartida pela Figura 25 da NBR 14861 no vão de 4,85 m (0,425 entre 4 e 6 m), a 2,40 m da lateral: 0,8 do centro e 0,2 da lateral."""
     def parede(pav):
         pav.lajes[0].cargas_lineares = [CargaLinearLaje([(4.45, 0.15), (4.45, 4.85)], valor=2.0)]
     _p, e, pav = com_tabela("pesada", antes=parede)
     v = verificada(e, pav).paineis
     momento = 4.7 * VAO / 2 - 2 * 2.35 ** 2 / 2
-    esperado = 4.0 + 8 * momento / VAO ** 2 / 1.20
-    assert [p.sobrecarga for p in v[:4]] == [pytest.approx(no_recorte(4.0, 1.20, 1.14)), pytest.approx(esperado, rel=1e-3), pytest.approx(esperado, rel=1e-3),
-                                            pytest.approx(4.0)]
+    inteira = 8 * momento / VAO ** 2 / 1.20
+    centro, lateral = (26.965, 21.4, 14.1675), (46.225, 25.0, 13.635, 8.2275, 6.2875)
+    carregado = 0.8 * centro[0] + 0.2 * lateral[0]
+    um, dois = 0.8 * centro[1] + 0.2 * lateral[1], 0.8 * centro[2] + 0.2 * lateral[2]                      # do lado de dentro
+    tres, quatro = 0.2 * lateral[3], 0.2 * lateral[4]
+    do_2 = [0.8 * centro[1], carregado, um, dois, tres, quatro * 0.7 / 1.2]
+    do_3 = [0.8 * centro[2], 0.8 * centro[1], carregado, um, dois, tres * 0.7 / 1.2]
+    esperado = [inteira * (a / sum(do_2) + b / sum(do_3)) / 2 for a, b in zip(do_2, do_3)]
+    assert [p.concentradas for p in v[:5]] == [pytest.approx(x, rel=1e-3) for x in esperado[:5]]
+    assert v[5].concentradas == pytest.approx(esperado[5] * 1.2 / 0.7, rel=1e-3)
 
 
 def test_carga_equivalente():

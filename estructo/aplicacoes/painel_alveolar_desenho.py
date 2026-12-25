@@ -148,6 +148,8 @@ def _da_tabela(posicao) -> list[str]:
         return [*notas, f"PAINEL NÃO VERIFICADO na {laje}: {v.motivo}."]
     if not v.ok:
         return [*notas, f"PAINEL NÃO ATENDE na {laje}: {pal.texto_da_falta(v)}."]
+    if any(x is not None and x.concentradas > 0 for _l, _m, x in posicao.verificacoes):
+        notas.append("Parede ou carga concentrada no piso: conferir com o fabricante a punção e a chave entre os painéis.")
     if posicao.secao.largura - posicao.largura > 1e-3:
         notas.append("Conferir com o fabricante os fios que ficam no painel cortado.")
     return [*notas, f"Verificado pela tabela: {pal.kgf(v.sobrecarga)} de {pal.kgf(v.limite)} kgf/m² no vão de {pc._numero(v.vao)} m "

@@ -330,9 +330,9 @@ class PaginaModelagem(Pagina):
         self.deformacao = QCheckBox("Estado plano de deformação")
         self.deformacao.setToolTip("Peça longa com seção e carga constantes (galeria, túnel, barragem, muro)")
         self.cortante = QCheckBox("Deformação por cortante nas barras")
-        self.medios = QCheckBox("Cortante das placas pelos momentos médios")
+        self.medios = QCheckBox("Cortante das placas pelos valores médios nos nós")
         self.medios.setToolTip("Desligado: V13 e V23 por elemento, como no SAP2000. Ligado: mais perto do valor exato junto da borda "
-                               "apoiada, onde o do SAP2000 fica até 12 % abaixo")
+                               "apoiada, onde o do SAP2000 fica até 12 % abaixo na placa fina")
         self.p_delta = QCheckBox("Segunda ordem (P-Δ) nas combinações")
         self.p_delta.setToolTip("O equilíbrio na posição deslocada, com a força normal de cada combinação. A redução de rigidez pela fissuração "
                                 "(NBR 6118, 15.7.3) fica por conta do módulo E dos materiais")
@@ -491,7 +491,8 @@ class PaginaVinculos(Pagina):
         self.kv = campo("peso_especifico", 0.0, 1, 0.0)
         self.coluna.addWidget(secao_formulario("Apoio elástico de áreas e faces", "≋", (
             ("Coeficiente", self.kv), (None, botao("Aplicar à seleção", "mef_mola_area", "Base elástica de Winkler na normal das áreas e das "
-                                                   "faces de sólido escolhidas (0 tira)", self._aplicar_kv)))))
+                                                   "faces de sólido escolhidas (0 tira). As molas ficam nos nós, como no SAP2000: "
+                                                   "use ao menos 8 elementos na largura da base", self._aplicar_kv)))))
         self.lista = QTableWidget(0, 3)
         self.lista.setHorizontalHeaderLabels(("De", "Até", "Presos"))
         self.lista.verticalHeader().setVisible(False)

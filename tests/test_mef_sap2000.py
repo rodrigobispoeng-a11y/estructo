@@ -55,3 +55,6 @@ def test_momento_em_segunda_ordem_no_meio_do_trecho():
     s, d = r.diagrama(v.id, "U")
     exato = 5.0 / k ** 2 * (np.cos(k * (s - 2.0)) / np.cos(k * 2.0) - 1)
     assert np.abs(np.abs(d["My"]) - exato).max() <= 1e-3 * exato.max()
+    m.p_delta = False
+    primeira = an.calcular(m, r.malha).diagrama(v.id, "Q")[1]["My"]
+    assert np.allclose(r.diagrama(v.id, "Q")[1]["My"], primeira, rtol=0, atol=1e-9 * exato.max())      # o caso isolado não muda

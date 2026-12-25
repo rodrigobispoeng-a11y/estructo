@@ -215,16 +215,18 @@ class Resultado:
         f, q, dq = ((v[trechos] @ fat)[:, :, None] for v in (self.trecho_f, self.trecho_q, self.trecho_dq))
         x = x[:, :, None]
         r = x / L
+        propria = fat[len(self.casos):].any(axis=0)            # os casos isolados seguem em primeira ordem
         saida = {}
         for e, sinal, giro, a, inercia in (("My", 1.0, 4, 2, "iy"), ("Mz", -1.0, 5, 1, "iz")):
             qa, d = q[:, a], dq[:, a]
             m = sinal * f[:, giro] + f[:, a] * x + qa * x ** 2 / 2 + d / L * x ** 3 / 6
-            if self.proprias:
+            if propria.any():
                 mi, mj = sinal * f[:, giro], -sinal * f[:, 6 + giro]
                 normal = (f[:, 6] - f[:, 0]) / 2
                 corda = -r * (1 - r) / 6 * (mi * (2 - r) + mj * (1 + r)) * L ** 2
                 carga = (qa / 24 * (r ** 4 - 2 * r ** 3 + r) + d / 360 * (3 * r ** 5 - 10 * r ** 3 + 7 * r)) * L ** 4
-                m = m + r * (mj - mi - f[:, a] * L - qa * L ** 2 / 2 - d * L ** 2 / 6) + normal * (corda + carga) / self._ei(trechos, inercia)
+                fim = mj - mi - f[:, a] * L - qa * L ** 2 / 2 - d * L ** 2 / 6
+                m = m + propria * (r * fim + normal * (corda + carga) / self._ei(trechos, inercia))
             saida[e] = m
         return saida
 

@@ -692,7 +692,7 @@ FRACOES_CHAMADA_REGIAO = (0.5, 0.6, 0.4, 0.7, 0.3, 0.75, 0.25, 0.8, 0.2) + tuple
                                                                                       0.7, 0.75, 0.8))
 
 
-def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
+def _posicionar_chamadas_das_regioes(objetos, escala: int, contornos=()) -> None:
     """Fatia 8 (D-502): a chamada (em duas linhas) e o comprimento das barras das regiões maciças vão para o ponto do
     trecho reto com menos colisões (textos de outros ferros, anotações como o nome da laje, linhas de ferro, de faixa
     e de forma), do meio para as pontas (regra do Eng. Rodrigo: texto nunca sobre linha nem sobre outro texto)."""
@@ -835,7 +835,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                 f.alinhamento_chamada_externa = 0.0 if para_cima else 1.0
     _chamada_do_u_com_a_barra_que_cruza(objetos, regioes, escala, caixas, linhas_fixas, caixas_de)
     _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fixas, caixas_de)
-    _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas)
+    _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas,
+                              contornos)
 
 
 def _reta_do_ferro(f):
@@ -1027,11 +1028,13 @@ def _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fix
         f.recuo_texto_faixa_mm = melhor[1]
 
 
-def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_de, caixa, fixas=()) -> None:
+def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_de, caixa, fixas=(), contornos=()) -> None:
     """D-502: o nome da laje e a espessura («L1», «h=26», nível do nome) que ficam sob a chamada de uma barra da região
     maciça vão para o ponto livre mais perto (sem texto nem linha por baixo, nem cubeta), em passos de 5 cm. L.10n4
-    (D-503): também quando caem sobre outro texto (o nome do pilar no capitel) ou sobre uma linha de forma (`fixas`)."""
+    (D-503): também quando caem sobre outro texto (o nome do pilar no capitel) ou sobre uma linha de forma (`fixas`). O
+    nome que está dentro do contorno da laje (`contornos`) não sai dele: sem lugar livre ali, fica onde está."""
     from estructo.desenho import ferro_desenho as fd
+    from estructo.geometria import poligonos as pg
     mm = escala / 1000.0
     nomes = [o for o in objetos if o.anotacao is not None and o.nivel == N_NOME]
     if not nomes:
@@ -1063,19 +1066,25 @@ def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_d
                    for b in bx):
             continue
         af = fd.AFASTAMENTO_TEXTO_LAJE_MM * mm                  # textos afastados das linhas (22/11)
-        melhor = _posicao_livre_mais_perto(bx, ocupado, lin, af, bate)
+        todo = (min(b[0] for b in bx), min(b[1] for b in bx), max(b[2] for b in bx), max(b[3] for b in bx))
+        meio = ((todo[0] + todo[2]) / 2, (todo[1] + todo[3]) / 2)
+        donos = [c for c in contornos if pg.ponto_no_poligono(meio, c) != pg.FORA]
+
+        def dentro(dx, dy, todo=todo, donos=donos):
+            return not donos or any(_cabe_no_contorno((todo[0] + dx, todo[1] + dy, todo[2] + dx, todo[3] + dy), c) for c in donos)
+        melhor = _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, dentro=dentro)
         if melhor is None:
             continue
         for g in grupo:
             g.anotacao.pontos = [(p[0] + melhor[1], p[1] + melhor[2]) for p in g.anotacao.pontos]
 
 
-def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05):
+def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05, dentro=None):
     """D-502: o deslocamento (d, dx, dy) da grade de 41 × 41 passos que deixa as caixas `bx` (afastadas `af`) livres de
     `ocupado` e das linhas `lin`, o de menor distância (empate: o primeiro na varredura i, j); None sem posição livre.
     PG.17: as posições em ordem de distância (empate na ordem da varredura), parando na primeira livre: é a mesma que a
     varredura completa escolhia. Só as caixas e linhas que tocam a janela de busca entram no teste (as outras não
-    cortam nenhuma posição)."""
+    cortam nenhuma posição). `dentro(dx, dy)`: se a posição serve (o nome no contorno da laje)."""
     candidatos = sorted(((math.hypot(i * passo, j * passo), k, i * passo, j * passo)
                          for k, (i, j) in enumerate((i, j) for i in range(-20, 21) for j in range(-20, 21))))
     folga = 20 * passo + af + 1e-6                              # a janela, com folga de arredondamento
@@ -1087,6 +1096,8 @@ def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05):
     for d, _k, dx, dy in candidatos:
         rs = [(b[0] + dx - af, b[1] + dy - af, b[2] + dx + af, b[3] + dy + af) for b in bx]
         if any(bate(r, ocup_j) or any(_seg_no_retangulo(s_[0], s_[1], r) for s_ in lin_j) for r in rs):
+            continue
+        if dentro is not None and not dentro(dx, dy):
             continue
         return (d, dx, dy)
     return None
@@ -1214,7 +1225,9 @@ def _chave_marca(pos) -> tuple:
     trechos, ret = tuple(pos.trechos), tuple(getattr(pos, "retornos", (0, 0)))
     if _u_do_furo(pos) and ret[1] and not ret[0]:
         trechos, ret = trechos[::-1], ret[::-1]
-    return (pos.face, pos.bitola, trechos, ret)
+    # VI.10e5 (D-2914): as barras de comprimento variável só dividem a marca com as mesmas barras
+    varia = tuple(tuple(round(b - a, 2) for _t, a, b in f.barras) for f in pos.faixas if getattr(f, "variavel", False) and f.barras)
+    return (pos.face, pos.bitola, trechos, ret, *varia)
 
 
 def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
@@ -1789,6 +1802,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
+    f.comprimento_variavel = bool(getattr(faixa, "variavel", False))     # D-2914: C=VAR
     f.faixa_da_regiao = bool(getattr(faixa, "regiao", ()))     # D-2468: várias faixas lado a lado na mesma viga
     if getattr(faixa, "obliqua", False):
         f.faixa_obliqua = True        # TR.2b: os ajustes finais movem a faixa ao longo da barra (`_faixa_cruzando_em`)
@@ -1979,6 +1993,27 @@ def _ferro_do_furo(f, faixa, pos, d: str) -> None:
     fora_acima = (faixa.lado_do_furo > 0) if d == "x" else (faixa.lado_do_furo < 0)
     f.chamada_abaixo_mm = (-fd.AFASTAMENTO_TEXTO_LAJE_MM if fora_acima
                            else fd.AFASTAMENTO_TEXTO_LAJE_MM + fd._altura("texto.corrente"))
+
+
+def _pontas_na_posicao(objetos, das_barras: dict) -> None:
+    """D-2914: na faixa de comprimento variável, a barra desenhada vai de contorno a contorno na posição em que está; os ajustes
+    dos textos a deslocam ao longo da faixa, e as pontas têm de acompanhar o lado inclinado. `das_barras`: {id: [(t, a, b)...]}."""
+    for o in objetos:
+        barras = das_barras.get(o.id)
+        if not barras or o.ferro is None or not o.ferro.comprimento_variavel:
+            continue
+        pts = o.ferro.pontos
+        (p, q) = max(zip(pts, pts[1:]), key=lambda s: math.dist(*s))          # o trecho reto
+        k = 0 if abs(q[0] - p[0]) >= abs(q[1] - p[1]) else 1
+        lo, hi = sorted((p[k], q[k]))
+        _t, a, b = min(barras, key=lambda r: abs(r[0] - p[1 - k]))
+        meio, passo = (lo + hi) / 2, (min(a, b) - lo, max(a, b) - hi)
+        novos = []
+        for r in pts:
+            r = list(r)
+            r[k] += passo[0] if r[k] < meio else passo[1]
+            novos.append(r)
+        o.ferro.pontos = novos
 
 
 OPCOES_LINHA_TOCO = (0.75, 0.25, 0.5)     # L.7c4: onde a linha da faixa do toco pode cruzar a barra (fração do toco)
@@ -3148,6 +3183,35 @@ _CANDIDATOS_TITULO_LAJE = tuple(sorted(((fx, fy) for fx in (0.5, 0.35, 0.65, 0.2
                                        key=lambda t: (abs(t[0] - 0.5) + abs(t[1] - 0.5), t)))
 
 
+def _cabe_no_contorno(caixa, pts) -> bool:
+    """A caixa (x0, y0, x1, y1) inteira dentro do contorno `pts`: os quatro cantos dentro e nenhum vértice dele na caixa."""
+    from estructo.geometria import poligonos as pg
+    x0, y0, x1, y1 = caixa
+    return (all(pg.ponto_no_poligono(q, pts) == pg.DENTRO for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+            and not any(x0 < q[0] < x1 and y0 < q[1] < y1 for q in pts))
+
+
+def _largura_do_titulo_da_laje(nome: str, mm: float) -> float:
+    """A largura (m) reservada para o nome e o «h=» da laje."""
+    return max(0.6 * NOME_MM * len(nome), 0.6 * DIM_MM * 4) * mm
+
+
+def _caixa_do_titulo_da_laje(base, larg: float, mm: float) -> tuple:
+    """A caixa do nome e do «h=» da laje, com o nome escrito a partir de `base` e a largura `larg` (m)."""
+    return base[0], base[1] - 1.6 * NOME_MM * mm, base[0] + larg, base[1] + NOME_MM * mm
+
+
+def _base_do_titulo_da_laje(contorno, base, larg: float, mm: float) -> tuple:
+    """Onde escrever o nome da laje: em `base` (o centro da caixa), se o título cabe ali dentro do contorno; senão, na laje em «L»
+    ou «U», em volta do ponto do título da fôrma (pedido do Eng. Rodrigo, 24/12/2026: o título dentro do contorno da laje)."""
+    from estructo import planta as pl
+    pts = [tuple(map(float, q)) for q in contorno]
+    if len(pts) < 3 or _cabe_no_contorno(_caixa_do_titulo_da_laje(base, larg, mm), pts):
+        return base
+    c = pl.ponto_do_titulo_da_laje(pts)
+    return c[0] - larg / 2, c[1] + 0.3 * NOME_MM * mm
+
+
 def _textos_como_segmentos(f, mm) -> list:
     """Os textos da barra (chamada e comprimentos) como segmentos ao longo da linha de base, do meio ± meia largura
     (a chamada do ferro curto passa da barra: D-960)."""
@@ -4008,6 +4072,11 @@ def _laje_3d(lp, edificio=None) -> dict:
              "alturas_vigas": {lado: altura.get(a.viga_id, p.h) for lado, a in p.apoios.items()}}
     if tipo != "maciça":
         dados.update(_nervuras_3d(lp, edificio, tipo))
+    elif getattr(lp, "partes", None):                    # D-2914: a recortada, no contorno dela e com as vigas de cada trecho
+        from estructo.lajes import macica_recortada as mr
+        dados["contorno"] = [list(q) for q in mr.contorno_externo(lp)]
+        dados["trechos_vigas"] = [[*q.a, *q.b, float(q.apoio.b), altura.get(q.apoio.viga_id, p.h)]
+                                  for q in lp.partes[0].contorno.lados if q.apoio.b > 0]
     return dados
 
 
@@ -4298,9 +4367,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     croquis_borda: dict = {}                  # L.10n5: marca das barras da borda → croqui do detalhe típico
     tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(face)
     distribuicao: dict = {}
+    das_barras: dict = {}
     papeis: dict = {}                    # FR.5a (D-1168): objeto → [laje, papel, lado] para a conferência das lajes
     barras_todas: list = []              # barras, faixas e textos de todas as lajes: o nome da laje sai delas (D-960)
     titulos_pendentes: list = []
+    contornos = {laje.id: [tuple(map(float, q)) for q in laje.contorno] for laje in pavimento.lajes if len(laje.contorno) >= 3}
     for lp in processadas:
         p = lp.painel
         xs += [p.x0, p.x1]
@@ -4308,7 +4379,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
         # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
-        larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm
+        larg = _largura_do_titulo_da_laje(lp.nome, mm)
+        contorno = contornos.get(lp.laje_id, ())
+        base = _base_do_titulo_da_laje(contorno, base, larg, mm)
         pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
             [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
 
@@ -4316,9 +4389,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         folga_v = 0.05 + (0.40 if getattr(lp, "reforcos_aberturas", None) or getattr(lp, "nervuras_armadas", None)
                           else 0.0)
 
-        def _livre(b, barras=(), larg=larg, folga_v=folga_v):
-            """0 = livre; senão o número de conflitos (abertura conta como impossível)."""
-            x0, x1, y0, y1 = b[0], b[0] + larg, b[1] - 1.6 * NOME_MM * mm, b[1] + NOME_MM * mm
+        def _livre(b, barras=(), larg=larg, folga_v=folga_v, contorno=contorno):
+            """0 = livre; senão o número de conflitos (abertura e fora do contorno contam como impossível)."""
+            x0, y0, x1, y1 = _caixa_do_titulo_da_laje(b, larg, mm)
+            if contorno and not _cabe_no_contorno((x0, y0, x1, y1), contorno):
+                return 10 ** 6
             if any(x0 < max(q[0] for q in v) + folga_v and x1 > min(q[0] for q in v) - folga_v
                    and y0 < max(q[1] for q in v) + folga_v and y1 > min(q[1] for q in v) - folga_v
                    for v in pav_vazios):
@@ -4372,6 +4447,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                         _textos_como_segmentos(ob.ferro, mm)
                 # 3D (P.4e3d2c): a primeira e a última barra da faixa, na linha da distribuição
                 distribuicao[ob.id] = [list(map(float, faixa.inicio)), list(map(float, faixa.fim))]
+                if getattr(faixa, "barras", ()):         # D-2914: cada barra com as pontas dela (lado inclinado)
+                    das_barras[ob.id] = [list(map(float, q)) for q in faixa.barras]
         titulos_pendentes.append(_nome_da_laje)
     croquis_estribos: dict = {}
     estribos_afastados: set = set()           # D-2611
@@ -4431,14 +4508,16 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _posicionar_chamadas_das_faixas_estreitas(objetos, mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)
-    _posicionar_chamadas_das_regioes(objetos, escala)
+    _posicionar_chamadas_das_regioes(objetos, escala, list(contornos.values()))
     _posicionar_faixas_dos_tocos(objetos, mm, [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
                                  + [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3])
+    _pontas_na_posicao(objetos, das_barras)
     if not _TEXTOS_RAPIDOS:
         _resolver_choques_finais(objetos, mm)
         _afastar_textos_das_linhas(objetos, mm)
         _tirar_chamadas_sobre_textos(objetos, mm)
         _afastar_faixas_das_barras(objetos, mm)
+        _pontas_na_posicao(objetos, das_barras)
     # D-2611: a faixa curta da nervura afastada do apoio fica no lugar, e só o hexágono dela é posto de novo, com linha de chamada
     afastados = [o for o in objetos if o.ferro is not None and id(o.ferro) in estribos_afastados]
     if estribos_das_faixas or afastados:
@@ -4479,6 +4558,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
                      "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao,
                      "papeis": papeis}
+    if das_barras:
+        doc.aplicacao["barras_3d"] = das_barras
     if face == CISALHAMENTO:                  # sem barras de flexão: nada para o 3D nem para a conferência das barras
         for chave in ("lajes_3d", "distribuicao_3d", "papeis"):
             del doc.aplicacao[chave]
@@ -4501,7 +4582,8 @@ def documento_forma(edificio, pavimento, escala: int = E) -> dd.DocumentoDesenho
             continue
         xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        base = (cx - 0.3 * NOME_MM * mm * len(laje.nome), cy)
+        base = _base_do_titulo_da_laje(laje.contorno, (cx - 0.3 * NOME_MM * mm * len(laje.nome), cy),
+                                       _largura_do_titulo_da_laje(laje.nome, mm), mm)
         objetos.append(_texto(N_NOME, laje.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(laje.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
                               DIM_MM))

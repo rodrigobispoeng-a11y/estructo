@@ -219,6 +219,7 @@ def do_edificio(projeto, edificio, pavimentos=None, grelhas=None, aviso=None, pr
     `da_viga` de cada viga protendida com detalhe, numa diferença só. `pavimentos`: ids (None = todos); `grelhas`:
     {id do pavimento: ProcessamentoGrelha} já resolvidas (a que falta é resolvida e guardada nele); `aviso(texto)`
     recebe os avisos."""
+    from estructo.analitico import grelha
     from estructo.lajes import hiperestatico as hp
     from estructo.modelo import elementos as el
     from estructo.vigas import processamento as vpr
@@ -234,16 +235,23 @@ def do_edificio(projeto, edificio, pavimentos=None, grelhas=None, aviso=None, pr
         for t in textos:
             if aviso is not None:
                 aviso(prefixo + t)
+    # PG.84 (24/12/2026): as grelhas que faltam (obra aberta sem processar de novo) num bloco só, antes dos cabos: o pórtico
+    # das mesas e as grelhas de cima (pilares que nascem em viga) uma vez para todas as plantas (OBRA-7: 523 s em 5 plantas)
+    falhas: dict[str, str] = {}
+    with grelha.mesas_guardadas():
+        for pav in edificio.pavimentos:
+            if (pavimentos is None or pav.id in pavimentos) and grelhas.get(pav.id) is None and any(len(r.pontos) >= 2 for r in pav.rpus):
+                try:
+                    grelhas[pav.id] = vpr.resolver_grelha(projeto, edificio, pav.id)
+                except Exception as erro:          # noqa: BLE001 — grelha que não monta: cabos pelo número dado
+                    falhas[pav.id] = str(erro)[:120]
     for pav in edificio.pavimentos:
         if pavimentos is not None and pav.id not in pavimentos:
             continue
         if [r for r in pav.rpus if len(r.pontos) >= 2]:
             g = grelhas.get(pav.id)
-            if g is None:
-                try:
-                    g = grelhas[pav.id] = vpr.resolver_grelha(projeto, edificio, pav.id)
-                except Exception as erro:          # noqa: BLE001 — grelha que não monta: cabos pelo número dado
-                    avisar([f"grelha não resolvida ({str(erro)[:120]})"], f"{pav.nome}: ")
+            if pav.id in falhas:
+                avisar([f"grelha não resolvida ({falhas[pav.id]})"], f"{pav.nome}: ")
             r = do_pavimento(projeto, edificio, pav, g, hp.central(projeto, edificio, pav), preservar)
             criados += r.diferenca.criados
             alterados += r.diferenca.alterados

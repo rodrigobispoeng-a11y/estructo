@@ -187,12 +187,15 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
         # (`tools/tqs_ponte/montar_no_tqs.py`, hipóteses D-1172)
         trechos = []
         if tem_desnivel_por_trecho(v) or getattr(v, "secoes_trecho", None):
-            from estructo.modelo.elementos import dfs_do_trecho
+            from estructo.modelo.elementos import dfs_do_trecho, excentricidade_do_trecho
             por = {t["trecho"]: t for t in v.secoes_trecho or [] if isinstance(t, dict) and "trecho" in t}
+            centro = solidos.deslocamento_do_centroide(v.b, v.alinhamento, v.excentricidade)
             for i in range(max(len(v.pontos) - 1, 1)):
                 t = por.get(i, {})
+                # D-2927: do eixo que vai ao TQS (o centroide da viga) ao centro do trecho, positivo à direita como o «EXC»
+                exc = _cm(centro - solidos.deslocamento_do_centroide(float(t.get("b", v.b)), v.alinhamento, excentricidade_do_trecho(v, i)))
                 trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
-                                "dfs": _cm(dfs_do_trecho(v, i)),
+                                "dfs": _cm(dfs_do_trecho(v, i)), **({"exc": exc} if exc else {}),
                                 # D-1622: inércia própria do trecho (BeamInertia do trecho no TQS), cm como no LDF
                                 **({"inercia": dict(t["inercia"])} if t.get("inercia") else {})})
         cargas = []
@@ -221,6 +224,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
                       **({"articulacoes": arts} if (arts := _articulacoes_da_viga(v)) else {}),
                       **({"dfs_fim": _cm(v.dfs_fim)} if v.dfs_fim is not None else {})})
     lajes, cargas_planta = [], []
+    estacas_enviadas: set[str] = set()
     for laje in pav.lajes:
         if len(laje.contorno) < 3:
             avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
@@ -258,6 +262,11 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
                       # BE.1/BE.2 (D-2090, D-2093): laje sobre base elástica, BEL k, kx, ky (tf/m por nó da malha)
                       **({"base_elastica": bel} if (bel := _base_elastica(edificio, projeto, pav, laje, avisos))
                          else {})})
+        if laje.estacas and bel:
+            if ests := _estacas_do_radier(edificio, projeto, pav, laje, avisos, estacas_enviadas):
+                lajes[-1]["estacas"] = ests
+        elif laje.estacas:
+            avisos.append(f"{pav.nome}, {laje.nome}: as {len(laje.estacas)} estacas não vão ao TQS, porque a laje não está sobre base elástica (D-2853)")
     # PB.8e (D-1256, rodada 1): a API só cria carga concentrada por ponto; o TQS não a liga ao pilar «NAS COMPAT» (sai
     # CON da viga de apoio, só no caso G) e, na OBRA-2, a CON da V802 no nó do P108 derrubou o FXEXTME. Fica no Estructo
     nascem = _pilares_que_nascem_em_viga(edificio, pav)
@@ -384,9 +393,57 @@ def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[floa
                                     "; a laje vai ao TQS sem base elástica (D-2093)"))
     if k <= 0.0:
         return None
-    if laje.estacas:
-        avisos.append(f"{pav.nome}, {laje.nome}: as {len(laje.estacas)} estacas do radier não vão ao TQS; insira-as lá (Lajes, Radier; D-2819)")
     return [_tf(k), _tf(kx), _tf(ky)]
+
+
+def _estacas_do_radier(edificio, projeto, pav, laje, avisos: list[str], enviadas: set[str]) -> list[dict[str, Any]]:
+    """SE.5g (D-2853): as estacas do radier para o comando «Inserir estacas» do Modelador (Lajes, Radier), em cm e tf/m: posição, diâmetro,
+    comprimento, altura dentro da laje e molas na cabeça [Z, X, Y] (0 = «Não»), as mesmas da análise do Estructo. `enviadas`: ids já
+    postos em outra parte da laje (a ida divide a laje nas vigas, D-510). Sem `projeto` (a volta, que só compara a geometria) as molas pela
+    sondagem não são calculadas e vão None."""
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes import radier_estacas as res
+    from estructo.modelo import desnivel_do_nivel
+    minhas = [e for e in laje.estacas if e.id not in enviadas and pg.ponto_no_poligono((e.x, e.y), laje.contorno) != pg.FORA]
+    if not minhas:
+        return []
+    onde = f"{pav.nome}, {laje.nome}"
+    molas = {e.id: (e.mola_vertical, e.mola_horizontal) if e.mola_vertical else None for e in minhas}
+    comprimentos = {e.id: e.comprimento for e in minhas}
+    if projeto is not None and None in molas.values():
+        try:
+            cargas, aviso = _cargas_das_estacas(edificio, projeto, pav)
+            calculadas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar), cargas)
+        except ValueError as erro:
+            avisos.append(f"{onde}: as {len(minhas)} estacas do radier não vão ao TQS, por falta das molas ({erro}); insira-as lá (Lajes, "
+                          "Radier; D-2853)")
+            return []
+        if aviso:
+            avisos.append(f"{onde}: {aviso}")
+        molas |= {e.id: (e.kv, e.kh) for e in calculadas if e.id in molas}
+        comprimentos |= {e.id: e.comprimento for e in calculadas if e.id in molas and e.comprimento}
+        avisos.append(f"{onde}: as molas das estacas pela sondagem vão ao TQS como valores na cabeça de cada uma; sem o SISEs, o TQS mantém a "
+                      "inércia reduzida das lajes no radier, e o Estructo usa a bruta (D-2851, D-2853)")
+    if any(e.engastada for e in minhas):
+        avisos.append(f"{onde}: a estaca do radier no TQS só tem molas de translação; as de cabeça engastada vão sem a rigidez ao giro (D-2853)")
+    padrao = float(valor_efetivo("estacas_comprimento", projeto.criterios if projeto is not None else (), edificio.norma,
+                                 edificio=edificio.id, pavimento=pav.id, elemento=laje.id).valor)
+    enviadas |= {e.id for e in minhas}
+    return [{"id": e.id, "nome": e.nome, "ponto": _xy((e.x, e.y)), "diametro": _cm(e.diametro), "comprimento": _cm(comprimentos[e.id] or padrao),
+             "embutimento": _cm(e.embutimento),
+             "molas": None if molas[e.id] is None else [_tf(molas[e.id][0]), _tf(molas[e.id][1]), _tf(molas[e.id][1])]} for e in minhas]
+
+
+def _cargas_das_estacas(edificio, projeto, pav) -> tuple[dict[str, float], str]:
+    """({id: kN com que a mola pela sondagem é calculada}, aviso), as da análise (D-2850): no Modelo VI, do pórtico; no IV, da grelha."""
+    from estructo.fundacoes import radier_estacas as res
+    if edificio.modelo_estrutural != "VI":
+        return res.cargas_na_grelha(projeto, edificio, pav.id, 1)
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    try:
+        return res.cargas_usadas(pm.portico_resolvido(projeto, edificio, "estacas do radier", extras=False)[0]), ""
+    except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+        return {}, f"molas das estacas pela carga admissível, sem a carga de cada uma no radier ({str(erro)[:120]})"
 
 
 def _pe_direito_pelas_cotas(plantas: list[dict], avisos: list[str]) -> None:
@@ -845,7 +902,10 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "angulo": round(math.degrees(s.angulo), 6), "pilares": nomes, "secao": list(secao),
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "folga": _cm(s.folga),
                       "base": [_cm(bx1 - bx0), _cm(by1 - by0)],
-                      "topo": [_cm(px1 - px0 + 2 * s.folga), _cm(py1 - py0 + 2 * s.folga)],
+                      # D-2943: a sapata de altura constante tem o topo igual à base (OBRA-10: «220 × 220 … 220 × 220»);
+                      # com o topo do pilar + colarinho num lado só (220 × 214,54), o FXEXTME parava
+                      "topo": ([_cm(bx1 - bx0), _cm(by1 - by0)] if s.altura_borda >= s.altura - 1e-9 else
+                               [_cm(px1 - px0 + 2 * s.folga), _cm(py1 - py0 + 2 * s.folga)]),
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
@@ -1558,6 +1618,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
                       "renomeie no Estructo antes de enviar")
     plantas = [_planta(edificio, pav, nomes, avisos, projeto) for pav in edificio.pavimentos]
     _pe_direito_pelas_cotas(plantas, avisos)
+    _classes_em_ordem(plantas)
     fck_vl = edificio.fck                     # PB.8e (D-1257): só o fck do edifício vai ao TQS
     if edificio.caa_projeto in ("III", "IV") and fck_vl < FCK_MINIMO_CAA_TQS:
         # rodada PB.1 (TQS V26.8.42, 05/12/2026): com CAA III ou IV o TQS recusa gravar o edifício (SaveAs com erro)
@@ -1568,11 +1629,21 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
-    # IP.1 (D-1370): o apoio elástico na planta (fundação fictícia do TQS) ainda não vai na ida: fica de fora, com aviso
+    # IP.1 (D-1370): o apoio elástico na planta (fundação fictícia do TQS)
+    # D-2940: vai como pilar de fundação só na planta, com as molas (`apoios_planta`); o sem molas (viga direto na
+    # fundação, D-1674) segue fora
     no_plano = [p for p in edificio.pilares if getattr(p, "apoio_na_planta", False)]
-    if no_plano:
-        avisos.append(f"{', '.join(p.nome for p in no_plano)}: apoio elástico na planta (fundação fictícia do TQS) ainda "
-                      "não vai ao TQS; lance-o lá como pilar de fundação com apoio elástico (D-1370)")
+    por_id = {pl["id"]: pl for pl in plantas}
+    sem_molas = []
+    for p in no_plano:
+        apoio, pl = _apoio_planta(p), por_id.get(p.nasce_pavimento_id)
+        if apoio is None or pl is None:
+            sem_molas.append(p.nome)
+        else:
+            pl.setdefault("apoios_planta", []).append(apoio)
+    if sem_molas:
+        avisos.append(f"{', '.join(sem_molas)}: apoio na planta sem as molas do TQS (viga direto na fundação) ainda "
+                      "não vai ao TQS; lance-o lá como pilar de fundação (D-1370, D-2940)")
     pilares = [_pilar(p, nomes, avisos, edificio) for p in edificio.pilares if not getattr(p, "apoio_na_planta", False)]
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
@@ -1593,6 +1664,32 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
                          "caa_projeto": edificio.caa_projeto, "cobrimentos": cobrimentos(edificio)},
             "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos,
             **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
+
+
+def _apoio_planta(p) -> dict | None:
+    """D-2940: o apoio elástico na planta (IP.1, D-1370) para a ponte: a seção (cm) e as molas em tf/m e tf·m/rad, na
+    ordem das do LDF: «ELA» do pórtico (RX RY RZ TX TY TZ) e «CML» da grelha (RX RY TZ). None sem todas as molas."""
+    molas = (p.mola_base_rotacao, p.mola_base_torcao, p.mola_base_horizontal, p.mola_base_vertical, p.mola_rotacao,
+             p.mola_translacao)
+    if any(m is None for m in molas) or not p.lances or p.forma not in ("Retangular", "Circular"):
+        return None
+    giro, torcao, horizontal, vertical, giro_g, vertical_g = map(_tf, molas)
+    (lance,) = _pilar(p, {}, [])["lances"][:1]
+    return {"nome": p.nome, **{k: v for k, v in lance.items() if k != "planta"},
+            "ela": [giro, giro, torcao, horizontal, horizontal, vertical], "cml": [giro_g, giro_g, vertical_g],
+            "ficticio": bool(p.ficticio), "detalhar": bool(p.detalhar)}
+
+
+def _classes_em_ordem(plantas: list[dict]) -> None:
+    """D-2941: o TQS só grava o edifício com as classes dos pisos em ordem (subsolo, térreo, … ático), de baixo para
+    cima. O pavimento sem classe própria («Outro» vai como 7, Tipo) abaixo de um de classe menor recebe a do vizinho de
+    baixo (na base, a do de cima)."""
+    for i, p in enumerate(plantas):
+        if p["tipo"] in CLASSES and p["tipo"] != "Outro":
+            continue
+        acima = [q["classe"] for q in plantas[i + 1:] if q["tipo"] in CLASSES and q["tipo"] != "Outro"]
+        if acima and p["classe"] > min(acima):
+            p["classe"] = plantas[i - 1]["classe"] if i else min(acima)
 
 
 TOL_BORDO = 3.0          # cm além da meia largura da viga: o bordo da laje no eixo ou na face da viga é apoiado

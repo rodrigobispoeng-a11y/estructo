@@ -21,11 +21,6 @@ N_NIVEIS = 11
 FAIXA_USUAL = (.4, .85)       # espaçamento/H: dos exemplos de Moliterno (3,00/7,00 e 4,00/5,65) e Domingues (3,50/4,20), não é limite: só aviso (D-176)
 
 
-def ativo(segment):
-    c = segment['section'].get('contrafortes') or {}
-    return bool(c.get('enabled'))
-
-
 def poligono(sec):
     """Contorno do contraforte na seção. A face da frente segue a face do aterro do fuste, inclusive no trapezoidal. Reto: face traseira vertical. Inclinado: `b_topo` medido da face no topo."""
     c = sec['contrafortes']
@@ -87,30 +82,6 @@ def forca_peso(segment):
     g = geometria(segment)
     gc = float(segment['materials']['concrete_weight'])
     return dict(g, V=(gc * g['area'] - _peso_solo_area(segment)) * g['t'] / g['s'])
-
-
-def posicoes(L, s, segment=None):
-    """Posições ao longo do trecho. Com estacas: as da linha do tardoz, um contraforte sobre cada estaca. Sem estacas: n = menor inteiro com L/n ≤ s, o primeiro a meio vão."""
-    f = (segment or {}).get('foundation') or {}
-    if f.get('type') != 'direct' and f.get('piles'):
-        from estructo.fundacoes.cortinas.motor import estacas as E_
-        pl = f['piles']
-        return list(E_.estacas_da_linha(float(L), float(s), float(pl['diameter']))['ts'])
-    n = max(int(math.ceil(float(L) / float(s) - 1e-9)), 1)
-    return [(k + .5) * float(L) / n for k in range(n)]
-
-
-def quantidades(segment, L):
-    """Concreto e estimativa rápida do aço dos contrafortes do trecho. Barra: comprimento da face traseira, sem ancoragem nem ganchos. Estribo: 2·(b médio + t), a cada est_s, ao longo da altura. Massa linear ≈ 0,00617·Ø² kg/m (NBR 7480:2007).
-    O aço do quantitativo vem das posições do detalhamento; esta massa não entra nele."""
-    g = geometria(segment)
-    arm = _arm(segment)
-    n = len(posicoes(L, g['s'], segment))
-    Lf = math.hypot(g['L'], g['b_base'] - g['b_topo'])
-    ml, me = .00617 * arm['phi'] ** 2, .00617 * arm['est_phi'] ** 2
-    b_med = (g['b_base'] + g['b_topo']) / 2.
-    n_est = int(math.ceil(g['L'] / arm['est_s']))
-    return dict(n=n, volume=n * g['area'] * g['t'], forma=n * 2. * g['area'], massa_barras=n * arm['n'] * Lf * ml, massa_estribos=n * n_est * 2. * (b_med + g['t']) * me)
 
 
 def _pressao(pts, y):

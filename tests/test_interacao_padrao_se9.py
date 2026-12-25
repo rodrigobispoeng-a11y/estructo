@@ -107,11 +107,13 @@ def lei_do_bloco(pos, n, mx, my, vizinhas=()):
 
 @pytest.mark.parametrize("n, my", [(3 * 452.4, 0.0), (3 * 452.4, 200.0), (1100.0, 150.0), (600.0, 900.0)])
 def test_tres_em_linha_com_a_ponta_em_carga(n, my):
-    """Hiperestático, a cabeça a 1 m da boca: cargas no plano e na lei de cada estaca, com pontas em carga e, no último, uma tracionada."""
+    """Hiperestático, a cabeça a 1 m da boca: cargas no plano e na lei de cada estaca, com pontas em carga e, no último, uma tracionada.
+    Os números do primeiro vêm de uma conta à parte, por bisseção, com a ponta em 6 anéis (SE.9c, D-2796); com 40 anéis, a regra anterior,
+    a mesma conta dá 455,0 e 447,2."""
     p = lei_do_bloco([(-1.2, 0.0), (0.0, 0.0), (1.2, 0.0)], n, 0.0, my)
     assert p.max() > LATERAL
     if not my:
-        assert p == pytest.approx([455.0, 447.1, 455.0], abs=0.3)
+        assert p == pytest.approx([455.3, 446.6, 455.3], abs=0.1)
 
 
 def test_nove_estacas_com_a_ponta_em_carga():

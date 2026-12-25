@@ -117,6 +117,7 @@ def _eixos_principais(snap, resultados) -> dict[tuple[str, str], tuple[tuple[flo
     P11 a 60° do modelo de geometria especial: os dois momentos do TQS são as projeções do único momento global do
     Estructo)."""
     from estructo.analitico.combinacoes import _barras_de_pilar, _lamina_da_barra
+    from estructo.analitico.pilar_em_faixas import tensor_das_faixas
     from estructo.analitico.solver.snapshot import _com_iyz, principais
     eixos = getattr(next(iter(resultados.values()), None), "eixos", None) if resultados else None
     if not eixos:
@@ -126,6 +127,12 @@ def _eixos_principais(snap, resultados) -> dict[tuple[str, str], tuple[tuple[flo
     for chave, bs in _barras_de_pilar(snap).items():
         b = bs[0]
         s = secoes.get(b.secao_id)
+        faixas = tensor_das_faixas(snap, bs)
+        if faixas is not None:                           # D-2930: o tensor da seção nos eixos globais (y ↔ x, z ↔ y)
+            if abs(faixas[2]) > 1e-6 * max(faixas[:2]):
+                teta = principais(*faixas)[0]
+                saida[chave] = ((math.cos(teta), math.sin(teta)), (-math.sin(teta), math.cos(teta)))
+            continue
         if s is None or b.id not in eixos or any(_lamina_da_barra(x) for x in bs):
             continue
         _x, y, z = eixos[b.id]

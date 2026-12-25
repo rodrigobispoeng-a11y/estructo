@@ -60,6 +60,7 @@ class VigaProcessada:
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
     avisos: list[str] = field(default_factory=list)
+    sem_barra: tuple[str, ...] = ()   # D-2707: trechos com momento e nenhuma barra (`armacao.sem_barra`); não atende
     ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
     flechas_da_peca: tuple = ()                    # PRE.11c: ((nome da peça, `peca_flecha.FlechaDaPeca`), ...), do detalhe por peça
 
@@ -76,7 +77,8 @@ class VigaProcessada:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
-                                     fissuracao=self.fissuracao, ligacao=self.ligacao)
+                                     fissuracao=self.fissuracao, sem_barra=tuple(self.sem_barra),
+                                     ligacao=self.ligacao)
 
 
 @dataclass
@@ -89,6 +91,7 @@ class ProcessamentoGrelha:
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
     ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
+    deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -301,7 +304,9 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
             combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, pav))
         avisos = [*avisos, *hp.avisos(pav)]
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
-    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
+    from estructo.analitico import deslocamento_absurdo as da
+    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos),
+                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados))
 
 
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
@@ -568,7 +573,14 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         vp.erro = str(erro)
         return
     if vp.erro_calculo is None:
-        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        # D-2707: com os critérios da armação; sem eles o porta-estribos ancorado não contava e saía aviso falso
+        par_arm = parametros_armacao(projeto, edificio, v)
+        barras = vp.armacao.barras
+        if getattr(v, "armadura_tqs", None):          # as do TQS vêm sem o MRd por barra: sem a marca «resistiam 0,00»
+            barras = [replace(b, mrd_barra=1e-3) if b.papel == am.PRINCIPAL and b.mrd_barra <= 0 else b for b in barras]
+        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(barras, vp.dimensionamento, par_arm))
+        if barras is vp.armacao.barras:               # no desenho do TQS a falta fica só no aviso (a ponta dele é a referência)
+            vp.sem_barra = am.sem_barra(barras, vp.dimensionamento, par_arm)
         if secao_peca.trabalha_como_peca(edificio, v) and lig.solidarizada(v):
             if proc.ligacoes is None:
                 proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())

@@ -7,6 +7,7 @@
   ordem dos pedaços, e metade delas é emendada em cada seção (α0t = 1,8). Se as duas seções ficam a menos de 1,2·ℓ0t uma da outra, contam
   como a mesma: α0t = 2,0.
 - Reforço: barra reta, ou com gancho de 90° (ponta reta de 8φ, 9.4.2.3) onde a borda chega antes da ancoragem.
+- Furos (D-2852): as barras a menos de um cobrimento da face dele são cortadas, e as de `radier_furos.reforcar` as repõem dos dois lados.
 """
 from __future__ import annotations
 
@@ -14,8 +15,10 @@ import math
 
 from estructo.desenho import distribuicao as ds
 from estructo.fundacoes import radier as ra
+from estructo.fundacoes import radier_furos as rf
 from estructo.fundacoes.muros.motor import ancoragem as anm
 from estructo.lajes.armacao import Faixa, PosicaoLaje
+from estructo.lajes.furos import PAPEL_REFORCO as REFORCO_DO_FURO
 
 MALHA = "malha do radier"
 REFORCO = "reforço do radier"
@@ -39,14 +42,20 @@ def _intervalos(contornos, direcao: str, t: float) -> list[tuple[float, float]]:
     return list(zip(cortes[::2], cortes[1::2]))
 
 
+def linhas_da_malha(contornos, direcao: str, s: float, cob: float) -> list[float]:
+    """O t de cada barra da malha: a primeira e a última a um cobrimento da borda."""
+    ts = [q[1 if direcao == "x" else 0] for c in contornos for q in c]
+    t0, t1 = min(ts) + cob, max(ts) - cob
+    n = ds.quantidade(t1 - t0, s)
+    passo = (t1 - t0) / (n - 1) if n > 1 else 0.0
+    return [t0 + k * passo for k in range(n)]
+
+
 def _tiras(contornos, direcao: str, s: float, cob: float) -> list[tuple[list[float], list[tuple[float, float]], list[tuple[float, float]]]]:
     """[(linhas t, (a, b) da primeira, (a, b) da última)]: as barras da malha juntas por trecho reto da borda."""
     j = 1 if direcao == "x" else 0
     ts = sorted({round(q[j], 6) for c in contornos for q in c})
-    t0, t1 = ts[0] + cob, ts[-1] - cob
-    n = ds.quantidade(t1 - t0, s)
-    passo = (t1 - t0) / (n - 1) if n > 1 else 0.0
-    linhas = [t0 + k * passo for k in range(n)]
+    linhas = linhas_da_malha(contornos, direcao, s, cob)
     tiras: list = []
     for a, b in zip(ts, ts[1:]):
         dentro = [t for t in linhas if a < t <= b]
@@ -219,7 +228,7 @@ def _faixas_da_malha(saida: _Posicoes, malha, ts, p, q, dobra: int, h: float, pa
             u = e1 - l0 / 100.0
 
 
-def _por_reforco(saida: _Posicoes, r, h: float, par) -> None:
+def _por_reforco(saida: _Posicoes, r, h: float, par, papel: str = REFORCO) -> None:
     """As barras do reforço (com a emenda anotada nele): acima de 12 m, em pedaços emendados como os da malha."""
     if r.quantidade < 1:
         return
@@ -237,23 +246,32 @@ def _por_reforco(saida: _Posicoes, r, h: float, par) -> None:
             tk = t + (k % 2) * r.espacamento
             f = Faixa([_pt(d, e0, tk), _pt(d, e1, tk)], _pt(d, (e0 + e1) / 2.0, meio - meia), _pt(d, (e0 + e1) / 2.0, meio + meia), quantas,
                       direcao=d, chave=d, parcial=True)
-            saida.por(REFORCO, r.face, d, r.bitola, r.espacamento * (2.0 if alternadas else 1.0),
+            if papel == REFORCO_DO_FURO:
+                f.reforco = r                  # o desenho separa por furo e lado (`aplicacoes.radier_desenho`)
+            saida.por(papel, r.face, d, r.bitola, r.espacamento * (2.0 if alternadas else 1.0),
                       [dobras[0] if k == 0 else 0, c, dobras[1] if k == len(seq) - 1 else 0], f)
             u = e1 - r.emenda / 100.0
 
 
-def posicoes(malhas, reforcos, contornos, h: float, par, pilares=()) -> tuple[list[PosicaoLaje], list[str]]:
+def posicoes(malhas, reforcos, contornos, h: float, par, pilares=(), furos=(), dos_furos=()) -> tuple[list[PosicaoLaje], list[str]]:
     """([PosicaoLaje], avisos): N1… na ordem de montagem de cada face (x e y da malha, depois os reforços).
-    `pilares`: os contornos deles, só para o lugar da barra representativa."""
+    `pilares`: os contornos deles, só para o lugar da barra representativa. `furos` (`radier_furos.furos_da_laje`) e
+    `dos_furos`, o reforço em volta deles."""
     saida, avisos = [], []
     for face in ra.FACES:
         ps = _Posicoes()
         for m in malhas:
             if m.face == face:
-                avisos += _por_malha(ps, m, contornos, h, par, pilares)
+                avisos += _por_malha(ps, m, rf.contornos_da_malha(contornos, furos, m.direcao, par.cobrimento), h, par, pilares)
         for r in reforcos:
             if r.face == face:
-                _por_reforco(ps, r, h, par)
+                partes = rf.partes(r, par.cobrimento)
+                for z in partes:
+                    _por_reforco(ps, z, h, par)
+                r.emenda = max((z.emenda for z in partes), default=0)
+        for r in dos_furos:
+            if r.face == face:
+                _por_reforco(ps, r, h, par, REFORCO_DO_FURO)
         saida += ps.lista
     return saida, avisos
 
@@ -263,4 +281,4 @@ def peso(posicoes_) -> float:
     return sum(p.quantidade * p.comprimento_cm / 100.0 * ra._massa(p.bitola) for p in posicoes_)
 
 
-__all__ = ["MALHA", "REFORCO", "dobra_da_borda", "gancho", "pedacos", "peso", "posicoes", "traspasse"]
+__all__ = ["MALHA", "REFORCO", "REFORCO_DO_FURO", "dobra_da_borda", "gancho", "linhas_da_malha", "pedacos", "peso", "posicoes", "traspasse"]

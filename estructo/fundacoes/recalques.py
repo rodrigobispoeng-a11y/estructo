@@ -108,12 +108,16 @@ def distorcoes(pilares: list[RecalquePilar], limite: float = LIMITE_DISTORCAO) -
     return saida
 
 
-def sondagem_mais_proxima(edificio, x: float, y: float):
-    """(sondagem, cota da boca) mais próxima em planta; (None, None) sem sondagem."""
+def sondagem_mais_proxima(edificio, x: float, y: float, elemento=None):
+    """(sondagem, cota da boca) mais próxima em planta, ou a escolhida no `elemento` (SE.7b); (None, None) sem sondagem."""
+    from estructo.fundacoes.interacao.perfis import ESCOLHIDA, da_fundacao
     from estructo.modelo.sondagens import cota_da_boca
+    escolhido = da_fundacao(elemento, "")
     melhor = None
     for pav in edificio.pavimentos:
         for s in getattr(pav, "sondagens", []) or []:
+            if escolhido[0] == ESCOLHIDA and s.id != escolhido[1]:
+                continue
             d = math.dist((x, y), (s.x, s.y))
             if melhor is None or d < melhor[0]:
                 melhor = (d, s, cota_da_boca(s, pav.cota))

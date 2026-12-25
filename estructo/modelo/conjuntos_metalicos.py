@@ -839,11 +839,16 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
+        # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
+        posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas}
+        comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha = antigas.get(c.barras.get(chave, ""))
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
+            for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
+                setattr(b, campo, valor)
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

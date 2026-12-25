@@ -73,6 +73,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.vista = None
         self.tipo_da_macro = ""
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
+        self.janela_posicao = None                                         # MET.32
         self._montar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
@@ -194,6 +195,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         for nome, texto, desenho, dica, funcao in (
                 ("soldar", "Soldar", "soldar_pecas", "Une as peças escolhidas num conjunto de fábrica, numa peça composta ou com solda de obra.", self.soldar_escolhidas),
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
+                ("posicao", "Posição", "posicao_perfil",               # MET.32
+                 "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
                 ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
             acao.triggered.connect(lambda _=False, f=funcao: f())
@@ -717,6 +720,21 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.avisar(f"{dif.descricao}." if ok else self.recusa() or "Não feito: o modelo recusou.")
         return ok
 
+    def abrir_posicao(self):
+        """MET.32: a janela «Posição do perfil», que acompanha a seleção desta vista."""
+        from estructo_ui.janelas.posicao_perfis import JanelaPosicao
+        self.usar(qd.SELECIONAR)
+        if self.janela_posicao is None:
+
+            def voltar(ids) -> None:
+                self.definir_selecao(ids)
+                self.elementoClicado.emit("", True)
+            self.janela_posicao = JanelaPosicao(self.edificio, self.selecao, self._executar_e_avisar, voltar, self)
+            self.janela_posicao.finished.connect(lambda _r: setattr(self, "janela_posicao", None))
+        self.janela_posicao.show()
+        self.janela_posicao.raise_()
+        return self.janela_posicao
+
     def separar_escolhidas(self) -> bool:
         try:
             return self._executar_e_avisar(ps.separar(self.edificio, self.selecao))
@@ -883,6 +901,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.quadro.update()
         self._painel_pela_selecao()
         self._reler.start(0)
+        if self.janela_posicao is not None:
+            self.janela_posicao.definir_selecao(self.selecao)
 
     # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
     def ligar_propriedades(self, inspector) -> None:
@@ -928,6 +948,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         """Uma diferença do modelo, desta janela ou de outra tela. Várias seguidas refazem o desenho uma vez."""
         if not diferenca.edificio_id or diferenca.edificio_id == self.edificio.id:
             self._refazer.start(0)
+            if self.janela_posicao is not None:
+                self.janela_posicao.recarregar()
 
     def closeEvent(self, ev) -> None:  # noqa: N802
         self.fechada.emit(self)

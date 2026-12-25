@@ -43,9 +43,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   transpasses (`barras_metalicas.perfis_da_linha`, `transpasses_na_nova_posicao`). Pronto com ok visual
 - [x] MET.9j Chapa do suporte da terça: cálculo da chapa, da nervura, da solda, dos parafusos e da mesa da viga (`aco/suporte_terca.py`, D-3322)
 - [x] MET.9k Vãos extremos da terça contínua com a chapa mais grossa, no edifício metálico (D-3323): opção na macro de terças; pórtico, peso,
-  verificação, troca de perfis, 3D e IFC com o perfil de cada vão. Espera o ok visual
+  verificação, troca de perfis, 3D e IFC com o perfil de cada vão. Pronto com ok visual
 - [x] MET.9l Suporte da terça no edifício metálico: verificação de cada suporte com os esforços do pórtico e a espessura da chapa escolhida
-  sozinha ou por critério (`aco/suportes_do_edificio.py`, D-3324). Espera o ok visual
+  sozinha ou por critério (`aco/suportes_do_edificio.py`, D-3324). Pronto com ok visual
 - [ ] MET.9m Suporte da terça como peça do modelo: lançamento pela macro de ligação, 3D, peso e detalhe (depois das macros de ligação na main)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 

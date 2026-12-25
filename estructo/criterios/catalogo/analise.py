@@ -836,6 +836,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "conta como balanço (até este comprimento livre, como o TQS; 0 conta sempre)", "Pórtico espacial", 0.50, 0.0, 2.0,
                       "comprimento", "NBR 6118 14.6.2.2; RELGER do TQS V26 na OBRA-10 (D-2988)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-3151 (VI.11f4k, 25/12/2026): viga invertida, laje encostada embaixo; bf e hf inferiores da SECOES do .POR em 12 vigas
+    DefinicaoCriterio("portico_mesa_inferior", "Mesa colaborante: a laje maciça encostada no fundo da viga (viga invertida) é mesa "
+                      "inferior no trecho de momento negativo (1 sim, como o TQS; 0 a viga fica sem ela)", "Pórtico espacial",
+                      1.0, 0.0, 1.0, "adimensional", "NBR 6118 14.6.2.2; FOR0001.POR do TQS da OBRA-3, OBRA-11, OBRA-12 e "
+                      "OBRA-13 (D-3151)", ("escritório", "edifício"), _GLOBAL),
     # D-2442 (VI.11d2g, EST-OP-TRANS-5): a viga que termina na viga de transição no ponto em que um pilar nasce nela se
     # apoia na de baixo (o vão não vira balanço); FOR0001.POR do TQS V25, seção 16 da V8, bf 1,067
     DefinicaoCriterio("portico_apoio_em_viga_sob_pilar_nascendo", "Pórtico: a viga que termina sobre outra viga no "
@@ -1029,9 +1034,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
     DefinicaoCriterio("portico_mola_da_laje",
-                      "Pórtico: base do pilar que nasce em laje e apoio na planta com a rigidez da laje (1 sim, 0 não)",
+                      "Pórtico: base do pilar que nasce em laje com a rigidez da laje (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1372, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    DefinicaoCriterio("portico_apoio_na_planta_com_laje",
+                      "Pórtico: o apoio elástico na planta (fundação fictícia) soma a rigidez da laje às molas digitadas, no Modelo IV "
+                      "(0 = só as molas digitadas, como o TQS; 1 = com a laje)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4j, D-3137: FOR0001.POR da OBRA-12)", ("escritório", "edifício"),
                       _GLOBAL),
     # IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela (equivalente de Thévenin)
     DefinicaoCriterio("portico_giro_da_laje",
@@ -1369,6 +1380,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "vigotas (1 = sim, como o TQS; 0 = com barra)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4c, D-2984, hipótese: FOR0005M.GRE da OBRA-10, L102)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_faixa_larga_transversais",
+                      "Grelha: na faixa maciça de borda da treliçada em que cabe uma fileira de blocos, as barras transversais seguem a "
+                      "divisão dos blocos (1 = sim, como o TQS; 0 = só os travamentos)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4j, D-3136: FOR*M.GRE das OBRA-9 e OBRA-12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2102 (OBRA-3, Cobertura, P19, e OBRA-13, Superior, P11, .GRE do TQS V22): a linha da treliçada também
     # atravessa o pilar saindo no sentido decrescente da coordenada
@@ -2205,6 +2222,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_capa_minima": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_laje_com_desnivel": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_vao_eixo_efetivo": ("Análise", "Vigas"),
+    "portico_mesa_inferior": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_ponta_curta": ("Análise", "Vigas"),
     "portico_apoio_em_viga_sob_pilar_nascendo": ("Análise", "Vigas"),
     "portico_mesa_capa_fina_vi_retangular": ("Análise", "Vigas", "Lajes"),
@@ -2237,6 +2255,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_nervurada_uni_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
+    "portico_apoio_na_planta_com_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
@@ -2277,6 +2296,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_transversal_ate_a_vigota": ("Análise", "Lajes"),
     "grelha_vigota_solta_na_faixa_da_viga": ("Análise", "Lajes"),
     "grelha_trelicada_faixa_curta_sem_barra": ("Análise", "Lajes"),
+    "grelha_trelicada_faixa_larga_transversais": ("Análise", "Lajes"),
     "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),

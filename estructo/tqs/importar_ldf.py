@@ -29,7 +29,7 @@ from estructo.analitico import rampas
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, CargaAplicada, CargaLinearLaje,
+from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, TRANSICAO_VIGA, CargaAplicada, CargaLinearLaje,
                                        CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
@@ -463,6 +463,10 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()
         if "EMCONTSOL" in (v.extras or "").split():     # «Em contato com o solo» (exposure 1), rodada EST-PB7
             nova.ambiente = "Solo"
+        # D-2994: «TRANSIC» é o «Considerar como viga de transição: sim» do TQS (`transferGirder` 1): o MULETR vale na viga inteira,
+        # também no V26 (V1, V5, V6 e V8 da TRANS-5 no FOR0001SE.POR), e na que só apoia onde o pilar nasce
+        if "TRANSIC" in (v.extras or "").split():
+            nova.transicao = TRANSICAO_VIGA[1]
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 da OBRA-3)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
         # OBRA-3 R02 (09/12/2026): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «… VOL … PROTENDIDA») é a viga

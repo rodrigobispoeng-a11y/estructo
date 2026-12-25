@@ -768,3 +768,14 @@ def test_intereixo_da_nervurada_pelos_blocos_lancados(bloco, passo, intereixo, i
     assert f.intereixo_x - f.vazio_inferior_x == pytest.approx(0.125)
     assert f.intereixo_x - f.vazio_superior_x == pytest.approx(0.175)
     assert len(n.vazios) == 9 and sum(1 for v in n.vazios if not v.medida_x and not v.medida_y) == inteiros
+
+
+def test_marca_de_transicao_do_ldf():
+    """D-2994: «TRANSIC» nas dimensões (V1, V5, V6 e V8 da TRANS-5) é a viga de transição «sim» do TQS, «Sempre» no Estructo; sem a
+    marca, pela geometria."""
+    base = "VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00"
+    assert base in TOPO_DESNIVEL
+    for texto, esperado in ((TOPO_DESNIVEL, "Pela geometria"),
+                            (TOPO_DESNIVEL.replace(base, "VD1 S1 15.0/40.0 TRANSIC VOL 21844.00 1310640.00"), "Sempre")):
+        e, _avisos = edificio_de_ldf("T", _plantas(texto), 25.0)
+        assert next(v for p in e.pavimentos for v in p.vigas if v.nome == "VD1").transicao == esperado

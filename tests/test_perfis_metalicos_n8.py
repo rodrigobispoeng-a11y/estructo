@@ -41,7 +41,7 @@ def test_laminados_fecham_com_a_area_e_a_massa_publicadas(p):
     assert p.massa == pytest.approx(0.785 * p.area, rel=0.03)
 
 
-@pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if not p.area], ids=lambda p: p.nome)
+@pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)], ids=lambda p: p.nome)
 def test_dobrados_fecham_com_a_linha_media(p):
     """Cada dobra de 90° com raio interno t troca 2 × 2t de trechos retos pelo arco π/2 × 1,5t."""
     dobras = 4 if p.enrijecedor else 2

@@ -72,11 +72,19 @@ def apoio_da_ponta(edificio, pavimento, e, extremo: str) -> tuple[ea.Apoio | Non
     achados = [a for a in achados if a[0] in ordem]
     if not achados:
         return None, f"o apoio do {ponta} não é viga, pilar nem laje"
-    (ox, oy), u = _para_fora(e, extremo)
-    meia = float(e.largura) / 2 - JUNTO_DA_BORDA
-    linhas = [(ox - k * meia * u[1], oy + k * meia * u[0]) for k in (0.0, -1.0, -0.5, 0.5, 1.0)]
+    origem, u = _para_fora(e, extremo)
     menor = min(ln.L for ln in ea.lances(nm.do_modelo(e))) if e.tipo != "Helicoidal" else es.comprimento(e)
     fundo = float(e.espessura) * math.hypot(1.0, float(e.espelho) / float(e.piso))         # m do piso da ponta ao fundo do lance ali
+    return medir_apoio(edificio, pavimento, achados, origem, u, float(e.largura), menor, fundo, ponta)
+
+
+def medir_apoio(edificio, pavimento, achados, origem, u, largura: float, menor: float, fundo: float, ponta: str
+                ) -> tuple[ea.Apoio | None, str]:
+    """O apoio da ponta entre os `achados`, medido a partir de `origem` (o meio da ponta) na direção `u`, para fora do lance de
+    `largura`. `menor`: o comprimento do lance mais curto; `fundo`: do piso da ponta ao fundo do lance ali; `ponta`: «pé» ou «topo»."""
+    ordem = ("Viga", "Pilar", "Laje")
+    (ox, oy), meia = origem, largura / 2 - JUNTO_DA_BORDA
+    linhas = [(ox - k * meia * u[1], oy + k * meia * u[0]) for k in (0.0, -1.0, -0.5, 0.5, 1.0)]
     motivo = f"o {ponta} não encosta em {', '.join(a[3].nome for a in achados)}"
     for tipo in ordem:
         medidos, usados = [], []
@@ -187,7 +195,7 @@ def verificacoes(r: di.Resultado) -> list[dict]:
             if x.extras[k]:
                 linhas.append({"nome": f"{x.trecho}, direção {x.direcao}, face {x.face}, borda {borda}", "grandeza": "As (cm²/m)",
                                "solicitante": round(max(x.as_bordas[k], x.as_minima), 3),
-                               "resistente": round(x.area_na_borda(k, r.faixa), 3), "item": "17.2.2"})
+                               "resistente": round(x.area_na_borda(k, r.faixa_de(x.trecho)), 3), "item": "17.2.2"})
         linhas.append({"nome": f"{x.trecho}, direção {x.direcao}, face {x.face}", "grandeza": "wk (mm)", "solicitante": round(x.wk, 3),
                        "resistente": r.parametros.wk_limite, "item": "17.3.3.2"})
     linhas += [{"nome": f"{c.trecho}, direção {c.direcao}", "grandeza": "V (kN/m)", "solicitante": round(c.vsd, 3),

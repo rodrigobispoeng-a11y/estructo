@@ -881,7 +881,8 @@ class CroquiConsolo(Croqui):
             return None
         d = self.dados
         h, p = d.h * 100, d.pilar * 100
-        return QRectF(-p, -0.35 * h, p + d.comprimento * 100, 1.95 * h)
+        acima = max(1.6 * h, h + d.pino.altura * 100 if d.pino else 0.0)
+        return QRectF(-p, -0.35 * h, p + d.comprimento * 100, acima + 0.35 * h)
 
     def desenhar(self, p: QPainter) -> None:
         d, r = self.dados, self.resultado
@@ -897,6 +898,10 @@ class CroquiConsolo(Croqui):
             p.setBrush(Qt.BrushStyle.NoBrush)
         if r is not None:
             self._armaduras(p, d, r)
+        if d.pino is not None:
+            x, alto, m = d.pino.x * 100, h + d.pino.altura * 100, d.pino.phi / 20
+            p.setPen(QPen(self.cor("texto_secundario"), 1.2))
+            p.drawPolyline([self.tela(x - m, h), self.tela(x - m, alto), self.tela(x + m, alto), self.tela(x + m, h)])
         # reações: a vertical e a horizontal para fora do pilar
         base, ponta = self.tela(a, topo), self.tela(a, topo + 0.32 * h)
         p.setPen(QPen(self.cor("petroleo"), 2.0))
@@ -1103,3 +1108,104 @@ class CroquiBloco(Croqui):
             return []
         n = len(self.bloco.estacas)
         return [(f"{n} estacas Ø {_f(self.bloco.estacas[0].diametro * 100)} cm · medidas em cm", "texto_secundario")]
+
+
+class CroquiCalice(Croqui):
+    """PRE.14: o corte do cálice no plano x, com o pilar, o enchimento, as cotas e, com o resultado em dia, os laços, as barras de canto, os
+    grampos e a suspensão. Só desenha a entrada e o resultado de `concreto.calice`."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiCalice")
+        self.setMinimumHeight(300)
+        self.margem = 58.0
+        self.margem_direita = 74.0
+        self.margem_baixo = 40.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados, resultado=None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def valido(self) -> bool:
+        d = self.dados
+        return d is not None and min(d.hx, d.hy, d.lemb, d.altura) > 0 and d.fundo > 0 and d.colarinho <= d.furo
+
+    def bordas(self) -> tuple[float, float]:
+        """cm, do eixo do pilar à borda da base em x e em y (nunca por dentro do colarinho)."""
+        d = self.dados
+        return max(d.lado_x, d.ext_x) * 50, max(d.lado_y, d.ext_y) * 50
+
+    def caixa(self) -> QRectF | None:
+        if not self.valido():
+            return None
+        d, (bx, _by) = self.dados, self.bordas()
+        topo = (d.altura + d.colarinho) * 100
+        return QRectF(-bx, 0, 2 * bx, topo + 0.5 * d.hx * 100 + 10)
+
+    def desenhar(self, p: QPainter) -> None:
+        d, r = self.dados, self.resultado
+        (bx, _by), h, col = self.bordas(), d.altura * 100, d.colarinho * 100
+        topo, fundo, furo, ext, hx = h + col, d.fundo * 100, d.furo_x * 50, d.ext_x * 50, d.hx * 50
+        base = topo - d.lemb * 100
+        fora = [(-bx, 0), (bx, 0), (bx, h), (ext, h), (ext, topo)] if col > 0 else [(-bx, 0), (bx, 0), (bx, h)]
+        self.concreto(p, fora + [(furo, topo), (furo, fundo), (-furo, fundo), (-furo, topo)] + [(-x, y) for x, y in fora[:1:-1]])
+        # enchimento e pilar
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(self.cor("texto_secundario"), Qt.BrushStyle.Dense5Pattern))
+        p.drawRect(QRectF(self.tela(-furo, topo), self.tela(furo, fundo)))
+        alto = topo + 0.5 * d.hx * 100 + 10
+        p.setBrush(QBrush(self.cor("bloco_pilar")))
+        p.setPen(QPen(self.cor("texto"), 1.4))
+        p.drawRect(QRectF(self.tela(-hx, alto), self.tela(hx, base)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if r is not None:
+            self._armaduras(p, r)
+        eixo = self.tela(0, alto)
+        p.setPen(QPen(self.cor("petroleo"), 2.0))
+        p.drawLine(eixo + QPointF(0, -30), eixo)
+        p.drawLine(eixo, eixo + QPointF(-5, -8))
+        p.drawLine(eixo, eixo + QPointF(5, -8))
+        self.rotulo(p, eixo + QPointF(8, -22), "Nd, Md, Vd")
+        self.cota(p, (-hx, base), (-hx, topo), f"embut. {_f(d.lemb * 100, 1)}", afastamento=(bx - hx) * self.esc + 14)
+        self.cota(p, (bx, 0), (bx, h), f"{_f(h, 1)}", afastamento=-16)
+        if col > 0:
+            self.cota(p, (ext, h), (ext, topo), f"{_f(col, 1)}", afastamento=-(bx - ext) * self.esc - 16)
+        self.cota(p, (furo, topo), (ext, topo), f"{_f(d.hc * 100, 1)}", afastamento=12)
+        self.cota(p, (-ext, topo), (-furo, topo), f"{_f(d.hc * 100, 1)}", afastamento=12)
+        self.cota(p, (-hx, alto), (hx, alto), f"{_f(d.hx * 100, 1)}", afastamento=-8 if self.esc * hx > 20 else 8)
+        self.cota(p, (0, 0), (0, fundo), f"{_f(fundo, 1)}", afastamento=0)
+        self.cota(p, (-bx, 0), (bx, 0), f"{_f(2 * bx, 1)}", afastamento=-14)
+
+    def _armaduras(self, p: QPainter, r) -> None:
+        from estructo.aplicacoes import calice_desenho as cd
+        d = r.dados
+        c, ci, topo = d.cobrimento * 100, d.cobrimento_int * 100, (d.altura + d.colarinho) * 100
+        a, b = d.furo_x * 50 + ci, d.ext_x * 50 - c
+        p.setPen(QPen(self.cor("petroleo"), 1.3))
+        perna = topo - c - cd.perna_do_grampo(r) * 100
+        for s in (-1, 1):
+            p.drawPolyline([self.tela(s * x, y) for x, y in ((a, perna), (a, topo - c), (b, topo - c), (b, perna))])
+        p.setPen(QPen(QColor(COR_ACO), 2.4))
+        pe, dobra = d.cobrimento_fundo * 100, r.pe_canto * (-100 if cd.pe_para_dentro(r) else 100)
+        for s in (-1, 1):
+            p.drawPolyline([self.tela(s * (b - 1 + dobra), pe), self.tela(s * (b - 1), pe), self.tela(s * (b - 1), topo - c)])
+        if r.n_susp:
+            base, alt = (v * 100 for v in cd.suspensao(r, "x"))
+            y = (d.fundo - cd.suspensao_abaixo(r)) * 100
+            p.setPen(QPen(self.cor("ambar"), 1.6))
+            p.drawPolyline([self.tela(x, z) for x, z in ((-base / 2, y + alt), (-base / 2, y), (base / 2, y), (base / 2, y + alt))])
+        for phi, niveis in ((r.phi_h, r.niveis[0]), (r.phi_h2, r.niveis[1])):
+            for prof in niveis:
+                for x in (a + 0.5, b - 0.5):
+                    self.barra(p, x, topo - prof * 100, phi)
+                    self.barra(p, -x, topo - prof * 100, phi)
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if not self.valido():
+            return []
+        linhas = [(f"{self.dados.nome} · corte no plano x · interface {self.dados.interface.lower()} · cotas em cm", "texto")]
+        if self.resultado is not None:
+            linhas.append(("━ " + " · ".join(self.resultado.descricao), "vermelho"))
+        return linhas

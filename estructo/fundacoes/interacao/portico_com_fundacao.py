@@ -180,9 +180,10 @@ def montar(projeto, edificio, portico, modelo: str = mbl.MINIMO) -> tuple:
     tubuloes = {t.id: t for _i, _pav, t in mbl.tubuloes_discretizados(edificio, outro)}
     conjuntos = [c.id for c in outro.conjuntos_rigidez]
     nos, barras, vinculos, partes, soltos = [], [], list(outro.vinculos), [], set()
-    for ident, (i, fundacao) in fundacoes.items():
-        b, s, v = blocos[ident], fundacao.subestrutura, outro.vinculos[i]
-        base = outro.no(v.no)
+    for ident, (indices, fundacao) in fundacoes.items():
+        b, s, i = blocos[ident], fundacao.subestrutura, indices[0]
+        v, bases = outro.vinculos[i], [outro.no(outro.vinculos[k].no) for k in indices]
+        base = bases[0]
         if ident in tubuloes:
             geo = mt.geometria(b)
             fustes = [_Fuste(b, 0, s.estacas[0], base, s.z, geo.fuste, mtb.recalque_do_peso(geo, s.estacas[0].fuste))]
@@ -194,18 +195,19 @@ def montar(projeto, edificio, portico, modelo: str = mbl.MINIMO) -> tuple:
             if s.malha is None:
                 barras.append(_barra(f"{f.chave}-R", "elo_rigido", base.id, f.nos[0].id, _origem(b.id, "bloco")))
             vinculos += f.vinculos()
-        malha = None if s.malha is None else _Malha(b.id, f"BF-{b.id}", "bloco", s.malha, [base, *(f.nos[0] for f in fustes)])
+        malha = None if s.malha is None else _Malha(b.id, f"BF-{b.id}", "bloco", s.malha, [*bases, *(f.nos[0] for f in fustes)])
         if malha is not None:
             nos += malha.nos
             barras += malha.com_conjuntos(conjuntos)
+        soltos.update(indices[1:])
         sobra = dict(v.molas).get("RZ", 0.0) - float(s.k[5, 5])       # o giro que não vem das estacas: o do critério, na estaca única
         so_giro = replace(v, molas=(("RZ", sobra),) if not v.restricoes[5] and sobra > 1e-6 * max(1.0, float(s.k[5, 5])) else (), acopladas=())
-        if so_giro.molas or any(so_giro.restricoes):
+        if len(indices) == 1 and (so_giro.molas or any(so_giro.restricoes)):
             vinculos[i] = so_giro
         else:
             soltos.add(i)
         do_peso = 0.0 if ident in tubuloes else mc._deslocamentos_do_peso(fundacao, mbl.peso_do_bloco(b))
-        partes.append((v.no, i in soltos, s, fustes, malha, do_peso))
+        partes.append(([x.id for x in bases], i in soltos, s, fustes, malha, do_peso))
     das_sapatas = []
     for ident, s in sapatas.items():
         soltos.update(s.indices)
@@ -226,9 +228,9 @@ def _estendido(hash_: str, caso: str, r, partes, das_sapatas):
     desl, reac, esf, loc = (dict(getattr(r, c)) for c in ("deslocamentos", "reacoes", "esforcos", "locais"))
     eixos, modulos = dict(r.eixos), dict(r.modulos)
     do_fuste = ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
-    for no, solto, s, fustes, malha, peso in partes:
-        u = s.estado(desl[no])
-        antes = reac.pop(no, None)
+    for bases, solto, s, fustes, malha, peso in partes:
+        u = s.estado(np.concatenate([desl[no] for no in bases]))
+        no, antes = bases[0], [reac.pop(x, None) for x in bases][0]
         if not solto and antes is not None:
             reac[no] = (0.0,) * 5 + (float(antes[5] + s.k[5] @ u[:6]),)
         if caso == mc.PESO_PROPRIO:

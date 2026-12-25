@@ -62,7 +62,7 @@ class Referencia:
 
 @dataclass(frozen=True)
 class Captura:
-    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Canto", "Face" ou "Sobre"
+    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Perpendicular", "Direção da peça", "Canto", "Face" ou "Sobre"
     ponto: Ponto2
     espaco: Ponto3
     nome: str = ""
@@ -311,12 +311,39 @@ def _cruzam(a, b, c, d):
     return _entre(a, b, t) if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= s <= 1 + 1e-9 else None
 
 
-def capturar(c: Conteudo, ponto: Ponto2, raio: float, no_corpo: bool = False) -> Captura | None:
-    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `no_corpo` (chapa e parafusos):
-    também os cantos e as faces das peças."""
+def pe_da_perpendicular(p, a, b):
+    """O ponto do trecho `a`–`b` em que a reta que sai de `p` chega a 90°; None fora do trecho, nas pontas dele ou com `p` já em cima dele."""
+    d2 = sum((y - x) ** 2 for x, y in zip(a, b))
+    t = sum((q - x) * (y - x) for q, x, y in zip(p, a, b)) / d2 if d2 > 0 else 0.0
+    pe = _entre(a, b, t)
+    return pe if 1e-6 < t < 1 - 1e-6 and math.dist(p, pe) > 1e-3 else None
+
+
+def na_direcao(ponto, fixo, origem):
+    """O ponto mais perto de `ponto` na reta da peça, de `fixo` para `origem`, com o comprimento em centímetros inteiros; None para trás de `fixo`."""
+    comprimento = math.dist(fixo, origem)
+    if comprimento < 1e-9:
+        return None
+    u = [(y - x) / comprimento for x, y in zip(fixo, origem)]
+    t = round(sum((q - x) * v for q, x, v in zip(ponto, fixo, u)), 2)
+    return tuple(round(x + t * v, 6) + 0.0 for x, v in zip(fixo, u)) if t > 0 else None
+
+
+def capturar(c: Conteudo, ponto: Ponto2, raio: float, fixo: Ponto2 | None = None, origem: Ponto2 | None = None,
+             no_corpo: bool = False) -> Captura | None:
+    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `fixo`: de onde o traço sai, que dá o
+    pé da perpendicular nas barras. `origem`: a ponta que se move, que com `fixo` dá a direção da peça (IU.TM3). `no_corpo` (chapa e parafusos): também os cantos e
+    as faces das peças."""
     perto = min((*c.capturas, *c.cantos) if no_corpo else c.capturas, key=lambda k: math.dist(k.ponto, ponto), default=None)
     if perto is not None and math.dist(perto.ponto, ponto) <= raio:
         return perto
+    if fixo is not None:
+        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas) if p.situacao == "no plano" and (q := pe_da_perpendicular(fixo, p.a, p.b))]
+        if pes and min(pes)[0] <= raio:
+            _d, k, q = min(pes)
+            return Captura("Perpendicular", q, c.vista.no_espaco(*q), c.pecas[k].peca.nome)
+        if origem is not None and (q := na_direcao(ponto, fixo, origem)) is not None and math.dist(q, ponto) <= raio * 0.6:
+            return Captura("Direção da peça", q, c.vista.no_espaco(*q))
     if no_corpo:
         faces = [(_distancia_ao_segmento(ponto, a, b), a, b, p.peca.nome) for p in c.pecas if p.situacao != "fora" for a, b in p.arestas]
         if faces and (melhor := min(faces, key=lambda f: f[0][0]))[0][0] <= raio * 0.6:

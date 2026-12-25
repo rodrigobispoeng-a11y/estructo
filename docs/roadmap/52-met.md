@@ -20,8 +20,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.4 Flexão com flambagem lateral, da mesa e da alma, cortante e esforços combinados (5.4, 5.5, Anexos D e E); a flecha (Anexo B) entra com
   a barra carregada da MET.5
 - [ ] MET.4b I monossimétrico, T e dupla cantoneira fletidos (D.2.3, D.2.4), barra composta (5.3.6) e torção em tubos (5.5.2)
-- [ ] MET.5 Calculadora «Perfil metálico»: barra com vão, apoios, travamentos e cargas; aproveitamento por verificação com a conta aberta; botão que
-  acha o perfil mais leve; esquema 3D; memória em PDF. Pronto com ok visual
+- [x] MET.5 Calculadora «Perfil metálico» (`aco/barra_carregada.py`): barra com vão, apoios, travamentos e cargas; combinações, diagramas e
+  flecha; aproveitamento por verificação com a conta aberta; «Achar o mais leve»; seção, esquema 3D e memória em PDF (D-3045)
 - [ ] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024 (notebook), com tolerância aprovada antes `[validação]`
 
 **C. Formados a frio (NBR 14762)**

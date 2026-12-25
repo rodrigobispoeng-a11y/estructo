@@ -1641,7 +1641,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         for j, nome in ((3, "Sj"), (4, "Sj,ini")):
             t.horizontalHeaderItem(j).setText(f"{nome}\n({self.u_m}/rad)")
         t.blockSignals(False)
-        t.setFixedHeight(min(max(t.rowCount(), 1), 4) * 32 + 54)
+        t.setFixedHeight(min(max(t.rowCount(), 1), 3) * 32 + 54)
         self.diagrama.mostrar(self._rigidezes[0][3] if self._rigidezes and self._rigidezes[0][3].medida else None)
 
     def _momento(self, v: float) -> str:
@@ -1741,7 +1741,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             notas.append(("", NOTA_TRELICA))
             if any(self._texto(self.barras, i, 4).startswith("1") for i in range(self.barras.rowCount())):
                 notas.append(("", NOTA_UMA_PECA))
-        if self._dois():
+        if self._dois() and not self.mesmo_detalhe:              # na do projeto os esforços já vêm juntos do pórtico
             notas.append(("", NOTA_DOIS_LADOS))
         if self._apoio() == lt.VIGA:
             notas.append(("", NOTA_RECORTE))

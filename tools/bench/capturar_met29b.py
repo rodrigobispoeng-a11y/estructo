@@ -49,6 +49,7 @@ def main(pasta: str) -> None:
     calc.resize(1700, 960)
     calc.show()
     calc.ajustar()
+    calc.resize(1700, 960)
     foto(calc, "1-ajustada")
     calc.trocar_lado(True)
     calc.modos.setCurrentIndex(0)

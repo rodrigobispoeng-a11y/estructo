@@ -3146,9 +3146,13 @@ class _Gerador:
     def particao_dos_furos(self, regiao, linhas, limites, vazios) -> bool:
         """VI.11f3 (D-2934, critério `grelha_nervurada_bi_particao_furos`): com algum furo fora do caso da moldura (D-2616), as linhas
         da laje são as tiras da partição pelas faces das cubetas e pelas bordas de todos os furos (`lajes.particao_bi`), como no
-        superelemento do TQS. Com capitel segue a regra de antes (não medido). Devolve se a partição foi usada."""
+        superelemento do TQS. Com capitel segue a regra de antes (não medido). D-3123: 1 = só no Modelo VI, porque no IV o
+        FOR*M.GRE do TQS tem as linhas das células (D-1941); 2 = também no IV. Devolve se a partição foi usada."""
         nv = self._nerv
-        if self.p("grelha_nervurada_bi_particao_furos") < 0.5 or nv["capiteis"] or self.p("grelha_nervurada_celulas_tqs") < 0.5 \
+        modo = self.p("grelha_nervurada_bi_particao_furos")
+        if modo < 0.5 or modo < 1.5 and self.ed.modelo_estrutural != "VI":
+            return False
+        if nv["capiteis"] or self.p("grelha_nervurada_celulas_tqs") < 0.5 \
                 or not self._molduras(linhas, vazios)[0][1]:
             return False
         from estructo.lajes import macicos_bi as mb

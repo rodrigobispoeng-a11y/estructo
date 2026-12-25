@@ -1590,9 +1590,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "critério de modelo (VI.11e3n, D-2616)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_nervurada_bi_particao_furos", "Grelha: na nervurada bidirecional com furo fora do caso da moldura, "
-                      "linhas nas tiras entre as faces das cubetas e as bordas dos furos (1 = como o TQS, padrão; 0 = linhas no "
-                      "centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
-                      "adimensional", "critério de modelo (VI.11f3, D-2934)",
+                      "linhas nas tiras entre as faces das cubetas e as bordas dos furos (1 = só no Modelo VI, como o TQS, padrão; "
+                      "2 = também no Modelo IV; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 2.0,
+                      "adimensional", "critério de modelo (VI.11f3, D-2934 e D-3123)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",

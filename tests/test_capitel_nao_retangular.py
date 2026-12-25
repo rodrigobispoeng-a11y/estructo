@@ -26,6 +26,9 @@ from estructo.modelo.comandos_modelador import _vazios_fora
 from estructo.puncao import do_modelo as pdm
 from tests.test_laje_lisa_nervurada import lisa
 
+# oráculos escritos com a altura útil da camada real (antes da D-3020)
+pytestmark = pytest.mark.usefixtures("puncao_altura_util_camadas")
+
 L = [(0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)]
 CRUZ = [(1, 0), (2, 0), (2, 1), (3, 1), (3, 2), (2, 2), (2, 3), (1, 3), (1, 2), (0, 2), (0, 1), (1, 1)]
 U = [(0, 0), (3, 0), (3, 2), (2, 2), (2, 1), (1, 1), (1, 2), (0, 2)]

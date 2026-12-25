@@ -934,7 +934,7 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria, desprezivel: float = 0.
         s, m = extremo(env.x, env.m_min, v.s0, v.s1, maior=False)
         apoios_m = [extremo(env.x, env.m_min, a.s0, a.s1, maior=False)[1] for a in (v.apoio_esq, v.apoio_dir)]
         trechos = _negativos_separados(env, v, desprezivel, sem_secao)
-        if m < min(apoios_m) - TOL:               # negativo no meio do vão maior que nos apoios
+        if m < min(-TOL, min(apoios_m) - TOL):     # negativo no meio do vão maior que nos apoios
             trechos = [(s, m)] + [t for t in trechos if abs(t[1] - m) > TOL or abs(t[0] - s) > TOL]
         for k, (s, m) in enumerate(trechos):
             secoes.append((rotulo_negativo_do_vao(v.indice, k), s, m, None))
@@ -1234,7 +1234,7 @@ def mesas_pelo_momento_do_extremo(entrada: VigaEntrada, env: Envoltoria, gama_f:
     como o CAD/Vigas do TQS; ℓ entre os eixos efetivos (D-2315). O modelo monta a mesa antes dos esforços, com 0,75·ℓ.
     O 180 é HIPÓTESE ajustada às listagens (15 × 50 e 20 × 60). Na protendida não atua: o diagrama da passiva não tem negativo.
     Viga de um vão só fica como está: o TQS mantém ℓ nela, mesmo com negativo alto nas duas pontas."""
-    if not entrada.mesas or len(entrada.vaos) < 2:
+    if not entrada.mesas or sum(not entrada.e_ponta_curta(v) for v in entrada.vaos) < 2:
         return entrada
     mesas = list(entrada.mesas)
     for v in entrada.vaos:

@@ -248,7 +248,7 @@ def _lance_que_sobe(edificio, pilar, pavimento_id: str):
 
 def _dimensao_pilar(pilar, lance) -> str:
     """Texto da seção no título: b/h, Ø do circular (K.2e1), a área do poligonal em cm² ou o nome do perfil de aço."""
-    if lance.perfil:                          # MET.20b
+    if getattr(lance, "perfil", ""):          # MET.20b
         return lance.perfil
     if lance.poligono:
         # T.10f (OBRA-1 P18, pilar poligonal por ter lances de formas diferentes): o lance retangular em esquadro sai

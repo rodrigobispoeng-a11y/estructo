@@ -10,7 +10,7 @@ Dimensões (hipóteses da D-472):
 - ℓ1 e ℓ2: extensão em planta de todos os elementos acima da cota de início do vento (vigas com a largura, lajes e
   seções dos pilares), medida perpendicular e paralela à direção do caso. Para ângulo que não é perpendicular a uma
   fachada, o retângulo projetado (aviso: a Figura 4 é para vento perpendicular).
-- h: cota do último piso menos a cota de início do vento do caso (vazia = a cota do piso mais baixo).
+- h: cota do último piso menos a cota de início do vento do caso (vazia = a do Térreo ou, sem ele, a do piso mais baixo; D-3091).
 
 Curvas: `estructo/normas/dados/ca-nbr6123-2023.json`, digitalizadas do PDF da norma (D-472; método e erro no
 arquivo; scripts em `tools/digitalizacao_ca/`): Ca numa grade de log10(ℓ1/ℓ2) × log10(h/ℓ1), lido por interpolação
@@ -91,6 +91,16 @@ def _pontos_da_planta(edificio, pav, indice) -> list[tuple[float, float]]:
     for contorno in _contornos_dos_pilares(edificio, pav.id).values():
         pts += [tuple(map(float, q)) for q in contorno]
     return pts
+
+
+def cota_do_terreo(edificio) -> float | None:
+    """A cota do Térreo mais baixo, entre o piso mais baixo e o último; None sem ele ou com ele numa das pontas (o edifício que
+    termina no Térreo não teria faixa de vento nenhuma: fica o vento desde a base, a favor da segurança). D-3091."""
+    terreos = [p.cota for p in edificio.pavimentos if p.tipo == "Térreo"]
+    cotas = [i.cota for i in edificio.instancias()]
+    if not terreos or not cotas[0] + 1e-9 < min(terreos) < cotas[-1] - 1e-9:
+        return None
+    return float(min(terreos))
 
 
 def dimensoes(edificio, angulo: float, cota_inicial: float | None = None) -> Dimensoes:

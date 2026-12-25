@@ -95,7 +95,7 @@ def pagina(ctx) -> str:
         por_tipo[p.tipo].append(p)
     corpo = ["<h1>Perfis de aço</h1>", "<p class='sub'>NBR 8800:2024 e, nos perfis dobrados, NBR 14762:2010. " + escape(mensagem(r).partition(": ")[2]) + ".</p>"]
     corpo += [f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(a)}</span></p>" for a in r.avisos if not a.startswith("S6-")]
-    ordem = {"Pilar": 0, "Viga": 1}
+    ordem = {"Pilar": 0, "Pilar treliçado": 1, "Viga": 1.5}
     for tipo, lista in sorted(por_tipo.items(), key=lambda t: (ordem.get(t[0], 2), t[0])):
         linhas, com_local = [], any(p.local for p in lista)
         for p in sorted(lista, key=_ordem):
@@ -121,7 +121,8 @@ def pagina(ctx) -> str:
     return rr._pagina("".join(corpo))
 
 
-PLURAL = {"Pilar": "Pilares", "Viga": "Vigas", "Barra": "Barras", "Contraventamento": "Contraventamentos", "Terça": "Terças",
+PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
+          "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes"}
 
 
@@ -129,7 +130,7 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
     """Todas as verificações do elemento, com a conta das resistências."""
     from estructo import relatorios_resultados as rr
     r = getattr(ctx.resultado, "metalicas", None)
-    lista = [p for p in r.perfis if p.elemento_id == elemento_id] if r is not None else []
+    lista = [p for p in r.perfis if p.e_de(elemento_id)] if r is not None else []
     nome = escape(nome_do_elemento(ctx, elemento_id))
     if not lista:
         return rr._pagina(f"<h1>{nome}</h1><p>Sem verificação de perfil de aço no último processamento.</p>")

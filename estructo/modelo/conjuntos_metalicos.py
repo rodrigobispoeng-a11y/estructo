@@ -347,6 +347,66 @@ def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
     return saida
 
 
+@dataclass(frozen=True)
+class PilarTrelicado:
+    """Um pilar treliçado da macro com as barras que estão no edifício. Eixo 0: a largura (`u`); 1: a profundidade, só com 4 banzos."""
+    id: str
+    nome: str
+    banzos: tuple                             # no canto 1, 2, 3, 4, em volta da seção
+    alma: tuple                               # (barra, eixo da face, «Montante» ou «Diagonal»)
+    h: tuple[float, ...]                      # m, entre os eixos dos banzos em cada eixo
+    eixos: tuple[Ponto3, ...]
+    t: Ponto3                                 # da base ao topo
+    painel: float                             # m
+    comprimento: float
+    so_travessas: bool
+
+    @property
+    def ids(self) -> set[str]:
+        return {b.id for b in self.banzos} | {b.id for b, *_ in self.alma}
+
+    @property
+    def pe(self) -> Ponto3:
+        """O centro da seção na base."""
+        return tuple(sum(b.inicio[k] for b in self.banzos) / len(self.banzos) for k in range(3))
+
+
+def pilares_trelicados(edificio) -> tuple[list[PilarTrelicado], list[str]]:
+    """Os pilares treliçados do edifício e os nomes dos que perderam banzo ou tiveram banzo mudado de lugar à mão."""
+    saida, desfeitos = [], []
+    macros = [c for c in edificio.conjuntos_metalicos if c.tipo == PILAR]
+    por_id = {b.id: b for b in edificio.barras_metalicas} if macros else {}
+    for c in macros:
+        v = {**padroes(PILAR), **c.parametros}
+        for r in range(v["quantidade"]):
+            prefixo, nome = (f"{r + 1}|", f"{c.nome}.{r + 1}") if v["quantidade"] > 1 else ("", c.nome)
+            minhas = {k[len(prefixo):]: por_id[i] for k, i in c.barras.items() if k.startswith(prefixo) and i in por_id}
+            if not minhas:
+                continue
+            banzos = [minhas.get(f"BZ{k + 1}") for k in range(int(v["banzos"]))]
+            if None in banzos or any(math.dist([q - p for p, q in zip(b.inicio, b.fim)], [q - p for p, q in zip(banzos[0].inicio, banzos[0].fim)])
+                                     > PERTO for b in banzos):
+                desfeitos.append(nome)
+                continue
+            pes = [b.inicio for b in banzos]
+            lados = [tuple(q - p for p, q in zip(pes[0], pes[k])) for k in ((1, 3) if len(pes) == 4 else (1,))]
+            alma, niveis = [], 1
+            for chave, b in minhas.items():
+                if chave[0] in "TD":
+                    letra = chave[1] if chave[1] in "ABCD" else "A"
+                    alma.append((b, "ABCD".index(letra) % 2, "Montante" if chave[0] == "T" else "Diagonal"))
+                    niveis = max(niveis, int(chave.lstrip("TDABC")))
+            saida.append(PilarTrelicado(f"{c.id}|{r + 1}", nome, tuple(banzos), tuple(alma), tuple(math.sqrt(_escalar(w, w)) for w in lados),
+                                        tuple(_unitario(w) for w in lados), _unitario([q - p for p, q in zip(pes[0], banzos[0].fim)]),
+                                        banzos[0].comprimento / niveis, banzos[0].comprimento, v["trelicado"] == TRAVESSAS))
+    return saida, desfeitos
+
+
+def banzos_de_pilar(edificio) -> set[str]:
+    """Os ids dos banzos dos pilares treliçados: levam o vento e apoiam as vigas como o pilar de um perfil só."""
+    return {i for c in edificio.conjuntos_metalicos if c.tipo == PILAR for k, i in c.barras.items() if k.rpartition("|")[2].startswith("BZ")}
+
+
 def _painel(saida: _Barras, chave: str, cantos, arranjo: str, perfil: str, par: bool = True) -> None:
     """As diagonais do quadro (pé 1, pé 2, topo 2, topo 1)."""
     a, b, c, d = cantos

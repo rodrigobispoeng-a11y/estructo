@@ -16,6 +16,7 @@ from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import pre_moldado as pm
+from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.ids import ordem_estavel
 
 TERCA = "Terça"
@@ -317,6 +318,8 @@ def _cobertura(edificio, u, tercas, panos, base):
     else:
         forma = vc.DUAS_AGUAS                                       # θ = 0 na Tabela 7
     pilares = [(p.x * u[0] + p.y * u[1], p.y * u[0] - p.x * u[1]) for p in edificio.pilares]
+    pilares += [(b.inicio[0] * u[0] + b.inicio[1] * u[1], b.inicio[1] * u[0] - b.inicio[0] * u[1])
+                for q in pilares_trelicados(edificio)[0] for b in q.banzos]
     pilares = [(t, s) for t, s in pilares if t0 - 0.5 <= t <= t1 + 0.5 and s0 - 0.5 <= s <= s1 + 0.5]
     paredes = (min(t for t, _s in pilares), max(t for t, _s in pilares), min(s for _t, s in pilares), max(s for _t, s in pilares)) if len(pilares) > 1 else None
     if paredes and (paredes[1] - paredes[0] < 0.5 or paredes[3] - paredes[2] < 0.5):

@@ -16,6 +16,7 @@ from estructo.cargas import vento_cobertura as vc
 from estructo.cargas import vento_paredes as vp
 from estructo.geometria.solidos import _casco_convexo
 from estructo.modelo import pre_moldado as pm
+from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 
 RETANGULAR = 0.95            # área do contorno convexo ÷ retângulo: abaixo disto a planta não está na Tabela 6
 NA_FACHADA = 0.50            # m: afastamento dos pilares da mesma fachada
@@ -152,6 +153,7 @@ class _Painel:
     s: float                 # posição do pilar ao longo da fachada
     de: float
     ate: float
+    dividem: int = 1         # banzos de um pilar treliçado lado a lado na fachada
 
 
 class Paredes:
@@ -161,8 +163,9 @@ class Paredes:
         from estructo.analitico.cargas import _Geometria
         self.ed, self.avisos = edificio, []
         inst = edificio.instancias()
-        geo, todos = _Geometria(snap), {p.id for p in edificio.pilares}
-        recebe = {p.id for p in edificio.pilares if getattr(p, "recebe_vento", True)} or todos
+        geo, recebe = _Geometria(snap), vt.recebem_vento(edificio)
+        # os banzos de um pilar treliçado são um pilar só na divisão da fachada; a parede encosta nos de fora (D-3145)
+        self._conjunto = {b.id: q.id for q in pilares_trelicados(edificio)[0] for b in q.banzos}
         prumo = []                                          # (pilar, barra, i, j) com o i embaixo ou em cima
         for b in snap.barras:
             if b.tipo == "portico" and b.origem and b.origem[0].elemento_id in recebe:
@@ -189,8 +192,7 @@ class Paredes:
                     self.fachadas.append((f, eixo, lado, paineis))
         self.avisos = list(dict.fromkeys(self.avisos))
 
-    @staticmethod
-    def _paineis(f: Faixa, eixo: int, lado: int, prumo) -> list[_Painel]:
+    def _paineis(self, f: Faixa, eixo: int, lado: int, prumo) -> list[_Painel]:
         por_pilar: dict[str, list] = {}
         for pilar, b, pi, pj in prumo:
             z0, z1 = sorted((pi[2], pj[2]))
@@ -199,13 +201,25 @@ class Paredes:
         onde = {p: f.no_plano(*(sum(q[k] for _b, i, j in bs for q in (i, j)) / (2 * len(bs)) for k in (0, 1))) for p, bs in por_pilar.items()}
         if not onde:
             return []
+        juntos: dict[str, list[str]] = {}
+        for p in onde:
+            if p in self._conjunto:
+                juntos.setdefault(self._conjunto[p], []).append(p)
+        dividem = dict.fromkeys(onde, 1)
+        for nome, ps in juntos.items():
+            borda = max(lado * onde[p][eixo] for p in ps)
+            de_fora = [p for p in ps if lado * onde[p][eixo] > borda - 0.05]
+            por_pilar[nome], dividem[nome] = [x for p in de_fora for x in por_pilar[p]], len(de_fora)
+            onde[nome] = tuple(sum(onde[p][k] for p in de_fora) / len(de_fora) for k in (0, 1))
+            for p in ps:
+                del onde[p]
         fora = max(lado * w[eixo] for w in onde.values())
         meus = sorted((p for p, w in onde.items() if lado * w[eixo] >= fora - NA_FACHADA), key=lambda p: (onde[p][1 - eixo], onde[p][eixo], p))
         if len(meus) < 2:                                   # um pilar só não leva a fachada inteira
             return []
         s = [onde[p][1 - eixo] for p in meus]
         cortes = [f.lo[1 - eixo], *((x + y) / 2 for x, y in zip(s, s[1:])), f.hi[1 - eixo]]
-        return [_Painel(tuple(por_pilar[p]), x, de, ate) for p, x, de, ate in zip(meus, s, cortes, cortes[1:]) if ate - de > 1e-6]
+        return [_Painel(tuple(por_pilar[p]), x, de, ate, dividem[p]) for p, x, de, ate in zip(meus, s, cortes, cortes[1:]) if ate - de > 1e-6]
 
     def cargas(self, nome: str, angulo: float, cpi: float, cota_inicial: float | None):
         """(CargaBarra, CargaConcentrada) do caso `nome`: a pressão nos pilares e o contrário da resultante nos nós dos pisos."""
@@ -220,7 +234,7 @@ class Paredes:
             tangente = (f.u, f.v)[1 - eixo]
             partes = {f.k + 1: [0.0, 0.0], f.k: [0.0, 0.0]}             # piso → (força para fora, força × posição)
             for p in paineis:
-                w = -(f.ce(angulo, eixo, lado, p.de, p.ate) - cpi) * q * (p.ate - p.de)         # kN/m para fora
+                w = -(f.ce(angulo, eixo, lado, p.de, p.ate) - cpi) * q * (p.ate - p.de) / p.dividem         # kN/m para fora
                 for b, pi, pj in p.barras:
                     z0, z1 = max(min(pi[2], pj[2]), f.z0, base), min(max(pi[2], pj[2]), f.z1)
                     if z1 - z0 < 1e-6:

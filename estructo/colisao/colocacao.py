@@ -2041,6 +2041,19 @@ def _defasar_na_viga_comum(itens, app, fora, positiva) -> tuple[dict, list]:
     return deslocadas, encostos
 
 
+def _vigas_da_recortada(l: dict) -> list:
+    """D-2914: as vigas de apoio da laje recortada, uma por trecho do contorno, na altura delas."""
+    saida = []
+    for i, (xa, ya, xb, yb, b, h) in enumerate(l.get("trechos_vigas") or ()):
+        L = math.dist((xa, ya), (xb, yb))
+        if h <= l["h"] + 1e-9 or L < 1e-6:
+            continue
+        ux, uy = (xb - xa) / L * b / 2, (yb - ya) / L * b / 2
+        ret = ((xa - ux + uy, ya - uy - ux), (xb + ux + uy, yb + uy - ux), (xb + ux - uy, yb + uy + ux), (xa - ux - uy, ya - uy + ux))
+        saida.append(hp.Prisma(f"{l['nome']}-viga-{i + 1}", ret, h, origem=(0.0, 0.0, -h), cobrimento=l["cobrimento"], papel="viga"))
+    return saida
+
+
 def barras_laje(doc) -> tuple[list, list, set, dict]:
     """Barras 3D, hospedeiros, contatos e grupos da planta de armação de lajes maciças (`aplicacoes.laje_desenho`,
     positiva ou negativa), pelos ferros do documento (o que o editor mostra). Hipóteses da D-552:
@@ -2064,9 +2077,10 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         raise ValueError("planta de lajes sem a geometria para o 3D (refaça o desenho)")
     positiva = app.get("face") != "superior"
     tol = 1e-6
+    recortadas = [l for l in lajes if l.get("contorno")]
 
     def da_laje(m):
-        for l in lajes:
+        for l in sorted(lajes, key=lambda l: bool(l.get("contorno"))) if recortadas else lajes:
             if l["x0"] - tol <= m[0] <= l["x1"] + tol and l["y0"] - tol <= m[1] <= l["y1"] + tol:
                 return l
         return None
@@ -2083,7 +2097,9 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
         a, b = pts[k], pts[k + 1]
         d = "x" if abs(b[0] - a[0]) >= abs(b[1] - a[1]) else "y"
-        laje = da_laje(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+        dona = (app.get("papeis") or {}).get(o.id)       # D-2914: a caixa da recortada cobre também as vizinhas
+        laje = next((l for l in recortadas if dona and l["id"] == dona[0]), None) if recortadas else None
+        laje = laje or da_laje(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
         if laje is None:
             continue
         pernas = (sum(math.dist(pts[i], pts[i + 1]) for i in range(k)),
@@ -2119,7 +2135,16 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         # a dobra (medida de fora a fora, h − 2c) no eixo: perna − ø, limitada ao cobrimento da outra face
         topo_perna = -c - phi / 2.0
         posicoes = deslocadas.get(o.id, posicoes)
-        for t in posicoes:
+        pontas = (app.get("barras_3d") or {}).get(o.id) if dist is not None else None
+        if pontas is not None and len(pontas) != len(posicoes):
+            pontas = None                               # a quantidade mudou no editor
+        reta_ab = a, b
+        for j, t in enumerate(posicoes):
+            if pontas is not None:                      # D-2914: a barra j com as pontas dela
+                k_ = 1 - eixo
+                (u0, u1) = pontas[j][1:3] if reta_ab[0][k_] <= reta_ab[1][k_] else pontas[j][2:0:-1]
+                a, b = [list(q) for q in reta_ab]
+                a[k_], b[k_] = u0, u1
 
             def em(p):
                 q = list(p)
@@ -2170,6 +2195,11 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         v = l.get("vigas") or {}
         x0, x1 = l["x0"] - v.get("x0", 0.0) / 2.0, l["x1"] + v.get("x1", 0.0) / 2.0
         y0, y1 = l["y0"] - v.get("y0", 0.0) / 2.0, l["y1"] + v.get("y1", 0.0) / 2.0
+        if l.get("contorno"):                          # D-2914: a recortada, no contorno dela
+            hosp.append(hp.Prisma(l["nome"], tuple(map(tuple, l["contorno"])), l["h"], origem=(0.0, 0.0, -l["h"]),
+                                  cobrimento=l["cobrimento"], papel="laje"))
+            hosp += _vigas_da_recortada(l)
+            continue
         if l.get("capa"):                              # nervurada e treliçada: a capa, as nervuras e as faixas maciças
             hosp += _hospedeiros_nervuras(l, (x0, y0, x1, y1))
         else:

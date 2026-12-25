@@ -106,7 +106,7 @@ NOTA_MINIMA = ("Força mínima: {barras} abaixo dos {minima} que a NBR 8800 (6.1
 NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, sem o cortante e já descontadas as barras. A classe usa a rigidez inicial, e a rígida "
                 "exige também a do momento do caso. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
                 "de rígida só vale em estrutura em que as vigas travam os pilares (6.1.2.2).")
-NOTA_NAO_MEDIDA = "Rigidez não medida: outro esforço do caso gira a ligação ao contrário do momento. Para medir, acrescente um caso só com momento."
+NOTA_NAO_MEDIDA = "Rigidez não medida: outro esforço do caso, ou a viga do outro lado, gira a ligação ao contrário do momento. Para medir, acrescente um caso só com momento."
 NOTA_FLAMBAGEM = ("Flambagem (D-3231): o menor fator crítico está abaixo de {folga}, e a deformação das chapas não conta esse efeito. Confira se a peça que flamba precisa de "
                   "enrijecedor.")
 
@@ -194,7 +194,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.sugerir_bt.setObjectName("botaoSugerirLigacao")
         self.sugerir_bt.setMinimumHeight(40)
         self.sugerir_bt.setToolTip("Volta chapas, furos e soldas às medidas usuais para os perfis escolhidos. Não dimensiona: confira no Calcular")
-        self.sugerir_bt.clicked.connect(lambda *_: self.sugerir())
+        self.sugerir_bt.clicked.connect(lambda *_: self.sugerir(False))
         cabecalho.adicionar_acao(self.sugerir_bt)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de ligação metálica", nome=lambda: self.nome.text().strip(),
@@ -884,15 +884,17 @@ class CalculadoraLigacaoMetalica(QWidget):
             else:
                 if self._no_outro:
                     self.trocar_lado(False)
+                    if self._no_outro:                      # um campo que não se lê segura a troca, e já está avisado
+                        self._marcar_dois_lados(True)
+                        return
+                p = self._deste_lado()
                 self._la, self._casos_la = None, []
                 self._preenchendo, antes = True, self._preenchendo
                 self.lado.setCurrentIndex(0)
                 self._preenchendo = antes
-                self.sugerir()
+                self._escrever(p)
         except lm.LigacaoInvalida as erro:
-            self.dois_lados.blockSignals(True)
-            self.dois_lados.setChecked(not sim)
-            self.dois_lados.blockSignals(False)
+            self._marcar_dois_lados(not sim)
             self._avisar(f"⚠ {_frase(erro)}")
 
     def trocar_lado(self, outro: bool) -> None:
@@ -916,6 +918,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._enquadrar = enquadrar
         self.escolher_item(self.item if self.item in self._itens else VIGA)
 
+    def _marcar_dois_lados(self, sim: bool) -> None:
+        self.dois_lados.blockSignals(True)
+        self.dois_lados.setChecked(sim)
+        self.dois_lados.blockSignals(False)
+
     def _marcar_lado(self, outro: bool) -> None:
         self.lado.blockSignals(True)
         self.lado.setCurrentIndex(self.lado.findData(outro))
@@ -929,7 +936,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.blockSignals(True)
             w.setCurrentIndex(max(i, 0))
             w.blockSignals(False)
-        for w, v in ((self.desnivel, p.desnivel if p.apoio == lt.VIGA else 0.0), (self.rebaixo, p.desnivel if p.apoio != lt.VIGA else 0.0)):
+        for w, v in ((self.desnivel, p.desnivel if p.apoio == lt.VIGA else 0.0), (self.rebaixo, p.desnivel if p.apoio != lt.VIGA else 0.0),
+                     (self.vao, p.vao or self.vao.value())):
             w.blockSignals(True)
             w.setValue(v)
             w.blockSignals(False)
@@ -940,36 +948,58 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _desnivel(self) -> float:
         return self.desnivel.value() if self._apoio() == lt.VIGA else self.rebaixo.value() if self._no_outro else 0.0
 
-    def _sugeridas(self) -> lt.Parametros:
-        """As medidas usuais da viga dos campos e, com duas, as da outra: na mesa do pilar, a outra fica como está; na alma, os furos são dos dois lados."""
+    def _sugeridas(self, manter: bool) -> lt.Parametros:
+        """As medidas usuais da viga dos campos. Com duas, a outra fica como está quando `manter` e as duas ainda cabem; senão, ganha as usuais também."""
         t, apoio = self.tipo.currentData(), self._apoio()
         viga, pilar = self._barras()
         if not self._dois():
             return lt.sugerir(t, viga, pilar, diagonais=self._diagonais() if t == lt.TRELICA else None, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
         la, casos = self._la, dict.fromkeys(self._casos(), (0.0,) * 6)
-        mudou = (la.tipo, la.apoio, la.pilar) != (t, apoio, pilar)
-        desnivel_la = la.desnivel if mudou is False or la.apoio == apoio else 0.0
+        if la.apoio != apoio:
+            la = replace(la, desnivel=0.0, dentro=la.dentro and apoio == lt.ALMA)
+        if manter and (la.tipo, la.apoio, la.pilar) == (t, apoio, pilar):                    # o que se digitou na outra fica, se ainda couber
+            for tentar in (self._ao_lado_da_outra, self._pela_outra):
+                try:
+                    deste, la_nova = tentar(replace(la, casos=casos), viga)
+                    p, outra = (la_nova, deste) if self._no_outro else (deste, la_nova)
+                    g = lt.montar(replace(p, casos=casos, outra=replace(outra, casos=casos)))
+                    for b in g.parafusos:
+                        lm.pontas_do_parafuso(g, b)         # a porca não pode bater na outra ligação
+                except lm.LigacaoInvalida:
+                    continue
+                self._la = la_nova
+                return deste
         if self._no_outro:
-            p = la if apoio == lt.MESA and not mudou else lt.sugerir(t, la.viga, pilar, apoio=apoio, desnivel=desnivel_la, dentro=la.dentro)
-            p = lt.sugerir_outra(replace(p, casos=casos), viga, self._desnivel())
-            self._la, deste = replace(p, outra=None), p.outra
+            p = lt.sugerir_outra(replace(lt.sugerir(t, la.viga, pilar, apoio=apoio, desnivel=la.desnivel, dentro=la.dentro), casos=casos), viga, self._desnivel())
+            nova, deste = replace(p, outra=None), p.outra
         else:
-            p = lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra())
-            p = lt.sugerir_outra(replace(p, casos=casos), la.viga, desnivel_la)
-            self._la, deste = p.outra, replace(p, outra=None)
+            p = lt.sugerir_outra(replace(lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra()), casos=casos), la.viga, la.desnivel)
+            nova, deste = p.outra, replace(p, outra=None)
+        # as medidas são novas; os materiais e o aperto continuam os que se escolheram para ela
+        self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito),
+                           furos_mesa=replace(nova.furos_mesa, atrito=la.furos_mesa.atrito))
         return deste
 
-    def sugerir(self) -> None:
-        """As medidas usuais para o tipo e os perfis escolhidos, nos campos."""
+    def _ao_lado_da_outra(self, la: lt.Parametros, viga: lt.Barra) -> tuple[lt.Parametros, lt.Parametros]:
+        """(as medidas usuais desta viga, a outra como está)"""
+        deste = lt.sugerir(la.tipo, viga, la.pilar, apoio=la.apoio, desnivel=self._desnivel(), dentro=self._entra())
+        deste.enrijecedores = 0.0 if la.apoio == lt.ALMA else deste.enrijecedores
+        return deste, la
+
+    def _pela_outra(self, la: lt.Parametros, viga: lt.Barra) -> tuple[lt.Parametros, lt.Parametros]:
+        """Esta viga com os furos e os enrijecedores acertados pelos da outra, que só perde a fila que bateria nesta."""
+        p = lt.sugerir_outra(la, viga, self._desnivel())
+        return p.outra, replace(p, outra=None)
+
+    def sugerir(self, manter: bool = True) -> None:
+        """As medidas usuais para o tipo e os perfis escolhidos, nos campos. `manter`: o que se digitou na viga do outro lado."""
         t = self.tipo.currentData()
         if self._la is not None and t not in lt.DOS_DOIS_LADOS:                              # o tipo novo não recebe a outra viga
             self._la, self._casos_la, self._no_outro = None, [], False
             self._marcar_lado(False)
-            self.dois_lados.blockSignals(True)
-            self.dois_lados.setChecked(False)
-            self.dois_lados.blockSignals(False)
+            self._marcar_dois_lados(False)
         try:
-            p = self._sugeridas()
+            p = self._sugeridas(manter)
         except lm.LigacaoInvalida as erro:
             self._limpar()
             self._avisar(f"⚠ {_frase(erro)}")
@@ -1231,12 +1261,11 @@ class CalculadoraLigacaoMetalica(QWidget):
             cortante=self.cortante.currentData(), ancoragem=ancoragem, chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
             ponta=self.ponta.value(), no_x=self.no_x.value(), n_banzo=self.n_banzo.value(),
-            gabarito_banzo=self.gabarito_banzo.value(), casos=self._casos(), elemento=self.elemento.value())
+            gabarito_banzo=self.gabarito_banzo.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value())
 
     def ligacao(self) -> lm.Ligacao:
         g = lt.montar(self.dados())
         g.limite = self.limite.value() / 100
-        g.vao = self.vao.value()
         return g
 
     def _casos_mudaram(self, *_args) -> None:
@@ -1619,6 +1648,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                 t.append(f"{len(p.furos_mesa.posicoes)} parafusos no apoio.")
         if p.tipo != lt.CANTONEIRAS:
             t.append(f"Soldas com perna de {n(p.solda_alma * RAIZ2, 1)} mm" + (f" na alma e {n(p.solda_mesa * RAIZ2, 1)} mm nas mesas." if p.tipo in (lt.TOPO, lt.SOLDADA) else "."))
+        if p.vao:
+            t.append(f"Vão de {n(p.vao, 2)} m.")
         if p.desnivel:
             t.append(f"Desnível do topo: {n(p.desnivel, 0)} mm.")
         for nome, v in zip(self._casos(), self._casos_la):

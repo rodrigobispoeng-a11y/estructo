@@ -500,3 +500,36 @@ def test_filas_do_apoio_diferentes_das_da_viga(calc):
     assert sorted({z for _, z in p.furos.posicoes}) == [-90, -30, 30, 90] and sorted({z for _, z in p.furos_mesa.posicoes}) == [-30, 30, 90]
     calc.alturas_apoio.clear()
     assert len(calc.dados().furos_mesa.posicoes) == 8
+
+
+def test_desligar_a_outra_viga_com_campo_que_nao_se_le_nao_perde_nada(calc):
+    _tipo(calc, lt.TOPO)
+    calc.t_chapa.setValue(31.5)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.viga.setCurrentText("W 250 × 32,7")
+    vz = calc.casos.item(0, 3).text()
+    calc.casos.item(0, 3).setText("abc")
+    calc.dois_lados.setChecked(False)
+    assert calc.dois_lados.isChecked() and calc._no_outro and calc.lado.currentData() is True and "abc" in calc.erro.text()
+    calc.casos.item(0, 3).setText(vz)
+    calc.dois_lados.setChecked(False)
+    p = calc.dados()
+    assert p.outra is None and p.viga.secao.nome == "W 310 × 38,7" and p.t_chapa == 31.5
+
+
+def test_trocar_o_perfil_de_um_lado_guarda_o_que_se_digitou_no_outro(calc):
+    _tipo(calc, lt.TOPO)
+    calc.dois_lados.setChecked(True)
+    calc.trocar_lado(True)
+    calc.t_chapa.setValue(31.5)
+    calc.vao.setValue(3)
+    calc.aperto.setCurrentIndex(1)
+    de_la = calc.dados().outra
+    calc.trocar_lado(False)
+    calc.viga.setCurrentText("W 310 × 52,0")
+    p = calc.dados()
+    assert p.viga.secao.nome == "W 310 × 52,0" and p.outra == de_la and (p.vao, p.outra.vao, p.outra.t_chapa) == (5, 3, 31.5) and p.outra.furos.atrito > 0
+    calc.sugerir_bt.click()                                 # o botão refaz as medidas dos dois lados; o aperto e o vão ficam
+    q = calc.dados().outra
+    assert q.t_chapa != 31.5 and q.vao == 3 and q.furos.atrito == de_la.furos.atrito

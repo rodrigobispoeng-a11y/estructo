@@ -819,7 +819,7 @@ def _elevacao(f: _Prancha, g: lm.Ligacao, corpos) -> _Quadro:
 
 
 def _do_outro_lado(g: lm.Ligacao) -> bool:
-    """Se há viga carregada do outro lado do apoio com perfil ou ligação diferente: ela ganha o corte dela."""
+    """Se há viga carregada do outro lado do apoio com perfil, chapas ou parafusos diferentes: ela ganha o corte dela."""
     if not any(e.barra.endswith(lt.OUTRO) and not e.preso for e in g.extremos):
         return False
     gira = np.array([-1.0, -1.0, 1.0])
@@ -827,7 +827,11 @@ def _do_outro_lado(g: lm.Ligacao) -> bool:
     apoio = {e.barra for e in g.extremos if e.preso}
     la, ca = (sorted(forma(p, k) for p in g.pecas if p.barra not in apoio and not p.nome.startswith("Enrijecedor") and (lt.OUTRO in p.nome) is sim)
               for sim, k in ((True, gira), (False, np.ones(3))))
-    return la != ca
+    if la != ca:
+        return True
+    dela = lambda b: {lt.OUTRO in n for n in b.pecas if g.peca(n).barra not in apoio}
+    furo = lambda b, k: (b.d, b.classe, b.atrito, tuple(round(float(x), 4) + 0.0 for x in b.centro * k))
+    return sorted(furo(b, gira) for b in g.parafusos if dela(b) == {True}) != sorted(furo(b, np.ones(3)) for b in g.parafusos if dela(b) == {False})
 
 
 def _corte_do_outro_lado(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:

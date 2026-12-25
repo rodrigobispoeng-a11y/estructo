@@ -429,3 +429,11 @@ def test_vigas_dos_dois_lados_no_detalhe(tipo, apoio, outra):
     assert not [x for x, c in caixas if any(c.intersects(r) for r in riscos)]
     if outra:
         assert "W 250x32,7" in t
+
+
+def test_corte_do_outro_lado_quando_so_os_parafusos_mudam():
+    p = _dos_dois(lt.TOPO, lt.MESA, None)
+    p.outra.furos.d, p.outra.furos.classe = 15.9, "ASTM A490"
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert "CORTE B-B" in t and any(x.startswith("6x ASTM A490 ø 5/8") for x in t) and any(x.startswith("6x ASTM A325 ø 3/4") for x in t)

@@ -161,3 +161,16 @@ def test_medidas_sugeridas_dos_dois_lados_montam(tipo, apoio):
             lm.pontas_do_parafuso(g, b)
         montou += 1
     assert montou >= (20 if (tipo, apoio) == (lt.TOPO, lt.ALMA) else 27)
+
+
+def test_vao_e_media_da_solda_sao_de_cada_viga():
+    """W 310 com 6 m e W 200 com 3 m: o limite de rígida é 25·EI/L de cada uma; a média do cordão, h/5 entre 50 e 60 mm: 60 (62) e 50 (41)."""
+    m = (0.0, 0.0, 0.0, 0.0, 10.0, 0.0)
+    p = _dois(lt.SOLDADA, lt.MESA, "HP 250 × 62,0", m, (0.0, 0.0, 0.0, 0.0, -10.0, 0.0), outra="W 200 × 26,6")
+    p.vao, p.outra.vao = 6.0, 3.0
+    g = lt.montar(p)
+    assert g.media_solda == pytest.approx(0.060) and {s.media for s in g.soldas if s.nome.startswith("Outro lado")} == {0.050}
+    r = {q.barra: q for q in lm.calcular(g).casos[0].rigidez}
+    for barra, perfil, vao in (("Viga", "W 310 × 38,7", 6.0), (f"Viga{lt.OUTRO}", "W 200 × 26,6", 3.0)):
+        assert r[barra].vao == vao
+        assert r[barra].rigida == pytest.approx(25 * 2e8 * se.secao(perfil).ix / vao, rel=0.06)       # a do cálculo não tem os raios

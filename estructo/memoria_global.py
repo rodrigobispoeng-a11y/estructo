@@ -63,12 +63,26 @@ def pasta() -> Path | None:
 
 # --- conteúdo exato do modelo -----------------------------------------------------------------------------------------
 
+_SIMPLES = frozenset({str, float, int, bool, type(None), bytes, complex})
+_CAMPOS: dict[type, tuple[str, tuple[str, ...]]] = {}      # R.14: classe de dado → (nome completo, campos)
+
+
+def _da_classe(tipo: type) -> tuple[str, tuple[str, ...]]:
+    c = _CAMPOS.get(tipo)
+    if c is None:
+        c = _CAMPOS[tipo] = (tipo.__module__ + "." + tipo.__qualname__, tuple(f.name for f in fields(tipo)))
+    return c
+
+
 def _puro(x):
     """`x` em tipos simples para o pickle da chave: classe de dado vira (nome completo da classe, {campo: valor}); listas,
     tuplas e dicionários mantêm o tipo e a ordem; o resto (números, textos, None, arrays) fica como está."""
-    if is_dataclass(x) and not isinstance(x, type):
-        return (type(x).__module__ + "." + type(x).__qualname__,
-                {f.name: _puro(getattr(x, f.name)) for f in fields(x)})
+    tipo = type(x)
+    if tipo in _SIMPLES:
+        return x
+    if tipo in _CAMPOS or (is_dataclass(x) and not isinstance(x, type)):
+        nome, campos = _da_classe(tipo)
+        return nome, {c: _puro(getattr(x, c)) for c in campos}
     if isinstance(x, (list, tuple)):
         return type(x)(_puro(v) for v in x) if type(x) in (list, tuple) else (type(x).__qualname__, [_puro(v) for v in x])
     if isinstance(x, dict):
@@ -98,8 +112,9 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
     edificio = sem_opcoes_de_desenho(edificio)
     try:
         fora = (set(FORA_DA_ASSINATURA) - {"perfis_cabos"}) | {"familias_consolo"}   # P.12e1c: o global não lê o consolo
-        classe, campos = _puro(edificio)
-        campos = {k: v for k, v in campos.items() if k not in fora}
+        # R.14: o que fica fora da chave (os documentos são quase todo o edifício detalhado) nem se converte
+        classe, nomes = _da_classe(type(edificio))
+        campos = {k: _puro(getattr(edificio, k)) for k in nomes if k not in fora}
         campos["pilares"] = [_sem_desenho(p) for p in campos.get("pilares", [])]
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE

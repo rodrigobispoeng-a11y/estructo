@@ -51,26 +51,6 @@ CAMADAS_CABO = {
 }
 
 
-# Papéis das camadas que o usuário pode escolher na tela (D74). "Automática" = None.
-PAPEIS_CABO = {
-    "perfil": "Elevação do cabo (cabo médio e ancoragens)",
-    "contorno": "Gabarito da viga e pilares (no arquivo do cabo)",
-    "titulo": "Títulos dos cabos \"C1 (2X)\"",
-    "ordenada": "Ordenadas do cabo",
-}
-PAPEIS_PASSIVA = {
-    "gabarito": "Gabarito da viga (elevação e cortes)",
-    "barras": "Barras longitudinais dentro do gabarito",
-    "titulo": "Título da viga (VP101...)",
-}
-
-
-def camadas_do_arquivo(caminho: str | Path) -> list[str]:
-    """Camadas que têm alguma entidade no Model, na ordem alfabética (para escolher na tela)."""
-    doc = ezdxf.readfile(str(caminho))
-    return sorted({e.dxf.layer for e in doc.modelspace()}, key=str.upper)
-
-
 def _tupla(v) -> tuple[str, ...]:
     if not v:
         return ()

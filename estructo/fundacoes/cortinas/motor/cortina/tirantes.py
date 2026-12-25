@@ -390,34 +390,6 @@ def area_embutida(estacas, L, b, embutimento=None):
     return float(np.sum(np.clip(prof, 0., float(b))) * dt)
 
 
-def pecas_quantitativo(segment, L, g):
-    """`pecas_linhas` com os descontos do concreto da viga de ancoragem: o que fica dentro das estacas e da vedação (D-187). `g`: `geometria_trecho`. O mesmo número no Quantitativo, no IFC e no 3D."""
-    from estructo.fundacoes.cortinas.motor.cortina import detalhamento as DC
-    c = segment['cortina']
-    out = pecas_linhas(segment, L, estacas=[(float(q['t']), float(q.get('D') or g['D'])) for q in g['estacas']])
-    Hw = DC.altura_vedacao(segment)
-    if Hw <= 1e-9:
-        return out
-    e, R = float(c['vedacao']['espessura']), float(g['D']) / 2.
-    plano = e * float(L) - (int(g['n']) - 1) * DC.area_segmento(R, e)
-    arr = float(P.cota_arrasamento(segment))
-    topo = float(P.cota_topo_cortina(segment))
-    for lin in out['linhas']:
-        lg = lin['longarina']
-        if not lg:
-            continue
-        cota = topo - lin['z']
-        dz = min(arr, cota + lg['h'] / 2.) - max(arr - Hw, cota - lg['h'] / 2.)
-        # a vedação vai de −R a −R + e, com w para o solo contido, e a viga, de −R + emb − b a −R + emb
-        face = -R + EMBUTIMENTO_LONGARINA
-        dw = min(-R + e, face) - max(-R, face - lg['b'])
-        if dz > 0. and dw > 0.:
-            lg['volume_vedacao'] = max(plano, 0.) * (dw / e) * dz
-            lg['volume'] = lg['volume'] - lg['volume_vedacao']
-    out['longarina_volume'] = sum(x['longarina']['volume'] for x in out['linhas'] if x['longarina'])
-    return out
-
-
 def pecas_linhas(segment, L, estacas=None):
     """As linhas como peças no trecho de comprimento L (item 8.47i). n = menor inteiro com L/n ≤ s_t, tirantes a L/n, o primeiro a meio vão. Comprimento = livre + bulbo, sem a ponta de protensão, que depende do executor. Longarina na linha abaixo da viga, em L, entrando EMBUTIMENTO_LONGARINA na estaca a partir da face dela (Eng. Rodrigo, 28/11/2026; antes, a face interna no eixo, item 8.54, D-187): `estacas` = [(t, D)] desconta do volume o que fica dentro delas. Fôrma: a frente e as duas pontas; atrás ficam as estacas e o solo. Devolve dict(linhas, n, comprimento, massa, perfuracao, longarina_volume, longarina_forma)."""
     from estructo.fundacoes.cortinas.motor.cortina import viga_coroamento as VG

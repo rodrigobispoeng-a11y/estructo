@@ -1,9 +1,10 @@
 """MF.9e: elementos sólidos da calculadora de elementos finitos. Oráculos: teste do remendo, viga de MacNeal e Harder (*A proposed
 standard set of problems to test finite element accuracy*, 1985: 0,1081 no plano, 0,4321 fora dele), elasticidade elementar (prisma
-comprimido, coluna sob o próprio peso), estática (empuxo da água, apoio elástico rígido), carga de Euler e frequência de viga."""
+comprimido, coluna sob o próprio peso), um hexaedro do SAP2000 v24 (`tools/bench/sap2000_mf10.py`), estática (empuxo da água, apoio elástico rígido), carga de Euler e frequência de viga."""
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ from estructo.mef import modelo as mo
 from estructo.mef import solidos_lote as sl
 
 UZ = (False, False, True)
+SAP = np.load(Path(__file__).parent / "dados" / "sap2000_hexaedro.npz")
 
 
 def _modelo(e=30000.0, nu_=0.2, gama=25.0, h=0.5) -> mo.Modelo:
@@ -31,6 +33,18 @@ def _ret(x0, y0, x1, y1, z=0.0):
 
 def _equilibrado(r) -> None:
     assert np.abs(r.equilibrio).max() <= 1e-6 * max(1.0, np.abs(r.carga_total).max())
+
+
+@pytest.mark.parametrize("k", range(len(SAP["nu"])), ids=[f"{f}-{v}" for f, v in zip(SAP["forma"], SAP["nu"])])
+def test_hexaedro_igual_ao_do_sap2000(k):
+    """Um sólido do SAP2000 v24 com apoio isostático (nó 0 em X, Y e Z; nó 1 em Y e Z; nó 3 em Z) e uma força unitária em cada um dos outros
+    18 graus de liberdade: os mesmos deslocamentos e as mesmas tensões nos nós, também no elemento torto."""
+    lote = sl.LoteSolidos(SAP["xyz"][k][None], np.array([1e4]), SAP["nu"][k][None])
+    il = np.setdiff1d(np.arange(24), [0, 1, 2, 4, 5, 11])
+    u, s = SAP["u"][k], SAP["s"][k]
+    assert np.abs(np.linalg.inv(lote.rigidez()[0][np.ix_(il, il)]) - u[il]).max() <= 1e-9 * np.abs(u).max()
+    meu = np.einsum("ng,gic->nic", sl.EXTRAPOLAR, lote.tensoes(u[None])[0])
+    assert np.abs(meu - s).max() <= 1e-9 * np.abs(s).max()
 
 
 def test_remendo():

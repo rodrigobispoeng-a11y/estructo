@@ -21,6 +21,8 @@ from estructo.lajes import faixas as fx
 from estructo.lajes import faixas_apoio as fap
 from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
+from estructo.lajes import pavplus
+from estructo.lajes import macica_recortada as mr
 from estructo.lajes import recorte as rc
 from estructo.lajes import negativos_bi as nb
 from estructo.lajes import nervurada as nv
@@ -42,7 +44,8 @@ class LajeProcessada:
     trelicada: tl.DimensionamentoTrelicada | None = None  # fatia 5: vigotas da treliçada
     cubetas: list = field(default_factory=list)           # fatia 5: enchimentos da laje (planta de montagem)
     nervuras_aberturas: list = field(default_factory=list)   # S.5: nervuras transversais dos shafts (planta)
-    contorno_recortado: list = field(default_factory=list)   # TR.2 (D-1392): o contorno da treliçada não retangular
+    contorno_recortado: list = field(default_factory=list)   # TR.2 (D-1392) e D-2914: o contorno não retangular
+    partes: list = field(default_factory=list)               # D-2914: `macica_recortada.Parte`, as tiras e os trechos de lado
     nervuras_armadas: list = field(default_factory=list)     # S.5: `aberturas.ArmaduraNervura` de cada nervura
     reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
     nervura_do_bloco: object = None                          # CT.3: `aberturas.ArmaduraNervura` da pior nervura da calha
@@ -101,6 +104,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         bitolas=_bitolas(projeto, edificio, "lajes_bitolas", pavimento.id),
         espacamento_minimo=float(_crit(projeto, edificio, "lajes_espacamento_minimo", pavimento.id)),
         negativo_de_borda=bool(_crit(projeto, edificio, "lajes_negativo_de_borda", pavimento.id)),
+        fracao_continuidade=float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pavimento.id)),
         faixas_economia_minima=float(_crit(projeto, edificio, "lajes_faixas_economia_minima", pavimento.id)),
         faixas_largura_minima=float(_crit(projeto, edificio, "lajes_faixas_largura_minima", pavimento.id)),
         espacamentos=dm.SERIE_ESCRITORIO if str(_crit(projeto, edificio, "lajes_espacamentos", pavimento.id))
@@ -204,6 +208,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         return float(v.cobrimento) if getattr(v, "cobrimento", None) is not None else \
             cobrimento_do_pilar(edificio, vp._SemCobrimento())
 
+    from estructo.analitico import rampas
+    juntas = rampas.juntas(edificio, pavimento_id, ocorrencia)
+    recortadas = _macicas_recortadas(pav, ocorrencia, cob_viga, par.cobrimento, juntas)
     for laje in sorted(pav.lajes, key=lambda x: x.nome):
         if lajes is not None and laje.id not in lajes:
             continue
@@ -212,7 +219,16 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         if _e_radier(edificio, pav, laje, ocorrencia):
             lp.radier = True
             lp.avisos.append("radier: a armadura sai no detalhe do radier, nas fundações")
+        sob_rpus = pavplus.fracao_sob_rpus(pav, pt.ler(laje, pav.id, ocorrencia)) if pav.rpus else 0.0
+        protendida = sob_rpus > pavplus.FRACAO_PROTENDIDA
+        if protendida and laje.tipo != "Treliçada":             # D-2919: armá-la sem a protensão, como laje comum, seria errado
+            lp.erro = (f"{laje.nome}: laje protendida (RPUs em {round(100 * sob_rpus)} % da área): a armadura passiva de cada RPU está no "
+                       "editor de lajes protendidas (Elevação, modo Armaduras); na planta ela não entra nesta versão")
+            continue
         if laje.tipo == "Treliçada":
+            if protendida:                                       # a vigota de fábrica tem a armadura dela de qualquer modo
+                lp.avisos.append(f"laje treliçada protendida (RPUs em {round(100 * sob_rpus)} % da área): a armadura das vigotas foi "
+                                 "calculada sem a protensão; confira")
             _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
                        dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco, apoio_vigota,
                        largura_vigota=largura_vigota, estribos=estribos_shaft)
@@ -227,35 +243,31 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         try:
             # L.10n7b (D-507): o lado sem viga nenhuma é borda livre (20.2), como na lisa nervurada (D-504)
             lida = pt.ler(laje, pav.id, ocorrencia)
-            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
-                                  furos=_furos_da_macica(edificio, pav, lida, ocorrencia), furo_na_viga=True)
+            como_armar = dict(negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
+                              negativo_dobra_no_vao=dobra_vao,
+                              negativo_borda_fracao=float(_crit(projeto, edificio, "lajes_negativo_borda_fracao", pav.id)),
+                              negativo_borda_ancoragem=bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem",
+                                                                  pav.id)))
+            if laje.id in recortadas:                                     # VI.10e5 (D-2914)
+                def media(mom, painel, capiteis=tuple(_retangulos_dos_capiteis(lida))):
+                    _medias(mom, painel, par, media_piso, media_unica, capiteis)
+                _macica_recortada(lp, lida, edificio, pav, ocorrencia, recortadas, juntas, par, cob_viga,
+                                  lambda painel: es.momentos(proc, painel, malha, pm1, pm2, demais, torcao, bases), media,
+                                  malha=malha, lambda_lim=lam, dobra_extremo=dobra, como_armar=como_armar, retorno_h=nervuradas[8])
+                lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
+                continue
+            lp.painel = _painel(edificio, pav, ocorrencia, par, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
+                                  furos=_furos_da_macica(edificio, pav, lida, ocorrencia), furo_na_viga=True,
+                                  juntas=_juntas_da_laje(juntas, laje.id))
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais, torcao, bases)
             # L.7c6 (D-1142): o pico junto do furo vai para o reforço, não para a camada inteira
             from estructo.lajes import furos as fu
             lp.avisos += fu.tirar_pico_do_furo(
                 lp.momentos, lp.painel, float(_crit(projeto, edificio, "lajes_furo_zona_pico", pav.id)),
                 float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), pm1, pm2, demais)
-            if media_piso:
-                # D-2464: cada linha da grelha entra na média com pelo menos o Md,mín, como o TQS
-                piso = dm.md_minimo(lp.painel.h, par)
-                for d, g in list(lp.momentos.agrupamentos.items()):
-                    lp.momentos.agrupamentos[d] = fx.agrupar(g.faixas, g.pm1, g.pm2, g.regra_demais, piso)
-            if media_unica:
-                # D-2463: a direção com todas as faixas até Mlim vira uma faixa só com M̄, como o TQS
-                # (D-2465: média dentro de cada faixa entre as bordas dos furos e dos capitéis)
-                retangulos = [*lp.painel.furos, *_retangulos_dos_capiteis(lida)]
-                for d, g in lp.momentos.agrupamentos.items():
-                    g.media_na_unica(tuple((r[1], r[3]) if d == "x" else (r[0], r[2]) for r in retangulos))
-                    if g.unica and g.faixas:
-                        lp.momentos.positivo[d] = min(lp.momentos.positivo[d], g.md_zona_max)
+            _medias(lp.momentos, lp.painel, par, media_piso, media_unica, [*lp.painel.furos, *_retangulos_dos_capiteis(lida)])
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
-            lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
-                                  negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
-                                  negativo_dobra_no_vao=dobra_vao,
-                                  negativo_borda_fracao=float(_crit(projeto, edificio, "lajes_negativo_borda_fracao",
-                                                                    pav.id)),
-                                  negativo_borda_ancoragem=bool(_crit(projeto, edificio,
-                                                                      "lajes_negativo_continuidade_ancoragem", pav.id)))
+            lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, **como_armar)
             # L.10n7b (D-507): U e 2 barras de canto na borda livre (20.2, figura 20.1)
             lp.armacao.avisos += am.armar_borda_livre(lp.armacao, nervuradas[8], par.fck)
             # L.7c1 (D-1031): laje lisa maciça, negativo sobre os pilares internos sem viga
@@ -299,6 +311,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     pos.marca = len(lp.armacao.posicoes) + 1
                     lp.armacao.posicoes.append(pos)
                 lp.avisos += [a for f in lp.faixas_pilar for a in f.avisos]
+        except es.SemBarras as erro:
+            lp.erro = _porque_sem_barras(edificio, pav, lida, ocorrencia) or str(erro)
+            continue
         except (pn.ErroPainel, ValueError) as erro:
             lp.erro = str(erro)
             continue
@@ -313,7 +328,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_desnivel_negativo_minimo", pav.id)) if separa else None,
                    dobra_viga, {v.id: (float(v.h), desnivel_do_nivel(pav, getattr(v, "nivel_auxiliar", 0))
                                        + float(getattr(v, "dfs", 0.0) or 0.0)) for v in pav.vigas},
-                   fap.Percentuais(*par.negativo_percentuais) if par.negativo_percentuais is not None else None)
+                   fap.Percentuais(*par.negativo_percentuais) if par.negativo_percentuais is not None else None,
+                   juntas)
     from estructo.lajes import transversais_bloco as tb
     tb.negativas(res, par, {"negativo_submultiplo": submultiplo, "negativo_minimo_cm": minimo,
                             "negativo_dobra_viga_cm": dobra_viga, "negativo_dobra_no_vao": False},
@@ -334,6 +350,16 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                 volvente=(edificio, pav, float(_crit(projeto, edificio, "lajes_volvente_cortina_fracao_as", pav.id)),
                           float(_crit(projeto, edificio, "lajes_volvente_cortina_extensao", pav.id)))
                 if volvente else None)
+    for lp in res.lajes.values():
+        if lp.partes and lp.erro is None:            # D-2914: o momento negativo onde os lados e a continuidade não chegam
+            try:
+                novos = mr.negativos_internos(lp, es.negativos_nos_pontos(proc, lp.laje_id, torcao, bases), par, malha, dobra_viga, [
+                    q for q in res.lajes.values() if q is not lp and q.armacao is not None])
+            except ValueError as erro:               # o momento não cabe na laje com armadura simples: não sai incompleta
+                lp.erro, lp.armacao, lp.partes = f"{lp.nome}: negativo interno: {erro}", None, []
+                continue
+            lp.armacao.avisos += novos
+            lp.avisos += novos
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
@@ -345,6 +371,107 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         for e in (*estribos, *(fe.estribo for fe in lp.estribos_do_shaft)):
             e.forma = forma
     return res
+
+
+def _medias(mom, painel, par, piso_md_min: bool, unica: bool, retangulos) -> None:
+    """As médias das faixas positivas como o TQS, nos momentos `mom` do `painel` (`retangulos`: furos e capitéis)."""
+    if piso_md_min:
+        # D-2464: cada linha da grelha entra na média com pelo menos o Md,mín, como o TQS
+        piso = dm.md_minimo(painel.h, par)
+        for d, g in list(mom.agrupamentos.items()):
+            mom.agrupamentos[d] = fx.agrupar(g.faixas, g.pm1, g.pm2, g.regra_demais, piso)
+    if unica:
+        # D-2463: a direção com todas as faixas até Mlim vira uma faixa só com M̄, como o TQS
+        # (D-2465: média dentro de cada faixa entre as bordas dos furos e dos capitéis)
+        for d, g in mom.agrupamentos.items():
+            g.media_na_unica(tuple((r[1], r[3]) if d == "x" else (r[0], r[2]) for r in retangulos))
+            if g.unica and g.faixas:
+                mom.positivo[d] = min(mom.positivo[d], g.md_zona_max)
+
+
+def _juntas_da_laje(juntas, laje_id: str) -> frozenset:
+    """Os ids das lajes que se juntam à laje sem viga (`rampas.juntas`)."""
+    return frozenset(i for par in juntas if laje_id in par for i in par if i != laje_id)
+
+
+def _negativo_proprio(pav, ocorrencia: int, par, lida, apoio):
+    """D-2919: a vizinha protendida não sai armada na planta; na viga comum, a laje leva o negativo dela ancorado na viga, com o momento
+    dela na grelha e o comprimento do de continuidade, em vez dele. Sem viga entre as duas, ou com o negativo de borda desligado, o apoio
+    não muda (o lado sai com aviso)."""
+    from estructo.modelo import pavimento_tipo as pt
+    if not (pav.rpus and par.negativo_de_borda and apoio.vizinha_id and apoio.viga_id):
+        return apoio
+    viz = next((la for la in pav.lajes if la.id == apoio.vizinha_id), None)
+    if viz is None or viz.tipo == "Treliçada":
+        return apoio
+    viz = pt.ler(viz, pav.id, ocorrencia)
+    if pavplus.fracao_sob_rpus(pav, viz) <= pavplus.FRACAO_PROTENDIDA:
+        return apoio
+    lx = max(min(max(q[k] for q in la.contorno) - min(q[k] for q in la.contorno) for k in (0, 1)) for la in (lida, viz))
+    return dataclasses.replace(apoio, vizinha_id="", vizinha="", alem_minimo=par.fracao_continuidade * lx)
+
+
+def _painel(edificio, pav, ocorrencia: int, par, lida, *args, **kw):
+    """O painel da laje (`painel.painel`), com o negativo próprio nos lados da vizinha protendida."""
+    p = pn.painel(edificio, pav, lida, *args, **kw)
+    return dataclasses.replace(p, apoios={lado: _negativo_proprio(pav, ocorrencia, par, lida, a) for lado, a in p.apoios.items()})
+
+
+def _macicas_recortadas(pav, ocorrencia: int, cob_viga, cobrimento: float, juntas) -> dict:
+    """D-2914: {id: laje lida na ocorrência} das maciças que não cabem no painel retangular (contorno recortado ou inclinado,
+    lado em parte sobre viga, junta da rampa com o patamar em parte do lado)."""
+    from estructo.modelo import pavimento_tipo as pt
+    saida = {}
+    for laje in pav.lajes:
+        if pn._tipo(laje) != "Maciça":
+            continue
+        lida = pt.ler(laje, pav.id, ocorrencia)
+        try:
+            pn.painel(None, pav, lida, cob_viga, cobrimento_borda=cobrimento, furos=[], juntas=_juntas_da_laje(juntas, laje.id))
+        except pn.ErroContorno:
+            saida[laje.id] = lida
+        except (pn.ErroPainel, ValueError):
+            continue
+    return saida
+
+
+def _macica_recortada(lp, lida, edificio, pav, ocorrencia, recortadas, juntas, par, cob_viga, ler, media, **como) -> None:
+    """VI.10e5 (D-2914): a maciça de contorno recortado, por tiras e trechos de lado (`lajes.macica_recortada`)."""
+    from estructo.geometria import poligonos as pg
+    if lp.radier:
+        raise pn.ErroPainel(f"{lp.nome}: contorno recortado: a armadura sai só no detalhe do radier")
+    if _furos_da_macica(edificio, pav, lida, ocorrencia):
+        raise pn.ErroPainel(f"{lp.nome}: furo em laje de contorno recortado fica para depois (D-2914)")
+    pilares = _pilares_da_planta(edificio, pav)
+    c = mr.contorno(pav, lida, cob_viga, par.cobrimento, pilares, mr.lados_comuns(pav, lida, recortadas), juntas,
+                    lambda apoio: _negativo_proprio(pav, ocorrencia, par, lida, apoio))
+    caixa = mr.painel_da_laje(lida, c, como["lambda_lim"])
+    internos = [p.nome for p in ls.pilares_internos(edificio, pav, caixa) if pg.ponto_no_poligono(p.centro, c.pts) == pg.DENTRO]
+    if internos:
+        raise pn.ErroPainel(f"{lp.nome}: pilar sem viga dentro da laje de contorno recortado ({', '.join(internos)}) fica para depois (D-2914)")
+    try:
+        mr.armar(lp, lida, c, par, ler, media, **como)
+    except (pn.ErroPainel, ValueError):
+        lp.armacao, lp.partes = None, []             # recusada no meio (momento que não cabe): nada pela metade
+        raise
+    if lp.faixas_editadas:
+        lp.avisos.append("faixas de esforços editadas não valem na laje de contorno recortado (D-2914)")
+
+
+def _porque_sem_barras(edificio, pav, lida, ocorrencia: int) -> str | None:
+    """VI.10e6 (D-2919): o motivo de a laje não ter barra na grelha do pavimento. O patamar que só os lances da escada sustentam fica
+    fora da grelha (D-1428); a laje de nível auxiliar está na grelha desse nível, que este processamento não lê."""
+    from estructo.analitico import escadas, rampas
+    nivel = getattr(lida, "nivel_auxiliar", 0)
+    if not nivel:
+        return None
+    if lida.id in escadas.patamares_soltos(edificio, pav.id, ocorrencia):
+        return (f"{lida.nome}: patamar de escada sem viga, pilar nem laje que o apoie no nível auxiliar {nivel}: só os lances o "
+                "sustentam, ele fica fora da grelha e a armadura dele não é calculada; detalhe-o com a escada ou lance o apoio")
+    if rampas.nivel_na_grelha(lida, rampas.grupo(edificio, pav.id, ocorrencia)):
+        return (f"{lida.nome}: laje no nível auxiliar {nivel}, fora da grelha do nível do pavimento, a única que a armadura das lajes lê: "
+                "a armadura dela não é calculada")
+    return None
 
 
 def _e_radier(edificio, pav, laje, ocorrencia: int) -> bool:
@@ -494,6 +621,9 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
     adicionais completam só essa falta (`lajes.colapso`)."""
     from estructo.lajes import colapso as cl
     from estructo.puncao import do_modelo as pdm
+    do_portico = pdm.esforcos_do_portico(projeto, edificio, pav, [
+        p for p in edificio.pilares if any(p.nome == f.pilar and f.camada.papel == dm.NEGATIVA_PILAR
+                                           for lp in res.lajes.values() for f in lp.faixas_pilar)])
     for lp in res.lajes.values():
         if lp.erro is not None or lp.armacao is None:
             continue
@@ -504,7 +634,7 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
             if pilar is None:
                 continue
             try:
-                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res)
+                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res, do_portico=do_portico)
             except pdm.ErroPuncao:
                 continue
             if pp.laje_id != lp.laje_id:
@@ -584,7 +714,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         if pn.retangular(lida.contorno) or lida.furos:
             # TR.4c (D-1440): o lado sobre várias vigas em seguida, com o pilar entre elas, é apoio (OBRA-9 L202)
             # D-2735: o furo desenhado na laje segue o caminho da abertura da planta (`vazios`, `ab.cortar_negativos`)
-            lp.painel = pn.painel(edificio, pav, dataclasses.replace(lida, furos=[]) if lida.furos else lida, cob_viga, lam,
+            lp.painel = _painel(edificio, pav, ocorrencia, par, dataclasses.replace(lida, furos=[]) if lida.furos else lida, cob_viga, lam,
                                   pilares=[poli for _i, _n, poli in _pilares_da_planta(edificio, pav)])
         else:
             # TR.2 (D-1392): contorno com degraus; a laje se divide em retângulos ao longo das vigotas. TR.2b (D-1397):
@@ -731,6 +861,9 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             estribar_junto_dos_shafts()
         if estribos is not None and estribos.simples:
             lp.trelicada.avisos += eds.avisos_de_cruzamento(lp, par)
+    except es.SemBarras as erro:
+        lp.erro = _porque_sem_barras(edificio, pav, lida, ocorrencia) or str(erro)
+        return
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return
@@ -746,14 +879,16 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
     tr = tl.escolher_trelica(trelicas, lida.nervura.forma.altura)
     res = tl.DimensionamentoTrelicada(lp.painel, dv, sec, tr)
     for sp in subs:
-        cs = [c for c in coords if rc.retangulo_da_vigota(subs, dv, c) is sp]
+        cs = [c for c in coords if any(p is sp for p in rc.retangulos_da_vigota(subs, dv, c))]
         if not cs:
             continue
+        u0, u1 = sp.eixos(dv)                          # na laje em U a linha tem uma vigota em cada perna: aqui, só a deste retângulo
+        aqui = {round(c, 4): [t for t in trechos[round(c, 4)] if u0 < (t[0] + t[1]) / 2 < u1] for c in cs}
         vizinhas = _vizinhas_de_outro_retangulo(cs, coords, trechos)
         bases = tl.larguras_das_linhas(proc.snapshot, lp.laje_id, dv, tl.larguras_das_vigotas(cs, sec.intereixo, vizinhas))
         mom = es.momentos(proc, sp, malha, *agrupamento, bases=bases, bases_em_cima=False)
         parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
-                               {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio,
+                               aqui, negativos_de_borda=False, apoio=apoio,
                                cubetas=lp.cubetas, vizinhas=vizinhas, shafts=shafts)
         res.vigotas += parte.vigotas
         res.avisos += [a for a in parte.avisos if a not in res.avisos]
@@ -860,7 +995,7 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         furos = _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area=True)
 
         def painel_com(rets):
-            return pn.painel(edificio, pav, lida, cob_viga, lam,
+            return _painel(edificio, pav, ocorrencia, par, lida, cob_viga, lam,
                              cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None, furos=rets,
                              furo_na_viga=True)
         lp.painel = painel_com(furos or None) if uni else _painel_da_bidirecional(lp, painel_com, furos)
@@ -930,6 +1065,9 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         for i, p in enumerate(lp.armacao.posicoes, start=1):
             p.marca = i
         lp.armacao.avisos += am.avisos_corte_dobra(positivos)
+    except es.SemBarras as erro:
+        lp.erro = _porque_sem_barras(edificio, pav, lida, ocorrencia) or str(erro)
+        return
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         if lp.painel is not None and any(a.livre for a in lp.painel.apoios.values()) and "aumente a altura" in lp.erro:
@@ -1157,26 +1295,24 @@ def _no_painel(contorno, painel) -> bool:
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,
                    ancoragem: bool = False, topos: dict | None = None, desnivel_minimo: float | None = None,
-                   dobra_viga: int = 15, vigas: dict | None = None, percentuais=None) -> None:
+                   dobra_viga: int = 15, vigas: dict | None = None, percentuais=None, juntas=frozenset()) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo).
-    `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
+    `juntas`: pares {rampa, patamar} que se encontram na mesma cota (D-2910). `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
     feitas = set()
-    for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
-        if lp.armacao is None:
+    for inteira in sorted(res.lajes.values(), key=lambda x: x.nome):
+        if inteira.armacao is None:
             continue
-        for lado, ap in lp.painel.apoios.items():
-            if not ap.vizinha_id:
-                continue
+        for lp, lado, ap in mr.apoios_com_vizinha(inteira):
             par_id = frozenset((lp.laje_id, ap.vizinha_id))
-            if par_id in feitas:
+            if mr.chave_do_apoio(lp, lado) in feitas:
                 continue
-            feitas.add(par_id)
-            lb = res.lajes.get(ap.vizinha_id)
+            lado_b = pn.oposto(lado)
+            lb = mr.do_outro_lado(res.lajes.get(ap.vizinha_id), lado_b, lp, lado)
             if lb is None or lb.armacao is None:
                 lp.avisos.append(f"{lado}: continuidade com {ap.vizinha} sem o negativo (a vizinha não foi detalhada)")
                 continue
-            lado_b = pn.oposto(lado)
+            feitas.add(mr.chave_do_apoio(lb, lado_b))
             so_nas_faixas = None                   # D-2552: faixas maciças em que o negativo fica
             por_faixa = None                       # D-2643: as camadas do apoio da bidirecional, cada uma com as regiões dela
             if lp.trelicada is not None:
@@ -1235,9 +1371,10 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
 
                 cam = dimensionar(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
                 linhas = fap.linhas_do_apoio(lp.momentos.faixas.get(lado, []), lb.momentos.faixas.get(lado_b, []))
-                degrau = abs((topos or {}).get(lp.laje_id, 0.0) - (topos or {}).get(ap.vizinha_id, 0.0))
+                degrau = 0.0 if par_id in juntas else abs((topos or {}).get(lp.laje_id, 0.0) - (topos or {}).get(ap.vizinha_id, 0.0))
                 # na viga de desnível o negativo são duas barras ancoradas nela (D-1166): fica o pico
-                if percentuais is not None and linhas and not (
+                # a recortada fica com o pico: as faixas do apoio só se armam na retangular (`_pelas_faixas`)
+                if percentuais is not None and linhas and not isinstance(lp, mr.Parte) and not (
                         desnivel_minimo is not None and degrau >= desnivel_minimo - 1e-9 and degrau > 1e-3):
                     apoio = fap.agrupar(linhas, percentuais, dm.md_minimo(max(lp.painel.h, lb.painel.h), par))
                     cam = dimensionar(apoio.md)
@@ -1255,7 +1392,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                                        1.0, "CA-60" if par.fyk >= 600 else "CA-50", True)
                             for c in (cam, *(agrupado.lados.values() if agrupado is not None else ()))) / 1000.0
             topos = topos or {}
-            desnivel = abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
+            desnivel = 0.0 if par_id in juntas else abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
             if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
                 # FR.4c (procedimento França 9504, D-1166): duas barras ancoradas na viga de desnível
                 from estructo.concreto import ancoragem as anc
@@ -1305,13 +1442,13 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                     except ValueError as erro:
                         lp.erro, faltam = f"{lado}: continuidade com {ap.vizinha}: {erro}", []
                     novas += _so_nas_faixas_da_continuidade(lp, lado, lb, faltam, par, submultiplo, minimo, fracao)
+            mr.aparar_continuidade(novas, lp, lado, lb, lado_b)
             for pos in novas:
                 pos.marca = len(lp.armacao.posicoes) + 1
                 lp.armacao.posicoes.append(pos)
             novos = [f"{c.papel} {lado}: {a}" for c in por_faixa or [cam] for a in c.avisos] + am.avisos_corte_dobra(novas)
             lp.avisos += novos
-
-
+        mr.fechar_continuidade(inteira)
 
 def _so_nas_faixas_da_continuidade(lp, lado, lb, faltam, par, submultiplo, minimo, fracao) -> list:
     """As posições das camadas de `faltam` [(camada, faixas)] sobre a viga do `lado`, cada uma só nas faixas dela."""
@@ -1337,6 +1474,13 @@ def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, 
         if (lp.armacao is None or lp.painel is None or lp.trelicada is not None or lp.nervurada is not None
                 or lp.faixas_pilar):
             continue
+        if lp.partes:                                  # D-2914: canto a canto do contorno
+            for canto in mr.cantos(lp) if apoiados else ():
+                novos = ct.armar(canto, par.fck, par.fyk, fracao, extensao, bitolas, dobra_viga, dobra_vao, submultiplo, minimo,
+                                 par.cobrimento)
+                lp.armacao.avisos += novos
+                lp.avisos += novos
+            continue
         rigidos, fr, ext = {}, 1.0, 1 / 3
         if volvente is not None:
             ed, pav, fr, ext = volvente
@@ -1359,7 +1503,7 @@ def _retangulos_dos_capiteis(laje) -> list[tuple]:
 def _pelas_faixas(res, malha: float) -> None:
     """Fatia 4 (22/11/2026): as lajes com faixas separadas ou editadas armam pelas faixas de esforços."""
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
-        if lp.armacao is None or lp.trelicada is not None or lp.nervurada is not None:
+        if lp.armacao is None or lp.trelicada is not None or lp.nervurada is not None or lp.partes:
             continue
         regioes = fx.desenho_da_laje(lp, malha, res.lajes)
         if any(r.laje_id == lp.laje_id and (r.editada or r.separada) for r in regioes):

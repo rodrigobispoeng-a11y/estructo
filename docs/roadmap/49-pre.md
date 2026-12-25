@@ -53,6 +53,13 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2920 a D-2923
   - [x] PRE.6e Articulação e engaste da ponta no apoio certo ao dividir, unir e espelhar vigas; articulação na grelha moldada no local com pilar largo (D-2836)
     Feito em 24/12/2026: D-2927
+  - [x] PRE.6f Seção por trecho, desnível da ponta e carga em trecho certos ao dividir, unir e espelhar vigas
+    Feito em 24/12/2026: D-2927
+  - [x] PRE.6g Excentricidade digitada no vão da viga no lugar da excentricidade da viga, sem somar
+    Feito em 24/12/2026: D-2927
+  - [x] PRE.6h «Mover face» e «Ajustar face» pela face do trecho clicado, com largura ou excentricidade própria
+    Feito em 24/12/2026: D-2927
+  - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios

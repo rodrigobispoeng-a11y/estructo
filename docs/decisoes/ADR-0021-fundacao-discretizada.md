@@ -19,7 +19,9 @@ Alternativa 1. A condensação estática é exata no meio linear: o edifício re
 recebe a matriz pela regra de mola de coeficientes acoplados que o contrato já tem (D-183).
 - Critério próprio, desligado por padrão. Desligado, nada muda.
 - Dois processamentos, com as molas mínimas e as máximas; valem a envoltória e, para o γz e os deslocamentos, o pior.
-- Bloco flexível, sapata flexível e vigas de rigidez entram depois, como subestruturas com mais de um nó de ligação.
+- Bloco flexível: feito na SE.3c (24/12/2026), com a malha condensada junto das estacas no mesmo nó da base (D-2880).
+- Sapata em malha: feita na SE.3f1 (24/12/2026), com um nó de ligação por pilar e os termos cruzados entre eles no vínculo (D-2882).
+- Vigas de rigidez e bloco flexível com vários pilares entram depois, do mesmo modo.
 - O radier continua na laje sobre base elástica (Modelo VI).
 
 ## Consequências

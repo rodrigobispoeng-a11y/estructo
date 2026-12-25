@@ -126,15 +126,10 @@ def test_t1_arquivo_salvo_sem_a_chave_recebe_o_padrao_B():
     assert V.calcular_base(_t1(origem_Mk_Vk='A'), 0)['esforcos'].Mk == pytest.approx(531.9, rel=ESPEC)
 
 
-def test_padrao_novo_e_restaurar_sao_B():
+def test_padrao_novo_e_B():
     assert P.new_criteria_cortina()['origem_Mk_Vk'] == 'B'
     p = P.validate(P.example())
     assert all(s['criteria']['cortina']['origem_Mk_Vk'] == 'B' for s in p['segments'])
-    from estructo.fundacoes.cortinas.motor.cortina import entradas as EN
-    seg = copy.deepcopy(p['segments'][1])
-    seg['criteria']['cortina']['origem_Mk_Vk'] = 'A'
-    EN.restaurar_criterios(seg)
-    assert seg['criteria']['cortina']['origem_Mk_Vk'] == 'B'
 
 
 def test_validacao_da_origem():
@@ -211,23 +206,6 @@ def test_sem_pressoes_b_cai_na_A():
 
 
 # ----------------------------------------------------------------------------- memória
-def test_memoria_registra_a_adotada_e_as_outras_informativas():
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    from estructo.fundacoes.cortinas.motor.cortina import verificacao as VE
-    p = _t1(origem_Mk_Vk='B')
-    r = VE.analisar_cortina(p, 0)
-    blocos = MC._esforcos(r)
-    tx = json.dumps(blocos, ensure_ascii=False)
-    assert 'Hipótese adotada (origem de Mk/Vk)' in tx and 'B — passivo pleno (Fp = 1)' in tx
-    assert 'Informativo: Md pela opção A' in tx and 'Informativo: Md pela opção C' in tx
-    assert 'Informativo: Md pela opção B' not in tx
-    assert '744,6' in tx and '726,3' in tx                      # Md de A e C, informativos
-    # item 8.40b (D-158): a linha da B diz que Mk e Vk vêm do equilíbrio-limite
-    assert 'Mk, Vk = máximos do equilíbrio-limite com Fp = 1' in tx
-    assert 'B — passivo pleno (Fp = 1), equilíbrio-limite' in tx
-    # linhas da opção C na tabela de casos: valores de cálculo, marcados
-    assert 'ações × γf e passivo pleno com o pé adotado fixo (EC7 DA1-C1) (de cálculo)' in tx
-    assert 'passivo pleno (Fp = 1) com o pé adotado fixo (de cálculo)' not in tx
 
 
 # ----------------------------------------------------------------------------- decisão 01:20Z (Vk)

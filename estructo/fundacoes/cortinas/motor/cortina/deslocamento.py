@@ -125,9 +125,6 @@ SU_ARGILA_MOLE = 25.     # kPa: su < 25 → argila mole (Terzaghi & Peck, consis
 # item 8.35 (P5; D-143 q.6, decisão do engenheiro): acima de FATOR_NAO_ATENDE × limite → Não atende (ELS)
 FATOR_NAO_ATENDE = 3.
 RAZAO_DIVERGENCIA = 5.   # δ_b/δ_a acima disso → aviso de modelos divergentes (P5.3)
-# item 8.37e (D-155, decisão do engenheiro): δ adotado — 'viga_molas' (só o método (b); o (a) fica
-# informativo) ou 'maior' (máx(a; b), a regra até o 8.37d); `criteria['cortina']['deslocamento_metodo']`
-METODOS = ('viga_molas', 'maior')
 METODO_PADRAO = 'viga_molas'
 # regra da mola em solo com φ' > 0 e c' > 0 (`criteria['cortina']['mola_coesivo']`): 'phi' (padrão do
 # 8.35, nh por φ') ou 'argila_mole' (nh 271, a regra até o 8.34, só por escolha em Critérios)

@@ -38,6 +38,7 @@ class Paragrafo:
 class Aviso:
     texto: str
     tipo: str = "aviso"
+    completo: bool = False                       # RE.1: só no «Completo» (o número já está na tabela da seção)
 
 
 @dataclass
@@ -83,6 +84,9 @@ class Verificacao:
     # níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): passo de pouco peso (ex.: interação com uma torção
     # desprezível) que o «Intermediário» omite quando atende; o «Completo» mostra
     detalhe: bool = False
+    # RE.1: o número que ordena as combinações da mesma verificação quando a conta não tem solicitante e resistente
+    # (ex.: o momento negativo da armadura superior da sapata); None = o aproveitamento da conta
+    indice: float | None = None
 
     def __post_init__(self) -> None:
         if self.situacao not in SITUACOES:
@@ -134,8 +138,11 @@ class Secao:
     # níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): `completo` = só no «Completo» (a informação está em
     # outra seção, ex.: as solicitações do pilar repetidas nas linhas da flexão); `resumo` = (colunas, linha) da
     # seção numa tabela: no «Intermediário», as seções seguidas com as mesmas colunas viram uma tabela só
+    # (com um terceiro valor, o título da tabela)
     completo: bool = False
     resumo: tuple = ()
+    # RE.1: (título, colunas, linha) de uma segunda tabela do grupo (ex.: a torção dos vãos que têm torção)
+    resumo_extra: tuple = ()
 
 
 @dataclass
@@ -196,6 +203,8 @@ def pior(situacoes) -> str:
 _INTERNOS = (
     re.compile(r",\s*DUVIDAS\s+D-\d+"),                                # «…, DUVIDAS D-11)» dentro de um parêntese
     re.compile(r"\s*\((?:D-\d+|DUVIDAS[^)]*|docs/[^)]*)\)"),          # «(D-158)», «(docs/...)»
+    re.compile(r"\s*\(D-\d+ item \d+\)"),                              # «(D-891 item 9)»
+    re.compile(r"\bD-\d+ item \d+,?\s*"),                             # «(D-891 item 2, CONSERVADOR)» vira «(CONSERVADOR)»
     re.compile(r"\s*\b(?:D-\d+)(?:\s*e\s*D-\d+)*\b,?"),               # «D-158» solto no texto
     re.compile(r"\s*\b[A-Z]\.\d+[a-z0-9]*\b(?::)?"),                  # itens do roteiro: «P.6c3», «S.7d:»
 )

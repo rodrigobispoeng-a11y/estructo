@@ -84,6 +84,25 @@ class Retangulo:
     z1: float
     d: float = 0.0          # m: distância do plano de corte à face mais próxima (0 = cortado ou encostado no plano)
     topos: tuple = ()       # m: topo de cada lance juntado (`_juntar_lances`), onde vai o nome do pilar
+    poligono: tuple = ()    # rampa (VI.10e4): o contorno (u, z), convexo; vazio = o retângulo
+
+    @property
+    def cantos(self) -> tuple:
+        return self.poligono or ((self.u0, self.z0), (self.u1, self.z0), (self.u1, self.z1), (self.u0, self.z1))
+
+
+def _do_poligono(elemento_id: str, tipo: str, poligono, d: float = 0.0) -> Retangulo:
+    us, zs = zip(*poligono)
+    return Retangulo(elemento_id, tipo, min(us), max(us), min(zs), max(zs), d, poligono=tuple(poligono))
+
+
+def _na_janela(r: Retangulo, u0: float, u1: float, z0: float, z1: float, sobe: float = 0.0) -> Retangulo | None:
+    """A parte da rampa dentro da janela, levada `sobe` m para cima; None se não sobra nada."""
+    from shapely.geometry import Polygon, box
+    parte = Polygon(r.poligono).intersection(box(u0, z0, u1, z1))
+    if parte.geom_type != "Polygon" or parte.area <= 1e-6:
+        return None
+    return _do_poligono(r.elemento_id, r.tipo, [(u, z + sobe) for u, z in list(parte.exterior.coords)[:-1]], r.d)
 
 
 @dataclass
@@ -162,7 +181,7 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
     edifício."""
     from estructo.desenho.folha import da_estrutura
     from estructo.geometria.cortina_3d import TIPOS_TIRANTE
-    from estructo.geometria.solidos import solidos_do_edificio
+    from estructo.geometria.solidos import RampaNaVista, solidos_do_edificio
     a, b = tuple(corte.a), tuple(corte.b)
     comprimento = math.dist(a, b)
     g = GeometriaCorte(comprimento)
@@ -187,6 +206,14 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
             if len(contorno) < 3 or pr.z1 - pr.z0 <= 1e-6:
                 continue
             furos = tuple(getattr(pr, "furos", ()) or ())
+            if isinstance(pr, RampaNaVista):
+                for u0, u1 in cr.intervalos_dentro(a, b, contorno, furos):
+                    (f0, t0), (f1, t1) = cr.cotas_na_linha(pr, a, b, u0), cr.cotas_na_linha(pr, a, b, u1)
+                    g.cortados.append(_do_poligono(ident, pr.tipo, ((u0, f0), (u1, f1), (u1, t1), (u0, t0))))
+                if poligono := cr.silhueta_da_rampa(pr, faixa, a, d):
+                    dist = max(0.0, min((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in contorno))
+                    g.vistos.append(_do_poligono(ident, pr.tipo, poligono, dist))
+                continue
             for u0, u1 in cr.intervalos_dentro(a, b, contorno, furos):
                 g.cortados.append(Retangulo(ident, pr.tipo, u0, u1, pr.z0, pr.z1))
             trechos = cr._trechos_u(contorno, faixa, a, d, comprimento, furos)
@@ -261,6 +288,11 @@ def interromper_repeticoes(g: GeometriaCorte, edificio) -> None:
             if r.z1 <= za + 1e-9:
                 saida.append(r)
                 continue
+            if r.poligono:
+                longe = 1e6
+                saida += [p for p in (_na_janela(r, -longe, longe, -longe, za), _na_janela(r, -longe, longe, zb, longe, -desce))
+                          if p is not None]
+                continue
             if r.z0 < za:
                 saida.append(replace(r, z1=za, topos=tuple(x for x in r.topos if x <= za)))
             if r.z1 > zb:
@@ -278,9 +310,9 @@ def _juntar_lances(rets: list) -> list:
     """Os trechos de um mesmo elemento com a mesma faixa em u que se encostam em z (os lances de um pilar) viram um
     retângulo só: o corte do TQS não traça a junta entre lances."""
     grupos: dict = {}
-    for r in rets:
+    saida = [r for r in rets if r.poligono]
+    for r in (r for r in rets if not r.poligono):
         grupos.setdefault((r.elemento_id, r.tipo, round(r.u0, 3), round(r.u1, 3)), []).append(r)
-    saida = []
     for lista in grupos.values():
         lista.sort(key=lambda r: r.z0)
         atual = lista[0]
@@ -303,6 +335,10 @@ def _recortar_lajes(rets: list) -> list:
     for r in rets:
         if r.tipo not in ("Laje", "Enchimento"):
             continue
+        if r.poligono:                   # só a viga ou o pilar que toca a rampa ali, não a caixa dela
+            buracos = [(v.u0, v.u1) for v in duros if _na_janela(r, v.u0, v.u1, v.z0, v.z1) is not None]
+            saida += [p for u0, u1 in _menos(r.u0, r.u1, buracos) if (p := _na_janela(r, u0, u1, r.z0 - 1, r.z1 + 1))]
+            continue
         buracos = [(v.u0, v.u1) for v in duros if v.z0 < r.z1 - 1e-6 and r.z0 + 1e-6 < v.z1
                    and v.u0 < r.u1 and r.u0 < v.u1]
         for u0, u1 in _menos(r.u0, r.u1, buracos):
@@ -314,9 +350,9 @@ def _juntar_em_u(rets: list) -> list:
     """Os pedaços cortados de um mesmo elemento com a mesma altura que se encostam em u (as nervuras e as faixas de
     uma laje) viram uma seção só: a entrega não traça a divisão das nervuras na laje cortada."""
     grupos: dict = {}
-    for r in rets:
+    saida = [r for r in rets if r.poligono]
+    for r in (r for r in rets if not r.poligono):
         grupos.setdefault((r.elemento_id, r.tipo, round(r.z0, 3), round(r.z1, 3)), []).append(r)
-    saida = []
     for lista in grupos.values():
         lista.sort(key=lambda r: r.u0)
         atual = lista[0]
@@ -344,13 +380,38 @@ def com_hachura(r, cortados) -> bool:
 EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
 
 
+def _caixa_em_cantos(t) -> tuple:
+    return (t[0], t[1]), (t[2], t[1]), (t[2], t[3]), (t[0], t[3])
+
+
+def _trecho_dentro(p, q, poligono, tol: float = 1e-6) -> tuple[float, float] | None:
+    """O trecho (m, a partir de p) do segmento pq no interior do polígono convexo; None fora dele ou sobre a borda."""
+    comp = math.dist(p, q)
+    if comp <= tol:
+        return None
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poligono, (*poligono[1:], poligono[0])))
+    s0, s1 = 0.0, comp
+    for a, b in zip(poligono, (*poligono[1:], poligono[0])):
+        lado = math.copysign(math.dist(a, b), area)
+        if abs(lado) <= tol:
+            continue
+        # distância de p e de q à reta do lado, positiva para dentro
+        dp, dq = (((b[0] - a[0]) * (x[1] - a[1]) - (b[1] - a[1]) * (x[0] - a[0])) / lado for x in (p, q))
+        if dp <= tol and dq <= tol:
+            return None
+        if (dp < 0.0) != (dq < 0.0):
+            corte = comp * dp / (dp - dq)
+            s0, s1 = (max(s0, corte), s1) if dp < 0.0 else (s0, min(s1, corte))
+    return (s0, s1) if s1 - s0 > tol else None
+
+
 def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]]:
     """Os segmentos (u0, z0, u1, z1, em m) das arestas dos retângulos vistos que o observador enxerga: cada aresta
     menos o que fica DENTRO (interior aberto) de um retângulo cortado ou de um visto mais próximo do plano. Aresta que
     coincide com o contorno de quem tapa continua visível (o contorno é de quem está na frente também)."""
     moles = ("Laje", "Enchimento")
-    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0, r.tipo) for r in g.cortados] + [
-        (r.u0, r.z0, r.u1, r.z1, r.d, r.tipo) for r in g.vistos]
+    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0, r.tipo, r.poligono) for r in g.cortados] + [
+        (r.u0, r.z0, r.u1, r.z1, r.d, r.tipo, r.poligono) for r in g.vistos]
     saida = []
     tol = 1e-6
     for r in g.vistos:
@@ -359,11 +420,22 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
                   or (r.tipo in moles and t[5] not in moles and t[4] <= r.d + 0.05)]
         frente = [t for t in frente if t[0] < r.u1 + tol and r.u0 - tol < t[2] and t[1] < r.z1 + tol
                   and r.z0 - tol < t[3]]
+        if r.poligono:
+            for p, q in zip(r.poligono, (*r.poligono[1:], r.poligono[0])):
+                comp = math.dist(p, q)
+                buracos = [x for t in frente if (x := _trecho_dentro(p, q, t[6] or _caixa_em_cantos(t))) is not None]
+                for b0, b1 in _menos(0.0, comp, buracos):
+                    saida.append(tuple(p[i] + (q[i] - p[i]) * b / comp for b in (b0, b1) for i in (0, 1)))
+            continue
         for horizontal, fixo, a0, a1 in ((True, r.z0, r.u0, r.u1), (True, r.z1, r.u0, r.u1),
                                          (False, r.u0, r.z0, r.z1), (False, r.u1, r.z0, r.z1)):
             buracos = []
             for t in frente:
-                if horizontal and t[1] + tol < fixo < t[3] - tol:
+                if t[6]:
+                    p, q = ((a0, fixo), (a1, fixo)) if horizontal else ((fixo, a0), (fixo, a1))
+                    if (x := _trecho_dentro(p, q, t[6])) is not None:
+                        buracos.append((a0 + x[0], a0 + x[1]))
+                elif horizontal and t[1] + tol < fixo < t[3] - tol:
                     buracos.append((t[0], t[2]))
                 elif not horizontal and t[0] + tol < fixo < t[2] - tol:
                     buracos.append((t[1], t[3]))
@@ -424,6 +496,7 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     em traço fino, os nomes, os níveis à direita e o título com a escala embaixo."""
     import ezdxf
     from ezdxf.enums import TextEntityAlignment
+    from shapely.geometry import Polygon
     g = g if g is not None else geometria(edificio, corte)
     dxf = ezdxf.new("R2018")
     dxf.header["$INSUNITS"] = 4
@@ -441,7 +514,7 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     mm = float(escala)                                    # mm do modelo por mm de papel
 
     def caixa(r, camada):
-        msp.add_lwpolyline([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k), (r.u0 * k, r.z1 * k)],
+        msp.add_lwpolyline([(u * k, z * k) for u, z in r.cantos],
                            close=True, dxfattribs={"layer": camada})
 
     def texto(t, x, y, h_mm, camada, alinhar=TextEntityAlignment.MIDDLE_CENTER, rot=0.0):
@@ -459,8 +532,7 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     for r in g.cortados:
         if com_hachura(r, g.cortados):
             h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})
-            h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
-                                       (r.u0 * k, r.z1 * k)], is_closed=True)
+            h.paths.add_polyline_path([(u * k, z * k) for u, z in r.cantos], is_closed=True)
     for r in g.cortados:
         caixa(r, secao)
     # nomes: os cortados (vigas, lajes, fundações) no meio da seção; os pilares vistos, no meio de cada trecho; sem
@@ -501,6 +573,10 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
             cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
             if (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
                 cy = r.z1 * k + 0.9 * h_nome
+            if r.poligono:                               # rampa: acima da face de cima, no meio do vão
+                inclinacao = (r.z1 - r.z0) / (r.u1 - r.u0)
+                espessura = Polygon(r.poligono).area / (r.u1 - r.u0)
+                cy += espessura / 2 * k + 0.9 * h_nome + inclinacao * w / 2
         lugares = [(cx, cy)]
         if r.tipo == "Viga":
             # Eng. Rodrigo (10/12/2026, cortes 033/034): o nome da viga de preferência no canto inferior direito da

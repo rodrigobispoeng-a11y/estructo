@@ -153,4 +153,4 @@ def test_janela_grava_com_desfazer(janela, monkeypatch):
 
 def test_comando_no_lugar_certo(janela):
     c = janela.registro.obter("documentacao.criterios_pranchas")
-    assert (c.etapa, c.aba, c.grupo) == (7, "Folhas", "Folhas")
+    assert (c.etapa, c.aba, c.grupo) == (7, "Documentação", "Folhas")

@@ -217,3 +217,31 @@ def test_memoria_do_reservatorio(desenhos):
     assert {"Células", "Tampa e fundo", "Paredes no próprio plano (viga-parede)"} <= {s.titulo for s in m.secoes}
     assert "piscina" not in str(m.para_dict()).lower()
     assert "1,0 % da rigidez à torção" in str(m.para_dict()) and "levados ao eixo" in str(m.para_dict())
+
+
+def test_capacidade_na_memoria_com_fundos_em_desnivel():
+    """AUD (24/12/2026): a lâmina de cada célula é até o fundo dela. Células de 3,00 × 3,60 e 4,40 × 3,60 m, lâmina de 2,00 m;
+    o fundo da segunda sobe 0,50 m: 10,80 × 2,00 = 21,6 m³ e 15,84 × 1,50 = 23,76 m³; total 45,36 m³. Com a lâmina do fundo
+    mais baixo nas duas daria 53,28 m³."""
+    import copy
+
+    from test_reservatorio_rs1 import lancar, tampa_10
+
+    from estructo.piscinas import memoria_piscina as mpi
+    from estructo.piscinas import modelo as pm
+    e, pav, pis = lancar(tampa_10("Apoiado, 2 células desiguais"))
+    laje = pav.lajes[0]
+    xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    corte = x0 + 0.20 + 3.00 + 0.10                                    # o eixo da divisória
+    rasa = copy.deepcopy(laje)
+    rasa.id, rasa.nome = "rasa", "LR2"
+    laje.contorno = [(x0, y0), (corte, y0), (corte, y1), (x0, y1)]
+    rasa.contorno = [(corte, y0), (x1, y0), (x1, y1), (corte, y1)]
+    rasa.rebaixo -= 0.50
+    pav.lajes.append(rasa)
+    pis.lajes.append(rasa.id)
+    ent = pm.entrada_da_piscina(e, pav, pis, malha=0.40)
+    linhas, total = mpi.capacidade(ent)
+    assert [round(a, 3) for a, _h, _v in linhas] == [10.80, 15.84]
+    assert [v for _a, _h, v in linhas] == pytest.approx([21.60, 23.76], rel=1e-4) and total == pytest.approx(45.36, rel=1e-4)

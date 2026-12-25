@@ -2,7 +2,7 @@
 
 O recalque é o da bacia (D-2843), com todas as fundações do edifício carregadas na mesma combinação (`com_as_vizinhas`, D-2864) e o fator do CRV do
 modelo de molas. A tensão
-admissível sobe 15 % nas combinações com vento (NBR 6122:2022, 6.3.2)."""
+admissível sobe 15 % com o vento como ação principal (NBR 6122:2022, 6.3.2)."""
 from __future__ import annotations
 
 import math

@@ -17,10 +17,14 @@ estacas diferentes ou inclinadas, ou com a ponta abaixo do fim do furo, fica com
 SE.3b (ADR-0021): na opção «discretizada» as estacas entram com as molas do solo a cada metro (`interacao.profundas`) e o vínculo recebe
 a rigidez do bloco com os termos cruzados; `esforcos_das_estacas` devolve, do resultado do pórtico, os esforços em cada fuste. Nela o que o
 engenheiro informou no pilar ou no bloco mantém a base toda dos critérios, com aviso (D-2795). SE.3d: nela o solo é a média das sondagens
-do critério `portico_molas_sondagens`, e as estacas dos outros blocos do edifício entram no recalque.
+do critério `portico_molas_sondagens` ou a escolhida no bloco (SE.7b), e as estacas dos outros blocos do edifício entram no recalque.
 
 SE.3e: `com_reacoes` refaz essas molas com as reações verticais do pórtico já carregado (critério `portico_molas_iteracoes`), e
 `envoltoria_das_estacas` resolve os dois modelos, de molas mínimas e máximas, e dá os esforços extremos de cada fuste (D-2797).
+
+SE.3f: as sapatas entram por `molas_sapatas`, com o critério `portico_sapatas_no_solo`.
+
+SE.3c: o critério `portico_bloco_das_estacas` põe o bloco em malha entre o nó do apoio e as estacas (`interacao.bloco_flexivel`, D-2880).
 """
 from __future__ import annotations
 
@@ -72,6 +76,7 @@ def dados_do_bloco(projeto, edificio, pavimento, bloco) -> DadosBloco:
     from estructo.criterios import valor_efetivo
     from estructo.fundacoes.estacas import calculadora as ce
     from estructo.fundacoes.estacas import detalhe as de
+    from estructo.fundacoes.interacao import perfis
     from estructo.fundacoes.recalques import sondagem_mais_proxima
     from estructo.modelo import blocos as mb
     estacas = list(bloco.estacas or ())
@@ -86,9 +91,9 @@ def dados_do_bloco(projeto, edificio, pavimento, bloco) -> DadosBloco:
         return valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor
     centro = (sum(e.x for e in estacas) / len(estacas), sum(e.y for e in estacas) / len(estacas))
     planta = mb.para_planta(bloco, centro)
-    sond, boca = sondagem_mais_proxima(edificio, *planta)
+    sond, boca = sondagem_mais_proxima(edificio, *planta, bloco)
     if sond is None:
-        raise ValueError("sem sondagem lançada no edifício")
+        raise ValueError("a sondagem escolhida não existe mais no edifício" if perfis.da_fundacao(bloco, "")[1] else "sem sondagem lançada no edifício")
     camadas = [ce.CamadaSolo(float(c.topo), float(c.base), c.tipo) for c in sond.camadas if c.tipo]
     leituras = [(float(z), float(n)) for z, n in sond.nspt if n is not None]
     if not camadas or not leituras:
@@ -160,8 +165,9 @@ def _estacas(projeto, edificio, pavimento, bloco) -> _EstacasDoBloco:
     dd = dados_do_bloco(projeto, edificio, pavimento, bloco)
     criterio = valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor
     par = padrao.parametros(dd.diametro)
-    f, novos = fonte_no_ponto(perfis.do_edificio(edificio), dd.planta, SONDAGENS[round(float(criterio))], dd.z, dd.tipo, dd.diametro,
-                              dd.comprimento, par=par)
+    regra, furo = perfis.da_fundacao(bloco, SONDAGENS[round(float(criterio))])
+    f, novos = fonte_no_ponto(perfis.do_edificio(edificio), dd.planta, regra, dd.z, dd.tipo, dd.diametro,
+                              dd.comprimento, par=par, sondagem=furo)
     avisos = [*dd.avisos, *novos]
     carga = sum(w * capacidade.estaca(p, dd.tipo, dd.diametro, f.topo, f.comprimento, par=par).solo for p, w in f.perfis)
     return _EstacasDoBloco(replace(dd, avisos=tuple(avisos)), f, tuple(mb.para_planta(bloco, (e.x, e.y)) for e in bloco.estacas), carga)
@@ -208,10 +214,35 @@ def discretizada(projeto, edificio, pavimento, bloco, no: tuple[float, float, fl
     grupo = profundas.estacas_do_grupo(f.perfis, dd.tipo, dd.diametro, f.topo, f.comprimento, local, e.carga * len(local),
                                        vizinhas=vizinhas, par=f.par)
     crv, crh = fatores(projeto, edificio, modelo)
-    sub = dz.Subestrutura([dz.Estaca(x, y, g.fuste.com_fatores(crv, crh)) for (x, y), g in zip(e.pos, grupo)], no, dd.z)
-    avisos = dd.avisos + grupo[0].avisos + tuple(f"sem o recalque causado pelo bloco {v[0]}: {v[1]}" for v in outros if isinstance(v, tuple))
+    malha, do_bloco = _malha_do_bloco(projeto, edificio, pavimento, bloco, e, no)
+    sub = dz.Subestrutura([dz.Estaca(x, y, g.fuste.com_fatores(crv, crh)) for (x, y), g in zip(e.pos, grupo)], no, dd.z, malha)
+    avisos = dd.avisos + do_bloco + grupo[0].avisos + tuple(f"sem o recalque causado pelo bloco {v[0]}: {v[1]}" for v in outros if isinstance(v, tuple))
     return FundacaoDiscretizada(sub, " e ".join(p.nome for p, _w in f.perfis),
                                 min(math.dist(dd.planta, (p.x, p.y)) for p, _w in f.perfis), avisos)
+
+
+def _malha_do_bloco(projeto, edificio, pavimento, bloco, e: _EstacasDoBloco, no) -> tuple[object, tuple[str, ...]]:
+    """SE.3c: (a `bloco_flexivel.Malha` do bloco, None no bloco rígido; avisos), pelo critério `portico_bloco_das_estacas` (D-2880)."""
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes.blocos.bielas import modulo_ecs
+    from estructo.fundacoes.interacao import bloco_flexivel as bf
+    from estructo.modelo import blocos as mb
+    escolha = str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor)
+    if len(e.pos) < 2 or escolha == "rígido":
+        return None, ()
+    por_id = {p.id: p for p in edificio.pilares}
+    secoes = [mb.secao_no_bloco(edificio, por_id[i], pavimento.id, bloco) for i in bloco.pilares if i in por_id]
+    if escolha != "flexível" and float(bloco.altura) >= mb.altura_rigida(
+            bloco.estacas, [[mb.para_local(bloco, q) for q in s] for s in secoes], list(bloco.contorno)) - 1e-9:
+        return None, ()
+    fck = float(bloco.fck if bloco.fck is not None else edificio.fck_fundacoes)
+    try:
+        malha = bf.malha([mb.para_planta(bloco, q) for q in bloco.contorno], float(bloco.altura), modulo_ecs(fck), no, secoes,
+                         [(x, y, e.dados.diametro) for x, y in e.pos], e.dados.z)
+    except ValueError as erro:
+        return None, (f"calculado como bloco rígido: {erro}",)
+    juntos = "; os pilares do bloco seguem ligados entre si por trechos rígidos" if len(secoes) > 1 else ""
+    return malha, (f"bloco flexível, em malha de {malha.divisoes[0]} × {malha.divisoes[1]} divisões{juntos}",)
 
 
 def _com_cargas(memoria: dict, cargas: dict[str, float]) -> dict:
@@ -363,28 +394,35 @@ def refeitas(projeto, edificio, snap, quem: str) -> tuple[object, list[str]]:
 
 
 def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
-    """(o pórtico com as fundações nos fatores do `modelo`, {id do bloco: (índice do vínculo, fundação)}). Fatores iguais aos do pórtico do
-    edifício: o próprio `snapshot`."""
-    fundacoes = fundacoes_do_snapshot(projeto, edificio, snapshot, modelo)
-    if not fundacoes or fatores(projeto, edificio, modelo) == fatores(projeto, edificio):
-        return snapshot, fundacoes
+    """(o pórtico com as fundações nos fatores do `modelo`, {id do bloco: (índice do vínculo, fundação)}, {id da sapata: `SapataNoPortico`}). Fatores iguais
+    aos do pórtico do edifício: o próprio `snapshot`."""
+    from estructo.analitico import molas_sapatas
+    fundacoes, sapatas = fundacoes_do_snapshot(projeto, edificio, snapshot, modelo), molas_sapatas.do_snapshot(projeto, edificio, snapshot, modelo)
+    if not (fundacoes or sapatas) or fatores(projeto, edificio, modelo) == fatores(projeto, edificio):
+        return snapshot, fundacoes, sapatas
     vinculos, antes = list(snapshot.vinculos), fundacoes_do_snapshot(projeto, edificio, snapshot)
     for bloco, (i, f) in fundacoes.items():
         vinculos[i] = _com_rigidez(vinculos[i], f.subestrutura.k, len(f.subestrutura.estacas) == 1, float(antes[bloco][1].subestrutura.k[5, 5]))
-    return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes
+    for s in sapatas.values():
+        for i, v in zip(s.indices, molas_sapatas.vinculos_da_malha([vinculos[i] for i in s.indices], s.malha.k)):
+            vinculos[i] = v
+    return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes, sapatas
 
 
-def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, dict[str, tuple]]:
-    """{modelo: {id do bloco: (`FundacaoDiscretizada`, {caso: os seis deslocamentos do nó dela})}} nos modelos de molas mínimas e máximas,
-    cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de mínimas; iguais aos do pórtico, não resolve nada."""
+def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, tuple[dict, dict]]:
+    """{modelo: ({id do bloco: (`FundacaoDiscretizada`, {caso: os seis deslocamentos do nó dela})}, {id da sapata: (`SapataNoPortico`, {caso: n × 6 de todos
+    os nós da malha})})} nos modelos de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de
+    mínimas; iguais aos do pórtico, não resolve nada."""
     from estructo.analitico import combinacoes as cm
     snap, resultados = portico[:2]
     saida = {}
     for modelo in (MINIMO, MAXIMO) if fatores(projeto, edificio, MINIMO) != fatores(projeto, edificio, MAXIMO) else (MINIMO,):
-        outro, fundacoes = modelo_com_fatores(projeto, edificio, snap, modelo)
-        res = resultados if outro is snap else cm.resolver_casos(outro) if fundacoes else {}
-        saida[modelo] = {bloco: (f, {caso: np.array(r.deslocamentos[snap.vinculos[i].no], dtype=float) for caso, r in res.items()})
-                         for bloco, (i, f) in fundacoes.items()}
+        outro, fundacoes, sapatas = modelo_com_fatores(projeto, edificio, snap, modelo)
+        res = resultados if outro is snap else cm.resolver_casos(outro) if fundacoes or sapatas else {}
+        saida[modelo] = ({bloco: (f, {caso: np.array(r.deslocamentos[snap.vinculos[i].no], dtype=float) for caso, r in res.items()})
+                          for bloco, (i, f) in fundacoes.items()},
+                         {ident: (s, {caso: s.malha.deslocamentos([r.deslocamentos[snap.vinculos[i].no] for i in s.indices]) for caso, r in res.items()})
+                          for ident, s in sapatas.items()})
     return saida
 
 
@@ -395,7 +433,7 @@ def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict
     from estructo.fundacoes.interacao import discretizada as dz
     combinacoes = list(portico[2] if combinacoes is None else combinacoes)
     por_estaca: dict[str, list[list]] = {}
-    for blocos in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
+    for blocos, _sapatas in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
         for bloco, (f, por_caso) in blocos.items():
             for c in combinacoes:
                 if any(caso not in por_caso for caso, _g in c.parcelas):
@@ -439,7 +477,7 @@ def no_ponto(k: np.ndarray, angulo: float, d: tuple[float, float, float]) -> np.
 
 def aplicar(gerador) -> None:
     """Troca a base dos critérios pelas molas do bloco nos vínculos do pórtico (depois do apoio único, D-1964)."""
-    from estructo.analitico import molas_tubuloes
+    from estructo.analitico import molas_sapatas, molas_tubuloes
     from estructo.fundacoes import molas as fm
     from estructo.modelo import blocos as mb
     modelo = round(gerador.p("portico_molas_dos_blocos"))
@@ -452,6 +490,7 @@ def aplicar(gerador) -> None:
             if o.motivo in ("base_pilar", "base_bloco"):
                 por_pilar.setdefault(o.elemento_id, set()).add(i)
     molas_tubuloes.aplicar(gerador, modelo, pilares, por_pilar)
+    molas_sapatas.aplicar(gerador, modelo, pilares, por_pilar)
     memoria: dict = {}
     for pav in gerador.ed.pavimentos:
         for b in sorted(getattr(pav, "blocos", ()) or (), key=lambda x: (x.nome, x.id)):

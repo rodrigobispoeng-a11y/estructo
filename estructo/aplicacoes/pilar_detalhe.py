@@ -1442,7 +1442,8 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     """A barra em pé (FERRO) no x, do pé ao pé + C (o arranque com o gancho para a direita no pé), a chamada em pé à
     direita, o símbolo antes dela e as cotas à esquerda (embutimento ou descida). Devolve o topo da barra (cm)."""
     pe = b.pe
-    if b.gancho_cm or b.gancho_topo_cm:
+    engarrafada = getattr(b.pos, "engarrafa", False)
+    if (b.gancho_cm or b.gancho_topo_cm) and not engarrafada:
         # arranque com a dobra no pé; no tirante (fatia 7, D-426), também a dobra no topo da viga de cima, para o
         # mesmo lado (figura de Sussekind)
         g, gt = b.gancho_cm / d.E, b.gancho_topo_cm / d.E
@@ -1467,7 +1468,7 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
             # arranque curto (separado): o texto não cruza a linha do nível; acima dele, se cabe na barra
             y_txt = b.nivel_cota + 0.1 if b.nivel_cota + 0.1 + w <= topo else b.nivel_cota - 0.1 - w
         d.texto(N_TEXTOS, txt, (x - 0.1, y_txt), T, 90.0)
-    elif getattr(b.pos, "engarrafa", False):
+    elif engarrafada:
         # engarrafada (fatia 5, P1 Lance 5 do escritório): reta até a dobra, o trecho inclinado terminando no nível
         # de cima (com o desvio em escala) e o traspasse acima; «26» na dobra e «98» no traspasse, à direita
         lv, e, acima = b.pos.medidas_cm
@@ -1476,6 +1477,11 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         dx = max(e / d.E, 0.12)                   # o desvio real; no mínimo 1,2 mm para a dobra aparecer
         topo = y_topo + acima / d.E
         pts = [(x, pe), (x, y0), (x + dx, y_topo), (x + dx, topo)]
+        if b.gancho_cm:                           # o arranque junto com o 1º lance: a dobra do pé, para a direita
+            g, t_g = b.gancho_cm / d.E, f"{b.gancho_cm}"
+            pts.insert(0, (x + g, pe))
+            if not b.repete_pe:
+                d.texto(N_TEXTOS, t_g, (x + max(g / 2 - largura(t_g) / 2, 0.0), pe - 0.3))
         t_incl, t_ac = f"{math.ceil(incl - 1e-6):d}", f"{round(acima):d}"   # para cima, como o «26» do P1
         # o traspasse acima: à direita (P1); na prumada, à esquerda, longe das barras do lance de cima
         x_ac = x + dx - 0.1 if acima_a_esquerda else x + dx + CHAMADA_BARRA
@@ -1517,7 +1523,7 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         if simbolo:
             d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
         return topo
-    if (b.gancho_cm or getattr(b.pos, "curto", False)) and topo < y_topo - 1e-9:
+    if (b.gancho_cm or getattr(b.pos, "curto", False)) and topo < y_topo - 1e-9 and not getattr(b.pos, "morre", False):
         # arranque separado (barra curta, D-421; FR.2c2, também o grupo curto da fundação alta, sem gancho): chamada centralizada na barra; se não cabe, «C=» na segunda linha,
         # também centralizada (pedido do Eng. Rodrigo, 19/11/2026 18h10 Cuiabá)
         meio = (pe + topo) / 2
@@ -1602,13 +1608,15 @@ def pe_do_texto_faixa(*args, **kwargs) -> float:
 
 
 # ------------------------------------------------------------------------------------------------ documentos
-def _dobrada(p, q, pe: float, la, E: int):
-    """A posição engarrafada (fatia 5, P1 Lance 5): ◇, com a cota à esquerda do trecho reto (do pé à dobra)."""
+def _dobrada(p, q, pe: float, la, E: int, gancho_cm: int = 0):
+    """A posição engarrafada (fatia 5, P1 Lance 5): ◇, com a cota à esquerda do trecho reto (do pé à dobra). O arranque
+    junto com o 1º lance (`gancho_cm`) tem também a dobra no pé."""
     if not getattr(p, "engarrafa", False):
         return None
     lv, e, acima = p.medidas_cm
-    reto = p.comprimento_cm - acima - math.ceil(math.hypot(lv, e) - 1e-6)
-    return _Barra(p, q, "engarrafa", pe, cota_esq=reto / 100.0, nivel_cota=la.cota_topo * 100.0 / E - lv / E)
+    reto = p.comprimento_cm - gancho_cm - acima - math.ceil(math.hypot(lv, e) - 1e-6)
+    return _Barra(p, q, "engarrafa", pe, cota_esq=reto / 100.0, nivel_cota=la.cota_topo * 100.0 / E - lv / E,
+                  gancho_cm=gancho_cm)
 
 
 def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, list]:
@@ -1630,14 +1638,21 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
         for p, q in arr:
             # separado, a barra curta faz traspasse com as barras do lance: continua (○, regra do Eng. Rodrigo de
             # 19/11/2026: morre só a barra sem outra no mesmo alinhamento acima); junto, segue a regra do lance
-            repete = bool(getattr(p, "alternada", False))       # FR.2b: o pé igual ao do outro arranque
+            # FR.2b e as que morrem ou dobram junto com o 1º lance: o pé igual ao do outro arranque, já cotado nele
+            repete = getattr(p, "alternada", False) or (p is not arr[0][0] and (
+                getattr(p, "morre", False) or getattr(p, "engarrafa", False)))
             if getattr(p, "curto", False) and p.medidas_cm:
                 # FR.2c2 (D-1162): o grupo curto entra só a entrada curta na fundação alta, reto, cotado à esquerda
                 entra = p.medidas_cm[0] / 100.0
                 saida.append(_Barra(p, q, "aberta" if proprias else simb, base - entra * 100.0 / E, cota_esq=entra,
                                     nivel_cota=base))
                 continue
-            saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
+            if getattr(p, "engarrafa", False):       # junto e dobrada no topo do lance: a cota é a do trecho reto
+                saida.append(_dobrada(p, q, base - embutimento * 100.0 / E, la, E, arm.gancho_arranque_cm))
+                saida[-1].repete_pe = repete
+                continue
+            simb_p = "aberta" if proprias else "cheia" if getattr(p, "morre", False) else simb
+            saida.append(_Barra(p, q, simb_p, base - embutimento * 100.0 / E,
                                 cota_esq=None if repete else embutimento, gancho_cm=arm.gancho_arranque_cm,
                                 nivel_cota=None if repete else base, repete_pe=repete))
         for p, q in proprias:

@@ -721,9 +721,9 @@ def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
     oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
     pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
-    a = tuple(round(pi[k] + oi[k], 6) for k in range(3))
-    c = tuple(round(pj[k] + oj[k], 6) for k in range(3))
-    return (tuple(sorted((a, c))), b.id)
+    a = (round(pi[0] + oi[0], 6), round(pi[1] + oi[1], 6), round(pi[2] + oi[2], 6))
+    c = (round(pj[0] + oj[0], 6), round(pj[1] + oj[1], 6), round(pj[2] + oj[2], 6))
+    return ((c, a) if c < a else (a, c), b.id)
 
 
 def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
@@ -1016,7 +1016,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
         elementos.extend(els)
         if registro is not None:
             registro[b.id] = _RegistroBarra(a, c, y, z, tuple(pontas), pont, engaste, engaste_j, tuple(criadas))
-    restricoes, molas, acopladas = {}, {}, {}
+    restricoes, molas, acopladas, entre_nos = {}, {}, {}, []
     for v in snap.vinculos:
         k = indice[v.no]
         restricoes[k] = tuple(bool(r) for r in v.restricoes)
@@ -1024,6 +1024,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
         for gl, valor in v.molas:
             ks[ct.GLS.index(gl)] += float(valor)
         termos = [(ct.GLS.index(a), ct.GLS.index(b), float(valor)) for a, b, valor in v.acopladas]      # SE.3b
+        entre_nos += [(6 * k + ct.GLS.index(a), 6 * indice[outro] + ct.GLS.index(b), float(valor)) for a, outro, b, valor in v.entre_nos]
         if v.mola_regra is not None and v.mola_regra.coeficientes:     # D-183: k = E × coeficiente
             e_mola = mods[v.mola_regra.material_id][0]
             for a, b, coef in v.mola_regra.coeficientes:
@@ -1058,7 +1059,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
                                tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff,
                                *c.apoio_elastico))
     problema = nu.Problema(pontos, elementos, restricoes, _nodais(snap, caso, indice), molas, ativos,
-                           ligacoes, acopladas, cascas)
+                           ligacoes, acopladas, cascas, molas_entre_nos=tuple(entre_nos))
     return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos), nos_ordem)
 
 

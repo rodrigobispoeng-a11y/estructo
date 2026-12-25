@@ -295,7 +295,7 @@ def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None, empres
         return []
     regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas, emprestar)]
     edicoes = getattr(lp, "faixas_editadas", None) or []
-    if not edicoes or lp.dimensionamento is None:
+    if not edicoes or lp.dimensionamento is None or getattr(lp, "partes", None):      # D-2914: a edição não vale na recortada
         return regs
     chaves = {e["chave"] for e in edicoes}
     saida = [r for r in regs if not (r.chave in chaves and r.laje_id == lp.laje_id)]
@@ -354,6 +354,13 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
                         s_max=cam.s_max, laje_id=lp.laje_id, editada=True, armadura_fixa=fixa)
 
 
+def _no_lado(r: FaixaDesenho, painel, lado: str) -> bool:
+    """A faixa negativa `r` cruza a linha do `lado` do `painel` (a vizinha recortada tem mais de um trecho por lado)."""
+    (a0, a1), (t0, t1) = r.intervalos
+    s0, s1 = painel.eixos("y" if r.direcao == "x" else "x")
+    return a0 - 1e-6 <= getattr(painel, lado) <= a1 + 1e-6 and min(t1, s1) - max(t0, s0) > 0.05
+
+
 def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar: bool = True) -> list[FaixaDesenho]:
     """As faixas da laje processada (`lajes.processamento.LajeProcessada`): zona do máximo e demais faixas dos
     positivos de cada direção e a faixa dos negativos sobre cada viga. `vizinhas`: laje_id → LajeProcessada, para o
@@ -362,6 +369,8 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
     from estructo.lajes.painel import oposto
     if lp.dimensionamento is None:
         return []
+    if getattr(lp, "partes", None):                    # D-2914: recortada, as faixas de cada tira e de cada trecho de lado
+        return [r for q in lp.partes for r in _automaticas(q, malha, vizinhas, emprestar)]
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     par = dim.parametros
     saida = []
@@ -457,5 +466,6 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
         if not emprestar or not ap.vizinha_id or outra is None or any(r.chave == lado and r.negativo for r in saida):
             continue
         saida += [r for r in desenho_da_laje(outra, malha, {lp.laje_id: lp}, emprestar=False)
-                  if r.negativo and r.chave == oposto(lado) and r.laje_id == outra.laje_id]
+                  if r.negativo and r.chave == oposto(lado) and r.laje_id == outra.laje_id
+                  and (not getattr(outra, "partes", None) or _no_lado(r, pa, lado))]
     return saida

@@ -30,7 +30,7 @@ norma ou outro padrão de furos; por isso cada bloco abaixo entra como um ou doi
 
 Chapa de topo: End plate (29), Simple end plate (32), End plate (101), End plate (144) · Chapa simples: Shear plate (34), Shear plate simple (35), Shear plate (103), Shear plate simple (146) · Cantoneiras: Angle cleat (3), Simple clip angle 2 (82), Clip angle (116), Clip angle (141) · Emendas: Joining plates (14), Splice connection (77), Beam to beam stub connection (135) · Placa de base: Simple base plate (55), Base plate (1004), Simple base plate 2 (1031), Base plate (1042) · Soldadas: Fitting (13), Welded column (31), Welded column with stiffeners (128) · Enrijecedores: Stiffeners (1003), Horizontal stiffener (1017), Column stiffeners (1030), Stiffeners (1041), Multiple stiffeners (1064) · Contraventamento: Bolted gusset (11), Bolted gusset (196) · Recorte: New notch (49).
 
-## MET.14g Vigas dos dois lados do apoio
+## MET.14g Vigas dos dois lados do apoio (feito em 25/12/2026)
 
 Chapa de topo: Column - 2 beams (14), Two-sided end plate (24), Two side end plate (34), Two sided end plate (115), Two sided end plate (142) · Chapa simples: Two sided shear plate (118) · Cantoneiras: Two sided angle cleat (25), Two sided clip angle (117), Two sided clip angle (143) · Soldadas: Welded beam to beam (123).
 

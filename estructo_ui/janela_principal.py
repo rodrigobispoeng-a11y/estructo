@@ -74,6 +74,7 @@ from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
 from estructo_ui.principal.licenca import LicencaMixin
 from estructo_ui.principal.recuperacao import RecuperacaoMixin
+from estructo_ui.principal.verificacao_elemento import VerificacaoElementoMixin
 from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes e outras telas importam daqui)
     ALTURA_REVISAO_MM, ANOTACOES_DESENHO, AVISO_LAJE_PRESA, FORMAS_DESENHO, PREFIXO_DESENHO, TIPOS_SELECIONAVEIS,
     CargaInternaPlanta, _edificio_do_local, _mesmo_editor,
@@ -334,7 +335,8 @@ class _RotuloUmaLinha(QLabel):
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
-                      ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
+                      ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin,
+                      VerificacaoElementoMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -450,6 +452,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_elemento)
+        self._ligar_menu_do_3d(self.vista_principal)
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
@@ -1331,6 +1334,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.exportar_ifc import Georreferencia
         janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
+        self._ligar_menu_do_3d(janela.vista)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
@@ -4954,6 +4958,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         tipos = {tipo_de(i) for i in sel} if e is not None else set()
         propriedades = menu.addAction("Propriedades", lambda: self._mostrar_propriedades(flutuante=True))
         propriedades.setEnabled(bool(sel))
+        if ident in sel:                             # R.15: a calculadora do elemento com os resultados dele
+            self.acao_verificacao(menu, ident, len(sel) == 1)
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
@@ -5551,16 +5557,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.raise_()
         janela.activateWindow()
 
-    def _viga_protendida_escolhida(self):
+    def _viga_protendida_escolhida(self, viga_id: str | None = None):
         """(viga do modelo para a calculadora, contexto da passiva) da viga protendida escolhida na planta, já
-        processada no global (processa as vigas se preciso); None sem viga protendida escolhida."""
+        processada no global (processa as vigas se preciso); None sem viga protendida escolhida. `viga_id` (R.15): a
+        viga pedida, em qualquer pavimento, no lugar da seleção."""
         from estructo.modelo import elementos as el
         e = self._edificio_de_trabalho()
-        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e is not None else None
+        pav = next((p for p in e.pavimentos if (any(v.id == viga_id for v in p.vigas) if viga_id else
+                                                p.id == self.pavimento_atual)), None) if e is not None else None
         if pav is None:
             return None
-        planta = self._planta_de_trabalho()
-        ids = list(planta.selecao if planta is not None else ()) + [t[3] for t in self._selecionados("viga")]
+        if viga_id:
+            ids = [viga_id]
+        else:
+            planta = self._planta_de_trabalho()
+            ids = list(planta.selecao if planta is not None else ()) + [t[3] for t in self._selecionados("viga")]
         viga = next((v for v in pav.vigas if v.id in ids and el.viga_protendida(v)), None)
         if viga is None:
             return None
@@ -5568,7 +5579,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # da viga avulsa importava o processamento inteiro das vigas, ~0,16 s na nuvem, sem usar)
         from estructo.protensao import vpro
         from estructo.vigas import processamento as pv
-        proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
+        proc = self.processamentos_vigas.get(pav.id)
+        if proc is None:
+            self.dimensionar_vigas(mostrar=False)
+            proc = self.processamentos_vigas.get(pav.id)
         vp = proc.vigas.get(viga.id) if proc is not None else None
         if vp is None or getattr(vp, "protensao", None) is None:
             self.statusBar().showMessage(f"{viga.nome}: sem o processamento da protensão "
@@ -5578,18 +5592,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return vpro.viga_do_modelo(vp.entrada, vp.protensao), {"entrada": vp.entrada, "esforco": vp.esforco,
                                                                 "par": par}
 
-    def abrir_calculadora_vpro(self):
+    def abrir_calculadora_vpro(self, viga_id: str | None = None):
         """W.10b: calculadora de viga protendida com o funcionamento do V-PRO (pedido do Eng. Rodrigo, 05/12/2026):
         a viga marcada como protendida escolhida na planta (geometria, cargas e esforços do processamento global) ou,
-        sem ela, a viga avulsa biapoiada."""
+        sem ela, a viga avulsa biapoiada. `viga_id` (R.15, «Abrir verificação»): só a viga pedida; sem o processamento
+        dela, None com o motivo na barra de estado."""
         from estructo_ui.janelas.calculadora_vpro import DialogoVigaAvulsa, JanelaCalculadoraVPro
         try:
-            do_modelo = self._viga_protendida_escolhida()
+            do_modelo = self._viga_protendida_escolhida(viga_id)
         except (AttributeError, KeyError, ValueError) as erro:   # sem planta ou seleção: segue para a avulsa
             self.statusBar().showMessage(str(erro), 5000)
             do_modelo = None
         if do_modelo is not None:
             viga, passiva = do_modelo
+        elif viga_id:
+            return None
         else:
             d = DialogoVigaAvulsa(self)
             if not d.exec():

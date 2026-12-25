@@ -36,6 +36,7 @@ COBERTO = 0.60            # parte do painel coberta pela placa para ele ser laje
 NOME = re.compile(r"^[A-Z]{1,3}\d+[A-Z]?$")
 NAO_E_FURO = "recorte(s) que não é furo reto ficaram fora."
 ONDE = {"fck": "nas vigas e lajes", "fck_pilares": "nos pilares", "fck_fundacoes": "nas fundações"}
+FORA_DA_VOLTA = ("Muro", "Parede", "Cortina", "Escada", "Consolo")
 FUNDACAO = re.compile(r"SAPATA|BLOCO|ESTACA|FOOTING|PILE|RADIER|TUBUL|CAISSON|ALAVANCA|STRAP", re.I)
 
 
@@ -107,11 +108,13 @@ class _Leitura:
             self.fora["peças de outros materiais"] += 1
             return
         tipo = str(d.get("tipo") or "")
+        if d.get("tipo_alheio") in FORA_DA_VOLTA:                         # a cópia, feita no Tekla, do que não volta
+            tipo = d["tipo_alheio"]
         if tipo in ("Bloco", "Estaca", "Sapata", "VigaAlavanca", "Tubulao", "Tubulão") or (not tipo and concreto and (d.get("fundacao") or
                 "FOOTING" in str(d.get("tipo_viga", "")) or FUNDACAO.search(str(d.get("nome") or "")))):
             self._fundacao(d)
             return
-        if tipo in ("Muro", "Parede", "Cortina", "Escada", "Consolo"):
+        if tipo in FORA_DA_VOLTA:
             self.fora["muros, paredes, escadas e consolos"] += 1
             return
         p = self._peca(d, concreto)
@@ -815,9 +818,11 @@ def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes
     if dados.get("formato") != "estructo-tekla":
         raise ValueError("o arquivo não é uma leitura do Tekla")
     dados = identificar(dados, pecas or {})
-    if fundacoes:
-        dados["pecas"] = [{**p, "fundacao": f} if (f := next((fundacoes[i] for v in p.get("vinculo") or () if (i := chave_da_peca(v)[0]) in fundacoes),
-                                                             "")) else p for p in dados["pecas"]]
+    for p in dados["pecas"]:
+        ids = [chave_da_peca(v)[0] for v in p.get("vinculo") or ()]
+        f = next((fundacoes[i] for i in ids if i in fundacoes), "") if fundacoes else ""
+        if f or p.get("tipo_alheio") in receber_fundacoes.TIPOS:
+            p["fundacao"] = f or receber_fundacoes.TIPOS[p["tipo_alheio"]]
     modelo = str((dados.get("tekla") or {}).get("modelo") or "").removesuffix(".db1")
     r = _Leitura(dados, nome or modelo or "Modelo do Tekla")
     if not (r.pilares or r.vigas or r.lajes or r.barras):

@@ -18,6 +18,7 @@ from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPAC
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
 from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_LIGACAO, WIREFRAME,
                                EstiloVisualizacao, pintura)
+from estructo.geometria.solidos import COR_ACO
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
 from estructo_ui.vista3d.malha import malha_de_prismas, malha_guardada, parede_curva
@@ -69,6 +70,7 @@ COR_CONCRETO_TRIMBLE = (0.765, 0.765, 0.745)  # cinza do IFC (0,75/0,75/0,73) aj
 TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do elemento puxada para areia
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
+FATOR_ARESTA_DO_ACO = 0.62            # IU.EX2: na barra fina quase só se vê a aresta, então ela leva a cor da peça, mais escura
 TIPO_DA_BARRA, OPACIDADE_ARESTA_NO_MAPA = "Barra metálica", 0.2      # MET.21c
 OPACIDADE_ARESTA_FANTASMA = 0.30        # aresta do modo fantasma (fatia 2, 28/11/2026)
 LARGURA_CONTORNO_CORTE = 2.0
@@ -168,7 +170,7 @@ class Lote:
     cor: tuple | None = None                 # a das faces (as arestas do wireframe no fundo escuro)
     opacidades: tuple = (1.0, 1.0)           # (face, aresta) antes do estilo de exibição
     sem_faces: bool = False                  # wireframe
-    linhas_coloridas: bool = False           # há cor por linha, usada só no wireframe
+    linhas_coloridas: bool = False           # há cor por linha: a do wireframe e a de quando há faces
     plano: object = None                     # o plano do corte, no lote da seção cortada
 
 
@@ -701,8 +703,9 @@ class RendererVTK:
         if self.exibicao == WIREFRAME and self.escuro and lote.cor is not None:
             cor = lote.cor                       # sem a face atrás, a aresta escura some no fundo escuro
         if lote.linhas_coloridas:
-            colorir = self.exibicao == WIREFRAME and self.estados.get(lote.chave[0], NORMAL) == NORMAL
-            lote.linhas.GetMapper().SetScalarVisibility(colorir)
+            m = lote.linhas.GetMapper()
+            m.SetScalarVisibility(self.estados.get(lote.chave[0], NORMAL) == NORMAL)
+            m.SelectColorArray("cor" if self.exibicao == WIREFRAME else "cor_com_faces")
         lote.linhas.GetProperty().SetColor(*cor)
 
     @contextmanager
@@ -1329,15 +1332,20 @@ class RendererVTK:
         ml.ScalarVisibilityOff()
         realce = any(lote is x for x in (self.lote_selecao, self.lote_preselecao, self.lote_previa))
         lote.linhas_coloridas = not realce and not curvos and len(m.arestas) > 0 and any(na_chave(p, self.cores) for p in prismas)
-        if lote.linhas_coloridas:                 # sem as faces, a cor do elemento (a do layer, no aço) vai para as linhas
+        if lote.linhas_coloridas:                 # IU.EX2: sem as faces, a cor do elemento; com elas, só o aço, mais escuro
             padrao = cor if self.escuro else cor_aresta
-            tabela = np.array([valor_da_chave(p, self.cores, padrao) for p in prismas], dtype=np.float64)
+            cores = [valor_da_chave(p, self.cores) for p in prismas]
+            tabelas = {"cor": [c or padrao for c in cores],
+                       "cor_com_faces": [tuple(FATOR_ARESTA_DO_ACO * x for x in c) if c and getattr(p, "cor", None) == COR_ACO else cor_aresta
+                                         for c, p in zip(cores, prismas)]}
             do_vertice = np.zeros(len(m.pontos), dtype=np.int64)
             do_vertice[m.triangulos] = m.elemento[:, None]
-            rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[do_vertice[m.arestas[:, 0]]] * 255).astype(np.uint8)), deep=True)
-            rgb.SetName("cor")
-            arestas.GetCellData().SetScalars(rgb)
-            ml.SetScalarModeToUseCellData()
+            da_linha = do_vertice[m.arestas[:, 0]]
+            for nome, tabela in tabelas.items():
+                rgb = numpy_to_vtk(np.round(np.array(tabela, dtype=np.float64)[da_linha] * 255).astype(np.uint8), deep=True)
+                rgb.SetName(nome)
+                arestas.GetCellData().AddArray(rgb)
+            ml.SetScalarModeToUseCellFieldData()
             ml.SetColorModeToDirectScalars()
         fator, unidades = reference(0.0), reference(0.0)
         vtkMapper.GetResolveCoincidentTopologyLineOffsetParameters(fator, unidades)

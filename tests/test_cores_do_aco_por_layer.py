@@ -34,8 +34,8 @@ def vista(qtbot, g):
     v.fechar()
 
 
-def cores_dos_dados(ator) -> set[tuple]:
-    s = ator.GetMapper().GetInput().GetCellData().GetScalars()
+def cores_dos_dados(ator, nome: str = "cor") -> set[tuple]:
+    s = ator.GetMapper().GetInput().GetCellData().GetArray(nome)
     return {tuple(int(c) for c in s.GetTuple(k)) for k in range(s.GetNumberOfTuples())}
 
 
@@ -53,12 +53,14 @@ def test_cada_peca_na_cor_do_layer(vista):
         assert achadas == {rgb(x) for x in layers}, tipo
 
 
-def test_no_wireframe_as_linhas_levam_a_cor(vista):
-    lotes = [lote for tipo in ESPERADAS for lote in do_tipo(vista, tipo)]
-    assert not any(lote.linhas.GetMapper().GetScalarVisibility() for lote in lotes)      # com as faces, a aresta segue escura
+def test_linhas_na_cor_do_layer_mais_escuras_quando_ha_faces(vista):
+    linhas = do_tipo(vista, "Chapa metálica")[0].linhas
+    assert linhas.GetMapper().GetScalarVisibility() and linhas.GetMapper().GetArrayName() == "cor_com_faces"
+    [escura] = cores_dos_dados(linhas, "cor_com_faces")
+    assert escura == pytest.approx([0.62 * c for c in rgb("chapas")], abs=1)
     vista.definir_exibicao(WIREFRAME)
-    assert all(lote.linhas.GetMapper().GetScalarVisibility() for lote in lotes)
-    assert cores_dos_dados(do_tipo(vista, "Chapa metálica")[0].linhas) == {rgb("chapas")}
+    assert linhas.GetMapper().GetArrayName() == "cor"
+    assert cores_dos_dados(linhas) == {rgb("chapas")}
 
 
 def test_trocar_a_funcao_troca_a_cor_e_desfazer_volta(vista, g):

@@ -130,6 +130,9 @@ class ParametrosViga:
     # baixo do vão, em vez da mínima, como o RELGER do TQS (1/7). Critério `vigas_fracao_vao_apoio_sem_negativo`; aqui 0
     # (a mínima inteira)
     fracao_vao_apoio_sem_negativo: float = 0.0
+    # VI.11f4m (D-3152): viga «de compatibilização»: a mínima inteira em todo apoio, em cima, e em todo vão, embaixo, haja ou
+    # não momento de cálculo, como o RELGER do TQS. Critério `vigas_compatibilizacao_armadura_minima`
+    compatibilizacao: bool = False
     # VI.11z12 (D-2336): na viga de transição (recebe pilar que nasce), a envoltória dos 13 pontos de leitura do vão é o
     # mínimo/máximo da envoltória na janela de ±Δ/2 em torno de cada ponto (Δ = L/12), cortada no vão, como o TEV e a
     # VGESFS do TQS (Transição V5 da obra-padrão, vão 2 ponto 1: −15,62 tf·m no TQS, −15,53 na janela, −11,19 no ponto;
@@ -1286,6 +1289,21 @@ def _minima_do_apoio_sem_negativo(entrada: VigaEntrada, par: ParametrosViga, fle
     return [trocar(x) for x in flexao], [trocar(x) for x in lados]
 
 
+def _secoes_da_compatibilizacao(entrada: VigaEntrada, secoes: list, por_lado: bool) -> list:
+    """D-3152: as seções (rótulo, s, Md, apoio, do lado) que faltam na viga de compatibilização: o vão sem positivo e o apoio sem
+    negativo de cálculo entram com um momento simbólico, que só pede a mínima. Balanço não tem barra de baixo."""
+    feitas = {x[0] for x in secoes}
+    novas = [(f"Vão {v.indice}", 0.5 * (v.s0 + v.s1), MD_SIMBOLICO, None, False) for v in _vaos(entrada) if not v.balanco]
+    for a in dict.fromkeys(entrada.apoios):
+        novas.append((f"Apoio {a.nome}", 0.5 * (a.s0 + a.s1), -MD_SIMBOLICO, a, False))
+        if por_lado and not _junto_a_balanco(entrada, a):
+            novas += [(f"Apoio {a.nome} ({lado})", 0.5 * (a.s0 + a.s1), -MD_SIMBOLICO, a, True)
+                      for lado, tem in (("dir.", any(v.apoio_esq is a for v in entrada.vaos)),
+                                        ("esq.", any(v.apoio_dir is a for v in entrada.vaos))) if tem]
+    return [x for x in novas if x[0] not in feitas]
+
+
+MD_SIMBOLICO = 1e-3                             # kN·m: D-3152, só para a seção existir; a armadura é a mínima
 AVISO_SEM_NEGATIVO = "Apoio extremo sem negativo de cálculo: armadura de montagem proporcional às barras do vão"
 AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
 
@@ -1847,6 +1865,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
 
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
     flexao, lados = [], []
+    if par.compatibilizacao:                                            # D-3152: nenhum apoio com menos que a mínima
+        par = replace(par, negativo_desprezivel_apoio_viga=0.0, fracao_vao_apoio_sem_negativo=0.0)
     secoes = secoes_flexao(entrada, env, par.negativo_desprezivel_apoio_viga)
     if par.positivo_pontos_leitura >= 2:                                # VI.11c3e (D-2492): como o RELGER do TQS
         vaos_p = {f"Vão {v.indice}": v for v in _vaos(entrada)}
@@ -1880,6 +1900,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         secoes = novas
     else:
         secoes = [(*x, False) for x in secoes]
+    if par.compatibilizacao:
+        secoes += _secoes_da_compatibilizacao(entrada, secoes, par.negativo_por_lado)
     def _preparar(rotulo, s, apoio, do_lado):
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
@@ -1891,7 +1913,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             # BCs = 44 e As = 2,02); o apoio segue com o maior lado
             bw, h = entrada.secao_vao(v_lado)
             mesa = entrada.mesa_vao(v_lado) if entrada.mesas else None
-        if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
+        # D-3152: na de compatibilização não há zona negativa de cálculo; a mínima do apoio usa a mesa do vão (BCs do RELGER)
+        if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs and not par.compatibilizacao:
             a_neg = zona_negativa_extremo(entrada, env, apoio,           # VI.11k (D-2305): como o CAD/Vigas do TQS
                                           h_efetivo=h if crit.mesa_extremo_eixo_efetivo else None,  # D-2323
                                           janela=par.envoltoria_janela,                    # D-2336

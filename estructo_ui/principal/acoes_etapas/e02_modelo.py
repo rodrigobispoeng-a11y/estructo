@@ -6,6 +6,7 @@ I1 da revisão do código (10/12/2026): cada etapa registra os seus comandos num
 from __future__ import annotations
 
 ACOES = (
+    ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),
     ("modelo.parametros_visualizacao", lambda j: j.editar_parametros_planta()),
     ("fundacoes.calcular_bloco", "calcular_bloco_selecionado"),  # Q.8b1

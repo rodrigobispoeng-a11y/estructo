@@ -394,6 +394,8 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
         raise LigacaoInvalida("o chumbador tem de ter um dos diâmetros da Tabela 18 da NBR 8800: de 3/4\" a 2\"")
     if not p.furos.posicoes:
         raise LigacaoInvalida("a placa de base não tem chumbadores")
+    if not 4 <= len(p.furos.posicoes) <= 8:
+        raise LigacaoInvalida("a base tem de ter de 4 a 8 chumbadores: fora disso a Tabela 18 da NBR 8800 não vale, e com ela o arrancamento")
     if lx < s.h + 2 * p.solda_mesa / 1000 or ly < max(s.b, *(m[0] for m in s.mesas or ((s.b, 0),))):
         raise LigacaoInvalida("a placa de base é menor que o perfil do pilar com a solda")
     if p.bloco_x < p.placa_x or p.bloco_y < p.placa_y:
@@ -412,10 +414,12 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
             raise LigacaoInvalida("a placa de cisalhamento é mais larga que a placa de base")
         if any(max(abs(c[1]), abs(c[3])) > 1e-9 for c in p.casos.values()):
             raise LigacaoInvalida("a placa de cisalhamento só leva o cortante na direção da alma: com Vy ou Mx, escolha o atrito ou os chumbadores")
+        if any(abs(x) < (p.chave_t + bp.TABELA_18[d].furo) / 2 and abs(y) < (p.chave_largura + bp.TABELA_18[d].furo) / 2 for x, y in p.furos.posicoes):
+            raise LigacaoInvalida("há chumbador no lugar da placa de cisalhamento: afaste-o ou diminua a largura dela")
         chave = bp.Chave(p.chave_altura, p.chave_largura, p.chave_t, p.aco_chapa.fy)
     placa = "Placa de base"
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
-        bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento) for k, (x, y) in enumerate(p.furos.posicoes)], chave)
+        bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000)
     H = t + max(1.1 * s.h, 0.25)
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
                 *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE)]

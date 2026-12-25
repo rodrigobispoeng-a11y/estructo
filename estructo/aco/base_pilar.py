@@ -16,6 +16,7 @@ from estructo.aco.ligacoes import ClasseParafuso, Conferencia
 from estructo.aco.materiais import GAMA_A1, GAMA_A2
 
 GAMA_C = 1.4
+FORCA_NULA = 0.01                                           # kN
 MU = 0.45                                                   # placa sobre a argamassa, 6.7.2.2
 A36 = ClasseParafuso("ASTM A36", 250, 400, 50.8)
 ATRITO, ARRUELAS, CHAVE = "atrito", "arruelas", "chave"
@@ -89,6 +90,7 @@ class Base:
     cortante: str = ATRITO
     chumbadores: list[Chumbador] = field(default_factory=list)
     chave: Chave | None = None
+    pilar: float = 0.0                                      # mm, altura do perfil, para a distância à mesa
 
     @property
     def razao_areas(self) -> float:
@@ -128,11 +130,22 @@ def pressao(b: Base, e: EsforcoBase) -> Conferencia:
         Passo("fck", b.fck, "MPa"), Passo("γc", GAMA_C)))
 
 
+def suspensa(b: Base, e: EsforcoBase) -> bool:
+    """Casos T1 e T2 (6.7.1.4): a tração passa entre os chumbadores e se equilibra só com eles; a compressão que sobra é alavanca da placa."""
+    from shapely.geometry import MultiPoint, Point
+    t = np.array([e.chumbadores[c.nome][0] for c in b.chumbadores])
+    pos = np.array([np.asarray(c.centro, float)[:2] for c in b.chumbadores])
+    n = float(t.sum()) - e.compressao
+    if n <= FORCA_NULA:
+        return False
+    return MultiPoint(pos).convex_hull.distance(Point((t @ pos - e.compressao * np.asarray(e.centro)) / n)) < 1e-4
+
+
 def atrito(b: Base, e: EsforcoBase) -> Conferencia:
-    """6.7.2.2: VRd = μ·σc·ℓc·ℓy/γa2 ≤ τc,Rd·ℓx·ℓy; σc·ℓc·ℓy é a compressão no contato."""
-    tau = min(0.2 * b.fck / GAMA_C, 4.0)
-    return Conferencia("Cortante por atrito", "6.7.2.2", e.cortante, min(MU * e.compressao / GAMA_A2, tau * b.lx * b.ly / 1000), passos=(
-        Passo("Compressão", e.compressao, "kN"), Passo("μ", MU), Passo("τc,Rd", tau, "MPa"), Passo("γa2", GAMA_A2)))
+    """6.7.2.2: VRd = μ·σc·ℓc·ℓy/γa2 ≤ τc,Rd·ℓx·ℓy; σc·ℓc·ℓy é a compressão no contato, que na base suspensa não conta (6.7.2.3)."""
+    tau, nc = min(0.2 * b.fck / GAMA_C, 4.0), 0.0 if suspensa(b, e) else e.compressao
+    return Conferencia("Cortante por atrito", "6.7.2.2", e.cortante, min(MU * nc / GAMA_A2, tau * b.lx * b.ly / 1000), passos=(
+        Passo("Compressão", nc, "kN"), Passo("μ", MU), Passo("τc,Rd", tau, "MPa"), Passo("γa2", GAMA_A2)))
 
 
 def tracao(ft: float, d: float) -> Conferencia:
@@ -175,6 +188,8 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
         dist = [float(np.linalg.norm(pos[i] - pos[j])) for j in range(len(pos)) if j != i]
         r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - x, b.by / 2 - y), q.a3)),
               (c.nome, minimo("Embutimento no concreto", c.embutimento, q.h1))]
+        if x > b.pilar / 2 > 0:                              # chumbador externo, base tipo 1 da Figura 21
+            r.append((c.nome, minimo("Distância à mesa do pilar", x - b.pilar / 2, q.a1)))
         if dist:
             r.append((c.nome, minimo("Distância entre chumbadores", min(dist), q.a2)))
     if b.chumbadores:
@@ -197,7 +212,7 @@ def verificar(b: Base, e: EsforcoBase) -> list[tuple[str, str, Conferencia]]:
         if b.cortante == ARRUELAS:
             r.append(("Chumbadores", c.nome, corte(fv, ft, c.d, b.t, b.sigma_rd)))
     r.append(("Concreto", "Bloco", pressao(b, e)))
-    if b.cortante == ATRITO:
+    if b.cortante == ATRITO and e.cortante > FORCA_NULA:
         r.append(("Concreto", "Argamassa", atrito(b, e)))
     elif b.cortante == CHAVE:
         r += [("Placa de cisalhamento", "Placa de cisalhamento", c) for c in conferir_chave(b, e.cortante)]

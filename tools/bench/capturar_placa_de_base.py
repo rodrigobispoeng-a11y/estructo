@@ -54,6 +54,7 @@ def main(saida: Path) -> None:
     foto("met-14b-tensao")
     c.ver(cj.PRESSAO)
     foto("met-14b-pressao")
+    c.exportador.exportar_pdf(str(saida / "met-14b-memorial.pdf"))
     base(bp.CHAVE)
     c.modos.setCurrentIndex(0)
     c.escolher_item(cj.CORTANTE)

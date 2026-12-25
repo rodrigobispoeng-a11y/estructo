@@ -74,7 +74,7 @@ NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cord�
 NOTA_BASE = ("Base (D-3056): a norma dá o arrancamento do chumbador como verificado pelas disposições e pela armadura mínima do bloco da Tabela 18; o bloco e a "
              "armadura dele são dimensionados à parte, pela NBR 6118. A argamassa tem de ter o dobro do fck do bloco.")
 NOTAS_DO_CORTANTE = {bp.ATRITO: "", bp.ARRUELAS: "As arruelas têm furo-padrão, e a solda delas na placa tem de resistir ao Fv,Rd do chumbador (6.7.2.5).",
-                     bp.CHAVE: "A placa de cisalhamento tem solda de penetração total na placa de base."}
+                     bp.CHAVE: "A placa de cisalhamento tem solda de penetração total na placa de base, e a armadura do bloco tem de segurar o concreto na frente dela (6.7.2.4)."}
 
 GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO, PRESSAO = "geometria", "uso", "deformacao", "von_mises", "deslocamento", "pressao"
 VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),
@@ -520,7 +520,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._mostrar_chave()
         self.nota_esforcos.setText(
             "Valores de cálculo no pé do pilar. N positivo é tração, negativo é compressão; Vz corre na direção da alma e My positivo traciona os chumbadores "
-            "do lado positivo dela; Vy e Mz são os da direção das mesas." if base else
+            "do lado positivo dela; Mz positivo traciona os do lado positivo das mesas, e Vy positivo aponta para o lado negativo delas." if base else
             "Valores de cálculo, na face do pilar ou no meio da emenda. N positivo é tração; Vz negativo aponta para baixo; My positivo traciona a mesa de cima.")
         self.botoes_vista[PRESSAO].setVisible(base)
         self.ver_forcas.setText("Forças nos chumbadores" if base else "Forças nos parafusos")
@@ -838,6 +838,10 @@ class CalculadoraLigacaoMetalica(QWidget):
             item.setForeground(bom if item.text().startswith("✓") else ruim)
         t.blockSignals(False)
 
+    def _maior_uso(self, ks) -> str:
+        uso = max(self.uso[k] for k in ks)
+        return f"{un.formatar_numero(100 * uso, 1)} %" if uso < 10 else "> 999 %"
+
     def _resumo(self, r: lm.Resultado) -> None:
         """Análise, chapas, parafusos e soldas: o valor que governa, o limite e se passa."""
         n, menor = un.formatar_numero, min(c.fator for c in r.casos)
@@ -851,7 +855,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             ks = self._linhas[g]
             if ks:
                 falha = any(not v.conferencia.ok for k in ks for v in self._por_elemento[k])
-                linhas.append((g if g != vl.CONCRETO else "Concreto e cortante", f"{n(100 * max(self.uso[k] for k in ks), 1)} %", "100 %", "✕" if falha else "✓"))
+                linhas.append((g if g != vl.CONCRETO else "Concreto e cortante", self._maior_uso(ks), "100 %", "✕" if falha else "✓"))
         self._encher(self.resumo, linhas)
         self.resumo.setFixedHeight(max(5, len(linhas)) * 32 + 44)
         notas = []

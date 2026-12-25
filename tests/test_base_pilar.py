@@ -140,8 +140,7 @@ def _placa_rigida(N: float, M: float, p: lt.Parametros) -> tuple[float, float]:
 
 
 def test_placa_grossa_divide_como_a_rigida():
-    """Placa de 400 mm, que não flete: a compressão e a tração da fila ficam a 1 % e a 3 % das da placa rígida sobre o mesmo apoio elástico. Na de
-    25 mm a compressão vem para perto da mesa e a tração sobe 31 %."""
+    """Placa de 400 mm, que não flete: a compressão e a tração da fila ficam a 1 % e a 3 % das da placa rígida sobre o mesmo apoio elástico."""
     p = _base((-300, 0, 0, 0, 90, 0), t_chapa=400.0)
     b = lm.calcular(lt.montar(p)).casos[0].base
     c, t = _placa_rigida(300, 90, p)
@@ -157,6 +156,24 @@ def test_tracao_pura_e_divisao_igual():
     assert any(v.conferencia.titulo == "Cortante por atrito" and not v.conferencia.ok for v in r.verificacoes)
 
 
+@pytest.mark.parametrize("casos, passa", (((250, 0, -10, 0, 0, 0), False), ((250, 0, -10, 0, 15, 0), False), ((250, 0, 0, 0, 0, 0), True),
+                                          ((50, 0, -5, 0, 60, 0), True)))
+def test_alavanca_da_placa_nao_vale_como_atrito(casos, passa):
+    """Placa de 16 mm, que faz alavanca. Excentricidade de 0 e de 60 mm, menor que os 180 mm do chumbador: casos T1 e T2, em que o atrito não leva
+    cortante (6.7.2.3); sem cortante não há o que conferir. Com 1200 mm é o caso T3: a compressão vem do momento e o atrito vale."""
+    r = lm.calcular(lt.montar(_base(casos, t_chapa=16.0 if casos[0] == 250 else 25.0)))
+    v = [x.conferencia for x in r.verificacoes if x.conferencia.titulo == "Cortante por atrito"]
+    assert r.casos[0].base.compressao > 20 and all(c.ok for c in v) == passa and len(v) == (casos[2] != 0)
+    assert passa or v[0].rd == 0
+
+
+def test_chumbador_perto_da_mesa_reprova():
+    """165 − 253/2 = 38,5 mm, menor que o a1 de 50 mm da Tabela 18."""
+    b = lt.montar(_base((-600, 0, 0, 0, 0, 0), furos=lt.Furacao(25.4, posicoes=[(x, y) for x in (-165, 165) for y in (-90, 90)]))).base
+    c = [c for _, c in bp.disposicoes(b) if c.titulo == "Distância à mesa do pilar"]
+    assert len(c) == 4 and all(x.sd == pytest.approx(38.5) and x.rd == 50 and not x.ok for x in c)
+
+
 def test_tracao_demais_reprova_os_chumbadores():
     """800 kN em quatro de 112,6 kN: 200/112,6 = 178 %."""
     r = lm.calcular(lt.montar(_base((800, 0, 0, 0, 0, 0), t_chapa=50.0)))
@@ -165,9 +182,11 @@ def test_tracao_demais_reprova_os_chumbadores():
 
 @pytest.mark.parametrize("campos, motivo", (
     ({"placa_x": 240.0}, "menor que o perfil"), ({"bloco_x": 300}, "bloco de concreto é menor"), ({"embutimento": 790}, "atravessa o bloco"),
-    ({"furos": lt.Furacao(20.0, posicoes=[(180, 90)])}, "Tabela 18"), ({"furos": lt.Furacao(25.4, posicoes=[(150, 0), (-150, 0)])}, "arruela do chumbador"),
-    ({"furos": lt.Furacao(25.4, posicoes=[(180, 0), (180, 40)])}, "sobrepõem"), ({"furos": lt.Furacao(25.4)}, "não tem chumbadores"),
-    ({"cortante": bp.CHAVE, "casos": (-100, 5, 0, 0, 0, 0)}, "direção da alma"), ({"cortante": bp.CHAVE, "chave_altura": 50}, "passar da argamassa")))
+    ({"furos": lt.Furacao(20.0, posicoes=[(180, 90)])}, "Tabela 18"), ({"furos": lt.Furacao(25.4, posicoes=[(150, 60), (150, -60), (-150, 60), (-150, -60)])}, "arruela do chumbador"),
+    ({"furos": lt.Furacao(25.4, posicoes=[(180, 0), (180, 40), (-180, 0), (-180, 100)])}, "sobrepõem"), ({"furos": lt.Furacao(25.4)}, "não tem chumbadores"),
+    ({"cortante": bp.CHAVE, "casos": (-100, 5, 0, 0, 0, 0)}, "direção da alma"), ({"cortante": bp.CHAVE, "chave_altura": 50}, "passar da argamassa"),
+    ({"furos": lt.Furacao(25.4, posicoes=[(180, 0), (-180, 0)])}, "4 a 8"),
+    ({"cortante": bp.CHAVE, "furos": lt.Furacao(25.4, posicoes=[(x, y) for x in (-180, 0, 180) for y in (-90, 90)])}, "lugar da placa de cisalhamento")))
 def test_base_que_nao_monta_diz_o_motivo(campos, motivo):
     with pytest.raises(lm.LigacaoInvalida, match=motivo):
         lm.malhar(lt.montar(_base(**({"casos": (-300, 0, 0, 0, 0, 0)} | campos))))

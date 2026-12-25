@@ -27,6 +27,7 @@ from typing import Callable
 from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
+from estructo.modelo.pre_moldado import e_pre_moldado
 
 # Contrato único de detalhador (item 9 da revisão de otimização, 24/11/2026): cada tipo do «Detalhar elementos» é um
 # `Detalhador` registrado em `DETALHADORES`, com os documentos que gera a partir do `Contexto` (projeto, edifício e os
@@ -187,7 +188,7 @@ def _no_escopo(edificio, pavimentos, tipos):
         d.tipo == "armadura_pilar" and not d.pavimento_id and bool(_nomes(chave(d)) & pilares))
 
 
-def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None):
+def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None, grelhas=None):
     from estructo import criterios as cr
     from estructo.aplicacoes import pilares_do_modelo as pm
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
@@ -198,8 +199,9 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None):
     arranque = pm.opcoes_de_arranque(projeto, edificio)                 # U.13e3f (D-317)
     # PRE.16b: o pilar pré-moldado sai por peça inteira, com a armadura única
     from estructo.aplicacoes import peca_pre_moldada_armadura as pa
+    from estructo.aplicacoes import ligacoes_do_pilar
     pecas, avisos_pecas, feitos = pa.documentos(edificio, esf, getattr(projeto, "criterios", ()) or (), arranque,
-                                                so_do_detalhe, res, traspasse)
+                                                so_do_detalhe, res, traspasse, ligacoes_do_pilar.do_modelo(projeto, edificio, grelhas) if esf else None)
     so_pilares = None if pavimentos is None else pilares_do_pavimento(edificio, pavimentos)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
                                  arranque=arranque, so_do_detalhe=so_do_detalhe, fora=feitos,
@@ -637,9 +639,22 @@ def _consolos(projeto, edificio, grelhas=None, pavimentos=None):
     return cdm.documentos(projeto, edificio, grelhas, pavimentos)
 
 
-def _pecas(projeto, edificio):
+def _pecas(projeto, edificio, grelhas=None):
+    """As fôrmas das peças; as bainhas da armadura da capa saem nos pilares quando as vigas já estão calculadas (PRE.13b)."""
+    from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
-    return pd.documentos(edificio, getattr(projeto, "criterios", ()) or ()), []
+    from estructo.modelo import bainhas_da_capa as bc
+    from estructo.modelo import pecas_pre_moldadas as pc
+    criterios = getattr(projeto, "criterios", ()) or ()
+    lista = pc.pecas(edificio, criterios)
+    pilares, com_capa = any(p.elemento == pc.PILAR for p in lista), {p.pavimento_id for p in lista if p.com_capa}
+    avisos = []
+    if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
+        avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
+    bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {})
+    for p in lista:
+        avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -769,7 +784,8 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance"),
                                 ("armadura_pilar", "reserva_tqs_pilar")},
-         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe, c.pavimentos), _chaves_pilares,
+         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe, c.pavimentos,
+                            _guardar(c, "grelhas") if e_pre_moldado(c.edificio) else c.grelhas), _chaves_pilares,
          ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
                                              ("armadura_fundacao", "reserva_tqs_bloco")},
@@ -809,7 +825,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
-         lambda c: _pecas(c.projeto, c.edificio)),
+         lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}

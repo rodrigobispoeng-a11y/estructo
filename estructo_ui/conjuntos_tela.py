@@ -24,18 +24,23 @@ class ControleConjuntos:
         return achado
 
     def selecionar(self) -> bool:
-        """Marca todas as peças dos conjuntos das escolhidas. Os layers bloqueados ficam de fora, como em toda seleção."""
+        """Marca todas as peças dos conjuntos das escolhidas. As que não se veem e as de layer bloqueado ficam de fora, como em toda seleção."""
         achado = self._da_selecao()
         if achado is None:
             return False
         layers = self.j.layers.atual()
-        ids = frozenset(i for i in achado.ids if not layers.bloqueado(i))
-        self.marcado.ids = ids
+        ids = frozenset(i for i in achado.ids if layers.escolhivel(i))
+        self.marcado.ids = ids if len(ids) > 1 else frozenset()          # a peça sozinha não é conjunto
         self.j._chaves_3d = None  # noqa: SLF001 — o elemento inteiro, não a peça de um pavimento
         self.j._selecionar_do_3d(ids)  # noqa: SLF001
         fora = len(achado.ids) - len(ids)
-        self.j.statusBar().showMessage(achado.texto + (f". {fora} em layer bloqueado, fora da seleção" if fora else ""), 8000)
+        self.j.statusBar().showMessage(achado.texto + (f". {fora} fora da seleção, em layer oculto ou bloqueado" if fora else ""), 8000)
         return True
+
+    def conferir(self) -> None:
+        """A marca cai com a seleção: escolher de novo as mesmas peças, uma a uma, não é escolher o conjunto."""
+        if not self.marcado.e_a_selecao(self.j._selecao_3d):  # noqa: SLF001
+            self.marcado.ids = frozenset()
 
     def ocultar(self) -> bool:
         achado = self._da_selecao()

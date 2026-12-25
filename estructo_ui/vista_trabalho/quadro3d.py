@@ -154,7 +154,7 @@ class Quadro3D(QWidget):
         if botao == Qt.MouseButton.RightButton and not self._andou:
             self.largar_traco()
         elif botao == Qt.MouseButton.LeftButton and self._andou:
-            ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple())
+            ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple(), self._com_corpo)
             self.janelaEscolheu.emit(ids, nos, soma)
         elif botao == Qt.MouseButton.LeftButton:
             self._clicar(ev.position().toTuple(), soma)
@@ -167,7 +167,7 @@ class Quadro3D(QWidget):
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
             return
-        peca = e3.peca_na_tela(self.conteudo, camera, q)
+        peca = e3.peca_na_tela(self.conteudo, camera, q, detalhes=self._com_corpo)
         self.pecaClicada.emit(peca.id if peca else "", soma)
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
@@ -307,8 +307,13 @@ class Quadro3D(QWidget):
         dentro = ((np.maximum(a, b) >= 0) & (np.minimum(a, b) <= tamanho)).all(axis=1) & (np.abs(a - b).max(axis=1) > 0.7)
         return [QLineF(*q) for q in np.concatenate([a, b], axis=1)[dentro].tolist()]
 
+    @property
+    def _com_corpo(self) -> bool:
+        """Se o zoom já mostra o corpo dos perfis, as chapas e os parafusos."""
+        return self.camera.escala >= PERFIL_PX
+
     def _pecas(self, p) -> None:
-        corpo = self.camera.escala >= PERFIL_PX and not self._girando
+        corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
             grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo), []).append(x)

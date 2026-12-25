@@ -185,3 +185,53 @@ def test_apagar_o_conjunto_isolado_traz_o_resto_de_volta(principal, qtbot):
     layers = j.layers.atual()
     qtbot.waitUntil(lambda: layers.estado.padrao, timeout=3000)
     assert all(layers.visivel(p.id) for p in e.pilares)
+
+
+# --- revisão de 25/12/2026 --------------------------------------------------------------------------------------------------
+def test_o_que_nao_se_ve_fica_fora_da_selecao(principal):
+    j, e, a, b = principal
+    vista = j.abrir_vista_de_trabalho()
+    j.layers.aplicar("ocultar", ["chapas"])
+    j._selecionar_do_3d({e.pilares[0].id})
+    assert j.conjuntos.selecionar()
+    assert j._selecao_3d == {e.pilares[0].id, e.parafusos_metalicos[0].id} and vista.quadro.em_conjunto
+    vista._mostrar()
+    assert vista.quadro.em_conjunto                                           # o redesenho não perde o vermelho
+    j.layers.aplicar("reexibir")
+    assert j.conjuntos.selecionar() and {a.id, b.id} < j._selecao_3d
+    j.layers.aplicar("ocultar", ["chapas"])                                   # o layer apagado depois solta as chapas
+    assert not {a.id, b.id} & j._selecao_3d and e.pilares[0].id in j._selecao_3d
+
+
+def test_isolamento_sem_peca_nao_some_com_o_modelo(pilar_com_chapas):
+    (_p, e, _h, _v), _a, _b, _c, solta = pilar_com_chapas
+    layers = lm.LayersDoEdificio(e)
+    layers.estado.isolar_pecas([solta.id])
+    assert not layers.visivel(e.pilares[0].id)
+    cm.aplicar(e, cm.apagar(e, [solta.id]))
+    layers.esquecer()
+    assert all(layers.visivel(p.id) for p in e.pilares) and layers.desenhado("cargas")
+
+
+def test_de_longe_o_clique_no_3d_nao_pega_a_chapa_que_nao_se_ve(pilar_com_chapas):
+    (_p, e, _h, _v), a, *_ = pilar_com_chapas
+    cheia, camera = e3.estrutura(e), e3.Camera(largura=1200, alto=800)
+    camera.enquadrar(cheia.pontos)
+    item = next(x for x in cheia.detalhes if x.peca.id == a.id)
+    q = camera.na_tela(item.arestas[0][0])
+    assert e3.peca_na_tela(cheia, camera, q, 30.0, detalhes=False).tipo == "Pilar"
+    assert set(e3.na_janela(cheia, camera, (0, 0), (1200, 800), False)[0]).isdisjoint(x.peca.id for x in cheia.detalhes)
+
+
+def test_a_marca_cai_com_a_selecao(principal):
+    j, e, a, _b = principal
+    vista = j.abrir_vista_de_trabalho()
+    j._selecionar_do_3d({a.id})
+    j.conjuntos.selecionar()
+    inteiro = j._selecao_3d
+    j._selecionar_do_3d(())
+    j._selecionar_do_3d(inteiro)
+    assert vista.selecao == inteiro and not vista.quadro.em_conjunto
+    solta = e.chapas_metalicas[-1].id
+    j._selecionar_do_3d({solta})
+    assert j.conjuntos.selecionar() and not vista.quadro.em_conjunto          # peça individual não é conjunto

@@ -287,9 +287,11 @@ class LayersDoEdificio:
     def __init__(self, edificio, estado: EstadoLayers | None = None) -> None:
         self.edificio, self.estado = edificio, estado or EstadoLayers()
         self._mapa = None
+        self._isoladas = (None, frozenset())
 
     def esquecer(self) -> None:
         self._mapa = None
+        self._isoladas = (None, frozenset())
 
     @property
     def mapa(self) -> dict[str, str]:
@@ -300,21 +302,33 @@ class LayersDoEdificio:
     def layer(self, ident: str, tipo: str = "") -> str:
         return do_id(ident, self.mapa, tipo)
 
+    @property
+    def isoladas(self) -> frozenset:
+        """As peças isoladas que ainda existem. Sem nenhuma, nada está isolado: o edifício não some com o conjunto apagado."""
+        pedidas = self.estado.so_pecas
+        if self._isoladas[0] is not pedidas:
+            self._isoladas = pedidas, frozenset(pedidas & self.mapa.keys())
+        return self._isoladas[1]
+
+    def escolhivel(self, ident: str) -> bool:
+        return self.visivel(ident) and not self.bloqueado(ident)
+
     def ligado(self, layer: str) -> bool:
         return layer not in self.estado.ocultos and layer not in self.estado.congelados
 
     def desenhado(self, layer: str) -> bool:
         """O que se desenha sem ser de um elemento só (vãos, cargas, nós): com peças isoladas, só os eixos ficam."""
-        return self.ligado(layer) and (not self.estado.so_pecas or layer in COM_AS_ISOLADAS)
+        return self.ligado(layer) and (not self.isoladas or layer in COM_AS_ISOLADAS)
 
     def visivel(self, ident: str, tipo: str = "") -> bool:
         estado = self.estado
         if not estado.esconde:
             return True
         layer = self.layer(ident, tipo)
-        if estado.pecas or estado.so_pecas:
+        isoladas = self.isoladas
+        if estado.pecas or isoladas:
             dono = ident if ident in self.mapa else ident.rsplit("@", 1)[0]
-            if dono in estado.pecas or estado.so_pecas and dono not in estado.so_pecas and layer not in COM_AS_ISOLADAS:
+            if dono in estado.pecas or isoladas and dono not in isoladas and layer not in COM_AS_ISOLADAS:
                 return False
         return self.ligado(layer)
 

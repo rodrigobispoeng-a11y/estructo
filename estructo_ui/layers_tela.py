@@ -39,7 +39,7 @@ class ControleLayers(QObject):
         """O layer de cada elemento se refaz na próxima consulta."""
         for x in self._por_edificio.values():
             x.esquecer()
-            if x.estado.so_pecas and x.estado.so_pecas.isdisjoint(x.mapa):          # MET.26: apagadas as isoladas, o resto volta
+            if x.estado.so_pecas and not x.isoladas:          # MET.26: apagadas as isoladas, o resto volta
                 QTimer.singleShot(0, lambda e=x.edificio: self.aplicar("reexibir_pecas", edificio=e))
         if self.caixa is not None and shiboken6.isValid(self.caixa) and self.caixa.isVisible():
             self.caixa.atualizar_logo()
@@ -87,9 +87,17 @@ class ControleLayers(QObject):
         self._guardar(layers)
         for tela in self._telas():
             tela.layers_mudaram()
+        self._soltar_o_que_sumiu(layers)
         self.avisar_estado()
         self.mudou.emit()
         return True
+
+    def _soltar_o_que_sumiu(self, layers) -> None:
+        """MET.26: o Delete não pode alcançar o que deixou de aparecer."""
+        if layers.estado.esconde and layers is self.atual():
+            somem = {i for i in self.j._selecao_3d if layers.layer(i) and not layers.visivel(i)}  # noqa: SLF001
+            if somem:
+                self.j._selecionar_do_3d(self.j._selecao_3d - somem)  # noqa: SLF001
 
     # --- pela seleção -------------------------------------------------------------------------------------------------
     def da_selecao(self) -> list[str]:
@@ -130,7 +138,7 @@ class ControleLayers(QObject):
         layers = self.do(edificio)
         if layers is None or not layers.estado.esconde or not diferenca.criados:
             return
-        if layers.estado.so_pecas and not all(layers.visivel(e.id) for e in diferenca.criados if layers.layer(e.id)):
+        if layers.isoladas and not all(layers.visivel(e.id) for e in diferenca.criados if layers.layer(e.id)):
             self.j.statusBar().showMessage("Lançado, mas há peças isoladas e só elas aparecem. «Reexibir peças» traz o resto de volta", 8000)
             return
         escondidos = {c for e in diferenca.criados if (c := layers.layer(e.id)) and not layers.ligado(c)}
@@ -149,7 +157,7 @@ class ControleLayers(QObject):
             (estado.ocultos - estado.congelados, "oculto", "ocultos"), (estado.congelados, "congelado", "congelados"),
             (estado.bloqueados, "bloqueado", "bloqueados")) if quais & tem]
         textos = [f"Layers: {', '.join(partes)}"] if partes else []
-        for quais, um, varias in ((estado.so_pecas, "peça isolada", "peças isoladas"), (estado.pecas, "peça oculta", "peças ocultas")):   # MET.26
+        for quais, um, varias in ((layers.isoladas, "peça isolada", "peças isoladas"), (estado.pecas, "peça oculta", "peças ocultas")):   # MET.26
             if n := len(quais & layers.mapa.keys()):
                 textos.append(f"{n} {um if n == 1 else varias}")
         return " · ".join(textos)

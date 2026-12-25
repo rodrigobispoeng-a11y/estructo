@@ -252,12 +252,12 @@ def _cruzamentos(e) -> list[tuple[Ponto2, str]]:
     return saida
 
 
-def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0) -> av.Peca | None:
-    """A peça sob o cursor; entre as que se cobrem, a da frente."""
-    detalhes = [(d, camera.fundo(x.arestas[0][0]), k) for k, x in enumerate(e.detalhes) if x.arestas
+def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, detalhes: bool = True) -> av.Peca | None:
+    """A peça sob o cursor; entre as que se cobrem, a da frente. `detalhes`: também as chapas e os parafusos (de longe não se desenham)."""
+    perto = [(d, camera.fundo(x.arestas[0][0]), k) for k, x in enumerate(e.detalhes if detalhes else ()) if x.arestas
                 and (d := min(av._distancia_ao_segmento(q, camera.na_tela(a), camera.na_tela(b))[0] for a, b in x.arestas)) <= raio / 2]  # noqa: SLF001
-    if detalhes:                                         # MET.26: a chapa e o parafuso, pequenos, ganham da barra
-        return e.detalhes[min(detalhes)[2]].peca
+    if perto:                                            # MET.26: a chapa e o parafuso, pequenos, ganham da barra
+        return e.detalhes[min(perto)[2]].peca
     achados = []
     for k, x in enumerate(e.pecas):
         d, t = av._distancia_ao_segmento(q, camera.na_tela(x.peca.a), camera.na_tela(x.peca.b))  # noqa: SLF001
@@ -266,7 +266,7 @@ def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0) -> 
     return e.pecas[min(achados)[2]].peca if achados else None
 
 
-def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2) -> tuple[list[str], list[Ponto3]]:
+def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2, detalhes: bool = True) -> tuple[list[str], list[Ponto3]]:
     """(peças, nós) dentro da janela; da direita para a esquerda, também as peças que ela corta, como no CAD."""
     from shapely.geometry import LineString, box
     caixa, corta = box(min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])), q[0] < p[0]
@@ -277,7 +277,7 @@ def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2) -> tuple[list[
             ids[x.peca.id] = None
         else:
             fora.add(x.peca.id)
-    for x in e.detalhes:                                 # MET.26
+    for x in e.detalhes if detalhes else ():                                 # MET.26
         linhas = [LineString([camera.na_tela(a), camera.na_tela(b)]) for a, b in x.arestas]
         if linhas and (any if corta else all)(y.intersects(caixa) if corta else y.within(caixa) for y in linhas):
             ids[x.peca.id] = None

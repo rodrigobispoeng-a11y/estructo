@@ -697,10 +697,12 @@ class JanelaVistaTrabalho(m3.Modo3D, QMainWindow):
         if not achado.ids:
             return False
         self.usar(qd.SELECIONAR)
-        self.conjunto.ids = frozenset(i for i in achado.ids if self.layers is None or not self.layers.bloqueado(i))
-        self.definir_selecao(self.conjunto.ids)
-        self.conjuntoEscolhido.emit(self.conjunto.ids)
-        self.avisar(f"{achado.texto}.")
+        ids = frozenset(i for i in achado.ids if self.layers is None or self.layers.escolhivel(i))
+        self.conjunto.ids = ids if len(ids) > 1 else frozenset()             # a peça sozinha não é conjunto
+        self.definir_selecao(ids)
+        self.conjuntoEscolhido.emit(ids)
+        fora = len(achado.ids) - len(ids)
+        self.avisar(f"{achado.texto}." + (f" {fora} fora da seleção, em layer oculto ou bloqueado." if fora else ""))
         return True
 
     def ocultar_conjunto(self) -> bool:

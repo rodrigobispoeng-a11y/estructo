@@ -488,7 +488,7 @@ def analisar(snap: ct.AnalysisSnapshot, combinacoes, secao_de: Callable[[ct.Anal
         if t is None:
             continue
         s, m = secoes[b.secao_id], mats[b.material_id]
-        e = ss.modulos(m.fck)[0] * m.fator_e
+        e = ss.modulos_do_material(m)[0] * m.fator_e
         ei_1[b.id] = (e * s.iy, e * s.iz)
         iyz[b.id] = ss._com_iyz(s)
         if not (crit.nlf_vigas if t == VIGA else crit.nlf_pilares):

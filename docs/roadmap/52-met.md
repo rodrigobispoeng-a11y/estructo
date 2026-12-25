@@ -31,6 +31,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.7 Força e momento críticos local, distorcional e global por faixas finitas, conferidos com os casos publicados do CUFSM
 - [x] MET.8 Compressão, flexão, cortante, combinados e força concentrada, pelo método da seção efetiva e pelo da resistência direta (D-3042)
 - [x] MET.9 Dobrados na mesma calculadora; terça sob telha com sucção (Anexo F) e linhas de corrente (D-3063)
+- [x] MET.9b Terça contínua com transpasse na calculadora «Perfil metálico» (`aco/terca_continua.py`, D-3064). Pronto com ok visual
+- [ ] MET.9c Corrente inclinada e escora da cumeeira
+- [ ] MET.9d Cantoneira dobrada e seção caixão
+- [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
 
@@ -61,8 +65,16 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.19 ADR do edifício com concreto e aço: deslocabilidade, força nocional, rigidez reduzida e γz `[validação]`
 - [x] MET.20a Tipo de estrutura «Metálica» nos Dados do edifício: só as ferramentas de estrutura metálica habilitadas (pedido do Eng. Rodrigo,
   25/12/2026; o que fica ligado está no escopo, seção 3.2). Pronto com ok visual
-- [ ] MET.20b Viga e pilar com perfil do catálogo no modelador, no 3D e no IFC; aço no pórtico e na grelha
-- [ ] MET.21 Verificação no processamento global, aproveitamento em cores na planta e no 3D, relatório; importar e enviar ao TQS
+- [x] MET.20b1 Viga e pilar com perfil do catálogo no modelador, no 3D e no IFC (D-3071)
+- [x] MET.20b2 Aço no pórtico, na grelha e no peso próprio; a verificação do perfil é da MET.21 (D-3072)
+- [x] MET.20c1 Vistas de trabalho em qualquer plano (pavimento, eixo, alinhamento, dois e três pontos, paralela) e barras de aço em
+      qualquer posição lançadas nelas, no 3D e no IFC (pedido do Eng. Rodrigo, 25/12/2026; referências: CYPE 3D e SCIA Engineer; D-3073)
+- [x] MET.20c2 As barras em qualquer posição no pórtico, no peso próprio, com carga por metro e nos esforços (D-3074)
+- [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
+- [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
+- [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)
+- [ ] MET.21c2 Vento na cobertura e nas terças, com pressão interna (NBR 6123:2023)
+- [ ] MET.21d Importar e enviar ao TQS
 
 **G. Pranchas**
 

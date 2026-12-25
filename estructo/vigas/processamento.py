@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import processos_trabalho as _pt
-from estructo.analitico import grelha, secao_peca
+from estructo.analitico import aco, grelha, secao_peca
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
@@ -425,7 +425,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     (cancelamento) interrompe o processamento. `portico`: o pórtico resolvido (`portico_resolvido`); com ele e o
     critério `vigas_esforcos` no pórtico (D-379), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    escolhidas = [v for v in pav.vigas if not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
+    escolhidas = [v for v in pav.vigas if not v.perfil and not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
     feitos = 0
 
@@ -958,13 +958,13 @@ def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNasce
     """Pilares que nascem em viga nesta planta (`nasce_em` «Viga», primeira planta = esta) com o centro da seção
     dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
     from estructo.geometria import poligonos as pg
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     saida = []
     for pilar in edificio.pilares:
         if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id:
             continue
         lance = pilar.lances[0]                 # o primeiro lance, que sobe do nível desta planta (D-590)
-        poli = contorno_do_pilar(pilar, lance)
+        poli = caixa_do_pilar(pilar, lance)
         c = pg.centroide(list(poli))
         s, _ang = en.posicao_no_eixo(entrada.eixo, c)
         if math.dist(ponto_do_eixo(entrada.eixo, s), c) > entrada.b / 2 + 1e-3:
@@ -1134,7 +1134,7 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     u = topo (bw + b_esq + b_dir) + fundo bw + 2h + baixo das abas (b_esq + b_dir) = 2(bw + h + b_esq + b_dir), com Ac
     a área da seção. None se a barra não é de viga nem de laje ou a seção não tem as medidas."""
     sec = secoes.get(b.secao_id)
-    if sec is None:
+    if sec is None or b.material_id == aco.MATERIAL:
         return None
     d = dict(sec.dimensoes)
     if b.tipo == "grelha_laje" and "h" in d:
@@ -1167,6 +1167,9 @@ def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
     por_esp: dict[float, float] = {}
     saida = {}
     for b in snapshot.barras:
+        if b.material_id == aco.MATERIAL:                 # MET.20b2: o aço não tem fluência
+            saida[b.id] = 0.0
+            continue
         e = espessura_ficticia_da_barra_cm(b, secoes)
         if e is None:
             saida[b.id] = geral
@@ -1176,7 +1179,7 @@ def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
         saida[b.id] = por_esp[e]
     for v in snapshot.vinculos:                       # a mola do pilar sob a grelha: o φ da peça mais fina
         if v.mola_regra is not None:
-            saida[v.id] = geral
+            saida[v.id] = 0.0 if v.mola_regra.material_id == aco.MATERIAL else geral
     return saida
 
 
@@ -1200,6 +1203,8 @@ def _longo_prazo(snapshot, qp, projeto, edificio, arm):
     else:
         phi = dif.phi(espessura_ficticia_cm(snapshot))
         texto = f"φ = {phi:.2f}"
+        if any(m.id == aco.MATERIAL for m in snapshot.materiais):               # MET.20b2: só o concreto flui
+            phi = {k: phi if v else 0.0 for k, v in fluencia_por_barra(snapshot, dif).items()}
     etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
                                               edificio=edificio.id).valor)))
     return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), texto

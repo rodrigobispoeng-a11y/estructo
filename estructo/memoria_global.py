@@ -116,6 +116,8 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
         classe, nomes = _da_classe(type(edificio))
         campos = {k: _puro(getattr(edificio, k)) for k in nomes if k not in fora}
         campos["pilares"] = [_sem_desenho(p) for p in campos.get("pilares", [])]
+        if barras := campos.pop("barras_metalicas", None):               # MET.20c
+            campos["barras_metalicas"] = [_sem_desenho(b) for b in barras]
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

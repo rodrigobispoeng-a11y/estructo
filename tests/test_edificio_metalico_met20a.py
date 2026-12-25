@@ -10,7 +10,7 @@ from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
 from estructo.modelo.revisoes import calcular_hash
 from estructo.processamento import assinatura_edificio
 from estructo_ui.comandos import RegistroComandos
-from estructo_ui.ferramentas_metalicas import FORA_IDS, FORA_PREFIXOS, fora
+from estructo_ui.ferramentas_metalicas import FORA_IDS, FORA_PREFIXOS, SO_NO_METALICO, fora
 from estructo_ui.janela_principal import JanelaPrincipal
 
 
@@ -81,7 +81,7 @@ def test_dois_edificios_a_ribbon_segue_o_pavimento_de_trabalho(janela):
     combo = janela.barra_topo.pavimento
     combo.setCurrentIndex(combo.findData(concreto.pavimentos[1].id))
     janela.trocar_etapa(10)
-    assert janela.registro.fora_do_tipo == {"metalica.vista_trabalho", "metalica.otimizar_perfis", "metalica.agrupar", "metalica.desagrupar"} and not janela.ribbon.botoes["vigas.consolo"].isHidden()
+    assert janela.registro.fora_do_tipo == SO_NO_METALICO and not janela.ribbon.botoes["vigas.consolo"].isHidden()
     combo.setCurrentIndex(combo.findData(aco.pavimentos[1].id))
     assert janela.etapa_atual == 2                         # a etapa Protensão saiu de vista
     assert janela.ribbon.botoes["vigas.consolo"].isHidden()

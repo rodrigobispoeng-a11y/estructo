@@ -24,7 +24,7 @@ B, L, H, SOBE = 10.0, 20.0, 5.0, 0.875              # tan θ = 0,175 → 9,926°
 def galpao(cotas_z=None, ys=(0.0, 2.5, 5.0, 7.5, 10.0), v0=40.0, beiral=0.0):
     f, c = Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Cobertura", H, H, "Cobertura")
     e = Edificio("Galpão", "Residencial", tipo_estrutura=pm.METALICA, pavimentos=[f, c])
-    e.vento.v0, e.vento.excentricidade = v0, 0.0
+    e.vento.v0, e.vento.excentricidade, e.vento.paredes = v0, 0.0, False          # a parede tem teste próprio (MET.21e)
     xs = (0.0, 5.0, 10.0, 15.0, 20.0)
     for k, (x, y) in enumerate([(x, y) for y in (0.0, B) for x in xs], 1):
         p = el.Pilar(nome=f"P{k}", x=x, y=y, nasce_pavimento_id=f.id, morre_pavimento_id=c.id)

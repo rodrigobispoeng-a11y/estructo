@@ -7,6 +7,14 @@ from __future__ import annotations
 
 ACOES = (
     ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
+    ("metalica.tesoura", lambda j: j.abrir_macro_metalica("Tesoura")),  # MET.20d
+    ("metalica.tercas", lambda j: j.abrir_macro_metalica("Terças")),
+    ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),
+    ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
+    ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
+    ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
+    ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
+    ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
     ("metalica.desagrupar", "desagrupar_perfis"),
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),

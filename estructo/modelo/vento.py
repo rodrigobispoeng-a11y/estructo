@@ -67,6 +67,7 @@ class Vento:
     cobertura: bool = True
     cpi_max: float = 0.2
     cpi_min: float = -0.3
+    paredes: bool = True                            # MET.21e (D-3111): pressão da parede ao longo dos pilares, no metálico
 
     def __post_init__(self) -> None:
         # arquivo e template guardam os casos como dicionários; campo desconhecido = TypeError (arquivo inválido)
@@ -104,6 +105,8 @@ def validar_vento(v: Vento) -> list[tuple[str, str]]:
         erros.append(("casos_nas_plantas", "casos_nas_plantas deve ser verdadeiro ou falso."))
     if v.turbulencia not in ("baixa", "alta"):
         erros.append(("turbulencia", f"turbulência desconhecida ({v.turbulencia})."))
+    if not isinstance(v.paredes, bool):
+        erros.append(("paredes", "vento nas paredes deve ser verdadeiro ou falso."))
     if not isinstance(v.cobertura, bool):
         erros.append(("cobertura", "vento na cobertura deve ser verdadeiro ou falso."))
     if not all(_numero(c) and FAIXA_CPI[0] <= c <= FAIXA_CPI[1] for c in (v.cpi_max, v.cpi_min)):

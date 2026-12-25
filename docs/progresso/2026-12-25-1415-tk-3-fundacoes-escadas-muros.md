@@ -10,5 +10,7 @@
 volumes iguais aos do Estructo.
 
 **Pendências**
+- Plissada, em L e consolo foram conferidos só pelo teste das formas, não no Tekla. A primeira rodada da escada em U somou peças antigas que ficaram no
+  modelo depois de ela mudar de forma; repetida com o modelo sem elas, o volume bate. Sem a opção de apagar, essas sobras ficam no Tekla.
 - Escada helicoidal e pilar inclinado continuam fora, e o relatório do envio diz.
 - Na volta, as fundações ainda são só contadas (TK.3b).

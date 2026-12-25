@@ -292,6 +292,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "PARTEPL.LST do TQS Pilar (D-2433); a norma pede o N de cada seção", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11b2c11 (25/12/2026, D-3019): a envoltória mínima com a 2ª ordem do próprio M1d,mín em todos os lances (carregamentos
+    # «COMB (0)» do PARTEPL); não = só quando a combinação não dispensa a 2ª ordem
+    DefinicaoCriterio("pilares_envoltoria_minima_2a_ordem",
+                      "Pilares: envoltória mínima com a 2ª ordem do momento mínimo, mesmo na combinação que a dispensa",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.3.2 e 15.8.2; PARTEPL.LST do TQS Pilar (D-3019)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
     # D-1842: φ(t∞, t0) da 15.8.4 (Tabela 8.1) para os lances com λ > 90; 2,5 = C20 a C45, umidade 55 %, 2Ac/u = 20 cm,
     # t0 = 30 dias (HIPÓTESE CONSERVADORA para ambiente interno)
     DefinicaoCriterio("pilares_coeficiente_fluencia",
@@ -472,6 +479,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_le_viga_antes_da_laje": ("Pilares",),                                   # D-2432
     "pilares_le_entre_eixos": ("Pilares",),                                          # D-2449
     "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
+    "pilares_envoltoria_minima_2a_ordem": ("Pilares",),                              # D-3019
     "pilares_coeficiente_fluencia": ("Pilares",),
     "pilares_le_direcao_esbelta": ("Pilares",),
     "pilares_segunda_ordem_1_10_fcd": ("Pilares",),

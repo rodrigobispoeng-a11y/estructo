@@ -1,19 +1,18 @@
 """As ligações do modelo do Tekla no edifício (TK.5, D-3331): chapas, parafusos, chumbadores e soldas. Sem Qt.
 
-Entram como peças soltas, também as que uma macro do Tekla fez: a macro não diz os parâmetros da ligação do Estructo que faria o mesmo. O nome e
-o número dela vão na lista do que entrou, com o tipo daqui que corresponde (`componentes`).
+Entram como peças soltas. As que um componente do Tekla fez viram depois a ligação do Estructo que faz o mesmo, quando há (`receber_componentes`).
 """
 from __future__ import annotations
 
 import math
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 import numpy as np
 from shapely.geometry import Polygon
 
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import perfis as tp
-from estructo.tekla.componentes import equivalente
+from estructo.tekla import receber_componentes
 from estructo.tekla.ligacoes import lados_da_solda, so_com_parafusos, tipo_de_solda
 from estructo.tekla.marca import cantos, espessura_da_chapa
 from estructo.tekla.vinculo import chave_da_peca
@@ -39,7 +38,7 @@ def montar(r) -> None:
     _soldas(r)
     for campo, prefixo in ps.PREFIXOS.items():
         _numerar(getattr(r.e, campo), prefixo)
-    _componentes(r)
+    receber_componentes.montar(r)
 
 
 def _numerar(lista, prefixo: str) -> None:
@@ -251,21 +250,3 @@ def _soldas(r) -> None:
         if elemento:
             grupos[elemento] = s
         r.e.soldas_metalicas.append(s)
-
-
-# --- as macros do Tekla -------------------------------------------------------------------------------------------------
-def _componentes(r) -> None:
-    feitas = {}
-    for d in (*r.dados.get("pecas", ()), *r.dados.get("parafusos", ()), *r.dados.get("soldas", ())):
-        c = d.get("componente")
-        if c and c.get("guid"):
-            feitas[c["guid"]] = (int(c.get("numero") or 0), str(c.get("nome") or ""))
-    if not feitas:
-        return
-    itens = []
-    for (numero, nome), n in sorted(Counter(feitas.values()).items(), key=lambda q: (-q[1], q[0])):
-        tipo = equivalente(numero, nome)
-        rotulo = f"{nome} ({numero})" if numero > 0 else nome or "sem nome"
-        itens.append(f"{n} × {rotulo}" + (f", aqui «{tipo}»" if tipo else ""))
-    r.avisos.append("Ligações feitas com componentes do Tekla, que entraram como chapas, parafusos e soldas soltas: " + "; ".join(itens[:20])
-                    + (f" e mais {len(itens) - 20}" if len(itens) > 20 else "") + ".")

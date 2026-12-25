@@ -26,5 +26,12 @@ def equivalente(numero: int, nome: str) -> str:
     return next((t for (n, k), t in COMPONENTES.items() if n == numero and _limpo(k) == chave), "")
 
 
+def pelo_numero(numero: int) -> str:
+    """O tipo só pelo número: o Tekla em português não dá o nome em inglês (TK.5b). O número se repete entre categorias do Tekla, e por isso quem
+    usa confere a geometria; vazio também quando dois tipos daqui têm o mesmo número."""
+    tipos = {t for (n, _k), t in COMPONENTES.items() if n == numero}
+    return tipos.pop() if len(tipos) == 1 else ""
+
+
 def _limpo(nome: str) -> str:
     return "".join(c for c in nome.lower().partition("(")[0] if c.isalnum())

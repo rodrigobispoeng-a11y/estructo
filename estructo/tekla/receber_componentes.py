@@ -1,0 +1,463 @@
+"""A ligação feita com um componente do Tekla vira a ligação do Estructo, com os parâmetros (TK.5b, D-3333). Sem Qt.
+
+O componente diz o número e as peças que liga; os parâmetros saem do que ele fez: as chapas, os parafusos e as soldas, medidos no referencial da
+própria ligação do Estructo. Com as medidas, a ligação é gerada e comparada com o que veio do Tekla, chapa a chapa e furo a furo. Só fica quando
+reproduz o que está lá; se não, tudo continua como peças soltas e a lista do que entrou diz por quê. O enrijecedor que ela não reproduz fica solto.
+"""
+from __future__ import annotations
+
+import math
+from collections import Counter
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo import comandos as cmd
+from estructo.modelo import ligacoes_modelo as lm
+from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
+from estructo.tekla.componentes import equivalente, pelo_numero
+from estructo.tekla.ligacoes import mesma_chapa, mesmos_parafusos
+
+PARALELA = 0.9999
+JUNTO = 1.0                      # mm: duas linhas de furos na mesma altura
+
+
+class NaoReproduz(ValueError):
+    """Por que a ligação do Estructo não faz o mesmo que o componente."""
+
+
+@dataclass
+class Feito:
+    """O que um componente do Tekla fez, já nos objetos lidos."""
+    numero: int
+    nome: str
+    ligadas: list[str] = field(default_factory=list)          # os elementos: o que recebe primeiro
+    chapas: list = field(default_factory=list)
+    parafusos: list = field(default_factory=list)
+    soldas: list = field(default_factory=list)
+
+    @property
+    def rotulo(self) -> str:
+        return f"{self.nome} ({self.numero})" if self.numero > 0 and self.nome else self.nome or f"componente {self.numero}"
+
+
+def do_modelo(r) -> dict[str, Feito]:
+    """GUID do componente → o que ele fez."""
+    feitos: dict[str, Feito] = {}
+
+    def de(dados) -> Feito | None:
+        c = dados.get("componente")
+        if not c or not c.get("guid"):
+            return None
+        f = feitos.setdefault(c["guid"], Feito(int(c.get("numero") or 0), str(c.get("nome") or "")))
+        if not f.ligadas:
+            f.ligadas = list(dict.fromkeys(i for g in c.get("pecas") or () if (i := r.de_quem.get(g))))
+        return f
+    for campo, lista in (("chapas", r.e.chapas_metalicas), ("parafusos", r.e.parafusos_metalicos), ("soldas", r.e.soldas_metalicas)):
+        for x in lista:
+            dados = r.grupos.get(x.id) or [p.dados for p in r.origem.get(x.id, ())]
+            f = next((f for d in dados if (f := de(d)) is not None), None)
+            if f is not None:
+                getattr(f, campo).append(x)
+    for d in r.dados.get("pecas", ()):                        # o que não entrou como chapa também é contado
+        de(d)
+    return feitos
+
+
+def montar(r) -> None:
+    feitos = do_modelo(r)
+    if not feitos:
+        return
+    prontas, soltas, motivos = Counter(), Counter(), Counter()
+    with gl.muitas(r.e, len(feitos)):
+        for f in feitos.values():
+            certo = equivalente(f.numero, f.nome)
+            tipo = certo or pelo_numero(f.numero)
+            try:
+                if not tipo:
+                    raise NaoReproduz("")
+                sobra = _ligar(r, tipo, f)
+            except (NaoReproduz, lm.LigacaoInvalida, cmd.ComandoRecusado) as erro:
+                soltas[f.rotulo + (f", aqui «{certo}»" if certo else "")] += 1
+                if certo and str(erro):
+                    motivos[f"{f.rotulo}: {erro}"] += 1
+                continue
+            prontas[f"{f.rotulo} → {tipo}" + (f", com {sobra} chapa(s) solta(s)" if sobra else "")] += 1
+    if prontas:
+        r.avisos.append("Ligações feitas com componentes do Tekla, que entraram como ligações do Estructo com os parâmetros: " + _lista(prontas) + ".")
+    if soltas:
+        r.avisos.append("Ligações feitas com componentes do Tekla, que entraram como chapas, parafusos e soldas soltas: " + _lista(soltas) + ".")
+    if motivos:
+        r.avisos.append("Por que ficaram soltas: " + _lista(motivos) + ".")
+
+
+def _lista(contas: Counter) -> str:
+    itens = [f"{n} × {t}" for t, n in sorted(contas.items(), key=lambda q: (-q[1], q[0]))]
+    return "; ".join(itens[:20]) + (f" e mais {len(itens) - 20}" if len(itens) > 20 else "")
+
+
+# --- montar e comparar --------------------------------------------------------------------------------------------------
+def _ligar(r, tipo: str, f: Feito) -> int:
+    """Troca as peças soltas pela ligação que faz o mesmo; devolve quantas chapas ficaram soltas."""
+    if tipo not in _MEDIR:
+        raise NaoReproduz("a chapa de nó do Tekla tem contorno próprio")
+    if not f.ligadas:
+        raise NaoReproduz("o Tekla não disse que peças ela liga")
+    um_so = tipo in lm.DE_UMA_PECA
+    if not um_so and len(f.ligadas) != 2 and not (tipo in lm.DE_EMENDA and len(f.ligadas) == 1):       # as duas vigas em linha são uma só aqui
+        raise NaoReproduz(f"liga {len(f.ligadas)} peças, e aqui são duas")
+    pecas = f.ligadas[:1] if um_so else f.ligadas if tipo in lm.DE_EMENDA else f.ligadas[::-1]
+    x = lm.LigacaoMetalica(lm.proximo_nome(r.e, tipo), tipo, list(pecas))
+    x.criadas = {o.id: o.id for o in (*f.chapas, *f.parafusos)}          # o que o componente fez não conta como furação de outra ligação
+    v = _MEDIR[tipo](r, gl._Obra(r.e, x), f)  # noqa: SLF001
+    tentativas = [v, {**v, "enrijecer": False}] if v.get("enrijecer") else [v]
+    for k, valores in enumerate(tentativas):
+        x.parametros = lm.conferir(tipo, valores)
+        try:
+            iguais, juntos = _iguais(gl.gerar(r.e, x), f)
+            break
+        except (NaoReproduz, lm.LigacaoInvalida):
+            if k == len(tentativas) - 1:
+                raise
+    x.criadas = iguais
+    for i, com in juntos.items():
+        r.grupos[com] = [*r.grupos[com], *r.grupos.pop(i)]
+    r.e.parafusos_metalicos = [q for q in r.e.parafusos_metalicos if q.id not in juntos]
+    dela = set(iguais.values()) | set(x.pecas)
+    trocadas = [s for s in f.soldas if s.id not in iguais.values() and set(s.ids) <= dela]
+    fora = {s.id for s in trocadas}
+    r.e.soldas_metalicas = [s for s in r.e.soldas_metalicas if s.id not in fora]
+    lidas = [d for s in trocadas for d in r.grupos.pop(s.id, ())]
+    cmd.aplicar(r.e, lm.lancar(r.e, x))
+    x = next(q for q in r.e.ligacoes_metalicas if q.id == x.id)
+    for chave, i in x.criadas.items():
+        if chave not in iguais:                                # a solda que lá são duas ou mais
+            r.grupos[i] = lidas or [{}]
+    return sum(c.id not in dela for c in f.chapas)
+
+
+def _iguais(feito: gl.Feito, f: Feito) -> tuple[dict[str, str], dict[str, str]]:
+    """Chave na ligação → id do que veio do Tekla, e grupo de parafusos → o grupo a que ele se junta. Tudo o que ela gera tem de estar lá, e nenhum parafuso de lá pode sobrar."""
+    iguais: dict[str, str] = {}
+    juntos: dict[str, str] = {}
+    livres = list(f.chapas)
+    for chave, c in feito.chapas.items():
+        q = next((q for q in livres if mesma_chapa(c, q)), None)
+        if q is None:
+            raise NaoReproduz("a chapa tem outra forma ou outra posição")
+        livres.remove(q)
+        iguais[chave] = q.id
+    grupos = list(f.parafusos)
+    for chave, g in feito.parafusos.items():
+        # o componente pode fazer mais de um grupo com os furos de uma chapa
+        meus = [q for q in grupos if q.diametro == g.diametro and _nas_linhas(q, g)]
+        if not meus or not mesmos_parafusos({**_dados(g), "pontos": [p for q in meus for p in _dados(q)["pontos"]]}, _dados(g)):
+            raise NaoReproduz("os furos estão noutra posição")
+        grupos = [q for q in grupos if q not in meus]
+        iguais[chave] = meus[0].id
+        juntos.update((q.id, meus[0].id) for q in meus[1:])
+    if grupos:
+        raise NaoReproduz("há parafusos que ela não tem")
+    ids = {c.id: iguais[k] for k, c in feito.chapas.items()} | {k: iguais[k] for k in feito.chapas}
+    for chave, s in feito.soldas.items():
+        presos = {ids.get(i, i) for i in s.ids}
+        q = next((q for q in f.soldas if set(q.ids) == presos and q.id not in iguais.values()), None)
+        if q is not None:
+            iguais[chave] = q.id
+    if not feito.chapas and not feito.parafusos and not any(k in iguais for k in feito.soldas):
+        raise NaoReproduz("não há a solda da viga no apoio")
+    return iguais, juntos
+
+
+def _nas_linhas(q, g) -> bool:
+    """Cada parafuso de `q` está numa linha dos de `g`, no mesmo lugar ao longo dela: as talas de cima e de baixo têm as mesmas linhas."""
+    w = np.array(g.direcao, float)
+    d = np.array(q.lugares, float)[:, None, :] - np.array(g.lugares, float)[None, :, :]
+    s = d @ w
+    perto = (np.sqrt(np.maximum((d ** 2).sum(axis=2) - s ** 2, 0.0)) < 0.002) & (np.abs(s) < 0.10)
+    return abs(float(np.dot(q.direcao, w))) > PARALELA and bool(perto.any(axis=1).all())
+
+
+def _dados(g) -> dict:
+    return {"pontos": [[1000.0 * c for c in q] for q in g.lugares], "direcao": g.direcao}
+
+
+# --- medir --------------------------------------------------------------------------------------------------------------
+class _Eixos:
+    """mm no referencial da ligação."""
+
+    def __init__(self, o, X, Y, Z):
+        self.o, self.R = np.array(o, float), np.array([X, Y, Z], float)
+
+    def p(self, q) -> np.ndarray:
+        return 1000.0 * (self.R @ (np.array(q, float) - self.o))
+
+    def chapa(self, c) -> np.ndarray:
+        """Os cantos, no meio da espessura."""
+        return np.array([self.p(c.ponto(*q, sum(c.faixa) / 2)) for q in c.contorno])
+
+    def normal(self, c) -> int:
+        """O eixo a que a chapa é perpendicular; -1 quando a nenhum."""
+        n = np.abs(self.R @ np.array(c.normal, float))
+        return int(np.argmax(n)) if n.max() > PARALELA else -1
+
+    def furos(self, grupos) -> np.ndarray:
+        return np.array([self.p(q) for g in grupos for q in g.lugares]).reshape(-1, 3)
+
+
+def _r(x: float, casas: int = 2) -> float:
+    return round(float(x), casas) + 0.0
+
+
+def _niveis(valores) -> list[float]:
+    """Os valores diferentes, em ordem."""
+    saida: list[list[float]] = []
+    for v in sorted(float(q) for q in valores):
+        if saida and v - saida[-1][-1] <= JUNTO:
+            saida[-1].append(v)
+        else:
+            saida.append([v])
+    return [sum(q) / len(q) for q in saida]
+
+
+def _passos(niveis) -> str:
+    vaos = [_r(b - a, 1) for a, b in zip(niveis, niveis[1:])]
+    return "" if not vaos else f"{vaos[0]:g}" if len(set(vaos)) == 1 else "; ".join(f"{v:g}" for v in vaos)
+
+
+def _encontro(obra, f: Feito):
+    """A ponta da viga em que o componente está."""
+    todos = gl._encontros(obra, *obra.x.pecas[:2])  # noqa: SLF001
+    pontos = [q for c in f.chapas for q in [c.ponto(*np.mean(np.array(c.contorno), axis=0), sum(c.faixa) / 2)]] or [q for g in f.parafusos for q in g.lugares]
+    if len(todos) > 1:
+        raise NaoReproduz("a viga chega ao apoio em mais de um lugar")
+    e = todos[0]
+    if pontos and np.linalg.norm(np.mean(np.array(pontos), axis=0) - e.o) > 1.5:
+        raise NaoReproduz("as chapas estão longe do encontro das peças")
+    return e, _Eixos(e.o, e.X, e.Y, e.Z)
+
+
+def _dos_parafusos(f: Feito) -> dict:
+    tipos = {(g.diametro, g.classe) for g in f.parafusos}
+    if len(tipos) != 1:
+        raise NaoReproduz("tem parafusos de mais de um tipo" if tipos else "não tem parafusos")
+    [(diametro, classe)] = tipos
+    return {"diametro": diametro, "classe": classe}
+
+
+def _da_solda(f: Feito, *pares) -> dict:
+    """A solda que une uma destas peças a uma destas chapas."""
+    for meus, dela in pares:
+        s = next((s for s in f.soldas if set(s.ids) & set(meus) and set(s.ids) & set(dela)), None)
+        if s is not None:
+            return {"lados": s.lados, **({"perna": s.perna} if 3.0 <= s.perna <= 50.0 else {})}
+    return {}
+
+
+def _chanfro(cantos, a: int, b: int) -> float:
+    """mm: o corte a 45° dos cantos da chapa, no plano dos eixos a e b; zero na chapa de cantos vivos."""
+    cortes = [abs(p[a] - q[a]) for p, q in zip(cantos, (*cantos[1:], cantos[0])) if abs(p[a] - q[a]) > 0.5 and abs(p[b] - q[b]) > 0.5]
+    return _r(sum(cortes) / len(cortes)) if cortes else 0.0
+
+
+def _no_pilar(obra, f: Feito, principal) -> dict:
+    """Os enrijecedores do pilar na altura das mesas da viga."""
+    a = obra.de[obra.x.pecas[1]][0].R[:, 0]
+    enr = [c for c in f.chapas if c not in principal and abs(float(np.dot(c.normal, a))) > PARALELA]
+    return {"enrijecer": True, "t_enrijecedor": enr[0].espessura, **({"aco": enr[0].aco} if not principal else {})} if enr else {"enrijecer": False}
+
+
+def _uma(chapas, texto: str):
+    if len(chapas) != 1:
+        raise NaoReproduz(texto)
+    return chapas[0]
+
+
+def _placa_de_topo(q, cos: float, cantos, z0: float, furos) -> dict:
+    """Largura, sobras e furação da chapa no topo do perfil; `z0`: a altura do eixo dele na chapa."""
+    h = pf.perfil(q.nome).h / cos
+    zs, ys = _niveis(furos[:, 2]), _niveis(np.abs(furos[:, 1]))
+    if len(ys) not in (1, 2) or len(furos) != 2 * len(ys) * len(zs):
+        raise NaoReproduz("os furos não formam duas ou quatro colunas inteiras")
+    topo, fundo = cantos[:, 2].max(), cantos[:, 2].min()
+    v = {"largura": _r(np.ptp(cantos[:, 1])), "sobra_cima": _r(topo - z0 - h / 2), "sobra_baixo": _r(-h / 2 - (fundo - z0)), "chanfro": _chanfro(cantos, 1, 2),
+         "linhas": len(zs), "colunas": str(2 * len(ys)), "borda": _r(topo - zs[-1]), "gabarito": _r(2 * ys[0]),
+         "passos": _passos([-z for z in zs[::-1]])}
+    if len(ys) == 2:
+        v["passo_colunas"] = _r(ys[1] - ys[0])
+    if min(v["sobra_cima"], v["sobra_baixo"]) < 0:
+        if min(v["sobra_cima"], v["sobra_baixo"]) < -0.6:
+            raise NaoReproduz("a chapa é mais baixa que o perfil")
+        v.update({k: max(0.0, v[k]) for k in ("sobra_cima", "sobra_baixo")})
+    return v
+
+
+def _topo(r, obra, f: Feito) -> dict:
+    e, eixos = _encontro(obra, f)
+    c = _uma([c for c in f.chapas if eixos.normal(c) == 0], "não tem uma chapa de topo só")
+    cantos = eixos.chapa(c)
+    return {"espessura": c.espessura, "aco": c.aco, **_placa_de_topo(e.q, e.cos, cantos, c.espessura * e.tan, eixos.furos(f.parafusos)),
+            **_dos_parafusos(f), **_da_solda(f, ([obra.x.pecas[0]], [c.id])), **_no_pilar(obra, f, [c])}
+
+
+def _soldada(r, obra, f: Feito) -> dict:
+    if f.parafusos:
+        raise NaoReproduz("tem parafusos")
+    s = next((s for s in f.soldas if set(s.ids) == set(obra.x.pecas)), None)
+    return {**_da_solda(f, ([obra.x.pecas[0]], [obra.x.pecas[1]])), **({"onde": s.uniao} if s is not None and s.uniao in (ps.OBRA, ps.FABRICA) else {}), **_no_pilar(obra, f, [])}
+
+
+def _simples(r, obra, f: Feito) -> dict:
+    e, eixos = _encontro(obra, f)
+    p = pf.perfil(e.q.nome)
+    chapas = [c for c in f.chapas if eixos.normal(c) == 1]
+    if len(chapas) not in (1, 2) or len(chapas) != len(f.chapas):
+        raise NaoReproduz("não é só uma chapa de um lado ou dos dois lados da alma")
+    c, cantos = chapas[0], eixos.chapa(chapas[0])
+    furos = eixos.furos(f.parafusos)
+    if not len(furos):
+        raise NaoReproduz("não tem parafusos")
+    xs, zs = _niveis(furos[:, 0]), _niveis(furos[:, 2])
+    if len(furos) != len(xs) * len(zs):
+        raise NaoReproduz("os furos não formam linhas e colunas inteiras")
+    a, b = gl._alma(e.q)  # noqa: SLF001
+    lado = lm.DOIS_LADOS if len(chapas) == 2 else lm.UM_LADO if (cantos[0, 1] > (a + b) / 2) == (p.forma == "I") else lm.OUTRO_LADO
+    desce = e.tan * (xs[0] + xs[-1]) / 2
+    topo = cantos[:, 2].max()
+    x1 = max(0.0, gl._extensao(e.w, e, e.X)[1])  # noqa: SLF001
+    fora = x1 if x1 > 1.0 and e.em_pe else 0.0
+    folga = _folga(r, e, fora, obra.x.pecas[0])
+    folga = 10.0 if folga is None else folga
+    v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga,
+         "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce)), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),
+         "borda": _r(topo - zs[-1]), "borda_h": _r(xs[0] - fora - folga), **_dos_parafusos(f), **_da_solda(f, ([obra.x.pecas[1]], [q.id for q in chapas]))}
+    if len(xs) > 1:
+        if len({_r(q - p, 0) for p, q in zip(xs, xs[1:])}) > 1:
+            raise NaoReproduz("as colunas de furos não têm o mesmo espaçamento")
+        v["passo_colunas"] = _r((xs[-1] - xs[0]) / (len(xs) - 1))
+    return v
+
+
+def _folga(r, e, fora: float, viga: str) -> float | None:
+    """mm, da face do apoio, ou da ponta das mesas dele, à ponta da viga como ela está no Tekla: pela caixa do sólido, na viga paralela a um
+    eixo do modelo. None quando não se mede."""
+    k = int(np.argmax(np.abs(e.X)))
+    if abs(e.X[k]) < PARALELA or abs(e.tan) > 1e-4:
+        return None
+    caixas = [p.dados for p in r.origem.get(viga, ()) if p.dados.get("minimo") and p.dados.get("maximo")]
+    pontas = [(d["minimo"] if e.X[k] > 0 else d["maximo"])[k] for d in caixas]
+    if not pontas:
+        return None
+    folga = _r(min(float(np.sign(e.X[k])) * (q - 1000.0 * e.o[k]) for q in pontas) - fora)
+    return folga if 0.0 <= folga <= 200.0 else None
+
+
+def _emenda(obra, f: Feito):
+    """(emenda, referencial, posição na peça única)."""
+    posicao = {}
+    if len(obra.x.pecas) == 1:
+        linhas = gl._linhas(obra, obra.x.pecas[0])  # noqa: SLF001
+        if len(linhas) != 1 or not f.chapas:
+            raise NaoReproduz("a peça se repete em mais de um pavimento")
+        [(_trechos, inicio, eixo)] = linhas
+        meio = np.mean([c.ponto(*q, sum(c.faixa) / 2) for c in f.chapas for q in c.contorno], axis=0)
+        posicao = {"posicao": _r(1000.0 * float((meio - inicio) @ eixo))}
+    m = gl._emendas(obra, {"posicao": None, **posicao}, gl.Feito())  # noqa: SLF001
+    if len(m) != 1:
+        raise NaoReproduz("as peças se encontram em mais de um lugar")
+    return m[0], _Eixos(m[0].o, m[0].X, m[0].Y, m[0].Z), posicao
+
+
+def _talas(r, obra, f: Feito) -> dict:
+    m, eixos, posicao = _emenda(obra, f)
+    p = pf.perfil(m.a.nome)
+    mesas = [c for c in f.chapas if eixos.normal(c) == 2]
+    almas = [c for c in f.chapas if eixos.normal(c) == 1]
+    if len(mesas) + len(almas) != len(f.chapas) or not f.chapas:
+        raise NaoReproduz("tem chapas que não são talas")
+    fora = [c for c in mesas if abs(eixos.chapa(c)[0, 2]) > p.h / 2]
+    furos = {k: [g for g in f.parafusos if abs(float(np.array(g.direcao) @ eixos.R[k])) > PARALELA] for k in (1, 2)}
+    v = {"talas": lm.MESAS_E_ALMA if mesas and almas else lm.SO_MESAS if mesas else lm.SO_ALMA, "internas": len(fora) < len(mesas), **_dos_parafusos(f),
+         "aco": f.chapas[0].aco, **posicao}
+    primeiros, bordas, passos = [], [], []
+    for lista, k in ((fora, 2), (almas, 1)):
+        if not lista:
+            continue
+        cantos, fs = eixos.chapa(lista[0]), eixos.furos(furos[k])
+        if not len(fs):
+            raise NaoReproduz("há tala sem parafusos")
+        xs = _niveis(np.abs(fs[:, 0]))
+        primeiros.append(xs[0])
+        bordas.append(cantos[:, 0].max() - xs[-1])
+        passos += [q - p for p, q in zip(xs, xs[1:])]
+        if k == 2:
+            v.update(t_mesa=lista[0].espessura, largura=_r(np.ptp(cantos[:, 1])), na_mesa=len(xs), gabarito=_r(2 * _niveis(np.abs(fs[:, 1]))[0]))
+        else:
+            zs = _niveis(fs[:, 2])
+            passos += [q - p for p, q in zip(zs, zs[1:])]
+            v.update(t_alma=lista[0].espessura, altura=_r(np.ptp(cantos[:, 2])), linhas=len(zs), colunas=len(xs))
+    if any(np.ptp(q) > JUNTO for q in (primeiros, bordas, passos) if len(q) > 1):
+        raise NaoReproduz("as talas das mesas e da alma têm furações diferentes")
+    v.update(borda=_r(bordas[0]), folga=_r(2 * (primeiros[0] - bordas[0])), **({"passo": _r(passos[0])} if passos else {}))
+    return v
+
+
+def _emenda_de_topo(r, obra, f: Feito) -> dict:
+    m, eixos, posicao = _emenda(obra, f)
+    chapas = [c for c in f.chapas if eixos.normal(c) == 0]
+    if len(chapas) != 2 or len(f.chapas) != 2:
+        raise NaoReproduz("não são duas chapas de topo")
+    maior = max((m.a, m.b), key=lambda q: pf.perfil(q.nome).h)
+    return {**posicao, "espessura": chapas[0].espessura, "aco": chapas[0].aco, **_placa_de_topo(maior, 1.0, eixos.chapa(chapas[0]), 0.0, eixos.furos(f.parafusos)),
+            **_dos_parafusos(f), **_da_solda(f, (obra.x.pecas, [c.id for c in chapas]))}
+
+
+def _base(r, obra, f: Feito) -> dict:
+    q, pe = min(((q, p) for q in obra.de[obra.x.pecas[0]] for p, _n in gl._pontas(q)), key=lambda t: t[1][2])  # noqa: SLF001
+    eixos = _Eixos(pe, q.R[:, 1], q.R[:, 2], (0.0, 0.0, 1.0))
+    c = _uma([c for c in f.chapas if eixos.normal(c) == 2], "não tem uma placa de base só")
+    cantos, furos = eixos.chapa(c), eixos.furos(f.parafusos)
+    if not len(furos):
+        raise NaoReproduz("não tem chumbadores")
+    cx, cy = ((cantos[:, k].max() + cantos[:, k].min()) / 2 for k in (0, 1))
+    xs, ys = _niveis(furos[:, 0]), _niveis(furos[:, 1])
+    graute = _r(cantos[0, 2] - c.espessura / 2)
+    if graute < 0:
+        raise NaoReproduz("a placa está abaixo do pé do pilar")
+    v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(np.ptp(cantos[:, 0])), "comprimento": _r(np.ptp(cantos[:, 1])), "chanfro": _chanfro(cantos, 0, 1),
+         "desvio_x": _r(cx), "desvio_y": _r(cy), "graute": graute, "na_largura": len(xs), "no_comprimento": len(ys), "borda": _r(cantos[:, 0].max() - xs[-1]),
+         **_da_solda(f, ([obra.x.pecas[0]], [c.id])), "diametro": _dos_parafusos(f)["diametro"], "chumbador": f.parafusos[0].tipo if f.parafusos[0].chumbador else ps.QUIMICO}
+    for chave, niveis in (("passo_x", xs), ("passo_y", ys)):
+        if len(niveis) > 1:
+            if len({_r(b - a, 0) for a, b in zip(niveis, niveis[1:])}) > 1:
+                raise NaoReproduz("os chumbadores não têm o mesmo espaçamento")
+            v[chave] = _r((niveis[-1] - niveis[0]) / (len(niveis) - 1))
+    if f.parafusos[0].chumbador and f.parafusos[0].embutimento:
+        v["embutimento"] = f.parafusos[0].embutimento
+    return v
+
+
+def _enrijecedores(r, obra, f: Feito) -> dict:
+    linhas = gl._linhas(obra, obra.x.pecas[0])  # noqa: SLF001
+    if len(linhas) != 1:
+        raise NaoReproduz("a peça se repete em mais de um pavimento")
+    [(trechos, inicio, eixo)] = linhas
+    eixos = _Eixos(inicio, eixo, trechos[0].R[:, 1], trechos[0].R[:, 2])
+    if not f.chapas or f.parafusos or any(eixos.normal(c) != 0 for c in f.chapas):
+        raise NaoReproduz("as chapas não são perpendiculares à peça")
+    p, cantos = pf.perfil(trechos[0].nome), [eixos.chapa(c) for c in f.chapas]
+    xs = _niveis(q[0, 0] for q in cantos)
+    ys = {bool(q[:, 1].mean() > 0) for q in cantos}
+    altura, cabe = _r(np.ptp(cantos[0][:, 2])), p.h - 2 * p.tf
+    v = {"espessura": f.chapas[0].espessura, "aco": f.chapas[0].aco, "lado": lm.DOIS_LADOS if len(ys) == 2 else lm.UM_LADO if ys == {True} else lm.OUTRO_LADO,
+         "posicao": _r(xs[0]), "largura": _r(np.ptp(cantos[0][:, 1])), "chanfro": _chanfro(cantos[0], 1, 2), "quantidade": len(xs),
+         **({} if abs(altura - math.floor(cabe)) < 0.6 else {"altura": min(altura, _r(cabe))}), **_da_solda(f, (obra.x.pecas, [c.id for c in f.chapas]))}
+    if len(xs) > 1:
+        v["passo"] = _r((xs[-1] - xs[0]) / (len(xs) - 1))
+    return v
+
+
+_MEDIR = {lm.TOPO: _topo, lm.VIGA_SOLDADA: _soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.BASE: _base,
+          lm.ENRIJECEDORES: _enrijecedores}

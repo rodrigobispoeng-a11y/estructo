@@ -12,6 +12,7 @@ from estructo_ui.ribbon_dados import (
     _p,
 )
 
+# R.13 (24/12/2026): «Critérios» (2 comandos) e «Bibliotecas» (6) entram na aba Projeto; tudo à vista sem trocar de aba
 ETAPA = Etapa(1, "Projeto", "edificio", (
     AbaRibbon("Projeto", (
         GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio", palavras=("obra", "dados")),
@@ -21,23 +22,19 @@ ETAPA = Etapa(1, "Projeto", "edificio", (
                                  palavras=("unidades", "tf", "kN", "SI", "casas decimais")),
                               _p("projeto.pavimentos", "Pavimentos", "pavimentos", palavras=("níveis", "pé-direito")))),
         # 22/11/2026 (Eng. Rodrigo): sem o botão Seções; a seção é do elemento, a lista da barra vem do modelo
-        GrupoRibbon("Materiais", (_g("projeto.materiais", "Materiais", "materiais",
-                                     palavras=("concreto", "aço", "fck")),)),
-        GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "durabilidade",
-                                                   palavras=("cobrimento", "agressividade")),
-                                                _p("projeto.incendio", "Incêndio", "incendio",
-                                                   palavras=("TRRF", "fogo"), funcionalidade="incendio"))),
+        GrupoRibbon("Materiais e durabilidade", (_g("projeto.materiais", "Materiais", "materiais",
+                                                    palavras=("concreto", "aço", "fck")),
+                                                 _p("projeto.durabilidade", "Durabilidade", "durabilidade",
+                                                    palavras=("cobrimento", "agressividade")),
+                                                 _p("projeto.incendio", "Incêndio", "incendio",
+                                                    palavras=("TRRF", "fogo"), funcionalidade="incendio"))),
         GrupoRibbon("Funcionalidades", (_p("projeto.funcionalidades", "Funcionalidades", "funcionalidades",
                                            palavras=("protensão", "ligar", "desligar")),)),
-    )),
-    AbaRibbon("Critérios", (
-        GrupoRibbon("Central", (_g("projeto.criterios", "Central de critérios", "criterios",
+        GrupoRibbon("Critérios", (_g("projeto.criterios", "Central de critérios", "criterios",
                                    palavras=("coeficientes", "parâmetros")),
                                 _p("projeto.criterios_alterados", "Alterados do padrão", "criterios_alterados",
                                    palavras=("sobrescritas",))),
                     COEFICIENTES + RIGIDEZ + ("gama_z_nos_fixos", "flecha_denominador")),
-    )),
-    AbaRibbon("Bibliotecas", (
         GrupoRibbon("Biblioteca do escritório", (_p("projeto.biblioteca_aplicar", "Aplicar biblioteca", "aplicar_biblioteca"),
                                                  _p("projeto.biblioteca_salvar", "Salvar como biblioteca", "salvar_biblioteca"))),
         GrupoRibbon("Tabela de cargas", (_g("projeto.tabela_cargas", "Tabela de cargas", "tabela_cargas",

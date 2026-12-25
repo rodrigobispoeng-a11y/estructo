@@ -161,17 +161,37 @@ class ProcessamentoMixin:
             contexto = None
         self._contexto_do_painel = (r, contexto, self._marca_do_calculo())
         self.mostrar_resultado_da_selecao()
+        self.atualizar_mapa()                     # R.12
         return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto)
 
     def _marca_do_calculo(self) -> tuple:
         """A `_marca_do_modelo` sem as alterações fora das pilhas (o aceite de um grupo não muda o modelo)."""
         return self._marca_do_modelo()[:-1]
 
+    def contexto_do_resultado(self) -> tuple | None:
+        """R.11/R.12: (resultado, `Contexto` dos relatórios ou None, marca do modelo) do último processamento desta sessão;
+        None sem processamento."""
+        guardado = getattr(self, "resultado_global", None)
+        if guardado is None or self.projeto is None:
+            self._contexto_do_painel = None
+            return None
+        contexto = getattr(self, "_contexto_do_painel", None)
+        if contexto is None or contexto[0] is not guardado[1]:
+            from estructo import relatorios_resultados as rr
+            e = next((x for x in self.projeto.edificios if x.id == guardado[0]), None)
+            contexto = self._contexto_do_painel = (
+                guardado[1], rr.Contexto(e, guardado[1], getattr(self, "central", None), None, self.projeto)
+                if e is not None else None, self._marca_do_calculo())
+        return contexto
+
+    def modelo_mudou_depois_do_resultado(self) -> bool:
+        contexto = self.contexto_do_resultado()
+        return contexto is not None and contexto[2] != self._marca_do_calculo()
+
     def mostrar_resultado_da_selecao(self, itens=None) -> None:
         """R.11: o resultado do elemento selecionado (um só) no alto do painel Propriedades, se ele entrou no último
         processamento desta sessão; com o modelo mudado depois, o cartão avisa."""
-        guardado = getattr(self, "resultado_global", None)
-        if guardado is None or self.projeto is None:
+        if getattr(self, "resultado_global", None) is None or self.projeto is None:
             self._contexto_do_painel = None
             self.inspector.cartao.mostrar(None)
             return
@@ -182,18 +202,11 @@ class ProcessamentoMixin:
         dados = [i.data() for i in itens] or [("fora", i) for i in self._fora_da_arvore]
         resultado = None
         if len(dados) == 1 and isinstance(dados[0], tuple) and isinstance(dados[0][-1], str):
-            from estructo import relatorios_resultados as rr
             from estructo import resultado_do_elemento as rde
-            contexto = getattr(self, "_contexto_do_painel", None)
-            if contexto is None or contexto[0] is not guardado[1]:
-                e = next((x for x in self.projeto.edificios if x.id == guardado[0]), None)
-                contexto = self._contexto_do_painel = (
-                    guardado[1], rr.Contexto(e, guardado[1], getattr(self, "central", None), None, self.projeto)
-                    if e is not None else None, self._marca_do_calculo())
+            contexto = self.contexto_do_resultado()
             if contexto[1] is not None:
                 resultado = rde.do_elemento(contexto[1], dados[0][-1])
-        self.inspector.cartao.mostrar(resultado, resultado is not None
-                                      and self._contexto_do_painel[2] != self._marca_do_calculo())
+        self.inspector.cartao.mostrar(resultado, resultado is not None and self.modelo_mudou_depois_do_resultado())
 
     def _abrir_relatorios(self, ocorrencias, titulo, duracao, contexto, inicio: str = "inicio"):
         from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal

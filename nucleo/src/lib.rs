@@ -29,12 +29,14 @@ mod flexao;
 mod grelha;
 mod hachuras;
 mod lajes;
+mod mindlin;
 mod paralelo;
 mod rotulos;
 mod elu;
 mod sapata;
 mod secao;
 mod soma;
+mod steinbrenner;
 mod textos;
 
 // ------------------------------------------------------------------------------- M12: soltar a trava do Python (GIL)
@@ -669,6 +671,9 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(flexao::viga_janelas_decaladas, m)?)?;
     m.add_function(wrap_pyfunction!(lajes::laje_picos, m)?)?;
     m.add_function(wrap_pyfunction!(lajes::pilar_menor_livre, m)?)?;
+    m.add_function(wrap_pyfunction!(mindlin::mindlin_somas, m)?)?;
+    m.add_function(wrap_pyfunction!(steinbrenner::laco_numpy_1, m)?)?;
+    m.add_function(wrap_pyfunction!(steinbrenner::steinbrenner_formas, m)?)?;
     m.add_function(wrap_pyfunction!(sapata::sapata_peso_poligono, m)?)?;
     m.add_function(wrap_pyfunction!(sapata::sapata_peso_retangulo, m)?)?;
     m.add_function(wrap_pyfunction!(sapata::sapata_area_secao, m)?)?;

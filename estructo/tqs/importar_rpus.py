@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from pathlib import Path
 
 from estructo.geometria.poligonos import ponto_no_poligono
 from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos, comprimento
-from estructo.tqs.rpu_dat import V_ALTURA, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, leitura_dos_momentos, ler_pavimento, planta_atual
+from estructo.tqs.rpu_dat import (V_ALTURA, V_P0, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, leitura_dos_momentos, ler_pavimento,
+                                  planta_atual)
 
 CM = 0.01
 _DIRECAO = {1: "Principal", 2: "Secundária"}
@@ -231,21 +233,59 @@ def criterios_sem_hiperestatico(ed, edificio) -> list:
             for c in (CRITERIO_PORTICO, CRITERIO_GRELHA)]
 
 
-def criterios_dos_momentos(ed, edificio) -> list:
-    """D-2668: «momento positivo» e «momento negativo» das lajes protendidas como o TQS usou na obra, lidos das tensões
-    gravadas nas RPUs de todas as plantas (`rpu_dat.leitura_dos_momentos`). Vazio sem RPU ou sem leitura clara."""
+ACOMODACOES_MM = tuple(range(0, 16))      # D-2669: valores experimentados (o critério do TQS é em mm inteiros)
+ERRO_ACEITO_P0 = 0.015                    # fração: a força do TQS reproduzida
+
+
+def acomodacao_do_tqs(pares) -> float | None:
+    """D-2669: a acomodação da ancoragem (mm) que reproduz a força em t = 0 gravada pelo TQS ao longo do cabo (vetor 33), com
+    o atrito e a força do macaco do programa. `pares`: (RegiaoProtensaoUniforme, RegistroRPU). Só entram as RPUs de altura e CG
+    constantes, em que o perfil do cabo sai direto da excentricidade. None quando nenhum valor reproduz a força."""
+    from estructo.lajes import elevacao_rpu as el
+    cabos = []
+    for rpu, reg in pares:
+        cg, altura = reg.vetor(V_YCG), reg.vetor(V_ALTURA)
+        if len(reg.x) < 8 or max(cg) - min(cg) > 0.05 or max(altura) - min(altura) > 0.05 or not reg.num_cabos:
+            continue
+        cabos.append(([q / 100.0 for q in reg.x], [c + e for c, e in zip(cg, reg.vetor(1))], rpu.ancoragem,
+                      el.area_por_cabo(rpu), el.forca_por_cabo(rpu)[0], [q * TF / reg.num_cabos for q in reg.vetor(V_P0)]))
+    if not cabos:
+        return None
+
+    def erro(mm: float) -> float:
+        por_rpu = []
+        for x, z, ancoragem, area, p0, tqs in cabos:
+            _pa, pe, *_ = el.forca_imediata(x, z, p0, ancoragem, area, acomodacao_mm=float(mm))
+            por_rpu.append(statistics.median(abs(e - t) / t for e, t in zip(pe, tqs) if t > 0.0))
+        return statistics.fmean(por_rpu)
+
+    menor, mm = min((erro(q), q) for q in ACOMODACOES_MM)
+    return float(mm) if menor <= ERRO_ACEITO_P0 else None
+
+
+def criterios_das_rpus(ed, edificio) -> list:
+    """Os critérios do EAGLPRO que o TQS usou nas RPUs da obra, tirados dos resultados gravados (o arquivo de critérios é
+    cifrado e não é lido): «momento positivo» e «momento negativo» pelas tensões (D-2668) e a acomodação da ancoragem pela
+    força em t = 0 (D-2669). Só os que têm leitura clara."""
     from estructo.modelo import Criterio
-    com_rpu = {p.nome for p in edificio.pavimentos if getattr(p, "rpus", None)}
-    vivas = []
+    vivas, pares = [], []
+    rpus = {p.nome: {r.nome: r for r in p.rpus} for p in edificio.pavimentos if getattr(p, "rpus", None)}
     for planta in ed.plantas:
-        if planta.nome not in com_rpu or planta.ldf is None:
+        if planta.nome not in rpus or planta.ldf is None:
             continue
         try:
-            vivas += ler_pavimento(planta.ldf.parent, planta_atual(planta.ldf.parent))[1]
+            regs = ler_pavimento(planta.ldf.parent, planta_atual(planta.ldf.parent))[1]
         except (OSError, ValueError, ErroRPU):          # `importar_rpus` já avisou
             continue
-    return [Criterio(f"lajes_prot_momento_{sinal}", valor, "edifício", edificio.id, "TQS: tensões das RPUs (D-2668)")
-            for sinal, valor in leitura_dos_momentos(vivas).items()]
+        vivas += regs
+        pares += [(rpus[planta.nome][nome], r) for r in regs if (nome := f"RPU {r.numero}") in rpus[planta.nome]]
+    saida = [Criterio(f"lajes_prot_momento_{sinal}", valor, "edifício", edificio.id, "TQS: tensões das RPUs (D-2668)")
+             for sinal, valor in leitura_dos_momentos(vivas).items()]
+    acomodacao = acomodacao_do_tqs(pares)
+    if acomodacao is not None:
+        saida.append(Criterio("lajes_prot_acomodacao", acomodacao, "edifício", edificio.id,
+                              "TQS: força em t = 0 das RPUs (D-2669)"))
+    return saida
 
 
 def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:

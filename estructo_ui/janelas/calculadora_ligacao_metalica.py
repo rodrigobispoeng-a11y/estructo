@@ -62,9 +62,13 @@ from estructo_ui.janelas.calculadora_perfil_metalico import _pct, _preencher, _t
 from estructo_ui.janelas.esquema_3d import _estilo_dos_botoes
 from estructo_ui.tema.qt import pintar
 
-# D-3052, aberta: a rigidez transversal do filete é hipótese, e a divisão da força entre os cordões de fora e de dentro depende dela
-NOTA_SOLDA_DE_MESA = ("Hipótese (D-3052): a força da mesa comprimida divide-se entre os cordões de fora e de dentro pela rigidez adotada para o filete. "
-                      "No caso de calibração, o cordão de fora saiu 11 % menor que na referência: acima de 85 %, aumente a perna.")
+RASGAMENTO = "Rasgamento em bloco"
+# D-3053, aberta; vale também no memorial
+NOTA_RASGAMENTO = ("Rasgamento (D-3054): entra a resultante de cada grupo de parafusos, sem o momento dele, o que é contra a segurança em grupo que gira; "
+                   "força inclinada soma as duas direções em quadratura.")
+NOTA_ATRITO = "Atrito (D-3054): deslizamento em serviço, com 70 % das forças de cálculo e furo-padrão."
+NOTA_SOLDAS = ("Soldas (D-3053): a força de cada borda divide-se entre os cordões dela, e a média de 50 a 60 mm mais carregada é a conferida. O momento da chapa em "
+               "torno do cordão não entra na conta: em chapa que gira na solda, deixe folga ou use penetração total.")
 
 GEOMETRIA, USO, DEFORMACAO, VON_MISES, DESLOCAMENTO = "geometria", "uso", "deformacao", "von_mises", "deslocamento"
 VISTAS = (("Verificação geral", USO, "Cada peça na cor do aproveitamento dela"),
@@ -197,6 +201,11 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.diametro.addItem(self._bitola(d), d)
         self.classe = QComboBox()
         self.classe.addItems([c.nome for c in lig.CLASSES])
+        self.aperto = QComboBox()
+        self.aperto.addItem("Normal, por contato", 0.0)
+        for nome, mu in lig.ATRITO.items():
+            self.aperto.addItem(f"Atrito · {nome[:1].lower() + nome[1:]} (μ = {un.formatar_numero(mu, 2)})", mu)
+        self.aperto.setToolTip("Por atrito, o parafuso é apertado com a protensão da norma (A325 ou A490) e a ligação não pode deslizar em serviço")
         self.alturas, self.colunas = QLineEdit(), QLineEdit()
         self.alturas.setToolTip("Altura de cada fila a partir do meio da viga, para cima positiva, separadas por ponto e vírgula")
         self.gabarito = mm(20, 1000, 100, 0)
@@ -247,7 +256,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                 ("Folga", self.folga), ("Espessura das talas das mesas", self.t_tala))),
             ENRIJECEDORES: secao_formulario("Enrijecedores do pilar", "▤", (("Espessura", self.enrijecedores),)),
             PARAFUSOS: secao_formulario("Parafusos", "⬡", (
-                ("Diâmetro", self.diametro), ("Classe", self.classe), ("Alturas das filas (mm)", self.alturas),
+                ("Diâmetro", self.diametro), ("Classe", self.classe), ("Aperto", self.aperto), ("Alturas das filas (mm)", self.alturas),
                 ("Entre colunas", self.gabarito), ("Colunas (mm)", self.colunas), ("Filas nas mesas (mm)", self.mesa_colunas),
                 ("Entre colunas nas mesas", self.gabarito_mesa))),
             SOLDAS: secao_formulario("Soldas de filete", "◣", (
@@ -347,13 +356,14 @@ class CalculadoraLigacaoMetalica(QWidget):
         cp.addWidget(propriedades, 1)
 
         self.resumo = _tabela("tabelaResumoLigacao", ("Resumo", "Valor", "Limite", "Situação"))
-        self.resumo.setFixedHeight(4 * 32 + 44)
-        self.chapas = _tabela("tabelaChapasLigacao", ("Chapa", "t (mm)", "fyd (MPa)", "Tensão", "Deformação", "Caso", "Situação"))
+        self.resumo.setFixedHeight(5 * 32 + 44)
+        self.chapas = _tabela("tabelaChapasLigacao", ("Chapa", "t (mm)", "fyd (MPa)", "Tensão", "Deformação", "Rasgamento", "Caso", "Situação"))
         self.parafusos = _tabela("tabelaParafusosLigacao", ("Parafuso", "Tração", "Corte", "Ut", "Uv", "Ut+v", "Uc", "Caso", "Situação"))
         self.soldas = _tabela("tabelaSoldasLigacao", ("Cordão", "a (mm)", "Força", "Ângulo", "Uso", "Caso", "Situação"))
         for j, dica in enumerate(("", "Força de tração", "Força cortante no plano mais carregado", "Aproveitamento na tração",
                                   "Aproveitamento no corte", "Tração e corte combinados", "Pressão de contato no furo")):
             self.parafusos.horizontalHeaderItem(j).setToolTip(dica)
+        self.chapas.horizontalHeaderItem(5).setToolTip("Rasgamento em bloco na região dos furos. «Não solta»: nenhum bloco tem saída por borda livre")
         self.soldas.horizontalHeaderItem(2).setToolTip("No trecho de 50 mm mais carregado do cordão")
         self.soldas.horizontalHeaderItem(3).setToolTip("Entre a força e o eixo do cordão")
         self.abas = QTabWidget()
@@ -438,7 +448,7 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _ligar(self, entrada: QWidget) -> None:
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
-        for w in (self.aco_viga, self.aco_pilar, self.aco_chapa, self.diametro, self.classe, self.eletrodo):
+        for w in (self.aco_viga, self.aco_pilar, self.aco_chapa, self.diametro, self.classe, self.aperto, self.eletrodo):
             w.currentIndexChanged.connect(self._entrada_mudou)
         for w in (self.tipo, self.viga, self.pilar):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
@@ -538,7 +548,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         t = self.tipo.currentData()
         viga, pilar = self._barras()
         a = buscar_aco(self.aco_chapa.currentData())
-        fur = lambda pos: lt.Furacao(self.diametro.currentData(), self.classe.currentText(), posicoes=pos)  # noqa: E731
+        fur = lambda pos: lt.Furacao(self.diametro.currentData(), self.classe.currentText(), posicoes=pos, atrito=self.aperto.currentData())  # noqa: E731
         furos, mesa = fur([]), fur([])
         if t != lt.SOLDADA:
             zs = sorted(_numeros(self.alturas.text(), "Alturas das filas"))
@@ -682,13 +692,15 @@ class CalculadoraLigacaoMetalica(QWidget):
         return "✓" if not falhas else "✕ " + falhas[0].titulo[:1].lower() + falhas[0].titulo[1:]
 
     def _tabela_chapas(self, r: lm.Resultado) -> None:
-        linhas = []
+        linhas, furadas = [], {n for b in r.ligacao.parafusos for n in b.pecas}
         for k in self._linhas[vl.CHAPAS]:
-            v = max(self._por_elemento[k], key=lambda v: v.conferencia.aproveitamento)
+            v = next((v for v in self._por_elemento[k] if v.conferencia.titulo == "Deformação da chapa"), self._por_elemento[k][0])
+            ras = next((_pct(x.conferencia.aproveitamento) + ("" if x.caso == v.caso else f" ({x.caso})") for x in self._por_elemento[k]
+                        if x.conferencia.titulo == RASGAMENTO), "não solta" if k[1] in furadas else "")
             q = {p.simbolo: p.valor for p in v.conferencia.passos}
             linhas.append((k[1], self._valor(q["t"], "mm")[:-3], self._valor(q["fyd"], "MPa")[:-4], self._valor(q["σvM"], "MPa"),
-                           self._valor(v.conferencia.sd, "%"), v.caso, self._situacao(k)) if q else
-                          (k[1], "", "", "", "leva " + _pct(v.conferencia.rd / 100), v.caso, "✕"))
+                           self._valor(v.conferencia.sd, "%"), ras, v.caso, self._situacao(k)) if q else
+                          (k[1], "", "", "", "leva " + _pct(v.conferencia.rd / 100), "", v.caso, "✕"))
         self._encher(self.chapas, linhas)
 
     def _tabela_parafusos(self, r: lm.Resultado) -> None:
@@ -729,6 +741,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         linhas = [("Análise", f"{n(100 * menor, 1)} %", "100 % da carga", "✓" if menor >= 1 else "✕")]
         eps = max((v.conferencia.sd for v in r.verificacoes if v.conferencia.titulo == "Deformação da chapa"), default=0.0)
         linhas.append(("Chapas", f"{n(eps, 2)} %", f"{n(100 * r.ligacao.limite, 1)} % de deformação", "✓" if eps <= 100 * r.ligacao.limite else "✕"))
+        ras = max((v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == RASGAMENTO), default=0.0)
+        if ras:
+            linhas.append(("Rasgamento das chapas", f"{n(100 * ras, 1)} %", "100 %", "✓" if ras <= 1 else "✕"))
         for g in (vl.PARAFUSOS, vl.SOLDAS):
             ks = self._linhas[g]
             if ks:
@@ -738,8 +753,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         notas = []
         if menor < 1:
             notas.append(f"A análise parou em {_pct(menor)} da carga: os valores de chapas, parafusos e soldas são os dessa parcela, não os da carga toda.")
-        if any("mesa" in k[1] and k[1].endswith("por fora") for k in self._linhas[vl.SOLDAS]):
-            notas.append(NOTA_SOLDA_DE_MESA)
+        if self._linhas[vl.SOLDAS]:
+            notas.append(NOTA_SOLDAS)
+        if ras:
+            notas.append(NOTA_RASGAMENTO)
+        if any(b.atrito > 0 for b in r.ligacao.parafusos):
+            notas.append(NOTA_ATRITO)
         self.nota.setText(" ".join(notas))
         self.nota.setVisible(bool(notas))
 
@@ -779,8 +798,12 @@ class CalculadoraLigacaoMetalica(QWidget):
         return self.modos.widget(MODELAGEM), self.pagina_verificacao
 
     def _contas_que_governam(self) -> None:
-        """No memorial, a conta da verificação que governa em cada grupo."""
-        self._escrever_contas(list(self.resultado.maximos().values()))
+        """No memorial, a conta da verificação que governa em cada grupo e a do rasgamento."""
+        contas = list(self.resultado.maximos().values())
+        ras = [v for v in self.resultado.verificacoes if v.conferencia.titulo == RASGAMENTO]
+        if ras and all(v.conferencia.titulo != RASGAMENTO for v in contas):
+            contas.append(max(ras, key=lambda v: v.conferencia.aproveitamento))
+        self._escrever_contas(contas)
 
     def _conta(self, k: tuple[str, str]) -> None:
         self._escrever_contas(sorted(self._por_elemento[k], key=lambda v: -_peso(v.conferencia)))

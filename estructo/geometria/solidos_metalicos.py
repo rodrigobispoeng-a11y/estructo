@@ -72,6 +72,45 @@ def _tem_secao(viga) -> bool:
     return bool(viga.perfil) and viga.perfil in catalogo() and len(viga.pontos) > 1
 
 
+def da_barra(edificio, barra) -> list[Prisma]:
+    """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo. O corte na face do que ela encontra é da ligação."""
+    from estructo.geometria.solidos import SolidoMalha
+    from estructo.geometria.solidos_pecas import _na_grade
+    from estructo.geometria.triangulacao import triangular
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
+    p = catalogo().get(barra.perfil)
+    if p is None or barra.comprimento <= pg.TOL:
+        return []
+    x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
+    secao = _na_grade(contorno(p))
+    n = len(secao)
+    vertices = tuple(tuple(o + a * u + b * w for o, a, b in zip(ponta, largura, altura)) for ponta in (barra.inicio, barra.fim)
+                     for u, w in secao)
+    direto = sum(a * b for a, b in zip(bm._vetorial(largura, altura), x)) > 0.0
+    tampa = [tuple(t) for t in triangular(secao)[1]]
+    faces = [t[::-1] for t in tampa] + [tuple(i + n for i in t) for t in tampa]
+    for i in range(n):
+        j = (i + 1) % n
+        faces += [(i, j, j + n), (i, j + n, i + n)]
+    if not direto:
+        faces = [t[::-1] for t in faces]
+    arestas = tuple((i, (i + 1) % n) for i in range(n)) + tuple((i + n, (i + 1) % n + n) for i in range(n)) \
+        + (() if p.forma == "TC" else tuple((i, i + n) for i in range(n)))
+    zs = [v[2] for v in vertices]
+    oco = pg.area(vazio(p)) if vazio(p) else 0.0
+    pav = bm.pavimento_da_barra(edificio, barra)
+    return [SolidoMalha(f"{barra.id}:{pav}:1", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
+                        vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
+                        volume_exato=(pg.area(secao) - oco) * barra.comprimento, nome=barra.nome)]
+
+
+def _silhueta(vertices) -> tuple:
+    from shapely.geometry import MultiPoint
+    casco = MultiPoint([v[:2] for v in vertices]).convex_hull
+    return tuple(casco.exterior.coords)[:-1][::-1] if casco.geom_type == "Polygon" else tuple(v[:2] for v in vertices[:3])
+
+
 # --- os apoios ------------------------------------------------------------------------------------------------------
 def _pilares_no_caminho(v, nivel: float, pilares) -> list[tuple]:
     """(planta do que para a barra, a mesma planta, None) dos pilares que cruzam a altura da viga."""

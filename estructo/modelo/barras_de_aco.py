@@ -61,6 +61,9 @@ def avisos_da_central(projeto, edificio) -> list:
     if aco:
         saida.append((SO_ESFORCOS, AVISO, "o processamento calcula só os esforços das barras em perfil de aço; a resistência do "
                       "perfil ainda não é verificada: " + _nomes(aco) + "."))
+    if edificio.barras_metalicas:                          # MET.20c1 (D-3073); sai com a MET.20c2
+        saida.append(("ACO-04", AVISO, "barras fora do pórtico e do peso próprio, ainda sem esforços: "
+                      + _nomes(edificio.barras_metalicas) + "."))
     if aco and not e_metalico(edificio):
         saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica: " + _nomes(aco) + "."))
     if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):

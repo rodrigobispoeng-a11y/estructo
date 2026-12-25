@@ -1002,6 +1002,10 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     for pilar in edificio.pilares:
         if pilar.id == ident:
             return solidos_do_pilar(edificio, pilar)
+    for barra in edificio.barras_metalicas:                 # MET.20c
+        if barra.id == ident:
+            from estructo.geometria.solidos_metalicos import da_barra
+            return da_barra(edificio, barra)
     for pav in edificio.pavimentos:
         for v in pav.vigas:
             if v.id == ident:
@@ -1132,6 +1136,9 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     saida: dict[str, list[Prisma]] = {}
     for pilar in edificio.pilares:
         saida[pilar.id] = solidos_do_pilar(edificio, pilar)
+    if edificio.barras_metalicas:                           # MET.20c
+        from estructo.geometria.solidos_metalicos import da_barra
+        saida.update((b.id, da_barra(edificio, b)) for b in edificio.barras_metalicas)
     for pav in edificio.pavimentos:
         ceder()
         for v in pav.vigas:

@@ -1981,6 +1981,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
         antigo, f.id = f.id, _novo_id()
         familias[antigo] = f.id
+    for x in (*getattr(edificio, "barras_metalicas", ()), *getattr(edificio, "vistas_trabalho", ())):        # MET.20c
+        x.id = _novo_id()
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -3445,6 +3447,10 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
         saida.append(ElementoFisico(pilar.id, pilar.revisao, "Pilar", pilar.nome, plantas, ((pilar.x, pilar.y),),
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
+    if aponta_para is None:                             # MET.20c
+        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
+                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
     for pav in edificio.pavimentos:
         fck_guardado: list = []
 

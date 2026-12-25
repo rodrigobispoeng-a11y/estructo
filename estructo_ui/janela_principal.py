@@ -453,6 +453,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
+        self.vistas_de_trabalho: list = []   # MET.20c: janelas das vistas de trabalho
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.janelas_grelha: list = []       # fatia da viga: visualizadores de grelha abertos
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
@@ -1011,7 +1012,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aba.fechar_vistas3d()
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.fechar()
-        for janela in list(self.janelas_3d):
+        for janela in [*self.janelas_3d, *self.vistas_de_trabalho]:
             janela.close()
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         if getattr(self, "_preparo_folhas", None) is not None:
@@ -2120,6 +2121,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
         self.tabelas.selecionar(self._selecao_3d)
+        for janela in self.vistas_de_trabalho:
+            janela.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -2639,6 +2642,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
+            barra = next((x for x in e.barras_metalicas if x.id == ident), None)   # MET.20c
+            if barra is not None:
+                return barra
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
             if eixo is not None:
                 return eixo
@@ -2834,6 +2840,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if objetos and all(isinstance(o, Eixo) for o in objetos):        # J.3i: o nome no painel
             e = next((e for e in self.projeto.edificios if any(x is objetos[0] for x in e.eixos)), None)
             self.inspector.mostrar(jel.DESCRICAO_EIXO, [jel.AtributosEixo(o, e) for o in objetos], objetos[0].nome)
+            return
+        from estructo.modelo.barras_metalicas import BarraMetalica
+        if objetos and all(isinstance(o, BarraMetalica) for o in objetos):      # MET.20c
+            e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
+            adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
+            self.inspector.mostrar(jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
             return
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == "Hachura" for o in objetos):   # 22/11/2026
             lista = self._hachuras_do_usuario()
@@ -4383,6 +4395,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for janela in self.janelas_3d:
             if shiboken6.isValid(janela):
                 janela.vista.aplicar(diferenca)
+        for janela in self.vistas_de_trabalho:
+            janela.aplicar(diferenca)
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -4811,6 +4825,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.close()
             else:
                 janela.vista.carregar(janela.edificio, janela.vista.cena.pavimento_ativo, enquadrar=False)
+        for janela in list(self.vistas_de_trabalho):
+            if self.projeto is None or not any(e is janela.edificio for e in self.projeto.edificios):
+                janela.close()
+            else:
+                janela.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -5719,21 +5738,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo.pre_moldado import e_metalico
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
-        ids = frozenset()
-        if edificio is not None and e_metalico(edificio):
-            from estructo_ui.ferramentas_metalicas import fora
-            ids = fora(c.id for c in self.registro.todos())
+        from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
+        metalico = edificio is not None and e_metalico(edificio)
+        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO if edificio is not None else frozenset()
         if ids == self.registro.fora_do_tipo:
             return
         self.registro.fora_do_tipo = ids
         self.ribbon.definir_fora_do_tipo(ids)
         for numero, acao in self.acoes_etapa.items():
-            acao.setVisible(self.ribbon.etapa_a_vista(numero))
+            acao.setVisible(not metalico or self.ribbon.etapa_a_vista(numero))
         if not self.acoes_etapa[self.etapa_atual].isVisible():
             self.trocar_etapa(2)
 
     def _avisar_fora_do_tipo(self, id_comando: str) -> None:
-        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: fora do edifício metálico. "
+        from estructo_ui.ferramentas_metalicas import motivo
+        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: {motivo(id_comando)}. "
                                      "O tipo de estrutura se troca em Dados do edifício.", 6000)
 
     def oferecer_funcionalidade(self, id_comando: str) -> None:
@@ -6224,6 +6243,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaModeloAnalitico(self.projeto, e, pav)
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
         self.janelas_3d.append(janela)
+        janela.show()
+        return janela
+
+    def abrir_vista_de_trabalho(self):
+        """MET.20c: planos em qualquer posição do edifício para lançar pilares, vigas e barras de aço."""
+        from estructo_ui.vista_trabalho.janela import JanelaVistaTrabalho
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = JanelaVistaTrabalho(self.projeto, e, self._executar_dominio)
+        janela.desfazer, janela.refazer = self.desfazer_modelo, self.refazer_modelo
+        janela.recusa = lambda: self.statusBar().currentMessage()
+        janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
+        janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
+        self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
 

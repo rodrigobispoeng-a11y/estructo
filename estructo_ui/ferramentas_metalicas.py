@@ -26,7 +26,14 @@ FORA_IDS = frozenset({
 FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensionamento.lajes.",
                  "dimensionamento.outros.", "dimensionamento.protensao.", "protensao.", "protensao_isolada.", "piscinas.")
 
+SO_NO_METALICO = frozenset({"metalica.vista_trabalho"})      # MET.20c
+
 
 def fora(ids) -> frozenset[str]:
     """Dos comandos `ids`, os que saem no edifício metálico."""
     return frozenset(i for i in ids if i in FORA_IDS or i.startswith(FORA_PREFIXOS))
+
+
+def motivo(id_comando: str) -> str:
+    """Por que o comando não está à vista."""
+    return "só no edifício metálico" if id_comando in SO_NO_METALICO else "fora do edifício metálico"

@@ -40,6 +40,7 @@ CLASSES = {
     "VigaAlavanca": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
     "Laje": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
+    "Barra metálica": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # MET.20c
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
     "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
     "Tubulão": ("IfcFooting", "CAISSON_FOUNDATION", "Pset_FootingCommon"),
@@ -574,7 +575,8 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     cena.carregar(edificio)
     plantas = {pav.id: pav for pav in edificio.pavimentos}
 
-    objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas))}
+    objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas),
+                                *edificio.barras_metalicas)}
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
@@ -591,7 +593,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
-        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo == "Viga" else None
+        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
         return getattr(lance, "perfil", "")
 
     solidos = [p for p in cena.exibidos.values()

@@ -233,6 +233,26 @@ def momento_no_corte(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto,
     return total, pmax, pmin
 
 
+def _comprimento_coberto(campos: Sequence[CampoBarra], origem: Ponto, normal: Ponto, regiao: Sequence[Ponto]) -> float:
+    """D-2667: o comprimento (m) da linha de corte dentro da `regiao` e das faixas das barras que ela cruza, sem contar duas
+    vezes o que duas barras cobrem (o corte num nó)."""
+    u = (-normal[1], normal[0])
+    dentro = _intervalos_no_poligono(origem, u, regiao)
+    trechos = []
+    for c in campos:
+        d = c.direcao()
+        if (d[0] * normal[0] + d[1] * normal[1]) ** 2 < 1e-12:
+            continue
+        faixa = _intervalo_na_faixa(origem, u, c)
+        if faixa is not None:
+            trechos.extend(_sobrepor(dentro, faixa))
+    soma, fim = 0.0, -math.inf
+    for t0, t1 in sorted(trechos):
+        soma += max(0.0, t1 - max(t0, fim))
+        fim = max(fim, t1)
+    return soma
+
+
 # --- ao longo da RPU ---------------------------------------------------------------------------
 def _estacoes_na_linha(pontos: Sequence[Ponto], passo: float) -> list[tuple[float, Ponto, Ponto]]:
     """(s, ponto, tangente) ao longo da polilinha, com o passo dado e as pontas; nos desvios, a tangente do trecho
@@ -282,23 +302,32 @@ def _na_caixa(campos: Sequence[CampoBarra], poligono: Sequence[Ponto], folga: fl
 
 def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regioes, passo: float = 0.10) -> EnvoltoriaRpu:
     """Momentos da RPU estação a estação, ao longo do eixo da faixa (linha de referência deslocada para o meio da
-    largura), a cada `passo` m. `regioes` como em `regioes_da_rpu`."""
+    largura), a cada `passo` m. `regioes` como em `regioes_da_rpu`.
+    D-2667: com RTE, o pico fica por metro da RPU, como o médio (total ÷ largura da RPU), a força P/b e a seção: pico na laje ×
+    (Σ fração·comprimento do corte na RTE)/b. Antes ele ficava por metro de laje e, com a RTE mais larga que a RPU, o «positivo
+    máximo» das tensões, dos cabos e da passiva perdia para o médio (contra a segurança)."""
     from estructo.modelo import protensao_lajes as pl
     esq, dir_ = pl.deslocamentos_laterais(rpu)
     eixo = pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
     nc = len(combinacoes)
     env = EnvoltoriaRpu(rpu.id, float(rpu.largura), list(combinacoes))
     perto = [_na_caixa(campos, poligono) for poligono, _f, _a in regioes]          # RR.19
+    faixa = [tuple(map(float, q)) for q in pl.contorno(rpu)]
+    com_rte = any([tuple(map(float, q)) for q in poligono] != faixa for poligono, _f, _a in regioes)
     for s, p, t in _estacoes_na_linha(eixo, passo):
-        total, pmax, pmin = [0.0] * nc, [-math.inf] * nc, [math.inf] * nc
+        total, pmax, pmin, coberto = [0.0] * nc, [-math.inf] * nc, [math.inf] * nc, 0.0
         for (poligono, fracao, angulo), campos_perto in zip(regioes, perto):
             g = math.radians(angulo)
             normal = (t[0] * math.cos(g) - t[1] * math.sin(g), t[0] * math.sin(g) + t[1] * math.cos(g))
             tot, mx, mn = momento_no_corte(campos_perto, p, normal, poligono, nc)
+            if com_rte:
+                coberto += fracao * _comprimento_coberto(campos_perto, p, normal, poligono)
             for k in range(nc):
                 total[k] += fracao * tot[k]
                 pmax[k] = max(pmax[k], mx[k])
                 pmin[k] = min(pmin[k], mn[k])
+        if com_rte:
+            pmax, pmin = ([v * coberto / env.largura if math.isfinite(v) else v for v in q] for q in (pmax, pmin))
         env.s.append(s)
         env.pontos.append(p)
         env.tangentes.append(t)
@@ -308,11 +337,22 @@ def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regio
     return env
 
 
-def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=()) -> tuple[list[CampoBarra], list[str]]:
+def vigas_protendidas(pavimento) -> dict[str, float]:
+    """D-2662: {id: largura (m)} das vigas do pavimento marcadas como protendidas (`campos_da_grelha`)."""
+    from estructo.modelo.elementos import viga_protendida
+    return {str(v.id): float(v.b) for v in getattr(pavimento, "vigas", []) or [] if viga_protendida(v) and float(v.b) > 0.0}
+
+
+def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=(),
+                     vigas: dict[str, float] | None = None) -> tuple[list[CampoBarra], list[str]]:
     """As barras de laje da grelha resolvida `proc` (`vigas.processamento.ProcessamentoGrelha`) das lajes `lajes_ids`
     como campos de momento por metro, m = −Σ f·My / b em cada combinação da `finalidade` (a mesma conta de
     `lajes.visualizar.diagramas`); `finalidade` None = todas as combinações (ELU e serviço, para o modo Elevação).
-    `extras`: combinações a mais, depois das da grelha (HIPER, ATOPRO, ALÍVIO da LP.4b)."""
+    `extras`: combinações a mais, depois das da grelha (HIPER, ATOPRO, ALÍVIO da LP.4b).
+    `vigas`: {id: bw} das vigas protendidas (`vigas_protendidas`), cujas barras entram como as de laje, com m = M / bw
+    (D-2662): a RPU lançada sobre a viga protendida tira os esforços da viga. A viga armada dentro da região não entra.
+    Medido na OBRA-7 (RPU-####.DAT do TQS V26 contra o FOR####M.GRE resolvido): 07-TIPO-01, RPU 26 sobre a V504 (20/80), até
+    22,7 tf·m/m de peso próprio; 04-TÉRREO, RPU 5 com a V201 (20/70, armada) na região, só as barras de laje."""
     from estructo.analitico import combinacoes as cm
     from estructo.lajes.esforcos import _direcao
     snap = proc.snapshot
@@ -321,10 +361,13 @@ def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=())
     casos = sorted({caso for c in combs for caso, _f in c.parcelas})
     campos = []
     for b in snap.barras:
-        if b.tipo != "grelha_laje" or str(b.origem[0].elemento_id) not in ids or _direcao(b) is None \
-                or not (b.largura_tributaria or 0) > 0:
+        if b.tipo == "grelha_viga":
+            largura = (vigas or {}).get(str(b.origem[0].elemento_id), 0.0) if b.origem else 0.0
+        else:
+            largura = float(b.largura_tributaria or 0.0) if b.tipo == "grelha_laje" and \
+                str(b.origem[0].elemento_id) in ids and _direcao(b) is not None else 0.0
+        if not largura > 0.0:
             continue
-        largura = float(b.largura_tributaria)
         pts, ms = [], []
         for e in cm.estacoes(snap, b.id):
             q = cm.ponto_da_estacao(snap, e)
@@ -358,17 +401,18 @@ def campos_guardados():
             _CAMPOS.update(chave=None, entradas=None, valor=None)
 
 
-def _campos(proc, lajes_ids, finalidade, extras):
+def _campos(proc, lajes_ids, finalidade, extras, vigas=None):
+    das_vigas = {"vigas": vigas} if vigas else {}
     if not _CAMPOS["ativo"]:
-        return campos_da_grelha(proc, lajes_ids, finalidade, extras)
+        return campos_da_grelha(proc, lajes_ids, finalidade, extras, **das_vigas)
     extras = list(extras)
     entradas = (proc, proc.snapshot, proc.resultados, proc.combinacoes, tuple(proc.resultados.values()))
-    chave = (tuple(id(x) for x in entradas[:4]), tuple(id(x) for x in entradas[4]), tuple(map(str, lajes_ids)),
+    chave = (tuple(id(x) for x in entradas[:4]), tuple(id(x) for x in entradas[4]), tuple(map(str, lajes_ids)), tuple(sorted(das_vigas.get("vigas", {}).items())),
              finalidade, tuple((c.nome, c.finalidade, tuple(c.parcelas)) for c in extras),
              tuple((c.nome, c.finalidade, tuple(c.parcelas)) for c in proc.combinacoes))
     if _CAMPOS["chave"] != chave:
         _CAMPOS.update(chave=None, entradas=None, valor=None)
-        valor = campos_da_grelha(proc, lajes_ids, finalidade, extras)
+        valor = campos_da_grelha(proc, lajes_ids, finalidade, extras, **das_vigas)
         _CAMPOS.update(chave=chave, entradas=entradas, valor=valor)
     campos, nomes = _CAMPOS["valor"]
     return list(campos), list(nomes)
@@ -376,6 +420,6 @@ def _campos(proc, lajes_ids, finalidade, extras):
 
 def envoltoria_da_rpu(proc, pavimento, rpu, passo: float = 0.10, finalidade: str | None = "ELU",
                       extras=()) -> EnvoltoriaRpu:
-    """Atalho: campos da grelha das lajes do pavimento, regiões da RPU (RTEs ou a faixa) e a extração."""
-    campos, nomes = _campos(proc, [la.id for la in pavimento.lajes], finalidade, extras)
+    """Atalho: campos da grelha das lajes e das vigas protendidas do pavimento, regiões da RPU (RTEs ou a faixa) e a extração."""
+    campos, nomes = _campos(proc, [la.id for la in pavimento.lajes], finalidade, extras, vigas_protendidas(pavimento))
     return extrair(campos, nomes, rpu, regioes_da_rpu(pavimento, rpu), passo)

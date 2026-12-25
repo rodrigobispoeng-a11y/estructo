@@ -52,7 +52,7 @@ def test_desliga_so_quando_o_tqs_nao_calculou_em_nenhuma_planta(tmp_path, grelha
 @pytest.mark.parametrize("texto, avisa", [(SEM, True), (COM, False)])
 def test_a_importacao_avisa_e_nao_mexe_no_calculo(tmp_path, monkeypatch, texto, avisa):
     from estructo.tqs import importar_rpus as ir
-    (tmp_path / "RPU-0003.DAT").write_bytes(b"")
+    (tmp_path / "RPU-0003.DAT").write_bytes(b"RPU")         # o vazio é planta sem RPU (D-2663)
     (tmp_path / "FOR0003M.GRE").write_bytes(texto.encode("cp850"))
     rpu, reg = SimpleNamespace(), SimpleNamespace(numero=1)
     monkeypatch.setattr(ir, "ler_pavimento", lambda *_a: (SimpleNamespace(rpus=[reg]), [reg]))

@@ -129,6 +129,8 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict, especiais
     from estructo.lajes import elevacao_rpu as el
     from estructo.lajes import esforcos_rpu as er
     from estructo.lajes import hiperestatico as hp
+    from estructo.vigas.processamento import grelha_das_rpus
+    grelha = grelha_das_rpus(grelha)                  # D-3010: no Modelo VI, a inércia da análise global
     extras = hp.combinacoes_especiais(grelha.resultados, *hp.gamas_ato(central)) if especiais else []
     env = er.envoltoria_da_rpu(grelha, pavimento, rpu, finalidade=None, extras=extras)
     if getattr(rpu, "edicoes_diagrama", None):

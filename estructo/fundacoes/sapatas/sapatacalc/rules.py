@@ -101,7 +101,14 @@ RHO_MIN_ABSOLUTO = .0015        # 17.3.5.2.1
 
 
 def _fyk_chave(fyk):
+    """A categoria do aço; o CA-50 lido em kgf/cm² (490,3 MPa, D-2430) é CA-50, como nas vigas e nos pilares (D-2431)."""
+    fyk = _mt.fyk_da_categoria(fyk)
     return next((k for k in ETA1 if abs(fyk-k) < 1e-6), None)
+
+
+def barra_lisa(fyk):
+    """CA-25 (barras lisas), também o lido em kgf/cm² (D-2431)."""
+    return _fyk_chave(fyk) == 250.
 
 
 def eta1(fyk):

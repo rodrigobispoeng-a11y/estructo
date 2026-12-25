@@ -15,7 +15,7 @@ import subprocess
 import time
 from pathlib import Path
 
-TIPO_I = 1                             # tipo da seção I no TSECOES (dedução pela tabela do exemplo do TQS)
+TIPOS = {"I": 1, "U": 2}               # tipo da seção no TSECOES: o do I pela tabela do exemplo do TQS; o do U, D-3361
 E_ACO, G_ACO, POISSON, DILATACAO, PESO_ACO = 2.0e7, 7.7e6, 0.3, 1.2e-5, 7.85         # tf/m² e tf/m³, os do catálogo de materiais do TQS
 MATERIAIS = {"ASTM A36": "ASTM A36 250MPa", "ASTM A572 Gr. 50": "ASTM A572 50 345MPa"}          # os nomes do catálogo do TQS
 ESPERA = 600                           # s por programa do TQS
@@ -32,10 +32,15 @@ def nome_do_aco(perfil: dict) -> str:
 
 
 def contorno(perfil: dict, angulo: float) -> list[tuple[float, float]]:
-    """Os 12 vértices do I (cm), do centro da caixa e já girados: o TQS não gira o contorno pelo ângulo da seção."""
+    """Os vértices do I (12) ou do U (8, alma à esquerda) em cm, do centro da caixa e já girados: o TQS não gira o contorno pelo ângulo
+    da seção."""
     x, y, a, tf = perfil["b"] / 2, perfil["h"] / 2, perfil["tw"] / 2, perfil["tf"]
-    pts = [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf),
-           (-a, -y + tf), (-x, -y + tf)]
+    if perfil.get("forma") == "U":
+        i = -x + perfil["tw"]
+        pts = [(-x, -y), (x, -y), (x, -y + tf), (i, -y + tf), (i, y - tf), (x, y - tf), (x, y), (-x, y)]
+    else:
+        pts = [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf),
+               (-a, -y + tf), (-x, -y + tf)]
     c, s = math.cos(math.radians(angulo)), math.sin(math.radians(angulo))
     return [(round(u * c - v * s, 6), round(u * s + v * c, 6)) for u, v in pts]
 
@@ -51,8 +56,8 @@ def tabelas(perfis: list[dict]) -> str:
     """TSECOES (J, I forte, I fraca em m⁴, A em m²; tipo; tw, h, bf, tf, bf2, tf2 em cm; peso em tf/m) e TMATERIAIS."""
     linhas = ["TSECOES"]
     for p in perfis:
-        linhas.append(f"   '{nome_do_perfil(p)}' {p['j'] / 1e8:.14f} {p['ix'] / 1e8:.14f} {p['iy'] / 1e8:.14f} {p['area'] / 1e4:.14f} {TIPO_I} "
-                      f"{p['tw']:.3f} {p['h']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['massa'] / 1000:.5f} 0")
+        linhas.append(f"   '{nome_do_perfil(p)}' {p['j'] / 1e8:.14f} {p['ix'] / 1e8:.14f} {p['iy'] / 1e8:.14f} {p['area'] / 1e4:.14f} "
+                      f"{TIPOS[p.get('forma', 'I')]} {p['tw']:.3f} {p['h']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['massa'] / 1000:.5f} 0")
     linhas += ["FIM", "TMATERIAIS"]
     for nome, fy in {nome_do_aco(p): p["fy"] for p in perfis}.items():
         linhas.append(f"   '{nome}' {PESO_ACO:.9f} {E_ACO:.9f} {G_ACO:.9f} {POISSON:.9f} {DILATACAO:.12f} {fy * 100:.9f}")

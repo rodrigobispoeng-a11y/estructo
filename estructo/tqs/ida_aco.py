@@ -1,6 +1,6 @@
 """MET.21d (D-3079): o aço do edifício metálico no pacote de ida (`estructo.tqs.ida`). Sem Qt.
 
-A viga e o lance de pilar em perfil I levam a chave «perfil», com a designação, as medidas (cm), as propriedades (cm², cm⁴) e o aço
+A viga e o lance de pilar em perfil I ou U levam a chave «perfil», com a designação, as medidas (cm), as propriedades (cm², cm⁴) e o aço
 (fy e fu, MPa): a montagem os lança como seção de aço com material próprio (`tools/tqs_ponte/aco_no_tqs.py`). O que o Modelador do TQS não recebe como barra de aço fica fora ou vai pela
 caixa do perfil, sempre com aviso.
 """
@@ -10,7 +10,7 @@ from typing import Any
 
 from estructo.modelo import perfis_metalicos as pf
 
-FORMAS = ("I",)                        # as que a ponte lança como aço; o código do U na tabela do TQS não é conhecido (D-3079)
+FORMAS = ("I", "U")                    # as que a ponte lança como aço (D-3079 e D-3361)
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
@@ -63,7 +63,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
                 lance["perfil_em_caixa"] = lc.perfil
                 caixas.append(f"{d['nome']} ({lc.perfil})")
     if caixas:
-        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
+        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I e U como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
     if soltas := edificio.barras_metalicas:
         avisos.append(f"{len(soltas)} barra{'s' if len(soltas) > 1 else ''} de aço fora das plantas "
